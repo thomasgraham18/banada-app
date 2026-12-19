@@ -1,0 +1,78 @@
+//! Admin tooling: turn a "mock directory" into the static site that clients
+//! download from (`catalog.json`, `manifests/<id>.json`, `blobs/<xx>/<sha256>`).
+//!
+//! The mock directory is plain folders on disk, laid out as each pack's files
+//! should appear in the places they install to:
+//!
+//! ```text
+//! mock/
+//!   skyrim-se/                      one folder per game (the game id)
+//!     game.json                     optional: { "name" } (older files may also have
+//!                                     "detection", "store", "install_folder")
+//!     survival-playthrough/         one folder per pack (the pack id, unique across all games)
+//!       pack.json                   optional: "name", "description", "version" (a pin),
+//!                                     "requires" ("other-pack, another"), "draft": true,
+//!                                     "sources" { "GAME/Data/Foo.esp": "C:\where\it\came\from" },
+//!                                     "locations" { "GAME": { "kind": "game", "steam_app_id": "489830" },
+//!                                                   "Tool": { "kind": "ask", "hint": "Pick MO2's folder" } }
+//!       GAME/Data/Foo.esp           every top-level folder is a *location*; its name is its key
+//!       Downloads/readme.pdf
+//!       Tool/...
+//! ```
+//!
+//! A location's kind (and settings) come from pack.json `locations`. A folder
+//! without an entry gets a kind from its name (`DOWNLOADS` -> downloads,
+//! `GAME` -> game, `APPDATA` -> appdata, ...; see `scan::default_kind`), and
+//! any other name is `ask`: the player picks the folder when installing.
+//! Older pack.json `targets` are read as locations. A `GAME` folder without
+//! settings uses the game's legacy `detection`, if it has one.
+//!
+//! Problems are errors (a client couldn't use the pack, or it isn't safe:
+//! publishing refuses it) or warnings (shown, but publishing goes ahead).
+//! Drafts are never published (unless named in `PublishOptions::only`).
+//! `requires` and `locations` are copied into the manifest; `sources` stays
+//! on the admin side.
+//!
+//! Modules:
+//! * [`scan`]: read and hash a mock directory (with an optional [`HashCache`]).
+//! * [`publish`]: write the site ([`publish`], [`publish_with`]), preview it
+//!   ([`plan`]), and [`check`] / [`prune`] it.
+//! * [`workspace`]: edit the mock directory from a GUI (games, packs, and one
+//!   pack's file tree), with every path validated and links refused.
+//!
+//! * [`minecraft`]: import the owner's Prism instance export as a Minecraft pack.
+//! * [`release`]: the app's own releases: the signing key ([`keygen`]) and
+//!   publishing a version into the site's `app/` folder ([`release()`]).
+//! * [`server`]: a small built-in web server for the site folder (what the
+//!   Cloudflare Tunnel points at), with a strict allowlist of URLs.
+//!
+//! Everything here is a plain function over folders, with progress reported
+//! through a callback, so both the command line and the visual editor can drive it.
+
+pub mod error;
+pub mod minecraft;
+pub mod publish;
+pub mod release;
+pub mod scan;
+pub mod server;
+pub mod workspace;
+
+pub use banada_core::manifest::{Detection, Location, LocationKind, Manifest};
+pub use error::{AdminError, Result};
+pub use publish::{
+    check, content_key_path, plan, prune, publish, publish_with, sign_site, unpublish, Bump, CheckReport, PackPlan, PackReport, PackState, PackStatus,
+    PublishOptions, PublishReport, LEGACY_GAMES_STUB_SCHEMA,
+};
+pub use scan::{
+    check_experience, check_locations, default_kind, is_server_address, scan, scan_cached, DetectOrder, Event, GameConfig, HashCache, LocationConfig,
+    PackConfig, Problem, ScannedPack, Severity, Store,
+};
+pub use banada_core::catalog::Experience;
+pub use minecraft::{import_export, preview_export, ExportPreview, ImportReport, MINECRAFT_FOLDER};
+pub use release::{keygen, read_key, release, ReleaseOptions, ReleaseReport};
+pub use server::{start as start_server, OnRequest, RequestLog, ServerHandle, ServerOptions};
+pub use workspace::{
+    add_folder, add_location, add_paths, delete_folder, delete_game, delete_location, delete_pack, load_games, read_tree,
+    remove_file, rename_folder, rename_game, rename_location, save_game, save_pack, set_location, CopyProgress,
+    DirNode, FileItem, GameDoc, PackDoc, PackTree, Workspace,
+};

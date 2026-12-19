@@ -1,0 +1,25 @@
+{
+  "schema_version": 3,
+  "id": "example-extras",
+  "game_id": "example-game",
+  "name": "Example Extras",
+  "version": "2.0.2",
+  "description": "A second pack for the same game. Needs nothing else; it just adds one extra file.",
+  "locations": {
+    "GAME": {
+      "kind": "game",
+      "steam_app_id": 480,
+      "verify_file": "ExampleGame.exe",
+      "hint": "Pick the folder that contains ExampleGame.exe (usually inside steamapps/common)."
+    }
+  },
+  "files": [
+    {
+      "location": "GAME",
+      "path": "mods/extras.txt",
+      "sha256": "3aed4ee1bd254f48c4cbce5bb11a90f7007dc84dbfd65d575a867b0de221a9a4",
+      "size": 24,
+      "action": "replace"
+    }
+  ]
+}

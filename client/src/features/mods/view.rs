@@ -1,0 +1,670 @@
+//! Drawing the library: the games list, the pack table, the selected-pack
+//! panel and small helpers. Looks come from `banada_ui` (see
+//! `reference/DESIGN.md`).
+
+use std::{collections::HashMap, path::PathBuf};
+
+use banada_ui::{self as kit, radius, space, text, text_strong, Tone};
+use eframe::egui::{self, Align2, Color32, Margin, RichText, Sense, Stroke, StrokeKind, Vec2};
+
+use super::{
+    theme::*,
+    worker::{self, DirSource, GameView, PickProblem},
+    Action, Busy, NoteKind, Row, Tab,
+};
+
+// ---------------------------------------------------------------- Helpers ---
+
+/// The server's host name for the footer, e.g. "banadaapp.thomasg.ca".
+pub(super) fn server_host() -> &'static str {
+    let url = worker::SERVER_URL;
+    let url = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+        .unwrap_or(url);
+    url.trim_end_matches('/')
+}
+
+pub(super) use banada_ui::{human_size, plural};
+
+/// A piece of text that acts like a link.
+pub(super) fn link(ui: &mut egui::Ui, label: &str, color: Color32, enabled: bool) -> bool {
+    kit::link(ui, label, color, enabled)
+}
+
+pub(super) struct Group {
+    pub(super) id: String,
+    pub(super) name: String,
+    pub(super) count: usize,
+}
+
+/// The games in the sidebar, in server order, that match the filter.
+pub(super) fn groups(rows: &[Row], filter: &str) -> Vec<Group> {
+    let needle = filter.trim().to_lowercase();
+    let mut out: Vec<Group> = Vec::new();
+    for row in rows {
+        let e = &row.view.entry;
+        let matches = needle.is_empty()
+            || e.game_name().to_lowercase().contains(&needle)
+            || e.name.to_lowercase().contains(&needle)
+            || e.id.to_lowercase().contains(&needle);
+        if !matches {
+            continue;
+        }
+        match out.iter_mut().find(|g| g.id == e.game_id()) {
+            Some(g) => g.count += 1,
+            None => out.push(Group {
+                id: e.game_id().to_owned(),
+                name: e.game_name().to_owned(),
+                count: 1,
+            }),
+        }
+    }
+    out
+}
+
+pub(super) fn sidebar_item(ui: &mut egui::Ui, g: &Group, selected: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
+    let painter = ui.painter();
+    if selected {
+        painter.rect_filled(rect, radius::BUTTON, SEL_BG);
+    } else if response.hovered() {
+        painter.rect_filled(rect, radius::BUTTON, HOVER_BG);
+    }
+    let y = rect.center().y;
+    painter.text(
+        egui::pos2(rect.left() + space::M, y),
+        Align2::LEFT_CENTER,
+        &g.name,
+        if selected { text_strong(14.0) } else { text(14.0) },
+        if selected { TEXT } else { DESC },
+    );
+    painter.text(
+        egui::pos2(rect.right() - space::M, y),
+        Align2::RIGHT_CENTER,
+        g.count.to_string(),
+        regular(12.0),
+        MUTED,
+    );
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    response
+}
+
+pub(super) enum Status {
+    Unavailable,
+    NotInstalled,
+    Unfinished,
+    /// The install record is unreadable; offer Repair.
+    Damaged,
+    Installed(String),
+    UpdateAvailable { installed: String, latest: String },
+}
+
+pub(super) fn status_of(view: &GameView) -> Status {
+    match (&view.installed, &view.latest) {
+        (Some(i), _) if i.damaged => Status::Damaged,
+        (Some(i), _) if !i.complete => Status::Unfinished,
+        (Some(i), Some(latest)) if crate::features::is_newer(latest, &i.version) => Status::UpdateAvailable {
+            installed: i.version.clone(),
+            latest: latest.clone(),
+        },
+        (Some(i), _) => Status::Installed(i.version.clone()),
+        (None, Some(_)) => Status::NotInstalled,
+        (None, None) => Status::Unavailable,
+    }
+}
+
+/// How a status is shown in the table: a word and its colour.
+fn status_label(status: &Status) -> (&'static str, Tone) {
+    match status {
+        Status::Installed(_) => ("Installed", Tone::Ok),
+        Status::UpdateAvailable { .. } => ("Update", Tone::Accent),
+        Status::Unfinished => ("Unfinished", Tone::Warn),
+        Status::Damaged => ("Needs repair", Tone::Error),
+        Status::NotInstalled => ("Not installed", Tone::Neutral),
+        Status::Unavailable => ("Unavailable", Tone::Neutral),
+    }
+}
+
+/// The main thing a pack's row/panel offers right now: (label, what it does).
+pub(super) fn primary_action(row: &Row) -> Option<(&'static str, Action)> {
+    let view = row.view.clone();
+    match status_of(&row.view) {
+        Status::NotInstalled => Some(("Install", Action::Install(view))),
+        Status::UpdateAvailable { .. } => Some(("Update", Action::Install(view))),
+        Status::Unfinished => Some(("Finish", Action::Install(view))),
+        Status::Damaged => Some(("Repair", Action::Repair(view))),
+        Status::Installed(_) | Status::Unavailable => None,
+    }
+}
+
+pub(super) fn is_installed(row: &Row) -> bool {
+    row.view.installed.is_some()
+}
+
+pub(super) fn has_update(row: &Row) -> bool {
+    matches!(status_of(&row.view), Status::UpdateAvailable { .. })
+}
+
+/// The packs shown in the table for the selected game (tab and filter applied).
+pub(super) fn visible_packs<'a>(rows: &'a [Row], game: &str, tab: Tab, filter: &str) -> Vec<&'a Row> {
+    let needle = filter.trim().to_lowercase();
+    rows.iter()
+        .filter(|r| r.view.entry.game_id() == game)
+        .filter(|r| match tab {
+            Tab::All => true,
+            Tab::Installed => is_installed(r),
+            Tab::Updates => has_update(r),
+        })
+        .filter(|r| {
+            needle.is_empty()
+                || r.view.entry.id.to_lowercase().contains(&needle)
+                || r.view.entry.name.to_lowercase().contains(&needle)
+                || r.view.entry.game_name().to_lowercase().contains(&needle)
+        })
+        .collect()
+}
+
+// ------------------------------------------------------------- Main panel ---
+
+pub(super) struct MainView<'a> {
+    pub(super) rows: &'a [Row],
+    pub(super) busy: Option<&'a Busy>,
+    pub(super) chosen_dirs: &'a HashMap<String, PathBuf>,
+    pub(super) game: &'a str,
+    pub(super) pack: &'a str,
+    pub(super) tab: Tab,
+    pub(super) filter: &'a str,
+}
+
+/// The game folder any pack of `game` knows about, if one does.
+pub(super) fn known_game_dir<'a>(rows: &'a [Row], game: &str) -> Option<&'a worker::FoundFolder> {
+    rows.iter()
+        .filter(|r| r.view.entry.game_id() == game)
+        .find_map(|r| r.view.game_dir())
+}
+
+pub(super) fn draw_main(ui: &mut egui::Ui, v: &MainView) -> Option<Action> {
+    let mut action = None;
+    let game_rows: Vec<&Row> = v
+        .rows
+        .iter()
+        .filter(|r| r.view.entry.game_id() == v.game)
+        .collect();
+    let Some(first) = game_rows.first() else {
+        ui.label(RichText::new("No games match the filter.").color(MUTED));
+        return None;
+    };
+
+    // Title
+    ui.label(
+        RichText::new(first.view.entry.game_name())
+            .font(text_strong(22.0))
+            .color(TEXT),
+    );
+    ui.add_space(space::XS);
+
+    // Path line, for the selected pack: where the game is and how we know,
+    // or where the pack installs if it doesn't touch the game folder.
+    let selected = game_rows
+        .iter()
+        .find(|r| r.view.entry.id == v.pack)
+        .unwrap_or(first);
+    let info = selected.view.info.as_ref();
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = space::S;
+        // Unknown (manifest didn't load) counts as needing the game, as before.
+        if let Some(info) = info.filter(|i| !i.needs_game) {
+            ui.label(RichText::new("Installs to").color(MUTED));
+            ui.label(RichText::new(&info.installs_to).font(regular(13.0)).color(DESC));
+            ui.label(RichText::new("(no game folder needed)").color(MUTED));
+            return;
+        }
+        ui.label(RichText::new("Game folder").color(MUTED));
+        let chosen = v.chosen_dirs.get(v.game);
+        // Packs of one game share its folder: if this pack hasn't found it
+        // (e.g. another pack was just installed there), use theirs.
+        let found = selected
+            .view
+            .game_dir()
+            .or_else(|| known_game_dir(v.rows, v.game));
+        match (chosen, found) {
+            (Some(dir), _) => {
+                ui.label(RichText::new(dir.display().to_string()).font(regular(13.0)).color(TEXT));
+                kit::badge(ui, "Chosen by you", Tone::Ok);
+            }
+            (None, Some(found)) => {
+                ui.label(RichText::new(found.path.display().to_string()).font(regular(13.0)).color(TEXT));
+                let tag = match found.source {
+                    DirSource::Auto => "Found on this PC",
+                    DirSource::Saved => "Saved",
+                    DirSource::Manual => "Chosen by you",
+                };
+                kit::badge(ui, tag, Tone::Ok);
+            }
+            (None, None) => {
+                kit::badge(ui, "Not found", Tone::Warn);
+            }
+        }
+        // Other places the pack writes to (e.g. "steam workshop\480\123"),
+        // found on their own: say so, so the game folder isn't the whole story.
+        if let Some(rest) = info.and_then(|i| i.installs_to.strip_prefix("game folder + ")) {
+            ui.label(RichText::new(format!("+ {rest}")).font(regular(13.0)).color(MUTED));
+        }
+        if link(ui, "Change", ACCENT, v.busy.is_none()) {
+            action = Some(Action::ChooseGameFolder(v.game.to_owned()));
+        }
+    });
+    ui.add_space(space::L);
+
+    // Tabs
+    let updates = game_rows.iter().filter(|r| has_update(r)).count();
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = space::XS;
+        for (tab, label) in [
+            (Tab::All, "All".to_string()),
+            (Tab::Installed, "Installed".to_string()),
+            (Tab::Updates, format!("Updates ({updates})")),
+        ] {
+            if tab_pill(ui, &label, v.tab == tab) {
+                action = Some(Action::SetTab(tab));
+            }
+        }
+    });
+    ui.add_space(space::M);
+
+    // Table
+    let visible = visible_packs(v.rows, v.game, v.tab, v.filter);
+    if let Some(a) = draw_table(ui, v, &visible) {
+        action = Some(a);
+    }
+    ui.add_space(space::M);
+
+    // Selected pack
+    if let Some(row) = visible.iter().find(|r| r.view.entry.id == v.pack) {
+        if let Some(a) = draw_selected(ui, v, row) {
+            action = Some(a);
+        }
+    }
+    action
+}
+
+/// One tab: a rounded pill, filled when active. Returns true when clicked.
+fn tab_pill(ui: &mut egui::Ui, label: &str, active: bool) -> bool {
+    let font = if active { text_strong(13.0) } else { text(13.0) };
+    let color = if active { ACCENT } else { DESC };
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), font, color);
+    let size = galley.size() + Vec2::new(2.0 * space::M, 12.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    if active {
+        ui.painter().rect_filled(rect, radius::PILL, SEL_BG);
+    } else if response.hovered() {
+        ui.painter().rect_filled(rect, radius::PILL, HOVER_BG);
+    }
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, color);
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    response.clicked()
+}
+
+fn draw_table(ui: &mut egui::Ui, v: &MainView, visible: &[&Row]) -> Option<Action> {
+    let mut action = None;
+    let width = ui.available_width();
+    let inner = width - 2.0;
+    let cols = Columns::fit(inner);
+    let right_pad = space::M;
+
+    egui::Frame::new()
+        .fill(SURFACE)
+        .stroke(Stroke::new(1.0, LINE))
+        .corner_radius(radius::CARD)
+        .inner_margin(0)
+        .show(ui, |ui| {
+            ui.set_width(inner);
+            ui.spacing_mut().item_spacing.y = 0.0;
+
+            // Header
+            let (hdr, _) = ui.allocate_exact_size(Vec2::new(inner, 40.0), Sense::hover());
+            let p = ui.painter();
+            let y = hdr.center().y;
+            for (x, label) in [
+                (Some(cols.status), "Status"),
+                (Some(cols.pack), "Pack"),
+                (cols.version, "Version"),
+                (cols.files, "Files"),
+                (cols.size, "Size"),
+            ] {
+                if let Some(x) = x {
+                    p.text(egui::pos2(hdr.left() + x, y), Align2::LEFT_CENTER, label, text_strong(12.0), MUTED);
+                }
+            }
+            p.hline(hdr.x_range(), hdr.bottom(), Stroke::new(1.0, LINE));
+
+            if visible.is_empty() {
+                let (empty, _) = ui.allocate_exact_size(Vec2::new(inner, ROW_HEIGHT), Sense::hover());
+                ui.painter().text(
+                    egui::pos2(empty.left() + space::M, empty.center().y),
+                    Align2::LEFT_CENTER,
+                    "Nothing to show here.",
+                    text(13.0),
+                    MUTED,
+                );
+            }
+
+            for (i, row) in visible.iter().enumerate() {
+                let (rect, response) = ui.allocate_exact_size(Vec2::new(inner, ROW_HEIGHT), Sense::click());
+                let selected = row.view.entry.id == v.pack;
+                let this_busy = v.busy.filter(|b| b.game_id == row.view.entry.id);
+                let status = status_of(&row.view);
+                let y = rect.center().y;
+                let p = ui.painter();
+                let highlight = rect.shrink2(Vec2::new(4.0, 3.0));
+                if selected {
+                    p.rect_filled(highlight, radius::BUTTON, SEL_BG);
+                } else if response.hovered() {
+                    p.rect_filled(highlight, radius::BUTTON, HOVER_BG);
+                }
+                if i + 1 < visible.len() {
+                    p.hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, ROW_LINE));
+                }
+
+                // Each cell is cut with "…" rather than run into the next.
+                let cell = |x: f32, width: f32, label: &str, font, color| {
+                    kit::paint::text_elided(p, egui::pos2(rect.left() + x, y), label, font, color, width - space::S);
+                };
+                // Status: a dot and a word.
+                let (word, tone) = status_label(&status);
+                p.circle_filled(egui::pos2(rect.left() + cols.status + 4.0, y), 4.0, tone.color());
+                let color = if tone == Tone::Neutral { MUTED } else { tone.color() };
+                cell(cols.status + 16.0, cols.pack - cols.status - 16.0, word, text(13.0), color);
+                // Pack
+                cell(cols.pack, cols.pack_width, &row.view.entry.name, text_strong(14.0), TEXT);
+                // Version
+                let latest = row.view.latest.as_deref();
+                let ver = match &status {
+                    Status::UpdateAvailable { installed, latest } => format!("{installed} → {latest}"),
+                    Status::Installed(v) => v.clone(),
+                    _ => latest.map_or("-".to_string(), str::to_owned),
+                };
+                if let Some(x) = cols.version {
+                    cell(x, Columns::VERSION, &ver, regular(13.0), DESC);
+                }
+                // Files + size
+                let (mods, size) = row
+                    .view
+                    .info
+                    .as_ref()
+                    .map_or(("-".to_string(), "-".to_string()), |i| {
+                        (i.file_count.to_string(), human_size(i.size))
+                    });
+                if let Some(x) = cols.files {
+                    cell(x, Columns::FILES, &mods, regular(13.0), DESC);
+                }
+                if let Some(x) = cols.size {
+                    cell(x, Columns::SIZE, &size, regular(13.0), DESC);
+                }
+
+                // Action cell
+                let right = egui::pos2(rect.right() - right_pad, y);
+                if let Some(b) = this_busy {
+                    p.text(right, Align2::RIGHT_CENTER, busy_label(b), text(13.0), ACCENT);
+                } else if let Some((label, act)) = primary_action(row) {
+                    let enabled = v.busy.is_none();
+                    let id = ui.scope_id().with(("act", &row.view.entry.id));
+                    if row_button(ui, id, right, label, enabled) {
+                        action = Some(act);
+                    }
+                }
+
+                if response.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                // A click on the action button (handled above) wins over selecting the row.
+                if response.clicked() && action.is_none() {
+                    action = Some(Action::SelectPack(row.view.entry.id.clone()));
+                }
+            }
+        });
+    action
+}
+
+/// Where the table's columns start (from its left edge). Status and pack
+/// always show and the action button keeps its room at the right; version,
+/// size and files show while there's space for them (in that order), and
+/// the pack name gets the rest.
+struct Columns {
+    status: f32,
+    pack: f32,
+    pack_width: f32,
+    version: Option<f32>,
+    files: Option<f32>,
+    size: Option<f32>,
+}
+
+impl Columns {
+    const STATUS: f32 = 150.0;
+    const PACK_MIN: f32 = 150.0;
+    const VERSION: f32 = 128.0;
+    const FILES: f32 = 60.0;
+    const SIZE: f32 = 88.0;
+    /// The action button ("Install", "Update", or a busy word) and padding.
+    const ACTION: f32 = 128.0;
+
+    fn fit(width: f32) -> Self {
+        let status = space::M;
+        let pack = status + Self::STATUS;
+        let mut room = width - pack - Self::PACK_MIN - Self::ACTION;
+        let mut take = |w: f32| {
+            let fits = room >= w;
+            if fits {
+                room -= w;
+            }
+            fits
+        };
+        let (show_version, show_size, show_files) = (take(Self::VERSION), take(Self::SIZE), take(Self::FILES));
+        let pack_width = Self::PACK_MIN + room.max(0.0);
+        let mut x = pack + pack_width;
+        let mut next = |show: bool, w: f32| {
+            show.then(|| {
+                let at = x;
+                x += w;
+                at
+            })
+        };
+        let version = next(show_version, Self::VERSION);
+        let files = next(show_files, Self::FILES);
+        let size = next(show_size, Self::SIZE);
+        Columns { status, pack, pack_width, version, files, size }
+    }
+}
+
+/// A small outlined button painted at the right end of a table row
+/// (`right` is its right-centre point). Returns true when clicked.
+fn row_button(ui: &mut egui::Ui, id: egui::Id, right: egui::Pos2, label: &str, enabled: bool) -> bool {
+    let color = if enabled { ACCENT } else { MUTED };
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), text_strong(13.0), color);
+    let size = galley.size() + Vec2::new(2.0 * space::M - 4.0, 12.0);
+    let rect = Align2::RIGHT_CENTER.anchor_size(right, size);
+    let r = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() });
+    let fill = if enabled && r.hovered() { ACCENT.gamma_multiply(0.15) } else { Color32::TRANSPARENT };
+    ui.painter().rect_filled(rect, radius::BUTTON, fill);
+    ui.painter().rect_stroke(
+        rect,
+        radius::BUTTON,
+        Stroke::new(1.0, color.gamma_multiply(0.6)),
+        StrokeKind::Inside,
+    );
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, color);
+    if enabled && r.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    r.clicked()
+}
+
+pub(super) fn busy_label(b: &Busy) -> String {
+    format!("{}…", b.what)
+}
+
+pub(super) fn draw_selected(ui: &mut egui::Ui, v: &MainView, row: &Row) -> Option<Action> {
+    let mut action = None;
+    let view = &row.view;
+    let id = view.entry.id.clone();
+    let this_busy = v.busy.filter(|b| b.game_id == id);
+    let idle = v.busy.is_none();
+    let status = status_of(view);
+
+    let missing_file = row
+        .prompt
+        .as_ref()
+        .is_some_and(|p| matches!(p.problem, Some(PickProblem::MissingFile { .. })));
+    kit::card(ui, |ui| {
+        // Left: text. Right: the buttons, laid out first so the text
+        // wraps in the room they leave.
+        let (uninstall, pressed) = kit::split_row(
+            ui,
+            |ui| {
+                let mut uninstall = None;
+                ui.spacing_mut().item_spacing.y = space::S;
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = space::S;
+                    ui.label(RichText::new(&view.entry.name).font(text_strong(17.0)).color(TEXT));
+                    if let Some(latest) = &view.latest {
+                        ui.label(RichText::new(format!("v{latest}")).font(regular(13.0)).color(MUTED));
+                    }
+                });
+
+                if let Some(b) = this_busy {
+                    draw_progress(ui, b);
+                } else if row.confirm_uninstall {
+                    ui.label(
+                        RichText::new("Remove this mod? Your original files will be put back.").color(DESC),
+                    );
+                } else if let Some(prompt) = &row.prompt {
+                    let (message, color) = match &prompt.problem {
+                        Some(PickProblem::NotAFolder) => (
+                            "That folder doesn't look like the right one, so nothing was changed.".to_owned(),
+                            RED,
+                        ),
+                        Some(PickProblem::MissingFile { file, .. }) => {
+                            (format!("That folder doesn't contain {file}."), AMBER)
+                        }
+                        None if prompt.is_game => ("The installer couldn't find the game on its own.".to_owned(), DESC),
+                        None => (
+                            format!("This mod needs you to pick a folder for \"{}\".", prompt.label),
+                            DESC,
+                        ),
+                    };
+                    ui.label(RichText::new(message).color(color));
+                    ui.label(RichText::new(&prompt.hint).color(DESC));
+                } else if let Some(info) = &view.info {
+                    if !info.description.is_empty() {
+                        ui.label(RichText::new(&info.description).color(DESC));
+                    }
+                    if let (Status::UpdateAvailable { latest, .. }, Some(c)) = (status_of(view), &view.changes) {
+                        ui.label(
+                            RichText::new(format!(
+                                "Version {latest}: {} · {} to download",
+                                c.summary(),
+                                human_size(c.bytes)
+                            ))
+                            .color(ACCENT),
+                        );
+                    }
+                } else {
+                    ui.label(RichText::new("This pack isn't available right now.").color(AMBER));
+                }
+
+                // Hidden while asking, not cleared: "Keep it" brings it back.
+                if let Some((message, kind)) = row.note.as_ref().filter(|_| !row.confirm_uninstall) {
+                    let color = match kind {
+                        NoteKind::Success => GREEN,
+                        NoteKind::Error => RED,
+                        NoteKind::Info => MUTED,
+                    };
+                    ui.label(RichText::new(message).color(color));
+                }
+
+                // Quiet secondary action.
+                if this_busy.is_none() && !row.confirm_uninstall && row.prompt.is_none() {
+                    let removable = is_installed(row) && !matches!(status, Status::Damaged);
+                    if removable && link(ui, "Uninstall", MUTED, idle) {
+                        uninstall = Some(Action::AskUninstall(id.clone()));
+                    }
+                }
+                uninstall
+            },
+            |ui| {
+                let mut action = None;
+                if this_busy.is_some() {
+                    // Working (removing/repairing); nothing to click.
+                } else if row.confirm_uninstall {
+                    if kit::primary_button(ui, "Yes, remove", idle) {
+                        action = Some(Action::Uninstall(view.clone()));
+                    }
+                    if kit::secondary_button(ui, "Keep it", idle) {
+                        action = Some(Action::KeepMod(id.clone()));
+                    }
+                } else if row.prompt.is_some() {
+                    // Right to left: the first button added is the rightmost.
+                    if missing_file {
+                        if kit::primary_button(ui, "Pick another folder", idle) {
+                            action = Some(Action::PickFolder(view.clone()));
+                        }
+                        if kit::secondary_button(ui, "Use it anyway", idle) {
+                            action = Some(Action::UseAnyway(view.clone()));
+                        }
+                    } else if kit::primary_button(ui, "Choose…", idle) {
+                        action = Some(Action::PickFolder(view.clone()));
+                    }
+                    if kit::secondary_button(ui, "Not now", idle) {
+                        action = Some(Action::DismissPrompt(id.clone()));
+                    }
+                } else if let Some((label, act)) = primary_action(row) {
+                    if kit::primary_button(ui, label, idle) {
+                        action = Some(act);
+                    }
+                }
+                action
+            },
+        );
+        if pressed.is_some() {
+            action = pressed;
+        } else if uninstall.is_some() {
+            action = uninstall;
+        }
+    });
+    action
+}
+
+/// Shown in the library while removing or repairing (installs use the install page).
+pub(super) fn draw_progress(ui: &mut egui::Ui, busy: &Busy) {
+    ui.horizontal(|ui| {
+        ui.spinner();
+        ui.label(RichText::new(format!("{}…", busy.what)).color(DESC));
+    });
+}
+
+/// The panel frame used around the page header and footer: transparent,
+/// so the window's backdrop shows through.
+pub(super) fn bar_frame(margin: Margin) -> egui::Frame {
+    egui::Frame::new().inner_margin(margin)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::features::is_newer;
+
+    #[test]
+    fn only_a_newer_version_is_an_update() {
+        assert!(is_newer("1.1.0", "1.0.0"));
+        assert!(is_newer("1.10.0", "1.9.0")); // not compared as text
+        assert!(!is_newer("1.0.0", "1.0.0"));
+        assert!(!is_newer("1.0.0", "1.1.0")); // the server went back: not an update
+        // Not semver: any difference counts.
+        assert!(is_newer("v2", "v1"));
+        assert!(!is_newer("v1", "v1"));
+    }
+}

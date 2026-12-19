@@ -1,0 +1,35 @@
+{
+  "schema_version": 3,
+  "id": "example-game",
+  "game_id": "example-game",
+  "name": "Example Game",
+  "version": "1.0.2",
+  "description": "Two small files so you can try the installer: a readme and a settings file.",
+  "locations": {
+    "DOCUMENTS": {
+      "kind": "documents"
+    },
+    "GAME": {
+      "kind": "game",
+      "steam_app_id": 480,
+      "verify_file": "ExampleGame.exe",
+      "hint": "Pick the folder that contains ExampleGame.exe (usually inside steamapps/common)."
+    }
+  },
+  "files": [
+    {
+      "location": "DOCUMENTS",
+      "path": "My Games/Example Game/settings.ini",
+      "sha256": "fc7026fa27fb17a54768cae9cc2ce6c8e849b1705ffd77ed18b63a6874f4eef2",
+      "size": 22,
+      "action": "replace"
+    },
+    {
+      "location": "GAME",
+      "path": "mods/readme.txt",
+      "sha256": "3aed4ee1bd254f48c4cbce5bb11a90f7007dc84dbfd65d575a867b0de221a9a4",
+      "size": 24,
+      "action": "replace"
+    }
+  ]
+}

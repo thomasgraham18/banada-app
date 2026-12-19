@@ -1,0 +1,332 @@
+//! Settings that persist between launches: `settings.json` in the app's data
+//! folder (next to the install records).
+//!
+//! - Missing file: defaults.
+//! - File that isn't JSON at all: set aside as `settings.json.damaged-<time>`
+//!   (never deleted, never overwritten), then defaults. The player is told
+//!   once. If it can't be moved, the app uses defaults and doesn't save, so
+//!   the file stays as it was.
+//! - Fields this version doesn't know (written by a newer version) are kept
+//!   and written back unchanged. A known field with a value this version
+//!   doesn't understand falls back to its default on its own; the rest of
+//!   the file still counts.
+//! - Saving writes a temp file and renames it over the real one, on a
+//!   background thread so the UI never waits on the disk.
+
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+    sync::mpsc::{self, Receiver, Sender},
+    thread,
+};
+
+use serde::{Deserialize, Serialize};
+
+const FILE: &str = "settings.json";
+
+/// Which page the app opens on.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartPage {
+    #[default]
+    Home,
+    /// Wherever the player was when they last closed the app.
+    LastUsed,
+}
+
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub start_page: StartPage,
+    /// The page open last (a page id: "home", "activity", a feature id).
+    pub last_page: String,
+    /// The player turned off automatic update checks (stored this way
+    /// round so a missing field means "check").
+    pub skip_update_checks: bool,
+    /// Where Downloads saves files; `None` = the Windows Downloads folder.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub downloads_folder: Option<PathBuf>,
+    /// The player turned off the 15-minute check for new content.
+    pub skip_content_checks: bool,
+    /// Content updates already announced, "<feature>/<pack>" -> version,
+    /// so each new version is announced once.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub announced_updates: BTreeMap<String, String>,
+    /// Prism Launcher's program, when the player pointed Banada at it
+    /// ("Locate Prism"); `None` = find it by itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prism_exe: Option<PathBuf>,
+    /// Fields from a newer version, kept as they are.
+    #[serde(flatten)]
+    pub other: serde_json::Map<String, serde_json::Value>,
+}
+
+/// What loading found.
+#[derive(Debug, PartialEq)]
+pub enum Loaded {
+    Ok(Settings),
+    /// No file yet (first launch) or no data folder.
+    Defaults,
+    /// The file couldn't be read; it was moved to `settings.json.damaged-<time>`.
+    SetAside,
+    /// The file is there but couldn't be read or moved aside (locked, no
+    /// permission). Use defaults and don't save over it.
+    LeaveAlone,
+}
+
+pub fn load(dir: &Path) -> Loaded {
+    let path = dir.join(FILE);
+    let bytes = match fs::read(&path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Loaded::Defaults,
+        // Can't even read it (locked, permissions): leave it alone.
+        Err(_) => return Loaded::LeaveAlone,
+    };
+    match serde_json::from_slice::<serde_json::Value>(&bytes) {
+        Ok(serde_json::Value::Object(fields)) => Loaded::Ok(lenient(fields)),
+        // Not JSON, or not an object: set it aside under a name of its own,
+        // so an earlier damaged copy is never replaced.
+        _ => {
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis());
+            let aside = dir.join(format!("{FILE}.damaged-{stamp}"));
+            match fs::rename(&path, aside) {
+                Ok(()) => Loaded::SetAside,
+                Err(_) => Loaded::LeaveAlone,
+            }
+        }
+    }
+}
+
+/// Settings from a JSON object, field by field: a field this version can't
+/// read gets its default instead of failing the whole file.
+fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
+    fn take<T: serde::de::DeserializeOwned + Default>(
+        fields: &mut serde_json::Map<String, serde_json::Value>,
+        name: &str,
+    ) -> T {
+        fields
+            .remove(name)
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default()
+    }
+    Settings {
+        start_page: take(&mut fields, "start_page"),
+        last_page: take(&mut fields, "last_page"),
+        skip_update_checks: take(&mut fields, "skip_update_checks"),
+        downloads_folder: take(&mut fields, "downloads_folder"),
+        skip_content_checks: take(&mut fields, "skip_content_checks"),
+        announced_updates: take(&mut fields, "announced_updates"),
+        prism_exe: take(&mut fields, "prism_exe"),
+        other: fields,
+    }
+}
+
+pub fn save(dir: &Path, settings: &Settings) -> std::io::Result<()> {
+    use std::io::Write;
+    fs::create_dir_all(dir)?;
+    let json = serde_json::to_vec_pretty(settings).map_err(std::io::Error::other)?;
+    let tmp = dir.join(format!("{FILE}.tmp"));
+    let mut file = fs::File::create(&tmp)?;
+    file.write_all(&json)?;
+    // On disk before the rename, so a power cut can't leave an empty file.
+    file.sync_all()?;
+    drop(file);
+    fs::rename(&tmp, dir.join(FILE))
+}
+
+/// The settings in use, and a background thread that saves them.
+pub struct SettingsStore {
+    settings: Settings,
+    saves: Option<Sender<Settings>>,
+    failures: Receiver<()>,
+}
+
+impl SettingsStore {
+    /// Load from the app's data folder. Returns the store and whether the
+    /// old file was damaged (so the caller can tell the player).
+    pub fn open(dir: Option<PathBuf>) -> (Self, bool) {
+        let loaded = dir.as_deref().map(load);
+        let leave_alone = loaded == Some(Loaded::LeaveAlone);
+        let (settings, damaged) = match loaded {
+            Some(Loaded::Ok(s)) => (s, false),
+            Some(Loaded::SetAside) => (Settings::default(), true),
+            Some(Loaded::Defaults | Loaded::LeaveAlone) | None => (Settings::default(), false),
+        };
+        let (fail_tx, failures) = mpsc::channel();
+        // A file we couldn't read or move must not be saved over.
+        let saves = dir
+            .filter(|_| !leave_alone)
+            .and_then(|dir| spawn_saver(dir, fail_tx));
+        (
+            SettingsStore {
+                settings,
+                saves,
+                failures,
+            },
+            damaged,
+        )
+    }
+
+    pub fn get(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// Change the settings and save them (if anything changed).
+    pub fn update(&mut self, change: impl FnOnce(&mut Settings)) {
+        let before = self.settings.clone();
+        change(&mut self.settings);
+        if self.settings != before {
+            if let Some(tx) = &self.saves {
+                let _ = tx.send(self.settings.clone());
+            }
+        }
+    }
+
+    /// True if a save failed since the last call.
+    pub fn save_failed(&self) -> bool {
+        let mut failed = false;
+        while self.failures.try_recv().is_ok() {
+            failed = true;
+        }
+        failed
+    }
+}
+
+/// One thread writes every save in order; if several are queued only the
+/// newest is written. It ends when the store is dropped.
+fn spawn_saver(dir: PathBuf, failures: Sender<()>) -> Option<Sender<Settings>> {
+    let (tx, rx) = mpsc::channel::<Settings>();
+    thread::Builder::new()
+        .name("settings".into())
+        .spawn(move || {
+            while let Ok(mut latest) = rx.recv() {
+                while let Ok(newer) = rx.try_recv() {
+                    latest = newer;
+                }
+                if save(&dir, &latest).is_err() {
+                    let _ = failures.send(());
+                }
+            }
+        })
+        .ok()?;
+    Some(tx)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("banada-settings-test-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            TempDir(dir)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn missing_file_gives_defaults() {
+        let tmp = TempDir::new("missing");
+        assert_eq!(load(&tmp.0), Loaded::Defaults);
+    }
+
+    #[test]
+    fn round_trip_keeps_unknown_fields() {
+        let tmp = TempDir::new("roundtrip");
+        fs::write(
+            tmp.0.join(FILE),
+            r#"{"start_page": "last_used", "last_page": "mods", "from_the_future": {"x": 1}}"#,
+        )
+        .unwrap();
+        let Loaded::Ok(mut s) = load(&tmp.0) else { panic!("should load") };
+        assert_eq!(s.start_page, StartPage::LastUsed);
+        assert_eq!(s.last_page, "mods");
+        assert_eq!(s.downloads_folder, None);
+        s.last_page = "activity".into();
+        s.downloads_folder = Some(PathBuf::from(r"D:\Stuff"));
+        s.skip_content_checks = true;
+        s.announced_updates.insert("mods/example".into(), "1.2.0".into());
+        save(&tmp.0, &s).unwrap();
+        let text = fs::read_to_string(tmp.0.join(FILE)).unwrap();
+        assert!(text.contains("from_the_future"), "{text}");
+        assert!(!tmp.0.join(format!("{FILE}.tmp")).exists());
+        let Loaded::Ok(again) = load(&tmp.0) else { panic!() };
+        assert_eq!(again, s);
+    }
+
+    #[test]
+    fn missing_fields_use_defaults() {
+        let tmp = TempDir::new("partial");
+        fs::write(tmp.0.join(FILE), "{}").unwrap();
+        assert_eq!(load(&tmp.0), Loaded::Ok(Settings::default()));
+    }
+
+    #[test]
+    fn damaged_file_is_set_aside_not_deleted() {
+        let tmp = TempDir::new("damaged");
+        fs::write(tmp.0.join(FILE), "{ not json").unwrap();
+        assert_eq!(load(&tmp.0), Loaded::SetAside);
+        assert!(!tmp.0.join(FILE).exists());
+        assert_eq!(load(&tmp.0), Loaded::Defaults);
+        // A second damaged file doesn't replace the first.
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        fs::write(tmp.0.join(FILE), "[1, 2]").unwrap();
+        assert_eq!(load(&tmp.0), Loaded::SetAside);
+        let mut aside: Vec<String> = fs::read_dir(&tmp.0)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("settings.json.damaged-"))
+            .map(|p| fs::read_to_string(p).unwrap())
+            .collect();
+        aside.sort();
+        assert_eq!(aside, vec!["[1, 2]", "{ not json"]);
+    }
+
+    #[test]
+    fn a_value_this_version_cannot_read_only_resets_that_field() {
+        let tmp = TempDir::new("lenient");
+        fs::write(
+            tmp.0.join(FILE),
+            r#"{"start_page": "favourites", "last_page": "mods", "new_thing": 3}"#,
+        )
+        .unwrap();
+        let Loaded::Ok(s) = load(&tmp.0) else { panic!("should load") };
+        assert_eq!(s.start_page, StartPage::Home);
+        assert_eq!(s.last_page, "mods");
+        assert_eq!(s.other.get("new_thing"), Some(&serde_json::json!(3)));
+    }
+
+    #[test]
+    fn store_saves_in_the_background() {
+        let tmp = TempDir::new("store");
+        let (mut store, damaged) = SettingsStore::open(Some(tmp.0.clone()));
+        assert!(!damaged);
+        store.update(|s| s.last_page = "first".into());
+        store.update(|s| s.last_page = "second".into());
+        // Dropping the store ends the saver after it has written everything.
+        drop(store);
+        let start = std::time::Instant::now();
+        loop {
+            if let Loaded::Ok(s) = load(&tmp.0) {
+                if s.last_page == "second" {
+                    break;
+                }
+            }
+            assert!(start.elapsed() < std::time::Duration::from_secs(5), "never saved");
+            thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+}

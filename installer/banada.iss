@@ -1,0 +1,64 @@
+; Inno Setup 6 script for Banada's installer. Build it with scripts\release.ps1
+; (which passes the version and the exe), or by hand:
+;   ISCC.exe /DAppVersion=0.2.0 /DSourceExe=..\target\release\banada.exe installer\banada.iss
+;
+; Per-user install, no administrator rights: the app goes to
+; %LOCALAPPDATA%\Programs\Banada. Its data (receipts, backups, settings,
+; logs) lives in %LOCALAPPDATA%\BanadaMods and is NOT removed on uninstall:
+; the receipts are what lets Banada undo mods it installed in games.
+;
+; Banada updates itself by running a newer copy of this installer with
+; /VERYSILENT /SUPPRESSMSGBOXES /NORESTART; the [Run] section then starts
+; the new version again.
+
+#ifndef AppVersion
+  #error Pass /DAppVersion=x.y.z (scripts\release.ps1 does this)
+#endif
+#ifndef SourceExe
+  #define SourceExe "..\target\release\banada.exe"
+#endif
+
+[Setup]
+; AppId identifies Banada to Windows and to Inno Setup across versions (it
+; is how an update finds the existing install and its uninstall entry).
+; It must NEVER change, or updates would install a second copy.
+AppId={{D093E6F1-FB85-43CA-A58A-C9D0C9D2BDB9}
+AppName=Banada
+AppVersion={#AppVersion}
+AppVerName=Banada {#AppVersion}
+AppPublisher=Banada
+DefaultDirName={localappdata}\Programs\Banada
+DisableDirPage=yes
+DisableProgramGroupPage=yes
+DisableReadyPage=yes
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+OutputBaseFilename=banada-{#AppVersion}-setup
+Compression=lzma2/max
+SolidCompression=yes
+WizardStyle=modern
+; Close a running Banada (it closes itself before an update, but a second
+; window might still be open) and don't restart it through the Restart
+; Manager: [Run] starts the new version instead.
+CloseApplications=yes
+RestartApplications=no
+UninstallDisplayIcon={app}\banada.exe
+UninstallDisplayName=Banada
+SetupLogging=yes
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+[Files]
+Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "banada.exe"; Flags: ignoreversion
+
+[Icons]
+Name: "{autoprograms}\Banada"; Filename: "{app}\banada.exe"
+Name: "{autodesktop}\Banada"; Filename: "{app}\banada.exe"; Tasks: desktopicon
+
+[Run]
+; Normal install: offer to start Banada on the last page.
+Filename: "{app}\banada.exe"; Description: "{cm:LaunchProgram,Banada}"; Flags: nowait postinstall skipifsilent
+; Silent install (an update from inside Banada): start the new version.
+Filename: "{app}\banada.exe"; Flags: nowait; Check: WizardSilent

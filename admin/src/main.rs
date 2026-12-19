@@ -1,0 +1,364 @@
+//! Command-line front end for the admin tools. All the real work is in the
+//! library (`banada_admin`); this only parses arguments and prints results.
+
+use std::{
+    net::{IpAddr, SocketAddr},
+    path::PathBuf,
+    process::ExitCode,
+    sync::Arc,
+    time::Duration,
+};
+
+use banada_admin::{check, content_key_path, keygen, sign_site, prune, publish, read_key, release, start_server, ReleaseOptions, Bump, Event, PackStatus, PublishOptions, ServerOptions};
+use clap::{Parser, Subcommand, ValueEnum};
+
+#[derive(Parser)]
+#[command(name = "banada-admin", version, about = "Build and check the mod server's static files")]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Turn a mock directory into the site (catalog.json, manifests, blobs).
+    Publish {
+        /// The mock directory: <game>/game.json and <game>/<pack>/{GAME,DOCUMENTS,...}
+        #[arg(long)]
+        mock: PathBuf,
+        /// The site folder to write (what the web server serves).
+        #[arg(long)]
+        site: PathBuf,
+        /// Where the site is served from; used for manifest URLs.
+        #[arg(long, default_value = "https://banadaapp.thomasg.ca")]
+        base_url: String,
+        /// Which part of the version to increase for packs whose files changed.
+        #[arg(long, value_enum, default_value_t = BumpArg::Patch)]
+        bump: BumpArg,
+        /// The content key to sign with (default: %USERPROFILE%\.banada\content-key,
+        /// or BANADA_CONTENT_KEY). Apps from 0.3.0 refuse unsigned content.
+        #[arg(long)]
+        content_key: Option<PathBuf>,
+    },
+    /// Check the site's signatures and sign what has none yet (publish signs
+    /// what it writes). Files changed on the server are refused.
+    Sign {
+        #[arg(long)]
+        site: PathBuf,
+        #[arg(long)]
+        content_key: Option<PathBuf>,
+        /// Sign every file as it is now, even ones whose signature no longer
+        /// matches. Only after checking nobody else changed them.
+        #[arg(long)]
+        trust_site_as_it_is: bool,
+    },
+    /// Check that a site is complete and undamaged, as a client would see it.
+    Check {
+        #[arg(long)]
+        site: PathBuf,
+    },
+    /// List blobs no manifest uses; add --yes to delete them.
+    Prune {
+        #[arg(long)]
+        site: PathBuf,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Serve the site folder over HTTP (what the Cloudflare Tunnel points at)
+    /// until you press Ctrl+C.
+    Serve {
+        #[arg(long)]
+        site: PathBuf,
+        #[arg(long, default_value_t = banada_admin::server::DEFAULT_PORT)]
+        port: u16,
+        /// Address to listen on. Keep 127.0.0.1 so only this PC (and the tunnel) can connect.
+        #[arg(long, default_value = "127.0.0.1")]
+        bind: IpAddr,
+    },
+    /// Make a signing key: the release key (app updates) or the content key
+    /// (pack lists). Keep it outside the repo and back it up: without the
+    /// release key installed copies can't be updated, without the content
+    /// key they can't get new packs.
+    Keygen {
+        /// Where to write the private key (refuses to overwrite).
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Publish a new version of the app into <site>/app/ (signed latest.json).
+    Release {
+        #[arg(long)]
+        site: PathBuf,
+        /// e.g. 0.2.0 (no leading v)
+        #[arg(long)]
+        version: String,
+        /// A text file with the release notes players see.
+        #[arg(long)]
+        notes: PathBuf,
+        /// The Inno Setup installer (.exe).
+        #[arg(long)]
+        installer: PathBuf,
+        /// The portable zip.
+        #[arg(long)]
+        portable: PathBuf,
+        /// The private key from `keygen`.
+        #[arg(long)]
+        key: PathBuf,
+        /// The public key the app has built in (client/release_pubkey.txt).
+        /// If given, refuses to release with a key that doesn't match it.
+        #[arg(long)]
+        public_key_file: Option<PathBuf>,
+        /// Release even if the version isn't newer than the one in app/.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Import a Prism instance export (zip) as a Minecraft pack in
+    /// <workspace>/mock/minecraft/<id>. Worlds, Distant Horizons data,
+    /// screenshots, logs and crash reports are left out. Importing again
+    /// replaces the instance (publish then makes the next version).
+    ImportPrism {
+        /// The admin workspace (holds mock/ and site/).
+        #[arg(long)]
+        workspace: PathBuf,
+        /// The zip Prism's "Export Instance" made.
+        #[arg(long)]
+        zip: PathBuf,
+        /// The pack id (letters, digits, - and _).
+        #[arg(long)]
+        id: String,
+        /// Display name for a new pack (default: the instance's name in Prism).
+        #[arg(long)]
+        name: Option<String>,
+        /// Only show what would ship; change nothing.
+        #[arg(long)]
+        preview: bool,
+    },
+    /// Print the public key of a release key file.
+    Pubkey {
+        #[arg(long)]
+        key: PathBuf,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum BumpArg {
+    Patch,
+    Minor,
+    Major,
+}
+
+fn main() -> ExitCode {
+    match run(Cli::parse()) {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn human(bytes: u64) -> String {
+    match bytes {
+        b if b < 1024 => format!("{b} B"),
+        b if b < 1024 * 1024 => format!("{:.1} KB", b as f64 / 1024.0),
+        b if b < 1024 * 1024 * 1024 => format!("{:.1} MB", b as f64 / (1024.0 * 1024.0)),
+        b => format!("{:.2} GB", b as f64 / (1024.0 * 1024.0 * 1024.0)),
+    }
+}
+
+/// The content key: the given file, or the usual place.
+fn content_key_for(path: Option<PathBuf>) -> banada_admin::Result<ed25519_dalek::SigningKey> {
+    let path = path.or_else(content_key_path).ok_or_else(|| {
+        banada_admin::AdminError::Invalid("no content key given and no user folder to look in".into())
+    })?;
+    if !path.is_file() {
+        return Err(banada_admin::AdminError::Invalid(format!(
+            "there is no content key at {}: restore it from your backup, or (first time only) \
+             make one with `banada-admin keygen --out {}` and put its public key in client/content_pubkey.txt",
+            path.display(),
+            path.display()
+        )));
+    }
+    read_key(&path)
+}
+
+fn run(cli: Cli) -> banada_admin::Result<ExitCode> {
+    match cli.command {
+        Command::ImportPrism { workspace, zip, id, name, preview } => {
+            let p = banada_admin::preview_export(&zip)?;
+            p.check()?;
+            if let Ok(info) = &p.info {
+                println!("{}", info.summary());
+            }
+            println!("Ships: {} files, {}", p.ships.len(), human(p.total_bytes()));
+            for (group, n) in banada_admin::ExportPreview::groups(p.ships.keys()) {
+                println!("  {group:<40} {n}");
+            }
+            println!("Never shipped: {} files", p.never.len());
+            for (group, n) in banada_admin::ExportPreview::groups(p.never.iter()) {
+                println!("  {group:<40} {n}");
+            }
+            for (path, why) in &p.ignored {
+                println!("Left out: {path} ({why})");
+            }
+            if preview {
+                return Ok(ExitCode::SUCCESS);
+            }
+            let name = name.or(p.instance_name.clone()).unwrap_or_else(|| id.clone());
+            let ws = banada_admin::Workspace::new(workspace);
+            let report = banada_admin::import_export(&ws, &zip, &id, &name)?;
+            println!(
+                "\n{} {}: {} files, {}. Publish to send it to friends.",
+                if report.replaced { "Replaced the instance of" } else { "Imported" },
+                report.pack_id,
+                report.files,
+                human(report.bytes)
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Publish { mock, site, base_url, bump, content_key } => {
+            // Read the key first: no point publishing what can't be signed.
+            let key = content_key_for(content_key)?;
+            // Refuse to build on a site someone else changed.
+            sign_site(&site, &key, &[])?;
+            let opts = PublishOptions {
+                mock,
+                site,
+                base_url,
+                bump: match bump {
+                    BumpArg::Patch => Bump::Patch,
+                    BumpArg::Minor => Bump::Minor,
+                    BumpArg::Major => Bump::Major,
+                },
+                only: None,
+            };
+            let report = publish(&opts, &|event| match event {
+                Event::Pack { id } => eprintln!("reading {id}"),
+                Event::Hashing { file, .. } => eprintln!("  hashing {file}"),
+                Event::BlobAdded { file, bytes } => eprintln!("  + blob {file} ({})", human(bytes)),
+            })?;
+            println!();
+            for p in &report.packs {
+                let what = match &p.status {
+                    PackStatus::New { version } => format!("new       v{version}"),
+                    PackStatus::Updated { from, to } => format!("updated   v{from} -> v{to}"),
+                    PackStatus::Unchanged { version } => format!("unchanged v{version}"),
+                };
+                println!("{:<28} {what:<24} {} files, {}", p.id, p.files, human(p.bytes));
+            }
+            for id in &report.skipped {
+                println!("{id:<28} skipped (draft)");
+            }
+            println!(
+                "\n{} new blob(s); catalog.json {}.",
+                report.blobs_added,
+                if report.catalog_changed { "updated" } else { "unchanged" }
+            );
+            let signed = sign_site(&opts.site, &key, &report.written)?;
+            println!("{signed} signature(s) written.");
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Sign { site, content_key, trust_site_as_it_is } => {
+            let key = content_key_for(content_key)?;
+            let mut all = Vec::new();
+            if trust_site_as_it_is {
+                all.push(site.join("catalog.json"));
+                if let Ok(dir) = std::fs::read_dir(site.join("manifests")) {
+                    all.extend(dir.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")));
+                }
+            }
+            println!("{} signature(s) written.", sign_site(&site, &key, &all)?);
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Check { site } => {
+            let report = check(&site)?;
+            for w in &report.warnings {
+                println!("warning: {w}");
+            }
+            for p in &report.problems {
+                println!("PROBLEM: {p}");
+            }
+            if report.problems.is_empty() {
+                println!("ok: {} pack(s), {} blob(s) verified", report.packs, report.blobs);
+                Ok(ExitCode::SUCCESS)
+            } else {
+                Ok(ExitCode::FAILURE)
+            }
+        }
+        Command::Prune { site, yes } => {
+            let orphans = prune(&site, yes)?;
+            for path in &orphans {
+                println!("{}{}", if yes { "deleted " } else { "unused  " }, path.display());
+            }
+            match (orphans.len(), yes) {
+                (0, _) => println!("nothing to prune"),
+                (n, true) => println!("deleted {n} file(s)"),
+                (n, false) => println!("{n} unused file(s); run again with --yes to delete them"),
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Keygen { out } => {
+            let public = keygen(&out)?;
+            println!("private key written to {}", out.display());
+            println!("BACK IT UP somewhere safe and never commit or share it.");
+            println!("public key (put it in client/release_pubkey.txt or client/content_pubkey.txt):\n{public}");
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Pubkey { key } => {
+            let key = read_key(&key)?;
+            println!("{}", banada_core::update::to_hex(key.verifying_key().as_bytes()));
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Release { site, version, notes, installer, portable, key, public_key_file, force } => {
+            use banada_admin::AdminError;
+            let notes = std::fs::read_to_string(&notes).map_err(|e| AdminError::io(&notes, e))?;
+            let key = read_key(&key)?;
+            if let Some(path) = public_key_file {
+                let text = std::fs::read_to_string(&path).map_err(|e| AdminError::io(&path, e))?;
+                let expected = banada_core::update::parse_public_key(&text)?;
+                if expected != key.verifying_key() {
+                    return Err(AdminError::Invalid(format!(
+                        "this key doesn't match {}; installed copies would reject the release",
+                        path.display()
+                    )));
+                }
+            }
+            let report = release(&ReleaseOptions {
+                site,
+                version,
+                notes,
+                installer,
+                portable,
+                key,
+                force,
+            })?;
+            let r = &report.release;
+            println!("released {}", r.version);
+            for f in [&r.installer, &r.portable] {
+                println!("  {} ({}, sha256 {})", f.file, human(f.size), f.sha256);
+            }
+            println!("signed with public key {}", report.public_key);
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Serve { site, port, bind } => {
+            let mut opts = ServerOptions::new(site.clone());
+            opts.addr = SocketAddr::new(bind, port);
+            let server = start_server(
+                opts,
+                Arc::new(|r| println!("{} {} {} {}", r.method, r.path, r.status, human(r.bytes))),
+            )?;
+            let addr = server.local_addr();
+            println!("serving {} at http://{addr}", site.display());
+            if !bind.is_loopback() {
+                println!("warning: listening on {bind}, so other computers can connect directly");
+            }
+            println!("press Ctrl+C (or close this window) to stop serving\n");
+            // Runs until Ctrl+C ends the process, or the server fails.
+            loop {
+                std::thread::sleep(Duration::from_millis(500));
+                if let Some(why) = server.failure() {
+                    return Err(banada_admin::AdminError::Invalid(why));
+                }
+            }
+        }
+    }
+}

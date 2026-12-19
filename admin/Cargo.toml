@@ -1,0 +1,26 @@
+[package]
+name = "banada-admin"
+version.workspace = true
+edition.workspace = true
+description = "Turns a mock directory of mod packs into the static site the client downloads from"
+
+# The logic lives in the library so a future GUI editor can reuse it; the
+# command-line program in src/main.rs is a thin wrapper around it.
+[lib]
+name = "banada_admin"
+path = "src/lib.rs"
+
+[[bin]]
+name = "banada-admin"
+path = "src/main.rs"
+
+[dependencies]
+banada-core = { path = "../core" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+clap = { version = "4", features = ["derive"] }
+ed25519-dalek = "2"
+getrandom = "0.3"
+tiny_http = { version = "0.12", default-features = false }
+zip = { version = "9.10.0", default-features = false, features = ["deflate"] }

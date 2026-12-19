@@ -1,0 +1,13 @@
+target/
+*.rs.bk
+
+# Release signing keys must never be committed.
+release-key*
+*release-key*
+# The content signing key likewise.
+content-key*
+*content-key*
+.banada/
+*.key
+# Local update-feed tests (scripts/release.ps1 into the example server).
+example-server/app/

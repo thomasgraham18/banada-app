@@ -1,0 +1,343 @@
+//! The Minecraft page: Minecraft packs, each one of the owner's Prism
+//! instances. A pack is made (or updated) by importing a Prism export zip;
+//! its name, description and server can be edited here. They live in
+//! `mock/minecraft/`.
+
+use std::path::PathBuf;
+
+use banada_admin::{
+    minecraft::{import_export, pack_dir, preview_export, set_instance_name, ExportPreview, MINECRAFT_FOLDER},
+    workspace::{save_pack, PackDoc},
+    Experience, PackConfig,
+};
+use banada_ui as kit;
+use eframe::egui::{self, Align, Layout, Margin, RichText};
+
+use crate::{
+    app::{chrome, App, Screen},
+    mods_page::{self, confirm_box, free_id, message_line, Act, DeleteTarget},
+    theme::*,
+    worker::Event,
+};
+
+/// An export picked for import, once its contents were read.
+pub struct PendingImport {
+    pub zip: PathBuf,
+    pub preview: ExportPreview,
+    /// The pack it replaces, or `None` for a new pack.
+    pub into: Option<String>,
+    /// Name for a new pack.
+    pub name: String,
+}
+
+/// The details being edited for one pack.
+#[derive(Clone, PartialEq)]
+pub struct DetailsForm {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub server: String,
+}
+
+#[derive(Default)]
+pub struct MinecraftUi {
+    pub pending: Option<PendingImport>,
+    pub editing: Option<DetailsForm>,
+}
+
+/// What the owner did this frame.
+enum Do {
+    Pick(Option<String>),
+    Import,
+    CancelImport,
+    Edit(String),
+    SaveDetails,
+    CancelEdit,
+    Mods(Act),
+}
+
+/// Every Minecraft pack.
+fn packs(app: &App) -> Vec<PackDoc> {
+    app.games
+        .iter()
+        .flat_map(|g| g.packs.iter())
+        .filter(|p| p.config.experience == Experience::Minecraft)
+        .cloned()
+        .collect()
+}
+
+pub fn draw(app: &mut App, ui: &mut egui::Ui) {
+    chrome(ui, app, Screen::Minecraft);
+    let mut todo: Option<Do> = None;
+    let busy = app.busy.is_some();
+    let packs = packs(app);
+
+    egui::CentralPanel::default()
+        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 32, right: 32, top: 28, bottom: 16 }))
+        .show(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                ui.set_max_width(ui.available_width().min(900.0));
+                ui.horizontal(|ui| {
+                    kit::heading(ui, "Minecraft");
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if app.minecraft.pending.is_none() && primary_button(ui, "+ Import Prism export…", !busy) {
+                            todo = Some(Do::Pick(None));
+                        }
+                    });
+                });
+                ui.label(
+                    RichText::new(
+                        "Your Prism Launcher instances, for friends to install and play in one click. In Prism, \
+                         right-click the instance, choose Export, and import the zip here.",
+                    )
+                    .color(DESC),
+                );
+                ui.add_space(20.0);
+                message_line(ui, app);
+                if let Some(target) = app.confirm_delete.clone() {
+                    if let Some(a) = confirm_box(ui, app, &target) {
+                        todo = Some(Do::Mods(a));
+                    }
+                }
+                if let Some(pending) = &mut app.minecraft.pending {
+                    if let Some(d) = draw_pending(ui, pending, busy) {
+                        todo = Some(d);
+                    }
+                    ui.add_space(16.0);
+                }
+                if packs.is_empty() {
+                    kit::card(ui, |ui| {
+                        ui.label(RichText::new("No Minecraft packs yet. Use + Import Prism export.").color(MUTED));
+                    });
+                }
+                for pack in &packs {
+                    if let Some(d) = draw_pack(ui, app, pack, busy) {
+                        todo = Some(d);
+                    }
+                    ui.add_space(12.0);
+                }
+            });
+        });
+
+    if let Some(d) = todo {
+        perform(app, d);
+    }
+}
+
+fn draw_pending(ui: &mut egui::Ui, pending: &mut PendingImport, busy: bool) -> Option<Do> {
+    let mut todo = None;
+    let p = &pending.preview;
+    kit::card(ui, |ui| {
+        let title = match &pending.into {
+            Some(id) => format!("Import a newer export into {id}"),
+            None => "Import a new Minecraft pack".to_owned(),
+        };
+        ui.label(RichText::new(title).font(bold(16.0)).color(TEXT));
+        ui.label(RichText::new(pending.zip.display().to_string()).font(mono(12.0)).color(MUTED));
+        ui.add_space(8.0);
+        match &p.info {
+            Ok(info) => {
+                ui.label(RichText::new(info.summary()).color(TEXT));
+            }
+            Err(why) => {
+                ui.label(RichText::new(format!("This isn't a Prism instance export: {why}.")).color(RED));
+            }
+        }
+        ui.add_space(8.0);
+        ui.columns(2, |cols| {
+            cols[0].label(
+                RichText::new(format!("Ships: {} · {}", plural(p.ships.len(), "file"), human_size(p.total_bytes())))
+                    .font(bold(14.0))
+                    .color(GREEN),
+            );
+            for (group, n) in ExportPreview::groups(p.ships.keys()) {
+                cols[0].label(RichText::new(format!("{group}  ({n})")).font(mono(12.0)).color(DESC));
+            }
+            cols[1].label(
+                RichText::new(format!("Never ships: {}", plural(p.never.len(), "file"))).font(bold(14.0)).color(AMBER),
+            );
+            cols[1].label(
+                RichText::new("Worlds and their backups, screenshots, logs, crash reports, Distant Horizons data and map/waypoint data stay with each player.")
+                    .color(MUTED),
+            );
+            for (group, n) in ExportPreview::groups(p.never.iter()) {
+                cols[1].label(RichText::new(format!("{group}  ({n})")).font(mono(12.0)).color(DESC));
+            }
+            for (path, why) in p.ignored.iter().take(10) {
+                cols[1].label(RichText::new(format!("Left out: {path} ({why})")).color(MUTED));
+            }
+        });
+        ui.add_space(10.0);
+        if pending.into.is_none() {
+            ui.horizontal(|ui| {
+                field_label(ui, "Name");
+                text_field(ui, &mut pending.name, !busy);
+            });
+            ui.add_space(8.0);
+        }
+        ui.horizontal(|ui| {
+            let ok = p.check().is_ok() && (pending.into.is_some() || !pending.name.trim().is_empty());
+            if primary_button(ui, "Import", ok && !busy) {
+                todo = Some(Do::Import);
+            }
+            if link(ui, "Cancel", MUTED, true) {
+                todo = Some(Do::CancelImport);
+            }
+        });
+    });
+    todo
+}
+
+fn draw_pack(ui: &mut egui::Ui, app: &mut App, pack: &PackDoc, busy: bool) -> Option<Do> {
+    let mut todo = None;
+    let row = mods_page::row_of(app, MINECRAFT_FOLDER, pack);
+    let plan = app.plan_for(&pack.id).cloned();
+    kit::card(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(&row.name).font(bold(15.0)).color(TEXT));
+                    kit::badge(ui, row.status.0, row.status.1);
+                });
+                if let Some(info) = plan.as_ref().and_then(|p| p.manifest.minecraft.as_ref()) {
+                    let mut line = info.summary();
+                    if let Some(server) = &info.server {
+                        line.push_str(&format!(" · joins {server}"));
+                    }
+                    ui.label(RichText::new(line).color(DESC));
+                }
+                ui.label(RichText::new(&row.detail).color(MUTED));
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if link(ui, "Delete", RED, !busy) {
+                    todo = Some(Do::Mods(Act::AskDelete(DeleteTarget::Pack(row.game.clone(), row.id.clone()))));
+                }
+                if outline_button(ui, "Edit details", !busy && app.minecraft.editing.is_none()) {
+                    todo = Some(Do::Edit(pack.id.clone()));
+                }
+                if outline_button(ui, "Import newer export…", !busy && app.minecraft.pending.is_none()) {
+                    todo = Some(Do::Pick(Some(pack.id.clone())));
+                }
+            });
+        });
+        if let Some(plan) = &plan {
+            for problem in &plan.problems {
+                let color = if problem.is_error() { RED } else { AMBER };
+                ui.label(RichText::new(&problem.text).color(color));
+            }
+        }
+        if let Some(form) = app.minecraft.editing.as_mut().filter(|f| f.id == pack.id) {
+            ui.add_space(10.0);
+            ui.separator();
+            ui.add_space(6.0);
+            egui::Grid::new(("mc-details", &pack.id)).num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
+                field_label(ui, "Name");
+                text_field(ui, &mut form.name, !busy);
+                ui.end_row();
+                field_label(ui, "Description");
+                text_field(ui, &mut form.description, !busy);
+                ui.end_row();
+                field_label(ui, "Server");
+                text_field_hint(ui, &mut form.server, !busy, "play.example.com (optional)");
+                ui.end_row();
+            });
+            let server = form.server.trim();
+            let server_ok = server.is_empty() || banada_admin::is_server_address(server);
+            if !server_ok {
+                ui.label(RichText::new("A server looks like play.example.com or play.example.com:25565.").color(RED));
+            }
+            ui.label(
+                RichText::new("Friends join the server when they press Play. Publish to send changes to friends.")
+                    .color(MUTED),
+            );
+            ui.horizontal(|ui| {
+                if primary_button(ui, "Save", server_ok && !form.name.trim().is_empty() && !busy) {
+                    todo = Some(Do::SaveDetails);
+                }
+                if link(ui, "Cancel", MUTED, true) {
+                    todo = Some(Do::CancelEdit);
+                }
+            });
+        }
+    });
+    todo
+}
+
+fn perform(app: &mut App, todo: Do) {
+    match todo {
+        Do::Mods(act) => mods_page::perform(app, act),
+        Do::Pick(into) => {
+            let Some(zip) = rfd::FileDialog::new()
+                .set_title("Choose the zip Prism exported")
+                .add_filter("Prism export", &["zip"])
+                .pick_file()
+            else {
+                return;
+            };
+            app.job("reading the export", move |ctx| {
+                let preview = preview_export(&zip)?;
+                ctx.send(Event::ExportPreview { zip, preview, into });
+                Ok(String::new())
+            });
+        }
+        Do::CancelImport => app.minecraft.pending = None,
+        Do::Import => {
+            let Some(pending) = app.minecraft.pending.take() else { return };
+            let id = match &pending.into {
+                Some(id) => id.clone(),
+                None => {
+                    let taken: Vec<String> = app.games.iter().flat_map(|g| g.packs.iter().map(|p| p.id.clone())).collect();
+                    match free_id(&pending.name, &taken) {
+                        Some(id) => id,
+                        None => {
+                            app.status = Some(("The name needs at least one letter or digit.".into(), true));
+                            app.minecraft.pending = Some(pending);
+                            return;
+                        }
+                    }
+                }
+            };
+            let name = pending.name.trim().to_owned();
+            app.job("importing the export", move |ctx| {
+                ctx.progress("Unpacking the export…");
+                let report = import_export(&ctx.ws, &pending.zip, &id, &name)?;
+                ctx.reload()?;
+                Ok(format!(
+                    "{} {}: {}, {} ({} left out). Publish to send it to friends.",
+                    if report.replaced { "Updated" } else { "Imported" },
+                    report.pack_id,
+                    plural(report.files, "file"),
+                    human_size(report.bytes),
+                    report.left_out
+                ))
+            });
+        }
+        Do::Edit(id) => {
+            let Some(pack) = packs(app).into_iter().find(|p| p.id == id) else { return };
+            app.minecraft.editing = Some(DetailsForm {
+                name: pack.config.name.clone().unwrap_or_else(|| id.clone()),
+                description: pack.config.description.clone(),
+                server: pack.config.server.clone().unwrap_or_default(),
+                id,
+            });
+        }
+        Do::CancelEdit => app.minecraft.editing = None,
+        Do::SaveDetails => {
+            let Some(form) = app.minecraft.editing.take() else { return };
+            let Some(pack) = packs(app).into_iter().find(|p| p.id == form.id) else { return };
+            let config = PackConfig {
+                name: Some(form.name.trim().to_owned()),
+                description: form.description.trim().to_owned(),
+                server: Some(form.server.trim().to_owned()).filter(|s| !s.is_empty()),
+                ..pack.config
+            };
+            app.job("saving", move |ctx| {
+                save_pack(&ctx.ws.mock(), MINECRAFT_FOLDER, &form.id, &config)?;
+                // Prism shows the instance under this name.
+                set_instance_name(&pack_dir(&ctx.ws, &form.id), &form.name)?;
+                ctx.reload()?;
+                Ok("Saved. Publish to send the changes to friends.".into())
+            });
+        }
+    }
+}

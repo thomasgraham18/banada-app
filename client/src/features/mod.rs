@@ -1,0 +1,164 @@
+//! The app's features ("experiences"), e.g. Mods. Each owns its screens and
+//! logic; the shell (`crate::shell`) only knows them through `Feature`.
+//!
+//! To add a feature: write a module with a type that implements `Feature`,
+//! and add it to `all()`. Nothing else in the shell needs to change.
+
+pub mod downloads;
+pub mod minecraft;
+pub mod mods;
+
+use banada_core::catalog::Catalog;
+use banada_ui::Tone;
+use eframe::egui;
+
+use crate::services::{notify::Notifications, settings::SettingsStore, tasks::Tasks};
+
+/// What a feature can use from the app: the shared services.
+pub struct Cx<'a> {
+    pub tasks: &'a mut Tasks,
+    pub notes: &'a mut Notifications,
+    pub settings: &'a mut SettingsStore,
+    pub egui: &'a egui::Context,
+}
+
+/// A feature's card on Home.
+pub struct Card {
+    pub title: String,
+    /// One line, e.g. "2 packs installed".
+    pub status: String,
+    /// e.g. ("1 update", Tone::Accent).
+    pub badge: Option<(String, Tone)>,
+    /// Label of a button on the card; pressing it calls `Feature::card_action`.
+    pub action: Option<String>,
+}
+
+/// A newer version of something the player has (a pack they installed, a
+/// pack they downloaded). Features report these; the shell lists them on
+/// Home and announces each new version once. Nothing is ever applied
+/// without the player pressing the button.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ContentUpdate {
+    /// The feature that offers it (`Feature::id`).
+    pub feature_id: &'static str,
+    /// The pack's id in the catalog.
+    pub entry_id: String,
+    pub name: String,
+    pub installed_version: String,
+    pub available_version: String,
+    /// What the update will download, if known.
+    pub download_bytes: Option<u64>,
+    /// One line on what changes, e.g. "2 files changed, 1 added".
+    pub summary: String,
+    /// The button, e.g. "Update" or "Download new version".
+    pub action: String,
+    /// Why the last try failed, in plain words (the button then retries).
+    pub problem: Option<String>,
+    /// Set while it can't start: what's happening instead ("Updating…").
+    pub busy: Option<String>,
+}
+
+/// Is `available` a newer version than `installed`? Compared as semver;
+/// if either isn't semver, any difference counts.
+pub fn is_newer(available: &str, installed: &str) -> bool {
+    banada_core::update::is_newer(available, installed).unwrap_or(available != installed)
+}
+
+/// Take in a list re-loaded in the background. Each fresh item is matched
+/// with the old one of the same `key`: if the fresh one came back broken
+/// (`ok` false: say its manifest couldn't be fetched) and the old one
+/// wasn't, the old one stays, so a short drop-out changes nothing on
+/// screen. Otherwise `carry` moves what's on screen from the old item to
+/// the fresh one. Items no longer offered are dropped.
+pub fn merge_fresh<T>(
+    mut old: Vec<T>,
+    fresh: Vec<T>,
+    key: impl Fn(&T) -> &str,
+    ok: impl Fn(&T) -> bool,
+    carry: impl Fn(T, &mut T),
+) -> Vec<T> {
+    fresh
+        .into_iter()
+        .map(|mut item| match old.iter().position(|o| key(o) == key(&item)) {
+            Some(i) => {
+                let o = old.swap_remove(i);
+                if !ok(&item) && ok(&o) {
+                    o
+                } else {
+                    carry(o, &mut item);
+                    item
+                }
+            }
+            None => item,
+        })
+        .collect()
+}
+
+pub trait Feature {
+    /// Stable id: used in settings ("last page") and for tasks. Never shown.
+    fn id(&self) -> &'static str;
+    /// Name in the navigation and on Home.
+    fn title(&self) -> &str;
+    /// Its icon in the navigation and on its Home card.
+    fn icon(&self) -> banada_ui::Icon {
+        banada_ui::Icon::Layers
+    }
+    /// The feature's card on Home.
+    fn card(&self) -> Card;
+    /// The card's button was pressed. Return true to open the feature too.
+    fn card_action(&mut self, _cx: &mut Cx) -> bool {
+        true
+    }
+    /// Draw the feature's page (only called while it is shown).
+    fn ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx);
+    /// Called every frame whether or not the page is shown: pick up results
+    /// from background work so tasks and notifications stay current.
+    fn poll(&mut self, _cx: &mut Cx) {}
+    /// A fresh `catalog.json` from the background content check. Look for
+    /// new versions of what the player has (quietly: the check repeats).
+    fn catalog_changed(&mut self, _catalog: &Catalog, _cx: &mut Cx) {}
+    /// Newer versions of what the player has, right now.
+    fn updates(&self) -> Vec<ContentUpdate> {
+        Vec::new()
+    }
+    /// The player pressed an update's button (from Home). Start it the
+    /// feature's usual way. Return true to open the feature's page.
+    fn start_update(&mut self, _entry_id: &str, _cx: &mut Cx) -> bool {
+        false
+    }
+}
+
+/// Every feature, in navigation order.
+pub fn all(cx: &mut Cx) -> Vec<Box<dyn Feature>> {
+    vec![
+        Box::new(mods::Mods::new(cx)),
+        Box::new(minecraft::Minecraft::new(cx)),
+        Box::new(downloads::Downloads::new(cx)),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::merge_fresh;
+
+    /// (id, loaded, shown-on-screen state)
+    type Item = (&'static str, bool, u8);
+
+    fn merge(old: Vec<Item>, fresh: Vec<Item>) -> Vec<Item> {
+        merge_fresh(old, fresh, |i| i.0, |i| i.1, |o, n| n.2 = o.2)
+    }
+
+    #[test]
+    fn a_broken_reload_keeps_the_good_row() {
+        let old = vec![("a", true, 7), ("b", true, 8), ("gone", true, 9)];
+        let fresh = vec![("a", false, 0), ("b", true, 0), ("new", false, 0)];
+        // a: fresh is broken, old kept. b: fresh taken, screen state carried.
+        // new: added even though broken. gone: dropped.
+        assert_eq!(merge(old, fresh), vec![("a", true, 7), ("b", true, 8), ("new", false, 0)]);
+    }
+
+    #[test]
+    fn a_good_reload_replaces_a_broken_row() {
+        assert_eq!(merge(vec![("a", false, 3)], vec![("a", true, 0)]), vec![("a", true, 3)]);
+    }
+}

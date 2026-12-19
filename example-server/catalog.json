@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "id": "example-toolkit",
+      "name": "Example Toolkit",
+      "version": "1.0.0",
+      "description": "A few plain files to download: a readme, a settings sample and a short guide. Nothing gets installed.",
+      "experience": "files",
+      "manifest_url": "http://localhost:8000/manifests/example-toolkit.json"
+    },
+    {
+      "id": "example-extras",
+      "name": "Example Extras",
+      "version": "2.0.2",
+      "description": "A second pack for the same game. Needs nothing else; it just adds one extra file.",
+      "experience": "mods",
+      "manifest_url": "http://localhost:8000/manifests/example-extras.json",
+      "game_id": "example-game",
+      "game_name": "Example Game"
+    },
+    {
+      "id": "example-game",
+      "name": "Example Game",
+      "version": "1.0.2",
+      "description": "Two small files so you can try the installer: a readme and a settings file.",
+      "experience": "mods",
+      "manifest_url": "http://localhost:8000/manifests/example-game.json",
+      "game_id": "example-game",
+      "game_name": "Example Game"
+    }
+  ]
+}

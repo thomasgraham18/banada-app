@@ -1,0 +1,822 @@
+//! A small built-in web server for the site folder, so the admin tool itself
+//! can be what the Cloudflare Tunnel points at (no Caddy or Python needed).
+//!
+//! It is exposed to the internet through the tunnel, so it is deliberately
+//! narrow:
+//!
+//! * only `GET` and `HEAD` (anything else gets `405`);
+//! * only these URL shapes, everything else is `404` with a tiny body:
+//!   `/catalog.json`, `/games.json`, `/manifests/<id>.json`, `/blobs/<xx>/<sha256>`, the
+//!   content signatures `/catalog.json.sig` and `/manifests/<id>.json.sig`, and the
+//!   app-update feed: `/app/latest.json`, `/app/latest.json.sig` and
+//!   `/app/banada-<version>-setup.exe` / `-portable.zip`;
+//! * the file path is built from the validated pieces, never from the request
+//!   text, and links (symlinks, junctions) inside the site are not followed;
+//! * files are streamed from disk with a known length, and a single
+//!   `Range: bytes=a-b` is honoured so interrupted downloads can resume.
+//!
+//! Every response closes its connection (`Connection: close`). That costs a
+//! local reconnect per request, but it means no idle keep-alive connection is
+//! left behind when the server stops, which would otherwise hang the next
+//! request sent over it.
+//!
+//! [`start`] returns a [`ServerHandle`]; dropping it (or calling
+//! [`ServerHandle::stop`]) stops the server and frees the port.
+
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{Read, Seek, SeekFrom, Write},
+    net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream},
+    panic::{catch_unwind, AssertUnwindSafe},
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Condvar, Mutex, MutexGuard,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+use banada_core::manifest::{is_safe_id, RelPath};
+use tiny_http::Method;
+
+use crate::{
+    error::{AdminError, Result},
+    scan::is_link,
+};
+
+/// The port the Cloudflare Tunnel expects (`http://127.0.0.1:8787`).
+pub const DEFAULT_PORT: u16 = 8787;
+
+/// How many responses may be sent at the same time by default. Each one uses
+/// a thread for as long as the download takes, so a few friends installing
+/// big packs at once must not use them all up.
+pub const DEFAULT_THREADS: usize = 32;
+
+/// Longest request path (as received) shown in the request log.
+const LOG_PATH_LIMIT: usize = 200;
+
+#[derive(Debug, Clone)]
+pub struct ServerOptions {
+    /// The site folder to serve (`catalog.json`, `manifests/`, `blobs/`).
+    pub site: PathBuf,
+    /// Where to listen. Use a loopback address (the default, `127.0.0.1:8787`)
+    /// so only this PC (and so the tunnel) can reach it. Port 0 picks a free port.
+    pub addr: SocketAddr,
+    /// The most responses sent at once; more requests than that get
+    /// `503 busy` until one finishes.
+    pub threads: usize,
+}
+
+impl ServerOptions {
+    /// Serve `site` on `127.0.0.1:8787` with the default thread limit.
+    pub fn new(site: impl Into<PathBuf>) -> Self {
+        ServerOptions {
+            site: site.into(),
+            addr: SocketAddr::from((Ipv4Addr::LOCALHOST, DEFAULT_PORT)),
+            threads: DEFAULT_THREADS,
+        }
+    }
+}
+
+/// One answered request, for a log line or a counter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequestLog {
+    pub method: String,
+    /// The path as received (query included), cut to 200 characters and
+    /// with control characters removed, so it is safe to print.
+    pub path: String,
+    pub status: u16,
+    /// Body bytes actually sent (0 for HEAD).
+    pub bytes: u64,
+}
+
+/// Called once per request, on the thread that answered it. Keep it cheap
+/// (print a line, bump a counter, send on a channel): it must not block.
+pub type OnRequest = Arc<dyn Fn(RequestLog) + Send + Sync>;
+
+/// State shared by the dispatcher and the response threads.
+struct Shared {
+    site: PathBuf,
+    stopping: AtomicBool,
+    /// Responses being sent right now, and a condvar to wait for zero.
+    in_flight: Mutex<usize>,
+    idle: Condvar,
+    on_request: OnRequest,
+    /// Set if the server stopped by itself (the listening socket failed).
+    failure: Mutex<Option<String>>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    // A panic elsewhere must not take the server down with it.
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A running server. Dropping it stops the server.
+pub struct ServerHandle {
+    addr: SocketAddr,
+    shared: Arc<Shared>,
+    running: Option<Running>,
+}
+
+struct Running {
+    http: Arc<tiny_http::Server>,
+    dispatcher: thread::JoinHandle<()>,
+}
+
+impl ServerHandle {
+    /// The address actually listened on (useful with port 0).
+    pub fn local_addr(&self) -> SocketAddr {
+        self.addr
+    }
+
+    /// Set if the server stopped on its own (it no longer answers); says why.
+    pub fn failure(&self) -> Option<String> {
+        lock(&self.shared.failure).clone()
+    }
+
+    /// Stop serving and free the port. Downloads in progress are cut off.
+    /// Returns within a few seconds even if a client has stalled.
+    pub fn stop(mut self) {
+        self.shutdown();
+    }
+
+    fn shutdown(&mut self) {
+        let Some(running) = self.running.take() else { return };
+        self.shared.stopping.store(true, Ordering::SeqCst);
+        running.http.unblock();
+        let _ = running.dispatcher.join();
+        // The dispatcher's copy is gone, so this drops the tiny_http server,
+        // which wakes its accept thread by connecting to the listening address.
+        drop(running.http);
+        // That wake-up connection can't reach 0.0.0.0 / [::]; knock on loopback too.
+        if self.addr.ip().is_unspecified() {
+            let ip = if self.addr.is_ipv4() { Ipv4Addr::LOCALHOST.into() } else { Ipv6Addr::LOCALHOST.into() };
+            let _ = TcpStream::connect_timeout(&SocketAddr::new(ip, self.addr.port()), Duration::from_millis(300));
+        }
+        // Responses notice `stopping` between 64 KiB chunks. A client that has
+        // stopped reading can block a write forever, so don't wait for it.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut n = lock(&self.shared.in_flight);
+        while *n > 0 {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            n = self.shared.idle.wait_timeout(n, left).unwrap_or_else(|e| e.into_inner()).0;
+        }
+        drop(n);
+        // The accept thread closes the listening socket a moment after it
+        // wakes; wait for that, so a restart on the same port works at once.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while TcpListener::bind(self.addr).is_err() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+impl Drop for ServerHandle {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+/// Plain-English reason a port couldn't be opened.
+fn bind_error(addr: SocketAddr, e: std::io::Error) -> AdminError {
+    let port = addr.port();
+    let text = match e.kind() {
+        std::io::ErrorKind::AddrInUse => {
+            format!("port {port} is already in use; close whatever is using it or choose another port")
+        }
+        std::io::ErrorKind::PermissionDenied => format!(
+            "Windows won't let the admin tool use port {port} (another program may have it, or it is \
+             reserved); close that program or choose another port"
+        ),
+        std::io::ErrorKind::AddrNotAvailable => {
+            format!("{} is not an address of this PC; use 127.0.0.1", addr.ip())
+        }
+        _ => format!("could not start the server on {addr}: {e}"),
+    };
+    AdminError::Invalid(text)
+}
+
+/// Start serving `opts.site`. Returns once the port is open.
+pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle> {
+    if !fs::metadata(&opts.site).is_ok_and(|m| m.is_dir()) {
+        return Err(AdminError::Invalid(format!(
+            "the site folder `{}` doesn't exist; publish something first",
+            opts.site.display()
+        )));
+    }
+    // Bind ourselves (rather than letting tiny_http do it) to get a real
+    // io::Error to explain.
+    let listener = TcpListener::bind(opts.addr).map_err(|e| bind_error(opts.addr, e))?;
+    let addr = listener.local_addr().map_err(|e| bind_error(opts.addr, e))?;
+    let http = tiny_http::Server::from_listener(listener, None)
+        .map_err(|e| AdminError::Invalid(format!("could not start the server on {addr}: {e}")))?;
+    let http = Arc::new(http);
+    let shared = Arc::new(Shared {
+        site: opts.site,
+        stopping: AtomicBool::new(false),
+        in_flight: Mutex::new(0),
+        idle: Condvar::new(),
+        on_request,
+        failure: Mutex::new(None),
+    });
+    let max = opts.threads.max(1);
+    let dispatcher = {
+        let http = http.clone();
+        let shared = shared.clone();
+        thread::Builder::new()
+            .name("site-server".into())
+            .spawn(move || dispatch(&http, &shared, max))
+            .map_err(|e| AdminError::Invalid(format!("could not start the server: {e}")))?
+    };
+    Ok(ServerHandle {
+        addr,
+        shared,
+        running: Some(Running { http, dispatcher }),
+    })
+}
+
+/// Counts one response in flight; uncounts it when dropped (even on panic).
+struct InFlight(Arc<Shared>);
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        let mut n = lock(&self.0.in_flight);
+        *n -= 1;
+        if *n == 0 {
+            self.0.idle.notify_all();
+        }
+    }
+}
+
+/// Takes requests off tiny_http's queue and answers each on its own thread,
+/// so one slow download never holds up anyone else.
+fn dispatch(http: &tiny_http::Server, shared: &Arc<Shared>, max: usize) {
+    loop {
+        let request = match http.recv() {
+            Ok(r) => r,
+            Err(e) => {
+                // `unblock` (from stop) also lands here.
+                if !shared.stopping.load(Ordering::SeqCst) {
+                    *lock(&shared.failure) = Some(format!("the server stopped unexpectedly: {e}"));
+                }
+                break;
+            }
+        };
+        if shared.stopping.load(Ordering::SeqCst) {
+            refuse(request, shared, 503, "the server is stopping\n");
+            continue;
+        }
+        {
+            let mut n = lock(&shared.in_flight);
+            if *n >= max {
+                drop(n);
+                refuse(request, shared, 503, "busy, try again in a moment\n");
+                continue;
+            }
+            *n += 1;
+        }
+        let guard = InFlight(shared.clone());
+        let spawned = thread::Builder::new().name("site-request".into()).spawn(move || {
+            let shared = guard.0.clone();
+            handle(request, &shared);
+            drop(guard);
+        });
+        // If no thread could be made, the closure (and the request) was
+        // dropped: tiny_http answers 500 and the guard uncounted it.
+        drop(spawned);
+    }
+    // Anything that queued up while we were stopping gets a quick answer
+    // instead of waiting forever.
+    while let Ok(Some(request)) = http.try_recv() {
+        refuse(request, shared, 503, "the server is stopping\n");
+    }
+}
+
+/// Answer without a thread of its own (the body is tiny).
+fn refuse(request: tiny_http::Request, shared: &Shared, status: u16, text: &str) {
+    let log = start_log(&request);
+    let head = *request.method() == Method::Head;
+    let bytes = send(request, status, head, &error_headers(), Body::Text(text), shared);
+    report(shared, log, status, bytes);
+}
+
+/// Method and path as received, made safe to print.
+fn start_log(request: &tiny_http::Request) -> RequestLog {
+    RequestLog {
+        method: clean(request.method().as_str(), 16),
+        path: clean(request.url(), LOG_PATH_LIMIT),
+        status: 0,
+        bytes: 0,
+    }
+}
+
+fn clean(text: &str, limit: usize) -> String {
+    text.chars().filter(|c| !c.is_control()).take(limit).collect()
+}
+
+fn report(shared: &Shared, mut log: RequestLog, status: u16, bytes: u64) {
+    log.status = status;
+    log.bytes = bytes;
+    // A panicking callback must not take a response thread with it.
+    let _ = catch_unwind(AssertUnwindSafe(|| (shared.on_request)(log)));
+}
+
+fn handle(request: tiny_http::Request, shared: &Shared) {
+    let log = start_log(&request);
+    // Never panics in practice; if it does, tiny_http answers 500 when the
+    // request is dropped during unwinding.
+    let (status, bytes) = catch_unwind(AssertUnwindSafe(|| answer(request, shared))).unwrap_or((500, 0));
+    report(shared, log, status, bytes);
+}
+
+// ------------------------------------------------------------- Routing ---
+
+/// The only things the server will ever serve.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Target {
+    /// `catalog.json`, or `games.json` (the stub that tells old apps to update).
+    List(&'static str),
+    /// A pack id (already checked with `is_safe_id`).
+    Manifest(String),
+    /// `catalog.json.sig`.
+    CatalogSig,
+    /// A pack id's `manifests/<id>.json.sig`.
+    ManifestSig(String),
+    /// A blob's SHA-256 as 64 lowercase hex digits.
+    Blob(String),
+    /// `latest.json` or `latest.json.sig` in `app/` (exact names).
+    AppFeed(&'static str),
+    /// A release file in `app/`: `banada-<version>-setup.exe` or
+    /// `banada-<version>-portable.zip`, the version a plain semantic version.
+    AppFile(String),
+}
+
+/// Is `name` exactly a release file name for some valid version?
+fn is_release_file(name: &str) -> bool {
+    use banada_core::update::{installer_name, parse_version, portable_name};
+    let Some(rest) = name.strip_prefix("banada-") else {
+        return false;
+    };
+    let version = rest
+        .strip_suffix("-setup.exe")
+        .or_else(|| rest.strip_suffix("-portable.zip"));
+    // parse_version allows only digits, letters, '.' and '-', with no build
+    // metadata; rebuilding the name and comparing rules out anything else.
+    version.is_some_and(|v| {
+        v.len() <= 64
+            && parse_version(v).is_ok()
+            && (name == installer_name(v) || name == portable_name(v))
+    })
+}
+
+/// Decode `%xx` escapes. `None` for a broken escape, an encoded `/` or `\`,
+/// or text that isn't UTF-8.
+fn percent_decode(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
+            if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
+            let byte = u8::from_str_radix(hex, 16).ok()?;
+            // An encoded separator is never needed and only ever a trick.
+            if byte == b'/' || byte == b'\\' {
+                return None;
+            }
+            out.push(byte);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+fn is_lower_hex(text: &str) -> bool {
+    text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Match a request target against the allowlist. The decoded path must be
+/// exactly one of the three shapes, and every piece kept is made only of
+/// letters, digits, `-` and `_` (plus the `.json` we add back), so nothing
+/// like `..`, `/`, `\` or `:` can get through.
+fn route(url: &str) -> Option<Target> {
+    let path = url.split(['?', '#']).next()?;
+    // The longest valid path is under 100 characters; even fully %-encoded
+    // that's under 300.
+    if !path.starts_with('/') || path.len() > 300 {
+        return None;
+    }
+    let decoded = percent_decode(path)?;
+    let parts: Vec<&str> = decoded.split('/').collect();
+    match parts.as_slice() {
+        ["", "catalog.json"] => Some(Target::List("catalog.json")),
+        ["", "games.json"] => Some(Target::List("games.json")),
+        ["", "catalog.json.sig"] => Some(Target::CatalogSig),
+        ["", "manifests", file] if file.ends_with(".json.sig") => {
+            let id = file.strip_suffix(".json.sig")?;
+            let json = format!("{id}.json");
+            (is_safe_id(id) && RelPath::new(&json).is_ok()).then(|| Target::ManifestSig(id.to_owned()))
+        }
+        ["", "manifests", file] => {
+            let id = file.strip_suffix(".json")?;
+            // RelPath also refuses Windows device names (con.json, nul.json).
+            (is_safe_id(id) && RelPath::new(*file).is_ok()).then(|| Target::Manifest(id.to_owned()))
+        }
+        ["", "blobs", prefix, hash] => {
+            let ok = hash.len() == 64 && is_lower_hex(hash) && *prefix == &hash[..2];
+            ok.then(|| Target::Blob((*hash).to_owned()))
+        }
+        ["", "app", "latest.json"] => Some(Target::AppFeed("latest.json")),
+        ["", "app", "latest.json.sig"] => Some(Target::AppFeed("latest.json.sig")),
+        ["", "app", file] if is_release_file(file) => Some(Target::AppFile((*file).to_owned())),
+        _ => None,
+    }
+}
+
+/// A folder inside the site that is really a folder, not a link.
+fn plain_dir(path: &Path) -> Option<()> {
+    let md = fs::symlink_metadata(path).ok()?;
+    (md.is_dir() && !is_link(&md)).then_some(())
+}
+
+/// Open a regular file without following a link at the last step either.
+fn open_plain_file(path: &Path) -> Option<(File, u64)> {
+    let md = fs::symlink_metadata(path).ok()?;
+    if !md.is_file() || is_link(&md) {
+        return None;
+    }
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_FLAG_OPEN_REPARSE_POINT: if a link was swapped in after the
+        // check above, open the link itself, which the check below refuses.
+        options.custom_flags(0x0020_0000);
+    }
+    let file = options.open(path).ok()?;
+    let md = file.metadata().ok()?;
+    if !md.is_file() || is_link(&md) {
+        return None;
+    }
+    Some((file, md.len()))
+}
+
+/// The file for a target, built only from the validated pieces.
+fn open_target(site: &Path, target: &Target) -> Option<(File, u64)> {
+    let path = match target {
+        Target::List(name) => site.join(name),
+        Target::CatalogSig => site.join("catalog.json.sig"),
+        Target::Manifest(id) => {
+            let dir = site.join("manifests");
+            plain_dir(&dir)?;
+            dir.join(format!("{id}.json"))
+        }
+        Target::ManifestSig(id) => {
+            let dir = site.join("manifests");
+            plain_dir(&dir)?;
+            dir.join(format!("{id}.json.sig"))
+        }
+        Target::Blob(hash) => {
+            let blobs = site.join("blobs");
+            plain_dir(&blobs)?;
+            let dir = blobs.join(&hash[..2]);
+            plain_dir(&dir)?;
+            dir.join(hash)
+        }
+        Target::AppFeed(name) => {
+            let dir = site.join("app");
+            plain_dir(&dir)?;
+            dir.join(name)
+        }
+        Target::AppFile(name) => {
+            let dir = site.join("app");
+            plain_dir(&dir)?;
+            dir.join(name)
+        }
+    };
+    open_plain_file(&path)
+}
+
+// --------------------------------------------------------------- Ranges ---
+
+#[derive(Debug, PartialEq, Eq)]
+enum Range {
+    /// No usable Range header: send everything.
+    Full,
+    /// Inclusive byte positions.
+    Part(u64, u64),
+    /// Asks for bytes past the end: 416.
+    Unsatisfiable,
+}
+
+fn number(text: &str) -> Option<u64> {
+    let text = text.trim();
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok()
+}
+
+/// One `bytes=a-b`, `bytes=a-` or `bytes=-n`. As HTTP says, a Range header
+/// we don't understand (or a multi-range one) is ignored: the whole file is sent.
+fn parse_range(header: &str, len: u64) -> Range {
+    let header = header.trim();
+    let Some(spec) = header.get(..6).filter(|u| u.eq_ignore_ascii_case("bytes=")).map(|_| &header[6..]) else {
+        return Range::Full;
+    };
+    if spec.contains(',') {
+        return Range::Full;
+    }
+    let Some((first, last)) = spec.split_once('-') else { return Range::Full };
+    if first.trim().is_empty() {
+        // The last n bytes.
+        return match number(last) {
+            None => Range::Full,
+            Some(0) => Range::Unsatisfiable,
+            Some(_) if len == 0 => Range::Unsatisfiable,
+            Some(n) => Range::Part(len.saturating_sub(n), len - 1),
+        };
+    }
+    let Some(start) = number(first) else { return Range::Full };
+    let end = if last.trim().is_empty() {
+        u64::MAX
+    } else {
+        match number(last) {
+            Some(end) if end >= start => end,
+            _ => return Range::Full,
+        }
+    };
+    if start >= len {
+        return Range::Unsatisfiable;
+    }
+    Range::Part(start, end.min(len - 1))
+}
+
+// ------------------------------------------------------------ Responses ---
+
+enum Body<'a> {
+    Text(&'a str),
+    File { file: File, start: u64, len: u64 },
+}
+
+fn reason(status: u16) -> &'static str {
+    match status {
+        200 => "OK",
+        206 => "Partial Content",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        416 => "Range Not Satisfiable",
+        500 => "Internal Server Error",
+        503 => "Service Unavailable",
+        _ => "",
+    }
+}
+
+/// Headers for small plain-text error answers. `no-store` so Cloudflare never
+/// keeps a 404 for a file that is about to be published.
+fn error_headers() -> Vec<(&'static str, String)> {
+    vec![
+        ("Content-Type", "text/plain; charset=utf-8".into()),
+        ("Cache-Control", "no-store".into()),
+    ]
+}
+
+/// Write the whole response by hand (status, headers, body) so that every
+/// response has a Content-Length (tiny_http would switch big ones to chunked)
+/// and closes the connection. Returns the body bytes sent.
+fn send(request: tiny_http::Request, status: u16, head: bool, headers: &[(&str, String)], body: Body, shared: &Shared) -> u64 {
+    let len = match &body {
+        Body::Text(text) => text.len() as u64,
+        Body::File { len, .. } => *len,
+    };
+    let mut out = format!("HTTP/1.1 {status} {}\r\nContent-Length: {len}\r\n", reason(status));
+    for (name, value) in headers {
+        out.push_str(&format!("{name}: {value}\r\n"));
+    }
+    out.push_str("X-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n");
+
+    let mut writer = request.into_writer();
+    if writer.write_all(out.as_bytes()).is_err() {
+        return 0;
+    }
+    let sent = if head {
+        0
+    } else {
+        match body {
+            Body::Text(text) => {
+                if writer.write_all(text.as_bytes()).is_ok() {
+                    len
+                } else {
+                    0
+                }
+            }
+            Body::File { mut file, start, len } => copy_file(&mut file, start, len, &mut writer, shared),
+        }
+    };
+    let _ = writer.flush();
+    sent
+}
+
+/// Stream `len` bytes from `start`, a chunk at a time (never the whole file
+/// in memory), stopping early if the server is stopping or the client left.
+fn copy_file(file: &mut File, start: u64, len: u64, writer: &mut dyn Write, shared: &Shared) -> u64 {
+    if file.seek(SeekFrom::Start(start)).is_err() {
+        return 0;
+    }
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut sent = 0u64;
+    while sent < len && !shared.stopping.load(Ordering::Relaxed) {
+        let want = buf.len().min((len - sent) as usize);
+        let n = match file.read(&mut buf[..want]) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => n,
+        };
+        if writer.write_all(&buf[..n]).is_err() {
+            break;
+        }
+        sent += n as u64;
+    }
+    sent
+}
+
+/// Work out and send the answer to one request. Returns (status, body bytes).
+fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
+    let head = match request.method() {
+        Method::Get => false,
+        Method::Head => true,
+        _ => {
+            let mut headers = error_headers();
+            headers.push(("Allow", "GET, HEAD".into()));
+            let bytes = send(request, 405, false, &headers, Body::Text("method not allowed\n"), shared);
+            return (405, bytes);
+        }
+    };
+    let found = route(request.url()).and_then(|t| open_target(&shared.site, &t).map(|f| (t, f)));
+    let Some((target, (file, size))) = found else {
+        let bytes = send(request, 404, head, &error_headers(), Body::Text("not found\n"), shared);
+        return (404, bytes);
+    };
+
+    let (content_type, cache) = match target {
+        Target::List(_) | Target::Manifest(_) => ("application/json; charset=utf-8", "no-cache"),
+        // Must change together with the file they sign.
+        Target::CatalogSig | Target::ManifestSig(_) => ("text/plain; charset=utf-8", "no-cache"),
+        // Named by their hash, so a blob's contents never change.
+        Target::Blob(_) => ("application/octet-stream", "public, max-age=31536000, immutable"),
+        // Must never be cached: it's how clients learn about a new version.
+        Target::AppFeed(_) => ("application/octet-stream", "no-cache"),
+        // A version's files are never changed once released.
+        Target::AppFile(_) => ("application/octet-stream", "public, max-age=31536000, immutable"),
+    };
+    let mut headers: Vec<(&str, String)> = vec![
+        ("Content-Type", content_type.into()),
+        ("Cache-Control", cache.into()),
+        ("Accept-Ranges", "bytes".into()),
+    ];
+    let range = request
+        .headers()
+        .iter()
+        .find(|h| h.field.equiv("Range"))
+        .map_or(Range::Full, |h| parse_range(h.value.as_str(), size));
+    let (status, start, len) = match range {
+        Range::Full => (200, 0, size),
+        Range::Part(first, last) => {
+            headers.push(("Content-Range", format!("bytes {first}-{last}/{size}")));
+            (206, first, last - first + 1)
+        }
+        Range::Unsatisfiable => {
+            let mut headers = error_headers();
+            headers.push(("Content-Range", format!("bytes */{size}")));
+            let bytes = send(request, 416, head, &headers, Body::Text("range not satisfiable\n"), shared);
+            return (416, bytes);
+        }
+    };
+    let bytes = send(request, status, head, &headers, Body::File { file, start, len }, shared);
+    (status, bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HASH: &str = "ab0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd";
+
+    #[test]
+    fn routes_only_the_three_shapes() {
+        assert_eq!(route("/catalog.json"), Some(Target::List("catalog.json")));
+        assert_eq!(route("/catalog.json?x=1"), Some(Target::List("catalog.json")));
+        assert_eq!(route("/catalog%2Ejson"), Some(Target::List("catalog.json")));
+        assert_eq!(route("/games.json"), Some(Target::List("games.json")));
+        assert_eq!(route("/catalog.json.sig"), Some(Target::CatalogSig));
+        assert_eq!(route("/manifests/a-b_1.json.sig"), Some(Target::ManifestSig("a-b_1".into())));
+        assert_eq!(route("/manifests/con.json.sig"), None);
+        assert_eq!(route("/manifests/..%5Cx.json.sig"), None);
+        assert_eq!(route("/games.json.sig"), None);
+        assert_eq!(route("/manifests/alpha-1_x.json"), Some(Target::Manifest("alpha-1_x".into())));
+        assert_eq!(route(&format!("/blobs/ab/{HASH}")), Some(Target::Blob(HASH.into())));
+        assert_eq!(route("/app/latest.json"), Some(Target::AppFeed("latest.json")));
+        assert_eq!(route("/app/latest.json.sig"), Some(Target::AppFeed("latest.json.sig")));
+        for good in [
+            "banada-0.2.0-setup.exe",
+            "banada-0.2.0-portable.zip",
+            "banada-1.10.3-test.1-setup.exe",
+        ] {
+            assert_eq!(route(&format!("/app/{good}")), Some(Target::AppFile(good.into())), "{good}");
+        }
+        for bad in [
+            "/app",
+            "/app/",
+            "/app/Latest.json",
+            "/app/latest.json.tmp",
+            "/app/latest.json/",
+            "/app/banada.exe",
+            "/app/banada-0.2-setup.exe",
+            "/app/banada-v0.2.0-setup.exe",
+            "/app/banada-0.2.0+x-setup.exe",
+            "/app/banada-0.2.0-setup.exe.part",
+            "/app/banada-0.2.0-setup.zip",
+            "/app/banada-0.2.0-portable.exe",
+            "/app/banada-00.2.0-setup.exe",
+            "/app/banada-0.2.0-setup.exe::$DATA",
+            "/app/..%2flatest.json",
+            "/app/%2e%2e/games.json",
+            "/app/sub/latest.json",
+            "/app/release-key",
+        ] {
+            assert_eq!(route(bad), None, "{bad}");
+        }
+        for bad in [
+            "",
+            "/",
+            "games.json",
+            "//games.json",
+            "/games.json/",
+            "/Games.json",
+            "/games.json.",
+            "/games.json::$DATA",
+            "/games.tmp",
+            "/manifests/",
+            "/manifests/alpha.tmp",
+            "/manifests/alpha.json.tmp",
+            "/manifests/con.json",
+            "/manifests/NUL.json",
+            "/manifests/..%2fgames.json",
+            "/manifests/%2e%2e%2fgames.json",
+            "/manifests/a.b.json",
+            "/manifests/a%00.json",
+            "/manifests\\alpha.json",
+            "/blobs/ab",
+            "/blobs/ab/",
+            "/blobs/cd/ab0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd",
+            "/blobs/AB/AB0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCD",
+            "/blobs/../x",
+            "/blobs/%2e%2e/%2e%2e/secret",
+            "/blobs/ab/ab0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd.part",
+            "/blobs/ab%2fab0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd",
+            "/%",
+            "/%zz",
+            "/%c0%ae",
+            "http://example.com/games.json",
+        ] {
+            assert_eq!(route(bad), None, "{bad}");
+        }
+        assert_eq!(route(&format!("/{}", "a/".repeat(1000))), None);
+    }
+
+    #[test]
+    fn parses_ranges_like_http_says() {
+        assert_eq!(parse_range("bytes=0-9", 100), Range::Part(0, 9));
+        assert_eq!(parse_range("bytes=90-", 100), Range::Part(90, 99));
+        assert_eq!(parse_range("bytes=90-500", 100), Range::Part(90, 99));
+        assert_eq!(parse_range("bytes=-10", 100), Range::Part(90, 99));
+        assert_eq!(parse_range("bytes=-500", 100), Range::Part(0, 99));
+        assert_eq!(parse_range("BYTES=1-1", 100), Range::Part(1, 1));
+        assert_eq!(parse_range("bytes=100-", 100), Range::Unsatisfiable);
+        assert_eq!(parse_range("bytes=-0", 100), Range::Unsatisfiable);
+        assert_eq!(parse_range("bytes=0-", 0), Range::Unsatisfiable);
+        // Ignored (whole file): multi-range, nonsense, backwards.
+        assert_eq!(parse_range("bytes=0-1,5-6", 100), Range::Full);
+        assert_eq!(parse_range("bytes=x-1", 100), Range::Full);
+        assert_eq!(parse_range("bytes=5-1", 100), Range::Full);
+        assert_eq!(parse_range("bytes=+5-", 100), Range::Full);
+        assert_eq!(parse_range("items=0-1", 100), Range::Full);
+        assert_eq!(parse_range("bytes", 100), Range::Full);
+        assert_eq!(parse_range("by", 100), Range::Full);
+    }
+
+    #[test]
+    fn log_text_is_cleaned_and_cut() {
+        assert_eq!(clean("/a\u{0}b\r\nc", 200), "/abc");
+        assert_eq!(clean(&"x".repeat(500), LOG_PATH_LIMIT).len(), LOG_PATH_LIMIT);
+    }
+}

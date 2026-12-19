@@ -1,0 +1,36 @@
+{
+  "schema_version": 3,
+  "id": "example-toolkit",
+  "game_id": "downloads",
+  "name": "Example Toolkit",
+  "version": "1.0.0",
+  "description": "A few plain files to download: a readme, a settings sample and a short guide. Nothing gets installed.",
+  "locations": {
+    "DOWNLOADS": {
+      "kind": "downloads"
+    }
+  },
+  "files": [
+    {
+      "location": "DOWNLOADS",
+      "path": "Example Toolkit/docs/guide.txt",
+      "sha256": "1e7f9af3ad0f8e9ea6baab08b9408663ec0c0113f44e19fb65c8fbcb1da1aae5",
+      "size": 108016,
+      "action": "replace"
+    },
+    {
+      "location": "DOWNLOADS",
+      "path": "Example Toolkit/README.txt",
+      "sha256": "834c106cc89100ee0a959b5c309c69d46001b707fd39ebaa53deccdca62b76f4",
+      "size": 114,
+      "action": "replace"
+    },
+    {
+      "location": "DOWNLOADS",
+      "path": "Example Toolkit/settings-sample.ini",
+      "sha256": "7713b2db05d64c2dea622c1d996f0a0b94c6b2b8b6ec05457b4c259cb3255f86",
+      "size": 53,
+      "action": "replace"
+    }
+  ]
+}

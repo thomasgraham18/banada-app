@@ -1,0 +1,8 @@
+{
+  "name": "Example Game",
+  "detection": {
+    "steam_appid": 480,
+    "validation_exe": "ExampleGame.exe",
+    "picker_hint": "Pick the folder that contains ExampleGame.exe (usually inside steamapps/common)."
+  }
+}

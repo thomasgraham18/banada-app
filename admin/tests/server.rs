@@ -1,0 +1,651 @@
+//! The built-in site server, tested over real sockets: what friends'
+//! installers fetch must arrive intact, and nothing else may come out.
+
+use std::{
+    fs,
+    io::{Read, Write},
+    net::{SocketAddr, TcpListener, TcpStream},
+    path::{Path, PathBuf},
+    process::Command,
+    sync::{atomic::AtomicBool, Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+use banada_admin::{
+    publish, start_server, Bump, Event, OnRequest, PublishOptions, RequestLog, ServerHandle, ServerOptions,
+};
+use banada_core::{
+    install::{install, InstallContext},
+    manifest::{Manifest, Sha256},
+    net::Server,
+    paths::Places,
+};
+
+// ------------------------------------------------------------- Helpers ---
+
+struct Dir(PathBuf);
+impl Dir {
+    fn new(name: &str) -> Self {
+        let p = std::env::temp_dir().join(format!("banada-serve-test-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&p);
+        fs::create_dir_all(&p).unwrap();
+        Dir(p)
+    }
+    fn path(&self) -> &Path {
+        &self.0
+    }
+    fn site(&self) -> PathBuf {
+        self.0.join("site")
+    }
+}
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn write(path: &Path, bytes: &[u8]) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, bytes).unwrap();
+}
+
+/// A blob big enough to need many 64 KiB chunks (and more than tiny_http's
+/// chunked-encoding threshold).
+fn big_file() -> Vec<u8> {
+    (0..300_000u32).map(|i| (i * 7 % 251) as u8).collect()
+}
+
+fn mock(dir: &Dir) -> PathBuf {
+    let m = dir.path().join("mock");
+    write(&m.join("test-game/game.json"), br#"{"name": "Test Game"}"#);
+    write(
+        &m.join("test-game/alpha/pack.json"),
+        br#"{"targets": [
+            {"resolver": "documents"},
+            {"resolver": "steam", "app_id": "480", "folder": "Test Game", "verify_file": "Test.exe"}
+        ]}"#,
+    );
+    write(&m.join("test-game/alpha/GAME/mods/a.txt"), b"shared content");
+    write(&m.join("test-game/alpha/GAME/big.bin"), &big_file());
+    write(&m.join("test-game/alpha/DOCUMENTS/My Games/Test/s.ini"), b"[x]");
+    m
+}
+
+/// Publish the mock into `dir/site` with `base` as the server address.
+fn publish_site(dir: &Dir, base: &str) {
+    let opts = PublishOptions {
+        mock: mock(dir),
+        site: dir.site(),
+        base_url: base.to_owned(),
+        bump: Bump::Patch,
+        only: None,
+    };
+    publish(&opts, &|_: Event| {}).unwrap();
+}
+
+type Log = Arc<Mutex<Vec<RequestLog>>>;
+
+fn serve(site: &Path) -> (ServerHandle, Log) {
+    let log: Log = Arc::default();
+    let sink = log.clone();
+    let on_request: OnRequest = Arc::new(move |entry| sink.lock().unwrap().push(entry));
+    let mut opts = ServerOptions::new(site);
+    opts.addr = "127.0.0.1:0".parse().unwrap();
+    (start_server(opts, on_request).unwrap(), log)
+}
+
+fn quiet() -> OnRequest {
+    Arc::new(|_| {})
+}
+
+struct Reply {
+    status: u16,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+impl Reply {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+/// Send raw bytes and read one answer: the headers, then exactly
+/// Content-Length body bytes (like a real client honouring `Connection: close`).
+fn raw(addr: SocketAddr, request: &[u8]) -> Reply {
+    let mut stream = TcpStream::connect(addr).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    stream.write_all(request).unwrap();
+    let mut bytes = Vec::new();
+    let mut byte = [0u8; 1];
+    while !bytes.ends_with(b"\r\n\r\n") {
+        match stream.read(&mut byte) {
+            Ok(1) => bytes.push(byte[0]),
+            _ => panic!("no header end in {:?}", String::from_utf8_lossy(&bytes)),
+        }
+    }
+    let head = String::from_utf8_lossy(&bytes).into_owned();
+    let mut lines = head.split("\r\n");
+    let status = lines.next().unwrap().split(' ').nth(1).unwrap().parse().unwrap();
+    let headers: Vec<(String, String)> = lines
+        .filter_map(|l| l.split_once(':'))
+        .map(|(n, v)| (n.trim().to_owned(), v.trim().to_owned()))
+        .collect();
+    let len = headers
+        .iter()
+        .find(|(n, _)| n.eq_ignore_ascii_case("Content-Length"))
+        .map(|(_, v)| v.parse::<usize>().unwrap());
+    let mut body = Vec::new();
+    match len {
+        // A HEAD answer says how long the body would be, but has none.
+        _ if request.starts_with(b"HEAD ") => {
+            // Make sure nothing else follows.
+            stream.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+            let _ = stream.read_to_end(&mut body);
+        }
+        Some(len) => {
+            body.resize(len, 0);
+            stream.read_exact(&mut body).unwrap();
+        }
+        None => {
+            let _ = stream.read_to_end(&mut body);
+        }
+    }
+    Reply { status, headers, body }
+}
+
+fn request(addr: SocketAddr, method: &str, path: &str, extra: &str) -> Reply {
+    raw(addr, format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\n{extra}\r\n").as_bytes())
+}
+
+fn get(addr: SocketAddr, path: &str) -> Reply {
+    request(addr, "GET", path, "")
+}
+
+fn blob_url_path(bytes: &[u8]) -> String {
+    let sha = Sha256::of_bytes(bytes);
+    format!("/blobs/{}/{}", sha.prefix(), sha)
+}
+
+// --------------------------------------------------------------- Tests ---
+
+/// What we publish, the real client code downloads over HTTP and installs.
+#[test]
+fn published_site_installs_over_http() {
+    let dir = Dir::new("e2e");
+    fs::create_dir_all(dir.site()).unwrap();
+    let (server, log) = serve(&dir.site());
+    let base = format!("http://{}", server.local_addr());
+    // Publishing while the server runs is the normal case.
+    publish_site(&dir, &base);
+
+    let client = Server::new(&base).unwrap();
+    let catalog = client.fetch_catalog().unwrap();
+    assert_eq!(catalog.entries.len(), 1);
+    let (manifest, manifest_sha) = client.fetch_manifest(&catalog.entries[0].manifest_url).unwrap();
+    assert_eq!(manifest.id, "alpha");
+    assert_eq!(manifest.files.len(), 3);
+    // The hash of the bytes received is the hash of the file on disk.
+    let on_disk = fs::read(dir.site().join("manifests").join("alpha.json")).unwrap();
+    assert_eq!(manifest_sha, Sha256::of_bytes(&on_disk));
+
+    let base_dir = dir.path().join("pc");
+    let (game, docs) = (base_dir.join("game"), base_dir.join("docs"));
+    let places = Places::default().with("GAME", &game).with("DOCUMENTS", &docs);
+    fs::create_dir_all(&game).unwrap();
+    let cancel = AtomicBool::new(false);
+    let ctx = InstallContext {
+        places: &places,
+        data_dir: &base_dir.join("data"),
+        blobs: &client,
+        cancel: &cancel,
+        on_progress: &|_| {},
+    };
+    install(&ctx, &manifest, manifest_sha, None).unwrap();
+    assert_eq!(fs::read(game.join("mods").join("a.txt")).unwrap(), b"shared content");
+    assert_eq!(fs::read(game.join("big.bin")).unwrap(), big_file());
+    let ini = docs.join("My Games").join("Test").join("s.ini");
+    assert_eq!(fs::read(ini).unwrap(), b"[x]");
+
+    // Every request was logged, all 200, with the bytes sent.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while log.lock().unwrap().len() < 5 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let log = log.lock().unwrap().clone();
+    assert_eq!(log.len(), 5, "{log:?}"); // games, manifest, 3 blobs
+    assert!(log.iter().all(|l| l.method == "GET" && l.status == 200), "{log:?}");
+    let big = log.iter().find(|l| l.path == blob_url_path(&big_file())).unwrap();
+    assert_eq!(big.bytes, big_file().len() as u64);
+    server.stop();
+}
+
+#[test]
+fn headers_say_what_each_file_is_and_how_long_to_cache_it() {
+    let dir = Dir::new("headers");
+    publish_site(&dir, "http://localhost");
+    let (server, _) = serve(&dir.site());
+    let addr = server.local_addr();
+
+    let catalog = get(addr, "/catalog.json");
+    assert_eq!(catalog.status, 200);
+    assert_eq!(catalog.header("Content-Type"), Some("application/json; charset=utf-8"));
+    assert_eq!(catalog.header("Cache-Control"), Some("no-cache"));
+    assert_eq!(catalog.header("X-Content-Type-Options"), Some("nosniff"));
+    assert_eq!(catalog.body, fs::read(dir.site().join("catalog.json")).unwrap());
+    // The stub for apps from before the catalog is still served.
+    let stub = get(addr, "/games.json");
+    assert_eq!(stub.status, 200);
+    assert_eq!(stub.body, fs::read(dir.site().join("games.json")).unwrap());
+
+    let manifest = get(addr, "/manifests/alpha.json?cache-buster=1");
+    assert_eq!(manifest.status, 200);
+    assert_eq!(manifest.header("Content-Type"), Some("application/json; charset=utf-8"));
+    assert_eq!(manifest.header("Cache-Control"), Some("no-cache"));
+
+    let blob = get(addr, &blob_url_path(&big_file()));
+    assert_eq!(blob.status, 200);
+    assert_eq!(blob.header("Content-Type"), Some("application/octet-stream"));
+    assert_eq!(blob.header("Cache-Control"), Some("public, max-age=31536000, immutable"));
+    assert_eq!(blob.header("Content-Length"), Some("300000"));
+    assert_eq!(blob.header("Transfer-Encoding"), None);
+    assert_eq!(blob.body, big_file());
+
+    let missing = get(addr, "/manifests/nope.json");
+    assert_eq!(missing.status, 404);
+    assert_eq!(missing.header("Cache-Control"), Some("no-store"));
+    assert_eq!(missing.body, b"not found\n");
+}
+
+#[test]
+fn head_sends_headers_only() {
+    let dir = Dir::new("head");
+    publish_site(&dir, "http://localhost");
+    let (server, _) = serve(&dir.site());
+    let reply = request(server.local_addr(), "HEAD", &blob_url_path(&big_file()), "");
+    assert_eq!(reply.status, 200);
+    assert_eq!(reply.header("Content-Length"), Some("300000"));
+    assert!(reply.body.is_empty());
+}
+
+#[test]
+fn only_get_and_head_are_allowed() {
+    let dir = Dir::new("methods");
+    publish_site(&dir, "http://localhost");
+    let (server, _) = serve(&dir.site());
+    let addr = server.local_addr();
+    for method in ["POST", "PUT", "DELETE", "OPTIONS", "PATCH", "BREW"] {
+        let reply = raw(
+            addr,
+            format!("{method} /games.json HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nhello").as_bytes(),
+        );
+        assert_eq!(reply.status, 405, "{method}");
+        assert_eq!(reply.header("Allow"), Some("GET, HEAD"));
+    }
+    // The site was not touched.
+    assert!(dir.site().join("games.json").is_file());
+}
+
+#[test]
+fn ranges_resume_downloads() {
+    let dir = Dir::new("range");
+    publish_site(&dir, "http://localhost");
+    let (server, _) = serve(&dir.site());
+    let addr = server.local_addr();
+    let path = blob_url_path(&big_file());
+    let big = big_file();
+
+    let part = request(addr, "GET", &path, "Range: bytes=100-199\r\n");
+    assert_eq!(part.status, 206);
+    assert_eq!(part.header("Content-Range"), Some("bytes 100-199/300000"));
+    assert_eq!(part.header("Content-Length"), Some("100"));
+    assert_eq!(part.body, &big[100..200]);
+
+    let tail = request(addr, "GET", &path, "Range: bytes=299990-\r\n");
+    assert_eq!(tail.status, 206);
+    assert_eq!(tail.body, &big[299_990..]);
+
+    let suffix = request(addr, "GET", &path, "Range: bytes=-5\r\n");
+    assert_eq!(suffix.status, 206);
+    assert_eq!(suffix.body, &big[299_995..]);
+
+    let past_end = request(addr, "GET", &path, "Range: bytes=300000-\r\n");
+    assert_eq!(past_end.status, 416);
+    assert_eq!(past_end.header("Content-Range"), Some("bytes */300000"));
+
+    // Several ranges at once aren't supported: the whole file instead.
+    let multi = request(addr, "GET", &path, "Range: bytes=0-1,5-6\r\n");
+    assert_eq!(multi.status, 200);
+    assert_eq!(multi.body.len(), 300_000);
+}
+
+#[test]
+fn nothing_outside_the_allowlist_is_served() {
+    let dir = Dir::new("traversal");
+    publish_site(&dir, "http://localhost");
+    // Files that must never come out.
+    write(&dir.path().join("secret.txt"), b"TOP SECRET");
+    write(&dir.site().join("secret.txt"), b"TOP SECRET");
+    write(&dir.site().join("games.tmp"), b"TOP SECRET");
+    write(&dir.site().join("manifests").join("alpha.tmp"), b"TOP SECRET");
+    let sha = Sha256::of_bytes(b"shared content");
+    let prefix_dir = dir.site().join("blobs").join(sha.prefix());
+    write(&prefix_dir.join(format!("{sha}.part")), b"TOP SECRET");
+    write(&prefix_dir.join(format!("{sha}.tmp")), b"TOP SECRET");
+
+    let (server, log) = serve(&dir.site());
+    let addr = server.local_addr();
+    let blob = format!("/blobs/{}/{sha}", sha.prefix());
+    let long = format!("/{}", "a".repeat(10_000));
+    let attempts = [
+        "/".to_owned(),
+        "/blobs".to_owned(),
+        "/blobs/".to_owned(),
+        format!("/blobs/{}/", sha.prefix()),
+        "/manifests/".to_owned(),
+        "/secret.txt".to_owned(),
+        "/games.tmp".to_owned(),
+        "/manifests/alpha.tmp".to_owned(),
+        format!("{blob}.part"),
+        format!("{blob}.tmp"),
+        "/blobs/../x".to_owned(),
+        "/blobs/../secret.txt".to_owned(),
+        "/../secret.txt".to_owned(),
+        "/blobs/%2e%2e/%2e%2e/secret".to_owned(),
+        "/blobs/%2e%2e/%2e%2e/secret.txt".to_owned(),
+        "/manifests/..%2fgames.json".to_owned(),
+        "/manifests/..%2f..%2fsecret.txt".to_owned(),
+        "/manifests/%2e%2e%5csecret.txt".to_owned(),
+        "//games.json".to_owned(),
+        "//secret.txt".to_owned(),
+        "/manifests\\..\\..\\secret.txt".to_owned(),
+        "/..\\secret.txt".to_owned(),
+        format!("/blobs/{}%2f{sha}", sha.prefix()),
+        format!("/blobs%2f{}/{sha}", sha.prefix()),
+        "/games.json%00".to_owned(),
+        "/games.json%00.txt".to_owned(),
+        "/manifests/alpha.json%00".to_owned(),
+        "/games.json.".to_owned(),
+        "/games.json::$DATA".to_owned(),
+        "/C:/Windows/win.ini".to_owned(),
+        "/C:%5cWindows%5cwin.ini".to_owned(),
+        "/manifests/con.json".to_owned(),
+        "/%252e%252e/secret.txt".to_owned(),
+        "/%c0%ae%c0%ae/secret.txt".to_owned(),
+        "http://localhost/secret.txt".to_owned(),
+        long,
+    ];
+    for path in &attempts {
+        let reply = get(addr, path);
+        assert!(
+            reply.status == 404 || reply.status == 400,
+            "{path} gave {}",
+            reply.status
+        );
+        assert!(!String::from_utf8_lossy(&reply.body).contains("SECRET"), "{path}");
+        assert!(!String::from_utf8_lossy(&reply.body).contains("banada-serve-test"), "{path} leaked a path");
+    }
+    // A raw NUL and a raw backslash in the request line.
+    for line in [&b"GET /games.json\0 HTTP/1.1\r\n\r\n"[..], b"GET /..\\secret.txt HTTP/1.1\r\n\r\n"] {
+        let reply = raw(addr, line);
+        assert!(reply.status == 404 || reply.status == 400, "{}", reply.status);
+        assert!(!String::from_utf8_lossy(&reply.body).contains("SECRET"));
+    }
+    // The real blob is still fine.
+    assert_eq!(get(addr, &blob).body, b"shared content");
+
+    // The log never holds more than 200 characters of a path, nor control characters.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while log.lock().unwrap().len() < attempts.len() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let log = log.lock().unwrap();
+    assert!(log.iter().all(|l| l.path.chars().count() <= 200 && !l.path.chars().any(char::is_control)));
+    assert!(log.iter().any(|l| l.path.chars().count() == 200));
+}
+
+/// Run `cmd /C mklink /J link target` (no admin rights needed).
+fn junction(link: &Path, target: &Path) {
+    let ok = Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(link)
+        .arg(target)
+        .output()
+        .unwrap()
+        .status
+        .success();
+    assert!(ok, "could not make a junction");
+}
+
+#[test]
+fn junctions_inside_the_site_are_not_followed() {
+    let dir = Dir::new("junction");
+    let site = dir.site();
+    fs::create_dir_all(&site).unwrap();
+    write(&site.join("games.json"), b"{}");
+
+    // Outside the site: a folder that looks like site content.
+    let outside = dir.path().join("outside");
+    let sha = Sha256::of_bytes(b"outside blob");
+    write(&outside.join("blob").join(sha.to_hex()), b"outside blob");
+    write(&outside.join("manifests").join("alpha.json"), b"{\"outside\": true}");
+
+    // site/blobs/<xx> -> outside/blob, and site/manifests -> outside/manifests
+    fs::create_dir_all(site.join("blobs")).unwrap();
+    junction(&site.join("blobs").join(sha.prefix()), &outside.join("blob"));
+    junction(&site.join("manifests"), &outside.join("manifests"));
+
+    let (server, _) = serve(&site);
+    let addr = server.local_addr();
+    assert_eq!(get(addr, &format!("/blobs/{}/{sha}", sha.prefix())).status, 404);
+    assert_eq!(get(addr, "/manifests/alpha.json").status, 404);
+    assert_eq!(get(addr, "/games.json").status, 200);
+
+    // And the whole blobs folder as a junction.
+    fs::remove_dir(site.join("blobs").join(sha.prefix())).unwrap();
+    fs::remove_dir(site.join("blobs")).unwrap();
+    let fake_blobs = dir.path().join("fake-blobs");
+    write(&fake_blobs.join(sha.prefix()).join(sha.to_hex()), b"outside blob");
+    junction(&site.join("blobs"), &fake_blobs);
+    assert_eq!(get(addr, &format!("/blobs/{}/{sha}", sha.prefix())).status, 404);
+    drop(server);
+    // Remove the junctions themselves (not what they point at) before cleanup.
+    let _ = fs::remove_dir(site.join("blobs"));
+    let _ = fs::remove_dir(site.join("manifests"));
+}
+
+#[test]
+fn stop_is_prompt_and_frees_the_port() {
+    let dir = Dir::new("stop");
+    publish_site(&dir, "http://localhost");
+    let (server, _) = serve(&dir.site());
+    let addr = server.local_addr();
+    assert_eq!(get(addr, "/games.json").status, 200);
+
+    // Clients that connected but never finished asking must not hold it up.
+    let idle: Vec<TcpStream> = (0..5).map(|_| TcpStream::connect(addr).unwrap()).collect();
+    let mut half = TcpStream::connect(addr).unwrap();
+    half.write_all(b"GET /games.json HTTP/1.1\r\nHost: x\r\n").unwrap();
+    // A download nobody reads.
+    let mut stalled = TcpStream::connect(addr).unwrap();
+    stalled
+        .write_all(format!("GET {} HTTP/1.1\r\n\r\n", blob_url_path(&big_file())).as_bytes())
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+
+    let started = Instant::now();
+    server.stop();
+    assert!(started.elapsed() < Duration::from_secs(3), "stop took {:?}", started.elapsed());
+
+    // The port is free again straight away, and nothing answers on it.
+    let again = TcpListener::bind(addr).expect("the port should be free after stop");
+    drop(again);
+    assert!(TcpStream::connect_timeout(&addr, Duration::from_millis(500)).is_err());
+    drop((idle, half, stalled));
+
+    // A new server can take the same port.
+    let mut opts = ServerOptions::new(dir.site());
+    opts.addr = addr;
+    let second = start_server(opts, quiet()).unwrap();
+    assert_eq!(get(addr, "/games.json").status, 200);
+    drop(second); // Drop stops it too
+    assert!(TcpListener::bind(addr).is_ok());
+}
+
+#[test]
+fn idle_connections_do_not_block_other_clients() {
+    let dir = Dir::new("idle");
+    publish_site(&dir, "http://localhost");
+    let mut opts = ServerOptions::new(dir.site());
+    opts.addr = "127.0.0.1:0".parse().unwrap();
+    opts.threads = 2;
+    let server = start_server(opts, quiet()).unwrap();
+    let addr = server.local_addr();
+    let _idle: Vec<TcpStream> = (0..20).map(|_| TcpStream::connect(addr).unwrap()).collect();
+    for _ in 0..5 {
+        assert_eq!(get(addr, "/games.json").status, 200);
+    }
+}
+
+#[test]
+fn a_port_in_use_is_explained() {
+    let dir = Dir::new("in-use");
+    fs::create_dir_all(dir.site()).unwrap();
+    let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = taken.local_addr().unwrap().port();
+    let mut opts = ServerOptions::new(dir.site());
+    opts.addr = taken.local_addr().unwrap();
+    let err = start_server(opts, quiet()).err().expect("the port is taken").to_string();
+    assert_eq!(
+        err,
+        format!("port {port} is already in use; close whatever is using it or choose another port")
+    );
+}
+
+#[test]
+fn a_missing_site_folder_is_explained() {
+    let dir = Dir::new("no-site");
+    let mut opts = ServerOptions::new(dir.path().join("nope"));
+    opts.addr = "127.0.0.1:0".parse().unwrap();
+    let err = start_server(opts, quiet()).err().unwrap().to_string();
+    assert!(err.contains("doesn't exist"), "{err}");
+}
+
+#[test]
+fn a_manifest_published_while_serving_is_seen_at_once() {
+    let dir = Dir::new("republish");
+    publish_site(&dir, "http://localhost");
+    let (server, _) = serve(&dir.site());
+    let addr = server.local_addr();
+    let before = get(addr, "/manifests/alpha.json").body;
+    // Change a file and publish again: the next request sees the new version.
+    write(&dir.path().join("mock").join("test-game").join("alpha").join("GAME").join("mods").join("a.txt"), b"v2");
+    let opts = PublishOptions {
+        mock: dir.path().join("mock"),
+        site: dir.site(),
+        base_url: "http://localhost".into(),
+        bump: Bump::Patch,
+        only: None,
+    };
+    publish(&opts, &|_: Event| {}).unwrap();
+    let after = get(addr, "/manifests/alpha.json").body;
+    assert_ne!(before, after);
+    assert_eq!(Manifest::parse(&after).unwrap().version, "1.0.1");
+}
+
+#[test]
+fn app_update_feed_is_served_and_nothing_else_in_app() {
+    let dir = Dir::new("app-feed");
+    publish_site(&dir, "http://localhost");
+    let app = dir.site().join("app");
+    write(&app.join("latest.json"), b"{\"version\":\"0.2.0\"}");
+    write(&app.join("latest.json.sig"), b"abcd\n");
+    write(&app.join("banada-0.2.0-setup.exe"), b"MZ installer");
+    write(&app.join("banada-0.2.0-portable.zip"), b"PK zip");
+    // Things that sit in app/ (or near it) but must never be served.
+    write(&app.join("latest.json.tmp"), b"TOP SECRET");
+    write(&app.join("banada-0.2.0-setup.exe.part"), b"TOP SECRET");
+    write(&app.join("release-key"), b"TOP SECRET");
+    write(&app.join("notes.txt"), b"TOP SECRET");
+    write(&dir.site().join("release-key"), b"TOP SECRET");
+
+    let (server, _) = serve(&dir.site());
+    let addr = server.local_addr();
+
+    let feed = get(addr, "/app/latest.json");
+    assert_eq!(feed.status, 200);
+    assert_eq!(feed.header("Cache-Control"), Some("no-cache"));
+    assert_eq!(feed.body, b"{\"version\":\"0.2.0\"}");
+    let sig = get(addr, "/app/latest.json.sig");
+    assert_eq!(sig.status, 200);
+    assert_eq!(sig.header("Cache-Control"), Some("no-cache"));
+
+    for (path, body) in [
+        ("/app/banada-0.2.0-setup.exe", &b"MZ installer"[..]),
+        ("/app/banada-0.2.0-portable.zip", &b"PK zip"[..]),
+    ] {
+        let r = get(addr, path);
+        assert_eq!(r.status, 200, "{path}");
+        assert_eq!(r.header("Cache-Control"), Some("public, max-age=31536000, immutable"));
+        assert_eq!(r.header("Content-Type"), Some("application/octet-stream"));
+        assert_eq!(r.body, body);
+    }
+
+    for path in [
+        "/app/",
+        "/app/latest.json.tmp",
+        "/app/banada-0.2.0-setup.exe.part",
+        "/app/release-key",
+        "/app/notes.txt",
+        "/app/../release-key",
+        "/app/..%2frelease-key",
+        "/app/%2e%2e/release-key",
+        "/app/banada-0.3.0-setup.exe", // allowed shape, but not there
+        "/app/banada-0.2.0-setup.exe%00",
+        "/release-key",
+    ] {
+        let r = get(addr, path);
+        assert_eq!(r.status, 404, "{path}");
+        assert!(!r.body.windows(10).any(|w| w == b"TOP SECRET"), "{path}");
+    }
+}
+
+/// A download cut off part-way continues from where it stopped: the real
+/// client asks the real server for the rest and the result checks out.
+#[test]
+fn an_interrupted_download_resumes_from_the_server() {
+    use banada_core::fetch::{download_blob, part_path, Want};
+    let dir = Dir::new("resume");
+    fs::create_dir_all(dir.site()).unwrap();
+    let (server, log) = serve(&dir.site());
+    let base = format!("http://{}", server.local_addr());
+    publish_site(&dir, &base);
+    let client = Server::new(&base).unwrap();
+    let catalog = client.fetch_catalog().unwrap();
+    let (manifest, _) = client.fetch_manifest(&catalog.entries[0].manifest_url).unwrap();
+    let entry = manifest.files.iter().max_by_key(|f| f.size).unwrap();
+    assert!(entry.size > 4, "need a file with some bytes");
+    let blob = fs::read(dir.site().join("blobs").join(entry.sha256.prefix()).join(entry.sha256.to_hex())).unwrap();
+
+    // What an earlier, cut-off try left behind.
+    let dest = dir.path().join("got.bin");
+    let part = part_path(&dest);
+    let half = blob.len() / 2;
+    fs::write(&part, &blob[..half]).unwrap();
+    log.lock().unwrap().clear();
+
+    let want = Want { sha256: &entry.sha256, size: entry.size, what: entry.path.as_str() };
+    let mut first = None;
+    download_blob(&client, want, &part, &AtomicBool::new(false), &mut |n| {
+        first.get_or_insert(n);
+    })
+    .unwrap();
+    assert_eq!(first, Some(half as u64));
+    assert_eq!(fs::read(&part).unwrap(), blob);
+    let log = log.lock().unwrap();
+    assert_eq!(log.len(), 1, "one request for the rest");
+    assert_eq!(log[0].status, 206);
+}

@@ -1,0 +1,20 @@
+[package]
+name = "banada-admin-gui"
+version.workspace = true
+edition.workspace = true
+description = "Visual editor for the mod server: build packs by dragging files into folders, then publish"
+
+[[bin]]
+name = "banada-admin-gui"
+path = "src/main.rs"
+
+[dependencies]
+ed25519-dalek = "2"
+banada-core = { path = "../core" }
+banada-admin = { path = "../admin" }
+banada-ui = { path = "../ui" }
+eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "clipboard"] }
+rfd = "0.18.0"
+dirs = "6"
+serde.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,20 @@
+//! Shared logic for Banada: catalog and manifest types, detection, install,
+//! downloads, app updates, Minecraft (Prism) instances.
+
+pub mod appdirs;
+pub mod catalog;
+pub mod detect;
+pub mod error;
+pub mod fetch;
+pub mod install;
+pub mod manifest;
+pub mod minecraft;
+pub mod net;
+pub mod paths;
+pub mod prism_setup;
+pub mod receipt;
+pub mod signed;
+pub mod uninstall;
+pub mod update;
+
+pub use error::{Error, Result};

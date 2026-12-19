@@ -1,0 +1,163 @@
+<#
+.SYNOPSIS
+  Build a Banada release and publish it into a site folder's app/ directory.
+
+.DESCRIPTION
+  1. Reads the version from the root Cargo.toml (or -Version).
+  2. cargo build --release (client + banada-admin).
+  3. Builds the installer with Inno Setup 6 (installer\banada.iss).
+  4. Builds the portable zip (banada.exe + portable.txt).
+  5. Runs `banada-admin release`, which copies both files into <Site>\app\
+     under versioned names and writes the signed latest.json.
+  6. Rebuilds the admin GUI for the owner. It is never published: it goes to
+     target\release\banada-admin-gui.exe and a copy to target\admin-gui\<version>\,
+     outside release-artifacts and the site.
+
+  The files in target\release-artifacts\<version>\ plus latest.json and
+  latest.json.sig are exactly what a GitHub release would hold later.
+
+.EXAMPLE
+  .\scripts\release.ps1 -Site X:\BanadaSite\site -Notes .\notes.txt
+.EXAMPLE
+  # A test build that talks to a local server (Cargo.toml version set to 0.2.0-test.2 first).
+  # Signed with a separate TEST key (%USERPROFILE%\.banada\test-release-key, made if missing)
+  # whose public key is built into that test exe only; the real key never signs a test build.
+  .\scripts\release.ps1 -Site .\example-server -Notes .\notes.txt -ServerUrl http://localhost:8000
+#>
+param(
+    [Parameter(Mandatory = $true)] [string] $Site,
+    [Parameter(Mandatory = $true)] [string] $Notes,
+    [string] $Key = "",
+    [string] $Version = "",
+    [string] $ServerUrl = ""
+)
+
+# Not "Stop": cargo writes progress to stderr, which Windows PowerShell 5.1
+# would treat as an error. Every step checks $LASTEXITCODE instead.
+$ErrorActionPreference = "Continue"
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+
+function Fail($message) {
+    Write-Host "release failed: $message" -ForegroundColor Red
+    exit 1
+}
+
+# 1. Version.
+$cargoVersion = (Select-String -Path "Cargo.toml" -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+if (-not $Version) { $Version = $cargoVersion }
+if ($Version -ne $cargoVersion) {
+    # The app shows CARGO_PKG_VERSION; a different release version would make it
+    # think it's always out of date (or never). Only allowed for test builds
+    # whose Cargo.toml was set to the same value.
+    Fail "-Version $Version differs from Cargo.toml ($cargoVersion). Set the version in Cargo.toml first."
+}
+$realKey = Join-Path $env:USERPROFILE ".banada\release-key"
+$testKey = Join-Path $env:USERPROFILE ".banada\test-release-key"
+if ($ServerUrl) {
+    # Test build: never the real key (a signed test build could otherwise reach friends).
+    if (-not $Key) { $Key = $testKey }
+    if ((Test-Path $Key) -and (Test-Path $realKey) -and
+        ((Get-Item $Key).FullName -eq (Get-Item $realKey).FullName)) {
+        Fail "test builds (-ServerUrl) must not be signed with the real release key"
+    }
+} else {
+    if (-not $Key) { $Key = $realKey }
+}
+if (-not (Test-Path $Notes)) { Fail "no release notes file at $Notes" }
+Write-Host "Releasing Banada $Version" -ForegroundColor Cyan
+
+# 2. Build. BANADA_SERVER_URL, BANADA_TEST_PUBKEY and BANADA_TEST_CONTENT_PUBKEY
+# are read at compile time.
+Remove-Item Env:BANADA_TEST_PUBKEY -ErrorAction SilentlyContinue
+Remove-Item Env:BANADA_TEST_CONTENT_PUBKEY -ErrorAction SilentlyContinue
+cargo build --release -p banada-admin -j 2
+if ($LASTEXITCODE -ne 0) { Fail "cargo build failed" }
+$admin = Join-Path $root "target\release\banada-admin.exe"
+$pubkeyFile = Join-Path $root "client\release_pubkey.txt"
+if ($ServerUrl) {
+    if (-not (Test-Path $Key)) { & $admin keygen --out $Key | Out-Null }
+    $testPub = (& $admin pubkey --key $Key).Trim()
+    if ($LASTEXITCODE -ne 0 -or -not $testPub) { Fail "couldn't read the test key at $Key" }
+    $env:BANADA_SERVER_URL = $ServerUrl
+    $env:BANADA_TEST_PUBKEY = $testPub
+    # Test builds trust the test key for content too: sign the test site with
+    # `banada-admin sign --site <site> --content-key <this key>`.
+    $env:BANADA_TEST_CONTENT_PUBKEY = $testPub
+    $pubkeyFile = Join-Path $env:TEMP "banada-test-pubkey.txt"
+    [System.IO.File]::WriteAllText($pubkeyFile, $testPub)
+} else {
+    Remove-Item Env:BANADA_SERVER_URL -ErrorAction SilentlyContinue
+}
+if (-not (Test-Path $Key)) { Fail "no release key at $Key (make one with banada-admin keygen)" }
+cargo build --release -p client -j 2
+$built = $LASTEXITCODE
+Remove-Item Env:BANADA_TEST_PUBKEY -ErrorAction SilentlyContinue
+Remove-Item Env:BANADA_TEST_CONTENT_PUBKEY -ErrorAction SilentlyContinue
+if ($built -ne 0) { Fail "cargo build failed" }
+$exe = Join-Path $root "target\release\banada.exe"
+
+$out = Join-Path $root "target\release-artifacts\$Version"
+if (Test-Path $out) { Remove-Item -Recurse -Force $out }
+New-Item -ItemType Directory -Force $out | Out-Null
+
+# 3. Installer.
+$iscc = @(
+    (Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 6\ISCC.exe"),
+    (Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"),
+    (Join-Path $env:ProgramFiles "Inno Setup 6\ISCC.exe")
+) | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $iscc) {
+    Write-Host "Inno Setup 6 not found; installing it for this user from winget (official package)..."
+    winget install --id JRSoftware.InnoSetup -e --scope user
+    $iscc = Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 6\ISCC.exe"
+    if (-not (Test-Path $iscc)) { Fail "Inno Setup 6 is needed: winget install --id JRSoftware.InnoSetup -e --scope user" }
+}
+& $iscc "/DAppVersion=$Version" "/DSourceExe=$exe" "/O$out" "/Q" (Join-Path $root "installer\banada.iss")
+if ($LASTEXITCODE -ne 0) { Fail "Inno Setup failed" }
+$installer = Join-Path $out "banada-$Version-setup.exe"
+
+# 4. Portable zip: banada.exe + portable.txt (the marker that keeps data next to the exe).
+$stage = Join-Path $out "portable"
+New-Item -ItemType Directory -Force $stage | Out-Null
+Copy-Item $exe $stage
+$marker = "This copy of Banada is portable: it keeps its data in the 'data' folder next to banada.exe.`r`n" +
+          "It doesn't update itself; when a new version is out, Banada saves the new zip to your Downloads folder.`r`n" +
+          "Delete this file only if you want Banada to keep its data in %LOCALAPPDATA%\BanadaMods instead.`r`n"
+[System.IO.File]::WriteAllText((Join-Path $stage "portable.txt"), $marker, (New-Object System.Text.UTF8Encoding $false))
+$portable = Join-Path $out "banada-$Version-portable.zip"
+Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $portable -Force
+Remove-Item -Recurse -Force $stage
+
+# 5. Publish into the site (signed latest.json). Refuses a key that doesn't
+#    match the public key built into the app.
+& $admin release --site $Site --version $Version --notes $Notes --installer $installer --portable $portable `
+    --key $Key --public-key-file $pubkeyFile
+if ($LASTEXITCODE -ne 0) { Fail "banada-admin release failed" }
+
+Copy-Item (Join-Path $Site "app\latest.json"), (Join-Path $Site "app\latest.json.sig") $out
+
+# 6. The admin GUI, for the owner only (never in release-artifacts or the site).
+#    It is usually open while releasing (it serves the site), and Windows won't
+#    overwrite a running exe but will rename it: move it aside first. The GUI
+#    keeps running from the old file until it is restarted. A failure here
+#    doesn't undo the release, which is already published.
+$guiExe = Join-Path $root "target\release\banada-admin-gui.exe"
+$guiOld = Join-Path $root "target\release\banada-admin-gui.old.exe"
+if (Test-Path $guiExe) {
+    Remove-Item $guiOld -Force -ErrorAction SilentlyContinue
+    Rename-Item $guiExe "banada-admin-gui.old.exe" -ErrorAction SilentlyContinue
+}
+cargo build --release -p banada-admin-gui -j 2
+if ($LASTEXITCODE -eq 0) {
+    $guiOut = Join-Path $root "target\admin-gui\$Version"
+    New-Item -ItemType Directory -Force $guiOut | Out-Null
+    Copy-Item $guiExe $guiOut -Force
+    Write-Host "Admin GUI (yours only, not published): $guiExe" -ForegroundColor Green
+    Write-Host "  copy kept in $guiOut. Restart the admin GUI to use the new one."
+} else {
+    Write-Host "The release is published, but the admin GUI didn't build. Run: cargo build --release -p banada-admin-gui" -ForegroundColor Yellow
+}
+
+Write-Host ""
+Write-Host "Done. Artifacts (also what a GitHub release would hold): $out" -ForegroundColor Green
