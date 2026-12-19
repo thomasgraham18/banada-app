@@ -1,10 +1,26 @@
-# Banada
+# 🍌 Banada
 
-Banada is a Windows desktop app that makes installing game mods easy for people who aren't
-technical. One person (the owner) publishes mod packs from their own PC; their friends open
-Banada, pick a game and click Install. Banada finds the game folder, downloads the files,
-checks every one against a signed pack list, and can update or cleanly uninstall them later.
-It also installs Minecraft packs through Prism Launcher and handles plain file downloads.
+**Game mods for your friends, in one click.** Banada is a Windows desktop app for people who
+just want to play. You publish mod packs from your own PC; your friends open Banada, pick a game
+and press Install. Banada does the fiddly parts for them.
+
+## ✨ Features
+
+- 🎮 **One-click installs.** Banada finds the game folder itself (Steam games included), so
+  nobody has to dig through `Program Files`.
+- ⛏️ **Minecraft packs via Prism Launcher.** It sets up Prism if it's missing and installs the
+  whole instance. On an update, players choose which of their changed settings to keep.
+- 🔒 **Signed and checked.** Pack lists are signed, and every file is checked against its
+  SHA-256 before anything touches the game.
+- ♻️ **Clean updates and uninstalls.** Updates download only what changed, files that were
+  overwritten are backed up and put back on uninstall, and a damaged install can be repaired.
+- ⚡ **Fast downloads.** Several files download at once, and interrupted downloads resume.
+- 📦 **Plain downloads too.** Tools and file packs go straight to a folder you choose.
+- 🔄 **Updates itself.** Friends get new versions of Banada automatically, signed by you.
+- 🛠️ **An admin tool for the owner.** Build packs visually, publish them, and serve them from
+  your PC (through a Cloudflare Tunnel, for example).
+
+## 🧱 How it's built
 
 The project is a Rust workspace:
 
