@@ -18,8 +18,8 @@ use super::log;
 /// "install", "update", "remove" or "download"; `error` is what the player
 /// was told, for a failure. Fire and forget.
 pub fn outcome(action: &'static str, pack: &str, version: &str, error: Option<&str>) {
-    // No id: the owner couldn't tell whose it is, and the player said no.
-    if super::client_id().is_none() {
+    // The player asked not to be logged: outcomes are usage, so none.
+    if !super::client_id().is_some_and(|id| id.usage) {
         return;
     }
     let body = serde_json::json!({

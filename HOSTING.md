@@ -57,6 +57,19 @@ Only `GET`/`HEAD` of exactly these, everything else is `404` (other methods `405
 No folder listings, no other files (`.tmp`/`.part` leftovers included), and links (symlinks,
 junctions) inside `site/` are not followed. Downloads can resume (`Range` requests).
 
+### Approved PCs only (access control)
+
+The site's address is public, so by default anyone with it can list and download every pack. The
+admin tool's **Usage** page has a **Who can get packs** card: approve your friends' PCs (each card
+has **Approve**), then **Turn on**. From then on `catalog.json`, manifests, their signatures and
+`blobs/` answer `403` unless the request's `X-Banada-Id` is approved; `app/` and `games.json`
+stay open, so a new friend can still install Banada. A new friend's PC appears on the Usage page
+once they open Banada ("refused the pack list"); approve it and it gets packs from its next check.
+The list is `<workspace>\usage\approved.json`, read again by the server whenever it changes.
+
+Cloudflare also rate-limits `/catalog.json`, `/manifests/*`, `/report*` and `/event` to 60
+requests per 10 seconds per address (a rate-limiting rule in the dashboard).
+
 ### Always on: the standalone server (`banada-server.exe`)
 
 The admin tool only serves while it is open. For a server that is just always there, install

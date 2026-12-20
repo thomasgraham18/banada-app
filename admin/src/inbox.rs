@@ -108,7 +108,8 @@ pub struct Report {
 pub enum Refused {
     /// Not the expected shape (400).
     Bad,
-    /// An outcome without an install id (403): only identified apps count.
+    /// A post without an install id (403): only identified apps count, and
+    /// a report the owner can't tie to an install is just noise.
     NoId,
     /// The inbox is full or couldn't be written (503).
     Full,
@@ -158,12 +159,13 @@ pub fn accept(dir: &Path, post: Post, client: Option<&ClientInfo>, body: &[u8], 
             append(&monthly(dir, "outcomes", now), &event)
         }
         Post::Report => {
+            let client = client.ok_or(Refused::NoId)?;
             let b: ReportBody = serde_json::from_slice(body).map_err(|_| Refused::Bad)?;
             let text = clean(&b.text, MAX_TEXT_CHARS, true).ok_or(Refused::Bad)?;
             let report = Report {
                 t: now,
-                id: client.map(|c| c.id.clone()),
-                version: client.and_then(|c| c.version.clone()),
+                id: Some(client.id.clone()),
+                version: client.version.clone(),
                 note: clean(b.note.as_deref().unwrap_or(""), MAX_NOTE_CHARS, true),
                 text,
             };
@@ -238,7 +240,7 @@ mod tests {
     const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
     fn who() -> ClientInfo {
-        ClientInfo { id: A.into(), version: Some("0.7.0".into()) }
+        ClientInfo { id: A.into(), version: Some("0.7.0".into()), usage: true }
     }
 
     fn tmp(name: &str) -> PathBuf {
@@ -280,7 +282,8 @@ mod tests {
         }
         let big = vec![b' '; MAX_EVENT_BYTES + 1];
         assert_eq!(accept(&dir, Post::Event, Some(&who()), &big, 1), Err(Refused::Bad));
-        assert_eq!(accept(&dir, Post::Report, None, br#"{"text":"   "}"#, 1), Err(Refused::Bad));
+        assert_eq!(accept(&dir, Post::Report, Some(&who()), br#"{"text":"   "}"#, 1), Err(Refused::Bad));
+        assert_eq!(accept(&dir, Post::Report, None, br#"{"text":"hi"}"#, 1), Err(Refused::NoId));
         assert!(!dir.exists());
     }
 
@@ -288,10 +291,10 @@ mod tests {
     fn reports_are_kept_newest_first() {
         let dir = tmp("reports");
         accept(&dir, Post::Report, Some(&who()), br#"{"text":"Banada 0.7.0\nWindows 11","note":"won't start"}"#, 10).unwrap();
-        accept(&dir, Post::Report, None, br#"{"text":"second"}"#, 20).unwrap();
+        accept(&dir, Post::Report, Some(&who()), br#"{"text":"second"}"#, 20).unwrap();
         let all = reports(&dir);
         assert_eq!(all.len(), 2);
-        assert_eq!((all[0].text.as_str(), all[0].id.as_deref()), ("second", None));
+        assert_eq!((all[0].text.as_str(), all[0].id.as_deref()), ("second", Some(A)));
         assert_eq!(all[1].note.as_deref(), Some("won't start"));
         assert!(all[1].text.contains('\n'));
         // Reports are not usage lines.

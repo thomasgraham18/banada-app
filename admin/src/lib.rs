@@ -55,6 +55,7 @@
 //! Everything here is a plain function over folders, with progress reported
 //! through a callback, so both the command line and the visual editor can drive it.
 
+pub mod access;
 pub mod error;
 pub mod health;
 pub mod inbox;

@@ -8,12 +8,22 @@ MINOR for features or breaking changes and PATCH for fixes).
 ## [Unreleased]
 
 ### Added
+- **Access control**: the admin's Usage page can turn on "approved PCs only". Then the site hands
+  the pack list, manifests and pack files only to apps whose install id the owner approved (each
+  friend's card has Approve), and refuses everyone else with a plain "this PC isn't approved" in the
+  app. Installing and updating Banada stays open. Off until turned on (`usage\approved.json`).
+- Settings shows "This PC's code" (the install id) with a Copy button, to send to the owner.
 - **Banada Panel** (`banada-panel`), the Server page as a standalone Windows app anyone can download
   to run their own Minecraft server: its own name, icon, settings, log, installer
   (`installer/banada-panel.iss`), signed update feed and version (0.1.0). It has nothing of Banada's site,
   keys, accounts or packs. Release it with `scripts/release-panel.ps1`.
 
 ### Changed
+- The app always sends its install id to Banada's own site, since it is what lets the PC in. The
+  Settings switch now only asks the site not to log what you fetch (`X-Banada-No-Usage`).
+- `POST /report` needs an install id, and the site takes at most 20 posts an hour from one address.
+- The usage log stops growing at 50 MB a month, so a stranger can't fill the disk.
+- The admin's tunnel light and "already serving" check treat a 403 as "up".
 - The Server page's code moved into shared crates, `mccp-core` (the server folder and process,
   mods, Modrinth, backups, players, stats) and `mccp-panel` (the page), so a fix lands in both the
   admin tool and Banada Panel. The admin keeps its settings (same `mc_*` keys) and its own
