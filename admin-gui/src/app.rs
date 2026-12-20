@@ -94,6 +94,11 @@ pub struct App {
     pub release_notes: String,
     /// Friends' "Send to Thomas" reports, read with `usage`.
     pub reports: Vec<banada_admin::inbox::Report>,
+    /// Who may get packs (`approved.json`), read with `usage`; `Err` says
+    /// why the file couldn't be read (then nothing is written over it).
+    pub access: Result<banada_admin::access::Access, String>,
+    /// The "approve a PC's code" field on the Usage page.
+    pub approve_code: String,
     /// Names being typed on the usage page, by install id.
     pub usage_names: std::collections::BTreeMap<String, String>,
     /// The install id to open on the Usage page (picked on Health).
@@ -150,6 +155,8 @@ impl App {
             usage_focus: None,
             self_update: Default::default(),
             reports: Vec::new(),
+            access: Ok(Default::default()),
+            approve_code: String::new(),
             health: None,
             release_notes: String::new(),
             publish_notes: String::new(),
@@ -579,7 +586,8 @@ pub fn tunnel_text(app: &App) -> (egui::Color32, &'static str) {
     }
 }
 
-/// Does something on this PC's `port` already answer `/catalog.json` with 200?
+/// Does something on this PC's `port` already answer `/catalog.json` with 200
+/// (or 403: our server with access control on)?
 /// A plain one-shot request (the site server closes every connection), short
 /// timeouts, so the UI thread is never held up.
 fn site_answers(port: u16) -> bool {
@@ -595,7 +603,7 @@ fn site_answers(port: u16) -> bool {
         return false;
     }
     let mut head = [0u8; 12];
-    stream.read_exact(&mut head).is_ok() && (&head == b"HTTP/1.1 200" || &head == b"HTTP/1.0 200")
+    stream.read_exact(&mut head).is_ok() && matches!(&head, b"HTTP/1.1 200" | b"HTTP/1.0 200" | b"HTTP/1.1 403")
 }
 
 /// Bottom status bar: this PC's server and the public address.

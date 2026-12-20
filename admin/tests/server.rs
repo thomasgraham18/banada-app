@@ -250,7 +250,7 @@ fn headers_say_what_each_file_is_and_how_long_to_cache_it() {
     let blob = get(addr, &blob_url_path(&big_file()));
     assert_eq!(blob.status, 200);
     assert_eq!(blob.header("Content-Type"), Some("application/octet-stream"));
-    assert_eq!(blob.header("Cache-Control"), Some("public, max-age=31536000, immutable"));
+    assert_eq!(blob.header("Cache-Control"), Some("private, max-age=31536000, immutable"));
     assert_eq!(blob.header("Content-Length"), Some("300000"));
     assert_eq!(blob.header("Transfer-Encoding"), None);
     assert_eq!(blob.body, big_file());
@@ -310,7 +310,8 @@ fn the_inbox_takes_only_small_checked_posts() {
     assert_eq!(post("/event", id, event), 200);
     assert_eq!(post("/event", "", event), 403);
     assert_eq!(post("/event", id, "nope"), 400);
-    assert_eq!(post("/report", "", r#"{"text":"Banada 0.7.0","note":"help"}"#), 200);
+    assert_eq!(post("/report", "", r#"{"text":"Banada 0.7.0","note":"help"}"#), 403);
+    assert_eq!(post("/report", id, r#"{"text":"Banada 0.7.0","note":"help"}"#), 200);
     assert_eq!(post("/catalog.json", id, event), 404);
     let huge = "x".repeat(40 * 1024);
     assert_eq!(post("/report", id, &huge), 413);
@@ -324,6 +325,82 @@ fn the_inbox_takes_only_small_checked_posts() {
     assert_eq!(banada_admin::inbox::reports(&usage)[0].note.as_deref(), Some("help"));
     // Nothing was written into the site.
     assert!(!dir.site().join("event").exists() && !dir.site().join("reports").exists());
+}
+
+#[test]
+fn one_address_cannot_use_up_the_hour_of_posts() {
+    let dir = Dir::new("post-limit");
+    publish_site(&dir, "http://localhost");
+    let mut opts = ServerOptions::with_inbox(dir.site());
+    opts.addr = "127.0.0.1:0".parse().unwrap();
+    let server = start_server(opts, quiet()).unwrap();
+    let addr = server.local_addr();
+    let body = r#"{"text":"spam"}"#;
+    let post = |ip: &str| {
+        let head = format!(
+            "POST /report HTTP/1.1\r\nHost: x\r\nCF-Connecting-IP: {ip}\r\nX-Banada-Id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        raw(addr, head.as_bytes()).status
+    };
+    for _ in 0..60 {
+        assert_eq!(post("203.0.113.9"), 200);
+    }
+    assert_eq!(post("203.0.113.9"), 429);
+    // Someone else still gets through.
+    assert_eq!(post("198.51.100.4"), 200);
+}
+
+#[test]
+fn with_access_control_on_only_approved_apps_get_packs() {
+    use banada_admin::access::Access;
+    let dir = Dir::new("access");
+    publish_site(&dir, "http://localhost");
+    let usage = banada_admin::usage::dir_for_site(&dir.site());
+    let mut opts = ServerOptions::with_inbox(dir.site());
+    opts.addr = "127.0.0.1:0".parse().unwrap();
+    let server = start_server(opts, quiet()).unwrap();
+    let addr = server.local_addr();
+    let friend = "X-Banada-Id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n";
+    let stranger = "X-Banada-Id: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\r\n";
+    let blob = {
+        let manifest: Manifest = serde_json::from_slice(&fs::read(dir.site().join("manifests/alpha.json")).unwrap()).unwrap();
+        let h = manifest.files[0].sha256.to_string();
+        format!("/blobs/{}/{h}", &h[..2])
+    };
+    // (The test site isn't signed, so the signatures are only checked as refused.)
+    let packs = ["/catalog.json", "/manifests/alpha.json", blob.as_str()];
+
+    // No approved.json: open to everyone, as before.
+    for path in packs {
+        assert_eq!(request(addr, "GET", path, "").status, 200, "{path}");
+    }
+
+    let mut access = Access { on: true, ..Access::default() };
+    access.set_approved("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", true).unwrap();
+    access.save(&usage).unwrap();
+    for path in packs {
+        assert_eq!(request(addr, "GET", path, friend).status, 200, "{path}");
+        assert_eq!(request(addr, "GET", path, stranger).status, 403, "{path}");
+        assert_eq!(request(addr, "GET", path, "").status, 403, "{path}");
+    }
+    for path in ["/catalog.json.sig", "/manifests/alpha.json.sig"] {
+        assert_eq!(request(addr, "GET", path, stranger).status, 403, "{path}");
+    }
+    // A new friend can still install Banada and old apps still hear "update".
+    assert_eq!(request(addr, "GET", "/games.json", "").status, 200);
+    assert_eq!(request(addr, "GET", "/app/latest.json", "").status, 404, "open, just not released here");
+    // Outcomes only from approved apps; a stranger's app may still ask to be let in.
+    let post = |headers: &str, path: &str, body: &str| {
+        raw(addr, format!("POST {path} HTTP/1.1\r\nHost: x\r\n{headers}Content-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).status
+    };
+    let event = r#"{"action":"install","pack":"alpha","version":"1.0.0","ok":true}"#;
+    assert_eq!(post(stranger, "/event", event), 403);
+    assert_eq!(post(friend, "/event", event), 200);
+    assert_eq!(post(stranger, "/report", r#"{"text":"please let me in"}"#), 200);
+    // The client side sees a plain "not approved".
+    let err = Server::new(&format!("http://{addr}")).unwrap().fetch_catalog().unwrap_err();
+    assert!(matches!(err, banada_core::error::Error::NotApproved), "{err:?}");
 }
 
 #[test]

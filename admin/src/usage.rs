@@ -54,6 +54,9 @@ pub enum Kind {
     /// What the app reported after an install, update, removal or download
     /// (posted to `/event`, see `inbox`).
     Outcome,
+    /// The pack list was refused: access control is on and this id isn't
+    /// approved. Logged so the owner sees who is waiting to be let in.
+    Refused,
 }
 
 /// One line of the log.
@@ -101,11 +104,22 @@ fn classify(path: &str) -> Option<(Kind, String)> {
 /// The event for a request, if it should be logged: a successful GET of
 /// something in `classify`.
 pub fn event_for(log: &RequestLog, now: u64) -> Option<Event> {
-    if log.method != "GET" || !matches!(log.status, 200 | 206) {
+    if log.method != "GET" {
         return None;
     }
-    let (kind, what) = classify(&log.path)?;
+    let (kind, what) = match (log.status, classify(&log.path)?) {
+        (200 | 206, found) => found,
+        // Only the pack list's refusal: one line per app check, not per file.
+        (403, (Kind::Catalog, _)) => (Kind::Refused, String::new()),
+        _ => return None,
+    };
     let client = log.client.as_ref();
+    // The player asked not to be logged; a refusal is still noted (id,
+    // version and address, like any line), or the owner could never find
+    // their PC to approve it.
+    if client.is_some_and(|c| !c.usage) && kind != Kind::Refused {
+        return None;
+    }
     Some(Event {
         t: now,
         id: client.map(|c| c.id.clone()),
@@ -122,6 +136,13 @@ pub fn event_for(log: &RequestLog, now: u64) -> Option<Event> {
 fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
+
+/// A monthly usage file stops taking lines past this size (a busy month of
+/// friends is a few MB).
+pub const MAX_FILE_BYTES: u64 = 50 * 1024 * 1024;
+
+/// Extra room past the cap for refusal lines only.
+const REFUSED_EXTRA_BYTES: u64 = 10 * 1024 * 1024;
 
 /// Appends events to the monthly files.
 pub struct UsageLog {
@@ -157,6 +178,13 @@ impl UsageLog {
         fs::create_dir_all(&self.dir)?;
         let (year, month, _) = civil(event.t / 86_400);
         let file = self.dir.join(format!("usage-{year:04}-{month:02}.jsonl"));
+        // A stranger hammering the site must not fill the disk: past the cap
+        // the month's file just stops growing. Refusals get a little more
+        // room, so a new friend waiting to be approved still shows up.
+        let cap = if event.kind == Kind::Refused { MAX_FILE_BYTES + REFUSED_EXTRA_BYTES } else { MAX_FILE_BYTES };
+        if fs::metadata(&file).is_ok_and(|m| m.len() > cap) {
+            return Err(std::io::Error::other("this month's usage log is full"));
+        }
         OpenOptions::new().create(true).append(true).open(file)?.write_all(line.as_bytes())
     }
 
@@ -198,6 +226,8 @@ pub struct Friend {
     pub places: Vec<Place>,
     /// Their visits, newest first (at most `MAX_VISITS`).
     pub visits: Vec<Visit>,
+    /// When the site last refused them the pack list (not approved).
+    pub refused: Option<u64>,
 }
 
 /// How many outcomes are kept per friend in the summary.
@@ -337,6 +367,7 @@ pub fn summarize_events(events: &[Event]) -> Vec<Friend> {
                 }
             }
             Kind::Blob | Kind::UpdateCheck => {}
+            Kind::Refused => f.refused = Some(f.refused.map_or(e.t, |t| t.max(e.t))),
         }
         if let Some(ip) = &e.ip {
             match f.places.iter_mut().find(|p| &p.ip == ip) {
@@ -390,6 +421,7 @@ fn add_to_visits(visits: &mut Vec<Visit>, e: &Event) {
         }
         Kind::AppDownload => Some(format!("downloaded {}", e.what)),
         Kind::Outcome => e.outcome.as_ref().map(|o| outcome_line(&e.what, o)),
+        Kind::Refused => Some("was refused the pack list (not approved)".to_owned()),
         Kind::Pack | Kind::Blob | Kind::UpdateCheck => None,
     };
     if let Some(did) = did {
@@ -497,6 +529,7 @@ mod tests {
             client: who.map(|id| ClientInfo {
                 id: id.into(),
                 version: Some("0.5.0".into()),
+                usage: true,
             }),
             origin: Origin { ip: Some("203.0.113.7".into()), country: Some("CA".into()) },
         }
@@ -523,6 +556,22 @@ mod tests {
         assert_eq!(format_ago(0, now), "on 1970-01-01");
         // A clock that is behind never gives "in the future".
         assert_eq!(format_ago(now + 50, now), "just now");
+    }
+
+    #[test]
+    fn refusals_are_logged_once_per_check_and_quiet_apps_only_then() {
+        let who = Some(A);
+        let e = event_for(&req("/catalog.json", 403, 60, who), 1).unwrap();
+        assert_eq!((e.kind, e.id.as_deref()), (Kind::Refused, Some(A)));
+        assert!(event_for(&req(&format!("/blobs/ab/{}", "ab".repeat(32)), 403, 60, who), 1).is_none());
+        assert!(event_for(&req("/manifests/smp.json", 403, 60, who), 1).is_none());
+        let mut quiet = req("/catalog.json", 200, 100, who);
+        quiet.client.as_mut().unwrap().usage = false;
+        assert!(event_for(&quiet, 1).is_none());
+        quiet.status = 403;
+        assert_eq!(event_for(&quiet, 1).unwrap().kind, Kind::Refused);
+        let friends = summarize_events(&[e]);
+        assert_eq!(friends[0].refused, Some(1));
     }
 
     #[test]

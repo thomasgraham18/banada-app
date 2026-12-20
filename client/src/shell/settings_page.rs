@@ -86,16 +86,24 @@ fn usage_card(ui: &mut egui::Ui, cx: &mut Cx) {
         ui.add_space(space::S);
         ui.label(
             RichText::new(
-                "To see which friends use Banada and what they download, the app sends a random ID and its \
-                 version to Banada's own site with each request, and says whether each install or update \
-                 worked. The ID is made on this PC and says nothing about you. Like any website, the site \
-                 also notes the internet address each request comes from.",
+                "Banada sends a random code with each request to its own site, along with its version. The \
+                 code is made on this PC and says nothing about you. The person who runs the server uses it \
+                 to let this PC get packs, so if they ask, send them the code below. Like any website, the \
+                 site also notes the internet address each request comes from.",
             )
             .color(kit::TEXT_BODY),
         );
         ui.add_space(space::S);
+        let code = cx.settings.get().install_id.clone();
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(format!("This PC's code: {code}")).font(kit::fonts::mono(13.0)).color(kit::TEXT));
+            if kit::small_button(ui, "Copy", true) {
+                ui.ctx().copy_text(code.clone());
+            }
+        });
+        ui.add_space(space::S);
         let mut send = !cx.settings.get().skip_usage_id;
-        if ui.checkbox(&mut send, "Send my ID").changed() {
+        if ui.checkbox(&mut send, "Let the site log what I download, and whether installs worked").changed() {
             cx.settings.update(|s| s.skip_usage_id = !send);
             crate::services::apply_usage_setting(cx.settings);
         }

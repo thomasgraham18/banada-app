@@ -3,6 +3,7 @@
 //! reads the files, it also shows what a separately running server logged.
 
 use banada_admin::{
+    access::Access,
     inbox::{self, Report},
     usage::{self, Friend},
 };
@@ -18,15 +19,16 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     chrome(ui, app, Screen::Usage);
     // Loaded when the page opens and on Refresh; a handful of small files.
     if app.usage.is_none() {
-        let (friends, reports) = match &app.ws {
+        let (friends, reports, access) = match &app.ws {
             Some(ws) => {
                 let dir = usage::dir_for_site(&ws.site());
-                (usage::summarize(&dir), inbox::reports(&dir))
+                (usage::summarize(&dir), inbox::reports(&dir), Access::read(&dir))
             }
-            None => (Vec::new(), Vec::new()),
+            None => (Vec::new(), Vec::new(), Ok(Access::default())),
         };
         app.usage = Some(friends);
         app.reports = reports;
+        app.access = access;
     }
     let mut refresh = false;
     // (install id, name) when "Save name" is pressed.
@@ -36,6 +38,17 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let names = &mut app.usage_names;
     let mut copy: Option<String> = None;
     let mut copy_id: Option<String> = None;
+    // Access control changes, applied after drawing.
+    let mut turn_on: Option<bool> = None;
+    let mut approve: Option<(String, bool)> = None;
+    // Shown as closed with nobody approved when the file couldn't be read,
+    // which is also how the server treats it.
+    let closed = Access { on: true, ..Access::default() };
+    let (access, access_error) = match &app.access {
+        Ok(a) => (a, None),
+        Err(e) => (&closed, Some(e.as_str())),
+    };
+    let code = &mut app.approve_code;
     // A friend picked on the Health page: opened and scrolled to, once.
     let focus = app.usage_focus.take();
 
@@ -57,6 +70,8 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                     )
                     .color(DESC),
                 );
+                ui.add_space(20.0);
+                turn_on = access_card(ui, access, access_error, friends, code, &mut approve);
                 ui.add_space(20.0);
                 if !reports.is_empty() {
                     ui.label(RichText::new("Reports").font(bold(16.0)));
@@ -102,7 +117,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                 }
                 for f in friends {
                     let focused = focus.is_some() && f.id == focus;
-                    if let Some(r) = friend_card(ui, f, names, focused, &mut copy_id) {
+                    if let Some(r) = friend_card(ui, f, names, focused, &mut copy_id, access, &mut approve) {
                         rename = Some(r);
                     }
                     ui.add_space(12.0);
@@ -119,6 +134,41 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             Err(e) => app.status = Some((format!("Couldn't save that name: {e}"), true)),
         }
     }
+    if turn_on.is_some() || approve.is_some() {
+        if let Some(ws) = &app.ws {
+            let dir = usage::dir_for_site(&ws.site());
+            // Start from the file, so a change made elsewhere isn't lost, and
+            // never write over a file that couldn't be read: that would lose
+            // the approved list.
+            let result = Access::read(&dir).map_err(std::io::Error::other).and_then(|mut access| {
+                if let Some(on) = turn_on {
+                    access.on = on;
+                }
+                if let Some((id, yes)) = &approve {
+                    access.set_approved(id, *yes)?;
+                }
+                access.save(&dir)
+            });
+            if result.is_ok() && approve.as_ref().is_some_and(|(id, _)| *id == app.approve_code.trim().to_ascii_lowercase()) {
+                app.approve_code.clear();
+            }
+            match result {
+                Ok(()) => {
+                    app.status = Some((
+                        match (turn_on, &approve) {
+                            (Some(true), _) => "Access control is on: only approved PCs get packs now.".to_owned(),
+                            (Some(false), _) => "Access control is off: anyone with the address can get packs.".to_owned(),
+                            (None, Some((_, true))) => "Approved. That PC gets packs from its next check.".to_owned(),
+                            (None, _) => "Approval removed.".to_owned(),
+                        },
+                        false,
+                    ));
+                    refresh = true;
+                }
+                Err(e) => app.status = Some((format!("Couldn't save who may get packs: {e}"), true)),
+            }
+        }
+    }
     if let Some(text) = copy {
         ui.ctx().copy_text(text);
         app.status = Some(("Copied the report.".to_owned(), false));
@@ -132,6 +182,71 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
+/// Access control: on or off, and what it means, plus a field to approve a
+/// code a friend sent. Returns the new setting when a button was pressed.
+fn access_card(
+    ui: &mut egui::Ui,
+    access: &Access,
+    error: Option<&str>,
+    friends: &[Friend],
+    code: &mut String,
+    approve: &mut Option<(String, bool)>,
+) -> Option<bool> {
+    let mut pressed = None;
+    kit::card(ui, |ui| {
+        if let Some(e) = error {
+            ui.label(RichText::new(format!("Can't change who gets packs: {e}. The server keeps everyone out until it is fixed.")).color(RED));
+            return;
+        }
+        let waiting = friends.iter().filter(|f| f.id.as_deref().is_some_and(|id| !access.is_approved(id)) && f.refused.is_some()).count();
+        let ((), button) = kit::split_row(
+            ui,
+            |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("Who can get packs").font(bold(16.0)).color(TEXT));
+                    if access.on {
+                        kit::badge(ui, "approved PCs only", kit::Tone::Ok);
+                    } else {
+                        kit::badge(ui, "anyone with the address", kit::Tone::Warn);
+                    }
+                });
+            },
+            |ui| outline_button(ui, if access.on { "Turn off" } else { "Turn on" }, true),
+        );
+        if button {
+            pressed = Some(!access.on);
+        }
+        let text = if access.on {
+            format!(
+                "Only the PCs approved below get the pack list and pack files. Installing and updating Banada \
+                 itself stays open to everyone. {} approved{}.",
+                plural(access.ids.len(), "PC"),
+                if waiting > 0 { format!(", {} waiting (refused the pack list)", plural(waiting, "PC")) } else { String::new() }
+            )
+        } else {
+            "Anyone who knows the site's address can list and download every pack. Approve your friends' PCs \
+             below first, then turn this on. A new friend's PC shows up here once they open Banada; approve \
+             it and it gets packs from its next check."
+                .to_owned()
+        };
+        ui.label(RichText::new(text).color(DESC));
+        if !access.on && access.ids.is_empty() {
+            ui.label(RichText::new("Nobody is approved yet: turning it on now would lock everyone out.").color(AMBER));
+        }
+        ui.add_space(8.0);
+        // A friend's code from their Settings ("This PC's code").
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let id = code.trim().to_ascii_lowercase();
+            let valid = banada_core::identity::is_valid_install_id(&id);
+            if outline_button(ui, "Approve code", valid) {
+                *approve = Some((id, true));
+            }
+            text_field_hint(ui, code, true, "Paste a PC's code from a friend's Settings");
+        });
+    });
+    pressed
+}
+
 /// A friend's profile: who (name, the full install id), from where (every
 /// address it came from), and what they did (visit by visit).
 fn friend_card(
@@ -140,6 +255,8 @@ fn friend_card(
     names: &mut std::collections::BTreeMap<String, String>,
     focus: bool,
     copy: &mut Option<String>,
+    access: &Access,
+    approve: &mut Option<(String, bool)>,
 ) -> Option<(String, String)> {
     let mut rename = None;
     let now = usage::now_secs();
@@ -152,6 +269,13 @@ fn friend_card(
                     if let Some(v) = &f.version {
                         kit::badge(ui, &format!("v{v}"), kit::Tone::Neutral);
                     }
+                    if let Some(id) = &f.id {
+                        if access.is_approved(id) {
+                            kit::badge(ui, "approved", kit::Tone::Ok);
+                        } else if access.on {
+                            kit::badge(ui, "not approved", kit::Tone::Error);
+                        }
+                    }
                 });
                 if let Some(id) = &f.id {
                     ui.label(RichText::new(format!("ID {id}")).font(mono(12.0)).color(MUTED));
@@ -161,6 +285,9 @@ fn friend_card(
         );
         if copy_id {
             *copy = f.id.clone();
+        }
+        if let Some(t) = f.refused.filter(|_| f.id.as_deref().is_some_and(|id| !access.is_approved(id))) {
+            ui.label(RichText::new(format!("Refused the pack list {}: approve this PC to let it in.", usage::format_ago(t, now))).color(AMBER));
         }
         ui.label(
             RichText::new(format!(
@@ -240,6 +367,10 @@ fn friend_card(
             // Button first (right to left) so the field takes the rest of the row.
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let text = names.entry(id.clone()).or_insert_with(|| f.name.clone().unwrap_or_default());
+                let approved = access.is_approved(id);
+                if outline_button(ui, if approved { "Remove approval" } else { "Approve" }, true) {
+                    *approve = Some((id.clone(), !approved));
+                }
                 if outline_button(ui, "Save name", true) {
                     rename = Some((id.clone(), text.clone()));
                 }

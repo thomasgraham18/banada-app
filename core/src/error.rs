@@ -114,6 +114,11 @@ pub enum Error {
     #[error("content rejected: {0}")]
     ContentRejected(String),
 
+    /// The site answered 403: access control is on and this install's id
+    /// isn't approved (yet, or any more).
+    #[error("this PC isn't approved on the site")]
+    NotApproved,
+
     /// Prism Launcher's installer couldn't be found or failed a check
     /// (no checksum on its download page, an odd name or address).
     #[error("Prism Launcher setup: {0}")]
@@ -189,6 +194,10 @@ impl Error {
                  the person who runs the server."
                 .into(),
             Error::ContentRejected(_) => CONTENT_REJECTED.into(),
+            Error::NotApproved => "This PC isn't approved to get packs yet. Open Settings, copy \
+                 this PC's code and send it to the person who runs the server. Once they approve \
+                 it, press Refresh."
+                .into(),
             Error::PrismSetup(_) => "Couldn't get Prism Launcher's installer from its official \
                  download page, so nothing was run. You can install it yourself from \
                  prismlauncher.org, then press Refresh."

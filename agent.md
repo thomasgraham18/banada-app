@@ -35,7 +35,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - `fetch.rs`: resumable `.part` download, then a size + SHA-256 check.
 - `update.rs`: the signed app feed (verify, compare versions, verified download).
 - `appdirs.rs`: `AppDirs`, `Mode` = Installed | Portable | Loose.
-- `identity.rs`: `ClientId`: the random install id and version the app sends as `X-Banada-Id` / `X-Banada-Version` to Banada's own site only (never GitHub). Settings has a switch (`skip_usage_id`).
+- `identity.rs`: `ClientId`: the random install id and version the app sends as `X-Banada-Id` / `X-Banada-Version` to Banada's own site only (never GitHub). The id is always sent (it is what access control approves); Settings' switch (`skip_usage_id`) only adds `X-Banada-No-Usage: 1`, and the server then logs nothing but refusals. Settings shows the id as "This PC's code" with Copy. A 403 from the site is `Error::NotApproved`.
 - `error.rs`: `Error`; `user_message()` gives plain English.
 
 **`ui/` (`banada_ui`):** the "Line Igloo" look. `tokens.rs` (Line Igloo colours `GROUND`/`CYAN`/`CORAL`/`MINT`/`AMBER`/`VIOLET`, older names kept as aliases, space, `NAV_WIDTH`, `TITLE_BAR_HEIGHT`), `fonts.rs` (DM Sans, DM Mono, Yellowtail script, embedded), `widgets.rs` (outline card, coral primary / cyan secondary buttons, tags, `segmented`, progress lines, `nav_entry`, `logo`, `page_header_with`, `page_scroll`, `split_row`, `on_air_sign`), `paint.rs` (neon lines and glow text, the `igloo` drawing, line `Icon`s, `text_elided`), `window.rs` (the frameless window's title bar and resize edges), `format.rs` (`plural`, `human_size`). Spec: `reference/DESIGN.md`.
@@ -75,10 +75,11 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - `workspace.rs`: editor operations on `mock/` (games, packs, locations, `add_paths`, `read_tree`).
 - `server.rs`: the built-in HTTP server with a strict allowlist and ranges.
 - `bin_server.rs`: `banada-server`, the same server as a windowless background program (log file, one-step rotation, refuses a folder without `catalog.json`). `scripts/install-server.ps1` installs it as scheduled task `BanadaServer` in `%LOCALAPPDATA%\BanadaServer`; `release.ps1` restarts it. Per-request hook = `on_request` in `main`.
-- `inbox.rs`: checks and stores the app's `POST /event` (outcome lines in `usage\outcomes-YYYY-MM.jsonl`, same shape as usage lines) and `POST /report` (`usage\reports\`). Size caps, field checks, 10 MB per monthly file.
+- `inbox.rs`: checks and stores the app's `POST /event` (outcome lines in `usage\outcomes-YYYY-MM.jsonl`, same shape as usage lines) and `POST /report` (`usage\reports\`). Both need a valid install id; with access control on, `/event` needs an approved one (a report may ask to be let in). Size caps, field checks, 10 MB per monthly file.
+- `access.rs`: access control. `usage\approved.json` (`on`, `ids`); no file = off (everyone gets packs), a damaged file = on with nobody approved. With it on, the server answers 403 for `catalog.json`, manifests, their `.sig`s and blobs unless `X-Banada-Id` is approved; `app/` and `games.json` stay open. `Cached` re-reads the file when it changes. The admin's Usage page turns it on/off and approves ids.
 - `site_settings.rs`: `mock/site.json` (owner's message and first name), written into `catalog.json` on publish.
 - `health.rs`: facts for the admin Health page (key present and matching the app's public key, released version, repo finder).
-- `usage.rs`: the friends' usage log (with the visitor's IP/country from Cloudflare's headers, `server::Origin`; per-install `places` and `visits`). The site server logs each useful request to `<workspace>\usage\usage-YYYY-MM.jsonl` (beside `site\`, never served); `labels.json` there maps an install id to a friend's name; `summarize`, `report`; `UsageLog::wrap` wraps any `OnRequest`, so every server (admin GUI, CLI `serve`) logs the same way. CLI: `banada-admin usage --site <site>`.
+- `usage.rs`: the friends' usage log (with the visitor's IP/country from Cloudflare's headers, `server::Origin`; per-install `places` and `visits`). The site server logs each useful request to `<workspace>\usage\usage-YYYY-MM.jsonl` (beside `site\`, never served); `labels.json` there maps an install id to a friend's name; a refused pack list is logged as `Kind::Refused` (so waiting PCs show up); each monthly file stops at 50 MB; `summarize`, `report`; `UsageLog::wrap` wraps any `OnRequest`, so every server (admin GUI, CLI `serve`) logs the same way. CLI: `banada-admin usage --site <site>`.
 - `release.rs`: `keygen`, `release` (signed `latest.json`; `--app banada-panel` for the standalone server app's feed).
 - `mcsync.rs`: the server's mods against a Minecraft pack's (Pack sync).
 - The Minecraft server modules (`mcserver`, `mcprocess`, `modrinth`, `mcbackup`, `mcplayers`, `mcstats`, `motd`) live in `mccp-core` and are re-exported here under the same names.
@@ -144,7 +145,8 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   - Rollout order for signing: publish once with the new admin (adds `.sig` files; 0.2.0 apps ignore them), then release 0.3.0.
   - `sign_site` signs only files the admin just wrote; any other file must already verify, else it stops ("changed outside the admin tool"). `banada-admin sign --trust-site-as-it-is` overrides, after checking.
   - The built-in server serves only allowlisted names; a new site file type needs a route in `admin/src/server.rs`.
-  - Its only writes: `POST /event` and `POST /report`, only with `ServerOptions::with_inbox` (all real servers use it), into the usage folder (never served), size-capped and at most 300 an hour.
+  - Its only writes: `POST /event` and `POST /report`, only with `ServerOptions::with_inbox` (all real servers use it), into the usage folder (never served), size-capped and at most 300 an hour (20 per address, from `CF-Connecting-IP`).
+  - Cloudflare also has a rate-limiting rule (set up 2026-12-20): `/catalog.json`, `/manifests/*`, `/report*`, `/event`, 60 requests per 10 s per IP, block 10 s. Blobs are left out on purpose (a Minecraft pack is ~2,700 files).
 - **Releasing x.y.z:**
   1. Move the CHANGELOG `[Unreleased]` entries under `[x.y.z] - date`.
   2. Set the root `Cargo.toml` version, run tests and clippy.

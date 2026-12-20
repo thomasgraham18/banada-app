@@ -8,6 +8,10 @@
 //!   inbox folder, two small size-capped `POST`s from the app: `/event` (an
 //!   install outcome) and `/report` ("Send to Thomas"), checked and stored by
 //!   `inbox` and rate-limited here;
+//! * with access control on (`access`, the owner's approved install ids),
+//!   the pack list, manifests, their signatures and pack files go only to
+//!   approved apps; everyone else gets `403`. The app-update feed and
+//!   installers stay open, so a new friend can still install Banada;
 //! * only these URL shapes, everything else is `404` with a tiny body:
 //!   `/catalog.json`, `/games.json`, `/manifests/<id>.json`, `/blobs/<xx>/<sha256>`, the
 //!   content signatures `/catalog.json.sig` and `/manifests/<id>.json.sig`, and the
@@ -44,6 +48,7 @@ use banada_core::manifest::{is_safe_id, RelPath};
 use tiny_http::Method;
 
 use crate::{
+    access,
     error::{AdminError, Result},
     scan::is_link,
 };
@@ -71,6 +76,7 @@ pub struct ServerOptions {
     pub threads: usize,
     /// Where `POST /event` and `POST /report` are stored (the usage folder,
     /// `usage::dir_for_site`). `None`: posts are refused like any other.
+    /// The owner's `approved.json` (see `access`) is read from here too.
     pub inbox: Option<PathBuf>,
 }
 
@@ -97,6 +103,11 @@ impl ServerOptions {
 /// At most this many posts are taken per hour, from everyone together, so a
 /// stranger can't fill the disk or the Usage page.
 const POSTS_PER_HOUR: u32 = 300;
+
+/// And at most this many from one address (Cloudflare's `CF-Connecting-IP`),
+/// so one stranger can't use up everyone's hour. Room for a few friends
+/// sharing one internet connection.
+const POSTS_PER_IP_PER_HOUR: u32 = 60;
 
 /// One answered request, for a log line or a counter.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,11 +158,14 @@ pub struct ClientInfo {
     /// A valid install id (32 hex digits).
     pub id: String,
     pub version: Option<String>,
+    /// False when the app sent `X-Banada-No-Usage` (the player turned the
+    /// usage log off): the request is answered, but not logged.
+    pub usage: bool,
 }
 
 /// Read the label from the request headers; ignore anything malformed.
 fn client_info(request: &tiny_http::Request) -> Option<ClientInfo> {
-    use banada_core::identity::{is_valid_install_id, ID_HEADER, VERSION_HEADER};
+    use banada_core::identity::{is_valid_install_id, ID_HEADER, NO_USAGE_HEADER, VERSION_HEADER};
     let header = |name: &'static str| {
         request
             .headers()
@@ -165,6 +179,7 @@ fn client_info(request: &tiny_http::Request) -> Option<ClientInfo> {
         version: header(VERSION_HEADER)
             .map(|v| clean(&v, 32))
             .filter(|v| !v.is_empty()),
+        usage: header(NO_USAGE_HEADER).is_none_or(|v| v.trim() != "1"),
     })
 }
 
@@ -183,8 +198,11 @@ struct Shared {
     /// Set if the server stopped by itself (the listening socket failed).
     failure: Mutex<Option<String>>,
     inbox: Option<PathBuf>,
-    /// (hour since 1970, posts taken in it), for `POSTS_PER_HOUR`.
-    posts: Mutex<(u64, u32)>,
+    /// The approved ids, when there is an inbox (usage) folder to read them from.
+    access: Option<access::Cached>,
+    /// (hour since 1970, posts taken in it, per address), for
+    /// `POSTS_PER_HOUR` and `POSTS_PER_IP_PER_HOUR`.
+    posts: Mutex<(u64, u32, std::collections::HashMap<String, u32>)>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -302,8 +320,9 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         idle: Condvar::new(),
         on_request,
         failure: Mutex::new(None),
+        access: opts.inbox.as_ref().map(access::Cached::new),
         inbox: opts.inbox,
-        posts: Mutex::new((0, 0)),
+        posts: Mutex::new((0, 0, std::collections::HashMap::new())),
     });
     let max = opts.threads.max(1);
     let dispatcher = {
@@ -437,6 +456,24 @@ enum Target {
     /// A release file in `app/`: `banada-<version>-setup.exe` or
     /// `banada-<version>-portable.zip`, the version a plain semantic version.
     AppFile(String),
+}
+
+impl Target {
+    /// Packs and their lists: only for approved apps when access control is
+    /// on. The app-update feed, installers and the `games.json` stub (which
+    /// only tells very old apps to update) stay open to all.
+    fn needs_approval(&self) -> bool {
+        match self {
+            Target::List(name) => *name == "catalog.json",
+            Target::Manifest(_) | Target::CatalogSig | Target::ManifestSig(_) | Target::Blob(_) => true,
+            Target::AppFeed(_) | Target::AppFile(_) => false,
+        }
+    }
+}
+
+/// May this request get packs? Always, unless the owner turned access control on.
+fn allowed(shared: &Shared, client: Option<&ClientInfo>) -> bool {
+    shared.access.as_ref().is_none_or(|a| a.allows(client.map(|c| c.id.as_str())))
 }
 
 /// Is `name` exactly a release file name for some valid version?
@@ -754,19 +791,28 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Some(n) if n <= post.max_bytes() => {}
         _ => return reply(request, 413, "too large\n"),
     }
+    let client = client_info(&request);
+    // An outcome is usage from an app that should be getting packs; a report
+    // may come from a PC that isn't approved yet (asking to be let in).
+    // Checked before counting, so refused posts don't use up the hour.
+    if post == Post::Event && !allowed(shared, client.as_ref()) {
+        return reply(request, 403, "not approved\n");
+    }
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let ip = origin(&request).ip.unwrap_or_default();
     {
         let mut posts = lock(&shared.posts);
         if posts.0 != now / 3600 {
-            *posts = (now / 3600, 0);
+            *posts = (now / 3600, 0, std::collections::HashMap::new());
         }
-        if posts.1 >= POSTS_PER_HOUR {
+        let from_ip = posts.2.get(&ip).copied().unwrap_or(0);
+        if posts.1 >= POSTS_PER_HOUR || from_ip >= POSTS_PER_IP_PER_HOUR {
             drop(posts);
             return reply(request, 429, "too many, try again later\n");
         }
         posts.1 += 1;
+        posts.2.insert(ip, from_ip + 1);
     }
-    let client = client_info(&request);
     let mut body = Vec::new();
     if request.as_reader().take(post.max_bytes() as u64 + 1).read_to_end(&mut body).is_err() {
         return reply(request, 400, "bad request\n");
@@ -791,7 +837,13 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
             return (405, bytes);
         }
     };
-    let found = route(request.url()).and_then(|t| open_target(&shared.site, &t).map(|f| (t, f)));
+    let target = route(request.url());
+    if target.as_ref().is_some_and(Target::needs_approval) && !allowed(shared, client_info(&request).as_ref()) {
+        let text = "this PC isn't approved to get packs; ask the owner to approve it\n";
+        let bytes = send(request, 403, head, &error_headers(), Body::Text(text), shared);
+        return (403, bytes);
+    }
+    let found = target.and_then(|t| open_target(&shared.site, &t).map(|f| (t, f)));
     let Some((target, (file, size))) = found else {
         let bytes = send(request, 404, head, &error_headers(), Body::Text("not found\n"), shared);
         return (404, bytes);
@@ -801,8 +853,10 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Target::List(_) | Target::Manifest(_) => ("application/json; charset=utf-8", "no-cache"),
         // Must change together with the file they sign.
         Target::CatalogSig | Target::ManifestSig(_) => ("text/plain; charset=utf-8", "no-cache"),
-        // Named by their hash, so a blob's contents never change.
-        Target::Blob(_) => ("application/octet-stream", "public, max-age=31536000, immutable"),
+        // Named by their hash, so a blob's contents never change. `private`:
+        // with access control on, a shared cache (Cloudflare) must not hand
+        // a copy to someone the server would refuse.
+        Target::Blob(_) => ("application/octet-stream", "private, max-age=31536000, immutable"),
         // Must never be cached: it's how clients learn about a new version.
         Target::AppFeed(_) => ("application/octet-stream", "no-cache"),
         // A version's files are never changed once released.

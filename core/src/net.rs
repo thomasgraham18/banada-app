@@ -144,13 +144,12 @@ impl Server {
             url: url.to_owned(),
             message: e.to_string(),
         };
-        self.client
-            .get(url)
-            .timeout(timeout)
-            .send()
-            .map_err(net)?
-            .error_for_status()
-            .map_err(net)
+        let response = self.client.get(url).timeout(timeout).send().map_err(net)?;
+        // Access control on the site: this install isn't approved.
+        if response.status() == reqwest::StatusCode::FORBIDDEN {
+            return Err(Error::NotApproved);
+        }
+        response.error_for_status().map_err(net)
     }
 
     fn get_bytes(&self, url: &str) -> Result<Vec<u8>> {
@@ -255,6 +254,7 @@ impl BlobSource for Server {
                 drop(response);
                 Ok((self.open(sha256)?, 0))
             }
+            403 => Err(Error::NotApproved),
             code => Err(Error::Network {
                 url: url.clone(),
                 message: format!("HTTP status {code}"),
@@ -384,6 +384,15 @@ mod tests {
         let catalog = Server::new(&format!("{url}/")).unwrap().fetch_catalog().unwrap();
         assert!(catalog.entries.iter().any(|g| g.id == "example-game"));
         assert_eq!(handle.join().unwrap(), ["GET /catalog.json HTTP/1.1"]);
+    }
+
+    #[test]
+    fn a_refused_pc_is_told_it_is_not_approved() {
+        let (url, _h) = serve(vec![("403 Forbidden", b"not approved\n".to_vec())]);
+        let err = Server::new(&url).unwrap().fetch_catalog().unwrap_err();
+        assert!(matches!(err, Error::NotApproved), "{err:?}");
+        // Not "offline": saved lists must not hide it.
+        assert!(!is_offline(&err));
     }
 
     #[test]

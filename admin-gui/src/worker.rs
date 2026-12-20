@@ -62,6 +62,9 @@ impl Tunnel {
     pub fn of(result: &Result<banada_core::catalog::Catalog, banada_core::Error>) -> Tunnel {
         match result {
             Ok(_) => Tunnel::Up,
+            // Access control is on and the admin tool sends no approved id:
+            // the site answered, so the tunnel works.
+            Err(banada_core::Error::NotApproved) => Tunnel::Up,
             // A 404 means the server is reachable but has no catalog.json yet.
             Err(banada_core::Error::Network { message, .. }) if message.contains("404") => Tunnel::NotPublished,
             Err(_) => Tunnel::Down,
@@ -231,5 +234,6 @@ mod tests {
         assert_eq!(Tunnel::of(&net("HTTP status client error (404 Not Found) for url")), Tunnel::NotPublished);
         assert_eq!(Tunnel::of(&net("HTTP status server error (502 Bad Gateway) for url")), Tunnel::Down);
         assert_eq!(Tunnel::of(&net("connection refused")), Tunnel::Down);
+        assert_eq!(Tunnel::of(&Err(banada_core::Error::NotApproved)), Tunnel::Up);
     }
 }

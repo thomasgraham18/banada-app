@@ -30,22 +30,24 @@ const CONTENT_KEY: &str = match option_env!("BANADA_TEST_CONTENT_PUBKEY") {
     None => include_str!("../../content_pubkey.txt"),
 };
 
-/// The label sent with requests to Banada's own site, or `None` when the
-/// player turned it off (or it isn't made yet).
+/// The label sent with requests to Banada's own site (`None` until it is
+/// made at startup). The id always goes: it is what lets this PC in when the
+/// owner turns access control on. The player's switch only adds "don't log me".
 static CLIENT_ID: std::sync::RwLock<Option<banada_core::identity::ClientId>> = std::sync::RwLock::new(None);
 
-/// Make sure the install has an id (saving a new one), and set or clear the
-/// label sent from now on. Call at startup and when the setting changes.
+/// Make sure the install has an id (saving a new one), and set the label
+/// sent from now on. Call at startup and when the setting changes.
 pub fn apply_usage_setting(settings: &mut settings::SettingsStore) {
     if !banada_core::identity::is_valid_install_id(&settings.get().install_id) {
         let id = banada_core::identity::new_install_id();
         settings.update(|s| s.install_id = id);
     }
-    let label = (!settings.get().skip_usage_id).then(|| banada_core::identity::ClientId {
+    let label = banada_core::identity::ClientId {
         install_id: settings.get().install_id.clone(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
-    });
-    *CLIENT_ID.write().unwrap_or_else(|e| e.into_inner()) = label;
+        usage: !settings.get().skip_usage_id,
+    };
+    *CLIENT_ID.write().unwrap_or_else(|e| e.into_inner()) = Some(label);
 }
 
 /// `server()` for showing the lists: when the site can't be reached (the
