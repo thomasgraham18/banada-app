@@ -14,6 +14,8 @@ MINOR for features or breaking changes and PATCH for fixes).
   silently when Banada Admin isn't open. When it is open, its "Restart to update" runs that
   installer and starts the new version. The installed copy finds the repository through
   `repo.txt` beside its exe, for updates and the Release button.
+- The admin's Usage page has **Clear log** (it asks first): the usage log starts again, and a copy
+  of the old one is kept in `usage\cleared-<date>-<time>\`. Friends' names, approved PCs and reports stay.
 
 ## [0.8.3] - 2026-12-20
 

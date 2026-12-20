@@ -31,6 +31,10 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         app.access = access;
     }
     let mut refresh = false;
+    // "Clear log" pressed, and the confirmation's answer.
+    let mut ask_clear = false;
+    let mut clear: Option<bool> = None;
+    let confirm_clear = app.confirm_clear;
     // (install id, name) when "Save name" is pressed.
     let mut rename: Option<(String, String)> = None;
     let friends: &[Friend] = app.usage.as_deref().unwrap_or(&[]);
@@ -61,6 +65,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                     kit::heading(ui, "Usage");
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         refresh = outline_button(ui, "Refresh", true);
+                        ask_clear = outline_button(ui, "Clear log", !confirm_clear);
                     });
                 });
                 ui.label(
@@ -70,6 +75,29 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                     )
                     .color(DESC),
                 );
+                if confirm_clear {
+                    ui.add_space(12.0);
+                    kit::card(ui, |ui| {
+                        ui.label(RichText::new("Clear the usage log?").font(bold(16.0)).color(TEXT));
+                        ui.label(
+                            RichText::new(
+                                "Every visit, download and outcome below is cleared, and the list starts again \
+                                 from the next request. Friends' names, approved PCs and reports stay. A copy of \
+                                 the old log is kept in a cleared-<date> folder inside usage\\.",
+                            )
+                            .color(DESC),
+                        );
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            if outline_button(ui, "Clear it", true) {
+                                clear = Some(true);
+                            }
+                            if outline_button(ui, "Cancel", true) {
+                                clear = Some(false);
+                            }
+                        });
+                    });
+                }
                 ui.add_space(20.0);
                 turn_on = access_card(ui, access, access_error, friends, code, &mut approve);
                 ui.add_space(20.0);
@@ -132,6 +160,23 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                 refresh = true;
             }
             Err(e) => app.status = Some((format!("Couldn't save that name: {e}"), true)),
+        }
+    }
+    if ask_clear {
+        app.confirm_clear = true;
+    }
+    if let Some(yes) = clear {
+        app.confirm_clear = false;
+        if let (true, Some(ws)) = (yes, &app.ws) {
+            match usage::clear(&usage::dir_for_site(&ws.site()), usage::now_secs()) {
+                Ok((_, 0)) => app.status = Some(("The usage log was already empty.".to_owned(), false)),
+                Ok((backup, _)) => {
+                    let name = backup.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    app.status = Some((format!("Cleared the usage log. A copy is in usage\\{name}."), false));
+                    refresh = true;
+                }
+                Err(e) => app.status = Some((format!("Couldn't clear the usage log: {e}"), true)),
+            }
         }
     }
     if turn_on.is_some() || approve.is_some() {
