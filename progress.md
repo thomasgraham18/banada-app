@@ -3,7 +3,9 @@
 Last updated: 2026-12-20. Read `agent.md` first for conventions and rules.
 
 ## Where things stand
-- **Banada 0.8.2** is released (2026-12-20), with its updates served from the owner's site.
+- **Banada 0.8.3** is released (2026-12-20), with its updates served from the owner's site. It adds
+  approved install ids (access control, off until the owner turns it on), the new names and
+  icons, the MIT licence, SECURITY.md and the README's privacy note.
 - **Banada Panel 0.1.0** is released on GitHub (`github.com/thomasgraham18/banada-panel`).
 - All roadmap phases are done and released: 0 baseline, 1 hub, 2 installer and signed app
   updates, 3 catalog and Downloads, 4 Minecraft via Prism, 5 content updates, 6 polish,
@@ -17,16 +19,13 @@ Last updated: 2026-12-20. Read `agent.md` first for conventions and rules.
   app shows on its window, the taskbar and the exe's details. Each has a line-art neon icon
   (`scripts/icons.py`). The data folder stays `BanadaMods` (renaming it would orphan installs).
 
-## Next
-- Release Banada 0.8.3 (after the owner's OK): the new names and icons, and the admin's Server
-  page on the shared `mccp-*` crates. See `[Unreleased]` in `CHANGELOG.md`.
-
 ## Open, needs the owner
 - **On-screen checks never done** (kept for later, owner 2026-12-20): a Minecraft install and
   update through Prism end to end; the admin's Server page since it moved to the shared crates;
   the Banada Panel installer; a real server jar with real Modrinth downloads; "Close anyway"
   with a task running (every scratch pack installs into a real folder).
-- **Site security now that the code is public:** being reviewed in its own thread.
+- **Site access:** turn on "approved PCs only" on the admin's Usage page once every friend's PC
+  is approved (0.8.3; friends on older apps must update first).
 - Not yet tried against a real install: a Steam Workshop location.
 
 ## Small fixes Claude can do (not started)
