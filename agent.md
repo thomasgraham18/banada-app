@@ -1,0 +1,253 @@
+# agent.md: read this first
+
+The one orientation file. Read it instead of exploring the repo. `progress.md` has the status
+and roadmap detail, `CHANGELOG.md` the history, and `BANADA_VISION.md` the product vision.
+`PROMPT.MD` is the old milestone-1 brief, kept for history. Instructions live here only:
+`CLAUDE.md` just points here.
+
+## 1. Vision (detail: `BANADA_VISION.md`)
+Banada is a Windows desktop hub that lets the owner's non-technical friends get things in one
+click. Each kind of thing is an *experience*, which the app shows as a *feature*:
+- **Mods:** install mod packs into games, safely and reversibly.
+- **Downloads:** plain files saved to a folder.
+- **Minecraft:** later, through Prism Launcher.
+
+The owner (Thomas) publishes packs with the admin tool on his home PC. The site is served
+statically through a Cloudflare Tunnel. Banada keeps itself up to date from a signed feed and
+offers content updates (it never applies them by itself).
+
+## 2. Architecture map
+Rust workspace, eframe/egui 0.37, blocking reqwest + rustls, no async. One version for all
+crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone server app
+`banada-panel`, which has its own (`banada-panel/Cargo.toml`).
+
+**`core/` (`banada_core`, no UI)**
+- `manifest.rs`: `Manifest`, schema 3, `SUPPORTED_SCHEMA_VERSION`; `Location`, `LocationKind`; `RelPath`; `Sha256`.
+- `catalog.rs`: `catalog.json` (`Catalog`, `CatalogEntry`, `Experience` = mods | files | minecraft); `CATALOG_SCHEMA_VERSION`. Optional: entry `notes` (what's new in that version), catalog `message` (shown on Home) and `owner` ("Thomas").
+- `paths.rs`: `Places` resolves locations to folders; checks for links; `recheck` before each write.
+- `detect/`: Steam detection (`steam.rs`, `vdf.rs`); finding Prism Launcher (`prism.rs`: the player's pick, registry, default folder, PATH; data folder; `InstanceDir`).
+- `minecraft.rs`: Minecraft packs: `MinecraftInfo` (manifest `minecraft` block), `read_pack_file` (mmc-pack.json), `never_shipped`, `check_manifest`, `is_server_address`, `instance_folder_name` = `Banada-<id>`.
+- `prism_setup.rs`: Prism's official Windows installer from the GitHub API, checked against the release's SHA-256 digest.
+- `install.rs`: journaled install; downloads (`DOWNLOAD_WORKERS` files at once) and verifies into a temp folder first; `reuse_installed` copies unchanged files on update.
+- `receipt.rs`: install record, a journal (`InProgress` before the first change).
+- `uninstall.rs`: undo; removes folders left empty.
+- `net.rs`: `Server` (catalog, manifests, ranged blobs, `post_json`). `saving_to(dir)` keeps every verified catalog/manifest with its `.sig`; `or_saved()` answers lists from those (re-verified) when the site is off (no connection, timeout, 5xx), never on a 404 or a bad signature.
+- `fetch.rs`: resumable `.part` download, then a size + SHA-256 check.
+- `update.rs`: the signed app feed (verify, compare versions, verified download).
+- `appdirs.rs`: `AppDirs`, `Mode` = Installed | Portable | Loose.
+- `identity.rs`: `ClientId`: the random install id and version the app sends as `X-Banada-Id` / `X-Banada-Version` to Banada's own site only (never GitHub). Settings has a switch (`skip_usage_id`).
+- `error.rs`: `Error`; `user_message()` gives plain English.
+
+**`ui/` (`banada_ui`):** the "Line Igloo" look. `tokens.rs` (Line Igloo colours `GROUND`/`CYAN`/`CORAL`/`MINT`/`AMBER`/`VIOLET`, older names kept as aliases, space, `NAV_WIDTH`, `TITLE_BAR_HEIGHT`), `fonts.rs` (DM Sans, DM Mono, Yellowtail script, embedded), `widgets.rs` (outline card, coral primary / cyan secondary buttons, tags, `segmented`, progress lines, `nav_entry`, `logo`, `page_header_with`, `page_scroll`, `split_row`, `on_air_sign`), `paint.rs` (neon lines and glow text, the `igloo` drawing, line `Icon`s, `text_elided`), `window.rs` (the frameless window's title bar and resize edges), `format.rs` (`plural`, `human_size`). Spec: `reference/DESIGN.md`.
+
+**`client/` (the `banada` exe)**
+- `shell/`:
+  - `mod.rs`: nav, routing, close-while-busy guard; runs content checks and announces updates.
+  - `home.rs`: owner's message, Play (or the first-run guide), cards, Updates. `activity.rs`, `settings_page.rs` (incl. "Send to <owner>").
+  - The shell never matches on feature ids.
+- `features/mod.rs`:
+  - `Feature` trait: `card`, `ui`, `catalog_changed`, `updates`, `start_update`, `playables`/`play` (Home's Play rows), `guide` (first-run steps).
+  - `Cx` (the services handed to features), `ContentUpdate`, `is_newer`, `merge_fresh`, registry `all()`.
+- `features/mods/`:
+  - `mod.rs`: state and task adapter, `busy`.
+  - `worker.rs`: the one worker thread, commands and events (`Refresh { quiet }`, `changes()`).
+  - `view.rs`, `install_page.rs`, `theme.rs`.
+- `features/downloads/`:
+  - `mod.rs`: page and state.
+  - `tree.rs`: picks.
+  - `job.rs`: one download; claims names, never overwrites.
+  - `history.rs`: `downloads.json`, last 50, `pack_id`/version.
+- `features/minecraft/`:
+  - `mod.rs`: page and state; install/update/remove of `Banada-<id>` as tasks; get Prism.
+  - `prism.rs`: is Prism running, launch (`-l <folder> [-s <server>]`), run its installer.
+- `services/`:
+  - `tasks.rs`: id, progress, cancel, exactly one `Ended`.
+  - `notify.rs`, `settings.rs` (`settings.json`, lenient, atomic).
+  - `dirs.rs`: the only way to the data folder. `log.rs`.
+  - `updates.rs`: app updates, `feed_url()`.
+  - `content.rs`: `ContentChecks` (startup, every 15 min, Check now; keeps the catalog's message and owner).
+  - `report.rs`: outcome lines after install/update/remove/download (`POST /event`, only with the usage id on) and "Send to <owner>" (`POST /report`).
+  - `mod.rs`: `server()` (live; saves verified lists in `<data>\saved\`) and `server_for_lists()` (falls back to the saved lists when offline). Installs always use `server()`.
+
+**`admin/` (`banada_admin` lib + `banada-admin` CLI)**
+- `scan.rs`: reads `mock/`; `PackConfig`/`GameConfig`; legacy `targets` are upgraded on read; `Problem` (error or warning).
+- `publish.rs`: `plan`, `publish_with`, `unpublish`, `prune`, `check`; versions are bumped automatically.
+- `workspace.rs`: editor operations on `mock/` (games, packs, locations, `add_paths`, `read_tree`).
+- `server.rs`: the built-in HTTP server with a strict allowlist and ranges.
+- `bin_server.rs`: `banada-server`, the same server as a windowless background program (log file, one-step rotation, refuses a folder without `catalog.json`). `scripts/install-server.ps1` installs it as scheduled task `BanadaServer` in `%LOCALAPPDATA%\BanadaServer`; `release.ps1` restarts it. Per-request hook = `on_request` in `main`.
+- `inbox.rs`: checks and stores the app's `POST /event` (outcome lines in `usage\outcomes-YYYY-MM.jsonl`, same shape as usage lines) and `POST /report` (`usage\reports\`). Size caps, field checks, 10 MB per monthly file.
+- `site_settings.rs`: `mock/site.json` (owner's message and first name), written into `catalog.json` on publish.
+- `health.rs`: facts for the admin Health page (key present and matching the app's public key, released version, repo finder).
+- `usage.rs`: the friends' usage log (with the visitor's IP/country from Cloudflare's headers, `server::Origin`; per-install `places` and `visits`). The site server logs each useful request to `<workspace>\usage\usage-YYYY-MM.jsonl` (beside `site\`, never served); `labels.json` there maps an install id to a friend's name; `summarize`, `report`; `UsageLog::wrap` wraps any `OnRequest`, so every server (admin GUI, CLI `serve`) logs the same way. CLI: `banada-admin usage --site <site>`.
+- `release.rs`: `keygen`, `release` (signed `latest.json`; `--app banada-panel` for the standalone server app's feed).
+- `mcsync.rs`: the server's mods against a Minecraft pack's (Pack sync).
+- The Minecraft server modules (`mcserver`, `mcprocess`, `modrinth`, `mcbackup`, `mcplayers`, `mcstats`, `motd`) live in `mccp-core` and are re-exported here under the same names.
+- `minecraft.rs`: `preview_export`, `import_export` (Prism export zip → `mock/minecraft/<id>/INSTANCE/`, never-shipped files left out, this PC's Java/play-time keys dropped from `instance.cfg`, staged then swapped in).
+- CLI commands: publish, check, prune, serve, keygen, release, pubkey, import-prism.
+
+**`admin-gui/`**: egui editor over the library.
+- `app.rs`: state, shell, status bar.
+- `worker.rs`: jobs and events, tunnel check.
+- Left nav like the client: `mods_page.rs` (games → mod packs), `downloads_page.rs` (flat list of
+  download packs, in `mock/downloads/`), `minecraft_page.rs` (import a Prism export, edit name,
+  description and server), `server_page.rs` (no page of its own: cards drawn at the top of Health:
+  what's still waiting with "Publish all changes", message to friends ("Save and send"), server
+  and tunnel; also `publish_one` / `publish_list`, used by pages that publish as they save), `usage_page.rs` (friends, outcomes, reports),
+  `health_page.rs` (keys and backup date, background server version, tunnel, site check,
+  friends' app versions, a Release button that runs `scripts\release.ps1` in its own window). `builder.rs`: one pack's files; mod-pack locations under "Advanced options".
+- Opening a workspace runs `workspace::move_download_packs` (files packs from game folders into
+  `mock/downloads/`; ids and published versions unchanged).
+- `mcserver_page.rs`: Server (`Screen::McServer`): the shared panel from `mccp-panel` with the admin's settings (`config.mc`, flattened, so still `mc_*` keys), log (admin.log) and Banada's own extra tab, Pack sync (`mcserver_page/sync.rs`, `config.mc_sync_pack`).
+- Publishing happens where things are edited: the builder's Publish, Minecraft's "Import and publish" and "Save and publish", a game rename. There is no Publish page.
+- `config.rs`: `%APPDATA%\banada-admin\config.json`. `theme.rs`.
+- `self_update.rs`: the admin's update notice: site `app\latest.json` newer than the tool + an admin build of that version beside it / in `target\release` / `target\admin-gui\<v>\` (checked with `--version`) → "Restart to update". The admin window is frameless like the client (`kit::window::title_bar`, `resize_edges` last).
+
+**Minecraft server, shared with the standalone app**
+- `mccp-core/` (`mccp_core`, no UI, nothing of Banada): `mcserver.rs` (the server folder: `detect` loader, versions, launch, EULA, `server.properties`; `list_mods` from `fabric.mod.json`, `mods.toml`, `neoforge.mods.toml`, else the file name; `set_mod_enabled` renames `x.jar` <-> `x.jar.disabled` inside `mods/` only, never replaces), `mcprocess.rs` (Java, the process and its console), `modrinth.rs` (updates and search; each app names itself with `set_user_agent`), `mcbackup.rs`, `mcplayers.rs`, `mcstats.rs`, `motd.rs` (`§` codes), `time.rs` (UTC stamps), `error.rs`.
+- `mccp-panel/` (`mccp_panel`): the Server panel (tabs Overview, Console, Mods, Players, Settings, Backups) as `McServerUi` with `tick`/`draw`/`shut_down`. The app keeps its `Settings` and saves them when `take_settings_changed()`; `log::set_logger` routes its log lines; an `ExtraTab` adds one app-specific tab. `theme.rs` maps the admin's names onto `banada-ui`.
+- `banada-panel/` (the `banada-panel` exe, "Banada Panel"): the panel alone in a frameless window, for anyone running their own server. No Banada site, keys, accounts or packs. Settings `%APPDATA%\banada-panel\config.json` (portable: `data\` next to the exe with `portable.txt`; debug builds: `BANADA_PANEL_CONFIG_DIR`), log `logs\banada-panel.log`. Updates (`updates.rs`): `banada_core::update` with `UpdateFeed::for_app("banada-panel", …)`, files `banada-panel-<v>-setup.exe` / `-portable.zip`, key `%USERPROFILE%\.banada\banada-panel-release-key` (public key `banada-panel/release_pubkey.txt`), feed URL built in from `BANADA_PANEL_UPDATE_URL` (none: no update checks). `installer/banada-panel.iss` (its own `AppId`, never to change), `scripts/release-panel.ps1 -Feed -Notes -UpdateUrl`. Icon `assets/icon/banada-panel.ico` / `mccp-256.rgba`.
+
+**Other**
+- `installer/banada.iss`: Inno Setup, per user. Its `AppId` must never change.
+- `scripts/release.ps1`: builds a release.
+- `example-mock/` → `example-server/`: test data for publishing and serving.
+
+## 3. Formats, URLs, data
+- **Site layout** (`<workspace>\site`):
+  - `catalog.json`: one entry per pack with `experience`.
+  - `manifests/<id>.json`: schema 3.
+  - `catalog.json.sig`, `manifests/<id>.json.sig`: ed25519 over the exact bytes, 128 hex (`core/src/signed.rs`). Written by `sign_site` after every publish/unpublish.
+  - `blobs/<2 hex>/<sha256>`.
+  - `games.json`: a stub with schema 999, so old clients say "update".
+  - `app/`: `latest.json`, `latest.json.sig`, `banada-<v>-setup.exe`, `banada-<v>-portable.zip`.
+- **Mock layout** (`<workspace>\mock`): `<game>/game.json`, `<game>/<pack>/pack.json`, plus files in top-level folders.
+  - Each top-level folder of a pack is a *location*; its kind comes from `pack.json` `locations`, or from the folder name (`default_kind`).
+  - A files pack keeps everything in one downloads location.
+  - A Minecraft pack (`mock/minecraft/<id>/`) keeps everything in one `INSTANCE` location of kind `prism_instance`, folder `Banada-<id>`; the manifest's `minecraft` block holds the Minecraft and loader versions and the optional server. Never shipped (`minecraft::never_shipped`): `saves/`, `backups/`, `screenshots/`, `logs/`, `crash-reports/`, Distant Horizons data, map/waypoint data (`journeymap/data/`, `xaero/`, `XaeroWaypoints/`, `XaeroWorldMap/`), `usercache.json`, `usernamecache.json`, `command_history.txt`. Always shipped: options (keybinds, video), mod configs, resource packs, shader packs. On update the player picks which changed settings (`minecraft::is_setting`: `options*.txt`, `servers.dat`, `config/`, `defaultconfigs/`, `journeymap/config/`) to keep (`changed_settings`, `keeping`); everything else always takes the pack's version.
+  - Pack ids are unique across games: an id names the player's install record.
+- **Client data:**
+  - Installed: `%LOCALAPPDATA%\BanadaMods` (`receipts/`, `settings.json`, `downloads.json`, `logs\banada.log`). This name must never change.
+  - Portable: `<exe>\data`, when `portable.txt` sits next to the exe.
+  - Installed program: `%LOCALAPPDATA%\Programs\Banada`.
+- **Admin data:**
+  - Settings: `%APPDATA%\banada-admin\config.json` (`workspace`, `base_url`, `serve_port` 8787, `auto_serve`).
+  - The owner's real workspace is `Documents\banada-workspace` in his user folder (also in the admin config). Never write to it, or to its `site`, in tests.
+
+## 4. Hosting and releases
+- **Hosting:** `https://banadaapp.thomasg.ca` → Cloudflare Tunnel → `127.0.0.1:8787` (the standalone `banada-server`, or the admin GUI's server, over `site/`). See `HOSTING.md`.
+- **Signing keys:**
+  - The release key is `%USERPROFILE%\.banada\release-key`. Never commit it, copy it, print it or send it.
+  - Only the public key is committed: `client/release_pubkey.txt`.
+  - The test key is `.banada\test-release-key`. It is used with `-ServerUrl` builds; the script refuses the real key for those.
+  - The content key is `%USERPROFILE%\.banada\content-key` (or `BANADA_CONTENT_KEY`): it signs `catalog.json` and manifests. Same rules as the release key; its public key is `client/content_pubkey.txt`. Test builds trust `BANADA_TEST_CONTENT_PUBKEY` instead.
+  - Back up both keys off this PC. Losing the release key: installed apps can't be updated. Losing the content key: apps from 0.3.0 refuse every new pack list until an app update ships a new public key.
+  - Rollout order for signing: publish once with the new admin (adds `.sig` files; 0.2.0 apps ignore them), then release 0.3.0.
+  - `sign_site` signs only files the admin just wrote; any other file must already verify, else it stops ("changed outside the admin tool"). `banada-admin sign --trust-site-as-it-is` overrides, after checking.
+  - The built-in server serves only allowlisted names; a new site file type needs a route in `admin/src/server.rs`.
+  - Its only writes: `POST /event` and `POST /report`, only with `ServerOptions::with_inbox` (all real servers use it), into the usage folder (never served), size-capped and at most 300 an hour.
+- **Releasing x.y.z:**
+  1. Move the CHANGELOG `[Unreleased]` entries under `[x.y.z] - date`.
+  2. Set the root `Cargo.toml` version, run tests and clippy.
+  3. Commit `Release x.y.z`, make an annotated tag `vx.y.z`, push.
+  4. Run `.\scripts\release.ps1 -Site <site> -Notes notes.txt`. It builds into `target\release-artifacts\<v>\` and runs `banada-admin release`, which writes the signed feed into `<site>\app\`. Then it rebuilds the admin GUI (owner only, never published: `target\release\banada-admin-gui.exe`, copy in `target\admin-gui\<v>\`), renaming a running copy aside first.
+  5. To publish already-built files: `banada-admin release --site … --version … --notes … --installer … --portable … --key … --public-key-file client\release_pubkey.txt`.
+- **Feed rules:**
+  - The feed's `schema_version` never changes in place; a new format goes in a new file.
+  - `release` refuses a version that isn't newer, and never changes a released file.
+- **GitHub later:** upload the same 4 files to a release and build with `BANADA_UPDATE_URL=.../releases/latest/download`.
+- **Versioning:** semver; while 0.y, MINOR for features or breaking changes, PATCH for fixes. The format `schema_version` is separate from the app version: bump it only when an old client would misbehave.
+
+## 5. Rules that must not be broken
+- **Never trust a path** from a manifest or receipt: `RelPath`, `Places`, links checked, recheck before each write. A missing location fails; it never falls back.
+- **Undo uses the receipt's folders** (`Receipt::places()`), never the manifest's.
+- **Never destroy user data:** delete only files whose hash is still ours, and back up edited files. Empty-folder cleanup stops at bases, non-empty folders and links.
+- **The receipt is a journal:** saved `InProgress` before any change.
+- **Install is all-or-nothing:** download and verify everything first; the apply phase rolls back to the originals.
+- **Downloads never overwrite:** claim the name first ("Name (1)"), and use a move that fails instead of replacing.
+- **Resume, then verify the whole file.** A file that fails twice is deleted.
+- **The server sends data, never instructions to run.**
+- **App updates and content updates are separate:** a different feed, owner and failure handling.
+- **Never run or use an unverified update:** check the signature over the exact bytes, then size and SHA-256.
+- **Never use unsigned content:** the client gets catalog and manifests only through `services::server()` / `server_for_lists()` (verifying; saved copies are verified again on every read); blobs are trusted only by the hash in a verified manifest.
+- **Saved lists are for showing only:** never install from them (`server_for_lists` is for list loaders).
+- **Uninstall removes only folders the install created** (`Receipt::created_dirs`), once empty. Receipts without the list (before 0.3.0) use the old empty-parents rule.
+- **Content updates are only offered.** A quiet re-load merges with `merge_fresh` (keeps good rows). Each version is announced once (`announced_updates`). Only newer versions count. An update reuses unchanged installed files.
+- **The UI thread never blocks:** every command or task ends with exactly one terminal event; Mods runs one operation at a time; closing the window is refused while a task runs.
+- **The data folder comes only via `AppDirs`.**
+- **Admin problems:** errors only for what a client can't use or what's unsafe; everything else is a warning.
+- **Every user-facing error is plain English.**
+- **Minecraft: Banada writes only its own instances** (`Banada-<pack id>` in Prism's instances folder), through the normal installer. Never Prism's settings (`prismlauncher.cfg` is only read), accounts or other instances. Installs and removals need Prism closed: if it runs, the player is asked, then Banada closes it with a normal close request (`prism::close`, never forced) and continues; if it won't close, nothing changes. The player's own things (worlds and backups, screenshots, logs, crash reports, Distant Horizons and map/waypoint data, seen names, command history) are never shipped, so updates and removal never touch them. The server address reaches Prism's command line only if `is_server_address` accepts it.
+- **Prism's installer** comes only from the official GitHub release, checked against the SHA-256 digest the release lists, and runs normally (per user, its own questions).
+
+## 6. Owner and decisions
+- **Code style:** keep code clear, with short comments on non-obvious choices. The friends who use the app are non-technical.
+- **Decisions so far:**
+  - The repo is public: `github.com/thomasgraham18/banada-app` (since 2026-12-20; the old private `banadaapp` repo is retired). Never commit keys, the owner's workspace, usage logs or config files. Banada's app updates are hosted on his site; Banada Panel's on `github.com/thomasgraham18/banada-panel` releases.
+  - No backwards compatibility with old formats is needed: one friend installed once.
+  - The look is "Line Igloo" (approved 2026-12-20; spec `reference/DESIGN.md`): neon outlines on `#070b1f`, Yellowtail titles, DM Mono labels, coral only for the one call to action. It replaced the Inter, card-based look.
+  - Mod jars are hosted on the site.
+- **Minecraft (postponed to the end):**
+  - Use Prism if found, else the official installer. The pack is his Prism instance export; the journaled installer puts it in a Banada-owned instance.
+  - Ship and manage everything in the export, including `options.txt`, keybinds and video settings.
+  - Never ship or touch `saves/`, Distant Horizons data, screenshots, logs or crash reports; also (decided 2026-12-18) backups, JourneyMap/Xaero map and waypoint data, `usercache.json`, `usernamecache.json`, `command_history.txt`. Keybinds, mod configs, resource packs and shaders always ship.
+  - Open question: what to do when a friend edited a shipped setting.
+- **How we work:**
+  - Merge into main and push only with his explicit OK, in his own words.
+  - A branch per phase or task; one commit per step.
+  - No force-push, no PRs unless asked.
+  - "Pause" means stop.
+- **Screen use:** say before taking the screen and when giving it back. If an on-screen step fails, ask him before retrying (he may have moved the mouse). Keep the progress checklist current.
+- **Testing on his PC:** use a portable client copy and a scratch admin config (`BANADA_ADMIN_CONFIG_DIR`, port 8790, scratch workspace). Never use his real data or site. Never install the example-game pack, because it writes to Documents. Stop only the processes you started.
+- **Reviews:** an Opus review of risky code (install, paths, updater, threading, migrations).
+
+## 7. Commands
+```
+cargo test --workspace -j 2                  # all tests; -j 2: low memory
+cargo clippy --workspace --all-targets -j 2  # zero warnings required
+cargo run -p banada-admin -- publish --mock example-mock --site example-server --base-url http://localhost:8000
+cargo run -p banada-admin -- serve --site example-server --port 8000
+$env:BANADA_SERVER_URL="http://localhost:8000"; cargo run -p client   # compile-time URL
+cargo build --release -p client -p banada-admin -p banada-admin-gui
+cargo run -p banada-panel                            # the standalone server app; $env:BANADA_PANEL_CONFIG_DIR for scratch settings
+```
+Debug-only environment variables:
+- `BANADA_GAME_DIR`: stands in for the folder picker.
+- `BANADA_SLOW_MS`: slows progress so it can be watched.
+- `BANADA_ADMIN_CONFIG_DIR`: a scratch admin config.
+- `BANADA_SCREENSHOT=<file.bmp>`: the client saves one picture of its window after 4 s, then
+  closes (`services/screenshot.rs`). With the "last used page" setting it shows any page without
+  taking over the screen.
+
+A commit needs passing tests and clippy, and its message goes in a file (`git commit -F`).
+
+## 8. Gotchas
+- **Never run `cargo fmt`:** the repo isn't rustfmt-formatted, and it rewrites dozens of files.
+- **Frameless window:** with `with_decorations(false)` Windows gives no resize border, so
+  `window::resize_edges` must run last each frame (on top of everything). Background
+  computer-use clicks don't reach the egui window; on-screen checks need full control.
+- **Line endings:** files are often CRLF. Python edits must keep CRLF and use `encoding='utf-8'`; the default cp1252 breaks `…`.
+- **PowerShell 5.1:** `Set-Content` adds a BOM and `Get-Content -Raw` reads UTF-8 as ANSI, so don't round-trip source files through PowerShell.
+- **egui 0.37:** `eframe::App::ui(&mut self, ui, frame)`, and `CentralPanel::default().show(ui, …)`.
+- **Windows:** `fs::rename` replaces an existing file; paths are case-insensitive.
+- **File dialogs:** they refuse very long temp paths. Stage files under `target\`.
+- **`Start-Process -Wait` on the installer:** it waits until Banada (which the installer opens) closes.
+- **Release profile:** no `panic = "abort"`; workers use `catch_unwind`.
+- **Admin server test:** `idle_connections_do_not_block_other_clients` can be flaky under load.
+- **Admin tunnel light:** it loads `catalog.json`, so a site still on the old `games.json` reads "down" even when the tunnel works.
+
+## 9. Status
+**Phases done** (details: `progress.md`, `CHANGELOG.md`):
+- 0: baseline.
+- 1: hub.
+- 2: installer and signed app updates.
+- 3: catalog and Downloads.
+- 5: content updates.
+
+The released version is 0.3.0 (phases 1-6 and 4, Minecraft).
+
+**Now: Phase 6, polish, diagnostics, security.** Part 1 (admin GUI redesign) is in main. Part 2 is on
+branch `phase-6-polish`: signed content, created-folder cleanup, Copy diagnostics, admin log,
+Close anyway, skipping empty packs, an immediate tunnel recheck after publishing. Reviewed and
+checked on screen; waiting for the owner's merge.
+
+**Then: Minecraft (Phase 4).** Built on branch `claude/project-thread-ksggy7` (reviewed; merged into main 2026-12-18; on-screen check still to do); see `progress.md`.
