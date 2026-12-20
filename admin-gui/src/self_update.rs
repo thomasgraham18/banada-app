@@ -1,4 +1,4 @@
-//! "Banada admin X is ready": the admin tool's own update notice.
+//! "Banada Admin X is ready": the admin tool's own update notice.
 //!
 //! The admin tool is never published (it is the owner's alone), so it has no
 //! download to fetch. Its updates come from the same release as the app: the

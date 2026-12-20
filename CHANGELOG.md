@@ -14,6 +14,10 @@ MINOR for features or breaking changes and PATCH for fixes).
   keys, accounts or packs. Release it with `scripts/release-panel.ps1`.
 
 ### Changed
+- **New names and icons.** The apps call themselves "Banada" and "Banada Admin" (window title,
+  taskbar and the exe's details in Task Manager and Properties), like "Banada Panel". Each has a
+  line-art neon icon in the Line Igloo look: an igloo with a coral door for Banada, the same with
+  an amber key for Banada Admin. `scripts/icons.py` draws them.
 - The Server page's code moved into shared crates, `mccp-core` (the server folder and process,
   mods, Modrinth, backups, players, stats) and `mccp-panel` (the page), so a fix lands in both the
   admin tool and Banada Panel. The admin keeps its settings (same `mc_*` keys) and its own
