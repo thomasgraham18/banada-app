@@ -99,6 +99,8 @@ pub struct App {
     pub access: Result<banada_admin::access::Access, String>,
     /// The "approve a PC's code" field on the Usage page.
     pub approve_code: String,
+    /// "Clear log" was pressed: the Usage page asks to confirm.
+    pub confirm_clear: bool,
     /// Names being typed on the usage page, by install id.
     pub usage_names: std::collections::BTreeMap<String, String>,
     /// The install id to open on the Usage page (picked on Health).
@@ -157,6 +159,7 @@ impl App {
             reports: Vec::new(),
             access: Ok(Default::default()),
             approve_code: String::new(),
+            confirm_clear: false,
             health: None,
             release_notes: String::new(),
             publish_notes: String::new(),

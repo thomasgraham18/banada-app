@@ -7,6 +7,10 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- The admin's Usage page has **Clear log** (it asks first): the usage log starts again, and a copy
+  of the old one is kept in `usage\cleared-<date>-<time>\`. Friends' names, approved PCs and reports stay.
+
 ## [0.8.3] - 2026-12-20
 
 ### Added

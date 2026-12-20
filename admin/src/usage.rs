@@ -280,6 +280,42 @@ impl Friend {
     }
 }
 
+/// Clear the log: move every log file (`usage-*.jsonl`, `outcomes-*.jsonl`)
+/// in `dir` into a new `cleared-<date>-<time>` folder inside it, as a backup
+/// the Usage page no longer reads. Names (`labels.json`), approvals
+/// (`approved.json`) and reports stay. Returns the backup folder and how many
+/// files were moved. The server opens a log file only for each line it
+/// writes, so a file it is writing right now is retried briefly.
+pub fn clear(dir: &Path, now: u64) -> std::io::Result<(PathBuf, usize)> {
+    let (y, m, d) = civil_date(now);
+    let rem = now % 86_400;
+    let backup = dir.join(format!("cleared-{y:04}-{m:02}-{d:02}-{:02}{:02}{:02}", rem / 3600, rem % 3600 / 60, rem % 60));
+    let files: Vec<PathBuf> = fs::read_dir(dir)?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.extension().is_some_and(|e| e == "jsonl"))
+        .collect();
+    if files.is_empty() {
+        return Ok((backup, 0));
+    }
+    fs::create_dir_all(&backup)?;
+    for file in &files {
+        let to = backup.join(file.file_name().unwrap_or_default());
+        let mut tries = 0;
+        loop {
+            match fs::rename(file, &to) {
+                Ok(()) => break,
+                Err(_) if tries < 10 => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+    Ok((backup, files.len()))
+}
+
 /// Read every log file in `dir`. Missing folder = nobody yet. Lines that
 /// don't parse are skipped. Most recently seen first.
 pub fn summarize(dir: &Path) -> Vec<Friend> {
@@ -572,6 +608,27 @@ mod tests {
         assert_eq!(event_for(&quiet, 1).unwrap().kind, Kind::Refused);
         let friends = summarize_events(&[e]);
         assert_eq!(friends[0].refused, Some(1));
+    }
+
+    #[test]
+    fn clearing_moves_the_log_aside_and_keeps_names() {
+        let dir = std::env::temp_dir().join(format!("banada-usage-clear-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let log = UsageLog::new(&dir);
+        log.record(&req("/catalog.json", 200, 100, Some(A)));
+        fs::write(dir.join("outcomes-2026-12.jsonl"), b"").unwrap();
+        set_label(&dir, A, "Alex").unwrap();
+        assert_eq!(summarize(&dir).len(), 1);
+        let (backup, moved) = clear(&dir, 1_766_210_160).unwrap();
+        assert_eq!(moved, 2);
+        assert!(summarize(&dir).is_empty());
+        assert_eq!(load_labels(&dir).get(A).map(String::as_str), Some("Alex"));
+        assert_eq!(fs::read_dir(&backup).unwrap().count(), 2);
+        // Logging carries on into a fresh file.
+        log.record(&req("/catalog.json", 200, 100, Some(A)));
+        assert_eq!(summarize(&dir)[0].name.as_deref(), Some("Alex"));
+        assert_eq!(clear(&dir, 1_766_210_161).unwrap().1, 1);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
