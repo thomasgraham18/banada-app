@@ -1,0 +1,23 @@
+# Security
+
+## Reporting a problem
+
+Please don't open a public issue for a security problem. Use GitHub's private report instead:
+the **Security** tab of this repository, then **Report a vulnerability**. Say what you found,
+how to reproduce it and which version you used. You'll get an answer as soon as possible; this
+is a one-person hobby project, so please allow a few days.
+
+## Supported versions
+
+Only the latest release of each app gets fixes: Banada (updates from its own site) and
+[Banada Panel](https://github.com/thomasgraham18/banada-panel/releases). Both update themselves,
+so most people are on the latest version.
+
+## How the apps protect you
+
+- App updates are signed (ed25519) and refused unless the signature, size and SHA-256 all match.
+- Banada's pack lists are signed too, and every downloaded file is checked against the SHA-256
+  in a signed list before anything is installed.
+- The site sends data only, never instructions to run. Paths from a pack are checked so nothing
+  is written outside the folders the pack names, and links are not followed.
+- The signing keys never leave the owner's PC and are not in this repository.

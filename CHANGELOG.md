@@ -12,6 +12,10 @@ MINOR for features or breaking changes and PATCH for fixes).
   to run their own Minecraft server: its own name, icon, settings, log, installer
   (`installer/banada-panel.iss`), signed update feed and version (0.1.0). It has nothing of Banada's site,
   keys, accounts or packs. Release it with `scripts/release-panel.ps1`.
+- The code is MIT-licensed (`LICENSE`). `SECURITY.md` says how to report a problem, and the README
+  says what the apps send and to whom.
+- The installers give Windows' installed-apps list a publisher link, a support link (issues) and
+  an updates link.
 
 ### Changed
 - **New names and icons.** The apps call themselves "Banada" and "Banada Admin" (window title,

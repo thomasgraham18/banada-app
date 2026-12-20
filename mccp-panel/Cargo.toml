@@ -1,6 +1,7 @@
 [package]
 name = "mccp-panel"
 version.workspace = true
+license.workspace = true
 edition.workspace = true
 description = "The Server panel: run, watch and look after a Minecraft server (shared by the standalone app and Banada admin)"
 

@@ -1,6 +1,7 @@
 [package]
 name = "banada-ui"
 version.workspace = true
+license.workspace = true
 edition.workspace = true
 description = "Banada's design tokens, fonts and shared egui widgets"
 
