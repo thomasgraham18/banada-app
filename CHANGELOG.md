@@ -7,6 +7,8 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-20
+
 ### Added
 - **Banada Admin installer** (owner only, never published): `release.ps1` now also builds
   `target\admin-gui\<version>\banada-admin-<version>-setup.exe` (`installer/banada-admin.iss`, per

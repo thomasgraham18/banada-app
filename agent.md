@@ -195,7 +195,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   - Never ship or touch `saves/`, Distant Horizons data, screenshots, logs or crash reports; also (decided 2026-12-18) backups, JourneyMap/Xaero map and waypoint data, `usercache.json`, `usernamecache.json`, `command_history.txt`. Keybinds, mod configs, resource packs and shaders always ship.
   - A friend who edited a shipped setting is asked on update, file by file, whether to keep theirs (decided 2026-12-18).
 - **How we work:**
-  - Merge into main and push only with his explicit OK, in his own words.
+  - A finished, tested feature: merge into main, push and install without asking (owner, 2026-12-20). A release needs his explicit OK, in his own words.
   - A branch per phase or task; one commit per step.
   - No force-push, no PRs unless asked.
   - "Pause" means stop.
@@ -239,6 +239,6 @@ A commit needs passing tests and clippy, and its message goes in a file (`git co
 - **Admin tunnel light:** it loads `catalog.json`, so a site still on the old `games.json` reads "down" even when the tunnel works.
 
 ## 9. Status
-Released: Banada **0.8.3** (2026-12-20) on the owner's site; Banada Panel **0.1.0** (2026-12-20) on
+Released: Banada **0.8.4** (2026-12-20) on the owner's site; Banada Panel **0.1.0** (2026-12-20) on
 GitHub. All roadmap phases (0-6, including Minecraft) are done and released; `progress.md` lists
 what is still open and `CHANGELOG.md` `[Unreleased]` what the next release carries.
