@@ -53,7 +53,7 @@ type SiteCheck = Result<Vec<String>, String>;
 impl Health {
     fn load(app: &App) -> Self {
         let site = app.ws.as_ref().map(|ws| ws.site());
-        let repo = std::env::current_exe().ok().and_then(|exe| health::find_repo(&exe)).map(|root| {
+        let repo = std::env::current_exe().ok().and_then(|exe| health::repo_for_exe(&exe)).map(|root| {
             let version = std::fs::read_to_string(root.join("Cargo.toml")).ok().and_then(|t| health::cargo_version(&t));
             (root, version)
         });

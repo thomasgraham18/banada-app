@@ -7,6 +7,14 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- **Banada Admin installer** (owner only, never published): `release.ps1` now also builds
+  `target\admin-gui\<version>\banada-admin-<version>-setup.exe` (`installer/banada-admin.iss`, per
+  user, Start menu and desktop shortcut, `%LOCALAPPDATA%\Programs\Banada Admin`) and runs it
+  silently when Banada Admin isn't open. When it is open, its "Restart to update" runs that
+  installer and starts the new version. The installed copy finds the repository through
+  `repo.txt` beside its exe, for updates and the Release button.
+
 ## [0.8.3] - 2026-12-20
 
 ### Added

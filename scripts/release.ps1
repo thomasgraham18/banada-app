@@ -10,8 +10,10 @@
   5. Runs `banada-admin release`, which copies both files into <Site>\app\
      under versioned names and writes the signed latest.json.
   6. Rebuilds the admin GUI for the owner. It is never published: it goes to
-     target\release\banada-admin-gui.exe and a copy to target\admin-gui\<version>\,
-     outside release-artifacts and the site.
+     target\release\banada-admin-gui.exe, with a copy and its installer
+     (banada-admin-<version>-setup.exe) in target\admin-gui\<version>\,
+     outside release-artifacts and the site. When Banada Admin isn't open, the
+     installer updates the installed copy right away.
 
   The files in target\release-artifacts\<version>\ plus latest.json and
   latest.json.sig are exactly what a GitHub release would hold later.
@@ -154,7 +156,35 @@ if ($LASTEXITCODE -eq 0) {
     New-Item -ItemType Directory -Force $guiOut | Out-Null
     Copy-Item $guiExe $guiOut -Force
     Write-Host "Admin GUI (yours only, not published): $guiExe" -ForegroundColor Green
-    Write-Host "  copy kept in $guiOut. Restart the admin GUI to use the new one."
+    Write-Host "  copy kept in $guiOut."
+
+    # Its installer, beside the copy (never on the site). repo.txt tells the
+    # installed tool where this repository is, for its next update and the
+    # Release button.
+    $repoFile = Join-Path $guiOut "repo.txt"
+    [System.IO.File]::WriteAllText($repoFile, $root, (New-Object System.Text.UTF8Encoding $false))
+    & $iscc "/DAppVersion=$Version" "/DSourceExe=$guiExe" "/DRepoFile=$repoFile" "/O$guiOut" "/Q" (Join-Path $root "installer\banada-admin.iss")
+    $guiSetup = Join-Path $guiOut "banada-admin-$Version-setup.exe"
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $guiSetup)) {
+        Write-Host "The release is published, but Banada Admin's installer didn't build." -ForegroundColor Yellow
+    } else {
+        # Update the installed Banada Admin now, unless it is open (it may be
+        # running the Minecraft server, or this release): then its own
+        # "Restart to update" banner runs the same installer.
+        $installed = Join-Path $env:LOCALAPPDATA "Programs\Banada Admin\banada-admin-gui.exe"
+        $open = Get-Process banada-admin-gui -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -and ($_.Path -ieq $installed) }
+        if ($open) {
+            Write-Host "Banada Admin is open: use its 'Restart to update' to move to $Version." -ForegroundColor Green
+        } else {
+            $p = Start-Process $guiSetup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
+            if ($p.ExitCode -eq 0) {
+                Write-Host "Banada Admin $Version is installed (Start menu and desktop)." -ForegroundColor Green
+            } else {
+                Write-Host "Banada Admin's installer stopped (exit $($p.ExitCode)). Run it by hand: $guiSetup" -ForegroundColor Yellow
+            }
+        }
+    }
 } else {
     Write-Host "The release is published, but the admin GUI didn't build. Run: cargo build --release -p banada-admin-gui" -ForegroundColor Yellow
 }

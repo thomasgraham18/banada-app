@@ -100,7 +100,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - `mcserver_page.rs`: Server (`Screen::McServer`): the shared panel from `mccp-panel` with the admin's settings (`config.mc`, flattened, so still `mc_*` keys), log (admin.log) and Banada's own extra tab, Pack sync (`mcserver_page/sync.rs`, `config.mc_sync_pack`).
 - Publishing happens where things are edited: the builder's Publish, Minecraft's "Import and publish" and "Save and publish", a game rename. There is no Publish page.
 - `config.rs`: `%APPDATA%\banada-admin\config.json`. `theme.rs`.
-- `self_update.rs`: the admin's update notice: site `app\latest.json` newer than the tool + an admin build of that version beside it / in `target\release` / `target\admin-gui\<v>\` (checked with `--version`) → "Restart to update". The admin window is frameless like the client (`kit::window::title_bar`, `resize_edges` last).
+- `self_update.rs`: the admin's update notice: site `app\latest.json` newer than the tool + an admin build of that version beside it / in `target\release` / `target\admin-gui\<v>\` (checked with `--version`) → "Restart to update". An installed copy (no repository above its exe) instead looks for `target\admin-gui\<v>\banada-admin-<v>-setup.exe` in the repository its `repo.txt` names, and runs it silently. The admin window is frameless like the client (`kit::window::title_bar`, `resize_edges` last).
 
 **Minecraft server, shared with the standalone app**
 - `mccp-core/` (`mccp_core`, no UI, nothing of Banada): `mcserver.rs` (the server folder: `detect` loader, versions, launch, EULA, `server.properties`; `list_mods` from `fabric.mod.json`, `mods.toml`, `neoforge.mods.toml`, else the file name; `set_mod_enabled` renames `x.jar` <-> `x.jar.disabled` inside `mods/` only, never replaces), `mcprocess.rs` (Java, the process and its console), `modrinth.rs` (updates and search; each app names itself with `set_user_agent`), `mcbackup.rs`, `mcplayers.rs`, `mcstats.rs`, `motd.rs` (`§` codes), `time.rs` (UTC stamps), `error.rs`.
@@ -110,6 +110,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 **Other**
 - **Names and icons:** the apps call themselves "Banada", "Banada Admin" and "Banada Panel" (window title, taskbar, and the exe's details from each `build.rs`). The exe files stay `banada.exe`, `banada-admin-gui.exe` and `banada-panel.exe`. Icons are neon line drawings in the Line Igloo look, drawn by `scripts/icons.py` (pure Python; `python scripts/icons.py` rewrites `assets/icon/`): Banada a cyan igloo with a coral door, Admin the same with an amber key, Panel a cyan cube with a mint dot.
 - `installer/banada.iss`: Inno Setup, per user. Its `AppId` must never change.
+- `installer/banada-admin.iss`: Banada Admin's own installer (owner only, never on the site): per user into `%LOCALAPPDATA%\Programs\Banada Admin`, Start menu + desktop shortcut, `repo.txt` beside the exe names the repository (`health::repo_for_exe`). Its own `AppId`, never to change. `release.ps1` builds it into `target\admin-gui\<v>\` and runs it silently unless the installed copy is open; an open installed copy's "Restart to update" runs it with `/LAUNCH=1`.
 - `scripts/release.ps1`: builds a release.
 - `example-mock/` → `example-server/`: test data for publishing and serving.
 
@@ -151,7 +152,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   1. Move the CHANGELOG `[Unreleased]` entries under `[x.y.z] - date`.
   2. Set the root `Cargo.toml` version, run tests and clippy.
   3. Commit `Release x.y.z`, make an annotated tag `vx.y.z`, push.
-  4. Run `.\scripts\release.ps1 -Site <site> -Notes notes.txt`. It builds into `target\release-artifacts\<v>\` and runs `banada-admin release`, which writes the signed feed into `<site>\app\`. Then it rebuilds the admin GUI (owner only, never published: `target\release\banada-admin-gui.exe`, copy in `target\admin-gui\<v>\`), renaming a running copy aside first.
+  4. Run `.\scripts\release.ps1 -Site <site> -Notes notes.txt`. It builds into `target\release-artifacts\<v>\` and runs `banada-admin release`, which writes the signed feed into `<site>\app\`. Then it rebuilds the admin GUI (owner only, never published: `target\release\banada-admin-gui.exe`, copy in `target\admin-gui\<v>\`), renaming a running copy aside first, and builds Banada Admin's installer there, which it runs silently unless the installed copy is open.
   5. To publish already-built files: `banada-admin release --site … --version … --notes … --installer … --portable … --key … --public-key-file client\release_pubkey.txt`.
 - **Feed rules:**
   - The feed's `schema_version` never changes in place; a new format goes in a new file.
