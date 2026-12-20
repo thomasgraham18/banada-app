@@ -4,9 +4,12 @@
 //! download to fetch. Its updates come from the same release as the app: the
 //! version the site offers friends (`site\app\latest.json`, what the
 //! background server serves) says a release happened, and `release.ps1`
-//! rebuilt the admin tool beside it (`<repo>\target\release`, with a copy in
-//! `target\admin-gui\<version>\`). When the site's version is newer than this
-//! tool, the banner offers to restart into that build.
+//! rebuilt the admin tool beside it (`<repo>\target\release`, with a copy and
+//! an installer in `target\admin-gui\<version>\`). When the site's version is
+//! newer than this tool, the banner offers to restart into that build. An
+//! installed copy (`%LOCALAPPDATA%\Programs\Banada Admin`, found through its
+//! `repo.txt`) updates by running that installer silently, which starts the
+//! new version when it's done.
 //!
 //! The look-up runs on its own thread once a minute: it reads one small file
 //! and asks the candidate exe for its version (`--version`).
@@ -91,10 +94,16 @@ fn look_from(site: &Path, here: Option<PathBuf>) -> Option<Found> {
     if !health::is_behind(MINE, &latest) {
         return None;
     }
-    let exe = candidates(here.as_deref(), &latest)
-        .into_iter()
-        .filter(|exe| exe.is_file() && !same_file(here.as_deref(), exe))
-        .find(|exe| exe_version(exe).is_some_and(|v| !health::is_behind(&v, &latest)));
+    let exe = match here.as_deref().filter(|exe| health::is_installed_copy(exe)) {
+        // An installed copy updates only through the installer of that version.
+        Some(installed) => health::repo_for_exe(installed)
+            .map(|repo| health::admin_installer(&repo, &latest))
+            .filter(|setup| setup.is_file()),
+        None => candidates(here.as_deref(), &latest)
+            .into_iter()
+            .filter(|exe| exe.is_file() && !same_file(here.as_deref(), exe))
+            .find(|exe| exe_version(exe).is_some_and(|v| !health::is_behind(&v, &latest))),
+    };
     Some(match exe {
         Some(exe) => Found::Ready { version: latest, exe },
         None => Found::NoBuild { version: latest },
@@ -163,11 +172,23 @@ fn version_from(text: &str) -> Option<String> {
     v.chars().next().is_some_and(|c| c.is_ascii_digit()).then(|| v.to_owned())
 }
 
+/// Is `exe` an admin installer (`banada-admin-<v>-setup.exe`) rather than
+/// the tool itself?
+pub fn is_installer(exe: &Path) -> bool {
+    exe.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("banada-admin-") && n.ends_with("-setup.exe"))
+}
+
 /// Start `exe` with this tool's arguments and environment (a scratch config
-/// stays a scratch config). The caller then closes this window.
+/// stays a scratch config), or run the installer silently: it waits for this
+/// window to close, updates the installed copy and starts it again. The
+/// caller then closes this window.
 pub fn restart_into(exe: &Path) -> std::io::Result<()> {
     let mut command = Command::new(exe);
-    command.args(std::env::args_os().skip(1));
+    if is_installer(exe) {
+        command.args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LAUNCH=1"]);
+    } else {
+        command.args(std::env::args_os().skip(1));
+    }
     if let Some(dir) = exe.parent() {
         command.current_dir(dir);
     }
@@ -183,6 +204,13 @@ mod tests {
         assert_eq!(version_from("banada-admin-gui 0.9.0\n").as_deref(), Some("0.9.0"));
         assert_eq!(version_from("something else 0.9.0"), None);
         assert_eq!(version_from("banada-admin-gui x"), None);
+    }
+
+    #[test]
+    fn tells_an_installer_from_the_tool() {
+        assert!(is_installer(Path::new("/r/target/admin-gui/0.9.0/banada-admin-0.9.0-setup.exe")));
+        assert!(!is_installer(Path::new("/r/target/release/banada-admin-gui.exe")));
+        assert!(!is_installer(Path::new("/r/banada-0.9.0-setup.exe")));
     }
 
     #[test]

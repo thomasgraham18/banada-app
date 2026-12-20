@@ -61,6 +61,29 @@ pub fn find_repo(start: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
+/// The repository for the admin tool at `exe`: the one it runs inside
+/// ([`find_repo`]), or, for an installed copy, the one its installer named in
+/// `repo.txt` beside the exe (if that folder is still a repository).
+pub fn repo_for_exe(exe: &Path) -> Option<PathBuf> {
+    find_repo(exe).or_else(|| {
+        let named = std::fs::read_to_string(exe.parent()?.join("repo.txt")).ok()?;
+        let named = PathBuf::from(named.trim());
+        (find_repo(&named).as_deref() == Some(named.as_path())).then_some(named)
+    })
+}
+
+/// Is the admin tool at `exe` an installed copy (not a build inside a
+/// repository)?
+pub fn is_installed_copy(exe: &Path) -> bool {
+    find_repo(exe).is_none()
+}
+
+/// Banada Admin's installer for `version`, which `release.ps1` leaves in the
+/// repository (never on the site).
+pub fn admin_installer(repo: &Path, version: &str) -> PathBuf {
+    repo.join("target").join("admin-gui").join(version).join(format!("banada-admin-{version}-setup.exe"))
+}
+
 /// Whole days between two times in seconds (0 if `then` is later).
 pub fn days_between(then: u64, now: u64) -> u64 {
     now.saturating_sub(then) / 86_400
@@ -101,5 +124,24 @@ mod tests {
     fn the_repo_is_found_above_the_exe() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         assert_eq!(find_repo(&root.join("target").join("release")).as_deref(), Some(root));
+    }
+
+    #[test]
+    fn an_installed_copy_finds_the_repo_through_repo_txt() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let dir = std::env::temp_dir().join(format!("banada-health-repo-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("banada-admin-gui.exe");
+        assert!(is_installed_copy(&exe));
+        assert_eq!(repo_for_exe(&exe), None);
+        fs::write(dir.join("repo.txt"), format!("{}\r\n", root.display())).unwrap();
+        assert_eq!(repo_for_exe(&exe).as_deref(), Some(root));
+        // A folder that isn't a repository (any more) is ignored.
+        fs::write(dir.join("repo.txt"), dir.display().to_string()).unwrap();
+        assert_eq!(repo_for_exe(&exe), None);
+        assert!(!is_installed_copy(&root.join("target").join("release").join("banada-admin-gui.exe")));
+        assert!(admin_installer(root, "1.2.3").ends_with("target/admin-gui/1.2.3/banada-admin-1.2.3-setup.exe"));
+        let _ = fs::remove_dir_all(&dir);
     }
 }
