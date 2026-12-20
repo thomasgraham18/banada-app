@@ -94,8 +94,11 @@ pub struct App {
     pub release_notes: String,
     /// Friends' "Send to Thomas" reports, read with `usage`.
     pub reports: Vec<banada_admin::inbox::Report>,
-    /// Who may get packs (`approved.json`), read with `usage`.
-    pub access: banada_admin::access::Access,
+    /// Who may get packs (`approved.json`), read with `usage`; `Err` says
+    /// why the file couldn't be read (then nothing is written over it).
+    pub access: Result<banada_admin::access::Access, String>,
+    /// The "approve a PC's code" field on the Usage page.
+    pub approve_code: String,
     /// Names being typed on the usage page, by install id.
     pub usage_names: std::collections::BTreeMap<String, String>,
     /// The install id to open on the Usage page (picked on Health).
@@ -152,7 +155,8 @@ impl App {
             usage_focus: None,
             self_update: Default::default(),
             reports: Vec::new(),
-            access: Default::default(),
+            access: Ok(Default::default()),
+            approve_code: String::new(),
             health: None,
             release_notes: String::new(),
             publish_notes: String::new(),

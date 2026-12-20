@@ -40,19 +40,26 @@ pub struct Access {
 }
 
 impl Access {
-    /// Read `approved.json` from the usage folder `dir`. Missing = off.
-    /// Unreadable while it exists = on with nobody approved: a damaged file
-    /// must not quietly open the site to everyone.
-    pub fn load(dir: &Path) -> Access {
+    /// Read `approved.json` from the usage folder `dir`. Only a missing file
+    /// means off; a file that can't be read or parsed is an error, so the
+    /// admin tool never writes over (and loses) a list it couldn't read.
+    pub fn read(dir: &Path) -> Result<Access, String> {
         match fs::read(dir.join(FILE)) {
             Ok(bytes) => serde_json::from_slice::<Access>(&bytes)
                 .map(|mut a| {
                     a.ids.retain(|id| is_valid_install_id(id));
                     a
                 })
-                .unwrap_or(Access { on: true, ids: BTreeSet::new() }),
-            Err(_) => Access::default(),
+                .map_err(|e| format!("approved.json is damaged ({e})")),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Access::default()),
+            Err(e) => Err(format!("approved.json couldn't be read ({e})")),
         }
+    }
+
+    /// For the server: `read`, with any error meaning on with nobody
+    /// approved. A damaged or locked file must never open the site.
+    pub fn load(dir: &Path) -> Access {
+        Access::read(dir).unwrap_or(Access { on: true, ids: BTreeSet::new() })
     }
 
     /// Write it (temp file, then rename, so a crash can't leave half a file).
@@ -98,29 +105,42 @@ pub struct Cached {
 impl Cached {
     pub fn new(dir: impl Into<PathBuf>) -> Cached {
         let dir = dir.into();
-        let access = Access::load(&dir);
-        let stamp = modified(&dir.join(FILE));
-        Cached { path: dir.join(FILE), dir, state: Mutex::new((stamp, access)) }
+        let path = dir.join(FILE);
+        // The time first: if the file changes while it is read, the next
+        // call sees a newer time and reads it again.
+        let stamp = modified(&path);
+        let state = Cached::fresh(&dir, stamp);
+        Cached { path, dir, state: Mutex::new(state) }
+    }
+
+    /// Read the file. A read that failed while the file exists (locked by a
+    /// backup or sync tool, say) is kept closed and with no time, so the
+    /// next request tries again instead of trusting it until the next save.
+    fn fresh(dir: &Path, stamp: Option<SystemTime>) -> (Option<SystemTime>, Access) {
+        match Access::read(dir) {
+            Ok(access) => (stamp, access),
+            Err(_) => (None, Access { on: true, ids: BTreeSet::new() }),
+        }
+    }
+
+    fn with<T>(&self, f: impl FnOnce(&Access) -> T) -> T {
+        let stamp = modified(&self.path);
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        // `None` after a failed read: always try again.
+        if state.0 != stamp || state.0.is_none() {
+            *state = Cached::fresh(&self.dir, stamp);
+        }
+        f(&state.1)
     }
 
     /// The current settings (one `stat` per call; a re-read only on change).
     pub fn get(&self) -> Access {
-        let stamp = modified(&self.path);
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        if state.0 != stamp {
-            *state = (stamp, Access::load(&self.dir));
-        }
-        state.1.clone()
+        self.with(Access::clone)
     }
 
     /// Shortcut for `get().allows(id)` without cloning the list.
     pub fn allows(&self, id: Option<&str>) -> bool {
-        let stamp = modified(&self.path);
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        if state.0 != stamp {
-            *state = (stamp, Access::load(&self.dir));
-        }
-        state.1.allows(id)
+        self.with(|a| a.allows(id))
     }
 }
 
@@ -164,6 +184,8 @@ mod tests {
         fs::write(dir.join(FILE), b"{ not json").unwrap();
         let access = Access::load(&dir);
         assert!(access.on && !access.allows(Some(A)));
+        assert!(Access::read(&dir).is_err(), "the admin tool must not write over it");
+        assert!(!Cached::new(&dir).allows(Some(A)));
         let _ = fs::remove_dir_all(&dir);
     }
 

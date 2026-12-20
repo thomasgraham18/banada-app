@@ -114,8 +114,9 @@ pub fn event_for(log: &RequestLog, now: u64) -> Option<Event> {
         _ => return None,
     };
     let client = log.client.as_ref();
-    // The player asked not to be logged; a refusal is still noted (with the
-    // id only), or the owner could never find their PC to approve it.
+    // The player asked not to be logged; a refusal is still noted (id,
+    // version and address, like any line), or the owner could never find
+    // their PC to approve it.
     if client.is_some_and(|c| !c.usage) && kind != Kind::Refused {
         return None;
     }
@@ -139,6 +140,9 @@ fn now() -> u64 {
 /// A monthly usage file stops taking lines past this size (a busy month of
 /// friends is a few MB).
 pub const MAX_FILE_BYTES: u64 = 50 * 1024 * 1024;
+
+/// Extra room past the cap for refusal lines only.
+const REFUSED_EXTRA_BYTES: u64 = 10 * 1024 * 1024;
 
 /// Appends events to the monthly files.
 pub struct UsageLog {
@@ -175,8 +179,10 @@ impl UsageLog {
         let (year, month, _) = civil(event.t / 86_400);
         let file = self.dir.join(format!("usage-{year:04}-{month:02}.jsonl"));
         // A stranger hammering the site must not fill the disk: past the cap
-        // the month's file just stops growing.
-        if fs::metadata(&file).is_ok_and(|m| m.len() > MAX_FILE_BYTES) {
+        // the month's file just stops growing. Refusals get a little more
+        // room, so a new friend waiting to be approved still shows up.
+        let cap = if event.kind == Kind::Refused { MAX_FILE_BYTES + REFUSED_EXTRA_BYTES } else { MAX_FILE_BYTES };
+        if fs::metadata(&file).is_ok_and(|m| m.len() > cap) {
             return Err(std::io::Error::other("this month's usage log is full"));
         }
         OpenOptions::new().create(true).append(true).open(file)?.write_all(line.as_bytes())

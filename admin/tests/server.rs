@@ -250,7 +250,7 @@ fn headers_say_what_each_file_is_and_how_long_to_cache_it() {
     let blob = get(addr, &blob_url_path(&big_file()));
     assert_eq!(blob.status, 200);
     assert_eq!(blob.header("Content-Type"), Some("application/octet-stream"));
-    assert_eq!(blob.header("Cache-Control"), Some("public, max-age=31536000, immutable"));
+    assert_eq!(blob.header("Cache-Control"), Some("private, max-age=31536000, immutable"));
     assert_eq!(blob.header("Content-Length"), Some("300000"));
     assert_eq!(blob.header("Transfer-Encoding"), None);
     assert_eq!(blob.body, big_file());
@@ -343,7 +343,7 @@ fn one_address_cannot_use_up_the_hour_of_posts() {
         );
         raw(addr, head.as_bytes()).status
     };
-    for _ in 0..20 {
+    for _ in 0..60 {
         assert_eq!(post("203.0.113.9"), 200);
     }
     assert_eq!(post("203.0.113.9"), 429);

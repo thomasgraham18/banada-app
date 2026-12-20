@@ -22,9 +22,9 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         let (friends, reports, access) = match &app.ws {
             Some(ws) => {
                 let dir = usage::dir_for_site(&ws.site());
-                (usage::summarize(&dir), inbox::reports(&dir), Access::load(&dir))
+                (usage::summarize(&dir), inbox::reports(&dir), Access::read(&dir))
             }
-            None => (Vec::new(), Vec::new(), Access::default()),
+            None => (Vec::new(), Vec::new(), Ok(Access::default())),
         };
         app.usage = Some(friends);
         app.reports = reports;
@@ -41,7 +41,14 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     // Access control changes, applied after drawing.
     let mut turn_on: Option<bool> = None;
     let mut approve: Option<(String, bool)> = None;
-    let access = &app.access;
+    // Shown as closed with nobody approved when the file couldn't be read,
+    // which is also how the server treats it.
+    let closed = Access { on: true, ..Access::default() };
+    let (access, access_error) = match &app.access {
+        Ok(a) => (a, None),
+        Err(e) => (&closed, Some(e.as_str())),
+    };
+    let code = &mut app.approve_code;
     // A friend picked on the Health page: opened and scrolled to, once.
     let focus = app.usage_focus.take();
 
@@ -64,7 +71,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                     .color(DESC),
                 );
                 ui.add_space(20.0);
-                turn_on = access_card(ui, access, friends);
+                turn_on = access_card(ui, access, access_error, friends, code, &mut approve);
                 ui.add_space(20.0);
                 if !reports.is_empty() {
                     ui.label(RichText::new("Reports").font(bold(16.0)));
@@ -130,16 +137,21 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     if turn_on.is_some() || approve.is_some() {
         if let Some(ws) = &app.ws {
             let dir = usage::dir_for_site(&ws.site());
-            // Start from the file, so a change made elsewhere isn't lost.
-            let mut access = Access::load(&dir);
-            if let Some(on) = turn_on {
-                access.on = on;
+            // Start from the file, so a change made elsewhere isn't lost, and
+            // never write over a file that couldn't be read: that would lose
+            // the approved list.
+            let result = Access::read(&dir).map_err(std::io::Error::other).and_then(|mut access| {
+                if let Some(on) = turn_on {
+                    access.on = on;
+                }
+                if let Some((id, yes)) = &approve {
+                    access.set_approved(id, *yes)?;
+                }
+                access.save(&dir)
+            });
+            if result.is_ok() && approve.as_ref().is_some_and(|(id, _)| *id == app.approve_code.trim().to_ascii_lowercase()) {
+                app.approve_code.clear();
             }
-            let result = match &approve {
-                Some((id, yes)) => access.set_approved(id, *yes),
-                None => Ok(()),
-            }
-            .and_then(|()| access.save(&dir));
             match result {
                 Ok(()) => {
                     app.status = Some((
@@ -170,11 +182,22 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-/// Access control: on or off, and what it means. Returns the new setting
-/// when a button was pressed.
-fn access_card(ui: &mut egui::Ui, access: &Access, friends: &[Friend]) -> Option<bool> {
+/// Access control: on or off, and what it means, plus a field to approve a
+/// code a friend sent. Returns the new setting when a button was pressed.
+fn access_card(
+    ui: &mut egui::Ui,
+    access: &Access,
+    error: Option<&str>,
+    friends: &[Friend],
+    code: &mut String,
+    approve: &mut Option<(String, bool)>,
+) -> Option<bool> {
     let mut pressed = None;
     kit::card(ui, |ui| {
+        if let Some(e) = error {
+            ui.label(RichText::new(format!("Can't change who gets packs: {e}. The server keeps everyone out until it is fixed.")).color(RED));
+            return;
+        }
         let waiting = friends.iter().filter(|f| f.id.as_deref().is_some_and(|id| !access.is_approved(id)) && f.refused.is_some()).count();
         let ((), button) = kit::split_row(
             ui,
@@ -210,6 +233,16 @@ fn access_card(ui: &mut egui::Ui, access: &Access, friends: &[Friend]) -> Option
         if !access.on && access.ids.is_empty() {
             ui.label(RichText::new("Nobody is approved yet: turning it on now would lock everyone out.").color(AMBER));
         }
+        ui.add_space(8.0);
+        // A friend's code from their Settings ("This PC's code").
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let id = code.trim().to_ascii_lowercase();
+            let valid = banada_core::identity::is_valid_install_id(&id);
+            if outline_button(ui, "Approve code", valid) {
+                *approve = Some((id, true));
+            }
+            text_field_hint(ui, code, true, "Paste a PC's code from a friend's Settings");
+        });
     });
     pressed
 }

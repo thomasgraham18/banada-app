@@ -105,8 +105,9 @@ impl ServerOptions {
 const POSTS_PER_HOUR: u32 = 300;
 
 /// And at most this many from one address (Cloudflare's `CF-Connecting-IP`),
-/// so one stranger can't use up everyone's hour.
-const POSTS_PER_IP_PER_HOUR: u32 = 20;
+/// so one stranger can't use up everyone's hour. Room for a few friends
+/// sharing one internet connection.
+const POSTS_PER_IP_PER_HOUR: u32 = 60;
 
 /// One answered request, for a log line or a counter.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -790,6 +791,13 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Some(n) if n <= post.max_bytes() => {}
         _ => return reply(request, 413, "too large\n"),
     }
+    let client = client_info(&request);
+    // An outcome is usage from an app that should be getting packs; a report
+    // may come from a PC that isn't approved yet (asking to be let in).
+    // Checked before counting, so refused posts don't use up the hour.
+    if post == Post::Event && !allowed(shared, client.as_ref()) {
+        return reply(request, 403, "not approved\n");
+    }
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let ip = origin(&request).ip.unwrap_or_default();
     {
@@ -804,12 +812,6 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         }
         posts.1 += 1;
         posts.2.insert(ip, from_ip + 1);
-    }
-    let client = client_info(&request);
-    // An outcome is usage from an app that should be getting packs; a report
-    // may come from a PC that isn't approved yet (asking to be let in).
-    if post == Post::Event && !allowed(shared, client.as_ref()) {
-        return reply(request, 403, "not approved\n");
     }
     let mut body = Vec::new();
     if request.as_reader().take(post.max_bytes() as u64 + 1).read_to_end(&mut body).is_err() {
@@ -851,8 +853,10 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Target::List(_) | Target::Manifest(_) => ("application/json; charset=utf-8", "no-cache"),
         // Must change together with the file they sign.
         Target::CatalogSig | Target::ManifestSig(_) => ("text/plain; charset=utf-8", "no-cache"),
-        // Named by their hash, so a blob's contents never change.
-        Target::Blob(_) => ("application/octet-stream", "public, max-age=31536000, immutable"),
+        // Named by their hash, so a blob's contents never change. `private`:
+        // with access control on, a shared cache (Cloudflare) must not hand
+        // a copy to someone the server would refuse.
+        Target::Blob(_) => ("application/octet-stream", "private, max-age=31536000, immutable"),
         // Must never be cached: it's how clients learn about a new version.
         Target::AppFeed(_) => ("application/octet-stream", "no-cache"),
         // A version's files are never changed once released.
