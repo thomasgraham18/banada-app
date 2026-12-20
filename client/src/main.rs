@@ -25,6 +25,7 @@ fn main() -> eframe::Result {
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([960.0, 600.0])
             // No Windows title bar: the app draws its own (`banada_ui::window`).
+            .with_title("Banada")
             .with_decorations(false)
             .with_icon(banada_ui::window_icon()),
         ..Default::default()
@@ -35,7 +36,7 @@ fn main() -> eframe::Result {
         let _ = std::fs::remove_dir_all(dirs.updates());
     }
     let result = eframe::run_native(
-        concat!("banada v", env!("CARGO_PKG_VERSION")),
+        "Banada",
         options,
         Box::new(|cc| Ok(Box::new(shell::App::new(cc)))),
     );

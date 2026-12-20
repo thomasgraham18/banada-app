@@ -120,3 +120,25 @@ and upload the four files in `<feed>\app\` (`latest.json`, `latest.json.sig`, th
 the portable zip) to a new GitHub release tagged `v<version>`. The app looks for updates at
 `https://github.com/thomasgraham18/banada-panel/releases/latest/download`; build with
 `-UpdateUrl` to use another place.
+
+## 🔐 Privacy
+
+**Banada** talks only to the site of the friend who runs it (and, when you ask it to set up
+Prism Launcher, to GitHub for Prism's official installer). With each request it sends a random
+code made on your PC and the app's version. The code says nothing about you; the owner uses it
+to let your PC get packs, and to see which friends use Banada and whether installs worked.
+Settings has a switch that asks the site not to log what you download. Like any website, the site also notes the internet address each request comes
+from and, through Cloudflare, its country. **Send to <owner>** in Settings sends a message and
+diagnostics only when you press it; paths outside Banada's own folders are left out. All of
+this stays on the owner's PC: nothing goes to anyone else, and there are no ads or trackers.
+
+**Banada Panel** sends nothing about you to anyone. It talks to Modrinth when you check for or
+search mods, and to GitHub to check for its own updates.
+
+## Security
+
+How to report a problem, and how the apps protect you: [SECURITY.md](SECURITY.md).
+
+## Licence
+
+MIT: see [LICENSE](LICENSE).

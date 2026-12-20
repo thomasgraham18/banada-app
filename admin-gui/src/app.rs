@@ -103,7 +103,7 @@ pub struct App {
     pub usage_names: std::collections::BTreeMap<String, String>,
     /// The install id to open on the Usage page (picked on Health).
     pub usage_focus: Option<String>,
-    /// "Banada admin X is ready" (see `self_update`).
+    /// "Banada Admin X is ready" (see `self_update`).
     pub self_update: crate::self_update::SelfUpdate,
     /// Health's "what's new" box (for the packs about to change).
     pub publish_notes: String,
@@ -478,7 +478,7 @@ pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
                 }
             }
             ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-                kit::mono_label(ui, concat!("Banada admin ", env!("CARGO_PKG_VERSION")), 11.0, MUTED, 0.06);
+                kit::mono_label(ui, concat!("Banada Admin ", env!("CARGO_PKG_VERSION")), 11.0, MUTED, 0.06);
             });
         });
     // The sidebar's edge: a faint cyan line.
@@ -518,7 +518,7 @@ impl App {
                         } else {
                             ""
                         };
-                        (format!("Banada admin {version} is ready (you have {}).{why}", crate::self_update::MINE), Some(exe.clone()))
+                        (format!("Banada Admin {version} is ready (you have {}).{why}", crate::self_update::MINE), Some(exe.clone()))
                     }
                     Found::NoBuild { version } => (
                         format!(

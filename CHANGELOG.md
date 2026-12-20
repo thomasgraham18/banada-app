@@ -7,6 +7,8 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-20
+
 ### Added
 - **Access control**: the admin's Usage page can turn on "approved PCs only". Then the site hands
   the pack list, manifests and pack files only to apps whose install id the owner approved (each
@@ -17,8 +19,16 @@ MINOR for features or breaking changes and PATCH for fixes).
   to run their own Minecraft server: its own name, icon, settings, log, installer
   (`installer/banada-panel.iss`), signed update feed and version (0.1.0). It has nothing of Banada's site,
   keys, accounts or packs. Release it with `scripts/release-panel.ps1`.
+- The code is MIT-licensed (`LICENSE`). `SECURITY.md` says how to report a problem, and the README
+  says what the apps send and to whom.
+- The installers give Windows' installed-apps list a publisher link, a support link (issues) and
+  an updates link.
 
 ### Changed
+- **New names and icons.** The apps call themselves "Banada" and "Banada Admin" (window title,
+  taskbar and the exe's details in Task Manager and Properties), like "Banada Panel". Each has a
+  line-art neon icon in the Line Igloo look: an igloo with a coral door for Banada, the same with
+  an amber key for Banada Admin. `scripts/icons.py` draws them.
 - The app always sends its install id to Banada's own site, since it is what lets the PC in. The
   Settings switch now only asks the site not to log what you fetch (`X-Banada-No-Usage`).
 - `POST /report` needs an install id, and the site takes at most 20 posts an hour from one address.

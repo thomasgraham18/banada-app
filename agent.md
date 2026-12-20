@@ -1,16 +1,15 @@
 # agent.md: read this first
 
 The one orientation file. Read it instead of exploring the repo. `progress.md` has the status
-and roadmap detail, `CHANGELOG.md` the history, and `BANADA_VISION.md` the product vision.
-`PROMPT.MD` is the old milestone-1 brief, kept for history. Instructions live here only:
-`CLAUDE.md` just points here.
+and what's left, `CHANGELOG.md` the history. Instructions live here only: `CLAUDE.md` just
+points here. (The vision doc and the first brief stayed private, in the owner's archive.)
 
-## 1. Vision (detail: `BANADA_VISION.md`)
+## 1. Vision
 Banada is a Windows desktop hub that lets the owner's non-technical friends get things in one
 click. Each kind of thing is an *experience*, which the app shows as a *feature*:
 - **Mods:** install mod packs into games, safely and reversibly.
 - **Downloads:** plain files saved to a folder.
-- **Minecraft:** later, through Prism Launcher.
+- **Minecraft:** a modpack installed into Prism Launcher, with Play from Home.
 
 The owner (Thomas) publishes packs with the admin tool on his home PC. The site is served
 statically through a Cloudflare Tunnel. Banada keeps itself up to date from a signed feed and
@@ -106,9 +105,10 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 **Minecraft server, shared with the standalone app**
 - `mccp-core/` (`mccp_core`, no UI, nothing of Banada): `mcserver.rs` (the server folder: `detect` loader, versions, launch, EULA, `server.properties`; `list_mods` from `fabric.mod.json`, `mods.toml`, `neoforge.mods.toml`, else the file name; `set_mod_enabled` renames `x.jar` <-> `x.jar.disabled` inside `mods/` only, never replaces), `mcprocess.rs` (Java, the process and its console), `modrinth.rs` (updates and search; each app names itself with `set_user_agent`), `mcbackup.rs`, `mcplayers.rs`, `mcstats.rs`, `motd.rs` (`§` codes), `time.rs` (UTC stamps), `error.rs`.
 - `mccp-panel/` (`mccp_panel`): the Server panel (tabs Overview, Console, Mods, Players, Settings, Backups) as `McServerUi` with `tick`/`draw`/`shut_down`. The app keeps its `Settings` and saves them when `take_settings_changed()`; `log::set_logger` routes its log lines; an `ExtraTab` adds one app-specific tab. `theme.rs` maps the admin's names onto `banada-ui`.
-- `banada-panel/` (the `banada-panel` exe, "Banada Panel"): the panel alone in a frameless window, for anyone running their own server. No Banada site, keys, accounts or packs. Settings `%APPDATA%\banada-panel\config.json` (portable: `data\` next to the exe with `portable.txt`; debug builds: `BANADA_PANEL_CONFIG_DIR`), log `logs\banada-panel.log`. Updates (`updates.rs`): `banada_core::update` with `UpdateFeed::for_app("banada-panel", …)`, files `banada-panel-<v>-setup.exe` / `-portable.zip`, key `%USERPROFILE%\.banada\banada-panel-release-key` (public key `banada-panel/release_pubkey.txt`), feed URL built in from `BANADA_PANEL_UPDATE_URL` (none: no update checks). `installer/banada-panel.iss` (its own `AppId`, never to change), `scripts/release-panel.ps1 -Feed -Notes -UpdateUrl`. Icon `assets/icon/banada-panel.ico` / `mccp-256.rgba`.
+- `banada-panel/` (the `banada-panel` exe, "Banada Panel"): the panel alone in a frameless window, for anyone running their own server. No Banada site, keys, accounts or packs. Settings `%APPDATA%\banada-panel\config.json` (portable: `data\` next to the exe with `portable.txt`; debug builds: `BANADA_PANEL_CONFIG_DIR`), log `logs\banada-panel.log`. Updates (`updates.rs`): `banada_core::update` with `UpdateFeed::for_app("banada-panel", …)`, files `banada-panel-<v>-setup.exe` / `-portable.zip`, key `%USERPROFILE%\.banada\banada-panel-release-key` (public key `banada-panel/release_pubkey.txt`), feed URL built in from `BANADA_PANEL_UPDATE_URL` (none: no update checks). `installer/banada-panel.iss` (its own `AppId`, never to change), `scripts/release-panel.ps1 -Feed -Notes -UpdateUrl`. Icon `assets/icon/banada-panel.ico` / `banada-panel-256.rgba`.
 
 **Other**
+- **Names and icons:** the apps call themselves "Banada", "Banada Admin" and "Banada Panel" (window title, taskbar, and the exe's details from each `build.rs`). The exe files stay `banada.exe`, `banada-admin-gui.exe` and `banada-panel.exe`. Icons are neon line drawings in the Line Igloo look, drawn by `scripts/icons.py` (pure Python; `python scripts/icons.py` rewrites `assets/icon/`): Banada a cyan igloo with a coral door, Admin the same with an amber key, Panel a cyan cube with a mint dot.
 - `installer/banada.iss`: Inno Setup, per user. Its `AppId` must never change.
 - `scripts/release.ps1`: builds a release.
 - `example-mock/` → `example-server/`: test data for publishing and serving.
@@ -141,7 +141,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   - Only the public key is committed: `client/release_pubkey.txt`.
   - The test key is `.banada\test-release-key`. It is used with `-ServerUrl` builds; the script refuses the real key for those.
   - The content key is `%USERPROFILE%\.banada\content-key` (or `BANADA_CONTENT_KEY`): it signs `catalog.json` and manifests. Same rules as the release key; its public key is `client/content_pubkey.txt`. Test builds trust `BANADA_TEST_CONTENT_PUBKEY` instead.
-  - Back up both keys off this PC. Losing the release key: installed apps can't be updated. Losing the content key: apps from 0.3.0 refuse every new pack list until an app update ships a new public key.
+  - All keys are backed up off this PC (owner, 2026-12-20). Keep a backup of any new key. Losing the release key: installed apps can't be updated. Losing the content key: apps from 0.3.0 refuse every new pack list until an app update ships a new public key.
   - Rollout order for signing: publish once with the new admin (adds `.sig` files; 0.2.0 apps ignore them), then release 0.3.0.
   - `sign_site` signs only files the admin just wrote; any other file must already verify, else it stops ("changed outside the admin tool"). `banada-admin sign --trust-site-as-it-is` overrides, after checking.
   - The built-in server serves only allowlisted names; a new site file type needs a route in `admin/src/server.rs`.
@@ -192,7 +192,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   - Use Prism if found, else the official installer. The pack is his Prism instance export; the journaled installer puts it in a Banada-owned instance.
   - Ship and manage everything in the export, including `options.txt`, keybinds and video settings.
   - Never ship or touch `saves/`, Distant Horizons data, screenshots, logs or crash reports; also (decided 2026-12-18) backups, JourneyMap/Xaero map and waypoint data, `usercache.json`, `usernamecache.json`, `command_history.txt`. Keybinds, mod configs, resource packs and shaders always ship.
-  - Open question: what to do when a friend edited a shipped setting.
+  - A friend who edited a shipped setting is asked on update, file by file, whether to keep theirs (decided 2026-12-18).
 - **How we work:**
   - Merge into main and push only with his explicit OK, in his own words.
   - A branch per phase or task; one commit per step.
@@ -238,18 +238,6 @@ A commit needs passing tests and clippy, and its message goes in a file (`git co
 - **Admin tunnel light:** it loads `catalog.json`, so a site still on the old `games.json` reads "down" even when the tunnel works.
 
 ## 9. Status
-**Phases done** (details: `progress.md`, `CHANGELOG.md`):
-- 0: baseline.
-- 1: hub.
-- 2: installer and signed app updates.
-- 3: catalog and Downloads.
-- 5: content updates.
-
-The released version is 0.3.0 (phases 1-6 and 4, Minecraft).
-
-**Now: Phase 6, polish, diagnostics, security.** Part 1 (admin GUI redesign) is in main. Part 2 is on
-branch `phase-6-polish`: signed content, created-folder cleanup, Copy diagnostics, admin log,
-Close anyway, skipping empty packs, an immediate tunnel recheck after publishing. Reviewed and
-checked on screen; waiting for the owner's merge.
-
-**Then: Minecraft (Phase 4).** Built on branch `claude/project-thread-ksggy7` (reviewed; merged into main 2026-12-18; on-screen check still to do); see `progress.md`.
+Released: Banada **0.8.2** (2026-12-20) on the owner's site; Banada Panel **0.1.0** (2026-12-20) on
+GitHub. All roadmap phases (0-6, including Minecraft) are done and released; `progress.md` lists
+what is still open and `CHANGELOG.md` `[Unreleased]` what the next release carries.

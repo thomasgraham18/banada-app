@@ -19,6 +19,15 @@ mod theme;
 mod usage_page;
 mod worker;
 
+/// The Banada Admin icon (256 x 256 RGBA) for the window and taskbar.
+fn window_icon() -> eframe::egui::IconData {
+    eframe::egui::IconData {
+        rgba: include_bytes!("../../assets/icon/banada-admin-256.rgba").to_vec(),
+        width: 256,
+        height: 256,
+    }
+}
+
 fn main() -> eframe::Result {
     // `--version`: say which build this is and quit (the update notice asks
     // a newer build this before offering to restart into it).
@@ -31,13 +40,14 @@ fn main() -> eframe::Result {
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([960.0, 600.0])
             // No Windows title bar: the tool draws its own, like the app.
+            .with_title("Banada Admin")
             .with_decorations(false)
             .with_drag_and_drop(true)
-            .with_icon(banada_ui::window_icon()),
+            .with_icon(window_icon()),
         ..Default::default()
     };
     eframe::run_native(
-        concat!("banada admin v", env!("CARGO_PKG_VERSION")),
+        "Banada Admin",
         options,
         Box::new(|cc| Ok(Box::new(app::App::new(cc)))),
     )
