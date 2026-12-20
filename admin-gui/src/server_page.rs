@@ -1,13 +1,13 @@
-//! The Publish page: this PC's server, the public address friends use, and
-//! one button that publishes every change, with a preview of what changes.
+//! Publishing: what is still waiting to go out (with one button for all
+//! of it), the message to friends, this PC's server and the public address.
+//! Drawn at the top of the Health page; there is no separate Publish page.
 
-use banada_admin::{Bump, PackPlan, PackState, PublishOptions};
+use banada_admin::{site_settings::SiteSettings, Bump, PackPlan, PackState, PublishOptions};
 use banada_ui as kit;
-use eframe::egui::{self, Align, Layout, Margin, RichText};
+use eframe::egui::{self, Align, Layout, RichText};
 
 use crate::{
-    app::{chrome, tunnel_text, App, Screen},
-    mods_page::message_line,
+    app::{tunnel_text, App},
     theme::*,
     worker::Tunnel,
 };
@@ -57,6 +57,33 @@ pub fn empty_of(plans: &[PackPlan]) -> Vec<String> {
         .collect()
 }
 
+/// The message-to-friends card: what is being typed, what is saved in
+/// `mock/site.json`, and what the live pack list says.
+#[derive(Debug, Clone, Default)]
+pub struct SiteUi {
+    pub form: SiteSettings,
+    pub saved: SiteSettings,
+    pub live: SiteSettings,
+}
+
+impl SiteUi {
+    fn load(app: &App) -> Self {
+        let Some(ws) = &app.ws else { return Self::default() };
+        let saved = SiteSettings::load(&ws.mock()).unwrap_or_default().cleaned();
+        let live = std::fs::read(ws.site().join("catalog.json"))
+            .ok()
+            .and_then(|b| banada_core::catalog::Catalog::parse(&b).ok())
+            .map(|c| SiteSettings { message: c.message, owner: c.owner }.cleaned())
+            .unwrap_or_default();
+        SiteUi { form: saved.clone(), saved, live }
+    }
+
+    /// Saved, but friends don't have it yet.
+    fn unpublished(&self) -> bool {
+        self.saved != self.live
+    }
+}
+
 pub fn changes(app: &App) -> Vec<Change> {
     changes_of(&app.plans)
 }
@@ -73,8 +100,11 @@ pub fn publish_summary(report: &banada_admin::PublishReport) -> String {
     }
 }
 
-pub fn draw(app: &mut App, ui: &mut egui::Ui) {
-    chrome(ui, app, Screen::Server);
+/// Publishing, the message to friends and this PC's server, as cards at the
+/// top of the Health page. There is no Publish page any more: packs are
+/// published where they are edited (the builder's Publish, Minecraft's
+/// Import and Save), so this only shows when something is still waiting.
+pub fn draw_cards(app: &mut App, ui: &mut egui::Ui) {
     let busy = app.busy.is_some();
     let changes = changes(app);
     let blocked = changes.iter().any(|c| c.problem.is_some());
@@ -91,125 +121,262 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     };
     let mut publish = false;
     let mut toggle = false;
+    let mut save_site = false;
+    if app.site.is_none() {
+        app.site = Some(SiteUi::load(app));
+    }
+    let site_unpublished = app.site.as_ref().is_some_and(SiteUi::unpublished);
+    // Once everything is out, the next publish starts with an empty note.
+    if changes.is_empty() && !busy {
+        app.publish_notes.clear();
+    }
+    // Only when something is waiting (or the site has no pack list yet).
+    let show_changes = !changes.is_empty() || site_unpublished || app.tunnel == Some(Tunnel::NotPublished);
 
-    egui::CentralPanel::default()
-        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 32, right: 32, top: 28, bottom: 16 }))
-        .show(ui, |ui| {
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.set_max_width(ui.available_width().min(900.0));
-                kit::heading(ui, "Publish");
-                ui.label(RichText::new("Share your changes with friends, and see whether they can reach you.").color(DESC));
-                ui.add_space(20.0);
-                message_line(ui, app);
-
-                kit::card(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new("Changes to publish").font(bold(16.0)).color(TEXT));
-                            let line = if changes.is_empty() {
-                                "Nothing new: everything is published.".to_owned()
-                            } else {
-                                let total: u64 = changes.iter().map(|c| c.bytes).sum();
-                                format!("{} · {} in total", plural(changes.len(), "pack"), human_size(total))
-                            };
-                            ui.label(RichText::new(line).color(MUTED));
-                        });
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            // Also offered with no changes: it writes a missing pack list.
-                            let label = if changes.is_empty() { "Publish again" } else { "Publish all changes" };
-                            if primary_button(ui, label, !busy && !blocked) {
-                                publish = true;
-                            }
-                        });
-                    });
-                    for c in &changes {
-                        ui.add_space(10.0);
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(&c.name).font(bold(14.0)).color(TEXT));
-                            ui.label(RichText::new(&c.what).color(ACCENT));
-                            ui.label(RichText::new(human_size(c.bytes)).color(MUTED));
-                        });
-                        if let Some(problem) = &c.problem {
-                            ui.label(RichText::new(format!("Can't publish yet: {problem}")).color(RED));
-                        }
-                    }
-                    if !empty.is_empty() {
-                        ui.add_space(10.0);
-                        ui.label(
-                            RichText::new(format!(
-                                "Left out because they have no files yet: {}.",
-                                empty.join(", ")
-                            ))
-                            .color(AMBER),
-                        );
-                    }
-                    if drafts > 0 {
-                        ui.add_space(10.0);
-                        ui.label(
-                            RichText::new(format!(
-                                "{} not included: open one and press Publish when it's ready.",
-                                plural(drafts, "draft")
-                            ))
-                            .color(MUTED),
-                        );
-                    }
+    if show_changes {
+        kit::card(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("Waiting to be published").font(bold(16.0)).color(TEXT));
+                    let line = if changes.is_empty() {
+                        "Nothing new: everything is published.".to_owned()
+                    } else {
+                        let total: u64 = changes.iter().map(|c| c.bytes).sum();
+                        format!("{} · {} in total", plural(changes.len(), "pack"), human_size(total))
+                    };
+                    ui.label(RichText::new(line).color(MUTED));
                 });
-                ui.add_space(16.0);
-
-                kit::card(ui, |ui| {
-                    ui.label(RichText::new("Your server").font(bold(16.0)).color(TEXT));
-                    ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        let (color, words) = if app.server.is_some() {
-                            (GREEN, format!("Serving on this PC, port {}", app.config.serve_port))
-                        } else if let Some(e) = &app.server_error {
-                            (RED, e.clone())
-                        } else {
-                            (MUTED, "Not serving".to_owned())
-                        };
-                        kit::dot(ui, color, 8.0);
-                        ui.label(RichText::new(words).color(TEXT));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let label = if app.server.is_some() { "Stop" } else { "Start" };
-                            if outline_button(ui, label, true) {
-                                toggle = true;
-                            }
-                        });
-                    });
-                    ui.add_space(10.0);
-                    ui.horizontal(|ui| {
-                        kit::dot(ui, tunnel_color, 8.0);
-                        ui.label(RichText::new(format!("{}: {tunnel_words}", app.config.base_url)).color(TEXT));
-                    });
-                    if !tunnel_help.is_empty() {
-                        ui.label(RichText::new(tunnel_help).color(MUTED));
-                    }
-                    ui.add_space(12.0);
-                    if let Some(dir) = crate::log::dir() {
-                        if link(ui, "Open log folder", ACCENT, true) {
-                            let _ = std::fs::create_dir_all(&dir);
-                            let _ = std::process::Command::new("explorer.exe").arg(&dir).spawn();
-                        }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    // Also offered with no changes: it writes a missing pack list.
+                    let label = match (changes.is_empty(), site_unpublished) {
+                        (false, _) => "Publish all changes",
+                        (true, true) => "Publish message",
+                        (true, false) => "Publish again",
+                    };
+                    if primary_button(ui, label, !busy && !blocked) {
+                        publish = true;
                     }
                 });
             });
+            for c in &changes {
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(&c.name).font(bold(14.0)).color(TEXT));
+                    ui.label(RichText::new(&c.what).color(ACCENT));
+                    ui.label(RichText::new(human_size(c.bytes)).color(MUTED));
+                });
+                if let Some(problem) = &c.problem {
+                    ui.label(RichText::new(format!("Can't publish yet: {problem}")).color(RED));
+                }
+            }
+            if !changes.is_empty() {
+                ui.add_space(14.0);
+                field_label(ui, "What's new (optional): friends see this with the update");
+                ui.add_enabled(
+                    !busy,
+                    egui::TextEdit::multiline(&mut app.publish_notes)
+                        .desired_rows(2)
+                        .desired_width(f32::INFINITY)
+                        .hint_text(RichText::new("e.g. Added Create, fixed the crash at spawn").color(MUTED))
+                        .margin(egui::Margin::symmetric(14, 11)),
+                );
+            }
+            if !empty.is_empty() {
+                ui.add_space(10.0);
+                ui.label(
+                    RichText::new(format!(
+                        "Left out because they have no files yet: {}.",
+                        empty.join(", ")
+                    ))
+                    .color(AMBER),
+                );
+            }
+            if drafts > 0 {
+                ui.add_space(10.0);
+                ui.label(
+                    RichText::new(format!(
+                        "{} not included: open one and press Publish when it's ready.",
+                        plural(drafts, "draft")
+                    ))
+                    .color(MUTED),
+                );
+            }
         });
+        ui.add_space(16.0);
+    }
+
+    if let Some(site) = app.site.as_mut() {
+        kit::card(ui, |ui| {
+            ui.label(RichText::new("Message to friends").font(bold(16.0)).color(TEXT));
+            ui.label(
+                RichText::new("Shown on everyone's Home, e.g. \"Server restarts Friday 8pm\". Leave empty for none.")
+                    .color(MUTED),
+            );
+            ui.add_space(8.0);
+            let mut message = site.form.message.clone().unwrap_or_default();
+            ui.add_enabled(
+                !busy,
+                egui::TextEdit::multiline(&mut message)
+                    .desired_rows(2)
+                    .desired_width(f32::INFINITY)
+                    .margin(egui::Margin::symmetric(14, 11)),
+            );
+            site.form.message = Some(message);
+            ui.add_space(8.0);
+            field_label(ui, "Your first name (the app says \"Tell Thomas\" and \"Send to Thomas\")");
+            let mut owner = site.form.owner.clone().unwrap_or_default();
+            text_field_hint(ui, &mut owner, !busy, "Thomas");
+            site.form.owner = Some(owner);
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                let edited = site.form.cleaned() != site.saved;
+                // Saving sends it out too: no separate publish step.
+                let unsent = site.unpublished();
+                let label = if edited || !unsent { "Save and send" } else { "Send" };
+                if primary_button(ui, label, !busy && (edited || unsent)) {
+                    save_site = true;
+                }
+                let note = if edited {
+                    "Not sent yet."
+                } else if unsent {
+                    "Saved, but friends don't have it yet."
+                } else {
+                    "Friends have this."
+                };
+                ui.label(RichText::new(note).color(MUTED));
+            });
+        });
+        ui.add_space(16.0);
+    }
+
+    kit::card(ui, |ui| {
+        ui.label(RichText::new("Your server").font(bold(16.0)).color(TEXT));
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let (color, words) = if app.server.is_some() {
+                (GREEN, format!("Serving on this PC, port {}", app.config.serve_port))
+            } else if app.server_elsewhere {
+                (GREEN, format!("Served by the background server, port {}", app.config.serve_port))
+            } else if let Some(e) = &app.server_error {
+                (RED, e.clone())
+            } else {
+                (MUTED, "Not serving".to_owned())
+            };
+            kit::dot(ui, color, 8.0);
+            ui.label(RichText::new(words).color(TEXT));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                // Nothing to start or stop here when the background server does it.
+                if app.server.is_some() || !app.server_elsewhere {
+                    let label = if app.server.is_some() { "Stop" } else { "Start" };
+                    if outline_button(ui, label, true) {
+                        toggle = true;
+                    }
+                }
+            });
+        });
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            kit::dot(ui, tunnel_color, 8.0);
+            ui.label(RichText::new(format!("{}: {tunnel_words}", app.config.base_url)).color(TEXT));
+        });
+        if !tunnel_help.is_empty() {
+            ui.label(RichText::new(tunnel_help).color(MUTED));
+        }
+        ui.add_space(12.0);
+        if let Some(dir) = crate::log::dir() {
+            if link(ui, "Open log folder", ACCENT, true) {
+                let _ = std::fs::create_dir_all(&dir);
+                let _ = std::process::Command::new("explorer.exe").arg(&dir).spawn();
+            }
+        }
+    });
 
     if toggle {
         app.toggle_server();
     }
+    if save_site {
+        if let (Some(site), Some(ws)) = (app.site.as_mut(), &app.ws) {
+            match site.form.save(&ws.mock()) {
+                Ok(()) => {
+                    site.saved = site.form.cleaned();
+                    publish_message(app);
+                }
+                Err(e) => app.status = Some((format!("Couldn't save the message: {e}"), true)),
+            }
+        }
+    }
     if publish {
-        publish_all(app);
+        let notes = Some(app.publish_notes.clone()).filter(|n| !n.trim().is_empty());
+        publish_all(app, notes);
     }
 }
 
-/// Publish every pack that isn't a draft.
-fn publish_all(app: &mut App) {
+/// Publish one pack right away (inside a job), for the pages that publish
+/// as they save. Returns the line for the status bar.
+pub fn publish_one(ctx: &crate::worker::Ctx, id: &str, notes: Option<String>) -> Result<String, banada_admin::AdminError> {
+    // Without the key, or on a site someone else changed, nothing is published.
+    ctx.sign(&[])?;
+    ctx.progress("publishing…");
+    let report = banada_admin::publish_with(
+        &PublishOptions {
+            notes,
+            mock: ctx.ws.mock(),
+            site: ctx.ws.site(),
+            base_url: ctx.base_url.clone(),
+            bump: Bump::Patch,
+            only: Some(vec![id.to_owned()]),
+        },
+        &ctx.cache,
+        &|event| match event {
+            banada_admin::Event::Hashing { file, .. } => ctx.progress(format!("Checking {file}")),
+            banada_admin::Event::BlobAdded { file, .. } => ctx.progress(format!("Copying {file}")),
+            banada_admin::Event::Pack { .. } => {}
+        },
+    )?;
+    ctx.sign(&report.written)?;
+    ctx.recheck_tunnel();
+    Ok(publish_summary(&report))
+}
+
+/// Publish only the pack list (message, owner name, game names), leaving
+/// every pack exactly as it is on the site (`only` with no ids).
+pub fn publish_list(ctx: &crate::worker::Ctx) -> Result<(), banada_admin::AdminError> {
+    ctx.sign(&[])?;
+    let report = banada_admin::publish_with(
+        &PublishOptions {
+            notes: None,
+            mock: ctx.ws.mock(),
+            site: ctx.ws.site(),
+            base_url: ctx.base_url.clone(),
+            bump: Bump::Patch,
+            only: Some(Vec::new()),
+        },
+        &ctx.cache,
+        &|_| {},
+    )?;
+    ctx.sign(&report.written)?;
+    ctx.recheck_tunnel();
+    Ok(())
+}
+
+fn publish_message(app: &mut App) {
+    app.job("sending the message", |ctx| {
+        let sent = publish_list(ctx);
+        ctx.reload()?;
+        sent?;
+        Ok("Sent: friends see the message next time Banada checks.".to_owned())
+    });
+}
+
+/// Publish every pack that isn't a draft. `notes` go with the packs that get
+/// a new version.
+fn publish_all(app: &mut App, notes: Option<String>) {
     app.job("publishing", |ctx| {
         // Without the key, or on a site someone else changed, nothing is published.
         ctx.sign(&[])?;
         let report = banada_admin::publish_with(
             &PublishOptions {
+                notes,
                 mock: ctx.ws.mock(),
                 site: ctx.ws.site(),
                 base_url: ctx.base_url.clone(),
@@ -263,6 +430,7 @@ mod tests {
 
         banada_admin::publish(
             &PublishOptions {
+                notes: None,
                 mock: mock.clone(),
                 site: site.clone(),
                 base_url: "http://x".into(),

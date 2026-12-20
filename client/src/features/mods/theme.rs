@@ -4,7 +4,6 @@
 use banada_ui as kit;
 use eframe::egui::{Color32, FontId};
 
-pub(super) const SURFACE: Color32 = kit::SURFACE;
 pub(super) const LINE: Color32 = kit::LINE;
 pub(super) const ROW_LINE: Color32 = kit::LINE_SOFT;
 pub(super) const SEL_BG: Color32 = kit::SELECTED_BG;

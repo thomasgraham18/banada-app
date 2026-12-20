@@ -13,7 +13,96 @@ use crate::{
     },
 };
 
-pub fn show(ui: &mut egui::Ui, cx: &mut Cx, updates: &mut Updates, content: &mut ContentChecks) {
+/// "Send to Thomas": the player's note, and the send in progress or its result.
+#[derive(Default)]
+pub struct ReportForm {
+    note: String,
+    sending: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
+    /// How the last send went (text, is a problem).
+    result: Option<(String, bool)>,
+}
+
+/// Send the diagnostics with a note to the owner, so friends don't have to
+/// copy and paste (or photograph) anything.
+fn report_card(ui: &mut egui::Ui, form: &mut ReportForm, updates: &Updates, content: &ContentChecks) {
+    if let Some(rx) = &form.sending {
+        if let Ok(result) = rx.try_recv() {
+            form.sending = None;
+            form.result = Some(match result {
+                Ok(()) => ("Sent. Thanks!".to_owned(), false),
+                Err(why) => (why, true),
+            });
+            if form.result.as_ref().is_some_and(|r| !r.1) {
+                form.note.clear();
+            }
+        } else {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+        }
+    }
+    let owner = content.owner().unwrap_or("the person who runs the server");
+    kit::card(ui, |ui| {
+        ui.label(RichText::new("Something wrong?").font(text_strong(15.0)).color(kit::TEXT));
+        ui.add_space(space::S);
+        ui.label(
+            RichText::new(format!(
+                "Send {owner} what went wrong. Banada adds its diagnostics (versions, folders, recent errors; \
+                 paths to your own files are left out)."
+            ))
+            .color(kit::TEXT_BODY),
+        );
+        ui.add_space(space::S);
+        let sending = form.sending.is_some();
+        ui.add_enabled(
+            !sending,
+            egui::TextEdit::multiline(&mut form.note)
+                .desired_rows(2)
+                .desired_width(f32::INFINITY)
+                .char_limit(500)
+                .hint_text(RichText::new("What happened? (optional)").color(kit::MUTED)),
+        );
+        ui.add_space(space::S);
+        ui.horizontal_wrapped(|ui| {
+            let label = match content.owner() {
+                Some(name) => format!("Send to {name}"),
+                None => "Send report".to_owned(),
+            };
+            if kit::secondary_button(ui, &label, !sending) {
+                form.result = None;
+                form.sending = Some(crate::services::report::send_report(diagnostics_text(updates, content), form.note.clone()));
+            }
+            if sending {
+                ui.spinner();
+            } else if let Some((text, problem)) = &form.result {
+                ui.label(RichText::new(text).color(if *problem { kit::ERROR } else { kit::OK }));
+            }
+        });
+    });
+}
+
+/// What Banada tells its own site, and the switch to stop it.
+fn usage_card(ui: &mut egui::Ui, cx: &mut Cx) {
+    kit::card(ui, |ui| {
+        ui.label(RichText::new("Who uses Banada").font(text_strong(15.0)).color(kit::TEXT));
+        ui.add_space(space::S);
+        ui.label(
+            RichText::new(
+                "To see which friends use Banada and what they download, the app sends a random ID and its \
+                 version to Banada's own site with each request, and says whether each install or update \
+                 worked. The ID is made on this PC and says nothing about you. Like any website, the site \
+                 also notes the internet address each request comes from.",
+            )
+            .color(kit::TEXT_BODY),
+        );
+        ui.add_space(space::S);
+        let mut send = !cx.settings.get().skip_usage_id;
+        if ui.checkbox(&mut send, "Send my ID").changed() {
+            cx.settings.update(|s| s.skip_usage_id = !send);
+            crate::services::apply_usage_setting(cx.settings);
+        }
+    });
+}
+
+pub fn show(ui: &mut egui::Ui, cx: &mut Cx, updates: &mut Updates, content: &mut ContentChecks, report: &mut ReportForm) {
     egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
         kit::page_scroll(ui, |ui| {
             kit::page_header(ui, "Settings", Some("How Banada starts, updates and where it keeps things."), |_| ());
@@ -21,10 +110,13 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx, updates: &mut Updates, content: &mut
             kit::card(ui, |ui| {
                 ui.label(RichText::new("When Banada opens").font(text_strong(15.0)).color(kit::TEXT));
                 ui.add_space(space::S);
-                let mut start = cx.settings.get().start_page;
-                ui.radio_value(&mut start, StartPage::Home, "Show Home");
-                ui.radio_value(&mut start, StartPage::LastUsed, "Go back to the page I had open");
-                if start != cx.settings.get().start_page {
+                // The Line Igloo two-sided switch, not egui's round radio buttons.
+                let chosen = match cx.settings.get().start_page {
+                    StartPage::Home => 0,
+                    StartPage::LastUsed => 1,
+                };
+                if let Some(side) = kit::segmented(ui, ["Show Home", "The page I had open"], chosen, [kit::CYAN, kit::CYAN], true) {
+                    let start = if side == 0 { StartPage::Home } else { StartPage::LastUsed };
                     cx.settings.update(|s| s.start_page = start);
                 }
             });
@@ -34,6 +126,12 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx, updates: &mut Updates, content: &mut
             ui.add_space(space::M);
 
             content_card(ui, cx, content);
+            ui.add_space(space::M);
+
+            report_card(ui, report, updates, content);
+            ui.add_space(space::M);
+
+            usage_card(ui, cx);
             ui.add_space(space::M);
 
             kit::card(ui, |ui| {
@@ -82,7 +180,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx, updates: &mut Updates, content: &mut
                     }
                     let copied_at: Option<f64> = ui.ctx().data(|d| d.get_temp(id));
                     if copied_at.is_some_and(|t| ui.input(|i| i.time) - t < 4.0) {
-                        ui.label(RichText::new("Copied. Paste it to the person who runs the server.").color(kit::OK));
+                        let to = content.owner().unwrap_or("the person who runs the server");
+                        ui.label(RichText::new(format!("Copied. Paste it to {to}.")).color(kit::OK));
                         ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
                     }
                 });

@@ -30,6 +30,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     error::{Error, Result},
+    identity::ClientId,
     manifest::Sha256,
 };
 
@@ -67,14 +68,28 @@ pub struct Release {
     pub portable: ReleaseFile,
 }
 
-/// The file name every release uses for its installer.
+/// The app whose releases a feed holds, as its file names start: Banada's
+/// own. The standalone server app uses the same feed format under `banada-panel`.
+pub const BANADA: &str = "banada";
+
+/// The file name every Banada release uses for its installer.
 pub fn installer_name(version: &str) -> String {
-    format!("banada-{version}-setup.exe")
+    installer_name_for(BANADA, version)
 }
 
-/// The file name every release uses for its portable zip.
+/// The file name every Banada release uses for its portable zip.
 pub fn portable_name(version: &str) -> String {
-    format!("banada-{version}-portable.zip")
+    portable_name_for(BANADA, version)
+}
+
+/// `<app>-<version>-setup.exe`.
+pub fn installer_name_for(app: &str, version: &str) -> String {
+    format!("{app}-{version}-setup.exe")
+}
+
+/// `<app>-<version>-portable.zip`.
+pub fn portable_name_for(app: &str, version: &str) -> String {
+    format!("{app}-{version}-portable.zip")
 }
 
 /// A semantic version as we accept it: no build metadata (`+...`), and only
@@ -122,6 +137,12 @@ impl Release {
     /// Check `sig` (the contents of `latest.json.sig`) against `key` over the
     /// exact `json` bytes, and only then parse and validate them.
     pub fn verify(json: &[u8], sig: &[u8], key: &VerifyingKey) -> Result<Release> {
+        Self::verify_for(BANADA, json, sig, key)
+    }
+
+    /// [`Release::verify`] for another app's feed: its files must be named
+    /// after `app` (see [`installer_name_for`]).
+    pub fn verify_for(app: &str, json: &[u8], sig: &[u8], key: &VerifyingKey) -> Result<Release> {
         let sig_text = std::str::from_utf8(sig)
             .map_err(|_| Error::UpdateRejected("the signature file isn't text".into()))?;
         let sig_bytes: [u8; 64] = hex_bytes(sig_text.trim())
@@ -155,8 +176,8 @@ impl Release {
             }
             Ok(())
         };
-        check(&release.installer, installer_name(&release.version))?;
-        check(&release.portable, portable_name(&release.version))?;
+        check(&release.installer, installer_name_for(app, &release.version))?;
+        check(&release.portable, portable_name_for(app, &release.version))?;
         Ok(release)
     }
 }
@@ -167,15 +188,41 @@ pub struct UpdateFeed {
     base_url: String,
     key: VerifyingKey,
     client: reqwest::blocking::Client,
+    /// Whose releases (file names); [`BANADA`] unless [`UpdateFeed::for_app`].
+    app: String,
 }
 
 impl UpdateFeed {
     pub fn new(base_url: &str, key: VerifyingKey) -> Result<Self> {
+        Self::build(base_url, key, None)
+    }
+
+    /// Like `new`, and sends `id`'s headers (see `identity`). Only use this
+    /// for the owner's own site, never for a third party such as GitHub.
+    pub fn identified(base_url: &str, key: VerifyingKey, id: &ClientId) -> Result<Self> {
+        Self::build(base_url, key, Some(id))
+    }
+
+    /// The feed of another app built on this crate: its files are named
+    /// `<app>-<version>-…` and it introduces itself as `app`. No install id is sent.
+    pub fn for_app(app: &str, base_url: &str, key: VerifyingKey) -> Result<Self> {
+        Self::build_named(app, base_url, key, None)
+    }
+
+    fn build(base_url: &str, key: VerifyingKey, id: Option<&ClientId>) -> Result<Self> {
+        Self::build_named(BANADA, base_url, key, id)
+    }
+
+    fn build_named(app: &str, base_url: &str, key: VerifyingKey, id: Option<&ClientId>) -> Result<Self> {
         // reqwest follows up to 10 redirects by default; GitHub's release
         // download URLs need that. The signature makes the final host moot.
-        let client = reqwest::blocking::Client::builder()
+        let mut builder = reqwest::blocking::Client::builder()
             .connect_timeout(Duration::from_secs(10))
-            .user_agent(concat!("banada/", env!("CARGO_PKG_VERSION")))
+            .user_agent(format!("{app}/{}", env!("CARGO_PKG_VERSION")));
+        if let Some(id) = id {
+            builder = builder.default_headers(id.headers());
+        }
+        let client = builder
             .build()
             .map_err(|e| Error::Network {
                 url: base_url.to_owned(),
@@ -185,6 +232,7 @@ impl UpdateFeed {
             base_url: base_url.trim_end_matches('/').to_owned(),
             key,
             client,
+            app: app.to_owned(),
         })
     }
 
@@ -226,7 +274,7 @@ impl UpdateFeed {
     pub fn latest(&self) -> Result<Release> {
         let json = self.get_small("latest.json")?;
         let sig = self.get_small("latest.json.sig")?;
-        Release::verify(&json, &sig, &self.key)
+        Release::verify_for(&self.app, &json, &sig, &self.key)
     }
 
     /// Download `file` into `dir`, checking size and SHA-256 as it arrives.

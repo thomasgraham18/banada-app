@@ -48,6 +48,10 @@ pub struct PublishOptions {
     /// be built into a test site); every other pack already on the site is kept
     /// exactly as published, and other packs not yet on the site are left out.
     pub only: Option<Vec<String>>,
+    /// "What's new" for every pack that gets a new version in this publish,
+    /// shown to friends with the update. Packs that don't change keep the
+    /// note they had.
+    pub notes: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -207,6 +211,7 @@ fn catalog_entry(base: &str, pack: &ScannedPack, manifest: &Manifest) -> Catalog
         // From the mock, so a renamed game shows its new name.
         game_id: mods.then(|| pack.game_id.clone()),
         game_name: mods.then(|| pack.game_name.clone()),
+        notes: None,
     }
 }
 
@@ -332,6 +337,18 @@ pub fn publish_with(opts: &PublishOptions, cache: &HashCache, on_event: &dyn Fn(
         }
     }
 
+    // What's new: a pack that gets a new version now takes this publish's
+    // note; one that doesn't change keeps the note it was published with.
+    let old_catalog = fs::read(opts.site.join("catalog.json")).ok().and_then(|b| Catalog::parse(&b).ok());
+    let old_notes = |id: &str, version: &str| {
+        old_catalog
+            .as_ref()
+            .and_then(|c| c.entries.iter().find(|e| e.id == id && e.version == version))
+            .and_then(|e| e.notes.clone())
+    };
+    let new_notes = crate::site_settings::clean_text(opts.notes.as_deref());
+    let site_settings = crate::site_settings::SiteSettings::load(&opts.mock)?.cleaned();
+
     // 2. Manifests, only where something changed.
     let mut entries = Vec::new();
     for pack in &packs {
@@ -346,7 +363,9 @@ pub fn publish_with(opts: &PublishOptions, cache: &HashCache, on_event: &dyn Fn(
                         files: old.files.len(),
                         bytes: old.total_size(),
                     });
-                    entries.push(catalog_entry(base, pack, &old));
+                    let mut entry = catalog_entry(base, pack, &old);
+                    entry.notes = old_notes(&old.id, &old.version);
+                    entries.push(entry);
                 }
                 None => report.skipped.push(pack.id.clone()),
             }
@@ -371,13 +390,18 @@ pub fn publish_with(opts: &PublishOptions, cache: &HashCache, on_event: &dyn Fn(
             write_atomic(&path, &bytes)?;
             report.written.push(path);
         }
+        let mut entry = catalog_entry(base, pack, &manifest);
+        entry.notes = match status {
+            PackStatus::Unchanged { .. } => old_notes(&manifest.id, &manifest.version),
+            _ => new_notes.clone(),
+        };
         report.packs.push(PackReport {
             id: pack.id.clone(),
             status,
             files: pack.files.len(),
             bytes: pack.files.iter().map(|f| f.entry.size).sum(),
         });
-        entries.push(catalog_entry(base, pack, &manifest));
+        entries.push(entry);
     }
 
     // An empty catalog would hide every pack from every friend; never write one.
@@ -394,6 +418,8 @@ pub fn publish_with(opts: &PublishOptions, cache: &HashCache, on_event: &dyn Fn(
     let catalog = Catalog {
         schema_version: CATALOG_SCHEMA_VERSION,
         entries,
+        message: site_settings.message,
+        owner: site_settings.owner,
     };
     let bytes = to_json(&catalog);
     let path = opts.site.join("catalog.json");
@@ -762,6 +788,7 @@ mod tests {
 
     fn opts(dir: &Dir, mock: &Path) -> PublishOptions {
         PublishOptions {
+            notes: None,
             mock: mock.to_owned(),
             site: dir.path().join("site"),
             base_url: "http://localhost:8000/".into(),
@@ -988,6 +1015,39 @@ mod tests {
 
     fn catalog_of(site: &Path) -> Catalog {
         Catalog::parse(&fs::read(site.join("catalog.json")).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn notes_go_with_new_versions_and_the_message_with_the_catalog() {
+        let dir = Dir::new("notes");
+        let m = mock(&dir);
+        let mut o = opts(&dir, &m);
+        o.notes = Some("  First go  ".into());
+        crate::site_settings::SiteSettings { message: Some("Friday 8pm".into()), owner: Some("Thomas".into()) }
+            .save(&m)
+            .unwrap();
+        publish(&o, &quiet).unwrap();
+        let c = catalog_of(&o.site);
+        assert!(c.entries.iter().all(|e| e.notes.as_deref() == Some("First go")));
+        assert_eq!((c.message(), c.owner.as_deref()), (Some("Friday 8pm"), Some("Thomas")));
+
+        // Only beta changes: it takes the new note, alpha keeps its own.
+        write(&m.join("test-game/beta/GAME/mods/b.txt"), "changed");
+        o.notes = Some("Fixed beta".into());
+        publish(&o, &quiet).unwrap();
+        let c = catalog_of(&o.site);
+        let note = |id: &str| c.entries.iter().find(|e| e.id == id).unwrap().notes.clone();
+        assert_eq!((note("alpha").as_deref(), note("beta").as_deref()), (Some("First go"), Some("Fixed beta")));
+
+        // A new version without a note has none; the message can be cleared.
+        write(&m.join("test-game/beta/GAME/mods/b.txt"), "changed again");
+        o.notes = None;
+        crate::site_settings::SiteSettings::default().save(&m).unwrap();
+        let report = publish(&o, &quiet).unwrap();
+        assert!(report.catalog_changed);
+        let c = catalog_of(&o.site);
+        assert_eq!(c.entries.iter().find(|e| e.id == "beta").unwrap().notes, None);
+        assert_eq!(c.message(), None);
     }
 
     #[test]

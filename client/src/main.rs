@@ -25,7 +25,8 @@ fn main() -> eframe::Result {
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([960.0, 600.0])
             // No Windows title bar: the app draws its own (`banada_ui::window`).
-            .with_decorations(false),
+            .with_decorations(false)
+            .with_icon(banada_ui::window_icon()),
         ..Default::default()
     };
     // Downloads from an earlier update are no longer needed. Done before any

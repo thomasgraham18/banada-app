@@ -7,6 +7,190 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- **Banada Panel** (`banada-panel`), the Server page as a standalone Windows app anyone can download
+  to run their own Minecraft server: its own name, icon, settings, log, installer
+  (`installer/banada-panel.iss`), signed update feed and version (0.1.0). It has nothing of Banada's site,
+  keys, accounts or packs. Release it with `scripts/release-panel.ps1`.
+
+### Changed
+- The Server page's code moved into shared crates, `mccp-core` (the server folder and process,
+  mods, Modrinth, backups, players, stats) and `mccp-panel` (the page), so a fix lands in both the
+  admin tool and Banada Panel. The admin keeps its settings (same `mc_*` keys) and its own
+  Pack sync tab.
+- `banada-admin release` takes `--app` (default `banada`) to publish another app's feed.
+
+## [0.8.2] - 2026-12-20
+
+### Fixed
+- The admin's update check gives an admin build 5 s to answer `--version`, then stops it (builds
+  before 0.8.1 open a window instead of answering).
+- `install-server.ps1` starts the server again, up to 5 times, if it doesn't answer after the swap.
+
+## [0.8.1] - 2026-12-20
+
+### Added
+- **Admin update notice.** After a release, the admin tool sees the site's new version (what
+  the background server serves) and, when the matching admin build is on this PC
+  (`target\release`, or `target\admin-gui\<version>\`), shows "Banada admin X is ready" with
+  "Restart to update". It waits while the Minecraft server runs inside the tool or a job is busy.
+  `banada-admin-gui.exe --version` prints the build's version.
+
+### Changed
+- The admin tool has the app's frameless window: its own title bar with minimize, maximize and
+  close, resizable from the edges.
+
+### Fixed
+- `install-server.ps1` puts the new server in as a fresh file, stops any old server holding the
+  port, and only reports success when the server's log shows the new version starting.
+
+## [0.8.0] - 2026-12-20
+
+### Added
+- **Server name maker.** The admin Server page's Settings tab builds the server-list message
+  from pieces, each with one of Minecraft's 16 colours and bold, italic, underline,
+  strikethrough or scrambled, with a preview like the game's server list and the raw `§` code.
+  (A colour code turns the formats before it off, as in the game.) Overview shows the preview.
+- **Friend profiles.** The site server now logs where each request came from (Cloudflare's
+  `CF-Connecting-IP` and `CF-IPCountry`). Each install on the Usage page is a profile: its full
+  ID (with Copy), every address it used, what it did, and its visits (runs of requests with what
+  happened in each). A name on Health opens that profile. Settings tells friends the site notes
+  the address, like any website.
+
+### Changed
+- **No Publish page.** Changes go out where they are made: Minecraft's import is "Import and
+  publish" (with a what's-new note), saving a Minecraft pack's details or a game's name
+  publishes too, and the message to friends is "Save and send". Anything still waiting (a
+  publish that failed, a hand edit) shows on Health with "Publish all changes", and Health's
+  nav dot lights up. Health also holds the ON AIR sign and this PC's server.
+- Players tab: the operator, whitelist and ban lists follow the server's files by themselves
+  (every 2 s, and quickly just after a command), so a deop shows without leaving the tab.
+- Client: cards have more space between lines; Minecraft's Prism card goes away once Prism is
+  found (a small line at the bottom still offers "Use another copy"); Downloads' "Save to" is
+  one quiet line instead of a card; Settings uses the Line Igloo switch instead of radio buttons.
+
+## [0.7.0] - 2026-12-20
+
+### Added
+- **Admin Health page.** One page for what can really hurt: both signing keys present and the
+  ones built into Banada, when they were last backed up ("I backed them up today", asks again
+  after 90 days; the nav shows a dot until then), the background server's version against the
+  admin tool's, the tunnel, a full site check on request, each friend's app version (behind
+  ones in amber), and a Release button that runs `scripts\release.ps1` in its own window with
+  the notes typed there.
+- **"Send to Thomas".** Settings has a "Something wrong?" card: the friend types what happened
+  and presses "Send to <owner>"; Banada posts its diagnostics (already redacted) and the note to
+  the owner's site. Reports show on the admin Usage page, newest first, with a Copy button.
+- **Install outcomes.** After each install, update, removal or download the app posts one line
+  saying which pack and version, and whether it worked (with the plain-English reason if not),
+  only while "Send my ID" is on. The admin Usage page lists them per friend in green or red.
+- The site server takes exactly two small `POST`s for this, `/event` (2 KB) and `/report`
+  (32 KB), only with an inbox folder (`ServerOptions::with_inbox`: the usage folder, never
+  served), at most 300 an hour in all, with every field checked; monthly files stop at 10 MB.
+- **Home is a Play screen.** Each installed Minecraft pack gets a row with a Play button
+  (coral for the first one) that starts Prism on it, or "Update and play", which updates the
+  pack and starts the game once the update is in. Steam games with an installed mod pack get
+  a Play row too (Steam starts the game). The igloo shrinks when there is something to play.
+- **A first-run guide on Home**, while nothing is installed yet: get Prism Launcher, install a
+  pack, then sign in and play, with a plain note that Prism asks for the Microsoft account the
+  first time. Steps already done are marked.
+- **Admin: a Server page for the Minecraft server friends join.** Pick the server's folder
+  (remembered) and it shows which server runs there (Fabric, Forge, NeoForge, Paper or vanilla,
+  with the loader and Minecraft versions), how it starts, whether the EULA was accepted and the
+  main `server.properties` settings. It lists the mods in `mods/` by their real names and
+  versions, flags mods made for another loader, and turns mods off and on (`.jar.disabled`;
+  nothing is deleted).
+- **Admin Server page runs the server.** Start, Stop (the server's own `stop`, so the world is
+  saved), Restart and Kill (after a warning), a status tag and uptime, the live console with a
+  filter, a command box with Up/Down history, the Java to use (found on this PC, or picked) with a
+  warning when it's too old for the Minecraft version, memory settings, and accepting the EULA.
+  Forge and NeoForge start from their args files, so the memory settings apply. Closing the admin
+  tool stops the server properly.
+- **Server settings.** A Settings tab edits `server.properties` as a form (message, players, game
+  mode, difficulty, world, whitelist, port, view distance and more), with every other key under
+  "Other settings". Saving changes only the lines that changed and keeps the old file beside it.
+- **Mods from Modrinth.** Check for updates finds newer versions of the server's mods for its
+  loader and Minecraft version; Update (or Update all) swaps them in, keeping the old jars in
+  `mods\.removed\<time>`. A search adds new server-side mods and names what else they need.
+  Downloads come only from Modrinth's CDN and are checked against its SHA-512.
+- **World backups and crashes.** A Backups tab zips the world (also while the server runs: it
+  pauses saving and flushes first) into `banada-backups`, lists the backups and restores one,
+  moving the current world aside rather than deleting it. When the server crashes, Overview shows
+  the crash report's cause with a link to the file, and it can start the server again by itself
+  (at most 3 times in 10 minutes).
+- **Pack sync.** The Server page compares the server's mods with a Minecraft pack from the
+  workspace: missing on the server, turned off there, different versions, only on the server,
+  and a different Minecraft or loader version. Buttons copy the pack's jars in, use the pack's
+  version, or turn mods on or off. Mods only for players' games (Fabric `environment: client`)
+  are left off the server. The pack itself is only read.
+- **Players, performance and a daily restart.** A Players tab shows who is online (followed
+  from the console) with Kick and Make operator, adds people to the whitelist, operators or bans
+  by name, and lists the whitelist, operators and bans with a remove button for each. Overview
+  shows the server's CPU and memory over the last few minutes and checks TPS. The server can
+  restart itself every day at a set time, warning players 5 and 1 minutes before and optionally
+  backing up the world first.
+
+### Changed
+- The Mods card on Home no longer has its own "Check for updates" button; Home's "Check now"
+  covers it.
+- **What's new notes and a message from the owner.** The admin Publish page has a "What's
+  new" box: the note goes into the signed pack list with every pack that gets a new version in
+  that publish (packs that don't change keep theirs). Friends see it on Home's update row and
+  on the Minecraft page. A "Message to friends" card (saved in `mock/site.json`, sent with the
+  next publish) puts a message on everyone's Home, with the owner's first name ("A message
+  from Thomas"). Both are optional catalog fields (`notes`, `message`, `owner`), so older apps
+  ignore them.
+- **Works while the server is off.** Banada saves every verified pack list and file list (with
+  its signature) in the data folder (`saved\`). When the site can't be reached, the Mods,
+  Minecraft and Downloads lists show the saved copies, checked against the content key again,
+  so installed packs can still be launched and removed. Installs and updates always use the
+  live site. The status line says "Server offline · … Installed packs still work.", and the
+  sidebar says "Up to date" instead of "Signed by server".
+
+### Fixed
+- Minecraft packs no longer ship the owner's memory setting (`MaxMemAlloc`, `MinMemAlloc`,
+  `OverrideMemory`, `PermGen` in `instance.cfg`), so a friend's Prism uses its own. A pack
+  imported earlier gets a warning on the Publish page until its export is imported again.
+- Error messages say "Banada" instead of "the installer" and "the mod server", and no longer
+  advise running anything as administrator.
+- The install page shows the pack's and game's names instead of their ids.
+- The Usage page no longer shows a "fetched N times" count per pack (it counted app opens,
+  not installs); it shows when the pack was last looked at. Times read "3 h ago" instead of UTC.
+
+## [0.6.0] - 2026-12-20
+
+### Changed
+- **New look: "Line Igloo".** Banada and the admin tool now look like an igloo lit by neon on
+  an arctic night: thin glowing outlines on a dark navy ground, page titles in a neon script
+  (Yellowtail), labels and buttons in DM Mono capitals, body text in DM Sans. Home shows a neon
+  igloo drawing over the greeting. The sidebar is numbered and shows whether the pack list was
+  signed and when it was last checked. Only the one main action of a screen is coral.
+- The Minecraft "settings you changed" step has a KEEP MINE / REPLACE switch per file and
+  a reminder that worlds, maps and backups are never touched.
+- The admin tool's Publish page shows an ON AIR sign while the site is being served.
+- Inter and JetBrains Mono are no longer bundled.
+
+## [0.5.0] - 2026-12-20
+
+### Added
+- **An app icon.** Banada and the admin tool have their own icon in the taskbar, Start menu
+  and installer.
+- **Standalone server.** `banada-server.exe` serves the site on its own, with no window and
+  without the admin GUI open. `scripts\install-server.ps1` sets it up as a per-user scheduled
+  task that starts at log-on and restarts itself; `scripts\release.ps1` swaps in the new exe
+  after a release. It logs to `%LOCALAPPDATA%\BanadaServer\server.log` and keeps the usage log.
+- The admin GUI notices when the background server already uses its port and says so, instead
+  of showing a red "port in use" error.
+- **Usage log.** The app sends a random ID and its version to Banada's own site (never to GitHub),
+  and the site server writes a private log of who fetched what. The admin tool has a Usage page
+  where you name each ID, and `banada-admin usage --site <site>` prints the same summary.
+  Settings has a "Send my ID" switch for friends who would rather not.
+
+### Changed
+- **Prism closes for you.** If Prism Launcher is open when you install, update or remove a
+  Minecraft pack, Banada asks first, then closes Prism itself (a normal close, never forced) and
+  carries on. If Prism doesn't close, nothing is changed and you're told why.
+
 ## [0.4.1] - 2026-12-19
 
 ### Changed

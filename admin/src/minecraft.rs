@@ -61,6 +61,19 @@ const MACHINE_KEYS: &[&str] = &[
     "ManagedPackVersionName",
 ];
 
+/// Memory settings in `instance.cfg`. They are sized for the owner's PC, and a
+/// friend with less RAM might not be able to start the pack with them, so they
+/// are left out on import too: without them Prism uses the friend's own default.
+pub const MEMORY_KEYS: &[&str] = &["OverrideMemory", "MinMemAlloc", "MaxMemAlloc", "PermGen"];
+
+/// The first memory setting (`MEMORY_KEYS`) in an `instance.cfg` text, if any.
+pub fn memory_key_in(instance_cfg: &str) -> Option<&'static str> {
+    instance_cfg.lines().find_map(|line| {
+        let key = line.split_once('=')?.0.trim();
+        MEMORY_KEYS.iter().copied().find(|k| k.eq_ignore_ascii_case(key))
+    })
+}
+
 /// What an export holds, before anything is unpacked.
 #[derive(Debug, Clone)]
 pub struct ExportPreview {
@@ -363,7 +376,7 @@ pub fn set_instance_name(pack_dir: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
-/// `instance.cfg` without this PC's own settings (`MACHINE_KEYS`) or anything
+/// `instance.cfg` without this PC's own settings (`MACHINE_KEYS`, `MEMORY_KEYS`) or anything
 /// that would run commands on a friend's PC (`minecraft::RUNS_COMMANDS`), and with
 /// `name` as the instance's name. Other lines stay exactly as they were.
 pub fn clean_instance_cfg(text: &str, name: &str) -> String {
@@ -373,7 +386,7 @@ pub fn clean_instance_cfg(text: &str, name: &str) -> String {
     for line in text.lines() {
         let key = line.split_once('=').map(|(k, _)| k.trim());
         match key {
-            Some(k) if MACHINE_KEYS.iter().chain(minecraft::RUNS_COMMANDS).any(|m| m.eq_ignore_ascii_case(k)) => continue,
+            Some(k) if MACHINE_KEYS.iter().chain(MEMORY_KEYS).chain(minecraft::RUNS_COMMANDS).any(|m| m.eq_ignore_ascii_case(k)) => continue,
             Some("name") => {
                 if !named {
                     out.push(format!("name={}", cfg_quote(name)));
@@ -458,8 +471,8 @@ pub(crate) mod tests {
 
     const PACK_JSON: &[u8] = br#"{"formatVersion":1,"components":[{"uid":"net.minecraft","version":"1.21.1"},
         {"uid":"net.fabricmc.fabric-loader","version":"0.16.5"}]}"#;
-    const CFG: &[u8] = b"[General]\r\nInstanceType=OneSix\r\nJavaPath=C:/Users/player/java/bin/javaw.exe\r\n\
-        OverrideJavaLocation=true\r\nMaxMemAlloc=6144\r\nname=My pack\r\ntotalTimePlayed=99999\r\n";
+    const CFG: &[u8] = b"[General]\r\nInstanceType=OneSix\r\nJavaPath=C:/Users/you/java/bin/javaw.exe\r\n\
+        OverrideJavaLocation=true\r\nMaxMemAlloc=6144\r\nname=Thomas's pack\r\ntotalTimePlayed=99999\r\n";
 
     pub(crate) fn export(path: &Path, options: &str) {
         make_zip(
@@ -504,7 +517,7 @@ pub(crate) mod tests {
         let p = preview_export(&zip).unwrap();
         p.check().unwrap();
         assert_eq!(p.info.as_ref().unwrap().summary(), "Minecraft 1.21.1 · Fabric 0.16.5");
-        assert_eq!(p.instance_name.as_deref(), Some("My pack"));
+        assert_eq!(p.instance_name.as_deref(), Some("Thomas's pack"));
         let ships: Vec<&str> = p.ships.keys().map(String::as_str).collect();
         assert_eq!(
             ships,
@@ -573,6 +586,7 @@ pub(crate) mod tests {
         text.push_str("PreLaunchCommand=calc.exe\r\n");
         fs::write(&cfg_path, text).unwrap();
         let opts = PublishOptions {
+            notes: None,
             mock: ws.mock(),
             site: ws.site(),
             base_url: "http://localhost".into(),
@@ -607,12 +621,15 @@ pub(crate) mod tests {
 
     #[test]
     fn instance_cfg_loses_this_pcs_settings_and_takes_the_pack_name() {
+        // Java paths, play time and memory (MaxMemAlloc=6144 in CFG) are this PC's own.
         let cleaned = clean_instance_cfg(&String::from_utf8_lossy(CFG), "Friends, SMP");
         assert_eq!(
             cleaned,
-            "[General]\r\nInstanceType=OneSix\r\nMaxMemAlloc=6144\r\nname=\"Friends, SMP\"\r\n"
+            "[General]\r\nInstanceType=OneSix\r\nname=\"Friends, SMP\"\r\n"
         );
         assert_eq!(cfg_value(&cleaned, "name").as_deref(), Some("Friends, SMP"));
+        assert_eq!(memory_key_in(&String::from_utf8_lossy(CFG)), Some("MaxMemAlloc"));
+        assert_eq!(memory_key_in(&cleaned), None);
         // No name yet: added after [General].
         assert_eq!(clean_instance_cfg("[General]\nInstanceType=OneSix\n", "SMP"), "[General]\nname=SMP\nInstanceType=OneSix\n");
     }
@@ -643,6 +660,7 @@ pub(crate) mod tests {
         config.description = "Our server".into();
         fs::write(&pack_json, serde_json::to_vec(&config).unwrap()).unwrap();
         let opts = PublishOptions {
+            notes: None,
             mock: ws.mock(),
             site: ws.site(),
             base_url: "http://localhost".into(),

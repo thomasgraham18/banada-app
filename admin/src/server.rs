@@ -4,7 +4,10 @@
 //! It is exposed to the internet through the tunnel, so it is deliberately
 //! narrow:
 //!
-//! * only `GET` and `HEAD` (anything else gets `405`);
+//! * only `GET` and `HEAD` (anything else gets `405`), plus, when it has an
+//!   inbox folder, two small size-capped `POST`s from the app: `/event` (an
+//!   install outcome) and `/report` ("Send to Thomas"), checked and stored by
+//!   `inbox` and rate-limited here;
 //! * only these URL shapes, everything else is `404` with a tiny body:
 //!   `/catalog.json`, `/games.json`, `/manifests/<id>.json`, `/blobs/<xx>/<sha256>`, the
 //!   content signatures `/catalog.json.sig` and `/manifests/<id>.json.sig`, and the
@@ -66,6 +69,9 @@ pub struct ServerOptions {
     /// The most responses sent at once; more requests than that get
     /// `503 busy` until one finishes.
     pub threads: usize,
+    /// Where `POST /event` and `POST /report` are stored (the usage folder,
+    /// `usage::dir_for_site`). `None`: posts are refused like any other.
+    pub inbox: Option<PathBuf>,
 }
 
 impl ServerOptions {
@@ -75,9 +81,22 @@ impl ServerOptions {
             site: site.into(),
             addr: SocketAddr::from((Ipv4Addr::LOCALHOST, DEFAULT_PORT)),
             threads: DEFAULT_THREADS,
+            inbox: None,
         }
     }
+
+    /// The same, also taking friends' outcomes and reports into the usage
+    /// folder beside `site`.
+    pub fn with_inbox(site: impl Into<PathBuf>) -> Self {
+        let site = site.into();
+        let inbox = crate::usage::dir_for_site(&site);
+        ServerOptions { inbox: Some(inbox), ..ServerOptions::new(site) }
+    }
 }
+
+/// At most this many posts are taken per hour, from everyone together, so a
+/// stranger can't fill the disk or the Usage page.
+const POSTS_PER_HOUR: u32 = 300;
 
 /// One answered request, for a log line or a counter.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,6 +108,64 @@ pub struct RequestLog {
     pub status: u16,
     /// Body bytes actually sent (0 for HEAD).
     pub bytes: u64,
+    /// Who asked, from the `X-Banada-*` headers Banada sends (an install id and the version) (see
+    /// `banada_core::identity`). `None` for a browser or an old app. Anyone
+    /// can send these headers, so they are for the usage log only.
+    pub client: Option<ClientInfo>,
+    /// Where the request came from, for the usage log.
+    pub origin: Origin,
+}
+
+/// Where a request came from. Behind the Cloudflare Tunnel every connection
+/// is from 127.0.0.1, so the visitor's address comes from the
+/// `CF-Connecting-IP` header Cloudflare adds (and `CF-IPCountry`). The
+/// server only listens on this PC, so only the tunnel can set them; even so
+/// they are for the usage log only, never for deciding anything.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Origin {
+    /// An IPv4 or IPv6 address, checked to parse as one.
+    pub ip: Option<String>,
+    /// Two capital letters, as Cloudflare gives them ("CA", or "XX" for unknown).
+    pub country: Option<String>,
+}
+
+fn origin(request: &tiny_http::Request) -> Origin {
+    let header = |name: &'static str| request.headers().iter().find(|h| h.field.equiv(name)).map(|h| h.value.as_str().trim().to_owned());
+    let ip = header("CF-Connecting-IP")
+        .and_then(|v| v.parse::<std::net::IpAddr>().ok())
+        // Without the tunnel: the connection's own address, unless it is
+        // this PC (that says nothing about who it is).
+        .or_else(|| request.remote_addr().map(|a| a.ip()).filter(|ip| !ip.is_loopback()))
+        .map(|ip| ip.to_string());
+    let country = header("CF-IPCountry").filter(|c| c.len() == 2 && c.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()));
+    Origin { ip, country }
+}
+
+/// The label an app sends with its requests.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClientInfo {
+    /// A valid install id (32 hex digits).
+    pub id: String,
+    pub version: Option<String>,
+}
+
+/// Read the label from the request headers; ignore anything malformed.
+fn client_info(request: &tiny_http::Request) -> Option<ClientInfo> {
+    use banada_core::identity::{is_valid_install_id, ID_HEADER, VERSION_HEADER};
+    let header = |name: &'static str| {
+        request
+            .headers()
+            .iter()
+            .find(|h| h.field.equiv(name))
+            .map(|h| h.value.as_str().to_owned())
+    };
+    let id = header(ID_HEADER).filter(|id| is_valid_install_id(id))?;
+    Some(ClientInfo {
+        id,
+        version: header(VERSION_HEADER)
+            .map(|v| clean(&v, 32))
+            .filter(|v| !v.is_empty()),
+    })
 }
 
 /// Called once per request, on the thread that answered it. Keep it cheap
@@ -105,6 +182,9 @@ struct Shared {
     on_request: OnRequest,
     /// Set if the server stopped by itself (the listening socket failed).
     failure: Mutex<Option<String>>,
+    inbox: Option<PathBuf>,
+    /// (hour since 1970, posts taken in it), for `POSTS_PER_HOUR`.
+    posts: Mutex<(u64, u32)>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -222,6 +302,8 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         idle: Condvar::new(),
         on_request,
         failure: Mutex::new(None),
+        inbox: opts.inbox,
+        posts: Mutex::new((0, 0)),
     });
     let max = opts.threads.max(1);
     let dispatcher = {
@@ -311,6 +393,8 @@ fn start_log(request: &tiny_http::Request) -> RequestLog {
         path: clean(request.url(), LOG_PATH_LIMIT),
         status: 0,
         bytes: 0,
+        client: client_info(request),
+        origin: origin(request),
     }
 }
 
@@ -573,9 +657,13 @@ fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
         206 => "Partial Content",
+        400 => "Bad Request",
+        403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
+        413 => "Content Too Large",
         416 => "Range Not Satisfiable",
+        429 => "Too Many Requests",
         500 => "Internal Server Error",
         503 => "Service Unavailable",
         _ => "",
@@ -649,11 +737,53 @@ fn copy_file(file: &mut File, start: u64, len: u64, writer: &mut dyn Write, shar
     sent
 }
 
+/// `POST /event` or `POST /report` into the inbox. Returns (status, body bytes).
+fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
+    use crate::inbox::{self, Post};
+    let reply = |request: tiny_http::Request, status: u16, text: &str| {
+        let bytes = send(request, status, false, &error_headers(), Body::Text(text), shared);
+        (status, bytes)
+    };
+    let post = match request.url().split(['?', '#']).next() {
+        Some("/event") => Post::Event,
+        Some("/report") => Post::Report,
+        _ => return reply(request, 404, "not found\n"),
+    };
+    // The length must be given, and small, before anything is read.
+    match request.body_length() {
+        Some(n) if n <= post.max_bytes() => {}
+        _ => return reply(request, 413, "too large\n"),
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    {
+        let mut posts = lock(&shared.posts);
+        if posts.0 != now / 3600 {
+            *posts = (now / 3600, 0);
+        }
+        if posts.1 >= POSTS_PER_HOUR {
+            drop(posts);
+            return reply(request, 429, "too many, try again later\n");
+        }
+        posts.1 += 1;
+    }
+    let client = client_info(&request);
+    let mut body = Vec::new();
+    if request.as_reader().take(post.max_bytes() as u64 + 1).read_to_end(&mut body).is_err() {
+        return reply(request, 400, "bad request\n");
+    }
+    let Some(dir) = &shared.inbox else { return reply(request, 405, "method not allowed\n") };
+    match inbox::accept(dir, post, client.as_ref(), &body, now) {
+        Ok(()) => reply(request, 200, "ok\n"),
+        Err(refused) => reply(request, refused.status(), "refused\n"),
+    }
+}
+
 /// Work out and send the answer to one request. Returns (status, body bytes).
 fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     let head = match request.method() {
         Method::Get => false,
         Method::Head => true,
+        Method::Post if shared.inbox.is_some() => return answer_post(request, shared),
         _ => {
             let mut headers = error_headers();
             headers.push(("Allow", "GET, HEAD".into()));

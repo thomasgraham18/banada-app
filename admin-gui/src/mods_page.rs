@@ -443,8 +443,11 @@ fn save_name(app: &mut App) {
         let mut config = load_games(&mock)?.into_iter().find(|g| g.slug == slug).map(|g| g.config).unwrap_or_default();
         config.name = name;
         save_game(&mock, &slug, &config)?;
+        // The game's name is in the pack list: send that straight out.
+        let sent = crate::server_page::publish_list(ctx);
         ctx.reload()?;
-        Ok("Saved. Publish to show the new name to friends.".into())
+        sent?;
+        Ok("Saved and published: friends see the new name.".into())
     });
 }
 

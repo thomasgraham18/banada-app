@@ -5,7 +5,7 @@
 use std::{collections::HashMap, path::PathBuf};
 
 use banada_ui::{self as kit, radius, space, text, text_strong, Tone};
-use eframe::egui::{self, Align2, Color32, Margin, RichText, Sense, Stroke, StrokeKind, Vec2};
+use eframe::egui::{self, Align2, Color32, Margin, RichText, Sense, Stroke, Vec2};
 
 use super::{
     theme::*,
@@ -66,8 +66,11 @@ pub(super) fn groups(rows: &[Row], filter: &str) -> Vec<Group> {
 pub(super) fn sidebar_item(ui: &mut egui::Ui, g: &Group, selected: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
     let painter = ui.painter();
+    // The chosen game: cyan words and a glowing cyan line at its left.
     if selected {
-        painter.rect_filled(rect, radius::BUTTON, SEL_BG);
+        painter.rect_filled(rect, radius::BUTTON, SEL_BG.gamma_multiply(0.6));
+        let x = rect.left() + 1.0;
+        kit::paint::neon_line(painter, vec![egui::pos2(x, rect.top() + 6.0), egui::pos2(x, rect.bottom() - 6.0)], 2.0, ACCENT);
     } else if response.hovered() {
         painter.rect_filled(rect, radius::BUTTON, HOVER_BG);
     }
@@ -76,8 +79,8 @@ pub(super) fn sidebar_item(ui: &mut egui::Ui, g: &Group, selected: bool) -> egui
         egui::pos2(rect.left() + space::M, y),
         Align2::LEFT_CENTER,
         &g.name,
-        if selected { text_strong(14.0) } else { text(14.0) },
-        if selected { TEXT } else { DESC },
+        kit::text_medium(15.0),
+        if selected { ACCENT } else { DESC },
     );
     painter.text(
         egui::pos2(rect.right() - space::M, y),
@@ -291,19 +294,23 @@ pub(super) fn draw_main(ui: &mut egui::Ui, v: &MainView) -> Option<Action> {
     action
 }
 
-/// One tab: a rounded pill, filled when active. Returns true when clicked.
+/// One tab: a mono tag in an outline, cyan and glowing when active.
+/// Returns true when clicked.
 fn tab_pill(ui: &mut egui::Ui, label: &str, active: bool) -> bool {
-    let font = if active { text_strong(13.0) } else { text(13.0) };
-    let color = if active { ACCENT } else { DESC };
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), font, color);
-    let size = galley.size() + Vec2::new(2.0 * space::M, 12.0);
+    let color = if active { ACCENT } else { MUTED };
+    let galley = ui.painter().layout_job(kit::spaced_job(&label.to_uppercase(), kit::mono(12.0), color, 0.12));
+    let size = galley.size() + Vec2::new(2.0 * 10.0, 10.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    if active {
-        ui.painter().rect_filled(rect, radius::PILL, SEL_BG);
+    let line = if active {
+        ACCENT
     } else if response.hovered() {
-        ui.painter().rect_filled(rect, radius::PILL, HOVER_BG);
-    }
-    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, color);
+        ACCENT.gamma_multiply(0.6)
+    } else {
+        LINE
+    };
+    kit::paint::neon_rect(ui.painter(), rect, 1.0, line, if active { 0.5 } else { 0.0 });
+    let shift = galley.job.sections[0].format.extra_letter_spacing / 2.0;
+    ui.painter().galley(rect.center() - galley.size() / 2.0 + Vec2::new(shift, 0.0), galley, color);
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -317,10 +324,8 @@ fn draw_table(ui: &mut egui::Ui, v: &MainView, visible: &[&Row]) -> Option<Actio
     let cols = Columns::fit(inner);
     let right_pad = space::M;
 
+    // A list, not a box: a header and rows split by thin lines.
     egui::Frame::new()
-        .fill(SURFACE)
-        .stroke(Stroke::new(1.0, LINE))
-        .corner_radius(radius::CARD)
         .inner_margin(0)
         .show(ui, |ui| {
             ui.set_width(inner);
@@ -338,7 +343,7 @@ fn draw_table(ui: &mut egui::Ui, v: &MainView, visible: &[&Row]) -> Option<Actio
                 (cols.size, "Size"),
             ] {
                 if let Some(x) = x {
-                    p.text(egui::pos2(hdr.left() + x, y), Align2::LEFT_CENTER, label, text_strong(12.0), MUTED);
+                    p.text(egui::pos2(hdr.left() + x, y), Align2::LEFT_CENTER, label.to_uppercase(), regular(11.0), MUTED);
                 }
             }
             p.hline(hdr.x_range(), hdr.bottom(), Stroke::new(1.0, LINE));
@@ -354,7 +359,7 @@ fn draw_table(ui: &mut egui::Ui, v: &MainView, visible: &[&Row]) -> Option<Actio
                 );
             }
 
-            for (i, row) in visible.iter().enumerate() {
+            for row in visible.iter() {
                 let (rect, response) = ui.allocate_exact_size(Vec2::new(inner, ROW_HEIGHT), Sense::click());
                 let selected = row.view.entry.id == v.pack;
                 let this_busy = v.busy.filter(|b| b.game_id == row.view.entry.id);
@@ -367,21 +372,21 @@ fn draw_table(ui: &mut egui::Ui, v: &MainView, visible: &[&Row]) -> Option<Actio
                 } else if response.hovered() {
                     p.rect_filled(highlight, radius::BUTTON, HOVER_BG);
                 }
-                if i + 1 < visible.len() {
-                    p.hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, ROW_LINE));
-                }
+                p.hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, ROW_LINE));
 
                 // Each cell is cut with "…" rather than run into the next.
                 let cell = |x: f32, width: f32, label: &str, font, color| {
                     kit::paint::text_elided(p, egui::pos2(rect.left() + x, y), label, font, color, width - space::S);
                 };
-                // Status: a dot and a word.
+                // Status: a glowing dot and a word in mono capitals.
                 let (word, tone) = status_label(&status);
-                p.circle_filled(egui::pos2(rect.left() + cols.status + 4.0, y), 4.0, tone.color());
+                let dot = egui::pos2(rect.left() + cols.status + 4.0, y);
+                p.circle_filled(dot, 7.0, tone.color().gamma_multiply(0.15));
+                p.circle_filled(dot, 3.5, tone.color());
                 let color = if tone == Tone::Neutral { MUTED } else { tone.color() };
-                cell(cols.status + 16.0, cols.pack - cols.status - 16.0, word, text(13.0), color);
+                cell(cols.status + 16.0, cols.pack - cols.status - 16.0, &word.to_uppercase(), regular(11.0), color);
                 // Pack
-                cell(cols.pack, cols.pack_width, &row.view.entry.name, text_strong(14.0), TEXT);
+                cell(cols.pack, cols.pack_width, &row.view.entry.name, kit::text_medium(15.0), TEXT);
                 // Version
                 let latest = row.view.latest.as_deref();
                 let ver = match &status {
@@ -482,23 +487,22 @@ impl Columns {
 }
 
 /// A small outlined button painted at the right end of a table row
-/// (`right` is its right-centre point). Returns true when clicked.
+/// (`right` is its right-centre point): mono capitals in a cyan outline
+/// that glows under the mouse. Returns true when clicked.
 fn row_button(ui: &mut egui::Ui, id: egui::Id, right: egui::Pos2, label: &str, enabled: bool) -> bool {
     let color = if enabled { ACCENT } else { MUTED };
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), text_strong(13.0), color);
-    let size = galley.size() + Vec2::new(2.0 * space::M - 4.0, 12.0);
+    let galley = ui.painter().layout_job(kit::spaced_job(&label.to_uppercase(), kit::mono_bold(11.0), color, 0.12));
+    let shift = galley.job.sections[0].format.extra_letter_spacing;
+    let size = Vec2::new(galley.size().x - shift + 24.0, 28.0);
     let rect = Align2::RIGHT_CENTER.anchor_size(right, size);
     let r = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() });
-    let fill = if enabled && r.hovered() { ACCENT.gamma_multiply(0.15) } else { Color32::TRANSPARENT };
-    ui.painter().rect_filled(rect, radius::BUTTON, fill);
-    ui.painter().rect_stroke(
-        rect,
-        radius::BUTTON,
-        Stroke::new(1.0, color.gamma_multiply(0.6)),
-        StrokeKind::Inside,
-    );
-    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, color);
-    if enabled && r.hovered() {
+    let hover = enabled && r.hovered();
+    if hover {
+        ui.painter().rect_filled(rect, 0, ACCENT.gamma_multiply(0.08));
+    }
+    kit::paint::neon_rect(ui.painter(), rect, 1.0, color.gamma_multiply(if hover { 1.0 } else { 0.6 }), if hover { 0.8 } else { 0.0 });
+    ui.painter().galley(rect.center() - galley.size() / 2.0 + Vec2::new(shift / 2.0, 0.0), galley, color);
+    if hover {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     r.clicked()

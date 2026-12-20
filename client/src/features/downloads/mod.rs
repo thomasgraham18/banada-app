@@ -173,6 +173,7 @@ impl Downloads {
         let pack_id = pack.entry.id.clone();
         let version = pack.version.clone();
         let finished = self.finished_tx.clone();
+        let (report_id, report_version) = (pack_id.clone(), version.clone());
         let task = cx.tasks.spawn(format!("Downloading {pack_name}"), move |r| {
             let server = match crate::services::server() {
                 Ok(s) => s,
@@ -204,11 +205,13 @@ impl Downloads {
                         bytes,
                         when: crate::services::local_timestamp(),
                     });
+                    crate::services::report::outcome("download", &report_id, &report_version, None);
                     Ended::Finished(format!("Saved to {saved}."))
                 }
                 Err(e) if e.cancelled() => Ended::Cancelled(e.user_message()),
                 Err(e) => {
                     crate::services::log::error(format!("downloads: {e:?}"));
+                    crate::services::report::outcome("download", &report_id, &report_version, Some(&e.user_message()));
                     Ended::Failed(e.user_message())
                 }
             }
@@ -312,7 +315,7 @@ impl Downloads {
 /// The catalog's "files" entries with their file lists.
 fn load_list() -> Result<Vec<Pack>, String> {
     let result = (|| -> Result<Vec<Pack>, banada_core::Error> {
-        let server = crate::services::server()?;
+        let server = crate::services::server_for_lists()?;
         let catalog = server.fetch_catalog()?;
         let entries: Vec<CatalogEntry> = catalog.of(&Experience::Files).cloned().collect();
         Ok(entries
@@ -433,6 +436,7 @@ impl Feature for Downloads {
                     available_version: pack.version.clone(),
                     download_bytes: Some(tree.root.size),
                     summary: "Saved as a new copy; the files you have stay as they are".into(),
+                    notes: pack.entry.notes.clone(),
                     action: "Download new version".into(),
                     problem: self.failed.get(&pack.entry.id).cloned(),
                     busy: downloading.then(|| "Downloading…".to_owned()),
@@ -543,33 +547,23 @@ impl Downloads {
         self.draw_history(ui, action);
     }
 
+    /// Where files go: one quiet line, not a card, so the downloads
+    /// themselves stay the main thing on the page.
     fn draw_destination(&self, ui: &mut egui::Ui, cx: &Cx, action: &mut Option<Action>) {
         let custom = cx.settings.get().downloads_folder.is_some();
-        kit::card(ui, |ui| {
-            let ((), pressed) = kit::split_row(
-                ui,
-                |ui| {
-                    ui.label(RichText::new("Save to").font(text_strong(14.0)).color(kit::TEXT));
-                    let shown = match Self::destination(cx) {
-                        Some(dir) => dir.display().to_string(),
-                        None => "No folder yet".to_owned(),
-                    };
-                    ui.label(RichText::new(shown).font(kit::mono(13.0)).color(kit::TEXT_BODY));
-                },
-                |ui| {
-                    let change = kit::secondary_button(ui, "Change folder", true);
-                    let reset = custom && kit::link(ui, "Use Downloads folder", kit::ACCENT, true);
-                    if change {
-                        Some(Action::ChooseFolder)
-                    } else if reset {
-                        Some(Action::UseDefaultFolder)
-                    } else {
-                        None
-                    }
-                },
-            );
-            if pressed.is_some() {
-                *action = pressed;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = space::M;
+            kit::mono_label(ui, "Save to", 11.0, kit::MUTED, 0.2);
+            let shown = match Self::destination(cx) {
+                Some(dir) => dir.display().to_string(),
+                None => "No folder yet".to_owned(),
+            };
+            ui.label(RichText::new(shown).font(kit::mono(12.0)).color(kit::TEXT_BODY));
+            if kit::link(ui, "Change folder", kit::ACCENT, true) {
+                *action = Some(Action::ChooseFolder);
+            }
+            if custom && kit::link(ui, "Use Downloads folder", kit::ACCENT, true) {
+                *action = Some(Action::UseDefaultFolder);
             }
         });
     }

@@ -140,20 +140,20 @@ impl Error {
     pub fn user_message(&self) -> String {
         match self {
             Error::UnsupportedVersion { .. } => {
-                "This mod needs a newer version of the installer. Please download the latest one."
+                "This needs a newer version of Banada. Update Banada (Settings, Check now), then try again."
                     .into()
             }
             Error::UnsafePath { .. } => "This mod tried to write to a place it shouldn't, \
-                 so the installer stopped. Please tell the person who runs the server."
+                 so Banada stopped. Please tell the person who runs the server."
                 .into(),
             Error::MissingSystemFolder(name) => {
-                format!("The installer couldn't find your {name} folder, so it can't continue.")
+                format!("Banada couldn't find your {name} folder, so it can't continue.")
             }
-            Error::NoGameFolder => "The installer doesn't know where the game is, so nothing \
+            Error::NoGameFolder => "Banada doesn't know where the game is, so nothing \
                  was changed. Please try again and pick the game folder."
                 .into(),
             Error::NoFolder { location } => format!(
-                "The installer doesn't know where to put this mod's \"{location}\" files, so nothing was changed. Please try again and pick the folder."
+                "Banada doesn't know where to put this mod's \"{location}\" files, so nothing was changed. Please try again and pick the folder."
             ),
             Error::Overlap => "Two parts of this mod would be put in the same place, so nothing \
                  was changed. If you picked folders, pick a different folder for each one."
@@ -165,10 +165,9 @@ impl Error {
                 "Couldn't find {place} on this PC, so nothing was changed. If it belongs to a \
                  game or program, start that once first, then try again."
             ),
-            Error::PermissionDenied { .. } => "Windows wouldn't let the installer change the \
-                 game's files. If the game is in a protected folder such as Program Files, \
-                 try running the installer as administrator (right-click it, then \"Run as \
-                 administrator\")."
+            Error::PermissionDenied { .. } => "Windows wouldn't let Banada change these files, so nothing \
+                 was changed. Close the game and try again. If it still fails, the folder may be \
+                 protected (such as Program Files): please tell the person who runs the server."
                 .into(),
             Error::FileInUse { .. } => {
                 "A file is being used by another program. Close the game (and anything else \
@@ -178,8 +177,8 @@ impl Error {
             Error::Io { .. } => "Something went wrong while copying files. Make sure you have \
                  enough free disk space, then try again."
                 .into(),
-            Error::Network { .. } => "The installer couldn't reach the mod server. Check your \
-                 internet connection and try again."
+            Error::Network { .. } => "Banada couldn't reach the server. Check your internet \
+                 connection and try again. If it still fails, the server may be off for now."
                 .into(),
             Error::HashMismatch { .. } | Error::SizeMismatch { .. } => {
                 "A downloaded file arrived damaged. Nothing was changed. Please try again.".into()
@@ -194,7 +193,7 @@ impl Error {
                  download page, so nothing was run. You can install it yourself from \
                  prismlauncher.org, then press Refresh."
                 .into(),
-            Error::Receipt(_) => "The installer's record of this mod is damaged. Please tell \
+            Error::Receipt(_) => "Banada's record of this install is damaged. Please tell \
                  the person who runs the server."
                 .into(),
             Error::Parse { .. } | Error::InvalidManifest(_) => {

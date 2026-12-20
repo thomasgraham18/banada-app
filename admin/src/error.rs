@@ -23,6 +23,10 @@ pub enum AdminError {
 
     #[error(transparent)]
     Core(#[from] banada_core::Error),
+
+    /// From the Minecraft server tools (`mccp_core`).
+    #[error(transparent)]
+    Server(#[from] mccp_core::Error),
 }
 
 impl AdminError {

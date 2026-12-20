@@ -51,28 +51,55 @@ impl Status {
         match self {
             Status::NotChecked => "Not checked for new content yet.".into(),
             Status::Online { at } => format!("Checked for new content at {at}."),
-            Status::Offline { last_ok: Some(at) } => format!("Server offline · last checked {at}."),
-            Status::Offline { last_ok: None } => "Server offline · not reached yet.".into(),
+            // The lists then show what Banada saw last (`services::server_for_lists`).
+            Status::Offline { last_ok: Some(at) } => {
+                format!("Server offline · last checked {at}. Installed packs still work.")
+            }
+            Status::Offline { last_ok: None } => "Server offline · not reached yet. Installed packs still work.".into(),
             Status::Refused => "The server's mod list isn't signed, so it wasn't used.".into(),
+        }
+    }
+
+    /// The same, in two short lines for the sidebar's footer.
+    pub fn short_lines(&self) -> Vec<String> {
+        match self {
+            Status::NotChecked => vec!["Not checked yet".into()],
+            Status::Online { at } => vec!["Up to date".into(), format!("Checked {at}")],
+            Status::Offline { last_ok: Some(at) } => vec!["Server offline".into(), format!("Last checked {at}")],
+            Status::Offline { last_ok: None } => vec!["Server offline".into()],
+            Status::Refused => vec!["Unsigned list refused".into()],
         }
     }
 }
 
-type Fetch = Arc<dyn Fn() -> Result<Catalog, Error> + Send + Sync>;
+/// A check's result: the catalog, and whether it is the saved copy (the
+/// server was off) rather than a live one.
+type Fetched = Result<(Catalog, bool), Error>;
+type Fetch = Arc<dyn Fn() -> Fetched + Send + Sync>;
 
 pub struct ContentChecks {
     fetch: Fetch,
     started: Instant,
     last_check: Option<Instant>,
-    tx: Sender<Result<Catalog, Error>>,
-    rx: Receiver<Result<Catalog, Error>>,
+    tx: Sender<Fetched>,
+    rx: Receiver<Fetched>,
     checking: bool,
     status: Status,
+    /// The owner's message and name from the newest catalog seen (live or
+    /// saved), for Home.
+    message: Option<String>,
+    owner: Option<String>,
 }
 
 impl Default for ContentChecks {
     fn default() -> Self {
-        Self::with_fetch(Arc::new(|| super::server()?.fetch_catalog()))
+        Self::with_fetch(Arc::new(|| {
+            // The saved copy when the server is off: only for the owner's
+            // message (features get live catalogs only).
+            let server = super::server_for_lists()?;
+            let catalog = server.fetch_catalog()?;
+            Ok((catalog, server.served_saved()))
+        }))
     }
 }
 
@@ -87,12 +114,24 @@ impl ContentChecks {
             rx,
             checking: false,
             status: Status::NotChecked,
+            message: None,
+            owner: None,
         }
     }
 
     #[cfg(test)]
     fn status(&self) -> &Status {
         &self.status
+    }
+
+    /// The owner's message to everyone, if the pack list has one.
+    pub fn message(&self) -> Option<&str> {
+        self.message.as_deref()
+    }
+
+    /// The owner's first name, if the pack list gives it.
+    pub fn owner(&self) -> Option<&str> {
+        self.owner.as_deref()
     }
 
     pub fn checking(&self) -> bool {
@@ -105,6 +144,15 @@ impl ContentChecks {
             "Checking for new content…".into()
         } else {
             self.status.line()
+        }
+    }
+
+    /// `line`, in two short lines for the sidebar's footer.
+    pub fn short_lines(&self) -> Vec<String> {
+        if self.checking {
+            vec!["Checking…".into()]
+        } else {
+            self.status.short_lines()
         }
     }
 
@@ -142,11 +190,18 @@ impl ContentChecks {
         while let Ok(result) = self.rx.try_recv() {
             self.checking = false;
             match result {
-                Ok(catalog) => {
-                    self.status = Status::Online {
-                        at: super::local_time_hm(),
-                    };
-                    fresh = Some(catalog);
+                Ok((catalog, saved)) => {
+                    self.message = catalog.message().map(str::to_owned);
+                    self.owner = catalog.owner.clone().filter(|o| !o.trim().is_empty());
+                    if saved {
+                        log::info("content check: server not reached; using the saved pack list");
+                        self.status = Status::Offline { last_ok: self.last_ok() };
+                    } else {
+                        self.status = Status::Online {
+                            at: super::local_time_hm(),
+                        };
+                        fresh = Some(catalog);
+                    }
                 }
                 Err(e @ Error::ContentRejected(_)) => {
                     log::error(format!("content check: {e}"));
@@ -216,6 +271,7 @@ mod tests {
             available_version: version.into(),
             download_bytes: None,
             summary: String::new(),
+            notes: None,
             action: "Update".into(),
             problem: None,
             busy: None,
@@ -284,7 +340,7 @@ mod tests {
         let flag = online.clone();
         let mut checks = ContentChecks::with_fetch(Arc::new(move || {
             if flag.load(Ordering::Relaxed) {
-                Catalog::parse(br#"{"schema_version":1,"entries":[]}"#)
+                Ok((Catalog::parse(br#"{"schema_version":1,"entries":[],"message":"Friday"}"#)?, false))
             } else {
                 Err(Error::Network {
                     url: "catalog.json".into(),
@@ -300,13 +356,14 @@ mod tests {
 
         online.store(true, Ordering::Relaxed);
         assert!(check(&mut checks).is_some());
+        assert_eq!(checks.message(), Some("Friday"));
         let Status::Online { at } = checks.status().clone() else { panic!("{:?}", checks.status()) };
 
         // Offline again: no catalog, and the time of the last good check stays.
         online.store(false, Ordering::Relaxed);
         assert!(check(&mut checks).is_none());
         assert_eq!(checks.status(), &Status::Offline { last_ok: Some(at.clone()) });
-        assert_eq!(checks.status().line(), format!("Server offline · last checked {at}."));
+        assert_eq!(checks.status().line(), format!("Server offline · last checked {at}. Installed packs still work."));
     }
 
     #[test]

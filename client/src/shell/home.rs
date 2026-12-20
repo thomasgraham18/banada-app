@@ -1,11 +1,12 @@
-//! Home: a greeting, a card per feature, updates, then recent activity.
+//! Home: the neon igloo and a greeting, the owner's message, Play (or the
+//! first-run guide), a card per feature, updates, then recent activity.
 
 use banada_ui::{self as kit, human_size, paint, space, text, text_strong, Icon, Tone};
 use eframe::egui::{self, RichText, Vec2};
 
 use super::{activity::notification_row, page_frame, Nav, Page};
 use crate::{
-    features::{ContentUpdate, Cx, Feature},
+    features::{ContentUpdate, Cx, Feature, GuideStep, Playable},
     services::content::ContentChecks,
 };
 
@@ -21,6 +22,28 @@ pub fn show(ui: &mut egui::Ui, features: &[Box<dyn Feature>], cx: &Cx, content: 
         kit::page_scroll(ui, |ui| {
             hero(ui, features, cx);
             ui.add_space(space::XL);
+            if let Some(message) = content.message() {
+                owner_message(ui, message, content.owner());
+                ui.add_space(space::XL);
+            }
+
+            // A returning player wants to start the game; a new one needs the way there.
+            let playables: Vec<(usize, Playable)> = features
+                .iter()
+                .enumerate()
+                .flat_map(|(i, f)| f.playables().into_iter().map(move |p| (i, p)))
+                .collect();
+            if !playables.is_empty() {
+                if let Some(go) = play_section(ui, &playables) {
+                    nav = Some(go);
+                }
+                ui.add_space(space::XXL);
+            } else if let Some((i, steps)) = features.iter().enumerate().find_map(|(i, f)| f.guide().map(|g| (i, g))) {
+                if guide_section(ui, features[i].title(), &steps) {
+                    nav = Some(Nav::Go(Page::Feature(i)));
+                }
+                ui.add_space(space::XXL);
+            }
 
             if let Some(go) = feature_cards(ui, features) {
                 nav = Some(go);
@@ -69,7 +92,7 @@ pub fn greeting(hour: u16) -> &'static str {
     }
 }
 
-/// The banner at the top: a greeting over a soft brand-coloured glow, and
+/// The top of Home: the neon igloo, a greeting in the script under it, and
 /// how things stand (updates, work in progress).
 fn hero(ui: &mut egui::Ui, features: &[Box<dyn Feature>], cx: &Cx) {
     let updates: usize = features.iter().map(|f| f.updates().len()).sum();
@@ -81,39 +104,104 @@ fn hero(ui: &mut egui::Ui, features: &[Box<dyn Feature>], cx: &Cx) {
         (u, r) => format!("{} waiting below, {} working.", kit::plural(u, "update"), kit::plural(r, "task")),
     };
 
+    // The igloo keeps its 7:5 shape and shrinks with a small window. Smaller
+    // when there is something to play, so Play sits near the top.
     let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 132.0), egui::Sense::hover());
-    let painter = ui.painter();
-    painter.add(
-        egui::Shadow {
-            offset: [0, 8],
-            blur: 28,
-            spread: 0,
-            color: kit::ACCENT.gamma_multiply(0.10),
-        }
-        .as_shape(rect, kit::radius::CARD),
-    );
-    paint::gradient_rect(painter, rect, kit::radius::CARD as f32, false, |t| {
-        kit::SELECTED_BG.lerp_to_gamma(kit::SURFACE, t)
-    });
-    // Light from the top right, kept inside the banner.
-    let inside = painter.with_clip_rect(rect.shrink(1.0).intersect(painter.clip_rect()));
-    paint::glow(&inside, rect.right_top() + egui::vec2(-80.0, 10.0), 260.0, kit::ACCENT_2.gamma_multiply(0.18));
-    paint::glow(&inside, rect.left_bottom() + egui::vec2(120.0, 40.0), 220.0, kit::ACCENT.gamma_multiply(0.14));
-    painter.rect_stroke(
-        rect,
-        kit::radius::CARD,
-        egui::Stroke::new(1.0, kit::ACCENT.gamma_multiply(0.30)),
-        egui::StrokeKind::Inside,
-    );
+    let can_play = features.iter().any(|f| !f.playables().is_empty());
+    let art_width = width.min(if can_play { 260.0 } else { 420.0 });
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, art_width * 300.0 / 420.0), egui::Sense::hover());
+    paint::igloo(ui.painter(), rect);
 
-    let inner = rect.shrink2(Vec2::new(space::XL, space::L));
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
-    child.add_space(space::XS);
-    let hello = greeting(crate::services::local_hour());
-    child.label(RichText::new(hello).font(text_strong(30.0)).color(kit::TEXT));
-    child.add_space(space::XS);
-    child.label(RichText::new(summary).font(text(15.0)).color(kit::TEXT_BODY));
+    ui.vertical_centered(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        kit::script_title(ui, greeting(crate::services::local_hour()), 40.0);
+        ui.add_space(space::XS);
+        ui.label(RichText::new(summary).font(text(15.0)).color(kit::TEXT_BODY));
+    });
+}
+
+/// The owner's message to everyone ("Server restarts Friday 8pm"), from
+/// the signed pack list.
+fn owner_message(ui: &mut egui::Ui, message: &str, owner: Option<&str>) {
+    let label = match owner {
+        Some(name) => format!("A message from {name}"),
+        None => "A message from the server".to_owned(),
+    };
+    kit::card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        kit::mono_label(ui, &label, 12.0, kit::CYAN, 0.15);
+        ui.add_space(space::XS);
+        ui.label(RichText::new(message).font(text(15.0)).color(kit::TEXT));
+    });
+}
+
+/// "Play": one row per installed pack that can start from here. The first
+/// row's button is the screen's one coral call to action.
+fn play_section(ui: &mut egui::Ui, playables: &[(usize, Playable)]) -> Option<Nav> {
+    let mut nav = None;
+    kit::section_label(ui, "Play");
+    ui.add_space(space::S);
+    kit::card(ui, |ui| {
+        for (n, (i, play)) in playables.iter().enumerate() {
+            if n > 0 {
+                ui.add_space(space::S);
+                kit::divider(ui);
+                ui.add_space(space::S);
+            }
+            let ((), pressed) = kit::split_row(
+                ui,
+                |ui| {
+                    ui.label(RichText::new(&play.name).font(text_strong(18.0)).color(kit::TEXT));
+                    ui.add_space(space::XS);
+                    ui.label(RichText::new(&play.detail).color(kit::MUTED));
+                    if let Some((line, problem)) = &play.status {
+                        let color = if *problem { kit::ERROR } else { kit::TEXT_BODY };
+                        ui.label(RichText::new(line).color(color));
+                    }
+                },
+                |ui| {
+                    let label = if play.update { "Update and play" } else { "Play" };
+                    if n == 0 {
+                        kit::primary_button(ui, label, play.ready)
+                    } else {
+                        kit::secondary_button(ui, label, play.ready)
+                    }
+                },
+            );
+            if pressed {
+                nav = Some(Nav::Play(*i, play.entry_id.clone()));
+            }
+        }
+    });
+    nav
+}
+
+/// The first run: the few steps from nothing to playing, with what's done
+/// ticked off. True when the button to the feature's page is pressed.
+fn guide_section(ui: &mut egui::Ui, feature: &str, steps: &[GuideStep]) -> bool {
+    kit::section_label(ui, "Get started");
+    ui.add_space(space::S);
+    let mut open = false;
+    kit::card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        for (n, step) in steps.iter().enumerate() {
+            if n > 0 {
+                ui.add_space(space::M);
+            }
+            ui.horizontal(|ui| {
+                let (mark, color) = if step.done { ("DONE".to_owned(), kit::MINT) } else { (format!("{:02}", n + 1), kit::CYAN) };
+                ui.add_sized([48.0, 18.0], egui::Label::new(RichText::new(mark).font(kit::mono(12.0)).color(color)));
+                ui.vertical(|ui| {
+                    let title_color = if step.done { kit::MUTED } else { kit::TEXT };
+                    ui.label(RichText::new(&step.title).font(kit::text_medium(16.0)).color(title_color));
+                    ui.label(RichText::new(&step.detail).color(kit::TEXT_BODY));
+                });
+            });
+        }
+        ui.add_space(space::L);
+        open = kit::primary_button(ui, &format!("Open {feature}"), true);
+    });
+    open
 }
 
 /// One card per feature, as many to a row as fit.
@@ -208,13 +296,15 @@ fn updates_section(ui: &mut egui::Ui, features: &[Box<dyn Feature>], content: &C
     kit::card(ui, |ui| {
         for (n, (i, update)) in updates.iter().enumerate() {
             if n > 0 {
-                ui.separator();
+                ui.add_space(space::S);
+                kit::divider(ui);
+                ui.add_space(space::S);
             }
             let ((), start) = kit::split_row(
                 ui,
                 |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(&update.name).font(text_strong(15.0)).color(kit::TEXT));
+                        ui.label(RichText::new(&update.name).font(kit::text_medium(16.0)).color(kit::TEXT));
                         let versions = if update.installed_version.is_empty() {
                             update.available_version.clone()
                         } else {
@@ -232,6 +322,9 @@ fn updates_section(ui: &mut egui::Ui, features: &[Box<dyn Feature>], content: &C
                     if !line.is_empty() {
                         ui.label(RichText::new(line).color(kit::TEXT_BODY));
                     }
+                    if let Some(notes) = &update.notes {
+                        ui.label(RichText::new(format!("What's new: {notes}")).color(kit::TEXT));
+                    }
                     if let Some(problem) = &update.problem {
                         ui.label(RichText::new(problem).color(kit::ERROR));
                     }
@@ -242,8 +335,9 @@ fn updates_section(ui: &mut egui::Ui, features: &[Box<dyn Feature>], content: &C
                         false
                     }
                     None => {
+                        // A row action, not the screen's one call to action.
                         let label = if update.problem.is_some() { "Retry" } else { update.action.as_str() };
-                        kit::primary_button(ui, label, true)
+                        kit::secondary_button(ui, label, true)
                     }
                 },
             );

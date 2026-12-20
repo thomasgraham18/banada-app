@@ -184,6 +184,8 @@ pub struct PackInfo {
     pub game_locations: Vec<String>,
     /// Where the files go, short, e.g. "game folder + appdata\Foo".
     pub installs_to: String,
+    /// The game's Steam app id, if a game location names one (for Play).
+    pub steam_app_id: Option<u32>,
 }
 
 /// How we came to know a folder (shown next to the path).
@@ -244,6 +246,10 @@ impl PackInfo {
             file_count: m.files.len(),
             size: m.total_size(),
             needs_game: !game_locations.is_empty(),
+            steam_app_id: m
+                .used_locations()
+                .filter(|(_, l)| l.kind == LocationKind::Game)
+                .find_map(|(_, l)| l.steam_app_id),
             game_locations,
             installs_to: installs_to(m),
         }
@@ -409,8 +415,11 @@ impl Worker {
             Command::Refresh { quiet } => self.refresh(quiet),
             Command::Install { game, picks } => {
                 let id = game.id.clone();
+                let action = if current_installed(&id).is_some() { "update" } else { "install" };
+                let version = game.version.clone();
                 match self.install(game, picks) {
                     Ok(InstallOutcome::Installed(view)) => {
+                        crate::services::report::outcome(action, &id, &version, None);
                         let message = format!(
                             "Installed version {}.",
                             view.installed.as_ref().map_or("", |i| i.version.as_str())
@@ -420,12 +429,20 @@ impl Worker {
                     Ok(InstallOutcome::NeedFolder(ask)) => {
                         self.send(Event::NeedFolder { game_id: id, ask: *ask });
                     }
-                    Err(e) => self.fail(id, e),
+                    Err(e) => {
+                        if !matches!(e, Error::Cancelled) {
+                            crate::services::report::outcome(action, &id, &version, Some(&e.user_message()));
+                        }
+                        self.fail(id, e)
+                    }
                 }
             }
             Command::Uninstall { view } => {
                 let id = view.entry.id.clone();
-                match self.uninstall(&id) {
+                let result = self.uninstall(&id);
+                let error = result.as_ref().err().map(Error::user_message);
+                crate::services::report::outcome("remove", &id, "", error.as_deref());
+                match result {
                     Ok(message) => {
                         let view = Box::new(GameView {
                             installed: None,
@@ -476,7 +493,7 @@ impl Worker {
 
     fn refresh(&self, quiet: bool) {
         let result = (|| -> Result<Vec<GameView>, Error> {
-            let server = crate::services::server()?;
+            let server = crate::services::server_for_lists()?;
             let catalog = server.fetch_catalog()?;
             let games: Vec<CatalogEntry> = catalog.of(&Experience::Mods).cloned().collect();
             Ok(games.into_iter().map(|g| self.view_for(&server, g)).collect())

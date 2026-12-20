@@ -20,6 +20,17 @@ pub struct Config {
     /// back on by `[ start ]`.
     #[serde(default = "default_true")]
     pub auto_serve: bool,
+    /// When the owner last said he backed up the signing keys (seconds since
+    /// 1970), from the Health page.
+    #[serde(default)]
+    pub keys_backed_up: Option<u64>,
+    /// The Server page's settings (folder, Java, memory, restarts), from the
+    /// shared panel. Flattened, so they stay top-level `mc_…` keys in the file.
+    #[serde(flatten)]
+    pub mc: mccp_panel::Settings,
+    /// The Minecraft pack the server's mods are compared with (pack id).
+    #[serde(default)]
+    pub mc_sync_pack: Option<String>,
 }
 
 fn default_base_url() -> String {
@@ -41,6 +52,9 @@ impl Default for Config {
             base_url: default_base_url(),
             serve_port: default_serve_port(),
             auto_serve: true,
+            keys_backed_up: None,
+            mc: mccp_panel::Settings::default(),
+            mc_sync_pack: None,
         }
     }
 }
@@ -99,5 +113,21 @@ mod tests {
         assert_eq!(config.base_url, "https://example.com");
         assert_eq!(config.serve_port, 8787);
         assert!(config.auto_serve);
+        assert!(config.mc.server.is_none());
+        assert_eq!(config.mc.memory_max_mb, 6144);
+    }
+
+    #[test]
+    fn server_settings_keep_their_old_names() {
+        let old = br#"{"mc_server": "C:\\mc", "mc_memory_max_mb": 8192, "mc_auto_restart": true, "mc_sync_pack": "igloo"}"#;
+        let config: Config = serde_json::from_slice(old).unwrap();
+        assert_eq!(config.mc.server.as_deref(), Some(std::path::Path::new("C:\\mc")));
+        assert_eq!(config.mc.memory_max_mb, 8192);
+        assert_eq!(config.mc.memory_min_mb, 2048);
+        assert!(config.mc.auto_restart);
+        assert_eq!(config.mc_sync_pack.as_deref(), Some("igloo"));
+        let json = serde_json::to_value(&config).unwrap();
+        assert_eq!(json["mc_memory_max_mb"], 8192);
+        assert_eq!(json["mc_sync_pack"], "igloo");
     }
 }

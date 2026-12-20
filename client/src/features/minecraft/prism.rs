@@ -5,6 +5,7 @@
 use std::{
     path::{Path, PathBuf},
     process::Command,
+    time::{Duration, Instant},
 };
 
 use banada_core::{detect::prism::EXE, minecraft::is_server_address};
@@ -51,6 +52,37 @@ fn running_named(exe: &str) -> Option<bool> {
 fn running_named(_exe: &str) -> Option<bool> {
     None
 }
+
+/// Ask Prism to close, the way clicking its window's X does (never a forced
+/// kill: it may be saving), and wait up to `wait` for it to go. Returns
+/// whether Prism is closed now. It stays open if it asks the player
+/// something first (for instance because Minecraft is still running).
+pub fn close(wait: Duration) -> bool {
+    request_close(EXE);
+    let start = Instant::now();
+    loop {
+        match running() {
+            Some(false) => return true,
+            None => return false,
+            Some(true) if start.elapsed() >= wait => return false,
+            Some(true) => std::thread::sleep(Duration::from_millis(250)),
+        }
+    }
+}
+
+#[cfg(windows)]
+fn request_close(exe: &str) {
+    use std::os::windows::process::CommandExt;
+    // `taskkill` without /F posts a normal close request to the program's
+    // windows. Called by full path so nothing else can stand in for it.
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    let taskkill = Path::new(&root).join("System32").join("taskkill.exe");
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let _ = Command::new(taskkill).args(["/IM", exe]).creation_flags(CREATE_NO_WINDOW).status();
+}
+
+#[cfg(not(windows))]
+fn request_close(_exe: &str) {}
 
 /// The command line that starts Prism on an instance (and, if the pack
 /// names a server, joins it): `prismlauncher -l <folder> [-s <server>]`.

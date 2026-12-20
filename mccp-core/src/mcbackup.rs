@@ -1,0 +1,329 @@
+//! World backups for the owner's Minecraft server, and its crash reports.
+//!
+//! A backup is a zip of the world folders (`<level-name>`, and the
+//! `_nether` / `_the_end` folders Paper keeps beside it) in
+//! `<server>/banada-backups/`. It is written as `.part` and renamed when
+//! complete, so a half-written backup never looks finished. Restoring moves
+//! the current world folders aside into `banada-backups/replaced-<time>/`
+//! first: nothing is deleted or overwritten.
+
+use std::{
+    fs::{self, File},
+    io::{self, BufRead, BufReader},
+    path::{Component, Path, PathBuf},
+    time::SystemTime,
+};
+
+use crate::{Error, Result};
+
+/// The folder (inside the server folder) backups go to.
+pub const BACKUPS_FOLDER: &str = "banada-backups";
+/// Minecraft holds this open while it runs; it is never needed in a backup.
+const SKIP: &[&str] = &["session.lock"];
+
+/// One backup zip.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Backup {
+    pub file: String,
+    pub size: u64,
+    pub modified: Option<SystemTime>,
+}
+
+/// The world's folders that exist: the level itself, then Paper's
+/// `_nether` and `_the_end` beside it.
+pub fn world_folders(server: &Path, level_name: &str) -> Vec<String> {
+    [level_name.to_owned(), format!("{level_name}_nether"), format!("{level_name}_the_end")]
+        .into_iter()
+        .filter(|name| plain_name(name) && fs::symlink_metadata(server.join(name)).is_ok_and(|m| m.is_dir()))
+        .collect()
+}
+
+fn plain_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.chars().any(|c| matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control())
+}
+
+/// Zip the world into `banada-backups/<level>-<stamp>.zip`. `progress` hears
+/// each file's path. Returns the backup's path.
+pub fn backup(server: &Path, level_name: &str, stamp: &str, progress: &mut dyn FnMut(&str)) -> Result<PathBuf> {
+    if !plain_name(level_name) {
+        return Err(Error::Invalid(format!("The world name \"{level_name}\" isn't a plain folder name")));
+    }
+    let worlds = world_folders(server, level_name);
+    if worlds.is_empty() {
+        return Err(Error::Invalid(format!("There's no world folder \"{level_name}\" yet: start the server once to make one.")));
+    }
+    let dir = server.join(BACKUPS_FOLDER);
+    fs::create_dir_all(&dir).map_err(|e| Error::io(&dir, e))?;
+    let mut name = format!("{level_name}-{stamp}.zip");
+    let mut n = 1;
+    while fs::symlink_metadata(dir.join(&name)).is_ok() {
+        name = format!("{level_name}-{stamp}-{n}.zip");
+        n += 1;
+    }
+    let target = dir.join(&name);
+    let part = dir.join(format!("{name}.part"));
+    let result = (|| -> Result<()> {
+        let file = File::create(&part).map_err(|e| Error::io(&part, e))?;
+        let mut zip = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated)
+            .large_file(true);
+        for world in &worlds {
+            add_dir(&mut zip, server, Path::new(world), options, progress)?;
+        }
+        zip.finish().map_err(|e| Error::Invalid(format!("Couldn't finish the backup zip: {e}")))?;
+        Ok(())
+    })();
+    if let Err(e) = result {
+        let _ = fs::remove_file(&part);
+        return Err(e);
+    }
+    fs::rename(&part, &target).map_err(|e| Error::io(&target, e))?;
+    Ok(target)
+}
+
+fn add_dir(
+    zip: &mut zip::ZipWriter<File>,
+    server: &Path,
+    rel: &Path,
+    options: zip::write::SimpleFileOptions,
+    progress: &mut dyn FnMut(&str),
+) -> Result<()> {
+    let dir = server.join(rel);
+    let mut entries: Vec<_> = fs::read_dir(&dir).map_err(|e| Error::io(&dir, e))?.flatten().collect();
+    entries.sort_by_key(|e| e.file_name());
+    let name = zip_name(rel);
+    zip.add_directory(format!("{name}/"), options).map_err(|e| Error::Invalid(format!("Couldn't write the backup zip: {e}")))?;
+    for entry in entries {
+        let Ok(kind) = entry.file_type() else { continue };
+        let child = rel.join(entry.file_name());
+        if kind.is_dir() {
+            add_dir(zip, server, &child, options, progress)?;
+        } else if kind.is_file() {
+            if SKIP.iter().any(|s| entry.file_name() == *s) {
+                continue;
+            }
+            let name = zip_name(&child);
+            progress(&name);
+            let path = server.join(&child);
+            let mut file = File::open(&path).map_err(|e| Error::io(&path, e))?;
+            zip.start_file(name.as_str(), options).map_err(|e| Error::Invalid(format!("Couldn't write the backup zip: {e}")))?;
+            io::copy(&mut file, zip).map_err(|e| Error::io(&path, e))?;
+        }
+        // Links are left out: a backup holds the world's own files only.
+    }
+    Ok(())
+}
+
+fn zip_name(rel: &Path) -> String {
+    rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/")
+}
+
+/// Every finished backup, newest first.
+pub fn list_backups(server: &Path) -> Vec<Backup> {
+    let Ok(entries) = fs::read_dir(server.join(BACKUPS_FOLDER)) else { return Vec::new() };
+    let mut list: Vec<Backup> = entries
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter_map(|e| {
+            let file = e.file_name().to_string_lossy().into_owned();
+            if !file.to_ascii_lowercase().ends_with(".zip") {
+                return None;
+            }
+            let meta = e.metadata().ok()?;
+            Some(Backup { file, size: meta.len(), modified: meta.modified().ok() })
+        })
+        .collect();
+    list.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| b.file.cmp(&a.file)));
+    list
+}
+
+/// Put a backup back. The server must be stopped. The current world folders
+/// move to `banada-backups/replaced-<stamp>/` first; then the zip is unpacked.
+/// Only folders named after the world are unpacked, and no entry may leave them.
+pub fn restore(server: &Path, backup_file: &str, level_name: &str, stamp: &str) -> Result<()> {
+    if !plain_name(backup_file) || !plain_name(level_name) {
+        return Err(Error::Invalid("That backup or world name isn't a plain file name".into()));
+    }
+    let zip_path = server.join(BACKUPS_FOLDER).join(backup_file);
+    let file = File::open(&zip_path).map_err(|e| Error::io(&zip_path, e))?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| Error::Invalid(format!("{backup_file} isn't a readable zip: {e}")))?;
+    let allowed = [level_name.to_owned(), format!("{level_name}_nether"), format!("{level_name}_the_end")];
+
+    // Check every entry before changing anything.
+    let mut tops: Vec<String> = Vec::new();
+    for i in 0..archive.len() {
+        let entry = archive.by_index(i).map_err(|e| Error::Invalid(format!("{backup_file} is damaged: {e}")))?;
+        let Some(path) = entry.enclosed_name() else {
+            return Err(Error::Invalid(format!("{backup_file} has an entry that would land outside the world")));
+        };
+        let top = match path.components().next() {
+            Some(Component::Normal(top)) => top.to_string_lossy().into_owned(),
+            _ => return Err(Error::Invalid(format!("{backup_file} has an odd entry: {}", path.display()))),
+        };
+        if !allowed.contains(&top) {
+            return Err(Error::Invalid(format!(
+                "{backup_file} holds \"{top}\", which isn't this world ({level_name}). Was it made for another world?"
+            )));
+        }
+        if entry.is_symlink() {
+            return Err(Error::Invalid(format!("{backup_file} contains a link, so it wasn't restored")));
+        }
+        if !tops.contains(&top) {
+            tops.push(top);
+        }
+    }
+    if tops.is_empty() {
+        return Err(Error::Invalid(format!("{backup_file} is empty")));
+    }
+
+    // Move what's there now aside (all world folders, so nothing mixes).
+    let aside = server.join(BACKUPS_FOLDER).join(format!("replaced-{stamp}"));
+    for name in world_folders(server, level_name) {
+        fs::create_dir_all(&aside).map_err(|e| Error::io(&aside, e))?;
+        let from = server.join(&name);
+        let to = aside.join(&name);
+        if fs::symlink_metadata(&to).is_ok() {
+            return Err(Error::Invalid(format!("{} already exists; try again in a moment", to.display())));
+        }
+        fs::rename(&from, &to).map_err(|e| Error::io(&from, e))?;
+    }
+
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).map_err(|e| Error::Invalid(format!("{backup_file} is damaged: {e}")))?;
+        let Some(rel) = entry.enclosed_name() else { continue };
+        let out = server.join(&rel);
+        if entry.is_dir() {
+            fs::create_dir_all(&out).map_err(|e| Error::io(&out, e))?;
+            continue;
+        }
+        if let Some(parent) = out.parent() {
+            fs::create_dir_all(parent).map_err(|e| Error::io(parent, e))?;
+        }
+        let mut f = File::options().write(true).create_new(true).open(&out).map_err(|e| Error::io(&out, e))?;
+        io::copy(&mut entry, &mut f).map_err(|e| Error::io(&out, e))?;
+    }
+    Ok(())
+}
+
+/// The newest crash report written since `since`: its path and first lines.
+pub fn crash_report_since(server: &Path, since: SystemTime) -> Option<(PathBuf, Vec<String>)> {
+    let dir = server.join("crash-reports");
+    let newest = fs::read_dir(&dir)
+        .ok()?
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .filter(|(m, _)| *m >= since)
+        .max_by_key(|(m, _)| *m)?;
+    let lines = BufReader::new(File::open(&newest.1).ok()?).lines().map_while(|l| l.ok()).take(60).collect();
+    Some((newest.1, lines))
+}
+
+/// The "Description:" line and the first line of the error, from a crash report.
+pub fn crash_summary(lines: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(i) = lines.iter().position(|l| l.starts_with("Description:")) {
+        out.push(lines[i].clone());
+        if let Some(err) = lines[i + 1..].iter().find(|l| !l.trim().is_empty()) {
+            out.push(err.trim().to_owned());
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("banada-mcbackup-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write(dir: &Path, rel: &str, text: &str) {
+        let p = dir.join(rel);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, text).unwrap();
+    }
+
+    #[test]
+    fn backs_up_and_restores_a_world() {
+        let s = temp("roundtrip");
+        write(&s, "igloo/level.dat", "L1");
+        write(&s, "igloo/region/r.0.0.mca", "R1");
+        write(&s, "igloo/session.lock", "lock");
+        write(&s, "igloo_nether/DIM-1/region/r.mca", "N1");
+        write(&s, "other/keep.txt", "not the world");
+        let mut seen = Vec::new();
+        let zip = backup(&s, "igloo", "2026-12-20_10-00-00", &mut |p| seen.push(p.to_owned())).unwrap();
+        assert_eq!(zip, s.join("banada-backups/igloo-2026-12-20_10-00-00.zip"));
+        assert!(seen.contains(&"igloo/region/r.0.0.mca".to_owned()));
+        assert!(!seen.iter().any(|p| p.ends_with("session.lock")));
+        assert!(!s.join("banada-backups/igloo-2026-12-20_10-00-00.zip.part").exists());
+        // Same stamp again: a new name, never replacing.
+        let second = backup(&s, "igloo", "2026-12-20_10-00-00", &mut |_| {}).unwrap();
+        assert!(second.ends_with("igloo-2026-12-20_10-00-00-1.zip"));
+        assert_eq!(list_backups(&s).len(), 2);
+
+        // The world changes; restore puts the backup back and keeps the changed one.
+        write(&s, "igloo/level.dat", "L2");
+        write(&s, "igloo/new.dat", "new");
+        restore(&s, "igloo-2026-12-20_10-00-00.zip", "igloo", "2026-12-20_11-00-00").unwrap();
+        assert_eq!(fs::read_to_string(s.join("igloo/level.dat")).unwrap(), "L1");
+        assert!(!s.join("igloo/new.dat").exists());
+        assert_eq!(fs::read_to_string(s.join("igloo_nether/DIM-1/region/r.mca")).unwrap(), "N1");
+        assert_eq!(fs::read_to_string(s.join("banada-backups/replaced-2026-12-20_11-00-00/igloo/level.dat")).unwrap(), "L2");
+        assert_eq!(fs::read_to_string(s.join("banada-backups/replaced-2026-12-20_11-00-00/igloo/new.dat")).unwrap(), "new");
+        assert_eq!(fs::read_to_string(s.join("other/keep.txt")).unwrap(), "not the world");
+        let _ = fs::remove_dir_all(s);
+    }
+
+    #[test]
+    fn refuses_bad_backups() {
+        let s = temp("bad");
+        write(&s, "world/level.dat", "W");
+        fs::create_dir_all(s.join(BACKUPS_FOLDER)).unwrap();
+        let make = |name: &str, entries: &[&str]| {
+            let mut w = zip::ZipWriter::new(File::create(s.join(BACKUPS_FOLDER).join(name)).unwrap());
+            for e in entries {
+                w.start_file(*e, zip::write::SimpleFileOptions::default()).unwrap();
+            }
+            w.finish().unwrap();
+        };
+        make("escape.zip", &["world/../../evil.txt"]);
+        make("other.zip", &["mods/evil.jar"]);
+        make("empty.zip", &[]);
+        for bad in ["escape.zip", "other.zip", "empty.zip", "missing.zip", "../x.zip"] {
+            assert!(restore(&s, bad, "world", "t").is_err(), "{bad}");
+        }
+        // Nothing was moved.
+        assert_eq!(fs::read_to_string(s.join("world/level.dat")).unwrap(), "W");
+        assert!(!s.join(BACKUPS_FOLDER).join("replaced-t").exists());
+        assert!(backup(&s, "nope", "t", &mut |_| {}).is_err());
+        assert!(backup(&s, "../world", "t", &mut |_| {}).is_err());
+        let _ = fs::remove_dir_all(s);
+    }
+
+    #[test]
+    fn finds_new_crash_reports() {
+        let s = temp("crash");
+        let before = SystemTime::now() - std::time::Duration::from_secs(5);
+        assert!(crash_report_since(&s, before).is_none());
+        write(
+            &s,
+            "crash-reports/crash-2026-12-20_10.00.00-server.txt",
+            "---- Minecraft Crash Report ----\n// Oops.\n\nTime: today\nDescription: Exception in server tick loop\n\njava.lang.NullPointerException: boom\n\tat x.y\n",
+        );
+        let (path, lines) = crash_report_since(&s, before).unwrap();
+        assert!(path.ends_with("crash-2026-12-20_10.00.00-server.txt"));
+        assert_eq!(crash_summary(&lines), ["Description: Exception in server tick loop", "java.lang.NullPointerException: boom"]);
+        assert!(crash_report_since(&s, SystemTime::now() + std::time::Duration::from_secs(60)).is_none());
+        let _ = fs::remove_dir_all(s);
+    }
+}

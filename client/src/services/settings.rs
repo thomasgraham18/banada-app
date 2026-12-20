@@ -58,6 +58,13 @@ pub struct Settings {
     /// ("Locate Prism"); `None` = find it by itself.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prism_exe: Option<PathBuf>,
+    /// A random id made on first run. It is sent to Banada's own site so
+    /// the owner can see which installs are in use (see `identity`); it holds
+    /// nothing about the person. Empty until made.
+    pub install_id: String,
+    /// The player turned off sending that id (stored this way round so a
+    /// missing field means "send").
+    pub skip_usage_id: bool,
     /// Fields from a newer version, kept as they are.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
@@ -121,6 +128,8 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         skip_content_checks: take(&mut fields, "skip_content_checks"),
         announced_updates: take(&mut fields, "announced_updates"),
         prism_exe: take(&mut fields, "prism_exe"),
+        install_id: take(&mut fields, "install_id"),
+        skip_usage_id: take(&mut fields, "skip_usage_id"),
         other: fields,
     }
 }
@@ -265,6 +274,14 @@ mod tests {
         assert!(!tmp.0.join(format!("{FILE}.tmp")).exists());
         let Loaded::Ok(again) = load(&tmp.0) else { panic!() };
         assert_eq!(again, s);
+    }
+
+    #[test]
+    fn the_install_id_and_its_switch_survive_a_round_trip() {
+        let tmp = TempDir::new("usage-id");
+        let s = Settings { install_id: "0123456789abcdef0123456789abcdef".into(), skip_usage_id: true, ..Settings::default() };
+        save(&tmp.0, &s).unwrap();
+        assert_eq!(load(&tmp.0), Loaded::Ok(s));
     }
 
     #[test]

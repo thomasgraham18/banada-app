@@ -1,10 +1,11 @@
-//! Shared widgets. Each returns plain values (`bool` for "was clicked") so
-//! screens stay simple. Hover and selection fade in over a few frames
-//! (`animate_bool_with_time`), which is what makes the app feel alive.
+//! Shared widgets in the "Line Igloo" look: everything is a thin outline
+//! on the dark ground, square-cornered, and glow is the only depth. Each
+//! returns plain values (`bool` for "was clicked") so screens stay simple.
+//! Hover and selection fade in over a few frames (`animate_bool_with_time`).
 
 use eframe::egui::{
-    self, vec2, Align, Align2, Color32, CursorIcon, Frame, InnerResponse, Layout, Margin, Rect, Response,
-    RichText, Sense, Shadow, Stroke, StrokeKind, Ui, Vec2,
+    self, text::LayoutJob, vec2, Align, Align2, Color32, CursorIcon, FontId, Frame, InnerResponse, Layout, Margin,
+    Rect, Response, RichText, Sense, Stroke, StrokeKind, TextFormat, Ui, Vec2,
 };
 
 use crate::{fonts::*, paint, paint::Icon, tokens::*};
@@ -16,83 +17,103 @@ const FADE: f32 = 0.12;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tone {
     Neutral,
+    /// Cyan: information, "all".
     Accent,
+    /// Mint: OK, done, installed.
     Ok,
+    /// Amber: updated, running, needs a look.
     Warn,
     Error,
+    /// Coral: new. Use sparingly: coral is the call-to-action colour.
+    New,
 }
 
 impl Tone {
     pub fn color(self) -> Color32 {
         match self {
             Tone::Neutral => MUTED,
-            Tone::Accent => ACCENT,
-            Tone::Ok => OK,
-            Tone::Warn => WARN,
+            Tone::Accent => CYAN,
+            Tone::Ok => MINT,
+            Tone::Warn => AMBER,
             Tone::Error => ERROR,
+            Tone::New => CORAL,
         }
     }
 }
 
-/// The soft shadow under cards.
-fn card_shadow() -> Shadow {
-    Shadow {
-        offset: [0, 6],
-        blur: 22,
-        spread: 0,
-        color: Color32::from_black_alpha(90),
-    }
+/// One line of text with extra space between the letters (the mono labels'
+/// `letter-spacing`). `spacing` is in em, like CSS: 0.25 = a quarter of the
+/// font size.
+pub fn spaced_job(text: &str, font: FontId, color: Color32, spacing: f32) -> LayoutJob {
+    let extra = font.size * spacing;
+    let mut job = LayoutJob::default();
+    job.append(
+        text,
+        0.0,
+        TextFormat {
+            font_id: font,
+            color,
+            extra_letter_spacing: extra,
+            ..Default::default()
+        },
+    );
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = false;
+    job
 }
 
-/// The frame of a card: raised surface, 1 px border, rounded corners, a
-/// soft shadow.
+/// A mono label in capitals with wide letter spacing, as a plain label
+/// that takes layout space ("112 MODS · ALL MATCH").
+pub fn mono_label(ui: &mut Ui, text: &str, size: f32, color: Color32, spacing: f32) -> Response {
+    let job = spaced_job(&text.to_uppercase(), mono(size), color, spacing);
+    ui.add(egui::Label::new(job).selectable(false))
+}
+
+// ------------------------------------------------------------------ Cards ---
+
+/// The frame of a card: a 1 px outline on the ground, no fill, no shadow,
+/// square corners.
 pub fn card_frame() -> Frame {
     Frame::new()
-        .fill(SURFACE)
         .stroke(Stroke::new(1.0, LINE))
         .corner_radius(radius::CARD)
-        .shadow(card_shadow())
         .inner_margin(Margin::same(space::L as i8))
 }
+
+/// The gap between lines inside a card.
+pub const CARD_LINE_GAP: f32 = 9.0;
 
 /// A card that fills the available width.
 pub fn card<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
     card_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
+        // Cards hold a few short lines (name, details, status): give them
+        // more air than the default 6 px, so they don't read as one block.
+        ui.spacing_mut().item_spacing.y = CARD_LINE_GAP;
         add_contents(ui)
     })
 }
 
 /// A fixed-size card the whole of which can be clicked (Home's feature
-/// cards). Under the mouse it lifts a little, glows and its border turns
-/// accent. `add_contents` gets how hovered it is (0 to 1) to animate its
-/// own parts. Widgets added inside (a button) get their own clicks: the
-/// card is registered first, so they sit on top. Returns the card's click
-/// response.
+/// cards). Under the mouse its outline turns cyan and glows.
+/// `add_contents` gets how hovered it is (0 to 1) to animate its own parts.
+/// Widgets added inside (a button) get their own clicks: the card is
+/// registered first, so they sit on top. Returns the card's click response.
 pub fn clickable_card(ui: &mut Ui, size: Vec2, add_contents: impl FnOnce(&mut Ui, f32)) -> Response {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let t = ui.ctx().animate_bool_with_time(response.id, response.contains_pointer(), FADE * 1.5);
-    let card = rect.translate(vec2(0.0, -3.0 * t));
     let painter = ui.painter();
-    let shadow = Shadow {
-        offset: [0, (6.0 + 6.0 * t) as i8],
-        blur: (22.0 + 14.0 * t) as u8,
-        spread: 0,
-        color: Color32::from_black_alpha(90).lerp_to_gamma(ACCENT.gamma_multiply(0.30), t),
-    };
-    painter.add(shadow.as_shape(card, radius::CARD));
-    let top = SURFACE.lerp_to_gamma(SELECTED_BG, 0.25 + 0.55 * t);
-    paint::gradient_rect(painter, card, radius::CARD as f32, true, |y| top.lerp_to_gamma(SURFACE, y));
-    painter.rect_stroke(
-        card,
-        radius::CARD,
-        Stroke::new(1.0, LINE.lerp_to_gamma(ACCENT.gamma_multiply(0.8), t)),
-        StrokeKind::Inside,
-    );
+    if t > 0.0 {
+        painter.rect_filled(rect, 0, CYAN.gamma_multiply(0.03 * t));
+    }
+    paint::neon_rect(painter, rect, 1.0, LINE.lerp_to_gamma(CYAN.gamma_multiply(0.8), t), 0.6 * t);
     if response.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
-    let inner = card.shrink(space::L);
+    if response.has_focus() {
+        painter.rect_stroke(rect.expand(3.0), 0, Stroke::new(1.0, CYAN), StrokeKind::Outside);
+    }
+    let inner = rect.shrink(space::L);
     // A child Ui that takes no space of its own: the card already
     // allocated its rect, so the next card starts right after it.
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(Layout::top_down(Align::Min)));
@@ -101,21 +122,17 @@ pub fn clickable_card(ui: &mut Ui, size: Vec2, add_contents: impl FnOnce(&mut Ui
     response
 }
 
-/// A rounded square with a feature's icon, at the top of its Home card.
-/// `lit` (0 to 1) fills it with the brand gradient.
+/// A feature's line icon at the top of its Home card, in cyan. `lit`
+/// (0 to 1) adds its glow.
 pub fn icon_tile(ui: &mut Ui, icon: Icon, lit: f32) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
     let painter = ui.painter();
-    paint::gradient_rect(painter, rect, radius::CARD as f32, false, |t| {
-        paint::brand(t, 0.20 + 0.80 * lit)
-    });
-    if lit < 1.0 {
-        painter.rect_stroke(rect, radius::CARD, Stroke::new(1.0, ACCENT.gamma_multiply(0.35 * (1.0 - lit))), StrokeKind::Inside);
-    }
-    let color = ACCENT_HOVER.lerp_to_gamma(ON_ACCENT, lit);
-    paint::icon(painter, Rect::from_center_size(rect.center(), Vec2::splat(22.0)), icon, color);
+    paint::neon_rect(painter, rect, 1.0, CYAN.gamma_multiply(0.35 + 0.5 * lit), lit);
+    paint::icon(painter, Rect::from_center_size(rect.center(), Vec2::splat(22.0)), icon, CYAN);
     response
 }
+
+// ---------------------------------------------------------------- Buttons ---
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ButtonKind {
@@ -124,68 +141,48 @@ enum ButtonKind {
     Small,
 }
 
-/// The three buttons share one drawing: sized to their label, with a fade
-/// on hover, darker while pressed, and a focus ring for the keyboard.
+/// The three buttons share one drawing: an outline, a mono label in
+/// capitals with wide letter spacing, a glow that grows on hover, and a
+/// focus ring for the keyboard. None of them is filled.
 fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind) -> bool {
     let enabled = enabled && ui.is_enabled();
-    let (font, height, pad, min_width) = match kind {
-        ButtonKind::Primary => (text_strong(14.0), 36.0, 18.0, 104.0),
-        ButtonKind::Secondary => (text(14.0), 36.0, 16.0, 0.0),
-        ButtonKind::Small => (text_strong(13.0), 28.0, 12.0, 0.0),
+    let (font, spacing, height, pad, min_width, color, line) = match kind {
+        ButtonKind::Primary => (mono_bold(14.0), 0.25, 42.0, 24.0, 120.0, CORAL, 1.5),
+        ButtonKind::Secondary => (mono_bold(13.0), 0.15, 38.0, 18.0, 0.0, CYAN, 1.0),
+        ButtonKind::Small => (mono_bold(12.0), 0.12, 30.0, 12.0, 0.0, CYAN, 1.0),
     };
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), font, Color32::PLACEHOLDER);
-    let size = vec2((galley.size().x + 2.0 * pad).max(min_width), height);
+    let color = if enabled { color } else { MUTED.gamma_multiply(0.7) };
+    let job = spaced_job(&label.to_uppercase(), font, color, spacing);
+    let galley = ui.painter().layout_job(job);
+    // Letter spacing also follows the last letter; leave it out when centring.
+    let text_width = galley.size().x - galley.job.sections[0].format.extra_letter_spacing;
+    let size = vec2((text_width + 2.0 * pad).max(min_width), height);
     let (rect, response) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
     let hover = ui.ctx().animate_bool_with_time(response.id, enabled && response.hovered(), FADE);
     let pressed = enabled && response.is_pointer_button_down_on();
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        let r = radius::BUTTON;
-        let text_color = match (kind, enabled) {
-            (ButtonKind::Primary, true) => {
-                if hover > 0.0 {
-                    let glow = Shadow {
-                        offset: [0, 4],
-                        blur: 18,
-                        spread: 0,
-                        color: ACCENT.gamma_multiply(0.45 * hover),
-                    };
-                    painter.add(glow.as_shape(rect, r));
-                }
-                paint::gradient_rect(painter, rect, r as f32, false, |t| {
-                    let c = paint::brand(t, 1.0);
-                    if pressed {
-                        c.lerp_to_gamma(Color32::BLACK, 0.12)
-                    } else {
-                        c.lerp_to_gamma(Color32::WHITE, 0.14 * hover)
-                    }
-                });
-                ON_ACCENT
+        if enabled {
+            let fill = if pressed { 0.16 } else { 0.07 * hover };
+            if fill > 0.0 {
+                painter.rect_filled(rect, 0, color.gamma_multiply(fill));
             }
-            (ButtonKind::Primary, false) => {
-                painter.rect_filled(rect, r, TRACK);
-                MUTED
-            }
-            (ButtonKind::Secondary, _) => {
-                let fill = SURFACE_HOVER.lerp_to_gamma(SELECTED_BG, if pressed { 1.0 } else { hover });
-                let line = LINE.lerp_to_gamma(ACCENT.gamma_multiply(0.7), hover);
-                painter.rect_filled(rect, r, if enabled { fill } else { Color32::TRANSPARENT });
-                painter.rect_stroke(rect, r, Stroke::new(1.0, line), StrokeKind::Inside);
-                if enabled { TEXT } else { MUTED }
-            }
-            (ButtonKind::Small, _) => {
-                let color = if enabled { ACCENT } else { MUTED };
-                let fill = ACCENT.gamma_multiply(if pressed { 0.22 } else { 0.14 * hover });
-                painter.rect_filled(rect, r, fill);
-                let line = if enabled { ACCENT.gamma_multiply(0.45 + 0.45 * hover) } else { LINE };
-                painter.rect_stroke(rect, r, Stroke::new(1.0, line), StrokeKind::Inside);
-                if enabled { ACCENT.lerp_to_gamma(ACCENT_HOVER, hover) } else { color }
-            }
-        };
-        if response.has_focus() {
-            painter.rect_stroke(rect.expand(2.0), r + 2, Stroke::new(1.5, ACCENT_HOVER), StrokeKind::Outside);
+            // The primary button always glows a little; the others only
+            // under the mouse.
+            let resting = if kind == ButtonKind::Primary { 0.6 } else { 0.0 };
+            let line_color = if kind == ButtonKind::Primary { color } else { color.gamma_multiply(0.55 + 0.45 * hover) };
+            paint::neon_rect(painter, rect, line, line_color, resting + (1.0 - resting) * hover);
+        } else {
+            painter.rect_stroke(rect, 0, Stroke::new(1.0, LINE), StrokeKind::Inside);
         }
-        painter.galley(rect.center() - galley.size() / 2.0, galley, text_color);
+        if response.has_focus() {
+            painter.rect_stroke(rect.expand(3.0), 0, Stroke::new(1.0, ACCENT_HOVER), StrokeKind::Outside);
+        }
+        let pos = egui::pos2(rect.center().x - text_width / 2.0, rect.center().y - galley.size().y / 2.0);
+        if enabled && kind == ButtonKind::Primary {
+            paint::glow_galley(painter, pos, &galley, CORAL_GLOW);
+        }
+        painter.galley(pos, galley, color);
     }
     if enabled {
         response.on_hover_cursor(CursorIcon::PointingHand).clicked()
@@ -194,18 +191,19 @@ fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind) -> bool {
     }
 }
 
-/// The main action of a screen or card: the brand gradient, dark text,
-/// a glow under the mouse.
+/// The one call to action of a screen ("ENTER →", "INSTALL"): outlined in
+/// coral, glowing. At most one per screen; use `secondary_button` or
+/// `small_button` for the rest.
 pub fn primary_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
     button(ui, label, enabled, ButtonKind::Primary)
 }
 
-/// A quieter action next to a primary one: raised, outlined.
+/// Any other action: outlined in cyan, glowing under the mouse.
 pub fn secondary_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
     button(ui, label, enabled, ButtonKind::Secondary)
 }
 
-/// A small action inside a table row: outlined in the accent, compact.
+/// A compact action inside a row or a banner.
 pub fn small_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
     button(ui, label, enabled, ButtonKind::Small)
 }
@@ -226,66 +224,116 @@ pub fn link(ui: &mut Ui, label: &str, color: Color32, enabled: bool) -> bool {
     enabled && response.clicked()
 }
 
-/// A small rounded label, e.g. "Installed", "1 update".
+/// A two-sided outline switch ("KEEP MINE | REPLACE"). The chosen side is
+/// filled with its colour (`colors`) and dark text. Returns the side that
+/// was clicked this frame, if any (0 = left, 1 = right).
+pub fn segmented(ui: &mut Ui, labels: [&str; 2], chosen: usize, colors: [Color32; 2], enabled: bool) -> Option<usize> {
+    let enabled = enabled && ui.is_enabled();
+    let font = mono_bold(12.0);
+    let galleys = labels.map(|l| ui.painter().layout_job(spaced_job(&l.to_uppercase(), font.clone(), TEXT, 0.08)));
+    let widths = [galleys[0].size().x + 24.0, galleys[1].size().x + 24.0];
+    let height = 30.0;
+    let (rect, _) = ui.allocate_exact_size(vec2(widths[0] + widths[1], height), Sense::hover());
+    let mut clicked = None;
+    let mut x = rect.left();
+    for (i, galley) in galleys.into_iter().enumerate() {
+        let side = Rect::from_min_size(egui::pos2(x, rect.top()), vec2(widths[i], height));
+        x += widths[i];
+        let response = ui.interact(side, ui.scope_id().with(("segmented", labels[i])), if enabled { Sense::click() } else { Sense::hover() });
+        let painter = ui.painter();
+        let text_color = if i == chosen {
+            painter.rect_filled(side, 0, if enabled { colors[i] } else { MUTED });
+            ON_ACCENT
+        } else {
+            if enabled && response.hovered() {
+                painter.rect_filled(side, 0, colors[i].gamma_multiply(0.10));
+            }
+            MUTED
+        };
+        painter.galley_with_override_text_color(side.center() - galley.size() / 2.0, galley, text_color);
+        if enabled && response.hovered() {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
+        if response.clicked() && i != chosen {
+            clicked = Some(i);
+        }
+    }
+    ui.painter().rect_stroke(rect, 0, Stroke::new(1.0, MUTED.gamma_multiply(0.5)), StrokeKind::Inside);
+    clicked
+}
+
+// -------------------------------------------------------- Badges and dots ---
+
+/// A tag: mono capitals in a 1 px outline of its tone's colour, with a
+/// faint glow ("OK", "NEW", "UPDATED", "1 update").
 pub fn badge(ui: &mut Ui, label: &str, tone: Tone) -> Response {
     let color = tone.color();
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), text_strong(12.0), color);
+    let galley = ui.painter().layout_job(spaced_job(&tag_case(label), mono(11.0), color, 0.12));
     let size = galley.size() + vec2(16.0, 6.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-    ui.painter().rect_filled(rect, radius::PILL, color.gamma_multiply(0.16));
+    paint::neon_rect(ui.painter(), rect, 1.0, color, 0.35);
+    // Centre on the letters, not on the spacing after the last one.
+    let shift = galley.job.sections[0].format.extra_letter_spacing / 2.0;
     ui.painter()
-        .rect_stroke(rect, radius::PILL, Stroke::new(1.0, color.gamma_multiply(0.22)), StrokeKind::Inside);
-    ui.painter()
-        .galley(rect.center() - galley.size() / 2.0, galley, color);
+        .galley(rect.center() - galley.size() / 2.0 + vec2(shift, 0.0), galley, color);
     response
 }
 
-/// A small filled circle (online dot, unread dot), with a faint halo.
+/// Tags are in capitals, except a version ("v1.0.0" stays as it is).
+fn tag_case(label: &str) -> String {
+    let mut chars = label.chars();
+    if chars.next() == Some('v') && chars.next().is_some_and(|c| c.is_ascii_digit()) {
+        label.to_owned()
+    } else {
+        label.to_uppercase()
+    }
+}
+
+/// A small glowing dot (online, unread).
 pub fn dot(ui: &mut Ui, color: Color32, diameter: f32) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(diameter), Sense::hover());
-    ui.painter().circle_filled(rect.center(), diameter * 0.9, color.gamma_multiply(0.15));
+    ui.painter().circle_filled(rect.center(), diameter * 1.1, color.gamma_multiply(0.10));
+    ui.painter().circle_filled(rect.center(), diameter * 0.75, color.gamma_multiply(0.20));
     ui.painter().circle_filled(rect.center(), diameter / 2.0, color);
     response
 }
 
-/// A rounded progress bar `width` wide, `fraction` (0 to 1) full, in the
-/// brand gradient. For work that is still running, use `progress_bar_live`.
+// --------------------------------------------------------------- Progress ---
+
+/// A progress line `width` wide, `fraction` (0 to 1) along: 3 px of cyan
+/// with a glow. For work that is running right now, use
+/// `progress_bar_live`.
 pub fn progress_bar(ui: &mut Ui, fraction: f32, width: f32) -> Response {
     bar(ui, fraction, width, false)
 }
 
-/// A progress bar for work that is running right now: a light sweeps along
-/// the filled part. It keeps the window repainting, so only while running.
+/// A progress line for work that is running right now: a brighter light
+/// travels along the lit part. It keeps the window repainting, so only
+/// while running.
 pub fn progress_bar_live(ui: &mut Ui, fraction: f32, width: f32) -> Response {
     bar(ui, fraction, width, true)
 }
 
 fn bar(ui: &mut Ui, fraction: f32, width: f32, live: bool) -> Response {
-    let height = 8.0;
-    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    let height = 3.0;
+    // Some room above and below for the glow.
+    let (outer, response) = ui.allocate_exact_size(vec2(width, height + 8.0), Sense::hover());
+    let rect = Rect::from_center_size(outer.center(), vec2(width, height));
     let painter = ui.painter();
-    painter.rect_filled(rect, radius::PILL, TRACK);
+    painter.rect_filled(rect, 0, TRACK);
     let fraction = fraction.clamp(0.0, 1.0);
     if fraction > 0.0 {
-        // Never narrower than its height, so a small fraction still looks round.
-        let filled = (rect.width() * fraction).max(height);
-        let fill = Rect::from_min_size(rect.min, vec2(filled, height));
-        let share = filled / rect.width();
-        let glow = Shadow {
-            offset: [0, 0],
-            blur: 12,
-            spread: 0,
-            color: ACCENT.gamma_multiply(0.35),
-        };
-        painter.add(glow.as_shape(fill, radius::PILL));
-        paint::gradient_rect(painter, fill, height / 2.0, false, |t| paint::brand(t * share, 1.0));
+        let filled = rect.width() * fraction;
+        let y = rect.center().y;
+        let points = vec![egui::pos2(rect.left(), y), egui::pos2(rect.left() + filled, y)];
+        paint::neon_line(painter, points, height, CYAN);
         if live && fraction < 1.0 {
-            // A highlight 60 points wide that crosses the filled part every 1.6 s.
+            // A light 40 points wide that runs along the lit part every 1.6 s.
             let time = ui.input(|i| i.time) as f32;
-            let x = (time / 1.6).fract() * (filled + 120.0) - 60.0;
-            paint::gradient_rect(painter, fill, height / 2.0, false, |t| {
-                let d = ((t * filled - x) / 60.0).abs();
-                Color32::from_white_alpha((70.0 * (1.0 - d).max(0.0)) as u8)
+            let x = rect.left() + (time / 1.6).fract() * filled;
+            let spot = Rect::from_center_size(egui::pos2(x, y), vec2(40.0, height)).intersect(rect);
+            paint::gradient_rect(painter, spot, 0.0, false, |t| {
+                Color32::from_white_alpha((150.0 * (1.0 - (2.0 * t - 1.0).abs())) as u8)
             });
             ui.ctx().request_repaint();
         }
@@ -293,23 +341,72 @@ fn bar(ui: &mut Ui, fraction: f32, width: f32, live: bool) -> Response {
     response
 }
 
-/// A page title, with a short brand-gradient stroke under it.
+/// A progress line with its labels above it: what is happening on the left
+/// ("UPDATING"), how far on the right ("41 / 96"), both mono cyan.
+pub fn progress_line(ui: &mut Ui, label: &str, count: &str, fraction: f32, width: f32, live: bool) -> Response {
+    let (row, _) = ui.allocate_exact_size(vec2(width, 16.0), Sense::hover());
+    let painter = ui.painter();
+    painter.text(row.left_center(), Align2::LEFT_CENTER, label.to_uppercase(), mono(12.0), CYAN);
+    painter.text(row.right_center(), Align2::RIGHT_CENTER, count, mono(12.0), CYAN);
+    bar(ui, fraction, width, live)
+}
+
+// ---------------------------------------------------------------- Headers ---
+
+/// The logo: "Banada" in the neon script, warm white with a coral glow.
+pub fn logo(ui: &mut Ui, size: f32) -> Response {
+    script_title(ui, "Banada", size)
+}
+
+/// Words in the neon script, warm white with a coral glow: the logo and
+/// page titles only.
+pub fn script_title(ui: &mut Ui, title: &str, size: f32) -> Response {
+    let galley = ui.painter().layout_no_wrap(title.to_owned(), script(size), WARM_WHITE);
+    // The script's letters reach out of their box a little; leave room so
+    // the glow isn't clipped.
+    let (rect, response) = ui.allocate_exact_size(galley.size() + vec2(size * 0.2, 0.0), Sense::hover());
+    let pos = rect.min + vec2(size * 0.05, 0.0);
+    paint::glow_galley(ui.painter(), pos, &galley, CORAL_GLOW);
+    ui.painter().galley(pos, galley, WARM_WHITE);
+    response
+}
+
+/// The small mono label over a page title ("WHAT CHANGED"), in cyan.
+pub fn eyebrow(ui: &mut Ui, label: &str) -> Response {
+    mono_label(ui, label, 12.0, CYAN, 0.25)
+}
+
+/// A page title in the neon script.
 pub fn heading(ui: &mut Ui, title: &str) {
-    let response = ui.label(RichText::new(title).font(text_strong(26.0)).color(TEXT));
-    let bar = Rect::from_min_size(response.rect.left_bottom() + vec2(1.0, 4.0), vec2(28.0, 3.0));
-    paint::gradient_rect(ui.painter(), bar, 1.5, false, |t| paint::brand(t, 1.0));
-    ui.add_space(8.0);
+    script_title(ui, title, 52.0);
+    ui.add_space(4.0);
 }
 
 /// A page's header: title, an optional line under it, and actions on the
 /// right (whatever `actions` returns, e.g. which button was pressed). A
 /// long subtitle wraps before the actions instead of running under them.
 pub fn page_header<A>(ui: &mut Ui, title: &str, subtitle: Option<&str>, actions: impl FnOnce(&mut Ui) -> A) -> A {
+    page_header_with(ui, None, title, subtitle, actions)
+}
+
+/// `page_header` with a mono eyebrow over the title ("4 FILES CHANGED").
+pub fn page_header_with<A>(
+    ui: &mut Ui,
+    eyebrow_text: Option<&str>,
+    title: &str,
+    subtitle: Option<&str>,
+    actions: impl FnOnce(&mut Ui) -> A,
+) -> A {
     let ((), pressed) = split_row(
         ui,
         |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            if let Some(e) = eyebrow_text {
+                eyebrow(ui, e);
+            }
             heading(ui, title);
             if let Some(subtitle) = subtitle {
+                ui.add_space(2.0);
                 ui.label(RichText::new(subtitle).font(text(15.0)).color(TEXT_BODY));
             }
         },
@@ -319,9 +416,10 @@ pub fn page_header<A>(ui: &mut Ui, title: &str, subtitle: Option<&str>, actions:
     pressed
 }
 
-/// A small muted label above a group of things ("Recent activity").
+/// A small label above a group of things ("RECENT ACTIVITY"): mono
+/// capitals in cyan.
 pub fn section_label(ui: &mut Ui, label: &str) {
-    ui.label(RichText::new(label).font(text_strong(13.0)).color(MUTED));
+    mono_label(ui, label, 12.0, CYAN, 0.2);
 }
 
 /// A row with words on the left and actions (buttons, links) on the right.
@@ -353,9 +451,9 @@ pub fn page_scroll<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> R
         .show(ui, |ui| {
             Frame::new()
                 .inner_margin(Margin {
-                    left: space::XL as i8,
-                    right: space::XL as i8,
-                    top: space::L as i8,
+                    left: PAGE_MARGIN_X as i8,
+                    right: PAGE_MARGIN_X as i8,
+                    top: PAGE_MARGIN_TOP as i8,
                     bottom: space::XL as i8,
                 })
                 .show(ui, |ui| {
@@ -367,49 +465,98 @@ pub fn page_scroll<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> R
         .inner
 }
 
-/// One entry in the app's left navigation. `dot` shows a small accent dot
-/// (e.g. unread notifications).
-pub fn nav_item(ui: &mut Ui, label: &str, selected: bool, dot: bool) -> Response {
-    nav_item_with_icon(ui, None, label, selected, dot)
+/// A 1 px divider across the available width, in the soft line colour
+/// (between list rows).
+pub fn divider(ui: &mut Ui) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+    ui.painter().hline(rect.x_range(), rect.center().y, Stroke::new(1.0, LINE_SOFT));
 }
 
-/// A navigation entry with an icon before its label. The selected one gets
-/// a tinted background that fades to the right and a gradient bar on its
-/// left edge; both slide in when it becomes selected.
-pub fn nav_item_with_icon(ui: &mut Ui, icon: Option<Icon>, label: &str, selected: bool, dot: bool) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
+/// A dashed box with a coral mono label over a line of body text (the
+/// "NEVER TOUCHED" reassurance under the settings choice).
+pub fn dashed_note(ui: &mut Ui, label: &str, body: &str) -> Response {
+    let response = Frame::new()
+        .inner_margin(Margin::symmetric(18, 14))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 4.0;
+            mono_label(ui, label, 12.0, CORAL, 0.15);
+            ui.label(RichText::new(body).font(text(14.0)).color(MUTED));
+        })
+        .response;
+    let r = response.rect;
+    let points = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
+    ui.painter()
+        .extend(egui::Shape::dashed_line(&points, Stroke::new(1.0, MUTED.gamma_multiply(0.5)), 4.0, 4.0));
+    response
+}
+
+/// The admin's "ON AIR" neon sign: coral and glowing while `on`, a dim
+/// outline reading "OFF AIR" otherwise.
+pub fn on_air_sign(ui: &mut Ui, on: bool) -> Response {
+    let (label, color) = if on { ("ON AIR", CORAL) } else { ("OFF AIR", MUTED) };
+    let galley = ui.painter().layout_job(spaced_job(label, mono_bold(15.0), color, 0.3));
+    let shift = galley.job.sections[0].format.extra_letter_spacing;
+    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x - shift + 36.0, 44.0), Sense::hover());
+    let painter = ui.painter();
+    paint::neon_rect(painter, rect, if on { 2.0 } else { 1.0 }, if on { color } else { LINE }, if on { 1.0 } else { 0.0 });
+    let pos = rect.center() - galley.size() / 2.0 + vec2(shift / 2.0, 0.0);
+    if on {
+        paint::glow_galley(painter, pos, &galley, CORAL_GLOW);
+    }
+    painter.galley(pos, galley, color);
+    response
+}
+
+// ------------------------------------------------------------- Navigation ---
+
+/// One entry in a left navigation: mono, with a divider under it; the
+/// selected one turns cyan with a glowing underline. `dot` shows a small
+/// cyan dot (e.g. unread notifications).
+pub fn nav_item(ui: &mut Ui, label: &str, selected: bool, dot: bool) -> Response {
+    nav_entry(ui, None, label, selected, dot)
+}
+
+/// A navigation entry. The icon is no longer drawn (Line Igloo numbers its
+/// navigation instead, see `nav_entry`); kept so older callers still build.
+pub fn nav_item_with_icon(ui: &mut Ui, _icon: Option<Icon>, label: &str, selected: bool, dot: bool) -> Response {
+    nav_entry(ui, None, label, selected, dot)
+}
+
+/// A navigation entry, numbered when `number` is given ("02  Mods").
+pub fn nav_entry(ui: &mut Ui, number: Option<usize>, label: &str, selected: bool, dot: bool) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::click());
     let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered(), FADE);
     let chosen = ui.ctx().animate_bool_with_time(response.id.with("selected"), selected, FADE * 1.5);
     let painter = ui.painter();
-    if hover > 0.0 {
-        painter.rect_filled(rect, radius::BUTTON, SURFACE_HOVER.gamma_multiply(hover * (1.0 - chosen)));
-    }
+    let color = MUTED.lerp_to_gamma(TEXT, hover * (1.0 - chosen)).lerp_to_gamma(CYAN, chosen);
+    // The divider under every entry; the chosen one's is cyan and glows.
+    let y = rect.bottom() - 0.5;
+    let line = vec![egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)];
     if chosen > 0.0 {
-        paint::gradient_rect(painter, rect, radius::BUTTON as f32, false, |t| {
-            ACCENT.gamma_multiply(0.22 * chosen * (1.0 - 0.8 * t))
-        });
-        let bar_height = (rect.height() - 18.0) * chosen;
-        let bar = Rect::from_center_size(egui::pos2(rect.left() + 1.5, rect.center().y), vec2(3.0, bar_height));
-        paint::gradient_rect(painter, bar, 1.5, true, |t| paint::brand(t, 1.0));
+        painter.hline(rect.x_range(), y, Stroke::new(1.0, LINE));
+        paint::neon_line(painter, line, 1.0, CYAN.gamma_multiply(chosen));
+    } else {
+        painter.hline(rect.x_range(), y, Stroke::new(1.0, LINE));
     }
-    let mut x = rect.left() + space::M;
-    if let Some(icon) = icon {
-        let color = TEXT_BODY.lerp_to_gamma(TEXT, hover).lerp_to_gamma(ACCENT_HOVER, chosen);
-        paint::icon(painter, Rect::from_center_size(egui::pos2(x + 9.0, rect.center().y), Vec2::splat(18.0)), icon, color);
-        x += 18.0 + 12.0;
-    }
-    let galley = painter.layout_no_wrap(
-        label.to_owned(),
-        if selected { text_strong(14.0) } else { text(14.0) },
-        TEXT_BODY.lerp_to_gamma(TEXT, hover.max(chosen)),
-    );
-    let text_pos = egui::pos2(x, rect.center().y - galley.size().y / 2.0);
+    let text = match number {
+        Some(n) => format!("{n:02}  {label}"),
+        None => label.to_owned(),
+    };
+    let galley = painter.layout_no_wrap(text, mono(14.0), color);
+    let text_pos = egui::pos2(rect.left(), rect.center().y - galley.size().y / 2.0);
     let text_right = text_pos.x + galley.size().x;
-    painter.galley(text_pos, galley, TEXT);
+    if chosen > 0.0 {
+        paint::glow_galley(painter, text_pos, &galley, CYAN.gamma_multiply(0.6 * chosen));
+    }
+    painter.galley(text_pos, galley, color);
     if dot {
-        let c = egui::pos2(text_right + 9.0, rect.center().y);
-        painter.circle_filled(c, 6.0, ACCENT.gamma_multiply(0.18));
-        painter.circle_filled(c, 3.5, ACCENT);
+        let c = egui::pos2(text_right + 10.0, rect.center().y);
+        painter.circle_filled(c, 6.0, CYAN.gamma_multiply(0.15));
+        painter.circle_filled(c, 3.0, CYAN);
+    }
+    if response.has_focus() {
+        painter.rect_stroke(rect.expand(2.0), 0, Stroke::new(1.0, CYAN), StrokeKind::Outside);
     }
     if response.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);

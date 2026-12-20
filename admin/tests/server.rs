@@ -74,6 +74,7 @@ fn mock(dir: &Dir) -> PathBuf {
 /// Publish the mock into `dir/site` with `base` as the server address.
 fn publish_site(dir: &Dir, base: &str) {
     let opts = PublishOptions {
+        notes: None,
         mock: mock(dir),
         site: dir.site(),
         base_url: base.to_owned(),
@@ -287,6 +288,42 @@ fn only_get_and_head_are_allowed() {
     }
     // The site was not touched.
     assert!(dir.site().join("games.json").is_file());
+}
+
+#[test]
+fn the_inbox_takes_only_small_checked_posts() {
+    let dir = Dir::new("inbox");
+    publish_site(&dir, "http://localhost");
+    let mut opts = ServerOptions::with_inbox(dir.site());
+    opts.addr = "127.0.0.1:0".parse().unwrap();
+    let server = start_server(opts, quiet()).unwrap();
+    let addr = server.local_addr();
+    let post = |path: &str, headers: &str, body: &str| {
+        raw(
+            addr,
+            format!("POST {path} HTTP/1.1\r\nHost: x\r\n{headers}Content-Length: {}\r\n\r\n{body}", body.len()).as_bytes(),
+        )
+        .status
+    };
+    let id = "X-Banada-Id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\nX-Banada-Version: 0.7.0\r\n";
+    let event = r#"{"action":"install","pack":"alpha","version":"1.0.0","ok":true}"#;
+    assert_eq!(post("/event", id, event), 200);
+    assert_eq!(post("/event", "", event), 403);
+    assert_eq!(post("/event", id, "nope"), 400);
+    assert_eq!(post("/report", "", r#"{"text":"Banada 0.7.0","note":"help"}"#), 200);
+    assert_eq!(post("/catalog.json", id, event), 404);
+    let huge = "x".repeat(40 * 1024);
+    assert_eq!(post("/report", id, &huge), 413);
+    // Other methods are still refused.
+    let reply = raw(addr, b"PUT /event HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n");
+    assert_eq!(reply.status, 405);
+
+    let usage = banada_admin::usage::dir_for_site(&dir.site());
+    let friends = banada_admin::usage::summarize(&usage);
+    assert_eq!(friends[0].outcomes.len(), 1);
+    assert_eq!(banada_admin::inbox::reports(&usage)[0].note.as_deref(), Some("help"));
+    // Nothing was written into the site.
+    assert!(!dir.site().join("event").exists() && !dir.site().join("reports").exists());
 }
 
 #[test]
@@ -544,6 +581,7 @@ fn a_manifest_published_while_serving_is_seen_at_once() {
     // Change a file and publish again: the next request sees the new version.
     write(&dir.path().join("mock").join("test-game").join("alpha").join("GAME").join("mods").join("a.txt"), b"v2");
     let opts = PublishOptions {
+        notes: None,
         mock: dir.path().join("mock"),
         site: dir.site(),
         base_url: "http://localhost".into(),
@@ -648,4 +686,33 @@ fn an_interrupted_download_resumes_from_the_server() {
     let log = log.lock().unwrap();
     assert_eq!(log.len(), 1, "one request for the rest");
     assert_eq!(log[0].status, 206);
+}
+
+#[test]
+fn who_asked_reaches_the_request_log_and_the_usage_file() {
+    let dir = Dir::new("usage");
+    publish_site(&dir, "http://localhost");
+    let (server, log) = serve(&dir.site());
+    let addr = server.local_addr();
+    let id = "0123456789abcdef0123456789abcdef";
+    let headers = format!("X-Banada-Id: {id}\r\nX-Banada-Version: 0.5.0\r\n");
+    assert_eq!(request(addr, "GET", "/manifests/alpha.json", &headers).status, 200);
+    // A malformed id is ignored rather than trusted.
+    assert_eq!(request(addr, "GET", "/catalog.json", "X-Banada-Id: ../../x\r\n").status, 200);
+    drop(server);
+
+    let log = log.lock().unwrap();
+    let who = log[0].client.as_ref().expect("label read");
+    assert_eq!((who.id.as_str(), who.version.as_deref()), (id, Some("0.5.0")));
+    assert!(log[1].client.is_none());
+
+    // The same entries, through the usage log.
+    let usage = banada_admin::usage::UsageLog::new(dir.site().parent().unwrap().join("usage"));
+    for entry in log.iter() {
+        usage.record(entry);
+    }
+    let friends = banada_admin::usage::summarize(&banada_admin::usage::dir_for_site(&dir.site()));
+    let zoe = friends.iter().find(|f| f.id.as_deref() == Some(id)).unwrap();
+    assert!(zoe.packs.contains_key("alpha"));
+    assert_eq!(friends.len(), 2);
 }

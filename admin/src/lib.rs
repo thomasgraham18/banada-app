@@ -41,8 +41,14 @@
 //!   pack's file tree), with every path validated and links refused.
 //!
 //! * [`minecraft`]: import the owner's Prism instance export as a Minecraft pack.
+//! * [`mcsync`]: compare the server's mods with a Minecraft pack's and copy them across.
+//! * The Minecraft server itself (`mcserver`, `mcprocess`, `modrinth`, `mcbackup`,
+//!   `mcplayers`, `mcstats`, `motd`) lives in the `mccp-core` crate, shared with the
+//!   standalone server app; it is re-exported here under the same names.
 //! * [`release`]: the app's own releases: the signing key ([`keygen`]) and
 //!   publishing a version into the site's `app/` folder ([`release()`]).
+//! * [`site_settings`]: the owner's message and name (`mock/site.json`), written into the catalog.
+//! * [`inbox`]: install outcomes and reports friends' apps post to the server.
 //! * [`server`]: a small built-in web server for the site folder (what the
 //!   Cloudflare Tunnel points at), with a strict allowlist of URLs.
 //!
@@ -50,12 +56,20 @@
 //! through a callback, so both the command line and the visual editor can drive it.
 
 pub mod error;
+pub mod health;
+pub mod inbox;
+pub mod mcsync;
 pub mod minecraft;
 pub mod publish;
 pub mod release;
 pub mod scan;
 pub mod server;
+pub mod site_settings;
+pub mod usage;
 pub mod workspace;
+
+// The Minecraft server tools, shared with the standalone app (see `mccp-core`).
+pub use mccp_core::{mcbackup, mcplayers, mcprocess, mcserver, mcstats, modrinth, motd};
 
 pub use banada_core::manifest::{Detection, Location, LocationKind, Manifest};
 pub use error::{AdminError, Result};
@@ -70,7 +84,7 @@ pub use scan::{
 pub use banada_core::catalog::Experience;
 pub use minecraft::{import_export, preview_export, ExportPreview, ImportReport, MINECRAFT_FOLDER};
 pub use release::{keygen, read_key, release, ReleaseOptions, ReleaseReport};
-pub use server::{start as start_server, OnRequest, RequestLog, ServerHandle, ServerOptions};
+pub use server::{start as start_server, ClientInfo, OnRequest, RequestLog, ServerHandle, ServerOptions};
 pub use workspace::{
     add_folder, add_location, add_paths, delete_folder, delete_game, delete_location, delete_pack, load_games, read_tree,
     remove_file, rename_folder, rename_game, rename_location, save_game, save_pack, set_location, CopyProgress,

@@ -78,6 +78,17 @@ pub fn feed_url() -> String {
     }
 }
 
+/// The update feed. The id is sent only when the feed is on Banada's own
+/// site, never to a third party such as GitHub.
+fn open_feed() -> banada_core::error::Result<UpdateFeed> {
+    let key = update::parse_public_key(PUBLIC_KEY)?;
+    let url = feed_url();
+    match super::client_id() {
+        Some(id) if url.starts_with(super::SERVER_URL) => UpdateFeed::identified(&url, key, &id),
+        _ => UpdateFeed::new(&url, key),
+    }
+}
+
 /// The button that starts an update, by kind of copy.
 pub fn action_label() -> &'static str {
     if dirs::is_portable() {
@@ -223,8 +234,7 @@ impl Updates {
         let tx = self.tx.clone();
         let spawned = thread::Builder::new().name("update-check".into()).spawn(move || {
             let check = || {
-                update::parse_public_key(PUBLIC_KEY)
-                    .and_then(|key| UpdateFeed::new(&feed_url(), key))
+                open_feed()
                     .and_then(|feed| feed.latest())
             };
             let mut result = check();
@@ -324,8 +334,7 @@ impl Updates {
                 let fraction = done as f32 / file.size.max(1) as f32;
                 reporter.progress(Some(fraction * 0.95), "Downloading...");
             };
-            let result = update::parse_public_key(PUBLIC_KEY)
-                .and_then(|key| UpdateFeed::new(&feed_url(), key))
+            let result = open_feed()
                 .and_then(|feed| feed.download(file, &app_dirs.updates(), reporter.cancel_flag(), &mut progress))
                 .and_then(|path| {
                     reporter.progress(Some(0.97), "Checking the download...");

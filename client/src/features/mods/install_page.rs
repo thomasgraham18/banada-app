@@ -1,7 +1,7 @@
 //! The install page: what the worker has told us about one install.
 
 use banada_core::install::Progress;
-use banada_ui::{self as kit, mono_bold, space, text, text_strong};
+use banada_ui::{self as kit, space, text};
 use eframe::egui::{self, Align, Align2, Layout, Margin, RichText, Sense, Stroke, Vec2};
 
 use super::{theme::*, view::*, worker::GameView, Action};
@@ -35,8 +35,11 @@ pub(super) enum Outcome {
 
 /// The install page: what the worker has told us about one install.
 pub(super) struct InstallPage {
+    /// Matches the page to worker events.
     pub(super) pack_id: String,
-    pub(super) game_id: String,
+    /// What the player sees: names, not ids.
+    pub(super) pack_name: String,
+    pub(super) game_name: String,
     pub(super) file_count: usize,
     /// False for packs that only write to Documents/AppData.
     pub(super) needs_game: bool,
@@ -62,7 +65,8 @@ impl InstallPage {
         let needs_game = view.info.as_ref().is_none_or(|i| i.needs_game);
         let mut page = InstallPage {
             pack_id: view.entry.id.clone(),
-            game_id: view.entry.game_id().to_owned(),
+            pack_name: view.entry.name.clone(),
+            game_name: view.entry.game_name().to_owned(),
             file_count,
             needs_game,
             phase: 0,
@@ -198,7 +202,8 @@ fn capitalized(s: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The marker in front of a step: a small painted circle.
+/// The marker in front of a step: a small hollow circle that glows (the
+/// Line Igloo timeline node).
 #[derive(Clone, Copy)]
 enum StepMark {
     Done,
@@ -211,16 +216,15 @@ fn paint_step_mark(ui: &egui::Ui, center: egui::Pos2, mark: StepMark) {
     let p = ui.painter();
     match mark {
         StepMark::Done => {
-            p.circle_filled(center, 7.0, GREEN.gamma_multiply(0.2));
-            p.circle_filled(center, 3.5, GREEN);
+            kit::paint::neon_circle(p, center, 6.0, 2.0, GREEN);
+            p.circle_filled(center, 2.5, GREEN);
         }
         StepMark::Running => {
-            p.circle_stroke(center, 6.5, Stroke::new(2.0, ACCENT));
-            p.circle_filled(center, 2.5, ACCENT);
+            kit::paint::neon_circle(p, center, 6.0, 2.0, ACCENT);
         }
         StepMark::Failed => {
-            p.circle_filled(center, 7.0, RED.gamma_multiply(0.2));
-            p.circle_filled(center, 3.5, RED);
+            kit::paint::neon_circle(p, center, 6.0, 2.0, RED);
+            p.circle_filled(center, 2.5, RED);
         }
         StepMark::Waiting => {
             p.circle_stroke(center, 6.5, Stroke::new(1.0, LINE));
@@ -250,13 +254,13 @@ pub(super) fn draw_install_page(ui: &mut egui::Ui, page: &InstallPage) -> Option
                     ui.spacing_mut().item_spacing.y = 0.0;
 
                     // Header.
-                    ui.label(RichText::new(format!("Mods  /  {}", page.game_id)).color(MUTED));
-                    ui.add_space(space::S);
+                    kit::eyebrow(ui, &format!("Mods  /  {}", page.game_name));
+                    ui.add_space(2.0);
                     let title = match &page.outcome {
-                        None => format!("Installing {}", page.pack_id),
-                        Some(Outcome::Done(_)) => format!("Installed {}", page.pack_id),
-                        Some(Outcome::Failed(_)) => format!("Couldn't install {}", page.pack_id),
-                        Some(Outcome::Cancelled(_)) => format!("Install of {} cancelled", page.pack_id),
+                        None => format!("Installing {}", page.pack_name),
+                        Some(Outcome::Done(_)) => format!("Installed {}", page.pack_name),
+                        Some(Outcome::Failed(_)) => format!("Couldn't install {}", page.pack_name),
+                        Some(Outcome::Cancelled(_)) => format!("Install of {} cancelled", page.pack_name),
                     };
                     kit::heading(ui, &title);
                     ui.add_space(space::L);
@@ -271,10 +275,10 @@ pub(super) fn draw_install_page(ui: &mut egui::Ui, page: &InstallPage) -> Option
                             capitalized(page.step_label(page.phase, true))
                         };
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(step).font(text_strong(15.0)).color(TEXT));
+                            kit::mono_label(ui, &step, 13.0, ACCENT, 0.1);
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 let percent = format!("{:.0}%", page.overall_fraction() * 100.0);
-                                ui.label(RichText::new(percent).font(mono_bold(14.0)).color(ACCENT));
+                                ui.label(RichText::new(percent).font(regular(13.0)).color(ACCENT));
                             });
                         });
                         ui.add_space(space::M);
@@ -297,11 +301,11 @@ pub(super) fn draw_install_page(ui: &mut egui::Ui, page: &InstallPage) -> Option
                             let name = capitalized(page.step_label(i, false));
                             let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::hover());
                             let (mark, color, font) = if failed && i == page.phase {
-                                (StepMark::Failed, TEXT, text_strong(14.0))
+                                (StepMark::Failed, TEXT, kit::text_medium(14.0))
                             } else if i < page.phase || matches!(page.outcome, Some(Outcome::Done(_))) {
                                 (StepMark::Done, DESC, text(14.0))
                             } else if i == page.phase && running {
-                                (StepMark::Running, TEXT, text_strong(14.0))
+                                (StepMark::Running, TEXT, kit::text_medium(14.0))
                             } else {
                                 (StepMark::Waiting, MUTED, text(14.0))
                             };

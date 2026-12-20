@@ -75,6 +75,12 @@ enum Command {
         #[arg(long, default_value = "127.0.0.1")]
         bind: IpAddr,
     },
+    /// Show which friends use Banada and what they fetched, from the usage
+    /// log the server keeps in `usage\` beside the site folder.
+    Usage {
+        #[arg(long)]
+        site: PathBuf,
+    },
     /// Make a signing key: the release key (app updates) or the content key
     /// (pack lists). Keep it outside the repo and back it up: without the
     /// release key installed copies can't be updated, without the content
@@ -110,6 +116,10 @@ enum Command {
         /// Release even if the version isn't newer than the one in app/.
         #[arg(long)]
         force: bool,
+        /// Whose release, as the file names start: banada, or banada-panel for the
+        /// standalone server app.
+        #[arg(long, default_value = "banada")]
+        app: String,
     },
     /// Import a Prism instance export (zip) as a Minecraft pack in
     /// <workspace>/mock/minecraft/<id>. Worlds, Distant Horizons data,
@@ -221,6 +231,7 @@ fn run(cli: Cli) -> banada_admin::Result<ExitCode> {
             // Refuse to build on a site someone else changed.
             sign_site(&site, &key, &[])?;
             let opts = PublishOptions {
+                notes: None,
                 mock,
                 site,
                 base_url,
@@ -308,7 +319,7 @@ fn run(cli: Cli) -> banada_admin::Result<ExitCode> {
             println!("{}", banada_core::update::to_hex(key.verifying_key().as_bytes()));
             Ok(ExitCode::SUCCESS)
         }
-        Command::Release { site, version, notes, installer, portable, key, public_key_file, force } => {
+        Command::Release { site, version, notes, installer, portable, key, public_key_file, force, app } => {
             use banada_admin::AdminError;
             let notes = std::fs::read_to_string(&notes).map_err(|e| AdminError::io(&notes, e))?;
             let key = read_key(&key)?;
@@ -323,6 +334,7 @@ fn run(cli: Cli) -> banada_admin::Result<ExitCode> {
                 }
             }
             let report = release(&ReleaseOptions {
+                app,
                 site,
                 version,
                 notes,
@@ -339,12 +351,18 @@ fn run(cli: Cli) -> banada_admin::Result<ExitCode> {
             println!("signed with public key {}", report.public_key);
             Ok(ExitCode::SUCCESS)
         }
+        Command::Usage { site } => {
+            let dir = banada_admin::usage::dir_for_site(&site);
+            print!("{}", banada_admin::usage::report(&banada_admin::usage::summarize(&dir)));
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Serve { site, port, bind } => {
-            let mut opts = ServerOptions::new(site.clone());
+            let mut opts = ServerOptions::with_inbox(site.clone());
             opts.addr = SocketAddr::new(bind, port);
+            let usage = Arc::new(banada_admin::usage::UsageLog::new(banada_admin::usage::dir_for_site(&site)));
             let server = start_server(
                 opts,
-                Arc::new(|r| println!("{} {} {} {}", r.method, r.path, r.status, human(r.bytes))),
+                usage.wrap(Arc::new(|r| println!("{} {} {} {}", r.method, r.path, r.status, human(r.bytes)))),
             )?;
             let addr = server.local_addr();
             println!("serving {} at http://{addr}", site.display());

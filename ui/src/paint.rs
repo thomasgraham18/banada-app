@@ -1,6 +1,7 @@
-//! Low-level drawing: gradient fills, soft glows, the app's line icons and
-//! text cut to a width. egui fills shapes with one colour, so gradients are
-//! drawn as meshes (triangles with a colour per corner).
+//! Low-level drawing: neon lines and outlines (the Line Igloo glow), glowing
+//! text, the neon igloo, the app's line icons and text cut to a width.
+//! egui can't blur or fill with a gradient, so glows are layered strokes
+//! and gradients are meshes (triangles with a colour per corner).
 
 use eframe::egui::{
     self, epaint::Mesh, pos2, text::LayoutJob, vec2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke,
@@ -71,13 +72,13 @@ pub fn gradient_rect(
     painter.add(Shape::mesh(mesh));
 }
 
-/// The brand gradient (`ACCENT` to `ACCENT_2`) at `t`, with `alpha` (0 to 1).
+/// The old brand gradient, now cyan to violet at `t`, with `alpha` (0 to 1).
+/// Line Igloo uses no gradient fills; this is for the rare thin accent.
 pub fn brand(t: f32, alpha: f32) -> Color32 {
     ACCENT.lerp_to_gamma(ACCENT_2, t).gamma_multiply(alpha)
 }
 
-/// A soft round glow that fades out to nothing at `radius`: light for the
-/// window backdrop and behind highlighted things.
+/// A soft round glow that fades out to nothing at `radius`.
 pub fn glow(painter: &Painter, center: Pos2, radius: f32, color: Color32) {
     // Rings from the centre outwards, with how much of the colour each keeps.
     const RINGS: [(f32, f32); 5] = [(0.0, 1.0), (0.25, 0.78), (0.5, 0.42), (0.75, 0.14), (1.0, 0.0)];
@@ -103,13 +104,148 @@ pub fn glow(painter: &Painter, center: Pos2, radius: f32, color: Color32) {
     painter.add(Shape::mesh(mesh));
 }
 
-/// The window's backdrop behind the pages: two faint glows in the brand
-/// colours, so the dark background isn't flat. Kept inside `rect`.
-pub fn backdrop(painter: &Painter, rect: Rect) {
-    let painter = &painter.with_clip_rect(rect.intersect(painter.clip_rect()));
-    let size = rect.width().max(rect.height());
-    glow(painter, pos2(rect.right() - size * 0.08, rect.top() - size * 0.10), size * 0.55, ACCENT.gamma_multiply(0.09));
-    glow(painter, pos2(rect.left() + size * 0.15, rect.bottom() + size * 0.18), size * 0.5, ACCENT_2.gamma_multiply(0.05));
+// ------------------------------------------------------------- Neon lines ---
+//
+// egui can't blur, so a neon glow is faked by drawing the same line a few
+// times underneath, wider and fainter each time.
+
+/// The halo layers under a neon line: (extra width, opacity).
+const HALO: [(f32, f32); 3] = [(9.0, 0.07), (5.0, 0.13), (2.5, 0.25)];
+
+/// An open line (a polyline) in `color`, `width` wide, with a neon glow.
+pub fn neon_line(painter: &Painter, points: Vec<Pos2>, width: f32, color: Color32) {
+    for (extra, alpha) in HALO {
+        painter.add(Shape::line(points.clone(), Stroke::new(width + extra, color.gamma_multiply(alpha))));
+    }
+    painter.add(Shape::line(points, Stroke::new(width, color)));
+}
+
+/// A closed outline with a neon glow.
+pub fn neon_closed(painter: &Painter, points: Vec<Pos2>, width: f32, color: Color32) {
+    for (extra, alpha) in HALO {
+        painter.add(Shape::closed_line(points.clone(), Stroke::new(width + extra, color.gamma_multiply(alpha))));
+    }
+    painter.add(Shape::closed_line(points, Stroke::new(width, color)));
+}
+
+/// A square outline that glows outside and in (the guide's
+/// `box-shadow: 0 0 14px c, inset 0 0 14px c`), scaled by `strength`
+/// (0 = a plain line, 1 = full glow).
+pub fn neon_rect(painter: &Painter, rect: Rect, width: f32, color: Color32, strength: f32) {
+    if strength > 0.0 {
+        // Outside: rings that fade outwards.
+        for i in 1..=6 {
+            let d = i as f32 * 1.6;
+            let alpha = 0.16 * strength * (1.0 - i as f32 / 7.0);
+            painter.rect_stroke(rect.expand(d), 0, Stroke::new(1.6, color.gamma_multiply(alpha)), egui::StrokeKind::Middle);
+        }
+        // Inside: the same, fainter.
+        for i in 1..=5 {
+            let d = i as f32 * 1.6;
+            if rect.width() <= 2.0 * d || rect.height() <= 2.0 * d {
+                break;
+            }
+            let alpha = 0.09 * strength * (1.0 - i as f32 / 6.0);
+            painter.rect_stroke(rect.shrink(d), 0, Stroke::new(1.6, color.gamma_multiply(alpha)), egui::StrokeKind::Middle);
+        }
+    }
+    painter.rect_stroke(rect, 0, Stroke::new(width, color), egui::StrokeKind::Inside);
+}
+
+/// A circle outline with a neon glow (the changelog's timeline nodes).
+pub fn neon_circle(painter: &Painter, center: Pos2, radius: f32, width: f32, color: Color32) {
+    for (extra, alpha) in HALO {
+        painter.circle_stroke(center, radius, Stroke::new(width + extra, color.gamma_multiply(alpha)));
+    }
+    painter.circle_stroke(center, radius, Stroke::new(width, color));
+}
+
+/// Text with a soft halo in `glow` behind it: the script titles' coral
+/// glow. `pos` and `anchor` place it as `Painter::text` does. Returns its
+/// rect.
+pub fn glow_text(
+    painter: &Painter,
+    pos: Pos2,
+    anchor: egui::Align2,
+    text: &str,
+    font: FontId,
+    color: Color32,
+    glow: Color32,
+) -> Rect {
+    let galley = painter.layout_no_wrap(text.to_owned(), font, color);
+    let rect = anchor.anchor_size(pos, galley.size());
+    glow_galley(painter, rect.min, &galley, glow);
+    painter.galley(rect.min, galley, color);
+    rect
+}
+
+/// The halo behind already laid-out text: copies of it in `glow`, faint,
+/// in a ring around where it will be drawn.
+pub fn glow_galley(painter: &Painter, pos: Pos2, galley: &std::sync::Arc<egui::Galley>, glow: Color32) {
+    let size = galley.size().y;
+    for (r, alpha) in [(size * 0.09, 0.05), (size * 0.05, 0.10), (size * 0.025, 0.16)] {
+        for k in 0..8 {
+            let a = std::f32::consts::TAU * k as f32 / 8.0;
+            let offset = vec2(a.cos(), a.sin()) * r;
+            painter.galley_with_override_text_color(pos + offset, galley.clone(), glow.gamma_multiply(alpha));
+        }
+    }
+}
+
+/// The neon igloo: a line drawing scaled to fit `rect` (keeping its
+/// shape), centred. Cyan dome and bricks, violet ground, a coral door as
+/// its only warm light, a few stars. Drawn on a 420 x 300 grid, like the
+/// mockup's SVG.
+pub fn igloo(painter: &Painter, rect: Rect) {
+    let scale = (rect.width() / 420.0).min(rect.height() / 300.0);
+    let origin = rect.center() - vec2(210.0, 150.0) * scale;
+    let p = |x: f32, y: f32| origin + vec2(x, y) * scale;
+    let w = |width: f32| (width * scale).max(1.0);
+    // An arc around (cx, cy) from `from` to `to` degrees (0 = right, -90 = up).
+    let arc = |cx: f32, cy: f32, r: f32, from: f32, to: f32| -> Vec<Pos2> {
+        let steps = 64;
+        (0..=steps)
+            .map(|i| {
+                let a = (from + (to - from) * i as f32 / steps as f32).to_radians();
+                p(cx + r * a.cos(), cy + r * a.sin())
+            })
+            .collect()
+    };
+
+    // Stars first, so everything else is drawn over them.
+    for (x, y, r) in [(40.0, 40.0, 2.0), (110.0, 22.0, 1.5), (340.0, 30.0, 2.0), (388.0, 80.0, 1.5), (70.0, 96.0, 1.5)] {
+        painter.circle_filled(p(x, y), r * scale, WARM_WHITE.gamma_multiply(0.85));
+    }
+
+    // The dome: three arcs, the inner ones fainter.
+    neon_line(painter, arc(210.0, 260.0, 170.0, 180.0, 360.0), w(3.0), CYAN);
+    neon_line(painter, arc(210.0, 260.0, 130.0, 180.0, 360.0), w(3.0), CYAN.gamma_multiply(0.55));
+    neon_line(painter, arc(210.0, 260.0, 90.0, 180.0, 360.0), w(3.0), CYAN.gamma_multiply(0.40));
+    // The bricks' joints.
+    let joint = Stroke::new(w(2.0), CYAN.gamma_multiply(0.30));
+    for (a, b) in [
+        ((165.0, 130.0), (150.0, 260.0)),
+        ((210.0, 90.0), (210.0, 260.0)),
+        ((255.0, 130.0), (270.0, 260.0)),
+        ((110.0, 190.0), (95.0, 260.0)),
+        ((310.0, 190.0), (325.0, 260.0)),
+    ] {
+        painter.line_segment([p(a.0, a.1), p(b.0, b.1)], joint);
+    }
+    // The ground.
+    neon_line(painter, vec![p(20.0, 262.0), p(400.0, 262.0)], w(3.0), VIOLET);
+
+    // The door: an outer arch and a lit inner one.
+    let mut outer = vec![p(255.0, 262.0)];
+    outer.extend(arc(291.0, 212.0, 36.0, 180.0, 360.0));
+    outer.push(p(327.0, 262.0));
+    let mut inner = vec![p(274.0, 262.0)];
+    inner.extend(arc(291.0, 216.0, 17.0, 180.0, 360.0));
+    inner.push(p(308.0, 262.0));
+    // The doorway's light first, under the lines.
+    painter.add(Shape::convex_polygon(inner.clone(), CORAL.gamma_multiply(0.25), Stroke::NONE));
+    neon_line(painter, outer, w(4.0), CORAL);
+    neon_line(painter, inner, w(4.0), CORAL);
 }
 
 /// Text on one line, cut with "…" if it's wider than `max_width`. Placed

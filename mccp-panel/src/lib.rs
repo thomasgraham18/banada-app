@@ -1,0 +1,1046 @@
+//! The Server panel: a Minecraft server in a folder the owner picks. The
+//! panel owns the server's process: it starts and stops it, shows its
+//! console and takes commands. Tabs show what runs there, the console, the
+//! mods in its `mods` folder, players, settings and backups.
+//!
+//! Two apps show this panel: the standalone server app (Banada Panel, `banada-panel`) and the
+//! Banada admin tool. Each keeps the panel's [`Settings`] in its own config
+//! file (saving them when [`McServerUi::take_settings_changed`] says so),
+//! sends the log lines where it likes ([`log::set_logger`]) and may add one
+//! tab of its own ([`ExtraTab`]; Banada's is Pack sync).
+//!
+//! Reading a big mods folder opens every jar, and finding Java runs every
+//! `java -version`, so both happen on threads of their own. The process's
+//! output is read by its own threads (`mccp_core::mcprocess`); this panel
+//! only looks at it once a frame.
+
+mod backups;
+mod console;
+pub mod log;
+mod live;
+mod mods;
+pub mod motd;
+mod players;
+mod settings;
+pub mod theme;
+
+use std::{
+    path::PathBuf,
+    sync::{
+        mpsc::{self, Receiver, TryRecvError},
+        Arc,
+    },
+    time::{Duration, Instant, SystemTime},
+};
+
+use mccp_core::{
+    mcbackup,
+    mcprocess::{self, format_duration, JavaInstall, Memory, ServerProcess, State},
+    mcserver::{self, Eula, Launch, Loader, ModInfo, ServerInfo},
+};
+use banada_ui as kit;
+use eframe::egui::{self, Align, Layout, Margin, RichText, Sense};
+
+use serde::{Deserialize, Serialize};
+
+use crate::theme::*;
+
+/// The panel's choices, kept by the app that shows it. The JSON names start
+/// with `mc_` so they sit beside the Banada admin tool's own settings in
+/// its config file.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Settings {
+    /// The Minecraft server's folder (not chosen yet: `None`).
+    #[serde(default, rename = "mc_server")]
+    pub server: Option<PathBuf>,
+    /// The java.exe that runs it (`None`: the newest Java found).
+    #[serde(default, rename = "mc_java")]
+    pub java: Option<PathBuf>,
+    /// Memory for the server, in MB (0: not set).
+    #[serde(default = "default_min_mb", rename = "mc_memory_min_mb")]
+    pub memory_min_mb: u32,
+    #[serde(default = "default_max_mb", rename = "mc_memory_max_mb")]
+    pub memory_max_mb: u32,
+    /// Start the server again by itself after a crash.
+    #[serde(default, rename = "mc_auto_restart")]
+    pub auto_restart: bool,
+    /// Restart the server every day at this local time ("05:00"; empty: never).
+    #[serde(default, rename = "mc_restart_at")]
+    pub restart_at: String,
+    /// Back up the world before the daily restart.
+    #[serde(default, rename = "mc_restart_backup")]
+    pub restart_backup: bool,
+}
+
+fn default_min_mb() -> u32 {
+    2048
+}
+
+fn default_max_mb() -> u32 {
+    6144
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            server: None,
+            java: None,
+            memory_min_mb: default_min_mb(),
+            memory_max_mb: default_max_mb(),
+            auto_restart: false,
+            restart_at: String::new(),
+            restart_backup: false,
+        }
+    }
+}
+
+/// Words that differ between the apps showing the panel.
+pub struct Header<'a> {
+    /// The small line above the title ("Admin · Minecraft server").
+    pub kicker: Option<&'a str>,
+    pub title: &'a str,
+    pub subtitle: Option<&'a str>,
+}
+
+/// One extra tab an app adds after the panel's own (Banada's Pack sync).
+pub trait ExtraTab {
+    fn label(&self) -> &str;
+    /// Every frame, whichever tab shows. Return `true` after changing the
+    /// server folder, so the panel reads it again.
+    fn tick(&mut self, _cx: &mut TabCx) -> bool {
+        false
+    }
+    /// Draw the tab's contents.
+    fn draw(&mut self, ui: &mut egui::Ui, cx: &mut TabCx);
+}
+
+/// What an extra tab may see and change of the panel.
+pub struct TabCx<'a> {
+    /// The server folder.
+    pub folder: &'a std::path::Path,
+    /// The last reading of it, if it worked.
+    pub info: Option<&'a ServerInfo>,
+    /// The server process is running (starting, running or stopping).
+    pub alive: bool,
+    /// The panel's message line: (text, is_error).
+    pub message: &'a mut Option<(String, bool)>,
+    pub egui: &'a egui::Context,
+}
+
+/// The Minecraft EULA, which the owner must accept before the server runs.
+const EULA_URL: &str = "https://aka.ms/MinecraftEULA";
+
+/// What reading a server folder found.
+pub struct Scan {
+    pub folder: PathBuf,
+    pub info: Result<ServerInfo, String>,
+    pub mods: Result<Vec<ModInfo>, String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum Tab {
+    #[default]
+    Overview,
+    Console,
+    Mods,
+    Players,
+    Settings,
+    Backups,
+    /// The app's own tab, if it has one.
+    Extra,
+}
+
+impl Tab {
+    const ALL: [Tab; 7] = [Tab::Overview, Tab::Console, Tab::Mods, Tab::Players, Tab::Settings, Tab::Backups, Tab::Extra];
+
+    fn label(self) -> &'static str {
+        match self {
+            Tab::Overview => "Overview",
+            Tab::Console => "Console",
+            Tab::Mods => "Mods",
+            Tab::Players => "Players",
+            Tab::Settings => "Settings",
+            Tab::Backups => "Backups",
+            Tab::Extra => "",
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct McServerUi {
+    /// The last reading of the chosen folder.
+    pub scan: Option<Scan>,
+    /// A reading in progress.
+    loading: Option<Receiver<Scan>>,
+    /// The last thing that happened here: (text, is_error).
+    message: Option<(String, bool)>,
+    tab: Tab,
+    /// Narrows the mods list.
+    filter: String,
+
+    /// The server, once started (kept after it ends, for its console).
+    pub process: Option<ServerProcess>,
+    /// The end of the current process was dealt with (rescan, restart).
+    end_handled: bool,
+    /// Start again as soon as it has stopped (Restart).
+    restart_after_stop: bool,
+
+    /// Javas found on this PC (`None` until looked for).
+    javas: Option<Vec<JavaInstall>>,
+    java_loading: Option<Receiver<Vec<JavaInstall>>>,
+
+    console_filter: String,
+    command: String,
+    history: Vec<String>,
+    /// Where Up/Down is in `history`.
+    history_pos: Option<usize>,
+    /// "Kill the server?" is showing.
+    confirm_kill: bool,
+    settings: settings::SettingsForm,
+    mr: mods::ModrinthUi,
+    backups: backups::BackupsUi,
+    players: players::PlayersUi,
+    live: live::LiveUi,
+    /// When the current process was started (to find its crash report).
+    started_at: Option<SystemTime>,
+    /// The crash report of the last crash: (file, first lines).
+    crash: Option<(PathBuf, Vec<String>)>,
+    /// When the recent crashes happened (for auto-restart's limit).
+    crash_times: Vec<Instant>,
+    /// For background threads to wake the window (set every frame).
+    egui: egui::Context,
+    /// The settings changed: the app should save them.
+    settings_changed: bool,
+}
+
+impl McServerUi {
+    /// The settings changed since the last call: save them.
+    pub fn take_settings_changed(&mut self) -> bool {
+        std::mem::take(&mut self.settings_changed)
+    }
+
+    /// Runs every frame, whichever page is showing (see [`tick`]).
+    pub fn tick(&mut self, s: &mut Settings, egui: &egui::Context, extra: Option<&mut dyn ExtraTab>) {
+        self.egui = egui.clone();
+        tick(self, s, extra);
+    }
+
+    /// Draw the panel in the rest of the window.
+    pub fn draw(&mut self, ui: &mut egui::Ui, s: &mut Settings, header: &Header, extra: Option<&mut dyn ExtraTab>) {
+        self.egui = ui.ctx().clone();
+        draw(self, s, ui, header, extra);
+    }
+
+    /// The app is closing: stop the server properly (it saves the world).
+    pub fn shut_down(&self) {
+        if let Some(p) = &self.process {
+            if p.state().is_alive() {
+                crate::log::info("stopping the Minecraft server because the app is closing");
+                p.shut_down(Duration::from_secs(45));
+            }
+        }
+    }
+
+    /// Read `folder` again, on a thread of its own.
+    pub fn rescan(&mut self, folder: PathBuf, egui: &egui::Context) {
+        let (tx, rx) = mpsc::channel();
+        let egui = egui.clone();
+        std::thread::spawn(move || {
+            let info = mcserver::detect(&folder).map_err(|e| e.to_string());
+            let mods = mcserver::list_mods(&folder).map_err(|e| e.to_string());
+            let _ = tx.send(Scan { folder, info, mods });
+            egui.request_repaint();
+        });
+        self.loading = Some(rx);
+    }
+
+    fn find_java(&mut self, egui: &egui::Context) {
+        let (tx, rx) = mpsc::channel();
+        let egui = egui.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(mcprocess::find_java());
+            egui.request_repaint();
+        });
+        self.java_loading = Some(rx);
+    }
+
+    /// Take finished background work, if any.
+    fn poll(&mut self) {
+        if let Some(rx) = &self.loading {
+            match rx.try_recv() {
+                Ok(scan) => {
+                    self.scan = Some(scan);
+                    self.loading = None;
+                }
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => {
+                    self.loading = None;
+                    self.message = Some(("Reading the server folder failed unexpectedly. Try Refresh.".into(), true));
+                }
+            }
+        }
+        self.mr.poll(&mut self.message);
+        if let Some(rx) = &self.java_loading {
+            match rx.try_recv() {
+                Ok(javas) => {
+                    self.javas = Some(javas);
+                    self.java_loading = None;
+                }
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => {
+                    self.javas = Some(Vec::new());
+                    self.java_loading = None;
+                }
+            }
+        }
+    }
+
+    pub fn state(&self) -> Option<State> {
+        self.process.as_ref().map(|p| p.state())
+    }
+
+    /// Is the server process alive (starting, running or stopping)?
+    pub fn alive(&self) -> bool {
+        self.state().is_some_and(|s| s.is_alive())
+    }
+
+    pub fn info(&self) -> Option<&ServerInfo> {
+        self.scan.as_ref().and_then(|s| s.info.as_ref().ok())
+    }
+}
+
+/// What the owner did this frame.
+enum Do {
+    Choose,
+    Refresh,
+    Toggle { file: String, enabled: bool },
+    Start,
+    Stop,
+    Restart,
+    Kill,
+    AcceptEula,
+    BrowseJava,
+    Send(String),
+    SaveSettings(Vec<(String, String)>),
+    Modrinth(mods::MrDo),
+    Backup(backups::BackupDo),
+    OpenFile(PathBuf),
+    SetAutoRestart(bool),
+    Player(mccp_core::mcplayers::Action, String),
+}
+
+/// Runs every frame, whichever page is showing: notices the server ending
+/// (rescan; start again after Restart) and keeps the uptime ticking.
+fn tick(page: &mut McServerUi, s: &mut Settings, extra: Option<&mut dyn ExtraTab>) {
+    page.poll();
+    let mut extra_changed = false;
+    if let (Some(extra), Some(folder)) = (extra, s.server.clone()) {
+        let info = page.scan.as_ref().and_then(|scan| scan.info.as_ref().ok()).cloned();
+        let alive = page.alive();
+        let egui = page.egui.clone();
+        let mut cx = TabCx { folder: &folder, info: info.as_ref(), alive, message: &mut page.message, egui: &egui };
+        extra_changed = extra.tick(&mut cx);
+    }
+    if page.mr.take_rescan() || extra_changed {
+        if let Some(folder) = s.server.clone() {
+            let egui = page.egui.clone();
+            page.rescan(folder, &egui);
+        }
+    }
+    backups::tick(page, s);
+    players::tick(page);
+    live::tick(page, s);
+    let Some(state) = page.state() else { return };
+    if state.is_alive() {
+        page.end_handled = false;
+        page.egui.request_repaint_after(Duration::from_secs(1));
+        return;
+    }
+    if page.end_handled {
+        return;
+    }
+    page.end_handled = true;
+    if let Some(folder) = s.server.clone() {
+        let egui = page.egui.clone();
+        page.rescan(folder, &egui);
+    }
+    if let State::Stopped { crashed: true, code } = state {
+        crate::log::error(format!("Minecraft server stopped unexpectedly (exit code {code:?})"));
+        page.restart_after_stop = false;
+        page.crash = s.server.as_deref().zip(page.started_at).and_then(|(folder, since)| mcbackup::crash_report_since(folder, since));
+        // Auto-restart: at most 3 crashes in 10 minutes, then it waits for the owner.
+        page.crash_times.retain(|t| t.elapsed() < Duration::from_secs(600));
+        page.crash_times.push(Instant::now());
+        if s.auto_restart && page.crash_times.len() <= 3 {
+            page.message = Some(("The server crashed, so it was started again.".into(), true));
+            start(page, s);
+            if let Some(p) = &page.process {
+                p.note("Started again after a crash.");
+            }
+        } else {
+            let more = if s.auto_restart { " It crashed 3 times in 10 minutes, so it wasn't started again." } else { "" };
+            page.message = Some((format!("The server stopped unexpectedly. See Overview and Console for why.{more}"), true));
+        }
+    } else if page.restart_after_stop {
+        page.restart_after_stop = false;
+        start(page, s);
+    }
+}
+
+fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Header, extra: Option<&mut dyn ExtraTab>) {
+    let folder = s.server.clone();
+    let egui = page.egui.clone();
+    // First visit (or the folder changed since the last reading): read it.
+    if let Some(folder) = &folder {
+        let stale = page.scan.as_ref().is_none_or(|scan| &scan.folder != folder);
+        if stale && page.loading.is_none() {
+            page.rescan(folder.clone(), &egui);
+        }
+    }
+    if page.javas.is_none() && page.java_loading.is_none() {
+        page.find_java(&egui);
+    }
+    if extra.is_none() && page.tab == Tab::Extra {
+        page.tab = Tab::Overview;
+    }
+    let extra_label = extra.as_ref().map(|e| e.label().to_owned());
+    let loading = page.loading.is_some();
+    let alive = page.alive();
+    let mut todo: Option<Do> = None;
+
+    egui::CentralPanel::default()
+        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 32, right: 32, top: 28, bottom: 16 }))
+        .show(ui, |ui| {
+            ui.set_max_width(ui.available_width().min(900.0));
+            let pressed = kit::page_header_with(ui, header.kicker, header.title, header.subtitle, |ui| {
+                if folder.is_none() {
+                    primary_button(ui, "Choose server folder…", true).then_some(Do::Choose)
+                } else {
+                    let refresh = outline_button(ui, "Refresh", !loading);
+                    let choose = outline_button(ui, "Change folder…", !alive);
+                    if choose {
+                        Some(Do::Choose)
+                    } else if refresh {
+                        Some(Do::Refresh)
+                    } else {
+                        None
+                    }
+                }
+            });
+            if pressed.is_some() {
+                todo = pressed;
+            }
+            if let Some((text, is_error)) = &page.message {
+                ui.add(egui::Label::new(RichText::new(text).color(if *is_error { RED } else { DESC })).wrap());
+                ui.add_space(12.0);
+            }
+
+            let Some(folder) = &folder else {
+                kit::card(ui, |ui| {
+                    ui.label(
+                        RichText::new(
+                            "No server folder yet. Choose the folder your Minecraft server runs from \
+                             (the one with its server jar or run.bat).",
+                        )
+                        .color(MUTED),
+                    );
+                });
+                return;
+            };
+            if loading && page.scan.is_none() {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(RichText::new("Reading the server folder…").color(DESC));
+                });
+                return;
+            }
+            if page.scan.as_ref().is_some_and(|scan| scan.info.is_err()) {
+                let e = page.scan.as_ref().and_then(|scan| scan.info.as_ref().err()).cloned().unwrap_or_default();
+                kit::card(ui, |ui| {
+                    ui.label(RichText::new(folder.display().to_string()).font(mono(12.0)).color(MUTED));
+                    ui.label(RichText::new(format!("Couldn't read this folder: {e}")).color(RED));
+                });
+                return;
+            }
+
+            tabs(ui, &mut page.tab, extra_label.as_deref());
+            ui.add_space(16.0);
+            let d = match page.tab {
+                Tab::Overview => egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| overview(ui, page, s))
+                    .inner,
+                Tab::Console => console::draw(ui, page),
+                Tab::Mods => egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| mods::draw(ui, page, loading))
+                    .inner,
+                Tab::Players => players::draw(ui, page, folder),
+                Tab::Settings => settings::draw(ui, page),
+                Tab::Backups => backups::draw(ui, page, folder),
+                Tab::Extra => {
+                    if let Some(extra) = extra {
+                        let info = page.scan.as_ref().and_then(|scan| scan.info.as_ref().ok()).cloned();
+                        let mut cx = TabCx { folder, info: info.as_ref(), alive, message: &mut page.message, egui: &egui };
+                        extra.draw(ui, &mut cx);
+                    }
+                    None
+                }
+            };
+            if d.is_some() {
+                todo = d;
+            }
+        });
+
+    if let Some(d) = todo {
+        perform(page, s, d);
+    }
+}
+
+/// The row of tabs under the header: mono capitals, the chosen one cyan and underlined.
+fn tabs(ui: &mut egui::Ui, current: &mut Tab, extra: Option<&str>) {
+    ui.horizontal(|ui| {
+        for tab in Tab::ALL {
+            let label = match (tab, extra) {
+                (Tab::Extra, None) => continue,
+                (Tab::Extra, Some(label)) => label,
+                _ => tab.label(),
+            };
+            let chosen = *current == tab;
+            let color = if chosen { kit::CYAN } else { MUTED };
+            let response = kit::mono_label(ui, label, 12.0, color, 0.2).interact(Sense::click());
+            if chosen {
+                let r = response.rect;
+                ui.painter().hline(r.x_range(), r.bottom() + 4.0, egui::Stroke::new(1.5, kit::CYAN));
+            }
+            if response.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if response.clicked() {
+                *current = tab;
+            }
+            ui.add_space(20.0);
+        }
+    });
+    ui.add_space(6.0);
+    kit::divider(ui);
+}
+
+fn status_badge(ui: &mut egui::Ui, state: Option<&State>) {
+    let (label, tone) = match state {
+        None => ("Stopped", kit::Tone::Neutral),
+        Some(State::Starting) => ("Starting", kit::Tone::Warn),
+        Some(State::Running) => ("Running", kit::Tone::Ok),
+        Some(State::Stopping) => ("Stopping", kit::Tone::Warn),
+        Some(State::Stopped { crashed: true, .. }) => ("Crashed", kit::Tone::Error),
+        Some(State::Stopped { .. }) => ("Stopped", kit::Tone::Neutral),
+    };
+    kit::badge(ui, label, tone);
+}
+
+fn overview(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> Option<Do> {
+    let mut todo = None;
+    let info = page.info().cloned();
+    let state = page.state();
+    let alive = state.as_ref().is_some_and(|s| s.is_alive());
+    let eula_ok = info.as_ref().is_some_and(|i| i.eula == Eula::Accepted);
+    let can_start = info.as_ref().is_some_and(|i| i.launch.is_some()) && eula_ok && !alive;
+
+    // Run: status, uptime and the buttons.
+    kit::card(ui, |ui| {
+        let ((), pressed) = kit::split_row(
+            ui,
+            |ui| {
+                ui.horizontal(|ui| {
+                    status_badge(ui, state.as_ref());
+                    if let Some(p) = &page.process {
+                        let words = if alive {
+                            format!("up {}", format_duration(p.uptime()))
+                        } else {
+                            format!("ran for {}", format_duration(p.uptime()))
+                        };
+                        ui.label(RichText::new(words).font(mono(13.0)).color(MUTED));
+                    }
+                });
+                if let Some(p) = &page.process {
+                    ui.add_space(4.0);
+                    ui.add(egui::Label::new(RichText::new(p.plan().display()).font(mono(11.0)).color(MUTED)).truncate());
+                }
+            },
+            |ui| {
+                let mut d = None;
+                if alive {
+                    if outline_button(ui, "Kill", true) {
+                        d = Some(Do::Kill);
+                    }
+                    if outline_button(ui, "Restart", state == Some(State::Running)) {
+                        d = Some(Do::Restart);
+                    }
+                    if outline_button(ui, "Stop", state != Some(State::Stopping)) {
+                        d = Some(Do::Stop);
+                    }
+                } else if primary_button(ui, "Start server", can_start) {
+                    d = Some(Do::Start);
+                }
+                d
+            },
+        );
+        if pressed.is_some() {
+            todo = pressed;
+        }
+        if page.confirm_kill {
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new("Kill ends the server at once: anything not yet saved in the world is lost. Use Stop if you can.")
+                    .color(AMBER),
+            );
+            ui.horizontal(|ui| {
+                if outline_button(ui, "Yes, kill it", true) {
+                    todo = Some(Do::Kill);
+                }
+                if outline_button(ui, "Keep it running", true) {
+                    page.confirm_kill = false;
+                }
+            });
+        }
+        if !alive && !eula_ok && info.is_some() {
+            ui.add_space(8.0);
+            ui.label(RichText::new("The server can't start until Minecraft's EULA is accepted (below).").color(MUTED));
+        }
+    });
+    ui.add_space(16.0);
+
+    // The last crash, and restarting by itself.
+    if matches!(state, Some(State::Stopped { crashed: true, .. })) {
+        kit::card(ui, |ui| {
+            ui.label(RichText::new("The server crashed").font(bold(16.0)).color(RED));
+            match &page.crash {
+                Some((path, lines)) => {
+                    for line in mcbackup::crash_summary(lines) {
+                        ui.add(egui::Label::new(RichText::new(line).font(mono(12.0)).color(TEXT)).wrap());
+                    }
+                    ui.add_space(4.0);
+                    if link(ui, "Open the crash report", ACCENT, true) {
+                        todo = Some(Do::OpenFile(path.clone()));
+                    }
+                }
+                None => {
+                    ui.label(RichText::new("It wrote no crash report: the Console tab shows its last lines.").color(DESC));
+                }
+            }
+        });
+        ui.add_space(16.0);
+    }
+    ui.horizontal(|ui| {
+        kit::mono_label(ui, "Restart after a crash", 11.0, MUTED, 0.12);
+        ui.add_space(12.0);
+        let on = s.auto_restart;
+        if let Some(side) = kit::segmented(ui, ["On", "Off"], if on { 0 } else { 1 }, [kit::MINT, kit::MUTED], true) {
+            todo = Some(Do::SetAutoRestart(side == 0));
+        }
+        ui.label(RichText::new("at most 3 times in 10 minutes").color(MUTED));
+    });
+    ui.add_space(16.0);
+
+    // The EULA, when it isn't accepted yet.
+    if let Some(info) = &info {
+        if info.looks_like_server() && info.eula != Eula::Accepted {
+            kit::card(ui, |ui| {
+                ui.label(RichText::new("Minecraft's EULA").font(bold(16.0)).color(TEXT));
+                ui.label(
+                    RichText::new(
+                        "Mojang asks every server owner to accept the Minecraft End User License Agreement \
+                         before the server runs. Accepting sets eula=true in this server's eula.txt.",
+                    )
+                    .color(DESC),
+                );
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if link(ui, "Read the EULA", ACCENT, true) {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(EULA_URL));
+                    }
+                    ui.add_space(12.0);
+                    if outline_button(ui, "I accept the EULA", true) {
+                        todo = Some(Do::AcceptEula);
+                    }
+                });
+            });
+            ui.add_space(16.0);
+        }
+    }
+
+    // Java and memory.
+    kit::card(ui, |ui| {
+        ui.label(RichText::new("Java and memory").font(bold(16.0)).color(TEXT));
+        ui.add_space(8.0);
+        let needed = info.as_ref().and_then(|i| i.minecraft_version.as_deref()).map(mcprocess::required_java);
+        match (&page.javas, &page.java_loading) {
+            (_, Some(_)) => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(RichText::new("Looking for Java…").color(DESC));
+                });
+            }
+            (Some(javas), None) => {
+                let chosen = s.java.clone().or_else(|| javas.first().map(|j| j.path.clone()));
+                let mut choices: Vec<(String, String)> =
+                    javas.iter().map(|j| (j.path.display().to_string(), j.label())).collect();
+                if let Some(c) = &s.java {
+                    if !javas.iter().any(|j| &j.path == c) {
+                        choices.push((c.display().to_string(), format!("Java · {}", c.display())));
+                    }
+                }
+                let mut current = chosen.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
+                let selected_label = choices
+                    .iter()
+                    .find(|(v, _)| *v == current)
+                    .map(|(_, l)| l.clone())
+                    .unwrap_or_else(|| "No Java found".to_owned());
+                ui.horizontal(|ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if outline_button(ui, "Browse…", !alive) {
+                            todo = Some(Do::BrowseJava);
+                        }
+                        ui.add_enabled_ui(!alive, |ui| {
+                            if dropdown(ui, "mc-java", &selected_label, &choices, &mut current) {
+                                s.java = Some(PathBuf::from(&current));
+                                page.settings_changed = true;
+                            }
+                        });
+                    });
+                });
+                let major = javas.iter().find(|j| Some(&j.path) == chosen.as_ref()).and_then(|j| j.major);
+                if javas.is_empty() && s.java.is_none() {
+                    ui.label(
+                        RichText::new("No Java found on this PC. Install Java (for example Temurin) or use Browse… to pick java.exe.")
+                            .color(AMBER),
+                    );
+                } else if let (Some(need), Some(have)) = (needed, major) {
+                    if have < need {
+                        ui.label(RichText::new(format!("This Minecraft needs Java {need} or newer; this one is Java {have}.")).color(AMBER));
+                    }
+                }
+            }
+            (None, None) => {}
+        }
+        ui.add_space(10.0);
+        let mut changed = false;
+        ui.horizontal(|ui| {
+            kit::mono_label(ui, "Memory", 11.0, MUTED, 0.12);
+            ui.add_space(12.0);
+            ui.label(RichText::new("at least").color(DESC));
+            changed |= ui
+                .add_enabled(!alive, egui::DragValue::new(&mut s.memory_min_mb).range(0..=262_144).speed(64).suffix(" MB"))
+                .changed();
+            ui.add_space(8.0);
+            ui.label(RichText::new("at most").color(DESC));
+            changed |= ui
+                .add_enabled(!alive, egui::DragValue::new(&mut s.memory_max_mb).range(0..=262_144).speed(64).suffix(" MB"))
+                .changed();
+        });
+        if changed {
+            page.settings_changed = true;
+        }
+        if let Some(Launch::Script(script)) = info.as_ref().and_then(|i| i.launch.as_ref()) {
+            if let Ok(plan) = mcprocess::plan_launch(info.as_ref().unwrap(), std::path::Path::new("java"), memory(s)) {
+                if !plan.memory_applied {
+                    ui.label(RichText::new(format!("{script} sets its own memory, so these numbers aren't used.")).color(MUTED));
+                }
+            }
+        }
+    });
+    ui.add_space(16.0);
+
+    if let Some(d) = live::draw(ui, page, s) {
+        todo = Some(d);
+    }
+    ui.add_space(16.0);
+
+    if let Some(info) = &info {
+        summary_card(ui, info);
+    }
+    todo
+}
+
+fn memory(s: &Settings) -> Memory {
+    Memory { min_mb: s.memory_min_mb, max_mb: s.memory_max_mb }
+}
+
+fn summary_card(ui: &mut egui::Ui, info: &ServerInfo) {
+    kit::card(ui, |ui| {
+        ui.label(RichText::new(info.folder.display().to_string()).font(mono(12.0)).color(MUTED));
+        ui.add_space(6.0);
+        if !info.looks_like_server() {
+            ui.label(RichText::new("This doesn't look like a Minecraft server folder").font(bold(16.0)).color(TEXT));
+            ui.label(
+                RichText::new(
+                    "There's no server jar, start script, eula.txt or server.properties here. \
+                     Choose the folder the server runs from.",
+                )
+                .color(AMBER),
+            );
+            return;
+        }
+        ui.label(RichText::new(info.summary()).font(bold(18.0)).color(TEXT));
+        ui.add_space(12.0);
+        let starts = match &info.launch {
+            Some(Launch::Jar(jar)) => format!("java -jar {jar}"),
+            Some(Launch::Script(script)) => script.clone(),
+            None => "Not found".to_owned(),
+        };
+        fact(ui, "Starts with", |ui| {
+            ui.label(RichText::new(starts).font(mono(13.0)).color(TEXT));
+        });
+        fact(ui, "EULA", |ui| {
+            let (label, tone) = match info.eula {
+                Eula::Accepted => ("Accepted", kit::Tone::Ok),
+                Eula::NotAccepted => ("Not accepted", kit::Tone::Warn),
+                Eula::Missing => ("Not yet", kit::Tone::Neutral),
+            };
+            kit::badge(ui, label, tone);
+        });
+        if let Some(p) = &info.properties {
+            fact(ui, "Port", |ui| {
+                ui.label(RichText::new(p.port().to_string()).font(mono(13.0)).color(TEXT));
+            });
+            if let Some(message) = p.get("motd").filter(|v| !v.is_empty()) {
+                fact(ui, "Message", |ui| {
+                    ui.vertical(|ui| motd::preview(ui, &mccp_core::motd::Motd::parse(message), "Your server"));
+                });
+            }
+            for (key, label) in [("level-name", "World"), ("max-players", "Max players"), ("gamemode", "Game mode")] {
+                if let Some(value) = p.get(key).filter(|v| !v.is_empty()) {
+                    fact(ui, label, |ui| {
+                        ui.add(egui::Label::new(RichText::new(value).color(TEXT)).truncate());
+                    });
+                }
+            }
+        }
+        for note in &info.notes {
+            ui.add_space(6.0);
+            ui.label(RichText::new(note).color(AMBER));
+        }
+    });
+}
+
+/// One "LABEL  value" line of the summary.
+fn fact(ui: &mut egui::Ui, label: &str, value: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal(|ui| {
+        ui.allocate_ui_with_layout(egui::vec2(130.0, 24.0), Layout::left_to_right(Align::Center), |ui| {
+            ui.set_min_width(130.0);
+            kit::mono_label(ui, label, 11.0, MUTED, 0.12);
+        });
+        value(ui);
+    });
+}
+
+/// Start the server with the chosen Java and memory.
+fn start(page: &mut McServerUi, s: &Settings) {
+    if page.alive() {
+        return;
+    }
+    let Some(info) = page.info().cloned() else { return };
+    if info.eula != Eula::Accepted {
+        page.message = Some(("Accept Minecraft's EULA first (Overview).".into(), true));
+        return;
+    }
+    let java = s
+        .java
+        .clone()
+        .or_else(|| page.javas.as_ref().and_then(|j| j.first()).map(|j| j.path.clone()))
+        .unwrap_or_else(|| PathBuf::from("java"));
+    let plan = match mcprocess::plan_launch(&info, &java, memory(s)) {
+        Ok(plan) => plan,
+        Err(e) => {
+            page.message = Some((e.to_string(), true));
+            return;
+        }
+    };
+    let egui = page.egui.clone();
+    match ServerProcess::start(plan, Arc::new(move |_| egui.request_repaint())) {
+        Ok(p) => {
+            crate::log::info(format!("started the Minecraft server: {}", p.plan().display()));
+            page.process = Some(p);
+            page.players.reset();
+            page.live.reset();
+            page.started_at = Some(SystemTime::now());
+            page.crash = None;
+            page.end_handled = false;
+            page.message = None;
+        }
+        Err(e) => {
+            crate::log::error(format!("couldn't start the Minecraft server: {e}"));
+            page.message = Some((e.to_string(), true));
+        }
+    }
+}
+
+fn perform(page: &mut McServerUi, s: &mut Settings, d: Do) {
+    let egui = page.egui.clone();
+    match d {
+        Do::Choose => {
+            let mut dialog = rfd::FileDialog::new().set_title("Choose your Minecraft server's folder");
+            if let Some(current) = &s.server {
+                dialog = dialog.set_directory(current);
+            }
+            if let Some(folder) = dialog.pick_folder() {
+                crate::log::info(format!("Minecraft server folder: {}", folder.display()));
+                s.server = Some(folder.clone());
+                page.settings_changed = true;
+                    page.message = None;
+                page.filter.clear();
+                page.backups.reload_list();
+                if !page.alive() {
+                    page.process = None;
+                }
+                page.rescan(folder, &egui);
+            }
+        }
+        Do::Refresh => {
+            if let Some(folder) = s.server.clone() {
+                page.message = None;
+                page.rescan(folder, &egui);
+            }
+            page.find_java(&egui);
+            page.backups.reload_list();
+        }
+        Do::Toggle { file, enabled } => {
+            let Some(folder) = s.server.clone() else { return };
+            match mcserver::set_mod_enabled(&folder, &file, enabled) {
+                Ok(new_file) => {
+                    let what = if enabled { "Turned on" } else { "Turned off" };
+                    crate::log::info(format!("{what} mod {file} -> {new_file}"));
+                    let mut name = new_file.clone();
+                    if let Some(Ok(mods)) = page.scan.as_mut().map(|s| &mut s.mods) {
+                        if let Some(m) = mods.iter_mut().find(|m| m.file == file) {
+                            m.file = new_file;
+                            m.enabled = enabled;
+                            name = m.name.clone();
+                        }
+                    }
+                    page.message = Some((format!("{what} {name}. It takes effect the next time the server starts."), false));
+                }
+                Err(e) => {
+                    crate::log::error(format!("couldn't change mod {file}: {e}"));
+                    page.message = Some((format!("Couldn't change {file}: {e}"), true));
+                    // The folder may have changed under us: read it again.
+                    page.rescan(folder, &egui);
+                }
+            }
+        }
+        Do::Start => {
+            page.restart_after_stop = false;
+            start(page, s);
+        }
+        Do::Stop => {
+            page.restart_after_stop = false;
+            if let Some(Err(e)) = page.process.as_ref().map(|p| p.stop()) {
+                page.message = Some((e.to_string(), true));
+            }
+        }
+        Do::Restart => {
+            if let Some(p) = &page.process {
+                p.note("Restarting…");
+                match p.stop() {
+                    Ok(()) => page.restart_after_stop = true,
+                    Err(e) => page.message = Some((e.to_string(), true)),
+                }
+            }
+        }
+        Do::Kill => {
+            if !page.confirm_kill {
+                page.confirm_kill = true;
+                return;
+            }
+            page.confirm_kill = false;
+            page.restart_after_stop = false;
+            if let Some(p) = &page.process {
+                crate::log::info("killed the Minecraft server");
+                p.kill();
+            }
+        }
+        Do::AcceptEula => {
+            let Some(folder) = s.server.clone() else { return };
+            match mcprocess::accept_eula(&folder) {
+                Ok(()) => {
+                    crate::log::info("accepted the Minecraft EULA for the server");
+                    page.message = Some(("EULA accepted.".into(), false));
+                    page.rescan(folder, &egui);
+                }
+                Err(e) => page.message = Some((format!("Couldn't change eula.txt: {e}"), true)),
+            }
+        }
+        Do::BrowseJava => {
+            let mut dialog = rfd::FileDialog::new().set_title("Choose java.exe").add_filter("Java", &["exe"]);
+            if let Some(current) = s.java.as_ref().and_then(|p| p.parent()) {
+                dialog = dialog.set_directory(current);
+            }
+            if let Some(java) = dialog.pick_file() {
+                s.java = Some(java);
+                page.settings_changed = true;
+            }
+        }
+        Do::Modrinth(what) => mods::perform(page, s, what),
+        Do::Backup(what) => backups::perform(page, s, what),
+        Do::OpenFile(path) => {
+            let _ = std::process::Command::new("explorer").arg(&path).spawn();
+        }
+        Do::Player(action, name) => {
+            let (Some(p), Some(command)) = (&page.process, mccp_core::mcplayers::command(action, &name)) else { return };
+            match p.send(&command) {
+                Ok(()) => {
+                    crate::log::info(format!("player command: {command}"));
+                    page.players.reread();
+                }
+                Err(e) => page.message = Some((e.to_string(), true)),
+            }
+        }
+        Do::SetAutoRestart(on) => {
+            s.auto_restart = on;
+            page.settings_changed = true;
+        }
+        Do::SaveSettings(changes) => {
+            let Some(folder) = s.server.clone() else { return };
+            match mcserver::save_properties(&folder, &changes) {
+                Ok(()) => {
+                    let keys: Vec<&str> = changes.iter().map(|(k, _)| k.as_str()).collect();
+                    crate::log::info(format!("saved server.properties: {}", keys.join(", ")));
+                    page.settings.mark_saved();
+                    let when = if page.alive() { " Restart the server for them to apply." } else { "" };
+                    page.message = Some((format!("Saved {}.{when}", plural(changes.len(), "setting")), false));
+                    page.rescan(folder, &egui);
+                }
+                Err(e) => page.message = Some((format!("Couldn't save server.properties: {e}"), true)),
+            }
+        }
+        Do::Send(command) => {
+            if let Some(p) = &page.process {
+                match p.send(&command) {
+                    Ok(()) => {
+                        if page.history.last() != Some(&command) {
+                            page.history.push(command.clone());
+                        }
+                        if command.trim().trim_start_matches('/').eq_ignore_ascii_case("stop") {
+                            page.restart_after_stop = false;
+                        }
+                    }
+                    Err(e) => page.message = Some((e.to_string(), true)),
+                }
+            }
+        }
+    }
+}
+
+/// Mods by state, for the Mods tab heading.
+fn mods_heading(mods: &[ModInfo]) -> String {
+    let (on, off) = mcserver::count_enabled(mods);
+    if off == 0 {
+        format!("Mods · {on} on")
+    } else {
+        format!("Mods · {on} on · {off} off")
+    }
+}
+
+fn loader_of(page: &McServerUi) -> Loader {
+    page.info().map(|i| i.loader).unwrap_or(Loader::Unknown)
+}

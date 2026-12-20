@@ -16,7 +16,7 @@ Open the admin tool. It starts serving `<workspace>\site` on `127.0.0.1:8787` st
 the bottom bar shows `● serving :8787 [ stop ]` and the last request it answered.
 
 - **Closing the admin tool stops serving.** While it is closed, friends can't install or update.
-  Use `banada-admin serve` (below) if you want to serve without the editor open.
+  Use the standalone server (below) if you want to serve without the editor open.
 - `[ stop ]` / `[ start ]` in the bottom bar turn it off and on; the choice is remembered
   (`auto_serve` in `%APPDATA%\banada-admin\config.json`).
 - If the port is taken, the bar says so in red (e.g. `port 8787 is already in use; close
@@ -56,6 +56,32 @@ Only `GET`/`HEAD` of exactly these, everything else is `404` (other methods `405
 
 No folder listings, no other files (`.tmp`/`.part` leftovers included), and links (symlinks,
 junctions) inside `site/` are not followed. Downloads can resume (`Range` requests).
+
+### Always on: the standalone server (`banada-server.exe`)
+
+The admin tool only serves while it is open. For a server that is just always there, install
+the background server once (PowerShell, in the repo):
+
+```
+cargo build --release -p banada-admin
+.\scripts\install-server.ps1 -Site C:\Users\you\Documents\banada-workspace\site
+```
+
+It copies `banada-server.exe` to `%LOCALAPPDATA%\BanadaServer\`, registers a per-user
+scheduled task `BanadaServer` (starts at every log-on, restarts itself if it stops, no admin
+rights needed) and checks that it answers. It writes the friends' usage log too (`<workspace>\usage\`, beside `site\`), which the admin tool's Usage page and `banada-admin usage --site <site>` read. It serves the same files as the admin tool, only
+read-only, on `127.0.0.1:8787`. Its log is `%LOCALAPPDATA%\BanadaServer\server.log` (one line
+per request; rotated at 2 MB).
+
+- **Updating:** `.\scripts\release.ps1` restarts it with the new exe after a release when the
+  task exists. To update by hand, run `install-server.ps1` again (it remembers the site and port).
+- **Admin tool alongside it:** only one program can use the port. If the admin tool starts
+  second, it sees the background server answering and shows "Served by the background server"
+  instead of an error. Publishing in the admin tool still works: the server reads the site
+  folder fresh on every request.
+- **Stop/remove:** `.\scripts\install-server.ps1 -Remove`.
+- **Try it safely:** `-Site .\example-server -Port 8790 -TaskName BanadaServerTest
+  -InstallDir $env:TEMP\banada-server-test`, then `-Remove` with the same name.
 
 ### Optional alternative: Caddy
 

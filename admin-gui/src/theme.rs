@@ -1,10 +1,10 @@
-//! The admin tool's look: Banada's shared design from `banada-ui` (colours,
-//! fonts, buttons, links; see `reference/DESIGN.md`), so the editor and
-//! the app look like one product. Only the widgets this editor alone needs
+//! The admin tool's look: Banada's shared "Line Igloo" design from
+//! `banada-ui` (colours, fonts, buttons, links; see `reference/DESIGN.md`),
+//! so the editor and the app look like one product. Only the widgets this editor alone needs
 //! live here, built from the same tokens.
 
 use banada_ui as kit;
-use eframe::egui::{self, Align2, Color32, FontId, Painter, Rect, RichText, Sense, Shape, Stroke, Vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Painter, Rect, Shape, Stroke};
 
 pub use kit::{human_size, link, plural, primary_button, ACCENT, BG, LINE, MUTED, TEXT};
 
@@ -55,57 +55,8 @@ pub fn outline_button(ui: &mut egui::Ui, text: &str, enabled: bool) -> bool {
     kit::secondary_button(ui, text, enabled)
 }
 
-/// Muted label above a form field.
-pub fn field_label(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).color(MUTED));
-}
-
-/// A single-line text field that fills the available width.
-pub fn text_field(ui: &mut egui::Ui, text: &mut String, enabled: bool) -> egui::Response {
-    let width = ui.available_width();
-    ui.add_enabled(
-        enabled,
-        egui::TextEdit::singleline(text)
-            .desired_width(width)
-            .margin(egui::Margin::symmetric(14, 11)),
-    )
-}
-
-/// Like `text_field`, with greyed placeholder text shown while it is empty.
-pub fn text_field_hint(ui: &mut egui::Ui, text: &mut String, enabled: bool, hint: &str) -> egui::Response {
-    let width = ui.available_width();
-    ui.add_enabled(
-        enabled,
-        egui::TextEdit::singleline(text)
-            .desired_width(width)
-            .hint_text(RichText::new(hint).color(MUTED))
-            .margin(egui::Margin::symmetric(14, 11)),
-    )
-}
-
-/// A dropdown that fills the available width. `choices` are (value, label).
-pub fn dropdown(
-    ui: &mut egui::Ui,
-    id: &str,
-    selected_label: &str,
-    choices: &[(String, String)],
-    current: &mut String,
-) -> bool {
-    let mut changed = false;
-    let width = ui.available_width();
-    egui::ComboBox::from_id_salt(id)
-        .width(width - 2.0)
-        .selected_text(selected_label.to_owned())
-        .show_ui(ui, |ui| {
-            for (value, label) in choices {
-                if ui.selectable_label(current == value, label).clicked() && current != value {
-                    *current = value.clone();
-                    changed = true;
-                }
-            }
-        });
-    changed
-}
+// Form fields: shared with the Server panel, so they live in `banada-ui`.
+pub use kit::form::{dropdown, field_label, text_field, text_field_hint};
 
 /// A dashed rectangle outline (used for "new game" and the drop zone).
 pub fn dashed_rect(painter: &Painter, rect: Rect, color: Color32) {
@@ -119,13 +70,13 @@ pub fn dashed_rect(painter: &Painter, rect: Rect, color: Color32) {
     painter.extend(Shape::dashed_line(&points, Stroke::new(1.0, color), 4.0, 4.0));
 }
 
-/// The app's wordmark (accent bar, "banada") with an "Admin" badge, at the
-/// left of the top bar.
-pub fn brand(ui: &mut egui::Ui) {
-    let (bar, _) = ui.allocate_exact_size(Vec2::new(4.0, 18.0), Sense::hover());
-    ui.painter().rect_filled(bar, 2.0, ACCENT);
-    ui.label(RichText::new("banada").font(kit::text_strong(18.0)).color(TEXT));
-    kit::badge(ui, "Admin", kit::Tone::Accent);
+/// The logo ("Banada" in the neon script) with an "Admin" tag, at the top
+/// of the sidebar and the setup screen.
+pub fn brand(ui: &mut egui::Ui, size: f32) {
+    ui.horizontal(|ui| {
+        kit::logo(ui, size);
+        kit::badge(ui, "Admin", kit::Tone::Accent);
+    });
 }
 
 /// Draw text at a point with the painter (used by hand-drawn tables and trees).

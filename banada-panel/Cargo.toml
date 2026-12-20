@@ -1,0 +1,25 @@
+[package]
+name = "banada-panel"
+# Its own version: the standalone app is released apart from Banada.
+version = "0.1.0"
+edition.workspace = true
+description = "Banada Panel: run, watch and look after your own Minecraft server"
+
+[[bin]]
+name = "banada-panel"
+path = "src/main.rs"
+
+[dependencies]
+mccp-core = { path = "../mccp-core" }
+mccp-panel = { path = "../mccp-panel" }
+banada-ui = { path = "../ui" }
+# Only for the signed update feed (`banada_core::update`): no Banada site,
+# keys or accounts are used.
+banada-core = { path = "../core" }
+eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "clipboard"] }
+dirs = "6"
+serde.workspace = true
+serde_json.workspace = true
+
+[build-dependencies]
+winresource = "0.1"

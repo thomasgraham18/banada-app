@@ -19,6 +19,10 @@ and press Install. Banada does the fiddly parts for them.
 - 🔄 **Updates itself.** Friends get new versions of Banada automatically, signed by you.
 - 🛠️ **An admin tool for the owner.** Build packs visually, publish them, and serve them from
   your PC (through a Cloudflare Tunnel, for example).
+- 🧊 **Banada Panel, for anyone with a Minecraft server.** The admin tool's Server page as its own
+  small app: start, stop and watch your server, use its console, update mods from Modrinth, manage
+  players, edit settings and back up the world. It needs no Banada site or account. Downloads are
+  on [its releases page](https://github.com/thomasgraham18/banada-panel/releases).
 
 ## 🧱 How it's built
 
@@ -30,9 +34,13 @@ The project is a Rust workspace:
 | `core/` | Shared library: pack formats, game detection, downloading, installing, uninstalling. |
 | `admin/` | `banada-admin`, the owner's command-line tool: publish packs, serve the site, sign releases. |
 | `admin-gui/` | The owner's visual tool for building and publishing packs. |
+| `mccp-core/` | The Minecraft server tools: the server folder, its process and console, mods, Modrinth, backups, players. |
+| `mccp-panel/` | The Server panel (egui), shared by the admin tool and Banada Panel. |
+| `banada-panel/` | Banada Panel, the standalone Minecraft server app. Updates itself. |
 | `ui/` | The shared look (colours, buttons, cards). |
-| `installer/` | The Inno Setup script for the Windows installer. |
+| `installer/` | The Inno Setup scripts for the Windows installers. |
 | `scripts/release.ps1` | Builds a release: installer, portable zip and signed update feed. |
+| `scripts/release-panel.ps1` | The same for Banada Panel. |
 | `example-mock/`, `example-server/` | Example packs and an example published site, for testing. |
 
 ## What you need
@@ -92,3 +100,23 @@ update feed only:
 ```
 
 How to put a site online (built-in server and a Cloudflare Tunnel) is in `HOSTING.md`.
+
+### Banada Panel
+
+Banada Panel has its own version (`banada-panel\Cargo.toml`), signing key and update feed: its
+releases on GitHub. Make its key once and put the public key in `banada-panel\release_pubkey.txt`:
+
+```powershell
+.\target\release\banada-admin.exe keygen --out "$env:USERPROFILE\.banada\banada-panel-release-key"
+```
+
+Then run:
+
+```powershell
+.\scripts\release-panel.ps1 -Feed C:\path\to\panel-feed -Notes .\notes.txt
+```
+
+and upload the four files in `<feed>\app\` (`latest.json`, `latest.json.sig`, the installer and
+the portable zip) to a new GitHub release tagged `v<version>`. The app looks for updates at
+`https://github.com/thomasgraham18/banada-panel/releases/latest/download`; build with
+`-UpdateUrl` to use another place.

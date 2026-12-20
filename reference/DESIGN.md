@@ -1,17 +1,17 @@
-# Banada: UI design spec
+# Banada: UI design spec ("Line Igloo")
 
-The look of the Banada desktop app (Rust + egui/eframe). Code: the `banada-ui` crate
-(`ui/src/`) holds every token and shared widget named here; screens use those, not their own
-colours or sizes. Where this file and the code disagree, fix one of them.
+The look of the Banada desktop app and the admin tool (Rust + egui/eframe), approved by Thomas
+on 2026-12-20. Mockups: the "Banada: UI concepts" canvas (https://claude.ai/artifact/B55oaZRi5jPMpFdme3M8X1),
+board "B Line Igloo" and the row "Line Igloo: the other screens".
 
-Style in one line: **a modern dark hub with some glow**: a near-black window lit by faint
-brand-coloured glows, rounded cards with soft shadows that lift on hover, a violet-to-pink brand
-gradient on the things that matter, a clean sans-serif for words and a monospace only for
-technical values. The window has no Windows frame: Banada draws its own title bar.
+Code: the `banada-ui` crate (`ui/src/`) holds every token and shared widget named here; screens
+use those, not their own colours or sizes. Where this file and the code disagree, fix one of them.
 
-This replaces the earlier terminal style (square corners, one monospace font, `[ text ]`
-markers), which is in git history. The `reference/*.html` and `*.png` mockups show that old
-style; use them only for layout ideas, not looks.
+**Mood:** an igloo lit by neon on an arctic night. Thin glowing lines on a near-black navy
+ground, no stock art, no big filled buttons. Glow is the only depth.
+
+This replaces the earlier "modern dark hub" look (Inter, rounded cards, a violet-to-pink
+gradient), which is in git history, and before it the terminal style.
 
 ---
 
@@ -21,132 +21,126 @@ style; use them only for layout ideas, not looks.
 
 | Token | Hex | Use |
 |---|---|---|
-| `BG` | `#0A0A0E` | Window background |
-| `FIELD_BG` | `#0E0D13` | Text fields, inset areas |
-| `NAV_BG` | `#0D0C12` | Left navigation and title bar |
-| `SURFACE` | `#15131C` | Cards and panels |
-| `SURFACE_HOVER` | `#1C1926` | Card / row / nav item under the mouse |
-| `SELECTED_BG` | `#221B36` | Selected row or nav item |
-| `LINE` | `#282433` | Card borders, dividers (1 px) |
-| `LINE_SOFT` | `#1F1C28` | Dividers between rows inside a card |
-| `TRACK` | `#2B2737` | Unfilled part of a progress bar; scroll bar handle |
-| `TEXT` | `#ECE9F4` | Headings, primary text |
-| `TEXT_BODY` | `#B6B0C4` | Paragraphs, descriptions |
-| `MUTED` | `#8F899E` | Labels, metadata, hints (lowest text contrast allowed) |
-| `ACCENT` | `#A78BFA` | Primary buttons, selection, links, progress, focus |
-| `ACCENT_HOVER` | `#C4B5FD` | Accent under the mouse |
-| `ACCENT_2` | `#E879F9` | Far end of the brand gradient (`paint::brand`); never alone |
-| `ON_ACCENT` | `#0C0A12` | Text and icons on an accent fill |
-| `OK` | `#4ADE80` | Installed, done, online |
-| `WARN` | `#FBBF24` | Needs attention, nothing broken (not found, unfinished) |
-| `ERROR` | `#F87171` | Failed |
-| `CLOSE_HOVER` | `#C42B1C` | The window's close button under the mouse |
+| `GROUND` (= `BG`, `NAV_BG`) | `#070B1F` | The window. Never pure black, never a gradient |
+| `CYAN` (= `ACCENT`) | `#7FF0FF` | Main line colour: outlines, active nav, progress, focus, links |
+| `CORAL` | `#FF8A7A` | **The one call to action** (primary button, ON AIR). At most one coral thing per screen |
+| `CORAL_GLOW` | `#FF6A5C` | The glow around coral things and the script titles |
+| `MINT` (= `OK`) | `#5EF2C2` | Success, OK, installed, KEEP |
+| `AMBER` (= `WARN`) | `#FFB36B` | In progress, update available, warnings, REPLACE |
+| `VIOLET` (= `ACCENT_2`) | `#B49CFF` | The igloo's ground line; secondary accent |
+| `ERROR` | `#FF5C86` | Failed. A pink-red, so it can't be read as coral or amber |
+| `WARM_WHITE` | `#FFF3E0` | Logo and page titles |
+| `TEXT` | `#DFE8FF` | Primary text |
+| `TEXT_BODY` | `#B6C0EA` | Paragraphs, descriptions |
+| `MUTED` | `#8A96C8` | Labels, metadata (about 6:1 on the ground; lowest allowed) |
+| `LINE` | `#282E49` | Card outlines, dividers (rgba(138,150,200,.25) on the ground) |
+| `LINE_SOFT` | `#1F2540` | Dividers between list rows |
+| `TRACK` | `#1F394C` | Unlit part of a progress line, scroll bar handle (cyan at 20 %) |
+| `FIELD_BG`, `SURFACE`, `SURFACE_HOVER`, `SELECTED_BG` | barely off the ground | Text fields, menus, a row under the mouse, a selected row. Cards have no fill |
 
-Rules: one brand (the `ACCENT` to `ACCENT_2` gradient). Status colours only for status (never
-decoration). Badges use the status
-colour at 16 % opacity as their fill and the full colour for their text.
+The older names stay as aliases so screens build unchanged; new code should use the Line Igloo
+names. Status colours only for status, never decoration.
 
-### Shape and spacing
-- Radii: **12 px** cards and panels (`radius::CARD`), **8 px** buttons, fields, nav items and rows
-  (`radius::BUTTON`), fully round badges and progress bars (`radius::PILL`).
-- Spacing: 8-point grid, `space::{XS 4, S 8, M 16, L 24, XL 32, XXL 48}`. Card padding is `L`.
-  Page margins are `XL`. Gaps between cards are `M`.
-- Borders are 1 px `LINE`. Cards have a soft black shadow (`card_frame`); a primary button
-  under the mouse and a filling progress bar get an accent glow.
-- Gradients are meshes (`paint::gradient_rect`, anti-aliased by hand); glows are `paint::glow`.
-  The window backdrop is two faint glows (`paint::backdrop`), so pages draw on a transparent
-  background.
+### Shape, glow, spacing
+- **Everything is outline:** 1 to 2 px borders, square corners (`radius::*` are all 0), no
+  filled cards, no drop shadows (menus keep a dark shadow only to lift off the page).
+- **Glow** (`ui/src/paint.rs`): egui can't blur, so a glow is the same line drawn again,
+  wider and fainter: `neon_line`, `neon_closed`, `neon_circle`, and `neon_rect` (glow outside
+  and inside, like CSS `box-shadow: 0 0 14px c, inset 0 0 14px c`). Text glow is `glow_text` /
+  `glow_galley` (faint copies in a ring behind the letters).
+- Spacing: 8-point grid, `space::{XS 4, S 8, M 16, L 24, XL 32, XXL 48}`. Page margins
+  `PAGE_MARGIN_X` 40 and `PAGE_MARGIN_TOP` 28.
 
-### Type (`ui/src/fonts.rs`)
-- **Inter 4.1** (embedded from `ui/assets/fonts/`, SIL OFL, licence in `Inter-OFL.txt`) for
-  all words, so every PC renders the same. egui's bundled sans-serif stays behind it for
-  symbols Inter lacks. Semibold (`text_strong`) for headings, card titles, button labels;
-  regular (`text`) otherwise.
-- **JetBrains Mono** (embedded, SIL OFL) via `mono` / `mono_bold`, only for versions, paths,
-  file sizes, counts in tables, and logs.
-- Sizes: page title 26 (with a short gradient stroke under it), Home greeting 30, card title 17,
-  body 14, small/metadata 12-13.
-- Sentence case for everything ("Check for updates", not "CHECK FOR UPDATES" or "check updates").
+### Type (`ui/src/fonts.rs`, all embedded from `ui/assets/fonts/`)
+- **Yellowtail** (Apache 2.0) via `script`: the logo and page titles **only**. Warm white with
+  a coral glow. Titles 52 px, sidebar logo 48 px, Home greeting 40 px.
+- **DM Mono** (SIL OFL) via `mono` / `mono_bold`: everything functional: labels, navigation,
+  tags, buttons, versions, counts. Labels are capitals with wide letter spacing (`spaced_job`,
+  `mono_label`: 0.12 to 0.3 em), 11 to 14 px.
+- **DM Sans** (SIL OFL) via `text` (400), `text_medium` (500, names in lists), `text_strong`
+  (700): body and names, 14 to 16 px. Static cuts of Google's variable font (egui can't pick a
+  weight from a variable font); remake them with `fonttools varLib.instancer` if needed.
+- No Inter.
 
 ---
 
 ## 2. Layout
 
 ```
-+----------------+-----------------------------------------------+
-| banada         |  page header (title, actions on the right)    |
-|                |                                               |
-| Home           |  page content (cards, lists)                  |
-| Mods           |                                               |
-| Activity    •  |                                               |
-| Settings       |                                               |
-|                |                                               |
-| v0.1.0         |                                               |
-+----------------+-----------------------------------------------+
++---------------------+--------------------------------------------+
+| Banada (script)     |  EYEBROW IN MONO CYAN            [ACTION]  |
+|                     |  Title (script)                            |
+| 01  Home            |  one line of body text                     |
+| 02  Mods            |                                            |
+| 03  Minecraft       |  content: lists with 1 px dividers,        |
+| 04  Downloads       |  outline cards                             |
+| 05  Activity  .     |                                            |
+| 06  Settings        |                                            |
+|                     |                                            |
+| BANADA 0.5.0        |                                            |
+| SIGNED BY SERVER    |                                            |
+| CHECKED 20:05       |                                            |
++---------------------+--------------------------------------------+
 ```
 
-- **Title bar** (`window::title_bar`, `TITLE_BAR_HEIGHT` 40 px, `NAV_BG`, across the whole
-  window): the logo and wordmark on the left; minimize, maximize/restore and close (46 px wide,
-  close turns `CLOSE_HOVER`) on the right. Dragging it moves the window, double-clicking it
-  maximizes. `window::resize_edges` (called last each frame) resizes from the edges. Close sends
-  the normal close request, so the "task running" guard applies.
-- **Navigation** (`NAV_WIDTH` 216 px, `NAV_BG`): Home, one entry per feature (from the feature
-  registry, each with its `Feature::icon`), Activity, Settings, each with a line icon
-  (`paint::Icon`); the app version at the bottom. Selected item: an accent tint fading to the
-  right and a 3 px gradient bar on the left, both sliding in. Activity shows an accent dot while
-  there are unread notifications. Only screens that exist are listed: no "coming soon".
-- **Pages** scroll with `page_scroll`, which puts the `XL` margins inside the scroll area so the
-  scroll bar (solid, `SCROLL_BAR_WIDTH`) sits at the window's right edge, never over text. They
-  start with `page_header`: title, optional line under it, actions on the right.
-- **Text next to buttons** goes through `split_row`: the buttons are laid out first and the text
-  wraps in the width left, so it never runs under them. Painted tables cut cells with "…"
-  (`paint::text_elided`) and drop optional columns when narrow.
-- A feature may split its page further (Mods has its own games list on the left).
+- **Title bar** (`window::title_bar`, 36 px, ground): only the window buttons. Dragging moves
+  the window, double-click maximizes; `window::resize_edges` runs last each frame.
+- **Sidebar** (`NAV_WIDTH` 260 px): the script logo, numbered mono navigation (`nav_entry`:
+  "01  Home"; each entry has a divider under it; the active one is cyan with a glowing
+  underline), a footer in small mono capitals (app version, whether the pack list was signed and
+  when it was checked). A faint cyan line splits it from the page.
+- **Pages** scroll with `page_scroll` (margins inside, so the scroll bar is at the window's
+  edge) and start with `page_header_with`: optional mono eyebrow, script title, optional body
+  line, actions top-right.
+- **Text next to buttons** goes through `split_row`, so it never runs under them.
+- **Home:** the neon igloo line drawing (`paint::igloo`: cyan dome and bricks, violet ground,
+  coral door as the only warm accent, a few stars), a script greeting under it and one line on
+  how things stand, then the feature cards, Updates and Recent activity.
+- **Admin:** same sidebar ("Banada" + ADMIN tag, numbered entries). Publish shows the **ON AIR**
+  neon sign (`on_air_sign`) while the site is being served.
 
 ## 3. Components (`ui/src/widgets.rs`)
 
 | Widget | Look | Use |
 |---|---|---|
-| `card` / `card_frame` | `SURFACE`, 1 px `LINE`, 12 px radius, soft shadow, `L` padding | Any grouped content |
-| `clickable_card` | card; lifts 3 px, glows and its border turns accent on hover | Home feature cards |
-| `icon_tile` | 44 px rounded square, the feature icon; fills with the gradient on hover | Top of a Home card |
-| `primary_button` | brand gradient, `ON_ACCENT` semibold text, 8 px, 36 px high, glow on hover | One per area: the main action |
-| `secondary_button` | `SURFACE_HOVER`, 1 px `LINE` turning accent on hover, `TEXT` | "Keep it", "Not now" |
-| `small_button` | accent text and border, tinted on hover, 28 px | Actions in table rows |
-| `link` | coloured text, underline on hover | "Change", inline actions |
-| `badge` | pill, tone colour at 16 % + tone text | "Installed", "1 update", "Failed" |
-| `progress_bar` | 8 px pill, `TRACK` + brand gradient | Progress that is not moving |
-| `progress_bar_live` | as above, plus a light sweeping along it (keeps repainting) | Work running now |
-| `nav_item` / `nav_item_with_icon` | see Navigation | Left navigation |
-| `page_header`, `page_scroll`, `split_row` | see Layout | Every page |
-| `section_label` | semibold 13 `MUTED` | Above a group of cards or a list |
-| `dot` | small filled circle | Online, unread |
+| `primary_button` | coral 1.5 px outline, mono capitals spaced .25 em, always a faint glow, more on hover | The one call to action of a screen |
+| `secondary_button` | cyan outline, mono capitals, glows on hover | Every other action |
+| `small_button` | the same, compact | Actions in rows and banners |
+| `badge` (tag) | mono 11 px capitals in a 1 px outline of the tone colour, faint glow. `Tone::Ok` mint, `Warn` amber, `New` coral, `Accent` cyan | "OK", "UPDATED", "NEW", "OFFLINE" |
+| `segmented` | two-sided outline switch; the chosen side filled with its colour and dark text | KEEP MINE (mint) / REPLACE (amber) |
+| `progress_bar`, `progress_bar_live` | 3 px cyan line with a glow on a `TRACK` line; live adds a travelling light | Progress |
+| `progress_line` | the same, with "UPDATING" and "41 / 96" in mono cyan above | Progress with a count |
+| `card`, `clickable_card` | 1 px `LINE` outline, no fill; clickable ones turn cyan and glow on hover | Grouped content, Home cards |
+| `icon_tile` | cyan line icon in a square outline | Top of a Home card |
+| `nav_entry` / `nav_item` | see Layout | Navigation |
+| `logo`, `script_title`, `heading` | Yellowtail, warm white, coral glow | Logo, page titles |
+| `eyebrow`, `section_label`, `mono_label` | mono capitals, cyan (labels) or muted | Over titles and groups |
+| `divider` | 1 px `LINE_SOFT` | Between list rows |
+| `dashed_note` | dashed outline, coral mono label over muted text | "NEVER TOUCHED" reassurances |
+| `on_air_sign` | coral neon "ON AIR", or a dim "OFF AIR" | Admin Publish |
+| `dot` | small glowing dot | Online, unread |
+| `link` | coloured text, underline on hover | Inline actions |
+
+Lists: rows split by 1 px dividers, a leading cyan line icon (1.6 px stroke) where there is
+one, the name in DM Sans 500, the version in mono, a tag on the right.
 
 ## 4. States
-
-- **Loading**: spinner + a short sentence ("Loading the mod list..."). Never a blank page.
-- **Empty**: one muted sentence saying what would be here and, if possible, what to do.
-- **Error**: `ERROR` text in plain English (from `core::Error::user_message()`), plus the action
-  that fixes it (a retry button, "pick another folder"). Never a raw Rust error or a stack trace.
-- **Working**: a progress bar with a one-line description of the current step, and Cancel while
-  cancelling is still possible. Background work also appears in Activity.
+- **Loading**: spinner + a short sentence. Never a blank page.
+- **Empty**: one muted sentence saying what would be here and what to do.
+- **Error**: `ERROR` text in plain English (from `core::Error::user_message()`) plus the action
+  that fixes it. Never a raw Rust error.
+- **Working**: a progress line with the current step, Cancel while it is still possible.
 - **Done**: a short `OK` sentence where the work happened, and a notification in Activity.
 
-## 5. Home
-
-A **banner** with a greeting by the time of day ("Good evening") and one line on how things
-stand (updates waiting, work running), over the brand gradient. Then **feature cards**, as many
-to a row as fit (at least 260 px wide): the feature's icon tile, its optional action at the top
-right (or an arrow sliding in on hover), title, optional badge ("1 update"), one-line status.
-Clicking the card opens the feature. Below: **Updates**, then **Recent activity**, the last few
-notifications.
+## 5. Voice
+Warm, short, a little playful ("Come on in", "4 friends inside"). Never technical jargon on
+friend-facing screens.
 
 ## 6. Do / don't
-- Do keep screens few and clear; prefer one good card to three busy ones.
-- Do use `mono` only for technical values.
-- Do keep motion short (`FADE`, about 0.12 s) and tied to the mouse or to work in progress;
-  nothing animates on its own when nothing is happening (it would keep the CPU busy).
-- Don't use the gradient for decoration everywhere: buttons that matter, progress, selection,
-  the logo and the Home banner.
-- Don't use `[ bracket ]` markers, `//` comments or fake shell prompts as decoration (the old
-  terminal style).
+- Don't: photos or the raster igloo as a background, gradients, glassmorphism, rounded cards,
+  big filled buttons, emoji, Inter, more than one coral thing per screen (row actions are
+  `secondary_button` or `small_button`).
+- Motion: hover and selection fades (`FADE`, about 0.12 s) and progress only. Nothing moves on
+  its own when nothing is happening (it would keep the CPU busy).
+- Fonts lack some symbols (DM Sans and DM Mono have no ● or ✓): draw them (`dot`, `paint::icon`)
+  instead of typing them, or they fall back to egui's font and look out of place.

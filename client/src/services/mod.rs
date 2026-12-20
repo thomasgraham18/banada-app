@@ -7,6 +7,7 @@ pub mod diagnostics;
 pub mod dirs;
 pub mod log;
 pub mod notify;
+pub mod report;
 #[cfg(debug_assertions)]
 pub mod screenshot;
 pub mod settings;
@@ -29,10 +30,49 @@ const CONTENT_KEY: &str = match option_env!("BANADA_TEST_CONTENT_PUBKEY") {
     None => include_str!("../../content_pubkey.txt"),
 };
 
+/// The label sent with requests to Banada's own site, or `None` when the
+/// player turned it off (or it isn't made yet).
+static CLIENT_ID: std::sync::RwLock<Option<banada_core::identity::ClientId>> = std::sync::RwLock::new(None);
+
+/// Make sure the install has an id (saving a new one), and set or clear the
+/// label sent from now on. Call at startup and when the setting changes.
+pub fn apply_usage_setting(settings: &mut settings::SettingsStore) {
+    if !banada_core::identity::is_valid_install_id(&settings.get().install_id) {
+        let id = banada_core::identity::new_install_id();
+        settings.update(|s| s.install_id = id);
+    }
+    let label = (!settings.get().skip_usage_id).then(|| banada_core::identity::ClientId {
+        install_id: settings.get().install_id.clone(),
+        version: env!("CARGO_PKG_VERSION").to_owned(),
+    });
+    *CLIENT_ID.write().unwrap_or_else(|e| e.into_inner()) = label;
+}
+
+/// `server()` for showing the lists: when the site can't be reached (the
+/// owner's PC is off), it answers from the last saved copies, checked again,
+/// so installed packs can still be launched and removed. Never use it to
+/// install: an install needs the live site.
+pub fn server_for_lists() -> banada_core::error::Result<banada_core::net::Server> {
+    Ok(server()?.or_saved())
+}
+
+pub(crate) fn client_id() -> Option<banada_core::identity::ClientId> {
+    CLIENT_ID.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// The Banada site, accepting only content signed with the content key.
+/// Every verified pack list and manifest is also saved in the data folder
+/// (`saved\`), for `server_for_lists`.
 pub fn server() -> banada_core::error::Result<banada_core::net::Server> {
     let key = banada_core::signed::parse_key(CONTENT_KEY)?;
-    Ok(banada_core::net::Server::new(SERVER_URL)?.verified(key))
+    let mut server = banada_core::net::Server::new(SERVER_URL)?.verified(key);
+    if let Ok(dir) = dirs::data_dir() {
+        server = server.saving_to(dir.join("saved"));
+    }
+    match client_id() {
+        Some(id) => server.identified(&id),
+        None => Ok(server),
+    }
 }
 
 #[cfg(test)]

@@ -82,6 +82,9 @@ pub struct CatalogEntry {
     /// Mods only: display name of the game. Defaults to `name`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game_name: Option<String>,
+    /// "What's new" in this version, in the owner's words (from the publish).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
 }
 
 impl CatalogEntry {
@@ -98,6 +101,14 @@ impl CatalogEntry {
 pub struct Catalog {
     pub schema_version: u32,
     pub entries: Vec<CatalogEntry>,
+    /// A message from the owner to everyone ("Server restarts Friday 8pm"),
+    /// shown on Home. Signed with the rest, like everything here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// The owner's first name ("Thomas"), so the app can say "tell Thomas"
+    /// instead of "the person who runs the server".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
 }
 
 impl Catalog {
@@ -107,6 +118,11 @@ impl Catalog {
             what: "catalog",
             source,
         })
+    }
+
+    /// The owner's message, trimmed, if there is one.
+    pub fn message(&self) -> Option<&str> {
+        self.message.as_deref().map(str::trim).filter(|m| !m.is_empty())
     }
 
     /// The entries for one experience, in catalog order.
@@ -123,6 +139,17 @@ mod tests {
     use super::*;
 
     const CATALOG: &str = include_str!("../../example-server/catalog.json");
+
+    #[test]
+    fn notes_message_and_owner_are_optional() {
+        let c = Catalog::parse(br#"{"schema_version":1,"entries":[{"id":"a","name":"A","manifest_url":"x","notes":"Added Create"}],"message":"  Restart Friday  ","owner":"Thomas"}"#).unwrap();
+        assert_eq!(c.entries[0].notes.as_deref(), Some("Added Create"));
+        assert_eq!((c.message(), c.owner.as_deref()), (Some("Restart Friday"), Some("Thomas")));
+        let plain = Catalog::parse(br#"{"schema_version":1,"entries":[]}"#).unwrap();
+        assert_eq!((plain.message(), plain.owner.as_deref()), (None, None));
+        // Left out when empty, so catalogs without them stay byte-identical.
+        assert!(!serde_json::to_string(&plain).unwrap().contains("message"));
+    }
 
     #[test]
     fn parses_the_example_catalog() {

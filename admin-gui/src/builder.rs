@@ -1278,6 +1278,7 @@ fn perform(app: &mut App, act: Act) {
                 ctx.progress("publishing…");
                 let report = banada_admin::publish_with(
                     &PublishOptions {
+                        notes: None,
                         mock: ctx.ws.mock(),
                         site: ctx.ws.site(),
                         base_url: ctx.base_url.clone(),

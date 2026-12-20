@@ -43,6 +43,7 @@ WizardStyle=modern
 ; Manager: [Run] starts the new version instead.
 CloseApplications=yes
 RestartApplications=no
+SetupIconFile=..\assets\icon\banada.ico
 UninstallDisplayIcon={app}\banada.exe
 UninstallDisplayName=Banada
 SetupLogging=yes

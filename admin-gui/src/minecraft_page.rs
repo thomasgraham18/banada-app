@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use banada_admin::{
     minecraft::{import_export, pack_dir, preview_export, set_instance_name, ExportPreview, MINECRAFT_FOLDER},
     workspace::{save_pack, PackDoc},
-    Experience, PackConfig,
+    Experience, PackConfig, PackState,
 };
 use banada_ui as kit;
 use eframe::egui::{self, Align, Layout, Margin, RichText};
@@ -16,6 +16,7 @@ use eframe::egui::{self, Align, Layout, Margin, RichText};
 use crate::{
     app::{chrome, App, Screen},
     mods_page::{self, confirm_box, free_id, message_line, Act, DeleteTarget},
+    server_page::publish_one,
     theme::*,
     worker::Event,
 };
@@ -28,6 +29,8 @@ pub struct PendingImport {
     pub into: Option<String>,
     /// Name for a new pack.
     pub name: String,
+    /// "What's new", sent with the pack when it is published.
+    pub notes: String,
 }
 
 /// The details being edited for one pack.
@@ -37,6 +40,8 @@ pub struct DetailsForm {
     pub name: String,
     pub description: String,
     pub server: String,
+    /// "What's new", sent with this change.
+    pub notes: String,
 }
 
 #[derive(Default)]
@@ -53,6 +58,8 @@ enum Do {
     Edit(String),
     SaveDetails,
     CancelEdit,
+    /// Publish a pack whose last publish didn't happen (or failed).
+    Publish(String),
     Mods(Act),
 }
 
@@ -175,9 +182,13 @@ fn draw_pending(ui: &mut egui::Ui, pending: &mut PendingImport, busy: bool) -> O
             });
             ui.add_space(8.0);
         }
+        field_label(ui, "What's new (optional): friends see this with the update");
+        text_field_hint(ui, &mut pending.notes, !busy, "e.g. Added Create, fixed the crash at spawn");
+        ui.add_space(8.0);
         ui.horizontal(|ui| {
             let ok = p.check().is_ok() && (pending.into.is_some() || !pending.name.trim().is_empty());
-            if primary_button(ui, "Import", ok && !busy) {
+            // Importing also publishes: friends get it straight away.
+            if primary_button(ui, "Import and publish", ok && !busy) {
                 todo = Some(Do::Import);
             }
             if link(ui, "Cancel", MUTED, true) {
@@ -218,6 +229,12 @@ fn draw_pack(ui: &mut egui::Ui, app: &mut App, pack: &PackDoc, busy: bool) -> Op
                 if outline_button(ui, "Import newer export…", !busy && app.minecraft.pending.is_none()) {
                     todo = Some(Do::Pick(Some(pack.id.clone())));
                 }
+                // Normally everything here publishes as it saves; this is for a
+                // publish that failed (no key, say) or changes made by hand.
+                let waiting = plan.as_ref().is_some_and(|p| matches!(p.state, PackState::Modified { .. } | PackState::Unpublished { .. }));
+                if waiting && primary_button(ui, "Publish", !busy) {
+                    todo = Some(Do::Publish(pack.id.clone()));
+                }
             });
         });
         if let Some(plan) = &plan {
@@ -240,6 +257,9 @@ fn draw_pack(ui: &mut egui::Ui, app: &mut App, pack: &PackDoc, busy: bool) -> Op
                 field_label(ui, "Server");
                 text_field_hint(ui, &mut form.server, !busy, "play.example.com (optional)");
                 ui.end_row();
+                field_label(ui, "What's new");
+                text_field_hint(ui, &mut form.notes, !busy, "optional, e.g. New server address");
+                ui.end_row();
             });
             let server = form.server.trim();
             let server_ok = server.is_empty() || banada_admin::is_server_address(server);
@@ -247,11 +267,11 @@ fn draw_pack(ui: &mut egui::Ui, app: &mut App, pack: &PackDoc, busy: bool) -> Op
                 ui.label(RichText::new("A server looks like play.example.com or play.example.com:25565.").color(RED));
             }
             ui.label(
-                RichText::new("Friends join the server when they press Play. Publish to send changes to friends.")
+                RichText::new("Friends join the server when they press Play. Saving publishes the change to friends.")
                     .color(MUTED),
             );
             ui.horizontal(|ui| {
-                if primary_button(ui, "Save", server_ok && !form.name.trim().is_empty() && !busy) {
+                if primary_button(ui, "Save and publish", server_ok && !form.name.trim().is_empty() && !busy) {
                     todo = Some(Do::SaveDetails);
                 }
                 if link(ui, "Cancel", MUTED, true) {
@@ -298,18 +318,23 @@ fn perform(app: &mut App, todo: Do) {
                 }
             };
             let name = pending.name.trim().to_owned();
+            let notes = Some(pending.notes.trim().to_owned()).filter(|n| !n.is_empty());
             app.job("importing the export", move |ctx| {
                 ctx.progress("Unpacking the export…");
                 let report = import_export(&ctx.ws, &pending.zip, &id, &name)?;
-                ctx.reload()?;
-                Ok(format!(
-                    "{} {}: {}, {} ({} left out). Publish to send it to friends.",
+                let imported = format!(
+                    "{} {}: {}, {} ({} left out).",
                     if report.replaced { "Updated" } else { "Imported" },
                     report.pack_id,
                     plural(report.files, "file"),
                     human_size(report.bytes),
                     report.left_out
-                ))
+                );
+                // Then straight out to friends. If that fails, the import
+                // stays and the pack's Publish button offers it again.
+                let published = publish_one(ctx, &report.pack_id, notes);
+                ctx.reload()?;
+                Ok(format!("{imported} {}", published?))
             });
         }
         Do::Edit(id) => {
@@ -318,6 +343,7 @@ fn perform(app: &mut App, todo: Do) {
                 name: pack.config.name.clone().unwrap_or_else(|| id.clone()),
                 description: pack.config.description.clone(),
                 server: pack.config.server.clone().unwrap_or_default(),
+                notes: String::new(),
                 id,
             });
         }
@@ -331,12 +357,21 @@ fn perform(app: &mut App, todo: Do) {
                 server: Some(form.server.trim().to_owned()).filter(|s| !s.is_empty()),
                 ..pack.config
             };
+            let notes = Some(form.notes.trim().to_owned()).filter(|n| !n.is_empty());
             app.job("saving", move |ctx| {
                 save_pack(&ctx.ws.mock(), MINECRAFT_FOLDER, &form.id, &config)?;
                 // Prism shows the instance under this name.
                 set_instance_name(&pack_dir(&ctx.ws, &form.id), &form.name)?;
+                let published = publish_one(ctx, &form.id, notes);
                 ctx.reload()?;
-                Ok("Saved. Publish to send the changes to friends.".into())
+                Ok(format!("Saved. {}", published?))
+            });
+        }
+        Do::Publish(id) => {
+            app.job("publishing", move |ctx| {
+                let published = publish_one(ctx, &id, None);
+                ctx.reload()?;
+                published
             });
         }
     }

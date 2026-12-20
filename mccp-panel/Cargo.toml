@@ -1,0 +1,16 @@
+[package]
+name = "mccp-panel"
+version.workspace = true
+edition.workspace = true
+description = "The Server panel: run, watch and look after a Minecraft server (shared by the standalone app and Banada admin)"
+
+[lib]
+name = "mccp_panel"
+path = "src/lib.rs"
+
+[dependencies]
+mccp-core = { path = "../mccp-core" }
+banada-ui = { path = "../ui" }
+eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts"] }
+rfd = "0.18.0"
+serde.workspace = true

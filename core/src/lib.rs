@@ -6,6 +6,7 @@ pub mod catalog;
 pub mod detect;
 pub mod error;
 pub mod fetch;
+pub mod identity;
 pub mod install;
 pub mod manifest;
 pub mod minecraft;

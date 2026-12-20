@@ -19,7 +19,7 @@ use std::{
 use banada_core::{
     manifest::Sha256,
     update::{
-        hex_bytes, installer_name, parse_version, portable_name, to_hex, Release, ReleaseFile, FEED_SCHEMA_VERSION,
+        hex_bytes, installer_name_for, parse_version, portable_name_for, to_hex, Release, ReleaseFile, FEED_SCHEMA_VERSION,
         MAX_FEED_BYTES,
     },
 };
@@ -59,6 +59,9 @@ pub fn read_key(path: &Path) -> Result<SigningKey> {
 }
 
 pub struct ReleaseOptions {
+    /// Whose release: the start of the file names (`banada`, or `banada-panel` for
+    /// the standalone server app; see `banada_core::update::BANADA`).
+    pub app: String,
     /// The site folder; files go into `<site>/app/`.
     pub site: PathBuf,
     pub version: String,
@@ -95,8 +98,8 @@ pub fn release(opts: &ReleaseOptions) -> Result<ReleaseReport> {
         }
     }
 
-    let installer = place(&opts.installer, &app, &installer_name(&opts.version))?;
-    let portable = place(&opts.portable, &app, &portable_name(&opts.version))?;
+    let installer = place(&opts.installer, &app, &installer_name_for(&opts.app, &opts.version))?;
+    let portable = place(&opts.portable, &app, &portable_name_for(&opts.app, &opts.version))?;
     let release = Release {
         schema_version: FEED_SCHEMA_VERSION,
         version: opts.version.clone(),
@@ -117,7 +120,7 @@ pub fn release(opts: &ReleaseOptions) -> Result<ReleaseReport> {
     let sig = format!("{}\n", to_hex(&opts.key.sign(&json).to_bytes()));
     // Check our own work the way a client will, before anything goes live.
     let public = opts.key.verifying_key();
-    Release::verify(&json, sig.as_bytes(), &public)?;
+    Release::verify_for(&opts.app, &json, sig.as_bytes(), &public)?;
 
     // Both files are written to temp names, then renamed: json, then sig.
     // A client that reads between the two renames sees a mismatch and
@@ -219,6 +222,7 @@ mod tests {
         fs::write(d.0.join("setup.exe"), b"MZ setup").unwrap();
         fs::write(d.0.join("portable.zip"), b"PK zip").unwrap();
         let opts = ReleaseOptions {
+            app: banada_core::update::BANADA.into(),
             site: d.0.join("site"),
             version: "0.2.0".into(),
             notes: "New things\n".into(),
@@ -263,5 +267,33 @@ mod tests {
             ..opts
         };
         assert!(release(&bad).is_err());
+    }
+
+    #[test]
+    fn another_apps_release_uses_its_own_names() {
+        let d = dir("release-panel");
+        let key_path = d.0.join("key");
+        let public = parse_public_key(&keygen(&key_path).unwrap()).unwrap();
+        fs::write(d.0.join("setup.exe"), b"MZ setup").unwrap();
+        fs::write(d.0.join("portable.zip"), b"PK zip").unwrap();
+        let opts = ReleaseOptions {
+            app: "banada-panel".into(),
+            site: d.0.join("site"),
+            version: "0.1.0".into(),
+            notes: "First".into(),
+            installer: d.0.join("setup.exe"),
+            portable: d.0.join("portable.zip"),
+            key: read_key(&key_path).unwrap(),
+            force: false,
+        };
+        let report = release(&opts).unwrap();
+        assert_eq!(report.release.installer.file, "banada-panel-0.1.0-setup.exe");
+        let app = d.0.join("site").join("app");
+        assert!(app.join("banada-panel-0.1.0-portable.zip").is_file());
+        let json = fs::read(app.join("latest.json")).unwrap();
+        let sig = fs::read(app.join("latest.json.sig")).unwrap();
+        Release::verify_for("banada-panel", &json, &sig, &public).unwrap();
+        // Banada itself would refuse another app's release.
+        assert!(Release::verify(&json, &sig, &public).is_err());
     }
 }

@@ -159,5 +159,16 @@ if ($LASTEXITCODE -eq 0) {
     Write-Host "The release is published, but the admin GUI didn't build. Run: cargo build --release -p banada-admin-gui" -ForegroundColor Yellow
 }
 
+# 7. The standalone server (banada-server.exe), if it is installed on this PC:
+#    swap in the freshly built exe and restart it. A failure here doesn't undo
+#    the release. First-time setup: .\scripts\install-server.ps1 -Site <site>
+$serverExe = Join-Path $root "target\release\banada-server.exe"
+if ((Get-ScheduledTask -TaskName "BanadaServer" -ErrorAction SilentlyContinue) -and (Test-Path $serverExe)) {
+    try { & (Join-Path $PSScriptRoot "install-server.ps1") -Exe $serverExe } catch { Write-Host $_ -ForegroundColor Red; $global:LASTEXITCODE = 1 }
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "The release is published, but the server didn't restart. Run .\scripts\install-server.ps1" -ForegroundColor Yellow
+    }
+}
+
 Write-Host ""
 Write-Host "Done. Artifacts (also what a GitHub release would hold): $out" -ForegroundColor Green

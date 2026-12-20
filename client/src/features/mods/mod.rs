@@ -15,12 +15,12 @@ use std::{
 };
 
 use banada_ui::{self as kit, space, text, Tone};
-use eframe::egui::{self, Align, Id, Key, Layout, Margin, Modifiers, RichText};
+use eframe::egui::{self, Id, Key, Margin, Modifiers, RichText};
 
 use banada_core::catalog::{Catalog, Experience};
 
 use crate::{
-    features::{Card, ContentUpdate, Cx, Feature},
+    features::{Card, ContentUpdate, Cx, Feature, Playable},
     services::tasks::{Ended, TaskId},
 };
 
@@ -135,6 +135,24 @@ enum Action {
 }
 
 impl Mods {
+    /// The mono line over the page title: how many packs, how many are
+    /// installed, how many have updates.
+    fn eyebrow(&self) -> String {
+        match &self.games {
+            GameList::Loading => "Loading the list".into(),
+            GameList::Failed(_) => "Server offline".into(),
+            GameList::Loaded(rows) => {
+                let installed = rows.iter().filter(|r| view::is_installed(r)).count();
+                let updates = rows.iter().filter(|r| view::has_update(r)).count();
+                let mut line = format!("{} · {} installed", kit::plural(rows.len(), "pack"), installed);
+                if updates > 0 {
+                    line.push_str(&format!(" · {}", kit::plural(updates, "update")));
+                }
+                line
+            }
+        }
+    }
+
     pub fn new(cx: &mut Cx) -> Self {
         let worker = worker::spawn(cx.egui.clone());
         let _ = worker.commands.send(Command::Refresh { quiet: false });
@@ -665,7 +683,8 @@ impl Feature for Mods {
             title: "Mods".into(),
             status,
             badge,
-            action: self.busy.is_none().then(|| "Check for updates".into()),
+            // No button: Home's "Check now" and the Mods page's Refresh cover it.
+            action: None,
         }
     }
 
@@ -696,6 +715,43 @@ impl Feature for Mods {
         }
     }
 
+    /// One Play row per Steam game that has an installed pack: Steam starts
+    /// the game (`steam://rungameid/<app id>`). Updates stay in Updates.
+    fn playables(&self) -> Vec<Playable> {
+        let GameList::Loaded(rows) = &self.games else { return Vec::new() };
+        let mut seen = std::collections::BTreeSet::new();
+        rows.iter()
+            .filter(|r| is_installed(r))
+            .filter_map(|r| {
+                let app_id = r.view.info.as_ref()?.steam_app_id?;
+                seen.insert(r.view.entry.game_id().to_owned()).then(|| Playable {
+                    entry_id: r.view.entry.id.clone(),
+                    name: r.view.entry.game_name().to_owned(),
+                    detail: format!("Starts through Steam · with {}", r.view.entry.name),
+                    update: false,
+                    ready: self.busy.is_none() && app_id > 0,
+                    status: None,
+                })
+            })
+            .collect()
+    }
+
+    fn play(&mut self, entry_id: &str, _cx: &mut Cx) -> bool {
+        let GameList::Loaded(rows) = &self.games else { return false };
+        let Some(app_id) = rows
+            .iter()
+            .find(|r| r.view.entry.id == entry_id)
+            .and_then(|r| r.view.info.as_ref()?.steam_app_id)
+        else {
+            return false;
+        };
+        // Steam is asked to start the game; Banada starts nothing itself.
+        if let Err(e) = std::process::Command::new("explorer.exe").arg(format!("steam://rungameid/{app_id}")).spawn() {
+            crate::services::log::error(format!("mods: starting Steam game {app_id}: {e}"));
+        }
+        false
+    }
+
     fn updates(&self) -> Vec<ContentUpdate> {
         let GameList::Loaded(rows) = &self.games else {
             return Vec::new();
@@ -724,6 +780,7 @@ impl Feature for Mods {
                     available_version: latest,
                     download_bytes: row.view.changes.as_ref().map(|c| c.bytes),
                     summary: row.view.changes.as_ref().map(|c| c.summary()).unwrap_or_default(),
+                    notes: row.view.entry.notes.clone(),
                     action: "Update".into(),
                     problem,
                     busy,
@@ -749,13 +806,6 @@ impl Feature for Mods {
         // The usual install path, with all its checks and the install page.
         self.perform(cx, Action::Install(view));
         true
-    }
-
-    fn card_action(&mut self, cx: &mut Cx) -> bool {
-        if self.busy.is_none() {
-            self.perform(cx, Action::Refresh);
-        }
-        false
     }
 
     fn poll(&mut self, cx: &mut Cx) {
@@ -792,21 +842,19 @@ impl Feature for Mods {
 
         // ---- page header
         egui::Panel::top("mods-top")
-            .exact_size(76.0)
+            .exact_size(118.0)
             .frame(bar_frame(Margin {
-                left: space::XL as i8,
-                right: space::XL as i8,
-                top: space::L as i8,
+                left: kit::PAGE_MARGIN_X as i8,
+                right: kit::PAGE_MARGIN_X as i8,
+                top: kit::PAGE_MARGIN_TOP as i8,
                 bottom: 0,
             }))
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    kit::heading(ui, "Mods");
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if kit::secondary_button(ui, "Check for updates", idle) {
-                            action = Some(Action::Refresh);
-                        }
-                    });
+                let eyebrow = self.eyebrow();
+                kit::page_header_with(ui, Some(&eyebrow), "Mods", None, |ui| {
+                    if kit::secondary_button(ui, "Check for updates", idle) {
+                        action = Some(Action::Refresh);
+                    }
                 });
             });
 
@@ -831,7 +879,7 @@ impl Feature for Mods {
 
         // ---- games list
         egui::Panel::left("mods-sidebar")
-            .exact_size(SIDEBAR_WIDTH + space::XL)
+            .exact_size(SIDEBAR_WIDTH + kit::PAGE_MARGIN_X)
             .resizable(false)
             .frame(bar_frame(Margin {
                 left: space::XL as i8,

@@ -564,8 +564,18 @@ impl ScannedPack {
                     f.entry.path.as_str()
                 )));
             }
-            if !self.files.iter().any(|f| f.entry.path.as_str().eq_ignore_ascii_case(minecraft::INSTANCE_CFG)) {
-                problems.push(Problem::error("the instance has no instance.cfg; import a Prism export"));
+            match self.files.iter().find(|f| f.entry.path.as_str().eq_ignore_ascii_case(minecraft::INSTANCE_CFG)) {
+                None => problems.push(Problem::error("the instance has no instance.cfg; import a Prism export")),
+                // Packs imported before memory settings were left out still carry this PC's.
+                Some(cfg) => {
+                    let text = fs::read(&cfg.source).unwrap_or_default();
+                    if let Some(key) = crate::minecraft::memory_key_in(&String::from_utf8_lossy(&text)) {
+                        problems.push(Problem::warning(format!(
+                            "its instance.cfg has your memory setting (`{key}`), which may not fit friends' PCs; \
+                             import the export again to leave it out"
+                        )));
+                    }
+                }
             }
         }
         problems

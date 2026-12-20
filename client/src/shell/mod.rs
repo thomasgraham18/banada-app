@@ -6,7 +6,7 @@ mod activity;
 mod home;
 mod settings_page;
 
-use banada_ui::{self as kit, space, text_strong, Icon, NAV_BG, NAV_WIDTH, TITLE_BAR_HEIGHT};
+use banada_ui::{self as kit, space, NAV_BG, NAV_WIDTH, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
 use std::sync::Arc;
 
@@ -40,6 +40,8 @@ pub enum Nav {
     StartUpdate(usize, String),
     /// "Check now" for new content.
     CheckContent,
+    /// Home's Play button: the feature's index and the pack's id.
+    Play(usize, String),
 }
 
 pub struct App {
@@ -52,6 +54,8 @@ pub struct App {
     updates: Updates,
     /// The background check for new content (feeds the features).
     content: ContentChecks,
+    /// Settings' "Send to Thomas" form.
+    report: settings_page::ReportForm,
     /// The player tried to close the window while work was running.
     close_blocked: bool,
     /// "Close anyway" was pressed: tasks were asked to stop, and the window
@@ -78,6 +82,7 @@ impl App {
                 "Your settings file couldn't be read, so it was set aside and the defaults are used.",
             );
         }
+        crate::services::apply_usage_setting(&mut settings);
         crate::services::updates::report_unfinished(&mut notes);
         let features = {
             let mut cx = Cx {
@@ -96,6 +101,7 @@ impl App {
             settings,
             updates: Updates::default(),
             content: ContentChecks::default(),
+            report: Default::default(),
             close_blocked: false,
             close_when_idle: false,
             #[cfg(debug_assertions)]
@@ -206,40 +212,52 @@ impl App {
         // Something new to look at in Activity (not while looking at it).
         let unread = self.notes.unread() > 0 && self.page != Page::Activity;
         let activity_dot = unread || self.tasks.any_running();
-        egui::Panel::left("shell-nav")
+        let footer = self.content.short_lines();
+        let panel = egui::Panel::left("shell-nav")
             .exact_size(NAV_WIDTH)
             .resizable(false)
             .frame(
                 egui::Frame::new()
                     .fill(NAV_BG)
-                    .inner_margin(Margin::symmetric(space::S as i8 + 4, space::M as i8)),
+                    .inner_margin(Margin { left: 30, right: 30, top: 6, bottom: space::L as i8 }),
             )
             .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = space::XS;
-                let mut item = |ui: &mut egui::Ui, icon: Icon, label: &str, page: Page, dot: bool| {
-                    if kit::nav_item_with_icon(ui, Some(icon), label, self.page == page, dot).clicked() {
+                ui.spacing_mut().item_spacing.y = 6.0;
+                kit::logo(ui, 48.0);
+                ui.add_space(space::XL);
+                let mut number = 0;
+                let mut item = |ui: &mut egui::Ui, label: &str, page: Page, dot: bool| {
+                    number += 1;
+                    if kit::nav_entry(ui, Some(number), label, self.page == page, dot).clicked() {
                         nav = Some(Nav::Go(page));
                     }
                 };
-                item(ui, Icon::Home, "Home", Page::Home, false);
+                item(ui, "Home", Page::Home, false);
                 for (i, f) in self.features.iter().enumerate() {
-                    item(ui, f.icon(), f.title(), Page::Feature(i), false);
+                    item(ui, f.title(), Page::Feature(i), false);
                 }
-                item(ui, Icon::Pulse, "Activity", Page::Activity, activity_dot);
+                item(ui, "Activity", Page::Activity, activity_dot);
                 let update_dot = self.updates.available().is_some();
-                item(ui, Icon::Sliders, "Settings", Page::Settings, update_dot);
+                item(ui, "Settings", Page::Settings, update_dot);
 
+                // At the bottom: the app's version and when content was
+                // last checked, in small mono capitals.
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                    ui.horizontal(|ui| {
-                        ui.add_space(space::S);
-                        ui.label(
-                            RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
-                                .font(kit::mono(12.0))
-                                .color(kit::MUTED),
-                        );
-                    });
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    // Bottom-up: the last line first.
+                    for line in footer.iter().rev() {
+                        kit::mono_label(ui, line, 11.0, kit::MUTED, 0.06);
+                    }
+                    kit::mono_label(ui, concat!("Banada ", env!("CARGO_PKG_VERSION")), 11.0, kit::MUTED, 0.06);
                 });
             });
+        // The sidebar's edge: a faint cyan line.
+        let edge = panel.response.rect;
+        ui.painter().vline(
+            edge.right(),
+            edge.y_range(),
+            egui::Stroke::new(1.0, kit::CYAN.gamma_multiply(0.2)),
+        );
         nav
     }
 }
@@ -269,7 +287,7 @@ impl eframe::App for App {
         egui::Panel::top("shell-title-bar")
             .exact_size(TITLE_BAR_HEIGHT)
             .frame(egui::Frame::new().fill(NAV_BG))
-            .show(ui, |ui| kit::window::title_bar(ui, wordmark));
+            .show(ui, |ui| kit::window::title_bar(ui, |_| ()));
 
         let mut nav = self.nav_panel(ui);
 
@@ -277,7 +295,8 @@ impl eframe::App for App {
             egui::Panel::top("shell-close-blocked")
                 .frame(
                     egui::Frame::new()
-                        .fill(kit::WARN.gamma_multiply(0.12))
+                        .fill(kit::WARN.gamma_multiply(0.06))
+                        .stroke(egui::Stroke::new(1.0, kit::WARN.gamma_multiply(0.5)))
                         .inner_margin(Margin::symmetric(space::L as i8, space::S as i8)),
                 )
                 .show(ui, |ui| {
@@ -316,9 +335,8 @@ impl eframe::App for App {
             nav = Some(go);
         }
 
-        // Behind every page: faint glows, so the background isn't flat.
-        // Pages draw on a transparent background to let them show.
-        kit::paint::backdrop(ui.painter(), ui.available_rect_before_wrap());
+        // The ground behind every page (pages draw on a transparent frame).
+        ui.painter().rect_filled(ui.available_rect_before_wrap(), 0, kit::BG);
 
         let page = self.page;
         let App {
@@ -328,6 +346,7 @@ impl eframe::App for App {
             settings,
             updates,
             content,
+            report,
             ..
         } = self;
         let mut cx = Cx {
@@ -344,7 +363,7 @@ impl eframe::App for App {
             }
             Page::Home => nav = home::show(ui, features, &cx, content).or(nav),
             Page::Activity => activity::show(ui, &mut cx),
-            Page::Settings => settings_page::show(ui, &mut cx, updates, content),
+            Page::Settings => settings_page::show(ui, &mut cx, updates, content, report),
         }
 
         match nav {
@@ -385,6 +404,24 @@ impl eframe::App for App {
                     self.go(Page::Feature(i));
                 }
             }
+            Some(Nav::Play(i, entry_id)) => {
+                let App {
+                    features,
+                    tasks,
+                    notes,
+                    settings,
+                    ..
+                } = self;
+                let mut cx = Cx {
+                    tasks,
+                    notes,
+                    settings,
+                    egui: &ctx,
+                };
+                if features[i].play(&entry_id, &mut cx) {
+                    self.go(Page::Feature(i));
+                }
+            }
             Some(Nav::CheckContent) => {
                 let repaint = ctx.clone();
                 self.content.check_now(move || repaint.request_repaint());
@@ -395,22 +432,6 @@ impl eframe::App for App {
         // Last, so the window's edges sit on top of everything.
         kit::window::resize_edges(ui);
     }
-}
-
-/// The logo and name at the left of the title bar.
-fn wordmark(ui: &mut egui::Ui) {
-    ui.add_space(space::M + 4.0);
-    let (mark, _) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::hover());
-    kit::paint::gradient_rect(ui.painter(), mark, 6.0, false, |t| kit::paint::brand(t, 1.0));
-    ui.painter().text(
-        mark.center() + egui::vec2(0.0, -0.5),
-        egui::Align2::CENTER_CENTER,
-        "b",
-        text_strong(14.0),
-        kit::ON_ACCENT,
-    );
-    ui.add_space(space::XS);
-    ui.label(RichText::new("banada").font(text_strong(15.0)).color(kit::TEXT));
 }
 
 /// One notification per pack per new version, remembered in settings so
@@ -450,7 +471,8 @@ impl App {
         egui::Panel::top("shell-update")
             .frame(
                 egui::Frame::new()
-                    .fill(kit::ACCENT.gamma_multiply(0.12))
+                    .fill(kit::ACCENT.gamma_multiply(0.05))
+                    .stroke(egui::Stroke::new(1.0, kit::ACCENT.gamma_multiply(0.5)))
                     .inner_margin(Margin::symmetric(space::L as i8, space::S as i8)),
             )
             .show(ui, |ui| {
@@ -496,8 +518,8 @@ impl App {
     }
 }
 
-/// The frame every shell page sits in: transparent, so the window's
-/// backdrop shows; the margins are inside `kit::page_scroll`, so the
+/// The frame every shell page sits in: transparent, over the ground the
+/// shell paints; the margins are inside `kit::page_scroll`, so the
 /// scroll bar is at the window's edge.
 fn page_frame() -> egui::Frame {
     egui::Frame::new()
@@ -538,6 +560,7 @@ mod tests {
                     available_version: (*version).into(),
                     download_bytes: None,
                     summary: String::new(),
+                    notes: None,
                     action: "Update".into(),
                     problem: None,
                     busy: None,

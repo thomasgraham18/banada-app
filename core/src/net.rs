@@ -1,9 +1,15 @@
 //! Talking to the mod server (blocking HTTP; call from a worker thread).
 
-use std::{io::Read, time::Duration};
+use std::{
+    io::Read,
+    path::PathBuf,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
 
 use crate::{
     error::{Error, Result},
+    identity::ClientId,
     install::BlobSource,
     catalog::{Catalog, CatalogEntry},
     manifest::{Manifest, Sha256},
@@ -11,27 +17,49 @@ use crate::{
 };
 use ed25519_dalek::VerifyingKey;
 
+fn build_client(base_url: &str, id: Option<&ClientId>) -> Result<reqwest::blocking::Client> {
+    let mut builder = reqwest::blocking::Client::builder().connect_timeout(Duration::from_secs(10));
+    if let Some(id) = id {
+        builder = builder.default_headers(id.headers());
+    }
+    builder.build().map_err(|e| Error::Network {
+        url: base_url.to_owned(),
+        message: e.to_string(),
+    })
+}
+
 pub struct Server {
     base_url: String,
     client: reqwest::blocking::Client,
     /// When set, the pack list and manifests must carry a valid signature.
     key: Option<VerifyingKey>,
+    /// Where verified pack lists and manifests are saved (with their
+    /// signatures), so the app still works while the server is off.
+    saved: Option<PathBuf>,
+    /// Use a saved copy when the server can't be reached (lists only: an
+    /// install always wants the live server).
+    use_saved: bool,
+    /// Set once anything was answered from a saved copy.
+    served_saved: AtomicBool,
 }
 
 impl Server {
     pub fn new(base_url: &str) -> Result<Self> {
-        let client = reqwest::blocking::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .build()
-            .map_err(|e| Error::Network {
-                url: base_url.to_owned(),
-                message: e.to_string(),
-            })?;
         Ok(Server {
             base_url: base_url.trim_end_matches('/').to_owned(),
-            client,
+            client: build_client(base_url, None)?,
             key: None,
+            saved: None,
+            use_saved: false,
+            served_saved: AtomicBool::new(false),
         })
+    }
+
+    /// Send `id`'s headers with every request, so the site's owner can see
+    /// which friends use Banada (see `identity`). Only for our own site.
+    pub fn identified(mut self, id: &ClientId) -> Result<Self> {
+        self.client = build_client(&self.base_url, Some(id))?;
+        Ok(self)
     }
 
     /// Only accept a pack list and manifests signed with `key` (see `signed`).
@@ -40,8 +68,53 @@ impl Server {
         self
     }
 
+    /// Save every verified pack list and manifest in `dir` (only with a key:
+    /// unsigned content is never saved).
+    pub fn saving_to(mut self, dir: PathBuf) -> Self {
+        self.saved = Some(dir);
+        self
+    }
+
+    /// When the server can't be reached, answer from the copies saved by
+    /// `saving_to`, checked against the key again. `served_saved` says if
+    /// that happened. Only for showing lists, never for installing.
+    pub fn or_saved(mut self) -> Self {
+        self.use_saved = true;
+        self
+    }
+
+    /// True if anything this server returned came from a saved copy.
+    pub fn served_saved(&self) -> bool {
+        self.served_saved.load(Ordering::Relaxed)
+    }
+
     /// The bytes at `url`, checked against `<url>.sig` when a key is set.
+    /// Saved for later when that check passes; read back from the saved copy
+    /// (see `or_saved`) when the server is off.
     fn get_signed(&self, what: &str, url: &str) -> Result<Vec<u8>> {
+        match self.get_signed_live(what, url) {
+            Ok((bytes, sig)) => {
+                if let (Some(dir), Some(sig)) = (&self.saved, sig) {
+                    // Best effort: a full disk must not break the list.
+                    let _ = saved::store(dir, url, &bytes, &sig);
+                }
+                Ok(bytes)
+            }
+            Err(e) if self.use_saved && is_offline(&e) => {
+                let (Some(dir), Some(key)) = (&self.saved, &self.key) else { return Err(e) };
+                let Some((bytes, sig)) = saved::load(dir, url) else { return Err(e) };
+                // Checked again: the folder is the player's, and could be changed.
+                signed::check(what, &bytes, &sig, key)?;
+                self.served_saved.store(true, Ordering::Relaxed);
+                Ok(bytes)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// `get_signed` from the server only: the bytes, and the signature when a
+    /// key is set.
+    fn get_signed_live(&self, what: &str, url: &str) -> Result<(Vec<u8>, Option<Vec<u8>>)> {
         let bytes = self.get_bytes(url)?;
         if let Some(key) = &self.key {
             let sig_url = signed::sig_path(url);
@@ -60,8 +133,9 @@ impl Server {
                 Err(e) => return Err(e),
             }
             signed::check(what, &bytes, &sig, key)?;
+            return Ok((bytes, Some(sig)));
         }
-        Ok(bytes)
+        Ok((bytes, None))
     }
 
     /// Small JSON files should arrive quickly; blobs may be big and slow.
@@ -90,6 +164,23 @@ impl Server {
                 message: e.to_string(),
             })?;
         Ok(bytes)
+    }
+
+    /// Send a small JSON body to `path` on the site (`/event`, `/report`).
+    /// Short timeout: this is never worth waiting long for.
+    pub fn post_json(&self, path: &str, body: &serde_json::Value) -> Result<()> {
+        let url = format!("{}{path}", self.base_url);
+        let net = |e: reqwest::Error| Error::Network { url: url.clone(), message: e.to_string() };
+        self.client
+            .post(&url)
+            .timeout(Duration::from_secs(20))
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(serde_json::to_vec(body).unwrap_or_default())
+            .send()
+            .map_err(net)?
+            .error_for_status()
+            .map_err(net)?;
+        Ok(())
     }
 
     pub fn fetch_catalog(&self) -> Result<Catalog> {
@@ -169,6 +260,55 @@ impl BlobSource for Server {
                 message: format!("HTTP status {code}"),
             }),
         }
+    }
+}
+
+/// Did `e` happen because the server couldn't be reached? Its PC may be off:
+/// no connection, a timeout, or the tunnel answering 5xx for it. A 404 (or
+/// any other answer from the site itself) and a bad signature are not.
+fn is_offline(e: &Error) -> bool {
+    match e {
+        Error::Network { message, .. } => !message.contains("(4"),
+        _ => false,
+    }
+}
+
+/// The saved copies of verified content: `<dir>/<sha256 of url>` and
+/// `<dir>/<sha256 of url>.sig`. Hashing the URL gives a safe file name.
+mod saved {
+    use std::{fs, path::Path};
+
+    use crate::manifest::Sha256;
+
+    fn name(url: &str) -> String {
+        Sha256::of_bytes(url.as_bytes()).to_string()
+    }
+
+    pub fn store(dir: &Path, url: &str, bytes: &[u8], sig: &[u8]) -> std::io::Result<()> {
+        fs::create_dir_all(dir)?;
+        let base = name(url);
+        // Signature first, then the bytes: a crash in between leaves a pair
+        // that fails the check (and is ignored), never an unchecked file.
+        write_replacing(&dir.join(format!("{base}.sig")), sig)?;
+        write_replacing(&dir.join(base), bytes)
+    }
+
+    pub fn load(dir: &Path, url: &str) -> Option<(Vec<u8>, Vec<u8>)> {
+        let base = name(url);
+        let bytes = fs::read(dir.join(&base)).ok()?;
+        let sig = fs::read(dir.join(format!("{base}.sig"))).ok()?;
+        Some((bytes, sig))
+    }
+
+    /// Write to a temp file, then rename it over the old one. The temp name
+    /// is unique, because two lists may load the same file at once.
+    fn write_replacing(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let tmp = path.with_extension(format!("{}-{n}.tmp", std::process::id()));
+        fs::write(&tmp, bytes)?;
+        fs::rename(&tmp, path)
     }
 }
 
@@ -290,6 +430,56 @@ mod tests {
             .unwrap_err();
         assert!(matches!(err, Error::ContentRejected(_)), "got {err:?}");
         assert!(err.user_message().contains("isn't signed"), "{}", err.user_message());
+    }
+
+    #[test]
+    fn saved_lists_are_used_only_when_the_server_is_off() {
+        use ed25519_dalek::{Signer, SigningKey};
+        let k = SigningKey::from_bytes(&[5; 32]);
+        let sig = crate::update::to_hex(&k.sign(CATALOG.as_bytes()).to_bytes()).into_bytes();
+        let dir = std::env::temp_dir().join(format!("banada-saved-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let server = |url: &str| Server::new(url).unwrap().verified(k.verifying_key()).saving_to(dir.clone());
+
+        // Online: fetched, verified and saved.
+        let (url, handle) = serve(vec![("200 OK", CATALOG.as_bytes().to_vec()), ("200 OK", sig.clone())]);
+        let live = server(&url).or_saved();
+        live.fetch_catalog().unwrap();
+        assert!(!live.served_saved());
+        handle.join().unwrap();
+
+        // The server is gone now (its port is closed): lists use the saved copy...
+        let off = server(&url).or_saved();
+        assert!(off.fetch_catalog().unwrap().entries.iter().any(|g| g.id == "example-game"));
+        assert!(off.served_saved());
+        // ...but an install never does.
+        assert!(matches!(server(&url).fetch_catalog(), Err(Error::Network { .. })));
+
+        // The tunnel answering 502 for an off PC counts as off.
+        let (url502, _h) = serve(vec![("502 Bad Gateway", b"down".to_vec())]);
+        let dir502 = dir.join("other");
+        let save = Server::new(&url502).unwrap().verified(k.verifying_key()).saving_to(dir502.clone());
+        // (Nothing saved for that address: the error stays.)
+        assert!(matches!(save.or_saved().fetch_catalog(), Err(Error::Network { .. })));
+        assert!(is_offline(&Error::Network { url: "x".into(), message: "HTTP status server error (502 Bad Gateway) for url".into() }));
+        assert!(!is_offline(&Error::Network { url: "x".into(), message: "HTTP status client error (404 Not Found) for url".into() }));
+
+        // A saved copy changed on disk is refused.
+        for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+            let p = entry.path();
+            if p.is_file() && p.extension().is_none() {
+                std::fs::write(&p, b"{}").unwrap();
+            }
+        }
+        assert!(matches!(server(&url).or_saved().fetch_catalog(), Err(Error::ContentRejected(_))));
+
+        // Without a key nothing is saved.
+        let plain = std::env::temp_dir().join(format!("banada-saved-plain-{}", std::process::id()));
+        let (url, h) = serve(vec![("200 OK", CATALOG.as_bytes().to_vec())]);
+        Server::new(&url).unwrap().saving_to(plain.clone()).fetch_catalog().unwrap();
+        h.join().unwrap();
+        assert!(!plain.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

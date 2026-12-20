@@ -50,12 +50,39 @@ pub struct ContentUpdate {
     pub download_bytes: Option<u64>,
     /// One line on what changes, e.g. "2 files changed, 1 added".
     pub summary: String,
+    /// "What's new", in the owner's words (from the catalog), if he wrote any.
+    pub notes: Option<String>,
     /// The button, e.g. "Update" or "Download new version".
     pub action: String,
     /// Why the last try failed, in plain words (the button then retries).
     pub problem: Option<String>,
     /// Set while it can't start: what's happening instead ("Updating…").
     pub busy: Option<String>,
+}
+
+/// Something installed that can be started straight from Home ("Play").
+#[derive(Clone, Debug, PartialEq)]
+pub struct Playable {
+    /// The pack's id in the catalog.
+    pub entry_id: String,
+    pub name: String,
+    /// One quiet line, e.g. "Minecraft 1.21.1 · Fabric · joins play.example.com".
+    pub detail: String,
+    /// A newer version is waiting: the button says "Update and play".
+    pub update: bool,
+    /// It can start right now (nothing else is changing its files).
+    pub ready: bool,
+    /// How the last try went ("Prism Launcher is starting the game.").
+    pub status: Option<(String, bool)>,
+}
+
+/// One step of the first-run guide on Home.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GuideStep {
+    pub title: String,
+    /// A sentence on what to expect.
+    pub detail: String,
+    pub done: bool,
 }
 
 /// Is `available` a newer version than `installed`? Compared as semver;
@@ -125,6 +152,20 @@ pub trait Feature {
     /// feature's usual way. Return true to open the feature's page.
     fn start_update(&mut self, _entry_id: &str, _cx: &mut Cx) -> bool {
         false
+    }
+    /// What can be played from Home right now (installed and usable).
+    fn playables(&self) -> Vec<Playable> {
+        Vec::new()
+    }
+    /// Home's Play button: start it, or update first and then start it.
+    /// Return true to open the feature's page (to show questions or progress).
+    fn play(&mut self, _entry_id: &str, _cx: &mut Cx) -> bool {
+        false
+    }
+    /// The first-run steps, while the player has nothing to play yet and
+    /// this feature has something to offer. `None` once it doesn't apply.
+    fn guide(&self) -> Option<Vec<GuideStep>> {
+        None
     }
 }
 

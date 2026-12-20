@@ -20,9 +20,11 @@ use crate::{
     builder::{self, BuilderState},
     config::{self, Config},
     downloads_page,
+    mcserver_page::{self, McServerUi},
     minecraft_page::{self, MinecraftUi, PendingImport},
     mods_page::{self, GameForm},
     server_page,
+    usage_page,
     theme::{self, *},
     worker::{self, Ctx, Event, Handle, Tunnel},
 };
@@ -33,7 +35,10 @@ pub enum Screen {
     Mods,
     Downloads,
     Minecraft,
-    Server,
+    /// The Minecraft server friends join (nav label "Server").
+    McServer,
+    Usage,
+    Health,
     Builder,
 }
 
@@ -60,6 +65,8 @@ pub struct App {
     pub builder: BuilderState,
     /// The Minecraft page's import and details form.
     pub minecraft: MinecraftUi,
+    /// The Server page: the Minecraft server folder and its mods.
+    pub mcserver: McServerUi,
 
     /// What the worker is doing right now (None = idle).
     pub busy: Option<String>,
@@ -74,8 +81,29 @@ pub struct App {
     pub server: Option<ServerHandle>,
     /// Why the server isn't running, when starting it failed.
     pub server_error: Option<String>,
+    /// The port is answered by the standalone `banada-server` (or another copy
+    /// of the site server), so this window doesn't need to serve.
+    pub server_elsewhere: bool,
     /// Filled in by the server's threads; read by the status bar.
     pub server_stats: Arc<Mutex<ServerStats>>,
+    /// The usage page's rows; `None` = read them again.
+    pub usage: Option<Vec<banada_admin::usage::Friend>>,
+    /// The Health page's facts; `None` = look again.
+    pub health: Option<crate::health_page::Health>,
+    /// The Health page's release notes box.
+    pub release_notes: String,
+    /// Friends' "Send to Thomas" reports, read with `usage`.
+    pub reports: Vec<banada_admin::inbox::Report>,
+    /// Names being typed on the usage page, by install id.
+    pub usage_names: std::collections::BTreeMap<String, String>,
+    /// The install id to open on the Usage page (picked on Health).
+    pub usage_focus: Option<String>,
+    /// "Banada admin X is ready" (see `self_update`).
+    pub self_update: crate::self_update::SelfUpdate,
+    /// Health's "what's new" box (for the packs about to change).
+    pub publish_notes: String,
+    /// Health's message to friends; `None` = read it again.
+    pub site: Option<crate::server_page::SiteUi>,
 }
 
 /// What the status bar shows about requests.
@@ -89,6 +117,7 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::setup(&cc.egui_ctx);
         crate::log::init();
+        mcserver_page::init();
         crate::log::info(concat!("banada admin ", env!("CARGO_PKG_VERSION"), " started"));
         let config = config::load();
         let mut app = App {
@@ -107,13 +136,24 @@ impl App {
             confirm_delete: None,
             builder: BuilderState::default(),
             minecraft: MinecraftUi::default(),
+            mcserver: McServerUi::default(),
             busy: None,
             progress: None,
             status: None,
             tunnel: None,
             server: None,
             server_error: None,
+            server_elsewhere: false,
             server_stats: Arc::default(),
+            usage: None,
+            usage_names: Default::default(),
+            usage_focus: None,
+            self_update: Default::default(),
+            reports: Vec::new(),
+            health: None,
+            release_notes: String::new(),
+            publish_notes: String::new(),
+            site: None,
         };
         if let Some(root) = config.workspace.filter(|p| p.is_dir()) {
             app.start_workspace(root);
@@ -165,11 +205,12 @@ impl App {
     /// server's own threads.
     pub fn start_server(&mut self) {
         self.stop_server();
+        self.server_elsewhere = false;
         let Some(ws) = &self.ws else {
             self.server_error = Some("choose a workspace folder first".into());
             return;
         };
-        let mut opts = ServerOptions::new(ws.site());
+        let mut opts = ServerOptions::with_inbox(ws.site());
         opts.addr = SocketAddr::from((Ipv4Addr::LOCALHOST, self.config.serve_port));
         let stats = self.server_stats.clone();
         let egui = self.egui.clone();
@@ -181,10 +222,18 @@ impl App {
             }
             egui.request_repaint();
         });
-        match banada_admin::start_server(opts, on_request) {
+        // Every answered request also goes into the usage log beside `site`.
+        let usage = Arc::new(banada_admin::usage::UsageLog::new(banada_admin::usage::dir_for_site(&opts.site)));
+        match banada_admin::start_server(opts, usage.wrap(on_request)) {
             Ok(handle) => {
                 crate::log::info(format!("serving on port {}", self.config.serve_port));
                 self.server = Some(handle);
+                self.server_error = None;
+            }
+            Err(_) if site_answers(self.config.serve_port) => {
+                // The background server is already doing the job: not an error.
+                crate::log::info("the background server is already serving this port");
+                self.server_elsewhere = true;
                 self.server_error = None;
             }
             Err(e) => {
@@ -201,7 +250,7 @@ impl App {
         }
     }
 
-    /// Start / Stop (status bar and Publish page); remembered for next launch.
+    /// Start / Stop (status bar and Health page); remembered for next launch.
     pub fn toggle_server(&mut self) {
         if self.server.is_some() {
             self.stop_server();
@@ -276,6 +325,8 @@ impl App {
                 Event::Loaded { games, plans } => {
                     self.games = games;
                     self.plans = plans;
+                    // The live pack list may have changed (a publish).
+                    self.site = None;
                     self.after_load();
                 }
                 Event::Tree { pack_id, tree } => {
@@ -299,7 +350,7 @@ impl App {
                 Event::Tunnel(up) => self.tunnel = Some(up),
                 Event::ExportPreview { zip, preview, into } => {
                     let name = preview.instance_name.clone().unwrap_or_default();
-                    self.minecraft.pending = Some(PendingImport { zip, preview, into, name });
+                    self.minecraft.pending = Some(PendingImport { zip, preview, into, name, notes: String::new() });
                 }
             }
         }
@@ -325,25 +376,37 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.drain_events();
+        mcserver_page::tick(self);
         // The server stopped by itself (rare: its socket failed): say so.
         if let Some(why) = self.server.as_ref().and_then(|s| s.failure()) {
             crate::log::error(format!("the server stopped: {why}"));
             self.server = None;
             self.server_error = Some(why);
         }
+        // The window has no Windows frame: this is its title bar.
+        egui::Panel::top("admin-title-bar")
+            .exact_size(kit::TITLE_BAR_HEIGHT)
+            .frame(egui::Frame::new().fill(kit::NAV_BG))
+            .show(ui, |ui| kit::window::title_bar(ui, |_| ()));
+        self.update_banner(ui);
         match self.screen {
             Screen::Setup => draw_setup(self, ui),
             Screen::Mods => mods_page::draw(self, ui),
             Screen::Downloads => downloads_page::draw(self, ui),
             Screen::Minecraft => minecraft_page::draw(self, ui),
-            Screen::Server => server_page::draw(self, ui),
+            Screen::McServer => mcserver_page::draw(self, ui),
+            Screen::Usage => usage_page::draw(self, ui),
+            Screen::Health => crate::health_page::draw(self, ui),
             Screen::Builder => builder::draw(self, ui),
         }
+        // Last, so the window's edges sit on top of everything.
+        kit::window::resize_edges(ui);
     }
 
     /// Closing the window stops serving (the public address then can't be reached).
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.stop_server();
+        mcserver_page::shut_down(self);
     }
 }
 
@@ -356,7 +419,7 @@ pub fn top_bar(ui: &mut egui::Ui, trail: &str, last: &str, right: impl FnOnce(&m
         .frame(egui::Frame::new().fill(BG).inner_margin(Margin::symmetric(16, 0)))
         .show(ui, |ui| {
             ui.horizontal_centered(|ui| {
-                brand(ui);
+                brand(ui, 28.0);
                 ui.add_space(8.0);
                 ui.label(RichText::new(trail).font(regular(14.0)).color(MUTED));
                 ui.label(RichText::new(last).font(regular(14.0)).color(TEXT));
@@ -382,40 +445,117 @@ pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
     status_bar(ui, app);
     let mut go = None;
     let pending = server_page::changes(app).len();
-    egui::Panel::left("nav")
+    let health_dot = crate::health_page::needs_attention(app);
+    let panel = egui::Panel::left("nav")
         .exact_size(kit::NAV_WIDTH)
         .resizable(false)
-        .frame(egui::Frame::new().fill(kit::NAV_BG).inner_margin(Margin::symmetric(12, 24)))
+        .frame(egui::Frame::new().fill(kit::NAV_BG).inner_margin(Margin { left: 30, right: 30, top: 24, bottom: 24 }))
         .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.add_space(8.0);
-                brand(ui);
-            });
-            ui.add_space(24.0);
-            ui.spacing_mut().item_spacing.y = 4.0;
-            for (screen, label, dot) in [
+            brand(ui, 44.0);
+            ui.add_space(28.0);
+            ui.spacing_mut().item_spacing.y = 6.0;
+            for (n, (screen, label, dot)) in [
                 (Screen::Mods, "Mods", false),
                 (Screen::Downloads, "Downloads", false),
                 (Screen::Minecraft, "Minecraft", false),
-                (Screen::Server, "Publish", pending > 0),
-            ] {
-                if kit::nav_item(ui, label, current == screen, dot).clicked() && app.screen != screen {
+                (Screen::McServer, "Server", false),
+                (Screen::Usage, "Usage", false),
+                // Publishing lives on Health now: its dot also means "waiting to publish".
+                (Screen::Health, "Health", health_dot || pending > 0),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if kit::nav_entry(ui, Some(n + 1), label, current == screen, dot).clicked() && app.screen != screen {
                     go = Some(screen);
                 }
             }
             ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-                ui.horizontal(|ui| {
-                    ui.add_space(8.0);
-                    ui.label(RichText::new(concat!("v", env!("CARGO_PKG_VERSION"))).font(mono(12.0)).color(MUTED));
-                });
+                kit::mono_label(ui, concat!("Banada admin ", env!("CARGO_PKG_VERSION")), 11.0, MUTED, 0.06);
             });
         });
+    // The sidebar's edge: a faint cyan line.
+    let edge = panel.response.rect;
+    ui.painter()
+        .vline(edge.right(), edge.y_range(), egui::Stroke::new(1.0, kit::CYAN.gamma_multiply(0.2)));
     if let Some(screen) = go {
         app.go(screen);
     }
 }
 
 impl App {
+    /// The admin tool's own update notice, under the title bar, like the
+    /// app's: after a release, restart into the admin build made with it.
+    fn update_banner(&mut self, ui: &mut egui::Ui) {
+        let site = self.ws.as_ref().map(|ws| ws.site());
+        self.self_update.watch(site, ui.ctx());
+        let Some(found) = self.self_update.found() else { return };
+        let mc_running = self.mcserver.alive();
+        let busy = self.busy.is_some();
+        let mut restart = None;
+        egui::Panel::top("admin-update")
+            .frame(
+                egui::Frame::new()
+                    .fill(kit::ACCENT.gamma_multiply(0.05))
+                    .stroke(egui::Stroke::new(1.0, kit::ACCENT.gamma_multiply(0.5)))
+                    .inner_margin(Margin::symmetric(24, 8)),
+            )
+            .show(ui, |ui| {
+                use crate::self_update::Found;
+                let (words, exe) = match &found {
+                    Found::Ready { version, exe } => {
+                        let why = if mc_running {
+                            " Stop the Minecraft server first: it runs inside this tool."
+                        } else if busy {
+                            " It can restart once the current job finishes."
+                        } else {
+                            ""
+                        };
+                        (format!("Banada admin {version} is ready (you have {}).{why}", crate::self_update::MINE), Some(exe.clone()))
+                    }
+                    Found::NoBuild { version } => (
+                        format!(
+                            "Banada {version} is released, but there's no admin {version} build on this PC yet. \
+                             Build it: cargo build --release -p banada-admin-gui"
+                        ),
+                        None,
+                    ),
+                };
+                let version = match &found {
+                    Found::Ready { version, .. } | Found::NoBuild { version } => version.clone(),
+                };
+                let ((), (l, r)) = kit::split_row(
+                    ui,
+                    |ui| {
+                        // Level with the middle of the small buttons.
+                        ui.add_space(5.0);
+                        ui.label(egui::RichText::new(words).color(kit::TEXT));
+                    },
+                    |ui| {
+                        // Right to left: the first button added is the rightmost.
+                        let l = kit::small_button(ui, "Later", true);
+                        let r = exe.is_some() && kit::small_button(ui, "Restart to update", !mc_running && !busy);
+                        (l, r)
+                    },
+                );
+                if l {
+                    self.self_update.dismiss(&version);
+                }
+                if r {
+                    restart = exe;
+                }
+            });
+        if let Some(exe) = restart {
+            match crate::self_update::restart_into(&exe) {
+                Ok(()) => {
+                    crate::log::info(format!("restarting into {}", exe.display()));
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                Err(e) => self.status = Some((format!("Couldn't start {}: {e}", exe.display()), true)),
+            }
+        }
+    }
+
     /// Switch pages (leaving the builder saves what it still holds).
     pub fn go(&mut self, screen: Screen) {
         if self.screen == Screen::Builder {
@@ -439,6 +579,25 @@ pub fn tunnel_text(app: &App) -> (egui::Color32, &'static str) {
     }
 }
 
+/// Does something on this PC's `port` already answer `/catalog.json` with 200?
+/// A plain one-shot request (the site server closes every connection), short
+/// timeouts, so the UI thread is never held up.
+fn site_answers(port: u16) -> bool {
+    use std::io::{Read, Write};
+    let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let Ok(mut stream) = std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(500)) else {
+        return false;
+    };
+    let timeout = Some(std::time::Duration::from_millis(1000));
+    let _ = stream.set_read_timeout(timeout);
+    let _ = stream.set_write_timeout(timeout);
+    if stream.write_all(b"GET /catalog.json HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n").is_err() {
+        return false;
+    }
+    let mut head = [0u8; 12];
+    stream.read_exact(&mut head).is_ok() && (&head == b"HTTP/1.1 200" || &head == b"HTTP/1.0 200")
+}
+
 /// Bottom status bar: this PC's server and the public address.
 fn status_bar(ui: &mut egui::Ui, app: &mut App) {
     let (dot, text) = tunnel_text(app);
@@ -451,6 +610,7 @@ fn status_bar(ui: &mut egui::Ui, app: &mut App) {
         .to_owned();
     let port = app.config.serve_port;
     let serving = app.server.is_some();
+    let elsewhere = app.server_elsewhere;
     let error = app.server_error.clone();
     let requests = if serving {
         app.server_stats.lock().ok().and_then(|s| {
@@ -469,6 +629,10 @@ fn status_bar(ui: &mut egui::Ui, app: &mut App) {
                 status_dot(ui, dot);
                 ui.label(RichText::new(format!("{host}: {text}")).color(MUTED));
                 match (&error, serving) {
+                    _ if elsewhere && !serving => {
+                        status_dot(ui, GREEN);
+                        ui.label(RichText::new(format!("Served by the background server, port {port}")).color(MUTED));
+                    }
                     (_, true) => {
                         status_dot(ui, GREEN);
                         ui.label(RichText::new(format!("Serving on this PC, port {port}")).color(MUTED));
@@ -498,10 +662,10 @@ fn status_bar(ui: &mut egui::Ui, app: &mut App) {
     }
 }
 
-/// The small `●` before a status, tucked up against its text.
+/// The small glowing dot before a status, tucked up against its text.
 fn status_dot(ui: &mut egui::Ui, color: egui::Color32) {
-    ui.label(RichText::new("●").color(color).size(9.0));
-    ui.add_space(-10.0);
+    kit::dot(ui, color, 7.0);
+    ui.add_space(-8.0);
 }
 
 /// First run: pick the folder that will hold the packs.
