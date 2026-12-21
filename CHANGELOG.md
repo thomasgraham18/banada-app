@@ -7,6 +7,10 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-20
+
+Released together with Banada Panel 0.2.0, which has the same Mod settings tab.
+
 ### Added
 - **Mod settings** tab on the Server page and in Banada Panel: every mod's config files, matched to
   their mods, as forms (switches, dropdowns, numbers, text, lists) with the file's comments as help.

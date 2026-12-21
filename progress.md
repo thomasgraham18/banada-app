@@ -3,10 +3,11 @@
 Last updated: 2026-12-20. Read `agent.md` first for conventions and rules.
 
 ## Where things stand
-- **Banada 0.8.3** is released (2026-12-20), with its updates served from the owner's site. It adds
+- **Banada 0.9.0** is released (2026-12-20), with its updates served from the owner's site. It adds the
+  Mod settings tab to the admin's Server page. 0.8.3 added
   approved install ids (access control, off until the owner turns it on), the new names and
   icons, the MIT licence, SECURITY.md and the README's privacy note.
-- **Banada Panel 0.1.0** is released on GitHub (`github.com/thomasgraham18/banada-panel`).
+- **Banada Panel 0.2.0** (Mod settings) is released on GitHub (`github.com/thomasgraham18/banada-panel`).
 - All roadmap phases are done and released: 0 baseline, 1 hub, 2 installer and signed app
   updates, 3 catalog and Downloads, 4 Minecraft via Prism, 5 content updates, 6 polish,
   diagnostics and security. Since then: offline mode, Play on Home, usage and outcome reports,
