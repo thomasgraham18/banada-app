@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::{
-    mcplayers::{valid_name, WHITELIST},
+    mcplayers::{system, valid_name, WHITELIST},
     mcprocess::write_replacing,
 };
 
@@ -77,7 +77,7 @@ pub enum HandEvent {
 /// Read a console line. The log prefix is cut at its **first** `]: `, so chat
 /// that contains one can't pretend to be the server.
 pub fn parse_event(line: &str) -> Option<HandEvent> {
-    let mut msg = line.split_once("]: ").map_or(line, |(_, msg)| msg).trim();
+    let mut msg = system(line.split_once("]: ").map_or(line, |(_, msg)| msg).trim());
     // Done by an operator in game: "[Alex: Added Steve to the whitelist]".
     if let Some(inner) = msg.strip_prefix('[').and_then(|m| m.strip_suffix(']')) {
         let (by, rest) = inner.split_once(": ")?;

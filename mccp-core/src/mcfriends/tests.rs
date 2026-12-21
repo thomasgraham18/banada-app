@@ -209,6 +209,7 @@ fn reads_only_the_servers_own_words() {
     let line = |msg: &str| parse_event(&format!("[12:00:00] [Server thread/INFO]: {msg}"));
     assert_eq!(line("Added Steve to the whitelist"), Some(added("Steve")));
     assert_eq!(line("Removed Steve from the whitelist"), Some(removed("Steve")));
+    assert_eq!(line("System chat: Removed Steve from the whitelist"), Some(removed("Steve")));
     assert_eq!(line("[Alex: Added Steve to the whitelist]"), Some(added("Steve")));
     assert_eq!(parse_event("[12:00:00] [Server thread/INFO] [minecraft/X]: Added Steve to the whitelist"), Some(added("Steve")));
     for chat in [
