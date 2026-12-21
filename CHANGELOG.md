@@ -7,6 +7,8 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-21
+
 ### Fixed
 - Updating a Minecraft pack keeps the memory you gave it in Prism. If you had not set any, a PC
   with enough memory now gets a fitting amount.
