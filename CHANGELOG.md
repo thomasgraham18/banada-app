@@ -7,6 +7,15 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- Releases are announced in Discord by Banada Bot: the release script posts the new version and its notes
+  once the download is checked.
+
+### Changed
+- **A shorter sidebar:** Mods, Minecraft and Mini-games are under Play, Downloads and Send files under Files,
+  WinUtil and Check my PC under Tools. Sections open and close with a click and stay the way you left them.
+  The folded sidebar still shows every icon.
+
 ## [0.20.3] - 2026-12-21
 
 ### Added
