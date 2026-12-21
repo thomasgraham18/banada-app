@@ -347,4 +347,141 @@ mod tests {
         assert_eq!(press(&track, |p| p.buttons[2].center()), Some(Command::PlayPause));
         assert_eq!(press(&track, |p| p.progress.center()), None);
     }
+
+    /// Presses the strip's buttons against the Spotify this PC is playing, and
+    /// puts playback back after. It skips songs, so it only runs when asked:
+    /// `cargo test -p client -- --ignored --nocapture --exact shell::player::tests::the_buttons_work_on_what_plays_here`.
+    #[test]
+    #[ignore = "takes over the player of this PC for a minute"]
+    fn the_buttons_work_on_what_plays_here() {
+        use crate::services::media::Media;
+        let mut media = Media::default();
+        media.listen(true, || Box::new(|| {}));
+        let wait = |ms| std::thread::sleep(Duration::from_millis(ms));
+        wait(3000);
+        let Some(first) = media.track() else {
+            panic!("nothing is loaded")
+        };
+        // A browser's video can't be shuffled: only a music player is pressed.
+        assert!(
+            first.controls.shuffle && first.controls.repeat,
+            "not a music player: {first:?}"
+        );
+        let started = Instant::now();
+        let was = first.position(started).unwrap_or_default();
+        let mut failed: Vec<String> = Vec::new();
+        let say = |step: &str, t: &Track| {
+            let art = t.art.as_ref().map(|a| (a.width, a.height, a.id % 100_000));
+            println!(
+                "{step:<14} {} | {} | playing={} at={:?} of={:?} shuffle={} repeat={:?} art={art:?}",
+                t.title,
+                t.artist,
+                t.playing,
+                t.position(Instant::now()).map(|p| p.as_secs()),
+                t.time.map(|t| t.length.as_secs()),
+                t.shuffle,
+                t.repeat
+            );
+        };
+        say("start", &first);
+        // Press where the strip has it, pass that on as the shell does, and
+        // read what the player says once it has had time to answer.
+        let click = |media: &mut Media, step: &str, spot: &dyn Fn(&Places) -> egui::Pos2, ms| {
+            let track = media.track().expect("the player went away");
+            assert!(
+                track.controls.shuffle,
+                "another player took over: {track:?}"
+            );
+            let command =
+                press(&track, spot).unwrap_or_else(|| panic!("{step}: the button did nothing"));
+            media.send(command);
+            wait(ms);
+            let now = media.track().expect("the player went away");
+            say(step, &now);
+            now
+        };
+        let button = |n: usize| move |p: &Places| p.buttons[n].center();
+        let mut check = |ok: bool, what: &str| {
+            if !ok {
+                failed.push(what.to_owned());
+            }
+        };
+        let at = |t: &Track| t.position(Instant::now()).unwrap_or_default().as_secs_f64();
+
+        let a = at(&media.track().unwrap());
+        wait(3000);
+        check(
+            at(&media.track().unwrap()) - a > 2.0,
+            "progress doesn't move while playing",
+        );
+
+        let paused = click(&mut media, "pause", &button(2), 3500);
+        check(!paused.playing, "pause");
+        let a = at(&paused);
+        wait(2500);
+        check(
+            (at(&media.track().unwrap()) - a).abs() < 0.5,
+            "progress moves while paused",
+        );
+        check(click(&mut media, "play", &button(2), 3500).playing, "play");
+
+        let middle = |p: &Places| p.progress.center();
+        let sought = click(&mut media, "seek middle", &middle, 3500);
+        let half = sought.time.map_or(0.0, |t| t.length.as_secs_f64() / 2.0);
+        check((at(&sought) - half - 3.5).abs() < 5.0, "seek");
+
+        let next = click(&mut media, "next", &button(3), 2500);
+        check(next.title != first.title, "next: the same title");
+        check(
+            next.art.as_ref().map(|a| a.id) != first.art.as_ref().map(|a| a.id),
+            "next: the same cover",
+        );
+        let mut back = click(&mut media, "previous", &button(1), 2500);
+        if back.title == next.title {
+            back = click(&mut media, "previous again", &button(1), 2500);
+        }
+        check(back.title == first.title, "previous");
+        // Spotify has handed out one cover as different bytes: no ids compared.
+        check(back.art.is_some(), "previous: no cover");
+
+        check(
+            click(&mut media, "shuffle", &button(0), 3000).shuffle != first.shuffle,
+            "shuffle",
+        );
+        check(
+            click(&mut media, "shuffle back", &button(0), 3000).shuffle == first.shuffle,
+            "shuffle back",
+        );
+
+        let mut mode = first.repeat;
+        for _ in 0..3 {
+            mode = mode.next();
+            let got = click(&mut media, "repeat", &button(4), 3000).repeat;
+            check(got == mode, &format!("repeat {mode:?}, got {got:?}"));
+        }
+
+        // Put it back: the same song, as far on as it would be by now.
+        let now = media.track().expect("the player went away");
+        // Not past its end: that would only skip on to another song.
+        let due = was + started.elapsed();
+        let still_on = now
+            .time
+            .is_some_and(|t| due + Duration::from_secs(5) < t.length);
+        if now.title == first.title && still_on {
+            media.send(Command::Seek(due));
+        }
+        wait(1000);
+        if now.playing != first.playing {
+            media.send(Command::PlayPause);
+        }
+        if now.shuffle != first.shuffle {
+            media.send(Command::Shuffle(first.shuffle));
+        }
+        if now.repeat != first.repeat {
+            media.send(Command::Repeat(first.repeat));
+        }
+        wait(3500);
+        say("restored", &media.track().expect("the player went away"));
+        assert!(failed.is_empty(), "{failed:?}");
+    }
 }
