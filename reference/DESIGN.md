@@ -107,7 +107,10 @@ names. Status colours only for status, never decoration.
 - **Sidebar** (`NAV_WIDTH` 260 px): the script logo, numbered mono navigation (`nav_entry`:
   "01  Home"; each entry has a divider under it; the active one is cyan with a glowing
   underline), a footer in small mono capitals (app version, whether the pack list was signed and
-  when it was checked). A faint cyan line splits it from the page. In Banada it folds down to icons
+  when it was checked). A faint cyan line splits it from the page. In Banada, related entries sit
+  in folding sections (Play, Files, Tools; `nav_group` + `nav_sub_entry`): the head is numbered and has
+  an arrow, its entries are indented, lower and unnumbered. A closed head carries its entries' dot and
+  is lit while one of them is shown; going to a page opens its section. In Banada it folds down to icons
   (`NAV_FOLDED_WIDTH` 68 px, `nav_icon`, each at the height of its entry) with the button beside the logo or
   Ctrl+B: it slides for 0.22 s while one look fades into the other. Names are tips to the right.
 - **Pages** scroll with `page_scroll` (margins inside, so the scroll bar is at the window's

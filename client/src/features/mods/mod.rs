@@ -687,6 +687,10 @@ impl Feature for Mods {
         ID
     }
 
+    fn group(&self) -> Option<crate::features::Group> {
+        Some(crate::features::Group::Play)
+    }
+
     fn title(&self) -> &str {
         "Mods"
     }

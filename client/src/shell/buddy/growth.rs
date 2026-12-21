@@ -16,6 +16,7 @@ use crate::services::{
     deeds::{Deed, Tool},
     notify::{Level, Notifications},
     settings::{BuddySave, SettingsStore},
+    year::Event,
 };
 
 /// Buddies came to Banada then: no earlier for one that moved in before this
@@ -126,6 +127,7 @@ fn change(settings: &mut SettingsStore, notes: &mut Notifications, f: impl FnOnc
             let day = s.buddy.last_day.clone();
             s.buddy.memories.news(&day, "stage", now.label());
         });
+        settings.note(Event::Stage(now.label().to_owned()));
     }
 }
 
@@ -171,6 +173,9 @@ pub fn achieve(seen: &[Feat], settings: &mut SettingsStore, notes: &mut Notifica
         });
         if had {
             continue;
+        }
+        if let Some(hat) = hat {
+            settings.note(Event::Hat(hat.word().to_owned()));
         }
         settings.update(|s| {
             let day = s.buddy.last_day.clone();

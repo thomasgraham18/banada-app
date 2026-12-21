@@ -338,6 +338,10 @@ impl Feature for WinUtil {
         ID
     }
 
+    fn group(&self) -> Option<crate::features::Group> {
+        Some(crate::features::Group::Tools)
+    }
+
     fn title(&self) -> &str {
         "WinUtil"
     }
