@@ -36,7 +36,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - `update.rs`: the signed app feed (verify, compare versions, verified download).
 - `appdirs.rs`: `AppDirs`, `Mode` = Installed | Portable | Loose.
 - `remote_help.rs`: "Request help" (remote control through RustDesk), shared by both sides: the pinned RustDesk portable exe (`VERSION`, `URL`, `SIZE`, `SHA256`; `ensure` downloads it and checks the hash before every use, and puts its AGPL licence and a source link beside it), `RELAY` (the one place to switch from RustDesk's free public servers to an own one), `HelpPost` (the `POST /help` body: ask, alive, end) and the timings. RustDesk is always an unmodified, separate program: never link it or copy its code (AGPL).
-- `pc.rs`: `PcInfo` (what a friend's PC looks like; sent with failures, reports and help requests, `cleaned` by the server) and `check` (the findings and advice on Check my PC and in the Inbox).
+- `pc.rs`: `PcInfo` (facts are optional: older apps don't send them all, and what isn't known isn't judged; what a friend's PC looks like; sent with failures, reports and help requests, `cleaned` by the server) and `check` (the findings and advice on Check my PC and in the Inbox).
 - `verify.rs`: an installed pack's files against its receipt (`Drift`: missing, changed), for Repair.
 - `identity.rs`: `ClientId`: the random install id and version the app sends as `X-Banada-Id` / `X-Banada-Version` to Banada's own site only (never GitHub). The id is always sent (it is what access control approves); Settings' switch (`skip_usage_id`) only adds `X-Banada-No-Usage: 1`, and the server then logs nothing but refusals. Settings shows the id as "This PC's code" with Copy. A 403 from the site is `Error::NotApproved`.
 - `error.rs`: `Error`; `user_message()` gives plain English.
@@ -66,7 +66,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   - `mod.rs`: page and state; install/update/repair/remove of `Banada-<id>` as tasks; get Prism. Repair leaves changed settings alone (`minecraft::is_normal_change`, `leaving`) unless the player resets them, and names mods that aren't the pack's.
   - `servers.rs`: asks the packs' servers for their status every minute (`mccp_core::mcping`).
   - `prism.rs`: is Prism running, launch (`-l <folder> [-s <server>]`), run its installer.
-- `services/`:
+- `services/` (`pc.rs` gathers the `PcInfo`, `health.rs` its slower half from Windows: updates, event log, WMI, temperatures; each part on its own thread with one time limit. The processor's temperature needs an administrator driver, so it is left out):
   - `tasks.rs`: id, progress, cancel, exactly one `Ended`.
   - `notify.rs`, `settings.rs` (`settings.json`, lenient, atomic).
   - `background.rs`: the tray icon and menu, Windows pop-ups (`APP_ID` = the installer shortcut's AppUserModelID), one Banada at a time (a named event; a second start shows the first), start with Windows (`HKCU\...\Run`, `--tray` starts hidden). Closing the window hides it unless `quit_on_close`; the shell's `logic` does all background work, so it runs while hidden; `quitting` lets an update, the tray's Quit or "Close anyway" really close.

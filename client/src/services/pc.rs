@@ -2,13 +2,16 @@
 //! and their drivers, free disk space and Java. Everything is only read, and
 //! nothing is run (a Java's version comes from the `release` file beside it).
 //!
-//! It takes a moment (disks may be asleep), so call `gather` on a background
-//! thread only.
+//! What Windows itself knows about the PC's health is in `health`. It takes a
+//! few seconds (disks may be asleep, Windows Update is slow), so call `gather`
+//! on a background thread only.
 
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
-    sync::RwLock,
+    sync::{mpsc, RwLock},
+    thread,
+    time::{Duration, Instant},
 };
 
 use banada_core::{
@@ -16,7 +19,14 @@ use banada_core::{
     pc::{java_major, Disk, Graphics, PcInfo},
 };
 
-use super::diagnostics::{registry_string, windows_version};
+use super::{
+    diagnostics::{registry_string, windows_version},
+    health,
+};
+
+/// The longest `gather` waits for Windows' slow parts; what isn't there by
+/// then is left out.
+const WAIT: Duration = Duration::from_secs(12);
 
 /// What the Minecraft feature found out, so the check fits this player.
 #[derive(Clone, Default)]
@@ -43,27 +53,104 @@ pub fn needs_java() -> Option<u32> {
 }
 
 pub fn gather() -> PcInfo {
+    let until = Instant::now() + WAIT;
+    let updates = aside(|| health::updates(restart_waiting()));
+    let trouble = aside(health::trouble);
+    let antivirus = aside(health::antivirus);
+    let drives = aside(health::drives);
+    let errors = aside(health::disk_errors);
+    let cards = aside(health::card_temperatures);
     let prism = game().prism;
-    PcInfo {
+    let (memory_mb, memory_used_percent) = memory();
+    let mut pc = PcInfo {
         windows: windows_version(),
-        memory_mb: memory_mb(),
+        memory_mb,
         graphics: graphics(),
         disks: disks(prism.as_ref()),
         java: java(prism.as_ref()),
         prism_gets_java: prism.as_ref().is_some_and(prism_gets_java),
+        processor: registry_string(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString").unwrap_or_default(),
+        memory_used_percent,
+        up_days: up_days(),
+        on_battery: on_battery(),
+        screens: health::screens(),
+        updates: wait(updates, until).flatten(),
+        trouble: wait(trouble, until).flatten(),
+        antivirus: wait(antivirus, until).flatten(),
+    };
+    let cards = wait(cards, until).unwrap_or_default();
+    for g in &mut pc.graphics {
+        g.temperature = cards.iter().find(|(name, _)| *name == g.name).map(|(_, t)| *t);
     }
-    .cleaned()
+    let drives = wait(drives, until).unwrap_or_default();
+    let errors = wait(errors, until).unwrap_or_default();
+    for d in &mut pc.disks {
+        let Some((number, temperature)) = health::disk_of(&d.name) else { continue };
+        d.temperature = temperature;
+        d.errors = errors.iter().filter(|n| **n == number).count() as u32;
+        if let Some(drive) = drives.iter().find(|x| x.number == number) {
+            (d.hard_disk, d.failing) = (drive.hard_disk, drive.failing);
+        }
+    }
+    pc.cleaned()
 }
 
-fn memory_mb() -> u64 {
+/// Run `work` on a thread of its own, so one slow part can't hold up the rest.
+fn aside<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> mpsc::Receiver<T> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = tx.send(work());
+    });
+    rx
+}
+
+fn wait<T>(rx: mpsc::Receiver<T>, until: Instant) -> Option<T> {
+    rx.recv_timeout(until.saturating_duration_since(Instant::now())).ok()
+}
+
+/// Windows installed something and needs a restart to finish: this key is
+/// there exactly as long as that is so.
+fn restart_waiting() -> bool {
+    use windows_sys::Win32::System::Registry::{RegCloseKey, RegOpenKeyExW, HKEY_LOCAL_MACHINE, KEY_READ};
+    let key = r"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired";
+    let key: Vec<u16> = key.encode_utf16().chain(Some(0)).collect();
+    let mut opened = std::ptr::null_mut();
+    // SAFETY: the name is NUL-terminated, and an opened key is closed.
+    unsafe {
+        let there = RegOpenKeyExW(HKEY_LOCAL_MACHINE, key.as_ptr(), 0, KEY_READ, &mut opened) == 0;
+        if there {
+            RegCloseKey(opened);
+        }
+        there
+    }
+}
+
+fn up_days() -> u32 {
+    // SAFETY: takes nothing, returns milliseconds.
+    let milliseconds = unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() };
+    (milliseconds / 86_400_000) as u32
+}
+
+fn on_battery() -> bool {
+    use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    // SAFETY: the struct is plain data.
+    unsafe {
+        let mut status: SYSTEM_POWER_STATUS = std::mem::zeroed();
+        // Line status 0 is "not plugged in"; 128 in the flag is "has no battery".
+        GetSystemPowerStatus(&mut status) != 0 && status.ACLineStatus == 0 && status.BatteryFlag & 128 == 0
+    }
+}
+
+/// (installed MB, percent in use), zeros if Windows won't say.
+fn memory() -> (u64, u8) {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     // SAFETY: the struct is plain data, and says its own size as asked.
     unsafe {
         let mut status: MEMORYSTATUSEX = std::mem::zeroed();
         status.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
         match GlobalMemoryStatusEx(&mut status) {
-            0 => 0,
-            _ => status.ullTotalPhys / (1024 * 1024),
+            0 => (0, 0),
+            _ => (status.ullTotalPhys / (1024 * 1024), status.dwMemoryLoad.min(100) as u8),
         }
     }
 }
@@ -104,6 +191,7 @@ fn graphics() -> Vec<Graphics> {
                 driver: read("DriverVersion").unwrap_or_default(),
                 driver_date: read("DriverDate").and_then(|d| iso_date(&d)),
                 name,
+                temperature: None,
             }
         })
         .collect()
@@ -145,7 +233,7 @@ fn disks(prism: Option<&Prism>) -> Vec<Disk> {
         .filter_map(|(i, name)| {
             let (free, total) = space(&name)?;
             const MB: u64 = 1024 * 1024;
-            let disk = Disk { name, free_mb: free / MB, total_mb: total / MB };
+            let disk = Disk { name, free_mb: free / MB, total_mb: total / MB, ..Disk::default() };
             (i < in_use || disk.total_mb >= SMALLEST_DRIVE_MB).then_some(disk)
         })
         .collect()
@@ -258,8 +346,9 @@ mod tests {
         for name in built_in_drives().iter().filter(|n| space(n).is_some_and(|(_, total)| total >> 20 >= SMALLEST_DRIVE_MB)).take(8) {
             assert!(pc.disks.iter().any(|d| d.name == *name), "{name} is missing: {:?}", pc.disks);
         }
-        // Small enough for the events and help requests it travels with.
-        assert!(serde_json::to_string(&pc).unwrap().len() < 1_500);
+        assert!(!pc.processor.is_empty() && pc.memory_used_percent > 0);
+        // Small enough for the events and help requests it travels with (4 KB).
+        assert!(serde_json::to_string(&pc).unwrap().len() < 2_500);
     }
 
     #[test]

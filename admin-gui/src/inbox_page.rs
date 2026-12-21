@@ -236,6 +236,8 @@ fn draw_pc(ui: &mut egui::Ui, pc: Option<&PcInfo>, t: u64) {
     };
     ui.label(RichText::new(pc.summary()).font(mono(12.0)).color(MUTED));
     // Judged as it was then: a driver doesn't get older while the item waits.
+    // Rows of text only: no need for the height of a button.
+    ui.spacing_mut().interact_size.y = 18.0;
     for f in pc.check(t, None).iter().filter(|f| f.level > Level::Fine) {
         let color = if f.level == Level::Problem { RED } else { AMBER };
         ui.horizontal_wrapped(|ui| {

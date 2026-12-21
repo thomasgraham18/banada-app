@@ -121,7 +121,7 @@ pub fn accept(dir: &Path, client: Option<&ClientInfo>, body: &[u8], now: u64) ->
     match post {
         HelpPost::Ask { session, remote_id, password, pc } => {
             let mut request = Request::new(id.clone(), session, remote_id, Some(password), now);
-            request.pc = pc.map(PcInfo::cleaned);
+            request.pc = pc.map(|pc| pc.cleaned());
             write(dir, &request).and_then(|()| fs::write(seen_file(dir, id), b"")).map_err(|_| Refused::Full)
         }
         HelpPost::Alive { session } => {
@@ -225,7 +225,7 @@ mod tests {
     }
 
     fn ask(session: &str, password: &str) -> HelpPost {
-        HelpPost::Ask { session: session.into(), remote_id: "123456789".into(), password: password.into(), pc: Some(PcInfo { memory_mb: 16_000, ..PcInfo::default() }) }
+        HelpPost::Ask { session: session.into(), remote_id: "123456789".into(), password: password.into(), pc: Some(Box::new(PcInfo { memory_mb: 16_000, ..PcInfo::default() })) }
     }
 
     fn everything_written(dir: &Path) -> String {

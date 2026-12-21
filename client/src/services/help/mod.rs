@@ -250,6 +250,11 @@ fn run(shared: &Shared, set: &dyn Fn(State), asked: &mut Option<String>) -> Over
         Some(Ok(409)) => {}
         Some(answer) => return refused(&answer, SITE_OFF),
     }
+    // Takes a few seconds, so it runs while RustDesk gets ready.
+    let (tell, pc) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = tell.send(Box::new(super::pc::gather()));
+    });
     let data = match data_dir() {
         Ok(dir) => dir,
         Err(e) => return Over::Failed(e.user_message()),
@@ -306,7 +311,7 @@ fn run(shared: &Shared, set: &dyn Fn(State), asked: &mut Option<String>) -> Over
 
     let session = remote_help::new_session();
     *asked = Some(session.clone());
-    let ask = HelpPost::Ask { session: session.clone(), remote_id, password, pc: Some(super::pc::gather()) };
+    let ask = HelpPost::Ask { session: session.clone(), remote_id, password, pc: pc.recv().ok() };
     match send_steady(&post, &ask, shared) {
         None => Over::Stopped,
         Some(Ok(200)) => {
