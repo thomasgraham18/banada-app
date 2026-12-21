@@ -1,0 +1,21 @@
+name: Windows tests
+on:
+  push:
+    branches: [site-upkeep-wintest]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        packages: ["-p banada-core -p banada-admin -p banada-admin-gui", "-p client", "-p mccp-core -p mccp-panel -p banada-panel -p banada-ui"]
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      BANADA_SERVER_URL: http://127.0.0.1:9
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo test ${{ matrix.packages }} --locked --no-fail-fast
