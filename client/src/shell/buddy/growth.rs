@@ -51,8 +51,10 @@ pub fn treated(settings: &mut SettingsStore, notes: &mut Notifications) -> bool 
     true
 }
 
+/// How grown up it is: by its days and doings, unless one was set by hand.
 pub fn stage(save: &BuddySave) -> Stage {
-    Stage::at(growth(save.days, save.extra))
+    // The owner's testing editor can set one.
+    save.made.stage.unwrap_or_else(|| Stage::at(growth(save.days, save.extra)))
 }
 
 /// Count today if it wasn't counted yet. Days only add up: no streaks to lose.

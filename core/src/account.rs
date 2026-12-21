@@ -10,12 +10,14 @@
 //! accepts it with the `code_verifier` this app made up (PKCE), and only
 //! from the site, which knows the application's secret.
 
+use std::cmp::Ordering;
+
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::{
     aura::Aura,
-    buddy::{most_extra, possible_days, Buddy, Card, Feat, EXTRA_A_DAY, NAME_CHARS},
+    buddy::{most_extra, possible_days, Buddy, Card, Feat, Made, Reroll, EXTRA_A_DAY, NAME_CHARS},
     identity::clean_name,
     pc::days_since_1970,
 };
@@ -155,6 +157,31 @@ pub fn is_code(text: &str) -> bool {
     (1..=512).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._~".contains(&b))
 }
 
+#[cfg(test)]
+mod keep_tests {
+    use super::*;
+    use crate::buddy::{Species, Stage};
+
+    #[test]
+    fn a_hat_taken_away_stays_away_and_the_newest_change_wins() {
+        let had = Keep { hats: vec!["toque".into(), "goggles".into()], ..Keep::default() };
+        let edited = Keep { hats: vec!["goggles".into()], hats_set: 5, made: Made { at: 5, buddy: None, stage: Some(Stage::Elder) }, ..Keep::default() };
+        // Whichever way round two PCs meet.
+        for (mut a, b) in [(had.clone(), edited.clone()), (edited.clone(), had.clone())] {
+            a.merge(&b);
+            assert_eq!((a.hats.clone(), a.made.stage), (vec!["goggles".to_owned()], Some(Stage::Elder)));
+        }
+        // One reroll: the first offer stays, and a choice beats none.
+        let offer = |offer, done| Keep { reroll: Some(Reroll { offer, done }), ..Keep::default() };
+        let mut first = offer(Species::Seal, false);
+        first.merge(&offer(Species::Owl, false));
+        assert_eq!(first.reroll, Some(Reroll { offer: Species::Seal, done: false }));
+        first.merge(&offer(Species::Seal, true));
+        first.merge(&offer(Species::Owl, false));
+        assert_eq!(first.reroll, Some(Reroll { offer: Species::Seal, done: true }));
+    }
+}
+
 /// How an account goes by in the lineup: a hash, so friends don't get each
 /// other's Discord ids from it.
 pub fn public_key(discord_id: &str) -> String {
@@ -195,6 +222,15 @@ pub struct Keep {
     /// `None`: the four questions were neither answered nor skipped yet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub met: Option<Outcome>,
+    /// What it was changed to since; the newest wins.
+    #[serde(skip_serializing_if = "Made::is_unset")]
+    pub made: Made,
+    /// When the owner last set the hats by hand: a list from before that no
+    /// longer counts, so a hat taken away stays away.
+    pub hats_set: u64,
+    /// The one reroll, once used.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reroll: Option<Reroll>,
 }
 
 /// What came of the four questions before the hatch. The answers themselves
@@ -252,7 +288,19 @@ impl Keep {
         }
         // Asked once: whoever was first stays.
         self.met = self.met.or(other.met);
-        join(&mut self.hats, &other.hats);
+        match other.hats_set.cmp(&self.hats_set) {
+            Ordering::Greater => (self.hats, self.hats_set) = (other.hats.clone(), other.hats_set),
+            Ordering::Equal => join(&mut self.hats, &other.hats),
+            Ordering::Less => {}
+        }
+        if other.made.at > self.made.at {
+            self.made = other.made;
+        }
+        // One ever: the first offer stays, and a choice beats none.
+        self.reroll = match (self.reroll, other.reroll) {
+            (Some(mine), Some(theirs)) if theirs.done && !mine.done => Some(theirs),
+            (mine, theirs) => mine.or(theirs),
+        };
         join(&mut self.feats, &other.feats);
         join(&mut self.tools, &other.tools);
         for (mine, theirs) in [
@@ -303,6 +351,9 @@ impl Keep {
             *n = (*n).min(MOST);
         }
         self.met = self.met.map(|m| Outcome { own: m.own.map(|b| Buddy { aura: None, ..b }), aura: m.aura.tidy() });
+        self.made.at = self.made.at.min(now);
+        self.made.buddy = self.made.buddy.map(|b| Buddy { aura: b.aura.map(Aura::tidy), ..b });
+        self.hats_set = self.hats_set.min(now);
         Some(self)
     }
 }

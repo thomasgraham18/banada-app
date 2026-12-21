@@ -6,6 +6,7 @@
 
 mod app;
 mod buddies_page;
+mod buddy_editor;
 mod builder;
 mod config;
 mod accounts_card;
