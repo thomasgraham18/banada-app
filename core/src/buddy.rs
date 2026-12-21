@@ -53,6 +53,24 @@ traits! {
     }
 }
 
+impl Species {
+    /// The species nobody has taken yet. Once all are taken (there are more
+    /// friends than species) it is all of them again: a repeat beats no buddy.
+    pub fn free(taken: &[Species]) -> Vec<Species> {
+        let free: Vec<Species> = Species::ALL.iter().copied().filter(|s| !taken.contains(s)).collect();
+        if free.is_empty() { Species::ALL.to_vec() } else { free }
+    }
+
+    /// Have all been taken?
+    pub fn all_taken(taken: &[Species]) -> bool {
+        Species::ALL.iter().all(|s| taken.contains(s))
+    }
+
+    pub fn of_word(word: &str) -> Option<Species> {
+        Species::ALL.iter().copied().find(|s| s.word() == word)
+    }
+}
+
 traits! {
     /// A line colour: the buddy's glow, and the second one for beak, nose and feet.
     Glow {
@@ -160,6 +178,20 @@ impl Buddy {
             temper: Temper::ALL[pick(3, Temper::ALL.len())],
             aura: None,
         }
+    }
+
+    /// Like `of`, but never a species in `taken` (one per person: see
+    /// `Species::free`). Whoever's own species is free keeps it, so with
+    /// nothing taken it is `of`.
+    pub fn of_among(install_id: &str, taken: &[Species]) -> Buddy {
+        let own = Buddy::of(install_id);
+        let free = Species::free(taken);
+        if free.contains(&own.species) {
+            return own;
+        }
+        let d = digest("banada-buddy-free", install_id);
+        let at = usize::from(u16::from_be_bytes([d[0], d[1]])) % free.len();
+        Buddy { species: free[at], ..own }
     }
 
     /// The second colour next to this glow: one of the other three.
@@ -399,6 +431,18 @@ pub fn parse_gifts(bytes: &[u8]) -> Vec<Gift> {
     }
     let Ok(answer) = serde_json::from_slice::<Answer>(bytes) else { return Vec::new() };
     answer.gifts.into_iter().filter_map(|g| serde_json::from_value::<Gift>(g).ok()?.cleaned()).collect()
+}
+
+/// The species the site says are taken by other friends (`taken` in its
+/// answer), one per person. One this version doesn't know is left out.
+pub fn parse_taken(bytes: &[u8]) -> Vec<Species> {
+    #[derive(Deserialize)]
+    struct Answer {
+        #[serde(default)]
+        taken: Vec<String>,
+    }
+    let Ok(answer) = serde_json::from_slice::<Answer>(bytes) else { return Vec::new() };
+    answer.taken.iter().filter_map(|w| Species::of_word(w)).collect()
 }
 
 /// One buddy in the lineup, as the site sends it to approved friends.
@@ -686,5 +730,22 @@ mod tests {
         assert!(Temper::ALL.iter().all(|t| serde_json::to_value(t).unwrap() == t.word()));
         assert!(Feat::ALL.iter().all(|f| serde_json::to_value(f).unwrap() == f.word() && Feat::of(f.word()) == Some(*f)));
         assert!(Glow::ALL.iter().all(|g| serde_json::to_value(g).unwrap() == g.word()));
+    }
+
+    #[test]
+    fn skippers_get_a_free_animal_too() {
+        let ids = || (0..500).map(|i| format!("pc-{i}"));
+        assert!(ids().all(|id| Buddy::of_among(&id, &[]) == Buddy::of(&id)));
+        let taken = [Species::Penguin, Species::Bear, Species::Owl];
+        for id in ids() {
+            let b = Buddy::of_among(&id, &taken);
+            assert!(!taken.contains(&b.species));
+            // Only the animal changes, and only when it had to.
+            assert_eq!(Buddy { species: Buddy::of(&id).species, ..b }, Buddy::of(&id));
+            assert_eq!(b == Buddy::of(&id), !taken.contains(&Buddy::of(&id).species));
+        }
+        assert_eq!(Species::free(Species::ALL).len(), Species::ALL.len());
+        assert!(Species::all_taken(Species::ALL) && !Species::all_taken(&taken));
+        assert_eq!(parse_taken(br#"{"taken":["fox","yeti","owl"]}"#), [Species::Fox, Species::Owl]);
     }
 }

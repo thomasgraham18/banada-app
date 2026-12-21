@@ -157,7 +157,18 @@ pub fn server_asleep(site_off: bool, features: &[Box<dyn Feature>]) -> bool {
 /// Has the player a buddy to show? Not before they met it, and not once
 /// they signed out (or the site wants them to sign in, if it can).
 pub fn has_buddy(settings: &Settings) -> bool {
-    !settings.buddy.name.is_empty() && (settings.account.is_some() || !(settings.sign_in_needed && settings.sign_in_ready))
+    !settings.buddy.name.is_empty() && past_door(settings)
+}
+
+/// Is the player past the door (signed in, or the site doesn't want that)?
+fn past_door(settings: &Settings) -> bool {
+    settings.account.is_some() || !(settings.sign_in_needed && settings.sign_in_ready)
+}
+
+/// May the app ask the site about buddies before there is one (for the
+/// animals already taken)? Not with usage off: nothing goes out then.
+pub fn may_ask(settings: &Settings) -> bool {
+    !settings.skip_usage_id && past_door(settings)
 }
 
 /// What the player's hand-picked buddy is filed under in the pack list.
@@ -208,15 +219,24 @@ pub fn needs_aura(settings: &Settings) -> bool {
 
 /// The questions are done, for good. `hatched`: they came after the buddy,
 /// which stays who it is and only gets its aura.
-fn met(seed: &str, done: quiz::Done, hatched: bool) -> Met {
+/// `taken`: the animals other friends hold (one per person); a buddy that
+/// hasn't hatched rolls among the rest.
+fn met(seed: &str, done: quiz::Done, hatched: bool, taken: &[Species]) -> Met {
     match done {
         quiz::Done::Answered(answers) => Met {
             answers: Some(answers),
             traits: answers.traits().map(str::to_owned).to_vec(),
-            own: (!hatched).then(|| answers.buddy(seed)),
+            own: (!hatched).then(|| answers.buddy_among(seed, taken)),
             aura: answers.aura(seed),
         },
-        quiz::Done::Skipped => Met { answers: None, traits: Vec::new(), own: None, aura: Aura::of(seed) },
+        quiz::Done::Skipped => Met {
+            answers: None,
+            traits: Vec::new(),
+            // Whoever skips has the id's own buddy, unless somebody else holds
+            // that animal.
+            own: Some(Buddy::of_among(seed, taken)).filter(|b| !hatched && *b != Buddy::of(seed)),
+            aura: Aura::of(seed),
+        },
     }
 }
 
@@ -393,7 +413,7 @@ impl BuddyUi {
     /// The first meeting, instead of every page: the questions, the ice, and
     /// a name. For a buddy that was here before the questions, only those and
     /// the aura that comes of them.
-    pub fn first_meeting(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore) {
+    pub fn first_meeting(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, taken: &[Species]) {
         let moves = self.moves();
         let hatched = !settings.get().buddy.name.is_empty();
         if self.found {
@@ -412,7 +432,7 @@ impl BuddyUi {
             if let Some(done) = self.quiz.get_or_insert_default().show(ui, &who, moves) {
                 self.quiz = None;
                 self.found = hatched && matches!(done, quiz::Done::Answered(_));
-                settings.update(|s| s.buddy.met = Some(met(&seed(s), done, hatched)));
+                settings.update(|s| s.buddy.met = Some(met(&seed(s), done, hatched, taken)));
                 ui.ctx().request_repaint();
             }
             return;
@@ -1079,7 +1099,7 @@ impl BuddyUi {
         let mut save = settings.get().buddy.clone();
         save.name = "Biscuit".into();
         let id = settings.get().install_id.clone();
-        save.met = Some(met(&id, quiz::Done::Skipped, true));
+        save.met = Some(met(&id, quiz::Done::Skipped, true, &[]));
         for word in words.split_whitespace() {
             match word {
                 "menu" => self.preview_menu = true,
@@ -1102,7 +1122,7 @@ impl BuddyUi {
                 "answered" | "found" | "howwemet" => {
                     // The board's answers.
                     let answers = banada_core::quiz::Answers { pull: 2, banana: 2, hour: 5, grab: banada_core::quiz::Grab::Hand, grab_ms: 1800 };
-                    save.met = Some(met(&id, quiz::Done::Answered(answers), true));
+                    save.met = Some(met(&id, quiz::Done::Answered(answers), true, &[]));
                     self.found = word == "found";
                     self.how_we_met = word == "howwemet";
                 }
@@ -1376,7 +1396,7 @@ mod tests {
         let mut settings = store();
         let own = of(settings.get()).buddy;
         let done = quiz::Done::Answered(Answers { pull: 2, banana: 2, hour: 5, grab: Grab::Hand, grab_ms: 1800 });
-        settings.update(|s| s.buddy.met = Some(met(&s.install_id, done, false)));
+        settings.update(|s| s.buddy.met = Some(met(&s.install_id, done, false, &[])));
         let mine = settings.get().buddy.met.clone().unwrap();
         // A pick without an aura leaves the player's own.
         let species = *Species::ALL.iter().find(|s| **s != own.species).unwrap();
@@ -1401,7 +1421,7 @@ mod tests {
             let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 764.0))), events, ..Default::default() };
             let mut drawn = ctx.run_ui(input, |ui| {
                 if pal.has_the_window(settings) {
-                    pal.first_meeting(ui, settings);
+                    pal.first_meeting(ui, settings, &[]);
                 }
             });
             drawn.textures_delta.clear();
@@ -1478,7 +1498,7 @@ mod tests {
         let mut desk = store();
         desk.update(|s| {
             s.account = Some(somebody("sam"));
-            s.buddy.met = Some(met(&seed(s), done(), false));
+            s.buddy.met = Some(met(&seed(s), done(), false, &[]));
         });
         let sent = post(desk.get(), None).keep.unwrap();
         assert!(!serde_json::to_string(&sent).unwrap().contains("777"));
@@ -1508,7 +1528,7 @@ mod tests {
         let mut settings = store();
         let mut pal = still();
         pal.quiz = Some(Default::default());
-        settings.update(|s| s.buddy.met = Some(met("elsewhere", quiz::Done::Skipped, true)));
+        settings.update(|s| s.buddy.met = Some(met("elsewhere", quiz::Done::Skipped, true, &[])));
         click(&mut pal, &mut settings, &ctx, SKIP);
         assert!(!pal.has_the_window(&settings));
         assert_eq!(settings.get().buddy.met.as_ref().unwrap().aura, Aura::of("elsewhere"));
@@ -1518,7 +1538,7 @@ mod tests {
     fn a_card_tells_nothing_about_the_questions() {
         let mut settings = store();
         let done = quiz::Done::Answered(Answers { pull: -3, banana: 11, hour: 0, grab: Grab::Rod, grab_ms: 777 });
-        settings.update(|s| s.buddy.met = Some(met(&s.install_id, done, false)));
+        settings.update(|s| s.buddy.met = Some(met(&s.install_id, done, false, &[])));
         let sent = serde_json::to_value(card(settings.get()).unwrap()).unwrap();
         let mut fields: Vec<_> = sent.as_object().unwrap().keys().map(String::as_str).collect();
         fields.sort_unstable();

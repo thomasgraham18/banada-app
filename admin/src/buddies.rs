@@ -23,7 +23,7 @@ use std::{
 use banada_core::{
     account::{Keep, Outcome},
     aura::Aura,
-    buddy::{growth, Buddy, Card, CardPost, Doing, Feat, Friend, Gift, Purse, Stage, MAX_GOT, NAME_CHARS},
+    buddy::{growth, Buddy, Species, Card, CardPost, Doing, Feat, Friend, Gift, Purse, Stage, MAX_GOT, NAME_CHARS},
     identity::clean_name,
 };
 use serde::{Deserialize, Serialize};
@@ -73,9 +73,19 @@ struct Kept {
     /// When the app last wrote (seconds since 1970); saved only with a change.
     #[serde(default)]
     last: u64,
+    /// The species this account has claimed (one per person): set once, when
+    /// the first card of a signed-in friend arrives, and kept even if the
+    /// friend later turns usage off. Before this was kept, the card's species.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    claimed: Option<String>,
 }
 
 impl Kept {
+    /// The species this one holds.
+    fn species(&self) -> Option<Species> {
+        self.claimed.as_deref().and_then(Species::of_word).or_else(|| self.card.as_ref().map(|c| c.buddy.species))
+    }
+
     /// What happened since Discord last heard, once it has welcomed it.
     fn grew(&self) -> Option<What> {
         let card = self.card.as_ref()?;
@@ -230,7 +240,12 @@ impl Lineup {
                 kept.card = card;
                 kept.keep = keep.clone();
                 kept.purse = purse;
-                let changed = note_got(kept, &got) || changed;
+                let mut changed = note_got(kept, &got) || changed;
+                if is_account && kept.claimed.is_none() {
+                    // Claimed by the first card; an older buddy keeps its species.
+                    kept.claimed = kept.card.as_ref().map(|c| c.buddy.species.word().to_owned());
+                    changed |= kept.claimed.is_some();
+                }
                 if changed {
                     kept.last = now;
                 }
@@ -240,6 +255,7 @@ impl Lineup {
                 // What it had when it came isn't news, only what follows.
                 let (told_growth, told_feats) = (growth(card.days, card.extra), card.feats.clone());
                 let mut kept = Kept {
+                    claimed: is_account.then(|| card.buddy.species.word().to_owned()),
                     card: Some(card), hatched: now, told: false, told_growth, told_feats, keep: keep.clone(), purse, got: Vec::new(), last: now,
                 };
                 note_got(&mut kept, &got);
@@ -259,6 +275,7 @@ impl Lineup {
             .collect();
         // The owner's gifts it hasn't put in its igloo yet.
         let done = state.kept.get(id).map(|k| k.got.clone()).unwrap_or_default();
+        let taken = taken_by_others(&state, people, id);
         drop(state);
         let gifts: Vec<Gift> = read_gifts(&self.dir)
             .remove(id)
@@ -268,6 +285,9 @@ impl Lineup {
             .filter_map(Gift::cleaned)
             .collect();
         let mut answer = serde_json::json!({ "friends": friends });
+        if !taken.is_empty() {
+            answer["taken"] = serde_json::json!(taken.iter().map(|s| s.word()).collect::<Vec<_>>());
+        }
         if let Some(me) = people.accounts.me(id, keep) {
             answer["me"] = serde_json::to_value(me).map_err(|_| Refused::Bad)?;
         }
@@ -478,6 +498,31 @@ fn write_gifts(dir: &Path, all: &BTreeMap<String, Vec<Gift>>) -> std::io::Result
 }
 
 /// The cards friends may see: those of approved friends.
+/// The species other signed-in friends have claimed, so a new hatch rolls
+/// among the rest. Only accounts claim (a PC nobody signed in on doesn't),
+/// and the owner's hand-picks count, because they are on the card.
+fn taken_by_others(state: &State, people: &People, except: &str) -> Vec<Species> {
+    let mut taken: Vec<Species> = state
+        .kept
+        .iter()
+        .filter(|(id, _)| id.as_str() != except && people.accounts.accounts.contains_key(id.as_str()))
+        .filter_map(|(_, k)| k.species())
+        .collect();
+    taken.sort_by_key(|s| Species::ALL.iter().position(|a| a == s));
+    taken.dedup();
+    taken
+}
+
+/// How many species are claimed, and how many there are (for the owner's
+/// Buddies page: once all are claimed, new friends get a repeat).
+pub fn claimed(dir: &Path, accounts: &crate::accounts::Accounts) -> (usize, usize) {
+    let kept: BTreeMap<String, Kept> = fs::read(file(dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let mut taken: Vec<Species> = kept.iter().filter(|(id, _)| accounts.accounts.contains_key(id.as_str())).filter_map(|(_, k)| k.species()).collect();
+    taken.sort_by_key(|s| Species::ALL.iter().position(|a| a == s));
+    taken.dedup();
+    (taken.len(), Species::ALL.len())
+}
+
 fn shown<'a>(state: &'a State, people: &'a People) -> impl Iterator<Item = (&'a String, &'a Card)> {
     state.kept.iter().filter(|(id, _)| people.is_friend(id)).filter_map(|(id, k)| Some((id, k.card.as_ref()?)))
 }
@@ -831,6 +876,43 @@ mod tests {
         // Usage off: out of the lineup, but the buddy isn't lost.
         assert!(parse_lineup(lineup.post(&sam.id, &sam.id, false, &post, &people, NOW + 400).unwrap().as_bytes()).unwrap().is_empty());
         assert_eq!(lineup.keep_of(&sam.id).unwrap().name, "Comet");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn one_animal_per_signed_in_person() {
+        let (dir, _) = setup("one-each");
+        let lineup = Lineup::open(&dir);
+        let card = |species: Species| {
+            let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 3, hat: None, best: 0, extra: 0, feats: vec![] };
+            serde_json::to_vec(&CardPost { card: Some(card), ..CardPost::default() }).unwrap()
+        };
+        const CY: &str = "cccccccccccccccccccccccccccccccc";
+        let (ann, ben, cy) = ("1000001", "1000002", "1000003");
+        for (pc, id) in [(SAM, ann), (JO, ben), (CY, cy)] {
+            let profile = Profile { id: id.into(), username: format!("u{id}"), ..Profile::default() };
+            accounts::sign_in(&dir, pc, &profile, None, NOW).unwrap();
+        }
+        let people = People::load(&dir, Access::read(&dir).unwrap());
+        let taken = |answer: &str| banada_core::buddy::parse_taken(answer.as_bytes());
+        // Nothing taken yet: no list. A hatch that was only asked about claims nothing.
+        assert!(taken(&lineup.post(ann, SAM, true, &serde_json::to_vec(&CardPost::default()).unwrap(), &people, NOW).unwrap()).is_empty());
+        // Ann's card claims the penguin; Ben hears of it, Ann doesn't.
+        let answer = lineup.post(ann, SAM, true, &card(Species::Penguin), &people, NOW + 1).unwrap();
+        assert!(taken(&answer).is_empty(), "your own isn't taken from you");
+        assert_eq!(taken(&lineup.post(ben, JO, true, &serde_json::to_vec(&CardPost::default()).unwrap(), &people, NOW + 2).unwrap()), [Species::Penguin]);
+        // Two friends who already share an animal: both keep it, one claim.
+        lineup.post(ben, JO, true, &card(Species::Penguin), &people, NOW + 3).unwrap();
+        assert_eq!(taken(&lineup.post(cy, CY, true, &serde_json::to_vec(&CardPost::default()).unwrap(), &people, NOW + 4).unwrap()), [Species::Penguin]);
+        // A claim outlives the card: Ann turns usage off, and it stays hers.
+        lineup.post(ann, SAM, false, &card(Species::Penguin), &people, NOW + 5).unwrap();
+        assert_eq!(taken(&lineup.post(cy, CY, true, &card(Species::Seal), &people, NOW + 6).unwrap()), [Species::Penguin]);
+        // And a restarted server knows.
+        let lineup = Lineup::open(&dir);
+        let both = taken(&lineup.post(ann, SAM, true, &serde_json::to_vec(&CardPost::default()).unwrap(), &people, NOW + 7).unwrap());
+        assert!(both.contains(&Species::Seal) && both.contains(&Species::Penguin));
+        let (claimed, all) = claimed(&dir, &people.accounts);
+        assert_eq!((claimed, all), (2, Species::ALL.len()));
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -33,6 +33,8 @@ use crate::{
 pub struct BuddiesUi {
     /// Read when the page opens and on Refresh.
     rows: Option<Vec<(Row, String)>>,
+    /// Species claimed by signed-in friends, and how many there are.
+    claimed: (usize, usize),
     /// The friend whose give-or-take form is open, and what is in it.
     form: Option<(String, GiftForm)>,
     /// The last thing done, for the line under the header.
@@ -149,6 +151,13 @@ fn load(app: &App) -> Vec<(Row, String)> {
     rows
 }
 
+fn claimed(app: &App) -> (usize, usize) {
+    let Some(ws) = &app.ws else { return (0, 0) };
+    let dir = usage::dir_for_site(&ws.site());
+    let people = People::load(&dir, Access::read(&dir).unwrap_or_default());
+    buddies::claimed(&dir, &people.accounts)
+}
+
 /// What was pressed, done after drawing.
 enum Action {
     Open(String),
@@ -162,6 +171,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     if app.buddies_ui.rows.is_none() {
         let rows = load(app);
         app.buddies_ui.rows = Some(rows);
+        app.buddies_ui.claimed = claimed(app);
     }
     let mut refresh = false;
     let mut action: Option<Action> = None;
@@ -170,6 +180,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let form = &mut ui_state.form;
     let said = &ui_state.said;
     let now = now();
+    let claimed = ui_state.claimed;
 
     egui::CentralPanel::default()
         .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 32, right: 32, top: 28, bottom: 16 }))
@@ -190,6 +201,16 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                     )
                     .color(DESC),
                 );
+                let (taken, all) = claimed;
+                if all > 0 {
+                    ui.add_space(6.0);
+                    let line = if taken >= all {
+                        format!("All {all} animals are taken: from now on new friends get a repeat. Add species, or hand-pick one.")
+                    } else {
+                        format!("{taken} of {all} animals are taken. Each new friend rolls among the rest.")
+                    };
+                    ui.label(RichText::new(line).color(DESC));
+                }
                 if let Some((ok, text)) = said {
                     ui.add_space(6.0);
                     ui.label(RichText::new(text).color(if *ok { GREEN } else { RED }));

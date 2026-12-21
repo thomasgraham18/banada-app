@@ -26,7 +26,7 @@ use std::{
 
 use banada_core::{
     account::{parse_me, Me},
-    buddy::{parse_gifts, parse_lineup, CardPost, Friend, Gift, MAX_GOT},
+    buddy::{parse_gifts, parse_lineup, parse_taken, CardPost, Friend, Gift, Species, MAX_GOT},
 };
 
 use super::{account, log};
@@ -48,6 +48,8 @@ struct Answer {
     friends: Vec<Friend>,
     me: Option<Me>,
     gifts: Vec<Gift>,
+    /// The species other friends have claimed (one per person).
+    taken: Vec<Species>,
     /// Signed in, but not let in yet.
     waiting: bool,
     /// Which session it was for (`account::is_current`).
@@ -78,6 +80,8 @@ pub struct Friends {
     gifts: Vec<Gift>,
     /// Gift ids put in, for the next post.
     got: Vec<String>,
+    /// What the site last said other friends hold; empty until it did.
+    taken: Vec<Species>,
 }
 
 impl Default for Friends {
@@ -90,7 +94,7 @@ impl Default for Friends {
             match status {
                 200 => {
                     let friends = parse_lineup(&answer).ok_or_else(|| "the answer isn't a lineup".to_owned())?;
-                    Ok(Answer { friends, me: parse_me(&answer), gifts: parse_gifts(&answer), waiting: false, turn })
+                    Ok(Answer { friends, me: parse_me(&answer), gifts: parse_gifts(&answer), taken: parse_taken(&answer), waiting: false, turn })
                 }
                 403 => Ok(Answer { waiting: true, turn, ..Answer::default() }),
                 _ => Err(format!("the site answered {status}")),
@@ -116,6 +120,7 @@ impl Friends {
             mine: None,
             gifts: Vec::new(),
             got: Vec::new(),
+            taken: Vec::new(),
         }
     }
 
@@ -131,6 +136,13 @@ impl Friends {
                 self.got.push(id);
             }
         }
+    }
+
+    /// The species other friends hold, as of the last answer: a new buddy
+    /// rolls among the rest. Empty if the site hasn't said (then it is a
+    /// plain roll; the site's own count still shows on the owner's page).
+    pub fn taken(&self) -> &[Species] {
+        &self.taken
     }
 
     /// Everyone but the player.
@@ -206,6 +218,7 @@ impl Friends {
                     // The site has read the `got` that went with this post.
                     self.got.retain(|id| !self.sent.got.contains(id));
                     self.gifts = answer.gifts;
+                    self.taken = answer.taken;
                 }
                 if answer.waiting {
                     // Nobody to show, and no hurry to ask again.

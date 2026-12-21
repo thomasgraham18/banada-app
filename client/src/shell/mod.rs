@@ -12,7 +12,7 @@ mod settings_page;
 mod sign_in;
 mod snow_run;
 
-use banada_core::buddy::Doing;
+use banada_core::buddy::{CardPost, Doing};
 use banada_ui::{self as kit, space, NAV_FOLDED_WIDTH, NAV_WIDTH, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
 use std::sync::Arc;
@@ -341,6 +341,13 @@ impl App {
                 post.purse = Some(gift::purse(self.games.igloo.get()));
             }
             let wait = self.friends.poll(&buddy::key(settings), post, move || repaint.request_repaint());
+            ctx.request_repaint_after(wait);
+        } else if buddy::may_ask(self.settings.get()) {
+            // No buddy yet, but the site's answer says which animals are
+            // taken, for the roll at the first meeting. No card goes with it.
+            let repaint = ctx.clone();
+            let settings = self.settings.get();
+            let wait = self.friends.poll(&buddy::key(settings), CardPost::default(), move || repaint.request_repaint());
             ctx.request_repaint_after(wait);
         }
         let gifts = self.friends.gifts();
@@ -692,7 +699,7 @@ impl eframe::App for App {
             if door {
                 sign_in::door_page(ui, &mut self.account, &mut self.settings);
             } else {
-                self.buddy.first_meeting(ui, &mut self.settings);
+                self.buddy.first_meeting(ui, &mut self.settings, self.friends.taken());
             }
             kit::window::resize_edges(ui);
             return;

@@ -181,9 +181,19 @@ impl Answers {
     /// it doesn't swap anybody's (each is saved once it hatched), but two
     /// versions would then hatch different ones.
     pub fn buddy(&self, install_id: &str) -> Buddy {
+        self.buddy_among(install_id, &[])
+    }
+
+    /// The same, but never a species in `taken`: the roll is only among the
+    /// free ones, still tilted by the answers. With nothing taken it is
+    /// `buddy`; with everything taken the roll is over all again.
+    pub fn buddy_among(&self, install_id: &str, taken: &[Species]) -> Buddy {
+        let free = Species::free(taken);
+        let by_species: Vec<u32> =
+            Species::ALL.iter().zip(self.species_weights()).map(|(s, w)| if free.contains(s) { w } else { 0 }).collect();
         let glow = Glow::ALL[roll("glow", install_id, &weights(Glow::ALL, &[(banana_glow(self.banana), 4)]))];
         Buddy {
-            species: Species::ALL[roll("species", install_id, &self.species_weights())],
+            species: Species::ALL[roll("species", install_id, &by_species)],
             glow,
             accent: Buddy::accent_for(install_id, glow),
             temper: Temper::ALL[roll("temper", install_id, &self.temper_weights())],
@@ -348,6 +358,22 @@ mod tests {
         let other = Answers { pull: 0, banana: 11, hour: 1, grab: Grab::Nothing, grab_ms: GRAB_MS }.aura(ID);
         assert_eq!((other.motion, other.pace, other.shape, other.charm), (Motion::Shimmer, 0, Shape::Halo, Charm::Snowflakes));
         assert!(matches!(other.colours, Colours::AmberCoral | Colours::AmberWhite));
+    }
+
+    #[test]
+    fn nobody_gets_an_animal_somebody_holds() {
+        assert_eq!(BOARD.buddy_among(ID, &[]), BOARD.buddy(ID), "nothing taken, nothing changes");
+        // Seven of eight taken: the one left is the only possible roll.
+        let left = Species::Seal;
+        let taken: Vec<Species> = Species::ALL.iter().copied().filter(|s| *s != left).collect();
+        assert!(ids(300).all(|id| BOARD.buddy_among(&id, &taken).species == left));
+        // Still random among the rest, and the answers still tilt it.
+        let some = [Species::Puffin, Species::Fox];
+        let seen: HashSet<_> = ids(2000).map(|id| BOARD.buddy_among(&id, &some).species).collect();
+        assert_eq!(seen.len(), Species::ALL.len() - 2);
+        assert!(!seen.contains(&Species::Puffin) && !seen.contains(&Species::Fox));
+        // Everything taken: a repeat, not a crash.
+        assert!(ids(50).all(|id| Species::ALL.contains(&BOARD.buddy_among(&id, Species::ALL).species)));
     }
 
     #[test]

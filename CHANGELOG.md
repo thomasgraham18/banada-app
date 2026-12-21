@@ -7,6 +7,12 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- One animal per person. When a friend signed in with Discord hatches, the site records that animal as theirs
+  (`claimed` in `buddies.json`; older buddies keep theirs) and tells every Banada which are taken (`taken` in the
+  `/buddies` answer). Later hatches roll, still tilted by the questions, only among the free animals, also for
+  "Skip, surprise me". Once all are taken a new buddy is a repeat, and Banada Admin's Buddies page says so.
+
 ## [0.20.2] - 2026-12-21
 
 ### Fixed
