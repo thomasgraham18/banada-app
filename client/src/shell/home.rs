@@ -5,11 +5,11 @@ use banada_core::buddy::Friend;
 use banada_ui::{self as kit, human_size, paint, space, text, text_strong, Icon, Tone};
 use eframe::egui::{self, RichText, Vec2};
 
-use super::{activity::notification_row, buddy::{self, card, lineup, BuddyUi}, page_frame, sign_in, Nav, Page};
+use super::{activity::notification_row, buddy::{self, lineup, BuddyUi}, page_frame, sign_in, Nav, Page};
 use crate::{
     features::{ContentUpdate, Cx, Feature, GuideStep, Playable},
     games::save::IglooSave,
-    services::{account::Account, content::ContentChecks},
+    services::{account::Account, content::ContentChecks, pc},
 };
 
 /// Feature cards are at least this wide; as many fit in a row as can.
@@ -71,7 +71,10 @@ pub fn show(
                 ui.add_space(space::XXL);
             }
             if has_buddy && !friends.is_empty() {
-                lineup::show(ui, card(cx.settings.get()).as_ref(), friends, buddy.moves());
+                let now = super::now_secs();
+                let wake = ui.ctx().clone();
+                let you = lineup::you(cx.settings.get(), || pc::card(move || wake.request_repaint()), now);
+                lineup::show(ui, you.as_ref(), friends, buddy.moves(), now);
                 ui.add_space(space::XXL);
             }
 
