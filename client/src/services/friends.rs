@@ -1,7 +1,9 @@
-//! The friends' lineup: while the window is open, Banada sends its buddy's
-//! card to the site about once a minute (`POST /buddies`) and gets back the
-//! buddies of every approved friend, with who is here right now. The answer
-//! isn't signed: it is only ever shown.
+//! The friends' lineup: while Banada runs, also in the tray, it sends its
+//! buddy's card to the site about once a minute (`POST /buddies`) and gets back
+//! the buddies of every approved friend, with who is here right now and what
+//! their PC is busy with. The answer isn't signed: it is only ever shown.
+//!
+//! "Appear Offline" and a new status go out at once.
 //!
 //! A player who is signed in also gets `me`: their account, and their buddy as
 //! all their PCs together know it.
@@ -37,7 +39,7 @@ const AFTER_FAILURE: Duration = Duration::from_secs(5 * 60);
 const AFTER_CHANGE: Duration = Duration::from_secs(10);
 /// How long someone counts as just come in.
 const JUST_CAME: Duration = Duration::from_secs(2 * 60);
-/// After a longer gap (the window was hidden) nobody "just came in".
+/// After a longer gap (the PC slept) nobody "just came in".
 const GAP: Duration = Duration::from_secs(3 * 60);
 
 /// What the site answered.
@@ -151,7 +153,7 @@ impl Friends {
         self.came.as_ref().filter(|(_, at)| at.elapsed() < JUST_CAME).map(|(f, _)| f)
     }
 
-    /// Every frame while the window is open. `me` is the player's
+    /// Every frame, also in the tray. `me` is the player's
     /// key in the lineup. Returns how long until there is something to do.
     pub fn poll(&mut self, me: &str, mut post: CardPost, repaint: impl Fn() + std::marker::Send + 'static) -> Duration {
         while let Ok(answer) = self.rx.try_recv() {
@@ -159,7 +161,12 @@ impl Friends {
             self.take(me, answer);
         }
         post.got = self.got.clone();
-        let wait = if self.failed {
+        // Friends shouldn't read "Playing" a minute after the game closed, and
+        // hiding must not wait. Also after a failure: each change tries once.
+        let news = (post.appear_offline, post.status) != (self.sent.appear_offline, self.sent.status);
+        let wait = if news {
+            Duration::ZERO
+        } else if self.failed {
             AFTER_FAILURE
         } else if post != self.sent {
             AFTER_CHANGE
@@ -215,7 +222,7 @@ impl Friends {
                 }
                 self.failed = true;
                 // Nobody can tell who is here now.
-                self.list.iter_mut().for_each(|f| f.here = false);
+                self.list.iter_mut().for_each(|f| (f.here, f.status) = (false, None));
                 self.answered = None;
                 return;
             }
@@ -238,13 +245,13 @@ impl Friends {
     /// friends, and `friend` that one just came in. Nothing is sent then.
     #[cfg(debug_assertions)]
     pub fn preview_from_env(&mut self) {
-        use banada_core::buddy::{Buddy, Card, Glow, Species, Temper};
+        use banada_core::buddy::{Buddy, Card, Doing, Glow, Species, Temper};
         let words = std::env::var("BANADA_BUDDY_PREVIEW").unwrap_or_default();
         let has = |word: &str| words.split_whitespace().any(|w| w == word);
         if !has("friends") && !has("friend") {
             return;
         }
-        let friend = |owner: &str, name: &str, species, glow, accent, days, hat: Option<&str>, best, here| Friend {
+        let friend = |owner: &str, name: &str, species, glow, accent, days, hat: Option<&str>, best, status: Option<Doing>| Friend {
             key: name.into(),
             owner: owner.into(),
             card: Card {
@@ -256,13 +263,15 @@ impl Friends {
                 extra: 0,
                 feats: vec![],
             },
-            here,
+            here: status.is_some() || owner == "Kim",
+            status,
         };
         let list = vec![
-            friend("Sam", "Pixel", Species::Fox, Glow::Violet, Glow::Amber, 104, Some("toque"), 1980, true),
-            friend("Alex", "Bolt", Species::Hare, Glow::Amber, Glow::Cyan, 31, None, 0, false),
-            friend("Jo", "Moose", Species::Bear, Glow::Cyan, Glow::Amber, 260, None, 866, false),
-            friend("", "Waffle", Species::Seal, Glow::Mint, Glow::Violet, 2, None, 240, false),
+            friend("Sam", "Pixel", Species::Fox, Glow::Violet, Glow::Amber, 104, Some("toque"), 1980, Some(Doing::Updating)),
+            friend("Alex", "Bolt", Species::Hare, Glow::Amber, Glow::Cyan, 31, None, 0, Some(Doing::GettingHelp)),
+            friend("Jo", "Moose", Species::Bear, Glow::Cyan, Glow::Amber, 260, None, 866, Some(Doing::Playing)),
+            friend("Kim", "Comet", Species::Owl, Glow::Violet, Glow::Mint, 12, None, 0, None),
+            friend("", "Waffle", Species::Seal, Glow::Mint, Glow::Violet, 2, None, 240, None),
         ];
         let shown = list.clone();
         self.send = Arc::new(move |_| Ok(Answer { friends: shown.clone(), ..Answer::default() }));
@@ -276,7 +285,7 @@ impl Friends {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use banada_core::buddy::{Buddy, Card};
+    use banada_core::buddy::{Buddy, Card, Doing};
 
     fn list(friends: Vec<Friend>) -> Result<Answer, String> {
         Ok(Answer { friends, turn: u64::MAX, ..Answer::default() })
@@ -284,7 +293,7 @@ mod tests {
 
     fn friend(name: &str, here: bool) -> Friend {
         let card = Card { name: name.into(), buddy: Buddy::of(name), days: 1, hat: None, best: 0, extra: 0, feats: vec![] };
-        Friend { key: name.into(), owner: name.into(), card, here }
+        Friend { key: name.into(), owner: name.into(), card, here, status: None }
     }
 
     #[test]
@@ -318,5 +327,28 @@ mod tests {
         assert_eq!(friends.others().len(), 1);
         // A new hat doesn't wait the whole minute.
         assert!(friends.poll("Me", CardPost { card: Some(friend("Me", true).card), keep: None, ..CardPost::default() }, done) <= AFTER_CHANGE);
+    }
+
+    #[test]
+    fn a_new_status_or_hiding_goes_out_at_once() {
+        // Also when the site didn't answer the last time.
+        for fails in [false, true] {
+            let mut friends = Friends::with(Arc::new(move |_| if fails { Err("off".into()) } else { list(vec![]) }));
+            let (tx, rx) = mpsc::channel();
+            let mut post = |status, appear_offline| {
+                let tx = tx.clone();
+                friends.poll("Me", CardPost { status, appear_offline, ..CardPost::default() }, move || {
+                    let _ = tx.send(());
+                });
+                rx.recv_timeout(Duration::from_millis(500)).is_ok()
+            };
+            assert!(post(None, false));
+            assert!(!post(None, false), "nothing new");
+            assert!(post(Some(Doing::Playing), false));
+            assert!(!post(Some(Doing::Playing), false));
+            assert!(post(None, false));
+            assert!(post(None, true));
+            assert!(!post(None, true));
+        }
     }
 }

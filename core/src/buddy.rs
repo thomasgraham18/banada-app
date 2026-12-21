@@ -256,6 +256,37 @@ impl Card {
     }
 }
 
+/// What a friend's PC is busy with, as far as Banada itself knows. Friends see
+/// it under the buddy in the lineup.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Doing {
+    // In this order: with several at once (or on several PCs), the first counts.
+    GettingHelp,
+    Installing,
+    Updating,
+    Playing,
+}
+
+impl Doing {
+    pub const ALL: [Doing; 4] = [Doing::GettingHelp, Doing::Installing, Doing::Updating, Doing::Playing];
+
+    /// The line under the buddy.
+    pub fn label(self) -> &'static str {
+        match self {
+            Doing::GettingHelp => "Getting help",
+            Doing::Installing => "Installing a pack",
+            Doing::Updating => "Updating the pack",
+            Doing::Playing => "Playing Minecraft",
+        }
+    }
+}
+
+/// One from a newer version counts as none: it must not cost the whole card.
+fn known_doing<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Doing>, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).ok())
+}
+
 /// The `POST /buddies` body. Without a card (usage is off in Settings) the
 /// friend is left out of the lineup.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
@@ -273,6 +304,12 @@ pub struct CardPost {
     /// site stops sending them. At most `MAX_GOT`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub got: Vec<String>,
+    /// "Appear Offline": stay in the lineup, but never as someone who is here.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub appear_offline: bool,
+    /// Never sent together with `appear_offline`.
+    #[serde(default, deserialize_with = "known_doing", skip_serializing_if = "Option::is_none")]
+    pub status: Option<Doing>,
 }
 
 /// What a friend's igloo holds: shells, treats and the Snow Market things
@@ -375,9 +412,13 @@ pub struct Friend {
     pub owner: String,
     #[serde(flatten)]
     pub card: Card,
-    /// Has Banada open right now.
+    /// Has Banada running right now (its window, or in the tray), and lets
+    /// friends see it.
     #[serde(default)]
     pub here: bool,
+    /// Only for someone who is `here`.
+    #[serde(default, deserialize_with = "known_doing", skip_serializing_if = "Option::is_none")]
+    pub status: Option<Doing>,
 }
 
 /// The site's answer to `POST /buddies`. A friend this version can't read
@@ -525,6 +566,27 @@ mod tests {
     }
 
     #[test]
+    fn a_status_is_optional_and_an_unknown_one_costs_nothing() {
+        // What an app from before sends, and what a new one with nothing to say does.
+        let old = r#"{"card":null}"#;
+        assert_eq!(serde_json::from_str::<CardPost>(old).unwrap(), CardPost::default());
+        assert_eq!(serde_json::to_string(&CardPost::default()).unwrap(), old);
+        for doing in Doing::ALL {
+            let post = CardPost { status: Some(doing), appear_offline: true, ..CardPost::default() };
+            assert_eq!(serde_json::from_str::<CardPost>(&serde_json::to_string(&post).unwrap()).unwrap(), post);
+        }
+        assert_eq!(serde_json::from_str::<CardPost>(r#"{"card":null,"status":"moonwalking"}"#).unwrap(), CardPost::default());
+        let friend = |status: &str| {
+            let text = format!(r#"{{"friends":[{{"key":"k","name":"Pixel","species":"fox","glow":"mint","accent":"amber","temper":"nosy","days":2,"here":true{status}}}]}}"#);
+            parse_lineup(text.as_bytes()).unwrap().first().map(|f| f.status)
+        };
+        assert_eq!(friend(""), Some(None), "from an older server");
+        assert_eq!(friend(r#","status":"getting_help""#), Some(Some(Doing::GettingHelp)));
+        assert_eq!(friend(r#","status":"moonwalking""#), Some(None), "still in the lineup");
+        assert_eq!(friend(r#","status":7"#), Some(None));
+    }
+
+    #[test]
     fn every_kind_turns_up() {
         let all: Vec<Buddy> = ids(4000).map(|id| Buddy::of(&id)).collect();
         assert_eq!(all.iter().map(|b| b.species).collect::<HashSet<_>>().len(), 8);
@@ -610,7 +672,7 @@ mod tests {
     #[test]
     fn a_lineup_skips_friends_it_cannot_read() {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![] };
-        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true };
+        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, status: None };
         let mut yeti = serde_json::to_value(&friend).unwrap();
         yeti["species"] = "yeti".into();
         let answer = serde_json::json!({ "friends": [friend, yeti] }).to_string();

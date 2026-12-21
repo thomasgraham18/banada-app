@@ -17,7 +17,7 @@ use std::{
 use banada_ui::{self as kit, space, text, Tone};
 use eframe::egui::{self, Id, Key, Margin, Modifiers, RichText};
 
-use banada_core::catalog::{Catalog, Experience};
+use banada_core::{buddy::Doing, catalog::{Catalog, Experience}};
 
 use crate::{
     features::{Card, ContentUpdate, Cx, Feature, Playable},
@@ -393,7 +393,9 @@ impl Mods {
     }
 
     fn start(&mut self, cx: &mut Cx, what: &'static str, pack_id: &str, cmd: Command) {
+        let mut had_it = false;
         if let Some(row) = self.row_mut(pack_id) {
+            had_it = is_installed(row);
             row.note = None;
             row.prompt = None;
             row.confirm_uninstall = false;
@@ -414,7 +416,10 @@ impl Mods {
         // (Activity) and as the title of the notification when it ends.
         let task = cx.tasks.track(format!("{verb} {pack_id}"), cancel);
         match what {
-            "Installing" => cx.tasks.counts_as(task, Deed::Brought(pack_id.to_owned())),
+            "Installing" => {
+                cx.tasks.counts_as(task, Deed::Brought(pack_id.to_owned()));
+                cx.tasks.shows_as(task, if had_it { Doing::Updating } else { Doing::Installing });
+            }
             "Repairing" => cx.tasks.counts_as(task, Deed::Tool(Tool::Repair)),
             _ => {}
         }

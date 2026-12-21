@@ -7,6 +7,17 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- **Friends see what your PC is busy with:** a small line under a friend's buddy on Home says "Installing a pack",
+  "Updating the pack", "Playing Minecraft" or "Getting help". Only what Banada itself knows.
+- **Appear Offline** (Settings, "You and your friends"): your buddy stays in your friends' lineup, but never as
+  online, and without that line.
+- **Do Not Disturb** (same place): no Windows pop-ups from Banada, no chatter from your buddy, and no waving when a
+  friend comes in.
+
+### Changed
+- Friends now see you as online while Banada runs in the tray too, not only while its window is open.
+
 ## [0.20.0] - 2026-12-21
 
 ### Added

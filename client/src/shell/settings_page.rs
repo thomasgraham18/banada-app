@@ -115,7 +115,8 @@ fn usage_card(ui: &mut egui::Ui, cx: &mut Cx) {
                  to let this PC get packs, so if they ask, send them the code below. Like any website, the \
                  site also notes the internet address each request comes from. If an install fails, Banada adds \
                  what Check my PC finds, so they can help. {accounts}Friends on the same server see your buddy, your first \
-                 name and whether Banada is open; turn off the switch below to stay out of that.",
+                 name, whether Banada is running, and whether you are installing or updating a pack, playing it or \
+                 getting help. Turn off the switch below to stay out of that, or use Appear Offline above.",
             ))
             .color(kit::TEXT_BODY),
         );
@@ -170,6 +171,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx, updates: &mut Updates, content: &mut
             content_card(ui, cx, content);
             ui.add_space(space::M);
             background_card(ui, cx);
+            ui.add_space(space::M);
+            presence_card(ui, cx);
             ui.add_space(space::M);
             discord_card(ui, cx);
             ui.add_space(space::M);
@@ -332,6 +335,40 @@ fn background_card(ui: &mut egui::Ui, cx: &mut Cx) {
                     cx.notes.push(crate::services::notify::Level::Error, "Couldn't change the start-up setting", why);
                 }
             }
+        }
+    });
+}
+
+/// Appear Offline and Do Not Disturb.
+fn presence_card(ui: &mut egui::Ui, cx: &mut Cx) {
+    kit::card(ui, |ui| {
+        ui.label(RichText::new("You and your friends").font(text_strong(15.0)).color(kit::TEXT));
+        ui.add_space(space::S);
+        ui.label(
+            RichText::new(
+                "While Banada runs, also in the tray, friends see your buddy lit up on their Home, with a line under \
+                 it while you install or update a pack, play it or get help. With Appear Offline on, your buddy stays \
+                 there but looks like you're away.",
+            )
+            .color(kit::TEXT_BODY),
+        );
+        ui.add_space(space::S);
+        let mut offline = cx.settings.get().appear_offline;
+        if ui.checkbox(&mut offline, "Appear Offline").changed() {
+            cx.settings.update(|s| s.appear_offline = offline);
+        }
+        ui.add_space(space::S);
+        ui.label(
+            RichText::new(
+                "Do Not Disturb stops Banada's Windows pop-ups, and your buddy's chatter and waving when a friend \
+                 comes in. New versions still show on Home and in Activity.",
+            )
+            .color(kit::TEXT_BODY),
+        );
+        ui.add_space(space::S);
+        let mut dnd = cx.settings.get().do_not_disturb;
+        if ui.checkbox(&mut dnd, "Do Not Disturb").changed() {
+            cx.settings.update(|s| s.do_not_disturb = dnd);
         }
     });
 }
