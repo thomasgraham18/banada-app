@@ -10,7 +10,7 @@
     ui_test.py resize W H
     ui_test.py shot <file.png>
     ui_test.py do <command>                   client only: jump to a state
-    ui_test.py tour [folder] [--pages a,b]    every page, both sizes
+    ui_test.py tour [folder] [--pages a,b]    every page, both sizes, plain and zoomed
     ui_test.py stop
 
 The app is a debug build with the `ui-testing` feature. Everything it keeps is
@@ -41,6 +41,8 @@ ADMIN_PORT = 8790
 EGUI_MCP_VERSION = "0.3.0"
 # (usual size, smallest the window can have), as in each main.rs.
 SIZES = {"client": ((1280, 800), (960, 660)), "admin": ((1280, 800), (960, 600))}
+# Ctrl + presses that reach the largest zoom.
+ZOOM_PRESSES = 6
 ADMIN_PAGES = ["Mods", "Downloads", "Minecraft", "Server", "Inbox", "Usage", "Buddies", "Health"]
 
 
@@ -250,7 +252,7 @@ def receive(sock, size):
 
 
 class Widget:
-    def __init__(self, number, raw, offset_scale):
+    def __init__(self, number, raw):
         role, actions, _child_actions, flags, properties = raw
         self.id = number
         self.role = role
@@ -264,7 +266,8 @@ class Widget:
         self.value = value if isinstance(value, str) else ""
         self.placeholder = properties.get("placeholder") or ""
         bounds = properties.get("bounds")
-        self.box = [v / offset_scale for v in bounds] if bounds else None
+        # In points already, whatever the zoom: clicks are sent in the same.
+        self.box = list(bounds) if bounds else None
         self.name = ""
 
     def center(self):
@@ -280,11 +283,11 @@ def tree():
         sock.sendall(struct.pack(">I", len(body)) + body)
         length = struct.unpack(">I", receive(sock, 4))[0]
         answer, _ = unpack(receive(sock, length))
-    _step, scale, update = answer["Tree"]
+    _step, _scale, update = answer["Tree"]
     if update is None:
         return []
     nodes, root = update[0], update[1][0]
-    widgets = {number: Widget(number, raw, scale) for number, raw in nodes}
+    widgets = {number: Widget(number, raw) for number, raw in nodes}
     for w in widgets.values():
         by = " ".join(widgets[n].value or widgets[n].label for n in w.labelled_by if n in widgets)
         w.name = w.label or w.value or by or w.placeholder
@@ -537,6 +540,22 @@ def tour(folder, pages):
             found = problems(size)
             report.append(f"{name} at {size[0]}x{size[1]}: {len(found)} finding(s) -> {picture}")
             report.extend(f"    {line}" for line in found)
+            # And zoomed all the way in, which leaves the page the least room.
+            for _ in range(ZOOM_PRESSES):
+                press("Equals", ctrl=True)
+            settle(2.0)  # past the note that says the new size
+            picture = out / f"{name.lower().replace(' ', '-')}-{size[0]}x{size[1]}-zoomed.png"
+            mcp.call("screenshot", save_path=str(picture))
+            # The picture is one pixel to the point, so it says how much room there is.
+            points = struct.unpack(">II", picture.read_bytes()[16:24])
+            found = problems(points)
+            report.append(f"{name} at {size[0]}x{size[1]} zoomed: {len(found)} finding(s) -> {picture}")
+            report.extend(f"    {line}" for line in found)
+            press("0", ctrl=True)
+            settle(0.3)
+
+    def press(key, ctrl=False):
+        mcp.call("press_key", key=key, modifiers={"ctrl": ctrl, "command": ctrl, "shift": False})
 
     if app == "client":
         first = do("state")

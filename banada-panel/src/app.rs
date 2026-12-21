@@ -107,6 +107,10 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        if let Some(zoom) = kit::zoom::update(&ctx, self.config.zoom) {
+            self.config.zoom = zoom;
+            config::save(&self.config);
+        }
         self.panel.tick(&mut self.config.mc, &ctx, None);
         if self.updates.tick(&ctx) {
             // The installer is running: close so it can replace the exe.

@@ -27,6 +27,8 @@ pub(super) const RED: Color32 = kit::ERROR;
 
 /// The games list on the left of the Mods page.
 pub(super) const SIDEBAR_WIDTH: f32 = 220.0;
+/// The same in a narrow window.
+pub(super) const SIDEBAR_NARROW: f32 = 160.0;
 pub(super) const ROW_HEIGHT: f32 = 48.0;
 pub(super) const FILTER_ID: &str = "filter-box";
 
