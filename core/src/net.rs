@@ -28,6 +28,18 @@ fn build_client(base_url: &str, id: Option<&ClientId>) -> Result<reqwest::blocki
     })
 }
 
+/// An error and what caused it. On its own, reqwest's text only says that a
+/// request failed, not that (say) the connection was reset.
+fn with_causes(e: &dyn std::error::Error) -> String {
+    let mut text = e.to_string();
+    let mut cause = e.source();
+    while let Some(c) = cause {
+        text.push_str(&format!(": {c}"));
+        cause = c.source();
+    }
+    text
+}
+
 pub struct Server {
     base_url: String,
     client: reqwest::blocking::Client,
@@ -142,7 +154,7 @@ impl Server {
     fn get(&self, url: &str, timeout: Duration) -> Result<reqwest::blocking::Response> {
         let net = |e: reqwest::Error| Error::Network {
             url: url.to_owned(),
-            message: e.to_string(),
+            message: with_causes(&e),
         };
         let response = self.client.get(url).timeout(timeout).send().map_err(net)?;
         // Access control on the site: this install isn't approved.
@@ -178,7 +190,7 @@ impl Server {
     /// that treat refusals differently (`/help`).
     pub fn post_status(&self, path: &str, body: &serde_json::Value) -> Result<u16> {
         let url = format!("{}{path}", self.base_url);
-        let net = |e: reqwest::Error| Error::Network { url: url.clone(), message: e.to_string() };
+        let net = |e: reqwest::Error| Error::Network { url: url.clone(), message: with_causes(&e) };
         let response = self
             .client
             .post(&url)

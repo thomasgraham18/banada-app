@@ -212,7 +212,26 @@ pub fn clean_up() {
     });
 }
 
-const SITE_OFF: &str = "Couldn't reach the server, so nobody was told. It may be off right now. Try again later.";
+const SITE_OFF: &str = "Couldn't get through to the server, so nobody was told. It may be off right now, or something on this PC \
+                        (often an antivirus) is blocking Banada. Try again later.";
+const CUT_OFF: &str = "The remote help program started, but then Banada couldn't get through to the server, so nobody was told. \
+                       An antivirus on this PC may be blocking it.";
+
+/// What the site said to a `/help` post that didn't work out.
+fn refused(answer: &Result<u16, Error>, no_answer: &str) -> Over {
+    log::error(match answer {
+        Ok(status) => format!("help: the site answered {status}"),
+        Err(e) => format!("help: the site can't be reached: {e}"),
+    });
+    Over::Failed(match answer {
+        Ok(403) => "This PC isn't approved for help yet. Send a message with the button on Banada's Settings page, and try \
+                    again once you're told it's approved."
+            .into(),
+        Ok(404 | 405) => "The server doesn't know about help requests yet. Tell the person who runs it.".into(),
+        Ok(429) => "That's a lot of requests. Wait a little and try again.".into(),
+        _ => no_answer.into(),
+    })
+}
 
 fn post_help(post: &HelpPost) -> Result<u16, Error> {
     let body = serde_json::to_value(post).unwrap_or_default();
@@ -222,15 +241,14 @@ fn post_help(post: &HelpPost) -> Result<u16, Error> {
 /// The whole session, from the click to the end. `asked` is set once the
 /// site may know about it.
 fn run(shared: &Shared, set: &dyn Fn(State), asked: &mut Option<String>) -> Over {
-    // First see that there is anyone to ask, and that this PC may, before
-    // downloading anything.
-    match super::server().and_then(|s| s.fetch_catalog()) {
-        Ok(_) => {}
-        Err(e @ Error::NotApproved) => return Over::Failed(e.user_message()),
-        Err(e) => {
-            log::error(format!("help: the site can't be reached: {e}"));
-            return Over::Failed(SITE_OFF.into());
-        }
+    // First see that a request can get through and that this PC may ask,
+    // before downloading or starting anything: a "still here" for a session
+    // the site can't know, which it answers with 409.
+    let post: Post = Arc::new(post_help);
+    match send_steady(&post, &HelpPost::Alive { session: remote_help::new_session() }, shared) {
+        None => return Over::Stopped,
+        Some(Ok(409)) => {}
+        Some(answer) => return refused(&answer, SITE_OFF),
     }
     let data = match data_dir() {
         Ok(dir) => dir,
@@ -287,22 +305,15 @@ fn run(shared: &Shared, set: &dyn Fn(State), asked: &mut Option<String>) -> Over
     };
 
     let session = remote_help::new_session();
-    let post: Post = Arc::new(post_help);
     *asked = Some(session.clone());
     let ask = HelpPost::Ask { session: session.clone(), remote_id, password };
-    match send(&post, ask, shared) {
+    match send_steady(&post, &ask, shared) {
         None => Over::Stopped,
         Some(Ok(200)) => {
             log::info("help requested");
             watch(&mut host, &session, &post, shared, set, &Timing::REAL)
         }
-        Some(Ok(403)) => Over::Failed(Error::NotApproved.user_message()),
-        Some(Ok(404 | 405)) => Over::Failed("The server doesn't know about help requests yet. Tell the person who runs it.".into()),
-        Some(Ok(429)) => Over::Failed("That's a lot of requests. Wait a little and try again.".into()),
-        Some(answer) => {
-            log::error(format!("help: the request failed: {answer:?}"));
-            Over::Failed(SITE_OFF.into())
-        }
+        Some(answer) => refused(&answer, CUT_OFF),
     }
 }
 
@@ -329,6 +340,25 @@ fn send(post: &Post, body: HelpPost, shared: &Shared) -> Option<Result<u16, Erro
             Err(RecvTimeoutError::Disconnected) => return Some(Ok(0)),
         }
     }
+}
+
+/// `send`, trying again when there was no proper answer: the network may
+/// falter for a moment, for one while RustDesk starts.
+fn send_steady(post: &Post, body: &HelpPost, shared: &Shared) -> Option<Result<u16, Error>> {
+    for _ in 0..2 {
+        match send(post, body.clone(), shared)? {
+            Err(e) => log::info(format!("help: trying again after: {e}")),
+            Ok(status @ (0 | 500..)) => log::info(format!("help: trying again after status {status}")),
+            answer => return Some(answer),
+        }
+        for _ in 0..20 {
+            if shared.stopping() {
+                return None;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+    send(post, body.clone(), shared)
 }
 
 struct Timing {
@@ -491,6 +521,27 @@ mod tests {
         assert_eq!(watch_with(Fake::new(vec![0..5000]), 200, Some(100)).0, Over::Stopped);
         let desk = Fake { dies_at: 100, ..Fake::new(vec![]) };
         assert!(matches!(watch_with(desk, 200, None).0, Over::Failed(_)));
+    }
+
+    #[test]
+    fn a_network_hiccup_is_tried_again_but_a_refusal_is_not() {
+        let tries = Arc::new(Mutex::new(0));
+        let count = tries.clone();
+        let post: Post = Arc::new(move |_| {
+            let mut n = count.lock().unwrap();
+            *n += 1;
+            match *n {
+                1 => Err(Error::Network { url: "u".into(), message: "reset".into() }),
+                2 => Ok(200),
+                _ => Ok(403),
+            }
+        });
+        let (shared, alive) = (Shared::default(), HelpPost::Alive { session: "s".into() });
+        assert!(matches!(send_steady(&post, &alive, &shared), Some(Ok(200))));
+        assert!(matches!(send_steady(&post, &alive, &shared), Some(Ok(403))));
+        assert_eq!(*tries.lock().unwrap(), 3);
+        // A PC that isn't approved is told so, not that the server is off.
+        assert!(matches!(refused(&Ok(403), SITE_OFF), Over::Failed(why) if why.contains("approved")));
     }
 
     #[test]
