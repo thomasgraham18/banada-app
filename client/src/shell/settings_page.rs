@@ -102,17 +102,21 @@ fn usage_card(ui: &mut egui::Ui, cx: &mut Cx) {
     kit::card(ui, |ui| {
         ui.label(RichText::new("Who uses Banada").font(text_strong(15.0)).color(kit::TEXT));
         ui.add_space(space::S);
+        let accounts = if sign_in::offered(cx.settings.get()) {
+            "If you sign in with Discord, the site keeps your Discord name, picture and number, which of your PCs are \
+             yours, and your buddy. "
+        } else {
+            ""
+        };
         ui.label(
-            RichText::new(
+            RichText::new(format!(
                 "Banada sends a random code with each request to its own site, along with its version. The \
                  code is made on this PC and says nothing about you. The person who runs the server uses it \
                  to let this PC get packs, so if they ask, send them the code below. Like any website, the \
                  site also notes the internet address each request comes from. If an install fails, Banada adds \
-                 what Check my PC finds, so they can help. If you sign in with Discord, the site keeps your Discord \
-                 name, picture and number, which of your PCs are yours, and your buddy. Friends on the same server \
-                 see your buddy, your first name and whether Banada is open; turn off the switch below to stay out \
-                 of that.",
-            )
+                 what Check my PC finds, so they can help. {accounts}Friends on the same server see your buddy, your first \
+                 name and whether Banada is open; turn off the switch below to stay out of that.",
+            ))
             .color(kit::TEXT_BODY),
         );
         ui.add_space(space::S);
@@ -137,8 +141,10 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx, updates: &mut Updates, content: &mut
         kit::page_scroll(ui, |ui| {
             kit::page_header(ui, "Settings", Some("How Banada starts, updates and where it keeps things."), |_| ());
 
-            sign_in::settings_card(ui, account, cx.settings);
-            ui.add_space(space::M);
+            if sign_in::offered(cx.settings.get()) {
+                sign_in::settings_card(ui, account, cx.settings);
+                ui.add_space(space::M);
+            }
 
             kit::card(ui, |ui| {
                 ui.label(RichText::new("When Banada opens").font(text_strong(15.0)).color(kit::TEXT));

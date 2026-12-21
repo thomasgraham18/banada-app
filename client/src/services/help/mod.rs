@@ -225,7 +225,7 @@ fn refused(answer: &Result<u16, Error>, no_answer: &str) -> Over {
     });
     Over::Failed(match answer {
         Ok(401) => "Sign in with Discord first, on Banada's Settings page.".into(),
-        Ok(403) => "You aren't approved for help yet. Send a message with the button on Banada's Settings page, and try \
+        Ok(403) => "This PC isn't approved for help yet. Send a message with the button on Banada's Settings page, and try \
                     again once you're told it's approved."
             .into(),
         Ok(404 | 405) => "The server doesn't know about help requests yet. Tell the person who runs it.".into(),

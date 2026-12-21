@@ -74,6 +74,12 @@ impl SignInSettings {
     pub fn is_set_up(&self) -> bool {
         !self.client_secret.trim().is_empty()
     }
+
+    /// Does an approved PC no longer count by itself? Never while nobody can
+    /// sign in: that would shut everyone out.
+    pub fn must_sign_in(&self) -> bool {
+        self.required && self.is_set_up()
+    }
 }
 
 /// What Discord says about someone who signed in. All of it is public there.

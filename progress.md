@@ -6,9 +6,10 @@ Last updated: 2026-12-21. Read `agent.md` first for conventions and rules.
 - On `main`, not released: the buddy's games and things (Polar Pulse, Igloo 21, shells, the Pantry, the Snow
   Market). Bonus days need the site server of the same release, which knows how far a buddy can be. Not built: a
   friends' board for Polar Pulse (a run is kept as its key presses, so a server could replay it).
-- On `main`, not released: **Sign in with Discord** (accounts for what friends share). Before that release the
-  owner adds the redirect and the client secret (Admin, Health page), and Banada Bot needs its `member` route
-  live. The release after it: turn the grace off (`TODO` in `admin/src/accounts.rs`). Invite codes: later.
+- On `main`, not released: **Sign in with Discord** (accounts for what friends share). It can be released
+  as it is: Banada shows nothing of it until the owner adds the redirect and saves the client secret (Admin,
+  Health page). To let server members in by themselves, Banada Bot needs its `member` route live. The release
+  after sign-in is set up: turn the grace off (`TODO` in `admin/src/accounts.rs`). Invite codes: later.
   Signing in with the real Discord was never tried here (it needs the secret); all tests use a stand-in.
 - **Banada 0.18.0** is released (2026-12-21): the WinUtil page.
 - 0.17.0 (2026-12-21): the sidebar folds, buddy names come from a wheel, and there is an

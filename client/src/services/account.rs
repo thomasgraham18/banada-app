@@ -12,6 +12,9 @@
 //! site, with what friends share (`social_server`).
 //!
 //! The site is often off: that never signs anyone out. Only its 401 does.
+//!
+//! Until the site says that signing in is set up (`Ready`), none of this
+//! shows anywhere.
 
 use std::{
     io::{self, Read, Write},
@@ -39,6 +42,8 @@ use super::{
 
 const FILE: &str = "signin.dat";
 /// How long the browser gets to come back.
+/// How often the site is asked whether friends can sign in.
+const ASK_READY: Duration = Duration::from_secs(5 * 60);
 const PATIENCE: Duration = Duration::from_secs(5 * 60);
 /// How long one connection may take to say what it wants. A browser also
 /// opens some it never uses.
@@ -114,10 +119,53 @@ pub fn is_current(turn: u64) -> bool {
 /// The sign-in going on, if any, and the player's picture.
 #[derive(Default)]
 pub struct Account {
+    ready: Ready,
     flow: Option<Flow>,
     problem: Option<String>,
     /// The player's Discord picture.
     pub portraits: banada_ui::portrait::Portraits,
+}
+
+/// Is signing in set up on the site? Asked now and then; the answer stays in
+/// the settings, for when the site is off.
+#[derive(Default)]
+struct Ready {
+    asked: Option<Instant>,
+    answer: Option<Receiver<Option<bool>>>,
+}
+
+impl Ready {
+    /// Returns how long until there is something to do.
+    fn poll(
+        &mut self,
+        settings: &mut SettingsStore,
+        ask: impl FnOnce() -> Option<bool> + Send + 'static,
+        repaint: impl FnOnce() + Send + 'static,
+    ) -> Duration {
+        match self.answer.as_ref().map(Receiver::try_recv) {
+            Some(Ok(answer)) => {
+                self.answer = None;
+                // No answer: what it said last still counts.
+                if let Some(ready) = answer.filter(|r| *r != settings.get().sign_in_ready) {
+                    settings.update(|s| s.sign_in_ready = ready);
+                }
+            }
+            Some(Err(mpsc::TryRecvError::Disconnected)) => self.answer = None,
+            Some(Err(mpsc::TryRecvError::Empty)) | None => {}
+        }
+        let left = self.asked.map_or(Duration::ZERO, |at| ASK_READY.saturating_sub(at.elapsed()));
+        if self.answer.is_some() || !left.is_zero() {
+            return left.max(Duration::from_secs(1));
+        }
+        self.asked = Some(Instant::now());
+        let (tx, rx) = mpsc::channel();
+        self.answer = Some(rx);
+        thread::spawn(move || {
+            let _ = tx.send(ask());
+            repaint();
+        });
+        ASK_READY
+    }
 }
 
 struct Flow {
@@ -210,6 +258,14 @@ impl Account {
             let _ = std::fs::remove_file(file);
         }
         settings.update(signed_out);
+    }
+
+    /// Every frame while the window is open: may friends sign in by now?
+    pub fn poll_ready(&mut self, settings: &mut SettingsStore, ctx: &egui::Context) {
+        let repaint = ctx.clone();
+        let ask = || super::server().and_then(|s| s.sign_in_ready()).ok();
+        let wait = self.ready.poll(settings, ask, move || repaint.request_repaint());
+        ctx.request_repaint_after(wait);
     }
 
     /// Every frame: take what the threads brought. True when who is signed in
@@ -488,6 +544,9 @@ pub fn preview_from_env(settings: &mut SettingsStore) {
     use banada_core::buddy::{pick_key, Buddy};
     let words = std::env::var("BANADA_BUDDY_PREVIEW").unwrap_or_default();
     let has = |word: &str| words.split_whitespace().any(|w| w == word);
+    if has("account") || has("waiting") || has("signed-out") || has("signin") {
+        settings.update(|s| s.sign_in_ready = true);
+    }
     if has("account") || has("waiting") {
         let me = Me {
             key: "preview".into(),
@@ -571,6 +630,21 @@ mod tests {
         let start = Instant::now();
         assert!(patiently(|| std::fs::read("no such file here")).is_err());
         assert!(start.elapsed() < Duration::from_millis(500));
+    }
+
+    #[test]
+    fn whether_to_offer_signing_in_is_the_last_thing_the_site_said() {
+        let (mut settings, _) = SettingsStore::open(None);
+        assert!(!settings.get().sign_in_ready, "never heard of it: not set up");
+        for (answer, then) in [(None, false), (Some(true), true), (None, true), (Some(false), false), (Some(true), true)] {
+            let mut ready = Ready::default();
+            let (tx, rx) = mpsc::channel();
+            ready.poll(&mut settings, move || answer, move || tx.send(()).unwrap());
+            rx.recv_timeout(Duration::from_secs(10)).unwrap();
+            let wait = ready.poll(&mut settings, || panic!("not again so soon"), || ());
+            assert!(wait > Duration::from_secs(200));
+            assert_eq!(settings.get().sign_in_ready, then, "{answer:?}");
+        }
     }
 
     /// The only test that touches the one session of this process.

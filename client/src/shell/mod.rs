@@ -323,6 +323,9 @@ impl App {
         if self.account.poll(&mut self.settings) {
             self.friends.forget();
         }
+        if !self.hidden {
+            self.account.poll_ready(&mut self.settings, ctx);
+        }
         if !self.hidden && buddy::has_buddy(self.settings.get()) {
             let settings = self.settings.get();
             let repaint = ctx.clone();
@@ -641,7 +644,7 @@ impl eframe::App for App {
 
         // The very first time, a parcel waits at the door: only that. Also
         // while a buddy that already hatched finds its aura.
-        let door = sign_in::door(self.settings.get()) == sign_in::Door::SignIn;
+        let door = self.buddy.door(self.settings.get()) == sign_in::Door::SignIn;
         if door || self.buddy.has_the_window(&self.settings) {
             ui.painter().rect_filled(ui.available_rect_before_wrap(), 0, kit::look().ground);
             if door {

@@ -307,6 +307,12 @@ impl Keep {
     }
 }
 
+/// The site's answer to `GET /auth/discord`: can friends sign in yet? Only
+/// once the owner saved the Discord client secret. `None`: not that answer.
+pub fn parse_ready(answer: &[u8]) -> Option<bool> {
+    serde_json::from_slice::<serde_json::Value>(answer).ok()?.get("signin")?.as_bool()
+}
+
 /// The part of the site's `POST /buddies` answer about the player. `None`
 /// from an older site, or while not signed in.
 pub fn parse_me(answer: &[u8]) -> Option<Me> {

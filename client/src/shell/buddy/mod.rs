@@ -146,9 +146,9 @@ pub fn server_asleep(site_off: bool, features: &[Box<dyn Feature>]) -> bool {
 }
 
 /// Has the player a buddy to show? Not before they met it, and not once
-/// they signed out (or the site wants them to sign in).
+/// they signed out (or the site wants them to sign in, if it can).
 pub fn has_buddy(settings: &Settings) -> bool {
-    !settings.buddy.name.is_empty() && (settings.account.is_some() || !settings.sign_in_needed)
+    !settings.buddy.name.is_empty() && (settings.account.is_some() || !(settings.sign_in_needed && settings.sign_in_ready))
 }
 
 /// What the player's hand-picked buddy is filed under in the pack list.
@@ -354,12 +354,18 @@ impl Default for BuddyUi {
 impl BuddyUi {
     /// The ice is open, but the buddy has no name yet.
     pub fn just_met(&self, settings: &SettingsStore) -> bool {
-        door(settings.get()) == Door::Hatch && self.hatch.out()
+        self.door(settings.get()) == Door::Hatch && self.hatch.out()
+    }
+
+    /// What the player finds now: signing in, the ice, or Banada.
+    pub fn door(&self, settings: &Settings) -> Door {
+        let begun = settings.buddy.met.is_some() || self.quiz.as_ref().is_some_and(quiz::Quiz::begun) || self.hatch.begun();
+        door(settings, begun)
     }
 
     /// Is something on that needs the whole window (`first_meeting`)?
     pub fn has_the_window(&self, settings: &SettingsStore) -> bool {
-        door(settings.get()) == Door::Hatch || has_buddy(settings.get()) && (self.quiz.is_some() || self.found)
+        self.door(settings.get()) == Door::Hatch || has_buddy(settings.get()) && (self.quiz.is_some() || self.found)
     }
 
     /// The first meeting, instead of every page: the questions, the ice, and
@@ -1299,7 +1305,7 @@ mod tests {
         assert_eq!(post(settings.get()).keep.unwrap().name, "Biscuit");
         settings.update(|s| s.skip_usage_id = true);
         assert_eq!(post(settings.get()), CardPost::default(), "usage off: nothing goes out");
-        settings.update(|s| (s.account, s.sign_in_needed, s.skip_usage_id) = (None, true, false));
+        settings.update(|s| (s.account, s.sign_in_needed, s.sign_in_ready, s.skip_usage_id) = (None, true, true, false));
         assert!(!has_buddy(settings.get()));
         assert_eq!(card(settings.get()), None);
     }

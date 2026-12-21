@@ -41,11 +41,12 @@ MINOR for features or breaking changes and PATCH for fixes).
 - **Sign in with Discord.** Your buddy, your friends' buddies, Request help and Send files go with your
   Discord account now, so your buddy is the same on every PC. The button is in Settings, on Home, and
   at the door the first time Banada opens. Discord tells Banada only your name and picture. Packs
-  and updates work without signing in, exactly as before.
+  and updates work without signing in, exactly as before. All of this appears by itself once the owner has
+  set up signing in; until then Banada shows nothing of it, and buddies work as they did.
 - Everyone in the owner's Discord server is let in by itself; the owner approves anyone else.
 - Banada Admin: **People** on the Usage page shows who signed in, whether they are in your Discord server and
   their PCs, with Approve, Block (all their PCs at once), Sign out and which PC's buddy they have, plus
-  who hasn't signed in yet. The Health page has the Discord client secret and "Friends have to sign in".
+  who hasn't signed in yet. The Health page has the Discord client secret, which turns signing in on, and "Friends have to sign in".
 
 ### Changed
 - **Every animal has its own words for its age.** A bear starts as a cub, an owl as an owlet, a hare as a leveret,

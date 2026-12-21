@@ -197,9 +197,7 @@ impl SendError {
     pub fn message(&self, owner: &str) -> String {
         match self {
             SendError::Cancelled => "Stopped.".into(),
-            SendError::NotApproved => {
-                format!("You aren't let in yet. Sign in with Discord in Settings; if you already did, {owner} still has to approve you.")
-            }
+            SendError::NotApproved => format!("This PC isn't approved yet. Send {owner} this PC's code, from Settings."),
             SendError::SignInFirst => "Sign in with Discord first, in Settings.".into(),
             SendError::Refused(Refusal::TooBig) => "It's too big. A file can be up to 2 GB.".into(),
             SendError::Refused(Refusal::FriendFull) => {

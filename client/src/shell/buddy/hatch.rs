@@ -36,6 +36,10 @@ pub struct Hatch {
 }
 
 impl Hatch {
+    pub fn begun(&self) -> bool {
+        self.taps > 0
+    }
+
     pub fn out(&self) -> bool {
         self.taps >= TAPS
     }
