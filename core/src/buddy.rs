@@ -283,6 +283,12 @@ pub fn lenient_picks<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Picks, D:
     Ok(raw.into_iter().filter_map(|(k, v)| Some((k, serde_json::from_value(v).ok()?))).collect())
 }
 
+/// What this version can't read (an animal it doesn't know yet) counts as not
+/// there, instead of failing everything it came with.
+pub fn or_default<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned + Default>(d: D) -> Result<T, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default())
+}
+
 /// Longest buddy name, so it fits its button and the sidebar.
 pub const NAME_CHARS: usize = 14;
 
