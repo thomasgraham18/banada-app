@@ -7,6 +7,8 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-21
+
 ### Added
 - One reroll per person, ever: on their buddy's page a player can see one other free animal
   and keep either one. The other is free for somebody else again.

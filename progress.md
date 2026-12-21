@@ -3,7 +3,8 @@
 Last updated: 2026-12-21. Read `agent.md` first for conventions and rules.
 
 ## Where things stand
-- **Banada 0.20.3** is released (2026-12-21): Banada listens instead of checking. Gifts from Banada Admin, new pack versions, a new Banada and your message to friends now arrive within a second or two, while Banada is open and while it waits in the tray (a gift or a new Banada then shows a Windows pop-up).
+- **Banada 0.21.0** is released (2026-12-21): One reroll per person, ever: on their buddy's page a player can see one other free animal and keep either one; Banada now keeps count of your year, for a look back later (nothing shows yet): days opened, time in packs, installs, games and the like, one file per year in the data folder; Brick by Brick, a new game among the mini-games; New logos: a sleeping bear is Banada's icon and its installer; a neon B marks the tray, the title bar, Banada Admin and Banada Panel; A shorter sidebar: Mods, Minecraft and Mini-games are under Play, Downloads and Send files under Files, WinUtil and Check my PC under Tools; Auras have a new "Power-up" look: a sunrise flare, an afternoon shockwave, sunset bolts or a night blizzard, with more energy in how they move.
+- 0.20.3 (2026-12-21): Banada listens instead of checking. Gifts from Banada Admin, new pack versions, a new Banada and your message to friends now arrive within a second or two, while Banada is open and while it waits in the tray (a gift or a new Banada then shows a Windows pop-up).
 - 0.20.2 (2026-12-21): the games row also on Snow Run.
 - 0.20.1 (2026-12-21): Appear Offline, Do Not Disturb, what friends' PCs are busy with, casino rules in Igloo 21.
 - 0.20.0 (2026-12-21): the Buddies page in Banada Admin, unhinged lines, buddies carry on while the server is off.
