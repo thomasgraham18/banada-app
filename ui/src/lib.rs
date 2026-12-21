@@ -12,6 +12,8 @@ pub mod fonts;
 pub mod form;
 pub mod format;
 pub mod paint;
+pub mod portrait;
+pub mod sealed;
 pub mod sprite;
 pub mod tokens;
 pub mod wheel;

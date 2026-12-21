@@ -7,7 +7,9 @@
 mod app;
 mod builder;
 mod config;
+mod accounts_card;
 mod discord_card;
+mod signin_card;
 mod downloads_page;
 mod health_page;
 mod help;

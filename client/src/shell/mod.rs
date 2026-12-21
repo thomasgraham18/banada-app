@@ -8,6 +8,7 @@ mod help_bar;
 mod check_page;
 mod home;
 mod settings_page;
+mod sign_in;
 mod snow_run;
 
 use banada_ui::{self as kit, space, NAV_FOLDED_WIDTH, NAV_WIDTH, TITLE_BAR_HEIGHT};
@@ -17,13 +18,14 @@ use std::sync::Arc;
 use crate::{
     features::{self, Cx, Feature},
     services::{
+        account::{self, Account},
         deeds::{Deed, Tool},
         background::{self, ShowRequest, Tray, TrayAsk},
         notify::{Level, Notifications},
         settings::{SettingsStore, StartPage},
         content::{self, ContentChecks},
         discord::{self, Discord},
-        friends::Friends,
+        friends::{Friends, Mine},
         tasks::{Ended, Tasks},
         updates::Updates,
     },
@@ -84,6 +86,8 @@ pub struct App {
     pc_check: check_page::PcCheck,
     /// What the player's Discord profile shows.
     discord: Discord,
+    /// Signing in with Discord.
+    account: Account,
     buddy: buddy::BuddyUi,
     snow_run: snow_run::SnowRun,
     /// Everyone else's buddies.
@@ -126,6 +130,7 @@ impl App {
             );
         }
         crate::services::apply_usage_setting(&mut settings);
+        let account = Account::open(&mut settings);
         crate::services::updates::report_unfinished(&mut notes);
         crate::services::help::clean_up();
         let features = {
@@ -149,6 +154,7 @@ impl App {
             help: Default::default(),
             pc_check: Default::default(),
             discord: Default::default(),
+            account,
             buddy: Default::default(),
             snow_run: Default::default(),
             friends: Default::default(),
@@ -164,6 +170,7 @@ impl App {
         };
         #[cfg(debug_assertions)]
         {
+            account::preview_from_env(&mut app.settings);
             app.help.preview_from_env();
             app.buddy.preview_from_env(&mut app.settings);
             app.snow_run.preview_from_env();
@@ -177,7 +184,7 @@ impl App {
                 cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(1280.0, 2300.0)));
             }
         }
-        if buddy::BuddyUi::waiting_at_the_door(&app.settings) {
+        if !buddy::has_buddy(app.settings.get()) {
             // Did the owner pick this one? Known before the ice is open.
             let ctx = cc.egui_ctx.clone();
             app.content.check_now(move || ctx.request_repaint());
@@ -288,11 +295,19 @@ impl App {
             }
             self.notes.push(level, task.name, body);
         }
-        if !self.hidden && !buddy::BuddyUi::waiting_at_the_door(&self.settings) {
-            let me = banada_core::buddy::pick_key(&self.settings.get().install_id);
+        if self.account.poll(&mut self.settings) {
+            self.friends.forget();
+        }
+        if !self.hidden && buddy::has_buddy(self.settings.get()) {
+            let settings = self.settings.get();
             let repaint = ctx.clone();
-            let wait = self.friends.poll(&me, buddy::card(self.settings.get()), move || repaint.request_repaint());
+            let wait = self.friends.poll(&buddy::key(settings), buddy::post(settings), move || repaint.request_repaint());
             ctx.request_repaint_after(wait);
+        }
+        match self.friends.mine() {
+            Some(Mine::Known(me)) => self.settings.update(|s| account::know(s, *me)),
+            Some(Mine::Waiting) => self.settings.update(|s| s.account.iter_mut().for_each(|a| a.approved = false)),
+            None => {}
         }
         let used = [(self.pc_check.just_checked(), Tool::CheckPc), (self.help.connected(), Tool::Help)];
         for (_, tool) in used.into_iter().filter(|(now, _)| *now) {
@@ -343,7 +358,7 @@ impl App {
     /// picture, and its words ("Biscuit, Penguin"). `None` before they've met.
     fn buddy_for_discord(&self) -> Option<(String, String)> {
         let settings = self.settings.get();
-        if settings.buddy.name.is_empty() {
+        if !buddy::has_buddy(settings) {
             return None;
         }
         let b = buddy::of(settings).buddy;
@@ -358,7 +373,7 @@ impl App {
         // Not swapped in front of the player: a pick that comes late waits
         // until the first meeting is over.
         if !self.buddy.just_met(&self.settings) {
-            if let Some(pick) = self.content.buddy_pick(&self.settings.get().install_id) {
+            if let Some(pick) = self.content.buddy_pick(&buddy::picked_under(self.settings.get())) {
                 self.settings.update(|s| s.buddy.pick = pick);
             }
         }
@@ -367,7 +382,12 @@ impl App {
         self.buddy.meet(self.friends.others(), &mut self.settings);
         self.buddy.poll(&facts, &self.features, &mut self.settings, &mut self.notes, !self.hidden);
         let Some(tray) = &self.tray else { return };
-        if buddy::BuddyUi::waiting_at_the_door(&self.settings) {
+        if !buddy::has_buddy(self.settings.get()) {
+            if self.tray_shows.take().is_some() {
+                let logo = kit::window_icon();
+                tray.set_picture(logo.rgba, logo.width);
+                tray.set_words("Banada");
+            }
             return;
         }
         let dressed = buddy::of(self.settings.get());
@@ -483,7 +503,7 @@ impl App {
             kit::mono_label(ui, concat!("Banada ", env!("CARGO_PKG_VERSION")), 11.0, kit::MUTED, 0.06);
             ui.add_space(space::M);
             // The buddy is on top of these, if there is room.
-            if ui.available_height() > 170.0 {
+            if ui.available_height() > 170.0 && buddy::has_buddy(self.settings.get()) {
                 nav = self.buddy.footer(ui, &self.settings, self.page == Page::Buddy).or(nav.take());
                 ui.add_space(space::M);
             }
@@ -510,7 +530,9 @@ impl App {
         }
         let owner = self.owner();
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-            nav = self.buddy.small_footer(ui, &self.settings, self.page == Page::Buddy).or(nav.take());
+            if buddy::has_buddy(self.settings.get()) {
+                nav = self.buddy.small_footer(ui, &self.settings, self.page == Page::Buddy).or(nav.take());
+            }
             self.help.nav_icon(ui, &owner);
         });
         nav
@@ -584,11 +606,19 @@ impl eframe::App for App {
             .show(ui, |ui| kit::window::title_bar(ui, |_| ()));
 
         // The very first time, a parcel waits at the door: only that.
-        if buddy::BuddyUi::waiting_at_the_door(&self.settings) {
+        let door = sign_in::door(self.settings.get());
+        if door != sign_in::Door::Open {
             ui.painter().rect_filled(ui.available_rect_before_wrap(), 0, kit::look().ground);
-            self.buddy.hatch(ui, &mut self.settings);
+            if door == sign_in::Door::Hatch {
+                self.buddy.hatch(ui, &mut self.settings);
+            } else {
+                sign_in::door_page(ui, &mut self.account, &mut self.settings);
+            }
             kit::window::resize_edges(ui);
             return;
+        }
+        if matches!(self.page, Page::Buddy | Page::SnowRun) && !buddy::has_buddy(self.settings.get()) {
+            self.go(Page::Home);
         }
 
         let mut nav = self.nav_panel(ui);
@@ -656,6 +686,7 @@ impl eframe::App for App {
             buddy,
             snow_run,
             friends,
+            account,
             ..
         } = self;
         let server_asleep = buddy::server_asleep(content.offline(), features);
@@ -671,10 +702,10 @@ impl eframe::App for App {
                     .frame(egui::Frame::new())
                     .show(ui, |ui| features[i].ui(ui, &mut cx));
             }
-            Page::Home => nav = home::show(ui, features, &mut cx, content, buddy, friends.others()).or(nav),
+            Page::Home => nav = home::show(ui, features, &mut cx, content, buddy, friends.others(), account).or(nav),
             Page::Activity => activity::show(ui, &mut cx),
             Page::CheckPc => check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)),
-            Page::Settings => settings_page::show(ui, &mut cx, updates, content, report),
+            Page::Settings => settings_page::show(ui, &mut cx, updates, content, report, account),
             Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others()).or(nav),
             Page::SnowRun => snow_run.show(ui, cx.settings, server_asleep, friends.others()),
         }

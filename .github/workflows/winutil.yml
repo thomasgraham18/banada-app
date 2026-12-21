@@ -1,0 +1,51 @@
+# Tries the WinUtil tab for real: tweaks, undo, installs and fixes with the
+# newest WinUtil release, on GitHub's throwaway Windows machines. The test
+# refuses to run on any other PC. Start it by hand, or by pushing a branch
+# whose name starts with winutil-real-test.
+name: WinUtil for real
+
+on:
+  push:
+    branches: ["winutil-real-test*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  try:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    env:
+      BANADA_SERVER_URL: http://127.0.0.1:9
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: cargo test --locked -p client --no-run
+      # GitHub's machines have a second network adapter that is up but has no
+      # IP (it speeds up the first one), and IPv6 off. WinUtil's DNS change
+      # stops at either, and a normal PC has neither.
+      - name: Make the network like a normal PC's
+        shell: powershell
+        run: |
+          Enable-NetAdapterBinding -Name * -ComponentID ms_tcpip6
+          Get-NetAdapter | Where-Object Status -eq Up | ForEach-Object {
+            if (-not (Get-NetIPInterface -InterfaceIndex $_.ifIndex -ErrorAction SilentlyContinue)) {
+              "Turning off $($_.Name) ($($_.InterfaceDescription)): no IP"
+              Disable-NetAdapter -Name $_.Name -Confirm:$false
+            }
+          }
+          Get-NetAdapter | Format-Table Name, Status, ifIndex, InterfaceDescription
+      - name: Try it
+        timeout-minutes: 40
+        run: cargo test --locked -p client real_changes -- --ignored --nocapture
+      - name: WinUtil's logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:TEMP\banada-real\runs" -Recurse -Include winutil.log,progress.jsonl | ForEach-Object { "=== $($_.FullName)"; Get-Content $_ -Tail 60 }

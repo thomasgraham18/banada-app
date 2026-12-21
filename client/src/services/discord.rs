@@ -24,9 +24,8 @@ use std::{
 
 use serde_json::{json, Value};
 
-/// The owner's Discord application, "Banada" (a public number, not a secret).
 /// Its name is what Discord writes after "Playing".
-const APPLICATION: &str = "1584468600264327220";
+use banada_core::account::APPLICATION;
 
 /// The big picture. Discord fetches it itself, from the public repository.
 const PICTURE: &str = "https://raw.githubusercontent.com/thomasgraham18/banada-app/main/assets/icon/banada-256.png";
