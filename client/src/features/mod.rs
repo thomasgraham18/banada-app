@@ -13,7 +13,7 @@ use banada_core::catalog::Catalog;
 use banada_ui::Tone;
 use eframe::egui;
 
-use crate::services::{notify::Notifications, settings::{Settings, SettingsStore}, tasks::Tasks};
+use crate::services::{notify::Notifications, settings::SettingsStore, tasks::Tasks};
 
 /// What a feature can use from the app: the shared services.
 pub struct Cx<'a> {
@@ -130,10 +130,6 @@ pub trait Feature {
     /// Its icon in the navigation and on its Home card.
     fn icon(&self) -> banada_ui::Icon {
         banada_ui::Icon::Layers
-    }
-    /// Whether it is offered at all (in the navigation and on Home).
-    fn visible(&self, _settings: &Settings) -> bool {
-        true
     }
     /// The feature's card on Home.
     fn card(&self) -> Card;

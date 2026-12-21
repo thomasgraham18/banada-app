@@ -3,9 +3,9 @@
 //! GitHub release (`banada_core::winutil`), so what Chris changes shows up
 //! here without a Banada update.
 //!
-//! Off until it is switched on in Settings: some of its tweaks can break
-//! things for someone who doesn't know what they do. While it is off,
-//! nothing is fetched.
+//! Everyone sees the tab (the owner's choice, 2026-12-21), friends who don't
+//! know Windows well included, so risky tweaks must stay clearly marked.
+//! Nothing is fetched until the page is opened.
 //!
 //! So far this browses and chooses; nothing here changes Windows.
 
@@ -26,10 +26,7 @@ use banada_core::winutil::{self, Saved};
 use banada_ui as kit;
 use eframe::egui;
 
-use crate::{
-    features::{Card, Cx, Feature},
-    services::settings::Settings,
-};
+use crate::features::{Card, Cx, Feature};
 
 const ID: &str = "winutil";
 /// How often an open page asks GitHub again (its API allows 60 questions
@@ -262,10 +259,6 @@ impl Feature for WinUtil {
 
     fn icon(&self) -> kit::Icon {
         kit::Icon::Sliders
-    }
-
-    fn visible(&self, settings: &Settings) -> bool {
-        settings.show_winutil
     }
 
     fn card(&self) -> Card {

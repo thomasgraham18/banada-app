@@ -140,9 +140,6 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx, updates: &mut Updates, content: &mut
             background_card(ui, cx);
             ui.add_space(space::M);
 
-            winutil_card(ui, cx);
-            ui.add_space(space::M);
-
             report_card(ui, report, updates, content);
             ui.add_space(space::M);
 
@@ -297,26 +294,6 @@ fn background_card(ui: &mut egui::Ui, cx: &mut Cx) {
                     cx.notes.push(crate::services::notify::Level::Error, "Couldn't change the start-up setting", why);
                 }
             }
-        }
-    });
-}
-
-/// The switch for the WinUtil tab.
-fn winutil_card(ui: &mut egui::Ui, cx: &mut Cx) {
-    kit::card(ui, |ui| {
-        ui.label(RichText::new("WinUtil").font(text_strong(15.0)).color(kit::TEXT));
-        ui.add_space(space::S);
-        ui.label(
-            RichText::new(
-                "Chris Titus Tech's tool for installing apps and tweaking Windows, as a tab in Banada. \
-                 Some of its tweaks are hard to take back, so only use the ones you understand.",
-            )
-            .color(kit::TEXT_BODY),
-        );
-        ui.add_space(space::S);
-        let mut on = cx.settings.get().show_winutil;
-        if ui.checkbox(&mut on, "Show the WinUtil tab").changed() {
-            cx.settings.update(|s| s.show_winutil = on);
         }
     });
 }

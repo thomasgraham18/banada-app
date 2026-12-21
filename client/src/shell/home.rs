@@ -45,7 +45,7 @@ pub fn show(ui: &mut egui::Ui, features: &[Box<dyn Feature>], cx: &Cx, content: 
                 ui.add_space(space::XXL);
             }
 
-            if let Some(go) = feature_cards(ui, features, cx) {
+            if let Some(go) = feature_cards(ui, features) {
                 nav = Some(go);
             }
 
@@ -205,14 +205,13 @@ fn guide_section(ui: &mut egui::Ui, feature: &str, steps: &[GuideStep]) -> bool 
 }
 
 /// One card per feature, as many to a row as fit.
-fn feature_cards(ui: &mut egui::Ui, features: &[Box<dyn Feature>], cx: &Cx) -> Option<Nav> {
-    let shown: Vec<_> = features.iter().enumerate().filter(|(_, f)| f.visible(cx.settings.get())).collect();
+fn feature_cards(ui: &mut egui::Ui, features: &[Box<dyn Feature>]) -> Option<Nav> {
     let mut nav = None;
     let gap = space::M;
     let width = ui.available_width();
-    let columns = (((width + gap) / (CARD_MIN_WIDTH + gap)).floor() as usize).clamp(1, shown.len().max(1));
+    let columns = (((width + gap) / (CARD_MIN_WIDTH + gap)).floor() as usize).clamp(1, features.len().max(1));
     let card_width = (width - gap * (columns - 1) as f32) / columns as f32;
-    for row in shown.chunks(columns) {
+    for row in features.iter().enumerate().collect::<Vec<_>>().chunks(columns) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
             for (i, feature) in row {

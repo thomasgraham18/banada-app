@@ -160,12 +160,7 @@ impl App {
             "activity" => Some(Page::Activity),
             "check-pc" => Some(Page::CheckPc),
             "settings" => Some(Page::Settings),
-            // One that has been switched off since can't be opened.
-            _ => self
-                .features
-                .iter()
-                .position(|f| f.id() == id && f.visible(self.settings.get()))
-                .map(Page::Feature),
+            _ => self.features.iter().position(|f| f.id() == id).map(Page::Feature),
         }
     }
 
@@ -277,7 +272,7 @@ impl App {
                     }
                 };
                 item(ui, "Home", Page::Home, false);
-                for (i, f) in self.features.iter().enumerate().filter(|(_, f)| f.visible(self.settings.get())) {
+                for (i, f) in self.features.iter().enumerate() {
                     item(ui, f.title(), Page::Feature(i), false);
                 }
                 item(ui, "Activity", Page::Activity, activity_dot);
