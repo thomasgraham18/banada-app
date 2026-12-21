@@ -7,6 +7,12 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+## [0.20.2] - 2026-12-21
+
+### Fixed
+- Snow Run keeps the row of games at the top, like the other games, so you can switch from there. The Pantry
+  and the Snow Market stand apart from the games, as boxes on the right.
+
 ## [0.20.1] - 2026-12-21
 
 ### Added
