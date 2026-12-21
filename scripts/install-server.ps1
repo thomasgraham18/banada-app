@@ -154,7 +154,10 @@ foreach ($try in 1..5) {
         try {
             $r = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$Port/catalog.json" -TimeoutSec 3
             if ($r.StatusCode -eq 200) { $ok = $true; break }
-        } catch { }
+        } catch {
+            # 403: it answers, with access control on (this request has no install id).
+            if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 403) { $ok = $true; break }
+        }
     }
     if ($ok) { break }
 }

@@ -7,6 +7,9 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Fixed
+- `install-server.ps1` no longer says the server didn't start when access control is on.
+
 ## [0.12.1] - 2026-12-20
 
 ### Fixed
