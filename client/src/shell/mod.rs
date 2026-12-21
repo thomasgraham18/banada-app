@@ -3,6 +3,7 @@
 //! through the `Feature` trait and never looks at their ids' meaning.
 
 mod activity;
+mod help_bar;
 mod home;
 mod settings_page;
 
@@ -56,6 +57,8 @@ pub struct App {
     content: ContentChecks,
     /// Settings' "Send to Thomas" form.
     report: settings_page::ReportForm,
+    /// "Request help": the owner sees and controls this PC for a while.
+    help: help_bar::HelpBar,
     /// The player tried to close the window while work was running.
     close_blocked: bool,
     /// "Close anyway" was pressed: tasks were asked to stop, and the window
@@ -84,6 +87,7 @@ impl App {
         }
         crate::services::apply_usage_setting(&mut settings);
         crate::services::updates::report_unfinished(&mut notes);
+        crate::services::help::clean_up();
         let features = {
             let mut cx = Cx {
                 tasks: &mut tasks,
@@ -102,16 +106,24 @@ impl App {
             updates: Updates::default(),
             content: ContentChecks::default(),
             report: Default::default(),
+            help: Default::default(),
             close_blocked: false,
             close_when_idle: false,
             #[cfg(debug_assertions)]
             screenshot: crate::services::screenshot::Screenshot::from_env(),
         };
+        #[cfg(debug_assertions)]
+        app.help.preview_from_env();
         if app.settings.get().start_page == StartPage::LastUsed {
             let last = app.settings.get().last_page.clone();
             app.page = app.page_from_id(&last).unwrap_or(Page::Home);
         }
         app
+    }
+
+    /// Who runs the server, by name if the site says.
+    fn owner(&self) -> String {
+        self.content.owner().unwrap_or("the owner").to_owned()
     }
 
     fn page_id(&self, page: Page) -> &'static str {
@@ -213,6 +225,8 @@ impl App {
         let unread = self.notes.unread() > 0 && self.page != Page::Activity;
         let activity_dot = unread || self.tasks.any_running();
         let footer = self.content.short_lines();
+        let owner = self.owner();
+        let help = &mut self.help;
         let panel = egui::Panel::left("shell-nav")
             .exact_size(NAV_WIDTH)
             .resizable(false)
@@ -249,6 +263,8 @@ impl App {
                         kit::mono_label(ui, line, 11.0, kit::MUTED, 0.06);
                     }
                     kit::mono_label(ui, concat!("Banada ", env!("CARGO_PKG_VERSION")), 11.0, kit::MUTED, 0.06);
+                    ui.add_space(space::M);
+                    help.nav_button(ui, &owner);
                 });
             });
         // The sidebar's edge: a faint cyan line.
@@ -263,6 +279,15 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.help.logic(ctx);
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        // Nobody stays connected to a PC where Banada isn't open.
+        self.help.help.shut_down();
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.poll(&ctx);
@@ -330,6 +355,9 @@ impl eframe::App for App {
                     }
                 });
         }
+
+        let owner = self.owner();
+        self.help.show(ui, &owner, &mut self.notes);
 
         if let Some(go) = self.update_banner(ui) {
             nav = Some(go);

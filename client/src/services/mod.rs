@@ -5,8 +5,10 @@
 pub mod content;
 pub mod diagnostics;
 pub mod dirs;
+pub mod help;
 pub mod log;
 pub mod notify;
+pub mod processes;
 pub mod report;
 #[cfg(debug_assertions)]
 pub mod screenshot;

@@ -51,6 +51,7 @@
 //!   publishing a version into the site's `app/` folder ([`release()`]).
 //! * [`site_settings`]: the owner's message and name (`mock/site.json`), written into the catalog.
 //! * [`inbox`]: install outcomes and reports friends' apps post to the server.
+//! * [`help`]: friends asking for remote help ("Request help") right now.
 //! * [`server`]: a small built-in web server for the site folder (what the
 //!   Cloudflare Tunnel points at), with a strict allowlist of URLs.
 //!
@@ -60,6 +61,7 @@
 pub mod access;
 pub mod error;
 pub mod health;
+pub mod help;
 pub mod inbox;
 pub mod mcsync;
 pub mod minecraft;

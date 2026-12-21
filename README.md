@@ -16,6 +16,10 @@ and press Install. Banada does the fiddly parts for them.
   overwritten are backed up and put back on uninstall, and a damaged install can be repaired.
 - ⚡ **Fast downloads.** Several files download at once, and interrupted downloads resume.
 - 📦 **Plain downloads too.** Tools and file packs go straight to a folder you choose.
+- 🛟 **Help from the owner.** A friend presses **Request help**, and the owner can see and control
+  their PC until either of them stops it. Nothing to install or set up. It runs
+  [RustDesk](https://github.com/rustdesk/rustdesk), a separate AGPL-3.0 program that Banada downloads
+  when it is first needed.
 - 🔄 **Updates itself.** Friends get new versions of Banada automatically, signed by you.
 - 🛠️ **An admin tool for the owner.** Build packs visually, publish them, and serve them from
   your PC (through a Cloudflare Tunnel, for example).

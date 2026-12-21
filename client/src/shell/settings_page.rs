@@ -200,6 +200,13 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx, updates: &mut Updates, content: &mut
                     )
                     .color(kit::MUTED),
                 );
+                ui.add_space(space::S);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new("Request help uses RustDesk, a separate free program (AGPL-3.0 licence).").color(kit::MUTED),
+                    );
+                    ui.hyperlink_to("Its source code", banada_core::remote_help::SOURCE_URL);
+                });
             });
         });
     });

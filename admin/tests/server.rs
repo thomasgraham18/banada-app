@@ -404,6 +404,51 @@ fn with_access_control_on_only_approved_apps_get_packs() {
 }
 
 #[test]
+fn help_requests_come_only_from_approved_apps() {
+    use banada_admin::{access::Access, help};
+    use banada_core::remote_help::{new_password, new_session, HelpPost};
+    let dir = Dir::new("help");
+    publish_site(&dir, "http://localhost");
+    let usage = banada_admin::usage::dir_for_site(&dir.site());
+    // Even with access control off: packs are for everyone then, help isn't.
+    let mut access = Access { on: false, ..Access::default() };
+    access.set_approved("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", true).unwrap();
+    access.save(&usage).unwrap();
+    let mut opts = ServerOptions::with_inbox(dir.site());
+    opts.addr = "127.0.0.1:0".parse().unwrap();
+    let log = Arc::new(Mutex::new(String::new()));
+    let sink = log.clone();
+    let server = start_server(opts, Arc::new(move |r| sink.lock().unwrap().push_str(&format!("{r:?}")))).unwrap();
+    let addr = server.local_addr();
+    let (session, password) = (new_session(), new_password().unwrap());
+    let post = |id: &str, body: &HelpPost| {
+        let body = serde_json::to_string(body).unwrap();
+        let id = if id.is_empty() { String::new() } else { format!("X-Banada-Id: {}\r\n", id.repeat(32)) };
+        raw(addr, format!("POST /help HTTP/1.1\r\nHost: x\r\n{id}Content-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).status
+    };
+    let ask = HelpPost::Ask { session: session.clone(), remote_id: "123456789".into(), password: password.clone() };
+    assert_eq!(post("b", &ask), 403);
+    assert_eq!(post("", &ask), 403);
+    assert!(help::waiting(&usage).is_empty());
+    assert_eq!(post("a", &ask), 200);
+    let waiting = help::waiting(&usage);
+    assert_eq!(waiting[0].password.as_deref(), Some(password.as_str()));
+    // Many more "still here"s than the other posts may use in an hour.
+    let alive = HelpPost::Alive { session: session.clone() };
+    for _ in 0..70 {
+        assert_eq!(post("a", &alive), 200);
+    }
+    // It is never served, and the password is in no log line.
+    for path in ["/help", "/usage/help/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json", "/../usage/help"] {
+        assert_eq!(request(addr, "GET", path, "X-Banada-Id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n").status, 404, "{path}");
+    }
+    assert_eq!(post("a", &HelpPost::End { session }), 200);
+    assert_eq!(post("a", &alive), 409);
+    assert!(help::waiting(&usage).is_empty());
+    assert!(!log.lock().unwrap().contains(&password));
+}
+
+#[test]
 fn ranges_resume_downloads() {
     let dir = Dir::new("range");
     publish_site(&dir, "http://localhost");
