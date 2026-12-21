@@ -7,6 +7,13 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- **Brick by Brick,** a new game among the mini-games. Your buddy cuts snow bricks, a little crew keeps cutting
+  while you are away (up to 8 hours), and the bricks build a village with an igloo for every friend. Friends who
+  are in visit theirs and speed the crew up, and you can wave at one once a day. It pays a few shells a day and
+  once for each landmark; bricks can't be bought with shells. When the Aurora tower stands you may let the village
+  melt (the Thaw) for frost stars, a memory and a snow globe.
+
 ## [0.20.3] - 2026-12-21
 
 ### Added

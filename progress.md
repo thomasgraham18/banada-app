@@ -44,6 +44,12 @@ Last updated: 2026-12-21. Read `agent.md` first for conventions and rules.
   app shows on its window, the taskbar and the exe's details. Each has a line-art neon icon
   (`scripts/icons.py`). The data folder stays `BanadaMods` (renaming it would orphan installs).
 
+## Built, not released
+- **Brick by Brick** (the idle game, 2026-12-21): all of the approved spec, client only. Built and tested on Linux
+  only (with stand-ins for the Windows calls, not committed): try it on Windows before a release. Left out as
+  the spec says: Snow Market things for the village, a desktop overlay. The away card can't say who dropped by
+  while you were gone (nothing records it); it shows who is visiting now.
+
 ## Open, needs the owner
 - **WinUtil's administrator question** (the owner tests it himself, 2026-12-21): press Apply and answer No, then
   Yes. Everything else passed in Windows Sandbox on Windows 11, app install and uninstall included; the Sandbox
