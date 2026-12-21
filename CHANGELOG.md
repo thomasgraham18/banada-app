@@ -7,6 +7,10 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Fixed
+- Updating a Minecraft pack keeps the memory you gave it in Prism. If you had not set any, a PC
+  with enough memory now gets a fitting amount.
+
 ### Added
 - **Banada Wrapped, "The First Winter":** until January 31 a wrapped parcel waits on Home. Up to four cards told
   by your buddy, then a postcard to copy or save as a picture. You choose what goes on it (friends' names are off
