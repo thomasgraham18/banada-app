@@ -4,14 +4,23 @@
 use banada_ui as kit;
 use eframe::egui::{Color32, FontId};
 
-pub(super) const LINE: Color32 = kit::LINE;
-pub(super) const ROW_LINE: Color32 = kit::LINE_SOFT;
-pub(super) const SEL_BG: Color32 = kit::SELECTED_BG;
-pub(super) const HOVER_BG: Color32 = kit::SURFACE_HOVER;
+pub(super) use kit::accent;
+
+pub(super) fn line() -> Color32 {
+    kit::look().line
+}
+pub(super) fn row_line() -> Color32 {
+    kit::look().line_soft
+}
+pub(super) fn sel_bg() -> Color32 {
+    kit::look().selected
+}
+pub(super) fn hover_bg() -> Color32 {
+    kit::look().hover
+}
 pub(super) const TEXT: Color32 = kit::TEXT;
 pub(super) const DESC: Color32 = kit::TEXT_BODY;
 pub(super) const MUTED: Color32 = kit::MUTED;
-pub(super) const ACCENT: Color32 = kit::ACCENT;
 pub(super) const GREEN: Color32 = kit::OK;
 pub(super) const AMBER: Color32 = kit::WARN;
 pub(super) const RED: Color32 = kit::ERROR;

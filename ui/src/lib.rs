@@ -25,10 +25,9 @@ pub use widgets::*;
 
 use eframe::egui::{self, style::ScrollStyle, Color32, Shadow, Stroke, Vec2};
 
-/// Install the fonts and the dark style. Call once at startup.
+/// Install the fonts and the style. Call once at startup.
 pub fn setup(ctx: &egui::Context) {
     fonts::install(ctx);
-    let look = look();
     ctx.all_styles_mut(|style| {
         use egui::TextStyle::*;
         style.text_styles = [
@@ -52,7 +51,22 @@ pub fn setup(ctx: &egui::Context) {
             ..ScrollStyle::solid()
         };
         style.animation_time = 0.12;
+    });
+    apply_look(ctx);
+}
 
+/// Change the theme of a running app, from the next frame on.
+pub fn switch_theme(ctx: &egui::Context, theme: Theme) {
+    set_theme(theme);
+    apply_look(ctx);
+    ctx.request_repaint();
+}
+
+/// The current look on egui's own widgets. Only colours, so an app's own
+/// sizes and fonts stay.
+fn apply_look(ctx: &egui::Context) {
+    let look = look();
+    ctx.all_styles_mut(|style| {
         let v = &mut style.visuals;
         v.dark_mode = true;
         v.panel_fill = look.ground;

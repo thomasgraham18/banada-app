@@ -303,7 +303,7 @@ impl SendFiles {
                         }
                     },
                     |ui| {
-                        let remove = kit::link(ui, "Remove", kit::ACCENT, idle);
+                        let remove = kit::link(ui, "Remove", kit::accent(), idle);
                         ui.label(RichText::new(human_size(item.size)).font(kit::mono(12.0)).color(kit::MUTED));
                         remove
                     },
@@ -330,7 +330,7 @@ impl SendFiles {
         }
         ui.add_space(space::XL);
         let ((), clear) =
-            kit::split_row(ui, |ui| kit::section_label(ui, "Sent"), |ui| kit::link(ui, "Clear list", kit::ACCENT, true));
+            kit::split_row(ui, |ui| kit::section_label(ui, "Sent"), |ui| kit::link(ui, "Clear list", kit::accent(), true));
         if clear {
             *action = Some(Action::ClearSent);
         }
@@ -361,11 +361,11 @@ fn drop_zone(ui: &mut egui::Ui) -> bool {
     let hovering = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 130.0), egui::Sense::click());
     let lit = hovering || response.hovered();
-    let color = if lit { kit::ACCENT } else { kit::MUTED.gamma_multiply(0.6) };
+    let color = if lit { kit::accent() } else { kit::MUTED.gamma_multiply(0.6) };
     let points = [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom(), rect.left_top()];
     let painter = ui.painter();
     if hovering {
-        painter.rect_filled(rect, 0.0, kit::ACCENT.gamma_multiply(0.06));
+        painter.rect_filled(rect, 0.0, kit::accent().gamma_multiply(0.06));
     }
     painter.extend(egui::Shape::dashed_line(&points, egui::Stroke::new(1.0, color), 4.0, 4.0));
     let icon = egui::Rect::from_center_size(rect.center() - egui::vec2(0.0, 30.0), egui::Vec2::splat(26.0));

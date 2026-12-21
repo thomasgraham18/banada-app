@@ -36,6 +36,8 @@ impl App {
             _ => log::info(message),
         });
         mccp_core::modrinth::set_user_agent(concat!("banada-panel/", env!("CARGO_PKG_VERSION")));
+        let config = config::load();
+        kit::set_theme(config.theme);
         kit::setup(&cc.egui_ctx);
         // The panel's forms were made with the admin tool's taller controls.
         cc.egui_ctx.all_styles_mut(|style| {
@@ -43,7 +45,7 @@ impl App {
             style.text_styles.insert(egui::TextStyle::Body, kit::text(13.0));
             style.text_styles.insert(egui::TextStyle::Button, kit::text(13.0));
         });
-        App { config: config::load(), panel: McServerUi::default(), updates: Updates::new() }
+        App { config, panel: McServerUi::default(), updates: Updates::new() }
     }
 
     fn update_banner(&mut self, ui: &mut egui::Ui) {
@@ -54,7 +56,7 @@ impl App {
         let mut start = false;
         let mut later = false;
         egui::Panel::top("update-banner")
-            .frame(egui::Frame::new().fill(kit::SURFACE).inner_margin(egui::Margin::symmetric(24, 10)))
+            .frame(egui::Frame::new().fill(kit::look().surface).inner_margin(egui::Margin::symmetric(24, 10)))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     match self.updates.status() {
@@ -111,16 +113,27 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         // The window has no Windows frame: this is its title bar.
+        let mut switch = false;
         egui::Panel::top("title-bar")
             .exact_size(kit::TITLE_BAR_HEIGHT)
-            .frame(egui::Frame::new().fill(kit::NAV_BG).inner_margin(egui::Margin { left: 16, ..Default::default() }))
+            .frame(egui::Frame::new().fill(kit::look().ground).inner_margin(egui::Margin { left: 16, ..Default::default() }))
             .show(ui, |ui| {
                 kit::window::title_bar(ui, |ui| {
-                    kit::mono_label(ui, APP_NAME, 12.0, kit::CYAN, 0.2);
+                    kit::mono_label(ui, APP_NAME, 12.0, kit::accent(), 0.2);
                     ui.add_space(8.0);
                     kit::mono_label(ui, concat!("v", env!("CARGO_PKG_VERSION")), 11.0, MUTED, 0.1);
+                    ui.add_space(16.0);
+                    switch = kit::link(ui, &format!("Theme: {}", self.config.theme.label()), MUTED, true);
                 });
             });
+        if switch {
+            self.config.theme = match self.config.theme {
+                kit::Theme::Igloo => kit::Theme::Dark,
+                kit::Theme::Dark => kit::Theme::Igloo,
+            };
+            config::save(&self.config);
+            kit::switch_theme(&ctx, self.config.theme);
+        }
         self.update_banner(ui);
         let header = Header {
             kicker: Some("Your Minecraft server"),

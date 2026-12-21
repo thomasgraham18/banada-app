@@ -347,7 +347,7 @@ impl SnowRun {
     }
 
     fn draw(&self, ui: &egui::Ui, rect: Rect, dressed: &Dressed) {
-        kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::CYAN.gamma_multiply(0.4), 0.5);
+        kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::accent().gamma_multiply(0.4), 0.5);
         let painter = ui.painter().with_clip_rect(rect.shrink(1.0).intersect(ui.clip_rect()));
         let scene = Scene { painter: &painter, rect };
         let w = &self.world;
@@ -402,9 +402,9 @@ impl SnowRun {
             Phase::Sliding if w.since_door < 2.0 => format!("Igloo {}. The night gets faster.", w.doors),
             Phase::Sliding => String::new(),
         };
-        let galley = painter.layout_job(kit::spaced_job(&caption.to_uppercase(), kit::mono(12.0), kit::CYAN, 0.3));
+        let galley = painter.layout_job(kit::spaced_job(&caption.to_uppercase(), kit::mono(12.0), kit::accent(), 0.3));
         let at = Align2::CENTER_CENTER.anchor_size(scene.at(SCENE.x / 2.0, 322.0), galley.size());
-        painter.galley(at.min, galley, kit::CYAN);
+        painter.galley(at.min, galley, kit::accent());
     }
 
     /// 96 wide on the board, leaning back a little.
@@ -472,7 +472,7 @@ fn words(ui: &mut egui::Ui, settings: &SettingsStore, dressed: Dressed, friends:
             let room = row.width() - 46.0 - score.size().x - 12.0;
             kit::paint::text_elided(painter, row.left_center() + vec2(46.0, 0.0), &name, text_medium(15.0), kit::TEXT, room);
             painter.galley(row.right_center() - vec2(score.size().x, score.size().y / 2.0), score, kit::WARM_WHITE);
-            painter.hline(row.x_range(), row.bottom() - 0.5, Stroke::new(1.0, kit::LINE));
+            painter.hline(row.x_range(), row.bottom() - 0.5, Stroke::new(1.0, kit::look().line));
         }
     });
 }

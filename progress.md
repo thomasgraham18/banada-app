@@ -3,6 +3,8 @@
 Last updated: 2026-12-21. Read `agent.md` first for conventions and rules.
 
 ## Where things stand
+- On `main`, not released: the optional dark theme for Banada and Banada Panel (Panel needs its own
+  release).
 - **Banada 0.16.0** is released (2026-12-21): the buddy's own page, growth points, achievements and their
   Discord posts (Banada Bot 89f6aa1), and a new README.
 - 0.15.0 (2026-12-21) added
