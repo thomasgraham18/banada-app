@@ -9,6 +9,8 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [0.13.0] - 2026-12-21
 
+Released together with Banada Panel 0.2.1, which has the same console change.
+
 ### Added
 - **Repair** for installed packs, on the Minecraft page and beside Uninstall on Mods: Banada checks
   every file and puts back the missing and damaged ones. Worlds, screenshots and settings stay;
