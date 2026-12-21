@@ -229,6 +229,7 @@ version = "0.13.0"
 dependencies = [
  "banada-core",
  "eframe",
+ "png",
  "resvg",
  "serde",
 ]

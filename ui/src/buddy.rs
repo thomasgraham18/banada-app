@@ -515,4 +515,40 @@ mod tests {
         assert_eq!(&holding[at..at + 4], &[0xff, 0xb3, 0x6b, 0xff]);
         assert_ne!(empty, holding);
     }
+
+    /// The buddies' heads as Discord shows them, on the app's ground, into
+    /// `assets/buddies/`: `cargo test -p banada-ui write_buddy_pictures -- --ignored`.
+    /// Discord fetches them from the public repository's main branch.
+    #[test]
+    #[ignore = "writes assets/buddies"]
+    fn write_buddy_pictures() {
+        const SIZE: usize = 128;
+        // Room around the head: Discord cuts the picture to a circle.
+        const HEAD: usize = 88;
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/buddies");
+        std::fs::create_dir_all(&dir).unwrap();
+        for &species in Species::ALL {
+            for &glow in Glow::ALL {
+                for &accent in Glow::ALL {
+                    let buddy = Buddy { species, glow, accent, aurora: false, ..Buddy::of("x") };
+                    let head = tray_icon(&Dressed::plain(buddy), false, HEAD as u32).unwrap();
+                    let ground = [crate::GROUND.r(), crate::GROUND.g(), crate::GROUND.b()];
+                    let mut picture = ground.repeat(SIZE * SIZE);
+                    for (i, p) in head.as_chunks::<4>().0.iter().enumerate() {
+                        let edge = (SIZE - HEAD) / 2;
+                        let at = ((i / HEAD + edge) * SIZE + i % HEAD + edge) * 3;
+                        for c in 0..3 {
+                            let (over, under, a) = (u32::from(p[c]), u32::from(ground[c]), u32::from(p[3]));
+                            picture[at + c] = ((over * a + under * (255 - a)) / 255) as u8;
+                        }
+                    }
+                    let name = format!("{}-{}-{}.png", species.word(), glow.word(), accent.word());
+                    let file = std::fs::File::create(dir.join(name)).unwrap();
+                    let mut png = png::Encoder::new(file, SIZE as u32, SIZE as u32);
+                    png.set_color(png::ColorType::Rgb);
+                    png.write_header().unwrap().write_image_data(&picture).unwrap();
+                }
+            }
+        }
+    }
 }

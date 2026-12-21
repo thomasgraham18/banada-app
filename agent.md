@@ -65,6 +65,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - `features/minecraft/`:
   - `mod.rs`: page and state; install/update/repair/remove of `Banada-<id>` as tasks; get Prism. Repair leaves changed settings alone (`minecraft::is_normal_change`, `leaving`) unless the player resets them, and names mods that aren't the pack's.
   - `servers.rs`: asks the packs' servers for their status every minute (`mccp_core::mcping`).
+  - `playing.rs`: is a pack being played: a Java whose command line names `<instance>/natives` (looked for every 10 s, only while Discord shows it).
   - `prism.rs`: is Prism running, launch (`-l <folder> [-s <server>]`), run its installer.
 - `services/` (`pc.rs` gathers the `PcInfo`, `health.rs` its slower half from Windows: updates, event log, WMI, temperatures; each part on its own thread with one time limit. The processor's temperature needs an administrator driver, so it is left out):
   - `tasks.rs`: id, progress, cancel, exactly one `Ended`.
@@ -75,7 +76,8 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   - `friends.rs`: `Friends`: sends the buddy's card once a minute while the window is open and keeps the lineup; no card goes out when usage is off.
   - `content.rs`: `ContentChecks` (startup, every 15 min, Check now; keeps the catalog's message and owner).
   - `help/`: a "Request help" session. `mod.rs`: the worker (check the site, get RustDesk, start it, post `/help`, watch until either side ends it) and `State`. `rustdesk.rs`: runs RustDesk from outside: edits its settings files (`%APPDATA%\RustDesk\config`; the friend's own values are saved in `<data>\remote-help\` and put back at the end, or when Banada next starts after a crash), runs `--server` in a job object that dies with Banada, and reads its log to know when the owner is connected. The password is new for each session and never logged.
-  - `processes.rs`: is a program running. `pc.rs`: reads this PC's `PcInfo` from Windows.
+  - `discord.rs`: Rich Presence: tells the Discord app on this PC (its named pipe) what the profile shows. `APPLICATION` is the owner's Discord application "Banada" (public id); `PICTURE` is fetched by Discord from this public repo. What to show: `shell::discord_activity` (the game being played, from `Feature::playing`; else "In the app"; nothing from the tray). `App::buddy_for_discord` adds the buddy in the corner: its picture comes from `assets/buddies/` (made by the ignored test `write_buddy_pictures` in `ui/src/buddy.rs`; run it again after changing how buddies look, and push before releasing). Off with `hide_from_discord`.
+  - `processes.rs`: is a program running; `list` reads command lines and start times. `pc.rs`: reads this PC's `PcInfo` from Windows.
   - `report.rs`: outcome lines after install/update/remove/download (`POST /event`, only with the usage id on) and "Send to <owner>" (`POST /report`).
   - `mod.rs`: `server()` (live; saves verified lists in `<data>\saved\`) and `server_for_lists()` (falls back to the saved lists when offline). Installs always use `server()`.
 

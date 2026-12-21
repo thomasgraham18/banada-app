@@ -92,6 +92,11 @@ pub struct Settings {
     pub quit_on_close: bool,
     /// The one-time "Banada is still in the tray" pop-up was shown.
     pub tray_hint_shown: bool,
+    /// The player's Discord profile says nothing about Banada (stored this
+    /// way round so a missing field means "show").
+    pub hide_from_discord: bool,
+    /// They were told once that it does, and where to turn it off.
+    pub discord_hint_shown: bool,
     pub buddy: BuddySave,
     /// Fields from a newer version, kept as they are.
     #[serde(flatten)]
@@ -161,6 +166,8 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         skip_usage_id: take(&mut fields, "skip_usage_id"),
         quit_on_close: take(&mut fields, "quit_on_close"),
         tray_hint_shown: take(&mut fields, "tray_hint_shown"),
+        hide_from_discord: take(&mut fields, "hide_from_discord"),
+        discord_hint_shown: take(&mut fields, "discord_hint_shown"),
         buddy: fields.remove("buddy").map(lenient_buddy).unwrap_or_default(),
         other: fields,
     }
@@ -330,7 +337,7 @@ mod tests {
     #[test]
     fn the_install_id_and_its_switch_survive_a_round_trip() {
         let tmp = TempDir::new("usage-id");
-        let s = Settings { install_id: "0123456789abcdef0123456789abcdef".into(), skip_usage_id: true, ..Settings::default() };
+        let s = Settings { install_id: "0123456789abcdef0123456789abcdef".into(), skip_usage_id: true, hide_from_discord: true, ..Settings::default() };
         save(&tmp.0, &s).unwrap();
         assert_eq!(load(&tmp.0), Loaded::Ok(s));
     }

@@ -17,6 +17,7 @@
 //! Installs, repairs, removals and getting Prism each run as a task
 //! (`Tasks::spawn`); the list loads on a plain background thread.
 
+mod playing;
 mod prism;
 mod servers;
 
@@ -45,9 +46,10 @@ use banada_ui::{self as kit, human_size, plural, space, text_strong, Tone};
 use eframe::egui::{self, RichText};
 
 use crate::{
-    features::{is_newer, mods::worker::Changes, Card, ContentUpdate, Cx, Feature, GameServer, GuideStep, Playable},
+    features::{is_newer, mods::worker::Changes, Card, ContentUpdate, Cx, Feature, GameServer, GuideStep, Playable, Playing},
     services::tasks::{Ended, Reporter, TaskId, TaskState},
 };
+use playing::Games;
 use servers::Servers;
 
 const ID: &str = "minecraft";
@@ -195,6 +197,8 @@ pub struct Minecraft {
     play_after: Option<String>,
     /// Whether the packs' servers are up.
     servers: Servers,
+    /// Whether a pack is being played.
+    games: Games,
 }
 
 impl Minecraft {
@@ -216,6 +220,7 @@ impl Minecraft {
             message: None,
             play_after: None,
             servers: Servers::default(),
+            games: Games::default(),
         };
         me.load(cx, false);
         me
@@ -1176,6 +1181,17 @@ impl Feature for Minecraft {
         }
     }
 
+    fn playing(&self) -> Option<Playing> {
+        let List::Loaded(packs) = &self.list else { return None };
+        packs.iter().find_map(|pack| {
+            Some(Playing {
+                since: self.games.since(&pack.folder())?,
+                name: pack.entry.name.clone(),
+                detail: pack.info.as_ref().map_or_else(|_| "Minecraft".into(), |i| format!("Minecraft {}", i.minecraft_version)),
+            })
+        })
+    }
+
     fn guide(&self) -> Option<Vec<GuideStep>> {
         let List::Loaded(packs) = &self.list else { return None };
         if packs.is_empty() || packs.iter().any(|p| matches!(p.installed, Installed::Yes { .. })) {
@@ -1208,6 +1224,11 @@ impl Feature for Minecraft {
         if let List::Loaded(packs) = &self.list {
             let wanted = packs.iter().filter_map(server_of);
             self.servers.poll(wanted, cx.egui);
+        }
+        if cx.settings.get().hide_from_discord {
+            self.games.rest();
+        } else {
+            self.games.poll(cx.egui);
         }
         if let Some(checking) = &self.checking {
             let result = match checking.rx.try_recv() {
