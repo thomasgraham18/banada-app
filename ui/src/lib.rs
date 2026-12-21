@@ -15,6 +15,7 @@ pub mod paint;
 pub mod portrait;
 pub mod sprite;
 pub mod tokens;
+pub mod wheel;
 pub mod widgets;
 pub mod window;
 

@@ -1,26 +1,27 @@
 //! The player's buddy: who it is, how it feels (from what the app already
 //! knows), its place beside the igloo on Home and in the sidebar, its menu,
 //! and its hats. The first meeting is in `hatch`, how it grows in `growth`,
-//! its own page in `page`, what it says in `lines`, the mini-game in
+//! its own page in `page`, its names in `names`, what it says in `lines`, the mini-game in
 //! `super::snow_run`.
 
 mod growth;
 mod hatch;
 pub mod lineup;
 mod lines;
+mod names;
 pub mod page;
 
 use std::time::{Duration, Instant};
 
 use banada_core::{
-    buddy::{pick_key, Buddy, Card, CardPost, Feat, Friend, Glow, Species, Stage, Temper, NAME_CHARS},
-    identity::clean_name,
+    buddy::{pick_key, Buddy, Card, CardPost, Feat, Friend, Glow, Species, Stage, Temper},
 };
 use banada_ui::{
     self as kit,
     buddy::{self as art, Dressed, Hat},
     space, text, text_strong,
     sprite::Pose,
+    wheel::Wheel,
 };
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, Pos2, Rect, Response, RichText, Sense, Stroke, Vec2};
 
@@ -186,8 +187,8 @@ pub struct BuddyUi {
     broke: bool,
     /// Its idle words, while its menu is open.
     chatting: bool,
-    /// The name being typed in its menu.
-    rename: Option<String>,
+    /// The names to pick another from, while the player does.
+    rename: Option<Wheel>,
     /// When the running work began.
     working_since: Option<Instant>,
     /// When Play was last pressed.
@@ -354,7 +355,7 @@ impl BuddyUi {
     }
 
     /// Does Windows want things to move? (Settings, Accessibility, Animation effects.)
-    fn moves(&mut self) -> bool {
+    pub fn moves(&mut self) -> bool {
         if self.motion.1.is_none_or(|at| at.elapsed() > Duration::from_secs(5)) {
             self.motion = (crate::services::animations_on(), Some(Instant::now()));
         }
@@ -556,7 +557,31 @@ impl BuddyUi {
         response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(hint).clicked().then_some(Nav::Go(Page::Buddy))
     }
 
-    /// Clicking the buddy on Home: rename, hats, its page, Snow Run.
+    /// The footer of the folded sidebar: only the buddy, the rest is its tip.
+    pub fn small_footer(&mut self, ui: &mut egui::Ui, settings: &SettingsStore, open: bool) -> Option<Nav> {
+        let dressed = of(settings.get());
+        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::click());
+        let painter = ui.painter();
+        if response.hovered() || open {
+            painter.rect_filled(rect, 0, kit::accent().gamma_multiply(0.07));
+        }
+        let asleep = self.mood == Mood::UpToDate;
+        let pose = Pose { alpha: if asleep { 0.6 } else { 1.0 }, ..Pose::default() };
+        // A little left of the middle: what it holds is on its right.
+        let foot = rect.center_bottom() - vec2(8.0, 2.0);
+        art::paint_buddy(painter, &dressed, foot, 44.0, pose, 0.0);
+        paint_prop(painter, self.mood, self.visitor.as_ref(), foot - vec2(0.0, 6.0), 44.0, 0.45, asleep);
+        let save = &settings.get().buddy;
+        let mut words = format!("{} · {} · day {}", save.name, self.mood.word().to_lowercase(), save.days.max(1));
+        if let Some((points, at)) = self.gained.filter(|(_, at)| at.elapsed() < GAIN_SHOWS) {
+            ui.ctx().request_repaint_after(GAIN_SHOWS.saturating_sub(at.elapsed()));
+            words = format!("{} grew +{points}", save.name);
+            painter.text(rect.left_top() + vec2(2.0, 2.0), Align2::LEFT_TOP, format!("+{points}"), kit::mono(10.0), kit::MINT);
+        }
+        kit::beside(response, &words).clicked().then_some(Nav::Go(Page::Buddy))
+    }
+
+    /// Clicking the buddy on Home: its name, hats, its page, Snow Run.
     fn menu(&mut self, response: &Response, settings: &mut SettingsStore) -> Option<Nav> {
         let mut nav = None;
         let shown = egui::Popup::from_toggle_button_response(response)
@@ -575,14 +600,9 @@ impl BuddyUi {
                 );
                 ui.add_space(space::S);
 
-                kit::mono_label(ui, "Rename", 11.0, kit::accent(), 0.2);
-                let typed = self.rename.get_or_insert_with(|| save.name.clone());
-                let field = ui.add(egui::TextEdit::singleline(typed).desired_width(f32::INFINITY).char_limit(NAME_CHARS));
-                if field.changed() {
-                    if let Some(name) = clean_name(typed) {
-                        settings.update(|s| s.buddy.style(|b| b.name = name));
-                    }
-                }
+                kit::mono_label(ui, "Name", 11.0, kit::accent(), 0.2);
+                // Low, so the hats stay in sight.
+                self.name_picker(ui, settings, 3);
                 ui.add_space(space::S);
 
                 kit::mono_label(ui, "Hats", 11.0, kit::accent(), 0.2);
@@ -625,7 +645,8 @@ impl BuddyUi {
 
     /// Debug builds: `BANADA_BUDDY_PREVIEW="update elder fox toque"` shows a
     /// mood, stage, species, hat or `aurora` without waiting for it, and
-    /// `door`, `cracked` or `out` a step of the first meeting. It changes
+    /// `door`, `cracked` or `out` a step of the first meeting, `names` the
+    /// wheel on its page. It changes
     /// the settings of the copy it runs in.
     #[cfg(debug_assertions)]
     pub fn preview_from_env(&mut self, settings: &mut SettingsStore) {
@@ -636,6 +657,7 @@ impl BuddyUi {
         for word in words.split_whitespace() {
             match word {
                 "menu" => self.preview_menu = true,
+                "names" => self.rename = Some(names::wheel(&save.name)),
                 "asleep" => self.preview = Some(Mood::UpToDate),
                 "update" => self.preview = Some(Mood::Update(2)),
                 "installing" => self.preview = Some(Mood::Installing(Some(0.43))),

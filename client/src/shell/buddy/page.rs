@@ -12,7 +12,7 @@ const ON_LINE: f32 = 96.0;
 const GAP: f32 = 16.0;
 
 impl BuddyUi {
-    /// The page was left: a half-typed name is forgotten.
+    /// The page was left: a name not yet chosen is forgotten.
     pub fn left_page(&mut self) {
         self.rename = None;
     }
@@ -118,13 +118,7 @@ impl BuddyUi {
                 ui.add_space(space::M);
                 kit::section_label(ui, "Name");
                 ui.add_space(space::XS);
-                let typed = self.rename.get_or_insert_with(|| save.name.clone());
-                let field = ui.add(egui::TextEdit::singleline(typed).desired_width(220.0).char_limit(NAME_CHARS));
-                if field.changed() {
-                    if let Some(name) = clean_name(typed) {
-                        settings.update(|s| s.buddy.style(|b| b.name = name));
-                    }
-                }
+                self.name_picker(ui, settings, 5);
                 ui.add_space(space::L);
                 kit::section_label(ui, "So far");
                 ui.add_space(space::S);

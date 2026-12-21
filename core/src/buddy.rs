@@ -162,7 +162,7 @@ impl Buddy {
     /// A name to start from in the "Name your buddy" field.
     pub fn suggested_name(install_id: &str) -> &'static str {
         const NAMES: [&str; 24] = [
-            "Biscuit", "Pixel", "Moose", "Bolt", "Pebble", "Waffle", "Mochi", "Noodle", "Pickle", "Toast", "Nugget",
+            "Biscuit", "Pixel", "Moose", "Bolt", "Pebble", "Waffles", "Mochi", "Noodle", "Pickle", "Toast", "Nugget",
             "Comet", "Sprout", "Button", "Marble", "Tofu", "Radish", "Pepper", "Crumpet", "Fidget", "Olive", "Dumpling",
             "Ziggy", "Maple",
         ];
