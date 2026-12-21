@@ -389,7 +389,7 @@ pub fn paint_note(painter: &Painter, at: Pos2, tall: f32, pair: bool, color: Col
     let rect = Rect::from_center_size(at, vec2(w, 32.0) * tall / 32.0);
     let c = hex(color);
     sprite::paint(painter, &format!("note{pair}{c}"), [0.0, 0.0, w, 32.0], 13.0, rect, pose, |f| {
-        let width = 1.6 * f.unit;
+        let width = 1.8 * f.unit;
         f.glow(4.0, color, &format!(r##"<g fill="{GROUND_HEX}" stroke="{c}" stroke-width="{width:.2}" stroke-linecap="round" stroke-linejoin="round">{lines}</g>"##))
     });
 }

@@ -147,7 +147,7 @@ pub fn act(time: f64, d: &Dressed, size: f32) -> Act {
 pub fn paint_notes(painter: &Painter, d: &Dressed, ground: Pos2, size: f32, time: Option<f64>) {
     let color = art::glow_color(d.buddy.glow);
     let at = |x: f32, up: f32| pos2(ground.x + x * size, ground.y - up * size);
-    let tall = (size * 0.2).clamp(11.0, 22.0);
+    let tall = (size * 0.26).clamp(14.0, 28.0);
     let Some(time) = time else {
         art::paint_note(painter, at(0.58, 0.92), tall, false, color, Pose { alpha: 0.9, ..Pose::default() });
         art::paint_note(painter, at(-0.60, 0.78), tall, true, color, Pose { alpha: 0.7, ..Pose::default() });
@@ -160,7 +160,7 @@ pub fn paint_notes(painter: &Painter, d: &Dressed, ground: Pos2, size: f32, time
         let (n, t) = (along as u64 + i as u64, along.fract() as f32);
         let side = if n.is_multiple_of(2) { 1.0 } else { -1.0 };
         let out = 0.48 + 0.07 * (n * 7 % 3) as f32 + 0.05 * (t * 2.0 * PI).sin();
-        let pose = Pose { alpha: (t * PI).sin().max(0.0).powf(0.7), angle: 0.22 * (t * 3.0 * PI).sin(), ..Pose::default() };
+        let pose = Pose { alpha: (t * PI).sin().max(0.0).powf(0.5), angle: 0.22 * (t * 3.0 * PI).sin(), ..Pose::default() };
         art::paint_note(painter, at(side * out, 0.6 + 0.5 * t), tall, n.is_multiple_of(3), color, pose);
     }
 }
