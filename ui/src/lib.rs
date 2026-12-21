@@ -28,6 +28,7 @@ use eframe::egui::{self, style::ScrollStyle, Color32, Shadow, Stroke, Vec2};
 /// Install the fonts and the dark style. Call once at startup.
 pub fn setup(ctx: &egui::Context) {
     fonts::install(ctx);
+    let look = look();
     ctx.all_styles_mut(|style| {
         use egui::TextStyle::*;
         style.text_styles = [
@@ -54,19 +55,19 @@ pub fn setup(ctx: &egui::Context) {
 
         let v = &mut style.visuals;
         v.dark_mode = true;
-        v.panel_fill = BG;
-        v.window_fill = SURFACE;
-        v.extreme_bg_color = FIELD_BG;
-        v.faint_bg_color = SURFACE;
-        v.code_bg_color = FIELD_BG;
+        v.panel_fill = look.ground;
+        v.window_fill = look.surface;
+        v.extreme_bg_color = look.field;
+        v.faint_bg_color = look.surface;
+        v.code_bg_color = look.field;
         v.override_text_color = Some(TEXT);
-        v.hyperlink_color = CYAN;
-        v.selection.bg_fill = CYAN.gamma_multiply(0.25);
-        v.selection.stroke = Stroke::new(1.0, CYAN);
-        v.text_cursor.stroke = Stroke::new(2.0, CYAN);
+        v.hyperlink_color = look.accent;
+        v.selection.bg_fill = look.accent.gamma_multiply(0.25);
+        v.selection.stroke = Stroke::new(1.0, look.accent);
+        v.text_cursor.stroke = Stroke::new(2.0, look.accent);
         // Menus and pop-ups: an outline, and a dark shadow only to lift
         // them off the page (no coloured glow).
-        v.window_stroke = Stroke::new(1.0, CYAN.gamma_multiply(0.45));
+        v.window_stroke = Stroke::new(1.0, look.accent.gamma_multiply(0.45));
         v.window_shadow = Shadow {
             offset: [0, 8],
             blur: 24,
@@ -82,23 +83,23 @@ pub fn setup(ctx: &egui::Context) {
         // egui's own widgets (text fields, check boxes, drop-downs): cyan
         // outlines on the ground. `bg_fill` is also the scroll bar's handle
         // and the inside of check boxes and radio buttons.
-        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
-        v.widgets.noninteractive.bg_fill = TRACK;
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, look.line);
+        v.widgets.noninteractive.bg_fill = look.track;
         v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT_BODY);
-        v.widgets.inactive.bg_stroke = Stroke::new(1.0, CYAN.gamma_multiply(0.40));
-        v.widgets.inactive.bg_fill = TRACK;
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0, look.accent.gamma_multiply(0.40));
+        v.widgets.inactive.bg_fill = look.track;
         v.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
         v.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT);
-        v.widgets.hovered.bg_fill = CYAN.gamma_multiply(0.45);
-        v.widgets.hovered.weak_bg_fill = SURFACE_HOVER;
-        v.widgets.hovered.bg_stroke = Stroke::new(1.0, CYAN);
+        v.widgets.hovered.bg_fill = look.accent.gamma_multiply(0.45);
+        v.widgets.hovered.weak_bg_fill = look.hover;
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0, look.accent);
         v.widgets.hovered.fg_stroke = Stroke::new(1.5, TEXT);
-        v.widgets.active.bg_fill = CYAN;
-        v.widgets.active.weak_bg_fill = SELECTED_BG;
-        v.widgets.active.bg_stroke = Stroke::new(1.0, CYAN);
+        v.widgets.active.bg_fill = look.accent;
+        v.widgets.active.weak_bg_fill = look.selected;
+        v.widgets.active.bg_stroke = Stroke::new(1.0, look.accent);
         v.widgets.active.fg_stroke = Stroke::new(1.5, ON_ACCENT);
-        v.widgets.open.weak_bg_fill = SELECTED_BG;
-        v.widgets.open.bg_stroke = Stroke::new(1.0, CYAN);
+        v.widgets.open.weak_bg_fill = look.selected;
+        v.widgets.open.bg_stroke = Stroke::new(1.0, look.accent);
         for w in [
             &mut v.widgets.noninteractive,
             &mut v.widgets.inactive,

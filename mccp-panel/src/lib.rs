@@ -505,7 +505,7 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
     let mut todo: Option<Do> = None;
 
     egui::CentralPanel::default()
-        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 32, right: 32, top: 28, bottom: 16 }))
+        .frame(egui::Frame::new().fill(look().ground).inner_margin(Margin { left: 32, right: 32, top: 28, bottom: 16 }))
         .show(ui, |ui| {
             ui.set_max_width(ui.available_width().min(900.0));
             let pressed = kit::page_header_with(ui, header.kicker, header.title, header.subtitle, |ui| {
@@ -605,11 +605,11 @@ fn tabs(ui: &mut egui::Ui, current: &mut Tab, extra: Option<&str>) {
                 _ => tab.label(),
             };
             let chosen = *current == tab;
-            let color = if chosen { kit::CYAN } else { MUTED };
+            let color = if chosen { accent() } else { MUTED };
             let response = kit::mono_label(ui, label, 12.0, color, 0.2).interact(Sense::click());
             if chosen {
                 let r = response.rect;
-                ui.painter().hline(r.x_range(), r.bottom() + 4.0, egui::Stroke::new(1.5, kit::CYAN));
+                ui.painter().hline(r.x_range(), r.bottom() + 4.0, egui::Stroke::new(1.5, accent()));
             }
             if response.hovered() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -721,7 +721,7 @@ fn overview(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> Optio
                         ui.add(egui::Label::new(RichText::new(line).font(mono(12.0)).color(TEXT)).wrap());
                     }
                     ui.add_space(4.0);
-                    if link(ui, "Open the crash report", ACCENT, true) {
+                    if link(ui, "Open the crash report", accent(), true) {
                         todo = Some(Do::OpenFile(path.clone()));
                     }
                 }
@@ -757,7 +757,7 @@ fn overview(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> Optio
                 );
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    if link(ui, "Read the EULA", ACCENT, true) {
+                    if link(ui, "Read the EULA", accent(), true) {
                         ui.ctx().open_url(egui::OpenUrl::new_tab(EULA_URL));
                     }
                     ui.add_space(12.0);

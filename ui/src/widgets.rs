@@ -32,7 +32,7 @@ impl Tone {
     pub fn color(self) -> Color32 {
         match self {
             Tone::Neutral => MUTED,
-            Tone::Accent => CYAN,
+            Tone::Accent => accent(),
             Tone::Ok => MINT,
             Tone::Warn => AMBER,
             Tone::Error => ERROR,
@@ -75,7 +75,7 @@ pub fn mono_label(ui: &mut Ui, text: &str, size: f32, color: Color32, spacing: f
 /// square corners.
 pub fn card_frame() -> Frame {
     Frame::new()
-        .stroke(Stroke::new(1.0, LINE))
+        .stroke(Stroke::new(1.0, look().line))
         .corner_radius(radius::CARD)
         .inner_margin(Margin::same(space::L as i8))
 }
@@ -104,14 +104,14 @@ pub fn clickable_card(ui: &mut Ui, size: Vec2, add_contents: impl FnOnce(&mut Ui
     let t = ui.ctx().animate_bool_with_time(response.id, response.contains_pointer(), FADE * 1.5);
     let painter = ui.painter();
     if t > 0.0 {
-        painter.rect_filled(rect, 0, CYAN.gamma_multiply(0.03 * t));
+        painter.rect_filled(rect, 0, accent().gamma_multiply(0.03 * t));
     }
-    paint::neon_rect(painter, rect, 1.0, LINE.lerp_to_gamma(CYAN.gamma_multiply(0.8), t), 0.6 * t);
+    paint::neon_rect(painter, rect, 1.0, look().line.lerp_to_gamma(accent().gamma_multiply(0.8), t), 0.6 * t);
     if response.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
     if response.has_focus() {
-        painter.rect_stroke(rect.expand(3.0), 0, Stroke::new(1.0, CYAN), StrokeKind::Outside);
+        painter.rect_stroke(rect.expand(3.0), 0, Stroke::new(1.0, accent()), StrokeKind::Outside);
     }
     let inner = rect.shrink(space::L);
     // A child Ui that takes no space of its own: the card already
@@ -127,8 +127,8 @@ pub fn clickable_card(ui: &mut Ui, size: Vec2, add_contents: impl FnOnce(&mut Ui
 pub fn icon_tile(ui: &mut Ui, icon: Icon, lit: f32) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
     let painter = ui.painter();
-    paint::neon_rect(painter, rect, 1.0, CYAN.gamma_multiply(0.35 + 0.5 * lit), lit);
-    paint::icon(painter, Rect::from_center_size(rect.center(), Vec2::splat(22.0)), icon, CYAN);
+    paint::neon_rect(painter, rect, 1.0, accent().gamma_multiply(0.35 + 0.5 * lit), lit);
+    paint::icon(painter, Rect::from_center_size(rect.center(), Vec2::splat(22.0)), icon, accent());
     response
 }
 
@@ -148,8 +148,8 @@ fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind) -> bool {
     let enabled = enabled && ui.is_enabled();
     let (font, spacing, height, pad, min_width, color, line) = match kind {
         ButtonKind::Primary => (mono_bold(14.0), 0.25, 42.0, 24.0, 120.0, CORAL, 1.5),
-        ButtonKind::Secondary => (mono_bold(13.0), 0.15, 38.0, 18.0, 0.0, CYAN, 1.0),
-        ButtonKind::Small => (mono_bold(12.0), 0.12, 30.0, 12.0, 0.0, CYAN, 1.0),
+        ButtonKind::Secondary => (mono_bold(13.0), 0.15, 38.0, 18.0, 0.0, accent(), 1.0),
+        ButtonKind::Small => (mono_bold(12.0), 0.12, 30.0, 12.0, 0.0, accent(), 1.0),
     };
     let color = if enabled { color } else { MUTED.gamma_multiply(0.7) };
     let job = spaced_job(&label.to_uppercase(), font, color, spacing);
@@ -173,10 +173,10 @@ fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind) -> bool {
             let line_color = if kind == ButtonKind::Primary { color } else { color.gamma_multiply(0.55 + 0.45 * hover) };
             paint::neon_rect(painter, rect, line, line_color, resting + (1.0 - resting) * hover);
         } else {
-            painter.rect_stroke(rect, 0, Stroke::new(1.0, LINE), StrokeKind::Inside);
+            painter.rect_stroke(rect, 0, Stroke::new(1.0, look().line), StrokeKind::Inside);
         }
         if response.has_focus() {
-            painter.rect_stroke(rect.expand(3.0), 0, Stroke::new(1.0, ACCENT_HOVER), StrokeKind::Outside);
+            painter.rect_stroke(rect.expand(3.0), 0, Stroke::new(1.0, look().accent_hover), StrokeKind::Outside);
         }
         let pos = egui::pos2(rect.center().x - text_width / 2.0, rect.center().y - galley.size().y / 2.0);
         if enabled && kind == ButtonKind::Primary {
@@ -324,13 +324,13 @@ fn bar(ui: &mut Ui, fraction: f32, width: f32, live: bool) -> Response {
     let (outer, response) = ui.allocate_exact_size(vec2(width, height + 8.0), Sense::hover());
     let rect = Rect::from_center_size(outer.center(), vec2(width, height));
     let painter = ui.painter();
-    painter.rect_filled(rect, 0, TRACK);
+    painter.rect_filled(rect, 0, look().track);
     let fraction = fraction.clamp(0.0, 1.0);
     if fraction > 0.0 {
         let filled = rect.width() * fraction;
         let y = rect.center().y;
         let points = vec![egui::pos2(rect.left(), y), egui::pos2(rect.left() + filled, y)];
-        paint::neon_line(painter, points, height, CYAN);
+        paint::neon_line(painter, points, height, accent());
         if live && fraction < 1.0 {
             // A light 40 points wide that runs along the lit part every 1.6 s.
             let time = ui.input(|i| i.time) as f32;
@@ -350,8 +350,8 @@ fn bar(ui: &mut Ui, fraction: f32, width: f32, live: bool) -> Response {
 pub fn progress_line(ui: &mut Ui, label: &str, count: &str, fraction: f32, width: f32, live: bool) -> Response {
     let (row, _) = ui.allocate_exact_size(vec2(width, 16.0), Sense::hover());
     let painter = ui.painter();
-    painter.text(row.left_center(), Align2::LEFT_CENTER, label.to_uppercase(), mono(12.0), CYAN);
-    painter.text(row.right_center(), Align2::RIGHT_CENTER, count, mono(12.0), CYAN);
+    painter.text(row.left_center(), Align2::LEFT_CENTER, label.to_uppercase(), mono(12.0), accent());
+    painter.text(row.right_center(), Align2::RIGHT_CENTER, count, mono(12.0), accent());
     bar(ui, fraction, width, live)
 }
 
@@ -377,7 +377,7 @@ pub fn script_title(ui: &mut Ui, title: &str, size: f32) -> Response {
 
 /// The small mono label over a page title ("WHAT CHANGED"), in cyan.
 pub fn eyebrow(ui: &mut Ui, label: &str) -> Response {
-    mono_label(ui, label, 12.0, CYAN, 0.25)
+    mono_label(ui, label, 12.0, accent(), 0.25)
 }
 
 /// A page title in the neon script.
@@ -423,7 +423,7 @@ pub fn page_header_with<A>(
 /// A small label above a group of things ("RECENT ACTIVITY"): mono
 /// capitals in cyan.
 pub fn section_label(ui: &mut Ui, label: &str) {
-    mono_label(ui, label, 12.0, CYAN, 0.2);
+    mono_label(ui, label, 12.0, accent(), 0.2);
 }
 
 /// A row with words on the left and actions (buttons, links) on the right.
@@ -473,7 +473,7 @@ pub fn page_scroll<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> R
 /// (between list rows).
 pub fn divider(ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-    ui.painter().hline(rect.x_range(), rect.center().y, Stroke::new(1.0, LINE_SOFT));
+    ui.painter().hline(rect.x_range(), rect.center().y, Stroke::new(1.0, look().line_soft));
 }
 
 /// A dashed box with a coral mono label over a line of body text (the
@@ -503,7 +503,7 @@ pub fn on_air_sign(ui: &mut Ui, on: bool) -> Response {
     let shift = galley.job.sections[0].format.extra_letter_spacing;
     let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x - shift + 36.0, 44.0), Sense::hover());
     let painter = ui.painter();
-    paint::neon_rect(painter, rect, if on { 2.0 } else { 1.0 }, if on { color } else { LINE }, if on { 1.0 } else { 0.0 });
+    paint::neon_rect(painter, rect, if on { 2.0 } else { 1.0 }, if on { color } else { look().line }, if on { 1.0 } else { 0.0 });
     let pos = rect.center() - galley.size() / 2.0 + vec2(shift / 2.0, 0.0);
     if on {
         paint::glow_galley(painter, pos, &galley, CORAL_GLOW);
@@ -533,15 +533,15 @@ pub fn nav_entry(ui: &mut Ui, number: Option<usize>, label: &str, selected: bool
     let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered(), FADE);
     let chosen = ui.ctx().animate_bool_with_time(response.id.with("selected"), selected, FADE * 1.5);
     let painter = ui.painter();
-    let color = MUTED.lerp_to_gamma(TEXT, hover * (1.0 - chosen)).lerp_to_gamma(CYAN, chosen);
+    let color = MUTED.lerp_to_gamma(TEXT, hover * (1.0 - chosen)).lerp_to_gamma(accent(), chosen);
     // The divider under every entry; the chosen one's is cyan and glows.
     let y = rect.bottom() - 0.5;
     let line = vec![egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)];
     if chosen > 0.0 {
-        painter.hline(rect.x_range(), y, Stroke::new(1.0, LINE));
-        paint::neon_line(painter, line, 1.0, CYAN.gamma_multiply(chosen));
+        painter.hline(rect.x_range(), y, Stroke::new(1.0, look().line));
+        paint::neon_line(painter, line, 1.0, accent().gamma_multiply(chosen));
     } else {
-        painter.hline(rect.x_range(), y, Stroke::new(1.0, LINE));
+        painter.hline(rect.x_range(), y, Stroke::new(1.0, look().line));
     }
     let text = match number {
         Some(n) => format!("{n:02}  {label}"),
@@ -551,16 +551,16 @@ pub fn nav_entry(ui: &mut Ui, number: Option<usize>, label: &str, selected: bool
     let text_pos = egui::pos2(rect.left(), rect.center().y - galley.size().y / 2.0);
     let text_right = text_pos.x + galley.size().x;
     if chosen > 0.0 {
-        paint::glow_galley(painter, text_pos, &galley, CYAN.gamma_multiply(0.6 * chosen));
+        paint::glow_galley(painter, text_pos, &galley, accent().gamma_multiply(0.6 * chosen));
     }
     painter.galley(text_pos, galley, color);
     if dot {
         let c = egui::pos2(text_right + 10.0, rect.center().y);
-        painter.circle_filled(c, 6.0, CYAN.gamma_multiply(0.15));
-        painter.circle_filled(c, 3.0, CYAN);
+        painter.circle_filled(c, 6.0, accent().gamma_multiply(0.15));
+        painter.circle_filled(c, 3.0, accent());
     }
     if response.has_focus() {
-        painter.rect_stroke(rect.expand(2.0), 0, Stroke::new(1.0, CYAN), StrokeKind::Outside);
+        painter.rect_stroke(rect.expand(2.0), 0, Stroke::new(1.0, accent()), StrokeKind::Outside);
     }
     if response.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);

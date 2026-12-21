@@ -406,7 +406,7 @@ fn friend_card(
         // What the app said happened: the real answer to "did it install?".
         if !f.outcomes.is_empty() {
             ui.add_space(6.0);
-            kit::mono_label(ui, "Did", 11.0, kit::CYAN, 0.2);
+            kit::mono_label(ui, "Did", 11.0, ACCENT, 0.2);
             for (t, pack, o) in f.outcomes.iter().take(6) {
                 let color = if o.ok { GREEN } else { RED };
                 ui.label(RichText::new(format!("{} · {}", usage::outcome_line(pack, o), usage::format_ago(*t, now))).color(color));
