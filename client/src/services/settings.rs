@@ -42,6 +42,22 @@ mod editor_tests {
     use banada_core::buddy::{Species, Stage};
 
     #[test]
+    fn starborn_is_saved_with_its_scene_and_the_testing_switch_clears_it() {
+        let mut save = BuddySave { name: "Pixel".into(), night: Some(5), night_played: true, ..BuddySave::default() };
+        let back = lenient_buddy(serde_json::to_value(&save).unwrap());
+        assert_eq!((back.night, back.night_played), (Some(5), true));
+        let plain = serde_json::to_string(&BuddySave::default()).unwrap();
+        assert!(!plain.contains("night"), "{plain}");
+        // What another PC sends never takes it away.
+        save.take(&Keep { name: "Pixel".into(), ..Keep::default() });
+        assert_eq!((save.night, save.night_played), (Some(5), true));
+        save.edit(&Edit { night: Some(false), ..Edit::default() }, 100);
+        assert_eq!((save.night, save.night_played), (None, false));
+        save.edit(&Edit { night: Some(true), ..Edit::default() }, 200);
+        assert!(save.night.is_some() && !save.night_played);
+    }
+
+    #[test]
     fn the_owners_edit_goes_in_and_goes_with_the_account() {
         let mut save = BuddySave { name: "Pixel".into(), hats: vec![Hat::Toque], wearing: Some(Hat::Toque), styled: 900, ..BuddySave::default() };
         let buddy = Buddy { species: Species::Bear, ..Buddy::of("x") };
@@ -53,6 +69,7 @@ mod editor_tests {
             hats: Some(vec!["goggles".into(), "no_such_hat".into()]),
             wearing: Some("goggles".into()),
             purse: None,
+            night: None,
         };
         save.edit(&edit, 500);
         assert_eq!((save.name.as_str(), save.made.buddy, save.made.stage), ("Comet", Some(buddy), Some(Stage::Elder)));
@@ -140,6 +157,12 @@ pub struct BuddySave {
     /// The one reroll, once used.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reroll: Option<Reroll>,
+    /// Starborn since then: the site said so once, and it stays.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub night: Option<u64>,
+    /// The scene for it on Home has played.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub night_played: bool,
 }
 
 /// How the player and the buddy met. The answers and traits are never sent
@@ -185,6 +208,12 @@ impl BuddySave {
             self.wearing = edit.wearing.as_ref().and_then(|w| self.hats.iter().copied().find(|h| h.word() == w));
             self.hats_set = at.max(self.hats_set + 1);
             self.styled = at.max(self.styled + 1);
+        }
+        // The owner's testing switch. Off forgets the scene, to try it again.
+        match edit.night {
+            Some(true) => self.night = self.night.or(Some(at)),
+            Some(false) => (self.night, self.night_played) = (None, false),
+            None => {}
         }
     }
 
@@ -471,6 +500,8 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
         read::<Vec<serde_json::Value>>(v).into_iter().filter_map(|h| serde_json::from_value(h).ok()).collect()
     }
     BuddySave {
+        night: read(take("night")),
+        night_played: read(take("night_played")),
         name: read(take("name")),
         days: read(take("days")),
         last_day: read(take("last_day")),

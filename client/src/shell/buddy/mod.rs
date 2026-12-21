@@ -78,6 +78,12 @@ const NEW_WORDS: Duration = Duration::from_secs(40);
 /// Its little hops when it is petted.
 const PETTED: Duration = Duration::from_millis(900);
 
+/// The scene when it turns Starborn, and the gap after which it was left.
+const REVEAL: Duration = Duration::from_secs(6);
+const REVEAL_GAP: Duration = Duration::from_secs(1);
+/// What it says when the scene ends.
+const REVEAL_LINES: [&str; 3] = ["Oh. Look up. That's me now.", "We did that. All of us.", "I think the sky kept a copy of me."];
+
 /// How long the sidebar shows what it just gained.
 const GAIN_SHOWS: Duration = Duration::from_secs(6);
 
@@ -212,6 +218,7 @@ pub fn of(settings: &Settings) -> Dressed {
         hat,
         // The hat may have been put on at another PC.
         wear: save.wear.filter(|item| !hat.is_some_and(|h| art::same_spot(h, *item))),
+        night: save.night.is_some(),
     }
 }
 
@@ -271,6 +278,9 @@ pub fn card(settings: &Settings) -> Option<Card> {
         extra: save.extra,
         feats: save.feats.iter().map(|f| f.word().to_owned()).collect(),
         grown: save.made.stage,
+        // Only so the player's own place in the lineup shows it: the site
+        // ignores what an app says here.
+        night: save.night,
     })
 }
 
@@ -341,6 +351,9 @@ pub struct BuddyUi {
     gained: Option<(u32, Instant)>,
     /// It was fed since Banada started: glad, and wide awake.
     happy: bool,
+    /// The scene for a new Starborn, while it plays: when it began and when
+    /// it was last drawn.
+    reveal: Option<(Instant, Instant)>,
     /// Treats in its jar: which tricks it knows.
     jar: u32,
     /// Its page shows the ice around newly unlocked stages break: which
@@ -392,6 +405,7 @@ impl Default for BuddyUi {
             sitting: Default::default(),
             gained: None,
             happy: false,
+            reveal: None,
             jar: 0,
             thaw: None,
             show_updates: false,
@@ -712,7 +726,7 @@ impl BuddyUi {
     /// Dozing: nothing to do, nothing to say, no treat to be glad about, and
     /// nothing keeps it up.
     fn asleep(&self) -> bool {
-        self.mood == Mood::UpToDate && self.up.is_none() && !self.happy && !self.jams() && !self.chatting && !self.voice.speaking()
+        self.mood == Mood::UpToDate && self.up.is_none() && !self.happy && !self.jams() && !self.chatting && !self.voice.speaking() && self.reveal.is_none()
     }
 
     /// Its small talk on Home right now, if any. `focused`: the player looks
@@ -787,7 +801,12 @@ impl BuddyUi {
         #[cfg(debug_assertions)]
         let focused = focused || self.preview_talk;
         let guest = igloo.guests.first().filter(|_| !settings.get().skip_visits).cloned();
-        let small_talk = self.small_talk(ui.ctx(), focused, settings, owner, guest.as_ref());
+        let reveal = self.reveal_at(settings, focused, moves);
+        // Quiet while the scene plays.
+        let small_talk = match reveal {
+            Some(_) => None,
+            None => self.small_talk(ui.ctx(), focused, settings, owner, guest.as_ref()),
+        };
         let mut act = Act::default();
         if moves && focused {
             act = self.act(time, &dressed, size);
@@ -819,7 +838,12 @@ impl BuddyUi {
             scale: act.scale,
         };
         let foot = standing(&dressed, pos2(x, ground - act.lift), size);
-        art::paint_stage(ui.painter(), &dressed, foot, 92.0, pose, aura_time(ui, &dressed, moves));
+        if let Some(t) = reveal {
+            art::paint_reveal(ui.painter(), &dressed, foot, 92.0, pose, aura_time(ui, &dressed, moves), t);
+            ui.ctx().request_repaint();
+        } else {
+            art::paint_stage(ui.painter(), &dressed, foot, 92.0, pose, aura_time(ui, &dressed, moves));
+        }
         // A parcel stays on the ground while its owner dances.
         let prop_x = if self.jams() { home_x } else { x };
         paint_prop(ui.painter(), self.mood, self.visitor.as_ref(), pos2(prop_x, ground), size, 1.0, asleep);
@@ -862,6 +886,8 @@ impl BuddyUi {
         if let Some(words) = small_talk {
             tagged = true;
             speech_tag(ui, tag, tip, &words, None, false);
+        } else if reveal.is_some() {
+            tagged = true;
         } else if self.up == Some(Up::Missing) && !matches!(self.mood, Mood::Installing(_) | Mood::Broke) {
             tagged = true;
             if speech_tag(ui, tag, tip, lines::MISSING, Some("Help it look"), true) {
@@ -893,6 +919,34 @@ impl BuddyUi {
             art::paint_snooze(ui.painter(), place);
         }
         nav
+    }
+
+    /// The moment it turns Starborn, once: how far the scene on Home is (0 to
+    /// 1), or `None` when there is nothing to play. It waits to be looked at;
+    /// left halfway, it starts over. Without animations there is only the
+    /// line.
+    fn reveal_at(&mut self, settings: &mut SettingsStore, focused: bool, moves: bool) -> Option<f32> {
+        let save = &settings.get().buddy;
+        if save.night.is_none() || save.night_played {
+            self.reveal = None;
+            return None;
+        }
+        let now = Instant::now();
+        let going = self.reveal.filter(|(_, seen)| now.duration_since(*seen) < REVEAL_GAP);
+        if going.is_none() && !focused {
+            return None;
+        }
+        let began = going.map_or(now, |(began, _)| began);
+        let t = now.duration_since(began).as_secs_f32() / REVEAL.as_secs_f32();
+        if moves && t < 1.0 {
+            self.reveal = Some((began, now));
+            return Some(t);
+        }
+        self.reveal = None;
+        let line = REVEAL_LINES[self.voice.dice.roll(REVEAL_LINES.len())];
+        self.voice.say(line.to_owned(), now);
+        settings.update(|s| s.buddy.night_played = true);
+        None
     }
 
     /// Where it is in its little act right now. Between tricks nothing
@@ -1057,7 +1111,11 @@ impl BuddyUi {
                 let save = settings.get().buddy.clone();
                 let b = dressed.buddy;
                 // "Penguin · nosy · grown", not "grown penguin" after "Penguin".
-                let age = if dressed.stage < Stage::Grown { dressed.stage.name(b.species) } else { dressed.stage.label() };
+                let age = match dressed.stage {
+                    _ if dressed.night => "starborn",
+                    s if s < Stage::Grown => s.name(b.species),
+                    s => s.label(),
+                };
                 ui.label(RichText::new(&save.name).font(text_strong(17.0)).color(kit::WARM_WHITE));
                 ui.label(
                     RichText::new(format!("{} · {} · {}", b.species.label(), b.temper.label().to_lowercase(), age.to_lowercase()))
@@ -1245,6 +1303,7 @@ impl BuddyUi {
             hats: hat.map(|h| vec![h.word().to_owned()]),
             wearing: hat.map(|h| h.word().to_owned()),
             purse: None,
+            night: None,
         };
         settings.update(|s| {
             s.buddy.edit(&edit, now);
@@ -1460,6 +1519,29 @@ mod tests {
         assert_eq!(mood(false, &facts(2, None, true)), Mood::Update(2));
         assert_eq!(mood(true, &facts(2, None, true)), Mood::Broke);
         assert_eq!(mood(true, &facts(2, Some(Some(0.5)), true)), Mood::Installing(Some(0.5)));
+    }
+
+    #[test]
+    fn the_scene_plays_once_and_only_while_looked_at() {
+        let mut settings = store();
+        let mut ui = BuddyUi::default();
+        assert_eq!(ui.reveal_at(&mut settings, true, true), None);
+        settings.update(|s| s.buddy.night = Some(5));
+        // Not looked at: it waits.
+        assert_eq!(ui.reveal_at(&mut settings, false, true), None);
+        assert!(!settings.get().buddy.night_played && !ui.voice.speaking());
+        let t = ui.reveal_at(&mut settings, true, true).unwrap();
+        assert!(t < 0.1 && !settings.get().buddy.night_played);
+        let began = Instant::now().checked_sub(REVEAL).unwrap();
+        ui.reveal = Some((began, Instant::now()));
+        assert_eq!(ui.reveal_at(&mut settings, true, true), None);
+        assert!(settings.get().buddy.night_played && ui.voice.speaking());
+        assert_eq!(ui.reveal_at(&mut settings, true, true), None, "once");
+        // Without animations: only the line.
+        let mut ui = BuddyUi::default();
+        settings.update(|s| s.buddy.night_played = false);
+        assert_eq!(ui.reveal_at(&mut settings, true, false), None);
+        assert!(settings.get().buddy.night_played && ui.voice.speaking());
     }
 
     #[test]

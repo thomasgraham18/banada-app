@@ -323,6 +323,10 @@ pub struct Card {
     /// one it can find among the owner's own edits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grown: Option<Stage>,
+    /// Starborn since then (seconds since 1970). Only the site sets it; a
+    /// posted one is ignored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub night: Option<u64>,
 }
 
 /// The day buddies came to Banada (2026-12-20, a day early for time zones),
@@ -509,6 +513,9 @@ pub struct Edit {
     /// The igloo's contents from now on (exact numbers, not more or less).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub purse: Option<Purse>,
+    /// Starborn on or off, for testing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub night: Option<bool>,
 }
 
 impl Edit {
@@ -832,6 +839,7 @@ mod tests {
             extra,
             feats: ["regular", "furniture", "handy", "handy", "made_up"].map(String::from).to_vec(),
             grown: None,
+            night: None,
         };
         let after = |days: u64| FIRST_DAY + days * 86_400;
         let forged = card(9999, u32::MAX).honest(after(10));
@@ -856,7 +864,7 @@ mod tests {
     #[test]
     fn a_card_carries_its_aura_and_survives_one_it_cannot_read() {
         let buddy = Buddy { aura: Some(Aura::of("x")), ..Buddy::of("x") };
-        let card = Card { name: "Pixel".into(), buddy, days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None };
+        let card = Card { name: "Pixel".into(), buddy, days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
         let mut sent = serde_json::to_value(&card).unwrap();
         assert_eq!(serde_json::from_value::<Card>(sent.clone()).unwrap(), card);
         sent["aura"]["tilt"] = 120.into();
@@ -887,7 +895,7 @@ mod tests {
 
     #[test]
     fn a_lineup_skips_friends_it_cannot_read() {
-        let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![], grown: None };
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![], grown: None, night: None };
         let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, status: None, pc: None, news: None };
         let mut yeti = serde_json::to_value(&friend).unwrap();
         yeti["species"] = "yeti".into();

@@ -472,6 +472,12 @@ impl App {
             let wait = self.friends.poll(&buddy::key(settings), CardPost::default(), move || repaint.request_repaint());
             ctx.request_repaint_after(wait);
         }
+        // Before the gifts: the owner's testing switch can turn it off again.
+        if let Some(since) = self.friends.night() {
+            if self.settings.get().buddy.night.is_none() {
+                self.settings.update(|s| s.buddy.night = Some(since));
+            }
+        }
         let gifts = self.friends.gifts();
         if !gifts.is_empty() {
             let owner = self.owner();
