@@ -63,6 +63,7 @@ MINOR for features or breaking changes and PATCH for fixes).
 - Banada, Banada Admin and Banada Panel: screen readers can now read the buttons, links and other controls.
 
 ### Fixed
+- **Banada Panel:** the Players tab follows who is online again on Minecraft 26.4, which words its messages differently.
 - Banada Admin: in a low window, the version at the bottom of the side bar no longer sits on top of "Health".
 - Banada Admin: in a small window, the Mods page fits: its buttons and links no longer run off the right edge or
   over each other.

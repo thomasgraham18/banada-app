@@ -20,10 +20,17 @@ pub enum PlayerEvent {
 /// The message part of a server log line: after the last `]: ` of the
 /// `[time] [thread/LEVEL] [logger]: ` prefix.
 fn message(line: &str) -> &str {
-    match line.rfind("]: ") {
+    let message = match line.rfind("]: ") {
         Some(i) => &line[i + 3..],
         None => line,
-    }
+    };
+    system(message)
+}
+
+/// Minecraft 26.4 puts this before the server's own announcements and
+/// command answers. A player's chat starts with `<name>`, so it can't.
+pub(crate) fn system(message: &str) -> &str {
+    message.strip_prefix("System chat: ").unwrap_or(message)
 }
 
 /// A Minecraft account name: 1 to 16 letters, digits or underscores.
@@ -157,6 +164,12 @@ mod tests {
         // Chat can't fake a join: "<Bob> Steve joined the game" isn't a name.
         assert_eq!(parse_event("[12:00:03] [Server thread/INFO]: <Bob> Steve joined the game"), None);
         assert_eq!(parse_event("[12:00:03] [Server thread/INFO]: Done (3.2s)!"), None);
+        // As Minecraft 26.4 writes them.
+        assert_eq!(parse_event("[12:00:04] [Server thread/INFO]: System chat: Steve joined the game"), Some(PlayerEvent::Joined("Steve".into())));
+        assert_eq!(
+            parse_event("[12:00:04] [Server thread/INFO]: System chat: There are 1 of a max of 20 players online: Steve"),
+            Some(PlayerEvent::List(vec!["Steve".into()]))
+        );
 
         let mut online = Online::default();
         online.apply(PlayerEvent::Joined("Steve".into()));
