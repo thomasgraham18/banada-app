@@ -13,6 +13,10 @@ MINOR for features or breaking changes and PATCH for fixes).
   small surprise: a few shells, a sardine or just footprints. The buddy page has a guestbook, and having 5
   different friends over, or visiting 5, earns a new hat (the Wardrobe achievement now counts four hats). Your own
   buddy never leaves home; "Let buddies visit" in Settings turns visits off. Needs the new site server.
+
+## [0.21.0] - 2026-12-21
+
+### Added
 - One reroll per person, ever: on their buddy's page a player can see one other free animal
   and keep either one. The other is free for somebody else again.
 - Banada Admin, Buddies: "Edit buddy", a testing tool that changes anything about a friend's
