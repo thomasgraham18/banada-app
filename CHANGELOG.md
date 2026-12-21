@@ -7,6 +7,11 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Changed
+- Home: your friends now stand right under the bear, as its village, before the Wrapped parcel and the greeting. In a
+  low window the bear and the village are drawn smaller, and the parcel and greeting take one row each, so Play (or the
+  cards) is in sight without scrolling.
+
 ### Fixed
 - Home with a friend around: a friend who just came in stands beside your buddy instead of behind it, the speech tag
   points at your buddy's head, and the friends' row is centred, with each buddy beside its little igloo and its name

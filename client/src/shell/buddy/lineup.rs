@@ -31,13 +31,16 @@ const PLACE: f32 = 128.0;
 const PAIR: f32 = 192.0;
 /// How far under its usual line the words sit, so an aura's rings on the
 /// ground end above them.
-const UNDER: f32 = 15.0;
+const UNDER: f32 = 10.0;
 /// A little igloo, for a friend who is here.
 const IGLOO: egui::Vec2 = egui::Vec2::new(84.0, 44.0);
 /// How high an aura reaches over the ground.
 const TALL: f32 = 122.0;
-/// Under the violet line's top: the two lines of words.
-const WORDS: f32 = 58.0 + UNDER;
+/// On Home the row keeps less than that over its ground, to stand close under
+/// the bear: only the tips of an aura reach higher.
+const HEAD_ROOM: f32 = 90.0;
+/// Under the ground line: the two lines of words.
+const WORDS: f32 = 40.0 + UNDER;
 /// Room for one more: what someone's PC is busy with.
 const STATUS: f32 = 22.0;
 /// Room for two more lines: a friend's pack news.
@@ -172,7 +175,9 @@ struct Place<'a> {
 
 /// Nothing at all until there is someone besides the player. Returns the key
 /// of the friend the player sends their buddy to.
-pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: bool, now: u64, outing: &Outing) -> Option<String> {
+/// `short`: the window is low, so the village is drawn smaller.
+#[allow(clippy::too_many_arguments)]
+pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: bool, now: u64, outing: &Outing, short: bool) -> Option<String> {
     if others.is_empty() {
         return None;
     }
@@ -191,27 +196,58 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: boo
     let id = egui::Id::unique("friend-card");
     let mut open: Option<String> = ui.data(|d| d.get_temp(id));
     let mut send = None;
-    kit::section_label(ui, &inside(others.len()));
-    ui.add_space(space::S);
+    // How large the figures are, and the room over their ground.
+    let size = if short { 0.75 } else { 1.0 };
+    let head = if short { 68.0 } else { HEAD_ROOM };
+    let under = if short { 4.0 } else { UNDER };
     let widths: Vec<f32> = places.iter().map(|p| spots(!p.key.is_empty(), p.here).0).collect();
-    for (n, row) in rows(&widths, ui.available_width()).into_iter().enumerate() {
+    let rows = rows(&widths, ui.available_width());
+    // The count sits in the empty corner over the first row, or on a line of
+    // its own when that row reaches that far.
+    let count = inside(others.len());
+    let job = kit::spaced_job(&count.to_uppercase(), kit::mono(12.0), kit::accent(), 0.2);
+    let words_wide = ui.painter().layout_job(job).size().x;
+    let beside = rows.first().and_then(|row| row.first()).is_some_and(|&(_, x)| x > words_wide + space::M);
+    if !beside {
+        kit::section_label(ui, &count);
+        ui.add_space(space::S);
+    }
+    // Every row stands on ground as long as the widest row, so that a second
+    // one doesn't float on a stub.
+    let wide = rows
+        .iter()
+        .filter_map(|row| row.first().zip(row.last()).map(|(&(_, from), &(last, x))| x + widths[last] - from))
+        .fold(0.0, f32::max);
+    for (n, row) in rows.into_iter().enumerate() {
         if n > 0 {
             ui.add_space(space::M);
         }
-        let mut words = if row.iter().any(|&(i, _)| places[i].status.is_some()) { WORDS + STATUS } else { WORDS };
+        let mut words = WORDS - UNDER + under;
+        if row.iter().any(|&(i, _)| places[i].status.is_some()) {
+            words += STATUS;
+        }
         if row.iter().any(|&(i, _)| places[i].news.is_some()) {
             words += NEWS;
         }
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), TALL + words), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), head + words), Sense::hover());
+        if beside && n == 0 {
+            let galley = ui.painter().layout_job(kit::spaced_job(&count.to_uppercase(), kit::mono(12.0), kit::accent(), 0.2));
+            ui.painter().galley(rect.left_top() + vec2(0.0, space::S), galley, kit::accent());
+        }
+        // The ground the village stands on, as long as the village is wide.
+        {
+            let half = wide.min(rect.width()) / 2.0;
+            let (from, to) = (rect.center().x - half, rect.center().x + half);
+            let y = rect.top() + head + 1.0;
+            kit::paint::neon_line(ui.painter(), vec![pos2(from, y), pos2(to, y)], 3.0, kit::VIOLET);
+        }
         for (i, x) in row {
             let place = &places[i];
             let slot = Rect::from_min_size(pos2(rect.left() + x, rect.top()), vec2(widths[i], rect.height()));
-            if one(ui, slot, place, moves) {
+            if one(ui, slot, place, moves, (head, under), size) {
                 open = Some(place.key.to_owned());
             }
         }
-        let y = rect.bottom() - 1.5;
-        kit::paint::neon_line(ui.painter(), vec![pos2(rect.left(), y), pos2(rect.right(), y)], 3.0, kit::VIOLET);
     }
     let shown = open.as_deref().and_then(|key| places.iter().find(|p| p.key == key));
     let keep = shown.is_some_and(|place| {
@@ -230,35 +266,38 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: boo
     send
 }
 
-/// One buddy outside. True when it was clicked.
-fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool) -> bool {
+/// One buddy outside, its ground `head` under the top of its place, its words
+/// `under` their usual line and itself `size` times as large as on the board. True when it was clicked.
+fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under): (f32, f32), size: f32) -> bool {
     let dressed = Dressed::from_card(place.card);
     // The aura of somebody who isn't here keeps still.
     let time = super::aura_time(ui, &dressed, moves && place.here);
     let painter = ui.painter();
     let alpha = if place.here { 1.0 } else { 0.45 };
     let (_, stands, igloo) = spots(!place.key.is_empty(), place.here);
-    let foot = pos2(rect.left() + stands, rect.top() + TALL);
+    let foot = pos2(rect.left() + stands, rect.top() + head);
     if let Some(x) = igloo {
-        let house = Rect::from_min_size(pos2(rect.left() + x - IGLOO.x / 2.0, foot.y - IGLOO.y), IGLOO);
+        let house = IGLOO * size;
+        let house = Rect::from_min_size(pos2(rect.left() + x - house.x / 2.0, foot.y - house.y), house);
         art::paint_little_igloo(painter, house, art::glow_color(dressed.buddy.glow));
     }
-    art::paint_stage(painter, &dressed, super::standing(&dressed, foot, SIZE * dressed.relative_size()), SIZE, Pose { alpha, ..Pose::default() }, time);
+    let stand = super::standing(&dressed, foot, SIZE * size * dressed.relative_size());
+    art::paint_stage(painter, &dressed, stand, SIZE * size, Pose { alpha, ..Pose::default() }, time);
     let color = if place.here { kit::WARM_WHITE } else { kit::MUTED };
-    painter.text(foot + vec2(0.0, 13.0 + UNDER), Align2::CENTER_CENTER, &place.card.name, text_strong(14.0), color);
+    painter.text(foot + vec2(0.0, 13.0 + under), Align2::CENTER_CENTER, &place.card.name, text_strong(14.0), color);
     let color = if place.here { kit::MINT } else { kit::MUTED };
     let who: String = place.owner.chars().take(12).collect();
     let galley = painter.layout_job(kit::spaced_job(&who.to_uppercase(), kit::mono(10.0), color, 0.14));
-    painter.galley(pos2(foot.x - galley.size().x / 2.0, foot.y + 24.0 + UNDER), galley, color);
+    painter.galley(pos2(foot.x - galley.size().x / 2.0, foot.y + 24.0 + under), galley, color);
     if let Some(doing) = place.status {
-        painter.text(foot + vec2(0.0, 46.0 + UNDER), Align2::CENTER_CENTER, doing.label(), kit::text(12.0), kit::MUTED);
+        painter.text(foot + vec2(0.0, 46.0 + under), Align2::CENTER_CENTER, doing.label(), kit::text(12.0), kit::MUTED);
     }
     if let Some(news) = place.news {
         let mut job = egui::text::LayoutJob::simple(news.words(), kit::text(11.0), kit::accent(), PLACE - 8.0);
         job.wrap.max_rows = 2;
         job.halign = Align::Center;
         let top = if place.status.is_some() { 56.0 } else { 38.0 };
-        painter.galley(foot + vec2(0.0, top + UNDER), painter.layout_job(job), kit::accent());
+        painter.galley(foot + vec2(0.0, top + under), painter.layout_job(job), kit::accent());
     }
 
     let response = ui.interact(rect.shrink(4.0), ui.scope_id().with(("friend", rect.left() as i32, rect.top() as i32)), Sense::click());

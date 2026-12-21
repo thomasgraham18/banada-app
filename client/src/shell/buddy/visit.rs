@@ -108,11 +108,11 @@ impl Pair {
 
 /// Draw the visitor beside the buddy at home. `ground`: the line they stand
 /// on, at the scene's left edge; `x`: how far along it the visitor stands;
-/// `jams`: there is music.
+/// `jams`: there is music; `k`: how large the scene is drawn.
 #[allow(clippy::too_many_arguments)]
-pub fn paint(ui: &mut egui::Ui, guest: &Guest, host: &Dressed, mood: Mood, ground: egui::Pos2, x: f32, moves: bool, jams: bool) {
+pub fn paint(ui: &mut egui::Ui, guest: &Guest, host: &Dressed, mood: Mood, ground: egui::Pos2, x: f32, moves: bool, jams: bool, k: f32) {
     let dressed = Dressed::from_card(&guest.card);
-    let size = SIZE * dressed.relative_size();
+    let size = SIZE * dressed.relative_size() * k;
     // It looks at the one at home (which paces its line while installing).
     let faces_left = !matches!(mood, Mood::Installing(_) | Mood::FriendIn);
     let x = ground.x + x;
@@ -133,8 +133,8 @@ pub fn paint(ui: &mut egui::Ui, guest: &Guest, host: &Dressed, mood: Mood, groun
         angle: act.angle,
         scale: act.scale,
     };
-    let foot = standing(&dressed, pos2(x + act.x, ground.y - act.lift), size);
-    art::paint_stage(ui.painter(), &dressed, foot, SIZE, pose, aura_time(ui, &dressed, moves));
+    let foot = standing(&dressed, pos2(x + act.x * k, ground.y - act.lift * k), size);
+    art::paint_stage(ui.painter(), &dressed, foot, SIZE * k, pose, aura_time(ui, &dressed, moves));
     if jams {
         jam::paint_notes(ui.painter(), &dressed, pos2(x, ground.y), size, moves.then_some(time));
     }
