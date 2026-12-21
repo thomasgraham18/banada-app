@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use crate::{
     features::{self, Cx, Feature},
-    games::economy::fished,
+    games::{economy::fished, gift},
     services::{
         account::{self, Account},
         deeds::{Deed, Tool},
@@ -329,8 +329,25 @@ impl App {
         if !self.hidden && buddy::has_buddy(self.settings.get()) {
             let settings = self.settings.get();
             let repaint = ctx.clone();
-            let wait = self.friends.poll(&buddy::key(settings), buddy::post(settings), move || repaint.request_repaint());
+            let mut post = buddy::post(settings);
+            if post.card.is_some() {
+                // For the owner's Buddies page only (`games::gift`).
+                post.purse = Some(gift::purse(self.games.igloo.get()));
+            }
+            let wait = self.friends.poll(&buddy::key(settings), post, move || repaint.request_repaint());
             ctx.request_repaint_after(wait);
+        }
+        let gifts = self.friends.gifts();
+        if !gifts.is_empty() {
+            let owner = self.owner();
+            for gift in &gifts {
+                let given = self.games.igloo.update(|i| gift::apply(i, gift));
+                // Taking away is done quietly.
+                if let Some(words) = given.filter(|w| !w.is_empty()) {
+                    self.notes.push(Level::Success, format!("A gift from {owner}"), format!("{words}, for your igloo."));
+                }
+            }
+            self.friends.got(gifts.into_iter().map(|g| g.id));
         }
         match self.friends.mine() {
             Some(Mine::Known(me)) => self.settings.update(|s| account::know(s, *me)),

@@ -265,6 +265,103 @@ pub struct CardPost {
     /// What this PC knows about the account's buddy, while signed in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keep: Option<crate::account::Keep>,
+    /// What is in this PC's igloo, for the owner's Buddies page in Banada
+    /// Admin. Only sent with a card, and never passed on to friends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purse: Option<Purse>,
+    /// The owner's gifts (`Gift::id`) this app has put in its igloo, so the
+    /// site stops sending them. At most `MAX_GOT`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub got: Vec<String>,
+}
+
+/// What a friend's igloo holds: shells, treats and the Snow Market things
+/// they own (by their file word, e.g. `bow_tie`). For the owner's eyes only.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Purse {
+    pub shells: u32,
+    pub sardines: u32,
+    pub salmon: u32,
+    pub jellies: u32,
+    /// Treats fed so far (the treat jar).
+    pub jar: u32,
+    pub owned: Vec<String>,
+}
+
+impl Purse {
+    /// Within reason, so a made-up post can't stretch the owner's page.
+    pub fn tidy(mut self) -> Purse {
+        self.owned.retain(|w| is_word(w));
+        self.owned.truncate(MAX_ITEMS);
+        self
+    }
+}
+
+/// The most gift ids an app sends back at once.
+pub const MAX_GOT: usize = 20;
+/// The most things in one gift, and in a purse's list.
+pub const MAX_ITEMS: usize = 40;
+/// The most of anything one gift can give or take.
+pub const MAX_GIFT: i64 = 1_000_000;
+
+/// A Snow Market thing's file word: lowercase letters and `_`.
+pub fn is_word(w: &str) -> bool {
+    !w.is_empty() && w.len() <= 24 && w.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+}
+
+/// Something the owner gives a friend's igloo from Banada Admin, or takes
+/// from it (negative numbers, `take`). The site hands it to the friend's app
+/// with the lineup until the app says it `got` it; the app keeps the ids it
+/// applied, so each gift counts once. Taking never goes below nothing.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Gift {
+    pub id: String,
+    pub shells: i64,
+    pub sardines: i64,
+    pub salmon: i64,
+    pub jellies: i64,
+    /// Snow Market things to add, and to take away, by file word.
+    pub give: Vec<String>,
+    pub take: Vec<String>,
+    /// When the owner sent it (seconds since 1970).
+    pub made: u64,
+}
+
+impl Gift {
+    /// A gift as it may travel, or `None` for one that makes no sense.
+    pub fn cleaned(mut self) -> Option<Gift> {
+        let id_ok = !self.id.is_empty() && self.id.len() <= 40 && self.id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        if !id_ok {
+            return None;
+        }
+        for n in [&mut self.shells, &mut self.sardines, &mut self.salmon, &mut self.jellies] {
+            *n = (*n).clamp(-MAX_GIFT, MAX_GIFT);
+        }
+        for list in [&mut self.give, &mut self.take] {
+            list.retain(|w| is_word(w));
+            list.sort();
+            list.dedup();
+            list.truncate(MAX_ITEMS);
+        }
+        Some(self)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        [self.shells, self.sardines, self.salmon, self.jellies].iter().all(|n| *n == 0) && self.give.is_empty() && self.take.is_empty()
+    }
+}
+
+/// The owner's gifts in the site's answer to `POST /buddies`.
+pub fn parse_gifts(bytes: &[u8]) -> Vec<Gift> {
+    #[derive(Deserialize)]
+    struct Answer {
+        #[serde(default)]
+        gifts: Vec<serde_json::Value>,
+    }
+    let Ok(answer) = serde_json::from_slice::<Answer>(bytes) else { return Vec::new() };
+    answer.gifts.into_iter().filter_map(|g| serde_json::from_value::<Gift>(g).ok()?.cleaned()).collect()
 }
 
 /// One buddy in the lineup, as the site sends it to approved friends.

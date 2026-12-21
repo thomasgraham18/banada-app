@@ -536,7 +536,7 @@ fn the_buddy_lineup_is_for_approved_apps() {
     let server = start_server(opts, quiet()).unwrap();
     let base = format!("http://{}", server.local_addr());
     let card = Card { name: "Pixel".into(), buddy: Buddy::of(&sam), days: 1, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![] };
-    let post = serde_json::to_value(CardPost { card: Some(card.clone()), keep: None }).unwrap();
+    let post = serde_json::to_value(CardPost { card: Some(card.clone()), keep: None, ..CardPost::default() }).unwrap();
     let as_friend = |id: &str, usage: bool| {
         let id = ClientId { install_id: id.into(), usage, version: "0.14.0".into() };
         Server::new(&base).unwrap().identified(&id).unwrap().post_for_answer("/buddies", &post)
@@ -1119,7 +1119,7 @@ fn signing_in_with_discord() {
     };
     let post = |id: &str, name: &str| {
         let card = Card { name: name.into(), buddy: Buddy::of(id), days: 1, hat: None, best: 5, extra: 0, feats: vec![] };
-        serde_json::to_value(CardPost { card: Some(card), keep: None }).unwrap()
+        serde_json::to_value(CardPost { card: Some(card), keep: None, ..CardPost::default() }).unwrap()
     };
     let buddies = |id: &str, name: &str, token: Option<&str>| site(id, token).post_answer("/buddies", &post(id, name)).unwrap();
 

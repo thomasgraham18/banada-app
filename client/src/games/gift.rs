@@ -1,0 +1,105 @@
+//! The owner's gifts from Banada Admin's Buddies page: shells, treats and
+//! Snow Market things given or taken away. They come with the friends'
+//! lineup (`services::friends`); each is put in once, by its id, and taking
+//! never goes below nothing.
+
+use banada_core::buddy::{Gift, Purse};
+use banada_ui::Item;
+
+use super::save::IglooSave;
+
+/// Gift ids remembered as put in.
+const REMEMBERED: usize = 200;
+
+/// What the owner sees of this igloo.
+pub fn purse(save: &IglooSave) -> Purse {
+    let owned = save.owned.iter().filter_map(|i| word(*i)).collect();
+    Purse { shells: save.shells, sardines: save.sardines, salmon: save.salmon, jellies: save.jellies, jar: save.jar, owned }
+}
+
+fn word(item: Item) -> Option<String> {
+    match serde_json::to_value(item).ok()? {
+        serde_json::Value::String(w) => Some(w),
+        _ => None,
+    }
+}
+
+fn item(word: &str) -> Option<Item> {
+    serde_json::from_value(serde_json::Value::String(word.to_owned())).ok()
+}
+
+fn add(n: &mut u32, by: i64) {
+    let now = (i64::from(*n) + by).clamp(0, i64::from(u32::MAX));
+    *n = u32::try_from(now).unwrap_or(0);
+}
+
+/// Put `gift` in, unless it already was. Returns what it gave, in words, for
+/// the player's note ("" when it only took something away); `None` when it
+/// was already in.
+pub fn apply(save: &mut IglooSave, gift: &Gift) -> Option<String> {
+    if save.gifts.contains(&gift.id) {
+        return None;
+    }
+    save.gifts.push(gift.id.clone());
+    let over = save.gifts.len().saturating_sub(REMEMBERED);
+    save.gifts.drain(..over);
+    add(&mut save.shells, gift.shells);
+    add(&mut save.sardines, gift.sardines);
+    add(&mut save.salmon, gift.salmon);
+    add(&mut save.jellies, gift.jellies);
+    let mut given: Vec<String> = Vec::new();
+    let mut count = |n: i64, one: &str, many: &str| {
+        if n > 0 {
+            given.push(if n == 1 { format!("1 {one}") } else { format!("{n} {many}") });
+        }
+    };
+    count(gift.shells, "shell", "shells");
+    count(gift.sardines, "sardine", "sardines");
+    count(gift.salmon, "salmon", "salmon");
+    count(gift.jellies, "aurora jelly", "aurora jellies");
+    for thing in gift.give.iter().filter_map(|w| item(w)) {
+        if !save.owned.contains(&thing) {
+            save.owned.push(thing);
+            given.push(thing.label().to_lowercase());
+        }
+    }
+    for thing in gift.take.iter().filter_map(|w| item(w)) {
+        save.owned.retain(|i| *i != thing);
+        save.out.retain(|i| *i != thing);
+        if thing == Item::FloeColours {
+            save.floe = None;
+        }
+    }
+    Some(given.join(", "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_gift_counts_once_and_taking_stops_at_nothing() {
+        let mut save = IglooSave { shells: 30, sardines: 1, owned: vec![Item::BowTie, Item::FloeColours], out: vec![Item::BowTie], ..IglooSave::default() };
+        save.floe = Some(banada_core::buddy::Glow::Mint);
+        let gift = Gift {
+            id: "g1".into(),
+            shells: 50,
+            sardines: -5,
+            jellies: 1,
+            give: vec!["sled".into(), "bow_tie".into(), "no_such_thing".into()],
+            take: vec!["floe_colours".into()],
+            ..Gift::default()
+        };
+        assert_eq!(apply(&mut save, &gift).as_deref(), Some("50 shells, 1 aurora jelly, little sled"));
+        assert_eq!((save.shells, save.sardines, save.jellies), (80, 0, 1));
+        assert_eq!(save.owned, [Item::BowTie, Item::Sled]);
+        assert_eq!(save.floe, None);
+        assert_eq!(apply(&mut save, &gift), None, "only once");
+        assert_eq!(save.shells, 80);
+        let take = Gift { id: "g2".into(), shells: -1000, take: vec!["bow_tie".into()], ..Gift::default() };
+        assert_eq!(apply(&mut save, &take).as_deref(), Some(""));
+        assert_eq!(save.shells, 0);
+        assert!(save.out.is_empty() && save.owned == [Item::Sled]);
+        assert_eq!(purse(&save).owned, ["sled"]);
+    }
+}

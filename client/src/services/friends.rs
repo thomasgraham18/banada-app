@@ -6,6 +6,10 @@
 //! A player who is signed in also gets `me`: their account, and their buddy as
 //! all their PCs together know it.
 //!
+//! The answer may also bring the owner's gifts (`games::gift`): the shell
+//! puts them in and says so with `got`, and the next post tells the site,
+//! which then stops sending them.
+//!
 //! With usage turned off in Settings no card goes out, and the player isn't
 //! in anyone's lineup. The site is often off: a failure is only logged.
 
@@ -20,7 +24,7 @@ use std::{
 
 use banada_core::{
     account::{parse_me, Me},
-    buddy::{parse_lineup, CardPost, Friend},
+    buddy::{parse_gifts, parse_lineup, CardPost, Friend, Gift, MAX_GOT},
 };
 
 use super::{account, log};
@@ -41,6 +45,7 @@ const GAP: Duration = Duration::from_secs(3 * 60);
 struct Answer {
     friends: Vec<Friend>,
     me: Option<Me>,
+    gifts: Vec<Gift>,
     /// Signed in, but not let in yet.
     waiting: bool,
     /// Which session it was for (`account::is_current`).
@@ -67,6 +72,10 @@ pub struct Friends {
     list: Vec<Friend>,
     came: Option<(Friend, Instant)>,
     mine: Option<Mine>,
+    /// The owner's gifts from the last answer, for the shell.
+    gifts: Vec<Gift>,
+    /// Gift ids put in, for the next post.
+    got: Vec<String>,
 }
 
 impl Default for Friends {
@@ -79,7 +88,7 @@ impl Default for Friends {
             match status {
                 200 => {
                     let friends = parse_lineup(&answer).ok_or_else(|| "the answer isn't a lineup".to_owned())?;
-                    Ok(Answer { friends, me: parse_me(&answer), waiting: false, turn })
+                    Ok(Answer { friends, me: parse_me(&answer), gifts: parse_gifts(&answer), waiting: false, turn })
                 }
                 403 => Ok(Answer { waiting: true, turn, ..Answer::default() }),
                 _ => Err(format!("the site answered {status}")),
@@ -103,6 +112,22 @@ impl Friends {
             list: Vec::new(),
             came: None,
             mine: None,
+            gifts: Vec::new(),
+            got: Vec::new(),
+        }
+    }
+
+    /// The owner's gifts that just came. Put them in, then call `got`.
+    pub fn gifts(&mut self) -> Vec<Gift> {
+        std::mem::take(&mut self.gifts)
+    }
+
+    /// These gifts are in the igloo (or were already): tell the site.
+    pub fn got(&mut self, ids: impl IntoIterator<Item = String>) {
+        for id in ids {
+            if !self.got.contains(&id) && self.got.len() < MAX_GOT {
+                self.got.push(id);
+            }
         }
     }
 
@@ -128,11 +153,12 @@ impl Friends {
 
     /// Every frame while the window is open. `me` is the player's
     /// key in the lineup. Returns how long until there is something to do.
-    pub fn poll(&mut self, me: &str, post: CardPost, repaint: impl Fn() + std::marker::Send + 'static) -> Duration {
+    pub fn poll(&mut self, me: &str, mut post: CardPost, repaint: impl Fn() + std::marker::Send + 'static) -> Duration {
         while let Ok(answer) = self.rx.try_recv() {
             self.asking = false;
             self.take(me, answer);
         }
+        post.got = self.got.clone();
         let wait = if self.failed {
             AFTER_FAILURE
         } else if post != self.sent {
@@ -168,6 +194,11 @@ impl Friends {
                     self.mine = current.then(|| Mine::Known(Box::new(me)));
                 } else if answer.waiting && current {
                     self.mine = Some(Mine::Waiting);
+                }
+                if !answer.waiting {
+                    // The site has read the `got` that went with this post.
+                    self.got.retain(|id| !self.sent.got.contains(id));
+                    self.gifts = answer.gifts;
                 }
                 if answer.waiting {
                     // Nobody to show, and no hurry to ask again.
@@ -286,6 +317,6 @@ mod tests {
         assert!(friends.poll("Me", CardPost::default(), done.clone()) > Duration::from_secs(50));
         assert_eq!(friends.others().len(), 1);
         // A new hat doesn't wait the whole minute.
-        assert!(friends.poll("Me", CardPost { card: Some(friend("Me", true).card), keep: None }, done) <= AFTER_CHANGE);
+        assert!(friends.poll("Me", CardPost { card: Some(friend("Me", true).card), keep: None, ..CardPost::default() }, done) <= AFTER_CHANGE);
     }
 }
