@@ -31,7 +31,7 @@ use banada_core::{
 use banada_ui::{buddy::Hat, Item, Theme};
 use serde::{Deserialize, Serialize};
 
-use super::memories::Memories;
+use super::{memories::Memories, year};
 
 const FILE: &str = "settings.json";
 
@@ -418,6 +418,8 @@ pub struct SettingsStore {
     settings: Settings,
     saves: Option<Sender<Settings>>,
     failures: Receiver<()>,
+    /// What happened, for the year's count, until `App::poll` takes it.
+    year: Vec<year::Note>,
 }
 
 impl SettingsStore {
@@ -441,6 +443,7 @@ impl SettingsStore {
                 settings,
                 saves,
                 failures,
+                year: Vec::new(),
             },
             damaged,
         )
@@ -459,6 +462,16 @@ impl SettingsStore {
                 let _ = tx.send(self.settings.clone());
             }
         }
+    }
+
+    /// Something happened that counts towards the year (`services::year`).
+    /// It isn't part of the settings, and nothing here saves it.
+    pub fn note(&mut self, event: year::Event) {
+        self.year.push(year::Note { day: super::local_date(), event });
+    }
+
+    pub fn take_notes(&mut self) -> Vec<year::Note> {
+        std::mem::take(&mut self.year)
     }
 
     /// True if a save failed since the last call.

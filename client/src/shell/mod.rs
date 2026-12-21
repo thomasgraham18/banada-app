@@ -23,6 +23,7 @@ use crate::{
     services::{
         account::{self, Account},
         deeds::{Deed, Tool},
+        year::{self, Event},
         background::{self, ShowRequest, Tray, TrayAsk},
         notify::{Level, Notifications},
         settings::{SettingsStore, StartPage},
@@ -107,6 +108,10 @@ pub struct App {
     games: games::Games,
     /// Everyone else's buddies.
     friends: Friends,
+    /// The count of each year, on this PC only (`services::year`).
+    year: year::Recorder,
+    /// This help session is counted already.
+    help_counted: bool,
     /// The site's doorbell: it rings when there is something new.
     doorbell: Doorbell,
     /// What the tray icon shows now: who, holding a parcel or not, and its words.
@@ -147,6 +152,7 @@ impl App {
             );
         }
         crate::services::apply_usage_setting(&mut settings);
+        let year = year::Recorder::new(data_dir.clone());
         // After that: the install id is what its file is sealed with.
         let games = games::Games::new(data_dir, &mut settings);
         let account = Account::open(&mut settings);
@@ -179,6 +185,8 @@ impl App {
             snow_run: Default::default(),
             games,
             friends: Default::default(),
+            year,
+            help_counted: false,
             doorbell: Default::default(),
             tray_shows: None,
             close_blocked: false,
@@ -305,6 +313,9 @@ impl App {
     /// Every frame: let features pick up background results, and turn ended
     /// tasks into notifications.
     fn poll(&mut self, ctx: &egui::Context) {
+        // First: what the pages queued, and in January the First Winter
+        // before today counts for the buddy.
+        self.record_year();
         self.listen(ctx);
         let App {
             features,
@@ -347,9 +358,14 @@ impl App {
             self.buddy.task_ended(level == Level::Error);
             if let (Level::Success, Some(deed)) = (level, &task.deed) {
                 self.buddy.did(deed, &mut self.settings, &mut self.notes);
+                if let Some(event) = year_event(deed, task.doing) {
+                    self.settings.note(event);
+                }
             }
             self.notes.push(level, task.name, body);
         }
+        // Before someone else may sign in.
+        self.record_year();
         if self.account.poll(&mut self.settings) {
             self.friends.forget();
         }
@@ -406,9 +422,19 @@ impl App {
         let used = [(self.pc_check.just_checked(), Tool::CheckPc), (self.help.connected(), Tool::Help)];
         for (_, tool) in used.into_iter().filter(|(now, _)| *now) {
             self.buddy.did(&Deed::Tool(tool), &mut self.settings, &mut self.notes);
+            // A dropped connection within one request is still one.
+            if tool == Tool::CheckPc {
+                self.settings.note(Event::CheckPc);
+            } else if !std::mem::replace(&mut self.help_counted, true) {
+                self.settings.note(Event::Help);
+            }
+        }
+        if !self.help.help.active() {
+            self.help_counted = false;
         }
         if let Some((metres, fish)) = self.snow_run.just_slid() {
             self.buddy.slid(metres, &mut self.settings, &mut self.notes);
+            self.settings.note(Event::Slide { metres, fish });
             self.snow_run.brought(self.games.igloo.update(|i| fished(i, fish)));
         }
         let settings = self.settings.get();
@@ -420,6 +446,8 @@ impl App {
         if let Some(wait) = self.buddy.hear(self.media.playing()) {
             ctx.request_repaint_after(wait);
         }
+        // Whoever is signed in by now, before the buddy counts today.
+        self.record_year();
         self.poll_buddy();
         let repaint = {
             let ctx = ctx.clone();
@@ -437,6 +465,7 @@ impl App {
             self.quitting = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
+        self.record_year();
         self.poll_discord();
         if self.settings.save_failed() {
             self.notes.push(
@@ -444,6 +473,23 @@ impl App {
                 "Couldn't save settings",
                 "Your settings will apply until you close the app, but weren't saved.",
             );
+        }
+    }
+
+    /// Hand what happened to the year's count. Without a buddy to show
+    /// (none yet, or signed out) nothing is counted.
+    fn record_year(&mut self) {
+        let settings = self.settings.get();
+        self.year.set_who(&year::who(settings));
+        let counts = buddy::has_buddy(settings);
+        let mut notes = self.settings.take_notes();
+        notes.extend(self.games.igloo.take_notes());
+        if let Some(list) = self.friends.lineup() {
+            self.year.lineup(list.iter().map(|f| f.key.as_str()));
+        }
+        if counts {
+            self.year.record(&notes);
+            self.year.snapshot(&crate::services::local_date(), &self.settings.get().buddy, self.games.igloo.get());
         }
     }
 
@@ -703,6 +749,7 @@ impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         // Nobody stays connected to a PC where Banada isn't open.
         self.help.help.shut_down();
+        self.record_year();
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -937,6 +984,21 @@ impl eframe::App for App {
 }
 
 /// A buddy's picture in `assets/buddies/`.
+/// What a finished task adds to the year. (Request help and Check my PC
+/// aren't tasks; Banada updating itself doesn't go through here.)
+fn year_event(deed: &Deed, doing: Option<Doing>) -> Option<Event> {
+    match deed {
+        Deed::Brought(_) => Some(match doing {
+            Some(Doing::Installing) => Event::Installed,
+            Some(Doing::Updating) => Event::Updated,
+            _ => Event::Downloaded,
+        }),
+        Deed::Tool(Tool::Repair) => Some(Event::Repair),
+        Deed::Tool(Tool::Send) => Some(Event::Send),
+        _ => None,
+    }
+}
+
 fn buddy_picture(b: &banada_core::buddy::Buddy) -> String {
     format!("{}-{}-{}.png", b.species.word(), b.glow.word(), b.accent.word())
 }
@@ -1157,6 +1219,17 @@ mod tests {
                 })
                 .collect()
         }
+    }
+
+    #[test]
+    fn a_finished_task_counts_as_what_it_was() {
+        let brought = Deed::Brought("kit".into());
+        assert_eq!(year_event(&brought, Some(Doing::Installing)), Some(Event::Installed));
+        assert_eq!(year_event(&brought, Some(Doing::Updating)), Some(Event::Updated));
+        assert_eq!(year_event(&brought, None), Some(Event::Downloaded));
+        assert_eq!(year_event(&Deed::Tool(Tool::Repair), None), Some(Event::Repair));
+        assert_eq!(year_event(&Deed::Tool(Tool::Send), None), Some(Event::Send));
+        assert_eq!(year_event(&Deed::Slide, None), None);
     }
 
     #[test]

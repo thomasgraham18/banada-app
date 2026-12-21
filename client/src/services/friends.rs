@@ -162,6 +162,12 @@ impl Friends {
         &self.list
     }
 
+    /// Everyone but the player, only if the site's last word was an answer
+    /// with a lineup: who is missing from it is really gone.
+    pub fn lineup(&self) -> Option<&[Friend]> {
+        self.answered.is_some().then_some(&self.list)
+    }
+
     /// What the last answer said about the player themself.
     pub fn mine(&mut self) -> Option<Mine> {
         self.mine.take()
