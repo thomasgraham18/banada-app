@@ -65,6 +65,11 @@ pub struct Settings {
     /// The player turned off sending that id (stored this way round so a
     /// missing field means "send").
     pub skip_usage_id: bool,
+    /// Closing the window quits Banada instead of keeping it in the tray
+    /// (stored this way round so a missing field means "keep in the tray").
+    pub quit_on_close: bool,
+    /// The one-time "Banada is still in the tray" pop-up was shown.
+    pub tray_hint_shown: bool,
     /// Fields from a newer version, kept as they are.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
@@ -130,6 +135,8 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         prism_exe: take(&mut fields, "prism_exe"),
         install_id: take(&mut fields, "install_id"),
         skip_usage_id: take(&mut fields, "skip_usage_id"),
+        quit_on_close: take(&mut fields, "quit_on_close"),
+        tray_hint_shown: take(&mut fields, "tray_hint_shown"),
         other: fields,
     }
 }

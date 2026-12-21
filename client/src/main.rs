@@ -20,6 +20,12 @@ fn main() -> eframe::Result {
             None => "no data folder",
         }
     ));
+    // Only one Banada: a second start shows the first one's window.
+    let Some(instance) = services::background::claim_instance() else {
+        services::log::info("banada is already running; showed its window");
+        return Ok(());
+    };
+    services::background::set_app_id();
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_inner_size([1280.0, 800.0])
@@ -27,7 +33,9 @@ fn main() -> eframe::Result {
             // No Windows title bar: the app draws its own (`banada_ui::window`).
             .with_title("Banada")
             .with_decorations(false)
-            .with_icon(banada_ui::window_icon()),
+            .with_icon(banada_ui::window_icon())
+            // Started at sign-in: stay in the tray until the player opens it.
+            .with_visible(!services::background::started_in_tray()),
         ..Default::default()
     };
     // Downloads from an earlier update are no longer needed. Done before any
@@ -38,7 +46,11 @@ fn main() -> eframe::Result {
     let result = eframe::run_native(
         "Banada",
         options,
-        Box::new(|cc| Ok(Box::new(shell::App::new(cc)))),
+        Box::new(|cc| {
+            let show = services::background::ShowRequest::default();
+            instance.watch(show.clone(), cc.egui_ctx.clone());
+            Ok(Box::new(shell::App::new(cc, show)))
+        }),
     );
     match &result {
         Ok(()) => services::log::info("banada closed"),

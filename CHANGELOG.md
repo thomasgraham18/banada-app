@@ -18,6 +18,14 @@ MINOR for features or breaking changes and PATCH for fixes).
   A failure leaves the list by itself once it works.
 - GitHub builds the Windows app, its installer and the portable zip from the public source on every
   push (`.github/workflows/build.yml`), ready for free code signing once SignPath accepts the project.
+- **Banada stays in the tray** when its window is closed (Settings can turn that off), still
+  checking for new pack versions and showing a Windows pop-up for each; clicking it opens Banada.
+  The tray menu has Open, Check for new versions and Quit. Settings can also start Banada in the tray
+  when you sign in to Windows. Only one Banada runs: starting it again shows the open one.
+- **Discord**, through the owner's Banada Bot: Banada Admin posts each published pack update (with
+  its "what's new" note) in the bot's updates channel, tells the bot how the Minecraft server is
+  doing for its `/server` command, and the site server has the bot DM the owner when a friend asks
+  for help, sends a report or an install fails. Set it up on Health → Discord.
 
 ### Changed
 - A failed install, a report and Request help also send what Check my PC finds.

@@ -843,7 +843,11 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     }
     let Some(dir) = &shared.inbox else { return reply(request, 405, "method not allowed\n") };
     match inbox::accept(dir, post, client.as_ref(), &body, now) {
-        Ok(()) => reply(request, 200, "ok\n"),
+        Ok(()) => {
+            // A report or a failed install: tell the owner on Discord (if set up).
+            crate::discord::alert_after_post(dir, post, &body, client.as_ref().map(|c| c.id.as_str()));
+            reply(request, 200, "ok\n")
+        }
         Err(refused) => reply(request, refused.status(), "refused\n"),
     }
 }

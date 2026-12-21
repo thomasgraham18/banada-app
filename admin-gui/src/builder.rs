@@ -32,7 +32,7 @@ use eframe::egui::{
 
 use crate::{
     app::{chrome, App, Screen},
-    server_page::publish_summary,
+    server_page::publish_line,
     theme::*,
 };
 
@@ -1291,7 +1291,7 @@ fn perform(app: &mut App, act: Act) {
                 ctx.sign(&report.written)?;
                 ctx.reload()?;
                 ctx.recheck_tunnel();
-                Ok(publish_summary(&report))
+                Ok(publish_line(ctx, &report))
             });
         }
     }

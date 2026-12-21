@@ -137,6 +137,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx, updates: &mut Updates, content: &mut
 
             content_card(ui, cx, content);
             ui.add_space(space::M);
+            background_card(ui, cx);
+            ui.add_space(space::M);
 
             report_card(ui, report, updates, content);
             ui.add_space(space::M);
@@ -265,6 +267,34 @@ fn content_card(ui: &mut egui::Ui, cx: &mut Cx, content: &mut ContentChecks) {
                 cx.settings.update(|s| s.skip_content_checks = !auto);
             }
         });
+    });
+}
+
+/// Closing keeps Banada in the tray; starting with Windows.
+fn background_card(ui: &mut egui::Ui, cx: &mut Cx) {
+    kit::card(ui, |ui| {
+        ui.label(RichText::new("When the window is closed").font(text_strong(15.0)).color(kit::TEXT));
+        ui.add_space(space::S);
+        ui.label(
+            RichText::new(
+                "Banada can stay in the tray by the clock, so it can tell you when a pack has a new \
+                 version. Right-click its icon there to quit.",
+            )
+            .color(kit::TEXT_BODY),
+        );
+        ui.add_space(space::S);
+        let mut tray = !cx.settings.get().quit_on_close;
+        if ui.checkbox(&mut tray, "Keep Banada in the tray when I close the window").changed() {
+            cx.settings.update(|s| s.quit_on_close = !tray);
+        }
+        if cfg!(windows) {
+            let mut start = crate::services::background::starts_with_windows();
+            if ui.checkbox(&mut start, "Start Banada in the tray when I sign in to Windows").changed() {
+                if let Err(why) = crate::services::background::set_start_with_windows(start) {
+                    cx.notes.push(crate::services::notify::Level::Error, "Couldn't change the start-up setting", why);
+                }
+            }
+        }
     });
 }
 

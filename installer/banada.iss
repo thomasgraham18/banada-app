@@ -41,10 +41,10 @@ OutputBaseFilename=banada-{#AppVersion}-setup
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-; Close a running Banada (it closes itself before an update, but a second
-; window might still be open) and don't restart it through the Restart
-; Manager: [Run] starts the new version instead.
-CloseApplications=yes
+; Close a running Banada (it closes itself before an update, but it may be
+; sitting in the tray, where a normal close only hides it, so "force") and
+; don't restart it through the Restart Manager: [Run] starts the new version.
+CloseApplications=force
 RestartApplications=no
 SetupIconFile=..\assets\icon\banada.ico
 UninstallDisplayIcon={app}\banada.exe
@@ -58,8 +58,14 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "banada.exe"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Banada"; Filename: "{app}\banada.exe"
+; The AppUserModelID lets Banada's Windows pop-ups show under its own name
+; (services/background.rs APP_ID). It must match that, and never change.
+Name: "{autoprograms}\Banada"; Filename: "{app}\banada.exe"; AppUserModelID: "Banada.App"
 Name: "{autodesktop}\Banada"; Filename: "{app}\banada.exe"; Tasks: desktopicon
+
+[Registry]
+; "Start Banada when I sign in" (Settings) adds this value; uninstalling removes it.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Banada"; Flags: uninsdeletevalue dontcreatekey
 
 [Run]
 ; Normal install: offer to start Banada on the last page.

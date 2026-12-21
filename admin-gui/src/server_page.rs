@@ -100,6 +100,18 @@ pub fn publish_summary(report: &banada_admin::PublishReport) -> String {
     }
 }
 
+/// The status bar line after a publish, once its updates are posted in
+/// Discord (when the bot link is on; see `banada_admin::discord`).
+pub fn publish_line(ctx: &crate::worker::Ctx, report: &banada_admin::PublishReport) -> String {
+    let mut line = publish_summary(report);
+    ctx.progress("posting in Discord…");
+    if let Some(discord) = banada_admin::discord::announce_publish(&ctx.ws.site(), report) {
+        line.push(' ');
+        line.push_str(&discord);
+    }
+    line
+}
+
 /// Publishing, the message to friends and this PC's server, as cards at the
 /// top of the Health page. There is no Publish page any more: packs are
 /// published where they are edited (the builder's Publish, Minecraft's
@@ -335,7 +347,7 @@ pub fn publish_one(ctx: &crate::worker::Ctx, id: &str, notes: Option<String>) ->
     )?;
     ctx.sign(&report.written)?;
     ctx.recheck_tunnel();
-    Ok(publish_summary(&report))
+    Ok(publish_line(ctx, &report))
 }
 
 /// Publish only the pack list (message, owner name, game names), leaving
@@ -393,7 +405,7 @@ fn publish_all(app: &mut App, notes: Option<String>) {
         ctx.sign(&report.written)?;
         ctx.reload()?;
         ctx.recheck_tunnel();
-        Ok(publish_summary(&report))
+        Ok(publish_line(ctx, &report))
     });
 }
 

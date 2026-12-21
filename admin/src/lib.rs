@@ -60,6 +60,7 @@
 
 pub mod access;
 pub mod desk;
+pub mod discord;
 pub mod error;
 pub mod health;
 pub mod help;
