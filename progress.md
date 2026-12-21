@@ -3,7 +3,8 @@
 Last updated: 2026-12-21. Read `agent.md` first for conventions and rules.
 
 ## Where things stand
-- **Banada 0.20.0** is released (2026-12-21): the Buddies page in Banada Admin, unhinged lines, buddies carry on while the server is off.
+- **Banada 0.20.1** is released (2026-12-21): Appear Offline, Do Not Disturb, what friends' PCs are busy with, casino rules in Igloo 21.
+- 0.20.0 (2026-12-21): the Buddies page in Banada Admin, unhinged lines, buddies carry on while the server is off.
 - 0.19.1 (2026-12-21): buddies dance to music, clearer Igloo 21 rounds, no ice around young buddies.
 - 0.19.0 (2026-12-21): the quiz and auras, chattier buddies, ages named per animal, later
   stages sealed in ice, the buddy's games and things (Polar Pulse, Igloo 21, shells, the Pantry, the Snow

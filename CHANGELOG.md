@@ -7,6 +7,8 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+## [0.20.1] - 2026-12-21
+
 ### Added
 - **Friends see what your PC is busy with:** a small line under a friend's buddy on Home says "Installing a pack",
   "Updating the pack", "Playing Minecraft" or "Getting help". Only what Banada itself knows.
