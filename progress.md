@@ -3,7 +3,8 @@
 Last updated: 2026-12-21. Read `agent.md` first for conventions and rules.
 
 ## Where things stand
-- **Banada 0.19.0** is released (2026-12-21): the quiz and auras, chattier buddies, ages named per animal, later
+- **Banada 0.19.1** is released (2026-12-21): buddies dance to music, clearer Igloo 21 rounds, no ice around young buddies.
+- 0.19.0 (2026-12-21): the quiz and auras, chattier buddies, ages named per animal, later
   stages sealed in ice, the buddy's games and things (Polar Pulse, Igloo 21, shells, the Pantry, the Snow
   Market). Not built: a
   friends' board for Polar Pulse (a run is kept as its key presses, so a server could replay it).

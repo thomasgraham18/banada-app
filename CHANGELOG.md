@@ -7,6 +7,8 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-21
+
 ### Added
 - **Your buddy dances to your music.** When a song or a video plays on your PC, your buddy bobs along on Home and
   on its own page, each temper in its own way, with a few notes in its glow around it. Now and then it says
