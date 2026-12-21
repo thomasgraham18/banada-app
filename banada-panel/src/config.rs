@@ -3,13 +3,23 @@
 
 use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
+use banada_ui::Theme;
+use serde::{Deserialize, Deserializer, Serialize};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Config {
+    /// The window's colours.
+    #[serde(default, deserialize_with = "theme_or_default")]
+    pub theme: Theme,
     /// The Server panel's settings (folder, Java, memory, restarts).
     #[serde(flatten)]
     pub mc: mccp_panel::Settings,
+}
+
+/// A theme this version doesn't know must not cost the other settings.
+fn theme_or_default<'de, D: Deserializer<'de>>(d: D) -> Result<Theme, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 /// Is this a portable copy (`portable.txt` next to the exe)?
@@ -66,18 +76,30 @@ mod tests {
     #[test]
     fn an_empty_file_gives_the_defaults() {
         let config: Config = serde_json::from_slice(b"{}").unwrap();
+        assert_eq!(config.theme, Theme::Igloo);
         assert!(config.mc.server.is_none());
         assert_eq!(config.mc.memory_min_mb, 2048);
         assert_eq!(config.mc.memory_max_mb, 6144);
     }
 
     #[test]
+    fn a_theme_it_does_not_know_is_igloo_and_costs_nothing_else() {
+        for theme in [r#""aurora""#, "7", "null"] {
+            let json = format!(r#"{{"theme": {theme}, "mc_server": "C:\\mc"}}"#);
+            let config: Config = serde_json::from_str(&json).unwrap();
+            assert_eq!(config.theme, Theme::Igloo);
+            assert_eq!(config.mc.server, Some(PathBuf::from("C:\\mc")));
+        }
+    }
+
+    #[test]
     fn settings_round_trip() {
-        let mut config = Config::default();
+        let mut config = Config { theme: Theme::Dark, ..Config::default() };
         config.mc.server = Some(PathBuf::from("C:\\mc"));
         config.mc.restart_at = "05:00".into();
         let json = serde_json::to_vec(&config).unwrap();
         let back: Config = serde_json::from_slice(&json).unwrap();
+        assert_eq!(back.theme, Theme::Dark);
         assert_eq!(back.mc.server, config.mc.server);
         assert_eq!(back.mc.restart_at, "05:00");
     }

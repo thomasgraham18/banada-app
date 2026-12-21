@@ -7,6 +7,11 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- **A dark theme** for Banada and Banada Panel: violet on black, like Banada Admin. Turn it on under
+  Theme in Banada's Settings, or with "Theme" in Banada Panel's title bar. It changes at once, and
+  the look you know stays the default.
+
 ## [0.16.0] - 2026-12-21
 
 ### Added

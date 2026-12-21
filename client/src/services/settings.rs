@@ -23,7 +23,7 @@ use std::{
 };
 
 use banada_core::buddy::{Buddy, Feat};
-use banada_ui::buddy::Hat;
+use banada_ui::{buddy::Hat, Theme};
 use serde::{Deserialize, Serialize};
 
 const FILE: &str = "settings.json";
@@ -80,6 +80,8 @@ pub struct BuddySave {
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// Banada's colours.
+    pub theme: Theme,
     pub start_page: StartPage,
     /// The page open last (a page id: "home", "activity", a feature id).
     pub last_page: String,
@@ -174,6 +176,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
             .unwrap_or_default()
     }
     Settings {
+        theme: take(&mut fields, "theme"),
         start_page: take(&mut fields, "start_page"),
         last_page: take(&mut fields, "last_page"),
         skip_update_checks: take(&mut fields, "skip_update_checks"),
@@ -374,6 +377,22 @@ mod tests {
         let s = Settings { install_id: "0123456789abcdef0123456789abcdef".into(), skip_usage_id: true, hide_from_discord: true, ..Settings::default() };
         save(&tmp.0, &s).unwrap();
         assert_eq!(load(&tmp.0), Loaded::Ok(s));
+    }
+
+    #[test]
+    fn the_theme_is_kept_and_anything_else_is_igloo() {
+        let tmp = TempDir::new("theme");
+        assert_eq!(Settings::default().theme, Theme::Igloo);
+        let s = Settings { theme: Theme::Dark, ..Settings::default() };
+        save(&tmp.0, &s).unwrap();
+        assert!(fs::read_to_string(tmp.0.join(FILE)).unwrap().contains(r#""theme": "dark""#));
+        assert_eq!(load(&tmp.0), Loaded::Ok(s));
+        // One from a newer version, or not a theme at all: only the theme
+        // falls back.
+        for theme in [r#""aurora""#, "7", "null"] {
+            fs::write(tmp.0.join(FILE), format!(r#"{{"theme": {theme}, "last_page": "mods"}}"#)).unwrap();
+            assert_eq!(load(&tmp.0), Loaded::Ok(Settings { last_page: "mods".into(), ..Settings::default() }));
+        }
     }
 
     #[test]

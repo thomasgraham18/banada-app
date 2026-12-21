@@ -62,7 +62,7 @@ impl BuddyUi {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             let (rect, _) = ui.allocate_exact_size(vec2(left, 300.0), Sense::hover());
-            kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::CYAN.gamma_multiply(0.5), 0.2);
+            kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::accent().gamma_multiply(0.5), 0.2);
             let ground = rect.bottom() - 62.0;
             // Smaller while young, but never lost in its frame.
             let size = 150.0 * (0.4 + 0.6 * d.relative_size().min(1.0));
@@ -70,7 +70,7 @@ impl BuddyUi {
             let asleep = self.mood == Mood::UpToDate;
             let line = [pos2(rect.left() + 20.0, ground + 1.5), pos2(rect.right() - 20.0, ground + 1.5)];
             if let Mood::Installing(done) = self.mood {
-                ui.painter().line_segment(line, Stroke::new(3.0, kit::TRACK));
+                ui.painter().line_segment(line, Stroke::new(3.0, kit::look().track));
                 let end = line[0].lerp(line[1], done.unwrap_or(0.0).clamp(0.0, 1.0));
                 if end.x > line[0].x {
                     kit::paint::neon_line(ui.painter(), vec![line[0], end], 3.0, kit::CYAN);
@@ -148,7 +148,7 @@ impl BuddyUi {
             if now {
                 kit::paint::neon_rect(painter, rect, 1.0, color, 0.4);
             } else {
-                painter.rect_stroke(rect, 0, Stroke::new(1.0, kit::LINE), egui::StrokeKind::Inside);
+                painter.rect_stroke(rect, 0, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
             }
             let ground = rect.top() + 112.0;
             let x = rect.left() + rect.width() * 0.42;
@@ -158,7 +158,7 @@ impl BuddyUi {
             paint_prop(painter, *mood, self.visitor.as_ref(), pos2(x, ground), size, 0.75, asleep);
             if let Mood::Installing(Some(done)) = mood {
                 let (from, to) = (pos2(rect.left() + 18.0, ground + 8.0), pos2(rect.right() - 18.0, ground + 8.0));
-                painter.line_segment([from, to], Stroke::new(3.0, kit::TRACK));
+                painter.line_segment([from, to], Stroke::new(3.0, kit::look().track));
                 kit::paint::neon_line(painter, vec![from, from.lerp(to, *done)], 3.0, kit::CYAN);
             }
             let at = pos2(rect.left() + 14.0, rect.top() + 130.0);
@@ -265,7 +265,7 @@ fn growing_up(ui: &mut egui::Ui, d: &Dressed, save: &crate::services::settings::
     let ground = rect.bottom() - 30.0;
     let line = rect.bottom() - 10.0;
     let painter = ui.painter();
-    painter.hline(rect.x_range(), line, Stroke::new(2.0, kit::TRACK));
+    painter.hline(rect.x_range(), line, Stroke::new(2.0, kit::look().track));
     let here = Stage::ALL.iter().position(|s| *s == d.stage).unwrap_or(0);
     let lit = match next {
         Some(next) => {
@@ -275,7 +275,7 @@ fn growing_up(ui: &mut egui::Ui, d: &Dressed, save: &crate::services::settings::
         }
         None => rect.right(),
     };
-    kit::paint::neon_line(painter, vec![pos2(rect.left(), line), pos2(lit, line)], 2.0, kit::CYAN);
+    kit::paint::neon_line(painter, vec![pos2(rect.left(), line), pos2(lit, line)], 2.0, kit::accent());
     // The hat it will wear once it can.
     let hat = save.wearing.filter(|h| save.hats.contains(h));
     for (i, stage) in Stage::ALL.into_iter().enumerate() {
@@ -291,7 +291,7 @@ fn growing_up(ui: &mut egui::Ui, d: &Dressed, save: &crate::services::settings::
         let pose = Pose { alpha, ..Pose::default() };
         art::paint_stage(painter, &then, standing(&then, pos2(middle(i), ground), size), ON_LINE, pose, 0.0);
         let color = if i <= here { kit::MINT } else if i == here + 1 { kit::AMBER } else { kit::MUTED };
-        painter.circle_filled(pos2(middle(i), line), 7.0, kit::GROUND);
+        painter.circle_filled(pos2(middle(i), line), 7.0, kit::look().ground);
         kit::paint::neon_circle(painter, pos2(middle(i), line), 7.0, 2.0, color);
         if i == here {
             painter.circle_filled(pos2(middle(i), line), 3.5, color);
@@ -375,7 +375,7 @@ fn achievements(ui: &mut egui::Ui, save: &crate::services::settings::BuddySave) 
         if earned {
             kit::paint::neon_rect(painter, rect, 1.0, kit::AMBER.gamma_multiply(0.7), 0.2);
         } else {
-            painter.rect_stroke(rect, 0, Stroke::new(1.0, kit::LINE), egui::StrokeKind::Inside);
+            painter.rect_stroke(rect, 0, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
         }
         let icon = Rect::from_center_size(pos2(rect.left() + 34.0, rect.center().y), Vec2::splat(40.0));
         art::paint_feat(painter, icon, *feat, earned);
@@ -387,9 +387,9 @@ fn achievements(ui: &mut egui::Ui, save: &crate::services::settings::BuddySave) 
         painter.galley(pos2(x, rect.top() + 32.0), how, kit::MUTED);
         if let (false, Some((have, need))) = (earned, progress(*feat, save)) {
             let (from, to) = (pos2(x, rect.bottom() - 10.0), pos2(rect.right() - 12.0, rect.bottom() - 10.0));
-            painter.line_segment([from, to], Stroke::new(2.0, kit::TRACK));
+            painter.line_segment([from, to], Stroke::new(2.0, kit::look().track));
             if have > 0 {
-                painter.line_segment([from, from.lerp(to, have as f32 / need as f32)], Stroke::new(2.0, kit::CYAN));
+                painter.line_segment([from, from.lerp(to, have as f32 / need as f32)], Stroke::new(2.0, kit::accent()));
             }
         }
         let hint = match (progress(*feat, save), Hat::of(*feat)) {
