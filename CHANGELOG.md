@@ -7,6 +7,8 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-21
+
 ### Added
 - **Buddies page in Banada Admin:** every friend's buddy with what is in their igloo (shells, treats, treat jar,
   Snow Market things). "Give or take" sends shells, sardines, salmon, aurora jellies and Snow Market things, or
