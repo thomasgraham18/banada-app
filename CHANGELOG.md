@@ -31,6 +31,8 @@ MINOR for features or breaking changes and PATCH for fixes).
 - A failed install, a report and Request help also send what Check my PC finds.
 - Banada Admin: reports moved from Usage to the Inbox, and friends' addresses are folded away on Usage
   and gone from Health (still logged).
+- Banada Admin and Banada Panel: the server console leaves out Minecraft 26.4's harmless "Player ...
+  standing on air - force-sending blocks below", which came up at every jump. `logs/latest.log` still has it.
 
 ### Fixed
 - Banada Admin: Inbox, Usage and Health each keep their own scroll position, and Usage has no empty gap.
