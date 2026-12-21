@@ -2,6 +2,7 @@
 //! downloads, app updates, Minecraft (Prism) instances.
 
 pub mod appdirs;
+pub mod buddy;
 pub mod catalog;
 pub mod detect;
 pub mod error;

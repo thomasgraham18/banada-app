@@ -52,6 +52,7 @@
 //! * [`site_settings`]: the owner's message and name (`mock/site.json`), written into the catalog.
 //! * [`inbox`]: install outcomes and reports friends' apps post to the server.
 //! * [`help`]: friends asking for remote help ("Request help") right now.
+//! * [`block`]: the install ids and addresses the owner blocked on the Usage page.
 //! * [`server`]: a small built-in web server for the site folder (what the
 //!   Cloudflare Tunnel points at), with a strict allowlist of URLs.
 //!
@@ -59,6 +60,7 @@
 //! through a callback, so both the command line and the visual editor can drive it.
 
 pub mod access;
+pub mod block;
 pub mod desk;
 pub mod discord;
 pub mod error;
