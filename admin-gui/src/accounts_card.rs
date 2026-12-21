@@ -16,6 +16,8 @@ use crate::{app::App, theme::*};
 #[derive(Default)]
 pub struct AccountsUi {
     all: Accounts,
+    /// The PCs' names.
+    labels: BTreeMap<String, String>,
     /// Why the file can't be read.
     error: Option<String>,
     /// Whose "Block" was pressed and not yet confirmed.
@@ -53,7 +55,9 @@ impl AccountsUi {
 /// Read the accounts again (with the rest of the page).
 pub fn load(app: &mut App) {
     let read = app.ws.as_ref().map_or(Ok(Accounts::default()), |ws| Accounts::read(&usage::dir_for_site(&ws.site())));
+    let labels = app.ws.as_ref().map(|ws| usage::load_labels(&usage::dir_for_site(&ws.site()))).unwrap_or_default();
     let ui = &mut app.accounts;
+    ui.labels = labels;
     (ui.all, ui.error) = match read {
         Ok(all) => (all, None),
         Err(e) => (Accounts::default(), Some(e)),
@@ -74,8 +78,8 @@ fn pc_words(id: &str, friends: &[Friend], now: u64) -> String {
 }
 
 /// Approved PCs without an account, by name.
-fn not_signed_in(all: &Accounts, access: &Access, friends: &[Friend]) -> Vec<String> {
-    let name = |id: &String| friends.iter().find(|f| f.id.as_ref() == Some(id)).map_or_else(|| usage::unnamed(id), Friend::label);
+fn not_signed_in(all: &Accounts, access: &Access, labels: &BTreeMap<String, String>) -> Vec<String> {
+    let name = |id: &String| labels.get(id).cloned().unwrap_or_else(|| usage::unnamed(id));
     access.ids.iter().filter(|id| all.of_device(id).is_none()).map(name).collect()
 }
 
@@ -105,7 +109,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AccountsUi, access: &Access, friends:
                 action = Some(a);
             }
         }
-        let waiting = not_signed_in(&state.all, access, friends);
+        let waiting = not_signed_in(&state.all, access, &state.labels);
         if !waiting.is_empty() {
             ui.add_space(10.0);
             kit::divider(ui);
