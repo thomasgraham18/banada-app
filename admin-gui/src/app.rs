@@ -496,6 +496,9 @@ fn last_request(log: &RequestLog) -> String {
     format!("{} {path} {}", log.method, log.status)
 }
 
+/// Room kept under the navigation for the version.
+const NAV_FOOTER: f32 = 28.0;
+
 /// The left navigation and the status bar, shared by every page except
 /// setup. `current` is the page to highlight.
 pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
@@ -512,7 +515,7 @@ pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
             brand(ui, 44.0);
             ui.add_space(28.0);
             ui.spacing_mut().item_spacing.y = 6.0;
-            for (n, (screen, label, dot)) in [
+            let entries = [
                 (Screen::Mods, "Mods", false),
                 (Screen::Downloads, "Downloads", false),
                 (Screen::Minecraft, "Minecraft", false),
@@ -522,11 +525,13 @@ pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
                 (Screen::Buddies, "Buddies", false),
                 // Publishing lives on Health now: its dot also means "waiting to publish".
                 (Screen::Health, "Health", health_dot || pending > 0),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                if kit::nav_entry(ui, Some(n + 1), label, current == screen, dot).clicked() && app.screen != screen {
+            ];
+            // In a low window the entries move closer together, clear of the
+            // version under them.
+            let each = (ui.available_height() - NAV_FOOTER) / entries.len() as f32 - ui.spacing().item_spacing.y;
+            let height = each.min(kit::NAV_ENTRY_HEIGHT);
+            for (n, (screen, label, dot)) in entries.into_iter().enumerate() {
+                if kit::nav_entry_sized(ui, Some(n + 1), label, current == screen, dot, height).clicked() && app.screen != screen {
                     go = Some(screen);
                 }
             }
