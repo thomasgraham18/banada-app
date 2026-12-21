@@ -305,7 +305,8 @@ impl Friends {
 
     /// A made-up lineup of `count`, the board's friends first (and again,
     /// numbered, past five). Nothing is sent from then on.
-    #[cfg(debug_assertions)]
+    // The feature too, so that a release build with it stops at its own message alone.
+    #[cfg(any(debug_assertions, feature = "ui-testing"))]
     pub fn make_up(&mut self, count: usize) {
         use banada_core::buddy::{Buddy, Card, Doing, Glow, Species, Temper};
         let friend = |owner: &str, name: &str, species, glow, accent, days, hat: Option<&str>, best, status: Option<Doing>| Friend {
