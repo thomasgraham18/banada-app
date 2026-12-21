@@ -7,6 +7,17 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- **Buddies talk a lot more, and about you.** Almost 700 lines instead of 62. Your buddy says hello when you
+  open Banada and has something to say every few minutes while you're on Home: about the time of day, the
+  season, your favourite pack, friends who are here, your slides and fish, its hat, or nothing at all.
+  - It remembers: a first pack, a record slide or the day it grew up may come up again weeks later.
+  - It has running jokes that go on for weeks. Each kind of temper has one of its own.
+  - It cheers (or complains) after a slide in Snow Run.
+  - Pet it from its menu. It likes that.
+  - It pauses for longer when you're busy, says nothing while you play, and "Shh" in its menu keeps it
+    quiet. What it remembers stays on your PC.
+
 ## [0.17.0] - 2026-12-21
 
 The dark theme is also in Banada Panel 0.3.0.

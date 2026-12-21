@@ -26,6 +26,8 @@ use banada_core::buddy::{Buddy, Feat};
 use banada_ui::{buddy::Hat, Theme};
 use serde::{Deserialize, Serialize};
 
+use super::memories::Memories;
+
 const FILE: &str = "settings.json";
 
 /// Which page the app opens on.
@@ -75,6 +77,8 @@ pub struct BuddySave {
     /// The owner picked this one by hand (from the pack list).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pick: Option<Buddy>,
+    /// What it remembers of the player, for its small talk.
+    pub memories: Memories,
 }
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
@@ -229,6 +233,7 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
         tools: read(take("tools")),
         version: read(take("version")),
         pick: read(take("pick")),
+        memories: read(take("memories")),
     }
 }
 
