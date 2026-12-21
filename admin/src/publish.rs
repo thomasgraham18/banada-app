@@ -434,6 +434,7 @@ pub fn publish_with(opts: &PublishOptions, cache: &HashCache, on_event: &dyn Fn(
         entries,
         message: site_settings.message,
         owner: site_settings.owner,
+        buddies: site_settings.buddies,
     };
     let bytes = to_json(&catalog);
     let path = opts.site.join("catalog.json");
@@ -1049,7 +1050,7 @@ mod tests {
         let m = mock(&dir);
         let mut o = opts(&dir, &m);
         o.notes = Some("  First go  ".into());
-        crate::site_settings::SiteSettings { message: Some("Friday 8pm".into()), owner: Some("Thomas".into()) }
+        crate::site_settings::SiteSettings { message: Some("Friday 8pm".into()), owner: Some("Thomas".into()), ..Default::default() }
             .save(&m)
             .unwrap();
         publish(&o, &quiet).unwrap();

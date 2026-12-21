@@ -22,6 +22,8 @@ use std::{
     thread,
 };
 
+use banada_core::buddy::Buddy;
+use banada_ui::buddy::Hat;
 use serde::{Deserialize, Serialize};
 
 const FILE: &str = "settings.json";
@@ -34,6 +36,26 @@ pub enum StartPage {
     Home,
     /// Wherever the player was when they last closed the app.
     LastUsed,
+}
+
+/// The player's buddy (`shell::buddy`): what it can't work out again.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BuddySave {
+    /// Its name. Empty = the player hasn't met it yet.
+    pub name: String,
+    /// On how many days Banada was opened since. It only goes up.
+    pub days: u32,
+    /// The last of those days, "YYYY-MM-DD".
+    pub last_day: String,
+    /// Hats earned, in that order.
+    pub hats: Vec<Hat>,
+    pub wearing: Option<Hat>,
+    /// The best Snow Run, in metres.
+    pub best: u32,
+    /// The owner picked this one by hand (from the pack list).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pick: Option<Buddy>,
 }
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
@@ -70,6 +92,7 @@ pub struct Settings {
     pub quit_on_close: bool,
     /// The one-time "Banada is still in the tray" pop-up was shown.
     pub tray_hint_shown: bool,
+    pub buddy: BuddySave,
     /// Fields from a newer version, kept as they are.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
@@ -137,7 +160,27 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         skip_usage_id: take(&mut fields, "skip_usage_id"),
         quit_on_close: take(&mut fields, "quit_on_close"),
         tray_hint_shown: take(&mut fields, "tray_hint_shown"),
+        buddy: fields.remove("buddy").map(lenient_buddy).unwrap_or_default(),
         other: fields,
+    }
+}
+
+/// The same for the buddy: a hat from a newer version must not cost the
+/// player a year of days.
+fn lenient_buddy(value: serde_json::Value) -> BuddySave {
+    let serde_json::Value::Object(mut fields) = value else { return BuddySave::default() };
+    let mut take = |name: &str| fields.remove(name).unwrap_or_default();
+    fn read<T: serde::de::DeserializeOwned + Default>(v: serde_json::Value) -> T {
+        serde_json::from_value(v).unwrap_or_default()
+    }
+    BuddySave {
+        name: read(take("name")),
+        days: read(take("days")),
+        last_day: read(take("last_day")),
+        hats: read::<Vec<serde_json::Value>>(take("hats")).into_iter().filter_map(|h| serde_json::from_value(h).ok()).collect(),
+        wearing: read(take("wearing")),
+        best: read(take("best")),
+        pick: read(take("pick")),
     }
 }
 
@@ -331,6 +374,22 @@ mod tests {
         assert_eq!(s.start_page, StartPage::Home);
         assert_eq!(s.last_page, "mods");
         assert_eq!(s.other.get("new_thing"), Some(&serde_json::json!(3)));
+    }
+
+    #[test]
+    fn a_buddy_survives_a_hat_from_the_future() {
+        let tmp = TempDir::new("buddy");
+        fs::write(
+            tmp.0.join(FILE),
+            r#"{"buddy": {"name": "Biscuit", "days": 251, "hats": ["toque", "crown", "scarf"], "wearing": "crown", "best": 1412}}"#,
+        )
+        .unwrap();
+        let Loaded::Ok(s) = load(&tmp.0) else { panic!("should load") };
+        assert_eq!((s.buddy.name.as_str(), s.buddy.days, s.buddy.best), ("Biscuit", 251, 1412));
+        assert_eq!(s.buddy.hats, [Hat::Toque, Hat::Scarf]);
+        assert_eq!(s.buddy.wearing, None);
+        save(&tmp.0, &s).unwrap();
+        assert_eq!(load(&tmp.0), Loaded::Ok(s));
     }
 
     #[test]

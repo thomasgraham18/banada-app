@@ -6,10 +6,13 @@
 //! Screens should use these instead of picking their own colours or sizes,
 //! so every feature looks like part of one app.
 
+pub mod buddy;
+mod buddy_art;
 pub mod fonts;
 pub mod form;
 pub mod format;
 pub mod paint;
+pub mod sprite;
 pub mod tokens;
 pub mod widgets;
 pub mod window;

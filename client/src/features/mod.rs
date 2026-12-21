@@ -22,6 +22,14 @@ pub struct Cx<'a> {
     pub egui: &'a egui::Context,
 }
 
+/// How the game server the player's packs join is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GameServer {
+    Asleep,
+    /// Up, with this many playing.
+    Awake { players: u32 },
+}
+
 /// A feature's card on Home.
 pub struct Card {
     pub title: String,
@@ -152,6 +160,14 @@ pub trait Feature {
     /// feature's usual way. Return true to open the feature's page.
     fn start_update(&mut self, _entry_id: &str, _cx: &mut Cx) -> bool {
         false
+    }
+    /// Does the player have anything of this feature's installed?
+    fn has_installed(&self) -> bool {
+        false
+    }
+    /// The game server its packs join, once it is known how that is doing.
+    fn game_server(&self) -> Option<GameServer> {
+        None
     }
     /// What can be played from Home right now (installed and usable).
     fn playables(&self) -> Vec<Playable> {

@@ -1,0 +1,138 @@
+//! Small drawings from SVG: turned into pixels once per size, kept as a
+//! texture, then placed (moved, turned, mirrored, faded) for free. This is
+//! how the buddies and the scenes around them match their boards exactly,
+//! glow included: the SVG renderer blurs and fills shapes, which egui can't.
+
+use std::{collections::HashMap, sync::Arc};
+
+use eframe::egui::{
+    self,
+    epaint::{Mesh, Vertex},
+    mutex::Mutex,
+    pos2, Color32, ColorImage, Context, Id, Painter, Rect, Shape, TextureHandle, TextureOptions, Vec2,
+};
+use resvg::{tiny_skia, usvg};
+
+/// How a drawing is placed. The default is upright, as drawn, fully visible.
+#[derive(Clone, Copy, Debug)]
+pub struct Pose {
+    /// Mirrored left to right.
+    pub flip: bool,
+    /// Turned clockwise, in radians, around the middle of its bottom edge.
+    pub angle: f32,
+    /// Stretched around the middle of its bottom edge (squash and stretch).
+    pub scale: Vec2,
+    /// 0 = invisible, 1 = as drawn.
+    pub alpha: f32,
+}
+
+impl Default for Pose {
+    fn default() -> Self {
+        Pose { flip: false, angle: 0.0, scale: Vec2::splat(1.0), alpha: 1.0 }
+    }
+}
+
+/// What a drawing's SVG can use: how big a point is, and its glow.
+pub struct Frame {
+    /// SVG units per point on screen, so line widths and glows can be given
+    /// in points whatever the size.
+    pub unit: f32,
+    region: [f32; 4],
+}
+
+impl Frame {
+    /// `inner` with a glow behind it, like CSS `drop-shadow(0 0 <blur>px <color>)`.
+    pub fn glow(&self, blur: f32, color: Color32, inner: &str) -> String {
+        let [x, y, w, h] = self.region;
+        format!(
+            r##"<filter id="glow" filterUnits="userSpaceOnUse" x="{x}" y="{y}" width="{w}" height="{h}" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="0" stdDeviation="{}" flood-color="{}"/></filter><g filter="url(#glow)">{inner}</g>"##,
+            blur * self.unit,
+            hex(color)
+        )
+    }
+}
+
+/// `#rrggbb` for SVG.
+pub fn hex(c: Color32) -> String {
+    format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b())
+}
+
+/// Draw an SVG to `size` pixels: premultiplied RGBA, row by row.
+pub fn render(view: [f32; 4], body: &str, size: [u32; 2]) -> Option<Vec<u8>> {
+    let [x, y, w, h] = view;
+    let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="{x} {y} {w} {h}">{body}</svg>"#);
+    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).ok()?;
+    let mut pixels = tiny_skia::Pixmap::new(size[0], size[1])?;
+    let scale = tiny_skia::Transform::from_scale(size[0] as f32 / w, size[1] as f32 / h);
+    resvg::render(&tree, scale, &mut pixels.as_mut());
+    Some(pixels.take())
+}
+
+/// A drawing's key and its size in pixels.
+type Key = (String, [u32; 2]);
+type Cache = Arc<Mutex<HashMap<Key, Option<TextureHandle>>>>;
+
+/// Enough for every drawing on a screen many times over; a window dragged
+/// through many sizes starts again rather than keeping them all.
+const KEEP: usize = 160;
+
+fn texture(ctx: &Context, key: &str, size: [u32; 2], make: impl FnOnce() -> Option<Vec<u8>>) -> Option<TextureHandle> {
+    let cache: Cache = ctx.data_mut(|d| d.get_temp_mut_or_default::<Cache>(Id::unique("banada-sprites")).clone());
+    let full_key = (key.to_owned(), size);
+    if let Some(found) = cache.lock().get(&full_key) {
+        return found.clone();
+    }
+    let texture = make().map(|rgba| {
+        let image = ColorImage::from_rgba_premultiplied([size[0] as usize, size[1] as usize], &rgba);
+        ctx.load_texture(key, image, TextureOptions::LINEAR)
+    });
+    let mut cache = cache.lock();
+    if cache.len() >= KEEP {
+        cache.clear();
+    }
+    cache.insert(full_key, texture.clone());
+    texture
+}
+
+/// Paint a drawing so its `view` (x, y, width, height in SVG units) fills
+/// `rect`. `pad` is the room around it for its glow, in points. `key` must
+/// name everything `body` depends on: `body` only runs the first time.
+pub fn paint(painter: &Painter, key: &str, view: [f32; 4], pad: f32, rect: Rect, pose: Pose, body: impl FnOnce(&Frame) -> String) {
+    let outer = rect.expand(pad);
+    if pose.alpha <= 0.0 || rect.width() < 1.0 || rect.height() < 1.0 || !painter.clip_rect().intersects(outer) {
+        return;
+    }
+    let ppp = painter.ctx().pixels_per_point();
+    let size = [(outer.width() * ppp).round().max(1.0) as u32, (outer.height() * ppp).round().max(1.0) as u32];
+    let Some(texture) = texture(painter.ctx(), key, size, || {
+        let unit = view[2] / rect.width();
+        let p = pad * unit;
+        let region = [view[0] - p, view[1] - p, view[2] + 2.0 * p, view[3] + 2.0 * p];
+        render(region, &body(&Frame { unit, region }), size)
+    }) else {
+        return;
+    };
+    // Whole pixels when standing upright, so the lines stay crisp.
+    let outer = if pose.angle == 0.0 && pose.scale == Vec2::splat(1.0) {
+        let corner = pos2((outer.left() * ppp).round(), (outer.top() * ppp).round()) / ppp;
+        Rect::from_min_size(corner, Vec2::new(size[0] as f32, size[1] as f32) / ppp)
+    } else {
+        outer
+    };
+    let foot = rect.center_bottom();
+    let turn = egui::emath::Rot2::from_angle(pose.angle);
+    let place = |p: egui::Pos2| foot + turn * ((p - foot) * pose.scale);
+    let (u0, u1) = if pose.flip { (1.0, 0.0) } else { (0.0, 1.0) };
+    let color = Color32::WHITE.gamma_multiply(pose.alpha.min(1.0));
+    let mut mesh = Mesh::with_texture(texture.id());
+    for (p, uv) in [
+        (outer.left_top(), pos2(u0, 0.0)),
+        (outer.right_top(), pos2(u1, 0.0)),
+        (outer.right_bottom(), pos2(u1, 1.0)),
+        (outer.left_bottom(), pos2(u0, 1.0)),
+    ] {
+        mesh.vertices.push(Vertex { pos: place(p), uv, color });
+    }
+    mesh.indices = vec![0, 1, 2, 0, 2, 3];
+    painter.add(Shape::mesh(mesh));
+}

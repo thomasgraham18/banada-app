@@ -5,6 +5,7 @@
 
 use std::{fs, path::Path};
 
+use banada_core::buddy::Picks;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -26,6 +27,9 @@ pub struct SiteSettings {
     /// "Thomas": the app says "tell Thomas" and "Send to Thomas".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
+    /// Buddies the owner picked by hand (see `banada_core::buddy::Picks`).
+    #[serde(default, skip_serializing_if = "Picks::is_empty", deserialize_with = "banada_core::buddy::lenient_picks")]
+    pub buddies: Picks,
 }
 
 impl SiteSettings {
@@ -46,7 +50,7 @@ impl SiteSettings {
 
     /// Trimmed, capped, and `None` when empty.
     pub fn cleaned(&self) -> Self {
-        SiteSettings { message: clean_text(self.message.as_deref()), owner: clean_text(self.owner.as_deref()) }
+        SiteSettings { message: clean_text(self.message.as_deref()), owner: clean_text(self.owner.as_deref()), buddies: self.buddies.clone() }
     }
 }
 
@@ -81,8 +85,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("banada-site-settings-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         assert_eq!(SiteSettings::load(&dir).unwrap(), SiteSettings::default());
-        SiteSettings { message: Some(" Friday 8pm ".into()), owner: Some("".into()) }.save(&dir).unwrap();
-        assert_eq!(SiteSettings::load(&dir).unwrap(), SiteSettings { message: Some("Friday 8pm".into()), owner: None });
+        SiteSettings { message: Some(" Friday 8pm ".into()), owner: Some("".into()), ..Default::default() }.save(&dir).unwrap();
+        assert_eq!(SiteSettings::load(&dir).unwrap(), SiteSettings { message: Some("Friday 8pm".into()), ..Default::default() });
         let _ = fs::remove_dir_all(&dir);
     }
 }

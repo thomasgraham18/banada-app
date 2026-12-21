@@ -22,7 +22,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-use banada_core::{catalog::Catalog, Error};
+use banada_core::{
+    buddy::{pick_key, Buddy, Picks},
+    catalog::Catalog,
+    Error,
+};
 
 use super::log;
 use crate::features::ContentUpdate;
@@ -89,6 +93,8 @@ pub struct ContentChecks {
     /// saved), for Home.
     message: Option<String>,
     owner: Option<String>,
+    /// Buddies the owner picked by hand; `None` until a list was seen.
+    picks: Option<Picks>,
 }
 
 impl Default for ContentChecks {
@@ -116,6 +122,7 @@ impl ContentChecks {
             status: Status::NotChecked,
             message: None,
             owner: None,
+            picks: None,
         }
     }
 
@@ -132,6 +139,17 @@ impl ContentChecks {
     /// The owner's first name, if the pack list gives it.
     pub fn owner(&self) -> Option<&str> {
         self.owner.as_deref()
+    }
+
+    /// The site didn't answer: the server's PC is off.
+    pub fn offline(&self) -> bool {
+        matches!(self.status, Status::Offline { .. })
+    }
+
+    /// The buddy the owner picked for this install, if any. The outer
+    /// `None`: no pack list seen yet, so nothing is known.
+    pub fn buddy_pick(&self, install_id: &str) -> Option<Option<Buddy>> {
+        self.picks.as_ref().map(|p| p.get(&pick_key(install_id)).copied())
     }
 
     pub fn checking(&self) -> bool {
@@ -193,6 +211,7 @@ impl ContentChecks {
                 Ok((catalog, saved)) => {
                     self.message = catalog.message().map(str::to_owned);
                     self.owner = catalog.owner.clone().filter(|o| !o.trim().is_empty());
+                    self.picks = Some(catalog.buddies.clone());
                     if saved {
                         log::info("content check: server not reached; using the saved pack list");
                         self.status = Status::Offline { last_ok: self.last_ok() };

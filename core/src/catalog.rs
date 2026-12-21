@@ -10,6 +10,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    buddy::Picks,
     error::{Error, Result},
     manifest::check_version,
 };
@@ -109,6 +110,9 @@ pub struct Catalog {
     /// instead of "the person who runs the server".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
+    /// Buddies the owner picked by hand for some friends (see `buddy`).
+    #[serde(default, skip_serializing_if = "Picks::is_empty", deserialize_with = "crate::buddy::lenient_picks")]
+    pub buddies: Picks,
 }
 
 impl Catalog {

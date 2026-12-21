@@ -73,7 +73,7 @@ impl SiteUi {
         let live = std::fs::read(ws.site().join("catalog.json"))
             .ok()
             .and_then(|b| banada_core::catalog::Catalog::parse(&b).ok())
-            .map(|c| SiteSettings { message: c.message, owner: c.owner }.cleaned())
+            .map(|c| SiteSettings { message: c.message, owner: c.owner, buddies: c.buddies }.cleaned())
             .unwrap_or_default();
         SiteUi { form: saved.clone(), saved, live }
     }

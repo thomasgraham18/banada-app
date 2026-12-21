@@ -45,7 +45,7 @@ use banada_ui::{self as kit, human_size, plural, space, text_strong, Tone};
 use eframe::egui::{self, RichText};
 
 use crate::{
-    features::{is_newer, mods::worker::Changes, Card, ContentUpdate, Cx, Feature, GuideStep, Playable},
+    features::{is_newer, mods::worker::Changes, Card, ContentUpdate, Cx, Feature, GameServer, GuideStep, Playable},
     services::tasks::{Ended, Reporter, TaskId, TaskState},
 };
 use servers::Servers;
@@ -1054,6 +1054,18 @@ impl Feature for Minecraft {
             badge,
             action: None,
         }
+    }
+
+    fn has_installed(&self) -> bool {
+        matches!(&self.list, List::Loaded(packs) if packs.iter().any(|p| matches!(p.installed, Installed::Yes { .. })))
+    }
+
+    fn game_server(&self) -> Option<GameServer> {
+        let List::Loaded(packs) = &self.list else { return None };
+        Some(match self.servers.get(main_server(packs)?)? {
+            servers::State::Offline => GameServer::Asleep,
+            servers::State::Online(on) => GameServer::Awake { players: on.players },
+        })
     }
 
     fn catalog_changed(&mut self, catalog: &Catalog, cx: &mut Cx) {

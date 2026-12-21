@@ -134,7 +134,7 @@ mod imp {
     }
 
     pub struct Tray {
-        _icon: TrayIcon,
+        icon: TrayIcon,
         open: MenuId,
         check: MenuId,
         quit: MenuId,
@@ -168,7 +168,18 @@ mod imp {
                 let _ = MENU.0.send(e);
                 wake.request_repaint();
             })));
-            Some(Tray { _icon: tray, open: open.id().clone(), check: check.id().clone(), quit: quit.id().clone() })
+            Some(Tray { icon: tray, open: open.id().clone(), check: check.id().clone(), quit: quit.id().clone() })
+        }
+
+        /// The buddy's head (a square of straight RGBA) instead of the logo.
+        pub fn set_picture(&self, rgba: Vec<u8>, size: u32) {
+            if let Ok(icon) = tray_icon::Icon::from_rgba(rgba, size, size) {
+                let _ = self.icon.set_icon(Some(icon));
+            }
+        }
+
+        pub fn set_words(&self, words: &str) {
+            let _ = self.icon.set_tooltip(Some(words));
         }
 
         /// What was clicked since the last look.
@@ -290,6 +301,10 @@ mod imp {
         pub fn new(_: &egui::Context) -> Option<Tray> {
             None
         }
+
+        pub fn set_picture(&self, _: Vec<u8>, _: u32) {}
+
+        pub fn set_words(&self, _: &str) {}
 
         pub fn poll(&self) -> Vec<TrayAsk> {
             Vec::new()

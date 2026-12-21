@@ -267,7 +267,11 @@ pub fn segmented(ui: &mut Ui, labels: [&str; 2], chosen: usize, colors: [Color32
 /// A tag: mono capitals in a 1 px outline of its tone's colour, with a
 /// faint glow ("OK", "NEW", "UPDATED", "1 update").
 pub fn badge(ui: &mut Ui, label: &str, tone: Tone) -> Response {
-    let color = tone.color();
+    tag(ui, label, tone.color())
+}
+
+/// A badge in any of the design's colours.
+pub fn tag(ui: &mut Ui, label: &str, color: Color32) -> Response {
     let galley = ui.painter().layout_job(spaced_job(&tag_case(label), mono(11.0), color, 0.12));
     let size = galley.size() + vec2(16.0, 6.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
