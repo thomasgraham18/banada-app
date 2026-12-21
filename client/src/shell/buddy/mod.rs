@@ -752,9 +752,9 @@ impl BuddyUi {
 
     // ------------------------------------------------------------- Home ---
 
-    /// The top of Home: the igloo on its violet line with the buddy beside
-    /// the door. The board's scene is 640 x 250.
-    pub fn home_scene(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, igloo: &IglooSave, owner: &str) -> Option<Nav> {
+    /// The top of Home: the Sleepy Bear igloo on its violet line with the buddy
+    /// beside it. The board's scene is 640 x 250. `awake`: a friend is here.
+    pub fn home_scene(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, igloo: &IglooSave, owner: &str, awake: bool) -> Option<Nav> {
         const SCENE: Vec2 = vec2(640.0, 250.0);
         let moves = self.moves();
         let mut nav = None;
@@ -763,7 +763,10 @@ impl BuddyUi {
         let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), SCENE.y), Sense::hover());
         let left = row.center().x - SCENE.x / 2.0;
         let at = |x: f32, y: f32| pos2(left + x, row.top() + y);
-        let igloo_h = paint_igloo(ui.painter(), at(110.0, 40.0));
+        if awake {
+            art::paint_aurora(ui.painter(), Rect::from_min_size(at(0.0, 0.0), vec2(640.0, 70.0)));
+        }
+        let igloo_h = paint_igloo(ui.painter(), at(110.0, 40.0), awake);
         let ground = at(0.0, 250.0 - (210.0 - igloo_h) / 2.0 - igloo_h * 7.0 / 190.0).y;
         // Its corner: what came from the Snow Market.
         let place = Rect::from_min_size(at(110.0, 40.0 + (210.0 - igloo_h) / 2.0), vec2(420.0, igloo_h));
@@ -853,11 +856,14 @@ impl BuddyUi {
         }
 
         // What it says. Asleep, it says nothing.
+        let mut tagged = false;
         let tag = Rect::from_min_max(at(430.0, -20.0), at(640.0, 76.0));
         let tip = at(530.0, 100.0);
         if let Some(words) = small_talk {
+            tagged = true;
             speech_tag(ui, tag, tip, &words, None, false);
         } else if self.up == Some(Up::Missing) && !matches!(self.mood, Mood::Installing(_) | Mood::Broke) {
+            tagged = true;
             if speech_tag(ui, tag, tip, lines::MISSING, Some("Help it look"), true) {
                 self.quiz = Some(Default::default());
             }
@@ -873,6 +879,7 @@ impl BuddyUi {
                 _ if self.offers_a_slide() => Some("Go for a slide".to_owned()),
                 _ => None,
             };
+            tagged = true;
             if speech_tag(ui, tag, tip, &words, link.as_deref(), matches!(self.mood, Mood::Update(_))) {
                 nav = match self.mood {
                     Mood::Broke => Some(Nav::Go(Page::CheckPc)),
@@ -880,6 +887,10 @@ impl BuddyUi {
                     _ => Some(Nav::Go(Page::SnowRun)),
                 };
             }
+        }
+        // The sleeping igloo's Z's go where a speech tag would be.
+        if !awake && !tagged {
+            art::paint_snooze(ui.painter(), place);
         }
         nav
     }
@@ -1284,9 +1295,9 @@ fn found(ui: &mut egui::Ui, settings: &Settings, moves: bool) -> bool {
 
 /// The igloo on Home, in the 420 x 210 the board gives it from `at`. Returns
 /// its height.
-fn paint_igloo(painter: &egui::Painter, at: Pos2) -> f32 {
+fn paint_igloo(painter: &egui::Painter, at: Pos2, awake: bool) -> f32 {
     let height = 420.0 * 190.0 / 404.0;
-    art::paint_igloo(painter, Rect::from_min_size(at + vec2(0.0, (210.0 - height) / 2.0), vec2(420.0, height)));
+    art::paint_igloo(painter, Rect::from_min_size(at + vec2(0.0, (210.0 - height) / 2.0), vec2(420.0, height)), awake);
     height
 }
 
@@ -1294,7 +1305,9 @@ fn paint_igloo(painter: &egui::Painter, at: Pos2) -> f32 {
 pub fn empty_scene(ui: &mut egui::Ui) {
     ui.add_space(space::M);
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 250.0), Sense::hover());
-    paint_igloo(ui.painter(), pos2(row.center().x - 210.0, row.top() + 40.0));
+    let at = pos2(row.center().x - 210.0, row.top() + 40.0);
+    let height = paint_igloo(ui.painter(), at, false);
+    art::paint_snooze(ui.painter(), Rect::from_min_size(at + vec2(0.0, (210.0 - height) / 2.0), vec2(420.0, height)));
 }
 
 /// One moment of the buddy's little act on Home.

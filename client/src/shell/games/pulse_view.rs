@@ -284,7 +284,7 @@ impl View<'_> {
         if span.end >= self.night.len() {
             let w = 240.0 * k;
             let foot = self.at(self.night.len() as f32 - 14.0, 0.0);
-            art::paint_igloo(&self.painter, Rect::from_min_size(foot - vec2(0.0, w * 183.0 / 404.0), vec2(w, w * 190.0 / 404.0)));
+            art::paint_igloo(&self.painter, Rect::from_min_size(foot - vec2(0.0, w * 183.0 / 404.0), vec2(w, w * 190.0 / 404.0)), true);
         }
     }
 
