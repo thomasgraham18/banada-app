@@ -35,6 +35,9 @@ every day, it should be a nice place to be. That is why there is an igloo, and w
   control their PC until either of you stops it. That part runs
   [RustDesk](https://github.com/rustdesk/rustdesk), a separate AGPL-3.0 program that Banada downloads
   when it is first needed.
+- **WinUtil built in.** [Chris Titus Tech's Windows Utility](https://github.com/ChrisTitusTech/winutil) (MIT)
+  with Banada's own page: install apps, tweak and fix Windows. Always his newest release, and nothing runs
+  before the player has seen the whole list.
 - **Tools and file packs too.** Plain downloads go straight to a folder they choose.
 
 ### For you
@@ -82,7 +85,8 @@ An igloo lit by neon on an arctic night. Thin glowing lines on near-black navy, 
 - **Three typefaces.** Yellowtail for the logo and titles, DM Mono for labels and buttons, DM Sans for reading.
 - **Plain words.** The app says what happened and what to do next, without jargon.
 
-Banada Admin wears the same look in black and violet, so you can't mix the two up. The full rules
+Banada Admin wears the same look in black and violet. Banada and Banada Panel can too: there is a switch
+for it, and the arctic night stays the default. The full rules
 are in [reference/DESIGN.md](reference/DESIGN.md), and the code is in `ui/`.
 
 ## How it's built

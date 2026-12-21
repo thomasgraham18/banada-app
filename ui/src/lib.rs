@@ -16,6 +16,7 @@ mod item;
 pub mod paint;
 pub mod sprite;
 pub mod tokens;
+pub mod wheel;
 pub mod widgets;
 pub mod window;
 

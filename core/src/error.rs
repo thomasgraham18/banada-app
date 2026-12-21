@@ -124,6 +124,10 @@ pub enum Error {
     #[error("Prism Launcher setup: {0}")]
     PrismSetup(String),
 
+    /// WinUtil's newest release couldn't be found, checked or read.
+    #[error("WinUtil: {0}")]
+    WinUtil(String),
+
     /// The install record on disk is unreadable or inconsistent.
     #[error("install record problem: {0}")]
     Receipt(String),
@@ -201,6 +205,9 @@ impl Error {
             Error::PrismSetup(_) => "Couldn't get Prism Launcher's installer from its official \
                  download page, so nothing was run. You can install it yourself from \
                  prismlauncher.org, then press Refresh."
+                .into(),
+            Error::WinUtil(_) => "Couldn't use the newest WinUtil from its GitHub page, so nothing \
+                 was run. Please try again later."
                 .into(),
             Error::Receipt(_) => "Banada's record of this install is damaged. Please tell \
                  the person who runs the server."

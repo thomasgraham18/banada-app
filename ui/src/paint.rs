@@ -277,6 +277,12 @@ pub enum Icon {
     Sliders,
     /// A server (the admin tool).
     Server,
+    /// Check my PC: a screen on its foot.
+    Monitor,
+    /// Request help: a lifebuoy.
+    Lifebuoy,
+    /// Fold or unfold the sidebar: a window with its left part split off.
+    Sidebar,
     ChevronRight,
     Minimize,
     Maximize,
@@ -332,6 +338,22 @@ pub fn icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 closed(vec![p(3.0, top), p(17.0, top), p(17.0, top + 6.0), p(3.0, top + 6.0)]);
                 painter.circle_filled(p(6.0, top + 3.0), 1.1 * scale, color);
             }
+        }
+        Icon::Monitor => {
+            closed(vec![p(2.5, 3.5), p(17.5, 3.5), p(17.5, 13.5), p(2.5, 13.5)]);
+            line(vec![p(10.0, 13.5), p(10.0, 17.0)]);
+            line(vec![p(6.5, 17.0), p(13.5, 17.0)]);
+        }
+        Icon::Lifebuoy => {
+            painter.circle_stroke(p(10.0, 10.0), 7.5 * scale, stroke);
+            painter.circle_stroke(p(10.0, 10.0), 3.2 * scale, stroke);
+            for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                line(vec![p(10.0 + 2.3 * x, 10.0 + 2.3 * y), p(10.0 + 5.3 * x, 10.0 + 5.3 * y)]);
+            }
+        }
+        Icon::Sidebar => {
+            closed(vec![p(2.5, 4.0), p(17.5, 4.0), p(17.5, 16.0), p(2.5, 16.0)]);
+            line(vec![p(7.5, 4.0), p(7.5, 16.0)]);
         }
         Icon::ChevronRight => {
             line(vec![p(8.0, 5.0), p(13.0, 10.0), p(8.0, 15.0)]);

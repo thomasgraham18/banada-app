@@ -3,9 +3,13 @@
 Last updated: 2026-12-21. Read `agent.md` first for conventions and rules.
 
 ## Where things stand
-- On `main`, not released: the optional dark theme for Banada and Banada Panel (Panel needs its own
-  release).
-- **Banada 0.16.0** is released (2026-12-21): the buddy's own page, growth points, achievements and their
+- On `main`, not released: the buddy's games and things (Polar Pulse, Igloo 21, shells, the Pantry, the Snow
+  Market). Bonus days need the site server of the same release, which knows how far a buddy can be. Not built: a
+  friends' board for Polar Pulse (a run is kept as its key presses, so a server could replay it).
+- **Banada 0.18.0** is released (2026-12-21): the WinUtil page.
+- 0.17.0 (2026-12-21): the sidebar folds, buddy names come from a wheel, and there is an
+  optional dark theme.
+- 0.16.0 (2026-12-21) added the buddy's own page, growth points, achievements and their
   Discord posts (Banada Bot 89f6aa1), and a new README.
 - 0.15.0 (2026-12-21) added
   Send files (into the owner's Inbox) and Banada on the Discord profile. 0.14.0 added
@@ -17,7 +21,7 @@ Last updated: 2026-12-21. Read `agent.md` first for conventions and rules.
   Sync from Prism to the admin's Minecraft page. 0.9.0 added the Mod settings tab to its Server page. 0.8.3 added
   approved install ids (access control, off until the owner turns it on), the new names and
   icons, the MIT licence, SECURITY.md and the README's privacy note.
-- **Banada Panel 0.2.1** (quieter console; 0.2.0 added Mod settings) is released on GitHub (`github.com/thomasgraham18/banada-panel`).
+- **Banada Panel 0.3.0** (optional dark theme; 0.2.1 made the console quieter; 0.2.0 added Mod settings) is released on GitHub (`github.com/thomasgraham18/banada-panel`).
 - All roadmap phases are done and released: 0 baseline, 1 hub, 2 installer and signed app
   updates, 3 catalog and Downloads, 4 Minecraft via Prism, 5 content updates, 6 polish,
   diagnostics and security. Since then: offline mode, Play on Home, usage and outcome reports,
@@ -31,6 +35,9 @@ Last updated: 2026-12-21. Read `agent.md` first for conventions and rules.
   (`scripts/icons.py`). The data folder stays `BanadaMods` (renaming it would orphan installs).
 
 ## Open, needs the owner
+- **WinUtil on a normal Windows 11 PC** (owner, 2026-12-21: released without it, do it later): in Windows
+  Sandbox, which works after a restart. Real changes were only tried on GitHub's machines, where nobody
+  has to press Yes for administrator. Still to try: that question (Yes and No), and installing an app on Windows 11.
 - **On-screen checks never done** (kept for later, owner 2026-12-20): a Minecraft install and
   update through Prism end to end; the admin's Server page since it moved to the shared crates;
   the Banada Panel installer; a real server jar with real Modrinth downloads; "Close anyway"

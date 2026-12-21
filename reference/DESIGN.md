@@ -107,7 +107,9 @@ names. Status colours only for status, never decoration.
 - **Sidebar** (`NAV_WIDTH` 260 px): the script logo, numbered mono navigation (`nav_entry`:
   "01  Home"; each entry has a divider under it; the active one is cyan with a glowing
   underline), a footer in small mono capitals (app version, whether the pack list was signed and
-  when it was checked). A faint cyan line splits it from the page.
+  when it was checked). A faint cyan line splits it from the page. In Banada it folds down to icons
+  (`NAV_FOLDED_WIDTH` 68 px, `nav_icon`, each at the height of its entry) with the button beside the logo or
+  Ctrl+B: it slides for 0.22 s while one look fades into the other. Names are tips to the right.
 - **Pages** scroll with `page_scroll` (margins inside, so the scroll bar is at the window's
   edge) and start with `page_header_with`: optional mono eyebrow, script title, optional body
   line, actions top-right.
@@ -131,7 +133,9 @@ names. Status colours only for status, never decoration.
 | `progress_line` | the same, with "UPDATING" and "41 / 96" in mono cyan above | Progress with a count |
 | `card`, `clickable_card` | 1 px `LINE` outline, no fill; clickable ones turn cyan and glow on hover | Grouped content, Home cards |
 | `icon_tile` | cyan line icon in a square outline | Top of a Home card |
-| `nav_entry` / `nav_item` | see Layout | Navigation |
+| `nav_entry` / `nav_item`, `nav_icon` | see Layout | Navigation |
+| `icon_button` | a bare muted icon, accent under the mouse, with a tip | Folding the sidebar |
+| `wheel::Wheel` | names on a drum between two glowing lines, smaller and dimmer away from the middle; no end | Picking a buddy's name |
 | `logo`, `script_title`, `heading` | Yellowtail, warm white, coral glow | Logo, page titles |
 | `eyebrow`, `section_label`, `mono_label` | mono capitals, cyan (labels) or muted | Over titles and groups |
 | `divider` | 1 px `LINE_SOFT` | Between list rows |
@@ -162,7 +166,8 @@ do about it in one or two short sentences, in the words of its temper.
 - Don't: photos or the raster igloo as a background, gradients, glassmorphism, rounded cards,
   big filled buttons, emoji, Inter, more than one coral thing per screen (row actions are
   `secondary_button` or `small_button`).
-- Motion: hover and selection fades (`FADE`, about 0.12 s) and progress only. Nothing moves on
+- Motion: hover and selection fades (`FADE`, about 0.12 s), progress, and what the player sets going
+  (folding the sidebar, turning a wheel; at once with Windows' "Animation effects" off). Nothing moves on
   its own when nothing is happening (it would keep the CPU busy).
 - The one exception is the **buddy** (approved 2026-12-20): a short trick every few seconds, slow
   breathing while asleep, pacing during an install. Only while the window has the focus, and never with

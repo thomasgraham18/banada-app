@@ -534,6 +534,54 @@ pub fn nav_entry(ui: &mut Ui, number: Option<usize>, label: &str, selected: bool
 
 pub const NAV_ENTRY_HEIGHT: f32 = 42.0;
 
+/// A navigation entry in the folded sidebar: its icon alone, with the name
+/// beside it under the mouse. The rest is as in `nav_entry_sized`.
+pub fn nav_icon(ui: &mut Ui, icon: Icon, label: &str, selected: bool, dot: bool, height: f32) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
+    let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered(), FADE);
+    let chosen = ui.ctx().animate_bool_with_time(response.id.with("selected"), selected, FADE * 1.5);
+    let painter = ui.painter();
+    let color = MUTED.lerp_to_gamma(TEXT, hover * (1.0 - chosen)).lerp_to_gamma(accent(), chosen);
+    let y = rect.bottom() - 0.5;
+    painter.hline(rect.x_range(), y, Stroke::new(1.0, look().line));
+    if chosen > 0.0 {
+        let line = vec![egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)];
+        paint::neon_line(painter, line, 1.0, accent().gamma_multiply(chosen));
+        paint::glow(painter, rect.center(), 20.0, accent().gamma_multiply(0.18 * chosen));
+    }
+    let at = Rect::from_center_size(rect.center(), Vec2::splat(20.0));
+    paint::icon(painter, at, icon, color);
+    if dot {
+        painter.circle_filled(at.right_top(), 6.0, accent().gamma_multiply(0.15));
+        painter.circle_filled(at.right_top(), 3.0, accent());
+    }
+    beside(response, label)
+}
+
+/// A bare icon to press, with what it does as its tip.
+pub fn icon_button(ui: &mut Ui, icon: Icon, size: Vec2, hint: &str) -> Response {
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered(), FADE);
+    let at = Rect::from_center_size(rect.center(), Vec2::splat(20.0));
+    paint::icon(ui.painter(), at, icon, MUTED.lerp_to_gamma(accent(), hover));
+    beside(response, hint)
+}
+
+/// What an icon in the sidebar has in common: a hand, a focus ring, its name
+/// for screen readers, and a tip to its right (under it, it would cover the
+/// next one).
+pub fn beside(response: Response, label: &str) -> Response {
+    if response.has_focus() {
+        let ring = egui::Shape::rect_stroke(response.rect, 0, Stroke::new(1.0, accent()), StrokeKind::Outside);
+        response.ctx.layer_painter(response.layer_id).add(ring);
+    }
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    let mut tip = egui::Tooltip::for_enabled(&response);
+    tip.popup = tip.popup.align(egui::RectAlign::RIGHT);
+    tip.show(|ui| ui.label(label));
+    response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
 /// `nav_entry`, lower when the window is too small for all of them.
 pub fn nav_entry_sized(ui: &mut Ui, number: Option<usize>, label: &str, selected: bool, dot: bool, height: f32) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());

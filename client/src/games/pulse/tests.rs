@@ -42,12 +42,12 @@ fn person(night: &Night, mut w: World, sloppy: f64, slow: f64, seed: u64) -> Wor
         let line = |n: u32| night.path[((w.tick + n) as usize).min(night.path.len() - 1)];
         match night.ground_at(w.tick) {
             Ground::Ice(_) => held = hops.iter().any(|h| (*h..h + 4).contains(&w.tick)),
-            Ground::Water if w.tick % slow == 0 => {
+            Ground::Water if w.tick.is_multiple_of(slow) => {
                 let ahead = slow + 6;
                 held = w.y + w.v * (ahead as f32) < line(ahead) + dice.off(wrong) as f32;
             }
             Ground::Air if held => held = w.tick < let_go,
-            Ground::Air if w.tick % slow == 0 => {
+            Ground::Air if w.tick.is_multiple_of(slow) => {
                 let soon = slow / 2;
                 // Not before it would sink under the lowest bit coming up.
                 let low = (0..CELL).map(line).fold(f32::MAX, f32::min);

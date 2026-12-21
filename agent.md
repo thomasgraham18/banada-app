@@ -10,6 +10,7 @@ click. Each kind of thing is an *experience*, which the app shows as a *feature*
 - **Mods:** install mod packs into games, safely and reversibly.
 - **Downloads:** plain files saved to a folder.
 - **Minecraft:** a modpack installed into Prism Launcher, with Play from Home.
+- **WinUtil:** Chris Titus Tech's Windows Utility (apps, tweaks, fixes) with Banada's own page.
 
 The owner (Thomas) publishes packs with the admin tool on his home PC. The site is served
 statically through a Cloudflare Tunnel. Banada keeps itself up to date from a signed feed and
@@ -28,6 +29,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - `detect/`: Steam detection (`steam.rs`, `vdf.rs`); finding Prism Launcher (`prism.rs`: the player's pick, registry, default folder, PATH; data folder; `InstanceDir`).
 - `minecraft.rs`: Minecraft packs: `MinecraftInfo` (manifest `minecraft` block), `read_pack_file` (mmc-pack.json), `never_shipped`, `check_manifest`, `is_server_address`, `instance_folder_name` = `Banada-<id>`.
 - `prism_setup.rs`: Prism's official Windows installer from the GitHub API, checked against the release's SHA-256 digest.
+- `winutil.rs`: Chris Titus's WinUtil: the newest release from its GitHub (one `winutil.ps1`, checked against the release's SHA-256 digest, saved in `<data>\winutil` and hashed again on every read) and the `Lists` embedded in it. `is_on` reads a preference's state without changing it.
 - `install.rs`: journaled install; downloads (`DOWNLOAD_WORKERS` files at once) and verifies into a temp folder first; `reuse_installed` copies unchanged files on update.
 - `receipt.rs`: install record, a journal (`InProgress` before the first change).
 - `uninstall.rs`: undo; removes folders left empty.
@@ -42,13 +44,13 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - `identity.rs`: `ClientId`: the random install id and version the app sends as `X-Banada-Id` / `X-Banada-Version` to Banada's own site only (never GitHub). The id is always sent (it is what access control approves); Settings' switch (`skip_usage_id`) only adds `X-Banada-No-Usage: 1`, and the server then logs nothing but refusals. Settings shows the id as "This PC's code" with Copy. A 403 from the site is `Error::NotApproved`.
 - `error.rs`: `Error`; `user_message()` gives plain English.
 
-**`ui/` (`banada_ui`):** the "Line Igloo" look, in two themes (`Theme`): `Igloo` (`ARCTIC`, navy and cyan: the default of Banada and Panel) and `Dark` (`BLACK`, black and violet: Admin, and a setting in the other two; `switch_theme` changes it live); every screen asks `look()` / `accent()`, not `CYAN`, `LINE` or `BG`. `tokens.rs` (Line Igloo colours `GROUND`/`CYAN`/`CORAL`/`MINT`/`AMBER`/`VIOLET`, older names kept as aliases, space, `NAV_WIDTH`, `TITLE_BAR_HEIGHT`), `fonts.rs` (DM Sans, DM Mono, Yellowtail script, embedded), `widgets.rs` (outline card, coral primary / cyan secondary buttons, tags, `segmented`, progress lines, `nav_entry`, `logo`, `page_header_with`, `page_scroll`, `split_row`, `on_air_sign`), `paint.rs` (neon lines and glow text, the `igloo` drawing, line `Icon`s, `text_elided`), `buddy_art.rs` + `buddy.rs` (the buddies, hats, ice, props and Snow Run scenery, the approved boards' SVG word for word), `igloo_art.rs` + `item.rs` (the games' drawings and what the Snow Market sells), `sprite.rs` (draws SVG with resvg into cached textures; animate with `Pose`, never by changing the SVG per frame), `window.rs` (the frameless window's title bar and resize edges), `format.rs` (`plural`, `human_size`). Spec: `reference/DESIGN.md`.
+**`ui/` (`banada_ui`):** the "Line Igloo" look, in two themes (`Theme`): `Igloo` (`ARCTIC`, navy and cyan: the default of Banada and Panel) and `Dark` (`BLACK`, black and violet: Admin, and a setting in the other two; `switch_theme` changes it live); every screen asks `look()` / `accent()`, not `CYAN`, `LINE` or `BG`. `tokens.rs` (Line Igloo colours `GROUND`/`CYAN`/`CORAL`/`MINT`/`AMBER`/`VIOLET`, older names kept as aliases, space, `NAV_WIDTH`, `TITLE_BAR_HEIGHT`), `fonts.rs` (DM Sans, DM Mono, Yellowtail script, embedded), `widgets.rs` (outline card, coral primary / cyan secondary buttons, tags, `segmented`, progress lines, `nav_entry`, `logo`, `page_header_with`, `page_scroll`, `split_row`, `on_air_sign`), `paint.rs` (neon lines and glow text, the `igloo` drawing, line `Icon`s, `text_elided`), `buddy_art.rs` + `buddy.rs` (the buddies, hats, ice, props and Snow Run scenery, the approved boards' SVG word for word), `igloo_art.rs` + `item.rs` (the games' drawings and what the Snow Market sells), `sprite.rs` (draws SVG with resvg into cached textures; animate with `Pose`, never by changing the SVG per frame), `wheel.rs` (`Wheel`, the endless picker wheel), `window.rs` (the frameless window's title bar and resize edges), `format.rs` (`plural`, `human_size`). Spec: `reference/DESIGN.md`.
 
 **`client/` (the `banada` exe)**
 - `client/src/games/`: the rules of the buddy's games, without a window. `save.rs`: `Igloo` keeps `data\igloo.json`, sealed with `banada_core::seal` (an HMAC with this install's id: it only shows careless edits, it is no security). `economy.rs`: every source of shells and treats with its cap, all by Banada's own day counter (`BuddySave::days`), never the clock; five treats a week = one bonus day. `market.rs`: prices and the weekly stall. `blackjack.rs`: the table; its seeded shoe and the hand are saved before a card is shown, so quitting takes nothing back. `pulse/`: `nights.rs`/`level.rs` (six Nights as text, with their tunes), `world.rs` (fixed ticks, no floats from the clock; a run is its key presses and can be replayed), `synth.rs` (the music and sounds). Shells never go on a leaderboard or to the site, and nothing may ever sell them.
 - `shell/`:
-  - `mod.rs`: nav, routing, close-while-busy guard; runs content checks and announces updates.
-  - `buddy/`: the player's buddy: `mod.rs` (`Mood` from `Facts`, the Home scene, sidebar footer, menu and hats), `growth.rs` (points for `services::deeds::Deed`s, once a day each; achievements), `page.rs` (its own page), `hatch.rs` (the first meeting, shown instead of every page until it has a name), `lines.rs` (what it says, by temper). Saved in `settings.json` under `buddy`. `snow_run.rs`: the mini-game (`World` is the game without a window). `buddy/tricks.rs`: the tricks a full treat jar teaches, as movement. `games/`: the pages of the buddy's games and things (`Games` owns the shells and all four; `Desk` is what a page gets): `pantry.rs`, `market.rs`, `cards.rs` (Igloo 21: lays cards one by one, only once the hand is on disk), `pulse.rs` (Polar Pulse: time from the music, one key change per tick) and `pulse_view.rs` (its picture). `lineup.rs`: the friends' lineup on Home and the rows of Snow Run's Igloo board, from `services/friends.rs`.
+  - `mod.rs`: nav (`nav_full`, or `nav_folded` with `sidebar_folded` in the settings), routing, close-while-busy guard; runs content checks and announces updates.
+  - `buddy/`: the player's buddy: `mod.rs` (`Mood` from `Facts`, the Home scene, sidebar footer, menu and hats), `growth.rs` (points for `services::deeds::Deed`s, once a day each; achievements), `page.rs` (its own page), `hatch.rs` (the first meeting, shown instead of every page until it has a name), `lines.rs` (what it says, by temper), `names.rs` (the names it can have and the picker; the first meeting's suggestions in `core/src/buddy.rs` must be among them). Saved in `settings.json` under `buddy`. `snow_run.rs`: the mini-game (`World` is the game without a window). `buddy/tricks.rs`: the tricks a full treat jar teaches, as movement. `games/`: the pages of the buddy's games and things (`Games` owns the shells and all four; `Desk` is what a page gets): `pantry.rs`, `market.rs`, `cards.rs` (Igloo 21: lays cards one by one, only once the hand is on disk), `pulse.rs` (Polar Pulse: time from the music, one key change per tick) and `pulse_view.rs` (its picture). `lineup.rs`: the friends' lineup on Home and the rows of Snow Run's Igloo board, from `services/friends.rs`.
   - `home.rs`: the buddy's scene, owner's message, Play (or the first-run guide), cards, Updates. `activity.rs`, `check_page.rs` (Check my PC), `settings_page.rs` (incl. "Send to <owner>", also shown on Check my PC).
   - `help_bar.rs`: Request help's sidebar button, the top bar with Stop, and the small always-on-top bar while the owner is connected. Debug builds: `BANADA_HELP_PREVIEW=download|preparing|waiting|connected|failed|finished` shows a state without a session.
   - The shell never matches on feature ids.
@@ -70,6 +72,11 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   - `servers.rs`: asks the packs' servers for their status every minute (`mccp_core::mcping`).
   - `playing.rs`: is a pack being played: a Java whose command line names `<instance>/natives` (looked for every 10 s, only while Discord shows it).
   - `prism.rs`: is Prism running, launch (`-l <folder> [-s <server>]`), run its installer.
+- `features/winutil/`:
+  - `mod.rs`, `view.rs`, `icons.rs`: the page and what is picked. Choosing changes nothing.
+  - `plan.rs`: every change becomes a `Plan`, shown for a last look; only its button starts it. A restore point is ticked by default for changes to Windows, and if it fails nothing else runs.
+  - `run.rs` + `runner.ps1`: does the steps, elevated (Windows asks). The elevated command carries the hashes of the runner and the request, and the request WinUtil's, so a swapped file is refused. The runner takes only functions and lists out of `winutil.ps1` (never its start-up code or window) and calls what WinUtil's own buttons call; a release that lost one of those functions is refused before anything runs. Progress is one JSON object per line; the last 10 runs, with WinUtil's log, stay in `<data>\winutil\runs`.
+  - Never run its changes on the owner's PC to test. `cargo test -p client the_runner -- --ignored` changes nothing; real changes run on GitHub's throwaway machines (`.github/workflows/winutil.yml`: push a branch named `winutil-real-test...`). `BANADA_WINUTIL_PART=tweaks|features|builtin|updates|review` picks what a debug build shows first.
 - `services/` (`pc.rs` gathers the `PcInfo`, `health.rs` its slower half from Windows: updates, event log, WMI, temperatures; each part on its own thread with one time limit. The processor's temperature needs an administrator driver, so it is left out):
   - `tasks.rs`: id, progress, cancel, exactly one `Ended`.
   - `notify.rs`, `settings.rs` (`settings.json`, lenient, atomic).
@@ -201,7 +208,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - **Install is all-or-nothing:** download and verify everything first; the apply phase rolls back to the originals.
 - **Downloads never overwrite:** claim the name first ("Name (1)"), and use a move that fails instead of replacing.
 - **Resume, then verify the whole file.** A file that fails twice is deleted.
-- **The server sends data, never instructions to run.**
+- **The server sends data, never instructions to run.** (WinUtil's script is the one downloaded thing that runs: only from its official GitHub release, hash-checked, after the player's own yes.)
 - **App updates and content updates are separate:** a different feed, owner and failure handling.
 - **Never run or use an unverified update:** check the signature over the exact bytes, then size and SHA-256.
 - **Never use unsigned content:** the client gets catalog and manifests only through `services::server()` / `server_for_lists()` (verifying; saved copies are verified again on every read); blobs are trusted only by the hash in a verified manifest.
@@ -256,7 +263,7 @@ Debug-only environment variables:
 - `scripts/readme_art.py` draws the README banner and colours (`assets/readme/*.svg`) from the buddies in the code; needs `fonttools`.
 - `BANADA_BUDDY_PREVIEW="update elder fox toque menu"`: shows a buddy mood, stage, species, hat, its menu, a
   step of the first meeting (`door`, `cracked`, `out`), a Snow Run that ended (`over`) or the smallest window
-  (`small`), the games' purse and things (`rich`, `poor`, `everything`, `happy`, an item like `bow-tie`), an Igloo 21 hand (`hand`, `bust`, `blackjack`, `split`) or a Polar Pulse ride (`ride`, `swim`, `glide`, `crash`, `practice`, `home`), `friend` (one just came in) or `friends` (a made-up lineup), `lived` (a few weeks of numbers) and `tall` (a window for a whole page), together with `BANADA_SCREENSHOT`. It changes the settings of the copy it runs in.
+  (`small`), the games' purse and things (`rich`, `poor`, `everything`, `happy`, an item like `bow-tie`), an Igloo 21 hand (`hand`, `bust`, `blackjack`, `split`) or a Polar Pulse ride (`ride`, `swim`, `glide`, `crash`, `practice`, `home`), `friend` (one just came in) or `friends` (a made-up lineup), `names` (the name wheel, open), `lived` (a few weeks of numbers) and `tall` (a window for a whole page), together with `BANADA_SCREENSHOT`. It changes the settings of the copy it runs in.
 
 A commit needs passing tests and clippy, and its message goes in a file (`git commit -F`).
 
@@ -276,6 +283,6 @@ A commit needs passing tests and clippy, and its message goes in a file (`git co
 - **Admin tunnel light:** it loads `catalog.json`, so a site still on the old `games.json` reads "down" even when the tunnel works.
 
 ## 9. Status
-Released: Banada **0.16.0** (2026-12-21) on the owner's site; Banada Panel **0.2.1** (2026-12-21) on
+Released: Banada **0.18.0** (2026-12-21) on the owner's site; Banada Panel **0.3.0** (2026-12-21) on
 GitHub. All roadmap phases (0-6, including Minecraft) are done and released; `progress.md` lists
 what is still open and `CHANGELOG.md` `[Unreleased]` what the next release carries.
