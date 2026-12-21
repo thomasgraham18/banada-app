@@ -178,7 +178,7 @@ pub const TOPICS: &[Topic] = &[
     topic(Hello, 40, &[Dates((12, 31), (12, 31))], &["Last day of the year! I'm spending it here. With you.", "One more sleep and it's a whole new year."]),
     topic(Hello, 40, &[Dates((1, 1), (1, 2))], &["Happy new year! Same igloo, same us.", "Happy new year! My resolution is more fish."]),
     topic(Hello, 40, &[Dates((10, 31), (10, 31))], &["Boo! It's me. Did it work?", "Happy Halloween! I'm dressed as myself."]),
-    topic(Hello, 40, &[Dates((2, 14), (2, 14))], &["Happy Valentine's! I drew you a heart in the snow. It snowed."]),
+    topic(Hello, 40, &[Dates((2, 14), (2, 14))], &["Happy Valentine's! I got you a fish. I ate the fish."]),
     topic(Hello, 40, &[Dates((4, 1), (4, 1))], &["I sold the igloo. April Fools! I'd never.", "Your shoelace is a fish. April Fools!"]),
     topic(Hello, 16, &[Only(Stage::Hatchling)], &["You're so big!", "Hi! I grew a bit. Look. No, look closer.", "You came back! You do that every time!", "Is this still my ice cube? It feels smaller."]),
     topic(Hello, 10, &[AtLeast(Stage::Elder)], &["There you are, old friend.", "After all this time I still get up when you come in."]),

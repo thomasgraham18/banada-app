@@ -215,13 +215,13 @@ impl Answers {
             Glow::Violet => [Colours::VioletMint, Colours::VioletCoral],
         };
         let shape = match self.hour {
-            0 | 1 => Shape::Halo,
-            2 => Shape::Rings,
-            3 => Shape::Ribbons,
-            _ => Shape::Curtain,
+            0 | 1 => Shape::Flare,
+            2 => Shape::Shockwave,
+            3 => Shape::Bolts,
+            _ => Shape::Blizzard,
         };
         let charm = match self.grab {
-            Grab::Hand => Charm::Hearts,
+            Grab::Hand => Charm::Embers,
             Grab::Rod => Charm::Fish,
             Grab::Compass => Charm::Stars,
             Grab::Cocoa => Charm::Steam,
@@ -351,12 +351,12 @@ mod tests {
     #[test]
     fn the_aura_follows_the_answers() {
         let aura = BOARD.aura(ID);
-        assert_eq!((aura.motion, aura.pace, aura.shape, aura.charm), (Motion::Bounce, 2, Shape::Curtain, Charm::Hearts));
+        assert_eq!((aura.motion, aura.pace, aura.shape, aura.charm), (Motion::Bounce, 2, Shape::Blizzard, Charm::Embers));
         assert!(matches!(aura.colours, Colours::VioletMint | Colours::VioletCoral));
         let both: HashSet<_> = ids(50).map(|id| BOARD.aura(&id).colours).collect();
         assert_eq!(both.len(), 2, "the install id picks one of the two pairs");
         let other = Answers { pull: 0, banana: 11, hour: 1, grab: Grab::Nothing, grab_ms: GRAB_MS }.aura(ID);
-        assert_eq!((other.motion, other.pace, other.shape, other.charm), (Motion::Shimmer, 0, Shape::Halo, Charm::Snowflakes));
+        assert_eq!((other.motion, other.pace, other.shape, other.charm), (Motion::Shimmer, 0, Shape::Flare, Charm::Snowflakes));
         assert!(matches!(other.colours, Colours::AmberCoral | Colours::AmberWhite));
     }
 

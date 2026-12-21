@@ -7,6 +7,11 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Changed
+- **Auras have a new "Power-up" look:** a sunrise flare, an afternoon shockwave, sunset bolts or a night
+  blizzard, with more energy in how they move. Everybody keeps their own aura, colours and all. Hearts are
+  gone: they are embers now, and stars are called sparks.
+
 ## [0.20.3] - 2026-12-21
 
 ### Added
