@@ -7,6 +7,12 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Changed
+- Banada, Banada Admin and Banada Panel: screen readers can now read the buttons, links and other controls.
+
+### Fixed
+- Banada Admin: in a low window, the version at the bottom of the side bar no longer sits on top of "Health".
+
 ## [0.21.0] - 2026-12-21
 
 ### Added

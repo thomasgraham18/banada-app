@@ -282,6 +282,37 @@ Debug-only environment variables:
 
 A commit needs passing tests and clippy, and its message goes in a file (`git commit -F`).
 
+### Testing the screens yourself
+**When:** after any change to a screen, run the tour on the pages it touches, at both sizes,
+and look at the pictures. The report only finds some faults; the owner still does the final check.
+
+**How** (Linux, `scripts/ui_test.py`, standard library only; `--help` lists everything):
+```
+python3 scripts/ui_test.py start client --fresh      # or: start admin
+python3 scripts/ui_test.py tour --pages mods,pantry  # no --pages: every page; pictures and report.txt in target/ui-test/tour/<app>/
+python3 scripts/ui_test.py tree                      # then click / type / key / scroll / resize / shot
+python3 scripts/ui_test.py do "buddy fox grown toque"  # client: page, pages, buddy, shells, treats, friends, skip-days, state
+python3 scripts/ui_test.py stop                      # ends only what `start` started
+```
+It needs `xvfb` when there is no display, and installs `egui_mcp` 0.3.0 with cargo if it isn't
+found (`EGUI_MCP=<path>` points at one). Sizes: 1280x800 and the smallest window (client 960x660,
+admin 960x600). A tour page is the top of the page; use `scroll` and `shot` for the rest.
+Controls are found by the name a screen reader gets, so give every new clickable widget one
+(`widget_info`; a text field: `labelled_by` its label).
+
+**The `ui-testing` feature** (`client`, `banada-admin-gui`; off by default; Banada Panel has none) opens
+egui's inspection port and, in the client, the `do` commands (`client/src/shell/test_control.rs`).
+A release build with it fails to compile, and the app refuses to start unless everything is scratch:
+- `BANADA_UI_TEST_DIR`: the client's whole data folder.
+- `BANADA_ADMIN_CONFIG_DIR`: required for admin, not the real one, with the workspace inside it and a port other than 8787.
+- `EGUI_INSPECTION=127.0.0.1:5719`: the port; loopback only.
+- `BANADA_SERVER_URL`, `BANADA_UPDATE_URL`, `BANADA_TEST_CONTENT_PUBKEY`, `BANADA_TEST_PUBKEY`: loopback
+  addresses and test keys, compiled into the client. The script sets all of these.
+
+**Not covered:** the tray, Windows pop-ups and file dialogs, the installer, sound, real Discord sign-in,
+help sessions, anything read from Windows (Linux shows stand-ins, and times are UTC), and how it feels.
+The overlap report can list wrapped text whose boxes cross though nothing on screen does.
+
 ## 8. Gotchas
 - **Never run `cargo fmt`:** the repo isn't rustfmt-formatted, and it rewrites dozens of files.
 - **Frameless window:** with `with_decorations(false)` Windows gives no resize border, so
