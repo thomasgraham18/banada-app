@@ -27,6 +27,8 @@ use crate::{
 const SIZE: f32 = 72.0;
 /// Room for a name of 14 letters, and for an aura.
 const PLACE: f32 = 128.0;
+/// A little igloo, for a friend who is here.
+const IGLOO: egui::Vec2 = egui::Vec2::new(84.0, 44.0);
 /// How high an aura reaches over the ground.
 const TALL: f32 = 122.0;
 /// Under the violet line's top: the two lines of words.
@@ -39,6 +41,22 @@ const NEWS: f32 = 32.0;
 const CARD_WIDTH: f32 = 420.0;
 /// How many the Snow Run board shows.
 const BOARD: usize = 5;
+
+/// Is a friend here right now? The Home igloo wakes up for one.
+pub fn anyone_here(others: &[Friend]) -> bool {
+    others.iter().any(|f| f.here)
+}
+
+/// Across a place `PLACE` wide, from its left: where the buddy stands, and the
+/// middle of its little igloo. A friend who is here has one, and stands beside
+/// it; the player (the big igloo is theirs) and those away stand in the middle.
+fn spots(friend: bool, here: bool) -> (f32, Option<f32>) {
+    if friend && here {
+        (96.0, Some(IGLOO.x / 2.0 + 2.0))
+    } else {
+        (PLACE / 2.0, None)
+    }
+}
 
 /// "Sam", or what a friend without a name is called.
 pub fn owner(f: &Friend) -> &str {
@@ -176,7 +194,13 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool) -> bool {
     let painter = ui.painter();
     let foot = pos2(rect.center().x, rect.top() + TALL);
     let alpha = if place.here { 1.0 } else { 0.45 };
-    art::paint_stage(painter, &dressed, super::standing(&dressed, foot, SIZE * dressed.relative_size()), SIZE, Pose { alpha, ..Pose::default() }, time);
+    let (stands, igloo) = spots(!place.key.is_empty(), place.here);
+    if let Some(x) = igloo {
+        let house = Rect::from_min_size(pos2(rect.left() + x - IGLOO.x / 2.0, foot.y - IGLOO.y), IGLOO);
+        art::paint_little_igloo(painter, house, art::glow_color(dressed.buddy.glow));
+    }
+    let beside = pos2(rect.left() + stands, foot.y);
+    art::paint_stage(painter, &dressed, super::standing(&dressed, beside, SIZE * dressed.relative_size()), SIZE, Pose { alpha, ..Pose::default() }, time);
     let color = if place.here { kit::WARM_WHITE } else { kit::MUTED };
     painter.text(foot + vec2(0.0, 13.0), Align2::CENTER_CENTER, &place.card.name, text_strong(14.0), color);
     let color = if place.here { kit::MINT } else { kit::MUTED };
@@ -391,6 +415,27 @@ mod tests {
         let many: Vec<_> = (1..=7).map(|i| friend(&format!("F{i}"), i * 100)).collect();
         assert_eq!(names(50, &many), ["F7", "F6", "F5", "F4", "You"]);
         assert_eq!(names(700, &many), ["You", "F7", "F6", "F5", "F4"]);
+    }
+
+    #[test]
+    fn the_igloo_wakes_for_a_friend_who_is_here() {
+        assert!(!anyone_here(&[]));
+        let mut friends = [friend("Jo", 0), friend("Sam", 0)];
+        assert!(!anyone_here(&friends), "in the lineup, but away");
+        friends[1].here = true;
+        assert!(anyone_here(&friends));
+    }
+
+    #[test]
+    fn little_igloos_stay_in_their_places() {
+        for (friend, here) in [(false, true), (true, false)] {
+            assert_eq!(spots(friend, here), (PLACE / 2.0, None));
+        }
+        let (stands, Some(igloo)) = spots(true, true) else { panic!("a friend who is here has an igloo") };
+        // Inside the place, so never over the neighbour's, however many there are.
+        assert!(igloo - IGLOO.x / 2.0 >= 0.0 && igloo + IGLOO.x / 2.0 <= PLACE);
+        // The buddy beside it, not in front of the door, and inside the place.
+        assert!(stands - SIZE / 2.0 > igloo + 11.0 && stands + SIZE / 4.0 <= PLACE);
     }
 
     #[test]

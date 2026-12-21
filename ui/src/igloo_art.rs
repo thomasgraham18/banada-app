@@ -5,6 +5,7 @@
 use eframe::egui::{vec2, Color32, Painter, Pos2, Rect, Vec2};
 
 use crate::{
+    buddy::{BEAR_CX, BEAR_GROUND, BEAR_R},
     sprite::{self, hex, Pose},
     tokens::*,
     Item,
@@ -184,14 +185,16 @@ fn corner(item: Item) -> Option<Drawing> {
     })
 }
 
-/// Over the dome of `buddy::paint_igloo` (404 x 190, from -12).
+/// Over the dome of `buddy::paint_igloo` (404 x 190, from -12, which the
+/// drawing here starts at 0).
 fn string_lights() -> Drawing {
     const LAMPS: usize = 14;
     // Along the outer line, a bit inside it.
     let on = |i: usize| {
         let along = 0.06 + 0.88 * i as f32 / LAMPS as f32;
         let (s, c) = (std::f32::consts::PI * (1.0 - along)).sin_cos();
-        (192.0 + 159.0 * c, 180.0 - 159.0 * s)
+        let r = BEAR_R - 9.0;
+        (BEAR_CX + 12.0 + r * c, BEAR_GROUND - r * s)
     };
     let svg: String = (0..LAMPS)
         .map(|i| {

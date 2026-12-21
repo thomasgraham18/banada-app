@@ -36,6 +36,8 @@ MINOR for features or breaking changes and PATCH for fixes).
   buddy never leaves home; "Let buddies visit" in Settings turns visits off. Needs the new site server.
 
 ### Changed
+- **The igloo on Home is a Sleepy Bear now**, with its door in the middle. It sleeps while nobody else is on; when a
+  friend is here it wakes, the aurora comes out, and their buddy in the lineup gets a little igloo of its own.
 - Settings has one place for everything about sharing, "What friends can see": Appear Offline and the Discord
   switches moved there. Do Not Disturb has its own box.
 

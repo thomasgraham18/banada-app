@@ -201,7 +201,7 @@ fn try_on(painter: &Painter, rect: Rect, item: Item, desk: &Desk) {
     let middle = rect.center().x;
     let igloo = |x: f32, w: f32| {
         let rect = Rect::from_min_size(pos2(x, ground - w * 183.0 / 404.0), vec2(w, w * 190.0 / 404.0));
-        art::paint_igloo(painter, rect);
+        art::paint_igloo(painter, rect, false);
         rect
     };
     match item {

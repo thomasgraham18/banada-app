@@ -436,7 +436,8 @@ impl Friends {
     }
 
     /// Debug builds: `friends` in `BANADA_BUDDY_PREVIEW` shows the board's
-    /// friends, and `friend` that one just came in. Nothing is sent then.
+    /// friends (`trio`: three of them, all here), and `friend` that one just
+    /// came in. Nothing is sent then.
     #[cfg(debug_assertions)]
     pub fn preview_from_env(&mut self) {
         use banada_core::{
@@ -446,7 +447,7 @@ impl Friends {
         let words = std::env::var("BANADA_BUDDY_PREVIEW").unwrap_or_default();
         let has = |word: &str| words.split_whitespace().any(|w| w == word);
         // Brick by Brick's pictures have friends in them.
-        if !["friends", "friend", "bricks", "bricks-away", "thaw", "globes"].into_iter().any(has) {
+        if !["friends", "trio", "friend", "bricks", "bricks-away", "thaw", "globes"].into_iter().any(has) {
             return;
         }
         let friend = |owner: &str, name: &str, species, glow, accent, days, hat: Option<&str>, best, status: Option<Doing>| Friend {
@@ -483,6 +484,9 @@ impl Friends {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         list[0].news = Some(PackNews { pack: "Banada SMP".into(), version: "2.0.3".into(), verb: Verb::Updated, t: now });
         list[2].pc = pc("11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz", "Intel(R) UHD Graphics", 8, Storage::HardDisk);
+        if has("trio") {
+            list.truncate(3);
+        }
         let shown = list.clone();
         self.send = Arc::new(move |_| Ok(Answer { friends: shown.clone(), ..Answer::default() }));
         if has("friend") {
