@@ -415,8 +415,9 @@ fn answer(mut stream: TcpStream, state: &str) -> Option<Callback> {
         Some(Callback::Declined) => ("200 OK", "You weren't signed in. You can close this tab."),
         None => ("404 Not Found", "Nothing here."),
     };
+    let icon = tab_icon();
     let page = format!(
-        "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Banada</title>\
+        "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Banada</title><link rel=\"icon\" href=\"{icon}\">\
          <body style=\"background:#0a0c1c;color:#e8ecf8;font:18px system-ui;display:grid;place-items:center;height:90vh\"><p>{words}</p>"
     );
     let _ = write!(
@@ -427,6 +428,20 @@ fn answer(mut stream: TcpStream, state: &str) -> Option<Callback> {
     );
     let _ = stream.shutdown(std::net::Shutdown::Write);
     callback
+}
+
+/// The mark on the browser's tab, inside the page: nothing else is served.
+fn tab_icon() -> String {
+    const SVG: &str = include_str!("../../../assets/brand/neon-script-b/neon-script-b-icon-tile.svg");
+    let escaped: String = SVG
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b' ' | b'=' | b'/' | b':' => (b as char).to_string(),
+            b'\r' | b'\n' => " ".to_owned(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect();
+    format!("data:image/svg+xml,{escaped}")
 }
 
 /// The head of a request. `None`: too long, too slow, or nothing.

@@ -34,9 +34,10 @@ traits! {
 traits! {
     /// The three small things floating in it.
     Charm {
-        // Older Banadas wrote "hearts" here.
-        #[serde(alias = "hearts")]
-        Embers = "embers", "Embers";
+        // Still written "hearts", their first name: older Banadas drop an
+        // aura with a word they don't know.
+        #[serde(rename = "hearts", alias = "embers")]
+        Embers = "hearts", "Embers";
         Fish = "fish", "Fish";
         Stars = "stars", "Sparks";
         Steam = "steam", "Steam";
@@ -205,11 +206,13 @@ mod tests {
     }
 
     #[test]
-    fn hearts_from_an_older_banada_are_embers() {
-        let old = PINNED.replace("snowflakes", "hearts");
-        let aura: Aura = serde_json::from_str(&old).unwrap();
-        assert_eq!(aura.charm, Charm::Embers);
-        assert_eq!(serde_json::to_value(aura).unwrap()["charm"], "embers");
+    fn embers_are_written_as_hearts() {
+        // Both words are read; only the one older Banadas know is written.
+        for word in ["hearts", "embers"] {
+            let aura: Aura = serde_json::from_str(&PINNED.replace("snowflakes", word)).unwrap();
+            assert_eq!(aura.charm, Charm::Embers);
+            assert_eq!(serde_json::to_value(aura).unwrap()["charm"], "hearts");
+        }
     }
 
     #[test]

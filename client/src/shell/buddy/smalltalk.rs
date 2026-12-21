@@ -32,6 +32,12 @@ pub enum For {
     Slide,
     /// Music or a video plays, and it dances.
     Song,
+    /// Brick by Brick: a long run of taps, a landmark built, the pile from
+    /// while Banada was away, and the Thaw.
+    Cutting,
+    Built,
+    Hauled,
+    Thawed,
     /// It was asked to be quiet, or that it may talk again.
     Shh,
     TalkAgain,
@@ -106,6 +112,28 @@ use Temper::*;
 use When::*;
 
 pub const TOPICS: &[Topic] = &[
+    // ------------------------------------------------- Brick by Brick ---
+    topic(Cutting, 10, &[Is(Sleepy)], &["Brick. Brick. I could do this asleep. Maybe I am.", "You keep cutting. I'll keep count. One, two, zzz.", "That's a lot of bricks for a nap-time.", "Wake me when the pile is taller than me. Soon, then."]),
+    topic(Cutting, 10, &[Is(Nosy)], &["Ooh, that brick is a slightly different shape. Keep going.", "I'm checking every brick. That one's perfect.", "What's it all for? Show me when it's built.", "You're quick today. What did you have for lunch?"]),
+    topic(Cutting, 10, &[Is(Brave)], &["Cut on! I'll guard the pile.", "Look at that arm. Our arm. My supervising arm.", "No brick can stand against us.", "Onwards! Well, sideways. Bricks go sideways."]),
+    topic(Cutting, 10, &[Is(Chatty)], &["Another one! And another one! I'm narrating all of them!", "We're on a roll! A brick roll! Is that a food?", "This is my favourite bit. So is every bit.", "Keep going, I have so many brick facts. Two, actually."]),
+    topic(Cutting, 10, &[Is(Gremlin)], &["Chop chop. I hid one in your shoe. Joking. Maybe.", "Faster! I want to knock the pile over. I won't.", "I licked that one. Don't build with it.", "So many bricks. So many places to put a fish."]),
+    topic(Built, 10, &[Is(Sleepy)], &["It's built. Is there a bed in it?", "Lovely. I'll test it by lying down in it.", "Done already? I only blinked for an hour.", "New place to nap. Excellent work."]),
+    topic(Built, 10, &[Is(Nosy)], &["Ooh, new door! Who's behind it?", "I've been in already. Very nice inside.", "Look at that. I'm going to peek in every window.", "It's finished! Where do they keep the snacks?"]),
+    topic(Built, 10, &[Is(Brave)], &["Stands firm. I leaned on it to check.", "A fine wall. I'd defend it.", "Built and ready. Let the wind try.", "Our village grows. I'll take first watch."]),
+    topic(Built, 10, &[Is(Chatty)], &["We built a thing! A real thing! Look at it!", "I have to tell everyone. I'll start with you.", "It's beautiful! I'm going to talk about it all day.", "Grand opening! Speech! I wrote nine pages!"]),
+    topic(Built, 10, &[Is(Gremlin)], &["Built. I already scratched my name on it.", "Nice. Does it have a secret hatch? It does now.", "Very solid. I tried. It didn't fall over.", "Ribbon's cut. I ate the ribbon."]),
+    topic(Hauled, 10, &[Is(Sleepy)], &["The crew worked and I slept. Teamwork.", "A whole pile, and I didn't lift an eyelid.", "I dreamt of bricks. Then there they were.", "Big pile. Soft-ish. I napped on it."]),
+    topic(Hauled, 10, &[Is(Nosy)], &["I counted the pile. Twice. Want to hear?", "The crew has been busy. I watched every bit.", "Look what turned up while you were out!", "There's a story behind every brick. Mostly cold ones."]),
+    topic(Hauled, 10, &[Is(Brave)], &["I guarded this pile all the way. Not one lost.", "The crew held the line. And stacked it.", "A mighty haul. Bring it in!", "The pile stands. So do I."]),
+    topic(Hauled, 10, &[Is(Chatty)], &["The pile is huge! I've been waiting to show you!", "Guess what! No, look! Bricks!", "The crew says hi. In brick.", "So much happened! It was all stacking."]),
+    topic(Hauled, 10, &[Is(Gremlin)], &["Big pile. I only took one brick. Two.", "The crew did it all. I'll take the credit.", "I rearranged the pile. It's art now.", "Fresh bricks. Barely chewed."]),
+    topic(Thawed, 10, &[Is(Sleepy)], &["Spring. The best season for napping in puddles.", "It all melted. I woke up floating.", "A new Night. More sleep in it.", "Soft, wet and new. Goodnight, old village."]),
+    topic(Thawed, 10, &[Is(Nosy)], &["Look what was under the snow! More snow.", "A new Night! What's different? Let me look.", "I kept notes on the old one. Very thorough ones.", "The lanterns changed colour. I noticed first."]),
+    topic(Thawed, 10, &[Is(Brave)], &["The ice went. We didn't. Build again!", "Spring tried its best. Here we stand.", "A new Night, and we're stronger for it.", "Frost stars! I'll wear them with honour."]),
+    topic(Thawed, 10, &[Is(Chatty)], &["It melted and it was so splashy and I have feelings!", "New Night! New village! New everything to say!", "Remember the old igloo? I'll tell you all about it.", "We got stars! And a globe! And a puddle!"]),
+    topic(Thawed, 10, &[Is(Gremlin)], &["It melted. Wasn't me. Mostly the sun.", "Puddles! Watch this. Sorry about your feet.", "Fresh start. All my crimes are washed away.", "I saved an icicle. Don't ask where."]),
+
     // ------------------------------------------------------------ Hello ---
     topic(Hello, 6, &[], &["Oh good, it's you.", "There you are!", "Hi. I kept your spot warm.", "You're here! Best part of the day.", "Hey, you."]),
     topic(Hello, 8, &[Is(Sleepy)], &[

@@ -147,6 +147,10 @@ pub trait Feature {
     fn id(&self) -> &'static str;
     /// Name in the navigation and on Home.
     fn title(&self) -> &str;
+    /// The sidebar section it is listed in; `None`: a line of its own.
+    fn group(&self) -> Option<Group> {
+        None
+    }
     /// Its icon in the navigation and on its Home card.
     fn icon(&self) -> banada_ui::Icon {
         banada_ui::Icon::Layers
@@ -203,6 +207,38 @@ pub trait Feature {
 }
 
 /// Every feature, in navigation order.
+/// A section of the sidebar that folds away, so the list stays short.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Group {
+    Play,
+    Files,
+    Tools,
+}
+
+impl Group {
+    pub fn label(self) -> &'static str {
+        match self {
+            Group::Play => "Play",
+            Group::Files => "Files",
+            Group::Tools => "Tools",
+        }
+    }
+
+    /// The name it is remembered by in the settings.
+    pub fn id(self) -> &'static str {
+        match self {
+            Group::Play => "play",
+            Group::Files => "files",
+            Group::Tools => "tools",
+        }
+    }
+
+    /// Before the player has opened or closed it.
+    pub fn open_at_first(self) -> bool {
+        self == Group::Play
+    }
+}
+
 pub fn all(cx: &mut Cx) -> Vec<Box<dyn Feature>> {
     vec![
         Box::new(mods::Mods::new(cx)),

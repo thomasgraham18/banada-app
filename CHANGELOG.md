@@ -6,16 +6,6 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (while the ve
 MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
-- One reroll per person, ever: on their buddy's page a player can see one other free animal
-  and keep either one. The other is free for somebody else again.
-- Banada Admin, Buddies: "Edit buddy", a testing tool that changes anything about a friend's
-  buddy (animal, colours, temper, aura, stage, name, hats, igloo contents). It reaches apps
-  from this version on; needs the site server updated too.
-
-### Changed
-- **Auras have a new "Power-up" look:** a sunrise flare, an afternoon shockwave, sunset bolts or a night
-  blizzard, with more energy in how they move. Everybody keeps their own aura, colours and all. Hearts are
-  gone: they are embers now, and stars are called sparks.
 
 ### Added
 - **Banada Wrapped, "The First Winter":** until January 31 a wrapped parcel waits on Home. Up to four cards told
@@ -23,8 +13,35 @@ MINOR for features or breaking changes and PATCH for fixes).
   unless you turn them on), and nothing leaves your PC.
 - A "Founding friend, winter 2026" stamp for everyone who was here before 2027, and a Keepsakes shelf on your
   buddy's page where the postcard can be opened again.
-- Banada now keeps count of your year, for a look back later: days opened, time in packs, installs, games and
-  the like, one file per year in the data folder. It stays on this PC; nothing of it is sent.
+
+## [0.21.0] - 2026-12-21
+
+### Added
+- One reroll per person, ever: on their buddy's page a player can see one other free animal
+  and keep either one. The other is free for somebody else again.
+- Banada Admin, Buddies: "Edit buddy", a testing tool that changes anything about a friend's
+  buddy (animal, colours, temper, aura, stage, name, hats, igloo contents). It reaches apps
+  from this version on; needs the site server updated too.
+- Releases are announced in Discord by Banada Bot: the release script posts the new version and its notes
+  once the download is checked.
+- Banada now keeps count of your year, for a look back later (nothing shows yet): days opened, time in packs,
+  installs, games and the like, one file per year in the data folder. It stays on this PC; nothing of it is sent.
+  The numbers of 2026 are kept too.
+- **Brick by Brick,** a new game among the mini-games. Your buddy cuts snow bricks, a little crew keeps cutting
+  while you are away (up to 8 hours), and the bricks build a village with an igloo for every friend. Friends who
+  are in visit theirs and speed the crew up, and you can wave at one once a day. It pays a few shells a day and
+  once for each landmark; bricks can't be bought with shells. When the Aurora tower stands you may let the village
+  melt (the Thaw) for frost stars, a memory and a snow globe.
+
+### Changed
+- **New logos:** a sleeping bear is Banada's icon and its installer; a neon B marks the tray, the title bar,
+  Banada Admin and Banada Panel.
+- **A shorter sidebar:** Mods, Minecraft and Mini-games are under Play, Downloads and Send files under Files,
+  WinUtil and Check my PC under Tools. Sections open and close with a click and stay the way you left them.
+  The folded sidebar still shows every icon.
+- **Auras have a new "Power-up" look:** a sunrise flare, an afternoon shockwave, sunset bolts or a night
+  blizzard, with more energy in how they move. Everybody keeps their own aura, colours and all. Hearts are
+  gone: they are embers now, and stars are called sparks.
 
 ## [0.20.3] - 2026-12-21
 
