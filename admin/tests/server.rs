@@ -951,3 +951,85 @@ fn who_asked_reaches_the_request_log_and_the_usage_file() {
     assert!(zoe.packs.contains_key("alpha"));
     assert_eq!(friends.len(), 2);
 }
+
+/// The app's own sender against the real server: pieces, a dropped line,
+/// carrying on, cancelling, and only for approved installs.
+#[test]
+fn friends_can_send_files() {
+    use banada_admin::{access::Access, uploads};
+    use banada_core::{
+        identity::ClientId,
+        upload::{new_id, Refusal, SendError, Sender, Start, PIECE_BYTES},
+    };
+    use std::{
+        sync::atomic::{AtomicBool, AtomicU64, Ordering},
+        time::Duration,
+    };
+    let dir = Dir::new("uploads");
+    publish_site(&dir, "http://localhost");
+    let usage = banada_admin::usage::dir_for_site(&dir.site());
+    // Even with access control off, only approved friends.
+    let mut access = Access { on: false, ..Access::default() };
+    access.set_approved("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", true).unwrap();
+    access.save(&usage).unwrap();
+    let mut opts = ServerOptions::with_inbox(dir.site());
+    opts.addr = "127.0.0.1:0".parse().unwrap();
+    opts.uploads.keep_free = 0;
+    let server = start_server(opts, quiet()).unwrap();
+    let addr = server.local_addr();
+    let site = |id: &str| {
+        let id = ClientId { install_id: id.repeat(32), version: "1.0.0".into(), usage: true };
+        Server::new(&format!("http://{addr}")).unwrap().identified(&id).unwrap()
+    };
+    let (friend, stranger) = (site("a"), site("b"));
+    fn sender(server: &Server) -> Sender<'_> {
+        Sender { server, cancel: Arc::new(AtomicBool::new(false)), sent: Arc::new(AtomicU64::new(0)), patience: Duration::ZERO }
+    }
+
+    let bytes: Vec<u8> = (0..PIECE_BYTES * 2 + 12345).map(|i| (i * 7 % 251) as u8).collect();
+    let file = dir.site().parent().unwrap().join("world.zip");
+    fs::write(&file, &bytes).unwrap();
+    let start = Start { upload: new_id(), batch: new_id(), name: "world.zip".into(), size: bytes.len() as u64, note: "my world".into() };
+    assert!(matches!(sender(&stranger).send(&file, &start), Err(SendError::NotApproved)));
+
+    // The first piece arrives, then the line drops; the sender carries on.
+    let head = "X-Banada-Id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n";
+    let post = |path: &str, body: &[u8]| {
+        let mut out = format!("POST {path} HTTP/1.1\r\nHost: x\r\n{head}Content-Length: {}\r\n\r\n", body.len()).into_bytes();
+        out.extend_from_slice(body);
+        raw(addr, &out).status
+    };
+    assert_eq!(post("/upload/start", &serde_json::to_vec(&start).unwrap()), 200);
+    assert_eq!(post(&format!("/upload/{}/0", start.upload), &bytes[..PIECE_BYTES]), 200);
+    let s = sender(&friend);
+    s.send(&file, &start).unwrap();
+    assert_eq!(s.sent.load(Ordering::Relaxed), start.size);
+    // Sending it once more makes no second copy.
+    s.send(&file, &start).unwrap();
+    let got = uploads::received(&usage);
+    assert_eq!(got.len(), 1);
+    assert!(fs::read(&got[0].path).unwrap() == bytes);
+
+    // Cancelled: nothing is left behind.
+    let other = Start { upload: new_id(), ..start.clone() };
+    assert_eq!(post("/upload/start", &serde_json::to_vec(&other).unwrap()), 200);
+    let s = sender(&friend);
+    s.cancel.store(true, Ordering::Relaxed);
+    assert!(matches!(s.send(&file, &other), Err(SendError::Cancelled)));
+    assert_eq!(fs::read_dir(uploads::folder(&usage).unwrap().join("unfinished")).unwrap().count(), 0);
+
+    let link = Start { upload: new_id(), name: "x.lnk".into(), ..start.clone() };
+    assert!(matches!(sender(&friend).send(&file, &link), Err(SendError::Refused(Refusal::Kind))));
+    let empty = dir.site().parent().unwrap().join("empty.txt");
+    fs::write(&empty, b"").unwrap();
+    sender(&friend).send(&empty, &Start { upload: new_id(), name: "empty.txt".into(), size: 0, ..start.clone() }).unwrap();
+
+    // Never served, and nothing over a piece is taken.
+    let upload = format!("/upload/{}", start.upload);
+    for path in [upload.as_str(), "/uploads/world.zip", "/upload/start"] {
+        assert_eq!(request(addr, "GET", path, head).status, 404, "{path}");
+    }
+    assert_eq!(post(&format!("{upload}/0"), &vec![0; PIECE_BYTES + 1]), 413);
+    drop(server);
+    assert!(matches!(sender(&friend).send(&file, &Start { upload: new_id(), ..start }), Err(SendError::Offline(_))));
+}

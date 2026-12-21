@@ -386,6 +386,23 @@ pub fn alert_after_post(usage: &Path, post: Post, body: &[u8], install_id: Optio
     });
 }
 
+/// The same after a file arrived ("Send files").
+pub fn alert_files(usage: &Path, install_id: &str) {
+    let link = load(usage.parent().unwrap_or(usage));
+    if !link.alerts || !link.is_set_up() {
+        return;
+    }
+    let friend = crate::usage::load_labels(usage).get(install_id).cloned();
+    let alert = Alert {
+        title: format!("{} is sending you files", friend.as_deref().unwrap_or("A friend")),
+        text: "They're in Banada Admin's Inbox.".into(),
+        friend: friend.unwrap_or_default(),
+    };
+    std::thread::spawn(move || {
+        let _ = link.alert(&alert);
+    });
+}
+
 // ---------------------------------------------------------------- server status
 
 /// The Minecraft server, as `/server` shows it.

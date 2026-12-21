@@ -10,6 +10,14 @@ MINOR for features or breaking changes and PATCH for fixes).
 ### Added
 - **Discord profile:** while Discord is open, a player's profile shows that they're in Banada, or which
   Minecraft pack they're playing and for how long, with their buddy in the corner. Settings has a switch to turn it off.
+- **Send files.** A new page to send files to the owner: drop them in or choose them, add a note if you
+  like, and send. Up to 2 GB a file. A sending that was cut off goes on where it stopped. Only approved
+  PCs can send.
+- Banada Admin: friends' files are in the **Inbox**, with who sent them, their note and the size, and
+  Open folder, Save to and Delete. The Discord bot tells you too, if it's linked. Files wait in
+  `uploads` in your workspace (you can choose another folder) until you delete them, and nothing is
+  opened by itself. A friend can have 5 GB waiting and everyone together 20 GB, and nothing more is
+  taken while that drive has under 20 GB free.
 
 ## [0.14.0] - 2026-12-21
 

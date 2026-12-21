@@ -529,7 +529,14 @@ pub fn nav_item_with_icon(ui: &mut Ui, _icon: Option<Icon>, label: &str, selecte
 
 /// A navigation entry, numbered when `number` is given ("02  Mods").
 pub fn nav_entry(ui: &mut Ui, number: Option<usize>, label: &str, selected: bool, dot: bool) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::click());
+    nav_entry_sized(ui, number, label, selected, dot, NAV_ENTRY_HEIGHT)
+}
+
+pub const NAV_ENTRY_HEIGHT: f32 = 42.0;
+
+/// `nav_entry`, lower when the window is too small for all of them.
+pub fn nav_entry_sized(ui: &mut Ui, number: Option<usize>, label: &str, selected: bool, dot: bool, height: f32) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered(), FADE);
     let chosen = ui.ctx().animate_bool_with_time(response.id.with("selected"), selected, FADE * 1.5);
     let painter = ui.painter();

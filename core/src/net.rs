@@ -202,7 +202,26 @@ impl Server {
         Ok(response.status().as_u16())
     }
 
-    /// The same, with the answer's body (JSON of at most 256 KB). It isn't
+    /// `POST` raw bytes to `path` on the site ("Send files", see `upload`):
+    /// the answer's status and its (short) text.
+    pub(crate) fn post_raw(&self, path: &str, body: reqwest::blocking::Body, timeout: Duration) -> Result<(u16, String)> {
+        let url = format!("{}{path}", self.base_url);
+        let net = |message: String| Error::Network { url: url.clone(), message };
+        let response = self
+            .client
+            .post(&url)
+            .timeout(timeout)
+            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+            .body(body)
+            .send()
+            .map_err(|e| net(with_causes(&e)))?;
+        let status = response.status().as_u16();
+        let mut text = Vec::new();
+        response.take(4096).read_to_end(&mut text).map_err(|e| net(e.to_string()))?;
+        Ok((status, String::from_utf8_lossy(&text).into_owned()))
+    }
+
+    /// `post_status` with the answer's body (JSON of at most 256 KB). It isn't
     /// signed, so it may only ever be shown.
     pub fn post_for_answer(&self, path: &str, body: &serde_json::Value) -> Result<Vec<u8>> {
         const MAX: u64 = 256 * 1024;
