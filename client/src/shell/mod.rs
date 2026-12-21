@@ -16,7 +16,7 @@ mod snow_run;
 mod test_control;
 mod wrapped;
 
-use banada_core::{buddy::{CardPost, Doing}, detect::running::Game, doorbell::Ring, pc_card::PackNews};
+use banada_core::{buddy::{CardPost, Doing, Wipe}, detect::running::Game, doorbell::Ring, pc_card::PackNews};
 use banada_ui::{self as kit, space, NAV_FOLDED_WIDTH, NAV_WIDTH, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
 use std::sync::Arc;
@@ -27,6 +27,7 @@ use crate::{
     services::{
         account::{self, Account},
         deeds::{Deed, Tool},
+        dirs, log,
         year::{self, Event},
         background::{self, ShowRequest, Tray, TrayAsk},
         notify::{Level, Notifications},
@@ -294,6 +295,41 @@ impl App {
     }
 
     /// Who runs the server, by name if the site says.
+    /// The owner started the buddies over (Banada Admin). A copy of what was
+    /// here is kept in the data folder first.
+    fn wipe_buddy(&mut self, wipe: &Wipe, ctx: &egui::Context) {
+        let done = self.settings.get().buddy_wipe;
+        if wipe.number <= done {
+            return;
+        }
+        let had = !self.settings.get().buddy.name.is_empty();
+        if let (true, Ok(data)) = (had, dirs::data_dir()) {
+            let dir = data.join(format!("before-wipe-{}", wipe.number));
+            let buddy = serde_json::to_vec_pretty(&self.settings.get().buddy).unwrap_or_default();
+            let kept = std::fs::create_dir_all(&dir)
+                .and_then(|()| std::fs::write(dir.join("buddy.json"), buddy))
+                .and_then(|()| std::fs::write(dir.join("igloo.json"), self.games.igloo.bytes()));
+            if let Err(e) = kept {
+                log::error(format!("buddy wipe: no copy of the old one: {e}"));
+            }
+        }
+        let everything = wipe.everything > done;
+        let mut taken = false;
+        self.settings.update(|s| taken = buddy::wipe(s, wipe) == Some(true));
+        if !taken {
+            return;
+        }
+        self.games.wipe(everything);
+        self.buddy.start_over();
+        let owner = self.owner();
+        let title = "Time to hatch again";
+        let body = format!("The buddies were started over by {owner}.");
+        if self.hidden {
+            background::pop_up(self.settings.get(), title, &body, &self.show, ctx);
+        }
+        self.notes.push(Level::Info, title, body);
+    }
+
     fn owner(&self) -> String {
         self.content.owner().unwrap_or("the owner").to_owned()
     }
@@ -469,8 +505,12 @@ impl App {
             // taken, for the roll at the first meeting. No card goes with it.
             let repaint = ctx.clone();
             let settings = self.settings.get();
-            let wait = self.friends.poll(&buddy::key(settings), CardPost::default(), move || repaint.request_repaint());
+            let wait = self.friends.poll(&buddy::key(settings), CardPost { wipe: settings.buddy_wipe, ..CardPost::default() }, move || repaint.request_repaint());
             ctx.request_repaint_after(wait);
+        }
+        // Before gifts and the account's copy, which are the new buddy's.
+        if let Some(wipe) = self.friends.wipe() {
+            self.wipe_buddy(&wipe, ctx);
         }
         let gifts = self.friends.gifts();
         if !gifts.is_empty() {

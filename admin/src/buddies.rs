@@ -24,13 +24,13 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     fs,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Mutex, MutexGuard},
 };
 
 use banada_core::{
     account::{Keep, Outcome},
     aura::Aura,
-    buddy::{growth, or_default, Buddy, Species, Card, CardPost, Doing, Feat, Friend, Gift, Purse, Stage, MAX_GOT, NAME_CHARS, Reroll},
+    buddy::{growth, or_default, Buddy, Species, Card, CardPost, Doing, Feat, Friend, Gift, Purse, Stage, Wipe, MAX_GOT, NAME_CHARS, Reroll},
     identity::clean_name,
     visit::{Ask, Kind, Reply, Word, MAX_KEY},
     pc_card::{PackNews, PcCard},
@@ -106,6 +106,14 @@ struct Kept {
     pc: Option<PcCard>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     news: Option<PackNews>,
+    /// The newest wipe when this was first kept: from before a newer one, it
+    /// is gone.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    wipe: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 impl Kept {
@@ -257,6 +265,58 @@ fn read_gifts(dir: &Path) -> BTreeMap<String, Vec<Gift>> {
     fs::read(gifts_file(dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
+/// The newest buddy wipe. Written by Banada Admin only, like the gifts.
+fn wipe_file(dir: &Path) -> PathBuf {
+    dir.join("buddy-wipe.json")
+}
+
+/// The newest wipe; number 0 if there was none.
+pub fn last_wipe(dir: &Path) -> Wipe {
+    fs::read(wipe_file(dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// Everyone hatches again (`everything`: the igloos are cleared too). The site
+/// and each app see to their own part when they next meet; what the site had
+/// is copied aside first. Returns the wipe's number.
+pub fn wipe(dir: &Path, everything: bool, now: u64) -> std::io::Result<u32> {
+    let mut wipe = last_wipe(dir);
+    wipe.number += 1;
+    wipe.at = now;
+    if everything {
+        wipe.everything = wipe.number;
+    }
+    fs::create_dir_all(dir)?;
+    if file(dir).exists() {
+        fs::copy(file(dir), dir.join(format!("buddies-before-wipe-{}.json", wipe.number)))?;
+    }
+    let tmp = wipe_file(dir).with_extension("tmp");
+    fs::write(&tmp, serde_json::to_vec_pretty(&wipe).map_err(std::io::Error::other)?)?;
+    fs::rename(&tmp, wipe_file(dir))?;
+    Ok(wipe.number)
+}
+
+/// What is kept, without what a wipe has ended since.
+fn read_kept(dir: &Path) -> BTreeMap<String, Kept> {
+    let mut kept: BTreeMap<String, Kept> = fs::read(file(dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let number = last_wipe(dir).number;
+    kept.retain(|_, k| k.wipe >= number);
+    kept
+}
+
+/// A gift that is about the old buddy (or, after a full wipe, the old igloo):
+/// it must not reach the new one.
+fn ended_by_wipe(gift: &Gift, wipe: Wipe) -> bool {
+    gift.made <= wipe.at && (wipe.everything == wipe.number || gift.edit.as_ref().is_some_and(|e| e.buddy.is_some() || e.set_stage || e.hats.is_some() || e.name.is_some()))
+}
+
+/// The owner's gifts for one friend that still count.
+fn live_gifts(dir: &Path, key: &str) -> Vec<Gift> {
+    let wipe = last_wipe(dir);
+    let mut gifts = read_gifts(dir).remove(key).unwrap_or_default();
+    gifts.retain(|g| wipe.number == 0 || !ended_by_wipe(g, wipe));
+    gifts
+}
+
 /// FNV-1a over ids: the same ids, the same number; 0 for none.
 fn fingerprint<'a>(ids: impl Iterator<Item = &'a str>) -> u64 {
     let mut ids = ids.peekable();
@@ -345,8 +405,16 @@ impl Lineup {
         let pc_card = post.pc.filter(|_| card.is_some()).map(PcCard::cleaned);
         let news = post.news.filter(|_| card.is_some() && !post.appear_offline).and_then(|n| n.cleaned(now));
         let is_account = people.accounts.accounts.contains_key(id);
-        let owners = read_gifts(&self.dir).remove(id).unwrap_or_default();
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let owners = live_gifts(&self.dir, id);
+        let mut state = self.locked();
+        let wipe = last_wipe(&self.dir);
+        // An app that hasn't been through the newest wipe still has the old
+        // buddy: nothing of it is taken, it only hears about the wipe.
+        let stale = post.wipe < wipe.number;
+        if stale {
+            card = None;
+        }
+        let purse = purse.filter(|_| !stale);
         // Does this post say that an edit of the buddy itself has arrived?
         let edited = {
             let had = state.kept.get(id).map(|k| k.got.as_slice()).unwrap_or_default();
@@ -385,7 +453,7 @@ impl Lineup {
         } else if let Some(pcs) = state.seen.get_mut(id) {
             pcs.remove(pc);
         }
-        let changed = match (state.kept.get_mut(id), card) {
+        let changed = match (state.kept.get_mut(id).filter(|_| !stale), card) {
             (Some(kept), card) => {
                 // A clock that runs ahead is cut back to now on every post:
                 // not a change worth writing down.
@@ -416,6 +484,7 @@ impl Lineup {
                     visitors: None,
                     off_pcs: BTreeSet::new(),
                     pc: pc_card, news,
+                    wipe: wipe.number,
                 };
                 note_visitors(&mut kept, pc, visitors);
                 note_got(&mut kept, &got);
@@ -468,6 +537,9 @@ impl Lineup {
             .filter_map(Gift::cleaned)
             .collect();
         let mut answer = serde_json::json!({ "friends": friends });
+        if wipe.number > 0 {
+            answer["wipe"] = serde_json::to_value(wipe).map_err(|_| Refused::Bad)?;
+        }
         if !taken.is_empty() {
             answer["taken"] = serde_json::json!(taken.iter().map(|s| s.word()).collect::<Vec<_>>());
         }
@@ -489,7 +561,7 @@ impl Lineup {
     /// "no", so nothing can be found out by asking.
     pub fn visit(&self, id: &str, body: &[u8], people: &People, now: u64) -> Result<String, Refused> {
         let ask: Ask = serde_json::from_slice(body).map_err(|_| Refused::Bad)?;
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = self.locked();
         state.visits.tidy(now);
         let word = 'word: {
             // The sender has a card to show and isn't hiding.
@@ -517,7 +589,7 @@ impl Lineup {
 
     /// A number for the visits waiting for `id`, like `waiting_gifts`.
     pub fn waiting_visits(&self, id: &str) -> u64 {
-        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let state = self.locked();
         fingerprint(state.visits.waiting(id).iter().map(|w| w.id.as_str()))
     }
 
@@ -525,16 +597,16 @@ impl Lineup {
     /// changes when one is sent or taken back (for the doorbell). 0: none.
     pub fn waiting_gifts(&self, id: &str) -> u64 {
         let done = {
-            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let state = self.locked();
             state.kept.get(id).map(|k| k.got.clone()).unwrap_or_default()
         };
-        let gifts = read_gifts(&self.dir).remove(id).unwrap_or_default();
+        let gifts = live_gifts(&self.dir, id);
         fingerprint(gifts.iter().filter(|g| !done.contains(&g.id)).map(|g| g.id.as_str()))
     }
 
     /// What an account's buddy is so far.
     pub fn keep_of(&self, account: &str) -> Option<Keep> {
-        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let state = self.locked();
         state.kept.get(account)?.keep.clone()
     }
 
@@ -542,7 +614,7 @@ impl Lineup {
     /// moves into the account. True if that one is the older of two: then it
     /// is the one that stays (`accounts::use_buddy_of`), with its name.
     pub fn move_in(&self, install_id: &str, account: &str, now: u64) -> std::io::Result<bool> {
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = self.locked();
         let Some(mut pc) = state.kept.remove(install_id) else { return Ok(false) };
         state.seen.remove(install_id);
         let mut from_pc = pc.card.as_ref().map(Keep::of_card);
@@ -596,7 +668,7 @@ impl Lineup {
     /// Is there anything about `id`'s buddy Discord hasn't heard? (A quick
     /// look, before the bot's settings are read.)
     pub fn maybe_news(&self, id: &str) -> bool {
-        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let state = self.locked();
         state.kept.get(id).is_some_and(|k| k.card.is_some() && (!k.told || k.grew().is_some()))
     }
 
@@ -604,7 +676,7 @@ impl Lineup {
     /// hatched (while that is news), then what it achieved. Counts as a try,
     /// so the bot isn't asked again right away.
     pub fn news(&self, id: &str, people: &People, now: u64) -> Option<News> {
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = self.locked();
         let kept = state.kept.get(id)?;
         let card = kept.card.clone()?;
         let tried = state.tried.get(id).is_some_and(|at| now.saturating_sub(*at) < RETRY_AFTER);
@@ -622,7 +694,7 @@ impl Lineup {
 
     /// Discord heard this.
     pub fn told(&self, news: &News) {
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = self.locked();
         state.tried.remove(&news.id);
         if let Some(kept) = state.kept.get_mut(&news.id) {
             match &news.what {
@@ -640,6 +712,20 @@ impl Lineup {
         }
     }
 
+    /// What is kept, after any wipe since it was last looked at.
+    fn locked(&self) -> MutexGuard<'_, State> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let number = last_wipe(&self.dir).number;
+        if state.kept.values().any(|k| k.wipe < number) {
+            state.kept.retain(|_, k| k.wipe >= number);
+            state.seen.clear();
+            state.tried.clear();
+            // Should this fail, the next change writes it.
+            let _ = self.save(&state);
+        }
+        state
+    }
+
     fn save(&self, state: &State) -> std::io::Result<()> {
         fs::create_dir_all(&self.dir)?;
         let tmp = file(&self.dir).with_extension("tmp");
@@ -651,7 +737,7 @@ impl Lineup {
 /// Everyone's buddy as their app last sent it, by install id, for the
 /// owner's Usage page.
 pub fn kept(dir: &Path) -> BTreeMap<String, Buddy> {
-    let kept: BTreeMap<String, Kept> = fs::read(file(dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let kept = read_kept(dir);
     kept.into_iter().filter_map(|(id, k)| Some((id, k.card?.buddy))).collect()
 }
 
@@ -682,12 +768,13 @@ pub struct Row {
 /// Every buddy the site knows, for the owner's Buddies page. Reads the files,
 /// so it shows what a separately running server wrote.
 pub fn rows(dir: &Path) -> Vec<Row> {
-    let kept: BTreeMap<String, Kept> = fs::read(file(dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let kept = read_kept(dir);
     let mut gifts = read_gifts(dir);
+    let wipe = last_wipe(dir);
     let received = visits::received(dir);
     kept.into_iter()
         .map(|(key, k)| {
-            let gifts = gifts.remove(&key).unwrap_or_default().into_iter().map(|g| {
+            let gifts = gifts.remove(&key).unwrap_or_default().into_iter().filter(|g| wipe.number == 0 || !ended_by_wipe(g, wipe) || k.got.contains(&g.id)).map(|g| {
                 let got = k.got.contains(&g.id);
                 (g, got)
             });
@@ -749,7 +836,7 @@ pub fn cancel_gift(dir: &Path, key: &str, id: &str) -> std::io::Result<bool> {
 }
 
 fn got_of(dir: &Path, key: &str) -> Vec<String> {
-    let kept: BTreeMap<String, Kept> = fs::read(file(dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let kept = read_kept(dir);
     kept.get(key).map(|k| k.got.clone()).unwrap_or_default()
 }
 
@@ -779,7 +866,7 @@ fn taken_by_others(state: &State, people: &People, except: &str) -> Vec<Species>
 /// How many species are claimed, and how many there are (for the owner's
 /// Buddies page: once all are claimed, new friends get a repeat).
 pub fn claimed(dir: &Path, accounts: &crate::accounts::Accounts) -> (usize, usize) {
-    let kept: BTreeMap<String, Kept> = fs::read(file(dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let kept = read_kept(dir);
     let mut taken: Vec<Species> = kept.iter().filter(|(id, _)| accounts.accounts.contains_key(id.as_str())).flat_map(|(_, k)| k.holds()).collect();
     taken.sort_by_key(|s| Species::ALL.iter().position(|a| a == s));
     taken.dedup();
@@ -802,7 +889,7 @@ mod tests {
         buddy::{Edit, Made},
         account::{parse_me, public_key},
         aura::{Charm, Colours, Motion, Shape, PACE, SHADE, TILT},
-        buddy::{parse_lineup, pick_key, Glow, Species, Temper},
+        buddy::{parse_gifts, parse_lineup, parse_wipe, pick_key, Glow, Species, Temper},
         visit::Left,
         pc_card::{Verb, NEWS_SECONDS},
     };
@@ -1138,6 +1225,53 @@ mod tests {
         assert!(!lineup.maybe_news(SAM));
         lineup.post(SAM, SAM, true, &grown("Pixel", 7, 2, 4, &["unpacked"]), &people, NOW).unwrap();
         assert_eq!(lineup.news(SAM, &people, NOW).unwrap().what, What::Grew { stage: None, feats: vec![Feat::Unpacked] });
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_wipe_starts_everyone_over_and_old_apps_bring_nothing_back() {
+        let (dir, _) = setup("wipe");
+        let sam = Profile { id: "1000001".into(), username: "sammy".into(), ..Profile::default() };
+        accounts::sign_in(&dir, SAM, &sam, None, NOW).unwrap();
+        let people = People::load(&dir, Access::read(&dir).unwrap());
+        let lineup = Lineup::open(&dir);
+        let send = |name: &str, done: u32| {
+            let mut post: CardPost = serde_json::from_slice(&grown(name, 70, 30, 40, &["handy"])).unwrap();
+            post.wipe = done;
+            post.keep = Some(Keep::of_card(post.card.as_ref().unwrap()));
+            post.edits = true;
+            serde_json::to_vec(&post).unwrap()
+        };
+        lineup.post(&sam.id, SAM, true, &send("Pixel", 0), &people, NOW).unwrap();
+        lineup.post(JO, JO, true, &send("Moose", 0), &people, NOW).unwrap();
+        // A change to the old buddy that hasn't arrived, and shells.
+        let edit = banada_core::buddy::Edit { name: Some("Waffles".into()), ..Default::default() };
+        send_gift(&dir, &sam.id, Gift { edit: Some(edit), ..Gift::default() }, NOW + 1).unwrap();
+        send_gift(&dir, &sam.id, Gift { shells: 50, ..Gift::default() }, NOW + 2).unwrap();
+
+        assert_eq!(wipe(&dir, false, NOW + 10).unwrap(), 1);
+        assert!(rows(&dir).is_empty() && dir.join("buddies-before-wipe-1.json").exists());
+        assert_eq!(lineup.keep_of(&sam.id), None, "a sign-in gets nothing old");
+        // An app that hasn't heard: it is told, and nothing of it is taken.
+        let answer = lineup.post(&sam.id, SAM, true, &send("Pixel", 0), &people, NOW + 20).unwrap();
+        assert_eq!(parse_wipe(answer.as_bytes()), Some(Wipe { number: 1, at: NOW + 10, everything: 0 }));
+        assert!(parse_lineup(answer.as_bytes()).unwrap().is_empty() && rows(&dir).is_empty());
+        let gifts = parse_gifts(answer.as_bytes());
+        assert_eq!((gifts.len(), gifts[0].shells), (1, 50), "the shells still come, the rename doesn't");
+        // The new buddy is kept, and it is all that is.
+        let answer = lineup.post(&sam.id, SAM, true, &send("Bolt", 1), &people, NOW + 30).unwrap();
+        assert_eq!(parse_lineup(answer.as_bytes()).unwrap()[0].card.name, "Bolt");
+        assert_eq!(parse_me(answer.as_bytes()).unwrap().keep.unwrap().name, "Bolt");
+        assert!(lineup.news(&sam.id, &people, NOW + 30).is_some(), "Discord hears of the new hatch");
+        lineup.post(&sam.id, SAM, true, &send("Pixel", 0), &people, NOW + 40).unwrap();
+        assert_eq!(lineup.keep_of(&sam.id).unwrap().name, "Bolt", "an old PC changes nothing");
+        // Still so after a restart. A full wipe takes the old gifts too.
+        let lineup = Lineup::open(&dir);
+        assert_eq!(rows(&dir).len(), 1);
+        assert_eq!(wipe(&dir, true, NOW + 50).unwrap(), 2);
+        let answer = lineup.post(&sam.id, SAM, true, &send("Bolt", 1), &people, NOW + 60).unwrap();
+        assert_eq!(parse_wipe(answer.as_bytes()).unwrap().everything, 2);
+        assert!(parse_gifts(answer.as_bytes()).is_empty() && rows(&dir).is_empty());
         let _ = fs::remove_dir_all(&dir);
     }
 
