@@ -8,6 +8,7 @@ use eframe::egui::{self, RichText, Vec2};
 use super::{activity::notification_row, buddy::{card, lineup, BuddyUi}, page_frame, Nav, Page};
 use crate::{
     features::{ContentUpdate, Cx, Feature, GuideStep, Playable},
+    games::save::IglooSave,
     services::content::ContentChecks,
 };
 
@@ -17,11 +18,11 @@ const CARD_HEIGHT: f32 = 168.0;
 /// How many notifications Home shows.
 const RECENT: usize = 5;
 
-pub fn show(ui: &mut egui::Ui, features: &[Box<dyn Feature>], cx: &mut Cx, content: &ContentChecks, buddy: &mut BuddyUi, friends: &[Friend]) -> Option<Nav> {
+pub fn show(ui: &mut egui::Ui, features: &[Box<dyn Feature>], cx: &mut Cx, content: &ContentChecks, buddy: &mut BuddyUi, igloo: &IglooSave, friends: &[Friend]) -> Option<Nav> {
     let mut nav = None;
     egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
         kit::page_scroll(ui, |ui| {
-            nav = buddy.home_scene(ui, cx.settings, content.owner().unwrap_or("the owner"));
+            nav = buddy.home_scene(ui, cx.settings, igloo, content.owner().unwrap_or("the owner"));
             hero(ui);
             ui.add_space(space::XL);
             if let Some(message) = content.message() {

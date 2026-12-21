@@ -73,7 +73,7 @@ impl Stake {
     }
 
     /// Take one stake from the purse. Only after `affordable`.
-    fn take(self, save: &mut IglooSave) {
+    pub fn take(self, save: &mut IglooSave) {
         match (self, self.treat()) {
             (Stake::Shells(n), _) => save.shells -= n,
             (_, Some(t)) => *t.count_mut(save) -= 1,

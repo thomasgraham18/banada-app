@@ -23,7 +23,7 @@ use std::{
 };
 
 use banada_core::buddy::{Buddy, Feat};
-use banada_ui::{buddy::Hat, Theme};
+use banada_ui::{buddy::Hat, Item, Theme};
 use serde::{Deserialize, Serialize};
 
 const FILE: &str = "settings.json";
@@ -51,12 +51,16 @@ pub struct BuddySave {
     /// Hats earned, in that order.
     pub hats: Vec<Hat>,
     pub wearing: Option<Hat>,
+    /// From the Snow Market (`games::market`), worn besides the hat.
+    pub wear: Option<Item>,
     /// The best Snow Run, in metres.
     pub best: u32,
     /// The day it moved in ("" for one from before this was kept).
     pub since: String,
     /// Growth points besides the days' (`shell::buddy::growth`).
     pub extra: u32,
+    /// Bonus days from treats: a day's points each (`growth::treated`).
+    pub bonus: u32,
     /// What already counted today (`Deed::key`), the points that gave, and
     /// the minutes played today. Reset by the next `last_day`.
     pub today: Vec<String>,
@@ -212,9 +216,11 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
         last_day: read(take("last_day")),
         hats: known(take("hats")),
         wearing: read(take("wearing")),
+        wear: read(take("wear")),
         best: read(take("best")),
         since: read(take("since")),
         extra: read(take("extra")),
+        bonus: read(take("bonus")),
         today: read(take("today")),
         today_extra: read(take("today_extra")),
         today_played: read(take("today_played")),

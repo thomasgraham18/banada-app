@@ -11,6 +11,7 @@ mod buddy_art;
 pub mod fonts;
 pub mod form;
 pub mod format;
+pub mod igloo_art;
 mod item;
 pub mod paint;
 pub mod sprite;

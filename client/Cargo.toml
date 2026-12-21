@@ -21,7 +21,7 @@ serde_json.workspace = true
 toml = "1"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Power", "Win32_System_SystemInformation", "Win32_System_Registry", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Pipes", "Wdk_System_Threading", "Win32_System_Threading", "Win32_Security", "Win32_Graphics_Gdi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Power", "Win32_System_SystemInformation", "Win32_System_Registry", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Pipes", "Wdk_System_Threading", "Win32_System_Threading", "Win32_Security", "Win32_Graphics_Gdi", "Win32_Media", "Win32_Media_Audio", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 # The same with COM and safer types: what Check my PC asks Windows (`services/health.rs`).
 windows = { version = "0.62", features = ["Wdk_Graphics_Direct3D", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_EventLog", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Ole", "Win32_System_Rpc", "Win32_System_UpdateAgent", "Win32_System_Variant", "Win32_System_Wmi"] }
 # The tray icon and its menu (Banada keeps running there when closed).

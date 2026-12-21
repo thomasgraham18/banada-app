@@ -4,6 +4,7 @@
 
 mod activity;
 mod buddy;
+mod games;
 mod help_bar;
 mod check_page;
 mod home;
@@ -16,6 +17,7 @@ use std::sync::Arc;
 
 use crate::{
     features::{self, Cx, Feature},
+    games::economy::fished,
     services::{
         deeds::{Deed, Tool},
         background::{self, ShowRequest, Tray, TrayAsk},
@@ -43,8 +45,13 @@ pub enum Page {
     Settings,
     /// All about the buddy (from the sidebar's footer).
     Buddy,
-    /// The buddy's mini-game (from its page; not in the navigation).
+    /// The buddy's games and its things (from its page and menu; not in the
+    /// navigation).
     SnowRun,
+    PolarPulse,
+    Igloo21,
+    Pantry,
+    SnowMarket,
 }
 
 /// Something a page asks the shell to do (collected while drawing).
@@ -82,6 +89,8 @@ pub struct App {
     discord: Discord,
     buddy: buddy::BuddyUi,
     snow_run: snow_run::SnowRun,
+    /// Shells, treats, and the pages they are for.
+    games: games::Games,
     /// Everyone else's buddies.
     friends: Friends,
     /// What the tray icon shows now: who, holding a parcel or not, and its words.
@@ -111,7 +120,7 @@ impl App {
         let mut tasks = Tasks::new(Arc::new(move || ctx.request_repaint()));
         let mut notes = Notifications::default();
         let data_dir = crate::services::dirs::data_dir().ok();
-        let (mut settings, damaged) = SettingsStore::open(data_dir);
+        let (mut settings, damaged) = SettingsStore::open(data_dir.clone());
         kit::set_theme(settings.get().theme);
         kit::setup(&cc.egui_ctx);
         if damaged {
@@ -122,6 +131,8 @@ impl App {
             );
         }
         crate::services::apply_usage_setting(&mut settings);
+        // After that: the install id is what its file is sealed with.
+        let games = games::Games::new(data_dir, &mut settings);
         crate::services::updates::report_unfinished(&mut notes);
         crate::services::help::clean_up();
         let features = {
@@ -147,6 +158,7 @@ impl App {
             discord: Default::default(),
             buddy: Default::default(),
             snow_run: Default::default(),
+            games,
             friends: Default::default(),
             tray_shows: None,
             close_blocked: false,
@@ -163,6 +175,7 @@ impl App {
             app.help.preview_from_env();
             app.buddy.preview_from_env(&mut app.settings);
             app.snow_run.preview_from_env();
+            app.games.preview_from_env(&mut app.settings);
             app.friends.preview_from_env();
             // `small`: at the smallest size the window can have.
             if std::env::var("BANADA_BUDDY_PREVIEW").is_ok_and(|v| v.contains("small")) {
@@ -198,6 +211,10 @@ impl App {
             Page::Settings => "settings",
             Page::Buddy => "buddy",
             Page::SnowRun => "snow-run",
+            Page::PolarPulse => "polar-pulse",
+            Page::Igloo21 => "igloo-21",
+            Page::Pantry => "pantry",
+            Page::SnowMarket => "snow-market",
             Page::Feature(i) => self.features[i].id(),
         }
     }
@@ -210,6 +227,10 @@ impl App {
             "settings" => Some(Page::Settings),
             "buddy" => Some(Page::Buddy),
             "snow-run" => Some(Page::SnowRun),
+            "polar-pulse" => Some(Page::PolarPulse),
+            "igloo-21" => Some(Page::Igloo21),
+            "pantry" => Some(Page::Pantry),
+            "snow-market" => Some(Page::SnowMarket),
             _ => self.features.iter().position(|f| f.id() == id).map(Page::Feature),
         }
     }
@@ -228,6 +249,7 @@ impl App {
         if self.page == Page::SnowRun {
             self.snow_run.left();
         }
+        self.games.left(self.page);
         self.buddy.left_page();
         if page == Page::CheckPc {
             self.buddy.seen();
@@ -294,8 +316,9 @@ impl App {
         for (_, tool) in used.into_iter().filter(|(now, _)| *now) {
             self.buddy.did(&Deed::Tool(tool), &mut self.settings, &mut self.notes);
         }
-        if let Some(metres) = self.snow_run.just_slid() {
+        if let Some((metres, fish)) = self.snow_run.just_slid() {
             self.buddy.slid(metres, &mut self.settings, &mut self.notes);
+            self.snow_run.brought(self.games.igloo.update(|i| fished(i, fish)));
         }
         self.poll_buddy();
         let repaint = {
@@ -361,6 +384,10 @@ impl App {
         let facts = buddy::facts(&self.features, &self.tasks, self.content.offline(), self.friends.just_came().is_some());
         self.buddy.came_in(self.friends.just_came());
         self.buddy.poll(&facts, &self.features, &mut self.settings, &mut self.notes, !self.hidden);
+        if !self.hidden {
+            self.games.poll(self.settings.get(), &mut self.notes);
+        }
+        self.buddy.treats(self.games.happy, self.games.igloo.get().jar);
         let Some(tray) = &self.tray else { return };
         if buddy::BuddyUi::waiting_at_the_door(&self.settings) {
             return;
@@ -389,7 +416,7 @@ impl App {
         let footer = self.content.short_lines();
         let owner = self.owner();
         let help = &mut self.help;
-        let (buddy, settings, on_its_page) = (&mut self.buddy, &self.settings, self.page == Page::Buddy);
+        let (buddy, settings, igloo, on_its_page) = (&mut self.buddy, &self.settings, self.games.igloo.get(), self.page == Page::Buddy);
         let mut buddy_nav = None;
         let panel = egui::Panel::left("shell-nav")
             .exact_size(NAV_WIDTH)
@@ -436,7 +463,7 @@ impl App {
                     ui.add_space(space::M);
                     // The buddy is on top of these, if there is room.
                     if ui.available_height() > 170.0 {
-                        buddy_nav = buddy.footer(ui, settings, on_its_page);
+                        buddy_nav = buddy.footer(ui, settings, igloo, on_its_page);
                         ui.add_space(space::M);
                     }
                     help.nav_button(ui, &owner);
@@ -585,6 +612,7 @@ impl eframe::App for App {
             pc_check,
             buddy,
             snow_run,
+            games,
             friends,
             ..
         } = self;
@@ -601,12 +629,16 @@ impl eframe::App for App {
                     .frame(egui::Frame::new())
                     .show(ui, |ui| features[i].ui(ui, &mut cx));
             }
-            Page::Home => nav = home::show(ui, features, &mut cx, content, buddy, friends.others()).or(nav),
+            Page::Home => nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), friends.others()).or(nav),
             Page::Activity => activity::show(ui, &mut cx),
             Page::CheckPc => check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)),
             Page::Settings => settings_page::show(ui, &mut cx, updates, content, report),
-            Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others()).or(nav),
-            Page::SnowRun => snow_run.show(ui, cx.settings, server_asleep, friends.others()),
+            Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others(), games.igloo.get()).or(nav),
+            Page::SnowRun => snow_run.show(ui, cx.settings, server_asleep, friends.others(), games.igloo.get().uses(kit::Item::RunTrail)),
+            Page::PolarPulse | Page::Igloo21 | Page::Pantry | Page::SnowMarket => {
+                let moves = buddy.moves();
+                nav = games.show(page, ui, cx.settings, cx.notes, moves).or(nav);
+            }
         }
 
         // "Carry them inside": the only one starts, several are shown.

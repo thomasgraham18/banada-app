@@ -8,6 +8,18 @@ MINOR for features or breaking changes and PATCH for fixes).
 ## [Unreleased]
 
 ### Added
+- **Polar Pulse.** Ride a glowing ice floe through six Nights, each to its own music, with one key: hop on
+  the ice, swim under it, glide off cliffs. Every obstacle stands on a beat. Three pearls hide in each Night, practice
+  lets you drop lanterns to start from, and hitting every beat is an Aurora clear.
+- **Igloo 21.** Blackjack against the Old Walrus, for shells or your buddy's treats. Leaving in the
+  middle of a hand keeps it on the table.
+- **Shells**, play money you find by opening Banada, playing and growing your buddy up. They can't be bought
+  with real money, cashed in or given away.
+- **The Pantry.** Feed your buddy treats: it has a favourite to find out, learns three tricks as its treat jar
+  fills, and five treats in one week make it a day older. It is never hungry, and nothing is lost by not feeding it.
+- **The Snow Market.** Scarf, earmuffs, shades and a bow tie to try on, things to set out around the igloo on
+  Home, and extras for the games. Three things change every Monday, and nothing is gone for good.
+- Fish from Snow Run turn into sardines for the Pantry, up to three a day.
 - **A dark theme** for Banada and Banada Panel: violet on black, like Banada Admin. Turn it on under
   Theme in Banada's Settings, or with "Theme" in Banada Panel's title bar. It changes at once, and
   the look you know stays the default.

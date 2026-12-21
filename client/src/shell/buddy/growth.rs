@@ -35,8 +35,19 @@ pub fn points(deed: &Deed) -> u32 {
     }
 }
 
+/// Everything it has, bonus days included.
+pub fn all_points(save: &BuddySave) -> u32 {
+    growth(save.days.saturating_add(save.bonus), save.extra)
+}
+
+/// Enough treats this week (`games::economy::feed` counts them): one day
+/// more, besides what the days and deeds give.
+pub fn treated(settings: &mut SettingsStore, notes: &mut Notifications) {
+    change(settings, notes, |s| s.bonus = s.bonus.saturating_add(1));
+}
+
 pub fn stage(save: &BuddySave) -> Stage {
-    Stage::at(growth(save.days, save.extra))
+    Stage::at(all_points(save))
 }
 
 /// Count today if it wasn't counted yet. Days only add up: no streaks to lose.
@@ -242,6 +253,18 @@ mod tests {
         assert_eq!(settings.get().buddy.tools, ["check-pc", "send"]);
         assert_eq!(growth(settings.get().buddy.days, settings.get().buddy.extra), 20);
         assert_eq!(did(&pack, &mut settings, &mut notes, "2027-01-02"), 4, "a new day");
+    }
+
+    #[test]
+    fn a_bonus_day_is_a_day_and_takes_no_room_from_deeds() {
+        let (mut settings, mut notes) = store();
+        settings.update(|s| (s.buddy.days, s.buddy.extra) = (12, 70));
+        assert_eq!(stage(&settings.get().buddy), Stage::Hatchling);
+        treated(&mut settings, &mut notes);
+        assert_eq!(all_points(&settings.get().buddy), 200);
+        assert_eq!(stage(&settings.get().buddy), Stage::Fledgling);
+        assert_eq!(notes.newest_first().count(), 1, "growing up is announced");
+        assert_eq!((settings.get().buddy.days, settings.get().buddy.extra), (12, 70));
     }
 
     #[test]

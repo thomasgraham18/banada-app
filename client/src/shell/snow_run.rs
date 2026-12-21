@@ -220,7 +220,9 @@ pub struct SnowRun {
     world: World,
     /// How long Space has been held, if it is.
     held: Option<f32>,
-    slid: Option<u32>,
+    slid: Option<(u32, u32)>,
+    /// Sardines the fish of this run came to.
+    sardines: u32,
 }
 
 impl SnowRun {
@@ -241,12 +243,17 @@ impl SnowRun {
         self.world.build();
     }
 
-    /// The metres of a slide that just ended.
-    pub fn just_slid(&mut self) -> Option<u32> {
+    /// The metres and the fish of a slide that just ended.
+    pub fn just_slid(&mut self) -> Option<(u32, u32)> {
         self.slid.take()
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, server_asleep: bool, friends: &[Friend]) {
+    /// The fish came to this many sardines for the Pantry.
+    pub fn brought(&mut self, sardines: u32) {
+        self.sardines = sardines;
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, server_asleep: bool, friends: &[Friend], trail: bool) {
         let dressed = buddy::of(settings.get());
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             kit::page_scroll(ui, |ui| {
@@ -276,9 +283,9 @@ impl SnowRun {
                         s.buddy.fish = s.buddy.fish.saturating_add(fish);
                         s.buddy.slides = s.buddy.slides.saturating_add(1);
                     });
-                    self.slid = Some(metres);
+                    self.slid = Some((metres, fish));
                 }
-                self.draw(ui, rect, &dressed);
+                self.draw(ui, rect, &dressed, trail);
                 ui.add_space(space::L);
                 words(ui, settings, dressed, friends);
             });
@@ -308,6 +315,7 @@ impl SnowRun {
                 let seed = (ui.input(|i| i.time) * 1e6) as u64;
                 self.world = World::new(seed);
                 self.phase = Phase::Sliding;
+                self.sardines = 0;
                 // This press only starts the run.
                 self.held = None;
                 ui.ctx().request_repaint();
@@ -346,7 +354,7 @@ impl SnowRun {
         ui.ctx().request_repaint();
     }
 
-    fn draw(&self, ui: &egui::Ui, rect: Rect, dressed: &Dressed) {
+    fn draw(&self, ui: &egui::Ui, rect: Rect, dressed: &Dressed, trail: bool) {
         kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::accent().gamma_multiply(0.4), 0.5);
         let painter = ui.painter().with_clip_rect(rect.shrink(1.0).intersect(ui.clip_rect()));
         let scene = Scene { painter: &painter, rect };
@@ -390,13 +398,24 @@ impl SnowRun {
             }
         }
         scene.ice();
-        if w.y == 0.0 && self.phase != Phase::Over {
+        if trail && self.phase != Phase::Over {
+            // From the market. It hangs in the air behind a hop.
+            let speed = w.speed();
+            let points = (0..34).map(|i| {
+                let back = i as f32 * 6.0;
+                let rise = w.rise + GRAVITY * back / speed;
+                let lift = (w.y - w.rise * back / speed - 0.5 * GRAVITY * (back / speed).powi(2)).max(0.0);
+                scene.at(BUDDY_X - 40.0 - back, ICE_Y - 26.0 - if rise > HOP { 0.0 } else { lift })
+            });
+            super::games::trail(&painter, points, scene.scale());
+        } else if w.y == 0.0 && self.phase != Phase::Over {
             scene.wind(BUDDY_X - 48.0, 0.0, color);
         }
         self.draw_buddy(&scene, dressed);
 
         let caption = match self.phase {
             Phase::Ready => "Space to hop · hold to slide".to_owned(),
+            Phase::Over if self.sardines > 0 => format!("{} m · {} for the Pantry · Space to go again", w.metres(), kit::plural(self.sardines as usize, "sardine")),
             Phase::Over => format!("{} m · Space to go again", w.metres()),
             Phase::Sliding if !ui.input(|i| i.focused) => "Paused".to_owned(),
             Phase::Sliding if w.since_door < 2.0 => format!("Igloo {}. The night gets faster.", w.doors),
@@ -446,8 +465,8 @@ fn words(ui: &mut egui::Ui, settings: &SettingsStore, dressed: Dressed, friends:
         for (ui, (title, body)) in columns.iter_mut().zip([
             (
                 "How it plays",
-                "Space to hop the ice spikes, hold to belly-slide under icicles. Fish add to your score. Each run ends \
-                 at the next igloo door, and the night gets faster.",
+                "Space to hop the ice spikes, hold to belly-slide under icicles. Fish add to your score, and 25 of them \
+                 are a sardine for the Pantry (3 a day). Each run ends at the next igloo door, and the night gets faster.",
             ),
             (
                 "When it shows",
@@ -560,7 +579,7 @@ mod tests {
                 events: pressed.map(key).into_iter().collect(),
                 ..Default::default()
             };
-            ctx.run_ui(input, |ui| run.show(ui, &mut settings, false, &[])).textures_delta.clear();
+            ctx.run_ui(input, |ui| run.show(ui, &mut settings, false, &[], true)).textures_delta.clear();
         };
         frame(&mut run, None);
         frame(&mut run, Some(true));
