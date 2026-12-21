@@ -238,6 +238,11 @@ pub struct Settings {
     /// The buddy doesn't listen for music to dance to (stored this way round
     /// so a missing field means "dance").
     pub skip_buddy_dance: bool,
+    /// Friends keep the player's buddy in their lineup, but never see them
+    /// online or what their PC is busy with.
+    pub appear_offline: bool,
+    /// No Windows pop-ups, no chat from the buddy. Ask `may_disturb`.
+    pub do_not_disturb: bool,
     pub buddy: BuddySave,
     /// Who is signed in with Discord (`services::account`; the token isn't
     /// here). What the site last said about them, for when it is off.
@@ -255,6 +260,19 @@ pub struct Settings {
     /// Fields from a newer version, kept as they are.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
+}
+
+impl Settings {
+    /// May Banada come up with something by itself: a Windows pop-up, a buddy
+    /// that speaks up, a friend at the door? The one place that decides it.
+    pub fn may_disturb(&self) -> bool {
+        !self.do_not_disturb
+    }
+
+    /// May the buddy chat? Not after "Shh" either.
+    pub fn buddy_may_chat(&self) -> bool {
+        self.may_disturb() && !self.buddy.memories.quiet
+    }
 }
 
 /// What loading found.
@@ -325,6 +343,8 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         hide_from_discord: take(&mut fields, "hide_from_discord"),
         discord_hint_shown: take(&mut fields, "discord_hint_shown"),
         skip_buddy_dance: take(&mut fields, "skip_buddy_dance"),
+        appear_offline: take(&mut fields, "appear_offline"),
+        do_not_disturb: take(&mut fields, "do_not_disturb"),
         buddy: fields.remove("buddy").map(lenient_buddy).unwrap_or_default(),
         account: take(&mut fields, "account"),
         buddy_of: take(&mut fields, "buddy_of"),
@@ -542,6 +562,24 @@ mod tests {
             fs::write(tmp.0.join(FILE), format!(r#"{{"theme": {theme}, "last_page": "mods"}}"#)).unwrap();
             assert_eq!(load(&tmp.0), Loaded::Ok(Settings { last_page: "mods".into(), ..Settings::default() }));
         }
+    }
+
+    #[test]
+    fn presence_switches_are_off_until_chosen_and_are_kept() {
+        let tmp = TempDir::new("presence");
+        let s = Settings::default();
+        assert!(!s.appear_offline && !s.do_not_disturb && s.may_disturb() && s.buddy_may_chat());
+        let s = Settings { appear_offline: true, do_not_disturb: true, ..s };
+        assert!(!s.may_disturb() && !s.buddy_may_chat());
+        save(&tmp.0, &s).unwrap();
+        assert_eq!(load(&tmp.0), Loaded::Ok(s));
+        // A value that isn't a switch counts as off.
+        fs::write(tmp.0.join(FILE), r#"{"appear_offline": "yes", "last_page": "mods"}"#).unwrap();
+        assert_eq!(load(&tmp.0), Loaded::Ok(Settings { last_page: "mods".into(), ..Settings::default() }));
+        // "Shh" quiets the buddy, not the pop-ups.
+        let mut s = Settings::default();
+        s.buddy.memories.quiet = true;
+        assert!(s.may_disturb() && !s.buddy_may_chat());
     }
 
     #[test]

@@ -23,6 +23,8 @@ use std::{
     thread,
 };
 
+use banada_core::buddy::Doing;
+
 use super::deeds::Deed;
 
 pub type TaskId = u64;
@@ -59,6 +61,8 @@ pub struct TaskInfo {
     pub state: TaskState,
     /// What it counts as for the buddy, if it finishes well.
     pub deed: Option<Deed>,
+    /// What friends see while it runs.
+    pub doing: Option<Doing>,
     /// Cancel was pressed: later progress keeps saying "Cancelling…" and
     /// doesn't offer Cancel again.
     cancel_requested: bool,
@@ -147,6 +151,7 @@ impl Tasks {
             cancellable: cancel.is_some(),
             state: TaskState::Running,
             deed: None,
+            doing: None,
             cancel_requested: false,
         });
         if let Some(cancel) = cancel {
@@ -195,6 +200,13 @@ impl Tasks {
     pub fn counts_as(&mut self, id: TaskId, deed: Deed) {
         if let Some(t) = self.get_running_mut(id) {
             t.deed = Some(deed);
+        }
+    }
+
+    /// Friends may see this while the task runs.
+    pub fn shows_as(&mut self, id: TaskId, doing: Doing) {
+        if let Some(t) = self.get_running_mut(id) {
+            t.doing = Some(doing);
         }
     }
 

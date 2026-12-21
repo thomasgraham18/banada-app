@@ -6,7 +6,8 @@
 //!   shortcut while Banada sits in the tray) asks the first to show itself,
 //!   then exits.
 //! * `Tray`: the icon and its menu.
-//! * `toast`: a Windows pop-up; clicking it opens Banada.
+//! * `pop_up`: a Windows pop-up; clicking it opens Banada. None while Do Not
+//!   Disturb is on.
 //! * `start_with_windows`: an entry under the user's `Run` key that starts
 //!   Banada hidden in the tray (`--tray`) when they sign in.
 //!
@@ -216,7 +217,7 @@ mod imp {
     static MENU: std::sync::LazyLock<Channel<MenuEvent>> = std::sync::LazyLock::new(channel);
 
     /// A Windows pop-up. Clicking it raises `show`.
-    pub fn toast(title: &str, body: &str, show: &ShowRequest, ctx: &egui::Context) {
+    pub(super) fn toast(title: &str, body: &str, show: &ShowRequest, ctx: &egui::Context) {
         use tauri_winrt_notification::Toast;
         let id = if crate::services::dirs::is_portable() { Toast::POWERSHELL_APP_ID } else { APP_ID };
         let (show, ctx) = (show.clone(), ctx.clone());
@@ -311,7 +312,7 @@ mod imp {
         }
     }
 
-    pub fn toast(_: &str, _: &str, _: &ShowRequest, _: &egui::Context) {}
+    pub(super) fn toast(_: &str, _: &str, _: &ShowRequest, _: &egui::Context) {}
 
     pub fn starts_with_windows() -> bool {
         false
@@ -323,6 +324,15 @@ mod imp {
 }
 
 pub use imp::*;
+
+/// A Windows pop-up, unless Do Not Disturb is on. Returns whether it went out.
+pub fn pop_up(settings: &super::settings::Settings, title: &str, body: &str, show: &ShowRequest, ctx: &egui::Context) -> bool {
+    let may = settings.may_disturb();
+    if may {
+        toast(title, body, show, ctx);
+    }
+    may
+}
 
 #[cfg(test)]
 mod tests {

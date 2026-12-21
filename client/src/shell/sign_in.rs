@@ -203,7 +203,7 @@ mod tests {
         assert_eq!(door(&s, false), Door::Open);
         assert!(buddy::has_buddy(&s));
         assert_eq!(buddy::key(&s), pick_key(&s.install_id));
-        let post = buddy::post(&s);
+        let post = buddy::post(&s, None);
         assert_eq!((post.card.unwrap().buddy, post.keep), (Buddy::of(&s.install_id), None));
         // Then the owner sets it up.
         s.sign_in_ready = true;
