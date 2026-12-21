@@ -134,8 +134,9 @@ to let your PC get packs, and to see which friends use Banada and whether instal
 Settings has a switch that asks the site not to log what you download. Like any website, the site also notes the internet address each request comes
 from and, through Cloudflare, its country. **Send to <owner>** in Settings sends a message and
 diagnostics only when you press it; paths outside Banada's own folders are left out. A report, a failed
-install and **Request help** also say what kind of PC it is: Windows version, memory, graphics card
-and driver, free disk space and Java. For a pack with a Minecraft server, Banada asks that server
+install and **Request help** also say what kind of PC it is and how it is doing: Windows
+version and its waiting updates, processor, memory, graphics card and driver, drives (free space,
+health, temperature), screens' refresh rates, antivirus, Java, and how often the PC crashed lately. For a pack with a Minecraft server, Banada asks that server
 whether it is online and how many are playing, as Minecraft's own server list does. All of
 this stays on the owner's PC: nothing goes to anyone else, and there are no ads or trackers.
 

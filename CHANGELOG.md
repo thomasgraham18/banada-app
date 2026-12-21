@@ -7,6 +7,13 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- **Check my PC** is a real health check: waiting Windows updates and restarts, blue screens, sudden
+  shutdowns and graphics driver crashes in the last 30 days, hardware errors, drives that are failing
+  or logging errors, graphics card and drive temperatures, antivirus, memory in use, days since the
+  last restart, a laptop on its battery, and a screen running below its refresh rate. What needs
+  attention comes first, and the owner sees the same in Banada Admin's Inbox.
+
 ### Changed
 - **Banada Admin is black with violet lines** instead of navy with cyan ones, so its window can't be
   mistaken for Banada's. Banada and Banada Panel look the same as before.

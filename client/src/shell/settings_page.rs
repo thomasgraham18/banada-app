@@ -46,8 +46,8 @@ pub fn report_card(ui: &mut egui::Ui, form: &mut ReportForm, updates: &Updates, 
         ui.label(
             RichText::new(format!(
                 "Send {owner} what went wrong. Banada adds its diagnostics (versions, folders, recent errors; \
-                 paths to your own files are left out) and what Check my PC finds (Windows, memory, graphics \
-                 card, free space, Java)."
+                 paths to your own files are left out) and what Check my PC finds (Windows and its \
+                 updates, hardware, temperatures, crashes, antivirus, Java)."
             ))
             .color(kit::TEXT_BODY),
         );
