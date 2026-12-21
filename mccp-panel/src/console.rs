@@ -50,7 +50,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi) -> Option<Do> {
         None => Vec::new(),
     };
     egui::Frame::new()
-        .stroke(egui::Stroke::new(1.0, LINE))
+        .stroke(egui::Stroke::new(1.0, look().line))
         .inner_margin(egui::Margin::symmetric(12, 8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());

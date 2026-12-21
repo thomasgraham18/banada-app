@@ -116,7 +116,12 @@ fn iso_date(text: &str) -> Option<String> {
     Some(format!("{year:04}-{month:02}-{day:02}"))
 }
 
-/// Windows' own drive, and the ones Banada and Prism keep their files on.
+/// A drive smaller than this is a recovery or boot partition, not a place for games.
+const SMALLEST_DRIVE_MB: u64 = 16 * 1024;
+
+/// Windows' own drive, the ones Banada and Prism keep their files on, then
+/// every other drive built into the PC. USB sticks, discs and network drives
+/// only count when they are in use.
 fn disks(prism: Option<&Prism>) -> Vec<Disk> {
     let mut drives: Vec<String> = Vec::new();
     let windows = std::env::var_os("SystemDrive").map(PathBuf::from);
@@ -128,12 +133,37 @@ fn disks(prism: Option<&Prism>) -> Vec<Disk> {
             }
         }
     }
+    let in_use = drives.len();
+    for name in built_in_drives() {
+        if !drives.contains(&name) {
+            drives.push(name);
+        }
+    }
     drives
         .into_iter()
-        .filter_map(|name| {
+        .enumerate()
+        .filter_map(|(i, name)| {
             let (free, total) = space(&name)?;
             const MB: u64 = 1024 * 1024;
-            Some(Disk { name, free_mb: free / MB, total_mb: total / MB })
+            let disk = Disk { name, free_mb: free / MB, total_mb: total / MB };
+            (i < in_use || disk.total_mb >= SMALLEST_DRIVE_MB).then_some(disk)
+        })
+        .collect()
+}
+
+/// "C:", "D:", ...: the drives Windows calls fixed.
+fn built_in_drives() -> Vec<String> {
+    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+    const DRIVE_FIXED: u32 = 3;
+    // SAFETY: takes nothing and returns one bit per letter.
+    let letters = unsafe { GetLogicalDrives() };
+    (0..26u8)
+        .filter(|n| letters & (1 << n) != 0)
+        .map(|n| format!("{}:", char::from(b'A' + n)))
+        .filter(|name| {
+            let root: Vec<u16> = format!("{name}\\").encode_utf16().chain(Some(0)).collect();
+            // SAFETY: `root` is NUL-terminated and outlives the call.
+            unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_FIXED }
         })
         .collect()
 }
@@ -225,6 +255,9 @@ mod tests {
         assert!(pc.windows.starts_with("Windows"));
         assert!(pc.memory_mb > 512, "{}", pc.memory_mb);
         assert!(pc.disks.first().is_some_and(|d| d.total_mb > 0 && d.free_mb <= d.total_mb), "{pc:?}");
+        for name in built_in_drives().iter().filter(|n| space(n).is_some_and(|(_, total)| total >> 20 >= SMALLEST_DRIVE_MB)).take(8) {
+            assert!(pc.disks.iter().any(|d| d.name == *name), "{name} is missing: {:?}", pc.disks);
+        }
         // Small enough for the events and help requests it travels with.
         assert!(serde_json::to_string(&pc).unwrap().len() < 1_500);
     }

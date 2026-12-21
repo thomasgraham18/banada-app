@@ -7,6 +7,13 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Changed
+- **Banada Admin is black with violet lines** instead of navy with cyan ones, so its window can't be
+  mistaken for Banada's. Banada and Banada Panel look the same as before.
+
+### Fixed
+- **Check my PC** lists every drive built into the PC, not only the ones Banada and Prism use.
+
 ## [0.13.0] - 2026-12-21
 
 Released together with Banada Panel 0.2.1, which has the same console change.
