@@ -291,8 +291,9 @@ pub struct HatchPost {
     pub species: String,
     /// "violet".
     pub color: String,
-    /// A rare one: a louder post.
-    pub aurora: bool,
+    /// The name of its aura ("Night curtain").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aura: Option<&'static str>,
     /// Buddies in the igloo now.
     pub count: usize,
     /// Its picture in `assets/buddies/`, without ".png".
@@ -328,7 +329,7 @@ fn tell(link: &BotLink, news: &News) -> Result<(), String> {
     let picture = format!("{}-{}-{}", b.species.word(), b.glow.word(), b.accent.word());
     match &news.what {
         What::Hatched { count } => {
-            link.hatch(&HatchPost { friend, buddy, species, color, aurora: b.aurora, count: *count, picture })
+            link.hatch(&HatchPost { friend, buddy, species, color, aura: b.aura.map(|a| a.shape.label()), count: *count, picture })
         }
         What::Grew { stage, feats } => link.buddy_news(&BuddyPost {
             friend,

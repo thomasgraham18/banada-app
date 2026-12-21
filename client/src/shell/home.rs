@@ -71,7 +71,7 @@ pub fn show(
                 ui.add_space(space::XXL);
             }
             if has_buddy && !friends.is_empty() {
-                lineup::show(ui, card(cx.settings.get()).as_ref(), friends);
+                lineup::show(ui, card(cx.settings.get()).as_ref(), friends, buddy.moves());
                 ui.add_space(space::XXL);
             }
 

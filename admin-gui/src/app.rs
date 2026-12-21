@@ -111,6 +111,8 @@ pub struct App {
     /// "Clear log" was pressed: the Usage page asks to confirm.
     pub confirm_clear: bool,
     /// Names being typed on the usage page, by install id.
+    /// Friends' buddies as their apps last sent them, by install id (read with `usage`).
+    pub buddies: std::collections::BTreeMap<String, banada_core::buddy::Buddy>,
     pub usage_names: std::collections::BTreeMap<String, String>,
     /// The buddy being picked for a friend, on the Usage page: (install id, buddy).
     pub buddy_pick: Option<(String, banada_core::buddy::Buddy)>,
@@ -172,6 +174,7 @@ impl App {
             server_elsewhere: false,
             server_stats: Arc::default(),
             usage: None,
+            buddies: Default::default(),
             usage_names: Default::default(),
             signin: Default::default(),
             accounts: Default::default(),

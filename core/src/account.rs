@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::{
+    aura::Aura,
     buddy::{most_extra, possible_days, Buddy, Card, Feat, EXTRA_A_DAY, NAME_CHARS},
     identity::clean_name,
     pc::days_since_1970,
@@ -191,6 +192,19 @@ pub struct Keep {
     pub played: u32,
     pub fish: u32,
     pub slides: u32,
+    /// `None`: the four questions were neither answered nor skipped yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub met: Option<Outcome>,
+}
+
+/// What came of the four questions before the hatch. The answers themselves
+/// stay on the PC they were given on.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Outcome {
+    /// Who hatched because of them. `None`: `Me::buddy`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own: Option<Buddy>,
+    pub aura: Aura,
 }
 
 fn join(mine: &mut Vec<String>, theirs: &[String]) {
@@ -236,6 +250,8 @@ impl Keep {
             join(&mut self.today, &other.today);
             self.today_extra = self.today_extra.max(other.today_extra);
         }
+        // Asked once: whoever was first stays.
+        self.met = self.met.or(other.met);
         join(&mut self.hats, &other.hats);
         join(&mut self.feats, &other.feats);
         join(&mut self.tools, &other.tools);
@@ -286,6 +302,7 @@ impl Keep {
         for n in [&mut self.best, &mut self.brought, &mut self.played, &mut self.fish, &mut self.slides] {
             *n = (*n).min(MOST);
         }
+        self.met = self.met.map(|m| Outcome { own: m.own.map(|b| Buddy { aura: None, ..b }), aura: m.aura.tidy() });
         Some(self)
     }
 }
@@ -367,7 +384,12 @@ mod tests {
             best: 900,
             ..Keep::default()
         };
+        let outcome = |id: &str| Some(Outcome { own: Some(Buddy::of(id)), aura: Aura::of(id) });
+        let laptop = Keep { met: outcome("laptop"), ..laptop };
         desk.merge(&laptop);
+        assert_eq!(desk.met, outcome("laptop"));
+        desk.merge(&Keep { met: outcome("another"), ..Keep::default() });
+        assert_eq!(desk.met, outcome("laptop"), "asked once");
         assert_eq!((desk.name.as_str(), desk.wearing.as_deref()), ("Bolt", Some("goggles")), "the newest choice");
         assert_eq!((desk.days, desk.extra, desk.best), (12, 30, 900), "never down");
         assert_eq!((desk.today, desk.today_extra), (words(&["slide", "tool:check-pc"]), 3));

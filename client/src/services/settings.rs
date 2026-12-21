@@ -23,8 +23,10 @@ use std::{
 };
 
 use banada_core::{
-    account::{Keep, Me},
+    account::{Keep, Me, Outcome},
+    aura::Aura,
     buddy::{Buddy, Feat},
+    quiz::Answers,
 };
 use banada_ui::{buddy::Hat, Item, Theme};
 use serde::{Deserialize, Serialize};
@@ -92,8 +94,35 @@ pub struct BuddySave {
     /// The owner picked this one by hand (from the pack list).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pick: Option<Buddy>,
+    /// `None`: the four questions were neither answered nor skipped yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub met: Option<Met>,
     /// What it remembers of the player, for its small talk.
     pub memories: Memories,
+}
+
+/// How the player and the buddy met. The answers and traits are never sent
+/// anywhere: friends only get the buddy itself, with its aura
+/// (`shell::buddy::card`), and the player's other PCs its `outcome`.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Met {
+    /// `None`: they were skipped.
+    #[serde(default)]
+    pub answers: Option<Answers>,
+    #[serde(default)]
+    pub traits: Vec<String>,
+    /// Who hatched because of them. `None`: the install id's own, for those
+    /// who skipped or whose buddy hatched before there were questions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own: Option<Buddy>,
+    pub aura: Aura,
+}
+
+impl Met {
+    /// The part that goes with the account: who hatched, not why.
+    fn outcome(&self) -> Outcome {
+        Outcome { own: self.own, aura: self.aura }
+    }
 }
 
 impl BuddySave {
@@ -127,6 +156,7 @@ impl BuddySave {
             played: self.played,
             fish: self.fish,
             slides: self.slides,
+            met: self.met.as_ref().map(Met::outcome),
         }
     }
 
@@ -155,6 +185,10 @@ impl BuddySave {
         self.played = keep.played;
         self.fish = keep.fish;
         self.slides = keep.slides;
+        // What another PC knows without the answers: those never leave it.
+        if let Some(o) = keep.met.filter(|o| self.met.as_ref().map(Met::outcome) != Some(*o)) {
+            self.met = Some(Met { answers: None, traits: Vec::new(), own: o.own, aura: o.aura });
+        }
     }
 }
 
@@ -333,6 +367,7 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
         tools: read(take("tools")),
         version: read(take("version")),
         pick: read(take("pick")),
+        met: read(take("met")),
         memories: read(take("memories")),
     }
 }
@@ -562,8 +597,23 @@ mod tests {
         assert_eq!(s.buddy.wearing, None);
         assert_eq!((s.buddy.extra, s.buddy.played, s.buddy.today.len()), (37, 610, 1));
         assert_eq!(s.buddy.feats, [Feat::Unpacked]);
+        // It hatched before there were questions.
+        assert_eq!(s.buddy.met, None);
         save(&tmp.0, &s).unwrap();
         assert_eq!(load(&tmp.0), Loaded::Ok(s));
+    }
+
+    #[test]
+    fn how_they_met_is_kept() {
+        let tmp = TempDir::new("met");
+        let answers = Answers { pull: 2, banana: 2, hour: 5, grab: banada_core::quiz::Grab::Hand, grab_ms: 1800 };
+        let mut s = Settings::default();
+        for (answers, own) in [(Some(answers), Some(answers.buddy("x"))), (Some(answers), None), (None, None)] {
+            let traits = answers.map_or(vec![], |a: Answers| a.traits().map(str::to_owned).to_vec());
+            s.buddy.met = Some(Met { answers, traits, own, aura: Aura::of("x") });
+            save(&tmp.0, &s).unwrap();
+            assert_eq!(load(&tmp.0), Loaded::Ok(s.clone()));
+        }
     }
 
     #[test]

@@ -1051,7 +1051,7 @@ mod tests {
         let mut o = opts(&dir, &m);
         o.notes = Some("  First go  ".into());
         let friend = "0123456789abcdef0123456789abcdef";
-        let picked = banada_core::buddy::Buddy { aurora: true, ..banada_core::buddy::Buddy::of("someone else") };
+        let picked = banada_core::buddy::Buddy { aura: Some(banada_core::aura::Aura::of("someone else")), ..banada_core::buddy::Buddy::of("someone else") };
         let key = banada_core::buddy::pick_key(friend);
         crate::site_settings::SiteSettings {
             message: Some("Friday 8pm".into()),

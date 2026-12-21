@@ -21,7 +21,7 @@ pub enum Door {
     Open,
 }
 
-/// `begun`: they are opening the ice right now, so nothing gets in the way.
+/// `begun`: they are meeting their buddy right now, so nothing gets in the way.
 pub fn door(s: &Settings, begun: bool) -> Door {
     match (&s.account, s.buddy.name.is_empty()) {
         (Some(_), true) => Door::Hatch,

@@ -97,8 +97,9 @@ impl BuddyUi {
                 pose.scale.y = 1.0 + 0.015 * (time as f32 * 1.4).sin();
                 ui.ctx().request_repaint_after(Duration::from_millis(100));
             }
-            let shimmer = if d.buddy.aurora && moves { ((time * 0.9).sin() * 0.5 + 0.5) as f32 } else { 0.0 };
-            art::paint_stage(ui.painter(), d, standing(d, pos2(x, ground), size), full, pose, shimmer);
+            // Inside its frame, and off the words under the line.
+            let inside = ui.painter().with_clip_rect(rect.shrink(1.0).with_max_y(ground + 3.0).intersect(ui.clip_rect()));
+            art::paint_stage(&inside, d, standing(d, pos2(x, ground), size), full, pose, aura_time(ui, d, moves));
             paint_prop(ui.painter(), self.mood, self.visitor.as_ref(), pos2(x, ground), size, 1.0, asleep);
             let (mood, color) = self.mood.on_the_board();
             centred(ui.painter(), pos2(rect.center().x, ground + 22.0), mood, 12.0, color, 0.18);
@@ -122,8 +123,8 @@ impl BuddyUi {
                         kit::tag(ui, &format!("{} accent", b.accent.label()), accent);
                     }
                     kit::tag(ui, b.temper.label(), kit::VIOLET);
-                    if b.aurora {
-                        kit::tag(ui, "Aurora, 1 in 20", kit::MINT);
+                    if let Some(aura) = &b.aura {
+                        kit::tag(ui, &format!("Aura · {}", aura.shape.label()), kit::MINT);
                     }
                 });
                 ui.add_space(space::M);
@@ -234,7 +235,7 @@ impl BuddyUi {
                 let alpha = alpha * if i <= here { 1.0 } else { 0.75 };
                 let size = ON_LINE * then.relative_size();
                 let pose = Pose { alpha, ..Pose::default() };
-                art::paint_stage(painter, &then, standing(&then, pos2(middle(i), ground), size), ON_LINE, pose, 0.0);
+                art::paint_stage(painter, &then, standing(&then, pos2(middle(i), ground), size), ON_LINE, pose, None);
             }
             let color = if i <= here { kit::MINT } else if i == here + 1 { kit::AMBER } else { kit::MUTED };
             painter.circle_filled(pos2(middle(i), line), 7.0, kit::look().ground);
@@ -291,7 +292,7 @@ impl BuddyUi {
             let x = rect.left() + rect.width() * 0.42;
             let asleep = *mood == Mood::UpToDate;
             let pose = Pose { alpha: if asleep { 0.55 } else { 1.0 }, ..Pose::default() };
-            art::paint_buddy(painter, &grown, standing(&grown, pos2(x, ground), size), size, pose, 0.0);
+            art::paint_buddy(painter, &grown, standing(&grown, pos2(x, ground), size), size, pose);
             paint_prop(painter, *mood, self.visitor.as_ref(), pos2(x, ground), size, 0.75, asleep);
             if let Mood::Installing(Some(done)) = mood {
                 let (from, to) = (pos2(rect.left() + 18.0, ground + 8.0), pos2(rect.right() - 18.0, ground + 8.0));

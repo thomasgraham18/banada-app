@@ -1,7 +1,8 @@
 //! Banada buddies: which arctic animal a friend gets, and how it grows.
 //!
-//! The mix (species, glow, accent, temper, aurora) is worked out from the
-//! install id, so it never changes, works offline and needs no account. The
+//! The mix (species, glow, accent, temper) is worked out from the install id,
+//! tilted by the first meeting's answers (`quiz`), so it works offline and needs
+//! no account. Every buddy also has an aura of its own (`aura`). The
 //! owner can hand-pick a friend's buddy instead: the pick travels in the
 //! signed pack list (`Catalog::buddies`), filed under a hash of the install
 //! id. The id itself works like a password (see `identity`), so it must
@@ -11,6 +12,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+use crate::aura::Aura;
 
 /// An enum whose values have a stable word in files and a name on screen.
 macro_rules! traits {
@@ -35,6 +38,7 @@ macro_rules! traits {
         }
     };
 }
+pub(crate) use traits;
 
 traits! {
     Species {
@@ -129,34 +133,40 @@ pub struct Buddy {
     /// The second colour, never the same as `glow` in a natural one.
     pub accent: Glow,
     pub temper: Temper,
-    /// About 1 in 20: a two-colour shimmer. Only looks.
-    #[serde(default)]
-    pub aurora: bool,
+    /// The northern lights around it. `None`: it hatched before auras and
+    /// its player hasn't been asked yet, or it runs in an older Banada.
+    #[serde(default, deserialize_with = "crate::aura::lenient", skip_serializing_if = "Option::is_none")]
+    pub aura: Option<Aura>,
 }
 
-/// One in this many hatches with an aurora.
-const AURORA_ONE_IN: usize = 20;
-
-fn digest(purpose: &str, install_id: &str) -> [u8; 32] {
+pub(crate) fn digest(purpose: &str, install_id: &str) -> [u8; 32] {
     Sha256::digest(format!("{purpose}:{install_id}").as_bytes()).into()
 }
 
 impl Buddy {
-    /// The buddy that belongs to an install id. Changing anything here swaps
-    /// every friend's buddy, so don't (the tests hold it still).
+    /// The buddy that belongs to an install id: that of everybody who skipped
+    /// the questions or hatched before there were any, still without its
+    /// aura. Changing anything here swaps their buddies, so don't (the tests
+    /// hold it still).
     pub fn of(install_id: &str) -> Buddy {
         let d = digest("banada-buddy", install_id);
         // Two bytes per choice: the slight lean of `%` is then far too small to see.
         let pick = |i: usize, n: usize| usize::from(u16::from_be_bytes([d[2 * i], d[2 * i + 1]])) % n;
         let glow = Glow::ALL[pick(1, Glow::ALL.len())];
-        let others: Vec<Glow> = Glow::ALL.iter().copied().filter(|g| *g != glow).collect();
         Buddy {
             species: Species::ALL[pick(0, Species::ALL.len())],
             glow,
-            accent: others[pick(2, others.len())],
+            accent: Buddy::accent_for(install_id, glow),
             temper: Temper::ALL[pick(3, Temper::ALL.len())],
-            aurora: pick(4, AURORA_ONE_IN) == 0,
+            aura: None,
         }
+    }
+
+    /// The second colour next to this glow: one of the other three.
+    pub(crate) fn accent_for(install_id: &str, glow: Glow) -> Glow {
+        let d = digest("banada-buddy", install_id);
+        let others: Vec<Glow> = Glow::ALL.iter().copied().filter(|g| *g != glow).collect();
+        others[usize::from(u16::from_be_bytes([d[4], d[5]])) % others.len()]
     }
 
     /// Which of `n` foods this one likes best. It never says; the player finds out.
@@ -343,7 +353,7 @@ impl Stage {
             Stage::Hatchling => "Small and wobbly, still standing in a bit of its ice. One colour only.",
             Stage::Fledgling => "Its second colour comes in, and it can wear hats.",
             Stage::Grown => "Full size. It learns new idle tricks and has more to say.",
-            Stage::Elder => "A faint aurora follows it around. Only long-timers ever have one.",
+            Stage::Elder => "Its aura glows a bit brighter, after all those days together.",
         }
     }
 
@@ -371,23 +381,21 @@ mod tests {
         // Fixed examples: if this fails, every friend's buddy would be swapped.
         let words = |id: &str| {
             let b = Buddy::of(id);
-            format!("{} {} {} {} {}", b.species.word(), b.glow.word(), b.accent.word(), b.temper.word(), b.aurora)
+            format!("{} {} {} {}", b.species.word(), b.glow.word(), b.accent.word(), b.temper.word())
         };
         assert_eq!(
             [words("0123456789abcdef0123456789abcdef"), words("00000000000000000000000000000001")],
-            ["puffin cyan mint chatty false", "owl violet cyan brave false"]
+            ["puffin cyan mint chatty", "owl violet cyan brave"]
         );
     }
 
     #[test]
-    fn every_kind_turns_up_and_auroras_are_rare() {
+    fn every_kind_turns_up() {
         let all: Vec<Buddy> = ids(4000).map(|id| Buddy::of(&id)).collect();
         assert_eq!(all.iter().map(|b| b.species).collect::<HashSet<_>>().len(), 8);
         assert_eq!(all.iter().map(|b| b.temper).collect::<HashSet<_>>().len(), 5);
         assert_eq!(all.iter().map(|b| (b.glow, b.accent)).collect::<HashSet<_>>().len(), 12);
         assert!(all.iter().all(|b| b.glow != b.accent));
-        let auroras = all.iter().filter(|b| b.aurora).count();
-        assert!((130..=270).contains(&auroras), "{auroras} of 4000");
     }
 
     #[test]
@@ -429,6 +437,22 @@ mod tests {
         let old = r#"{"name":"Pixel","species":"fox","glow":"mint","accent":"amber","temper":"nosy","days":21,"best":3}"#;
         let card: Card = serde_json::from_str(old).unwrap();
         assert_eq!((card.stage(), card.extra, card.feats.len()), (Stage::Fledgling, 0, 0));
+        assert_eq!(card.buddy.aura, None);
+    }
+
+    #[test]
+    fn a_card_carries_its_aura_and_survives_one_it_cannot_read() {
+        let buddy = Buddy { aura: Some(Aura::of("x")), ..Buddy::of("x") };
+        let card = Card { name: "Pixel".into(), buddy, days: 1, hat: None, best: 0, extra: 0, feats: vec![] };
+        let mut sent = serde_json::to_value(&card).unwrap();
+        assert_eq!(serde_json::from_value::<Card>(sent.clone()).unwrap(), card);
+        sent["aura"]["tilt"] = 120.into();
+        assert_eq!(serde_json::from_value::<Card>(sent.clone()).unwrap().buddy.aura.unwrap().tilt, crate::aura::TILT);
+        sent["aura"]["shape"] = "tornado".into();
+        assert_eq!(serde_json::from_value::<Card>(sent.clone()).unwrap().buddy.aura, None);
+        // Banada 0.16 sent this.
+        sent["aurora"] = true.into();
+        assert!(serde_json::from_value::<Card>(sent).is_ok());
     }
 
     #[test]
@@ -442,7 +466,7 @@ mod tests {
         let c = crate::catalog::Catalog::parse(list.as_bytes()).unwrap();
         assert_eq!(c.buddies.len(), 1);
         assert_eq!(c.buddies["a"].species, Species::Fox);
-        assert!(!c.buddies["a"].aurora);
+        assert_eq!(c.buddies["a"].aura, None);
         // Left out when empty, so other pack lists stay byte-identical.
         let plain = crate::catalog::Catalog::parse(br#"{"schema_version":1,"entries":[]}"#).unwrap();
         assert!(!serde_json::to_string(&plain).unwrap().contains("buddies"));

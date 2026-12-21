@@ -204,7 +204,8 @@ impl App {
             let ctx = cc.egui_ctx.clone();
             app.content.check_now(move || ctx.request_repaint());
         }
-        if app.settings.get().start_page == StartPage::LastUsed {
+        // A buddy without its aura says so on Home.
+        if app.settings.get().start_page == StartPage::LastUsed && !buddy::needs_aura(app.settings.get()) {
             let last = app.settings.get().last_page.clone();
             app.page = app.page_from_id(&last).unwrap_or(Page::Home);
         }
@@ -641,14 +642,15 @@ impl eframe::App for App {
             .frame(egui::Frame::new().fill(kit::look().ground))
             .show(ui, |ui| kit::window::title_bar(ui, |_| ()));
 
-        // The very first time, a parcel waits at the door: only that.
-        let door = self.buddy.door(self.settings.get());
-        if door != sign_in::Door::Open {
+        // The very first time, a parcel waits at the door: only that. Also
+        // while a buddy that already hatched finds its aura.
+        let door = self.buddy.door(self.settings.get()) == sign_in::Door::SignIn;
+        if door || self.buddy.has_the_window(&self.settings) {
             ui.painter().rect_filled(ui.available_rect_before_wrap(), 0, kit::look().ground);
-            if door == sign_in::Door::Hatch {
-                self.buddy.hatch(ui, &mut self.settings);
-            } else {
+            if door {
                 sign_in::door_page(ui, &mut self.account, &mut self.settings);
+            } else {
+                self.buddy.first_meeting(ui, &mut self.settings);
             }
             kit::window::resize_edges(ui);
             return;

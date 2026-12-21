@@ -5,7 +5,10 @@
 //! In the texts: `{Packs}` "Two packs" or "A pack", `{them}` "them" or "it",
 //! `{owner}` who runs the server, `{who}` and `{pal}` a friend and their buddy.
 
-use banada_core::buddy::{Buddy, Species, Temper};
+use banada_core::{
+    buddy::{Buddy, Species, Temper},
+    quiz::Answers,
+};
 use banada_ui::buddy::Dressed;
 
 use super::Mood;
@@ -15,9 +18,15 @@ use super::Mood;
 /// the mood lasts, so the words don't change while being read.
 ///
 /// `visitor`: who came in, and their buddy's name (for `Mood::FriendIn`).
-pub fn say(mood: Mood, d: &Dressed, owner: &str, pick: u32, visitor: (&str, &str)) -> String {
+/// `answers` tint how it brings good news.
+pub fn say(mood: Mood, d: &Dressed, owner: &str, pick: u32, visitor: (&str, &str), answers: Option<&Answers>) -> String {
     let lines = about(mood, d.buddy.temper);
-    let line = lines[pick as usize % lines.len()];
+    let line = match (mood, answers.and_then(Tone::of)) {
+        // Not every time, so its temper still shows.
+        (Mood::Update(_), Some(Tone::Dry)) if pick.is_multiple_of(3) => "{Packs} came in. I've seen better boxes. Shall I carry {them} inside?",
+        (Mood::Update(_), Some(Tone::Thrilled)) if pick.is_multiple_of(3) => "{Packs} came in! Best day ever! Shall I carry {them} inside?",
+        _ => lines[pick as usize % lines.len()],
+    };
     let n = if let Mood::Update(n) = mood { n } else { 0 };
     line.replace("{Packs}", &packs(n)).replace("{them}", if n == 1 { "it" } else { "them" }).replace("{owner}", owner).replace("{who}", visitor.0).replace("{pal}", visitor.1)
 }
@@ -99,6 +108,31 @@ fn packs(n: usize) -> String {
     }
 }
 
+/// How the player judges a banana is how their buddy judges everything.
+#[derive(Clone, Copy, PartialEq)]
+enum Tone {
+    Dry,
+    Thrilled,
+}
+
+impl Tone {
+    fn of(answers: &Answers) -> Option<Tone> {
+        if answers.tough_critic() {
+            Some(Tone::Dry)
+        } else {
+            answers.easy_to_please().then_some(Tone::Thrilled)
+        }
+    }
+}
+
+/// 10 PM to 4 AM: night owls are up, early birds are not.
+pub fn is_night(hour: u16) -> bool {
+    !(4..22).contains(&hour)
+}
+
+/// What it says until it has its aura (`needs_aura`).
+pub const MISSING: &str = "I think I'm missing something.";
+
 /// Who it is, in a sentence, for its page.
 pub fn nature(b: &Buddy) -> &'static str {
     match b.temper {
@@ -108,6 +142,21 @@ pub fn nature(b: &Buddy) -> &'static str {
         Temper::Chatty => "Chatty by nature: it always has news.",
         Temper::Gremlin => "A gremlin by nature: whatever it was, it wasn't it.",
     }
+}
+
+/// Its first words, to somebody who answered: a night owl says so.
+pub fn first_words(b: &Buddy, answers: &Answers) -> String {
+    if !answers.night_owl() {
+        return first_impression(b);
+    }
+    match b.temper {
+        Temper::Sleepy => "\"You're up too? Then I'll nap in the daytime.\"",
+        Temper::Nosy => "\"You're up too? Good. What are we looking at?\"",
+        Temper::Brave => "\"You're up too? Good. I'll take the first watch.\"",
+        Temper::Chatty => "\"You're up too? Good. I have so much to tell you.\"",
+        Temper::Gremlin => "\"You're up too? Good. Nobody will see us.\"",
+    }
+    .to_owned()
 }
 
 /// The line under its tags when it steps out of the ice.
@@ -127,6 +176,11 @@ pub fn first_impression(b: &Buddy) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use banada_core::quiz::Grab;
+
+    fn answers(banana: u8, hour: u8) -> Answers {
+        Answers { pull: 0, banana, hour, grab: Grab::Hand, grab_ms: 1500 }
+    }
 
     fn buddy(temper: Temper) -> Dressed {
         Dressed::plain(Buddy { temper, species: Species::Puffin, ..Buddy::of("x") })
@@ -135,8 +189,8 @@ mod tests {
     #[test]
     fn the_boards_words() {
         let nosy = buddy(Temper::Nosy);
-        assert_eq!(say(Mood::Update(2), &nosy, "Thomas", 0, ("", "")), "Two packs came in. Want me to carry them inside?");
-        assert_eq!(say(Mood::Update(1), &nosy, "Thomas", 0, ("", "")), "A pack came in. Want me to carry it inside?");
+        assert_eq!(say(Mood::Update(2), &nosy, "Thomas", 0, ("", ""), None), "Two packs came in. Want me to carry them inside?");
+        assert_eq!(say(Mood::Update(1), &nosy, "Thomas", 0, ("", ""), None), "A pack came in. Want me to carry it inside?");
         assert_eq!(first_impression(&nosy.buddy), "A puffin. It has already looked in your Downloads folder.");
     }
 
@@ -145,12 +199,27 @@ mod tests {
         for temper in Temper::ALL {
             let d = buddy(*temper);
             for mood in [Mood::UpToDate, Mood::Update(12), Mood::Installing(None), Mood::ServerAsleep, Mood::Broke, Mood::FriendIn] {
-                for pick in 0..4 {
-                    let line = say(mood, &d, "Thomas", pick, ("Thomas", "Biscuit"));
+                for (pick, answers) in (0..4).flat_map(|p| [None, Some(answers(1, 0)), Some(answers(9, 5))].map(|a| (p, a))) {
+                    let line = say(mood, &d, "Thomas", pick, ("Thomas", "Biscuit"), answers.as_ref());
                     assert!(!line.contains('{'), "{line}");
                     assert!(line.len() <= 88, "too long for its tag: {line}");
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_answers_tint_how_it_talks() {
+        let d = buddy(Temper::Nosy);
+        let says = |banana| {
+            let a = answers(banana, 2);
+            (0..12).map(|pick| say(Mood::Update(2), &d, "Thomas", pick, ("", ""), Some(&a))).collect::<Vec<_>>().join(" ")
+        };
+        assert!(says(2).contains("seen better") && says(11).contains("Best day"));
+        assert!(!says(5).contains("better") && !says(5).contains("Best"));
+        assert!(says(2).contains("read the label"), "its temper still shows");
+        assert_eq!([21, 22, 0, 3, 4].map(is_night), [false, true, true, true, false]);
+        assert_eq!(first_words(&buddy(Temper::Chatty).buddy, &answers(2, 5)), "\"You're up too? Good. I have so much to tell you.\"");
+        assert_eq!(first_words(&d.buddy, &answers(2, 2)), first_impression(&d.buddy));
     }
 }

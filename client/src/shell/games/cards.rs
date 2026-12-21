@@ -324,7 +324,7 @@ impl Cards {
             pose.scale = vec2(1.03, 0.95);
         }
         let stands = buddy::standing(&d, foot, size);
-        art::paint_buddy(painter, &d, stands, size, pose, 0.0);
+        art::paint_buddy(painter, &d, stands, size, pose);
         if bust {
             let (eyes, reach) = art::eyes(&d);
             let at = pos2(stands.x + (eyes.x - 0.5) * size, stands.y - (1.0 - eyes.y) * size);

@@ -107,7 +107,7 @@ impl Scene {
             best: save.best,
             slides: save.slides,
             here,
-            traits: Vec::new(),
+            traits: save.met.as_ref().and_then(|m| m.answers).map_or_else(Vec::new, |a| a.traits().to_vec()),
             slid: None,
         }
     }
@@ -144,7 +144,7 @@ impl Scene {
                 let steps = JOKES.iter().find(|j| j.id == id).map_or(usize::MAX, |j| j.steps.len());
                 m.jokes.get(id).is_some_and(|at| at.told >= steps)
             }
-            When::Trait(tag) => self.traits.contains(&tag),
+            When::Trait(tag) => self.traits.iter().any(|t| t.eq_ignore_ascii_case(tag)),
             When::About(kind, detail) => about.is_some_and(|a| a.kind == kind && (detail.is_empty() || a.detail == detail)),
             When::Slid(from, below) => self.slid.is_some_and(|(metres, _)| (from..below).contains(&metres)),
             When::Record => self.slid.is_some_and(|(_, record)| record),
