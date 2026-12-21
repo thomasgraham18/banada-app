@@ -17,6 +17,10 @@ MINOR for features or breaking changes and PATCH for fixes).
   their PCs, with Approve, Block (all their PCs at once), Sign out and which PC's buddy they have, plus
   who hasn't signed in yet. The Health page has the Discord client secret and "Friends have to sign in".
 
+### Changed
+- On your buddy's page only its next stage can be seen. The ones after it are sealed in frosted ice with
+  a glitching signal inside. The ice cracks when you point at it, and breaks when your buddy grows up.
+
 ## [0.18.0] - 2026-12-21
 
 ### Added

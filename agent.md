@@ -50,7 +50,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 **`client/` (the `banada` exe)**
 - `shell/`:
   - `mod.rs`: nav (`nav_full`, or `nav_folded` with `sidebar_folded` in the settings), routing, close-while-busy guard; runs content checks and announces updates.
-  - `buddy/`: the player's buddy: `mod.rs` (`Mood` from `Facts`, the Home scene, sidebar footer, menu and hats), `growth.rs` (points for `services::deeds::Deed`s, once a day each; achievements), `page.rs` (its own page), `hatch.rs` (the first meeting, shown instead of every page until it has a name), `lines.rs` (what it says, by temper), `names.rs` (the names it can have and the picker; the first meeting's suggestions in `core/src/buddy.rs` must be among them). Saved in `settings.json` under `buddy`. `snow_run.rs`: the mini-game (`World` is the game without a window). `lineup.rs`: the friends' lineup on Home and the rows of Snow Run's Igloo board, from `services/friends.rs`.
+  - `buddy/`: the player's buddy: `mod.rs` (`Mood` from `Facts`, the Home scene, sidebar footer, menu and hats), `growth.rs` (points for `services::deeds::Deed`s, once a day each; achievements), `page.rs` (its own page; stages after the next are hidden by `ui/src/sealed.rs`, keep them unreadable), `hatch.rs` (the first meeting, shown instead of every page until it has a name), `lines.rs` (what it says, by temper), `names.rs` (the names it can have and the picker; the first meeting's suggestions in `core/src/buddy.rs` must be among them). Saved in `settings.json` under `buddy`. `snow_run.rs`: the mini-game (`World` is the game without a window). `lineup.rs`: the friends' lineup on Home and the rows of Snow Run's Igloo board, from `services/friends.rs`.
   - `sign_in.rs`: the door (first run: sign in or "Not now"), Home's card or nudge, and the account in Settings. Without a buddy to show (`buddy::has_buddy`) there is no sidebar footer, lineup, Snow Run or buddy on Discord.
   - `home.rs`: the buddy's scene, owner's message, Play (or the first-run guide), cards, Updates. `activity.rs`, `check_page.rs` (Check my PC), `settings_page.rs` (incl. "Send to <owner>", also shown on Check my PC).
   - `help_bar.rs`: Request help's sidebar button, the top bar with Stop, and the small always-on-top bar while the owner is connected. Debug builds: `BANADA_HELP_PREVIEW=download|preparing|waiting|connected|failed|finished` shows a state without a session.
@@ -266,7 +266,7 @@ Debug-only environment variables:
 - `scripts/readme_art.py` draws the README banner and colours (`assets/readme/*.svg`) from the buddies in the code; needs `fonttools`.
 - `BANADA_BUDDY_PREVIEW="update elder fox toque menu"`: shows a buddy mood, stage, species, hat, its menu, a
   step of the first meeting (`door`, `cracked`, `out`), a Snow Run that ended (`over`) or the smallest window
-  (`small`), `friend` (one just came in) or `friends` (a made-up lineup), `names` (the name wheel, open), `lived` (a few weeks of numbers) and `tall` (a window for a whole page), together with `BANADA_SCREENSHOT`. It changes the settings of the copy it runs in.
+  (`small`), `friend` (one just came in) or `friends` (a made-up lineup), `names` (the name wheel, open), `lived` (a few weeks of numbers), `crack`, `strain` or `burst` (the ice around its later stages) and `tall` (a window for a whole page), together with `BANADA_SCREENSHOT`. It changes the settings of the copy it runs in.
 
 A commit needs passing tests and clippy, and its message goes in a file (`git commit -F`).
 
