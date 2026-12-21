@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 
 use banada_core::{
     aura::Aura,
-    buddy::{pick_key, Buddy, Card, CardPost, Doing, Feat, Friend, Glow, Species, Stage, Temper},
+    buddy::{pick_key, Buddy, Card, CardPost, Doing, Feat, Friend, Glow, Made, Reroll, Species, Stage, Temper},
 };
 use banada_ui::{
     self as kit,
@@ -58,6 +58,7 @@ use crate::{
         notify::Notifications,
         settings::{Met, Settings, SettingsStore},
         tasks::Tasks,
+        year,
     },
 };
 
@@ -200,7 +201,8 @@ pub fn of(settings: &Settings) -> Dressed {
     let save = &settings.buddy;
     let stage = growth::stage(save);
     let met = save.met.as_ref();
-    let mut buddy = save.pick.or(met.and_then(|m| m.own)).or(settings.account.as_ref().map(|me| me.buddy)).unwrap_or_else(|| Buddy::of(&settings.install_id));
+    // What it was changed to later (reroll, testing editor) beats all that.
+    let mut buddy = save.made.buddy.or(save.pick).or(met.and_then(|m| m.own)).or(settings.account.as_ref().map(|me| me.buddy)).unwrap_or_else(|| Buddy::of(&settings.install_id));
     buddy.aura = buddy.aura.or(met.map(|m| m.aura));
     // A hatchling is too small for hats.
     let hat = save.wearing.filter(|h| stage > Stage::Hatchling && save.hats.contains(h));
@@ -268,6 +270,7 @@ pub fn card(settings: &Settings) -> Option<Card> {
         best: save.best,
         extra: save.extra,
         feats: save.feats.iter().map(|f| f.word().to_owned()).collect(),
+        grown: save.made.stage,
     })
 }
 
@@ -280,7 +283,8 @@ pub fn post(settings: &Settings, doing: Option<Doing>) -> CardPost {
     let appear_offline = card.is_some() && settings.appear_offline;
     let status = doing.filter(|_| card.is_some() && !appear_offline);
     let visitors = card.is_some().then_some(!settings.skip_visits);
-    CardPost { card, keep, appear_offline, status, visitors, ..CardPost::default() }
+    let edits = card.is_some();
+    CardPost { card, keep, appear_offline, status, visitors, edits, ..CardPost::default() }
 }
 
 /// Why the buddy is awake while everything is up to date.
@@ -300,6 +304,8 @@ pub struct BuddyUi {
     found: bool,
     /// "How we met" is open (from its menu).
     how_we_met: bool,
+    /// Its page asks "really?" before the one reroll.
+    rerolling: bool,
     up: Option<Up>,
     pub mood: Mood,
     /// Who came in last: they stand beside it while it waves.
@@ -329,6 +335,8 @@ pub struct BuddyUi {
     /// The game runs: when it was last seen, and for how long since the last
     /// full minute.
     playing: Option<(Instant, Duration)>,
+    /// For the year's longest sitting.
+    sitting: year::Sitting,
     /// Growth points it just got.
     gained: Option<(u32, Instant)>,
     /// It was fed since Banada started: glad, and wide awake.
@@ -363,6 +371,7 @@ impl Default for BuddyUi {
             quiz: None,
             found: false,
             how_we_met: false,
+            rerolling: false,
             up: None,
             mood: Mood::UpToDate,
             visitor: None,
@@ -380,6 +389,7 @@ impl Default for BuddyUi {
             server_told: None,
             played: None,
             playing: None,
+            sitting: Default::default(),
             gained: None,
             happy: false,
             jar: 0,
@@ -477,18 +487,27 @@ impl BuddyUi {
     fn watch_the_game(&mut self, pack: Option<&str>, settings: &mut SettingsStore, notes: &mut Notifications) {
         let Some(pack) = pack else {
             self.playing = None;
+            self.sitting.stop();
             return;
         };
+        self.sitting.playing(pack);
         const MINUTE: Duration = Duration::from_secs(60);
         let now = Instant::now();
         let (seen, mut spent) = self.playing.unwrap_or((now, Duration::ZERO));
         // A PC that slept wasn't playing.
+        if now.duration_since(seen) > SAME_VISIT {
+            self.sitting.stop();
+        }
         spent += now.duration_since(seen).min(MINUTE);
         if spent >= MINUTE {
             spent -= MINUTE;
             let today = local_date();
             let points = growth::played_a_minute(settings, notes, &today);
             settings.update(|s| s.buddy.memories.played(pack, s.buddy.today_played, &today));
+            if let Some(year) = year::year_of(&today) {
+                let sitting = self.sitting.minute(pack, year);
+                settings.note(year::Event::Minute { pack: pack.to_owned(), sitting });
+            }
             self.gain(points);
         }
         self.playing = Some((now, spent));
@@ -526,6 +545,7 @@ impl BuddyUi {
         for f in friends.iter().filter(|f| f.here) {
             if settings.get().buddy.memories.is_new_today(&f.key, &today) {
                 settings.update(|s| s.buddy.memories.met(&f.key, &f.owner, &today));
+                settings.note(year::Event::Together { key: f.key.clone(), name: f.owner.clone() });
             }
         }
         let pals = &settings.get().buddy.memories.pals;
@@ -550,6 +570,7 @@ impl BuddyUi {
         if !new_day && (was_open || self.closed.is_some_and(|at| at.elapsed() < SAME_VISIT)) {
             return;
         }
+        settings.note(year::Event::Opened { hour: local_hour() });
         settings.update(|s| {
             let save = &mut s.buddy;
             if save.memories.visit(&today, local_hour()) {
@@ -1084,6 +1105,7 @@ impl BuddyUi {
     fn pet(&mut self, settings: &mut SettingsStore, owner: &str) {
         self.petted = Some(Instant::now());
         self.voice.answered();
+        settings.note(year::Event::Pet);
         settings.update(|s| s.buddy.memories.pets = s.buddy.memories.pets.saturating_add(1));
         self.talk(settings, owner, |scene, m, dice| talk::pick(For::Pet, scene, m, None, dice));
     }
@@ -1156,6 +1178,8 @@ impl BuddyUi {
                     self.how_we_met = word == "howwemet";
                 }
                 "missing" => save.met = None,
+                // The reroll's two buddies, side by side.
+                "offer" => save.reroll = Some(Reroll { offer: Species::Seal, done: false }),
                 // A few weeks in, for its page.
                 "lived" => {
                     (save.days, save.extra, save.brought, save.played, save.fish, save.slides) = (14, 58, 7, 640, 83, 21);

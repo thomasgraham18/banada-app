@@ -1,6 +1,7 @@
 //! The Buddies page: every friend's buddy and what is in their igloo
 //! (shells, treats, Snow Market things), as their app last told the site,
-//! and a form to give them some or take some away. Gifts go into
+//! and a form to give them some or take some away, and a testing editor for
+//! the buddy itself (`buddy_editor`). Gifts go into
 //! `usage\buddy-gifts.json`; the site hands each to the friend's app with
 //! the lineup, and the app puts it in once (`banada_admin::buddies`).
 //! Because it reads the files, it also shows what a separately running
@@ -25,6 +26,7 @@ use eframe::egui::{self, vec2, Align, Layout, Margin, RichText, Sense};
 
 use crate::{
     app::{chrome, App, Screen},
+    buddy_editor::{self, EditForm},
     theme::*,
 };
 
@@ -37,6 +39,8 @@ pub struct BuddiesUi {
     claimed: (usize, usize),
     /// The friend whose give-or-take form is open, and what is in it.
     form: Option<(String, GiftForm)>,
+    /// The friend whose buddy is being edited.
+    editing: Option<(String, EditForm)>,
     /// The last thing done, for the line under the header.
     said: Option<(bool, String)>,
 }
@@ -121,6 +125,9 @@ fn describe(g: &Gift) -> String {
     if !g.take.is_empty() {
         parts.push(format!("takes {}", g.take.iter().map(|w| label(w)).collect::<Vec<_>>().join(", ")));
     }
+    if let Some(edit) = &g.edit {
+        parts.push(buddy_editor::describe(edit));
+    }
     parts.join(", ")
 }
 
@@ -161,8 +168,9 @@ fn claimed(app: &App) -> (usize, usize) {
 /// What was pressed, done after drawing.
 enum Action {
     Open(String),
+    Edit(String),
     Close,
-    Send(String, Gift),
+    Send(String, Box<Gift>),
     Cancel(String, String),
 }
 
@@ -178,6 +186,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let ui_state = &mut app.buddies_ui;
     let rows = ui_state.rows.as_deref().unwrap_or(&[]);
     let form = &mut ui_state.form;
+    let editing = &mut ui_state.editing;
     let said = &ui_state.said;
     let now = now();
     let claimed = ui_state.claimed;
@@ -225,7 +234,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                     });
                 }
                 for (row, name) in rows {
-                    if let Some(a) = buddy_card(ui, row, name, form, now) {
+                    if let Some(a) = buddy_card(ui, row, name, form, editing, now) {
                         action = Some(a);
                     }
                     ui.add_space(10.0);
@@ -237,13 +246,17 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let dir = usage::dir_for_site(&ws.site());
     let state = &mut app.buddies_ui;
     match action {
-        Some(Action::Open(key)) => state.form = Some((key, GiftForm::new())),
-        Some(Action::Close) => state.form = None,
+        Some(Action::Open(key)) => (state.form, state.editing) = (Some((key, GiftForm::new())), None),
+        Some(Action::Edit(key)) => {
+            let row = state.rows.iter().flatten().find(|(r, _)| r.key == key);
+            (state.form, state.editing) = (None, row.and_then(|(r, _)| EditForm::new(r)).map(|f| (key, f)));
+        }
+        Some(Action::Close) => (state.form, state.editing) = (None, None),
         Some(Action::Send(key, gift)) => {
             let what = describe(&gift);
-            state.said = Some(match buddies::send_gift(&dir, &key, gift, now) {
+            state.said = Some(match buddies::send_gift(&dir, &key, *gift, now) {
                 Ok(_) => {
-                    state.form = None;
+                    (state.form, state.editing) = (None, None);
                     refresh = true;
                     (true, format!("Sent: {what}. It arrives the next time their Banada is open."))
                 }
@@ -265,9 +278,17 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-fn buddy_card(ui: &mut egui::Ui, row: &Row, name: &str, form: &mut Option<(String, GiftForm)>, now: u64) -> Option<Action> {
+fn buddy_card(
+    ui: &mut egui::Ui,
+    row: &Row,
+    name: &str,
+    form: &mut Option<(String, GiftForm)>,
+    editing: &mut Option<(String, EditForm)>,
+    now: u64,
+) -> Option<Action> {
     let mut action = None;
     let open = form.as_ref().is_some_and(|(k, _)| *k == row.key);
+    let edits = editing.as_ref().is_some_and(|(k, _)| *k == row.key);
     kit::card(ui, |ui| {
         let ((), toggle) = kit::split_row(
             ui,
@@ -316,20 +337,41 @@ fn buddy_card(ui: &mut egui::Ui, row: &Row, name: &str, form: &mut Option<(Strin
                         if row.visits > 0 {
                             ui.label(RichText::new(format!("Had {} over so far", kit::plural(row.visits as usize, "visiting buddy"))).color(DESC));
                         }
+                        if let Some(r) = row.reroll {
+                            let text = if r.done {
+                                "Reroll: used.".to_owned()
+                            } else {
+                                format!("Reroll: choosing, {} is on offer and held for them.", r.offer.label())
+                            };
+                            ui.label(RichText::new(text).color(DESC));
+                        }
                         if row.last > 0 {
                             ui.label(RichText::new(format!("Last change {}", usage::format_ago(row.last, now))).color(MUTED));
                         }
                     });
                 });
             },
-            |ui| kit::small_button(ui, if open { "Close" } else { "Give or take" }, true),
+            |ui| {
+                let give = kit::small_button(ui, if open { "Close" } else { "Give or take" }, true);
+                let edit = kit::small_button(ui, if edits { "Close editor" } else { "Edit buddy" }, row.card.is_some());
+                (give, edit)
+            },
         );
-        if toggle {
+        let (give, edit) = toggle;
+        if give {
             action = Some(if open { Action::Close } else { Action::Open(row.key.clone()) });
+        }
+        if edit {
+            action = Some(if edits { Action::Close } else { Action::Edit(row.key.clone()) });
         }
         if let Some((_, f)) = form.as_mut().filter(|_| open) {
             if let Some(a) = gift_form(ui, &row.key, f) {
                 action = Some(a);
+            }
+        }
+        if let Some((_, f)) = editing.as_mut().filter(|_| edits) {
+            if let Some(gift) = buddy_editor::draw(ui, &row.key, f) {
+                action = Some(Action::Send(row.key.clone(), Box::new(gift)));
             }
         }
         if !row.gifts.is_empty() {
@@ -405,7 +447,7 @@ fn gift_form(ui: &mut egui::Ui, key: &str, f: &mut GiftForm) -> Option<Action> {
     ui.horizontal(|ui| {
         let ready = !gift.is_empty();
         if primary_button(ui, "Send", ready) {
-            action = Some(Action::Send(key.to_owned(), gift.clone()));
+            action = Some(Action::Send(key.to_owned(), Box::new(gift.clone())));
         }
         if ready {
             ui.label(RichText::new(describe(&gift)).color(DESC));

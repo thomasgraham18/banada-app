@@ -3,15 +3,19 @@
 //! and what they share: the purse at the top, and the way from one to the
 //! other.
 
+mod bricks;
 mod cards;
 mod market;
 mod pantry;
 mod pulse;
 mod pulse_view;
 
-use banada_core::buddy::Stage;
+use std::time::Duration;
+
+use banada_core::buddy::{Friend, Stage};
 use banada_ui::{
     self as kit,
+    brick_art,
     buddy::{self as art, same_spot, Dressed, Hat},
     igloo_art::{self, Food},
     mono, space, text, text_strong, Item,
@@ -21,6 +25,7 @@ use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, Painter, Pos2,
 use super::{buddy, page_frame, Nav, Page};
 use crate::{
     games::{
+        bricks::Landmark,
         economy::{self, Treat},
         save::{Igloo, IglooSave},
     },
@@ -38,6 +43,7 @@ pub struct Games {
     market: market::Market,
     cards: cards::Cards,
     pulse: pulse::Pulse,
+    bricks: bricks::Bricks,
 }
 
 /// What a page may use.
@@ -66,20 +72,32 @@ impl Games {
         if settings.get().buddy.wear.is_some_and(|w| !igloo.get().owned.contains(&w)) {
             settings.update(|s| s.buddy.wear = None);
         }
-        Games { igloo, happy: false, pantry: Default::default(), market: Default::default(), cards: Default::default(), pulse: Default::default() }
+        Games { igloo, happy: false, pantry: Default::default(), market: Default::default(), cards: Default::default(), pulse: Default::default(), bricks: Default::default() }
     }
 
-    /// Every frame: the day's shells, and what growing up brings. Only once
-    /// the player has met the buddy.
-    pub fn poll(&mut self, settings: &Settings, notes: &mut Notifications) {
+    /// Banada went to the tray: Brick by Brick's crew is on its own.
+    pub fn hidden(&mut self) {
+        self.bricks.hidden();
+    }
+
+    /// Every frame: the day's shells, what growing up brings, and Brick by
+    /// Brick's crew. Only once the player has met the buddy. Returns when the
+    /// crew wants to be looked at again.
+    pub fn poll(&mut self, settings: &Settings, friends: &[Friend], notes: &mut Notifications) -> Option<Duration> {
         let save = &settings.buddy;
         if save.name.is_empty() {
-            return;
+            return None;
         }
+        let mut sardine = false;
         // Not before today was counted.
         if save.days > 0 && (self.igloo.get().day != save.days || !self.igloo.get().today.opened) {
-            self.igloo.update(|i| economy::opened(i, save.days));
+            sardine = self.igloo.update(|i| {
+                economy::opened(i, save.days);
+                let hut = i.bricks.has(Landmark::Hut);
+                economy::hut_sardine(i, hut)
+            });
         }
+        let again = (save.days > 0).then(|| self.bricks.poll(&mut self.igloo, friends, sardine, notes));
         let stage = buddy::of(settings).stage;
         if stage > Stage::Hatchling && self.igloo.get().stages_paid < stage as u32 {
             let shells = self.igloo.update(|i| economy::grew_up(i, stage));
@@ -96,6 +114,7 @@ impl Games {
                 "Shells and treats from now on will be gone when Banada closes. Is the disk full?",
             );
         }
+        again
     }
 
     /// The player went to another page.
@@ -105,11 +124,13 @@ impl Games {
             Page::Pantry => self.pantry = Default::default(),
             Page::SnowMarket => self.market.left(),
             Page::Igloo21 => self.cards.left(),
+            Page::Bricks => self.bricks.left(),
             _ => {}
         }
     }
 
-    pub fn show(&mut self, page: Page, ui: &mut egui::Ui, settings: &mut SettingsStore, notes: &mut Notifications, moves: bool) -> Option<Nav> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn show(&mut self, page: Page, ui: &mut egui::Ui, settings: &mut SettingsStore, friends: &[Friend], notes: &mut Notifications, moves: bool) -> Option<Nav> {
         let mut desk = Desk { igloo: &mut self.igloo, settings, notes, moves };
         match page {
             Page::Pantry => {
@@ -119,15 +140,17 @@ impl Games {
             }
             Page::SnowMarket => self.market.show(ui, &mut desk),
             Page::Igloo21 => self.cards.show(ui, &mut desk),
+            Page::Bricks => self.bricks.show(ui, &mut desk, friends),
             _ => self.pulse.show(ui, &mut desk),
         }
     }
 
     /// Debug builds: words in `BANADA_BUDDY_PREVIEW` that set up a page for a
-    /// picture. They change the data of the copy they run in.
+    /// picture. They change the data of the copy they run in. Returns the page
+    /// to open, if a word asks for one.
     #[cfg(debug_assertions)]
-    pub fn preview_from_env(&mut self, settings: &mut SettingsStore) {
-        let Ok(words) = std::env::var("BANADA_BUDDY_PREVIEW") else { return };
+    pub fn preview_from_env(&mut self, settings: &mut SettingsStore) -> Option<Page> {
+        let Ok(words) = std::env::var("BANADA_BUDDY_PREVIEW") else { return None };
         let words: Vec<&str> = words.split_whitespace().collect();
         for word in &words {
             match *word {
@@ -135,7 +158,7 @@ impl Games {
                 "guest" => self.igloo.update(|s| {
                     use banada_core::{buddy::{Buddy, Card}, visit::{Left, Visit}};
                     (s.guests, s.guestbook, s.visits) = Default::default();
-                    let card = Card { name: "Pixel".into(), buddy: Buddy::of("pixel"), days: 104, hat: Some("toque".into()), best: 0, extra: 0, feats: vec![] };
+                    let card = Card { name: "Pixel".into(), buddy: Buddy::of("pixel"), days: 104, hat: Some("toque".into()), best: 0, extra: 0, feats: vec![], grown: None };
                     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
                     for (i, shells) in [0, 5].into_iter().enumerate() {
                         let visit = Visit { id: format!("v{i}"), from: format!("sam{i}"), left: Left { shells, sardines: 0 }, made: now - 90_000 * (1 - i as u64), ..Visit::default() };
@@ -174,6 +197,8 @@ impl Games {
         self.happy = words.contains(&"happy");
         self.cards.preview(&words, &mut self.igloo);
         self.pulse.preview(&words);
+        let days = settings.get().buddy.days;
+        self.bricks.preview(&words, &mut self.igloo, days).then_some(Page::Bricks)
     }
 }
 
@@ -268,10 +293,11 @@ pub fn shells(ui: &mut egui::Ui, save: &IglooSave) {
 pub use market::{name_frame, trail};
 
 /// The pages the buddy's things are on, in the order they are listed.
-pub const PLACES: [(Page, &str, &str); 5] = [
+pub const PLACES: [(Page, &str, &str); 6] = [
     (Page::PolarPulse, "Polar Pulse", "A music run over the ice"),
     (Page::Igloo21, "Igloo 21", "Cards with the Old Walrus"),
     (Page::SnowRun, "Snow Run", "A slide for fish"),
+    (Page::Bricks, "Brick by Brick", "Bricks and a village"),
     (Page::Pantry, "Pantry", "Treats and tricks"),
     (Page::SnowMarket, "Snow Market", "Things for shells"),
 ];
@@ -400,10 +426,10 @@ fn grid<T>(ui: &mut egui::Ui, items: &[T], min: f32, most: usize, height: f32, m
     }
 }
 
-/// The five places as boxes, on the buddy's own page.
+/// The six places as boxes, on the buddy's own page.
 pub fn places(ui: &mut egui::Ui, save: &IglooSave, dressed: &Dressed) -> Option<Nav> {
     let mut nav = None;
-    grid(ui, &PLACES, 150.0, 5, 96.0, |ui, rect, _, (page, name, about)| {
+    grid(ui, &PLACES, 150.0, 3, 96.0, |ui, rect, _, (page, name, about)| {
         if pick_box(ui, rect, name, false, true).clicked() {
             nav = Some(Nav::Go(*page));
         }
@@ -416,6 +442,7 @@ pub fn places(ui: &mut egui::Ui, save: &IglooSave, dressed: &Dressed) -> Option<
             }
             Page::Igloo21 => igloo_art::paint_item(painter, icon, Item::CardBacks),
             Page::SnowRun => igloo_art::paint_item(painter, icon, Item::RunTrail),
+            Page::Bricks => brick_art::paint_icon(painter, icon.shrink(3.0), brick_art::Icon::Brick, kit::accent()),
             Page::Pantry => igloo_art::paint_food(painter, icon, Food::Salmon, true),
             _ => igloo_art::paint_shell(painter, icon.shrink(4.0)),
         }
@@ -453,12 +480,12 @@ mod tests {
         let mut games = Games::new(None, &mut settings);
         settings.update(|s| s.buddy.days = 1);
         for _ in 0..3 {
-            games.poll(settings.get(), &mut notes);
+            games.poll(settings.get(), &[], &mut notes);
         }
         assert_eq!((games.igloo.get().shells, games.igloo.get().jellies), (20, 0));
         settings.update(|s| s.buddy.days = 21);
         for _ in 0..3 {
-            games.poll(settings.get(), &mut notes);
+            games.poll(settings.get(), &[], &mut notes);
         }
         assert_eq!((games.igloo.get().shells, games.igloo.get().jellies), (20 + 20 + 250, 1));
         assert_eq!(notes.newest_first().count(), 1);
@@ -469,7 +496,7 @@ mod tests {
         let mut settings = settings();
         settings.update(|s| s.buddy.name.clear());
         let mut games = Games::new(None, &mut settings);
-        games.poll(settings.get(), &mut Notifications::default());
+        games.poll(settings.get(), &[], &mut Notifications::default());
         assert_eq!(games.igloo.get().shells, 0);
     }
 
@@ -520,11 +547,11 @@ mod tests {
                 assert_eq!(games.igloo.get().owned.len(), Item::ALL.len());
             }
             for size in [vec2(700.0, 600.0), vec2(1300.0, 900.0)] {
-                for page in [Page::Pantry, Page::SnowMarket, Page::Igloo21, Page::PolarPulse] {
+                for page in [Page::Pantry, Page::SnowMarket, Page::Igloo21, Page::PolarPulse, Page::Bricks] {
                     for _ in 0..3 {
                         let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
                         let mut out = ctx.run_ui(input, |ui| {
-                            games.show(page, ui, &mut settings, &mut notes, true);
+                            games.show(page, ui, &mut settings, &[], &mut notes, true);
                         });
                         out.textures_delta.clear();
                         assert!(out.shapes.len() > 10, "{page:?}");

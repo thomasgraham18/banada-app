@@ -17,11 +17,11 @@ use crate::aura::Aura;
 
 /// An enum whose values have a stable word in files and a name on screen.
 macro_rules! traits {
-    ($(#[$doc:meta])* $name:ident { $($variant:ident = $word:literal, $label:literal;)+ }) => {
+    ($(#[$doc:meta])* $name:ident { $($(#[$of_one:meta])* $variant:ident = $word:literal, $label:literal;)+ }) => {
         $(#[$doc])*
         #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
         #[serde(rename_all = "snake_case")]
-        pub enum $name { $($variant),+ }
+        pub enum $name { $($(#[$of_one])* $variant),+ }
 
         impl $name {
             pub const ALL: &'static [$name] = &[$($name::$variant),+];
@@ -54,6 +54,18 @@ traits! {
 }
 
 impl Species {
+    /// The animal a reroll offers instead of `current`: one nobody has taken.
+    /// Unlike a hatch it never repeats: `None` when there is no free other one.
+    pub fn reroll(seed: &str, current: Species, taken: &[Species]) -> Option<Species> {
+        let free: Vec<Species> =
+            Species::ALL.iter().copied().filter(|s| *s != current && !taken.contains(s)).collect();
+        if free.is_empty() {
+            return None;
+        }
+        let d = digest("banada-buddy-reroll", seed);
+        Some(free[usize::from(u16::from_be_bytes([d[0], d[1]])) % free.len()])
+    }
+
     /// The species nobody has taken yet. Once all are taken (there are more
     /// friends than species) it is all of them again: a repeat beats no buddy.
     pub fn free(taken: &[Species]) -> Vec<Species> {
@@ -221,6 +233,37 @@ impl Buddy {
     }
 }
 
+/// What a buddy was changed to after it hatched: by keeping the reroll, or by
+/// the owner's testing editor in Banada Admin. It beats everything else, and
+/// of two the newer one (`at`) wins.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Made {
+    /// Seconds since 1970; 0: nothing was changed.
+    pub at: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub buddy: Option<Buddy>,
+    /// A growth stage set by hand. `None`: as old as it really is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stage: Option<Stage>,
+}
+
+impl Made {
+    pub fn is_unset(&self) -> bool {
+        self.at == 0
+    }
+}
+
+/// The one reroll a player gets, ever: another animal, offered next to their
+/// own. They keep either one.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Reroll {
+    pub offer: Species,
+    /// They chose: the other animal is free for somebody else again.
+    #[serde(default)]
+    pub done: bool,
+}
+
 /// Buddies the owner picked by hand, by `pick_key`.
 pub type Picks = BTreeMap<String, Buddy>;
 
@@ -261,6 +304,10 @@ pub struct Card {
     /// What it achieved, by `Feat::word`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub feats: Vec<String>,
+    /// A stage the owner set in Banada Admin (testing). The site only passes on
+    /// one it can find among the owner's own edits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grown: Option<Stage>,
 }
 
 /// The day buddies came to Banada (2026-12-20, a day early for time zones),
@@ -274,6 +321,11 @@ pub(crate) fn possible_days(now: u64) -> u32 {
 
 impl Card {
     pub fn stage(&self) -> Stage {
+        self.grown.unwrap_or_else(|| self.natural_stage())
+    }
+
+    /// How grown up it is by its days, whatever was set by hand.
+    pub fn natural_stage(&self) -> Stage {
         Stage::at(growth(self.days, self.extra))
     }
 
@@ -350,6 +402,10 @@ pub struct CardPost {
     /// (or no card), so no buddy wanders over or out on its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visitors: Option<bool>,
+    /// This app can take the owner's buddy edits (`Gift::edit`). The site
+    /// keeps them from one that can't, which would count them as arrived.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edits: bool,
 }
 
 /// What a friend's igloo holds: shells, treats and the Snow Market things
@@ -404,6 +460,50 @@ pub struct Gift {
     pub take: Vec<String>,
     /// When the owner sent it (seconds since 1970).
     pub made: u64,
+    /// From the owner's testing editor: the buddy itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edit: Option<Edit>,
+}
+
+/// What the testing editor changes. Only what is set changes anything.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Edit {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Species, colours, temper and aura, all together.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub buddy: Option<Buddy>,
+    /// `stage` counts (with `None`: back to its real age).
+    pub set_stage: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stage: Option<Stage>,
+    /// The hats it has from now on, and the one it wears.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hats: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wearing: Option<String>,
+    /// The igloo's contents from now on (exact numbers, not more or less).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub purse: Option<Purse>,
+}
+
+impl Edit {
+    fn cleaned(mut self) -> Edit {
+        self.name = self.name.and_then(|n| {
+            let short: String = crate::identity::clean_name(&n)?.chars().take(NAME_CHARS).collect();
+            Some(short.trim().to_owned())
+        });
+        self.buddy = self.buddy.map(|b| Buddy { aura: b.aura.map(Aura::tidy), ..b });
+        self.hats = self.hats.map(|mut h| {
+            h.retain(|w| is_word(w));
+            h.truncate(MAX_ITEMS);
+            h
+        });
+        self.wearing = self.wearing.filter(|w| is_word(w));
+        self.purse = self.purse.map(Purse::tidy);
+        self
+    }
 }
 
 impl Gift {
@@ -422,11 +522,15 @@ impl Gift {
             list.dedup();
             list.truncate(MAX_ITEMS);
         }
+        self.edit = self.edit.map(Edit::cleaned);
         Some(self)
     }
 
     pub fn is_empty(&self) -> bool {
-        [self.shells, self.sardines, self.salmon, self.jellies].iter().all(|n| *n == 0) && self.give.is_empty() && self.take.is_empty()
+        [self.shells, self.sardines, self.salmon, self.jellies].iter().all(|n| *n == 0)
+            && self.give.is_empty()
+            && self.take.is_empty()
+            && self.edit.as_ref().is_none_or(|e| *e == Edit::default())
     }
 }
 
@@ -481,6 +585,13 @@ pub fn parse_lineup(bytes: &[u8]) -> Option<Vec<Friend>> {
     Some(friends.into_iter().filter_map(|f| serde_json::from_value(f).ok()).collect())
 }
 
+/// The keys of everyone in that answer, also of friends `parse_lineup` leaves
+/// out. `None` if it doesn't say who is all there.
+pub fn parse_lineup_keys(bytes: &[u8]) -> Option<Vec<String>> {
+    let answer: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    answer.get("friends")?.as_array()?.iter().map(|f| Some(f.get("key")?.as_str()?.to_owned())).collect()
+}
+
 /// Growth points for a day Banada was opened.
 pub const DAY_POINTS: u32 = 10;
 /// The most that doing things (updates, tools, playing) adds in one day: at
@@ -502,7 +613,8 @@ pub fn growth(days: u32, extra: u32) -> u32 {
 
 /// Same buddy, older. It grows with the days Banada was opened and with
 /// what was done there, so it can only go forward.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Stage {
     Hatchling,
     Fledgling,
@@ -668,6 +780,7 @@ mod tests {
             best: 0,
             extra,
             feats: ["regular", "furniture", "handy", "handy", "made_up"].map(String::from).to_vec(),
+            grown: None,
         };
         let after = |days: u64| FIRST_DAY + days * 86_400;
         let forged = card(9999, u32::MAX).honest(after(10));
@@ -692,7 +805,7 @@ mod tests {
     #[test]
     fn a_card_carries_its_aura_and_survives_one_it_cannot_read() {
         let buddy = Buddy { aura: Some(Aura::of("x")), ..Buddy::of("x") };
-        let card = Card { name: "Pixel".into(), buddy, days: 1, hat: None, best: 0, extra: 0, feats: vec![] };
+        let card = Card { name: "Pixel".into(), buddy, days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None };
         let mut sent = serde_json::to_value(&card).unwrap();
         assert_eq!(serde_json::from_value::<Card>(sent.clone()).unwrap(), card);
         sent["aura"]["tilt"] = 120.into();
@@ -723,13 +836,19 @@ mod tests {
 
     #[test]
     fn a_lineup_skips_friends_it_cannot_read() {
-        let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![] };
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![], grown: None };
         let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, status: None };
         let mut yeti = serde_json::to_value(&friend).unwrap();
         yeti["species"] = "yeti".into();
         let answer = serde_json::json!({ "friends": [friend, yeti] }).to_string();
         assert_eq!(parse_lineup(answer.as_bytes()), Some(vec![friend]));
         assert_eq!(parse_lineup(b"ok"), None);
+        // One this version can't read isn't gone.
+        let keys = |text: &str| parse_lineup_keys(text.as_bytes());
+        let newer = r#"{"friends":[{"key":"a","species":"yeti"},{"key":"b"}]}"#;
+        assert_eq!(parse_lineup(newer.as_bytes()), Some(vec![]));
+        assert_eq!(keys(newer), Some(vec!["a".into(), "b".into()]));
+        assert_eq!([keys(r#"{"friends":[{"key":"a"},{}]}"#), keys("ok")], [None, None]);
     }
 
     #[test]
@@ -738,6 +857,31 @@ mod tests {
         assert!(Temper::ALL.iter().all(|t| serde_json::to_value(t).unwrap() == t.word()));
         assert!(Feat::ALL.iter().all(|f| serde_json::to_value(f).unwrap() == f.word() && Feat::of(f.word()) == Some(*f)));
         assert!(Glow::ALL.iter().all(|g| serde_json::to_value(g).unwrap() == g.word()));
+    }
+
+    #[test]
+    fn a_reroll_is_always_another_free_animal() {
+        let taken = [Species::Penguin, Species::Bear, Species::Owl];
+        for id in ids(500) {
+            let own = Buddy::of_among(&id, &taken).species;
+            let new = Species::reroll(&id, own, &taken).unwrap();
+            assert!(new != own && !taken.contains(&new));
+            assert_eq!(Species::reroll(&id, own, &taken), Some(new), "asking again changes nothing");
+        }
+        // Nothing but their own is free: no repeat, no reroll.
+        let others: Vec<Species> = Species::ALL.iter().copied().filter(|s| *s != Species::Fox).collect();
+        assert_eq!(Species::reroll("a", Species::Fox, &others), None);
+    }
+
+    #[test]
+    fn an_edit_counts_as_something_and_is_cleaned() {
+        let edit = Edit { name: Some("  A very long name indeed ".into()), hats: Some(vec!["toque".into(), "Not A Word".into()]), ..Edit::default() };
+        let gift = Gift { id: "g1".into(), edit: Some(edit), ..Gift::default() };
+        assert!(!gift.is_empty());
+        let got = gift.cleaned().unwrap().edit.unwrap();
+        assert_eq!(got.name.as_deref(), Some("A very long na"));
+        assert_eq!(got.hats.unwrap(), ["toque"]);
+        assert!(Gift { id: "g2".into(), edit: Some(Edit::default()), ..Gift::default() }.is_empty());
     }
 
     #[test]

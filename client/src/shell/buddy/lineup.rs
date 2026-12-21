@@ -196,7 +196,7 @@ mod tests {
     use banada_core::buddy::Buddy;
 
     fn friend(owner: &str, best: u32) -> Friend {
-        let card = Card { name: "Pixel".into(), buddy: Buddy::of(owner), days: 31, hat: Some("toque".into()), best, extra: 45, feats: vec!["unpacked".into()] };
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of(owner), days: 31, hat: Some("toque".into()), best, extra: 45, feats: vec!["unpacked".into()], grown: None };
         Friend { key: owner.into(), owner: owner.into(), card, here: false, status: None }
     }
 

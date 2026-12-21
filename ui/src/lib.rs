@@ -7,6 +7,7 @@
 //! so every feature looks like part of one app.
 
 pub mod aura;
+pub mod brick_art;
 pub mod buddy;
 mod buddy_art;
 pub mod fonts;
@@ -136,6 +137,16 @@ fn apply_look(ctx: &egui::Context) {
         v.window_corner_radius = 0.into();
         v.menu_corner_radius = 0.into();
     });
+}
+
+/// The small mark (Neon Script B) for the notification area, on its navy tile
+/// so it shows on a light taskbar too.
+pub fn tray_icon() -> egui::IconData {
+    egui::IconData {
+        rgba: include_bytes!("../../assets/icon/banada-tray-64.rgba").to_vec(),
+        width: 64,
+        height: 64,
+    }
 }
 
 /// The Banada icon (256 x 256 RGBA) for the window and taskbar.

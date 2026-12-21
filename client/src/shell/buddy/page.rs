@@ -18,14 +18,49 @@ const ICE: f32 = 124.0;
 const STRAIN: f32 = 1.1;
 const BURST: f32 = 0.9;
 
+/// The newest snow globes from Brick by Brick, if any Night has melted.
+fn globes(ui: &mut egui::Ui, igloo: &IglooSave) -> Option<Nav> {
+    let globes = &igloo.bricks.globes;
+    if globes.is_empty() {
+        return None;
+    }
+    ui.add_space(space::L);
+    kit::section_label(ui, "Snow globes");
+    ui.add_space(space::S);
+    let fits = ((ui.available_width() / 64.0) as usize).max(1);
+    let mut nav = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        for globe in globes.iter().rev().take(fits) {
+            let (rect, response) = ui.allocate_exact_size(vec2(56.0, 64.0), Sense::click());
+            kit::brick_art::paint_globe(ui.painter(), rect, kit::accent(), kit::VIOLET);
+            let with = if globe.friends.is_empty() { String::new() } else { format!(", with {}", globe.friends.join(", ")) };
+            let words = format!("Night {}: {}{with}", globe.night, kit::plural(globe.landmarks as usize, "landmark"));
+            if response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(words).clicked() {
+                nav = Some(Nav::Go(Page::Bricks));
+            }
+        }
+    });
+    nav
+}
+
 impl BuddyUi {
     /// The page was left: a name not yet chosen is forgotten.
     pub fn left_page(&mut self) {
         self.rename = None;
         self.thaw = None;
+        self.rerolling = false;
     }
 
-    pub fn page(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, friends: &[Friend], igloo: &IglooSave) -> Option<Nav> {
+    /// `taken`: the animals other friends hold, once the site has said.
+    pub fn page(
+        &mut self,
+        ui: &mut egui::Ui,
+        settings: &mut SettingsStore,
+        friends: &[Friend],
+        taken: Option<&[Species]>,
+        igloo: &IglooSave,
+    ) -> Option<Nav> {
         let mut nav = None;
         let dressed = of(settings.get());
         egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
@@ -36,10 +71,12 @@ impl BuddyUi {
                     nav = Some(Nav::Go(Page::Pantry));
                 }
                 self.who(ui, &dressed, settings);
+                self.reroll(ui, &dressed, settings, taken);
                 ui.add_space(space::XL);
                 kit::section_label(ui, "Things to do together");
                 ui.add_space(space::S);
                 nav = games::places(ui, igloo, &dressed).or(nav.take());
+                nav = globes(ui, igloo).or(nav.take());
                 ui.add_space(space::XXL);
                 self.growing_up(ui, &dressed, settings);
                 ui.add_space(space::XL);
@@ -66,6 +103,86 @@ impl BuddyUi {
             });
         });
         nav
+    }
+
+    /// The one reroll: another free animal, and the player keeps either one.
+    /// Gone for good once chosen.
+    fn reroll(&mut self, ui: &mut egui::Ui, d: &Dressed, settings: &mut SettingsStore, taken: Option<&[Species]>) {
+        let save = &settings.get().buddy;
+        let name = save.name.clone();
+        match save.reroll {
+            Some(Reroll { done: true, .. }) => {}
+            Some(Reroll { offer, .. }) => {
+                ui.add_space(space::XL);
+                kit::section_label(ui, "Which one is yours?");
+                ui.add_space(space::XS);
+                let words = format!("Keep either one as {name}. The other goes back for somebody else, and this can't be done again.");
+                ui.label(RichText::new(words).font(text(15.0)).color(kit::TEXT));
+                ui.add_space(space::S);
+                let new = Dressed { buddy: Buddy { species: offer, ..d.buddy }, ..*d };
+                let mut choice = None;
+                ui.horizontal_top(|ui| {
+                    for (who, is_new) in [(d, false), (&new, true)] {
+                        ui.vertical(|ui| {
+                            ui.set_width(200.0);
+                            let (rect, _) = ui.allocate_exact_size(vec2(200.0, 130.0), Sense::hover());
+                            let size = 110.0 * (0.4 + 0.6 * who.relative_size().min(1.0));
+                            art::paint_buddy(ui.painter(), who, rect.center_bottom() - vec2(0.0, 6.0), size, Pose::default());
+                            let animal = who.buddy.species.label();
+                            let line = if is_new { format!("New: {animal}") } else { format!("Now: {animal}") };
+                            ui.label(RichText::new(line).color(kit::MUTED));
+                            if kit::secondary_button(ui, &format!("Keep the {}", animal.to_lowercase()), true) {
+                                choice = Some(is_new);
+                            }
+                        });
+                        ui.add_space(space::L);
+                    }
+                });
+                if let Some(is_new) = choice {
+                    settings.update(|s| {
+                        let save = &mut s.buddy;
+                        save.reroll = Some(Reroll { offer, done: true });
+                        if is_new {
+                            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+                            save.made = Made { at: now.max(save.made.at + 1), buddy: Some(new.buddy), ..save.made };
+                        }
+                    });
+                    ui.ctx().request_repaint();
+                }
+            }
+            None => {
+                // Only with the site's word on what is free, and only when it
+                // will hear of it (usage on).
+                let Some(taken) = taken.filter(|_| !settings.get().skip_usage_id) else { return };
+                let offer = Species::reroll(&seed(settings.get()), d.buddy.species, taken);
+                ui.add_space(space::M);
+                let Some(offer) = offer else {
+                    ui.label(RichText::new("No other animal is free to try right now.").color(kit::MUTED));
+                    return;
+                };
+                if !self.rerolling {
+                    if kit::small_button(ui, "Not your animal? Try another", true) {
+                        self.rerolling = true;
+                    }
+                    return;
+                }
+                let words = format!(
+                    "You get this once, ever. You'll see one other animal next to {name} and keep whichever you like."
+                );
+                ui.label(RichText::new(words).font(text(15.0)).color(kit::TEXT));
+                ui.add_space(space::XS);
+                ui.horizontal(|ui| {
+                    if kit::secondary_button(ui, "Show me", true) {
+                        settings.update(|s| s.buddy.reroll = Some(Reroll { offer, done: false }));
+                        self.rerolling = false;
+                        ui.ctx().request_repaint();
+                    }
+                    if kit::small_button(ui, "Not now", true) {
+                        self.rerolling = false;
+                    }
+                });
+            }
+        }
     }
 
     /// Its portrait, as it feels now, beside its traits and numbers.
@@ -156,7 +273,8 @@ impl BuddyUi {
     /// is. What comes after the next one is sealed in ice (`kit::sealed`).
     fn growing_up(&mut self, ui: &mut egui::Ui, d: &Dressed, settings: &mut SettingsStore) {
         let save = &settings.get().buddy.clone();
-        let points = all_points(save.days, save.extra);
+        // A stage set by the owner's testing editor counts as reached.
+        let points = all_points(save.days, save.extra).max(save.made.stage.map_or(0, Stage::from_points));
         let next = d.stage.next();
         kit::section_label(ui, "Growing up");
         ui.add_space(space::XS);

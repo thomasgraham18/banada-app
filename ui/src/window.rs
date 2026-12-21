@@ -36,6 +36,7 @@ pub fn title_bar(ui: &mut Ui, left: impl FnOnce(&mut Ui)) {
     }
 
     ui.scope_builder(egui::UiBuilder::new().max_rect(rect).layout(Layout::left_to_right(Align::Center)), |ui| {
+        mark(ui);
         left(ui);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
@@ -53,6 +54,20 @@ pub fn title_bar(ui: &mut Ui, left: impl FnOnce(&mut Ui)) {
             }
         });
     });
+}
+
+/// The small mark (Neon Script B) at the left end of the title bar.
+fn mark(ui: &mut Ui) {
+    let id = egui::Id::unique("title-bar-mark");
+    let texture = ui.ctx().data(|d| d.get_temp::<egui::TextureHandle>(id)).unwrap_or_else(|| {
+        let bytes = include_bytes!("../../assets/icon/banada-mark-64.rgba");
+        let image = egui::ColorImage::from_rgba_unmultiplied([64, 64], bytes);
+        let texture = ui.ctx().load_texture("title-bar-mark", image, egui::TextureOptions::LINEAR);
+        ui.ctx().data_mut(|d| d.insert_temp(id, texture.clone()));
+        texture
+    });
+    ui.add_space(10.0);
+    ui.add(egui::Image::new(&texture).fit_to_exact_size(vec2(24.0, 24.0)));
 }
 
 /// One of the three buttons at the right of the title bar.

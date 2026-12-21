@@ -17,6 +17,13 @@ pub const SARDINES_A_DAY: u32 = 3;
 /// The Old Walrus helps out below this, once a day.
 pub const WALRUS_BELOW: u32 = 25;
 pub const WALRUS: u32 = 100;
+/// Brick by Brick: the first away haul or tap of a day, the day's order, and
+/// the first Thaw. Its landmarks' shells are in `bricks::Landmark`.
+pub const BRICKS_DAY: u32 = 15;
+pub const BRICKS_ORDER: u32 = 25;
+pub const FIRST_THAW: u32 = 200;
+/// Sardines from the village's fishing hut.
+pub const HUT_SARDINES_A_WEEK: u32 = 3;
 /// This many treats in a week make the buddy a day older.
 pub const TREATS_A_WEEK: u32 = 5;
 
@@ -115,7 +122,7 @@ pub fn opened(save: &mut IglooSave, days: u32) -> u32 {
     }
     let week = days.saturating_sub(1) / 7 + 1;
     if save.week != week {
-        (save.week, save.fed, save.bonus) = (week, 0, false);
+        (save.week, save.fed, save.bonus, save.hut_sardines) = (week, 0, false, 0);
     }
     if std::mem::replace(&mut save.today.opened, true) {
         return 0;
@@ -126,6 +133,27 @@ pub fn opened(save: &mut IglooSave, days: u32) -> u32 {
 pub fn earn(save: &mut IglooSave, shells: u32) -> u32 {
     save.shells = save.shells.saturating_add(shells);
     shells
+}
+
+/// Brick by Brick's first away haul or tap of the day. Returns the shells.
+pub fn brick_day(save: &mut IglooSave) -> u32 {
+    if std::mem::replace(&mut save.today.brick_first, true) { 0 } else { earn(save, BRICKS_DAY) }
+}
+
+/// Today's order is delivered.
+pub fn brick_order(save: &mut IglooSave) -> u32 {
+    if std::mem::replace(&mut save.today.brick_order, true) { 0 } else { earn(save, BRICKS_ORDER) }
+}
+
+/// The fishing hut, asked once on each day's first opening: a sardine, a few
+/// times a week. True when one came.
+pub fn hut_sardine(save: &mut IglooSave, has_hut: bool) -> bool {
+    if std::mem::replace(&mut save.today.brick_hut, true) || !has_hut || save.hut_sardines >= HUT_SARDINES_A_WEEK {
+        return false;
+    }
+    save.hut_sardines += 1;
+    save.sardines = save.sardines.saturating_add(1);
+    true
 }
 
 /// Pay for growing up, once per stage: shells and an aurora jelly each.

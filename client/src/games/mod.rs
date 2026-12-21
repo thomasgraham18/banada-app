@@ -1,6 +1,6 @@
 //! The buddy's games and what they earn, without any drawing: the igloo's
-//! own save file, the shells and treats, blackjack's rules and Polar Pulse's
-//! levels and physics. The pages are in `shell::games`.
+//! own save file, the shells and treats, blackjack's rules, Polar Pulse's
+//! levels and physics, and Brick by Brick's village. The pages are in `shell::games`.
 //!
 //! Shells are play money: they can't be bought, cashed out, traded or given
 //! away, and no other friend ever sees how many there are. Only the owner
@@ -9,6 +9,7 @@
 //! from anyone).
 
 pub mod blackjack;
+pub mod bricks;
 pub mod economy;
 pub mod gift;
 pub mod market;

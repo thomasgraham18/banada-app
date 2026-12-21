@@ -16,6 +16,7 @@ use crate::services::{
     deeds::{Deed, Tool},
     notify::{Level, Notifications},
     settings::{BuddySave, SettingsStore},
+    year::Event,
 };
 
 /// Buddies came to Banada then: no earlier for one that moved in before this
@@ -53,8 +54,10 @@ pub fn treated(settings: &mut SettingsStore, notes: &mut Notifications) -> bool 
     true
 }
 
+/// How grown up it is: by its days and doings, unless one was set by hand.
 pub fn stage(save: &BuddySave) -> Stage {
-    Stage::at(growth(save.days, save.extra))
+    // The owner's testing editor can set one.
+    save.made.stage.unwrap_or_else(|| Stage::at(growth(save.days, save.extra)))
 }
 
 /// Count today if it wasn't counted yet. Days only add up: no streaks to lose.
@@ -126,6 +129,7 @@ fn change(settings: &mut SettingsStore, notes: &mut Notifications, f: impl FnOnc
             let day = s.buddy.last_day.clone();
             s.buddy.memories.news(&day, "stage", now.label());
         });
+        settings.note(Event::Stage(now.label().to_owned()));
     }
 }
 
@@ -172,6 +176,9 @@ pub fn achieve(seen: &[Feat], settings: &mut SettingsStore, notes: &mut Notifica
         });
         if had {
             continue;
+        }
+        if let Some(hat) = hat {
+            settings.note(Event::Hat(hat.word().to_owned()));
         }
         settings.update(|s| {
             let day = s.buddy.last_day.clone();

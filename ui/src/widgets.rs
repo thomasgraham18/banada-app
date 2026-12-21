@@ -584,6 +584,38 @@ pub fn beside(response: Response, label: &str) -> Response {
 
 /// `nav_entry`, lower when the window is too small for all of them.
 pub fn nav_entry_sized(ui: &mut Ui, number: Option<usize>, label: &str, selected: bool, dot: bool, height: f32) -> Response {
+    let text = match number {
+        Some(n) => format!("{n:02}  {label}"),
+        None => label.to_owned(),
+    };
+    nav_row(ui, &text, label, 0.0, selected, dot, height)
+}
+
+/// How far a section's entries stand in: under the name, past the number.
+pub const NAV_INDENT: f32 = 34.0;
+
+/// An entry inside a section of the sidebar (`nav_group`): indented, unnumbered.
+pub fn nav_sub_entry(ui: &mut Ui, label: &str, selected: bool, dot: bool, height: f32) -> Response {
+    nav_row(ui, label, label, NAV_INDENT, selected, dot, height)
+}
+
+/// The head of a section that folds: numbered like an entry, with an arrow at
+/// the end that points down while it is open.
+pub fn nav_group(ui: &mut Ui, number: usize, label: &str, open: bool, selected: bool, dot: bool, height: f32) -> Response {
+    let response = nav_row(ui, &format!("{number:02}  {label}"), label, 0.0, selected, dot, height);
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, label));
+    let color = if selected { accent() } else if response.hovered() { TEXT } else { MUTED };
+    let c = egui::pos2(response.rect.right() - 8.0, response.rect.center().y);
+    let points = if open {
+        vec![c + vec2(-4.0, -2.0), c + vec2(0.0, 2.0), c + vec2(4.0, -2.0)]
+    } else {
+        vec![c + vec2(-2.0, -4.0), c + vec2(2.0, 0.0), c + vec2(-2.0, 4.0)]
+    };
+    ui.painter().add(egui::Shape::line(points, Stroke::new(1.2, color)));
+    response
+}
+
+fn nav_row(ui: &mut Ui, text: &str, label: &str, indent: f32, selected: bool, dot: bool, height: f32) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered(), FADE);
     let chosen = ui.ctx().animate_bool_with_time(response.id.with("selected"), selected, FADE * 1.5);
@@ -591,19 +623,13 @@ pub fn nav_entry_sized(ui: &mut Ui, number: Option<usize>, label: &str, selected
     let color = MUTED.lerp_to_gamma(TEXT, hover * (1.0 - chosen)).lerp_to_gamma(accent(), chosen);
     // The divider under every entry; the chosen one's is cyan and glows.
     let y = rect.bottom() - 0.5;
-    let line = vec![egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)];
+    let line = vec![egui::pos2(rect.left() + indent, y), egui::pos2(rect.right(), y)];
+    painter.hline(rect.left() + indent..=rect.right(), y, Stroke::new(1.0, look().line));
     if chosen > 0.0 {
-        painter.hline(rect.x_range(), y, Stroke::new(1.0, look().line));
         paint::neon_line(painter, line, 1.0, accent().gamma_multiply(chosen));
-    } else {
-        painter.hline(rect.x_range(), y, Stroke::new(1.0, look().line));
     }
-    let text = match number {
-        Some(n) => format!("{n:02}  {label}"),
-        None => label.to_owned(),
-    };
-    let galley = painter.layout_no_wrap(text, mono(14.0), color);
-    let text_pos = egui::pos2(rect.left(), rect.center().y - galley.size().y / 2.0);
+    let galley = painter.layout_no_wrap(text.to_owned(), mono(14.0), color);
+    let text_pos = egui::pos2(rect.left() + indent, rect.center().y - galley.size().y / 2.0);
     let text_right = text_pos.x + galley.size().x;
     if chosen > 0.0 {
         paint::glow_galley(painter, text_pos, &galley, accent().gamma_multiply(0.6 * chosen));
@@ -614,6 +640,7 @@ pub fn nav_entry_sized(ui: &mut Ui, number: Option<usize>, label: &str, selected
         painter.circle_filled(c, 6.0, accent().gamma_multiply(0.15));
         painter.circle_filled(c, 3.0, accent());
     }
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
     if response.has_focus() {
         painter.rect_stroke(rect.expand(2.0), 0, Stroke::new(1.0, accent()), StrokeKind::Outside);
     }
