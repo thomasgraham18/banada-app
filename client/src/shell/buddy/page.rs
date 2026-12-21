@@ -4,6 +4,7 @@
 //! "One buddy, six moods" with the player's own buddy in them.
 
 use super::*;
+use crate::shell::wrapped::Shelf;
 use banada_core::buddy::growth as all_points;
 use growth::{helps, progress, Help};
 use kit::sealed::{self, Signal};
@@ -33,6 +34,7 @@ impl BuddyUi {
         friends: &[Friend],
         taken: Option<&[Species]>,
         igloo: &IglooSave,
+        shelf: Shelf,
     ) -> Option<Nav> {
         let mut nav = None;
         let dressed = of(settings.get());
@@ -45,6 +47,9 @@ impl BuddyUi {
                 }
                 self.who(ui, &dressed, settings);
                 self.reroll(ui, &dressed, settings, taken);
+                if let Some(go) = keepsakes(ui, shelf) {
+                    nav = Some(go);
+                }
                 ui.add_space(space::XL);
                 kit::section_label(ui, "Things to do together");
                 ui.add_space(space::S);
@@ -432,6 +437,66 @@ impl Mood {
             Mood::Broke => "Looks worried and offers to send a report.",
         }
     }
+}
+
+/// The "Founding friend" stamp, and a tile for each year kept.
+fn keepsakes(ui: &mut egui::Ui, shelf: Shelf) -> Option<Nav> {
+    if !shelf.founding && !shelf.winter && shelf.running.is_none() {
+        return None;
+    }
+    let mut nav = None;
+    ui.add_space(space::XL);
+    kit::section_label(ui, "Keepsakes");
+    ui.add_space(space::S);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = GAP;
+        if shelf.founding {
+            let (rect, response) = ui.allocate_exact_size(Vec2::splat(120.0), Sense::hover());
+            art::paint_stamp(ui.painter(), rect);
+            response.on_hover_text("Founding friend, winter 2026: for everyone who was here before 2027.");
+        }
+        let running = shelf.running.map(|(year, days)| {
+            let words = format!("Still being written: {} so far", kit::plural(days as usize, "day"));
+            (year, words)
+        });
+        let count = usize::from(shelf.winter) + usize::from(running.is_some());
+        if count == 0 {
+            return;
+        }
+        let width = ((ui.available_width() - GAP * (count - 1) as f32) / count as f32).min(300.0);
+        if shelf.winter && tile(ui, width, "2026", "The First Winter", true) {
+            nav = Some(Nav::Keepsake);
+        }
+        if let Some((year, words)) = running {
+            tile(ui, width, &year.to_string(), &words, false);
+        }
+    });
+    nav
+}
+
+/// One year on the shelf. `open`: it has a postcard to look at. True when clicked.
+fn tile(ui: &mut egui::Ui, width: f32, year: &str, words: &str, open: bool) -> bool {
+    let sense = if open { Sense::click() } else { Sense::hover() };
+    let (rect, mut response) = ui.allocate_exact_size(vec2(width, 76.0), sense);
+    if open {
+        response = response.on_hover_cursor(CursorIcon::PointingHand);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, words));
+    }
+    let painter = ui.painter();
+    let color = if open { kit::AMBER } else { kit::MUTED };
+    let lit = response.hovered() || response.has_focus();
+    if open {
+        kit::paint::neon_rect(painter, rect, 1.0, color.gamma_multiply(if lit { 1.0 } else { 0.6 }), 0.3);
+    } else {
+        painter.rect_stroke(rect, 0, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
+    }
+    let at = rect.min + vec2(14.0, 14.0);
+    let galley = painter.layout_job(kit::spaced_job(year, kit::mono(11.0), color, 0.2));
+    painter.galley(at, galley, color);
+    let color = if open { kit::WARM_WHITE } else { kit::TEXT_BODY };
+    let galley = painter.layout(words.to_owned(), text_strong(14.0), color, rect.width() - 28.0);
+    painter.galley(at + vec2(0.0, 20.0), galley, color);
+    response.clicked()
 }
 
 fn together(days: u32) -> String {

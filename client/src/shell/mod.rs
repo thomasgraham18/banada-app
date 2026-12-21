@@ -11,6 +11,7 @@ mod home;
 mod settings_page;
 mod sign_in;
 mod snow_run;
+mod wrapped;
 
 use banada_core::{buddy::{CardPost, Doing}, doorbell::Ring};
 use banada_ui::{self as kit, space, NAV_FOLDED_WIDTH, NAV_WIDTH, TITLE_BAR_HEIGHT};
@@ -75,6 +76,10 @@ pub enum Nav {
     StartUpdate(usize, String),
     /// "Check now" for new content.
     CheckContent,
+    /// The parcel on Home: open Banada Wrapped where it was left.
+    Unwrap,
+    /// A keepsake from the shelf: its postcard.
+    Keepsake,
     /// Home's Play button: the feature's index and the pack's id.
     Play(usize, String),
     /// "Yes, carry them inside": start the only update, or show them all.
@@ -110,6 +115,8 @@ pub struct App {
     friends: Friends,
     /// The count of each year, on this PC only (`services::year`).
     year: year::Recorder,
+    /// Banada Wrapped: what there is of it, and its pages while open.
+    wrapped: wrapped::Wrapped,
     /// This help session is counted already.
     help_counted: bool,
     /// The site's doorbell: it rings when there is something new.
@@ -186,6 +193,7 @@ impl App {
             games,
             friends: Default::default(),
             year,
+            wrapped: Default::default(),
             help_counted: false,
             doorbell: Default::default(),
             tray_shows: None,
@@ -224,6 +232,10 @@ impl App {
         if app.settings.get().start_page == StartPage::LastUsed && !buddy::needs_aura(app.settings.get()) {
             let last = app.settings.get().last_page.clone();
             app.page = app.page_from_id(&last).unwrap_or(Page::Home);
+        }
+        #[cfg(debug_assertions)]
+        if let Some(shelf) = app.wrapped.preview_from_env() {
+            app.page = if shelf { Page::Buddy } else { Page::Home };
         }
         app
     }
@@ -279,6 +291,7 @@ impl App {
         if self.page == Page::SnowRun {
             self.snow_run.left();
         }
+        self.wrapped.close();
         self.games.left(self.page);
         self.buddy.left_page();
         if page == Page::CheckPc {
@@ -807,7 +820,15 @@ impl eframe::App for App {
             self.go(Page::Home);
         }
 
-        let mut nav = self.nav_panel(ui);
+        self.wrapped.refresh(self.settings.get());
+        // The parcel may be waiting for the file to be written.
+        if self.page == Page::Home && wrapped::edition(&crate::services::local_date()).is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_secs(5));
+        }
+        // Wrapped has the whole window, without the sidebar.
+        let wrapping = self.wrapped.is_open() && buddy::has_buddy(self.settings.get());
+
+        let mut nav = if wrapping { None } else { self.nav_panel(ui) };
 
         if self.close_blocked {
             egui::Panel::top("shell-close-blocked")
@@ -852,14 +873,19 @@ impl eframe::App for App {
         let owner = self.owner();
         self.help.show(ui, &owner, &mut self.notes);
 
-        if let Some(go) = self.update_banner(ui) {
-            nav = Some(go);
+        if !wrapping {
+            if let Some(go) = self.update_banner(ui) {
+                nav = Some(go);
+            }
         }
 
         // The ground behind every page (pages draw on a transparent frame).
         ui.painter().rect_filled(ui.available_rect_before_wrap(), 0, kit::look().ground);
 
         let page = self.page;
+        let today = crate::services::local_date();
+        let parcel = self.wrapped.parcel(self.settings.get(), &today);
+        let shelf = self.wrapped.shelf(self.settings.get());
         let App {
             features,
             tasks,
@@ -874,6 +900,7 @@ impl eframe::App for App {
             games,
             friends,
             account,
+            wrapped,
             ..
         } = self;
         let server_asleep = buddy::server_asleep(content.offline(), features);
@@ -884,16 +911,17 @@ impl eframe::App for App {
             egui: &ctx,
         };
         match page {
+            _ if wrapping => wrapped.show(ui, cx.settings, buddy.moves()),
             Page::Feature(i) => {
                 egui::CentralPanel::default()
                     .frame(egui::Frame::new())
                     .show(ui, |ui| features[i].ui(ui, &mut cx));
             }
-            Page::Home => nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), friends.others(), account).or(nav),
+            Page::Home => nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), friends.others(), account, parcel).or(nav),
             Page::Activity => activity::show(ui, &mut cx),
             Page::CheckPc => check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)),
             Page::Settings => settings_page::show(ui, &mut cx, updates, content, report, account),
-            Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others(), friends.taken_if_heard(), games.igloo.get()).or(nav),
+            Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others(), friends.taken_if_heard(), games.igloo.get(), shelf).or(nav),
             Page::SnowRun => nav = snow_run.show(ui, cx.settings, server_asleep, friends.others(), games.igloo.get().uses(kit::Item::RunTrail)).or(nav),
             Page::PolarPulse | Page::Igloo21 | Page::Pantry | Page::SnowMarket => {
                 let moves = buddy.moves();
@@ -921,6 +949,14 @@ impl eframe::App for App {
 
         match nav {
             Some(Nav::Go(page)) => self.go(page),
+            Some(Nav::Unwrap) => {
+                self.wrapped.unwrap();
+                ctx.request_repaint();
+            }
+            Some(Nav::Keepsake) => {
+                self.wrapped.keepsake(self.settings.get());
+                ctx.request_repaint();
+            }
             Some(Nav::CardAction(i)) => {
                 let App {
                     features,

@@ -18,9 +18,13 @@ MINOR for features or breaking changes and PATCH for fixes).
   gone: they are embers now, and stars are called sparks.
 
 ### Added
-- Banada now keeps count of your year, for a look back later (nothing shows yet): days opened, time in packs,
-  installs, games and the like, one file per year in the data folder. It stays on this PC; nothing of it is sent.
-  The numbers of 2026 are kept too.
+- **Banada Wrapped, "The First Winter":** until January 31 a wrapped parcel waits on Home. Up to four cards told
+  by your buddy, then a postcard to copy or save as a picture. You choose what goes on it (friends' names are off
+  unless you turn them on), and nothing leaves your PC.
+- A "Founding friend, winter 2026" stamp for everyone who was here before 2027, and a Keepsakes shelf on your
+  buddy's page where the postcard can be opened again.
+- Banada now keeps count of your year, for a look back later: days opened, time in packs, installs, games and
+  the like, one file per year in the data folder. It stays on this PC; nothing of it is sent.
 
 ## [0.20.3] - 2026-12-21
 

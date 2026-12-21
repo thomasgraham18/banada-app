@@ -50,17 +50,28 @@ pub fn script(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name(SCRIPT.into()))
 }
 
+/// The embedded faces, also for the SVG renderer (`sprite`), which must never
+/// use the PC's own fonts.
+pub(crate) const SANS: [&[u8]; 3] = [
+    include_bytes!("../assets/fonts/DMSans-Regular.ttf"),
+    include_bytes!("../assets/fonts/DMSans-Medium.ttf"),
+    include_bytes!("../assets/fonts/DMSans-Bold.ttf"),
+];
+pub(crate) const MONO: [&[u8]; 2] =
+    [include_bytes!("../assets/fonts/DMMono-Regular.ttf"), include_bytes!("../assets/fonts/DMMono-Medium.ttf")];
+pub(crate) const YELLOWTAIL: &[u8] = include_bytes!("../assets/fonts/Yellowtail-Regular.ttf");
+
 pub(crate) fn install(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
     let add = |fonts: &mut FontDefinitions, name: &str, data: FontData| {
         fonts.font_data.insert(name.to_owned(), Arc::new(data));
     };
-    add(&mut fonts, "dm-sans", FontData::from_static(include_bytes!("../assets/fonts/DMSans-Regular.ttf")));
-    add(&mut fonts, "dm-sans-medium", FontData::from_static(include_bytes!("../assets/fonts/DMSans-Medium.ttf")));
-    add(&mut fonts, "dm-sans-bold", FontData::from_static(include_bytes!("../assets/fonts/DMSans-Bold.ttf")));
-    add(&mut fonts, "dm-mono", FontData::from_static(include_bytes!("../assets/fonts/DMMono-Regular.ttf")));
-    add(&mut fonts, "dm-mono-medium", FontData::from_static(include_bytes!("../assets/fonts/DMMono-Medium.ttf")));
-    add(&mut fonts, "yellowtail", FontData::from_static(include_bytes!("../assets/fonts/Yellowtail-Regular.ttf")));
+    add(&mut fonts, "dm-sans", FontData::from_static(SANS[0]));
+    add(&mut fonts, "dm-sans-medium", FontData::from_static(SANS[1]));
+    add(&mut fonts, "dm-sans-bold", FontData::from_static(SANS[2]));
+    add(&mut fonts, "dm-mono", FontData::from_static(MONO[0]));
+    add(&mut fonts, "dm-mono-medium", FontData::from_static(MONO[1]));
+    add(&mut fonts, "yellowtail", FontData::from_static(YELLOWTAIL));
 
     // egui's own fonts stay at the back of every stack as fallbacks for
     // symbols ours don't have (arrows, ✓, ▸).

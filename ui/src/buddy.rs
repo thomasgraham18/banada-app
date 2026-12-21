@@ -267,6 +267,12 @@ fn body(d: &Dressed, sw: f32) -> String {
     out
 }
 
+/// The buddy as SVG, `size` units square with its top left at (`x`, `y`), for a
+/// picture that egui doesn't paint (the postcard). Without its aura.
+pub fn svg(d: &Dressed, x: f32, y: f32, size: f32) -> String {
+    format!(r#"<g transform="translate({x} {y}) scale({})">{}</g>"#, size / 120.0, body(d, stroke_width(size)))
+}
+
 fn key(d: &Dressed) -> String {
     let b = &d.buddy;
     let one_colour = d.stage == Stage::Hatchling;
@@ -356,6 +362,20 @@ pub fn paint_igloo(painter: &Painter, rect: Rect) {
 pub fn paint_parcel(painter: &Painter, rect: Rect) {
     sprite::paint(painter, "parcel", [0.0, 0.0, 40.0, 40.0], 16.0, rect, Pose::default(), |f| {
         f.glow(5.0, AMBER, &format!(r##"<g fill="{GROUND_HEX}" stroke="{AM}" stroke-width="2" stroke-linejoin="round"><rect x="6" y="12" width="28" height="22"/><path d="M6 20 H34 M20 12 V34"/></g>"##))
+    });
+}
+
+/// The wrapped parcel by the door on Home, for Banada Wrapped.
+pub fn paint_gift(painter: &Painter, rect: Rect) {
+    sprite::paint(painter, "gift", [0.0, 0.0, 60.0, 60.0], 20.0, rect, Pose::default(), |f| {
+        f.glow(5.0, CORAL, &format!(r##"<g fill="{GROUND_HEX}" stroke="{CO}" stroke-width="2.2" stroke-linejoin="round"><rect x="7" y="20" width="46" height="36"/><path d="M30 20 V56 M7 36 H53"/><path d="M30 20 Q17 2 11 14 Q15 22 30 20 Q45 22 49 14 Q43 2 30 20"/></g>"##))
+    });
+}
+
+/// The round "Founding friend, winter 2026" stamp, the same for everyone.
+pub fn paint_stamp(painter: &Painter, rect: Rect) {
+    sprite::paint(painter, "founding", [0.0, 0.0, 170.0, 170.0], 14.0, rect, Pose::default(), |f| {
+        f.glow(4.0, AMBER, &format!(r##"<g fill="none" stroke="{AM}" stroke-width="2"><circle cx="85" cy="85" r="78"/><circle cx="85" cy="85" r="49" stroke-dasharray="3 5"/><path d="M61 101 Q61 62 85 62 Q109 62 109 101 Z M78 101 V91 Q78 84 85 84 Q92 84 92 91 V101 M55 101 H115"/></g><path id="top" d="M22 85 A63 63 0 0 1 148 85" fill="none"/><path id="bottom" d="M13 85 A72 72 0 0 0 157 85" fill="none"/><g font-family="DM Mono" font-size="12" letter-spacing="2.5" fill="{AM}" text-anchor="middle"><text><textPath href="#top" startOffset="50%">FOUNDING FRIEND</textPath></text><text><textPath href="#bottom" startOffset="50%">WINTER 2026</textPath></text></g>"##))
     });
 }
 
