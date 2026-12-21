@@ -479,8 +479,13 @@ mod tests {
         go("fix", one(Button, "WPFFixesNTPPool"), None, "[string]((w32tm /query /configuration) -match 'pool.ntp.org').Count", "1");
         go("updates security", one(Button, "WPFUpdatessecurity"), None, "[string](Get-ItemProperty 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate' -EA 0).DeferFeatureUpdatesPeriodInDays", "365");
         go("updates default", one(Button, "WPFUpdatesdefault"), None, "", "");
-        go("install", one(Install, &app), None, windirstat, "True");
-        go("uninstall", one(Uninstall, &app), None, windirstat, "False");
+        // GitHub's Windows 11 machine comes without winget.
+        if powershell("[string][bool](Get-Command winget -EA 0)") == "True" {
+            go("install", one(Install, &app), None, windirstat, "True");
+            go("uninstall", one(Uninstall, &app), None, windirstat, "False");
+        } else {
+            println!("SKIP install and uninstall: no winget here");
+        }
         go("built-in app", one(RemoveBuiltIn, &built_in), None, "[string]@(Get-AppxPackage -AllUsers Microsoft.GetHelp).Count", "0");
         go("dns", vec![one(Dns, "WPFchangedns").remove(0).with_value("Google")], None, dns, "True");
         go("dns back", vec![one(Dns, "WPFchangedns").remove(0).with_value("DHCP")], None, dns, "False");

@@ -1,16 +1,17 @@
 //! The drop: the first time Banada opens, a block of ice waits at the door.
 //! Three taps crack it, the buddy steps out, and the player names it. Once.
 
-use banada_core::{buddy::Buddy, identity::clean_name};
+use banada_core::buddy::Buddy;
 use banada_ui::{
     self as kit,
     buddy::{self as art, glow_color, Dressed},
     space, text,
     sprite::Pose,
+    wheel::Wheel,
 };
 use eframe::egui::{self, pos2, vec2, Align, CursorIcon, Key, Layout, Rect, RichText, Sense, Stroke, Vec2};
 
-use super::{lines, NAME_CHARS};
+use super::{lines, names};
 use crate::services::settings::Settings;
 
 /// Taps it takes to get through the ice.
@@ -26,8 +27,8 @@ pub struct Hatch {
     taps: u8,
     /// When the last tap was (egui time).
     tapped: f64,
-    /// The name in the field; `None` until it is out.
-    name: Option<String>,
+    /// The names to pick from; `None` until it is out.
+    name: Option<Wheel>,
 }
 
 impl Hatch {
@@ -124,8 +125,10 @@ impl Hatch {
         kit::script_title(ui, title, 54.0);
         ui.add_space(space::S);
 
-        // 300 on the board; smaller so everything fits a small window.
-        let side = (room - 390.0).clamp(170.0, 300.0);
+        // 300 on the board; smaller so everything fits a small window, which
+        // also gets a lower wheel.
+        let tall = room > 660.0;
+        let side = (room - if tall { 480.0 } else { 430.0 }).clamp(170.0, 300.0);
         let k = side / 300.0;
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), if self.out() { Sense::hover() } else { Sense::click() });
         if !self.out() {
@@ -192,40 +195,38 @@ impl Hatch {
         ui.add_space(space::M);
 
         let first_look = self.name.is_none();
-        let name = self.name.get_or_insert_with(|| Buddy::suggested_name(&settings.install_id).to_owned());
+        let wheel = self.name.get_or_insert_with(|| names::wheel(Buddy::suggested_name(&settings.install_id)));
         let mut kept = false;
         centred_row(ui, "buddy-name", |ui| {
             ui.spacing_mut().item_spacing.x = 24.0;
+            let on_wheel = ui
+                .vertical(|ui| {
+                    ui.set_width(250.0);
+                    kit::mono_label(ui, "Name your buddy", 11.0, kit::MUTED, 0.2);
+                    wheel.show(ui, 250.0, if tall { 5 } else { 3 }, moves)
+                })
+                .inner;
+            if first_look {
+                on_wheel.request_focus();
+            }
+            // Not right away: somebody tapping the ice with Enter would name it unseen.
+            kept |= on_wheel.has_focus() && since > STEP_OUT * 2.0 && ui.input(|i| i.key_pressed(Key::Enter));
             ui.vertical(|ui| {
+                // As wide as the longest name needs, so the wheel stays put
+                // while the names go by. Level with its middle, below its label.
                 ui.set_width(270.0);
-                kit::mono_label(ui, "Name your buddy", 11.0, kit::MUTED, 0.2);
-                let frame = egui::Frame::new().inner_margin(egui::Margin::symmetric(14, 12)).show(ui, |ui| {
-                    let edit = egui::TextEdit::singleline(name)
-                        .frame(egui::Frame::NONE)
-                        .font(kit::text_medium(16.0))
-                        .text_color(kit::WARM_WHITE)
-                        .char_limit(NAME_CHARS)
-                        .desired_width(f32::INFINITY);
-                    ui.add(edit)
-                });
-                kit::paint::neon_rect(ui.painter(), frame.response.rect, 1.0, kit::accent().gamma_multiply(0.5), 0.6);
-                if first_look {
-                    frame.inner.request_focus();
+                ui.add_space(22.0 + on_wheel.rect.height() / 2.0 - 42.0);
+                kept |= kit::primary_button(ui, &format!("Keep {} →", wheel.chosen()), true);
+                ui.add_space(space::XS);
+                if kit::small_button(ui, "Surprise me", true) {
+                    names::surprise(wheel);
                 }
-                // Not right away: somebody tapping the ice with Enter would name it unseen.
-                kept |= since > STEP_OUT * 2.0 && ui.input(|i| i.key_pressed(Key::Enter));
-            });
-            ui.vertical(|ui| {
-                // Level with the field, below its label.
-                ui.add_space(22.0);
-                let label = clean_name(name).map_or("Keep it →".to_owned(), |n| format!("Keep {n} →"));
-                kept |= kit::primary_button(ui, &label, clean_name(name).is_some());
             });
         });
-        let named = clean_name(name);
+        let named = kept.then(|| wheel.chosen().to_owned());
         ui.add_space(space::S);
         kit::mono_label(ui, "No swaps. This one picked you.", 11.0, kit::MUTED, 0.2);
-        kept.then_some(named).flatten()
+        named
     }
 }
 
@@ -283,17 +284,16 @@ mod tests {
         }
         assert!(hatch.out());
         frame(&mut hatch, vec![]);
-        assert_eq!(hatch.name.as_deref(), Some(Buddy::suggested_name(&settings.install_id)));
+        let suggested = Buddy::suggested_name(&settings.install_id);
+        assert_eq!(hatch.name.as_ref().map(Wheel::chosen), Some(suggested));
         // One tap too many doesn't name it.
         assert_eq!(frame(&mut hatch, press(Key::Enter)), None);
         frame(&mut hatch, vec![]);
-        // Its suggested name can be typed over; an empty one can't be kept.
-        hatch.name = Some(String::new());
-        assert_eq!(frame(&mut hatch, press(Key::Enter)), None);
-        frame(&mut hatch, vec![]);
-        hatch.name = Some("  Moose ".into());
-        let kept = frame(&mut hatch, press(Key::Enter));
-        assert_eq!(kept.as_deref(), Some("Moose"));
+        // The arrow keys pick another, and Enter keeps it.
+        frame(&mut hatch, press(Key::ArrowDown));
+        let next = hatch.name.as_ref().unwrap().chosen().to_owned();
+        assert_ne!(next, suggested);
+        assert_eq!(frame(&mut hatch, press(Key::Enter)), Some(next));
     }
 
     #[test]

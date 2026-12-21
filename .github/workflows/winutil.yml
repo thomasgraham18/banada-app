@@ -28,11 +28,20 @@ jobs:
           persist-credentials: false
       - name: Build
         run: cargo test --locked -p client --no-run
-      # GitHub's network adapters have IPv6 off, which no normal PC has, and
-      # WinUtil's DNS change sets both.
-      - name: Turn IPv6 on
+      # GitHub's machines have a second network adapter that is up but has no
+      # IP (it speeds up the first one), and IPv6 off. WinUtil's DNS change
+      # stops at either, and a normal PC has neither.
+      - name: Make the network like a normal PC's
         shell: powershell
-        run: Enable-NetAdapterBinding -Name * -ComponentID ms_tcpip6
+        run: |
+          Enable-NetAdapterBinding -Name * -ComponentID ms_tcpip6
+          Get-NetAdapter | Where-Object Status -eq Up | ForEach-Object {
+            if (-not (Get-NetIPInterface -InterfaceIndex $_.ifIndex -ErrorAction SilentlyContinue)) {
+              "Turning off $($_.Name) ($($_.InterfaceDescription)): no IP"
+              Disable-NetAdapter -Name $_.Name -Confirm:$false
+            }
+          }
+          Get-NetAdapter | Format-Table Name, Status, ifIndex, InterfaceDescription
       - name: Try it
         timeout-minutes: 40
         run: cargo test --locked -p client real_changes -- --ignored --nocapture
