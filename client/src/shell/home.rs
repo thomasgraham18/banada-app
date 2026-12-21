@@ -315,7 +315,15 @@ fn feature_cards(ui: &mut egui::Ui, features: &[Box<dyn Feature>]) -> Option<Nav
                         }
                     });
                     ui.add_space(2.0);
-                    ui.add(egui::Label::new(RichText::new(&card.status).color(kit::TEXT_BODY)).truncate());
+                    // Two rows: an owner's name or a narrow card mustn't cut it off.
+                    let mut status = egui::text::LayoutJob::simple(
+                        card.status.clone(),
+                        egui::TextStyle::Body.resolve(ui.style()),
+                        kit::TEXT_BODY,
+                        ui.available_width(),
+                    );
+                    status.wrap.max_rows = 2;
+                    ui.label(status);
                 });
                 // The whole card is a button, named by its title.
                 response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &card.title));

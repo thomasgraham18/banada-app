@@ -48,6 +48,11 @@ MINOR for features or breaking changes and PATCH for fixes).
   Prism Launcher buttons go under the words instead of squeezing them into a thin column.
 - Banada: a big buddy's aura is no longer cut off at the top in Brick by Brick.
 - Banada Admin: the status bar says "1 request", and the glow of the "ON AIR" sign on Health is no longer cut off.
+- Banada: in your buddy's menu on Home, how to earn a hat is no longer cut off, and in a small window the menu
+  scrolls instead of running off the bottom.
+- Banada: the cards on Home show their second line instead of cutting it off ("Send files").
+- Banada: WinUtil has its own icon, so it no longer looks like Settings in the folded sidebar, and a sleeping
+  buddy's "Z Z Z" is no longer cut off there.
 
 ## [0.21.0] - 2026-12-21
 
