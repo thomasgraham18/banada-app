@@ -1372,9 +1372,11 @@ fn a_visit_is_for_friends_and_rings_the_doorbell() {
         let (_, bytes) = site(&jo).wait_for_ring(had).unwrap();
         serde_json::from_slice::<Answer>(&bytes).unwrap()
     };
-    check_in(&sam);
+    // Jo first: had Sam been here already, Sam's buddy would now and then wander
+    // over by itself, and the visit below would be the day's second.
     let jos_key = banada_core::buddy::pick_key(&jo);
     check_in(&jo);
+    check_in(&sam);
     let had = ring(None).stamp;
 
     let to_jo = serde_json::json!({ "to": jos_key });

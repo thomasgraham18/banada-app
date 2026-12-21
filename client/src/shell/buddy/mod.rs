@@ -1030,7 +1030,7 @@ impl BuddyUi {
         let pose = Pose { alpha: if asleep { 0.6 } else { 1.0 }, ..Pose::default() };
         // A little left of the middle: what it holds is on its right.
         // Centred when nothing is beside it.
-        let beside = matches!(self.mood, Mood::Update(_) | Mood::FriendIn | Mood::ServerAsleep | Mood::Broke);
+        let beside = asleep || matches!(self.mood, Mood::Update(_) | Mood::FriendIn | Mood::ServerAsleep | Mood::Broke);
         let foot = rect.center_bottom() - vec2(if beside { 8.0 } else { 0.0 }, 2.0);
         art::paint_buddy(painter, &dressed, foot, 44.0, pose);
         paint_prop(painter, self.mood, self.visitor.as_ref(), foot - vec2(0.0, 6.0), 44.0, 0.45, asleep);
@@ -1052,62 +1052,66 @@ impl BuddyUi {
             .width(300.0)
             .show(|ui| {
                 ui.set_width(300.0);
-                ui.add_space(space::S);
-                let dressed = of(settings.get());
-                let save = settings.get().buddy.clone();
-                let b = dressed.buddy;
-                // "Penguin · nosy · grown", not "grown penguin" after "Penguin".
-                let age = if dressed.stage < Stage::Grown { dressed.stage.name(b.species) } else { dressed.stage.label() };
-                ui.label(RichText::new(&save.name).font(text_strong(17.0)).color(kit::WARM_WHITE));
-                ui.label(
-                    RichText::new(format!("{} · {} · {}", b.species.label(), b.temper.label().to_lowercase(), age.to_lowercase()))
-                        .color(kit::MUTED),
-                );
-                ui.add_space(space::S);
-                ui.horizontal(|ui| {
-                    if kit::small_button(ui, &format!("Pet {}", save.name), true) {
-                        self.pet(settings, owner);
-                    }
-                    let quiet = save.memories.quiet;
-                    if kit::small_button(ui, if quiet { "You can talk" } else { "Shh" }, true) {
-                        self.hush(!quiet, settings, owner);
-                    }
-                });
-                ui.add_space(space::S);
+                // In a short window the menu scrolls, clear of the window buttons.
+                let room = ui.ctx().content_rect().height() - 72.0;
+                egui::ScrollArea::vertical().max_height(room).min_scrolled_height(room).show(ui, |ui| {
+                    ui.add_space(space::S);
+                    let dressed = of(settings.get());
+                    let save = settings.get().buddy.clone();
+                    let b = dressed.buddy;
+                    // "Penguin · nosy · grown", not "grown penguin" after "Penguin".
+                    let age = if dressed.stage < Stage::Grown { dressed.stage.name(b.species) } else { dressed.stage.label() };
+                    ui.label(RichText::new(&save.name).font(text_strong(17.0)).color(kit::WARM_WHITE));
+                    ui.label(
+                        RichText::new(format!("{} · {} · {}", b.species.label(), b.temper.label().to_lowercase(), age.to_lowercase()))
+                            .color(kit::MUTED),
+                    );
+                    ui.add_space(space::S);
+                    ui.horizontal(|ui| {
+                        if kit::small_button(ui, &format!("Pet {}", save.name), true) {
+                            self.pet(settings, owner);
+                        }
+                        let quiet = save.memories.quiet;
+                        if kit::small_button(ui, if quiet { "You can talk" } else { "Shh" }, true) {
+                            self.hush(!quiet, settings, owner);
+                        }
+                    });
+                    ui.add_space(space::S);
 
-                kit::mono_label(ui, "Name", 11.0, kit::accent(), 0.2);
-                // Low, so the hats stay in sight.
-                self.name_picker(ui, settings, 3);
-                ui.add_space(space::S);
+                    kit::mono_label(ui, "Name", 11.0, kit::accent(), 0.2);
+                    // Low, so the hats stay in sight.
+                    self.name_picker(ui, settings, 3);
+                    ui.add_space(space::S);
 
-                kit::mono_label(ui, "Hats", 11.0, kit::accent(), 0.2);
-                for hat in Hat::ALL {
-                    if hat_row(ui, hat, save.hats.contains(&hat), dressed.hat == Some(hat), dressed.stage) {
-                        games::swap_hat(settings, hat);
+                    kit::mono_label(ui, "Hats", 11.0, kit::accent(), 0.2);
+                    for hat in Hat::ALL {
+                        if hat_row(ui, hat, save.hats.contains(&hat), dressed.hat == Some(hat), dressed.stage) {
+                            games::swap_hat(settings, hat);
+                        }
                     }
-                }
-                ui.add_space(space::M);
-                games::shells(ui, igloo);
-                ui.add_space(space::XS);
-                ui.horizontal_wrapped(|ui| {
-                    let about = format!("All about {}", save.name);
-                    let pages = games::PLACES.iter().map(|(page, name, _)| (*page, *name)).chain([(Page::Buddy, about.as_str())]);
-                    for (page, name) in pages {
-                        if kit::small_button(ui, name, true) {
-                            nav = Some(Nav::Go(page));
+                    ui.add_space(space::M);
+                    games::shells(ui, igloo);
+                    ui.add_space(space::XS);
+                    ui.horizontal_wrapped(|ui| {
+                        let about = format!("All about {}", save.name);
+                        let pages = games::PLACES.iter().map(|(page, name, _)| (*page, *name)).chain([(Page::Buddy, about.as_str())]);
+                        for (page, name) in pages {
+                            if kit::small_button(ui, name, true) {
+                                nav = Some(Nav::Go(page));
+                                ui.close();
+                            }
+                        }
+                    });
+                    // Nothing to tell when the questions were skipped.
+                    if save.met.as_ref().is_some_and(|m| m.answers.is_some()) {
+                        ui.add_space(space::XS);
+                        if kit::small_button(ui, "How we met", true) {
+                            self.how_we_met = true;
                             ui.close();
                         }
                     }
+                    ui.add_space(space::S);
                 });
-                // Nothing to tell when the questions were skipped.
-                if save.met.as_ref().is_some_and(|m| m.answers.is_some()) {
-                    ui.add_space(space::XS);
-                    if kit::small_button(ui, "How we met", true) {
-                        self.how_we_met = true;
-                        ui.close();
-                    }
-                }
-                ui.add_space(space::S);
             });
         if shown.is_none() && !egui::Popup::is_any_open(&response.ctx) {
             self.rename = None;
@@ -1410,6 +1414,9 @@ pub fn speech_tag(ui: &mut egui::Ui, area: Rect, tip: Pos2, words: &str, link: O
     clicked
 }
 
+/// Where a hat's row says how it is earned.
+const NOTE_AT: f32 = 136.0;
+
 /// A hat in the menu: worn, earned or how to earn it. True when clicked.
 fn hat_row(ui: &mut egui::Ui, hat: Hat, earned: bool, worn: bool, stage: Stage) -> bool {
     let wearable = earned && stage > Stage::Hatchling;
@@ -1432,7 +1439,10 @@ fn hat_row(ui: &mut egui::Ui, hat: Hat, earned: bool, worn: bool, stage: Stage) 
     painter.text(pos2(rect.left() + 42.0, rect.center().y), Align2::LEFT_CENTER, hat.label(), text_strong(14.0), name);
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, wearable, worn, format!("{}: {note}", hat.label())));
     let color = if worn { kit::MINT } else { kit::MUTED };
-    kit::paint::text_elided(painter, pos2(rect.left() + 112.0, rect.center().y), &note, text(13.0), color, rect.width() - 112.0);
+    // Past the longest name, on a second line where the row is narrow.
+    let room = rect.width() - NOTE_AT;
+    let note = painter.layout(note.clone(), text(13.0), color, room);
+    painter.galley(pos2(rect.left() + NOTE_AT, rect.center().y - note.size().y / 2.0), note, color);
     response.on_hover_text(hat.how()).clicked()
 }
 
