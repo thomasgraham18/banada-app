@@ -783,6 +783,7 @@ dependencies = [
  "base64 0.22.1",
  "dirs",
  "eframe",
+ "image",
  "mccp-core",
  "png",
  "rfd",
@@ -2095,6 +2096,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]

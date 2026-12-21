@@ -286,6 +286,17 @@ pub enum Icon {
     /// Fold or unfold the sidebar: a window with its left part split off.
     Sidebar,
     ChevronRight,
+    /// The music player's buttons.
+    Play,
+    Pause,
+    Previous,
+    Next,
+    Shuffle,
+    Repeat,
+    /// Repeating one song.
+    RepeatOne,
+    /// A song without a cover: a note.
+    Note,
     Minimize,
     Maximize,
     /// Two overlapping windows: un-maximize.
@@ -365,6 +376,42 @@ pub fn icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
         }
         Icon::ChevronRight => {
             line(vec![p(8.0, 5.0), p(13.0, 10.0), p(8.0, 15.0)]);
+        }
+        Icon::Play => {
+            closed(vec![p(6.0, 4.0), p(16.0, 10.0), p(6.0, 16.0)]);
+        }
+        Icon::Pause => {
+            for x in [7.0, 13.0] {
+                line(vec![p(x, 4.5), p(x, 15.5)]);
+            }
+        }
+        Icon::Previous => {
+            line(vec![p(4.5, 5.0), p(4.5, 15.0)]);
+            closed(vec![p(15.5, 5.0), p(7.5, 10.0), p(15.5, 15.0)]);
+        }
+        Icon::Next => {
+            line(vec![p(15.5, 5.0), p(15.5, 15.0)]);
+            closed(vec![p(4.5, 5.0), p(12.5, 10.0), p(4.5, 15.0)]);
+        }
+        Icon::Shuffle => {
+            for (from, to) in [(6.0, 14.0), (14.0, 6.0)] {
+                line(vec![p(2.5, from), p(6.0, from), p(12.0, to), p(17.0, to)]);
+                line(vec![p(14.5, to - 2.5), p(17.0, to), p(14.5, to + 2.5)]);
+            }
+        }
+        Icon::Repeat | Icon::RepeatOne => {
+            line(vec![p(3.5, 10.0), p(3.5, 6.0), p(16.0, 6.0)]);
+            line(vec![p(13.5, 3.5), p(16.0, 6.0), p(13.5, 8.5)]);
+            line(vec![p(16.5, 10.0), p(16.5, 14.0), p(4.0, 14.0)]);
+            line(vec![p(6.5, 11.5), p(4.0, 14.0), p(6.5, 16.5)]);
+            if matches!(icon, Icon::RepeatOne) {
+                line(vec![p(9.0, 9.0), p(10.5, 8.0), p(10.5, 12.0)]);
+            }
+        }
+        Icon::Note => {
+            line(vec![p(8.0, 14.5), p(8.0, 4.5), p(15.0, 3.0), p(15.0, 13.0)]);
+            painter.circle_stroke(p(5.8, 14.5), 2.2 * scale, stroke);
+            painter.circle_stroke(p(12.8, 13.0), 2.2 * scale, stroke);
         }
         // The window buttons use thinner, Windows-like lines.
         Icon::Minimize => {
