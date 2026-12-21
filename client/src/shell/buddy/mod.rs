@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 
 use banada_core::{
     aura::Aura,
-    buddy::{pick_key, Buddy, Card, CardPost, Doing, Feat, Friend, Glow, Species, Stage, Temper},
+    buddy::{pick_key, Buddy, Card, CardPost, Doing, Feat, Friend, Glow, Made, Reroll, Species, Stage, Temper},
 };
 use banada_ui::{
     self as kit,
@@ -200,7 +200,8 @@ pub fn of(settings: &Settings) -> Dressed {
     let save = &settings.buddy;
     let stage = growth::stage(save);
     let met = save.met.as_ref();
-    let mut buddy = save.pick.or(met.and_then(|m| m.own)).or(settings.account.as_ref().map(|me| me.buddy)).unwrap_or_else(|| Buddy::of(&settings.install_id));
+    // What it was changed to later (reroll, testing editor) beats all that.
+    let mut buddy = save.made.buddy.or(save.pick).or(met.and_then(|m| m.own)).or(settings.account.as_ref().map(|me| me.buddy)).unwrap_or_else(|| Buddy::of(&settings.install_id));
     buddy.aura = buddy.aura.or(met.map(|m| m.aura));
     // A hatchling is too small for hats.
     let hat = save.wearing.filter(|h| stage > Stage::Hatchling && save.hats.contains(h));
@@ -268,6 +269,7 @@ pub fn card(settings: &Settings) -> Option<Card> {
         best: save.best,
         extra: save.extra,
         feats: save.feats.iter().map(|f| f.word().to_owned()).collect(),
+        grown: save.made.stage,
     })
 }
 
@@ -279,7 +281,8 @@ pub fn post(settings: &Settings, doing: Option<Doing>) -> CardPost {
     let keep = (card.is_some() && settings.account.is_some()).then(|| settings.buddy.keep());
     let appear_offline = card.is_some() && settings.appear_offline;
     let status = doing.filter(|_| card.is_some() && !appear_offline);
-    CardPost { card, keep, appear_offline, status, ..CardPost::default() }
+    let edits = card.is_some();
+    CardPost { card, keep, appear_offline, status, edits, ..CardPost::default() }
 }
 
 /// Why the buddy is awake while everything is up to date.
@@ -299,6 +302,8 @@ pub struct BuddyUi {
     found: bool,
     /// "How we met" is open (from its menu).
     how_we_met: bool,
+    /// Its page asks "really?" before the one reroll.
+    rerolling: bool,
     up: Option<Up>,
     pub mood: Mood,
     /// Who came in last: they stand beside it while it waves.
@@ -362,6 +367,7 @@ impl Default for BuddyUi {
             quiz: None,
             found: false,
             how_we_met: false,
+            rerolling: false,
             up: None,
             mood: Mood::UpToDate,
             visitor: None,
@@ -1145,6 +1151,8 @@ impl BuddyUi {
                     self.how_we_met = word == "howwemet";
                 }
                 "missing" => save.met = None,
+                // The reroll's two buddies, side by side.
+                "offer" => save.reroll = Some(Reroll { offer: Species::Seal, done: false }),
                 // A few weeks in, for its page.
                 "lived" => {
                     (save.days, save.extra, save.brought, save.played, save.fish, save.slides) = (14, 58, 7, 640, 83, 21);

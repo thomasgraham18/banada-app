@@ -25,7 +25,7 @@ use std::{
 use banada_core::{
     account::{Keep, Me, Outcome},
     aura::Aura,
-    buddy::{Buddy, Feat},
+    buddy::{Buddy, Edit, Feat, Made, Reroll},
     quiz::Answers,
 };
 use banada_ui::{buddy::Hat, Item, Theme};
@@ -34,6 +34,38 @@ use serde::{Deserialize, Serialize};
 use super::{memories::Memories, year};
 
 const FILE: &str = "settings.json";
+
+#[cfg(test)]
+mod editor_tests {
+    use super::*;
+    use banada_core::buddy::{Species, Stage};
+
+    #[test]
+    fn the_owners_edit_goes_in_and_goes_with_the_account() {
+        let mut save = BuddySave { name: "Pixel".into(), hats: vec![Hat::Toque], wearing: Some(Hat::Toque), styled: 900, ..BuddySave::default() };
+        let buddy = Buddy { species: Species::Bear, ..Buddy::of("x") };
+        let edit = Edit {
+            name: Some("Comet".into()),
+            buddy: Some(buddy),
+            set_stage: true,
+            stage: Some(Stage::Elder),
+            hats: Some(vec!["goggles".into(), "no_such_hat".into()]),
+            wearing: Some("goggles".into()),
+            purse: None,
+        };
+        save.edit(&edit, 500);
+        assert_eq!((save.name.as_str(), save.made.buddy, save.made.stage), ("Comet", Some(buddy), Some(Stage::Elder)));
+        assert_eq!((save.hats.clone(), save.wearing), (vec![Hat::Goggles], Some(Hat::Goggles)));
+        assert!(save.styled > 900, "the newer name");
+        // Another PC still has the toque: it stays gone.
+        let mut other = Keep { name: "Pixel".into(), hats: vec!["toque".into()], styled: 900, ..Keep::default() };
+        other.merge(&save.keep());
+        assert_eq!((other.name.as_str(), other.hats.clone(), other.made), ("Comet", vec!["goggles".to_owned()], save.made));
+        // Back to its real age.
+        save.edit(&Edit { set_stage: true, ..Edit::default() }, 600);
+        assert_eq!((save.made.stage, save.made.buddy), (None, Some(buddy)));
+    }
+}
 
 /// Which page the app opens on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
@@ -99,6 +131,14 @@ pub struct BuddySave {
     pub met: Option<Met>,
     /// What it remembers of the player, for its small talk.
     pub memories: Memories,
+    /// What it was changed to since (the reroll, or the owner's editor).
+    #[serde(skip_serializing_if = "Made::is_unset")]
+    pub made: Made,
+    /// When the owner last set the hats by hand (`Keep::hats_set`).
+    pub hats_set: u64,
+    /// The one reroll, once used.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reroll: Option<Reroll>,
 }
 
 /// How the player and the buddy met. The answers and traits are never sent
@@ -126,6 +166,27 @@ impl Met {
 }
 
 impl BuddySave {
+    /// Put in what the owner's testing editor changed, sent at `at`.
+    pub fn edit(&mut self, edit: &Edit, at: u64) {
+        let at = at.max(self.made.at + 1);
+        if let Some(name) = edit.name.as_ref().filter(|n| !n.is_empty()) {
+            self.name = name.clone();
+            self.styled = at.max(self.styled + 1);
+        }
+        if let Some(buddy) = edit.buddy {
+            (self.made.buddy, self.made.at) = (Some(buddy), at);
+        }
+        if edit.set_stage {
+            (self.made.stage, self.made.at) = (edit.stage, at);
+        }
+        if let Some(hats) = &edit.hats {
+            self.hats = Hat::ALL.into_iter().filter(|h| hats.iter().any(|w| w == h.word())).collect();
+            self.wearing = edit.wearing.as_ref().and_then(|w| self.hats.iter().copied().find(|h| h.word() == w));
+            self.hats_set = at.max(self.hats_set + 1);
+            self.styled = at.max(self.styled + 1);
+        }
+    }
+
     /// The player changes its name or hat: the newest choice wins on all
     /// their PCs.
     pub fn style(&mut self, change: impl FnOnce(&mut BuddySave)) {
@@ -157,6 +218,9 @@ impl BuddySave {
             fish: self.fish,
             slides: self.slides,
             met: self.met.as_ref().map(Met::outcome),
+            made: self.made,
+            hats_set: self.hats_set,
+            reroll: self.reroll,
         }
     }
 
@@ -185,6 +249,9 @@ impl BuddySave {
         self.played = keep.played;
         self.fish = keep.fish;
         self.slides = keep.slides;
+        self.made = keep.made;
+        self.hats_set = keep.hats_set;
+        self.reroll = keep.reroll;
         // What another PC knows without the answers: those never leave it.
         if let Some(o) = keep.met.filter(|o| self.met.as_ref().map(Met::outcome) != Some(*o)) {
             self.met = Some(Met { answers: None, traits: Vec::new(), own: o.own, aura: o.aura });
@@ -397,6 +464,9 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
         pick: read(take("pick")),
         met: read(take("met")),
         memories: read(take("memories")),
+        made: read(take("made")),
+        hats_set: read(take("hats_set")),
+        reroll: read(take("reroll")),
     }
 }
 

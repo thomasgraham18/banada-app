@@ -161,6 +161,12 @@ impl Friends {
         &self.taken
     }
 
+    /// The same, but `None` while the site hasn't answered: a reroll must not
+    /// guess which animals are free.
+    pub fn taken_if_heard(&self) -> Option<&[Species]> {
+        self.answered.map(|_| self.taken.as_slice())
+    }
+
     /// Everyone but the player.
     pub fn others(&self) -> &[Friend] {
         &self.list
@@ -302,6 +308,7 @@ impl Friends {
                 best,
                 extra: 0,
                 feats: vec![],
+                grown: None,
             },
             here: status.is_some() || owner == "Kim",
             status,
@@ -332,7 +339,7 @@ mod tests {
     }
 
     fn friend(name: &str, here: bool) -> Friend {
-        let card = Card { name: name.into(), buddy: Buddy::of(name), days: 1, hat: None, best: 0, extra: 0, feats: vec![] };
+        let card = Card { name: name.into(), buddy: Buddy::of(name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None };
         Friend { key: name.into(), owner: name.into(), card, here, status: None }
     }
 

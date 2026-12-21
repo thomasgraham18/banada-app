@@ -70,12 +70,36 @@ pub fn apply(save: &mut IglooSave, gift: &Gift) -> Option<String> {
             save.floe = None;
         }
     }
+    // The testing editor's exact contents, after anything given or taken.
+    if let Some(exact) = gift.edit.as_ref().and_then(|e| e.purse.as_ref()) {
+        (save.shells, save.sardines, save.salmon, save.jellies, save.jar) =
+            (exact.shells, exact.sardines, exact.salmon, exact.jellies, exact.jar);
+        save.owned = exact.owned.iter().filter_map(|w| item(w)).collect();
+        let owned = &save.owned;
+        save.out.retain(|i| owned.contains(i));
+        if !save.owned.contains(&Item::FloeColours) {
+            save.floe = None;
+        }
+    }
     Some(given.join(", "))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_editor_sets_the_igloo_exactly() {
+        let mut save = IglooSave { shells: 900, jar: 3, owned: vec![Item::BowTie, Item::FloeColours], out: vec![Item::BowTie], ..IglooSave::default() };
+        save.floe = Some(banada_core::buddy::Glow::Mint);
+        let purse = Purse { shells: 5, salmon: 2, jar: 40, owned: vec!["sled".into()], ..Purse::default() };
+        let edit = banada_core::buddy::Edit { purse: Some(purse), ..Default::default() };
+        let gift = Gift { id: "e1".into(), edit: Some(edit), ..Gift::default() };
+        assert_eq!(apply(&mut save, &gift).as_deref(), Some(""), "quietly");
+        assert_eq!((save.shells, save.salmon, save.jar), (5, 2, 40));
+        assert_eq!(save.owned, [Item::Sled]);
+        assert!(save.out.is_empty() && save.floe.is_none());
+    }
 
     #[test]
     fn a_gift_counts_once_and_taking_stops_at_nothing() {
