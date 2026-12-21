@@ -7,6 +7,18 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- **You choose what friends see.** Banada asks once which extra things you want to share, with nothing ticked:
+  your PC card, what you install and update, and the game you're playing on Discord. Change them any time in
+  Settings, "What friends can see". It only asks again when there is something new to choose.
+- **Your game on Discord** (off unless you turn it on): your Discord profile can say "Playing" and the name of the
+  Steam or Epic game running on your PC, also while Banada waits in the tray. The name is never sent to Banada's
+  site.
+
+### Changed
+- Settings has one place for everything about sharing, "What friends can see": Appear Offline and the Discord
+  switches moved there. Do Not Disturb has its own box.
+
 ## [0.20.3] - 2026-12-21
 
 ### Added
