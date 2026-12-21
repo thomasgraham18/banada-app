@@ -7,6 +7,12 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-21
+
+### Fixed
+- Updating a Minecraft pack keeps the memory you gave it in Prism. If you had not set any, a PC
+  with enough memory now gets a fitting amount.
+
 ### Added
 - **Music player:** while Spotify or another player is playing or paused on your PC, a small player at the bottom of
   Banada shows the cover, title and artist, how far the song is, and buttons for shuffle, previous, play/pause, next
@@ -40,6 +46,8 @@ MINOR for features or breaking changes and PATCH for fixes).
   buddy never leaves home; "Let buddies visit" in Settings turns visits off. Needs the new site server.
 
 ### Changed
+- **The igloo on Home is a Sleepy Bear now**, with its door in the middle. It sleeps while nobody else is on; when a
+  friend is here it wakes, the aurora comes out, and their buddy in the lineup gets a little igloo of its own.
 - Settings has one place for everything about sharing, "What friends can see": Appear Offline and the Discord
   switches moved there. Do Not Disturb has its own box.
 - Banada, Banada Admin and Banada Panel: screen readers can now read the buttons, links and other controls.
@@ -52,6 +60,11 @@ MINOR for features or breaking changes and PATCH for fixes).
   Prism Launcher buttons go under the words instead of squeezing them into a thin column.
 - Banada: a big buddy's aura is no longer cut off at the top in Brick by Brick.
 - Banada Admin: the status bar says "1 request", and the glow of the "ON AIR" sign on Health is no longer cut off.
+- Banada: in your buddy's menu on Home, how to earn a hat is no longer cut off, and in a small window the menu
+  scrolls instead of running off the bottom.
+- Banada: the cards on Home show their second line instead of cutting it off ("Send files").
+- Banada: WinUtil has its own icon, so it no longer looks like Settings in the folded sidebar, and a sleeping
+  buddy's "Z Z Z" is no longer cut off there.
 
 ## [0.21.0] - 2026-12-21
 

@@ -24,7 +24,7 @@ mod servers;
 use std::{
     cell::Cell,
     collections::{BTreeMap, BTreeSet, HashMap},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::mpsc::{self, Receiver, TryRecvError},
     thread,
     time::{Duration, Instant},
@@ -730,6 +730,8 @@ struct Prepared {
     manifest_hash: banada_core::manifest::Sha256,
     previous: Option<receipt::Receipt>,
     places: Places,
+    /// Prism's general settings (`prismlauncher.cfg`), only read.
+    prism_cfg: String,
 }
 
 /// Fetch and check a pack's manifest, and work out where its instance goes.
@@ -764,7 +766,8 @@ fn prepare(entry: &CatalogEntry, prism: &Prism) -> Result<Prepared, Stop> {
     }
     let chosen = BTreeMap::from([(INSTANCE_LOCATION.to_owned(), instances)]);
     let places = Places::for_manifest(&manifest, &System::real(), &chosen)?;
-    Ok(Prepared { data_dir, server, manifest, manifest_hash, previous, places })
+    let prism_cfg = std::fs::read_to_string(prism.data_dir.join("prismlauncher.cfg")).unwrap_or_default();
+    Ok(Prepared { data_dir, server, manifest, manifest_hash, previous, places, prism_cfg })
 }
 
 /// Install or update a pack's instance. Settings in `keep` stay the
@@ -888,7 +891,7 @@ fn added_mods(receipt: &receipt::Receipt) -> Vec<String> {
 /// Run the installer on a prepared pack (Prism is closed). Returns how many
 /// changed files it backed up first.
 fn put_in_place(pack: Prepared, r: &Reporter) -> Result<usize, Stop> {
-    let Prepared { data_dir, server, manifest, manifest_hash, previous, places } = pack;
+    let Prepared { data_dir, server, manifest, manifest_hash, previous, places, prism_cfg } = pack;
     // Minecraft keeps mod jars open while it runs, even after Prism itself
     // has closed: a file in use can't be replaced, so stop before starting.
     let mut touched: Vec<PathBuf> = manifest.files.iter().filter_map(|f| places.resolve(&f.location, &f.path).ok()).collect();
@@ -904,8 +907,12 @@ fn put_in_place(pack: Prepared, r: &Reporter) -> Result<usize, Stop> {
     let last = Cell::new(Instant::now() - Duration::from_secs(1));
     let on_progress = |p: Progress| {
         let (fraction, status) = match &p {
-            Progress::BackedUp { .. } => {
-                backed_up.set(backed_up.get() + 1);
+            Progress::BackedUp { file } => {
+                // Banada's own memory lines make `instance.cfg` differ: not
+                // something to tell the player about.
+                if !file.eq_ignore_ascii_case(minecraft::INSTANCE_CFG) {
+                    backed_up.set(backed_up.get() + 1);
+                }
                 return;
             }
             Progress::Downloading { done, total, file, reusing } => {
@@ -929,8 +936,33 @@ fn put_in_place(pack: Prepared, r: &Reporter) -> Result<usize, Stop> {
         cancel: r.cancel_flag(),
         on_progress: &on_progress,
     };
+    // The pack's `instance.cfg` replaces the player's, which holds how much
+    // memory they give the game: carry that over. An install that failed or
+    // was cancelled leaves their file alone.
+    let cfg = manifest
+        .files
+        .iter()
+        .find(|f| f.location.eq_ignore_ascii_case(INSTANCE_LOCATION) && f.path.as_str().eq_ignore_ascii_case(minecraft::INSTANCE_CFG))
+        .and_then(|f| places.resolve(&f.location, &f.path).ok());
+    let before = cfg.as_ref().and_then(|at| std::fs::read_to_string(at).ok());
     install::install(&ctx, &manifest, manifest_hash, previous)?;
+    if let Some(at) = &cfg {
+        keep_memory(at, before.as_deref(), &prism_cfg);
+    }
     Ok(backed_up.get())
+}
+
+/// Write the player's memory setting into `instance.cfg`. If that fails the
+/// pack still works, with Prism's general setting.
+fn keep_memory(at: &Path, before: Option<&str>, prism_cfg: &str) {
+    let Ok(now) = std::fs::read_to_string(at) else { return };
+    let new = minecraft::with_memory(&now, before, prism_cfg, crate::services::pc::installed_memory_mb());
+    if new != now {
+        let part = at.with_extension("cfg.part");
+        if std::fs::write(&part, new).and_then(|()| std::fs::rename(&part, at)).is_err() {
+            let _ = std::fs::remove_file(&part);
+        }
+    }
 }
 
 fn share(done: u64, total: u64) -> f32 {
@@ -970,11 +1002,10 @@ fn remove_pack(id: &str, close_prism: bool, r: &Reporter) -> Result<String, Stop
              don't need them.",
         );
     }
-    if !report.kept_modified.is_empty() {
-        message.push_str(&format!(
-            " {} changed since installing (by you or by the game) were left alone.",
-            plural(report.kept_modified.len(), "file")
-        ));
+    // Prism's `instance.cfg` always differs (play time, memory): not news.
+    let changed = report.kept_modified.iter().filter(|p| !p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(minecraft::INSTANCE_CFG))).count();
+    if changed > 0 {
+        message.push_str(&format!(" {} changed since installing (by you or by the game) were left alone.", plural(changed, "file")));
     }
     if !report.folder_missing.is_empty() {
         message.push_str(" Its instance folder is gone or can't be reached right now, so nothing in it was touched.");

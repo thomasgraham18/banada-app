@@ -275,6 +275,8 @@ pub enum Icon {
     Pulse,
     /// Settings: three sliders.
     Sliders,
+    /// WinUtil: a spanner.
+    Wrench,
     /// A server (the admin tool).
     Server,
     /// Check my PC: a screen on its foot.
@@ -345,6 +347,13 @@ pub fn icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 line(vec![p(3.0, y), p(17.0, y)]);
                 painter.circle_filled(p(knob, y), 2.4 * scale, color);
             }
+        }
+        Icon::Wrench => {
+            closed(vec![
+                p(3.0, 14.5), p(8.8, 8.7), p(8.5, 6.3), p(9.6, 4.0), p(11.9, 2.8), p(14.6, 3.1), p(11.8, 5.9), p(12.2, 7.8),
+                p(14.1, 8.2), p(16.9, 5.4), p(17.2, 8.1), p(16.0, 10.4), p(13.7, 11.5), p(11.3, 11.2), p(5.5, 17.0), p(4.3, 17.0),
+                p(3.0, 15.7),
+            ]);
         }
         Icon::Server => {
             for top in [3.0, 11.0] {

@@ -209,6 +209,51 @@ pub fn never_shipped(instance_path: &str) -> bool {
         .is_some_and(|name| name.starts_with("distanthorizons") && name.contains(".sqlite"))
 }
 
+/// The lines of `instance.cfg` that say how much memory the game gets. Packs
+/// ship without them (the admin takes them out: they are sized for the
+/// owner's PC).
+const MEMORY_KEYS: &[&str] = &["OverrideMemory", "MinMemAlloc", "MaxMemAlloc", "PermGen"];
+
+/// The memory in MB to suggest for a PC with `installed_mb` of it, if more
+/// than Prism would pick by itself is worth it. Windows reports a little less
+/// than what was bought, so the limits sit under 16 and 12 GB.
+fn suggested_memory_mb(installed_mb: u64) -> Option<u32> {
+    match installed_mb {
+        15_000.. => Some(8192),
+        11_000.. => Some(6144),
+        _ => None,
+    }
+}
+
+/// `installed` (the pack's `instance.cfg`, just put in place) with the
+/// player's memory setting. `before` is the file it replaced, if there was
+/// one: its memory lines are kept, a turned-off setting too. A player who has
+/// none gets a suggestion for their PC, unless Prism's general setting
+/// (`prism_cfg`, its `prismlauncher.cfg`) already gives as much.
+pub fn with_memory(installed: &str, before: Option<&str>, prism_cfg: &str, installed_mb: u64) -> String {
+    let is_memory = |line: &str| {
+        line.split_once('=').is_some_and(|(k, _)| MEMORY_KEYS.iter().any(|m| m.eq_ignore_ascii_case(k.trim())))
+    };
+    let mut memory: Vec<String> = before.unwrap_or_default().lines().filter(|l| is_memory(l)).map(str::to_owned).collect();
+    if memory.is_empty() {
+        let general = crate::detect::prism::cfg_value(prism_cfg, "MaxMemAlloc").and_then(|v| v.trim().parse::<u32>().ok());
+        match suggested_memory_mb(installed_mb) {
+            Some(mb) if general.is_none_or(|g| g < mb) => {
+                memory = vec!["OverrideMemory=true".into(), "MinMemAlloc=512".into(), format!("MaxMemAlloc={mb}")];
+            }
+            _ => return installed.to_owned(),
+        }
+    }
+    let newline = if installed.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut out: Vec<&str> = installed.lines().filter(|l| !is_memory(l)).collect();
+    // Right after the [General] header if there is one, else at the top.
+    let at = out.iter().position(|l| l.trim() == "[General]").map_or(0, |i| i + 1);
+    out.splice(at..at, memory.iter().map(String::as_str));
+    let mut s = out.join(newline);
+    s.push_str(newline);
+    s
+}
+
 /// Is this pack file a setting the player may keep their own version of
 /// when updating (keybinds and video in `options.txt`, mod configs, the
 /// server list)? Everything else (mods, resource and shader packs, Prism's
@@ -660,6 +705,27 @@ mod tests {
         assert_eq!(fs::read_to_string(&options).unwrap(), "key_jump:c\n");
         // The config they let the pack replace gets their old copy back.
         assert_eq!(fs::read_to_string(&config).unwrap(), "c=mine");
+    }
+
+    #[test]
+    fn an_update_keeps_the_players_memory_setting() {
+        let pack = "[General]\nname=Banada\n";
+        let mine = "[General]\r\nOverrideMemory=true\r\nMaxMemAlloc=5000\r\nname=Old\r\n";
+        assert_eq!(with_memory(pack, Some(mine), "", 32_000), "[General]\nOverrideMemory=true\nMaxMemAlloc=5000\nname=Banada\n");
+        // Turned off on purpose: stays off, nothing is suggested.
+        let off = "[General]\nOverrideMemory=false\n";
+        assert_eq!(with_memory(pack, Some(off), "", 32_000), "[General]\nOverrideMemory=false\nname=Banada\n");
+    }
+
+    #[test]
+    fn a_player_without_a_memory_setting_gets_one_for_their_pc() {
+        let pack = "[General]\nname=Banada\n";
+        let with = |mb| format!("[General]\nOverrideMemory=true\nMinMemAlloc=512\nMaxMemAlloc={mb}\nname=Banada\n");
+        assert_eq!(with_memory(pack, None, "MaxMemAlloc=4096\n", 16_200), with(8192));
+        assert_eq!(with_memory(pack, Some(pack), "", 12_100), with(6144));
+        // Too little memory to ask for more, or Prism already gives enough.
+        assert_eq!(with_memory(pack, None, "", 8_000), pack);
+        assert_eq!(with_memory(pack, None, "MaxMemAlloc=10000\n", 32_000), pack);
     }
 
     #[test]

@@ -752,9 +752,9 @@ impl BuddyUi {
 
     // ------------------------------------------------------------- Home ---
 
-    /// The top of Home: the igloo on its violet line with the buddy beside
-    /// the door. The board's scene is 640 x 250.
-    pub fn home_scene(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, igloo: &IglooSave, owner: &str) -> Option<Nav> {
+    /// The top of Home: the Sleepy Bear igloo on its violet line with the buddy
+    /// beside it. The board's scene is 640 x 250. `awake`: a friend is here.
+    pub fn home_scene(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, igloo: &IglooSave, owner: &str, awake: bool) -> Option<Nav> {
         const SCENE: Vec2 = vec2(640.0, 250.0);
         let moves = self.moves();
         let mut nav = None;
@@ -763,7 +763,10 @@ impl BuddyUi {
         let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), SCENE.y), Sense::hover());
         let left = row.center().x - SCENE.x / 2.0;
         let at = |x: f32, y: f32| pos2(left + x, row.top() + y);
-        let igloo_h = paint_igloo(ui.painter(), at(110.0, 40.0));
+        if awake {
+            art::paint_aurora(ui.painter(), Rect::from_min_size(at(0.0, 0.0), vec2(640.0, 70.0)));
+        }
+        let igloo_h = paint_igloo(ui.painter(), at(110.0, 40.0), awake);
         let ground = at(0.0, 250.0 - (210.0 - igloo_h) / 2.0 - igloo_h * 7.0 / 190.0).y;
         // Its corner: what came from the Snow Market.
         let place = Rect::from_min_size(at(110.0, 40.0 + (210.0 - igloo_h) / 2.0), vec2(420.0, igloo_h));
@@ -853,11 +856,14 @@ impl BuddyUi {
         }
 
         // What it says. Asleep, it says nothing.
+        let mut tagged = false;
         let tag = Rect::from_min_max(at(430.0, -20.0), at(640.0, 76.0));
         let tip = at(530.0, 100.0);
         if let Some(words) = small_talk {
+            tagged = true;
             speech_tag(ui, tag, tip, &words, None, false);
         } else if self.up == Some(Up::Missing) && !matches!(self.mood, Mood::Installing(_) | Mood::Broke) {
+            tagged = true;
             if speech_tag(ui, tag, tip, lines::MISSING, Some("Help it look"), true) {
                 self.quiz = Some(Default::default());
             }
@@ -873,6 +879,7 @@ impl BuddyUi {
                 _ if self.offers_a_slide() => Some("Go for a slide".to_owned()),
                 _ => None,
             };
+            tagged = true;
             if speech_tag(ui, tag, tip, &words, link.as_deref(), matches!(self.mood, Mood::Update(_))) {
                 nav = match self.mood {
                     Mood::Broke => Some(Nav::Go(Page::CheckPc)),
@@ -880,6 +887,10 @@ impl BuddyUi {
                     _ => Some(Nav::Go(Page::SnowRun)),
                 };
             }
+        }
+        // The sleeping igloo's Z's go where a speech tag would be.
+        if !awake && !tagged {
+            art::paint_snooze(ui.painter(), place);
         }
         nav
     }
@@ -1019,7 +1030,7 @@ impl BuddyUi {
         let pose = Pose { alpha: if asleep { 0.6 } else { 1.0 }, ..Pose::default() };
         // A little left of the middle: what it holds is on its right.
         // Centred when nothing is beside it.
-        let beside = matches!(self.mood, Mood::Update(_) | Mood::FriendIn | Mood::ServerAsleep | Mood::Broke);
+        let beside = asleep || matches!(self.mood, Mood::Update(_) | Mood::FriendIn | Mood::ServerAsleep | Mood::Broke);
         let foot = rect.center_bottom() - vec2(if beside { 8.0 } else { 0.0 }, 2.0);
         art::paint_buddy(painter, &dressed, foot, 44.0, pose);
         paint_prop(painter, self.mood, self.visitor.as_ref(), foot - vec2(0.0, 6.0), 44.0, 0.45, asleep);
@@ -1041,62 +1052,66 @@ impl BuddyUi {
             .width(300.0)
             .show(|ui| {
                 ui.set_width(300.0);
-                ui.add_space(space::S);
-                let dressed = of(settings.get());
-                let save = settings.get().buddy.clone();
-                let b = dressed.buddy;
-                // "Penguin · nosy · grown", not "grown penguin" after "Penguin".
-                let age = if dressed.stage < Stage::Grown { dressed.stage.name(b.species) } else { dressed.stage.label() };
-                ui.label(RichText::new(&save.name).font(text_strong(17.0)).color(kit::WARM_WHITE));
-                ui.label(
-                    RichText::new(format!("{} · {} · {}", b.species.label(), b.temper.label().to_lowercase(), age.to_lowercase()))
-                        .color(kit::MUTED),
-                );
-                ui.add_space(space::S);
-                ui.horizontal(|ui| {
-                    if kit::small_button(ui, &format!("Pet {}", save.name), true) {
-                        self.pet(settings, owner);
-                    }
-                    let quiet = save.memories.quiet;
-                    if kit::small_button(ui, if quiet { "You can talk" } else { "Shh" }, true) {
-                        self.hush(!quiet, settings, owner);
-                    }
-                });
-                ui.add_space(space::S);
+                // In a short window the menu scrolls, clear of the window buttons.
+                let room = ui.ctx().content_rect().height() - 72.0;
+                egui::ScrollArea::vertical().max_height(room).min_scrolled_height(room).show(ui, |ui| {
+                    ui.add_space(space::S);
+                    let dressed = of(settings.get());
+                    let save = settings.get().buddy.clone();
+                    let b = dressed.buddy;
+                    // "Penguin · nosy · grown", not "grown penguin" after "Penguin".
+                    let age = if dressed.stage < Stage::Grown { dressed.stage.name(b.species) } else { dressed.stage.label() };
+                    ui.label(RichText::new(&save.name).font(text_strong(17.0)).color(kit::WARM_WHITE));
+                    ui.label(
+                        RichText::new(format!("{} · {} · {}", b.species.label(), b.temper.label().to_lowercase(), age.to_lowercase()))
+                            .color(kit::MUTED),
+                    );
+                    ui.add_space(space::S);
+                    ui.horizontal(|ui| {
+                        if kit::small_button(ui, &format!("Pet {}", save.name), true) {
+                            self.pet(settings, owner);
+                        }
+                        let quiet = save.memories.quiet;
+                        if kit::small_button(ui, if quiet { "You can talk" } else { "Shh" }, true) {
+                            self.hush(!quiet, settings, owner);
+                        }
+                    });
+                    ui.add_space(space::S);
 
-                kit::mono_label(ui, "Name", 11.0, kit::accent(), 0.2);
-                // Low, so the hats stay in sight.
-                self.name_picker(ui, settings, 3);
-                ui.add_space(space::S);
+                    kit::mono_label(ui, "Name", 11.0, kit::accent(), 0.2);
+                    // Low, so the hats stay in sight.
+                    self.name_picker(ui, settings, 3);
+                    ui.add_space(space::S);
 
-                kit::mono_label(ui, "Hats", 11.0, kit::accent(), 0.2);
-                for hat in Hat::ALL {
-                    if hat_row(ui, hat, save.hats.contains(&hat), dressed.hat == Some(hat), dressed.stage) {
-                        games::swap_hat(settings, hat);
+                    kit::mono_label(ui, "Hats", 11.0, kit::accent(), 0.2);
+                    for hat in Hat::ALL {
+                        if hat_row(ui, hat, save.hats.contains(&hat), dressed.hat == Some(hat), dressed.stage) {
+                            games::swap_hat(settings, hat);
+                        }
                     }
-                }
-                ui.add_space(space::M);
-                games::shells(ui, igloo);
-                ui.add_space(space::XS);
-                ui.horizontal_wrapped(|ui| {
-                    let about = format!("All about {}", save.name);
-                    let pages = games::PLACES.iter().map(|(page, name, _)| (*page, *name)).chain([(Page::Buddy, about.as_str())]);
-                    for (page, name) in pages {
-                        if kit::small_button(ui, name, true) {
-                            nav = Some(Nav::Go(page));
+                    ui.add_space(space::M);
+                    games::shells(ui, igloo);
+                    ui.add_space(space::XS);
+                    ui.horizontal_wrapped(|ui| {
+                        let about = format!("All about {}", save.name);
+                        let pages = games::PLACES.iter().map(|(page, name, _)| (*page, *name)).chain([(Page::Buddy, about.as_str())]);
+                        for (page, name) in pages {
+                            if kit::small_button(ui, name, true) {
+                                nav = Some(Nav::Go(page));
+                                ui.close();
+                            }
+                        }
+                    });
+                    // Nothing to tell when the questions were skipped.
+                    if save.met.as_ref().is_some_and(|m| m.answers.is_some()) {
+                        ui.add_space(space::XS);
+                        if kit::small_button(ui, "How we met", true) {
+                            self.how_we_met = true;
                             ui.close();
                         }
                     }
+                    ui.add_space(space::S);
                 });
-                // Nothing to tell when the questions were skipped.
-                if save.met.as_ref().is_some_and(|m| m.answers.is_some()) {
-                    ui.add_space(space::XS);
-                    if kit::small_button(ui, "How we met", true) {
-                        self.how_we_met = true;
-                        ui.close();
-                    }
-                }
-                ui.add_space(space::S);
             });
         if shown.is_none() && !egui::Popup::is_any_open(&response.ctx) {
             self.rename = None;
@@ -1280,9 +1295,9 @@ fn found(ui: &mut egui::Ui, settings: &Settings, moves: bool) -> bool {
 
 /// The igloo on Home, in the 420 x 210 the board gives it from `at`. Returns
 /// its height.
-fn paint_igloo(painter: &egui::Painter, at: Pos2) -> f32 {
+fn paint_igloo(painter: &egui::Painter, at: Pos2, awake: bool) -> f32 {
     let height = 420.0 * 190.0 / 404.0;
-    art::paint_igloo(painter, Rect::from_min_size(at + vec2(0.0, (210.0 - height) / 2.0), vec2(420.0, height)));
+    art::paint_igloo(painter, Rect::from_min_size(at + vec2(0.0, (210.0 - height) / 2.0), vec2(420.0, height)), awake);
     height
 }
 
@@ -1290,7 +1305,9 @@ fn paint_igloo(painter: &egui::Painter, at: Pos2) -> f32 {
 pub fn empty_scene(ui: &mut egui::Ui) {
     ui.add_space(space::M);
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 250.0), Sense::hover());
-    paint_igloo(ui.painter(), pos2(row.center().x - 210.0, row.top() + 40.0));
+    let at = pos2(row.center().x - 210.0, row.top() + 40.0);
+    let height = paint_igloo(ui.painter(), at, false);
+    art::paint_snooze(ui.painter(), Rect::from_min_size(at + vec2(0.0, (210.0 - height) / 2.0), vec2(420.0, height)));
 }
 
 /// One moment of the buddy's little act on Home.
@@ -1397,6 +1414,9 @@ pub fn speech_tag(ui: &mut egui::Ui, area: Rect, tip: Pos2, words: &str, link: O
     clicked
 }
 
+/// Where a hat's row says how it is earned.
+const NOTE_AT: f32 = 136.0;
+
 /// A hat in the menu: worn, earned or how to earn it. True when clicked.
 fn hat_row(ui: &mut egui::Ui, hat: Hat, earned: bool, worn: bool, stage: Stage) -> bool {
     let wearable = earned && stage > Stage::Hatchling;
@@ -1419,7 +1439,10 @@ fn hat_row(ui: &mut egui::Ui, hat: Hat, earned: bool, worn: bool, stage: Stage) 
     painter.text(pos2(rect.left() + 42.0, rect.center().y), Align2::LEFT_CENTER, hat.label(), text_strong(14.0), name);
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, wearable, worn, format!("{}: {note}", hat.label())));
     let color = if worn { kit::MINT } else { kit::MUTED };
-    kit::paint::text_elided(painter, pos2(rect.left() + 112.0, rect.center().y), &note, text(13.0), color, rect.width() - 112.0);
+    // Past the longest name, on a second line where the row is narrow.
+    let room = rect.width() - NOTE_AT;
+    let note = painter.layout(note.clone(), text(13.0), color, room);
+    painter.galley(pos2(rect.left() + NOTE_AT, rect.center().y - note.size().y / 2.0), note, color);
     response.on_hover_text(hat.how()).clicked()
 }
 
