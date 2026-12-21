@@ -6,7 +6,7 @@
 //! what came of them is in `met`. What it says: `lines` when something is
 //! going on, else `talk` (when it speaks and what about) with the words in
 //! `smalltalk` and the running jokes in `jokes`. While music plays it dances:
-//! `jam`.
+//! `jam`. A friend's buddy over for a visit: `visit`.
 
 mod growth;
 mod hatch;
@@ -22,6 +22,7 @@ mod smalltalk;
 pub mod talk;
 pub mod tricks;
 mod unhinged;
+pub mod visit;
 
 use std::time::{Duration, Instant};
 
@@ -48,7 +49,7 @@ use super::{
 };
 use crate::{
     features::{Feature, GameServer},
-    games::{economy::Trick, save::IglooSave},
+    games::{economy::Trick, save::IglooSave, visits::Guest as Staying},
     services::{
         deeds::Deed,
         local_date, local_hour,
@@ -278,7 +279,8 @@ pub fn post(settings: &Settings, doing: Option<Doing>) -> CardPost {
     let keep = (card.is_some() && settings.account.is_some()).then(|| settings.buddy.keep());
     let appear_offline = card.is_some() && settings.appear_offline;
     let status = doing.filter(|_| card.is_some() && !appear_offline);
-    CardPost { card, keep, appear_offline, status, ..CardPost::default() }
+    let visitors = card.is_some().then_some(!settings.skip_visits);
+    CardPost { card, keep, appear_offline, status, visitors, ..CardPost::default() }
 }
 
 /// Why the buddy is awake while everything is up to date.
@@ -308,6 +310,8 @@ pub struct BuddyUi {
     chatting: bool,
     voice: talk::Voice,
     jam: jam::Jam,
+    /// The visit whose guest it has said something about.
+    welcomed: Option<String>,
     /// Friends who are here now and have a name.
     here: Vec<talk::Guest>,
     /// Can the player see the window, and since when can't they.
@@ -366,6 +370,7 @@ impl Default for BuddyUi {
             chatting: false,
             voice: Default::default(),
             jam: Default::default(),
+            welcomed: None,
             here: Vec::new(),
             open: false,
             closed: None,
@@ -505,6 +510,13 @@ impl BuddyUi {
     pub fn came_in(&mut self, friend: Option<&Friend>) {
         if self.visitor.as_ref() != friend {
             self.visitor = friend.cloned();
+        }
+    }
+
+    /// Buddies came over, or this one went out: the visiting achievements.
+    pub fn visited(&mut self, feats: &[Feat], settings: &mut SettingsStore, notes: &mut Notifications) {
+        if has_buddy(settings.get()) && feats.iter().any(|f| !settings.get().buddy.feats.contains(f)) {
+            growth::achieve(feats, settings, notes);
         }
     }
 
@@ -684,10 +696,21 @@ impl BuddyUi {
 
     /// Its small talk on Home right now, if any. `focused`: the player looks
     /// at Banada.
-    fn small_talk(&mut self, ctx: &egui::Context, focused: bool, settings: &mut SettingsStore, owner: &str) -> Option<String> {
+    fn small_talk(&mut self, ctx: &egui::Context, focused: bool, settings: &mut SettingsStore, owner: &str, guest: Option<&Staying>) -> Option<String> {
         let now = Instant::now();
         let mut words = self.voice.saying(now, self.chatting).map(str::to_owned);
         let may = focused && talk::calm(self.mood) && self.up != Some(Up::Missing) && self.playing.is_none() && settings.get().buddy_may_chat();
+        // Somebody came over: a word about them, once, after the hello.
+        let welcome = guest.filter(|g| may && !self.voice.greets() && self.welcomed.as_ref() != Some(&g.id));
+        if let (None, Some(guest)) = (&words, welcome) {
+            self.welcomed = Some(guest.id.clone());
+            let friend = talk::Guest { who: guest.who.clone(), pal: guest.card.name.clone(), days: 0 };
+            let here = std::mem::replace(&mut self.here, vec![friend]);
+            self.talk(settings, owner, |scene, m, dice| talk::pick(For::Visitor, scene, m, None, dice));
+            self.here = here;
+            self.voice.spoke(now, of(settings.get()).buddy.temper);
+            words = self.voice.saying(now, true).map(str::to_owned);
+        }
         if words.is_none() && may {
             if let Some(hello) = self.voice.speaks_up(now, of(settings.get()).buddy.temper) {
                 self.talk(settings, owner, |scene, m, dice| talk::speak(hello, scene, m, dice));
@@ -739,7 +762,8 @@ impl BuddyUi {
         let pick = self.voice.words_for(self.mood);
         #[cfg(debug_assertions)]
         let focused = focused || self.preview_talk;
-        let small_talk = self.small_talk(ui.ctx(), focused, settings, owner);
+        let guest = igloo.guests.first().filter(|_| !settings.get().skip_visits).cloned();
+        let small_talk = self.small_talk(ui.ctx(), focused, settings, owner, guest.as_ref());
         let mut act = Act::default();
         if moves && focused {
             act = self.act(time, &dressed, size);
@@ -777,6 +801,9 @@ impl BuddyUi {
         paint_prop(ui.painter(), self.mood, self.visitor.as_ref(), pos2(prop_x, ground), size, 1.0, asleep);
         if self.jams() {
             jam::paint_notes(ui.painter(), &dressed, pos2(home_x, ground), size, (moves && focused).then_some(time));
+        }
+        if let Some(guest) = &guest {
+            visit::paint(ui, guest, &dressed, self.mood, pos2(left, ground), moves, self.jams());
         }
 
         // The buddy is a button: its menu.
@@ -1601,25 +1628,25 @@ mod tests {
         assert_eq!(settings.get().buddy.memories.visits, 1);
 
         // Not at once, and not while the player looks elsewhere.
-        assert_eq!(pal.small_talk(&ctx, true, &mut settings, "Thomas"), None);
+        assert_eq!(pal.small_talk(&ctx, true, &mut settings, "Thomas", None), None);
         pal.voice.visit(Instant::now().checked_sub(Duration::from_secs(5)).unwrap());
-        assert_eq!(pal.small_talk(&ctx, false, &mut settings, "Thomas"), None);
+        assert_eq!(pal.small_talk(&ctx, false, &mut settings, "Thomas", None), None);
         assert!(pal.asleep());
-        let hello = pal.small_talk(&ctx, true, &mut settings, "Thomas");
+        let hello = pal.small_talk(&ctx, true, &mut settings, "Thomas", None);
         assert!(hello.is_some() && !pal.asleep());
-        assert_eq!(pal.small_talk(&ctx, true, &mut settings, "Thomas"), hello, "it stays to be read");
+        assert_eq!(pal.small_talk(&ctx, true, &mut settings, "Thomas", None), hello, "it stays to be read");
 
         pal.pet(&mut settings, "Thomas");
         assert_eq!(settings.get().buddy.memories.pets, 1);
-        assert_ne!(pal.small_talk(&ctx, true, &mut settings, "Thomas"), hello);
+        assert_ne!(pal.small_talk(&ctx, true, &mut settings, "Thomas", None), hello);
 
         // Quiet: not a word by itself, but it still answers a pat.
         let mut pal = BuddyUi::default();
         settings.update(|s| s.buddy.memories.quiet = true);
         pal.voice.visit(Instant::now().checked_sub(Duration::from_secs(5)).unwrap());
-        assert_eq!(pal.small_talk(&ctx, true, &mut settings, "Thomas"), None);
+        assert_eq!(pal.small_talk(&ctx, true, &mut settings, "Thomas", None), None);
         pal.pet(&mut settings, "Thomas");
-        assert!(pal.small_talk(&ctx, true, &mut settings, "Thomas").is_some());
+        assert!(pal.small_talk(&ctx, true, &mut settings, "Thomas", None).is_some());
     }
 
     #[test]

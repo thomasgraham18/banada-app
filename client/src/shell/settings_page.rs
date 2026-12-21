@@ -339,7 +339,7 @@ fn background_card(ui: &mut egui::Ui, cx: &mut Cx) {
     });
 }
 
-/// Appear Offline and Do Not Disturb.
+/// Appear Offline, Do Not Disturb and buddy visits.
 fn presence_card(ui: &mut egui::Ui, cx: &mut Cx) {
     kit::card(ui, |ui| {
         ui.label(RichText::new("You and your friends").font(text_strong(15.0)).color(kit::TEXT));
@@ -369,6 +369,20 @@ fn presence_card(ui: &mut egui::Ui, cx: &mut Cx) {
         let mut dnd = cx.settings.get().do_not_disturb;
         if ui.checkbox(&mut dnd, "Do Not Disturb").changed() {
             cx.settings.update(|s| s.do_not_disturb = dnd);
+        }
+        ui.add_space(space::S);
+        ui.label(
+            RichText::new(
+                "Friends can send their buddy over to yours, and now and then one wanders over by itself. It leaves a \
+                 few shells, a sardine or just footprints. Your buddy never leaves home. Off, nobody visits and yours \
+                 never wanders.",
+            )
+            .color(kit::TEXT_BODY),
+        );
+        ui.add_space(space::S);
+        let mut visits = !cx.settings.get().skip_visits;
+        if ui.checkbox(&mut visits, "Let buddies visit").changed() {
+            cx.settings.update(|s| s.skip_visits = !visits);
         }
     });
 }

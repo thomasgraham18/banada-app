@@ -1,13 +1,14 @@
 //! The friends' lineup on Home: everyone's buddy outside the igloo, the ones
 //! whose owners have Banada running lit up, with what their PC is busy with
 //! in a line under them. Pointing at one shows how far along
-//! it is. Also the Snow Run board, from the same cards.
+//! it is; clicking it offers to send the player's buddy over. Also the Snow
+//! Run board, from the same cards.
 
 use banada_core::buddy::{growth, Card, Doing, Feat, Friend, Stage, DAY_POINTS};
 use banada_ui::{self as kit, buddy::{self as art, Dressed}, space, sprite::Pose, text_strong};
 use eframe::egui::{self, pos2, vec2, Align2, Rect, RichText, Sense};
 
-use crate::shell::snow_run::metres;
+use crate::{services::friends::Sent, shell::snow_run::metres};
 
 /// A grown buddy's size, as on the board.
 const SIZE: f32 = 72.0;
@@ -27,20 +28,51 @@ pub fn owner(f: &Friend) -> &str {
     if f.owner.is_empty() { "A friend" } else { &f.owner }
 }
 
+/// What it takes to send the player's buddy to a friend.
+pub struct Outing<'a> {
+    /// The player's buddy.
+    pub name: &'a str,
+    /// Appear Offline: it stays home.
+    pub hidden: bool,
+    pub how: &'a dyn Fn(&str) -> Option<Sent>,
+}
+
+/// The button's words, whether it can be pressed, and the line under it.
+fn button(mine: &str, hidden: bool, how: Option<Sent>) -> (String, bool, Option<&'static str>) {
+    let send = format!("Send {mine} over");
+    if hidden {
+        return (send, false, Some("Not while you appear offline."));
+    }
+    match how {
+        None => (send, true, None),
+        Some(Sent::Sending) => ("On the way…".to_owned(), false, None),
+        Some(Sent::Ok) => ("Sent".to_owned(), false, Some("It will turn up at their door.")),
+        Some(Sent::Already) => (send, false, Some("Not again until tomorrow.")),
+        Some(Sent::No) => (send, false, Some("Not possible right now.")),
+        Some(Sent::Unsupported) => (send, false, Some("The server can't do visits yet.")),
+        Some(Sent::Failed) => (send, true, Some("The server didn't answer. Try again?")),
+    }
+}
+
 struct Place<'a> {
+    /// The friend's key; `None` for the player.
+    key: Option<&'a str>,
     owner: &'a str,
     card: &'a Card,
     here: bool,
     status: Option<Doing>,
 }
 
-/// Nothing at all until there is someone besides the player.
-pub fn show(ui: &mut egui::Ui, mine: Option<&Card>, others: &[Friend], moves: bool) {
+/// Nothing at all until there is someone besides the player. Returns the key
+/// of the friend the player sends their buddy to.
+pub fn show(ui: &mut egui::Ui, mine: Option<&Card>, others: &[Friend], moves: bool, outing: &Outing) -> Option<String> {
     if others.is_empty() {
-        return;
+        return None;
     }
-    let me = mine.map(|card| Place { owner: "You", card, here: true, status: None });
-    let places: Vec<Place> = me.into_iter().chain(others.iter().map(|f| Place { owner: owner(f), card: &f.card, here: f.here, status: f.status })).collect();
+    let me = mine.map(|card| Place { key: None, owner: "You", card, here: true, status: None });
+    let friends = others.iter().map(|f| Place { key: Some(&f.key), owner: owner(f), card: &f.card, here: f.here, status: f.status });
+    let places: Vec<Place> = me.into_iter().chain(friends).collect();
+    let mut send = None;
     kit::section_label(ui, &format!("{} inside", kit::plural(places.len(), "friend")));
     ui.add_space(space::S);
     let per_row = ((ui.available_width() / PLACE) as usize).max(1);
@@ -52,14 +84,15 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&Card>, others: &[Friend], moves: bo
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), TALL + words), Sense::hover());
         for (i, place) in row.iter().enumerate() {
             let left = rect.left() + i as f32 * PLACE;
-            one(ui, Rect::from_min_size(pos2(left, rect.top()), vec2(PLACE, rect.height())), place, moves);
+            send = one(ui, Rect::from_min_size(pos2(left, rect.top()), vec2(PLACE, rect.height())), place, moves, outing).or(send);
         }
         let y = rect.bottom() - 1.5;
         kit::paint::neon_line(ui.painter(), vec![pos2(rect.left(), y), pos2(rect.right(), y)], 3.0, kit::VIOLET);
     }
+    send
 }
 
-fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool) {
+fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, outing: &Outing) -> Option<String> {
     let dressed = Dressed::from_card(place.card);
     // The aura of somebody who isn't here keeps still.
     let time = super::aura_time(ui, &dressed, moves && place.here);
@@ -77,8 +110,27 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool) {
         painter.text(foot + vec2(0.0, 46.0), Align2::CENTER_CENTER, doing.label(), kit::text(12.0), kit::MUTED);
     }
 
-    let response = ui.interact(rect.shrink(4.0), ui.scope_id().with(("friend", rect.left() as i32, rect.top() as i32)), Sense::hover());
-    response.on_hover_ui(|ui| progress(ui, place, &dressed));
+    let sense = if place.key.is_some() { Sense::click() } else { Sense::hover() };
+    let response = ui.interact(rect.shrink(4.0), ui.scope_id().with(("friend", rect.left() as i32, rect.top() as i32)), sense);
+    let mut send = None;
+    if let Some(key) = place.key {
+        egui::Popup::from_toggle_button_response(&response).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+            ui.set_max_width(260.0);
+            ui.label(RichText::new(format!("{}'s {}", place.owner, place.card.name)).font(text_strong(15.0)).color(kit::WARM_WHITE));
+            ui.add_space(space::XS);
+            let (label, can, note) = button(outing.name, outing.hidden, (outing.how)(key));
+            if kit::small_button(ui, &label, can) {
+                send = Some(key.to_owned());
+            }
+            if let Some(note) = note {
+                ui.label(RichText::new(note).color(kit::MUTED));
+            }
+        });
+        response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_ui(|ui| progress(ui, place, &dressed));
+    } else {
+        response.on_hover_ui(|ui| progress(ui, place, &dressed));
+    }
+    send
 }
 
 /// How far along a buddy is.
@@ -160,10 +212,20 @@ mod tests {
     }
 
     #[test]
+    fn the_send_button_says_how_it_went() {
+        assert_eq!(button("Biscuit", false, None), ("Send Biscuit over".into(), true, None));
+        assert!(!button("Biscuit", true, None).1, "appearing offline keeps it home");
+        for how in [Sent::Sending, Sent::Ok, Sent::Already, Sent::No, Sent::Unsupported] {
+            assert!(!button("Biscuit", false, Some(how)).1, "{how:?}");
+        }
+        assert!(button("Biscuit", false, Some(Sent::Failed)).1);
+    }
+
+    #[test]
     fn progress_in_plain_words() {
         let f = friend("Sam", 1980);
         let d = Dressed::from_card(&f.card);
         let [young, grown] = [Stage::Fledgling, Stage::Grown].map(|s| s.name(d.buddy.species));
-        assert_eq!(facts(&f.card, &d), [&format!("{young} · day 31"), &format!("{grown} in 55 days or sooner"), "1 of 12 achievements", "Wearing its toque", "Best Snow Run: 1 980 m"]);
+        assert_eq!(facts(&f.card, &d), [&format!("{young} · day 31"), &format!("{grown} in 55 days or sooner"), "1 of 14 achievements", "Wearing its toque", "Best Snow Run: 1 980 m"]);
     }
 }

@@ -339,6 +339,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn do_not_disturb_stops_a_pop_up() {
+        // A visit's pop-up goes through here; with it on, nothing is shown.
+        let settings = crate::services::settings::Settings { do_not_disturb: true, ..Default::default() };
+        assert!(!pop_up(&settings, "Sam sent Pixel over", "Pixel left footprints in the snow.", &ShowRequest::default(), &egui::Context::default()));
+    }
+
+    #[test]
     fn a_show_request_is_taken_once() {
         let show = ShowRequest::default();
         assert!(!show.take());

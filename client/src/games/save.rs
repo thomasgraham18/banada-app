@@ -22,7 +22,11 @@ use banada_core::{buddy::Glow, seal::seal};
 use banada_ui::Item;
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 
-use super::{blackjack::Table, pulse::world::Run};
+use super::{
+    blackjack::Table,
+    pulse::world::Run,
+    visits::{Entry, Guest},
+};
 
 const FILE: &str = "igloo.json";
 
@@ -92,6 +96,18 @@ pub struct IglooSave {
     /// The owner's gifts already put in (`Gift::id`), newest last, so none
     /// counts twice (`gift::apply`).
     pub gifts: Vec<String>,
+    /// The visits already put in (`Visit::id`), newest last (`visits::apply`).
+    pub visits: Vec<String>,
+    /// Visitors by the igloo: the first stands there, the others wait.
+    #[serde(deserialize_with = "known")]
+    pub guests: Vec<Guest>,
+    /// Who came over, oldest first.
+    #[serde(deserialize_with = "known")]
+    pub guestbook: Vec<Entry>,
+    /// The friends whose buddies came, and the friends this one went to, by
+    /// lineup key: for the two visiting hats.
+    pub hosted: Vec<String>,
+    pub visited: Vec<String>,
     /// The file was changed outside Banada at some point.
     pub edited: bool,
 }

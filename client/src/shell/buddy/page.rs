@@ -4,7 +4,8 @@
 //! "One buddy, six moods" with the player's own buddy in them.
 
 use super::*;
-use banada_core::buddy::growth as all_points;
+use crate::games::visits::FRIENDS_FOR_A_HAT;
+use banada_core::{buddy::growth as all_points, visit::Left};
 use growth::{helps, progress, Help};
 use kit::sealed::{self, Signal};
 
@@ -44,7 +45,9 @@ impl BuddyUi {
                 ui.add_space(space::XL);
                 today(ui, &save);
                 ui.add_space(space::XXL);
-                achievements(ui, &save);
+                achievements(ui, &save, igloo);
+                ui.add_space(space::XXL);
+                guestbook(ui, &save.name, igloo);
                 ui.add_space(space::XXL);
                 self.moods(ui, &dressed);
                 ui.add_space(space::XXL);
@@ -462,7 +465,51 @@ fn help_row(ui: &mut egui::Ui, help: &Help) {
     kit::paint::text_elided(painter, pos2(rect.left() + 44.0, y), help.words, text(14.0), color, rect.width() - 60.0 - width);
 }
 
-fn achievements(ui: &mut egui::Ui, save: &crate::services::settings::BuddySave) {
+/// Who came over, newest first.
+fn guestbook(ui: &mut egui::Ui, name: &str, igloo: &IglooSave) {
+    kit::section_label(ui, "Guestbook");
+    ui.add_space(space::S);
+    if igloo.guestbook.is_empty() {
+        let words = format!("Nobody has been over yet. Click a friend's buddy on Home to send {name} to theirs.");
+        ui.label(RichText::new(words).color(kit::MUTED));
+        return;
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    kit::card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        for entry in igloo.guestbook.iter().rev() {
+            let left = Left { shells: entry.shells, sardines: entry.sardines }.words().unwrap_or_else(|| "footprints".to_owned());
+            let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
+            let (painter, y) = (ui.painter(), row.center().y);
+            let when = painter.layout_job(kit::spaced_job(&when(entry.made, now).to_uppercase(), kit::mono(11.0), kit::MUTED, 0.12));
+            let width = when.size().x;
+            painter.galley(pos2(row.right() - width, y - when.size().y / 2.0), when, kit::MUTED);
+            let how = if entry.wander { "wandered over" } else { "came over" };
+            let words = format!("{}'s {} {how} and left {left}", entry.who, entry.pal);
+            kit::paint::text_elided(painter, pos2(row.left(), y), &words, text(14.0), kit::TEXT, row.width() - width - 16.0);
+        }
+    });
+}
+
+/// "Today", "Yesterday" or how many days ago.
+fn when(made: u64, now: u64) -> String {
+    match now.saturating_sub(made) / 86_400 {
+        0 => "Today".to_owned(),
+        1 => "Yesterday".to_owned(),
+        n => format!("{n} days ago"),
+    }
+}
+
+fn achievements(ui: &mut egui::Ui, save: &crate::services::settings::BuddySave, igloo: &IglooSave) {
+    // The visiting ones are counted in the igloo.
+    let progress = |feat: Feat, save: &crate::services::settings::BuddySave| {
+        let of = FRIENDS_FOR_A_HAT as u32;
+        match feat {
+            Feat::OpenDoor => Some(((igloo.hosted.len() as u32).min(of), of)),
+            Feat::OutVisiting => Some(((igloo.visited.len() as u32).min(of), of)),
+            _ => progress(feat, save),
+        }
+    };
     kit::section_label(ui, &format!("Achievements · {} of {}", save.feats.len(), Feat::ALL.len()));
     ui.add_space(space::S);
     tiles(ui, Feat::ALL, 210.0, 92.0, |ui, rect, feat| {

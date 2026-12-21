@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use crate::{
     features::{self, Cx, Feature},
-    games::{economy::fished, gift},
+    games::{economy::fished, gift, visits},
     services::{
         account::{self, Account},
         deeds::{Deed, Tool},
@@ -78,6 +78,8 @@ pub enum Nav {
     Play(usize, String),
     /// "Yes, carry them inside": start the only update, or show them all.
     BringUpdates,
+    /// Send the player's buddy to the friend with this lineup key.
+    SendVisit(String),
 }
 
 pub struct App {
@@ -107,6 +109,10 @@ pub struct App {
     games: games::Games,
     /// Everyone else's buddies.
     friends: Friends,
+    /// How long the visiting buddy has been watched.
+    visitor_time: buddy::visit::Watch,
+    /// When Banada started (seconds since 1970).
+    started: u64,
     /// The site's doorbell: it rings when there is something new.
     doorbell: Doorbell,
     /// What the tray icon shows now: who, holding a parcel or not, and its words.
@@ -179,6 +185,8 @@ impl App {
             snow_run: Default::default(),
             games,
             friends: Default::default(),
+            visitor_time: Default::default(),
+            started: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()),
             doorbell: Default::default(),
             tray_shows: None,
             close_blocked: false,
@@ -398,6 +406,7 @@ impl App {
                 self.settings.update(|s| s.buddy.wear = None);
             }
         }
+        self.visits(ctx);
         match self.friends.mine() {
             Some(Mine::Known(me)) => self.settings.update(|s| account::know(s, *me)),
             Some(Mine::Waiting) => self.settings.update(|s| s.account.iter_mut().for_each(|a| a.approved = false)),
@@ -444,6 +453,38 @@ impl App {
                 "Couldn't save settings",
                 "Your settings will apply until you close the app, but weren't saved.",
             );
+        }
+    }
+
+    /// Buddy visits: put in those that came, count the visitor's time and
+    /// the visiting hats. With "Let buddies visit" off they are only taken.
+    fn visits(&mut self, ctx: &egui::Context) {
+        let came = self.friends.visits();
+        if !came.is_empty() && buddy::has_buddy(self.settings.get()) {
+            for visit in &came {
+                if self.settings.get().skip_visits {
+                    continue;
+                }
+                let friend = self.friends.others().iter().find(|f| f.key == visit.from);
+                let friend = friend.map(|f| (buddy::lineup::owner(f), &f.card));
+                let Some(entry) = self.games.igloo.update(|i| visits::apply(i, visit, friend)) else { continue };
+                // Made well before Banada started: it was closed then.
+                let (title, body) = visits::news(&entry, visit.made.saturating_add(120) < self.started);
+                if self.hidden {
+                    // Silent with Do Not Disturb (`pop_up` sees to that).
+                    background::pop_up(self.settings.get(), &title, &body, &self.show, ctx);
+                }
+                self.notes.push(Level::Success, title, body);
+            }
+            self.friends.got(came.into_iter().map(|v| v.id));
+        }
+        for key in self.friends.reached() {
+            self.games.igloo.update(|i| visits::went(i, &key));
+        }
+        self.buddy.visited(&visits::feats(self.games.igloo.get()), &mut self.settings, &mut self.notes);
+        let open = !self.hidden && !self.settings.get().skip_visits && !ctx.input(|i| i.viewport().minimized.unwrap_or(false));
+        if let Some(wait) = self.visitor_time.tick(std::time::Instant::now(), open, &mut self.games.igloo) {
+            ctx.request_repaint_after(wait);
         }
     }
 
@@ -837,7 +878,7 @@ impl eframe::App for App {
                     .frame(egui::Frame::new())
                     .show(ui, |ui| features[i].ui(ui, &mut cx));
             }
-            Page::Home => nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), friends.others(), account).or(nav),
+            Page::Home => nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), friends, account).or(nav),
             Page::Activity => activity::show(ui, &mut cx),
             Page::CheckPc => check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)),
             Page::Settings => settings_page::show(ui, &mut cx, updates, content, report, account),
@@ -927,6 +968,10 @@ impl eframe::App for App {
             Some(Nav::CheckContent) => {
                 let repaint = ctx.clone();
                 self.content.check_now(move || repaint.request_repaint());
+            }
+            Some(Nav::SendVisit(key)) => {
+                let ctx = ctx.clone();
+                self.friends.send_visit(&key, move || ctx.request_repaint());
             }
             Some(Nav::BringUpdates) | None => {}
         }

@@ -28,6 +28,8 @@ pub enum For {
     /// "Remember when".
     Memory,
     Pet,
+    /// A friend's buddy came over to visit.
+    Visitor,
     /// A slide in Snow Run ended.
     Slide,
     /// Music or a video plays, and it dances.
@@ -106,6 +108,21 @@ use Temper::*;
 use When::*;
 
 pub const TOPICS: &[Topic] = &[
+    // ------------------------------------------- A friend's buddy over ---
+    topic(Visitor, 10, &[Here(0)], &[
+        "Look, {pal} came over! Say hi.",
+        "{pal} is visiting from {who}'s. Be nice.",
+        "We have company. It's {pal}!",
+        "{who}'s {pal} dropped in. I tidied. Sort of.",
+        "{pal} wiped its feet. Mostly.",
+        "Guest! {pal} gets the good patch of snow.",
+    ]),
+    topic(Visitor, 8, &[Here(0), Is(Sleepy)], &["{pal} is here. We can nap in shifts."]),
+    topic(Visitor, 8, &[Here(0), Is(Nosy)], &["{pal}! What's new at {who}'s? Tell me everything."]),
+    topic(Visitor, 8, &[Here(0), Is(Brave)], &["{pal} is under my protection while it's here."]),
+    topic(Visitor, 8, &[Here(0), Is(Chatty)], &["{pal} is here! I have so much to tell it!"]),
+    topic(Visitor, 8, &[Here(0), Is(Gremlin)], &["{pal} is here. We have plans. Don't ask."]),
+
     // ------------------------------------------------------------ Hello ---
     topic(Hello, 6, &[], &["Oh good, it's you.", "There you are!", "Hi. I kept your spot warm.", "You're here! Best part of the day.", "Hey, you."]),
     topic(Hello, 8, &[Is(Sleepy)], &[
@@ -472,7 +489,9 @@ pub const TOPICS: &[Topic] = &[
     topic(News, 10, &[About("feat", "avalanche")], &["FIVE THOUSAND metres! I can't feel my belly! Worth it!"]),
     topic(News, 10, &[About("feat", "regular")], &["Seven days together! That makes you a regular. The usual?"]),
     topic(News, 10, &[About("feat", "furniture")], &["A hundred days! We're part of the furniture now. I'm the lamp."]),
-    topic(News, 10, &[About("feat", "wardrobe")], &["All four hats! I only have one head. This is a real problem."]),
+    topic(News, 10, &[About("feat", "wardrobe")], &["Four hats! I only have one head. This is a real problem."]),
+    topic(News, 10, &[About("feat", "open_door")], &["Five different friends came over! I got a chef hat. I don't cook."]),
+    topic(News, 10, &[About("feat", "out_visiting")], &["I've been to five friends' doors! Look, an explorer cap."]),
     topic(News, 10, &[About("stage", "Fledgling")], &["Look at me! I have a second colour! And I can wear hats!", "I grew! Look, my feet are further away!"]),
     topic(News, 10, &[About("stage", "Grown")], &["I'm all grown up. Don't worry, I'm still me.", "I'm Grown now! I hit my head on the door. Totally worth it."]),
     topic(News, 10, &[About("stage", "Elder")], &["I'm an Elder now. Thank you for every single one of those days."]),
