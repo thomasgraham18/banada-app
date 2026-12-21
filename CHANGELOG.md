@@ -7,6 +7,8 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-20
+
 ### Fixed
 - **Request help** checks that a request can get through, and that the PC is approved, before it
   downloads or starts anything. It tries again after a network hiccup, and says what is wrong instead
