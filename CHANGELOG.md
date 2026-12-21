@@ -7,6 +7,12 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Changed
+- **Igloo 21 says clearly when a round is over.** A banner in the middle of the table shows who won, what you
+  gained or lost and both totals, and stays until the next deal. The walrus turns its hidden card over and
+  draws slowly enough to follow, your purse shows the change, and "Deal again" is one click with the same bet.
+- Only two cards of the same rank can be split in Igloo 21 (two kings, not a king and a ten).
+
 ### Removed
 - The jagged bit of ice around a young buddy. It looked like a crown.
 

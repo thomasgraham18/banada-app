@@ -272,6 +272,8 @@ pub enum Walrus {
     Pleased,
     /// A blackjack across the table.
     Surprised,
+    /// It won, and winks: no hard feelings.
+    Winking,
     /// It thinks while it draws.
     Thinking,
 }
@@ -282,6 +284,7 @@ fn walrus(face: Walrus) -> Drawing {
     let (key, eyes) = match face {
         Walrus::Calm => ("walrus-calm", r##"<path d="M88 66 Q94 61 100 66 M140 66 Q146 61 152 66" fill="none"/><circle cx="94" cy="71" r="2.8" fill="#b49cff" stroke="none"/><circle cx="146" cy="71" r="2.8" fill="#b49cff" stroke="none"/>"##),
         Walrus::Pleased => ("walrus-pleased", r##"<path d="M86 73 Q94 64 102 73 M138 73 Q146 64 154 73" fill="none"/>"##),
+        Walrus::Winking => ("walrus-winking", r##"<path d="M86 71 Q94 78 102 71 M138 58 Q147 51 156 59" fill="none"/><circle cx="147" cy="70" r="3.4" fill="#b49cff" stroke="none"/>"##),
         Walrus::Surprised => ("walrus-surprised", r##"<path d="M84 57 Q93 49 102 56 M138 56 Q147 49 156 57" fill="none"/><circle cx="94" cy="70" r="5.5"/><circle cx="146" cy="70" r="5.5"/><circle cx="94" cy="70" r="2.3" fill="#b49cff" stroke="none"/><circle cx="146" cy="70" r="2.3" fill="#b49cff" stroke="none"/>"##),
         Walrus::Thinking => ("walrus-thinking", r##"<path d="M86 65 H101 M138 59 Q146 54 154 60" fill="none"/><circle cx="96" cy="71" r="2.8" fill="#b49cff" stroke="none"/><circle cx="148" cy="70" r="2.8" fill="#b49cff" stroke="none"/>"##),
     };
@@ -433,7 +436,7 @@ pub(crate) mod tests {
         all.extend(Item::ALL.iter().map(|i| picture(*i)));
         all.push(string_lights());
         all.extend([card_back(false), card_back(true)]);
-        all.extend([Walrus::Calm, Walrus::Pleased, Walrus::Surprised, Walrus::Thinking].map(walrus));
+        all.extend([Walrus::Calm, Walrus::Pleased, Walrus::Winking, Walrus::Surprised, Walrus::Thinking].map(walrus));
         all.extend((0..4).map(suit));
         all
     }
