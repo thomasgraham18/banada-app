@@ -19,6 +19,7 @@ use crate::{
         notify::{Level, Notifications},
         settings::{SettingsStore, StartPage},
         content::{self, ContentChecks},
+        discord::{self, Discord},
         tasks::{Ended, Tasks},
         updates::Updates,
     },
@@ -64,6 +65,8 @@ pub struct App {
     help: help_bar::HelpBar,
     /// The Check my PC page.
     pc_check: check_page::PcCheck,
+    /// What the player's Discord profile shows.
+    discord: Discord,
     /// The player tried to close the window while work was running.
     close_blocked: bool,
     /// "Close anyway" was pressed: tasks were asked to stop, and the window
@@ -121,6 +124,7 @@ impl App {
             report: Default::default(),
             help: Default::default(),
             pc_check: Default::default(),
+            discord: Default::default(),
             close_blocked: false,
             close_when_idle: false,
             tray: Tray::new(&cc.egui_ctx),
@@ -235,6 +239,7 @@ impl App {
             self.quitting = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
+        self.poll_discord();
         if self.settings.save_failed() {
             self.notes.push(
                 Level::Error,
@@ -242,6 +247,27 @@ impl App {
                 "Your settings will apply until you close the app, but weren't saved.",
             );
         }
+    }
+
+    /// Keep the Discord profile up to date, and say once that it shows Banada.
+    fn poll_discord(&mut self) {
+        let shown = !self.settings.get().hide_from_discord;
+        let playing = self.features.iter().find_map(|f| f.playing());
+        self.discord.show(discord_activity(shown, playing, !self.hidden, self.buddy_for_discord()));
+        if self.discord.has_shown() && !self.settings.get().discord_hint_shown {
+            self.notes.push(
+                Level::Info,
+                "Your Discord profile shows Banada",
+                "Friends can see when you're in Banada or playing one of its packs. You can turn that off in Settings.",
+            );
+            self.settings.update(|s| s.discord_hint_shown = true);
+        }
+    }
+
+    /// The buddy in the corner of the Discord picture: the web address of its
+    /// picture, and its words ("Biscuit the penguin"). None until buddies are in.
+    fn buddy_for_discord(&self) -> Option<(String, String)> {
+        None
     }
 
     fn nav_panel(&mut self, ui: &mut egui::Ui) -> Option<Nav> {
@@ -514,6 +540,29 @@ impl eframe::App for App {
     }
 }
 
+/// What the Discord profile says: the game being played, else that Banada is
+/// open. Nothing while Banada only waits in the tray.
+fn discord_activity(
+    shown: bool,
+    playing: Option<features::Playing>,
+    open: bool,
+    buddy: Option<(String, String)>,
+) -> Option<discord::Activity> {
+    if !shown {
+        return None;
+    }
+    match playing {
+        Some(game) => Some(discord::Activity {
+            details: format!("Playing {}", game.name),
+            state: game.detail,
+            since: Some(game.since),
+            buddy,
+        }),
+        None if open => Some(discord::Activity { details: "In the app".into(), state: String::new(), since: None, buddy }),
+        None => None,
+    }
+}
+
 /// One notification per pack per new version, remembered in settings so
 /// it isn't repeated on the next check or after a restart. With `toast`
 /// (Banada is in the tray), each also gets a Windows pop-up.
@@ -695,6 +744,18 @@ mod tests {
                 })
                 .collect()
         }
+    }
+
+    #[test]
+    fn discord_shows_the_game_first_and_nothing_from_the_tray() {
+        let game = || Some(features::Playing { name: "The Pack".into(), detail: "Minecraft 26.4".into(), since: 5 });
+        let says = |shown, playing, open| discord_activity(shown, playing, open, None).map(|a| (a.details, a.since));
+        assert_eq!(says(true, game(), true), Some(("Playing The Pack".into(), Some(5))));
+        // Playing with Banada in the tray still counts; just sitting there doesn't.
+        assert_eq!(says(true, game(), false), Some(("Playing The Pack".into(), Some(5))));
+        assert_eq!(says(true, None, true), Some(("In the app".into(), None)));
+        assert_eq!(says(true, None, false), None);
+        assert_eq!(says(false, game(), true), None);
     }
 
     #[test]

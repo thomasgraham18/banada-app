@@ -6,6 +6,7 @@ pub mod background;
 pub mod content;
 pub mod diagnostics;
 pub mod dirs;
+pub mod discord;
 pub mod help;
 pub mod log;
 pub mod notify;

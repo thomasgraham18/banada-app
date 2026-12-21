@@ -76,6 +76,17 @@ pub struct Playable {
     pub status: Option<(String, bool)>,
 }
 
+/// A game being played right now.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Playing {
+    /// The pack's name.
+    pub name: String,
+    /// e.g. "Minecraft 1.21.1".
+    pub detail: String,
+    /// Since when, in Unix seconds.
+    pub since: u64,
+}
+
 /// One step of the first-run guide on Home.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GuideStep {
@@ -161,6 +172,11 @@ pub trait Feature {
     /// Return true to open the feature's page (to show questions or progress).
     fn play(&mut self, _entry_id: &str, _cx: &mut Cx) -> bool {
         false
+    }
+    /// What the player is playing right now, if anything. Only looked for
+    /// while the player shows it on Discord.
+    fn playing(&self) -> Option<Playing> {
+        None
     }
     /// The first-run steps, while the player has nothing to play yet and
     /// this feature has something to offer. `None` once it doesn't apply.

@@ -7,6 +7,10 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- **Discord profile:** while Discord is open, a player's profile shows that they're in Banada, or which
+  Minecraft pack they're playing and for how long. Settings has a switch to turn it off.
+
 ### Fixed
 - **Check my PC** lists every drive built into the PC, not only the ones Banada and Prism use.
 
