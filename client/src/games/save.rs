@@ -22,7 +22,7 @@ use banada_core::{buddy::Glow, seal::seal};
 use banada_ui::Item;
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 
-use super::{blackjack::Table, pulse::world::Run};
+use super::{blackjack::Table, bricks::BrickSave, pulse::world::Run};
 use crate::services::{local_date, year};
 
 const FILE: &str = "igloo.json";
@@ -40,6 +40,19 @@ pub struct Today {
     pub sardines: u32,
     /// The Old Walrus's treat.
     pub walrus: bool,
+    /// Brick by Brick: the first haul or tap was paid.
+    pub brick_first: bool,
+    /// The day's order was paid.
+    pub brick_order: bool,
+    /// The fishing hut was asked for its sardine.
+    pub brick_hut: bool,
+    /// Seconds of away work paid.
+    pub away: u64,
+    /// Loads of the day's order delivered, and bricks towards the next.
+    pub loads: u32,
+    pub load_made: u64,
+    /// A visitor was waved at.
+    pub waved: bool,
 }
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
@@ -93,6 +106,10 @@ pub struct IglooSave {
     /// The owner's gifts already put in (`Gift::id`), newest last, so none
     /// counts twice (`gift::apply`).
     pub gifts: Vec<String>,
+    /// Brick by Brick.
+    pub bricks: BrickSave,
+    /// Sardines from the fishing hut in `week`.
+    pub hut_sardines: u32,
     /// The file was changed outside Banada at some point.
     pub edited: bool,
 }
@@ -327,6 +344,21 @@ mod tests {
         assert_eq!(Igloo::open(Some(dir.clone()), ID).get(), &IglooSave::default());
         let kept = fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).any(|e| e.file_name().to_string_lossy().contains("damaged"));
         assert!(kept);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_igloo_from_before_the_bricks_still_loads() {
+        let dir = folder("old");
+        let body = br#"{"shells": 7, "today": {"opened": true}, "nights": []}"#;
+        let mut bytes = seal("banada-igloo", ID, body).into_bytes();
+        bytes.push(b'\n');
+        bytes.extend_from_slice(body);
+        fs::write(dir.join(FILE), bytes).unwrap();
+        let igloo = Igloo::open(Some(dir.clone()), ID);
+        assert_eq!((igloo.get().shells, &igloo.get().bricks, igloo.get().edited), (7, &BrickSave::default(), false));
+        assert!(igloo.get().today.opened && !igloo.get().today.brick_first);
+        drop(igloo);
         fs::remove_dir_all(dir).unwrap();
     }
 

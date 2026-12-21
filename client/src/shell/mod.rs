@@ -66,6 +66,7 @@ pub enum Page {
     SnowRun,
     PolarPulse,
     Igloo21,
+    Bricks,
     Pantry,
     SnowMarket,
 }
@@ -203,12 +204,14 @@ impl App {
             screenshot: crate::services::screenshot::Screenshot::from_env(),
         };
         #[cfg(debug_assertions)]
+        let preview;
+        #[cfg(debug_assertions)]
         {
             account::preview_from_env(&mut app.settings);
             app.help.preview_from_env();
             app.buddy.preview_from_env(&mut app.settings);
             app.snow_run.preview_from_env();
-            app.games.preview_from_env(&mut app.settings);
+            preview = app.games.preview_from_env(&mut app.settings);
             app.friends.preview_from_env();
             // `small`: at the smallest size the window can have.
             if std::env::var("BANADA_BUDDY_PREVIEW").is_ok_and(|v| v.contains("small")) {
@@ -229,6 +232,11 @@ impl App {
             let last = app.settings.get().last_page.clone();
             app.page = app.page_from_id(&last).unwrap_or(Page::Home);
         }
+        // A debug word that asks for its page.
+        #[cfg(debug_assertions)]
+        {
+            app.page = preview.unwrap_or(app.page);
+        }
         app.open_group_of(app.page);
         app
     }
@@ -248,6 +256,7 @@ impl App {
             Page::SnowRun => "snow-run",
             Page::PolarPulse => "polar-pulse",
             Page::Igloo21 => "igloo-21",
+            Page::Bricks => "brick-by-brick",
             Page::Pantry => "pantry",
             Page::SnowMarket => "snow-market",
             Page::Feature(i) => self.features[i].id(),
@@ -264,6 +273,7 @@ impl App {
             "snow-run" => Some(Page::SnowRun),
             "polar-pulse" => Some(Page::PolarPulse),
             "igloo-21" => Some(Page::Igloo21),
+            "brick-by-brick" => Some(Page::Bricks),
             "pantry" => Some(Page::Pantry),
             "snow-market" => Some(Page::SnowMarket),
             _ => self.features.iter().position(|f| f.id() == id).map(Page::Feature),
@@ -458,7 +468,7 @@ impl App {
         }
         // Whoever is signed in by now, before the buddy counts today.
         self.record_year();
-        self.poll_buddy();
+        self.poll_buddy(ctx);
         let repaint = {
             let ctx = ctx.clone();
             move || ctx.request_repaint()
@@ -533,7 +543,7 @@ impl App {
     }
 
     /// The buddy's mood, days and hats, and its head in the tray.
-    fn poll_buddy(&mut self) {
+    fn poll_buddy(&mut self, ctx: &egui::Context) {
         // Not swapped in front of the player: a pick that comes late waits
         // until the first meeting is over.
         if !self.buddy.just_met(&self.settings) {
@@ -551,8 +561,12 @@ impl App {
             self.buddy.meet(self.friends.others(), &mut self.settings);
         }
         self.buddy.poll(&facts, &self.features, &mut self.settings, &mut self.notes, !self.hidden);
-        if !self.hidden && buddy::has_buddy(self.settings.get()) {
-            self.games.poll(self.settings.get(), &mut self.notes);
+        if self.hidden {
+            self.games.hidden();
+        } else if buddy::has_buddy(self.settings.get()) {
+            if let Some(again) = self.games.poll(self.settings.get(), self.friends.others(), &mut self.notes) {
+                ctx.request_repaint_after(again);
+            }
         }
         self.buddy.treats(self.games.happy, self.games.igloo.get().jar);
         let Some(tray) = &self.tray else { return };
@@ -827,7 +841,7 @@ fn nav_rows(entries: &[Entry], open: impl Fn(Group) -> bool, current: Page) -> V
 /// opens Polar Pulse) stays lit on every page of the games and shops.
 fn in_entry(current: Page, entry: Page) -> bool {
     match entry {
-        Page::PolarPulse => matches!(current, Page::PolarPulse | Page::Igloo21 | Page::SnowRun | Page::Pantry | Page::SnowMarket),
+        Page::PolarPulse => matches!(current, Page::PolarPulse | Page::Igloo21 | Page::SnowRun | Page::Bricks | Page::Pantry | Page::SnowMarket),
         _ => current == entry,
     }
 }
@@ -919,7 +933,7 @@ impl eframe::App for App {
             kit::window::resize_edges(ui);
             return;
         }
-        if matches!(self.page, Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Pantry | Page::SnowMarket) && !buddy::has_buddy(self.settings.get()) {
+        if matches!(self.page, Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Bricks | Page::Pantry | Page::SnowMarket) && !buddy::has_buddy(self.settings.get()) {
             self.go(Page::Home);
         }
 
@@ -1011,9 +1025,9 @@ impl eframe::App for App {
             Page::Settings => settings_page::show(ui, &mut cx, updates, content, report, account),
             Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others(), friends.taken_if_heard(), games.igloo.get()).or(nav),
             Page::SnowRun => nav = snow_run.show(ui, cx.settings, server_asleep, friends.others(), games.igloo.get().uses(kit::Item::RunTrail)).or(nav),
-            Page::PolarPulse | Page::Igloo21 | Page::Pantry | Page::SnowMarket => {
+            Page::PolarPulse | Page::Igloo21 | Page::Bricks | Page::Pantry | Page::SnowMarket => {
                 let moves = buddy.moves();
-                nav = games.show(page, ui, cx.settings, cx.notes, moves).or(nav);
+                nav = games.show(page, ui, cx.settings, friends.others(), cx.notes, moves).or(nav);
             }
         }
 

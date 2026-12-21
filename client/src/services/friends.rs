@@ -294,7 +294,8 @@ impl Friends {
         use banada_core::buddy::{Buddy, Card, Doing, Glow, Species, Temper};
         let words = std::env::var("BANADA_BUDDY_PREVIEW").unwrap_or_default();
         let has = |word: &str| words.split_whitespace().any(|w| w == word);
-        if !has("friends") && !has("friend") {
+        // Brick by Brick's pictures have friends in them.
+        if !["friends", "friend", "bricks", "bricks-away", "thaw", "globes"].into_iter().any(has) {
             return;
         }
         let friend = |owner: &str, name: &str, species, glow, accent, days, hat: Option<&str>, best, status: Option<Doing>| Friend {
