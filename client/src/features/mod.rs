@@ -8,6 +8,7 @@ pub mod downloads;
 pub mod minecraft;
 pub mod mods;
 pub mod send;
+pub mod winutil;
 
 use banada_core::catalog::Catalog;
 use banada_ui::Tone;
@@ -208,6 +209,7 @@ pub fn all(cx: &mut Cx) -> Vec<Box<dyn Feature>> {
         Box::new(minecraft::Minecraft::new(cx)),
         Box::new(downloads::Downloads::new(cx)),
         Box::new(send::SendFiles::new()),
+        Box::new(winutil::WinUtil::new()),
     ]
 }
 
