@@ -75,7 +75,7 @@ impl BuddyUi {
             done |= kit::small_button(ui, "Never mind", true);
         });
         if chosen {
-            settings.update(|s| s.buddy.name = new);
+            settings.update(|s| s.buddy.style(|b| b.name = new));
         }
         if done {
             self.rename = None;

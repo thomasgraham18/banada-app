@@ -216,6 +216,11 @@ pub struct Card {
 /// in seconds since 1970.
 const FIRST_DAY: u64 = 1_797_724_800;
 
+/// The most days a buddy can have been around at `now` (seconds since 1970).
+pub(crate) fn possible_days(now: u64) -> u32 {
+    u32::try_from(now.saturating_sub(FIRST_DAY) / 86_400 + 2).unwrap_or(u32::MAX)
+}
+
 impl Card {
     pub fn stage(&self) -> Stage {
         Stage::at(growth(self.days, self.extra))
@@ -225,8 +230,7 @@ impl Card {
     /// is older than buddies are, or grew faster than one can. An app can
     /// send anything; this keeps the others' igloo honest.
     pub fn honest(mut self, now: u64) -> Card {
-        let possible = now.saturating_sub(FIRST_DAY) / 86_400 + 2;
-        self.days = self.days.min(u32::try_from(possible).unwrap_or(u32::MAX));
+        self.days = self.days.min(possible_days(now));
         self.extra = self.extra.min(self.days.saturating_mul(EXTRA_A_DAY));
         self.feats = Feat::ALL
             .iter()
@@ -243,13 +247,16 @@ impl Card {
 pub struct CardPost {
     #[serde(default)]
     pub card: Option<Card>,
+    /// What this PC knows about the account's buddy, while signed in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep: Option<crate::account::Keep>,
 }
 
 /// One buddy in the lineup, as the site sends it to approved friends.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Friend {
-    /// `pick_key` of the install id: tells friends apart without giving the
-    /// id away.
+    /// `account::public_key`, or `pick_key` of the install id for one who
+    /// hasn't signed in: tells friends apart without giving the id away.
     pub key: String,
     /// The first name the owner gave this friend ("" if none).
     #[serde(default)]

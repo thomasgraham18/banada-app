@@ -224,7 +224,8 @@ fn refused(answer: &Result<u16, Error>, no_answer: &str) -> Over {
         Err(e) => format!("help: the site can't be reached: {e}"),
     });
     Over::Failed(match answer {
-        Ok(403) => "This PC isn't approved for help yet. Send a message with the button on Banada's Settings page, and try \
+        Ok(401) => "Sign in with Discord first, on Banada's Settings page.".into(),
+        Ok(403) => "You aren't approved for help yet. Send a message with the button on Banada's Settings page, and try \
                     again once you're told it's approved."
             .into(),
         Ok(404 | 405) => "The server doesn't know about help requests yet. Tell the person who runs it.".into(),
@@ -235,7 +236,10 @@ fn refused(answer: &Result<u16, Error>, no_answer: &str) -> Over {
 
 fn post_help(post: &HelpPost) -> Result<u16, Error> {
     let body = serde_json::to_value(post).unwrap_or_default();
-    super::server()?.post_status("/help", &body)
+    let (server, turn) = super::account::social_server()?;
+    let status = server.post_status("/help", &body)?;
+    super::account::heard(status, turn);
+    Ok(status)
 }
 
 /// The whole session, from the click to the end. `asked` is set once the

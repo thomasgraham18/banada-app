@@ -22,7 +22,10 @@ use std::{
     thread,
 };
 
-use banada_core::buddy::{Buddy, Feat};
+use banada_core::{
+    account::{Keep, Me},
+    buddy::{Buddy, Feat},
+};
 use banada_ui::{buddy::Hat, Theme};
 use serde::{Deserialize, Serialize};
 
@@ -51,6 +54,8 @@ pub struct BuddySave {
     /// Hats earned, in that order.
     pub hats: Vec<Hat>,
     pub wearing: Option<Hat>,
+    /// When the player last chose its name or hat (seconds since 1970).
+    pub styled: u64,
     /// The best Snow Run, in metres.
     pub best: u32,
     /// The day it moved in ("" for one from before this was kept).
@@ -78,6 +83,64 @@ pub struct BuddySave {
     /// The owner picked this one by hand (from the pack list).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pick: Option<Buddy>,
+}
+
+impl BuddySave {
+    /// The player changes its name or hat: the newest choice wins on all
+    /// their PCs.
+    pub fn style(&mut self, change: impl FnOnce(&mut BuddySave)) {
+        change(self);
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        self.styled = now.max(self.styled + 1);
+    }
+
+    /// The part that goes with the account.
+    pub fn keep(&self) -> Keep {
+        Keep {
+            name: self.name.clone(),
+            wearing: self.wearing.map(|h| h.word().to_owned()),
+            styled: self.styled,
+            since: self.since.clone(),
+            days: self.days,
+            last_day: self.last_day.clone(),
+            today: self.today.clone(),
+            today_extra: self.today_extra,
+            extra: self.extra,
+            hats: self.hats.iter().map(|h| h.word().to_owned()).collect(),
+            feats: self.feats.iter().map(|f| f.word().to_owned()).collect(),
+            tools: self.tools.clone(),
+            best: self.best,
+            brought: self.brought,
+            played: self.played,
+            fish: self.fish,
+            slides: self.slides,
+        }
+    }
+
+    /// The other way round. Hats and feats of a newer Banada stay out.
+    pub fn take(&mut self, keep: &Keep) {
+        let hat = |word: &String| Hat::ALL.into_iter().find(|h| h.word() == word);
+        if self.last_day != keep.last_day {
+            self.today_played = 0;
+        }
+        self.name = keep.name.clone();
+        self.wearing = keep.wearing.as_ref().and_then(hat);
+        self.styled = keep.styled;
+        self.since = keep.since.clone();
+        self.days = keep.days;
+        self.last_day = keep.last_day.clone();
+        self.today = keep.today.clone();
+        self.today_extra = keep.today_extra;
+        self.extra = keep.extra;
+        self.hats = keep.hats.iter().filter_map(hat).collect();
+        self.feats = keep.feats.iter().filter_map(|f| Feat::of(f)).collect();
+        self.tools = keep.tools.clone();
+        self.best = keep.best;
+        self.brought = keep.brought;
+        self.played = keep.played;
+        self.fish = keep.fish;
+        self.slides = keep.slides;
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
@@ -124,6 +187,16 @@ pub struct Settings {
     /// They were told once that it does, and where to turn it off.
     pub discord_hint_shown: bool,
     pub buddy: BuddySave,
+    /// Who is signed in with Discord (`services::account`; the token isn't
+    /// here). What the site last said about them, for when it is off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account: Option<Me>,
+    /// The account (`Me::key`) `buddy` belongs to. Empty: nobody's yet.
+    pub buddy_of: String,
+    /// They signed out, or the site wants a sign-in: no buddy without.
+    pub sign_in_needed: bool,
+    /// "Not now" at the door: don't stand in the way again.
+    pub door_later: bool,
     /// Fields from a newer version, kept as they are.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
@@ -197,6 +270,10 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         hide_from_discord: take(&mut fields, "hide_from_discord"),
         discord_hint_shown: take(&mut fields, "discord_hint_shown"),
         buddy: fields.remove("buddy").map(lenient_buddy).unwrap_or_default(),
+        account: take(&mut fields, "account"),
+        buddy_of: take(&mut fields, "buddy_of"),
+        sign_in_needed: take(&mut fields, "sign_in_needed"),
+        door_later: take(&mut fields, "door_later"),
         other: fields,
     }
 }
@@ -218,6 +295,7 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
         last_day: read(take("last_day")),
         hats: known(take("hats")),
         wearing: read(take("wearing")),
+        styled: read(take("styled")),
         best: read(take("best")),
         since: read(take("since")),
         extra: read(take("extra")),

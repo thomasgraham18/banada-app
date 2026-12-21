@@ -3,10 +3,11 @@
 use banada_ui::{self as kit, space, text_strong, Theme};
 use eframe::egui::{self, Margin, RichText};
 
-use super::page_frame;
+use super::{page_frame, sign_in};
 use crate::{
     features::Cx,
     services::{
+        account::Account,
         content::ContentChecks,
         settings::StartPage,
         updates::{self, Status, Updates},
@@ -107,8 +108,10 @@ fn usage_card(ui: &mut egui::Ui, cx: &mut Cx) {
                  code is made on this PC and says nothing about you. The person who runs the server uses it \
                  to let this PC get packs, so if they ask, send them the code below. Like any website, the \
                  site also notes the internet address each request comes from. If an install fails, Banada adds \
-                 what Check my PC finds, so they can help. Friends on the same server see your buddy, your first \
-                 name and whether Banada is open; turn off the switch below to stay out of that.",
+                 what Check my PC finds, so they can help. If you sign in with Discord, the site keeps your Discord \
+                 name, picture and number, which of your PCs are yours, and your buddy. Friends on the same server \
+                 see your buddy, your first name and whether Banada is open; turn off the switch below to stay out \
+                 of that.",
             )
             .color(kit::TEXT_BODY),
         );
@@ -129,10 +132,13 @@ fn usage_card(ui: &mut egui::Ui, cx: &mut Cx) {
     });
 }
 
-pub fn show(ui: &mut egui::Ui, cx: &mut Cx, updates: &mut Updates, content: &mut ContentChecks, report: &mut ReportForm) {
+pub fn show(ui: &mut egui::Ui, cx: &mut Cx, updates: &mut Updates, content: &mut ContentChecks, report: &mut ReportForm, account: &mut Account) {
     egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
         kit::page_scroll(ui, |ui| {
             kit::page_header(ui, "Settings", Some("How Banada starts, updates and where it keeps things."), |_| ());
+
+            sign_in::settings_card(ui, account, cx.settings);
+            ui.add_space(space::M);
 
             kit::card(ui, |ui| {
                 ui.label(RichText::new("When Banada opens").font(text_strong(15.0)).color(kit::TEXT));

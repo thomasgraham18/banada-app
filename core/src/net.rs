@@ -74,6 +74,24 @@ impl Server {
         Ok(self)
     }
 
+    /// The same, signed in: `token` (see `account`) goes with every request.
+    /// Only for what friends share, which is all on our own site, so it
+    /// follows no redirects: the token must never reach another one.
+    pub fn signed_in(mut self, id: &ClientId, token: &str) -> Result<Self> {
+        let mut headers = id.headers();
+        if let Ok(mut value) = reqwest::header::HeaderValue::from_str(&format!("Bearer {token}")) {
+            value.set_sensitive(true);
+            headers.insert(reqwest::header::AUTHORIZATION, value);
+        }
+        self.client = reqwest::blocking::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::none())
+            .default_headers(headers)
+            .build()
+            .map_err(|e| Error::Network { url: self.base_url.clone(), message: e.to_string() })?;
+        Ok(self)
+    }
+
     /// Only accept a pack list and manifests signed with `key` (see `signed`).
     pub fn verified(mut self, key: VerifyingKey) -> Self {
         self.key = Some(key);
@@ -224,6 +242,14 @@ impl Server {
     /// `post_status` with the answer's body (JSON of at most 256 KB). It isn't
     /// signed, so it may only ever be shown.
     pub fn post_for_answer(&self, path: &str, body: &serde_json::Value) -> Result<Vec<u8>> {
+        match self.post_answer(path, body)? {
+            (200..=299, bytes) => Ok(bytes),
+            (status, _) => Err(Error::Network { url: format!("{}{path}", self.base_url), message: format!("the site answered {status}") }),
+        }
+    }
+
+    /// The same with the status, for callers that tell refusals apart.
+    pub fn post_answer(&self, path: &str, body: &serde_json::Value) -> Result<(u16, Vec<u8>)> {
         const MAX: u64 = 256 * 1024;
         let url = format!("{}{path}", self.base_url);
         let net = |message: String| Error::Network { url: url.clone(), message };
@@ -235,15 +261,13 @@ impl Server {
             .body(serde_json::to_vec(body).unwrap_or_default())
             .send()
             .map_err(|e| net(with_causes(&e)))?;
-        if !response.status().is_success() {
-            return Err(net(format!("the site answered {}", response.status().as_u16())));
-        }
+        let status = response.status().as_u16();
         let mut bytes = Vec::new();
         response.take(MAX + 1).read_to_end(&mut bytes).map_err(|e| net(e.to_string()))?;
         if bytes.len() as u64 > MAX {
             return Err(net("the answer is too long".into()));
         }
-        Ok(bytes)
+        Ok((status, bytes))
     }
 
     pub fn fetch_catalog(&self) -> Result<Catalog> {

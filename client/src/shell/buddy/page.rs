@@ -488,7 +488,7 @@ fn hats(ui: &mut egui::Ui, d: &Dressed, settings: &mut SettingsStore) {
     for hat in Hat::ALL {
         if hat_row(ui, hat, save.hats.contains(&hat), d.hat == Some(hat), d.stage) {
             let on = save.wearing != Some(hat);
-            settings.update(|s| s.buddy.wearing = on.then_some(hat));
+            settings.update(|s| s.buddy.style(|b| b.wearing = on.then_some(hat)));
         }
     }
 }
