@@ -161,13 +161,14 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         field_label(ui, "Bot address");
         text_field_hint(ui, &mut d.form.url, true, "http://127.0.0.1:3000");
         ui.add_space(6.0);
-        field_label(ui, "Banada link token");
+        let label = field_label(ui, "Banada link token");
         ui.add(
             egui::TextEdit::singleline(&mut d.form.token)
                 .password(true)
                 .desired_width(f32::INFINITY)
                 .margin(egui::Margin::symmetric(14, 11)),
-        );
+        )
+        .labelled_by(label.id);
         ui.add_space(6.0);
         ui.checkbox(&mut d.form.announce, "Post pack updates when I publish");
         ui.checkbox(&mut d.form.hatches, "Tell about friends' buddies (new, grown up, achievements)");

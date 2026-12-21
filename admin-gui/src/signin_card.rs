@@ -62,13 +62,14 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             }
         });
         ui.add_space(6.0);
-        field_label(ui, "Client secret");
+        let label = field_label(ui, "Client secret");
         ui.add(
             egui::TextEdit::singleline(&mut s.form.client_secret)
                 .password(true)
                 .desired_width(f32::INFINITY)
                 .margin(egui::Margin::symmetric(14, 11)),
-        );
+        )
+        .labelled_by(label.id);
         ui.add_space(6.0);
         ui.checkbox(&mut s.form.required, "Friends have to sign in (off: PCs you approved before still count)");
         if s.form.required && !s.form.is_set_up() {

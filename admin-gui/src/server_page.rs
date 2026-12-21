@@ -219,7 +219,7 @@ pub fn draw_cards(app: &mut App, ui: &mut egui::Ui) {
 
     if let Some(site) = app.site.as_mut() {
         kit::card(ui, |ui| {
-            ui.label(RichText::new("Message to friends").font(bold(16.0)).color(TEXT));
+            let title = ui.label(RichText::new("Message to friends").font(bold(16.0)).color(TEXT));
             ui.label(
                 RichText::new("Shown on everyone's Home, e.g. \"Server restarts Friday 8pm\". Leave empty for none.")
                     .color(MUTED),
@@ -232,7 +232,8 @@ pub fn draw_cards(app: &mut App, ui: &mut egui::Ui) {
                     .desired_rows(2)
                     .desired_width(f32::INFINITY)
                     .margin(egui::Margin::symmetric(14, 11)),
-            );
+            )
+            .labelled_by(title.id);
             site.form.message = Some(message);
             ui.add_space(8.0);
             field_label(ui, "Your first name (the app says \"Tell Thomas\" and \"Send to Thomas\")");
