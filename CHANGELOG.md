@@ -7,6 +7,8 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-21
+
 ### Added
 - **Check my PC** is a real health check: waiting Windows updates and restarts, blue screens, sudden
   shutdowns and graphics driver crashes in the last 30 days, hardware errors, drives that are failing
