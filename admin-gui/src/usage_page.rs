@@ -6,8 +6,13 @@ use banada_admin::{
     access::Access,
     usage::{self, Friend},
 };
-use banada_ui as kit;
-use eframe::egui::{self, Align, Layout, Margin, RichText};
+use banada_core::buddy::{pick_key, Buddy, Glow, Picks, Species, Temper};
+use banada_ui::{
+    self as kit,
+    buddy::{paint_buddy, Dressed},
+    sprite::Pose,
+};
+use eframe::egui::{self, vec2, Align, Layout, Margin, RichText, Sense};
 
 use crate::{
     app::{chrome, App, Screen},
@@ -28,6 +33,13 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         app.usage = Some(friends);
         app.access = access;
     }
+    if app.site.is_none() {
+        app.site = Some(crate::server_page::SiteUi::load(app));
+    }
+    let picks = app.site.as_ref().map(|s| s.saved.buddies.clone()).unwrap_or_default();
+    // (install id, the buddy or its own again) once a pick is confirmed.
+    let mut pick: Option<(String, Option<Buddy>)> = None;
+    let can_send = app.busy.is_none();
     let mut refresh = false;
     // "Clear log" pressed, and the confirmation's answer.
     let mut ask_clear = false;
@@ -37,6 +49,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let mut rename: Option<(String, String)> = None;
     let friends: &[Friend] = app.usage.as_deref().unwrap_or(&[]);
     let names = &mut app.usage_names;
+    let picking = &mut app.buddy_pick;
     let mut copy_id: Option<String> = None;
     // Access control changes, applied after drawing.
     let mut turn_on: Option<bool> = None;
@@ -103,7 +116,14 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                 }
                 for f in friends {
                     let focused = focus.is_some() && f.id == focus;
-                    if let Some(r) = friend_card(ui, f, names, focused, &mut copy_id, access, &mut approve) {
+                    let buddy = |ui: &mut egui::Ui| {
+                        if let Some(id) = &f.id {
+                            if let Some(chosen) = buddy_row(ui, id, &picks, picking, can_send) {
+                                pick = Some((id.clone(), chosen));
+                            }
+                        }
+                    };
+                    if let Some(r) = friend_card(ui, f, names, focused, &mut copy_id, access, &mut approve, buddy) {
                         rename = Some(r);
                     }
                     ui.add_space(12.0);
@@ -171,6 +191,10 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                 Err(e) => app.status = Some((format!("Couldn't save who may get packs: {e}"), true)),
             }
         }
+    }
+    if let Some((id, chosen)) = pick {
+        app.buddy_pick = None;
+        crate::server_page::pick_buddy(app, &id, chosen);
     }
     if let Some(id) = copy_id {
         ui.ctx().copy_text(id);
@@ -249,6 +273,82 @@ fn access_card(
 
 /// A friend's profile: who (name, the full install id), what they did (visit
 /// by visit), and, folded away, the addresses they came from.
+/// A friend's buddy, and the form to pick one by hand. `Some` once a choice
+/// is sent: the buddy, or `None` for the one their id gives them.
+fn buddy_row(
+    ui: &mut egui::Ui,
+    id: &str,
+    picks: &Picks,
+    picking: &mut Option<(String, Buddy)>,
+    can_send: bool,
+) -> Option<Option<Buddy>> {
+    let picked = picks.get(&pick_key(id)).copied();
+    let now = picked.unwrap_or_else(|| Buddy::of(id));
+    let mut chosen = None;
+    let open = picking.as_ref().is_some_and(|(who, _)| who == id);
+    let shown = picking.as_ref().filter(|_| open).map_or(now, |(_, b)| *b);
+    ui.add_space(8.0);
+    let ((), toggle) = kit::split_row(
+        ui,
+        |ui| {
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(vec2(52.0, 52.0), Sense::hover());
+                paint_buddy(ui.painter(), &Dressed::plain(shown), rect.center_bottom() - vec2(0.0, 2.0), 44.0, Pose::default(), 0.0);
+                ui.add_space(8.0);
+                ui.vertical(|ui| {
+                    ui.add_space(6.0);
+                    let aurora = if shown.aurora { " · aurora" } else { "" };
+                    ui.label(
+                        RichText::new(format!(
+                            "{} · {} and {} · {}{aurora}",
+                            shown.species.label(),
+                            shown.glow.word(),
+                            shown.accent.word(),
+                            shown.temper.word()
+                        ))
+                        .color(TEXT),
+                    );
+                    ui.label(RichText::new(if picked.is_some() { "Buddy, picked by you" } else { "Buddy, from their ID" }).color(MUTED));
+                });
+            });
+        },
+        |ui| kit::small_button(ui, if open { "Cancel" } else { "Pick a buddy" }, true),
+    );
+    if toggle {
+        *picking = (!open).then(|| (id.to_owned(), now));
+        return None;
+    }
+    let (_, b) = picking.as_mut().filter(|_| open)?;
+    ui.add_space(6.0);
+    ui.horizontal_wrapped(|ui| {
+        choice(ui, (id, "species"), &mut b.species, Species::ALL, Species::label);
+        choice(ui, (id, "glow"), &mut b.glow, Glow::ALL, |g| g.label());
+        choice(ui, (id, "accent"), &mut b.accent, Glow::ALL, |g| g.label());
+        choice(ui, (id, "temper"), &mut b.temper, Temper::ALL, Temper::label);
+        ui.checkbox(&mut b.aurora, "Aurora");
+    });
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        if outline_button(ui, "Send this buddy", can_send && *b != now) {
+            chosen = Some(Some(*b));
+        }
+        if picked.is_some() && outline_button(ui, "Back to their own", can_send) {
+            chosen = Some(None);
+        }
+        ui.label(RichText::new("Goes out with the pack list. Its name, days and hats stay.").color(MUTED));
+    });
+    chosen
+}
+
+fn choice<T: Copy + PartialEq>(ui: &mut egui::Ui, salt: (&str, &str), value: &mut T, all: &[T], label: impl Fn(T) -> &'static str) {
+    egui::ComboBox::from_id_salt(salt).width(130.0).selected_text(label(*value)).show_ui(ui, |ui| {
+        for option in all {
+            ui.selectable_value(value, *option, label(*option));
+        }
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
 fn friend_card(
     ui: &mut egui::Ui,
     f: &Friend,
@@ -257,6 +357,7 @@ fn friend_card(
     copy: &mut Option<String>,
     access: &Access,
     approve: &mut Option<(String, bool)>,
+    buddy: impl FnOnce(&mut egui::Ui),
 ) -> Option<(String, String)> {
     let mut rename = None;
     let now = usage::now_secs();
@@ -299,6 +400,8 @@ fn friend_card(
             ))
             .color(DESC),
         );
+
+        buddy(ui);
 
         // What the app said happened: the real answer to "did it install?".
         if !f.outcomes.is_empty() {
@@ -366,7 +469,8 @@ fn friend_card(
         if let Some(id) = &f.id {
             ui.add_space(8.0);
             // Button first (right to left) so the field takes the rest of the row.
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            // Its height is given, or the row takes all that is left of a tall window.
+            ui.allocate_ui_with_layout(vec2(ui.available_width(), 40.0), Layout::right_to_left(Align::Center), |ui| {
                 let text = names.entry(id.clone()).or_insert_with(|| f.name.clone().unwrap_or_default());
                 let approved = access.is_approved(id);
                 if outline_button(ui, if approved { "Remove approval" } else { "Approve" }, true) {
@@ -402,4 +506,63 @@ fn visit_line(v: &usage::Visit, now: u64) -> String {
         parts.push(usage::human_bytes(v.bytes));
     }
     parts.join(" · ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Draw the row and click the text `label` in it (as a real click does).
+    fn click(ctx: &egui::Context, label: &str, mut draw: impl FnMut(&mut egui::Ui) -> Option<Option<Buddy>>) -> Option<Option<Buddy>> {
+        let mut chosen = None;
+        let mut frame = |events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(Default::default(), vec2(900.0, 700.0))),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| chosen = draw(ui).or(chosen));
+            out.textures_delta.clear();
+            out.shapes
+        };
+        frame(vec![]);
+        // Buttons are drawn in capitals.
+        let at = frame(vec![])
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text().eq_ignore_ascii_case(label) => Some(t.visual_bounding_rect().center()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no {label:?} on screen"));
+        let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        frame(vec![egui::Event::PointerMoved(at)]);
+        frame(vec![button(true)]);
+        frame(vec![button(false)]);
+        frame(vec![]);
+        chosen
+    }
+
+    #[test]
+    fn a_buddy_is_picked_and_taken_back() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let id = "0123456789abcdef0123456789abcdef";
+        let own = Buddy::of(id);
+        let (mut picks, mut picking) = (Picks::new(), None);
+
+        assert_eq!(click(&ctx, "Pick a buddy", |ui| buddy_row(ui, id, &picks, &mut picking, true)), None);
+        assert_eq!(picking, Some((id.to_owned(), own)), "it starts from the one they have");
+        // Nothing changed yet: nothing to send.
+        assert_eq!(click(&ctx, "Send this buddy", |ui| buddy_row(ui, id, &picks, &mut picking, true)), None);
+        assert_eq!(click(&ctx, "Aurora", |ui| buddy_row(ui, id, &picks, &mut picking, true)), None);
+        let sent = click(&ctx, "Send this buddy", |ui| buddy_row(ui, id, &picks, &mut picking, true));
+        let wanted = Buddy { aurora: !own.aurora, ..own };
+        assert_eq!(sent, Some(Some(wanted)));
+
+        picks.insert(pick_key(id), wanted);
+        picking = Some((id.to_owned(), wanted));
+        assert_eq!(click(&ctx, "Back to their own", |ui| buddy_row(ui, id, &picks, &mut picking, true)), Some(None));
+        assert_eq!(click(&ctx, "Cancel", |ui| buddy_row(ui, id, &picks, &mut picking, true)), None);
+        assert_eq!(picking, None);
+    }
 }

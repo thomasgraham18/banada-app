@@ -108,6 +108,8 @@ pub struct App {
     pub confirm_clear: bool,
     /// Names being typed on the usage page, by install id.
     pub usage_names: std::collections::BTreeMap<String, String>,
+    /// The buddy being picked for a friend, on the Usage page: (install id, buddy).
+    pub buddy_pick: Option<(String, banada_core::buddy::Buddy)>,
     /// The install id to open on the Usage page (picked on Health).
     pub usage_focus: Option<String>,
     /// "Banada Admin X is ready" (see `self_update`).
@@ -164,6 +166,7 @@ impl App {
             server_stats: Arc::default(),
             usage: None,
             usage_names: Default::default(),
+            buddy_pick: None,
             usage_focus: None,
             self_update: Default::default(),
             help: Default::default(),

@@ -131,6 +131,22 @@ pub fn local_hour() -> u16 {
     local_time().wHour
 }
 
+/// Today's local date, "YYYY-MM-DD".
+pub fn local_date() -> String {
+    let t = local_time();
+    format!("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay)
+}
+
+/// Does the player want things to move? Windows' "Animation effects" switch
+/// (Settings, Accessibility, Visual effects).
+pub fn animations_on() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION};
+    let mut on: windows_sys::core::BOOL = 1;
+    // SAFETY: this query writes one BOOL into the variable we hand it.
+    let asked = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut on).cast(), 0) };
+    asked == 0 || on != 0
+}
+
 /// Local date and time as "YYYY-MM-DD HH:MM:SS" (for the log).
 pub fn local_timestamp() -> String {
     let t = local_time();
