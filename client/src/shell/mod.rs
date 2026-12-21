@@ -18,11 +18,12 @@ use eframe::egui::{self, Margin, RichText};
 use std::sync::Arc;
 
 use crate::{
-    features::{self, Cx, Feature},
+    features::{self, Cx, Feature, Group},
     games::{economy::fished, gift},
     services::{
         account::{self, Account},
         deeds::{Deed, Tool},
+        year::{self, Event},
         background::{self, ShowRequest, Tray, TrayAsk},
         notify::{Level, Notifications},
         settings::{SettingsStore, StartPage},
@@ -40,6 +41,10 @@ use crate::{
 const NAV_BOTTOM: f32 = 160.0;
 /// The same with the buddy on top of them.
 const NAV_BOTTOM_BUDDY: f32 = 250.0;
+/// The lowest a line of the sidebar gets.
+const NAV_ENTRY_MIN: f32 = 28.0;
+/// How much lower an entry inside a section is than the lines around it.
+const NAV_SUB_LESS: f32 = 8.0;
 /// Size of the logo on top of it.
 const NAV_LOGO: f32 = 48.0;
 /// Seconds it takes to fold or unfold.
@@ -107,6 +112,10 @@ pub struct App {
     games: games::Games,
     /// Everyone else's buddies.
     friends: Friends,
+    /// The count of each year, on this PC only (`services::year`).
+    year: year::Recorder,
+    /// This help session is counted already.
+    help_counted: bool,
     /// The site's doorbell: it rings when there is something new.
     doorbell: Doorbell,
     /// What the tray icon shows now: who, holding a parcel or not, and its words.
@@ -147,6 +156,7 @@ impl App {
             );
         }
         crate::services::apply_usage_setting(&mut settings);
+        let year = year::Recorder::new(data_dir.clone());
         // After that: the install id is what its file is sealed with.
         let games = games::Games::new(data_dir, &mut settings);
         let account = Account::open(&mut settings);
@@ -179,6 +189,8 @@ impl App {
             snow_run: Default::default(),
             games,
             friends: Default::default(),
+            year,
+            help_counted: false,
             doorbell: Default::default(),
             tray_shows: None,
             close_blocked: false,
@@ -217,6 +229,7 @@ impl App {
             let last = app.settings.get().last_page.clone();
             app.page = app.page_from_id(&last).unwrap_or(Page::Home);
         }
+        app.open_group_of(app.page);
         app
     }
 
@@ -277,6 +290,7 @@ impl App {
             self.buddy.seen();
         }
         self.page = page;
+        self.open_group_of(page);
         let id = self.page_id(page).to_owned();
         self.settings.update(|s| s.last_page = id);
     }
@@ -305,6 +319,9 @@ impl App {
     /// Every frame: let features pick up background results, and turn ended
     /// tasks into notifications.
     fn poll(&mut self, ctx: &egui::Context) {
+        // First: what the pages queued, and in January the First Winter
+        // before today counts for the buddy.
+        self.record_year();
         self.listen(ctx);
         let App {
             features,
@@ -347,9 +364,14 @@ impl App {
             self.buddy.task_ended(level == Level::Error);
             if let (Level::Success, Some(deed)) = (level, &task.deed) {
                 self.buddy.did(deed, &mut self.settings, &mut self.notes);
+                if let Some(event) = year_event(deed, task.doing) {
+                    self.settings.note(event);
+                }
             }
             self.notes.push(level, task.name, body);
         }
+        // Before someone else may sign in.
+        self.record_year();
         if self.account.poll(&mut self.settings) {
             self.friends.forget();
         }
@@ -410,9 +432,19 @@ impl App {
         let used = [(self.pc_check.just_checked(), Tool::CheckPc), (self.help.connected(), Tool::Help)];
         for (_, tool) in used.into_iter().filter(|(now, _)| *now) {
             self.buddy.did(&Deed::Tool(tool), &mut self.settings, &mut self.notes);
+            // A dropped connection within one request is still one.
+            if tool == Tool::CheckPc {
+                self.settings.note(Event::CheckPc);
+            } else if !std::mem::replace(&mut self.help_counted, true) {
+                self.settings.note(Event::Help);
+            }
+        }
+        if !self.help.help.active() {
+            self.help_counted = false;
         }
         if let Some((metres, fish)) = self.snow_run.just_slid() {
             self.buddy.slid(metres, &mut self.settings, &mut self.notes);
+            self.settings.note(Event::Slide { metres, fish });
             self.snow_run.brought(self.games.igloo.update(|i| fished(i, fish)));
         }
         let settings = self.settings.get();
@@ -424,6 +456,8 @@ impl App {
         if let Some(wait) = self.buddy.hear(self.media.playing()) {
             ctx.request_repaint_after(wait);
         }
+        // Whoever is signed in by now, before the buddy counts today.
+        self.record_year();
         self.poll_buddy();
         let repaint = {
             let ctx = ctx.clone();
@@ -441,6 +475,7 @@ impl App {
             self.quitting = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
+        self.record_year();
         self.poll_discord();
         if self.settings.save_failed() {
             self.notes.push(
@@ -448,6 +483,23 @@ impl App {
                 "Couldn't save settings",
                 "Your settings will apply until you close the app, but weren't saved.",
             );
+        }
+    }
+
+    /// Hand what happened to the year's count. Without a buddy to show
+    /// (none yet, or signed out) nothing is counted.
+    fn record_year(&mut self) {
+        let settings = self.settings.get();
+        self.year.set_who(&year::who(settings));
+        let counts = buddy::has_buddy(settings);
+        let mut notes = self.settings.take_notes();
+        notes.extend(self.games.igloo.take_notes());
+        if let Some(list) = self.friends.lineup() {
+            self.year.lineup(list.iter().map(String::as_str));
+        }
+        if counts {
+            self.year.record(&notes);
+            self.year.snapshot(&crate::services::local_date(), &self.settings.get().buddy, self.games.igloo.get());
         }
     }
 
@@ -493,8 +545,9 @@ impl App {
         let visitor = self.friends.just_came().filter(|_| self.settings.get().may_disturb());
         let facts = buddy::facts(&self.features, &self.tasks, self.content.offline(), visitor.is_some());
         self.buddy.came_in(visitor);
-        // Time together only counts while the player is looking.
-        if !self.hidden {
+        // Time together only counts while the player is looking, and not before
+        // there is a buddy: the year wouldn't count that day's friends then.
+        if !self.hidden && buddy::has_buddy(self.settings.get()) {
             self.buddy.meet(self.friends.others(), &mut self.settings);
         }
         self.buddy.poll(&facts, &self.features, &mut self.settings, &mut self.notes, !self.hidden);
@@ -505,7 +558,7 @@ impl App {
         let Some(tray) = &self.tray else { return };
         if !buddy::has_buddy(self.settings.get()) {
             if self.tray_shows.take().is_some() {
-                let logo = kit::window_icon();
+                let logo = kit::tray_icon();
                 tray.set_picture(logo.rgba, logo.width);
                 tray.set_words("Banada");
             }
@@ -576,22 +629,51 @@ impl App {
         self.settings.update(|s| s.sidebar_folded = !s.sidebar_folded);
     }
 
-    /// The navigation from top to bottom: icon, name, page, and whether
-    /// there is something new to see.
-    fn nav_entries(&self) -> Vec<(kit::Icon, String, Page, bool)> {
+    /// The navigation from top to bottom, each section's entries together.
+    fn nav_entries(&self) -> Vec<Entry> {
+        let entry = |icon, label: &str, page, dot, group| Entry { icon, label: label.to_owned(), page, dot, group };
         // Something new to look at in Activity (not while looking at it).
         let unread = self.notes.unread() > 0 && self.page != Page::Activity;
         let activity_dot = unread || self.tasks.any_running();
         let update_dot = self.updates.available().is_some();
-        let mut entries = vec![(kit::Icon::Home, "Home".to_owned(), Page::Home, false)];
-        entries.extend(self.features.iter().enumerate().map(|(i, f)| (f.icon(), f.title().to_owned(), Page::Feature(i), false)));
+        let mut grouped: Vec<Entry> = self
+            .features
+            .iter()
+            .enumerate()
+            .map(|(i, f)| entry(f.icon(), f.title(), Page::Feature(i), false, f.group()))
+            .collect();
         if buddy::has_buddy(self.settings.get()) {
-            entries.push((kit::Icon::Games, "Mini-games".to_owned(), Page::PolarPulse, false));
+            grouped.push(entry(kit::Icon::Games, "Mini-games", Page::PolarPulse, false, Some(Group::Play)));
         }
-        entries.push((kit::Icon::Pulse, "Activity".to_owned(), Page::Activity, activity_dot));
-        entries.push((kit::Icon::Monitor, "Check my PC".to_owned(), Page::CheckPc, false));
-        entries.push((kit::Icon::Sliders, "Settings".to_owned(), Page::Settings, update_dot));
+        grouped.push(entry(kit::Icon::Monitor, "Check my PC", Page::CheckPc, false, Some(Group::Tools)));
+        // A stable sort: within a section the order above stays. A feature
+        // without a section comes first, under Home.
+        grouped.sort_by_key(|e| e.group);
+
+        let mut entries = vec![entry(kit::Icon::Home, "Home", Page::Home, false, None)];
+        entries.append(&mut grouped);
+        entries.push(entry(kit::Icon::Pulse, "Activity", Page::Activity, activity_dot, None));
+        entries.push(entry(kit::Icon::Sliders, "Settings", Page::Settings, update_dot, None));
         entries
+    }
+
+    fn group_open(&self, group: Group) -> bool {
+        self.settings.get().sidebar_groups.get(group.id()).copied().unwrap_or(group.open_at_first())
+    }
+
+    fn set_group_open(&mut self, group: Group, open: bool) {
+        self.settings.update(|s| {
+            s.sidebar_groups.insert(group.id().to_owned(), open);
+        });
+    }
+
+    /// Open the section the page shown is in, so the sidebar says where the
+    /// player is. They can close it again.
+    fn open_group_of(&mut self, page: Page) {
+        let group = self.nav_entries().into_iter().find(|e| in_entry(page, e.page)).and_then(|e| e.group);
+        if let Some(group) = group.filter(|&g| !self.group_open(g)) {
+            self.set_group_open(group, true);
+        }
     }
 
     fn nav_full(&mut self, ui: &mut egui::Ui) -> Option<Nav> {
@@ -607,10 +689,39 @@ impl App {
         }
         ui.add_space(space::XL);
         let entries = self.nav_entries();
-        let height = nav_entry_height(ui, entries.len());
-        for (i, (_, label, page, dot)) in entries.iter().enumerate() {
-            if kit::nav_entry_sized(ui, Some(i + 1), label, in_entry(self.page, *page), *dot, height).clicked() {
-                nav = Some(Nav::Go(*page));
+        let rows = nav_rows(&entries, |g| self.group_open(g), self.page);
+        let inside = rows.iter().filter(|r| matches!(r, Row::Entry(i) if entries[*i].group.is_some())).count();
+        // Every section open in the smallest window: the lines move closer.
+        let gap = ui.spacing().item_spacing.y;
+        let tightest = rows.len() as f32 * (NAV_ENTRY_MIN + gap) - inside as f32 * NAV_SUB_LESS;
+        if tightest > ui.available_height() - NAV_BOTTOM {
+            ui.spacing_mut().item_spacing.y = 2.0;
+        }
+        let height = nav_entry_height(ui, rows.len(), inside);
+        // Numbers count the lines at the left edge, so closing a section
+        // doesn't renumber anything.
+        let mut number = 0;
+        for row in rows {
+            match row {
+                Row::Head { group, open, lit, dot } => {
+                    number += 1;
+                    if kit::nav_group(ui, number, group.label(), open, lit, dot, height).clicked() {
+                        self.set_group_open(group, !open);
+                    }
+                }
+                Row::Entry(i) => {
+                    let e = &entries[i];
+                    let here = in_entry(self.page, e.page);
+                    let response = if e.group.is_some() {
+                        kit::nav_sub_entry(ui, &e.label, here, e.dot, height - NAV_SUB_LESS)
+                    } else {
+                        number += 1;
+                        kit::nav_entry_sized(ui, Some(number), &e.label, here, e.dot, height)
+                    };
+                    if response.clicked() {
+                        nav = Some(Nav::Go(e.page));
+                    }
+                }
             }
         }
 
@@ -646,8 +757,9 @@ impl App {
         }
         ui.add_space(space::XL);
         let entries = self.nav_entries();
-        let height = nav_entry_height(ui, entries.len());
-        for (icon, label, page, dot) in entries {
+        let height = nav_entry_height(ui, entries.len(), 0);
+        // Icons take little room: all of them show, open section or not.
+        for Entry { icon, label, page, dot, .. } in entries {
             if kit::nav_icon(ui, icon, &label, in_entry(self.page, page), dot, height).clicked() {
                 nav = Some(Nav::Go(page));
             }
@@ -663,6 +775,54 @@ impl App {
     }
 }
 
+/// One page in the sidebar.
+struct Entry {
+    icon: kit::Icon,
+    label: String,
+    page: Page,
+    /// Something new to see there.
+    dot: bool,
+    group: Option<Group>,
+}
+
+/// One line of the unfolded sidebar.
+#[derive(Debug, PartialEq)]
+enum Row {
+    /// A section's head. `lit` and `dot`: it is closed and hides the page
+    /// shown, or something new.
+    Head { group: Group, open: bool, lit: bool, dot: bool },
+    /// The entry with this index.
+    Entry(usize),
+}
+
+/// The lines to draw: a head before each section, and its entries if open.
+fn nav_rows(entries: &[Entry], open: impl Fn(Group) -> bool, current: Page) -> Vec<Row> {
+    let mut rows = Vec::new();
+    let mut last = None;
+    for (i, entry) in entries.iter().enumerate() {
+        let Some(group) = entry.group else {
+            rows.push(Row::Entry(i));
+            last = None;
+            continue;
+        };
+        let open = open(group);
+        if last != Some(group) {
+            let inside = || entries.iter().filter(move |e| e.group == Some(group));
+            rows.push(Row::Head {
+                group,
+                open,
+                lit: !open && inside().any(|e| in_entry(current, e.page)),
+                dot: !open && inside().any(|e| e.dot),
+            });
+            last = Some(group);
+        }
+        if open {
+            rows.push(Row::Entry(i));
+        }
+    }
+    rows
+}
+
 /// Is `current` the page of this sidebar entry? The Mini-games entry (which
 /// opens Polar Pulse) stays lit on every page of the games and shops.
 fn in_entry(current: Page, entry: Page) -> bool {
@@ -674,12 +834,15 @@ fn in_entry(current: Page, entry: Page) -> bool {
 
 /// In a low window the entries move closer together, clear of the bottom. The
 /// buddy keeps its place there as long as that leaves them a fair height.
-fn nav_entry_height(ui: &egui::Ui, entries: usize) -> f32 {
+/// `inside` of the `lines` are a section's entries, which are `NAV_SUB_LESS`
+/// lower than the height returned.
+fn nav_entry_height(ui: &egui::Ui, lines: usize, inside: usize) -> f32 {
     let gap = ui.spacing().item_spacing.y;
-    let height = |bottom: f32| (ui.available_height() - bottom) / entries as f32 - gap;
+    let less = NAV_SUB_LESS * inside as f32;
+    let height = |bottom: f32| (ui.available_height() - bottom + less) / lines as f32 - gap;
     let with_buddy = height(NAV_BOTTOM_BUDDY);
     let height = if with_buddy >= 32.0 { with_buddy } else { height(NAV_BOTTOM) };
-    height.clamp(28.0, kit::NAV_ENTRY_HEIGHT)
+    height.clamp(NAV_ENTRY_MIN, kit::NAV_ENTRY_HEIGHT)
 }
 
 impl eframe::App for App {
@@ -707,6 +870,7 @@ impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         // Nobody stays connected to a PC where Banada isn't open.
         self.help.help.shut_down();
+        self.record_year();
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -940,6 +1104,21 @@ impl eframe::App for App {
     }
 }
 
+/// What a finished task adds to the year. (Request help and Check my PC
+/// aren't tasks; Banada updating itself doesn't go through here.)
+fn year_event(deed: &Deed, doing: Option<Doing>) -> Option<Event> {
+    match deed {
+        Deed::Brought(_) => Some(match doing {
+            Some(Doing::Installing) => Event::Installed,
+            Some(Doing::Updating) => Event::Updated,
+            _ => Event::Downloaded,
+        }),
+        Deed::Tool(Tool::Repair) => Some(Event::Repair),
+        Deed::Tool(Tool::Send) => Some(Event::Send),
+        _ => None,
+    }
+}
+
 /// A buddy's picture in `assets/buddies/`.
 fn buddy_picture(b: &banada_core::buddy::Buddy) -> String {
     format!("{}-{}-{}.png", b.species.word(), b.glow.word(), b.accent.word())
@@ -1161,6 +1340,50 @@ mod tests {
                 })
                 .collect()
         }
+    }
+
+    #[test]
+    fn closed_sections_hide_their_entries_but_not_their_news() {
+        let entry = |page, dot, group| Entry { icon: kit::Icon::Home, label: String::new(), page, dot, group };
+        let entries = [
+            entry(Page::Home, false, None),
+            entry(Page::Feature(0), false, Some(Group::Play)),
+            entry(Page::PolarPulse, false, Some(Group::Play)),
+            entry(Page::Feature(1), true, Some(Group::Tools)),
+            entry(Page::Settings, false, None),
+        ];
+        let head = |group, open, lit, dot| Row::Head { group, open, lit, dot };
+
+        // Open: the head says nothing itself, its entries do.
+        assert_eq!(
+            nav_rows(&entries, |_| true, Page::Feature(1)),
+            [
+                Row::Entry(0),
+                head(Group::Play, true, false, false),
+                Row::Entry(1),
+                Row::Entry(2),
+                head(Group::Tools, true, false, false),
+                Row::Entry(3),
+                Row::Entry(4),
+            ]
+        );
+        // Closed: the head carries the dot, and is lit over the page shown,
+        // also from a game reached through Mini-games.
+        assert_eq!(
+            nav_rows(&entries, |_| false, Page::SnowRun),
+            [Row::Entry(0), head(Group::Play, false, true, false), head(Group::Tools, false, false, true), Row::Entry(4)]
+        );
+    }
+
+    #[test]
+    fn a_finished_task_counts_as_what_it_was() {
+        let brought = Deed::Brought("kit".into());
+        assert_eq!(year_event(&brought, Some(Doing::Installing)), Some(Event::Installed));
+        assert_eq!(year_event(&brought, Some(Doing::Updating)), Some(Event::Updated));
+        assert_eq!(year_event(&brought, None), Some(Event::Downloaded));
+        assert_eq!(year_event(&Deed::Tool(Tool::Repair), None), Some(Event::Repair));
+        assert_eq!(year_event(&Deed::Tool(Tool::Send), None), Some(Event::Send));
+        assert_eq!(year_event(&Deed::Slide, None), None);
     }
 
     #[test]

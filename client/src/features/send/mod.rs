@@ -191,6 +191,10 @@ impl Feature for SendFiles {
         "send"
     }
 
+    fn group(&self) -> Option<crate::features::Group> {
+        Some(crate::features::Group::Files)
+    }
+
     fn title(&self) -> &str {
         "Send files"
     }

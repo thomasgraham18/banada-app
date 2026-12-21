@@ -6,13 +6,25 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (while the ve
 MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
+
+### Added
 - One reroll per person, ever: on their buddy's page a player can see one other free animal
   and keep either one. The other is free for somebody else again.
 - Banada Admin, Buddies: "Edit buddy", a testing tool that changes anything about a friend's
   buddy (animal, colours, temper, aura, stage, name, hats, igloo contents). It reaches apps
   from this version on; needs the site server updated too.
+- Releases are announced in Discord by Banada Bot: the release script posts the new version and its notes
+  once the download is checked.
+- Banada now keeps count of your year, for a look back later (nothing shows yet): days opened, time in packs,
+  installs, games and the like, one file per year in the data folder. It stays on this PC; nothing of it is sent.
+  The numbers of 2026 are kept too.
 
 ### Changed
+- **New logos:** a sleeping bear is Banada's icon and its installer; a neon B marks the tray, the title bar,
+  Banada Admin and Banada Panel.
+- **A shorter sidebar:** Mods, Minecraft and Mini-games are under Play, Downloads and Send files under Files,
+  WinUtil and Check my PC under Tools. Sections open and close with a click and stay the way you left them.
+  The folded sidebar still shows every icon.
 - **Auras have a new "Power-up" look:** a sunrise flare, an afternoon shockwave, sunset bolts or a night
   blizzard, with more energy in how they move. Everybody keeps their own aura, colours and all. Hearts are
   gone: they are embers now, and stars are called sparks.

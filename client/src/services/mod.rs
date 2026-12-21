@@ -26,6 +26,7 @@ pub mod settings;
 pub mod sound;
 pub mod tasks;
 pub mod updates;
+pub mod year;
 
 /// Where the Banada site lives (content, and for now the app's own update
 /// feed). Set `BANADA_SERVER_URL` when building to test against a local
