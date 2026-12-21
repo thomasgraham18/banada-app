@@ -49,6 +49,8 @@ MINOR for features or breaking changes and PATCH for fixes).
   who hasn't signed in yet. The Health page has the Discord client secret, which turns signing in on, and "Friends have to sign in".
 
 ### Changed
+- **Every animal has its own words for its age.** A bear starts as a cub, an owl as an owlet, a hare as a leveret,
+  a fox as a kit, a seal as a pup, a narwhal as a calf, a penguin as a chick and a puffin as a puffling.
 - On your buddy's page only its next stage can be seen. The ones after it are sealed in frosted ice with
   a glitching signal inside. The ice cracks when you point at it, and breaks when your buddy grows up.
 

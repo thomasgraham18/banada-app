@@ -917,9 +917,11 @@ impl BuddyUi {
                 let dressed = of(settings.get());
                 let save = settings.get().buddy.clone();
                 let b = dressed.buddy;
+                // "Penguin · nosy · grown", not "grown penguin" after "Penguin".
+                let age = if dressed.stage < Stage::Grown { dressed.stage.name(b.species) } else { dressed.stage.label() };
                 ui.label(RichText::new(&save.name).font(text_strong(17.0)).color(kit::WARM_WHITE));
                 ui.label(
-                    RichText::new(format!("{} · {} · {}", b.species.label(), b.temper.label().to_lowercase(), dressed.stage.label().to_lowercase()))
+                    RichText::new(format!("{} · {} · {}", b.species.label(), b.temper.label().to_lowercase(), age.to_lowercase()))
                         .color(kit::MUTED),
                 );
                 ui.add_space(space::S);
@@ -1235,7 +1237,7 @@ fn hat_row(ui: &mut egui::Ui, hat: Hat, earned: bool, worn: bool, stage: Stage) 
     let (name, note): (Color32, String) = match (earned, wearable, worn) {
         (_, _, true) => (kit::WARM_WHITE, "Wearing it".into()),
         (true, true, _) => (kit::WARM_WHITE, "Put it on".into()),
-        (true, false, _) => (kit::WARM_WHITE, "Once it's a Fledgling".into()),
+        (true, false, _) => (kit::WARM_WHITE, "Once it's a bit bigger".into()),
         (false, ..) => (kit::MUTED, hat.how().into()),
     };
     painter.text(pos2(rect.left() + 42.0, rect.center().y), Align2::LEFT_CENTER, hat.label(), text_strong(14.0), name);

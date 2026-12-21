@@ -103,7 +103,7 @@ impl BuddyUi {
             paint_prop(ui.painter(), self.mood, self.visitor.as_ref(), pos2(x, ground), size, 1.0, asleep);
             let (mood, color) = self.mood.on_the_board();
             centred(ui.painter(), pos2(rect.center().x, ground + 22.0), mood, 12.0, color, 0.18);
-            let age = format!("{} · day {}", d.stage.label(), save.days.max(1));
+            let age = format!("{} · day {}", d.stage.name(d.buddy.species), save.days.max(1));
             centred(ui.painter(), pos2(rect.center().x, ground + 42.0), &age, 11.0, kit::MUTED, 0.14);
 
             ui.add_space(space::L);
@@ -152,7 +152,7 @@ impl BuddyUi {
                 "{} of {} points to {}. That takes {} at most, less if you do things together.",
                 points,
                 next.from_points(),
-                next.label(),
+                next.name(d.buddy.species),
                 kit::plural(lineup::days_until(next, points), "day")
             ),
             None => format!("{points} points, and as grown up as a buddy gets."),
@@ -256,7 +256,7 @@ impl BuddyUi {
                         ui.label(RichText::new("No signal.").font(text(13.0)).color(kit::MUTED));
                         return;
                     }
-                    ui.label(RichText::new(stage.label()).font(text_strong(17.0)).color(kit::WARM_WHITE));
+                    ui.label(RichText::new(stage.name(d.buddy.species)).font(text_strong(17.0)).color(kit::WARM_WHITE));
                     let (when, color) = if i < here {
                         ("Been there".to_owned(), kit::MINT)
                     } else if i == here {

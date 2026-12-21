@@ -48,7 +48,7 @@ traits! {
         Owl = "owl", "Snowy owl";
         Narwhal = "narwhal", "Narwhal";
         Penguin = "penguin", "Penguin";
-        Bear = "bear", "Polar bear cub";
+        Bear = "bear", "Polar bear";
         Hare = "hare", "Snow hare";
     }
 }
@@ -357,6 +357,29 @@ impl Stage {
         }
     }
 
+    /// What people read: every animal has its own words for its age.
+    pub fn name(self, species: Species) -> &'static str {
+        use Species::*;
+        let [little, young, grown, elder] = match species {
+            Puffin => ["Puffling", "Fledgling", "Grown puffin", "Elder puffin"],
+            Fox => ["Kit", "Young fox", "Grown fox", "Elder fox"],
+            Seal => ["Pup", "Yearling", "Grown seal", "Elder seal"],
+            Owl => ["Owlet", "Fledgling", "Grown owl", "Elder owl"],
+            Narwhal => ["Calf", "Young narwhal", "Grown narwhal", "Elder narwhal"],
+            Penguin => ["Chick", "Fledgling", "Grown penguin", "Elder penguin"],
+            Bear => ["Cub", "Yearling", "Grown bear", "Elder bear"],
+            Hare => ["Leveret", "Young hare", "Grown hare", "Elder hare"],
+        };
+        match self {
+            Stage::Hatchling => little,
+            Stage::Fledgling => young,
+            Stage::Grown => grown,
+            Stage::Elder => elder,
+        }
+    }
+
+    /// The word kept in a buddy's memories, the same for every animal
+    /// (people read `name`).
     pub fn label(self) -> &'static str {
         match self {
             Stage::Hatchling => "Hatchling",
@@ -370,6 +393,21 @@ impl Stage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_animal_has_its_own_words_for_its_age() {
+        assert_eq!(Stage::Hatchling.name(Species::Bear), "Cub");
+        assert_eq!(Stage::Hatchling.name(Species::Owl), "Owlet");
+        let mut little: Vec<_> = Species::ALL.iter().map(|s| Stage::Hatchling.name(*s)).collect();
+        little.sort_unstable();
+        little.dedup();
+        assert_eq!(little.len(), Species::ALL.len());
+        for species in Species::ALL {
+            let mut names = Stage::ALL.map(|s| s.name(*species)).to_vec();
+            names.dedup();
+            assert_eq!(names.len(), 4, "{species:?}");
+        }
+    }
     use std::collections::HashSet;
 
     fn ids(n: u32) -> impl Iterator<Item = String> {

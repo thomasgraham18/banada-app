@@ -94,9 +94,9 @@ pub fn days_until(next: Stage, points: u32) -> usize {
 }
 
 fn facts(card: &Card, d: &Dressed) -> Vec<String> {
-    let mut lines = vec![format!("{} · day {}", d.stage.label(), card.days.max(1))];
+    let mut lines = vec![format!("{} · day {}", d.stage.name(d.buddy.species), card.days.max(1))];
     if let Some(next) = d.stage.next() {
-        lines.push(format!("{} in {} or sooner", next.label(), kit::plural(days_until(next, growth(card.days, card.extra)), "day")));
+        lines.push(format!("{} in {} or sooner", next.name(d.buddy.species), kit::plural(days_until(next, growth(card.days, card.extra)), "day")));
     }
     if !card.feats.is_empty() {
         lines.push(format!("{} of {} achievements", card.feats.len(), Feat::ALL.len()));
@@ -155,6 +155,7 @@ mod tests {
     fn progress_in_plain_words() {
         let f = friend("Sam", 1980);
         let d = Dressed::from_card(&f.card);
-        assert_eq!(facts(&f.card, &d), ["Fledgling · day 31", "Grown in 55 days or sooner", "1 of 12 achievements", "Wearing its toque", "Best Snow Run: 1 980 m"]);
+        let [young, grown] = [Stage::Fledgling, Stage::Grown].map(|s| s.name(d.buddy.species));
+        assert_eq!(facts(&f.card, &d), [&format!("{young} · day 31"), &format!("{grown} in 55 days or sooner"), "1 of 12 achievements", "Wearing its toque", "Best Snow Run: 1 980 m"]);
     }
 }
