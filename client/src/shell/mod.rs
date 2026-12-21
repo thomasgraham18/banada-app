@@ -11,6 +11,8 @@ mod home;
 mod settings_page;
 mod sign_in;
 mod snow_run;
+#[cfg(feature = "ui-testing")]
+mod test_control;
 
 use banada_core::{buddy::{CardPost, Doing}, doorbell::Ring};
 use banada_ui::{self as kit, space, NAV_FOLDED_WIDTH, NAV_WIDTH, TITLE_BAR_HEIGHT};
@@ -138,6 +140,9 @@ pub struct App {
     /// Debug builds: `BANADA_SCREENSHOT` (see `services::screenshot`).
     #[cfg(debug_assertions)]
     screenshot: crate::services::screenshot::Screenshot,
+    /// Commands from `scripts/ui_test.py`.
+    #[cfg(feature = "ui-testing")]
+    control: test_control::Control,
 }
 
 impl App {
@@ -202,6 +207,8 @@ impl App {
             quitting: false,
             #[cfg(debug_assertions)]
             screenshot: crate::services::screenshot::Screenshot::from_env(),
+            #[cfg(feature = "ui-testing")]
+            control: test_control::Control::start(&cc.egui_ctx),
         };
         #[cfg(debug_assertions)]
         let preview;
@@ -864,6 +871,8 @@ impl eframe::App for App {
     /// tray: background work (checks, tasks, updates) and the tray's clicks.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.help.logic(ctx);
+        #[cfg(feature = "ui-testing")]
+        self.run_test_command(ctx);
         self.poll(ctx);
         let asks = self.tray.as_ref().map(Tray::poll).unwrap_or_default();
         for ask in asks {

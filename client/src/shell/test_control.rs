@@ -1,0 +1,215 @@
+//! UI-testing builds only: commands that jump straight to a state to look at.
+//!
+//! `scripts/ui_test.py` renames a file to `<scratch>\control\command.json`
+//! (`{"id": "..", "command": "page home"}`). A thread here takes it and asks
+//! for a repaint, the App runs it on the UI thread, and the answer is renamed
+//! to `control\reply.json` with the same id. One command at a time.
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::mpsc::{self, Receiver},
+    thread,
+    time::Duration,
+};
+
+use banada_core::buddy::{Gift, Species, Stage};
+use banada_ui::buddy::Hat;
+use eframe::egui;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use super::{buddy, App, Page};
+use crate::games::gift;
+
+/// The most days, friends or things one command may ask for.
+const MOST_DAYS: u32 = 3_650;
+const MOST_FRIENDS: usize = 60;
+const MOST_THINGS: u32 = 1_000_000;
+
+const PAGES: [Page; 11] = [
+    Page::Home,
+    Page::Activity,
+    Page::CheckPc,
+    Page::Settings,
+    Page::Buddy,
+    Page::SnowRun,
+    Page::PolarPulse,
+    Page::Igloo21,
+    Page::Bricks,
+    Page::Pantry,
+    Page::SnowMarket,
+];
+
+#[derive(Deserialize)]
+pub struct Command {
+    id: String,
+    command: String,
+}
+
+pub struct Control {
+    folder: PathBuf,
+    commands: Receiver<Command>,
+}
+
+impl Control {
+    pub fn start(ctx: &egui::Context) -> Control {
+        let folder = crate::ui_testing::dir().map(|d| d.join("control")).unwrap_or_default();
+        let (tx, commands) = mpsc::sync_channel(0);
+        if folder.is_absolute() && fs::create_dir_all(&folder).is_ok() {
+            let (file, ctx) = (folder.join("command.json"), ctx.clone());
+            thread::spawn(move || loop {
+                thread::sleep(Duration::from_millis(50));
+                let Ok(bytes) = fs::read(&file) else { continue };
+                let _ = fs::remove_file(&file);
+                let Ok(command) = serde_json::from_slice::<Command>(&bytes) else { continue };
+                ctx.request_repaint();
+                // Waits until the app takes it, asking for a frame until then.
+                if tx.send(command).is_err() {
+                    break;
+                }
+            });
+        }
+        Control { folder, commands }
+    }
+}
+
+fn reply(folder: &Path, id: &str, result: Result<Value, String>) {
+    let body = match result {
+        Ok(value) => json!({ "id": id, "ok": true, "result": value }),
+        Err(why) => json!({ "id": id, "ok": false, "error": why }),
+    };
+    let tmp = folder.join("reply.tmp");
+    let done = fs::write(&tmp, body.to_string()).and_then(|()| fs::rename(&tmp, folder.join("reply.json")));
+    if let Err(e) = done {
+        crate::services::log::error(format!("test control: couldn't answer: {e}"));
+    }
+}
+
+fn number<T: std::str::FromStr + PartialOrd + std::fmt::Display>(word: Option<&str>, most: T) -> Result<T, String> {
+    let word = word.ok_or("Which number?")?;
+    word.parse().ok().filter(|n| *n <= most).ok_or_else(|| format!("Want a number from 0 to {most}, not {word}."))
+}
+
+fn one_of<T: Copy>(word: Option<&str>, all: &[T], name: impl Fn(T) -> String, what: &str) -> Result<T, String> {
+    let names = || all.iter().map(|x| name(*x)).collect::<Vec<_>>().join(", ");
+    all.iter()
+        .copied()
+        .find(|x| word.is_some_and(|w| name(*x).eq_ignore_ascii_case(w)))
+        .ok_or_else(|| format!("Which {what}? One of: {}.", names()))
+}
+
+impl App {
+    pub(super) fn run_test_command(&mut self, ctx: &egui::Context) {
+        let Ok(Command { id, command }) = self.control.commands.try_recv() else { return };
+        let result = self.test_command(&command);
+        ctx.request_repaint();
+        reply(&self.control.folder, &id, result);
+    }
+
+    fn test_pages(&self) -> Vec<(&'static str, Page)> {
+        PAGES.into_iter().chain((0..self.features.len()).map(Page::Feature)).map(|p| (self.page_id(p), p)).collect()
+    }
+
+    /// Is the first meeting over every page?
+    fn covered(&self) -> bool {
+        self.buddy.door(self.settings.get()) == super::sign_in::Door::SignIn || self.buddy.has_the_window(&self.settings)
+    }
+
+    fn need_buddy(&self) -> Result<(), String> {
+        if buddy::has_buddy(self.settings.get()) {
+            Ok(())
+        } else {
+            Err("There is no buddy yet. Make one first: buddy <species> <stage> [hat].".into())
+        }
+    }
+
+    fn test_command(&mut self, command: &str) -> Result<Value, String> {
+        let mut words = command.split_whitespace();
+        let what = words.next().unwrap_or_default();
+        let first = words.next();
+        match what {
+            "pages" => Ok(json!(self.test_pages().into_iter().map(|(id, _)| id).collect::<Vec<_>>())),
+            "page" => {
+                let pages = self.test_pages();
+                let (_, page) = one_of(first, &pages.iter().map(|(id, p)| (*id, *p)).collect::<Vec<_>>(), |(id, _)| id.to_owned(), "page")?;
+                if self.covered() {
+                    return Err("The first meeting covers every page. Make a buddy first: buddy <species> <stage> [hat].".into());
+                }
+                if matches!(page, Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Bricks | Page::Pantry | Page::SnowMarket) {
+                    self.need_buddy()?;
+                }
+                self.go(page);
+                Ok(json!(self.page_id(page)))
+            }
+            "buddy" => {
+                let species = one_of(first, Species::ALL, |s| s.word().to_owned(), "species")?;
+                let stage = one_of(words.next(), &Stage::ALL, |s| s.label().to_lowercase(), "stage")?;
+                let hat = words.next().map(|w| one_of(Some(w), &Hat::ALL, |h| h.word().to_owned(), "hat")).transpose()?;
+                if hat.is_some() && stage == Stage::Hatchling {
+                    return Err("A hatchling is too small for hats.".into());
+                }
+                self.buddy.test_make(&mut self.settings, species, stage, hat);
+                self.test_state()
+            }
+            "shells" | "treats" => {
+                let n: u32 = number(first, MOST_THINGS)?;
+                self.need_buddy()?;
+                let save = self.games.igloo.get();
+                let to = |now: u32| i64::from(n) - i64::from(now);
+                // A gift from the owner of exactly the difference.
+                let mut change = Gift { id: format!("ui-test-{}", banada_core::identity::new_install_id()), ..Gift::default() };
+                if what == "shells" {
+                    change.shells = to(save.shells);
+                } else {
+                    (change.sardines, change.salmon, change.jellies) = (to(save.sardines), to(save.salmon), to(save.jellies));
+                }
+                self.games.igloo.update(|i| gift::apply(i, &change));
+                self.test_state()
+            }
+            "friends" => {
+                let n: usize = number(first, MOST_FRIENDS)?;
+                self.need_buddy()?;
+                self.friends.make_up(n);
+                self.test_state()
+            }
+            "skip-days" => {
+                let n: u32 = number(first, MOST_DAYS)?;
+                self.need_buddy()?;
+                buddy::BuddyUi::test_skip_days(&mut self.settings, &mut self.notes, n);
+                self.test_state()
+            }
+            "state" => self.test_state(),
+            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, state.".into()),
+        }
+    }
+
+    fn test_state(&self) -> Result<Value, String> {
+        let settings = self.settings.get();
+        let igloo = self.games.igloo.get();
+        let buddy = buddy::has_buddy(settings).then(|| {
+            let dressed = buddy::of(settings);
+            json!({
+                "name": settings.buddy.name,
+                "species": dressed.buddy.species.word(),
+                "stage": dressed.stage.label().to_lowercase(),
+                "hat": dressed.hat.map(Hat::word),
+            })
+        });
+        let notes: Vec<Value> = self
+            .notes
+            .newest_first()
+            .map(|n| json!({ "title": n.title, "body": n.body, "level": format!("{:?}", n.level), "read": n.read }))
+            .collect();
+        Ok(json!({
+            "page": self.page_id(self.page),
+            "first_meeting": self.covered(),
+            "buddy": buddy,
+            "shells": igloo.shells,
+            "treats": { "sardine": igloo.sardines, "salmon": igloo.salmon, "jelly": igloo.jellies },
+            "days": settings.buddy.days,
+            "friends": self.friends.others().len(),
+            "notifications": notes,
+        }))
+    }
+}

@@ -291,13 +291,23 @@ impl Friends {
     /// friends, and `friend` that one just came in. Nothing is sent then.
     #[cfg(debug_assertions)]
     pub fn preview_from_env(&mut self) {
-        use banada_core::buddy::{Buddy, Card, Doing, Glow, Species, Temper};
         let words = std::env::var("BANADA_BUDDY_PREVIEW").unwrap_or_default();
         let has = |word: &str| words.split_whitespace().any(|w| w == word);
         // Brick by Brick's pictures have friends in them.
         if !["friends", "friend", "bricks", "bricks-away", "thaw", "globes"].into_iter().any(has) {
             return;
         }
+        self.make_up(5);
+        if has("friend") {
+            self.came = Some((self.list[0].clone(), Instant::now()));
+        }
+    }
+
+    /// A made-up lineup of `count`, the board's friends first (and again,
+    /// numbered, past five). Nothing is sent from then on.
+    #[cfg(debug_assertions)]
+    pub fn make_up(&mut self, count: usize) {
+        use banada_core::buddy::{Buddy, Card, Doing, Glow, Species, Temper};
         let friend = |owner: &str, name: &str, species, glow, accent, days, hat: Option<&str>, best, status: Option<Doing>| Friend {
             key: name.into(),
             owner: owner.into(),
@@ -314,18 +324,26 @@ impl Friends {
             here: status.is_some() || owner == "Kim",
             status,
         };
-        let list = vec![
+        let list = [
             friend("Sam", "Pixel", Species::Fox, Glow::Violet, Glow::Amber, 104, Some("toque"), 1980, Some(Doing::Updating)),
             friend("Alex", "Bolt", Species::Hare, Glow::Amber, Glow::Cyan, 31, None, 0, Some(Doing::GettingHelp)),
             friend("Jo", "Moose", Species::Bear, Glow::Cyan, Glow::Amber, 260, None, 866, Some(Doing::Playing)),
             friend("Kim", "Comet", Species::Owl, Glow::Violet, Glow::Mint, 12, None, 0, None),
             friend("", "Waffle", Species::Seal, Glow::Mint, Glow::Violet, 2, None, 240, None),
         ];
+        let list: Vec<Friend> = (0..count)
+            .map(|i| {
+                let mut f = list[i % list.len()].clone();
+                if i >= list.len() {
+                    f.key = format!("{}{i}", f.key);
+                    f.card.name = format!("{} {}", f.card.name, i / list.len() + 1);
+                }
+                f
+            })
+            .collect();
         let shown = list.clone();
         self.send = Arc::new(move |_| Ok(Answer { friends: shown.clone(), ..Answer::default() }));
-        if has("friend") {
-            self.came = Some((list[0].clone(), Instant::now()));
-        }
+        self.came = None;
         self.list = list;
     }
 }

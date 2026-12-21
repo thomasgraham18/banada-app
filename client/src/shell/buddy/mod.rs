@@ -1188,6 +1188,45 @@ impl BuddyUi {
     }
 }
 
+/// What a UI-testing build's commands change (`shell::test_control`). Each
+/// goes the way the app itself would.
+#[cfg(feature = "ui-testing")]
+impl BuddyUi {
+    /// Have this buddy, through the owner's testing editor's change
+    /// (`BuddySave::edit`), and leave the first meeting behind.
+    pub fn test_make(&mut self, settings: &mut SettingsStore, species: Species, stage: Stage, hat: Option<Hat>) {
+        let id = settings.get().install_id.clone();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let buddy = Buddy { species, ..of(settings.get()).buddy };
+        let buddy = Buddy { aura: buddy.aura.or_else(|| Some(Aura::of(&id))), ..buddy };
+        let edit = banada_core::buddy::Edit {
+            name: settings.get().buddy.name.is_empty().then(|| "Biscuit".to_owned()),
+            buddy: Some(buddy),
+            set_stage: true,
+            stage: Some(stage),
+            hats: hat.map(|h| vec![h.word().to_owned()]),
+            wearing: hat.map(|h| h.word().to_owned()),
+            purse: None,
+        };
+        settings.update(|s| {
+            s.buddy.edit(&edit, now);
+            s.buddy.met.get_or_insert_with(|| met(&id, quiz::Done::Skipped, true, &[]));
+        });
+        (self.quiz, self.found) = (None, false);
+    }
+
+    /// Days of Banada's own count, each counted the way a new day is. The
+    /// buddy moved in long enough ago for them to fit.
+    pub fn test_skip_days(settings: &mut SettingsStore, notes: &mut Notifications, days: u32) {
+        settings.update(|s| s.buddy.since = "2000-01-01".into());
+        let today = crate::services::local_date();
+        for _ in 0..days {
+            settings.update(|s| s.buddy.last_day.clear());
+            growth::another_day(settings, notes, &today);
+        }
+    }
+}
+
 /// A buddy that hatched before the questions, in the aura they gave it.
 /// True once the player has seen it.
 fn found(ui: &mut egui::Ui, settings: &Settings, moves: bool) -> bool {
