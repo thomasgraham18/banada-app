@@ -7,6 +7,14 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- Four new buddies: reindeer, lynx, sea otter and snow crab. Buddies you already have stay as they are.
+- Banada Admin's Buddies page can start everyone's buddy over, with or without what is in their igloo.
+- **Music player:** while Spotify or another player is playing or paused on your PC, a small player at the bottom of
+  Banada shows the cover, title and artist, how far the song is, and buttons for shuffle, previous, play/pause, next
+  and repeat. Click the progress line to jump in the song. No sign-in, and what you listen to never leaves your PC.
+  Buttons your player doesn't support are greyed out. Turn it off in Settings.
+
 ### Changed
 - **Signing in with Discord now protects your PC's code.** Settings shows a short code for your PC, the one to send
   Thomas if he asks. Once you have signed in on a PC, your friends list, help requests and sent files there need you

@@ -159,6 +159,10 @@ fn hat_place(species: Species, hat: Hat) -> ((f32, f32), (f32, f32), f32) {
                 Penguin => (60.0, 27.0, 0.92),
                 Bear => (60.0, 31.0, 0.84),
                 Hare => (60.0, 49.0, 0.74),
+                Reindeer => (60.0, 44.0, 0.70),
+                Lynx => (60.0, 42.0, 0.66),
+                Otter => (60.0, 31.0, 0.74),
+                Crab => (60.0, 37.0, 0.66),
             };
             // The cap's brim is a little higher in its drawing.
             ((22.0, if hat == Hat::ExplorerCap { 31.0 } else { 33.0 }), (x, y), s)
@@ -174,6 +178,10 @@ fn hat_place(species: Species, hat: Hat) -> ((f32, f32), (f32, f32), f32) {
                 Penguin => (60.0, 62.0, 1.50),
                 Bear => (60.0, 74.0, 1.12),
                 Hare => (60.0, 80.0, 0.90),
+                Reindeer => (60.0, 83.0, 0.84),
+                Lynx => (60.0, 80.0, 0.84),
+                Otter => (60.0, 64.0, 0.86),
+                Crab => (60.0, 88.0, 1.20),
             };
             ((22.0, 21.0), (x, y), s)
         }
@@ -188,11 +196,23 @@ fn hat_place(species: Species, hat: Hat) -> ((f32, f32), (f32, f32), f32) {
                 Penguin => (60.0, 40.0, 1.00),
                 Bear => (60.0, 44.0, 1.08),
                 Hare => (60.0, 59.0, 0.90),
+                Reindeer => (60.0, 58.0, 1.00),
+                Lynx => (60.0, 52.0, 1.05),
+                Otter => (60.0, 41.0, 0.90),
+                Crab => (60.0, 41.0, 0.90),
             };
             ((22.0, 22.0), (x, y), s)
         }
-        // Held at its side, standing on the ground.
-        Hat::Lantern => ((22.0, 36.0), (if species == Narwhal { 30.0 } else { 102.0 }, 104.0), 0.72),
+        // Held at its side, standing on the ground, clear of tail and legs.
+        Hat::Lantern => {
+            let x = match species {
+                Narwhal => 30.0,
+                Otter => 24.0,
+                Crab => 110.0,
+                _ => 102.0,
+            };
+            ((22.0, 36.0), (x, 104.0), 0.72)
+        }
     }
 }
 
@@ -220,6 +240,10 @@ fn wear_place(species: Species, item: Item) -> ((f32, f32), (f32, f32), f32) {
                 Penguin => (60.0, 18.0, 1.56),
                 Bear => (60.0, 23.0, 1.46),
                 Hare => (60.0, 43.0, 1.18),
+                Reindeer => (60.0, 36.0, 1.24),
+                Lynx => (60.0, 34.0, 1.30),
+                Otter => (60.0, 23.0, 1.20),
+                Crab => (60.0, 33.0, 1.10),
             };
             ((22.0, 6.0), (x, y), s)
         }
@@ -310,6 +334,7 @@ pub fn feet(d: &Dressed, size: f32) -> f32 {
     let feet = match d.buddy.species {
         Species::Seal | Species::Narwhal => 97.0,
         Species::Owl | Species::Penguin => 106.0,
+        Species::Crab => 110.0,
         _ => 104.0,
     };
     size * (120.0 - feet) / 120.0
@@ -566,6 +591,10 @@ pub fn tray_icon(d: &Dressed, holding: bool, size: u32) -> Option<Vec<u8>> {
         Species::Penguin => (30.0, 14.0, 60.0),
         Species::Bear => (30.0, 16.0, 60.0),
         Species::Hare => (24.0, 8.0, 74.0),
+        Species::Reindeer => (23.0, 11.0, 74.0),
+        Species::Lynx => (25.0, 9.0, 70.0),
+        Species::Otter => (30.0, 16.0, 60.0),
+        Species::Crab => (14.0, 14.0, 92.0),
     };
     // Only what is worn on the head shows.
     let hat = d.hat.filter(|h| matches!(h, Hat::Toque | Hat::Goggles | Hat::ChefHat | Hat::ExplorerCap));
@@ -733,7 +762,7 @@ mod tests {
     #[ignore = "writes a picture"]
     fn art_sheet() {
         let Ok(file) = std::env::var("BANADA_SHEET") else { return };
-        let mut svg = format!(r#"<rect width="1300" height="1000" fill="{GROUND_HEX}"/>"#);
+        let mut svg = format!(r#"<rect width="1300" height="1500" fill="{GROUND_HEX}"/>"#);
         for (row, species) in Species::ALL.iter().enumerate() {
             let mut d = Dressed::plain(Buddy::of("x"));
             d.buddy.species = *species;
@@ -743,8 +772,8 @@ mod tests {
             }
         }
         svg.push_str(&crate::igloo_art::tests::sheet());
-        let rgba = sprite::render([0.0, 0.0, 1300.0, 1000.0], &svg, [1300, 1000]).unwrap();
-        let mut png = png::Encoder::new(std::fs::File::create(file).unwrap(), 1300, 1000);
+        let rgba = sprite::render([0.0, 0.0, 1300.0, 1500.0], &svg, [1300, 1500]).unwrap();
+        let mut png = png::Encoder::new(std::fs::File::create(file).unwrap(), 1300, 1500);
         png.set_color(png::ColorType::Rgba);
         png.write_header().unwrap().write_image_data(&rgba).unwrap();
     }

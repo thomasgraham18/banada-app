@@ -140,6 +140,9 @@ pub struct BuddySave {
     /// The one reroll, once used.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reroll: Option<Reroll>,
+    /// When it was named at its hatch (seconds since 1970; 0: before this was
+    /// kept). A wipe from before then leaves it be.
+    pub hatched_at: u64,
 }
 
 /// How the player and the buddy met. The answers and traits are never sent
@@ -310,6 +313,9 @@ pub struct Settings {
     /// The buddy doesn't listen for music to dance to (stored this way round
     /// so a missing field means "dance").
     pub skip_buddy_dance: bool,
+    /// No music player at the bottom of the window (stored this way round so a
+    /// missing field means "show").
+    pub skip_player: bool,
     /// Friends keep the player's buddy in their lineup, but never see them
     /// online or what their PC is busy with.
     pub appear_offline: bool,
@@ -346,6 +352,9 @@ pub struct Settings {
     pub account: Option<Me>,
     /// The account (`Me::key`) `buddy` belongs to. Empty: nobody's yet.
     pub buddy_of: String,
+    /// The newest of the owner's buddy wipes (`Wipe::number`) this PC has
+    /// been through.
+    pub buddy_wipe: u32,
     /// The site said friends can sign in (the last thing heard). Until then
     /// Banada shows nothing of it, and buddies go by the install id.
     pub sign_in_ready: bool,
@@ -440,6 +449,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         hide_from_discord: take(&mut fields, "hide_from_discord"),
         discord_hint_shown: take(&mut fields, "discord_hint_shown"),
         skip_buddy_dance: take(&mut fields, "skip_buddy_dance"),
+        skip_player: take(&mut fields, "skip_player"),
         appear_offline: take(&mut fields, "appear_offline"),
         skip_visits: take(&mut fields, "skip_visits"),
         do_not_disturb: take(&mut fields, "do_not_disturb"),
@@ -452,6 +462,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         buddy: fields.remove("buddy").map(lenient_buddy).unwrap_or_default(),
         account: take(&mut fields, "account"),
         buddy_of: take(&mut fields, "buddy_of"),
+        buddy_wipe: take(&mut fields, "buddy_wipe"),
         sign_in_ready: take(&mut fields, "sign_in_ready"),
         sign_in_needed: take(&mut fields, "sign_in_needed"),
         door_later: take(&mut fields, "door_later"),
@@ -500,6 +511,7 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
         made: read(take("made")),
         hats_set: read(take("hats_set")),
         reroll: read(take("reroll")),
+        hatched_at: read(take("hatched_at")),
     }
 }
 

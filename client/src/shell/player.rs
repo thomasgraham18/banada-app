@@ -1,0 +1,487 @@
+//! The music player: a strip at the bottom of the window while Spotify or
+//! another player is playing or paused on this PC (`services::media`). It only
+//! draws and says what was pressed; the shell passes that on.
+
+use std::time::{Duration, Instant};
+
+use banada_ui::{self as kit, space, Icon};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, Sense, Stroke, StrokeKind};
+
+use crate::services::media::{Command, Track};
+
+/// The strip's height.
+pub const HEIGHT: f32 = 78.0;
+/// The cover's side.
+const ART: f32 = 52.0;
+/// A button's side.
+const BUTTON: f32 = 30.0;
+/// Between two buttons.
+const GAP: f32 = 8.0;
+/// The widest the buttons and the progress line get.
+const MIDDLE: f32 = 520.0;
+/// Room for a time beside the progress line.
+const TIME: f32 = 46.0;
+/// How often the progress line moves on.
+const STEP: Duration = Duration::from_millis(500);
+
+#[derive(Default)]
+pub struct Player {
+    /// The cover being shown, by `Art::id`.
+    cover: Option<(u64, egui::TextureHandle)>,
+    /// Where the progress line is being dragged to (0 to 1).
+    dragged: Option<f32>,
+}
+
+/// Where everything in the strip goes.
+struct Places {
+    art: Rect,
+    words: Rect,
+    /// Shuffle, previous, play or pause, next, repeat.
+    buttons: [Rect; 5],
+    /// The times and the progress line between them.
+    progress: Rect,
+}
+
+fn places(strip: Rect) -> Places {
+    let inside = strip.shrink2(vec2(space::L, 0.0));
+    let art = Rect::from_min_size(pos2(inside.left(), inside.center().y - ART / 2.0), vec2(ART, ART));
+    // The names get their share; the rest is for the buttons.
+    let words = (inside.width() * 0.28).clamp(100.0, 260.0);
+    let words = Rect::from_min_size(pos2(art.right() + space::M, art.top()), vec2(words, ART));
+    let left = words.right() + space::M;
+    let width = (inside.right() - left).clamp(0.0, MIDDLE);
+    // In the middle of the window if there is room there, else beside the names.
+    let x = (inside.center().x - width / 2.0).clamp(left, (inside.right() - width).max(left));
+    let row = 5.0 * BUTTON + 4.0 * GAP;
+    let first = x + (width - row) / 2.0;
+    let buttons = std::array::from_fn(|i| Rect::from_min_size(pos2(first + i as f32 * (BUTTON + GAP), strip.top() + 8.0), vec2(BUTTON, BUTTON)));
+    let progress = Rect::from_min_size(pos2(x, strip.top() + 8.0 + BUTTON + 8.0), vec2(width, 18.0));
+    Places { art, words, buttons, progress }
+}
+
+/// "3:07", or "1:02:09".
+fn clock(time: Duration) -> String {
+    let s = time.as_secs();
+    let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
+}
+
+/// One button. `on`: it is switched on, shown by the accent and a dot.
+fn button(ui: &mut egui::Ui, rect: Rect, icon: Icon, label: &str, enabled: bool, on: bool) -> bool {
+    let id = ui.scope_id().with(("player", label.split(':').next().unwrap_or(label)));
+    let response = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() });
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
+    let play = matches!(icon, Icon::Play | Icon::Pause);
+    let color = if !enabled {
+        kit::MUTED.gamma_multiply(0.4)
+    } else if on {
+        kit::accent()
+    } else if response.hovered() {
+        kit::TEXT
+    } else if play {
+        kit::accent()
+    } else {
+        kit::MUTED
+    };
+    let painter = ui.painter();
+    // Play is the one that matters here: a ring round it.
+    if play {
+        let ring = if response.hovered() && enabled { color } else { color.gamma_multiply(0.7) };
+        if response.hovered() && enabled {
+            painter.circle_filled(rect.center(), rect.width() / 2.0, kit::look().hover);
+        }
+        painter.circle_stroke(rect.center(), rect.width() / 2.0, Stroke::new(1.5, ring));
+    }
+    kit::paint::icon(painter, Rect::from_center_size(rect.center(), vec2(18.0, 18.0)), icon, color);
+    if on && enabled {
+        painter.circle_filled(pos2(rect.center().x, rect.bottom() - 1.0), 2.0, color);
+    }
+    if response.has_focus() {
+        painter.rect_stroke(rect, 0, Stroke::new(1.0, kit::accent()), StrokeKind::Outside);
+    }
+    let response = if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label)
+    } else {
+        response.on_hover_text("This player doesn't allow that")
+    };
+    enabled && response.clicked()
+}
+
+impl Player {
+    /// The strip, along the bottom of what is left of the window. Says what
+    /// was pressed.
+    pub fn show(&mut self, ui: &mut egui::Ui, track: &Track) -> Option<Command> {
+        let panel = egui::Panel::bottom("shell-player")
+            .exact_size(HEIGHT)
+            .resizable(false)
+            .frame(egui::Frame::new().fill(kit::look().ground))
+            .show(ui, |ui| self.strip(ui, ui.max_rect(), track));
+        let edge = panel.response.rect;
+        ui.painter().hline(edge.x_range(), edge.top(), Stroke::new(1.0, kit::accent().gamma_multiply(0.2)));
+        panel.inner
+    }
+
+    fn strip(&mut self, ui: &mut egui::Ui, strip: Rect, track: &Track) -> Option<Command> {
+        let at = places(strip);
+        self.picture(ui, at.art, track);
+        self.names(ui, at.words, track);
+        let mut pressed = None;
+        let can = track.controls;
+        let [shuffle, previous, play, next, repeat] = at.buttons;
+        let label = if track.shuffle { "Shuffle: on" } else { "Shuffle: off" };
+        if button(ui, shuffle, Icon::Shuffle, label, can.shuffle, track.shuffle) {
+            pressed = Some(Command::Shuffle(!track.shuffle));
+        }
+        if button(ui, previous, Icon::Previous, "Previous", can.previous, false) {
+            pressed = Some(Command::Previous);
+        }
+        let (icon, label) = if track.playing { (Icon::Pause, "Pause") } else { (Icon::Play, "Play") };
+        if button(ui, play, icon, label, can.play_pause, false) {
+            pressed = Some(Command::PlayPause);
+        }
+        if button(ui, next, Icon::Next, "Next", can.next, false) {
+            pressed = Some(Command::Next);
+        }
+        use crate::services::media::Repeat;
+        let (icon, label) = match track.repeat {
+            Repeat::Off => (Icon::Repeat, "Repeat: off"),
+            Repeat::All => (Icon::Repeat, "Repeat: all"),
+            Repeat::One => (Icon::RepeatOne, "Repeat: this song"),
+        };
+        if button(ui, repeat, icon, label, can.repeat, track.repeat != Repeat::Off) {
+            pressed = Some(Command::Repeat(track.repeat.next()));
+        }
+        self.progress(ui, at.progress, track).or(pressed)
+    }
+
+    fn picture(&mut self, ui: &mut egui::Ui, rect: Rect, track: &Track) {
+        match &track.art {
+            Some(art) => {
+                if self.cover.as_ref().is_none_or(|(id, _)| *id != art.id) {
+                    let image = egui::ColorImage::from_rgba_unmultiplied([art.width, art.height], &art.rgba);
+                    self.cover = Some((art.id, ui.ctx().load_texture("player-cover", image, egui::TextureOptions::LINEAR)));
+                }
+                if let Some((_, texture)) = &self.cover {
+                    // Whole, whatever its shape.
+                    let size = vec2(art.width as f32, art.height as f32);
+                    let size = size * (rect.width() / size.x.max(size.y).max(1.0));
+                    let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                    ui.painter().image(texture.id(), Rect::from_center_size(rect.center(), size), uv, Color32::WHITE);
+                }
+            }
+            None => {
+                self.cover = None;
+                kit::paint::icon(ui.painter(), rect.shrink(14.0), Icon::Note, kit::accent());
+            }
+        }
+        ui.painter().rect_stroke(rect, 0, Stroke::new(1.0, kit::accent().gamma_multiply(0.5)), StrokeKind::Outside);
+    }
+
+    fn names(&self, ui: &mut egui::Ui, rect: Rect, track: &Track) {
+        let painter = ui.painter();
+        let top = if track.artist.is_empty() { rect.center().y - 9.0 } else { rect.top() + 7.0 };
+        kit::paint::text_elided(painter, pos2(rect.left(), top), &track.title, kit::text_strong(14.0), kit::TEXT, rect.width());
+        if !track.artist.is_empty() {
+            let below = pos2(rect.left(), rect.top() + 27.0);
+            kit::paint::text_elided(painter, below, &track.artist, kit::text(12.5), kit::MUTED, rect.width());
+        }
+        // Read out as one line, and in full when a name is cut off.
+        let whole = if track.artist.is_empty() { track.title.clone() } else { format!("{} by {}", track.title, track.artist) };
+        let response = ui.interact(rect, ui.scope_id().with("player-song"), Sense::hover());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &whole));
+        response.on_hover_text(whole);
+    }
+
+    /// The times and the line between them; pressing or dragging it seeks.
+    fn progress(&mut self, ui: &mut egui::Ui, rect: Rect, track: &Track) -> Option<Command> {
+        let (Some(time), Some(position)) = (track.time, track.position(Instant::now())) else {
+            self.dragged = None;
+            return None;
+        };
+        if track.playing {
+            ui.ctx().request_repaint_after(STEP);
+        }
+        let line = Rect::from_min_max(pos2(rect.left() + TIME, rect.top()), pos2(rect.right() - TIME, rect.bottom()));
+        if line.width() <= 0.0 {
+            return None;
+        }
+        let seek = track.controls.seek;
+        let response = ui.interact(line, ui.scope_id().with("player-progress"), if seek { Sense::click_and_drag() } else { Sense::hover() });
+        let pointed = response.interact_pointer_pos().map(|p| ((p.x - line.left()) / line.width()).clamp(0.0, 1.0));
+        let mut pressed = None;
+        if seek {
+            if response.dragged() {
+                self.dragged = pointed.or(self.dragged);
+            }
+            if response.drag_stopped() || response.clicked() {
+                if let Some(to) = self.dragged.take().or(pointed) {
+                    pressed = Some(Command::Seek(time.length.mul_f32(to)));
+                }
+            }
+        }
+        if !response.dragged() {
+            self.dragged = None;
+        }
+        let done = self.dragged.unwrap_or_else(|| (position.as_secs_f64() / time.length.as_secs_f64().max(0.001)) as f32);
+        let at = self.dragged.map_or(position, |to| time.length.mul_f32(to));
+        let painter = ui.painter();
+        let y = line.center().y;
+        painter.hline(line.x_range(), y, Stroke::new(3.0, kit::look().track));
+        let x = line.left() + line.width() * done.clamp(0.0, 1.0);
+        painter.hline(line.left()..=x, y, Stroke::new(3.0, kit::accent()));
+        if seek {
+            response.widget_info(|| egui::WidgetInfo::slider(true, at.as_secs_f64().floor(), "Position in the song"));
+            if response.hovered() || response.dragged() {
+                painter.circle_filled(pos2(x, y), 5.0, kit::accent());
+            }
+            response.on_hover_cursor(egui::CursorIcon::PointingHand);
+        }
+        painter.text(pos2(line.left() - space::S, y), Align2::RIGHT_CENTER, clock(at), kit::mono(11.0), kit::MUTED);
+        painter.text(pos2(line.right() + space::S, y), Align2::LEFT_CENTER, clock(time.length), kit::mono(11.0), kit::MUTED);
+        pressed
+    }
+}
+
+/// A made-up song for pictures (`BANADA_BUDDY_PREVIEW="music"`): `music-paused`,
+/// and `music-bare` for a player that allows little and has no cover.
+#[cfg(any(debug_assertions, test))]
+pub fn sample(words: &str) -> Option<Track> {
+    use crate::services::media::{Art, Controls, Repeat, Timeline};
+    let has = |word: &str| words.split_whitespace().any(|w| w == word);
+    let bare = has("music-bare");
+    if !(bare || has("music") || has("music-paused")) {
+        return None;
+    }
+    const SIDE: usize = 64;
+    let rgba = (0..SIDE * SIDE)
+        .flat_map(|i| {
+            let (x, y) = ((i % SIDE) as u8 * 3, (i / SIDE) as u8 * 3);
+            [40 + x / 2, 60 + y / 2, 200 - y / 2, 255]
+        })
+        .collect();
+    let all = Controls { play_pause: true, previous: true, next: true, shuffle: true, repeat: true, seek: true };
+    Some(Track {
+        title: if bare { "A video with a very long name that can't possibly fit in the space there is".into() } else { "Night Drive".into() },
+        artist: if bare { String::new() } else { "The Floes".into() },
+        art: (!bare).then(|| std::sync::Arc::new(Art { id: 1, width: SIDE, height: SIDE, rgba })),
+        playing: !has("music-paused"),
+        time: (!bare).then(|| Timeline { position: Duration::from_secs(73), length: Duration::from_secs(214), speed: 1.0, at: Instant::now() }),
+        controls: if bare { Controls { play_pause: true, ..Controls::default() } } else { all },
+        shuffle: !bare,
+        repeat: Repeat::Off,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn times_read_like_a_player() {
+        let at = |s| clock(Duration::from_secs(s));
+        assert_eq!((at(0), at(187), at(3729)), ("0:00".into(), "3:07".into(), "1:02:09".into()));
+    }
+
+    /// From the smallest window with the sidebar open to a wide one, and
+    /// narrower still (zoomed in): nothing leaves the strip or covers anything.
+    #[test]
+    fn everything_fits_the_strip() {
+        for width in [560.0, 700.0, 900.0, 1200.0, 2400.0] {
+            let strip = Rect::from_min_size(pos2(100.0, 500.0), vec2(width, HEIGHT));
+            let at = places(strip);
+            let all: Vec<Rect> = [at.art, at.words, at.progress].into_iter().chain(at.buttons).collect();
+            for (i, a) in all.iter().enumerate() {
+                assert!(strip.contains_rect(*a), "{width}: {a:?} leaves the strip");
+                for b in &all[i + 1..] {
+                    assert!(!a.shrink(0.5).intersects(*b), "{width}: {a:?} covers {b:?}");
+                }
+            }
+        }
+    }
+
+    /// Press at `spot` in a window of the smallest size, and say what was asked.
+    fn press(track: &Track, spot: impl Fn(&Places) -> egui::Pos2) -> Option<Command> {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let mut player = Player::default();
+        let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(700.0, 660.0));
+        let at = spot(&places(Rect::from_min_max(pos2(0.0, screen.bottom() - HEIGHT), screen.max)));
+        let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let mut asked = None;
+        // Drawn once, then the pointer comes, goes down and up again.
+        for events in [vec![], vec![egui::Event::PointerMoved(at)], vec![button(true)], vec![button(false)], vec![]] {
+            let input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
+            let mut got = None;
+            let mut drawn = ctx.run_ui(input, |ui| got = player.show(ui, track));
+            // Nothing draws it here.
+            drawn.textures_delta.clear();
+            asked = asked.or(got);
+        }
+        asked
+    }
+
+    #[test]
+    fn the_buttons_ask_for_what_they_say() {
+        let track = sample("music").unwrap();
+        let button = |n: usize| move |p: &Places| p.buttons[n].center();
+        assert_eq!(press(&track, button(0)), Some(Command::Shuffle(false)));
+        assert_eq!(press(&track, button(1)), Some(Command::Previous));
+        assert_eq!(press(&track, button(2)), Some(Command::PlayPause));
+        assert_eq!(press(&track, button(3)), Some(Command::Next));
+        assert_eq!(press(&track, button(4)), Some(Command::Repeat(crate::services::media::Repeat::All)));
+        let middle = |p: &Places| p.progress.center();
+        let Some(Command::Seek(to)) = press(&track, middle) else { panic!("no seek") };
+        assert!(to.abs_diff(Duration::from_secs(107)) < Duration::from_secs(2), "{to:?}");
+    }
+
+    #[test]
+    fn what_the_player_cant_do_cant_be_pressed() {
+        let track = sample("music-bare").unwrap();
+        for n in [0, 1, 3, 4] {
+            assert_eq!(press(&track, |p| p.buttons[n].center()), None, "button {n}");
+        }
+        assert_eq!(press(&track, |p| p.buttons[2].center()), Some(Command::PlayPause));
+        assert_eq!(press(&track, |p| p.progress.center()), None);
+    }
+
+    /// Presses the strip's buttons against the Spotify this PC is playing, and
+    /// puts playback back after. It skips songs, so it only runs when asked:
+    /// `cargo test -p client -- --ignored --nocapture --exact shell::player::tests::the_buttons_work_on_what_plays_here`.
+    #[test]
+    #[ignore = "takes over the player of this PC for a minute"]
+    fn the_buttons_work_on_what_plays_here() {
+        use crate::services::media::Media;
+        let mut media = Media::default();
+        media.listen(true, || Box::new(|| {}));
+        let wait = |ms| std::thread::sleep(Duration::from_millis(ms));
+        wait(3000);
+        let Some(first) = media.track() else {
+            panic!("nothing is loaded")
+        };
+        // A browser's video can't be shuffled: only a music player is pressed.
+        assert!(
+            first.controls.shuffle && first.controls.repeat,
+            "not a music player: {first:?}"
+        );
+        let started = Instant::now();
+        let was = first.position(started).unwrap_or_default();
+        let mut failed: Vec<String> = Vec::new();
+        let say = |step: &str, t: &Track| {
+            let art = t.art.as_ref().map(|a| (a.width, a.height, a.id % 100_000));
+            println!(
+                "{step:<14} {} | {} | playing={} at={:?} of={:?} shuffle={} repeat={:?} art={art:?}",
+                t.title,
+                t.artist,
+                t.playing,
+                t.position(Instant::now()).map(|p| p.as_secs()),
+                t.time.map(|t| t.length.as_secs()),
+                t.shuffle,
+                t.repeat
+            );
+        };
+        say("start", &first);
+        // Press where the strip has it, pass that on as the shell does, and
+        // read what the player says once it has had time to answer.
+        let click = |media: &mut Media, step: &str, spot: &dyn Fn(&Places) -> egui::Pos2, ms| {
+            let track = media.track().expect("the player went away");
+            assert!(
+                track.controls.shuffle,
+                "another player took over: {track:?}"
+            );
+            let command =
+                press(&track, spot).unwrap_or_else(|| panic!("{step}: the button did nothing"));
+            media.send(command);
+            wait(ms);
+            let now = media.track().expect("the player went away");
+            say(step, &now);
+            now
+        };
+        let button = |n: usize| move |p: &Places| p.buttons[n].center();
+        let mut check = |ok: bool, what: &str| {
+            if !ok {
+                failed.push(what.to_owned());
+            }
+        };
+        let at = |t: &Track| t.position(Instant::now()).unwrap_or_default().as_secs_f64();
+
+        let a = at(&media.track().unwrap());
+        wait(3000);
+        check(
+            at(&media.track().unwrap()) - a > 2.0,
+            "progress doesn't move while playing",
+        );
+
+        let paused = click(&mut media, "pause", &button(2), 3500);
+        check(!paused.playing, "pause");
+        let a = at(&paused);
+        wait(2500);
+        check(
+            (at(&media.track().unwrap()) - a).abs() < 0.5,
+            "progress moves while paused",
+        );
+        check(click(&mut media, "play", &button(2), 3500).playing, "play");
+
+        let middle = |p: &Places| p.progress.center();
+        let sought = click(&mut media, "seek middle", &middle, 3500);
+        let half = sought.time.map_or(0.0, |t| t.length.as_secs_f64() / 2.0);
+        check((at(&sought) - half - 3.5).abs() < 5.0, "seek");
+
+        let next = click(&mut media, "next", &button(3), 2500);
+        check(next.title != first.title, "next: the same title");
+        check(
+            next.art.as_ref().map(|a| a.id) != first.art.as_ref().map(|a| a.id),
+            "next: the same cover",
+        );
+        let mut back = click(&mut media, "previous", &button(1), 2500);
+        if back.title == next.title {
+            back = click(&mut media, "previous again", &button(1), 2500);
+        }
+        check(back.title == first.title, "previous");
+        // Spotify has handed out one cover as different bytes: no ids compared.
+        check(back.art.is_some(), "previous: no cover");
+
+        check(
+            click(&mut media, "shuffle", &button(0), 3000).shuffle != first.shuffle,
+            "shuffle",
+        );
+        check(
+            click(&mut media, "shuffle back", &button(0), 3000).shuffle == first.shuffle,
+            "shuffle back",
+        );
+
+        let mut mode = first.repeat;
+        for _ in 0..3 {
+            mode = mode.next();
+            let got = click(&mut media, "repeat", &button(4), 3000).repeat;
+            check(got == mode, &format!("repeat {mode:?}, got {got:?}"));
+        }
+
+        // Put it back: the same song, as far on as it would be by now.
+        let now = media.track().expect("the player went away");
+        // Not past its end: that would only skip on to another song.
+        let due = was + started.elapsed();
+        let still_on = now
+            .time
+            .is_some_and(|t| due + Duration::from_secs(5) < t.length);
+        if now.title == first.title && still_on {
+            media.send(Command::Seek(due));
+        }
+        wait(1000);
+        if now.playing != first.playing {
+            media.send(Command::PlayPause);
+        }
+        if now.shuffle != first.shuffle {
+            media.send(Command::Shuffle(first.shuffle));
+        }
+        if now.repeat != first.repeat {
+            media.send(Command::Repeat(first.repeat));
+        }
+        wait(3500);
+        say("restored", &media.track().expect("the player went away"));
+        assert!(failed.is_empty(), "{failed:?}");
+    }
+}

@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     aura::Aura,
-    buddy::{most_extra, possible_days, Buddy, Card, Feat, Made, Reroll, EXTRA_A_DAY, NAME_CHARS},
+    buddy::{most_extra, or_default, possible_days, Buddy, Card, Feat, Made, Reroll, EXTRA_A_DAY, NAME_CHARS},
     identity::clean_name,
     pc::days_since_1970,
 };
@@ -194,6 +194,14 @@ mod keep_tests {
         first.merge(&offer(Species::Owl, false));
         assert_eq!(first.reroll, Some(Reroll { offer: Species::Seal, done: true }));
     }
+
+    #[test]
+    fn an_animal_from_a_newer_banada_costs_only_what_names_it() {
+        let text = r#"{"name":"Pixel","days":5,"reroll":{"offer":"yeti"},"made":{"at":7,"buddy":{"species":"yeti"}},
+            "met":{"own":{"species":"yeti"},"aura":null}}"#;
+        let keep: Keep = serde_json::from_str(text).unwrap();
+        assert_eq!(keep, Keep { name: "Pixel".into(), days: 5, ..Keep::default() });
+    }
 }
 
 /// How an account goes by in the lineup: a hash, so friends don't get each
@@ -234,16 +242,16 @@ pub struct Keep {
     pub fish: u32,
     pub slides: u32,
     /// `None`: the four questions were neither answered nor skipped yet.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(deserialize_with = "or_default", skip_serializing_if = "Option::is_none")]
     pub met: Option<Outcome>,
     /// What it was changed to since; the newest wins.
-    #[serde(skip_serializing_if = "Made::is_unset")]
+    #[serde(deserialize_with = "or_default", skip_serializing_if = "Made::is_unset")]
     pub made: Made,
     /// When the owner last set the hats by hand: a list from before that no
     /// longer counts, so a hat taken away stays away.
     pub hats_set: u64,
     /// The one reroll, once used.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(deserialize_with = "or_default", skip_serializing_if = "Option::is_none")]
     pub reroll: Option<Reroll>,
 }
 

@@ -219,6 +219,15 @@ impl App {
                 self.friends.test_visit(Visit { id: id.chars().take(40).collect(), from: from.clone(), kind, left, made });
                 self.test_state()
             }
+            // The owner's buddy wipe, as the lineup would bring it.
+            "wipe" => {
+                self.need_buddy()?;
+                let number = self.settings.get().buddy_wipe + 1;
+                let everything = if first == Some("everything") { number } else { 0 };
+                let wipe = banada_core::buddy::Wipe { number, at: u64::MAX, everything };
+                self.wipe_buddy(&wipe, &egui::Context::default());
+                self.test_state()
+            }
             "visit-answer" => {
                 let (_, sent) = one_of(first, &ANSWERS, |(word, _)| word.to_owned(), "answer")?;
                 self.friends.test_answer(sent);

@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 
 use banada_core::{
     aura::Aura,
-    buddy::{pick_key, Buddy, Card, CardPost, Doing, Feat, Friend, Glow, Made, Reroll, Species, Stage, Temper},
+    buddy::{pick_key, Buddy, Card, CardPost, Doing, Feat, Friend, Glow, Made, Reroll, Species, Stage, Temper, Wipe},
 };
 use banada_ui::{
     self as kit,
@@ -56,7 +56,7 @@ use crate::{
         media::Playing,
         memories::{days_between, Memories},
         notify::Notifications,
-        settings::{Met, Settings, SettingsStore},
+        settings::{BuddySave, Met, Settings, SettingsStore},
         tasks::Tasks,
         year,
     },
@@ -190,7 +190,41 @@ pub fn key(settings: &Settings) -> String {
 /// buddy comes from another one. Two players on one PC must not get the same.
 fn seed(settings: &Settings) -> String {
     let under = picked_under(settings);
-    if under == pick_key(&settings.install_id) { settings.install_id.clone() } else { under }
+    let seed = if under == pick_key(&settings.install_id) { settings.install_id.clone() } else { under };
+    // After a wipe the roll is a new one, or the same answers (and every
+    // skip) would bring back the same buddy.
+    match settings.buddy_wipe {
+        0 => seed,
+        n => format!("{seed}#{n}"),
+    }
+}
+
+/// The owner's buddy wipe: this PC's buddy goes, and it hatches again. With
+/// `everything` its best score and what it wore go too (the igloo's own part is
+/// `Games::wipe`). Returns whether there was a buddy to take; `None`: this PC
+/// has been through this wipe already.
+pub fn wipe(settings: &mut Settings, wipe: &Wipe) -> Option<bool> {
+    if wipe.number <= settings.buddy_wipe {
+        return None;
+    }
+    let everything = wipe.everything > settings.buddy_wipe;
+    settings.buddy_wipe = wipe.number;
+    let old = &settings.buddy;
+    // None yet, or one that hatched after the wipe while the site was off.
+    if old.name.is_empty() || old.hatched_at >= wipe.at {
+        return Some(false);
+    }
+    let mut memories = Memories::default();
+    memories.quiet = old.memories.quiet;
+    settings.buddy = BuddySave {
+        version: old.version.clone(),
+        pick: old.pick,
+        memories,
+        best: if everything { 0 } else { old.best },
+        wear: old.wear.filter(|_| !everything),
+        ..BuddySave::default()
+    };
+    Some(true)
 }
 
 /// The buddy of these settings: the owner's pick, else who hatched from the
@@ -235,9 +269,9 @@ fn met(seed: &str, done: quiz::Done, hatched: bool, taken: &[Species]) -> Met {
         quiz::Done::Skipped => Met {
             answers: None,
             traits: Vec::new(),
-            // Whoever skips has the id's own buddy, unless somebody else holds
-            // that animal.
-            own: Some(Buddy::of_among(seed, taken)).filter(|b| !hatched && *b != Buddy::of(seed)),
+            // Whoever skips gets the id's own colours and temper, and an animal
+            // nobody holds. It is kept, so more animals later swap nobody's.
+            own: (!hatched).then(|| Buddy::of_among(seed, taken)),
             aura: Aura::of(seed),
         },
     }
@@ -284,7 +318,7 @@ pub fn post(settings: &Settings, doing: Option<Doing>) -> CardPost {
     let status = doing.filter(|_| card.is_some() && !appear_offline);
     let visitors = card.is_some().then_some(!settings.skip_visits);
     let edits = card.is_some();
-    CardPost { card, keep, appear_offline, status, visitors, edits, ..CardPost::default() }
+    CardPost { card, keep, appear_offline, status, visitors, edits, wipe: settings.buddy_wipe, ..CardPost::default() }
 }
 
 /// Why the buddy is awake while everything is up to date.
@@ -409,6 +443,15 @@ impl Default for BuddyUi {
 }
 
 impl BuddyUi {
+    /// The buddy was wiped: whatever was open about it is closed, and the
+    /// next one gets a fresh block of ice.
+    pub fn start_over(&mut self) {
+        let new = BuddyUi::default();
+        (self.hatch, self.quiz, self.found) = (new.hatch, new.quiz, new.found);
+        (self.how_we_met, self.rerolling, self.rename, self.thaw) = (false, false, None, None);
+        (self.happy, self.jar, self.gained, self.welcomed) = (false, 0, None, None);
+    }
+
     /// The ice is open, but the buddy has no name yet.
     pub fn just_met(&self, settings: &SettingsStore) -> bool {
         self.door(settings.get()) == Door::Hatch && self.hatch.out()
@@ -456,6 +499,8 @@ impl BuddyUi {
             settings.update(|s| {
                 s.buddy.style(|b| b.name = name);
                 s.buddy.since = crate::services::local_date();
+                // `style` has just put the time there.
+                s.buddy.hatched_at = s.buddy.styled;
             });
         }
     }
@@ -1461,6 +1506,27 @@ mod tests {
     }
 
     #[test]
+    fn a_wipe_takes_the_buddy_once_and_the_next_roll_is_new() {
+        let mut s = Settings { install_id: "0123456789abcdef0123456789abcdef".into(), ..Settings::default() };
+        s.buddy = BuddySave { name: "Pixel".into(), days: 40, best: 900, hats: vec![Hat::Toque], wear: Some(Item::BowTie), ..BuddySave::default() };
+        s.buddy.memories.quiet = true;
+        let before = seed(&s);
+        let first = Wipe { number: 1, at: 500, everything: 0 };
+        assert_eq!(wipe(&mut s, &first), Some(true));
+        assert_eq!((s.buddy.name.as_str(), s.buddy.days, s.buddy.best, s.buddy.wear), ("", 0, 900, Some(Item::BowTie)));
+        assert!(s.buddy.hats.is_empty() && s.buddy.memories.quiet);
+        assert_ne!(seed(&s), before);
+        s.buddy.name = "Bolt".into();
+        s.buddy.hatched_at = 600;
+        assert_eq!(wipe(&mut s, &first), None, "only once");
+        // It hatched after the second one, while the site was off.
+        assert_eq!(wipe(&mut s, &Wipe { number: 2, at: 550, everything: 0 }), Some(false));
+        // Slept through a full wipe and a plain one: still a full one.
+        assert_eq!(wipe(&mut s, &Wipe { number: 4, at: 700, everything: 3 }), Some(true));
+        assert_eq!((s.buddy.best, s.buddy.wear, s.buddy_wipe), (0, None, 4));
+    }
+
+    #[test]
     fn what_matters_most_shows() {
         let facts = |updates, working, server_asleep| Facts { updates, working, server_asleep, friend_in: false };
         assert_eq!(mood(false, &Facts { friend_in: true, ..facts(0, None, true) }), Mood::FriendIn);
@@ -1590,7 +1656,7 @@ mod tests {
     }
 
     #[test]
-    fn whoever_skips_gets_the_ids_own_buddy() {
+    fn whoever_skips_gets_a_buddy_that_is_kept() {
         let ctx = egui::Context::default();
         kit::setup(&ctx);
         let mut settings = store();
@@ -1602,7 +1668,9 @@ mod tests {
         let mut pal = still();
         assert!(pal.has_the_window(&settings) && !needs_aura(settings.get()));
         click(&mut pal, &mut settings, &ctx, SKIP);
-        assert_eq!(of(settings.get()).buddy, Buddy { aura: Some(Aura::of(&id)), ..Buddy::of(&id) });
+        let hatched = Buddy::of_among(&id, &[]);
+        assert_eq!(settings.get().buddy.met.as_ref().and_then(|m| m.own), Some(hatched));
+        assert_eq!(of(settings.get()).buddy, Buddy { aura: Some(Aura::of(&id)), ..hatched });
         // On to the ice, also after a restart.
         assert!(pal.quiz.is_none() && pal.has_the_window(&settings));
         let mut again = still();
