@@ -16,7 +16,7 @@ use banada_admin::{
     usage,
 };
 use banada_core::{
-    buddy::{Gift, Purse},
+    buddy::{Gift, Purse, Wipe},
     pc_card::{PcCard, Storage},
 };
 use banada_ui::{
@@ -46,6 +46,9 @@ pub struct BuddiesUi {
     editing: Option<(String, EditForm)>,
     /// The last thing done, for the line under the header.
     said: Option<(bool, String)>,
+    /// "Wipe all buddies" was pressed: the question is open, with its
+    /// "clear the igloos too" tick.
+    wiping: Option<bool>,
 }
 
 impl BuddiesUi {
@@ -183,6 +186,8 @@ enum Action {
     Close,
     Send(String, Box<Gift>),
     Cancel(String, String),
+    /// `true`: the igloos too.
+    Wipe(bool),
 }
 
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
@@ -199,8 +204,10 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let form = &mut ui_state.form;
     let editing = &mut ui_state.editing;
     let said = &ui_state.said;
+    let wiping = &mut ui_state.wiping;
     let now = now();
     let claimed = ui_state.claimed;
+    let last = app.ws.as_ref().map(|ws| buddies::last_wipe(&usage::dir_for_site(&ws.site()))).unwrap_or_default();
 
     egui::CentralPanel::default()
         .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 32, right: 32, top: 28, bottom: 16 }))
@@ -250,6 +257,9 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                     }
                     ui.add_space(10.0);
                 }
+                if let Some(a) = wipe_card(ui, wiping, last, now) {
+                    action = Some(a);
+                }
             });
         });
 
@@ -279,6 +289,14 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                 Ok(true) => (true, "Taken back before it arrived.".to_owned()),
                 Ok(false) => (false, "It already arrived. Send the opposite to undo it.".to_owned()),
                 Err(e) => (false, format!("Couldn't take it back: {e}")),
+            });
+            refresh = true;
+        }
+        Some(Action::Wipe(everything)) => {
+            (state.wiping, state.form, state.editing) = (None, None, None);
+            state.said = Some(match buddies::wipe(&dir, everything, now) {
+                Ok(_) => (true, "Buddies wiped. Each friend hatches again the next time their Banada is open.".to_owned()),
+                Err(e) => (false, format!("Couldn't wipe the buddies: {e}")),
             });
             refresh = true;
         }
@@ -404,6 +422,49 @@ fn buddy_card(
                 });
             }
         }
+    });
+    action
+}
+
+/// Start everyone over. It asks once more, since there is no undo.
+fn wipe_card(ui: &mut egui::Ui, wiping: &mut Option<bool>, last: Wipe, now: u64) -> Option<Action> {
+    let mut action = None;
+    kit::card(ui, |ui| {
+        ui.label(RichText::new("Buddy wipe").font(bold(16.0)).color(TEXT));
+        ui.label(RichText::new("Everyone's buddy goes and they hatch again: new animal, name, aura, age and hats.").color(DESC));
+        if last.number > 0 {
+            ui.label(RichText::new(format!("Last wipe {}", usage::format_ago(last.at, now))).color(MUTED));
+        }
+        ui.add_space(6.0);
+        let Some(mut everything) = *wiping else {
+            if kit::small_button(ui, "Wipe all buddies\u{2026}", true) {
+                *wiping = Some(false);
+            }
+            return;
+        };
+        ui.checkbox(&mut everything, "Also clear shells, food, Snow Market things, village and scores");
+        *wiping = Some(everything);
+        let kept = if everything {
+            "Nothing is kept but Wrapped."
+        } else {
+            "Shells, food, Snow Market things, village, scores and Wrapped are kept."
+        };
+        ui.label(RichText::new(kept).color(TEXT));
+        ui.label(
+            RichText::new(
+                "This can't be undone. It needs the site server and everyone's Banada to be a version with the wipe: \
+                 a friend on an older one drops out of the lineup until they update.",
+            )
+            .color(AMBER),
+        );
+        ui.horizontal(|ui| {
+            if primary_button(ui, "Yes, wipe everyone's buddy", true) {
+                action = Some(Action::Wipe(everything));
+            }
+            if kit::small_button(ui, "Cancel", true) {
+                *wiping = None;
+            }
+        });
     });
     action
 }

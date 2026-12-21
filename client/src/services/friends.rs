@@ -36,7 +36,7 @@ use std::{
 
 use banada_core::{
     account::{parse_me, Me},
-    buddy::{parse_gifts, parse_lineup, parse_lineup_keys, parse_taken, CardPost, Friend, Gift, Species, MAX_GOT},
+    buddy::{parse_gifts, parse_lineup, parse_lineup_keys, parse_taken, parse_wipe, CardPost, Friend, Gift, Species, Wipe, MAX_GOT},
     visit::{parse_reply, parse_visits, Ask, Visit, Word},
     pc_card::{PackNews, PcCard},
 };
@@ -85,6 +85,8 @@ struct Answer {
     taken: Vec<Species>,
     /// Signed in, but not let in yet.
     waiting: bool,
+    /// The owner's newest buddy wipe.
+    wipe: Option<Wipe>,
     /// Which session it was for (`account::is_current`).
     turn: u64,
 }
@@ -168,6 +170,8 @@ pub struct Friends {
     got: Vec<String>,
     /// What the site last said other friends hold; empty until it did.
     taken: Vec<Species>,
+    /// The wipe from the last answer, for the shell.
+    wipe: Option<Wipe>,
     /// The doorbell rang for a gift while a post was out: post again after.
     again: bool,
     /// Buddy visits from the last answer, for the shell.
@@ -191,7 +195,7 @@ impl Default for Friends {
             match status {
                 200 => {
                     let friends = parse_lineup(&answer).ok_or_else(|| "the answer isn't a lineup".to_owned())?;
-                    Ok(Answer { friends, keys: parse_lineup_keys(&answer), me: parse_me(&answer), gifts: parse_gifts(&answer), visits: parse_visits(&answer), taken: parse_taken(&answer), waiting: false, turn })
+                    Ok(Answer { friends, keys: parse_lineup_keys(&answer), me: parse_me(&answer), gifts: parse_gifts(&answer), visits: parse_visits(&answer), taken: parse_taken(&answer), wipe: parse_wipe(&answer), waiting: false, turn })
                 }
                 403 => Ok(Answer { waiting: true, turn, ..Answer::default() }),
                 _ => Err(format!("the site answered {status}")),
@@ -220,6 +224,7 @@ impl Friends {
             gifts: Vec::new(),
             got: Vec::new(),
             taken: Vec::new(),
+            wipe: None,
             again: false,
             visits: Vec::new(),
             visiting: Arc::new(post_visit),
@@ -282,6 +287,11 @@ impl Friends {
         } else {
             self.asked = None;
         }
+    }
+
+    /// The owner's newest buddy wipe, as the last answer had it.
+    pub fn wipe(&mut self) -> Option<Wipe> {
+        self.wipe.take()
     }
 
     /// The owner's gifts that just came. Put them in, then call `got`.
@@ -397,6 +407,7 @@ impl Friends {
                     // The site has read the `got` that went with this post.
                     self.got.retain(|id| !self.sent.got.contains(id));
                     self.gifts = answer.gifts;
+                    self.wipe = answer.wipe;
                     self.visits = answer.visits;
                     self.taken = answer.taken;
                 }
