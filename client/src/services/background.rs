@@ -84,6 +84,9 @@ mod imp {
     /// The event a second start sets. Per user ("Local\"), and debug builds
     /// use their own so a test copy never steals the real one's window.
     fn event_name() -> Vec<u16> {
+        if cfg!(feature = "ui-testing") {
+            return wide("Local\\Banada-show-ui-test");
+        }
         wide(if cfg!(debug_assertions) { "Local\\Banada-show-debug" } else { "Local\\Banada-show" })
     }
 
@@ -261,6 +264,10 @@ mod imp {
 
     /// Start (hidden, in the tray) when the user signs in, or stop doing so.
     pub fn set_start_with_windows(on: bool) -> Result<(), String> {
+        // Would put the test copy in the real start-up list.
+        if cfg!(feature = "ui-testing") {
+            return Err("Not in a UI-testing build.".into());
+        }
         let key = open_run(KEY_SET_VALUE).ok_or("Couldn't open the Windows start-up list.")?;
         let name = wide(RUN_VALUE);
         let status = if on {

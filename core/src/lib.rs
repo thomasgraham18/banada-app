@@ -12,6 +12,7 @@ pub mod error;
 pub mod fetch;
 pub mod identity;
 pub mod install;
+pub mod loopback;
 pub mod manifest;
 pub mod minecraft;
 pub mod net;

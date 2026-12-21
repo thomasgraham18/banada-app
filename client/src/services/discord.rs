@@ -95,7 +95,8 @@ impl Default for Discord {
 impl Discord {
     /// Show this (`None` = nothing). Cheap to call every frame.
     pub fn show(&mut self, activity: Option<Activity>) {
-        if activity == self.told {
+        // A test run stays off the profile of whoever runs it.
+        if cfg!(feature = "ui-testing") || activity == self.told {
             return;
         }
         let shown = &self.shown;

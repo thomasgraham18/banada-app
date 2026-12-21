@@ -97,6 +97,11 @@ pub fn save(config: &Config) {
 
 /// A sensible place to suggest on first run.
 pub fn default_workspace() -> PathBuf {
+    // A test run's own, never the real one in Documents.
+    #[cfg(all(feature = "ui-testing", not(test)))]
+    if let Some(dir) = dir() {
+        return dir.join("workspace");
+    }
     dirs::document_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join("banada-workspace")

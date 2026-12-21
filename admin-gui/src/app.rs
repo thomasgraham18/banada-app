@@ -207,6 +207,11 @@ impl App {
 
     /// Open (and if needed create) a workspace folder and load it.
     pub fn start_workspace(&mut self, root: PathBuf) {
+        #[cfg(all(feature = "ui-testing", not(test)))]
+        if let Err(why) = crate::ui_testing::workspace_allowed(&root) {
+            self.status = Some((why, true));
+            return;
+        }
         let ws = Workspace::new(root.clone());
         if let Err(e) = ws.init() {
             self.status = Some((e.to_string(), true));

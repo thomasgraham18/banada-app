@@ -12,7 +12,23 @@ static DIRS: OnceLock<Option<AppDirs>> = OnceLock::new();
 
 /// Work out the folders. Called first thing in `main`; later calls reuse it.
 pub fn init() -> Option<&'static AppDirs> {
-    DIRS.get_or_init(|| AppDirs::detect().ok()).as_ref()
+    DIRS.get_or_init(detect).as_ref()
+}
+
+#[cfg(not(feature = "ui-testing"))]
+fn detect() -> Option<AppDirs> {
+    AppDirs::detect().ok()
+}
+
+/// A UI-testing build has only its scratch folder, never the real one. As a
+/// portable copy, it never replaces itself either.
+#[cfg(feature = "ui-testing")]
+fn detect() -> Option<AppDirs> {
+    // Unit tests don't go through `main`, so keep the usual folders there.
+    if cfg!(test) {
+        return AppDirs::detect().ok();
+    }
+    crate::ui_testing::dir().map(|dir| AppDirs::at(Mode::Portable, dir.clone()))
 }
 
 /// The folders, if they could be worked out.

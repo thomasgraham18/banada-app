@@ -5,8 +5,20 @@ mod features;
 mod games;
 mod services;
 mod shell;
+#[cfg(any(feature = "ui-testing", test))]
+#[cfg_attr(not(feature = "ui-testing"), allow(dead_code))] // only its tests run then
+mod ui_testing;
+
+#[cfg(all(feature = "ui-testing", not(debug_assertions)))]
+compile_error!("ui-testing is for debug builds only: it lets other programs drive the app");
 
 fn main() -> eframe::Result {
+    // Before anything is read or written.
+    #[cfg(feature = "ui-testing")]
+    if let Err(why) = ui_testing::check() {
+        eprintln!("Banada UI-testing build won't start: {why}");
+        std::process::exit(2);
+    }
     let dirs = services::dirs::init();
     if let Some(dirs) = dirs {
         services::log::init(&dirs.logs());
