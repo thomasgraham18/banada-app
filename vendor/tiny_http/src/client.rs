@@ -34,6 +34,9 @@ pub struct ClientConnection {
 
     // true if the connection goes through SSL
     secure: bool,
+
+    // Banada: one request per connection, and no body draining on drop
+    guarded: bool,
 }
 
 /// Error that can happen when reading a request.
@@ -65,7 +68,13 @@ impl ClientConnection {
             next_header_source: first_header,
             no_more_requests: false,
             secure,
+            guarded: false,
         }
+    }
+
+    /// Banada: see `Server::from_listener_guarded`.
+    pub(crate) fn guard(&mut self) {
+        self.guarded = true;
     }
 
     /// true if the connection is HTTPS
@@ -153,6 +162,7 @@ impl ClientConnection {
             *self.remote_addr.as_ref().unwrap(),
             data_source,
             writer,
+            !self.guarded,
         )
         .map_err(|e| {
             use crate::request;
@@ -235,6 +245,11 @@ impl Iterator for ClientConnection {
                 response
                     .raw_print(writer, HTTPVersion(1, 1), &[], false, None)
                     .ok();
+                // Banada: reading on here would wait for `rq`, which is still
+                // alive, and hold this thread for good.
+                if self.guarded {
+                    return None;
+                }
                 continue;
             }
 
@@ -258,6 +273,10 @@ impl Iterator for ClientConnection {
                 None if *rq.http_version() == HTTPVersion(1, 0) => self.no_more_requests = true,
                 _ => (),
             };
+
+            if self.guarded {
+                self.no_more_requests = true;
+            }
 
             // returning the request
             return Some(rq);

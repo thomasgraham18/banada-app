@@ -87,6 +87,8 @@
 //! # let response = tiny_http::Response::from_file(File::open(&Path::new("image.png")).unwrap());
 //! let _ = request.respond(response);
 //! ```
+// Banada: two warnings of the upstream code, shown because it is a path crate.
+#![allow(unused_imports, dead_code)]
 #![forbid(unsafe_code)]
 #![deny(rust_2018_idioms)]
 #![allow(clippy::match_like_matches_macro)]
@@ -243,6 +245,28 @@ impl Server {
         listener: L,
         ssl_config: Option<SslConfig>,
     ) -> Result<Server, Box<dyn Error + Send + Sync + 'static>> {
+        Self::start(listener, ssl_config, None)
+    }
+
+    /// Banada: `from_listener` for a server that faces strangers.
+    ///
+    /// * every accepted socket gets `stall` as its read and write timeout;
+    /// * a connection carries one request only, so nothing reads from it
+    ///   while the answer is being sent (answer with `Connection: close`);
+    /// * dropping a request never reads the rest of its body. Use
+    ///   `Request::into_parts` to read it, where blocking is all right.
+    pub fn from_listener_guarded<L: Into<Listener>>(
+        listener: L,
+        stall: Duration,
+    ) -> Result<Server, Box<dyn Error + Send + Sync + 'static>> {
+        Self::start(listener, None, Some(stall))
+    }
+
+    fn start<L: Into<Listener>>(
+        listener: L,
+        ssl_config: Option<SslConfig>,
+        stall: Option<Duration>,
+    ) -> Result<Server, Box<dyn Error + Send + Sync + 'static>> {
         let listener = listener.into();
         // building the "close" variable
         let close_trigger = Arc::new(AtomicBool::new(false));
@@ -294,6 +318,12 @@ impl Server {
                 let new_client = match server.accept() {
                     Ok((sock, _)) => {
                         use util::RefinedTcpStream;
+                        // Banada: a socket that can't have its timeouts is closed.
+                        if let Some(stall) = stall {
+                            if sock.set_stall_timeout(stall).is_err() {
+                                continue;
+                            }
+                        }
                         let (read_closable, write_closable) = match ssl {
                             None => RefinedTcpStream::new(sock),
                             #[cfg(any(feature = "ssl-openssl", feature = "ssl-rustls"))]
@@ -311,7 +341,11 @@ impl Server {
                             Some(ref _ssl) => unreachable!(),
                         };
 
-                        Ok(ClientConnection::new(write_closable, read_closable))
+                        let mut client = ClientConnection::new(write_closable, read_closable);
+                        if stall.is_some() {
+                            client.guard();
+                        }
+                        Ok(client)
                     }
                     Err(e) => Err(e),
                 };

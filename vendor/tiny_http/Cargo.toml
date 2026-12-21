@@ -1,5 +1,7 @@
-# tiny_http 0.12.0 from crates.io (MIT OR Apache-2.0, licences beside this file).
-# Only what is needed to build it was copied.
+# tiny_http 0.12.0 from crates.io (MIT OR Apache-2.0, licences beside this file),
+# with Banada's changes marked "Banada:" in src/: socket timeouts, one request
+# per connection and no body draining on drop, for `Server::from_listener_guarded`;
+# and its thread pool no longer lets a connection wait behind busy threads.
 # Only what is needed to build it was copied.
 [package]
 name = "tiny_http"

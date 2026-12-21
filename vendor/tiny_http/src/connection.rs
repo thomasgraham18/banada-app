@@ -78,6 +78,15 @@ impl std::io::Write for Connection {
     }
 }
 impl Connection {
+    /// Banada: a read or write that makes no progress for this long fails.
+    pub(crate) fn set_stall_timeout(&self, stall: std::time::Duration) -> std::io::Result<()> {
+        match self {
+            Self::Tcp(s) => s.set_read_timeout(Some(stall)).and_then(|()| s.set_write_timeout(Some(stall))),
+            #[cfg(unix)]
+            Self::Unix(s) => s.set_read_timeout(Some(stall)).and_then(|()| s.set_write_timeout(Some(stall))),
+        }
+    }
+
     /// Gets the peer's address. Some for TCP, None for Unix sockets.
     pub(crate) fn peer_addr(&mut self) -> std::io::Result<Option<SocketAddr>> {
         match self {

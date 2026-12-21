@@ -15,6 +15,8 @@ where
     reader: R,
     size: usize,
     last_read_signal: Sender<IoResult<()>>,
+    // Banada: false leaves the rest unread on drop.
+    drain: bool,
 }
 
 impl<R> EqualReader<R>
@@ -28,9 +30,16 @@ where
             reader,
             size,
             last_read_signal: tx,
+            drain: true,
         };
 
         (r, rx)
+    }
+
+    /// Banada: don't read the rest when dropped. That would block, and it
+    /// allocates whatever length the client claimed.
+    pub fn no_drain(&mut self) {
+        self.drain = false;
     }
 }
 
@@ -64,7 +73,7 @@ where
     R: Read,
 {
     fn drop(&mut self) {
-        let mut remaining_to_read = self.size;
+        let mut remaining_to_read = if self.drain { self.size } else { 0 };
 
         while remaining_to_read > 0 {
             let mut buf = vec![0; remaining_to_read];

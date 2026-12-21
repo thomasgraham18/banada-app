@@ -135,6 +135,8 @@ pub fn new_request<R, W>(
     remote_addr: Option<SocketAddr>,
     mut source_data: R,
     writer: W,
+    // Banada: read and throw away what is left of the body on drop?
+    drain: bool,
 ) -> Result<Request, RequestCreationError>
 where
     R: Read + Send + 'static,
@@ -212,7 +214,10 @@ where
 
             Box::new(Cursor::new(buffer)) as Box<dyn Read + Send + 'static>
         } else {
-            let (data_reader, _) = EqualReader::new(source_data, content_length); // TODO:
+            let (mut data_reader, _) = EqualReader::new(source_data, content_length); // TODO:
+            if !drain {
+                data_reader.no_drain();
+            }
             Box::new(FusedReader::new(data_reader)) as Box<dyn Read + Send + 'static>
         }
     } else if transfer_encoding.is_some() {
@@ -374,6 +379,21 @@ impl Request {
         }
 
         self.data_reader.as_mut().unwrap()
+    }
+
+    /// Banada: `into_writer`, keeping the body reader, so that the caller
+    /// decides when (and whether) the rest of the body is read. `None` if the
+    /// client still waits for `100 Continue` and has sent no body.
+    #[allow(clippy::type_complexity)]
+    pub fn into_parts(
+        mut self,
+    ) -> (
+        Box<dyn Write + Send + 'static>,
+        Option<Box<dyn Read + Send + 'static>>,
+    ) {
+        let reader = self.extract_reader_impl();
+        let reader = Some(reader).filter(|_| !self.must_send_continue);
+        (self.into_writer(), reader)
     }
 
     /// Turns the `Request` into a writer.
