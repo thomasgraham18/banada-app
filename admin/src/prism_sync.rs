@@ -17,7 +17,8 @@
 //! * [`commit_pack`] swaps the staged files into the pack, ready to publish.
 //!
 //! The instance is only read, except by [`push_config`], which the owner
-//! asks for file by file.
+//! asks for file by file, and `pack_details::fill_prism`, which writes the
+//! pack's version and author.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -40,6 +41,7 @@ use crate::{
     mcsync,
     minecraft::{clean_instance_cfg, pack_dir, put_in_place, real_dir, MINECRAFT_FOLDER},
     modrinth::set_aside,
+    pack_details::{Chosen, Details},
     publish::{blob_path, load_existing, to_json, write_atomic},
     scan::{is_junk, is_link, read_pack_config, Experience, HashCache, PackConfig},
     workspace::Workspace,
@@ -48,7 +50,7 @@ use crate::{
 /// The folder in the workspace that holds the links.
 const LINKS_FOLDER: &str = "prism-links";
 /// Files `push_config` replaced in the instance are kept here first.
-const BACKUPS_FOLDER: &str = "prism-backups";
+pub(crate) const BACKUPS_FOLDER: &str = "prism-backups";
 /// Prism's list of what the owner unticked when exporting.
 const PACKIGNORE: &str = ".packignore";
 /// Folders in the game folder Prism itself leaves out of every export.
@@ -125,6 +127,12 @@ pub struct Link {
     /// Files that ship although `.packignore` leaves them out.
     #[serde(default)]
     pub keep: BTreeSet<String>,
+    /// The version and author in Prism when Banada last had the same (see
+    /// `pack_details`). `None`: never compared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
 }
 
 fn link_path(ws: &Workspace, pack_id: &str) -> PathBuf {
@@ -403,7 +411,9 @@ pub fn link(ws: &Workspace, pack_id: &str, instance: &Path, server: Option<&Path
     let bytes = fs::read(&pack_file).map_err(|e| AdminError::io(&pack_file, e))?;
     read_pack_file(&bytes).map_err(|why| invalid(format!("That isn't a Prism instance: {why}.")))?;
     // Linking again (another server, say) keeps what the owner chose to ship.
-    let keep = load_link(ws, pack_id).ok().flatten().map(|l| l.keep).unwrap_or_default();
+    let old = load_link(ws, pack_id).ok().flatten();
+    let (version, author) = old.iter().find(|l| l.instance == instance).map(|l| (l.version.clone(), l.author.clone())).unwrap_or_default();
+    let keep = old.map(|l| l.keep).unwrap_or_default();
     let game = game_folder(instance)?;
     let excludes = Excludes::read(instance, &keep)?;
     let ours = jars_in(&instance.join(game).join(MODS_FOLDER), cache)?;
@@ -417,6 +427,8 @@ pub fn link(ws: &Workspace, pack_id: &str, instance: &Path, server: Option<&Path
         mods: BTreeMap::new(),
         synced: BTreeMap::new(),
         keep,
+        version,
+        author,
     };
     for (key, jar) in &ours {
         let friends = !excludes.blocks(&format!("{game}/{MODS_FOLDER}/{}", jar.info.file));
@@ -504,6 +516,8 @@ pub struct Look {
     pub server_blocked: Option<String>,
     /// Minecraft has the instance open.
     pub game_open: bool,
+    /// The pack's version and author.
+    pub details: Details,
     link: Link,
     server: Option<PathBuf>,
     ship: BTreeMap<String, Source>,
@@ -520,7 +534,7 @@ impl Look {
     }
 
     pub fn for_friends(&self) -> bool {
-        self.mods.iter().any(|m| m.friends) || self.other_files() > 0
+        self.mods.iter().any(|m| m.friends) || self.other_files() > 0 || self.details.changed
     }
 
     pub fn other_files(&self) -> usize {
@@ -548,6 +562,9 @@ impl Look {
         }
         if self.other_files() > 0 {
             what.push(count(self.other_files(), if self.mods.is_empty() { "file" } else { "other file" }));
+        }
+        if what.is_empty() {
+            return "The pack has a new version number or author for friends.".into();
         }
         let who = match (self.for_friends(), self.for_server()) {
             (true, true) => "friends and the server",
@@ -745,10 +762,14 @@ pub fn look(ws: &Workspace, pack_id: &str, server: Option<&ServerInfo>, cache: &
     // instance.cfg, cleaned for friends. If only Prism's window layout
     // differs from what the pack has, the pack's stays.
     let folder = pack_dir(ws, pack_id);
-    let name = pack_config(&folder)?.name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| pack_id.to_owned());
+    let config = pack_config(&folder)?;
+    let name = config.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| pack_id.to_owned());
     let cfg_path = instance.join(INSTANCE_CFG);
     let text = fs::read(&cfg_path).map_err(|e| AdminError::io(&cfg_path, e))?;
-    let mut cfg = without_ui(&clean_instance_cfg(&String::from_utf8_lossy(&text), &name)).into_bytes();
+    let text = String::from_utf8_lossy(&text);
+    let details = Details::compare(&link, &config, manifest.as_ref(), &text);
+    details.note_same(&mut link);
+    let mut cfg = without_ui(&clean_instance_cfg(&text, &name)).into_bytes();
     if let Ok(old) = fs::read(folder.join(INSTANCE_LOCATION).join(INSTANCE_CFG)) {
         if without_ui(&String::from_utf8_lossy(&old)).as_bytes() == cfg {
             cfg = old;
@@ -797,6 +818,7 @@ pub fn look(ws: &Workspace, pack_id: &str, server: Option<&ServerInfo>, cache: &
         stops,
         server_blocked,
         game_open: game_open(&mods_dir),
+        details,
         server: server.map(|s| s.folder.clone()),
         link,
         ship,
@@ -1033,14 +1055,20 @@ pub fn server_done(ws: &Workspace, pack_id: &str, look: &Look) -> Result<()> {
     save_link(ws, pack_id, &link)
 }
 
-/// Swap the staged files into the pack. Publishing it is the next step.
-pub fn commit_pack(ws: &Workspace, look: &Look, staged: &Staged) -> Result<()> {
+/// Swap the staged files into the pack, with the version and author chosen
+/// for this update. Publishing it is the next step.
+pub fn commit_pack(ws: &Workspace, look: &Look, staged: &Staged, chosen: &Chosen) -> Result<()> {
     if !look.for_friends() {
         staged.discard();
         return Ok(());
     }
     let folder = pack_dir(ws, &staged.pack_id);
-    put_in_place(ws, &folder, &staged.dir, &staged.instance(), pack_config(&folder)?)
+    let mut config = pack_config(&folder)?;
+    chosen.put_into(&mut config);
+    put_in_place(ws, &folder, &staged.dir, &staged.instance(), config)?;
+    let mut link = load_link(ws, &staged.pack_id)?.unwrap_or_else(|| look.link.clone());
+    look.details.agreed(&mut link);
+    save_link(ws, &staged.pack_id, &link)
 }
 
 /// A new, empty Minecraft pack to link to an instance.

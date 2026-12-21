@@ -7,6 +7,15 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- Banada Admin: a Minecraft pack has a **version** and **author** you can set, and a linked pack
+  keeps them the same as Prism's (the version and author fields of Prism's Modrinth and CurseForge
+  export windows). Set them in Prism and the next sync sends them to friends; set them in **Review
+  and sync** or **Edit details** and Prism gets them once it's closed. Later updates count up from
+  there by themselves (2.0.0, 2.0.1) and Prism follows. If both changed, Banada asks which to use.
+  A version can only go up.
+- Banada shows who made a Minecraft pack.
+
 ## [0.10.0] - 2026-12-20
 
 ### Added

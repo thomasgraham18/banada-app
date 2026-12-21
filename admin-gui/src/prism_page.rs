@@ -21,6 +21,7 @@ use std::{
 use banada_admin::{
     mcprocess::State,
     mcserver::ServerInfo,
+    pack_details::{self, check_version, Chosen},
     prism_sync::{self, Change, Dest, Instance, Look, ModChange, Staged, Swapped},
     usage::file_stamp_now,
     workspace::{PackDoc, Workspace},
@@ -42,6 +43,8 @@ const STOP_WAIT: Duration = Duration::from_secs(180);
 const START_WAIT: Duration = Duration::from_secs(600);
 /// It must stay up this long after "Done": some mods crash it just then.
 const SETTLE: Duration = Duration::from_secs(5);
+/// How often to see whether Prism was closed, while it has yet to be told something.
+const CLOSED_CHECK: Duration = Duration::from_secs(3);
 
 /// What is known about one pack's link.
 enum Seen {
@@ -85,7 +88,34 @@ pub struct PrismUi {
     all_mods: bool,
     filter: String,
     notes: String,
+    /// The next update's version and author, once typed over what was offered.
+    typed: Typed,
+    /// When Prism was last seen open with something still to tell it.
+    waiting_for_prism: Option<Instant>,
     run: Option<Run>,
+}
+
+#[derive(Default)]
+struct Typed {
+    version: Option<String>,
+    author: Option<String>,
+}
+
+impl Typed {
+    /// What the next update gets, or why it can't yet.
+    fn chosen(&self, look: &Look) -> Result<Chosen, String> {
+        let d = &look.details;
+        let author = match &self.author {
+            Some(a) => a.trim().to_owned(),
+            None if d.author_clash.is_some() => return Err("Choose the author first.".into()),
+            None => d.author.clone(),
+        };
+        if self.version.is_none() && d.version_clash.is_some() {
+            return Err("Choose the version first.".into());
+        }
+        let version = check_version(self.version.as_deref().unwrap_or(&d.version), d.published.as_deref())?;
+        Ok(Chosen { version, author })
+    }
 }
 
 impl PrismUi {
@@ -140,6 +170,7 @@ struct Run {
     /// The server was running before, so it runs again afterwards.
     was_running: bool,
     notes: Option<String>,
+    chosen: Option<Chosen>,
     step: Step,
 }
 
@@ -171,6 +202,14 @@ fn begin(app: &mut App, pack: String) {
     if look.in_step() {
         return;
     }
+    let chosen = match app.prism.typed.chosen(&look) {
+        Ok(c) => Some(c),
+        Err(_) if !look.for_friends() => None,
+        Err(why) => {
+            app.status = Some((why, true));
+            return;
+        }
+    };
     if look.for_server() {
         if app.mcserver.panel.backing_up() {
             app.status = Some(("The world is being backed up. Sync when that's done.".into(), true));
@@ -195,7 +234,7 @@ fn begin(app: &mut App, pack: String) {
             })
         })
     };
-    app.prism.run = Some(Run { pack, look, staged: None, swapped: None, was_running: false, notes, step: Step::Staging(rx) });
+    app.prism.run = Some(Run { pack, look, staged: None, swapped: None, was_running: false, notes, chosen, step: Step::Staging(rx) });
 }
 
 /// End the run with a message.
@@ -210,6 +249,7 @@ fn end(app: &mut App, run: Run, text: String, is_error: bool) {
         crate::log::info(format!("sync from Prism: {text}"));
         app.prism.open = None;
         app.prism.notes.clear();
+        app.prism.typed = Typed::default();
     }
     app.busy = None;
     app.progress = None;
@@ -375,20 +415,34 @@ fn start_again(app: &mut App, run: &Run) -> String {
 /// The server is fine (or wasn't involved): record that, then friends.
 fn publish(app: &mut App, run: &Run) -> Next {
     let (look, staged, pack, notes) = (run.look.clone(), run.staged.clone(), run.pack.clone(), run.notes.clone());
+    let chosen = run.chosen.clone();
     Next::Step(Step::Publishing(job(app, "publishing to friends", move |ctx| {
         prism_sync::server_done(&ctx.ws, &pack, &look)?;
         if !look.for_friends() {
             return Ok(None);
         }
         let staged = staged.ok_or_else(|| AdminError::Invalid("nothing was copied".into()))?;
-        prism_sync::commit_pack(&ctx.ws, &look, &staged)?;
+        let chosen = chosen.ok_or_else(|| AdminError::Invalid("no version was chosen".into()))?;
+        prism_sync::commit_pack(&ctx.ws, &look, &staged, &chosen)?;
         let published = publish_one(ctx, &pack, notes);
+        tell_prism(&ctx.ws, &pack);
         ctx.reload()?;
         published.map(Some)
     })))
 }
 
 // ----------------------------------------------------------------- Looking ---
+
+/// Give Prism the pack's version and author, if it is closed. If it's open,
+/// the page notices when it closes.
+pub fn tell_prism(ws: &Workspace, pack: &str) {
+    if pack_details::prism_open() {
+        return;
+    }
+    if let Err(e) = pack_details::fill_prism(ws, pack) {
+        crate::log::error(format!("version and author of {pack} to Prism: {e}"));
+    }
+}
 
 /// The server that goes with a pack: the one chosen on Pack sync.
 fn server_for(app: &App, pack: &str) -> bool {
@@ -398,10 +452,13 @@ fn server_for(app: &App, pack: &str) -> bool {
 fn look_now(ws: &Workspace, pack: &str, server: Option<&ServerInfo>, cache: &HashCache) -> Seen {
     match prism_sync::load_link(ws, pack) {
         Ok(None) => Seen::NotLinked,
-        Ok(Some(_)) => match prism_sync::look(ws, pack, server, cache) {
-            Ok(look) => Seen::Linked(Box::new(look)),
-            Err(e) => Seen::Failed(e.to_string()),
-        },
+        Ok(Some(_)) => {
+            tell_prism(ws, pack);
+            match prism_sync::look(ws, pack, server, cache) {
+                Ok(look) => Seen::Linked(Box::new(look)),
+                Err(e) => Seen::Failed(e.to_string()),
+            }
+        }
         Err(e) => Seen::Failed(e.to_string()),
     }
 }
@@ -442,6 +499,7 @@ pub fn update(app: &mut App, packs: &[PackDoc]) {
     if app.prism.run.is_some() || app.busy.is_some() {
         return;
     }
+    watch_prism(app);
     if std::mem::take(&mut app.prism.stale) {
         app.prism.waiting.retain(|(_, first)| first.is_some());
         app.prism.waiting.extend(packs.iter().map(|p| (p.id.clone(), None)));
@@ -458,6 +516,27 @@ pub fn update(app: &mut App, packs: &[PackDoc]) {
     }
     let (_, first) = app.prism.waiting.remove(0);
     start_look(app, &next, first);
+}
+
+/// While Prism has yet to hear a version or author: once it closes, look
+/// again (which tells it first).
+fn watch_prism(app: &mut App) {
+    let behind = app.prism.seen.values().any(|s| matches!(s, Seen::Linked(l) if l.details.prism_behind()));
+    if !behind {
+        app.prism.waiting_for_prism = None;
+        return;
+    }
+    app.egui.request_repaint_after(CLOSED_CHECK);
+    if app.prism.waiting_for_prism.is_some_and(|t| t.elapsed() < CLOSED_CHECK) {
+        return;
+    }
+    if pack_details::prism_open() {
+        app.prism.waiting_for_prism = Some(Instant::now());
+    } else if app.prism.waiting_for_prism.take().is_some() {
+        // It was open and now it isn't. (If telling it fails while it's
+        // closed, this doesn't try again and again.)
+        app.prism.stale = true;
+    }
 }
 
 pub fn perform(app: &mut App, todo: PrismDo) {
@@ -492,6 +571,7 @@ pub fn perform(app: &mut App, todo: PrismDo) {
             app.prism.confirm = false;
             app.prism.all_mods = false;
             app.prism.filter.clear();
+            app.prism.typed = Typed::default();
             app.prism.open = Some(pack);
         }
         PrismDo::Close => {
@@ -608,7 +688,7 @@ pub fn draw(ui: &mut egui::Ui, app: &mut App, pack: &str, busy: bool) -> Option<
     ui.add_space(8.0);
     kit::divider(ui);
     ui.add_space(8.0);
-    let PrismUi { seen, open, confirm, all_mods, filter, notes, picker, .. } = &mut app.prism;
+    let PrismUi { seen, open, confirm, all_mods, filter, notes, typed, picker, .. } = &mut app.prism;
     let enabled = !busy && !looking && !running;
     match seen.get(pack) {
         _ if running => {
@@ -659,6 +739,17 @@ pub fn draw(ui: &mut egui::Ui, app: &mut App, pack: &str, busy: bool) -> Option<
                         line.push_str(" · checking…");
                     }
                     ui.label(RichText::new(line).font(mono(11.0)).color(MUTED));
+                    if let Some(note) = &look.details.note {
+                        ui.add(egui::Label::new(RichText::new(note).color(AMBER)).wrap());
+                    }
+                    if look.details.prism_behind() {
+                        let what = match (&look.details.tell_version, &look.details.tell_author) {
+                            (Some(v), None) => format!("version {v}"),
+                            (Some(v), Some(_)) => format!("version {v} and the author"),
+                            _ => "the author".to_owned(),
+                        };
+                        ui.label(RichText::new(format!("Prism gets {what} once it's closed.")).color(MUTED));
+                    }
                 },
                 |ui| {
                     let mut d = None;
@@ -683,7 +774,7 @@ pub fn draw(ui: &mut egui::Ui, app: &mut App, pack: &str, busy: bool) -> Option<
             if is_open {
                 ui.add_space(10.0);
                 let review = Review { id: &id, look, enabled, has_server, online: &online, server_alive };
-                if let Some(d) = review.draw(ui, confirm, all_mods, filter, notes) {
+                if let Some(d) = review.draw(ui, confirm, all_mods, filter, notes, typed) {
                     todo = Some(d);
                 }
             }
@@ -703,7 +794,15 @@ struct Review<'a> {
 }
 
 impl Review<'_> {
-    fn draw(&self, ui: &mut egui::Ui, confirm: &mut bool, all_mods: &mut bool, filter: &mut String, notes: &mut String) -> Option<PrismDo> {
+    fn draw(
+        &self,
+        ui: &mut egui::Ui,
+        confirm: &mut bool,
+        all_mods: &mut bool,
+        filter: &mut String,
+        notes: &mut String,
+        typed: &mut Typed,
+    ) -> Option<PrismDo> {
         let mut todo = None;
         let look = self.look;
         if let Some(why) = &look.server_blocked {
@@ -753,7 +852,7 @@ impl Review<'_> {
             ui.add_space(12.0);
         }
         if !look.in_step() {
-            if let Some(d) = self.sync(ui, confirm, notes) {
+            if let Some(d) = self.sync(ui, confirm, notes, typed) {
                 todo = Some(d);
             }
             ui.add_space(12.0);
@@ -852,22 +951,55 @@ impl Review<'_> {
         todo
     }
 
-    fn sync(&self, ui: &mut egui::Ui, confirm: &mut bool, notes: &mut String) -> Option<PrismDo> {
+    /// The next update's version and author. Prism gets them too.
+    fn details(&self, ui: &mut egui::Ui, typed: &mut Typed) {
+        let d = &self.look.details;
+        kit::section_label(ui, "This update");
+        ui.columns(2, |cols| {
+            let now = d.published.as_ref().map(|v| format!(" (friends have {v})")).unwrap_or_default();
+            let one = |ui: &mut egui::Ui, label: String, typed: &mut Option<String>, offered: &str, clash: &Option<(String, String)>| {
+                field_label(ui, &label);
+                let mut text = typed.clone().unwrap_or_else(|| offered.to_owned());
+                if text_field(ui, &mut text, self.enabled).changed() {
+                    *typed = Some(text);
+                }
+                let Some((prisms, ours)) = clash else { return };
+                ui.label(RichText::new("Changed in both places. Which one?").color(AMBER));
+                for (whose, value) in [("Prism's", prisms), ("Banada's", ours)] {
+                    let value_words = if value.is_empty() { "(empty)" } else { value };
+                    if kit::link(ui, &format!("{whose}: {value_words}"), ACCENT, self.enabled) {
+                        *typed = Some(value.clone());
+                    }
+                }
+            };
+            one(&mut cols[0], format!("Version{now}"), &mut typed.version, &d.version, &d.version_clash);
+            one(&mut cols[1], "Author".into(), &mut typed.author, &d.author, &d.author_clash);
+        });
+        if let Err(why) = typed.chosen(self.look) {
+            ui.label(RichText::new(why).color(RED));
+        }
+        ui.add_space(8.0);
+    }
+
+    fn sync(&self, ui: &mut egui::Ui, confirm: &mut bool, notes: &mut String, typed: &mut Typed) -> Option<PrismDo> {
         let mut todo = None;
         let look = self.look;
+        let mut ready = self.enabled;
         if look.for_friends() {
+            self.details(ui, typed);
+            ready &= typed.chosen(look).is_ok();
             field_label(ui, "What's new (optional): friends see this with the update");
             text_field_hint(ui, notes, self.enabled, "e.g. Added Create, fixed the crash at spawn");
             ui.add_space(8.0);
         }
         if !look.for_server() {
-            if primary_button(ui, "Sync", self.enabled) {
+            if primary_button(ui, "Sync", ready) {
                 todo = Some(PrismDo::Sync(self.id.to_owned()));
             }
             return todo;
         }
         if !*confirm {
-            if primary_button(ui, "Sync…", self.enabled) {
+            if primary_button(ui, "Sync…", ready) {
                 todo = Some(PrismDo::AskSync);
             }
             return todo;
@@ -889,7 +1021,7 @@ impl Review<'_> {
         ui.label(RichText::new("Friends get the update once the server is running. If it won't start, its old mods go back and friends get nothing.").color(MUTED));
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            if primary_button(ui, "Sync now", self.enabled) {
+            if primary_button(ui, "Sync now", ready) {
                 todo = Some(PrismDo::Sync(self.id.to_owned()));
             }
             if link_button(ui, "Cancel") {

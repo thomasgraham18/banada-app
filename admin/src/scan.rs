@@ -401,6 +401,13 @@ pub struct PackConfig {
     /// Pin a version by hand. Leave it out to let the tool number versions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+    /// The version the next update gets, if it is higher than the published
+    /// one. Used once; after that the numbers count up by themselves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_version: Option<String>,
+    /// Minecraft packs: who made it, shown to friends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
     /// Ids of packs this one needs: one id, or several separated by commas.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requires: Option<String>,
@@ -498,6 +505,7 @@ pub struct ScannedPack {
     pub name: String,
     pub description: String,
     pub pinned_version: Option<String>,
+    pub next_version: Option<String>,
     /// Ids of packs this one needs (from pack.json `requires`).
     pub requires: Vec<String>,
     /// Drafts are listed by `plan` but never published.
@@ -731,7 +739,7 @@ pub(crate) fn read_pack_config(pack_dir: &Path) -> Result<PackConfig> {
 }
 
 /// What `<pack>/INSTANCE/mmc-pack.json` says, with the pack's server.
-fn read_instance_info(pack_dir: &Path, server: Option<&str>) -> std::result::Result<MinecraftInfo, String> {
+fn read_instance_info(pack_dir: &Path, config: &PackConfig) -> std::result::Result<MinecraftInfo, String> {
     let path = pack_dir.join(minecraft::INSTANCE_LOCATION).join(minecraft::PACK_FILE);
     let bytes = fs::read(&path).map_err(|_| format!("it has no {}; sync it from Prism or import an export", minecraft::PACK_FILE))?;
     let mut info = minecraft::read_pack_file(&bytes)?;
@@ -742,7 +750,9 @@ fn read_instance_info(pack_dir: &Path, server: Option<&str>) -> std::result::Res
             "its instance.cfg has `{key}`, which would run something on friends' PCs; import the export again (that leaves it out)"
         ));
     }
-    info.server = server.map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+    let filled = |s: &Option<String>| s.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+    info.server = filled(&config.server);
+    info.author = filled(&config.author);
     Ok(info)
 }
 
@@ -858,7 +868,7 @@ pub(crate) fn scan_inner(
                         l.folder = Some(minecraft::instance_folder_name(&pack_id));
                     }
                 }
-                read_instance_info(&pack_dir, config.server.as_deref())
+                read_instance_info(&pack_dir, &config)
             });
             let locations = location_configs
                 .iter()
@@ -874,6 +884,7 @@ pub(crate) fn scan_inner(
                 id: pack_id,
                 description: config.description,
                 pinned_version: config.version,
+                next_version: config.next_version,
                 requires,
                 draft: config.draft,
                 experience: config.experience,

@@ -50,6 +50,9 @@ pub struct MinecraftInfo {
     /// A server to join when the game starts ("host" or "host:port").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<String>,
+    /// Who made the pack, as its owner wrote it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
 }
 
 impl MinecraftInfo {

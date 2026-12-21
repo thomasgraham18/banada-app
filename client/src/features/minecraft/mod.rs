@@ -1310,6 +1310,9 @@ impl Minecraft {
                             if let Some(server) = &info.server {
                                 line.push_str(&format!(" · joins {server}"));
                             }
+                            if let Some(author) = &info.author {
+                                line.push_str(&format!(" · by {author}"));
+                            }
                             ui.label(RichText::new(line).color(kit::MUTED));
                         }
                         Err(message) => {

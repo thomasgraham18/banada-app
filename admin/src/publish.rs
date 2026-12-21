@@ -165,7 +165,7 @@ fn add_blob(site: &Path, file: &ScannedFile) -> Result<bool> {
 
 // ------------------------------------------------------------ Versions ---
 
-fn parse_version(v: &str) -> Result<(u32, u32, u32)> {
+pub(crate) fn parse_version(v: &str) -> Result<(u32, u32, u32)> {
     let bad = || AdminError::Invalid(format!("version `{v}` should look like 1.2.3"));
     let mut parts = v.split('.');
     let mut next = || -> Result<u32> { parts.next().ok_or_else(bad)?.parse().map_err(|_| bad()) };
@@ -176,7 +176,7 @@ fn parse_version(v: &str) -> Result<(u32, u32, u32)> {
     Ok(version)
 }
 
-fn bumped(v: &str, bump: Bump) -> Result<String> {
+pub(crate) fn bumped(v: &str, bump: Bump) -> Result<String> {
     let (a, b, c) = parse_version(v)?;
     Ok(match bump {
         Bump::Patch => format!("{a}.{b}.{}", c + 1),
@@ -230,13 +230,21 @@ fn candidate(pack: &ScannedPack, version: String) -> Manifest {
     }
 }
 
+/// The version of a pack that was never published.
+fn first_version(pack: &ScannedPack) -> String {
+    pack.pinned_version.clone().or_else(|| pack.next_version.clone()).unwrap_or_else(|| "1.0.0".into())
+}
+
 /// Work out the manifest to publish and what happened to the pack.
 fn decide(pack: &ScannedPack, existing: Option<&Manifest>, bump: Bump) -> Result<(Manifest, PackStatus)> {
     if let Some(pin) = &pack.pinned_version {
         parse_version(pin)?;
     }
+    if let Some(next) = &pack.next_version {
+        parse_version(next)?;
+    }
     let Some(old) = existing else {
-        let version = pack.pinned_version.clone().unwrap_or_else(|| "1.0.0".into());
+        let version = first_version(pack);
         return Ok((candidate(pack, version.clone()), PackStatus::New { version }));
     };
 
@@ -248,7 +256,10 @@ fn decide(pack: &ScannedPack, existing: Option<&Manifest>, bump: Bump) -> Result
     }
     let same_content = same == *old;
     let pin_moved = pack.pinned_version.as_ref().is_some_and(|p| *p != old.version);
-    if same_content && !pin_moved {
+    // Used once: it stays in pack.json, but once it is published (or passed)
+    // the numbers count up by themselves again.
+    let next = pack.next_version.clone().filter(|n| parse_version(n).ok() > parse_version(&old.version).ok());
+    if same_content && !pin_moved && (next.is_none() || pack.pinned_version.is_some()) {
         return Ok((old.clone(), PackStatus::Unchanged { version: old.version.clone() }));
     }
 
@@ -261,7 +272,10 @@ fn decide(pack: &ScannedPack, existing: Option<&Manifest>, bump: Bump) -> Result
             )));
         }
         Some(pin) => pin.clone(),
-        None => bumped(&old.version, bump)?,
+        None => match next {
+            Some(next) => next,
+            None => bumped(&old.version, bump)?,
+        },
     };
     let status = PackStatus::Updated {
         from: old.version.clone(),
@@ -550,7 +564,7 @@ pub fn plan(mock: &Path, site: &Path, bump: Bump, cache: &HashCache, on_event: &
     let mut plans = Vec::with_capacity(packs.len());
     for pack in &packs {
         let (manifest, state) = if pack.draft {
-            let version = pack.pinned_version.clone().unwrap_or_else(|| "1.0.0".into());
+            let version = first_version(pack);
             (candidate(pack, version), PackState::Draft)
         } else {
             let existing = load_existing(site, &pack.id)?;
@@ -875,6 +889,18 @@ mod tests {
         write(&m.join("test-game/beta/pack.json"), r#"{"version": "3.0.0"}"#);
         let r = publish(&o, &quiet).unwrap();
         assert!(matches!(&r.packs[1].status, PackStatus::New { version } if version == "3.0.0"));
+
+        // A next version is used once, even when nothing else changed; from
+        // there the numbers count up by themselves.
+        write(&m.join("test-game/beta/pack.json"), r#"{"next_version": "2.0.0"}"#);
+        assert!(matches!(&publish(&o, &|_| {}).unwrap().packs[1].status, PackStatus::Unchanged { .. }));
+        write(&m.join("test-game/beta/pack.json"), r#"{"next_version": "4.0.0"}"#);
+        assert!(matches!(&publish(&o, &|_| {}).unwrap().packs[1].status, PackStatus::Updated { to, .. } if to == "4.0.0"));
+        assert!(matches!(&publish(&o, &|_| {}).unwrap().packs[1].status, PackStatus::Unchanged { .. }));
+        write(&m.join("test-game/beta/pack.json"), r#"{"next_version": "4.0.0", "description": "x"}"#);
+        assert!(matches!(&publish(&o, &|_| {}).unwrap().packs[1].status, PackStatus::Updated { to, .. } if to != "4.0.0"));
+        write(&m.join("test-game/beta/pack.json"), r#"{"version": "3.0.0"}"#);
+        publish(&o, &|_| {}).unwrap();
 
         // Same pin, different contents: refuse rather than reuse a version number.
         write(&m.join("test-game/beta/GAME/mods/b.txt"), "different");

@@ -42,7 +42,7 @@ pub enum Event {
     /// pack it would replace).
     ExportPreview {
         zip: std::path::PathBuf,
-        preview: banada_admin::ExportPreview,
+        preview: Box<banada_admin::ExportPreview>,
         into: Option<String>,
     },
 }

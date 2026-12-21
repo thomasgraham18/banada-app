@@ -131,7 +131,7 @@ impl World {
         let staged = stage(&self.ws, PACK, &look, &|_, _| {}).unwrap();
         swap_server_mods(&look, &staged, stamp).unwrap();
         server_done(&self.ws, PACK, &look).unwrap();
-        commit_pack(&self.ws, &look, &staged).unwrap();
+        commit_pack(&self.ws, &look, &staged, &look.details.offered().unwrap()).unwrap();
         self.publish();
     }
     fn linked_and_synced(name: &str) -> World {
@@ -343,7 +343,7 @@ fn a_failed_publish_still_shows_as_waiting() {
     write(&w.game().join("config/a.toml"), "a = 2\n");
     let look = w.look();
     let staged = stage(&w.ws, PACK, &look, &|_, _| {}).unwrap();
-    commit_pack(&w.ws, &look, &staged).unwrap();
+    commit_pack(&w.ws, &look, &staged, &look.details.offered().unwrap()).unwrap();
     assert!(w.look().for_friends());
     w.publish();
     assert!(w.look().in_step());
@@ -431,4 +431,96 @@ fn an_open_game_blocks_a_push() {
     assert!(push_config(&w.ws, PACK, &w.server(), "config/a.toml", true, "t1").unwrap_err().to_string().contains("Minecraft is open"));
     drop(open);
     assert!(!w.look().game_open);
+}
+
+// ------------------------------------------------------ Version and author ---
+
+impl World {
+    fn prism_says(&self, version: &str, author: &str) {
+        write(&self.instance().join("instance.cfg"), format!("[General]\nname=Mine\nExportVersion={version}\nExportAuthor={author}\n"));
+    }
+    fn cfg(&self) -> String {
+        fs::read_to_string(self.instance().join("instance.cfg")).unwrap()
+    }
+    fn live(&self) -> (String, Option<String>) {
+        let m = load_existing(&self.ws.site(), PACK).unwrap().unwrap();
+        (m.version, m.minecraft.unwrap().author)
+    }
+    /// Edited in Banada and published.
+    fn banada_says(&self, version: &str, author: &str) {
+        let folder = pack_dir(&self.ws, PACK);
+        let mut config = read_pack_config(&folder).unwrap();
+        Chosen { version: version.into(), author: author.into() }.put_into(&mut config);
+        write(&folder.join("pack.json"), to_json(&config));
+        self.publish();
+    }
+    fn fill(&self) -> bool {
+        crate::pack_details::fill_prism(&self.ws, PACK).unwrap()
+    }
+}
+
+#[test]
+fn a_version_set_in_prism_goes_to_friends_and_counts_on_from_there() {
+    let w = World::linked_and_synced("version-prism");
+    assert_eq!(w.live(), ("1.0.0".into(), None));
+    assert!(w.fill() && !w.fill());
+    assert!(w.cfg().contains("ExportVersion=1.0.0"));
+    assert!(w.look().in_step());
+
+    w.prism_says("2.0", "Tom");
+    let look = w.look();
+    assert!(look.for_friends() && !look.for_server() && look.other_files() == 0);
+    assert_eq!(look.details.offered().unwrap(), Chosen { version: "2.0.0".into(), author: "Tom".into() });
+    assert!(!w.fill(), "an edit in Prism waits for the sync");
+    w.sync("t1");
+    assert_eq!(w.live(), ("2.0.0".into(), Some("Tom".into())));
+    assert!(w.look().in_step() && !w.fill());
+
+    // The next update counts up, and Prism hears about it.
+    write(&w.game().join("config/a.toml"), "a = 2\n");
+    w.sync("t2");
+    assert_eq!(w.live().0, "2.0.1");
+    assert!(w.look().details.prism_behind() && w.look().in_step());
+    assert!(w.fill());
+    assert!(w.cfg().contains("ExportVersion=2.0.1\nExportAuthor=Tom\n"));
+    assert!(w.look().in_step() && !w.look().details.prism_behind());
+    // None of that ships.
+    assert!(!fs::read_to_string(w.in_pack("instance.cfg")).unwrap().contains("Export"));
+}
+
+#[test]
+fn a_version_set_in_banada_reaches_prism() {
+    let w = World::linked_and_synced("version-banada");
+    w.prism_says("1.0.0", "");
+    w.fill();
+    w.banada_says("2.0.0", "Tom, and Josh");
+    assert_eq!(w.live(), ("2.0.0".into(), Some("Tom, and Josh".into())));
+    assert!(w.look().in_step());
+    assert!(w.fill());
+    assert_eq!(cfg_value(&w.cfg(), "ExportVersion").unwrap(), "2.0.0");
+    assert_eq!(cfg_value(&w.cfg(), "ExportAuthor").unwrap(), "Tom, and Josh");
+    assert!(w.look().in_step());
+}
+
+#[test]
+fn edits_on_both_sides_are_the_owners_choice() {
+    let w = World::linked_and_synced("version-both");
+    w.fill();
+    // An old number in Prism is explained, not used and not overwritten.
+    w.banada_says("3.0.0", "Josh");
+    w.prism_says("2.0.0", "Tom");
+    let look = w.look();
+    assert!(look.details.note.as_ref().unwrap().contains("3.0.0"));
+    assert_eq!(look.details.author_clash, Some(("Tom".into(), "Josh".into())));
+    assert!(look.for_friends() && look.details.offered().is_none());
+    assert!(!w.fill());
+
+    let staged = stage(&w.ws, PACK, &look, &|_, _| {}).unwrap();
+    commit_pack(&w.ws, &look, &staged, &Chosen { version: "4.0.0".into(), author: "Josh".into() }).unwrap();
+    // Not published yet: Prism is told the version that is coming.
+    assert!(w.look().for_friends());
+    w.publish();
+    assert!(w.look().in_step());
+    assert!(w.fill());
+    assert!(w.cfg().contains("ExportVersion=4.0.0\nExportAuthor=Josh\n"));
 }
