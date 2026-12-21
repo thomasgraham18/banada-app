@@ -348,6 +348,11 @@ impl App {
                 }
             }
             self.friends.got(gifts.into_iter().map(|g| g.id));
+            // Something it wore may have been taken away.
+            let owned = &self.games.igloo.get().owned;
+            if self.settings.get().buddy.wear.is_some_and(|w| !owned.contains(&w)) {
+                self.settings.update(|s| s.buddy.wear = None);
+            }
         }
         match self.friends.mine() {
             Some(Mine::Known(me)) => self.settings.update(|s| account::know(s, *me)),
