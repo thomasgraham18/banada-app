@@ -12,6 +12,10 @@
 //! served). Who is here right now, and what their PC is busy with, is only
 //! remembered, not written. Someone who appears offline stays in the lineup,
 //! but is never shown as here (`State::sees`).
+//!
+//! A friend who opted in (off unless they turned it on) also posts their PC's
+//! card and their newest pack news (`banada_core::pc_card`). The newest post
+//! says it all: one without them takes them away.
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -25,6 +29,7 @@ use banada_core::{
     aura::Aura,
     buddy::{growth, Buddy, Species, Card, CardPost, Doing, Feat, Friend, Gift, Purse, Stage, MAX_GOT, NAME_CHARS},
     identity::clean_name,
+    pc_card::{PackNews, PcCard},
 };
 use serde::{Deserialize, Serialize};
 
@@ -78,6 +83,12 @@ struct Kept {
     /// friend later turns usage off. Before this was kept, the card's species.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     claimed: Option<String>,
+    /// Opt-in: the PC's card and the newest pack news, as the last post had
+    /// them (friends see these).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pc: Option<PcCard>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    news: Option<PackNews>,
 }
 
 impl Kept {
@@ -116,11 +127,21 @@ impl State {
     /// What friends see of `id` now: here or not, and busy with what.
     /// Appearing offline on one PC hides the others too.
     fn sees(&self, id: &str, now: u64) -> (bool, Option<Doing>) {
-        let recent = || self.seen.get(id).into_iter().flat_map(HashMap::values).filter(|s| now.saturating_sub(s.at) < HERE_FOR);
-        if recent().next().is_none() || recent().any(|s| s.offline) {
+        let recent = || self.recent(id, now);
+        if recent().next().is_none() || self.hides(id, now) {
             return (false, None);
         }
         (true, recent().filter_map(|s| s.status).min())
+    }
+
+    /// The PCs of `id` that wrote lately.
+    fn recent<'a>(&'a self, id: &str, now: u64) -> impl Iterator<Item = &'a Seen> {
+        self.seen.get(id).into_iter().flat_map(HashMap::values).filter(move |s| now.saturating_sub(s.at) < HERE_FOR)
+    }
+
+    /// Appearing offline on any of them.
+    fn hides(&self, id: &str, now: u64) -> bool {
+        self.recent(id, now).any(|s| s.offline)
     }
 }
 
@@ -212,6 +233,10 @@ impl Lineup {
             Some(card) => Some(tidy(card, now).ok_or(Refused::Bad)?),
             None => None,
         };
+        // Only with a card, and only as this post has them: leaving one out
+        // is how turning its switch off takes it away.
+        let pc_card = post.pc.filter(|_| card.is_some()).map(PcCard::cleaned);
+        let news = post.news.filter(|_| card.is_some() && !post.appear_offline).and_then(|n| n.cleaned(now));
         let is_account = people.accounts.accounts.contains_key(id);
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         // An account's PCs each know a part of it: put them together first.
@@ -236,7 +261,11 @@ impl Lineup {
         }
         let changed = match (state.kept.get_mut(id), card) {
             (Some(kept), card) => {
-                let changed = kept.card != card || kept.keep != keep || kept.purse != purse;
+                // A clock that runs ahead is cut back to now on every post:
+                // not a change worth writing down.
+                let told = |n: &Option<PackNews>| n.as_ref().map(|n| (n.pack.clone(), n.version.clone(), n.verb));
+                let changed = kept.card != card || kept.keep != keep || kept.purse != purse || kept.pc != pc_card || told(&kept.news) != told(&news);
+                (kept.pc, kept.news) = (pc_card, news);
                 kept.card = card;
                 kept.keep = keep.clone();
                 kept.purse = purse;
@@ -257,6 +286,7 @@ impl Lineup {
                 let mut kept = Kept {
                     claimed: is_account.then(|| card.buddy.species.word().to_owned()),
                     card: Some(card), hatched: now, told: false, told_growth, told_feats, keep: keep.clone(), purse, got: Vec::new(), last: now,
+                    pc: pc_card, news,
                 };
                 note_got(&mut kept, &got);
                 state.kept.insert(id.to_owned(), kept);
@@ -270,7 +300,11 @@ impl Lineup {
         let friends: Vec<Friend> = shown(&state, people)
             .map(|(id, card)| {
                 let (here, status) = state.sees(id, now);
-                Friend { key: people.public_key(id), owner: people.name(id), card: card.clone(), here, status }
+                let kept = state.kept.get(id);
+                let pc = kept.and_then(|k| k.pc.clone());
+                // News would give away someone who appears offline.
+                let news = kept.and_then(|k| k.news.clone()).filter(|_| !state.hides(id, now)).and_then(|n| n.cleaned(now));
+                Friend { key: people.public_key(id), owner: people.name(id), card: card.clone(), here, status, pc, news }
             })
             .collect();
         // The owner's gifts it hasn't put in its igloo yet.
@@ -439,6 +473,8 @@ pub struct Row {
     /// `None`: the friend turned usage off.
     pub card: Option<Card>,
     pub purse: Option<Purse>,
+    /// Only if they share it.
+    pub pc: Option<PcCard>,
     pub hatched: u64,
     /// When the app last wrote something new (0: before this was kept).
     pub last: u64,
@@ -457,7 +493,7 @@ pub fn rows(dir: &Path) -> Vec<Row> {
                 let got = k.got.contains(&g.id);
                 (g, got)
             });
-            Row { card: k.card, purse: k.purse, hatched: k.hatched, last: k.last, gifts: gifts.collect(), key }
+            Row { card: k.card, purse: k.purse, pc: k.pc, hatched: k.hatched, last: k.last, gifts: gifts.collect(), key }
         })
         .collect()
 }
@@ -559,6 +595,7 @@ mod tests {
         account::{parse_me, public_key},
         aura::{Charm, Colours, Motion, Shape, PACE, SHADE, TILT},
         buddy::{parse_lineup, pick_key, Glow, Species, Temper},
+        pc_card::{Verb, NEWS_SECONDS},
     };
 
     /// 2027-01-19: buddies are 30 days old.
@@ -747,6 +784,63 @@ mod tests {
         lineup.post(SAM, "desk", false, &body("Pixel", 1), &people, NOW + 7).unwrap();
         from("laptop", None, false, NOW + 8);
         assert_eq!(sam_for_jo(&lineup, &people, NOW + 9), Some((true, None)));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn shared(pc: Option<PcCard>, news: Option<PackNews>, appear_offline: bool) -> Vec<u8> {
+        let CardPost { card, .. } = serde_json::from_slice(&body("Pixel", 1)).unwrap();
+        serde_json::to_vec(&CardPost { card, pc, news, appear_offline, ..CardPost::default() }).unwrap()
+    }
+
+    /// What Jo gets of Sam's opt-ins at `now`.
+    fn sams_shared(lineup: &Lineup, people: &People, now: u64) -> (Option<PcCard>, Option<PackNews>) {
+        let answer = lineup.post(JO, JO, true, &body("Moose", 1), people, now).unwrap();
+        let sam = parse_lineup(answer.as_bytes()).unwrap().into_iter().find(|f| f.owner == "Sam").unwrap();
+        (sam.pc, sam.news)
+    }
+
+    #[test]
+    fn the_pc_card_and_news_are_passed_on_until_a_post_leaves_them_out() {
+        let (dir, people) = setup("shared");
+        let lineup = Lineup::open(&dir);
+        let pc = PcCard { processor: "AMD Ryzen 7 7800X3D".into(), graphics: "NVIDIA GeForce RTX 4070".into(), memory_gb: 32, ..PcCard::default() };
+        let news = PackNews { pack: "Banada SMP".into(), version: "2.0.3".into(), verb: Verb::Updated, t: NOW - 60 };
+        lineup.post(SAM, SAM, true, &shared(Some(pc.clone()), Some(news.clone()), false), &people, NOW).unwrap();
+        assert_eq!(sams_shared(&lineup, &people, NOW + 1), (Some(pc.clone()), Some(news.clone())));
+        assert_eq!(rows(&dir).into_iter().find(|r| r.key == SAM).unwrap().pc, Some(pc.clone()));
+        // Still there after a restart, and for a friend who has since closed it.
+        let lineup = Lineup::open(&dir);
+        assert_eq!(sams_shared(&lineup, &people, NOW + 1000), (Some(pc.clone()), Some(news.clone())));
+        // A week later the news is gone, the PC isn't.
+        assert_eq!(sams_shared(&lineup, &people, NOW + NEWS_SECONDS), (Some(pc.clone()), None));
+        // Appearing offline keeps the news back.
+        lineup.post(SAM, SAM, true, &shared(Some(pc.clone()), Some(news.clone()), true), &people, NOW + 2000).unwrap();
+        assert_eq!(sams_shared(&lineup, &people, NOW + 2001), (Some(pc.clone()), None));
+        // Switched off: gone from the answer and from the file.
+        lineup.post(SAM, SAM, true, &shared(None, None, false), &people, NOW + 3000).unwrap();
+        assert_eq!(sams_shared(&lineup, &people, NOW + 3001), (None, None));
+        let file = fs::read_to_string(file(&dir)).unwrap();
+        assert!(!file.contains("7800X3D") && !file.contains("Banada SMP"), "{file}");
+        // Usage off takes them away too.
+        lineup.post(SAM, SAM, true, &shared(Some(pc.clone()), Some(news), false), &people, NOW + 4000).unwrap();
+        lineup.post(SAM, SAM, false, &shared(Some(pc), None, false), &people, NOW + 4001).unwrap();
+        assert!(!fs::read_to_string(super::file(&dir)).unwrap().contains("7800X3D"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_is_shared_is_cleaned() {
+        let (dir, people) = setup("shared-clean");
+        let lineup = Lineup::open(&dir);
+        let pc = PcCard { processor: format!("a\u{7}{}", "x".repeat(500)), memory_gb: u32::MAX, ..PcCard::default() };
+        let news = PackNews { pack: "y".repeat(500), version: "1".into(), verb: Verb::Installed, t: u64::MAX };
+        let body = shared(Some(pc), Some(news), false);
+        assert!(body.len() <= MAX_BYTES);
+        lineup.post(SAM, SAM, true, &body, &people, NOW).unwrap();
+        let (pc, news) = sams_shared(&lineup, &people, NOW + 1);
+        let (pc, news) = (pc.unwrap(), news.unwrap());
+        assert_eq!((pc.processor.len(), pc.memory_gb), (80, 4096));
+        assert_eq!((news.pack.len(), news.t), (80, NOW));
         let _ = fs::remove_dir_all(&dir);
     }
 
