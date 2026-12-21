@@ -14,6 +14,7 @@ use std::sync::Arc;
 use crate::{
     features::{self, Cx, Feature},
     services::{
+        background::{self, ShowRequest, Tray, TrayAsk},
         notify::{Level, Notifications},
         settings::{SettingsStore, StartPage},
         content::{self, ContentChecks},
@@ -65,13 +66,21 @@ pub struct App {
     /// closes as soon as none is running (an install past the point of no
     /// return finishes first, so nothing is left half done).
     close_when_idle: bool,
+    /// The tray icon (`None` if Windows wouldn't make one: then closing quits).
+    tray: Option<Tray>,
+    /// Raised by a second Banada start, a pop-up click or the tray.
+    show: ShowRequest,
+    /// The window is hidden: Banada runs in the tray.
+    hidden: bool,
+    /// Quit for real (the tray's Quit, an update, "Close anyway").
+    quitting: bool,
     /// Debug builds: `BANADA_SCREENSHOT` (see `services::screenshot`).
     #[cfg(debug_assertions)]
     screenshot: crate::services::screenshot::Screenshot,
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, show: ShowRequest) -> Self {
         kit::setup(&cc.egui_ctx);
         let ctx = cc.egui_ctx.clone();
         let mut tasks = Tasks::new(Arc::new(move || ctx.request_repaint()));
@@ -109,6 +118,10 @@ impl App {
             help: Default::default(),
             close_blocked: false,
             close_when_idle: false,
+            tray: Tray::new(&cc.egui_ctx),
+            show,
+            hidden: background::started_in_tray(),
+            quitting: false,
             #[cfg(debug_assertions)]
             screenshot: crate::services::screenshot::Screenshot::from_env(),
         };
@@ -190,7 +203,8 @@ impl App {
         if let Some(wait) = wait {
             ctx.request_repaint_after(wait);
         }
-        announce_updates(features, &mut cx);
+        let toast = self.hidden.then_some((&self.show, ctx));
+        announce_updates(features, &mut cx, toast);
         for (task, ended) in self.tasks.poll() {
             let (level, body) = match ended {
                 Ended::Finished(m) => (Level::Success, m),
@@ -208,6 +222,7 @@ impl App {
         }
         if self.updates.after_tasks(&self.tasks, &mut self.notes) {
             // The installer is running and will start the new version.
+            self.quitting = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         if self.settings.save_failed() {
@@ -279,8 +294,25 @@ impl App {
 }
 
 impl eframe::App for App {
+    /// Runs before every frame, and also while the window is hidden in the
+    /// tray: background work (checks, tasks, updates) and the tray's clicks.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.help.logic(ctx);
+        self.poll(ctx);
+        let asks = self.tray.as_ref().map(Tray::poll).unwrap_or_default();
+        for ask in asks {
+            match ask {
+                TrayAsk::Open => self.show.raise(),
+                TrayAsk::CheckNow => {
+                    let repaint = ctx.clone();
+                    self.content.check_now(move || repaint.request_repaint());
+                }
+                TrayAsk::Quit => self.quit(ctx),
+            }
+        }
+        if self.show.take() {
+            self.show_window(ctx);
+        }
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
@@ -290,20 +322,27 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        self.poll(&ctx);
         #[cfg(debug_assertions)]
         self.screenshot.poll(&ctx);
 
         // Closing mid-task would leave half-finished work behind (an install
         // can be recovered next launch, but it's kinder not to need that).
+        // Closing the window normally keeps Banada in the tray (work goes on
+        // there); the tray's Quit really ends it.
         let working = self.tasks.any_running();
-        if working && ctx.input(|i| i.viewport().close_requested()) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.close_blocked = true;
+        if !self.quitting && ctx.input(|i| i.viewport().close_requested()) {
+            if self.keeps_in_tray() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.hide_window(&ctx);
+            } else if working {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.close_blocked = true;
+            }
         }
         if !working {
             self.close_blocked = false;
             if self.close_when_idle {
+                self.quitting = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
@@ -463,8 +502,9 @@ impl eframe::App for App {
 }
 
 /// One notification per pack per new version, remembered in settings so
-/// it isn't repeated on the next check or after a restart.
-fn announce_updates(features: &[Box<dyn Feature>], cx: &mut Cx) {
+/// it isn't repeated on the next check or after a restart. With `toast`
+/// (Banada is in the tray), each also gets a Windows pop-up.
+fn announce_updates(features: &[Box<dyn Feature>], cx: &mut Cx, toast: Option<(&ShowRequest, &egui::Context)>) {
     let updates: Vec<_> = features.iter().flat_map(|f| f.updates()).collect();
     let due: Vec<_> = content::to_announce(&updates, &cx.settings.get().announced_updates)
         .into_iter()
@@ -479,6 +519,14 @@ fn announce_updates(features: &[Box<dyn Feature>], cx: &mut Cx) {
                 update.available_version, update.installed_version
             )
         };
+        if let Some((show, ctx)) = toast {
+            background::toast(
+                &format!("New version of {}", update.name),
+                &format!("Version {} is ready. Click to open Banada and update.", update.available_version),
+                show,
+                ctx,
+            );
+        }
         cx.notes.push(Level::Info, format!("New version of {}", update.name), body);
         let key = content::announce_key(&update);
         cx.settings.update(|s| {
@@ -488,6 +536,45 @@ fn announce_updates(features: &[Box<dyn Feature>], cx: &mut Cx) {
 }
 
 impl App {
+    /// Closing hides the window instead of quitting (the player's setting,
+    /// and only when there is a tray icon to come back from).
+    fn keeps_in_tray(&self) -> bool {
+        self.tray.is_some() && !self.settings.get().quit_on_close
+    }
+
+    fn hide_window(&mut self, ctx: &egui::Context) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        self.hidden = true;
+        if !self.settings.get().tray_hint_shown {
+            background::toast(
+                "Banada is still running",
+                "It's in the tray by the clock, and tells you about new versions. Right-click its icon to quit.",
+                &self.show,
+                ctx,
+            );
+            self.settings.update(|s| s.tray_hint_shown = true);
+        }
+    }
+
+    fn show_window(&mut self, ctx: &egui::Context) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        self.hidden = false;
+        ctx.request_repaint();
+    }
+
+    /// The tray's Quit. Work still running? Show the window and ask first.
+    fn quit(&mut self, ctx: &egui::Context) {
+        if self.tasks.any_running() {
+            self.show_window(ctx);
+            self.close_blocked = true;
+        } else {
+            self.quitting = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
     /// A thin bar at the top while a newer Banada is available or being
     /// installed. Returns where to go if "What's new" was pressed.
     fn update_banner(&mut self, ui: &mut egui::Ui) -> Option<Nav> {
@@ -614,16 +701,16 @@ mod tests {
             Box::new(Fake("mods", vec![("kit", "1.1.0")])),
             Box::new(Fake("downloads", vec![("kit", "2.0.0")])),
         ];
-        announce_updates(&features, &mut cx);
-        announce_updates(&features, &mut cx);
+        announce_updates(&features, &mut cx, None);
+        announce_updates(&features, &mut cx, None);
         let titles: Vec<String> = cx.notes.newest_first().map(|n| n.title.clone()).collect();
         assert_eq!(titles, ["New version of kit", "New version of kit"]);
         assert_eq!(cx.settings.get().announced_updates.len(), 2);
 
         // A newer version of one of them: one more notification.
         features[0] = Box::new(Fake("mods", vec![("kit", "1.2.0")]));
-        announce_updates(&features, &mut cx);
-        announce_updates(&features, &mut cx);
+        announce_updates(&features, &mut cx, None);
+        announce_updates(&features, &mut cx, None);
         assert_eq!(cx.notes.newest_first().count(), 3);
         assert!(cx.notes.newest_first().next().unwrap().body.contains("1.2.0"));
     }
