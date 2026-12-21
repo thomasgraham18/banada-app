@@ -170,7 +170,8 @@ do about it in one or two short sentences, in the words of its temper.
   (folding the sidebar, turning a wheel; at once with Windows' "Animation effects" off). Nothing moves on
   its own when nothing is happening (it would keep the CPU busy).
 - The one exception is the **buddy** (approved 2026-12-20): a short trick every few seconds, slow
-  breathing while asleep, pacing during an install. Only while the window has the focus, and never with
+  breathing while asleep, pacing during an install, and its aura (`aura::next_frame`: 14 to 25 pictures a
+  second). Only while the window has the focus, and never with
   Windows' "Animation effects" off.
 - Fonts lack some symbols (DM Sans and DM Mono have no ● or ✓): draw them (`dot`, `paint::icon`)
   instead of typing them, or they fall back to egui's font and look out of place.

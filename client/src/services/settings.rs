@@ -31,6 +31,8 @@ use banada_core::{
 use banada_ui::{buddy::Hat, Theme};
 use serde::{Deserialize, Serialize};
 
+use super::memories::Memories;
+
 const FILE: &str = "settings.json";
 
 /// Which page the app opens on.
@@ -88,6 +90,8 @@ pub struct BuddySave {
     /// `None`: the four questions were neither answered nor skipped yet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub met: Option<Met>,
+    /// What it remembers of the player, for its small talk.
+    pub memories: Memories,
 }
 
 /// How the player and the buddy met. The answers and traits are never sent
@@ -346,6 +350,7 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
         version: read(take("version")),
         pick: read(take("pick")),
         met: read(take("met")),
+        memories: read(take("memories")),
     }
 }
 

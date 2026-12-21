@@ -380,6 +380,7 @@ impl App {
         }
         let facts = buddy::facts(&self.features, &self.tasks, self.content.offline(), self.friends.just_came().is_some());
         self.buddy.came_in(self.friends.just_came());
+        self.buddy.meet(self.friends.others(), &mut self.settings);
         self.buddy.poll(&facts, &self.features, &mut self.settings, &mut self.notes, !self.hidden);
         let Some(tray) = &self.tray else { return };
         if !buddy::has_buddy(self.settings.get()) {
@@ -613,7 +614,7 @@ impl eframe::App for App {
             if door {
                 sign_in::door_page(ui, &mut self.account, &mut self.settings);
             } else {
-                self.buddy.meet(ui, &mut self.settings);
+                self.buddy.first_meeting(ui, &mut self.settings);
             }
             kit::window::resize_edges(ui);
             return;

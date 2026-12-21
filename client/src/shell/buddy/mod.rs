@@ -1,18 +1,23 @@
 //! The player's buddy: who it is, how it feels (from what the app already
 //! knows), its place beside the igloo on Home and in the sidebar, its menu,
 //! and its hats. The first meeting is in `hatch`, how it grows in `growth`,
-//! its own page in `page`, its names in `names`, what it says in `lines`, the mini-game in
+//! its own page in `page`, its names in `names`, the mini-game in
 //! `super::snow_run`. Before it hatches there are four questions (`quiz`);
-//! what came of them is in `met`.
+//! what came of them is in `met`. What it says: `lines` when something is
+//! going on, else `talk` (when it speaks and what about) with the words in
+//! `smalltalk` and the running jokes in `jokes`.
 
 mod growth;
 mod hatch;
+mod jokes;
 pub mod lineup;
 mod lines;
 mod met;
 mod names;
 pub mod page;
 mod quiz;
+mod smalltalk;
+pub mod talk;
 
 use std::time::{Duration, Instant};
 
@@ -29,6 +34,8 @@ use banada_ui::{
 };
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, Pos2, Rect, Response, RichText, Sense, Stroke, Vec2};
 
+use smalltalk::For;
+
 use super::{
     sign_in::{door, Door},
     Nav, Page,
@@ -37,6 +44,8 @@ use crate::{
     features::{Feature, GameServer},
     services::{
         deeds::Deed,
+        local_date, local_hour,
+        memories::{days_between, Memories},
         notify::Notifications,
         settings::{Met, Settings, SettingsStore},
         tasks::Tasks,
@@ -49,6 +58,15 @@ const PARTY: u32 = 4;
 const PLAYING_FOR: Duration = Duration::from_secs(6 * 60 * 60);
 /// Work that takes longer than this gets the offer of a slide.
 const LONG_WORK: Duration = Duration::from_secs(20);
+
+/// Coming back sooner than this is still the same visit.
+const SAME_VISIT: Duration = Duration::from_secs(20 * 60);
+/// Days together that call for a word (100 is an achievement already).
+const MILESTONES: [u32; 10] = [10, 25, 50, 150, 200, 300, 365, 500, 750, 1000];
+/// While something is installed, its words change this often.
+const NEW_WORDS: Duration = Duration::from_secs(40);
+/// Its little hops when it is petted.
+const PETTED: Duration = Duration::from_millis(900);
 
 /// How long the sidebar shows what it just gained.
 const GAIN_SHOWS: Duration = Duration::from_secs(6);
@@ -244,8 +262,15 @@ pub struct BuddyUi {
     visitor: Option<Friend>,
     /// Something failed, and nothing has worked since.
     broke: bool,
-    /// Its idle words, while its menu is open.
+    /// Its menu is open: it is awake and listens.
     chatting: bool,
+    voice: talk::Voice,
+    /// Friends who are here now and have a name.
+    here: Vec<talk::Guest>,
+    /// Can the player see the window, and since when can't they.
+    open: bool,
+    closed: Option<Instant>,
+    petted: Option<Instant>,
     /// The names to pick another from, while the player does.
     rename: Option<Wheel>,
     /// When the running work began.
@@ -270,6 +295,9 @@ pub struct BuddyUi {
     /// `menu` in it: open the buddy's menu.
     #[cfg(debug_assertions)]
     preview_menu: bool,
+    /// `talk` in it: speak up even though the window isn't in front.
+    #[cfg(debug_assertions)]
+    preview_talk: bool,
 }
 
 impl Default for BuddyUi {
@@ -284,6 +312,11 @@ impl Default for BuddyUi {
             visitor: None,
             broke: false,
             chatting: false,
+            voice: Default::default(),
+            here: Vec::new(),
+            open: false,
+            closed: None,
+            petted: None,
             rename: None,
             working_since: None,
             played: None,
@@ -296,6 +329,8 @@ impl Default for BuddyUi {
             preview: None,
             #[cfg(debug_assertions)]
             preview_menu: false,
+            #[cfg(debug_assertions)]
+            preview_talk: false,
         }
     }
 }
@@ -306,7 +341,7 @@ impl BuddyUi {
         door(settings.get()) == Door::Hatch && self.hatch.out()
     }
 
-    /// Is something on that needs the whole window (`meet`)?
+    /// Is something on that needs the whole window (`first_meeting`)?
     pub fn has_the_window(&self, settings: &SettingsStore) -> bool {
         door(settings.get()) == Door::Hatch || has_buddy(settings.get()) && (self.quiz.is_some() || self.found)
     }
@@ -314,7 +349,7 @@ impl BuddyUi {
     /// The first meeting, instead of every page: the questions, the ice, and
     /// a name. For a buddy that was here before the questions, only those and
     /// the aura that comes of them.
-    pub fn meet(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore) {
+    pub fn first_meeting(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore) {
         let moves = self.moves();
         let hatched = !settings.get().buddy.name.is_empty();
         if self.found {
@@ -369,11 +404,12 @@ impl BuddyUi {
     }
 
     /// Time the game, a minute at a time.
-    fn watch_the_game(&mut self, runs: bool, settings: &mut SettingsStore, notes: &mut Notifications) {
-        if !runs {
+    /// `pack`: the one being played, if any.
+    fn watch_the_game(&mut self, pack: Option<&str>, settings: &mut SettingsStore, notes: &mut Notifications) {
+        let Some(pack) = pack else {
             self.playing = None;
             return;
-        }
+        };
         const MINUTE: Duration = Duration::from_secs(60);
         let now = Instant::now();
         let (seen, mut spent) = self.playing.unwrap_or((now, Duration::ZERO));
@@ -381,7 +417,9 @@ impl BuddyUi {
         spent += now.duration_since(seen).min(MINUTE);
         if spent >= MINUTE {
             spent -= MINUTE;
-            let points = growth::played_a_minute(settings, notes, &crate::services::local_date());
+            let today = local_date();
+            let points = growth::played_a_minute(settings, notes, &today);
+            settings.update(|s| s.buddy.memories.played(pack, s.buddy.today_played, &today));
             self.gain(points);
         }
         self.playing = Some((now, spent));
@@ -406,6 +444,68 @@ impl BuddyUi {
         }
     }
 
+    /// Who is here with the player right now.
+    pub fn meet(&mut self, friends: &[Friend], settings: &mut SettingsStore) {
+        let today = local_date();
+        for f in friends.iter().filter(|f| f.here) {
+            if settings.get().buddy.memories.is_new_today(&f.key, &today) {
+                settings.update(|s| s.buddy.memories.met(&f.key, &f.owner, &today));
+            }
+        }
+        let pals = &settings.get().buddy.memories.pals;
+        self.here = friends
+            .iter()
+            .filter(|f| f.here && !f.owner.is_empty())
+            .map(|f| talk::Guest { who: f.owner.clone(), pal: f.card.name.clone(), days: pals.get(&f.key).map_or(0, |p| p.days) })
+            .collect();
+    }
+
+    /// Notice the player coming in: a new day, or back after a while.
+    fn visits(&mut self, open: bool, settings: &mut SettingsStore) {
+        let was_open = std::mem::replace(&mut self.open, open);
+        if !open {
+            if was_open {
+                self.closed = Some(Instant::now());
+            }
+            return;
+        }
+        let today = local_date();
+        let new_day = settings.get().buddy.memories.seen != today;
+        if !new_day && (was_open || self.closed.is_some_and(|at| at.elapsed() < SAME_VISIT)) {
+            return;
+        }
+        settings.update(|s| {
+            let save = &mut s.buddy;
+            if save.memories.visit(&today, local_hour()) {
+                if MILESTONES.contains(&save.days) {
+                    save.memories.news(&today, "days", &save.days.to_string());
+                }
+                // The day it moved in, a year or more later.
+                if days_between(&save.since, &today) > 300 && save.since.get(4..) == today.get(4..) {
+                    save.memories.news(&today, "year", &today[..4]);
+                }
+            }
+        });
+        self.voice.visit(Instant::now());
+    }
+
+    /// Say something: `what` picks the words from what it knows.
+    fn talk(&mut self, settings: &mut SettingsStore, owner: &str, what: impl FnOnce(&talk::Scene, &mut Memories, &mut talk::Dice) -> Option<String>) {
+        let mut here = self.here.clone();
+        if !here.is_empty() {
+            // Not always about the same friend.
+            let first = self.voice.dice.roll(here.len());
+            here.rotate_left(first);
+        }
+        let scene = talk::Scene::of(settings.get(), owner, here);
+        let mut memories = settings.get().buddy.memories.clone();
+        let words = what(&scene, &mut memories, &mut self.voice.dice);
+        settings.update(|s| s.buddy.memories = memories);
+        if let Some(words) = words {
+            self.voice.say(words, Instant::now());
+        }
+    }
+
     /// Every frame, also in the tray: the mood, the time played, and what was
     /// achieved.
     /// `open` = the player can see the window.
@@ -419,7 +519,7 @@ impl BuddyUi {
         self.up = if needs_aura(settings.get()) {
             Some(Up::Missing)
         } else {
-            answers.filter(|a| a.night_owl() && lines::is_night(crate::services::local_hour())).map(|_| Up::Late)
+            answers.filter(|a| a.night_owl() && lines::is_night(local_hour())).map(|_| Up::Late)
         };
         match facts.working {
             Some(_) => self.working_since = self.working_since.or_else(|| Some(Instant::now())),
@@ -429,8 +529,9 @@ impl BuddyUi {
             return;
         }
         if open {
-            growth::another_day(settings, notes, &crate::services::local_date());
+            growth::another_day(settings, notes, &local_date());
         }
+        self.visits(open, settings);
         if settings.get().buddy.version != env!("CARGO_PKG_VERSION") {
             // Banada itself was updated (not: this is the first time it looks).
             if !settings.get().buddy.version.is_empty() {
@@ -438,8 +539,9 @@ impl BuddyUi {
             }
             settings.update(|s| s.buddy.version = env!("CARGO_PKG_VERSION").into());
         }
-        let runs = features.iter().any(|f| f.playing().is_some());
-        self.watch_the_game(runs, settings, notes);
+        let pack = features.iter().find_map(|f| f.playing()).map(|p| p.name);
+        let runs = pack.is_some();
+        self.watch_the_game(pack.as_deref(), settings, notes);
         let players = features.iter().filter_map(|f| match f.game_server() {
             Some(GameServer::Awake { players }) => Some(players),
             _ => None,
@@ -464,11 +566,6 @@ impl BuddyUi {
         self.motion.0
     }
 
-    /// Nothing needs doing, and nothing keeps it up.
-    fn asleep(&self) -> bool {
-        self.mood == Mood::UpToDate && self.up.is_none()
-    }
-
     /// What the sidebar says it is doing.
     fn doing(&self) -> &'static str {
         match (self.mood, self.up) {
@@ -485,6 +582,31 @@ impl BuddyUi {
             Mood::Installing(_) => self.working_since.is_some_and(|at| at.elapsed() > LONG_WORK),
             _ => false,
         }
+    }
+
+    /// Dozing: nothing to do, nothing to say, and nothing keeps it up.
+    fn asleep(&self) -> bool {
+        self.mood == Mood::UpToDate && self.up.is_none() && !self.chatting && !self.voice.speaking()
+    }
+
+    /// Its small talk on Home right now, if any. `focused`: the player looks
+    /// at Banada.
+    fn small_talk(&mut self, ctx: &egui::Context, focused: bool, settings: &mut SettingsStore, owner: &str) -> Option<String> {
+        let now = Instant::now();
+        let mut words = self.voice.saying(now, self.chatting).map(str::to_owned);
+        let may = focused && talk::calm(self.mood) && self.up != Some(Up::Missing) && self.playing.is_none() && !settings.get().buddy.memories.quiet;
+        if words.is_none() && may {
+            if let Some(hello) = self.voice.speaks_up(now, of(settings.get()).buddy.temper) {
+                self.talk(settings, owner, |scene, m, dice| talk::speak(hello, scene, m, dice));
+                words = self.voice.saying(now, true).map(str::to_owned);
+            }
+        }
+        if words.is_some() || may {
+            if let Some(wait) = self.voice.wait(now) {
+                ctx.request_repaint_after(wait);
+            }
+        }
+        words
     }
 
     // ------------------------------------------------------------- Home ---
@@ -507,9 +629,17 @@ impl BuddyUi {
         let size = 92.0 * dressed.relative_size();
         let time = ui.input(|i| i.time);
         let focused = ui.input(|i| i.focused);
+        let pick = self.voice.words_for(self.mood);
+        #[cfg(debug_assertions)]
+        let focused = focused || self.preview_talk;
+        let small_talk = self.small_talk(ui.ctx(), focused, settings, owner);
         let mut act = Act::default();
         if moves && focused {
             act = self.act(time, dressed.stage);
+            if let Some(t) = self.petted.map(|at| at.elapsed().as_secs_f32() / PETTED.as_secs_f32()).filter(|t| *t < 1.0) {
+                let lift = 9.0 * ((t * 3.0).fract() * std::f32::consts::PI).sin();
+                act = Act { lift, next: 1.0 / 30.0, ..Act::default() };
+            }
             ui.ctx().request_repaint_after(Duration::from_secs_f64(act.next));
         }
 
@@ -525,7 +655,7 @@ impl BuddyUi {
                 kit::paint::neon_line(painter, vec![line.left_center(), line.left_center() + vec2(lit, 0.0)], 3.0, kit::CYAN);
             }
         }
-        let asleep = self.asleep() && !self.chatting;
+        let asleep = self.asleep();
         let pose = Pose {
             // It faces the igloo.
             flip: !act.away,
@@ -544,24 +674,39 @@ impl BuddyUi {
         if std::mem::take(&mut self.preview_menu) {
             egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&response));
         }
-        nav = self.menu(&response, settings).or(nav);
+        nav = self.menu(&response, settings, owner).or(nav);
+        let was_chatting = self.chatting;
         self.chatting = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
         let save = &settings.get().buddy;
         let answers = save.met.as_ref().and_then(|m| m.answers);
         if let (true, Some(answers)) = (self.how_we_met, &answers) {
             self.how_we_met = met::window(ui.ctx(), &save.name, answers);
         }
+        if self.chatting && !was_chatting {
+            self.voice.answered();
+            // Woken up: it has something to say.
+            let silent = settings.get().buddy.memories.quiet || self.voice.speaking();
+            if talk::calm(self.mood) && !silent {
+                self.talk(settings, owner, |scene, m, dice| talk::speak(false, scene, m, dice));
+            }
+        }
 
         // What it says. Asleep, it says nothing.
         let tag = Rect::from_min_max(at(430.0, -20.0), at(640.0, 76.0));
         let tip = at(530.0, 100.0);
-        if self.up == Some(Up::Missing) && !matches!(self.mood, Mood::Installing(_) | Mood::Broke) {
+        if let Some(words) = small_talk {
+            speech_tag(ui, tag, tip, &words, None, false);
+        } else if self.up == Some(Up::Missing) && !matches!(self.mood, Mood::Installing(_) | Mood::Broke) {
             if speech_tag(ui, tag, tip, lines::MISSING, Some("Help it look"), true) {
                 self.quiz = Some(Default::default());
             }
-        } else if !asleep {
+        } else if self.mood != Mood::UpToDate {
+            let turn = match (self.mood, self.working_since) {
+                (Mood::Installing(_), Some(at)) => (at.elapsed().as_secs() / NEW_WORDS.as_secs()) as u32,
+                _ => 0,
+            };
             let visitor = self.visitor.as_ref().map_or(("A friend", "Their buddy"), |f| (lineup::owner(f), f.card.name.as_str()));
-            let words = lines::say(self.mood, &dressed, owner, save.days, visitor, answers.as_ref(), crate::services::local_hour());
+            let words = lines::say(self.mood, &dressed, owner, pick.wrapping_add(turn), visitor, answers.as_ref());
             let link = match self.mood {
                 Mood::Broke => Some(send_to(owner)),
                 _ if self.offers_a_slide() => Some("Go for a slide".to_owned()),
@@ -599,7 +744,7 @@ impl BuddyUi {
                 act.angle = (time as f32 * 9.0).sin() * 0.06;
                 act.next = FRAME;
             }
-            Mood::UpToDate if self.asleep() && !self.chatting => {
+            Mood::UpToDate if self.asleep() => {
                 // Breathing, slowly: a few frames a second are plenty.
                 act.scale.y = 1.0 + 0.02 * (time as f32 * 1.4).sin();
                 act.next = 0.1;
@@ -704,7 +849,7 @@ impl BuddyUi {
     }
 
     /// Clicking the buddy on Home: its name, hats, its page, Snow Run.
-    fn menu(&mut self, response: &Response, settings: &mut SettingsStore) -> Option<Nav> {
+    fn menu(&mut self, response: &Response, settings: &mut SettingsStore, owner: &str) -> Option<Nav> {
         let mut nav = None;
         let shown = egui::Popup::from_toggle_button_response(response)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -720,6 +865,16 @@ impl BuddyUi {
                     RichText::new(format!("{} · {} · {}", b.species.label(), b.temper.label().to_lowercase(), dressed.stage.label().to_lowercase()))
                         .color(kit::MUTED),
                 );
+                ui.add_space(space::S);
+                ui.horizontal(|ui| {
+                    if kit::small_button(ui, &format!("Pet {}", save.name), true) {
+                        self.pet(settings, owner);
+                    }
+                    let quiet = save.memories.quiet;
+                    if kit::small_button(ui, if quiet { "You can talk" } else { "Shh" }, true) {
+                        self.hush(!quiet, settings, owner);
+                    }
+                });
                 ui.add_space(space::S);
 
                 kit::mono_label(ui, "Name", 11.0, kit::accent(), 0.2);
@@ -761,6 +916,20 @@ impl BuddyUi {
         nav
     }
 
+    fn pet(&mut self, settings: &mut SettingsStore, owner: &str) {
+        self.petted = Some(Instant::now());
+        self.voice.answered();
+        settings.update(|s| s.buddy.memories.pets = s.buddy.memories.pets.saturating_add(1));
+        self.talk(settings, owner, |scene, m, dice| talk::pick(For::Pet, scene, m, None, dice));
+    }
+
+    /// Be quiet (it still says when there is something to act on), or talk again.
+    fn hush(&mut self, quiet: bool, settings: &mut SettingsStore, owner: &str) {
+        settings.update(|s| s.buddy.memories.quiet = quiet);
+        let what_for = if quiet { For::Shh } else { For::TalkAgain };
+        self.talk(settings, owner, |scene, m, dice| talk::pick(what_for, scene, m, None, dice));
+    }
+
     /// The tray icon's words for how things are.
     pub fn tray_line(&self, name: &str) -> String {
         match self.mood {
@@ -779,12 +948,12 @@ impl BuddyUi {
 
     /// Debug builds: `BANADA_BUDDY_PREVIEW="update elder fox toque"` shows a
     /// mood, stage, species, hat or aura shape without waiting for it;
-    /// `door`, `cracked` or `out` a step of the first meeting; `q1`, `q2`,
-    /// `q3`, `q3-day`, `q4`, `q4-hand` or `q4-late` a question before it
-    /// (after `missing`: one for a buddy without its aura); `names` the
-    /// wheel on its page. `answered` answers the questions, `found` and
-    /// `howwemet` show what came of them. It changes the settings of the
-    /// copy it runs in.
+    /// `talk` its hello; `door`, `cracked` or `out` a step of the first
+    /// meeting; `q1`, `q2`, `q3`, `q3-day`, `q4`, `q4-hand` or `q4-late` a
+    /// question before it (after `missing`: one for a buddy without its
+    /// aura); `names` the wheel on its page. `answered` answers the
+    /// questions, `found` and `howwemet` show what came of them. It changes
+    /// the settings of the copy it runs in.
     #[cfg(debug_assertions)]
     pub fn preview_from_env(&mut self, settings: &mut SettingsStore) {
         let Ok(words) = std::env::var("BANADA_BUDDY_PREVIEW") else { return };
@@ -796,6 +965,7 @@ impl BuddyUi {
         for word in words.split_whitespace() {
             match word {
                 "menu" => self.preview_menu = true,
+                "talk" => self.preview_talk = true,
                 "names" => self.rename = Some(names::wheel(&save.name)),
                 "asleep" => self.preview = Some(Mood::UpToDate),
                 "update" => self.preview = Some(Mood::Update(2)),
@@ -954,7 +1124,7 @@ fn send_to(owner: &str) -> String {
 /// The mint box with its pointer: the one place Banada says "I". Its
 /// bottom edge stays put and it grows upwards from there. True when its
 /// link (or, with `whole`, the box itself) was clicked.
-fn speech_tag(ui: &mut egui::Ui, area: Rect, tip: Pos2, words: &str, link: Option<&str>, whole: bool) -> bool {
+pub fn speech_tag(ui: &mut egui::Ui, area: Rect, tip: Pos2, words: &str, link: Option<&str>, whole: bool) -> bool {
     let inner = area.width() - 24.0;
     let painter = ui.painter().clone();
     let galley = painter.layout(words.to_owned(), text(14.0), kit::TEXT, inner);
@@ -1100,14 +1270,14 @@ mod tests {
         BuddyUi { motion: (false, Some(Instant::now())), ..Default::default() }
     }
 
-    /// Clicks `at` in the window that `meet` draws in.
+    /// Clicks `at` in the window that `first_meeting` draws in.
     fn click(pal: &mut BuddyUi, settings: &mut SettingsStore, ctx: &egui::Context, at: Pos2) {
         let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
         for events in [vec![egui::Event::PointerMoved(at)], vec![button(true)], vec![button(false)], vec![]] {
             let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 764.0))), events, ..Default::default() };
             let mut drawn = ctx.run_ui(input, |ui| {
                 if pal.has_the_window(settings) {
-                    pal.meet(ui, settings);
+                    pal.first_meeting(ui, settings);
                 }
             });
             drawn.textures_delta.clear();
@@ -1161,8 +1331,11 @@ mod tests {
         let ctx = egui::Context::default();
         kit::setup(&ctx);
         let mut settings = store();
-        settings.update(|s| s.buddy.name.clear());
         let id = settings.get().install_id.clone();
+        settings.update(|s| {
+            s.buddy.name.clear();
+            s.account = Some(crate::services::account::somebody(&id));
+        });
         let mut pal = still();
         assert!(pal.has_the_window(&settings) && !needs_aura(settings.get()));
         click(&mut pal, &mut settings, &ctx, SKIP);
@@ -1175,6 +1348,49 @@ mod tests {
     }
 
     #[test]
+    fn the_buddy_that_hatched_goes_with_the_account_but_the_answers_dont() {
+        use crate::services::account::{know, somebody};
+        let done = || quiz::Done::Answered(Answers { pull: 2, banana: 2, hour: 5, grab: Grab::Hand, grab_ms: 777 });
+        let mut desk = store();
+        desk.update(|s| {
+            s.account = Some(somebody("sam"));
+            s.buddy.met = Some(met(&seed(s), done(), false));
+        });
+        let sent = post(desk.get()).keep.unwrap();
+        assert!(!serde_json::to_string(&sent).unwrap().contains("777"));
+        assert_eq!(talk::Scene::of(desk.get(), "", Vec::new()).traits.len(), 4);
+        // The laptop has the same one, and isn't asked again.
+        let mut laptop = store();
+        laptop.update(|s| (s.install_id, s.buddy.name) = ("fedcba9876543210fedcba9876543210".into(), String::new()));
+        let me = || banada_core::account::Me { keep: Some(sent.clone()), ..somebody("sam") };
+        laptop.update(|s| know(s, me()));
+        assert_eq!(of(laptop.get()).buddy, of(desk.get()).buddy);
+        assert!(!needs_aura(laptop.get()) && !still().has_the_window(&laptop));
+        assert!(laptop.get().buddy.met.as_ref().unwrap().answers.is_none());
+        assert!(talk::Scene::of(laptop.get(), "", Vec::new()).traits.is_empty());
+        // The desk keeps its answers when it hears its own again.
+        let before = desk.get().buddy.met.clone();
+        desk.update(|s| know(s, me()));
+        assert_eq!(desk.get().buddy.met, before);
+        // Two players on one PC with the same answers still differ.
+        assert_eq!(seed(store().get()), store().get().install_id);
+        assert_ne!(seed(desk.get()), desk.get().install_id);
+    }
+
+    #[test]
+    fn another_pc_may_answer_first() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let mut settings = store();
+        let mut pal = still();
+        pal.quiz = Some(Default::default());
+        settings.update(|s| s.buddy.met = Some(met("elsewhere", quiz::Done::Skipped, true)));
+        click(&mut pal, &mut settings, &ctx, SKIP);
+        assert!(!pal.has_the_window(&settings));
+        assert_eq!(settings.get().buddy.met.as_ref().unwrap().aura, Aura::of("elsewhere"));
+    }
+
+    #[test]
     fn a_card_tells_nothing_about_the_questions() {
         let mut settings = store();
         let done = quiz::Done::Answered(Answers { pull: -3, banana: 11, hour: 0, grab: Grab::Rod, grab_ms: 777 });
@@ -1184,5 +1400,51 @@ mod tests {
         fields.sort_unstable();
         assert_eq!(fields, ["accent", "aura", "best", "days", "extra", "glow", "name", "species", "temper"]);
         assert!(!sent.to_string().contains("777"));
+    }
+
+    #[test]
+    fn it_says_hello_once_a_visit_and_likes_being_petted() {
+        let mut settings = store();
+        let mut pal = BuddyUi::default();
+        let ctx = egui::Context::default();
+        pal.visits(true, &mut settings);
+        pal.visits(true, &mut settings);
+        assert_eq!(settings.get().buddy.memories.visits, 1);
+        // A moment in the tray is still the same visit.
+        pal.visits(false, &mut settings);
+        pal.visits(true, &mut settings);
+        assert_eq!(settings.get().buddy.memories.visits, 1);
+
+        // Not at once, and not while the player looks elsewhere.
+        assert_eq!(pal.small_talk(&ctx, true, &mut settings, "Thomas"), None);
+        pal.voice.visit(Instant::now().checked_sub(Duration::from_secs(5)).unwrap());
+        assert_eq!(pal.small_talk(&ctx, false, &mut settings, "Thomas"), None);
+        assert!(pal.asleep());
+        let hello = pal.small_talk(&ctx, true, &mut settings, "Thomas");
+        assert!(hello.is_some() && !pal.asleep());
+        assert_eq!(pal.small_talk(&ctx, true, &mut settings, "Thomas"), hello, "it stays to be read");
+
+        pal.pet(&mut settings, "Thomas");
+        assert_eq!(settings.get().buddy.memories.pets, 1);
+        assert_ne!(pal.small_talk(&ctx, true, &mut settings, "Thomas"), hello);
+
+        // Quiet: not a word by itself, but it still answers a pat.
+        let mut pal = BuddyUi::default();
+        settings.update(|s| s.buddy.memories.quiet = true);
+        pal.voice.visit(Instant::now().checked_sub(Duration::from_secs(5)).unwrap());
+        assert_eq!(pal.small_talk(&ctx, true, &mut settings, "Thomas"), None);
+        pal.pet(&mut settings, "Thomas");
+        assert!(pal.small_talk(&ctx, true, &mut settings, "Thomas").is_some());
+    }
+
+    #[test]
+    fn what_it_achieves_is_news_and_then_a_memory() {
+        let mut settings = store();
+        let mut notes = Notifications::default();
+        growth::another_day(&mut settings, &mut notes, "2027-03-01");
+        growth::achieve(&[Feat::Unpacked], &mut settings, &mut notes);
+        let m = &settings.get().buddy.memories;
+        assert_eq!(m.news, [("feat".to_owned(), "unpacked".to_owned())]);
+        assert_eq!(m.old_moments("2027-04-01").count(), 1);
     }
 }

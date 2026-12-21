@@ -474,6 +474,43 @@ mod tests {
     }
 
     #[test]
+    fn the_aura_goes_with_the_account() {
+        let (dir, people) = setup("account-aura");
+        let lineup = Lineup::open(&dir);
+        let post = |buddy: Buddy, met: Option<Outcome>| {
+            let CardPost { card, .. } = serde_json::from_slice(&grown("Pixel", 0, 3, 0, &[])).unwrap();
+            let card = Card { buddy, ..card.unwrap() };
+            let keep = met.map(|m| Keep { name: "Pixel".into(), days: 3, met: Some(m), ..Keep::default() });
+            serde_json::to_vec(&CardPost { card: Some(card), keep }).unwrap()
+        };
+        let plain = |id| Buddy { aura: None, ..Buddy::of(id) };
+        // Jo's PC came first; its buddy hatched from the answers.
+        let hatched = plain("the answers");
+        let first = Aura::of("first").tidy();
+        lineup.post(JO, true, &post(Buddy { aura: Some(first), ..hatched }, None), &people, NOW).unwrap();
+        lineup.post(SAM, true, &post(plain(SAM), None), &people, NOW + 50).unwrap();
+        let sam = Profile { id: "1000001".into(), username: "sammy".into(), ..Profile::default() };
+        accounts::sign_in(&dir, SAM, &sam, None, NOW + 100).unwrap();
+        lineup.move_in(SAM, &sam.id, NOW + 100).unwrap();
+        let people = People::load(&dir, Access::read(&dir).unwrap());
+        let met = |answer: &str| parse_me(answer.as_bytes()).unwrap().keep.unwrap().met;
+        // That PC answers, for its aura alone. Whoever is later changes nothing.
+        let second = Outcome { own: None, aura: Aura::of("second").tidy() };
+        let third = Outcome { own: None, aura: Aura::of("third").tidy() };
+        assert_eq!(met(&lineup.post(&sam.id, true, &post(plain(SAM), Some(second)), &people, NOW + 101).unwrap()), Some(second));
+        assert_eq!(met(&lineup.post(&sam.id, true, &post(plain(SAM), Some(third)), &people, NOW + 102).unwrap()), Some(second));
+        // A Banada from before auras shows it to friends all the same.
+        let answer = lineup.post(&sam.id, true, &post(plain(SAM), None), &people, NOW + 103).unwrap();
+        let friends = parse_lineup(answer.as_bytes()).unwrap();
+        assert_eq!(friends.iter().find(|f| f.key == public_key(&sam.id)).unwrap().card.buddy.aura, Some(second.aura));
+        // The older buddy stays, as it is.
+        accounts::sign_in(&dir, JO, &sam, None, NOW + 200).unwrap();
+        assert!(lineup.move_in(JO, &sam.id, NOW + 200).unwrap());
+        assert_eq!(lineup.keep_of(&sam.id).unwrap().met, Some(Outcome { own: Some(hatched), aura: first }));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_buddy_moves_into_the_account_and_the_older_one_stays() {
         let (dir, people) = setup("account");
         let lineup = Lineup::open(&dir);

@@ -8,6 +8,24 @@ MINOR for features or breaking changes and PATCH for fixes).
 ## [Unreleased]
 
 ### Added
+- **Four questions before your buddy hatches:** a tug of war, a banana to judge, the hour you like best and
+  what you'd save from an ice floe. Your answers tip the scales for who comes out, and "How we met" in its
+  menu remembers them. "Skip, surprise me" works too. The answers never leave your PC.
+- **Every buddy has an aura.** A halo, rings, ribbons or a night curtain, in its own colours, with its own
+  little charms and its own way of moving. It comes from your answers and no two are the same, so friends'
+  buddies have their own too. An elder's burns brighter.
+- **A buddy you already have** keeps everything, and will tell you it is missing something. The same four
+  questions, once, find its aura.
+- Banada Admin: a hand-picked buddy can have a hand-picked aura.
+- **Buddies talk a lot more, and about you.** Almost 700 lines instead of 62. Your buddy says hello when you
+  open Banada and has something to say every few minutes while you're on Home: about the time of day, the
+  season, your favourite pack, friends who are here, your slides and fish, its hat, or nothing at all.
+  - It remembers: a first pack, a record slide or the day it grew up may come up again weeks later.
+  - It has running jokes that go on for weeks. Each kind of temper has one of its own.
+  - It cheers (or complains) after a slide in Snow Run.
+  - Pet it from its menu. It likes that.
+  - It pauses for longer when you're busy, says nothing while you play, and "Shh" in its menu keeps it
+    quiet. What it remembers stays on your PC.
 - **Sign in with Discord.** Your buddy, your friends' buddies, Request help and Send files go with your
   Discord account now, so your buddy is the same on every PC. The button is in Settings, on Home, and
   at the door the first time Banada opens. Discord tells Banada only your name and picture. Packs
@@ -20,6 +38,10 @@ MINOR for features or breaking changes and PATCH for fixes).
 ### Changed
 - On your buddy's page only its next stage can be seen. The ones after it are sealed in frosted ice with
   a glitching signal inside. The ice cracks when you point at it, and breaks when your buddy grows up.
+
+### Removed
+- The rare aurora that 1 in 20 buddies had, and its louder post on Discord. Nobody's buddy is rarer than
+  anybody else's.
 
 ## [0.18.0] - 2026-12-21
 
