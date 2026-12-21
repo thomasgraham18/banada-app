@@ -224,15 +224,21 @@ fn amount(painter: &Painter, left_middle: Pos2, height: f32, picture: impl FnOnc
 }
 
 /// Shells and treats at the top right of every page. Right-aligned.
-fn purse(ui: &mut egui::Ui, save: &IglooSave) {
+/// `change`: what has just been won or lost, in front of them.
+fn purse(ui: &mut egui::Ui, save: &IglooSave, change: Option<&(String, Color32)>) {
     let counts = Treat::ALL.map(|t| (t, t.count(save)));
     let shells = thousands(save.shells);
     // As wide as what is in it (`amount`'s measures), so it ends at the edge.
     let wide = |n: &str, height: f32| height + 6.0 + ui.painter().layout_job(kit::spaced_job(n, mono(height * 0.62), kit::TEXT, 0.06)).size().x;
     let width = wide(&shells, 24.0) + 18.0 + counts.iter().map(|(_, n)| wide(&n.to_string(), 22.0) + 12.0).sum::<f32>() - 12.0;
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 30.0), Sense::hover());
+    let change = change.map(|(words, color)| (ui.painter().layout_no_wrap(words.clone(), mono(15.0), *color), *color));
+    let before = change.as_ref().map_or(0.0, |(g, _)| g.size().x + 18.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(width + before, 30.0), Sense::hover());
     let painter = ui.painter();
-    let mut x = rect.left();
+    if let Some((galley, color)) = change {
+        painter.galley(pos2(rect.left(), rect.center().y - galley.size().y / 2.0), galley, color);
+    }
+    let mut x = rect.left() + before;
     let y = rect.center().y;
     x += amount(painter, pos2(x, y), 24.0, igloo_art::paint_shell, &shells, kit::WARM_WHITE) + 18.0;
     for (treat, n) in counts {
@@ -261,6 +267,11 @@ pub const PLACES: [(Page, &str, &str); 5] = [
 
 /// Title, purse, and links to the other pages.
 fn header(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave) -> Option<Nav> {
+    header_with(ui, here, eyebrow, title, save, None)
+}
+
+/// The same, with what the purse just gained or lost beside it.
+fn header_with(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave, change: Option<&(String, Color32)>) -> Option<Nav> {
     let mut nav = None;
     kit::split_row(
         ui,
@@ -271,7 +282,7 @@ fn header(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &Iglo
         |ui| {
             ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
                 ui.add_space(space::M);
-                purse(ui, save);
+                purse(ui, save, change);
             });
         },
     );

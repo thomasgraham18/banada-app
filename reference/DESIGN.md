@@ -174,7 +174,7 @@ do about it in one or two short sentences, in the words of its temper.
   second). Only while the window has the focus, and never with
   Windows' "Animation effects" off.
 - The **buddy's games** (approved 2026-12-21) move while they are played. Their pages keep to the rest: neon
-  lines on the ground colour, coral only for the one main action (on the Igloo 21 table that is STAND, so
-  Deal is cyan). A ride pauses when the window loses the focus.
+  lines on the ground colour, coral only for the one main action (on the Igloo 21 table that is STAND during
+  a hand and Deal before and after it, never both). A ride pauses when the window loses the focus.
 - Fonts lack some symbols (DM Sans and DM Mono have no ● or ✓): draw them (`dot`, `paint::icon`)
   instead of typing them, or they fall back to egui's font and look out of place.

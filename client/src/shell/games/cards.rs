@@ -7,19 +7,29 @@ use std::time::Duration;
 
 use super::*;
 use crate::games::{
-    blackjack::{self as rules, Outcome, Round, Stake, MAX_BET, MIN_BET},
+    blackjack::{self as rules, Gain, Outcome, Round, Stake, MAX_BET, MIN_BET},
     economy::{walrus, walrus_would_help, WALRUS},
 };
 use igloo_art::Walrus;
 
 /// Seconds between two cards.
 const BEAT: f64 = 0.32;
+/// The same while the walrus turns its card over and draws: slow enough to
+/// follow.
+const WALRUS_BEAT: f64 = 0.6;
 /// How long a card slides.
 const SLIDE: f32 = 0.22;
+/// How long the result takes to appear.
+const RESULT: f32 = 0.25;
+/// "Deal again" comes up where STAND was: a click too many must not bet.
+const REST: f64 = 0.7;
 /// The table is drawn on this grid.
 const TABLE: Vec2 = Vec2::new(900.0, 440.0);
 /// The table's edge, which the walrus sits behind.
 const EDGE: f32 = 164.0;
+/// The strip between the walrus's cards and the player's: the house rules
+/// while a hand is played, the result after it.
+const STRIP: (f32, f32) = (262.0, 316.0);
 
 /// How many cards lie on the table so far.
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -73,11 +83,13 @@ pub struct Cards {
     /// "On the house", just now.
     helped: bool,
     problem: Option<&'static str>,
+    /// Something was played since the page opened.
+    played: bool,
 }
 
 impl Default for Cards {
     fn default() -> Self {
-        Cards { bet: 25, treat: None, laid: Laid::default(), at: 0.0, looked: false, purse: None, helped: false, problem: None }
+        Cards { bet: 25, treat: None, laid: Laid::default(), at: 0.0, looked: false, purse: None, helped: false, problem: None, played: false }
     }
 }
 
@@ -87,13 +99,28 @@ impl Cards {
         *self = Cards { bet: self.bet, treat: self.treat, ..Cards::default() };
     }
 
-    /// Debug builds: `hand`, `bust`, `blackjack` or `split` on the table.
+    /// Debug builds: `hand`, `lost`, `pushed`, `bust`, `blackjack`, `split` or
+    /// `both` (split, and over) on the table.
     #[cfg(debug_assertions)]
     pub fn preview(&mut self, words: &[&str], igloo: &mut Igloo) {
         for word in words {
             igloo.update(|s| match *word {
                 // A ten and a four against a nine.
                 "hand" => rules::set_up(s, Stake::Shells(50), &[8, 24], &[&[9, 29]]),
+                // Eighteen against nineteen.
+                "lost" => {
+                    rules::set_up(s, Stake::Shells(25), &[8, 25], &[&[9, 33]]);
+                    rules::stand(s);
+                }
+                "pushed" => {
+                    rules::set_up(s, Stake::Sardine, &[7, 25], &[&[9, 33]]);
+                    rules::stand(s);
+                }
+                "both" => {
+                    rules::set_up(s, Stake::Shells(100), &[8, 25], &[&[7, 28, 50], &[20, 2, 48]]);
+                    rules::stand(s);
+                    rules::stand(s);
+                }
                 "bust" => {
                     rules::set_up(s, Stake::Shells(50), &[8, 24], &[&[9, 29, 50]]);
                     rules::stand(s);
@@ -119,7 +146,9 @@ impl Cards {
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             kit::page_scroll(ui, |ui| {
                 let shown = self.purse.as_ref().unwrap_or(desk.igloo.get()).clone();
-                nav = header(ui, Page::Igloo21, "Cards with the Old Walrus", "Igloo 21", &shown);
+                let over = shown.table.round.as_ref().filter(|r| r.over() && !busy);
+                let change = over.map(result).filter(|r| !r.change.is_empty()).map(|r| (r.change, r.color));
+                nav = header_with(ui, Page::Igloo21, "Cards with the Old Walrus", "Igloo 21", &shown, change.as_ref());
                 let width = ui.available_width().min(1100.0);
                 let (rect, _) = ui.allocate_exact_size(vec2(width, width * TABLE.y / TABLE.x), Sense::hover());
                 self.table(ui, rect, desk, time, busy);
@@ -129,8 +158,9 @@ impl Cards {
                 kit::dashed_note(
                     ui,
                     "House rules",
-                    "Get closer to 21 than the walrus without going over. Six decks. The walrus stands on every 17. A blackjack pays 3 to 2. Double on \
-                     your first two cards, split a pair once. A won treat brings another one; a blackjack turns a sardine into a salmon. Play shells only: they can't be \
+                    "Get closer to 21 than the walrus without going over. Six decks. The walrus draws to 16 and stands on every 17. A blackjack (an ace and a \
+                     ten with your first two cards) pays 3 to 2, in whole shells. Double on your first two cards for one more card. Split two cards of the \
+                     same rank once; split aces get one card each. A won treat brings another one; a blackjack turns a sardine into a salmon. Play shells only: they can't be \
                      bought or cashed in.",
                 );
             });
@@ -152,14 +182,20 @@ impl Cards {
             return;
         }
         if self.laid != Laid::all(round) {
-            if time - self.at >= BEAT {
+            let walrus = self.laid.hands == Laid::all(round).hands && self.laid.dealer >= 2;
+            if time - self.at >= if walrus { WALRUS_BEAT } else { BEAT } {
                 self.laid.next(round);
                 self.at = time;
             }
             ui.ctx().request_repaint();
-        } else if time - self.at < f64::from(SLIDE) {
+        } else if time - self.at < f64::from(SLIDE + RESULT) {
             ui.ctx().request_repaint();
         }
+    }
+
+    /// How far the result has come up, 0 to 1.
+    fn result_shown(&self, time: f64, moves: bool) -> f32 {
+        if moves { (((time - self.at) as f32 - SLIDE) / RESULT).clamp(0.0, 1.0) } else { 1.0 }
     }
 
     /// Cards are still on their way.
@@ -177,7 +213,7 @@ impl Cards {
         }
         desk.igloo.update(change);
         self.purse = Some(before);
-        self.helped = false;
+        (self.helped, self.played) = (false, true);
     }
 
     // ------------------------------------------------------------ Table ---
@@ -198,6 +234,8 @@ impl Cards {
             Walrus::Surprised
         } else if won || self.helped {
             Walrus::Pleased
+        } else if outcomes.iter().any(|o| matches!(o, Outcome::Lose | Outcome::Bust)) {
+            Walrus::Winking
         } else if busy && self.laid.open {
             Walrus::Thinking
         } else {
@@ -241,13 +279,27 @@ impl Cards {
             let shown = self.laid.dealer.min(round.dealer.len());
             let step = if shown > 5 { 46.0 } else { 66.0 };
             let x = 450.0 - (step * shown.saturating_sub(1) as f32 + 60.0) / 2.0;
+            // The hidden card turns over: narrow to its edge, then wide again.
+            let turning = self.laid.open && shown == 2 && slid < 1.0;
             for (i, c) in round.dealer.iter().take(shown).enumerate() {
+                let x = x + step * i as f32;
+                if i == 1 && turning {
+                    let full = Rect::from_min_size(at(x, 172.0), igloo_art::CARD * 0.7 * k);
+                    let width = full.width() * (1.0 - 2.0 * slid).abs().max(0.04);
+                    let thin = Rect::from_center_size(full.center(), vec2(width, full.height()));
+                    if slid > 0.5 {
+                        face_up(&painter, thin, *c, false);
+                    } else {
+                        igloo_art::paint_card_back(&painter, thin, aurora, Default::default());
+                    }
+                    continue;
+                }
                 let seen = i != 1 || self.laid.open;
-                card(x + step * i as f32, 180.0, 0.72, seen.then_some(*c), newest == Some((None, i)), false);
+                card(x, 172.0, 0.7, seen.then_some(*c), newest == Some((None, i)), false);
             }
             if shown >= 2 {
                 let sees: Vec<_> = if self.laid.open { round.dealer[..shown].to_vec() } else { vec![round.dealer[0]] };
-                count(&painter, at(x - 34.0, 222.0), &sees, kit::VIOLET);
+                count(&painter, at(x - 34.0, 213.0), &sees, kit::VIOLET);
             }
 
             let hands = round.hands.len();
@@ -256,31 +308,32 @@ impl Cards {
                 let middle = if hands == 1 { 450.0 } else { 330.0 + 260.0 * h as f32 };
                 let step = match (hands, laid) {
                     // Side by side while there is room.
-                    (1, ..=3) => 84.0,
+                    (1, ..=3) => 74.0,
                     (1, ..=5) => 58.0,
                     _ => 34.0,
                 };
-                let x = middle - (step * laid.saturating_sub(1) as f32 + 76.0) / 2.0;
+                let x = middle - (step * laid.saturating_sub(1) as f32 + 64.0) / 2.0;
                 let active = !busy && round.active() == Some(h);
                 let dim = hands == 2 && !active && !round.over();
                 for (i, c) in hand.cards.iter().take(laid).enumerate() {
-                    card(x + step * i as f32, 296.0, 0.9, Some(*c), newest == Some((Some(h), i)), dim);
+                    card(x + step * i as f32, 324.0, 0.76, Some(*c), newest == Some((Some(h), i)), dim);
                 }
                 if laid == 0 {
                     continue;
                 }
                 let cards = &hand.cards[..laid];
-                count(&painter, at(x - 34.0, 349.0), cards, if active { kit::accent() } else { kit::MUTED });
+                count(&painter, at(x - 34.0, 369.0), cards, if active { kit::accent() } else { kit::MUTED });
                 if hands == 1 || active {
                     mine = rules::total(cards).0;
                 }
-                let y = 422.0;
-                if let Some(outcome) = hand.outcome.filter(|_| !busy) {
+                let y = 427.0;
+                // One hand's result is the round's: the banner says it.
+                if let Some(outcome) = hand.outcome.filter(|_| !busy && hands == 2) {
                     let (words, color) = match outcome {
                         Outcome::Blackjack => ("Blackjack!", kit::MINT),
                         Outcome::Win => ("You win", kit::MINT),
-                        Outcome::Push => ("Push: it comes back", kit::TEXT_BODY),
-                        Outcome::Lose => ("The walrus wins", kit::MUTED),
+                        Outcome::Push => ("Push", kit::TEXT_BODY),
+                        Outcome::Lose => ("Walrus wins", kit::MUTED),
                         Outcome::Bust => ("Over 21", kit::MUTED),
                     };
                     centred(&painter, at(middle, y), words, 13.0, color, 0.16);
@@ -293,6 +346,12 @@ impl Cards {
             if goal.hands.len() == self.laid.hands.len() {
                 stake(&painter, at(792.0, 340.0), k, round.stake, stakes);
             }
+        }
+        let strip = Rect::from_min_max(at(220.0, STRIP.0), at(680.0, STRIP.1));
+        if let Some(round) = ended {
+            banner(&painter, strip, k, &result(round), self.result_shown(time, desk.moves));
+        } else {
+            centred(&painter, strip.center(), "Blackjack pays 3 to 2 · the walrus stands on 17", 10.0, kit::MUTED, 0.14);
         }
         self.player(ui, &painter, at(92.0, 412.0), k, desk, time, mine, &outcomes, busy);
     }
@@ -308,6 +367,7 @@ impl Cards {
         let cheers = outcomes.iter().any(|o| matches!(o, Outcome::Win | Outcome::Blackjack));
         let bust = !busy && !outcomes.is_empty() && outcomes.iter().all(|o| *o == Outcome::Bust) || busy && mine > 21;
         let playing = desk.igloo.get().table.playing();
+        let lost = !cheers && !bust && outcomes.iter().any(|o| matches!(o, Outcome::Lose | Outcome::Bust));
         let nervous = !cheers && !bust && playing && (12..=16).contains(&mine);
         if desk.moves {
             let since = (time - self.at) as f32;
@@ -322,6 +382,9 @@ impl Cards {
         if nervous {
             // Drawn in a little.
             pose.scale = vec2(1.03, 0.95);
+        } else if lost {
+            // A sigh, no more: it is only a game.
+            pose.scale = vec2(1.04, 0.92);
         }
         let stands = buddy::standing(&d, foot, size);
         art::paint_buddy(painter, &d, stands, size, pose);
@@ -333,6 +396,8 @@ impl Cards {
         let word = match () {
             _ if cheers => "Hooray!",
             _ if bust => "Can't look",
+            _ if lost => "Next time",
+            _ if outcomes.contains(&Outcome::Push) => "Phew",
             _ if nervous => "Hmm...",
             _ => return,
         };
@@ -356,6 +421,7 @@ impl Cards {
         }
         let dealer = rules::total(&round.dealer).0;
         match outcomes.first() {
+            Some(Outcome::Lose) if rules::natural(&round.dealer) => "An ace and a ten. Sorry about that.".into(),
             Some(Outcome::Blackjack) => "Well, I'll be. A blackjack!".into(),
             Some(Outcome::Win) if dealer > 21 => format!("{dealer}. My flippers slipped."),
             Some(Outcome::Win) => "Well played. That's yours.".into(),
@@ -412,6 +478,24 @@ impl Cards {
 
     fn bets(&mut self, ui: &mut egui::Ui, desk: &mut Desk, time: f64) {
         let save = desk.igloo.get();
+        // A bet from last time may be more than there is now.
+        self.bet = self.bet.min(save.shells).min(MAX_BET);
+        self.treat = self.treat.filter(|t| t.count(save) > 0);
+        // After a hand the next one is one click away; the chips are below.
+        let again = save.table.round.is_some();
+        if again {
+            self.deal_row(ui, desk, time, "Deal again");
+            ui.add_space(space::S);
+        }
+        self.chips(ui, desk);
+        if !again {
+            ui.add_space(space::S);
+            self.deal_row(ui, desk, time, "Deal");
+        }
+    }
+
+    fn chips(&mut self, ui: &mut egui::Ui, desk: &Desk) {
+        let save = desk.igloo.get();
         let mut changed = false;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(space::S, space::S);
@@ -436,28 +520,26 @@ impl Cards {
         });
         if changed {
             self.problem = None;
+            // The words beside "Deal again" are above this.
+            ui.ctx().request_repaint();
         }
-        // A bet from last time may be more than there is now.
-        self.bet = self.bet.min(save.shells).min(MAX_BET);
-        self.treat = self.treat.filter(|t| t.count(save) > 0);
-        ui.add_space(space::S);
+    }
+
+    fn deal_row(&mut self, ui: &mut egui::Ui, desk: &mut Desk, time: f64, label: &str) {
         let stake = match self.treat {
             Some(Treat::Salmon) => Stake::Salmon,
             Some(_) => Stake::Sardine,
             None => Stake::Shells(self.bet),
         };
         let fine = self.treat.is_some() || (MIN_BET..=MAX_BET).contains(&self.bet);
+        let rested = !self.played || time - self.at >= REST;
+        if !rested {
+            ui.ctx().request_repaint_after(Duration::from_secs_f64((REST - (time - self.at)).max(0.0)));
+        }
         ui.horizontal(|ui| {
-            // Cyan: on this page only STAND is coral.
-            if kit::secondary_button(ui, "Deal", fine) {
-                let mut problem = None;
-                self.act(desk, Some(stake), |s| problem = rules::deal(s, stake, rules::fresh_seed).err());
-                self.problem = problem;
-                if problem.is_none() {
-                    (self.laid, self.at) = (Laid { hands: vec![0], ..Laid::default() }, time - BEAT);
-                } else {
-                    self.purse = None;
-                }
+            // Coral: STAND is gone, so this is the one thing to do now.
+            if kit::primary_button(ui, label, fine && rested) {
+                self.deal(desk, stake, rules::fresh_seed, time);
                 ui.ctx().request_repaint();
             }
             ui.add_space(space::S);
@@ -470,6 +552,73 @@ impl Cards {
             ui.label(RichText::new(words).font(text(14.0)).color(kit::TEXT));
         });
     }
+
+    fn deal(&mut self, desk: &mut Desk, stake: Stake, seed: impl FnOnce() -> u64, time: f64) {
+        let mut problem = None;
+        self.act(desk, Some(stake), |s| problem = rules::deal(s, stake, seed).err());
+        self.problem = problem;
+        if problem.is_none() {
+            (self.laid, self.at) = (Laid { hands: vec![0], ..Laid::default() }, time - BEAT);
+        } else {
+            self.purse = None;
+        }
+    }
+}
+
+/// How a round ended, in words.
+struct Ending {
+    title: &'static str,
+    /// "+25 shells"; empty if nothing changed.
+    change: String,
+    totals: String,
+    color: Color32,
+}
+
+fn result(round: &Round) -> Ending {
+    let gain = round.gain();
+    let total = gain.shells + gain.sardines + gain.salmon;
+    let dealer = rules::total(&round.dealer).0;
+    let only = if round.hands.len() == 1 { round.hands[0].outcome } else { None };
+    let (title, color) = match only {
+        Some(Outcome::Blackjack) => ("Blackjack!", kit::MINT),
+        Some(Outcome::Bust) => ("Over 21, walrus wins", kit::AMBER),
+        Some(Outcome::Lose) if rules::natural(&round.dealer) => ("Walrus has blackjack", kit::AMBER),
+        Some(Outcome::Win) if dealer > 21 => ("Walrus is over, you win", kit::MINT),
+        Some(Outcome::Push) => ("Push", kit::WARM_WHITE),
+        _ if total > 0 => ("You win", kit::MINT),
+        _ if total < 0 => ("Walrus wins", kit::AMBER),
+        _ => ("Even", kit::WARM_WHITE),
+    };
+    let mine: Vec<String> = round.hands.iter().map(|h| h.total().to_string()).collect();
+    Ending { title, change: change(gain), totals: format!("You {} · walrus {dealer}", mine.join(" and ")), color }
+}
+
+fn change(gain: Gain) -> String {
+    let part = |n: i64, one: &str, many: &str| (n != 0).then(|| format!("{n:+} {}", if n.abs() == 1 { one } else { many }));
+    let parts = [part(gain.shells, "shell", "shells"), part(gain.sardines, "sardine", "sardines"), part(gain.salmon, "salmon", "salmon")];
+    parts.into_iter().flatten().collect::<Vec<_>>().join(", ")
+}
+
+/// The result, in the middle of the table until the next deal.
+fn banner(painter: &Painter, rect: Rect, k: f32, ending: &Ending, shown: f32) {
+    if shown <= 0.0 {
+        return;
+    }
+    let ease = 1.0 - (1.0 - shown).powi(3);
+    let rect = Rect::from_center_size(rect.center(), rect.size() * vec2(0.8 + 0.2 * ease, 1.0));
+    let color = ending.color.gamma_multiply(ease);
+    painter.rect_filled(rect, 0, kit::look().ground);
+    painter.rect_filled(rect, 0, ending.color.gamma_multiply(0.1 * ease));
+    kit::paint::neon_rect(painter, rect, 2.0, color, 0.8 * ease);
+    let back = if ending.change.is_empty() { "bet returned" } else { &ending.change };
+    let words = format!("{} · {back}", ending.title).to_uppercase();
+    // As large as fits.
+    let lay = |size: f32| painter.layout_job(kit::spaced_job(&words, kit::mono_bold(size), color, 0.06));
+    let size = 21.0 * k;
+    let wide = lay(size).size().x;
+    let title = lay(size * ((rect.width() - 24.0 * k) / wide).min(1.0));
+    painter.galley(rect.center() - vec2(0.0, 9.0 * k) - title.size() / 2.0, title, color);
+    centred(painter, rect.center() + vec2(0.0, 15.0 * k), &ending.totals, (12.0 * k).max(10.0), kit::TEXT.gamma_multiply(ease), 0.12);
 }
 
 /// The card laid last: whose (`None` = the dealer's) and which.
@@ -633,6 +782,120 @@ mod tests {
                 lay(&save, &mut laid);
             }
             assert!(laid.open);
+        }
+    }
+
+    /// The page itself, frame by frame, without a window.
+    struct Rig {
+        ctx: egui::Context,
+        cards: Cards,
+        igloo: Igloo,
+        settings: SettingsStore,
+        notes: Notifications,
+        time: f64,
+    }
+
+    impl Rig {
+        /// Draw frames for `seconds`; what the last one says.
+        fn frames(&mut self, seconds: f64, moves: bool) -> String {
+            let mut words = String::new();
+            let until = self.time + seconds;
+            while self.time < until {
+                self.time += 0.05;
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1100.0, 900.0))),
+                    time: Some(self.time),
+                    ..Default::default()
+                };
+                let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves };
+                let cards = &mut self.cards;
+                let mut out = self.ctx.run_ui(input, |ui| {
+                    cards.show(ui, &mut desk);
+                });
+                out.textures_delta.clear();
+                words.clear();
+                out.shapes.iter().for_each(|s| read(&s.shape, &mut words));
+            }
+            words
+        }
+
+        fn with(&mut self, f: impl FnOnce(&mut Cards, &mut Desk, f64)) {
+            let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: true };
+            f(&mut self.cards, &mut desk, self.time);
+        }
+    }
+
+    fn read(shape: &egui::Shape, words: &mut String) {
+        match shape {
+            egui::Shape::Text(t) => {
+                words.push_str(t.galley.text());
+                words.push('\n');
+            }
+            egui::Shape::Vec(all) => all.iter().for_each(|s| read(s, words)),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn a_lost_round_says_so_and_the_next_can_be_dealt() {
+        // A hand that the walrus wins if the player just stands.
+        let lost = |seed: &u64| {
+            let mut s = IglooSave { shells: 1000, ..Default::default() };
+            rules::deal(&mut s, Stake::Shells(25), || *seed).unwrap();
+            let open = s.table.playing();
+            rules::stand(&mut s);
+            open && s.shells == 975
+        };
+        let seed = (1..).find(lost).unwrap();
+        for moves in [true, false] {
+            let ctx = egui::Context::default();
+            kit::setup(&ctx);
+            let mut igloo = Igloo::open(None, "x");
+            igloo.update(|s| s.shells = 1000);
+            let mut rig = Rig { ctx, cards: Cards::default(), igloo, settings: super::super::tests::settings(), notes: Notifications::default(), time: 5.0 };
+            assert!(rig.frames(0.1, moves).contains("DEAL\n"));
+            rig.with(|cards, desk, time| cards.deal(desk, Stake::Shells(25), || seed, time));
+            let words = rig.frames(3.0, moves);
+            assert!(words.contains("STAND\n") && !words.contains("WALRUS WINS") && !words.contains("DEAL AGAIN"), "{words}");
+            rig.with(|cards, desk, _| cards.act(desk, None, rules::stand));
+            if moves {
+                // Not a word before the walrus has turned its card over.
+                assert!(!rig.frames(0.1, moves).contains("WALRUS WINS"));
+            }
+            let words = rig.frames(8.0, moves);
+            for want in ["WALRUS WINS · -25 SHELLS", "YOU ", "-25 shells", "975", "DEAL AGAIN"] {
+                assert!(words.contains(want), "{want}: {words}");
+            }
+            assert!(!words.contains("STAND\n"), "only one coral button");
+            // It stays until the next deal, which starts a new hand.
+            assert!(rig.frames(5.0, moves).contains("WALRUS WINS"));
+            rig.with(|cards, desk, time| cards.deal(desk, Stake::Shells(25), || 1, time));
+            assert_eq!(rig.cards.problem, None);
+            assert!(!rig.frames(0.1, true).contains("WALRUS WINS"));
+        }
+    }
+
+    #[test]
+    fn every_result_has_its_words() {
+        let shells = Stake::Shells(25);
+        for (stake, dealer, hands, title, change) in [
+            (shells, vec![8, 25], vec![vec![9, 33]], "Walrus wins", "-25 shells"),
+            (shells, vec![8, 24], vec![vec![9, 33, 50]], "Over 21, walrus wins", "-25 shells"),
+            (shells, vec![0, 25], vec![vec![9, 33]], "Walrus has blackjack", "-25 shells"),
+            (shells, vec![8, 3, 25], vec![vec![9, 33]], "Walrus is over, you win", "+25 shells"),
+            (shells, vec![7, 25], vec![vec![9, 34]], "You win", "+25 shells"),
+            (shells, vec![7, 25], vec![vec![9, 33]], "Push", ""),
+            (shells, vec![7, 25], vec![vec![13, 11]], "Blackjack!", "+37 shells"),
+            (Stake::Sardine, vec![7, 25], vec![vec![13, 11]], "Blackjack!", "-1 sardine, +1 salmon"),
+            (Stake::Salmon, vec![7, 25], vec![vec![9, 34], vec![9, 34]], "You win", "+2 salmon"),
+            (shells, vec![7, 25], vec![vec![9, 34], vec![9, 32]], "Even", ""),
+        ] {
+            let mut s = IglooSave { shells: 100, sardines: 5, salmon: 5, ..Default::default() };
+            let hands: Vec<&[u8]> = hands.iter().map(Vec::as_slice).collect();
+            rules::set_up(&mut s, stake, &dealer, &hands);
+            hands.iter().for_each(|_| rules::stand(&mut s));
+            let ending = result(s.table.round.as_ref().unwrap());
+            assert_eq!((ending.title, ending.change.as_str()), (title, change));
         }
     }
 

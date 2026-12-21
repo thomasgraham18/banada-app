@@ -1,6 +1,6 @@
 //! Igloo 21's rules, for fun only: six decks, the dealer stands on every 17,
-//! blackjack pays 3 to 2, double on any two cards, split once (split aces get
-//! one card each), no insurance, no surrender.
+//! blackjack pays 3 to 2, double on any two cards, split two cards of the same
+//! rank once (split aces get one card each), no insurance, no surrender.
 //!
 //! The table is part of the igloo's save: the shoe is a seed and how many
 //! cards are gone, so a hand goes on exactly as it was after a restart. The
@@ -138,6 +138,42 @@ impl Round {
     pub fn over(&self) -> bool {
         self.active().is_none()
     }
+
+    /// What the whole round brought or cost, once it is over.
+    pub fn gain(&self) -> Gain {
+        let mut gain = Gain::default();
+        for hand in &self.hands {
+            let Some(outcome) = hand.outcome else { continue };
+            let stakes = 1 + i64::from(hand.doubled);
+            let times = match outcome {
+                Outcome::Win => stakes,
+                Outcome::Lose | Outcome::Bust => -stakes,
+                Outcome::Push => 0,
+                Outcome::Blackjack => {
+                    match self.stake {
+                        Stake::Shells(n) => gain.shells += i64::from(n * 3 / 2),
+                        Stake::Sardine => (gain.sardines, gain.salmon) = (gain.sardines - 1, gain.salmon + 1),
+                        Stake::Salmon => gain.salmon += 1,
+                    }
+                    continue;
+                }
+            };
+            match self.stake {
+                Stake::Shells(n) => gain.shells += times * i64::from(n),
+                Stake::Sardine => gain.sardines += times,
+                Stake::Salmon => gain.salmon += times,
+            }
+        }
+        gain
+    }
+}
+
+/// How much more (or less) there is in the purse after a round.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Gain {
+    pub shells: i64,
+    pub sardines: i64,
+    pub salmon: i64,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
@@ -268,7 +304,7 @@ pub fn can_double(save: &IglooSave) -> bool {
 }
 
 pub fn can_split(save: &IglooSave) -> bool {
-    first_two(save).is_some_and(|(r, h)| r.hands.len() == 1 && h.cards[0].value() == h.cards[1].value())
+    first_two(save).is_some_and(|(r, h)| r.hands.len() == 1 && h.cards[0].rank() == h.cards[1].rank())
 }
 
 /// Twice the stake for exactly one more card.
@@ -306,10 +342,14 @@ pub fn split(save: &mut IglooSave) {
     finish(save);
 }
 
+/// A blackjack: 21 with the first two cards.
+pub fn natural(cards: &[Card]) -> bool {
+    cards.len() == 2 && total(cards).0 == 21
+}
+
 /// Once every hand is done: the dealer draws, and everyone is paid.
 fn finish(save: &mut IglooSave) {
     let Some(mut round) = save.table.round.clone().filter(Round::over) else { return };
-    let natural = |cards: &[Card]| cards.len() == 2 && total(cards).0 == 21;
     let player_natural = round.hands.len() == 1 && natural(&round.hands[0].cards);
     if !player_natural && round.hands.iter().any(|h| h.total() <= 21) {
         while total(&round.dealer).0 < 17 {
@@ -509,6 +549,120 @@ mod tests {
         rig(&mut s, &[2]);
         hit(&mut s);
         assert!(s.table.playing() && !can_double(&s));
+    }
+
+    /// Every way a round can end, played from the deal: the outcome, the
+    /// purse, and that the table is free for the next one.
+    #[test]
+    fn every_ending_settles() {
+        type Moves = &'static [fn(&mut IglooSave)];
+        use Outcome::*;
+        // Cards by value in the order they leave the shoe: player, dealer,
+        // player, the dealer's hidden one, then the rest.
+        let endings: [(&str, &[u32], Moves, Outcome, i64); 15] = [
+            ("player over", &[10, 10, 6, 7, 10], &[hit], Bust, -20),
+            ("dealer over", &[10, 10, 3, 6, 10], &[stand], Win, 20),
+            ("dealer higher", &[10, 10, 8, 10], &[stand], Lose, -20),
+            ("dealer draws and wins", &[10, 10, 8, 5, 5], &[stand], Lose, -20),
+            ("player higher", &[10, 10, 9, 8], &[stand], Win, 20),
+            ("the same", &[10, 10, 8, 8], &[stand], Push, 0),
+            ("player blackjack", &[1, 9, 10, 9], &[], Blackjack, 30),
+            ("dealer blackjack, ace up", &[10, 1, 9, 10], &[], Lose, -20),
+            ("dealer blackjack, ten up", &[10, 10, 9, 1], &[], Lose, -20),
+            ("both blackjack", &[1, 10, 10, 1], &[], Push, 0),
+            ("21 from three is no blackjack", &[5, 10, 6, 7, 10], &[hit], Win, 20),
+            ("double won", &[5, 10, 6, 7, 10], &[double], Win, 40),
+            ("double lost", &[5, 10, 6, 10, 2], &[double], Lose, -40),
+            ("double over", &[10, 10, 5, 7, 10], &[double], Bust, -40),
+            ("double the same", &[5, 10, 6, 7, 6], &[double], Push, 0),
+        ];
+        for (name, cards, moves, outcome, gain) in endings {
+            let mut s = rich();
+            rig(&mut s, cards);
+            deal(&mut s, Stake::Shells(20), || unreachable!()).unwrap();
+            for action in moves {
+                assert!(s.table.playing(), "{name}");
+                action(&mut s);
+            }
+            assert_eq!((outcomes(&s), i64::from(s.shells) - 1000), (vec![outcome], gain), "{name}");
+            assert_eq!(s.table.round.as_ref().unwrap().gain().shells, gain, "{name}");
+            assert!(!s.table.playing(), "{name}");
+            deal(&mut s, Stake::Shells(20), || 1).expect(name);
+        }
+    }
+
+    #[test]
+    fn split_hands_are_settled_one_by_one() {
+        use Outcome::*;
+        // Against a dealer's 17: what the two eights get, and what comes of it.
+        for (next, actions, outcome, gain) in [
+            // Both over: the dealer draws nothing.
+            (vec![7, 7, 10, 10], vec![hit as fn(&mut IglooSave), hit], [Bust, Bust], -40),
+            (vec![10, 10], vec![stand, stand], [Win, Win], 40),
+            (vec![9, 10], vec![stand, stand], [Push, Win], 20),
+            (vec![7, 10, 10], vec![hit, stand], [Bust, Win], 0),
+            // Doubled after the split.
+            (vec![3, 10, 10], vec![double, stand], [Win, Win], 60),
+        ] {
+            let mut s = rich();
+            s.shells -= 20;
+            set_up(&mut s, Stake::Shells(20), &[c(10), c(7)], &[&[c(8), c(8) + 13]]);
+            rig(&mut s, &next);
+            split(&mut s);
+            for action in actions {
+                action(&mut s);
+            }
+            assert_eq!((outcomes(&s), i64::from(s.shells) - 1000), (outcome.to_vec(), gain));
+            assert_eq!(s.table.round.as_ref().unwrap().gain().shells, gain);
+            assert_eq!(dealer(&s).len(), 2);
+        }
+    }
+
+    #[test]
+    fn the_gain_is_what_the_purse_gained() {
+        for stake in [Stake::Shells(25), Stake::Sardine, Stake::Salmon] {
+            for seed in 1..400 {
+                let mut s = rich();
+                deal(&mut s, stake, || seed).unwrap();
+                split(&mut s);
+                if seed % 3 == 0 {
+                    double(&mut s);
+                }
+                while s.table.playing() {
+                    if seed % 2 == 0 {
+                        hit(&mut s);
+                    } else {
+                        stand(&mut s);
+                    }
+                }
+                let gain = s.table.round.as_ref().unwrap().gain();
+                let of = |now: u32, before: i64| i64::from(now) - before;
+                let purse = (of(s.shells, 1000), of(s.sardines, 5), of(s.salmon, 5));
+                assert_eq!((gain.shells, gain.sardines, gain.salmon), purse, "{stake:?} {seed}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_same_rank_splits() {
+        let mut s = rich();
+        for (a, b, fine) in [(10, 13, false), (12, 12, true), (1, 1, true), (5, 6, false)] {
+            set_up(&mut s, Stake::Shells(5), &[c(10), c(7)], &[&[c(a), c(b) + 13]]);
+            assert_eq!(can_split(&s), fine, "{a} {b}");
+        }
+    }
+
+    #[test]
+    fn the_shoe_is_shuffled_at_the_cut_card_and_never_during_a_hand() {
+        let mut s = rich();
+        (s.table.seed, s.table.gone) = (5, CUT - 1);
+        deal(&mut s, Stake::Shells(5), || unreachable!()).unwrap();
+        while s.table.playing() {
+            hit(&mut s);
+        }
+        assert_eq!(s.table.seed, 5);
+        deal(&mut s, Stake::Shells(5), || 77).unwrap();
+        assert!(s.table.seed == 77 && (4..20).contains(&s.table.gone));
     }
 
     #[test]
