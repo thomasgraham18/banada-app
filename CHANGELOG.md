@@ -7,6 +7,11 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- **More lights for your igloo** in the Snow Market: a lantern row, aurora lights and icicle lights for the dome
+  (one set out at a time, String lights included), and path lamps by the door, which go with any of them. With more
+  on the stall, how many things rest each Monday now varies.
+
 ## [0.22.0] - 2026-12-21
 
 ### Fixed

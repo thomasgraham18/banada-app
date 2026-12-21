@@ -770,10 +770,13 @@ impl BuddyUi {
         let ground = at(0.0, 250.0 - (210.0 - igloo_h) / 2.0 - igloo_h * 7.0 / 190.0).y;
         // Its corner: what came from the Snow Market.
         let place = Rect::from_min_size(at(110.0, 40.0 + (210.0 - igloo_h) / 2.0), vec2(420.0, igloo_h));
-        if igloo.uses(Item::StringLights) {
-            igloo_art::paint_string_lights(ui.painter(), place);
+        let lamps = igloo.uses(Item::PathLamps).then_some(Item::PathLamps);
+        for item in igloo.dome_light().into_iter().chain(lamps) {
+            igloo_art::paint_lights(ui.painter(), item, place);
         }
-        for (item, x, down) in [(Item::FishingHole, 46.0, 10.0), (Item::Snowman, 128.0, 1.0), (Item::Sled, 214.0, 1.0)] {
+        // The sled moves over for the path lamp by the door.
+        let sled = if lamps.is_some() { 196.0 } else { 214.0 };
+        for (item, x, down) in [(Item::FishingHole, 46.0, 10.0), (Item::Snowman, 128.0, 1.0), (Item::Sled, sled, 1.0)] {
             if igloo.uses(item) {
                 igloo_art::paint_corner(ui.painter(), item, pos2(left + x, ground + down), 1.0);
             }
