@@ -13,7 +13,10 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::aura::Aura;
+use crate::{
+    aura::Aura,
+    pc_card::{lenient_news, lenient_pc, PackNews, PcCard},
+};
 
 /// An enum whose values have a stable word in files and a name on screen.
 macro_rules! traits {
@@ -402,6 +405,14 @@ pub struct CardPost {
     /// (or no card), so no buddy wanders over or out on its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visitors: Option<bool>,
+    /// Opt-in (off unless the player turned it on): this PC's card. A post
+    /// without it takes it off the site.
+    #[serde(default, deserialize_with = "lenient_pc", skip_serializing_if = "Option::is_none")]
+    pub pc: Option<PcCard>,
+    /// Opt-in the same way: the newest pack installed or updated. Never sent
+    /// together with `appear_offline`.
+    #[serde(default, deserialize_with = "lenient_news", skip_serializing_if = "Option::is_none")]
+    pub news: Option<PackNews>,
     /// This app can take the owner's buddy edits (`Gift::edit`). The site
     /// keeps them from one that can't, which would count them as arrived.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -575,6 +586,12 @@ pub struct Friend {
     /// Only for someone who is `here`.
     #[serde(default, deserialize_with = "known_doing", skip_serializing_if = "Option::is_none")]
     pub status: Option<Doing>,
+    /// Only if they chose to share it.
+    #[serde(default, deserialize_with = "lenient_pc", skip_serializing_if = "Option::is_none")]
+    pub pc: Option<PcCard>,
+    /// Only if they chose to share it, and no older than a week.
+    #[serde(default, deserialize_with = "lenient_news", skip_serializing_if = "Option::is_none")]
+    pub news: Option<PackNews>,
 }
 
 /// The site's answer to `POST /buddies`. A friend this version can't read
@@ -751,6 +768,22 @@ mod tests {
     }
 
     #[test]
+    fn the_pc_card_and_news_are_optional_and_a_bad_one_costs_nothing() {
+        let pc = PcCard { processor: "p".into(), graphics: "g".into(), memory_gb: 16, ..PcCard::default() };
+        let news = PackNews { pack: "SMP".into(), version: "2".into(), verb: crate::pc_card::Verb::Updated, t: 5 };
+        let post = CardPost { pc: Some(pc.clone()), news: Some(news.clone()), ..CardPost::default() };
+        assert_eq!(serde_json::from_str::<CardPost>(&serde_json::to_string(&post).unwrap()).unwrap(), post);
+        let bad = r#"{"card":null,"pc":{"memory_gb":-4},"news":{"pack":"x","verb":"exploded","t":1}}"#;
+        assert_eq!(serde_json::from_str::<CardPost>(bad).unwrap(), CardPost::default());
+        let text = |extra: &str| format!(r#"{{"friends":[{{"key":"k","name":"Pixel","species":"fox","glow":"mint","accent":"amber","temper":"nosy","days":2{extra}}}]}}"#);
+        let friend = |extra: &str| parse_lineup(text(extra).as_bytes()).unwrap().remove(0);
+        assert_eq!((friend("").pc, friend("").news), (None, None), "from an older server");
+        assert_eq!((friend(r#","pc":7,"news":[]"#).pc, friend(r#","pc":7,"news":[]"#).news), (None, None), "still in the lineup");
+        let got = friend(&format!(r#","pc":{},"news":{}"#, serde_json::to_string(&pc).unwrap(), serde_json::to_string(&news).unwrap()));
+        assert_eq!((got.pc, got.news), (Some(pc), Some(news)));
+    }
+
+    #[test]
     fn every_kind_turns_up() {
         let all: Vec<Buddy> = ids(4000).map(|id| Buddy::of(&id)).collect();
         assert_eq!(all.iter().map(|b| b.species).collect::<HashSet<_>>().len(), 8);
@@ -837,7 +870,7 @@ mod tests {
     #[test]
     fn a_lineup_skips_friends_it_cannot_read() {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![], grown: None };
-        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, status: None };
+        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, status: None, pc: None, news: None };
         let mut yeti = serde_json::to_value(&friend).unwrap();
         yeti["species"] = "yeti".into();
         let answer = serde_json::json!({ "friends": [friend, yeti] }).to_string();

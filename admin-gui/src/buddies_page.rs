@@ -15,7 +15,10 @@ use banada_admin::{
     buddies::{self, Row},
     usage,
 };
-use banada_core::buddy::{Gift, Purse};
+use banada_core::{
+    buddy::{Gift, Purse},
+    pc_card::{PcCard, Storage},
+};
 use banada_ui::{
     self as kit,
     buddy::{paint_buddy, Dressed},
@@ -140,6 +143,14 @@ fn purse_line(p: &Purse) -> String {
         if p.jellies == 1 { "1 aurora jelly".to_owned() } else { format!("{} aurora jellies", p.jellies) },
         p.jar
     )
+}
+
+/// "PC: AMD Ryzen 7 · RTX 4070 · 32 GB · SSD · score 790 (Beast)".
+fn pc_line(pc: &PcCard) -> String {
+    let memory = if pc.memory_gb > 0 { format!("{} GB", pc.memory_gb) } else { String::new() };
+    let storage = if pc.storage == Storage::Unknown { "" } else { pc.storage.label() };
+    let facts: Vec<&str> = [pc.processor.as_str(), pc.graphics.as_str(), &memory, storage].into_iter().filter(|s| !s.is_empty()).collect();
+    format!("PC: {} · score {} ({})", facts.join(" · "), pc.score(), pc.tier())
 }
 
 fn load(app: &App) -> Vec<(Row, String)> {
@@ -336,6 +347,10 @@ fn buddy_card(
                         }
                         if row.visits > 0 {
                             ui.label(RichText::new(format!("Had {} over so far", kit::plural(row.visits as usize, "visiting buddy"))).color(DESC));
+                        }
+                        // Only friends who switched it on have one.
+                        if let Some(pc) = &row.pc {
+                            ui.label(RichText::new(pc_line(pc)).color(DESC));
                         }
                         if let Some(r) = row.reroll {
                             let text = if r.done {

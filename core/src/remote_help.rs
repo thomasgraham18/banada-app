@@ -164,6 +164,97 @@ pub fn ensure(dir: &Path, cancel: &AtomicBool, on_bytes: &mut dyn FnMut(u64)) ->
     Ok(exe)
 }
 
+/// Longest note the owner can put on a past session, in characters.
+pub const NOTE_CHARS: usize = 300;
+/// The most past sessions the site hands a friend (`POST /help/history`).
+pub const HISTORY_SHOWN: usize = 50;
+/// Later than any real time (the year 2100), so a damaged one can't overflow a date.
+const LAST_TIME: u64 = 4_102_444_800;
+
+/// One finished help session, as it is kept and shown. It has no field for
+/// the password or the way to reach the PC, so neither can end up here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HelpSession {
+    /// The session's random label.
+    pub id: String,
+    /// Seconds since 1970 (UTC), like the two below.
+    pub asked: u64,
+    /// When the owner pressed Connect. `None`: he never did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connected: Option<u64>,
+    pub ended: u64,
+    /// The owner's first name.
+    pub helper: String,
+    /// What the owner wrote about it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+}
+
+impl HelpSession {
+    /// Made fit to show, for anything read from disk or the site. `None` if
+    /// it isn't a session at all.
+    pub fn cleaned(mut self) -> Option<HelpSession> {
+        if !is_session(&self.id) || self.ended > LAST_TIME {
+            return None;
+        }
+        self.asked = self.asked.min(self.ended);
+        self.connected = self.connected.map(|t| t.clamp(self.asked, self.ended));
+        self.helper = identity::clean_name(&self.helper).unwrap_or_else(|| "the owner".into());
+        self.note = clean_note(&self.note);
+        Some(self)
+    }
+
+    /// Seconds from Connect to the end; 0 if nobody connected.
+    pub fn seconds(&self) -> u64 {
+        self.connected.map_or(0, |t| self.ended.saturating_sub(t))
+    }
+
+    /// "didn't connect", "under a minute", "25 minutes", "1 hour 5 minutes".
+    pub fn length_words(&self) -> String {
+        if self.connected.is_none() {
+            return "didn't connect".into();
+        }
+        let many = |n: u64, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
+        let minutes = self.seconds() / 60;
+        match (minutes / 60, minutes % 60) {
+            (0, 0) => "under a minute".into(),
+            (0, m) => many(m, "minute"),
+            (h, 0) => many(h, "hour"),
+            (h, m) => format!("{} {}", many(h, "hour"), many(m, "minute")),
+        }
+    }
+}
+
+/// A note as it is kept: one line, trimmed, at most `NOTE_CHARS` characters.
+pub fn clean_note(note: &str) -> String {
+    let line: String = note.chars().map(|c| if c.is_whitespace() { ' ' } else { c }).filter(|c| !c.is_control()).collect();
+    line.trim().chars().take(NOTE_CHARS).collect::<String>().trim_end().to_owned()
+}
+
+/// The answer to `POST /help/history`: the friend's own sessions, newest first.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HelpHistory {
+    pub sessions: Vec<HelpSession>,
+}
+
+/// Read that answer. It isn't signed: only ever shown. Entries that make no
+/// sense are left out; `None` if it isn't a history at all.
+pub fn parse_history(bytes: &[u8]) -> Option<Vec<HelpSession>> {
+    #[derive(Deserialize)]
+    struct Answer {
+        sessions: Vec<serde_json::Value>,
+    }
+    let answer: Answer = serde_json::from_slice(bytes).ok()?;
+    let mut all: Vec<HelpSession> = answer
+        .sessions
+        .into_iter()
+        .filter_map(|v| serde_json::from_value::<HelpSession>(v).ok()?.cleaned())
+        .collect();
+    all.sort_by_key(|s| std::cmp::Reverse(s.ended));
+    all.truncate(HISTORY_SHOWN);
+    Some(all)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -212,5 +303,33 @@ mod tests {
     fn connects_through_the_public_servers_for_now() {
         assert_eq!(connect_target("123456789"), "123456789");
         assert!(network_options().iter().all(|(_, v)| v.is_empty()));
+    }
+
+    fn past(connected: Option<u64>, ended: u64) -> HelpSession {
+        HelpSession { id: new_session(), asked: 100, connected, ended, helper: "Thomas".into(), note: String::new() }
+    }
+
+    #[test]
+    fn a_session_says_how_long_it_took() {
+        assert_eq!((past(None, 900).seconds(), past(None, 900).length_words().as_str()), (0, "didn't connect"));
+        for (secs, words) in [(20, "under a minute"), (60, "1 minute"), (1500, "25 minutes"), (3600, "1 hour"), (7500, "2 hours 5 minutes")] {
+            assert_eq!(past(Some(200), 200 + secs).length_words(), words);
+        }
+        assert_eq!(past(Some(900), 200).cleaned().unwrap().seconds(), 0);
+    }
+
+    #[test]
+    fn a_history_from_the_site_is_cleaned() {
+        let good = past(Some(150), 500);
+        let odd = HelpSession { note: format!(" a\nb\u{7}{}", "x".repeat(900)), helper: String::new(), asked: 9000, ..past(Some(1), 600) };
+        let json = serde_json::json!({ "sessions": [good, odd, { "id": "../x", "asked": 1, "ended": 2, "helper": "T" }, 7, past(None, u64::MAX)] });
+        let all = parse_history(json.to_string().as_bytes()).unwrap();
+        assert_eq!(all.len(), 2, "newest first, without the nonsense");
+        assert_eq!((all[0].ended, all[0].asked, all[0].connected, all[0].helper.as_str()), (600, 600, Some(600), "the owner"));
+        assert!(all[0].note.starts_with("a bxx") && all[0].note.len() == NOTE_CHARS);
+        assert_eq!(all[1], good);
+        assert_eq!(parse_history(b"<html>"), None);
+        let many: Vec<_> = (0..80).map(|n| past(None, 200 + n)).collect();
+        assert_eq!(parse_history(&serde_json::to_vec(&HelpHistory { sessions: many }).unwrap()).unwrap().len(), HISTORY_SHOWN);
     }
 }

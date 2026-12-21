@@ -11,6 +11,8 @@
 //!   `help` and `buddies`, and rate-limited here, and `/upload/...` ("Send
 //!   files", in pieces, approved apps only), stored by `uploads` within its
 //!   limits;
+//! * `POST /help/history` changes nothing: it answers a friend with their own
+//!   past help sessions (`help_history`);
 //! * `/buddies`, `/help` and `/upload/...` are what friends share: they want
 //!   a session from `POST /auth/discord` ("Sign in with Discord", `accounts`),
 //!   or, for now, an approved install id. `POST /auth/signout` ends one, and
@@ -143,6 +145,10 @@ const POSTS_PER_IP_PER_HOUR: u32 = 60;
 const HELP_PER_HOUR: u32 = 3000;
 const HELP_PER_IP_PER_HOUR: u32 = 600;
 
+/// `/help/history`: an app asks at most every few minutes.
+const HISTORY_PER_HOUR: u32 = 1500;
+const HISTORY_PER_IP_PER_HOUR: u32 = 120;
+
 /// Pieces of friends' files taken at the same time, in all and per friend. A
 /// slow upload holds a thread (and a piece in memory), and packs must still
 /// get theirs. An app that is told "busy" tries again by itself.
@@ -262,6 +268,8 @@ struct Shared {
     posts: Mutex<Posts>,
     /// The same for `/help`.
     help_posts: Mutex<Posts>,
+    /// And for `/help/history`.
+    history_posts: Mutex<Posts>,
     /// "Send files", when there is an inbox folder.
     uploads: Option<uploads::Receiver>,
     /// The install id of each upload request being answered right now.
@@ -405,6 +413,7 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         inbox: opts.inbox,
         posts: Mutex::default(),
         help_posts: Mutex::default(),
+        history_posts: Mutex::default(),
         buddy_posts: Mutex::default(),
         visit_posts: Mutex::default(),
         auth_posts: Mutex::default(),
@@ -1123,6 +1132,43 @@ fn answer_upload(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64)
     }
 }
 
+/// `POST /help/history`: the asking friend's own past help sessions, newest
+/// first. A signed-in one gets those of all their PCs. The body is ignored.
+/// Returns (status, body bytes).
+fn answer_history(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
+    let reply = |request: tiny_http::Request, status: u16, text: &str| {
+        let bytes = send(request, status, false, &error_headers(), Body::Text(text), shared);
+        (status, bytes)
+    };
+    if request.body_length().is_none_or(|n| n > crate::help::MAX_BYTES) {
+        return reply(request, 413, "too large\n");
+    }
+    let friend = match friend(shared, &request) {
+        Ok(friend) => friend,
+        Err((status, text)) => return reply(request, status, text),
+    };
+    let Some(dir) = &shared.inbox else { return reply(request, 404, "not found\n") };
+    let ip = origin(&request).ip.unwrap_or_default();
+    if !within_limits(&shared.history_posts, HISTORY_PER_HOUR, HISTORY_PER_IP_PER_HOUR, ip, now_secs()) {
+        return reply(request, 429, "too many, try again later\n");
+    }
+    // Only a session proves who they are; an approved PC alone sees only
+    // what happened on it.
+    let signed_in = bearer(&request).is_some();
+    let mut installs = vec![friend.install_id.clone()];
+    if let (true, Some(account)) = (signed_in, &friend.account) {
+        let Ok(all) = accounts::Accounts::read(dir) else { return reply(request, 503, "try again later\n") };
+        installs.extend(all.accounts.get(account).into_iter().flat_map(|a| a.devices.iter().cloned()));
+    }
+    let Ok(sessions) = crate::help_history::of_friend(dir, &installs, friend.account.as_deref(), signed_in) else {
+        return reply(request, 503, "try again later\n");
+    };
+    let answer = serde_json::to_string(&banada_core::remote_help::HelpHistory { sessions }).unwrap_or_default();
+    let headers = [("Content-Type", "application/json; charset=utf-8".to_owned()), ("Cache-Control", "no-store".to_owned())];
+    let bytes = send(request, 200, false, &headers, Body::Text(&answer), shared);
+    (200, bytes)
+}
+
 /// `POST /event`, `/report`, `/help`, `/buddies` or `/visit` into the inbox. Returns (status, body bytes).
 fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     use crate::inbox::{self, Post};
@@ -1218,6 +1264,7 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Method::Head => true,
         Method::Post if shared.inbox.is_some() && request.url().starts_with("/upload/") => return answer_upload(request, shared),
         Method::Post if shared.inbox.is_some() && request.url().starts_with("/auth/") => return answer_auth(request, shared),
+        Method::Post if shared.inbox.is_some() && request.url() == "/help/history" => return answer_history(request, shared),
         Method::Post if shared.inbox.is_some() => return answer_post(request, shared),
         _ => {
             let mut headers = error_headers();
