@@ -3,8 +3,8 @@
 Last updated: 2026-12-20. Read `agent.md` first for conventions and rules.
 
 ## Where things stand
-- **Banada 0.9.0** is released (2026-12-20), with its updates served from the owner's site. It adds the
-  Mod settings tab to the admin's Server page. 0.8.3 added
+- **Banada 0.10.0** is released (2026-12-20), with its updates served from the owner's site. It adds
+  Sync from Prism to the admin's Minecraft page. 0.9.0 added the Mod settings tab to its Server page. 0.8.3 added
   approved install ids (access control, off until the owner turns it on), the new names and
   icons, the MIT licence, SECURITY.md and the README's privacy note.
 - **Banada Panel 0.2.0** (Mod settings) is released on GitHub (`github.com/thomasgraham18/banada-panel`).

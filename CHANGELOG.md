@@ -7,6 +7,8 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-20
+
 ### Added
 - Banada Admin: **Sync from Prism** on the Minecraft page. Link a pack to your Prism instance once
   (or make a new pack from one), and Banada shows how far Prism is ahead of your friends and your
