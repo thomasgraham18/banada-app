@@ -251,6 +251,7 @@ Debug-only environment variables:
 - `BANADA_SCREENSHOT=<file.bmp>`: the client saves one picture of its window after 4 s, then
   closes (`services/screenshot.rs`). With the "last used page" setting it shows any page without
   taking over the screen.
+- `scripts/readme_art.py` draws the README banner and colours (`assets/readme/*.svg`) from the buddies in the code; needs `fonttools`.
 - `BANADA_BUDDY_PREVIEW="update elder fox toque menu"`: shows a buddy mood, stage, species, hat, its menu, a
   step of the first meeting (`door`, `cracked`, `out`), a Snow Run that ended (`over`) or the smallest window
   (`small`), `friend` (one just came in) or `friends` (a made-up lineup), `lived` (a few weeks of numbers) and `tall` (a window for a whole page), together with `BANADA_SCREENSHOT`. It changes the settings of the copy it runs in.
