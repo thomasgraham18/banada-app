@@ -45,8 +45,8 @@ pub struct Today {
     pub brick_order: bool,
     /// The fishing hut was asked for its sardine.
     pub brick_hut: bool,
-    /// Away hauls paid.
-    pub hauls: u32,
+    /// Seconds of away work paid.
+    pub away: u64,
     /// Loads of the day's order delivered, and bricks towards the next.
     pub loads: u32,
     pub load_made: u64,

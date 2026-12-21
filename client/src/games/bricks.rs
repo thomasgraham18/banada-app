@@ -28,8 +28,9 @@ const HOUR: u64 = 3_600;
 /// What each Long nights memory adds, and how many count.
 pub const LONG_NIGHT: u64 = 2 * HOUR;
 pub const LONG_NIGHTS: u32 = 2;
-/// Away hauls paid in a day.
-pub const HAULS_A_DAY: u32 = 3;
+/// Away time paid in one Banada day, in seconds. A real day holds no more, so
+/// only a clock being moved about reaches it: nobody loses work by looking often.
+pub const AWAY_A_DAY: u64 = 24 * HOUR;
 /// A shorter gap than this is just work: no card, and no haul used up.
 pub const SHORT_GAP: u64 = 60;
 /// A gap longer than this is a wrong clock, and pays nothing.
@@ -549,11 +550,11 @@ pub fn back(save: &mut IglooSave, now: u64) -> Option<Away> {
         work(save, gap * 1_000, 0, 0);
         return None;
     }
-    if save.today.hauls >= HAULS_A_DAY {
+    let seconds = gap.min(away_cap(&save.bricks)).min(AWAY_A_DAY.saturating_sub(save.today.away));
+    if seconds == 0 {
         return None;
     }
-    save.today.hauls += 1;
-    let seconds = gap.min(away_cap(&save.bricks));
+    save.today.away += seconds;
     let day = economy::brick_day(save);
     let mut gain = work(save, seconds * 1_000, 0, 0);
     gain.shells += day;

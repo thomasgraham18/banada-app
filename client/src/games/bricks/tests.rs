@@ -129,18 +129,24 @@ fn the_crew_works_with_stars_visitors_and_flurries() {
 }
 
 #[test]
-fn away_is_capped_and_three_hauls_a_day_are_paid() {
+fn away_is_capped_and_a_day_holds_only_a_day() {
     let mut s = with_crew(Crew::Snowman, 1);
     let away = back(&mut s, NOW + 30 * HOUR).unwrap();
     assert_eq!((away.seconds, away.gain.bricks), (8 * HOUR, 6 * 60 * 8));
     assert!(away.gain.shells >= economy::BRICKS_DAY);
+    // Looking often loses nothing.
+    let mut now = NOW + 30 * HOUR;
+    for _ in 0..10 {
+        now += HOUR;
+        assert_eq!(back(&mut s, now).unwrap().seconds, HOUR);
+    }
     s.bricks.long_nights = 9;
     assert_eq!(away_cap(&s.bricks), 12 * HOUR);
-    let mut now = NOW + 30 * HOUR;
-    for hauls in [true, true, false] {
-        now += 20 * HOUR;
-        assert_eq!(back(&mut s, now).is_some(), hauls);
-    }
+    now += 20 * HOUR;
+    // 18 hours are paid: 6 are left of the day, then nothing.
+    assert_eq!(back(&mut s, now).unwrap().seconds, 6 * HOUR);
+    now += HOUR;
+    assert_eq!(back(&mut s, now), None);
     // The next day pays again.
     economy::opened(&mut s, 2);
     assert_eq!(back(&mut s, now + 600).unwrap().gain.bricks, 60);
@@ -150,7 +156,7 @@ fn away_is_capped_and_three_hauls_a_day_are_paid() {
 fn a_short_gap_is_only_work() {
     let mut s = with_crew(Crew::Snowman, 10);
     assert_eq!(back(&mut s, NOW + 59), None);
-    assert_eq!((s.bricks.bricks, s.today.hauls), (59, 0));
+    assert_eq!((s.bricks.bricks, s.today.away), (59, 0));
 }
 
 #[test]
@@ -334,7 +340,7 @@ fn edited_numbers_saturate() {
     (b.bricks, b.carry, b.stars, b.night, b.last) = (u64::MAX, u64::MAX, u32::MAX, u32::MAX, 1);
     (b.crew, b.tools, b.early_risers, b.long_nights, b.guests_paid) = ([u32::MAX; 6], [u32::MAX; 2], u32::MAX, u32::MAX, u32::MAX);
     b.built = vec![Landmark::Tower];
-    (s.shells, s.today.load_made, s.today.loads, s.today.hauls) = (u32::MAX, u64::MAX, u32::MAX, 0);
+    (s.shells, s.today.load_made, s.today.loads, s.today.away) = (u32::MAX, u64::MAX, u32::MAX, 0);
     assert!(rate(&s.bricks, usize::MAX, true) > 0);
     work(&mut s, u64::MAX, u64::MAX, usize::MAX);
     tap(&mut s, u32::MAX);
