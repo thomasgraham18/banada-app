@@ -135,6 +135,58 @@ pub fn lenient_picks<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Picks, D:
     Ok(raw.into_iter().filter_map(|(k, v)| Some((k, serde_json::from_value(v).ok()?))).collect())
 }
 
+/// Longest buddy name, so it fits its button and the sidebar.
+pub const NAME_CHARS: usize = 14;
+
+/// What an app tells the site about its buddy, for the friends' lineup
+/// (`POST /buddies`). Only for show: nothing is ever decided from it.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Card {
+    pub name: String,
+    #[serde(flatten)]
+    pub buddy: Buddy,
+    /// Days Banada was opened (its stage).
+    pub days: u32,
+    /// The hat it wears, by its word.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hat: Option<String>,
+    /// Best Snow Run score, in metres.
+    #[serde(default)]
+    pub best: u32,
+}
+
+/// The `POST /buddies` body. Without a card (usage is off in Settings) the
+/// friend is left out of the lineup.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct CardPost {
+    #[serde(default)]
+    pub card: Option<Card>,
+}
+
+/// One buddy in the lineup, as the site sends it to approved friends.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Friend {
+    /// `pick_key` of the install id: tells friends apart without giving the
+    /// id away.
+    pub key: String,
+    /// The first name the owner gave this friend ("" if none).
+    #[serde(default)]
+    pub owner: String,
+    #[serde(flatten)]
+    pub card: Card,
+    /// Has Banada open right now.
+    #[serde(default)]
+    pub here: bool,
+}
+
+/// The site's answer to `POST /buddies`. A friend this version can't read
+/// (a species it doesn't know yet) is left out.
+pub fn parse_lineup(bytes: &[u8]) -> Option<Vec<Friend>> {
+    let mut answer: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    let serde_json::Value::Array(friends) = answer.get_mut("friends")?.take() else { return None };
+    Some(friends.into_iter().filter_map(|f| serde_json::from_value(f).ok()).collect())
+}
+
 /// Same buddy, older. It counts the days Banada was opened, so it can only
 /// go forward.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -227,6 +279,17 @@ mod tests {
         // Left out when empty, so other pack lists stay byte-identical.
         let plain = crate::catalog::Catalog::parse(br#"{"schema_version":1,"entries":[]}"#).unwrap();
         assert!(!serde_json::to_string(&plain).unwrap().contains("buddies"));
+    }
+
+    #[test]
+    fn a_lineup_skips_friends_it_cannot_read() {
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980 };
+        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true };
+        let mut yeti = serde_json::to_value(&friend).unwrap();
+        yeti["species"] = "yeti".into();
+        let answer = serde_json::json!({ "friends": [friend, yeti] }).to_string();
+        assert_eq!(parse_lineup(answer.as_bytes()), Some(vec![friend]));
+        assert_eq!(parse_lineup(b"ok"), None);
     }
 
     #[test]

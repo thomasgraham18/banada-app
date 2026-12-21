@@ -2,7 +2,7 @@
 //! about. Short and plain: the player must be able to act on them.
 //!
 //! In the texts: `{Packs}` "Two packs" or "A pack", `{them}` "them" or "it",
-//! `{owner}` who runs the server.
+//! `{owner}` who runs the server, `{who}` and `{pal}` a friend and their buddy.
 
 use banada_core::buddy::{Buddy, Species, Stage, Temper};
 use banada_ui::buddy::Dressed;
@@ -11,7 +11,9 @@ use super::Mood;
 
 /// Its words right now. `day` picks among several, so they stay the same
 /// all day instead of changing while being read.
-pub fn say(mood: Mood, d: &Dressed, owner: &str, day: u32) -> String {
+///
+/// `visitor`: who came in, and their buddy's name (for `Mood::FriendIn`).
+pub fn say(mood: Mood, d: &Dressed, owner: &str, day: u32, visitor: (&str, &str)) -> String {
     use Temper::*;
     let temper = d.buddy.temper;
     let line = match mood {
@@ -28,6 +30,13 @@ pub fn say(mood: Mood, d: &Dressed, owner: &str, day: u32) -> String {
             Brave => "Stand back. I've got this.",
             Chatty => "Nearly there! Well, nearly nearly.",
             Gremlin => "Installing. I'm hardly touching it.",
+        },
+        Mood::FriendIn => match temper {
+            Sleepy => "{who} just came in. {pal} woke me up to say hi.",
+            Nosy => "{who} just came in. {pal} is already telling me everything.",
+            Brave => "{who} just came in. I let {pal} past. This time.",
+            Chatty => "{who} just came in! {pal} and I have so much to talk about!",
+            Gremlin => "{who} just came in. {pal} and I are up to nothing.",
         },
         Mood::ServerAsleep => match temper {
             Sleepy => "The server's asleep. Good idea. Your packs still work.",
@@ -49,7 +58,7 @@ pub fn say(mood: Mood, d: &Dressed, owner: &str, day: u32) -> String {
         }
     };
     let n = if let Mood::Update(n) = mood { n } else { 0 };
-    line.replace("{Packs}", &packs(n)).replace("{them}", if n == 1 { "it" } else { "them" }).replace("{owner}", owner)
+    line.replace("{Packs}", &packs(n)).replace("{them}", if n == 1 { "it" } else { "them" }).replace("{owner}", owner).replace("{who}", visitor.0).replace("{pal}", visitor.1)
 }
 
 fn packs(n: usize) -> String {
@@ -113,8 +122,8 @@ mod tests {
     #[test]
     fn the_boards_words() {
         let nosy = buddy(Temper::Nosy);
-        assert_eq!(say(Mood::Update(2), &nosy, "Thomas", 1), "Two packs came in. Want me to carry them inside?");
-        assert_eq!(say(Mood::Update(1), &nosy, "Thomas", 1), "A pack came in. Want me to carry it inside?");
+        assert_eq!(say(Mood::Update(2), &nosy, "Thomas", 1, ("", "")), "Two packs came in. Want me to carry them inside?");
+        assert_eq!(say(Mood::Update(1), &nosy, "Thomas", 1, ("", "")), "A pack came in. Want me to carry it inside?");
         assert_eq!(first_impression(&nosy.buddy), "A puffin. It has already looked in your Downloads folder.");
     }
 
@@ -122,9 +131,9 @@ mod tests {
     fn every_temper_has_words_for_everything_and_they_fit() {
         for temper in Temper::ALL {
             let d = Dressed { stage: Stage::Elder, ..buddy(*temper) };
-            for mood in [Mood::UpToDate, Mood::Update(12), Mood::Installing(None), Mood::ServerAsleep, Mood::Broke] {
+            for mood in [Mood::UpToDate, Mood::Update(12), Mood::Installing(None), Mood::ServerAsleep, Mood::Broke, Mood::FriendIn] {
                 for day in 0..8 {
-                    let line = say(mood, &d, "Thomas", day);
+                    let line = say(mood, &d, "Thomas", day, ("Thomas", "Biscuit"));
                     assert!(!line.contains('{'), "{line}");
                     assert!(line.len() <= 88, "too long for its tag: {line}");
                 }

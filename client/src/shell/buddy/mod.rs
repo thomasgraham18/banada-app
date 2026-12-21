@@ -4,12 +4,13 @@
 //! `hatch`, what it says in `lines`, the mini-game in `super::snow_run`.
 
 mod hatch;
+pub mod lineup;
 mod lines;
 
 use std::time::{Duration, Instant};
 
 use banada_core::{
-    buddy::{Buddy, Species, Stage},
+    buddy::{Buddy, Card, Friend, Species, Stage, NAME_CHARS},
     identity::clean_name,
 };
 use banada_ui::{
@@ -29,8 +30,6 @@ use crate::{
     },
 };
 
-/// Longest buddy name, so it fits its button and the sidebar.
-const NAME_CHARS: usize = 14;
 /// Metres in Snow Run for the goggles.
 const GOGGLES_AT: u32 = 1000;
 /// "Played with three friends": this many on the server, the player included.
@@ -48,6 +47,8 @@ pub enum Mood {
     Update(usize),
     /// Something is being installed, this far along (if known).
     Installing(Option<f32>),
+    /// Someone else just opened Banada.
+    FriendIn,
     ServerAsleep,
     Broke,
 }
@@ -59,6 +60,7 @@ impl Mood {
             Mood::UpToDate => "Asleep",
             Mood::Update(_) => "Awake",
             Mood::Installing(_) => "Pacing",
+            Mood::FriendIn => "Waving",
             Mood::ServerAsleep => "On watch",
             Mood::Broke => "Worried",
         }
@@ -71,6 +73,8 @@ pub struct Facts {
     /// Work is running; its progress if known.
     pub working: Option<Option<f32>>,
     pub server_asleep: bool,
+    /// Someone just came in.
+    pub friend_in: bool,
 }
 
 /// What matters most comes first.
@@ -81,6 +85,8 @@ fn mood(broke: bool, facts: &Facts) -> Mood {
         Mood::Broke
     } else if facts.updates > 0 {
         Mood::Update(facts.updates)
+    } else if facts.friend_in {
+        Mood::FriendIn
     } else if facts.server_asleep {
         Mood::ServerAsleep
     } else {
@@ -105,9 +111,28 @@ pub fn of(settings: &Settings) -> Dressed {
     }
 }
 
+/// What friends may see of it. `None`: not met yet, or the player turned
+/// usage off.
+pub fn card(settings: &Settings) -> Option<Card> {
+    let save = &settings.buddy;
+    if save.name.is_empty() || settings.skip_usage_id {
+        return None;
+    }
+    let dressed = of(settings);
+    Some(Card {
+        name: save.name.clone(),
+        buddy: dressed.buddy,
+        days: save.days,
+        hat: dressed.hat.map(|h| h.word().to_owned()),
+        best: save.best,
+    })
+}
+
 pub struct BuddyUi {
     hatch: hatch::Hatch,
     pub mood: Mood,
+    /// Who came in last: they stand beside it while it waves.
+    visitor: Option<Friend>,
     /// Something failed, and nothing has worked since.
     broke: bool,
     /// Its idle words, while its menu is open.
@@ -135,6 +160,7 @@ impl Default for BuddyUi {
         BuddyUi {
             hatch: Default::default(),
             mood: Mood::UpToDate,
+            visitor: None,
             broke: false,
             chatting: false,
             rename: None,
@@ -180,6 +206,12 @@ impl BuddyUi {
     /// The player went to see what broke.
     pub fn seen(&mut self) {
         self.broke = false;
+    }
+
+    pub fn came_in(&mut self, friend: Option<&Friend>) {
+        if self.visitor.as_ref() != friend {
+            self.visitor = friend.cloned();
+        }
     }
 
     /// Every frame, also in the tray: the mood, and hats that were earned.
@@ -302,7 +334,8 @@ impl BuddyUi {
         // What it says. Asleep, it says nothing.
         if !asleep {
             let save = &settings.get().buddy;
-            let words = lines::say(self.mood, &dressed, owner, save.days);
+            let visitor = self.visitor.as_ref().map_or(("A friend", "Their buddy"), |f| (lineup::owner(f), f.card.name.as_str()));
+            let words = lines::say(self.mood, &dressed, owner, save.days, visitor);
             let link = match self.mood {
                 Mood::Broke => Some(send_to(owner)),
                 _ if self.offers_a_slide() => Some("Go for a slide".to_owned()),
@@ -333,6 +366,13 @@ impl BuddyUi {
             }
             Mood::Update(_) => {
                 art::paint_parcel(painter, Rect::from_min_size(pos2(x + 33.0 * k, ground + 8.0 - 40.0), Vec2::splat(40.0)));
+            }
+            Mood::FriendIn => {
+                if let Some(friend) = &self.visitor {
+                    let pal = Dressed::from_card(&friend.card);
+                    let foot = standing(&pal, pos2(x + 48.0 * k, ground), 64.0 * k);
+                    art::paint_buddy(painter, &pal, foot, 64.0 * k, Pose::default(), 0.0);
+                }
             }
             Mood::ServerAsleep => {
                 art::paint_lantern(painter, Rect::from_min_size(pos2(x + 33.0 * k, ground + 9.0 - 48.0), vec2(34.0, 48.0)));
@@ -372,6 +412,17 @@ impl BuddyUi {
                 // Breathing, slowly: a few frames a second are plenty.
                 act.scale.y = 1.0 + 0.02 * (time as f32 * 1.4).sin();
                 act.next = 0.1;
+            }
+            Mood::FriendIn => {
+                // Turned to the visitor, waving.
+                act.away = true;
+                match beat(3.0, 1.2) {
+                    Ok(t) => {
+                        act.angle = 0.14 * (t * 3.0 * std::f32::consts::TAU).sin() * bump(t);
+                        act.next = FRAME;
+                    }
+                    Err(wait) => act.next = wait,
+                }
             }
             Mood::Broke => match beat(5.0, 0.5) {
                 Ok(t) => {
@@ -480,6 +531,7 @@ impl BuddyUi {
         match self.mood {
             Mood::Update(n) => format!("{name} has a parcel: {} waiting", kit::plural(n, "update")),
             Mood::Installing(_) => format!("{name} is keeping an eye on the work"),
+            Mood::FriendIn => format!("{name} is waving: {} came in", self.visitor.as_ref().map_or("a friend", lineup::owner)),
             Mood::ServerAsleep => format!("{name} is on watch: the server's asleep"),
             Mood::Broke => format!("{name} is worried: something broke"),
             Mood::UpToDate => format!("{name} is asleep: all up to date"),
@@ -502,6 +554,7 @@ impl BuddyUi {
                 "asleep" => self.preview = Some(Mood::UpToDate),
                 "update" => self.preview = Some(Mood::Update(2)),
                 "installing" => self.preview = Some(Mood::Installing(Some(0.43))),
+                "friend" => self.preview = Some(Mood::FriendIn),
                 "server" => self.preview = Some(Mood::ServerAsleep),
                 "broke" => self.preview = Some(Mood::Broke),
                 "door" | "cracked" | "out" => {
@@ -680,7 +733,9 @@ mod tests {
 
     #[test]
     fn what_matters_most_shows() {
-        let facts = |updates, working, server_asleep| Facts { updates, working, server_asleep };
+        let facts = |updates, working, server_asleep| Facts { updates, working, server_asleep, friend_in: false };
+        assert_eq!(mood(false, &Facts { friend_in: true, ..facts(0, None, true) }), Mood::FriendIn);
+        assert_eq!(mood(false, &Facts { friend_in: true, ..facts(1, None, true) }), Mood::Update(1));
         assert_eq!(mood(false, &facts(0, None, false)), Mood::UpToDate);
         assert_eq!(mood(false, &facts(0, None, true)), Mood::ServerAsleep);
         assert_eq!(mood(false, &facts(2, None, true)), Mood::Update(2));
@@ -716,6 +771,15 @@ mod tests {
         assert_eq!(of(settings.get()).hat, None, "a hatchling is too small");
         settings.update(|s| s.buddy.days = 20);
         assert_eq!(of(settings.get()).hat, Some(Hat::Lantern));
+    }
+
+    #[test]
+    fn the_card_stays_home_when_usage_is_off() {
+        let mut settings = store();
+        let mine = card(settings.get()).unwrap();
+        assert_eq!((mine.name.as_str(), mine.hat), ("Biscuit", None));
+        settings.update(|s| s.skip_usage_id = true);
+        assert_eq!(card(settings.get()), None);
     }
 
     #[test]
