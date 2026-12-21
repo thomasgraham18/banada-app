@@ -792,9 +792,9 @@ mod tests {
         // Nothing changed yet: nothing to send.
         assert_eq!(click(&ctx, "Send this buddy", |ui| buddy_row(ui, id, Some(own), &picks, &mut picking, true)), None);
         assert_eq!(click(&ctx, "Their own aura", |ui| buddy_row(ui, id, Some(own), &picks, &mut picking, true)), None);
-        assert_eq!(click(&ctx, "Afternoon rings", |ui| buddy_row(ui, id, Some(own), &picks, &mut picking, true)), None);
+        assert_eq!(click(&ctx, "Afternoon shockwave", |ui| buddy_row(ui, id, Some(own), &picks, &mut picking, true)), None);
         let sent = click(&ctx, "Send this buddy", |ui| buddy_row(ui, id, Some(own), &picks, &mut picking, true));
-        let wanted = Buddy { aura: Some(Aura { shape: Shape::Rings, ..Aura::of(id) }.tidy()), ..own };
+        let wanted = Buddy { aura: Some(Aura { shape: Shape::Shockwave, ..Aura::of(id) }.tidy()), ..own };
         assert_eq!(sent, Some(Some(wanted)));
 
         picks.insert(pick_key(id), wanted);

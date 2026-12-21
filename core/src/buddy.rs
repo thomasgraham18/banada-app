@@ -17,11 +17,11 @@ use crate::aura::Aura;
 
 /// An enum whose values have a stable word in files and a name on screen.
 macro_rules! traits {
-    ($(#[$doc:meta])* $name:ident { $($variant:ident = $word:literal, $label:literal;)+ }) => {
+    ($(#[$doc:meta])* $name:ident { $($(#[$of_one:meta])* $variant:ident = $word:literal, $label:literal;)+ }) => {
         $(#[$doc])*
         #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
         #[serde(rename_all = "snake_case")]
-        pub enum $name { $($variant),+ }
+        pub enum $name { $($(#[$of_one])* $variant),+ }
 
         impl $name {
             pub const ALL: &'static [$name] = &[$($name::$variant),+];
@@ -577,6 +577,13 @@ pub fn parse_lineup(bytes: &[u8]) -> Option<Vec<Friend>> {
     Some(friends.into_iter().filter_map(|f| serde_json::from_value(f).ok()).collect())
 }
 
+/// The keys of everyone in that answer, also of friends `parse_lineup` leaves
+/// out. `None` if it doesn't say who is all there.
+pub fn parse_lineup_keys(bytes: &[u8]) -> Option<Vec<String>> {
+    let answer: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    answer.get("friends")?.as_array()?.iter().map(|f| Some(f.get("key")?.as_str()?.to_owned())).collect()
+}
+
 /// Growth points for a day Banada was opened.
 pub const DAY_POINTS: u32 = 10;
 /// The most that doing things (updates, tools, playing) adds in one day: at
@@ -828,6 +835,12 @@ mod tests {
         let answer = serde_json::json!({ "friends": [friend, yeti] }).to_string();
         assert_eq!(parse_lineup(answer.as_bytes()), Some(vec![friend]));
         assert_eq!(parse_lineup(b"ok"), None);
+        // One this version can't read isn't gone.
+        let keys = |text: &str| parse_lineup_keys(text.as_bytes());
+        let newer = r#"{"friends":[{"key":"a","species":"yeti"},{"key":"b"}]}"#;
+        assert_eq!(parse_lineup(newer.as_bytes()), Some(vec![]));
+        assert_eq!(keys(newer), Some(vec!["a".into(), "b".into()]));
+        assert_eq!([keys(r#"{"friends":[{"key":"a"},{}]}"#), keys("ok")], [None, None]);
     }
 
     #[test]

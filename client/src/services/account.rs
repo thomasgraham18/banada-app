@@ -491,7 +491,7 @@ fn save(path: &Path, token: &str) -> io::Result<()> {
 
 /// A virus scanner may hold a file for a moment, above all a new one. That
 /// must not cost anybody their sign-in, so try for up to a second.
-fn patiently<T>(mut f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+pub(super) fn patiently<T>(mut f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     for _ in 0..20 {
         match f() {
             // Access denied, or in use by another program.

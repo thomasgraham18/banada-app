@@ -665,7 +665,7 @@ mod tests {
         let lineup = Lineup::open(&dir);
         // The longest of everything.
         let aura = Aura {
-            motion: Motion::Shimmer, pace: 255, colours: Colours::VioletCoral, shape: Shape::Curtain,
+            motion: Motion::Shimmer, pace: 255, colours: Colours::VioletCoral, shape: Shape::Blizzard,
             charm: Charm::Snowflakes, phase: 255, tilt: -128, strands: 255, shade: 255,
         };
         let buddy = Buddy { species: Species::Narwhal, glow: Glow::Violet, accent: Glow::Amber, temper: Temper::Gremlin, aura: Some(aura) };

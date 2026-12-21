@@ -204,7 +204,8 @@ install and **Request help** also say what kind of PC it is and how it is doing:
 version and its waiting updates, processor, memory, graphics card and driver, drives (free space,
 health, temperature), screens' refresh rates, antivirus, Java, and how often the PC crashed lately. For a pack with a Minecraft server, Banada asks that server
 whether it is online and how many are playing, as Minecraft's own server list does. **Send files** sends
-only the files you choose. All of this stays on the owner's PC, and there are no ads or trackers.
+only the files you choose. All of this stays on the owner's PC, and there are no ads or trackers. Banada also keeps a
+count of your year (days opened, time played and the like) on this PC only, and sends none of it.
 
 Some things are shared among the friends on the same site: your buddy and how far it has grown, your Snow Run
 score, the first name the owner gave you, and whether you have Banada open. If the owner linked their Discord

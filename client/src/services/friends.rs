@@ -26,7 +26,7 @@ use std::{
 
 use banada_core::{
     account::{parse_me, Me},
-    buddy::{parse_gifts, parse_lineup, parse_taken, CardPost, Friend, Gift, Species, MAX_GOT},
+    buddy::{parse_gifts, parse_lineup, parse_lineup_keys, parse_taken, CardPost, Friend, Gift, Species, MAX_GOT},
 };
 
 use super::{account, log};
@@ -46,6 +46,8 @@ const GAP: Duration = Duration::from_secs(3 * 60);
 #[derive(Default)]
 struct Answer {
     friends: Vec<Friend>,
+    /// Everyone's key, also of friends this version can't show.
+    keys: Option<Vec<String>>,
     me: Option<Me>,
     gifts: Vec<Gift>,
     /// The species other friends have claimed (one per person).
@@ -74,6 +76,7 @@ pub struct Friends {
     failed: bool,
     sent: CardPost,
     list: Vec<Friend>,
+    keys: Option<Vec<String>>,
     came: Option<(Friend, Instant)>,
     mine: Option<Mine>,
     /// The owner's gifts from the last answer, for the shell.
@@ -96,7 +99,7 @@ impl Default for Friends {
             match status {
                 200 => {
                     let friends = parse_lineup(&answer).ok_or_else(|| "the answer isn't a lineup".to_owned())?;
-                    Ok(Answer { friends, me: parse_me(&answer), gifts: parse_gifts(&answer), taken: parse_taken(&answer), waiting: false, turn })
+                    Ok(Answer { friends, keys: parse_lineup_keys(&answer), me: parse_me(&answer), gifts: parse_gifts(&answer), taken: parse_taken(&answer), waiting: false, turn })
                 }
                 403 => Ok(Answer { waiting: true, turn, ..Answer::default() }),
                 _ => Err(format!("the site answered {status}")),
@@ -118,6 +121,7 @@ impl Friends {
             failed: false,
             sent: CardPost::default(),
             list: Vec::new(),
+            keys: None,
             came: None,
             mine: None,
             gifts: Vec::new(),
@@ -166,6 +170,13 @@ impl Friends {
     /// Everyone but the player.
     pub fn others(&self) -> &[Friend] {
         &self.list
+    }
+
+    /// The keys of everyone in the lineup, also of a friend this version can't
+    /// show, only if the site's last word was an answer with a lineup: who is
+    /// missing from it is really gone.
+    pub fn lineup(&self) -> Option<&[String]> {
+        self.answered.and(self.keys.as_deref())
     }
 
     /// What the last answer said about the player themself.
@@ -248,6 +259,7 @@ impl Friends {
                     self.answered = None;
                     return;
                 }
+                self.keys = answer.keys;
                 answer.friends
             }
             Err(why) => {
@@ -347,6 +359,20 @@ mod tests {
         assert!(friends.others().iter().all(|f| !f.here));
         friends.take("Me", list(vec![friend("Sam", true), friend("Jo", true)]));
         assert_eq!(came(&friends), None);
+    }
+
+    #[test]
+    fn only_an_answer_says_who_is_gone() {
+        let mut friends = Friends::with(Arc::new(|_| Err("not used".into())));
+        assert_eq!(friends.lineup(), None);
+        // "new" is a friend this version can't show.
+        let keys = vec!["Sam".to_owned(), "new".to_owned()];
+        friends.take("Me", list(vec![friend("Sam", true)]).map(|a| Answer { keys: Some(keys.clone()), ..a }));
+        assert_eq!(friends.lineup(), Some(&keys[..]));
+        friends.take("Me", Err("off".into()));
+        assert_eq!(friends.lineup(), None);
+        friends.take("Me", list(vec![friend("Sam", true)]));
+        assert_eq!(friends.lineup(), None, "it didn't say who is all there");
     }
 
     #[test]

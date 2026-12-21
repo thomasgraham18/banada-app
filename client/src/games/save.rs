@@ -23,6 +23,7 @@ use banada_ui::Item;
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 
 use super::{blackjack::Table, pulse::world::Run};
+use crate::services::{local_date, year};
 
 const FILE: &str = "igloo.json";
 
@@ -159,6 +160,8 @@ pub struct Igloo {
     saver: Option<(Saves, JoinHandle<()>)>,
     done: Receiver<(u64, bool)>,
     failed: bool,
+    /// What changes meant for the year's count, until `App::poll` takes it.
+    year: Vec<year::Note>,
 }
 
 impl Igloo {
@@ -184,7 +187,7 @@ impl Igloo {
         }
         let (done_tx, done) = mpsc::channel();
         let saver = keep.and_then(|dir| spawn_saver(dir, done_tx));
-        Igloo { save, install_id: install_id.to_owned(), made: 0, written: 0, saver, done, failed: false }
+        Igloo { save, install_id: install_id.to_owned(), made: 0, written: 0, saver, done, failed: false, year: Vec::new() }
     }
 
     pub fn get(&self) -> &IglooSave {
@@ -196,12 +199,21 @@ impl Igloo {
         let before = self.save.clone();
         let result = change(&mut self.save);
         if self.save != before {
+            let events = year::igloo_events(&before, &self.save);
+            if !events.is_empty() {
+                let day = local_date();
+                self.year.extend(events.into_iter().map(|event| year::Note { day: day.clone(), event }));
+            }
             if let Some((tx, _)) = &self.saver {
                 self.made += 1;
                 let _ = tx.send((self.made, to_bytes(&self.save, &self.install_id)));
             }
         }
         result
+    }
+
+    pub fn take_notes(&mut self) -> Vec<year::Note> {
+        std::mem::take(&mut self.year)
     }
 
     /// Is everything up to now on disk? A save that failed counts too (the
