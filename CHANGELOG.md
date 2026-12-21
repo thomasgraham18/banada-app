@@ -7,6 +7,15 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- **Show friends your PC** (off until you switch it on). Friends can see your processor, graphics card, memory and
+  whether Windows is on an SSD, with a score out of 1000: a stronger PC scores higher. Nothing else about your PC is
+  shared.
+- **Show friends what you play with** (off until you switch it on). A line under your buddy says which pack you just
+  installed or updated ("Updated Banada SMP to 2.0.3"), for a week.
+- Click a buddy on Home to see their card. Click your own to see exactly what friends see.
+- Banada Admin's Buddies page shows the PC and score of friends who share it. Needs the new site server.
+
 ## [0.20.3] - 2026-12-21
 
 ### Added
