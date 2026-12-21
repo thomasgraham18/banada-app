@@ -14,8 +14,13 @@ MINOR for features or breaking changes and PATCH for fixes).
   online, and without that line.
 - **Do Not Disturb** (same place): no Windows pop-ups from Banada, no chatter from your buddy, and no waving when a
   friend comes in.
+- **Insurance, even money and surrender in Igloo 21.** When the walrus shows an ace you can insure half your bet,
+  which pays 2 to 1 if it has a blackjack, or take even money for your own blackjack. Surrender instead of your
+  first move gives half your bet back. For shells, not for treats.
 
 ### Changed
+- **Igloo 21 plays like an online casino's table:** eight decks, any two cards of the same value split (a king and
+  a ten again), up to four hands, and split hands can be doubled. The rules are printed on the table.
 - Friends now see you as online while Banada runs in the tray too, not only while its window is open.
 
 ## [0.20.0] - 2026-12-21
@@ -28,13 +33,6 @@ MINOR for features or breaking changes and PATCH for fixes).
   be taken back. Banada now tells the site what is in its igloo, for the owner only (never other friends).
 - **Your buddy is a little unhinged.** Once in a while, out of nowhere, it says something rude, crude or way out of
   line instead of its usual small talk (at most twice a day). Don't like it? Settings has a switch.
-- **Insurance, even money and surrender in Igloo 21.** When the walrus shows an ace you can insure half your bet,
-  which pays 2 to 1 if it has a blackjack, or take even money for your own blackjack. Surrender instead of your
-  first move gives half your bet back. For shells, not for treats.
-
-### Changed
-- **Igloo 21 plays like an online casino's table:** eight decks, any two cards of the same value split (a king and
-  a ten again), up to four hands, and split hands can be doubled. The rules are printed on the table.
 
 ### Fixed
 - When the Minecraft server is off, your buddy no longer stands there repeating it. It says so once, keeps its
