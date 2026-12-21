@@ -90,6 +90,35 @@ pub fn find_folder_in(steam_root: &Path, folder: &RelPath, verify_file: Option<&
     })
 }
 
+/// Every game installed in any library: its folder and its name.
+pub fn installed_games_in(steam_root: &Path) -> Vec<(PathBuf, String)> {
+    let mut games = Vec::new();
+    for library in library_paths(steam_root) {
+        // A full path only, as in `find_library_in`.
+        if !library.is_absolute() {
+            continue;
+        }
+        let steamapps = library.join("steamapps");
+        for file in std::fs::read_dir(&steamapps).into_iter().flatten().flatten() {
+            let name = file.file_name().to_string_lossy().to_ascii_lowercase();
+            if !(name.starts_with("appmanifest_") && name.ends_with(".acf")) {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(file.path()) else { continue };
+            if let (Some(dir), Some(name)) = (install_dir_from_acf(&text), name_from_acf(&text)) {
+                games.push((steamapps.join("common").join(dir), name));
+            }
+        }
+    }
+    games
+}
+
+fn name_from_acf(text: &str) -> Option<String> {
+    let acf = vdf::parse(text)?;
+    let name = acf.get("AppState")?.get("name")?.as_str()?.trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
 /// Every Steam library folder. The Steam folder itself is always one, even
 /// if `libraryfolders.vdf` is missing or unreadable.
 fn library_paths(steam_root: &Path) -> Vec<PathBuf> {
@@ -176,6 +205,14 @@ mod tests {
         // The Workshop lives in the library that holds the game.
         assert_eq!(find_library_in(&steam, 480), Some(lib2.clone()));
         assert_eq!(find_library_in(&steam, 999), None);
+        // Listed by name, for Discord's "Playing ...".
+        assert!(installed_games_in(&steam).is_empty(), "no name, no listing");
+        fs::write(
+            lib2.join("steamapps").join("appmanifest_480.acf"),
+            r#""AppState" { "appid" "480" "name" "Spacewar!" "installdir" "Spacewar" }"#,
+        )
+        .unwrap();
+        assert_eq!(installed_games_in(&steam), [(found, "Spacewar!".to_owned())]);
         let _ = fs::remove_dir_all(&base);
     }
 

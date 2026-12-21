@@ -9,6 +9,7 @@ use crate::{
     services::{
         account::Account,
         content::ContentChecks,
+        optins::{self, OptIn, Seen},
         settings::StartPage,
         updates::{self, Status, Updates},
     },
@@ -116,7 +117,7 @@ fn usage_card(ui: &mut egui::Ui, cx: &mut Cx) {
                  site also notes the internet address each request comes from. If an install fails, Banada adds \
                  what Check my PC finds, so they can help. {accounts}Friends on the same server see your buddy, your first \
                  name, whether Banada is running, and whether you are installing or updating a pack, playing it or \
-                 getting help. Turn off the switch below to stay out of that, or use Appear Offline above.",
+                 getting help. Turn off the switch below to stay out of that, or use Appear Offline under What friends can see.",
             ))
             .color(kit::TEXT_BODY),
         );
@@ -172,9 +173,9 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx, updates: &mut Updates, content: &mut
             ui.add_space(space::M);
             background_card(ui, cx);
             ui.add_space(space::M);
-            presence_card(ui, cx);
+            sharing_card(ui, cx);
             ui.add_space(space::M);
-            discord_card(ui, cx);
+            quiet_card(ui, cx);
             ui.add_space(space::M);
             if super::buddy::has_buddy(cx.settings.get()) {
                 buddy_card(ui, cx);
@@ -339,24 +340,76 @@ fn background_card(ui: &mut egui::Ui, cx: &mut Cx) {
     });
 }
 
-/// Appear Offline and Do Not Disturb.
-fn presence_card(ui: &mut egui::Ui, cx: &mut Cx) {
+/// Every switch that decides what others see of the player, in one place.
+fn sharing_card(ui: &mut egui::Ui, cx: &mut Cx) {
     kit::card(ui, |ui| {
-        ui.label(RichText::new("You and your friends").font(text_strong(15.0)).color(kit::TEXT));
+        ui.label(RichText::new("What friends can see").font(text_strong(15.0)).color(kit::TEXT));
         ui.add_space(space::S);
         ui.label(
             RichText::new(
                 "While Banada runs, also in the tray, friends see your buddy lit up on their Home, with a line under \
-                 it while you install or update a pack, play it or get help. With Appear Offline on, your buddy stays \
-                 there but looks like you're away.",
+                 it while you install or update a pack, play it or get help.",
             )
             .color(kit::TEXT_BODY),
         );
+        let settings = cx.settings.get();
+        if !super::buddy::has_buddy(settings) {
+            ui.label(RichText::new("You have no buddy showing yet, so friends see nothing of you for now.").color(kit::MUTED));
+        } else if settings.skip_usage_id {
+            ui.label(
+                RichText::new("The switch under Who uses Banada is off, so friends see nothing of you in Banada.").color(kit::MUTED),
+            );
+        }
         ui.add_space(space::S);
         let mut offline = cx.settings.get().appear_offline;
         if ui.checkbox(&mut offline, "Appear Offline").changed() {
             cx.settings.update(|s| s.appear_offline = offline);
         }
+        ui.label(RichText::new("Your buddy stays in their lineup, but looks like you're away.").color(kit::MUTED));
+        for o in optins::ALL.iter().filter(|o| o.seen == Seen::InBanada) {
+            optin_switch(ui, cx, o);
+        }
+
+        ui.add_space(space::M);
+        kit::divider(ui);
+        ui.add_space(space::S);
+        kit::section_label(ui, "On your Discord profile");
+        ui.add_space(space::S);
+        let mut show = !cx.settings.get().hide_from_discord;
+        if ui.checkbox(&mut show, "Show Banada on my Discord profile").changed() {
+            cx.settings.update(|s| s.hide_from_discord = !show);
+        }
+        ui.label(
+            RichText::new(
+                "While Discord is open on this PC, your profile can show that you're in Banada, or which of its \
+                 Minecraft packs you're playing and for how long.",
+            )
+            .color(kit::MUTED),
+        );
+        for o in optins::ALL.iter().filter(|o| o.seen == Seen::OnDiscord) {
+            optin_switch(ui, cx, o);
+        }
+    });
+}
+
+/// One opt-in's switch, with what it shows; greyed out while it would do nothing.
+fn optin_switch(ui: &mut egui::Ui, cx: &mut Cx, o: &OptIn) {
+    ui.add_space(space::S);
+    let blocked = (o.blocked)(cx.settings.get());
+    let mut on = (o.get)(cx.settings.get());
+    if ui.add_enabled(blocked.is_none(), egui::Checkbox::new(&mut on, o.title)).changed() {
+        cx.settings.update(|s| (o.set)(s, on));
+    }
+    ui.label(RichText::new(o.words).color(kit::MUTED));
+    if let Some(why) = blocked {
+        ui.label(RichText::new(why).color(kit::WARN));
+    }
+}
+
+/// Do Not Disturb: nothing is shared by it, so it has a card of its own.
+fn quiet_card(ui: &mut egui::Ui, cx: &mut Cx) {
+    kit::card(ui, |ui| {
+        ui.label(RichText::new("Peace and quiet").font(text_strong(15.0)).color(kit::TEXT));
         ui.add_space(space::S);
         ui.label(
             RichText::new(
@@ -369,26 +422,6 @@ fn presence_card(ui: &mut egui::Ui, cx: &mut Cx) {
         let mut dnd = cx.settings.get().do_not_disturb;
         if ui.checkbox(&mut dnd, "Do Not Disturb").changed() {
             cx.settings.update(|s| s.do_not_disturb = dnd);
-        }
-    });
-}
-
-/// Showing Banada on the player's Discord profile.
-fn discord_card(ui: &mut egui::Ui, cx: &mut Cx) {
-    kit::card(ui, |ui| {
-        ui.label(RichText::new("Discord").font(text_strong(15.0)).color(kit::TEXT));
-        ui.add_space(space::S);
-        ui.label(
-            RichText::new(
-                "While Discord is open on this PC, your profile can show that you're in Banada, or which of its \
-                 Minecraft packs you're playing and for how long.",
-            )
-            .color(kit::TEXT_BODY),
-        );
-        ui.add_space(space::S);
-        let mut show = !cx.settings.get().hide_from_discord;
-        if ui.checkbox(&mut show, "Show Banada on my Discord profile").changed() {
-            cx.settings.update(|s| s.hide_from_discord = !show);
         }
     });
 }

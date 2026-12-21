@@ -8,11 +8,12 @@ mod games;
 mod help_bar;
 mod check_page;
 mod home;
+mod optins_page;
 mod settings_page;
 mod sign_in;
 mod snow_run;
 
-use banada_core::{buddy::{CardPost, Doing}, doorbell::Ring};
+use banada_core::{buddy::{CardPost, Doing}, detect::running::Game, doorbell::Ring};
 use banada_ui::{self as kit, space, NAV_FOLDED_WIDTH, NAV_WIDTH, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
 use std::sync::Arc;
@@ -29,6 +30,8 @@ use crate::{
         content::{self, ContentChecks},
         discord::{self, Discord},
         media::Media,
+        games_running::GameWatch,
+        optins,
         doorbell::Doorbell,
         friends::{Friends, Mine},
         tasks::{Ended, Tasks},
@@ -98,6 +101,10 @@ pub struct App {
     pc_check: check_page::PcCheck,
     /// What the player's Discord profile shows.
     discord: Discord,
+    /// The game running on this PC, for Discord (opt-in).
+    game_watch: GameWatch,
+    /// The ticks on the sharing choices screen.
+    choices: optins_page::Choices,
     media: Media,
     /// Signing in with Discord.
     account: Account,
@@ -173,6 +180,8 @@ impl App {
             help: Default::default(),
             pc_check: Default::default(),
             discord: Default::default(),
+            game_watch: Default::default(),
+            choices: Default::default(),
             media: Default::default(),
             account,
             buddy: Default::default(),
@@ -198,6 +207,18 @@ impl App {
             app.snow_run.preview_from_env();
             app.games.preview_from_env(&mut app.settings);
             app.friends.preview_from_env();
+            // `optins`: the sharing choices. With any other word they are
+            // out of the way of what is being looked at.
+            if let Ok(words) = std::env::var("BANADA_BUDDY_PREVIEW") {
+                let asked = words.split_whitespace().any(|w| w == "optins");
+                app.settings.update(|s| {
+                    s.optins_seen.clear();
+                    if !asked {
+                        let all: Vec<_> = optins::ALL.iter().collect();
+                        optins::mark_seen(s, &all);
+                    }
+                });
+            }
             // `small`: at the smallest size the window can have.
             if std::env::var("BANADA_BUDDY_PREVIEW").is_ok_and(|v| v.contains("small")) {
                 cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(960.0, 660.0)));
@@ -437,7 +458,7 @@ impl App {
             self.quitting = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        self.poll_discord();
+        self.poll_discord(ctx);
         if self.settings.save_failed() {
             self.notes.push(
                 Level::Error,
@@ -448,10 +469,14 @@ impl App {
     }
 
     /// Keep the Discord profile up to date, and say once that it shows Banada.
-    fn poll_discord(&mut self) {
+    fn poll_discord(&mut self, ctx: &egui::Context) {
         let shown = !self.settings.get().hide_from_discord;
         let playing = self.features.iter().find_map(|f| f.playing());
-        self.discord.show(discord_activity(shown, playing, !self.hidden, self.buddy_for_discord()));
+        self.game_watch.watch(shown && self.settings.get().discord_show_game, || {
+            let ctx = ctx.clone();
+            Box::new(move || ctx.request_repaint())
+        });
+        self.discord.show(discord_activity(shown, playing, self.game_watch.game(), !self.hidden, self.buddy_for_discord()));
         if self.discord.has_shown() && !self.settings.get().discord_hint_shown {
             self.notes.push(
                 Level::Info,
@@ -751,6 +776,14 @@ impl eframe::App for App {
             kit::window::resize_edges(ui);
             return;
         }
+        // Then, never on top of those: the sharing choices not asked yet.
+        let unasked = optins::unseen(self.settings.get());
+        if !unasked.is_empty() {
+            ui.painter().rect_filled(ui.available_rect_before_wrap(), 0, kit::look().ground);
+            self.choices.show(ui, &mut self.settings, &unasked);
+            kit::window::resize_edges(ui);
+            return;
+        }
         if matches!(self.page, Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Pantry | Page::SnowMarket) && !buddy::has_buddy(self.settings.get()) {
             self.go(Page::Home);
         }
@@ -941,11 +974,13 @@ fn buddy_picture(b: &banada_core::buddy::Buddy) -> String {
     format!("{}-{}-{}.png", b.species.word(), b.glow.word(), b.accent.word())
 }
 
-/// What the Discord profile says: the game being played, else that Banada is
-/// open. Nothing while Banada only waits in the tray.
+/// What the Discord profile says: Banada's pack being played, else another
+/// game on this PC (`game`, only there if the player opted in), else that
+/// Banada is open. The last isn't said while Banada only waits in the tray.
 fn discord_activity(
     shown: bool,
     playing: Option<features::Playing>,
+    game: Option<Game>,
     open: bool,
     buddy: Option<(String, String)>,
 ) -> Option<discord::Activity> {
@@ -959,8 +994,15 @@ fn discord_activity(
             since: Some(game.since),
             buddy,
         }),
-        None if open => Some(discord::Activity { details: "In the app".into(), state: String::new(), since: None, buddy }),
-        None => None,
+        None => match game {
+            Some(game) => Some(discord::Activity {
+                details: format!("Playing {}", game.name),
+                state: String::new(),
+                since: Some(game.since),
+                buddy,
+            }),
+            None => open.then(|| discord::Activity { details: "In the app".into(), state: String::new(), since: None, buddy }),
+        },
     }
 }
 
@@ -1174,15 +1216,23 @@ mod tests {
     }
 
     #[test]
-    fn discord_shows_the_game_first_and_nothing_from_the_tray() {
-        let game = || Some(features::Playing { name: "The Pack".into(), detail: "Minecraft 26.4".into(), since: 5 });
-        let says = |shown, playing, open| discord_activity(shown, playing, open, None).map(|a| (a.details, a.since));
-        assert_eq!(says(true, game(), true), Some(("Playing The Pack".into(), Some(5))));
+    fn discord_shows_the_pack_first_then_another_game() {
+        let pack = || Some(features::Playing { name: "The Pack".into(), detail: "Minecraft 26.4".into(), since: 5 });
+        let other = || Some(Game { name: "Valheim".into(), since: 9 });
+        let says = |shown, pack, game, open| discord_activity(shown, pack, game, open, None).map(|a| (a.details, a.since));
+        assert_eq!(says(true, pack(), None, true), Some(("Playing The Pack".into(), Some(5))));
         // Playing with Banada in the tray still counts; just sitting there doesn't.
-        assert_eq!(says(true, game(), false), Some(("Playing The Pack".into(), Some(5))));
-        assert_eq!(says(true, None, true), Some(("In the app".into(), None)));
-        assert_eq!(says(true, None, false), None);
-        assert_eq!(says(false, game(), true), None);
+        assert_eq!(says(true, pack(), None, false), Some(("Playing The Pack".into(), Some(5))));
+        assert_eq!(says(true, None, None, true), Some(("In the app".into(), None)));
+        assert_eq!(says(true, None, None, false), None);
+        // Another game, also from the tray; Banada's own pack wins.
+        assert_eq!(says(true, None, other(), false), Some(("Playing Valheim".into(), Some(9))));
+        assert_eq!(says(true, None, other(), true), Some(("Playing Valheim".into(), Some(9))));
+        assert_eq!(says(true, pack(), other(), true), Some(("Playing The Pack".into(), Some(5))));
+        assert_eq!(says(false, pack(), other(), true), None);
+        let corner = Some(("https://example.com/b.png".to_owned(), "Biscuit".to_owned()));
+        let shown = discord_activity(true, None, other(), false, corner.clone()).unwrap();
+        assert_eq!(shown.buddy, corner);
     }
 
     #[test]
