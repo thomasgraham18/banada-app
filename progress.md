@@ -70,8 +70,8 @@ Last updated: 2026-12-21. Read `agent.md` first for conventions and rules.
 - Sweep leftover `<target>.banada-part` files after a hard kill (files listed in an
   `InProgress` receipt).
 - A port setting for the built-in server in the admin GUI (today: `serve_port` in config.json).
-- Timeouts and a header size limit on the built-in server (tiny_http has neither; Cloudflare's
-  own limits protect the tunnel path, but a stalled client holds one response thread).
+- A header size limit on the built-in server (tiny_http has none; Cloudflare's own limits protect
+  the tunnel path).
 - Cancel that works on a stalled connection (today it is checked between reads; the blocking
   reqwest client has no read timeout, so this needs a watchdog thread or async).
 - Tests for the Mods worker/UI event flow.

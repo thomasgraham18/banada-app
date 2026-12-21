@@ -36,6 +36,14 @@ MINOR for features or breaking changes and PATCH for fixes).
   buddy never leaves home; "Let buddies visit" in Settings turns visits off. Needs the new site server.
 
 ### Changed
+- **Signing in with Discord now protects your PC's code.** Settings shows a short code for your PC, the one to send
+  Thomas if he asks. Once you have signed in on a PC, your friends list, help requests and sent files there need you
+  to stay signed in. Packs and updates work as before. Needs the new site server.
+- One Discord account at a time on a PC: sign out before somebody else signs in there.
+- If you got in by being in the Discord server, that lasts as long as you're in it.
+- The site copes better with slow or dropped connections.
+- Banada Admin: "Remove approval" for a person, approving a PC by its short code, and the Discord name of whoever
+  is asking for help.
 - Settings has one place for everything about sharing, "What friends can see": Appear Offline and the Discord
   switches moved there. Do Not Disturb has its own box.
 - Banada, Banada Admin and Banada Panel: screen readers can now read the buttons, links and other controls.

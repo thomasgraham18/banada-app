@@ -105,6 +105,10 @@ struct Kept {
     pc: Option<PcCard>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     news: Option<PackNews>,
+    /// The PC whose post `pc`, `news` and `card` are from ("": from before
+    /// this was kept).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    shared_by: String,
 }
 
 impl Kept {
@@ -391,6 +395,9 @@ impl Lineup {
                 let told = |n: &Option<PackNews>| n.as_ref().map(|n| (n.pack.clone(), n.version.clone(), n.verb));
                 let changed = kept.card != card || kept.keep != keep || kept.purse != purse || kept.pc != pc_card || told(&kept.news) != told(&news);
                 (kept.pc, kept.news) = (pc_card, news);
+                if card.is_some() {
+                    kept.shared_by = pc.to_owned();
+                }
                 kept.card = card;
                 kept.keep = keep.clone();
                 kept.purse = purse;
@@ -415,6 +422,7 @@ impl Lineup {
                     visitors: None,
                     off_pcs: BTreeSet::new(),
                     pc: pc_card, news,
+                    shared_by: pc.to_owned(),
                 };
                 note_visitors(&mut kept, pc, visitors);
                 note_got(&mut kept, &got);
@@ -480,6 +488,36 @@ impl Lineup {
             answer["visits"] = serde_json::to_value(visiting).map_err(|_| Refused::Bad)?;
         }
         Ok(answer.to_string())
+    }
+
+    /// A `/buddies` post from a PC of `account` that isn't signed in: it can
+    /// only take away what that PC shares, so that signing out doesn't leave
+    /// anything behind for good. Whatever it would add is ignored, and there
+    /// is nothing to answer.
+    pub fn clear(&self, account: &str, pc: &str, usage: bool, body: &[u8]) -> Result<(), Refused> {
+        let post: CardPost = serde_json::from_slice(body).map_err(|_| Refused::Bad)?;
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(pcs) = state.seen.get_mut(account) {
+            pcs.remove(pc);
+        }
+        let Some(kept) = state.kept.get_mut(account) else { return Ok(()) };
+        let mut changed = post.visitors == Some(false) && note_visitors(kept, pc, post.visitors);
+        if kept.shared_by.is_empty() || kept.shared_by == pc {
+            let card = usage && post.card.is_some();
+            if !card {
+                changed |= kept.card.take().is_some() | kept.purse.take().is_some();
+            }
+            if !card || post.pc.is_none() {
+                changed |= kept.pc.take().is_some();
+            }
+            if !card || post.news.is_none() {
+                changed |= kept.news.take().is_some();
+            }
+        }
+        if changed {
+            self.save(&state).map_err(|_| Refused::Full)?;
+        }
+        Ok(())
     }
 
     /// `POST /visit`: `id` (a friend, as for `post`) sends their buddy to
@@ -1038,6 +1076,33 @@ mod tests {
     }
 
     #[test]
+    fn a_signed_out_pc_can_only_take_away_what_it_shares() {
+        let (dir, people) = setup("clear");
+        let lineup = Lineup::open(&dir);
+        let pc = PcCard { processor: "p".into(), ..PcCard::default() };
+        let news = PackNews { pack: "Banada SMP".into(), version: "2".into(), verb: Verb::Updated, t: NOW };
+        lineup.post(SAM, SAM, true, &shared(Some(pc.clone()), Some(news.clone()), false), &people, NOW).unwrap();
+        let seen = || sams_shared(&lineup, &people, NOW);
+        let both = (Some(pc.clone()), Some(news.clone()));
+        assert_eq!(seen(), both);
+        // Another of their PCs can't take this one's away, and nothing is added.
+        let none = serde_json::to_vec(&CardPost::default()).unwrap();
+        lineup.clear(SAM, JO, true, &none).unwrap();
+        assert_eq!(seen(), both);
+        lineup.clear(SAM, SAM, true, &shared(Some(pc.clone()), None, false)).unwrap();
+        assert_eq!(seen(), (Some(pc.clone()), None), "the switch turned off");
+        lineup.clear(SAM, SAM, true, &shared(None, Some(news.clone()), false)).unwrap();
+        assert_eq!(seen(), (None, None), "and nothing comes back");
+        lineup.clear(SAM, SAM, true, &shared(Some(pc), Some(news), false)).unwrap();
+        assert_eq!(seen(), (None, None));
+        let in_lineup = || lineup.state.lock().unwrap().kept[SAM].card.is_some();
+        assert!(in_lineup());
+        lineup.clear(SAM, SAM, false, &none).unwrap();
+        assert!(!in_lineup(), "usage off");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn what_is_shared_is_cleaned() {
         let (dir, people) = setup("shared-clean");
         let lineup = Lineup::open(&dir);
@@ -1139,7 +1204,7 @@ mod tests {
         lineup.post(JO, JO, true, &post(Buddy { aura: Some(first), ..hatched }, None), &people, NOW).unwrap();
         lineup.post(SAM, SAM, true, &post(plain(SAM), None), &people, NOW + 50).unwrap();
         let sam = Profile { id: "1000001".into(), username: "sammy".into(), ..Profile::default() };
-        accounts::sign_in(&dir, SAM, &sam, None, NOW + 100).unwrap();
+        accounts::sign_in(&dir, SAM, &sam, Some(true), None, NOW + 100).unwrap();
         lineup.move_in(SAM, &sam.id, NOW + 100).unwrap();
         let people = People::load(&dir, Access::read(&dir).unwrap());
         let met = |answer: &str| parse_me(answer.as_bytes()).unwrap().keep.unwrap().met;
@@ -1153,7 +1218,7 @@ mod tests {
         let friends = parse_lineup(answer.as_bytes()).unwrap();
         assert_eq!(friends.iter().find(|f| f.key == public_key(&sam.id)).unwrap().card.buddy.aura, Some(second.aura));
         // The older buddy stays, as it is.
-        accounts::sign_in(&dir, JO, &sam, None, NOW + 200).unwrap();
+        accounts::sign_in(&dir, JO, &sam, Some(true), None, NOW + 200).unwrap();
         assert!(lineup.move_in(JO, &sam.id, NOW + 200).unwrap());
         assert_eq!(lineup.keep_of(&sam.id).unwrap().met, Some(Outcome { own: Some(hatched), aura: first }));
         let _ = fs::remove_dir_all(&dir);
@@ -1170,7 +1235,7 @@ mod tests {
         lineup.post(SAM, SAM, true, &grown("Pixel", 900, 4, 30, &[]), &people, NOW + 50).unwrap();
         let sam = Profile { id: "1000001".into(), username: "sammy".into(), ..Profile::default() };
         for (pc, older) in [(SAM, false), (JO, true)] {
-            accounts::sign_in(&dir, pc, &sam, None, NOW + 100).unwrap();
+            accounts::sign_in(&dir, pc, &sam, Some(true), None, NOW + 100).unwrap();
             assert_eq!(lineup.move_in(pc, &sam.id, NOW + 100).unwrap(), older);
         }
         accounts::use_buddy_of(&dir, &sam.id, JO).unwrap();
@@ -1207,7 +1272,7 @@ mod tests {
         let (dir, _) = setup(name);
         for (pc, id) in [(SAM, "1000001"), (JO, "1000002")] {
             let profile = Profile { id: id.into(), username: format!("u{id}"), ..Profile::default() };
-            accounts::sign_in(&dir, pc, &profile, None, NOW).unwrap();
+            accounts::sign_in(&dir, pc, &profile, Some(true), None, NOW).unwrap();
         }
         let people = People::load(&dir, Access::read(&dir).unwrap());
         let lineup = Lineup::open(&dir);
@@ -1309,7 +1374,7 @@ mod tests {
         let (ann, ben, cy) = ("1000001", "1000002", "1000003");
         for (pc, id) in [(SAM, ann), (JO, ben), (CY, cy)] {
             let profile = Profile { id: id.into(), username: format!("u{id}"), ..Profile::default() };
-            accounts::sign_in(&dir, pc, &profile, None, NOW).unwrap();
+            accounts::sign_in(&dir, pc, &profile, Some(true), None, NOW).unwrap();
         }
         let people = People::load(&dir, Access::read(&dir).unwrap());
         let taken = |answer: &str| banada_core::buddy::parse_taken(answer.as_bytes());

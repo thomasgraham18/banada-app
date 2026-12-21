@@ -536,8 +536,8 @@ fn help_history_is_each_friends_own() {
     // One friend with two PCs, signed in on both.
     let sam = Profile { id: "1000001".into(), username: "sam".into(), ..Profile::default() };
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
-    let token = accounts::sign_in(&usage, &desk, &sam, Some(true), now).unwrap();
-    accounts::sign_in(&usage, &laptop, &sam, Some(true), now).unwrap();
+    let token = accounts::sign_in(&usage, &desk, &sam, Some(true), None, now).unwrap();
+    let on_laptop = accounts::sign_in(&usage, &laptop, &sam, Some(true), None, now).unwrap();
     let mut opts = ServerOptions::with_inbox(dir.site());
     opts.addr = "127.0.0.1:0".parse().unwrap();
     let server = start_server(opts, quiet()).unwrap();
@@ -549,11 +549,11 @@ fn help_history_is_each_friends_own() {
     };
     let password = new_password().unwrap();
     let mut sessions = Vec::new();
-    for id in [&desk, &laptop, &other] {
+    for (id, token) in [(&desk, Some(token.as_str())), (&laptop, Some(on_laptop.as_str())), (&other, None)] {
         let session = new_session();
         let ask = HelpPost::Ask { session: session.clone(), remote_id: "123456789".into(), password: password.clone(), pc: None };
         for body in [ask, HelpPost::End { session: session.clone() }] {
-            assert_eq!(post("/help", id, None, &serde_json::to_string(&body).unwrap()).status, 200);
+            assert_eq!(post("/help", id, token, &serde_json::to_string(&body).unwrap()).status, 200);
         }
         sessions.push(session);
     }
@@ -572,7 +572,7 @@ fn help_history_is_each_friends_own() {
     };
     assert_eq!(history(&desk, Some(&token)), (200, want(&[0, 1])), "both of their PCs, nobody else's");
     assert_eq!(history(&other, None), (200, want(&[2])));
-    assert_eq!(history(&desk, None), (200, want(&[0])), "without signing in: this PC's only");
+    assert_eq!(history(&desk, None), (403, vec![]), "somebody's PC shows nothing without their session");
     assert_eq!(history(&stranger, None).0, 403);
     assert_eq!(history(&other, Some(&token)).0, 401, "a session is one PC's");
     assert_eq!(history(&desk, Some("made-up")).0, 401);
@@ -1228,7 +1228,7 @@ fn signing_in_with_discord() {
     access.set_approved(&desk, true).unwrap();
     access.save(&folder).unwrap();
     usage::set_label(&folder, &desk, "Sam").unwrap();
-    let members = Arc::new(Mutex::new(Vec::new()));
+    let members = Arc::new(Mutex::new(vec!["1000001".to_owned()]));
     let fake = fake_discord(members.clone());
     let link: BotLink = serde_json::from_value(serde_json::json!({ "url": fake, "token": "bot-token" })).unwrap();
     banada_admin::discord::save(&workspace, &link).unwrap();
@@ -1308,8 +1308,9 @@ fn signing_in_with_discord() {
     }
     // Once signing in is required, an approved PC alone isn't enough; packs still are.
     SignInSettings { client_secret: "hush-hush".into(), required: true }.save(&workspace).unwrap();
-    for path in ["/buddies", "/help", "/upload/start"] {
-        assert_eq!(site(&desk, None).post_status(path, &post(&desk, "Pixel")).unwrap(), 401, "{path}");
+    // (`/buddies` says 403: an app repeats it, and starts over on a 401.)
+    for (path, status) in [("/buddies", 403), ("/help", 401), ("/upload/start", 401)] {
+        assert_eq!(site(&desk, None).post_status(path, &post(&desk, "Pixel")).unwrap(), status, "{path}");
     }
     assert_eq!(request(addr, "GET", "/catalog.json", &format!("X-Banada-Id: {desk}\r\n")).status, 200);
     assert_eq!(buddies(&desk, "Pixel", Some(&sam.token)).0, 200);
@@ -1394,4 +1395,289 @@ fn a_visit_is_for_friends_and_rings_the_doorbell() {
     let three = rang.stamp.rsplit_once('-').unwrap().0;
     assert_eq!(ring(Some(three)).ring, [Ring::Visits]);
     server.stop();
+}
+
+// ----------------------------------------------------- Stalled clients ---
+
+/// A server with an inbox, with its limits set by `f`.
+fn serve_inbox(dir: &Dir, f: impl FnOnce(&mut ServerOptions)) -> ServerHandle {
+    let mut opts = ServerOptions::with_inbox(dir.site());
+    opts.addr = "127.0.0.1:0".parse().unwrap();
+    f(&mut opts);
+    start_server(opts, quiet()).unwrap()
+}
+
+fn send_only(addr: SocketAddr, request: &[u8]) -> TcpStream {
+    let mut stream = TcpStream::connect(addr).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    stream.write_all(request).unwrap();
+    stream
+}
+
+/// The answer's status line, with whatever came with it.
+fn first_line(stream: &mut TcpStream) -> String {
+    let mut bytes = Vec::new();
+    let mut byte = [0u8; 1];
+    while !bytes.ends_with(b"\r\n") && matches!(stream.read(&mut byte), Ok(1)) {
+        bytes.push(byte[0]);
+    }
+    String::from_utf8_lossy(&bytes).trim_end().to_owned()
+}
+
+/// A post that announces a body and sends one byte of it.
+fn unfinished_post(addr: SocketAddr, ip: &str, length: u64) -> TcpStream {
+    let id = "c".repeat(32);
+    let head = format!("POST /report HTTP/1.1\r\nHost: x\r\nCF-Connecting-IP: {ip}\r\nX-Banada-Id: {id}\r\nContent-Length: {length}\r\n\r\n{{");
+    send_only(addr, head.as_bytes())
+}
+
+fn download(addr: SocketAddr, ip: &str, path: &str) -> TcpStream {
+    send_only(addr, format!("GET {path} HTTP/1.1\r\nHost: x\r\nCF-Connecting-IP: {ip}\r\n\r\n").as_bytes())
+}
+
+const INSTALLER: &str = "/app/banada-0.2.0-setup.exe";
+const FEED: &str = "/app/latest.json";
+
+fn site_with_installer(dir: &Dir, size: usize) {
+    publish_site(dir, "http://localhost");
+    write(&dir.site().join("app/banada-0.2.0-setup.exe"), &vec![7u8; size]);
+    write(&dir.site().join("app/latest.json"), b"{}");
+}
+
+#[test]
+fn unfinished_posts_never_hold_up_other_visitors() {
+    let dir = Dir::new("unfinished");
+    site_with_installer(&dir, 10);
+    let server = serve_inbox(&dir, |o| (o.threads, o.per_address) = (4, 4));
+    let addr = server.local_addr();
+    // Every thread taken, then many more turned away mid-body.
+    let mut held: Vec<TcpStream> = (0..40).map(|i| unfinished_post(addr, &format!("10.0.{i}.1"), 5000)).collect();
+    assert!(first_line(&mut held[39]).contains("503"));
+    let start = Instant::now();
+    let answer = first_line(&mut download(addr, "10.9.9.9", FEED));
+    assert!(answer.contains("503"), "{answer}");
+    assert!(start.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn a_stalled_connection_is_given_up() {
+    let dir = Dir::new("stalled");
+    site_with_installer(&dir, 10);
+    let server = serve_inbox(&dir, |o| (o.threads, o.stall) = (2, Duration::from_millis(500)));
+    let addr = server.local_addr();
+    let mut posts: Vec<TcpStream> = (0..2).map(|i| unfinished_post(addr, &format!("10.0.{i}.1"), 5000)).collect();
+    for p in &mut posts {
+        assert!(first_line(p).contains("400"));
+    }
+    // The thread is free a moment after its answer.
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(first_line(&mut download(addr, "10.9.9.9", FEED)).contains("200"));
+}
+
+#[test]
+fn downloads_nobody_reads_are_given_up() {
+    let dir = Dir::new("unread");
+    site_with_installer(&dir, 30_000_000);
+    let server = serve_inbox(&dir, |o| (o.threads, o.stall) = (2, Duration::from_millis(500)));
+    let addr = server.local_addr();
+    let _held: Vec<TcpStream> = (0..2).map(|i| download(addr, &format!("10.0.{i}.1"), INSTALLER)).collect();
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(first_line(&mut download(addr, "10.9.9.9", FEED)).contains("503"));
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(first_line(&mut download(addr, "10.9.9.9", FEED)).contains("200"));
+}
+
+#[test]
+fn a_slow_download_that_keeps_moving_arrives_whole() {
+    let dir = Dir::new("slow");
+    site_with_installer(&dir, 12_000_000);
+    let server = serve_inbox(&dir, |o| o.stall = Duration::from_secs(1));
+    let mut stream = download(server.local_addr(), "10.0.0.1", INSTALLER);
+    // Much longer than the stall time in all, never that long without reading.
+    let start = Instant::now();
+    let (mut total, mut buf) = (0usize, vec![0u8; 512 * 1024]);
+    loop {
+        std::thread::sleep(Duration::from_millis(150));
+        match stream.read(&mut buf).unwrap() {
+            0 => break,
+            n => total += n,
+        }
+    }
+    assert!(total > 12_000_000, "{total}");
+    assert!(start.elapsed() > Duration::from_secs(3));
+}
+
+#[test]
+fn one_address_gets_only_its_share() {
+    let dir = Dir::new("share");
+    site_with_installer(&dir, 30_000_000);
+    let server = serve_inbox(&dir, |o| (o.threads, o.per_address) = (8, 2));
+    let addr = server.local_addr();
+    // Two addresses of one IPv6 /64 count as one.
+    let held: Vec<TcpStream> = ["2001:db8::1", "2001:db8::2"].iter().map(|ip| download(addr, ip, INSTALLER)).collect();
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(first_line(&mut download(addr, "2001:db8::3", FEED)).contains("503"));
+    assert!(first_line(&mut download(addr, "2001:db8:0:1::1", FEED)).contains("200"));
+    // Requests with no address share the total only.
+    for _ in 0..3 {
+        assert_eq!(get(addr, "/app/latest.json").status, 200);
+    }
+    drop(held);
+}
+
+#[test]
+fn a_huge_announced_body_is_refused_and_nothing_more() {
+    let dir = Dir::new("huge");
+    site_with_installer(&dir, 10);
+    let server = serve_inbox(&dir, |o| o.stall = Duration::from_millis(500));
+    let addr = server.local_addr();
+    for path in ["/report", "/help/history", "/nothing"] {
+        let head = format!("POST {path} HTTP/1.1\r\nHost: x\r\nContent-Length: 999999999999999\r\n\r\nx");
+        let answer = first_line(&mut send_only(addr, head.as_bytes()));
+        assert!(answer.contains("413") || answer.contains("404"), "{path}: {answer}");
+    }
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(get(addr, FEED).status, 200);
+}
+
+#[test]
+fn a_held_doorbell_outlasts_the_stall_time() {
+    use banada_admin::{access::Access, usage};
+    let dir = Dir::new("long-poll");
+    publish_site(&dir, "http://localhost");
+    let folder = usage::dir_for_site(&dir.site());
+    let id = "a".repeat(32);
+    let mut access = Access::default();
+    access.set_approved(&id, true).unwrap();
+    access.save(&folder).unwrap();
+    let server = serve_inbox(&dir, |o| o.stall = Duration::from_millis(500));
+    let addr = server.local_addr();
+    let ask = |query: &str| request(addr, "GET", &format!("/wait{query}"), &format!("X-Banada-Id: {id}\r\n"));
+    let stamp = |r: &Reply| serde_json::from_slice::<serde_json::Value>(&r.body).unwrap()["stamp"].as_str().unwrap().to_owned();
+    let had = stamp(&ask(""));
+    let ringer = std::thread::spawn({
+        let catalog = dir.site().join("catalog.json");
+        move || {
+            std::thread::sleep(Duration::from_secs(2));
+            let mut bytes = fs::read(&catalog).unwrap();
+            bytes.push(b'\n');
+            fs::write(&catalog, bytes).unwrap();
+        }
+    });
+    let start = Instant::now();
+    let answer = ask(&format!("?had={had}"));
+    assert_eq!(answer.status, 200);
+    assert!(start.elapsed() > Duration::from_millis(1500) && stamp(&answer) != had);
+    ringer.join().unwrap();
+}
+
+// --------------------------------------------- Accounts and install ids ---
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
+}
+
+fn person(id: &str, name: &str) -> banada_admin::accounts::Profile {
+    banada_admin::accounts::Profile { id: id.into(), username: name.into(), ..Default::default() }
+}
+
+#[test]
+fn an_install_id_alone_does_not_act_for_an_account() {
+    use banada_admin::{access::Access, accounts, usage};
+    use banada_core::{
+        buddy::{Buddy, Card, CardPost},
+        pc_card::PcCard,
+        remote_help::{new_password, new_session, HelpPost},
+    };
+    let dir = Dir::new("claimed");
+    publish_site(&dir, "http://localhost");
+    let folder = usage::dir_for_site(&dir.site());
+    let desk = "a".repeat(32);
+    let mut access = Access { on: true, ..Access::default() };
+    access.set_approved(&desk, true).unwrap();
+    access.save(&folder).unwrap();
+    let token = accounts::sign_in(&folder, &desk, &person("1000001", "sam"), Some(true), None, unix_now()).unwrap();
+    let server = serve_inbox(&dir, |_| ());
+    let addr = server.local_addr();
+    let post = |path: &str, token: Option<&str>, body: String| {
+        let auth = token.map_or_else(String::new, |t| format!("Authorization: Bearer {t}\r\n"));
+        let head = format!("POST {path} HTTP/1.1\r\nHost: x\r\nX-Banada-Id: {desk}\r\n{auth}Content-Length: {}\r\n\r\n", body.len());
+        raw(addr, format!("{head}{body}").as_bytes())
+    };
+    let help = |token| {
+        let ask = HelpPost::Ask { session: new_session(), remote_id: "123456789".into(), password: new_password().unwrap(), pc: None };
+        post("/help", token, serde_json::to_string(&ask).unwrap()).status
+    };
+    assert_eq!((help(None), help(Some("made-up")), help(Some(&token))), (401, 401, 200));
+
+    let card = Card { name: "Pixel".into(), buddy: Buddy::of(&desk), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None };
+    let pc = PcCard { processor: "Fast One".into(), ..PcCard::default() };
+    let lineup = |token, pc: Option<PcCard>| {
+        let body = CardPost { card: Some(card.clone()), pc, ..CardPost::default() };
+        post("/buddies", token, serde_json::to_string(&body).unwrap())
+    };
+    let shared = || fs::read_to_string(folder.join("buddies.json")).unwrap().contains("Fast One");
+    assert_eq!(lineup(Some(token.as_str()), Some(pc.clone())).status, 200);
+    assert!(shared());
+    // Without the session nothing is told and nothing is added, but turning a
+    // switch off still takes away what this PC shared.
+    let answer = lineup(None, None);
+    assert_eq!((answer.status, answer.body.as_slice()), (403, &b"sign in first\n"[..]));
+    assert!(!shared());
+    assert_eq!(lineup(None, Some(pc)).status, 403);
+    assert!(!shared());
+    // Packs still go by the id.
+    assert_eq!(request(addr, "GET", "/catalog.json", &format!("X-Banada-Id: {desk}\r\n")).status, 200);
+}
+
+#[test]
+fn a_member_who_left_is_noticed_in_the_background() {
+    use banada_admin::{access::Access, accounts, discord::BotLink, usage};
+    let dir = Dir::new("recheck");
+    publish_site(&dir, "http://localhost");
+    let folder = usage::dir_for_site(&dir.site());
+    let workspace = folder.parent().unwrap().to_owned();
+    // Both joined two days ago; only Jo is still there.
+    let then = unix_now() - 2 * 86_400;
+    let (desk, jos) = ("a".repeat(32), "c".repeat(32));
+    accounts::sign_in(&folder, &desk, &person("1000001", "sam"), Some(true), None, then).unwrap();
+    accounts::sign_in(&folder, &jos, &person("1000002", "jo"), Some(true), None, then).unwrap();
+    let fake = fake_discord(Arc::new(Mutex::new(vec!["1000002".to_owned()])));
+    let link: BotLink = serde_json::from_value(serde_json::json!({ "url": fake, "token": "bot-token" })).unwrap();
+    banada_admin::discord::save(&workspace, &link).unwrap();
+    let _server = serve_inbox(&dir, |o| o.recheck_every = Duration::from_millis(100));
+    let checked = |id: &str| accounts::Accounts::read(&folder).unwrap().accounts[id].checked;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while (checked("1000001") == then || checked("1000002") == then) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let all = accounts::Accounts::read(&folder).unwrap();
+    let (sam, jo) = (&all.accounts["1000001"], &all.accounts["1000002"]);
+    assert_eq!((sam.approved, sam.denied, jo.approved), (false, false, true));
+    let access = Access::read(&folder).unwrap();
+    assert!(!access.is_approved(&desk) && access.is_approved(&jos));
+}
+
+#[test]
+fn a_second_account_waits_for_the_first_to_sign_out() {
+    use banada_admin::{accounts, accounts::SignInSettings, usage};
+    use banada_core::account::{SignIn, REDIRECT};
+    let dir = Dir::new("second");
+    publish_site(&dir, "http://localhost");
+    let folder = usage::dir_for_site(&dir.site());
+    let workspace = folder.parent().unwrap().to_owned();
+    let desk = "a".repeat(32);
+    let fake = fake_discord(Arc::default());
+    SignInSettings { client_secret: "hush".into(), required: false }.save(&workspace).unwrap();
+    let held = accounts::sign_in(&folder, &desk, &person("1000001", "sam"), Some(true), None, unix_now()).unwrap();
+    let server = serve_inbox(&dir, |o| o.discord_api = fake);
+    let sign_in = |token: Option<&str>| {
+        let ask = SignIn { code: "jo".into(), code_verifier: "v".into(), redirect_uri: REDIRECT.into() };
+        let body = serde_json::to_string(&ask).unwrap();
+        let auth = token.map_or_else(String::new, |t| format!("Authorization: Bearer {t}\r\n"));
+        let head = format!("POST /auth/discord HTTP/1.1\r\nHost: x\r\nX-Banada-Id: {desk}\r\n{auth}Content-Length: {}\r\n\r\n", body.len());
+        raw(server.local_addr(), format!("{head}{body}").as_bytes()).status
+    };
+    assert_eq!(sign_in(None), 409);
+    assert_eq!(sign_in(Some(&held)), 200);
 }

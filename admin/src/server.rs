@@ -21,6 +21,14 @@
 //!   the pack list, manifests, their signatures and pack files go only to
 //!   approved apps; everyone else gets `403`. The app-update feed and
 //!   installers stay open, so a new friend can still install Banada;
+//! * once a PC belongs to an account, only its session counts for what
+//!   friends share: the install id alone can do no more than take away what
+//!   that PC itself shares (`clear_shares`);
+//! * a member's approval is checked with the bot about daily (`recheck`), in
+//!   the background;
+//! * nobody can hold the server up: sockets time out when they stall
+//!   (`STALL`), one address gets only part of the request threads, and the
+//!   thread that hands requests out never waits for a client;
 //! * a PC or address the owner blocked by hand (`block`) gets `403` for
 //!   everything, whether access control is on or off;
 //! * only these URL shapes, everything else is `404` with a tiny body:
@@ -42,6 +50,7 @@
 //! [`ServerHandle::stop`]) stops the server and frees the port.
 
 use std::{
+    collections::HashMap,
     fs::{self, File, OpenOptions},
     io::{Read, Seek, SeekFrom, Write},
     net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream},
@@ -77,7 +86,31 @@ pub const DEFAULT_PORT: u16 = 8787;
 /// How many responses may be sent at the same time by default. Each one uses
 /// a thread for as long as the download takes, so a few friends installing
 /// big packs at once must not use them all up.
-pub const DEFAULT_THREADS: usize = 32;
+pub const DEFAULT_THREADS: usize = 96;
+
+/// And how many of them one address may have (`block::address_key`). An app
+/// downloads 6 files at once beside a held doorbell and the odd post, and two
+/// PCs may share one internet connection.
+pub const DEFAULT_PER_ADDRESS: usize = 16;
+
+/// A socket that moves nothing for this long is given up.
+const STALL: Duration = Duration::from_secs(30);
+/// The longest a post's body may take to arrive, however it trickles.
+const BODY_WITHIN: Duration = Duration::from_secs(60);
+/// The same for a piece of a file (the app gives one 10 minutes).
+const PIECE_WITHIN: Duration = Duration::from_secs(10 * 60);
+/// tiny_http reads a body up to this size before handing the request out.
+const PRE_READ: usize = 1024;
+/// What is still read of a body nobody wanted, so that the client gets to see
+/// the answer: at most this much, for about this long, this many at a time.
+const DRAIN_BYTES: usize = 8 * 1024 * 1024;
+const DRAIN_FOR: Duration = Duration::from_secs(5);
+const DRAINING_AT_ONCE: usize = 32;
+
+/// How often one member due for it is looked up (`recheck`).
+const RECHECK_EVERY: Duration = Duration::from_secs(60);
+/// When the bot couldn't say, about that one again after this long.
+const RECHECK_RETRY: Duration = Duration::from_secs(60 * 60);
 
 /// The most doorbells (`GET /wait`) held at once: each holds a thread, and
 /// downloads must always find some. More ask again later.
@@ -98,6 +131,12 @@ pub struct ServerOptions {
     /// The most responses sent at once; more requests than that get
     /// `503 busy` until one finishes.
     pub threads: usize,
+    /// The most of those for one address.
+    pub per_address: usize,
+    /// Read and write timeout of every connection.
+    pub stall: Duration,
+    /// The pause between two membership checks (tests shorten it).
+    pub recheck_every: Duration,
     /// Where `POST /event` and `POST /report` are stored (the usage folder,
     /// `usage::dir_for_site`). `None`: posts are refused like any other.
     /// The owner's `approved.json` (see `access`) and `blocked.json` (see
@@ -116,6 +155,9 @@ impl ServerOptions {
             site: site.into(),
             addr: SocketAddr::from((Ipv4Addr::LOCALHOST, DEFAULT_PORT)),
             threads: DEFAULT_THREADS,
+            per_address: DEFAULT_PER_ADDRESS,
+            stall: STALL,
+            recheck_every: RECHECK_EVERY,
             inbox: None,
             uploads: uploads::Limits::default(),
             discord_api: crate::discord_login::API.to_owned(),
@@ -255,6 +297,10 @@ struct Shared {
     /// Responses being sent right now, and a condvar to wait for zero.
     in_flight: Mutex<usize>,
     idle: Condvar,
+    /// The same per address.
+    addresses: Mutex<HashMap<String, usize>>,
+    /// Refused requests whose body is being read away right now.
+    draining: AtomicUsize,
     on_request: OnRequest,
     /// Set if the server stopped by itself (the listening socket failed).
     failure: Mutex<Option<String>>,
@@ -283,12 +329,12 @@ struct Shared {
     auth_posts: Mutex<Posts>,
     discord_api: String,
     /// When the bot was last asked about each waiting account.
-    asked_bot: Mutex<std::collections::HashMap<String, Instant>>,
+    asked_bot: Mutex<HashMap<String, Instant>>,
     /// Doorbells held right now (`MAX_WAITING`).
     waiting: AtomicUsize,
 }
 
-type Posts = (u64, u32, std::collections::HashMap<String, u32>);
+type Posts = (u64, u32, HashMap<String, u32>);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     // A panic elsewhere must not take the server down with it.
@@ -395,7 +441,8 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
     // io::Error to explain.
     let listener = TcpListener::bind(opts.addr).map_err(|e| bind_error(opts.addr, e))?;
     let addr = listener.local_addr().map_err(|e| bind_error(opts.addr, e))?;
-    let http = tiny_http::Server::from_listener(listener, None)
+    // The patched tiny_http (`vendor/tiny_http`): timeouts on every socket.
+    let http = tiny_http::Server::from_listener_guarded(listener, opts.stall)
         .map_err(|e| AdminError::Invalid(format!("could not start the server on {addr}: {e}")))?;
     let http = Arc::new(http);
     let shared = Arc::new(Shared {
@@ -403,6 +450,8 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         stopping: AtomicBool::new(false),
         in_flight: Mutex::new(0),
         idle: Condvar::new(),
+        addresses: Mutex::default(),
+        draining: AtomicUsize::new(0),
         on_request,
         failure: Mutex::new(None),
         access: opts.inbox.as_ref().map(access::Cached::new),
@@ -422,12 +471,19 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         waiting: AtomicUsize::new(0),
     });
     let max = opts.threads.max(1);
+    let per_address = opts.per_address.max(1);
+    if shared.inbox.is_some() {
+        let (shared, every) = (shared.clone(), opts.recheck_every);
+        // Without it approvals only stop wearing off, so a failure to start
+        // it isn't one to start the server.
+        drop(thread::Builder::new().name("site-recheck".into()).spawn(move || recheck(&shared, every)));
+    }
     let dispatcher = {
         let http = http.clone();
         let shared = shared.clone();
         thread::Builder::new()
             .name("site-server".into())
-            .spawn(move || dispatch(&http, &shared, max))
+            .spawn(move || dispatch(&http, &shared, max, per_address))
             .map_err(|e| AdminError::Invalid(format!("could not start the server: {e}")))?
     };
     Ok(ServerHandle {
@@ -438,10 +494,40 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
 }
 
 /// Counts one response in flight; uncounts it when dropped (even on panic).
-struct InFlight(Arc<Shared>);
+struct InFlight(Arc<Shared>, Option<String>);
+
+impl InFlight {
+    /// `None`: all the threads are taken, or all this address may have. Only
+    /// the dispatcher counts up, so looking first is safe.
+    fn begin(shared: &Arc<Shared>, address: Option<String>, max: usize, per_address: usize) -> Option<InFlight> {
+        let mut n = lock(&shared.in_flight);
+        if *n >= max {
+            return None;
+        }
+        if let Some(address) = &address {
+            let mut addresses = lock(&shared.addresses);
+            let held = addresses.entry(address.clone()).or_default();
+            if *held >= per_address {
+                return None;
+            }
+            *held += 1;
+        }
+        *n += 1;
+        Some(InFlight(shared.clone(), address))
+    }
+}
 
 impl Drop for InFlight {
     fn drop(&mut self) {
+        if let Some(address) = &self.1 {
+            let mut addresses = lock(&self.0.addresses);
+            if let Some(held) = addresses.get_mut(address) {
+                *held -= 1;
+                if *held == 0 {
+                    addresses.remove(address);
+                }
+            }
+        }
         let mut n = lock(&self.0.in_flight);
         *n -= 1;
         if *n == 0 {
@@ -451,8 +537,9 @@ impl Drop for InFlight {
 }
 
 /// Takes requests off tiny_http's queue and answers each on its own thread,
-/// so one slow download never holds up anyone else.
-fn dispatch(http: &tiny_http::Server, shared: &Arc<Shared>, max: usize) {
+/// so one slow download never holds up anyone else. It never waits for a
+/// client itself, not even to turn one away.
+fn dispatch(http: &tiny_http::Server, shared: &Arc<Shared>, max: usize, per_address: usize) {
     loop {
         let request = match http.recv() {
             Ok(r) => r,
@@ -468,16 +555,11 @@ fn dispatch(http: &tiny_http::Server, shared: &Arc<Shared>, max: usize) {
             refuse(request, shared, 503, "the server is stopping\n");
             continue;
         }
-        {
-            let mut n = lock(&shared.in_flight);
-            if *n >= max {
-                drop(n);
-                refuse(request, shared, 503, "busy, try again in a moment\n");
-                continue;
-            }
-            *n += 1;
-        }
-        let guard = InFlight(shared.clone());
+        let address = origin(&request).ip.and_then(|ip| block::address_key(&ip));
+        let Some(guard) = InFlight::begin(shared, address, max, per_address) else {
+            refuse(request, shared, 503, "busy, try again in a moment\n");
+            continue;
+        };
         let spawned = thread::Builder::new().name("site-request".into()).spawn(move || {
             let shared = guard.0.clone();
             handle(request, &shared);
@@ -494,12 +576,86 @@ fn dispatch(http: &tiny_http::Server, shared: &Arc<Shared>, max: usize) {
     }
 }
 
-/// Answer without a thread of its own (the body is tiny).
-fn refuse(request: tiny_http::Request, shared: &Shared, status: u16, text: &str) {
+/// Answer from the dispatcher (the answer is tiny, so writing it never waits).
+/// What is left of a body is read away on a thread of its own, if one is free.
+fn refuse(request: tiny_http::Request, shared: &Arc<Shared>, status: u16, text: &str) {
     let log = start_log(&request);
     let head = *request.method() == Method::Head;
-    let bytes = send(request, status, head, &error_headers(), Body::Text(text), shared);
+    let unread = request.body_length().is_some_and(|n| n > PRE_READ);
+    let (writer, rest) = request.into_parts();
+    let bytes = write_response(writer, status, head, &error_headers(), Body::Text(text), shared);
     report(shared, log, status, bytes);
+    let Some(rest) = rest.filter(|_| unread) else { return };
+    if shared.draining.fetch_add(1, Ordering::SeqCst) < DRAINING_AT_ONCE {
+        let shared = shared.clone();
+        drop(thread::Builder::new().name("site-drain".into()).spawn(move || {
+            drain(rest, &shared);
+            shared.draining.fetch_sub(1, Ordering::SeqCst);
+        }));
+    } else {
+        shared.draining.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Read and throw away what a client still sends after its answer (closing
+/// with it unread would lose the answer). Bounded in bytes and time.
+fn drain(mut rest: Box<dyn Read + Send>, shared: &Shared) {
+    let started = Instant::now();
+    let mut buf = [0u8; 16 * 1024];
+    let mut left = DRAIN_BYTES;
+    while left > 0 && started.elapsed() < DRAIN_FOR && !shared.stopping.load(Ordering::Relaxed) {
+        match rest.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => left = left.saturating_sub(n),
+        }
+    }
+}
+
+/// The body of a post, `len` bytes as the client announced. `None`: it broke
+/// off, stalled, or took longer than `within`.
+fn read_body(request: &mut tiny_http::Request, len: usize, within: Duration) -> Option<Vec<u8>> {
+    let started = Instant::now();
+    let reader = request.as_reader();
+    let mut body = Vec::with_capacity(len.min(64 * 1024));
+    let mut buf = [0u8; 16 * 1024];
+    while body.len() < len {
+        if started.elapsed() > within {
+            return None;
+        }
+        let want = buf.len().min(len - body.len());
+        match reader.read(&mut buf[..want]) {
+            Ok(0) | Err(_) => return None,
+            Ok(n) => body.extend_from_slice(&buf[..n]),
+        }
+    }
+    Some(body)
+}
+
+/// Approval by membership wears off: about daily, ask the bot about each
+/// account that has it, one at a time and never on a request's thread. Only a
+/// definite "not a member" changes anything.
+fn recheck(shared: &Shared, every: Duration) {
+    let Some(dir) = &shared.inbox else { return };
+    let mut unsure: HashMap<String, Instant> = HashMap::new();
+    loop {
+        let paused = Instant::now();
+        while paused.elapsed() < every {
+            if shared.stopping.load(Ordering::SeqCst) {
+                return;
+            }
+            thread::sleep(Duration::from_millis(100).min(every));
+        }
+        if !crate::discord::load(dir.parent().unwrap_or(dir)).is_set_up() {
+            continue;
+        }
+        unsure.retain(|_, at| at.elapsed() < RECHECK_RETRY);
+        let due = accounts::due_for_check(dir, now_secs());
+        let Some(account) = due.into_iter().find(|id| !unsure.contains_key(id)) else { continue };
+        let done = ask_bot(dir, &account).map(|member| accounts::membership(dir, &account, member, now_secs()));
+        if !matches!(done, Some(Ok(()))) {
+            unsure.insert(account, Instant::now());
+        }
+    }
 }
 
 /// Method and path as received, made safe to print.
@@ -826,10 +982,35 @@ fn error_headers() -> Vec<(&'static str, String)> {
     ]
 }
 
+/// Answer a request from its own thread, then read away what is left of its
+/// body. Returns the body bytes sent.
+fn send(request: tiny_http::Request, status: u16, head: bool, headers: &[(&str, String)], body: Body, shared: &Shared) -> u64 {
+    let (writer, rest) = request.into_parts();
+    let sent = write_response(writer, status, head, headers, body, shared);
+    if let Some(rest) = rest {
+        drain(rest, shared);
+    }
+    sent
+}
+
+/// The answer to a body that broke off or stalled: what is left of it isn't
+/// waited for a second time. Returns (status, body bytes).
+fn give_up(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
+    let (writer, _) = request.into_parts();
+    (400, write_response(writer, 400, false, &error_headers(), Body::Text("bad request\n"), shared))
+}
+
 /// Write the whole response by hand (status, headers, body) so that every
 /// response has a Content-Length (tiny_http would switch big ones to chunked)
 /// and closes the connection. Returns the body bytes sent.
-fn send(request: tiny_http::Request, status: u16, head: bool, headers: &[(&str, String)], body: Body, shared: &Shared) -> u64 {
+fn write_response(
+    mut writer: Box<dyn Write + Send>,
+    status: u16,
+    head: bool,
+    headers: &[(&str, String)],
+    body: Body,
+    shared: &Shared,
+) -> u64 {
     let len = match &body {
         Body::Text(text) => text.len() as u64,
         Body::File { len, .. } => *len,
@@ -840,7 +1021,6 @@ fn send(request: tiny_http::Request, status: u16, head: bool, headers: &[(&str, 
     }
     out.push_str("X-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n");
 
-    let mut writer = request.into_writer();
     if writer.write_all(out.as_bytes()).is_err() {
         return 0;
     }
@@ -945,7 +1125,8 @@ fn friend(shared: &Shared, request: &tiny_http::Request) -> std::result::Result<
             }
             due
         };
-        if due && ask_bot(dir, account) == Some(true) && accounts::approve(dir, account, Some(true)).is_ok() {
+        // Not if the owner removed their approval: `membership` sees to that.
+        if due && ask_bot(dir, account) == Some(true) && accounts::membership(dir, account, true, now_secs()).is_ok() {
             answer = ask();
         }
     }
@@ -955,6 +1136,44 @@ fn friend(shared: &Shared, request: &tiny_http::Request) -> std::result::Result<
         Refusal::No => (403, "not approved\n"),
         Refusal::Trouble => (503, "try again later\n"),
     })
+}
+
+/// The refusal for what an app asks by itself, over and over (`/buddies`,
+/// `/wait`, `/help/history`). Without a session there is nothing for a 401 to
+/// end, and apps up to 0.21.0 start over at once on one, again and again.
+fn unprompted(signed_in: bool, status: u16) -> u16 {
+    if status == 401 && !signed_in { 403 } else { status }
+}
+
+/// The account a PC without a session belongs to, unless it is blocked.
+fn signed_out_owner(shared: &Shared, request: &tiny_http::Request) -> Option<(String, ClientInfo)> {
+    if bearer(request).is_some() {
+        return None;
+    }
+    let client = client_info(request)?;
+    let all = accounts::Accounts::read(shared.inbox.as_ref()?).ok()?;
+    let account = all.of_device(&client.id).filter(|a| !all.accounts[*a].blocked)?.clone();
+    Some((account, client))
+}
+
+/// `/buddies` from a PC that belongs to an account but isn't signed in: it may
+/// take away what it shared (usage or a sharing switch turned off), and learns
+/// nothing. Returns (status, body bytes).
+fn clear_shares(mut request: tiny_http::Request, shared: &Shared, account: &str, client: &ClientInfo, len: usize) -> (u16, u64) {
+    let reply = |request: tiny_http::Request, status: u16, text: &str| {
+        let bytes = send(request, status, false, &error_headers(), Body::Text(text), shared);
+        (status, bytes)
+    };
+    let ip = origin(&request).ip.unwrap_or_default();
+    if !within_limits(&shared.buddy_posts, BUDDIES_PER_HOUR, BUDDIES_PER_IP_PER_HOUR, ip, now_secs()) {
+        return reply(request, 429, "too many, try again later\n");
+    }
+    let Some(body) = read_body(&mut request, len, BODY_WITHIN) else { return give_up(request, shared) };
+    let Some(lineup) = &shared.lineup else { return reply(request, 404, "not found\n") };
+    match lineup.clear(account, &client.id, client.usage, &body) {
+        Ok(()) => reply(request, 403, "sign in first\n"),
+        Err(refused) => reply(request, refused.status(), "refused\n"),
+    }
 }
 
 /// Where the site is for friend `key`: the pack list, the app feed, the
@@ -990,6 +1209,7 @@ fn answer_wait(request: tiny_http::Request, shared: &Shared, head: bool) -> (u16
     let key = match friend(shared, &request) {
         Ok(friend) => friend.key().to_owned(),
         Err((status, text)) => {
+            let status = unprompted(bearer(&request).is_some(), status);
             let bytes = send(request, status, head, &error_headers(), Body::Text(text), shared);
             return (status, bytes);
         }
@@ -1016,11 +1236,13 @@ fn answer_wait(request: tiny_http::Request, shared: &Shared, head: bool) -> (u16
     (200, bytes)
 }
 
-/// Count a post from `ip`; false when that was too many this hour.
+/// Count a post from `ip` (an IPv6 address with all of its /64); false when
+/// that was too many this hour.
 fn within_limits(counter: &Mutex<Posts>, per_hour: u32, per_ip: u32, ip: String, now: u64) -> bool {
+    let ip = block::address_key(&ip).unwrap_or(ip);
     let mut posts = lock(counter);
     if posts.0 != now / 3600 {
-        *posts = (now / 3600, 0, std::collections::HashMap::new());
+        *posts = (now / 3600, 0, HashMap::new());
     }
     let from_ip = posts.2.get(&ip).copied().unwrap_or(0);
     if posts.1 >= per_hour || from_ip >= per_ip {
@@ -1058,12 +1280,8 @@ fn answer_auth(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         return if done.is_ok() { reply(request, 200, "ok\n") } else { reply(request, 503, "try again later\n") };
     }
     let Some(client) = client_info(&request) else { return reply(request, 400, "bad request\n") };
-    let mut body = Vec::with_capacity(len);
-    let read = request.as_reader().take(len as u64).read_to_end(&mut body);
-    let ask = match serde_json::from_slice::<banada_core::account::SignIn>(&body) {
-        Ok(ask) if read.is_ok() => ask,
-        _ => return reply(request, 400, "bad request\n"),
-    };
+    let Some(body) = read_body(&mut request, len, BODY_WITHIN) else { return give_up(request, shared) };
+    let Ok(ask) = serde_json::from_slice::<banada_core::account::SignIn>(&body) else { return reply(request, 400, "bad request\n") };
     let settings = accounts::SignInSettings::load(dir.parent().unwrap_or(dir));
     if !settings.is_set_up() {
         return reply(request, 501, "signing in isn't set up\n");
@@ -1075,9 +1293,11 @@ fn answer_auth(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Err(LoginError::Secret) => return reply(request, 501, "signing in isn't set up\n"),
         Err(LoginError::Discord(_)) => return reply(request, 502, "discord doesn't answer\n"),
     };
-    let token = match accounts::sign_in(dir, &client.id, &profile, ask_bot(dir, &profile.id), now) {
+    let holding = bearer(&request);
+    let token = match accounts::sign_in(dir, &client.id, &profile, ask_bot(dir, &profile.id), holding.as_deref(), now) {
         Ok(token) => token,
         Err(accounts::NoEntry::Blocked) => return reply(request, 403, "not allowed\n"),
+        Err(accounts::NoEntry::OtherAccount) => return reply(request, 409, "somebody else is signed in on this PC\n"),
         Err(accounts::NoEntry::File(_)) => return reply(request, 503, "try again later\n"),
     };
     // The PC's own buddy moves in with the account's; the older one stays.
@@ -1114,12 +1334,8 @@ fn answer_upload(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64)
     let Some(_counted) = Uploading::begin(shared, &id) else {
         return reply(request, 503, "busy, try again in a moment\n");
     };
-    let mut body = Vec::with_capacity(len);
-    let read = request.as_reader().take(len as u64).read_to_end(&mut body);
     // Cut off on the way: nothing of the piece is kept.
-    if read.is_err() || body.len() != len {
-        return reply(request, 400, "bad request\n");
-    }
+    let Some(body) = read_body(&mut request, len, PIECE_WITHIN) else { return give_up(request, shared) };
     let now = now_secs();
     match receiver.accept(&ask, &id, &body, now) {
         Ok(at) => {
@@ -1145,7 +1361,10 @@ fn answer_history(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     }
     let friend = match friend(shared, &request) {
         Ok(friend) => friend,
-        Err((status, text)) => return reply(request, status, text),
+        Err((status, text)) => {
+            let status = unprompted(bearer(&request).is_some(), status);
+            return reply(request, status, text);
+        }
     };
     let Some(dir) = &shared.inbox else { return reply(request, 404, "not found\n") };
     let ip = origin(&request).ip.unwrap_or_default();
@@ -1185,9 +1404,14 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         _ => return reply(request, 404, "not found\n"),
     };
     // The length must be given, and small, before anything is read.
-    match request.body_length() {
-        Some(n) if n <= post.max_bytes() => {}
+    let len = match request.body_length() {
+        Some(n) if n <= post.max_bytes() => n,
         _ => return reply(request, 413, "too large\n"),
+    };
+    if post == Post::Buddies {
+        if let Some((account, client)) = signed_out_owner(shared, &request) {
+            return clear_shares(request, shared, &account, &client, len);
+        }
     }
     let client = client_info(&request);
     // An outcome is usage from an app that should be getting packs; a report
@@ -1202,7 +1426,10 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Post::Event => return reply(request, 403, "not approved\n"),
         Post::Help | Post::Buddies | Post::Visit => match friend(shared, &request) {
             Ok(friend) => (key, pc) = (friend.key().to_owned(), friend.install_id),
-            Err((status, text)) => return reply(request, status, text),
+            Err((status, text)) => {
+                let status = if post == Post::Buddies { unprompted(bearer(&request).is_some(), status) } else { status };
+                return reply(request, status, text);
+            }
         },
     }
     let now = now_secs();
@@ -1218,10 +1445,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
             return reply(request, 429, "too many, try again later\n");
         }
     }
-    let mut body = Vec::new();
-    if request.as_reader().take(post.max_bytes() as u64 + 1).read_to_end(&mut body).is_err() {
-        return reply(request, 400, "bad request\n");
-    }
+    let Some(body) = read_body(&mut request, len, BODY_WITHIN) else { return give_up(request, shared) };
     let Some(dir) = &shared.inbox else { return reply(request, 405, "method not allowed\n") };
     if let (Post::Buddies | Post::Visit, Some(client), Some(lineup), Some(access)) = (post, &client, &shared.lineup, &shared.access) {
         let mut access = access.get();

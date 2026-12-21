@@ -175,10 +175,11 @@ mod tests {
         let dir = tmp("handed");
         let sign_in = |who: &str| {
             let profile = crate::accounts::Profile { id: who.into(), username: "u".into(), ..Default::default() };
-            crate::accounts::sign_in(&dir, A, &profile, Some(true), 10).unwrap();
+            crate::accounts::sign_in(&dir, A, &profile, Some(true), None, 10).unwrap();
         };
         sign_in("1000001");
         done(&dir, A, 100, 200);
+        crate::accounts::sign_out_device(&dir, A).unwrap();
         sign_in("1000002");
         assert!(of_friend(&dir, &[A.into()], Some("1000002"), true).unwrap().is_empty());
         assert_eq!(of_friend(&dir, &[], Some("1000001"), true).unwrap().len(), 1);
