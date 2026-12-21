@@ -249,7 +249,7 @@ pub fn card(settings: &Settings) -> Option<Card> {
 pub fn post(settings: &Settings) -> CardPost {
     let card = card(settings);
     let keep = (card.is_some() && settings.account.is_some()).then(|| settings.buddy.keep());
-    CardPost { card, keep }
+    CardPost { card, keep, ..CardPost::default() }
 }
 
 /// Why the buddy is awake while everything is up to date.

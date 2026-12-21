@@ -21,7 +21,7 @@ use std::{
 use banada_core::{
     account::{Keep, Outcome},
     aura::Aura,
-    buddy::{growth, Buddy, Card, CardPost, Feat, Friend, Stage, NAME_CHARS},
+    buddy::{growth, Buddy, Card, CardPost, Feat, Friend, Gift, Purse, Stage, MAX_GOT, NAME_CHARS},
     identity::clean_name,
 };
 use serde::{Deserialize, Serialize};
@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use crate::{accounts::People, inbox::Refused};
 
 /// Longest `/buddies` body accepted.
-pub const MAX_BYTES: usize = 8 * 1024;
+pub const MAX_BYTES: usize = 12 * 1024;
 /// Apps write once a minute: after this many quiet seconds a friend left.
 const HERE_FOR: u64 = 150;
 /// More than anyone can have, so a made-up number can't stretch the page.
@@ -38,6 +38,10 @@ const MAX_METRES: u32 = 999_999;
 const NEWS_FOR: u64 = 7 * 24 * 60 * 60;
 /// Wait this long before telling the bot again after it didn't listen.
 const RETRY_AFTER: u64 = 10 * 60;
+/// Gift ids remembered as delivered, per friend.
+const GOT_KEPT: usize = 500;
+/// Gifts kept per friend on the owner's Buddies page (delivered ones go first).
+const GIFTS_KEPT: usize = 30;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Kept {
@@ -58,6 +62,15 @@ struct Kept {
     /// An account's buddy, together from all its PCs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     keep: Option<Keep>,
+    /// What its igloo held when the app last wrote (owner's eyes only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    purse: Option<Purse>,
+    /// The owner's gifts the app put in its igloo (`Gift::id`), oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    got: Vec<String>,
+    /// When the app last wrote (seconds since 1970); saved only with a change.
+    #[serde(default)]
+    last: u64,
 }
 
 impl Kept {
@@ -108,6 +121,29 @@ fn file(dir: &Path) -> PathBuf {
     dir.join("buddies.json")
 }
 
+/// The owner's gifts, by friend (`Kept`'s key). Written by Banada Admin only;
+/// the site server only reads it.
+fn gifts_file(dir: &Path) -> PathBuf {
+    dir.join("buddy-gifts.json")
+}
+
+fn read_gifts(dir: &Path) -> BTreeMap<String, Vec<Gift>> {
+    fs::read(gifts_file(dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn note_got(kept: &mut Kept, got: &[String]) -> bool {
+    let mut changed = false;
+    for id in got {
+        if !kept.got.contains(id) {
+            kept.got.push(id.clone());
+            changed = true;
+        }
+    }
+    let over = kept.got.len().saturating_sub(GOT_KEPT);
+    kept.got.drain(..over);
+    changed
+}
+
 fn tidy(card: Card, now: u64) -> Option<Card> {
     let mut card = card.honest(now);
     let name: String = clean_name(&card.name)?.chars().take(NAME_CHARS).collect();
@@ -137,6 +173,8 @@ impl Lineup {
     /// lineup, as JSON. `id`: see the top. An account also gets `me`.
     pub fn post(&self, id: &str, usage: bool, body: &[u8], people: &People, now: u64) -> Result<String, Refused> {
         let post: CardPost = serde_json::from_slice(body).map_err(|_| Refused::Bad)?;
+        let got: Vec<String> = post.got.into_iter().filter(|id| id.len() <= 40).take(MAX_GOT).collect();
+        let purse = post.purse.filter(|_| usage && post.card.is_some()).map(Purse::tidy);
         let mut card = match post.card.filter(|_| usage) {
             Some(card) => Some(tidy(card, now).ok_or(Refused::Bad)?),
             None => None,
@@ -163,15 +201,24 @@ impl Lineup {
         }
         let changed = match (state.kept.get_mut(id), card) {
             (Some(kept), card) => {
-                let changed = kept.card != card || kept.keep != keep;
+                let changed = kept.card != card || kept.keep != keep || kept.purse != purse;
                 kept.card = card;
                 kept.keep = keep.clone();
+                kept.purse = purse;
+                let changed = note_got(kept, &got) || changed;
+                if changed {
+                    kept.last = now;
+                }
                 changed
             }
             (None, Some(card)) => {
                 // What it had when it came isn't news, only what follows.
                 let (told_growth, told_feats) = (growth(card.days, card.extra), card.feats.clone());
-                state.kept.insert(id.to_owned(), Kept { card: Some(card), hatched: now, told: false, told_growth, told_feats, keep: keep.clone() });
+                let mut kept = Kept {
+                    card: Some(card), hatched: now, told: false, told_growth, told_feats, keep: keep.clone(), purse, got: Vec::new(), last: now,
+                };
+                note_got(&mut kept, &got);
+                state.kept.insert(id.to_owned(), kept);
                 true
             }
             (None, None) => false,
@@ -187,11 +234,24 @@ impl Lineup {
                 here: state.seen.get(id).is_some_and(|at| now.saturating_sub(*at) < HERE_FOR),
             })
             .collect();
+        // The owner's gifts it hasn't put in its igloo yet.
+        let done = state.kept.get(id).map(|k| k.got.clone()).unwrap_or_default();
         drop(state);
-        Ok(match people.accounts.me(id, keep) {
-            Some(me) => serde_json::json!({ "friends": friends, "me": me }).to_string(),
-            None => serde_json::json!({ "friends": friends }).to_string(),
-        })
+        let gifts: Vec<Gift> = read_gifts(&self.dir)
+            .remove(id)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|g| !done.contains(&g.id))
+            .filter_map(Gift::cleaned)
+            .collect();
+        let mut answer = serde_json::json!({ "friends": friends });
+        if let Some(me) = people.accounts.me(id, keep) {
+            answer["me"] = serde_json::to_value(me).map_err(|_| Refused::Bad)?;
+        }
+        if !gifts.is_empty() {
+            answer["gifts"] = serde_json::to_value(gifts).map_err(|_| Refused::Bad)?;
+        }
+        Ok(answer.to_string())
     }
 
     /// What an account's buddy is so far.
@@ -308,6 +368,92 @@ pub fn kept(dir: &Path) -> BTreeMap<String, Buddy> {
     kept.into_iter().filter_map(|(id, k)| Some((id, k.card?.buddy))).collect()
 }
 
+/// One friend's buddy on the owner's Buddies page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    /// Discord id, or the install id of a PC nobody signed in on.
+    pub key: String,
+    /// `None`: the friend turned usage off.
+    pub card: Option<Card>,
+    pub purse: Option<Purse>,
+    pub hatched: u64,
+    /// When the app last wrote something new (0: before this was kept).
+    pub last: u64,
+    /// The owner's gifts, oldest first, and whether each arrived.
+    pub gifts: Vec<(Gift, bool)>,
+}
+
+/// Every buddy the site knows, for the owner's Buddies page. Reads the files,
+/// so it shows what a separately running server wrote.
+pub fn rows(dir: &Path) -> Vec<Row> {
+    let kept: BTreeMap<String, Kept> = fs::read(file(dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let mut gifts = read_gifts(dir);
+    kept.into_iter()
+        .map(|(key, k)| {
+            let gifts = gifts.remove(&key).unwrap_or_default().into_iter().map(|g| {
+                let got = k.got.contains(&g.id);
+                (g, got)
+            });
+            Row { card: k.card, purse: k.purse, hatched: k.hatched, last: k.last, gifts: gifts.collect(), key }
+        })
+        .collect()
+}
+
+/// Send `key`'s igloo a gift (or take something). Their app puts it in the
+/// next time it is open and writes to the site. Returns the gift's id.
+pub fn send_gift(dir: &Path, key: &str, mut gift: Gift, now: u64) -> std::io::Result<String> {
+    let mut all = read_gifts(dir);
+    let list = all.entry(key.to_owned()).or_default();
+    gift.made = now;
+    gift.id = format!("g{now}-{}", list.len() + 1);
+    while list.iter().any(|g| g.id == gift.id) {
+        gift.id.push('x');
+    }
+    let gift = gift.cleaned().filter(|g| !g.is_empty()).ok_or_else(|| std::io::Error::other("there is nothing in that gift"))?;
+    let id = gift.id.clone();
+    list.push(gift);
+    // Keep the list short: the oldest delivered ones go first.
+    let got = got_of(dir, key);
+    while list.len() > GIFTS_KEPT {
+        let at = list.iter().position(|g| got.contains(&g.id)).unwrap_or(0);
+        list.remove(at);
+    }
+    write_gifts(dir, &all)?;
+    Ok(id)
+}
+
+/// Take back a gift that hasn't arrived yet. False if it already has (or is
+/// gone): send the opposite instead.
+pub fn cancel_gift(dir: &Path, key: &str, id: &str) -> std::io::Result<bool> {
+    if got_of(dir, key).iter().any(|g| g == id) {
+        return Ok(false);
+    }
+    let mut all = read_gifts(dir);
+    let Some(list) = all.get_mut(key) else { return Ok(false) };
+    let before = list.len();
+    list.retain(|g| g.id != id);
+    if list.len() == before {
+        return Ok(false);
+    }
+    if list.is_empty() {
+        all.remove(key);
+    }
+    write_gifts(dir, &all)?;
+    Ok(true)
+}
+
+fn got_of(dir: &Path, key: &str) -> Vec<String> {
+    let kept: BTreeMap<String, Kept> = fs::read(file(dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    kept.get(key).map(|k| k.got.clone()).unwrap_or_default()
+}
+
+fn write_gifts(dir: &Path, all: &BTreeMap<String, Vec<Gift>>) -> std::io::Result<()> {
+    fs::create_dir_all(dir)?;
+    let tmp = gifts_file(dir).with_extension("tmp");
+    fs::write(&tmp, serde_json::to_vec_pretty(all).map_err(std::io::Error::other)?)?;
+    fs::rename(&tmp, gifts_file(dir))
+}
+
 /// The cards friends may see: those of approved friends.
 fn shown<'a>(state: &'a State, people: &'a People) -> impl Iterator<Item = (&'a String, &'a Card)> {
     state.kept.iter().filter(|(id, _)| people.is_friend(id)).filter_map(|(id, k)| Some((id, k.card.as_ref()?)))
@@ -340,7 +486,7 @@ mod tests {
     fn grown(name: &str, best: u32, days: u32, extra: u32, feats: &[&str]) -> Vec<u8> {
         let feats = feats.iter().map(|f| (*f).to_owned()).collect();
         let card = Card { name: name.into(), buddy: Buddy::of(name), days, hat: None, best, extra, feats };
-        serde_json::to_vec(&CardPost { card: Some(card), keep: None }).unwrap()
+        serde_json::to_vec(&CardPost { card: Some(card), keep: None, ..CardPost::default() }).unwrap()
     }
 
     fn setup(name: &str) -> (PathBuf, People) {
@@ -392,7 +538,7 @@ mod tests {
             name: "\u{1F427}".repeat(NAME_CHARS), buddy, days: u32::MAX, hat: Some("goggles".into()), best: u32::MAX, extra: u32::MAX,
             feats: Feat::ALL.iter().map(|f| f.word().to_owned()).collect(),
         };
-        let body = serde_json::to_vec(&CardPost { card: Some(card), keep: None }).unwrap();
+        let body = serde_json::to_vec(&CardPost { card: Some(card), keep: None, ..CardPost::default() }).unwrap();
         assert!(body.len() <= MAX_BYTES, "{} bytes", body.len());
         let answer = lineup.post(SAM, true, &body, &people, NOW).unwrap();
         let got = parse_lineup(answer.as_bytes()).unwrap()[0].card.buddy;
@@ -401,6 +547,49 @@ mod tests {
         assert!(a.pace <= PACE && a.tilt.abs() <= TILT && a.shade <= SHADE);
         assert_eq!(kept(&dir), BTreeMap::from([(SAM.to_owned(), got)]));
         assert!(kept(&dir.join("nowhere")).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_owners_gifts_arrive_once_and_the_purse_stays_private() {
+        let (dir, people) = setup("gifts");
+        let lineup = Lineup::open(&dir);
+        let post = |purse: Option<Purse>, got: &[&str]| {
+            let CardPost { card, .. } = serde_json::from_slice(&body("Pixel", 1)).unwrap();
+            let got = got.iter().map(|g| (*g).to_owned()).collect();
+            serde_json::to_vec(&CardPost { card, purse, got, ..CardPost::default() }).unwrap()
+        };
+        let purse = Purse { shells: 120, sardines: 2, owned: vec!["bow_tie".into(), "Not A Word".into()], ..Purse::default() };
+        let answer = lineup.post(SAM, true, &post(Some(purse.clone()), &[]), &people, NOW).unwrap();
+        assert!(!answer.contains("shells") && !answer.contains("gifts"));
+        let row = rows(&dir).into_iter().find(|r| r.key == SAM).unwrap();
+        assert_eq!(row.purse, Some(Purse { owned: vec!["bow_tie".into()], ..purse.clone() }));
+        // Jo never sees Sam's purse.
+        let jo = lineup.post(JO, true, &body("Moose", 1), &people, NOW).unwrap();
+        assert!(!jo.contains("120") && !jo.contains("bow_tie"));
+
+        // The owner sends 50 shells and takes a sardine; a gift of nothing is refused.
+        assert!(send_gift(&dir, SAM, Gift::default(), NOW).is_err());
+        let gift = Gift { shells: 50, sardines: -1, give: vec!["sled".into()], ..Gift::default() };
+        let id = send_gift(&dir, SAM, gift, NOW + 1).unwrap();
+        let other = send_gift(&dir, SAM, Gift { jellies: 1, ..Gift::default() }, NOW + 2).unwrap();
+        assert_ne!(id, other);
+        assert!(cancel_gift(&dir, SAM, &other).unwrap());
+        let answer = lineup.post(SAM, true, &post(Some(purse.clone()), &[]), &people, NOW + 60).unwrap();
+        let gifts = banada_core::buddy::parse_gifts(answer.as_bytes());
+        assert_eq!(gifts.len(), 1);
+        assert_eq!((gifts[0].id.as_str(), gifts[0].shells, gifts[0].sardines), (id.as_str(), 50, -1));
+        assert!(parse_lineup(answer.as_bytes()).is_some(), "still a lineup");
+        // Still there until the app says it got it; then never again.
+        assert_eq!(banada_core::buddy::parse_gifts(lineup.post(SAM, true, &post(None, &[]), &people, NOW + 61).unwrap().as_bytes()).len(), 1);
+        let answer = lineup.post(SAM, true, &post(None, &[&id]), &people, NOW + 120).unwrap();
+        assert!(banada_core::buddy::parse_gifts(answer.as_bytes()).is_empty());
+        let lineup = Lineup::open(&dir);
+        assert!(banada_core::buddy::parse_gifts(lineup.post(SAM, true, &post(None, &[]), &people, NOW + 180).unwrap().as_bytes()).is_empty());
+        // Delivered: it can't be cancelled, and the page says so.
+        assert!(!cancel_gift(&dir, SAM, &id).unwrap());
+        let row = rows(&dir).into_iter().find(|r| r.key == SAM).unwrap();
+        assert_eq!(row.gifts.iter().map(|(g, got)| (g.id.clone(), *got)).collect::<Vec<_>>(), [(id, true)]);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -481,7 +670,7 @@ mod tests {
             let CardPost { card, .. } = serde_json::from_slice(&grown("Pixel", 0, 3, 0, &[])).unwrap();
             let card = Card { buddy, ..card.unwrap() };
             let keep = met.map(|m| Keep { name: "Pixel".into(), days: 3, met: Some(m), ..Keep::default() });
-            serde_json::to_vec(&CardPost { card: Some(card), keep }).unwrap()
+            serde_json::to_vec(&CardPost { card: Some(card), keep, ..CardPost::default() }).unwrap()
         };
         let plain = |id| Buddy { aura: None, ..Buddy::of(id) };
         // Jo's PC came first; its buddy hatched from the answers.
@@ -544,7 +733,7 @@ mod tests {
         // A new name on one PC reaches the others, also after a restart.
         let named = Keep { name: "Comet".into(), styled: NOW + 300, days: 9, ..Keep::default() };
         let CardPost { card, .. } = serde_json::from_slice(&grown("Comet", 0, 9, 0, &[])).unwrap();
-        let post = serde_json::to_vec(&CardPost { card, keep: Some(named) }).unwrap();
+        let post = serde_json::to_vec(&CardPost { card, keep: Some(named), ..CardPost::default() }).unwrap();
         lineup.post(&sam.id, true, &post, &people, NOW + 300).unwrap();
         assert_eq!(Lineup::open(&dir).keep_of(&sam.id).unwrap().name, "Comet");
         // Usage off: out of the lineup, but the buddy isn't lost.

@@ -89,6 +89,9 @@ pub struct IglooSave {
     pub nights: Vec<NightSave>,
     pub muted: bool,
     pub table: Table,
+    /// The owner's gifts already put in (`Gift::id`), newest last, so none
+    /// counts twice (`gift::apply`).
+    pub gifts: Vec<String>,
     /// The file was changed outside Banada at some point.
     pub edited: bool,
 }

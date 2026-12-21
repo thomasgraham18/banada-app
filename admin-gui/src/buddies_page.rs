@@ -1,0 +1,410 @@
+//! The Buddies page: every friend's buddy and what is in their igloo
+//! (shells, treats, Snow Market things), as their app last told the site,
+//! and a form to give them some or take some away. Gifts go into
+//! `usage\buddy-gifts.json`; the site hands each to the friend's app with
+//! the lineup, and the app puts it in once (`banada_admin::buddies`).
+//! Because it reads the files, it also shows what a separately running
+//! server wrote.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use banada_admin::{
+    access::Access,
+    accounts::People,
+    buddies::{self, Row},
+    usage,
+};
+use banada_core::buddy::{Gift, Purse};
+use banada_ui::{
+    self as kit,
+    buddy::{paint_buddy, Dressed},
+    sprite::Pose,
+    Item,
+};
+use eframe::egui::{self, vec2, Align, Layout, Margin, RichText, Sense};
+
+use crate::{
+    app::{chrome, App, Screen},
+    theme::*,
+};
+
+/// What the page keeps between frames.
+#[derive(Default)]
+pub struct BuddiesUi {
+    /// Read when the page opens and on Refresh.
+    rows: Option<Vec<(Row, String)>>,
+    /// The friend whose give-or-take form is open, and what is in it.
+    form: Option<(String, GiftForm)>,
+    /// The last thing done, for the line under the header.
+    said: Option<(bool, String)>,
+}
+
+impl BuddiesUi {
+    /// Read the files again next frame.
+    pub fn refresh(&mut self) {
+        self.rows = None;
+    }
+}
+
+/// Give or take, for each Snow Market thing.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum Thing {
+    #[default]
+    Leave,
+    Give,
+    Take,
+}
+
+#[derive(Clone, Default)]
+struct GiftForm {
+    shells: i64,
+    sardines: i64,
+    salmon: i64,
+    jellies: i64,
+    things: Vec<(Item, Thing)>,
+}
+
+impl GiftForm {
+    fn new() -> Self {
+        GiftForm { things: Item::ALL.iter().map(|i| (*i, Thing::Leave)).collect(), ..GiftForm::default() }
+    }
+
+    fn gift(&self) -> Gift {
+        let words = |want: Thing| self.things.iter().filter(|(_, t)| *t == want).filter_map(|(i, _)| word(*i)).collect();
+        Gift {
+            shells: self.shells,
+            sardines: self.sardines,
+            salmon: self.salmon,
+            jellies: self.jellies,
+            give: words(Thing::Give),
+            take: words(Thing::Take),
+            ..Gift::default()
+        }
+    }
+}
+
+/// A Snow Market thing's file word (`bow_tie`).
+fn word(item: Item) -> Option<String> {
+    match serde_json::to_value(item).ok()? {
+        serde_json::Value::String(w) => Some(w),
+        _ => None,
+    }
+}
+
+fn label(word: &str) -> String {
+    serde_json::from_value::<Item>(serde_json::Value::String(word.to_owned())).map_or_else(|_| word.replace('_', " "), |i| i.label().to_owned())
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// What a gift does, in a few words: "+50 shells, −1 sardine, gives Little sled".
+fn describe(g: &Gift) -> String {
+    let mut parts = Vec::new();
+    for (n, one, many) in [
+        (g.shells, "shell", "shells"),
+        (g.sardines, "sardine", "sardines"),
+        (g.salmon, "salmon", "salmon"),
+        (g.jellies, "aurora jelly", "aurora jellies"),
+    ] {
+        if n != 0 {
+            let sign = if n > 0 { "+" } else { "\u{2212}" };
+            parts.push(format!("{sign}{} {}", n.unsigned_abs(), if n.abs() == 1 { one } else { many }));
+        }
+    }
+    if !g.give.is_empty() {
+        parts.push(format!("gives {}", g.give.iter().map(|w| label(w)).collect::<Vec<_>>().join(", ")));
+    }
+    if !g.take.is_empty() {
+        parts.push(format!("takes {}", g.take.iter().map(|w| label(w)).collect::<Vec<_>>().join(", ")));
+    }
+    parts.join(", ")
+}
+
+fn purse_line(p: &Purse) -> String {
+    format!(
+        "{} · {} · {} · {} · treat jar {}",
+        kit::plural(p.shells as usize, "shell"),
+        kit::plural(p.sardines as usize, "sardine"),
+        format_args!("{} salmon", p.salmon),
+        if p.jellies == 1 { "1 aurora jelly".to_owned() } else { format!("{} aurora jellies", p.jellies) },
+        p.jar
+    )
+}
+
+fn load(app: &App) -> Vec<(Row, String)> {
+    let Some(ws) = &app.ws else { return Vec::new() };
+    let dir = usage::dir_for_site(&ws.site());
+    let people = People::load(&dir, Access::read(&dir).unwrap_or_default());
+    let mut rows: Vec<(Row, String)> = buddies::rows(&dir)
+        .into_iter()
+        .map(|r| {
+            let name = people.name(&r.key);
+            (r, name)
+        })
+        .collect();
+    // Named friends first, by name; then the rest by their buddy's name.
+    rows.sort_by_cached_key(|(r, name)| (name.is_empty(), name.to_lowercase(), r.card.as_ref().map(|c| c.name.to_lowercase()), r.key.clone()));
+    rows
+}
+
+/// What was pressed, done after drawing.
+enum Action {
+    Open(String),
+    Close,
+    Send(String, Gift),
+    Cancel(String, String),
+}
+
+pub fn draw(app: &mut App, ui: &mut egui::Ui) {
+    chrome(ui, app, Screen::Buddies);
+    if app.buddies_ui.rows.is_none() {
+        let rows = load(app);
+        app.buddies_ui.rows = Some(rows);
+    }
+    let mut refresh = false;
+    let mut action: Option<Action> = None;
+    let ui_state = &mut app.buddies_ui;
+    let rows = ui_state.rows.as_deref().unwrap_or(&[]);
+    let form = &mut ui_state.form;
+    let said = &ui_state.said;
+    let now = now();
+
+    egui::CentralPanel::default()
+        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 32, right: 32, top: 28, bottom: 16 }))
+        .show(ui, |ui| {
+            egui::ScrollArea::vertical().id_salt("buddies").auto_shrink([false, false]).show(ui, |ui| {
+                ui.set_max_width(ui.available_width().min(900.0));
+                ui.horizontal(|ui| {
+                    kit::heading(ui, "Buddies");
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        refresh = outline_button(ui, "Refresh", true);
+                    });
+                });
+                ui.label(
+                    RichText::new(
+                        "Everyone's buddy and what is in their igloo, as their Banada last told the site. Give or take \
+                         shells, treats and Snow Market things: it arrives the next time their Banada is open (within \
+                         a minute), and counts once. Taking never goes below nothing, and only gifts show them a note.",
+                    )
+                    .color(DESC),
+                );
+                if let Some((ok, text)) = said {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(text).color(if *ok { GREEN } else { RED }));
+                }
+                ui.add_space(12.0);
+                if rows.is_empty() {
+                    kit::card(ui, |ui| {
+                        ui.label(
+                            RichText::new("No buddies yet. A friend's buddy shows up here once their Banada has written to the site.")
+                                .color(MUTED),
+                        );
+                    });
+                }
+                for (row, name) in rows {
+                    if let Some(a) = buddy_card(ui, row, name, form, now) {
+                        action = Some(a);
+                    }
+                    ui.add_space(10.0);
+                }
+            });
+        });
+
+    let Some(ws) = &app.ws else { return };
+    let dir = usage::dir_for_site(&ws.site());
+    let state = &mut app.buddies_ui;
+    match action {
+        Some(Action::Open(key)) => state.form = Some((key, GiftForm::new())),
+        Some(Action::Close) => state.form = None,
+        Some(Action::Send(key, gift)) => {
+            let what = describe(&gift);
+            state.said = Some(match buddies::send_gift(&dir, &key, gift, now) {
+                Ok(_) => {
+                    state.form = None;
+                    refresh = true;
+                    (true, format!("Sent: {what}. It arrives the next time their Banada is open."))
+                }
+                Err(e) => (false, format!("Couldn't send that: {e}")),
+            });
+        }
+        Some(Action::Cancel(key, id)) => {
+            state.said = Some(match buddies::cancel_gift(&dir, &key, &id) {
+                Ok(true) => (true, "Taken back before it arrived.".to_owned()),
+                Ok(false) => (false, "It already arrived. Send the opposite to undo it.".to_owned()),
+                Err(e) => (false, format!("Couldn't take it back: {e}")),
+            });
+            refresh = true;
+        }
+        None => {}
+    }
+    if refresh {
+        state.refresh();
+    }
+}
+
+fn buddy_card(ui: &mut egui::Ui, row: &Row, name: &str, form: &mut Option<(String, GiftForm)>, now: u64) -> Option<Action> {
+    let mut action = None;
+    let open = form.as_ref().is_some_and(|(k, _)| *k == row.key);
+    kit::card(ui, |ui| {
+        let ((), toggle) = kit::split_row(
+            ui,
+            |ui| {
+                ui.horizontal(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(vec2(64.0, 64.0), Sense::hover());
+                    if let Some(card) = &row.card {
+                        let dressed = Dressed::from_card(card);
+                        let size = 56.0 * dressed.relative_size();
+                        paint_buddy(ui.painter(), &dressed, rect.center_bottom() - vec2(0.0, 2.0), size, Pose::default());
+                    }
+                    ui.add_space(10.0);
+                    ui.vertical(|ui| {
+                        let who = if name.is_empty() { "Not named yet".to_owned() } else { name.to_owned() };
+                        match &row.card {
+                            Some(card) => {
+                                ui.label(RichText::new(format!("{} · {who}", card.name)).font(bold(16.0)).color(TEXT));
+                                let stage = card.stage().name(card.buddy.species);
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{} · {stage} · {} · best Snow Run {} m",
+                                        card.buddy.species.label(),
+                                        kit::plural(card.days as usize, "day"),
+                                        card.best
+                                    ))
+                                    .color(DESC),
+                                );
+                            }
+                            None => {
+                                ui.label(RichText::new(who).font(bold(16.0)).color(TEXT));
+                                ui.label(RichText::new("Usage is off in their Settings: their buddy isn't shared.").color(MUTED));
+                            }
+                        }
+                        match &row.purse {
+                            Some(p) => {
+                                ui.label(RichText::new(purse_line(p)).color(TEXT));
+                                if !p.owned.is_empty() {
+                                    let owned: Vec<String> = p.owned.iter().map(|w| label(w)).collect();
+                                    ui.label(RichText::new(format!("Owns: {}", owned.join(", "))).color(DESC));
+                                }
+                            }
+                            None => {
+                                ui.label(RichText::new("Igloo not known yet: their Banada is older than this page.").color(MUTED));
+                            }
+                        }
+                        if row.last > 0 {
+                            ui.label(RichText::new(format!("Last change {}", usage::format_ago(row.last, now))).color(MUTED));
+                        }
+                    });
+                });
+            },
+            |ui| kit::small_button(ui, if open { "Close" } else { "Give or take" }, true),
+        );
+        if toggle {
+            action = Some(if open { Action::Close } else { Action::Open(row.key.clone()) });
+        }
+        if let Some((_, f)) = form.as_mut().filter(|_| open) {
+            if let Some(a) = gift_form(ui, &row.key, f) {
+                action = Some(a);
+            }
+        }
+        if !row.gifts.is_empty() {
+            ui.add_space(8.0);
+            kit::mono_label(ui, "SENT", 11.0, MUTED, 0.06);
+            for (gift, got) in row.gifts.iter().rev() {
+                ui.horizontal(|ui| {
+                    let (color, state) = if *got { (GREEN, "arrived") } else { (AMBER, "waiting") };
+                    ui.label(RichText::new(state).font(mono(12.0)).color(color));
+                    ui.label(RichText::new(describe(gift)).color(DESC));
+                    ui.label(RichText::new(usage::format_ago(gift.made, now)).color(MUTED));
+                    if !*got && kit::small_button(ui, "Take back", true) {
+                        action = Some(Action::Cancel(row.key.clone(), gift.id.clone()));
+                    }
+                });
+            }
+        }
+    });
+    action
+}
+
+fn gift_form(ui: &mut egui::Ui, key: &str, f: &mut GiftForm) -> Option<Action> {
+    let mut action = None;
+    ui.add_space(10.0);
+    ui.label(RichText::new("Give with a plus, take with a minus.").color(DESC));
+    ui.add_space(4.0);
+    egui::Grid::new(("gift", key)).num_columns(3).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
+        for (label, n, steps) in [
+            ("Shells", &mut f.shells, [-100, 100, 500]),
+            ("Sardines", &mut f.sardines, [-1, 1, 5]),
+            ("Salmon", &mut f.salmon, [-1, 1, 3]),
+            ("Aurora jellies", &mut f.jellies, [-1, 1, 2]),
+        ] {
+            ui.label(RichText::new(label).color(TEXT));
+            ui.add(egui::DragValue::new(n).range(-buddies_max()..=buddies_max()).speed(1.0));
+            ui.horizontal(|ui| {
+                for step in steps {
+                    let text = if step > 0 { format!("+{step}") } else { format!("\u{2212}{}", -step) };
+                    if kit::small_button(ui, &text, true) {
+                        *n = (*n + step).clamp(-buddies_max(), buddies_max());
+                    }
+                }
+            });
+            ui.end_row();
+        }
+    });
+    ui.add_space(8.0);
+    ui.label(RichText::new("Snow Market things (click to cycle: leave, give, take)").color(DESC));
+    ui.horizontal_wrapped(|ui| {
+        for (item, thing) in &mut f.things {
+            let text = match thing {
+                Thing::Leave => item.label().to_owned(),
+                Thing::Give => format!("+ {}", item.label()),
+                Thing::Take => format!("\u{2212} {}", item.label()),
+            };
+            let color = match thing {
+                Thing::Leave => MUTED,
+                Thing::Give => GREEN,
+                Thing::Take => RED,
+            };
+            let button = egui::Button::new(RichText::new(text).color(color)).stroke(egui::Stroke::new(1.0, color)).fill(BG);
+            if ui.add(button).clicked() {
+                *thing = match thing {
+                    Thing::Leave => Thing::Give,
+                    Thing::Give => Thing::Take,
+                    Thing::Take => Thing::Leave,
+                };
+            }
+        }
+    });
+    ui.add_space(10.0);
+    let gift = f.gift();
+    ui.horizontal(|ui| {
+        let ready = !gift.is_empty();
+        if primary_button(ui, "Send", ready) {
+            action = Some(Action::Send(key.to_owned(), gift.clone()));
+        }
+        if ready {
+            ui.label(RichText::new(describe(&gift)).color(DESC));
+        }
+    });
+    action
+}
+
+fn buddies_max() -> i64 {
+    banada_core::buddy::MAX_GIFT
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_gift_reads_like_a_sentence() {
+        let g = Gift { shells: 50, sardines: -1, jellies: 2, give: vec!["bow_tie".into()], take: vec!["sled".into()], ..Gift::default() };
+        assert_eq!(describe(&g), "+50 shells, \u{2212}1 sardine, +2 aurora jellies, gives Bow tie, takes Little sled");
+        let mut f = GiftForm::new();
+        assert!(f.gift().is_empty());
+        f.things[0].1 = Thing::Give;
+        assert_eq!(f.gift().give, ["aurora_scarf"]);
+    }
+}

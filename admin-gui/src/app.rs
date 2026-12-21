@@ -41,6 +41,8 @@ pub enum Screen {
     /// Friends who may need help.
     Inbox,
     Usage,
+    /// Everyone's buddy and igloo, with gifts.
+    Buddies,
     Health,
     Builder,
 }
@@ -125,6 +127,8 @@ pub struct App {
     /// The link to the Discord bot (Health page; status for /server).
     pub discord: crate::discord_card::DiscordUi,
     pub signin: crate::signin_card::SignInUi,
+    /// The Buddies page.
+    pub buddies_ui: crate::buddies_page::BuddiesUi,
     /// The people on the Usage page, read again with `usage`.
     pub accounts: crate::accounts_card::AccountsUi,
     /// Health's "what's new" box (for the packs about to change).
@@ -178,6 +182,7 @@ impl App {
             usage_names: Default::default(),
             signin: Default::default(),
             accounts: Default::default(),
+            buddies_ui: Default::default(),
             buddy_pick: None,
             usage_focus: None,
             self_update: Default::default(),
@@ -447,6 +452,7 @@ impl eframe::App for App {
             Screen::McServer => mcserver_page::draw(self, ui),
             Screen::Inbox => inbox_page::draw(self, ui),
             Screen::Usage => usage_page::draw(self, ui),
+            Screen::Buddies => crate::buddies_page::draw(self, ui),
             Screen::Health => crate::health_page::draw(self, ui),
             Screen::Builder => builder::draw(self, ui),
         }
@@ -513,6 +519,7 @@ pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
                 (Screen::McServer, "Server", false),
                 (Screen::Inbox, "Inbox", waiting),
                 (Screen::Usage, "Usage", false),
+                (Screen::Buddies, "Buddies", false),
                 // Publishing lives on Health now: its dot also means "waiting to publish".
                 (Screen::Health, "Health", health_dot || pending > 0),
             ]
@@ -615,6 +622,9 @@ impl App {
             builder::leave(self);
         }
         self.screen = screen;
+        if screen == Screen::Buddies {
+            self.buddies_ui.refresh();
+        }
         if screen == Screen::Minecraft {
             self.prism.look_again();
         }
