@@ -222,3 +222,32 @@ fn reads_only_the_servers_own_words() {
         assert_eq!(line(chat), None, "{chat}");
     }
 }
+
+#[test]
+fn removing_a_friend_the_owner_added_by_hand_sticks() {
+    let s = Server::new("handremove");
+    s.whitelist(&["Steve", "Alex"]);
+    s.want(&[friend("a", "Steve"), friend("b", "Alex")]);
+    s.pass(&[]);
+    // One by command, one by editing the file while the server was off.
+    s.whitelist(&["Alex"]);
+    s.pass(&[removed("Steve")]);
+    s.whitelist(&[]);
+    s.pass(&[]);
+    s.pass(&[]);
+    assert!(s.names().is_empty());
+}
+
+#[test]
+fn a_failed_removal_is_still_ours_to_remove() {
+    let s = Server::new("failedremove");
+    s.want(&[friend("a", "Steve")]);
+    s.pass(&[]);
+    let blocker = s.0.join(format!("{WHITELIST}.banada-tmp"));
+    fs::create_dir(&blocker).unwrap();
+    assert!(keep_out(&s.0, "Steve").is_err());
+    fs::remove_dir(&blocker).unwrap();
+    s.want(&[]);
+    s.pass(&[]);
+    assert!(s.names().is_empty());
+}

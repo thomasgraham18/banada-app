@@ -171,7 +171,8 @@ fn minecraft_switch(ui: &mut egui::Ui, settings: &McSettings, problem: Option<&s
     let words = match &folder {
         Some(folder) => format!(
             "{folder}. Friends with your chosen role, or whom you approve, are added once they save their Minecraft \
-             name. Names you added by hand are never removed. Turning this off leaves everyone on the whitelist."
+             name. Names you added by hand are never removed. Turning this off leaves everyone on the whitelist. Keep Whitelist on in the \
+             server's settings, or anyone can join."
         ),
         None => "Choose the folder your Minecraft server runs from first.".to_owned(),
     };
@@ -366,7 +367,6 @@ pub fn apply(app: &mut App, action: Action) -> bool {
 
 /// The switch or the folder.
 fn change_minecraft(app: &mut App, root: &std::path::Path, action: &Action) -> bool {
-    let before = McSettings::load(root);
     let mut settings = app.accounts.minecraft.clone();
     match action {
         Action::Minecraft(on) => settings.on = *on,
@@ -376,14 +376,7 @@ fn change_minecraft(app: &mut App, root: &std::path::Path, action: &Action) -> b
         }
         _ => return false,
     }
-    // Stop asking in a folder we leave.
-    if let Some(old) = before.server.filter(|old| !settings.on || Some(old) != settings.server.as_ref()) {
-        if let Err(e) = mc_friends::withdraw(&old) {
-            app.status = Some((format!("That didn't work: {e}"), true));
-            return false;
-        }
-    }
-    if let Err(e) = settings.save(root) {
+    if let Err(e) = mc_friends::change_settings(root, &settings) {
         app.status = Some((format!("That didn't work: {e}"), true));
     }
     true

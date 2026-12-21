@@ -59,11 +59,15 @@ pub struct Record {
     /// Taken off by the owner: not added again until the owner says so.
     #[serde(default)]
     pub kept_out: Vec<Friend>,
+    /// Wanted, but on the list by the owner's hand. Never removed by us; if
+    /// the owner removes one, they stay out.
+    #[serde(default)]
+    pub hand: Vec<Friend>,
 }
 
 impl Default for Record {
     fn default() -> Self {
-        Record { schema: SCHEMA, ours: Vec::new(), kept_out: Vec::new() }
+        Record { schema: SCHEMA, ours: Vec::new(), kept_out: Vec::new(), hand: Vec::new() }
     }
 }
 
@@ -145,6 +149,10 @@ fn plan(
                     let friend = record.ours.remove(i);
                     record.kept_out.push(friend);
                 }
+                while let Some(i) = record.hand.iter().position(|f| f.name.eq_ignore_ascii_case(name)) {
+                    let friend = record.hand.remove(i);
+                    record.kept_out.push(friend);
+                }
             }
             _ => {}
         }
@@ -161,6 +169,15 @@ fn plan(
         }
         there
     });
+    // The same for the owner's own entries of people who are wanted: else
+    // taking one off would only have us add it back.
+    record.hand.retain(|f| {
+        let there = list.iter().any(|e| listed(e, &f.uuid));
+        if !there && have_list && wants(f) {
+            gone.push(f.clone());
+        }
+        there && wants(f)
+    });
     record.kept_out.extend(gone);
     let Some(wanted) = wanted else { return changes };
     // 3. Ours, and no longer wanted.
@@ -172,6 +189,12 @@ fn plan(
         changes.removed.push(f.name.clone());
         false
     });
+    for friend in wanted {
+        let noted = record.ours.iter().chain(&record.hand).any(|f| same_uuid(&f.uuid, &friend.uuid));
+        if !noted && list.iter().any(|e| listed(e, &friend.uuid)) {
+            record.hand.push(friend.clone());
+        }
+    }
     // 4. Wanted, not there yet. With online mode off a name proves nothing.
     for friend in wanted.iter().filter(|_| online_mode) {
         let Some(uuid) = plain(&friend.uuid) else { continue };
@@ -231,7 +254,7 @@ fn write_json(server: &Path, file: &str, value: &impl Serialize) -> Result<(), S
 pub fn apply(server: &Path, events: &[HandEvent], online_mode: bool) -> Result<Changes, String> {
     let wanted = wanted(server)?;
     let mut record = record(server)?;
-    if wanted.is_none() && record.ours.is_empty() && record.kept_out.is_empty() {
+    if wanted.is_none() && record.ours.is_empty() && record.kept_out.is_empty() && record.hand.is_empty() {
         return Ok(Changes::default());
     }
     let before = read(server, WHITELIST)?;
@@ -266,6 +289,7 @@ pub fn apply(server: &Path, events: &[HandEvent], online_mode: bool) -> Result<C
 pub fn keep_out(server: &Path, name: &str) -> Result<bool, String> {
     let mut record = record(server)?;
     let Some(i) = record.ours.iter().position(|f| f.name.eq_ignore_ascii_case(name)) else { return Ok(false) };
+    let old = record.clone();
     let friend = record.ours.remove(i);
     let before = read(server, WHITELIST)?;
     let mut list: Vec<Value> = match &before {
@@ -274,10 +298,13 @@ pub fn keep_out(server: &Path, name: &str) -> Result<bool, String> {
     };
     list.retain(|e| !listed(e, &friend.uuid));
     record.kept_out.push(friend);
-    // The note first: if the list can't be written, the next pass can't
-    // mistake them for wanted.
     write_json(server, ADDED, &record)?;
-    write_json(server, WHITELIST, &list)?;
+    // Were the note kept while they are still listed, the next pass would
+    // take the entry for one the owner put back, and never remove it.
+    if let Err(e) = write_json(server, WHITELIST, &list) {
+        let _ = write_json(server, ADDED, &old);
+        return Err(e);
+    }
     Ok(true)
 }
 

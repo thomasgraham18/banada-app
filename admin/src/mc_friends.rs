@@ -52,18 +52,41 @@ fn wanted(all: &Accounts) -> Vec<Friend> {
         .collect()
 }
 
+/// Held while the switch or the list changes, so an export going on can't
+/// write the file again after it was taken away. Its own lock, not the
+/// accounts': a slow drive mustn't hold up sign-ins.
+fn lock(workspace: &Path) -> std::io::Result<File> {
+    let file = File::options().create(true).truncate(false).write(true).open(workspace.join("minecraft-friends.lock"))?;
+    file.lock()?;
+    Ok(file)
+}
+
+/// The owner flips the switch or picks another folder. The setting is saved
+/// first, then the folder that is left behind stops being asked for anything.
+pub fn change_settings(workspace: &Path, settings: &McSettings) -> std::io::Result<()> {
+    let _lock = lock(workspace)?;
+    let before = McSettings::load(workspace).server;
+    settings.save(workspace)?;
+    match before.filter(|old| !settings.on || Some(old) != settings.server.as_ref()) {
+        Some(old) => withdraw(&old),
+        None => Ok(()),
+    }
+}
+
 /// Bring the file in the server folder up to date. Nothing happens while the
 /// switch is off (`withdraw` takes the file away), before anyone has signed
 /// in, or when the accounts can't be read: a list is never emptied by trouble.
 pub fn export(workspace: &Path) -> Result<(), String> {
+    if !McSettings::load(workspace).on {
+        return Ok(());
+    }
+    let _lock = lock(workspace).map_err(|e| e.to_string())?;
+    // Read again, now that nobody can change it under us.
     let settings = McSettings::load(workspace);
     let Some(server) = settings.server.filter(|_| settings.on) else { return Ok(()) };
     if !server.join("server.properties").is_file() {
         return Err(format!("{} doesn't look like a Minecraft server folder.", server.display()));
     }
-    // Its own lock, not the accounts': a slow drive mustn't hold up sign-ins.
-    let lock = File::options().create(true).truncate(false).write(true).open(workspace.join("minecraft-friends.lock"));
-    let lock = lock.and_then(|f| f.lock().map(|()| f)).map_err(|e| e.to_string())?;
     let dir = usage::dir_for_site(&workspace.join("site"));
     if !dir.join("accounts.json").is_file() {
         return Ok(());
@@ -74,13 +97,12 @@ pub fn export(workspace: &Path) -> Result<(), String> {
     if fs::read(&file).ok().as_deref() != Some(&bytes[..]) {
         write_replacing(&file, &bytes).map_err(|e| e.to_string())?;
     }
-    drop(lock);
     Ok(())
 }
 
-/// The switch was turned off, or another folder chosen: stop asking for
-/// anything there. Whoever is on its whitelist stays on it.
-pub fn withdraw(server: &Path) -> std::io::Result<()> {
+/// Stop asking for anything in a server folder. Whoever is on its whitelist
+/// stays on it.
+fn withdraw(server: &Path) -> std::io::Result<()> {
     match fs::remove_file(server.join(WANTED)) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
@@ -154,8 +176,9 @@ mod tests {
         fs::write(dir.join("accounts.json"), "{").unwrap();
         assert!(export(&workspace).is_err());
         assert_eq!(fs::read(server.join(WANTED)).unwrap(), before);
-        withdraw(&server).unwrap();
-        withdraw(&server).unwrap();
+        let off = McSettings { on: false, server: Some(server.clone()) };
+        change_settings(&workspace, &off).unwrap();
+        change_settings(&workspace, &off).unwrap();
         assert_eq!(listed(), None);
         let _ = fs::remove_dir_all(&workspace);
     }

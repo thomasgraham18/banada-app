@@ -4,6 +4,7 @@
 //! never touched.
 
 use std::{
+    fs,
     path::Path,
     time::{Duration, Instant},
 };
@@ -12,6 +13,7 @@ use mccp_core::{
     mcfriends::{self, HandEvent},
     mcplayers::{self, Action},
     mcprocess::{ServerProcess, Source, State},
+    mcserver::Properties,
 };
 
 use super::McServerUi;
@@ -87,18 +89,16 @@ pub(super) fn before_start(page: &mut McServerUi, folder: &Path) {
 }
 
 /// Make the running server take up a changed list, and put out whoever left it.
-fn reload(page: &McServerUi, p: &ServerProcess, removed: &[String]) {
+fn reload(p: &ServerProcess, folder: &Path, removed: &[String]) {
     let _ = p.send("whitelist reload");
-    let whitelist_on = page
-        .info()
-        .and_then(|i| i.properties.as_ref())
-        .and_then(|p| p.get("white-list"))
-        .is_some_and(|v| v.eq_ignore_ascii_case("true"));
+    // Read now: `whitelist on` may have been typed since the folder was.
+    let whitelist_on = fs::read(folder.join("server.properties"))
+        .ok()
+        .is_some_and(|b| Properties::parse(&String::from_utf8_lossy(&b)).get("white-list").is_some_and(|v| v.trim().eq_ignore_ascii_case("true")));
+    // Whether or not they seem to be on: kicking somebody absent does nothing.
     for name in removed.iter().filter(|_| whitelist_on) {
-        if page.players.online.names.iter().any(|n| n.eq_ignore_ascii_case(name)) {
-            if let Some(command) = mcplayers::command(Action::Kick, name) {
-                let _ = p.send(&command);
-            }
+        if let Some(command) = mcplayers::command(Action::Kick, name) {
+            let _ = p.send(&command);
         }
     }
 }
@@ -132,7 +132,7 @@ pub(super) fn tick(page: &mut McServerUi, folder: &Path) {
     let changes = apply(page, folder);
     if !changes.added.is_empty() || !changes.removed.is_empty() {
         if let Some(p) = &page.process {
-            reload(page, p, &changes.removed);
+            reload(p, folder, &changes.removed);
         }
     }
 }
@@ -145,7 +145,7 @@ pub(super) fn remove(page: &mut McServerUi, folder: &Path, name: &str) -> bool {
         Ok(true) => {
             page.players.reread();
             if let Some(p) = &page.process {
-                reload(page, p, &[name.to_owned()]);
+                reload(p, folder, &[name.to_owned()]);
             }
             true
         }
