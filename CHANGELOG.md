@@ -7,6 +7,22 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- Banada Admin: **Sync from Prism** on the Minecraft page. Link a pack to your Prism instance once
+  (or make a new pack from one), and Banada shows how far Prism is ahead of your friends and your
+  server. **Review and sync** lists every changed mod and file, lets you choose where each mod goes
+  (friends, server, both, leave alone; it's remembered), then does it all in one go: the server
+  stops, gets its new mods and starts, and friends get the update once it runs. If the server won't
+  start, its old mods go back and friends get nothing. No more exporting a zip, though importing one
+  still works. Files unticked in Prism's export list (`.packignore`), worlds, logs and caches never
+  ship, and mods that are only on the server stay as they are.
+
+### Changed
+- **Push to client pack** also updates a linked pack's Prism instance, so the next sync doesn't undo
+  it. It refuses while Minecraft is open or when the file also changed in Prism, and keeps a copy of
+  the file it replaces.
+- **Pack sync** notices a mod that was built again without a new version number.
+
 ## [0.9.0] - 2026-12-20
 
 Released together with Banada Panel 0.2.0, which has the same Mod settings tab.

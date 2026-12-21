@@ -81,6 +81,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - `usage.rs`: the friends' usage log (with the visitor's IP/country from Cloudflare's headers, `server::Origin`; per-install `places` and `visits`). The site server logs each useful request to `<workspace>\usage\usage-YYYY-MM.jsonl` (beside `site\`, never served); `labels.json` there maps an install id to a friend's name; a refused pack list is logged as `Kind::Refused` (so waiting PCs show up); each monthly file stops at 50 MB; `clear` (the Usage page's "Clear log", with a confirm step) moves the log files into `usage\cleared-<date>-<time>\` and keeps names, approvals and reports; `summarize`, `report`; `UsageLog::wrap` wraps any `OnRequest`, so every server (admin GUI, CLI `serve`) logs the same way. CLI: `banada-admin usage --site <site>`.
 - `release.rs`: `keygen`, `release` (signed `latest.json`; `--app banada-panel` for the standalone server app's feed).
 - `mcsync.rs`: the server's mods against a Minecraft pack's (Pack sync).
+- `prism_sync.rs`: Sync from Prism, the three-way link Prism instance → pack (friends) + server mods. `Link` in `<workspace>/prism-links/<pack>.json`: instance, server folder, each mod's `Dest`, what the server got last (`synced`), `keep` (ships despite `.packignore`). Mods match by id, compare by SHA-256; "what friends have" is the published manifest. `look` (read-only) → `stage` (copies checked against the look) → `swap_server_mods` (`Swapped::undo`) → `server_done` → `commit_pack` → publish. A mod is only removed from the server if it got there from Prism. No configs go Prism → server. `push_config` is the only thing that writes to his instance (backup in `<workspace>/prism-backups/`).
 - The Minecraft server modules (`mcserver`, `mcprocess`, `modrinth`, `mcbackup`, `mcplayers`, `mcstats`, `motd`, `modconfig`) live in `mccp-core` and are re-exported here under the same names.
 - `minecraft.rs`: `preview_export`, `import_export` (Prism export zip → `mock/minecraft/<id>/INSTANCE/`, never-shipped files left out, this PC's Java/play-time keys dropped from `instance.cfg`, staged then swapped in).
 - CLI commands: publish, check, prune, serve, keygen, release, pubkey, import-prism.
@@ -89,7 +90,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - `app.rs`: state, shell, status bar.
 - `worker.rs`: jobs and events, tunnel check.
 - Left nav like the client: `mods_page.rs` (games → mod packs), `downloads_page.rs` (flat list of
-  download packs, in `mock/downloads/`), `minecraft_page.rs` (import a Prism export, edit name,
+  download packs, in `mock/downloads/`), `minecraft_page.rs` (link to Prism, import a Prism export, edit name,
   description and server), `server_page.rs` (no page of its own: cards drawn at the top of Health:
   what's still waiting with "Publish all changes", message to friends ("Save and send"), server
   and tunnel; also `publish_one` / `publish_list`, used by pages that publish as they save), `usage_page.rs` (friends, outcomes, reports),
@@ -98,7 +99,8 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - Opening a workspace runs `workspace::move_download_packs` (files packs from game folders into
   `mock/downloads/`; ids and published versions unchanged).
 - `mcserver_page.rs`: Server (`Screen::McServer`): the shared panel from `mccp-panel` with the admin's settings (`config.mc`, flattened, so still `mc_*` keys), log (admin.log) and Banada's own extra tab, Pack sync (`mcserver_page/sync.rs`, `config.mc_sync_pack`).
-- Publishing happens where things are edited: the builder's Publish, Minecraft's "Import and publish" and "Save and publish", a game rename. There is no Publish page.
+- `prism_page.rs`: Sync from Prism on the Minecraft page. A sync is a state machine moved along by `tick` each frame (staging, stopping, swapping, starting, publishing; on failure giving up, undoing). `McServerUi::hold` keeps the panel from starting, restarting or changing mods meanwhile.
+- Publishing happens where things are edited: Sync from Prism, the builder's Publish, Minecraft's "Import and publish" and "Save and publish", a game rename. There is no Publish page.
 - `config.rs`: `%APPDATA%\banada-admin\config.json`. `theme.rs`.
 - `self_update.rs`: the admin's update notice: site `app\latest.json` newer than the tool + an admin build of that version beside it / in `target\release` / `target\admin-gui\<v>\` (checked with `--version`) → "Restart to update". An installed copy (no repository above its exe) instead looks for `target\admin-gui\<v>\banada-admin-<v>-setup.exe` in the repository its `repo.txt` names, and runs it silently. The admin window is frameless like the client (`kit::window::title_bar`, `resize_edges` last).
 
@@ -179,7 +181,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - **The data folder comes only via `AppDirs`.**
 - **Admin problems:** errors only for what a client can't use or what's unsafe; everything else is a warning.
 - **Every user-facing error is plain English.**
-- **Minecraft: Banada writes only its own instances** (`Banada-<pack id>` in Prism's instances folder), through the normal installer. Never Prism's settings (`prismlauncher.cfg` is only read), accounts or other instances. Installs and removals need Prism closed: if it runs, the player is asked, then Banada closes it with a normal close request (`prism::close`, never forced) and continues; if it won't close, nothing changes. The player's own things (worlds and backups, screenshots, logs, crash reports, Distant Horizons and map/waypoint data, seen names, command history) are never shipped, so updates and removal never touch them. The server address reaches Prism's command line only if `is_server_address` accepts it.
+- **Minecraft: Banada writes only its own instances** (`Banada-<pack id>` in Prism's instances folder), through the normal installer (one exception, on the owner's PC only: "Push to client pack" in Banada Admin, `prism_sync::push_config`). Never Prism's settings (`prismlauncher.cfg` is only read), accounts or other instances. Installs and removals need Prism closed: if it runs, the player is asked, then Banada closes it with a normal close request (`prism::close`, never forced) and continues; if it won't close, nothing changes. The player's own things (worlds and backups, screenshots, logs, crash reports, Distant Horizons and map/waypoint data, seen names, command history) are never shipped, so updates and removal never touch them. The server address reaches Prism's command line only if `is_server_address` accepts it.
 - **Prism's installer** comes only from the official GitHub release, checked against the SHA-256 digest the release lists, and runs normally (per user, its own questions).
 
 ## 6. Owner and decisions
