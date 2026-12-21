@@ -374,6 +374,10 @@ fn buddy_card(ui: &mut egui::Ui, cx: &mut Cx) {
         if ui.checkbox(&mut dance, "Buddy dances to my music").changed() {
             cx.settings.update(|s| s.skip_buddy_dance = !dance);
         }
+        let mut unhinged = !cx.settings.get().skip_unhinged;
+        if ui.checkbox(&mut unhinged, format!("Unhinged: {name} sometimes says rude, crude, out-of-line stuff")).changed() {
+            cx.settings.update(|s| s.skip_unhinged = !unhinged);
+        }
     });
 }
 

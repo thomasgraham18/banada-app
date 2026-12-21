@@ -7,6 +7,10 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- **Your buddy is a little unhinged.** Once in a while, out of nowhere, it says something rude, crude or way out of
+  line instead of its usual small talk (at most twice a day). Don't like it? Settings has a switch.
+
 ## [0.19.1] - 2026-12-21
 
 ### Added
