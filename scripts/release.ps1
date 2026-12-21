@@ -123,10 +123,7 @@ $installer = Join-Path $out "banada-$Version-setup.exe"
 $stage = Join-Path $out "portable"
 New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item $exe $stage
-$marker = "This copy of Banada is portable: it keeps its data in the 'data' folder next to banada.exe.`r`n" +
-          "It doesn't update itself; when a new version is out, Banada saves the new zip to your Downloads folder.`r`n" +
-          "Delete this file only if you want Banada to keep its data in %LOCALAPPDATA%\BanadaMods instead.`r`n"
-[System.IO.File]::WriteAllText((Join-Path $stage "portable.txt"), $marker, (New-Object System.Text.UTF8Encoding $false))
+Copy-Item (Join-Path $root "installer\portable.txt") $stage
 $portable = Join-Path $out "banada-$Version-portable.zip"
 Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $portable -Force
 Remove-Item -Recurse -Force $stage

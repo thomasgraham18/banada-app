@@ -1,0 +1,135 @@
+# Builds the Banada app friends run, from this public source, on GitHub's own
+# machines: banada.exe, its installer and the portable zip. The files are kept
+# on the workflow run's page. Nothing is published to friends from here:
+# scripts/release.ps1 does that, with keys that never leave the owner's PC.
+#
+# Code signing (SignPath Foundation) is switched off until the project has an
+# account there. To switch it on, set in the repository's settings:
+#   variables: SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG, SIGNPATH_POLICY_SLUG
+#   secret:    SIGNPATH_API_TOKEN
+# Only version tags (v1.2.3) are ever signed. banada.exe is signed first, so the
+# installer and the zip contain the signed one; then the installer is signed.
+# SignPath asks the owner to approve each of the two.
+name: Build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read # SignPath reads the job's details to check where a file came from
+
+jobs:
+  windows:
+    name: Windows app and installer
+    runs-on: windows-2025 # SignPath only accepts GitHub-hosted runners
+    timeout-minutes: 180
+    env:
+      SIGN: ${{ startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORGANIZATION_ID != '' }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      # Actions are pinned to exact commits, so a moved tag can't change the build.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the version
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          if (-not $version) { throw "no version in Cargo.toml" }
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "tag $env:GITHUB_REF_NAME does not match Cargo.toml ($version)"
+          }
+          "VERSION=$version" >> $env:GITHUB_ENV
+
+      - name: Build banada.exe
+        run: |
+          rustc --version
+          cargo build --release --locked -p client
+          if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
+          New-Item -ItemType Directory -Force work\exe, work\setup, out | Out-Null
+          Copy-Item target\release\banada.exe work\exe\
+
+      - name: Upload the exe for signing
+        if: env.SIGN == 'true'
+        id: unsigned-exe
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-exe
+          path: work/exe/banada.exe
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Sign the exe
+        if: env.SIGN == 'true'
+        uses: SignPath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: exe
+          github-artifact-id: ${{ steps.unsigned-exe.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: work/exe
+
+      - name: Build the installer and the portable zip
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+          $exe = Resolve-Path work\exe\banada.exe
+          & $iscc "/DAppVersion=$env:VERSION" "/DSourceExe=$exe" "/O$PWD\work\setup" /Q installer\banada.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+          Compress-Archive -Path $exe, installer\portable.txt -DestinationPath "out\banada-$env:VERSION-portable.zip"
+
+      - name: Upload the installer for signing
+        if: env.SIGN == 'true'
+        id: unsigned-setup
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-setup
+          path: work/setup/*.exe
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Sign the installer
+        if: env.SIGN == 'true'
+        uses: SignPath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.unsigned-setup.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: work/setup
+
+      - name: Check and list the files
+        run: |
+          Move-Item work\setup\*.exe out\
+          foreach ($file in @(Get-Item work\exe\banada.exe) + @(Get-Item out\*.exe)) {
+            $info = $file.VersionInfo
+            $name = "$($info.ProductName)".Trim()
+            $product = "$($info.ProductVersion)".Trim()
+            if ($name -ne "Banada" -or $product -ne $env:VERSION) {
+              throw "$($file.Name) says '$name' '$product', expected 'Banada' '$env:VERSION'"
+            }
+            $signature = (Get-AuthenticodeSignature $file).Status
+            if ($env:SIGN -eq "true" -and $signature -ne "Valid") { throw "$($file.Name): signature is $signature" }
+            "$($file.Name): signature $signature"
+          }
+          Get-ChildItem out | ForEach-Object {
+            "- ``$($_.Name)`` ($([math]::Round($_.Length / 1MB, 1)) MB) SHA-256 ``$((Get-FileHash $_).Hash.ToLower())``"
+          } | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: banada-${{ env.VERSION }}${{ env.SIGN == 'true' && '-signed' || '' }}
+          path: out/*
+          if-no-files-found: error

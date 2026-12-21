@@ -7,6 +7,10 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- GitHub builds the Windows app, its installer and the portable zip from the public source on every
+  push (`.github/workflows/build.yml`), ready for free code signing once SignPath accepts the project.
+
 ### Fixed
 - `install-server.ps1` no longer says the server didn't start when access control is on.
 
