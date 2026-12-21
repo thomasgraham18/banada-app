@@ -7,6 +7,11 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- **Help history.** The Activity page lists the times you asked for help ("Help from Thomas"): when, who helped,
+  how long it took and any note about it. You only ever see your own, and no password is kept. Banada Admin's
+  Inbox has "Past help" with everyone's, where you can write a note on each. Needs the new site server.
+
 ## [0.20.3] - 2026-12-21
 
 ### Added
