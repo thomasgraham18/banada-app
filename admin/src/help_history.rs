@@ -135,6 +135,11 @@ pub fn set_note(dir: &Path, install_id: &str, session: &str, note: &str) -> std:
 
 #[cfg(test)]
 mod tests {
+    fn holder() -> crate::accounts::Heard {
+        let role = crate::accounts::ChosenRole { id: "900".into(), name: "the boys".into() };
+        crate::accounts::Heard { member: true, role: Some(role), has_role: Some(true) }
+    }
+
     use super::*;
     use banada_core::remote_help::new_session;
 
@@ -175,7 +180,7 @@ mod tests {
         let dir = tmp("handed");
         let sign_in = |who: &str| {
             let profile = crate::accounts::Profile { id: who.into(), username: "u".into(), ..Default::default() };
-            crate::accounts::sign_in(&dir, A, &profile, Some(true), None, 10).unwrap();
+            crate::accounts::sign_in(&dir, A, &profile, Some(&holder()), None, 10).unwrap();
         };
         sign_in("1000001");
         done(&dir, A, 100, 200);

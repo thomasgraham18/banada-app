@@ -829,6 +829,11 @@ fn shown<'a>(state: &'a State, people: &'a People) -> impl Iterator<Item = (&'a 
 
 #[cfg(test)]
 mod tests {
+    fn holder() -> crate::accounts::Heard {
+        let role = crate::accounts::ChosenRole { id: "900".into(), name: "the boys".into() };
+        crate::accounts::Heard { member: true, role: Some(role), has_role: Some(true) }
+    }
+
     use super::*;
     use crate::{
         access::Access,
@@ -1204,7 +1209,7 @@ mod tests {
         lineup.post(JO, JO, true, &post(Buddy { aura: Some(first), ..hatched }, None), &people, NOW).unwrap();
         lineup.post(SAM, SAM, true, &post(plain(SAM), None), &people, NOW + 50).unwrap();
         let sam = Profile { id: "1000001".into(), username: "sammy".into(), ..Profile::default() };
-        accounts::sign_in(&dir, SAM, &sam, Some(true), None, NOW + 100).unwrap();
+        accounts::sign_in(&dir, SAM, &sam, Some(&holder()), None, NOW + 100).unwrap();
         lineup.move_in(SAM, &sam.id, NOW + 100).unwrap();
         let people = People::load(&dir, Access::read(&dir).unwrap());
         let met = |answer: &str| parse_me(answer.as_bytes()).unwrap().keep.unwrap().met;
@@ -1218,7 +1223,7 @@ mod tests {
         let friends = parse_lineup(answer.as_bytes()).unwrap();
         assert_eq!(friends.iter().find(|f| f.key == public_key(&sam.id)).unwrap().card.buddy.aura, Some(second.aura));
         // The older buddy stays, as it is.
-        accounts::sign_in(&dir, JO, &sam, Some(true), None, NOW + 200).unwrap();
+        accounts::sign_in(&dir, JO, &sam, Some(&holder()), None, NOW + 200).unwrap();
         assert!(lineup.move_in(JO, &sam.id, NOW + 200).unwrap());
         assert_eq!(lineup.keep_of(&sam.id).unwrap().met, Some(Outcome { own: Some(hatched), aura: first }));
         let _ = fs::remove_dir_all(&dir);
@@ -1235,7 +1240,7 @@ mod tests {
         lineup.post(SAM, SAM, true, &grown("Pixel", 900, 4, 30, &[]), &people, NOW + 50).unwrap();
         let sam = Profile { id: "1000001".into(), username: "sammy".into(), ..Profile::default() };
         for (pc, older) in [(SAM, false), (JO, true)] {
-            accounts::sign_in(&dir, pc, &sam, Some(true), None, NOW + 100).unwrap();
+            accounts::sign_in(&dir, pc, &sam, Some(&holder()), None, NOW + 100).unwrap();
             assert_eq!(lineup.move_in(pc, &sam.id, NOW + 100).unwrap(), older);
         }
         accounts::use_buddy_of(&dir, &sam.id, JO).unwrap();
@@ -1272,7 +1277,7 @@ mod tests {
         let (dir, _) = setup(name);
         for (pc, id) in [(SAM, "1000001"), (JO, "1000002")] {
             let profile = Profile { id: id.into(), username: format!("u{id}"), ..Profile::default() };
-            accounts::sign_in(&dir, pc, &profile, Some(true), None, NOW).unwrap();
+            accounts::sign_in(&dir, pc, &profile, Some(&holder()), None, NOW).unwrap();
         }
         let people = People::load(&dir, Access::read(&dir).unwrap());
         let lineup = Lineup::open(&dir);
@@ -1374,7 +1379,7 @@ mod tests {
         let (ann, ben, cy) = ("1000001", "1000002", "1000003");
         for (pc, id) in [(SAM, ann), (JO, ben), (CY, cy)] {
             let profile = Profile { id: id.into(), username: format!("u{id}"), ..Profile::default() };
-            accounts::sign_in(&dir, pc, &profile, Some(true), None, NOW).unwrap();
+            accounts::sign_in(&dir, pc, &profile, Some(&holder()), None, NOW).unwrap();
         }
         let people = People::load(&dir, Access::read(&dir).unwrap());
         let taken = |answer: &str| banada_core::buddy::parse_taken(answer.as_bytes());

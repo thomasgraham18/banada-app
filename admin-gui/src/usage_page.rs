@@ -810,6 +810,11 @@ fn visit_line(v: &usage::Visit, now: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    fn holder() -> banada_admin::accounts::Heard {
+        let role = banada_admin::accounts::ChosenRole { id: "900".into(), name: "the boys".into() };
+        banada_admin::accounts::Heard { member: true, role: Some(role), has_role: Some(true) }
+    }
+
     use super::*;
     use banada_admin::usage::Place;
 
@@ -912,7 +917,7 @@ mod tests {
         let (desk, laptop) = ("a".repeat(32), "b".repeat(32));
         let sam = accounts::Profile { id: "1000001".into(), username: "sam".into(), ..Default::default() };
         for pc in [&desk, &laptop] {
-            accounts::sign_in(&dir, pc, &sam, Some(true), None, usage::now_secs()).unwrap();
+            accounts::sign_in(&dir, pc, &sam, Some(&holder()), None, usage::now_secs()).unwrap();
         }
         assert!(apply_access(&dir, None, Some(&(desk.clone(), false))).unwrap());
         assert!(accounts::Accounts::read(&dir).unwrap().accounts["1000001"].denied);

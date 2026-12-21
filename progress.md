@@ -17,7 +17,7 @@ Last updated: 2026-12-21. Read `agent.md` first for conventions and rules.
   Market). Not built: a
   friends' board for Polar Pulse (a run is kept as its key presses, so a server could replay it).
 - Released in 0.19.0 but hidden: **Sign in with Discord** (accounts for what friends share). Banada shows nothing of it until the owner adds the redirect and saves the client secret (Admin,
-  Health page). To let server members in by themselves, Banada Bot needs its `member` route live. The release
+  Health page). To let a Discord role in by itself, Banada Bot needs its `member` (with `roles`) and `roles` routes live, and the role is picked on the Health page. The release
   after sign-in is set up: turn the grace off (`TODO` in `admin/src/accounts.rs`). Invite codes: later.
   Signing in with the real Discord was never tried here (it needs the secret); all tests use a stand-in.
 - 0.18.0 (2026-12-21): the WinUtil page.

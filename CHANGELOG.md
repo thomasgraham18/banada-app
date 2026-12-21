@@ -40,7 +40,11 @@ MINOR for features or breaking changes and PATCH for fixes).
   Thomas if he asks. Once you have signed in on a PC, your friends list, help requests and sent files there need you
   to stay signed in. Packs and updates work as before. Needs the new site server.
 - One Discord account at a time on a PC: sign out before somebody else signs in there.
-- If you got in by being in the Discord server, that lasts as long as you're in it.
+- **Being in the Discord server no longer lets you in by itself.** People with the role Thomas chose there get in
+  without asking, for as long as they have it; everyone else waits until Thomas approves them. Whoever was already
+  let in as a server member stays in until a role is chosen. Needs the new site server and an updated Banada Bot.
+- Banada Admin: pick that role on the Health page. **People** says how each person is approved, with "Keep approved"
+  for those you didn't approve yourself.
 - The site copes better with slow or dropped connections.
 - Banada Admin: "Remove approval" for a person, approving a PC by its short code, and the Discord name of whoever
   is asking for help.

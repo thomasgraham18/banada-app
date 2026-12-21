@@ -24,8 +24,8 @@
 //! * once a PC belongs to an account, only its session counts for what
 //!   friends share: the install id alone can do no more than take away what
 //!   that PC itself shares (`clear_shares`);
-//! * a member's approval is checked with the bot about daily (`recheck`), in
-//!   the background;
+//! * an approval the owner didn't give himself (his chosen Discord role) is
+//!   checked with the bot about daily (`recheck`), in the background;
 //! * nobody can hold the server up: sockets time out when they stall
 //!   (`STALL`), one address gets only part of the request threads, and the
 //!   thread that hands requests out never waits for a client;
@@ -72,7 +72,7 @@ use tiny_http::Method;
 
 use crate::{
     access,
-    accounts::{self, People, Refusal},
+    accounts::{self, Heard, People, Refusal},
     block,
     buddies::Lineup,
     error::{AdminError, Result},
@@ -107,8 +107,10 @@ const DRAIN_BYTES: usize = 8 * 1024 * 1024;
 const DRAIN_FOR: Duration = Duration::from_secs(5);
 const DRAINING_AT_ONCE: usize = 32;
 
-/// How often one member due for it is looked up (`recheck`).
+/// How often one account due for it is looked up (`recheck`).
 const RECHECK_EVERY: Duration = Duration::from_secs(60);
+/// The same while catching up with a newly chosen role.
+const CATCH_UP_EVERY: Duration = Duration::from_secs(3);
 /// When the bot couldn't say, about that one again after this long.
 const RECHECK_RETRY: Duration = Duration::from_secs(60 * 60);
 
@@ -135,7 +137,7 @@ pub struct ServerOptions {
     pub per_address: usize,
     /// Read and write timeout of every connection.
     pub stall: Duration,
-    /// The pause between two membership checks (tests shorten it).
+    /// The pause between two approval checks (tests shorten it).
     pub recheck_every: Duration,
     /// Where `POST /event` and `POST /report` are stored (the usage folder,
     /// `usage::dir_for_site`). `None`: posts are refused like any other.
@@ -208,7 +210,7 @@ const VISITS_PER_IP_PER_HOUR: u32 = 60;
 const AUTH_PER_HOUR: u32 = 200;
 const AUTH_PER_IP_PER_HOUR: u32 = 30;
 /// Someone who waits to be let in is looked up in the owner's Discord server
-/// again at most this often.
+/// (for the chosen role) again at most this often.
 const ASK_BOT_EVERY: Duration = Duration::from_secs(60);
 
 /// One answered request, for a log line or a counter.
@@ -631,29 +633,39 @@ fn read_body(request: &mut tiny_http::Request, len: usize, within: Duration) -> 
     Some(body)
 }
 
-/// Approval by membership wears off: about daily, ask the bot about each
-/// account that has it, one at a time and never on a request's thread. Only a
-/// definite "not a member" changes anything.
+/// Automatic approval wears off: about daily, and soon after another role is
+/// chosen, ask the bot about each account that has it, one at a time and never
+/// on a request's thread. Only a definite answer changes anything.
 fn recheck(shared: &Shared, every: Duration) {
     let Some(dir) = &shared.inbox else { return };
-    let mut unsure: HashMap<String, Instant> = HashMap::new();
+    // By account and the role asked about, so another role is asked at once.
+    let mut unsure: HashMap<(String, Option<String>), Instant> = HashMap::new();
+    let mut pause = every;
     loop {
         let paused = Instant::now();
-        while paused.elapsed() < every {
+        while paused.elapsed() < pause {
             if shared.stopping.load(Ordering::SeqCst) {
                 return;
             }
-            thread::sleep(Duration::from_millis(100).min(every));
+            thread::sleep(Duration::from_millis(100).min(pause));
         }
-        if !crate::discord::load(dir.parent().unwrap_or(dir)).is_set_up() {
+        pause = every;
+        let workspace = dir.parent().unwrap_or(dir);
+        if !crate::discord::load(workspace).is_set_up() {
             continue;
         }
         unsure.retain(|_, at| at.elapsed() < RECHECK_RETRY);
-        let due = accounts::due_for_check(dir, now_secs());
-        let Some(account) = due.into_iter().find(|id| !unsure.contains_key(id)) else { continue };
-        let done = ask_bot(dir, &account).map(|member| accounts::membership(dir, &account, member, now_secs()));
-        if !matches!(done, Some(Ok(()))) {
-            unsure.insert(account, Instant::now());
+        let role = accounts::SignInSettings::load(workspace).role.map(|r| r.id);
+        let due = accounts::due_for_check(dir, now_secs(), role.as_deref());
+        let Some((account, changed)) = due.into_iter().find(|(id, _)| !unsure.contains_key(&(id.clone(), role.clone()))) else {
+            continue;
+        };
+        if changed {
+            pause = every.min(CATCH_UP_EVERY);
+        }
+        let done = ask_bot(dir, &account).is_some_and(|heard| accounts::heard(dir, &account, &heard, now_secs()).is_ok() && heard.is_definite());
+        if !done {
+            unsure.insert((account, role), Instant::now());
         }
     }
 }
@@ -1099,10 +1111,37 @@ fn bearer(request: &tiny_http::Request) -> Option<String> {
     Some(if banada_core::account::is_code(token) { token.to_owned() } else { String::new() })
 }
 
-/// Is this Discord user in the owner's server? `None`: the bot can't say.
-fn ask_bot(dir: &Path, account: &str) -> Option<bool> {
-    let link = crate::discord::load(dir.parent().unwrap_or(dir));
-    link.is_set_up().then(|| link.is_member(account).ok()).flatten()
+/// What the bot says about this Discord user and the chosen role. `None`: the
+/// bot can't say anything.
+fn ask_bot(dir: &Path, account: &str) -> Option<Heard> {
+    let workspace = dir.parent().unwrap_or(dir);
+    let link = crate::discord::load(workspace);
+    if !link.is_set_up() {
+        return None;
+    }
+    let answer = link.member(account).ok()?;
+    let role = accounts::SignInSettings::load(workspace).role;
+    let has_role = match (&role, &answer.roles) {
+        (Some(role), Some(theirs)) if answer.member => {
+            if theirs.contains(&role.id) {
+                Some(true)
+            } else {
+                // A role that is gone from the server would be missing for
+                // everyone: that is "can't tell", not "no".
+                link.roles().ok().filter(|all| all.iter().any(|r| r.id == role.id)).map(|_| false)
+            }
+        }
+        _ => None,
+    };
+    Some(Heard { member: answer.member, role, has_role })
+}
+
+/// An approved account's PC brings its own buddy into the account; the older
+/// of the two stays.
+fn move_buddy_in(dir: &Path, lineup: &Lineup, install_id: &str, account: &str) {
+    if lineup.move_in(install_id, account, now_secs()).unwrap_or(false) {
+        let _ = accounts::use_buddy_of(dir, account, install_id);
+    }
 }
 
 /// May this request use what friends share? `Err` is the answer to give.
@@ -1125,10 +1164,14 @@ fn friend(shared: &Shared, request: &tiny_http::Request) -> std::result::Result<
             }
             due
         };
-        // Not if the owner removed their approval: `membership` sees to that.
-        if due && ask_bot(dir, account) == Some(true) && accounts::membership(dir, account, true, now_secs()).is_ok() {
+        // Not if the owner removed their approval: `heard` sees to that.
+        if due && ask_bot(dir, account).is_some_and(|heard| accounts::heard(dir, account, &heard, now_secs()).is_ok()) {
             answer = ask();
         }
+    }
+    // Let in since they signed in: the buddy of this PC moves in now.
+    if let (Ok(accounts::Friend { install_id, account: Some(account) }), Some(lineup)) = (&answer, &shared.lineup) {
+        move_buddy_in(dir, lineup, install_id, account);
     }
     answer.map_err(|refusal| match refusal {
         Refusal::SignIn => (401, "sign in first\n"),
@@ -1294,15 +1337,17 @@ fn answer_auth(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Err(LoginError::Discord(_)) => return reply(request, 502, "discord doesn't answer\n"),
     };
     let holding = bearer(&request);
-    let token = match accounts::sign_in(dir, &client.id, &profile, ask_bot(dir, &profile.id), holding.as_deref(), now) {
+    let heard = ask_bot(dir, &profile.id);
+    let token = match accounts::sign_in(dir, &client.id, &profile, heard.as_ref(), holding.as_deref(), now) {
         Ok(token) => token,
         Err(accounts::NoEntry::Blocked) => return reply(request, 403, "not allowed\n"),
         Err(accounts::NoEntry::OtherAccount) => return reply(request, 409, "somebody else is signed in on this PC\n"),
         Err(accounts::NoEntry::File(_)) => return reply(request, 503, "try again later\n"),
     };
-    // The PC's own buddy moves in with the account's; the older one stays.
-    if lineup.move_in(&client.id, &profile.id, now).unwrap_or(false) {
-        let _ = accounts::use_buddy_of(dir, &profile.id, &client.id);
+    // The PC's own buddy moves in with the account's, once that is approved
+    // (if that comes later, `friend` does it).
+    if accounts::Accounts::read(dir).ok().and_then(|all| all.accounts.get(&profile.id).map(|a| a.approved)) == Some(true) {
+        move_buddy_in(dir, lineup, &client.id, &profile.id);
     }
     let me = accounts::Accounts::read(dir).ok().and_then(|all| all.me(&profile.id, lineup.keep_of(&profile.id)));
     let Some(me) = me else { return reply(request, 503, "try again later\n") };

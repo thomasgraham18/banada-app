@@ -536,8 +536,8 @@ fn help_history_is_each_friends_own() {
     // One friend with two PCs, signed in on both.
     let sam = Profile { id: "1000001".into(), username: "sam".into(), ..Profile::default() };
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
-    let token = accounts::sign_in(&usage, &desk, &sam, Some(true), None, now).unwrap();
-    let on_laptop = accounts::sign_in(&usage, &laptop, &sam, Some(true), None, now).unwrap();
+    let token = accounts::sign_in(&usage, &desk, &sam, Some(&holder()), None, now).unwrap();
+    let on_laptop = accounts::sign_in(&usage, &laptop, &sam, Some(&holder()), None, now).unwrap();
     let mut opts = ServerOptions::with_inbox(dir.site());
     opts.addr = "127.0.0.1:0".parse().unwrap();
     let server = start_server(opts, quiet()).unwrap();
@@ -1170,9 +1170,23 @@ fn friends_can_send_files() {
     assert!(matches!(sender(&friend).send(&file, &Start { upload: new_id(), ..start }), Err(SendError::Offline(_))));
 }
 
-/// A Discord and a bot of our own: the code "sam" is Sam, "jo" is Jo, and
-/// `members` are in the owner's server.
-fn fake_discord(members: Arc<Mutex<Vec<String>>>) -> String {
+/// What the bot of our own knows.
+#[derive(Default)]
+struct FakeBot {
+    /// Who is in the owner's server.
+    members: Vec<String>,
+    /// Who has the role "900".
+    boys: Vec<String>,
+    /// The role "900" was deleted.
+    deleted: bool,
+    /// A bot from before roles.
+    old: bool,
+    /// Member lookups answered.
+    asked: usize,
+}
+
+/// A Discord and a bot of our own: the code "sam" is Sam and "jo" is Jo.
+fn fake_discord(bot: Arc<Mutex<FakeBot>>) -> String {
     let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
     let base = format!("http://{}", server.server_addr().to_ip().unwrap());
     std::thread::spawn(move || {
@@ -1195,7 +1209,21 @@ fn fake_discord(members: Arc<Mutex<Vec<String>>>) -> String {
                 "/users/@me" if auth == "Bearer discord-jo" => (200, r#"{"id":"1000002","username":"jo","global_name":null}"#.to_owned()),
                 url if auth == "Bearer bot-token" && url.starts_with("/api/banada/member/") => {
                     let id = url.rsplit('/').next().unwrap();
-                    (200, format!(r#"{{"member":{}}}"#, members.lock().unwrap().iter().any(|m| m == id)))
+                    let mut bot = bot.lock().unwrap();
+                    bot.asked += 1;
+                    let member = bot.members.iter().any(|m| m == id);
+                    let roles = match bot.boys.iter().any(|m| m == id) && !bot.deleted {
+                        true => r#","roles":["5","900"]"#,
+                        false => r#","roles":["5"]"#,
+                    };
+                    (200, format!(r#"{{"member":{member}{}}}"#, if member && !bot.old { roles } else { "" }))
+                }
+                "/api/banada/roles" if auth == "Bearer bot-token" && !bot.lock().unwrap().old => {
+                    let boys = match bot.lock().unwrap().deleted {
+                        true => "",
+                        false => r##"{"id":"900","name":"the boys","color":"#000000","selfAssign":false},"##,
+                    };
+                    (200, format!(r##"[{boys}{{"id":"901","name":"visitor","color":"#000000","selfAssign":true}}]"##))
                 }
                 _ => (404, "{}".to_owned()),
             };
@@ -1228,8 +1256,9 @@ fn signing_in_with_discord() {
     access.set_approved(&desk, true).unwrap();
     access.save(&folder).unwrap();
     usage::set_label(&folder, &desk, "Sam").unwrap();
-    let members = Arc::new(Mutex::new(vec!["1000001".to_owned()]));
-    let fake = fake_discord(members.clone());
+    let sam_only = || vec!["1000001".to_owned()];
+    let bot = Arc::new(Mutex::new(FakeBot { members: sam_only(), boys: sam_only(), ..FakeBot::default() }));
+    let fake = fake_discord(bot.clone());
     let link: BotLink = serde_json::from_value(serde_json::json!({ "url": fake, "token": "bot-token" })).unwrap();
     banada_admin::discord::save(&workspace, &link).unwrap();
 
@@ -1262,13 +1291,13 @@ fn signing_in_with_discord() {
     // Not set up yet: said so, and nothing else changes, not even when
     // signing in is said to be needed.
     for required in [false, true] {
-        SignInSettings { client_secret: "  ".into(), required }.save(&workspace).unwrap();
+        SignInSettings { client_secret: "  ".into(), required, role: boys() }.save(&workspace).unwrap();
         assert!(!site(&jos, None).sign_in_ready().unwrap());
         assert_eq!(sign_in(&desk, "sam", "v").0, 501);
         assert_eq!(buddies(&desk, "Pixel", None).0, 200);
         assert_eq!(buddies(&jos, "Bolt", None).0, 403);
     }
-    SignInSettings { client_secret: "hush-hush".into(), required: false }.save(&workspace).unwrap();
+    SignInSettings { client_secret: "hush-hush".into(), required: false, role: boys() }.save(&workspace).unwrap();
     // Now it is, for everyone, let in or not. The secret stays here.
     let answer = request(addr, "GET", "/auth/discord", &format!("X-Banada-Id: {jos}\r\n"));
     assert_eq!((answer.status, answer.body.as_slice()), (200, &br#"{"signin":true}"#[..]));
@@ -1296,7 +1325,9 @@ fn signing_in_with_discord() {
     let jo = sign_in(&jos, "jo", "v").1.unwrap();
     assert!(!jo.me.approved);
     assert_eq!(buddies(&jos, "Bolt", Some(&jo.token)).0, 403);
-    members.lock().unwrap().push("1000002".into());
+    bot.lock().unwrap().members.push("1000002".into());
+    assert!(!sign_in(&jos, "jo", "v").1.unwrap().me.approved, "being in the server isn't enough");
+    bot.lock().unwrap().boys.push("1000002".into());
     let jo = sign_in(&jos, "jo", "v").1.unwrap();
     assert!(jo.me.approved);
     assert_eq!(parse_lineup(&buddies(&jos, "Bolt", Some(&jo.token)).1).unwrap().len(), 2);
@@ -1307,7 +1338,7 @@ fn signing_in_with_discord() {
         assert_eq!(site(&desk, Some("made-up")).post_status(path, &post(&desk, "Pixel")).unwrap(), 401, "{path}");
     }
     // Once signing in is required, an approved PC alone isn't enough; packs still are.
-    SignInSettings { client_secret: "hush-hush".into(), required: true }.save(&workspace).unwrap();
+    SignInSettings { client_secret: "hush-hush".into(), required: true, role: boys() }.save(&workspace).unwrap();
     // (`/buddies` says 403: an app repeats it, and starts over on a 401.)
     for (path, status) in [("/buddies", 403), ("/help", 401), ("/upload/start", 401)] {
         assert_eq!(site(&desk, None).post_status(path, &post(&desk, "Pixel")).unwrap(), status, "{path}");
@@ -1573,6 +1604,14 @@ fn a_held_doorbell_outlasts_the_stall_time() {
 
 // --------------------------------------------- Accounts and install ids ---
 
+fn boys() -> Option<banada_admin::accounts::ChosenRole> {
+    Some(banada_admin::accounts::ChosenRole { id: "900".into(), name: "the boys".into() })
+}
+
+fn holder() -> banada_admin::accounts::Heard {
+    banada_admin::accounts::Heard { member: true, role: boys(), has_role: Some(true) }
+}
+
 fn unix_now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
 }
@@ -1596,7 +1635,7 @@ fn an_install_id_alone_does_not_act_for_an_account() {
     let mut access = Access { on: true, ..Access::default() };
     access.set_approved(&desk, true).unwrap();
     access.save(&folder).unwrap();
-    let token = accounts::sign_in(&folder, &desk, &person("1000001", "sam"), Some(true), None, unix_now()).unwrap();
+    let token = accounts::sign_in(&folder, &desk, &person("1000001", "sam"), Some(&holder()), None, unix_now()).unwrap();
     let server = serve_inbox(&dir, |_| ());
     let addr = server.local_addr();
     let post = |path: &str, token: Option<&str>, body: String| {
@@ -1640,9 +1679,11 @@ fn a_member_who_left_is_noticed_in_the_background() {
     // Both joined two days ago; only Jo is still there.
     let then = unix_now() - 2 * 86_400;
     let (desk, jos) = ("a".repeat(32), "c".repeat(32));
-    accounts::sign_in(&folder, &desk, &person("1000001", "sam"), Some(true), None, then).unwrap();
-    accounts::sign_in(&folder, &jos, &person("1000002", "jo"), Some(true), None, then).unwrap();
-    let fake = fake_discord(Arc::new(Mutex::new(vec!["1000002".to_owned()])));
+    accounts::sign_in(&folder, &desk, &person("1000001", "sam"), Some(&holder()), None, then).unwrap();
+    accounts::sign_in(&folder, &jos, &person("1000002", "jo"), Some(&holder()), None, then).unwrap();
+    let jo_only = || vec!["1000002".to_owned()];
+    let fake = fake_discord(Arc::new(Mutex::new(FakeBot { members: jo_only(), boys: jo_only(), ..FakeBot::default() })));
+    accounts::SignInSettings { role: boys(), ..Default::default() }.save(&workspace).unwrap();
     let link: BotLink = serde_json::from_value(serde_json::json!({ "url": fake, "token": "bot-token" })).unwrap();
     banada_admin::discord::save(&workspace, &link).unwrap();
     let _server = serve_inbox(&dir, |o| o.recheck_every = Duration::from_millis(100));
@@ -1668,8 +1709,8 @@ fn a_second_account_waits_for_the_first_to_sign_out() {
     let workspace = folder.parent().unwrap().to_owned();
     let desk = "a".repeat(32);
     let fake = fake_discord(Arc::default());
-    SignInSettings { client_secret: "hush".into(), required: false }.save(&workspace).unwrap();
-    let held = accounts::sign_in(&folder, &desk, &person("1000001", "sam"), Some(true), None, unix_now()).unwrap();
+    SignInSettings { client_secret: "hush".into(), ..Default::default() }.save(&workspace).unwrap();
+    let held = accounts::sign_in(&folder, &desk, &person("1000001", "sam"), Some(&holder()), None, unix_now()).unwrap();
     let server = serve_inbox(&dir, |o| o.discord_api = fake);
     let sign_in = |token: Option<&str>| {
         let ask = SignIn { code: "jo".into(), code_verifier: "v".into(), redirect_uri: REDIRECT.into() };
@@ -1680,4 +1721,114 @@ fn a_second_account_waits_for_the_first_to_sign_out() {
     };
     assert_eq!(sign_in(None), 409);
     assert_eq!(sign_in(Some(&held)), 200);
+}
+
+#[test]
+fn only_a_definite_answer_about_the_role_ends_an_approval() {
+    use banada_admin::{accounts, accounts::ChosenRole, accounts::SignInSettings, discord::BotLink, usage};
+    let dir = Dir::new("roles");
+    publish_site(&dir, "http://localhost");
+    let folder = usage::dir_for_site(&dir.site());
+    let workspace = folder.parent().unwrap().to_owned();
+    let then = unix_now() - 2 * 86_400;
+    accounts::sign_in(&folder, &"a".repeat(32), &person("1000001", "sam"), Some(&holder()), None, then).unwrap();
+    // Sam is in the server, but the bot is from before roles.
+    let bot = Arc::new(Mutex::new(FakeBot { members: vec!["1000001".into()], old: true, ..FakeBot::default() }));
+    let fake = fake_discord(bot.clone());
+    let link: BotLink = serde_json::from_value(serde_json::json!({ "url": fake, "token": "bot-token" })).unwrap();
+    banada_admin::discord::save(&workspace, &link).unwrap();
+    SignInSettings { role: boys(), ..Default::default() }.save(&workspace).unwrap();
+    let account = || accounts::Accounts::read(&folder).unwrap().accounts["1000001"].clone();
+    let wait = |done: &dyn Fn() -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !done() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(done());
+    };
+    // A new server each time: the old one asks about the unsure only hourly.
+    let run = || serve_inbox(&dir, |o| o.recheck_every = Duration::from_millis(50));
+    for deleted in [false, true] {
+        {
+            let mut bot = bot.lock().unwrap();
+            (bot.asked, bot.old, bot.deleted) = (0, !deleted, deleted);
+        }
+        let server = run();
+        wait(&|| bot.lock().unwrap().asked > 0);
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!((account().approved, account().checked), (true, then), "deleted: {deleted}");
+        assert_eq!(bot.lock().unwrap().asked, 1, "not over and over");
+        server.stop();
+    }
+    // The role is there and Sam has it: checked. Then another role is chosen,
+    // which doesn't wait for tomorrow.
+    {
+        let mut bot = bot.lock().unwrap();
+        (bot.deleted, bot.old) = (false, false);
+        bot.boys = vec!["1000001".into()];
+    }
+    let _server = run();
+    wait(&|| account().checked > then);
+    assert!(account().approved);
+    let visitor = Some(ChosenRole { id: "901".into(), name: "visitor".into() });
+    SignInSettings { role: visitor, ..Default::default() }.save(&workspace).unwrap();
+    wait(&|| !account().approved);
+    assert_eq!((account().denied, account().checked_role.as_deref()), (false, Some("901")));
+}
+
+#[test]
+fn a_buddy_moves_in_once_the_account_is_approved() {
+    use banada_admin::{access::Access, accounts, accounts::ApprovedBy, accounts::SignInSettings, buddies::Lineup, discord::BotLink, usage};
+    use banada_core::{
+        account::{SignIn, SignedIn, REDIRECT},
+        buddy::{Buddy, Card, CardPost},
+    };
+    let dir = Dir::new("movein");
+    publish_site(&dir, "http://localhost");
+    let folder = usage::dir_for_site(&dir.site());
+    let workspace = folder.parent().unwrap().to_owned();
+    let (desk, jos) = ("a".repeat(32), "c".repeat(32));
+    let mut access = Access { on: true, ..Access::default() };
+    access.set_approved(&desk, true).unwrap();
+    access.set_approved(&jos, true).unwrap();
+    access.save(&folder).unwrap();
+    let both = vec!["1000001".to_owned(), "1000002".to_owned()];
+    let bot = Arc::new(Mutex::new(FakeBot { members: both, ..FakeBot::default() }));
+    let fake = fake_discord(bot.clone());
+    let link: BotLink = serde_json::from_value(serde_json::json!({ "url": fake, "token": "bot-token" })).unwrap();
+    banada_admin::discord::save(&workspace, &link).unwrap();
+    SignInSettings { client_secret: "hush".into(), required: false, role: boys() }.save(&workspace).unwrap();
+    let server = serve_inbox(&dir, |o| o.discord_api = fake);
+    let post = |path: &str, id: &str, token: Option<&str>, body: String| {
+        let auth = token.map_or_else(String::new, |t| format!("Authorization: Bearer {t}\r\n"));
+        let head = format!("POST {path} HTTP/1.1\r\nHost: x\r\nX-Banada-Id: {id}\r\n{auth}Content-Length: {}\r\n\r\n", body.len());
+        raw(server.local_addr(), format!("{head}{body}").as_bytes())
+    };
+    let buddies = |id: &str, name: &str, token: Option<&str>| {
+        let card = Card { name: name.into(), buddy: Buddy::of(id), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None };
+        let body = CardPost { card: Some(card), ..CardPost::default() };
+        post("/buddies", id, token, serde_json::to_string(&body).unwrap()).status
+    };
+    let sign_in = |id: &str, code: &str| {
+        let ask = SignIn { code: code.into(), code_verifier: "v".into(), redirect_uri: REDIRECT.into() };
+        let answer = post("/auth/discord", id, None, serde_json::to_string(&ask).unwrap());
+        serde_json::from_slice::<SignedIn>(&answer.body).unwrap()
+    };
+    let kept = |account: &str| Lineup::open(&folder).keep_of(account).map(|k| k.name);
+
+    assert_eq!((buddies(&desk, "Pixel", None), buddies(&jos, "Bolt", None)), (200, 200));
+    let (sam, jo) = (sign_in(&desk, "sam"), sign_in(&jos, "jo"));
+    assert!(!sam.me.approved && !jo.me.approved);
+    assert_eq!((kept("1000001"), kept("1000002")), (None, None), "not before they are let in");
+    assert_eq!(buddies(&desk, "Pixel", Some(&sam.token)), 403);
+    assert_eq!(kept("1000001"), None);
+    // The owner says yes: at the next request the buddy arrives.
+    accounts::approve(&folder, "1000001").unwrap();
+    assert_eq!(buddies(&desk, "Pixel", Some(&sam.token)), 200);
+    assert_eq!(kept("1000001").as_deref(), Some("Pixel"));
+    // Jo gets the role while waiting: the same, without the owner.
+    bot.lock().unwrap().boys.push("1000002".into());
+    assert_eq!(buddies(&jos, "Bolt", Some(&jo.token)), 200);
+    assert_eq!(kept("1000002").as_deref(), Some("Bolt"));
+    assert_eq!(accounts::Accounts::read(&folder).unwrap().accounts["1000002"].approved_by, Some(ApprovedBy::Role));
 }

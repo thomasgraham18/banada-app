@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use banada_admin::{
     access::Access,
-    accounts::{self, Account, Accounts},
+    accounts::{self, Account, Accounts, ApprovedBy},
     usage::{self, Friend},
 };
 use banada_ui::{self as kit, portrait::Portraits, Tone};
@@ -99,9 +99,10 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AccountsUi, access: &Access, friends:
         }
         ui.label(
             RichText::new(
-                "Everyone who signed in with Discord. Members of your Discord server get in by themselves, for as \
-                 long as they stay in it; approve anyone else here. Approval you remove stays removed until you \
-                 approve them again. Approving or blocking someone counts for all their PCs.",
+                "Everyone who signed in with Discord. Whoever has the role you picked (Health page) is approved \
+                 without asking, for as long as they have it; approve anyone else here. \"Keep approved\" makes an \
+                 approval yours, whatever their roles. Approval you remove stays removed until you approve them \
+                 again. Approving or blocking someone counts for all their PCs.",
             )
             .color(DESC),
         );
@@ -129,6 +130,15 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AccountsUi, access: &Access, friends:
     action
 }
 
+/// How an approved account got in.
+fn approved_words(account: &Account) -> String {
+    match account.approved_by {
+        Some(ApprovedBy::Role) => format!("approved: {}", account.approved_role.as_deref().unwrap_or("their role")),
+        Some(ApprovedBy::Membership) => "approved earlier, as a server member".to_owned(),
+        _ => "approved by you".to_owned(),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn person(
     ui: &mut egui::Ui,
@@ -153,7 +163,7 @@ fn person(
                 if account.blocked {
                     kit::badge(ui, "blocked", Tone::Error);
                 } else if account.approved {
-                    kit::badge(ui, "approved", Tone::Ok);
+                    kit::badge(ui, &approved_words(account), Tone::Ok);
                 } else if account.denied {
                     kit::badge(ui, "approval removed", Tone::Warn);
                 } else {
@@ -223,7 +233,8 @@ fn person(
             if outline_button(ui, "Block", !asking) {
                 action = Some(Action::AskBlock(who()));
             }
-            if !account.approved && primary_button(ui, "Approve", true) {
+            let theirs = account.approved && account.approved_by != Some(ApprovedBy::Owner);
+            if (!account.approved && primary_button(ui, "Approve", true)) || (theirs && primary_button(ui, "Keep approved", true)) {
                 action = Some(Action::Approve(who()));
             }
             if account.approved && outline_button(ui, "Remove approval", true) {
@@ -279,7 +290,7 @@ pub fn apply(app: &mut App, action: Action) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use banada_admin::accounts::{sign_in, Profile};
+    use banada_admin::accounts::{heard, sign_in, ChosenRole, Heard, Profile};
 
     /// Draw the card without a window; `press` clicks that button.
     fn show(state: &mut AccountsUi, access: &Access, press: Option<&str>) -> (Vec<String>, Option<Action>) {
@@ -325,7 +336,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let (desk, other) = ("a".repeat(32), "b".repeat(32));
         let sam = Profile { id: "1000001".into(), username: "sam".into(), global_name: Some("Sammy".into()), avatar: None };
-        sign_in(&dir, &desk, &sam, Some(false), None, usage::now_secs()).unwrap();
+        sign_in(&dir, &desk, &sam, Some(&Heard { member: false, role: None, has_role: None }), None, usage::now_secs()).unwrap();
         let mut access = Access::default();
         access.set_approved(&other, true).unwrap();
         let mut state = AccountsUi { all: Accounts::read(&dir).unwrap(), ..AccountsUi::default() };
@@ -338,9 +349,21 @@ mod tests {
         let sam = "1000001".to_owned();
         assert_eq!(show(&mut state, &access, Some("Approve")).1, Some(Action::Approve(sam.clone())));
         assert_eq!(show(&mut state, &access, Some("Sign out")).1, Some(Action::SignOut(sam.clone(), desk)));
+        // Approved by the role: said so, and can be made the owner's own.
+        let role = ChosenRole { id: "900".into(), name: "the boys".into() };
+        heard(&dir, &sam, &Heard { member: true, role: Some(role), has_role: Some(true) }, usage::now_secs()).unwrap();
+        state.all = Accounts::read(&dir).unwrap();
+        assert!(show(&mut state, &access, None).0.iter().any(|t| t.contains("approved: the boys")));
+        assert_eq!(show(&mut state, &access, Some("Keep approved")).1, Some(Action::Approve(sam.clone())));
+        // As is one from the earlier rule.
+        state.all.accounts.get_mut(&sam).unwrap().approved_by = Some(ApprovedBy::Membership);
+        assert!(show(&mut state, &access, None).0.iter().any(|t| t.contains("approved earlier, as a server member")));
+        assert_eq!(show(&mut state, &access, Some("Keep approved")).1, Some(Action::Approve(sam.clone())));
         // Once approved, the approval can be taken back.
         accounts::approve(&dir, &sam).unwrap();
         state.all = Accounts::read(&dir).unwrap();
+        let texts = show(&mut state, &access, None).0;
+        assert!(texts.iter().any(|t| t.contains("approved by you")) && !texts.iter().any(|t| t.contains("keep approved") && t.len() < 20));
         assert_eq!(show(&mut state, &access, Some("Remove approval")).1, Some(Action::Unapprove(sam.clone())));
         accounts::unapprove(&dir, &sam).unwrap();
         state.all = Accounts::read(&dir).unwrap();
