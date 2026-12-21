@@ -21,6 +21,9 @@ MINOR for features or breaking changes and PATCH for fixes).
   - Banada's icon by the clock is your buddy's head, with an amber dot when it has a parcel.
   - Nothing moves if Windows' "Animation effects" are off.
 - Banada Admin: **Pick a buddy** on a friend's card in Usage gives them another one.
+- Banada Admin: **Block** on the Usage page, for a PC or an internet address you don't recognise.
+  The site refuses it everything from its next request, even with access control off. Nothing is
+  blocked automatically; the page lists who is blocked, with Unblock.
 
 ### Changed
 - Home's smallest window is a little taller (660), so the sidebar's entries and buttons never overlap.

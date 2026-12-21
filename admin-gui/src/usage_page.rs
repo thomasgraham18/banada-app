@@ -4,6 +4,7 @@
 
 use banada_admin::{
     access::Access,
+    block::{address_key, Blocked, Who},
     usage::{self, Friend},
 };
 use banada_core::buddy::{pick_key, Buddy, Glow, Picks, Species, Temper};
@@ -19,19 +20,45 @@ use crate::{
     theme::*,
 };
 
+/// A "Block" that was pressed and not yet confirmed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfirmBlock {
+    who: Who,
+    /// The card it was pressed on (`card_key`); the question is asked there.
+    card: String,
+}
+
+/// What a card did about blocking, applied after drawing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum BlockAction {
+    /// "Block": ask first.
+    Ask(ConfirmBlock),
+    Cancel,
+    /// Confirmed "Block it" (true), or "Unblock" (false).
+    Set(Who, bool),
+}
+
+/// Blocking as the cards need it.
+struct Blocking<'a> {
+    list: &'a Blocked,
+    asking: Option<&'a ConfirmBlock>,
+    action: Option<BlockAction>,
+}
+
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     chrome(ui, app, Screen::Usage);
     // Loaded when the page opens and on Refresh; a handful of small files.
     if app.usage.is_none() {
-        let (friends, access) = match &app.ws {
+        let (friends, access, blocked) = match &app.ws {
             Some(ws) => {
                 let dir = usage::dir_for_site(&ws.site());
-                (usage::summarize(&dir), Access::read(&dir))
+                (usage::summarize(&dir), Access::read(&dir), Blocked::read(&dir))
             }
-            None => (Vec::new(), Ok(Access::default())),
+            None => (Vec::new(), Ok(Access::default()), Ok(Blocked::default())),
         };
         app.usage = Some(friends);
         app.access = access;
+        app.blocked = blocked;
     }
     if app.site.is_none() {
         app.site = Some(crate::server_page::SiteUi::load(app));
@@ -61,6 +88,12 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         Ok(a) => (a, None),
         Err(e) => (&closed, Some(e.as_str())),
     };
+    let nobody = Blocked::default();
+    let (blocked, blocked_error) = match &app.blocked {
+        Ok(b) => (b, None),
+        Err(e) => (&nobody, Some(e.as_str())),
+    };
+    let mut blocking = Blocking { list: blocked, asking: app.confirm_block.as_ref(), action: None };
     let code = &mut app.approve_code;
     // A friend picked on the Health page: opened and scrolled to, once.
     let focus = app.usage_focus.take();
@@ -92,7 +125,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                             RichText::new(
                                 "Every visit, download and outcome below is cleared (failed installs leave the \
                                  Inbox too), and the list starts again from the next request. Friends' names, \
-                                 approved PCs and reports stay. A copy of \
+                                 approved and blocked PCs and reports stay. A copy of \
                                  the old log is kept in a cleared-<date> folder inside usage\\.",
                             )
                             .color(DESC),
@@ -109,8 +142,12 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                     });
                 }
                 ui.add_space(20.0);
-                turn_on = access_card(ui, access, access_error, friends, code, &mut approve);
+                turn_on = access_card(ui, access, access_error, friends, blocked, code, &mut approve);
                 ui.add_space(20.0);
+                if blocked_error.is_some() || !blocked.is_empty() {
+                    blocked_card(ui, blocked_error, friends, &mut blocking);
+                    ui.add_space(20.0);
+                }
                 if friends.is_empty() {
                     ui.label(RichText::new("Nobody yet. Friends show up here once they open Banada.").color(MUTED));
                 }
@@ -123,13 +160,14 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                             }
                         }
                     };
-                    if let Some(r) = friend_card(ui, f, names, focused, &mut copy_id, access, &mut approve, buddy) {
+                    if let Some(r) = friend_card(ui, f, friends, names, focused, &mut copy_id, access, &mut approve, &mut blocking, buddy) {
                         rename = Some(r);
                     }
                     ui.add_space(12.0);
                 }
             });
         });
+    let block_action = blocking.action;
 
     if let (Some((id, name)), Some(ws)) = (rename, &app.ws) {
         match usage::set_label(&usage::dir_for_site(&ws.site()), &id, &name) {
@@ -181,6 +219,9 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                         match (turn_on, &approve) {
                             (Some(true), _) => "Access control is on: only approved PCs get packs now.".to_owned(),
                             (Some(false), _) => "Access control is off: anyone with the address can get packs.".to_owned(),
+                            (None, Some((id, true))) if app.blocked.as_ref().is_ok_and(|b| b.ids.contains(id)) => {
+                                "Approved, but that PC is still blocked: unblock it to let it in.".to_owned()
+                            }
                             (None, Some((_, true))) => "Approved. That PC gets packs from its next check.".to_owned(),
                             (None, _) => "Approval removed.".to_owned(),
                         },
@@ -195,6 +236,21 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     if let Some((id, chosen)) = pick {
         app.buddy_pick = None;
         crate::server_page::pick_buddy(app, &id, chosen);
+    }
+    match block_action {
+        Some(BlockAction::Ask(ask)) => app.confirm_block = Some(ask),
+        Some(BlockAction::Cancel) => app.confirm_block = None,
+        Some(BlockAction::Set(who, yes)) => {
+            app.confirm_block = None;
+            if let Some(ws) = &app.ws {
+                app.status = Some(match set_blocked(&usage::dir_for_site(&ws.site()), &who, yes) {
+                    Ok(()) => (blocked_status(&who, yes).to_owned(), false),
+                    Err(e) => (format!("Couldn't save who is blocked: {e}"), true),
+                });
+                refresh = true;
+            }
+        }
+        None => {}
     }
     if let Some(id) = copy_id {
         ui.ctx().copy_text(id);
@@ -212,6 +268,7 @@ fn access_card(
     access: &Access,
     error: Option<&str>,
     friends: &[Friend],
+    blocked: &Blocked,
     code: &mut String,
     approve: &mut Option<(String, bool)>,
 ) -> Option<bool> {
@@ -221,7 +278,7 @@ fn access_card(
             ui.label(RichText::new(format!("Can't change who gets packs: {e}. The server keeps everyone out until it is fixed.")).color(RED));
             return;
         }
-        let waiting = friends.iter().filter(|f| f.id.as_deref().is_some_and(|id| !access.is_approved(id)) && f.refused.is_some()).count();
+        let waiting = friends.iter().filter(|f| f.id.as_deref().is_some_and(|id| !access.is_approved(id) && !blocked.ids.contains(id)) && f.refused.is_some()).count();
         let ((), button) = kit::split_row(
             ui,
             |ui| {
@@ -271,8 +328,94 @@ fn access_card(
     pressed
 }
 
-/// A friend's profile: who (name, the full install id), what they did (visit
-/// by visit), and, folded away, the addresses they came from.
+/// Which card `f` is, while a question is open on it.
+fn card_key(f: &Friend) -> String {
+    f.id.clone().unwrap_or_else(|| f.places.first().map(|p| p.ip.clone()).unwrap_or_default())
+}
+
+/// Save one block or unblock, starting from the file, so a change made
+/// elsewhere isn't lost, and never writing over a file that couldn't be read.
+fn set_blocked(dir: &std::path::Path, who: &Who, yes: bool) -> std::io::Result<()> {
+    let mut list = Blocked::read(dir).map_err(std::io::Error::other)?;
+    list.set(who, yes)?;
+    list.save(dir)
+}
+
+fn blocked_status(who: &Who, yes: bool) -> &'static str {
+    match (who, yes) {
+        (Who::Id(_), true) => "Blocked. The site refuses that PC from now on.",
+        (Who::Ip(_), true) => "Blocked. The site refuses that address from now on.",
+        (_, false) => "Unblocked.",
+    }
+}
+
+/// Everyone else seen at `ip`: a block on it shuts them out too.
+fn others_at(friends: &[Friend], ip: &str, except: &Friend) -> Vec<String> {
+    let key = address_key(ip);
+    friends
+        .iter()
+        .filter(|f| card_key(f) != card_key(except) && key.is_some())
+        .filter(|f| f.places.iter().any(|p| address_key(&p.ip) == key))
+        .map(Friend::label)
+        .collect()
+}
+
+/// What blocking `who` means, for the question on `f`'s card.
+fn block_question(who: &Who, f: &Friend, friends: &[Friend]) -> (String, String) {
+    match who {
+        Who::Id(_) => (
+            format!("Block {}?", f.label()),
+            "The site refuses this PC everything: packs, updates, reports and help. If they delete Banada's data \
+             and install it again they get a new ID; block their address too to stop that."
+                .to_owned(),
+        ),
+        Who::Ip(ip) => {
+            let ip = address_key(ip).unwrap_or_else(|| ip.clone());
+            let others = others_at(friends, &ip, f);
+            let mut text = "The site refuses everyone on this internet connection, approved or not.".to_owned();
+            if !others.is_empty() {
+                text.push_str(&format!(" That also shuts out: {}.", others.join(", ")));
+            }
+            text.push_str(
+                " Make sure it isn't your own home address: that would stop your own Banada and turn the tunnel light red.",
+            );
+            (format!("Block {ip}?"), text)
+        }
+    }
+}
+
+/// Everyone blocked, so a block can be undone even after the log is cleared.
+fn blocked_card(ui: &mut egui::Ui, error: Option<&str>, friends: &[Friend], blocking: &mut Blocking) {
+    kit::card(ui, |ui| {
+        ui.label(RichText::new("Blocked").font(bold(16.0)).color(TEXT));
+        if let Some(e) = error {
+            ui.label(RichText::new(format!("Can't change who is blocked: {e}. Fix or delete the file in the usage folder.")).color(RED));
+            return;
+        }
+        ui.label(RichText::new("The site refuses these, even while anyone else can get packs.").color(DESC));
+        let ids = blocking.list.ids.iter().map(|id| {
+            let name = friends.iter().find(|f| f.id.as_ref() == Some(id)).map_or_else(|| usage::unnamed(id), Friend::label);
+            (Who::Id(id.clone()), name, format!("ID {id}"))
+        });
+        let ips = blocking.list.ips.iter().map(|ip| (Who::Ip(ip.clone()), "Address".to_owned(), ip.clone()));
+        for (who, name, detail) in ids.chain(ips) {
+            let ((), unblock) = kit::split_row(
+                ui,
+                |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(name).color(TEXT));
+                        ui.label(RichText::new(detail).font(mono(12.0)).color(MUTED));
+                    });
+                },
+                |ui| kit::small_button(ui, "Unblock", true),
+            );
+            if unblock {
+                blocking.action = Some(BlockAction::Set(who, false));
+            }
+        }
+    });
+}
+
 /// A friend's buddy, and the form to pick one by hand. `Some` once a choice
 /// is sent: the buddy, or `None` for the one their id gives them.
 fn buddy_row(
@@ -348,17 +491,23 @@ fn choice<T: Copy + PartialEq>(ui: &mut egui::Ui, salt: (&str, &str), value: &mu
     });
 }
 
+/// A friend's profile: who (name, the full install id), what they did (visit
+/// by visit), and, folded away, the addresses they came from.
 #[allow(clippy::too_many_arguments)]
 fn friend_card(
     ui: &mut egui::Ui,
     f: &Friend,
+    friends: &[Friend],
     names: &mut std::collections::BTreeMap<String, String>,
     focus: bool,
     copy: &mut Option<String>,
     access: &Access,
     approve: &mut Option<(String, bool)>,
+    blocking: &mut Blocking,
     buddy: impl FnOnce(&mut egui::Ui),
 ) -> Option<(String, String)> {
+    let card_id = card_key(f);
+    let id_blocked = f.id.as_ref().is_some_and(|id| blocking.list.ids.contains(id));
     let mut rename = None;
     let now = usage::now_secs();
     let card = kit::card(ui, |ui| {
@@ -371,7 +520,9 @@ fn friend_card(
                         kit::badge(ui, &format!("v{v}"), kit::Tone::Neutral);
                     }
                     if let Some(id) = &f.id {
-                        if access.is_approved(id) {
+                        if id_blocked {
+                            kit::badge(ui, "blocked", kit::Tone::Error);
+                        } else if access.is_approved(id) {
                             kit::badge(ui, "approved", kit::Tone::Ok);
                         } else if access.on {
                             kit::badge(ui, "not approved", kit::Tone::Error);
@@ -387,7 +538,9 @@ fn friend_card(
         if copy_id {
             *copy = f.id.clone();
         }
-        if let Some(t) = f.refused.filter(|_| f.id.as_deref().is_some_and(|id| !access.is_approved(id))) {
+        if let Some(t) = f.refused.filter(|_| id_blocked) {
+            ui.label(RichText::new(format!("Blocked. Last tried to get in {}.", usage::format_ago(t, now))).color(AMBER));
+        } else if let Some(t) = f.refused.filter(|_| f.id.as_deref().is_some_and(|id| !access.is_approved(id))) {
             ui.label(RichText::new(format!("Refused the pack list {}: approve this PC to let it in.", usage::format_ago(t, now))).color(AMBER));
         }
         ui.label(
@@ -461,9 +614,32 @@ fn friend_card(
                                 ))
                                 .color(DESC),
                             );
+                            let who = Who::Ip(place.ip.clone());
+                            if blocking.list.has(&who) {
+                                kit::badge(ui, "blocked", kit::Tone::Error);
+                                if kit::small_button(ui, "Unblock", true) {
+                                    blocking.action = Some(BlockAction::Set(who, false));
+                                }
+                            } else if kit::small_button(ui, "Block address", true) {
+                                blocking.action = Some(BlockAction::Ask(ConfirmBlock { who, card: card_id.clone() }));
+                            }
                         });
                     }
                 });
+        }
+        // Asked here, by the buttons that lead to it, so it's always in view.
+        if let Some(ask) = blocking.asking.filter(|a| a.card == card_id) {
+            let (title, text) = block_question(&ask.who, f, friends);
+            ui.label(RichText::new(title).font(bold(16.0)).color(RED));
+            ui.label(RichText::new(text).color(DESC));
+            ui.horizontal(|ui| {
+                if outline_button(ui, "Block it", true) {
+                    blocking.action = Some(BlockAction::Set(ask.who.clone(), true));
+                }
+                if outline_button(ui, "Cancel", true) {
+                    blocking.action = Some(BlockAction::Cancel);
+                }
+            });
         }
         // Only apps that sent an id can be named.
         if let Some(id) = &f.id {
@@ -473,8 +649,20 @@ fn friend_card(
             ui.allocate_ui_with_layout(vec2(ui.available_width(), 40.0), Layout::right_to_left(Align::Center), |ui| {
                 let text = names.entry(id.clone()).or_insert_with(|| f.name.clone().unwrap_or_default());
                 let approved = access.is_approved(id);
-                if outline_button(ui, if approved { "Remove approval" } else { "Approve" }, true) {
-                    *approve = Some((id.clone(), !approved));
+                // Approving a blocked PC would change nothing, so only one of
+                // the two is offered.
+                let who = Who::Id(id.clone());
+                if id_blocked {
+                    if outline_button(ui, "Unblock", true) {
+                        blocking.action = Some(BlockAction::Set(who, false));
+                    }
+                } else {
+                    if outline_button(ui, if approved { "Remove approval" } else { "Approve" }, true) {
+                        *approve = Some((id.clone(), !approved));
+                    }
+                    if outline_button(ui, "Block", true) {
+                        blocking.action = Some(BlockAction::Ask(ConfirmBlock { who, card: card_id.clone() }));
+                    }
                 }
                 if outline_button(ui, "Save name", true) {
                     rename = Some((id.clone(), text.clone()));
@@ -511,6 +699,7 @@ fn visit_line(v: &usage::Visit, now: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use banada_admin::usage::Place;
 
     /// Draw the row and click the text `label` in it (as a real click does).
     fn click(ctx: &egui::Context, label: &str, mut draw: impl FnMut(&mut egui::Ui) -> Option<Option<Buddy>>) -> Option<Option<Buddy>> {
@@ -564,5 +753,146 @@ mod tests {
         assert_eq!(click(&ctx, "Back to their own", |ui| buddy_row(ui, id, &picks, &mut picking, true)), Some(None));
         assert_eq!(click(&ctx, "Cancel", |ui| buddy_row(ui, id, &picks, &mut picking, true)), None);
         assert_eq!(picking, None);
+    }
+
+
+    fn friend(id: Option<&str>, name: Option<&str>, ip: &str) -> Friend {
+        Friend {
+            id: id.map(|c| c.repeat(32)),
+            name: name.map(str::to_owned),
+            places: vec![Place { ip: ip.into(), ..Place::default() }],
+            ..Friend::default()
+        }
+    }
+
+    #[test]
+    fn blocking_an_address_names_who_else_is_there() {
+        let friends = [
+            friend(Some("a"), None, "203.0.113.7"),
+            friend(Some("b"), Some("Alex"), "203.0.113.7"),
+            friend(None, None, "203.0.113.7"),
+            friend(Some("c"), Some("Sam"), "198.51.100.2"),
+        ];
+        let (title, text) = block_question(&Who::Ip("203.0.113.7".into()), &friends[0], &friends);
+        assert_eq!(title, "Block 203.0.113.7?");
+        assert!(text.contains("shuts out: Alex, someone unknown"), "{text}");
+        assert!(!text.contains("Sam"));
+        let (_, text) = block_question(&Who::Ip("198.51.100.2".into()), &friends[3], &friends);
+        assert!(!text.contains("shuts out"), "{text}");
+    }
+
+    #[test]
+    fn a_block_is_saved_and_a_damaged_list_is_left_alone() {
+        let dir = std::env::temp_dir().join(format!("banada-usage-page-block-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let who = Who::Id("a".repeat(32));
+        set_blocked(&dir, &who, true).unwrap();
+        assert!(Blocked::read(&dir).unwrap().has(&who));
+        set_blocked(&dir, &who, false).unwrap();
+        assert!(Blocked::read(&dir).unwrap().is_empty());
+        std::fs::write(dir.join("blocked.json"), b"{ not json").unwrap();
+        assert!(set_blocked(&dir, &who, true).is_err());
+        assert_eq!(std::fs::read(dir.join("blocked.json")).unwrap(), b"{ not json");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// One friend's card, drawn without a window and clicked like a person would.
+    struct Rig {
+        ctx: egui::Context,
+        friends: Vec<Friend>,
+        list: Blocked,
+        asking: Option<ConfirmBlock>,
+        texts: Vec<(String, egui::Rect)>,
+    }
+
+    impl Rig {
+        fn new(friends: Vec<Friend>) -> Rig {
+            let ctx = egui::Context::default();
+            crate::theme::setup(&ctx);
+            let mut rig = Rig { ctx, friends, list: Blocked::default(), asking: None, texts: Vec::new() };
+            rig.frame(Vec::new());
+            rig.frame(Vec::new());
+            rig
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) {
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 900.0));
+            let input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
+            let mut action = None;
+            let mut out = self.ctx.run_ui(input, |ui| {
+                let mut blocking = Blocking { list: &self.list, asking: self.asking.as_ref(), action: None };
+                let access = Access::default();
+                friend_card(ui, &self.friends[0], &self.friends, &mut Default::default(), false, &mut None, &access, &mut None, &mut blocking, |_| ());
+                action = action.take().or(blocking.action);
+            });
+            out.textures_delta.clear();
+            match action {
+                Some(BlockAction::Ask(ask)) => self.asking = Some(ask),
+                Some(BlockAction::Cancel) => self.asking = None,
+                Some(BlockAction::Set(who, yes)) => {
+                    self.asking = None;
+                    self.list.set(&who, yes).unwrap();
+                }
+                None => {}
+            }
+            self.texts.clear();
+            for s in &out.shapes {
+                collect(&s.shape, &mut self.texts);
+            }
+        }
+
+        fn shows(&self, text: &str) -> bool {
+            self.texts.iter().any(|(t, _)| t.to_lowercase().contains(&text.to_lowercase()))
+        }
+
+        fn click(&mut self, text: &str) {
+            let found = self.texts.iter().find(|(t, _)| t.to_lowercase() == text.to_lowercase());
+            let pos = found.unwrap_or_else(|| panic!("no \"{text}\" in {:?}", self.texts)).1.center();
+            self.frame(vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                let button = egui::PointerButton::Primary;
+                self.frame(vec![egui::Event::PointerButton { pos, button, pressed, modifiers: Default::default() }]);
+            }
+            // Long enough for a folded part to open.
+            for _ in 0..30 {
+                self.frame(Vec::new());
+            }
+        }
+    }
+
+    fn collect(shape: &egui::Shape, out: &mut Vec<(String, egui::Rect)>) {
+        match shape {
+            egui::Shape::Text(t) => out.push((t.galley.text().to_owned(), t.visual_bounding_rect())),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| collect(s, out)),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn a_pc_is_blocked_only_after_the_question_and_can_be_unblocked() {
+        let mut rig = Rig::new(vec![friend(Some("a"), Some("Alex"), "203.0.113.7")]);
+        rig.click("Block");
+        assert!(rig.shows("Block Alex?") && rig.list.is_empty());
+        rig.click("Cancel");
+        assert!(!rig.shows("Block Alex?") && rig.list.is_empty());
+        rig.click("Block");
+        rig.click("Block it");
+        assert!(rig.list.ids.contains(&"a".repeat(32)));
+        // Blocked: Unblock is offered, and not Approve, which would change nothing.
+        assert!(!rig.shows("Block Alex?") && !rig.shows("Approve"));
+        rig.click("Unblock");
+        assert!(rig.list.is_empty() && rig.shows("Approve"));
+    }
+
+    #[test]
+    fn a_visitor_without_an_id_is_blocked_by_address() {
+        let mut rig = Rig::new(vec![friend(None, None, "192.0.2.55"), friend(Some("b"), Some("Sam"), "192.0.2.55")]);
+        rig.click("Addresses (1)");
+        rig.click("Block address");
+        assert!(rig.shows("Block 192.0.2.55?") && rig.shows("shuts out: Sam") && rig.list.is_empty());
+        rig.click("Block it");
+        assert_eq!(rig.list.ips.first().map(String::as_str), Some("192.0.2.55"));
+        rig.click("Unblock");
+        assert!(rig.list.is_empty());
     }
 }
