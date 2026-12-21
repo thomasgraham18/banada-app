@@ -429,8 +429,24 @@ pub fn is_done_line(line: &str) -> bool {
     line.contains("Done (") && line.contains("For help, type")
 }
 
+/// Harmless lines that would flood the console, so it leaves them out. The
+/// server still writes them to its own `logs/latest.log`.
+///
+/// "Player Bob standing on air - force-sending blocks below": Minecraft 26.4
+/// says this whenever a player lands from a jump. Only the server's own
+/// message counts, not a player saying the same words in chat.
+fn is_noise(line: &str) -> bool {
+    line.split_once("]: ").is_some_and(|(_, message)| {
+        message
+            .strip_prefix("Player ")
+            .and_then(|rest| rest.trim_end().strip_suffix(" standing on air - force-sending blocks below"))
+            .is_some_and(|name| !name.contains(' '))
+    })
+}
+
 impl ServerProcess {
-    /// Start the server. Its output goes to the console; `on_line` hears every line.
+    /// Start the server. Its output goes to the console, except harmless
+    /// flooding ([`is_noise`]); `on_line` hears every line the console gets.
     pub fn start(plan: LaunchPlan, on_line: OnLine) -> Result<ServerProcess> {
         let mut cmd = Command::new(&plan.program);
         cmd.args(&plan.args)
@@ -568,7 +584,10 @@ fn read_lines(pipe: impl Read + Send + 'static, source: Source, shared: Arc<Shar
                 Ok(0) | Err(_) => break,
                 Ok(_) => {
                     let text = String::from_utf8_lossy(&buf);
-                    shared.note(source, text.trim_end_matches(['\r', '\n']).to_owned());
+                    let text = text.trim_end_matches(['\r', '\n']);
+                    if !is_noise(text) {
+                        shared.note(source, text.to_owned());
+                    }
                 }
             }
         }
@@ -754,6 +773,20 @@ mod tests {
     }
 
     #[test]
+    fn knows_the_standing_on_air_noise() {
+        assert!(is_noise("[00:05:33] [Server thread/INFO]: Player battlefrontmj standing on air - force-sending blocks below"));
+        for shown in [
+            "[00:05:33] [Server thread/INFO]: <Bob> Player Bob standing on air - force-sending blocks below",
+            "[00:05:33] [Server thread/INFO]: [Not Secure] <Bob> standing on air - force-sending blocks below",
+            "[00:05:33] [Server thread/INFO]: Player Bob moved too quickly!",
+            "[00:05:33] [Server thread/INFO]: Bob joined the game",
+            "",
+        ] {
+            assert!(!is_noise(shown), "{shown}");
+        }
+    }
+
+    #[test]
     fn formats_durations() {
         assert_eq!(format_duration(Duration::from_secs(5)), "5 s");
         assert_eq!(format_duration(Duration::from_secs(252)), "4 min 12 s");
@@ -769,7 +802,7 @@ mod tests {
         let dir = temp("proc");
         fs::write(
             dir.join("fake.bat"),
-            "@echo off\r\necho [Server thread/INFO]: Done (1.234s)! For help, type \"help\"\r\nset /p CMD=\r\necho got %CMD%\r\nexit /b 0\r\n",
+            "@echo off\r\necho [Server thread/INFO]: Player Bob standing on air - force-sending blocks below\r\necho [Server thread/INFO]: Done (1.234s)! For help, type \"help\"\r\nset /p CMD=\r\necho got %CMD%\r\nexit /b 0\r\n",
         )
         .unwrap();
         let plan = LaunchPlan { program: "cmd.exe".into(), args: vec!["/c".into(), dir.join("fake.bat").to_string_lossy().into_owned()], cwd: dir.clone(), memory_applied: false };
@@ -788,6 +821,7 @@ mod tests {
         let text: Vec<String> = p.with_console(|c| c.lines().map(|l| l.text.clone()).collect());
         assert!(text.iter().any(|t| t == "got stop"), "{text:?}");
         assert!(text.iter().any(|t| t == "> stop"));
+        assert!(!text.iter().any(|t| t.contains("standing on air")), "{text:?}");
         assert!(p.send("list").is_err());
         let _ = fs::remove_dir_all(dir);
     }
