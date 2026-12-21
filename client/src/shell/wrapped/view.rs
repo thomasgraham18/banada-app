@@ -62,6 +62,7 @@ impl Wrapped {
         let area = ui.available_rect_before_wrap();
         // Below everything else, so the buttons keep their own clicks.
         let anywhere = ui.interact(area, ui.scope_id().with("next-card"), Sense::click());
+        anywhere.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Next card"));
         let mut next = anywhere.clicked();
         let card = &cards[self.place];
         let last = self.place + 1 == cards.len();

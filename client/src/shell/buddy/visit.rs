@@ -119,7 +119,8 @@ pub fn paint(ui: &mut egui::Ui, guest: &Guest, host: &Dressed, mood: Mood, groun
         Mood::Update(_) | Mood::FriendIn | Mood::ServerAsleep | Mood::Broke => (640.0, true),
         Mood::UpToDate => (598.0, true),
     };
-    let x = ground.x + x;
+    // A narrow window is narrower than the scene: its aura stays in sight.
+    let x = (ground.x + x).min(ui.clip_rect().right() - SIZE * 0.75);
     let pair = Pair::of(host.buddy.temper, dressed.buddy.temper);
     let time = ui.input(|i| i.time);
     let moves = moves && ui.input(|i| i.focused);
@@ -144,7 +145,7 @@ pub fn paint(ui: &mut egui::Ui, guest: &Guest, host: &Dressed, mood: Mood, groun
     }
     let words = format!("{}'s {}", guest.who, guest.card.name);
     let caption = if jams { "Dancing together" } else { pair.words() };
-    ui.painter().text(pos2(x - 30.0, ground.y + 12.0), Align2::CENTER_CENTER, caption, kit::text(12.0), kit::MUTED);
+    ui.painter().text(pos2(x - 30.0, ground.y + 20.0), Align2::CENTER_CENTER, caption, kit::text(12.0), kit::MUTED);
     let hit = Rect::from_min_max(pos2(x - size * 0.45, ground.y - size * 0.9), pos2(x + size * 0.45, ground.y));
     ui.interact(hit, ui.scope_id().with("visitor"), Sense::hover()).on_hover_ui(|ui| {
         ui.label(egui::RichText::new(words).font(kit::text_strong(14.0)).color(kit::WARM_WHITE));
