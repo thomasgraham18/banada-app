@@ -7,6 +7,8 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-20
+
 ### Added
 - **Request help** in Banada's sidebar: one click, and the owner can see and control the friend's PC,
   with nothing to install, set up or accept. A bar says who is connected, on top of every window,
