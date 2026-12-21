@@ -7,6 +7,26 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Changed
+- **Signing in with Discord now protects your PC's code.** Settings shows a short code for your PC, the one to send
+  Thomas if he asks. Once you have signed in on a PC, your friends list, help requests and sent files there need you
+  to stay signed in. Packs and updates work as before. Needs the new site server.
+- One Discord account at a time on a PC: sign out before somebody else signs in there.
+- **Being in the Discord server no longer lets you in by itself.** People with the role Thomas chose there get in
+  without asking, for as long as they have it; everyone else waits until Thomas approves them. Whoever was already
+  let in as a server member stays in until a role is chosen. Needs the new site server and an updated Banada Bot.
+- Banada Admin: pick that role on the Health page. **People** says how each person is approved, with "Keep approved"
+  for those you didn't approve yourself.
+- The site copes better with slow or dropped connections.
+- Banada Admin: "Remove approval" for a person, approving a PC by its short code, and the Discord name of whoever
+  is asking for help.
+
+## [0.22.0] - 2026-12-21
+
+### Fixed
+- Updating a Minecraft pack keeps the memory you gave it in Prism. If you had not set any, a PC
+  with enough memory now gets a fitting amount.
+
 ### Added
 - **Banada Wrapped, "The First Winter":** until January 31 a wrapped parcel waits on Home. Up to four cards told
   by your buddy, then a postcard to copy or save as a picture. You choose what goes on it (friends' names are off
@@ -36,18 +56,8 @@ MINOR for features or breaking changes and PATCH for fixes).
   buddy never leaves home; "Let buddies visit" in Settings turns visits off. Needs the new site server.
 
 ### Changed
-- **Signing in with Discord now protects your PC's code.** Settings shows a short code for your PC, the one to send
-  Thomas if he asks. Once you have signed in on a PC, your friends list, help requests and sent files there need you
-  to stay signed in. Packs and updates work as before. Needs the new site server.
-- One Discord account at a time on a PC: sign out before somebody else signs in there.
-- **Being in the Discord server no longer lets you in by itself.** People with the role Thomas chose there get in
-  without asking, for as long as they have it; everyone else waits until Thomas approves them. Whoever was already
-  let in as a server member stays in until a role is chosen. Needs the new site server and an updated Banada Bot.
-- Banada Admin: pick that role on the Health page. **People** says how each person is approved, with "Keep approved"
-  for those you didn't approve yourself.
-- The site copes better with slow or dropped connections.
-- Banada Admin: "Remove approval" for a person, approving a PC by its short code, and the Discord name of whoever
-  is asking for help.
+- **The igloo on Home is a Sleepy Bear now**, with its door in the middle. It sleeps while nobody else is on; when a
+  friend is here it wakes, the aurora comes out, and their buddy in the lineup gets a little igloo of its own.
 - Settings has one place for everything about sharing, "What friends can see": Appear Offline and the Discord
   switches moved there. Do Not Disturb has its own box.
 - Banada, Banada Admin and Banada Panel: screen readers can now read the buttons, links and other controls.
@@ -60,6 +70,11 @@ MINOR for features or breaking changes and PATCH for fixes).
   Prism Launcher buttons go under the words instead of squeezing them into a thin column.
 - Banada: a big buddy's aura is no longer cut off at the top in Brick by Brick.
 - Banada Admin: the status bar says "1 request", and the glow of the "ON AIR" sign on Health is no longer cut off.
+- Banada: in your buddy's menu on Home, how to earn a hat is no longer cut off, and in a small window the menu
+  scrolls instead of running off the bottom.
+- Banada: the cards on Home show their second line instead of cutting it off ("Send files").
+- Banada: WinUtil has its own icon, so it no longer looks like Settings in the folded sidebar, and a sleeping
+  buddy's "Z Z Z" is no longer cut off there.
 
 ## [0.21.0] - 2026-12-21
 

@@ -21,6 +21,7 @@ const CO: &str = "#ff8a7a";
 const MI: &str = "#5ef2c2";
 const AM: &str = "#ffb36b";
 const VI: &str = "#b49cff";
+const WW: &str = "#fff3e0";
 
 /// The room a buddy's 6 px glow needs around it.
 const PAD: f32 = 20.0;
@@ -360,15 +361,134 @@ pub fn paint_rays(painter: &Painter, rect: Rect, color: Color32, lit: f32) {
     });
 }
 
-/// The igloo on its violet ground line, as on the Home board (404 x 190).
-pub fn paint_igloo(painter: &Painter, rect: Rect) {
-    sprite::paint(painter, "igloo", [-12.0, 0.0, 404.0, 190.0], 26.0, rect, Pose::default(), |f| {
-        let lines = format!(
-            r##"<g fill="none" stroke-linecap="round"><path d="M10 180 A170 170 0 0 1 350 180" stroke="{CY}" stroke-width="3"/><path d="M50 180 A130 130 0 0 1 310 180" stroke="{CY}" stroke-width="2" opacity=".6"/><path d="M90 180 A90 90 0 0 1 270 180" stroke="{CY}" stroke-width="2" opacity=".45"/><path d="M180 10 V180" stroke="{CY}" stroke-width="1.5" opacity=".4"/><path d="M225 180 V130 A37 37 0 0 1 299 130 V180" stroke="{CO}" stroke-width="3"/><path d="M243 180 V136 A19 19 0 0 1 281 136 V180" stroke="{CO}" stroke-width="2.5"/><path d="M-10 183 H390" stroke="{VI}" stroke-width="3"/></g>"##
-        );
-        // The board's glow is at 60 %: a plain colour drawn that much thinner.
-        f.glow(8.0, CYAN, &lines).replace("flood-color", r#"flood-opacity=".6" flood-color"#)
+/// The drawing's box, its ground, and the Sleepy Bear dome's middle and radius.
+const BEAR_VIEW: [f32; 4] = [-12.0, 0.0, 404.0, 190.0];
+pub(crate) const BEAR_CX: f32 = 190.0;
+pub(crate) const BEAR_GROUND: f32 = 183.0;
+pub(crate) const BEAR_R: f32 = 156.0;
+
+/// The player's igloo, a Sleepy Bear, on its violet ground line (404 x 190):
+/// round ears, a snow cap, and the door in the middle as its muzzle, the
+/// nose its one coral thing. Awake while a friend is here.
+pub fn paint_igloo(painter: &Painter, rect: Rect, awake: bool) {
+    // The dome is filled with the ground, which the themes don't share.
+    let ground = hex(look().ground);
+    sprite::paint(painter, &format!("bear-igloo{awake}{ground}"), BEAR_VIEW, 26.0, rect, Pose::default(), |f| {
+        neon(f.unit, &bear(awake, &ground))
     });
+}
+
+/// The sleeping bear's "Z z", over its right ear. `rect` as for `paint_igloo`.
+pub fn paint_snooze(painter: &Painter, rect: Rect) {
+    sprite::paint(painter, "bear-snooze", BEAR_VIEW, 26.0, rect, Pose::default(), |f| {
+        neon(f.unit, &format!(r##"<path d="M348 6 h22 l-22 22 h22 M376 38 h14 l-14 14 h14" fill="none" stroke="{MI}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>"##))
+    });
+}
+
+/// The aurora that comes out while friends are here (640 x 70).
+pub fn paint_aurora(painter: &Painter, rect: Rect) {
+    sprite::paint(painter, "home-aurora", [0.0, 0.0, 640.0, 70.0], 16.0, rect, Pose::default(), |f| {
+        neon(f.unit, &format!(r##"<g fill="none" stroke="{MI}" stroke-linecap="round"><path d="M40 37 C115 9 175 54 265 29 S430 4 595 39" stroke-width="2.4" opacity=".85"/><path d="M85 53 C160 31 220 64 302 45 S445 27 550 55" stroke-width="1.6" opacity=".45"/></g>"##))
+    });
+}
+
+/// A friend's little igloo (84 x 44, standing on the bottom edge), its door
+/// in their buddy's glow.
+pub fn paint_little_igloo(painter: &Painter, rect: Rect, door: Color32) {
+    let (door, ground) = (hex(door), hex(look().ground));
+    sprite::paint(painter, &format!("little-igloo{door}{ground}"), [0.0, 0.0, 84.0, 44.0], 12.0, rect, Pose::default(), |f| {
+        neon(f.unit, &little_igloo(&door, &ground))
+    });
+}
+
+fn little_igloo(door: &str, ground: &str) -> String {
+    format!(
+        r##"<g stroke-linecap="round" stroke-linejoin="round"><path d="M2 44 A40 40 0 0 1 82 44" fill="{ground}" stroke="{CY}" stroke-width="2.2"/><path d="M9 23 H75 M42 5 V23 M22 23 V44 M62 23 V44" fill="none" stroke="{CY}" stroke-width="1.2" opacity=".45"/><path d="M31 44 V29 A11 11 0 0 1 53 29 V44" fill="{ground}" stroke="{door}" stroke-width="2.2"/></g>"##
+    )
+}
+
+/// Each line with a glow of its own colour around it (one blur of the whole
+/// drawing, laid under it).
+fn neon(unit: f32, inner: &str) -> String {
+    format!(
+        r##"<filter id="neon" filterUnits="userSpaceOnUse" x="-60" y="-60" width="760" height="320" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="{}" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter><g filter="url(#neon)">{inner}</g>"##,
+        3.5 * unit
+    )
+}
+
+/// The big igloo's lines. Sizes are the approved drawing's, for a dome of
+/// radius 172, scaled.
+fn bear(awake: bool, ground: &str) -> String {
+    let (cx, g, r) = (BEAR_CX, BEAR_GROUND, BEAR_R);
+    let k = r / 172.0;
+    let x = |v: f32| cx + v * k;
+    let y = |v: f32| g - v * k;
+    // Half the dome's width at this height above the ground.
+    let half = |h: f32| (r * r - h * h).max(0.0).sqrt();
+
+    // Bricks on the upper part only, above the eyes.
+    let rows = [94.0 * k, 134.0 * k];
+    let mut bricks = String::new();
+    for h in rows {
+        let w = half(h) - 1.0;
+        bricks.push_str(&format!("M{} {} H{} ", cx - w, g - h, cx + w));
+    }
+    for (bottom, top, step, shift) in [(rows[0], rows[1], 61.0 * k, 0.5), (rows[1], r, 56.0 * k, 0.0)] {
+        let w = half(bottom) - 1.0;
+        let mut at = -(w / step).floor() * step - shift * step;
+        while at < w {
+            let top = top.min(half(at.abs()) - 1.0);
+            if at.abs() < w - 8.0 && top > bottom + 4.0 {
+                bricks.push_str(&format!("M{} {} V{} ", cx + at, g - bottom, g - top));
+            }
+            at += step;
+        }
+    }
+
+    let ears = format!(
+        "M{} {} A{e} {e} 0 1 1 {} {} M{} {} A{e} {e} 0 1 1 {} {}",
+        x(-150.0), y(118.0), x(-82.0), y(170.0), x(82.0), y(170.0), x(150.0), y(118.0),
+        e = 44.0 * k
+    );
+    let cap: String = [
+        ('M', vec![(-78.0, 150.0)]),
+        ('C', vec![(-50.0, 178.0), (50.0, 178.0), (78.0, 150.0)]),
+        ('C', vec![(62.0, 136.0), (48.0, 150.0), (34.0, 138.0)]),
+        ('C', vec![(18.0, 150.0), (6.0, 134.0), (-8.0, 142.0)]),
+        ('C', vec![(-24.0, 130.0), (-40.0, 150.0), (-54.0, 138.0)]),
+        ('C', vec![(-64.0, 148.0), (-70.0, 142.0), (-78.0, 150.0)]),
+    ]
+    .into_iter()
+    .map(|(command, points)| {
+        let points: String = points.iter().map(|(a, b)| format!("{} {} ", x(*a), y(*b))).collect();
+        format!("{command}{points}")
+    })
+    .collect();
+    let eyes = if awake {
+        [-68.0, 68.0].map(|a| format!(r##"<circle cx="{}" cy="{}" r="{}" fill="{WW}"/>"##, x(a), y(80.0), 7.0 * k)).concat()
+    } else {
+        format!(
+            r##"<path d="M{} {} Q{} {} {} {} M{} {} Q{} {} {} {}" fill="none" stroke="{WW}" stroke-width="3"/>"##,
+            x(-92.0), y(86.0), x(-68.0), y(68.0), x(-44.0), y(86.0), x(44.0), y(86.0), x(68.0), y(68.0), x(92.0), y(86.0)
+        )
+    };
+    let (left, right, spring, arch) = (x(-52.0), x(52.0), y(30.0), 52.0 * k);
+    let smile = if awake { 8.0 } else { 12.0 };
+    format!(
+        r##"<g stroke-linecap="round" stroke-linejoin="round"><path d="{ears}" fill="none" stroke="{CY}" stroke-width="3"/><path d="M{dl} {g} A{r} {r} 0 0 1 {dr} {g} Z" fill="{ground}"/><path d="{bricks}" fill="none" stroke="{CY}" stroke-width="1.4" opacity=".5"/><path d="M{dl} {g} A{r} {r} 0 0 1 {dr} {g}" fill="none" stroke="{CY}" stroke-width="3"/><path d="{cap}Z" fill="{WW}" fill-opacity=".12" stroke="{WW}" stroke-width="2.4"/>{eyes}<path d="M{left} {g} V{spring} A{arch} {arch} 0 0 1 {right} {spring} V{g}" fill="{ground}" stroke="{WW}" stroke-width="2.6"/><ellipse cx="{cx}" cy="{ny}" rx="{nx}" ry="{nh}" fill="{CO}"/><path d="M{cx} {m0} V{m1} M{s0} {s} Q{cx} {sq} {s1} {s}" fill="none" stroke="{WW}" stroke-width="2.2"/><path d="M-10 {line} H390" stroke="{VI}" stroke-width="3"/></g>"##,
+        dl = cx - r,
+        dr = cx + r,
+        ny = y(50.0),
+        nx = 17.0 * k,
+        nh = 12.0 * k,
+        m0 = y(38.0),
+        m1 = y(26.0),
+        s0 = x(-14.0),
+        s1 = x(14.0),
+        s = y(22.0),
+        sq = y(smile),
+        line = g,
+    )
 }
 
 /// The parcel it carries while an update waits (40 x 40).
@@ -641,6 +761,20 @@ mod tests {
                 assert_ne!(draw(&d), plain, "{species:?} {item:?}");
             }
         }
+    }
+
+    #[test]
+    fn the_bear_and_the_little_igloos_draw() {
+        let draw = |svg: String| sprite::render(BEAR_VIEW, &neon(1.0, &svg), [404, 190]).expect("valid SVG");
+        let [asleep, awake] = [false, true].map(|a| draw(bear(a, GROUND_HEX)));
+        assert_ne!(asleep, awake);
+        // The nose: coral, in the middle of the dome.
+        let at = ((BEAR_GROUND - 50.0 * BEAR_R / 172.0) as usize * 404 + (BEAR_CX - BEAR_VIEW[0]) as usize) * 4;
+        for picture in [&asleep, &awake] {
+            assert_eq!(&picture[at..at + 4], &[0xff, 0x8a, 0x7a, 0xff]);
+        }
+        let little = sprite::render([0.0, 0.0, 84.0, 44.0], &neon(1.0, &little_igloo(MI, GROUND_HEX)), [84, 44]).expect("valid SVG");
+        assert!(little.chunks(4).filter(|p| p[3] > 0).count() > 400);
     }
 
     #[test]
