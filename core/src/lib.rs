@@ -17,6 +17,7 @@ pub mod minecraft;
 pub mod net;
 pub mod paths;
 pub mod pc;
+pub mod pc_card;
 pub mod prism_setup;
 pub mod quiz;
 pub mod receipt;
@@ -27,6 +28,7 @@ pub mod uninstall;
 pub mod update;
 pub mod upload;
 pub mod verify;
+pub mod visit;
 pub mod winutil;
 
 pub use error::{Error, Result};

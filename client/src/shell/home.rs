@@ -1,15 +1,14 @@
 //! Home: the neon igloo with the buddy at its door and a greeting, the owner's message, Play (or the
 //! first-run guide), a card per feature, updates, then recent activity.
 
-use banada_core::buddy::Friend;
 use banada_ui::{self as kit, human_size, paint, space, text, text_strong, Icon, Tone};
 use eframe::egui::{self, RichText, Vec2};
 
-use super::{activity::notification_row, buddy::{self, card, lineup, BuddyUi}, page_frame, sign_in, Nav, Page};
+use super::{activity::notification_row, buddy::{self, lineup, BuddyUi}, page_frame, sign_in, Nav, Page};
 use crate::{
     features::{ContentUpdate, Cx, Feature, GuideStep, Playable},
     games::save::IglooSave,
-    services::{account::Account, content::ContentChecks},
+    services::{account::Account, content::ContentChecks, friends::Friends, pc},
 };
 
 /// Feature cards are at least this wide; as many fit in a row as can.
@@ -26,7 +25,7 @@ pub fn show(
     content: &ContentChecks,
     buddy: &mut BuddyUi,
     igloo: &IglooSave,
-    friends: &[Friend],
+    friends: &Friends,
     account: &mut Account,
     // Banada Wrapped is waiting, with this many cards. Its button is then the
     // screen's one coral thing.
@@ -79,8 +78,16 @@ pub fn show(
                 sign_in::nudge(ui, account, &cx.settings.get().buddy.name);
                 ui.add_space(space::XXL);
             }
-            if has_buddy && !friends.is_empty() {
-                lineup::show(ui, card(cx.settings.get()).as_ref(), friends, buddy.moves());
+            if has_buddy && !friends.others().is_empty() {
+                let now = super::now_secs();
+                let wake = ui.ctx().clone();
+                let settings = cx.settings.get();
+                let you = lineup::you(settings, || pc::card(move || wake.request_repaint()), now);
+                let how = |key: &str| friends.outing(key);
+                let outing = lineup::Outing { name: &settings.buddy.name, hidden: settings.appear_offline, how: &how };
+                if let Some(key) = lineup::show(ui, you.as_ref(), friends.others(), buddy.moves(), now, &outing) {
+                    nav = Some(Nav::SendVisit(key));
+                }
                 ui.add_space(space::XXL);
             }
 

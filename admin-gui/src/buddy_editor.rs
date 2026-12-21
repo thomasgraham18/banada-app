@@ -267,9 +267,11 @@ mod tests {
             key: "k".into(),
             card: Some(card),
             purse: Some(Purse { shells: 10, ..Purse::default() }),
+            pc: None,
             hatched: 0,
             hats: vec!["toque".into()],
             reroll: None,
+            visits: 0,
             last: 0,
             gifts: vec![],
         };

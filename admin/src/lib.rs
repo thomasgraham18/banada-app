@@ -52,6 +52,7 @@
 //! * [`site_settings`]: the owner's message and name (`mock/site.json`), written into the catalog.
 //! * [`inbox`]: install outcomes and reports friends' apps post to the server.
 //! * [`help`]: friends asking for remote help ("Request help") right now.
+//! * [`help_history`]: the help sessions that are over, and the owner's notes.
 //! * [`uploads`]: files friends send ("Send files").
 //! * [`block`]: the install ids and addresses the owner blocked on the Usage page.
 //! * [`server`]: a small built-in web server for the site folder (what the
@@ -70,6 +71,7 @@ pub mod discord_login;
 pub mod error;
 pub mod health;
 pub mod help;
+pub mod help_history;
 pub mod inbox;
 pub mod mcsync;
 pub mod minecraft;
@@ -82,6 +84,7 @@ pub mod server;
 pub mod site_settings;
 pub mod uploads;
 pub mod usage;
+pub mod visits;
 pub mod workspace;
 
 // The Minecraft server tools, shared with the standalone app (see `mccp-core`).

@@ -1,4 +1,5 @@
-//! Dates for file names and messages, in UTC (no time-zone library needed).
+//! Dates for file names and messages, in UTC (no time-zone library needed),
+//! and `local` for what a person reads.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -41,6 +42,42 @@ pub fn format_utc(secs: u64) -> String {
     format!("{y:04}-{m:02}-{d:02} {:02}:{:02} UTC", rem / 3600, rem % 3600 / 60)
 }
 
+/// A moment as this PC's clock shows it: (year, month, day, hour, minute),
+/// with summer time as it was then. UTC where Windows can't say.
+pub fn local(secs: u64) -> (u64, u64, u64, u64, u64) {
+    let (y, m, d) = civil(secs / 86_400);
+    let utc = (y, m, d, secs % 86_400 / 3600, secs % 3600 / 60);
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::{Foundation::SYSTEMTIME, System::Time::SystemTimeToTzSpecificLocalTime};
+        let from = SYSTEMTIME {
+            wYear: y as u16,
+            wMonth: m as u16,
+            wDayOfWeek: 0,
+            wDay: d as u16,
+            wHour: utc.3 as u16,
+            wMinute: utc.4 as u16,
+            wSecond: 0,
+            wMilliseconds: 0,
+        };
+        let mut to = from;
+        // SAFETY: both structs are ours; a null zone means this PC's.
+        if unsafe { SystemTimeToTzSpecificLocalTime(std::ptr::null(), &from, &mut to) } != 0 {
+            return (to.wYear.into(), to.wMonth.into(), to.wDay.into(), to.wHour.into(), to.wMinute.into());
+        }
+    }
+    utc
+}
+
+/// "21 December 2026, 17:05", on this PC's clock.
+pub fn local_words(secs: u64) -> String {
+    const MONTHS: [&str; 12] =
+        ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    let (y, m, d, hour, minute) = local(secs);
+    let month = MONTHS.get((m as usize).wrapping_sub(1)).copied().unwrap_or_default();
+    format!("{d} {month} {y}, {hour:02}:{minute:02}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -52,5 +89,8 @@ mod tests {
         assert_eq!(file_stamp(secs), "2026-12-20_05-56-12");
         assert_eq!(format_utc(secs), "2026-12-20 05:56 UTC");
         assert_eq!(civil(0), (1970, 1, 1));
+        // The zone differs by PC: only the shape can be checked.
+        let words = local_words(secs);
+        assert!(words.contains("December 2026, "), "{words}");
     }
 }

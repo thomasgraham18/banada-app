@@ -517,6 +517,76 @@ fn help_requests_come_only_from_approved_apps() {
 }
 
 #[test]
+fn help_history_is_each_friends_own() {
+    use banada_admin::{
+        access::Access,
+        accounts::{self, Profile},
+        help_history,
+    };
+    use banada_core::remote_help::{new_password, new_session, parse_history, HelpPost};
+    let dir = Dir::new("history");
+    publish_site(&dir, "http://localhost");
+    let usage = banada_admin::usage::dir_for_site(&dir.site());
+    let (desk, laptop, other, stranger) = ("a".repeat(32), "b".repeat(32), "c".repeat(32), "d".repeat(32));
+    let mut access = Access { on: false, ..Access::default() };
+    for id in [&desk, &laptop, &other] {
+        access.set_approved(id, true).unwrap();
+    }
+    access.save(&usage).unwrap();
+    // One friend with two PCs, signed in on both.
+    let sam = Profile { id: "1000001".into(), username: "sam".into(), ..Profile::default() };
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let token = accounts::sign_in(&usage, &desk, &sam, Some(true), now).unwrap();
+    accounts::sign_in(&usage, &laptop, &sam, Some(true), now).unwrap();
+    let mut opts = ServerOptions::with_inbox(dir.site());
+    opts.addr = "127.0.0.1:0".parse().unwrap();
+    let server = start_server(opts, quiet()).unwrap();
+    let addr = server.local_addr();
+    let post = |path: &str, id: &str, token: Option<&str>, body: &str| {
+        let auth = token.map_or_else(String::new, |t| format!("Authorization: Bearer {t}\r\n"));
+        let head = format!("POST {path} HTTP/1.1\r\nHost: x\r\nX-Banada-Id: {id}\r\n{auth}Content-Length: {}\r\n\r\n", body.len());
+        raw(addr, format!("{head}{body}").as_bytes())
+    };
+    let password = new_password().unwrap();
+    let mut sessions = Vec::new();
+    for id in [&desk, &laptop, &other] {
+        let session = new_session();
+        let ask = HelpPost::Ask { session: session.clone(), remote_id: "123456789".into(), password: password.clone(), pc: None };
+        for body in [ask, HelpPost::End { session: session.clone() }] {
+            assert_eq!(post("/help", id, None, &serde_json::to_string(&body).unwrap()).status, 200);
+        }
+        sessions.push(session);
+    }
+    let history = |id: &str, token: Option<&str>| {
+        let reply = post("/help/history", id, token, "{}");
+        let text = String::from_utf8_lossy(&reply.body).into_owned();
+        assert!(!text.contains(&password) && !text.contains("123456789") && !text.contains("1000001"), "{text}");
+        let mut ids: Vec<String> = parse_history(&reply.body).unwrap_or_default().into_iter().map(|s| s.id).collect();
+        ids.sort();
+        (reply.status, ids)
+    };
+    let want = |of: &[usize]| {
+        let mut ids: Vec<String> = of.iter().map(|&n| sessions[n].clone()).collect();
+        ids.sort();
+        ids
+    };
+    assert_eq!(history(&desk, Some(&token)), (200, want(&[0, 1])), "both of their PCs, nobody else's");
+    assert_eq!(history(&other, None), (200, want(&[2])));
+    assert_eq!(history(&desk, None), (200, want(&[0])), "without signing in: this PC's only");
+    assert_eq!(history(&stranger, None).0, 403);
+    assert_eq!(history(&other, Some(&token)).0, 401, "a session is one PC's");
+    assert_eq!(history(&desk, Some("made-up")).0, 401);
+    // The owner's note arrives; nothing about it is served as a file.
+    help_history::set_note(&usage, &other, &sessions[2], "Updated the driver").unwrap();
+    let reply = post("/help/history", &other, None, "{}");
+    assert_eq!(parse_history(&reply.body).unwrap()[0].note, "Updated the driver");
+    for path in ["/help/history", "/help-history.json", "/usage/help-history.json"] {
+        assert_eq!(request(addr, "GET", path, &format!("X-Banada-Id: {desk}\r\n")).status, 404, "{path}");
+    }
+    assert!(!fs::read_to_string(usage.join("help-history.json")).unwrap().contains(&password));
+}
+
+#[test]
 fn the_buddy_lineup_is_for_approved_apps() {
     use banada_admin::{access::Access, usage};
     use banada_core::{
@@ -1266,4 +1336,62 @@ fn signing_in_with_discord() {
     let big = "x".repeat(3000);
     let head = format!("POST /auth/discord HTTP/1.1\r\nHost: x\r\nX-Banada-Id: {jos}\r\nContent-Length: 3000\r\n\r\n{big}");
     assert_eq!(raw(addr, head.as_bytes()).status, 413);
+}
+
+#[test]
+fn a_visit_is_for_friends_and_rings_the_doorbell() {
+    use banada_admin::{access::Access, usage};
+    use banada_core::{
+        buddy::{Buddy, Card, CardPost},
+        doorbell::{Answer, Ring},
+        identity::ClientId,
+        visit::{parse_reply, parse_visits, Word},
+    };
+    let dir = Dir::new("visit");
+    publish_site(&dir, "http://localhost");
+    let folder = usage::dir_for_site(&dir.site());
+    let (sam, jo, stranger) = ("a".repeat(32), "c".repeat(32), "b".repeat(32));
+    let mut access = Access { on: false, ..Access::default() };
+    access.set_approved(&sam, true).unwrap();
+    access.set_approved(&jo, true).unwrap();
+    access.save(&folder).unwrap();
+    let mut opts = ServerOptions::with_inbox(dir.site());
+    opts.addr = "127.0.0.1:0".parse().unwrap();
+    let server = start_server(opts, quiet()).unwrap();
+    let addr = server.local_addr();
+    let site = |id: &str| {
+        let id = ClientId { install_id: id.into(), usage: true, version: "0.21.0".into() };
+        Server::new(&format!("http://{addr}")).unwrap().identified(&id).unwrap()
+    };
+    let check_in = |id: &str| {
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of(id), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None };
+        let post = serde_json::to_value(CardPost { card: Some(card), visitors: Some(true), ..CardPost::default() }).unwrap();
+        site(id).post_answer("/buddies", &post).unwrap().1
+    };
+    let ring = |had: Option<&str>| {
+        let (_, bytes) = site(&jo).wait_for_ring(had).unwrap();
+        serde_json::from_slice::<Answer>(&bytes).unwrap()
+    };
+    check_in(&sam);
+    let jos_key = banada_core::buddy::pick_key(&jo);
+    check_in(&jo);
+    let had = ring(None).stamp;
+
+    let to_jo = serde_json::json!({ "to": jos_key });
+    // The same door as the lineup.
+    assert_eq!(site(&stranger).post_status("/visit", &to_jo).unwrap(), 403);
+    assert_eq!(request(addr, "GET", "/visit", "").status, 404);
+    assert_eq!(site(&sam).post_status("/visit", &serde_json::json!({ "to": "x".repeat(400) })).unwrap(), 413);
+    assert_eq!(site(&sam).post_status("/visit", &serde_json::json!([1])).unwrap(), 400);
+    let (status, body) = site(&sam).post_answer("/visit", &to_jo).unwrap();
+    assert_eq!((status, parse_reply(&body)), (200, Some(Word::Ok)));
+    assert_eq!(parse_reply(&site(&sam).post_answer("/visit", &to_jo).unwrap().1), Some(Word::Already));
+
+    let rang = ring(Some(&had));
+    assert_eq!(rang.ring, [Ring::Visits]);
+    assert_eq!(parse_visits(&check_in(&jo)).len(), 1);
+    // A stamp of three numbers, from before visits, is still understood.
+    let three = rang.stamp.rsplit_once('-').unwrap().0;
+    assert_eq!(ring(Some(three)).ring, [Ring::Visits]);
+    server.stop();
 }

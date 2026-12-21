@@ -4,7 +4,7 @@ use super::*;
 
 fn friend(name: &str, here: bool) -> Friend {
     let card = Card { name: "Pip".into(), buddy: Buddy::of(name), days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None };
-    Friend { key: format!("key-{name}"), owner: name.into(), card, here, status: None }
+    Friend { key: format!("key-{name}"), owner: name.into(), card, here, status: None, pc: None, news: None }
 }
 
 fn friends(n: usize) -> Vec<Friend> {
@@ -228,7 +228,12 @@ fn friends_with_an_igloo_who_are_in_are_visiting() {
     let mut s = with_crew(Crew::Snowman, 10);
     let list = vec![friend("Sam", true), friend("Jo", false), friend("Kim", true)];
     s.bricks.guests = vec![Guest { key: "key-Sam".into(), name: "Sam".into() }, Guest { key: "key-Jo".into(), name: "Jo".into() }];
-    assert_eq!(visitors(&s.bricks, &list).iter().map(|f| f.owner.as_str()).collect::<Vec<_>>(), ["Sam"]);
+    assert_eq!(visitors(&s, &list).iter().map(|f| f.owner.as_str()).collect::<Vec<_>>(), ["Sam"]);
+    // Jo is out, but Jo's buddy is standing by the igloo: that counts.
+    let card = list[1].card.clone();
+    s.guests = vec![crate::games::visits::Guest { id: "v1".into(), from: "key-Jo".into(), who: "Jo".into(), card, minutes_left: 5 }];
+    assert_eq!(visitors(&s, &list).iter().map(|f| f.owner.as_str()).collect::<Vec<_>>(), ["Sam", "Jo"]);
+    s.guests.clear();
     assert_eq!(wave(&mut IglooSave::default()), None, "no crew yet: the wave is kept");
     assert_eq!(wave(&mut s).unwrap().bricks, 600);
     assert_eq!(wave(&mut s), None, "once a day");

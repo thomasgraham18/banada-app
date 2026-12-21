@@ -42,10 +42,12 @@ pub enum Hat {
     Scarf,
     Goggles,
     Lantern,
+    ChefHat,
+    ExplorerCap,
 }
 
 impl Hat {
-    pub const ALL: [Hat; 4] = [Hat::Toque, Hat::Scarf, Hat::Goggles, Hat::Lantern];
+    pub const ALL: [Hat; 6] = [Hat::Toque, Hat::Scarf, Hat::Goggles, Hat::Lantern, Hat::ChefHat, Hat::ExplorerCap];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -53,6 +55,8 @@ impl Hat {
             Hat::Scarf => "Scarf",
             Hat::Goggles => "Goggles",
             Hat::Lantern => "Lantern",
+            Hat::ChefHat => "Chef hat",
+            Hat::ExplorerCap => "Explorer cap",
         }
     }
 
@@ -63,6 +67,8 @@ impl Hat {
             Hat::Scarf => "scarf",
             Hat::Goggles => "goggles",
             Hat::Lantern => "lantern",
+            Hat::ChefHat => "chef_hat",
+            Hat::ExplorerCap => "explorer_cap",
         }
     }
 
@@ -73,6 +79,8 @@ impl Hat {
             Hat::Scarf => Feat::FullIgloo,
             Hat::Goggles => Feat::IceLegs,
             Hat::Lantern => Feat::NightWatch,
+            Hat::ChefHat => Feat::OpenDoor,
+            Hat::ExplorerCap => Feat::OutVisiting,
         }
     }
 
@@ -92,6 +100,8 @@ impl Hat {
             Hat::Scarf => art::SCARF,
             Hat::Goggles => art::GOGGLES,
             Hat::Lantern => art::LAMP,
+            Hat::ChefHat => art::CHEF_HAT,
+            Hat::ExplorerCap => art::EXPLORER_CAP,
         }
     }
 }
@@ -138,7 +148,7 @@ fn hat_place(species: Species, hat: Hat) -> ((f32, f32), (f32, f32), f32) {
     use Species::*;
     match hat {
         // The middle of its brim, on the top of the head.
-        Hat::Toque => {
+        Hat::Toque | Hat::ChefHat | Hat::ExplorerCap => {
             let (x, y, s) = match species {
                 Puffin => (61.0, 29.0, 0.80),
                 Fox => (60.0, 41.0, 0.66),
@@ -149,7 +159,8 @@ fn hat_place(species: Species, hat: Hat) -> ((f32, f32), (f32, f32), f32) {
                 Bear => (60.0, 31.0, 0.84),
                 Hare => (60.0, 49.0, 0.74),
             };
-            ((22.0, 33.0), (x, y), s)
+            // The cap's brim is a little higher in its drawing.
+            ((22.0, if hat == Hat::ExplorerCap { 31.0 } else { 33.0 }), (x, y), s)
         }
         // The middle of the band, on the neck.
         Hat::Scarf => {
@@ -224,7 +235,9 @@ pub fn eyes(d: &Dressed) -> (Vec2, f32) {
 pub fn same_spot(hat: Hat, item: Item) -> bool {
     matches!(
         (hat, item),
-        (Hat::Scarf, Item::AuroraScarf | Item::BowTie) | (Hat::Goggles, Item::SnowShades) | (Hat::Toque, Item::Earmuffs)
+        (Hat::Scarf, Item::AuroraScarf | Item::BowTie)
+            | (Hat::Goggles, Item::SnowShades)
+            | (Hat::Toque | Hat::ChefHat | Hat::ExplorerCap, Item::Earmuffs)
     )
 }
 
@@ -435,7 +448,7 @@ pub fn tray_icon(d: &Dressed, holding: bool, size: u32) -> Option<Vec<u8>> {
         Species::Hare => (24.0, 8.0, 74.0),
     };
     // Only what is worn on the head shows.
-    let hat = d.hat.filter(|h| matches!(h, Hat::Toque | Hat::Goggles));
+    let hat = d.hat.filter(|h| matches!(h, Hat::Toque | Hat::Goggles | Hat::ChefHat | Hat::ExplorerCap));
     let wear = d.wear.filter(|i| matches!(i, Item::Earmuffs | Item::SnowShades));
     let mut svg = body(&Dressed { hat, wear, ..*d }, w / 12.0);
     if holding {
@@ -583,7 +596,7 @@ mod tests {
     #[test]
     fn every_buddy_draws_in_every_hat() {
         for species in Species::ALL {
-            for hat in [None, Some(Hat::Toque), Some(Hat::Scarf), Some(Hat::Goggles), Some(Hat::Lantern)] {
+            for hat in [None, Some(Hat::Toque), Some(Hat::Scarf), Some(Hat::Goggles), Some(Hat::Lantern), Some(Hat::ChefHat), Some(Hat::ExplorerCap)] {
                 let mut d = Dressed::plain(Buddy::of("x"));
                 d.buddy.species = *species;
                 d.hat = hat;

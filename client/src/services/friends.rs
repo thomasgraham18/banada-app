@@ -5,6 +5,11 @@
 //!
 //! "Appear Offline" and a new status go out at once.
 //!
+//! Two things go along only if the player opted in (both off until then,
+//! `share`): the PC's card (processor, graphics, memory, SSD or hard disk) and
+//! the newest pack installed or updated. A post without them takes them off the
+//! site, and switching one on or off goes out at once too.
+//!
 //! A player who is signed in also gets `me`: their account, and their buddy as
 //! all their PCs together know it.
 //!
@@ -12,10 +17,15 @@
 //! puts them in and says so with `got`, and the next post tells the site,
 //! which then stops sending them.
 //!
+//! Buddy visits come the same way (`games::visits`). Sending the player's
+//! buddy over is a post of its own (`send_visit`): the site decides, and only
+//! says ok, not again today, or not possible.
+//!
 //! With usage turned off in Settings no card goes out, and the player isn't
 //! in anyone's lineup. The site is often off: a failure is only logged.
 
 use std::{
+    collections::HashMap,
     sync::{
         mpsc::{self, Receiver, Sender},
         Arc,
@@ -27,9 +37,11 @@ use std::{
 use banada_core::{
     account::{parse_me, Me},
     buddy::{parse_gifts, parse_lineup, parse_lineup_keys, parse_taken, CardPost, Friend, Gift, Species, MAX_GOT},
+    visit::{parse_reply, parse_visits, Ask, Visit, Word},
+    pc_card::{PackNews, PcCard},
 };
 
-use super::{account, log};
+use super::{account, log, settings::Settings};
 
 const EVERY: Duration = Duration::from_secs(60);
 /// After no answer (or a site that doesn't know lineups yet).
@@ -42,6 +54,24 @@ const JUST_CAME: Duration = Duration::from_secs(2 * 60);
 /// After a longer gap (the PC slept) nobody "just came in".
 const GAP: Duration = Duration::from_secs(3 * 60);
 
+/// "Not possible" and the like can be tried again after this long.
+const TRY_AGAIN: Duration = Duration::from_secs(10 * 60);
+
+/// How sending the buddy to a friend went.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Sent {
+    Sending,
+    Ok,
+    /// Been there today, or enough for one day.
+    Already,
+    /// The site says it can't be right now.
+    No,
+    /// The site is from before visits.
+    Unsupported,
+    /// No answer.
+    Failed,
+}
+
 /// What the site answered.
 #[derive(Default)]
 struct Answer {
@@ -50,6 +80,7 @@ struct Answer {
     keys: Option<Vec<String>>,
     me: Option<Me>,
     gifts: Vec<Gift>,
+    visits: Vec<Visit>,
     /// The species other friends have claimed (one per person).
     taken: Vec<Species>,
     /// Signed in, but not let in yet.
@@ -64,7 +95,59 @@ pub enum Mine {
     Waiting,
 }
 
+type Visiting = Arc<dyn Fn(&str) -> Sent + std::marker::Send + Sync>;
+
+/// The UTC day, as the site counts them.
+fn today() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86_400)
+}
+
+fn post_visit(key: &str) -> Sent {
+    let Ok(body) = serde_json::to_value(Ask { to: key.to_owned() }) else { return Sent::Failed };
+    let Ok((server, turn)) = account::social_server() else { return Sent::Failed };
+    match server.post_answer("/visit", &body) {
+        Ok((status, answer)) => {
+            account::heard(status, turn);
+            read_visit(status, &answer)
+        }
+        Err(e) => {
+            log::info(format!("visit: no answer: {e}"));
+            Sent::Failed
+        }
+    }
+}
+
+fn read_visit(status: u16, answer: &[u8]) -> Sent {
+    match status {
+        200 => match parse_reply(answer) {
+            Some(Word::Ok) => Sent::Ok,
+            Some(Word::Already) => Sent::Already,
+            Some(Word::No) | None => Sent::No,
+        },
+        // A site from before visits.
+        404 | 405 => Sent::Unsupported,
+        401 | 403 => Sent::No,
+        _ => Sent::Failed,
+    }
+}
+
 type Send = Arc<dyn Fn(&CardPost) -> Result<Answer, String> + std::marker::Send + Sync>;
+
+/// Add what the player chose to share to a post with a card. `pc` is only
+/// asked when its switch is on. News is kept back while appearing offline.
+pub fn share(post: &mut CardPost, settings: &Settings, pc: impl FnOnce() -> Option<PcCard>, now: u64) {
+    if post.card.is_none() {
+        return;
+    }
+    if settings.share_pc_card {
+        post.pc = pc();
+    }
+    if settings.share_pack_activity && !post.appear_offline {
+        // With its own time, which the site cuts back to now if this PC's clock
+        // was ahead: cut back here, it would be new (and sent) every second.
+        post.news = settings.pack_news.clone().and_then(|n| Some(PackNews { t: n.t, ..n.cleaned(now)? }));
+    }
+}
 
 pub struct Friends {
     send: Send,
@@ -87,6 +170,15 @@ pub struct Friends {
     taken: Vec<Species>,
     /// The doorbell rang for a gift while a post was out: post again after.
     again: bool,
+    /// Buddy visits from the last answer, for the shell.
+    visits: Vec<Visit>,
+    visiting: Visiting,
+    went_tx: Sender<(String, Sent)>,
+    went_rx: Receiver<(String, Sent)>,
+    /// Per friend: how sending went, when, and on which day.
+    outings: HashMap<String, (Sent, Instant, u64)>,
+    /// Friends the buddy just reached, for the shell.
+    reached: Vec<String>,
 }
 
 impl Default for Friends {
@@ -99,7 +191,7 @@ impl Default for Friends {
             match status {
                 200 => {
                     let friends = parse_lineup(&answer).ok_or_else(|| "the answer isn't a lineup".to_owned())?;
-                    Ok(Answer { friends, keys: parse_lineup_keys(&answer), me: parse_me(&answer), gifts: parse_gifts(&answer), taken: parse_taken(&answer), waiting: false, turn })
+                    Ok(Answer { friends, keys: parse_lineup_keys(&answer), me: parse_me(&answer), gifts: parse_gifts(&answer), visits: parse_visits(&answer), taken: parse_taken(&answer), waiting: false, turn })
                 }
                 403 => Ok(Answer { waiting: true, turn, ..Answer::default() }),
                 _ => Err(format!("the site answered {status}")),
@@ -111,6 +203,7 @@ impl Default for Friends {
 impl Friends {
     fn with(send: Send) -> Self {
         let (tx, rx) = mpsc::channel();
+        let (went_tx, went_rx) = mpsc::channel();
         Friends {
             send,
             tx,
@@ -128,6 +221,57 @@ impl Friends {
             got: Vec::new(),
             taken: Vec::new(),
             again: false,
+            visits: Vec::new(),
+            visiting: Arc::new(post_visit),
+            went_tx,
+            went_rx,
+            outings: HashMap::new(),
+            reached: Vec::new(),
+        }
+    }
+
+    /// Buddy visits that just came. Put them in, then call `got`.
+    pub fn visits(&mut self) -> Vec<Visit> {
+        std::mem::take(&mut self.visits)
+    }
+
+    /// Send the player's buddy to the friend with this lineup key.
+    pub fn send_visit(&mut self, key: &str, repaint: impl Fn() + std::marker::Send + 'static) {
+        if matches!(self.outing(key), Some(Sent::Sending | Sent::Ok | Sent::Already)) {
+            return;
+        }
+        self.outings.insert(key.to_owned(), (Sent::Sending, Instant::now(), today()));
+        let (visiting, tx, key) = (self.visiting.clone(), self.went_tx.clone(), key.to_owned());
+        thread::spawn(move || {
+            let sent = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| visiting(&key))).unwrap_or(Sent::Failed);
+            let _ = tx.send((key, sent));
+            repaint();
+        });
+    }
+
+    /// How sending to this friend stands; `None`: it can be tried.
+    pub fn outing(&self, key: &str) -> Option<Sent> {
+        let (sent, at, day) = *self.outings.get(key)?;
+        let holds = match sent {
+            Sent::Sending => true,
+            Sent::Ok | Sent::Already => day == today(),
+            Sent::No | Sent::Unsupported | Sent::Failed => at.elapsed() < TRY_AGAIN,
+        };
+        holds.then_some(sent)
+    }
+
+    /// Friends the player's buddy reached since the last call.
+    pub fn reached(&mut self) -> Vec<String> {
+        self.collect_outings();
+        std::mem::take(&mut self.reached)
+    }
+
+    fn collect_outings(&mut self) {
+        while let Ok((key, sent)) = self.went_rx.try_recv() {
+            if sent == Sent::Ok {
+                self.reached.push(key.clone());
+            }
+            self.outings.insert(key, (sent, Instant::now(), today()));
         }
     }
 
@@ -186,7 +330,9 @@ impl Friends {
 
     /// Somebody else is signed in now, or nobody: ask afresh.
     pub fn forget(&mut self) {
+        let visiting = self.visiting.clone();
         *self = Friends::with(self.send.clone());
+        self.visiting = visiting;
     }
 
     /// Who opened Banada a moment ago.
@@ -206,9 +352,10 @@ impl Friends {
         }
         post.got = self.got.clone();
         // Friends shouldn't read "Playing" a minute after the game closed, and
-        // hiding must not wait. Also after a failure: each change tries once.
-        let news = (post.appear_offline, post.status) != (self.sent.appear_offline, self.sent.status);
-        let wait = if news {
+        // hiding (or no longer sharing) must not wait. Also after a failure:
+        // each change tries once.
+        let urgent = (post.appear_offline, post.status, &post.pc, &post.news) != (self.sent.appear_offline, self.sent.status, &self.sent.pc, &self.sent.news);
+        let wait = if urgent {
             Duration::ZERO
         } else if self.failed {
             AFTER_FAILURE
@@ -250,6 +397,7 @@ impl Friends {
                     // The site has read the `got` that went with this post.
                     self.got.retain(|id| !self.sent.got.contains(id));
                     self.gifts = answer.gifts;
+                    self.visits = answer.visits;
                     self.taken = answer.taken;
                 }
                 if answer.waiting {
@@ -291,7 +439,10 @@ impl Friends {
     /// friends, and `friend` that one just came in. Nothing is sent then.
     #[cfg(debug_assertions)]
     pub fn preview_from_env(&mut self) {
-        use banada_core::buddy::{Buddy, Card, Doing, Glow, Species, Temper};
+        use banada_core::{
+            buddy::{Buddy, Card, Doing, Glow, Species, Temper},
+            pc_card::{Storage, Verb},
+        };
         let words = std::env::var("BANADA_BUDDY_PREVIEW").unwrap_or_default();
         let has = |word: &str| words.split_whitespace().any(|w| w == word);
         // Brick by Brick's pictures have friends in them.
@@ -313,6 +464,8 @@ impl Friends {
             },
             here: status.is_some() || owner == "Kim",
             status,
+            pc: None,
+            news: None,
         };
         let list = vec![
             friend("Sam", "Pixel", Species::Fox, Glow::Violet, Glow::Amber, 104, Some("toque"), 1980, Some(Doing::Updating)),
@@ -321,6 +474,15 @@ impl Friends {
             friend("Kim", "Comet", Species::Owl, Glow::Violet, Glow::Mint, 12, None, 0, None),
             friend("", "Waffle", Species::Seal, Glow::Mint, Glow::Violet, 2, None, 240, None),
         ];
+        let mut list = list;
+        // Sam shares both, Jo only the PC.
+        let pc = |processor: &str, graphics: &str, memory_gb, storage| {
+            Some(PcCard { processor: processor.into(), graphics: graphics.into(), memory_gb, storage })
+        };
+        list[0].pc = pc("AMD Ryzen 7 7800X3D 8-Core Processor", "NVIDIA GeForce RTX 4070", 32, Storage::Ssd);
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        list[0].news = Some(PackNews { pack: "Banada SMP".into(), version: "2.0.3".into(), verb: Verb::Updated, t: now });
+        list[2].pc = pc("11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz", "Intel(R) UHD Graphics", 8, Storage::HardDisk);
         let shown = list.clone();
         self.send = Arc::new(move |_| Ok(Answer { friends: shown.clone(), ..Answer::default() }));
         if has("friend") {
@@ -341,7 +503,7 @@ mod tests {
 
     fn friend(name: &str, here: bool) -> Friend {
         let card = Card { name: name.into(), buddy: Buddy::of(name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None };
-        Friend { key: name.into(), owner: name.into(), card, here, status: None }
+        Friend { key: name.into(), owner: name.into(), card, here, status: None, pc: None, news: None }
     }
 
     #[test]
@@ -360,6 +522,35 @@ mod tests {
         assert!(friends.others().iter().all(|f| !f.here));
         friends.take("Me", list(vec![friend("Sam", true), friend("Jo", true)]));
         assert_eq!(came(&friends), None);
+    }
+
+    #[test]
+    fn sending_the_buddy_over_says_how_it_went() {
+        for (status, body, sent) in [
+            (200, r#"{"visit":"ok"}"#, Sent::Ok),
+            (200, r#"{"visit":"already"}"#, Sent::Already),
+            (200, r#"{"visit":"no"}"#, Sent::No),
+            (200, r#"{"visit":"something newer"}"#, Sent::No),
+            (404, "not found\n", Sent::Unsupported),
+            (403, "", Sent::No),
+            (429, "", Sent::Failed),
+        ] {
+            assert_eq!(read_visit(status, body.as_bytes()), sent, "{status} {body}");
+        }
+        let mut friends = Friends::with(Arc::new(|_| Err("not used".into())));
+        friends.visiting = Arc::new(|key| if key == "sam" { Sent::Ok } else { Sent::Unsupported });
+        let (tx, rx) = mpsc::channel();
+        for key in ["sam", "jo"] {
+            let tx = tx.clone();
+            friends.send_visit(key, move || {
+                let _ = tx.send(());
+            });
+            assert_eq!(friends.outing(key), Some(Sent::Sending));
+            rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        }
+        assert_eq!(friends.reached(), ["sam"]);
+        assert!(friends.reached().is_empty());
+        assert_eq!((friends.outing("sam"), friends.outing("jo"), friends.outing("kim")), (Some(Sent::Ok), Some(Sent::Unsupported), None));
     }
 
     #[test]
@@ -389,6 +580,32 @@ mod tests {
         assert_eq!(friends.others().len(), 1);
         // A new hat doesn't wait the whole minute.
         assert!(friends.poll("Me", CardPost { card: Some(friend("Me", true).card), keep: None, ..CardPost::default() }, done) <= AFTER_CHANGE);
+    }
+
+    #[test]
+    fn only_what_was_switched_on_is_shared() {
+        use banada_core::pc_card::{Verb, NEWS_SECONDS};
+        let pc = || Some(PcCard { processor: "p".into(), ..PcCard::default() });
+        let news = PackNews { pack: "Banada SMP".into(), version: "2".into(), verb: Verb::Updated, t: 100 };
+        let mut settings = Settings { pack_news: Some(news.clone()), ..Settings::default() };
+        let shared = |settings: &Settings, appear_offline, now| {
+            let mut post = CardPost { card: Some(friend("Me", true).card), appear_offline, ..CardPost::default() };
+            share(&mut post, settings, pc, now);
+            (post.pc, post.news)
+        };
+        assert_eq!(shared(&settings, false, 200), (None, None), "both are off until switched on");
+        settings.share_pc_card = true;
+        assert_eq!(shared(&settings, false, 200), (pc(), None));
+        settings.share_pack_activity = true;
+        assert_eq!(shared(&settings, false, 200), (pc(), Some(news)));
+        assert_eq!(shared(&settings, true, 200), (pc(), None), "news would give them away");
+        assert_eq!(shared(&settings, false, 100 + NEWS_SECONDS), (pc(), None), "old news");
+        // This PC's clock was put back since: still the same news every second.
+        assert_eq!(shared(&settings, false, 50), shared(&settings, false, 51));
+        // No card (usage off, or no buddy): nothing at all.
+        let mut post = CardPost::default();
+        share(&mut post, &settings, pc, 200);
+        assert_eq!(post, CardPost::default());
     }
 
     #[test]

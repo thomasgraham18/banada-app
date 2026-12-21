@@ -22,6 +22,8 @@ use crate::services::{
 /// Buddies came to Banada then: no earlier for one that moved in before this
 /// was kept.
 const FIRST_DAY: &str = "2026-12-20";
+/// "Full wardrobe": this many hats.
+const WARDROBE: u32 = 4;
 /// A slide shorter than this isn't one.
 pub const SLIDE: u32 = 100;
 
@@ -142,8 +144,9 @@ pub fn progress(feat: Feat, save: &BuddySave) -> Option<(u32, u32)> {
         Feat::Avalanche => (save.best, 5000),
         Feat::Regular => (save.days, 7),
         Feat::Furniture => (save.days, 100),
-        Feat::Wardrobe => (save.hats.len() as u32, Hat::ALL.len() as u32),
-        Feat::Unpacked | Feat::FullIgloo | Feat::NightWatch => return None,
+        Feat::Wardrobe => (save.hats.len() as u32, WARDROBE),
+        // Visits are counted in the igloo (`games::visits`).
+        Feat::Unpacked | Feat::FullIgloo | Feat::NightWatch | Feat::OpenDoor | Feat::OutVisiting => return None,
     };
     Some((have.min(need), need))
 }

@@ -630,15 +630,16 @@ pub fn build(save: &mut IglooSave, friends: &[Friend]) -> Option<(Landmark, Gain
 
 // -------------------------------------------------------------- Visitors ---
 
-/// Where a live buddy visit would be counted, once Banada has such a thing:
-/// today only the lineup says who is in.
-fn visiting_now(friend: &Friend) -> bool {
-    friend.here
+/// In Banada now, or `standing`: their buddy is by your igloo on a visit.
+fn visiting_now(friend: &Friend, standing: Option<&str>) -> bool {
+    friend.here || standing == Some(friend.key.as_str())
 }
 
-/// The friends who have an igloo and are in: they are visiting.
-pub fn visitors<'a>(save: &BrickSave, friends: &'a [Friend]) -> Vec<&'a Friend> {
-    friends.iter().filter(|f| visiting_now(f) && save.guests.iter().any(|g| g.key == f.key)).take(GUESTS).collect()
+/// The friends who have an igloo and are visiting (`visiting_now`).
+pub fn visitors<'a>(save: &IglooSave, friends: &'a [Friend]) -> Vec<&'a Friend> {
+    // The first guest stands by the igloo; the others wait their turn.
+    let standing = save.guests.first().map(|g| g.from.as_str());
+    friends.iter().filter(|f| visiting_now(f, standing) && save.bricks.guests.iter().any(|g| g.key == f.key)).take(GUESTS).collect()
 }
 
 /// Wave at a visitor: once a day, ten minutes of the crew's work. With no
