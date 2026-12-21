@@ -119,7 +119,7 @@ fn change(settings: &mut SettingsStore, notes: &mut Notifications, f: impl FnOnc
     let save = &settings.get().buddy;
     let now = stage(save);
     if now > before {
-        notes.push(Level::Success, format!("{} grew up: {}", save.name, now.label()), now.brings());
+        notes.push(Level::Success, format!("{} grew up: {}", save.name, now.name(super::of(settings.get()).buddy.species)), now.brings());
         settings.update(|s| {
             let day = s.buddy.last_day.clone();
             s.buddy.memories.news(&day, "stage", now.label());

@@ -309,7 +309,7 @@ pub struct BuddyPost {
     pub species: String,
     pub color: String,
     pub picture: String,
-    /// The stage it reached ("Fledgling"), and what that brings.
+    /// The stage it reached ("Yearling"), and what that brings.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stage: Option<Earned>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -337,7 +337,7 @@ fn tell(link: &BotLink, news: &News) -> Result<(), String> {
             species,
             color,
             picture,
-            stage: stage.map(|s| Earned { name: s.label(), how: s.brings() }),
+            stage: stage.map(|s| Earned { name: s.name(b.species), how: s.brings() }),
             achievements: feats.iter().map(|f| Earned { name: f.label(), how: f.how() }).collect(),
         }),
     }
