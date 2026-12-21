@@ -230,6 +230,15 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
+    fn sees_which_programs_run() {
+        let me = std::env::current_exe().unwrap();
+        let name = me.file_name().unwrap().to_string_lossy().to_uppercase();
+        assert_eq!(is_running(&name), Some(true));
+        assert_eq!(is_running("no-such-program-banada.exe"), Some(false));
+    }
+
+    #[test]
     fn reads_clock_times() {
         assert_eq!(parse_clock("05:00"), Some((5, 0)));
         assert_eq!(parse_clock(" 23:59 "), Some((23, 59)));
