@@ -3,7 +3,8 @@
 Last updated: 2026-12-20. Read `agent.md` first for conventions and rules.
 
 ## Where things stand
-- **Banada 0.10.0** is released (2026-12-20), with its updates served from the owner's site. It adds
+- **Banada 0.11.0** is released (2026-12-20), with its updates served from the owner's site. It keeps a
+  Minecraft pack's version and author the same in Prism and Banada. 0.10.0 added
   Sync from Prism to the admin's Minecraft page. 0.9.0 added the Mod settings tab to its Server page. 0.8.3 added
   approved install ids (access control, off until the owner turns it on), the new names and
   icons, the MIT licence, SECURITY.md and the README's privacy note.

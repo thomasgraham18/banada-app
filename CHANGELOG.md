@@ -7,6 +7,8 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-20
+
 ### Added
 - Banada Admin: a Minecraft pack has a **version** and **author** you can set, and a linked pack
   keeps them the same as Prism's (the version and author fields of Prism's Modrinth and CurseForge
