@@ -457,7 +457,7 @@ fn friend_card(
         // What the app said happened: the real answer to "did it install?".
         if !f.outcomes.is_empty() {
             ui.add_space(6.0);
-            kit::mono_label(ui, "Did", 11.0, kit::CYAN, 0.2);
+            kit::mono_label(ui, "Did", 11.0, ACCENT, 0.2);
             for (t, pack, o) in f.outcomes.iter().take(6) {
                 let color = if o.ok { GREEN } else { RED };
                 ui.label(RichText::new(format!("{} · {}", usage::outcome_line(pack, o), usage::format_ago(*t, now))).color(color));
@@ -638,5 +638,105 @@ mod tests {
         assert!(set_blocked(&dir, &who, true).is_err());
         assert_eq!(std::fs::read(dir.join("blocked.json")).unwrap(), b"{ not json");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// One friend's card, drawn without a window and clicked like a person would.
+    struct Rig {
+        ctx: egui::Context,
+        friends: Vec<Friend>,
+        list: Blocked,
+        asking: Option<ConfirmBlock>,
+        texts: Vec<(String, egui::Rect)>,
+    }
+
+    impl Rig {
+        fn new(friends: Vec<Friend>) -> Rig {
+            let ctx = egui::Context::default();
+            crate::theme::setup(&ctx);
+            let mut rig = Rig { ctx, friends, list: Blocked::default(), asking: None, texts: Vec::new() };
+            rig.frame(Vec::new());
+            rig.frame(Vec::new());
+            rig
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) {
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 900.0));
+            let input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
+            let mut action = None;
+            let mut out = self.ctx.run_ui(input, |ui| {
+                let mut blocking = Blocking { list: &self.list, asking: self.asking.as_ref(), action: None };
+                let access = Access::default();
+                friend_card(ui, &self.friends[0], &self.friends, &mut Default::default(), false, &mut None, &access, &mut None, &mut blocking);
+                action = action.take().or(blocking.action);
+            });
+            out.textures_delta.clear();
+            match action {
+                Some(BlockAction::Ask(ask)) => self.asking = Some(ask),
+                Some(BlockAction::Cancel) => self.asking = None,
+                Some(BlockAction::Set(who, yes)) => {
+                    self.asking = None;
+                    self.list.set(&who, yes).unwrap();
+                }
+                None => {}
+            }
+            self.texts.clear();
+            for s in &out.shapes {
+                collect(&s.shape, &mut self.texts);
+            }
+        }
+
+        fn shows(&self, text: &str) -> bool {
+            self.texts.iter().any(|(t, _)| t.to_lowercase().contains(&text.to_lowercase()))
+        }
+
+        fn click(&mut self, text: &str) {
+            let found = self.texts.iter().find(|(t, _)| t.to_lowercase() == text.to_lowercase());
+            let pos = found.unwrap_or_else(|| panic!("no \"{text}\" in {:?}", self.texts)).1.center();
+            self.frame(vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                let button = egui::PointerButton::Primary;
+                self.frame(vec![egui::Event::PointerButton { pos, button, pressed, modifiers: Default::default() }]);
+            }
+            // Long enough for a folded part to open.
+            for _ in 0..30 {
+                self.frame(Vec::new());
+            }
+        }
+    }
+
+    fn collect(shape: &egui::Shape, out: &mut Vec<(String, egui::Rect)>) {
+        match shape {
+            egui::Shape::Text(t) => out.push((t.galley.text().to_owned(), t.visual_bounding_rect())),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| collect(s, out)),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn a_pc_is_blocked_only_after_the_question_and_can_be_unblocked() {
+        let mut rig = Rig::new(vec![friend(Some("a"), Some("Alex"), "203.0.113.7")]);
+        rig.click("Block");
+        assert!(rig.shows("Block Alex?") && rig.list.is_empty());
+        rig.click("Cancel");
+        assert!(!rig.shows("Block Alex?") && rig.list.is_empty());
+        rig.click("Block");
+        rig.click("Block it");
+        assert!(rig.list.ids.contains(&"a".repeat(32)));
+        // Blocked: Unblock is offered, and not Approve, which would change nothing.
+        assert!(!rig.shows("Block Alex?") && !rig.shows("Approve"));
+        rig.click("Unblock");
+        assert!(rig.list.is_empty() && rig.shows("Approve"));
+    }
+
+    #[test]
+    fn a_visitor_without_an_id_is_blocked_by_address() {
+        let mut rig = Rig::new(vec![friend(None, None, "192.0.2.55"), friend(Some("b"), Some("Sam"), "192.0.2.55")]);
+        rig.click("Addresses (1)");
+        rig.click("Block address");
+        assert!(rig.shows("Block 192.0.2.55?") && rig.shows("shuts out: Sam") && rig.list.is_empty());
+        rig.click("Block it");
+        assert_eq!(rig.list.ips.first().map(String::as_str), Some("192.0.2.55"));
+        rig.click("Unblock");
+        assert!(rig.list.is_empty());
     }
 }

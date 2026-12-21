@@ -58,9 +58,9 @@ pub(super) fn mod_list(ui: &mut egui::Ui, groups: &[Group], open: Option<&Config
         let count = if words.is_empty() { g.group.files.len() } else { total };
         let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width() - 8.0, 32.0), Sense::click());
         let fill = if chosen {
-            SEL_BG
+            look().selected
         } else if response.hovered() {
-            HOVER_BG
+            look().hover
         } else {
             egui::Color32::TRANSPARENT
         };
@@ -69,7 +69,7 @@ pub(super) fn mod_list(ui: &mut egui::Ui, groups: &[Group], open: Option<&Config
         let mut inner = ui.new_child(inner);
         inner.add(egui::Label::new(RichText::new(count.to_string()).font(mono(11.0)).color(MUTED)).selectable(false));
         inner.with_layout(Layout::left_to_right(Align::Center), |ui| {
-            let color = if chosen { ACCENT } else { TEXT };
+            let color = if chosen { accent() } else { TEXT };
             ui.add(egui::Label::new(RichText::new(&g.group.name).color(color)).truncate().selectable(false));
         });
         if response.hovered() {
@@ -90,13 +90,13 @@ pub(super) fn mod_list(ui: &mut egui::Ui, groups: &[Group], open: Option<&Config
 /// One word in a row to pick from.
 fn choice(ui: &mut egui::Ui, label: &str, chosen: bool) -> bool {
     let response = ui.add(
-        egui::Label::new(RichText::new(label).font(mono(12.0)).color(if chosen { ACCENT } else { MUTED }))
+        egui::Label::new(RichText::new(label).font(mono(12.0)).color(if chosen { accent() } else { MUTED }))
             .selectable(false)
             .sense(Sense::click()),
     );
     if chosen {
         let r = response.rect;
-        ui.painter().hline(r.x_range(), r.bottom() + 2.0, egui::Stroke::new(1.0, ACCENT));
+        ui.painter().hline(r.x_range(), r.bottom() + 2.0, egui::Stroke::new(1.0, accent()));
     }
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -201,7 +201,7 @@ pub(super) fn file_view(
     let target = target.filter(|_| open.file.place != Place::ServerConfig);
 
     ui.horizontal(|ui| {
-        if link(ui, "Open folder", ACCENT, true) {
+        if link(ui, "Open folder", accent(), true) {
             act = Some(Act::ShowFolder);
         }
         ui.add(egui::Label::new(RichText::new(&open.file.rel).font(mono(11.0)).color(MUTED)).truncate());
@@ -388,7 +388,7 @@ fn setting_row(ui: &mut egui::Ui, open: &mut Open, s: &Setting) -> Option<Act> {
             control(ui, open, s);
             if let Some((default, _)) = open.defaults.of(s).filter(|(d, _)| *d != s.value) {
                 ui.horizontal(|ui| {
-                    if s.editable && link(ui, "Reset", ACCENT, true) {
+                    if s.editable && link(ui, "Reset", accent(), true) {
                         act = Some(Act::Put(s.path.clone(), default.clone()));
                     }
                     let text = RichText::new(format!("Default: {}", default.display())).font(regular(12.0)).color(AMBER);

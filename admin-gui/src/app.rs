@@ -423,7 +423,7 @@ impl eframe::App for App {
         // The window has no Windows frame: this is its title bar.
         egui::Panel::top("admin-title-bar")
             .exact_size(kit::TITLE_BAR_HEIGHT)
-            .frame(egui::Frame::new().fill(kit::NAV_BG))
+            .frame(egui::Frame::new().fill(BG))
             .show(ui, |ui| kit::window::title_bar(ui, |_| ()));
         crate::help::banner(self, ui);
         self.update_banner(ui);
@@ -489,7 +489,7 @@ pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
     let panel = egui::Panel::left("nav")
         .exact_size(kit::NAV_WIDTH)
         .resizable(false)
-        .frame(egui::Frame::new().fill(kit::NAV_BG).inner_margin(Margin { left: 30, right: 30, top: 24, bottom: 24 }))
+        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 30, right: 30, top: 24, bottom: 24 }))
         .show(ui, |ui| {
             brand(ui, 44.0);
             ui.add_space(28.0);
@@ -515,10 +515,10 @@ pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
                 kit::mono_label(ui, concat!("Banada Admin ", env!("CARGO_PKG_VERSION")), 11.0, MUTED, 0.06);
             });
         });
-    // The sidebar's edge: a faint cyan line.
+    // The sidebar's edge: a faint violet line.
     let edge = panel.response.rect;
     ui.painter()
-        .vline(edge.right(), edge.y_range(), egui::Stroke::new(1.0, kit::CYAN.gamma_multiply(0.2)));
+        .vline(edge.right(), edge.y_range(), egui::Stroke::new(1.0, ACCENT.gamma_multiply(0.2)));
     if let Some(screen) = go {
         app.go(screen);
     }
@@ -537,8 +537,8 @@ impl App {
         egui::Panel::top("admin-update")
             .frame(
                 egui::Frame::new()
-                    .fill(kit::ACCENT.gamma_multiply(0.05))
-                    .stroke(egui::Stroke::new(1.0, kit::ACCENT.gamma_multiply(0.5)))
+                    .fill(ACCENT.gamma_multiply(0.05))
+                    .stroke(egui::Stroke::new(1.0, ACCENT.gamma_multiply(0.5)))
                     .inner_margin(Margin::symmetric(24, 8)),
             )
             .show(ui, |ui| {

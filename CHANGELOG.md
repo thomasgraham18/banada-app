@@ -12,6 +12,10 @@ MINOR for features or breaking changes and PATCH for fixes).
   The site refuses it everything from its next request, even with access control off. Nothing is
   blocked automatically; the page lists who is blocked, with Unblock.
 
+### Changed
+- **Banada Admin is black with violet lines** instead of navy with cyan ones, so its window can't be
+  mistaken for Banada's. Banada and Banada Panel look the same as before.
+
 ### Fixed
 - **Check my PC** lists every drive built into the PC, not only the ones Banada and Prism use.
 

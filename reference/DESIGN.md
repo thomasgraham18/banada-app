@@ -21,7 +21,7 @@ gradient), which is in git history, and before it the terminal style.
 
 | Token | Hex | Use |
 |---|---|---|
-| `GROUND` (= `BG`, `NAV_BG`) | `#070B1F` | The window. Never pure black, never a gradient |
+| `GROUND` (= `BG`, `NAV_BG`) | `#070B1F` | The window. Never a gradient, and never pure black (that is Banada Admin) |
 | `CYAN` (= `ACCENT`) | `#7FF0FF` | Main line colour: outlines, active nav, progress, focus, links |
 | `CORAL` | `#FF8A7A` | **The one call to action** (primary button, ON AIR). At most one coral thing per screen |
 | `CORAL_GLOW` | `#FF6A5C` | The glow around coral things and the script titles |
@@ -37,6 +37,22 @@ gradient), which is in git history, and before it the terminal style.
 | `LINE_SOFT` | `#1F2540` | Dividers between list rows |
 | `TRACK` | `#1F394C` | Unlit part of a progress line, scroll bar handle (cyan at 20 %) |
 | `FIELD_BG`, `SURFACE`, `SURFACE_HOVER`, `SELECTED_BG` | barely off the ground | Text fields, menus, a row under the mouse, a selected row. Cards have no fill |
+
+**Banada Admin is black and violet** (owner, 2026-12-21), so its window can't be taken for
+Banada's: the `BLACK` look in `tokens.rs`. Banada and Banada Panel use `ARCTIC`, the table above.
+Text, status colours, coral and the script titles are the same in both; only these change:
+
+| `Look` field | Admin | Instead of |
+|---|---|---|
+| `ground` | `#000000` | `GROUND`, `BG`, `NAV_BG` |
+| `accent`, `accent_hover` | `#B49CFF`, `#DCD1FF` | `CYAN`, `ACCENT_HOVER` |
+| `field`, `surface` | `#0C0A12`, `#0E0C15` | `FIELD_BG`, `SURFACE` |
+| `hover`, `selected` | `#151120`, `#211A33` | `SURFACE_HOVER`, `SELECTED_BG` |
+| `line`, `line_soft`, `track` | `#302C3C`, `#221F2B`, `#2B253D` | `LINE`, `LINE_SOFT`, `TRACK` |
+
+Code shared by the apps (`ui/`, `mccp-panel/`) uses `look()` and `accent()` for these, never the
+constants. Admin's screens use the names in `admin-gui/src/theme.rs` (a test checks that they do).
+The console's own lines and the CPU line on the Server page stay cyan, next to violet ones.
 
 The older names stay as aliases so screens build unchanged; new code should use the Line Igloo
 names. Status colours only for status, never decoration.
@@ -96,7 +112,7 @@ names. Status colours only for status, never decoration.
 - **Home:** the neon igloo line drawing (`paint::igloo`: cyan dome and bricks, violet ground,
   coral door as the only warm accent, a few stars), a script greeting under it and one line on
   how things stand, then the feature cards, Updates and Recent activity.
-- **Admin:** same sidebar ("Banada" + ADMIN tag, numbered entries). Publish shows the **ON AIR**
+- **Admin:** black and violet (see Colours), same sidebar ("Banada" + ADMIN tag, numbered entries). Publish shows the **ON AIR**
   neon sign (`on_air_sign`) while the site is being served.
 
 ## 3. Components (`ui/src/widgets.rs`)
