@@ -1,0 +1,44 @@
+name: Friend sharing test (temporary)
+on:
+  push:
+    branches: ["friend-sharing-test"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    env:
+      BANADA_SERVER_URL: http://127.0.0.1:9
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test
+        run: cargo test --workspace --locked --no-fail-fast
+      - name: Clippy
+        if: always()
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Screenshots
+        if: always()
+        continue-on-error: true
+        run: |
+          cargo build --locked -p client
+          New-Item -ItemType Directory -Force shots, target\debug | Out-Null
+          Copy-Item installer\portable.txt target\debug\
+          foreach ($view in "optins", "friends tall", "rich") {
+            Remove-Item -Recurse -Force target\debug\data -ErrorAction SilentlyContinue
+            $env:BANADA_BUDDY_PREVIEW = $view
+            $env:BANADA_SCREENSHOT = "$PWD\shots\$($view -replace ' ','-').bmp"
+            $p = Start-Process target\debug\banada.exe -PassThru
+            if (-not $p.WaitForExit(60000)) { $p.Kill() }
+          }
+          Get-ChildItem shots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: shots
+          path: shots/*
