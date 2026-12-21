@@ -7,6 +7,8 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-21
+
 ### Added
 - **Your buddy's own page.** Click your buddy in the sidebar: how it feels now, its traits, name and hats,
   what you did together (days, packs, hours played, slides, fish), how far it is from growing up with a
