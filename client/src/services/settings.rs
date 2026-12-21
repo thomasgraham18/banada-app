@@ -455,6 +455,7 @@ mod tests {
         assert_eq!(s.downloads_folder, None);
         s.last_page = "activity".into();
         s.sidebar_folded = true;
+        s.sign_in_ready = true;
         s.downloads_folder = Some(PathBuf::from(r"D:\Stuff"));
         s.skip_content_checks = true;
         s.announced_updates.insert("mods/example".into(), "1.2.0".into());
