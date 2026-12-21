@@ -17,7 +17,7 @@ use std::{
 use banada_ui::{self as kit, space, text, Tone};
 use eframe::egui::{self, Id, Key, Margin, Modifiers, RichText};
 
-use banada_core::{buddy::Doing, catalog::{Catalog, Experience}};
+use banada_core::{buddy::Doing, catalog::{Catalog, Experience}, pc_card::{PackNews, Verb}};
 
 use crate::{
     features::{Card, ContentUpdate, Cx, Feature, Playable},
@@ -394,8 +394,10 @@ impl Mods {
 
     fn start(&mut self, cx: &mut Cx, what: &'static str, pack_id: &str, cmd: Command) {
         let mut had_it = false;
+        let mut pack = None;
         if let Some(row) = self.row_mut(pack_id) {
             had_it = is_installed(row);
+            pack = Some((row.view.entry.name.clone(), row.view.entry.version.clone()));
             row.note = None;
             row.prompt = None;
             row.confirm_uninstall = false;
@@ -419,6 +421,10 @@ impl Mods {
             "Installing" => {
                 cx.tasks.counts_as(task, Deed::Brought(pack_id.to_owned()));
                 cx.tasks.shows_as(task, if had_it { Doing::Updating } else { Doing::Installing });
+                if let Some((pack, version)) = pack {
+                    let verb = if had_it { Verb::Updated } else { Verb::Installed };
+                    cx.tasks.announces(task, PackNews { pack, version, verb, t: 0 });
+                }
             }
             "Repairing" => cx.tasks.counts_as(task, Deed::Tool(Tool::Repair)),
             _ => {}

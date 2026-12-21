@@ -26,6 +26,7 @@ use banada_core::{
     account::{Keep, Me, Outcome},
     aura::Aura,
     buddy::{Buddy, Feat},
+    pc_card::PackNews,
     quiz::Answers,
 };
 use banada_ui::{buddy::Hat, Item, Theme};
@@ -249,6 +250,10 @@ pub struct Settings {
     /// Opt-in: friends see what this PC last installed or updated
     /// ("Sam updated to 2.0.3"). Off until the player turns it on.
     pub share_pack_activity: bool,
+    /// The newest pack installed or updated here: its name and version only.
+    /// Sent to friends only while `share_pack_activity` is on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pack_news: Option<PackNews>,
     /// Opt-in: the Discord profile shows the game being played on this PC
     /// (not only Banada's packs). Off until the player turns it on; never
     /// sent to Banada's site.
@@ -364,6 +369,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         do_not_disturb: take(&mut fields, "do_not_disturb"),
         share_pc_card: take(&mut fields, "share_pc_card"),
         share_pack_activity: take(&mut fields, "share_pack_activity"),
+        pack_news: take(&mut fields, "pack_news"),
         discord_show_game: take(&mut fields, "discord_show_game"),
         optins_seen: take(&mut fields, "optins_seen"),
         skip_unhinged: take(&mut fields, "skip_unhinged"),

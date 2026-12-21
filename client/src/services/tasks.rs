@@ -23,7 +23,7 @@ use std::{
     thread,
 };
 
-use banada_core::buddy::Doing;
+use banada_core::{buddy::Doing, pc_card::PackNews};
 
 use super::deeds::Deed;
 
@@ -63,6 +63,8 @@ pub struct TaskInfo {
     pub deed: Option<Deed>,
     /// What friends see while it runs.
     pub doing: Option<Doing>,
+    /// The pack it installs or updates, remembered if it finishes well.
+    pub news: Option<PackNews>,
     /// Cancel was pressed: later progress keeps saying "Cancelling…" and
     /// doesn't offer Cancel again.
     cancel_requested: bool,
@@ -152,6 +154,7 @@ impl Tasks {
             state: TaskState::Running,
             deed: None,
             doing: None,
+            news: None,
             cancel_requested: false,
         });
         if let Some(cancel) = cancel {
@@ -207,6 +210,14 @@ impl Tasks {
     pub fn shows_as(&mut self, id: TaskId, doing: Doing) {
         if let Some(t) = self.get_running_mut(id) {
             t.doing = Some(doing);
+        }
+    }
+
+    /// This task installs or updates a pack: news if it finishes well
+    /// (`t` is filled in then).
+    pub fn announces(&mut self, id: TaskId, news: PackNews) {
+        if let Some(t) = self.get_running_mut(id) {
+            t.news = Some(news);
         }
     }
 

@@ -32,6 +32,7 @@ use std::{
 
 use banada_core::{
     buddy::Doing,
+    pc_card::{PackNews, Verb},
     catalog::{Catalog, CatalogEntry, Experience},
     detect::prism::{self as find_prism, Lookup, Prism},
     install::{self, InstallContext, Progress},
@@ -338,6 +339,8 @@ impl Minecraft {
         let entry = pack.entry.clone();
         let id = entry.id.clone();
         let verb = if matches!(pack.installed, Installed::Yes { .. }) { "Updating" } else { "Installing" };
+        let happened = if verb == "Updating" { Verb::Updated } else { Verb::Installed };
+        let news = PackNews { pack: entry.name.clone(), version: pack.version.clone(), verb: happened, t: 0 };
         self.failed.remove(&id);
         self.done.remove(&id);
         self.message = None;
@@ -349,6 +352,7 @@ impl Minecraft {
         });
         cx.tasks.counts_as(task, Deed::Brought(id.clone()));
         cx.tasks.shows_as(task, if verb == "Updating" { Doing::Updating } else { Doing::Installing });
+        cx.tasks.announces(task, news);
         self.running.push(Running { task, pack: id, job: Job::Install });
         true
     }

@@ -13,7 +13,7 @@ mod settings_page;
 mod sign_in;
 mod snow_run;
 
-use banada_core::{buddy::{CardPost, Doing}, detect::running::Game, doorbell::Ring};
+use banada_core::{buddy::{CardPost, Doing}, detect::running::Game, doorbell::Ring, pc_card::PackNews};
 use banada_ui::{self as kit, space, NAV_FOLDED_WIDTH, NAV_WIDTH, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
 use std::sync::Arc;
@@ -34,7 +34,8 @@ use crate::{
         games_running::GameWatch,
         optins,
         doorbell::Doorbell,
-        friends::{Friends, Mine},
+        friends::{self, Friends, Mine},
+        pc,
         tasks::{Ended, Tasks},
         updates::Updates,
     },
@@ -370,6 +371,11 @@ impl App {
                 Ended::Cancelled(m) => (Level::Info, m),
             };
             self.buddy.task_ended(level == Level::Error);
+            // Kept whether or not it is shared: only `friends::share` sends it.
+            if let (Level::Success, Some(news)) = (level, &task.news) {
+                let news = PackNews { t: now_secs(), ..news.clone() };
+                self.settings.update(|s| s.pack_news = Some(news));
+            }
             if let (Level::Success, Some(deed)) = (level, &task.deed) {
                 self.buddy.did(deed, &mut self.settings, &mut self.notes);
             }
@@ -391,6 +397,8 @@ impl App {
             let repaint = ctx.clone();
             let playing = self.features.iter().any(|f| f.playing().is_some());
             let mut post = buddy::post(settings, doing(self.help.help.active(), &self.tasks, playing));
+            let wake = ctx.clone();
+            friends::share(&mut post, settings, || pc::card(move || wake.request_repaint()), now_secs());
             if post.card.is_some() {
                 // For the owner's Buddies page only (`games::gift`).
                 post.purse = Some(gift::purse(self.games.igloo.get()));
@@ -1017,6 +1025,11 @@ fn discord_activity(
             None => open.then(|| discord::Activity { details: "In the app".into(), state: String::new(), since: None, buddy }),
         },
     }
+}
+
+/// Seconds since 1970.
+pub fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 /// What this PC is busy with, for the friends' lineup: only what Banada itself
