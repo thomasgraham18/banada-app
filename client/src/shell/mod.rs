@@ -788,7 +788,7 @@ impl eframe::App for App {
             Page::CheckPc => check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)),
             Page::Settings => settings_page::show(ui, &mut cx, updates, content, report, account),
             Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others(), games.igloo.get()).or(nav),
-            Page::SnowRun => snow_run.show(ui, cx.settings, server_asleep, friends.others(), games.igloo.get().uses(kit::Item::RunTrail)),
+            Page::SnowRun => nav = snow_run.show(ui, cx.settings, server_asleep, friends.others(), games.igloo.get().uses(kit::Item::RunTrail)).or(nav),
             Page::PolarPulse | Page::Igloo21 | Page::Pantry | Page::SnowMarket => {
                 let moves = buddy.moves();
                 nav = games.show(page, ui, cx.settings, cx.notes, moves).or(nav);

@@ -16,7 +16,7 @@ use banada_ui::{
 use banada_core::buddy::{Friend, Species};
 use eframe::egui::{self, vec2, Align2, Event, Key, Rect, RichText, Sense, Stroke};
 
-use super::{buddy, page_frame};
+use super::{buddy, page_frame, Nav, Page};
 use crate::services::settings::SettingsStore;
 
 /// Scene units per metre.
@@ -256,8 +256,9 @@ impl SnowRun {
         self.sardines = sardines;
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, server_asleep: bool, friends: &[Friend], trail: bool) {
+    pub fn show(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, server_asleep: bool, friends: &[Friend], trail: bool) -> Option<Nav> {
         let dressed = buddy::of(settings.get());
+        let mut nav = None;
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             kit::page_scroll(ui, |ui| {
                 let best = settings.get().buddy.best;
@@ -275,7 +276,8 @@ impl SnowRun {
                         });
                     },
                 );
-                ui.add_space(space::S);
+                nav = super::games::games_row(ui, Page::SnowRun);
+                ui.add_space(space::M);
                 let width = ui.available_width().min(SCENE.x);
                 let (rect, response) = ui.allocate_exact_size(vec2(width, width * SCENE.y / SCENE.x), Sense::click_and_drag());
                 self.play(ui, &response);
@@ -300,6 +302,7 @@ impl SnowRun {
                 words(ui, settings, dressed, friends);
             });
         });
+        nav
     }
 
     /// Take the keys and the mouse, and move the game along.

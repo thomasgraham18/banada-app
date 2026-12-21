@@ -286,19 +286,70 @@ fn header_with(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: 
             });
         },
     );
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 22.0;
-        for (page, name, _) in PLACES {
-            let color = if page == here { kit::MUTED } else { kit::accent() };
-            if page == here {
-                ui.label(RichText::new(name).font(text(14.0)).color(color));
-            } else if kit::link(ui, name, color, true) {
-                nav = Some(Nav::Go(page));
-            }
-        }
-    });
+    if let Some(go) = games_row(ui, here) {
+        nav = Some(go);
+    }
     ui.add_space(space::M);
     nav
+}
+
+/// The two shops, kept apart from the games on the right, each in its own colour.
+const SHOPS: [(Page, &str, Color32); 2] = [(Page::Pantry, "Pantry", kit::AMBER), (Page::SnowMarket, "Snow Market", kit::MINT)];
+
+/// The row under a game page's title: the games as links on the left, the
+/// shops as boxes on the right. Snow Run shows it too.
+pub fn games_row(ui: &mut egui::Ui, here: Page) -> Option<Nav> {
+    let (games, shops) = kit::split_row(
+        ui,
+        |ui| {
+            ui.add_space(6.0);
+            let mut nav = None;
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 22.0;
+                for (page, name, _) in PLACES.iter().filter(|(p, ..)| !SHOPS.iter().any(|(s, ..)| s == p)) {
+                    if *page == here {
+                        ui.label(RichText::new(*name).font(text(14.0)).color(kit::MUTED));
+                    } else if kit::link(ui, name, kit::accent(), true) {
+                        nav = Some(Nav::Go(*page));
+                    }
+                }
+            });
+            nav
+        },
+        |ui| {
+            ui.spacing_mut().item_spacing.x = space::S;
+            let mut nav = None;
+            // Right to left: the last shop goes on first.
+            for (page, name, color) in SHOPS.iter().rev() {
+                if shop_box(ui, name, *color, *page == here) {
+                    nav = Some(Nav::Go(*page));
+                }
+            }
+            nav
+        },
+    );
+    games.or(shops)
+}
+
+/// A square outlined box in the shop's colour, lit while you are in it.
+fn shop_box(ui: &mut egui::Ui, label: &str, color: Color32, here: bool) -> bool {
+    let galley = ui.painter().layout_job(kit::spaced_job(&label.to_uppercase(), kit::mono_bold(12.0), color, 0.12));
+    let text_width = galley.size().x - galley.job.sections[0].format.extra_letter_spacing;
+    let (rect, response) = ui.allocate_exact_size(vec2(text_width + 28.0, 32.0), if here { Sense::hover() } else { Sense::click() });
+    let hover = ui.ctx().animate_bool_with_time(response.id, !here && response.hovered(), 0.12);
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let fill = if here { 0.12 } else { 0.05 + 0.07 * hover };
+        painter.rect_filled(rect, 0, color.gamma_multiply(fill));
+        let (line, glow) = if here { (color, 0.8) } else { (color.gamma_multiply(0.7 + 0.3 * hover), 0.25 + 0.6 * hover) };
+        kit::paint::neon_rect(painter, rect, 1.5, line, glow);
+        painter.galley(rect.center() - vec2(text_width, galley.size().y) / 2.0, galley, color);
+    }
+    if here {
+        false
+    } else {
+        response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+    }
 }
 
 /// Small mono capitals around a point.
