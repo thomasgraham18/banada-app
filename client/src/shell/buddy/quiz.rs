@@ -103,12 +103,12 @@ impl Quiz {
         })
     }
 
-    /// Draw the question on screen. Returns how it ended, once it did.
     /// Past the first question.
     pub fn begun(&self) -> bool {
         self.at > 0
     }
 
+    /// Draw the question on screen. Returns how it ended, once it did.
     pub fn show(&mut self, ui: &mut egui::Ui, who: &For, moves: bool) -> Option<Done> {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(kit::look().ground))
