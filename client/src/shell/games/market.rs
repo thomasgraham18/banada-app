@@ -196,7 +196,7 @@ fn try_on(painter: &Painter, rect: Rect, item: Item, desk: &Desk) {
     let line = |color| kit::paint::neon_line(painter, vec![pos2(rect.left() + 16.0, ground + 1.5), pos2(rect.right() - 16.0, ground + 1.5)], 3.0, color);
     let stand = |d: &Dressed, x: f32, full: f32| {
         let size = full * d.relative_size();
-        art::paint_stage(painter, d, buddy::standing(d, pos2(x, ground), size), full, Default::default(), 0.0);
+        art::paint_stage(painter, d, buddy::standing(d, pos2(x, ground), size), full, Default::default(), None);
     };
     let middle = rect.center().x;
     let igloo = |x: f32, w: f32| {
@@ -227,7 +227,7 @@ fn try_on(painter: &Painter, rect: Rect, item: Item, desk: &Desk) {
             for (i, glow) in Glow::ALL.iter().enumerate() {
                 let at = pos2(rect.left() + rect.width() * (0.3 + 0.4 * (i % 2) as f32), rect.top() + 74.0 + 84.0 * (i / 2) as f32);
                 igloo_art::paint_floe(painter, at, 92.0, art::glow_color(*glow), Default::default());
-                art::paint_buddy(painter, &d, buddy::standing(&d, at + vec2(0.0, -1.0), 52.0), 52.0, Default::default(), 0.0);
+                art::paint_buddy(painter, &d, buddy::standing(&d, at + vec2(0.0, -1.0), 52.0), 52.0, Default::default());
             }
         }
         Item::CardBacks => {
@@ -245,7 +245,7 @@ fn try_on(painter: &Painter, rect: Rect, item: Item, desk: &Desk) {
         }
         _ => {
             let ground = ground - 14.0;
-            art::paint_stage(painter, &d, buddy::standing(&d, pos2(middle, ground), 100.0 * d.relative_size()), 100.0, Default::default(), 0.0);
+            art::paint_stage(painter, &d, buddy::standing(&d, pos2(middle, ground), 100.0 * d.relative_size()), 100.0, Default::default(), None);
             let galley = painter.layout_no_wrap(desk.name(), text_strong(16.0), kit::WARM_WHITE);
             let at = pos2(middle - galley.size().x / 2.0, ground + 8.0);
             name_frame(painter, Rect::from_min_size(at, galley.size()));

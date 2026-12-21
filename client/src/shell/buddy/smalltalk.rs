@@ -435,9 +435,9 @@ pub const TOPICS: &[Topic] = &[
     topic(Remark, 5, &[Heard("gym")], &["I saw a snowflake and lifted it. For old times' sake."]),
 
     // ------------------------------------------ Remarks: from the quiz ---
-    topic(Remark, 9, &[Trait("TOUGH CRITIC")], &["That was fine. From me, that's a lot.", "I give today a 6. You pulled it up.", "This snow? Overrated.", "I've seen better sunsets. Not with better company, though."]),
+    topic(Remark, 9, &[Trait("TOUGH CRITIC")], &["That was fine. From me, that's a lot.", "I've rated this igloo. Two out of ten.", "Nothing broke. How thrilling.", "I give today a 6. You pulled it up.", "This snow? Overrated.", "I've seen better sunsets. Not with better company, though."]),
     topic(Remark, 9, &[Trait("FAIR JUDGE")], &["I thought about it and you're good. That's the verdict.", "Some snow is better than other snow. I'll say no more."]),
-    topic(Remark, 9, &[Trait("EASY TO PLEASE")], &["Look! Snow! Again!", "This is the best day since yesterday!", "A cloud! I love those!", "You clicked something! Great click!"]),
+    topic(Remark, 9, &[Trait("EASY TO PLEASE")], &["Look! Snow! Again!", "This is the best day since yesterday!", "A cloud! I love those!", "You clicked something! Great click!", "Look at that button! What a button!"]),
     topic(Remark, 9, &[Trait("BANANA DEVOTEE")], &["I've been thinking about that banana again. Off the scale.", "Do bananas grow in snow? Asking for us."]),
     topic(Remark, 7, &[Trait("SOLO CAT")], &["We don't have to talk. This is nice too.", "I ignored you for a bit. With love."]),
     topic(Remark, 7, &[Trait("FENCE SITTER")], &["Cats or dogs? Still both. Good answer, that."]),
@@ -445,6 +445,8 @@ pub const TOPICS: &[Topic] = &[
     topic(Remark, 7, &[Trait("DAYTIMER")], &["You do your best work in daylight. I do my best sitting."]),
     topic(Remark, 7, &[Trait("TWILIGHT")], &["When the sky turns, I always think of you."]),
     topic(Remark, 7, &[Trait("NIGHT OWL")], &["The night is just the day with better lighting."]),
+    topic(Remark, 14, &[Trait("NIGHT OWL"), Now(Part::Night)], &["You're up too? Good. I like it quiet.", "Everyone's asleep. The igloo is ours.", "This is my best hour. Yours too, I noticed."]),
+    topic(Remark, 14, &[Trait("EARLY BIRD"), Now(Part::Night)], &["Yaaawn. Isn't it bedtime?", "Mm. Can this wait for the sunrise?"]),
     topic(Remark, 7, &[Trait("EARLY BIRD")], &["Early bird gets the fish. Nobody ever says that. They should."]),
     topic(Remark, 7, &[Trait("LOYAL")], &["When the ice cracked, you grabbed a hand. I don't forget that."]),
     topic(Remark, 7, &[Trait("PRACTICAL")], &["You'd have dinner sorted on an ice floe. I feel safe."]),

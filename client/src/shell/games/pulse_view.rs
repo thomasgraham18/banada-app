@@ -338,7 +338,7 @@ impl View<'_> {
             }
             igloo_art::paint_floe(painter, feet + floe, 78.0 * k, color, Pose { angle: pose.angle, ..flat });
         }
-        art::paint_buddy(painter, &d, foot, size, pose, 0.0);
+        art::paint_buddy(painter, &d, foot, size, pose);
         // A ring for each press: mint on the beat.
         if let Some((t, on)) = w.last_press.filter(|_| !w.crashed) {
             let age = (self.now - t as f32) / 20.0;

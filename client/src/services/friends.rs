@@ -218,7 +218,7 @@ impl Friends {
             owner: owner.into(),
             card: Card {
                 name: name.into(),
-                buddy: Buddy { species, glow, accent, temper: Temper::Nosy, aurora: false },
+                buddy: Buddy { species, glow, accent, temper: Temper::Nosy, aura: Some(banada_core::aura::Aura::of(name)) },
                 days,
                 hat: hat.map(str::to_owned),
                 best,

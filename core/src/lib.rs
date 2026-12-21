@@ -3,6 +3,7 @@
 
 pub mod account;
 pub mod appdirs;
+pub mod aura;
 pub mod buddy;
 pub mod catalog;
 pub mod detect;
@@ -16,6 +17,7 @@ pub mod net;
 pub mod paths;
 pub mod pc;
 pub mod prism_setup;
+pub mod quiz;
 pub mod receipt;
 pub mod remote_help;
 pub mod seal;

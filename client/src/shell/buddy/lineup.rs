@@ -10,8 +10,10 @@ use crate::shell::snow_run::metres;
 
 /// A grown buddy's size, as on the board.
 const SIZE: f32 = 72.0;
-/// Room for a name of 14 letters.
-const PLACE: f32 = 112.0;
+/// Room for a name of 14 letters, and for an aura.
+const PLACE: f32 = 128.0;
+/// How high an aura reaches over the ground.
+const TALL: f32 = 122.0;
 /// Under the violet line's top: the two lines of words.
 const WORDS: f32 = 44.0;
 /// How many the Snow Run board shows.
@@ -29,7 +31,7 @@ struct Place<'a> {
 }
 
 /// Nothing at all until there is someone besides the player.
-pub fn show(ui: &mut egui::Ui, mine: Option<&Card>, others: &[Friend]) {
+pub fn show(ui: &mut egui::Ui, mine: Option<&Card>, others: &[Friend], moves: bool) {
     if others.is_empty() {
         return;
     }
@@ -42,24 +44,24 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&Card>, others: &[Friend]) {
         if n > 0 {
             ui.add_space(space::M);
         }
-        // An elder's aurora reaches higher than its head.
-        let tall = if row.iter().any(|p| p.card.stage() == Stage::Elder) { 122.0 } else { 82.0 };
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), tall + WORDS), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), TALL + WORDS), Sense::hover());
         for (i, place) in row.iter().enumerate() {
             let left = rect.left() + i as f32 * PLACE;
-            one(ui, Rect::from_min_size(pos2(left, rect.top()), vec2(PLACE, rect.height())), place);
+            one(ui, Rect::from_min_size(pos2(left, rect.top()), vec2(PLACE, rect.height())), place, moves);
         }
         let y = rect.bottom() - 1.5;
         kit::paint::neon_line(ui.painter(), vec![pos2(rect.left(), y), pos2(rect.right(), y)], 3.0, kit::VIOLET);
     }
 }
 
-fn one(ui: &mut egui::Ui, rect: Rect, place: &Place) {
+fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool) {
     let dressed = Dressed::from_card(place.card);
+    // The aura of somebody who isn't here keeps still.
+    let time = super::aura_time(ui, &dressed, moves && place.here);
     let painter = ui.painter();
     let foot = pos2(rect.center().x, rect.bottom() - WORDS);
     let alpha = if place.here { 1.0 } else { 0.45 };
-    art::paint_stage(painter, &dressed, super::standing(&dressed, foot, SIZE * dressed.relative_size()), SIZE, Pose { alpha, ..Pose::default() }, 0.0);
+    art::paint_stage(painter, &dressed, super::standing(&dressed, foot, SIZE * dressed.relative_size()), SIZE, Pose { alpha, ..Pose::default() }, time);
     let color = if place.here { kit::WARM_WHITE } else { kit::MUTED };
     painter.text(foot + vec2(0.0, 13.0), Align2::CENTER_CENTER, &place.card.name, text_strong(14.0), color);
     let color = if place.here { kit::MINT } else { kit::MUTED };

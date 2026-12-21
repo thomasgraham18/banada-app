@@ -19,8 +19,9 @@ use std::{
 };
 
 use banada_core::{
-    account::Keep,
-    buddy::{growth, Card, CardPost, Feat, Friend, Stage, NAME_CHARS},
+    account::{Keep, Outcome},
+    aura::Aura,
+    buddy::{growth, Buddy, Card, CardPost, Feat, Friend, Stage, NAME_CHARS},
     identity::clean_name,
 };
 use serde::{Deserialize, Serialize};
@@ -112,6 +113,7 @@ fn tidy(card: Card, now: u64) -> Option<Card> {
     let name: String = clean_name(&card.name)?.chars().take(NAME_CHARS).collect();
     card.name = name.trim().to_owned();
     card.best = card.best.min(MAX_METRES);
+    card.buddy.aura = card.buddy.aura.map(Aura::tidy);
     card.hat = card.hat.filter(|h| h.len() <= 20 && h.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'));
     Some(card)
 }
@@ -151,6 +153,8 @@ impl Lineup {
             card.hat = all.wearing.clone();
             (card.days, card.extra, card.best) = (all.days, all.extra, all.best.min(MAX_METRES));
             card.feats = all.feats.clone();
+            // From a PC whose Banada doesn't know about auras yet.
+            card.buddy.aura = card.buddy.aura.or(all.met.map(|m| m.aura));
         }
         if card.is_some() {
             state.seen.insert(id.to_owned(), now);
@@ -225,7 +229,15 @@ impl Lineup {
                     }
                 }
                 if let Some(k) = from_pc {
-                    have.keep.get_or_insert_with(Keep::default).merge(&k);
+                    let keep = have.keep.get_or_insert_with(Keep::default);
+                    keep.merge(&k);
+                    if older {
+                        // The buddy that stays keeps its own aura too.
+                        let theirs = pc.card.map(|c| c.buddy);
+                        let own = theirs.map(|b| Buddy { aura: None, ..b }).filter(|b| *b != Buddy::of(install_id));
+                        let aura = theirs.and_then(|b| b.aura).or(keep.met.map(|m| m.aura));
+                        keep.met = aura.map(|aura| Outcome { own, aura });
+                    }
                 }
                 older
             }
@@ -289,6 +301,13 @@ impl Lineup {
     }
 }
 
+/// Everyone's buddy as their app last sent it, by install id, for the
+/// owner's Usage page.
+pub fn kept(dir: &Path) -> BTreeMap<String, Buddy> {
+    let kept: BTreeMap<String, Kept> = fs::read(file(dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    kept.into_iter().filter_map(|(id, k)| Some((id, k.card?.buddy))).collect()
+}
+
 /// The cards friends may see: those of approved friends.
 fn shown<'a>(state: &'a State, people: &'a People) -> impl Iterator<Item = (&'a String, &'a Card)> {
     state.kept.iter().filter(|(id, _)| people.is_friend(id)).filter_map(|(id, k)| Some((id, k.card.as_ref()?)))
@@ -304,7 +323,8 @@ mod tests {
     };
     use banada_core::{
         account::{parse_me, public_key},
-        buddy::{parse_lineup, pick_key, Buddy},
+        aura::{Charm, Colours, Motion, Shape, PACE, SHADE, TILT},
+        buddy::{parse_lineup, pick_key, Glow, Species, Temper},
     };
 
     /// 2027-01-19: buddies are 30 days old.
@@ -355,6 +375,32 @@ mod tests {
         people.access.set_approved(SAM, false).unwrap();
         let friends = parse_lineup(lineup.post(JO, true, &body("Moose", 5), &people, 2001).unwrap().as_bytes()).unwrap();
         assert_eq!(friends.len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_aura_is_passed_on_and_fits() {
+        let (dir, people) = setup("aura");
+        let lineup = Lineup::open(&dir);
+        // The longest of everything.
+        let aura = Aura {
+            motion: Motion::Shimmer, pace: 255, colours: Colours::VioletCoral, shape: Shape::Curtain,
+            charm: Charm::Snowflakes, phase: 255, tilt: -128, strands: 255, shade: 255,
+        };
+        let buddy = Buddy { species: Species::Narwhal, glow: Glow::Violet, accent: Glow::Amber, temper: Temper::Gremlin, aura: Some(aura) };
+        let card = Card {
+            name: "\u{1F427}".repeat(NAME_CHARS), buddy, days: u32::MAX, hat: Some("goggles".into()), best: u32::MAX, extra: u32::MAX,
+            feats: Feat::ALL.iter().map(|f| f.word().to_owned()).collect(),
+        };
+        let body = serde_json::to_vec(&CardPost { card: Some(card), keep: None }).unwrap();
+        assert!(body.len() <= MAX_BYTES, "{} bytes", body.len());
+        let answer = lineup.post(SAM, true, &body, &people, NOW).unwrap();
+        let got = parse_lineup(answer.as_bytes()).unwrap()[0].card.buddy;
+        assert_eq!(got, Buddy { aura: Some(aura.tidy()), ..buddy });
+        let a = got.aura.unwrap();
+        assert!(a.pace <= PACE && a.tilt.abs() <= TILT && a.shade <= SHADE);
+        assert_eq!(kept(&dir), BTreeMap::from([(SAM.to_owned(), got)]));
+        assert!(kept(&dir.join("nowhere")).is_empty());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -424,6 +470,43 @@ mod tests {
         assert!(!lineup.maybe_news(SAM));
         lineup.post(SAM, true, &grown("Pixel", 7, 2, 4, &["unpacked"]), &people, NOW).unwrap();
         assert_eq!(lineup.news(SAM, &people, NOW).unwrap().what, What::Grew { stage: None, feats: vec![Feat::Unpacked] });
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_aura_goes_with_the_account() {
+        let (dir, people) = setup("account-aura");
+        let lineup = Lineup::open(&dir);
+        let post = |buddy: Buddy, met: Option<Outcome>| {
+            let CardPost { card, .. } = serde_json::from_slice(&grown("Pixel", 0, 3, 0, &[])).unwrap();
+            let card = Card { buddy, ..card.unwrap() };
+            let keep = met.map(|m| Keep { name: "Pixel".into(), days: 3, met: Some(m), ..Keep::default() });
+            serde_json::to_vec(&CardPost { card: Some(card), keep }).unwrap()
+        };
+        let plain = |id| Buddy { aura: None, ..Buddy::of(id) };
+        // Jo's PC came first; its buddy hatched from the answers.
+        let hatched = plain("the answers");
+        let first = Aura::of("first").tidy();
+        lineup.post(JO, true, &post(Buddy { aura: Some(first), ..hatched }, None), &people, NOW).unwrap();
+        lineup.post(SAM, true, &post(plain(SAM), None), &people, NOW + 50).unwrap();
+        let sam = Profile { id: "1000001".into(), username: "sammy".into(), ..Profile::default() };
+        accounts::sign_in(&dir, SAM, &sam, None, NOW + 100).unwrap();
+        lineup.move_in(SAM, &sam.id, NOW + 100).unwrap();
+        let people = People::load(&dir, Access::read(&dir).unwrap());
+        let met = |answer: &str| parse_me(answer.as_bytes()).unwrap().keep.unwrap().met;
+        // That PC answers, for its aura alone. Whoever is later changes nothing.
+        let second = Outcome { own: None, aura: Aura::of("second").tidy() };
+        let third = Outcome { own: None, aura: Aura::of("third").tidy() };
+        assert_eq!(met(&lineup.post(&sam.id, true, &post(plain(SAM), Some(second)), &people, NOW + 101).unwrap()), Some(second));
+        assert_eq!(met(&lineup.post(&sam.id, true, &post(plain(SAM), Some(third)), &people, NOW + 102).unwrap()), Some(second));
+        // A Banada from before auras shows it to friends all the same.
+        let answer = lineup.post(&sam.id, true, &post(plain(SAM), None), &people, NOW + 103).unwrap();
+        let friends = parse_lineup(answer.as_bytes()).unwrap();
+        assert_eq!(friends.iter().find(|f| f.key == public_key(&sam.id)).unwrap().card.buddy.aura, Some(second.aura));
+        // The older buddy stays, as it is.
+        accounts::sign_in(&dir, JO, &sam, None, NOW + 200).unwrap();
+        assert!(lineup.move_in(JO, &sam.id, NOW + 200).unwrap());
+        assert_eq!(lineup.keep_of(&sam.id).unwrap().met, Some(Outcome { own: Some(hatched), aura: first }));
         let _ = fs::remove_dir_all(&dir);
     }
 

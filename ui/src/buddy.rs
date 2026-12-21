@@ -7,6 +7,7 @@ use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    aura::paint_aura,
     buddy_art as art,
     sprite::{self, hex, Pose},
     tokens::*,
@@ -233,24 +234,16 @@ fn stroke_width(points: f32) -> f32 {
     (2.2 * 90.0 / points).clamp(2.2, 5.0)
 }
 
-/// The buddy's shapes, coloured. `swapped` turns an aurora's two colours around.
-fn body(d: &Dressed, sw: f32, swapped: bool) -> String {
+/// The buddy's shapes, coloured.
+fn body(d: &Dressed, sw: f32) -> String {
     let glow = hex(glow_color(d.buddy.glow));
     let accent = hex(glow_color(d.buddy.accent));
     // A hatchling has one colour only.
     let second = if d.stage == Stage::Hatchling { &glow } else { &accent };
     let shapes = art::species(d.buddy.species).replace("ACC", second);
     let mut out = String::new();
-    let line = if d.buddy.aurora {
-        let (a, b) = if swapped { (&accent, &glow) } else { (&glow, &accent) };
-        out.push_str(&format!(
-            r##"<linearGradient id="aurora" gradientUnits="userSpaceOnUse" x1="20" y1="10" x2="100" y2="110"><stop offset="0" stop-color="{a}"/><stop offset=".5" stop-color="{b}"/><stop offset="1" stop-color="{a}"/></linearGradient>"##
-        ));
-        "url(#aurora)".to_owned()
-    } else {
-        glow
-    };
-    let shapes = shapes.replace("currentColor", &line);
+    let line = &glow;
+    let shapes = shapes.replace("currentColor", line);
     out.push_str(&format!(
         r##"<g fill="{GROUND_HEX}" stroke="{line}" stroke-width="{sw:.2}" stroke-linecap="round" stroke-linejoin="round">{shapes}</g>"##
     ));
@@ -277,50 +270,52 @@ fn body(d: &Dressed, sw: f32, swapped: bool) -> String {
 fn key(d: &Dressed) -> String {
     let b = &d.buddy;
     let one_colour = d.stage == Stage::Hatchling;
-    format!("{}/{}/{}/{}/{one_colour}/{:?}/{:?}", b.species.word(), b.glow.word(), b.accent.word(), b.aurora, d.hat, d.wear)
+    format!("{}/{}/{}/{one_colour}/{:?}/{:?}", b.species.word(), b.glow.word(), b.accent.word(), d.hat, d.wear)
 }
 
 /// Draw the buddy `size` points square, standing on `foot` (the middle of
-/// its bottom edge). `shimmer` (0 to 1) moves an aurora's colours. Of its
-/// stage only the colours show: see `paint_stage`.
-pub fn paint_buddy(painter: &Painter, d: &Dressed, foot: Pos2, size: f32, pose: Pose, shimmer: f32) {
+/// its bottom edge). Without its aura, and of its stage only the colours
+/// show: see `paint_stage`.
+pub fn paint_buddy(painter: &Painter, d: &Dressed, foot: Pos2, size: f32, pose: Pose) {
     let rect = Rect::from_min_size(pos2(foot.x - size / 2.0, foot.y - size), Vec2::splat(size));
     let color = glow_color(d.buddy.glow);
     let sw = stroke_width(size);
     let view = [0.0, 0.0, 120.0, 120.0];
-    let key = key(d);
-    sprite::paint(painter, &key, view, PAD, rect, pose, |f| f.glow(6.0, color, &body(d, sw, false)));
-    if d.buddy.aurora && shimmer > 0.0 {
-        let pose = Pose { alpha: pose.alpha * shimmer, ..pose };
-        sprite::paint(painter, &format!("{key}/b"), view, PAD, rect, pose, |f| f.glow(6.0, color, &body(d, sw, true)));
-    }
+    sprite::paint(painter, &key(d), view, PAD, rect, pose, |f| f.glow(6.0, color, &body(d, sw)));
 }
 
-/// The buddy with what its stage adds: a hatchling's bit of ice, an
-/// elder's aurora. `size` is a grown one's; younger ones come out smaller.
-pub fn paint_stage(painter: &Painter, d: &Dressed, foot: Pos2, size: f32, pose: Pose, shimmer: f32) {
-    let own = size * d.relative_size();
-    let around = Pose { alpha: pose.alpha, ..Pose::default() };
-    match d.stage {
-        Stage::Elder => {
-            // On the board: 170 wide over a buddy of 132, starting 56 above it.
-            let k = own / 132.0;
-            let rect = Rect::from_min_size(foot + vec2(-85.0, -188.0) * k, vec2(170.0, 68.0) * k);
-            sprite::paint(painter, "elder", [0.0, 0.0, 200.0, 80.0], 3.0, rect, around, |_| {
-                format!(r##"<g fill="none" stroke-linecap="round" stroke-width="2.5"><path d="M10 64 Q60 6 100 40 T190 30" stroke="{VI}"/><path d="M10 76 Q64 22 104 54 T190 46" stroke="{MI}" opacity=".7"/></g>"##)
-            });
-        }
-        Stage::Hatchling => {
-            // 70 x 26 behind a buddy of 56.
-            let k = own / 56.0;
-            let rect = Rect::from_min_size(foot + vec2(-35.0, -26.0) * k, vec2(70.0, 26.0) * k);
-            sprite::paint(painter, "shell", [0.0, 0.0, 70.0, 26.0], 3.0, rect, around, |_| {
-                format!(r##"<path d="M4 4 L14 14 L24 4 L35 14 L46 4 L56 14 L66 4 V24 H4 Z" fill="{GROUND_HEX}" stroke="{CY}" stroke-width="2" stroke-linejoin="round"/>"##)
-            });
-        }
-        Stage::Fledgling | Stage::Grown => {}
+/// How far above its drawing's bottom edge its feet are, for a buddy of
+/// `size`. A hatchling stands in its ice, whose edge is the drawing's.
+pub fn feet(d: &Dressed, size: f32) -> f32 {
+    if d.stage == Stage::Hatchling {
+        return 1.0;
     }
-    paint_buddy(painter, d, foot, own, pose, shimmer);
+    let feet = match d.buddy.species {
+        Species::Seal | Species::Narwhal => 97.0,
+        Species::Owl | Species::Penguin => 106.0,
+        _ => 104.0,
+    };
+    size * (120.0 - feet) / 120.0
+}
+
+/// The buddy in its aura (an elder's is brighter), a hatchling in its bit of
+/// ice. `size` is a grown one's; younger ones come out smaller. `time` moves
+/// the aura, `None` keeps it still.
+pub fn paint_stage(painter: &Painter, d: &Dressed, foot: Pos2, size: f32, pose: Pose, time: Option<f64>) {
+    let own = size * d.relative_size();
+    if let Some(aura) = &d.buddy.aura {
+        paint_aura(painter, aura, foot, own, pose.alpha, time, d.stage == Stage::Elder);
+    }
+    if d.stage == Stage::Hatchling {
+        // 70 x 26 behind a buddy of 56.
+        let k = own / 56.0;
+        let rect = Rect::from_min_size(foot + vec2(-35.0, -26.0) * k, vec2(70.0, 26.0) * k);
+        let around = Pose { alpha: pose.alpha, ..Pose::default() };
+        sprite::paint(painter, "shell", [0.0, 0.0, 70.0, 26.0], 3.0, rect, around, |_| {
+            format!(r##"<path d="M4 4 L14 14 L24 4 L35 14 L46 4 L56 14 L66 4 V24 H4 Z" fill="{GROUND_HEX}" stroke="{CY}" stroke-width="2" stroke-linejoin="round"/>"##)
+        });
+    }
+    paint_buddy(painter, d, foot, own, pose);
 }
 
 /// The hatch's ice block after `taps` taps (0 to 3): it cracks further and
@@ -420,7 +415,7 @@ pub fn tray_icon(d: &Dressed, holding: bool, size: u32) -> Option<Vec<u8>> {
     // Only what is worn on the head shows.
     let hat = d.hat.filter(|h| matches!(h, Hat::Toque | Hat::Goggles));
     let wear = d.wear.filter(|i| matches!(i, Item::Earmuffs | Item::SnowShades));
-    let mut svg = body(&Dressed { hat, wear, ..*d }, w / 12.0, false);
+    let mut svg = body(&Dressed { hat, wear, ..*d }, w / 12.0);
     if holding {
         svg.push_str(&format!(
             r##"<circle cx="{}" cy="{}" r="{}" fill="{AM}" stroke="{GROUND_HEX}" stroke-width="{}"/>"##,
@@ -565,13 +560,12 @@ mod tests {
 
     #[test]
     fn every_buddy_draws_in_every_hat() {
-        for (i, species) in Species::ALL.iter().enumerate() {
+        for species in Species::ALL {
             for hat in [None, Some(Hat::Toque), Some(Hat::Scarf), Some(Hat::Goggles), Some(Hat::Lantern)] {
                 let mut d = Dressed::plain(Buddy::of("x"));
                 d.buddy.species = *species;
-                d.buddy.aurora = i % 2 == 0;
                 d.hat = hat;
-                let rgba = sprite::render([0.0, 0.0, 120.0, 120.0], &body(&d, 2.2, false), [60, 60]).expect("valid SVG");
+                let rgba = sprite::render([0.0, 0.0, 120.0, 120.0], &body(&d, 2.2), [60, 60]).expect("valid SVG");
                 assert!(rgba.chunks(4).filter(|p| p[3] > 0).count() > 400, "{species:?} {hat:?}");
             }
         }
@@ -587,10 +581,10 @@ mod tests {
         let mut svg = format!(r#"<rect width="1300" height="1000" fill="{GROUND_HEX}"/>"#);
         for (row, species) in Species::ALL.iter().enumerate() {
             let mut d = Dressed::plain(Buddy::of("x"));
-            (d.buddy.species, d.buddy.aurora) = (*species, false);
+            d.buddy.species = *species;
             for (col, wear) in [Item::AuroraScarf, Item::Earmuffs, Item::SnowShades, Item::BowTie].into_iter().enumerate() {
                 d.wear = Some(wear);
-                svg.push_str(&format!(r#"<g transform="translate({} {})">{}</g>"#, col * 125, row * 125, body(&d, 2.4, false)));
+                svg.push_str(&format!(r#"<g transform="translate({} {})">{}</g>"#, col * 125, row * 125, body(&d, 2.4)));
             }
         }
         svg.push_str(&crate::igloo_art::tests::sheet());
@@ -605,7 +599,7 @@ mod tests {
         for species in Species::ALL {
             let mut d = Dressed::plain(Buddy::of("x"));
             d.buddy.species = *species;
-            let draw = |d: &Dressed| sprite::render([0.0, 0.0, 120.0, 120.0], &body(d, 2.2, false), [60, 60]).expect("valid SVG");
+            let draw = |d: &Dressed| sprite::render([0.0, 0.0, 120.0, 120.0], &body(d, 2.2), [60, 60]).expect("valid SVG");
             let plain = draw(&d);
             for item in Item::ALL.iter().filter(|i| i.is_worn()) {
                 d.wear = Some(*item);
@@ -639,7 +633,7 @@ mod tests {
         for &species in Species::ALL {
             for &glow in Glow::ALL {
                 for &accent in Glow::ALL {
-                    let buddy = Buddy { species, glow, accent, aurora: false, ..Buddy::of("x") };
+                    let buddy = Buddy { species, glow, accent, ..Buddy::of("x") };
                     let head = tray_icon(&Dressed::plain(buddy), false, HEAD as u32).unwrap();
                     let ground = [crate::GROUND.r(), crate::GROUND.g(), crate::GROUND.b()];
                     let mut picture = ground.repeat(SIZE * SIZE);

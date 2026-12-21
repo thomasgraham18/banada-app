@@ -1,7 +1,7 @@
 //! The drop: the first time Banada opens, a block of ice waits at the door.
 //! Three taps crack it, the buddy steps out, and the player names it. Once.
 
-use banada_core::buddy::Buddy;
+use banada_core::{buddy::Buddy, quiz::Answers};
 use banada_ui::{
     self as kit,
     buddy::{self as art, glow_color, Dressed},
@@ -11,7 +11,11 @@ use banada_ui::{
 };
 use eframe::egui::{self, pos2, vec2, Align, CursorIcon, Key, Layout, Rect, RichText, Sense, Stroke, Vec2};
 
-use super::{lines, names};
+use super::{
+    lines,
+    met::{self, centred_row},
+    names,
+};
 use crate::services::settings::Settings;
 
 /// Taps it takes to get through the ice.
@@ -59,8 +63,13 @@ impl Hatch {
     /// Draw it. Returns the name once "Keep" is pressed.
     pub fn show(&mut self, ui: &mut egui::Ui, settings: &Settings, moves: bool) -> Option<String> {
         let dressed = Dressed::plain(super::of(settings).buddy);
+        // Who answered the questions comes from a whole screen, and gets one.
+        let answers = settings.buddy.met.as_ref().and_then(|m| m.answers);
+        if let (Some(answers), true) = (answers, self.out()) {
+            return self.out_it_comes(ui, settings, &dressed, &answers, moves);
+        }
         // The steps are company for a wide window; a narrow one does without.
-        if ui.available_width() >= 1040.0 {
+        if answers.is_none() && ui.available_width() >= 1040.0 {
             egui::Panel::left("buddy-steps")
                 .exact_size(STEPS_WIDTH)
                 .resizable(false)
@@ -74,6 +83,85 @@ impl Hatch {
                 kit::page_scroll(ui, |ui| ui.vertical_centered(|ui| self.stage(ui, settings, &dressed, room, moves)).inner)
             })
             .inner
+    }
+
+    /// It steps out in its aura, beside the answers it came from.
+    fn out_it_comes(&mut self, ui: &mut egui::Ui, settings: &Settings, dressed: &Dressed, answers: &Answers, moves: bool) -> Option<String> {
+        let scene = met::Scene {
+            eyebrow: "First run · the drop",
+            title: "Somebody followed you in",
+            dressed,
+            answers,
+            words: &lines::first_words(&dressed.buddy, answers),
+            grown: self.stepping_out(ui, moves),
+            time: super::aura_time(ui, dressed, moves),
+            foot: 172.0,
+        };
+        met::screen(ui, &scene, |ui| {
+            let full = ui.available_width();
+            let kept = self.naming(ui, settings, 3, moves, full);
+            ui.add_space(space::S);
+            kit::mono_label(ui, "No swaps. This one picked you.", 11.0, kit::MUTED, 0.2);
+            kept
+        })
+    }
+
+    /// Out it comes: it grows to its size with a small bounce. 0 to 1.
+    fn stepping_out(&self, ui: &egui::Ui, moves: bool) -> f32 {
+        let t = ((ui.input(|i| i.time) - self.tapped) / STEP_OUT).max(0.0) as f32;
+        if !moves || t >= 1.0 {
+            return 1.0;
+        }
+        ui.ctx().request_repaint();
+        1.0 - (1.0 - t).powi(3) * (1.0 + 2.0 * t)
+    }
+
+    /// The wheel of names, "Keep" and "Surprise me", spread over `width`.
+    /// Returns the name once it is kept.
+    fn naming(&mut self, ui: &mut egui::Ui, settings: &Settings, rows: usize, moves: bool, width: f32) -> Option<String> {
+        const WHEEL: f32 = 250.0;
+        // As wide as the longest name needs, so the wheel stays put while
+        // the names go by.
+        const BUTTONS: f32 = 270.0;
+        const GAP: f32 = 24.0;
+        let since = ui.input(|i| i.time) - self.tapped;
+        let first_look = self.name.is_none();
+        let wheel = self.name.get_or_insert_with(|| {
+            names::wheel(match &settings.account {
+                Some(me) if !me.suggested_name.is_empty() => &me.suggested_name,
+                _ => Buddy::suggested_name(&settings.install_id),
+            })
+        });
+        let mut kept = false;
+        ui.spacing_mut().item_spacing.x = GAP;
+        ui.horizontal_top(|ui| {
+            let on_wheel = ui
+                .vertical(|ui| {
+                    ui.set_width(WHEEL);
+                    kit::mono_label(ui, "Name your buddy", 11.0, kit::MUTED, 0.2);
+                    wheel.show(ui, WHEEL, rows, moves)
+                })
+                .inner;
+            if first_look {
+                on_wheel.request_focus();
+            }
+            // Not right away: somebody tapping the ice with Enter would name it unseen.
+            kept |= on_wheel.has_focus() && since > STEP_OUT * 2.0 && ui.input(|i| i.key_pressed(Key::Enter));
+            ui.add_space((width - WHEEL - BUTTONS - 2.0 * GAP).max(0.0));
+            // Against the right edge when there is a whole width to fill.
+            let side = if width > 0.0 { Align::Max } else { Align::Min };
+            ui.with_layout(Layout::top_down(side), |ui| {
+                // Level with the wheel's middle, below its label.
+                ui.set_width(BUTTONS);
+                ui.add_space(22.0 + on_wheel.rect.height() / 2.0 - 42.0);
+                kept |= kit::primary_button(ui, &format!("Keep {} →", wheel.chosen()), true);
+                ui.add_space(space::XS);
+                if kit::small_button(ui, "Surprise me", true) {
+                    names::surprise(wheel);
+                }
+            });
+        });
+        kept.then(|| wheel.chosen().to_owned())
     }
 
     /// The left column: what happens, step by step.
@@ -96,7 +184,7 @@ impl Hatch {
                 0 => art::paint_ice(painter, picture, 0, Pose::default()),
                 1 => art::paint_ice(painter, picture, 2, Pose::default()),
                 // Not given away before it is out.
-                _ if self.out() => art::paint_buddy(painter, dressed, picture.center_bottom(), 96.0, Pose::default(), 0.0),
+                _ if self.out() => art::paint_buddy(painter, dressed, picture.center_bottom(), 96.0, Pose::default()),
                 _ => {
                     painter.text(picture.center(), egui::Align2::CENTER_CENTER, "?", kit::mono(40.0), kit::MUTED.gamma_multiply(0.6));
                 }
@@ -158,22 +246,12 @@ impl Hatch {
             return None;
         }
 
-        // Out it comes: it grows to its size with a small bounce.
-        let t = if moves { (since / STEP_OUT).clamp(0.0, 1.0) as f32 } else { 1.0 };
-        if t < 1.0 {
-            ui.ctx().request_repaint();
-        }
-        let grow = 1.0 - (1.0 - t).powi(3) * (1.0 + 2.0 * t);
-        art::paint_rays(ui.painter(), rect, glow_color(b.glow), t);
-        let foot = rect.center() + vec2(0.0, 95.0 * k);
-        let pose = Pose { scale: Vec2::splat(grow.max(0.05)), alpha: t.max(0.2), ..Pose::default() };
-        let shimmer = if b.aurora && moves {
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(60));
-            ((time * 0.9).sin() * 0.5 + 0.5) as f32
-        } else {
-            0.0
-        };
-        art::paint_buddy(ui.painter(), dressed, foot, 190.0 * k, pose, shimmer);
+        let grown = self.stepping_out(ui, moves);
+        art::paint_rays(ui.painter(), rect, glow_color(b.glow), grown);
+        // Its aura reaches one and a half times its height.
+        let foot = rect.center() + vec2(0.0, 82.0 * k);
+        let pose = Pose { scale: Vec2::splat(grown.max(0.05)), alpha: grown.max(0.2), ..Pose::default() };
+        art::paint_stage(ui.painter(), dressed, foot, 150.0 * k, pose, super::aura_time(ui, dressed, moves));
 
         ui.add_space(space::S);
         let mut tags = vec![
@@ -181,8 +259,8 @@ impl Hatch {
             (format!("{} glow", b.glow.label()), glow_color(b.glow)),
             (b.temper.label().to_owned(), kit::AMBER),
         ];
-        if b.aurora {
-            tags.push(("Aurora".to_owned(), kit::MINT));
+        if let Some(aura) = &b.aura {
+            tags.push((format!("Aura · {}", aura.shape.label()), kit::MINT));
         }
         centred_row(ui, "buddy-tags", |ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
@@ -194,63 +272,11 @@ impl Hatch {
         ui.label(RichText::new(lines::first_impression(b)).font(text(16.0)).color(kit::TEXT));
         ui.add_space(space::M);
 
-        let first_look = self.name.is_none();
-        let wheel = self.name.get_or_insert_with(|| {
-            names::wheel(match &settings.account {
-                Some(me) if !me.suggested_name.is_empty() => &me.suggested_name,
-                _ => Buddy::suggested_name(&settings.install_id),
-            })
-        });
-        let mut kept = false;
-        centred_row(ui, "buddy-name", |ui| {
-            ui.spacing_mut().item_spacing.x = 24.0;
-            let on_wheel = ui
-                .vertical(|ui| {
-                    ui.set_width(250.0);
-                    kit::mono_label(ui, "Name your buddy", 11.0, kit::MUTED, 0.2);
-                    wheel.show(ui, 250.0, if tall { 5 } else { 3 }, moves)
-                })
-                .inner;
-            if first_look {
-                on_wheel.request_focus();
-            }
-            // Not right away: somebody tapping the ice with Enter would name it unseen.
-            kept |= on_wheel.has_focus() && since > STEP_OUT * 2.0 && ui.input(|i| i.key_pressed(Key::Enter));
-            ui.vertical(|ui| {
-                // As wide as the longest name needs, so the wheel stays put
-                // while the names go by. Level with its middle, below its label.
-                ui.set_width(270.0);
-                ui.add_space(22.0 + on_wheel.rect.height() / 2.0 - 42.0);
-                kept |= kit::primary_button(ui, &format!("Keep {} →", wheel.chosen()), true);
-                ui.add_space(space::XS);
-                if kit::small_button(ui, "Surprise me", true) {
-                    names::surprise(wheel);
-                }
-            });
-        });
-        let named = kept.then(|| wheel.chosen().to_owned());
+        let mut named = None;
+        centred_row(ui, "buddy-name", |ui| named = self.naming(ui, settings, if tall { 5 } else { 3 }, moves, 0.0));
         ui.add_space(space::S);
         kit::mono_label(ui, "No swaps. This one picked you.", 11.0, kit::MUTED, 0.2);
         named
-    }
-}
-
-/// A row in the middle of the page. Its width is only known once drawn, so
-/// the one from the last frame places it.
-fn centred_row(ui: &mut egui::Ui, id: &str, add: impl FnOnce(&mut egui::Ui)) {
-    let id = ui.scope_id().with(id);
-    let width: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
-    let full = ui.available_width();
-    let drawn = ui
-        .allocate_ui_with_layout(vec2(full, 0.0), Layout::left_to_right(Align::Min), |ui| {
-            ui.add_space(((full - width) / 2.0).max(0.0));
-            let row = ui.horizontal(|ui| add(ui));
-            row.response.rect.width()
-        })
-        .inner;
-    if (drawn - width).abs() > 0.5 {
-        ui.data_mut(|d| d.insert_temp(id, drawn));
-        ui.ctx().request_repaint();
     }
 }
 

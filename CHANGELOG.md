@@ -8,6 +8,15 @@ MINOR for features or breaking changes and PATCH for fixes).
 ## [Unreleased]
 
 ### Added
+- **Four questions before your buddy hatches:** a tug of war, a banana to judge, the hour you like best and
+  what you'd save from an ice floe. Your answers tip the scales for who comes out, and "How we met" in its
+  menu remembers them. "Skip, surprise me" works too. The answers never leave your PC.
+- **Every buddy has an aura.** A halo, rings, ribbons or a night curtain, in its own colours, with its own
+  little charms and its own way of moving. It comes from your answers and no two are the same, so friends'
+  buddies have their own too. An elder's burns brighter.
+- **A buddy you already have** keeps everything, and will tell you it is missing something. The same four
+  questions, once, find its aura.
+- Banada Admin: a hand-picked buddy can have a hand-picked aura.
 - **Polar Pulse.** Ride a glowing ice floe through six Nights, each to its own music, with one key: hop on
   the ice, swim under it, glide off cliffs. Every obstacle stands on a beat. Three pearls hide in each Night, practice
   lets you drop lanterns to start from, and hitting every beat is an Aurora clear.
@@ -41,6 +50,10 @@ MINOR for features or breaking changes and PATCH for fixes).
 ### Changed
 - On your buddy's page only its next stage can be seen. The ones after it are sealed in frosted ice with
   a glitching signal inside. The ice cracks when you point at it, and breaks when your buddy grows up.
+
+### Removed
+- The rare aurora that 1 in 20 buddies had, and its louder post on Discord. Nobody's buddy is rarer than
+  anybody else's.
 
 ### Fixed
 - The buddy is back in the sidebar at Banada's normal window size. The WinUtil entry had pushed it out.
