@@ -1,0 +1,276 @@
+//! The Snow Market: look at things, try them on, buy them with shells.
+
+use banada_core::{buddy::Glow, pc::days_since_1970};
+
+use super::*;
+use crate::games::market::{self as rules, about, just_in, on_the_stall, price, Tab};
+
+#[derive(Default)]
+pub struct Market {
+    tab: Tab,
+    looking_at: Option<Item>,
+}
+
+impl Market {
+    pub fn left(&mut self) {
+        self.looking_at = None;
+    }
+
+    #[cfg(debug_assertions)]
+    pub fn look_at(&mut self, item: Item) {
+        (self.tab, self.looking_at) = (rules::tab(item), Some(item));
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk) -> Option<Nav> {
+        let mut nav = None;
+        let today = crate::services::local_date();
+        let week = rules::week_of(&today);
+        egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
+            kit::page_scroll(ui, |ui| {
+                nav = header(ui, Page::SnowMarket, "Open all night", "Snow Market", desk.igloo.get());
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = space::S;
+                    for tab in Tab::ALL {
+                        if tab_button(ui, tab.label(), self.tab == tab) {
+                            (self.tab, self.looking_at) = (tab, None);
+                        }
+                    }
+                });
+                ui.add_space(space::M);
+                let width = ui.available_width();
+                let right = 300.0_f32.min(width * 0.42);
+                let items: Vec<Item> = self.tab.items().collect();
+                let item = self.looking_at.unwrap_or(items[0]);
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    ui.vertical(|ui| {
+                        ui.set_width(width - right - space::L);
+                        grid(ui, &items, 150.0, 2, 178.0, |ui, rect, _, i| {
+                            if stall(ui, rect, *i, *i == item, week, desk) {
+                                self.looking_at = Some(*i);
+                            }
+                        });
+                    });
+                    ui.add_space(space::L);
+                    ui.vertical(|ui| {
+                        ui.set_width(right);
+                        closer(ui, item, week, desk);
+                    });
+                });
+                ui.add_space(space::L);
+                // Weeks turn on Mondays; 1970 began on a Thursday.
+                let left = days_since_1970(&today).map_or(7, |d| 7 - (d + 3) % 7);
+                let when = if left == 1 { "tomorrow".to_owned() } else { format!("in {left} days") };
+                kit::dashed_note(
+                    ui,
+                    "Every Monday",
+                    &format!("Three things rest and three others come back ({when}). Nothing is ever gone for good, and shells can't be bought with real money."),
+                );
+            });
+        });
+        nav
+    }
+}
+
+fn tab_button(ui: &mut egui::Ui, label: &str, on: bool) -> bool {
+    let color = if on { kit::WARM_WHITE } else { kit::MUTED };
+    let galley = ui.painter().layout_job(kit::spaced_job(&label.to_uppercase(), mono(12.0), color, 0.14));
+    let (rect, response) = ui.allocate_exact_size(galley.size() + vec2(28.0, 16.0), Sense::click());
+    let painter = ui.painter();
+    if on {
+        kit::paint::neon_line(painter, vec![rect.left_bottom(), rect.right_bottom()], 2.0, kit::accent());
+    } else {
+        let line = if response.hovered() { kit::accent() } else { kit::look().line };
+        painter.hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, line));
+    }
+    painter.galley(rect.center() - galley.size() / 2.0, galley, color);
+    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
+/// Is it in use (worn, standing outside, or switched on)?
+fn in_use(item: Item, desk: &Desk) -> bool {
+    if item.is_worn() { desk.settings.get().buddy.wear == Some(item) } else { desk.igloo.get().uses(item) }
+}
+
+/// One thing on the stall. True when clicked.
+fn stall(ui: &mut egui::Ui, rect: Rect, item: Item, on: bool, week: u64, desk: &Desk) -> bool {
+    let clicked = pick_box(ui, rect, item, on, true).clicked();
+    let owned = desk.igloo.get().owned.contains(&item);
+    let here = owned || on_the_stall(item, week);
+    let painter = ui.painter();
+    let picture = Rect::from_center_size(pos2(rect.center().x, rect.top() + 62.0), vec2((rect.width() - 40.0).min(110.0), 78.0));
+    igloo_art::paint_item(painter, picture, item);
+    if !here {
+        painter.rect_filled(picture.expand(12.0), 0, kit::look().ground.gamma_multiply(0.6));
+    }
+    let left = rect.left() + 14.0;
+    kit::paint::text_elided(painter, pos2(left, rect.bottom() - 44.0), item.label(), text_strong(15.0), if here { kit::WARM_WHITE } else { kit::MUTED }, rect.width() - 24.0);
+    let y = rect.bottom() - 20.0;
+    let small = |words: &str, color: Color32| {
+        let galley = painter.layout_job(kit::spaced_job(&words.to_uppercase(), mono(11.0), color, 0.12));
+        painter.galley(pos2(left, y - galley.size().y / 2.0), galley, color);
+    };
+    if in_use(item, desk) {
+        small(if item.is_worn() { "Wearing it" } else { "In use" }, kit::MINT);
+    } else if owned {
+        small("Yours", kit::TEXT_BODY);
+    } else if !here {
+        small("Back on Monday", kit::MUTED);
+    } else {
+        let color = if desk.igloo.get().shells >= price(item) { kit::WARM_WHITE } else { kit::MUTED };
+        let w = amount(painter, pos2(left, y), 18.0, igloo_art::paint_shell, &thousands(price(item)), color);
+        if just_in(item, week) {
+            let galley = painter.layout_job(kit::spaced_job("BACK AGAIN", mono(10.0), kit::AMBER, 0.12));
+            if w + galley.size().x + 40.0 < rect.width() {
+                painter.galley(pos2(rect.right() - 12.0 - galley.size().x, y - galley.size().y / 2.0), galley, kit::AMBER);
+            }
+        }
+    }
+    clicked
+}
+
+/// The thing being looked at: tried on, or where it would go.
+fn closer(ui: &mut egui::Ui, item: Item, week: u64, desk: &mut Desk) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 220.0), Sense::hover());
+    kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::accent().gamma_multiply(0.5), 0.2);
+    let painter = ui.painter().with_clip_rect(rect.shrink(1.0).intersect(ui.clip_rect()));
+    try_on(&painter, rect, item, desk);
+    ui.add_space(space::M);
+    ui.label(RichText::new(item.label()).font(text_strong(18.0)).color(kit::WARM_WHITE));
+    ui.label(RichText::new(about(item)).font(text(14.0)).color(kit::TEXT));
+    ui.add_space(space::S);
+
+    let save = desk.igloo.get();
+    if !save.owned.contains(&item) {
+        let short = price(item).saturating_sub(save.shells);
+        if !on_the_stall(item, week) {
+            ui.label(RichText::new("Resting this week. Back on Monday.").color(kit::MUTED));
+        } else if kit::primary_button(ui, &format!("Buy · {} shells", price(item)), short == 0) {
+            if desk.igloo.update(|s| rules::buy(s, item, week)) && item.is_worn() {
+                put_on(desk.settings, item);
+            }
+        } else if short > 0 {
+            ui.label(RichText::new(format!("{} more to go.", kit::plural(short as usize, "shell"))).color(kit::MUTED));
+        }
+        return;
+    }
+    let on = in_use(item, desk);
+    let label = match (item.is_worn(), on) {
+        (true, true) => "Take it off",
+        (true, false) => "Put it on",
+        (false, true) => "Put it away",
+        (false, false) => "Set it out",
+    };
+    if kit::secondary_button(ui, label, true) {
+        if !item.is_worn() {
+            desk.igloo.update(|s| rules::toggle(s, item));
+        } else if on {
+            desk.settings.update(|s| s.buddy.wear = None);
+        } else {
+            put_on(desk.settings, item);
+        }
+    }
+    if item == Item::FloeColours && on {
+        ui.add_space(space::S);
+        let now = floe_color(desk.igloo.get(), &desk.dressed());
+        ui.horizontal(|ui| {
+            for glow in Glow::ALL {
+                let color = art::glow_color(*glow);
+                let (rect, response) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::click());
+                ui.painter().rect_filled(rect.shrink(9.0), 0, color);
+                if color == now || response.hovered() {
+                    kit::paint::neon_rect(ui.painter(), rect.shrink(3.0), 1.0, color, 0.4);
+                }
+                if response.on_hover_text(glow.label()).on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                    desk.igloo.update(|s| s.floe = Some(*glow));
+                }
+            }
+        });
+    }
+}
+
+/// How it would look: the player's own buddy with it.
+fn try_on(painter: &Painter, rect: Rect, item: Item, desk: &Desk) {
+    let mut d = desk.dressed();
+    let ground = rect.bottom() - 36.0;
+    let line = |color| kit::paint::neon_line(painter, vec![pos2(rect.left() + 16.0, ground + 1.5), pos2(rect.right() - 16.0, ground + 1.5)], 3.0, color);
+    let stand = |d: &Dressed, x: f32, full: f32| {
+        let size = full * d.relative_size();
+        art::paint_stage(painter, d, buddy::standing(d, pos2(x, ground), size), full, Default::default(), None);
+    };
+    let middle = rect.center().x;
+    let igloo = |x: f32, w: f32| {
+        let rect = Rect::from_min_size(pos2(x, ground - w * 183.0 / 404.0), vec2(w, w * 190.0 / 404.0));
+        art::paint_igloo(painter, rect);
+        rect
+    };
+    match item {
+        _ if item.is_worn() => {
+            line(kit::VIOLET);
+            d.wear = Some(item);
+            d.hat = d.hat.filter(|h| !same_spot(*h, item));
+            // Close up, whatever its age.
+            d.stage = d.stage.max(Stage::Fledgling);
+            stand(&d, middle, 150.0 / d.relative_size());
+        }
+        Item::StringLights => {
+            let place = igloo(rect.left() + 14.0, rect.width() - 80.0);
+            igloo_art::paint_string_lights(painter, place);
+            stand(&d, rect.right() - 40.0, 54.0);
+        }
+        Item::Sled | Item::Snowman | Item::FishingHole => {
+            line(kit::VIOLET);
+            igloo_art::paint_corner(painter, item, pos2(middle - 46.0, ground + if item == Item::FishingHole { 8.0 } else { 1.0 }), 1.25);
+            stand(&d, middle + 74.0, 84.0);
+        }
+        Item::FloeColours => {
+            for (i, glow) in Glow::ALL.iter().enumerate() {
+                let at = pos2(rect.left() + rect.width() * (0.3 + 0.4 * (i % 2) as f32), rect.top() + 74.0 + 84.0 * (i / 2) as f32);
+                igloo_art::paint_floe(painter, at, 92.0, art::glow_color(*glow), Default::default());
+                art::paint_buddy(painter, &d, buddy::standing(&d, at + vec2(0.0, -1.0), 52.0), 52.0, Default::default());
+            }
+        }
+        Item::CardBacks => {
+            for (i, x) in [-58.0, 0.0, 58.0].into_iter().enumerate() {
+                let card = Rect::from_center_size(rect.center() + vec2(x, 6.0 * (i as f32 - 1.0).abs()), igloo_art::CARD * 1.1);
+                let pose = kit::sprite::Pose { angle: (i as f32 - 1.0) * 0.16, ..Default::default() };
+                igloo_art::paint_card_back(painter, card, true, pose);
+            }
+        }
+        Item::RunTrail => {
+            line(kit::VIOLET);
+            let foot = pos2(rect.right() - 74.0, ground);
+            trail(painter, (0..40).map(|i| foot + vec2(-34.0 - 5.0 * i as f32, -24.0 - 34.0 * (i as f32 * 0.16).sin().max(0.0))), 1.0);
+            stand(&d, foot.x, 84.0);
+        }
+        _ => {
+            let ground = ground - 14.0;
+            art::paint_stage(painter, &d, buddy::standing(&d, pos2(middle, ground), 100.0 * d.relative_size()), 100.0, Default::default(), None);
+            let galley = painter.layout_no_wrap(desk.name(), text_strong(16.0), kit::WARM_WHITE);
+            let at = pos2(middle - galley.size().x / 2.0, ground + 8.0);
+            name_frame(painter, Rect::from_min_size(at, galley.size()));
+            painter.galley(at, galley, kit::WARM_WHITE);
+        }
+    }
+}
+
+/// The bought frame around a name.
+pub fn name_frame(painter: &Painter, name: Rect) {
+    let outer = name.expand2(vec2(9.0, 5.0));
+    kit::paint::neon_rect(painter, outer, 1.0, kit::VIOLET, 0.4);
+    painter.rect_stroke(outer.shrink(3.0), 0, Stroke::new(1.0, kit::MINT.gamma_multiply(0.55)), egui::StrokeKind::Inside);
+}
+
+/// Three glowing lines after something that moves; the points go from it
+/// backwards. `k`: how big a unit is.
+pub fn trail(painter: &Painter, points: impl Iterator<Item = Pos2>, k: f32) {
+    let points: Vec<Pos2> = points.collect();
+    for (dy, color) in [(-8.0, kit::MINT), (0.0, art::glow_color(Glow::Cyan)), (8.0, kit::VIOLET)] {
+        for (i, two) in points.windows(2).enumerate() {
+            let alpha = 0.75 * (1.0 - i as f32 / points.len() as f32);
+            let two = [two[0] + vec2(0.0, dy * k), two[1] + vec2(0.0, dy * k)];
+            painter.line_segment(two, Stroke::new(5.0 * k, color.gamma_multiply(alpha * 0.25)));
+            painter.line_segment(two, Stroke::new(1.8 * k, color.gamma_multiply(alpha)));
+        }
+    }
+}

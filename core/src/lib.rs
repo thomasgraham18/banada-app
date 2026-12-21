@@ -20,6 +20,7 @@ pub mod prism_setup;
 pub mod quiz;
 pub mod receipt;
 pub mod remote_help;
+pub mod seal;
 pub mod signed;
 pub mod uninstall;
 pub mod update;

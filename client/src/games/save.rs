@@ -1,0 +1,323 @@
+//! `igloo.json` in the app's data folder: shells, treats, what was bought,
+//! the Nights and the hand on the blackjack table.
+//!
+//! The first line is a seal over the rest (`banada_core::seal`). A file whose
+//! seal is wrong still counts: it only gets a note that somebody edited it,
+//! since there is nobody to cheat but yourself. A file that can't be read at
+//! all is set aside, never deleted, like the settings.
+//!
+//! Saves are numbered and written in the background; `settled` says whether
+//! everything up to now is on disk. The blackjack table shows no new card
+//! before that, so quitting never undoes a hand.
+
+use std::{
+    fs,
+    io::{ErrorKind, Write},
+    path::{Path, PathBuf},
+    sync::mpsc::{self, Receiver, Sender},
+    thread::{self, JoinHandle},
+};
+
+use banada_core::{buddy::Glow, seal::seal};
+use banada_ui::Item;
+use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
+
+use super::{blackjack::Table, pulse::world::Run};
+
+const FILE: &str = "igloo.json";
+
+/// What was already given today, by Banada's own day counter
+/// (`BuddySave::days`): turning the PC's clock back doesn't make it new.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Today {
+    /// The shells for opening Banada.
+    pub opened: bool,
+    /// Shells from clearing Nights again.
+    pub replays: u32,
+    /// Sardines from Snow Run.
+    pub sardines: u32,
+    /// The Old Walrus's treat.
+    pub walrus: bool,
+}
+
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NightSave {
+    /// How far the best run came, in percent.
+    pub best: u32,
+    pub attempts: u32,
+    pub cleared: bool,
+    /// The hidden pearls brought home.
+    pub pearls: [bool; 3],
+    /// Cleared with every hop on the beat.
+    pub aurora: bool,
+    /// The best run's inputs: enough to play it back exactly.
+    pub run: Option<Run>,
+}
+
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct IglooSave {
+    pub shells: u32,
+    pub sardines: u32,
+    pub salmon: u32,
+    pub jellies: u32,
+    /// The day `today` is about.
+    pub day: u32,
+    pub today: Today,
+    /// Fish towards the next sardine.
+    pub fish: u32,
+    /// Treats fed so far (a salmon counts as three).
+    pub jar: u32,
+    /// The week `fed` and `bonus` are about, counted from 1.
+    pub week: u32,
+    pub fed: u32,
+    /// This week's bonus day was given.
+    pub bonus: bool,
+    /// Its favourite food was found.
+    pub favourite_known: bool,
+    /// Growing up paid out for this many stages.
+    pub stages_paid: u32,
+    #[serde(deserialize_with = "known")]
+    pub owned: Vec<Item>,
+    /// The bought things standing by the igloo, or in use in a game.
+    #[serde(deserialize_with = "known")]
+    pub out: Vec<Item>,
+    /// The floe's colour, once those are bought.
+    pub floe: Option<Glow>,
+    pub nights: Vec<NightSave>,
+    pub muted: bool,
+    pub table: Table,
+    /// The file was changed outside Banada at some point.
+    pub edited: bool,
+}
+
+impl IglooSave {
+    pub fn uses(&self, item: Item) -> bool {
+        self.owned.contains(&item) && self.out.contains(&item)
+    }
+
+    pub fn night(&self, i: usize) -> NightSave {
+        self.nights.get(i).cloned().unwrap_or_default()
+    }
+
+    pub fn night_mut(&mut self, i: usize) -> &mut NightSave {
+        if self.nights.len() <= i {
+            self.nights.resize(i + 1, NightSave::default());
+        }
+        &mut self.nights[i]
+    }
+}
+
+/// A list without the things a newer Banada added.
+fn known<'de, T: DeserializeOwned, D: Deserializer<'de>>(d: D) -> Result<Vec<T>, D::Error> {
+    Ok(Vec::<serde_json::Value>::deserialize(d)?.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect())
+}
+
+fn to_bytes(save: &IglooSave, install_id: &str) -> Vec<u8> {
+    // Plain data: this can't fail.
+    let body = serde_json::to_vec_pretty(save).unwrap_or_default();
+    let mut out = seal("banada-igloo", install_id, &body).into_bytes();
+    out.push(b'\n');
+    out.extend(body);
+    out
+}
+
+fn from_bytes(bytes: &[u8], install_id: &str) -> Option<IglooSave> {
+    let cut = bytes.iter().position(|b| *b == b'\n')?;
+    let (first, body) = (&bytes[..cut], &bytes[cut + 1..]);
+    let mut save: IglooSave = serde_json::from_slice(body).ok()?;
+    save.edited |= first != seal("banada-igloo", install_id, body).as_bytes();
+    if !save.table.is_sound() {
+        save.table = Table::default();
+    }
+    Some(save)
+}
+
+fn write(dir: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    fs::create_dir_all(dir)?;
+    let tmp = dir.join(format!("{FILE}.tmp"));
+    let mut file = fs::File::create(&tmp)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    fs::rename(&tmp, dir.join(FILE))
+}
+
+type Saves = Sender<(u64, Vec<u8>)>;
+
+pub struct Igloo {
+    save: IglooSave,
+    install_id: String,
+    /// The number of the newest save, and of the newest one written.
+    made: u64,
+    written: u64,
+    saver: Option<(Saves, JoinHandle<()>)>,
+    done: Receiver<(u64, bool)>,
+    failed: bool,
+}
+
+impl Igloo {
+    /// Load it from the data folder (`None`: nothing is kept).
+    pub fn open(dir: Option<PathBuf>, install_id: &str) -> Self {
+        let mut keep = dir;
+        let mut save = IglooSave::default();
+        if let Some(path) = keep.as_ref().map(|d| d.join(FILE)) {
+            match fs::read(&path) {
+                Ok(bytes) => match from_bytes(&bytes, install_id) {
+                    Some(found) => save = found,
+                    None => {
+                        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+                        if fs::rename(&path, path.with_file_name(format!("{FILE}.damaged-{now}"))).is_err() {
+                            keep = None;
+                        }
+                    }
+                },
+                Err(e) if e.kind() == ErrorKind::NotFound => {}
+                // Locked or no permission: don't save over it.
+                Err(_) => keep = None,
+            }
+        }
+        let (done_tx, done) = mpsc::channel();
+        let saver = keep.and_then(|dir| spawn_saver(dir, done_tx));
+        Igloo { save, install_id: install_id.to_owned(), made: 0, written: 0, saver, done, failed: false }
+    }
+
+    pub fn get(&self) -> &IglooSave {
+        &self.save
+    }
+
+    /// Change it and save it, if anything changed.
+    pub fn update<R>(&mut self, change: impl FnOnce(&mut IglooSave) -> R) -> R {
+        let before = self.save.clone();
+        let result = change(&mut self.save);
+        if self.save != before {
+            if let Some((tx, _)) = &self.saver {
+                self.made += 1;
+                let _ = tx.send((self.made, to_bytes(&self.save, &self.install_id)));
+            }
+        }
+        result
+    }
+
+    /// Is everything up to now on disk? A save that failed counts too (the
+    /// player is told once): a full disk shouldn't freeze the table.
+    pub fn settled(&mut self) -> bool {
+        while let Ok((number, ok)) = self.done.try_recv() {
+            self.written = number;
+            self.failed |= !ok;
+        }
+        self.written >= self.made || self.saver.as_ref().is_some_and(|(_, thread)| thread.is_finished())
+    }
+
+    /// True if a save failed since the last call.
+    pub fn save_failed(&mut self) -> bool {
+        self.settled();
+        std::mem::take(&mut self.failed)
+    }
+}
+
+impl Drop for Igloo {
+    /// Quitting waits for the last save (a few milliseconds).
+    fn drop(&mut self) {
+        if let Some((tx, thread)) = self.saver.take() {
+            drop(tx);
+            let _ = thread.join();
+        }
+    }
+}
+
+fn spawn_saver(dir: PathBuf, done: Sender<(u64, bool)>) -> Option<(Saves, JoinHandle<()>)> {
+    let (tx, rx) = mpsc::channel::<(u64, Vec<u8>)>();
+    let thread = thread::Builder::new()
+        .name("igloo".into())
+        .spawn(move || {
+            while let Ok(mut latest) = rx.recv() {
+                while let Ok(newer) = rx.try_recv() {
+                    latest = newer;
+                }
+                let _ = done.send((latest.0, write(&dir, &latest.1).is_ok()));
+            }
+        })
+        .ok()?;
+    Some((tx, thread))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ID: &str = "0123456789abcdef0123456789abcdef";
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("banada-igloo-test-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn it_is_all_there_after_quitting() {
+        let dir = folder("quit");
+        let mut igloo = Igloo::open(Some(dir.clone()), ID);
+        for shells in 1..=40 {
+            igloo.update(|s| s.shells = shells);
+        }
+        igloo.update(|s| s.night_mut(2).pearls[1] = true);
+        drop(igloo);
+        let again = Igloo::open(Some(dir.clone()), ID);
+        assert_eq!((again.get().shells, again.get().nights.len(), again.get().night(2).pearls[1]), (40, 3, true));
+        assert!(!again.get().edited);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn it_knows_when_it_is_on_disk() {
+        let dir = folder("settled");
+        let mut igloo = Igloo::open(Some(dir.clone()), ID);
+        assert!(igloo.settled());
+        igloo.update(|s| s.shells = 7);
+        let start = std::time::Instant::now();
+        while !igloo.settled() {
+            assert!(start.elapsed().as_secs() < 5, "never written");
+            thread::yield_now();
+        }
+        assert!(String::from_utf8(fs::read(dir.join(FILE)).unwrap()).unwrap().contains("\"shells\": 7"));
+        drop(igloo);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_edited_file_counts_but_says_so() {
+        let dir = folder("edited");
+        let mut igloo = Igloo::open(Some(dir.clone()), ID);
+        igloo.update(|s| s.shells = 12);
+        drop(igloo);
+        let text = fs::read_to_string(dir.join(FILE)).unwrap().replace("\"shells\": 12", "\"shells\": 99999");
+        fs::write(dir.join(FILE), text).unwrap();
+        let igloo = Igloo::open(Some(dir.clone()), ID);
+        assert_eq!((igloo.get().shells, igloo.get().edited), (99999, true));
+        drop(igloo);
+        // Somebody else's file, too.
+        fs::write(dir.join(FILE), to_bytes(&IglooSave { shells: 5, ..Default::default() }, "another")).unwrap();
+        assert!(Igloo::open(Some(dir.clone()), ID).get().edited);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_broken_file_is_set_aside() {
+        let dir = folder("broken");
+        fs::write(dir.join(FILE), "what is this").unwrap();
+        assert_eq!(Igloo::open(Some(dir.clone()), ID).get(), &IglooSave::default());
+        let kept = fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).any(|e| e.file_name().to_string_lossy().contains("damaged"));
+        assert!(kept);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn things_from_a_newer_banada_are_left_out() {
+        let save: IglooSave = serde_json::from_str(r#"{"shells": 3, "owned": ["sled", "jetpack"], "new": 1}"#).unwrap();
+        assert_eq!((save.shells, save.owned), (3, vec![Item::Sled]));
+    }
+}

@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     aura::Aura,
-    buddy::{possible_days, Buddy, Card, Feat, EXTRA_A_DAY, NAME_CHARS},
+    buddy::{most_extra, possible_days, Buddy, Card, Feat, EXTRA_A_DAY, NAME_CHARS},
     identity::clean_name,
     pc::days_since_1970,
 };
@@ -179,6 +179,11 @@ pub struct Keep {
     pub today: Vec<String>,
     pub today_extra: u32,
     pub extra: u32,
+    /// The week (of its days, from 1) treats last brought a bonus day: one a
+    /// week, on all PCs together. Its points are in `extra`.
+    pub bonus_week: u32,
+    /// How many of those it had.
+    pub bonus_days: u32,
     pub hats: Vec<String>,
     pub feats: Vec<String>,
     pub tools: Vec<String>,
@@ -253,6 +258,8 @@ impl Keep {
         for (mine, theirs) in [
             (&mut self.days, other.days),
             (&mut self.extra, other.extra),
+            (&mut self.bonus_week, other.bonus_week),
+            (&mut self.bonus_days, other.bonus_days),
             (&mut self.best, other.best),
             (&mut self.brought, other.brought),
             (&mut self.played, other.played),
@@ -271,7 +278,9 @@ impl Keep {
         self.name = name.trim().to_owned();
         self.styled = self.styled.min(now);
         self.days = self.days.min(possible_days(now));
-        self.extra = self.extra.min(self.days.saturating_mul(EXTRA_A_DAY));
+        self.extra = self.extra.min(most_extra(self.days));
+        self.bonus_week = self.bonus_week.min(self.days.div_ceil(7));
+        self.bonus_days = self.bonus_days.min(self.bonus_week);
         self.today_extra = self.today_extra.min(EXTRA_A_DAY);
         let day = |d: String| if d.len() == 10 && days_since_1970(&d).is_some() { d } else { String::new() };
         self.since = day(self.since);
@@ -401,7 +410,7 @@ mod tests {
             ..Keep::default()
         };
         let kept = wild.cleaned(now).unwrap();
-        assert_eq!((kept.name.as_str(), kept.styled, kept.days, kept.extra), ("Pixel the very", now, 32, 320));
+        assert_eq!((kept.name.as_str(), kept.styled, kept.days, kept.extra), ("Pixel the very", now, 32, 370));
         assert_eq!((kept.since.as_str(), kept.last_day.as_str()), ("", ""));
         assert_eq!((kept.hats.len(), kept.feats.len(), kept.today.len()), (1, 1, 0));
         assert_eq!(Keep::default().cleaned(now), None);

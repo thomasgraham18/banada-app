@@ -18,6 +18,7 @@ pub mod page;
 mod quiz;
 mod smalltalk;
 pub mod talk;
+pub mod tricks;
 
 use std::time::{Duration, Instant};
 
@@ -28,6 +29,7 @@ use banada_core::{
 use banada_ui::{
     self as kit,
     buddy::{self as art, Dressed, Hat},
+    igloo_art, Item,
     space, text, text_strong,
     sprite::Pose,
     wheel::Wheel,
@@ -37,11 +39,13 @@ use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, Pos2, Rect, Re
 use smalltalk::For;
 
 use super::{
+    games,
     sign_in::{door, Door},
     Nav, Page,
 };
 use crate::{
     features::{Feature, GameServer},
+    games::{economy::Trick, save::IglooSave},
     services::{
         deeds::Deed,
         local_date, local_hour,
@@ -177,11 +181,14 @@ pub fn of(settings: &Settings) -> Dressed {
     let met = save.met.as_ref();
     let mut buddy = save.pick.or(met.and_then(|m| m.own)).or(settings.account.as_ref().map(|me| me.buddy)).unwrap_or_else(|| Buddy::of(&settings.install_id));
     buddy.aura = buddy.aura.or(met.map(|m| m.aura));
+    // A hatchling is too small for hats.
+    let hat = save.wearing.filter(|h| stage > Stage::Hatchling && save.hats.contains(h));
     Dressed {
         buddy,
         stage,
-        // A hatchling is too small for hats.
-        hat: save.wearing.filter(|h| stage > Stage::Hatchling && save.hats.contains(h)),
+        hat,
+        // The hat may have been put on at another PC.
+        wear: save.wear.filter(|item| !hat.is_some_and(|h| art::same_spot(h, *item))),
     }
 }
 
@@ -206,11 +213,14 @@ fn met(seed: &str, done: quiz::Done, hatched: bool) -> Met {
 
 /// The time that moves a buddy's aura; asks for the next picture of it too.
 /// `None`: it has none, or nothing should move.
-fn aura_time(ui: &egui::Ui, d: &Dressed, moves: bool) -> Option<f64> {
+pub fn aura_time(ui: &egui::Ui, d: &Dressed, moves: bool) -> Option<f64> {
     let aura = d.buddy.aura.as_ref().filter(|_| moves && ui.input(|i| i.focused))?;
     ui.ctx().request_repaint_after(Duration::from_secs_f64(kit::aura::next_frame(aura)));
     Some(ui.input(|i| i.time))
 }
+
+/// Enough treats this week: a bonus day.
+pub use growth::treated;
 
 /// What friends may see of it. `None`: not met yet, or the player turned
 /// usage off.
@@ -282,6 +292,10 @@ pub struct BuddyUi {
     playing: Option<(Instant, Duration)>,
     /// Growth points it just got.
     gained: Option<(u32, Instant)>,
+    /// It was fed since Banada started: glad, and wide awake.
+    happy: bool,
+    /// Treats in its jar: which tricks it knows.
+    jar: u32,
     /// Its page shows the ice around newly unlocked stages break: which
     /// stage it had when last seen, and since when.
     thaw: Option<(usize, Instant)>,
@@ -322,6 +336,8 @@ impl Default for BuddyUi {
             played: None,
             playing: None,
             gained: None,
+            happy: false,
+            jar: 0,
             thaw: None,
             show_updates: false,
             motion: (true, None),
@@ -558,6 +574,11 @@ impl BuddyUi {
         growth::achieve(&seen, settings, notes);
     }
 
+    /// From the Pantry: fed today, and how full the jar is.
+    pub fn treats(&mut self, happy: bool, jar: u32) {
+        (self.happy, self.jar) = (happy, jar);
+    }
+
     /// Does Windows want things to move? (Settings, Accessibility, Animation effects.)
     pub fn moves(&mut self) -> bool {
         if self.motion.1.is_none_or(|at| at.elapsed() > Duration::from_secs(5)) {
@@ -569,6 +590,7 @@ impl BuddyUi {
     /// What the sidebar says it is doing.
     fn doing(&self) -> &'static str {
         match (self.mood, self.up) {
+            (Mood::UpToDate, _) if self.happy => "Happy",
             (Mood::UpToDate, Some(Up::Late)) => "Up late",
             (Mood::UpToDate, Some(Up::Missing)) => "Awake",
             (mood, _) => mood.word(),
@@ -584,9 +606,10 @@ impl BuddyUi {
         }
     }
 
-    /// Dozing: nothing to do, nothing to say, and nothing keeps it up.
+    /// Dozing: nothing to do, nothing to say, no treat to be glad about, and
+    /// nothing keeps it up.
     fn asleep(&self) -> bool {
-        self.mood == Mood::UpToDate && self.up.is_none() && !self.chatting && !self.voice.speaking()
+        self.mood == Mood::UpToDate && self.up.is_none() && !self.happy && !self.chatting && !self.voice.speaking()
     }
 
     /// Its small talk on Home right now, if any. `focused`: the player looks
@@ -613,7 +636,7 @@ impl BuddyUi {
 
     /// The top of Home: the igloo on its violet line with the buddy beside
     /// the door. The board's scene is 640 x 250.
-    pub fn home_scene(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, owner: &str) -> Option<Nav> {
+    pub fn home_scene(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, igloo: &IglooSave, owner: &str) -> Option<Nav> {
         const SCENE: Vec2 = vec2(640.0, 250.0);
         let moves = self.moves();
         let mut nav = None;
@@ -622,8 +645,18 @@ impl BuddyUi {
         let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), SCENE.y), Sense::hover());
         let left = row.center().x - SCENE.x / 2.0;
         let at = |x: f32, y: f32| pos2(left + x, row.top() + y);
-        let igloo_h = igloo(ui.painter(), at(110.0, 40.0));
+        let igloo_h = paint_igloo(ui.painter(), at(110.0, 40.0));
         let ground = at(0.0, 250.0 - (210.0 - igloo_h) / 2.0 - igloo_h * 7.0 / 190.0).y;
+        // Its corner: what came from the Snow Market.
+        let place = Rect::from_min_size(at(110.0, 40.0 + (210.0 - igloo_h) / 2.0), vec2(420.0, igloo_h));
+        if igloo.uses(Item::StringLights) {
+            igloo_art::paint_string_lights(ui.painter(), place);
+        }
+        for (item, x, down) in [(Item::FishingHole, 46.0, 10.0), (Item::Snowman, 128.0, 1.0), (Item::Sled, 214.0, 1.0)] {
+            if igloo.uses(item) {
+                igloo_art::paint_corner(ui.painter(), item, pos2(left + x, ground + down), 1.0);
+            }
+        }
 
         let dressed = of(settings.get());
         let size = 92.0 * dressed.relative_size();
@@ -635,7 +668,7 @@ impl BuddyUi {
         let small_talk = self.small_talk(ui.ctx(), focused, settings, owner);
         let mut act = Act::default();
         if moves && focused {
-            act = self.act(time, dressed.stage);
+            act = self.act(time, dressed.stage, size);
             if let Some(t) = self.petted.map(|at| at.elapsed().as_secs_f32() / PETTED.as_secs_f32()).filter(|t| *t < 1.0) {
                 let lift = 9.0 * ((t * 3.0).fract() * std::f32::consts::PI).sin();
                 act = Act { lift, next: 1.0 / 30.0, ..Act::default() };
@@ -658,7 +691,7 @@ impl BuddyUi {
         let asleep = self.asleep();
         let pose = Pose {
             // It faces the igloo.
-            flip: !act.away,
+            flip: act.away == act.turned,
             alpha: if asleep { 0.55 } else { 1.0 },
             angle: act.angle,
             scale: act.scale,
@@ -674,7 +707,7 @@ impl BuddyUi {
         if std::mem::take(&mut self.preview_menu) {
             egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&response));
         }
-        nav = self.menu(&response, settings, owner).or(nav);
+        nav = self.menu(&response, settings, igloo, owner).or(nav);
         let was_chatting = self.chatting;
         self.chatting = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
         let save = &settings.get().buddy;
@@ -725,7 +758,8 @@ impl BuddyUi {
 
     /// Where it is in its little act right now. Between tricks nothing
     /// moves, so the app isn't kept busy.
-    fn act(&self, time: f64, stage: Stage) -> Act {
+    /// `size`: how large it is drawn.
+    fn act(&self, time: f64, stage: Stage, size: f32) -> Act {
         const FRAME: f64 = 1.0 / 30.0;
         let mut act = Act::default();
         // `t` runs 0 to 1 over `len` seconds, once every `every` seconds.
@@ -767,6 +801,16 @@ impl BuddyUi {
                 }
                 Err(wait) => act.next = wait,
             },
+            // Every third time a trick from the treat jar, if it knows one.
+            _ if self.jar >= Trick::ALL[0].at() && (time / 7.0) as u64 % 3 == 2 => match beat(7.0, f64::from(tricks::LENGTH)) {
+                Ok(t) => {
+                    let known = Trick::known(self.jar).count();
+                    let (shift, pose) = tricks::at(Trick::ALL[(time / 21.0) as usize % known], t);
+                    (act.x, act.lift, act.angle, act.scale, act.turned) = (shift.x * size, -shift.y * size, pose.angle, pose.scale, pose.flip);
+                    act.next = FRAME;
+                }
+                Err(wait) => act.next = wait,
+            },
             _ => match beat(7.0, 0.7) {
                 Ok(t) => {
                     // Older ones know more tricks.
@@ -795,7 +839,7 @@ impl BuddyUi {
 
     /// The sidebar's footer: the buddy as it feels, its name and what it is
     /// up to (or what it just gained). Clicking it opens its page.
-    pub fn footer(&mut self, ui: &mut egui::Ui, settings: &SettingsStore, open: bool) -> Option<Nav> {
+    pub fn footer(&mut self, ui: &mut egui::Ui, settings: &SettingsStore, igloo: &IglooSave, open: bool) -> Option<Nav> {
         let dressed = of(settings.get());
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 61.0), Sense::click());
         let painter = ui.painter();
@@ -809,7 +853,14 @@ impl BuddyUi {
         let save = &settings.get().buddy;
         let x = rect.left() + 60.0;
         let color = if response.hovered() || open { kit::accent() } else { kit::WARM_WHITE };
-        painter.text(pos2(x, rect.top() + 32.0), Align2::LEFT_CENTER, &save.name, text_strong(14.0), color);
+        let framed = igloo.uses(Item::TagFrame);
+        let name = painter.layout_no_wrap(save.name.clone(), text_strong(14.0), color);
+        // The frame needs room, so the name moves into it.
+        let place = Align2::LEFT_CENTER.anchor_size(pos2(if framed { x + 9.0 } else { x }, rect.top() + if framed { 27.0 } else { 32.0 }), name.size());
+        if framed {
+            games::name_frame(painter, place);
+        }
+        painter.galley(place.min, name, color);
         let gained = self.gained.filter(|(_, at)| at.elapsed() < GAIN_SHOWS);
         let (line, color) = match gained {
             Some((points, at)) => {
@@ -848,8 +899,8 @@ impl BuddyUi {
         kit::beside(response, &words).clicked().then_some(Nav::Go(Page::Buddy))
     }
 
-    /// Clicking the buddy on Home: its name, hats, its page, Snow Run.
-    fn menu(&mut self, response: &Response, settings: &mut SettingsStore, owner: &str) -> Option<Nav> {
+    /// Clicking the buddy on Home: its name, hats, its page, and the games.
+    fn menu(&mut self, response: &Response, settings: &mut SettingsStore, igloo: &IglooSave, owner: &str) -> Option<Nav> {
         let mut nav = None;
         let shown = egui::Popup::from_toggle_button_response(response)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -885,19 +936,20 @@ impl BuddyUi {
                 kit::mono_label(ui, "Hats", 11.0, kit::accent(), 0.2);
                 for hat in Hat::ALL {
                     if hat_row(ui, hat, save.hats.contains(&hat), dressed.hat == Some(hat), dressed.stage) {
-                        let on = save.wearing != Some(hat);
-                        settings.update(|s| s.buddy.style(|b| b.wearing = on.then_some(hat)));
+                        games::swap_hat(settings, hat);
                     }
                 }
                 ui.add_space(space::M);
-                ui.horizontal(|ui| {
-                    if kit::small_button(ui, &format!("All about {}", save.name), true) {
-                        nav = Some(Nav::Go(Page::Buddy));
-                        ui.close();
-                    }
-                    if kit::small_button(ui, "Snow Run", true) {
-                        nav = Some(Nav::Go(Page::SnowRun));
-                        ui.close();
+                games::shells(ui, igloo);
+                ui.add_space(space::XS);
+                ui.horizontal_wrapped(|ui| {
+                    let about = format!("All about {}", save.name);
+                    let pages = games::PLACES.iter().map(|(page, name, _)| (*page, *name)).chain([(Page::Buddy, about.as_str())]);
+                    for (page, name) in pages {
+                        if kit::small_button(ui, name, true) {
+                            nav = Some(Nav::Go(page));
+                            ui.close();
+                        }
                     }
                 });
                 // Nothing to tell when the questions were skipped.
@@ -939,8 +991,9 @@ impl BuddyUi {
             Mood::ServerAsleep => format!("{name} is on watch: the server's asleep"),
             Mood::Broke => format!("{name} is worried: something broke"),
             Mood::UpToDate => match self.up {
-                Some(Up::Late) => format!("{name} is up late with you: all up to date"),
                 Some(Up::Missing) => format!("{name} thinks it's missing something"),
+                _ if self.happy => format!("{name} is happy: all up to date"),
+                Some(Up::Late) => format!("{name} is up late with you: all up to date"),
                 None => format!("{name} is asleep: all up to date"),
             },
         }
@@ -1044,7 +1097,7 @@ fn found(ui: &mut egui::Ui, settings: &Settings, moves: bool) -> bool {
 
 /// The igloo on Home, in the 420 x 210 the board gives it from `at`. Returns
 /// its height.
-fn igloo(painter: &egui::Painter, at: Pos2) -> f32 {
+fn paint_igloo(painter: &egui::Painter, at: Pos2) -> f32 {
     let height = 420.0 * 190.0 / 404.0;
     art::paint_igloo(painter, Rect::from_min_size(at + vec2(0.0, (210.0 - height) / 2.0), vec2(420.0, height)));
     height
@@ -1054,7 +1107,7 @@ fn igloo(painter: &egui::Painter, at: Pos2) -> f32 {
 pub fn empty_scene(ui: &mut egui::Ui) {
     ui.add_space(space::M);
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 250.0), Sense::hover());
-    igloo(ui.painter(), pos2(row.center().x - 210.0, row.top() + 40.0));
+    paint_igloo(ui.painter(), pos2(row.center().x - 210.0, row.top() + 40.0));
 }
 
 /// One moment of the buddy's little act on Home.
@@ -1065,13 +1118,15 @@ struct Act {
     scale: Vec2,
     /// Looking away from the igloo.
     away: bool,
+    /// Turned around by a trick.
+    turned: bool,
     /// Seconds until it moves again.
     next: f64,
 }
 
 impl Default for Act {
     fn default() -> Self {
-        Act { x: 0.0, lift: 0.0, angle: 0.0, scale: Vec2::splat(1.0), away: false, next: 60.0 }
+        Act { x: 0.0, lift: 0.0, angle: 0.0, scale: Vec2::splat(1.0), away: false, turned: false, next: 60.0 }
     }
 }
 

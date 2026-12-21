@@ -55,7 +55,7 @@ Text, status colours, coral and the script titles are the same in both; only the
 Every screen of Banada and Banada Panel uses `look()` and `accent()` for these, never the
 constants (a test in `tokens.rs` checks), so it follows the theme. Admin's screens use the names in `admin-gui/src/theme.rs` (a test checks that they do).
 The console's own lines, the CPU line on the Server page, a buddy's species and its "Installing"
-stay cyan, next to violet ones. So do the drawings (igloo, buddies, Snow Run).
+stay cyan, next to violet ones. So do the drawings (igloo, buddies, the games).
 
 The older names stay as aliases so screens build unchanged; new code should use the Line Igloo
 names. Status colours only for status, never decoration.
@@ -173,5 +173,8 @@ do about it in one or two short sentences, in the words of its temper.
   breathing while asleep, pacing during an install, and its aura (`aura::next_frame`: 14 to 25 pictures a
   second). Only while the window has the focus, and never with
   Windows' "Animation effects" off.
+- The **buddy's games** (approved 2026-12-21) move while they are played. Their pages keep to the rest: neon
+  lines on the ground colour, coral only for the one main action (on the Igloo 21 table that is STAND, so
+  Deal is cyan). A ride pauses when the window loses the focus.
 - Fonts lack some symbols (DM Sans and DM Mono have no ● or ✓): draw them (`dot`, `paint::icon`)
   instead of typing them, or they fall back to egui's font and look out of place.

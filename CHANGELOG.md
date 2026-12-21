@@ -17,6 +17,18 @@ MINOR for features or breaking changes and PATCH for fixes).
 - **A buddy you already have** keeps everything, and will tell you it is missing something. The same four
   questions, once, find its aura.
 - Banada Admin: a hand-picked buddy can have a hand-picked aura.
+- **Polar Pulse.** Ride a glowing ice floe through six Nights, each to its own music, with one key: hop on
+  the ice, swim under it, glide off cliffs. Every obstacle stands on a beat. Three pearls hide in each Night, practice
+  lets you drop lanterns to start from, and hitting every beat is an Aurora clear.
+- **Igloo 21.** Blackjack against the Old Walrus, for shells or your buddy's treats. Leaving in the
+  middle of a hand keeps it on the table.
+- **Shells**, play money you find by opening Banada, playing and growing your buddy up. They can't be bought
+  with real money, cashed in or given away.
+- **The Pantry.** Feed your buddy treats: it has a favourite to find out, learns three tricks as its treat jar
+  fills, and five treats in one week make it a day older. It is never hungry, and nothing is lost by not feeding it.
+- **The Snow Market.** Scarf, earmuffs, shades and a bow tie to try on, things to set out around the igloo on
+  Home, and extras for the games. Three things change every Monday, and nothing is gone for good.
+- Fish from Snow Run turn into sardines for the Pantry, up to three a day.
 - **Buddies talk a lot more, and about you.** Almost 700 lines instead of 62. Your buddy says hello when you
   open Banada and has something to say every few minutes while you're on Home: about the time of day, the
   season, your favourite pack, friends who are here, your slides and fish, its hat, or nothing at all.
@@ -42,6 +54,9 @@ MINOR for features or breaking changes and PATCH for fixes).
 ### Removed
 - The rare aurora that 1 in 20 buddies had, and its louder post on Discord. Nobody's buddy is rarer than
   anybody else's.
+
+### Fixed
+- The buddy is back in the sidebar at Banada's normal window size. The WinUtil entry had pushed it out.
 
 ## [0.18.0] - 2026-12-21
 
