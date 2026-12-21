@@ -461,6 +461,7 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
+ "sha2",
  "tauri-winrt-notification",
  "toml",
  "tray-icon",

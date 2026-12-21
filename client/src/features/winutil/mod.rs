@@ -7,9 +7,13 @@
 //! know Windows well included, so risky tweaks must stay clearly marked.
 //! Nothing is fetched until the page is opened.
 //!
-//! So far this browses and chooses; nothing here changes Windows.
+//! Choosing changes nothing. Every change goes through a `Plan` that is
+//! shown first (`plan.rs`), and is then done by WinUtil's own code, as
+//! administrator (`run.rs`, `runner.ps1`).
 
 mod icons;
+mod plan;
+mod run;
 mod view;
 
 use std::{
@@ -26,9 +30,15 @@ use banada_core::winutil::{self, Saved};
 use banada_ui as kit;
 use eframe::egui;
 
-use crate::features::{Card, Cx, Feature};
+use crate::{
+    features::{Card, Cx, Feature},
+    services::tasks::{Ended, TaskId, TaskState},
+};
+use plan::Plan;
 
 const ID: &str = "winutil";
+/// How many runs' logs stay on disk.
+const KEEP_RUNS: usize = 10;
 /// How often an open page asks GitHub again (its API allows 60 questions
 /// an hour from one address).
 const RECHECK: Duration = Duration::from_secs(60 * 60);
@@ -40,14 +50,16 @@ enum Part {
     Tweaks,
     Features,
     BuiltIn,
+    Updates,
 }
 
 impl Part {
-    const ALL: [(Part, &'static str); 4] = [
+    const ALL: [(Part, &'static str); 5] = [
         (Part::Apps, "Apps"),
         (Part::Tweaks, "Tweaks"),
-        (Part::Features, "Windows features"),
+        (Part::Features, "Features and fixes"),
         (Part::BuiltIn, "Built-in apps"),
+        (Part::Updates, "Windows Update"),
     ];
 }
 
@@ -96,6 +108,11 @@ pub struct WinUtil {
     search: String,
     picks: Picks,
     icons: icons::Icons,
+    /// Shown for a last look; nothing has run yet.
+    plan: Option<Plan>,
+    running: Option<TaskId>,
+    /// How the last run went.
+    result: Option<Ended>,
 }
 
 /// What the player did this frame (handled after drawing).
@@ -108,6 +125,12 @@ enum Action {
     Toggle(String, bool),
     Choose(String, String),
     Clear,
+    /// Show what would happen.
+    Review(Option<Plan>),
+    RestorePoint(bool),
+    /// Do what the plan on screen says.
+    Go,
+    Stop(TaskId),
 }
 
 impl WinUtil {
@@ -122,6 +145,9 @@ impl WinUtil {
             search: String::new(),
             picks: Picks::default(),
             icons: icons::Icons::default(),
+            plan: None,
+            running: None,
+            result: None,
         }
     }
 
@@ -152,7 +178,42 @@ impl WinUtil {
             .chain(l.built_in.iter().map(|b| b.key.as_str()))
             .collect();
         self.picks.keep_known(&known);
+        // A plan made from an older release may name things that are gone.
+        if self.saved.as_ref().is_some_and(|old| old.sha256 != saved.sha256) {
+            self.plan = None;
+        }
         self.saved = Some(saved);
+        #[cfg(debug_assertions)]
+        if std::env::var("BANADA_WINUTIL_PART").as_deref() == Ok("review") {
+            self.preview_review();
+        }
+    }
+
+    /// Debug builds: a made-up choice, for a picture of the review.
+    #[cfg(debug_assertions)]
+    fn preview_review(&mut self) {
+        let Some(saved) = &self.saved else { return };
+        if let Some(keys) = saved.lists.presets.get("Advanced") {
+            pick_preset(&mut self.picks, &saved.lists, keys);
+        }
+        self.picks.ticked.extend(saved.lists.apps.iter().take(3).map(|a| a.key.clone()));
+        self.plan = plan::apply(&self.picks, &saved.lists);
+    }
+
+    fn start(&mut self, cx: &mut Cx) {
+        if self.running.is_some() {
+            return;
+        }
+        let (Some(plan), Some(saved)) = (self.plan.take(), self.saved.clone()) else { return };
+        let Ok(data) = crate::services::dirs::data_dir() else { return };
+        let runs = data.join("winutil").join("runs");
+        let steps = plan.all_steps();
+        self.result = None;
+        self.running = Some(cx.tasks.spawn("WinUtil", move |r| {
+            keep_newest(&runs, KEEP_RUNS);
+            let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+            run::run(&saved, &steps, &runs.join(stamp.to_string()), r)
+        }));
     }
 
     fn perform(&mut self, cx: &mut Cx, action: Action) {
@@ -189,18 +250,42 @@ impl WinUtil {
                 }
             }
             Action::Clear => self.picks.clear(),
+            Action::Review(plan) => {
+                self.plan = plan;
+                self.result = None;
+            }
+            Action::RestorePoint(on) => {
+                if let Some(plan) = &mut self.plan {
+                    plan.restore_point = Some(on);
+                }
+            }
+            Action::Go => self.start(cx),
+            Action::Stop(task) => cx.tasks.cancel(task),
         }
     }
 }
 
+/// Delete the oldest runs' folders (request, progress, WinUtil's log), which
+/// are named by their time, so that `keep` stay.
+fn keep_newest(runs: &std::path::Path, keep: usize) {
+    let Ok(entries) = std::fs::read_dir(runs) else { return };
+    // Only names this feature makes itself.
+    let mut stamps: Vec<u128> = entries.flatten().filter_map(|e| e.file_name().to_str()?.parse().ok()).collect();
+    stamps.sort_unstable();
+    for old in stamps.iter().rev().skip(keep) {
+        let _ = std::fs::remove_dir_all(runs.join(old.to_string()));
+    }
+}
+
 /// Apps; debug builds can open another part for a picture of it
-/// (`BANADA_WINUTIL_PART=tweaks|features|builtin`, with `BANADA_SCREENSHOT`).
+/// (`BANADA_WINUTIL_PART=tweaks|features|builtin|updates|review`, with `BANADA_SCREENSHOT`).
 fn start_part() -> Part {
     #[cfg(debug_assertions)]
     match std::env::var("BANADA_WINUTIL_PART").as_deref() {
         Ok("tweaks") => return Part::Tweaks,
         Ok("features") => return Part::Features,
         Ok("builtin") => return Part::BuiltIn,
+        Ok("updates") => return Part::Updates,
         _ => {}
     }
     Part::Apps
@@ -273,7 +358,23 @@ impl Feature for WinUtil {
         }
     }
 
-    fn poll(&mut self, _cx: &mut Cx) {
+    fn poll(&mut self, cx: &mut Cx) {
+        if let Some(id) = self.running {
+            let ended = match cx.tasks.get(id).map(|t| &t.state) {
+                Some(TaskState::Running) => None,
+                Some(TaskState::Ended(ended)) => Some(ended.clone()),
+                None => Some(Ended::Failed("Something unexpected went wrong. Please try again.".into())),
+            };
+            if let Some(ended) = ended {
+                self.running = None;
+                if matches!(ended, Ended::Finished(_)) {
+                    self.picks.clear();
+                }
+                self.result = Some(ended);
+                // The preferences may be different now.
+                self.load(cx.egui);
+            }
+        }
         let Some(rx) = &self.loader else { return };
         match rx.try_recv() {
             Ok(loaded) => {
@@ -294,7 +395,7 @@ impl Feature for WinUtil {
             self.load(cx.egui);
         }
         let mut action = None;
-        kit::page_scroll(ui, |ui| self.draw(ui, &mut action));
+        kit::page_scroll(ui, |ui| self.draw(ui, cx, &mut action));
         if let Some(action) = action {
             self.perform(cx, action);
         }

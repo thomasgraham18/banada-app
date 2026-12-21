@@ -1,10 +1,14 @@
 //! Drawing the WinUtil page.
 
 use banada_core::winutil::{Item, Kind, Lists, Undo, PROJECT_URL};
-use banada_ui::{self as kit, plural, space, text_medium, Tone};
+use banada_ui::{self as kit, plural, space, text_medium, text_strong, Tone};
 use eframe::egui::{self, RichText};
 
-use super::{Action, Part, WinUtil};
+use super::{
+    plan::{self, Plan, UPDATE_MODES},
+    Action, Part, WinUtil,
+};
+use crate::{features::Cx, services::tasks::Ended};
 
 /// Does `search` (already in lower case) appear in any of these?
 fn matches(search: &str, texts: &[&str]) -> bool {
@@ -30,8 +34,41 @@ fn description(ui: &mut egui::Ui, text: &str) {
     }
 }
 
+/// The last look before anything runs.
+fn draw_plan(ui: &mut egui::Ui, plan: &Plan, action: &mut Option<Action>) {
+    kit::card(ui, |ui| {
+        ui.label(RichText::new(&plan.title).font(text_strong(17.0)).color(kit::TEXT));
+        for (heading, names) in &plan.groups {
+            ui.add_space(space::S);
+            kit::mono_label(ui, &format!("{heading} ({})", names.len()), 11.0, kit::CYAN, 0.2);
+            ui.label(RichText::new(names.join(", ")).color(kit::TEXT_BODY));
+        }
+        ui.add_space(space::S);
+        for warning in &plan.warnings {
+            ui.label(RichText::new(warning).color(kit::WARN));
+        }
+        if let Some(mut on) = plan.restore_point {
+            if ui.checkbox(&mut on, "Make a restore point first, so Windows can go back").changed() {
+                *action = Some(Action::RestorePoint(on));
+            }
+        }
+        ui.label(
+            RichText::new("Windows will ask for permission. WinUtil then does the work in the background.").color(kit::MUTED),
+        );
+        ui.add_space(space::S);
+        ui.horizontal(|ui| {
+            if kit::primary_button(ui, &plan.go, true) {
+                *action = Some(Action::Go);
+            }
+            if kit::secondary_button(ui, "Back", true) {
+                *action = Some(Action::Review(None));
+            }
+        });
+    });
+}
+
 impl WinUtil {
-    pub(super) fn draw(&mut self, ui: &mut egui::Ui, action: &mut Option<Action>) {
+    pub(super) fn draw(&mut self, ui: &mut egui::Ui, cx: &Cx, action: &mut Option<Action>) {
         let subtitle = "Chris Titus Tech's Windows Utility: install apps, tweak and fix Windows.";
         if kit::page_header(ui, "WinUtil", Some(subtitle), |ui| {
             kit::secondary_button(ui, "Refresh", self.loader.is_none())
@@ -52,6 +89,11 @@ impl WinUtil {
             ui.label(RichText::new(problem).color(kit::WARN));
         }
         ui.add_space(space::M);
+        self.draw_run(ui, cx, action);
+        if let Some(plan) = &self.plan {
+            draw_plan(ui, plan, action);
+            return;
+        }
         // Taken out while drawing: the icons need `&mut self` meanwhile.
         let Some(saved) = self.saved.take() else { return };
 
@@ -67,7 +109,8 @@ impl WinUtil {
         ui.add_space(space::S);
         kit::form::text_field_hint(ui, &mut self.search, true, "Search");
         ui.add_space(space::S);
-        let ((), clear) = kit::split_row(
+        let idle = self.running.is_none();
+        let ((), pressed) = kit::split_row(
             ui,
             |ui| {
                 let chosen = match self.picks.len() {
@@ -76,10 +119,27 @@ impl WinUtil {
                 };
                 ui.label(RichText::new(chosen).color(kit::TEXT_BODY));
             },
-            |ui| self.picks.len() > 0 && kit::small_button(ui, "Clear", true),
+            |ui| {
+                if self.picks.len() == 0 {
+                    return None;
+                }
+                // Right to left: the first button added is the rightmost.
+                if kit::primary_button(ui, "Review", idle) {
+                    return Some(Action::Review(plan::apply(&self.picks, &saved.lists)));
+                }
+                let undo = (self.part == Part::Tweaks).then(|| plan::undo(&self.picks, &saved.lists)).flatten();
+                if undo.is_some() && kit::secondary_button(ui, "Undo ticked", idle) {
+                    return Some(Action::Review(undo));
+                }
+                let uninstall = (self.part == Part::Apps).then(|| plan::uninstall(&self.picks, &saved.lists)).flatten();
+                if uninstall.is_some() && kit::secondary_button(ui, "Uninstall ticked", idle) {
+                    return Some(Action::Review(uninstall));
+                }
+                kit::secondary_button(ui, "Clear", true).then_some(Action::Clear)
+            },
         );
-        if clear {
-            *action = Some(Action::Clear);
+        if pressed.is_some() {
+            *action = pressed;
         }
         ui.add_space(space::M);
 
@@ -90,15 +150,16 @@ impl WinUtil {
                 if search.is_empty() {
                     self.draw_presets(ui, &saved.lists, false, action);
                 }
-                self.draw_items(ui, &saved.lists.tweaks, &search, action)
+                self.draw_items(ui, &saved.lists, &saved.lists.tweaks, &search, action)
             }
-            Part::Features => self.draw_items(ui, &saved.lists.features, &search, action),
+            Part::Features => self.draw_items(ui, &saved.lists, &saved.lists.features, &search, action),
             Part::BuiltIn => {
                 if search.is_empty() {
                     self.draw_presets(ui, &saved.lists, true, action);
                 }
                 self.draw_built_in(ui, &saved.lists, &search, action)
             }
+            Part::Updates => self.draw_updates(ui, &saved.lists, &search, action),
         };
         if !any {
             ui.label(RichText::new("Nothing here matches your search.").color(kit::MUTED));
@@ -157,9 +218,16 @@ impl WinUtil {
         !groups.is_empty()
     }
 
-    fn draw_items(&self, ui: &mut egui::Ui, items: &[Item], search: &str, action: &mut Option<Action>) -> bool {
-        // Buttons act at once, so they wait until Banada can run them.
-        let shown = |i: &Item| i.kind != Kind::Button && matches(search, &[&i.name, &i.description]);
+    fn draw_items(
+        &self,
+        ui: &mut egui::Ui,
+        lists: &Lists,
+        items: &[Item],
+        search: &str,
+        action: &mut Option<Action>,
+    ) -> bool {
+        // "Install Features" is WinUtil's own Apply button.
+        let shown = |i: &Item| i.key != "WPFFeatureInstall" && matches(search, &[&i.name, &i.description]);
         let mut groups = groups(items, shown, |i| &i.category);
         // The risky ones last, as in WinUtil.
         groups.sort_by_key(|(_, items)| items.iter().any(|i| i.caution));
@@ -171,7 +239,7 @@ impl WinUtil {
                 }
             });
             for item in items {
-                self.draw_item(ui, item, action);
+                self.draw_item(ui, lists, item, action);
                 kit::divider(ui);
             }
             ui.add_space(space::L);
@@ -179,7 +247,7 @@ impl WinUtil {
         !groups.is_empty()
     }
 
-    fn draw_item(&self, ui: &mut egui::Ui, item: &Item, action: &mut Option<Action>) {
+    fn draw_item(&self, ui: &mut egui::Ui, lists: &Lists, item: &Item, action: &mut Option<Action>) {
         match &item.kind {
             Kind::Tick => {
                 ui.horizontal(|ui| {
@@ -236,7 +304,62 @@ impl WinUtil {
                     *action = Some(Action::Choose(item.key.clone(), current));
                 }
             }
-            Kind::Button => {}
+            Kind::Button => {
+                if self.button_row(ui, &item.name, &item.description) {
+                    *action = Some(Action::Review(Some(plan::button(&item.key, &item.name, &item.description, lists))));
+                }
+            }
+        }
+    }
+
+    /// Something WinUtil does with one press. True when pressed.
+    fn button_row(&self, ui: &mut egui::Ui, name: &str, about: &str) -> bool {
+        let ((), pressed) = kit::split_row(
+            ui,
+            |ui| {
+                ui.label(RichText::new(name).font(text_medium(15.0)).color(kit::TEXT));
+                description(ui, about);
+            },
+            |ui| ui.push_id(name, |ui| kit::small_button(ui, "Run", self.running.is_none())).inner,
+        );
+        pressed
+    }
+
+    fn draw_updates(&self, ui: &mut egui::Ui, lists: &Lists, search: &str, action: &mut Option<Action>) -> bool {
+        let mut any = false;
+        for (key, name, about) in UPDATE_MODES.iter().filter(|(_, n, d)| matches(search, &[n, d])) {
+            any = true;
+            if self.button_row(ui, name, about) {
+                *action = Some(Action::Review(Some(plan::button(key, name, about, lists))));
+            }
+            kit::divider(ui);
+        }
+        any
+    }
+
+    /// The run going on now, or how the last one went.
+    fn draw_run(&self, ui: &mut egui::Ui, cx: &Cx, action: &mut Option<Action>) {
+        if let Some(task) = self.running.and_then(|id| cx.tasks.get(id)) {
+            let ((), stop) = kit::split_row(
+                ui,
+                |ui| {
+                    ui.label(RichText::new(&task.status).color(kit::TEXT_BODY));
+                },
+                |ui| task.cancellable && kit::small_button(ui, "Stop", true),
+            );
+            if stop {
+                *action = Some(Action::Stop(task.id));
+            }
+            kit::progress_bar_live(ui, task.fraction.unwrap_or(0.0), ui.available_width());
+            ui.add_space(space::M);
+        } else if let Some(result) = &self.result {
+            let (text, color) = match result {
+                Ended::Finished(m) => (m, kit::OK),
+                Ended::Failed(m) => (m, kit::ERROR),
+                Ended::Cancelled(m) => (m, kit::WARN),
+            };
+            ui.label(RichText::new(text).color(color));
+            ui.add_space(space::M);
         }
     }
 
