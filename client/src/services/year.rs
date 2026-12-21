@@ -310,7 +310,6 @@ impl FirstWinter {
 
 /// Was this buddy here before 2027? Derived, never stored or sent. `winter`:
 /// its 2026 file, for a buddy from before the day it moved in was kept.
-#[cfg_attr(not(test), allow(dead_code))] // for the stamp on the buddy's page
 pub fn founding_friend(buddy: &BuddySave, winter: Option<&Year>) -> bool {
     if buddy.since.is_empty() {
         buddy.days > 0 && winter.is_some_and(|y| y.first_winter.is_some())
@@ -559,12 +558,10 @@ impl Year {
 
     /// Read a year of `who` from the app's data folder, for showing. `None`:
     /// there is none this version can read.
-    #[allow(dead_code)] // the Wrapped pages
     pub fn load(who: &str, year: u16) -> Option<Year> {
         Year::load_from(&super::dirs::data_dir().ok()?, who, year)
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn load_from(data: &Path, who: &str, year: u16) -> Option<Year> {
         match read(&file(data, who, year), year) {
             Read::Found(found) => Some(*found),
@@ -575,12 +572,10 @@ impl Year {
 
 /// The years `who` has a file for, oldest first, without any after `today`'s
 /// (a clock that was set ahead can leave one).
-#[allow(dead_code)] // the keepsakes shelf
 pub fn years(who: &str, today: &str) -> Vec<u16> {
     super::dirs::data_dir().map_or_else(|_| Vec::new(), |data| years_in(&data, who, today))
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn years_in(data: &Path, who: &str, today: &str) -> Vec<u16> {
     let now = year_of(today).unwrap_or(0);
     all_years(&folder(data, who)).into_iter().filter(|y| *y <= now).collect()

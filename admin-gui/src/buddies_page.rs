@@ -345,6 +345,9 @@ fn buddy_card(
                                 ui.label(RichText::new("Igloo not known yet: their Banada is older than this page.").color(MUTED));
                             }
                         }
+                        if row.visits > 0 {
+                            ui.label(RichText::new(format!("Had {} over so far", kit::plural(row.visits as usize, "visiting buddy"))).color(DESC));
+                        }
                         // Only friends who switched it on have one.
                         if let Some(pc) = &row.pc {
                             ui.label(RichText::new(pc_line(pc)).color(DESC));

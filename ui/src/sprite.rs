@@ -3,7 +3,10 @@
 //! how the buddies and the scenes around them match their boards exactly,
 //! glow included: the SVG renderer blurs and fills shapes, which egui can't.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::HashMap,
+    sync::{Arc, LazyLock},
+};
 
 use eframe::egui::{
     self,
@@ -57,11 +60,56 @@ pub fn hex(c: Color32) -> String {
     format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b())
 }
 
+/// Text in a drawing is set in the app's own fonts and nothing else, so a
+/// picture comes out the same on every PC.
+static FONTS: LazyLock<usvg::FontdbResolver> = LazyLock::new(|| {
+    usvg::FontdbResolver::new(|| {
+        let mut fonts = usvg::fontdb::Database::new();
+        for face in crate::fonts::SANS.into_iter().chain(crate::fonts::MONO).chain([crate::fonts::YELLOWTAIL]) {
+            fonts.load_font_data(face.to_vec());
+        }
+        fonts
+    })
+});
+
+fn parse(svg: &str) -> Option<usvg::Tree> {
+    let options = usvg::Options { font_family: "DM Sans".to_owned(), ..usvg::Options::default() };
+    let resolvers = usvg::Resolvers { font: &*FONTS, ..usvg::Resolvers::default() };
+    usvg::Tree::from_str(svg, &options, &resolvers).ok()
+}
+
+/// How wide `words` (not escaped yet) come out in SVG units, in one of the
+/// app's families ("DM Sans", "DM Mono", "Yellowtail").
+pub fn text_width(words: &str, family: &str, weight: u16, size: f32) -> f32 {
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="400"><text x="0" y="200" font-family="{family}" font-weight="{weight}" font-size="{size}">{}</text></svg>"#,
+        escape(words)
+    );
+    parse(&svg).and_then(|tree| tree.root().bounding_box()).map_or(0.0, |b| b.width())
+}
+
+/// Text made safe for inside an SVG. Characters XML can't hold are dropped.
+pub fn escape(words: &str) -> String {
+    let mut out = String::with_capacity(words.len());
+    for c in words.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            c if c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}') => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 /// Draw an SVG to `size` pixels: premultiplied RGBA, row by row.
 pub fn render(view: [f32; 4], body: &str, size: [u32; 2]) -> Option<Vec<u8>> {
     let [x, y, w, h] = view;
     let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="{x} {y} {w} {h}">{body}</svg>"#);
-    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).ok()?;
+    let tree = parse(&svg)?;
     let mut pixels = tiny_skia::Pixmap::new(size[0], size[1])?;
     let scale = tiny_skia::Transform::from_scale(size[0] as f32 / w, size[1] as f32 / h);
     resvg::render(&tree, scale, &mut pixels.as_mut());

@@ -5,6 +5,8 @@
 //! Shells are play money: they can't be bought, cashed out, traded or given
 //! away, and no other friend ever sees how many there are. Only the owner
 //! does, on Banada Admin's Buddies page (`gift`), and can give or take some.
+//! A visiting buddy leaves a few (`visits`; the site picks, nothing is taken
+//! from anyone).
 
 pub mod blackjack;
 pub mod bricks;
@@ -13,3 +15,4 @@ pub mod gift;
 pub mod market;
 pub mod pulse;
 pub mod save;
+pub mod visits;

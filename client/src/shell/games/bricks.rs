@@ -129,7 +129,7 @@ impl Bricks {
                     igloo.update(|s| rules::same_friends(&mut s.bricks, friends));
                 }
                 if igloo.get().bricks.crew.iter().any(|n| *n > 0) {
-                    let visitors = rules::visitors(&igloo.get().bricks, friends).len();
+                    let visitors = rules::visitors(igloo.get(), friends).len();
                     igloo.update(|s| {
                         rules::work(s, ms, flurry, visitors);
                         rules::seen(&mut s.bricks, now_secs());
@@ -190,7 +190,7 @@ impl Bricks {
     /// The title, and the bricks at the top right.
     fn top(&mut self, ui: &mut egui::Ui, desk: &Desk, friends: &[Friend]) -> Option<Nav> {
         let save = desk.igloo.get();
-        let visitors = rules::visitors(&save.bricks, friends).len();
+        let visitors = rules::visitors(save, friends).len();
         let rate = rules::rate(&save.bricks, visitors, self.flurry.on());
         let mut words = format!("{} a minute", count(rate));
         if visitors > 0 && rate > 0 {
@@ -304,7 +304,7 @@ impl Bricks {
             let each = width / PER_ROW as f32;
             let (rect, _) = ui.allocate_exact_size(vec2(width, rows as f32 * 78.0), Sense::hover());
             let time = ui.input(|i| i.time);
-            let visiting: Vec<String> = rules::visitors(&save, friends).iter().map(|f| f.key.clone()).collect();
+            let visiting: Vec<String> = rules::visitors(desk.igloo.get(), friends).iter().map(|f| f.key.clone()).collect();
             for i in 0..slots {
                 let cell = Rect::from_min_size(rect.min + vec2((i % PER_ROW) as f32 * each, (i / PER_ROW) as f32 * 78.0), vec2(each, 78.0));
                 let ground = cell.bottom() - 18.0;
@@ -614,7 +614,7 @@ impl Bricks {
         let Some(card) = &self.card else { return };
         let (away, sardine) = (card.away, card.sardine);
         let dressed = desk.dressed();
-        let visiting: Vec<(String, Dressed)> = rules::visitors(&desk.igloo.get().bricks, friends)
+        let visiting: Vec<(String, Dressed)> = rules::visitors(desk.igloo.get(), friends)
             .iter()
             .take(3)
             .map(|f| (f.card.name.clone(), Dressed::from_card(&f.card)))
@@ -856,7 +856,7 @@ fn footer(ui: &mut egui::Ui, desk: &Desk, friends: &[Friend]) {
     ui.interact(Rect::from_min_size(rect.min, vec2(order, 20.0)), ui.scope_id().with("order"), Sense::hover())
         .on_hover_text(format!("A load is {} bricks today: twenty minutes of your crew.", count(rules::load(&save.bricks))));
 
-    let visiting = rules::visitors(&save.bricks, friends);
+    let visiting = rules::visitors(save, friends);
     let words = match visiting.as_slice() {
         [] if save.bricks.guests.is_empty() => "Friends with an igloo here can visit".to_owned(),
         [] => "Nobody visiting just now".to_owned(),

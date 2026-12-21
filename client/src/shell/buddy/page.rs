@@ -4,7 +4,9 @@
 //! "One buddy, six moods" with the player's own buddy in them.
 
 use super::*;
-use banada_core::buddy::growth as all_points;
+use crate::games::visits::FRIENDS_FOR_A_HAT;
+use crate::shell::wrapped::Shelf;
+use banada_core::{buddy::growth as all_points, visit::Left};
 use growth::{helps, progress, Help};
 use kit::sealed::{self, Signal};
 
@@ -60,6 +62,7 @@ impl BuddyUi {
         friends: &[Friend],
         taken: Option<&[Species]>,
         igloo: &IglooSave,
+        shelf: Shelf,
     ) -> Option<Nav> {
         let mut nav = None;
         let dressed = of(settings.get());
@@ -72,6 +75,9 @@ impl BuddyUi {
                 }
                 self.who(ui, &dressed, settings);
                 self.reroll(ui, &dressed, settings, taken);
+                if let Some(go) = keepsakes(ui, shelf) {
+                    nav = Some(go);
+                }
                 ui.add_space(space::XL);
                 kit::section_label(ui, "Things to do together");
                 ui.add_space(space::S);
@@ -82,7 +88,9 @@ impl BuddyUi {
                 ui.add_space(space::XL);
                 today(ui, &save);
                 ui.add_space(space::XXL);
-                achievements(ui, &save);
+                achievements(ui, &save, igloo);
+                ui.add_space(space::XXL);
+                guestbook(ui, &save.name, igloo);
                 ui.add_space(space::XXL);
                 self.moods(ui, &dressed);
                 ui.add_space(space::XXL);
@@ -462,6 +470,66 @@ impl Mood {
     }
 }
 
+/// The "Founding friend" stamp, and a tile for each year kept.
+fn keepsakes(ui: &mut egui::Ui, shelf: Shelf) -> Option<Nav> {
+    if !shelf.founding && !shelf.winter && shelf.running.is_none() {
+        return None;
+    }
+    let mut nav = None;
+    ui.add_space(space::XL);
+    kit::section_label(ui, "Keepsakes");
+    ui.add_space(space::S);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = GAP;
+        if shelf.founding {
+            let (rect, response) = ui.allocate_exact_size(Vec2::splat(120.0), Sense::hover());
+            art::paint_stamp(ui.painter(), rect);
+            response.on_hover_text("Founding friend, winter 2026: for everyone who was here before 2027.");
+        }
+        let running = shelf.running.map(|(year, days)| {
+            let words = format!("Still being written: {} so far", kit::plural(days as usize, "day"));
+            (year, words)
+        });
+        let count = usize::from(shelf.winter) + usize::from(running.is_some());
+        if count == 0 {
+            return;
+        }
+        let width = ((ui.available_width() - GAP * (count - 1) as f32) / count as f32).min(300.0);
+        if shelf.winter && tile(ui, width, "2026", "The First Winter", true) {
+            nav = Some(Nav::Keepsake);
+        }
+        if let Some((year, words)) = running {
+            tile(ui, width, &year.to_string(), &words, false);
+        }
+    });
+    nav
+}
+
+/// One year on the shelf. `open`: it has a postcard to look at. True when clicked.
+fn tile(ui: &mut egui::Ui, width: f32, year: &str, words: &str, open: bool) -> bool {
+    let sense = if open { Sense::click() } else { Sense::hover() };
+    let (rect, mut response) = ui.allocate_exact_size(vec2(width, 76.0), sense);
+    if open {
+        response = response.on_hover_cursor(CursorIcon::PointingHand);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, words));
+    }
+    let painter = ui.painter();
+    let color = if open { kit::AMBER } else { kit::MUTED };
+    let lit = response.hovered() || response.has_focus();
+    if open {
+        kit::paint::neon_rect(painter, rect, 1.0, color.gamma_multiply(if lit { 1.0 } else { 0.6 }), 0.3);
+    } else {
+        painter.rect_stroke(rect, 0, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
+    }
+    let at = rect.min + vec2(14.0, 14.0);
+    let galley = painter.layout_job(kit::spaced_job(year, kit::mono(11.0), color, 0.2));
+    painter.galley(at, galley, color);
+    let color = if open { kit::WARM_WHITE } else { kit::TEXT_BODY };
+    let galley = painter.layout(words.to_owned(), text_strong(14.0), color, rect.width() - 28.0);
+    painter.galley(at + vec2(0.0, 20.0), galley, color);
+    response.clicked()
+}
+
 fn together(days: u32) -> String {
     match days {
         0 | 1 => "This is your first day together.".to_owned(),
@@ -581,7 +649,51 @@ fn help_row(ui: &mut egui::Ui, help: &Help) {
     kit::paint::text_elided(painter, pos2(rect.left() + 44.0, y), help.words, text(14.0), color, rect.width() - 60.0 - width);
 }
 
-fn achievements(ui: &mut egui::Ui, save: &crate::services::settings::BuddySave) {
+/// Who came over, newest first.
+fn guestbook(ui: &mut egui::Ui, name: &str, igloo: &IglooSave) {
+    kit::section_label(ui, "Guestbook");
+    ui.add_space(space::S);
+    if igloo.guestbook.is_empty() {
+        let words = format!("Nobody has been over yet. Click a friend's buddy on Home to send {name} to theirs.");
+        ui.label(RichText::new(words).color(kit::MUTED));
+        return;
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    kit::card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        for entry in igloo.guestbook.iter().rev() {
+            let left = Left { shells: entry.shells, sardines: entry.sardines }.words().unwrap_or_else(|| "footprints".to_owned());
+            let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
+            let (painter, y) = (ui.painter(), row.center().y);
+            let when = painter.layout_job(kit::spaced_job(&when(entry.made, now).to_uppercase(), kit::mono(11.0), kit::MUTED, 0.12));
+            let width = when.size().x;
+            painter.galley(pos2(row.right() - width, y - when.size().y / 2.0), when, kit::MUTED);
+            let how = if entry.wander { "wandered over" } else { "came over" };
+            let words = format!("{}'s {} {how} and left {left}", entry.who, entry.pal);
+            kit::paint::text_elided(painter, pos2(row.left(), y), &words, text(14.0), kit::TEXT, row.width() - width - 16.0);
+        }
+    });
+}
+
+/// "Today", "Yesterday" or how many days ago.
+fn when(made: u64, now: u64) -> String {
+    match now.saturating_sub(made) / 86_400 {
+        0 => "Today".to_owned(),
+        1 => "Yesterday".to_owned(),
+        n => format!("{n} days ago"),
+    }
+}
+
+fn achievements(ui: &mut egui::Ui, save: &crate::services::settings::BuddySave, igloo: &IglooSave) {
+    // The visiting ones are counted in the igloo.
+    let progress = |feat: Feat, save: &crate::services::settings::BuddySave| {
+        let of = FRIENDS_FOR_A_HAT as u32;
+        match feat {
+            Feat::OpenDoor => Some(((igloo.hosted.len() as u32).min(of), of)),
+            Feat::OutVisiting => Some(((igloo.visited.len() as u32).min(of), of)),
+            _ => progress(feat, save),
+        }
+    };
     kit::section_label(ui, &format!("Achievements · {} of {}", save.feats.len(), Feat::ALL.len()));
     ui.add_space(space::S);
     tiles(ui, Feat::ALL, 210.0, 92.0, |ui, rect, feat| {

@@ -8,6 +8,11 @@ MINOR for features or breaking changes and PATCH for fixes).
 ## [Unreleased]
 
 ### Added
+- **Banada Wrapped, "The First Winter":** until January 31 a wrapped parcel waits on Home. Up to four cards told
+  by your buddy, then a postcard to copy or save as a picture. You choose what goes on it (friends' names are off
+  unless you turn them on), and nothing leaves your PC.
+- A "Founding friend, winter 2026" stamp for everyone who was here before 2027, and a Keepsakes shelf on your
+  buddy's page where the postcard can be opened again.
 - **You choose what friends see.** Banada asks once which extra things you want to share, with nothing ticked:
   your PC card, what you install and update, and the game you're playing on Discord. Change them any time in
   Settings, "What friends can see". It only asks again when there is something new to choose.
@@ -24,6 +29,11 @@ MINOR for features or breaking changes and PATCH for fixes).
   installed or updated ("Updated Banada SMP to 2.0.3"), for a week.
 - Click a buddy on Home to see their card. Click your own to see exactly what friends see.
 - Banada Admin's Buddies page shows the PC and score of friends who share it. Needs the new site server.
+- **Buddy visits.** Click a friend's buddy in the lineup on Home and send yours over from their card, and now and then a buddy
+  wanders over by itself. A visitor stands beside your buddy for about an hour of Banada being open and leaves a
+  small surprise: a few shells, a sardine or just footprints. The buddy page has a guestbook, and having 5
+  different friends over, or visiting 5, earns a new hat (the Wardrobe achievement now counts four hats). Your own
+  buddy never leaves home; "Let buddies visit" in Settings turns visits off. Needs the new site server.
 
 ### Changed
 - Settings has one place for everything about sharing, "What friends can see": Appear Offline and the Discord

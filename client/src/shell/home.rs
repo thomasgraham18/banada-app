@@ -1,7 +1,6 @@
 //! Home: the neon igloo with the buddy at its door and a greeting, the owner's message, Play (or the
 //! first-run guide), a card per feature, updates, then recent activity.
 
-use banada_core::buddy::Friend;
 use banada_ui::{self as kit, human_size, paint, space, text, text_strong, Icon, Tone};
 use eframe::egui::{self, RichText, Vec2};
 
@@ -9,7 +8,7 @@ use super::{activity::notification_row, buddy::{self, lineup, BuddyUi}, page_fra
 use crate::{
     features::{ContentUpdate, Cx, Feature, GuideStep, Playable},
     games::save::IglooSave,
-    services::{account::Account, content::ContentChecks, pc},
+    services::{account::Account, content::ContentChecks, friends::Friends, pc},
 };
 
 /// Feature cards are at least this wide; as many fit in a row as can.
@@ -26,8 +25,11 @@ pub fn show(
     content: &ContentChecks,
     buddy: &mut BuddyUi,
     igloo: &IglooSave,
-    friends: &[Friend],
+    friends: &Friends,
     account: &mut Account,
+    // Banada Wrapped is waiting, with this many cards. Its button is then the
+    // screen's one coral thing.
+    parcel: Option<usize>,
 ) -> Option<Nav> {
     let mut nav = None;
     let has_buddy = buddy::has_buddy(cx.settings.get());
@@ -37,6 +39,12 @@ pub fn show(
                 nav = buddy.home_scene(ui, cx.settings, igloo, content.owner().unwrap_or("the owner"));
             } else {
                 buddy::empty_scene(ui);
+            }
+            if let Some(cards) = parcel {
+                ui.add_space(space::M);
+                if wrapped_card(ui, &cx.settings.get().buddy.name, cards) {
+                    nav = Some(Nav::Unwrap);
+                }
             }
             hero(ui);
             ui.add_space(space::XL);
@@ -52,12 +60,12 @@ pub fn show(
                 .flat_map(|(i, f)| f.playables().into_iter().map(move |p| (i, p)))
                 .collect();
             if !playables.is_empty() {
-                if let Some(go) = play_section(ui, &playables) {
+                if let Some(go) = play_section(ui, &playables, parcel.is_none()) {
                     nav = Some(go);
                 }
                 ui.add_space(space::XXL);
             } else if let Some((i, steps)) = features.iter().enumerate().find_map(|(i, f)| f.guide().map(|g| (i, g))) {
-                if guide_section(ui, features[i].title(), &steps) {
+                if guide_section(ui, features[i].title(), &steps, parcel.is_none()) {
                     nav = Some(Nav::Go(Page::Feature(i)));
                 }
                 ui.add_space(space::XXL);
@@ -70,11 +78,16 @@ pub fn show(
                 sign_in::nudge(ui, account, &cx.settings.get().buddy.name);
                 ui.add_space(space::XXL);
             }
-            if has_buddy && !friends.is_empty() {
+            if has_buddy && !friends.others().is_empty() {
                 let now = super::now_secs();
                 let wake = ui.ctx().clone();
-                let you = lineup::you(cx.settings.get(), || pc::card(move || wake.request_repaint()), now);
-                lineup::show(ui, you.as_ref(), friends, buddy.moves(), now);
+                let settings = cx.settings.get();
+                let you = lineup::you(settings, || pc::card(move || wake.request_repaint()), now);
+                let how = |key: &str| friends.outing(key);
+                let outing = lineup::Outing { name: &settings.buddy.name, hidden: settings.appear_offline, how: &how };
+                if let Some(key) = lineup::show(ui, you.as_ref(), friends.others(), buddy.moves(), now, &outing) {
+                    nav = Some(Nav::SendVisit(key));
+                }
                 ui.add_space(space::XXL);
             }
 
@@ -120,6 +133,41 @@ pub fn show(
     nav
 }
 
+/// The wrapped parcel, while it is the season. True: unwrap it.
+fn wrapped_card(ui: &mut egui::Ui, buddy: &str, cards: usize) -> bool {
+    let inside = match cards {
+        1 => "One card".to_owned(),
+        2 => "Two cards".to_owned(),
+        3 => "Three cards".to_owned(),
+        4 => "Four cards".to_owned(),
+        n => format!("{n} cards"),
+    };
+    let words = format!(
+        "{buddy} kept a little of this first winter. {inside}, under a minute, and nothing in it leaves this PC unless \
+         you choose to show it."
+    );
+    let mut open = false;
+    kit::card(ui, |ui| {
+        ui.horizontal_top(|ui| {
+            let (rect, _) = ui.allocate_exact_size(Vec2::splat(84.0), egui::Sense::hover());
+            kit::buddy::paint_gift(ui.painter(), rect.shrink(4.0));
+            ui.add_space(space::M);
+            ui.vertical(|ui| {
+                kit::mono_label(ui, "Banada Wrapped \u{b7} 2026", 12.0, kit::AMBER, 0.25);
+                kit::script_title(ui, "Something came for you", 34.0);
+                ui.label(RichText::new(words).font(text(15.0)).color(kit::TEXT));
+                ui.add_space(space::S);
+                ui.horizontal(|ui| {
+                    open = kit::primary_button(ui, "Unwrap \u{2192}", true);
+                    ui.add_space(space::M);
+                    kit::mono_label(ui, "Here until January 31", 11.0, kit::MUTED, 0.14);
+                });
+            });
+        });
+    });
+    open
+}
+
 /// "Good evening" or the like, by the hour of the day.
 pub fn greeting(hour: u16) -> &'static str {
     match hour {
@@ -157,7 +205,7 @@ fn owner_message(ui: &mut egui::Ui, message: &str, owner: Option<&str>) {
 
 /// "Play": one row per installed pack that can start from here. The first
 /// row's button is the screen's one coral call to action.
-fn play_section(ui: &mut egui::Ui, playables: &[(usize, Playable)]) -> Option<Nav> {
+fn play_section(ui: &mut egui::Ui, playables: &[(usize, Playable)], coral: bool) -> Option<Nav> {
     let mut nav = None;
     kit::section_label(ui, "Play");
     ui.add_space(space::S);
@@ -181,7 +229,7 @@ fn play_section(ui: &mut egui::Ui, playables: &[(usize, Playable)]) -> Option<Na
                 },
                 |ui| {
                     let label = if play.update { "Update and play" } else { "Play" };
-                    if n == 0 {
+                    if n == 0 && coral {
                         kit::primary_button(ui, label, play.ready)
                     } else {
                         kit::secondary_button(ui, label, play.ready)
@@ -198,7 +246,7 @@ fn play_section(ui: &mut egui::Ui, playables: &[(usize, Playable)]) -> Option<Na
 
 /// The first run: the few steps from nothing to playing, with what's done
 /// ticked off. True when the button to the feature's page is pressed.
-fn guide_section(ui: &mut egui::Ui, feature: &str, steps: &[GuideStep]) -> bool {
+fn guide_section(ui: &mut egui::Ui, feature: &str, steps: &[GuideStep], coral: bool) -> bool {
     kit::section_label(ui, "Get started");
     ui.add_space(space::S);
     let mut open = false;
@@ -219,7 +267,8 @@ fn guide_section(ui: &mut egui::Ui, feature: &str, steps: &[GuideStep]) -> bool 
             });
         }
         ui.add_space(space::L);
-        open = kit::primary_button(ui, &format!("Open {feature}"), true);
+        let label = format!("Open {feature}");
+        open = if coral { kit::primary_button(ui, &label, true) } else { kit::secondary_button(ui, &label, true) };
     });
     open
 }

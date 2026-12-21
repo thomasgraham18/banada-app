@@ -42,10 +42,12 @@ pub enum Hat {
     Scarf,
     Goggles,
     Lantern,
+    ChefHat,
+    ExplorerCap,
 }
 
 impl Hat {
-    pub const ALL: [Hat; 4] = [Hat::Toque, Hat::Scarf, Hat::Goggles, Hat::Lantern];
+    pub const ALL: [Hat; 6] = [Hat::Toque, Hat::Scarf, Hat::Goggles, Hat::Lantern, Hat::ChefHat, Hat::ExplorerCap];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -53,6 +55,8 @@ impl Hat {
             Hat::Scarf => "Scarf",
             Hat::Goggles => "Goggles",
             Hat::Lantern => "Lantern",
+            Hat::ChefHat => "Chef hat",
+            Hat::ExplorerCap => "Explorer cap",
         }
     }
 
@@ -63,6 +67,8 @@ impl Hat {
             Hat::Scarf => "scarf",
             Hat::Goggles => "goggles",
             Hat::Lantern => "lantern",
+            Hat::ChefHat => "chef_hat",
+            Hat::ExplorerCap => "explorer_cap",
         }
     }
 
@@ -73,6 +79,8 @@ impl Hat {
             Hat::Scarf => Feat::FullIgloo,
             Hat::Goggles => Feat::IceLegs,
             Hat::Lantern => Feat::NightWatch,
+            Hat::ChefHat => Feat::OpenDoor,
+            Hat::ExplorerCap => Feat::OutVisiting,
         }
     }
 
@@ -92,6 +100,8 @@ impl Hat {
             Hat::Scarf => art::SCARF,
             Hat::Goggles => art::GOGGLES,
             Hat::Lantern => art::LAMP,
+            Hat::ChefHat => art::CHEF_HAT,
+            Hat::ExplorerCap => art::EXPLORER_CAP,
         }
     }
 }
@@ -138,7 +148,7 @@ fn hat_place(species: Species, hat: Hat) -> ((f32, f32), (f32, f32), f32) {
     use Species::*;
     match hat {
         // The middle of its brim, on the top of the head.
-        Hat::Toque => {
+        Hat::Toque | Hat::ChefHat | Hat::ExplorerCap => {
             let (x, y, s) = match species {
                 Puffin => (61.0, 29.0, 0.80),
                 Fox => (60.0, 41.0, 0.66),
@@ -149,7 +159,8 @@ fn hat_place(species: Species, hat: Hat) -> ((f32, f32), (f32, f32), f32) {
                 Bear => (60.0, 31.0, 0.84),
                 Hare => (60.0, 49.0, 0.74),
             };
-            ((22.0, 33.0), (x, y), s)
+            // The cap's brim is a little higher in its drawing.
+            ((22.0, if hat == Hat::ExplorerCap { 31.0 } else { 33.0 }), (x, y), s)
         }
         // The middle of the band, on the neck.
         Hat::Scarf => {
@@ -224,7 +235,9 @@ pub fn eyes(d: &Dressed) -> (Vec2, f32) {
 pub fn same_spot(hat: Hat, item: Item) -> bool {
     matches!(
         (hat, item),
-        (Hat::Scarf, Item::AuroraScarf | Item::BowTie) | (Hat::Goggles, Item::SnowShades) | (Hat::Toque, Item::Earmuffs)
+        (Hat::Scarf, Item::AuroraScarf | Item::BowTie)
+            | (Hat::Goggles, Item::SnowShades)
+            | (Hat::Toque | Hat::ChefHat | Hat::ExplorerCap, Item::Earmuffs)
     )
 }
 
@@ -265,6 +278,12 @@ fn body(d: &Dressed, sw: f32) -> String {
         ));
     }
     out
+}
+
+/// The buddy as SVG, `size` units square with its top left at (`x`, `y`), for a
+/// picture that egui doesn't paint (the postcard). Without its aura.
+pub fn svg(d: &Dressed, x: f32, y: f32, size: f32) -> String {
+    format!(r#"<g transform="translate({x} {y}) scale({})">{}</g>"#, size / 120.0, body(d, stroke_width(size)))
 }
 
 fn key(d: &Dressed) -> String {
@@ -359,6 +378,20 @@ pub fn paint_parcel(painter: &Painter, rect: Rect) {
     });
 }
 
+/// The wrapped parcel by the door on Home, for Banada Wrapped.
+pub fn paint_gift(painter: &Painter, rect: Rect) {
+    sprite::paint(painter, "gift", [0.0, 0.0, 60.0, 60.0], 20.0, rect, Pose::default(), |f| {
+        f.glow(5.0, CORAL, &format!(r##"<g fill="{GROUND_HEX}" stroke="{CO}" stroke-width="2.2" stroke-linejoin="round"><rect x="7" y="20" width="46" height="36"/><path d="M30 20 V56 M7 36 H53"/><path d="M30 20 Q17 2 11 14 Q15 22 30 20 Q45 22 49 14 Q43 2 30 20"/></g>"##))
+    });
+}
+
+/// The round "Founding friend, winter 2026" stamp, the same for everyone.
+pub fn paint_stamp(painter: &Painter, rect: Rect) {
+    sprite::paint(painter, "founding", [0.0, 0.0, 170.0, 170.0], 14.0, rect, Pose::default(), |f| {
+        f.glow(4.0, AMBER, &format!(r##"<g fill="none" stroke="{AM}" stroke-width="2"><circle cx="85" cy="85" r="78"/><circle cx="85" cy="85" r="49" stroke-dasharray="3 5"/><path d="M61 101 Q61 62 85 62 Q109 62 109 101 Z M78 101 V91 Q78 84 85 84 Q92 84 92 91 V101 M55 101 H115"/></g><path id="top" d="M22 85 A63 63 0 0 1 148 85" fill="none"/><path id="bottom" d="M13 85 A72 72 0 0 0 157 85" fill="none"/><g font-family="DM Mono" font-size="12" letter-spacing="2.5" fill="{AM}" text-anchor="middle"><text><textPath href="#top" startOffset="50%">FOUNDING FRIEND</textPath></text><text><textPath href="#bottom" startOffset="50%">WINTER 2026</textPath></text></g>"##))
+    });
+}
+
 /// The lantern it holds while the server sleeps (34 x 48).
 pub fn paint_lantern(painter: &Painter, rect: Rect) {
     sprite::paint(painter, "lantern", [0.0, 0.0, 34.0, 48.0], 24.0, rect, Pose::default(), |f| {
@@ -415,7 +448,7 @@ pub fn tray_icon(d: &Dressed, holding: bool, size: u32) -> Option<Vec<u8>> {
         Species::Hare => (24.0, 8.0, 74.0),
     };
     // Only what is worn on the head shows.
-    let hat = d.hat.filter(|h| matches!(h, Hat::Toque | Hat::Goggles));
+    let hat = d.hat.filter(|h| matches!(h, Hat::Toque | Hat::Goggles | Hat::ChefHat | Hat::ExplorerCap));
     let wear = d.wear.filter(|i| matches!(i, Item::Earmuffs | Item::SnowShades));
     let mut svg = body(&Dressed { hat, wear, ..*d }, w / 12.0);
     if holding {
@@ -563,7 +596,7 @@ mod tests {
     #[test]
     fn every_buddy_draws_in_every_hat() {
         for species in Species::ALL {
-            for hat in [None, Some(Hat::Toque), Some(Hat::Scarf), Some(Hat::Goggles), Some(Hat::Lantern)] {
+            for hat in [None, Some(Hat::Toque), Some(Hat::Scarf), Some(Hat::Goggles), Some(Hat::Lantern), Some(Hat::ChefHat), Some(Hat::ExplorerCap)] {
                 let mut d = Dressed::plain(Buddy::of("x"));
                 d.buddy.species = *species;
                 d.hat = hat;

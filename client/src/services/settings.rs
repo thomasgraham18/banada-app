@@ -313,6 +313,9 @@ pub struct Settings {
     /// Friends keep the player's buddy in their lineup, but never see them
     /// online or what their PC is busy with.
     pub appear_offline: bool,
+    /// "Let buddies visit" is off (stored this way round so a missing field
+    /// means "let them"): no visitors, and the buddy doesn't wander off.
+    pub skip_visits: bool,
     /// No Windows pop-ups, no chat from the buddy. Ask `may_disturb`.
     pub do_not_disturb: bool,
     /// Opt-in: friends see this PC's card (processor, graphics, memory,
@@ -438,6 +441,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         discord_hint_shown: take(&mut fields, "discord_hint_shown"),
         skip_buddy_dance: take(&mut fields, "skip_buddy_dance"),
         appear_offline: take(&mut fields, "appear_offline"),
+        skip_visits: take(&mut fields, "skip_visits"),
         do_not_disturb: take(&mut fields, "do_not_disturb"),
         share_pc_card: take(&mut fields, "share_pc_card"),
         share_pack_activity: take(&mut fields, "share_pack_activity"),

@@ -5,7 +5,8 @@
 //!
 //! Who opted in has more: a line under the buddy about the pack they just
 //! installed or updated, and their PC in the card that opens on a click
-//! (`friend_card`). "You" shows exactly what friends get.
+//! (`friend_card`). "You" shows exactly what friends get. A friend's card also
+//! sends the player's buddy over.
 
 use banada_core::{
     buddy::{growth, Card, Doing, Feat, Friend, Stage, DAY_POINTS},
@@ -15,7 +16,10 @@ use banada_ui::{self as kit, buddy::{self as art, Dressed}, space, sprite::Pose,
 use eframe::egui::{self, pos2, vec2, Align, Align2, Layout, Rect, RichText, Sense, Stroke};
 
 use crate::{
-    services::{friends, settings::Settings},
+    services::{
+        friends::{self, Sent},
+        settings::Settings,
+    },
     shell::snow_run::metres,
 };
 
@@ -39,6 +43,32 @@ const BOARD: usize = 5;
 /// "Sam", or what a friend without a name is called.
 pub fn owner(f: &Friend) -> &str {
     if f.owner.is_empty() { "A friend" } else { &f.owner }
+}
+
+/// What it takes to send the player's buddy to a friend.
+pub struct Outing<'a> {
+    /// The player's buddy.
+    pub name: &'a str,
+    /// Appear Offline: it stays home.
+    pub hidden: bool,
+    pub how: &'a dyn Fn(&str) -> Option<Sent>,
+}
+
+/// The button's words, whether it can be pressed, and the line under it.
+fn button(mine: &str, hidden: bool, how: Option<Sent>) -> (String, bool, Option<&'static str>) {
+    let send = format!("Send {mine} over");
+    if hidden {
+        return (send, false, Some("Not while you appear offline."));
+    }
+    match how {
+        None => (send, true, None),
+        Some(Sent::Sending) => ("On the way…".to_owned(), false, None),
+        Some(Sent::Ok) => ("Sent".to_owned(), false, Some("It will turn up at their door.")),
+        Some(Sent::Already) => (send, false, Some("Not again until tomorrow.")),
+        Some(Sent::No) => (send, false, Some("Not possible right now.")),
+        Some(Sent::Unsupported) => (send, false, Some("The server can't do visits yet.")),
+        Some(Sent::Failed) => (send, true, Some("The server didn't answer. Try again?")),
+    }
 }
 
 /// The player as friends get them.
@@ -79,10 +109,11 @@ struct Place<'a> {
     news: Option<&'a PackNews>,
 }
 
-/// Nothing at all until there is someone besides the player.
-pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: bool, now: u64) {
+/// Nothing at all until there is someone besides the player. Returns the key
+/// of the friend the player sends their buddy to.
+pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: bool, now: u64, outing: &Outing) -> Option<String> {
     if others.is_empty() {
-        return;
+        return None;
     }
     let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, pc: y.pc.as_ref(), news: y.news.as_ref() });
     let theirs = others.iter().map(|f| Place {
@@ -98,6 +129,7 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: boo
     // Whose card is open.
     let id = egui::Id::unique("friend-card");
     let mut open: Option<String> = ui.data(|d| d.get_temp(id));
+    let mut send = None;
     kit::section_label(ui, &format!("{} inside", kit::plural(places.len(), "friend")));
     ui.add_space(space::S);
     let per_row = ((ui.available_width() / PLACE) as usize).max(1);
@@ -120,7 +152,11 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: boo
         kit::paint::neon_line(ui.painter(), vec![pos2(rect.left(), y), pos2(rect.right(), y)], 3.0, kit::VIOLET);
     }
     let shown = open.as_deref().and_then(|key| places.iter().find(|p| p.key == key));
-    let keep = shown.is_some_and(|place| friend_card(ui.ctx(), place, mine.filter(|_| place.key.is_empty()), moves));
+    let keep = shown.is_some_and(|place| {
+        let (keep, sent) = friend_card(ui.ctx(), place, mine.filter(|_| place.key.is_empty()), moves, outing);
+        send = sent.then(|| place.key.to_owned());
+        keep
+    });
     ui.data_mut(|d| match open.filter(|_| keep) {
         Some(key) => {
             d.insert_temp(id, key);
@@ -129,6 +165,7 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: boo
             d.remove::<String>(id);
         }
     });
+    send
 }
 
 /// One buddy outside. True when it was clicked.
@@ -169,15 +206,19 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool) -> bool {
 }
 
 /// A friend's card over the page: their buddy, their news and their PC, as
-/// far as they share them. `you`: it is the player's own. False once closed.
-fn friend_card(ctx: &egui::Context, place: &Place, you: Option<&You>, moves: bool) -> bool {
+/// far as they share them, and for a friend the button that sends the player's
+/// buddy over. `you`: it is the player's own. Returns whether it stays open,
+/// and whether that button was pressed.
+fn friend_card(ctx: &egui::Context, place: &Place, you: Option<&You>, moves: bool, outing: &Outing) -> (bool, bool) {
+    let visit = (!place.key.is_empty()).then(|| button(outing.name, outing.hidden, (outing.how)(place.key)));
     let screen = ctx.content_rect();
     let width = CARD_WIDTH.min(screen.width() - 80.0);
     let frame = egui::Frame::new().fill(kit::look().ground).stroke(Stroke::new(1.0, kit::look().line)).inner_margin(24);
     let modal = egui::Modal::new(egui::Id::unique("friend-card-window")).frame(frame).show(ctx, |ui| {
         ui.set_width(width);
-        // A short window scrolls; Close stays in sight.
-        egui::ScrollArea::vertical().max_height((screen.height() - 170.0).max(160.0)).show(ui, |ui| {
+        // A short window scrolls; the buttons stay in sight.
+        let below = if visit.is_some() { 200.0 } else { 170.0 };
+        egui::ScrollArea::vertical().max_height((screen.height() - below).max(160.0)).show(ui, |ui| {
             ui.set_width(width);
             card_top(ui, place, moves);
             if let Some(news) = place.news {
@@ -207,9 +248,19 @@ fn friend_card(ctx: &egui::Context, place: &Place, you: Option<&You>, moves: boo
             }
         });
         ui.add_space(space::M);
-        kit::small_button(ui, "Close", true)
+        let (close, send) = ui
+            .horizontal_wrapped(|ui| {
+                let send = visit.as_ref().is_some_and(|(label, can, _)| kit::small_button(ui, label, *can));
+                (kit::small_button(ui, "Close", true), send)
+            })
+            .inner;
+        if let Some(note) = visit.as_ref().and_then(|v| v.2) {
+            muted(ui, note);
+        }
+        (close, send)
     });
-    !(modal.inner || modal.should_close())
+    let (close, send) = modal.inner;
+    (!(close || modal.should_close()), send)
 }
 
 fn muted(ui: &mut egui::Ui, words: &str) {
@@ -344,6 +395,16 @@ mod tests {
     }
 
     #[test]
+    fn the_send_button_says_how_it_went() {
+        assert_eq!(button("Biscuit", false, None), ("Send Biscuit over".into(), true, None));
+        assert!(!button("Biscuit", true, None).1, "appearing offline keeps it home");
+        for how in [Sent::Sending, Sent::Ok, Sent::Already, Sent::No, Sent::Unsupported] {
+            assert!(!button("Biscuit", false, Some(how)).1, "{how:?}");
+        }
+        assert!(button("Biscuit", false, Some(Sent::Failed)).1);
+    }
+
+    #[test]
     fn you_are_shown_as_friends_get_you() {
         let mut settings = Settings { install_id: "0".repeat(32), ..Settings::default() };
         settings.buddy.name = "Pixel".into();
@@ -370,6 +431,6 @@ mod tests {
         let f = friend("Sam", 1980);
         let d = Dressed::from_card(&f.card);
         let [young, grown] = [Stage::Fledgling, Stage::Grown].map(|s| s.name(d.buddy.species));
-        assert_eq!(facts(&f.card, &d), [&format!("{young} · day 31"), &format!("{grown} in 55 days or sooner"), "1 of 12 achievements", "Wearing its toque", "Best Snow Run: 1 980 m"]);
+        assert_eq!(facts(&f.card, &d), [&format!("{young} · day 31"), &format!("{grown} in 55 days or sooner"), "1 of 14 achievements", "Wearing its toque", "Best Snow Run: 1 980 m"]);
     }
 }

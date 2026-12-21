@@ -271,6 +271,7 @@ mod tests {
             hatched: 0,
             hats: vec!["toque".into()],
             reroll: None,
+            visits: 0,
             last: 0,
             gifts: vec![],
         };
