@@ -7,6 +7,8 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-21
+
 ### Added
 - **Four questions before your buddy hatches:** a tug of war, a banana to judge, the hour you like best and
   what you'd save from an ice floe. Your answers tip the scales for who comes out, and "How we met" in its
