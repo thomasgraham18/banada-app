@@ -298,12 +298,26 @@ and look at the pictures. The report only finds some faults; the owner still doe
 python3 scripts/ui_test.py start client --fresh      # or: start admin
 python3 scripts/ui_test.py tour --pages mods,pantry  # no --pages: every page; pictures and report.txt in target/ui-test/tour/<app>/
 python3 scripts/ui_test.py tree                      # then click / type / key / scroll / resize / shot
-python3 scripts/ui_test.py do "buddy fox grown toque"  # client: page, pages, buddy, shells, treats, friends, skip-days, sharing, state
+python3 scripts/ui_test.py do "buddy fox grown toque"  # client only, see below
 python3 scripts/ui_test.py stop                      # ends only what `start` started
 ```
 It needs `xvfb` when there is no display, and installs `egui_mcp` 0.3.0 with cargo if it isn't
 found (`EGUI_MCP=<path>` points at one). Sizes: 1280x800 and the smallest window (client 960x660,
 admin 960x600). A tour page is the top of the page; use `scroll` and `shot` for the rest.
+The client's tour ends with `states` (also `--pages states`): the guestbook empty and filled, a
+friend's card, a visitor, and Wrapped's parcel, card, postcard and shelf.
+
+**`do` commands** (the features' own code paths, scratch data only):
+- `pages`, `page <id>`, `state`.
+- `buddy <species> <stage> [hat]`, `shells <n>`, `treats <n>`, `skip-days <n>`, `sharing` (ask the choices again).
+- `friends <n>`: a made-up lineup.
+- `visit <friend buddy's name> [shells|sardine|footprints] [wander] [days ago]`: that friend's buddy comes over,
+  as if the site had sent it (guestbook, visitor by the igloo, Activity, hats). After `friends`.
+- `visit-answer <ok|already|no|unsupported|failed>`: what the site says when the buddy is sent over.
+- `winter`: a First Winter with something on every card (parcel, cards, postcard, Keepsakes; until January 31).
+
+For pictures at twice the size, give `start` a display of at least 2560x1600 (`DISPLAY`) and
+`WINIT_X11_SCALE_FACTOR=2`, then ask egui_mcp's screenshot for `pixels_per_point` 2.
 Controls are found by the name a screen reader gets, so give every new clickable widget one
 (`widget_info`; a text field: `labelled_by` its label).
 
