@@ -124,9 +124,13 @@ function Friend-Notes($section, $titles) {
     $notes = @()
     foreach ($m in [regex]::Matches($section, '(?ms)^- (.*?)(?=^- |^#|\z)')) {
         $text = ($m.Groups[1].Value -replace '\s+', ' ').Trim()
-        if ($text -match 'Banada (Admin|Panel|Bot)') { continue }
+        # "**Buddies page in Banada Admin:** ..." is owner-only; a mention further on isn't.
+        $title = [regex]::Match($text, '^\*\*.*?\*\*|^.*?[.!?](?=\s|$)|^.*$').Value
+        if ($title -match 'Banada (Admin|Panel|Bot)') { continue }
+        # A bold title that is a whole sentence says little alone: take the next one too.
+        $count = if ($title -match '[.!?]\*\*$') { 2 } else { 1 }
         $text = $text -replace '\*\*|`', ''
-        $notes += "- " + [regex]::Match($text, '^.*?[.!?](?=\s|$)|^.*$').Value
+        $notes += "- " + [regex]::Match($text, "^(.*?[.!?](\s+|$)){1,$count}|^.*$").Value.Trim()
     }
     if (-not $notes.Count) { $notes = @($titles | Select-Object -First 12 | ForEach-Object { "- $_" }) }
     $notes -join "`r`n"
@@ -144,8 +148,8 @@ if ($resume) {
     $v = [version]$cargoVersion
     $patch = "$($v.Major).$($v.Minor).$($v.Build + 1)"
     $minor = "$($v.Major).$($v.Minor + 1).0"
-    # agent.md: MINOR for features, PATCH for fixes.
-    $versions = if ($unreleased -match '(?m)^### Added') { @($minor, $patch) } else { @($patch, $minor) }
+    # The small step is the usual one, also with something new in it; the window offers the big one.
+    $versions = @($patch, $minor)
     $notes = Friend-Notes $unreleased $commits
 }
 
