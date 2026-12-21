@@ -8,7 +8,8 @@
 //!
 //! Only the server's `mods` folder is ever changed, and only by copying a jar
 //! in from the pack (never replacing a file) or moving one aside into
-//! `mods/.removed/<time>/`. The pack is only read.
+//! `mods/.removed/<time>/`. The pack is only read, except by [`push_config`],
+//! which copies one of the server's config files into it.
 
 use std::{
     fs,
@@ -19,6 +20,7 @@ use banada_core::minecraft::{read_pack_file, MinecraftInfo, INSTANCE_LOCATION, P
 
 use crate::{
     mcserver::{list_mods_in, ModInfo, ServerInfo, DISABLED_SUFFIX, MODS_FOLDER},
+    modconfig,
     modrinth::set_aside,
     AdminError, Result,
 };
@@ -200,6 +202,50 @@ pub fn copy_to_server(server: &Path, pack_dir: &Path, file: &str) -> Result<Stri
     Ok(file.to_owned())
 }
 
+/// What [`push_config`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pushed {
+    Copied,
+    /// The pack has the same file already.
+    Same,
+    /// The pack has a different file, and `replace` wasn't set.
+    WouldReplace,
+}
+
+/// Copy one of the server's config files (`config/…` or `defaultconfigs/…`)
+/// to the same place in the pack's game folder.
+pub fn push_config(server: &Path, pack_dir: &Path, rel: &str, replace: bool) -> Result<Pushed> {
+    let lower = rel.to_ascii_lowercase();
+    if !(lower.starts_with("config/") || lower.starts_with("defaultconfigs/")) {
+        return Err(AdminError::Invalid(format!("{rel} belongs to the server's world, so it doesn't go in the pack")));
+    }
+    let from = modconfig::resolve(server, rel).map_err(|e| AdminError::Invalid(e.to_string()))?;
+    let bytes = fs::read(&from).map_err(|e| AdminError::io(&from, e))?;
+    let game = pack_mods_dir(pack_dir)
+        .and_then(|mods| mods.parent().map(Path::to_path_buf))
+        .ok_or_else(|| AdminError::Invalid("The pack has no mods folder.".into()))?;
+    // No link on the way, so the copy can't land outside the pack.
+    let mut to = game;
+    for part in rel.split('/') {
+        to.push(part);
+        if fs::symlink_metadata(&to).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(AdminError::Invalid(format!("{} is a link, so nothing is copied there", to.display())));
+        }
+    }
+    match fs::read(&to) {
+        Ok(old) if old == bytes => return Ok(Pushed::Same),
+        Ok(_) if !replace => return Ok(Pushed::WouldReplace),
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(AdminError::io(&to, e)),
+    }
+    if let Some(dir) = to.parent() {
+        fs::create_dir_all(dir).map_err(|e| AdminError::io(dir, e))?;
+    }
+    crate::mcprocess::write_replacing(&to, &bytes).map_err(|e| AdminError::Invalid(e.to_string()))?;
+    Ok(Pushed::Copied)
+}
+
 /// Use the pack's version of a mod on the server: the server's jar moves to
 /// `mods/.removed/<stamp>/`, then the pack's is copied in. If the copy fails,
 /// the server's jar comes back.
@@ -266,6 +312,34 @@ mod tests {
         assert_eq!(r.same, 2);
         assert!(!r.in_step());
         assert!(compare(&[], &[]).in_step());
+    }
+
+    #[test]
+    fn pushes_a_config_into_the_pack() {
+        let dir = std::env::temp_dir().join(format!("banada-pushconfig-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let (server, pack) = (dir.join("server"), dir.join("pack"));
+        let game = pack.join(INSTANCE_LOCATION).join(".minecraft");
+        fs::create_dir_all(server.join("config/jei")).unwrap();
+        fs::create_dir_all(server.join("world/serverconfig")).unwrap();
+        fs::write(server.join("config/jei/a.toml"), "a = 1\n").unwrap();
+        fs::write(server.join("world/serverconfig/b.toml"), "b = 1\n").unwrap();
+        fs::write(server.join("server.properties"), "").unwrap();
+        // No game folder in the pack yet.
+        assert!(push_config(&server, &pack, "config/jei/a.toml", false).is_err());
+        fs::create_dir_all(game.join("mods")).unwrap();
+        assert_eq!(push_config(&server, &pack, "config/jei/a.toml", false).unwrap(), Pushed::Copied);
+        assert_eq!(push_config(&server, &pack, "config/jei/a.toml", false).unwrap(), Pushed::Same);
+        fs::write(server.join("config/jei/a.toml"), "a = 2\n").unwrap();
+        assert_eq!(push_config(&server, &pack, "config/jei/a.toml", false).unwrap(), Pushed::WouldReplace);
+        assert_eq!(fs::read_to_string(game.join("config/jei/a.toml")).unwrap(), "a = 1\n");
+        assert_eq!(push_config(&server, &pack, "config/jei/a.toml", true).unwrap(), Pushed::Copied);
+        assert_eq!(fs::read_to_string(game.join("config/jei/a.toml")).unwrap(), "a = 2\n");
+        // Only config files, and only the shared ones.
+        for rel in ["world/serverconfig/b.toml", "server.properties", "config/../server.properties"] {
+            assert!(push_config(&server, &pack, rel, true).is_err(), "{rel}");
+        }
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

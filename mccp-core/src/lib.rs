@@ -8,6 +8,7 @@
 //! * [`mcserver`]: read the server folder (loader, versions, EULA,
 //!   `server.properties`) and its mods, and turn mods off and on.
 //! * [`mcprocess`]: run that server: Java, the command line, the process and its console.
+//! * [`modconfig`]: the mods' config files: find, match to mods, edit in place, back up, restore.
 //! * [`modrinth`]: update the server's mods from Modrinth and search for new ones.
 //! * [`mcbackup`]: the server's world backups (zip, list, restore) and crash reports.
 //! * [`mcplayers`]: who is online, the whitelist, operators and bans, and their commands.
@@ -21,6 +22,7 @@ pub mod mcplayers;
 pub mod mcprocess;
 pub mod mcserver;
 pub mod mcstats;
+pub mod modconfig;
 pub mod modrinth;
 pub mod motd;
 pub mod time;

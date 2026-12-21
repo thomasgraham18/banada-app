@@ -53,8 +53,13 @@ fn save_changes(app: &mut App) {
         app.config.mc_sync_pack = page.sync.chosen.clone();
         changed = true;
     }
+    let pack_changed = std::mem::take(&mut page.sync.pack_changed);
     if changed {
         config::save(&app.config);
+    }
+    // The pack now has something to publish: show it as waiting.
+    if pack_changed {
+        app.reload();
     }
 }
 

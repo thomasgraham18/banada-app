@@ -1,6 +1,7 @@
 //! The Pack sync tab: the server's mods next to the Minecraft pack friends
 //! install, with buttons to bring the server in line (copy the pack's jars
-//! in, use the pack's version, turn a mod on or off). The pack is only read.
+//! in, use the pack's version, turn a mod on or off). The pack is only read here; Mod
+//! settings' "Push to client pack" copies single config files into it.
 //!
 //! Banada's own tab on the shared Server panel (`mccp_panel::ExtraTab`): the
 //! standalone server app has no packs, so it has no such tab.
@@ -17,7 +18,7 @@ use banada_admin::{
 };
 use banada_ui as kit;
 use eframe::egui::{self, RichText};
-use mccp_panel::{ExtraTab, TabCx};
+use mccp_panel::{ExtraTab, PushResult, TabCx};
 
 use crate::{app::App, theme::*};
 
@@ -39,6 +40,8 @@ pub struct SyncUi {
     pub chosen: Option<String>,
     /// `chosen` changed: save it in the config.
     pub chosen_changed: bool,
+    /// A config was copied into the pack: read the workspace again.
+    pub pack_changed: bool,
 }
 
 impl ExtraTab for SyncUi {
@@ -58,6 +61,26 @@ impl ExtraTab for SyncUi {
         if let Some(d) = draw(ui, self, cx.alive) {
             perform(self, cx, d);
         }
+    }
+
+    /// Mod settings' "Push to client pack" copies into the pack chosen here.
+    fn push_target(&self) -> Option<Result<String, String>> {
+        let chosen = self.packs.iter().find(|(id, _, _)| Some(id) == self.chosen.as_ref());
+        Some(match chosen {
+            Some((_, name, _)) => Ok(name.clone()),
+            None => Err("To push configs to friends, choose a pack on the Pack sync tab first.".into()),
+        })
+    }
+
+    fn push_config(&mut self, folder: &std::path::Path, rel: &str, replace: bool) -> Result<PushResult, String> {
+        let pack = self.chosen.as_ref().and_then(|id| self.pack_dir(id)).ok_or("Choose a pack on the Pack sync tab first.")?;
+        let done = mcsync::push_config(folder, &pack, rel, replace).map_err(|e| e.to_string())?;
+        self.pack_changed |= done == mcsync::Pushed::Copied;
+        Ok(match done {
+            mcsync::Pushed::Copied => PushResult::Copied,
+            mcsync::Pushed::Same => PushResult::Same,
+            mcsync::Pushed::WouldReplace => PushResult::WouldReplace,
+        })
     }
 }
 
