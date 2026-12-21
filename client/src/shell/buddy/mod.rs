@@ -12,8 +12,8 @@ mod growth;
 mod hatch;
 mod jam;
 mod jokes;
-mod lines;
 pub mod lineup;
+mod lines;
 mod met;
 mod names;
 pub mod page;
@@ -28,24 +28,17 @@ use std::time::{Duration, Instant};
 
 use banada_core::{
     aura::Aura,
-    buddy::{
-        pick_key, Buddy, Card, CardPost, Doing, Feat, Friend, Glow, Made, Reroll, Species, Stage,
-        Temper,
-    },
+    buddy::{pick_key, Buddy, Card, CardPost, Doing, Feat, Friend, Glow, Made, Reroll, Species, Stage, Temper},
 };
 use banada_ui::{
     self as kit,
     buddy::{self as art, Dressed, Hat},
-    igloo_art, space,
+    igloo_art, Item,
+    space, text, text_strong,
     sprite::Pose,
-    text, text_strong,
     wheel::Wheel,
-    Item,
 };
-use eframe::egui::{
-    self, pos2, vec2, Align2, Color32, CursorIcon, Pos2, Rect, Response, RichText, Sense, Stroke,
-    Vec2,
-};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, Pos2, Rect, Response, RichText, Sense, Stroke, Vec2};
 
 use smalltalk::For;
 
@@ -89,11 +82,7 @@ const PETTED: Duration = Duration::from_millis(900);
 const REVEAL: Duration = Duration::from_secs(6);
 const REVEAL_GAP: Duration = Duration::from_secs(1);
 /// What it says when the scene ends.
-const REVEAL_LINES: [&str; 3] = [
-    "Oh. Look up. That's me now.",
-    "We did that. All of us.",
-    "I think the sky kept a copy of me.",
-];
+const REVEAL_LINES: [&str; 3] = ["Oh. Look up. That's me now.", "We did that. All of us.", "I think the sky kept a copy of me."];
 
 /// How long the sidebar shows what it just gained.
 const GAIN_SHOWS: Duration = Duration::from_secs(6);
@@ -142,12 +131,7 @@ pub struct Facts {
 }
 
 /// Look around: what do the features, the running work and the site say?
-pub fn facts(
-    features: &[Box<dyn Feature>],
-    tasks: &Tasks,
-    site_off: bool,
-    friend_in: bool,
-) -> Facts {
+pub fn facts(features: &[Box<dyn Feature>], tasks: &Tasks, site_off: bool, friend_in: bool) -> Facts {
     Facts {
         updates: features.iter().map(|f| f.updates().len()).sum(),
         working: tasks.running().next().map(|t| t.fraction),
@@ -175,10 +159,7 @@ fn mood(broke: bool, facts: &Facts) -> Mood {
 
 /// Is the server the player cares about off?
 pub fn server_asleep(site_off: bool, features: &[Box<dyn Feature>]) -> bool {
-    site_off
-        || features
-            .iter()
-            .any(|f| f.game_server() == Some(GameServer::Asleep))
+    site_off || features.iter().any(|f| f.game_server() == Some(GameServer::Asleep))
 }
 
 /// Has the player a buddy to show? Not before they met it, and not once
@@ -208,21 +189,14 @@ pub fn picked_under(settings: &Settings) -> String {
 
 /// The player's key in the lineup.
 pub fn key(settings: &Settings) -> String {
-    settings
-        .account
-        .as_ref()
-        .map_or_else(|| pick_key(&settings.install_id), |me| me.key.clone())
+    settings.account.as_ref().map_or_else(|| pick_key(&settings.install_id), |me| me.key.clone())
 }
 
 /// What the questions roll with: this PC's install id, unless the account's
 /// buddy comes from another one. Two players on one PC must not get the same.
 fn seed(settings: &Settings) -> String {
     let under = picked_under(settings);
-    if under == pick_key(&settings.install_id) {
-        settings.install_id.clone()
-    } else {
-        under
-    }
+    if under == pick_key(&settings.install_id) { settings.install_id.clone() } else { under }
 }
 
 /// The buddy of these settings: the owner's pick, else who hatched from the
@@ -234,26 +208,16 @@ pub fn of(settings: &Settings) -> Dressed {
     let stage = growth::stage(save);
     let met = save.met.as_ref();
     // What it was changed to later (reroll, testing editor) beats all that.
-    let mut buddy = save
-        .made
-        .buddy
-        .or(save.pick)
-        .or(met.and_then(|m| m.own))
-        .or(settings.account.as_ref().map(|me| me.buddy))
-        .unwrap_or_else(|| Buddy::of(&settings.install_id));
+    let mut buddy = save.made.buddy.or(save.pick).or(met.and_then(|m| m.own)).or(settings.account.as_ref().map(|me| me.buddy)).unwrap_or_else(|| Buddy::of(&settings.install_id));
     buddy.aura = buddy.aura.or(met.map(|m| m.aura));
     // A hatchling is too small for hats.
-    let hat = save
-        .wearing
-        .filter(|h| stage > Stage::Hatchling && save.hats.contains(h));
+    let hat = save.wearing.filter(|h| stage > Stage::Hatchling && save.hats.contains(h));
     Dressed {
         buddy,
         stage,
         hat,
         // The hat may have been put on at another PC.
-        wear: save
-            .wear
-            .filter(|item| !hat.is_some_and(|h| art::same_spot(h, *item))),
+        wear: save.wear.filter(|item| !hat.is_some_and(|h| art::same_spot(h, *item))),
         night: save.night.is_some(),
     }
 }
@@ -289,13 +253,8 @@ fn met(seed: &str, done: quiz::Done, hatched: bool, taken: &[Species]) -> Met {
 /// The time that moves a buddy's aura; asks for the next picture of it too.
 /// `None`: it has none, or nothing should move.
 pub fn aura_time(ui: &egui::Ui, d: &Dressed, moves: bool) -> Option<f64> {
-    let aura = d
-        .buddy
-        .aura
-        .as_ref()
-        .filter(|_| moves && ui.input(|i| i.focused))?;
-    ui.ctx()
-        .request_repaint_after(Duration::from_secs_f64(kit::aura::next_frame(aura)));
+    let aura = d.buddy.aura.as_ref().filter(|_| moves && ui.input(|i| i.focused))?;
+    ui.ctx().request_repaint_after(Duration::from_secs_f64(kit::aura::next_frame(aura)));
     Some(ui.input(|i| i.time))
 }
 
@@ -335,15 +294,7 @@ pub fn post(settings: &Settings, doing: Option<Doing>) -> CardPost {
     let status = doing.filter(|_| card.is_some() && !appear_offline);
     let visitors = card.is_some().then_some(!settings.skip_visits);
     let edits = card.is_some();
-    CardPost {
-        card,
-        keep,
-        appear_offline,
-        status,
-        visitors,
-        edits,
-        ..CardPost::default()
-    }
+    CardPost { card, keep, appear_offline, status, visitors, edits, ..CardPost::default() }
 }
 
 /// Why the buddy is awake while everything is up to date.
@@ -479,27 +430,19 @@ impl BuddyUi {
 
     /// What the player finds now: signing in, the ice, or Banada.
     pub fn door(&self, settings: &Settings) -> Door {
-        let begun = settings.buddy.met.is_some()
-            || self.quiz.as_ref().is_some_and(quiz::Quiz::begun)
-            || self.hatch.begun();
+        let begun = settings.buddy.met.is_some() || self.quiz.as_ref().is_some_and(quiz::Quiz::begun) || self.hatch.begun();
         door(settings, begun)
     }
 
     /// Is something on that needs the whole window (`first_meeting`)?
     pub fn has_the_window(&self, settings: &SettingsStore) -> bool {
-        self.door(settings.get()) == Door::Hatch
-            || has_buddy(settings.get()) && (self.quiz.is_some() || self.found)
+        self.door(settings.get()) == Door::Hatch || has_buddy(settings.get()) && (self.quiz.is_some() || self.found)
     }
 
     /// The first meeting, instead of every page: the questions, the ice, and
     /// a name. For a buddy that was here before the questions, only those and
     /// the aura that comes of them.
-    pub fn first_meeting(
-        &mut self,
-        ui: &mut egui::Ui,
-        settings: &mut SettingsStore,
-        taken: &[Species],
-    ) {
+    pub fn first_meeting(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, taken: &[Species]) {
         let moves = self.moves();
         let hatched = !settings.get().buddy.name.is_empty();
         if self.found {
@@ -514,11 +457,7 @@ impl BuddyUi {
         }
         if hatched || settings.get().buddy.met.is_none() {
             let dressed = of(settings.get());
-            let who = if hatched {
-                quiz::For::Hatched(&dressed)
-            } else {
-                quiz::For::Egg
-            };
+            let who = if hatched { quiz::For::Hatched(&dressed) } else { quiz::For::Egg };
             if let Some(done) = self.quiz.get_or_insert_default().show(ui, &who, moves) {
                 self.quiz = None;
                 self.found = hatched && matches!(done, quiz::Done::Answered(_));
@@ -559,12 +498,7 @@ impl BuddyUi {
 
     /// Time the game, a minute at a time.
     /// `pack`: the one being played, if any.
-    fn watch_the_game(
-        &mut self,
-        pack: Option<&str>,
-        settings: &mut SettingsStore,
-        notes: &mut Notifications,
-    ) {
+    fn watch_the_game(&mut self, pack: Option<&str>, settings: &mut SettingsStore, notes: &mut Notifications) {
         let Some(pack) = pack else {
             self.playing = None;
             self.sitting.stop();
@@ -586,10 +520,7 @@ impl BuddyUi {
             settings.update(|s| s.buddy.memories.played(pack, s.buddy.today_played, &today));
             if let Some(year) = year::year_of(&today) {
                 let sitting = self.sitting.minute(pack, year);
-                settings.note(year::Event::Minute {
-                    pack: pack.to_owned(),
-                    sitting,
-                });
+                settings.note(year::Event::Minute { pack: pack.to_owned(), sitting });
             }
             self.gain(points);
         }
@@ -616,17 +547,8 @@ impl BuddyUi {
     }
 
     /// Buddies came over, or this one went out: the visiting achievements.
-    pub fn visited(
-        &mut self,
-        feats: &[Feat],
-        settings: &mut SettingsStore,
-        notes: &mut Notifications,
-    ) {
-        if has_buddy(settings.get())
-            && feats
-                .iter()
-                .any(|f| !settings.get().buddy.feats.contains(f))
-        {
+    pub fn visited(&mut self, feats: &[Feat], settings: &mut SettingsStore, notes: &mut Notifications) {
+        if has_buddy(settings.get()) && feats.iter().any(|f| !settings.get().buddy.feats.contains(f)) {
             growth::achieve(feats, settings, notes);
         }
     }
@@ -637,21 +559,14 @@ impl BuddyUi {
         for f in friends.iter().filter(|f| f.here) {
             if settings.get().buddy.memories.is_new_today(&f.key, &today) {
                 settings.update(|s| s.buddy.memories.met(&f.key, &f.owner, &today));
-                settings.note(year::Event::Together {
-                    key: f.key.clone(),
-                    name: f.owner.clone(),
-                });
+                settings.note(year::Event::Together { key: f.key.clone(), name: f.owner.clone() });
             }
         }
         let pals = &settings.get().buddy.memories.pals;
         self.here = friends
             .iter()
             .filter(|f| f.here && !f.owner.is_empty())
-            .map(|f| talk::Guest {
-                who: f.owner.clone(),
-                pal: f.card.name.clone(),
-                days: pals.get(&f.key).map_or(0, |p| p.days),
-            })
+            .map(|f| talk::Guest { who: f.owner.clone(), pal: f.card.name.clone(), days: pals.get(&f.key).map_or(0, |p| p.days) })
             .collect();
     }
 
@@ -677,8 +592,7 @@ impl BuddyUi {
                     save.memories.news(&today, "days", &save.days.to_string());
                 }
                 // The day it moved in, a year or more later.
-                if days_between(&save.since, &today) > 300 && save.since.get(4..) == today.get(4..)
-                {
+                if days_between(&save.since, &today) > 300 && save.since.get(4..) == today.get(4..) {
                     save.memories.news(&today, "year", &today[..4]);
                 }
             }
@@ -687,12 +601,7 @@ impl BuddyUi {
     }
 
     /// Say something: `what` picks the words from what it knows.
-    fn talk(
-        &mut self,
-        settings: &mut SettingsStore,
-        owner: &str,
-        what: impl FnOnce(&talk::Scene, &mut Memories, &mut talk::Dice) -> Option<String>,
-    ) {
+    fn talk(&mut self, settings: &mut SettingsStore, owner: &str, what: impl FnOnce(&talk::Scene, &mut Memories, &mut talk::Dice) -> Option<String>) {
         let mut here = self.here.clone();
         if !here.is_empty() {
             // Not always about the same friend.
@@ -711,14 +620,7 @@ impl BuddyUi {
     /// Every frame, also in the tray: the mood, the time played, and what was
     /// achieved.
     /// `open` = the player can see the window.
-    pub fn poll(
-        &mut self,
-        facts: &Facts,
-        features: &[Box<dyn Feature>],
-        settings: &mut SettingsStore,
-        notes: &mut Notifications,
-        open: bool,
-    ) {
+    pub fn poll(&mut self, facts: &Facts, features: &[Box<dyn Feature>], settings: &mut SettingsStore, notes: &mut Notifications, open: bool) {
         self.mood = mood(self.broke, facts);
         #[cfg(debug_assertions)]
         if let Some(mood) = self.preview {
@@ -728,9 +630,7 @@ impl BuddyUi {
         self.up = if needs_aura(settings.get()) {
             Some(Up::Missing)
         } else {
-            answers
-                .filter(|a| a.night_owl() && lines::is_night(local_hour()))
-                .map(|_| Up::Late)
+            answers.filter(|a| a.night_owl() && lines::is_night(local_hour())).map(|_| Up::Late)
         };
         if !facts.server_asleep && self.mood != Mood::ServerAsleep {
             self.server_told = None;
@@ -763,10 +663,7 @@ impl BuddyUi {
         let playing = runs || self.played.is_some_and(|at| at.elapsed() < PLAYING_FOR);
         let seen: Vec<Feat> = [
             (Feat::Unpacked, features.iter().any(|f| f.has_installed())),
-            (
-                Feat::FullIgloo,
-                playing && players.max().unwrap_or(0) >= PARTY,
-            ),
+            (Feat::FullIgloo, playing && players.max().unwrap_or(0) >= PARTY),
             (Feat::NightWatch, open && facts.server_asleep),
         ]
         .into_iter()
@@ -778,10 +675,7 @@ impl BuddyUi {
     /// What plays on this PC. Returns how soon to call this again.
     pub fn hear(&mut self, playing: Option<Playing>) -> Option<Duration> {
         #[cfg(debug_assertions)]
-        let playing = playing.or(self.preview_jam.then(|| Playing {
-            title: "Night Drive".into(),
-            artist: "The Floes".into(),
-        }));
+        let playing = playing.or(self.preview_jam.then(|| Playing { title: "Night Drive".into(), artist: "The Floes".into() }));
         self.jam.hear(Instant::now(), playing.as_ref())
     }
 
@@ -797,11 +691,7 @@ impl BuddyUi {
 
     /// Does Windows want things to move? (Settings, Accessibility, Animation effects.)
     pub fn moves(&mut self) -> bool {
-        if self
-            .motion
-            .1
-            .is_none_or(|at| at.elapsed() > Duration::from_secs(5))
-        {
+        if self.motion.1.is_none_or(|at| at.elapsed() > Duration::from_secs(5)) {
             self.motion = (crate::services::animations_on(), Some(Instant::now()));
         }
         self.motion.0
@@ -822,9 +712,7 @@ impl BuddyUi {
     fn offers_a_slide(&self) -> bool {
         match self.mood {
             Mood::ServerAsleep => true,
-            Mood::Installing(_) => self
-                .working_since
-                .is_some_and(|at| at.elapsed() > LONG_WORK),
+            Mood::Installing(_) => self.working_since.is_some_and(|at| at.elapsed() > LONG_WORK),
             _ => false,
         }
     }
@@ -832,70 +720,38 @@ impl BuddyUi {
     /// Do its mood's words show? The sleeping server is told once, or the
     /// buddy would say nothing else for as long as the server is off.
     fn tells(&mut self) -> bool {
-        self.mood != Mood::ServerAsleep
-            || self.server_told.get_or_insert_with(Instant::now).elapsed() < TELLS_OF_SERVER
+        self.mood != Mood::ServerAsleep || self.server_told.get_or_insert_with(Instant::now).elapsed() < TELLS_OF_SERVER
     }
 
     /// Dozing: nothing to do, nothing to say, no treat to be glad about, and
     /// nothing keeps it up.
     fn asleep(&self) -> bool {
-        self.mood == Mood::UpToDate
-            && self.up.is_none()
-            && !self.happy
-            && !self.jams()
-            && !self.chatting
-            && !self.voice.speaking()
-            && self.reveal.is_none()
+        self.mood == Mood::UpToDate && self.up.is_none() && !self.happy && !self.jams() && !self.chatting && !self.voice.speaking() && self.reveal.is_none()
     }
 
     /// Its small talk on Home right now, if any. `focused`: the player looks
     /// at Banada.
-    fn small_talk(
-        &mut self,
-        ctx: &egui::Context,
-        focused: bool,
-        settings: &mut SettingsStore,
-        owner: &str,
-        guest: Option<&Staying>,
-    ) -> Option<String> {
+    fn small_talk(&mut self, ctx: &egui::Context, focused: bool, settings: &mut SettingsStore, owner: &str, guest: Option<&Staying>) -> Option<String> {
         let now = Instant::now();
         let mut words = self.voice.saying(now, self.chatting).map(str::to_owned);
-        let may = focused
-            && talk::calm(self.mood)
-            && self.up != Some(Up::Missing)
-            && self.playing.is_none()
-            && settings.get().buddy_may_chat();
+        let may = focused && talk::calm(self.mood) && self.up != Some(Up::Missing) && self.playing.is_none() && settings.get().buddy_may_chat();
         // Somebody came over: a word about them, once, after the hello.
-        let welcome =
-            guest.filter(|g| may && !self.voice.greets() && self.welcomed.as_ref() != Some(&g.id));
+        let welcome = guest.filter(|g| may && !self.voice.greets() && self.welcomed.as_ref() != Some(&g.id));
         if let (None, Some(guest)) = (&words, welcome) {
             self.welcomed = Some(guest.id.clone());
-            let friend = talk::Guest {
-                who: guest.who.clone(),
-                pal: guest.card.name.clone(),
-                days: 0,
-            };
+            let friend = talk::Guest { who: guest.who.clone(), pal: guest.card.name.clone(), days: 0 };
             let here = std::mem::replace(&mut self.here, vec![friend]);
-            self.talk(settings, owner, |scene, m, dice| {
-                talk::pick(For::Visitor, scene, m, None, dice)
-            });
+            self.talk(settings, owner, |scene, m, dice| talk::pick(For::Visitor, scene, m, None, dice));
             self.here = here;
             self.voice.spoke(now, of(settings.get()).buddy.temper);
             words = self.voice.saying(now, true).map(str::to_owned);
         }
         if words.is_none() && may {
             if let Some(hello) = self.voice.speaks_up(now, of(settings.get()).buddy.temper) {
-                self.talk(settings, owner, |scene, m, dice| {
-                    talk::speak(hello, scene, m, dice)
-                });
+                self.talk(settings, owner, |scene, m, dice| talk::speak(hello, scene, m, dice));
                 words = self.voice.saying(now, true).map(str::to_owned);
-            } else if let Some(song) = (self.jams() && !self.voice.greets())
-                .then(|| self.jam.remark(now))
-                .flatten()
-            {
-                self.talk(settings, owner, |scene, m, dice| {
-                    talk::about_song(song, scene, m, dice)
-                });
+            } else if let Some(song) = (self.jams() && !self.voice.greets()).then(|| self.jam.remark(now)).flatten() {
+                self.talk(settings, owner, |scene, m, dice| talk::about_song(song, scene, m, dice));
                 self.voice.spoke(now, of(settings.get()).buddy.temper);
                 words = self.voice.saying(now, true).map(str::to_owned);
             }
@@ -912,14 +768,7 @@ impl BuddyUi {
 
     /// The top of Home: the Sleepy Bear igloo on its violet line with the buddy
     /// beside it. The board's scene is 640 x 250. `awake`: a friend is here.
-    pub fn home_scene(
-        &mut self,
-        ui: &mut egui::Ui,
-        settings: &mut SettingsStore,
-        igloo: &IglooSave,
-        owner: &str,
-        awake: bool,
-    ) -> Option<Nav> {
+    pub fn home_scene(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, igloo: &IglooSave, owner: &str, awake: bool) -> Option<Nav> {
         const SCENE: Vec2 = vec2(640.0, 250.0);
         let moves = self.moves();
         let mut nav = None;
@@ -929,26 +778,16 @@ impl BuddyUi {
         let left = row.center().x - SCENE.x / 2.0;
         let at = |x: f32, y: f32| pos2(left + x, row.top() + y);
         if awake {
-            art::paint_aurora(
-                ui.painter(),
-                Rect::from_min_size(at(0.0, 0.0), vec2(640.0, 70.0)),
-            );
+            art::paint_aurora(ui.painter(), Rect::from_min_size(at(0.0, 0.0), vec2(640.0, 70.0)));
         }
         let igloo_h = paint_igloo(ui.painter(), at(110.0, 40.0), awake);
         let ground = at(0.0, 250.0 - (210.0 - igloo_h) / 2.0 - igloo_h * 7.0 / 190.0).y;
         // Its corner: what came from the Snow Market.
-        let place = Rect::from_min_size(
-            at(110.0, 40.0 + (210.0 - igloo_h) / 2.0),
-            vec2(420.0, igloo_h),
-        );
+        let place = Rect::from_min_size(at(110.0, 40.0 + (210.0 - igloo_h) / 2.0), vec2(420.0, igloo_h));
         if igloo.uses(Item::StringLights) {
             igloo_art::paint_string_lights(ui.painter(), place);
         }
-        for (item, x, down) in [
-            (Item::FishingHole, 46.0, 10.0),
-            (Item::Snowman, 128.0, 1.0),
-            (Item::Sled, 214.0, 1.0),
-        ] {
+        for (item, x, down) in [(Item::FishingHole, 46.0, 10.0), (Item::Snowman, 128.0, 1.0), (Item::Sled, 214.0, 1.0)] {
             if igloo.uses(item) {
                 igloo_art::paint_corner(ui.painter(), item, pos2(left + x, ground + down), 1.0);
             }
@@ -961,11 +800,7 @@ impl BuddyUi {
         let pick = self.voice.words_for(self.mood);
         #[cfg(debug_assertions)]
         let focused = focused || self.preview_talk;
-        let guest = igloo
-            .guests
-            .first()
-            .filter(|_| !settings.get().skip_visits)
-            .cloned();
+        let guest = igloo.guests.first().filter(|_| !settings.get().skip_visits).cloned();
         let reveal = self.reveal_at(settings, focused, moves);
         // Quiet while the scene plays.
         let small_talk = match reveal {
@@ -975,40 +810,23 @@ impl BuddyUi {
         let mut act = Act::default();
         if moves && focused {
             act = self.act(time, &dressed, size);
-            if let Some(t) = self
-                .petted
-                .map(|at| at.elapsed().as_secs_f32() / PETTED.as_secs_f32())
-                .filter(|t| *t < 1.0)
-            {
+            if let Some(t) = self.petted.map(|at| at.elapsed().as_secs_f32() / PETTED.as_secs_f32()).filter(|t| *t < 1.0) {
                 let lift = 9.0 * ((t * 3.0).fract() * std::f32::consts::PI).sin();
-                act = Act {
-                    lift,
-                    next: 1.0 / 30.0,
-                    ..Act::default()
-                };
+                act = Act { lift, next: 1.0 / 30.0, ..Act::default() };
             }
-            ui.ctx()
-                .request_repaint_after(Duration::from_secs_f64(act.next));
+            ui.ctx().request_repaint_after(Duration::from_secs_f64(act.next));
         }
 
         let home_x = at(524.0, 0.0).x;
         let x = home_x + act.x;
         if let Mood::Installing(progress) = self.mood {
             // The line it paces, in place of the ground.
-            let line = Rect::from_min_max(
-                pos2(at(446.0, 0.0).x, ground - 1.5),
-                pos2(at(640.0, 0.0).x, ground + 1.5),
-            );
+            let line = Rect::from_min_max(pos2(at(446.0, 0.0).x, ground - 1.5), pos2(at(640.0, 0.0).x, ground + 1.5));
             let painter = ui.painter();
             painter.rect_filled(line, 0, kit::look().track);
             let lit = line.width() * progress.unwrap_or(0.0).clamp(0.0, 1.0);
             if lit > 0.0 {
-                kit::paint::neon_line(
-                    painter,
-                    vec![line.left_center(), line.left_center() + vec2(lit, 0.0)],
-                    3.0,
-                    kit::CYAN,
-                );
+                kit::paint::neon_line(painter, vec![line.left_center(), line.left_center() + vec2(lit, 0.0)], 3.0, kit::CYAN);
             }
         }
         let asleep = self.asleep();
@@ -1021,77 +839,32 @@ impl BuddyUi {
         };
         let foot = standing(&dressed, pos2(x, ground - act.lift), size);
         if let Some(t) = reveal {
-            art::paint_reveal(
-                ui.painter(),
-                &dressed,
-                foot,
-                92.0,
-                pose,
-                aura_time(ui, &dressed, moves),
-                t,
-            );
+            art::paint_reveal(ui.painter(), &dressed, foot, 92.0, pose, aura_time(ui, &dressed, moves), t);
             ui.ctx().request_repaint();
         } else {
-            art::paint_stage(
-                ui.painter(),
-                &dressed,
-                foot,
-                92.0,
-                pose,
-                aura_time(ui, &dressed, moves),
-            );
+            art::paint_stage(ui.painter(), &dressed, foot, 92.0, pose, aura_time(ui, &dressed, moves));
         }
         // A parcel stays on the ground while its owner dances.
         let prop_x = if self.jams() { home_x } else { x };
-        paint_prop(
-            ui.painter(),
-            self.mood,
-            self.visitor.as_ref(),
-            pos2(prop_x, ground),
-            size,
-            1.0,
-            asleep,
-        );
+        paint_prop(ui.painter(), self.mood, self.visitor.as_ref(), pos2(prop_x, ground), size, 1.0, asleep);
         if self.jams() {
-            jam::paint_notes(
-                ui.painter(),
-                &dressed,
-                pos2(home_x, ground),
-                size,
-                (moves && focused).then_some(time),
-            );
+            jam::paint_notes(ui.painter(), &dressed, pos2(home_x, ground), size, (moves && focused).then_some(time));
         }
         if let Some(guest) = &guest {
-            visit::paint(
-                ui,
-                guest,
-                &dressed,
-                self.mood,
-                pos2(left, ground),
-                moves,
-                self.jams(),
-            );
+            visit::paint(ui, guest, &dressed, self.mood, pos2(left, ground), moves, self.jams());
         }
 
         // The buddy is a button: its menu.
-        let hit = Rect::from_min_max(
-            pos2(x - size * 0.45, ground - size * 0.9),
-            pos2(x + size * 0.45, ground + 4.0),
-        );
-        let response = ui
-            .interact(hit, ui.scope_id().with("buddy"), Sense::click())
-            .on_hover_cursor(CursorIcon::PointingHand);
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, &settings.get().buddy.name)
-        });
+        let hit = Rect::from_min_max(pos2(x - size * 0.45, ground - size * 0.9), pos2(x + size * 0.45, ground + 4.0));
+        let response = ui.interact(hit, ui.scope_id().with("buddy"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &settings.get().buddy.name));
         #[cfg(debug_assertions)]
         if std::mem::take(&mut self.preview_menu) {
             egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&response));
         }
         nav = self.menu(&response, settings, igloo, owner).or(nav);
         let was_chatting = self.chatting;
-        self.chatting =
-            egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+        self.chatting = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
         let save = &settings.get().buddy;
         let answers = save.met.as_ref().and_then(|m| m.answers);
         if let (true, Some(answers)) = (self.how_we_met, &answers) {
@@ -1102,9 +875,7 @@ impl BuddyUi {
             // Woken up: it has something to say.
             let silent = !settings.get().buddy_may_chat() || self.voice.speaking();
             if talk::calm(self.mood) && !silent {
-                self.talk(settings, owner, |scene, m, dice| {
-                    talk::speak(false, scene, m, dice)
-                });
+                self.talk(settings, owner, |scene, m, dice| talk::speak(false, scene, m, dice));
             }
         }
 
@@ -1117,48 +888,25 @@ impl BuddyUi {
             speech_tag(ui, tag, tip, &words, None, false);
         } else if reveal.is_some() {
             tagged = true;
-        } else if self.up == Some(Up::Missing)
-            && !matches!(self.mood, Mood::Installing(_) | Mood::Broke)
-        {
+        } else if self.up == Some(Up::Missing) && !matches!(self.mood, Mood::Installing(_) | Mood::Broke) {
             tagged = true;
             if speech_tag(ui, tag, tip, lines::MISSING, Some("Help it look"), true) {
                 self.quiz = Some(Default::default());
             }
         } else if self.mood != Mood::UpToDate && self.tells() {
             let turn = match (self.mood, self.working_since) {
-                (Mood::Installing(_), Some(at)) => {
-                    (at.elapsed().as_secs() / NEW_WORDS.as_secs()) as u32
-                }
+                (Mood::Installing(_), Some(at)) => (at.elapsed().as_secs() / NEW_WORDS.as_secs()) as u32,
                 _ => 0,
             };
-            let visitor = self
-                .visitor
-                .as_ref()
-                .map_or(("A friend", "Their buddy"), |f| {
-                    (lineup::owner(f), f.card.name.as_str())
-                });
-            let words = lines::say(
-                self.mood,
-                &dressed,
-                owner,
-                pick.wrapping_add(turn),
-                visitor,
-                answers.as_ref(),
-            );
+            let visitor = self.visitor.as_ref().map_or(("A friend", "Their buddy"), |f| (lineup::owner(f), f.card.name.as_str()));
+            let words = lines::say(self.mood, &dressed, owner, pick.wrapping_add(turn), visitor, answers.as_ref());
             let link = match self.mood {
                 Mood::Broke => Some(send_to(owner)),
                 _ if self.offers_a_slide() => Some("Go for a slide".to_owned()),
                 _ => None,
             };
             tagged = true;
-            if speech_tag(
-                ui,
-                tag,
-                tip,
-                &words,
-                link.as_deref(),
-                matches!(self.mood, Mood::Update(_)),
-            ) {
+            if speech_tag(ui, tag, tip, &words, link.as_deref(), matches!(self.mood, Mood::Update(_))) {
                 nav = match self.mood {
                     Mood::Broke => Some(Nav::Go(Page::CheckPc)),
                     Mood::Update(_) => Some(Nav::BringUpdates),
@@ -1177,21 +925,14 @@ impl BuddyUi {
     /// 1), or `None` when there is nothing to play. It waits to be looked at;
     /// left halfway, it starts over. Without animations there is only the
     /// line.
-    fn reveal_at(
-        &mut self,
-        settings: &mut SettingsStore,
-        focused: bool,
-        moves: bool,
-    ) -> Option<f32> {
+    fn reveal_at(&mut self, settings: &mut SettingsStore, focused: bool, moves: bool) -> Option<f32> {
         let save = &settings.get().buddy;
         if save.night.is_none() || save.night_played {
             self.reveal = None;
             return None;
         }
         let now = Instant::now();
-        let going = self
-            .reveal
-            .filter(|(_, seen)| now.duration_since(*seen) < REVEAL_GAP);
+        let going = self.reveal.filter(|(_, seen)| now.duration_since(*seen) < REVEAL_GAP);
         if going.is_none() && !focused {
             return None;
         }
@@ -1220,11 +961,7 @@ impl BuddyUi {
         // `t` runs 0 to 1 over `len` seconds, once every `every` seconds.
         let beat = |every: f64, len: f64| -> Result<f32, f64> {
             let at = time % every;
-            if at < len {
-                Ok((at / len) as f32)
-            } else {
-                Err(every - at)
-            }
+            if at < len { Ok((at / len) as f32) } else { Err(every - at) }
         };
         let bump = |t: f32| (t * std::f32::consts::PI).sin();
         match self.mood {
@@ -1261,24 +998,15 @@ impl BuddyUi {
                 Err(wait) => act.next = wait,
             },
             // Every third time a trick from the treat jar, if it knows one.
-            _ if self.jar >= Trick::ALL[0].at() && (time / 7.0) as u64 % 3 == 2 => {
-                match beat(7.0, f64::from(tricks::LENGTH)) {
-                    Ok(t) => {
-                        let known = Trick::known(self.jar).count();
-                        let (shift, pose) =
-                            tricks::at(Trick::ALL[(time / 21.0) as usize % known], t);
-                        (act.x, act.lift, act.angle, act.scale, act.turned) = (
-                            shift.x * size,
-                            -shift.y * size,
-                            pose.angle,
-                            pose.scale,
-                            pose.flip,
-                        );
-                        act.next = FRAME;
-                    }
-                    Err(wait) => act.next = wait,
+            _ if self.jar >= Trick::ALL[0].at() && (time / 7.0) as u64 % 3 == 2 => match beat(7.0, f64::from(tricks::LENGTH)) {
+                Ok(t) => {
+                    let known = Trick::known(self.jar).count();
+                    let (shift, pose) = tricks::at(Trick::ALL[(time / 21.0) as usize % known], t);
+                    (act.x, act.lift, act.angle, act.scale, act.turned) = (shift.x * size, -shift.y * size, pose.angle, pose.scale, pose.flip);
+                    act.next = FRAME;
                 }
-            }
+                Err(wait) => act.next = wait,
+            },
             _ => match beat(7.0, 0.7) {
                 Ok(t) => {
                     // Older ones know more tricks.
@@ -1307,56 +1035,24 @@ impl BuddyUi {
 
     /// The sidebar's footer: the buddy as it feels, its name and what it is
     /// up to (or what it just gained). Clicking it opens its page.
-    pub fn footer(
-        &mut self,
-        ui: &mut egui::Ui,
-        settings: &SettingsStore,
-        igloo: &IglooSave,
-        open: bool,
-    ) -> Option<Nav> {
+    pub fn footer(&mut self, ui: &mut egui::Ui, settings: &SettingsStore, igloo: &IglooSave, open: bool) -> Option<Nav> {
         let dressed = of(settings.get());
-        let (rect, response) =
-            ui.allocate_exact_size(vec2(ui.available_width(), 61.0), Sense::click());
+        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 61.0), Sense::click());
         let painter = ui.painter();
-        painter.hline(
-            rect.x_range(),
-            rect.top() + 0.5,
-            Stroke::new(1.0, kit::look().line),
-        );
+        painter.hline(rect.x_range(), rect.top() + 0.5, Stroke::new(1.0, kit::look().line));
         // 44 whatever its age, or a hatchling would be a dot.
         let asleep = self.asleep();
-        let pose = Pose {
-            alpha: if asleep { 0.6 } else { 1.0 },
-            ..Pose::default()
-        };
+        let pose = Pose { alpha: if asleep { 0.6 } else { 1.0 }, ..Pose::default() };
         let foot = pos2(rect.left() + 20.0, rect.bottom());
         art::paint_buddy(painter, &dressed, foot, 44.0, pose);
-        paint_prop(
-            painter,
-            self.mood,
-            self.visitor.as_ref(),
-            foot - vec2(0.0, 6.0),
-            44.0,
-            0.45,
-            asleep,
-        );
+        paint_prop(painter, self.mood, self.visitor.as_ref(), foot - vec2(0.0, 6.0), 44.0, 0.45, asleep);
         let save = &settings.get().buddy;
         let x = rect.left() + 60.0;
-        let color = if response.hovered() || open {
-            kit::accent()
-        } else {
-            kit::WARM_WHITE
-        };
+        let color = if response.hovered() || open { kit::accent() } else { kit::WARM_WHITE };
         let framed = igloo.uses(Item::TagFrame);
         let name = painter.layout_no_wrap(save.name.clone(), text_strong(14.0), color);
         // The frame needs room, so the name moves into it.
-        let place = Align2::LEFT_CENTER.anchor_size(
-            pos2(
-                if framed { x + 9.0 } else { x },
-                rect.top() + if framed { 27.0 } else { 32.0 },
-            ),
-            name.size(),
-        );
+        let place = Align2::LEFT_CENTER.anchor_size(pos2(if framed { x + 9.0 } else { x }, rect.top() + if framed { 27.0 } else { 32.0 }), name.size());
         if framed {
             games::name_frame(painter, place);
         }
@@ -1364,100 +1060,46 @@ impl BuddyUi {
         let gained = self.gained.filter(|(_, at)| at.elapsed() < GAIN_SHOWS);
         let (line, color) = match gained {
             Some((points, at)) => {
-                ui.ctx()
-                    .request_repaint_after(GAIN_SHOWS.saturating_sub(at.elapsed()));
+                ui.ctx().request_repaint_after(GAIN_SHOWS.saturating_sub(at.elapsed()));
                 (format!("Grew +{points}"), kit::MINT)
             }
-            None => (
-                format!("{} · day {}", self.doing(), save.days.max(1)),
-                kit::MUTED,
-            ),
+            None => (format!("{} · day {}", self.doing(), save.days.max(1)), kit::MUTED),
         };
-        let galley = painter.layout_job(kit::spaced_job(
-            &line.to_uppercase(),
-            kit::mono(10.0),
-            color,
-            0.14,
-        ));
+        let galley = painter.layout_job(kit::spaced_job(&line.to_uppercase(), kit::mono(10.0), color, 0.14));
         painter.galley(pos2(x, rect.top() + 44.0), galley, color);
         let hint = format!("See how {} is doing", save.name);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &hint));
-        response
-            .on_hover_cursor(CursorIcon::PointingHand)
-            .on_hover_text(hint)
-            .clicked()
-            .then_some(Nav::Go(Page::Buddy))
+        response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(hint).clicked().then_some(Nav::Go(Page::Buddy))
     }
 
     /// The footer of the folded sidebar: only the buddy, the rest is its tip.
-    pub fn small_footer(
-        &mut self,
-        ui: &mut egui::Ui,
-        settings: &SettingsStore,
-        open: bool,
-    ) -> Option<Nav> {
+    pub fn small_footer(&mut self, ui: &mut egui::Ui, settings: &SettingsStore, open: bool) -> Option<Nav> {
         let dressed = of(settings.get());
-        let (rect, response) =
-            ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::click());
+        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::click());
         let painter = ui.painter();
         if response.hovered() || open {
             painter.rect_filled(rect, 0, kit::accent().gamma_multiply(0.07));
         }
         let asleep = self.asleep();
-        let pose = Pose {
-            alpha: if asleep { 0.6 } else { 1.0 },
-            ..Pose::default()
-        };
+        let pose = Pose { alpha: if asleep { 0.6 } else { 1.0 }, ..Pose::default() };
         // A little left of the middle: what it holds is on its right.
         // Centred when nothing is beside it.
-        let beside = asleep
-            || matches!(
-                self.mood,
-                Mood::Update(_) | Mood::FriendIn | Mood::ServerAsleep | Mood::Broke
-            );
+        let beside = asleep || matches!(self.mood, Mood::Update(_) | Mood::FriendIn | Mood::ServerAsleep | Mood::Broke);
         let foot = rect.center_bottom() - vec2(if beside { 8.0 } else { 0.0 }, 2.0);
         art::paint_buddy(painter, &dressed, foot, 44.0, pose);
-        paint_prop(
-            painter,
-            self.mood,
-            self.visitor.as_ref(),
-            foot - vec2(0.0, 6.0),
-            44.0,
-            0.45,
-            asleep,
-        );
+        paint_prop(painter, self.mood, self.visitor.as_ref(), foot - vec2(0.0, 6.0), 44.0, 0.45, asleep);
         let save = &settings.get().buddy;
-        let mut words = format!(
-            "{} · {} · day {}",
-            save.name,
-            self.doing().to_lowercase(),
-            save.days.max(1)
-        );
+        let mut words = format!("{} · {} · day {}", save.name, self.doing().to_lowercase(), save.days.max(1));
         if let Some((points, at)) = self.gained.filter(|(_, at)| at.elapsed() < GAIN_SHOWS) {
-            ui.ctx()
-                .request_repaint_after(GAIN_SHOWS.saturating_sub(at.elapsed()));
+            ui.ctx().request_repaint_after(GAIN_SHOWS.saturating_sub(at.elapsed()));
             words = format!("{} grew +{points}", save.name);
-            painter.text(
-                rect.left_top() + vec2(2.0, 2.0),
-                Align2::LEFT_TOP,
-                format!("+{points}"),
-                kit::mono(10.0),
-                kit::MINT,
-            );
+            painter.text(rect.left_top() + vec2(2.0, 2.0), Align2::LEFT_TOP, format!("+{points}"), kit::mono(10.0), kit::MINT);
         }
-        kit::beside(response, &words)
-            .clicked()
-            .then_some(Nav::Go(Page::Buddy))
+        kit::beside(response, &words).clicked().then_some(Nav::Go(Page::Buddy))
     }
 
     /// Clicking the buddy on Home: its name, hats, its page, and the games.
-    fn menu(
-        &mut self,
-        response: &Response,
-        settings: &mut SettingsStore,
-        igloo: &IglooSave,
-        owner: &str,
-    ) -> Option<Nav> {
+    fn menu(&mut self, response: &Response, settings: &mut SettingsStore, igloo: &IglooSave, owner: &str) -> Option<Nav> {
         let mut nav = None;
         let shown = egui::Popup::from_toggle_button_response(response)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -1466,93 +1108,68 @@ impl BuddyUi {
                 ui.set_width(300.0);
                 // In a short window the menu scrolls, clear of the window buttons.
                 let room = ui.ctx().content_rect().height() - 72.0;
-                egui::ScrollArea::vertical()
-                    .max_height(room)
-                    .min_scrolled_height(room)
-                    .show(ui, |ui| {
-                        ui.add_space(space::S);
-                        let dressed = of(settings.get());
-                        let save = settings.get().buddy.clone();
-                        let b = dressed.buddy;
-                        // "Penguin · nosy · grown", not "grown penguin" after "Penguin".
-                        let age = match dressed.stage {
-                            _ if dressed.night => "starborn",
-                            s if s < Stage::Grown => s.name(b.species),
-                            s => s.label(),
-                        };
-                        ui.label(
-                            RichText::new(&save.name)
-                                .font(text_strong(17.0))
-                                .color(kit::WARM_WHITE),
-                        );
-                        ui.label(
-                            RichText::new(format!(
-                                "{} · {} · {}",
-                                b.species.label(),
-                                b.temper.label().to_lowercase(),
-                                age.to_lowercase()
-                            ))
+                egui::ScrollArea::vertical().max_height(room).min_scrolled_height(room).show(ui, |ui| {
+                    ui.add_space(space::S);
+                    let dressed = of(settings.get());
+                    let save = settings.get().buddy.clone();
+                    let b = dressed.buddy;
+                    // "Penguin · nosy · grown", not "grown penguin" after "Penguin".
+                    let age = match dressed.stage {
+                        _ if dressed.night => "starborn",
+                        s if s < Stage::Grown => s.name(b.species),
+                        s => s.label(),
+                    };
+                    ui.label(RichText::new(&save.name).font(text_strong(17.0)).color(kit::WARM_WHITE));
+                    ui.label(
+                        RichText::new(format!("{} · {} · {}", b.species.label(), b.temper.label().to_lowercase(), age.to_lowercase()))
                             .color(kit::MUTED),
-                        );
-                        ui.add_space(space::S);
-                        ui.horizontal(|ui| {
-                            if kit::small_button(ui, &format!("Pet {}", save.name), true) {
-                                self.pet(settings, owner);
-                            }
-                            let quiet = save.memories.quiet;
-                            if kit::small_button(
-                                ui,
-                                if quiet { "You can talk" } else { "Shh" },
-                                true,
-                            ) {
-                                self.hush(!quiet, settings, owner);
-                            }
-                        });
-                        ui.add_space(space::S);
-
-                        kit::mono_label(ui, "Name", 11.0, kit::accent(), 0.2);
-                        // Low, so the hats stay in sight.
-                        self.name_picker(ui, settings, 3);
-                        ui.add_space(space::S);
-
-                        kit::mono_label(ui, "Hats", 11.0, kit::accent(), 0.2);
-                        for hat in Hat::ALL {
-                            if hat_row(
-                                ui,
-                                hat,
-                                save.hats.contains(&hat),
-                                dressed.hat == Some(hat),
-                                dressed.stage,
-                            ) {
-                                games::swap_hat(settings, hat);
-                            }
+                    );
+                    ui.add_space(space::S);
+                    ui.horizontal(|ui| {
+                        if kit::small_button(ui, &format!("Pet {}", save.name), true) {
+                            self.pet(settings, owner);
                         }
-                        ui.add_space(space::M);
-                        games::shells(ui, igloo);
-                        ui.add_space(space::XS);
-                        ui.horizontal_wrapped(|ui| {
-                            let about = format!("All about {}", save.name);
-                            let pages = games::PLACES
-                                .iter()
-                                .map(|(page, name, _)| (*page, *name))
-                                .chain([(Page::Buddy, about.as_str())]);
-                            for (page, name) in pages {
-                                if kit::small_button(ui, name, true) {
-                                    nav = Some(Nav::Go(page));
-                                    ui.close();
-                                }
-                            }
-                        });
-                        // Nothing to tell when the questions were skipped.
-                        if save.met.as_ref().is_some_and(|m| m.answers.is_some()) {
-                            ui.add_space(space::XS);
-                            if kit::small_button(ui, "How we met", true) {
-                                self.how_we_met = true;
+                        let quiet = save.memories.quiet;
+                        if kit::small_button(ui, if quiet { "You can talk" } else { "Shh" }, true) {
+                            self.hush(!quiet, settings, owner);
+                        }
+                    });
+                    ui.add_space(space::S);
+
+                    kit::mono_label(ui, "Name", 11.0, kit::accent(), 0.2);
+                    // Low, so the hats stay in sight.
+                    self.name_picker(ui, settings, 3);
+                    ui.add_space(space::S);
+
+                    kit::mono_label(ui, "Hats", 11.0, kit::accent(), 0.2);
+                    for hat in Hat::ALL {
+                        if hat_row(ui, hat, save.hats.contains(&hat), dressed.hat == Some(hat), dressed.stage) {
+                            games::swap_hat(settings, hat);
+                        }
+                    }
+                    ui.add_space(space::M);
+                    games::shells(ui, igloo);
+                    ui.add_space(space::XS);
+                    ui.horizontal_wrapped(|ui| {
+                        let about = format!("All about {}", save.name);
+                        let pages = games::PLACES.iter().map(|(page, name, _)| (*page, *name)).chain([(Page::Buddy, about.as_str())]);
+                        for (page, name) in pages {
+                            if kit::small_button(ui, name, true) {
+                                nav = Some(Nav::Go(page));
                                 ui.close();
                             }
                         }
-                        ui.add_space(space::S);
                     });
+                    // Nothing to tell when the questions were skipped.
+                    if save.met.as_ref().is_some_and(|m| m.answers.is_some()) {
+                        ui.add_space(space::XS);
+                        if kit::small_button(ui, "How we met", true) {
+                            self.how_we_met = true;
+                            ui.close();
+                        }
+                    }
+                    ui.add_space(space::S);
+                });
             });
         if shown.is_none() && !egui::Popup::is_any_open(&response.ctx) {
             self.rename = None;
@@ -1565,18 +1182,14 @@ impl BuddyUi {
         self.voice.answered();
         settings.note(year::Event::Pet);
         settings.update(|s| s.buddy.memories.pets = s.buddy.memories.pets.saturating_add(1));
-        self.talk(settings, owner, |scene, m, dice| {
-            talk::pick(For::Pet, scene, m, None, dice)
-        });
+        self.talk(settings, owner, |scene, m, dice| talk::pick(For::Pet, scene, m, None, dice));
     }
 
     /// Be quiet (it still says when there is something to act on), or talk again.
     fn hush(&mut self, quiet: bool, settings: &mut SettingsStore, owner: &str) {
         settings.update(|s| s.buddy.memories.quiet = quiet);
         let what_for = if quiet { For::Shh } else { For::TalkAgain };
-        self.talk(settings, owner, |scene, m, dice| {
-            talk::pick(what_for, scene, m, None, dice)
-        });
+        self.talk(settings, owner, |scene, m, dice| talk::pick(what_for, scene, m, None, dice));
     }
 
     /// The tray icon's words for how things are.
@@ -1584,14 +1197,8 @@ impl BuddyUi {
         match self.mood {
             Mood::Update(n) => format!("{name} has a parcel: {} waiting", kit::plural(n, "update")),
             Mood::Installing(_) => format!("{name} is keeping an eye on the work"),
-            Mood::FriendIn => format!(
-                "{name} is waving: {} came in",
-                self.visitor.as_ref().map_or("a friend", lineup::owner)
-            ),
-            Mood::ServerAsleep => format!(
-                "{name} is {}: the server's asleep",
-                if self.jams() { "dancing" } else { "on watch" }
-            ),
+            Mood::FriendIn => format!("{name} is waving: {} came in", self.visitor.as_ref().map_or("a friend", lineup::owner)),
+            Mood::ServerAsleep => format!("{name} is {}: the server's asleep", if self.jams() { "dancing" } else { "on watch" }),
             Mood::Broke => format!("{name} is worried: something broke"),
             Mood::UpToDate => match self.up {
                 Some(Up::Missing) => format!("{name} thinks it's missing something"),
@@ -1613,13 +1220,8 @@ impl BuddyUi {
     /// the settings of the copy it runs in.
     #[cfg(debug_assertions)]
     pub fn preview_from_env(&mut self, settings: &mut SettingsStore) {
-        let Ok(words) = std::env::var("BANADA_BUDDY_PREVIEW") else {
-            return;
-        };
-        let mut buddy = Buddy {
-            aura: None,
-            ..of(settings.get()).buddy
-        };
+        let Ok(words) = std::env::var("BANADA_BUDDY_PREVIEW") else { return };
+        let mut buddy = Buddy { aura: None, ..of(settings.get()).buddy };
         let mut save = settings.get().buddy.clone();
         save.name = "Biscuit".into();
         let id = settings.get().install_id.clone();
@@ -1645,35 +1247,17 @@ impl BuddyUi {
                 }
                 "answered" | "found" | "howwemet" => {
                     // The board's answers.
-                    let answers = banada_core::quiz::Answers {
-                        pull: 2,
-                        banana: 2,
-                        hour: 5,
-                        grab: banada_core::quiz::Grab::Hand,
-                        grab_ms: 1800,
-                    };
+                    let answers = banada_core::quiz::Answers { pull: 2, banana: 2, hour: 5, grab: banada_core::quiz::Grab::Hand, grab_ms: 1800 };
                     save.met = Some(met(&id, quiz::Done::Answered(answers), true, &[]));
                     self.found = word == "found";
                     self.how_we_met = word == "howwemet";
                 }
                 "missing" => save.met = None,
                 // The reroll's two buddies, side by side.
-                "offer" => {
-                    save.reroll = Some(Reroll {
-                        offer: Species::Seal,
-                        done: false,
-                    })
-                }
+                "offer" => save.reroll = Some(Reroll { offer: Species::Seal, done: false }),
                 // A few weeks in, for its page.
                 "lived" => {
-                    (
-                        save.days,
-                        save.extra,
-                        save.brought,
-                        save.played,
-                        save.fish,
-                        save.slides,
-                    ) = (14, 58, 7, 640, 83, 21);
+                    (save.days, save.extra, save.brought, save.played, save.fish, save.slides) = (14, 58, 7, 640, 83, 21);
                     (save.best, save.today_extra) = (1412, 6);
                     save.today = vec!["brought:pack".into(), "tool:check-pc".into()];
                     save.tools = vec!["check-pc".into(), "send".into()];
@@ -1681,15 +1265,9 @@ impl BuddyUi {
                     save.last_day = crate::services::local_date();
                 }
                 _ => {
-                    if let Some(stage) = Stage::ALL
-                        .into_iter()
-                        .find(|s| s.label().eq_ignore_ascii_case(word))
-                    {
+                    if let Some(stage) = Stage::ALL.into_iter().find(|s| s.label().eq_ignore_ascii_case(word)) {
                         save.days = stage.from_day() + 12;
-                    } else if let Some(hat) = Hat::ALL
-                        .into_iter()
-                        .find(|h| h.label().eq_ignore_ascii_case(word))
-                    {
+                    } else if let Some(hat) = Hat::ALL.into_iter().find(|h| h.label().eq_ignore_ascii_case(word)) {
                         save.hats = vec![hat];
                         save.wearing = Some(hat);
                     } else if let Some(quiz) = quiz::Quiz::preview(word) {
@@ -1697,17 +1275,8 @@ impl BuddyUi {
                         if save.met.take().is_some() {
                             save.name.clear();
                         }
-                    } else if let Some(shape) = banada_core::aura::Shape::ALL
-                        .iter()
-                        .find(|s| s.word() == word)
-                    {
-                        buddy.aura = Some(
-                            Aura {
-                                shape: *shape,
-                                ..Aura::of(&id)
-                            }
-                            .tidy(),
-                        );
+                    } else if let Some(shape) = banada_core::aura::Shape::ALL.iter().find(|s| s.word() == word) {
+                        buddy.aura = Some(Aura { shape: *shape, ..Aura::of(&id) }.tidy());
                     } else if let Some(s) = Species::ALL.iter().find(|s| s.word() == word) {
                         buddy.species = *s;
                     }
@@ -1725,32 +1294,13 @@ impl BuddyUi {
 impl BuddyUi {
     /// Have this buddy, through the owner's testing editor's change
     /// (`BuddySave::edit`), and leave the first meeting behind.
-    pub fn test_make(
-        &mut self,
-        settings: &mut SettingsStore,
-        species: Species,
-        stage: Stage,
-        hat: Option<Hat>,
-    ) {
+    pub fn test_make(&mut self, settings: &mut SettingsStore, species: Species, stage: Stage, hat: Option<Hat>) {
         let id = settings.get().install_id.clone();
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
-        let buddy = Buddy {
-            species,
-            ..of(settings.get()).buddy
-        };
-        let buddy = Buddy {
-            aura: buddy.aura.or_else(|| Some(Aura::of(&id))),
-            ..buddy
-        };
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let buddy = Buddy { species, ..of(settings.get()).buddy };
+        let buddy = Buddy { aura: buddy.aura.or_else(|| Some(Aura::of(&id))), ..buddy };
         let edit = banada_core::buddy::Edit {
-            name: settings
-                .get()
-                .buddy
-                .name
-                .is_empty()
-                .then(|| "Biscuit".to_owned()),
+            name: settings.get().buddy.name.is_empty().then(|| "Biscuit".to_owned()),
             buddy: Some(buddy),
             set_stage: true,
             stage: Some(stage),
@@ -1761,9 +1311,7 @@ impl BuddyUi {
         };
         settings.update(|s| {
             s.buddy.edit(&edit, now);
-            s.buddy
-                .met
-                .get_or_insert_with(|| met(&id, quiz::Done::Skipped, true, &[]));
+            s.buddy.met.get_or_insert_with(|| met(&id, quiz::Done::Skipped, true, &[]));
         });
         (self.quiz, self.found) = (None, false);
     }
@@ -1783,9 +1331,7 @@ impl BuddyUi {
 /// A buddy that hatched before the questions, in the aura they gave it.
 /// True once the player has seen it.
 fn found(ui: &mut egui::Ui, settings: &Settings, moves: bool) -> bool {
-    let Some(answers) = settings.buddy.met.as_ref().and_then(|m| m.answers) else {
-        return true;
-    };
+    let Some(answers) = settings.buddy.met.as_ref().and_then(|m| m.answers) else { return true };
     let dressed = of(settings);
     let scene = met::Scene {
         eyebrow: "What was missing",
@@ -1800,10 +1346,7 @@ fn found(ui: &mut egui::Ui, settings: &Settings, moves: bool) -> bool {
     met::screen(ui, &scene, |ui| {
         ui.horizontal(|ui| {
             kit::mono_label(ui, "One of a kind, like everyone's.", 11.0, kit::MUTED, 0.2);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                kit::primary_button(ui, "Back to Banada →", true)
-            })
-            .inner
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| kit::primary_button(ui, "Back to Banada →", true)).inner
         })
         .inner
     })
@@ -1813,11 +1356,7 @@ fn found(ui: &mut egui::Ui, settings: &Settings, moves: bool) -> bool {
 /// its height.
 fn paint_igloo(painter: &egui::Painter, at: Pos2, awake: bool) -> f32 {
     let height = 420.0 * 190.0 / 404.0;
-    art::paint_igloo(
-        painter,
-        Rect::from_min_size(at + vec2(0.0, (210.0 - height) / 2.0), vec2(420.0, height)),
-        awake,
-    );
+    art::paint_igloo(painter, Rect::from_min_size(at + vec2(0.0, (210.0 - height) / 2.0), vec2(420.0, height)), awake);
     height
 }
 
@@ -1827,10 +1366,7 @@ pub fn empty_scene(ui: &mut egui::Ui) {
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 250.0), Sense::hover());
     let at = pos2(row.center().x - 210.0, row.top() + 40.0);
     let height = paint_igloo(ui.painter(), at, false);
-    art::paint_snooze(
-        ui.painter(),
-        Rect::from_min_size(at + vec2(0.0, (210.0 - height) / 2.0), vec2(420.0, height)),
-    );
+    art::paint_snooze(ui.painter(), Rect::from_min_size(at + vec2(0.0, (210.0 - height) / 2.0), vec2(420.0, height)));
 }
 
 /// One moment of the buddy's little act on Home.
@@ -1849,15 +1385,7 @@ struct Act {
 
 impl Default for Act {
     fn default() -> Self {
-        Act {
-            x: 0.0,
-            lift: 0.0,
-            angle: 0.0,
-            scale: Vec2::splat(1.0),
-            away: false,
-            turned: false,
-            next: 60.0,
-        }
+        Act { x: 0.0, lift: 0.0, angle: 0.0, scale: Vec2::splat(1.0), away: false, turned: false, next: 60.0 }
     }
 }
 
@@ -1870,68 +1398,31 @@ pub fn standing(d: &Dressed, ground: Pos2, size: f32) -> Pos2 {
 /// What it holds or shows beside itself, placed as on the moods board
 /// (there around a buddy of 100). `ground`: where it stands; `prop`: 1 for
 /// the board's sizes, less where the buddy is small.
-fn paint_prop(
-    painter: &egui::Painter,
-    mood: Mood,
-    visitor: Option<&Friend>,
-    ground: Pos2,
-    size: f32,
-    prop: f32,
-    asleep: bool,
-) {
+fn paint_prop(painter: &egui::Painter, mood: Mood, visitor: Option<&Friend>, ground: Pos2, size: f32, prop: f32, asleep: bool) {
     let k = size / 100.0;
     let (x, ground) = (ground.x, ground.y);
     match mood {
         Mood::UpToDate if asleep => {
             let job = kit::spaced_job("Z Z Z", kit::mono((16.0 * prop).max(8.0)), kit::MUTED, 0.3);
             let galley = painter.layout_job(job);
-            painter.galley(
-                pos2(x + 2.0 * k, ground - 88.0 * k - galley.size().y),
-                galley,
-                kit::MUTED,
-            );
+            painter.galley(pos2(x + 2.0 * k, ground - 88.0 * k - galley.size().y), galley, kit::MUTED);
         }
         Mood::Update(_) => {
-            art::paint_parcel(
-                painter,
-                Rect::from_min_size(
-                    pos2(x + 33.0 * k, ground - 32.0 * prop),
-                    Vec2::splat(40.0 * prop),
-                ),
-            );
+            art::paint_parcel(painter, Rect::from_min_size(pos2(x + 33.0 * k, ground - 32.0 * prop), Vec2::splat(40.0 * prop)));
         }
         Mood::FriendIn => {
             // Before anyone came in (the moods list): the board's fox.
-            let fox = Dressed::plain(Buddy {
-                species: Species::Fox,
-                glow: Glow::Violet,
-                accent: Glow::Amber,
-                temper: Temper::Nosy,
-                aura: None,
-            });
+            let fox = Dressed::plain(Buddy { species: Species::Fox, glow: Glow::Violet, accent: Glow::Amber, temper: Temper::Nosy, aura: None });
             let pal = visitor.map_or(fox, |f| Dressed::from_card(&f.card));
             let foot = standing(&pal, pos2(x + 48.0 * k, ground), 64.0 * k);
             art::paint_buddy(painter, &pal, foot, 64.0 * k, Pose::default());
         }
         Mood::ServerAsleep => {
-            art::paint_lantern(
-                painter,
-                Rect::from_min_size(
-                    pos2(x + 33.0 * k, ground - 39.0 * prop),
-                    vec2(34.0, 48.0) * prop,
-                ),
-            );
+            art::paint_lantern(painter, Rect::from_min_size(pos2(x + 33.0 * k, ground - 39.0 * prop), vec2(34.0, 48.0) * prop));
         }
         Mood::Broke => {
-            let galley = painter.layout_no_wrap(
-                "!".to_owned(),
-                kit::mono((11.0 * prop).max(9.0)),
-                kit::AMBER,
-            );
-            let rect = Rect::from_min_size(
-                pos2(x + 40.0 * k, ground - 87.0 * k),
-                vec2(26.0, 22.0) * prop.max(0.55),
-            );
+            let galley = painter.layout_no_wrap("!".to_owned(), kit::mono((11.0 * prop).max(9.0)), kit::AMBER);
+            let rect = Rect::from_min_size(pos2(x + 40.0 * k, ground - 87.0 * k), vec2(26.0, 22.0) * prop.max(0.55));
             kit::paint::neon_rect(painter, rect, 1.0, kit::AMBER, 0.35);
             painter.galley(rect.center() - galley.size() / 2.0, galley, kit::AMBER);
         }
@@ -1941,33 +1432,19 @@ fn paint_prop(
 
 /// "Send to Thomas", or without a name to put there.
 fn send_to(owner: &str) -> String {
-    if owner == "the owner" {
-        "Send a report".to_owned()
-    } else {
-        format!("Send to {owner}")
-    }
+    if owner == "the owner" { "Send a report".to_owned() } else { format!("Send to {owner}") }
 }
 
 /// The mint box with its pointer: the one place Banada says "I". Its
 /// bottom edge stays put and it grows upwards from there. True when its
 /// link (or, with `whole`, the box itself) was clicked.
-pub fn speech_tag(
-    ui: &mut egui::Ui,
-    area: Rect,
-    tip: Pos2,
-    words: &str,
-    link: Option<&str>,
-    whole: bool,
-) -> bool {
+pub fn speech_tag(ui: &mut egui::Ui, area: Rect, tip: Pos2, words: &str, link: Option<&str>, whole: bool) -> bool {
     let inner = area.width() - 24.0;
     let painter = ui.painter().clone();
     let galley = painter.layout(words.to_owned(), text(14.0), kit::TEXT, inner);
     let link_h = if link.is_some() { 24.0 } else { 0.0 };
     let height = galley.size().y + link_h + 20.0;
-    let rect = Rect::from_min_max(
-        pos2(area.left(), area.bottom() - height),
-        area.right_bottom(),
-    );
+    let rect = Rect::from_min_max(pos2(area.left(), area.bottom() - height), area.right_bottom());
     let mut clicked = false;
     let mut line = kit::MINT;
     if whole {
@@ -1984,10 +1461,7 @@ pub fn speech_tag(
     painter.rect_filled(rect, 0, kit::look().ground);
     kit::paint::neon_rect(&painter, rect, 1.0, line, 0.5);
     let top = pos2(tip.x, rect.bottom());
-    painter.add(egui::Shape::line(
-        vec![top - vec2(8.0, 0.0), tip, top + vec2(8.0, 0.0)],
-        Stroke::new(1.0, line),
-    ));
+    painter.add(egui::Shape::line(vec![top - vec2(8.0, 0.0), tip, top + vec2(8.0, 0.0)], Stroke::new(1.0, line)));
     let at = rect.min + vec2(12.0, 10.0);
     let words_h = galley.size().y;
     painter.galley(at, galley, kit::TEXT);
@@ -2005,22 +1479,14 @@ const NOTE_AT: f32 = 136.0;
 /// A hat in the menu: worn, earned or how to earn it. True when clicked.
 fn hat_row(ui: &mut egui::Ui, hat: Hat, earned: bool, worn: bool, stage: Stage) -> bool {
     let wearable = earned && stage > Stage::Hatchling;
-    let sense = if wearable {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
+    let sense = if wearable { Sense::click() } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), sense);
     let painter = ui.painter();
     if wearable && response.hovered() {
         painter.rect_filled(rect, 0, kit::accent().gamma_multiply(0.05));
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
-    painter.hline(
-        rect.x_range(),
-        rect.bottom() - 0.5,
-        Stroke::new(1.0, kit::look().line_soft),
-    );
+    painter.hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, kit::look().line_soft));
     let icon = Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(28.0));
     art::paint_hat(painter, icon, hat, earned);
     let (name, note): (Color32, String) = match (earned, wearable, worn) {
@@ -2029,30 +1495,13 @@ fn hat_row(ui: &mut egui::Ui, hat: Hat, earned: bool, worn: bool, stage: Stage) 
         (true, false, _) => (kit::WARM_WHITE, "Earned · fits once it's grown".into()),
         (false, ..) => (kit::MUTED, hat.how().into()),
     };
-    painter.text(
-        pos2(rect.left() + 42.0, rect.center().y),
-        Align2::LEFT_CENTER,
-        hat.label(),
-        text_strong(14.0),
-        name,
-    );
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(
-            egui::Role::Button,
-            wearable,
-            worn,
-            format!("{}: {note}", hat.label()),
-        )
-    });
+    painter.text(pos2(rect.left() + 42.0, rect.center().y), Align2::LEFT_CENTER, hat.label(), text_strong(14.0), name);
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, wearable, worn, format!("{}: {note}", hat.label())));
     let color = if worn { kit::MINT } else { kit::MUTED };
     // Past the longest name, on a second line where the row is narrow.
     let room = rect.width() - NOTE_AT;
     let note = painter.layout(note.clone(), text(13.0), color, room);
-    painter.galley(
-        pos2(rect.left() + NOTE_AT, rect.center().y - note.size().y / 2.0),
-        note,
-        color,
-    );
+    painter.galley(pos2(rect.left() + NOTE_AT, rect.center().y - note.size().y / 2.0), note, color);
     response.on_hover_text(hat.how()).clicked()
 }
 
@@ -2072,40 +1521,14 @@ mod tests {
 
     #[test]
     fn what_matters_most_shows() {
-        let facts = |updates, working, server_asleep| Facts {
-            updates,
-            working,
-            server_asleep,
-            friend_in: false,
-        };
-        assert_eq!(
-            mood(
-                false,
-                &Facts {
-                    friend_in: true,
-                    ..facts(0, None, true)
-                }
-            ),
-            Mood::FriendIn
-        );
-        assert_eq!(
-            mood(
-                false,
-                &Facts {
-                    friend_in: true,
-                    ..facts(1, None, true)
-                }
-            ),
-            Mood::Update(1)
-        );
+        let facts = |updates, working, server_asleep| Facts { updates, working, server_asleep, friend_in: false };
+        assert_eq!(mood(false, &Facts { friend_in: true, ..facts(0, None, true) }), Mood::FriendIn);
+        assert_eq!(mood(false, &Facts { friend_in: true, ..facts(1, None, true) }), Mood::Update(1));
         assert_eq!(mood(false, &facts(0, None, false)), Mood::UpToDate);
         assert_eq!(mood(false, &facts(0, None, true)), Mood::ServerAsleep);
         assert_eq!(mood(false, &facts(2, None, true)), Mood::Update(2));
         assert_eq!(mood(true, &facts(2, None, true)), Mood::Broke);
-        assert_eq!(
-            mood(true, &facts(2, Some(Some(0.5)), true)),
-            Mood::Installing(Some(0.5))
-        );
+        assert_eq!(mood(true, &facts(2, Some(Some(0.5)), true)), Mood::Installing(Some(0.5)));
     }
 
     #[test]
@@ -2155,34 +1578,16 @@ mod tests {
     #[test]
     fn an_account_brings_its_own_buddy_and_signing_out_hides_it() {
         let mut settings = store();
-        assert_eq!(
-            post(settings.get(), None).keep,
-            None,
-            "only an account's is kept on the site"
-        );
+        assert_eq!(post(settings.get(), None).keep, None, "only an account's is kept on the site");
         assert_eq!(key(settings.get()), pick_key(&settings.get().install_id));
         let me = crate::services::account::somebody("sam");
         settings.update(|s| s.account = Some(me.clone()));
         assert_eq!(of(settings.get()).buddy, me.buddy);
-        assert_eq!(
-            (key(settings.get()), picked_under(settings.get())),
-            (me.key.clone(), me.pick_key.clone())
-        );
+        assert_eq!((key(settings.get()), picked_under(settings.get())), (me.key.clone(), me.pick_key.clone()));
         assert_eq!(post(settings.get(), None).keep.unwrap().name, "Biscuit");
         settings.update(|s| s.skip_usage_id = true);
-        assert_eq!(
-            post(settings.get(), Some(Doing::Playing)),
-            CardPost::default(),
-            "usage off: nothing goes out"
-        );
-        settings.update(|s| {
-            (
-                s.account,
-                s.sign_in_needed,
-                s.sign_in_ready,
-                s.skip_usage_id,
-            ) = (None, true, true, false)
-        });
+        assert_eq!(post(settings.get(), Some(Doing::Playing)), CardPost::default(), "usage off: nothing goes out");
+        settings.update(|s| (s.account, s.sign_in_needed, s.sign_in_ready, s.skip_usage_id) = (None, true, true, false));
         assert!(!has_buddy(settings.get()));
         assert_eq!(card(settings.get()), None);
     }
@@ -2191,70 +1596,30 @@ mod tests {
     fn the_owners_pick_wins() {
         let mut settings = store();
         let own = of(settings.get()).buddy;
-        let done = quiz::Done::Answered(Answers {
-            pull: 2,
-            banana: 2,
-            hour: 5,
-            grab: Grab::Hand,
-            grab_ms: 1800,
-        });
+        let done = quiz::Done::Answered(Answers { pull: 2, banana: 2, hour: 5, grab: Grab::Hand, grab_ms: 1800 });
         settings.update(|s| s.buddy.met = Some(met(&s.install_id, done, false, &[])));
         let mine = settings.get().buddy.met.clone().unwrap();
         // A pick without an aura leaves the player's own.
         let species = *Species::ALL.iter().find(|s| **s != own.species).unwrap();
         settings.update(|s| s.buddy.pick = Some(Buddy { species, ..own }));
-        assert_eq!(
-            of(settings.get()).buddy,
-            Buddy {
-                species,
-                aura: Some(mine.aura),
-                ..own
-            }
-        );
-        let pick = Buddy {
-            species,
-            aura: Some(Aura::of("somebody else")),
-            ..own
-        };
+        assert_eq!(of(settings.get()).buddy, Buddy { species, aura: Some(mine.aura), ..own });
+        let pick = Buddy { species, aura: Some(Aura::of("somebody else")), ..own };
         settings.update(|s| s.buddy.pick = Some(pick));
         assert_eq!(of(settings.get()).buddy, pick);
         // And back.
         settings.update(|s| s.buddy.pick = None);
-        assert_eq!(
-            of(settings.get()).buddy,
-            Buddy {
-                aura: Some(mine.aura),
-                ..mine.own.unwrap()
-            }
-        );
+        assert_eq!(of(settings.get()).buddy, Buddy { aura: Some(mine.aura), ..mine.own.unwrap() });
     }
 
     fn still() -> BuddyUi {
-        BuddyUi {
-            motion: (false, Some(Instant::now())),
-            ..Default::default()
-        }
+        BuddyUi { motion: (false, Some(Instant::now())), ..Default::default() }
     }
 
     /// Clicks `at` in the window that `first_meeting` draws in.
     fn click(pal: &mut BuddyUi, settings: &mut SettingsStore, ctx: &egui::Context, at: Pos2) {
-        let button = |pressed| egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: Default::default(),
-        };
-        for events in [
-            vec![egui::Event::PointerMoved(at)],
-            vec![button(true)],
-            vec![button(false)],
-            vec![],
-        ] {
-            let input = egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 764.0))),
-                events,
-                ..Default::default()
-            };
+        let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        for events in [vec![egui::Event::PointerMoved(at)], vec![button(true)], vec![button(false)], vec![]] {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 764.0))), events, ..Default::default() };
             let mut drawn = ctx.run_ui(input, |ui| {
                 if pal.has_the_window(settings) {
                     pal.first_meeting(ui, settings, &[]);
@@ -2298,20 +1663,8 @@ mod tests {
             let met = save.met.clone().unwrap();
             assert_eq!((met.answers.is_none(), met.own), (skip, None));
             // Nothing else changed.
-            assert_eq!(
-                of(settings.get()).buddy,
-                Buddy {
-                    aura: Some(met.aura),
-                    ..of(&before).buddy
-                }
-            );
-            assert_eq!(
-                crate::services::settings::BuddySave {
-                    met: None,
-                    ..save.clone()
-                },
-                before.buddy
-            );
+            assert_eq!(of(settings.get()).buddy, Buddy { aura: Some(met.aura), ..of(&before).buddy });
+            assert_eq!(crate::services::settings::BuddySave { met: None, ..save.clone() }, before.buddy);
             if skip {
                 assert_eq!(met.aura, Aura::of(&before.install_id));
             }
@@ -2332,17 +1685,8 @@ mod tests {
         assert!(pal.has_the_window(&settings) && !needs_aura(settings.get()));
         click(&mut pal, &mut settings, &ctx, SKIP);
         let hatched = Buddy::of_among(&id, &[]);
-        assert_eq!(
-            settings.get().buddy.met.as_ref().and_then(|m| m.own),
-            Some(hatched)
-        );
-        assert_eq!(
-            of(settings.get()).buddy,
-            Buddy {
-                aura: Some(Aura::of(&id)),
-                ..hatched
-            }
-        );
+        assert_eq!(settings.get().buddy.met.as_ref().and_then(|m| m.own), Some(hatched));
+        assert_eq!(of(settings.get()).buddy, Buddy { aura: Some(Aura::of(&id)), ..hatched });
         // On to the ice, also after a restart.
         assert!(pal.quiz.is_none() && pal.has_the_window(&settings));
         let mut again = still();
@@ -2353,15 +1697,7 @@ mod tests {
     #[test]
     fn the_buddy_that_hatched_goes_with_the_account_but_the_answers_dont() {
         use crate::services::account::{know, somebody};
-        let done = || {
-            quiz::Done::Answered(Answers {
-                pull: 2,
-                banana: 2,
-                hour: 5,
-                grab: Grab::Hand,
-                grab_ms: 777,
-            })
-        };
+        let done = || quiz::Done::Answered(Answers { pull: 2, banana: 2, hour: 5, grab: Grab::Hand, grab_ms: 777 });
         let mut desk = store();
         desk.update(|s| {
             s.account = Some(somebody("sam"));
@@ -2372,21 +1708,13 @@ mod tests {
         assert_eq!(talk::Scene::of(desk.get(), "", Vec::new()).traits.len(), 4);
         // The laptop has the same one, and isn't asked again.
         let mut laptop = store();
-        laptop.update(|s| {
-            (s.install_id, s.buddy.name) =
-                ("fedcba9876543210fedcba9876543210".into(), String::new())
-        });
-        let me = || banada_core::account::Me {
-            keep: Some(sent.clone()),
-            ..somebody("sam")
-        };
+        laptop.update(|s| (s.install_id, s.buddy.name) = ("fedcba9876543210fedcba9876543210".into(), String::new()));
+        let me = || banada_core::account::Me { keep: Some(sent.clone()), ..somebody("sam") };
         laptop.update(|s| know(s, me()));
         assert_eq!(of(laptop.get()).buddy, of(desk.get()).buddy);
         assert!(!needs_aura(laptop.get()) && !still().has_the_window(&laptop));
         assert!(laptop.get().buddy.met.as_ref().unwrap().answers.is_none());
-        assert!(talk::Scene::of(laptop.get(), "", Vec::new())
-            .traits
-            .is_empty());
+        assert!(talk::Scene::of(laptop.get(), "", Vec::new()).traits.is_empty());
         // The desk keeps its answers when it hears its own again.
         let before = desk.get().buddy.met.clone();
         desk.update(|s| know(s, me()));
@@ -2406,47 +1734,25 @@ mod tests {
         settings.update(|s| s.buddy.met = Some(met("elsewhere", quiz::Done::Skipped, true, &[])));
         click(&mut pal, &mut settings, &ctx, SKIP);
         assert!(!pal.has_the_window(&settings));
-        assert_eq!(
-            settings.get().buddy.met.as_ref().unwrap().aura,
-            Aura::of("elsewhere")
-        );
+        assert_eq!(settings.get().buddy.met.as_ref().unwrap().aura, Aura::of("elsewhere"));
     }
 
     #[test]
     fn a_card_tells_nothing_about_the_questions() {
         let mut settings = store();
-        let done = quiz::Done::Answered(Answers {
-            pull: -3,
-            banana: 11,
-            hour: 0,
-            grab: Grab::Rod,
-            grab_ms: 777,
-        });
+        let done = quiz::Done::Answered(Answers { pull: -3, banana: 11, hour: 0, grab: Grab::Rod, grab_ms: 777 });
         settings.update(|s| s.buddy.met = Some(met(&s.install_id, done, false, &[])));
         let sent = serde_json::to_value(card(settings.get()).unwrap()).unwrap();
-        let mut fields: Vec<_> = sent
-            .as_object()
-            .unwrap()
-            .keys()
-            .map(String::as_str)
-            .collect();
+        let mut fields: Vec<_> = sent.as_object().unwrap().keys().map(String::as_str).collect();
         fields.sort_unstable();
-        assert_eq!(
-            fields,
-            ["accent", "aura", "best", "days", "extra", "glow", "name", "species", "temper"]
-        );
+        assert_eq!(fields, ["accent", "aura", "best", "days", "extra", "glow", "name", "species", "temper"]);
         assert!(!sent.to_string().contains("777"));
     }
 
     #[test]
     fn trouble_comes_before_dancing() {
         let mut pal = still();
-        let song = || {
-            Some(Playing {
-                title: "Night Drive".into(),
-                artist: "The Floes".into(),
-            })
-        };
+        let song = || Some(Playing { title: "Night Drive".into(), artist: "The Floes".into() });
         assert!(pal.asleep());
         pal.hear(song());
         assert!(pal.jams() && !pal.asleep());
@@ -2468,18 +1774,7 @@ mod tests {
         let mut pal = still();
         let (mut settings, mut notes) = (store(), Notifications::default());
         let mut look = |pal: &mut BuddyUi, server_asleep| {
-            pal.poll(
-                &Facts {
-                    updates: 0,
-                    working: None,
-                    server_asleep,
-                    friend_in: false,
-                },
-                &[],
-                &mut settings,
-                &mut notes,
-                false,
-            );
+            pal.poll(&Facts { updates: 0, working: None, server_asleep, friend_in: false }, &[], &mut settings, &mut notes, false);
         };
         look(&mut pal, true);
         assert_eq!(pal.mood, Mood::ServerAsleep);
@@ -2507,45 +1802,25 @@ mod tests {
         assert_eq!(settings.get().buddy.memories.visits, 1);
 
         // Not at once, and not while the player looks elsewhere.
-        assert_eq!(
-            pal.small_talk(&ctx, true, &mut settings, "Thomas", None),
-            None
-        );
-        pal.voice
-            .visit(Instant::now().checked_sub(Duration::from_secs(5)).unwrap());
-        assert_eq!(
-            pal.small_talk(&ctx, false, &mut settings, "Thomas", None),
-            None
-        );
+        assert_eq!(pal.small_talk(&ctx, true, &mut settings, "Thomas", None), None);
+        pal.voice.visit(Instant::now().checked_sub(Duration::from_secs(5)).unwrap());
+        assert_eq!(pal.small_talk(&ctx, false, &mut settings, "Thomas", None), None);
         assert!(pal.asleep());
         let hello = pal.small_talk(&ctx, true, &mut settings, "Thomas", None);
         assert!(hello.is_some() && !pal.asleep());
-        assert_eq!(
-            pal.small_talk(&ctx, true, &mut settings, "Thomas", None),
-            hello,
-            "it stays to be read"
-        );
+        assert_eq!(pal.small_talk(&ctx, true, &mut settings, "Thomas", None), hello, "it stays to be read");
 
         pal.pet(&mut settings, "Thomas");
         assert_eq!(settings.get().buddy.memories.pets, 1);
-        assert_ne!(
-            pal.small_talk(&ctx, true, &mut settings, "Thomas", None),
-            hello
-        );
+        assert_ne!(pal.small_talk(&ctx, true, &mut settings, "Thomas", None), hello);
 
         // Quiet: not a word by itself, but it still answers a pat.
         let mut pal = BuddyUi::default();
         settings.update(|s| s.buddy.memories.quiet = true);
-        pal.voice
-            .visit(Instant::now().checked_sub(Duration::from_secs(5)).unwrap());
-        assert_eq!(
-            pal.small_talk(&ctx, true, &mut settings, "Thomas", None),
-            None
-        );
+        pal.voice.visit(Instant::now().checked_sub(Duration::from_secs(5)).unwrap());
+        assert_eq!(pal.small_talk(&ctx, true, &mut settings, "Thomas", None), None);
         pal.pet(&mut settings, "Thomas");
-        assert!(pal
-            .small_talk(&ctx, true, &mut settings, "Thomas", None)
-            .is_some());
+        assert!(pal.small_talk(&ctx, true, &mut settings, "Thomas", None).is_some());
     }
 
     #[test]
