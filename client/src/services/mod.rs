@@ -13,6 +13,7 @@ mod health;
 pub mod friends;
 pub mod help;
 pub mod log;
+pub mod media;
 pub mod memories;
 pub mod notify;
 pub mod processes;

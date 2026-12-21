@@ -14,6 +14,7 @@ use banada_core::buddy::{Species, Stage, Temper};
 use banada_ui::buddy::Hat;
 
 use super::{
+    jam::Song,
     jokes::JOKES,
     smalltalk::{For, Topic, When, TOPICS},
     Mood,
@@ -86,6 +87,8 @@ pub struct Scene {
     pub traits: Vec<&'static str>,
     /// The slide that just ended: metres, and whether it's a record.
     pub slid: Option<(u32, bool)>,
+    /// The song to say something about.
+    pub song: Option<Song>,
 }
 
 impl Scene {
@@ -109,6 +112,7 @@ impl Scene {
             here,
             traits: save.met.as_ref().and_then(|m| m.answers).map_or_else(Vec::new, |a| a.traits().to_vec()),
             slid: None,
+            song: None,
         }
     }
 
@@ -147,6 +151,8 @@ impl Scene {
             When::Trait(tag) => self.traits.iter().any(|t| t.eq_ignore_ascii_case(tag)),
             When::About(kind, detail) => about.is_some_and(|a| a.kind == kind && (detail.is_empty() || a.detail == detail)),
             When::Slid(from, below) => self.slid.is_some_and(|(metres, _)| (from..below).contains(&metres)),
+            When::Titled => self.song.as_ref().is_some_and(|s| !s.title.is_empty()),
+            When::SameArtist => self.song.as_ref().is_some_and(|s| s.again),
             When::Record => self.slid.is_some_and(|(_, record)| record),
         }
     }
@@ -168,6 +174,8 @@ impl Scene {
             ("{fish}", number(self.fish)),
             ("{best}", number(self.best)),
             ("{metres}", number(self.slid.map_or(0, |(metres, _)| metres))),
+            ("{title}", self.song.as_ref().map_or_else(String::new, |s| cut(&s.title, 26))),
+            ("{artist}", self.song.as_ref().map_or_else(String::new, |s| cut(&s.artist, 22))),
             ("{pets}", number(m.pets)),
             ("{what}", about.map_or_else(String::new, |a| short(&a.detail))),
             ("{ago}", about.map_or("", |a| ago(days_between(&a.day, &self.today))).to_owned()),
@@ -184,11 +192,15 @@ impl Scene {
 
 /// Names come from people and packs: one that is too long for the tag is cut.
 fn short(name: &str) -> String {
-    const CHARS: usize = 18;
-    if name.chars().count() <= CHARS {
+    cut(name, 18)
+}
+
+/// At most `chars` characters of it.
+fn cut(name: &str, chars: usize) -> String {
+    if name.chars().count() <= chars {
         return name.to_owned();
     }
-    let cut: String = name.chars().take(CHARS - 1).collect();
+    let cut: String = name.chars().take(chars - 1).collect();
     format!("{}…", cut.trim_end())
 }
 
@@ -325,6 +337,11 @@ pub fn after_slide(metres: u32, record: bool, settings: &mut SettingsStore, dice
     words
 }
 
+/// What it says about the song that plays.
+pub fn about_song(song: Song, scene: &Scene, m: &mut Memories, dice: &mut Dice) -> Option<String> {
+    pick(For::Song, &Scene { song: Some(song), ..scene.clone() }, m, None, dice)
+}
+
 /// How long it waits between two remarks.
 fn pause(temper: Temper) -> Duration {
     Duration::from_secs(match temper {
@@ -413,6 +430,16 @@ impl Voice {
         Some(std::mem::take(&mut self.hello))
     }
 
+    /// The visit's hello is still to come.
+    pub fn greets(&self) -> bool {
+        self.hello
+    }
+
+    /// It just said something else of its own accord: the next remark can wait.
+    pub fn spoke(&mut self, now: Instant, temper: Temper) {
+        self.next = self.next.max(Some(now + pause(temper)));
+    }
+
     /// How long until something changes here.
     pub fn wait(&self, now: Instant) -> Option<Duration> {
         let next = self.saying.as_ref().map(|(_, until)| *until).or(self.next)?;
@@ -446,7 +473,46 @@ mod tests {
             here: vec![],
             traits: vec![],
             slid: None,
+            song: None,
         }
+    }
+
+    fn long_song() -> Song {
+        Song { title: "The Very Long Road Home Through All That Snow".into(), artist: "The Extraordinarily Loud Icebergs".into(), again: true }
+    }
+
+    #[test]
+    fn it_knows_the_song() {
+        let mut dice = Dice::new(21);
+        let mut all = |song: &Song, temper| -> BTreeSet<String> {
+            (0..2000).filter_map(|_| about_song(song.clone(), &scene(temper), &mut Memories::default(), &mut dice)).collect()
+        };
+        for &temper in Temper::ALL {
+            // A video, or a player that doesn't say.
+            let unnamed = all(&Song::default(), temper);
+            assert!(unnamed.len() >= 7 && !unnamed.iter().any(|l| l.contains('{') || l.contains("  ")), "{unnamed:#?}");
+            let named = all(&Song { title: "Night Drive".into(), artist: "The Floes".into(), again: false }, temper);
+            assert!(named.contains("Ooh, Night Drive! Good pick."));
+            assert!(!named.iter().any(|l| l.contains("again?")));
+            let again = all(&Song { title: "Day Drive".into(), artist: "The Floes".into(), again: true }, temper);
+            assert!(again.contains("The Floes again? I'm not complaining."));
+        }
+        let long = all(&long_song(), Temper::Brave);
+        assert!(long.contains("Ooh, The Very Long Road Home T…! Good pick."), "{long:#?}");
+    }
+
+    #[test]
+    fn after_a_song_the_next_remark_waits() {
+        let start = Instant::now();
+        let mut voice = Voice::default();
+        voice.visit(start);
+        assert!(voice.greets());
+        assert_eq!(voice.speaks_up(start + HELLO_AFTER, Temper::Brave), Some(true));
+        assert!(!voice.greets());
+        let later = start + Duration::from_secs(3600);
+        voice.spoke(later, Temper::Brave);
+        assert_eq!(voice.speaks_up(later + Duration::from_secs(60), Temper::Brave), None);
+        assert_eq!(voice.speaks_up(later + pause(Temper::Brave), Temper::Brave), Some(false));
     }
 
     fn day(n: u64) -> String {
@@ -491,6 +557,8 @@ mod tests {
                 needs("{best}", has(|w| matches!(w, When::Best(_))));
                 needs("{pets}", has(|w| matches!(w, When::Pets(_))));
                 needs("{metres}", has(|w| matches!(w, When::Slid(..))));
+                needs("{title}", has(|w| matches!(w, When::Titled | When::SameArtist)));
+                needs("{artist}", has(|w| matches!(w, When::Titled | When::SameArtist)));
                 needs("{what}", has(|w| matches!(w, When::About(..))));
                 needs("{ago}", has(|w| matches!(w, When::About(..))));
             }
@@ -500,7 +568,7 @@ mod tests {
     #[test]
     fn every_line_fits_its_tag() {
         let guest = Guest { who: "Alexander".into(), pal: "Dumpling".into(), days: 9 };
-        let s = Scene { days: 1234, fish: 1234, best: 12345, slid: Some((12345, true)), here: vec![guest], ..scene(Temper::Nosy) };
+        let s = Scene { days: 1234, fish: 1234, best: 12345, slid: Some((12345, true)), here: vec![guest], song: Some(long_song()), ..scene(Temper::Nosy) };
         let mut m = Memories { pets: 1234, in_a_row: 123, ..Memories::default() };
         m.packs.insert("Banadaland Deluxe".into(), 60_000);
         let about = Moment { day: "2025-01-01".into(), kind: "pack".into(), detail: "Banadaland Deluxe".into(), told: String::new() };

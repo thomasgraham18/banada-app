@@ -173,6 +173,10 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx, updates: &mut Updates, content: &mut
             ui.add_space(space::M);
             discord_card(ui, cx);
             ui.add_space(space::M);
+            if super::buddy::has_buddy(cx.settings.get()) {
+                buddy_card(ui, cx);
+                ui.add_space(space::M);
+            }
 
             report_card(ui, report, updates, content);
             ui.add_space(space::M);
@@ -348,6 +352,27 @@ fn discord_card(ui: &mut egui::Ui, cx: &mut Cx) {
         let mut show = !cx.settings.get().hide_from_discord;
         if ui.checkbox(&mut show, "Show Banada on my Discord profile").changed() {
             cx.settings.update(|s| s.hide_from_discord = !show);
+        }
+    });
+}
+
+/// The buddy dancing to what plays on this PC.
+fn buddy_card(ui: &mut egui::Ui, cx: &mut Cx) {
+    kit::card(ui, |ui| {
+        let name = cx.settings.get().buddy.name.clone();
+        ui.label(RichText::new("Your buddy").font(text_strong(15.0)).color(kit::TEXT));
+        ui.add_space(space::S);
+        ui.label(
+            RichText::new(format!(
+                "When music or a video plays on this PC, {name} dances along and may say something about the song. What \
+                 you listen to never leaves your PC.",
+            ))
+            .color(kit::TEXT_BODY),
+        );
+        ui.add_space(space::S);
+        let mut dance = !cx.settings.get().skip_buddy_dance;
+        if ui.checkbox(&mut dance, "Buddy dances to my music").changed() {
+            cx.settings.update(|s| s.skip_buddy_dance = !dance);
         }
     });
 }

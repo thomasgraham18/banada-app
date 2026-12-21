@@ -171,7 +171,8 @@ do about it in one or two short sentences, in the words of its temper.
   its own when nothing is happening (it would keep the CPU busy).
 - The one exception is the **buddy** (approved 2026-12-20): a short trick every few seconds, slow
   breathing while asleep, pacing during an install, and its aura (`aura::next_frame`: 14 to 25 pictures a
-  second). Only while the window has the focus, and never with
+  second), and dancing while music plays on the PC (30 pictures a second, with a few notes in its glow). Only
+  while the window has the focus, and never with
   Windows' "Animation effects" off.
 - The **buddy's games** (approved 2026-12-21) move while they are played. Their pages keep to the rest: neon
   lines on the ground colour, coral only for the one main action (on the Igloo 21 table that is STAND during

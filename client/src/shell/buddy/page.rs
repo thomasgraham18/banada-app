@@ -93,13 +93,23 @@ impl BuddyUi {
             let mut pose = Pose { alpha: if asleep { 0.7 } else { 1.0 }, ..Pose::default() };
             let time = ui.input(|i| i.time);
             let moves = self.moves() && ui.input(|i| i.focused);
-            if moves {
+            #[cfg(debug_assertions)]
+            let moves = moves || self.preview_jam;
+            let mut act = Act::default();
+            if moves && self.jams() {
+                act = jam::act(time, d, size);
+                (pose.angle, pose.scale, pose.flip) = (act.angle, act.scale, act.away);
+                ui.ctx().request_repaint_after(Duration::from_secs_f64(act.next));
+            } else if moves {
                 pose.scale.y = 1.0 + 0.015 * (time as f32 * 1.4).sin();
                 ui.ctx().request_repaint_after(Duration::from_millis(100));
             }
             // Inside its frame, and off the words under the line.
             let inside = ui.painter().with_clip_rect(rect.shrink(1.0).with_max_y(ground + 3.0).intersect(ui.clip_rect()));
-            art::paint_stage(&inside, d, standing(d, pos2(x, ground), size), full, pose, aura_time(ui, d, moves));
+            art::paint_stage(&inside, d, standing(d, pos2(x + act.x, ground - act.lift), size), full, pose, aura_time(ui, d, moves));
+            if self.jams() {
+                jam::paint_notes(&inside, d, pos2(x, ground), size, moves.then_some(time));
+            }
             paint_prop(ui.painter(), self.mood, self.visitor.as_ref(), pos2(x, ground), size, 1.0, asleep);
             let (mood, color) = self.mood.on_the_board();
             centred(ui.painter(), pos2(rect.center().x, ground + 22.0), mood, 12.0, color, 0.18);

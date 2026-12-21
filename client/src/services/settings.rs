@@ -235,6 +235,9 @@ pub struct Settings {
     pub hide_from_discord: bool,
     /// They were told once that it does, and where to turn it off.
     pub discord_hint_shown: bool,
+    /// The buddy doesn't listen for music to dance to (stored this way round
+    /// so a missing field means "dance").
+    pub skip_buddy_dance: bool,
     pub buddy: BuddySave,
     /// Who is signed in with Discord (`services::account`; the token isn't
     /// here). What the site last said about them, for when it is off.
@@ -321,6 +324,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         tray_hint_shown: take(&mut fields, "tray_hint_shown"),
         hide_from_discord: take(&mut fields, "hide_from_discord"),
         discord_hint_shown: take(&mut fields, "discord_hint_shown"),
+        skip_buddy_dance: take(&mut fields, "skip_buddy_dance"),
         buddy: fields.remove("buddy").map(lenient_buddy).unwrap_or_default(),
         account: take(&mut fields, "account"),
         buddy_of: take(&mut fields, "buddy_of"),

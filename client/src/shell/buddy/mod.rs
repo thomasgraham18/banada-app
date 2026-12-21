@@ -5,10 +5,12 @@
 //! `super::snow_run`. Before it hatches there are four questions (`quiz`);
 //! what came of them is in `met`. What it says: `lines` when something is
 //! going on, else `talk` (when it speaks and what about) with the words in
-//! `smalltalk` and the running jokes in `jokes`.
+//! `smalltalk` and the running jokes in `jokes`. While music plays it dances:
+//! `jam`.
 
 mod growth;
 mod hatch;
+mod jam;
 mod jokes;
 pub mod lineup;
 mod lines;
@@ -49,6 +51,7 @@ use crate::{
     services::{
         deeds::Deed,
         local_date, local_hour,
+        media::Playing,
         memories::{days_between, Memories},
         notify::Notifications,
         settings::{Met, Settings, SettingsStore},
@@ -275,6 +278,7 @@ pub struct BuddyUi {
     /// Its menu is open: it is awake and listens.
     chatting: bool,
     voice: talk::Voice,
+    jam: jam::Jam,
     /// Friends who are here now and have a name.
     here: Vec<talk::Guest>,
     /// Can the player see the window, and since when can't they.
@@ -312,6 +316,9 @@ pub struct BuddyUi {
     /// `talk` in it: speak up even though the window isn't in front.
     #[cfg(debug_assertions)]
     preview_talk: bool,
+    /// `jam` in it: music is on.
+    #[cfg(debug_assertions)]
+    preview_jam: bool,
 }
 
 impl Default for BuddyUi {
@@ -327,6 +334,7 @@ impl Default for BuddyUi {
             broke: false,
             chatting: false,
             voice: Default::default(),
+            jam: Default::default(),
             here: Vec::new(),
             open: false,
             closed: None,
@@ -347,6 +355,8 @@ impl Default for BuddyUi {
             preview_menu: false,
             #[cfg(debug_assertions)]
             preview_talk: false,
+            #[cfg(debug_assertions)]
+            preview_jam: false,
         }
     }
 }
@@ -580,6 +590,18 @@ impl BuddyUi {
         growth::achieve(&seen, settings, notes);
     }
 
+    /// What plays on this PC. Returns how soon to call this again.
+    pub fn hear(&mut self, playing: Option<Playing>) -> Option<Duration> {
+        #[cfg(debug_assertions)]
+        let playing = playing.or(self.preview_jam.then(|| Playing { title: "Night Drive".into(), artist: "The Floes".into() }));
+        self.jam.hear(Instant::now(), playing.as_ref())
+    }
+
+    /// Does it dance? Trouble, work and a visitor at the door come first.
+    fn jams(&self) -> bool {
+        self.jam.on() && matches!(self.mood, Mood::UpToDate | Mood::Update(_))
+    }
+
     /// From the Pantry: fed today, and how full the jar is.
     pub fn treats(&mut self, happy: bool, jar: u32) {
         (self.happy, self.jar) = (happy, jar);
@@ -596,6 +618,7 @@ impl BuddyUi {
     /// What the sidebar says it is doing.
     fn doing(&self) -> &'static str {
         match (self.mood, self.up) {
+            _ if self.jams() => "Dancing",
             (Mood::UpToDate, _) if self.happy => "Happy",
             (Mood::UpToDate, Some(Up::Late)) => "Up late",
             (Mood::UpToDate, Some(Up::Missing)) => "Awake",
@@ -615,7 +638,7 @@ impl BuddyUi {
     /// Dozing: nothing to do, nothing to say, no treat to be glad about, and
     /// nothing keeps it up.
     fn asleep(&self) -> bool {
-        self.mood == Mood::UpToDate && self.up.is_none() && !self.happy && !self.chatting && !self.voice.speaking()
+        self.mood == Mood::UpToDate && self.up.is_none() && !self.happy && !self.jams() && !self.chatting && !self.voice.speaking()
     }
 
     /// Its small talk on Home right now, if any. `focused`: the player looks
@@ -627,6 +650,10 @@ impl BuddyUi {
         if words.is_none() && may {
             if let Some(hello) = self.voice.speaks_up(now, of(settings.get()).buddy.temper) {
                 self.talk(settings, owner, |scene, m, dice| talk::speak(hello, scene, m, dice));
+                words = self.voice.saying(now, true).map(str::to_owned);
+            } else if let Some(song) = (self.jams() && !self.voice.greets()).then(|| self.jam.remark(now)).flatten() {
+                self.talk(settings, owner, |scene, m, dice| talk::about_song(song, scene, m, dice));
+                self.voice.spoke(now, of(settings.get()).buddy.temper);
                 words = self.voice.saying(now, true).map(str::to_owned);
             }
         }
@@ -674,7 +701,7 @@ impl BuddyUi {
         let small_talk = self.small_talk(ui.ctx(), focused, settings, owner);
         let mut act = Act::default();
         if moves && focused {
-            act = self.act(time, dressed.stage, size);
+            act = self.act(time, &dressed, size);
             if let Some(t) = self.petted.map(|at| at.elapsed().as_secs_f32() / PETTED.as_secs_f32()).filter(|t| *t < 1.0) {
                 let lift = 9.0 * ((t * 3.0).fract() * std::f32::consts::PI).sin();
                 act = Act { lift, next: 1.0 / 30.0, ..Act::default() };
@@ -704,7 +731,12 @@ impl BuddyUi {
         };
         let foot = standing(&dressed, pos2(x, ground - act.lift), size);
         art::paint_stage(ui.painter(), &dressed, foot, 92.0, pose, aura_time(ui, &dressed, moves));
-        paint_prop(ui.painter(), self.mood, self.visitor.as_ref(), pos2(x, ground), size, 1.0, asleep);
+        // A parcel stays on the ground while its owner dances.
+        let prop_x = if self.jams() { home_x } else { x };
+        paint_prop(ui.painter(), self.mood, self.visitor.as_ref(), pos2(prop_x, ground), size, 1.0, asleep);
+        if self.jams() {
+            jam::paint_notes(ui.painter(), &dressed, pos2(home_x, ground), size, (moves && focused).then_some(time));
+        }
 
         // The buddy is a button: its menu.
         let hit = Rect::from_min_max(pos2(x - size * 0.45, ground - size * 0.9), pos2(x + size * 0.45, ground + 4.0));
@@ -765,7 +797,10 @@ impl BuddyUi {
     /// Where it is in its little act right now. Between tricks nothing
     /// moves, so the app isn't kept busy.
     /// `size`: how large it is drawn.
-    fn act(&self, time: f64, stage: Stage, size: f32) -> Act {
+    fn act(&self, time: f64, d: &Dressed, size: f32) -> Act {
+        if self.jams() {
+            return jam::act(time, d, size);
+        }
         const FRAME: f64 = 1.0 / 30.0;
         let mut act = Act::default();
         // `t` runs 0 to 1 over `len` seconds, once every `every` seconds.
@@ -820,7 +855,7 @@ impl BuddyUi {
             _ => match beat(7.0, 0.7) {
                 Ok(t) => {
                     // Older ones know more tricks.
-                    let tricks = match stage {
+                    let tricks = match d.stage {
                         Stage::Hatchling => 1,
                         Stage::Fledgling => 2,
                         Stage::Grown => 4,
@@ -1000,6 +1035,7 @@ impl BuddyUi {
             Mood::Broke => format!("{name} is worried: something broke"),
             Mood::UpToDate => match self.up {
                 Some(Up::Missing) => format!("{name} thinks it's missing something"),
+                _ if self.jams() => format!("{name} is dancing: all up to date"),
                 _ if self.happy => format!("{name} is happy: all up to date"),
                 Some(Up::Late) => format!("{name} is up late with you: all up to date"),
                 None => format!("{name} is asleep: all up to date"),
@@ -1009,7 +1045,7 @@ impl BuddyUi {
 
     /// Debug builds: `BANADA_BUDDY_PREVIEW="update elder fox toque"` shows a
     /// mood, stage, species, hat or aura shape without waiting for it;
-    /// `talk` its hello; `door`, `cracked` or `out` a step of the first
+    /// `talk` its hello; `jam` its dance; `door`, `cracked` or `out` a step of the first
     /// meeting; `q1`, `q2`, `q3`, `q3-day`, `q4`, `q4-hand` or `q4-late` a
     /// question before it (after `missing`: one for a buddy without its
     /// aura); `names` the wheel on its page. `answered` answers the
@@ -1027,6 +1063,10 @@ impl BuddyUi {
             match word {
                 "menu" => self.preview_menu = true,
                 "talk" => self.preview_talk = true,
+                "jam" => {
+                    (self.preview_jam, self.preview_talk) = (true, true);
+                    self.preview = self.preview.or(Some(Mood::UpToDate));
+                }
                 "names" => self.rename = Some(names::wheel(&save.name)),
                 "asleep" => self.preview = Some(Mood::UpToDate),
                 "update" => self.preview = Some(Mood::Update(2)),
@@ -1463,6 +1503,26 @@ mod tests {
         fields.sort_unstable();
         assert_eq!(fields, ["accent", "aura", "best", "days", "extra", "glow", "name", "species", "temper"]);
         assert!(!sent.to_string().contains("777"));
+    }
+
+    #[test]
+    fn trouble_comes_before_dancing() {
+        let mut pal = still();
+        let song = || Some(Playing { title: "Night Drive".into(), artist: "The Floes".into() });
+        assert!(pal.asleep());
+        pal.hear(song());
+        assert!(pal.jams() && !pal.asleep());
+        assert_eq!(pal.doing(), "Dancing");
+        for (mood, dances) in [
+            (Mood::Update(1), true),
+            (Mood::Installing(None), false),
+            (Mood::FriendIn, false),
+            (Mood::ServerAsleep, false),
+            (Mood::Broke, false),
+        ] {
+            pal.mood = mood;
+            assert_eq!(pal.jams(), dances, "{mood:?}");
+        }
     }
 
     #[test]
