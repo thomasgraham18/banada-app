@@ -23,7 +23,7 @@ use crate::games::{
 
 const MINUTE: Duration = Duration::from_secs(60);
 /// A grown visitor's size: a little smaller than the one at home.
-const SIZE: f32 = 80.0;
+pub const SIZE: f32 = 80.0;
 
 /// What host and visitor do together.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -107,20 +107,15 @@ impl Pair {
 }
 
 /// Draw the visitor beside the buddy at home. `ground`: the line they stand
-/// on, at the igloo's left edge; `jams`: there is music.
+/// on, at the scene's left edge; `x`: how far along it the visitor stands;
+/// `jams`: there is music.
 #[allow(clippy::too_many_arguments)]
-pub fn paint(ui: &mut egui::Ui, guest: &Guest, host: &Dressed, mood: Mood, ground: egui::Pos2, moves: bool, jams: bool) {
+pub fn paint(ui: &mut egui::Ui, guest: &Guest, host: &Dressed, mood: Mood, ground: egui::Pos2, x: f32, moves: bool, jams: bool) {
     let dressed = Dressed::from_card(&guest.card);
     let size = SIZE * dressed.relative_size();
-    // To the right of the one at home, clear of what that one holds; on the
-    // other side while it paces its line.
-    let (x, faces_left) = match mood {
-        Mood::Installing(_) => (436.0, false),
-        Mood::Update(_) | Mood::FriendIn | Mood::ServerAsleep | Mood::Broke => (640.0, true),
-        Mood::UpToDate => (598.0, true),
-    };
-    // A narrow window is narrower than the scene: its aura stays in sight.
-    let x = (ground.x + x).min(ui.clip_rect().right() - SIZE * 0.75);
+    // It looks at the one at home (which paces its line while installing).
+    let faces_left = !matches!(mood, Mood::Installing(_) | Mood::FriendIn);
+    let x = ground.x + x;
     let pair = Pair::of(host.buddy.temper, dressed.buddy.temper);
     let time = ui.input(|i| i.time);
     let moves = moves && ui.input(|i| i.focused);

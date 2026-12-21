@@ -7,6 +7,11 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Fixed
+- Home with a friend around: a friend who just came in stands beside your buddy instead of behind it, the speech tag
+  points at your buddy's head, and the friends' row is centred, with each buddy beside its little igloo and its name
+  under it. The count over the row leaves you out.
+
 ### Added
 - **More lights for your igloo** in the Snow Market: a lantern row, aurora lights and icicle lights for the dome
   (one set out at a time, String lights included), and path lamps by the door, which go with any of them. With more
