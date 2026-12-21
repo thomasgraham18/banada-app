@@ -1,5 +1,7 @@
-//! Activity: work in progress (with Cancel) and every notification.
+//! Activity: work in progress (with Cancel), every notification, and the
+//! times the owner helped with this PC.
 
+use banada_core::remote_help::HelpSession;
 use banada_ui::{self as kit, space, text, text_strong, Tone};
 use eframe::egui::{self, RichText};
 
@@ -12,7 +14,7 @@ use crate::{
     },
 };
 
-pub fn show(ui: &mut egui::Ui, cx: &mut Cx) {
+pub fn show(ui: &mut egui::Ui, cx: &mut Cx, past_help: &[HelpSession], owner: &str) {
     egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
         kit::page_scroll(ui, |ui| {
             let any = !cx.notes.is_empty();
@@ -53,8 +55,43 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx) {
                     }
                 });
             }
+
+            if !past_help.is_empty() {
+                ui.add_space(space::L);
+                kit::section_label(ui, &format!("Help from {owner}"));
+                ui.add_space(space::S);
+                kit::card(ui, |ui| {
+                    for (i, session) in past_help.iter().enumerate() {
+                        if i > 0 {
+                            ui.separator();
+                        }
+                        help_row(ui, session);
+                    }
+                });
+            }
         });
     });
+}
+
+/// One past session: who helped, how long, the note, and when.
+fn help_row(ui: &mut egui::Ui, session: &HelpSession) {
+    kit::split_row(
+        ui,
+        |ui| {
+            let title = if session.connected.is_some() {
+                format!("{} helped for {}", session.helper, session.length_words())
+            } else {
+                format!("{} didn't connect", session.helper)
+            };
+            ui.label(RichText::new(title).font(text_strong(14.0)).color(kit::TEXT));
+            if !session.note.is_empty() {
+                ui.label(RichText::new(&session.note).font(text(13.0)).color(kit::TEXT_BODY));
+            }
+        },
+        |ui| {
+            ui.label(RichText::new(mccp_core::time::local_words(session.asked)).font(kit::mono(12.0)).color(kit::MUTED));
+        },
+    );
 }
 
 /// A running task. Returns true if Cancel was pressed.

@@ -1,14 +1,27 @@
 //! The friends' lineup on Home: everyone's buddy outside the igloo, the ones
 //! whose owners have Banada running lit up, with what their PC is busy with
 //! in a line under them. Pointing at one shows how far along
-//! it is; clicking it offers to send the player's buddy over. Also the Snow
-//! Run board, from the same cards.
+//! it is. Also the Snow Run board, from the same cards.
+//!
+//! Who opted in has more: a line under the buddy about the pack they just
+//! installed or updated, and their PC in the card that opens on a click
+//! (`friend_card`). "You" shows exactly what friends get. A friend's card also
+//! sends the player's buddy over.
 
-use banada_core::buddy::{growth, Card, Doing, Feat, Friend, Stage, DAY_POINTS};
+use banada_core::{
+    buddy::{growth, Card, Doing, Feat, Friend, Stage, DAY_POINTS},
+    pc_card::{PackNews, PcCard},
+};
 use banada_ui::{self as kit, buddy::{self as art, Dressed}, space, sprite::Pose, text_strong};
-use eframe::egui::{self, pos2, vec2, Align2, Rect, RichText, Sense};
+use eframe::egui::{self, pos2, vec2, Align, Align2, Layout, Rect, RichText, Sense, Stroke};
 
-use crate::{services::friends::Sent, shell::snow_run::metres};
+use crate::{
+    services::{
+        friends::{self, Sent},
+        settings::Settings,
+    },
+    shell::snow_run::metres,
+};
 
 /// A grown buddy's size, as on the board.
 const SIZE: f32 = 72.0;
@@ -20,6 +33,10 @@ const TALL: f32 = 122.0;
 const WORDS: f32 = 58.0;
 /// Room for one more: what someone's PC is busy with.
 const STATUS: f32 = 22.0;
+/// Room for two more lines: a friend's pack news.
+const NEWS: f32 = 32.0;
+/// The friend's card that opens on a click.
+const CARD_WIDTH: f32 = 420.0;
 /// How many the Snow Run board shows.
 const BOARD: usize = 5;
 
@@ -54,24 +71,64 @@ fn button(mine: &str, hidden: bool, how: Option<Sent>) -> (String, bool, Option<
     }
 }
 
+/// The player as friends get them.
+pub struct You {
+    card: Card,
+    pc: Option<PcCard>,
+    news: Option<PackNews>,
+    /// What is switched on (`pc` is `None` for a moment after starting).
+    shares_pc: bool,
+    shares_news: bool,
+    offline: bool,
+}
+
+/// What goes out about the player, worked out the way it is sent. `None`
+/// while friends get no card at all.
+pub fn you(settings: &Settings, pc: impl FnOnce() -> Option<PcCard>, now: u64) -> Option<You> {
+    let mut post = super::post(settings, None);
+    friends::share(&mut post, settings, pc, now);
+    Some(You {
+        card: post.card?,
+        pc: post.pc,
+        news: post.news,
+        shares_pc: settings.share_pc_card,
+        shares_news: settings.share_pack_activity,
+        offline: post.appear_offline,
+    })
+}
+
 struct Place<'a> {
-    /// The friend's key; `None` for the player.
-    key: Option<&'a str>,
+    /// The friend's key; empty for the player.
+    key: &'a str,
     owner: &'a str,
     card: &'a Card,
     here: bool,
     status: Option<Doing>,
+    pc: Option<&'a PcCard>,
+    /// Only while it is fresh.
+    news: Option<&'a PackNews>,
 }
 
 /// Nothing at all until there is someone besides the player. Returns the key
 /// of the friend the player sends their buddy to.
-pub fn show(ui: &mut egui::Ui, mine: Option<&Card>, others: &[Friend], moves: bool, outing: &Outing) -> Option<String> {
+pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: bool, now: u64, outing: &Outing) -> Option<String> {
     if others.is_empty() {
         return None;
     }
-    let me = mine.map(|card| Place { key: None, owner: "You", card, here: true, status: None });
-    let friends = others.iter().map(|f| Place { key: Some(&f.key), owner: owner(f), card: &f.card, here: f.here, status: f.status });
-    let places: Vec<Place> = me.into_iter().chain(friends).collect();
+    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, pc: y.pc.as_ref(), news: y.news.as_ref() });
+    let theirs = others.iter().map(|f| Place {
+        key: &f.key,
+        owner: owner(f),
+        card: &f.card,
+        here: f.here,
+        status: f.status,
+        pc: f.pc.as_ref(),
+        news: f.news.as_ref().filter(|n| n.fresh(now)),
+    });
+    let places: Vec<Place> = me.into_iter().chain(theirs).collect();
+    // Whose card is open.
+    let id = egui::Id::unique("friend-card");
+    let mut open: Option<String> = ui.data(|d| d.get_temp(id));
     let mut send = None;
     kit::section_label(ui, &format!("{} inside", kit::plural(places.len(), "friend")));
     ui.add_space(space::S);
@@ -80,19 +137,39 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&Card>, others: &[Friend], moves: bo
         if n > 0 {
             ui.add_space(space::M);
         }
-        let words = if row.iter().any(|p| p.status.is_some()) { WORDS + STATUS } else { WORDS };
+        let mut words = if row.iter().any(|p| p.status.is_some()) { WORDS + STATUS } else { WORDS };
+        if row.iter().any(|p| p.news.is_some()) {
+            words += NEWS;
+        }
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), TALL + words), Sense::hover());
         for (i, place) in row.iter().enumerate() {
             let left = rect.left() + i as f32 * PLACE;
-            send = one(ui, Rect::from_min_size(pos2(left, rect.top()), vec2(PLACE, rect.height())), place, moves, outing).or(send);
+            if one(ui, Rect::from_min_size(pos2(left, rect.top()), vec2(PLACE, rect.height())), place, moves) {
+                open = Some(place.key.to_owned());
+            }
         }
         let y = rect.bottom() - 1.5;
         kit::paint::neon_line(ui.painter(), vec![pos2(rect.left(), y), pos2(rect.right(), y)], 3.0, kit::VIOLET);
     }
+    let shown = open.as_deref().and_then(|key| places.iter().find(|p| p.key == key));
+    let keep = shown.is_some_and(|place| {
+        let (keep, sent) = friend_card(ui.ctx(), place, mine.filter(|_| place.key.is_empty()), moves, outing);
+        send = sent.then(|| place.key.to_owned());
+        keep
+    });
+    ui.data_mut(|d| match open.filter(|_| keep) {
+        Some(key) => {
+            d.insert_temp(id, key);
+        }
+        None => {
+            d.remove::<String>(id);
+        }
+    });
     send
 }
 
-fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, outing: &Outing) -> Option<String> {
+/// One buddy outside. True when it was clicked.
+fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool) -> bool {
     let dressed = Dressed::from_card(place.card);
     // The aura of somebody who isn't here keeps still.
     let time = super::aura_time(ui, &dressed, moves && place.here);
@@ -109,28 +186,133 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, outing: &Outin
     if let Some(doing) = place.status {
         painter.text(foot + vec2(0.0, 46.0), Align2::CENTER_CENTER, doing.label(), kit::text(12.0), kit::MUTED);
     }
+    if let Some(news) = place.news {
+        let mut job = egui::text::LayoutJob::simple(news.words(), kit::text(11.0), kit::accent(), PLACE - 8.0);
+        job.wrap.max_rows = 2;
+        job.halign = Align::Center;
+        let top = if place.status.is_some() { 56.0 } else { 38.0 };
+        painter.galley(foot + vec2(0.0, top), painter.layout_job(job), kit::accent());
+    }
 
-    let sense = if place.key.is_some() { Sense::click() } else { Sense::hover() };
-    let response = ui.interact(rect.shrink(4.0), ui.scope_id().with(("friend", rect.left() as i32, rect.top() as i32)), sense);
-    let mut send = None;
-    if let Some(key) = place.key {
-        egui::Popup::from_toggle_button_response(&response).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-            ui.set_max_width(260.0);
-            ui.label(RichText::new(format!("{}'s {}", place.owner, place.card.name)).font(text_strong(15.0)).color(kit::WARM_WHITE));
-            ui.add_space(space::XS);
-            let (label, can, note) = button(outing.name, outing.hidden, (outing.how)(key));
-            if kit::small_button(ui, &label, can) {
-                send = Some(key.to_owned());
+    let response = ui.interact(rect.shrink(4.0), ui.scope_id().with(("friend", rect.left() as i32, rect.top() as i32)), Sense::click());
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let clicked = response.clicked();
+    response.on_hover_ui(|ui| {
+        progress(ui, place, &dressed);
+        ui.label(RichText::new("Click for the whole card").color(kit::accent()));
+    });
+    clicked
+}
+
+/// A friend's card over the page: their buddy, their news and their PC, as
+/// far as they share them, and for a friend the button that sends the player's
+/// buddy over. `you`: it is the player's own. Returns whether it stays open,
+/// and whether that button was pressed.
+fn friend_card(ctx: &egui::Context, place: &Place, you: Option<&You>, moves: bool, outing: &Outing) -> (bool, bool) {
+    let visit = (!place.key.is_empty()).then(|| button(outing.name, outing.hidden, (outing.how)(place.key)));
+    let screen = ctx.content_rect();
+    let width = CARD_WIDTH.min(screen.width() - 80.0);
+    let frame = egui::Frame::new().fill(kit::look().ground).stroke(Stroke::new(1.0, kit::look().line)).inner_margin(24);
+    let modal = egui::Modal::new(egui::Id::unique("friend-card-window")).frame(frame).show(ctx, |ui| {
+        ui.set_width(width);
+        // A short window scrolls; the buttons stay in sight.
+        let below = if visit.is_some() { 200.0 } else { 170.0 };
+        egui::ScrollArea::vertical().max_height((screen.height() - below).max(160.0)).show(ui, |ui| {
+            ui.set_width(width);
+            card_top(ui, place, moves);
+            if let Some(news) = place.news {
+                ui.add_space(space::M);
+                let line = if you.is_some() { news.line("You") } else { news.line(place.owner) };
+                ui.label(RichText::new(line).font(kit::text_medium(15.0)).color(kit::accent()));
             }
-            if let Some(note) = note {
-                ui.label(RichText::new(note).color(kit::MUTED));
+            ui.add_space(space::M);
+            kit::divider(ui);
+            ui.add_space(space::M);
+            kit::section_label(ui, "PC");
+            ui.add_space(space::S);
+            match (place.pc, you) {
+                (Some(pc), _) => pc_facts(ui, pc),
+                (None, Some(you)) if you.shares_pc => muted(ui, "Having a look at your PC. It shows up in a moment."),
+                (None, Some(_)) => muted(ui, "Friends don't see your PC. You can turn that on in Settings > What friends can see."),
+                (None, None) => muted(ui, "Not shared."),
+            }
+            if let Some(you) = you {
+                ui.add_space(space::M);
+                if !you.shares_news {
+                    muted(ui, "Friends don't see what you install or update. You can turn that on in Settings > What friends can see.");
+                } else if you.offline {
+                    muted(ui, "While you appear offline, friends don't see what you installed or updated.");
+                }
+                muted(ui, "This is what friends see of you.");
             }
         });
-        response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_ui(|ui| progress(ui, place, &dressed));
-    } else {
-        response.on_hover_ui(|ui| progress(ui, place, &dressed));
+        ui.add_space(space::M);
+        let (close, send) = ui
+            .horizontal_wrapped(|ui| {
+                let send = visit.as_ref().is_some_and(|(label, can, _)| kit::small_button(ui, label, *can));
+                (kit::small_button(ui, "Close", true), send)
+            })
+            .inner;
+        if let Some(note) = visit.as_ref().and_then(|v| v.2) {
+            muted(ui, note);
+        }
+        (close, send)
+    });
+    let (close, send) = modal.inner;
+    (!(close || modal.should_close()), send)
+}
+
+fn muted(ui: &mut egui::Ui, words: &str) {
+    ui.label(RichText::new(words).color(kit::MUTED));
+}
+
+/// The buddy with its name and whose it is.
+fn card_top(ui: &mut egui::Ui, place: &Place, moves: bool) {
+    let dressed = Dressed::from_card(place.card);
+    let time = super::aura_time(ui, &dressed, moves && place.here);
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(vec2(PLACE, TALL), Sense::hover());
+        let foot = pos2(rect.center().x, rect.bottom() - 4.0);
+        art::paint_stage(ui.painter(), &dressed, super::standing(&dressed, foot, SIZE * dressed.relative_size()), SIZE, Pose::default(), time);
+        ui.add_space(space::S);
+        ui.vertical(|ui| {
+            ui.add_space(space::XL);
+            ui.label(RichText::new(&place.card.name).font(text_strong(20.0)).color(kit::WARM_WHITE));
+            kit::mono_label(ui, place.owner, 11.0, if place.here { kit::MINT } else { kit::MUTED }, 0.14);
+            let b = dressed.buddy;
+            muted(ui, &format!("{} · {}", dressed.stage.name(b.species), b.species.label()));
+        });
+    });
+}
+
+/// The four facts, then the score they make.
+fn pc_facts(ui: &mut egui::Ui, pc: &PcCard) {
+    for (what, value) in pc_rows(pc) {
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui_with_layout(vec2(92.0, 18.0), Layout::left_to_right(Align::Min), |ui| {
+                ui.set_min_width(92.0);
+                muted(ui, what);
+            });
+            ui.add(egui::Label::new(RichText::new(value).color(kit::TEXT)).wrap());
+        });
     }
-    send
+    ui.add_space(space::M);
+    let score = pc.score();
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(vec2(108.0, 50.0), Sense::hover());
+        kit::paint::glow_text(ui.painter(), rect.left_center(), Align2::LEFT_CENTER, &score.to_string(), kit::mono_bold(44.0), kit::accent(), kit::accent());
+        muted(ui, "of 1000");
+        kit::tag(ui, pc.tier(), kit::MINT);
+    });
+    kit::progress_bar(ui, score as f32 / 1000.0, ui.available_width());
+    muted(ui, "Worked out from these parts. The graphics card counts most.");
+}
+
+/// What is known of a PC, in the order shown.
+fn pc_rows(pc: &PcCard) -> Vec<(&'static str, String)> {
+    let known = |text: &str| if text.is_empty() { "Unknown".to_owned() } else { text.to_owned() };
+    let memory = if pc.memory_gb == 0 { "Unknown".to_owned() } else { format!("{} GB", pc.memory_gb) };
+    vec![("Processor", known(&pc.processor)), ("Graphics", known(&pc.graphics)), ("Memory", memory), ("Windows on", pc.storage.label().to_owned())]
 }
 
 /// How far along a buddy is.
@@ -197,7 +379,7 @@ mod tests {
 
     fn friend(owner: &str, best: u32) -> Friend {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of(owner), days: 31, hat: Some("toque".into()), best, extra: 45, feats: vec!["unpacked".into()], grown: None };
-        Friend { key: owner.into(), owner: owner.into(), card, here: false, status: None }
+        Friend { key: owner.into(), owner: owner.into(), card, here: false, status: None, pc: None, news: None }
     }
 
     #[test]
@@ -219,6 +401,28 @@ mod tests {
             assert!(!button("Biscuit", false, Some(how)).1, "{how:?}");
         }
         assert!(button("Biscuit", false, Some(Sent::Failed)).1);
+    }
+
+    #[test]
+    fn you_are_shown_as_friends_get_you() {
+        let mut settings = Settings { install_id: "0".repeat(32), ..Settings::default() };
+        settings.buddy.name = "Pixel".into();
+        settings.pack_news = Some(PackNews { pack: "SMP".into(), version: "2".into(), verb: banada_core::pc_card::Verb::Updated, t: 100 });
+        let pc = || Some(PcCard::default());
+        let off = you(&settings, pc, 200).expect("a buddy");
+        assert_eq!((off.pc, off.news, off.shares_pc, off.shares_news), (None, None, false, false));
+        (settings.share_pc_card, settings.share_pack_activity) = (true, true);
+        let on = you(&settings, pc, 200).expect("a buddy");
+        assert_eq!((on.pc, on.news), (pc(), settings.pack_news.clone()));
+        settings.skip_usage_id = true;
+        assert!(you(&settings, pc, 200).is_none());
+    }
+
+    #[test]
+    fn a_pc_in_plain_words() {
+        let rows = pc_rows(&PcCard { processor: "Ryzen".into(), memory_gb: 16, ..PcCard::default() });
+        let words: Vec<&str> = rows.iter().map(|r| r.1.as_str()).collect();
+        assert_eq!(words, ["Ryzen", "Unknown", "16 GB", "Unknown"]);
     }
 
     #[test]

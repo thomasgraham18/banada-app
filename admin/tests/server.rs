@@ -517,6 +517,76 @@ fn help_requests_come_only_from_approved_apps() {
 }
 
 #[test]
+fn help_history_is_each_friends_own() {
+    use banada_admin::{
+        access::Access,
+        accounts::{self, Profile},
+        help_history,
+    };
+    use banada_core::remote_help::{new_password, new_session, parse_history, HelpPost};
+    let dir = Dir::new("history");
+    publish_site(&dir, "http://localhost");
+    let usage = banada_admin::usage::dir_for_site(&dir.site());
+    let (desk, laptop, other, stranger) = ("a".repeat(32), "b".repeat(32), "c".repeat(32), "d".repeat(32));
+    let mut access = Access { on: false, ..Access::default() };
+    for id in [&desk, &laptop, &other] {
+        access.set_approved(id, true).unwrap();
+    }
+    access.save(&usage).unwrap();
+    // One friend with two PCs, signed in on both.
+    let sam = Profile { id: "1000001".into(), username: "sam".into(), ..Profile::default() };
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let token = accounts::sign_in(&usage, &desk, &sam, Some(true), now).unwrap();
+    accounts::sign_in(&usage, &laptop, &sam, Some(true), now).unwrap();
+    let mut opts = ServerOptions::with_inbox(dir.site());
+    opts.addr = "127.0.0.1:0".parse().unwrap();
+    let server = start_server(opts, quiet()).unwrap();
+    let addr = server.local_addr();
+    let post = |path: &str, id: &str, token: Option<&str>, body: &str| {
+        let auth = token.map_or_else(String::new, |t| format!("Authorization: Bearer {t}\r\n"));
+        let head = format!("POST {path} HTTP/1.1\r\nHost: x\r\nX-Banada-Id: {id}\r\n{auth}Content-Length: {}\r\n\r\n", body.len());
+        raw(addr, format!("{head}{body}").as_bytes())
+    };
+    let password = new_password().unwrap();
+    let mut sessions = Vec::new();
+    for id in [&desk, &laptop, &other] {
+        let session = new_session();
+        let ask = HelpPost::Ask { session: session.clone(), remote_id: "123456789".into(), password: password.clone(), pc: None };
+        for body in [ask, HelpPost::End { session: session.clone() }] {
+            assert_eq!(post("/help", id, None, &serde_json::to_string(&body).unwrap()).status, 200);
+        }
+        sessions.push(session);
+    }
+    let history = |id: &str, token: Option<&str>| {
+        let reply = post("/help/history", id, token, "{}");
+        let text = String::from_utf8_lossy(&reply.body).into_owned();
+        assert!(!text.contains(&password) && !text.contains("123456789") && !text.contains("1000001"), "{text}");
+        let mut ids: Vec<String> = parse_history(&reply.body).unwrap_or_default().into_iter().map(|s| s.id).collect();
+        ids.sort();
+        (reply.status, ids)
+    };
+    let want = |of: &[usize]| {
+        let mut ids: Vec<String> = of.iter().map(|&n| sessions[n].clone()).collect();
+        ids.sort();
+        ids
+    };
+    assert_eq!(history(&desk, Some(&token)), (200, want(&[0, 1])), "both of their PCs, nobody else's");
+    assert_eq!(history(&other, None), (200, want(&[2])));
+    assert_eq!(history(&desk, None), (200, want(&[0])), "without signing in: this PC's only");
+    assert_eq!(history(&stranger, None).0, 403);
+    assert_eq!(history(&other, Some(&token)).0, 401, "a session is one PC's");
+    assert_eq!(history(&desk, Some("made-up")).0, 401);
+    // The owner's note arrives; nothing about it is served as a file.
+    help_history::set_note(&usage, &other, &sessions[2], "Updated the driver").unwrap();
+    let reply = post("/help/history", &other, None, "{}");
+    assert_eq!(parse_history(&reply.body).unwrap()[0].note, "Updated the driver");
+    for path in ["/help/history", "/help-history.json", "/usage/help-history.json"] {
+        assert_eq!(request(addr, "GET", path, &format!("X-Banada-Id: {desk}\r\n")).status, 404, "{path}");
+    }
+    assert!(!fs::read_to_string(usage.join("help-history.json")).unwrap().contains(&password));
+}
+
+#[test]
 fn the_buddy_lineup_is_for_approved_apps() {
     use banada_admin::{access::Access, usage};
     use banada_core::{
