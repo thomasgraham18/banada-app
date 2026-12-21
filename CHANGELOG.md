@@ -26,6 +26,8 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ### Fixed
 - Banada Admin: Inbox, Usage and Health each keep their own scroll position, and Usage has no empty gap.
+- Banada Admin: helping a friend uses your RustDesk login. RustDesk's free public servers now only let
+  you connect while you are logged in (RustDesk, Settings, Account); your friends don't need to be.
 - `install-server.ps1` no longer says the server didn't start when access control is on.
 
 ## [0.12.1] - 2026-12-20

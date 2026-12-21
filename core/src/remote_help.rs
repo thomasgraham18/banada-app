@@ -50,11 +50,14 @@ pub fn network_options() -> [(&'static str, &'static str); 4] {
     [("custom-rendezvous-server", host), ("relay-server", ""), ("api-server", ""), ("key", key)]
 }
 
-/// What the owner's RustDesk connects to. The server is named explicitly, so
-/// it works whichever server the owner's own RustDesk is set to.
+/// What the owner's RustDesk connects to. The public servers only let in an
+/// owner who is logged in (free, in RustDesk's Settings > Account), and
+/// RustDesk doesn't send the login when a server is named, not even
+/// `@public`: so the id alone, which goes to the server that RustDesk is set
+/// to. The owner's own server is always named.
 pub fn connect_target(remote_id: &str) -> String {
     match RELAY {
-        None => format!("{remote_id}@public"),
+        None => remote_id.to_owned(),
         Some(r) => format!("{remote_id}@{}?key={}", r.host, r.key),
     }
 }
@@ -207,7 +210,7 @@ mod tests {
 
     #[test]
     fn connects_through_the_public_servers_for_now() {
-        assert_eq!(connect_target("123456789"), "123456789@public");
+        assert_eq!(connect_target("123456789"), "123456789");
         assert!(network_options().iter().all(|(_, v)| v.is_empty()));
     }
 }
