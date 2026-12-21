@@ -21,12 +21,21 @@ pub enum Door {
     Open,
 }
 
-pub fn door(s: &Settings) -> Door {
+/// `begun`: they are opening the ice right now, so nothing gets in the way.
+pub fn door(s: &Settings, begun: bool) -> Door {
     match (&s.account, s.buddy.name.is_empty()) {
         (Some(_), true) => Door::Hatch,
-        (None, true) if !s.door_later && !s.sign_in_needed => Door::SignIn,
+        // Nobody can sign in yet: straight to the buddy.
+        (None, true) if !s.sign_in_ready => Door::Hatch,
+        (None, true) if !s.door_later && !s.sign_in_needed => if begun { Door::Hatch } else { Door::SignIn },
         _ => Door::Open,
     }
+}
+
+/// Is there anything about signing in to show? Not before the site is set up
+/// for it, except to somebody who is signed in.
+pub fn offered(s: &Settings) -> bool {
+    s.sign_in_ready || s.account.is_some()
 }
 
 /// The button, or how far it is, and what went wrong.
@@ -161,21 +170,48 @@ pub fn settings_card(ui: &mut egui::Ui, account: &mut Account, settings: &mut Se
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::account::somebody;
+    use crate::{services::account::somebody, shell::buddy};
+    use banada_core::buddy::{pick_key, Buddy};
 
     #[test]
     fn who_stands_at_which_door() {
-        let mut s = Settings::default();
-        assert_eq!(door(&s), Door::SignIn);
+        let mut s = Settings { sign_in_ready: true, ..Settings::default() };
+        assert!(offered(&s));
+        assert_eq!(door(&s, false), Door::SignIn);
+        assert_eq!(door(&s, true), Door::Hatch, "the ice is being opened already");
         s.door_later = true;
-        assert_eq!(door(&s), Door::Open, "packs work without signing in");
+        assert_eq!(door(&s, false), Door::Open, "packs work without signing in");
         s.account = Some(somebody("sam"));
-        assert_eq!(door(&s), Door::Hatch);
+        assert_eq!(door(&s, false), Door::Hatch);
         s.buddy.name = "Biscuit".into();
-        assert_eq!(door(&s), Door::Open);
+        assert_eq!(door(&s, false), Door::Open);
         // From before there were accounts.
         s.account = None;
         s.door_later = false;
-        assert_eq!(door(&s), Door::Open);
+        assert_eq!(door(&s, false), Door::Open);
+    }
+
+    #[test]
+    fn until_the_site_is_set_up_it_is_all_as_before() {
+        let mut s = Settings { install_id: "0123456789abcdef0123456789abcdef".into(), ..Settings::default() };
+        assert!(!offered(&s));
+        assert_eq!(door(&s, false), Door::Hatch, "straight to the buddy");
+        // Whatever is left from a site that was set up once.
+        (s.door_later, s.sign_in_needed) = (true, true);
+        assert_eq!(door(&s, false), Door::Hatch);
+        s.buddy.name = "Biscuit".into();
+        assert_eq!(door(&s, false), Door::Open);
+        assert!(buddy::has_buddy(&s));
+        assert_eq!(buddy::key(&s), pick_key(&s.install_id));
+        let post = buddy::post(&s);
+        assert_eq!((post.card.unwrap().buddy, post.keep), (Buddy::of(&s.install_id), None));
+        // Then the owner sets it up.
+        s.sign_in_ready = true;
+        assert!(offered(&s) && !buddy::has_buddy(&s), "they had signed out");
+        s.sign_in_needed = false;
+        assert!(offered(&s) && buddy::has_buddy(&s));
+        // Somebody signed in can always sign out.
+        (s.account, s.sign_in_ready) = (Some(somebody("sam")), false);
+        assert!(offered(&s) && buddy::has_buddy(&s));
     }
 }

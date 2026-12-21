@@ -193,6 +193,9 @@ pub struct Settings {
     pub account: Option<Me>,
     /// The account (`Me::key`) `buddy` belongs to. Empty: nobody's yet.
     pub buddy_of: String,
+    /// The site said friends can sign in (the last thing heard). Until then
+    /// Banada shows nothing of it, and buddies go by the install id.
+    pub sign_in_ready: bool,
     /// They signed out, or the site wants a sign-in: no buddy without.
     pub sign_in_needed: bool,
     /// "Not now" at the door: don't stand in the way again.
@@ -272,6 +275,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         buddy: fields.remove("buddy").map(lenient_buddy).unwrap_or_default(),
         account: take(&mut fields, "account"),
         buddy_of: take(&mut fields, "buddy_of"),
+        sign_in_ready: take(&mut fields, "sign_in_ready"),
         sign_in_needed: take(&mut fields, "sign_in_needed"),
         door_later: take(&mut fields, "door_later"),
         other: fields,

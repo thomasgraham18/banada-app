@@ -120,9 +120,9 @@ pub fn server_asleep(site_off: bool, features: &[Box<dyn Feature>]) -> bool {
 }
 
 /// Has the player a buddy to show? Not before they met it, and not once
-/// they signed out (or the site wants them to sign in).
+/// they signed out (or the site wants them to sign in, if it can).
 pub fn has_buddy(settings: &Settings) -> bool {
-    !settings.buddy.name.is_empty() && (settings.account.is_some() || !settings.sign_in_needed)
+    !settings.buddy.name.is_empty() && (settings.account.is_some() || !(settings.sign_in_needed && settings.sign_in_ready))
 }
 
 /// What the player's hand-picked buddy is filed under in the pack list.
@@ -240,7 +240,12 @@ impl Default for BuddyUi {
 impl BuddyUi {
     /// The ice is open, but the buddy has no name yet.
     pub fn just_met(&self, settings: &SettingsStore) -> bool {
-        door(settings.get()) == Door::Hatch && self.hatch.out()
+        self.door(settings.get()) == Door::Hatch && self.hatch.out()
+    }
+
+    /// What the player finds now: signing in, the ice, or Banada.
+    pub fn door(&self, settings: &Settings) -> Door {
+        door(settings, self.hatch.begun())
     }
 
     /// The first meeting, instead of every page. Done once it has a name.
@@ -907,7 +912,7 @@ mod tests {
         assert_eq!(post(settings.get()).keep.unwrap().name, "Biscuit");
         settings.update(|s| s.skip_usage_id = true);
         assert_eq!(post(settings.get()), CardPost::default(), "usage off: nothing goes out");
-        settings.update(|s| (s.account, s.sign_in_needed, s.skip_usage_id) = (None, true, false));
+        settings.update(|s| (s.account, s.sign_in_needed, s.sign_in_ready, s.skip_usage_id) = (None, true, true, false));
         assert!(!has_buddy(settings.get()));
         assert_eq!(card(settings.get()), None);
     }

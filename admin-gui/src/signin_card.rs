@@ -72,7 +72,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(6.0);
         ui.checkbox(&mut s.form.required, "Friends have to sign in (off: PCs you approved before still count)");
         if s.form.required && !s.form.is_set_up() {
-            ui.label(RichText::new("Without the client secret nobody can sign in, so this would shut everyone out.").color(AMBER));
+            ui.label(RichText::new("This counts once the client secret is saved: until then nobody can sign in.").color(AMBER));
         }
         ui.add_space(8.0);
         let busy = s.pending.is_some();
@@ -86,7 +86,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             (_, true) => (None, "Asking Discord…"),
             (Some(Ok(words)), _) => (Some(GREEN), words.as_str()),
             (Some(Err(why)), _) => (Some(RED), why.as_str()),
-            (None, _) if !s.saved.is_set_up() => (None, "Off until the client secret is saved."),
+            (None, _) if !s.saved.is_set_up() => (None, "Off until the client secret is saved. Friends see nothing of it until then."),
             (None, _) => return,
         };
         ui.horizontal(|ui| {

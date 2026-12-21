@@ -13,7 +13,8 @@
 //!   limits;
 //! * `/buddies`, `/help` and `/upload/...` are what friends share: they want
 //!   a session from `POST /auth/discord` ("Sign in with Discord", `accounts`),
-//!   or, for now, an approved install id. `POST /auth/signout` ends one;
+//!   or, for now, an approved install id. `POST /auth/signout` ends one, and
+//!   `GET /auth/discord` says whether signing in is set up;
 //! * with access control on (`access`, the owner's approved install ids),
 //!   the pack list, manifests, their signatures and pack files go only to
 //!   approved apps; everyone else gets `403`. The app-update feed and
@@ -902,7 +903,7 @@ fn friend(shared: &Shared, request: &tiny_http::Request) -> std::result::Result<
     let client = client_info(request);
     let id = client.as_ref().map(|c| c.id.as_str());
     let token = bearer(request);
-    let required = accounts::SignInSettings::load(dir.parent().unwrap_or(dir)).required;
+    let required = accounts::SignInSettings::load(dir.parent().unwrap_or(dir)).must_sign_in();
     let ask = || accounts::authorize(dir, id, token.as_deref(), &access.get(), required, now_secs());
     let mut answer = ask();
     if let Err(Refusal::Waiting(account)) = &answer {
@@ -1142,6 +1143,14 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
             return (405, bytes);
         }
     };
+    // Is there a way to sign in at all? The apps show nothing of it before.
+    if let (Some(dir), "/auth/discord") = (&shared.inbox, request.url()) {
+        let ready = accounts::SignInSettings::load(dir.parent().unwrap_or(dir)).is_set_up();
+        let text = serde_json::json!({ "signin": ready }).to_string();
+        let headers = [("Content-Type", "application/json; charset=utf-8".to_owned()), ("Cache-Control", "no-store".to_owned())];
+        let bytes = send(request, 200, head, &headers, Body::Text(&text), shared);
+        return (200, bytes);
+    }
     let target = route(request.url());
     if target.as_ref().is_some_and(Target::needs_approval) && !allowed(shared, client_info(&request).as_ref()) {
         let text = "this PC isn't approved to get packs; ask the owner to approve it\n";

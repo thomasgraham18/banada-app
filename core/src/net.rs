@@ -270,6 +270,23 @@ impl Server {
         Ok((status, bytes))
     }
 
+    /// Can friends sign in with Discord yet? A site from before that can't
+    /// say, which is a no. An error: nobody knows right now.
+    pub fn sign_in_ready(&self) -> Result<bool> {
+        let url = format!("{}/auth/discord", self.base_url);
+        let net = |message: String| Error::Network { url: url.clone(), message };
+        let response = self.client.get(&url).timeout(Duration::from_secs(20)).send().map_err(|e| net(with_causes(&e)))?;
+        match response.status().as_u16() {
+            200 => {
+                let mut bytes = Vec::new();
+                response.take(1024).read_to_end(&mut bytes).map_err(|e| net(e.to_string()))?;
+                crate::account::parse_ready(&bytes).ok_or_else(|| net("the answer makes no sense".into()))
+            }
+            404 => Ok(false),
+            status => Err(net(format!("the site answered {status}"))),
+        }
+    }
+
     pub fn fetch_catalog(&self) -> Result<Catalog> {
         Catalog::parse(&self.get_signed("the pack list", &format!("{}/catalog.json", self.base_url))?)
     }
@@ -472,6 +489,20 @@ mod tests {
         let catalog = Server::new(&format!("{url}/")).unwrap().fetch_catalog().unwrap();
         assert!(catalog.entries.iter().any(|g| g.id == "example-game"));
         assert_eq!(handle.join().unwrap(), ["GET /catalog.json HTTP/1.1"]);
+    }
+
+    #[test]
+    fn whether_friends_can_sign_in() {
+        let ask = |status, body: &str| {
+            let (url, _h) = serve(vec![(status, body.as_bytes().to_vec())]);
+            Server::new(&url).unwrap().sign_in_ready().ok()
+        };
+        assert_eq!(ask("200 OK", r#"{"signin":true}"#), Some(true));
+        assert_eq!(ask("200 OK", r#"{"signin":false}"#), Some(false));
+        assert_eq!(ask("404 Not Found", "not found"), Some(false), "a site from before");
+        // Not our site's answer: nobody knows.
+        assert_eq!(ask("200 OK", "<html>hotel wifi</html>"), None);
+        assert_eq!(ask("502 Bad Gateway", "off"), None);
     }
 
     #[test]

@@ -63,7 +63,7 @@ pub fn show(
             if !has_buddy {
                 sign_in::home_card(ui, account);
                 ui.add_space(space::XXL);
-            } else if cx.settings.get().account.is_none() {
+            } else if sign_in::offered(cx.settings.get()) && cx.settings.get().account.is_none() {
                 sign_in::nudge(ui, account, &cx.settings.get().buddy.name);
                 ui.add_space(space::XXL);
             }

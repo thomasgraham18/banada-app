@@ -1123,9 +1123,20 @@ fn signing_in_with_discord() {
     };
     let buddies = |id: &str, name: &str, token: Option<&str>| site(id, token).post_answer("/buddies", &post(id, name)).unwrap();
 
-    // Not set up yet: said so, and nothing else changes.
-    assert_eq!(sign_in(&desk, "sam", "v").0, 501);
+    // Not set up yet: said so, and nothing else changes, not even when
+    // signing in is said to be needed.
+    for required in [false, true] {
+        SignInSettings { client_secret: "  ".into(), required }.save(&workspace).unwrap();
+        assert!(!site(&jos, None).sign_in_ready().unwrap());
+        assert_eq!(sign_in(&desk, "sam", "v").0, 501);
+        assert_eq!(buddies(&desk, "Pixel", None).0, 200);
+        assert_eq!(buddies(&jos, "Bolt", None).0, 403);
+    }
     SignInSettings { client_secret: "hush-hush".into(), required: false }.save(&workspace).unwrap();
+    // Now it is, for everyone, let in or not. The secret stays here.
+    let answer = request(addr, "GET", "/auth/discord", &format!("X-Banada-Id: {jos}\r\n"));
+    assert_eq!((answer.status, answer.body.as_slice()), (200, &br#"{"signin":true}"#[..]));
+    assert!(site(&jos, None).sign_in_ready().unwrap());
     assert_eq!(sign_in(&desk, "wrong", "v").0, 400);
     assert_eq!(sign_in(&desk, "sam", "not-the-verifier").0, 400);
 
@@ -1183,7 +1194,7 @@ fn signing_in_with_discord() {
         assert!(!log.lock().unwrap().contains(secret) && !kept.contains(secret));
     }
     assert_eq!(Accounts::read(&folder).unwrap().accounts.len(), 2);
-    for path in ["/discord-signin.json", "/accounts.json", "/usage/accounts.json", "/../usage/accounts.json", "/auth/discord"] {
+    for path in ["/discord-signin.json", "/accounts.json", "/usage/accounts.json", "/../usage/accounts.json", "/auth/signout"] {
         assert_eq!(request(addr, "GET", path, &format!("X-Banada-Id: {jos}\r\n")).status, 404, "{path}");
     }
     let big = "x".repeat(3000);
