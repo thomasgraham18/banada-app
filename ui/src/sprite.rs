@@ -104,13 +104,16 @@ pub fn paint(painter: &Painter, key: &str, view: [f32; 4], pad: f32, rect: Rect,
     }
     let ppp = painter.ctx().pixels_per_point();
     let size = [(outer.width() * ppp).round().max(1.0) as u32, (outer.height() * ppp).round().max(1.0) as u32];
-    let Some(texture) = texture(painter.ctx(), key, size, || {
+    // The theme's ground is part of the picture (see below), so it's part of
+    // the key: the theme can change while the app runs.
+    let ground = hex(crate::look().ground);
+    let Some(texture) = texture(painter.ctx(), &format!("{key}{ground}"), size, || {
         let unit = view[2] / rect.width();
         let p = pad * unit;
         let region = [view[0] - p, view[1] - p, view[2] + 2.0 * p, view[3] + 2.0 * p];
         // Drawings are filled with the boards' ground, so what is behind them
         // doesn't show through: the running app's ground, here.
-        let body = body(&Frame { unit, region }).replace("#070b1f", &hex(crate::look().ground));
+        let body = body(&Frame { unit, region }).replace("#070b1f", &ground);
         render(region, &body, size)
     }) else {
         return;

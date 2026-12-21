@@ -46,7 +46,7 @@ pub fn mono_bold(size: f32) -> FontId {
 
 /// Banada's fonts and dark style, plus the editor's taller controls.
 pub fn setup(ctx: &egui::Context) {
-    kit::set_look(&kit::BLACK);
+    kit::set_theme(kit::Theme::Dark);
     kit::setup(ctx);
     ctx.all_styles_mut(|style| {
         style.spacing.interact_size.y = 36.0;

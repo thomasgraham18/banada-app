@@ -405,7 +405,7 @@ impl BuddyUi {
             // The line it paces, in place of the ground.
             let line = Rect::from_min_max(pos2(at(446.0, 0.0).x, ground - 1.5), pos2(at(640.0, 0.0).x, ground + 1.5));
             let painter = ui.painter();
-            painter.rect_filled(line, 0, kit::TRACK);
+            painter.rect_filled(line, 0, kit::look().track);
             let lit = line.width() * progress.unwrap_or(0.0).clamp(0.0, 1.0);
             if lit > 0.0 {
                 kit::paint::neon_line(painter, vec![line.left_center(), line.left_center() + vec2(lit, 0.0)], 3.0, kit::CYAN);
@@ -531,7 +531,7 @@ impl BuddyUi {
         let dressed = of(settings.get());
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 61.0), Sense::click());
         let painter = ui.painter();
-        painter.hline(rect.x_range(), rect.top() + 0.5, Stroke::new(1.0, kit::LINE));
+        painter.hline(rect.x_range(), rect.top() + 0.5, Stroke::new(1.0, kit::look().line));
         // 44 whatever its age, or a hatchling would be a dot.
         let asleep = self.mood == Mood::UpToDate;
         let pose = Pose { alpha: if asleep { 0.6 } else { 1.0 }, ..Pose::default() };
@@ -540,7 +540,7 @@ impl BuddyUi {
         paint_prop(painter, self.mood, self.visitor.as_ref(), foot - vec2(0.0, 6.0), 44.0, 0.45, asleep);
         let save = &settings.get().buddy;
         let x = rect.left() + 60.0;
-        let color = if response.hovered() || open { kit::CYAN } else { kit::WARM_WHITE };
+        let color = if response.hovered() || open { kit::accent() } else { kit::WARM_WHITE };
         painter.text(pos2(x, rect.top() + 32.0), Align2::LEFT_CENTER, &save.name, text_strong(14.0), color);
         let gained = self.gained.filter(|(_, at)| at.elapsed() < GAIN_SHOWS);
         let (line, color) = match gained {
@@ -575,7 +575,7 @@ impl BuddyUi {
                 );
                 ui.add_space(space::S);
 
-                kit::mono_label(ui, "Rename", 11.0, kit::CYAN, 0.2);
+                kit::mono_label(ui, "Rename", 11.0, kit::accent(), 0.2);
                 let typed = self.rename.get_or_insert_with(|| save.name.clone());
                 let field = ui.add(egui::TextEdit::singleline(typed).desired_width(f32::INFINITY).char_limit(NAME_CHARS));
                 if field.changed() {
@@ -585,7 +585,7 @@ impl BuddyUi {
                 }
                 ui.add_space(space::S);
 
-                kit::mono_label(ui, "Hats", 11.0, kit::CYAN, 0.2);
+                kit::mono_label(ui, "Hats", 11.0, kit::accent(), 0.2);
                 for hat in Hat::ALL {
                     if hat_row(ui, hat, save.hats.contains(&hat), dressed.hat == Some(hat), dressed.stage) {
                         let on = save.wearing != Some(hat);
@@ -779,11 +779,11 @@ fn speech_tag(ui: &mut egui::Ui, area: Rect, tip: Pos2, words: &str, link: Optio
             .on_hover_cursor(CursorIcon::PointingHand)
             .on_hover_text("Yes please");
         if response.hovered() {
-            line = kit::CYAN;
+            line = kit::accent();
         }
         clicked = response.clicked();
     }
-    painter.rect_filled(rect, 0, kit::GROUND);
+    painter.rect_filled(rect, 0, kit::look().ground);
     kit::paint::neon_rect(&painter, rect, 1.0, line, 0.5);
     let top = pos2(tip.x, rect.bottom());
     painter.add(egui::Shape::line(vec![top - vec2(8.0, 0.0), tip, top + vec2(8.0, 0.0)], Stroke::new(1.0, line)));
@@ -793,7 +793,7 @@ fn speech_tag(ui: &mut egui::Ui, area: Rect, tip: Pos2, words: &str, link: Optio
     if let Some(link) = link {
         let row = Rect::from_min_size(at + vec2(0.0, words_h + 4.0), vec2(inner, 20.0));
         let mut row_ui = ui.new_child(egui::UiBuilder::new().max_rect(row));
-        clicked |= kit::link(&mut row_ui, link, kit::CYAN, true);
+        clicked |= kit::link(&mut row_ui, link, kit::accent(), true);
     }
     clicked
 }
@@ -805,10 +805,10 @@ fn hat_row(ui: &mut egui::Ui, hat: Hat, earned: bool, worn: bool, stage: Stage) 
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), sense);
     let painter = ui.painter();
     if wearable && response.hovered() {
-        painter.rect_filled(rect, 0, kit::CYAN.gamma_multiply(0.05));
+        painter.rect_filled(rect, 0, kit::accent().gamma_multiply(0.05));
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
-    painter.hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, kit::LINE_SOFT));
+    painter.hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, kit::look().line_soft));
     let icon = Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(28.0));
     art::paint_hat(painter, icon, hat, earned);
     let (name, note): (Color32, String) = match (earned, wearable, worn) {

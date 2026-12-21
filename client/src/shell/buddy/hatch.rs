@@ -63,11 +63,11 @@ impl Hatch {
             egui::Panel::left("buddy-steps")
                 .exact_size(STEPS_WIDTH)
                 .resizable(false)
-                .frame(egui::Frame::new().fill(kit::BG).inner_margin(egui::Margin { left: 40, right: 40, top: 24, bottom: 0 }))
+                .frame(egui::Frame::new().fill(kit::look().ground).inner_margin(egui::Margin { left: 40, right: 40, top: 24, bottom: 0 }))
                 .show(ui, |ui| self.steps(ui, &dressed));
         }
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(kit::BG))
+            .frame(egui::Frame::new().fill(kit::look().ground))
             .show(ui, |ui| {
                 let room = ui.available_height();
                 kit::page_scroll(ui, |ui| ui.vertical_centered(|ui| self.stage(ui, settings, &dressed, room, moves)).inner)
@@ -105,7 +105,7 @@ impl Hatch {
             ui.spacing_mut().item_spacing.y = 6.0;
             kit::mono_label(&mut ui, &format!("{:02} · {title}", i + 1), 12.0, if now { kit::MINT } else { kit::MUTED }, 0.12);
             ui.label(RichText::new(body).font(text(14.0)).color(kit::TEXT));
-            ui.painter().hline(row.x_range(), row.bottom() - 0.5, Stroke::new(1.0, kit::LINE));
+            ui.painter().hline(row.x_range(), row.bottom() - 0.5, Stroke::new(1.0, kit::look().line));
         }
     }
 
@@ -211,7 +211,7 @@ impl Hatch {
                         .desired_width(f32::INFINITY);
                     ui.add(edit)
                 });
-                kit::paint::neon_rect(ui.painter(), frame.response.rect, 1.0, kit::CYAN.gamma_multiply(0.5), 0.6);
+                kit::paint::neon_rect(ui.painter(), frame.response.rect, 1.0, kit::accent().gamma_multiply(0.5), 0.6);
                 if first_look {
                     frame.inner.request_focus();
                 }

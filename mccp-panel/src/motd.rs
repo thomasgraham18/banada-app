@@ -151,7 +151,7 @@ fn swatches(ui: &mut egui::Ui, color: &mut Option<char>) -> bool {
         painter.rect_filled(rect.shrink(2.0), 0, mc_color(code));
         if code.is_none() {
             // "No colour": a slash through the gray square.
-            painter.line_segment([rect.left_bottom() + egui::vec2(2.0, -2.0), rect.right_top() + egui::vec2(-2.0, 2.0)], Stroke::new(1.5, kit::GROUND));
+            painter.line_segment([rect.left_bottom() + egui::vec2(2.0, -2.0), rect.right_top() + egui::vec2(-2.0, 2.0)], Stroke::new(1.5, kit::look().ground));
         }
         let chosen = *color == code;
         if chosen {

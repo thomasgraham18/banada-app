@@ -89,7 +89,7 @@ pub fn show(
             let ((), see_all) = kit::split_row(
                 ui,
                 |ui| kit::section_label(ui, "Recent activity"),
-                |ui| !cx.notes.is_empty() && kit::link(ui, "See all", kit::ACCENT, true),
+                |ui| !cx.notes.is_empty() && kit::link(ui, "See all", kit::accent(), true),
             );
             if see_all {
                 nav = Some(Nav::Go(Page::Activity));
@@ -143,7 +143,7 @@ fn owner_message(ui: &mut egui::Ui, message: &str, owner: Option<&str>) {
     };
     kit::card(ui, |ui| {
         ui.set_width(ui.available_width());
-        kit::mono_label(ui, &label, 12.0, kit::CYAN, 0.15);
+        kit::mono_label(ui, &label, 12.0, kit::accent(), 0.15);
         ui.add_space(space::XS);
         ui.label(RichText::new(message).font(text(15.0)).color(kit::TEXT));
     });
@@ -203,7 +203,7 @@ fn guide_section(ui: &mut egui::Ui, feature: &str, steps: &[GuideStep]) -> bool 
                 ui.add_space(space::M);
             }
             ui.horizontal(|ui| {
-                let (mark, color) = if step.done { ("DONE".to_owned(), kit::MINT) } else { (format!("{:02}", n + 1), kit::CYAN) };
+                let (mark, color) = if step.done { ("DONE".to_owned(), kit::MINT) } else { (format!("{:02}", n + 1), kit::accent()) };
                 ui.add_sized([48.0, 18.0], egui::Label::new(RichText::new(mark).font(kit::mono(12.0)).color(color)));
                 ui.vertical(|ui| {
                     let title_color = if step.done { kit::MUTED } else { kit::TEXT };
@@ -245,7 +245,7 @@ fn feature_cards(ui: &mut egui::Ui, features: &[Box<dyn Feature>]) -> Option<Nav
                                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(24.0), egui::Sense::hover());
                                 if hover > 0.0 {
                                     let at = rect.translate(egui::vec2(-6.0 * (1.0 - hover), 10.0));
-                                    paint::icon(ui.painter(), at, Icon::ChevronRight, kit::ACCENT.gamma_multiply(hover));
+                                    paint::icon(ui.painter(), at, Icon::ChevronRight, kit::accent().gamma_multiply(hover));
                                 }
                                 false
                             }
@@ -294,7 +294,7 @@ fn updates_section(ui: &mut egui::Ui, features: &[Box<dyn Feature>], content: &C
             });
         },
         |ui| {
-            let check = kit::link(ui, "Check now", kit::ACCENT, !content.checking());
+            let check = kit::link(ui, "Check now", kit::accent(), !content.checking());
             ui.label(RichText::new(content.line()).color(kit::MUTED));
             check
         },

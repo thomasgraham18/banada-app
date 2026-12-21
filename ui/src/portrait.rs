@@ -7,7 +7,7 @@ use std::{collections::HashMap, sync::mpsc::Receiver, thread};
 use banada_core::account::fetch_avatar;
 use eframe::egui::{self, vec2, Align2, ColorImage, Sense, Stroke, TextureHandle, TextureOptions};
 
-use crate::{text_strong, CYAN, WARM_WHITE};
+use crate::{accent, text_strong, WARM_WHITE};
 
 enum Picture {
     Coming(Receiver<ColorImage>),
@@ -56,7 +56,7 @@ impl Portraits {
             return;
         }
         let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
-        ui.painter().circle_stroke(rect.center(), size / 2.0 - 1.0, Stroke::new(1.5, CYAN));
+        ui.painter().circle_stroke(rect.center(), size / 2.0 - 1.0, Stroke::new(1.5, accent()));
         let letter: String = name.chars().take(1).flat_map(char::to_uppercase).collect();
         ui.painter().text(rect.center(), Align2::CENTER_CENTER, letter, text_strong(size * 0.42), WARM_WHITE);
     }

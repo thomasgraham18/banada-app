@@ -11,7 +11,7 @@ mod settings_page;
 mod sign_in;
 mod snow_run;
 
-use banada_ui::{self as kit, space, NAV_BG, NAV_WIDTH, TITLE_BAR_HEIGHT};
+use banada_ui::{self as kit, space, NAV_WIDTH, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
 use std::sync::Arc;
 
@@ -111,12 +111,13 @@ pub struct App {
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, show: ShowRequest) -> Self {
-        kit::setup(&cc.egui_ctx);
         let ctx = cc.egui_ctx.clone();
         let mut tasks = Tasks::new(Arc::new(move || ctx.request_repaint()));
         let mut notes = Notifications::default();
         let data_dir = crate::services::dirs::data_dir().ok();
         let (mut settings, damaged) = SettingsStore::open(data_dir);
+        kit::set_theme(settings.get().theme);
+        kit::setup(&cc.egui_ctx);
         if damaged {
             notes.push(
                 Level::Info,
@@ -415,7 +416,7 @@ impl App {
             .resizable(false)
             .frame(
                 egui::Frame::new()
-                    .fill(NAV_BG)
+                    .fill(kit::look().ground)
                     .inner_margin(Margin { left: 30, right: 30, top: 6, bottom: space::L as i8 }),
             )
             .show(ui, |ui| {
@@ -466,7 +467,7 @@ impl App {
         ui.painter().vline(
             edge.right(),
             edge.y_range(),
-            egui::Stroke::new(1.0, kit::CYAN.gamma_multiply(0.2)),
+            egui::Stroke::new(1.0, kit::accent().gamma_multiply(0.2)),
         );
         buddy_nav.or(nav)
     }
@@ -529,13 +530,13 @@ impl eframe::App for App {
         // The window has no Windows frame: this is its title bar.
         egui::Panel::top("shell-title-bar")
             .exact_size(TITLE_BAR_HEIGHT)
-            .frame(egui::Frame::new().fill(NAV_BG))
+            .frame(egui::Frame::new().fill(kit::look().ground))
             .show(ui, |ui| kit::window::title_bar(ui, |_| ()));
 
         // The very first time, a parcel waits at the door: only that.
         let door = sign_in::door(self.settings.get());
         if door != sign_in::Door::Open {
-            ui.painter().rect_filled(ui.available_rect_before_wrap(), 0, kit::BG);
+            ui.painter().rect_filled(ui.available_rect_before_wrap(), 0, kit::look().ground);
             if door == sign_in::Door::Hatch {
                 self.buddy.hatch(ui, &mut self.settings);
             } else {
@@ -598,7 +599,7 @@ impl eframe::App for App {
         }
 
         // The ground behind every page (pages draw on a transparent frame).
-        ui.painter().rect_filled(ui.available_rect_before_wrap(), 0, kit::BG);
+        ui.painter().rect_filled(ui.available_rect_before_wrap(), 0, kit::look().ground);
 
         let page = self.page;
         let App {
@@ -837,8 +838,8 @@ impl App {
         egui::Panel::top("shell-update")
             .frame(
                 egui::Frame::new()
-                    .fill(kit::ACCENT.gamma_multiply(0.05))
-                    .stroke(egui::Stroke::new(1.0, kit::ACCENT.gamma_multiply(0.5)))
+                    .fill(kit::accent().gamma_multiply(0.05))
+                    .stroke(egui::Stroke::new(1.0, kit::accent().gamma_multiply(0.5)))
                     .inner_margin(Margin::symmetric(space::L as i8, space::S as i8)),
             )
             .show(ui, |ui| {
@@ -859,7 +860,7 @@ impl App {
                     |ui| {
                         ui.horizontal_wrapped(|ui| {
                             ui.label(RichText::new(format!("Banada {version} is available.")).color(kit::TEXT));
-                            kit::link(ui, "What's new", kit::ACCENT, true)
+                            kit::link(ui, "What's new", kit::accent(), true)
                         })
                         .inner
                     },

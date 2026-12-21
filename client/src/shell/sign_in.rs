@@ -60,7 +60,7 @@ pub fn button(ui: &mut egui::Ui, account: &mut Account) {
 
 /// The very first page: a parcel waits, for who signs in.
 pub fn door_page(ui: &mut egui::Ui, account: &mut Account, settings: &mut SettingsStore) {
-    egui::CentralPanel::default().frame(egui::Frame::new().fill(kit::BG)).show(ui, |ui| {
+    egui::CentralPanel::default().frame(egui::Frame::new().fill(kit::look().ground)).show(ui, |ui| {
         let room = ui.available_height();
         kit::page_scroll(ui, |ui| {
             ui.vertical_centered(|ui| {

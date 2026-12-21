@@ -8,6 +8,21 @@ MINOR for features or breaking changes and PATCH for fixes).
 ## [Unreleased]
 
 ### Added
+- **Sign in with Discord.** Your buddy, your friends' buddies, Request help and Send files go with your
+  Discord account now, so your buddy is the same on every PC. The button is in Settings, on Home, and
+  at the door the first time Banada opens. Discord tells Banada only your name and picture. Packs
+  and updates work without signing in, exactly as before.
+- Everyone in the owner's Discord server is let in by itself; the owner approves anyone else.
+- Banada Admin: **People** on the Usage page shows who signed in, whether they are in your Discord server and
+  their PCs, with Approve, Block (all their PCs at once), Sign out and which PC's buddy they have, plus
+  who hasn't signed in yet. The Health page has the Discord client secret and "Friends have to sign in".
+- **A dark theme** for Banada and Banada Panel: violet on black, like Banada Admin. Turn it on under
+  Theme in Banada's Settings, or with "Theme" in Banada Panel's title bar. It changes at once, and
+  the look you know stays the default.
+
+## [0.16.0] - 2026-12-21
+
+### Added
 - **Your buddy's own page.** Click your buddy in the sidebar: how it feels now, its traits, name and hats,
   what you did together (days, packs, hours played, slides, fish), how far it is from growing up with a
   sneak peek of what it becomes, and its six moods.

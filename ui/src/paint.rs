@@ -75,7 +75,7 @@ pub fn gradient_rect(
 /// The old brand gradient, now cyan to violet at `t`, with `alpha` (0 to 1).
 /// Line Igloo uses no gradient fills; this is for the rare thin accent.
 pub fn brand(t: f32, alpha: f32) -> Color32 {
-    ACCENT.lerp_to_gamma(ACCENT_2, t).gamma_multiply(alpha)
+    accent().lerp_to_gamma(ACCENT_2, t).gamma_multiply(alpha)
 }
 
 /// A soft round glow that fades out to nothing at `radius`.
