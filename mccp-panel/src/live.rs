@@ -223,7 +223,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -
 fn sparkline(ui: &mut egui::Ui, history: &VecDeque<(f32, u64)>, max_mb: u32) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 48.0), Sense::hover());
     let painter = ui.painter();
-    painter.hline(rect.x_range(), rect.bottom(), egui::Stroke::new(1.0, kit::LINE_SOFT));
+    painter.hline(rect.x_range(), rect.bottom(), egui::Stroke::new(1.0, look().line_soft));
     let n = history.len().max(2);
     let x = |i: usize| rect.left() + rect.width() * i as f32 / (HISTORY.max(n) - 1) as f32;
     let mem_max = if max_mb > 0 { max_mb as f32 * 1024.0 * 1024.0 } else { history.iter().map(|h| h.1).max().unwrap_or(1) as f32 };

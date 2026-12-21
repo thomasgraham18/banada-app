@@ -9,7 +9,28 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ### Added
 - **Discord profile:** while Discord is open, a player's profile shows that they're in Banada, or which
-  Minecraft pack they're playing and for how long. Settings has a switch to turn it off.
+  Minecraft pack they're playing and for how long, with their buddy in the corner. Settings has a switch to turn it off.
+- **Buddies.** The first time Banada opens, a block of ice waits at the door. Three taps, and your buddy
+  steps out: one of eight animals with its own two colours and temper, and about one in twenty with an
+  aurora. Which one you get follows from your PC's Banada ID; there are no swaps. You name it.
+  - It lives beside the igloo on Home and in the sidebar, and shows how things are: asleep when all is up to
+    date, a parcel when updates wait (say yes and it brings them in), pacing while something installs, a
+    lantern when the server is off, worried when something broke.
+  - It grows up with the days you open Banada: Hatchling, Fledgling (20 days), Grown (90), Elder (250).
+    It never goes backwards, and there is nothing to feed.
+  - Click it to rename it, wear the hats it earned (a toque, a scarf, goggles, a lantern) or play.
+  - **Snow Run**, a small game: hop the ice spikes, slide under the icicles, catch the fish.
+  - Banada's icon by the clock is your buddy's head, with an amber dot when it has a parcel.
+  - Nothing moves if Windows' "Animation effects" are off.
+- Banada Admin: **Pick a buddy** on a friend's card in Usage gives them another one.
+- Banada Admin: **Block** on the Usage page, for a PC or an internet address you don't recognise.
+  The site refuses it everything from its next request, even with access control off. Nothing is
+  blocked automatically; the page lists who is blocked, with Unblock.
+
+### Changed
+- Home's smallest window is a little taller (660), so the sidebar's entries and buttons never overlap.
+- **Banada Admin is black with violet lines** instead of navy with cyan ones, so its window can't be
+  mistaken for Banada's. Banada and Banada Panel look the same as before.
 
 ### Fixed
 - **Check my PC** lists every drive built into the PC, not only the ones Banada and Prism use.

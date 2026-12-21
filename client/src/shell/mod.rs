@@ -3,10 +3,12 @@
 //! through the `Feature` trait and never looks at their ids' meaning.
 
 mod activity;
+mod buddy;
 mod help_bar;
 mod check_page;
 mod home;
 mod settings_page;
+mod snow_run;
 
 use banada_ui::{self as kit, space, NAV_BG, NAV_WIDTH, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
@@ -34,6 +36,8 @@ pub enum Page {
     Activity,
     CheckPc,
     Settings,
+    /// The buddy's mini-game (from its menu; not in the navigation).
+    SnowRun,
 }
 
 /// Something a page asks the shell to do (collected while drawing).
@@ -47,6 +51,8 @@ pub enum Nav {
     CheckContent,
     /// Home's Play button: the feature's index and the pack's id.
     Play(usize, String),
+    /// "Yes, carry them inside": start the only update, or show them all.
+    BringUpdates,
 }
 
 pub struct App {
@@ -67,6 +73,10 @@ pub struct App {
     pc_check: check_page::PcCheck,
     /// What the player's Discord profile shows.
     discord: Discord,
+    buddy: buddy::BuddyUi,
+    snow_run: snow_run::SnowRun,
+    /// What the tray icon shows now: who, holding a parcel or not, and its words.
+    tray_shows: Option<(kit::buddy::Dressed, bool, String)>,
     /// The player tried to close the window while work was running.
     close_blocked: bool,
     /// "Close anyway" was pressed: tasks were asked to stop, and the window
@@ -125,6 +135,9 @@ impl App {
             help: Default::default(),
             pc_check: Default::default(),
             discord: Default::default(),
+            buddy: Default::default(),
+            snow_run: Default::default(),
+            tray_shows: None,
             close_blocked: false,
             close_when_idle: false,
             tray: Tray::new(&cc.egui_ctx),
@@ -135,7 +148,20 @@ impl App {
             screenshot: crate::services::screenshot::Screenshot::from_env(),
         };
         #[cfg(debug_assertions)]
-        app.help.preview_from_env();
+        {
+            app.help.preview_from_env();
+            app.buddy.preview_from_env(&mut app.settings);
+            app.snow_run.preview_from_env();
+            // `small`: at the smallest size the window can have.
+            if std::env::var("BANADA_BUDDY_PREVIEW").is_ok_and(|v| v.contains("small")) {
+                cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(960.0, 660.0)));
+            }
+        }
+        if buddy::BuddyUi::waiting_at_the_door(&app.settings) {
+            // Did the owner pick this one? Known before the ice is open.
+            let ctx = cc.egui_ctx.clone();
+            app.content.check_now(move || ctx.request_repaint());
+        }
         if app.settings.get().start_page == StartPage::LastUsed {
             let last = app.settings.get().last_page.clone();
             app.page = app.page_from_id(&last).unwrap_or(Page::Home);
@@ -154,6 +180,7 @@ impl App {
             Page::Activity => "activity",
             Page::CheckPc => "check-pc",
             Page::Settings => "settings",
+            Page::SnowRun => "snow-run",
             Page::Feature(i) => self.features[i].id(),
         }
     }
@@ -164,6 +191,7 @@ impl App {
             "activity" => Some(Page::Activity),
             "check-pc" => Some(Page::CheckPc),
             "settings" => Some(Page::Settings),
+            "snow-run" => Some(Page::SnowRun),
             _ => self.features.iter().position(|f| f.id() == id).map(Page::Feature),
         }
     }
@@ -178,6 +206,12 @@ impl App {
         }
         if self.page == Page::CheckPc {
             self.pc_check.left();
+        }
+        if self.page == Page::SnowRun {
+            self.snow_run.left();
+        }
+        if page == Page::CheckPc {
+            self.buddy.seen();
         }
         self.page = page;
         let id = self.page_id(page).to_owned();
@@ -225,8 +259,10 @@ impl App {
                 Ended::Failed(m) => (Level::Error, m),
                 Ended::Cancelled(m) => (Level::Info, m),
             };
+            self.buddy.task_ended(level == Level::Error);
             self.notes.push(level, task.name, body);
         }
+        self.poll_buddy();
         let repaint = {
             let ctx = ctx.clone();
             move || ctx.request_repaint()
@@ -265,9 +301,52 @@ impl App {
     }
 
     /// The buddy in the corner of the Discord picture: the web address of its
-    /// picture, and its words ("Biscuit the penguin"). None until buddies are in.
+    /// picture, and its words ("Biscuit, Penguin"). `None` before they've met.
     fn buddy_for_discord(&self) -> Option<(String, String)> {
-        None
+        let settings = self.settings.get();
+        if settings.buddy.name.is_empty() {
+            return None;
+        }
+        let b = buddy::of(settings).buddy;
+        Some((
+            format!("{}{}", discord::BUDDY_PICTURES, buddy_picture(&b)),
+            format!("{}, {}", settings.buddy.name, b.species.label()),
+        ))
+    }
+
+    /// The buddy's mood, days and hats, and its head in the tray.
+    fn poll_buddy(&mut self) {
+        // Not swapped in front of the player: a pick that comes late waits
+        // until the first meeting is over.
+        if !self.buddy.just_met(&self.settings) {
+            if let Some(pick) = self.content.buddy_pick(&self.settings.get().install_id) {
+                self.settings.update(|s| s.buddy.pick = pick);
+            }
+        }
+        let facts = buddy::Facts {
+            updates: self.features.iter().map(|f| f.updates().len()).sum(),
+            working: self.tasks.running().next().map(|t| t.fraction),
+            server_asleep: buddy::server_asleep(self.content.offline(), &self.features),
+        };
+        self.buddy.poll(&facts, &self.features, &mut self.settings, &mut self.notes, !self.hidden);
+        let Some(tray) = &self.tray else { return };
+        if buddy::BuddyUi::waiting_at_the_door(&self.settings) {
+            return;
+        }
+        let dressed = buddy::of(self.settings.get());
+        let holding = matches!(self.buddy.mood, buddy::Mood::Update(_));
+        let words = self.buddy.tray_line(&self.settings.get().buddy.name);
+        let shown = self.tray_shows.as_ref();
+        if shown.is_none_or(|(d, h, _)| (*d, *h) != (dressed, holding)) {
+            const SIZE: u32 = 32;
+            if let Some(rgba) = kit::buddy::tray_icon(&dressed, holding, SIZE) {
+                tray.set_picture(rgba, SIZE);
+            }
+        }
+        if shown.is_none_or(|(.., w)| *w != words) {
+            tray.set_words(&words);
+        }
+        self.tray_shows = Some((dressed, holding, words));
     }
 
     fn nav_panel(&mut self, ui: &mut egui::Ui) -> Option<Nav> {
@@ -278,6 +357,8 @@ impl App {
         let footer = self.content.short_lines();
         let owner = self.owner();
         let help = &mut self.help;
+        let (buddy, settings) = (&mut self.buddy, &mut self.settings);
+        let mut buddy_nav = None;
         let panel = egui::Panel::left("shell-nav")
             .exact_size(NAV_WIDTH)
             .resizable(false)
@@ -316,6 +397,11 @@ impl App {
                     }
                     kit::mono_label(ui, concat!("Banada ", env!("CARGO_PKG_VERSION")), 11.0, kit::MUTED, 0.06);
                     ui.add_space(space::M);
+                    // The buddy is on top of these, if there is room.
+                    if ui.available_height() > 170.0 {
+                        buddy_nav = buddy.footer(ui, settings);
+                        ui.add_space(space::M);
+                    }
                     help.nav_button(ui, &owner);
                 });
             });
@@ -326,7 +412,7 @@ impl App {
             edge.y_range(),
             egui::Stroke::new(1.0, kit::CYAN.gamma_multiply(0.2)),
         );
-        nav
+        buddy_nav.or(nav)
     }
 }
 
@@ -390,6 +476,14 @@ impl eframe::App for App {
             .frame(egui::Frame::new().fill(NAV_BG))
             .show(ui, |ui| kit::window::title_bar(ui, |_| ()));
 
+        // The very first time, a parcel waits at the door: only that.
+        if buddy::BuddyUi::waiting_at_the_door(&self.settings) {
+            ui.painter().rect_filled(ui.available_rect_before_wrap(), 0, kit::BG);
+            self.buddy.hatch(ui, &mut self.settings);
+            kit::window::resize_edges(ui);
+            return;
+        }
+
         let mut nav = self.nav_panel(ui);
 
         if self.close_blocked {
@@ -452,8 +546,11 @@ impl eframe::App for App {
             content,
             report,
             pc_check,
+            buddy,
+            snow_run,
             ..
         } = self;
+        let server_asleep = buddy::server_asleep(content.offline(), features);
         let mut cx = Cx {
             tasks,
             notes,
@@ -466,10 +563,29 @@ impl eframe::App for App {
                     .frame(egui::Frame::new())
                     .show(ui, |ui| features[i].ui(ui, &mut cx));
             }
-            Page::Home => nav = home::show(ui, features, &cx, content).or(nav),
+            Page::Home => nav = home::show(ui, features, &mut cx, content, buddy).or(nav),
             Page::Activity => activity::show(ui, &mut cx),
             Page::CheckPc => check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)),
             Page::Settings => settings_page::show(ui, &mut cx, updates, content, report),
+            Page::SnowRun => snow_run.show(ui, cx.settings, server_asleep),
+        }
+
+        // "Carry them inside": the only one starts, several are shown.
+        if let Some(Nav::BringUpdates) = nav {
+            let waiting: Vec<_> = self
+                .features
+                .iter()
+                .enumerate()
+                .flat_map(|(i, f)| f.updates().into_iter().map(move |u| (i, u.entry_id)))
+                .collect();
+            nav = match <[_; 1]>::try_from(waiting) {
+                Ok([(i, id)]) => Some(Nav::StartUpdate(i, id)),
+                Err(_) => {
+                    self.buddy.show_updates = true;
+                    ctx.request_repaint();
+                    None
+                }
+            };
         }
 
         match nav {
@@ -511,6 +627,7 @@ impl eframe::App for App {
                 }
             }
             Some(Nav::Play(i, entry_id)) => {
+                self.buddy.play_pressed();
                 let App {
                     features,
                     tasks,
@@ -532,12 +649,17 @@ impl eframe::App for App {
                 let repaint = ctx.clone();
                 self.content.check_now(move || repaint.request_repaint());
             }
-            None => {}
+            Some(Nav::BringUpdates) | None => {}
         }
 
         // Last, so the window's edges sit on top of everything.
         kit::window::resize_edges(ui);
     }
+}
+
+/// A buddy's picture in `assets/buddies/`.
+fn buddy_picture(b: &banada_core::buddy::Buddy) -> String {
+    format!("{}-{}-{}.png", b.species.word(), b.glow.word(), b.accent.word())
 }
 
 /// What the Discord profile says: the game being played, else that Banada is
@@ -743,6 +865,20 @@ mod tests {
                     busy: None,
                 })
                 .collect()
+        }
+    }
+
+    #[test]
+    fn every_buddy_has_a_picture_for_discord() {
+        use banada_core::buddy::{Buddy, Glow, Species};
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/buddies");
+        for &species in Species::ALL {
+            for &glow in Glow::ALL {
+                for &accent in Glow::ALL {
+                    let name = buddy_picture(&Buddy { species, glow, accent, ..Buddy::of("x") });
+                    assert!(dir.join(&name).is_file(), "{name}: run write_buddy_pictures in ui/src/buddy.rs");
+                }
+            }
         }
     }
 

@@ -6,14 +6,20 @@
 use banada_ui as kit;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Rect, Shape, Stroke};
 
-pub use kit::{human_size, link, plural, primary_button, ACCENT, BG, LINE, MUTED, TEXT};
+pub use kit::{human_size, link, plural, primary_button, MUTED, TEXT};
+
+/// Admin's own look: violet lines on black. Screens here use these constants,
+/// never `kit::CYAN` or `kit::BG`, which are the Banada app's colours.
+pub const ACCENT: Color32 = kit::BLACK.accent;
+pub const BG: Color32 = kit::BLACK.ground;
+pub const LINE: Color32 = kit::BLACK.line;
 
 /// Body text in rows and descriptions.
 pub const DESC: Color32 = kit::TEXT_BODY;
 /// Lines between table rows.
-pub const ROW_LINE: Color32 = kit::LINE_SOFT;
-pub const SEL_BG: Color32 = kit::SELECTED_BG;
-pub const HOVER_BG: Color32 = kit::SURFACE_HOVER;
+pub const ROW_LINE: Color32 = kit::BLACK.line_soft;
+pub const SEL_BG: Color32 = kit::BLACK.selected;
+pub const HOVER_BG: Color32 = kit::BLACK.hover;
 pub const GREEN: Color32 = kit::OK;
 pub const AMBER: Color32 = kit::WARN;
 pub const RED: Color32 = kit::ERROR;
@@ -40,6 +46,7 @@ pub fn mono_bold(size: f32) -> FontId {
 
 /// Banada's fonts and dark style, plus the editor's taller controls.
 pub fn setup(ctx: &egui::Context) {
+    kit::set_look(&kit::BLACK);
     kit::setup(ctx);
     ctx.all_styles_mut(|style| {
         style.spacing.interact_size.y = 36.0;
@@ -89,4 +96,35 @@ pub fn paint_text(
     color: Color32,
 ) {
     painter.text(pos, align, text.to_string(), font, color);
+}
+
+#[cfg(test)]
+mod tests {
+    /// Admin is black and violet; the Banada app's own ground, lines and
+    /// cyan would look out of place on it. `kit::NAME` for one of those in a
+    /// screen here should be this file's `BG`, `LINE`, `ACCENT`, ...
+    #[test]
+    fn screens_use_the_admin_look() {
+        const APP_ONLY: [&str; 13] = [
+            "GROUND", "BG", "NAV_BG", "FIELD_BG", "SURFACE", "SURFACE_HOVER", "SELECTED_BG", "LINE", "LINE_SOFT",
+            "TRACK", "CYAN", "ACCENT", "ACCENT_HOVER",
+        ];
+        let mut folders = vec![std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/src"))];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                    continue;
+                }
+                let source = std::fs::read_to_string(&path).unwrap();
+                for (n, line) in source.lines().enumerate().filter(|(_, l)| !l.trim_start().starts_with("//")) {
+                    for after in line.split("kit::").skip(1) {
+                        let name = after.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').next().unwrap_or("");
+                        assert!(!APP_ONLY.contains(&name), "{}:{}: kit::{name}", path.display(), n + 1);
+                    }
+                }
+            }
+        }
+    }
 }

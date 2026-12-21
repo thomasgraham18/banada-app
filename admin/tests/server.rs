@@ -404,6 +404,74 @@ fn with_access_control_on_only_approved_apps_get_packs() {
 }
 
 #[test]
+fn a_blocked_pc_or_address_gets_nothing_even_with_access_control_off() {
+    use banada_admin::{
+        access::Access,
+        block::{Blocked, Who},
+        usage,
+    };
+    let dir = Dir::new("block");
+    publish_site(&dir, "http://localhost");
+    write(&dir.site().join("app/latest.json"), b"{}");
+    let folder = usage::dir_for_site(&dir.site());
+    let mut opts = ServerOptions::with_inbox(dir.site());
+    opts.addr = "127.0.0.1:0".parse().unwrap();
+    let log = Arc::new(usage::UsageLog::new(&folder));
+    let server = start_server(opts, log.wrap(quiet())).unwrap();
+    let addr = server.local_addr();
+    let a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let from = |id: &str, ip: &str| format!("X-Banada-Id: {}\r\nCF-Connecting-IP: {ip}\r\n", id.repeat(32));
+    let get = |path: &str, who: &str| request(addr, "GET", path, who).status;
+    let report = |who: &str| {
+        let body = r#"{"text":"hello"}"#;
+        raw(addr, format!("POST /report HTTP/1.1\r\nHost: x\r\n{who}Content-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).status
+    };
+    let everything = ["/catalog.json", "/manifests/alpha.json", "/games.json", "/app/latest.json"];
+    for path in everything {
+        assert_eq!(get(path, &from("a", "203.0.113.7")), 200, "{path}");
+    }
+
+    // An install id: refused from any address, even when it is approved.
+    let mut access = Access::default();
+    access.set_approved(a, true).unwrap();
+    access.save(&folder).unwrap();
+    let mut blocked = Blocked::default();
+    blocked.set(&Who::Id(a.into()), true).unwrap();
+    blocked.save(&folder).unwrap();
+    for path in everything {
+        assert_eq!(get(path, &from("a", "198.51.100.2")), 403, "{path}");
+        assert_eq!(get(path, &from("b", "203.0.113.7")), 200, "{path}");
+    }
+    assert_eq!(request(addr, "HEAD", "/catalog.json", &from("a", "198.51.100.2")).status, 403);
+    assert_eq!(report(&from("a", "198.51.100.2")), 403);
+    assert_eq!(report(&from("b", "198.51.100.2")), 200);
+    // The owner still sees it trying.
+    let tried = || usage::summarize(&folder).into_iter().find(|f| f.id.as_deref() == Some(a)).unwrap().refused;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while tried().is_none() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(tried().is_some());
+
+    // An address: everyone behind it, with or without an id.
+    // (The pauses give each save its own modified time on a coarse clock.)
+    std::thread::sleep(Duration::from_millis(30));
+    let mut blocked = Blocked::default();
+    blocked.set(&Who::Ip("203.0.113.7".into()), true).unwrap();
+    blocked.save(&folder).unwrap();
+    assert_eq!(get("/catalog.json", &from("b", "203.0.113.7")), 403);
+    assert_eq!(get("/catalog.json", "CF-Connecting-IP: 203.0.113.7\r\n"), 403);
+    assert_eq!(get("/catalog.json", &from("a", "198.51.100.2")), 200);
+    // This PC itself (no Cloudflare header) is not an address to block.
+    assert_eq!(get("/catalog.json", ""), 200);
+
+    // Unblocked: back in at once.
+    std::thread::sleep(Duration::from_millis(30));
+    Blocked::default().save(&folder).unwrap();
+    assert_eq!(get("/catalog.json", &from("b", "203.0.113.7")), 200);
+}
+
+#[test]
 fn help_requests_come_only_from_approved_apps() {
     use banada_admin::{access::Access, help};
     use banada_core::remote_help::{new_password, new_session, HelpPost};

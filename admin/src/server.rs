@@ -12,6 +12,8 @@
 //!   the pack list, manifests, their signatures and pack files go only to
 //!   approved apps; everyone else gets `403`. The app-update feed and
 //!   installers stay open, so a new friend can still install Banada;
+//! * a PC or address the owner blocked by hand (`block`) gets `403` for
+//!   everything, whether access control is on or off;
 //! * only these URL shapes, everything else is `404` with a tiny body:
 //!   `/catalog.json`, `/games.json`, `/manifests/<id>.json`, `/blobs/<xx>/<sha256>`, the
 //!   content signatures `/catalog.json.sig` and `/manifests/<id>.json.sig`, and the
@@ -48,7 +50,7 @@ use banada_core::manifest::{is_safe_id, RelPath};
 use tiny_http::Method;
 
 use crate::{
-    access,
+    access, block,
     error::{AdminError, Result},
     scan::is_link,
 };
@@ -76,7 +78,8 @@ pub struct ServerOptions {
     pub threads: usize,
     /// Where `POST /event` and `POST /report` are stored (the usage folder,
     /// `usage::dir_for_site`). `None`: posts are refused like any other.
-    /// The owner's `approved.json` (see `access`) is read from here too.
+    /// The owner's `approved.json` (see `access`) and `blocked.json` (see
+    /// `block`) are read from here too.
     pub inbox: Option<PathBuf>,
 }
 
@@ -135,8 +138,9 @@ pub struct RequestLog {
 /// Where a request came from. Behind the Cloudflare Tunnel every connection
 /// is from 127.0.0.1, so the visitor's address comes from the
 /// `CF-Connecting-IP` header Cloudflare adds (and `CF-IPCountry`). The
-/// server only listens on this PC, so only the tunnel can set them; even so
-/// they are for the usage log only, never for deciding anything.
+/// server only listens on this PC, so only the tunnel can set them. They are
+/// for the usage log, the hourly limits, and refusing an address the owner
+/// blocked (`block`); never for letting anyone in.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Origin {
     /// An IPv4 or IPv6 address, checked to parse as one.
@@ -205,6 +209,8 @@ struct Shared {
     inbox: Option<PathBuf>,
     /// The approved ids, when there is an inbox (usage) folder to read them from.
     access: Option<access::Cached>,
+    /// Who the owner blocked, from the same folder.
+    blocked: Option<block::Cached>,
     /// (hour since 1970, posts taken in it, per address), for
     /// `POSTS_PER_HOUR` and `POSTS_PER_IP_PER_HOUR`.
     posts: Mutex<Posts>,
@@ -330,6 +336,7 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         on_request,
         failure: Mutex::new(None),
         access: opts.inbox.as_ref().map(access::Cached::new),
+        blocked: opts.inbox.as_ref().map(block::Cached::new),
         inbox: opts.inbox,
         posts: Mutex::default(),
         help_posts: Mutex::default(),
@@ -484,6 +491,14 @@ impl Target {
 /// May this request get packs? Always, unless the owner turned access control on.
 fn allowed(shared: &Shared, client: Option<&ClientInfo>) -> bool {
     shared.access.as_ref().is_none_or(|a| a.allows(client.map(|c| c.id.as_str())))
+}
+
+/// Did the owner block this PC or the address it comes from?
+fn is_blocked(shared: &Shared, request: &tiny_http::Request) -> bool {
+    shared.blocked.as_ref().is_some_and(|b| {
+        let client = client_info(request);
+        b.refuses(client.as_ref().map(|c| c.id.as_str()), origin(request).ip.as_deref())
+    })
 }
 
 /// Is `name` exactly a release file name for some valid version?
@@ -854,6 +869,12 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
 
 /// Work out and send the answer to one request. Returns (status, body bytes).
 fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
+    // Before anything else, so a block covers every URL and every post.
+    if is_blocked(shared, &request) {
+        let head = *request.method() == Method::Head;
+        let bytes = send(request, 403, head, &error_headers(), Body::Text("not allowed\n"), shared);
+        return (403, bytes);
+    }
     let head = match request.method() {
         Method::Get => false,
         Method::Head => true,

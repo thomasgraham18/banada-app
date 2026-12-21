@@ -31,6 +31,9 @@ const APPLICATION: &str = "1584468600264327220";
 /// The big picture. Discord fetches it itself, from the public repository.
 const PICTURE: &str = "https://raw.githubusercontent.com/thomasgraham18/banada-app/main/assets/icon/banada-256.png";
 
+/// Where the buddies' pictures are (`assets/buddies/`), likewise.
+pub const BUDDY_PICTURES: &str = "https://raw.githubusercontent.com/thomasgraham18/banada-app/main/assets/buddies/";
+
 /// Discord takes about 5 changes per 20 seconds.
 const BETWEEN: Duration = Duration::from_secs(5);
 /// How often to look for Discord, and whether it is still there.

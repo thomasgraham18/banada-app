@@ -55,7 +55,8 @@ pub enum Kind {
     /// (posted to `/event`, see `inbox`).
     Outcome,
     /// The pack list was refused: access control is on and this id isn't
-    /// approved. Logged so the owner sees who is waiting to be let in.
+    /// approved, or the owner blocked it (`block`). Logged so the owner sees
+    /// who is waiting to be let in, and whether a blocked PC keeps trying.
     Refused,
 }
 
@@ -226,7 +227,7 @@ pub struct Friend {
     pub places: Vec<Place>,
     /// Their visits, newest first (at most `MAX_VISITS`).
     pub visits: Vec<Visit>,
-    /// When the site last refused them the pack list (not approved).
+    /// When the site last refused them the pack list (not approved, or blocked).
     pub refused: Option<u64>,
 }
 
@@ -286,7 +287,7 @@ pub fn unnamed(id: &str) -> String {
 /// Clear the log: move every log file (`usage-*.jsonl`, `outcomes-*.jsonl`)
 /// in `dir` into a new `cleared-<date>-<time>` folder inside it, as a backup
 /// the Usage page no longer reads. Names (`labels.json`), approvals
-/// (`approved.json`) and reports stay. Returns the backup folder and how many
+/// (`approved.json`), blocks (`blocked.json`) and reports stay. Returns the backup folder and how many
 /// files were moved. The server opens a log file only for each line it
 /// writes, so a file it is writing right now is retried briefly.
 pub fn clear(dir: &Path, now: u64) -> std::io::Result<(PathBuf, usize)> {
@@ -460,7 +461,7 @@ fn add_to_visits(visits: &mut Vec<Visit>, e: &Event) {
         }
         Kind::AppDownload => Some(format!("downloaded {}", e.what)),
         Kind::Outcome => e.outcome.as_ref().map(|o| outcome_line(&e.what, o)),
-        Kind::Refused => Some("was refused the pack list (not approved)".to_owned()),
+        Kind::Refused => Some("was refused the pack list".to_owned()),
         Kind::Pack | Kind::Blob | Kind::UpdateCheck => None,
     };
     if let Some(did) = did {

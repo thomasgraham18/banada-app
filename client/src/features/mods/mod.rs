@@ -712,6 +712,10 @@ impl Feature for Mods {
         }
     }
 
+    fn has_installed(&self) -> bool {
+        matches!(&self.games, GameList::Loaded(rows) if rows.iter().any(is_installed))
+    }
+
     fn catalog_changed(&mut self, catalog: &Catalog, _cx: &mut Cx) {
         if self.quiet_refresh || matches!(self.games, GameList::Loading) {
             return; // a list is on its way already
