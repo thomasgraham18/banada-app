@@ -40,32 +40,56 @@ struct Laid {
     open: bool,
 }
 
+/// A card's place: whose (`None` = the dealer's) and which.
+type Place = (Option<usize>, usize);
+
+/// What `Laid::next` did.
+#[derive(PartialEq, Debug)]
+enum Step {
+    Card(Place),
+    /// The dealer's hidden card was turned over.
+    Turn,
+    /// Everything lies there already.
+    Nothing,
+}
+
 impl Laid {
     fn all(round: &Round) -> Laid {
         Laid { hands: round.hands.iter().map(|h| h.cards.len()).collect(), dealer: if round.over() { round.dealer.len() } else { 2 }, open: round.over() }
     }
 
-    /// Lay the next card (or open the dealer's). False when nothing is left to do.
-    fn next(&mut self, round: &Round) -> bool {
+    /// Hand `i` was split: one card of the pair to each side.
+    fn split(&mut self, i: usize) {
+        if i < self.hands.len() {
+            self.hands[i] = 1;
+            self.hands.insert(i + 1, 1);
+        }
+    }
+
+    /// Lay the next card, or open the dealer's.
+    fn next(&mut self, round: &Round) -> Step {
         let goal = Laid::all(round);
         self.hands.resize(goal.hands.len(), 1);
         if goal == *self {
-            return false;
+            return Step::Nothing;
         }
         // The deal goes around: player, dealer, player, dealer.
         let mine = self.hands[0];
-        if round.hands.len() == 1 && mine < 2 && self.dealer >= mine {
-            self.hands[0] += 1;
+        let whose = if round.hands.len() == 1 && mine < 2 && self.dealer >= mine {
+            Some(0)
         } else if self.dealer < 2 {
-            self.dealer += 1;
+            None
         } else if let Some(i) = (0..goal.hands.len()).find(|i| self.hands[*i] < goal.hands[*i]) {
-            self.hands[i] += 1;
+            Some(i)
         } else if !self.open {
             self.open = true;
+            return Step::Turn;
         } else {
-            self.dealer += 1;
-        }
-        true
+            None
+        };
+        let lies = whose.map_or(&mut self.dealer, |i| &mut self.hands[i]);
+        *lies += 1;
+        Step::Card((whose, *lies - 1))
     }
 }
 
@@ -74,8 +98,12 @@ pub struct Cards {
     bet: u32,
     treat: Option<Treat>,
     laid: Laid,
+    /// The card on its way, or the last one that was.
+    newest: Option<Place>,
     /// When the last card was laid.
     at: f64,
+    /// When the player last answered about insurance.
+    answered: f64,
     /// The page knows what lies on the table (not right after it opens).
     looked: bool,
     /// What the purse shows until the hand is over: no peeking at the result.
@@ -89,7 +117,7 @@ pub struct Cards {
 
 impl Default for Cards {
     fn default() -> Self {
-        Cards { bet: 25, treat: None, laid: Laid::default(), at: 0.0, looked: false, purse: None, helped: false, problem: None, played: false }
+        Cards { bet: 25, treat: None, laid: Laid::default(), newest: None, at: 0.0, answered: -REST, looked: false, purse: None, helped: false, problem: None, played: false }
     }
 }
 
@@ -100,7 +128,8 @@ impl Cards {
     }
 
     /// Debug builds: `hand`, `lost`, `pushed`, `bust`, `blackjack`, `split` or
-    /// `both` (split, and over) on the table.
+    /// `both` (split, and over), `four` (hands), `insurance`, `even` or
+    /// `surrendered` on the table.
     #[cfg(debug_assertions)]
     pub fn preview(&mut self, words: &[&str], igloo: &mut Igloo) {
         for word in words {
@@ -120,6 +149,18 @@ impl Cards {
                     rules::set_up(s, Stake::Shells(100), &[8, 25], &[&[7, 28, 50], &[20, 2, 48]]);
                     rules::stand(s);
                     rules::stand(s);
+                }
+                "four" => rules::set_up(s, Stake::Shells(25), &[5, 24], &[&[7, 28, 14, 16], &[20, 2, 40], &[33, 0], &[7, 17]]),
+                "insurance" | "even" => {
+                    let mine: &[u8] = if *word == "even" { &[13, 11] } else { &[9, 33] };
+                    rules::set_up(s, Stake::Shells(25), &[0, 24], &[mine]);
+                    if let Some(round) = &mut s.table.round {
+                        round.asks = true;
+                    }
+                }
+                "surrendered" => {
+                    rules::set_up(s, Stake::Shells(25), &[8, 25], &[&[9, 31]]);
+                    rules::surrender(s);
                 }
                 "bust" => {
                     rules::set_up(s, Stake::Shells(50), &[8, 24], &[&[9, 29, 50]]);
@@ -158,9 +199,10 @@ impl Cards {
                 kit::dashed_note(
                     ui,
                     "House rules",
-                    "Get closer to 21 than the walrus without going over. Six decks. The walrus draws to 16 and stands on every 17. A blackjack (an ace and a \
-                     ten with your first two cards) pays 3 to 2, in whole shells. Double on your first two cards for one more card. Split two cards of the \
-                     same rank once; split aces get one card each. A won treat brings another one; a blackjack turns a sardine into a salmon. Play shells only: they can't be \
+                    "Get closer to 21 than the walrus without going over. Eight decks. The walrus draws to 16 and stands on every 17. A blackjack (an ace and \
+                     a ten with your first two cards) pays 3 to 2, in whole shells. Double on the first two cards of any hand for one more card. Split two cards \
+                     of the same value, up to four hands; split aces get one card each. When the walrus shows an ace, insurance costs half your bet and pays 2 to 1 \
+                     if it has a blackjack. Surrender instead of your first move gives half your bet back. Insurance and surrender are for shells only. A won treat brings another one; a blackjack turns a sardine into a salmon. Play shells only: they can't be \
                      bought or cashed in.",
                 );
             });
@@ -184,7 +226,11 @@ impl Cards {
         if self.laid != Laid::all(round) {
             let walrus = self.laid.hands == Laid::all(round).hands && self.laid.dealer >= 2;
             if time - self.at >= if walrus { WALRUS_BEAT } else { BEAT } {
-                self.laid.next(round);
+                self.newest = match self.laid.next(round) {
+                    Step::Card(place) => Some(place),
+                    // Turning a card over moves nothing.
+                    Step::Turn | Step::Nothing => None,
+                };
                 self.at = time;
             }
             ui.ctx().request_repaint();
@@ -227,7 +273,7 @@ impl Cards {
         // How it ended, once everybody can see it.
         let ended = round.filter(|r| r.over() && !busy);
         let outcomes: Vec<Outcome> = ended.iter().flat_map(|r| &r.hands).filter_map(|h| h.outcome).collect();
-        let won = outcomes.iter().any(|o| matches!(o, Outcome::Win | Outcome::Blackjack));
+        let won = outcomes.iter().any(|o| good(*o));
 
         // The walrus and the edge it leans on.
         let face = if outcomes.contains(&Outcome::Blackjack) {
@@ -265,7 +311,7 @@ impl Cards {
             let slid = if desk.moves { 1.0 - (1.0 - slid).powi(3) } else { 1.0 };
             let goal = Laid::all(round);
             // Which card is the one on its way (the last one laid).
-            let newest = newest(&self.laid, round);
+            let newest = self.newest;
             let from = at(808.0, 187.0);
             let card = |x: f32, y: f32, size: f32, card: Option<rules::Card>, flying: bool, dim: bool| {
                 let to = at(x, y);
@@ -305,16 +351,23 @@ impl Cards {
             let hands = round.hands.len();
             for (h, hand) in round.hands.iter().enumerate() {
                 let laid = self.laid.hands.get(h).copied().unwrap_or(0).min(hand.cards.len());
-                let middle = if hands == 1 { 450.0 } else { 330.0 + 260.0 * h as f32 };
+                // The room each hand has, and where its middle is.
+                let room = [560.0, 260.0, 205.0, 155.0][hands.clamp(1, 4) - 1];
+                let middle = if hands == 1 { 450.0 } else { 462.0 + room * (h as f32 - (hands - 1) as f32 / 2.0) };
+                let crowded = hands > 2;
                 let step = match (hands, laid) {
                     // Side by side while there is room.
                     (1, ..=3) => 74.0,
                     (1, ..=5) => 58.0,
                     _ => 34.0,
                 };
+                // Closer together before they reach the next hand (or the
+                // total beside this one).
+                let free: f32 = room - if crowded { 20.0 } else { 60.0 } - 64.0;
+                let step = f32::min(step, free / laid.saturating_sub(1).max(1) as f32);
                 let x = middle - (step * laid.saturating_sub(1) as f32 + 64.0) / 2.0;
                 let active = !busy && round.active() == Some(h);
-                let dim = hands == 2 && !active && !round.over();
+                let dim = hands > 1 && !active && !round.over();
                 for (i, c) in hand.cards.iter().take(laid).enumerate() {
                     card(x + step * i as f32, 324.0, 0.76, Some(*c), newest == Some((Some(h), i)), dim);
                 }
@@ -322,23 +375,30 @@ impl Cards {
                     continue;
                 }
                 let cards = &hand.cards[..laid];
-                count(&painter, at(x - 34.0, 369.0), cards, if active { kit::accent() } else { kit::MUTED });
+                if !crowded {
+                    count(&painter, at(x - 34.0, 369.0), cards, if active { kit::accent() } else { kit::MUTED });
+                }
                 if hands == 1 || active {
                     mine = rules::total(cards).0;
                 }
                 let y = 427.0;
                 // One hand's result is the round's: the banner says it.
-                if let Some(outcome) = hand.outcome.filter(|_| !busy && hands == 2) {
-                    let (words, color) = match outcome {
-                        Outcome::Blackjack => ("Blackjack!", kit::MINT),
-                        Outcome::Win => ("You win", kit::MINT),
-                        Outcome::Push => ("Push", kit::TEXT_BODY),
-                        Outcome::Lose => ("Walrus wins", kit::MUTED),
-                        Outcome::Bust => ("Over 21", kit::MUTED),
-                    };
-                    centred(&painter, at(middle, y), words, 13.0, color, 0.16);
-                } else if active && hands == 2 {
-                    centred(&painter, at(middle, y), "This hand", 11.0, kit::accent(), 0.16);
+                let ending = hand.outcome.filter(|_| !busy).map(|outcome| match outcome {
+                    // Split hands know no blackjack, even money or surrender.
+                    Outcome::Win | Outcome::Blackjack | Outcome::EvenMoney => ("You win", kit::MINT),
+                    Outcome::Push => ("Push", kit::TEXT_BODY),
+                    Outcome::Lose | Outcome::Surrender => (if crowded { "Lost" } else { "Walrus wins" }, kit::MUTED),
+                    Outcome::Bust => (if crowded { "Over" } else { "Over 21" }, kit::MUTED),
+                });
+                let label = ending.or(active.then_some(("This hand", kit::accent())));
+                if crowded {
+                    // No room beside the cards: the total goes underneath.
+                    let (words, color) = label.unwrap_or(("", kit::TEXT_BODY));
+                    let dot = if words.is_empty() { "" } else { " · " };
+                    let size = if k < 0.85 { 9.0 } else { 11.0 };
+                    centred(&painter, at(middle, y), &format!("{}{dot}{words}", total_words(cards)), size, color, 0.06);
+                } else if let Some((words, color)) = label.filter(|_| hands == 2) {
+                    centred(&painter, at(middle, y), words, 12.0, color, 0.16);
                 }
             }
             // The stake, beside the cards.
@@ -351,7 +411,10 @@ impl Cards {
         if let Some(round) = ended {
             banner(&painter, strip, k, &result(round), self.result_shown(time, desk.moves));
         } else {
-            centred(&painter, strip.center(), "Blackjack pays 3 to 2 · the walrus stands on 17", 10.0, kit::MUTED, 0.14);
+            let size = (10.0 * k).clamp(8.5, 10.0);
+            for (y, line) in [(-9.0, TABLE_RULES[0]), (9.0, TABLE_RULES[1])] {
+                centred(&painter, strip.center() + vec2(0.0, y * k), line, size, kit::MUTED, 0.08);
+            }
         }
         self.player(ui, &painter, at(92.0, 412.0), k, desk, time, mine, &outcomes, busy);
     }
@@ -364,7 +427,7 @@ impl Cards {
         let t = time as f32;
         let mut foot = foot;
         let mut pose = kit::sprite::Pose::default();
-        let cheers = outcomes.iter().any(|o| matches!(o, Outcome::Win | Outcome::Blackjack));
+        let cheers = outcomes.iter().any(|o| good(*o));
         let bust = !busy && !outcomes.is_empty() && outcomes.iter().all(|o| *o == Outcome::Bust) || busy && mine > 21;
         let playing = desk.igloo.get().table.playing();
         let lost = !cheers && !bust && outcomes.iter().any(|o| matches!(o, Outcome::Lose | Outcome::Bust));
@@ -398,6 +461,7 @@ impl Cards {
             _ if bust => "Can't look",
             _ if lost => "Next time",
             _ if outcomes.contains(&Outcome::Push) => "Phew",
+            _ if outcomes.contains(&Outcome::Surrender) => "Fair enough",
             _ if nervous => "Hmm...",
             _ => return,
         };
@@ -412,6 +476,12 @@ impl Cards {
         if busy {
             return if self.laid.open && self.laid.hands == Laid::all(round).hands { "Let me see...".into() } else { "Mind the cold ones.".into() };
         }
+        if round.asks {
+            return if round.even_money() { "A blackjack! But I have an ace. Even money?".into() } else { "An ace. Would you like insurance?".into() };
+        }
+        if !round.over() && round.insured > 0 && round.hands.len() == 1 && round.hands[0].cards.len() == 2 {
+            return "No blackjack here. I keep the insurance, we play on.".into();
+        }
         if !round.over() {
             return match rules::total(&round.hands[round.active().unwrap_or(0)].cards).0 {
                 0..=11 => "One more can't hurt you.".into(),
@@ -423,6 +493,8 @@ impl Cards {
         match outcomes.first() {
             Some(Outcome::Lose) if rules::natural(&round.dealer) => "An ace and a ten. Sorry about that.".into(),
             Some(Outcome::Blackjack) => "Well, I'll be. A blackjack!".into(),
+            Some(Outcome::EvenMoney) => "A sure thing. Can't blame you.".into(),
+            Some(Outcome::Surrender) => "Wise. Half of it goes home with you.".into(),
             Some(Outcome::Win) if dealer > 21 => format!("{dealer}. My flippers slipped."),
             Some(Outcome::Win) => "Well played. That's yours.".into(),
             Some(Outcome::Push) => format!("{dealer} each. Nobody wins, nobody loses."),
@@ -438,11 +510,22 @@ impl Cards {
         if let Some(round) = save.table.round.as_ref().filter(|r| !r.over() || busy) {
             let over = round.over();
             let stake = round.stake;
-            let ready = !busy && !over;
+            // After an answer the other buttons come up in the same place.
+            let rested = time - self.answered >= REST;
+            if !rested {
+                ui.ctx().request_repaint_after(Duration::from_secs_f64((REST - (time - self.answered)).max(0.0)));
+            }
+            let ready = !busy && !over && rested;
+            if round.asks && !busy {
+                let (even, cost) = (round.even_money(), round.insurance().unwrap_or(0));
+                self.question(ui, desk, even, cost, time);
+                return;
+            }
+            let active = round.active().unwrap_or(0);
+            let give_up = ready && rules::can_surrender(save);
             let (double, split) = (ready && rules::can_double(save), ready && rules::can_split(save));
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = space::M;
-                let before = self.laid.clone();
                 if kit::primary_button(ui, "Stand", ready) {
                     self.act(desk, None, rules::stand);
                 }
@@ -454,8 +537,10 @@ impl Cards {
                 }
                 if kit::secondary_button(ui, "Split", split) {
                     self.act(desk, Some(stake), rules::split);
-                    // One card of the pair to each side.
-                    self.laid = Laid { hands: vec![1, 1], ..before };
+                    self.laid.split(active);
+                }
+                if kit::secondary_button(ui, "Surrender", give_up) {
+                    self.act(desk, None, rules::surrender);
                 }
                 if self.purse.is_some() && ready {
                     ui.ctx().request_repaint();
@@ -474,6 +559,33 @@ impl Cards {
             ui.add_space(space::S);
         }
         self.bets(ui, desk, time);
+    }
+
+    /// The walrus shows an ace: insurance, or even money for a blackjack.
+    fn question(&mut self, ui: &mut egui::Ui, desk: &mut Desk, even: bool, cost: u32, time: f64) {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = space::M;
+            let mut answered = true;
+            if kit::primary_button(ui, "No thanks", true) {
+                self.act(desk, None, rules::decline);
+            } else if even && kit::secondary_button(ui, "Even money", true) {
+                self.act(desk, None, rules::even_money);
+            } else if !even && kit::secondary_button(ui, &format!("Insurance · {cost}"), rules::can_insure(desk.igloo.get())) {
+                self.act(desk, Some(Stake::Shells(cost)), rules::insure);
+            } else {
+                answered = false;
+            }
+            if answered {
+                self.answered = time;
+                ui.ctx().request_repaint();
+            }
+            let words = if even {
+                "Pays 1 to 1 now, whatever it has.".to_owned()
+            } else {
+                format!("Pays {} if the walrus has a blackjack.", 2 * cost)
+            };
+            ui.label(RichText::new(words).font(text(14.0)).color(kit::TEXT));
+        });
     }
 
     fn bets(&mut self, ui: &mut egui::Ui, desk: &mut Desk, time: f64) {
@@ -558,16 +670,29 @@ impl Cards {
         self.act(desk, Some(stake), |s| problem = rules::deal(s, stake, seed).err());
         self.problem = problem;
         if problem.is_none() {
-            (self.laid, self.at) = (Laid { hands: vec![0], ..Laid::default() }, time - BEAT);
+            (self.laid, self.newest, self.at) = (Laid { hands: vec![0], ..Laid::default() }, None, time - BEAT);
         } else {
             self.purse = None;
         }
     }
 }
 
+/// What is printed on the table.
+const TABLE_RULES: [&str; 2] = [
+    "8 decks · walrus stands on soft 17 · blackjack pays 3 to 2",
+    "Insurance pays 2 to 1 · split up to 4 hands · late surrender",
+];
+
+/// The player went home with more.
+fn good(outcome: Outcome) -> bool {
+    matches!(outcome, Outcome::Win | Outcome::Blackjack | Outcome::EvenMoney)
+}
+
 /// How a round ended, in words.
 struct Ending {
     title: &'static str,
+    /// Instead of the change, if there is none.
+    even: &'static str,
     /// "+25 shells"; empty if nothing changed.
     change: String,
     totals: String,
@@ -582,7 +707,9 @@ fn result(round: &Round) -> Ending {
     let (title, color) = match only {
         Some(Outcome::Blackjack) => ("Blackjack!", kit::MINT),
         Some(Outcome::Bust) => ("Over 21, walrus wins", kit::AMBER),
-        Some(Outcome::Lose) if rules::natural(&round.dealer) => ("Walrus has blackjack", kit::AMBER),
+        Some(Outcome::Lose) if rules::natural(&round.dealer) => ("Walrus has blackjack", if round.insured > 0 { kit::WARM_WHITE } else { kit::AMBER }),
+        Some(Outcome::EvenMoney) => ("Even money", kit::MINT),
+        Some(Outcome::Surrender) => ("Surrendered", kit::WARM_WHITE),
         Some(Outcome::Win) if dealer > 21 => ("Walrus is over, you win", kit::MINT),
         Some(Outcome::Push) => ("Push", kit::WARM_WHITE),
         _ if total > 0 => ("You win", kit::MINT),
@@ -590,7 +717,17 @@ fn result(round: &Round) -> Ending {
         _ => ("Even", kit::WARM_WHITE),
     };
     let mine: Vec<String> = round.hands.iter().map(|h| h.total().to_string()).collect();
-    Ending { title, change: change(gain), totals: format!("You {} · walrus {dealer}", mine.join(" and ")), color }
+    let mine = match mine.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => mine.concat(),
+    };
+    let insurance = match round.insured {
+        0 => String::new(),
+        n if rules::natural(&round.dealer) => format!(" · insurance paid {}", 2 * n),
+        n => format!(" · insurance lost {n}"),
+    };
+    let even = if round.insured > 0 { "insurance covers it" } else { "bet returned" };
+    Ending { title, even, change: change(gain), totals: format!("You {mine} · walrus {dealer}{insurance}"), color }
 }
 
 fn change(gain: Gain) -> String {
@@ -610,7 +747,7 @@ fn banner(painter: &Painter, rect: Rect, k: f32, ending: &Ending, shown: f32) {
     painter.rect_filled(rect, 0, kit::look().ground);
     painter.rect_filled(rect, 0, ending.color.gamma_multiply(0.1 * ease));
     kit::paint::neon_rect(painter, rect, 2.0, color, 0.8 * ease);
-    let back = if ending.change.is_empty() { "bet returned" } else { &ending.change };
+    let back = if ending.change.is_empty() { ending.even } else { &ending.change };
     let words = format!("{} · {back}", ending.title).to_uppercase();
     // As large as fits.
     let lay = |size: f32| painter.layout_job(kit::spaced_job(&words, kit::mono_bold(size), color, 0.06));
@@ -619,30 +756,6 @@ fn banner(painter: &Painter, rect: Rect, k: f32, ending: &Ending, shown: f32) {
     let title = lay(size * ((rect.width() - 24.0 * k) / wide).min(1.0));
     painter.galley(rect.center() - vec2(0.0, 9.0 * k) - title.size() / 2.0, title, color);
     centred(painter, rect.center() + vec2(0.0, 15.0 * k), &ending.totals, (12.0 * k).max(10.0), kit::TEXT.gamma_multiply(ease), 0.12);
-}
-
-/// The card laid last: whose (`None` = the dealer's) and which.
-fn newest(laid: &Laid, round: &Round) -> Option<(Option<usize>, usize)> {
-    if laid.dealer > 2 {
-        return Some((None, laid.dealer - 1));
-    }
-    if laid.open {
-        // Turning a card over moves nothing.
-        return None;
-    }
-    let extra = laid.hands.iter().enumerate().rev().find(|(_, n)| **n > 2 || laid.hands.len() == 2 && **n == 2);
-    if let Some((h, n)) = extra {
-        return Some((Some(h), n - 1));
-    }
-    if laid.hands.len() == 2 || round.hands.len() == 2 {
-        return None;
-    }
-    let mine = laid.hands.first().copied().unwrap_or(0);
-    match (mine, laid.dealer) {
-        (0, _) => None,
-        (m, d) if m > d => Some((Some(0), m - 1)),
-        (_, d) => Some((None, d - 1)),
-    }
 }
 
 /// A card's front: its rank and suit in the corner, the suit large.
@@ -660,11 +773,15 @@ fn face_up(painter: &Painter, rect: Rect, card: rules::Card, dim: bool) {
     igloo_art::paint_suit(painter, large, card.suit());
 }
 
-/// A total in a small box; "4/14" while an ace can be both.
-fn count(painter: &Painter, at: Pos2, cards: &[rules::Card], color: Color32) {
+/// "4/14" while an ace can be both.
+fn total_words(cards: &[rules::Card]) -> String {
     let (total, soft) = rules::total(cards);
-    let words = if soft && total != 21 { format!("{}/{total}", total - 10) } else { total.to_string() };
-    let galley = painter.layout_no_wrap(words, mono(14.0), kit::WARM_WHITE);
+    if soft && total != 21 { format!("{}/{total}", total - 10) } else { total.to_string() }
+}
+
+/// A total in a small box.
+fn count(painter: &Painter, at: Pos2, cards: &[rules::Card], color: Color32) {
+    let galley = painter.layout_no_wrap(total_words(cards), mono(14.0), kit::WARM_WHITE);
     let rect = Rect::from_center_size(at, galley.size() + vec2(12.0, 8.0));
     let rect = rect.translate(vec2(-(rect.width() - 30.0).max(0.0) / 2.0, 0.0));
     painter.rect_filled(rect, 0, kit::look().ground);
@@ -751,10 +868,12 @@ mod tests {
             let lay = |save: &IglooSave, laid: &mut Laid| {
                 let round = save.table.round.as_ref().unwrap();
                 let mut steps = 0;
-                while laid.next(round) {
-                    // Whatever is on its way is a card that exists.
-                    if let Some((whose, i)) = newest(laid, round) {
-                        assert!(i < whose.map_or(round.dealer.len(), |h| round.hands[h].cards.len()));
+                loop {
+                    match laid.next(round) {
+                        Step::Nothing => break,
+                        Step::Turn => assert!(laid.open),
+                        // Whatever is on its way is a card that exists.
+                        Step::Card((whose, i)) => assert!(i < whose.map_or(round.dealer.len(), |h| round.hands[h].cards.len())),
                     }
                     steps += 1;
                     assert!(steps < 30, "seed {seed}");
@@ -766,10 +885,15 @@ mod tests {
             let steps = lay(&save, &mut laid);
             // Two each, and the dealer's opened if that was all.
             assert_eq!(steps, 4 + usize::from(over), "seed {seed}");
-            if rules::can_split(&save) {
-                rules::split(&mut save);
-                laid.hands = vec![1, 1];
+            if save.table.round.as_ref().unwrap().asks {
+                rules::decline(&mut save);
                 lay(&save, &mut laid);
+            }
+            while rules::can_split(&save) {
+                laid.split(save.table.round.as_ref().unwrap().active().unwrap());
+                rules::split(&mut save);
+                // Two cards, one to each side (and the walrus's, after aces).
+                assert!(lay(&save, &mut laid) >= 2);
             }
             while save.table.playing() {
                 let hole_hidden = !laid.open;
@@ -844,7 +968,7 @@ mod tests {
             rules::deal(&mut s, Stake::Shells(25), || *seed).unwrap();
             let open = s.table.playing();
             rules::stand(&mut s);
-            open && s.shells == 975
+            open && !s.table.playing() && s.shells == 975
         };
         let seed = (1..).find(lost).unwrap();
         for moves in [true, false] {
@@ -873,6 +997,53 @@ mod tests {
             assert_eq!(rig.cards.problem, None);
             assert!(!rig.frames(0.1, true).contains("WALRUS WINS"));
         }
+    }
+
+    #[test]
+    fn insurance_is_asked_and_settled_on_the_page() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let mut igloo = Igloo::open(None, "x");
+        igloo.update(|s| {
+            s.shells = 975;
+            rules::set_up(s, Stake::Shells(25), &[0, 24], &[&[9, 33]]);
+            s.table.round.as_mut().unwrap().asks = true;
+        });
+        let mut rig = Rig { ctx, cards: Cards::default(), igloo, settings: super::super::tests::settings(), notes: Notifications::default(), time: 5.0 };
+        let words = rig.frames(1.0, true);
+        assert!(words.contains("INSURANCE · 12") && words.contains("NO THANKS") && !words.contains("STAND\n"), "{words}");
+        assert!(!words.contains("BLACKJACK · "), "no hint of what is under the ace");
+        rig.with(|cards, desk, _| cards.act(desk, Some(Stake::Shells(12)), rules::insure));
+        let words = rig.frames(4.0, true);
+        for want in ["WALRUS HAS BLACKJACK · -1 SHELL", "INSURANCE PAID 24", "999", "DEAL AGAIN"] {
+            assert!(words.contains(want), "{want}: {words}");
+        }
+    }
+
+    #[test]
+    fn a_split_moves_the_hands_after_it() {
+        let mut laid = Laid { hands: vec![3, 2, 2], dealer: 2, open: false };
+        laid.split(1);
+        assert_eq!(laid.hands, [3, 1, 1, 2]);
+    }
+
+    #[test]
+    fn insurance_and_surrender_have_their_words() {
+        let ending = |dealer: &[u8], insured: u32, bet: u32, end: fn(&mut IglooSave)| {
+            let mut s = IglooSave { shells: 500, ..Default::default() };
+            rules::set_up(&mut s, Stake::Shells(bet), dealer, &[&[9, 32]]);
+            s.table.round.as_mut().unwrap().insured = insured;
+            end(&mut s);
+            let e = result(s.table.round.as_ref().unwrap());
+            (e.title, e.change, e.even, e.totals)
+        };
+        let said = ending(&[0, 25], 50, 100, rules::stand);
+        assert_eq!((said.0, said.1.as_str(), said.2), ("Walrus has blackjack", "", "insurance covers it"));
+        assert_eq!(said.3, "You 17 · walrus 21 · insurance paid 100");
+        let said = ending(&[0, 7], 12, 25, rules::stand);
+        assert_eq!((said.0, said.1.as_str(), said.3.as_str()), ("Walrus wins", "-37 shells", "You 17 · walrus 19 · insurance lost 12"));
+        let said = ending(&[9, 25], 0, 25, rules::surrender);
+        assert_eq!((said.0, said.1.as_str()), ("Surrendered", "-12 shells"));
     }
 
     #[test]
@@ -905,8 +1076,8 @@ mod tests {
         let round = save.table.round.as_ref().unwrap();
         let mut laid = Laid { hands: vec![0], ..Laid::default() };
         let mut order = vec![];
-        while laid.next(round) {
-            order.push(newest(&laid, round).unwrap());
+        while let Step::Card(place) = laid.next(round) {
+            order.push(place);
         }
         assert_eq!(order, [(Some(0), 0), (None, 0), (Some(0), 1), (None, 1)]);
     }

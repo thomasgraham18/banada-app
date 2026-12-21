@@ -1,6 +1,9 @@
-//! Igloo 21's rules, for fun only: six decks, the dealer stands on every 17,
-//! blackjack pays 3 to 2, double on any two cards, split two cards of the same
-//! rank once (split aces get one card each), no insurance, no surrender.
+//! Igloo 21's rules, for fun only, as at an online casino's table: eight
+//! decks, the dealer stands on every 17 and looks for a blackjack first,
+//! blackjack pays 3 to 2, double on any two cards (after a split too), split
+//! two cards of the same value up to four hands (split aces get one card
+//! each), insurance pays 2 to 1, even money, late surrender. The last three
+//! are for shells only: half a treat is no treat.
 //!
 //! The table is part of the igloo's save: the shoe is a seed and how many
 //! cards are gone, so a hand goes on exactly as it was after a restart. The
@@ -10,12 +13,13 @@ use serde::{Deserialize, Serialize};
 
 use super::{economy::Treat, save::IglooSave};
 
-pub const DECKS: usize = 6;
+pub const DECKS: usize = 8;
 const CARDS: usize = 52 * DECKS;
 /// Shuffle once this many cards are gone (between hands).
 const CUT: usize = CARDS * 3 / 4;
 pub const MIN_BET: u32 = 5;
 pub const MAX_BET: u32 = 200;
+pub const MAX_HANDS: usize = 4;
 
 /// 0 to 51: thirteen of each suit, ace first.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -99,6 +103,10 @@ pub enum Outcome {
     Push,
     Lose,
     Bust,
+    /// A blackjack against an ace, paid 1 to 1 before the dealer looked.
+    EvenMoney,
+    /// Given up for half the bet.
+    Surrender,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -125,8 +133,15 @@ pub struct Round {
     pub stake: Stake,
     /// The first one lies open.
     pub dealer: Vec<Card>,
-    /// One, or two after a split.
+    /// One, or up to four after splits.
     pub hands: Vec<Hand>,
+    /// The dealer shows an ace, and hasn't looked under it: insurance (or even
+    /// money) or not?
+    #[serde(default)]
+    pub asks: bool,
+    /// Shells paid for insurance.
+    #[serde(default)]
+    pub insured: u32,
 }
 
 impl Round {
@@ -139,9 +154,24 @@ impl Round {
         self.active().is_none()
     }
 
+    /// What insurance costs: half the bet, in whole shells. Not for treats.
+    pub fn insurance(&self) -> Option<u32> {
+        match self.stake {
+            Stake::Shells(n) => Some((n / 2).max(1)),
+            _ => None,
+        }
+    }
+
+    /// The question is even money instead of insurance.
+    pub fn even_money(&self) -> bool {
+        self.asks && natural(&self.hands[0].cards)
+    }
+
     /// What the whole round brought or cost, once it is over.
     pub fn gain(&self) -> Gain {
         let mut gain = Gain::default();
+        let insured = i64::from(self.insured);
+        gain.shells += if natural(&self.dealer) { 2 * insured } else { -insured };
         for hand in &self.hands {
             let Some(outcome) = hand.outcome else { continue };
             let stakes = 1 + i64::from(hand.doubled);
@@ -149,6 +179,13 @@ impl Round {
                 Outcome::Win => stakes,
                 Outcome::Lose | Outcome::Bust => -stakes,
                 Outcome::Push => 0,
+                Outcome::EvenMoney => 1,
+                Outcome::Surrender => {
+                    if let Stake::Shells(n) = self.stake {
+                        gain.shells -= i64::from(n / 2);
+                    }
+                    continue;
+                }
                 Outcome::Blackjack => {
                     match self.stake {
                         Stake::Shells(n) => gain.shells += i64::from(n * 3 / 2),
@@ -197,7 +234,9 @@ impl Table {
             && self.round.as_ref().is_none_or(|r| {
                 r.dealer.len() >= 2
                     && r.dealer.iter().all(fine)
-                    && (1..=2).contains(&r.hands.len())
+                    && (1..=MAX_HANDS).contains(&r.hands.len())
+                    && (!r.asks || r.hands.len() == 1 && r.insurance().is_some() && r.insured == 0)
+                    && (r.insured == 0 || r.insurance() == Some(r.insured))
                     && r.hands.iter().all(|h| h.cards.len() >= 2 && h.cards.iter().all(fine))
                     && !matches!(r.stake, Stake::Shells(n) if !(MIN_BET..=MAX_BET).contains(&n))
             })
@@ -255,16 +294,73 @@ pub fn deal(save: &mut IglooSave, stake: Stake, seed: impl FnOnce() -> u64) -> R
     let [a, up, b, hole] = std::array::from_fn(|_| table.draw());
     let mut hand = Hand::new(vec![a, b]);
     let dealer = vec![up, hole];
-    // The dealer looks at their own cards first: nobody doubles into a blackjack.
-    hand.done = hand.total() == 21 || total(&dealer).0 == 21;
-    table.round = Some(Round { stake, dealer, hands: vec![hand] });
+    // An ace: insurance first. Otherwise the dealer looks at once: nobody
+    // doubles into a blackjack.
+    let asks = up.rank() == 1 && matches!(stake, Stake::Shells(_));
+    hand.done = !asks && (hand.total() == 21 || natural(&dealer));
+    table.round = Some(Round { stake, dealer, hands: vec![hand], asks, insured: 0 });
     finish(save);
     Ok(())
 }
 
+/// The question is answered: the dealer looks under the ace.
+fn look(save: &mut IglooSave, insured: u32) {
+    let Some(round) = save.table.round.as_mut().filter(|r| r.asks) else { return };
+    (round.asks, round.insured) = (false, insured);
+    round.hands[0].done = round.hands[0].total() == 21 || natural(&round.dealer);
+    finish(save);
+}
+
+/// No insurance (or no even money), thanks.
+pub fn decline(save: &mut IglooSave) {
+    look(save, 0);
+}
+
+pub fn can_insure(save: &IglooSave) -> bool {
+    let round = save.table.round.as_ref().filter(|r| r.asks && !r.even_money());
+    round.and_then(Round::insurance).is_some_and(|cost| save.shells >= cost)
+}
+
+pub fn insure(save: &mut IglooSave) {
+    if !can_insure(save) {
+        return;
+    }
+    let Some(cost) = save.table.round.as_ref().and_then(Round::insurance) else { return };
+    save.shells -= cost;
+    look(save, cost);
+}
+
+/// Take 1 to 1 for a blackjack now, whatever the dealer has.
+pub fn even_money(save: &mut IglooSave) {
+    let Some(round) = save.table.round.as_mut().filter(|r| r.even_money()) else { return };
+    round.asks = false;
+    settle_early(round, Outcome::EvenMoney);
+    finish(save);
+}
+
+fn settle_early(round: &mut Round, outcome: Outcome) {
+    (round.hands[0].done, round.hands[0].outcome) = (true, Some(outcome));
+}
+
+/// Only instead of the first move, once the dealer has looked, and for shells.
+pub fn can_surrender(save: &IglooSave) -> bool {
+    let round = save.table.round.as_ref().filter(|r| !r.asks && !r.over());
+    round.is_some_and(|r| r.hands.len() == 1 && r.hands[0].cards.len() == 2 && matches!(r.stake, Stake::Shells(_)))
+}
+
+/// Give the hand up for half the bet.
+pub fn surrender(save: &mut IglooSave) {
+    if can_surrender(save) {
+        if let Some(round) = &mut save.table.round {
+            settle_early(round, Outcome::Surrender);
+        }
+        finish(save);
+    }
+}
+
 /// Change the hand being played, then see what that means.
 fn play(save: &mut IglooSave, change: impl FnOnce(&mut Table, usize)) {
-    let Some(i) = save.table.round.as_ref().and_then(Round::active) else { return };
+    let Some(i) = save.table.round.as_ref().filter(|r| !r.asks).and_then(Round::active) else { return };
     change(&mut save.table, i);
     if let Some(hand) = save.table.round.as_mut().and_then(|r| r.hands.get_mut(i)) {
         // Nothing is left to decide at 21 or above.
@@ -294,7 +390,7 @@ pub fn stand(save: &mut IglooSave) {
 
 /// The hand being played, if it has two cards and its stake is there once more.
 fn first_two(save: &IglooSave) -> Option<(&Round, &Hand)> {
-    let round = save.table.round.as_ref()?;
+    let round = save.table.round.as_ref().filter(|r| !r.asks)?;
     let hand = &round.hands[round.active()?];
     (hand.cards.len() == 2 && round.stake.affordable(save)).then_some((round, hand))
 }
@@ -304,7 +400,7 @@ pub fn can_double(save: &IglooSave) -> bool {
 }
 
 pub fn can_split(save: &IglooSave) -> bool {
-    first_two(save).is_some_and(|(r, h)| r.hands.len() == 1 && h.cards[0].rank() == h.cards[1].rank())
+    first_two(save).is_some_and(|(r, h)| r.hands.len() < MAX_HANDS && h.cards[0].value() == h.cards[1].value())
 }
 
 /// Twice the stake for exactly one more card.
@@ -320,7 +416,7 @@ pub fn double(save: &mut IglooSave) {
     });
 }
 
-/// Two hands from a pair, each with its own stake and a new second card.
+/// Two hands from the one being played, each with its own stake and a new second card.
 pub fn split(save: &mut IglooSave) {
     if !can_split(save) {
         return;
@@ -329,15 +425,14 @@ pub fn split(save: &mut IglooSave) {
     stake.take(save);
     let table = &mut save.table;
     let (one, two) = (table.draw(), table.draw());
-    if let Some(r) = &mut table.round {
-        let pair = r.hands[0].cards.clone();
-        r.hands = [(pair[0], one), (pair[1], two)]
-            .map(|(old, new)| {
-                let mut hand = Hand::new(vec![old, new]);
-                hand.done = old.rank() == 1 || hand.total() == 21;
-                hand
-            })
-            .into();
+    if let Some((r, i)) = table.round.as_mut().and_then(|r| r.active().map(|i| (r, i))) {
+        let pair = r.hands[i].cards.clone();
+        let new = [(pair[0], one), (pair[1], two)].map(|(old, new)| {
+            let mut hand = Hand::new(vec![old, new]);
+            hand.done = old.rank() == 1 || hand.total() == 21;
+            hand
+        });
+        r.hands.splice(i..=i, new);
     }
     finish(save);
 }
@@ -351,15 +446,21 @@ pub fn natural(cards: &[Card]) -> bool {
 fn finish(save: &mut IglooSave) {
     let Some(mut round) = save.table.round.clone().filter(Round::over) else { return };
     let player_natural = round.hands.len() == 1 && natural(&round.hands[0].cards);
-    if !player_natural && round.hands.iter().any(|h| h.total() <= 21) {
+    // Nobody left to play against: over, paid already, or a blackjack.
+    if !player_natural && round.hands.iter().any(|h| h.total() <= 21 && h.outcome.is_none()) {
         while total(&round.dealer).0 < 17 {
             round.dealer.push(save.table.draw());
         }
+    }
+    if natural(&round.dealer) {
+        // Insurance pays 2 to 1.
+        save.shells = save.shells.saturating_add(3 * round.insured);
     }
     let dealer = total(&round.dealer).0;
     for hand in &mut round.hands {
         let mine = hand.total();
         let outcome = match () {
+            _ if hand.outcome.is_some() => hand.outcome.unwrap_or(Outcome::Push),
             _ if mine > 21 => Outcome::Bust,
             _ if player_natural && natural(&round.dealer) => Outcome::Push,
             _ if player_natural => Outcome::Blackjack,
@@ -373,6 +474,13 @@ fn finish(save: &mut IglooSave) {
         match outcome {
             Outcome::Win => round.stake.give(save, 2 * stakes),
             Outcome::Push => round.stake.give(save, stakes),
+            Outcome::EvenMoney => round.stake.give(save, 2),
+            Outcome::Surrender => {
+                if let Stake::Shells(n) = round.stake {
+                    // The odd shell goes back to the player.
+                    save.shells = save.shells.saturating_add(n - n / 2);
+                }
+            }
             Outcome::Blackjack => match round.stake {
                 // 3 to 2, rounded down to whole shells.
                 Stake::Shells(n) => save.shells = save.shells.saturating_add(n + n * 3 / 2),
@@ -394,7 +502,7 @@ pub fn set_up(save: &mut IglooSave, stake: Stake, dealer: &[u8], hands: &[&[u8]]
     if save.table.seed == 0 {
         save.table.seed = 1;
     }
-    save.table.round = Some(Round { stake, dealer: cards(dealer), hands: hands.iter().map(|h| Hand::new(cards(h))).collect() });
+    save.table.round = Some(Round { stake, dealer: cards(dealer), hands: hands.iter().map(|h| Hand::new(cards(h))).collect(), asks: false, insured: 0 });
 }
 
 #[cfg(test)]
@@ -440,7 +548,7 @@ mod tests {
     }
 
     #[test]
-    fn a_shoe_is_six_whole_decks_and_the_same_every_time() {
+    fn a_shoe_is_eight_whole_decks_and_the_same_every_time() {
         let first = shoe(42);
         let mut counts = [0; 52];
         first.iter().for_each(|c| counts[usize::from(c.0)] += 1);
@@ -486,11 +594,13 @@ mod tests {
         let mut s = rich();
         rig(&mut s, &[1, 1, 10, 10]);
         deal(&mut s, Stake::Shells(100), || unreachable!()).unwrap();
+        decline(&mut s);
         assert_eq!((outcomes(&s), s.shells), (vec![Outcome::Push], 1000));
         // Only the dealer: over at once.
         let mut s = rich();
         rig(&mut s, &[9, 1, 10, 10]);
         deal(&mut s, Stake::Shells(100), || unreachable!()).unwrap();
+        decline(&mut s);
         assert_eq!((outcomes(&s), s.shells), (vec![Outcome::Lose], 900));
     }
 
@@ -515,6 +625,7 @@ mod tests {
         for seed in 1..400 {
             let mut s = rich();
             deal(&mut s, Stake::Shells(5), || seed).unwrap();
+            decline(&mut s);
             stand(&mut s);
             if outcomes(&s) == [Outcome::Blackjack] {
                 continue;
@@ -559,7 +670,17 @@ mod tests {
         use Outcome::*;
         // Cards by value in the order they leave the shoe: player, dealer,
         // player, the dealer's hidden one, then the rest.
-        let endings: [(&str, &[u32], Moves, Outcome, i64); 15] = [
+        let endings: [(&str, &[u32], Moves, Outcome, i64); 25] = [
+            ("insured, and it was a blackjack", &[10, 1, 9, 10], &[insure], Lose, 0),
+            ("insured for nothing, then won", &[10, 1, 9, 7], &[insure, stand], Win, 10),
+            ("insured for nothing, then lost", &[10, 1, 8, 8], &[insure, stand], Lose, -30),
+            ("insured, then given up", &[10, 1, 6, 8], &[insure, surrender], Surrender, -20),
+            ("not insured, then won", &[10, 1, 9, 7], &[decline, stand], Win, 20),
+            ("even money, and it was one", &[1, 1, 10, 10], &[even_money], EvenMoney, 20),
+            ("even money, and it was none", &[1, 1, 10, 5], &[even_money], EvenMoney, 20),
+            ("no even money, and it was one", &[1, 1, 10, 10], &[decline], Push, 0),
+            ("no even money, and it was none", &[1, 1, 10, 5], &[decline], Blackjack, 30),
+            ("given up", &[10, 10, 6, 7], &[surrender], Surrender, -10),
             ("player over", &[10, 10, 6, 7, 10], &[hit], Bust, -20),
             ("dealer over", &[10, 10, 3, 6, 10], &[stand], Win, 20),
             ("dealer higher", &[10, 10, 8, 10], &[stand], Lose, -20),
@@ -567,7 +688,7 @@ mod tests {
             ("player higher", &[10, 10, 9, 8], &[stand], Win, 20),
             ("the same", &[10, 10, 8, 8], &[stand], Push, 0),
             ("player blackjack", &[1, 9, 10, 9], &[], Blackjack, 30),
-            ("dealer blackjack, ace up", &[10, 1, 9, 10], &[], Lose, -20),
+            ("dealer blackjack, ace up", &[10, 1, 9, 10], &[decline], Lose, -20),
             ("dealer blackjack, ten up", &[10, 10, 9, 1], &[], Lose, -20),
             ("both blackjack", &[1, 10, 10, 1], &[], Push, 0),
             ("21 from three is no blackjack", &[5, 10, 6, 7, 10], &[hit], Win, 20),
@@ -581,8 +702,9 @@ mod tests {
             rig(&mut s, cards);
             deal(&mut s, Stake::Shells(20), || unreachable!()).unwrap();
             for action in moves {
-                assert!(s.table.playing(), "{name}");
+                let before = s.clone();
                 action(&mut s);
+                assert_ne!(s, before, "{name}: every move counts");
             }
             assert_eq!((outcomes(&s), i64::from(s.shells) - 1000), (vec![outcome], gain), "{name}");
             assert_eq!(s.table.round.as_ref().unwrap().gain().shells, gain, "{name}");
@@ -624,7 +746,16 @@ mod tests {
             for seed in 1..400 {
                 let mut s = rich();
                 deal(&mut s, stake, || seed).unwrap();
-                split(&mut s);
+                match seed % 4 {
+                    0 => insure(&mut s),
+                    1 => even_money(&mut s),
+                    _ => {}
+                }
+                decline(&mut s);
+                if seed % 5 == 0 {
+                    surrender(&mut s);
+                }
+                (0..3).for_each(|_| split(&mut s));
                 if seed % 3 == 0 {
                     double(&mut s);
                 }
@@ -644,9 +775,9 @@ mod tests {
     }
 
     #[test]
-    fn only_the_same_rank_splits() {
+    fn the_same_value_splits() {
         let mut s = rich();
-        for (a, b, fine) in [(10, 13, false), (12, 12, true), (1, 1, true), (5, 6, false)] {
+        for (a, b, fine) in [(10, 13, true), (12, 12, true), (1, 1, true), (5, 6, false)] {
             set_up(&mut s, Stake::Shells(5), &[c(10), c(7)], &[&[c(a), c(b) + 13]]);
             assert_eq!(can_split(&s), fine, "{a} {b}");
         }
@@ -657,6 +788,7 @@ mod tests {
         let mut s = rich();
         (s.table.seed, s.table.gone) = (5, CUT - 1);
         deal(&mut s, Stake::Shells(5), || unreachable!()).unwrap();
+        decline(&mut s);
         while s.table.playing() {
             hit(&mut s);
         }
@@ -666,7 +798,125 @@ mod tests {
     }
 
     #[test]
-    fn a_pair_splits_once_into_two_bets() {
+    fn a_pair_splits_into_four_hands_at_most() {
+        let mut s = rich();
+        s.shells = 900;
+        set_up(&mut s, Stake::Shells(100), &[c(10), c(7)], &[&[c(8), c(8) + 13]]);
+        // Another eight each time, on the hand being played.
+        for hands in 2..=4 {
+            assert!(can_split(&s), "{hands}");
+            rig(&mut s, &[8, 10]);
+            split(&mut s);
+            assert_eq!(s.table.round.as_ref().unwrap().hands.len(), hands);
+        }
+        assert!(!can_split(&s), "a pair again, but there are four");
+        assert!(s.table.is_sound() && !can_surrender(&s));
+        assert_eq!(s.shells, 600);
+        // The first is doubled, though it was split: 16 and a five.
+        rig(&mut s, &[5]);
+        double(&mut s);
+        assert_eq!(s.shells, 500);
+        while s.table.playing() {
+            stand(&mut s);
+        }
+        // 21 and three times 18 beat 17.
+        assert_eq!((outcomes(&s), s.shells), (vec![Outcome::Win; 4], 1500));
+        assert_eq!(s.table.round.as_ref().unwrap().gain().shells, 500);
+
+        // A later hand splits in its own place.
+        s.shells = 1000;
+        set_up(&mut s, Stake::Shells(5), &[c(10), c(7)], &[&[c(8), c(2)], &[c(8), c(8)]]);
+        stand(&mut s);
+        rig(&mut s, &[3, 4]);
+        split(&mut s);
+        let totals: Vec<_> = s.table.round.as_ref().unwrap().hands.iter().map(Hand::total).collect();
+        assert_eq!((totals, s.table.round.as_ref().unwrap().active()), (vec![10, 11, 12], Some(1)));
+    }
+
+    #[test]
+    fn split_aces_get_one_card_and_no_second_split() {
+        let mut s = rich();
+        s.shells = 900;
+        set_up(&mut s, Stake::Shells(100), &[c(10), c(7)], &[&[c(1), c(1)]]);
+        rig(&mut s, &[1, 10]);
+        split(&mut s);
+        // Two aces are 12 and stay it; the 21 pays 1 to 1.
+        assert_eq!((outcomes(&s), s.shells), (vec![Outcome::Lose, Outcome::Win], 1000));
+    }
+
+    #[test]
+    fn insurance_is_for_an_ace_and_shells() {
+        // A ten up: no question.
+        let mut s = rich();
+        rig(&mut s, &[10, 10, 6, 7]);
+        deal(&mut s, Stake::Shells(25), || 1).unwrap();
+        assert!(!s.table.round.as_ref().unwrap().asks && !can_insure(&s));
+        // A treat: the walrus looks at once.
+        let mut s = rich();
+        rig(&mut s, &[10, 1, 9, 10]);
+        deal(&mut s, Stake::Salmon, || 1).unwrap();
+        assert_eq!((outcomes(&s), s.salmon), (vec![Outcome::Lose], 4));
+        rig(&mut s, &[10, 10, 6, 7]);
+        deal(&mut s, Stake::Salmon, || 1).unwrap();
+        assert!(!can_surrender(&s));
+        surrender(&mut s);
+        assert!(s.table.playing());
+        // Nothing else happens before the answer.
+        let mut s = rich();
+        rig(&mut s, &[10, 1, 6, 7]);
+        deal(&mut s, Stake::Shells(25), || 1).unwrap();
+        let asked = s.clone();
+        for action in [hit, stand, double, split, surrender, even_money] {
+            action(&mut s);
+        }
+        assert_eq!(s, asked);
+        // Half of 25 in whole shells, and only once.
+        insure(&mut s);
+        insure(&mut s);
+        assert_eq!((s.shells, s.table.round.as_ref().unwrap().insured), (1000 - 25 - 12, 12));
+        assert!(s.table.is_sound() && s.table.playing() && can_surrender(&s));
+        hit(&mut s);
+        assert!(!can_surrender(&s), "only as the first move");
+        // Not without the shells for it.
+        let mut s = asked;
+        s.shells = 11;
+        assert!(!can_insure(&s));
+        insure(&mut s);
+        assert!(s.table.round.as_ref().unwrap().asks && s.shells == 11);
+    }
+
+    #[test]
+    fn half_a_shell_goes_to_the_player() {
+        for (bet, back) in [(5, 3), (6, 3), (25, 13), (200, 100)] {
+            let mut s = rich();
+            rig(&mut s, &[10, 10, 6, 7]);
+            deal(&mut s, Stake::Shells(bet), || 1).unwrap();
+            surrender(&mut s);
+            assert_eq!((s.shells, dealer(&s).len()), (1000 - bet + back, 2));
+        }
+    }
+
+    #[test]
+    fn questions_and_splits_go_on_after_a_restart() {
+        let again = |s: &IglooSave| -> IglooSave { serde_json::from_str(&serde_json::to_string(s).unwrap()).unwrap() };
+        let mut s = rich();
+        rig(&mut s, &[8, 1, 8, 7]);
+        deal(&mut s, Stake::Shells(50), || 1).unwrap();
+        for action in [insure, split, hit, stand, stand] {
+            let mut other = again(&s);
+            assert!(other == s && other.table.is_sound());
+            action(&mut s);
+            action(&mut other);
+            assert_eq!(other, s);
+        }
+        // A hand saved by 0.19 knows no insurance.
+        let old = r#"{"stake":{"shells":25},"dealer":[8,24],"hands":[{"cards":[9,29],"doubled":false,"done":false,"outcome":null}]}"#;
+        let old: Round = serde_json::from_str(old).unwrap();
+        assert_eq!((old.asks, old.insured), (false, 0));
+    }
+
+    #[test]
+    fn a_pair_splits_into_two_bets() {
         let mut s = rich();
         s.shells = 900;
         set_up(&mut s, Stake::Shells(100), &[c(10), c(7)], &[&[c(8), c(8) + 13]]);
@@ -674,7 +924,6 @@ mod tests {
         assert!(can_split(&s));
         split(&mut s);
         assert_eq!(s.shells, 800);
-        assert!(!can_split(&s), "only once, even with another pair");
         assert_eq!(s.table.round.as_ref().unwrap().active(), Some(0));
         stand(&mut s);
         assert_eq!(s.table.round.as_ref().unwrap().active(), Some(1));
@@ -749,6 +998,7 @@ mod tests {
         let before = i64::from(s.shells);
         for _ in 0..HANDS {
             deal(&mut s, Stake::Shells(100), || seeds.next().unwrap()).unwrap();
+            decline(&mut s);
             while let Some(i) = s.table.round.as_ref().and_then(Round::active) {
                 let round = s.table.round.as_ref().unwrap();
                 let up = round.dealer[0].value();
