@@ -362,6 +362,7 @@ fn shop_box(ui: &mut egui::Ui, label: &str, color: Color32, here: bool) -> bool 
     let galley = ui.painter().layout_job(kit::spaced_job(&label.to_uppercase(), kit::mono_bold(12.0), color, 0.12));
     let text_width = galley.size().x - galley.job.sections[0].format.extra_letter_spacing;
     let (rect, response) = ui.allocate_exact_size(vec2(text_width + 28.0, 32.0), if here { Sense::hover() } else { Sense::click() });
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, here, label));
     let hover = ui.ctx().animate_bool_with_time(response.id, !here && response.hovered(), 0.12);
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
@@ -385,9 +386,10 @@ fn centred(painter: &Painter, at: Pos2, words: &str, size: f32, color: Color32, 
 }
 
 /// An outlined box that can be picked: lit when `on`.
-fn pick_box(ui: &mut egui::Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Debug, on: bool, enabled: bool) -> Response {
+fn pick_box(ui: &mut egui::Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Debug, name: &str, on: bool, enabled: bool) -> Response {
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let response = ui.interact(rect, ui.scope_id().with(id), sense);
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, name));
     let painter = ui.painter();
     if on {
         kit::paint::neon_rect(painter, rect, 1.0, kit::accent(), 0.5);
@@ -419,7 +421,7 @@ fn grid<T>(ui: &mut egui::Ui, items: &[T], min: f32, most: usize, height: f32, m
 pub fn places(ui: &mut egui::Ui, save: &IglooSave, dressed: &Dressed) -> Option<Nav> {
     let mut nav = None;
     grid(ui, &PLACES, 150.0, 3, 96.0, |ui, rect, _, (page, name, about)| {
-        if pick_box(ui, rect, name, false, true).clicked() {
+        if pick_box(ui, rect, name, name, false, true).clicked() {
             nav = Some(Nav::Go(*page));
         }
         let painter = ui.painter();

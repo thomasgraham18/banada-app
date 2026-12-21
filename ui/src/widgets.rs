@@ -158,6 +158,8 @@ fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind) -> bool {
     let text_width = galley.size().x - galley.job.sections[0].format.extra_letter_spacing;
     let size = vec2((text_width + 2.0 * pad).max(min_width), height);
     let (rect, response) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
+    // The words are painted, so they are named here: as written, not in capitals.
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     let hover = ui.ctx().animate_bool_with_time(response.id, enabled && response.hovered(), FADE);
     let pressed = enabled && response.is_pointer_button_down_on();
     if ui.is_rect_visible(rect) {
@@ -216,6 +218,7 @@ pub fn link(ui: &mut Ui, label: &str, color: Color32, enabled: bool) -> bool {
             .selectable(false)
             .sense(if enabled { Sense::click() } else { Sense::hover() }),
     );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, enabled && ui.is_enabled(), label));
     if enabled && response.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
         ui.painter()
@@ -240,6 +243,7 @@ pub fn segmented(ui: &mut Ui, labels: [&str; 2], chosen: usize, colors: [Color32
         let side = Rect::from_min_size(egui::pos2(x, rect.top()), vec2(widths[i], height));
         x += widths[i];
         let response = ui.interact(side, ui.scope_id().with(("segmented", labels[i])), if enabled { Sense::click() } else { Sense::hover() });
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, i == chosen, labels[i]));
         let painter = ui.painter();
         let text_color = if i == chosen {
             painter.rect_filled(side, 0, if enabled { colors[i] } else { MUTED });

@@ -803,6 +803,7 @@ impl BuddyUi {
         // The buddy is a button: its menu.
         let hit = Rect::from_min_max(pos2(x - size * 0.45, ground - size * 0.9), pos2(x + size * 0.45, ground + 4.0));
         let response = ui.interact(hit, ui.scope_id().with("buddy"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &settings.get().buddy.name));
         #[cfg(debug_assertions)]
         if std::mem::take(&mut self.preview_menu) {
             egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&response));
@@ -975,6 +976,7 @@ impl BuddyUi {
         let galley = painter.layout_job(kit::spaced_job(&line.to_uppercase(), kit::mono(10.0), color, 0.14));
         painter.galley(pos2(x, rect.top() + 44.0), galley, color);
         let hint = format!("See how {} is doing", save.name);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &hint));
         response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(hint).clicked().then_some(Nav::Go(Page::Buddy))
     }
 
@@ -1308,6 +1310,7 @@ pub fn speech_tag(ui: &mut egui::Ui, area: Rect, tip: Pos2, words: &str, link: O
             .interact(rect, ui.scope_id().with("buddy-says"), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand)
             .on_hover_text("Yes please");
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, words));
         if response.hovered() {
             line = kit::accent();
         }
@@ -1348,6 +1351,7 @@ fn hat_row(ui: &mut egui::Ui, hat: Hat, earned: bool, worn: bool, stage: Stage) 
         (false, ..) => (kit::MUTED, hat.how().into()),
     };
     painter.text(pos2(rect.left() + 42.0, rect.center().y), Align2::LEFT_CENTER, hat.label(), text_strong(14.0), name);
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, wearable, worn, format!("{}: {note}", hat.label())));
     let color = if worn { kit::MINT } else { kit::MUTED };
     kit::paint::text_elided(painter, pos2(rect.left() + 112.0, rect.center().y), &note, text(13.0), color, rect.width() - 112.0);
     response.on_hover_text(hat.how()).clicked()

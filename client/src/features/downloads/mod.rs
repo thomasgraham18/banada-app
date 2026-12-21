@@ -741,8 +741,9 @@ impl Downloads {
 
 /// A small triangle that folds a folder: pointing right when folded,
 /// down when open. (Drawn, not a font glyph, so it never shows as a box.)
-fn fold_arrow(ui: &mut egui::Ui, folded: bool) -> egui::Response {
+fn fold_arrow(ui: &mut egui::Ui, folded: bool, folder: &str) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{} {folder}", if folded { "Open" } else { "Fold" })));
     let color = if response.hovered() { kit::TEXT } else { kit::MUTED };
     let c = rect.center();
     let points = if folded {
@@ -761,7 +762,7 @@ fn draw_node(ui: &mut egui::Ui, i: usize, pack: &Pack, node: &Node, depth: usize
         ui.add_space(depth as f32 * 20.0);
         let folded = pack.collapsed.contains(&node.path);
         if node.is_folder() {
-            if fold_arrow(ui, folded).clicked() {
+            if fold_arrow(ui, folded, &node.path).clicked() {
                 *action = Some(Action::Fold(i, node.path.clone()));
             }
         } else {

@@ -65,6 +65,7 @@ pub(super) fn groups(rows: &[Row], filter: &str) -> Vec<Group> {
 
 pub(super) fn sidebar_item(ui: &mut egui::Ui, g: &Group, selected: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &g.name));
     let painter = ui.painter();
     // The chosen game: cyan words and a glowing cyan line at its left.
     if selected {
@@ -301,6 +302,7 @@ fn tab_pill(ui: &mut egui::Ui, label: &str, active: bool) -> bool {
     let galley = ui.painter().layout_job(kit::spaced_job(&label.to_uppercase(), kit::mono(12.0), color, 0.12));
     let size = galley.size() + Vec2::new(2.0 * 10.0, 10.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, active, label));
     let line = if active {
         accent()
     } else if response.hovered() {
@@ -362,6 +364,7 @@ fn draw_table(ui: &mut egui::Ui, v: &MainView, visible: &[&Row]) -> Option<Actio
             for row in visible.iter() {
                 let (rect, response) = ui.allocate_exact_size(Vec2::new(inner, ROW_HEIGHT), Sense::click());
                 let selected = row.view.entry.id == v.pack;
+                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &row.view.entry.name));
                 let this_busy = v.busy.filter(|b| b.game_id == row.view.entry.id);
                 let status = status_of(&row.view);
                 let y = rect.center().y;
@@ -496,6 +499,7 @@ fn row_button(ui: &mut egui::Ui, id: egui::Id, right: egui::Pos2, label: &str, e
     let size = Vec2::new(galley.size().x - shift + 24.0, 28.0);
     let rect = Align2::RIGHT_CENTER.anchor_size(right, size);
     let r = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() });
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     let hover = enabled && r.hovered();
     if hover {
         ui.painter().rect_filled(rect, 0, accent().gamma_multiply(0.08));

@@ -76,6 +76,7 @@ fn tab_button(ui: &mut egui::Ui, label: &str, on: bool) -> bool {
     let color = if on { kit::WARM_WHITE } else { kit::MUTED };
     let galley = ui.painter().layout_job(kit::spaced_job(&label.to_uppercase(), mono(12.0), color, 0.14));
     let (rect, response) = ui.allocate_exact_size(galley.size() + vec2(28.0, 16.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
     let painter = ui.painter();
     if on {
         kit::paint::neon_line(painter, vec![rect.left_bottom(), rect.right_bottom()], 2.0, kit::accent());
@@ -94,7 +95,7 @@ fn in_use(item: Item, desk: &Desk) -> bool {
 
 /// One thing on the stall. True when clicked.
 fn stall(ui: &mut egui::Ui, rect: Rect, item: Item, on: bool, week: u64, desk: &Desk) -> bool {
-    let clicked = pick_box(ui, rect, item, on, true).clicked();
+    let clicked = pick_box(ui, rect, item, item.label(), on, true).clicked();
     let owned = desk.igloo.get().owned.contains(&item);
     let here = owned || on_the_stall(item, week);
     let painter = ui.painter();
@@ -177,6 +178,7 @@ fn closer(ui: &mut egui::Ui, item: Item, week: u64, desk: &mut Desk) {
             for glow in Glow::ALL {
                 let color = art::glow_color(*glow);
                 let (rect, response) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::click());
+                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, color == now, glow.label()));
                 ui.painter().rect_filled(rect.shrink(9.0), 0, color);
                 if color == now || response.hovered() {
                     kit::paint::neon_rect(ui.painter(), rect.shrink(3.0), 1.0, color, 0.4);

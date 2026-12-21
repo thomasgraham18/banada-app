@@ -827,6 +827,7 @@ fn stake(painter: &Painter, at: Pos2, k: f32, stake: Stake, stakes: u32) {
 
 fn chip_button(ui: &mut egui::Ui, chip: u32, enabled: bool) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(48.0), if enabled { Sense::click() } else { Sense::hover() });
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, format!("Add {chip} shells to the bet")));
     let color = if enabled { chip_color(chip) } else { kit::MUTED.gamma_multiply(0.5) };
     let painter = ui.painter();
     let c = rect.center();
@@ -844,9 +845,9 @@ fn chip_button(ui: &mut egui::Ui, chip: u32, enabled: bool) -> bool {
 
 fn treat_button(ui: &mut egui::Ui, treat: Treat, on: bool, have: bool) -> bool {
     let (rect, _) = ui.allocate_exact_size(vec2(56.0, 48.0), Sense::hover());
-    let response = pick_box(ui, rect, treat.label(), on, have);
-    igloo_art::paint_food(ui.painter(), rect.shrink(8.0), food(treat), have);
     let hint = if have { format!("Bet one {}", treat.label().to_lowercase()) } else { format!("No {} in the Pantry", treat.label().to_lowercase()) };
+    let response = pick_box(ui, rect, treat.label(), &hint, on, have);
+    igloo_art::paint_food(ui.painter(), rect.shrink(8.0), food(treat), have);
     response.on_hover_text(hint).clicked()
 }
 
