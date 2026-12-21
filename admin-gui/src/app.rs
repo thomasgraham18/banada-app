@@ -111,6 +111,8 @@ pub struct App {
     pub self_update: crate::self_update::SelfUpdate,
     /// Friends who pressed "Request help" (see `help`).
     pub help: crate::help::HelpDesk,
+    /// The link to the Discord bot (Health page; status for /server).
+    pub discord: crate::discord_card::DiscordUi,
     /// Health's "what's new" box (for the packs about to change).
     pub publish_notes: String,
     /// Health's message to friends; `None` = read it again.
@@ -162,6 +164,7 @@ impl App {
             usage_focus: None,
             self_update: Default::default(),
             help: Default::default(),
+            discord: Default::default(),
             reports: Vec::new(),
             access: Ok(Default::default()),
             approve_code: String::new(),
@@ -394,6 +397,7 @@ impl eframe::App for App {
     /// Also runs while the window is minimized, unlike `ui`.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         crate::help::tick(self, ctx);
+        crate::discord_card::tick(self, ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {

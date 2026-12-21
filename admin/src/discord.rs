@@ -3,7 +3,7 @@
 //!
 //! * **Pack updates:** after a publish, each pack that got a new version is
 //!   posted in the bot's updates channel, with its "what's new" note.
-//! * **Help alerts:** a "Send to Thomas" report or a failed install makes the
+//! * **Help alerts:** "Request help", a "Send to Thomas" report or a failed install makes the
 //!   bot DM the owner (sent by the site server, `banada-server`, as it stores them).
 //! * **Server status:** the admin tells the bot whether the Minecraft server
 //!   is up and who's on, for the bot's `/server` command.
@@ -119,7 +119,7 @@ impl BotLink {
             .map_err(|e| format!("Couldn't start a connection: {e}"))?;
         let mut request = client.request(method, self.endpoint(route)).bearer_auth(self.token.trim());
         if let Some(body) = body {
-            request = request.json(body);
+            request = request.header("Content-Type", "application/json").body(body.to_string());
         }
         let response = request.send().map_err(|e| {
             if e.is_connect() || e.is_timeout() {
@@ -129,7 +129,7 @@ impl BotLink {
             }
         })?;
         let status = response.status();
-        let answer: Value = response.json().unwrap_or(Value::Null);
+        let answer: Value = response.text().ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
         if status.is_success() {
             return Ok(answer);
         }
@@ -262,8 +262,8 @@ pub struct Alert {
     pub friend: String,
 }
 
-/// What a stored post from a friend's app is worth a DM about: every report,
-/// and outcomes that failed. `friend` is the name the owner gave the install
+/// What a stored post from a friend's app is worth a DM about: a new help
+/// request, every report, and outcomes that failed. `friend` is the name the owner gave the install
 /// on the Usage page, if any. `body` was already accepted by `inbox::accept`.
 pub fn alert_for(post: Post, body: &[u8], friend: Option<&str>) -> Option<Alert> {
     let v: Value = serde_json::from_slice(body).ok()?;
@@ -280,6 +280,13 @@ pub fn alert_for(post: Post, body: &[u8], friend: Option<&str>) -> Option<Alert>
                 friend: friend.unwrap_or("").to_owned(),
             })
         }
+        // Only the "please help" itself (never "still here" or the end), and
+        // never anything from the body: it holds the session's password.
+        Post::Help => (v["do"].as_str() == Some("ask")).then(|| Alert {
+            title: format!("{who} is asking for help"),
+            text: "Open Banada Admin to connect to their screen.".into(),
+            friend: friend.unwrap_or("").to_owned(),
+        }),
         Post::Event => {
             if v["ok"].as_bool() != Some(false) {
                 return None;
@@ -397,6 +404,10 @@ mod tests {
         assert_eq!(a.text, "Disk full");
         assert!(alert_for(Post::Event, br#"{"action":"install","pack":"mc","ok":true}"#, None).is_none());
         assert!(alert_for(Post::Report, b"not json", None).is_none());
+        let a = alert_for(Post::Help, br#"{"do":"ask","session":"s","remote_id":"123","password":"secret"}"#, Some("Sam")).unwrap();
+        assert_eq!(a.title, "Sam is asking for help");
+        assert!(!format!("{a:?}").contains("secret"), "the password never leaves");
+        assert!(alert_for(Post::Help, br#"{"do":"alive","session":"s"}"#, None).is_none());
     }
 
     #[test]
