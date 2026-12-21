@@ -32,7 +32,7 @@ use std::{
 use banada_core::{
     account::{parse_me, Me},
     buddy::{parse_gifts, parse_lineup, parse_taken, CardPost, Friend, Gift, Species, MAX_GOT},
-    pc_card::PcCard,
+    pc_card::{PackNews, PcCard},
 };
 
 use super::{account, log, settings::Settings};
@@ -80,7 +80,9 @@ pub fn share(post: &mut CardPost, settings: &Settings, pc: impl FnOnce() -> Opti
         post.pc = pc();
     }
     if settings.share_pack_activity && !post.appear_offline {
-        post.news = settings.pack_news.clone().and_then(|n| n.cleaned(now));
+        // With its own time, which the site cuts back to now if this PC's clock
+        // was ahead: cut back here, it would be new (and sent) every second.
+        post.news = settings.pack_news.clone().and_then(|n| Some(PackNews { t: n.t, ..n.cleaned(now)? }));
     }
 }
 
@@ -302,7 +304,7 @@ impl Friends {
     pub fn preview_from_env(&mut self) {
         use banada_core::{
             buddy::{Buddy, Card, Doing, Glow, Species, Temper},
-            pc_card::{PackNews, Storage, Verb},
+            pc_card::{Storage, Verb},
         };
         let words = std::env::var("BANADA_BUDDY_PREVIEW").unwrap_or_default();
         let has = |word: &str| words.split_whitespace().any(|w| w == word);
@@ -401,7 +403,7 @@ mod tests {
 
     #[test]
     fn only_what_was_switched_on_is_shared() {
-        use banada_core::pc_card::{PackNews, Verb, NEWS_SECONDS};
+        use banada_core::pc_card::{Verb, NEWS_SECONDS};
         let pc = || Some(PcCard { processor: "p".into(), ..PcCard::default() });
         let news = PackNews { pack: "Banada SMP".into(), version: "2".into(), verb: Verb::Updated, t: 100 };
         let mut settings = Settings { pack_news: Some(news.clone()), ..Settings::default() };
@@ -417,6 +419,8 @@ mod tests {
         assert_eq!(shared(&settings, false, 200), (pc(), Some(news)));
         assert_eq!(shared(&settings, true, 200), (pc(), None), "news would give them away");
         assert_eq!(shared(&settings, false, 100 + NEWS_SECONDS), (pc(), None), "old news");
+        // This PC's clock was put back since: still the same news every second.
+        assert_eq!(shared(&settings, false, 50), shared(&settings, false, 51));
         // No card (usage off, or no buddy): nothing at all.
         let mut post = CardPost::default();
         share(&mut post, &settings, pc, 200);

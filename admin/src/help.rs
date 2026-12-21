@@ -113,6 +113,21 @@ fn remove(dir: &Path, id: &str) {
     }
 }
 
+fn touched(path: &Path) -> Option<SystemTime> {
+    fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
+/// When this friend's app last wrote. The later of the two files: a new
+/// request is written just before its `.seen`.
+fn last_seen(dir: &Path, id: &str) -> Option<SystemTime> {
+    touched(&request_file(dir, id)).max(touched(&seen_file(dir, id)))
+}
+
+/// `last_seen` in seconds since 1970, for the end of a session nobody ended.
+fn last_heard(dir: &Path, request: &Request) -> u64 {
+    last_seen(dir, &request.id).and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(request.t, |d| d.as_secs())
+}
+
 /// The request is over: note it in the history, unless `dismiss` already
 /// did. Needs the lock. The history is a convenience: trouble writing it
 /// must not keep a password on disk.
@@ -142,7 +157,8 @@ pub fn accept(dir: &Path, client: Option<&ClientInfo>, body: &[u8], now: u64) ->
                     // The same ask, tried again.
                     request.connected = old.connected;
                 } else {
-                    finished(dir, &old, now);
+                    // Its goodbye never came; that may have been days ago.
+                    finished(dir, &old, last_heard(dir, &old).min(now));
                 }
             }
             write(dir, &request).and_then(|()| fs::write(seen_file(dir, id), b"")).map_err(|_| Refused::Full)
@@ -208,15 +224,11 @@ fn waiting_at(dir: &Path, now: SystemTime) -> Vec<Request> {
         if path.extension().is_none_or(|e| e != "json") {
             continue;
         }
-        let touched = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
-        // The later of the two: a new request is written just before its `.seen`.
-        let seen = touched(&path).max(touched(&seen_file(dir, id)));
-        let gone = seen.is_none_or(|t| now.duration_since(t).is_ok_and(|d| d > Duration::from_secs(EXPIRES_AFTER_SECS)));
+        let gone = last_seen(dir, id).is_none_or(|t| now.duration_since(t).is_ok_and(|d| d > Duration::from_secs(EXPIRES_AFTER_SECS)));
         if gone {
             // It ended when it was last heard from, not now that we noticed.
             if let Some(request) = read(dir, id) {
-                let last = seen.and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(request.t, |d| d.as_secs());
-                finished(dir, &request, last);
+                finished(dir, &request, last_heard(dir, &request));
             }
             remove(dir, id);
         } else if let Some(request) = read(dir, id).filter(|r| !r.ended) {
@@ -365,6 +377,22 @@ mod tests {
         let written = everything_written(&dir);
         assert!(written.contains(&s1) && !written.contains(&pw) && !written.contains("123456789"));
         let _ = fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    #[test]
+    fn a_session_nobody_ended_is_not_as_long_as_the_wait_for_the_next() {
+        let dir = tmp("forgotten");
+        let (old, new, pw) = (new_session(), new_session(), new_password().unwrap());
+        post(&dir, A, &ask(&old, &pw)).unwrap();
+        take(&dir, &waiting(&dir).remove(0)).unwrap();
+        // Their PC crashed and nobody looked; a day later they ask again.
+        let day_later = usage::now_secs() + 24 * 60 * 60;
+        let client = who(A);
+        accept(&dir, Some(&client), &serde_json::to_vec(&ask(&new, &pw)).unwrap(), day_later).unwrap();
+        let history = help_history::all(&dir);
+        assert_eq!(history.len(), 1);
+        assert!(history[0].1.id == old && history[0].1.seconds() < 60);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
