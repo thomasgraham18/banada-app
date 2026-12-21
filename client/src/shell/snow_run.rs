@@ -95,6 +95,8 @@ struct World {
     since_door: f32,
     seed: u64,
     hit: bool,
+    /// Its score and fish were added up.
+    counted: bool,
 }
 
 impl World {
@@ -218,6 +220,7 @@ pub struct SnowRun {
     world: World,
     /// How long Space has been held, if it is.
     held: Option<f32>,
+    slid: Option<u32>,
 }
 
 impl SnowRun {
@@ -236,6 +239,11 @@ impl SnowRun {
         self.phase = Phase::Over;
         self.world.x = 700.0;
         self.world.build();
+    }
+
+    /// The metres of a slide that just ended.
+    pub fn just_slid(&mut self) -> Option<u32> {
+        self.slid.take()
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, server_asleep: bool, friends: &[Friend]) {
@@ -261,9 +269,14 @@ impl SnowRun {
                 let width = ui.available_width().min(SCENE.x);
                 let (rect, response) = ui.allocate_exact_size(vec2(width, width * SCENE.y / SCENE.x), Sense::click_and_drag());
                 self.play(ui, &response);
-                if self.world.metres() > best && self.phase == Phase::Over {
-                    let metres = self.world.metres();
-                    settings.update(|s| s.buddy.best = metres);
+                if self.phase == Phase::Over && !std::mem::replace(&mut self.world.counted, true) {
+                    let (metres, fish) = (self.world.metres(), self.world.fish);
+                    settings.update(|s| {
+                        s.buddy.best = s.buddy.best.max(metres);
+                        s.buddy.fish = s.buddy.fish.saturating_add(fish);
+                        s.buddy.slides = s.buddy.slides.saturating_add(1);
+                    });
+                    self.slid = Some(metres);
                 }
                 self.draw(ui, rect, &dressed);
                 ui.add_space(space::L);

@@ -2,7 +2,7 @@
 //! whose owners have Banada open lit up. Pointing at one shows how far along
 //! it is. Also the Snow Run board, from the same cards.
 
-use banada_core::buddy::{Card, Friend, Stage};
+use banada_core::buddy::{growth, Card, Feat, Friend, Stage, DAY_POINTS};
 use banada_ui::{self as kit, buddy::{self as art, Dressed}, space, sprite::Pose, text_strong};
 use eframe::egui::{self, pos2, vec2, Align2, Rect, RichText, Sense};
 
@@ -43,7 +43,7 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&Card>, others: &[Friend]) {
             ui.add_space(space::M);
         }
         // An elder's aurora reaches higher than its head.
-        let tall = if row.iter().any(|p| Stage::of(p.card.days) == Stage::Elder) { 122.0 } else { 82.0 };
+        let tall = if row.iter().any(|p| p.card.stage() == Stage::Elder) { 122.0 } else { 82.0 };
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), tall + WORDS), Sense::hover());
         for (i, place) in row.iter().enumerate() {
             let left = rect.left() + i as f32 * PLACE;
@@ -86,11 +86,18 @@ fn progress(ui: &mut egui::Ui, place: &Place, d: &Dressed) {
     }
 }
 
+/// Days until this stage for a buddy that does nothing but be there.
+pub fn days_until(next: Stage, points: u32) -> usize {
+    next.from_points().saturating_sub(points).div_ceil(DAY_POINTS) as usize
+}
+
 fn facts(card: &Card, d: &Dressed) -> Vec<String> {
     let mut lines = vec![format!("{} · day {}", d.stage.label(), card.days.max(1))];
-    if let Some(next) = Stage::ALL.into_iter().find(|s| *s > d.stage) {
-        let days = next.from_day().saturating_sub(card.days);
-        lines.push(format!("{} in {}", next.label(), kit::plural(days as usize, "day")));
+    if let Some(next) = d.stage.next() {
+        lines.push(format!("{} in {} or sooner", next.label(), kit::plural(days_until(next, growth(card.days, card.extra)), "day")));
+    }
+    if !card.feats.is_empty() {
+        lines.push(format!("{} of {} achievements", card.feats.len(), Feat::ALL.len()));
     }
     if let Some(hat) = d.hat {
         lines.push(format!("Wearing its {}", hat.label().to_lowercase()));
@@ -127,7 +134,7 @@ mod tests {
     use banada_core::buddy::Buddy;
 
     fn friend(owner: &str, best: u32) -> Friend {
-        let card = Card { name: "Pixel".into(), buddy: Buddy::of(owner), days: 31, hat: Some("toque".into()), best };
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of(owner), days: 31, hat: Some("toque".into()), best, extra: 45, feats: vec!["unpacked".into()] };
         Friend { key: owner.into(), owner: owner.into(), card, here: false }
     }
 
@@ -146,6 +153,6 @@ mod tests {
     fn progress_in_plain_words() {
         let f = friend("Sam", 1980);
         let d = Dressed::from_card(&f.card);
-        assert_eq!(facts(&f.card, &d), ["Fledgling · day 31", "Grown in 59 days", "Wearing its toque", "Best Snow Run: 1 980 m"]);
+        assert_eq!(facts(&f.card, &d), ["Fledgling · day 31", "Grown in 55 days or sooner", "1 of 12 achievements", "Wearing its toque", "Best Snow Run: 1 980 m"]);
     }
 }

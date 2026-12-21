@@ -17,6 +17,7 @@ use std::sync::Arc;
 use crate::{
     features::{self, Cx, Feature},
     services::{
+        deeds::{Deed, Tool},
         background::{self, ShowRequest, Tray, TrayAsk},
         notify::{Level, Notifications},
         settings::{SettingsStore, StartPage},
@@ -40,7 +41,9 @@ pub enum Page {
     Activity,
     CheckPc,
     Settings,
-    /// The buddy's mini-game (from its menu; not in the navigation).
+    /// All about the buddy (from the sidebar's footer).
+    Buddy,
+    /// The buddy's mini-game (from its page; not in the navigation).
     SnowRun,
 }
 
@@ -164,6 +167,10 @@ impl App {
             if std::env::var("BANADA_BUDDY_PREVIEW").is_ok_and(|v| v.contains("small")) {
                 cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(960.0, 660.0)));
             }
+            // `tall`: a whole page in one picture.
+            if std::env::var("BANADA_BUDDY_PREVIEW").is_ok_and(|v| v.contains("tall")) {
+                cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(1280.0, 2300.0)));
+            }
         }
         if buddy::BuddyUi::waiting_at_the_door(&app.settings) {
             // Did the owner pick this one? Known before the ice is open.
@@ -188,6 +195,7 @@ impl App {
             Page::Activity => "activity",
             Page::CheckPc => "check-pc",
             Page::Settings => "settings",
+            Page::Buddy => "buddy",
             Page::SnowRun => "snow-run",
             Page::Feature(i) => self.features[i].id(),
         }
@@ -199,6 +207,7 @@ impl App {
             "activity" => Some(Page::Activity),
             "check-pc" => Some(Page::CheckPc),
             "settings" => Some(Page::Settings),
+            "buddy" => Some(Page::Buddy),
             "snow-run" => Some(Page::SnowRun),
             _ => self.features.iter().position(|f| f.id() == id).map(Page::Feature),
         }
@@ -218,6 +227,7 @@ impl App {
         if self.page == Page::SnowRun {
             self.snow_run.left();
         }
+        self.buddy.left_page();
         if page == Page::CheckPc {
             self.buddy.seen();
         }
@@ -268,6 +278,9 @@ impl App {
                 Ended::Cancelled(m) => (Level::Info, m),
             };
             self.buddy.task_ended(level == Level::Error);
+            if let (Level::Success, Some(deed)) = (level, &task.deed) {
+                self.buddy.did(deed, &mut self.settings, &mut self.notes);
+            }
             self.notes.push(level, task.name, body);
         }
         if !self.hidden && !buddy::BuddyUi::waiting_at_the_door(&self.settings) {
@@ -275,6 +288,13 @@ impl App {
             let repaint = ctx.clone();
             let wait = self.friends.poll(&me, buddy::card(self.settings.get()), move || repaint.request_repaint());
             ctx.request_repaint_after(wait);
+        }
+        let used = [(self.pc_check.just_checked(), Tool::CheckPc), (self.help.connected(), Tool::Help)];
+        for (_, tool) in used.into_iter().filter(|(now, _)| *now) {
+            self.buddy.did(&Deed::Tool(tool), &mut self.settings, &mut self.notes);
+        }
+        if let Some(metres) = self.snow_run.just_slid() {
+            self.buddy.slid(metres, &mut self.settings, &mut self.notes);
         }
         self.poll_buddy();
         let repaint = {
@@ -337,12 +357,7 @@ impl App {
                 self.settings.update(|s| s.buddy.pick = pick);
             }
         }
-        let facts = buddy::Facts {
-            updates: self.features.iter().map(|f| f.updates().len()).sum(),
-            working: self.tasks.running().next().map(|t| t.fraction),
-            server_asleep: buddy::server_asleep(self.content.offline(), &self.features),
-            friend_in: self.friends.just_came().is_some(),
-        };
+        let facts = buddy::facts(&self.features, &self.tasks, self.content.offline(), self.friends.just_came().is_some());
         self.buddy.came_in(self.friends.just_came());
         self.buddy.poll(&facts, &self.features, &mut self.settings, &mut self.notes, !self.hidden);
         let Some(tray) = &self.tray else { return };
@@ -373,7 +388,7 @@ impl App {
         let footer = self.content.short_lines();
         let owner = self.owner();
         let help = &mut self.help;
-        let (buddy, settings) = (&mut self.buddy, &mut self.settings);
+        let (buddy, settings, on_its_page) = (&mut self.buddy, &self.settings, self.page == Page::Buddy);
         let mut buddy_nav = None;
         let panel = egui::Panel::left("shell-nav")
             .exact_size(NAV_WIDTH)
@@ -420,7 +435,7 @@ impl App {
                     ui.add_space(space::M);
                     // The buddy is on top of these, if there is room.
                     if ui.available_height() > 170.0 {
-                        buddy_nav = buddy.footer(ui, settings);
+                        buddy_nav = buddy.footer(ui, settings, on_its_page);
                         ui.add_space(space::M);
                     }
                     help.nav_button(ui, &owner);
@@ -589,6 +604,7 @@ impl eframe::App for App {
             Page::Activity => activity::show(ui, &mut cx),
             Page::CheckPc => check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)),
             Page::Settings => settings_page::show(ui, &mut cx, updates, content, report),
+            Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others()).or(nav),
             Page::SnowRun => snow_run.show(ui, cx.settings, server_asleep, friends.others()),
         }
 
@@ -914,6 +930,47 @@ mod tests {
         assert_eq!(says(true, None, true), Some(("In the app".into(), None)));
         assert_eq!(says(true, None, false), None);
         assert_eq!(says(false, game(), true), None);
+    }
+
+    /// Each mood from what really causes it, not from a made-up mood.
+    #[test]
+    fn the_buddys_mood_follows_what_happens() {
+        use crate::services::deeds::Deed;
+        use buddy::Mood;
+        let mut tasks = Tasks::new(Arc::new(|| {}));
+        let mut notes = Notifications::default();
+        let (mut settings, _) = SettingsStore::open(None);
+        settings.update(|s| s.buddy.name = "Biscuit".into());
+        let mut pal = buddy::BuddyUi::default();
+        let mut features: Vec<Box<dyn Feature>> = vec![Box::new(Fake("mods", vec![]))];
+        let mut feels = |features: &[Box<dyn Feature>], tasks: &mut Tasks, site_off, friend_in| {
+            // As `App::poll` does it.
+            for (task, ended) in tasks.poll() {
+                pal.task_ended(matches!(ended, Ended::Failed(_)));
+                if let (Ended::Finished(_), Some(deed)) = (&ended, &task.deed) {
+                    pal.did(deed, &mut settings, &mut notes);
+                }
+            }
+            pal.poll(&buddy::facts(features, tasks, site_off, friend_in), features, &mut settings, &mut notes, true);
+            (pal.mood, settings.get().buddy.extra)
+        };
+        assert_eq!(feels(&features, &mut tasks, false, false).0, Mood::UpToDate);
+        assert_eq!(feels(&features, &mut tasks, true, false).0, Mood::ServerAsleep);
+        assert_eq!(feels(&features, &mut tasks, false, true).0, Mood::FriendIn);
+        features[0] = Box::new(Fake("mods", vec![("kit", "1.1.0")]));
+        assert_eq!(feels(&features, &mut tasks, false, false).0, Mood::Update(1));
+        // The update fails: worried, and nothing gained. Then it works.
+        let task = tasks.track("Install kit", None);
+        tasks.counts_as(task, Deed::Brought("kit".into()));
+        tasks.update(task, Some(0.5), "Downloading");
+        assert_eq!(feels(&features, &mut tasks, false, false).0, Mood::Installing(Some(0.5)));
+        tasks.finish(task, Ended::Failed("No room.".into()));
+        assert_eq!(feels(&features, &mut tasks, false, false), (Mood::Broke, 0));
+        let task = tasks.track("Install kit", None);
+        tasks.counts_as(task, Deed::Brought("kit".into()));
+        tasks.finish(task, Ended::Finished("Done.".into()));
+        features[0] = Box::new(Fake("mods", vec![]));
+        assert_eq!(feels(&features, &mut tasks, false, false), (Mood::UpToDate, 4));
     }
 
     #[test]

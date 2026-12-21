@@ -97,6 +97,17 @@ fn idle(temper: Temper, stage: Stage) -> Vec<&'static str> {
     lines
 }
 
+/// Who it is, in a sentence, for its page.
+pub fn nature(b: &Buddy) -> &'static str {
+    match b.temper {
+        Temper::Sleepy => "Sleepy by nature: best left lying where it is.",
+        Temper::Nosy => "Nosy by nature: it reads everything you do.",
+        Temper::Brave => "Brave by nature: nothing gets past it.",
+        Temper::Chatty => "Chatty by nature: it always has news.",
+        Temper::Gremlin => "A gremlin by nature: whatever it was, it wasn't it.",
+    }
+}
+
 /// The line under its tags when it steps out of the ice.
 pub fn first_impression(b: &Buddy) -> String {
     let name = b.species.label().to_lowercase();

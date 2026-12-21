@@ -70,6 +70,57 @@ traits! {
     }
 }
 
+traits! {
+    /// Something a buddy and its player did together. Four of them come with a hat.
+    Feat {
+        Unpacked = "unpacked", "Unpacked";
+        FullIgloo = "full_igloo", "Full igloo";
+        IceLegs = "ice_legs", "Ice legs";
+        NightWatch = "night_watch", "Night watch";
+        ParcelService = "parcel_service", "Parcel service";
+        Handy = "handy", "Handy";
+        Marathon = "marathon", "Marathon";
+        GoneFishing = "gone_fishing", "Gone fishing";
+        Avalanche = "avalanche", "Avalanche";
+        Regular = "regular", "Regular";
+        Furniture = "furniture", "Part of the furniture";
+        Wardrobe = "wardrobe", "Full wardrobe";
+    }
+}
+
+impl Feat {
+    /// What it takes.
+    pub fn how(self) -> &'static str {
+        match self {
+            Feat::Unpacked => "First pack installed",
+            Feat::FullIgloo => "Played with three friends",
+            Feat::IceLegs => "1 000 m in Snow Run",
+            Feat::NightWatch => "Opened Banada while the server slept",
+            Feat::ParcelService => "Brought in 10 updates or packs",
+            Feat::Handy => "Used three different tools",
+            Feat::Marathon => "Played for 10 hours",
+            Feat::GoneFishing => "Caught 100 fish",
+            Feat::Avalanche => "5 000 m in Snow Run",
+            Feat::Regular => "Opened Banada on 7 days",
+            Feat::Furniture => "Opened Banada on 100 days",
+            Feat::Wardrobe => "Earned all four hats",
+        }
+    }
+
+    pub fn of(word: &str) -> Option<Feat> {
+        Feat::ALL.iter().copied().find(|f| f.word() == word)
+    }
+
+    /// Days Banada must have been opened for it.
+    fn days(self) -> u32 {
+        match self {
+            Feat::Regular => 7,
+            Feat::Furniture => 100,
+            _ => 0,
+        }
+    }
+}
+
 /// Everything that makes one buddy that buddy.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub struct Buddy {
@@ -153,6 +204,37 @@ pub struct Card {
     /// Best Snow Run score, in metres.
     #[serde(default)]
     pub best: u32,
+    /// Growth points on top of the days (see `growth`).
+    #[serde(default)]
+    pub extra: u32,
+    /// What it achieved, by `Feat::word`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub feats: Vec<String>,
+}
+
+/// The day buddies came to Banada (2026-12-20, a day early for time zones),
+/// in seconds since 1970.
+const FIRST_DAY: u64 = 1_797_724_800;
+
+impl Card {
+    pub fn stage(&self) -> Stage {
+        Stage::at(growth(self.days, self.extra))
+    }
+
+    /// Cut down to what is possible at `now` (seconds since 1970): no buddy
+    /// is older than buddies are, or grew faster than one can. An app can
+    /// send anything; this keeps the others' igloo honest.
+    pub fn honest(mut self, now: u64) -> Card {
+        let possible = now.saturating_sub(FIRST_DAY) / 86_400 + 2;
+        self.days = self.days.min(u32::try_from(possible).unwrap_or(u32::MAX));
+        self.extra = self.extra.min(self.days.saturating_mul(EXTRA_A_DAY));
+        self.feats = Feat::ALL
+            .iter()
+            .filter(|f| self.days >= f.days() && self.feats.iter().any(|w| w == f.word()))
+            .map(|f| f.word().to_owned())
+            .collect();
+        self
+    }
 }
 
 /// The `POST /buddies` body. Without a card (usage is off in Settings) the
@@ -187,8 +269,19 @@ pub fn parse_lineup(bytes: &[u8]) -> Option<Vec<Friend>> {
     Some(friends.into_iter().filter_map(|f| serde_json::from_value(f).ok()).collect())
 }
 
-/// Same buddy, older. It counts the days Banada was opened, so it can only
-/// go forward.
+/// Growth points for a day Banada was opened.
+pub const DAY_POINTS: u32 = 10;
+/// The most that doing things (updates, tools, playing) adds in one day: at
+/// best a buddy grows up twice as fast.
+pub const EXTRA_A_DAY: u32 = 10;
+
+/// All growth points together. They are only ever added.
+pub fn growth(days: u32, extra: u32) -> u32 {
+    days.saturating_mul(DAY_POINTS).saturating_add(extra)
+}
+
+/// Same buddy, older. It grows with the days Banada was opened and with
+/// what was done there, so it can only go forward.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Stage {
     Hatchling,
@@ -200,7 +293,7 @@ pub enum Stage {
 impl Stage {
     pub const ALL: [Stage; 4] = [Stage::Hatchling, Stage::Fledgling, Stage::Grown, Stage::Elder];
 
-    /// Days Banada was opened when this stage begins.
+    /// Days Banada was opened when this stage begins, if nothing else was done.
     pub fn from_day(self) -> u32 {
         match self {
             Stage::Hatchling => 0,
@@ -210,8 +303,28 @@ impl Stage {
         }
     }
 
-    pub fn of(days_opened: u32) -> Stage {
-        Stage::ALL.into_iter().rev().find(|s| days_opened >= s.from_day()).unwrap_or(Stage::Hatchling)
+    /// Growth points at which this stage begins.
+    pub fn from_points(self) -> u32 {
+        self.from_day() * DAY_POINTS
+    }
+
+    /// The stage at this many growth points.
+    pub fn at(points: u32) -> Stage {
+        Stage::ALL.into_iter().rev().find(|s| points >= s.from_points()).unwrap_or(Stage::Hatchling)
+    }
+
+    pub fn next(self) -> Option<Stage> {
+        Stage::ALL.into_iter().find(|s| *s > self)
+    }
+
+    /// What this stage brings.
+    pub fn brings(self) -> &'static str {
+        match self {
+            Stage::Hatchling => "Small and wobbly, still standing in a bit of its ice. One colour only.",
+            Stage::Fledgling => "Its second colour comes in, and it can wear hats.",
+            Stage::Grown => "Full size. It learns new idle tricks and has more to say.",
+            Stage::Elder => "A faint aurora follows it around. Only long-timers ever have one.",
+        }
     }
 
     pub fn label(self) -> &'static str {
@@ -260,8 +373,41 @@ mod tests {
     #[test]
     fn growing_up_takes_its_time() {
         use Stage::*;
-        assert_eq!([0, 19, 20, 89].map(Stage::of), [Hatchling, Hatchling, Fledgling, Fledgling]);
-        assert_eq!([90, 249, 250, 9999].map(Stage::of), [Grown, Grown, Elder, Elder]);
+        let by_days = |d| Stage::at(growth(d, 0));
+        assert_eq!([0, 19, 20, 89].map(by_days), [Hatchling, Hatchling, Fledgling, Fledgling]);
+        assert_eq!([90, 249, 250, 9999].map(by_days), [Grown, Grown, Elder, Elder]);
+        // Doing something every day: twice as fast, never faster.
+        let busy = |d| Stage::at(growth(d, d * EXTRA_A_DAY));
+        assert_eq!([9, 10, 45, 124, 125].map(busy), [Hatchling, Fledgling, Grown, Grown, Elder]);
+    }
+
+    #[test]
+    fn a_card_is_cut_down_to_what_is_possible() {
+        let card = |days, extra| Card {
+            name: "Pixel".into(),
+            buddy: Buddy::of("x"),
+            days,
+            hat: None,
+            best: 0,
+            extra,
+            feats: ["regular", "furniture", "handy", "handy", "made_up"].map(String::from).to_vec(),
+        };
+        let after = |days: u64| FIRST_DAY + days * 86_400;
+        let forged = card(9999, u32::MAX).honest(after(10));
+        assert_eq!((forged.days, forged.extra, forged.stage()), (12, 120, Stage::Fledgling));
+        assert_eq!(forged.feats, ["handy", "regular"]);
+        // An honest one passes as it is, but for words nobody knows.
+        let fine = card(8, 31).honest(after(10));
+        assert_eq!((fine.days, fine.extra), (8, 31));
+        // A server whose clock is wrong doesn't break anything.
+        assert_eq!(card(1, 4).honest(5).days, 1);
+    }
+
+    #[test]
+    fn an_older_banadas_card_still_reads() {
+        let old = r#"{"name":"Pixel","species":"fox","glow":"mint","accent":"amber","temper":"nosy","days":21,"best":3}"#;
+        let card: Card = serde_json::from_str(old).unwrap();
+        assert_eq!((card.stage(), card.extra, card.feats.len()), (Stage::Fledgling, 0, 0));
     }
 
     #[test]
@@ -283,7 +429,7 @@ mod tests {
 
     #[test]
     fn a_lineup_skips_friends_it_cannot_read() {
-        let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980 };
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![] };
         let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true };
         let mut yeti = serde_json::to_value(&friend).unwrap();
         yeti["species"] = "yeti".into();
@@ -296,6 +442,7 @@ mod tests {
     fn words_match_what_is_written() {
         assert!(Species::ALL.iter().all(|s| serde_json::to_value(s).unwrap() == s.word()));
         assert!(Temper::ALL.iter().all(|t| serde_json::to_value(t).unwrap() == t.word()));
+        assert!(Feat::ALL.iter().all(|f| serde_json::to_value(f).unwrap() == f.word() && Feat::of(f.word()) == Some(*f)));
         assert!(Glow::ALL.iter().all(|g| serde_json::to_value(g).unwrap() == g.word()));
     }
 }

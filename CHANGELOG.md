@@ -7,6 +7,21 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- **Your buddy's own page.** Click your buddy in the sidebar: how it feels now, its traits, name and hats,
+  what you did together (days, packs, hours played, slides, fish), how far it is from growing up with a
+  sneak peek of what it becomes, and its six moods.
+- **Buddies grow faster when you do things.** Bringing in an update or a pack, using a tool (Check my PC,
+  Repair, Request help, Send files), playing a pack and sliding in Snow Run give growth points on top of the
+  day's. Each counts once a day, up to twice as fast as before, and the page shows what still counts today.
+- **Twelve achievements**, from a first pack to 100 days. Four of them come with the hats.
+- Banada Bot also tells the updates channel when a buddy grows up or earns an achievement (needs the
+  newest bot and Banada Admin; the switch for new buddies covers it).
+
+### Changed
+- The buddy in the sidebar shows its mood too: asleep, with a parcel, a lantern, a friend or a worried "!".
+- The site checks how far a friend's buddy can really be, so nobody's can be made to look older.
+
 ## [0.15.0] - 2026-12-21
 
 ### Added

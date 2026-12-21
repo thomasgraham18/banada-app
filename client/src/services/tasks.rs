@@ -23,6 +23,8 @@ use std::{
     thread,
 };
 
+use super::deeds::Deed;
+
 pub type TaskId = u64;
 
 /// Asks the UI to draw a new frame (so it picks up messages promptly).
@@ -55,6 +57,8 @@ pub struct TaskInfo {
     /// Whether Cancel would do anything right now.
     pub cancellable: bool,
     pub state: TaskState,
+    /// What it counts as for the buddy, if it finishes well.
+    pub deed: Option<Deed>,
     /// Cancel was pressed: later progress keeps saying "Cancelling…" and
     /// doesn't offer Cancel again.
     cancel_requested: bool,
@@ -142,6 +146,7 @@ impl Tasks {
             status: String::new(),
             cancellable: cancel.is_some(),
             state: TaskState::Running,
+            deed: None,
             cancel_requested: false,
         });
         if let Some(cancel) = cancel {
@@ -184,6 +189,13 @@ impl Tasks {
     /// `cancel` is the flag that work checks, if it can be cancelled.
     pub fn track(&mut self, name: impl Into<String>, cancel: Option<Arc<AtomicBool>>) -> TaskId {
         self.add(name.into(), cancel)
+    }
+
+    /// When this task finishes well, it helps the buddy grow.
+    pub fn counts_as(&mut self, id: TaskId, deed: Deed) {
+        if let Some(t) = self.get_running_mut(id) {
+            t.deed = Some(deed);
+        }
     }
 
     /// Progress for a tracked task. Ignored once it has ended.

@@ -22,7 +22,7 @@ use std::{
     thread,
 };
 
-use banada_core::buddy::Buddy;
+use banada_core::buddy::{Buddy, Feat};
 use banada_ui::buddy::Hat;
 use serde::{Deserialize, Serialize};
 
@@ -53,6 +53,25 @@ pub struct BuddySave {
     pub wearing: Option<Hat>,
     /// The best Snow Run, in metres.
     pub best: u32,
+    /// The day it moved in ("" for one from before this was kept).
+    pub since: String,
+    /// Growth points besides the days' (`shell::buddy::growth`).
+    pub extra: u32,
+    /// What already counted today (`Deed::key`), the points that gave, and
+    /// the minutes played today. Reset by the next `last_day`.
+    pub today: Vec<String>,
+    pub today_extra: u32,
+    pub today_played: u32,
+    pub feats: Vec<Feat>,
+    /// Its numbers so far: packs and updates brought in, minutes played,
+    /// fish caught, slides, and the tools used (`Tool::word`).
+    pub brought: u32,
+    pub played: u32,
+    pub fish: u32,
+    pub slides: u32,
+    pub tools: Vec<String>,
+    /// The Banada it last ran in, to notice an update.
+    pub version: String,
     /// The owner picked this one by hand (from the pack list).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pick: Option<Buddy>,
@@ -181,13 +200,28 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
     fn read<T: serde::de::DeserializeOwned + Default>(v: serde_json::Value) -> T {
         serde_json::from_value(v).unwrap_or_default()
     }
+    fn known<T: serde::de::DeserializeOwned>(v: serde_json::Value) -> Vec<T> {
+        read::<Vec<serde_json::Value>>(v).into_iter().filter_map(|h| serde_json::from_value(h).ok()).collect()
+    }
     BuddySave {
         name: read(take("name")),
         days: read(take("days")),
         last_day: read(take("last_day")),
-        hats: read::<Vec<serde_json::Value>>(take("hats")).into_iter().filter_map(|h| serde_json::from_value(h).ok()).collect(),
+        hats: known(take("hats")),
         wearing: read(take("wearing")),
         best: read(take("best")),
+        since: read(take("since")),
+        extra: read(take("extra")),
+        today: read(take("today")),
+        today_extra: read(take("today_extra")),
+        today_played: read(take("today_played")),
+        feats: known(take("feats")),
+        brought: read(take("brought")),
+        played: read(take("played")),
+        fish: read(take("fish")),
+        slides: read(take("slides")),
+        tools: read(take("tools")),
+        version: read(take("version")),
         pick: read(take("pick")),
     }
 }
@@ -389,13 +423,16 @@ mod tests {
         let tmp = TempDir::new("buddy");
         fs::write(
             tmp.0.join(FILE),
-            r#"{"buddy": {"name": "Biscuit", "days": 251, "hats": ["toque", "crown", "scarf"], "wearing": "crown", "best": 1412}}"#,
+            r#"{"buddy": {"name": "Biscuit", "days": 251, "hats": ["toque", "crown", "scarf"], "wearing": "crown", "best": 1412,
+                "extra": 37, "feats": ["unpacked", "moonwalk"], "played": 610, "today": ["slide"]}}"#,
         )
         .unwrap();
         let Loaded::Ok(s) = load(&tmp.0) else { panic!("should load") };
         assert_eq!((s.buddy.name.as_str(), s.buddy.days, s.buddy.best), ("Biscuit", 251, 1412));
         assert_eq!(s.buddy.hats, [Hat::Toque, Hat::Scarf]);
         assert_eq!(s.buddy.wearing, None);
+        assert_eq!((s.buddy.extra, s.buddy.played, s.buddy.today.len()), (37, 610, 1));
+        assert_eq!(s.buddy.feats, [Feat::Unpacked]);
         save(&tmp.0, &s).unwrap();
         assert_eq!(load(&tmp.0), Loaded::Ok(s));
     }

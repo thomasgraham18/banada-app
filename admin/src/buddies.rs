@@ -14,7 +14,7 @@ use std::{
 };
 
 use banada_core::{
-    buddy::{pick_key, Card, CardPost, Friend, NAME_CHARS},
+    buddy::{growth, pick_key, Card, CardPost, Feat, Friend, Stage, NAME_CHARS},
     identity::clean_name,
 };
 use serde::{Deserialize, Serialize};
@@ -26,7 +26,6 @@ pub const MAX_BYTES: usize = 1024;
 /// Apps write once a minute: after this many quiet seconds a friend left.
 const HERE_FOR: u64 = 150;
 /// More than anyone can have, so a made-up number can't stretch the page.
-const MAX_DAYS: u32 = 9_999;
 const MAX_METRES: u32 = 999_999;
 /// A hatch Discord didn't hear about (the bot was off) is news this long.
 const NEWS_FOR: u64 = 7 * 24 * 60 * 60;
@@ -43,6 +42,23 @@ struct Kept {
     /// Discord knows.
     #[serde(default)]
     told: bool,
+    /// How far along Discord thinks it is, in growth points.
+    #[serde(default)]
+    told_growth: u32,
+    /// The achievements Discord knows.
+    #[serde(default)]
+    told_feats: Vec<String>,
+}
+
+impl Kept {
+    /// What happened since Discord last heard, once it has welcomed it.
+    fn grew(&self) -> Option<What> {
+        let card = self.card.as_ref()?;
+        let stage = Some(card.stage()).filter(|s| *s > Stage::at(self.told_growth));
+        let feats: Vec<Feat> =
+            card.feats.iter().filter(|w| !self.told_feats.contains(w)).filter_map(|w| Feat::of(w)).collect();
+        (stage.is_some() || !feats.is_empty()).then_some(What::Grew { stage, feats })
+    }
 }
 
 #[derive(Default)]
@@ -59,24 +75,33 @@ pub struct Lineup {
     state: Mutex<State>,
 }
 
-/// A new buddy, for Discord.
+/// Something about a buddy that Discord should hear.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Hatch {
+pub struct News {
     pub id: String,
     pub owner: String,
     pub card: Card,
-    /// Buddies in the igloo now, this one included.
-    pub count: usize,
+    pub what: What,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum What {
+    Hatched {
+        /// Buddies in the igloo now, this one included.
+        count: usize,
+    },
+    /// It reached a stage, achieved something, or both.
+    Grew { stage: Option<Stage>, feats: Vec<Feat> },
 }
 
 fn file(dir: &Path) -> PathBuf {
     dir.join("buddies.json")
 }
 
-fn tidy(mut card: Card) -> Option<Card> {
+fn tidy(card: Card, now: u64) -> Option<Card> {
+    let mut card = card.honest(now);
     let name: String = clean_name(&card.name)?.chars().take(NAME_CHARS).collect();
     card.name = name.trim().to_owned();
-    card.days = card.days.min(MAX_DAYS);
     card.best = card.best.min(MAX_METRES);
     card.hat = card.hat.filter(|h| h.len() <= 20 && h.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'));
     Some(card)
@@ -102,7 +127,7 @@ impl Lineup {
     pub fn post(&self, id: &str, usage: bool, body: &[u8], access: &Access, now: u64) -> Result<String, Refused> {
         let post: CardPost = serde_json::from_slice(body).map_err(|_| Refused::Bad)?;
         let card = match post.card.filter(|_| usage) {
-            Some(card) => Some(tidy(card).ok_or(Refused::Bad)?),
+            Some(card) => Some(tidy(card, now).ok_or(Refused::Bad)?),
             None => None,
         };
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -118,7 +143,9 @@ impl Lineup {
                 changed
             }
             (None, Some(card)) => {
-                state.kept.insert(id.to_owned(), Kept { card: Some(card), hatched: now, told: false });
+                // What it had when it came isn't news, only what follows.
+                let (told_growth, told_feats) = (growth(card.days, card.extra), card.feats.clone());
+                state.kept.insert(id.to_owned(), Kept { card: Some(card), hatched: now, told: false, told_growth, told_feats });
                 true
             }
             (None, None) => false,
@@ -138,34 +165,50 @@ impl Lineup {
         Ok(serde_json::json!({ "friends": friends }).to_string())
     }
 
-    /// Has Discord not heard about `id`'s buddy yet? (A quick look, before
-    /// the bot's settings are read.)
+    /// Is there anything about `id`'s buddy Discord hasn't heard? (A quick
+    /// look, before the bot's settings are read.)
     pub fn maybe_news(&self, id: &str) -> bool {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        state.kept.get(id).is_some_and(|k| k.card.is_some() && !k.told)
+        state.kept.get(id).is_some_and(|k| k.card.is_some() && (!k.told || k.grew().is_some()))
     }
 
-    /// Is `id`'s hatch still news Discord should hear? Counts as a try, so
-    /// the bot isn't asked again right away.
-    pub fn news(&self, id: &str, access: &Access, now: u64) -> Option<Hatch> {
+    /// What Discord should hear about `id`'s buddy now: first that it
+    /// hatched (while that is news), then what it achieved. Counts as a try,
+    /// so the bot isn't asked again right away.
+    pub fn news(&self, id: &str, access: &Access, now: u64) -> Option<News> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let kept = state.kept.get(id)?;
         let card = kept.card.clone()?;
         let tried = state.tried.get(id).is_some_and(|at| now.saturating_sub(*at) < RETRY_AFTER);
-        if kept.told || tried || now.saturating_sub(kept.hatched) > NEWS_FOR {
+        if tried {
             return None;
         }
-        let count = shown(&state, access).count();
+        let what = if !kept.told && now.saturating_sub(kept.hatched) <= NEWS_FOR {
+            What::Hatched { count: shown(&state, access).count() }
+        } else {
+            kept.grew()?
+        };
         state.tried.insert(id.to_owned(), now);
         let owner = usage::load_labels(&self.dir).get(id).cloned().unwrap_or_default();
-        Some(Hatch { id: id.to_owned(), owner, card, count })
+        Some(News { id: id.to_owned(), owner, card, what })
     }
 
-    /// Discord heard about `id`'s hatch.
-    pub fn told(&self, id: &str) {
+    /// Discord heard this.
+    pub fn told(&self, news: &News) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(kept) = state.kept.get_mut(id) {
-            kept.told = true;
+        state.tried.remove(&news.id);
+        if let Some(kept) = state.kept.get_mut(&news.id) {
+            match &news.what {
+                What::Hatched { .. } => kept.told = true,
+                What::Grew { .. } => {
+                    kept.told_growth = kept.told_growth.max(growth(news.card.days, news.card.extra));
+                    for feat in &news.card.feats {
+                        if !kept.told_feats.contains(feat) {
+                            kept.told_feats.push(feat.clone());
+                        }
+                    }
+                }
+            }
             let _ = self.save(&state);
         }
     }
@@ -188,11 +231,19 @@ mod tests {
     use super::*;
     use banada_core::buddy::{parse_lineup, Buddy};
 
+    /// 2027-01-19: buddies are 30 days old.
+    const NOW: u64 = 1_797_724_800 + 30 * 86_400;
+
     const SAM: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const JO: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
     fn body(name: &str, best: u32) -> Vec<u8> {
-        let card = Card { name: name.into(), buddy: Buddy::of(name), days: 3, hat: None, best };
+        grown(name, best, 3, 0, &[])
+    }
+
+    fn grown(name: &str, best: u32, days: u32, extra: u32, feats: &[&str]) -> Vec<u8> {
+        let feats = feats.iter().map(|f| (*f).to_owned()).collect();
+        let card = Card { name: name.into(), buddy: Buddy::of(name), days, hat: None, best, extra, feats };
         serde_json::to_vec(&CardPost { card: Some(card) }).unwrap()
     }
 
@@ -247,14 +298,54 @@ mod tests {
         let lineup = Lineup::open(&dir);
         lineup.post(SAM, true, &body("Pixel", 0), &access, 1000).unwrap();
         let hatch = lineup.news(SAM, &access, 1000).unwrap();
-        assert_eq!((hatch.owner.as_str(), hatch.count), ("Sam", 1));
+        assert_eq!((hatch.owner.as_str(), &hatch.what), ("Sam", &What::Hatched { count: 1 }));
         assert_eq!(lineup.news(SAM, &access, 1060), None, "not again right away");
         assert!(lineup.news(SAM, &access, 1000 + RETRY_AFTER).is_some(), "the bot was off: try again");
-        lineup.told(SAM);
+        lineup.told(&hatch);
         let lineup = Lineup::open(&dir);
         assert_eq!(lineup.news(SAM, &access, 9000), None);
         lineup.post(JO, true, &body("Moose", 0), &access, 1000).unwrap();
         assert_eq!(lineup.news(JO, &access, 1001 + NEWS_FOR), None, "old news");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn growing_up_and_achievements_are_told_once() {
+        let (dir, access) = setup("grew");
+        let lineup = Lineup::open(&dir);
+        // What it brought along is no news, its hatch is.
+        lineup.post(SAM, true, &grown("Pixel", 0, 9, 0, &["unpacked"]), &access, NOW).unwrap();
+        let hatch = lineup.news(SAM, &access, NOW).unwrap();
+        lineup.told(&hatch);
+        assert!(!lineup.maybe_news(SAM));
+        // Ten busy days: a Fledgling, and one achievement.
+        lineup.post(SAM, true, &grown("Pixel", 0, 11, 90, &["unpacked", "handy", "nonsense"]), &access, NOW + 60).unwrap();
+        assert!(lineup.maybe_news(SAM));
+        let news = lineup.news(SAM, &access, NOW + 60).unwrap();
+        assert_eq!(news.what, What::Grew { stage: Some(Stage::Fledgling), feats: vec![Feat::Handy] });
+        assert_eq!(lineup.news(SAM, &access, NOW + 120), None, "not again right away");
+        assert!(lineup.news(SAM, &access, NOW + 60 + RETRY_AFTER).is_some(), "the bot was off: try again");
+        lineup.told(&news);
+        // Still so after a restart, and when an app forgets and earns it again.
+        let lineup = Lineup::open(&dir);
+        lineup.post(SAM, true, &grown("Pixel", 0, 1, 0, &[]), &access, NOW + 9000).unwrap();
+        lineup.post(SAM, true, &grown("Pixel", 0, 11, 90, &["handy"]), &access, NOW + 9060).unwrap();
+        assert!(!lineup.maybe_news(SAM));
+        // Nobody is an elder yet, whatever an app says.
+        lineup.post(SAM, true, &grown("Pixel", 0, 5000, 90_000, &["handy"]), &access, NOW + 9120).unwrap();
+        assert_eq!(lineup.news(SAM, &access, NOW + 9120), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_lineup_from_before_achievements_still_opens() {
+        let (dir, access) = setup("older");
+        let old = r#"{"SAM":{"card":{"name":"Pixel","species":"fox","glow":"mint","accent":"amber","temper":"nosy","days":2,"best":7},"hatched":5,"told":true}}"#;
+        fs::write(file(&dir), old.replace("SAM", SAM)).unwrap();
+        let lineup = Lineup::open(&dir);
+        assert!(!lineup.maybe_news(SAM));
+        lineup.post(SAM, true, &grown("Pixel", 7, 2, 4, &["unpacked"]), &access, NOW).unwrap();
+        assert_eq!(lineup.news(SAM, &access, NOW).unwrap().what, What::Grew { stage: None, feats: vec![Feat::Unpacked] });
         let _ = fs::remove_dir_all(&dir);
     }
 }

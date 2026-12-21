@@ -2,7 +2,7 @@
 //! moods' props, the hats, the igloo they live beside and the Snow Run scene.
 //! Everything is the approved boards' SVG (`buddy_art`, or the strings here).
 
-use banada_core::buddy::{Buddy, Card, Glow, Species, Stage};
+use banada_core::buddy::{Buddy, Card, Feat, Glow, Species, Stage};
 use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Vec2};
 use serde::{Deserialize, Serialize};
 
@@ -64,14 +64,24 @@ impl Hat {
         }
     }
 
+    /// The achievement it comes with.
+    pub fn feat(self) -> Feat {
+        match self {
+            Hat::Toque => Feat::Unpacked,
+            Hat::Scarf => Feat::FullIgloo,
+            Hat::Goggles => Feat::IceLegs,
+            Hat::Lantern => Feat::NightWatch,
+        }
+    }
+
+    /// The hat an achievement comes with.
+    pub fn of(feat: Feat) -> Option<Hat> {
+        Hat::ALL.into_iter().find(|h| h.feat() == feat)
+    }
+
     /// What it takes, as on the board.
     pub fn how(self) -> &'static str {
-        match self {
-            Hat::Toque => "First pack installed",
-            Hat::Scarf => "Played with three friends",
-            Hat::Goggles => "1 000 m in Snow Run",
-            Hat::Lantern => "Opened Banada while the server slept",
-        }
+        self.feat().how()
     }
 
     fn art(self) -> &'static str {
@@ -100,7 +110,7 @@ impl Dressed {
 
     /// A friend's, from the lineup.
     pub fn from_card(card: &Card) -> Self {
-        let stage = Stage::of(card.days);
+        let stage = card.stage();
         // A hat from a newer Banada is left off.
         let hat = card.hat.as_deref().and_then(|h| Hat::ALL.into_iter().find(|hat| hat.word() == h));
         Dressed { buddy: card.buddy, stage, hat: hat.filter(|_| stage > Stage::Hatchling) }
@@ -321,13 +331,19 @@ pub fn paint_lantern(painter: &Painter, rect: Rect) {
 
 /// A hat on its own, for the list of hats; dim until earned.
 pub fn paint_hat(painter: &Painter, rect: Rect, hat: Hat, earned: bool) {
+    paint_feat(painter, rect, hat.feat(), earned);
+}
+
+/// An achievement's drawing (its hat, if it comes with one); dim until earned.
+pub fn paint_feat(painter: &Painter, rect: Rect, feat: Feat, earned: bool) {
+    let lines = Hat::of(feat).map_or_else(|| art::feat(feat), Hat::art);
     let color = if earned { AMBER } else { MUTED };
     let pose = Pose { alpha: if earned { 1.0 } else { 0.5 }, ..Pose::default() };
-    sprite::paint(painter, &format!("hat{hat:?}{earned}"), [0.0, 0.0, 44.0, 44.0], 16.0, rect, pose, |f| {
+    sprite::paint(painter, &format!("feat{feat:?}{earned}"), [0.0, 0.0, 44.0, 44.0], 16.0, rect, pose, |f| {
         let lines = format!(
             r##"<g fill="none" stroke="{}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{}</g>"##,
             hex(color),
-            hat.art()
+            lines
         );
         if earned { f.glow(5.0, color, &lines) } else { lines }
     });

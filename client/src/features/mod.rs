@@ -190,8 +190,7 @@ pub trait Feature {
     fn play(&mut self, _entry_id: &str, _cx: &mut Cx) -> bool {
         false
     }
-    /// What the player is playing right now, if anything. Only looked for
-    /// while the player shows it on Discord.
+    /// What the player is playing right now, if anything.
     fn playing(&self) -> Option<Playing> {
         None
     }

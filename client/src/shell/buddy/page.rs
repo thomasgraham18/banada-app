@@ -1,0 +1,413 @@
+//! The buddy's own page: who it is, its numbers, how it grows (with a sneak
+//! peek of what comes next), what helps it today, its achievements, hats
+//! and moods. The timeline and the moods are the boards "Growing up" and
+//! "One buddy, six moods" with the player's own buddy in them.
+
+use super::*;
+use banada_core::buddy::growth as all_points;
+use growth::{helps, progress, Help};
+
+/// A grown buddy's size on the timeline.
+const ON_LINE: f32 = 96.0;
+const GAP: f32 = 16.0;
+
+impl BuddyUi {
+    /// The page was left: a half-typed name is forgotten.
+    pub fn left_page(&mut self) {
+        self.rename = None;
+    }
+
+    pub fn page(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, friends: &[Friend]) -> Option<Nav> {
+        let mut nav = None;
+        let dressed = of(settings.get());
+        egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
+            kit::page_scroll(ui, |ui| {
+                let save = settings.get().buddy.clone();
+                let subtitle = format!("{} {}", lines::nature(&dressed.buddy), together(save.days));
+                if kit::page_header_with(ui, Some("Your buddy"), &save.name, Some(&subtitle), |ui| kit::secondary_button(ui, "Snow Run", true)) {
+                    nav = Some(Nav::Go(Page::SnowRun));
+                }
+                self.who(ui, &dressed, settings);
+                ui.add_space(space::XXL);
+                growing_up(ui, &dressed, &save);
+                ui.add_space(space::XL);
+                today(ui, &save);
+                ui.add_space(space::XXL);
+                achievements(ui, &save);
+                ui.add_space(space::XXL);
+                self.moods(ui, &dressed);
+                ui.add_space(space::XXL);
+                hats(ui, &dressed, settings);
+                ui.add_space(space::XL);
+                let found = format!(
+                    "{0}'s head is Banada's icon by the clock, with an amber dot when it has a parcel for you. Windows \
+                     hides new icons behind the ^ arrow there: drag {0} out of it to keep it in sight.",
+                    save.name
+                );
+                kit::dashed_note(ui, "By the clock", &found);
+                if friends.is_empty() && settings.get().skip_usage_id {
+                    ui.add_space(space::M);
+                    ui.label(RichText::new("Friends don't see your buddy: usage is off in Settings.").color(kit::MUTED));
+                }
+            });
+        });
+        nav
+    }
+
+    /// Its portrait, as it feels now, beside its traits and numbers.
+    fn who(&mut self, ui: &mut egui::Ui, d: &Dressed, settings: &mut SettingsStore) {
+        let save = settings.get().buddy.clone();
+        let width = ui.available_width();
+        let left = 280.0_f32.min(width * 0.4);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let (rect, _) = ui.allocate_exact_size(vec2(left, 300.0), Sense::hover());
+            kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::CYAN.gamma_multiply(0.5), 0.2);
+            let ground = rect.bottom() - 62.0;
+            // Smaller while young, but never lost in its frame.
+            let size = 150.0 * (0.4 + 0.6 * d.relative_size().min(1.0));
+            let full = size / d.relative_size();
+            let asleep = self.mood == Mood::UpToDate;
+            let line = [pos2(rect.left() + 20.0, ground + 1.5), pos2(rect.right() - 20.0, ground + 1.5)];
+            if let Mood::Installing(done) = self.mood {
+                ui.painter().line_segment(line, Stroke::new(3.0, kit::TRACK));
+                let end = line[0].lerp(line[1], done.unwrap_or(0.0).clamp(0.0, 1.0));
+                if end.x > line[0].x {
+                    kit::paint::neon_line(ui.painter(), vec![line[0], end], 3.0, kit::CYAN);
+                }
+            } else {
+                kit::paint::neon_line(ui.painter(), line.to_vec(), 3.0, kit::VIOLET);
+            }
+            let x = rect.center().x - 12.0;
+            let mut pose = Pose { alpha: if asleep { 0.7 } else { 1.0 }, ..Pose::default() };
+            let time = ui.input(|i| i.time);
+            let moves = self.moves() && ui.input(|i| i.focused);
+            if moves {
+                pose.scale.y = 1.0 + 0.015 * (time as f32 * 1.4).sin();
+                ui.ctx().request_repaint_after(Duration::from_millis(100));
+            }
+            let shimmer = if d.buddy.aurora && moves { ((time * 0.9).sin() * 0.5 + 0.5) as f32 } else { 0.0 };
+            art::paint_stage(ui.painter(), d, standing(d, pos2(x, ground), size), full, pose, shimmer);
+            paint_prop(ui.painter(), self.mood, self.visitor.as_ref(), pos2(x, ground), size, 1.0, asleep);
+            let (mood, color) = self.mood.on_the_board();
+            centred(ui.painter(), pos2(rect.center().x, ground + 22.0), mood, 12.0, color, 0.18);
+            let age = format!("{} · day {}", d.stage.label(), save.days.max(1));
+            centred(ui.painter(), pos2(rect.center().x, ground + 42.0), &age, 11.0, kit::MUTED, 0.14);
+
+            ui.add_space(space::L);
+            ui.vertical(|ui| {
+                ui.set_width(width - left - space::L);
+                kit::section_label(ui, "Traits");
+                ui.add_space(space::XS);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                    let b = &d.buddy;
+                    let (glow, accent) = (art::glow_color(b.glow), art::glow_color(b.accent));
+                    kit::tag(ui, b.species.label(), kit::CYAN);
+                    kit::tag(ui, &format!("{} glow", b.glow.label()), glow);
+                    if d.stage == Stage::Hatchling {
+                        kit::tag(ui, "Second colour: not yet", kit::MUTED);
+                    } else {
+                        kit::tag(ui, &format!("{} accent", b.accent.label()), accent);
+                    }
+                    kit::tag(ui, b.temper.label(), kit::VIOLET);
+                    if b.aurora {
+                        kit::tag(ui, "Aurora, 1 in 20", kit::MINT);
+                    }
+                });
+                ui.add_space(space::M);
+                kit::section_label(ui, "Name");
+                ui.add_space(space::XS);
+                let typed = self.rename.get_or_insert_with(|| save.name.clone());
+                let field = ui.add(egui::TextEdit::singleline(typed).desired_width(220.0).char_limit(NAME_CHARS));
+                if field.changed() {
+                    if let Some(name) = clean_name(typed) {
+                        settings.update(|s| s.buddy.name = name);
+                    }
+                }
+                ui.add_space(space::L);
+                kit::section_label(ui, "So far");
+                ui.add_space(space::S);
+                numbers(ui, &save);
+            });
+        });
+    }
+
+    /// The moods board, with this buddy. The one it is in now is lit.
+    fn moods(&self, ui: &mut egui::Ui, d: &Dressed) {
+        kit::section_label(ui, "One buddy, six moods");
+        ui.add_space(space::S);
+        let all = [Mood::UpToDate, Mood::Update(1), Mood::Installing(Some(0.43)), Mood::ServerAsleep, Mood::FriendIn, Mood::Broke];
+        // Its words need the grown-up look: a hatchling's props would cover it.
+        let grown = Dressed { stage: d.stage.max(Stage::Fledgling), ..*d };
+        let size = 88.0;
+        tiles(ui, &all, 170.0, 186.0, |ui, rect, mood| {
+            let now = std::mem::discriminant(mood) == std::mem::discriminant(&self.mood);
+            let (name, color) = mood.on_the_board();
+            let painter = ui.painter();
+            if now {
+                kit::paint::neon_rect(painter, rect, 1.0, color, 0.4);
+            } else {
+                painter.rect_stroke(rect, 0, Stroke::new(1.0, kit::LINE), egui::StrokeKind::Inside);
+            }
+            let ground = rect.top() + 112.0;
+            let x = rect.left() + rect.width() * 0.42;
+            let asleep = *mood == Mood::UpToDate;
+            let pose = Pose { alpha: if asleep { 0.55 } else { 1.0 }, ..Pose::default() };
+            art::paint_buddy(painter, &grown, standing(&grown, pos2(x, ground), size), size, pose, 0.0);
+            paint_prop(painter, *mood, self.visitor.as_ref(), pos2(x, ground), size, 0.75, asleep);
+            if let Mood::Installing(Some(done)) = mood {
+                let (from, to) = (pos2(rect.left() + 18.0, ground + 8.0), pos2(rect.right() - 18.0, ground + 8.0));
+                painter.line_segment([from, to], Stroke::new(3.0, kit::TRACK));
+                kit::paint::neon_line(painter, vec![from, from.lerp(to, *done)], 3.0, kit::CYAN);
+            }
+            let at = pos2(rect.left() + 14.0, rect.top() + 130.0);
+            let galley = painter.layout_job(kit::spaced_job(&name.to_uppercase(), kit::mono(11.0), color, 0.12));
+            painter.galley(at, galley, color);
+            let what = painter.layout(mood.explained().to_owned(), text(13.0), kit::TEXT, rect.width() - 24.0);
+            painter.galley(at + vec2(0.0, 20.0), what, kit::TEXT);
+        });
+    }
+}
+
+impl Mood {
+    /// Its name on the moods board, and its colour there.
+    fn on_the_board(self) -> (&'static str, Color32) {
+        match self {
+            Mood::UpToDate => ("All up to date", kit::MINT),
+            Mood::Update(_) => ("Update waiting", kit::AMBER),
+            Mood::Installing(_) => ("Installing", kit::CYAN),
+            Mood::ServerAsleep => ("Server asleep", kit::AMBER),
+            Mood::FriendIn => ("Friend came in", kit::VIOLET),
+            Mood::Broke => ("Something broke", kit::AMBER),
+        }
+    }
+
+    fn explained(self) -> &'static str {
+        match self {
+            Mood::UpToDate => "Asleep by the door. Nothing needs you.",
+            Mood::Update(_) => "Turns up with a parcel and waits politely.",
+            Mood::Installing(_) => "Paces the progress line until it is done.",
+            Mood::ServerAsleep => "Holds a lantern. Your packs still work.",
+            Mood::FriendIn => "Waves when someone else opens Banada.",
+            Mood::Broke => "Looks worried and offers to send a report.",
+        }
+    }
+}
+
+fn together(days: u32) -> String {
+    match days {
+        0 | 1 => "This is your first day together.".to_owned(),
+        n => format!("{n} days together so far."),
+    }
+}
+
+/// Small mono capitals around a point.
+fn centred(painter: &egui::Painter, at: Pos2, words: &str, size: f32, color: Color32, spacing: f32) {
+    let galley = painter.layout_job(kit::spaced_job(&words.to_uppercase(), kit::mono(size), color, spacing));
+    painter.galley(at - galley.size() / 2.0, galley, color);
+}
+
+/// Equal boxes, as many in a row as fit.
+fn tiles<T>(ui: &mut egui::Ui, items: &[T], min: f32, height: f32, mut draw: impl FnMut(&mut egui::Ui, Rect, &T)) {
+    let width = ui.available_width();
+    let fit = (((width + GAP) / (min + GAP)) as usize).clamp(1, items.len().max(1));
+    // No lonely last box: 6 go in rows of 6, 3, 2.
+    let per_row = (1..=fit).rev().find(|n| items.len().is_multiple_of(*n)).unwrap_or(fit);
+    let each = (width - GAP * (per_row - 1) as f32) / per_row as f32;
+    let rows = items.len().div_ceil(per_row);
+    let (all, _) = ui.allocate_exact_size(vec2(width, rows as f32 * (height + GAP) - GAP), Sense::hover());
+    for (i, item) in items.iter().enumerate() {
+        let at = all.min + vec2((i % per_row) as f32 * (each + GAP), (i / per_row) as f32 * (height + GAP));
+        draw(ui, Rect::from_min_size(at, vec2(each, height)), item);
+    }
+}
+
+fn numbers(ui: &mut egui::Ui, save: &crate::services::settings::BuddySave) {
+    let played = if save.played < 60 { format!("{} min", save.played) } else { format!("{} h", save.played / 60) };
+    let all = [
+        (save.days.max(1).to_string(), "Days together"),
+        (save.brought.to_string(), "Packs and updates"),
+        (played, "Played"),
+        (crate::shell::snow_run::metres(save.best), "Best slide"),
+        (save.fish.to_string(), "Fish caught"),
+        (save.slides.to_string(), "Slides"),
+    ];
+    tiles(ui, &all, 120.0, 46.0, |ui, rect, (value, what)| {
+        let painter = ui.painter();
+        painter.text(rect.left_top(), Align2::LEFT_TOP, value, text_strong(20.0), kit::WARM_WHITE);
+        painter.text(rect.left_top() + vec2(0.0, 27.0), Align2::LEFT_TOP, what, text(13.0), kit::MUTED);
+    });
+}
+
+/// The "Growing up" board: its four stages on a line, lit as far as it is.
+fn growing_up(ui: &mut egui::Ui, d: &Dressed, save: &crate::services::settings::BuddySave) {
+    let points = all_points(save.days, save.extra);
+    let next = d.stage.next();
+    kit::section_label(ui, "Growing up");
+    ui.add_space(space::XS);
+    let words = match next {
+        Some(next) => format!(
+            "{} of {} points to {}. That takes {} at most, less if you do things together.",
+            points,
+            next.from_points(),
+            next.label(),
+            kit::plural(lineup::days_until(next, points), "day")
+        ),
+        None => format!("{points} points, and as grown up as a buddy gets."),
+    };
+    ui.label(RichText::new(words).font(text(15.0)).color(kit::TEXT));
+    ui.add_space(space::S);
+
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 200.0), Sense::hover());
+    let column = rect.width() / 4.0;
+    let middle = |i: usize| rect.left() + column * (i as f32 + 0.5);
+    let ground = rect.bottom() - 30.0;
+    let line = rect.bottom() - 10.0;
+    let painter = ui.painter();
+    painter.hline(rect.x_range(), line, Stroke::new(2.0, kit::TRACK));
+    let here = Stage::ALL.iter().position(|s| *s == d.stage).unwrap_or(0);
+    let lit = match next {
+        Some(next) => {
+            let (from, to) = (d.stage.from_points(), next.from_points());
+            let along = points.saturating_sub(from) as f32 / (to - from) as f32;
+            egui::lerp(middle(here)..=middle(here + 1), along)
+        }
+        None => rect.right(),
+    };
+    kit::paint::neon_line(painter, vec![pos2(rect.left(), line), pos2(lit, line)], 2.0, kit::CYAN);
+    // The hat it will wear once it can.
+    let hat = save.wearing.filter(|h| save.hats.contains(h));
+    for (i, stage) in Stage::ALL.into_iter().enumerate() {
+        let hat = hat.filter(|_| stage > Stage::Hatchling);
+        let then = Dressed { stage, hat, ..*d };
+        // What is further away stays a secret: only its shadow.
+        let alpha = match i {
+            _ if i <= here => 1.0,
+            _ if i == here + 1 => 0.75,
+            _ => 0.14,
+        };
+        let size = ON_LINE * then.relative_size();
+        let pose = Pose { alpha, ..Pose::default() };
+        art::paint_stage(painter, &then, standing(&then, pos2(middle(i), ground), size), ON_LINE, pose, 0.0);
+        let color = if i <= here { kit::MINT } else if i == here + 1 { kit::AMBER } else { kit::MUTED };
+        painter.circle_filled(pos2(middle(i), line), 7.0, kit::GROUND);
+        kit::paint::neon_circle(painter, pos2(middle(i), line), 7.0, 2.0, color);
+        if i == here {
+            painter.circle_filled(pos2(middle(i), line), 3.5, color);
+        }
+    }
+    ui.add_space(space::S);
+    ui.columns(4, |columns| {
+        for (i, (ui, stage)) in columns.iter_mut().zip(Stage::ALL).enumerate() {
+            ui.vertical_centered(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.label(RichText::new(stage.label()).font(text_strong(17.0)).color(kit::WARM_WHITE));
+                let (when, color) = if i < here {
+                    ("Been there".to_owned(), kit::MINT)
+                } else if i == here {
+                    ("Now".to_owned(), kit::MINT)
+                } else if i == here + 1 {
+                    ("Sneak peek".to_owned(), kit::AMBER)
+                } else {
+                    (format!("{} points", stage.from_points()), kit::MUTED)
+                };
+                kit::mono_label(ui, &when, 11.0, color, 0.18);
+                let what = if i <= here + 1 { stage.brings() } else { "Still a secret." };
+                ui.label(RichText::new(what).font(text(13.0)).color(if i <= here + 1 { kit::TEXT } else { kit::MUTED }));
+            });
+        }
+    });
+}
+
+/// What helps it grow today, and what already did.
+fn today(ui: &mut egui::Ui, save: &crate::services::settings::BuddySave) {
+    use banada_core::buddy::{DAY_POINTS, EXTRA_A_DAY};
+    kit::card(ui, |ui| {
+        let got = DAY_POINTS + save.today_extra;
+        kit::progress_line(
+            ui,
+            "Growing today",
+            &format!("{got} of {} points", DAY_POINTS + EXTRA_A_DAY),
+            got as f32 / (DAY_POINTS + EXTRA_A_DAY) as f32,
+            ui.available_width(),
+            false,
+        );
+        for help in helps(save) {
+            help_row(ui, &help);
+        }
+        ui.label(
+            RichText::new(format!(
+                "Each thing counts once a day, and doing things adds up to {EXTRA_A_DAY} points a day. {} never shrinks and has no streaks to lose.",
+                save.name
+            ))
+            .color(kit::MUTED),
+        );
+    });
+}
+
+fn help_row(ui: &mut egui::Ui, help: &Help) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
+    let painter = ui.painter();
+    let full = help.of > 0 && help.done >= help.of;
+    let y = rect.center().y;
+    let points = painter.layout_job(kit::spaced_job(&format!("+{}", help.points), kit::mono(12.0), kit::MINT, 0.1));
+    painter.galley(pos2(rect.left(), y - points.size().y / 2.0), points, kit::MINT);
+    let (state, color) = match (help.done, help.of) {
+        (0, _) => ("Not yet", kit::MUTED),
+        (_, _) if full => ("Done", kit::MINT),
+        _ => ("Counted", kit::MINT),
+    };
+    let words = if help.done > 1 { format!("{state} {}x", help.done) } else { state.to_owned() };
+    let state = painter.layout_job(kit::spaced_job(&words.to_uppercase(), kit::mono(11.0), color, 0.12));
+    let width = state.size().x;
+    painter.galley(pos2(rect.right() - width, y - state.size().y / 2.0), state, color);
+    let color = if full { kit::MUTED } else { kit::TEXT };
+    kit::paint::text_elided(painter, pos2(rect.left() + 44.0, y), help.words, text(14.0), color, rect.width() - 60.0 - width);
+}
+
+fn achievements(ui: &mut egui::Ui, save: &crate::services::settings::BuddySave) {
+    kit::section_label(ui, &format!("Achievements · {} of {}", save.feats.len(), Feat::ALL.len()));
+    ui.add_space(space::S);
+    tiles(ui, Feat::ALL, 210.0, 92.0, |ui, rect, feat| {
+        let earned = save.feats.contains(feat);
+        let painter = ui.painter();
+        if earned {
+            kit::paint::neon_rect(painter, rect, 1.0, kit::AMBER.gamma_multiply(0.7), 0.2);
+        } else {
+            painter.rect_stroke(rect, 0, Stroke::new(1.0, kit::LINE), egui::StrokeKind::Inside);
+        }
+        let icon = Rect::from_center_size(pos2(rect.left() + 34.0, rect.center().y), Vec2::splat(40.0));
+        art::paint_feat(painter, icon, *feat, earned);
+        let x = rect.left() + 66.0;
+        let room = rect.right() - x - 10.0;
+        let name = if earned { kit::WARM_WHITE } else { kit::TEXT_BODY };
+        kit::paint::text_elided(painter, pos2(x, rect.top() + 21.0), feat.label(), text_strong(14.0), name, room);
+        let how = painter.layout(feat.how().to_owned(), text(12.5), kit::MUTED, room);
+        painter.galley(pos2(x, rect.top() + 32.0), how, kit::MUTED);
+        if let (false, Some((have, need))) = (earned, progress(*feat, save)) {
+            let (from, to) = (pos2(x, rect.bottom() - 10.0), pos2(rect.right() - 12.0, rect.bottom() - 10.0));
+            painter.line_segment([from, to], Stroke::new(2.0, kit::TRACK));
+            if have > 0 {
+                painter.line_segment([from, from.lerp(to, have as f32 / need as f32)], Stroke::new(2.0, kit::CYAN));
+            }
+        }
+        let hint = match (progress(*feat, save), Hat::of(*feat)) {
+            (Some((have, need)), _) if !earned => format!("{have} of {need}"),
+            (_, Some(hat)) => format!("Comes with a hat: {}", hat.label().to_lowercase()),
+            _ => return,
+        };
+        ui.interact(rect, ui.scope_id().with(("feat", feat.word())), Sense::hover()).on_hover_text(hint);
+    });
+}
+
+fn hats(ui: &mut egui::Ui, d: &Dressed, settings: &mut SettingsStore) {
+    kit::section_label(ui, "Hats");
+    let save = settings.get().buddy.clone();
+    for hat in Hat::ALL {
+        if hat_row(ui, hat, save.hats.contains(&hat), d.hat == Some(hat), d.stage) {
+            let on = save.wearing != Some(hat);
+            settings.update(|s| s.buddy.wearing = on.then_some(hat));
+        }
+    }
+}

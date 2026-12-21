@@ -31,7 +31,7 @@ use serde_json::{json, Value};
 
 use crate::{
     access::Access,
-    buddies::{Hatch, Lineup},
+    buddies::{Lineup, News, What},
     inbox::Post,
     publish::{PackStatus, PublishReport},
 };
@@ -182,6 +182,11 @@ impl BotLink {
             .map(|_| ())
     }
 
+    pub fn buddy_news(&self, n: &BuddyPost) -> Result<(), String> {
+        self.call(reqwest::Method::POST, "buddy", Some(&serde_json::to_value(n).map_err(|e| e.to_string())?))
+            .map(|_| ())
+    }
+
     pub fn alert(&self, a: &Alert) -> Result<(), String> {
         self.call(reqwest::Method::POST, "alert", Some(&serde_json::to_value(a).map_err(|e| e.to_string())?))
             .map(|_| ())
@@ -281,24 +286,55 @@ pub struct HatchPost {
     pub aurora: bool,
     /// Buddies in the igloo now.
     pub count: usize,
+    /// Its picture in `assets/buddies/`, without ".png".
+    pub picture: String,
 }
 
-impl From<&Hatch> for HatchPost {
-    fn from(h: &Hatch) -> Self {
-        let b = &h.card.buddy;
-        HatchPost {
-            friend: h.owner.clone(),
-            buddy: h.card.name.clone(),
-            species: b.species.label().to_lowercase(),
-            color: b.glow.label().to_lowercase(),
-            aurora: b.aurora,
-            count: h.count,
+/// "Pixel grew up", "Pixel earned Handy", or both at once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BuddyPost {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub friend: String,
+    pub buddy: String,
+    pub species: String,
+    pub color: String,
+    pub picture: String,
+    /// The stage it reached ("Fledgling"), and what that brings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stage: Option<Earned>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub achievements: Vec<Earned>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Earned {
+    pub name: &'static str,
+    pub how: &'static str,
+}
+
+fn tell(link: &BotLink, news: &News) -> Result<(), String> {
+    let b = &news.card.buddy;
+    let (friend, buddy) = (news.owner.clone(), news.card.name.clone());
+    let (species, color) = (b.species.label().to_lowercase(), b.glow.label().to_lowercase());
+    let picture = format!("{}-{}-{}", b.species.word(), b.glow.word(), b.accent.word());
+    match &news.what {
+        What::Hatched { count } => {
+            link.hatch(&HatchPost { friend, buddy, species, color, aurora: b.aurora, count: *count, picture })
         }
+        What::Grew { stage, feats } => link.buddy_news(&BuddyPost {
+            friend,
+            buddy,
+            species,
+            color,
+            picture,
+            stage: stage.map(|s| Earned { name: s.label(), how: s.brings() }),
+            achievements: feats.iter().map(|f| Earned { name: f.label(), how: f.how() }).collect(),
+        }),
     }
 }
 
-/// Called by the site server after it took `id`'s buddy card: if it is a new
-/// buddy, the bot welcomes it, on a thread of its own. A bot that is off is
+/// Called by the site server after it took `id`'s buddy card: if the buddy is
+/// new, grew up or achieved something, the bot says so, on a thread of its own. A bot that is off is
 /// told again later (`Lineup::news`).
 pub fn welcome(usage: &Path, lineup: &Arc<Lineup>, id: &str, access: &Access, now: u64) {
     if !lineup.maybe_news(id) {
@@ -308,11 +344,11 @@ pub fn welcome(usage: &Path, lineup: &Arc<Lineup>, id: &str, access: &Access, no
     if !link.hatches || !link.is_set_up() {
         return;
     }
-    let Some(hatch) = lineup.news(id, access, now) else { return };
+    let Some(news) = lineup.news(id, access, now) else { return };
     let lineup = lineup.clone();
     std::thread::spawn(move || {
-        if link.hatch(&HatchPost::from(&hatch)).is_ok() {
-            lineup.told(&hatch.id);
+        if tell(&link, &news).is_ok() {
+            lineup.told(&news);
         }
     });
 }

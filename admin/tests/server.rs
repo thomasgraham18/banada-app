@@ -535,7 +535,7 @@ fn the_buddy_lineup_is_for_approved_apps() {
     opts.addr = "127.0.0.1:0".parse().unwrap();
     let server = start_server(opts, quiet()).unwrap();
     let base = format!("http://{}", server.local_addr());
-    let card = Card { name: "Pixel".into(), buddy: Buddy::of(&sam), days: 21, hat: Some("toque".into()), best: 1980 };
+    let card = Card { name: "Pixel".into(), buddy: Buddy::of(&sam), days: 1, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![] };
     let post = serde_json::to_value(CardPost { card: Some(card.clone()) }).unwrap();
     let as_friend = |id: &str, usage: bool| {
         let id = ClientId { install_id: id.into(), usage, version: "0.14.0".into() };

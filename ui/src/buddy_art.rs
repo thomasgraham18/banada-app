@@ -3,7 +3,7 @@
 //! second colour `ACC`. Shapes are filled with the ground, so later ones
 //! cover earlier ones. Don't redraw them here; change the boards first.
 
-use banada_core::buddy::Species;
+use banada_core::buddy::{Feat, Species};
 
 pub fn species(s: Species) -> &'static str {
     match s {
@@ -23,3 +23,21 @@ pub const TOQUE: &str = r##"<path d="M8 30 Q8 10 22 10 Q36 10 36 30 Z"/><path d=
 pub const SCARF: &str = r##"<path d="M6 14 Q22 22 38 14 V22 Q22 30 6 22 Z"/><path d="M28 24 V40 H36 V22"/>"##;
 pub const GOGGLES: &str = r##"<circle cx="13" cy="22" r="8"/><circle cx="31" cy="22" r="8"/><path d="M21 22 H23 M5 22 H2 M39 22 H42"/>"##;
 pub const LAMP: &str = r##"<path d="M14 12 Q22 0 30 12"/><rect x="12" y="12" width="20" height="24"/><path d="M22 18 Q17 26 22 30 Q27 26 22 18"/>"##;
+
+/// The achievements' own drawings, 44 x 44 like the hats (not on the boards).
+pub fn feat(f: Feat) -> &'static str {
+    match f {
+        Feat::Unpacked => TOQUE,
+        Feat::FullIgloo => SCARF,
+        Feat::IceLegs => GOGGLES,
+        Feat::NightWatch => LAMP,
+        Feat::ParcelService => r##"<rect x="7" y="15" width="30" height="22"/><path d="M7 23 H37 M22 15 V37 M22 15 Q12 14 13 8 Q19 5 22 15 Q25 5 31 8 Q32 14 22 15"/>"##,
+        Feat::Handy => r##"<path d="M34 9 L28 15 L29 19 L33 20 L38 14 Q40 24 31 26 Q28 26 26 25 L13 38 Q9 40 6 36 Q4 33 7 30 L20 18 Q18 7 28 6 Q32 6 34 9 Z"/>"##,
+        Feat::Marathon => r##"<circle cx="22" cy="24" r="14"/><path d="M22 16 V24 L28 28 M18 5 H26 M22 5 V10"/>"##,
+        Feat::GoneFishing => r##"<path d="M4 23 Q17 9 30 23 Q17 37 4 23 Z M30 23 L40 14 V32 Z"/><path d="M12 21 H12.1 M19 18 Q22 23 19 28"/>"##,
+        Feat::Avalanche => r##"<path d="M3 36 L17 9 L26 26 L31 18 L41 36 Z"/><path d="M12 19 L16 23 L19 19 L22 19"/>"##,
+        Feat::Regular => r##"<rect x="7" y="10" width="30" height="27"/><path d="M7 18 H37 M15 6 V13 M29 6 V13 M16 27 L20 31 L28 23"/>"##,
+        Feat::Furniture => r##"<path d="M5 36 A17 17 0 0 1 39 36 Z"/><path d="M17 36 V32 A5 5 0 0 1 27 32 V36 M22 19 V26 M9 29 H15 M29 29 H35"/>"##,
+        Feat::Wardrobe => r##"<path d="M22 6 L27 17 L38 18 L30 26 L32 37 L22 31 L12 37 L14 26 L6 18 L17 17 Z"/>"##,
+    }
+}

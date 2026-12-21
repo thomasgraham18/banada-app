@@ -51,6 +51,11 @@ fn capital(name: &str) -> String {
 }
 
 impl HelpBar {
+    /// Is the owner helping right now?
+    pub fn connected(&self) -> bool {
+        self.help.state() == State::Connected
+    }
+
     /// Every frame, even while the window is minimized.
     pub fn logic(&mut self, ctx: &egui::Context) {
         // A minimized window isn't drawn, but the small bar must still appear.

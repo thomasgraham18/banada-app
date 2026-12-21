@@ -170,7 +170,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         );
         ui.add_space(6.0);
         ui.checkbox(&mut d.form.announce, "Post pack updates when I publish");
-        ui.checkbox(&mut d.form.hatches, "Welcome friends' new buddies");
+        ui.checkbox(&mut d.form.hatches, "Tell about friends' buddies (new, grown up, achievements)");
         ui.checkbox(&mut d.form.alerts, "DM me about help requests, reports and failed installs");
         ui.checkbox(&mut d.form.status, "Tell the bot how the Minecraft server is doing (for /server)");
         ui.add_space(8.0);

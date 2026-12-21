@@ -1,16 +1,19 @@
 //! The player's buddy: who it is, how it feels (from what the app already
 //! knows), its place beside the igloo on Home and in the sidebar, its menu,
-//! its hats and the days it has been around. The first meeting is in
-//! `hatch`, what it says in `lines`, the mini-game in `super::snow_run`.
+//! and its hats. The first meeting is in `hatch`, how it grows in `growth`,
+//! its own page in `page`, what it says in `lines`, the mini-game in
+//! `super::snow_run`.
 
+mod growth;
 mod hatch;
 pub mod lineup;
 mod lines;
+pub mod page;
 
 use std::time::{Duration, Instant};
 
 use banada_core::{
-    buddy::{Buddy, Card, Friend, Species, Stage, NAME_CHARS},
+    buddy::{Buddy, Card, Feat, Friend, Glow, Species, Stage, Temper, NAME_CHARS},
     identity::clean_name,
 };
 use banada_ui::{
@@ -25,19 +28,22 @@ use super::{Nav, Page};
 use crate::{
     features::{Feature, GameServer},
     services::{
-        notify::{Level, Notifications},
+        deeds::Deed,
+        notify::Notifications,
         settings::{Settings, SettingsStore},
+        tasks::Tasks,
     },
 };
 
-/// Metres in Snow Run for the goggles.
-const GOGGLES_AT: u32 = 1000;
 /// "Played with three friends": this many on the server, the player included.
 const PARTY: u32 = 4;
 /// How long after pressing Play the player counts as playing.
 const PLAYING_FOR: Duration = Duration::from_secs(6 * 60 * 60);
 /// Work that takes longer than this gets the offer of a slide.
 const LONG_WORK: Duration = Duration::from_secs(20);
+
+/// How long the sidebar shows what it just gained.
+const GAIN_SHOWS: Duration = Duration::from_secs(6);
 
 /// How the buddy feels: a friendlier status light.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -77,6 +83,16 @@ pub struct Facts {
     pub friend_in: bool,
 }
 
+/// Look around: what do the features, the running work and the site say?
+pub fn facts(features: &[Box<dyn Feature>], tasks: &Tasks, site_off: bool, friend_in: bool) -> Facts {
+    Facts {
+        updates: features.iter().map(|f| f.updates().len()).sum(),
+        working: tasks.running().next().map(|t| t.fraction),
+        server_asleep: server_asleep(site_off, features),
+        friend_in,
+    }
+}
+
 /// What matters most comes first.
 fn mood(broke: bool, facts: &Facts) -> Mood {
     if let Some(progress) = facts.working {
@@ -102,7 +118,7 @@ pub fn server_asleep(site_off: bool, features: &[Box<dyn Feature>]) -> bool {
 /// The buddy of these settings: the owner's pick, else the install id's own.
 pub fn of(settings: &Settings) -> Dressed {
     let save = &settings.buddy;
-    let stage = Stage::of(save.days);
+    let stage = growth::stage(save);
     Dressed {
         buddy: save.pick.unwrap_or_else(|| Buddy::of(&settings.install_id)),
         stage,
@@ -125,6 +141,8 @@ pub fn card(settings: &Settings) -> Option<Card> {
         days: save.days,
         hat: dressed.hat.map(|h| h.word().to_owned()),
         best: save.best,
+        extra: save.extra,
+        feats: save.feats.iter().map(|f| f.word().to_owned()).collect(),
     })
 }
 
@@ -143,6 +161,11 @@ pub struct BuddyUi {
     working_since: Option<Instant>,
     /// When Play was last pressed.
     played: Option<Instant>,
+    /// The game runs: when it was last seen, and for how long since the last
+    /// full minute.
+    playing: Option<(Instant, Duration)>,
+    /// Growth points it just got.
+    gained: Option<(u32, Instant)>,
     /// Home should scroll to its Updates list (the player said yes to several).
     pub show_updates: bool,
     /// Windows' "Animation effects" switch, looked up now and then.
@@ -166,6 +189,8 @@ impl Default for BuddyUi {
             rename: None,
             working_since: None,
             played: None,
+            playing: None,
+            gained: None,
             show_updates: false,
             motion: (true, None),
             #[cfg(debug_assertions)]
@@ -191,8 +216,52 @@ impl BuddyUi {
     pub fn hatch(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore) {
         let moves = self.moves();
         if let Some(name) = self.hatch.show(ui, settings.get(), moves) {
-            settings.update(|s| s.buddy.name = name);
+            settings.update(|s| {
+                s.buddy.name = name;
+                s.buddy.since = crate::services::local_date();
+            });
         }
+    }
+
+    /// The player did something that helps it grow.
+    pub fn did(&mut self, deed: &Deed, settings: &mut SettingsStore, notes: &mut Notifications) {
+        if Self::waiting_at_the_door(settings) {
+            return;
+        }
+        let points = growth::did(deed, settings, notes, &crate::services::local_date());
+        self.gain(points);
+    }
+
+    /// A slide in Snow Run ended.
+    pub fn slid(&mut self, metres: u32, settings: &mut SettingsStore, notes: &mut Notifications) {
+        if metres >= growth::SLIDE {
+            self.did(&Deed::Slide, settings, notes);
+        }
+    }
+
+    fn gain(&mut self, points: u32) {
+        if points > 0 {
+            self.gained = Some((points, Instant::now()));
+        }
+    }
+
+    /// Time the game, a minute at a time.
+    fn watch_the_game(&mut self, runs: bool, settings: &mut SettingsStore, notes: &mut Notifications) {
+        if !runs {
+            self.playing = None;
+            return;
+        }
+        const MINUTE: Duration = Duration::from_secs(60);
+        let now = Instant::now();
+        let (seen, mut spent) = self.playing.unwrap_or((now, Duration::ZERO));
+        // A PC that slept wasn't playing.
+        spent += now.duration_since(seen).min(MINUTE);
+        if spent >= MINUTE {
+            spent -= MINUTE;
+            let points = growth::played_a_minute(settings, notes, &crate::services::local_date());
+            self.gain(points);
+        }
+        self.playing = Some((now, spent));
     }
 
     pub fn play_pressed(&mut self) {
@@ -214,7 +283,8 @@ impl BuddyUi {
         }
     }
 
-    /// Every frame, also in the tray: the mood, and hats that were earned.
+    /// Every frame, also in the tray: the mood, the time played, and what was
+    /// achieved.
     /// `open` = the player can see the window.
     pub fn poll(&mut self, facts: &Facts, features: &[Box<dyn Feature>], settings: &mut SettingsStore, notes: &mut Notifications, open: bool) {
         self.mood = mood(self.broke, facts);
@@ -230,23 +300,31 @@ impl BuddyUi {
             return;
         }
         if open {
-            another_day(settings, notes, &crate::services::local_date());
+            growth::another_day(settings, notes, &crate::services::local_date());
         }
+        if settings.get().buddy.version != env!("CARGO_PKG_VERSION") {
+            // Banada itself was updated (not: this is the first time it looks).
+            if !settings.get().buddy.version.is_empty() {
+                self.did(&Deed::Brought("banada".into()), settings, notes);
+            }
+            settings.update(|s| s.buddy.version = env!("CARGO_PKG_VERSION").into());
+        }
+        let runs = features.iter().any(|f| f.playing().is_some());
+        self.watch_the_game(runs, settings, notes);
         let players = features.iter().filter_map(|f| match f.game_server() {
             Some(GameServer::Awake { players }) => Some(players),
             _ => None,
         });
-        let playing = self.played.is_some_and(|at| at.elapsed() < PLAYING_FOR);
-        for (hat, earned) in [
-            (Hat::Toque, features.iter().any(|f| f.has_installed())),
-            (Hat::Scarf, playing && players.max().unwrap_or(0) >= PARTY),
-            (Hat::Goggles, settings.get().buddy.best >= GOGGLES_AT),
-            (Hat::Lantern, open && facts.server_asleep),
-        ] {
-            if earned {
-                earn(hat, settings, notes);
-            }
-        }
+        let playing = runs || self.played.is_some_and(|at| at.elapsed() < PLAYING_FOR);
+        let seen: Vec<Feat> = [
+            (Feat::Unpacked, features.iter().any(|f| f.has_installed())),
+            (Feat::FullIgloo, playing && players.max().unwrap_or(0) >= PARTY),
+            (Feat::NightWatch, open && facts.server_asleep),
+        ]
+        .into_iter()
+        .filter_map(|(feat, now)| now.then_some(feat))
+        .collect();
+        growth::achieve(&seen, settings, notes);
     }
 
     /// Does Windows want things to move? (Settings, Accessibility, Animation effects.)
@@ -319,7 +397,7 @@ impl BuddyUi {
         };
         let foot = standing(&dressed, pos2(x, ground - act.lift), size);
         art::paint_stage(ui.painter(), &dressed, foot, 92.0, pose, shimmer);
-        self.paint_prop(ui, x, ground, size, asleep);
+        paint_prop(ui.painter(), self.mood, self.visitor.as_ref(), pos2(x, ground), size, 1.0, asleep);
 
         // The buddy is a button: its menu.
         let hit = Rect::from_min_max(pos2(x - size * 0.45, ground - size * 0.9), pos2(x + size * 0.45, ground + 4.0));
@@ -351,40 +429,6 @@ impl BuddyUi {
             }
         }
         nav
-    }
-
-    /// What it holds or shows beside itself, placed as on the moods board
-    /// (there around a buddy of 100).
-    fn paint_prop(&self, ui: &egui::Ui, x: f32, ground: f32, size: f32, asleep: bool) {
-        let painter = ui.painter();
-        let k = size / 100.0;
-        match self.mood {
-            Mood::UpToDate if asleep => {
-                let job = kit::spaced_job("Z Z Z", kit::mono(16.0), kit::MUTED, 0.3);
-                let galley = painter.layout_job(job);
-                painter.galley(pos2(x + 2.0 * k, ground - 88.0 * k - galley.size().y), galley, kit::MUTED);
-            }
-            Mood::Update(_) => {
-                art::paint_parcel(painter, Rect::from_min_size(pos2(x + 33.0 * k, ground + 8.0 - 40.0), Vec2::splat(40.0)));
-            }
-            Mood::FriendIn => {
-                if let Some(friend) = &self.visitor {
-                    let pal = Dressed::from_card(&friend.card);
-                    let foot = standing(&pal, pos2(x + 48.0 * k, ground), 64.0 * k);
-                    art::paint_buddy(painter, &pal, foot, 64.0 * k, Pose::default(), 0.0);
-                }
-            }
-            Mood::ServerAsleep => {
-                art::paint_lantern(painter, Rect::from_min_size(pos2(x + 33.0 * k, ground + 9.0 - 48.0), vec2(34.0, 48.0)));
-            }
-            Mood::Broke => {
-                let galley = painter.layout_no_wrap("!".to_owned(), kit::mono(11.0), kit::AMBER);
-                let rect = Rect::from_min_size(pos2(x + 40.0 * k, ground - 87.0 * k), vec2(26.0, 22.0));
-                kit::paint::neon_rect(painter, rect, 1.0, kit::AMBER, 0.35);
-                painter.galley(rect.center() - galley.size() / 2.0, galley, kit::AMBER);
-            }
-            Mood::UpToDate | Mood::Installing(_) => {}
-        }
     }
 
     /// Where it is in its little act right now. Between tricks nothing
@@ -457,27 +501,38 @@ impl BuddyUi {
 
     // ---------------------------------------------------- Sidebar and menu ---
 
-    /// The sidebar's footer: the buddy, its name and what it is up to.
-    pub fn footer(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore) -> Option<Nav> {
+    /// The sidebar's footer: the buddy as it feels, its name and what it is
+    /// up to (or what it just gained). Clicking it opens its page.
+    pub fn footer(&mut self, ui: &mut egui::Ui, settings: &SettingsStore, open: bool) -> Option<Nav> {
         let dressed = of(settings.get());
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 61.0), Sense::click());
         let painter = ui.painter();
         painter.hline(rect.x_range(), rect.top() + 0.5, Stroke::new(1.0, kit::LINE));
         // 44 whatever its age, or a hatchling would be a dot.
-        let pose = Pose::default();
-        art::paint_buddy(painter, &dressed, pos2(rect.left() + 22.0, rect.bottom()), 44.0, pose, 0.0);
+        let asleep = self.mood == Mood::UpToDate;
+        let pose = Pose { alpha: if asleep { 0.6 } else { 1.0 }, ..Pose::default() };
+        let foot = pos2(rect.left() + 20.0, rect.bottom());
+        art::paint_buddy(painter, &dressed, foot, 44.0, pose, 0.0);
+        paint_prop(painter, self.mood, self.visitor.as_ref(), foot - vec2(0.0, 6.0), 44.0, 0.45, asleep);
         let save = &settings.get().buddy;
-        let x = rect.left() + 56.0;
-        let color = if response.hovered() { kit::CYAN } else { kit::WARM_WHITE };
+        let x = rect.left() + 60.0;
+        let color = if response.hovered() || open { kit::CYAN } else { kit::WARM_WHITE };
         painter.text(pos2(x, rect.top() + 32.0), Align2::LEFT_CENTER, &save.name, text_strong(14.0), color);
-        let line = format!("{} · day {}", self.mood.word(), save.days.max(1)).to_uppercase();
-        let galley = painter.layout_job(kit::spaced_job(&line, kit::mono(10.0), kit::MUTED, 0.14));
-        painter.galley(pos2(x, rect.top() + 44.0), galley, kit::MUTED);
-        let response = response.on_hover_cursor(CursorIcon::PointingHand);
-        self.menu(&response, settings)
+        let gained = self.gained.filter(|(_, at)| at.elapsed() < GAIN_SHOWS);
+        let (line, color) = match gained {
+            Some((points, at)) => {
+                ui.ctx().request_repaint_after(GAIN_SHOWS.saturating_sub(at.elapsed()));
+                (format!("Grew +{points}"), kit::MINT)
+            }
+            None => (format!("{} · day {}", self.mood.word(), save.days.max(1)), kit::MUTED),
+        };
+        let galley = painter.layout_job(kit::spaced_job(&line.to_uppercase(), kit::mono(10.0), color, 0.14));
+        painter.galley(pos2(x, rect.top() + 44.0), galley, color);
+        let hint = format!("See how {} is doing", save.name);
+        response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(hint).clicked().then_some(Nav::Go(Page::Buddy))
     }
 
-    /// Clicking the buddy: rename, hats, Snow Run.
+    /// Clicking the buddy on Home: rename, hats, its page, Snow Run.
     fn menu(&mut self, response: &Response, settings: &mut SettingsStore) -> Option<Nav> {
         let mut nav = None;
         let shown = egui::Popup::from_toggle_button_response(response)
@@ -514,10 +569,16 @@ impl BuddyUi {
                     }
                 }
                 ui.add_space(space::M);
-                if kit::small_button(ui, "Snow Run", true) {
-                    nav = Some(Nav::Go(Page::SnowRun));
-                    ui.close();
-                }
+                ui.horizontal(|ui| {
+                    if kit::small_button(ui, &format!("All about {}", save.name), true) {
+                        nav = Some(Nav::Go(Page::Buddy));
+                        ui.close();
+                    }
+                    if kit::small_button(ui, "Snow Run", true) {
+                        nav = Some(Nav::Go(Page::SnowRun));
+                        ui.close();
+                    }
+                });
                 ui.add_space(space::S);
             });
         if shown.is_none() && !egui::Popup::is_any_open(&response.ctx) {
@@ -562,6 +623,15 @@ impl BuddyUi {
                     self.hatch.skip_to(word);
                 }
                 "aurora" => buddy.aurora = true,
+                // A few weeks in, for its page.
+                "lived" => {
+                    (save.days, save.extra, save.brought, save.played, save.fish, save.slides) = (14, 58, 7, 640, 83, 21);
+                    (save.best, save.today_extra) = (1412, 6);
+                    save.today = vec!["brought:pack".into(), "tool:check-pc".into()];
+                    save.tools = vec!["check-pc".into(), "send".into()];
+                    save.hats = vec![Hat::Toque, Hat::Goggles];
+                    save.last_day = crate::services::local_date();
+                }
                 _ => {
                     if let Some(stage) = Stage::ALL.into_iter().find(|s| s.label().eq_ignore_ascii_case(word)) {
                         save.days = stage.from_day() + 12;
@@ -610,6 +680,41 @@ pub fn standing(d: &Dressed, ground: Pos2, size: f32) -> Pos2 {
         _ => 104.0,
     };
     ground + vec2(0.0, size * (120.0 - feet) / 120.0)
+}
+
+/// What it holds or shows beside itself, placed as on the moods board
+/// (there around a buddy of 100). `ground`: where it stands; `prop`: 1 for
+/// the board's sizes, less where the buddy is small.
+fn paint_prop(painter: &egui::Painter, mood: Mood, visitor: Option<&Friend>, ground: Pos2, size: f32, prop: f32, asleep: bool) {
+    let k = size / 100.0;
+    let (x, ground) = (ground.x, ground.y);
+    match mood {
+        Mood::UpToDate if asleep => {
+            let job = kit::spaced_job("Z Z Z", kit::mono((16.0 * prop).max(8.0)), kit::MUTED, 0.3);
+            let galley = painter.layout_job(job);
+            painter.galley(pos2(x + 2.0 * k, ground - 88.0 * k - galley.size().y), galley, kit::MUTED);
+        }
+        Mood::Update(_) => {
+            art::paint_parcel(painter, Rect::from_min_size(pos2(x + 33.0 * k, ground - 32.0 * prop), Vec2::splat(40.0 * prop)));
+        }
+        Mood::FriendIn => {
+            // Before anyone came in (the moods list): the board's fox.
+            let fox = Dressed::plain(Buddy { species: Species::Fox, glow: Glow::Violet, accent: Glow::Amber, temper: Temper::Nosy, aurora: false });
+            let pal = visitor.map_or(fox, |f| Dressed::from_card(&f.card));
+            let foot = standing(&pal, pos2(x + 48.0 * k, ground), 64.0 * k);
+            art::paint_buddy(painter, &pal, foot, 64.0 * k, Pose::default(), 0.0);
+        }
+        Mood::ServerAsleep => {
+            art::paint_lantern(painter, Rect::from_min_size(pos2(x + 33.0 * k, ground - 39.0 * prop), vec2(34.0, 48.0) * prop));
+        }
+        Mood::Broke => {
+            let galley = painter.layout_no_wrap("!".to_owned(), kit::mono((11.0 * prop).max(9.0)), kit::AMBER);
+            let rect = Rect::from_min_size(pos2(x + 40.0 * k, ground - 87.0 * k), vec2(26.0, 22.0) * prop.max(0.55));
+            kit::paint::neon_rect(painter, rect, 1.0, kit::AMBER, 0.35);
+            painter.galley(rect.center() - galley.size() / 2.0, galley, kit::AMBER);
+        }
+        Mood::UpToDate | Mood::Installing(_) => {}
+    }
 }
 
 /// "Send to Thomas", or without a name to put there.
@@ -679,45 +784,6 @@ fn hat_row(ui: &mut egui::Ui, hat: Hat, earned: bool, worn: bool, stage: Stage) 
     response.on_hover_text(hat.how()).clicked()
 }
 
-/// Count today if Banada wasn't opened yet today. Days only add up: no
-/// streaks to lose.
-fn another_day(settings: &mut SettingsStore, notes: &mut Notifications, today: &str) {
-    if settings.get().buddy.last_day == today {
-        return;
-    }
-    let before = Stage::of(settings.get().buddy.days);
-    settings.update(|s| {
-        s.buddy.last_day = today.to_owned();
-        s.buddy.days = s.buddy.days.saturating_add(1);
-    });
-    let save = &settings.get().buddy;
-    let now = Stage::of(save.days);
-    if now > before {
-        let what = match now {
-            Stage::Hatchling => "",
-            Stage::Fledgling => "Its second colour has come in, and it can wear hats now.",
-            Stage::Grown => "It is full size, and knows a few new tricks.",
-            Stage::Elder => "A faint aurora follows it around. Only long-timers ever have one.",
-        };
-        notes.push(Level::Success, format!("{} grew up: {}", save.name, now.label()), what);
-    }
-}
-
-fn earn(hat: Hat, settings: &mut SettingsStore, notes: &mut Notifications) {
-    if settings.get().buddy.hats.contains(&hat) {
-        return;
-    }
-    settings.update(|s| {
-        // The very first one goes straight on.
-        if s.buddy.hats.is_empty() {
-            s.buddy.wearing = Some(hat);
-        }
-        s.buddy.hats.push(hat);
-    });
-    let name = &settings.get().buddy.name;
-    notes.push(Level::Success, format!("{name} earned a hat: {}", hat.label()), format!("{}. Click {name} to see its hats.", hat.how()));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -744,32 +810,14 @@ mod tests {
     }
 
     #[test]
-    fn it_grows_by_days_opened_and_never_back() {
-        let (mut settings, mut notes) = (store(), Notifications::default());
-        for day in 0..20 {
-            let day = format!("2026-01-{:02}", day + 1);
-            another_day(&mut settings, &mut notes, &day);
-            another_day(&mut settings, &mut notes, &day); // the same day counts once
-        }
-        assert_eq!(settings.get().buddy.days, 20);
-        assert_eq!(of(settings.get()).stage, Stage::Fledgling);
-        assert_eq!(notes.newest_first().count(), 1);
-        // A long time away changes nothing but the next day.
-        another_day(&mut settings, &mut notes, "2026-09-01");
-        assert_eq!(settings.get().buddy.days, 21);
-    }
-
-    #[test]
-    fn hats_are_earned_once_and_wait_for_a_fledgling() {
-        let (mut settings, mut notes) = (store(), Notifications::default());
-        earn(Hat::Lantern, &mut settings, &mut notes);
-        earn(Hat::Lantern, &mut settings, &mut notes);
-        earn(Hat::Toque, &mut settings, &mut notes);
-        assert_eq!(settings.get().buddy.hats, [Hat::Lantern, Hat::Toque]);
-        assert_eq!(settings.get().buddy.wearing, Some(Hat::Lantern), "the first one goes on by itself");
-        assert_eq!(notes.newest_first().count(), 2);
-        assert_eq!(of(settings.get()).hat, None, "a hatchling is too small");
-        settings.update(|s| s.buddy.days = 20);
+    fn a_hatchling_is_too_small_for_hats() {
+        let mut settings = store();
+        settings.update(|s| {
+            s.buddy.hats = vec![Hat::Lantern];
+            s.buddy.wearing = Some(Hat::Lantern);
+        });
+        assert_eq!(of(settings.get()).hat, None);
+        settings.update(|s| (s.buddy.days, s.buddy.extra) = (12, 80));
         assert_eq!(of(settings.get()).hat, Some(Hat::Lantern));
     }
 

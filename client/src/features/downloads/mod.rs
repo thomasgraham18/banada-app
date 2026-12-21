@@ -27,7 +27,10 @@ use eframe::egui::{self, RichText};
 
 use crate::{
     features::{is_newer, Card, ContentUpdate, Cx, Feature},
-    services::tasks::{Ended, TaskId, TaskState},
+    services::{
+        deeds::Deed,
+        tasks::{Ended, TaskId, TaskState},
+    },
 };
 
 use history::History;
@@ -216,6 +219,7 @@ impl Downloads {
                 }
             }
         });
+        cx.tasks.counts_as(task, Deed::Brought(packs[index].entry.id.clone()));
         self.running.push(Running {
             task,
             pack: packs[index].entry.id.clone(),

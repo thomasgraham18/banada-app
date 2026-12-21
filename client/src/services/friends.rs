@@ -161,6 +161,8 @@ impl Friends {
                 days,
                 hat: hat.map(str::to_owned),
                 best,
+                extra: 0,
+                feats: vec![],
             },
             here,
         };
@@ -185,7 +187,7 @@ mod tests {
     use banada_core::buddy::Buddy;
 
     fn friend(name: &str, here: bool) -> Friend {
-        let card = Card { name: name.into(), buddy: Buddy::of(name), days: 1, hat: None, best: 0 };
+        let card = Card { name: name.into(), buddy: Buddy::of(name), days: 1, hat: None, best: 0, extra: 0, feats: vec![] };
         Friend { key: name.into(), owner: name.into(), card, here }
     }
 

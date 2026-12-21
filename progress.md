@@ -3,6 +3,8 @@
 Last updated: 2026-12-21. Read `agent.md` first for conventions and rules.
 
 ## Where things stand
+- On `main`, not released: the buddy's own page, growth points, achievements and their Discord posts. Needs
+  a release, the site server restarted on it and Banada Bot updated.
 - **Banada 0.15.0** is released (2026-12-21), with its updates served from the owner's site. It adds
   Send files (into the owner's Inbox) and Banada on the Discord profile. 0.14.0 added
   buddies (with the friends' lineup, Snow Run and Discord welcomes), Check my PC as a full health check,

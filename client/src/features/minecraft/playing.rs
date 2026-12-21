@@ -52,11 +52,6 @@ impl Games {
         });
         self.looking = Some(rx);
     }
-
-    /// Nobody wants to know now: forget what was seen.
-    pub fn rest(&mut self) {
-        *self = Games::default();
-    }
 }
 
 /// `-Djava.library.path=C:/…/instances/<folder>/natives`

@@ -4,6 +4,7 @@
 
 pub mod background;
 pub mod content;
+pub mod deeds;
 pub mod diagnostics;
 pub mod dirs;
 pub mod discord;

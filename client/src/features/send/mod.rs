@@ -24,7 +24,10 @@ use eframe::egui::{self, RichText};
 
 use crate::{
     features::{Card, Cx, Feature},
-    services::tasks::{Ended, Reporter, TaskId},
+    services::{
+        deeds::{Deed, Tool},
+        tasks::{Ended, Reporter, TaskId},
+    },
 };
 use outbox::{Item, Outbox};
 
@@ -92,7 +95,9 @@ impl SendFiles {
         let owner = self.owner().to_owned();
         let tell = self.outcomes.0.clone();
         let name = format!("Sending {} to {owner}", plural(items.len(), "file"));
-        self.running = Some(cx.tasks.spawn(name, move |r| run(r, &items, &batch, &note, &owner, &tell)));
+        let task = cx.tasks.spawn(name, move |r| run(r, &items, &batch, &note, &owner, &tell));
+        cx.tasks.counts_as(task, Deed::Tool(Tool::Send));
+        self.running = Some(task);
         self.note.clear();
     }
 

@@ -47,7 +47,10 @@ use eframe::egui::{self, RichText};
 
 use crate::{
     features::{is_newer, mods::worker::Changes, Card, ContentUpdate, Cx, Feature, GameServer, GuideStep, Playable, Playing},
-    services::tasks::{Ended, Reporter, TaskId, TaskState},
+    services::{
+        deeds::{Deed, Tool},
+        tasks::{Ended, Reporter, TaskId, TaskState},
+    },
 };
 use playing::Games;
 use servers::Servers;
@@ -343,6 +346,7 @@ impl Minecraft {
             report_outcome(action, &entry.id, &entry.version, &result);
             ended(result, "minecraft: install")
         });
+        cx.tasks.counts_as(task, Deed::Brought(id.clone()));
         self.running.push(Running { task, pack: id, job: Job::Install });
         true
     }
@@ -376,6 +380,7 @@ impl Minecraft {
             report_outcome("repair", &entry.id, &entry.version, &result);
             ended(result, "minecraft: repair")
         });
+        cx.tasks.counts_as(task, Deed::Tool(Tool::Repair));
         self.running.push(Running { task, pack: id, job: Job::Repair });
     }
 
@@ -1225,11 +1230,8 @@ impl Feature for Minecraft {
             let wanted = packs.iter().filter_map(server_of);
             self.servers.poll(wanted, cx.egui);
         }
-        if cx.settings.get().hide_from_discord {
-            self.games.rest();
-        } else {
-            self.games.poll(cx.egui);
-        }
+        // For the Discord profile, and the buddy grows with playing.
+        self.games.poll(cx.egui);
         if let Some(checking) = &self.checking {
             let result = match checking.rx.try_recv() {
                 Ok(result) => Some(result),

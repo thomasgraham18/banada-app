@@ -24,9 +24,16 @@ pub struct PcCheck {
     checking: Option<Receiver<Vec<Finding>>>,
     /// Checked since this page was opened.
     fresh: bool,
+    /// A check ended (`just_checked`).
+    ended: bool,
 }
 
 impl PcCheck {
+    /// Did a check end since the last look?
+    pub fn just_checked(&mut self) -> bool {
+        std::mem::take(&mut self.ended)
+    }
+
     /// The page was left: check again next time.
     pub fn left(&mut self) {
         self.fresh = false;
@@ -64,6 +71,7 @@ pub fn show(ui: &mut egui::Ui, check: &mut PcCheck, report: impl FnOnce(&mut egu
         match rx.try_recv() {
             Ok(found) => {
                 check.found = found;
+                check.ended = true;
                 check.checking = None;
             }
             Err(TryRecvError::Empty) => {}
