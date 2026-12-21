@@ -1,0 +1,158 @@
+//! The friends' lineup on Home: everyone's buddy outside the igloo, the ones
+//! whose owners have Banada open lit up. Pointing at one shows how far along
+//! it is. Also the Snow Run board, from the same cards.
+
+use banada_core::buddy::{growth, Card, Feat, Friend, Stage, DAY_POINTS};
+use banada_ui::{self as kit, buddy::{self as art, Dressed}, space, sprite::Pose, text_strong};
+use eframe::egui::{self, pos2, vec2, Align2, Rect, RichText, Sense};
+
+use crate::shell::snow_run::metres;
+
+/// A grown buddy's size, as on the board.
+const SIZE: f32 = 72.0;
+/// Room for a name of 14 letters.
+const PLACE: f32 = 112.0;
+/// Under the violet line's top: the two lines of words.
+const WORDS: f32 = 44.0;
+/// How many the Snow Run board shows.
+const BOARD: usize = 5;
+
+/// "Sam", or what a friend without a name is called.
+pub fn owner(f: &Friend) -> &str {
+    if f.owner.is_empty() { "A friend" } else { &f.owner }
+}
+
+struct Place<'a> {
+    owner: &'a str,
+    card: &'a Card,
+    here: bool,
+}
+
+/// Nothing at all until there is someone besides the player.
+pub fn show(ui: &mut egui::Ui, mine: Option<&Card>, others: &[Friend]) {
+    if others.is_empty() {
+        return;
+    }
+    let me = mine.map(|card| Place { owner: "You", card, here: true });
+    let places: Vec<Place> = me.into_iter().chain(others.iter().map(|f| Place { owner: owner(f), card: &f.card, here: f.here })).collect();
+    kit::section_label(ui, &format!("{} inside", kit::plural(places.len(), "friend")));
+    ui.add_space(space::S);
+    let per_row = ((ui.available_width() / PLACE) as usize).max(1);
+    for (n, row) in places.chunks(per_row).enumerate() {
+        if n > 0 {
+            ui.add_space(space::M);
+        }
+        // An elder's aurora reaches higher than its head.
+        let tall = if row.iter().any(|p| p.card.stage() == Stage::Elder) { 122.0 } else { 82.0 };
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), tall + WORDS), Sense::hover());
+        for (i, place) in row.iter().enumerate() {
+            let left = rect.left() + i as f32 * PLACE;
+            one(ui, Rect::from_min_size(pos2(left, rect.top()), vec2(PLACE, rect.height())), place);
+        }
+        let y = rect.bottom() - 1.5;
+        kit::paint::neon_line(ui.painter(), vec![pos2(rect.left(), y), pos2(rect.right(), y)], 3.0, kit::VIOLET);
+    }
+}
+
+fn one(ui: &mut egui::Ui, rect: Rect, place: &Place) {
+    let dressed = Dressed::from_card(place.card);
+    let painter = ui.painter();
+    let foot = pos2(rect.center().x, rect.bottom() - WORDS);
+    let alpha = if place.here { 1.0 } else { 0.45 };
+    art::paint_stage(painter, &dressed, super::standing(&dressed, foot, SIZE * dressed.relative_size()), SIZE, Pose { alpha, ..Pose::default() }, 0.0);
+    let color = if place.here { kit::WARM_WHITE } else { kit::MUTED };
+    painter.text(foot + vec2(0.0, 13.0), Align2::CENTER_CENTER, &place.card.name, text_strong(14.0), color);
+    let color = if place.here { kit::MINT } else { kit::MUTED };
+    let who: String = place.owner.chars().take(12).collect();
+    let galley = painter.layout_job(kit::spaced_job(&who.to_uppercase(), kit::mono(10.0), color, 0.14));
+    painter.galley(pos2(foot.x - galley.size().x / 2.0, foot.y + 24.0), galley, color);
+
+    let response = ui.interact(rect.shrink(4.0), ui.scope_id().with(("friend", rect.left() as i32, rect.top() as i32)), Sense::hover());
+    response.on_hover_ui(|ui| progress(ui, place, &dressed));
+}
+
+/// How far along a buddy is.
+fn progress(ui: &mut egui::Ui, place: &Place, d: &Dressed) {
+    ui.set_max_width(260.0);
+    let b = d.buddy;
+    ui.label(RichText::new(&place.card.name).font(text_strong(15.0)).color(kit::WARM_WHITE));
+    ui.label(RichText::new(format!("{} · {}", b.species.label(), b.temper.label().to_lowercase())).color(kit::MUTED));
+    for line in facts(place.card, d) {
+        ui.label(RichText::new(line).color(kit::TEXT));
+    }
+    if place.owner != "You" {
+        let (words, color) = if place.here { ("In Banada right now", kit::MINT) } else { ("Not in Banada right now", kit::MUTED) };
+        ui.label(RichText::new(words).color(color));
+    }
+}
+
+/// Days until this stage for a buddy that does nothing but be there.
+pub fn days_until(next: Stage, points: u32) -> usize {
+    next.from_points().saturating_sub(points).div_ceil(DAY_POINTS) as usize
+}
+
+fn facts(card: &Card, d: &Dressed) -> Vec<String> {
+    let mut lines = vec![format!("{} · day {}", d.stage.label(), card.days.max(1))];
+    if let Some(next) = d.stage.next() {
+        lines.push(format!("{} in {} or sooner", next.label(), kit::plural(days_until(next, growth(card.days, card.extra)), "day")));
+    }
+    if !card.feats.is_empty() {
+        lines.push(format!("{} of {} achievements", card.feats.len(), Feat::ALL.len()));
+    }
+    if let Some(hat) = d.hat {
+        lines.push(format!("Wearing its {}", hat.label().to_lowercase()));
+    }
+    if card.best > 0 {
+        lines.push(format!("Best Snow Run: {}", metres(card.best)));
+    }
+    lines
+}
+
+/// The Snow Run board: the best few, and the player whatever their place.
+/// Each: whose, their buddy, metres.
+pub fn board(mine: Dressed, best: u32, others: &[Friend]) -> Vec<(String, Dressed, u32)> {
+    let mut rows: Vec<_> = others
+        .iter()
+        .filter(|f| f.card.best > 0)
+        .map(|f| (owner(f).to_owned(), Dressed::from_card(&f.card), f.card.best))
+        .collect();
+    rows.sort_by_key(|r| std::cmp::Reverse(r.2));
+    // Ahead of whoever has the same.
+    let place = rows.iter().position(|r| r.2 <= best).unwrap_or(rows.len());
+    rows.insert(place, ("You".to_owned(), mine, best));
+    if place >= BOARD {
+        rows.swap(BOARD - 1, place);
+    }
+    rows.truncate(BOARD);
+    rows
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use banada_core::buddy::Buddy;
+
+    fn friend(owner: &str, best: u32) -> Friend {
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of(owner), days: 31, hat: Some("toque".into()), best, extra: 45, feats: vec!["unpacked".into()] };
+        Friend { key: owner.into(), owner: owner.into(), card, here: false }
+    }
+
+    #[test]
+    fn the_board_has_the_best_and_always_you() {
+        let me = Dressed::plain(Buddy::of("me"));
+        let names = |best, others: &[Friend]| board(me, best, others).into_iter().map(|r| r.0).collect::<Vec<_>>();
+        assert_eq!(names(0, &[]), ["You"]);
+        assert_eq!(names(1412, &[friend("Jo", 866), friend("Sam", 1980), friend("", 0)]), ["Sam", "You", "Jo"]);
+        let many: Vec<_> = (1..=7).map(|i| friend(&format!("F{i}"), i * 100)).collect();
+        assert_eq!(names(50, &many), ["F7", "F6", "F5", "F4", "You"]);
+        assert_eq!(names(700, &many), ["You", "F7", "F6", "F5", "F4"]);
+    }
+
+    #[test]
+    fn progress_in_plain_words() {
+        let f = friend("Sam", 1980);
+        let d = Dressed::from_card(&f.card);
+        assert_eq!(facts(&f.card, &d), ["Fledgling · day 31", "Grown in 55 days or sooner", "1 of 12 achievements", "Wearing its toque", "Best Snow Run: 1 980 m"]);
+    }
+}

@@ -44,6 +44,8 @@ pub enum Post {
     Report,
     /// "Request help": handled by `help`.
     Help,
+    /// The friends' lineup: handled by `buddies`.
+    Buddies,
 }
 
 impl Post {
@@ -52,6 +54,7 @@ impl Post {
             Post::Event => MAX_EVENT_BYTES,
             Post::Report => MAX_REPORT_BYTES,
             Post::Help => crate::help::MAX_BYTES,
+            Post::Buddies => crate::buddies::MAX_BYTES,
         }
     }
 }
@@ -70,7 +73,7 @@ pub struct Outcome {
     pub error: Option<String>,
     /// With a failure: the friend's PC (apps after 0.12.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pc: Option<PcInfo>,
+    pub pc: Option<Box<PcInfo>>,
 }
 
 /// The `/event` body as the app sends it.
@@ -170,7 +173,7 @@ pub fn accept(dir: &Path, post: Post, client: Option<&ClientInfo>, body: &[u8], 
                     pack_version: b.version,
                     ok: b.ok,
                     error: if b.ok { None } else { clean(b.error.as_deref().unwrap_or(""), MAX_ERROR_CHARS, false) },
-                    pc: b.pc.filter(|_| !b.ok).map(PcInfo::cleaned),
+                    pc: b.pc.filter(|_| !b.ok).map(|pc| Box::new(pc.cleaned())),
                 }),
                 // The app's other requests carry the address; no need here.
                 ip: None,
@@ -193,6 +196,8 @@ pub fn accept(dir: &Path, post: Post, client: Option<&ClientInfo>, body: &[u8], 
             append(&monthly(&dir.join("reports"), "reports", now), &report)
         }
         Post::Help => crate::help::accept(dir, client, body, now),
+        // The server answers these itself, with the lineup.
+        Post::Buddies => Err(Refused::Bad),
     }
 }
 

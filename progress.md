@@ -3,7 +3,12 @@
 Last updated: 2026-12-21. Read `agent.md` first for conventions and rules.
 
 ## Where things stand
-- **Banada 0.13.0** is released (2026-12-21), with its updates served from the owner's site. It adds
+- **Banada 0.16.0** is released (2026-12-21): the buddy's own page, growth points, achievements and their
+  Discord posts (Banada Bot 89f6aa1), and a new README.
+- 0.15.0 (2026-12-21) added
+  Send files (into the owner's Inbox) and Banada on the Discord profile. 0.14.0 added
+  buddies (with the friends' lineup, Snow Run and Discord welcomes), Check my PC as a full health check,
+  the Block button and the black Banada Admin. 0.13.0 added
   Repair, Check my PC, the server's status and the tray to Banada, and the Inbox and Discord link to
   Banada Admin. 0.12.1 made Request help check first and say what is wrong. 0.12.0 added Request help (remote help through RustDesk). 0.11.0 keeps a
   Minecraft pack's version and author the same in Prism and Banada. 0.10.0 added

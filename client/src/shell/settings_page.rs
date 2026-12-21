@@ -46,8 +46,8 @@ pub fn report_card(ui: &mut egui::Ui, form: &mut ReportForm, updates: &Updates, 
         ui.label(
             RichText::new(format!(
                 "Send {owner} what went wrong. Banada adds its diagnostics (versions, folders, recent errors; \
-                 paths to your own files are left out) and what Check my PC finds (Windows, memory, graphics \
-                 card, free space, Java)."
+                 paths to your own files are left out) and what Check my PC finds (Windows and its \
+                 updates, hardware, temperatures, crashes, antivirus, Java)."
             ))
             .color(kit::TEXT_BODY),
         );
@@ -91,7 +91,8 @@ fn usage_card(ui: &mut egui::Ui, cx: &mut Cx) {
                  code is made on this PC and says nothing about you. The person who runs the server uses it \
                  to let this PC get packs, so if they ask, send them the code below. Like any website, the \
                  site also notes the internet address each request comes from. If an install fails, Banada adds \
-                 what Check my PC finds, so they can help.",
+                 what Check my PC finds, so they can help. Friends on the same server see your buddy, your first \
+                 name and whether Banada is open; turn off the switch below to stay out of that.",
             )
             .color(kit::TEXT_BODY),
         );
@@ -138,6 +139,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx, updates: &mut Updates, content: &mut
             content_card(ui, cx, content);
             ui.add_space(space::M);
             background_card(ui, cx);
+            ui.add_space(space::M);
+            discord_card(ui, cx);
             ui.add_space(space::M);
 
             report_card(ui, report, updates, content);
@@ -294,6 +297,26 @@ fn background_card(ui: &mut egui::Ui, cx: &mut Cx) {
                     cx.notes.push(crate::services::notify::Level::Error, "Couldn't change the start-up setting", why);
                 }
             }
+        }
+    });
+}
+
+/// Showing Banada on the player's Discord profile.
+fn discord_card(ui: &mut egui::Ui, cx: &mut Cx) {
+    kit::card(ui, |ui| {
+        ui.label(RichText::new("Discord").font(text_strong(15.0)).color(kit::TEXT));
+        ui.add_space(space::S);
+        ui.label(
+            RichText::new(
+                "While Discord is open on this PC, your profile can show that you're in Banada, or which of its \
+                 Minecraft packs you're playing and for how long.",
+            )
+            .color(kit::TEXT_BODY),
+        );
+        ui.add_space(space::S);
+        let mut show = !cx.settings.get().hide_from_discord;
+        if ui.checkbox(&mut show, "Show Banada on my Discord profile").changed() {
+            cx.settings.update(|s| s.hide_from_discord = !show);
         }
     });
 }

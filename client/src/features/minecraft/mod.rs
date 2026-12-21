@@ -17,6 +17,7 @@
 //! Installs, repairs, removals and getting Prism each run as a task
 //! (`Tasks::spawn`); the list loads on a plain background thread.
 
+mod playing;
 mod prism;
 mod servers;
 
@@ -45,9 +46,13 @@ use banada_ui::{self as kit, human_size, plural, space, text_strong, Tone};
 use eframe::egui::{self, RichText};
 
 use crate::{
-    features::{is_newer, mods::worker::Changes, Card, ContentUpdate, Cx, Feature, GuideStep, Playable},
-    services::tasks::{Ended, Reporter, TaskId, TaskState},
+    features::{is_newer, mods::worker::Changes, Card, ContentUpdate, Cx, Feature, GameServer, GuideStep, Playable, Playing},
+    services::{
+        deeds::{Deed, Tool},
+        tasks::{Ended, Reporter, TaskId, TaskState},
+    },
 };
+use playing::Games;
 use servers::Servers;
 
 const ID: &str = "minecraft";
@@ -195,6 +200,8 @@ pub struct Minecraft {
     play_after: Option<String>,
     /// Whether the packs' servers are up.
     servers: Servers,
+    /// Whether a pack is being played.
+    games: Games,
 }
 
 impl Minecraft {
@@ -216,6 +223,7 @@ impl Minecraft {
             message: None,
             play_after: None,
             servers: Servers::default(),
+            games: Games::default(),
         };
         me.load(cx, false);
         me
@@ -338,6 +346,7 @@ impl Minecraft {
             report_outcome(action, &entry.id, &entry.version, &result);
             ended(result, "minecraft: install")
         });
+        cx.tasks.counts_as(task, Deed::Brought(id.clone()));
         self.running.push(Running { task, pack: id, job: Job::Install });
         true
     }
@@ -371,6 +380,7 @@ impl Minecraft {
             report_outcome("repair", &entry.id, &entry.version, &result);
             ended(result, "minecraft: repair")
         });
+        cx.tasks.counts_as(task, Deed::Tool(Tool::Repair));
         self.running.push(Running { task, pack: id, job: Job::Repair });
     }
 
@@ -1056,6 +1066,18 @@ impl Feature for Minecraft {
         }
     }
 
+    fn has_installed(&self) -> bool {
+        matches!(&self.list, List::Loaded(packs) if packs.iter().any(|p| matches!(p.installed, Installed::Yes { .. })))
+    }
+
+    fn game_server(&self) -> Option<GameServer> {
+        let List::Loaded(packs) = &self.list else { return None };
+        Some(match self.servers.get(main_server(packs)?)? {
+            servers::State::Offline => GameServer::Asleep,
+            servers::State::Online(on) => GameServer::Awake { players: on.players },
+        })
+    }
+
     fn catalog_changed(&mut self, catalog: &Catalog, cx: &mut Cx) {
         let offered: BTreeMap<&str, &str> = catalog
             .of(&Experience::Minecraft)
@@ -1164,6 +1186,17 @@ impl Feature for Minecraft {
         }
     }
 
+    fn playing(&self) -> Option<Playing> {
+        let List::Loaded(packs) = &self.list else { return None };
+        packs.iter().find_map(|pack| {
+            Some(Playing {
+                since: self.games.since(&pack.folder())?,
+                name: pack.entry.name.clone(),
+                detail: pack.info.as_ref().map_or_else(|_| "Minecraft".into(), |i| format!("Minecraft {}", i.minecraft_version)),
+            })
+        })
+    }
+
     fn guide(&self) -> Option<Vec<GuideStep>> {
         let List::Loaded(packs) = &self.list else { return None };
         if packs.is_empty() || packs.iter().any(|p| matches!(p.installed, Installed::Yes { .. })) {
@@ -1197,6 +1230,8 @@ impl Feature for Minecraft {
             let wanted = packs.iter().filter_map(server_of);
             self.servers.poll(wanted, cx.egui);
         }
+        // For the Discord profile, and the buddy grows with playing.
+        self.games.poll(cx.egui);
         if let Some(checking) = &self.checking {
             let result = match checking.rx.try_recv() {
                 Ok(result) => Some(result),

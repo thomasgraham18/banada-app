@@ -1,34 +1,88 @@
-# 🍌 Banada
+<p align="center">
+  <img src="assets/readme/banner.svg" alt="Banada: game mods for your friends, in one click" width="100%">
+</p>
 
-**Game mods for your friends, in one click.** Banada is a Windows desktop app for people who
-just want to play. You publish mod packs from your own PC; your friends open Banada, pick a game
-and press Install. Banada does the fiddly parts for them.
+**Banada is a Windows app that puts your mod packs on your friends' PCs.** You publish a pack from
+your own PC. Your friends open Banada, pick the game and press Install, and it stays up to date from
+then on.
 
-## ✨ Features
+## Why it exists
 
-- 🎮 **One-click installs.** Banada finds the game folder itself (Steam games included), so
-  nobody has to dig through `Program Files`.
-- ⛏️ **Minecraft packs via Prism Launcher.** It sets up Prism if it's missing and installs the
-  whole instance. On an update, players choose which of their changed settings to keep.
-- 🔒 **Signed and checked.** Pack lists are signed, and every file is checked against its
-  SHA-256 before anything touches the game.
-- ♻️ **Clean updates and uninstalls.** Updates download only what changed, files that were
-  overwritten are backed up and put back on uninstall, and a damaged install can be repaired.
-- ⚡ **Fast downloads.** Several files download at once, and interrupted downloads resume.
-- 📦 **Plain downloads too.** Tools and file packs go straight to a folder you choose.
-- 🛟 **Help from the owner.** A friend presses **Request help**, and the owner can see and control
-  their PC until either of them stops it. Nothing to install or set up. It runs
+Playing modded games together usually starts with an evening of tech support. Somebody has the wrong
+version, somebody unzipped it into the wrong folder, and somebody gave up. Banada takes over that
+part: one person looks after the packs, and everyone else just plays.
+
+It is made for a group of friends, not for the whole internet. You run it from your own PC, you decide
+who gets in, and there are no ads or trackers. And because it is a place your friends open
+every day, it should be a nice place to be. That is why there is an igloo, and why something lives in it.
+
+<p align="center">
+  <img src="assets/readme/home.png" alt="Banada's Home: a neon igloo with your buddy beside it and your friends' buddies in a row" width="900">
+</p>
+
+## What it does
+
+### For your friends
+
+- **One-click installs.** Banada finds the game folder itself, Steam games included.
+- **Minecraft packs through Prism Launcher.** It sets up Prism if it's missing and installs the whole
+  instance. On an update, players choose which of their own changed settings to keep.
+- **Clean updates and uninstalls.** Only what changed is downloaded, several files at once, and a
+  download that was cut off goes on where it stopped. Overwritten files are backed up and put back on
+  uninstall.
+- **Help when something breaks.** **Repair** fixes a damaged install, **Check my PC** looks for the
+  usual trouble, and **Send files** gets a log or a screenshot to you. With **Request help**, you can see and
+  control their PC until either of you stops it. That part runs
   [RustDesk](https://github.com/rustdesk/rustdesk), a separate AGPL-3.0 program that Banada downloads
   when it is first needed.
-- 🔄 **Updates itself.** Friends get new versions of Banada automatically, signed by you.
-- 🛠️ **An admin tool for the owner.** Build packs visually, publish them, and serve them from
-  your PC (through a Cloudflare Tunnel, for example).
-- 🧊 **Banada Panel, for anyone with a Minecraft server.** The admin tool's Server page as its own
-  small app: start, stop and watch your server, use its console, update mods from Modrinth, manage
-  players, edit settings and back up the world. It needs no Banada site or account. Downloads are
-  on [its releases page](https://github.com/thomasgraham18/banada-panel/releases).
+- **Tools and file packs too.** Plain downloads go straight to a folder they choose.
 
-## 🧱 How it's built
+### For you
+
+- **Banada Admin** builds packs visually, publishes them and serves them from your PC, for example
+  through a Cloudflare Tunnel. It shows who uses what, whether installs worked, and what friends sent you.
+- **Signed and checked.** App updates and pack lists are signed by you, and every file is checked
+  against its SHA-256 before it touches a game.
+- **Your Minecraft server.** Start, stop and watch it, use its console, update its mods from
+  Modrinth, manage players, change settings and back up the world.
+- **Banada Panel** is that server page as its own small app, for anyone with a Minecraft server. It
+  needs no Banada site or account: [download it here](https://github.com/thomasgraham18/banada-panel/releases).
+
+## Buddies
+
+The first time Banada opens, a block of ice waits at the door. Three taps, and your buddy hatches: one of
+eight arctic animals, with its own two colours and temper. Its mood tells you how things are.
+It turns up with a parcel when there is an update, holds a lantern while the server sleeps, and sleeps
+itself when nothing needs you.
+
+It grows up slowly, over months, and a little faster when you play, update and use the tools. There
+are achievements and hats to earn, a mini-game called Snow Run, and your friends' buddies lined up
+on Home.
+
+<p align="center">
+  <img src="assets/readme/buddy.png" alt="The buddy page: traits, numbers and how far it has grown" width="49%">
+  <img src="assets/readme/snow-run.png" alt="Snow Run, the mini-game: a narwhal jumping between ice spikes and icicles" width="49%">
+</p>
+
+## The look: Line Igloo
+
+An igloo lit by neon on an arctic night. Thin glowing lines on near-black navy, and nothing else.
+
+<p align="center">
+  <img src="assets/readme/colours.svg" alt="The colours: ground, cyan, coral, mint, amber, violet and warm white" width="100%">
+</p>
+
+- **Everything is an outline.** One or two pixels wide, with square corners and no filled cards. Glow is the
+  only depth.
+- **One coral thing per screen:** the button that matters most.
+- **Colours mean something.** Mint is done, amber is waiting, pink-red has failed.
+- **Three typefaces.** Yellowtail for the logo and titles, DM Mono for labels and buttons, DM Sans for reading.
+- **Plain words.** The app says what happened and what to do next, without jargon.
+
+Banada Admin wears the same look in black and violet, so you can't mix the two up. The full rules
+are in [reference/DESIGN.md](reference/DESIGN.md), and the code is in `ui/`.
+
+## How it's built
 
 The project is a Rust workspace:
 
@@ -125,19 +179,26 @@ the portable zip) to a new GitHub release tagged `v<version>`. The app looks for
 `https://github.com/thomasgraham18/banada-panel/releases/latest/download`; build with
 `-UpdateUrl` to use another place.
 
-## 🔐 Privacy
+## Privacy
 
 **Banada** talks only to the site of the friend who runs it (and, when you ask it to set up
 Prism Launcher, to GitHub for Prism's official installer). With each request it sends a random
 code made on your PC and the app's version. The code says nothing about you; the owner uses it
 to let your PC get packs, and to see which friends use Banada and whether installs worked.
 Settings has a switch that asks the site not to log what you download. Like any website, the site also notes the internet address each request comes
-from and, through Cloudflare, its country. **Send to <owner>** in Settings sends a message and
+from and, through Cloudflare, its country. The **Send to** card in Settings sends a message and
 diagnostics only when you press it; paths outside Banada's own folders are left out. A report, a failed
-install and **Request help** also say what kind of PC it is: Windows version, memory, graphics card
-and driver, free disk space and Java. For a pack with a Minecraft server, Banada asks that server
-whether it is online and how many are playing, as Minecraft's own server list does. All of
-this stays on the owner's PC: nothing goes to anyone else, and there are no ads or trackers.
+install and **Request help** also say what kind of PC it is and how it is doing: Windows
+version and its waiting updates, processor, memory, graphics card and driver, drives (free space,
+health, temperature), screens' refresh rates, antivirus, Java, and how often the PC crashed lately. For a pack with a Minecraft server, Banada asks that server
+whether it is online and how many are playing, as Minecraft's own server list does. **Send files** sends
+only the files you choose. All of this stays on the owner's PC, and there are no ads or trackers.
+
+Some things are shared among the friends on the same site: your buddy and how far it has grown, your Snow Run
+score, the first name the owner gave you, and whether you have Banada open. If the owner linked their Discord
+bot, it also tells their channel when a buddy hatches, grows up or earns an achievement. Turning off the usage
+switch in Settings stops all of that. While Discord is open on your PC, your own Discord profile can show the pack you're playing;
+that has its own switch.
 
 **Banada Panel** sends nothing about you to anyone. It talks to Modrinth when you check for or
 search mods, and to GitHub to check for its own updates.

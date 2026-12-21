@@ -267,7 +267,11 @@ pub fn segmented(ui: &mut Ui, labels: [&str; 2], chosen: usize, colors: [Color32
 /// A tag: mono capitals in a 1 px outline of its tone's colour, with a
 /// faint glow ("OK", "NEW", "UPDATED", "1 update").
 pub fn badge(ui: &mut Ui, label: &str, tone: Tone) -> Response {
-    let color = tone.color();
+    tag(ui, label, tone.color())
+}
+
+/// A badge in any of the design's colours.
+pub fn tag(ui: &mut Ui, label: &str, color: Color32) -> Response {
     let galley = ui.painter().layout_job(spaced_job(&tag_case(label), mono(11.0), color, 0.12));
     let size = galley.size() + vec2(16.0, 6.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
@@ -525,7 +529,14 @@ pub fn nav_item_with_icon(ui: &mut Ui, _icon: Option<Icon>, label: &str, selecte
 
 /// A navigation entry, numbered when `number` is given ("02  Mods").
 pub fn nav_entry(ui: &mut Ui, number: Option<usize>, label: &str, selected: bool, dot: bool) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::click());
+    nav_entry_sized(ui, number, label, selected, dot, NAV_ENTRY_HEIGHT)
+}
+
+pub const NAV_ENTRY_HEIGHT: f32 = 42.0;
+
+/// `nav_entry`, lower when the window is too small for all of them.
+pub fn nav_entry_sized(ui: &mut Ui, number: Option<usize>, label: &str, selected: bool, dot: bool, height: f32) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered(), FADE);
     let chosen = ui.ctx().animate_bool_with_time(response.id.with("selected"), selected, FADE * 1.5);
     let painter = ui.painter();

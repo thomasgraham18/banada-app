@@ -2,6 +2,7 @@
 //! downloads, app updates, Minecraft (Prism) instances.
 
 pub mod appdirs;
+pub mod buddy;
 pub mod catalog;
 pub mod detect;
 pub mod error;
@@ -19,6 +20,7 @@ pub mod remote_help;
 pub mod signed;
 pub mod uninstall;
 pub mod update;
+pub mod upload;
 pub mod verify;
 pub mod winutil;
 

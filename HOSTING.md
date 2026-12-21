@@ -67,6 +67,12 @@ stay open, so a new friend can still install Banada. A new friend's PC appears o
 once they open Banada ("refused the pack list"); approve it and it gets packs from its next check.
 The list is `<workspace>\usage\approved.json`, read again by the server whenever it changes.
 
+**Block** (on a friend's card, or beside an address under **Addresses**) refuses one PC or one
+internet connection everything, `app/` and reports included, even while access control is off and
+even if the PC is approved. Nothing is blocked automatically. The list is
+`<workspace>\usage\blocked.json`. Cloudflare may still hand a blocked visitor an installer it has
+cached (`/app/banada-*`, public anyway); pack files and lists always come from the server.
+
 Cloudflare also rate-limits `/catalog.json`, `/manifests/*`, `/report*` and `/event` to 60
 requests per 10 seconds per address (a rate-limiting rule in the dashboard).
 

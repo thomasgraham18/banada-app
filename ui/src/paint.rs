@@ -269,6 +269,8 @@ pub enum Icon {
     /// Minecraft: a cube.
     Cube,
     Download,
+    /// Send files: Download, the other way up.
+    Upload,
     /// Activity: a pulse line.
     Pulse,
     /// Settings: three sliders.
@@ -309,6 +311,11 @@ pub fn icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
         Icon::Download => {
             line(vec![p(10.0, 3.0), p(10.0, 13.0)]);
             line(vec![p(6.0, 9.0), p(10.0, 13.0), p(14.0, 9.0)]);
+            line(vec![p(3.0, 13.5), p(3.0, 17.0), p(17.0, 17.0), p(17.0, 13.5)]);
+        }
+        Icon::Upload => {
+            line(vec![p(10.0, 13.0), p(10.0, 3.0)]);
+            line(vec![p(6.0, 7.0), p(10.0, 3.0), p(14.0, 7.0)]);
             line(vec![p(3.0, 13.5), p(3.0, 17.0), p(17.0, 17.0), p(17.0, 13.5)]);
         }
         Icon::Pulse => {

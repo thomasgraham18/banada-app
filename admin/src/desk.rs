@@ -109,7 +109,7 @@ pub fn items(dir: &Path, now: u64) -> Vec<Item> {
             t: e.t,
             who: who(Some(&id)),
             app_version: e.version,
-            pc: outcome.pc.clone(),
+            pc: outcome.pc.as_deref().cloned(),
             what: What::Failed { pack: e.what, outcome, times: before + 1 },
             id: Some(id),
             state: State::Open,

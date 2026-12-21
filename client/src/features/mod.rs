@@ -7,6 +7,7 @@
 pub mod downloads;
 pub mod minecraft;
 pub mod mods;
+pub mod send;
 pub mod winutil;
 
 use banada_core::catalog::Catalog;
@@ -21,6 +22,14 @@ pub struct Cx<'a> {
     pub notes: &'a mut Notifications,
     pub settings: &'a mut SettingsStore,
     pub egui: &'a egui::Context,
+}
+
+/// How the game server the player's packs join is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GameServer {
+    Asleep,
+    /// Up, with this many playing.
+    Awake { players: u32 },
 }
 
 /// A feature's card on Home.
@@ -75,6 +84,17 @@ pub struct Playable {
     pub ready: bool,
     /// How the last try went ("Prism Launcher is starting the game.").
     pub status: Option<(String, bool)>,
+}
+
+/// A game being played right now.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Playing {
+    /// The pack's name.
+    pub name: String,
+    /// e.g. "Minecraft 1.21.1".
+    pub detail: String,
+    /// Since when, in Unix seconds.
+    pub since: u64,
 }
 
 /// One step of the first-run guide on Home.
@@ -154,6 +174,14 @@ pub trait Feature {
     fn start_update(&mut self, _entry_id: &str, _cx: &mut Cx) -> bool {
         false
     }
+    /// Does the player have anything of this feature's installed?
+    fn has_installed(&self) -> bool {
+        false
+    }
+    /// The game server its packs join, once it is known how that is doing.
+    fn game_server(&self) -> Option<GameServer> {
+        None
+    }
     /// What can be played from Home right now (installed and usable).
     fn playables(&self) -> Vec<Playable> {
         Vec::new()
@@ -162,6 +190,10 @@ pub trait Feature {
     /// Return true to open the feature's page (to show questions or progress).
     fn play(&mut self, _entry_id: &str, _cx: &mut Cx) -> bool {
         false
+    }
+    /// What the player is playing right now, if anything.
+    fn playing(&self) -> Option<Playing> {
+        None
     }
     /// The first-run steps, while the player has nothing to play yet and
     /// this feature has something to offer. `None` once it doesn't apply.
@@ -176,6 +208,7 @@ pub fn all(cx: &mut Cx) -> Vec<Box<dyn Feature>> {
         Box::new(mods::Mods::new(cx)),
         Box::new(minecraft::Minecraft::new(cx)),
         Box::new(downloads::Downloads::new(cx)),
+        Box::new(send::SendFiles::new()),
         Box::new(winutil::WinUtil::new()),
     ]
 }

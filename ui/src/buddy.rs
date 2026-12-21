@@ -1,0 +1,570 @@
+//! Drawing the buddies and what belongs to them: the hatch's ice block, the
+//! moods' props, the hats, the igloo they live beside and the Snow Run scene.
+//! Everything is the approved boards' SVG (`buddy_art`, or the strings here).
+
+use banada_core::buddy::{Buddy, Card, Feat, Glow, Species, Stage};
+use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Vec2};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    buddy_art as art,
+    sprite::{self, hex, Pose},
+    tokens::*,
+};
+
+// The boards' colours as SVG wants them (the same as the tokens).
+const GROUND_HEX: &str = "#070b1f";
+const CY: &str = "#7ff0ff";
+const CO: &str = "#ff8a7a";
+const MI: &str = "#5ef2c2";
+const AM: &str = "#ffb36b";
+const VI: &str = "#b49cff";
+
+/// The room a buddy's 6 px glow needs around it.
+const PAD: f32 = 20.0;
+
+pub fn glow_color(glow: Glow) -> Color32 {
+    match glow {
+        Glow::Cyan => CYAN,
+        Glow::Mint => MINT,
+        Glow::Amber => AMBER,
+        Glow::Violet => VIOLET,
+    }
+}
+
+/// Hats, earned by doing things. Never bought.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Hat {
+    Toque,
+    Scarf,
+    Goggles,
+    Lantern,
+}
+
+impl Hat {
+    pub const ALL: [Hat; 4] = [Hat::Toque, Hat::Scarf, Hat::Goggles, Hat::Lantern];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Hat::Toque => "Toque",
+            Hat::Scarf => "Scarf",
+            Hat::Goggles => "Goggles",
+            Hat::Lantern => "Lantern",
+        }
+    }
+
+    /// The word used in files and in the lineup.
+    pub fn word(self) -> &'static str {
+        match self {
+            Hat::Toque => "toque",
+            Hat::Scarf => "scarf",
+            Hat::Goggles => "goggles",
+            Hat::Lantern => "lantern",
+        }
+    }
+
+    /// The achievement it comes with.
+    pub fn feat(self) -> Feat {
+        match self {
+            Hat::Toque => Feat::Unpacked,
+            Hat::Scarf => Feat::FullIgloo,
+            Hat::Goggles => Feat::IceLegs,
+            Hat::Lantern => Feat::NightWatch,
+        }
+    }
+
+    /// The hat an achievement comes with.
+    pub fn of(feat: Feat) -> Option<Hat> {
+        Hat::ALL.into_iter().find(|h| h.feat() == feat)
+    }
+
+    /// What it takes, as on the board.
+    pub fn how(self) -> &'static str {
+        self.feat().how()
+    }
+
+    fn art(self) -> &'static str {
+        match self {
+            Hat::Toque => art::TOQUE,
+            Hat::Scarf => art::SCARF,
+            Hat::Goggles => art::GOGGLES,
+            Hat::Lantern => art::LAMP,
+        }
+    }
+}
+
+/// A buddy as it looks today.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Dressed {
+    pub buddy: Buddy,
+    pub stage: Stage,
+    pub hat: Option<Hat>,
+}
+
+impl Dressed {
+    /// Grown up, no hat: how it is shown on the drop.
+    pub fn plain(buddy: Buddy) -> Self {
+        Dressed { buddy, stage: Stage::Grown, hat: None }
+    }
+
+    /// A friend's, from the lineup.
+    pub fn from_card(card: &Card) -> Self {
+        let stage = card.stage();
+        // A hat from a newer Banada is left off.
+        let hat = card.hat.as_deref().and_then(|h| Hat::ALL.into_iter().find(|hat| hat.word() == h));
+        Dressed { buddy: card.buddy, stage, hat: hat.filter(|_| stage > Stage::Hatchling) }
+    }
+
+    /// Its size next to a grown one (the "Growing up" board: 56, 84, 116, 132).
+    pub fn relative_size(&self) -> f32 {
+        match self.stage {
+            // A touch bigger than the board's 56, to stay readable on Home.
+            Stage::Hatchling => 0.58,
+            Stage::Fledgling => 84.0 / 116.0,
+            Stage::Grown => 1.0,
+            Stage::Elder => 132.0 / 116.0,
+        }
+    }
+}
+
+/// Where a hat sits: a point of the 44 x 44 hat drawing, where that goes on
+/// the 120 x 120 buddy, and how big.
+fn hat_place(species: Species, hat: Hat) -> ((f32, f32), (f32, f32), f32) {
+    use Species::*;
+    match hat {
+        // The middle of its brim, on the top of the head.
+        Hat::Toque => {
+            let (x, y, s) = match species {
+                Puffin => (61.0, 29.0, 0.80),
+                Fox => (60.0, 41.0, 0.66),
+                Seal => (74.0, 34.0, 0.84),
+                Owl => (60.0, 34.0, 0.92),
+                Narwhal => (62.0, 49.0, 0.84),
+                Penguin => (60.0, 27.0, 0.92),
+                Bear => (60.0, 31.0, 0.84),
+                Hare => (60.0, 49.0, 0.74),
+            };
+            ((22.0, 33.0), (x, y), s)
+        }
+        // The middle of the band, on the neck.
+        Hat::Scarf => {
+            let (x, y, s) = match species {
+                Puffin => (58.0, 57.0, 1.00),
+                Fox => (60.0, 80.0, 0.84),
+                Seal => (72.0, 65.0, 0.96),
+                Owl => (60.0, 73.0, 1.50),
+                Narwhal => (62.0, 80.0, 1.15),
+                Penguin => (60.0, 62.0, 1.50),
+                Bear => (60.0, 74.0, 1.12),
+                Hare => (60.0, 80.0, 0.90),
+            };
+            ((22.0, 21.0), (x, y), s)
+        }
+        // Between the two glasses, on the eyes.
+        Hat::Goggles => {
+            let (x, y, s) = match species {
+                Puffin => (62.0, 38.0, 0.72),
+                Fox => (60.0, 52.0, 1.05),
+                Seal => (74.0, 43.0, 0.72),
+                Owl => (60.0, 50.0, 1.22),
+                Narwhal => (80.0, 64.0, 0.72),
+                Penguin => (60.0, 40.0, 1.00),
+                Bear => (60.0, 44.0, 1.08),
+                Hare => (60.0, 59.0, 0.90),
+            };
+            ((22.0, 22.0), (x, y), s)
+        }
+        // Held at its side, standing on the ground.
+        Hat::Lantern => ((22.0, 36.0), (if species == Narwhal { 30.0 } else { 102.0 }, 104.0), 0.72),
+    }
+}
+
+/// The stroke for a buddy shown `points` wide, in its own units: the
+/// boards draw it thicker when small so it stays readable.
+fn stroke_width(points: f32) -> f32 {
+    (2.2 * 90.0 / points).clamp(2.2, 5.0)
+}
+
+/// The buddy's shapes, coloured. `swapped` turns an aurora's two colours around.
+fn body(d: &Dressed, sw: f32, swapped: bool) -> String {
+    let glow = hex(glow_color(d.buddy.glow));
+    let accent = hex(glow_color(d.buddy.accent));
+    // A hatchling has one colour only.
+    let second = if d.stage == Stage::Hatchling { &glow } else { &accent };
+    let shapes = art::species(d.buddy.species).replace("ACC", second);
+    let mut out = String::new();
+    let line = if d.buddy.aurora {
+        let (a, b) = if swapped { (&accent, &glow) } else { (&glow, &accent) };
+        out.push_str(&format!(
+            r##"<linearGradient id="aurora" gradientUnits="userSpaceOnUse" x1="20" y1="10" x2="100" y2="110"><stop offset="0" stop-color="{a}"/><stop offset=".5" stop-color="{b}"/><stop offset="1" stop-color="{a}"/></linearGradient>"##
+        ));
+        "url(#aurora)".to_owned()
+    } else {
+        glow
+    };
+    let shapes = shapes.replace("currentColor", &line);
+    out.push_str(&format!(
+        r##"<g fill="{GROUND_HEX}" stroke="{line}" stroke-width="{sw:.2}" stroke-linecap="round" stroke-linejoin="round">{shapes}</g>"##
+    ));
+    if let Some(hat) = d.hat {
+        let ((hx, hy), (x, y), s) = hat_place(d.buddy.species, hat);
+        let fill = if hat == Hat::Goggles { "none" } else { GROUND_HEX };
+        out.push_str(&format!(
+            r##"<g transform="translate({x} {y}) scale({s}) translate(-{hx} -{hy})" fill="{fill}" stroke="{AM}" stroke-width="{:.2}" stroke-linecap="round" stroke-linejoin="round">{}</g>"##,
+            sw / s,
+            hat.art()
+        ));
+    }
+    out
+}
+
+fn key(d: &Dressed) -> String {
+    let b = &d.buddy;
+    let one_colour = d.stage == Stage::Hatchling;
+    format!("{}/{}/{}/{}/{one_colour}/{:?}", b.species.word(), b.glow.word(), b.accent.word(), b.aurora, d.hat)
+}
+
+/// Draw the buddy `size` points square, standing on `foot` (the middle of
+/// its bottom edge). `shimmer` (0 to 1) moves an aurora's colours. Of its
+/// stage only the colours show: see `paint_stage`.
+pub fn paint_buddy(painter: &Painter, d: &Dressed, foot: Pos2, size: f32, pose: Pose, shimmer: f32) {
+    let rect = Rect::from_min_size(pos2(foot.x - size / 2.0, foot.y - size), Vec2::splat(size));
+    let color = glow_color(d.buddy.glow);
+    let sw = stroke_width(size);
+    let view = [0.0, 0.0, 120.0, 120.0];
+    let key = key(d);
+    sprite::paint(painter, &key, view, PAD, rect, pose, |f| f.glow(6.0, color, &body(d, sw, false)));
+    if d.buddy.aurora && shimmer > 0.0 {
+        let pose = Pose { alpha: pose.alpha * shimmer, ..pose };
+        sprite::paint(painter, &format!("{key}/b"), view, PAD, rect, pose, |f| f.glow(6.0, color, &body(d, sw, true)));
+    }
+}
+
+/// The buddy with what its stage adds: a hatchling's bit of ice, an
+/// elder's aurora. `size` is a grown one's; younger ones come out smaller.
+pub fn paint_stage(painter: &Painter, d: &Dressed, foot: Pos2, size: f32, pose: Pose, shimmer: f32) {
+    let own = size * d.relative_size();
+    let around = Pose { alpha: pose.alpha, ..Pose::default() };
+    match d.stage {
+        Stage::Elder => {
+            // On the board: 170 wide over a buddy of 132, starting 56 above it.
+            let k = own / 132.0;
+            let rect = Rect::from_min_size(foot + vec2(-85.0, -188.0) * k, vec2(170.0, 68.0) * k);
+            sprite::paint(painter, "elder", [0.0, 0.0, 200.0, 80.0], 3.0, rect, around, |_| {
+                format!(r##"<g fill="none" stroke-linecap="round" stroke-width="2.5"><path d="M10 64 Q60 6 100 40 T190 30" stroke="{VI}"/><path d="M10 76 Q64 22 104 54 T190 46" stroke="{MI}" opacity=".7"/></g>"##)
+            });
+        }
+        Stage::Hatchling => {
+            // 70 x 26 behind a buddy of 56.
+            let k = own / 56.0;
+            let rect = Rect::from_min_size(foot + vec2(-35.0, -26.0) * k, vec2(70.0, 26.0) * k);
+            sprite::paint(painter, "shell", [0.0, 0.0, 70.0, 26.0], 3.0, rect, around, |_| {
+                format!(r##"<path d="M4 4 L14 14 L24 4 L35 14 L46 4 L56 14 L66 4 V24 H4 Z" fill="{GROUND_HEX}" stroke="{CY}" stroke-width="2" stroke-linejoin="round"/>"##)
+            });
+        }
+        Stage::Fledgling | Stage::Grown => {}
+    }
+    paint_buddy(painter, d, foot, own, pose, shimmer);
+}
+
+/// The hatch's ice block after `taps` taps (0 to 3): it cracks further and
+/// glows warmer each time.
+pub fn paint_ice(painter: &Painter, rect: Rect, taps: u8, pose: Pose) {
+    let taps = taps.min(3);
+    let pad = 30.0;
+    sprite::paint(painter, &format!("ice{taps}"), [0.0, 0.0, 100.0, 100.0], pad, rect, pose, |f| {
+        let color = CYAN.lerp_to_gamma(AMBER, f32::from(taps) * 0.25);
+        let cracks = match taps {
+            0 => "",
+            1 => r##"<path d="M50 14 L44 34 L56 46"/>"##,
+            2 => r##"<path d="M50 14 L44 34 L56 46 L48 62 L58 78"/><path d="M56 46 L72 52"/>"##,
+            _ => r##"<path d="M50 14 L44 34 L56 46 L48 62 L58 78"/><path d="M56 46 L72 52 L80 44 M44 34 L28 38 M48 62 L32 66 L26 58"/>"##,
+        };
+        let c = hex(color);
+        let ice = format!(
+            r##"<g fill="none" stroke="{c}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"><path d="M50 8 L86 28 V72 L50 92 L14 72 V28 Z"/><path d="M14 28 L50 48 L86 28 M50 48 V92" opacity=".5"/><g stroke="{AM}" stroke-width="2">{cracks}</g></g>"##
+        );
+        f.glow(6.0 + 1.5 * f32::from(taps), color, &ice)
+    });
+}
+
+/// The rays and ring around the drop (300 x 300), `lit` 0 to 1.
+pub fn paint_rays(painter: &Painter, rect: Rect, color: Color32, lit: f32) {
+    let c = hex(color);
+    sprite::paint(painter, &format!("rays{c}"), [0.0, 0.0, 300.0, 300.0], 2.0, rect, Pose { alpha: lit, ..Pose::default() }, |_| {
+        let rays: String = (0..12)
+            .map(|a| {
+                let (s, k) = (a as f32 / 12.0 * std::f32::consts::TAU).sin_cos();
+                let at = |r: f32| format!("{:.0} {:.0}", 150.0 + r * k, 150.0 + r * s);
+                format!(r#"<path d="M{} L{}"/>"#, at(118.0), at(140.0))
+            })
+            .collect();
+        format!(r##"<g fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" opacity=".55">{rays}</g><circle cx="150" cy="150" r="104" fill="none" stroke="{c}" stroke-width="1" opacity=".35"/>"##)
+    });
+}
+
+/// The igloo on its violet ground line, as on the Home board (404 x 190).
+pub fn paint_igloo(painter: &Painter, rect: Rect) {
+    sprite::paint(painter, "igloo", [-12.0, 0.0, 404.0, 190.0], 26.0, rect, Pose::default(), |f| {
+        let lines = format!(
+            r##"<g fill="none" stroke-linecap="round"><path d="M10 180 A170 170 0 0 1 350 180" stroke="{CY}" stroke-width="3"/><path d="M50 180 A130 130 0 0 1 310 180" stroke="{CY}" stroke-width="2" opacity=".6"/><path d="M90 180 A90 90 0 0 1 270 180" stroke="{CY}" stroke-width="2" opacity=".45"/><path d="M180 10 V180" stroke="{CY}" stroke-width="1.5" opacity=".4"/><path d="M225 180 V130 A37 37 0 0 1 299 130 V180" stroke="{CO}" stroke-width="3"/><path d="M243 180 V136 A19 19 0 0 1 281 136 V180" stroke="{CO}" stroke-width="2.5"/><path d="M-10 183 H390" stroke="{VI}" stroke-width="3"/></g>"##
+        );
+        // The board's glow is at 60 %: a plain colour drawn that much thinner.
+        f.glow(8.0, CYAN, &lines).replace("flood-color", r#"flood-opacity=".6" flood-color"#)
+    });
+}
+
+/// The parcel it carries while an update waits (40 x 40).
+pub fn paint_parcel(painter: &Painter, rect: Rect) {
+    sprite::paint(painter, "parcel", [0.0, 0.0, 40.0, 40.0], 16.0, rect, Pose::default(), |f| {
+        f.glow(5.0, AMBER, &format!(r##"<g fill="{GROUND_HEX}" stroke="{AM}" stroke-width="2" stroke-linejoin="round"><rect x="6" y="12" width="28" height="22"/><path d="M6 20 H34 M20 12 V34"/></g>"##))
+    });
+}
+
+/// The lantern it holds while the server sleeps (34 x 48).
+pub fn paint_lantern(painter: &Painter, rect: Rect) {
+    sprite::paint(painter, "lantern", [0.0, 0.0, 34.0, 48.0], 24.0, rect, Pose::default(), |f| {
+        f.glow(8.0, AMBER, &format!(r##"<g fill="none" stroke="{AM}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 Q17 0 25 14"/><rect x="7" y="14" width="20" height="26"/><path d="M17 22 Q12 30 17 34 Q22 30 17 22"/><path d="M5 40 H29"/></g>"##))
+    });
+}
+
+/// A hat on its own, for the list of hats; dim until earned.
+pub fn paint_hat(painter: &Painter, rect: Rect, hat: Hat, earned: bool) {
+    paint_feat(painter, rect, hat.feat(), earned);
+}
+
+/// An achievement's drawing (its hat, if it comes with one); dim until earned.
+pub fn paint_feat(painter: &Painter, rect: Rect, feat: Feat, earned: bool) {
+    let lines = Hat::of(feat).map_or_else(|| art::feat(feat), Hat::art);
+    let color = if earned { AMBER } else { MUTED };
+    let pose = Pose { alpha: if earned { 1.0 } else { 0.5 }, ..Pose::default() };
+    sprite::paint(painter, &format!("feat{feat:?}{earned}"), [0.0, 0.0, 44.0, 44.0], 16.0, rect, pose, |f| {
+        let lines = format!(
+            r##"<g fill="none" stroke="{}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{}</g>"##,
+            hex(color),
+            lines
+        );
+        if earned { f.glow(5.0, color, &lines) } else { lines }
+    });
+}
+
+/// The tray icon: the buddy's head, with an amber dot when it holds
+/// something for you. Plain (not premultiplied) RGBA, `size` pixels square.
+pub fn tray_icon(d: &Dressed, holding: bool, size: u32) -> Option<Vec<u8>> {
+    let (x, y, w) = match d.buddy.species {
+        Species::Puffin => (40.0, 10.0, 62.0),
+        Species::Fox => (28.0, 18.0, 64.0),
+        Species::Seal => (46.0, 18.0, 56.0),
+        Species::Owl => (28.0, 24.0, 64.0),
+        Species::Narwhal => (56.0, 28.0, 62.0),
+        Species::Penguin => (30.0, 14.0, 60.0),
+        Species::Bear => (30.0, 16.0, 60.0),
+        Species::Hare => (24.0, 8.0, 74.0),
+    };
+    // Only what is worn on the head shows.
+    let hat = d.hat.filter(|h| matches!(h, Hat::Toque | Hat::Goggles));
+    let mut svg = body(&Dressed { hat, ..*d }, w / 12.0, false);
+    if holding {
+        svg.push_str(&format!(
+            r##"<circle cx="{}" cy="{}" r="{}" fill="{AM}" stroke="{GROUND_HEX}" stroke-width="{}"/>"##,
+            x + w * 0.83,
+            y + w * 0.17,
+            w * 0.15,
+            w * 0.05
+        ));
+    }
+    let mut rgba = sprite::render([x, y, w, w], &svg, [size, size])?;
+    for p in rgba.as_chunks_mut::<4>().0 {
+        let a = u32::from(p[3]);
+        for c in &mut p[..3] {
+            *c = (u32::from(*c) * 255).checked_div(a).unwrap_or(0).min(255) as u8;
+        }
+    }
+    Some(rgba)
+}
+
+// --------------------------------------------------------------- Snow Run ---
+
+/// The Snow Run scene is drawn on this grid; `Scene` puts it on screen.
+pub const SCENE: Vec2 = Vec2::new(1184.0, 340.0);
+/// Where the ice is.
+pub const ICE_Y: f32 = 300.0;
+
+/// Draws Snow Run's pieces at scene positions.
+pub struct Scene<'a> {
+    pub painter: &'a Painter,
+    /// Where the whole scene goes (it has `SCENE`'s shape).
+    pub rect: Rect,
+}
+
+impl Scene<'_> {
+    pub fn scale(&self) -> f32 {
+        self.rect.width() / SCENE.x
+    }
+
+    pub fn at(&self, x: f32, y: f32) -> Pos2 {
+        self.rect.min + vec2(x, y) * self.scale()
+    }
+
+    /// A piece at `[x, y, width, height]`, with a glow if given (its size and colour).
+    fn piece(&self, key: &str, [x, y, w, h]: [f32; 4], glow: Option<(f32, Color32)>, body: impl FnOnce() -> String) {
+        let rect = Rect::from_min_size(self.at(x, y), vec2(w, h) * self.scale());
+        let blur = glow.map_or(0.0, |(b, _)| b);
+        let pad = (blur * 3.0 + 3.0) * self.scale();
+        sprite::paint(self.painter, key, [0.0, 0.0, w, h], pad, rect, Pose::default(), |f| match glow {
+            // The scene's glows scale with it, as the board's do.
+            Some((blur, color)) => f.glow(blur / f.unit, color, &body()),
+            None => body(),
+        });
+    }
+
+    /// The stars and two aurora lines.
+    pub fn sky(&self) {
+        // The board's own stars.
+        const STARS: [(u16, u16); 22] = [(503, 91), (231, 115), (1000, 53), (204, 31), (60, 116), (1145, 88), (140, 70), (1085, 106), (586, 58), (237, 81), (459, 20), (553, 83), (416, 56), (654, 88), (782, 36), (711, 113), (1056, 77), (384, 77), (989, 85), (202, 90), (34, 88), (658, 144)];
+        self.piece("run-sky", [0.0, 0.0, SCENE.x, 160.0], None, || {
+            let stars: String = STARS
+                .iter()
+                .map(|(x, y)| format!(r##"<circle cx="{x}" cy="{y}" r="1.4" fill="#fff3e0" opacity=".8"/>"##))
+                .collect();
+            format!(r##"{stars}<g fill="none" stroke-linecap="round" opacity=".5"><path d="M40 96 Q200 30 380 84 T760 70 T1150 92" stroke="{MI}" stroke-width="2"/><path d="M40 116 Q220 56 400 106 T780 92 T1150 116" stroke="{VI}" stroke-width="2"/></g>"##)
+        });
+    }
+
+    /// The board's mountains: the range, or (`peak`) the lone one.
+    pub fn mountain(&self, x: f32, peak: bool) {
+        let (key, w, d) = if peak {
+            ("run-peak", 280.0, "M0 104 L140 16 L280 104")
+        } else {
+            ("run-range", 470.0, "M0 104 L160 0 L260 66 L340 20 L470 104")
+        };
+        self.piece(key, [x, ICE_Y - 104.0, w, 104.0], None, || {
+            format!(r##"<path d="{d}" fill="none" stroke="{CY}" stroke-width="2" opacity=".35"/>"##)
+        });
+    }
+
+    /// `n` ice spikes from `x`, 18 wide each, 38 and 50 high in turn.
+    pub fn spikes(&self, x: f32, n: usize) {
+        let w = 18.0 * n as f32;
+        self.piece(&format!("run-spikes{n}"), [x, ICE_Y - 60.0, w, 60.0], Some((5.0, CYAN)), || {
+            (0..n)
+                .map(|i| {
+                    let (x, top) = (18 * i, if i % 2 == 1 { 10 } else { 22 });
+                    format!(
+                        r##"<path d="M{x} 60 L{} {top} L{} 60" fill="{GROUND_HEX}" stroke="{CY}" stroke-width="2" stroke-linejoin="round"/>"##,
+                        x + 9,
+                        x + 18
+                    )
+                })
+                .collect()
+        });
+    }
+
+    /// Three icicles from `x`; the longest hangs to `reach` (56 on the board).
+    pub fn icicles(&self, x: f32, reach: f32) {
+        self.piece(&format!("run-icicles{reach}"), [x, 0.0, 62.0, reach], Some((5.0, CYAN)), || {
+            let k = reach / 56.0;
+            format!(
+                r##"<path d="M0 0 L8 {} L16 0 M24 0 L30 {} L36 0 M44 0 L53 {reach} L62 0" fill="none" stroke="{CY}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>"##,
+                44.0 * k,
+                30.0 * k
+            )
+        });
+    }
+
+    /// A fish with its nose at `x`, `y`.
+    pub fn fish(&self, x: f32, y: f32) {
+        self.piece("run-fish", [x, y - 9.0, 30.0, 18.0], Some((5.0, MINT)), || {
+            format!(r##"<path d="M0 9 Q10 0 22 9 Q10 18 0 9 Z M22 9 L30 3 V15 Z" fill="none" stroke="{MI}" stroke-width="2" stroke-linejoin="round"/>"##)
+        });
+    }
+
+    /// The small igloo that ends a run, 124 wide.
+    pub fn door(&self, x: f32) {
+        self.piece("run-door", [x, ICE_Y - 68.0, 124.0, 68.0], None, || {
+            format!(r##"<g fill="none" stroke-linecap="round"><path d="M0 68 A62 62 0 0 1 124 68" stroke="{CY}" stroke-width="2.5"/><path d="M76 68 V50 A13 13 0 0 1 102 50 V68" stroke="{CO}" stroke-width="2.5"/></g>"##)
+        });
+    }
+
+    /// The violet ice.
+    pub fn ice(&self) {
+        self.piece("run-ice", [0.0, ICE_Y - 1.0, SCENE.x, 4.0], Some((6.0, VIOLET)), || {
+            format!(r##"<path d="M0 2 H1184" stroke="{VI}" stroke-width="3"/>"##)
+        });
+    }
+
+    /// The speed lines behind a buddy whose left edge is `x`, `lift` above the ice.
+    pub fn wind(&self, x: f32, lift: f32, color: Color32) {
+        let c = hex(color);
+        self.piece(&format!("run-wind{c}"), [x - 68.0, 260.0 - lift, 54.0, 32.0], None, || {
+            format!(r##"<path d="M14 2 H50 M0 16 H44 M18 30 H54" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" opacity=".6"/>"##)
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_buddy_draws_in_every_hat() {
+        for (i, species) in Species::ALL.iter().enumerate() {
+            for hat in [None, Some(Hat::Toque), Some(Hat::Scarf), Some(Hat::Goggles), Some(Hat::Lantern)] {
+                let mut d = Dressed::plain(Buddy::of("x"));
+                d.buddy.species = *species;
+                d.buddy.aurora = i % 2 == 0;
+                d.hat = hat;
+                let rgba = sprite::render([0.0, 0.0, 120.0, 120.0], &body(&d, 2.2, false), [60, 60]).expect("valid SVG");
+                assert!(rgba.chunks(4).filter(|p| p[3] > 0).count() > 400, "{species:?} {hat:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_tray_icon_shows_what_it_holds() {
+        let d = Dressed::plain(Buddy::of("x"));
+        let (empty, holding) = (tray_icon(&d, false, 32).unwrap(), tray_icon(&d, true, 32).unwrap());
+        assert_eq!(empty.len(), 32 * 32 * 4);
+        // The dot, top right.
+        let at = (5 * 32 + 26) * 4;
+        assert_eq!(&holding[at..at + 4], &[0xff, 0xb3, 0x6b, 0xff]);
+        assert_ne!(empty, holding);
+    }
+
+    /// The buddies' heads as Discord shows them, on the app's ground, into
+    /// `assets/buddies/`: `cargo test -p banada-ui write_buddy_pictures -- --ignored`.
+    /// Discord fetches them from the public repository's main branch.
+    #[test]
+    #[ignore = "writes assets/buddies"]
+    fn write_buddy_pictures() {
+        const SIZE: usize = 128;
+        // Room around the head: Discord cuts the picture to a circle.
+        const HEAD: usize = 88;
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/buddies");
+        std::fs::create_dir_all(&dir).unwrap();
+        for &species in Species::ALL {
+            for &glow in Glow::ALL {
+                for &accent in Glow::ALL {
+                    let buddy = Buddy { species, glow, accent, aurora: false, ..Buddy::of("x") };
+                    let head = tray_icon(&Dressed::plain(buddy), false, HEAD as u32).unwrap();
+                    let ground = [crate::GROUND.r(), crate::GROUND.g(), crate::GROUND.b()];
+                    let mut picture = ground.repeat(SIZE * SIZE);
+                    for (i, p) in head.as_chunks::<4>().0.iter().enumerate() {
+                        let edge = (SIZE - HEAD) / 2;
+                        let at = ((i / HEAD + edge) * SIZE + i % HEAD + edge) * 3;
+                        for c in 0..3 {
+                            let (over, under, a) = (u32::from(p[c]), u32::from(ground[c]), u32::from(p[3]));
+                            picture[at + c] = ((over * a + under * (255 - a)) / 255) as u8;
+                        }
+                    }
+                    let name = format!("{}-{}-{}.png", species.word(), glow.word(), accent.word());
+                    let file = std::fs::File::create(dir.join(name)).unwrap();
+                    let mut png = png::Encoder::new(file, SIZE as u32, SIZE as u32);
+                    png.set_color(png::ColorType::Rgb);
+                    png.write_header().unwrap().write_image_data(&picture).unwrap();
+                }
+            }
+        }
+    }
+}

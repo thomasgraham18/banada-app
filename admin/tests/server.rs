@@ -404,6 +404,74 @@ fn with_access_control_on_only_approved_apps_get_packs() {
 }
 
 #[test]
+fn a_blocked_pc_or_address_gets_nothing_even_with_access_control_off() {
+    use banada_admin::{
+        access::Access,
+        block::{Blocked, Who},
+        usage,
+    };
+    let dir = Dir::new("block");
+    publish_site(&dir, "http://localhost");
+    write(&dir.site().join("app/latest.json"), b"{}");
+    let folder = usage::dir_for_site(&dir.site());
+    let mut opts = ServerOptions::with_inbox(dir.site());
+    opts.addr = "127.0.0.1:0".parse().unwrap();
+    let log = Arc::new(usage::UsageLog::new(&folder));
+    let server = start_server(opts, log.wrap(quiet())).unwrap();
+    let addr = server.local_addr();
+    let a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let from = |id: &str, ip: &str| format!("X-Banada-Id: {}\r\nCF-Connecting-IP: {ip}\r\n", id.repeat(32));
+    let get = |path: &str, who: &str| request(addr, "GET", path, who).status;
+    let report = |who: &str| {
+        let body = r#"{"text":"hello"}"#;
+        raw(addr, format!("POST /report HTTP/1.1\r\nHost: x\r\n{who}Content-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).status
+    };
+    let everything = ["/catalog.json", "/manifests/alpha.json", "/games.json", "/app/latest.json"];
+    for path in everything {
+        assert_eq!(get(path, &from("a", "203.0.113.7")), 200, "{path}");
+    }
+
+    // An install id: refused from any address, even when it is approved.
+    let mut access = Access::default();
+    access.set_approved(a, true).unwrap();
+    access.save(&folder).unwrap();
+    let mut blocked = Blocked::default();
+    blocked.set(&Who::Id(a.into()), true).unwrap();
+    blocked.save(&folder).unwrap();
+    for path in everything {
+        assert_eq!(get(path, &from("a", "198.51.100.2")), 403, "{path}");
+        assert_eq!(get(path, &from("b", "203.0.113.7")), 200, "{path}");
+    }
+    assert_eq!(request(addr, "HEAD", "/catalog.json", &from("a", "198.51.100.2")).status, 403);
+    assert_eq!(report(&from("a", "198.51.100.2")), 403);
+    assert_eq!(report(&from("b", "198.51.100.2")), 200);
+    // The owner still sees it trying.
+    let tried = || usage::summarize(&folder).into_iter().find(|f| f.id.as_deref() == Some(a)).unwrap().refused;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while tried().is_none() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(tried().is_some());
+
+    // An address: everyone behind it, with or without an id.
+    // (The pauses give each save its own modified time on a coarse clock.)
+    std::thread::sleep(Duration::from_millis(30));
+    let mut blocked = Blocked::default();
+    blocked.set(&Who::Ip("203.0.113.7".into()), true).unwrap();
+    blocked.save(&folder).unwrap();
+    assert_eq!(get("/catalog.json", &from("b", "203.0.113.7")), 403);
+    assert_eq!(get("/catalog.json", "CF-Connecting-IP: 203.0.113.7\r\n"), 403);
+    assert_eq!(get("/catalog.json", &from("a", "198.51.100.2")), 200);
+    // This PC itself (no Cloudflare header) is not an address to block.
+    assert_eq!(get("/catalog.json", ""), 200);
+
+    // Unblocked: back in at once.
+    std::thread::sleep(Duration::from_millis(30));
+    Blocked::default().save(&folder).unwrap();
+    assert_eq!(get("/catalog.json", &from("b", "203.0.113.7")), 200);
+}
+
+#[test]
 fn help_requests_come_only_from_approved_apps() {
     use banada_admin::{access::Access, help};
     use banada_core::remote_help::{new_password, new_session, HelpPost};
@@ -446,6 +514,51 @@ fn help_requests_come_only_from_approved_apps() {
     assert_eq!(post("a", &alive), 409);
     assert!(help::waiting(&usage).is_empty());
     assert!(!log.lock().unwrap().contains(&password));
+}
+
+#[test]
+fn the_buddy_lineup_is_for_approved_apps() {
+    use banada_admin::{access::Access, usage};
+    use banada_core::{
+        buddy::{parse_lineup, Buddy, Card, CardPost},
+        identity::ClientId,
+    };
+    let dir = Dir::new("buddies");
+    publish_site(&dir, "http://localhost");
+    let folder = usage::dir_for_site(&dir.site());
+    let sam = "a".repeat(32);
+    let mut access = Access { on: false, ..Access::default() };
+    access.set_approved(&sam, true).unwrap();
+    access.save(&folder).unwrap();
+    usage::set_label(&folder, &sam, "Sam").unwrap();
+    let mut opts = ServerOptions::with_inbox(dir.site());
+    opts.addr = "127.0.0.1:0".parse().unwrap();
+    let server = start_server(opts, quiet()).unwrap();
+    let base = format!("http://{}", server.local_addr());
+    let card = Card { name: "Pixel".into(), buddy: Buddy::of(&sam), days: 1, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![] };
+    let post = serde_json::to_value(CardPost { card: Some(card.clone()) }).unwrap();
+    let as_friend = |id: &str, usage: bool| {
+        let id = ClientId { install_id: id.into(), usage, version: "0.14.0".into() };
+        Server::new(&base).unwrap().identified(&id).unwrap().post_for_answer("/buddies", &post)
+    };
+    // Even with access control off, names are for approved friends.
+    assert!(as_friend(&"b".repeat(32), true).is_err());
+    let friends = parse_lineup(&as_friend(&sam, true).unwrap()).unwrap();
+    assert_eq!((friends[0].owner.as_str(), &friends[0].card, friends[0].here), ("Sam", &card, true));
+    // A blocked friend is gone from everyone's lineup.
+    let jo = "c".repeat(32);
+    access.set_approved(&jo, true).unwrap();
+    access.save(&folder).unwrap();
+    let seen = |id: &str| as_friend(id, true).map(|a| parse_lineup(&a).unwrap().len());
+    assert_eq!(seen(&jo).unwrap(), 2);
+    let mut blocked = banada_admin::block::Blocked::default();
+    blocked.set(&banada_admin::block::Who::Id(jo.clone()), true).unwrap();
+    blocked.save(&folder).unwrap();
+    assert_eq!(seen(&sam).unwrap(), 1);
+    assert!(seen(&jo).is_err());
+    // Usage turned off: not kept, whatever the app sent.
+    assert_eq!(parse_lineup(&as_friend(&sam, false).unwrap()), Some(vec![]));
+    assert_eq!(request(server.local_addr(), "GET", "/buddies", "").status, 404);
 }
 
 #[test]
@@ -837,4 +950,86 @@ fn who_asked_reaches_the_request_log_and_the_usage_file() {
     let zoe = friends.iter().find(|f| f.id.as_deref() == Some(id)).unwrap();
     assert!(zoe.packs.contains_key("alpha"));
     assert_eq!(friends.len(), 2);
+}
+
+/// The app's own sender against the real server: pieces, a dropped line,
+/// carrying on, cancelling, and only for approved installs.
+#[test]
+fn friends_can_send_files() {
+    use banada_admin::{access::Access, uploads};
+    use banada_core::{
+        identity::ClientId,
+        upload::{new_id, Refusal, SendError, Sender, Start, PIECE_BYTES},
+    };
+    use std::{
+        sync::atomic::{AtomicBool, AtomicU64, Ordering},
+        time::Duration,
+    };
+    let dir = Dir::new("uploads");
+    publish_site(&dir, "http://localhost");
+    let usage = banada_admin::usage::dir_for_site(&dir.site());
+    // Even with access control off, only approved friends.
+    let mut access = Access { on: false, ..Access::default() };
+    access.set_approved("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", true).unwrap();
+    access.save(&usage).unwrap();
+    let mut opts = ServerOptions::with_inbox(dir.site());
+    opts.addr = "127.0.0.1:0".parse().unwrap();
+    opts.uploads.keep_free = 0;
+    let server = start_server(opts, quiet()).unwrap();
+    let addr = server.local_addr();
+    let site = |id: &str| {
+        let id = ClientId { install_id: id.repeat(32), version: "1.0.0".into(), usage: true };
+        Server::new(&format!("http://{addr}")).unwrap().identified(&id).unwrap()
+    };
+    let (friend, stranger) = (site("a"), site("b"));
+    fn sender(server: &Server) -> Sender<'_> {
+        Sender { server, cancel: Arc::new(AtomicBool::new(false)), sent: Arc::new(AtomicU64::new(0)), patience: Duration::ZERO }
+    }
+
+    let bytes: Vec<u8> = (0..PIECE_BYTES * 2 + 12345).map(|i| (i * 7 % 251) as u8).collect();
+    let file = dir.site().parent().unwrap().join("world.zip");
+    fs::write(&file, &bytes).unwrap();
+    let start = Start { upload: new_id(), batch: new_id(), name: "world.zip".into(), size: bytes.len() as u64, note: "my world".into() };
+    assert!(matches!(sender(&stranger).send(&file, &start), Err(SendError::NotApproved)));
+
+    // The first piece arrives, then the line drops; the sender carries on.
+    let head = "X-Banada-Id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n";
+    let post = |path: &str, body: &[u8]| {
+        let mut out = format!("POST {path} HTTP/1.1\r\nHost: x\r\n{head}Content-Length: {}\r\n\r\n", body.len()).into_bytes();
+        out.extend_from_slice(body);
+        raw(addr, &out).status
+    };
+    assert_eq!(post("/upload/start", &serde_json::to_vec(&start).unwrap()), 200);
+    assert_eq!(post(&format!("/upload/{}/0", start.upload), &bytes[..PIECE_BYTES]), 200);
+    let s = sender(&friend);
+    s.send(&file, &start).unwrap();
+    assert_eq!(s.sent.load(Ordering::Relaxed), start.size);
+    // Sending it once more makes no second copy.
+    s.send(&file, &start).unwrap();
+    let got = uploads::received(&usage);
+    assert_eq!(got.len(), 1);
+    assert!(fs::read(&got[0].path).unwrap() == bytes);
+
+    // Cancelled: nothing is left behind.
+    let other = Start { upload: new_id(), ..start.clone() };
+    assert_eq!(post("/upload/start", &serde_json::to_vec(&other).unwrap()), 200);
+    let s = sender(&friend);
+    s.cancel.store(true, Ordering::Relaxed);
+    assert!(matches!(s.send(&file, &other), Err(SendError::Cancelled)));
+    assert_eq!(fs::read_dir(uploads::folder(&usage).unwrap().join("unfinished")).unwrap().count(), 0);
+
+    let link = Start { upload: new_id(), name: "x.lnk".into(), ..start.clone() };
+    assert!(matches!(sender(&friend).send(&file, &link), Err(SendError::Refused(Refusal::Kind))));
+    let empty = dir.site().parent().unwrap().join("empty.txt");
+    fs::write(&empty, b"").unwrap();
+    sender(&friend).send(&empty, &Start { upload: new_id(), name: "empty.txt".into(), size: 0, ..start.clone() }).unwrap();
+
+    // Never served, and nothing over a piece is taken.
+    let upload = format!("/upload/{}", start.upload);
+    for path in [upload.as_str(), "/uploads/world.zip", "/upload/start"] {
+        assert_eq!(request(addr, "GET", path, head).status, 404, "{path}");
+    }
+    assert_eq!(post(&format!("{upload}/0"), &vec![0; PIECE_BYTES + 1]), 413);
+    drop(server);
+    assert!(matches!(sender(&friend).send(&file, &Start { upload: new_id(), ..start }), Err(SendError::Offline(_))));
 }

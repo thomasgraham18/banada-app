@@ -22,7 +22,8 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 
 **`core/` (`banada_core`, no UI)**
 - `manifest.rs`: `Manifest`, schema 3, `SUPPORTED_SCHEMA_VERSION`; `Location`, `LocationKind`; `RelPath`; `Sha256`.
-- `catalog.rs`: `catalog.json` (`Catalog`, `CatalogEntry`, `Experience` = mods | files | minecraft); `CATALOG_SCHEMA_VERSION`. Optional: entry `notes` (what's new in that version), catalog `message` (shown on Home) and `owner` ("Thomas").
+- `catalog.rs`: `catalog.json` (`Catalog`, `CatalogEntry`, `Experience` = mods | files | minecraft); `CATALOG_SCHEMA_VERSION`. Optional: entry `notes` (what's new in that version), catalog `message` (shown on Home), `owner` ("Thomas") and `buddies` (hand-picked buddies).
+- `buddy.rs`: the buddies: `Buddy::of(install id)` (species, glow, accent, temper, aurora; pinned by tests, changing it swaps everybody's buddy), `growth(days, extra)` in points (10 a day, plus at most `EXTRA_A_DAY` for what the player does), `Stage` by points (0/200/900/2500), `Feat` (the achievements; four bring a hat), `Picks` (the owner's hand-picks, by `pick_key`, a hash, because an install id works like a password). `Card` / `CardPost` / `Friend`: the lineup (`POST /buddies`), unsigned, so only ever shown; `Card::honest` cuts it down to what is possible by now.
 - `paths.rs`: `Places` resolves locations to folders; checks for links; `recheck` before each write.
 - `detect/`: Steam detection (`steam.rs`, `vdf.rs`); finding Prism Launcher (`prism.rs`: the player's pick, registry, default folder, PATH; data folder; `InstanceDir`).
 - `minecraft.rs`: Minecraft packs: `MinecraftInfo` (manifest `minecraft` block), `read_pack_file` (mmc-pack.json), `never_shipped`, `check_manifest`, `is_server_address`, `instance_folder_name` = `Banada-<id>`.
@@ -34,18 +35,20 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - `fetch.rs`: resumable `.part` download, then a size + SHA-256 check.
 - `update.rs`: the signed app feed (verify, compare versions, verified download).
 - `appdirs.rs`: `AppDirs`, `Mode` = Installed | Portable | Loose.
+- `upload.rs`: "Send files", shared by both sides: the requests' shapes and limits, `clean_file_name`, `is_refused_kind` (shortcuts, `desktop.ini` and the like), and `Sender`. A file goes in 8 MB pieces (Cloudflare refuses bodies over 100 MB): `POST /upload/start` answers how much is there already, `/upload/<id>/<offset>` adds a piece, `/upload/<id>/done` checks the SHA-256, `/upload/<id>/cancel` drops it. Repeating any of them is harmless, which is how a cut-off sending resumes.
 - `remote_help.rs`: "Request help" (remote control through RustDesk), shared by both sides: the pinned RustDesk portable exe (`VERSION`, `URL`, `SIZE`, `SHA256`; `ensure` downloads it and checks the hash before every use, and puts its AGPL licence and a source link beside it), `RELAY` (the one place to switch from RustDesk's free public servers to an own one), `HelpPost` (the `POST /help` body: ask, alive, end) and the timings. RustDesk is always an unmodified, separate program: never link it or copy its code (AGPL).
-- `pc.rs`: `PcInfo` (what a friend's PC looks like; sent with failures, reports and help requests, `cleaned` by the server) and `check` (the findings and advice on Check my PC and in the Inbox).
+- `pc.rs`: `PcInfo` (facts are optional: older apps don't send them all, and what isn't known isn't judged; what a friend's PC looks like; sent with failures, reports and help requests, `cleaned` by the server) and `check` (the findings and advice on Check my PC and in the Inbox).
 - `verify.rs`: an installed pack's files against its receipt (`Drift`: missing, changed), for Repair.
 - `identity.rs`: `ClientId`: the random install id and version the app sends as `X-Banada-Id` / `X-Banada-Version` to Banada's own site only (never GitHub). The id is always sent (it is what access control approves); Settings' switch (`skip_usage_id`) only adds `X-Banada-No-Usage: 1`, and the server then logs nothing but refusals. Settings shows the id as "This PC's code" with Copy. A 403 from the site is `Error::NotApproved`.
 - `error.rs`: `Error`; `user_message()` gives plain English.
 
-**`ui/` (`banada_ui`):** the "Line Igloo" look, in two colourings: `ARCTIC` (navy and cyan: Banada, Panel) and `BLACK` (black and violet: Admin); shared code asks `look()` / `accent()`, not `CYAN`, `LINE` or `BG`. `tokens.rs` (Line Igloo colours `GROUND`/`CYAN`/`CORAL`/`MINT`/`AMBER`/`VIOLET`, older names kept as aliases, space, `NAV_WIDTH`, `TITLE_BAR_HEIGHT`), `fonts.rs` (DM Sans, DM Mono, Yellowtail script, embedded), `widgets.rs` (outline card, coral primary / cyan secondary buttons, tags, `segmented`, progress lines, `nav_entry`, `logo`, `page_header_with`, `page_scroll`, `split_row`, `on_air_sign`), `paint.rs` (neon lines and glow text, the `igloo` drawing, line `Icon`s, `text_elided`), `window.rs` (the frameless window's title bar and resize edges), `format.rs` (`plural`, `human_size`). Spec: `reference/DESIGN.md`.
+**`ui/` (`banada_ui`):** the "Line Igloo" look, in two colourings: `ARCTIC` (navy and cyan: Banada, Panel) and `BLACK` (black and violet: Admin); shared code asks `look()` / `accent()`, not `CYAN`, `LINE` or `BG`. `tokens.rs` (Line Igloo colours `GROUND`/`CYAN`/`CORAL`/`MINT`/`AMBER`/`VIOLET`, older names kept as aliases, space, `NAV_WIDTH`, `TITLE_BAR_HEIGHT`), `fonts.rs` (DM Sans, DM Mono, Yellowtail script, embedded), `widgets.rs` (outline card, coral primary / cyan secondary buttons, tags, `segmented`, progress lines, `nav_entry`, `logo`, `page_header_with`, `page_scroll`, `split_row`, `on_air_sign`), `paint.rs` (neon lines and glow text, the `igloo` drawing, line `Icon`s, `text_elided`), `buddy_art.rs` + `buddy.rs` (the buddies, hats, ice, props and Snow Run scenery, the approved boards' SVG word for word), `sprite.rs` (draws SVG with resvg into cached textures; animate with `Pose`, never by changing the SVG per frame), `window.rs` (the frameless window's title bar and resize edges), `format.rs` (`plural`, `human_size`). Spec: `reference/DESIGN.md`.
 
 **`client/` (the `banada` exe)**
 - `shell/`:
   - `mod.rs`: nav, routing, close-while-busy guard; runs content checks and announces updates.
-  - `home.rs`: owner's message, Play (or the first-run guide), cards, Updates. `activity.rs`, `check_page.rs` (Check my PC), `settings_page.rs` (incl. "Send to <owner>", also shown on Check my PC).
+  - `buddy/`: the player's buddy: `mod.rs` (`Mood` from `Facts`, the Home scene, sidebar footer, menu and hats), `growth.rs` (points for `services::deeds::Deed`s, once a day each; achievements), `page.rs` (its own page), `hatch.rs` (the first meeting, shown instead of every page until it has a name), `lines.rs` (what it says, by temper). Saved in `settings.json` under `buddy`. `snow_run.rs`: the mini-game (`World` is the game without a window). `lineup.rs`: the friends' lineup on Home and the rows of Snow Run's Igloo board, from `services/friends.rs`.
+  - `home.rs`: the buddy's scene, owner's message, Play (or the first-run guide), cards, Updates. `activity.rs`, `check_page.rs` (Check my PC), `settings_page.rs` (incl. "Send to <owner>", also shown on Check my PC).
   - `help_bar.rs`: Request help's sidebar button, the top bar with Stop, and the small always-on-top bar while the owner is connected. Debug builds: `BANADA_HELP_PREVIEW=download|preparing|waiting|connected|failed|finished` shows a state without a session.
   - The shell never matches on feature ids.
 - `features/mod.rs`:
@@ -55,6 +58,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   - `mod.rs`: state and task adapter, `busy`.
   - `worker.rs`: the one worker thread, commands and events (`Refresh { quiet }`, `changes()`).
   - `view.rs`, `install_page.rs`, `theme.rs`.
+- `features/send/`: the Send files page and its task; `outbox.rs` keeps the list (waiting and sent) in `<data>\sent.json`, with each file's upload id so it resumes after a restart.
 - `features/downloads/`:
   - `mod.rs`: page and state.
   - `tree.rs`: picks.
@@ -63,16 +67,20 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - `features/minecraft/`:
   - `mod.rs`: page and state; install/update/repair/remove of `Banada-<id>` as tasks; get Prism. Repair leaves changed settings alone (`minecraft::is_normal_change`, `leaving`) unless the player resets them, and names mods that aren't the pack's.
   - `servers.rs`: asks the packs' servers for their status every minute (`mccp_core::mcping`).
+  - `playing.rs`: is a pack being played: a Java whose command line names `<instance>/natives` (looked for every 10 s, only while Discord shows it).
   - `prism.rs`: is Prism running, launch (`-l <folder> [-s <server>]`), run its installer.
-- `services/`:
+- `services/` (`pc.rs` gathers the `PcInfo`, `health.rs` its slower half from Windows: updates, event log, WMI, temperatures; each part on its own thread with one time limit. The processor's temperature needs an administrator driver, so it is left out):
   - `tasks.rs`: id, progress, cancel, exactly one `Ended`.
   - `notify.rs`, `settings.rs` (`settings.json`, lenient, atomic).
   - `background.rs`: the tray icon and menu, Windows pop-ups (`APP_ID` = the installer shortcut's AppUserModelID), one Banada at a time (a named event; a second start shows the first), start with Windows (`HKCU\...\Run`, `--tray` starts hidden). Closing the window hides it unless `quit_on_close`; the shell's `logic` does all background work, so it runs while hidden; `quitting` lets an update, the tray's Quit or "Close anyway" really close.
   - `dirs.rs`: the only way to the data folder. `log.rs`.
   - `updates.rs`: app updates, `feed_url()`.
+  - `deeds.rs`: `Deed`: what helps the buddy grow. A task that is one says so with `Tasks::counts_as`.
+  - `friends.rs`: `Friends`: sends the buddy's card once a minute while the window is open and keeps the lineup; no card goes out when usage is off.
   - `content.rs`: `ContentChecks` (startup, every 15 min, Check now; keeps the catalog's message and owner).
   - `help/`: a "Request help" session. `mod.rs`: the worker (check the site, get RustDesk, start it, post `/help`, watch until either side ends it) and `State`. `rustdesk.rs`: runs RustDesk from outside: edits its settings files (`%APPDATA%\RustDesk\config`; the friend's own values are saved in `<data>\remote-help\` and put back at the end, or when Banada next starts after a crash), runs `--server` in a job object that dies with Banada, and reads its log to know when the owner is connected. The password is new for each session and never logged.
-  - `processes.rs`: is a program running. `pc.rs`: reads this PC's `PcInfo` from Windows.
+  - `discord.rs`: Rich Presence: tells the Discord app on this PC (its named pipe) what the profile shows. `APPLICATION` is the owner's Discord application "Banada" (public id); `PICTURE` is fetched by Discord from this public repo. What to show: `shell::discord_activity` (the game being played, from `Feature::playing`; else "In the app"; nothing from the tray). `App::buddy_for_discord` adds the buddy in the corner: its picture comes from `assets/buddies/` (made by the ignored test `write_buddy_pictures` in `ui/src/buddy.rs`; run it again after changing how buddies look, and push before releasing). Off with `hide_from_discord`.
+  - `processes.rs`: is a program running; `list` reads command lines and start times. `pc.rs`: reads this PC's `PcInfo` from Windows.
   - `report.rs`: outcome lines after install/update/remove/download (`POST /event`, only with the usage id on) and "Send to <owner>" (`POST /report`).
   - `mod.rs`: `server()` (live; saves verified lists in `<data>\saved\`) and `server_for_lists()` (falls back to the saved lists when offline). Installs always use `server()`.
 
@@ -83,11 +91,14 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - `server.rs`: the built-in HTTP server with a strict allowlist and ranges.
 - `bin_server.rs`: `banada-server`, the same server as a windowless background program (log file, one-step rotation, refuses a folder without `catalog.json`). `scripts/install-server.ps1` installs it as scheduled task `BanadaServer` in `%LOCALAPPDATA%\BanadaServer`; `release.ps1` restarts it. Per-request hook = `on_request` in `main`.
 - `inbox.rs`: checks and stores the app's `POST /event` (outcome lines in `usage\outcomes-YYYY-MM.jsonl`, same shape as usage lines) and `POST /report` (`usage\reports\`). Both need a valid install id; with access control on, `/event` needs an approved one (a report may ask to be let in). Size caps, field checks, 10 MB per monthly file.
+- `buddies.rs`: the friends' lineup (`POST /buddies`): takes an app's buddy card, answers with those of all approved friends (first names, a hash instead of the id, who is here now); kept in `usage\buddies.json`. A new one, a stage reached and achievements go to the Discord bot once each (`news`, `discord::welcome`), tried again for a week if the bot was off.
 - `help.rs`: "Request help" requests, one small file per friend in `usage\help\` (`POST /help`; approved ids only, even with access control off). The one-time password is in that file only until the owner presses Connect (`take`) or the request ends or expires (130 s without a "still here").
 - `desk.rs`: the Inbox's list, made from `inbox`'s outcomes and reports: one item per friend and pack, sorted by itself when a later try worked; what the owner marked done is in `usage\inbox-done.json`.
 - `access.rs`: access control. `usage\approved.json` (`on`, `ids`); no file = off (everyone gets packs), a damaged file = on with nobody approved. With it on, the server answers 403 for `catalog.json`, manifests, their `.sig`s and blobs unless `X-Banada-Id` is approved; `app/` and `games.json` stay open. `Cached` re-reads the file when it changes. The admin's Usage page turns it on/off and approves ids.
+- `uploads.rs`: the receiving side of "Send files". Approved ids only, even with access control off. Records are in `usage\uploads\<id>.json`, the files in `<workspace>\uploads\<friend>\` (another folder: `<workspace>\uploads.json`), unfinished ones in `unfinished\` there for 3 days. Limits are in `Limits`. Files get the from-the-internet mark and are never opened, run or served.
+- `block.rs`: who the owner blocked by hand on the Usage page (never automatic): install ids and addresses (`CF-Connecting-IP`; IPv6 as its /64) in `usage\blocked.json`. The server checks it first in `answer`, so a blocked one gets 403 for every URL and post, with access control on or off and even if approved. `Cached` re-reads the file when it changes, keeps the last good list if it can't be read, and refuses everyone if it never could.
 - `discord.rs`: the link to the owner's Discord bot (`github.com/thomasgraham18/banada-bot`, `/api/banada/*` with the bot's link token), settings in `<workspace>\discord.json` (never served; read by the GUI and the site server). Publishes post their new versions (`announce_publish`, via `server_page::publish_line`); the site server DMs the owner after a stored help request, report or failed outcome (`alert_after_post`, never the help password); the GUI's `discord_card.rs` (Health) edits it and sends the Minecraft server's status about once a minute.
-- `site_settings.rs`: `mock/site.json` (owner's message and first name), written into `catalog.json` on publish.
+- `site_settings.rs`: `mock/site.json` (owner's message, first name and hand-picked buddies), written into `catalog.json` on publish.
 - `health.rs`: facts for the admin Health page (key present and matching the app's public key, released version, repo finder).
 - `usage.rs`: the friends' usage log (with the visitor's IP/country from Cloudflare's headers, `server::Origin`; per-install `places` and `visits`). The site server logs each useful request to `<workspace>\usage\usage-YYYY-MM.jsonl` (beside `site\`, never served); `labels.json` there maps an install id to a friend's name; a refused pack list is logged as `Kind::Refused` (so waiting PCs show up); each monthly file stops at 50 MB; `clear` (the Usage page's "Clear log", with a confirm step) moves the log files into `usage\cleared-<date>-<time>\` and keeps names, approvals and reports; `summarize`, `report`; `UsageLog::wrap` wraps any `OnRequest`, so every server (admin GUI, CLI `serve`) logs the same way. CLI: `banada-admin usage --site <site>`.
 - `release.rs`: `keygen`, `release` (signed `latest.json`; `--app banada-panel` for the standalone server app's feed).
@@ -101,7 +112,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 **`admin-gui/`**: egui editor over the library.
 - `app.rs`: state, shell, status bar.
 - `worker.rs`: jobs and events, tunnel check.
-- `inbox_page.rs`: the Inbox: help requests (`help::cards`), then `desk`'s items, read every 15 s for the dot in the nav.
+- `inbox_page.rs`: the Inbox: help requests (`help::cards`), then the files friends sent (`files_card.rs`), then `desk`'s items, read every 15 s for the dot in the nav.
 - `help.rs`: the "<friend> wants help" bar on every page but the Inbox (looks every 3 s, also while minimized; flashes the taskbar). Connect opens the installed RustDesk, or a downloaded one, on the friend's PC. The owner must be logged in to RustDesk (the public servers ask for it), and only a plain id sends the login: never `id@public`.
 - Left nav like the client: `mods_page.rs` (games → mod packs), `downloads_page.rs` (flat list of
   download packs, in `mock/downloads/`), `minecraft_page.rs` (link to Prism, import a Prism export, edit name,
@@ -162,7 +173,8 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   - Rollout order for signing: publish once with the new admin (adds `.sig` files; 0.2.0 apps ignore them), then release 0.3.0.
   - `sign_site` signs only files the admin just wrote; any other file must already verify, else it stops ("changed outside the admin tool"). `banada-admin sign --trust-site-as-it-is` overrides, after checking.
   - The built-in server serves only allowlisted names; a new site file type needs a route in `admin/src/server.rs`.
-  - Its only writes: `POST /event`, `POST /report` and `POST /help`, only with `ServerOptions::with_inbox` (all real servers use it), into the usage folder (never served), size-capped and at most 300 an hour (20 per address, from `CF-Connecting-IP`); `/help` has its own limits, since an open session says "still here" every 15 s.
+  - Its only writes: `POST /event`, `POST /report` and `POST /help`, only with `ServerOptions::with_inbox` (all real servers use it), into the usage folder (never served), size-capped and at most 300 an hour (20 per address, from `CF-Connecting-IP`); `/help` has its own limits, since an open session says "still here" every 15 s. `POST /buddies` (approved ids only, even with access control off; own limits, once a minute per open Banada) is the only post with a real answer: the lineup.
+  - "Send files" also writes: `POST /upload/...` (see `uploads.rs`), at most 8 at once and 3 per friend. An older server refuses it, so the server is updated with the release that brings it. Never let the site serve the uploads folder.
   - The server must be at least as new as the apps: one from 0.12.1 or before may refuse the bigger `/help` and `/event` bodies (they carry `PcInfo`). `release.ps1` updates it.
   - **Newer RustDesk:** change `VERSION`, `URL`, `SIZE` and `SHA256` in `core/src/remote_help.rs` (hash from its GitHub release), then do a whole session between two PCs: the settings names and log lines `client/src/services/help/rustdesk.rs` relies on may have changed.
   - Cloudflare also has a rate-limiting rule (set up 2026-12-20): `/catalog.json`, `/manifests/*`, `/report*`, `/event`, 60 requests per 10 s per IP, block 10 s. Blobs are left out on purpose (a Minecraft pack is ~2,700 files).
@@ -239,6 +251,10 @@ Debug-only environment variables:
 - `BANADA_SCREENSHOT=<file.bmp>`: the client saves one picture of its window after 4 s, then
   closes (`services/screenshot.rs`). With the "last used page" setting it shows any page without
   taking over the screen.
+- `scripts/readme_art.py` draws the README banner and colours (`assets/readme/*.svg`) from the buddies in the code; needs `fonttools`.
+- `BANADA_BUDDY_PREVIEW="update elder fox toque menu"`: shows a buddy mood, stage, species, hat, its menu, a
+  step of the first meeting (`door`, `cracked`, `out`), a Snow Run that ended (`over`) or the smallest window
+  (`small`), `friend` (one just came in) or `friends` (a made-up lineup), `lived` (a few weeks of numbers) and `tall` (a window for a whole page), together with `BANADA_SCREENSHOT`. It changes the settings of the copy it runs in.
 
 A commit needs passing tests and clippy, and its message goes in a file (`git commit -F`).
 
@@ -258,6 +274,6 @@ A commit needs passing tests and clippy, and its message goes in a file (`git co
 - **Admin tunnel light:** it loads `catalog.json`, so a site still on the old `games.json` reads "down" even when the tunnel works.
 
 ## 9. Status
-Released: Banada **0.13.0** (2026-12-21) on the owner's site; Banada Panel **0.2.1** (2026-12-21) on
+Released: Banada **0.16.0** (2026-12-21) on the owner's site; Banada Panel **0.2.1** (2026-12-21) on
 GitHub. All roadmap phases (0-6, including Minecraft) are done and released; `progress.md` lists
 what is still open and `CHANGELOG.md` `[Unreleased]` what the next release carries.

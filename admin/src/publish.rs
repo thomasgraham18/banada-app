@@ -434,6 +434,7 @@ pub fn publish_with(opts: &PublishOptions, cache: &HashCache, on_event: &dyn Fn(
         entries,
         message: site_settings.message,
         owner: site_settings.owner,
+        buddies: site_settings.buddies,
     };
     let bytes = to_json(&catalog);
     let path = opts.site.join("catalog.json");
@@ -1049,13 +1050,23 @@ mod tests {
         let m = mock(&dir);
         let mut o = opts(&dir, &m);
         o.notes = Some("  First go  ".into());
-        crate::site_settings::SiteSettings { message: Some("Friday 8pm".into()), owner: Some("Thomas".into()) }
+        let friend = "0123456789abcdef0123456789abcdef";
+        let picked = banada_core::buddy::Buddy { aurora: true, ..banada_core::buddy::Buddy::of("someone else") };
+        let key = banada_core::buddy::pick_key(friend);
+        crate::site_settings::SiteSettings {
+            message: Some("Friday 8pm".into()),
+            owner: Some("Thomas".into()),
+            buddies: [(key.clone(), picked)].into(),
+        }
             .save(&m)
             .unwrap();
         publish(&o, &quiet).unwrap();
         let c = catalog_of(&o.site);
         assert!(c.entries.iter().all(|e| e.notes.as_deref() == Some("First go")));
         assert_eq!((c.message(), c.owner.as_deref()), (Some("Friday 8pm"), Some("Thomas")));
+        // A buddy picked by hand goes along, without the friend's id.
+        assert_eq!(c.buddies.get(&key), Some(&picked));
+        assert!(!std::fs::read_to_string(o.site.join("catalog.json")).unwrap().contains(friend));
 
         // Only beta changes: it takes the new note, alpha keeps its own.
         write(&m.join("test-game/beta/GAME/mods/b.txt"), "changed");

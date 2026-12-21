@@ -7,7 +7,70 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-21
+
+### Added
+- **Your buddy's own page.** Click your buddy in the sidebar: how it feels now, its traits, name and hats,
+  what you did together (days, packs, hours played, slides, fish), how far it is from growing up with a
+  sneak peek of what it becomes, and its six moods.
+- **Buddies grow faster when you do things.** Bringing in an update or a pack, using a tool (Check my PC,
+  Repair, Request help, Send files), playing a pack and sliding in Snow Run give growth points on top of the
+  day's. Each counts once a day, up to twice as fast as before, and the page shows what still counts today.
+- **Twelve achievements**, from a first pack to 100 days. Four of them come with the hats.
+- Banada Bot also tells the updates channel when a buddy grows up or earns an achievement (needs the
+  newest bot and Banada Admin; the switch for new buddies covers it).
+
 ### Changed
+- The buddy in the sidebar shows its mood too: asleep, with a parcel, a lantern, a friend or a worried "!".
+- The site checks how far a friend's buddy can really be, so nobody's can be made to look older.
+
+## [0.15.0] - 2026-12-21
+
+### Added
+- **Discord profile:** while Discord is open, a player's profile shows that they're in Banada, or which
+  Minecraft pack they're playing and for how long, with their buddy in the corner. Settings has a switch to turn it off.
+- **Send files.** A new page to send files to the owner: drop them in or choose them, add a note if you
+  like, and send. Up to 2 GB a file. A sending that was cut off goes on where it stopped. Only approved
+  PCs can send.
+- Banada Admin: friends' files are in the **Inbox**, with who sent them, their note and the size, and
+  Open folder, Save to and Delete. The Discord bot tells you too, if it's linked. Files wait in
+  `uploads` in your workspace (you can choose another folder) until you delete them, and nothing is
+  opened by itself. A friend can have 5 GB waiting and everyone together 20 GB, and nothing more is
+  taken while that drive has under 20 GB free.
+
+## [0.14.0] - 2026-12-21
+
+### Added
+- **Check my PC** is a real health check: waiting Windows updates and restarts, blue screens, sudden
+  shutdowns and graphics driver crashes in the last 30 days, hardware errors, drives that are failing
+  or logging errors, graphics card and drive temperatures, antivirus, memory in use, days since the
+  last restart, a laptop on its battery, and a screen running below its refresh rate. What needs
+  attention comes first, and the owner sees the same in Banada Admin's Inbox.
+- **Buddies.** The first time Banada opens, a block of ice waits at the door. Three taps, and your buddy
+  steps out: one of eight animals with its own two colours and temper, and about one in twenty with an
+  aurora. Which one you get follows from your PC's Banada ID; there are no swaps. You name it.
+  - It lives beside the igloo on Home and in the sidebar, and shows how things are: asleep when all is up to
+    date, a parcel when updates wait (say yes and it brings them in), pacing while something installs, a
+    lantern when the server is off, worried when something broke.
+  - It grows up with the days you open Banada: Hatchling, Fledgling (20 days), Grown (90), Elder (250).
+    It never goes backwards, and there is nothing to feed.
+  - Click it to rename it, wear the hats it earned (a toque, a scarf, goggles, a lantern) or play.
+  - **Snow Run**, a small game: hop the ice spikes, slide under the icicles, catch the fish.
+  - Banada's icon by the clock is your buddy's head, with an amber dot when it has a parcel.
+  - Nothing moves if Windows' "Animation effects" are off.
+- **Friends' buddies.** Everyone's buddy lines up on Home, lit up while its owner has Banada open; point at
+  one to see how far along it is. When a friend comes in, your buddy waves. Snow Run has a shared Igloo
+  board. Friends see your buddy, its score, your first name and whether Banada is open; turn off the usage
+  switch in Settings to stay out of it.
+- Banada Bot welcomes each new buddy in the Discord updates channel (needs the newest bot; there is a switch
+  for it in Banada Admin, Health, Discord).
+- Banada Admin: **Pick a buddy** on a friend's card in Usage gives them another one.
+- Banada Admin: **Block** on the Usage page, for a PC or an internet address you don't recognise.
+  The site refuses it everything from its next request, even with access control off. Nothing is
+  blocked automatically; the page lists who is blocked, with Unblock.
+
+### Changed
+- Home's smallest window is a little taller (660), so the sidebar's entries and buttons never overlap.
 - **Banada Admin is black with violet lines** instead of navy with cyan ones, so its window can't be
   mistaken for Banada's. Banada and Banada Panel look the same as before.
 

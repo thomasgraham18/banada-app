@@ -403,4 +403,85 @@ mod tests {
         assert!(go(&saved, "changed").failed.is_some());
         fs::remove_dir_all(&dir).unwrap();
     }
+
+    /// What a line of PowerShell prints.
+    #[cfg(windows)]
+    fn powershell(script: &str) -> String {
+        let out = std::process::Command::new("powershell.exe").args(["-NoProfile", "-Command", script]).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).trim().to_owned()
+    }
+
+    /// Real tweaks, installs and fixes, checked in Windows afterwards. This
+    /// changes the PC it runs on, so it refuses to run anywhere but on a
+    /// throwaway GitHub machine (`.github/workflows/winutil.yml`).
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn real_changes_on_a_throwaway_pc() {
+        use crate::services::tasks::Tasks;
+        use banada_core::winutil;
+        use std::{sync::Arc, time::Instant};
+        if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true") || std::env::var("RUNNER_ENVIRONMENT").as_deref() != Ok("github-hosted") {
+            println!("skipped: this is not a throwaway GitHub machine");
+            return;
+        }
+        let dir = std::env::temp_dir().join("banada-real");
+        let release = winutil::latest().unwrap();
+        let saved = winutil::download(&release, &dir, &std::sync::atomic::AtomicBool::new(false), &mut |_| {}).unwrap();
+        let mut problems = Vec::new();
+        let mut go = |name: &str, steps: Vec<Step>, stop_after: Option<u64>, check: &str, want: &str| {
+            let started = Instant::now();
+            let (files, saved) = (dir.join("runs").join(name.replace(' ', "-")), saved.clone());
+            let mut tasks = Tasks::new(Arc::new(|| {}));
+            let id = tasks.spawn("WinUtil", move |r| run(&saved, &steps, &files, r));
+            let ended = loop {
+                if let Some((_, ended)) = tasks.poll().pop() {
+                    break ended;
+                }
+                if stop_after.is_some_and(|s| started.elapsed().as_secs() >= s) {
+                    tasks.cancel(id);
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            };
+            let found = if check.is_empty() { String::new() } else { powershell(check) };
+            let ok = found == want
+                && match ended {
+                    Ended::Finished(_) => stop_after.is_none(),
+                    Ended::Cancelled(_) => stop_after.is_some(),
+                    Ended::Failed(_) => false,
+                };
+            println!("{} {name} ({} s): {ended:?}; found {found:?}, wanted {want:?}", if ok { "PASS" } else { "FAIL" }, started.elapsed().as_secs());
+            if !ok {
+                problems.push(name.to_owned());
+            }
+        };
+        let one = |kind, key: &str| vec![Step::new(kind, vec![key.to_owned()], "Test")];
+        let app = saved.lists.apps.iter().find(|a| a.name == "WinDirStat").unwrap().key.clone();
+        let built_in = saved.lists.built_in.iter().find(|b| b.name == "Get Help").unwrap().key.clone();
+        let activity = "(Get-ItemProperty 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System' -EA 0).PublishUserActivities";
+        let hidden = "(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced' -EA 0).Hidden";
+        let overlay = "(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\Dwm' -EA 0).OverlayTestMode";
+        let dns = "[string]((Get-DnsClientServerAddress -AddressFamily IPv4).ServerAddresses -contains '8.8.8.8')";
+        let windirstat = "[string][bool](winget list --id WinDirStat.WinDirStat -e --accept-source-agreements | Select-String WinDirStat.WinDirStat)";
+
+        use StepKind::*;
+        go("restore point", one(Tweaks, RESTORE_POINT), None, "[string](@(Get-ComputerRestorePoint).Count -gt 0)", "True");
+        go("tweak", vec![Step::new(Tweaks, vec!["WPFTweaksActivity".into(), "WPFTweaksDeliveryOptimization".into()], "Test")], None, activity, "0");
+        go("tweak undo", vec![Step::new(Undo, vec!["WPFTweaksActivity".into(), "WPFTweaksDeliveryOptimization".into()], "Test")], None, activity, "");
+        go("preference on", one(TogglesOn, "WPFToggleHiddenFiles"), None, hidden, "1");
+        go("preference off", one(Undo, "WPFToggleHiddenFiles"), None, hidden, "0");
+        go("choice", vec![one(Choice, "WPFMultiplaneOverlay").remove(0).with_value("Fully Disabled")], None, overlay, "5");
+        go("choice back", vec![one(Choice, "WPFMultiplaneOverlay").remove(0).with_value("Enabled")], None, overlay, "");
+        go("feature", one(Features, "WPFFeatureRegBackup"), None, "[string][bool](Get-ScheduledTask -TaskName AutoRegBackup -EA 0)", "True");
+        go("fix", one(Button, "WPFFixesNTPPool"), None, "[string]((w32tm /query /configuration) -match 'pool.ntp.org').Count", "1");
+        go("updates security", one(Button, "WPFUpdatessecurity"), None, "[string](Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\WindowsUpdate\\UX\\Settings' -EA 0).DeferFeatureUpdatesPeriodInDays", "365");
+        go("updates default", one(Button, "WPFUpdatesdefault"), None, "", "");
+        go("install", one(Install, &app), None, windirstat, "True");
+        go("uninstall", one(Uninstall, &app), None, windirstat, "False");
+        go("built-in app", one(RemoveBuiltIn, &built_in), None, "[string]@(Get-AppxPackage -AllUsers Microsoft.GetHelp).Count", "0");
+        go("dns", vec![one(Dns, "WPFchangedns").remove(0).with_value("Google")], None, dns, "True");
+        go("dns back", vec![one(Dns, "WPFchangedns").remove(0).with_value("DHCP")], None, dns, "False");
+        go("stop", vec![one(Install, &app).remove(0), one(Tweaks, "WPFTweaksActivity").remove(0)], Some(6), activity, "");
+        assert!(problems.is_empty(), "went wrong: {problems:?}");
+    }
 }

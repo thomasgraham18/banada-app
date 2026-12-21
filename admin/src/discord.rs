@@ -3,6 +3,8 @@
 //!
 //! * **Pack updates:** after a publish, each pack that got a new version is
 //!   posted in the bot's updates channel, with its "what's new" note.
+//! * **New buddies:** when a friend's buddy hatches, the bot welcomes it there too
+//!   (`buddies`; also sent by the site server).
 //! * **Help alerts:** "Request help", a "Send to Thomas" report or a failed install makes the
 //!   bot DM the owner (sent by the site server, `banada-server`, as it stores them).
 //! * **Server status:** the admin tells the bot whether the Minecraft server
@@ -19,6 +21,7 @@
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 
@@ -27,6 +30,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::{
+    access::Access,
+    buddies::{Lineup, News, What},
     inbox::Post,
     publish::{PackStatus, PublishReport},
 };
@@ -48,6 +53,9 @@ pub struct BotLink {
     /// Post pack updates.
     #[serde(default = "yes")]
     pub announce: bool,
+    /// Welcome a friend's new buddy.
+    #[serde(default = "yes")]
+    pub hatches: bool,
     /// DM the owner about reports and failed installs.
     #[serde(default = "yes")]
     pub alerts: bool,
@@ -66,6 +74,7 @@ impl Default for BotLink {
             url: "http://127.0.0.1:3000".to_owned(),
             token: String::new(),
             announce: true,
+            hatches: true,
             alerts: true,
             status: true,
         }
@@ -168,6 +177,16 @@ impl BotLink {
             .map(|_| ())
     }
 
+    pub fn hatch(&self, h: &HatchPost) -> Result<(), String> {
+        self.call(reqwest::Method::POST, "hatch", Some(&serde_json::to_value(h).map_err(|e| e.to_string())?))
+            .map(|_| ())
+    }
+
+    pub fn buddy_news(&self, n: &BuddyPost) -> Result<(), String> {
+        self.call(reqwest::Method::POST, "buddy", Some(&serde_json::to_value(n).map_err(|e| e.to_string())?))
+            .map(|_| ())
+    }
+
     pub fn alert(&self, a: &Alert) -> Result<(), String> {
         self.call(reqwest::Method::POST, "alert", Some(&serde_json::to_value(a).map_err(|e| e.to_string())?))
             .map(|_| ())
@@ -250,6 +269,90 @@ pub fn announce_publish(site: &Path, report: &PublishReport) -> Option<String> {
     })
 }
 
+// ---------------------------------------------------------------- new buddies
+
+/// "Sam just moved in, and a violet arctic fox followed them."
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HatchPost {
+    /// The friend's first name, if the owner gave one.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub friend: String,
+    pub buddy: String,
+    /// "arctic fox".
+    pub species: String,
+    /// "violet".
+    pub color: String,
+    /// A rare one: a louder post.
+    pub aurora: bool,
+    /// Buddies in the igloo now.
+    pub count: usize,
+    /// Its picture in `assets/buddies/`, without ".png".
+    pub picture: String,
+}
+
+/// "Pixel grew up", "Pixel earned Handy", or both at once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BuddyPost {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub friend: String,
+    pub buddy: String,
+    pub species: String,
+    pub color: String,
+    pub picture: String,
+    /// The stage it reached ("Fledgling"), and what that brings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stage: Option<Earned>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub achievements: Vec<Earned>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Earned {
+    pub name: &'static str,
+    pub how: &'static str,
+}
+
+fn tell(link: &BotLink, news: &News) -> Result<(), String> {
+    let b = &news.card.buddy;
+    let (friend, buddy) = (news.owner.clone(), news.card.name.clone());
+    let (species, color) = (b.species.label().to_lowercase(), b.glow.label().to_lowercase());
+    let picture = format!("{}-{}-{}", b.species.word(), b.glow.word(), b.accent.word());
+    match &news.what {
+        What::Hatched { count } => {
+            link.hatch(&HatchPost { friend, buddy, species, color, aurora: b.aurora, count: *count, picture })
+        }
+        What::Grew { stage, feats } => link.buddy_news(&BuddyPost {
+            friend,
+            buddy,
+            species,
+            color,
+            picture,
+            stage: stage.map(|s| Earned { name: s.label(), how: s.brings() }),
+            achievements: feats.iter().map(|f| Earned { name: f.label(), how: f.how() }).collect(),
+        }),
+    }
+}
+
+/// Called by the site server after it took `id`'s buddy card: if the buddy is
+/// new, grew up or achieved something, the bot says so, on a thread of its own. A bot that is off is
+/// told again later (`Lineup::news`).
+pub fn welcome(usage: &Path, lineup: &Arc<Lineup>, id: &str, access: &Access, now: u64) {
+    if !lineup.maybe_news(id) {
+        return;
+    }
+    let link = load(usage.parent().unwrap_or(usage));
+    if !link.hatches || !link.is_set_up() {
+        return;
+    }
+    let Some(news) = lineup.news(id, access, now) else { return };
+    let lineup = lineup.clone();
+    std::thread::spawn(move || {
+        if tell(&link, &news).is_ok() {
+            lineup.told(&news);
+        }
+    });
+}
+
 // ---------------------------------------------------------------- help alerts
 
 /// A DM to the owner.
@@ -280,6 +383,7 @@ pub fn alert_for(post: Post, body: &[u8], friend: Option<&str>) -> Option<Alert>
                 friend: friend.unwrap_or("").to_owned(),
             })
         }
+        Post::Buddies => None,
         // Only the "please help" itself (never "still here" or the end), and
         // never anything from the body: it holds the session's password.
         Post::Help => (v["do"].as_str() == Some("ask")).then(|| Alert {
@@ -313,6 +417,23 @@ pub fn alert_after_post(usage: &Path, post: Post, body: &[u8], install_id: Optio
     }
     let friend = install_id.and_then(|id| crate::usage::load_labels(usage).get(id).cloned());
     let Some(alert) = alert_for(post, body, friend.as_deref()) else { return };
+    std::thread::spawn(move || {
+        let _ = link.alert(&alert);
+    });
+}
+
+/// The same after a file arrived ("Send files").
+pub fn alert_files(usage: &Path, install_id: &str) {
+    let link = load(usage.parent().unwrap_or(usage));
+    if !link.alerts || !link.is_set_up() {
+        return;
+    }
+    let friend = crate::usage::load_labels(usage).get(install_id).cloned();
+    let alert = Alert {
+        title: format!("{} is sending you files", friend.as_deref().unwrap_or("A friend")),
+        text: "They're in Banada Admin's Inbox.".into(),
+        friend: friend.unwrap_or_default(),
+    };
     std::thread::spawn(move || {
         let _ = link.alert(&alert);
     });

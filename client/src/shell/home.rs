@@ -1,10 +1,11 @@
-//! Home: the neon igloo and a greeting, the owner's message, Play (or the
+//! Home: the neon igloo with the buddy at its door and a greeting, the owner's message, Play (or the
 //! first-run guide), a card per feature, updates, then recent activity.
 
+use banada_core::buddy::Friend;
 use banada_ui::{self as kit, human_size, paint, space, text, text_strong, Icon, Tone};
 use eframe::egui::{self, RichText, Vec2};
 
-use super::{activity::notification_row, page_frame, Nav, Page};
+use super::{activity::notification_row, buddy::{card, lineup, BuddyUi}, page_frame, Nav, Page};
 use crate::{
     features::{ContentUpdate, Cx, Feature, GuideStep, Playable},
     services::content::ContentChecks,
@@ -16,11 +17,12 @@ const CARD_HEIGHT: f32 = 168.0;
 /// How many notifications Home shows.
 const RECENT: usize = 5;
 
-pub fn show(ui: &mut egui::Ui, features: &[Box<dyn Feature>], cx: &Cx, content: &ContentChecks) -> Option<Nav> {
+pub fn show(ui: &mut egui::Ui, features: &[Box<dyn Feature>], cx: &mut Cx, content: &ContentChecks, buddy: &mut BuddyUi, friends: &[Friend]) -> Option<Nav> {
     let mut nav = None;
     egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
         kit::page_scroll(ui, |ui| {
-            hero(ui, features, cx);
+            nav = buddy.home_scene(ui, cx.settings, content.owner().unwrap_or("the owner"));
+            hero(ui);
             ui.add_space(space::XL);
             if let Some(message) = content.message() {
                 owner_message(ui, message, content.owner());
@@ -45,13 +47,22 @@ pub fn show(ui: &mut egui::Ui, features: &[Box<dyn Feature>], cx: &Cx, content: 
                 ui.add_space(space::XXL);
             }
 
+            if !friends.is_empty() {
+                lineup::show(ui, card(cx.settings.get()).as_ref(), friends);
+                ui.add_space(space::XXL);
+            }
+
             if let Some(go) = feature_cards(ui, features) {
                 nav = Some(go);
             }
 
             ui.add_space(space::XXL);
-            if let Some(go) = updates_section(ui, features, content) {
+            let updates = ui.scope(|ui| updates_section(ui, features, content));
+            if let Some(go) = updates.inner {
                 nav = Some(go);
+            }
+            if std::mem::take(&mut buddy.show_updates) {
+                updates.response.scroll_to_me(Some(egui::Align::Center));
             }
 
             ui.add_space(space::XXL);
@@ -92,31 +103,14 @@ pub fn greeting(hour: u16) -> &'static str {
     }
 }
 
-/// The top of Home: the neon igloo, a greeting in the script under it, and
-/// how things stand (updates, work in progress).
-fn hero(ui: &mut egui::Ui, features: &[Box<dyn Feature>], cx: &Cx) {
-    let updates: usize = features.iter().map(|f| f.updates().len()).sum();
-    let running = cx.tasks.running().count();
-    let summary = match (updates, running) {
-        (0, 0) => "Everything Banada can do for you, in one place. You're all set.".to_owned(),
-        (0, n) => format!("{} working in the background.", kit::plural(n, "task")),
-        (n, 0) => format!("{} waiting for you below.", kit::plural(n, "update")),
-        (u, r) => format!("{} waiting below, {} working.", kit::plural(u, "update"), kit::plural(r, "task")),
-    };
-
-    // The igloo keeps its 7:5 shape and shrinks with a small window. Smaller
-    // when there is something to play, so Play sits near the top.
-    let width = ui.available_width();
-    let can_play = features.iter().any(|f| !f.playables().is_empty());
-    let art_width = width.min(if can_play { 260.0 } else { 420.0 });
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, art_width * 300.0 / 420.0), egui::Sense::hover());
-    paint::igloo(ui.painter(), rect);
-
+/// The greeting in the script under the igloo.
+fn hero(ui: &mut egui::Ui) {
+    ui.add_space(space::M);
     ui.vertical_centered(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        kit::script_title(ui, greeting(crate::services::local_hour()), 40.0);
+        kit::script_title(ui, greeting(crate::services::local_hour()), 46.0);
         ui.add_space(space::XS);
-        ui.label(RichText::new(summary).font(text(15.0)).color(kit::TEXT_BODY));
+        ui.label(RichText::new("Everything Banada can do for you, in one place.").font(text(15.0)).color(kit::TEXT));
     });
 }
 

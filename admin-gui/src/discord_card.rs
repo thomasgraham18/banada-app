@@ -151,7 +151,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         ui.label(RichText::new("Discord").font(bold(16.0)).color(TEXT));
         ui.label(
             RichText::new(
-                "Banada Bot posts pack updates in your updates channel, answers /server, and DMs you when a \
+                "Banada Bot posts pack updates and new buddies in your updates channel, answers /server, and DMs you when a \
                  friend asks for help, sends a report or an install fails. In Discord, pick the channel with \
                  /banada-updates. The token is the \"Banada link token\" in the bot's log.",
             )
@@ -170,6 +170,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         );
         ui.add_space(6.0);
         ui.checkbox(&mut d.form.announce, "Post pack updates when I publish");
+        ui.checkbox(&mut d.form.hatches, "Tell about friends' buddies (new, grown up, achievements)");
         ui.checkbox(&mut d.form.alerts, "DM me about help requests, reports and failed installs");
         ui.checkbox(&mut d.form.status, "Tell the bot how the Minecraft server is doing (for /server)");
         ui.add_space(8.0);

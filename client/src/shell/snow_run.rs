@@ -1,0 +1,596 @@
+//! Snow Run: the buddy belly-slides along the violet ice. Space hops the ice
+//! spikes, holding it slides under the icicles, fish add to the score. Each
+//! run ends at the next igloo door, and the night gets faster.
+//!
+//! `World` is the game without a window (positions in the board's 1184 x 340
+//! scene), so the tests can play it; `SnowRun` is the page.
+
+use std::time::Duration;
+
+use banada_ui::{
+    self as kit,
+    buddy::{self as art, glow_color, Dressed, Scene, ICE_Y, SCENE},
+    space, text, text_medium,
+    sprite::Pose,
+};
+use banada_core::buddy::{Friend, Species};
+use eframe::egui::{self, vec2, Align2, Event, Key, Rect, RichText, Sense, Stroke};
+
+use super::{buddy, page_frame};
+use crate::services::settings::SettingsStore;
+
+/// Scene units per metre.
+const METRE: f32 = 20.0;
+/// Metres between igloo doors.
+const RUN: f32 = 250.0;
+/// No obstacles this close before a door (scene units).
+const CLEAR: f32 = 260.0;
+/// A fish is worth this many metres.
+const FISH: u32 = 5;
+/// Where the buddy is in the scene (its middle).
+const BUDDY_X: f32 = 198.0;
+const START_SPEED: f32 = 330.0;
+const FASTER: f32 = 35.0;
+const TOP_SPEED: f32 = 640.0;
+const GRAVITY: f32 = 2600.0;
+const HOP: f32 = 790.0;
+/// Space held longer than this is a slide, not a hop.
+const HOLD: f32 = 0.17;
+/// How far the icicles hang down here (on the board they are short, far
+/// from any buddy): just too low to stand under.
+const ICICLES_REACH: f32 = 236.0;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Thing {
+    /// This many spikes, 18 wide each.
+    Spikes(usize),
+    Icicles,
+    /// A fish this high above the ice.
+    Fish(f32),
+    Door,
+}
+
+impl Thing {
+    fn width(self) -> f32 {
+        match self {
+            Thing::Spikes(n) => 18.0 * n as f32,
+            Thing::Icicles => 62.0,
+            Thing::Fish(_) => 30.0,
+            Thing::Door => 124.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+enum Phase {
+    /// The board's scene, waiting for Space.
+    #[default]
+    Ready,
+    Sliding,
+    Over,
+}
+
+/// What the player does this moment.
+#[derive(Clone, Copy, Default)]
+struct Input {
+    hop: bool,
+    slide: bool,
+}
+
+#[derive(Default)]
+struct World {
+    /// How far the buddy has come, in scene units.
+    x: f32,
+    /// Its height above the ice, and how fast that changes.
+    y: f32,
+    rise: f32,
+    low: bool,
+    fish: u32,
+    /// Igloo doors passed.
+    doors: u32,
+    things: Vec<(f32, Thing)>,
+    /// Where the next obstacle goes.
+    next: f32,
+    /// Seconds since the last door.
+    since_door: f32,
+    seed: u64,
+    hit: bool,
+    /// Its score and fish were added up.
+    counted: bool,
+}
+
+impl World {
+    fn new(seed: u64) -> World {
+        World { next: 900.0, since_door: 99.0, seed: seed | 1, ..World::default() }
+    }
+
+    fn random(&mut self) -> f32 {
+        // xorshift: plenty for snow.
+        self.seed ^= self.seed << 13;
+        self.seed ^= self.seed >> 7;
+        self.seed ^= self.seed << 17;
+        (self.seed >> 40) as f32 / (1u64 << 24) as f32
+    }
+
+    fn speed(&self) -> f32 {
+        (START_SPEED + FASTER * self.doors as f32).min(TOP_SPEED)
+    }
+
+    /// The score: metres, fish included.
+    fn metres(&self) -> u32 {
+        (self.x / METRE) as u32 + self.fish * FISH
+    }
+
+    /// Lay out what comes next, a screen ahead.
+    fn build(&mut self) {
+        while self.next < self.x + SCENE.x + 200.0 {
+            let door = (self.next / (RUN * METRE)).ceil().max(1.0) * RUN * METRE;
+            let at = self.next;
+            // Clear ice around each door.
+            if door - at <= CLEAR {
+                self.things.push((door - Thing::Door.width() / 2.0, Thing::Door));
+                self.next = door + 330.0;
+                continue;
+            }
+            let kind = self.random();
+            if kind < 0.38 {
+                self.things.push((at, Thing::Icicles));
+                if self.random() < 0.6 {
+                    // Low fish: reachable lying down.
+                    self.things.push((at - 10.0, Thing::Fish(22.0)));
+                    self.things.push((at + 34.0, Thing::Fish(22.0)));
+                }
+            } else {
+                let n = if kind < 0.70 { 2 } else { 3 };
+                self.things.push((at, Thing::Spikes(n)));
+                if self.random() < 0.6 {
+                    // An arc over them, as on the board.
+                    for (dx, y) in [(-62.0, 94.0), (-18.0, 114.0), (26.0, 120.0)] {
+                        self.things.push((at + dx, Thing::Fish(y)));
+                    }
+                }
+            }
+            // Always time to land and get ready again.
+            let gap = 1.15 + 0.9 * self.random();
+            self.next = (at + gap * self.speed()).min(door - CLEAR);
+        }
+        let behind = self.x - 400.0;
+        self.things.retain(|(x, _)| *x > behind);
+    }
+
+    fn step(&mut self, dt: f32, input: Input) {
+        self.build();
+        if input.hop && self.y == 0.0 {
+            self.rise = HOP;
+        }
+        let before = self.x;
+        self.x += self.speed() * dt;
+        self.since_door += dt;
+        if self.rise != 0.0 || self.y > 0.0 {
+            self.y += self.rise * dt - 0.5 * GRAVITY * dt * dt;
+            self.rise -= GRAVITY * dt;
+            if self.y <= 0.0 {
+                self.y = 0.0;
+                self.rise = 0.0;
+            }
+        }
+        self.low = input.slide && self.y == 0.0;
+
+        // The buddy's box: smaller than it looks, so near misses are misses.
+        let (half, tall) = if self.low { (30.0, 40.0) } else { (18.0, 76.0) };
+        let (left, right) = (self.x - half, self.x + half);
+        let (bottom, top) = (self.y, self.y + tall);
+        let (mut fish, mut doors, mut hit) = (0, 0, false);
+        self.things.retain(|&(x, thing)| {
+            let over = |inset: f32| right > x + inset && left < x + thing.width() - inset;
+            match thing {
+                Thing::Spikes(_) => hit |= over(7.0) && bottom < 36.0,
+                Thing::Icicles => hit |= over(10.0) && top > ICE_Y - ICICLES_REACH + 4.0,
+                Thing::Fish(y) => {
+                    if over(-8.0) && top > y - 12.0 && bottom < y + 12.0 {
+                        fish += 1;
+                        return false;
+                    }
+                }
+                Thing::Door => {
+                    // Passed as the buddy's middle goes through.
+                    let middle = x + thing.width() / 2.0;
+                    doors += u32::from(before < middle && self.x >= middle);
+                }
+            }
+            true
+        });
+        self.fish += fish;
+        if doors > 0 {
+            self.doors += doors;
+            self.since_door = 0.0;
+        }
+        self.hit |= hit;
+    }
+}
+
+/// "1 412 m", "0 866 m", as on the board.
+pub fn metres(n: u32) -> String {
+    format!("{} {:03} m", n / 1000, n % 1000)
+}
+
+#[derive(Default)]
+pub struct SnowRun {
+    phase: Phase,
+    world: World,
+    /// How long Space has been held, if it is.
+    held: Option<f32>,
+    slid: Option<u32>,
+}
+
+impl SnowRun {
+    /// The player left the page: the next visit starts afresh.
+    pub fn left(&mut self) {
+        *self = SnowRun::default();
+    }
+
+    /// Debug builds: `over` in `BANADA_BUDDY_PREVIEW` shows a run that ended.
+    #[cfg(debug_assertions)]
+    pub fn preview_from_env(&mut self) {
+        if !std::env::var("BANADA_BUDDY_PREVIEW").is_ok_and(|v| v.split_whitespace().any(|w| w == "over")) {
+            return;
+        }
+        self.world = World::new(7);
+        self.phase = Phase::Over;
+        self.world.x = 700.0;
+        self.world.build();
+    }
+
+    /// The metres of a slide that just ended.
+    pub fn just_slid(&mut self) -> Option<u32> {
+        self.slid.take()
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, server_asleep: bool, friends: &[Friend]) {
+        let dressed = buddy::of(settings.get());
+        egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
+            kit::page_scroll(ui, |ui| {
+                let best = settings.get().buddy.best;
+                kit::split_row(
+                    ui,
+                    |ui| {
+                        kit::eyebrow(ui, "Snow Run · the mini-game");
+                        kit::script_title(ui, if server_asleep { "Server's napping. Go for a slide?" } else { "Go for a slide?" }, 46.0);
+                    },
+                    |ui| {
+                        ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
+                            ui.add_space(space::M);
+                            kit::mono_label(ui, &format!("{:04} m", self.world.metres()), 22.0, kit::WARM_WHITE, 0.14);
+                            kit::mono_label(ui, &format!("Fish {:02} · best {}", self.world.fish, metres(best)), 12.0, kit::MUTED, 0.14);
+                        });
+                    },
+                );
+                ui.add_space(space::S);
+                let width = ui.available_width().min(SCENE.x);
+                let (rect, response) = ui.allocate_exact_size(vec2(width, width * SCENE.y / SCENE.x), Sense::click_and_drag());
+                self.play(ui, &response);
+                if self.phase == Phase::Over && !std::mem::replace(&mut self.world.counted, true) {
+                    let (metres, fish) = (self.world.metres(), self.world.fish);
+                    settings.update(|s| {
+                        s.buddy.best = s.buddy.best.max(metres);
+                        s.buddy.fish = s.buddy.fish.saturating_add(fish);
+                        s.buddy.slides = s.buddy.slides.saturating_add(1);
+                    });
+                    self.slid = Some(metres);
+                }
+                self.draw(ui, rect, &dressed);
+                ui.add_space(space::L);
+                words(ui, settings, dressed, friends);
+            });
+        });
+    }
+
+    /// Take the keys and the mouse, and move the game along.
+    fn play(&mut self, ui: &egui::Ui, response: &egui::Response) {
+        let (mut pressed, mut released, mut up) = (response.is_pointer_button_down_on() && self.held.is_none(), false, false);
+        let mouse = response.is_pointer_button_down_on();
+        let (down, dt, focused) = ui.input(|i| {
+            for e in &i.events {
+                if let Event::Key { key, pressed: p, repeat: false, .. } = e {
+                    match (key, p) {
+                        (Key::Space, true) => pressed = true,
+                        (Key::Space, false) => released = true,
+                        (Key::ArrowUp, true) => up = true,
+                        _ => {}
+                    }
+                }
+            }
+            (i.key_down(Key::ArrowDown), i.stable_dt.min(0.05), i.focused)
+        });
+        released |= response.drag_stopped() || response.clicked();
+        if self.phase != Phase::Sliding {
+            if pressed || up {
+                let seed = (ui.input(|i| i.time) * 1e6) as u64;
+                self.world = World::new(seed);
+                self.phase = Phase::Sliding;
+                // This press only starts the run.
+                self.held = None;
+                ui.ctx().request_repaint();
+            }
+            return;
+        }
+        if !focused {
+            // Paused until the player is back.
+            self.held = None;
+            ui.ctx().request_repaint_after(Duration::from_millis(300));
+            return;
+        }
+        if pressed {
+            self.held = Some(0.0);
+        }
+        let mut input = Input { hop: up, slide: down };
+        if let Some(held) = &mut self.held {
+            *held += dt;
+            if released || !(mouse || ui.input(|i| i.key_down(Key::Space))) {
+                input.hop |= *held < HOLD + dt;
+                self.held = None;
+            } else {
+                input.slide |= *held >= HOLD;
+            }
+        }
+        // Small steps, so nothing is jumped through on a slow PC.
+        let steps = (dt / 0.008).ceil().max(1.0);
+        for _ in 0..steps as usize {
+            self.world.step(dt / steps, input);
+            input.hop = false;
+            if self.world.hit {
+                self.phase = Phase::Over;
+                break;
+            }
+        }
+        ui.ctx().request_repaint();
+    }
+
+    fn draw(&self, ui: &egui::Ui, rect: Rect, dressed: &Dressed) {
+        kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::CYAN.gamma_multiply(0.4), 0.5);
+        let painter = ui.painter().with_clip_rect(rect.shrink(1.0).intersect(ui.clip_rect()));
+        let scene = Scene { painter: &painter, rect };
+        let w = &self.world;
+        let ready = self.phase == Phase::Ready;
+        scene.sky();
+        // The mountains drift by slowly.
+        const HILLS: f32 = 1260.0;
+        let drift = -(w.x * 0.2) % HILLS;
+        for lap in [0.0, HILLS] {
+            scene.mountain(drift + lap - 10.0, false);
+            scene.mountain(drift + lap + 620.0, true);
+        }
+        let color = glow_color(dressed.buddy.glow);
+        if ready {
+            // Exactly the board.
+            scene.spikes(420.0, 3);
+            scene.spikes(770.0, 2);
+            scene.icicles(560.0, 56.0);
+            for (x, y) in [(330.0, 206.0), (374.0, 186.0), (418.0, 180.0), (680.0, 250.0), (724.0, 250.0)] {
+                scene.fish(x, y);
+            }
+            scene.door(1010.0);
+            let hop: Vec<_> = (0..=24)
+                .map(|i| {
+                    let t = i as f32 / 24.0;
+                    let q = |a: f32, b: f32, c: f32| (1.0 - t).powi(2) * a + 2.0 * t * (1.0 - t) * b + t * t * c;
+                    scene.at(q(236.0, 300.0, 372.0), q(300.0, 150.0, 214.0))
+                })
+                .collect();
+            painter.extend(egui::Shape::dashed_line(&hop, Stroke::new(1.5, color.gamma_multiply(0.6)), 3.0, 7.0));
+        } else {
+            for (x, thing) in &w.things {
+                let x = x - w.x + BUDDY_X;
+                match thing {
+                    Thing::Spikes(n) => scene.spikes(x, *n),
+                    Thing::Icicles => scene.icicles(x, ICICLES_REACH),
+                    Thing::Fish(y) => scene.fish(x, ICE_Y - y),
+                    Thing::Door => scene.door(x),
+                }
+            }
+        }
+        scene.ice();
+        if w.y == 0.0 && self.phase != Phase::Over {
+            scene.wind(BUDDY_X - 48.0, 0.0, color);
+        }
+        self.draw_buddy(&scene, dressed);
+
+        let caption = match self.phase {
+            Phase::Ready => "Space to hop · hold to slide".to_owned(),
+            Phase::Over => format!("{} m · Space to go again", w.metres()),
+            Phase::Sliding if !ui.input(|i| i.focused) => "Paused".to_owned(),
+            Phase::Sliding if w.since_door < 2.0 => format!("Igloo {}. The night gets faster.", w.doors),
+            Phase::Sliding => String::new(),
+        };
+        let galley = painter.layout_job(kit::spaced_job(&caption.to_uppercase(), kit::mono(12.0), kit::CYAN, 0.3));
+        let at = Align2::CENTER_CENTER.anchor_size(scene.at(SCENE.x / 2.0, 322.0), galley.size());
+        painter.galley(at.min, galley, kit::CYAN);
+    }
+
+    /// 96 wide on the board, leaning back a little.
+    fn draw_buddy(&self, scene: &Scene, dressed: &Dressed) {
+        let w = &self.world;
+        let k = scene.scale();
+        let size = 96.0 * k;
+        // In the game everybody is the same size: it would not be fair.
+        let mut pose = Pose { angle: -14f32.to_radians(), ..Pose::default() };
+        let mut x = BUDDY_X;
+        let mut lift = w.y;
+        if w.low {
+            if matches!(dressed.buddy.species, Species::Seal | Species::Narwhal) {
+                // Already on their bellies: just flatter.
+                pose = Pose { scale: vec2(1.08, 0.66), ..Pose::default() };
+            } else {
+                // Face first, belly down.
+                pose = Pose { angle: 84f32.to_radians(), ..Pose::default() };
+                x -= 50.0;
+                lift += 24.0;
+            }
+        } else if self.phase == Phase::Over {
+            pose.angle = -70f32.to_radians();
+            lift += 20.0;
+            x += 30.0;
+        } else if w.y > 0.0 {
+            pose.angle = (-w.rise / HOP * 16.0 - 6.0).to_radians();
+        }
+        // The board has it 8 off the ice (its feet a little above the line).
+        let foot = scene.at(x, ICE_Y - 8.0 - lift) + vec2(0.0, if w.low || self.phase == Phase::Over { 0.0 } else { 6.0 * k });
+        art::paint_buddy(scene.painter, dressed, foot, size, pose, 0.0);
+    }
+}
+
+/// Under the game: how it plays, when it shows, and the board of scores.
+fn words(ui: &mut egui::Ui, settings: &SettingsStore, dressed: Dressed, friends: &[Friend]) {
+    ui.spacing_mut().item_spacing.x = 40.0;
+    ui.columns(3, |columns| {
+        for (ui, (title, body)) in columns.iter_mut().zip([
+            (
+                "How it plays",
+                "Space to hop the ice spikes, hold to belly-slide under icicles. Fish add to your score. Each run ends \
+                 at the next igloo door, and the night gets faster.",
+            ),
+            (
+                "When it shows",
+                "When the server is asleep, while a long download runs, or any time from the buddy menu. It never blocks anything.",
+            ),
+        ]) {
+            kit::eyebrow(ui, title);
+            ui.add_space(space::XS);
+            // Columns stretch their text to both edges unless told not to.
+            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.label(RichText::new(body).font(text(14.0)).color(kit::TEXT));
+            });
+        }
+        let ui = &mut columns[2];
+        kit::eyebrow(ui, "Igloo board");
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for (name, buddy, best) in buddy::lineup::board(dressed, settings.get().buddy.best, friends) {
+            let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 50.0), Sense::hover());
+            let painter = ui.painter();
+            art::paint_buddy(painter, &buddy, row.left_center() + vec2(17.0, 17.0), 34.0, Pose::default(), 0.0);
+            let score = painter.layout_job(kit::spaced_job(&metres(best).to_uppercase(), kit::mono(12.0), kit::WARM_WHITE, 0.14));
+            let room = row.width() - 46.0 - score.size().x - 12.0;
+            kit::paint::text_elided(painter, row.left_center() + vec2(46.0, 0.0), &name, text_medium(15.0), kit::TEXT, room);
+            painter.galley(row.right_center() - vec2(score.size().x, score.size().y / 2.0), score, kit::WARM_WHITE);
+            painter.hline(row.x_range(), row.bottom() - 0.5, Stroke::new(1.0, kit::LINE));
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DT: f32 = 1.0 / 120.0;
+
+    /// A steady player: hops when spikes are near, lies down for icicles.
+    fn bot(w: &World) -> Input {
+        let mut input = Input::default();
+        for (x, thing) in &w.things {
+            let ahead = x - w.x;
+            match thing {
+                // In the air for 0.6 s: be highest over the middle of them.
+                Thing::Spikes(_) => {
+                    let middle = ahead + thing.width() / 2.0;
+                    input.hop |= middle > 0.0 && middle < w.speed() * 0.31;
+                }
+                Thing::Icicles => input.slide |= ahead < 60.0 && ahead + thing.width() > -40.0,
+                _ => {}
+            }
+        }
+        input
+    }
+
+    #[test]
+    fn every_night_can_be_slid_through() {
+        for seed in 1..=60 {
+            let mut w = World::new(seed * 7919);
+            while w.x < 3010.0 * METRE {
+                let input = bot(&w);
+                w.step(DT, input);
+                assert!(!w.hit, "seed {seed}: stuck at {} m, {:?}", w.metres(), w.things.first());
+            }
+            assert_eq!(w.doors, 12, "a door every 250 m");
+            assert!(w.speed() > START_SPEED);
+            assert!(w.fish > 10, "seed {seed}: {} fish", w.fish);
+        }
+    }
+
+    #[test]
+    fn doing_nothing_ends_at_the_first_obstacle() {
+        let mut w = World::new(3);
+        while !w.hit && w.x < 5000.0 {
+            w.step(DT, Input::default());
+        }
+        assert!(w.hit);
+        assert!(w.metres() < 80);
+    }
+
+    #[test]
+    fn a_hop_clears_and_lands() {
+        let mut w = World::new(5);
+        w.step(DT, Input { hop: true, slide: false });
+        let (mut highest, mut frames) = (0.0f32, 0);
+        while w.y > 0.0 {
+            highest = highest.max(w.y);
+            frames += 1;
+            // Pressing again in the air does nothing.
+            w.step(DT, Input { hop: true, slide: true });
+            assert!(!w.low || w.y == 0.0);
+        }
+        assert!((105.0..130.0).contains(&highest), "{highest}");
+        assert!((60..90).contains(&frames), "{frames}");
+    }
+
+    /// The page with real key presses, without a window.
+    #[test]
+    fn space_starts_hops_and_slides() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let (mut settings, _) = SettingsStore::open(None);
+        let mut run = SnowRun::default();
+        let mut time = 0.0;
+        let mut frame = |run: &mut SnowRun, pressed: Option<bool>| {
+            time += 1.0 / 60.0;
+            let key = |pressed| Event::Key { key: Key::Space, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Default::default(), vec2(1280.0, 764.0))),
+                time: Some(time),
+                focused: true,
+                events: pressed.map(key).into_iter().collect(),
+                ..Default::default()
+            };
+            ctx.run_ui(input, |ui| run.show(ui, &mut settings, false, &[])).textures_delta.clear();
+        };
+        frame(&mut run, None);
+        frame(&mut run, Some(true));
+        frame(&mut run, Some(false));
+        assert_eq!(run.phase, Phase::Sliding);
+        frame(&mut run, None);
+        assert_eq!((run.world.y, run.world.low), (0.0, false), "the first press only starts it");
+        // A tap hops.
+        frame(&mut run, Some(true));
+        frame(&mut run, None);
+        frame(&mut run, Some(false));
+        assert!(run.world.y > 0.0);
+        while run.world.y > 0.0 {
+            frame(&mut run, None);
+        }
+        // Holding slides, and letting go then doesn't hop.
+        frame(&mut run, Some(true));
+        for _ in 0..20 {
+            frame(&mut run, None);
+        }
+        assert!(run.world.low);
+        frame(&mut run, Some(false));
+        frame(&mut run, None);
+        assert_eq!((run.world.y, run.world.low), (0.0, false));
+        assert_eq!(run.phase, Phase::Sliding);
+    }
+
+    #[test]
+    fn scores_read_like_the_board() {
+        assert_eq!(metres(1412), "1 412 m");
+        assert_eq!(metres(866), "0 866 m");
+    }
+}

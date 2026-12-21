@@ -21,7 +21,10 @@ use banada_core::catalog::{Catalog, Experience};
 
 use crate::{
     features::{Card, ContentUpdate, Cx, Feature, Playable},
-    services::tasks::{Ended, TaskId},
+    services::{
+        deeds::{Deed, Tool},
+        tasks::{Ended, TaskId},
+    },
 };
 
 use worker::{Command, Event, FolderAsk, GameView, Handle, Pick, PickProblem, Picks};
@@ -410,6 +413,11 @@ impl Mods {
         // An action ("Install example-game") reads right both while it runs
         // (Activity) and as the title of the notification when it ends.
         let task = cx.tasks.track(format!("{verb} {pack_id}"), cancel);
+        match what {
+            "Installing" => cx.tasks.counts_as(task, Deed::Brought(pack_id.to_owned())),
+            "Repairing" => cx.tasks.counts_as(task, Deed::Tool(Tool::Repair)),
+            _ => {}
+        }
         self.busy = Some(Busy {
             game_id: pack_id.to_owned(),
             what,
@@ -710,6 +718,10 @@ impl Feature for Mods {
             // No button: Home's "Check now" and the Mods page's Refresh cover it.
             action: None,
         }
+    }
+
+    fn has_installed(&self) -> bool {
+        matches!(&self.games, GameList::Loaded(rows) if rows.iter().any(is_installed))
     }
 
     fn catalog_changed(&mut self, catalog: &Catalog, _cx: &mut Cx) {

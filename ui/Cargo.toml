@@ -6,4 +6,11 @@ edition.workspace = true
 description = "Banada's design tokens, fonts and shared egui widgets"
 
 [dependencies]
+banada-core = { path = "../core" }
 eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts"] }
+serde.workspace = true
+resvg = { version = "0.51.0", default-features = false }
+
+[dev-dependencies]
+# Only for writing assets/buddies (see `buddy::tests`).
+png = "0.18"

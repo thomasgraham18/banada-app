@@ -109,9 +109,9 @@ names. Status colours only for status, never decoration.
   edge) and start with `page_header_with`: optional mono eyebrow, script title, optional body
   line, actions top-right.
 - **Text next to buttons** goes through `split_row`, so it never runs under them.
-- **Home:** the neon igloo line drawing (`paint::igloo`: cyan dome and bricks, violet ground,
-  coral door as the only warm accent, a few stars), a script greeting under it and one line on
-  how things stand, then the feature cards, Updates and Recent activity.
+- **Home:** the neon igloo line drawing (cyan dome and bricks, violet ground, coral door) with the
+  buddy on the ground line beside it, a script greeting and one line under it, then Play, the friends' lineup
+  (buddies on a violet line, lit up while their owner is here, else at 45 %), the feature cards, Updates and Recent activity.
 - **Admin:** black and violet (see Colours), same sidebar ("Banada" + ADMIN tag, numbered entries). Publish shows the **ON AIR**
   neon sign (`on_air_sign`) while the site is being served.
 
@@ -152,11 +152,17 @@ one, the name in DM Sans 500, the version in mono, a tag on the right.
 Warm, short, a little playful ("Come on in", "4 friends inside"). Never technical jargon on
 friend-facing screens.
 
+The buddy's mint-outlined speech tag is the one place Banada says "I". It says what is up and what to
+do about it in one or two short sentences, in the words of its temper.
+
 ## 6. Do / don't
 - Don't: photos or the raster igloo as a background, gradients, glassmorphism, rounded cards,
   big filled buttons, emoji, Inter, more than one coral thing per screen (row actions are
   `secondary_button` or `small_button`).
 - Motion: hover and selection fades (`FADE`, about 0.12 s) and progress only. Nothing moves on
   its own when nothing is happening (it would keep the CPU busy).
+- The one exception is the **buddy** (approved 2026-12-20): a short trick every few seconds, slow
+  breathing while asleep, pacing during an install. Only while the window has the focus, and never with
+  Windows' "Animation effects" off.
 - Fonts lack some symbols (DM Sans and DM Mono have no ● or ✓): draw them (`dot`, `paint::icon`)
   instead of typing them, or they fall back to egui's font and look out of place.
