@@ -168,6 +168,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   - The feed's `schema_version` never changes in place; a new format goes in a new file.
   - `release` refuses a version that isn't newer, and never changes a released file.
 - **GitHub later:** upload the same 4 files to a release and build with `BANADA_UPDATE_URL=.../releases/latest/download`.
+- **GitHub build:** `.github/workflows/build.yml` builds `banada.exe`, the installer and the portable zip on every push (not for `.md`-only ones) and keeps them on the run's page. It publishes nothing and holds none of the keys; `release.ps1` still makes the releases. Its SignPath signing steps are off until the project is accepted: they need the repository variables and secret named at the top of the file, and artifact configurations `exe` and `installer` in SignPath. To release signed files, download them from the tag's run and use `banada-admin release` (step 5 above).
 - **Versioning:** semver; while 0.y, MINOR for features or breaking changes, PATCH for fixes. The format `schema_version` is separate from the app version: bump it only when an old client would misbehave.
 
 ## 5. Rules that must not be broken
