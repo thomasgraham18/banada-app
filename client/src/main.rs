@@ -29,7 +29,7 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_inner_size([1280.0, 800.0])
-            .with_min_inner_size([960.0, 600.0])
+            .with_min_inner_size([960.0, 660.0])
             // No Windows title bar: the app draws its own (`banada_ui::window`).
             .with_title("Banada")
             .with_decorations(false)

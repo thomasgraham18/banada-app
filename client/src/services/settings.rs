@@ -100,6 +100,7 @@ pub struct Settings {
 
 /// What loading found.
 #[derive(Debug, PartialEq)]
+#[allow(clippy::large_enum_variant)] // made once, at start-up
 pub enum Loaded {
     Ok(Settings),
     /// No file yet (first launch) or no data folder.

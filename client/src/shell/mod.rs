@@ -148,6 +148,10 @@ impl App {
             app.help.preview_from_env();
             app.buddy.preview_from_env(&mut app.settings);
             app.snow_run.preview_from_env();
+            // `small`: at the smallest size the window can have.
+            if std::env::var("BANADA_BUDDY_PREVIEW").is_ok_and(|v| v.contains("small")) {
+                cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(960.0, 660.0)));
+            }
         }
         if buddy::BuddyUi::waiting_at_the_door(&app.settings) {
             // Did the owner pick this one? Known before the ice is open.
@@ -360,7 +364,7 @@ impl App {
                     kit::mono_label(ui, concat!("Banada ", env!("CARGO_PKG_VERSION")), 11.0, kit::MUTED, 0.06);
                     ui.add_space(space::M);
                     // The buddy is on top of these, if there is room.
-                    if ui.available_height() > 140.0 {
+                    if ui.available_height() > 170.0 {
                         buddy_nav = buddy.footer(ui, settings);
                         ui.add_space(space::M);
                     }

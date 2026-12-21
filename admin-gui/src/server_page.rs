@@ -67,7 +67,7 @@ pub struct SiteUi {
 }
 
 impl SiteUi {
-    fn load(app: &App) -> Self {
+    pub fn load(app: &App) -> Self {
         let Some(ws) = &app.ws else { return Self::default() };
         let saved = SiteSettings::load(&ws.mock()).unwrap_or_default().cleaned();
         let live = std::fs::read(ws.site().join("catalog.json"))
@@ -369,6 +369,37 @@ pub fn publish_list(ctx: &crate::worker::Ctx) -> Result<(), banada_admin::AdminE
     ctx.sign(&report.written)?;
     ctx.recheck_tunnel();
     Ok(())
+}
+
+/// Give a friend's install a buddy picked by hand (`None` = its own again)
+/// and send it out with the pack list.
+pub fn pick_buddy(app: &mut App, install_id: &str, buddy: Option<banada_core::buddy::Buddy>) {
+    let Some(mock) = app.ws.as_ref().map(|ws| ws.mock()) else { return };
+    let key = banada_core::buddy::pick_key(install_id);
+    // From the file: what is being typed on the Health page stays unsaved.
+    let saved = SiteSettings::load(&mock).and_then(|mut settings| {
+        match buddy {
+            Some(b) => settings.buddies.insert(key, b),
+            None => settings.buddies.remove(&key),
+        };
+        settings.save(&mock)?;
+        Ok(settings.cleaned())
+    });
+    match saved {
+        Ok(saved) => {
+            if let Some(site) = &mut app.site {
+                site.form.buddies = saved.buddies.clone();
+                site.saved = saved;
+            }
+            app.job("sending the buddy", |ctx| {
+                let sent = publish_list(ctx);
+                ctx.reload()?;
+                sent?;
+                Ok("Sent: the buddy is there next time their Banada checks.".to_owned())
+            });
+        }
+        Err(e) => app.status = Some((format!("Couldn't save that buddy: {e}"), true)),
+    }
 }
 
 fn publish_message(app: &mut App) {

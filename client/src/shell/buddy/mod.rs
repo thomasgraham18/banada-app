@@ -125,6 +125,9 @@ pub struct BuddyUi {
     /// Debug builds: `BANADA_BUDDY_PREVIEW`.
     #[cfg(debug_assertions)]
     preview: Option<Mood>,
+    /// `menu` in it: open the buddy's menu.
+    #[cfg(debug_assertions)]
+    preview_menu: bool,
 }
 
 impl Default for BuddyUi {
@@ -141,6 +144,8 @@ impl Default for BuddyUi {
             motion: (true, None),
             #[cfg(debug_assertions)]
             preview: None,
+            #[cfg(debug_assertions)]
+            preview_menu: false,
         }
     }
 }
@@ -287,6 +292,10 @@ impl BuddyUi {
         // The buddy is a button: its menu.
         let hit = Rect::from_min_max(pos2(x - size * 0.45, ground - size * 0.9), pos2(x + size * 0.45, ground + 4.0));
         let response = ui.interact(hit, ui.scope_id().with("buddy"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        #[cfg(debug_assertions)]
+        if std::mem::take(&mut self.preview_menu) {
+            egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&response));
+        }
         nav = self.menu(&response, settings).or(nav);
         self.chatting = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
 
@@ -489,6 +498,7 @@ impl BuddyUi {
         save.name = "Biscuit".into();
         for word in words.split_whitespace() {
             match word {
+                "menu" => self.preview_menu = true,
                 "asleep" => self.preview = Some(Mood::UpToDate),
                 "update" => self.preview = Some(Mood::Update(2)),
                 "installing" => self.preview = Some(Mood::Installing(Some(0.43))),

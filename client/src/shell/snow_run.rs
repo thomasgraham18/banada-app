@@ -525,6 +525,52 @@ mod tests {
         assert!((60..90).contains(&frames), "{frames}");
     }
 
+    /// The page with real key presses, without a window.
+    #[test]
+    fn space_starts_hops_and_slides() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let (mut settings, _) = SettingsStore::open(None);
+        let mut run = SnowRun::default();
+        let mut time = 0.0;
+        let mut frame = |run: &mut SnowRun, pressed: Option<bool>| {
+            time += 1.0 / 60.0;
+            let key = |pressed| Event::Key { key: Key::Space, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Default::default(), vec2(1280.0, 764.0))),
+                time: Some(time),
+                focused: true,
+                events: pressed.map(key).into_iter().collect(),
+                ..Default::default()
+            };
+            ctx.run_ui(input, |ui| run.show(ui, &mut settings, false)).textures_delta.clear();
+        };
+        frame(&mut run, None);
+        frame(&mut run, Some(true));
+        frame(&mut run, Some(false));
+        assert_eq!(run.phase, Phase::Sliding);
+        frame(&mut run, None);
+        assert_eq!((run.world.y, run.world.low), (0.0, false), "the first press only starts it");
+        // A tap hops.
+        frame(&mut run, Some(true));
+        frame(&mut run, None);
+        frame(&mut run, Some(false));
+        assert!(run.world.y > 0.0);
+        while run.world.y > 0.0 {
+            frame(&mut run, None);
+        }
+        // Holding slides, and letting go then doesn't hop.
+        frame(&mut run, Some(true));
+        for _ in 0..20 {
+            frame(&mut run, None);
+        }
+        assert!(run.world.low);
+        frame(&mut run, Some(false));
+        frame(&mut run, None);
+        assert_eq!((run.world.y, run.world.low), (0.0, false));
+        assert_eq!(run.phase, Phase::Sliding);
+    }
+
     #[test]
     fn scores_read_like_the_board() {
         assert_eq!(metres(1412), "1 412 m");

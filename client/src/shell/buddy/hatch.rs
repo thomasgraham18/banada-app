@@ -212,7 +212,8 @@ impl Hatch {
                 if first_look {
                     frame.inner.request_focus();
                 }
-                kept |= frame.inner.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                // Not right away: somebody tapping the ice with Enter would name it unseen.
+                kept |= since > STEP_OUT * 2.0 && ui.input(|i| i.key_pressed(Key::Enter));
             });
             ui.vertical(|ui| {
                 // Level with the field, below its label.
@@ -250,6 +251,50 @@ fn centred_row(ui: &mut egui::Ui, id: &str, add: impl FnOnce(&mut egui::Ui)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The whole first meeting with only the keyboard, without a window.
+    #[test]
+    fn it_can_be_met_and_named() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let settings = Settings { install_id: "0123456789abcdef0123456789abcdef".into(), ..Settings::default() };
+        let mut hatch = Hatch::default();
+        let mut time = 0.0;
+        let mut frame = |hatch: &mut Hatch, events: Vec<egui::Event>| {
+            time += 0.5;
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Default::default(), vec2(1280.0, 764.0))),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let mut kept = None;
+            ctx.run_ui(input, |ui| kept = hatch.show(ui, &settings, true)).textures_delta.clear();
+            kept
+        };
+        let press = |key| {
+            let event = |pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
+            vec![event(true), event(false)]
+        };
+        frame(&mut hatch, vec![]);
+        for _ in 0..TAPS {
+            assert!(!hatch.out());
+            assert_eq!(frame(&mut hatch, press(Key::Space)), None);
+        }
+        assert!(hatch.out());
+        frame(&mut hatch, vec![]);
+        assert_eq!(hatch.name.as_deref(), Some(Buddy::suggested_name(&settings.install_id)));
+        // One tap too many doesn't name it.
+        assert_eq!(frame(&mut hatch, press(Key::Enter)), None);
+        frame(&mut hatch, vec![]);
+        // Its suggested name can be typed over; an empty one can't be kept.
+        hatch.name = Some(String::new());
+        assert_eq!(frame(&mut hatch, press(Key::Enter)), None);
+        frame(&mut hatch, vec![]);
+        hatch.name = Some("  Moose ".into());
+        let kept = frame(&mut hatch, press(Key::Enter));
+        assert_eq!(kept.as_deref(), Some("Moose"));
+    }
 
     #[test]
     fn three_taps_and_it_is_out() {

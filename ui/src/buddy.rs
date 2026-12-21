@@ -341,12 +341,10 @@ pub fn tray_icon(d: &Dressed, holding: bool, size: u32) -> Option<Vec<u8>> {
         ));
     }
     let mut rgba = sprite::render([x, y, w, w], &svg, [size, size])?;
-    for p in rgba.chunks_exact_mut(4) {
+    for p in rgba.as_chunks_mut::<4>().0 {
         let a = u32::from(p[3]);
-        if a > 0 {
-            for c in &mut p[..3] {
-                *c = (u32::from(*c) * 255 / a).min(255) as u8;
-            }
+        for c in &mut p[..3] {
+            *c = (u32::from(*c) * 255).checked_div(a).unwrap_or(0).min(255) as u8;
         }
     }
     Some(rgba)
