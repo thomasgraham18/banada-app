@@ -127,6 +127,8 @@ pub struct Updates {
     checking: bool,
     /// The player pressed "Check now" (so a failure is shown, not just logged).
     manual: bool,
+    /// See `just_found`.
+    found: Option<String>,
     /// Versions already announced (one notification each).
     announced: Option<String>,
     /// The banner was closed for this version.
@@ -150,6 +152,7 @@ impl Default for Updates {
             last_check: None,
             checking: false,
             manual: false,
+            found: None,
             announced: None,
             dismissed: None,
             task: None,
@@ -222,6 +225,20 @@ impl Updates {
         self.start_check(repaint);
     }
 
+    /// The doorbell rang for the app feed: check now, as a scheduled check
+    /// would (quietly, unless there is a new version).
+    pub fn check_soon(&mut self, repaint: impl Fn() + Send + 'static) {
+        if !self.busy() {
+            self.start_check(repaint);
+        }
+    }
+
+    /// A newer Banada was found since the last call (once per version), for a
+    /// pop-up while Banada is in the tray.
+    pub fn just_found(&mut self) -> Option<String> {
+        self.found.take()
+    }
+
     fn start_check(&mut self, repaint: impl Fn() + Send + 'static) {
         if self.checking {
             return;
@@ -289,6 +306,7 @@ impl Updates {
                 log::info(format!("update available: {} (running {CURRENT})", release.version));
                 if self.announced.as_deref() != Some(release.version.as_str()) {
                     self.announced = Some(release.version.clone());
+                    self.found = Some(release.version.clone());
                     notes.push(
                         Level::Info,
                         format!("Banada {} is available", release.version),

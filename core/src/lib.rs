@@ -7,6 +7,7 @@ pub mod aura;
 pub mod buddy;
 pub mod catalog;
 pub mod detect;
+pub mod doorbell;
 pub mod error;
 pub mod fetch;
 pub mod identity;
