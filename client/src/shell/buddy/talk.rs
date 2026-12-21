@@ -360,7 +360,7 @@ pub fn after_slide(metres: u32, record: bool, settings: &mut SettingsStore, dice
         m.moments.retain(|x| x.kind != "best");
         m.happened(&scene.today, "best", &metres.to_string());
     }
-    let words = if m.quiet { None } else { pick(For::Slide, &scene, &mut m, None, dice) };
+    let words = if !settings.get().buddy_may_chat() { None } else { pick(For::Slide, &scene, &mut m, None, dice) };
     settings.update(|s| s.buddy.memories = m);
     words
 }

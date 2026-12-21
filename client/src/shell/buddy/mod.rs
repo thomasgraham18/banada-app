@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 
 use banada_core::{
     aura::Aura,
-    buddy::{pick_key, Buddy, Card, CardPost, Feat, Friend, Glow, Species, Stage, Temper},
+    buddy::{pick_key, Buddy, Card, CardPost, Doing, Feat, Friend, Glow, Species, Stage, Temper},
 };
 use banada_ui::{
     self as kit,
@@ -251,11 +251,14 @@ pub fn card(settings: &Settings) -> Option<Card> {
 }
 
 /// What goes to the site: the card, and for an account all that belongs to
-/// its buddy, so the player's other PCs know it too.
-pub fn post(settings: &Settings) -> CardPost {
+/// its buddy, so the player's other PCs know it too. `doing`: what this PC is
+/// busy with, kept back while appearing offline.
+pub fn post(settings: &Settings, doing: Option<Doing>) -> CardPost {
     let card = card(settings);
     let keep = (card.is_some() && settings.account.is_some()).then(|| settings.buddy.keep());
-    CardPost { card, keep, ..CardPost::default() }
+    let appear_offline = card.is_some() && settings.appear_offline;
+    let status = doing.filter(|_| card.is_some() && !appear_offline);
+    CardPost { card, keep, appear_offline, status, ..CardPost::default() }
 }
 
 /// Why the buddy is awake while everything is up to date.
@@ -664,7 +667,7 @@ impl BuddyUi {
     fn small_talk(&mut self, ctx: &egui::Context, focused: bool, settings: &mut SettingsStore, owner: &str) -> Option<String> {
         let now = Instant::now();
         let mut words = self.voice.saying(now, self.chatting).map(str::to_owned);
-        let may = focused && talk::calm(self.mood) && self.up != Some(Up::Missing) && self.playing.is_none() && !settings.get().buddy.memories.quiet;
+        let may = focused && talk::calm(self.mood) && self.up != Some(Up::Missing) && self.playing.is_none() && settings.get().buddy_may_chat();
         if words.is_none() && may {
             if let Some(hello) = self.voice.speaks_up(now, of(settings.get()).buddy.temper) {
                 self.talk(settings, owner, |scene, m, dice| talk::speak(hello, scene, m, dice));
@@ -774,7 +777,7 @@ impl BuddyUi {
         if self.chatting && !was_chatting {
             self.voice.answered();
             // Woken up: it has something to say.
-            let silent = settings.get().buddy.memories.quiet || self.voice.speaking();
+            let silent = !settings.get().buddy_may_chat() || self.voice.speaking();
             if talk::calm(self.mood) && !silent {
                 self.talk(settings, owner, |scene, m, dice| talk::speak(false, scene, m, dice));
             }
@@ -1354,15 +1357,15 @@ mod tests {
     #[test]
     fn an_account_brings_its_own_buddy_and_signing_out_hides_it() {
         let mut settings = store();
-        assert_eq!(post(settings.get()).keep, None, "only an account's is kept on the site");
+        assert_eq!(post(settings.get(), None).keep, None, "only an account's is kept on the site");
         assert_eq!(key(settings.get()), pick_key(&settings.get().install_id));
         let me = crate::services::account::somebody("sam");
         settings.update(|s| s.account = Some(me.clone()));
         assert_eq!(of(settings.get()).buddy, me.buddy);
         assert_eq!((key(settings.get()), picked_under(settings.get())), (me.key.clone(), me.pick_key.clone()));
-        assert_eq!(post(settings.get()).keep.unwrap().name, "Biscuit");
+        assert_eq!(post(settings.get(), None).keep.unwrap().name, "Biscuit");
         settings.update(|s| s.skip_usage_id = true);
-        assert_eq!(post(settings.get()), CardPost::default(), "usage off: nothing goes out");
+        assert_eq!(post(settings.get(), Some(Doing::Playing)), CardPost::default(), "usage off: nothing goes out");
         settings.update(|s| (s.account, s.sign_in_needed, s.sign_in_ready, s.skip_usage_id) = (None, true, true, false));
         assert!(!has_buddy(settings.get()));
         assert_eq!(card(settings.get()), None);
@@ -1477,7 +1480,7 @@ mod tests {
             s.account = Some(somebody("sam"));
             s.buddy.met = Some(met(&seed(s), done(), false));
         });
-        let sent = post(desk.get()).keep.unwrap();
+        let sent = post(desk.get(), None).keep.unwrap();
         assert!(!serde_json::to_string(&sent).unwrap().contains("777"));
         assert_eq!(talk::Scene::of(desk.get(), "", Vec::new()).traits.len(), 4);
         // The laptop has the same one, and isn't asked again.

@@ -139,7 +139,7 @@ const HELP_PER_IP_PER_HOUR: u32 = 600;
 /// get theirs. An app that is told "busy" tries again by itself.
 const UPLOADS_AT_ONCE: usize = 8;
 const UPLOADS_AT_ONCE_PER_FRIEND: usize = 3;
-/// So does `/buddies`: an open Banada posts its card once a minute.
+/// So does `/buddies`: a running Banada posts its card once a minute.
 const BUDDIES_PER_HOUR: u32 = 6000;
 const BUDDIES_PER_IP_PER_HOUR: u32 = 600;
 
@@ -1070,13 +1070,13 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     // and the lineup are for friends even while access control is off: a
     // stranger must not reach the owner's screen, or see the friends' names.
     // Checked before counting, so refused posts don't use up the hour.
-    let mut key = String::new();
+    let (mut key, mut pc) = (String::new(), String::new());
     match post {
         Post::Report => {}
         Post::Event if allowed(shared, client.as_ref()) => {}
         Post::Event => return reply(request, 403, "not approved\n"),
         Post::Help | Post::Buddies => match friend(shared, &request) {
-            Ok(friend) => key = friend.key().to_owned(),
+            Ok(friend) => (key, pc) = (friend.key().to_owned(), friend.install_id),
             Err((status, text)) => return reply(request, status, text),
         },
     }
@@ -1102,7 +1102,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         // Someone blocked by hand is nobody's friend here either.
         access.ids.retain(|id| !shared.blocked.as_ref().is_some_and(|b| b.refuses(Some(id), None)));
         let people = People::load(dir, access);
-        return match lineup.post(&key, client.usage, &body, &people, now) {
+        return match lineup.post(&key, &pc, client.usage, &body, &people, now) {
             Ok(answer) => {
                 crate::discord::welcome(dir, lineup, &key, &people, now);
                 let headers = [("Content-Type", "application/json; charset=utf-8".to_owned()), ("Cache-Control", "no-store".to_owned())];

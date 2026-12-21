@@ -12,6 +12,7 @@ mod settings_page;
 mod sign_in;
 mod snow_run;
 
+use banada_core::buddy::Doing;
 use banada_ui::{self as kit, space, NAV_FOLDED_WIDTH, NAV_WIDTH, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
 use std::sync::Arc;
@@ -329,10 +330,12 @@ impl App {
         if !self.hidden {
             self.account.poll_ready(&mut self.settings, ctx);
         }
-        if !self.hidden && buddy::has_buddy(self.settings.get()) {
+        // Also from the tray: friends see who has Banada running.
+        if buddy::has_buddy(self.settings.get()) {
             let settings = self.settings.get();
             let repaint = ctx.clone();
-            let mut post = buddy::post(settings);
+            let playing = self.features.iter().any(|f| f.playing().is_some());
+            let mut post = buddy::post(settings, doing(self.help.help.active(), &self.tasks, playing));
             if post.card.is_some() {
                 // For the owner's Buddies page only (`games::gift`).
                 post.purse = Some(gift::purse(self.games.igloo.get()));
@@ -440,9 +443,14 @@ impl App {
                 self.settings.update(|s| s.buddy.pick = pick);
             }
         }
-        let facts = buddy::facts(&self.features, &self.tasks, self.content.offline(), self.friends.just_came().is_some());
-        self.buddy.came_in(self.friends.just_came());
-        self.buddy.meet(self.friends.others(), &mut self.settings);
+        // Nobody is announced at the door while Do Not Disturb is on.
+        let visitor = self.friends.just_came().filter(|_| self.settings.get().may_disturb());
+        let facts = buddy::facts(&self.features, &self.tasks, self.content.offline(), visitor.is_some());
+        self.buddy.came_in(visitor);
+        // Time together only counts while the player is looking.
+        if !self.hidden {
+            self.buddy.meet(self.friends.others(), &mut self.settings);
+        }
         self.buddy.poll(&facts, &self.features, &mut self.settings, &mut self.notes, !self.hidden);
         if !self.hidden && buddy::has_buddy(self.settings.get()) {
             self.games.poll(self.settings.get(), &mut self.notes);
@@ -902,6 +910,14 @@ fn discord_activity(
     }
 }
 
+/// What this PC is busy with, for the friends' lineup: only what Banada itself
+/// knows. The most telling comes first (`Doing`'s order).
+fn doing(help: bool, tasks: &Tasks, playing: bool) -> Option<Doing> {
+    let help = help.then_some(Doing::GettingHelp);
+    let playing = playing.then_some(Doing::Playing);
+    tasks.running().filter_map(|t| t.doing).chain(help).chain(playing).min()
+}
+
 /// One notification per pack per new version, remembered in settings so
 /// it isn't repeated on the next check or after a restart. With `toast`
 /// (Banada is in the tray), each also gets a Windows pop-up.
@@ -921,7 +937,8 @@ fn announce_updates(features: &[Box<dyn Feature>], cx: &mut Cx, toast: Option<(&
             )
         };
         if let Some((show, ctx)) = toast {
-            background::toast(
+            background::pop_up(
+                cx.settings.get(),
                 &format!("New version of {}", update.name),
                 &format!("Version {} is ready. Click to open Banada and update.", update.available_version),
                 show,
@@ -946,13 +963,16 @@ impl App {
     fn hide_window(&mut self, ctx: &egui::Context) {
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         self.hidden = true;
-        if !self.settings.get().tray_hint_shown {
-            background::toast(
+        // With Do Not Disturb on, the hint waits for another time.
+        if !self.settings.get().tray_hint_shown
+            && background::pop_up(
+                self.settings.get(),
                 "Banada is still running",
                 "It's in the tray by the clock, and tells you about new versions. Right-click its icon to quit.",
                 &self.show,
                 ctx,
-            );
+            )
+        {
             self.settings.update(|s| s.tray_hint_shown = true);
         }
     }
@@ -1109,6 +1129,35 @@ mod tests {
         assert_eq!(says(true, None, true), Some(("In the app".into(), None)));
         assert_eq!(says(true, None, false), None);
         assert_eq!(says(false, game(), true), None);
+    }
+
+    #[test]
+    fn friends_see_what_the_pc_is_busy_with_unless_hidden() {
+        let mut tasks = Tasks::new(Arc::new(|| {}));
+        assert_eq!(doing(false, &tasks, false), None);
+        assert_eq!(doing(false, &tasks, true), Some(Doing::Playing));
+        // A task friends don't hear about, then one they do.
+        tasks.track("Removing kit", None);
+        assert_eq!(doing(false, &tasks, false), None);
+        let task = tasks.track("Install kit", None);
+        tasks.shows_as(task, Doing::Updating);
+        assert_eq!(doing(false, &tasks, true), Some(Doing::Updating));
+        assert_eq!(doing(true, &tasks, true), Some(Doing::GettingHelp));
+        tasks.finish(task, Ended::Finished("Done.".into()));
+        assert_eq!(doing(false, &tasks, false), None);
+
+        let (mut settings, _) = SettingsStore::open(None);
+        settings.update(|s| {
+            s.buddy.name = "Biscuit".into();
+            s.install_id = "0123456789abcdef0123456789abcdef".into();
+        });
+        let sent = |s: &SettingsStore| {
+            let post = buddy::post(s.get(), Some(Doing::Playing));
+            (post.card.is_some(), post.appear_offline, post.status)
+        };
+        assert_eq!(sent(&settings), (true, false, Some(Doing::Playing)));
+        settings.update(|s| s.appear_offline = true);
+        assert_eq!(sent(&settings), (true, true, None));
     }
 
     /// Each mood from what really causes it, not from a made-up mood.

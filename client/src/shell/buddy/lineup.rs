@@ -1,8 +1,9 @@
 //! The friends' lineup on Home: everyone's buddy outside the igloo, the ones
-//! whose owners have Banada open lit up. Pointing at one shows how far along
+//! whose owners have Banada running lit up, with what their PC is busy with
+//! in a line under them. Pointing at one shows how far along
 //! it is. Also the Snow Run board, from the same cards.
 
-use banada_core::buddy::{growth, Card, Feat, Friend, Stage, DAY_POINTS};
+use banada_core::buddy::{growth, Card, Doing, Feat, Friend, Stage, DAY_POINTS};
 use banada_ui::{self as kit, buddy::{self as art, Dressed}, space, sprite::Pose, text_strong};
 use eframe::egui::{self, pos2, vec2, Align2, Rect, RichText, Sense};
 
@@ -16,6 +17,8 @@ const PLACE: f32 = 128.0;
 const TALL: f32 = 122.0;
 /// Under the violet line's top: the two lines of words.
 const WORDS: f32 = 44.0;
+/// Room for one more: what someone's PC is busy with.
+const STATUS: f32 = 22.0;
 /// How many the Snow Run board shows.
 const BOARD: usize = 5;
 
@@ -28,6 +31,7 @@ struct Place<'a> {
     owner: &'a str,
     card: &'a Card,
     here: bool,
+    status: Option<Doing>,
 }
 
 /// Nothing at all until there is someone besides the player.
@@ -35,8 +39,8 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&Card>, others: &[Friend], moves: bo
     if others.is_empty() {
         return;
     }
-    let me = mine.map(|card| Place { owner: "You", card, here: true });
-    let places: Vec<Place> = me.into_iter().chain(others.iter().map(|f| Place { owner: owner(f), card: &f.card, here: f.here })).collect();
+    let me = mine.map(|card| Place { owner: "You", card, here: true, status: None });
+    let places: Vec<Place> = me.into_iter().chain(others.iter().map(|f| Place { owner: owner(f), card: &f.card, here: f.here, status: f.status })).collect();
     kit::section_label(ui, &format!("{} inside", kit::plural(places.len(), "friend")));
     ui.add_space(space::S);
     let per_row = ((ui.available_width() / PLACE) as usize).max(1);
@@ -44,7 +48,8 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&Card>, others: &[Friend], moves: bo
         if n > 0 {
             ui.add_space(space::M);
         }
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), TALL + WORDS), Sense::hover());
+        let words = if row.iter().any(|p| p.status.is_some()) { WORDS + STATUS } else { WORDS };
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), TALL + words), Sense::hover());
         for (i, place) in row.iter().enumerate() {
             let left = rect.left() + i as f32 * PLACE;
             one(ui, Rect::from_min_size(pos2(left, rect.top()), vec2(PLACE, rect.height())), place, moves);
@@ -59,7 +64,7 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool) {
     // The aura of somebody who isn't here keeps still.
     let time = super::aura_time(ui, &dressed, moves && place.here);
     let painter = ui.painter();
-    let foot = pos2(rect.center().x, rect.bottom() - WORDS);
+    let foot = pos2(rect.center().x, rect.top() + TALL);
     let alpha = if place.here { 1.0 } else { 0.45 };
     art::paint_stage(painter, &dressed, super::standing(&dressed, foot, SIZE * dressed.relative_size()), SIZE, Pose { alpha, ..Pose::default() }, time);
     let color = if place.here { kit::WARM_WHITE } else { kit::MUTED };
@@ -68,6 +73,9 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool) {
     let who: String = place.owner.chars().take(12).collect();
     let galley = painter.layout_job(kit::spaced_job(&who.to_uppercase(), kit::mono(10.0), color, 0.14));
     painter.galley(pos2(foot.x - galley.size().x / 2.0, foot.y + 24.0), galley, color);
+    if let Some(doing) = place.status {
+        painter.text(foot + vec2(0.0, 46.0), Align2::CENTER_CENTER, doing.label(), kit::text(12.0), kit::MUTED);
+    }
 
     let response = ui.interact(rect.shrink(4.0), ui.scope_id().with(("friend", rect.left() as i32, rect.top() as i32)), Sense::hover());
     response.on_hover_ui(|ui| progress(ui, place, &dressed));
@@ -83,7 +91,7 @@ fn progress(ui: &mut egui::Ui, place: &Place, d: &Dressed) {
         ui.label(RichText::new(line).color(kit::TEXT));
     }
     if place.owner != "You" {
-        let (words, color) = if place.here { ("In Banada right now", kit::MINT) } else { ("Not in Banada right now", kit::MUTED) };
+        let (words, color) = if place.here { ("Online right now", kit::MINT) } else { ("Not online right now", kit::MUTED) };
         ui.label(RichText::new(words).color(color));
     }
 }
@@ -137,7 +145,7 @@ mod tests {
 
     fn friend(owner: &str, best: u32) -> Friend {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of(owner), days: 31, hat: Some("toque".into()), best, extra: 45, feats: vec!["unpacked".into()] };
-        Friend { key: owner.into(), owner: owner.into(), card, here: false }
+        Friend { key: owner.into(), owner: owner.into(), card, here: false, status: None }
     }
 
     #[test]

@@ -31,6 +31,7 @@ use std::{
 };
 
 use banada_core::{
+    buddy::Doing,
     catalog::{Catalog, CatalogEntry, Experience},
     detect::prism::{self as find_prism, Lookup, Prism},
     install::{self, InstallContext, Progress},
@@ -347,6 +348,7 @@ impl Minecraft {
             ended(result, "minecraft: install")
         });
         cx.tasks.counts_as(task, Deed::Brought(id.clone()));
+        cx.tasks.shows_as(task, if verb == "Updating" { Doing::Updating } else { Doing::Installing });
         self.running.push(Running { task, pack: id, job: Job::Install });
         true
     }
