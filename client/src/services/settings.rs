@@ -243,6 +243,20 @@ pub struct Settings {
     pub appear_offline: bool,
     /// No Windows pop-ups, no chat from the buddy. Ask `may_disturb`.
     pub do_not_disturb: bool,
+    /// Opt-in: friends see this PC's card (processor, graphics, memory,
+    /// storage type and the spec score). Off until the player turns it on.
+    pub share_pc_card: bool,
+    /// Opt-in: friends see what this PC last installed or updated
+    /// ("Sam updated to 2.0.3"). Off until the player turns it on.
+    pub share_pack_activity: bool,
+    /// Opt-in: the Discord profile shows the game being played on this PC
+    /// (not only Banada's packs). Off until the player turns it on; never
+    /// sent to Banada's site.
+    pub discord_show_game: bool,
+    /// The opt-in choices (`services::optins`, by id) the player was already
+    /// asked about, so the choices screen only shows new ones.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub optins_seen: Vec<String>,
     /// The buddy never says anything unhinged (stored this way round so a
     /// missing field means "it may").
     pub skip_unhinged: bool,
@@ -348,6 +362,10 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         skip_buddy_dance: take(&mut fields, "skip_buddy_dance"),
         appear_offline: take(&mut fields, "appear_offline"),
         do_not_disturb: take(&mut fields, "do_not_disturb"),
+        share_pc_card: take(&mut fields, "share_pc_card"),
+        share_pack_activity: take(&mut fields, "share_pack_activity"),
+        discord_show_game: take(&mut fields, "discord_show_game"),
+        optins_seen: take(&mut fields, "optins_seen"),
         skip_unhinged: take(&mut fields, "skip_unhinged"),
         buddy: fields.remove("buddy").map(lenient_buddy).unwrap_or_default(),
         account: take(&mut fields, "account"),
