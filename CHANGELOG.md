@@ -7,6 +7,12 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- **Zoom:** Ctrl and + or - make everything bigger or smaller, as in Discord, and Ctrl and 0 puts it back. It is
+  also under Settings, "Size", and is remembered. Banada Admin has the same keys. A window never zooms further
+  than it has room for, and in a narrow one the sidebar folds down to its icons by itself. Banada Panel gets the
+  keys with its next release.
+
 ## [0.22.0] - 2026-12-21
 
 ### Fixed
@@ -14,10 +20,6 @@ MINOR for features or breaking changes and PATCH for fixes).
   with enough memory now gets a fitting amount.
 
 ### Added
-- **Zoom:** Ctrl and + or - make everything bigger or smaller, as in Discord, and Ctrl and 0 puts it back. It is
-  also under Settings, "Size", and is remembered. Banada Admin has the same keys. A window never zooms further
-  than it has room for, and in a narrow one the sidebar folds down to its icons by itself. Banada Panel gets the
-  keys with its next release.
 - **Banada Wrapped, "The First Winter":** until January 31 a wrapped parcel waits on Home. Up to four cards told
   by your buddy, then a postcard to copy or save as a picture. You choose what goes on it (friends' names are off
   unless you turn them on), and nothing leaves your PC.
