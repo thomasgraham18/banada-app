@@ -14,7 +14,9 @@ use std::{
 use banada_admin::{
     mcserver::{self, ModInfo},
     mcsync::{self, SyncReport},
+    prism_sync,
     usage::file_stamp_now,
+    workspace::Workspace,
 };
 use banada_ui as kit;
 use eframe::egui::{self, RichText};
@@ -34,6 +36,8 @@ pub struct SyncUi {
     for_pack: Option<String>,
     busy: Option<String>,
     rx: Option<Receiver<SyncResult>>,
+    /// The workspace the packs are in. Set each frame.
+    pub ws: Option<Workspace>,
     /// Minecraft packs in the workspace: (id, name, folder). Set each frame.
     pub packs: Vec<(String, String, PathBuf)>,
     /// The pack chosen to compare with (`config.mc_sync_pack`).
@@ -73,8 +77,10 @@ impl ExtraTab for SyncUi {
     }
 
     fn push_config(&mut self, folder: &std::path::Path, rel: &str, replace: bool) -> Result<PushResult, String> {
-        let pack = self.chosen.as_ref().and_then(|id| self.pack_dir(id)).ok_or("Choose a pack on the Pack sync tab first.")?;
-        let done = mcsync::push_config(folder, &pack, rel, replace).map_err(|e| e.to_string())?;
+        let pack = self.chosen.as_ref().filter(|id| self.pack_dir(id).is_some()).ok_or("Choose a pack on the Pack sync tab first.")?;
+        let ws = self.ws.as_ref().ok_or("Choose a workspace folder first.")?;
+        // A pack linked to a Prism instance: the instance gets it too.
+        let done = prism_sync::push_config(ws, pack, folder, rel, replace, &file_stamp_now()).map_err(|e| e.to_string())?;
         self.pack_changed |= done == mcsync::Pushed::Copied;
         Ok(match done {
             mcsync::Pushed::Copied => PushResult::Copied,
@@ -232,9 +238,10 @@ fn draw(ui: &mut egui::Ui, sync: &SyncUi, alive: bool) -> Option<SyncDo> {
                         ui.label(RichText::new(&d.pack.name).font(kit::text_medium(14.0)).color(TEXT));
                         ui.label(
                             RichText::new(format!(
-                                "pack {} · server {}",
+                                "pack {} · server {}{}",
                                 d.pack.version.as_deref().unwrap_or(&d.pack.file),
-                                d.server.version.as_deref().unwrap_or(&d.server.file)
+                                d.server.version.as_deref().unwrap_or(&d.server.file),
+                                if d.pack.version == d.server.version { " · a different build" } else { "" }
                             ))
                             .font(mono(11.0))
                             .color(MUTED),

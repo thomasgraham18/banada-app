@@ -1,6 +1,6 @@
 //! The Minecraft page: Minecraft packs, each one of the owner's Prism
-//! instances. A pack is made (or updated) by importing a Prism export zip;
-//! its name, description and server can be edited here. They live in
+//! instances. A pack is linked to an instance and synced from it (`prism_page`),
+//! or made and updated by importing a Prism export zip; its name, description and server can be edited here. They live in
 //! `mock/minecraft/`.
 
 use std::path::PathBuf;
@@ -16,6 +16,7 @@ use eframe::egui::{self, Align, Layout, Margin, RichText};
 use crate::{
     app::{chrome, App, Screen},
     mods_page::{self, confirm_box, free_id, message_line, Act, DeleteTarget},
+    prism_page::{self, PrismDo},
     server_page::publish_one,
     theme::*,
     worker::Event,
@@ -61,6 +62,8 @@ enum Do {
     /// Publish a pack whose last publish didn't happen (or failed).
     Publish(String),
     Mods(Act),
+    /// Linking to Prism and syncing from it.
+    Prism(PrismDo),
 }
 
 /// Every Minecraft pack.
@@ -78,6 +81,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let mut todo: Option<Do> = None;
     let busy = app.busy.is_some();
     let packs = packs(app);
+    prism_page::update(app, &packs);
 
     egui::CentralPanel::default()
         .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 32, right: 32, top: 28, bottom: 16 }))
@@ -87,15 +91,21 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                 ui.horizontal(|ui| {
                     kit::heading(ui, "Minecraft");
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if app.minecraft.pending.is_none() && primary_button(ui, "+ Import Prism export…", !busy) {
+                        if app.minecraft.pending.is_some() || app.prism.picking() {
+                            return;
+                        }
+                        if primary_button(ui, "+ New from Prism…", !busy) {
+                            todo = Some(Do::Prism(PrismDo::Pick(None)));
+                        }
+                        if outline_button(ui, "Import a zip…", !busy) {
                             todo = Some(Do::Pick(None));
                         }
                     });
                 });
                 ui.label(
                     RichText::new(
-                        "Your Prism Launcher instances, for friends to install and play in one click. In Prism, \
-                         right-click the instance, choose Export, and import the zip here.",
+                        "Your Prism Launcher instances, for friends to install and play in one click. Change and test \
+                         mods in Prism, then sync them to friends and your server here.",
                     )
                     .color(DESC),
                 );
@@ -106,6 +116,12 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                         todo = Some(Do::Mods(a));
                     }
                 }
+                if let Some(d) = prism_page::draw_picker(ui, app, busy) {
+                    todo = Some(Do::Prism(d));
+                }
+                if app.prism.picking() {
+                    ui.add_space(16.0);
+                }
                 if let Some(pending) = &mut app.minecraft.pending {
                     if let Some(d) = draw_pending(ui, pending, busy) {
                         todo = Some(d);
@@ -114,7 +130,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                 }
                 if packs.is_empty() {
                     kit::card(ui, |ui| {
-                        ui.label(RichText::new("No Minecraft packs yet. Use + Import Prism export.").color(MUTED));
+                        ui.label(RichText::new("No Minecraft packs yet. Use + New from Prism.").color(MUTED));
                     });
                 }
                 for pack in &packs {
@@ -226,7 +242,7 @@ fn draw_pack(ui: &mut egui::Ui, app: &mut App, pack: &PackDoc, busy: bool) -> Op
                 if outline_button(ui, "Edit details", !busy && app.minecraft.editing.is_none()) {
                     todo = Some(Do::Edit(pack.id.clone()));
                 }
-                if outline_button(ui, "Import newer export…", !busy && app.minecraft.pending.is_none()) {
+                if outline_button(ui, "Import a zip…", !busy && app.minecraft.pending.is_none()) {
                     todo = Some(Do::Pick(Some(pack.id.clone())));
                 }
                 // Normally everything here publishes as it saves; this is for a
@@ -242,6 +258,9 @@ fn draw_pack(ui: &mut egui::Ui, app: &mut App, pack: &PackDoc, busy: bool) -> Op
                 let color = if problem.is_error() { RED } else { AMBER };
                 ui.label(RichText::new(&problem.text).color(color));
             }
+        }
+        if let Some(d) = prism_page::draw(ui, app, &pack.id, busy) {
+            todo = Some(Do::Prism(d));
         }
         if let Some(form) = app.minecraft.editing.as_mut().filter(|f| f.id == pack.id) {
             ui.add_space(10.0);
@@ -286,6 +305,7 @@ fn draw_pack(ui: &mut egui::Ui, app: &mut App, pack: &PackDoc, busy: bool) -> Op
 fn perform(app: &mut App, todo: Do) {
     match todo {
         Do::Mods(act) => mods_page::perform(app, act),
+        Do::Prism(d) => prism_page::perform(app, d),
         Do::Pick(into) => {
             let Some(zip) = rfd::FileDialog::new()
                 .set_title("Choose the zip Prism exported")

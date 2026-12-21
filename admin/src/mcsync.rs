@@ -85,6 +85,12 @@ fn key(m: &ModInfo) -> String {
 
 /// Compare the two lists of mods (turned-off mods on either side are ignored).
 pub fn compare(pack: &[ModInfo], server: &[ModInfo]) -> SyncReport {
+    compare_with(pack, server, &|p, s| p.size == s.size)
+}
+
+/// `same_file` says whether two jars that claim the same version really are
+/// the same: a jar built again often keeps its version number.
+fn compare_with(pack: &[ModInfo], server: &[ModInfo], same_file: &dyn Fn(&ModInfo, &ModInfo) -> bool) -> SyncReport {
     let mut report = SyncReport::default();
     let pack: Vec<&ModInfo> = pack.iter().filter(|m| m.enabled).collect();
     let server_off: Vec<&ModInfo> = server.iter().filter(|m| !m.enabled).collect();
@@ -95,9 +101,9 @@ pub fn compare(pack: &[ModInfo], server: &[ModInfo]) -> SyncReport {
             Some(s) => {
                 let same_version = match (&p.version, &s.version) {
                     (Some(a), Some(b)) => a == b,
-                    _ => p.file.eq_ignore_ascii_case(&s.file) && p.size == s.size,
+                    _ => p.file.eq_ignore_ascii_case(&s.file),
                 };
-                if same_version {
+                if same_version && same_file(p, s) {
                     report.same += 1;
                 } else {
                     report.differs.push(Differs { pack: (*p).clone(), server: (*s).clone() });
@@ -160,7 +166,12 @@ pub fn check(server: &Path, server_info: &ServerInfo, pack_dir: &Path) -> Result
     };
     let pack = list_mods_in(&pack_mods)?;
     let srv = crate::mcserver::list_mods(server)?;
-    let mut report = compare(&pack, &srv);
+    let server_mods = server.join(MODS_FOLDER);
+    let same_file = |p: &ModInfo, s: &ModInfo| {
+        let bytes = |path: PathBuf| fs::read(path).ok();
+        p.size == s.size && bytes(pack_mods.join(&p.file)) == bytes(server_mods.join(&s.file))
+    };
+    let mut report = compare_with(&pack, &srv, &same_file);
     if let Some(info) = pack_info(pack_dir) {
         report.mismatches = version_mismatches(&info, server_info);
     }
@@ -312,6 +323,9 @@ mod tests {
         assert_eq!(r.same, 2);
         assert!(!r.in_step());
         assert!(compare(&[], &[]).in_step());
+        // Built again without a new version number: not the same.
+        let rebuilt = ModInfo { size: 2, ..m("jei.jar", Some("jei"), Some("19.1"), None) };
+        assert_eq!(compare(&pack[3..4], &[rebuilt]).differs.len(), 1);
     }
 
     #[test]

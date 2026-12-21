@@ -645,6 +645,14 @@ impl HashCache {
         }
     }
 
+    /// The hash of `path`: the remembered one if the file hasn't changed, else read now.
+    pub(crate) fn hash(&self, path: &Path, md: &fs::Metadata) -> Result<Sha256> {
+        match self.lookup(path, md) {
+            Some(sha) => Ok(sha),
+            None => self.hash_and_store(path, md),
+        }
+    }
+
     /// Hash `path` for real and remember the result alongside `md`.
     fn hash_and_store(&self, path: &Path, md: &fs::Metadata) -> Result<Sha256> {
         let sha = hash_file(path).map_err(|e| AdminError::io(path, e))?;

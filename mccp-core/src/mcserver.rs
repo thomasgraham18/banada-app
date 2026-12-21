@@ -579,6 +579,14 @@ pub fn list_mods_in(dir: &Path) -> Result<Vec<ModInfo>> {
     Ok(mods)
 }
 
+/// One jar's metadata, read as if it were called `file` (`None` when that
+/// isn't a mod's name). For jars stored under another name.
+pub fn read_mod_as(path: &Path, file: &str) -> Option<ModInfo> {
+    let enabled = mod_state(file)?;
+    let size = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    Some(read_mod(path, file.to_owned(), enabled, size))
+}
+
 /// `Some(true)` for `x.jar`, `Some(false)` for `x.jar.disabled`, else `None`.
 fn mod_state(file: &str) -> Option<bool> {
     let lower = file.to_ascii_lowercase();

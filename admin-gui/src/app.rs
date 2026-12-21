@@ -65,6 +65,8 @@ pub struct App {
     pub builder: BuilderState,
     /// The Minecraft page's import and details form.
     pub minecraft: MinecraftUi,
+    /// Keeping packs and the server in step with Prism (on the Minecraft page).
+    pub prism: crate::prism_page::PrismUi,
     /// The Server page: the Minecraft server folder and its mods.
     pub mcserver: McServerUi,
 
@@ -143,6 +145,7 @@ impl App {
             confirm_delete: None,
             builder: BuilderState::default(),
             minecraft: MinecraftUi::default(),
+            prism: Default::default(),
             mcserver: McServerUi::default(),
             busy: None,
             progress: None,
@@ -337,6 +340,7 @@ impl App {
                     self.plans = plans;
                     // The live pack list may have changed (a publish).
                     self.site = None;
+                    self.prism.look_again();
                     self.after_load();
                 }
                 Event::Tree { pack_id, tree } => {
@@ -387,6 +391,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.drain_events();
         mcserver_page::tick(self);
+        crate::prism_page::tick(self);
         // The server stopped by itself (rare: its socket failed): say so.
         if let Some(why) = self.server.as_ref().and_then(|s| s.failure()) {
             crate::log::error(format!("the server stopped: {why}"));
@@ -572,6 +577,9 @@ impl App {
             builder::leave(self);
         }
         self.screen = screen;
+        if screen == Screen::Minecraft {
+            self.prism.look_again();
+        }
         self.new_pack = None;
         self.new_game = None;
         self.confirm_delete = None;

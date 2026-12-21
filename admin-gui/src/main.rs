@@ -12,6 +12,7 @@ mod health_page;
 mod log;
 mod mcserver_page;
 mod minecraft_page;
+mod prism_page;
 mod mods_page;
 mod self_update;
 mod server_page;
