@@ -107,7 +107,7 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        if let Some(zoom) = kit::zoom::update(&ctx, self.config.zoom) {
+        if let Some(zoom) = kit::zoom::update(&ctx, self.config.zoom, kit::zoom::ROOM) {
             self.config.zoom = zoom;
             config::save(&self.config);
         }

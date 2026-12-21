@@ -266,7 +266,7 @@ class Widget:
         self.value = value if isinstance(value, str) else ""
         self.placeholder = properties.get("placeholder") or ""
         bounds = properties.get("bounds")
-        # In points already, whatever the zoom: clicks are sent in the same.
+        # In points already: the root's transform is what scales them to pixels.
         self.box = list(bounds) if bounds else None
         self.name = ""
 
@@ -366,7 +366,12 @@ def start(app, fresh):
     home = scratch / "home"
     home.mkdir(parents=True, exist_ok=True)
     for port in [INSPECT[1], CLIENT_PORT if app == "client" else ADMIN_PORT]:
-        if not port_free(port):
+        # One just stopped takes a moment to let go.
+        for _ in range(100):
+            if port_free(port):
+                break
+            time.sleep(0.1)
+        else:
             fail(f"port {port} is taken by something this script didn't start")
     egui_mcp()
 
@@ -495,6 +500,14 @@ def problems(window):
     width, height = window
     everything = tree()
     clip_to_scrolled(everything)
+    # A dialog shuts off the page behind it: only what is in it counts.
+    dialog = next((w for w in everything if w.role == "dialog"), None)
+    if dialog:
+        by_id = {w.id: w for w in everything}
+        inside_it = [dialog]
+        for w in inside_it:
+            inside_it.extend(by_id[c] for c in w.children if c in by_id)
+        everything = inside_it
     widgets = [w for w in everything if w.box and not w.hidden and w.role != "textRun"]
     clickable = [w for w in widgets if w.clickable and w.role != "scrollBar" and w.box[2] > w.box[0] and w.box[3] > w.box[1]]
     # One box wholly inside another.
@@ -523,6 +536,62 @@ def problems(window):
     return found
 
 
+def top(mcp):
+    mcp.call("scroll", pos={"x": 600, "y": 400}, delta={"x": 0, "y": -20000})
+    settle()
+
+
+def reach(mcp, text):
+    """The one widget called `text`, scrolled to where it can be seen."""
+    top(mcp)
+    w = find(text, 1)
+    off = w.center()["y"] - 330
+    if off > 0:
+        mcp.call("scroll", pos={"x": 600, "y": 400}, delta={"x": 0, "y": off})
+        settle(1.5)
+    return find(text, 1)
+
+
+def states(mcp, look):
+    """What no page shows by itself: a friend's card, a visitor, the guestbook
+    and Banada Wrapped. Reached by clicking and the `do` commands."""
+    press = lambda w: (mcp.call("click", pos=w.center()), settle())
+    escape = lambda: (mcp.call("press_key", key="Escape"), settle())
+    do("friends 5")
+
+    def page(name, to=None):
+        def go():
+            do(f"page {name}")
+            settle()
+            reach(mcp, to) if to else top(mcp)
+        return go
+
+    look("guestbook-empty", page("buddy", "Guestbook"))
+    do("page home")
+    settle()
+    press(reach(mcp, "Pixel, Sam"))
+    look("friend-card")
+    escape()
+    do("visit Bolt")
+    do("visit Pixel sardine 3")
+    do("visit Moose footprints wander 1")
+    look("visitor", page("home"))
+    look("guestbook", page("buddy", "Guestbook"))
+    do("winter")
+    settle(6)  # the year's files are looked at every few seconds
+    look("winter-parcel", page("home"))
+    press(find("Unwrap", 1))
+    look("winter-card")
+    for _ in range(8):
+        if any(w.name == "Copy picture" for w in on_screen()):
+            break
+        mcp.call("press_key", key="ArrowRight")
+        settle()
+    look("winter-postcard")
+    escape()
+    look("keepsakes", page("buddy", "Keepsakes"))
+
+
 def tour(folder, pages):
     app = running_app()
     out = Path(folder).resolve() if folder else BASE / "tour" / app
@@ -531,10 +600,13 @@ def tour(folder, pages):
     usual, smallest = SIZES[app]
     report = []
 
-    def look(name):
+    def look(name, prepare=None):
         for size in [usual, smallest]:
             mcp.call("resize", width=size[0], height=size[1])
             settle()
+            if prepare:
+                prepare()
+                settle()
             picture = out / f"{name.lower().replace(' ', '-')}-{size[0]}x{size[1]}.png"
             mcp.call("screenshot", save_path=str(picture))
             found = problems(size)
@@ -576,11 +648,11 @@ def tour(folder, pages):
         everything = do("pages")
     else:
         everything = ADMIN_PAGES
-    unknown = set(pages or []) - set(everything) - {"first-meeting", "sharing"}
+    unknown = set(pages or []) - set(everything) - {"first-meeting", "sharing", "states"}
     if unknown:
         fail(f"no such page: {', '.join(sorted(unknown))}. There are: {', '.join(everything)}")
     for page in pages or everything:
-        if page in ("first-meeting", "sharing"):
+        if page in ("first-meeting", "sharing", "states"):
             continue
         mcp.call("resize", width=usual[0], height=usual[1])
         settle(0.3)
@@ -590,6 +662,8 @@ def tour(folder, pages):
             mcp.call("click", pos=find(page, 1).center())
         settle()
         look(page)
+    if app == "client" and (not pages or "states" in pages):
+        states(mcp, look)
     mcp.call("resize", width=usual[0], height=usual[1])
     (out / "report.txt").write_text("\n".join(report) + "\n")
     print("\n".join(report))

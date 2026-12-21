@@ -436,16 +436,17 @@ impl Friends {
     }
 
     /// Debug builds: `friends` in `BANADA_BUDDY_PREVIEW` shows the board's
-    /// friends, and `friend` that one just came in. Nothing is sent then.
+    /// friends (`trio`: three of them, all here), and `friend` that one just
+    /// came in. Nothing is sent then.
     #[cfg(debug_assertions)]
     pub fn preview_from_env(&mut self) {
         let words = std::env::var("BANADA_BUDDY_PREVIEW").unwrap_or_default();
         let has = |word: &str| words.split_whitespace().any(|w| w == word);
         // Brick by Brick's pictures have friends in them.
-        if !["friends", "friend", "bricks", "bricks-away", "thaw", "globes"].into_iter().any(has) {
+        if !["friends", "trio", "friend", "bricks", "bricks-away", "thaw", "globes"].into_iter().any(has) {
             return;
         }
-        self.make_up(5);
+        self.make_up(if has("trio") { 3 } else { 5 });
         if has("friend") {
             self.came = Some((self.list[0].clone(), Instant::now()));
         }
@@ -507,6 +508,20 @@ impl Friends {
         self.send = Arc::new(move |_| Ok(Answer { friends: shown.clone(), ..Answer::default() }));
         self.came = None;
         self.list = list;
+    }
+
+    /// As if the lineup's answer brought this visit: the shell puts it in the
+    /// way it does a real one.
+    #[cfg(feature = "ui-testing")]
+    pub fn test_visit(&mut self, visit: Visit) {
+        self.visits.push(visit);
+    }
+
+    /// What the site says from now on when the buddy is sent over.
+    #[cfg(feature = "ui-testing")]
+    pub fn test_answer(&mut self, sent: Sent) {
+        self.visiting = Arc::new(move |_| sent);
+        self.outings.clear();
     }
 }
 

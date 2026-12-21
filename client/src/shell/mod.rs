@@ -1034,7 +1034,12 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         #[cfg(debug_assertions)]
         self.screenshot.poll(&ctx);
-        if let Some(zoom) = kit::zoom::update(&ctx, self.settings.get().zoom) {
+        // The first meeting and Wrapped don't scroll: zoom leaves them their room.
+        let fixed = self.buddy.door(self.settings.get()) == sign_in::Door::SignIn
+            || self.buddy.has_the_window(&self.settings)
+            || self.wrapped.is_open();
+        let room = if fixed { kit::zoom::WHOLE_WINDOW } else { kit::zoom::ROOM };
+        if let Some(zoom) = kit::zoom::update(&ctx, self.settings.get().zoom, room) {
             self.settings.update(|s| s.zoom = zoom);
         }
 

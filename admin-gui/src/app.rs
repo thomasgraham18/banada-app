@@ -433,7 +433,7 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.drain_events();
-        if let Some(zoom) = kit::zoom::update(ui.ctx(), self.config.zoom) {
+        if let Some(zoom) = kit::zoom::update(ui.ctx(), self.config.zoom, kit::zoom::ROOM) {
             self.config.zoom = zoom;
             config::save(&self.config);
         }

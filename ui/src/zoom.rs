@@ -15,6 +15,10 @@ use crate::{card_frame, look, mono_bold, TEXT, TITLE_BAR_HEIGHT};
 const STEPS: [u16; 7] = [80, 90, 100, 110, 125, 150, 175];
 /// The least room a page is laid out in, in points.
 pub const ROOM: Vec2 = vec2(720.0, 500.0);
+/// The room for a page that takes the whole window and doesn't scroll (the
+/// first meeting, a Wrapped card). They are drawn to fit Banada's smallest
+/// window, so zoom never leaves them less than that.
+pub const WHOLE_WINDOW: Vec2 = vec2(960.0, 660.0);
 /// Narrower than this (in points), a sidebar folds down to its icons by
 /// itself. The smallest window at 100 % is wider.
 pub const NARROW: f32 = 900.0;
@@ -50,9 +54,10 @@ impl Zoom {
         Zoom(STEPS.into_iter().rev().find(|&s| s < self.0).unwrap_or(STEPS[0]))
     }
 
-    /// The factor to use in a window `size` points big at 100 %.
-    fn fit(self, size: Vec2) -> f32 {
-        let most = (size.x / ROOM.x).min(size.y / ROOM.y).max(1.0);
+    /// The factor to use in a window `size` points big at 100 %, leaving
+    /// `room` for the page.
+    fn fit(self, size: Vec2, room: Vec2) -> f32 {
+        let most = (size.x / room.x).min(size.y / room.y).max(1.0);
         self.factor().clamp(f32::from(STEPS[0]) / 100.0, f32::from(STEPS[STEPS.len() - 1]) / 100.0).min(most)
     }
 }
@@ -95,8 +100,9 @@ fn pressed(ctx: &egui::Context) -> Option<Change> {
 
 /// Call at the start of each frame with the size kept in the settings: takes
 /// the keys, sizes the window's contents and shows the new size for a moment.
+/// `room` is what the page needs: [`ROOM`] unless it is a fixed one.
 /// Returns the new choice when a key changed it, to be saved.
-pub fn update(ctx: &egui::Context, chosen: Zoom) -> Option<Zoom> {
+pub fn update(ctx: &egui::Context, chosen: Zoom, room: Vec2) -> Option<Zoom> {
     let now = ctx.zoom_factor();
     let size = ctx.content_rect().size() * now;
     // Minimized or not laid out yet: leave it be.
@@ -104,8 +110,8 @@ pub fn update(ctx: &egui::Context, chosen: Zoom) -> Option<Zoom> {
         return None;
     }
     let key = pressed(ctx);
-    let new = key.map_or(chosen, |change| changed(chosen, change, chosen.fit(size)));
-    let factor = new.fit(size);
+    let new = key.map_or(chosen, |change| changed(chosen, change, chosen.fit(size, room)));
+    let factor = new.fit(size, room);
     if (factor - now).abs() > 0.005 {
         ctx.set_zoom_factor(factor);
     }
@@ -184,14 +190,16 @@ mod tests {
     #[test]
     fn a_page_always_has_room() {
         let usual = vec2(1280.0, 800.0);
-        assert_eq!(Zoom(150).fit(usual), 1.5);
-        assert_eq!(Zoom(175).fit(usual), 1.6);
+        assert_eq!(Zoom(150).fit(usual, ROOM), 1.5);
+        assert_eq!(Zoom(175).fit(usual, ROOM), 1.6);
         // The smallest window: 500 points of height are left.
-        assert_eq!(Zoom(175).fit(vec2(960.0, 660.0)), 1.32);
+        assert_eq!(Zoom(175).fit(vec2(960.0, 660.0), ROOM), 1.32);
         // Never made smaller than 100 % for lack of room, and never wild.
-        assert_eq!(Zoom(125).fit(vec2(600.0, 400.0)), 1.0);
-        assert_eq!(Zoom(0).fit(usual), 0.8);
-        assert_eq!(Zoom(u16::MAX).fit(vec2(9000.0, 9000.0)), 1.75);
+        assert_eq!(Zoom(125).fit(vec2(600.0, 400.0), ROOM), 1.0);
+        assert_eq!(Zoom(0).fit(usual, ROOM), 0.8);
+        assert_eq!(Zoom(u16::MAX).fit(vec2(9000.0, 9000.0), ROOM), 1.75);
+        // A fixed page hardly zooms in the smallest window.
+        assert_eq!(Zoom(150).fit(vec2(960.0, 660.0), WHOLE_WINDOW), 1.0);
     }
 
     #[test]

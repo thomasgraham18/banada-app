@@ -13,15 +13,24 @@ use std::{
     time::Duration,
 };
 
-use banada_core::buddy::{Gift, Species, Stage};
+use banada_core::{
+    buddy::{Gift, Species, Stage},
+    visit::{Kind, Left, Visit},
+};
 use banada_ui::buddy::Hat;
 use eframe::egui;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::{buddy, App, Page};
-use crate::{games::gift, services::optins};
+use crate::{
+    games::gift,
+    services::{friends::Sent, local_date, optins, year},
+};
 
+/// What `visit-answer` can have the site say.
+const ANSWERS: [(&str, Sent); 5] =
+    [("ok", Sent::Ok), ("already", Sent::Already), ("no", Sent::No), ("unsupported", Sent::Unsupported), ("failed", Sent::Failed)];
 /// The most days, friends or things one command may ask for.
 const MOST_DAYS: u32 = 3_650;
 const MOST_FRIENDS: usize = 60;
@@ -186,8 +195,65 @@ impl App {
                 self.settings.update(|s| s.optins_seen.clear());
                 self.test_state()
             }
+            "visit" => {
+                self.need_buddy()?;
+                let friends: Vec<(String, String)> = self.friends.others().iter().map(|f| (f.card.name.clone(), f.key.clone())).collect();
+                if friends.is_empty() {
+                    return Err("Nobody to come over. Make some first: friends <n>.".into());
+                }
+                let all: Vec<&(String, String)> = friends.iter().collect();
+                let (_, from) = one_of(first, &all, |(name, _)| name.clone(), "friend")?;
+                let mut left = Left { shells: 5, sardines: 0 };
+                let (mut kind, mut days) = (Kind::Sent, 0);
+                for word in words {
+                    match word {
+                        "shells" => {}
+                        "sardine" => left = Left { shells: 0, sardines: 1 },
+                        "footprints" => left = Left::default(),
+                        "wander" => kind = Kind::Wander,
+                        n => days = u64::from(number(Some(n), MOST_DAYS)?),
+                    }
+                }
+                let id = format!("v{}", banada_core::identity::new_install_id());
+                let made = super::now_secs().saturating_sub(days * 86_400);
+                self.friends.test_visit(Visit { id: id.chars().take(40).collect(), from: from.clone(), kind, left, made });
+                self.test_state()
+            }
+            "visit-answer" => {
+                let (_, sent) = one_of(first, &ANSWERS, |(word, _)| word.to_owned(), "answer")?;
+                self.friends.test_answer(sent);
+                self.test_state()
+            }
+            // A first winter with something on every card: put into the buddy's
+            // and the igloo's saves, from where the year's count copies it as
+            // usual. The friends of the lineup were in today.
+            "winter" => {
+                self.need_buddy()?;
+                self.settings.update(|s| {
+                    let save = &mut s.buddy;
+                    (save.days, save.since, save.played, save.best) = (3, "2026-12-19".to_owned(), 860, 620);
+                    save.memories.pets = 37;
+                    save.memories.packs = [("Banada SMP".to_owned(), 600), ("Sky Camp".to_owned(), 260)].into();
+                });
+                self.games.igloo.update(|i| {
+                    for night in 0..2 {
+                        i.night_mut(night).cleared = true;
+                    }
+                });
+                let day = local_date();
+                let notes: Vec<year::Note> = self
+                    .friends
+                    .others()
+                    .iter()
+                    .filter(|f| !f.owner.is_empty())
+                    .map(|f| year::Note { day: day.clone(), event: year::Event::Together { key: f.key.clone(), name: f.owner.clone() } })
+                    .collect();
+                self.year.set_who(&year::who(self.settings.get()));
+                self.year.record(&notes);
+                self.test_state()
+            }
             "state" => self.test_state(),
-            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, sharing, state.".into()),
+            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, sharing, visit <friend> [shells|sardine|footprints] [wander] [days ago], visit-answer <word>, winter, state.".into()),
         }
     }
 
@@ -217,6 +283,8 @@ impl App {
             "treats": { "sardine": igloo.sardines, "salmon": igloo.salmon, "jelly": igloo.jellies },
             "days": settings.buddy.days,
             "friends": self.friends.others().len(),
+            "guestbook": igloo.guestbook.len(),
+            "visitor": igloo.guests.first().map(|g| g.card.name.clone()),
             "notifications": notes,
         }))
     }
