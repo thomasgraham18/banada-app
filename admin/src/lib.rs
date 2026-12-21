@@ -70,7 +70,7 @@ pub mod usage;
 pub mod workspace;
 
 // The Minecraft server tools, shared with the standalone app (see `mccp-core`).
-pub use mccp_core::{mcbackup, mcplayers, mcprocess, mcserver, mcstats, modrinth, motd};
+pub use mccp_core::{mcbackup, mcplayers, mcprocess, mcserver, mcstats, modconfig, modrinth, motd};
 
 pub use banada_core::manifest::{Detection, Location, LocationKind, Manifest};
 pub use error::{AdminError, Result};

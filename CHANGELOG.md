@@ -7,6 +7,16 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- **Mod settings** tab on the Server page and in Banada Panel: every mod's config files, matched to
+  their mods, as forms (switches, dropdowns, numbers, text, lists) with the file's comments as help.
+  TOML, JSON (and JSON5), `.properties` and YAML; other text files, and anything a form can't show,
+  as text. Saving changes only the value itself, so comments and layout stay. Shows what differs
+  from the defaults with Reset, searches all mods' settings, keeps the newest 20 copies of each file
+  (`banada-config-backups\`) with Restore, warns while the server runs and shows "Restart needed".
+- Banada Admin only: **Push to client pack** there copies a config into the pack chosen on Pack sync
+  (it asks before replacing a different file, or when a setting looks like a password).
+
 ## [0.8.4] - 2026-12-20
 
 ### Added

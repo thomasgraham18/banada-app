@@ -1,7 +1,7 @@
 //! The Server panel: a Minecraft server in a folder the owner picks. The
 //! panel owns the server's process: it starts and stops it, shows its
 //! console and takes commands. Tabs show what runs there, the console, the
-//! mods in its `mods` folder, players, settings and backups.
+//! mods in its `mods` folder and their config files, players, settings and backups.
 //!
 //! Two apps show this panel: the standalone server app (Banada Panel, `banada-panel`) and the
 //! Banada admin tool. Each keeps the panel's [`Settings`] in its own config
@@ -19,6 +19,7 @@ mod console;
 pub mod log;
 mod live;
 mod mods;
+mod modsettings;
 pub mod motd;
 mod players;
 mod settings;
@@ -112,6 +113,26 @@ pub trait ExtraTab {
     }
     /// Draw the tab's contents.
     fn draw(&mut self, ui: &mut egui::Ui, cx: &mut TabCx);
+    /// Where the Mod settings tab can copy a config file for players: the
+    /// target's name, or why it can't now. `None`: this app has no such thing.
+    fn push_target(&self) -> Option<Result<String, String>> {
+        None
+    }
+    /// Copy the config file at `rel` (in the server `folder`) there. A
+    /// different file already there is only replaced when `replace` is set.
+    fn push_config(&mut self, _folder: &std::path::Path, _rel: &str, _replace: bool) -> Result<PushResult, String> {
+        Err("There's no client pack here.".into())
+    }
+}
+
+/// What [`ExtraTab::push_config`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PushResult {
+    Copied,
+    /// It has the same file already.
+    Same,
+    /// It has a different file: ask first.
+    WouldReplace,
 }
 
 /// What an extra tab may see and change of the panel.
@@ -143,6 +164,7 @@ enum Tab {
     Overview,
     Console,
     Mods,
+    ModSettings,
     Players,
     Settings,
     Backups,
@@ -151,13 +173,14 @@ enum Tab {
 }
 
 impl Tab {
-    const ALL: [Tab; 7] = [Tab::Overview, Tab::Console, Tab::Mods, Tab::Players, Tab::Settings, Tab::Backups, Tab::Extra];
+    const ALL: [Tab; 8] = [Tab::Overview, Tab::Console, Tab::Mods, Tab::ModSettings, Tab::Players, Tab::Settings, Tab::Backups, Tab::Extra];
 
     fn label(self) -> &'static str {
         match self {
             Tab::Overview => "Overview",
             Tab::Console => "Console",
             Tab::Mods => "Mods",
+            Tab::ModSettings => "Mod settings",
             Tab::Players => "Players",
             Tab::Settings => "Settings",
             Tab::Backups => "Backups",
@@ -198,6 +221,7 @@ pub struct McServerUi {
     confirm_kill: bool,
     settings: settings::SettingsForm,
     mr: mods::ModrinthUi,
+    mod_settings: modsettings::ModSettingsUi,
     backups: backups::BackupsUi,
     players: players::PlayersUi,
     live: live::LiveUi,
@@ -243,6 +267,7 @@ impl McServerUi {
 
     /// Read `folder` again, on a thread of its own.
     pub fn rescan(&mut self, folder: PathBuf, egui: &egui::Context) {
+        self.mod_settings.reload();
         let (tx, rx) = mpsc::channel();
         let egui = egui.clone();
         std::thread::spawn(move || {
@@ -475,6 +500,7 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
                     .auto_shrink([false, false])
                     .show(ui, |ui| mods::draw(ui, page, loading))
                     .inner,
+                Tab::ModSettings => modsettings::draw(ui, page, folder, extra),
                 Tab::Players => players::draw(ui, page, folder),
                 Tab::Settings => settings::draw(ui, page),
                 Tab::Backups => backups::draw(ui, page, folder),
@@ -553,6 +579,9 @@ fn overview(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> Optio
             |ui| {
                 ui.horizontal(|ui| {
                     status_badge(ui, state.as_ref());
+                    if alive && page.mod_settings.restart_needed() {
+                        kit::badge(ui, "Restart needed", kit::Tone::Warn);
+                    }
                     if let Some(p) = &page.process {
                         let words = if alive {
                             format!("up {}", format_duration(p.uptime()))
@@ -863,6 +892,7 @@ fn start(page: &mut McServerUi, s: &Settings) {
             page.process = Some(p);
             page.players.reset();
             page.live.reset();
+            page.mod_settings.server_started();
             page.started_at = Some(SystemTime::now());
             page.crash = None;
             page.end_handled = false;
