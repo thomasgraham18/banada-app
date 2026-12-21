@@ -97,7 +97,8 @@ pub fn pick_asset(release_json: &[u8]) -> Result<SetupAsset> {
     Ok(SetupAsset { name: wanted, version, url: asset.browser_download_url, size: asset.size, sha256 })
 }
 
-fn client() -> Result<reqwest::blocking::Client> {
+/// Also used for WinUtil's releases (`winutil`).
+pub(crate) fn github_client() -> Result<reqwest::blocking::Client> {
     reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(10))
         // GitHub's API wants a User-Agent; nothing about the player is in it.
@@ -106,12 +107,12 @@ fn client() -> Result<reqwest::blocking::Client> {
         .map_err(|e| Error::Network { url: LATEST_URL.into(), message: e.to_string() })
 }
 
-/// Ask GitHub for the newest Prism release's installer.
-pub fn latest() -> Result<SetupAsset> {
-    let net = |e: reqwest::Error| Error::Network { url: LATEST_URL.into(), message: e.to_string() };
+/// One answer from GitHub's API.
+pub(crate) fn github_json(url: &str) -> Result<Vec<u8>> {
+    let net = |e: reqwest::Error| Error::Network { url: url.into(), message: e.to_string() };
     let mut bytes = Vec::new();
-    client()?
-        .get(LATEST_URL)
+    github_client()?
+        .get(url)
         .header("Accept", "application/vnd.github+json")
         .timeout(Duration::from_secs(30))
         .send()
@@ -120,14 +121,19 @@ pub fn latest() -> Result<SetupAsset> {
         .map_err(net)?
         .take(4 * 1024 * 1024)
         .read_to_end(&mut bytes)
-        .map_err(|e| Error::Network { url: LATEST_URL.into(), message: e.to_string() })?;
-    pick_asset(&bytes)
+        .map_err(|e| Error::Network { url: url.into(), message: e.to_string() })?;
+    Ok(bytes)
 }
 
-/// Downloads one URL (the installer) for `fetch::download_blob`.
-struct UrlSource {
-    client: reqwest::blocking::Client,
-    url: String,
+/// Ask GitHub for the newest Prism release's installer.
+pub fn latest() -> Result<SetupAsset> {
+    pick_asset(&github_json(LATEST_URL)?)
+}
+
+/// Downloads one URL (a release file) for `fetch::download_blob`.
+pub(crate) struct UrlSource {
+    pub client: reqwest::blocking::Client,
+    pub url: String,
 }
 
 impl BlobSource for UrlSource {
@@ -153,7 +159,7 @@ pub fn download(asset: &SetupAsset, dir: &Path, cancel: &AtomicBool, on_bytes: &
     let part = fetch::part_path(&dest);
     // Never resume: a part from an earlier try might be from another version.
     let _ = std::fs::remove_file(&part);
-    let source = UrlSource { client: client()?, url: asset.url.clone() };
+    let source = UrlSource { client: github_client()?, url: asset.url.clone() };
     let want = fetch::Want { sha256: &asset.sha256, size: asset.size, what: &asset.name };
     fetch::download_blob(&source, want, &part, cancel, on_bytes)?;
     std::fs::rename(&part, &dest).map_err(|e| Error::io(&dest, e))?;

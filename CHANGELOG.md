@@ -11,6 +11,16 @@ MINOR for features or breaking changes and PATCH for fixes).
 - On your buddy's page only its next stage can be seen. The ones after it are sealed in frosted ice with
   a glitching signal inside. The ice cracks when you point at it, and breaks when your buddy grows up.
 
+## [0.18.0] - 2026-12-21
+
+### Added
+- **WinUtil.** Chris Titus Tech's Windows Utility has its own page in Banada: install, update or uninstall
+  240 apps, apply and undo tweaks, change Windows preferences and DNS, add Windows features, run fixes,
+  remove built-in apps and choose how Windows Update behaves. Banada gets the newest release and its lists
+  straight from Chris's GitHub, checks the file, and lets WinUtil's own code do the work.
+  Nothing runs before you have seen the whole list and pressed the button. Changes to Windows make a
+  restore point first unless you untick it, and risky tweaks and ones that can't be undone are marked.
+
 ## [0.17.0] - 2026-12-21
 
 The dark theme is also in Banada Panel 0.3.0.
