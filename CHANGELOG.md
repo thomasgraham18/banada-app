@@ -7,6 +7,10 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-21
+
+The dark theme is also in Banada Panel 0.3.0.
+
 ### Added
 - **The sidebar folds** down to its icons, for more room: the button beside the logo, or Ctrl+B. Point at
   an icon for its name. Banada remembers it.
