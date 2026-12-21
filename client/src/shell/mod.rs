@@ -28,6 +28,7 @@ use crate::{
         settings::{SettingsStore, StartPage},
         content::{self, ContentChecks},
         discord::{self, Discord},
+        help::history::History,
         media::Media,
         doorbell::Doorbell,
         friends::{Friends, Mine},
@@ -96,6 +97,8 @@ pub struct App {
     help: help_bar::HelpBar,
     /// The Check my PC page.
     pc_check: check_page::PcCheck,
+    /// Past help sessions, listed on Activity.
+    past_help: History,
     /// What the player's Discord profile shows.
     discord: Discord,
     media: Media,
@@ -172,6 +175,7 @@ impl App {
             report: Default::default(),
             help: Default::default(),
             pc_check: Default::default(),
+            past_help: Default::default(),
             discord: Default::default(),
             media: Default::default(),
             account,
@@ -352,6 +356,10 @@ impl App {
         }
         if self.account.poll(&mut self.settings) {
             self.friends.forget();
+            self.past_help.forget();
+        }
+        if self.help.help.just_ended() {
+            self.past_help.stale();
         }
         if !self.hidden {
             self.account.poll_ready(&mut self.settings, ctx);
@@ -822,6 +830,7 @@ impl eframe::App for App {
             games,
             friends,
             account,
+            past_help,
             ..
         } = self;
         let server_asleep = buddy::server_asleep(content.offline(), features);
@@ -838,7 +847,11 @@ impl eframe::App for App {
                     .show(ui, |ui| features[i].ui(ui, &mut cx));
             }
             Page::Home => nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), friends.others(), account).or(nav),
-            Page::Activity => activity::show(ui, &mut cx),
+            Page::Activity => {
+                let repaint = ctx.clone();
+                past_help.look(move || repaint.request_repaint());
+                activity::show(ui, &mut cx, past_help.sessions(), content.owner().unwrap_or("the owner"));
+            }
             Page::CheckPc => check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)),
             Page::Settings => settings_page::show(ui, &mut cx, updates, content, report, account),
             Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others(), games.igloo.get()).or(nav),
