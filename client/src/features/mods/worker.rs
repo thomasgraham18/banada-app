@@ -32,7 +32,7 @@ use banada_core::{
     net::Server,
     paths::{Places, System},
     receipt::{self, Receipt, ReceiptState},
-    uninstall, Error,
+    uninstall, verify, Error,
 };
 
 pub use crate::services::SERVER_URL;
@@ -73,6 +73,10 @@ pub enum Command {
     },
     /// Set aside a damaged install record so the mod can be installed again.
     Repair {
+        view: GameView,
+    },
+    /// Check every installed file and put back what's missing or changed.
+    CheckFiles {
         view: GameView,
     },
 }
@@ -357,7 +361,7 @@ pub fn spawn(egui_ctx: egui::Context) -> Handle {
                 let game_id = match &cmd {
                     Command::Refresh { .. } => String::new(),
                     Command::Install { game, .. } => game.id.clone(),
-                    Command::Uninstall { view } | Command::Repair { view } => {
+                    Command::Uninstall { view } | Command::Repair { view } | Command::CheckFiles { view } => {
                         view.entry.id.clone()
                     }
                 };
@@ -473,7 +477,40 @@ impl Worker {
                     Err(e) => self.fail(id, e),
                 }
             }
+            Command::CheckFiles { view } => {
+                let id = view.entry.id.clone();
+                let version = view.entry.version.clone();
+                let damaged = match self.damaged(&id) {
+                    Ok(damaged) => damaged,
+                    Err(e) => return self.fail(id, e),
+                };
+                if damaged == 0 {
+                    let message = "Every file is as it should be. Nothing had to be repaired.".to_owned();
+                    return self.send(Event::Finished { view: Box::new(view), message });
+                }
+                match self.install(view.entry, Picks::new()) {
+                    Ok(InstallOutcome::Installed(view)) => {
+                        crate::services::report::outcome("repair", &id, &version, None);
+                        self.send(Event::Finished { view, message: format!("Repaired: {} put back.", plural(damaged, "file")) });
+                    }
+                    Ok(InstallOutcome::NeedFolder(ask)) => self.send(Event::NeedFolder { game_id: id, ask: *ask }),
+                    Err(e) => {
+                        if !matches!(e, Error::Cancelled) {
+                            crate::services::report::outcome("repair", &id, &version, Some(&e.user_message()));
+                        }
+                        self.fail(id, e)
+                    }
+                }
+            }
         }
+    }
+
+    /// How many of a pack's installed files are missing or changed.
+    fn damaged(&self, id: &str) -> Result<usize, Error> {
+        let data_dir = crate::services::dirs::data_dir()?;
+        let Some(receipt) = receipt::load(&data_dir, id)? else { return Ok(0) };
+        let drift = verify::check(&receipt, &self.cancel, &|_, _| ())?;
+        Ok(drift.missing.len() + drift.changed.len())
     }
 
     /// Report a failed operation, re-reading what's on disk so the UI is never stale.

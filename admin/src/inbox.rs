@@ -18,7 +18,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use banada_core::manifest::is_safe_id;
+use banada_core::{manifest::is_safe_id, pc::PcInfo};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -27,7 +27,7 @@ use crate::{
 };
 
 /// Longest `/event` body accepted.
-pub const MAX_EVENT_BYTES: usize = 2 * 1024;
+pub const MAX_EVENT_BYTES: usize = 4 * 1024;
 /// Longest `/report` body accepted (the diagnostics text is a few KB).
 pub const MAX_REPORT_BYTES: usize = 32 * 1024;
 /// A monthly file stops taking lines past this size.
@@ -59,7 +59,7 @@ impl Post {
 /// What an app did with a pack, and how it went.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Outcome {
-    /// "install", "update", "remove" or "download".
+    /// "install", "update", "repair", "remove" or "download".
     pub action: String,
     /// The pack's version (after an install or update).
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -68,6 +68,9 @@ pub struct Outcome {
     /// What went wrong, in the app's plain words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// With a failure: the friend's PC (apps after 0.12.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pc: Option<PcInfo>,
 }
 
 /// The `/event` body as the app sends it.
@@ -80,6 +83,8 @@ struct EventBody {
     ok: bool,
     #[serde(default)]
     error: Option<String>,
+    #[serde(default)]
+    pc: Option<PcInfo>,
 }
 
 /// The `/report` body as the app sends it.
@@ -88,6 +93,8 @@ struct ReportBody {
     text: String,
     #[serde(default)]
     note: Option<String>,
+    #[serde(default)]
+    pc: Option<PcInfo>,
 }
 
 /// One stored report.
@@ -104,6 +111,9 @@ pub struct Report {
     pub note: Option<String>,
     /// The app's diagnostics (already redacted by the app).
     pub text: String,
+    /// The friend's PC (apps after 0.12.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pc: Option<PcInfo>,
 }
 
 /// Why a post was refused (the HTTP status to answer with).
@@ -134,7 +144,7 @@ impl Refused {
     }
 }
 
-const ACTIONS: [&str; 4] = ["install", "update", "remove", "download"];
+const ACTIONS: [&str; 5] = ["install", "update", "repair", "remove", "download"];
 
 /// Check and store one post. `client` is who sent it (from the headers).
 pub fn accept(dir: &Path, post: Post, client: Option<&ClientInfo>, body: &[u8], now: u64) -> Result<(), Refused> {
@@ -160,6 +170,7 @@ pub fn accept(dir: &Path, post: Post, client: Option<&ClientInfo>, body: &[u8], 
                     pack_version: b.version,
                     ok: b.ok,
                     error: if b.ok { None } else { clean(b.error.as_deref().unwrap_or(""), MAX_ERROR_CHARS, false) },
+                    pc: b.pc.filter(|_| !b.ok).map(PcInfo::cleaned),
                 }),
                 // The app's other requests carry the address; no need here.
                 ip: None,
@@ -177,6 +188,7 @@ pub fn accept(dir: &Path, post: Post, client: Option<&ClientInfo>, body: &[u8], 
                 version: client.version.clone(),
                 note: clean(b.note.as_deref().unwrap_or(""), MAX_NOTE_CHARS, true),
                 text,
+                pc: b.pc.map(PcInfo::cleaned),
             };
             append(&monthly(&dir.join("reports"), "reports", now), &report)
         }

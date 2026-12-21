@@ -13,7 +13,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, path::Path};
 
 use crate::{
     error::{Error, Result},
@@ -267,6 +267,36 @@ pub fn keeping(m: &Manifest, keep: &BTreeSet<String>) -> Manifest {
             && is_setting(f.path.as_str())
             && keep.contains(&f.path.as_str().to_ascii_lowercase()))
     });
+    m
+}
+
+/// A pack's file (`path` in the instance, found at `on_disk`) isn't as Banada
+/// installed it. Is that just the game, Prism or the player using it, rather
+/// than damage? Settings change as they are used; Prism writes play time and
+/// memory into `instance.cfg`, and notes of its own into `mmc-pack.json`
+/// (fine while it still names the pack's versions). A file left blank, as a
+/// crash can, is always damage. Mods never change by themselves.
+pub fn is_normal_change(path: &str, on_disk: &Path, info: &MinecraftInfo) -> bool {
+    let Ok(bytes) = std::fs::read(on_disk) else { return false };
+    if bytes.iter().all(|b| matches!(b, 0 | b' ' | b'\r' | b'\n')) {
+        return false;
+    }
+    if path.eq_ignore_ascii_case(PACK_FILE) {
+        return read_pack_file(&bytes).is_ok_and(|now| {
+            (now.minecraft_version, now.loader, now.loader_version)
+                == (info.minecraft_version.clone(), info.loader.clone(), info.loader_version.clone())
+        });
+    }
+    path.eq_ignore_ascii_case(INSTANCE_CFG) || is_setting(path)
+}
+
+/// The manifest without the files a repair leaves as they are (`leave`:
+/// paths in the instance that `is_normal_change` accepted). As with
+/// `keeping`, the installer then keeps the changed file and its record.
+pub fn leaving(m: &Manifest, leave: &BTreeSet<String>) -> Manifest {
+    let leave: BTreeSet<String> = leave.iter().map(|p| p.to_ascii_lowercase()).collect();
+    let mut m = m.clone();
+    m.files.retain(|f| !leave.contains(&f.path.as_str().to_ascii_lowercase()));
     m
 }
 
@@ -630,5 +660,38 @@ mod tests {
         assert_eq!(fs::read_to_string(&options).unwrap(), "key_jump:c\n");
         // The config they let the pack replace gets their old copy back.
         assert_eq!(fs::read_to_string(&config).unwrap(), "c=mine");
+    }
+
+    #[test]
+    fn a_repair_leaves_normal_changes_alone() {
+        let dir = std::env::temp_dir().join(format!("banada-test-normal-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let info = MinecraftInfo {
+            minecraft_version: "26.4".into(),
+            loader: Some("Fabric".into()),
+            loader_version: Some("0.17.0".into()),
+            server: Some("mc.example.com".into()),
+            author: None,
+        };
+        let pack = |fabric: &str| {
+            format!(
+                r#"{{"components":[{{"uid":"net.minecraft","version":"26.4","cachedName":"Minecraft"}},{{"uid":"net.fabricmc.fabric-loader","version":"{fabric}"}}]}}"#
+            )
+        };
+        let normal = |path: &str, text: &str| {
+            let at = dir.join("file");
+            std::fs::write(&at, text).unwrap();
+            is_normal_change(path, &at, &info)
+        };
+        assert!(normal(".minecraft/options.txt", "fov:1"));
+        assert!(normal(".minecraft/config/sodium.json", "{}"));
+        assert!(normal("instance.cfg", "[General]\ntotalTimePlayed=5"));
+        assert!(normal("mmc-pack.json", &pack("0.17.0")));
+        // Another loader version, a mod, and a file a crash left blank.
+        assert!(!normal("mmc-pack.json", &pack("0.1.0")));
+        assert!(!normal(".minecraft/mods/sodium.jar", "PK"));
+        assert!(!normal(".minecraft/options.txt", "\0\0\0"));
+        assert!(!is_normal_change("instance.cfg", &dir.join("gone"), &info));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

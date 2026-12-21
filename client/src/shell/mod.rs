@@ -1,9 +1,10 @@
 //! The app around the features: the window, left navigation, and the pages
-//! that aren't a feature (Home, Activity, Settings). It knows features only
+//! that aren't a feature (Home, Activity, Check my PC, Settings). It knows features only
 //! through the `Feature` trait and never looks at their ids' meaning.
 
 mod activity;
 mod help_bar;
+mod check_page;
 mod home;
 mod settings_page;
 
@@ -29,6 +30,7 @@ pub enum Page {
     /// A feature, by its index in `features`.
     Feature(usize),
     Activity,
+    CheckPc,
     Settings,
 }
 
@@ -59,6 +61,8 @@ pub struct App {
     report: settings_page::ReportForm,
     /// "Request help": the owner sees and controls this PC for a while.
     help: help_bar::HelpBar,
+    /// The Check my PC page.
+    pc_check: check_page::PcCheck,
     /// The player tried to close the window while work was running.
     close_blocked: bool,
     /// "Close anyway" was pressed: tasks were asked to stop, and the window
@@ -107,6 +111,7 @@ impl App {
             content: ContentChecks::default(),
             report: Default::default(),
             help: Default::default(),
+            pc_check: Default::default(),
             close_blocked: false,
             close_when_idle: false,
             #[cfg(debug_assertions)]
@@ -130,6 +135,7 @@ impl App {
         match page {
             Page::Home => "home",
             Page::Activity => "activity",
+            Page::CheckPc => "check-pc",
             Page::Settings => "settings",
             Page::Feature(i) => self.features[i].id(),
         }
@@ -139,6 +145,7 @@ impl App {
         match id {
             "home" => Some(Page::Home),
             "activity" => Some(Page::Activity),
+            "check-pc" => Some(Page::CheckPc),
             "settings" => Some(Page::Settings),
             _ => self.features.iter().position(|f| f.id() == id).map(Page::Feature),
         }
@@ -151,6 +158,9 @@ impl App {
         if self.page == Page::Activity {
             // The player has seen them now.
             self.notes.mark_all_read();
+        }
+        if self.page == Page::CheckPc {
+            self.pc_check.left();
         }
         self.page = page;
         let id = self.page_id(page).to_owned();
@@ -251,6 +261,7 @@ impl App {
                     item(ui, f.title(), Page::Feature(i), false);
                 }
                 item(ui, "Activity", Page::Activity, activity_dot);
+                item(ui, "Check my PC", Page::CheckPc, false);
                 let update_dot = self.updates.available().is_some();
                 item(ui, "Settings", Page::Settings, update_dot);
 
@@ -375,6 +386,7 @@ impl eframe::App for App {
             updates,
             content,
             report,
+            pc_check,
             ..
         } = self;
         let mut cx = Cx {
@@ -391,6 +403,7 @@ impl eframe::App for App {
             }
             Page::Home => nav = home::show(ui, features, &cx, content).or(nav),
             Page::Activity => activity::show(ui, &mut cx),
+            Page::CheckPc => check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)),
             Page::Settings => settings_page::show(ui, &mut cx, updates, content, report),
         }
 

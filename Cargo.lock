@@ -455,6 +455,7 @@ dependencies = [
  "banada-ui",
  "dirs",
  "eframe",
+ "mccp-core",
  "rfd",
  "serde",
  "serde_json",

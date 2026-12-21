@@ -21,6 +21,7 @@ use crate::{
     error::{Error, Result},
     identity,
     manifest::Sha256,
+    pc::PcInfo,
     prism_setup::{self, SetupAsset},
 };
 
@@ -68,7 +69,14 @@ pub const EXPIRES_AFTER_SECS: u64 = 130;
 #[serde(tag = "do", rename_all = "lowercase")]
 pub enum HelpPost {
     /// "Please help": how to reach this PC, for this session only.
-    Ask { session: String, remote_id: String, password: String },
+    /// `pc` helps the owner see the likely trouble before connecting.
+    Ask {
+        session: String,
+        remote_id: String,
+        password: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pc: Option<PcInfo>,
+    },
     /// The session is still open.
     Alive { session: String },
     /// Stopped or over: forget it.
@@ -80,7 +88,7 @@ impl HelpPost {
     /// end up on the owner's command line, so nothing else may get through.
     pub fn is_valid(&self) -> bool {
         match self {
-            HelpPost::Ask { session, remote_id, password } => is_session(session) && is_remote_id(remote_id) && is_password(password),
+            HelpPost::Ask { session, remote_id, password, pc: _ } => is_session(session) && is_remote_id(remote_id) && is_password(password),
             HelpPost::Alive { session } | HelpPost::End { session } => is_session(session),
         }
     }
@@ -175,7 +183,7 @@ mod tests {
     #[test]
     fn only_plain_fields_get_through() {
         let ask = |session: &str, id: &str, pw: &str| {
-            HelpPost::Ask { session: session.into(), remote_id: id.into(), password: pw.into() }.is_valid()
+            HelpPost::Ask { session: session.into(), remote_id: id.into(), password: pw.into(), pc: None }.is_valid()
         };
         let (s, pw) = (new_session(), new_password().unwrap());
         assert!(ask(&s, "123456789", &pw));
@@ -191,7 +199,7 @@ mod tests {
     #[test]
     fn the_password_never_shows_in_debug_text() {
         let password = new_password().unwrap();
-        let post = HelpPost::Ask { session: new_session(), remote_id: "123456789".into(), password: password.clone() };
+        let post = HelpPost::Ask { session: new_session(), remote_id: "123456789".into(), password: password.clone(), pc: None };
         assert!(!format!("{post:?}").contains(&password));
         let json = serde_json::to_string(&post).unwrap();
         assert!(json.contains(r#""do":"ask""#) && json.contains(&password));

@@ -4,7 +4,6 @@
 
 use banada_admin::{
     access::Access,
-    inbox::{self, Report},
     usage::{self, Friend},
 };
 use banada_ui as kit;
@@ -19,15 +18,14 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     chrome(ui, app, Screen::Usage);
     // Loaded when the page opens and on Refresh; a handful of small files.
     if app.usage.is_none() {
-        let (friends, reports, access) = match &app.ws {
+        let (friends, access) = match &app.ws {
             Some(ws) => {
                 let dir = usage::dir_for_site(&ws.site());
-                (usage::summarize(&dir), inbox::reports(&dir), Access::read(&dir))
+                (usage::summarize(&dir), Access::read(&dir))
             }
-            None => (Vec::new(), Vec::new(), Ok(Access::default())),
+            None => (Vec::new(), Ok(Access::default())),
         };
         app.usage = Some(friends);
-        app.reports = reports;
         app.access = access;
     }
     let mut refresh = false;
@@ -38,9 +36,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     // (install id, name) when "Save name" is pressed.
     let mut rename: Option<(String, String)> = None;
     let friends: &[Friend] = app.usage.as_deref().unwrap_or(&[]);
-    let reports: &[Report] = &app.reports;
     let names = &mut app.usage_names;
-    let mut copy: Option<String> = None;
     let mut copy_id: Option<String> = None;
     // Access control changes, applied after drawing.
     let mut turn_on: Option<bool> = None;
@@ -59,7 +55,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     egui::CentralPanel::default()
         .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 32, right: 32, top: 28, bottom: 16 }))
         .show(ui, |ui| {
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            egui::ScrollArea::vertical().id_salt("usage").auto_shrink([false, false]).show(ui, |ui| {
                 ui.set_max_width(ui.available_width().min(900.0));
                 ui.horizontal(|ui| {
                     kit::heading(ui, "Usage");
@@ -70,7 +66,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                 });
                 ui.label(
                     RichText::new(
-                        "Who has used Banada, from where, and what they did. Each friend's app keeps one random ID \
+                        "Who has used Banada, and what they did. Each friend's app keeps one random ID \
                          for good, so each card below is one install: name it once and it stays theirs.",
                     )
                     .color(DESC),
@@ -81,8 +77,9 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                         ui.label(RichText::new("Clear the usage log?").font(bold(16.0)).color(TEXT));
                         ui.label(
                             RichText::new(
-                                "Every visit, download and outcome below is cleared, and the list starts again \
-                                 from the next request. Friends' names, approved PCs and reports stay. A copy of \
+                                "Every visit, download and outcome below is cleared (failed installs leave the \
+                                 Inbox too), and the list starts again from the next request. Friends' names, \
+                                 approved PCs and reports stay. A copy of \
                                  the old log is kept in a cleared-<date> folder inside usage\\.",
                             )
                             .color(DESC),
@@ -101,45 +98,6 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                 ui.add_space(20.0);
                 turn_on = access_card(ui, access, access_error, friends, code, &mut approve);
                 ui.add_space(20.0);
-                if !reports.is_empty() {
-                    ui.label(RichText::new("Reports").font(bold(16.0)));
-                    ui.label(RichText::new("Sent with \"Send to\" in a friend's Settings, newest first.").color(DESC));
-                    ui.add_space(8.0);
-                    let now = usage::now_secs();
-                    for (n, r) in reports.iter().take(20).enumerate() {
-                        let who = r
-                            .id
-                            .as_ref()
-                            .map(|id| {
-                                friends
-                                    .iter()
-                                    .find(|f| f.id.as_deref() == Some(id.as_str()))
-                                    .map_or_else(|| format!("unnamed friend ({})", &id[..8.min(id.len())]), Friend::label)
-                            })
-                            .unwrap_or_else(|| "someone who doesn't send an ID".to_owned());
-                        kit::card(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(&who).font(bold(14.0)));
-                                ui.label(RichText::new(usage::format_ago(r.t, now)).color(DESC));
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if outline_button(ui, "Copy", true) {
-                                        copy = Some(format!("{}\n\n{}", r.note.as_deref().unwrap_or(""), r.text));
-                                    }
-                                });
-                            });
-                            if let Some(note) = &r.note {
-                                ui.label(RichText::new(format!("\u{201c}{note}\u{201d}")).color(TEXT));
-                            }
-                            egui::CollapsingHeader::new(RichText::new("Diagnostics").color(DESC))
-                                .id_salt(("report", n, r.t))
-                                .show(ui, |ui| {
-                                    ui.label(RichText::new(&r.text).font(mono(12.0)).color(DESC));
-                                });
-                        });
-                        ui.add_space(8.0);
-                    }
-                    ui.add_space(12.0);
-                }
                 if friends.is_empty() {
                     ui.label(RichText::new("Nobody yet. Friends show up here once they open Banada.").color(MUTED));
                 }
@@ -214,10 +172,6 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             }
         }
     }
-    if let Some(text) = copy {
-        ui.ctx().copy_text(text);
-        app.status = Some(("Copied the report.".to_owned(), false));
-    }
     if let Some(id) = copy_id {
         ui.ctx().copy_text(id);
         app.status = Some(("Copied the ID.".to_owned(), false));
@@ -280,7 +234,8 @@ fn access_card(
         }
         ui.add_space(8.0);
         // A friend's code from their Settings ("This PC's code").
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        let row = egui::vec2(ui.available_width(), 38.0);
+        ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
             let id = code.trim().to_ascii_lowercase();
             let valid = banada_core::identity::is_valid_install_id(&id);
             if outline_button(ui, "Approve code", valid) {
@@ -292,8 +247,8 @@ fn access_card(
     pressed
 }
 
-/// A friend's profile: who (name, the full install id), from where (every
-/// address it came from), and what they did (visit by visit).
+/// A friend's profile: who (name, the full install id), what they did (visit
+/// by visit), and, folded away, the addresses they came from.
 fn friend_card(
     ui: &mut egui::Ui,
     f: &Friend,
@@ -345,29 +300,6 @@ fn friend_card(
             .color(DESC),
         );
 
-        ui.add_space(6.0);
-        kit::mono_label(ui, &format!("Addresses · {}", f.places.len()), 11.0, kit::CYAN, 0.2);
-        if f.places.is_empty() {
-            ui.label(RichText::new("None logged yet: addresses are logged from admin 0.8.0 on.").color(MUTED));
-        }
-        for place in f.places.iter().take(8) {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(&place.ip).font(mono(13.0)).color(TEXT));
-                if let Some(c) = &place.country {
-                    kit::badge(ui, c, kit::Tone::Neutral);
-                }
-                ui.label(
-                    RichText::new(format!(
-                        "last seen {} · first seen {} · {}",
-                        usage::format_ago(place.last_seen, now),
-                        usage::format_ago(place.first_seen, now),
-                        plural(place.requests as usize, "request")
-                    ))
-                    .color(DESC),
-                );
-            });
-        }
-
         // What the app said happened: the real answer to "did it install?".
         if !f.outcomes.is_empty() {
             ui.add_space(6.0);
@@ -406,6 +338,30 @@ fn friend_card(
                     }
                 });
         }
+        // Logged for the day it matters, and out of the way until then.
+        if !f.places.is_empty() {
+            egui::CollapsingHeader::new(RichText::new(format!("Addresses ({})", f.places.len())).color(DESC))
+                .id_salt(("places", f.id.as_deref().unwrap_or(""), f.first_seen))
+                .show(ui, |ui| {
+                    for place in f.places.iter().take(8) {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new(&place.ip).font(mono(13.0)).color(TEXT));
+                            if let Some(c) = &place.country {
+                                kit::badge(ui, c, kit::Tone::Neutral);
+                            }
+                            ui.label(
+                                RichText::new(format!(
+                                    "last seen {} · first seen {} · {}",
+                                    usage::format_ago(place.last_seen, now),
+                                    usage::format_ago(place.first_seen, now),
+                                    plural(place.requests as usize, "request")
+                                ))
+                                .color(DESC),
+                            );
+                        });
+                    }
+                });
+        }
         // Only apps that sent an id can be named.
         if let Some(id) = &f.id {
             ui.add_space(8.0);
@@ -429,18 +385,12 @@ fn friend_card(
     rename
 }
 
-/// "3 h ago for 40 min · 203.0.113.7 (CA) · 0.7.0 · 4 checks · 12.0 MB".
+/// "3 h ago for 40 min · 0.7.0 · 4 checks · 12.0 MB".
 fn visit_line(v: &usage::Visit, now: u64) -> String {
     let mut parts = vec![usage::format_ago(v.start, now)];
     let minutes = v.end.saturating_sub(v.start) / 60;
     if minutes > 0 {
         parts[0].push_str(&format!(" for {minutes} min"));
-    }
-    if let Some(ip) = &v.ip {
-        parts.push(match &v.country {
-            Some(c) => format!("{ip} ({c})"),
-            None => ip.clone(),
-        });
     }
     if let Some(version) = &v.version {
         parts.push(version.clone());

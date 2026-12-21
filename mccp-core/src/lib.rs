@@ -11,6 +11,7 @@
 //! * [`modconfig`]: the mods' config files: find, match to mods, edit in place, back up, restore.
 //! * [`modrinth`]: update the server's mods from Modrinth and search for new ones.
 //! * [`mcbackup`]: the server's world backups (zip, list, restore) and crash reports.
+//! * [`mcping`]: ask any server whether it is up and how many are playing.
 //! * [`mcplayers`]: who is online, the whitelist, operators and bans, and their commands.
 //! * [`mcstats`]: the server process's memory and CPU, the local clock, the TPS command.
 //! * [`motd`]: the server-list message's `§` codes as styled pieces.
@@ -18,6 +19,7 @@
 
 pub mod error;
 pub mod mcbackup;
+pub mod mcping;
 pub mod mcplayers;
 pub mod mcprocess;
 pub mod mcserver;

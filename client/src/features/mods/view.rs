@@ -527,10 +527,10 @@ pub(super) fn draw_selected(ui: &mut egui::Ui, v: &MainView, row: &Row) -> Optio
     kit::card(ui, |ui| {
         // Left: text. Right: the buttons, laid out first so the text
         // wraps in the room they leave.
-        let (uninstall, pressed) = kit::split_row(
+        let (quiet, pressed) = kit::split_row(
             ui,
             |ui| {
-                let mut uninstall = None;
+                let mut quiet = None;
                 ui.spacing_mut().item_spacing.y = space::S;
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = space::S;
@@ -545,6 +545,14 @@ pub(super) fn draw_selected(ui: &mut egui::Ui, v: &MainView, row: &Row) -> Optio
                 } else if row.confirm_uninstall {
                     ui.label(
                         RichText::new("Remove this mod? Your original files will be put back.").color(DESC),
+                    );
+                } else if row.confirm_repair {
+                    ui.label(
+                        RichText::new(
+                            "Banada checks every file of this mod and puts back the ones that are missing or changed. \
+                             If you edited some yourself, it keeps a copy and puts it back if you uninstall.",
+                        )
+                        .color(DESC),
                     );
                 } else if let Some(prompt) = &row.prompt {
                     let (message, color) = match &prompt.problem {
@@ -582,7 +590,7 @@ pub(super) fn draw_selected(ui: &mut egui::Ui, v: &MainView, row: &Row) -> Optio
                 }
 
                 // Hidden while asking, not cleared: "Keep it" brings it back.
-                if let Some((message, kind)) = row.note.as_ref().filter(|_| !row.confirm_uninstall) {
+                if let Some((message, kind)) = row.note.as_ref().filter(|_| !row.confirm_uninstall && !row.confirm_repair) {
                     let color = match kind {
                         NoteKind::Success => GREEN,
                         NoteKind::Error => RED,
@@ -591,14 +599,22 @@ pub(super) fn draw_selected(ui: &mut egui::Ui, v: &MainView, row: &Row) -> Optio
                     ui.label(RichText::new(message).color(color));
                 }
 
-                // Quiet secondary action.
-                if this_busy.is_none() && !row.confirm_uninstall && row.prompt.is_none() {
+                // Quiet secondary actions.
+                if this_busy.is_none() && !row.confirm_uninstall && !row.confirm_repair && row.prompt.is_none() {
                     let removable = is_installed(row) && !matches!(status, Status::Damaged);
-                    if removable && link(ui, "Uninstall", MUTED, idle) {
-                        uninstall = Some(Action::AskUninstall(id.clone()));
-                    }
+                    // Repair puts back the installed version, so only while that is the one on offer.
+                    let whole = matches!(&status, Status::Installed(v) if view.latest.as_ref() == Some(v));
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = space::M;
+                        if whole && link(ui, "Repair", MUTED, idle) {
+                            quiet = Some(Action::AskRepair(id.clone()));
+                        }
+                        if removable && link(ui, "Uninstall", MUTED, idle) {
+                            quiet = Some(Action::AskUninstall(id.clone()));
+                        }
+                    });
                 }
-                uninstall
+                quiet
             },
             |ui| {
                 let mut action = None;
@@ -610,6 +626,13 @@ pub(super) fn draw_selected(ui: &mut egui::Ui, v: &MainView, row: &Row) -> Optio
                     }
                     if kit::secondary_button(ui, "Keep it", idle) {
                         action = Some(Action::KeepMod(id.clone()));
+                    }
+                } else if row.confirm_repair {
+                    if kit::primary_button(ui, "Repair", idle) {
+                        action = Some(Action::CheckFiles(view.clone()));
+                    }
+                    if kit::secondary_button(ui, "Not now", idle) {
+                        action = Some(Action::CancelRepair(id.clone()));
                     }
                 } else if row.prompt.is_some() {
                     // Right to left: the first button added is the rightmost.
@@ -636,8 +659,8 @@ pub(super) fn draw_selected(ui: &mut egui::Ui, v: &MainView, row: &Row) -> Optio
         );
         if pressed.is_some() {
             action = pressed;
-        } else if uninstall.is_some() {
-            action = uninstall;
+        } else if quiet.is_some() {
+            action = quiet;
         }
     });
     action

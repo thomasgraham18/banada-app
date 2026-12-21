@@ -24,7 +24,7 @@ pub struct ReportForm {
 
 /// Send the diagnostics with a note to the owner, so friends don't have to
 /// copy and paste (or photograph) anything.
-fn report_card(ui: &mut egui::Ui, form: &mut ReportForm, updates: &Updates, content: &ContentChecks) {
+pub fn report_card(ui: &mut egui::Ui, form: &mut ReportForm, updates: &Updates, content: &ContentChecks) {
     if let Some(rx) = &form.sending {
         if let Ok(result) = rx.try_recv() {
             form.sending = None;
@@ -46,7 +46,8 @@ fn report_card(ui: &mut egui::Ui, form: &mut ReportForm, updates: &Updates, cont
         ui.label(
             RichText::new(format!(
                 "Send {owner} what went wrong. Banada adds its diagnostics (versions, folders, recent errors; \
-                 paths to your own files are left out)."
+                 paths to your own files are left out) and what Check my PC finds (Windows, memory, graphics \
+                 card, free space, Java)."
             ))
             .color(kit::TEXT_BODY),
         );
@@ -89,7 +90,8 @@ fn usage_card(ui: &mut egui::Ui, cx: &mut Cx) {
                 "Banada sends a random code with each request to its own site, along with its version. The \
                  code is made on this PC and says nothing about you. The person who runs the server uses it \
                  to let this PC get packs, so if they ask, send them the code below. Like any website, the \
-                 site also notes the internet address each request comes from.",
+                 site also notes the internet address each request comes from. If an install fails, Banada adds \
+                 what Check my PC finds, so they can help.",
             )
             .color(kit::TEXT_BODY),
         );

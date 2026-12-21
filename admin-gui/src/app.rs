@@ -20,6 +20,7 @@ use crate::{
     builder::{self, BuilderState},
     config::{self, Config},
     downloads_page,
+    inbox_page::{self, InboxUi},
     mcserver_page::{self, McServerUi},
     minecraft_page::{self, MinecraftUi, PendingImport},
     mods_page::{self, GameForm},
@@ -37,6 +38,8 @@ pub enum Screen {
     Minecraft,
     /// The Minecraft server friends join (nav label "Server").
     McServer,
+    /// Friends who may need help.
+    Inbox,
     Usage,
     Health,
     Builder,
@@ -94,8 +97,8 @@ pub struct App {
     pub health: Option<crate::health_page::Health>,
     /// The Health page's release notes box.
     pub release_notes: String,
-    /// Friends' "Send to Thomas" reports, read with `usage`.
-    pub reports: Vec<banada_admin::inbox::Report>,
+    /// Friends' reports and failed installs.
+    pub inbox: InboxUi,
     /// Who may get packs (`approved.json`), read with `usage`; `Err` says
     /// why the file couldn't be read (then nothing is written over it).
     pub access: Result<banada_admin::access::Access, String>,
@@ -162,7 +165,7 @@ impl App {
             usage_focus: None,
             self_update: Default::default(),
             help: Default::default(),
-            reports: Vec::new(),
+            inbox: InboxUi::default(),
             access: Ok(Default::default()),
             approve_code: String::new(),
             confirm_clear: false,
@@ -400,6 +403,7 @@ impl eframe::App for App {
         self.drain_events();
         mcserver_page::tick(self);
         crate::prism_page::tick(self);
+        inbox_page::tick(self);
         // The server stopped by itself (rare: its socket failed): say so.
         if let Some(why) = self.server.as_ref().and_then(|s| s.failure()) {
             crate::log::error(format!("the server stopped: {why}"));
@@ -419,6 +423,7 @@ impl eframe::App for App {
             Screen::Downloads => downloads_page::draw(self, ui),
             Screen::Minecraft => minecraft_page::draw(self, ui),
             Screen::McServer => mcserver_page::draw(self, ui),
+            Screen::Inbox => inbox_page::draw(self, ui),
             Screen::Usage => usage_page::draw(self, ui),
             Screen::Health => crate::health_page::draw(self, ui),
             Screen::Builder => builder::draw(self, ui),
@@ -469,6 +474,7 @@ pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
     status_bar(ui, app);
     let mut go = None;
     let pending = server_page::changes(app).len();
+    let waiting = app.inbox.open_items() > 0 || app.help.len() > 0;
     let health_dot = crate::health_page::needs_attention(app);
     let panel = egui::Panel::left("nav")
         .exact_size(kit::NAV_WIDTH)
@@ -483,6 +489,7 @@ pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
                 (Screen::Downloads, "Downloads", false),
                 (Screen::Minecraft, "Minecraft", false),
                 (Screen::McServer, "Server", false),
+                (Screen::Inbox, "Inbox", waiting),
                 (Screen::Usage, "Usage", false),
                 // Publishing lives on Health now: its dot also means "waiting to publish".
                 (Screen::Health, "Health", health_dot || pending > 0),

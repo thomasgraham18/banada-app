@@ -35,6 +35,8 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - `update.rs`: the signed app feed (verify, compare versions, verified download).
 - `appdirs.rs`: `AppDirs`, `Mode` = Installed | Portable | Loose.
 - `remote_help.rs`: "Request help" (remote control through RustDesk), shared by both sides: the pinned RustDesk portable exe (`VERSION`, `URL`, `SIZE`, `SHA256`; `ensure` downloads it and checks the hash before every use, and puts its AGPL licence and a source link beside it), `RELAY` (the one place to switch from RustDesk's free public servers to an own one), `HelpPost` (the `POST /help` body: ask, alive, end) and the timings. RustDesk is always an unmodified, separate program: never link it or copy its code (AGPL).
+- `pc.rs`: `PcInfo` (what a friend's PC looks like; sent with failures, reports and help requests, `cleaned` by the server) and `check` (the findings and advice on Check my PC and in the Inbox).
+- `verify.rs`: an installed pack's files against its receipt (`Drift`: missing, changed), for Repair.
 - `identity.rs`: `ClientId`: the random install id and version the app sends as `X-Banada-Id` / `X-Banada-Version` to Banada's own site only (never GitHub). The id is always sent (it is what access control approves); Settings' switch (`skip_usage_id`) only adds `X-Banada-No-Usage: 1`, and the server then logs nothing but refusals. Settings shows the id as "This PC's code" with Copy. A 403 from the site is `Error::NotApproved`.
 - `error.rs`: `Error`; `user_message()` gives plain English.
 
@@ -43,7 +45,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 **`client/` (the `banada` exe)**
 - `shell/`:
   - `mod.rs`: nav, routing, close-while-busy guard; runs content checks and announces updates.
-  - `home.rs`: owner's message, Play (or the first-run guide), cards, Updates. `activity.rs`, `settings_page.rs` (incl. "Send to <owner>").
+  - `home.rs`: owner's message, Play (or the first-run guide), cards, Updates. `activity.rs`, `check_page.rs` (Check my PC), `settings_page.rs` (incl. "Send to <owner>", also shown on Check my PC).
   - `help_bar.rs`: Request help's sidebar button, the top bar with Stop, and the small always-on-top bar while the owner is connected. Debug builds: `BANADA_HELP_PREVIEW=download|preparing|waiting|connected|failed|finished` shows a state without a session.
   - The shell never matches on feature ids.
 - `features/mod.rs`:
@@ -59,7 +61,8 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   - `job.rs`: one download; claims names, never overwrites.
   - `history.rs`: `downloads.json`, last 50, `pack_id`/version.
 - `features/minecraft/`:
-  - `mod.rs`: page and state; install/update/remove of `Banada-<id>` as tasks; get Prism.
+  - `mod.rs`: page and state; install/update/repair/remove of `Banada-<id>` as tasks; get Prism. Repair leaves changed settings alone (`minecraft::is_normal_change`, `leaving`) unless the player resets them, and names mods that aren't the pack's.
+  - `servers.rs`: asks the packs' servers for their status every minute (`mccp_core::mcping`).
   - `prism.rs`: is Prism running, launch (`-l <folder> [-s <server>]`), run its installer.
 - `services/`:
   - `tasks.rs`: id, progress, cancel, exactly one `Ended`.
@@ -68,7 +71,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   - `updates.rs`: app updates, `feed_url()`.
   - `content.rs`: `ContentChecks` (startup, every 15 min, Check now; keeps the catalog's message and owner).
   - `help/`: a "Request help" session. `mod.rs`: the worker (check the site, get RustDesk, start it, post `/help`, watch until either side ends it) and `State`. `rustdesk.rs`: runs RustDesk from outside: edits its settings files (`%APPDATA%\RustDesk\config`; the friend's own values are saved in `<data>\remote-help\` and put back at the end, or when Banada next starts after a crash), runs `--server` in a job object that dies with Banada, and reads its log to know when the owner is connected. The password is new for each session and never logged.
-  - `processes.rs`: is a program running.
+  - `processes.rs`: is a program running. `pc.rs`: reads this PC's `PcInfo` from Windows.
   - `report.rs`: outcome lines after install/update/remove/download (`POST /event`, only with the usage id on) and "Send to <owner>" (`POST /report`).
   - `mod.rs`: `server()` (live; saves verified lists in `<data>\saved\`) and `server_for_lists()` (falls back to the saved lists when offline). Installs always use `server()`.
 
@@ -80,6 +83,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - `bin_server.rs`: `banada-server`, the same server as a windowless background program (log file, one-step rotation, refuses a folder without `catalog.json`). `scripts/install-server.ps1` installs it as scheduled task `BanadaServer` in `%LOCALAPPDATA%\BanadaServer`; `release.ps1` restarts it. Per-request hook = `on_request` in `main`.
 - `inbox.rs`: checks and stores the app's `POST /event` (outcome lines in `usage\outcomes-YYYY-MM.jsonl`, same shape as usage lines) and `POST /report` (`usage\reports\`). Both need a valid install id; with access control on, `/event` needs an approved one (a report may ask to be let in). Size caps, field checks, 10 MB per monthly file.
 - `help.rs`: "Request help" requests, one small file per friend in `usage\help\` (`POST /help`; approved ids only, even with access control off). The one-time password is in that file only until the owner presses Connect (`take`) or the request ends or expires (130 s without a "still here").
+- `desk.rs`: the Inbox's list, made from `inbox`'s outcomes and reports: one item per friend and pack, sorted by itself when a later try worked; what the owner marked done is in `usage\inbox-done.json`.
 - `access.rs`: access control. `usage\approved.json` (`on`, `ids`); no file = off (everyone gets packs), a damaged file = on with nobody approved. With it on, the server answers 403 for `catalog.json`, manifests, their `.sig`s and blobs unless `X-Banada-Id` is approved; `app/` and `games.json` stay open. `Cached` re-reads the file when it changes. The admin's Usage page turns it on/off and approves ids.
 - `site_settings.rs`: `mock/site.json` (owner's message and first name), written into `catalog.json` on publish.
 - `health.rs`: facts for the admin Health page (key present and matching the app's public key, released version, repo finder).
@@ -95,12 +99,13 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 **`admin-gui/`**: egui editor over the library.
 - `app.rs`: state, shell, status bar.
 - `worker.rs`: jobs and events, tunnel check.
-- `help.rs`: the "<friend> wants help" bar on every page (looks every 3 s, also while minimized; flashes the taskbar). Connect opens the installed RustDesk, or a downloaded one, on the friend's PC.
+- `inbox_page.rs`: the Inbox: help requests (`help::cards`), then `desk`'s items, read every 15 s for the dot in the nav.
+- `help.rs`: the "<friend> wants help" bar on every page but the Inbox (looks every 3 s, also while minimized; flashes the taskbar). Connect opens the installed RustDesk, or a downloaded one, on the friend's PC.
 - Left nav like the client: `mods_page.rs` (games → mod packs), `downloads_page.rs` (flat list of
   download packs, in `mock/downloads/`), `minecraft_page.rs` (link to Prism, import a Prism export, edit name,
   description and server), `server_page.rs` (no page of its own: cards drawn at the top of Health:
   what's still waiting with "Publish all changes", message to friends ("Save and send"), server
-  and tunnel; also `publish_one` / `publish_list`, used by pages that publish as they save), `usage_page.rs` (friends, outcomes, reports),
+  and tunnel; also `publish_one` / `publish_list`, used by pages that publish as they save), `usage_page.rs` (friends, outcomes; addresses folded away),
   `health_page.rs` (keys and backup date, background server version, tunnel, site check,
   friends' app versions, a Release button that runs `scripts\release.ps1` in its own window). `builder.rs`: one pack's files; mod-pack locations under "Advanced options".
 - Opening a workspace runs `workspace::move_download_packs` (files packs from game folders into
@@ -112,7 +117,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - `self_update.rs`: the admin's update notice: site `app\latest.json` newer than the tool + an admin build of that version beside it / in `target\release` / `target\admin-gui\<v>\` (checked with `--version`) → "Restart to update". An installed copy (no repository above its exe) instead looks for `target\admin-gui\<v>\banada-admin-<v>-setup.exe` in the repository its `repo.txt` names, and runs it silently. The admin window is frameless like the client (`kit::window::title_bar`, `resize_edges` last).
 
 **Minecraft server, shared with the standalone app**
-- `mccp-core/` (`mccp_core`, no UI, nothing of Banada): `mcserver.rs` (the server folder: `detect` loader, versions, launch, EULA, `server.properties`; `list_mods` from `fabric.mod.json`, `mods.toml`, `neoforge.mods.toml`, else the file name; `set_mod_enabled` renames `x.jar` <-> `x.jar.disabled` inside `mods/` only, never replaces), `mcprocess.rs` (Java, the process and its console), `modrinth.rs` (updates and search; each app names itself with `set_user_agent`), `mcbackup.rs`, `mcplayers.rs`, `mcstats.rs`, `motd.rs` (`§` codes), `modconfig/` (the mods' config files in `config/`, `defaultconfigs/`, `<world>/serverconfig/`: `mod.rs` finds them, matches them to mods, saves with a backup in `banada-config-backups/`, restores, knows defaults; `parse.rs` scans each format into `Setting`s that remember their value's place in the text, so `set_checked` replaces only that), `time.rs` (UTC stamps), `error.rs`.
+- `mccp-core/` (`mccp_core`, no UI, nothing of Banada): `mcserver.rs` (the server folder: `detect` loader, versions, launch, EULA, `server.properties`; `list_mods` from `fabric.mod.json`, `mods.toml`, `neoforge.mods.toml`, else the file name; `set_mod_enabled` renames `x.jar` <-> `x.jar.disabled` inside `mods/` only, never replaces), `mcprocess.rs` (Java, the process and its console), `modrinth.rs` (updates and search; each app names itself with `set_user_agent`), `mcbackup.rs`, `mcplayers.rs`, `mcstats.rs`, `motd.rs` (`§` codes), `mcping.rs` (a server's status as Minecraft's own list asks for it, SRV records included), `modconfig/` (the mods' config files in `config/`, `defaultconfigs/`, `<world>/serverconfig/`: `mod.rs` finds them, matches them to mods, saves with a backup in `banada-config-backups/`, restores, knows defaults; `parse.rs` scans each format into `Setting`s that remember their value's place in the text, so `set_checked` replaces only that), `time.rs` (UTC stamps), `error.rs`.
 - `mccp-panel/` (`mccp_panel`): the Server panel (tabs Overview, Console, Mods, Mod settings (`modsettings.rs`, drawn in `modsettings/view.rs`, clicked through without a window in `modsettings/tests.rs`), Players, Settings, Backups) as `McServerUi` with `tick`/`draw`/`shut_down`. The app keeps its `Settings` and saves them when `take_settings_changed()`; `log::set_logger` routes its log lines; an `ExtraTab` adds one app-specific tab, and may give Mod settings a "Push to client pack" (`push_target`, `push_config`; the admin's is `mcsync::push_config`). `theme.rs` maps the admin's names onto `banada-ui`.
 - `banada-panel/` (the `banada-panel` exe, "Banada Panel"): the panel alone in a frameless window, for anyone running their own server. No Banada site, keys, accounts or packs. Settings `%APPDATA%\banada-panel\config.json` (portable: `data\` next to the exe with `portable.txt`; debug builds: `BANADA_PANEL_CONFIG_DIR`), log `logs\banada-panel.log`. Updates (`updates.rs`): `banada_core::update` with `UpdateFeed::for_app("banada-panel", …)`, files `banada-panel-<v>-setup.exe` / `-portable.zip`, key `%USERPROFILE%\.banada\banada-panel-release-key` (public key `banada-panel/release_pubkey.txt`), feed URL built in from `BANADA_PANEL_UPDATE_URL` (none: no update checks). `installer/banada-panel.iss` (its own `AppId`, never to change), `scripts/release-panel.ps1 -Feed -Notes -UpdateUrl`. Icon `assets/icon/banada-panel.ico` / `banada-panel-256.rgba`.
 
@@ -156,6 +161,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   - `sign_site` signs only files the admin just wrote; any other file must already verify, else it stops ("changed outside the admin tool"). `banada-admin sign --trust-site-as-it-is` overrides, after checking.
   - The built-in server serves only allowlisted names; a new site file type needs a route in `admin/src/server.rs`.
   - Its only writes: `POST /event`, `POST /report` and `POST /help`, only with `ServerOptions::with_inbox` (all real servers use it), into the usage folder (never served), size-capped and at most 300 an hour (20 per address, from `CF-Connecting-IP`); `/help` has its own limits, since an open session says "still here" every 15 s.
+  - The server must be at least as new as the apps: one from 0.12.1 or before may refuse the bigger `/help` and `/event` bodies (they carry `PcInfo`). `release.ps1` updates it.
   - **Newer RustDesk:** change `VERSION`, `URL`, `SIZE` and `SHA256` in `core/src/remote_help.rs` (hash from its GitHub release), then do a whole session between two PCs: the settings names and log lines `client/src/services/help/rustdesk.rs` relies on may have changed.
   - Cloudflare also has a rate-limiting rule (set up 2026-12-20): `/catalog.json`, `/manifests/*`, `/report*`, `/event`, 60 requests per 10 s per IP, block 10 s. Blobs are left out on purpose (a Minecraft pack is ~2,700 files).
 - **Releasing x.y.z:**

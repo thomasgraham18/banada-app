@@ -107,8 +107,9 @@ pub fn windows_version() -> String {
     }
 }
 
+/// A text value under HKEY_LOCAL_MACHINE.
 #[cfg(windows)]
-fn registry_string(key: &str, name: &str) -> Option<String> {
+pub(super) fn registry_string(key: &str, name: &str) -> Option<String> {
     use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
     let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
     let (key, name) = (wide(key), wide(name));
@@ -134,7 +135,7 @@ fn registry_string(key: &str, name: &str) -> Option<String> {
 }
 
 #[cfg(not(windows))]
-fn registry_string(_key: &str, _name: &str) -> Option<String> {
+pub(super) fn registry_string(_key: &str, _name: &str) -> Option<String> {
     None
 }
 

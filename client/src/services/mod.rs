@@ -9,6 +9,7 @@ pub mod help;
 pub mod log;
 pub mod notify;
 pub mod processes;
+pub mod pc;
 pub mod report;
 #[cfg(debug_assertions)]
 pub mod screenshot;
@@ -89,6 +90,14 @@ fn the_built_in_content_key_is_valid() {
 pub fn open_folder(dir: &std::path::Path) {
     if let Err(e) = std::process::Command::new("explorer.exe").arg(dir).spawn() {
         log::error(format!("couldn't open Explorer: {e}"));
+    }
+}
+
+/// Open a web page or a page of Windows' settings. Only ever called with
+/// addresses written in Banada's own code.
+pub fn open_link(target: &'static str) {
+    if let Err(e) = std::process::Command::new("explorer.exe").arg(target).spawn() {
+        log::error(format!("couldn't open {target}: {e}"));
     }
 }
 

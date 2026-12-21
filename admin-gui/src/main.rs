@@ -10,6 +10,7 @@ mod config;
 mod downloads_page;
 mod health_page;
 mod help;
+mod inbox_page;
 mod log;
 mod mcserver_page;
 mod minecraft_page;
