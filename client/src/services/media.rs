@@ -30,6 +30,7 @@ pub struct Playing {
 
 impl Playing {
     /// `app`: who plays it, as Windows calls it.
+    #[cfg_attr(not(windows), allow(dead_code))] // only Windows uses it
     fn new(app: &str, title: &str, artist: &str, album: &str) -> Playing {
         let (title, artist) = (tidy_title(&one_line(title)), one_line(artist));
         // A browser says the same of any video, with the channel as the
@@ -43,6 +44,7 @@ impl Playing {
     }
 }
 
+#[cfg_attr(not(windows), allow(dead_code))] // only Windows uses it
 fn is_browser(app: &str) -> bool {
     let app = app.to_lowercase();
     // The number is Firefox's.
@@ -50,12 +52,14 @@ fn is_browser(app: &str) -> bool {
 }
 
 /// Titles come from anywhere: no line breaks or other surprises.
+#[cfg_attr(not(windows), allow(dead_code))] // only Windows uses it
 fn one_line(words: &str) -> String {
     let plain: String = words.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     plain.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// "Song (feat. Someone) - Remastered 2011" is just "Song" to a friend.
+#[cfg_attr(not(windows), allow(dead_code))] // only Windows uses it
 fn tidy_title(title: &str) -> String {
     let end = [" (", " [", " - "].iter().filter_map(|m| title.find(m)).filter(|at| *at > 0).min().unwrap_or(title.len());
     title[..end].to_owned()
@@ -100,6 +104,7 @@ impl Media {
 }
 
 fn run(stopped: &Receiver<()>, heard: &Mutex<Heard>, wake: &dyn Fn()) {
+    #[allow(clippy::default_constructed_unit_structs)] // it is only a unit struct off Windows
     let mut look = look::Look::default();
     loop {
         let playing = look.now();
@@ -215,6 +220,8 @@ mod tests {
     #[test]
     #[ignore = "depends on what this PC plays"]
     fn what_plays_here() {
-        println!("{:?}", look::Look::default().now());
+        #[allow(clippy::default_constructed_unit_structs)]
+        let mut look = look::Look::default();
+        println!("{:?}", look.now());
     }
 }

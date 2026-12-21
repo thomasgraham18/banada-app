@@ -28,6 +28,7 @@ pub fn title_bar(ui: &mut Ui, left: impl FnOnce(&mut Ui)) {
     let rect = ui.max_rect();
     // Registered first, so the buttons drawn later get their own clicks.
     let bar = ui.interact(rect, ui.scope_id().with("title-bar"), Sense::click_and_drag());
+    bar.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TitleBar, true, "Title bar"));
     if bar.double_clicked() {
         let ctx = ui.ctx();
         ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized(ctx)));
@@ -41,15 +42,15 @@ pub fn title_bar(ui: &mut Ui, left: impl FnOnce(&mut Ui)) {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             let ctx = ui.ctx().clone();
-            if window_button(ui, paint::Icon::Close, true).clicked() {
+            if window_button(ui, paint::Icon::Close, true, "Close").clicked() {
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
             let max = maximized(&ctx);
             let icon = if max { paint::Icon::Restore } else { paint::Icon::Maximize };
-            if window_button(ui, icon, false).clicked() {
+            if window_button(ui, icon, false, if max { "Restore" } else { "Maximize" }).clicked() {
                 ctx.send_viewport_cmd(ViewportCommand::Maximized(!max));
             }
-            if window_button(ui, paint::Icon::Minimize, false).clicked() {
+            if window_button(ui, paint::Icon::Minimize, false, "Minimize").clicked() {
                 ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
             }
         });
@@ -71,8 +72,9 @@ fn mark(ui: &mut Ui) {
 }
 
 /// One of the three buttons at the right of the title bar.
-fn window_button(ui: &mut Ui, icon: paint::Icon, close: bool) -> egui::Response {
+fn window_button(ui: &mut Ui, icon: paint::Icon, close: bool, name: &str) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(BUTTON_WIDTH, ui.available_height()), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
     let t = ui.ctx().animate_bool_with_time(response.id, response.hovered(), 0.1);
     let hover = if close { CLOSE_HOVER } else { Color32::from_white_alpha(18) };
     if t > 0.0 {

@@ -349,6 +349,7 @@ impl Bricks {
                     } else {
                         format!("Wave at {pal}: ten minutes of your crew's work, once a day.")
                     };
+                    spot.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !waved, &hint));
                     let spot = if waved { spot } else { spot.on_hover_cursor(CursorIcon::PointingHand) };
                     if spot.on_hover_text(hint).clicked() {
                         if let Some(gain) = desk.igloo.update(rules::wave) {
@@ -419,11 +420,16 @@ impl Bricks {
         let dressed = desk.dressed();
         let stage = dressed.stage as u32;
         let time = ui.input(|i| i.time);
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 96.0), Sense::hover());
+        let size = 92.0 * (0.4 + 0.6 * dressed.relative_size().min(1.0));
+        // A big buddy's aura needs room above the row.
+        let headroom = (1.45 * size - 90.0).max(0.0);
+        let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), 96.0 + headroom), Sense::hover());
+        let rect = Rect::from_min_max(pos2(area.left(), area.bottom() - 96.0), area.max);
         let wide = rect.width() >= 500.0;
 
         let button = Rect::from_min_size(pos2(rect.left() + 108.0, rect.center().y - 32.0), vec2(if wide { 188.0 } else { 160.0 }, 64.0));
         let response = ui.interact(button, ui.scope_id().with("cut"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Or press Space");
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Cut a brick"));
         // Space is for this button wherever the focus is on the page.
         let space = ui.input_mut(|i| {
             let pressed = i.focused && i.events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::Space, pressed: true, repeat: false, .. }));
@@ -445,7 +451,6 @@ impl Bricks {
 
         let since = time - self.last_tap;
         let hopping = desk.moves && self.taps > 0 && since < HOP;
-        let size = 92.0 * (0.4 + 0.6 * dressed.relative_size().min(1.0));
         let mut pose = Pose::default();
         let mut foot = pos2(rect.left() + 48.0, rect.bottom() - 8.0);
         if hopping {
@@ -455,7 +460,7 @@ impl Bricks {
         }
         let aura = buddy::aura_time(ui, &dressed, desk.moves);
         // Its aura stays off the village above.
-        let own = ui.painter().with_clip_rect(rect.expand2(vec2(32.0, 6.0)).intersect(ui.clip_rect()));
+        let own = ui.painter().with_clip_rect(area.expand2(vec2(32.0, 6.0)).intersect(ui.clip_rect()));
         art::paint_stage(&own, &dressed, buddy::standing(&dressed, foot, size), size / dressed.relative_size(), pose, aura);
 
         let painter = ui.painter();
@@ -519,6 +524,7 @@ impl Bricks {
                 let color = if on { kit::accent() } else { kit::MUTED };
                 let galley = ui.painter().layout_job(kit::spaced_job(&words.to_uppercase(), mono(12.0), color, 0.16));
                 let (rect, response) = ui.allocate_exact_size(galley.size() + vec2(2.0, 14.0), Sense::click());
+                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, words));
                 ui.painter().galley(rect.min + vec2(0.0, 4.0), galley, color);
                 if on {
                     kit::paint::neon_line(ui.painter(), vec![rect.left_bottom(), rect.right_bottom()], 2.0, kit::accent());
@@ -783,7 +789,7 @@ impl Bricks {
         ui.label(RichText::new("Keep one memory of this Night.").font(text_strong(18.0)).color(kit::WARM_WHITE));
         ui.add_space(space::M);
         grid(ui, &offers, 220.0, 3, 130.0, |ui, rect, _, memory| {
-            if pick_box(ui, rect, memory.label(), false, true).clicked() {
+            if pick_box(ui, rect, memory.label(), memory.label(), false, true).clicked() {
                 picked = Some(*memory);
             }
             let painter = ui.painter();
@@ -944,6 +950,7 @@ fn draw_price(painter: &Painter, rect: Rect, words: &str, can: bool, hovered: bo
 /// True when pressed and affordable.
 fn price_button(ui: &mut egui::Ui, rect: Rect, words: &str, can: bool, hint: &str) -> bool {
     let response = ui.interact(rect, ui.scope_id().with(hint), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, can, hint));
     draw_price(ui.painter(), rect, words, can, response.hovered());
     let response = if can { response.on_hover_cursor(CursorIcon::PointingHand) } else { response };
     response.on_hover_text(hint).clicked() && can
@@ -957,6 +964,7 @@ fn build_spot(ui: &mut egui::Ui, rect: Rect, landmark: Landmark, price: u64, can
     }
     let response = if can { response.on_hover_cursor(CursorIcon::PointingHand) } else { response };
     let words = format!("{}: {} bricks{}", landmark.label(), count(price), if can { ". Click to build it." } else { "" });
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, can, &words));
     response.on_hover_text(words).clicked() && can
 }
 

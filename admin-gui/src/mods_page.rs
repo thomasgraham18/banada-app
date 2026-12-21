@@ -126,23 +126,29 @@ pub fn pack_list(ui: &mut egui::Ui, rows: &[PackRow], empty: &str, enabled: bool
                 ui.separator();
                 ui.add_space(6.0);
             }
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.horizontal(|ui| {
+            // In a narrow window the name and status wrap rather than push
+            // the buttons out.
+            kit::split_row(
+                ui,
+                |ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new(&row.name).font(bold(15.0)).color(TEXT));
                         kit::badge(ui, row.status.0, row.status.1);
                     });
                     ui.label(RichText::new(&row.detail).color(MUTED));
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if outline_button(ui, "Open", enabled) {
-                        act = Some(Act::Open(row.game.clone(), row.id.clone()));
-                    }
-                    if link(ui, "Delete", MUTED, enabled) {
-                        act = Some(Act::AskDelete(DeleteTarget::Pack(row.game.clone(), row.id.clone())));
-                    }
-                });
-            });
+                },
+                |ui| {
+                    // A row of their own, so the link sits level with the button.
+                    ui.allocate_ui_with_layout(Vec2::new(140.0, 40.0), Layout::right_to_left(Align::Center), |ui| {
+                        if outline_button(ui, "Open", enabled) {
+                            act = Some(Act::Open(row.game.clone(), row.id.clone()));
+                        }
+                        if link(ui, "Delete", MUTED, enabled) {
+                            act = Some(Act::AskDelete(DeleteTarget::Pack(row.game.clone(), row.id.clone())));
+                        }
+                    });
+                },
+            );
         }
     });
     act
@@ -151,7 +157,7 @@ pub fn pack_list(ui: &mut egui::Ui, rows: &[PackRow], empty: &str, enabled: bool
 /// A one-line name box with Create and Cancel. Returns what was pressed.
 pub fn name_box(ui: &mut egui::Ui, id: &str, label: &str, hint: &str, text: &mut String) -> Option<bool> {
     let mut result = None;
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new(label).color(MUTED));
         let response = ui.add(
             egui::TextEdit::singleline(text)
@@ -308,22 +314,33 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                         }
                         kit::card(ui, |ui| {
                             field_label(ui, "Game name");
-                            ui.horizontal(|ui| {
-                                ui.add(
-                                    egui::TextEdit::singleline(&mut app.form.name)
-                                        .desired_width(320.0)
-                                        .margin(Margin::symmetric(14, 11)),
-                                );
-                                let dirty = app.form != app.saved_form;
+                            // Too narrow for one row: the buttons go under
+                            // the name box.
+                            let wide = ui.available_width() >= 560.0;
+                            let dirty = app.form != app.saved_form;
+                            let name_field = |ui: &mut egui::Ui, name: &mut String, width: f32| {
+                                ui.add(egui::TextEdit::singleline(name).desired_width(width).margin(Margin::symmetric(14, 11)));
+                            };
+                            let selected = &app.selected_game;
+                            let mut buttons = |ui: &mut egui::Ui| {
                                 if primary_button(ui, "Save", dirty && !busy) {
                                     act = Some(Act::SaveName);
                                 }
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     if deletable && link(ui, "Delete game", MUTED, !busy) {
-                                        act = Some(Act::AskDelete(DeleteTarget::Game(app.selected_game.clone())));
+                                        act = Some(Act::AskDelete(DeleteTarget::Game(selected.clone())));
                                     }
                                 });
-                            });
+                            };
+                            if wide {
+                                ui.horizontal(|ui| {
+                                    name_field(ui, &mut app.form.name, 320.0);
+                                    buttons(ui);
+                                });
+                            } else {
+                                name_field(ui, &mut app.form.name, f32::INFINITY);
+                                ui.horizontal(|ui| buttons(ui));
+                            }
                         });
                         ui.add_space(20.0);
                         ui.horizontal(|ui| {

@@ -207,6 +207,11 @@ impl App {
 
     /// Open (and if needed create) a workspace folder and load it.
     pub fn start_workspace(&mut self, root: PathBuf) {
+        #[cfg(all(feature = "ui-testing", not(test)))]
+        if let Err(why) = crate::ui_testing::workspace_allowed(&root) {
+            self.status = Some((why, true));
+            return;
+        }
         let ws = Workspace::new(root.clone());
         if let Err(e) = ws.init() {
             self.status = Some((e.to_string(), true));
@@ -496,6 +501,9 @@ fn last_request(log: &RequestLog) -> String {
     format!("{} {path} {}", log.method, log.status)
 }
 
+/// Room kept under the navigation for the version.
+const NAV_FOOTER: f32 = 28.0;
+
 /// The left navigation and the status bar, shared by every page except
 /// setup. `current` is the page to highlight.
 pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
@@ -512,7 +520,7 @@ pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
             brand(ui, 44.0);
             ui.add_space(28.0);
             ui.spacing_mut().item_spacing.y = 6.0;
-            for (n, (screen, label, dot)) in [
+            let entries = [
                 (Screen::Mods, "Mods", false),
                 (Screen::Downloads, "Downloads", false),
                 (Screen::Minecraft, "Minecraft", false),
@@ -522,11 +530,13 @@ pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
                 (Screen::Buddies, "Buddies", false),
                 // Publishing lives on Health now: its dot also means "waiting to publish".
                 (Screen::Health, "Health", health_dot || pending > 0),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                if kit::nav_entry(ui, Some(n + 1), label, current == screen, dot).clicked() && app.screen != screen {
+            ];
+            // In a low window the entries move closer together, clear of the
+            // version under them.
+            let each = (ui.available_height() - NAV_FOOTER) / entries.len() as f32 - ui.spacing().item_spacing.y;
+            let height = each.min(kit::NAV_ENTRY_HEIGHT);
+            for (n, (screen, label, dot)) in entries.into_iter().enumerate() {
+                if kit::nav_entry_sized(ui, Some(n + 1), label, current == screen, dot, height).clicked() && app.screen != screen {
                     go = Some(screen);
                 }
             }
@@ -681,7 +691,7 @@ fn status_bar(ui: &mut egui::Ui, app: &mut App) {
     let error = app.server_error.clone();
     let requests = if serving {
         app.server_stats.lock().ok().and_then(|s| {
-            s.last.as_ref().map(|last| format!("{} requests · last {}", s.count, last_request(last)))
+            s.last.as_ref().map(|last| format!("{} · last {}", banada_ui::plural(s.count as usize, "request"), last_request(last)))
         })
     } else {
         None

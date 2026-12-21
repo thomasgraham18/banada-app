@@ -833,6 +833,7 @@ impl BuddyUi {
         // The buddy is a button: its menu.
         let hit = Rect::from_min_max(pos2(x - size * 0.45, ground - size * 0.9), pos2(x + size * 0.45, ground + 4.0));
         let response = ui.interact(hit, ui.scope_id().with("buddy"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &settings.get().buddy.name));
         #[cfg(debug_assertions)]
         if std::mem::take(&mut self.preview_menu) {
             egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&response));
@@ -1013,6 +1014,7 @@ impl BuddyUi {
         let galley = painter.layout_job(kit::spaced_job(&line.to_uppercase(), kit::mono(10.0), color, 0.14));
         painter.galley(pos2(x, rect.top() + 44.0), galley, color);
         let hint = format!("See how {} is doing", save.name);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &hint));
         response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(hint).clicked().then_some(Nav::Go(Page::Buddy))
     }
 
@@ -1224,6 +1226,45 @@ impl BuddyUi {
     }
 }
 
+/// What a UI-testing build's commands change (`shell::test_control`). Each
+/// goes the way the app itself would.
+#[cfg(feature = "ui-testing")]
+impl BuddyUi {
+    /// Have this buddy, through the owner's testing editor's change
+    /// (`BuddySave::edit`), and leave the first meeting behind.
+    pub fn test_make(&mut self, settings: &mut SettingsStore, species: Species, stage: Stage, hat: Option<Hat>) {
+        let id = settings.get().install_id.clone();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let buddy = Buddy { species, ..of(settings.get()).buddy };
+        let buddy = Buddy { aura: buddy.aura.or_else(|| Some(Aura::of(&id))), ..buddy };
+        let edit = banada_core::buddy::Edit {
+            name: settings.get().buddy.name.is_empty().then(|| "Biscuit".to_owned()),
+            buddy: Some(buddy),
+            set_stage: true,
+            stage: Some(stage),
+            hats: hat.map(|h| vec![h.word().to_owned()]),
+            wearing: hat.map(|h| h.word().to_owned()),
+            purse: None,
+        };
+        settings.update(|s| {
+            s.buddy.edit(&edit, now);
+            s.buddy.met.get_or_insert_with(|| met(&id, quiz::Done::Skipped, true, &[]));
+        });
+        (self.quiz, self.found) = (None, false);
+    }
+
+    /// Days of Banada's own count, each counted the way a new day is. The
+    /// buddy moved in long enough ago for them to fit.
+    pub fn test_skip_days(settings: &mut SettingsStore, notes: &mut Notifications, days: u32) {
+        settings.update(|s| s.buddy.since = "2000-01-01".into());
+        let today = crate::services::local_date();
+        for _ in 0..days {
+            settings.update(|s| s.buddy.last_day.clear());
+            growth::another_day(settings, notes, &today);
+        }
+    }
+}
+
 /// A buddy that hatched before the questions, in the aura they gave it.
 /// True once the player has seen it.
 fn found(ui: &mut egui::Ui, settings: &Settings, moves: bool) -> bool {
@@ -1348,6 +1389,7 @@ pub fn speech_tag(ui: &mut egui::Ui, area: Rect, tip: Pos2, words: &str, link: O
             .interact(rect, ui.scope_id().with("buddy-says"), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand)
             .on_hover_text("Yes please");
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, words));
         if response.hovered() {
             line = kit::accent();
         }
@@ -1388,6 +1430,7 @@ fn hat_row(ui: &mut egui::Ui, hat: Hat, earned: bool, worn: bool, stage: Stage) 
         (false, ..) => (kit::MUTED, hat.how().into()),
     };
     painter.text(pos2(rect.left() + 42.0, rect.center().y), Align2::LEFT_CENTER, hat.label(), text_strong(14.0), name);
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, wearable, worn, format!("{}: {note}", hat.label())));
     let color = if worn { kit::MINT } else { kit::MUTED };
     kit::paint::text_elided(painter, pos2(rect.left() + 112.0, rect.center().y), &note, text(13.0), color, rect.width() - 112.0);
     response.on_hover_text(hat.how()).clicked()

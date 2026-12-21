@@ -147,6 +147,7 @@ fn swatches(ui: &mut egui::Ui, color: &mut Option<char>) -> bool {
     let options = std::iter::once((None, "Default (gray)")).chain(motd::COLORS.iter().map(|(c, name, _)| (Some(*c), *name)));
     for (code, name) in options {
         let (rect, response) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), Sense::click());
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, *color == code, name));
         let painter = ui.painter();
         painter.rect_filled(rect.shrink(2.0), 0, mc_color(code));
         if code.is_none() {
@@ -172,6 +173,7 @@ fn swatches(ui: &mut egui::Ui, color: &mut Option<char>) -> bool {
 /// A small square on/off button with one letter, filled cyan when on.
 fn toggle(ui: &mut egui::Ui, letter: &str, on: &mut bool, name: &str) -> bool {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(26.0, 26.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, *on, name));
     let painter = ui.painter();
     let hovered = response.hovered();
     let (fill, text, stroke) = if *on {

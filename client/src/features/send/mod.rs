@@ -367,6 +367,7 @@ impl SendFiles {
 fn drop_zone(ui: &mut egui::Ui) -> bool {
     let hovering = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 130.0), egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Drop files here or click to choose them"));
     let lit = hovering || response.hovered();
     let color = if lit { kit::accent() } else { kit::MUTED.gamma_multiply(0.6) };
     let points = [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom(), rect.left_top()];

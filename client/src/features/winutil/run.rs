@@ -37,6 +37,7 @@ pub enum StepKind {
     Choice,
     Button,
     #[cfg(test)]
+    #[cfg_attr(not(windows), allow(dead_code))] // only the Windows-only tests ask for it
     Selftest,
 }
 
@@ -185,6 +186,10 @@ fn prepare(saved: &Saved, steps: &[Step], dir: &Path) -> std::io::Result<Prepare
 
 /// Do `steps`, reporting to `r`. Blocks until WinUtil is finished.
 pub fn run(saved: &Saved, steps: &[Step], dir: &Path, r: &Reporter) -> Ended {
+    // Its changes are to the real Windows: never from a test run.
+    if cfg!(all(feature = "ui-testing", not(test))) {
+        return Ended::Failed("Not in a UI-testing build.".into());
+    }
     let prepared = match prepare(saved, steps, dir) {
         Ok(p) => p,
         Err(e) => {

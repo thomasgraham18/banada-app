@@ -318,6 +318,8 @@ fn feature_cards(ui: &mut egui::Ui, features: &[Box<dyn Feature>]) -> Option<Nav
                     ui.add_space(2.0);
                     ui.add(egui::Label::new(RichText::new(&card.status).color(kit::TEXT_BODY)).truncate());
                 });
+                // The whole card is a button, named by its title.
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &card.title));
                 if pressed {
                     nav = Some(Nav::CardAction(*i));
                 } else if response.clicked() {

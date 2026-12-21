@@ -420,6 +420,7 @@ impl Pulse {
             let bar = Rect::from_min_max(pos2(area.left(), area.bottom() - 40.0), area.max);
             let rect = Rect::from_min_max(area.min, pos2(area.right(), bar.top() - space::S));
             let response = ui.interact(rect, ui.scope_id().with("pulse"), Sense::click_and_drag());
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Polar Pulse: the ride"));
             self.play(ui, &response, desk);
             let Some(ride) = &mut self.ride else { return };
             view::draw(ui, rect, ride, desk);
@@ -545,7 +546,7 @@ fn how_it_plays(ui: &mut egui::Ui) {
 fn night_box(ui: &mut egui::Ui, rect: Rect, i: usize, on: bool, save: &IglooSave) -> bool {
     let night = &nights()[i];
     let open = open(save, i);
-    let clicked = pick_box(ui, rect, ("night", i), on, open).clicked();
+    let clicked = pick_box(ui, rect, ("night", i), &night.name, on, open).clicked();
     let painter = ui.painter();
     let mine = save.night(i);
     let left = rect.left() + 16.0;

@@ -763,6 +763,7 @@ fn save_location_edit(app: &mut App) {
 /// One clickable row of the tree. Returns true when clicked.
 fn draw_tree_row(ui: &mut egui::Ui, row: &TreeRow, selected: bool) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &row.text));
     let p = ui.painter();
     if selected {
         p.rect_filled(rect, 0.0, SEL_BG);
@@ -1067,6 +1068,7 @@ fn draw_files(
             for (i, (name, size, source)) in files.iter().enumerate() {
                 let (rect, response) = ui.allocate_exact_size(Vec2::new(width - 2.0, 41.0), Sense::click());
                 let selected = selected_file.as_deref() == Some(name.as_str());
+                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, name));
                 let y = rect.center().y;
                 let p = ui.painter();
                 if selected {
@@ -1088,6 +1090,7 @@ fn draw_files(
                 // The × at the right removes just this file.
                 let x_rect = egui::Rect::from_center_size(egui::pos2(rect.right() - 24.0, y), Vec2::splat(28.0));
                 let x_response = ui.interact(x_rect, ui.scope_id().with(("rm", name)), Sense::click());
+                x_response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !busy, format!("Remove {name}")));
                 let color = if x_response.hovered() { RED } else { MUTED };
                 paint_text(ui.painter(), x_rect.center(), Align2::CENTER_CENTER, "×", regular(14.0), color);
                 if x_response.hovered() {
@@ -1107,6 +1110,7 @@ fn draw_files(
     let hovering = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
     let height = ui.available_height().max(140.0);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Drop files or folders here"));
     dashed_rect(ui.painter(), rect, if hovering || response.hovered() { ACCENT } else { LINE });
     if hovering {
         ui.painter().rect_filled(rect, 0.0, SEL_BG.gamma_multiply(0.6));

@@ -65,6 +65,7 @@ pub(super) fn groups(rows: &[Row], filter: &str) -> Vec<Group> {
 
 pub(super) fn sidebar_item(ui: &mut egui::Ui, g: &Group, selected: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &g.name));
     let painter = ui.painter();
     // The chosen game: cyan words and a glowing cyan line at its left.
     if selected {
@@ -301,6 +302,7 @@ fn tab_pill(ui: &mut egui::Ui, label: &str, active: bool) -> bool {
     let galley = ui.painter().layout_job(kit::spaced_job(&label.to_uppercase(), kit::mono(12.0), color, 0.12));
     let size = galley.size() + Vec2::new(2.0 * 10.0, 10.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, active, label));
     let line = if active {
         accent()
     } else if response.hovered() {
@@ -362,6 +364,7 @@ fn draw_table(ui: &mut egui::Ui, v: &MainView, visible: &[&Row]) -> Option<Actio
             for row in visible.iter() {
                 let (rect, response) = ui.allocate_exact_size(Vec2::new(inner, ROW_HEIGHT), Sense::click());
                 let selected = row.view.entry.id == v.pack;
+                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &row.view.entry.name));
                 let this_busy = v.busy.filter(|b| b.game_id == row.view.entry.id);
                 let status = status_of(&row.view);
                 let y = rect.center().y;
@@ -460,8 +463,12 @@ impl Columns {
 
     fn fit(width: f32) -> Self {
         let status = space::M;
-        let pack = status + Self::STATUS;
-        let mut room = width - pack - Self::PACK_MIN - Self::ACTION;
+        // Too narrow for the pack name: the status and action columns give up
+        // their spare room, so the name never runs into the button.
+        let narrow = width < status + Self::STATUS + Self::PACK_MIN + Self::ACTION;
+        let (status_width, action_width) = if narrow { (128.0, 104.0) } else { (Self::STATUS, Self::ACTION) };
+        let pack = status + status_width;
+        let mut room = width - pack - Self::PACK_MIN - action_width;
         let mut take = |w: f32| {
             let fits = room >= w;
             if fits {
@@ -470,7 +477,7 @@ impl Columns {
             fits
         };
         let (show_version, show_size, show_files) = (take(Self::VERSION), take(Self::SIZE), take(Self::FILES));
-        let pack_width = Self::PACK_MIN + room.max(0.0);
+        let pack_width = (Self::PACK_MIN + room).max(0.0);
         let mut x = pack + pack_width;
         let mut next = |show: bool, w: f32| {
             show.then(|| {
@@ -496,6 +503,7 @@ fn row_button(ui: &mut egui::Ui, id: egui::Id, right: egui::Pos2, label: &str, e
     let size = Vec2::new(galley.size().x - shift + 24.0, 28.0);
     let rect = Align2::RIGHT_CENTER.anchor_size(right, size);
     let r = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() });
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     let hover = enabled && r.hovered();
     if hover {
         ui.painter().rect_filled(rect, 0, accent().gamma_multiply(0.08));
@@ -536,7 +544,8 @@ pub(super) fn draw_selected(ui: &mut egui::Ui, v: &MainView, row: &Row) -> Optio
                     ui.spacing_mut().item_spacing.x = space::S;
                     ui.label(RichText::new(&view.entry.name).font(text_strong(17.0)).color(TEXT));
                     if let Some(latest) = &view.latest {
-                        ui.label(RichText::new(format!("v{latest}")).font(regular(13.0)).color(MUTED));
+                        // Moves to the next line as a whole, not across the name.
+                        ui.add(egui::Label::new(RichText::new(format!("v{latest}")).font(regular(13.0)).color(MUTED)).extend());
                     }
                 });
 

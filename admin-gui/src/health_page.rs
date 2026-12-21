@@ -148,10 +148,12 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let now = usage::now_secs();
 
     egui::CentralPanel::default()
-        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 32, right: 32, top: 28, bottom: 16 }))
+        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 32, right: 32, top: 16, bottom: 16 }))
         .show(ui, |ui| {
             egui::ScrollArea::vertical().id_salt("health").auto_shrink([false, false]).show(ui, |ui| {
                 ui.set_max_width(ui.available_width().min(900.0));
+                // Inside the scrolling area, so the sign's glow isn't cut off.
+                ui.add_space(12.0);
                 kit::page_header_with(
                     ui,
                     Some("Admin · keep it running"),
@@ -308,13 +310,14 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                         .color(DESC),
                     );
                     ui.add_space(8.0);
-                    field_label(ui, "Release notes (friends see these in the update banner)");
+                    let label = field_label(ui, "Release notes (friends see these in the update banner)");
                     ui.add(
                         egui::TextEdit::multiline(&mut app.release_notes)
                             .desired_rows(3)
                             .desired_width(f32::INFINITY)
                             .margin(egui::Margin::symmetric(14, 11)),
-                    );
+                    )
+                    .labelled_by(label.id);
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         let ready = newer && app.ws.is_some() && !app.release_notes.trim().is_empty();

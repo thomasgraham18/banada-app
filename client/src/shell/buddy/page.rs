@@ -37,6 +37,7 @@ fn globes(ui: &mut egui::Ui, igloo: &IglooSave) -> Option<Nav> {
             kit::brick_art::paint_globe(ui.painter(), rect, kit::accent(), kit::VIOLET);
             let with = if globe.friends.is_empty() { String::new() } else { format!(", with {}", globe.friends.join(", ")) };
             let words = format!("Night {}: {}{with}", globe.night, kit::plural(globe.landmarks as usize, "landmark"));
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &words));
             if response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(words).clicked() {
                 nav = Some(Nav::Go(Page::Bricks));
             }

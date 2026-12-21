@@ -440,16 +440,27 @@ impl Friends {
     /// came in. Nothing is sent then.
     #[cfg(debug_assertions)]
     pub fn preview_from_env(&mut self) {
-        use banada_core::{
-            buddy::{Buddy, Card, Doing, Glow, Species, Temper},
-            pc_card::{Storage, Verb},
-        };
         let words = std::env::var("BANADA_BUDDY_PREVIEW").unwrap_or_default();
         let has = |word: &str| words.split_whitespace().any(|w| w == word);
         // Brick by Brick's pictures have friends in them.
         if !["friends", "trio", "friend", "bricks", "bricks-away", "thaw", "globes"].into_iter().any(has) {
             return;
         }
+        self.make_up(if has("trio") { 3 } else { 5 });
+        if has("friend") {
+            self.came = Some((self.list[0].clone(), Instant::now()));
+        }
+    }
+
+    /// A made-up lineup of `count`, the board's friends first (and again,
+    /// numbered, past five). Nothing is sent from then on.
+    // The feature too, so that a release build with it stops at its own message alone.
+    #[cfg(any(debug_assertions, feature = "ui-testing"))]
+    pub fn make_up(&mut self, count: usize) {
+        use banada_core::{
+            buddy::{Buddy, Card, Doing, Glow, Species, Temper},
+            pc_card::{Storage, Verb},
+        };
         let friend = |owner: &str, name: &str, species, glow, accent, days, hat: Option<&str>, best, status: Option<Doing>| Friend {
             key: name.into(),
             owner: owner.into(),
@@ -468,14 +479,13 @@ impl Friends {
             pc: None,
             news: None,
         };
-        let list = vec![
+        let mut list = [
             friend("Sam", "Pixel", Species::Fox, Glow::Violet, Glow::Amber, 104, Some("toque"), 1980, Some(Doing::Updating)),
             friend("Alex", "Bolt", Species::Hare, Glow::Amber, Glow::Cyan, 31, None, 0, Some(Doing::GettingHelp)),
             friend("Jo", "Moose", Species::Bear, Glow::Cyan, Glow::Amber, 260, None, 866, Some(Doing::Playing)),
             friend("Kim", "Comet", Species::Owl, Glow::Violet, Glow::Mint, 12, None, 0, None),
             friend("", "Waffle", Species::Seal, Glow::Mint, Glow::Violet, 2, None, 240, None),
         ];
-        let mut list = list;
         // Sam shares both, Jo only the PC.
         let pc = |processor: &str, graphics: &str, memory_gb, storage| {
             Some(PcCard { processor: processor.into(), graphics: graphics.into(), memory_gb, storage })
@@ -484,14 +494,19 @@ impl Friends {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         list[0].news = Some(PackNews { pack: "Banada SMP".into(), version: "2.0.3".into(), verb: Verb::Updated, t: now });
         list[2].pc = pc("11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz", "Intel(R) UHD Graphics", 8, Storage::HardDisk);
-        if has("trio") {
-            list.truncate(3);
-        }
+        let list: Vec<Friend> = (0..count)
+            .map(|i| {
+                let mut f = list[i % list.len()].clone();
+                if i >= list.len() {
+                    f.key = format!("{}{i}", f.key);
+                    f.card.name = format!("{} {}", f.card.name, i / list.len() + 1);
+                }
+                f
+            })
+            .collect();
         let shown = list.clone();
         self.send = Arc::new(move |_| Ok(Answer { friends: shown.clone(), ..Answer::default() }));
-        if has("friend") {
-            self.came = Some((list[0].clone(), Instant::now()));
-        }
+        self.came = None;
         self.list = list;
     }
 }

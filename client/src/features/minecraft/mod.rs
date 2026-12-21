@@ -1431,49 +1431,54 @@ impl Minecraft {
     fn draw_prism(&self, ui: &mut egui::Ui, cx: &Cx, action: &mut Option<Action>) {
         let getting = self.running.iter().find(|r| r.job == Job::GetPrism);
         kit::card(ui, |ui| {
-            let ((), pressed) = kit::split_row(
-                ui,
-                |ui| {
-                    ui.label(RichText::new("Prism Launcher").font(text_strong(14.0)).color(kit::TEXT));
-                    match (&self.prism, self.looked) {
-                        (_, false) => {
-                            ui.label(RichText::new("Looking for it…").color(kit::MUTED));
-                        }
-                        (Some(prism), true) => {
-                            let version = prism.version.as_deref().map(|v| format!("Version {v} · ")).unwrap_or_default();
-                            let kind = if prism.portable { "portable copy" } else { "installed" };
-                            ui.label(RichText::new(format!("{version}{kind}")).color(kit::TEXT_BODY));
-                            ui.label(RichText::new(prism.exe.display().to_string()).font(kit::mono(12.0)).color(kit::MUTED));
-                            if prism.tested() == Some(false) {
-                                ui.label(
-                                    RichText::new("Banada wasn't tested with this version of Prism. It should still work; if it doesn't, update Prism.")
-                                        .color(kit::WARN),
-                                );
-                            }
-                        }
-                        (None, true) => {
+            let words = |ui: &mut egui::Ui| {
+                ui.label(RichText::new("Prism Launcher").font(text_strong(14.0)).color(kit::TEXT));
+                match (&self.prism, self.looked) {
+                    (_, false) => {
+                        ui.label(RichText::new("Looking for it…").color(kit::MUTED));
+                    }
+                    (Some(prism), true) => {
+                        let version = prism.version.as_deref().map(|v| format!("Version {v} · ")).unwrap_or_default();
+                        let kind = if prism.portable { "portable copy" } else { "installed" };
+                        ui.label(RichText::new(format!("{version}{kind}")).color(kit::TEXT_BODY));
+                        ui.label(RichText::new(prism.exe.display().to_string()).font(kit::mono(12.0)).color(kit::MUTED));
+                        if prism.tested() == Some(false) {
                             ui.label(
-                                RichText::new("Not found on this PC. Minecraft packs are played through it: get it here, or point Banada at your copy.")
-                                    .color(kit::TEXT_BODY),
+                                RichText::new("Banada wasn't tested with this version of Prism. It should still work; if it doesn't, update Prism.")
+                                    .color(kit::WARN),
                             );
                         }
                     }
-                },
-                |ui| {
-                    // Right to left: the first button added is the rightmost.
-                    let mut pressed = None;
-                    if self.looked && self.prism.is_none() && kit::primary_button(ui, "Get Prism Launcher", getting.is_none()) {
-                        pressed = Some(Action::GetPrism);
+                    (None, true) => {
+                        ui.label(
+                            RichText::new("Not found on this PC. Minecraft packs are played through it: get it here, or point Banada at your copy.")
+                                .color(kit::TEXT_BODY),
+                        );
                     }
-                    if kit::secondary_button(ui, "Locate Prism", true) {
-                        pressed = Some(Action::LocatePrism);
-                    }
-                    if cx.settings.get().prism_exe.is_some() && kit::link(ui, "Find it by itself", kit::accent(), true) {
-                        pressed = Some(Action::ForgetPrism);
-                    }
-                    pressed
-                },
-            );
+                }
+            };
+            let buttons = |ui: &mut egui::Ui| {
+                // In the wide row, right to left: the first button added is the rightmost.
+                let mut pressed = None;
+                if self.looked && self.prism.is_none() && kit::primary_button(ui, "Get Prism Launcher", getting.is_none()) {
+                    pressed = Some(Action::GetPrism);
+                }
+                if kit::secondary_button(ui, "Locate Prism", true) {
+                    pressed = Some(Action::LocatePrism);
+                }
+                if cx.settings.get().prism_exe.is_some() && kit::link(ui, "Find it by itself", kit::accent(), true) {
+                    pressed = Some(Action::ForgetPrism);
+                }
+                pressed
+            };
+            // Beside the buttons the words would be a thin column: put them over.
+            let pressed = if ui.available_width() >= 620.0 {
+                kit::split_row(ui, words, buttons).1
+            } else {
+                words(ui);
+                ui.add_space(space::S);
+                ui.horizontal_wrapped(buttons).inner
+            };
             if pressed.is_some() {
                 *action = pressed;
             }

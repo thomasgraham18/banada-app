@@ -607,6 +607,7 @@ fn tabs(ui: &mut egui::Ui, current: &mut Tab, extra: Option<&str>) {
             let chosen = *current == tab;
             let color = if chosen { accent() } else { MUTED };
             let response = kit::mono_label(ui, label, 12.0, color, 0.2).interact(Sense::click());
+            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, label));
             if chosen {
                 let r = response.rect;
                 ui.painter().hline(r.x_range(), r.bottom() + 4.0, egui::Stroke::new(1.5, accent()));

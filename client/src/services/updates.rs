@@ -33,8 +33,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(windows)]
+use banada_core::appdirs::Mode;
 use banada_core::{
-    appdirs::Mode,
     update::{self, Release, ReleaseFile, UpdateFeed},
     Error,
 };
@@ -112,6 +113,7 @@ pub enum Status {
 }
 
 /// A verified installer waiting for the app to close.
+#[cfg_attr(not(windows), allow(dead_code))] // only Windows uses it
 struct Ready {
     path: PathBuf,
     file: ReleaseFile,
@@ -449,6 +451,16 @@ fn not_started() -> String {
 /// change it in between, and start it: silently for an installed copy (it
 /// starts the new version when done), normally for a loose exe so the
 /// player sees Banada being installed properly.
+#[cfg(not(windows))]
+fn launch(_ready: &Ready) -> Result<(), String> {
+    Err("Updates can be installed only on Windows.".into())
+}
+
+/// Check the downloaded installer once more, keeping it open so nothing can
+/// change it in between, and start it: silently for an installed copy (it
+/// starts the new version when done), normally for a loose exe so the
+/// player sees Banada being installed properly.
+#[cfg(windows)]
 fn launch(ready: &Ready) -> Result<(), String> {
     use std::os::windows::fs::OpenOptionsExt;
     // Others may read it (Windows needs to, to run it), nobody may change it.

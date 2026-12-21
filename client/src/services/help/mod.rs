@@ -9,6 +9,7 @@
 //! ends RustDesk, and the password with it.
 
 pub mod history;
+#[cfg_attr(not(windows), path = "rustdesk_other.rs")]
 mod rustdesk;
 
 use std::{
@@ -254,6 +255,10 @@ fn post_help(post: &HelpPost) -> Result<u16, Error> {
 /// The whole session, from the click to the end. `asked` is set once the
 /// site may know about it.
 fn run(shared: &Shared, set: &dyn Fn(State), asked: &mut Option<String>) -> Over {
+    // Never RustDesk, or its settings, from a test run.
+    if cfg!(feature = "ui-testing") {
+        return Over::Failed("Not in a UI-testing build.".into());
+    }
     // First see that a request can get through and that this PC may ask,
     // before downloading or starting anything: a "still here" for a session
     // the site can't know, which it answers with 409.

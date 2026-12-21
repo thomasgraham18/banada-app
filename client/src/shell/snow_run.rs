@@ -280,6 +280,7 @@ impl SnowRun {
                 ui.add_space(space::M);
                 let width = ui.available_width().min(SCENE.x);
                 let (rect, response) = ui.allocate_exact_size(vec2(width, width * SCENE.y / SCENE.x), Sense::click_and_drag());
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Snow Run: jump"));
                 self.play(ui, &response);
                 if self.phase == Phase::Over && !std::mem::replace(&mut self.world.counted, true) {
                     let (metres, fish) = (self.world.metres(), self.world.fish);

@@ -465,11 +465,18 @@ fn read_head(stream: &mut TcpStream) -> Option<String> {
     String::from_utf8(head).ok()
 }
 
+#[cfg(windows)]
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }
 
+#[cfg(not(windows))]
+fn open_browser(_url: &str) -> bool {
+    false
+}
+
 /// Open `url`, which is always `authorize_url`'s, in the player's browser.
+#[cfg(windows)]
 fn open_browser(url: &str) -> bool {
     use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
     let (verb, url) = (wide("open"), wide(url));
@@ -511,6 +518,13 @@ fn unlock(locked: &[u8]) -> Option<Vec<u8>> {
     dpapi(locked, false)
 }
 
+/// Without DPAPI no token is kept: never write it down unprotected.
+#[cfg(not(windows))]
+fn dpapi(_bytes: &[u8], _protect: bool) -> Option<Vec<u8>> {
+    None
+}
+
+#[cfg(windows)]
 fn dpapi(bytes: &[u8], protect: bool) -> Option<Vec<u8>> {
     use std::ptr::{null, null_mut};
     use windows_sys::Win32::{
@@ -622,6 +636,7 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(10));
     }
 
+    #[cfg(windows)] // DPAPI
     #[test]
     fn the_token_is_locked_on_disk() {
         let path = std::env::temp_dir().join(format!("banada-signin-{}.dat", std::process::id()));

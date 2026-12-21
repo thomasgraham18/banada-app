@@ -57,6 +57,7 @@ pub(super) fn mod_list(ui: &mut egui::Ui, groups: &[Group], open: Option<&Config
         let chosen = open.is_some_and(|o| g.group.files.iter().any(|f| f.rel == o.rel));
         let count = if words.is_empty() { g.group.files.len() } else { total };
         let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width() - 8.0, 32.0), Sense::click());
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, &g.group.name));
         let fill = if chosen {
             look().selected
         } else if response.hovered() {
@@ -94,6 +95,7 @@ fn choice(ui: &mut egui::Ui, label: &str, chosen: bool) -> bool {
             .selectable(false)
             .sense(Sense::click()),
     );
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, label));
     if chosen {
         let r = response.rect;
         ui.painter().hline(r.x_range(), r.bottom() + 2.0, egui::Stroke::new(1.0, accent()));

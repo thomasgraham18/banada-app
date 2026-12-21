@@ -219,6 +219,7 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool) -> bool {
     }
 
     let response = ui.interact(rect.shrink(4.0), ui.scope_id().with(("friend", rect.left() as i32, rect.top() as i32)), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{}, {}", place.card.name, place.owner)));
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     let clicked = response.clicked();
     response.on_hover_ui(|ui| {

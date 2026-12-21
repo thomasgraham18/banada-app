@@ -6,8 +6,9 @@ use eframe::egui::{self, RichText};
 use crate::MUTED;
 
 /// Muted label above a form field.
-pub fn field_label(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).color(MUTED));
+/// Returns the label, for a field to be `labelled_by`.
+pub fn field_label(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    ui.label(RichText::new(text).color(MUTED))
 }
 
 /// A single-line text field that fills the available width.

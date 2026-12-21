@@ -224,6 +224,7 @@ impl Hatch {
         let k = side / 300.0;
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), if self.out() { Sense::hover() } else { Sense::click() });
         if !self.out() {
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Tap the ice"));
             let shake = if moves && self.taps > 0 && since < WOBBLE {
                 ui.ctx().request_repaint();
                 let t = (since / WOBBLE) as f32;

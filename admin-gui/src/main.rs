@@ -25,8 +25,14 @@ mod mods_page;
 mod self_update;
 mod server_page;
 mod theme;
+#[cfg(any(feature = "ui-testing", test))]
+#[cfg_attr(not(feature = "ui-testing"), allow(dead_code))] // only its tests run then
+mod ui_testing;
 mod usage_page;
 mod worker;
+
+#[cfg(all(feature = "ui-testing", not(debug_assertions)))]
+compile_error!("ui-testing is for debug builds only: it lets other programs drive the tool");
 
 /// The Banada Admin icon (256 x 256 RGBA) for the window and taskbar.
 fn window_icon() -> eframe::egui::IconData {
@@ -43,6 +49,12 @@ fn main() -> eframe::Result {
     if std::env::args().nth(1).as_deref() == Some("--version") {
         println!("banada-admin-gui {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
+    }
+    // Before anything is read or written.
+    #[cfg(feature = "ui-testing")]
+    if let Err(why) = ui_testing::check() {
+        eprintln!("Banada Admin UI-testing build won't start: {why}");
+        std::process::exit(2);
     }
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()

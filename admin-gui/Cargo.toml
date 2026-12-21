@@ -9,6 +9,11 @@ description = "Visual editor for the mod server: build packs by dragging files i
 name = "banada-admin-gui"
 path = "src/main.rs"
 
+[features]
+# For testing the screens (`scripts/ui_test.py`): lets another program on this
+# PC read and drive the window. Debug builds only; never in the released tool.
+ui-testing = ["eframe/inspection", "eframe/x11"]
+
 [dependencies]
 ed25519-dalek = "2"
 banada-core = { path = "../core" }

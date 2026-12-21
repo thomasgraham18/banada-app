@@ -40,7 +40,8 @@ impl GameWatch {
     /// Look, or stop looking. Cheap to call every frame. `wake` makes what is
     /// called when another game runs than before.
     pub fn watch(&mut self, on: bool, wake: impl FnOnce() -> Box<dyn Fn() + Send>) {
-        if !on {
+        // A test run doesn't look through whoever's PC it runs on.
+        if !on || cfg!(feature = "ui-testing") {
             self.watch = None;
         } else if self.watch.is_none() {
             let (stop, stopped) = mpsc::channel();
