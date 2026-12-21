@@ -10,6 +10,7 @@ click. Each kind of thing is an *experience*, which the app shows as a *feature*
 - **Mods:** install mod packs into games, safely and reversibly.
 - **Downloads:** plain files saved to a folder.
 - **Minecraft:** a modpack installed into Prism Launcher, with Play from Home.
+- **WinUtil:** Chris Titus Tech's Windows Utility (apps, tweaks, fixes) with Banada's own page.
 
 The owner (Thomas) publishes packs with the admin tool on his home PC. The site is served
 statically through a Cloudflare Tunnel. Banada keeps itself up to date from a signed feed and
@@ -28,6 +29,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - `detect/`: Steam detection (`steam.rs`, `vdf.rs`); finding Prism Launcher (`prism.rs`: the player's pick, registry, default folder, PATH; data folder; `InstanceDir`).
 - `minecraft.rs`: Minecraft packs: `MinecraftInfo` (manifest `minecraft` block), `read_pack_file` (mmc-pack.json), `never_shipped`, `check_manifest`, `is_server_address`, `instance_folder_name` = `Banada-<id>`.
 - `prism_setup.rs`: Prism's official Windows installer from the GitHub API, checked against the release's SHA-256 digest.
+- `winutil.rs`: Chris Titus's WinUtil: the newest release from its GitHub (one `winutil.ps1`, checked against the release's SHA-256 digest, saved in `<data>\winutil` and hashed again on every read) and the `Lists` embedded in it. `is_on` reads a preference's state without changing it.
 - `install.rs`: journaled install; downloads (`DOWNLOAD_WORKERS` files at once) and verifies into a temp folder first; `reuse_installed` copies unchanged files on update.
 - `receipt.rs`: install record, a journal (`InProgress` before the first change).
 - `uninstall.rs`: undo; removes folders left empty.
@@ -69,6 +71,11 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   - `servers.rs`: asks the packs' servers for their status every minute (`mccp_core::mcping`).
   - `playing.rs`: is a pack being played: a Java whose command line names `<instance>/natives` (looked for every 10 s, only while Discord shows it).
   - `prism.rs`: is Prism running, launch (`-l <folder> [-s <server>]`), run its installer.
+- `features/winutil/`:
+  - `mod.rs`, `view.rs`, `icons.rs`: the page and what is picked. Choosing changes nothing.
+  - `plan.rs`: every change becomes a `Plan`, shown for a last look; only its button starts it. A restore point is ticked by default for changes to Windows, and if it fails nothing else runs.
+  - `run.rs` + `runner.ps1`: does the steps, elevated (Windows asks). The elevated command carries the hashes of the runner and the request, and the request WinUtil's, so a swapped file is refused. The runner takes only functions and lists out of `winutil.ps1` (never its start-up code or window) and calls what WinUtil's own buttons call; a release that lost one of those functions is refused before anything runs. Progress is one JSON object per line; the last 10 runs, with WinUtil's log, stay in `<data>\winutil\runs`.
+  - Never run its changes on the owner's PC to test. `cargo test -p client the_runner -- --ignored` changes nothing; real changes run on GitHub's throwaway machines (`.github/workflows/winutil.yml`: push a branch named `winutil-real-test...`). `BANADA_WINUTIL_PART=tweaks|features|builtin|updates|review` picks what a debug build shows first.
 - `services/` (`pc.rs` gathers the `PcInfo`, `health.rs` its slower half from Windows: updates, event log, WMI, temperatures; each part on its own thread with one time limit. The processor's temperature needs an administrator driver, so it is left out):
   - `tasks.rs`: id, progress, cancel, exactly one `Ended`.
   - `notify.rs`, `settings.rs` (`settings.json`, lenient, atomic).
@@ -199,7 +206,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - **Install is all-or-nothing:** download and verify everything first; the apply phase rolls back to the originals.
 - **Downloads never overwrite:** claim the name first ("Name (1)"), and use a move that fails instead of replacing.
 - **Resume, then verify the whole file.** A file that fails twice is deleted.
-- **The server sends data, never instructions to run.**
+- **The server sends data, never instructions to run.** (WinUtil's script is the one downloaded thing that runs: only from its official GitHub release, hash-checked, after the player's own yes.)
 - **App updates and content updates are separate:** a different feed, owner and failure handling.
 - **Never run or use an unverified update:** check the signature over the exact bytes, then size and SHA-256.
 - **Never use unsigned content:** the client gets catalog and manifests only through `services::server()` / `server_for_lists()` (verifying; saved copies are verified again on every read); blobs are trusted only by the hash in a verified manifest.

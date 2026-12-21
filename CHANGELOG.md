@@ -7,6 +7,14 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- **WinUtil.** Chris Titus Tech's Windows Utility has its own page in Banada: install, update or uninstall
+  240 apps, apply and undo tweaks, change Windows preferences and DNS, add Windows features, run fixes,
+  remove built-in apps and choose how Windows Update behaves. Banada gets the newest release and its lists
+  straight from Chris's GitHub, checks the file, and lets WinUtil's own code do the work.
+  Nothing runs before you have seen the whole list and pressed the button. Changes to Windows make a
+  restore point first unless you untick it, and risky tweaks and ones that can't be undone are marked.
+
 ## [0.16.0] - 2026-12-21
 
 ### Added
