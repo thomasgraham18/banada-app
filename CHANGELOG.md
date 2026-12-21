@@ -12,6 +12,7 @@ MINOR for features or breaking changes and PATCH for fixes).
   with enough memory now gets a fitting amount.
 
 ### Added
+- Four new buddies: reindeer, lynx, sea otter and snow crab. Buddies you already have stay as they are.
 - **Banada Wrapped, "The First Winter":** until January 31 a wrapped parcel waits on Home. Up to four cards told
   by your buddy, then a postcard to copy or save as a picture. You choose what goes on it (friends' names are off
   unless you turn them on), and nothing leaves your PC.
