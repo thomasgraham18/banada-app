@@ -297,6 +297,26 @@ impl Lineup {
         Ok(answer.to_string())
     }
 
+    /// A number for the owner's gifts that `id`'s app hasn't got yet: it
+    /// changes when one is sent or taken back (for the doorbell). 0: none.
+    pub fn waiting_gifts(&self, id: &str) -> u64 {
+        let done = {
+            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            state.kept.get(id).map(|k| k.got.clone()).unwrap_or_default()
+        };
+        let gifts = read_gifts(&self.dir).remove(id).unwrap_or_default();
+        let waiting: Vec<&Gift> = gifts.iter().filter(|g| !done.contains(&g.id)).collect();
+        if waiting.is_empty() {
+            return 0;
+        }
+        // FNV-1a over the waiting ids: the same ids, the same number.
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        for b in waiting.iter().flat_map(|g| g.id.bytes().chain(std::iter::once(b'/'))) {
+            hash = (hash ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+        }
+        hash.max(1)
+    }
+
     /// What an account's buddy is so far.
     pub fn keep_of(&self, account: &str) -> Option<Keep> {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());

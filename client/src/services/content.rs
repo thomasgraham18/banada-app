@@ -33,6 +33,9 @@ use crate::features::ContentUpdate;
 
 /// How often the catalog is checked while the app is open.
 pub const CHECK_EVERY: Duration = Duration::from_secs(15 * 60);
+/// The same while the site's doorbell works (`services::doorbell`): it rings
+/// when there is something new, so this is only a back-up.
+pub const CHECK_EVERY_LISTENING: Duration = Duration::from_secs(3 * 60 * 60);
 /// The features load their own lists at startup; the first check comes a
 /// little later.
 const FIRST_CHECK_AFTER: Duration = Duration::from_secs(5);
@@ -95,6 +98,10 @@ pub struct ContentChecks {
     owner: Option<String>,
     /// Buddies the owner picked by hand; `None` until a list was seen.
     picks: Option<Picks>,
+    /// `CHECK_EVERY`, or `CHECK_EVERY_LISTENING`.
+    every: Duration,
+    /// The doorbell rang: check as soon as no check runs.
+    due: bool,
 }
 
 impl Default for ContentChecks {
@@ -123,6 +130,8 @@ impl ContentChecks {
             message: None,
             owner: None,
             picks: None,
+            every: CHECK_EVERY,
+            due: false,
         }
     }
 
@@ -196,14 +205,27 @@ impl ContentChecks {
         });
     }
 
+    /// The doorbell works (or stopped working): check less (or as usual).
+    pub fn listening(&mut self, yes: bool) {
+        self.every = if yes { CHECK_EVERY_LISTENING } else { CHECK_EVERY };
+    }
+
+    /// The doorbell rang for the pack list: check once nothing else runs.
+    /// Only when checks are on (`poll`'s `auto`).
+    pub fn check_soon(&mut self) {
+        self.due = true;
+    }
+
     /// Every frame: start a scheduled check, take in a result. Returns a
     /// newly fetched catalog (for the features), and how long until the
     /// next scheduled check (`None` when checks are turned off).
     pub fn poll(&mut self, auto: bool, repaint: impl Fn() + Send + 'static) -> (Option<Catalog>, Option<Duration>) {
-        let next = time_to_next(self.started.elapsed(), self.last_check.map(|t| t.elapsed()));
-        if auto && next.is_zero() {
+        let next = time_to_next(self.started.elapsed(), self.last_check.map(|t| t.elapsed()), self.every);
+        if auto && (next.is_zero() || (self.due && !self.checking)) {
+            self.due = false;
             self.check_now(repaint);
         }
+        self.due &= auto;
         let mut fresh = None;
         while let Ok(result) = self.rx.try_recv() {
             self.checking = false;
@@ -234,7 +256,7 @@ impl ContentChecks {
                 }
             }
         }
-        let wait = auto.then(|| if next.is_zero() { CHECK_EVERY } else { next });
+        let wait = auto.then(|| if next.is_zero() { self.every } else { next });
         (fresh, wait)
     }
 
@@ -250,10 +272,10 @@ impl ContentChecks {
 
 /// How long until the next scheduled check, given how long the app has run
 /// and how long ago the last check was (if any).
-fn time_to_next(running_for: Duration, since_last: Option<Duration>) -> Duration {
+fn time_to_next(running_for: Duration, since_last: Option<Duration>, every: Duration) -> Duration {
     match since_last {
         None => FIRST_CHECK_AFTER.saturating_sub(running_for),
-        Some(since) => CHECK_EVERY.saturating_sub(since),
+        Some(since) => every.saturating_sub(since),
     }
 }
 
@@ -334,10 +356,10 @@ mod tests {
 
     #[test]
     fn checks_are_scheduled_after_start_then_every_15_minutes() {
-        assert_eq!(time_to_next(Duration::ZERO, None), FIRST_CHECK_AFTER);
-        assert!(time_to_next(Duration::from_secs(60), None).is_zero());
-        assert_eq!(time_to_next(Duration::from_secs(600), Some(Duration::from_secs(60))), CHECK_EVERY - Duration::from_secs(60));
-        assert!(time_to_next(Duration::ZERO, Some(CHECK_EVERY)).is_zero());
+        assert_eq!(time_to_next(Duration::ZERO, None, CHECK_EVERY), FIRST_CHECK_AFTER);
+        assert!(time_to_next(Duration::from_secs(60), None, CHECK_EVERY).is_zero());
+        assert_eq!(time_to_next(Duration::from_secs(600), Some(Duration::from_secs(60)), CHECK_EVERY), CHECK_EVERY - Duration::from_secs(60));
+        assert!(time_to_next(Duration::ZERO, Some(CHECK_EVERY), CHECK_EVERY).is_zero());
     }
 
     /// Run one check to its end with a fake server.

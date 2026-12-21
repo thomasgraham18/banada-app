@@ -12,7 +12,7 @@ mod settings_page;
 mod sign_in;
 mod snow_run;
 
-use banada_core::buddy::{CardPost, Doing};
+use banada_core::{buddy::{CardPost, Doing}, doorbell::Ring};
 use banada_ui::{self as kit, space, NAV_FOLDED_WIDTH, NAV_WIDTH, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
 use std::sync::Arc;
@@ -29,6 +29,7 @@ use crate::{
         content::{self, ContentChecks},
         discord::{self, Discord},
         media::Media,
+        doorbell::Doorbell,
         friends::{Friends, Mine},
         tasks::{Ended, Tasks},
         updates::Updates,
@@ -106,6 +107,8 @@ pub struct App {
     games: games::Games,
     /// Everyone else's buddies.
     friends: Friends,
+    /// The site's doorbell: it rings when there is something new.
+    doorbell: Doorbell,
     /// What the tray icon shows now: who, holding a parcel or not, and its words.
     tray_shows: Option<(kit::buddy::Dressed, bool, String)>,
     /// The player tried to close the window while work was running.
@@ -176,6 +179,7 @@ impl App {
             snow_run: Default::default(),
             games,
             friends: Default::default(),
+            doorbell: Default::default(),
             tray_shows: None,
             close_blocked: false,
             close_when_idle: false,
@@ -277,9 +281,31 @@ impl App {
         self.settings.update(|s| s.last_page = id);
     }
 
+    /// The site's doorbell (`services::doorbell`): listen from the start, also
+    /// from the tray, and fetch what rang right away. The timers stay as a
+    /// back-up; the pack list's is slower while the doorbell works.
+    fn listen(&mut self, ctx: &egui::Context) {
+        let wake = ctx.clone();
+        self.doorbell.start(move || wake.request_repaint());
+        self.content.listening(self.doorbell.works());
+        for ring in self.doorbell.rings() {
+            let repaint = {
+                let ctx = ctx.clone();
+                move || ctx.request_repaint()
+            };
+            match ring {
+                Ring::Catalog => self.content.check_soon(),
+                Ring::App if !self.settings.get().skip_update_checks => self.updates.check_soon(repaint),
+                Ring::App => {}
+                Ring::Gifts => self.friends.ask_now(),
+            }
+        }
+    }
+
     /// Every frame: let features pick up background results, and turn ended
     /// tasks into notifications.
     fn poll(&mut self, ctx: &egui::Context) {
+        self.listen(ctx);
         let App {
             features,
             tasks,
@@ -357,7 +383,12 @@ impl App {
                 let given = self.games.igloo.update(|i| gift::apply(i, gift));
                 // Taking away is done quietly.
                 if let Some(words) = given.filter(|w| !w.is_empty()) {
-                    self.notes.push(Level::Success, format!("A gift from {owner}"), format!("{words}, for your igloo."));
+                    let title = format!("A gift from {owner}");
+                    let body = format!("{words}, for your igloo.");
+                    if self.hidden {
+                        background::pop_up(self.settings.get(), &title, &body, &self.show, ctx);
+                    }
+                    self.notes.push(Level::Success, title, body);
                 }
             }
             self.friends.got(gifts.into_iter().map(|g| g.id));
@@ -396,6 +427,10 @@ impl App {
         };
         if let Some(wait) = self.updates.poll(&self.settings, &mut self.notes, repaint) {
             ctx.request_repaint_after(wait);
+        }
+        if let (Some(version), true) = (self.updates.just_found(), self.hidden) {
+            let body = "Click to open Banada and see what's new.";
+            background::pop_up(self.settings.get(), &format!("Banada {version} is available"), body, &self.show, ctx);
         }
         if self.updates.after_tasks(&self.tasks, &mut self.notes) {
             // The installer is running and will start the new version.

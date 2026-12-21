@@ -562,6 +562,72 @@ fn the_buddy_lineup_is_for_approved_apps() {
 }
 
 #[test]
+fn the_doorbell_rings_for_a_gift_and_a_publish() {
+    use banada_admin::{access::Access, buddies, usage};
+    use banada_core::{
+        buddy::Gift,
+        doorbell::{Answer, Ring},
+        identity::ClientId,
+    };
+    let dir = Dir::new("doorbell");
+    publish_site(&dir, "http://localhost");
+    let folder = usage::dir_for_site(&dir.site());
+    let sam = "a".repeat(32);
+    let mut access = Access { on: false, ..Access::default() };
+    access.set_approved(&sam, true).unwrap();
+    access.save(&folder).unwrap();
+    let mut opts = ServerOptions::with_inbox(dir.site());
+    opts.addr = "127.0.0.1:0".parse().unwrap();
+    let server = start_server(opts, quiet()).unwrap();
+    let base = format!("http://{}", server.local_addr());
+    let ask = |id: &str, had: Option<&str>| {
+        let id = ClientId { install_id: id.into(), usage: true, version: "0.21.0".into() };
+        let (status, bytes) = Server::new(&base).unwrap().identified(&id).unwrap().wait_for_ring(had).unwrap();
+        (status, serde_json::from_slice::<Answer>(&bytes).unwrap_or_default())
+    };
+    // Only for friends; the first question is answered at once.
+    assert_eq!(ask(&"b".repeat(32), None).0, 403);
+    let (status, first) = ask(&sam, None);
+    assert_eq!((status, first.ring.is_empty()), (200, true));
+    // A gift while it waits: it rings within a second or so, for Sam only.
+    let started = Instant::now();
+    let had = first.stamp.clone();
+    let folder2 = folder.clone();
+    let sam2 = sam.clone();
+    let sender = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(700));
+        buddies::send_gift(&folder2, &sam2, Gift { shells: 5, ..Gift::default() }, 1).unwrap();
+    });
+    let (_, rang) = ask(&sam, Some(&had));
+    sender.join().unwrap();
+    assert_eq!(rang.ring, [Ring::Gifts]);
+    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+    // A publish rings too.
+    let had = rang.stamp.clone();
+    let site = dir.site();
+    let toucher = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(700));
+        let catalog = site.join("catalog.json");
+        let mut bytes = fs::read(&catalog).unwrap();
+        bytes.push(b'\n');
+        fs::write(&catalog, bytes).unwrap();
+    });
+    let (_, rang) = ask(&sam, Some(&had));
+    toucher.join().unwrap();
+    assert!(rang.ring.contains(&Ring::Catalog), "{rang:?}");
+    // Stopping doesn't wait for a held doorbell.
+    let had = rang.stamp.clone();
+    let base2 = base.clone();
+    let id = ClientId { install_id: sam.clone(), usage: true, version: "0.21.0".into() };
+    let held = std::thread::spawn(move || Server::new(&base2).unwrap().identified(&id).unwrap().wait_for_ring(Some(&had)));
+    std::thread::sleep(Duration::from_millis(500));
+    let stopping = Instant::now();
+    server.stop();
+    assert!(stopping.elapsed() < Duration::from_secs(5));
+    let _ = held.join();
+}
+
+#[test]
 fn ranges_resume_downloads() {
     let dir = Dir::new("range");
     publish_site(&dir, "http://localhost");

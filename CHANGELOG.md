@@ -12,6 +12,10 @@ MINOR for features or breaking changes and PATCH for fixes).
   (`claimed` in `buddies.json`; older buddies keep theirs) and tells every Banada which are taken (`taken` in the
   `/buddies` answer). Later hatches roll, still tilted by the questions, only among the free animals, also for
   "Skip, surprise me". Once all are taken a new buddy is a repeat, and Banada Admin's Buddies page says so.
+- **Banada listens instead of checking.** Gifts from Banada Admin, new pack versions, a new Banada and your message
+  to friends now arrive within a second or two, while Banada is open and while it waits in the tray (a gift or a
+  new Banada then shows a Windows pop-up). If Banada was closed, it all arrives the next time it opens. The site
+  only says *that* something changed; Banada then fetches it the usual, signed way. Needs the new site server.
 
 ## [0.20.2] - 2026-12-21
 
