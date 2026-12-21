@@ -7,6 +7,9 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Removed
+- The jagged bit of ice around a young buddy. It looked like a crown.
+
 ## [0.19.0] - 2026-12-21
 
 ### Added
