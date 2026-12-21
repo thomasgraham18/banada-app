@@ -1,11 +1,13 @@
 //! The Inbox page: friends who may need help, in one list: who
 //! pressed Request help (`help`), their reports and the installs that failed
 //! (`desk`), each with what their PC looks like, and the files they sent
-//! (`files_card`). The list is read again every
-//! few seconds on a background thread, so the dot in the navigation is right
-//! on every page.
+//! (`files_card`). At the bottom, "Past help": the sessions that are over,
+//! each with a note the owner can write, which the friend sees. The list is
+//! read again every few seconds on a background thread, so the dot in the
+//! navigation is right on every page.
 
 use std::{
+    collections::BTreeMap,
     sync::mpsc::{self, Receiver, TryRecvError},
     thread,
     time::{Duration, Instant},
@@ -13,9 +15,12 @@ use std::{
 
 use banada_admin::{
     desk::{self, Item, State, What},
-    usage,
+    help_history, usage,
 };
-use banada_core::pc::{Level, PcInfo};
+use banada_core::{
+    pc::{Level, PcInfo},
+    remote_help::{clean_note, HelpSession, NOTE_CHARS},
+};
 use banada_ui as kit;
 use eframe::egui::{self, Margin, RichText};
 
@@ -29,14 +34,38 @@ use crate::{
 const EVERY: Duration = Duration::from_secs(15);
 /// How many finished items the page lists.
 const FINISHED_SHOWN: usize = 30;
+/// How many past help sessions.
+const PAST_SHOWN: usize = 50;
+
+/// One past help session, and whose it was.
+struct Past {
+    id: String,
+    who: String,
+    session: HelpSession,
+}
+
+fn past(dir: &std::path::Path) -> Vec<Past> {
+    let labels = usage::load_labels(dir);
+    let named = |(id, session): (String, HelpSession)| {
+        let who = labels.get(&id).cloned().unwrap_or_else(|| usage::unnamed(&id));
+        Past { id, who, session }
+    };
+    help_history::all(dir).into_iter().map(named).collect()
+}
+
+/// What one background read of the folder brings.
+type Read = (Vec<Item>, files_card::Found, Vec<Past>);
 
 #[derive(Default)]
 pub struct InboxUi {
     items: Vec<Item>,
     pub files: FilesUi,
+    past: Vec<Past>,
+    /// Notes being written, by install id and session.
+    drafts: BTreeMap<(String, String), String>,
     /// Read at least once.
     looked: bool,
-    loading: Option<Receiver<(Vec<Item>, files_card::Found)>>,
+    loading: Option<Receiver<Read>>,
     last: Option<Instant>,
 }
 
@@ -65,7 +94,8 @@ pub fn tick(app: &mut App) {
     let inbox = &mut app.inbox;
     if let Some(rx) = &inbox.loading {
         match rx.try_recv() {
-            Ok((items, files)) => {
+            Ok((items, files, past)) => {
+                inbox.past = past;
                 inbox.items = items;
                 inbox.files.take(files);
                 inbox.looked = true;
@@ -84,7 +114,7 @@ pub fn tick(app: &mut App) {
     let (tx, rx) = mpsc::channel();
     let ctx = app.egui.clone();
     thread::spawn(move || {
-        let _ = tx.send((desk::items(&dir, usage::now_secs()), files_card::look(&dir)));
+        let _ = tx.send((desk::items(&dir, usage::now_secs()), files_card::look(&dir), past(&dir)));
         ctx.request_repaint();
     });
     inbox.loading = Some(rx);
@@ -97,6 +127,8 @@ enum Act {
     Copy(String),
     /// Open this friend on the Usage page.
     Friend(String),
+    /// Keep the note on a past session: install id, session, note.
+    Note(String, String, String),
 }
 
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
@@ -108,6 +140,8 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let mut files_act = None;
     let mut helping = None;
     let now = usage::now_secs();
+    // Taken out while the page borrows the rest of the app.
+    let mut drafts = std::mem::take(&mut app.inbox.drafts);
     let name = |pack: &str| app.plan_for(pack).map_or_else(|| pack.to_owned(), |p| p.manifest.name.clone());
     let (open, finished): (Vec<&Item>, Vec<&Item>) = app.inbox.items.iter().partition(|i| i.state == State::Open);
     egui::CentralPanel::default()
@@ -146,9 +180,11 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                             }
                         });
                 }
+                draw_past(ui, &app.inbox.past, &mut drafts, &mut act);
             });
         });
 
+    app.inbox.drafts = drafts;
     if let Some(todo) = helping {
         help::perform(app, ui.ctx(), todo);
     }
@@ -178,8 +214,69 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             app.go(Screen::Usage);
             app.usage_focus = Some(id);
         }
+        Some(Act::Note(id, session, note)) => {
+            let Some(ws) = &app.ws else { return };
+            match help_history::set_note(&usage::dir_for_site(&ws.site()), &id, &session, &note) {
+                Ok(()) => {
+                    // Show it now; the next read confirms it.
+                    if let Some(p) = app.inbox.past.iter_mut().find(|p| p.id == id && p.session.id == session) {
+                        p.session.note = clean_note(&note);
+                    }
+                    app.inbox.drafts.remove(&(id, session));
+                    app.inbox.loading = None;
+                    app.inbox.look_again();
+                    app.status = Some(("Note saved. They see it on their Activity page.".to_owned(), false));
+                }
+                Err(e) => app.status = Some((format!("Couldn't save that: {e}"), true)),
+            }
+        }
         None => {}
     }
+}
+
+/// The help sessions that are over, newest first, each with its note.
+fn draw_past(ui: &mut egui::Ui, past: &[Past], drafts: &mut BTreeMap<(String, String), String>, act: &mut Option<Act>) {
+    if past.is_empty() {
+        return;
+    }
+    ui.add_space(8.0);
+    egui::CollapsingHeader::new(RichText::new(format!("Past help ({})", past.len())).color(DESC))
+        .id_salt("inbox-past-help")
+        .show(ui, |ui| {
+            for p in past.iter().take(PAST_SHOWN) {
+                let key = (p.id.clone(), p.session.id.clone());
+                let mut note = drafts.get(&key).unwrap_or(&p.session.note).clone();
+                kit::card(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(&p.who).font(bold(14.0)).color(TEXT));
+                        let when = mccp_core::time::local_words(p.session.asked);
+                        ui.label(RichText::new(format!("{when} · {}", p.session.length_words())).color(DESC));
+                    });
+                    let changed = clean_note(&note) != p.session.note;
+                    let (field, save) = kit::split_row(
+                        ui,
+                        |ui| {
+                            let width = ui.available_width();
+                            let edit = egui::TextEdit::singleline(&mut note)
+                                .id_salt(&key)
+                                .char_limit(NOTE_CHARS)
+                                .desired_width(width)
+                                .hint_text(RichText::new("A note about it (they see it too)").color(MUTED));
+                            ui.add(edit)
+                        },
+                        |ui| kit::small_button(ui, "Save note", changed),
+                    );
+                    let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if field.changed() {
+                        drafts.insert(key.clone(), note.clone());
+                    }
+                    if save || (entered && changed) {
+                        *act = Some(Act::Note(key.0.clone(), key.1.clone(), note.clone()));
+                    }
+                });
+                ui.add_space(8.0);
+            }
+        });
 }
 
 fn draw_item(ui: &mut egui::Ui, item: &Item, name: &dyn Fn(&str) -> String, now: u64, act: &mut Option<Act>) {
