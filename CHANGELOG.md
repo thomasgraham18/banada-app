@@ -7,6 +7,8 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-21
+
 ### Added
 - **Discord profile:** while Discord is open, a player's profile shows that they're in Banada, or which
   Minecraft pack they're playing and for how long, with their buddy in the corner. Settings has a switch to turn it off.
