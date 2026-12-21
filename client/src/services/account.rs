@@ -141,7 +141,7 @@ impl Account {
     /// one without the other is no sign-in.
     pub fn open(settings: &mut SettingsStore) -> Account {
         if let Some(path) = file() {
-            let token = std::fs::read(&path).ok().and_then(|b| unlock(&b)).and_then(|b| String::from_utf8(b).ok());
+            let token = patiently(|| std::fs::read(&path)).ok().and_then(|b| unlock(&b)).and_then(|b| String::from_utf8(b).ok());
             match (token.filter(|t| account::is_code(t)), settings.get().account.is_some()) {
                 (Some(token), true) => set_token(Some(token)),
                 (None, true) => {
@@ -414,8 +414,21 @@ fn open_browser(url: &str) -> bool {
 fn save(path: &Path, token: &str) -> io::Result<()> {
     let locked = lock(token.as_bytes()).ok_or_else(io::Error::last_os_error)?;
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, locked)?;
-    std::fs::rename(tmp, path)
+    patiently(|| std::fs::write(&tmp, &locked))?;
+    patiently(|| std::fs::rename(&tmp, path))
+}
+
+/// A virus scanner may hold a file for a moment, above all a new one. That
+/// must not cost anybody their sign-in, so try for up to a second.
+fn patiently<T>(mut f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    for _ in 0..20 {
+        match f() {
+            // Access denied, or in use by another program.
+            Err(e) if matches!(e.raw_os_error(), Some(5 | 32 | 33)) => thread::sleep(Duration::from_millis(50)),
+            other => return other,
+        }
+    }
+    f()
 }
 
 /// Encrypt for this Windows user (DPAPI).
@@ -539,11 +552,25 @@ mod tests {
     fn the_token_is_locked_on_disk() {
         let path = std::env::temp_dir().join(format!("banada-signin-{}.dat", std::process::id()));
         save(&path, "a-secret-token").unwrap();
-        let bytes = std::fs::read(&path).unwrap();
+        let bytes = patiently(|| std::fs::read(&path)).unwrap();
         assert!(!bytes.windows(8).any(|w| w == b"a-secret"));
         assert_eq!(unlock(&bytes).as_deref(), Some(&b"a-secret-token"[..]));
         assert_eq!(unlock(b"something else"), None);
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn a_file_in_use_for_a_moment_is_waited_for() {
+        let mut tries = 0;
+        let read = patiently(|| {
+            tries += 1;
+            if tries < 3 { Err(io::Error::from_raw_os_error(32)) } else { Ok(tries) }
+        });
+        assert_eq!(read.unwrap(), 3);
+        // A missing file is no reason to wait.
+        let start = Instant::now();
+        assert!(patiently(|| std::fs::read("no such file here")).is_err());
+        assert!(start.elapsed() < Duration::from_millis(500));
     }
 
     /// The only test that touches the one session of this process.
