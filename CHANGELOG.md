@@ -7,6 +7,8 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+## [0.20.3] - 2026-12-21
+
 ### Added
 - One animal per person. When a friend signed in with Discord hatches, the site records that animal as theirs
   (`claimed` in `buddies.json`; older buddies keep theirs) and tells every Banada which are taken (`taken` in the

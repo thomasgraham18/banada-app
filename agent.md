@@ -297,6 +297,6 @@ A commit needs passing tests and clippy, and its message goes in a file (`git co
 - **Admin tunnel light:** it loads `catalog.json`, so a site still on the old `games.json` reads "down" even when the tunnel works.
 
 ## 9. Status
-Released: Banada **0.20.2** (2026-12-21) on the owner's site; Banada Panel **0.3.0** (2026-12-21) on
+Released: Banada **0.20.3** (2026-12-21) on the owner's site; Banada Panel **0.3.0** (2026-12-21) on
 GitHub. All roadmap phases (0-6, including Minecraft) are done and released; `progress.md` lists
 what is still open and `CHANGELOG.md` `[Unreleased]` what the next release carries.
