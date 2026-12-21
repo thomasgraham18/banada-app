@@ -546,14 +546,22 @@ def tour(folder, pages):
             # Something to look at on the buddy's and games' pages.
             for command in ["buddy fox grown toque", "friends 5", "shells 1285", "treats 4"]:
                 do(command)
+        if not pages or "sharing" in pages:
+            # The one-time sharing choices, then out of the way again.
+            do("sharing")
+            look("sharing")
+            mcp.call("resize", width=usual[0], height=usual[1])
+            settle()
+            mcp.call("click", pos=find("Save my choices", 1).center())
+            settle()
         everything = do("pages")
     else:
         everything = ADMIN_PAGES
-    unknown = set(pages or []) - set(everything) - {"first-meeting"}
+    unknown = set(pages or []) - set(everything) - {"first-meeting", "sharing"}
     if unknown:
         fail(f"no such page: {', '.join(sorted(unknown))}. There are: {', '.join(everything)}")
     for page in pages or everything:
-        if page == "first-meeting":
+        if page in ("first-meeting", "sharing"):
             continue
         mcp.call("resize", width=usual[0], height=usual[1])
         settle(0.3)

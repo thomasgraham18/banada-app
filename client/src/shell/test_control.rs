@@ -20,7 +20,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::{buddy, App, Page};
-use crate::games::gift;
+use crate::{games::gift, services::optins};
 
 /// The most days, friends or things one command may ask for.
 const MOST_DAYS: u32 = 3_650;
@@ -150,6 +150,8 @@ impl App {
                     return Err("A hatchling is too small for hats.".into());
                 }
                 self.buddy.test_make(&mut self.settings, species, stage, hat);
+                // The sharing choices would cover every page (`sharing` asks again).
+                self.settings.update(|s| optins::mark_seen(s, &optins::ALL.iter().collect::<Vec<_>>()));
                 self.test_state()
             }
             "shells" | "treats" => {
@@ -179,8 +181,13 @@ impl App {
                 buddy::BuddyUi::test_skip_days(&mut self.settings, &mut self.notes, n);
                 self.test_state()
             }
+            "sharing" => {
+                self.need_buddy()?;
+                self.settings.update(|s| s.optins_seen.clear());
+                self.test_state()
+            }
             "state" => self.test_state(),
-            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, state.".into()),
+            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, sharing, state.".into()),
         }
     }
 
@@ -204,6 +211,7 @@ impl App {
         Ok(json!({
             "page": self.page_id(self.page),
             "first_meeting": self.covered(),
+            "sharing_choices": !optins::unseen(settings).is_empty(),
             "buddy": buddy,
             "shells": igloo.shells,
             "treats": { "sardine": igloo.sardines, "salmon": igloo.salmon, "jelly": igloo.jellies },

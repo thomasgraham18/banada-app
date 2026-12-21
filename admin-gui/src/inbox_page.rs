@@ -247,11 +247,14 @@ fn draw_past(ui: &mut egui::Ui, past: &[Past], drafts: &mut BTreeMap<(String, St
                 let key = (p.id.clone(), p.session.id.clone());
                 let mut note = drafts.get(&key).unwrap_or(&p.session.note).clone();
                 kit::card(ui, |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(&p.who).font(bold(14.0)).color(TEXT));
-                        let when = mccp_core::time::local_words(p.session.asked);
-                        ui.label(RichText::new(format!("{when} · {}", p.session.length_words())).color(DESC));
-                    });
+                    let who = ui
+                        .horizontal_wrapped(|ui| {
+                            let who = ui.label(RichText::new(&p.who).font(bold(14.0)).color(TEXT));
+                            let when = mccp_core::time::local_words(p.session.asked);
+                            ui.label(RichText::new(format!("{when} · {}", p.session.length_words())).color(DESC));
+                            who.id
+                        })
+                        .inner;
                     let changed = clean_note(&note) != p.session.note;
                     let (field, save) = kit::split_row(
                         ui,
@@ -262,7 +265,8 @@ fn draw_past(ui: &mut egui::Ui, past: &[Past], drafts: &mut BTreeMap<(String, St
                                 .char_limit(NOTE_CHARS)
                                 .desired_width(width)
                                 .hint_text(RichText::new("A note about it (they see it too)").color(MUTED));
-                            ui.add(edit)
+                            // Named for whose session it is.
+                            ui.add(edit).labelled_by(who)
                         },
                         |ui| kit::small_button(ui, "Save note", changed),
                     );

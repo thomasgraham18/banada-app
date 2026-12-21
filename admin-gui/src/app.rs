@@ -691,7 +691,7 @@ fn status_bar(ui: &mut egui::Ui, app: &mut App) {
     let error = app.server_error.clone();
     let requests = if serving {
         app.server_stats.lock().ok().and_then(|s| {
-            s.last.as_ref().map(|last| format!("{} requests · last {}", s.count, last_request(last)))
+            s.last.as_ref().map(|last| format!("{} · last {}", banada_ui::plural(s.count as usize, "request"), last_request(last)))
         })
     } else {
         None

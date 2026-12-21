@@ -296,7 +296,7 @@ and look at the pictures. The report only finds some faults; the owner still doe
 python3 scripts/ui_test.py start client --fresh      # or: start admin
 python3 scripts/ui_test.py tour --pages mods,pantry  # no --pages: every page; pictures and report.txt in target/ui-test/tour/<app>/
 python3 scripts/ui_test.py tree                      # then click / type / key / scroll / resize / shot
-python3 scripts/ui_test.py do "buddy fox grown toque"  # client: page, pages, buddy, shells, treats, friends, skip-days, state
+python3 scripts/ui_test.py do "buddy fox grown toque"  # client: page, pages, buddy, shells, treats, friends, skip-days, sharing, state
 python3 scripts/ui_test.py stop                      # ends only what `start` started
 ```
 It needs `xvfb` when there is no display, and installs `egui_mcp` 0.3.0 with cargo if it isn't

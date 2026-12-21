@@ -32,6 +32,12 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ### Fixed
 - Banada Admin: in a low window, the version at the bottom of the side bar no longer sits on top of "Health".
+- Banada Admin: in a small window, the Mods page fits: its buttons and links no longer run off the right edge or
+  over each other.
+- Banada: in a small window, a pack's name on Mods no longer runs into its Install button, and on Minecraft the
+  Prism Launcher buttons go under the words instead of squeezing them into a thin column.
+- Banada: a big buddy's aura is no longer cut off at the top in Brick by Brick.
+- Banada Admin: the status bar says "1 request", and the glow of the "ON AIR" sign on Health is no longer cut off.
 
 ## [0.21.0] - 2026-12-21
 

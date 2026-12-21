@@ -420,7 +420,11 @@ impl Bricks {
         let dressed = desk.dressed();
         let stage = dressed.stage as u32;
         let time = ui.input(|i| i.time);
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 96.0), Sense::hover());
+        let size = 92.0 * (0.4 + 0.6 * dressed.relative_size().min(1.0));
+        // A big buddy's aura needs room above the row.
+        let headroom = (1.45 * size - 90.0).max(0.0);
+        let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), 96.0 + headroom), Sense::hover());
+        let rect = Rect::from_min_max(pos2(area.left(), area.bottom() - 96.0), area.max);
         let wide = rect.width() >= 500.0;
 
         let button = Rect::from_min_size(pos2(rect.left() + 108.0, rect.center().y - 32.0), vec2(if wide { 188.0 } else { 160.0 }, 64.0));
@@ -447,7 +451,6 @@ impl Bricks {
 
         let since = time - self.last_tap;
         let hopping = desk.moves && self.taps > 0 && since < HOP;
-        let size = 92.0 * (0.4 + 0.6 * dressed.relative_size().min(1.0));
         let mut pose = Pose::default();
         let mut foot = pos2(rect.left() + 48.0, rect.bottom() - 8.0);
         if hopping {
@@ -457,7 +460,7 @@ impl Bricks {
         }
         let aura = buddy::aura_time(ui, &dressed, desk.moves);
         // Its aura stays off the village above.
-        let own = ui.painter().with_clip_rect(rect.expand2(vec2(32.0, 6.0)).intersect(ui.clip_rect()));
+        let own = ui.painter().with_clip_rect(area.expand2(vec2(32.0, 6.0)).intersect(ui.clip_rect()));
         art::paint_stage(&own, &dressed, buddy::standing(&dressed, foot, size), size / dressed.relative_size(), pose, aura);
 
         let painter = ui.painter();

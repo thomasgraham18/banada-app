@@ -463,8 +463,12 @@ impl Columns {
 
     fn fit(width: f32) -> Self {
         let status = space::M;
-        let pack = status + Self::STATUS;
-        let mut room = width - pack - Self::PACK_MIN - Self::ACTION;
+        // Too narrow for the pack name: the status and action columns give up
+        // their spare room, so the name never runs into the button.
+        let narrow = width < status + Self::STATUS + Self::PACK_MIN + Self::ACTION;
+        let (status_width, action_width) = if narrow { (128.0, 104.0) } else { (Self::STATUS, Self::ACTION) };
+        let pack = status + status_width;
+        let mut room = width - pack - Self::PACK_MIN - action_width;
         let mut take = |w: f32| {
             let fits = room >= w;
             if fits {
@@ -473,7 +477,7 @@ impl Columns {
             fits
         };
         let (show_version, show_size, show_files) = (take(Self::VERSION), take(Self::SIZE), take(Self::FILES));
-        let pack_width = Self::PACK_MIN + room.max(0.0);
+        let pack_width = (Self::PACK_MIN + room).max(0.0);
         let mut x = pack + pack_width;
         let mut next = |show: bool, w: f32| {
             show.then(|| {
@@ -540,7 +544,8 @@ pub(super) fn draw_selected(ui: &mut egui::Ui, v: &MainView, row: &Row) -> Optio
                     ui.spacing_mut().item_spacing.x = space::S;
                     ui.label(RichText::new(&view.entry.name).font(text_strong(17.0)).color(TEXT));
                     if let Some(latest) = &view.latest {
-                        ui.label(RichText::new(format!("v{latest}")).font(regular(13.0)).color(MUTED));
+                        // Moves to the next line as a whole, not across the name.
+                        ui.add(egui::Label::new(RichText::new(format!("v{latest}")).font(regular(13.0)).color(MUTED)).extend());
                     }
                 });
 
