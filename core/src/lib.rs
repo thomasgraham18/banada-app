@@ -20,5 +20,6 @@ pub mod signed;
 pub mod uninstall;
 pub mod update;
 pub mod verify;
+pub mod winutil;
 
 pub use error::{Error, Result};
