@@ -1,4 +1,8 @@
 <p align="center">
+  <img src="assets/brand/sleepy-bear/sleepy-bear-full-tile-512.png" alt="Banada's sleeping bear" width="160">
+</p>
+
+<p align="center">
   <img src="assets/readme/banner.svg" alt="Banada: game mods for your friends, in one click" width="100%">
 </p>
 

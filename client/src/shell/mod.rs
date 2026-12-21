@@ -511,7 +511,7 @@ impl App {
         let Some(tray) = &self.tray else { return };
         if !buddy::has_buddy(self.settings.get()) {
             if self.tray_shows.take().is_some() {
-                let logo = kit::window_icon();
+                let logo = kit::tray_icon();
                 tray.set_picture(logo.rgba, logo.width);
                 tray.set_words("Banada");
             }

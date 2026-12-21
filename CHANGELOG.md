@@ -17,6 +17,8 @@ MINOR for features or breaking changes and PATCH for fixes).
   once the download is checked.
 
 ### Changed
+- **New logos:** a sleeping bear is Banada's icon and its installer; a neon B marks the tray, the title bar,
+  Banada Admin and Banada Panel.
 - **A shorter sidebar:** Mods, Minecraft and Mini-games are under Play, Downloads and Send files under Files,
   WinUtil and Check my PC under Tools. Sections open and close with a click and stay the way you left them.
   The folded sidebar still shows every icon.

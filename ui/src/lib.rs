@@ -138,6 +138,16 @@ fn apply_look(ctx: &egui::Context) {
     });
 }
 
+/// The small mark (Neon Script B) for the notification area, on its navy tile
+/// so it shows on a light taskbar too.
+pub fn tray_icon() -> egui::IconData {
+    egui::IconData {
+        rgba: include_bytes!("../../assets/icon/banada-tray-64.rgba").to_vec(),
+        width: 64,
+        height: 64,
+    }
+}
+
 /// The Banada icon (256 x 256 RGBA) for the window and taskbar.
 pub fn window_icon() -> egui::IconData {
     egui::IconData {
