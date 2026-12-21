@@ -172,6 +172,14 @@ impl Book {
         for list in self.waiting.values_mut() {
             list.iter_mut().filter(|w| w.from == old).for_each(|w| new.clone_into(&mut w.from));
         }
+        // Two of one person's own buddies are one friend now: never yourself.
+        for set in [&mut self.sent, &mut self.wandered] {
+            set.retain(|(f, t)| f != t);
+        }
+        for (host, list) in &mut self.waiting {
+            list.retain(|w| w.from != *host);
+        }
+        self.waiting.retain(|_, list| !list.is_empty());
         if let Some(n) = self.received.remove(old) {
             let count = self.received.entry(new.to_owned()).or_default();
             *count = count.saturating_add(n);

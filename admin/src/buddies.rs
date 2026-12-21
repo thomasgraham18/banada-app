@@ -90,6 +90,10 @@ struct Kept {
     /// visits).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     visitors: Option<bool>,
+    /// PCs with "Let buddies visit" off: any one of them keeps the account's
+    /// visits off (`visitors`), whichever PC checked in last.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    off_pcs: BTreeSet<String>,
 }
 
 impl Kept {
@@ -151,7 +155,8 @@ impl State {
     /// at most one a day per host and per buddy, only between friends whose
     /// apps let buddies visit, only one seen lately and not hiding.
     fn wander(&mut self, host: &str, people: &People, now: u64, dice: fn() -> u64) {
-        if self.visits.hosted_a_wander(host) || self.visits.waiting(host).len() >= visits::WAITING_PER_HOST {
+        // Never to someone hiding: a wander would tell the sender they are here.
+        if self.hides(host, now) || self.visits.hosted_a_wander(host) || self.visits.waiting(host).len() >= visits::WAITING_PER_HOST {
             return;
         }
         let candidates: Vec<String> = shown(self, people)
@@ -233,6 +238,17 @@ fn fingerprint<'a>(ids: impl Iterator<Item = &'a str>) -> u64 {
         hash = (hash ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
     }
     hash.max(1)
+}
+
+/// `pc` said whether buddies may visit (`None`: its app can't say). True if
+/// that changed what is kept.
+fn note_visitors(kept: &mut Kept, pc: &str, visitors: Option<bool>) -> bool {
+    let Some(on) = visitors else { return false };
+    let changed = if on { kept.off_pcs.remove(pc) } else { kept.off_pcs.insert(pc.to_owned()) };
+    let all = Some(kept.off_pcs.is_empty());
+    let changed = changed || kept.visitors != all;
+    kept.visitors = all;
+    changed
 }
 
 fn note_got(kept: &mut Kept, got: &[String]) -> bool {
@@ -317,10 +333,7 @@ impl Lineup {
                 kept.keep = keep.clone();
                 kept.purse = purse;
                 let mut changed = note_got(kept, &got) || changed;
-                if visitors.is_some() && kept.visitors != visitors {
-                    kept.visitors = visitors;
-                    changed = true;
-                }
+                changed |= note_visitors(kept, pc, visitors);
                 if is_account && kept.claimed.is_none() {
                     // Claimed by the first card; an older buddy keeps its species.
                     kept.claimed = kept.card.as_ref().map(|c| c.buddy.species.word().to_owned());
@@ -337,8 +350,10 @@ impl Lineup {
                 let mut kept = Kept {
                     claimed: is_account.then(|| card.buddy.species.word().to_owned()),
                     card: Some(card), hatched: now, told: false, told_growth, told_feats, keep: keep.clone(), purse, got: Vec::new(), last: now,
-                    visitors,
+                    visitors: None,
+                    off_pcs: BTreeSet::new(),
                 };
+                note_visitors(&mut kept, pc, visitors);
                 note_got(&mut kept, &got);
                 state.kept.insert(id.to_owned(), kept);
                 true
@@ -354,7 +369,7 @@ impl Lineup {
         let before = state.visits.clone();
         state.visits.tidy(now);
         state.visits.got(id, &visits_got);
-        let hosting = visitors == Some(true) && state.kept.get(id).is_some_and(|k| k.card.is_some()) && people.is_friend(id);
+        let hosting = visitors == Some(true) && state.kept.get(id).is_some_and(|k| k.card.is_some() && k.visitors == Some(true)) && people.is_friend(id);
         if hosting {
             state.wander(id, people, now, self.dice);
         }
@@ -477,6 +492,10 @@ impl Lineup {
                 have.hatched = have.hatched.min(pc.hatched);
                 // Discord hears nothing twice.
                 have.told |= pc.told;
+                have.off_pcs.extend(std::mem::take(&mut pc.off_pcs));
+                if !have.off_pcs.is_empty() {
+                    have.visitors = Some(false);
+                }
                 have.told_growth = have.told_growth.max(pc.told_growth);
                 for feat in pc.told_feats {
                     if !have.told_feats.contains(&feat) {
@@ -498,8 +517,10 @@ impl Lineup {
             }
         };
         self.save(&state)?;
+        // The buddy has moved by now, so a visits file that can't be saved must
+        // not fail the sign-in: it goes out with the next save.
         if state.visits.rename(install_id, account) {
-            state.visits.save(&self.dir)?;
+            drop(state.visits.save(&self.dir));
         }
         Ok(older)
     }
@@ -1262,6 +1283,30 @@ mod tests {
         // It can be sent to: the visit waits until it is updated.
         assert_eq!(send(&lineup, &people, JO, SAM, NOW + 2), Word::Ok);
         assert_eq!(visits_in(&hello(&lineup, &people, SAM, true, false, &[], NOW + 3)).len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nothing_wanders_to_someone_hiding_and_one_pc_off_is_off() {
+        let (dir, people) = three("visit-privacy");
+        let mut lineup = Lineup::open(&dir);
+        lineup.dice = || 0;
+        hello(&lineup, &people, SAM, true, false, &[], NOW);
+        assert!(visits_in(&hello(&lineup, &people, JO, true, true, &[], NOW + 1)).is_empty());
+        assert_eq!(send(&lineup, &people, SAM, JO, NOW + 2), Word::Ok, "so this gives nothing away");
+
+        // A second PC of the same friend with visits on doesn't undo the first's off.
+        lineup.dice = || 7;
+        let pc = |pc: &str, on: bool| {
+            let CardPost { card, .. } = serde_json::from_slice(&body("Pixel", 1)).unwrap();
+            let post = CardPost { card, visitors: Some(on), ..CardPost::default() };
+            lineup.post(CY, pc, true, &serde_json::to_vec(&post).unwrap(), &people, NOW + 3).unwrap();
+        };
+        pc("desk", false);
+        pc("laptop", true);
+        assert_eq!(send(&lineup, &people, SAM, CY, NOW + 4), Word::No);
+        pc("desk", true);
+        assert_eq!(send(&lineup, &people, SAM, CY, NOW + 5), Word::Ok);
         let _ = fs::remove_dir_all(&dir);
     }
 
