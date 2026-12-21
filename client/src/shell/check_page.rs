@@ -1,6 +1,7 @@
-//! "Check my PC": the usual reasons a game won't run (a full disk, an old
-//! graphics driver, no Java, little memory), checked in the background, each
-//! with what to do about it. The rules are `banada_core::pc`, shared with the
+//! "Check my PC": the usual reasons a game won't run or a PC acts up (a full
+//! or failing disk, an old driver, waiting updates, heat, crashes, ...),
+//! checked in the background, each with what to do about it; what needs
+//! attention comes first. The rules are `banada_core::pc`, shared with the
 //! owner's Inbox. Nothing is changed here: the buttons open Windows' own
 //! settings or the card maker's driver page.
 
@@ -51,6 +52,8 @@ fn fix_link(fix: Fix) -> (&'static str, &'static str) {
         Fix::AmdDriver => ("Get the AMD driver", "https://www.amd.com/en/support/download/drivers.html"),
         Fix::IntelDriver => ("Get the Intel driver", "https://www.intel.com/content/www/us/en/support/detect.html"),
         Fix::WindowsUpdate => ("Open Windows Update", "ms-settings:windowsupdate"),
+        Fix::Security => ("Open Windows Security", "windowsdefender:"),
+        Fix::Display => ("Open display settings", "ms-settings:display-advanced"),
         Fix::FreeSpace => ("See what takes up space", "ms-settings:storagesense"),
     }
 }
@@ -72,7 +75,7 @@ pub fn show(ui: &mut egui::Ui, check: &mut PcCheck, report: impl FnOnce(&mut egu
     }
     egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
         kit::page_scroll(ui, |ui| {
-            let subtitle = "The usual reasons a game crashes or an install fails. Nothing on your PC is changed.";
+            let subtitle = "The usual reasons a game crashes, an install fails or a PC acts up. Nothing on your PC is changed.";
             let busy = check.checking.is_some();
             if kit::page_header(ui, "Check my PC", Some(subtitle), |ui| kit::secondary_button(ui, "Check again", !busy)) {
                 check.start(ui.ctx());
@@ -80,7 +83,7 @@ pub fn show(ui: &mut egui::Ui, check: &mut PcCheck, report: impl FnOnce(&mut egu
             if check.found.is_empty() {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(RichText::new("Looking…").color(kit::MUTED));
+                    ui.label(RichText::new("Looking… this takes a few seconds.").color(kit::MUTED));
                 });
                 return;
             }

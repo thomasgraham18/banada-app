@@ -10,6 +10,11 @@ MINOR for features or breaking changes and PATCH for fixes).
 ### Added
 - **Discord profile:** while Discord is open, a player's profile shows that they're in Banada, or which
   Minecraft pack they're playing and for how long, with their buddy in the corner. Settings has a switch to turn it off.
+- **Check my PC** is a real health check: waiting Windows updates and restarts, blue screens, sudden
+  shutdowns and graphics driver crashes in the last 30 days, hardware errors, drives that are failing
+  or logging errors, graphics card and drive temperatures, antivirus, memory in use, days since the
+  last restart, a laptop on its battery, and a screen running below its refresh rate. What needs
+  attention comes first, and the owner sees the same in Banada Admin's Inbox.
 - **Buddies.** The first time Banada opens, a block of ice waits at the door. Three taps, and your buddy
   steps out: one of eight animals with its own two colours and temper, and about one in twenty with an
   aurora. Which one you get follows from your PC's Banada ID; there are no swaps. You name it.

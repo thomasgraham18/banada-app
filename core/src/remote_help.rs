@@ -78,7 +78,7 @@ pub enum HelpPost {
         remote_id: String,
         password: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        pc: Option<PcInfo>,
+        pc: Option<Box<PcInfo>>,
     },
     /// The session is still open.
     Alive { session: String },

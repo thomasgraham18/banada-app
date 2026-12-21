@@ -3,6 +3,7 @@
 Last updated: 2026-12-21. Read `agent.md` first for conventions and rules.
 
 ## Where things stand
+- **On main, not released:** Check my PC as a full health check, and every built-in drive on it.
 - **Banada 0.13.0** is released (2026-12-21), with its updates served from the owner's site. It adds
   Repair, Check my PC, the server's status and the tray to Banada, and the Inbox and Discord link to
   Banada Admin. 0.12.1 made Request help check first and say what is wrong. 0.12.0 added Request help (remote help through RustDesk). 0.11.0 keeps a
