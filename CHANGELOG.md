@@ -7,6 +7,11 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- Banada Admin: **Block** on the Usage page, for a PC or an internet address you don't recognise.
+  The site refuses it everything from its next request, even with access control off. Nothing is
+  blocked automatically; the page lists who is blocked, with Unblock.
+
 ### Fixed
 - **Check my PC** lists every drive built into the PC, not only the ones Banada and Prism use.
 
