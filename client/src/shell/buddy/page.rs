@@ -336,7 +336,7 @@ impl Mood {
             Mood::UpToDate => "Asleep by the door. Nothing needs you.",
             Mood::Update(_) => "Turns up with a parcel and waits politely.",
             Mood::Installing(_) => "Paces the progress line until it is done.",
-            Mood::ServerAsleep => "Holds a lantern. Your packs still work.",
+            Mood::ServerAsleep => "Holds a lantern and carries on as ever.",
             Mood::FriendIn => "Waves when someone else opens Banada.",
             Mood::Broke => "Looks worried and offers to send a report.",
         }

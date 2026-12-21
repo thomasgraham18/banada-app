@@ -7,6 +7,8 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-21
+
 ### Added
 - **Buddies page in Banada Admin:** every friend's buddy with what is in their igloo (shells, treats, treat jar,
   Snow Market things). "Give or take" sends shells, sardines, salmon, aurora jellies and Snow Market things, or
@@ -22,6 +24,10 @@ MINOR for features or breaking changes and PATCH for fixes).
 ### Changed
 - **Igloo 21 plays like an online casino's table:** eight decks, any two cards of the same value split (a king and
   a ten again), up to four hands, and split hands can be doubled. The rules are printed on the table.
+
+### Fixed
+- When the Minecraft server is off, your buddy no longer stands there repeating it. It says so once, keeps its
+  lantern, and goes on dancing, talking and doing its tricks.
 
 ## [0.19.1] - 2026-12-21
 
