@@ -22,6 +22,12 @@ MINOR for features or breaking changes and PATCH for fixes).
   - **Snow Run**, a small game: hop the ice spikes, slide under the icicles, catch the fish.
   - Banada's icon by the clock is your buddy's head, with an amber dot when it has a parcel.
   - Nothing moves if Windows' "Animation effects" are off.
+- **Friends' buddies.** Everyone's buddy lines up on Home, lit up while its owner has Banada open; point at
+  one to see how far along it is. When a friend comes in, your buddy waves. Snow Run has a shared Igloo
+  board. Friends see your buddy, its score, your first name and whether Banada is open; turn off the usage
+  switch in Settings to stay out of it.
+- Banada Bot welcomes each new buddy in the Discord updates channel (needs the newest bot; there is a switch
+  for it in Banada Admin, Health, Discord).
 - Banada Admin: **Pick a buddy** on a friend's card in Usage gives them another one.
 - Banada Admin: **Block** on the Usage page, for a PC or an internet address you don't recognise.
   The site refuses it everything from its next request, even with access control off. Nothing is

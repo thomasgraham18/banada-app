@@ -22,6 +22,7 @@ use crate::{
         settings::{SettingsStore, StartPage},
         content::{self, ContentChecks},
         discord::{self, Discord},
+        friends::Friends,
         tasks::{Ended, Tasks},
         updates::Updates,
     },
@@ -75,6 +76,8 @@ pub struct App {
     discord: Discord,
     buddy: buddy::BuddyUi,
     snow_run: snow_run::SnowRun,
+    /// Everyone else's buddies.
+    friends: Friends,
     /// What the tray icon shows now: who, holding a parcel or not, and its words.
     tray_shows: Option<(kit::buddy::Dressed, bool, String)>,
     /// The player tried to close the window while work was running.
@@ -137,6 +140,7 @@ impl App {
             discord: Default::default(),
             buddy: Default::default(),
             snow_run: Default::default(),
+            friends: Default::default(),
             tray_shows: None,
             close_blocked: false,
             close_when_idle: false,
@@ -152,6 +156,7 @@ impl App {
             app.help.preview_from_env();
             app.buddy.preview_from_env(&mut app.settings);
             app.snow_run.preview_from_env();
+            app.friends.preview_from_env();
             // `small`: at the smallest size the window can have.
             if std::env::var("BANADA_BUDDY_PREVIEW").is_ok_and(|v| v.contains("small")) {
                 cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(960.0, 660.0)));
@@ -262,6 +267,12 @@ impl App {
             self.buddy.task_ended(level == Level::Error);
             self.notes.push(level, task.name, body);
         }
+        if !self.hidden && !buddy::BuddyUi::waiting_at_the_door(&self.settings) {
+            let me = banada_core::buddy::pick_key(&self.settings.get().install_id);
+            let repaint = ctx.clone();
+            let wait = self.friends.poll(&me, buddy::card(self.settings.get()), move || repaint.request_repaint());
+            ctx.request_repaint_after(wait);
+        }
         self.poll_buddy();
         let repaint = {
             let ctx = ctx.clone();
@@ -327,7 +338,9 @@ impl App {
             updates: self.features.iter().map(|f| f.updates().len()).sum(),
             working: self.tasks.running().next().map(|t| t.fraction),
             server_asleep: buddy::server_asleep(self.content.offline(), &self.features),
+            friend_in: self.friends.just_came().is_some(),
         };
+        self.buddy.came_in(self.friends.just_came());
         self.buddy.poll(&facts, &self.features, &mut self.settings, &mut self.notes, !self.hidden);
         let Some(tray) = &self.tray else { return };
         if buddy::BuddyUi::waiting_at_the_door(&self.settings) {
@@ -548,6 +561,7 @@ impl eframe::App for App {
             pc_check,
             buddy,
             snow_run,
+            friends,
             ..
         } = self;
         let server_asleep = buddy::server_asleep(content.offline(), features);
@@ -563,11 +577,11 @@ impl eframe::App for App {
                     .frame(egui::Frame::new())
                     .show(ui, |ui| features[i].ui(ui, &mut cx));
             }
-            Page::Home => nav = home::show(ui, features, &mut cx, content, buddy).or(nav),
+            Page::Home => nav = home::show(ui, features, &mut cx, content, buddy, friends.others()).or(nav),
             Page::Activity => activity::show(ui, &mut cx),
             Page::CheckPc => check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)),
             Page::Settings => settings_page::show(ui, &mut cx, updates, content, report),
-            Page::SnowRun => snow_run.show(ui, cx.settings, server_asleep),
+            Page::SnowRun => snow_run.show(ui, cx.settings, server_asleep, friends.others()),
         }
 
         // "Carry them inside": the only one starts, several are shown.

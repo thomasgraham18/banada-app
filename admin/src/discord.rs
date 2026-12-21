@@ -3,6 +3,8 @@
 //!
 //! * **Pack updates:** after a publish, each pack that got a new version is
 //!   posted in the bot's updates channel, with its "what's new" note.
+//! * **New buddies:** when a friend's buddy hatches, the bot welcomes it there too
+//!   (`buddies`; also sent by the site server).
 //! * **Help alerts:** "Request help", a "Send to Thomas" report or a failed install makes the
 //!   bot DM the owner (sent by the site server, `banada-server`, as it stores them).
 //! * **Server status:** the admin tells the bot whether the Minecraft server
@@ -19,6 +21,7 @@
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 
@@ -27,6 +30,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::{
+    access::Access,
+    buddies::{Hatch, Lineup},
     inbox::Post,
     publish::{PackStatus, PublishReport},
 };
@@ -48,6 +53,9 @@ pub struct BotLink {
     /// Post pack updates.
     #[serde(default = "yes")]
     pub announce: bool,
+    /// Welcome a friend's new buddy.
+    #[serde(default = "yes")]
+    pub hatches: bool,
     /// DM the owner about reports and failed installs.
     #[serde(default = "yes")]
     pub alerts: bool,
@@ -66,6 +74,7 @@ impl Default for BotLink {
             url: "http://127.0.0.1:3000".to_owned(),
             token: String::new(),
             announce: true,
+            hatches: true,
             alerts: true,
             status: true,
         }
@@ -168,6 +177,11 @@ impl BotLink {
             .map(|_| ())
     }
 
+    pub fn hatch(&self, h: &HatchPost) -> Result<(), String> {
+        self.call(reqwest::Method::POST, "hatch", Some(&serde_json::to_value(h).map_err(|e| e.to_string())?))
+            .map(|_| ())
+    }
+
     pub fn alert(&self, a: &Alert) -> Result<(), String> {
         self.call(reqwest::Method::POST, "alert", Some(&serde_json::to_value(a).map_err(|e| e.to_string())?))
             .map(|_| ())
@@ -250,6 +264,59 @@ pub fn announce_publish(site: &Path, report: &PublishReport) -> Option<String> {
     })
 }
 
+// ---------------------------------------------------------------- new buddies
+
+/// "Sam just moved in, and a violet arctic fox followed them."
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HatchPost {
+    /// The friend's first name, if the owner gave one.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub friend: String,
+    pub buddy: String,
+    /// "arctic fox".
+    pub species: String,
+    /// "violet".
+    pub color: String,
+    /// A rare one: a louder post.
+    pub aurora: bool,
+    /// Buddies in the igloo now.
+    pub count: usize,
+}
+
+impl From<&Hatch> for HatchPost {
+    fn from(h: &Hatch) -> Self {
+        let b = &h.card.buddy;
+        HatchPost {
+            friend: h.owner.clone(),
+            buddy: h.card.name.clone(),
+            species: b.species.label().to_lowercase(),
+            color: b.glow.label().to_lowercase(),
+            aurora: b.aurora,
+            count: h.count,
+        }
+    }
+}
+
+/// Called by the site server after it took `id`'s buddy card: if it is a new
+/// buddy, the bot welcomes it, on a thread of its own. A bot that is off is
+/// told again later (`Lineup::news`).
+pub fn welcome(usage: &Path, lineup: &Arc<Lineup>, id: &str, access: &Access, now: u64) {
+    if !lineup.maybe_news(id) {
+        return;
+    }
+    let link = load(usage.parent().unwrap_or(usage));
+    if !link.hatches || !link.is_set_up() {
+        return;
+    }
+    let Some(hatch) = lineup.news(id, access, now) else { return };
+    let lineup = lineup.clone();
+    std::thread::spawn(move || {
+        if link.hatch(&HatchPost::from(&hatch)).is_ok() {
+            lineup.told(&hatch.id);
+        }
+    });
+}
+
 // ---------------------------------------------------------------- help alerts
 
 /// A DM to the owner.
@@ -280,6 +347,7 @@ pub fn alert_for(post: Post, body: &[u8], friend: Option<&str>) -> Option<Alert>
                 friend: friend.unwrap_or("").to_owned(),
             })
         }
+        Post::Buddies => None,
         // Only the "please help" itself (never "still here" or the end), and
         // never anything from the body: it holds the session's password.
         Post::Help => (v["do"].as_str() == Some("ask")).then(|| Alert {

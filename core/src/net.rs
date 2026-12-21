@@ -202,6 +202,31 @@ impl Server {
         Ok(response.status().as_u16())
     }
 
+    /// The same, with the answer's body (JSON of at most 256 KB). It isn't
+    /// signed, so it may only ever be shown.
+    pub fn post_for_answer(&self, path: &str, body: &serde_json::Value) -> Result<Vec<u8>> {
+        const MAX: u64 = 256 * 1024;
+        let url = format!("{}{path}", self.base_url);
+        let net = |message: String| Error::Network { url: url.clone(), message };
+        let response = self
+            .client
+            .post(&url)
+            .timeout(Duration::from_secs(20))
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(serde_json::to_vec(body).unwrap_or_default())
+            .send()
+            .map_err(|e| net(with_causes(&e)))?;
+        if !response.status().is_success() {
+            return Err(net(format!("the site answered {}", response.status().as_u16())));
+        }
+        let mut bytes = Vec::new();
+        response.take(MAX + 1).read_to_end(&mut bytes).map_err(|e| net(e.to_string()))?;
+        if bytes.len() as u64 > MAX {
+            return Err(net("the answer is too long".into()));
+        }
+        Ok(bytes)
+    }
+
     pub fn fetch_catalog(&self) -> Result<Catalog> {
         Catalog::parse(&self.get_signed("the pack list", &format!("{}/catalog.json", self.base_url))?)
     }
