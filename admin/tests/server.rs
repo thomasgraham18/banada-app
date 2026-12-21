@@ -517,6 +517,51 @@ fn help_requests_come_only_from_approved_apps() {
 }
 
 #[test]
+fn the_buddy_lineup_is_for_approved_apps() {
+    use banada_admin::{access::Access, usage};
+    use banada_core::{
+        buddy::{parse_lineup, Buddy, Card, CardPost},
+        identity::ClientId,
+    };
+    let dir = Dir::new("buddies");
+    publish_site(&dir, "http://localhost");
+    let folder = usage::dir_for_site(&dir.site());
+    let sam = "a".repeat(32);
+    let mut access = Access { on: false, ..Access::default() };
+    access.set_approved(&sam, true).unwrap();
+    access.save(&folder).unwrap();
+    usage::set_label(&folder, &sam, "Sam").unwrap();
+    let mut opts = ServerOptions::with_inbox(dir.site());
+    opts.addr = "127.0.0.1:0".parse().unwrap();
+    let server = start_server(opts, quiet()).unwrap();
+    let base = format!("http://{}", server.local_addr());
+    let card = Card { name: "Pixel".into(), buddy: Buddy::of(&sam), days: 21, hat: Some("toque".into()), best: 1980 };
+    let post = serde_json::to_value(CardPost { card: Some(card.clone()) }).unwrap();
+    let as_friend = |id: &str, usage: bool| {
+        let id = ClientId { install_id: id.into(), usage, version: "0.14.0".into() };
+        Server::new(&base).unwrap().identified(&id).unwrap().post_for_answer("/buddies", &post)
+    };
+    // Even with access control off, names are for approved friends.
+    assert!(as_friend(&"b".repeat(32), true).is_err());
+    let friends = parse_lineup(&as_friend(&sam, true).unwrap()).unwrap();
+    assert_eq!((friends[0].owner.as_str(), &friends[0].card, friends[0].here), ("Sam", &card, true));
+    // A blocked friend is gone from everyone's lineup.
+    let jo = "c".repeat(32);
+    access.set_approved(&jo, true).unwrap();
+    access.save(&folder).unwrap();
+    let seen = |id: &str| as_friend(id, true).map(|a| parse_lineup(&a).unwrap().len());
+    assert_eq!(seen(&jo).unwrap(), 2);
+    let mut blocked = banada_admin::block::Blocked::default();
+    blocked.set(&banada_admin::block::Who::Id(jo.clone()), true).unwrap();
+    blocked.save(&folder).unwrap();
+    assert_eq!(seen(&sam).unwrap(), 1);
+    assert!(seen(&jo).is_err());
+    // Usage turned off: not kept, whatever the app sent.
+    assert_eq!(parse_lineup(&as_friend(&sam, false).unwrap()), Some(vec![]));
+    assert_eq!(request(server.local_addr(), "GET", "/buddies", "").status, 404);
+}
+
+#[test]
 fn ranges_resume_downloads() {
     let dir = Dir::new("range");
     publish_site(&dir, "http://localhost");

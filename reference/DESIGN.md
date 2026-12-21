@@ -110,7 +110,8 @@ names. Status colours only for status, never decoration.
   line, actions top-right.
 - **Text next to buttons** goes through `split_row`, so it never runs under them.
 - **Home:** the neon igloo line drawing (cyan dome and bricks, violet ground, coral door) with the
-  buddy on the ground line beside it, a script greeting and one line under it, then the feature cards, Updates and Recent activity.
+  buddy on the ground line beside it, a script greeting and one line under it, then Play, the friends' lineup
+  (buddies on a violet line, lit up while their owner is here, else at 45 %), the feature cards, Updates and Recent activity.
 - **Admin:** black and violet (see Colours), same sidebar ("Banada" + ADMIN tag, numbered entries). Publish shows the **ON AIR**
   neon sign (`on_air_sign`) while the site is being served.
 

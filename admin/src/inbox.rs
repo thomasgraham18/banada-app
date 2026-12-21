@@ -44,6 +44,8 @@ pub enum Post {
     Report,
     /// "Request help": handled by `help`.
     Help,
+    /// The friends' lineup: handled by `buddies`.
+    Buddies,
 }
 
 impl Post {
@@ -52,6 +54,7 @@ impl Post {
             Post::Event => MAX_EVENT_BYTES,
             Post::Report => MAX_REPORT_BYTES,
             Post::Help => crate::help::MAX_BYTES,
+            Post::Buddies => crate::buddies::MAX_BYTES,
         }
     }
 }
@@ -193,6 +196,8 @@ pub fn accept(dir: &Path, post: Post, client: Option<&ClientInfo>, body: &[u8], 
             append(&monthly(&dir.join("reports"), "reports", now), &report)
         }
         Post::Help => crate::help::accept(dir, client, body, now),
+        // The server answers these itself, with the lineup.
+        Post::Buddies => Err(Refused::Bad),
     }
 }
 

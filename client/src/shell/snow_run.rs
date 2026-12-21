@@ -13,8 +13,8 @@ use banada_ui::{
     space, text, text_medium,
     sprite::Pose,
 };
-use banada_core::buddy::Species;
-use eframe::egui::{self, vec2, Align2, Event, Key, Rect, RichText, Sense, Stroke, Vec2};
+use banada_core::buddy::{Friend, Species};
+use eframe::egui::{self, vec2, Align2, Event, Key, Rect, RichText, Sense, Stroke};
 
 use super::{buddy, page_frame};
 use crate::services::settings::SettingsStore;
@@ -238,7 +238,7 @@ impl SnowRun {
         self.world.build();
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, server_asleep: bool) {
+    pub fn show(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, server_asleep: bool, friends: &[Friend]) {
         let dressed = buddy::of(settings.get());
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             kit::page_scroll(ui, |ui| {
@@ -267,7 +267,7 @@ impl SnowRun {
                 }
                 self.draw(ui, rect, &dressed);
                 ui.add_space(space::L);
-                words(ui, settings, &dressed);
+                words(ui, settings, dressed, friends);
             });
         });
     }
@@ -427,7 +427,7 @@ impl SnowRun {
 }
 
 /// Under the game: how it plays, when it shows, and the board of scores.
-fn words(ui: &mut egui::Ui, settings: &SettingsStore, dressed: &Dressed) {
+fn words(ui: &mut egui::Ui, settings: &SettingsStore, dressed: Dressed, friends: &[Friend]) {
     ui.spacing_mut().item_spacing.x = 40.0;
     ui.columns(3, |columns| {
         for (ui, (title, body)) in columns.iter_mut().zip([
@@ -450,13 +450,17 @@ fn words(ui: &mut egui::Ui, settings: &SettingsStore, dressed: &Dressed) {
         }
         let ui = &mut columns[2];
         kit::eyebrow(ui, "Igloo board");
-        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 50.0), Sense::hover());
-        let painter = ui.painter();
-        art::paint_buddy(painter, dressed, row.left_center() + vec2(17.0, 17.0), 34.0, Pose { scale: Vec2::splat(1.0), ..Pose::default() }, 0.0);
-        painter.text(row.left_center() + vec2(46.0, 0.0), Align2::LEFT_CENTER, "You", text_medium(15.0), kit::TEXT);
-        let score = painter.layout_job(kit::spaced_job(&metres(settings.get().buddy.best).to_uppercase(), kit::mono(12.0), kit::WARM_WHITE, 0.14));
-        painter.galley(row.right_center() - vec2(score.size().x, score.size().y / 2.0), score, kit::WARM_WHITE);
-        painter.hline(row.x_range(), row.bottom() - 0.5, Stroke::new(1.0, kit::LINE));
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for (name, buddy, best) in buddy::lineup::board(dressed, settings.get().buddy.best, friends) {
+            let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 50.0), Sense::hover());
+            let painter = ui.painter();
+            art::paint_buddy(painter, &buddy, row.left_center() + vec2(17.0, 17.0), 34.0, Pose::default(), 0.0);
+            let score = painter.layout_job(kit::spaced_job(&metres(best).to_uppercase(), kit::mono(12.0), kit::WARM_WHITE, 0.14));
+            let room = row.width() - 46.0 - score.size().x - 12.0;
+            kit::paint::text_elided(painter, row.left_center() + vec2(46.0, 0.0), &name, text_medium(15.0), kit::TEXT, room);
+            painter.galley(row.right_center() - vec2(score.size().x, score.size().y / 2.0), score, kit::WARM_WHITE);
+            painter.hline(row.x_range(), row.bottom() - 0.5, Stroke::new(1.0, kit::LINE));
+        }
     });
 }
 
@@ -543,7 +547,7 @@ mod tests {
                 events: pressed.map(key).into_iter().collect(),
                 ..Default::default()
             };
-            ctx.run_ui(input, |ui| run.show(ui, &mut settings, false)).textures_delta.clear();
+            ctx.run_ui(input, |ui| run.show(ui, &mut settings, false, &[])).textures_delta.clear();
         };
         frame(&mut run, None);
         frame(&mut run, Some(true));
