@@ -39,10 +39,12 @@ gradient), which is in git history, and before it the terminal style.
 | `FIELD_BG`, `SURFACE`, `SURFACE_HOVER`, `SELECTED_BG` | barely off the ground | Text fields, menus, a row under the mouse, a selected row. Cards have no fill |
 
 **Banada Admin is black and violet** (owner, 2026-12-21), so its window can't be taken for
-Banada's: the `BLACK` look in `tokens.rs`. Banada and Banada Panel use `ARCTIC`, the table above.
+Banada's: the `BLACK` look in `tokens.rs`. Banada and Banada Panel use `ARCTIC`, the table above,
+unless the player picks **Theme: Dark** (Settings in Banada, the title bar in Banada Panel), which is
+the same `BLACK`. Igloo is the default.
 Text, status colours, coral and the script titles are the same in both; only these change:
 
-| `Look` field | Admin | Instead of |
+| `Look` field | Admin and the dark theme | Instead of |
 |---|---|---|
 | `ground` | `#000000` | `GROUND`, `BG`, `NAV_BG` |
 | `accent`, `accent_hover` | `#B49CFF`, `#DCD1FF` | `CYAN`, `ACCENT_HOVER` |
@@ -50,9 +52,10 @@ Text, status colours, coral and the script titles are the same in both; only the
 | `hover`, `selected` | `#151120`, `#211A33` | `SURFACE_HOVER`, `SELECTED_BG` |
 | `line`, `line_soft`, `track` | `#302C3C`, `#221F2B`, `#2B253D` | `LINE`, `LINE_SOFT`, `TRACK` |
 
-Code shared by the apps (`ui/`, `mccp-panel/`) uses `look()` and `accent()` for these, never the
-constants. Admin's screens use the names in `admin-gui/src/theme.rs` (a test checks that they do).
-The console's own lines and the CPU line on the Server page stay cyan, next to violet ones.
+Every screen of Banada and Banada Panel uses `look()` and `accent()` for these, never the
+constants (a test in `tokens.rs` checks), so it follows the theme. Admin's screens use the names in `admin-gui/src/theme.rs` (a test checks that they do).
+The console's own lines, the CPU line on the Server page, a buddy's species and its "Installing"
+stay cyan, next to violet ones. So do the drawings (igloo, buddies, Snow Run).
 
 The older names stay as aliases so screens build unchanged; new code should use the Line Igloo
 names. Status colours only for status, never decoration.

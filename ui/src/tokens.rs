@@ -5,9 +5,10 @@
 //! up the new look without changes; the Line Igloo names (`CYAN`, `CORAL`,
 //! ...) say what they are and are the ones to use in new code.
 
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use eframe::egui::Color32;
+use serde::{Deserialize, Serialize};
 
 // ---- The Line Igloo palette
 /// The ground: near-black navy. Never pure black, never a gradient.
@@ -79,10 +80,10 @@ pub const ERROR: Color32 = Color32::from_rgb(0xff, 0x5c, 0x86);
 pub const CLOSE_HOVER: Color32 = Color32::from_rgb(0xc4, 0x2b, 0x1c);
 
 // ---- The two looks
-/// The colours that differ between the apps: the ground, what lies barely
+/// The colours that differ between the looks: the ground, what lies barely
 /// off it, and the main line colour. Text and status colours are the same
-/// in both. Shared widgets read them through `look()`, so each app gets its
-/// own.
+/// in both. Screens and widgets read them through `look()`, so they follow
+/// the theme.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Look {
     pub ground: Color32,
@@ -97,7 +98,8 @@ pub struct Look {
     pub accent_hover: Color32,
 }
 
-/// Banada and Banada Panel: cyan lines on arctic navy.
+/// Banada and Banada Panel, unless the player picks `Theme::Dark`: cyan
+/// lines on arctic navy.
 pub const ARCTIC: Look = Look {
     ground: GROUND,
     field: FIELD_BG,
@@ -111,8 +113,8 @@ pub const ARCTIC: Look = Look {
     accent_hover: ACCENT_HOVER,
 };
 
-/// Banada Admin: violet lines on black, so the owner can tell its window
-/// from Banada's at a glance.
+/// Banada Admin (so the owner can tell its window from Banada's at a glance)
+/// and the optional dark theme of the other two: violet lines on black.
 pub const BLACK: Look = Look {
     ground: Color32::from_rgb(0x00, 0x00, 0x00),
     field: Color32::from_rgb(0x0c, 0x0a, 0x12),
@@ -126,22 +128,53 @@ pub const BLACK: Look = Look {
     accent_hover: Color32::from_rgb(0xdc, 0xd1, 0xff),
 };
 
-static LOOK: OnceLock<&'static Look> = OnceLock::new();
+/// Which look the app has: a setting in Banada and Banada Panel. Banada
+/// Admin is always `Dark`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Theme {
+    #[default]
+    Igloo,
+    Dark,
+}
 
-/// Choose the app's look. Call once at startup, before `setup`; without it
-/// the app is `ARCTIC`.
-pub fn set_look(look: &'static Look) {
-    let _ = LOOK.set(look);
+impl Theme {
+    pub fn label(self) -> &'static str {
+        match self {
+            Theme::Igloo => "Igloo",
+            Theme::Dark => "Dark",
+        }
+    }
+
+    pub fn look(self) -> &'static Look {
+        match self {
+            Theme::Igloo => &ARCTIC,
+            Theme::Dark => &BLACK,
+        }
+    }
+}
+
+static THEME: AtomicU8 = AtomicU8::new(Theme::Igloo as u8);
+
+/// Choose the theme before `setup`. To change it in a running app, use
+/// `switch_theme`, which restyles egui's own widgets too.
+pub fn set_theme(theme: Theme) {
+    THEME.store(theme as u8, Ordering::Relaxed);
+}
+
+/// The running app's theme: `Igloo` until something else is chosen.
+pub fn theme() -> Theme {
+    if THEME.load(Ordering::Relaxed) == Theme::Dark as u8 { Theme::Dark } else { Theme::Igloo }
 }
 
 /// The running app's look.
 pub fn look() -> &'static Look {
-    LOOK.get().copied().unwrap_or(&ARCTIC)
+    theme().look()
 }
 
 /// The running app's main line colour: outlines, active navigation,
-/// progress, focus, links. Code shared between the apps uses this, not
-/// `CYAN`.
+/// progress, focus, links. Use this, not `CYAN`, unless the thing is cyan
+/// in every theme (a buddy's glow, the igloo drawing).
 pub fn accent() -> Color32 {
     look().accent
 }
@@ -179,9 +212,52 @@ pub const PAGE_MARGIN_TOP: f32 = 28.0;
 mod tests {
     use super::*;
 
+    /// A screen that names one of the Igloo colours keeps it in the dark
+    /// theme, where it looks out of place: it should ask `look()` or
+    /// `accent()`. (Admin's screens have a test of their own.)
     #[test]
-    fn an_app_that_chooses_nothing_is_arctic() {
-        assert_eq!(look(), &ARCTIC);
-        assert_eq!(accent(), CYAN);
+    fn screens_follow_the_theme() {
+        const IGLOO_ONLY: [&str; 13] = [
+            "GROUND", "BG", "NAV_BG", "FIELD_BG", "SURFACE", "SURFACE_HOVER", "SELECTED_BG", "LINE", "LINE_SOFT",
+            "TRACK", "CYAN", "ACCENT", "ACCENT_HOVER",
+        ];
+        // Cyan with a meaning of its own, next to violet: the buddy's
+        // species and "Installing", the console's own lines, the CPU line.
+        const CYAN_IN_BOTH: [&str; 5] = ["hatch.rs", "mod.rs", "page.rs", "console.rs", "live.rs"];
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut folders: Vec<_> = ["client/src", "mccp-panel/src", "banada-panel/src"].iter().map(|f| root.join(f)).collect();
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                    continue;
+                }
+                let file = path.file_name().unwrap().to_string_lossy().into_owned();
+                let source = std::fs::read_to_string(&path).unwrap();
+                for (n, line) in source.lines().enumerate().filter(|(_, l)| !l.trim_start().starts_with("//")) {
+                    for after in line.split("kit::").skip(1) {
+                        let name = after.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').next().unwrap_or("");
+                        let fine = !IGLOO_ONLY.contains(&name) || (name == "CYAN" && CYAN_IN_BOTH.contains(&file.as_str()));
+                        assert!(fine, "{}:{}: kit::{name}", path.display(), n + 1);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_theme_is_igloo_until_another_is_chosen() {
+        // One test, because the theme is the whole process's.
+        assert_eq!((theme(), look(), accent()), (Theme::default(), &ARCTIC, CYAN));
+        let ctx = eframe::egui::Context::default();
+        crate::setup(&ctx);
+        let ground = |ctx: &eframe::egui::Context| ctx.global_style().visuals.panel_fill;
+        assert_eq!(ground(&ctx), GROUND);
+        crate::switch_theme(&ctx, Theme::Dark);
+        assert_eq!((theme(), look(), accent()), (Theme::Dark, &BLACK, VIOLET));
+        assert_eq!(ground(&ctx), BLACK.ground);
+        crate::switch_theme(&ctx, Theme::Igloo);
+        assert_eq!((look(), ground(&ctx)), (&ARCTIC, GROUND));
     }
 }

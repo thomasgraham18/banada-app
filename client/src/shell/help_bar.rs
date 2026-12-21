@@ -95,7 +95,7 @@ impl HelpBar {
             State::Idle => return,
             State::Connected => kit::WARN,
             State::Over(Over::Failed(_)) => kit::ERROR,
-            _ => kit::ACCENT,
+            _ => kit::accent(),
         };
         egui::Panel::top("shell-help")
             .frame(
@@ -190,7 +190,7 @@ impl HelpBar {
         ctx.show_viewport_deferred(ViewportId::from_hash_of("help-overlay"), builder, move |ui, _| {
             let stopping = stopper.stopping();
             let rect = ui.max_rect();
-            ui.painter().rect_filled(rect, 0.0, kit::SURFACE);
+            ui.painter().rect_filled(rect, 0.0, kit::look().surface);
             ui.painter()
                 .rect_stroke(rect, 0.0, egui::Stroke::new(2.0, kit::WARN), egui::StrokeKind::Inside);
             let drag = ui.interact(rect, ui.scope_id().with("drag"), egui::Sense::drag());

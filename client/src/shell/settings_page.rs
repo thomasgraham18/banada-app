@@ -1,6 +1,6 @@
 //! Settings: what the app opens on, and where it keeps its files.
 
-use banada_ui::{self as kit, space, text_strong};
+use banada_ui::{self as kit, space, text_strong, Theme};
 use eframe::egui::{self, Margin, RichText};
 
 use super::page_frame;
@@ -80,6 +80,22 @@ pub fn report_card(ui: &mut egui::Ui, form: &mut ReportForm, updates: &Updates, 
     });
 }
 
+/// Banada's colours.
+fn theme_card(ui: &mut egui::Ui, cx: &mut Cx) {
+    kit::card(ui, |ui| {
+        ui.label(RichText::new("Theme").font(text_strong(15.0)).color(kit::TEXT));
+        ui.add_space(space::S);
+        ui.label(RichText::new("Igloo is cyan on night blue. Dark is violet on black.").color(kit::TEXT_BODY));
+        ui.add_space(space::S);
+        const THEMES: [Theme; 2] = [Theme::Igloo, Theme::Dark];
+        let chosen = THEMES.iter().position(|t| *t == cx.settings.get().theme).unwrap_or(0);
+        if let Some(side) = kit::segmented(ui, THEMES.map(Theme::label), chosen, [kit::accent(); 2], true) {
+            cx.settings.update(|s| s.theme = THEMES[side]);
+            kit::switch_theme(ui.ctx(), THEMES[side]);
+        }
+    });
+}
+
 /// What Banada tells its own site, and the switch to stop it.
 fn usage_card(ui: &mut egui::Ui, cx: &mut Cx) {
     kit::card(ui, |ui| {
@@ -126,11 +142,14 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx, updates: &mut Updates, content: &mut
                     StartPage::Home => 0,
                     StartPage::LastUsed => 1,
                 };
-                if let Some(side) = kit::segmented(ui, ["Show Home", "The page I had open"], chosen, [kit::CYAN, kit::CYAN], true) {
+                if let Some(side) = kit::segmented(ui, ["Show Home", "The page I had open"], chosen, [kit::accent(), kit::accent()], true) {
                     let start = if side == 0 { StartPage::Home } else { StartPage::LastUsed };
                     cx.settings.update(|s| s.start_page = start);
                 }
             });
+            ui.add_space(space::M);
+
+            theme_card(ui, cx);
             ui.add_space(space::M);
 
             updates_card(ui, cx, updates);
@@ -348,12 +367,12 @@ fn updates_card(ui: &mut egui::Ui, cx: &mut Cx, updates: &mut Updates) {
             Status::Available(release) => {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("New version").color(kit::MUTED));
-                    ui.label(RichText::new(&release.version).font(kit::mono(13.0)).color(kit::ACCENT));
+                    ui.label(RichText::new(&release.version).font(kit::mono(13.0)).color(kit::accent()));
                 });
                 if !release.notes.is_empty() {
                     ui.add_space(space::XS);
                     egui::Frame::new()
-                        .fill(kit::FIELD_BG)
+                        .fill(kit::look().field)
                         .corner_radius(kit::radius::BUTTON)
                         .inner_margin(Margin::same(space::S as i8))
                         .show(ui, |ui| {

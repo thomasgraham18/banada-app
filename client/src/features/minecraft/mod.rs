@@ -1409,10 +1409,10 @@ impl Minecraft {
             let version = prism.version.as_deref().map(|v| format!(" {v}")).unwrap_or_default();
             ui.label(RichText::new(format!("Playing through Prism Launcher{version}")).color(kit::MUTED))
                 .on_hover_text(prism.exe.display().to_string());
-            if kit::link(ui, "Use another copy", kit::ACCENT, true) {
+            if kit::link(ui, "Use another copy", kit::accent(), true) {
                 *action = Some(Action::LocatePrism);
             }
-            if cx.settings.get().prism_exe.is_some() && kit::link(ui, "Find it by itself", kit::ACCENT, true) {
+            if cx.settings.get().prism_exe.is_some() && kit::link(ui, "Find it by itself", kit::accent(), true) {
                 *action = Some(Action::ForgetPrism);
             }
         });
@@ -1458,7 +1458,7 @@ impl Minecraft {
                     if kit::secondary_button(ui, "Locate Prism", true) {
                         pressed = Some(Action::LocatePrism);
                     }
-                    if cx.settings.get().prism_exe.is_some() && kit::link(ui, "Find it by itself", kit::ACCENT, true) {
+                    if cx.settings.get().prism_exe.is_some() && kit::link(ui, "Find it by itself", kit::accent(), true) {
                         pressed = Some(Action::ForgetPrism);
                     }
                     pressed
@@ -1607,7 +1607,7 @@ impl Minecraft {
                             "You have {version}; {} is out{what}. Your worlds and anything you added stay; files from the pack you changed are backed up and replaced.",
                             pack.version
                         ))
-                        .color(kit::ACCENT),
+                        .color(kit::accent()),
                     );
                     if let Some(notes) = &pack.entry.notes {
                         ui.label(RichText::new(format!("What's new: {notes}")).color(kit::TEXT));
@@ -1657,7 +1657,7 @@ impl Minecraft {
                             );
                         },
                         |ui| {
-                            let keep = kit::link(ui, "Keep it", kit::ACCENT, true);
+                            let keep = kit::link(ui, "Keep it", kit::accent(), true);
                             ui.add_space(space::S);
                             (keep, kit::small_button(ui, "Yes, remove", true))
                         },
@@ -1673,15 +1673,15 @@ impl Minecraft {
                     ui.add_space(space::XS);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = space::L;
-                        if have_prism && kit::link(ui, "Open instance folder", kit::ACCENT, true) {
+                        if have_prism && kit::link(ui, "Open instance folder", kit::accent(), true) {
                             *action = Some(Action::OpenFolder(i));
                         }
                         // An unfinished or older install is put right by its own button.
                         let whole = matches!(&pack.installed, Installed::Yes { version, complete: true } if *version == pack.version);
-                        if have_prism && whole && pack.info.is_ok() && kit::link(ui, "Repair", kit::ACCENT, true) {
+                        if have_prism && whole && pack.info.is_ok() && kit::link(ui, "Repair", kit::accent(), true) {
                             *action = Some(Action::Repair(i));
                         }
-                        if kit::link(ui, "Remove", kit::ACCENT, true) {
+                        if kit::link(ui, "Remove", kit::accent(), true) {
                             *action = Some(Action::Remove(i));
                         }
                     });
@@ -1718,7 +1718,7 @@ fn draw_repair(ui: &mut egui::Ui, i: usize, action: &mut Option<Action>) {
         if kit::secondary_button(ui, "Repair and reset settings", true) {
             *action = Some(Action::ConfirmRepair(i, true));
         }
-        if kit::link(ui, "Not now", kit::ACCENT, true) {
+        if kit::link(ui, "Not now", kit::accent(), true) {
             *action = Some(Action::CancelRepair);
         }
     });
@@ -1766,10 +1766,10 @@ fn draw_choice(ui: &mut egui::Ui, choice: &Choice, action: &mut Option<Action>) 
         .color(kit::TEXT_BODY),
     );
     ui.horizontal(|ui| {
-        if kit::link(ui, "Replace all", kit::ACCENT, choice.files.iter().any(|f| !f.1)) {
+        if kit::link(ui, "Replace all", kit::accent(), choice.files.iter().any(|f| !f.1)) {
             *action = Some(Action::TickAllSettings(true));
         }
-        if kit::link(ui, "Keep all of mine", kit::ACCENT, choice.files.iter().any(|f| f.1)) {
+        if kit::link(ui, "Keep all of mine", kit::accent(), choice.files.iter().any(|f| f.1)) {
             *action = Some(Action::TickAllSettings(false));
         }
     });

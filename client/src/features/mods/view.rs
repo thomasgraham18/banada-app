@@ -68,11 +68,11 @@ pub(super) fn sidebar_item(ui: &mut egui::Ui, g: &Group, selected: bool) -> egui
     let painter = ui.painter();
     // The chosen game: cyan words and a glowing cyan line at its left.
     if selected {
-        painter.rect_filled(rect, radius::BUTTON, SEL_BG.gamma_multiply(0.6));
+        painter.rect_filled(rect, radius::BUTTON, sel_bg().gamma_multiply(0.6));
         let x = rect.left() + 1.0;
-        kit::paint::neon_line(painter, vec![egui::pos2(x, rect.top() + 6.0), egui::pos2(x, rect.bottom() - 6.0)], 2.0, ACCENT);
+        kit::paint::neon_line(painter, vec![egui::pos2(x, rect.top() + 6.0), egui::pos2(x, rect.bottom() - 6.0)], 2.0, accent());
     } else if response.hovered() {
-        painter.rect_filled(rect, radius::BUTTON, HOVER_BG);
+        painter.rect_filled(rect, radius::BUTTON, hover_bg());
     }
     let y = rect.center().y;
     painter.text(
@@ -80,7 +80,7 @@ pub(super) fn sidebar_item(ui: &mut egui::Ui, g: &Group, selected: bool) -> egui
         Align2::LEFT_CENTER,
         &g.name,
         kit::text_medium(15.0),
-        if selected { ACCENT } else { DESC },
+        if selected { accent() } else { DESC },
     );
     painter.text(
         egui::pos2(rect.right() - space::M, y),
@@ -256,7 +256,7 @@ pub(super) fn draw_main(ui: &mut egui::Ui, v: &MainView) -> Option<Action> {
         if let Some(rest) = info.and_then(|i| i.installs_to.strip_prefix("game folder + ")) {
             ui.label(RichText::new(format!("+ {rest}")).font(regular(13.0)).color(MUTED));
         }
-        if link(ui, "Change", ACCENT, v.busy.is_none()) {
+        if link(ui, "Change", accent(), v.busy.is_none()) {
             action = Some(Action::ChooseGameFolder(v.game.to_owned()));
         }
     });
@@ -297,16 +297,16 @@ pub(super) fn draw_main(ui: &mut egui::Ui, v: &MainView) -> Option<Action> {
 /// One tab: a mono tag in an outline, cyan and glowing when active.
 /// Returns true when clicked.
 fn tab_pill(ui: &mut egui::Ui, label: &str, active: bool) -> bool {
-    let color = if active { ACCENT } else { MUTED };
+    let color = if active { accent() } else { MUTED };
     let galley = ui.painter().layout_job(kit::spaced_job(&label.to_uppercase(), kit::mono(12.0), color, 0.12));
     let size = galley.size() + Vec2::new(2.0 * 10.0, 10.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let line = if active {
-        ACCENT
+        accent()
     } else if response.hovered() {
-        ACCENT.gamma_multiply(0.6)
+        accent().gamma_multiply(0.6)
     } else {
-        LINE
+        line()
     };
     kit::paint::neon_rect(ui.painter(), rect, 1.0, line, if active { 0.5 } else { 0.0 });
     let shift = galley.job.sections[0].format.extra_letter_spacing / 2.0;
@@ -346,7 +346,7 @@ fn draw_table(ui: &mut egui::Ui, v: &MainView, visible: &[&Row]) -> Option<Actio
                     p.text(egui::pos2(hdr.left() + x, y), Align2::LEFT_CENTER, label.to_uppercase(), regular(11.0), MUTED);
                 }
             }
-            p.hline(hdr.x_range(), hdr.bottom(), Stroke::new(1.0, LINE));
+            p.hline(hdr.x_range(), hdr.bottom(), Stroke::new(1.0, line()));
 
             if visible.is_empty() {
                 let (empty, _) = ui.allocate_exact_size(Vec2::new(inner, ROW_HEIGHT), Sense::hover());
@@ -368,11 +368,11 @@ fn draw_table(ui: &mut egui::Ui, v: &MainView, visible: &[&Row]) -> Option<Actio
                 let p = ui.painter();
                 let highlight = rect.shrink2(Vec2::new(4.0, 3.0));
                 if selected {
-                    p.rect_filled(highlight, radius::BUTTON, SEL_BG);
+                    p.rect_filled(highlight, radius::BUTTON, sel_bg());
                 } else if response.hovered() {
-                    p.rect_filled(highlight, radius::BUTTON, HOVER_BG);
+                    p.rect_filled(highlight, radius::BUTTON, hover_bg());
                 }
-                p.hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, ROW_LINE));
+                p.hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, row_line()));
 
                 // Each cell is cut with "…" rather than run into the next.
                 let cell = |x: f32, width: f32, label: &str, font, color| {
@@ -415,7 +415,7 @@ fn draw_table(ui: &mut egui::Ui, v: &MainView, visible: &[&Row]) -> Option<Actio
                 // Action cell
                 let right = egui::pos2(rect.right() - right_pad, y);
                 if let Some(b) = this_busy {
-                    p.text(right, Align2::RIGHT_CENTER, busy_label(b), text(13.0), ACCENT);
+                    p.text(right, Align2::RIGHT_CENTER, busy_label(b), text(13.0), accent());
                 } else if let Some((label, act)) = primary_action(row) {
                     let enabled = v.busy.is_none();
                     let id = ui.scope_id().with(("act", &row.view.entry.id));
@@ -490,7 +490,7 @@ impl Columns {
 /// (`right` is its right-centre point): mono capitals in a cyan outline
 /// that glows under the mouse. Returns true when clicked.
 fn row_button(ui: &mut egui::Ui, id: egui::Id, right: egui::Pos2, label: &str, enabled: bool) -> bool {
-    let color = if enabled { ACCENT } else { MUTED };
+    let color = if enabled { accent() } else { MUTED };
     let galley = ui.painter().layout_job(kit::spaced_job(&label.to_uppercase(), kit::mono_bold(11.0), color, 0.12));
     let shift = galley.job.sections[0].format.extra_letter_spacing;
     let size = Vec2::new(galley.size().x - shift + 24.0, 28.0);
@@ -498,7 +498,7 @@ fn row_button(ui: &mut egui::Ui, id: egui::Id, right: egui::Pos2, label: &str, e
     let r = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() });
     let hover = enabled && r.hovered();
     if hover {
-        ui.painter().rect_filled(rect, 0, ACCENT.gamma_multiply(0.08));
+        ui.painter().rect_filled(rect, 0, accent().gamma_multiply(0.08));
     }
     kit::paint::neon_rect(ui.painter(), rect, 1.0, color.gamma_multiply(if hover { 1.0 } else { 0.6 }), if hover { 0.8 } else { 0.0 });
     ui.painter().galley(rect.center() - galley.size() / 2.0 + Vec2::new(shift / 2.0, 0.0), galley, color);
@@ -582,7 +582,7 @@ pub(super) fn draw_selected(ui: &mut egui::Ui, v: &MainView, row: &Row) -> Optio
                                 c.summary(),
                                 human_size(c.bytes)
                             ))
-                            .color(ACCENT),
+                            .color(accent()),
                         );
                     }
                 } else {
