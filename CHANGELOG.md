@@ -10,6 +10,10 @@ MINOR for features or breaking changes and PATCH for fixes).
 ### Added
 - **Discord profile:** while Discord is open, a player's profile shows that they're in Banada, or which
   Minecraft pack they're playing and for how long, with their buddy in the corner. Settings has a switch to turn it off.
+
+## [0.14.0] - 2026-12-21
+
+### Added
 - **Check my PC** is a real health check: waiting Windows updates and restarts, blue screens, sudden
   shutdowns and graphics driver crashes in the last 30 days, hardware errors, drives that are failing
   or logging errors, graphics card and drive temperatures, antivirus, memory in use, days since the
