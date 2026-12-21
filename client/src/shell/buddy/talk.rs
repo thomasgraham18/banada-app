@@ -16,6 +16,7 @@ use banada_ui::buddy::Hat;
 use super::{
     jam::Song,
     jokes::JOKES,
+    unhinged,
     smalltalk::{For, Topic, When, TOPICS},
     Mood,
 };
@@ -89,6 +90,8 @@ pub struct Scene {
     pub slid: Option<(u32, bool)>,
     /// The song to say something about.
     pub song: Option<Song>,
+    /// It may now and then say something way out of line (`unhinged.rs`).
+    pub unhinged: bool,
 }
 
 impl Scene {
@@ -113,6 +116,7 @@ impl Scene {
             traits: save.met.as_ref().and_then(|m| m.answers).map_or_else(Vec::new, |a| a.traits().to_vec()),
             slid: None,
             song: None,
+            unhinged: !settings.skip_unhinged,
         }
     }
 
@@ -257,6 +261,9 @@ pub fn speak(hello: bool, scene: &Scene, m: &mut Memories, dice: &mut Dice) -> O
     if hello {
         return pick(For::Hello, scene, m, None, dice);
     }
+    if let Some(words) = blurt(scene, m, dice) {
+        return Some(words);
+    }
     // A new buddy first says who it is.
     if scene.days >= 2 && m.joked != scene.today && dice.roll(3) == 0 {
         if let Some(words) = next_joke(scene, m, dice) {
@@ -269,6 +276,27 @@ pub fn speak(hello: bool, scene: &Scene, m: &mut Memories, dice: &mut Dice) -> O
         }
     }
     pick(For::Remark, scene, m, None, dice)
+}
+
+/// Rarely, instead of a remark, something unhinged: at most
+/// `unhinged::PER_DAY` a day, never on its first day, not if it's switched off.
+fn blurt(scene: &Scene, m: &mut Memories, dice: &mut Dice) -> Option<String> {
+    let today = if m.unhinged_day == scene.today { m.unhinged_today } else { 0 };
+    if !scene.unhinged || scene.days < 2 || today >= unhinged::PER_DAY || dice.roll(unhinged::CHANCE) != 0 {
+        return None;
+    }
+    let lines: Vec<&str> = unhinged::ANYTIME.iter().chain(if scene.here.is_empty() { &[][..] } else { unhinged::FRIENDS }).copied().collect();
+    let fresh: Vec<&str> = lines.iter().copied().filter(|l| !m.said.contains(&line_id(l))).collect();
+    let line = if fresh.is_empty() {
+        let when = |line: &str| m.said.iter().position(|s| *s == line_id(line));
+        lines.iter().copied().min_by_key(|l| when(l))?
+    } else {
+        fresh[dice.roll(fresh.len())]
+    };
+    m.said(line_id(line));
+    m.unhinged_day = scene.today.clone();
+    m.unhinged_today = today + 1;
+    Some(scene.fill(line, m, None))
 }
 
 fn remember(scene: &Scene, m: &mut Memories, dice: &mut Dice) -> Option<String> {
@@ -474,6 +502,7 @@ mod tests {
             traits: vec![],
             slid: None,
             song: None,
+            unhinged: false,
         }
     }
 
@@ -591,6 +620,54 @@ mod tests {
                 assert!(!line.contains(word), "{line}");
             }
         }
+    }
+
+    #[test]
+    fn unhinged_lines_are_well_formed() {
+        let guest = Guest { who: "Alexander".into(), pal: "Dumpling".into(), days: 9 };
+        let s = Scene { here: vec![guest], ..scene(Temper::Nosy) };
+        let mut seen: HashSet<u32> = TOPICS.iter().flat_map(|t| t.lines.iter()).chain(JOKES.iter().flat_map(|j| j.steps.iter().map(|s| &s.1))).map(|l| line_id(l)).collect();
+        for (line, friends) in unhinged::ANYTIME.iter().map(|l| (l, false)).chain(unhinged::FRIENDS.iter().map(|l| (l, true))) {
+            assert!(seen.insert(line_id(line)), "twice (or also in small talk): {line}");
+            assert!(friends || !(line.contains("{who}") || line.contains("{pal}")), "{{who}} and {{pal}} only in FRIENDS: {line}");
+            let words = s.fill(line, &Memories::default(), None);
+            assert!(!words.contains('{') && !words.contains('}'), "unknown {{word}}: {line}");
+            assert!(words.chars().count() <= FITS, "too long for the bubble ({} > {FITS}): {words}", words.chars().count());
+        }
+        assert!(unhinged::ANYTIME.len() >= 20 && unhinged::FRIENDS.len() >= 5);
+    }
+
+    /// Unhinged lines over a month of evenings: a surprise, not the main thing.
+    #[test]
+    fn unhinged_is_rare_and_can_be_switched_off() {
+        let count = |on: bool, here: Vec<Guest>| {
+            let mut m = Memories::default();
+            let mut dice = Dice::new(42);
+            let (mut wild, mut all, mut friends) = (0, 0, 0);
+            for d in 0..30 {
+                let s = Scene { today: day(d), days: d as u32 + 1, unhinged: on, here: here.clone(), ..scene(Temper::Chatty) };
+                let mut today = 0;
+                for i in 0..20 {
+                    let words = speak(i == 0, &s, &mut m, &mut dice).unwrap();
+                    all += 1;
+                    let is = |l: &&str| s.fill(l, &m, None) == words;
+                    if unhinged::ANYTIME.iter().any(is) || unhinged::FRIENDS.iter().any(is) {
+                        wild += 1;
+                        today += 1;
+                        assert!(d >= 1 && i > 0, "never the first day or a hello");
+                        friends += usize::from(unhinged::FRIENDS.iter().any(is));
+                    }
+                }
+                assert!(today <= unhinged::PER_DAY);
+            }
+            (wild, all, friends)
+        };
+        assert_eq!(count(false, vec![]).0, 0);
+        let (wild, all, friends) = count(true, vec![]);
+        assert!((10..=all / 8).contains(&wild), "{wild} of {all}");
+        assert_eq!(friends, 0, "no friend lines with nobody here");
+        let guest = Guest { who: "Sam".into(), pal: "Pixel".into(), days: 6 };
+        assert!(count(true, vec![guest]).2 > 0);
     }
 
     #[test]

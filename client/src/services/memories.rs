@@ -98,6 +98,9 @@ pub struct Memories {
     pub joked: String,
     pub recalled: String,
     pub pets: u32,
+    /// The last day it said something unhinged, and how many that day.
+    pub unhinged_day: String,
+    pub unhinged_today: u32,
 }
 
 /// Days from `then` to `now` (both "YYYY-MM-DD"); 0 if either is no date or

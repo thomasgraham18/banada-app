@@ -13,6 +13,8 @@ MINOR for features or breaking changes and PATCH for fixes).
   takes them away; it arrives the next time their Banada is open, counts once, and never goes below nothing.
   Friends get a note for a gift ("A gift from Thomas"); taking away is quiet. A gift that hasn't arrived yet can
   be taken back. Banada now tells the site what is in its igloo, for the owner only (never other friends).
+- **Your buddy is a little unhinged.** Once in a while, out of nowhere, it says something rude, crude or way out of
+  line instead of its usual small talk (at most twice a day). Don't like it? Settings has a switch.
 
 ## [0.19.1] - 2026-12-21
 
