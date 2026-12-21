@@ -70,6 +70,9 @@ pub struct Settings {
     pub quit_on_close: bool,
     /// The one-time "Banada is still in the tray" pop-up was shown.
     pub tray_hint_shown: bool,
+    /// Show the WinUtil tab (off unless switched on: its tweaks change
+    /// Windows itself).
+    pub show_winutil: bool,
     /// Fields from a newer version, kept as they are.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
@@ -128,6 +131,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
     Settings {
         start_page: take(&mut fields, "start_page"),
         last_page: take(&mut fields, "last_page"),
+        show_winutil: take(&mut fields, "show_winutil"),
         skip_update_checks: take(&mut fields, "skip_update_checks"),
         downloads_folder: take(&mut fields, "downloads_folder"),
         skip_content_checks: take(&mut fields, "skip_content_checks"),

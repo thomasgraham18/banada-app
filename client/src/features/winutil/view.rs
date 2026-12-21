@@ -1,0 +1,258 @@
+//! Drawing the WinUtil page.
+
+use banada_core::winutil::{Item, Kind, Lists, Undo, PROJECT_URL};
+use banada_ui::{self as kit, plural, space, text_medium, Tone};
+use eframe::egui::{self, RichText};
+
+use super::{Action, Part, WinUtil};
+
+/// Does `search` (already in lower case) appear in any of these?
+fn matches(search: &str, texts: &[&str]) -> bool {
+    search.is_empty() || texts.iter().any(|t| t.to_lowercase().contains(search))
+}
+
+/// The groups of a list, in the order they first appear.
+fn groups<T>(all: &[T], shown: impl Fn(&T) -> bool, group: impl Fn(&T) -> &str) -> Vec<(String, Vec<&T>)> {
+    let mut out: Vec<(String, Vec<&T>)> = Vec::new();
+    for item in all.iter().filter(|i| shown(i)) {
+        let name = group(item);
+        match out.iter_mut().find(|(n, _)| n == name) {
+            Some((_, items)) => items.push(item),
+            None => out.push((name.to_owned(), vec![item])),
+        }
+    }
+    out
+}
+
+fn description(ui: &mut egui::Ui, text: &str) {
+    if !text.is_empty() {
+        ui.label(RichText::new(text).color(kit::MUTED));
+    }
+}
+
+impl WinUtil {
+    pub(super) fn draw(&mut self, ui: &mut egui::Ui, action: &mut Option<Action>) {
+        let subtitle = "Chris Titus Tech's Windows Utility: install apps, tweak and fix Windows.";
+        if kit::page_header(ui, "WinUtil", Some(subtitle), |ui| {
+            kit::secondary_button(ui, "Refresh", self.loader.is_none())
+        }) {
+            *action = Some(Action::Refresh);
+        }
+        ui.horizontal_wrapped(|ui| {
+            if let Some(saved) = &self.saved {
+                kit::mono_label(ui, &format!("Release {}", saved.version), 11.0, kit::MUTED, 0.12);
+            }
+            if self.loader.is_some() {
+                ui.spinner();
+                ui.label(RichText::new("Checking GitHub for the newest version…").color(kit::MUTED));
+            }
+            ui.hyperlink_to("Made by Chris Titus Tech (MIT licence)", PROJECT_URL);
+        });
+        if let Some(problem) = &self.problem {
+            ui.label(RichText::new(problem).color(kit::WARN));
+        }
+        ui.add_space(space::M);
+        // Taken out while drawing: the icons need `&mut self` meanwhile.
+        let Some(saved) = self.saved.take() else { return };
+
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = space::L;
+            for (part, name) in Part::ALL {
+                let color = if part == self.part { kit::CYAN } else { kit::MUTED };
+                if kit::link(ui, name, color, true) && part != self.part {
+                    *action = Some(Action::Show(part));
+                }
+            }
+        });
+        ui.add_space(space::S);
+        kit::form::text_field_hint(ui, &mut self.search, true, "Search");
+        ui.add_space(space::S);
+        let ((), clear) = kit::split_row(
+            ui,
+            |ui| {
+                let chosen = match self.picks.len() {
+                    0 => "Nothing chosen yet.".to_owned(),
+                    n => format!("{} chosen.", plural(n, "item")),
+                };
+                ui.label(RichText::new(chosen).color(kit::TEXT_BODY));
+            },
+            |ui| self.picks.len() > 0 && kit::small_button(ui, "Clear", true),
+        );
+        if clear {
+            *action = Some(Action::Clear);
+        }
+        ui.add_space(space::M);
+
+        let search = self.search.trim().to_lowercase();
+        let any = match self.part {
+            Part::Apps => self.draw_apps(ui, &saved.lists, &search, action),
+            Part::Tweaks => {
+                if search.is_empty() {
+                    self.draw_presets(ui, &saved.lists, false, action);
+                }
+                self.draw_items(ui, &saved.lists.tweaks, &search, action)
+            }
+            Part::Features => self.draw_items(ui, &saved.lists.features, &search, action),
+            Part::BuiltIn => {
+                if search.is_empty() {
+                    self.draw_presets(ui, &saved.lists, true, action);
+                }
+                self.draw_built_in(ui, &saved.lists, &search, action)
+            }
+        };
+        if !any {
+            ui.label(RichText::new("Nothing here matches your search.").color(kit::MUTED));
+        }
+        self.saved = Some(saved);
+    }
+
+    fn tick(&self, ui: &mut egui::Ui, key: &str, name: &str, enabled: bool, action: &mut Option<Action>) {
+        let mut on = self.picks.ticked.contains(key);
+        let label = RichText::new(name).font(text_medium(15.0)).color(kit::TEXT);
+        if ui.add_enabled(enabled, egui::Checkbox::new(&mut on, label)).changed() {
+            *action = Some(Action::Tick(key.to_owned(), on));
+        }
+    }
+
+    fn draw_presets(&self, ui: &mut egui::Ui, lists: &Lists, built_in: bool, action: &mut Option<Action>) {
+        ui.horizontal_wrapped(|ui| {
+            kit::mono_label(ui, "Chris's picks", 11.0, kit::MUTED, 0.2);
+            for (name, keys) in &lists.presets {
+                if keys.iter().any(|k| lists.built_in.iter().any(|b| &b.key == k)) == built_in {
+                    let label = if built_in { "Suggested" } else { name };
+                    if kit::small_button(ui, label, true) {
+                        *action = Some(Action::Preset(name.clone()));
+                    }
+                }
+            }
+        });
+        ui.add_space(space::M);
+    }
+
+    fn draw_apps(&mut self, ui: &mut egui::Ui, lists: &Lists, search: &str, action: &mut Option<Action>) -> bool {
+        let groups = groups(&lists.apps, |a| matches(search, &[&a.name, &a.description]), |a| &a.category);
+        for (name, apps) in &groups {
+            kit::section_label(ui, name);
+            for app in apps {
+                ui.horizontal(|ui| {
+                    let icon = self.icons.get(ui.ctx(), &app.key, lists.icons.get(&app.key));
+                    let size = egui::vec2(24.0, 24.0);
+                    match icon {
+                        Some(t) => ui.add(egui::Image::new((t.id(), size))),
+                        None => ui.allocate_response(size, egui::Sense::hover()),
+                    };
+                    self.tick(ui, &app.key, &app.name, app.installable, action);
+                    if app.foss {
+                        kit::badge(ui, "Open source", Tone::Ok);
+                    }
+                    if app.link.starts_with("https://") {
+                        ui.hyperlink_to("Website", &app.link);
+                    }
+                });
+                description(ui, &app.description);
+                kit::divider(ui);
+            }
+            ui.add_space(space::L);
+        }
+        !groups.is_empty()
+    }
+
+    fn draw_items(&self, ui: &mut egui::Ui, items: &[Item], search: &str, action: &mut Option<Action>) -> bool {
+        // Buttons act at once, so they wait until Banada can run them.
+        let shown = |i: &Item| i.kind != Kind::Button && matches(search, &[&i.name, &i.description]);
+        let mut groups = groups(items, shown, |i| &i.category);
+        // The risky ones last, as in WinUtil.
+        groups.sort_by_key(|(_, items)| items.iter().any(|i| i.caution));
+        for (name, items) in &groups {
+            ui.horizontal(|ui| {
+                kit::section_label(ui, name);
+                if items.iter().any(|i| i.caution) {
+                    kit::badge(ui, "Caution", Tone::Warn);
+                }
+            });
+            for item in items {
+                self.draw_item(ui, item, action);
+                kit::divider(ui);
+            }
+            ui.add_space(space::L);
+        }
+        !groups.is_empty()
+    }
+
+    fn draw_item(&self, ui: &mut egui::Ui, item: &Item, action: &mut Option<Action>) {
+        match &item.kind {
+            Kind::Tick => {
+                ui.horizontal(|ui| {
+                    self.tick(ui, &item.key, &item.name, true, action);
+                    let note = match item.undo {
+                        Undo::Yes => None,
+                        Undo::Partly => Some("Partly undoable"),
+                        Undo::No => Some("No undo"),
+                    };
+                    if let Some(note) = note {
+                        kit::badge(ui, note, Tone::Neutral);
+                    }
+                });
+                description(ui, &item.description);
+            }
+            Kind::Toggle => {
+                let now = self.on.get(&item.key).copied().unwrap_or(false);
+                let wanted = self.picks.toggles.get(&item.key).copied();
+                let ((), side) = kit::split_row(
+                    ui,
+                    |ui| {
+                        ui.label(RichText::new(&item.name).font(text_medium(15.0)).color(kit::TEXT));
+                        description(ui, &item.description);
+                    },
+                    |ui| {
+                        let chosen = usize::from(wanted.unwrap_or(now));
+                        // The switch names its halves by their label, so
+                        // each row needs its own id.
+                        let side = ui
+                            .push_id(&item.key, |ui| {
+                                kit::segmented(ui, ["Off", "On"], chosen, [kit::MUTED, kit::CYAN], true)
+                            })
+                            .inner;
+                        if wanted.is_some() {
+                            kit::badge(ui, "Will change", Tone::Warn);
+                        }
+                        side
+                    },
+                );
+                if let Some(side) = side {
+                    *action = Some(Action::Toggle(item.key.clone(), side == 1));
+                }
+            }
+            Kind::Choice(options) => {
+                ui.label(RichText::new(&item.name).font(text_medium(15.0)).color(kit::TEXT));
+                description(ui, &item.description);
+                let mut current = self.picks.choices.get(&item.key).cloned().unwrap_or_default();
+                let nice = |o: &str| o.replace('_', " ");
+                let label = if current.is_empty() { "Leave as it is".to_owned() } else { nice(&current) };
+                let mut all = vec![(String::new(), "Leave as it is".to_owned())];
+                // WinUtil's own "Default" means the same as leaving it.
+                all.extend(options.iter().filter(|o| *o != "Default").map(|o| (o.clone(), nice(o))));
+                if kit::form::dropdown(ui, &item.key, &label, &all, &mut current) {
+                    *action = Some(Action::Choose(item.key.clone(), current));
+                }
+            }
+            Kind::Button => {}
+        }
+    }
+
+    fn draw_built_in(&self, ui: &mut egui::Ui, lists: &Lists, search: &str, action: &mut Option<Action>) -> bool {
+        ui.label(RichText::new("Tick the apps that came with Windows and that you want to remove.").color(kit::TEXT_BODY));
+        ui.add_space(space::M);
+        let groups = groups(&lists.built_in, |b| matches(search, &[&b.name, &b.description]), |b| &b.category);
+        for (name, apps) in &groups {
+            kit::section_label(ui, name);
+            for app in apps {
+                self.tick(ui, &app.key, &app.name, true, action);
+                description(ui, &app.description);
+                kit::divider(ui);
+            }
+            ui.add_space(space::L);
+        }
+        !groups.is_empty()
+    }
+}

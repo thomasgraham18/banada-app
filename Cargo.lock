@@ -453,9 +453,11 @@ version = "0.13.0"
 dependencies = [
  "banada-core",
  "banada-ui",
+ "base64 0.22.1",
  "dirs",
  "eframe",
  "mccp-core",
+ "png",
  "rfd",
  "serde",
  "serde_json",

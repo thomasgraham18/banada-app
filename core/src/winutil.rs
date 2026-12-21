@@ -221,6 +221,23 @@ pub struct Item {
     pub kind: Kind,
     pub undo: Undo,
     pub link: String,
+    /// The registry values it sets (none for a choice).
+    pub settings: Vec<RegSetting>,
+}
+
+/// One registry value of a tweak, as WinUtil writes it down.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct RegSetting {
+    /// e.g. `HKCU:\Software\...`.
+    pub path: String,
+    pub name: String,
+    /// What it holds with the tweak on.
+    pub value: String,
+    /// ... and with it off.
+    pub original_value: String,
+    /// What a missing value counts as: "true" (on), "false" (off).
+    pub default_state: Option<String>,
 }
 
 /// An app that comes with Windows.
@@ -398,9 +415,55 @@ fn items(raw: Pairs<RawItem>) -> Vec<Item> {
                 kind,
                 undo,
                 link: r.link,
+                // Only decides how a preference is shown; one that can't be
+                // read shows as off.
+                settings: r.registry.and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default(),
             })
         })
         .collect()
+}
+
+/// Is a preference on right now? The same rule as WinUtil's own
+/// `Get-WinUtilToggleStatus`: every value must be the "on" one. Only reads.
+pub fn is_on(settings: &[RegSetting]) -> bool {
+    !settings.is_empty() && is_on_with(settings, read_value)
+}
+
+fn is_on_with(settings: &[RegSetting], read: impl Fn(&str, &str) -> Option<String>) -> bool {
+    settings.iter().all(|s| {
+        let now = read(&s.path, &s.name).or_else(|| match s.default_state.as_deref() {
+            Some("true") => Some(s.value.clone()),
+            Some("false") => Some(s.original_value.clone()),
+            _ => None,
+        });
+        now.is_some_and(|v| v.eq_ignore_ascii_case(&s.value))
+    })
+}
+
+/// A registry value as text (numbers in decimal, as WinUtil lists them).
+#[cfg(windows)]
+fn read_value(path: &str, name: &str) -> Option<String> {
+    use winreg::{enums::*, RegKey};
+    let (hive, rest) = path.split_once(":\\")?;
+    let root = match hive.to_ascii_uppercase().as_str() {
+        "HKCU" => HKEY_CURRENT_USER,
+        "HKLM" => HKEY_LOCAL_MACHINE,
+        "HKU" => HKEY_USERS,
+        "HKCR" => HKEY_CLASSES_ROOT,
+        _ => return None,
+    };
+    let key = RegKey::predef(root).open_subkey_with_flags(rest, KEY_READ).ok()?;
+    match key.get_raw_value(name).ok()?.vtype {
+        REG_DWORD => key.get_value::<u32, _>(name).ok().map(|v| v.to_string()),
+        REG_QWORD => key.get_value::<u64, _>(name).ok().map(|v| v.to_string()),
+        REG_SZ | REG_EXPAND_SZ => key.get_value::<String, _>(name).ok(),
+        _ => None,
+    }
+}
+
+#[cfg(not(windows))]
+fn read_value(_path: &str, _name: &str) -> Option<String> {
+    None
 }
 
 /// WinUtil splits on `|` where there is one, else on spaces.
@@ -520,6 +583,29 @@ mod tests {
         assert_eq!(tweak("WPFchangedns").kind, Kind::Choice(vec!["Default".into(), "Google".into()]));
         // A control this version doesn't know is left out, not guessed at.
         assert!(l.tweaks.iter().all(|t| t.key != "WPFNew"));
+    }
+
+    #[test]
+    fn a_preference_is_on_when_every_value_is() {
+        let s = |name: &str, default: Option<&str>| RegSetting {
+            path: r"HKCU:\X".into(),
+            name: name.into(),
+            value: "1".into(),
+            original_value: "0".into(),
+            default_state: default.map(str::to_owned),
+        };
+        let read = |_: &str, name: &str| match name {
+            "on" => Some("1".to_owned()),
+            "off" => Some("0".to_owned()),
+            _ => None,
+        };
+        assert!(is_on_with(&[s("on", None)], read));
+        assert!(!is_on_with(&[s("on", None), s("off", None)], read));
+        // Not set: what WinUtil says it then counts as.
+        assert!(is_on_with(&[s("missing", Some("true"))], read));
+        assert!(!is_on_with(&[s("missing", Some("false"))], read));
+        assert!(!is_on_with(&[s("missing", None)], read));
+        assert!(!is_on(&[]));
     }
 
     #[test]

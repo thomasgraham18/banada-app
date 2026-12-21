@@ -7,12 +7,13 @@
 pub mod downloads;
 pub mod minecraft;
 pub mod mods;
+pub mod winutil;
 
 use banada_core::catalog::Catalog;
 use banada_ui::Tone;
 use eframe::egui;
 
-use crate::services::{notify::Notifications, settings::SettingsStore, tasks::Tasks};
+use crate::services::{notify::Notifications, settings::{Settings, SettingsStore}, tasks::Tasks};
 
 /// What a feature can use from the app: the shared services.
 pub struct Cx<'a> {
@@ -130,6 +131,10 @@ pub trait Feature {
     fn icon(&self) -> banada_ui::Icon {
         banada_ui::Icon::Layers
     }
+    /// Whether it is offered at all (in the navigation and on Home).
+    fn visible(&self, _settings: &Settings) -> bool {
+        true
+    }
     /// The feature's card on Home.
     fn card(&self) -> Card;
     /// The card's button was pressed. Return true to open the feature too.
@@ -175,6 +180,7 @@ pub fn all(cx: &mut Cx) -> Vec<Box<dyn Feature>> {
         Box::new(mods::Mods::new(cx)),
         Box::new(minecraft::Minecraft::new(cx)),
         Box::new(downloads::Downloads::new(cx)),
+        Box::new(winutil::WinUtil::new()),
     ]
 }
 
