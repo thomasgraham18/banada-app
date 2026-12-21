@@ -28,7 +28,7 @@ pub struct PcInfo {
     /// Installed memory; 0 = unknown.
     pub memory_mb: u64,
     pub graphics: Vec<Graphics>,
-    /// The drives Banada and its packs use, Windows' own first.
+    /// The PC's drives: Windows' own first, then the ones Banada and its packs use.
     pub disks: Vec<Disk>,
     /// Versions of the Javas found, newest first ("25.0.5").
     pub java: Vec<String>,
@@ -99,7 +99,7 @@ impl PcInfo {
             text(&mut g.driver);
             g.driver_date = g.driver_date.take().filter(|d| parse_date(d).is_some());
         }
-        self.disks.truncate(4);
+        self.disks.truncate(8);
         self.disks.iter_mut().for_each(|d| text(&mut d.name));
         self.java.truncate(8);
         self.java.iter_mut().for_each(text);
