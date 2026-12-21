@@ -3,7 +3,8 @@
 Last updated: 2026-12-21. Read `agent.md` first for conventions and rules.
 
 ## Where things stand
-- **Banada 0.17.0** is released (2026-12-21): the sidebar folds, buddy names come from a wheel, and there is an
+- **Banada 0.18.0** is released (2026-12-21): the WinUtil page.
+- 0.17.0 (2026-12-21): the sidebar folds, buddy names come from a wheel, and there is an
   optional dark theme.
 - 0.16.0 (2026-12-21) added the buddy's own page, growth points, achievements and their
   Discord posts (Banada Bot 89f6aa1), and a new README.
@@ -31,6 +32,9 @@ Last updated: 2026-12-21. Read `agent.md` first for conventions and rules.
   (`scripts/icons.py`). The data folder stays `BanadaMods` (renaming it would orphan installs).
 
 ## Open, needs the owner
+- **WinUtil on a normal Windows 11 PC** (owner, 2026-12-21: released without it, do it later): in Windows
+  Sandbox, which works after a restart. Real changes were only tried on GitHub's machines, where nobody
+  has to press Yes for administrator. Still to try: that question (Yes and No), and installing an app on Windows 11.
 - **On-screen checks never done** (kept for later, owner 2026-12-20): a Minecraft install and
   update through Prism end to end; the admin's Server page since it moved to the shared crates;
   the Banada Panel installer; a real server jar with real Modrinth downloads; "Close anyway"
