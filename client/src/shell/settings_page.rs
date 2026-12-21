@@ -183,6 +183,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx, updates: &mut Updates, content: &mut
             ui.add_space(space::M);
             zoom_card(ui, cx);
             ui.add_space(space::M);
+            player_card(ui, cx);
+            ui.add_space(space::M);
 
             updates_card(ui, cx, updates);
             ui.add_space(space::M);
@@ -456,6 +458,26 @@ fn quiet_card(ui: &mut egui::Ui, cx: &mut Cx) {
         let mut visits = !cx.settings.get().skip_visits;
         if ui.checkbox(&mut visits, "Let buddies visit").changed() {
             cx.settings.update(|s| s.skip_visits = !visits);
+        }
+    });
+}
+
+/// The music player at the bottom of the window.
+fn player_card(ui: &mut egui::Ui, cx: &mut Cx) {
+    kit::card(ui, |ui| {
+        ui.label(RichText::new("Music player").font(text_strong(15.0)).color(kit::TEXT));
+        ui.add_space(space::S);
+        ui.label(
+            RichText::new(
+                "While Spotify or another player is playing or paused on this PC, a small player shows at the bottom of \
+                 Banada. It needs no sign-in, and what you listen to never leaves your PC.",
+            )
+            .color(kit::TEXT_BODY),
+        );
+        ui.add_space(space::S);
+        let mut show = !cx.settings.get().skip_player;
+        if ui.checkbox(&mut show, "Show the music player").changed() {
+            cx.settings.update(|s| s.skip_player = !show);
         }
     });
 }

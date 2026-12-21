@@ -9,6 +9,7 @@ mod help_bar;
 mod check_page;
 mod home;
 mod optins_page;
+mod player;
 mod settings_page;
 mod sign_in;
 mod snow_run;
@@ -129,6 +130,8 @@ pub struct App {
     /// The ticks on the sharing choices screen.
     choices: optins_page::Choices,
     media: Media,
+    /// The strip for what plays.
+    player: player::Player,
     /// Signing in with Discord.
     account: Account,
     buddy: buddy::BuddyUi,
@@ -223,6 +226,7 @@ impl App {
             game_watch: Default::default(),
             choices: Default::default(),
             media: Default::default(),
+            player: Default::default(),
             account,
             buddy: Default::default(),
             snow_run: Default::default(),
@@ -257,6 +261,10 @@ impl App {
             app.snow_run.preview_from_env();
             preview = app.games.preview_from_env(&mut app.settings);
             app.friends.preview_from_env();
+            // `music`: a made-up song; the PC isn't listened to.
+            if let Some(track) = std::env::var("BANADA_BUDDY_PREVIEW").ok().and_then(|words| player::sample(&words)) {
+                app.media.make_up(track);
+            }
             // `optins`: the sharing choices. With any other word they are
             // out of the way of what is being looked at.
             if let Ok(words) = std::env::var("BANADA_BUDDY_PREVIEW") {
@@ -531,11 +539,12 @@ impl App {
         }
         let settings = self.settings.get();
         let dances = !self.hidden && buddy::has_buddy(settings) && !settings.skip_buddy_dance;
-        self.media.listen(dances, || {
+        let listens = !self.hidden && (dances || !settings.skip_player);
+        self.media.listen(listens, || {
             let ctx = ctx.clone();
             Box::new(move || ctx.request_repaint())
         });
-        if let Some(wait) = self.buddy.hear(self.media.playing()) {
+        if let Some(wait) = self.buddy.hear(self.media.playing().filter(|_| dances)) {
             ctx.request_repaint_after(wait);
         }
         // Whoever is signed in by now, before the buddy counts today.
@@ -1152,6 +1161,17 @@ impl eframe::App for App {
         if !wrapping {
             if let Some(go) = self.update_banner(ui) {
                 nav = Some(go);
+            }
+        }
+
+        // The music player, under the page. Not under the games, which need the
+        // room and the player's whole attention.
+        if !wrapping && !self.settings.get().skip_player && !in_entry(self.page, Page::PolarPulse) {
+            if let Some(track) = self.media.track() {
+                if let Some(command) = self.player.show(ui, &track) {
+                    self.media.send(command);
+                    ctx.request_repaint();
+                }
             }
         }
 

@@ -30,7 +30,7 @@ use std::{
 use banada_core::{
     account::{Keep, Outcome},
     aura::Aura,
-    buddy::{growth, Buddy, Species, Card, CardPost, Doing, Feat, Friend, Gift, Purse, Stage, MAX_GOT, NAME_CHARS, Reroll},
+    buddy::{growth, or_default, Buddy, Species, Card, CardPost, Doing, Feat, Friend, Gift, Purse, Stage, MAX_GOT, NAME_CHARS, Reroll},
     identity::clean_name,
     visit::{Ask, Kind, Reply, Word, MAX_KEY},
     pc_card::{PackNews, PcCard},
@@ -60,8 +60,9 @@ const GIFTS_KEPT: usize = 30;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Kept {
-    /// `None`: the friend turned usage off.
-    #[serde(default)]
+    /// `None`: the friend turned usage off (or it is an animal from a newer
+    /// Banada than this one: their app sends it again).
+    #[serde(default, deserialize_with = "or_default")]
     card: Option<Card>,
     /// When its card first came (seconds since 1970, UTC).
     hatched: u64,
@@ -854,6 +855,24 @@ mod tests {
         people.access.set_approved(SAM, false).unwrap();
         let friends = parse_lineup(lineup.post(JO, JO, true, &body("Moose", 5), &people, 2001).unwrap().as_bytes()).unwrap();
         assert_eq!(friends.len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_animal_from_a_newer_banada_doesnt_cost_the_whole_file() {
+        let (dir, people) = setup("newer");
+        let lineup = Lineup::open(&dir);
+        lineup.post(SAM, SAM, true, &body("Pixel", 1), &people, 1000).unwrap();
+        lineup.post(JO, JO, true, &body("Moose", 1), &people, 1001).unwrap();
+        // As a newer server left it.
+        let mut kept: serde_json::Value = serde_json::from_slice(&fs::read(file(&dir)).unwrap()).unwrap();
+        kept[SAM]["card"]["species"] = "yeti".into();
+        fs::write(file(&dir), kept.to_string()).unwrap();
+        let lineup = Lineup::open(&dir);
+        let answer = lineup.post(JO, JO, true, &body("Moose", 1), &people, 2000).unwrap();
+        let names: Vec<String> = parse_lineup(answer.as_bytes()).unwrap().into_iter().map(|f| f.card.name).collect();
+        assert_eq!(names, ["Moose"]);
+        assert!(!dir.join("buddies.damaged.json").exists());
         let _ = fs::remove_dir_all(&dir);
     }
 

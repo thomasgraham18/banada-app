@@ -12,6 +12,11 @@ MINOR for features or breaking changes and PATCH for fixes).
   also under Settings, "Size", and is remembered. Banada Admin has the same keys. A window never zooms further
   than it has room for, and in a narrow one the sidebar folds down to its icons by itself. Banada Panel gets the
   keys with its next release.
+- Four new buddies: reindeer, lynx, sea otter and snow crab. Buddies you already have stay as they are.
+- **Music player:** while Spotify or another player is playing or paused on your PC, a small player at the bottom of
+  Banada shows the cover, title and artist, how far the song is, and buttons for shuffle, previous, play/pause, next
+  and repeat. Click the progress line to jump in the song. No sign-in, and what you listen to never leaves your PC.
+  Buttons your player doesn't support are greyed out. Turn it off in Settings.
 
 ## [0.22.0] - 2026-12-21
 

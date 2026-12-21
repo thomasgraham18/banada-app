@@ -450,8 +450,8 @@ impl SnowRun {
         let mut x = BUDDY_X;
         let mut lift = w.y;
         if w.low {
-            if matches!(dressed.buddy.species, Species::Seal | Species::Narwhal) {
-                // Already on their bellies: just flatter.
+            if matches!(dressed.buddy.species, Species::Seal | Species::Narwhal | Species::Crab) {
+                // Already low down: just flatter.
                 pose = Pose { scale: vec2(1.08, 0.66), ..Pose::default() };
             } else {
                 // Face first, belly down.
