@@ -379,6 +379,7 @@ impl App {
         }
         let facts = buddy::facts(&self.features, &self.tasks, self.content.offline(), self.friends.just_came().is_some());
         self.buddy.came_in(self.friends.just_came());
+        self.buddy.meet(self.friends.others(), &mut self.settings);
         self.buddy.poll(&facts, &self.features, &mut self.settings, &mut self.notes, !self.hidden);
         let Some(tray) = &self.tray else { return };
         if !buddy::has_buddy(self.settings.get()) {
