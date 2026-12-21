@@ -12,6 +12,9 @@
 //! * `<install id>.seen`: touched by "still here". A file of its own, so the
 //!   server never writes back a password the admin tool just blanked.
 //!
+//! When a session finishes (their goodbye, `dismiss`, a newer request, or
+//! expiry) it goes into `help_history`, without the password.
+//!
 //! The site server and Banada Admin are usually two programs; these files are
 //! how one tells the other, one at a time (`lock`).
 
@@ -28,7 +31,7 @@ use banada_core::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{inbox::Refused, server::ClientInfo, usage};
+use crate::{help_history, inbox::Refused, server::ClientInfo, usage};
 
 /// Longest `/help` body accepted.
 pub const MAX_BYTES: usize = 4 * 1024;
@@ -54,12 +57,15 @@ pub struct Request {
     pub pc: Option<PcInfo>,
     /// The owner dismissed or ended it: their app is told, then closes it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    ended: bool,
+    pub(crate) ended: bool,
+    /// When the owner pressed Connect (the first time).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) connected: Option<u64>,
 }
 
 impl Request {
     pub fn new(id: String, session: String, remote_id: String, password: Option<String>, t: u64) -> Request {
-        Request { id, session, remote_id, password, t, pc: None, ended: false }
+        Request { id, session, remote_id, password, t, pc: None, ended: false, connected: None }
     }
 }
 
@@ -80,7 +86,7 @@ fn seen_file(dir: &Path, id: &str) -> PathBuf {
 
 /// Held while the files are read and changed, in either program, so neither
 /// undoes what the other just wrote. The system lets go if a program dies.
-fn lock(dir: &Path) -> std::io::Result<fs::File> {
+pub(crate) fn lock(dir: &Path) -> std::io::Result<fs::File> {
     fs::create_dir_all(folder(dir))?;
     let file = fs::File::create(folder(dir).join("lock"))?;
     file.lock()?;
@@ -107,6 +113,15 @@ fn remove(dir: &Path, id: &str) {
     }
 }
 
+/// The request is over: note it in the history, unless `dismiss` already
+/// did. Needs the lock. The history is a convenience: trouble writing it
+/// must not keep a password on disk.
+fn finished(dir: &Path, request: &Request, ended: u64) {
+    if !request.ended {
+        let _ = help_history::record(dir, request, ended);
+    }
+}
+
 /// Check and act on one post. `client` is who sent it; the server has
 /// already checked that it is approved. A friend can only ever touch their
 /// own request.
@@ -122,6 +137,14 @@ pub fn accept(dir: &Path, client: Option<&ClientInfo>, body: &[u8], now: u64) ->
         HelpPost::Ask { session, remote_id, password, pc } => {
             let mut request = Request::new(id.clone(), session, remote_id, Some(password), now);
             request.pc = pc.map(|pc| pc.cleaned());
+            if let Some(old) = read(dir, id) {
+                if old.session == request.session {
+                    // The same ask, tried again.
+                    request.connected = old.connected;
+                } else {
+                    finished(dir, &old, now);
+                }
+            }
             write(dir, &request).and_then(|()| fs::write(seen_file(dir, id), b"")).map_err(|_| Refused::Full)
         }
         HelpPost::Alive { session } => {
@@ -132,7 +155,8 @@ pub fn accept(dir: &Path, client: Option<&ClientInfo>, body: &[u8], now: u64) ->
         }
         HelpPost::End { session } => {
             // An old session's goodbye must not remove a newer request.
-            if current(&session).is_some() {
+            if let Some(request) = current(&session) {
+                finished(dir, &request, now);
                 remove(dir, id);
             }
             Ok(())
@@ -143,14 +167,20 @@ pub fn accept(dir: &Path, client: Option<&ClientInfo>, body: &[u8], now: u64) ->
 /// The owner is connecting: blank the stored password (it was read by
 /// `waiting`), leaving the request so both sides know it is being handled.
 pub fn take(dir: &Path, request: &Request) -> std::io::Result<()> {
-    change(dir, request, |stored| Request { password: None, ..stored })
+    change(dir, request, |stored| {
+        let connected = stored.connected.or_else(|| (!stored.ended).then(usage::now_secs));
+        Request { password: None, connected, ..stored }
+    })
 }
 
 /// The owner doesn't want this request, or is done with it: it is gone from
 /// `waiting`, and the friend's app closes the session within seconds. A newer
 /// request from the same friend stays.
 pub fn dismiss(dir: &Path, request: &Request) -> std::io::Result<()> {
-    change(dir, request, |stored| Request { password: None, ended: true, ..stored })
+    change(dir, request, |stored| {
+        finished(dir, &stored, usage::now_secs());
+        Request { password: None, ended: true, ..stored }
+    })
 }
 
 fn change(dir: &Path, request: &Request, how: impl FnOnce(Request) -> Request) -> std::io::Result<()> {
@@ -183,6 +213,11 @@ fn waiting_at(dir: &Path, now: SystemTime) -> Vec<Request> {
         let seen = touched(&path).max(touched(&seen_file(dir, id)));
         let gone = seen.is_none_or(|t| now.duration_since(t).is_ok_and(|d| d > Duration::from_secs(EXPIRES_AFTER_SECS)));
         if gone {
+            // It ended when it was last heard from, not now that we noticed.
+            if let Some(request) = read(dir, id) {
+                let last = seen.and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(request.t, |d| d.as_secs());
+                finished(dir, &request, last);
+            }
             remove(dir, id);
         } else if let Some(request) = read(dir, id).filter(|r| !r.ended) {
             all.push(request);
@@ -228,8 +263,14 @@ mod tests {
         HelpPost::Ask { session: session.into(), remote_id: "123456789".into(), password: password.into(), pc: Some(Box::new(PcInfo { memory_mb: 16_000, ..PcInfo::default() })) }
     }
 
+    /// Everything in the help folder and beside it (the history).
     fn everything_written(dir: &Path) -> String {
-        fs::read_dir(folder(dir)).into_iter().flatten().flatten().map(|e| fs::read_to_string(e.path()).unwrap()).collect()
+        let read = |d: PathBuf| fs::read_dir(d).into_iter().flatten().flatten().filter(|e| e.path().is_file());
+        read(dir.to_owned()).chain(read(folder(dir))).map(|e| fs::read_to_string(e.path()).unwrap()).collect()
+    }
+
+    fn requests_written(dir: &Path) -> usize {
+        fs::read_dir(folder(dir)).into_iter().flatten().flatten().filter(|e| e.path().file_name().is_some_and(|n| n != "lock")).count()
     }
 
     #[test]
@@ -251,7 +292,11 @@ mod tests {
         assert!(!everything_written(&dir).contains(&pw));
 
         post(&dir, A, &HelpPost::End { session: s }).unwrap();
-        assert!(waiting(&dir).is_empty() && everything_written(&dir).is_empty());
+        assert!(waiting(&dir).is_empty() && requests_written(&dir) == 0);
+        let history = help_history::all(&dir);
+        assert_eq!(history.len(), 1);
+        assert!(history[0].1.connected.is_some());
+        assert!(!everything_written(&dir).contains(&pw));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -284,8 +329,42 @@ mod tests {
         let after = |secs| SystemTime::now() + Duration::from_secs(secs);
         assert_eq!(waiting_at(&dir, after(EXPIRES_AFTER_SECS - 5)).len(), 1);
         assert!(waiting_at(&dir, after(EXPIRES_AFTER_SECS + 5)).is_empty());
-        assert!(everything_written(&dir).is_empty(), "the password is gone from the disk too");
+        assert_eq!(requests_written(&dir), 0, "the password is gone from the disk too");
+        assert!(!everything_written(&dir).contains("123456789"));
+        let history = help_history::all(&dir);
+        assert_eq!((history.len(), history[0].1.connected), (1, None));
+        assert!(history[0].1.ended < usage::now_secs() + 5, "when it was last heard from");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn every_way_of_ending_is_noted_once_and_never_the_password() {
+        let dir = tmp("noted").join("usage");
+        let (s1, s2, s3, pw) = (new_session(), new_session(), new_session(), new_password().unwrap());
+        fs::create_dir_all(dir.parent().unwrap().join("mock")).unwrap();
+        fs::write(dir.parent().unwrap().join("mock").join("site.json"), br#"{"owner":"Tom"}"#).unwrap();
+        // Dismissed, then the app's goodbye: one entry.
+        post(&dir, A, &ask(&s1, &pw)).unwrap();
+        post(&dir, A, &ask(&s1, &pw)).unwrap();
+        let first = waiting(&dir).remove(0);
+        take(&dir, &first).unwrap();
+        dismiss(&dir, &first).unwrap();
+        dismiss(&dir, &first).unwrap();
+        post(&dir, A, &HelpPost::End { session: s1.clone() }).unwrap();
+        // Replaced by a newer request (the goodbye got lost), which then ends.
+        post(&dir, A, &ask(&s2, &pw)).unwrap();
+        post(&dir, A, &ask(&s3, &pw)).unwrap();
+        post(&dir, A, &HelpPost::End { session: s3.clone() }).unwrap();
+        let all = help_history::all(&dir);
+        let mut ids: Vec<&str> = all.iter().map(|(_, s)| s.id.as_str()).collect();
+        ids.sort_unstable();
+        let mut want = [s1.as_str(), &s2, &s3];
+        want.sort_unstable();
+        assert_eq!(ids, want);
+        assert!(all.iter().all(|(id, s)| id == A && s.helper == "Tom" && s.connected.is_some() == (s.id == s1)));
+        let written = everything_written(&dir);
+        assert!(written.contains(&s1) && !written.contains(&pw) && !written.contains("123456789"));
+        let _ = fs::remove_dir_all(dir.parent().unwrap());
     }
 
     #[test]

@@ -14,6 +14,9 @@ MINOR for features or breaking changes and PATCH for fixes).
 - **Your game on Discord** (off unless you turn it on): your Discord profile can say "Playing" and the name of the
   Steam or Epic game running on your PC, also while Banada waits in the tray. The name is never sent to Banada's
   site.
+- **Help history.** The Activity page lists the times you asked for help ("Help from Thomas"): when, who helped,
+  how long it took and any note about it. You only ever see your own, and no password is kept. Banada Admin's
+  Inbox has "Past help" with everyone's, where you can write a note on each. Needs the new site server.
 
 ### Changed
 - Settings has one place for everything about sharing, "What friends can see": Appear Offline and the Discord
