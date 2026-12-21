@@ -438,19 +438,6 @@ fn friend_card(
         if copy_id {
             *copy = f.id.clone();
         }
-        if let Some(ask) = blocking.asking.filter(|a| a.card == card_id) {
-            let (title, text) = block_question(&ask.who, f, friends);
-            ui.label(RichText::new(title).font(bold(16.0)).color(RED));
-            ui.label(RichText::new(text).color(DESC));
-            ui.horizontal(|ui| {
-                if outline_button(ui, "Block it", true) {
-                    blocking.action = Some(BlockAction::Set(ask.who.clone(), true));
-                }
-                if outline_button(ui, "Cancel", true) {
-                    blocking.action = Some(BlockAction::Cancel);
-                }
-            });
-        }
         if let Some(t) = f.refused.filter(|_| id_blocked) {
             ui.label(RichText::new(format!("Blocked. Last tried to get in {}.", usage::format_ago(t, now))).color(AMBER));
         } else if let Some(t) = f.refused.filter(|_| f.id.as_deref().is_some_and(|id| !access.is_approved(id))) {
@@ -538,11 +525,27 @@ fn friend_card(
                     }
                 });
         }
+        // Asked here, by the buttons that lead to it, so it's always in view.
+        if let Some(ask) = blocking.asking.filter(|a| a.card == card_id) {
+            let (title, text) = block_question(&ask.who, f, friends);
+            ui.label(RichText::new(title).font(bold(16.0)).color(RED));
+            ui.label(RichText::new(text).color(DESC));
+            ui.horizontal(|ui| {
+                if outline_button(ui, "Block it", true) {
+                    blocking.action = Some(BlockAction::Set(ask.who.clone(), true));
+                }
+                if outline_button(ui, "Cancel", true) {
+                    blocking.action = Some(BlockAction::Cancel);
+                }
+            });
+        }
         // Only apps that sent an id can be named.
         if let Some(id) = &f.id {
             ui.add_space(8.0);
             // Button first (right to left) so the field takes the rest of the row.
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            // One row high: a bare layout would take all the height left.
+            let row = egui::vec2(ui.available_width(), 38.0);
+            ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
                 let text = names.entry(id.clone()).or_insert_with(|| f.name.clone().unwrap_or_default());
                 let approved = access.is_approved(id);
                 // Approving a blocked PC would change nothing, so only one of
@@ -553,11 +556,11 @@ fn friend_card(
                         blocking.action = Some(BlockAction::Set(who, false));
                     }
                 } else {
-                    if outline_button(ui, "Block", true) {
-                        blocking.action = Some(BlockAction::Ask(ConfirmBlock { who, card: card_id.clone() }));
-                    }
                     if outline_button(ui, if approved { "Remove approval" } else { "Approve" }, true) {
                         *approve = Some((id.clone(), !approved));
+                    }
+                    if outline_button(ui, "Block", true) {
+                        blocking.action = Some(BlockAction::Ask(ConfirmBlock { who, card: card_id.clone() }));
                     }
                 }
                 if outline_button(ui, "Save name", true) {
