@@ -24,17 +24,21 @@ impl BuddyUi {
         self.thaw = None;
     }
 
-    pub fn page(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, friends: &[Friend]) -> Option<Nav> {
+    pub fn page(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, friends: &[Friend], igloo: &IglooSave) -> Option<Nav> {
         let mut nav = None;
         let dressed = of(settings.get());
         egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
             kit::page_scroll(ui, |ui| {
                 let save = settings.get().buddy.clone();
                 let subtitle = format!("{} {}", lines::nature(&dressed.buddy), together(save.days));
-                if kit::page_header_with(ui, Some("Your buddy"), &save.name, Some(&subtitle), |ui| kit::secondary_button(ui, "Snow Run", true)) {
-                    nav = Some(Nav::Go(Page::SnowRun));
+                if kit::page_header_with(ui, Some("Your buddy"), &save.name, Some(&subtitle), |ui| kit::secondary_button(ui, "Pantry", true)) {
+                    nav = Some(Nav::Go(Page::Pantry));
                 }
                 self.who(ui, &dressed, settings);
+                ui.add_space(space::XL);
+                kit::section_label(ui, "Things to do together");
+                ui.add_space(space::S);
+                nav = games::places(ui, igloo, &dressed).or(nav.take());
                 ui.add_space(space::XXL);
                 self.growing_up(ui, &dressed, settings);
                 ui.add_space(space::XL);
@@ -74,7 +78,7 @@ impl BuddyUi {
             // Smaller while young, but never lost in its frame.
             let size = 150.0 * (0.4 + 0.6 * d.relative_size().min(1.0));
             let full = size / d.relative_size();
-            let asleep = self.mood == Mood::UpToDate;
+            let asleep = self.asleep();
             let line = [pos2(rect.left() + 20.0, ground + 1.5), pos2(rect.right() - 20.0, ground + 1.5)];
             if let Mood::Installing(done) = self.mood {
                 ui.painter().line_segment(line, Stroke::new(3.0, kit::look().track));
@@ -487,8 +491,7 @@ fn hats(ui: &mut egui::Ui, d: &Dressed, settings: &mut SettingsStore) {
     let save = settings.get().buddy.clone();
     for hat in Hat::ALL {
         if hat_row(ui, hat, save.hats.contains(&hat), d.hat == Some(hat), d.stage) {
-            let on = save.wearing != Some(hat);
-            settings.update(|s| s.buddy.style(|b| b.wearing = on.then_some(hat)));
+            games::swap_hat(settings, hat);
         }
     }
 }

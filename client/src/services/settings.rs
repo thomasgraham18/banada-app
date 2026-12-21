@@ -26,7 +26,7 @@ use banada_core::{
     account::{Keep, Me},
     buddy::{Buddy, Feat},
 };
-use banada_ui::{buddy::Hat, Theme};
+use banada_ui::{buddy::Hat, Item, Theme};
 use serde::{Deserialize, Serialize};
 
 use super::memories::Memories;
@@ -56,6 +56,8 @@ pub struct BuddySave {
     /// Hats earned, in that order.
     pub hats: Vec<Hat>,
     pub wearing: Option<Hat>,
+    /// From the Snow Market (`games::market`), worn besides the hat.
+    pub wear: Option<Item>,
     /// When the player last chose its name or hat (seconds since 1970).
     pub styled: u64,
     /// The best Snow Run, in metres.
@@ -64,6 +66,11 @@ pub struct BuddySave {
     pub since: String,
     /// Growth points besides the days' (`shell::buddy::growth`).
     pub extra: u32,
+    /// The week (of its days, from 1) treats last brought a bonus day
+    /// (`growth::treated`).
+    pub bonus_week: u32,
+    /// How many of those it had.
+    pub bonus_days: u32,
     /// What already counted today (`Deed::key`), the points that gave, and
     /// the minutes played today. Reset by the next `last_day`.
     pub today: Vec<String>,
@@ -110,6 +117,8 @@ impl BuddySave {
             today: self.today.clone(),
             today_extra: self.today_extra,
             extra: self.extra,
+            bonus_week: self.bonus_week,
+            bonus_days: self.bonus_days,
             hats: self.hats.iter().map(|h| h.word().to_owned()).collect(),
             feats: self.feats.iter().map(|f| f.word().to_owned()).collect(),
             tools: self.tools.clone(),
@@ -136,6 +145,8 @@ impl BuddySave {
         self.today = keep.today.clone();
         self.today_extra = keep.today_extra;
         self.extra = keep.extra;
+        self.bonus_week = keep.bonus_week;
+        self.bonus_days = keep.bonus_days;
         self.hats = keep.hats.iter().filter_map(hat).collect();
         self.feats = keep.feats.iter().filter_map(|f| Feat::of(f)).collect();
         self.tools = keep.tools.clone();
@@ -303,10 +314,13 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
         last_day: read(take("last_day")),
         hats: known(take("hats")),
         wearing: read(take("wearing")),
+        wear: read(take("wear")),
         styled: read(take("styled")),
         best: read(take("best")),
         since: read(take("since")),
         extra: read(take("extra")),
+        bonus_week: read(take("bonus_week")),
+        bonus_days: read(take("bonus_days")),
         today: read(take("today")),
         today_extra: read(take("today_extra")),
         today_played: read(take("today_played")),

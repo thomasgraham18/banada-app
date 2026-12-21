@@ -10,6 +10,7 @@ use crate::{
     buddy_art as art,
     sprite::{self, hex, Pose},
     tokens::*,
+    Item,
 };
 
 // The boards' colours as SVG wants them (the same as the tokens).
@@ -100,12 +101,14 @@ pub struct Dressed {
     pub buddy: Buddy,
     pub stage: Stage,
     pub hat: Option<Hat>,
+    /// Something bought at the Snow Market. Friends don't see it.
+    pub wear: Option<Item>,
 }
 
 impl Dressed {
     /// Grown up, no hat: how it is shown on the drop.
     pub fn plain(buddy: Buddy) -> Self {
-        Dressed { buddy, stage: Stage::Grown, hat: None }
+        Dressed { buddy, stage: Stage::Grown, hat: None, wear: None }
     }
 
     /// A friend's, from the lineup.
@@ -113,7 +116,7 @@ impl Dressed {
         let stage = card.stage();
         // A hat from a newer Banada is left off.
         let hat = card.hat.as_deref().and_then(|h| Hat::ALL.into_iter().find(|hat| hat.word() == h));
-        Dressed { buddy: card.buddy, stage, hat: hat.filter(|_| stage > Stage::Hatchling) }
+        Dressed { buddy: card.buddy, stage, hat: hat.filter(|_| stage > Stage::Hatchling), wear: None }
     }
 
     /// Its size next to a grown one (the "Growing up" board: 56, 84, 116, 132).
@@ -180,6 +183,50 @@ fn hat_place(species: Species, hat: Hat) -> ((f32, f32), (f32, f32), f32) {
     }
 }
 
+/// The place of something from the market, as the hat that sits there.
+fn wear_place(species: Species, item: Item) -> ((f32, f32), (f32, f32), f32) {
+    match item {
+        Item::AuroraScarf => hat_place(species, Hat::Scarf),
+        Item::BowTie => {
+            let (_, at, s) = hat_place(species, Hat::Scarf);
+            ((22.0, 20.0), at, s * 0.62)
+        }
+        Item::SnowShades => {
+            let ((x, _), at, s) = hat_place(species, Hat::Goggles);
+            ((x, 21.0), at, s)
+        }
+        // The band over the top of the head, the muffs beside it.
+        _ => {
+            use Species::*;
+            let (x, y, s) = match species {
+                Puffin => (61.0, 22.0, 0.94),
+                Fox => (60.0, 33.0, 1.30),
+                Seal => (74.0, 27.0, 1.04),
+                Owl => (60.0, 26.0, 1.56),
+                Narwhal => (70.0, 44.0, 0.80),
+                Penguin => (60.0, 18.0, 1.56),
+                Bear => (60.0, 23.0, 1.46),
+                Hare => (60.0, 43.0, 1.18),
+            };
+            ((22.0, 6.0), (x, y), s)
+        }
+    }
+}
+
+/// Where its eyes are on the drawing (0 to 1), and how far they reach.
+pub fn eyes(d: &Dressed) -> (Vec2, f32) {
+    let (_, (x, y), s) = hat_place(d.buddy.species, Hat::Goggles);
+    (vec2(x, y) / 120.0, s * 40.0 / 120.0)
+}
+
+/// Only one of these two fits: they sit in the same place.
+pub fn same_spot(hat: Hat, item: Item) -> bool {
+    matches!(
+        (hat, item),
+        (Hat::Scarf, Item::AuroraScarf | Item::BowTie) | (Hat::Goggles, Item::SnowShades) | (Hat::Toque, Item::Earmuffs)
+    )
+}
+
 /// The stroke for a buddy shown `points` wide, in its own units: the
 /// boards draw it thicker when small so it stays readable.
 fn stroke_width(points: f32) -> f32 {
@@ -216,13 +263,21 @@ fn body(d: &Dressed, sw: f32, swapped: bool) -> String {
             hat.art()
         ));
     }
+    if let Some((item, (color, lines))) = d.wear.and_then(|i| Some((i, crate::igloo_art::wear_lines(i)?))) {
+        let ((hx, hy), (x, y), s) = wear_place(d.buddy.species, item);
+        out.push_str(&format!(
+            r##"<g transform="translate({x} {y}) scale({s}) translate(-{hx} -{hy})" fill="{GROUND_HEX}" stroke="{}" stroke-width="{:.2}" stroke-linecap="round" stroke-linejoin="round">{lines}</g>"##,
+            hex(color),
+            sw / s,
+        ));
+    }
     out
 }
 
 fn key(d: &Dressed) -> String {
     let b = &d.buddy;
     let one_colour = d.stage == Stage::Hatchling;
-    format!("{}/{}/{}/{}/{one_colour}/{:?}", b.species.word(), b.glow.word(), b.accent.word(), b.aurora, d.hat)
+    format!("{}/{}/{}/{}/{one_colour}/{:?}/{:?}", b.species.word(), b.glow.word(), b.accent.word(), b.aurora, d.hat, d.wear)
 }
 
 /// Draw the buddy `size` points square, standing on `foot` (the middle of
@@ -364,7 +419,8 @@ pub fn tray_icon(d: &Dressed, holding: bool, size: u32) -> Option<Vec<u8>> {
     };
     // Only what is worn on the head shows.
     let hat = d.hat.filter(|h| matches!(h, Hat::Toque | Hat::Goggles));
-    let mut svg = body(&Dressed { hat, ..*d }, w / 12.0, false);
+    let wear = d.wear.filter(|i| matches!(i, Item::Earmuffs | Item::SnowShades));
+    let mut svg = body(&Dressed { hat, wear, ..*d }, w / 12.0, false);
     if holding {
         svg.push_str(&format!(
             r##"<circle cx="{}" cy="{}" r="{}" fill="{AM}" stroke="{GROUND_HEX}" stroke-width="{}"/>"##,
@@ -517,6 +573,43 @@ mod tests {
                 d.hat = hat;
                 let rgba = sprite::render([0.0, 0.0, 120.0, 120.0], &body(&d, 2.2, false), [60, 60]).expect("valid SVG");
                 assert!(rgba.chunks(4).filter(|p| p[3] > 0).count() > 400, "{species:?} {hat:?}");
+            }
+        }
+    }
+
+    /// Every buddy in everything it can wear, and all the games' drawings, on
+    /// one sheet to look at: `BANADA_SHEET=<file.png> cargo test -p banada-ui
+    /// art_sheet -- --ignored`.
+    #[test]
+    #[ignore = "writes a picture"]
+    fn art_sheet() {
+        let Ok(file) = std::env::var("BANADA_SHEET") else { return };
+        let mut svg = format!(r#"<rect width="1300" height="1000" fill="{GROUND_HEX}"/>"#);
+        for (row, species) in Species::ALL.iter().enumerate() {
+            let mut d = Dressed::plain(Buddy::of("x"));
+            (d.buddy.species, d.buddy.aurora) = (*species, false);
+            for (col, wear) in [Item::AuroraScarf, Item::Earmuffs, Item::SnowShades, Item::BowTie].into_iter().enumerate() {
+                d.wear = Some(wear);
+                svg.push_str(&format!(r#"<g transform="translate({} {})">{}</g>"#, col * 125, row * 125, body(&d, 2.4, false)));
+            }
+        }
+        svg.push_str(&crate::igloo_art::tests::sheet());
+        let rgba = sprite::render([0.0, 0.0, 1300.0, 1000.0], &svg, [1300, 1000]).unwrap();
+        let mut png = png::Encoder::new(std::fs::File::create(file).unwrap(), 1300, 1000);
+        png.set_color(png::ColorType::Rgba);
+        png.write_header().unwrap().write_image_data(&rgba).unwrap();
+    }
+
+    #[test]
+    fn everything_from_the_market_fits_everybody() {
+        for species in Species::ALL {
+            let mut d = Dressed::plain(Buddy::of("x"));
+            d.buddy.species = *species;
+            let draw = |d: &Dressed| sprite::render([0.0, 0.0, 120.0, 120.0], &body(d, 2.2, false), [60, 60]).expect("valid SVG");
+            let plain = draw(&d);
+            for item in Item::ALL.iter().filter(|i| i.is_worn()) {
+                d.wear = Some(*item);
+                assert_ne!(draw(&d), plain, "{species:?} {item:?}");
             }
         }
     }

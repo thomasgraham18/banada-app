@@ -21,6 +21,7 @@ pub mod report;
 #[cfg(debug_assertions)]
 pub mod screenshot;
 pub mod settings;
+pub mod sound;
 pub mod tasks;
 pub mod updates;
 

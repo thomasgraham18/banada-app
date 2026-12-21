@@ -59,8 +59,11 @@ It turns up with a parcel when there is an update, holds a lantern while the ser
 itself when nothing needs you.
 
 It grows up slowly, over months, and a little faster when you play, update and use the tools. There
-are achievements and hats to earn, a mini-game called Snow Run, and your friends' buddies lined up
-on Home.
+are achievements and hats to earn, and your friends' buddies lined up on Home.
+
+There are three games to play with it: Snow Run, Polar Pulse (a ride over the ice where everything is on the beat)
+and Igloo 21 (blackjack against an old walrus). They bring shells for treats and for the Snow Market. Shells are play
+money: they can't be bought, cashed in or given away, and they stay on your PC.
 
 <p align="center">
   <img src="assets/readme/buddy.png" alt="The buddy page: traits, numbers and how far it has grown" width="49%">

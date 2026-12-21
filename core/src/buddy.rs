@@ -159,6 +159,11 @@ impl Buddy {
         }
     }
 
+    /// Which of `n` foods this one likes best. It never says; the player finds out.
+    pub fn favourite(who: &str, n: usize) -> usize {
+        usize::from(digest("banada-buddy-favourite", who)[0]) % n
+    }
+
     /// A name to start from in the "Name your buddy" field.
     pub fn suggested_name(install_id: &str) -> &'static str {
         const NAMES: [&str; 24] = [
@@ -231,7 +236,7 @@ impl Card {
     /// send anything; this keeps the others' igloo honest.
     pub fn honest(mut self, now: u64) -> Card {
         self.days = self.days.min(possible_days(now));
-        self.extra = self.extra.min(self.days.saturating_mul(EXTRA_A_DAY));
+        self.extra = self.extra.min(most_extra(self.days));
         self.feats = Feat::ALL
             .iter()
             .filter(|f| self.days >= f.days() && self.feats.iter().any(|w| w == f.word()))
@@ -281,6 +286,14 @@ pub const DAY_POINTS: u32 = 10;
 /// The most that doing things (updates, tools, playing) adds in one day: at
 /// best a buddy grows up twice as fast.
 pub const EXTRA_A_DAY: u32 = 10;
+/// A week in which the buddy got its treats counts as this many days more.
+pub const BONUS_DAYS_A_WEEK: u32 = 1;
+
+/// The most points a buddy can have besides its days': what was done each
+/// day, and the bonus day of every week so far.
+pub fn most_extra(days: u32) -> u32 {
+    days.saturating_mul(EXTRA_A_DAY).saturating_add(days.div_ceil(7) * BONUS_DAYS_A_WEEK * DAY_POINTS)
+}
 
 /// All growth points together. They are only ever added.
 pub fn growth(days: u32, extra: u32) -> u32 {
@@ -401,7 +414,8 @@ mod tests {
         };
         let after = |days: u64| FIRST_DAY + days * 86_400;
         let forged = card(9999, u32::MAX).honest(after(10));
-        assert_eq!((forged.days, forged.extra, forged.stage()), (12, 120, Stage::Fledgling));
+        // 12 days, all done every day, and two weeks' bonus days.
+        assert_eq!((forged.days, forged.extra, forged.stage()), (12, 140, Stage::Fledgling));
         assert_eq!(forged.feats, ["handy", "regular"]);
         // An honest one passes as it is, but for words nobody knows.
         let fine = card(8, 31).honest(after(10));

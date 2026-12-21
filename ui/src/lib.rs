@@ -11,6 +11,8 @@ mod buddy_art;
 pub mod fonts;
 pub mod form;
 pub mod format;
+pub mod igloo_art;
+mod item;
 pub mod paint;
 pub mod portrait;
 pub mod sealed;
@@ -22,6 +24,7 @@ pub mod window;
 
 pub use fonts::{mono, mono_bold, script, text, text_medium, text_strong};
 pub use format::{human_size, plural};
+pub use item::Item;
 pub use paint::Icon;
 pub use tokens::*;
 pub use widgets::*;

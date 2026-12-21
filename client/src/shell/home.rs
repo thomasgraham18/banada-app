@@ -8,6 +8,7 @@ use eframe::egui::{self, RichText, Vec2};
 use super::{activity::notification_row, buddy::{self, card, lineup, BuddyUi}, page_frame, sign_in, Nav, Page};
 use crate::{
     features::{ContentUpdate, Cx, Feature, GuideStep, Playable},
+    games::save::IglooSave,
     services::{account::Account, content::ContentChecks},
 };
 
@@ -17,12 +18,14 @@ const CARD_HEIGHT: f32 = 168.0;
 /// How many notifications Home shows.
 const RECENT: usize = 5;
 
+#[allow(clippy::too_many_arguments)]
 pub fn show(
     ui: &mut egui::Ui,
     features: &[Box<dyn Feature>],
     cx: &mut Cx,
     content: &ContentChecks,
     buddy: &mut BuddyUi,
+    igloo: &IglooSave,
     friends: &[Friend],
     account: &mut Account,
 ) -> Option<Nav> {
@@ -31,7 +34,7 @@ pub fn show(
     egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
         kit::page_scroll(ui, |ui| {
             if has_buddy {
-                nav = buddy.home_scene(ui, cx.settings, content.owner().unwrap_or("the owner"));
+                nav = buddy.home_scene(ui, cx.settings, igloo, content.owner().unwrap_or("the owner"));
             } else {
                 buddy::empty_scene(ui);
             }
