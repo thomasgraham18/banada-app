@@ -3,6 +3,9 @@
 Last updated: 2026-12-21. Read `agent.md` first for conventions and rules.
 
 ## Where things stand
+- **Buddy visits** is built on branch `buddy-visits`, not merged or released. It needs the new site server and a
+  new Banada. Before merge: an Opus review of the site part (the build spec asks for it). Not yet seen on a real
+  Windows screen: the guestbook, the new hats on a buddy, the Settings checkbox, the tray pop-up.
 - **Banada 0.20.3** is released (2026-12-21): Banada listens instead of checking. Gifts from Banada Admin, new pack versions, a new Banada and your message to friends now arrive within a second or two, while Banada is open and while it waits in the tray (a gift or a new Banada then shows a Windows pop-up).
 - 0.20.2 (2026-12-21): the games row also on Snow Run.
 - 0.20.1 (2026-12-21): Appear Offline, Do Not Disturb, what friends' PCs are busy with, casino rules in Igloo 21.

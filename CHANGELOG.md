@@ -7,6 +7,13 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- **Buddy visits.** Click a friend's buddy in the lineup on Home to send yours over, and now and then a buddy
+  wanders over by itself. A visitor stands beside your buddy for about an hour of Banada being open and leaves a
+  small surprise: a few shells, a sardine or just footprints. The buddy page has a guestbook, and having 5
+  different friends over, or visiting 5, earns a new hat (the Wardrobe achievement now counts four hats). Your own
+  buddy never leaves home; "Let buddies visit" in Settings turns visits off. Needs the new site server.
+
 ## [0.20.3] - 2026-12-21
 
 ### Added
