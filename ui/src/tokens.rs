@@ -5,6 +5,8 @@
 //! up the new look without changes; the Line Igloo names (`CYAN`, `CORAL`,
 //! ...) say what they are and are the ones to use in new code.
 
+use std::sync::OnceLock;
+
 use eframe::egui::Color32;
 
 // ---- The Line Igloo palette
@@ -76,6 +78,74 @@ pub const ERROR: Color32 = Color32::from_rgb(0xff, 0x5c, 0x86);
 /// The window's close button under the mouse (the Windows convention).
 pub const CLOSE_HOVER: Color32 = Color32::from_rgb(0xc4, 0x2b, 0x1c);
 
+// ---- The two looks
+/// The colours that differ between the apps: the ground, what lies barely
+/// off it, and the main line colour. Text and status colours are the same
+/// in both. Shared widgets read them through `look()`, so each app gets its
+/// own.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Look {
+    pub ground: Color32,
+    pub field: Color32,
+    pub surface: Color32,
+    pub hover: Color32,
+    pub selected: Color32,
+    pub line: Color32,
+    pub line_soft: Color32,
+    pub track: Color32,
+    pub accent: Color32,
+    pub accent_hover: Color32,
+}
+
+/// Banada and Banada Panel: cyan lines on arctic navy.
+pub const ARCTIC: Look = Look {
+    ground: GROUND,
+    field: FIELD_BG,
+    surface: SURFACE,
+    hover: SURFACE_HOVER,
+    selected: SELECTED_BG,
+    line: LINE,
+    line_soft: LINE_SOFT,
+    track: TRACK,
+    accent: CYAN,
+    accent_hover: ACCENT_HOVER,
+};
+
+/// Banada Admin: violet lines on black, so the owner can tell its window
+/// from Banada's at a glance.
+pub const BLACK: Look = Look {
+    ground: Color32::from_rgb(0x00, 0x00, 0x00),
+    field: Color32::from_rgb(0x0c, 0x0a, 0x12),
+    surface: Color32::from_rgb(0x0e, 0x0c, 0x15),
+    hover: Color32::from_rgb(0x15, 0x11, 0x20),
+    selected: Color32::from_rgb(0x21, 0x1a, 0x33),
+    line: Color32::from_rgb(0x30, 0x2c, 0x3c),
+    line_soft: Color32::from_rgb(0x22, 0x1f, 0x2b),
+    track: Color32::from_rgb(0x2b, 0x25, 0x3d),
+    accent: VIOLET,
+    accent_hover: Color32::from_rgb(0xdc, 0xd1, 0xff),
+};
+
+static LOOK: OnceLock<&'static Look> = OnceLock::new();
+
+/// Choose the app's look. Call once at startup, before `setup`; without it
+/// the app is `ARCTIC`.
+pub fn set_look(look: &'static Look) {
+    let _ = LOOK.set(look);
+}
+
+/// The running app's look.
+pub fn look() -> &'static Look {
+    LOOK.get().copied().unwrap_or(&ARCTIC)
+}
+
+/// The running app's main line colour: outlines, active navigation,
+/// progress, focus, links. Code shared between the apps uses this, not
+/// `CYAN`.
+pub fn accent() -> Color32 {
+    look().accent
+}
+
 /// Corner radii, in points. Line Igloo is square: everything is 0. The
 /// names stay so code can say what a corner belongs to.
 pub mod radius {
@@ -104,3 +174,14 @@ pub const SCROLL_BAR_WIDTH: f32 = 10.0;
 /// A page's left and right margin, and its top margin.
 pub const PAGE_MARGIN_X: f32 = 40.0;
 pub const PAGE_MARGIN_TOP: f32 = 28.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_app_that_chooses_nothing_is_arctic() {
+        assert_eq!(look(), &ARCTIC);
+        assert_eq!(accent(), CYAN);
+    }
+}

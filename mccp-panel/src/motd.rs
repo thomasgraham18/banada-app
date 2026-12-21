@@ -32,7 +32,7 @@ fn mc_color(code: Option<char>) -> Color32 {
 pub(super) fn preview(ui: &mut egui::Ui, message: &Motd, server_name: &str) {
     egui::Frame::new()
         .fill(Color32::from_rgb(0x10, 0x10, 0x10))
-        .stroke(Stroke::new(1.0, kit::LINE))
+        .stroke(Stroke::new(1.0, look().line))
         .inner_margin(egui::Margin::symmetric(14, 10))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -103,7 +103,7 @@ pub(super) fn draw(ui: &mut egui::Ui, maker: &mut MotdMaker, code: &mut String) 
                     edited |= toggle(ui, "K", &mut s.scrambled, "Scrambled letters (they keep changing in the game; shown plain here)");
                     if count > 1 {
                         ui.add_space(6.0);
-                        if kit::link(ui, "Remove", ACCENT, true) {
+                        if kit::link(ui, "Remove", accent(), true) {
                             remove = Some(i);
                         }
                     }
@@ -114,7 +114,7 @@ pub(super) fn draw(ui: &mut egui::Ui, maker: &mut MotdMaker, code: &mut String) 
             line.remove(i);
             edited = true;
         }
-        if kit::link(ui, "+ Add a differently styled piece", ACCENT, true) {
+        if kit::link(ui, "+ Add a differently styled piece", accent(), true) {
             // Start from the last piece's colour: the usual next step is a
             // word in bold or another colour on the same line.
             let style = line.last().map(|p| Style { color: p.style.color, ..Style::default() }).unwrap_or_default();
@@ -155,9 +155,9 @@ fn swatches(ui: &mut egui::Ui, color: &mut Option<char>) -> bool {
         }
         let chosen = *color == code;
         if chosen {
-            painter.rect_stroke(rect.expand(1.0), 0, Stroke::new(1.5, kit::CYAN), StrokeKind::Inside);
+            painter.rect_stroke(rect.expand(1.0), 0, Stroke::new(1.5, accent()), StrokeKind::Inside);
         } else if response.hovered() {
-            painter.rect_stroke(rect, 0, Stroke::new(1.0, kit::CYAN.gamma_multiply(0.6)), StrokeKind::Inside);
+            painter.rect_stroke(rect, 0, Stroke::new(1.0, accent().gamma_multiply(0.6)), StrokeKind::Inside);
         }
         let response = response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(name);
         if response.clicked() && !chosen {
@@ -175,11 +175,11 @@ fn toggle(ui: &mut egui::Ui, letter: &str, on: &mut bool, name: &str) -> bool {
     let painter = ui.painter();
     let hovered = response.hovered();
     let (fill, text, stroke) = if *on {
-        (kit::CYAN, kit::ON_ACCENT, kit::CYAN)
+        (accent(), kit::ON_ACCENT, accent())
     } else if hovered {
-        (kit::CYAN.gamma_multiply(0.10), kit::TEXT, kit::CYAN)
+        (accent().gamma_multiply(0.10), kit::TEXT, accent())
     } else {
-        (Color32::TRANSPARENT, kit::MUTED, kit::CYAN.gamma_multiply(0.4))
+        (Color32::TRANSPARENT, kit::MUTED, accent().gamma_multiply(0.4))
     };
     painter.rect_filled(rect, 0, fill);
     painter.rect_stroke(rect, 0, Stroke::new(1.0, stroke), StrokeKind::Inside);
