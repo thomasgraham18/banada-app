@@ -21,6 +21,7 @@ mod quiz;
 mod smalltalk;
 pub mod talk;
 pub mod tricks;
+mod unhinged;
 
 use std::time::{Duration, Instant};
 

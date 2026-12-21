@@ -413,7 +413,8 @@ mod tests {
 
     /// Real tweaks, installs and fixes, checked in Windows afterwards. This
     /// changes the PC it runs on, so it refuses to run anywhere but on a
-    /// throwaway GitHub machine (`.github/workflows/winutil.yml`).
+    /// throwaway GitHub machine (`.github/workflows/winutil.yml`) or in
+    /// Windows Sandbox.
     #[cfg(windows)]
     #[test]
     #[ignore]
@@ -421,8 +422,12 @@ mod tests {
         use crate::services::tasks::Tasks;
         use banada_core::winutil;
         use std::{sync::Arc, time::Instant};
-        if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true") || std::env::var("RUNNER_ENVIRONMENT").as_deref() != Ok("github-hosted") {
-            println!("skipped: this is not a throwaway GitHub machine");
+        let is = |name: &str, value: &str| std::env::var(name).as_deref() == Ok(value);
+        let github = is("GITHUB_ACTIONS", "true") && is("RUNNER_ENVIRONMENT", "github-hosted");
+        // The one user Windows Sandbox has.
+        let sandbox = is("USERNAME", "WDAGUtilityAccount");
+        if !github && !sandbox {
+            println!("skipped: this is not a throwaway PC");
             return;
         }
         let dir = std::env::temp_dir().join("banada-real");
@@ -479,8 +484,9 @@ mod tests {
         go("fix", one(Button, "WPFFixesNTPPool"), None, "[string]((w32tm /query /configuration) -match 'pool.ntp.org').Count", "1");
         go("updates security", one(Button, "WPFUpdatessecurity"), None, "[string](Get-ItemProperty 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate' -EA 0).DeferFeatureUpdatesPeriodInDays", "365");
         go("updates default", one(Button, "WPFUpdatesdefault"), None, "", "");
-        // GitHub's Windows 11 machine comes without winget.
-        if powershell("[string][bool](Get-Command winget -EA 0)") == "True" {
+        // GitHub's Windows 11 machine comes without winget, and WinUtil can't
+        // add it there. In the Sandbox it has to.
+        if sandbox || powershell("[string][bool](Get-Command winget -EA 0)") == "True" {
             go("install", one(Install, &app), None, windirstat, "True");
             go("uninstall", one(Uninstall, &app), None, windirstat, "False");
         } else {

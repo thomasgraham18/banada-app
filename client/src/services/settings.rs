@@ -243,6 +243,9 @@ pub struct Settings {
     pub appear_offline: bool,
     /// No Windows pop-ups, no chat from the buddy. Ask `may_disturb`.
     pub do_not_disturb: bool,
+    /// The buddy never says anything unhinged (stored this way round so a
+    /// missing field means "it may").
+    pub skip_unhinged: bool,
     pub buddy: BuddySave,
     /// Who is signed in with Discord (`services::account`; the token isn't
     /// here). What the site last said about them, for when it is off.
@@ -345,6 +348,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         skip_buddy_dance: take(&mut fields, "skip_buddy_dance"),
         appear_offline: take(&mut fields, "appear_offline"),
         do_not_disturb: take(&mut fields, "do_not_disturb"),
+        skip_unhinged: take(&mut fields, "skip_unhinged"),
         buddy: fields.remove("buddy").map(lenient_buddy).unwrap_or_default(),
         account: take(&mut fields, "account"),
         buddy_of: take(&mut fields, "buddy_of"),
