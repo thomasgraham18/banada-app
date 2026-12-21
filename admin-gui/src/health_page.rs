@@ -137,7 +137,6 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         if let Some(ws) = &app.ws {
             let dir = usage::dir_for_site(&ws.site());
             app.usage = Some(usage::summarize(&dir));
-            app.reports = banada_admin::inbox::reports(&dir);
         }
     }
     let mut refresh = false;
@@ -151,7 +150,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     egui::CentralPanel::default()
         .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 32, right: 32, top: 28, bottom: 16 }))
         .show(ui, |ui| {
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            egui::ScrollArea::vertical().id_salt("health").auto_shrink([false, false]).show(ui, |ui| {
                 ui.set_max_width(ui.available_width().min(900.0));
                 kit::page_header_with(
                     ui,
@@ -272,9 +271,8 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                             if kit::link(ui, &f.label(), TEXT, true) {
                                 open_profile = f.id.clone();
                             }
-                            let place = f.places.first().map(|p| format!(" · {}", p.ip)).unwrap_or_default();
                             ui.label(
-                                RichText::new(format!("{version} · seen {}{place}", usage::format_ago(f.last_seen, now)))
+                                RichText::new(format!("{version} · seen {}", usage::format_ago(f.last_seen, now)))
                                     .color(if behind { AMBER } else { DESC }),
                             );
                         });

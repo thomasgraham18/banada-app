@@ -8,10 +8,24 @@ MINOR for features or breaking changes and PATCH for fixes).
 ## [Unreleased]
 
 ### Added
+- **Repair** for installed packs, on the Minecraft page and beside Uninstall on Mods: Banada checks
+  every file and puts back the missing and damaged ones. Worlds, screenshots and settings stay;
+  "Repair and reset settings" also puts the pack's settings back. It names mods that aren't from the pack.
+- **Check my PC**: disk space, graphics driver, memory, Windows and Java, with what to do about each.
+- The Minecraft server's status ("Online, 3 playing") on Home and on its pack.
+- Banada Admin: an **Inbox** with friends asking for help, their reports and failed installs, each
+  with what their PC looks like (Windows, memory, graphics card and driver age, free space, Java).
+  A failure leaves the list by itself once it works.
 - GitHub builds the Windows app, its installer and the portable zip from the public source on every
   push (`.github/workflows/build.yml`), ready for free code signing once SignPath accepts the project.
 
+### Changed
+- A failed install, a report and Request help also send what Check my PC finds.
+- Banada Admin: reports moved from Usage to the Inbox, and friends' addresses are folded away on Usage
+  and gone from Health (still logged).
+
 ### Fixed
+- Banada Admin: Inbox, Usage and Health each keep their own scroll position, and Usage has no empty gap.
 - `install-server.ps1` no longer says the server didn't start when access control is on.
 
 ## [0.12.1] - 2026-12-20

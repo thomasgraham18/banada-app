@@ -23,6 +23,7 @@ use std::{
 
 use banada_core::{
     identity::is_valid_install_id,
+    pc::PcInfo,
     remote_help::{HelpPost, EXPIRES_AFTER_SECS},
 };
 use serde::{Deserialize, Serialize};
@@ -30,7 +31,7 @@ use serde::{Deserialize, Serialize};
 use crate::{inbox::Refused, server::ClientInfo, usage};
 
 /// Longest `/help` body accepted.
-pub const MAX_BYTES: usize = 1024;
+pub const MAX_BYTES: usize = 4 * 1024;
 
 fn folder(dir: &Path) -> PathBuf {
     dir.join("help")
@@ -48,6 +49,9 @@ pub struct Request {
     pub password: Option<String>,
     /// Seconds since 1970 (UTC).
     pub t: u64,
+    /// What the friend's PC looks like (apps after 0.12.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pc: Option<PcInfo>,
     /// The owner dismissed or ended it: their app is told, then closes it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     ended: bool,
@@ -55,7 +59,7 @@ pub struct Request {
 
 impl Request {
     pub fn new(id: String, session: String, remote_id: String, password: Option<String>, t: u64) -> Request {
-        Request { id, session, remote_id, password, t, ended: false }
+        Request { id, session, remote_id, password, t, pc: None, ended: false }
     }
 }
 
@@ -115,8 +119,9 @@ pub fn accept(dir: &Path, client: Option<&ClientInfo>, body: &[u8], now: u64) ->
     let _lock = lock(dir).map_err(|_| Refused::Full)?;
     let current = |session: &str| read(dir, id).filter(|r| r.session == session);
     match post {
-        HelpPost::Ask { session, remote_id, password } => {
-            let request = Request::new(id.clone(), session, remote_id, Some(password), now);
+        HelpPost::Ask { session, remote_id, password, pc } => {
+            let mut request = Request::new(id.clone(), session, remote_id, Some(password), now);
+            request.pc = pc.map(PcInfo::cleaned);
             write(dir, &request).and_then(|()| fs::write(seen_file(dir, id), b"")).map_err(|_| Refused::Full)
         }
         HelpPost::Alive { session } => {
@@ -220,7 +225,7 @@ mod tests {
     }
 
     fn ask(session: &str, password: &str) -> HelpPost {
-        HelpPost::Ask { session: session.into(), remote_id: "123456789".into(), password: password.into() }
+        HelpPost::Ask { session: session.into(), remote_id: "123456789".into(), password: password.into(), pc: Some(PcInfo { memory_mb: 16_000, ..PcInfo::default() }) }
     }
 
     fn everything_written(dir: &Path) -> String {
@@ -237,6 +242,7 @@ mod tests {
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].password.as_deref(), Some(pw.as_str()));
         assert!(!format!("{all:?}").contains(&pw));
+        assert_eq!(all[0].pc.as_ref().unwrap().memory_mb, 16_000);
 
         // Connecting blanks the password for good; "still here" can't bring it back.
         take(&dir, &all[0]).unwrap();

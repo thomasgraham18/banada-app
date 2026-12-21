@@ -306,7 +306,7 @@ fn run(shared: &Shared, set: &dyn Fn(State), asked: &mut Option<String>) -> Over
 
     let session = remote_help::new_session();
     *asked = Some(session.clone());
-    let ask = HelpPost::Ask { session: session.clone(), remote_id, password };
+    let ask = HelpPost::Ask { session: session.clone(), remote_id, password, pc: Some(super::pc::gather()) };
     match send_steady(&post, &ask, shared) {
         None => Over::Stopped,
         Some(Ok(200)) => {

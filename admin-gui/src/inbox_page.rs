@@ -1,0 +1,285 @@
+//! The Inbox page: friends who may need help, in one list: who
+//! pressed Request help (`help`), their reports and the installs that failed
+//! (`desk`), each with what their PC looks like. The list is read again every
+//! few seconds on a background thread, so the dot in the navigation is right
+//! on every page.
+
+use std::{
+    sync::mpsc::{self, Receiver, TryRecvError},
+    thread,
+    time::{Duration, Instant},
+};
+
+use banada_admin::{
+    desk::{self, Item, State, What},
+    usage,
+};
+use banada_core::pc::{Level, PcInfo};
+use banada_ui as kit;
+use eframe::egui::{self, Margin, RichText};
+
+use crate::{
+    app::{chrome, App, Screen},
+    help,
+    theme::*,
+};
+
+const EVERY: Duration = Duration::from_secs(15);
+/// How many finished items the page lists.
+const FINISHED_SHOWN: usize = 30;
+
+#[derive(Default)]
+pub struct InboxUi {
+    items: Vec<Item>,
+    /// Read at least once.
+    looked: bool,
+    loading: Option<Receiver<Vec<Item>>>,
+    last: Option<Instant>,
+}
+
+impl InboxUi {
+    pub fn open_items(&self) -> usize {
+        self.items.iter().filter(|i| i.state == State::Open).count()
+    }
+
+    /// Read the list again at the next frame.
+    pub fn look_again(&mut self) {
+        self.last = None;
+    }
+}
+
+/// Every frame, on every page.
+pub fn tick(app: &mut App) {
+    let inbox = &mut app.inbox;
+    if let Some(rx) = &inbox.loading {
+        match rx.try_recv() {
+            Ok(items) => {
+                inbox.items = items;
+                inbox.looked = true;
+                inbox.loading = None;
+            }
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => inbox.loading = None,
+        }
+    }
+    let Some(ws) = &app.ws else { return };
+    if let Some(wait) = inbox.last.and_then(|t| EVERY.checked_sub(t.elapsed())) {
+        app.egui.request_repaint_after(wait);
+        return;
+    }
+    let dir = usage::dir_for_site(&ws.site());
+    let (tx, rx) = mpsc::channel();
+    let ctx = app.egui.clone();
+    thread::spawn(move || {
+        let _ = tx.send(desk::items(&dir, usage::now_secs()));
+        ctx.request_repaint();
+    });
+    inbox.loading = Some(rx);
+    inbox.last = Some(Instant::now());
+}
+
+/// What was pressed on an item.
+enum Act {
+    Done(String, bool),
+    Copy(String),
+    /// Open this friend on the Usage page.
+    Friend(String),
+}
+
+pub fn draw(app: &mut App, ui: &mut egui::Ui) {
+    chrome(ui, app, Screen::Inbox);
+    let mut act = None;
+    let mut helping = None;
+    let now = usage::now_secs();
+    let name = |pack: &str| app.plan_for(pack).map_or_else(|| pack.to_owned(), |p| p.manifest.name.clone());
+    let (open, finished): (Vec<&Item>, Vec<&Item>) = app.inbox.items.iter().partition(|i| i.state == State::Open);
+    egui::CentralPanel::default()
+        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 32, right: 32, top: 28, bottom: 16 }))
+        .show(ui, |ui| {
+            egui::ScrollArea::vertical().id_salt("inbox").auto_shrink([false, false]).show(ui, |ui| {
+                ui.set_max_width(ui.available_width().min(900.0));
+                kit::heading(ui, "Inbox");
+                ui.label(
+                    RichText::new(
+                        "Friends who may need a hand: who asked for help, what they sent you from Banada, and installs that failed. \
+                         A failure leaves the list by itself once it works for them.",
+                    )
+                    .color(DESC),
+                );
+                ui.add_space(20.0);
+                if !app.inbox.looked {
+                    ui.spinner();
+                } else if open.is_empty() && app.help.len() == 0 {
+                    ui.label(RichText::new("Nobody needs help right now.").color(MUTED));
+                }
+                helping = help::cards(&app.help, ui, |ui, request| draw_pc(ui, request.pc.as_ref(), request.t));
+                for item in &open {
+                    draw_item(ui, item, &name, now, &mut act);
+                    ui.add_space(12.0);
+                }
+                if !finished.is_empty() {
+                    ui.add_space(8.0);
+                    egui::CollapsingHeader::new(RichText::new(format!("Finished ({})", finished.len())).color(DESC))
+                        .id_salt("inbox-finished")
+                        .show(ui, |ui| {
+                            for item in finished.iter().take(FINISHED_SHOWN) {
+                                draw_item(ui, item, &name, now, &mut act);
+                                ui.add_space(8.0);
+                            }
+                        });
+                }
+            });
+        });
+
+    if let Some(todo) = helping {
+        help::perform(app, ui.ctx(), todo);
+    }
+    match act {
+        Some(Act::Done(key, done)) => {
+            let Some(ws) = &app.ws else { return };
+            match desk::set_done(&usage::dir_for_site(&ws.site()), &key, done, now) {
+                Ok(()) => {
+                    // Show it now; the next read confirms it.
+                    if let Some(item) = app.inbox.items.iter_mut().find(|i| i.key == key) {
+                        item.state = if done { State::Done } else { State::Open };
+                    }
+                    app.inbox.loading = None;
+                    app.inbox.look_again();
+                }
+                Err(e) => app.status = Some((format!("Couldn't save that: {e}"), true)),
+            }
+        }
+        Some(Act::Copy(text)) => {
+            ui.ctx().copy_text(text);
+            app.status = Some(("Copied.".to_owned(), false));
+        }
+        Some(Act::Friend(id)) => {
+            app.go(Screen::Usage);
+            app.usage_focus = Some(id);
+        }
+        None => {}
+    }
+}
+
+fn draw_item(ui: &mut egui::Ui, item: &Item, name: &dyn Fn(&str) -> String, now: u64, act: &mut Option<Act>) {
+    kit::card(ui, |ui| {
+        let ((), (toggle, copy)) = kit::split_row(
+            ui,
+            |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    match &item.id {
+                        Some(id) => {
+                            if kit::link(ui, &item.who, TEXT, true) {
+                                *act = Some(Act::Friend(id.clone()));
+                            }
+                        }
+                        None => drop(ui.label(RichText::new(&item.who).font(bold(14.0)).color(TEXT))),
+                    }
+                    match (&item.what, item.state) {
+                        (_, State::Done) => kit::badge(ui, "done", kit::Tone::Neutral),
+                        (_, State::Sorted(_)) => kit::badge(ui, "works now", kit::Tone::Ok),
+                        (What::Report { .. }, _) => kit::badge(ui, "report", kit::Tone::Accent),
+                        (What::Failed { .. }, _) => kit::badge(ui, "failed", kit::Tone::Error),
+                    };
+                    let mut line = usage::format_ago(item.t, now);
+                    if let Some(v) = &item.app_version {
+                        line.push_str(&format!(" · Banada {v}"));
+                    }
+                    ui.label(RichText::new(line).color(DESC));
+                });
+            },
+            |ui| {
+                // Right to left: the first button added is the rightmost.
+                let toggle = match item.state {
+                    State::Open => kit::small_button(ui, "Done", true),
+                    State::Done => kit::small_button(ui, "Open again", true),
+                    State::Sorted(_) => false,
+                };
+                (toggle, kit::small_button(ui, "Copy", true))
+            },
+        );
+        if toggle {
+            *act = Some(Act::Done(item.key.clone(), item.state == State::Open));
+        }
+        if copy {
+            *act = Some(Act::Copy(as_text(item, name)));
+        }
+        match &item.what {
+            What::Report { note, .. } => match note {
+                Some(note) => drop(ui.label(RichText::new(format!("\u{201c}{note}\u{201d}")).color(TEXT))),
+                None => drop(ui.label(RichText::new("Sent their diagnostics without a note.").color(MUTED))),
+            },
+            What::Failed { outcome, .. } => {
+                ui.label(RichText::new(failed_line(item, name)).color(TEXT));
+                if let Some(error) = &outcome.error {
+                    ui.label(RichText::new(error).color(if item.state == State::Open { RED } else { DESC }));
+                }
+            }
+        }
+        if let State::Sorted(t) = item.state {
+            ui.label(RichText::new(format!("It worked {}.", usage::format_ago(t, now))).color(GREEN));
+        }
+        draw_pc(ui, item.pc.as_ref(), item.t);
+        if let What::Report { text, .. } = &item.what {
+            egui::CollapsingHeader::new(RichText::new("Diagnostics").color(DESC)).id_salt(&item.key).show(ui, |ui| {
+                ui.label(RichText::new(text).font(mono(12.0)).color(DESC));
+            });
+        }
+    });
+}
+
+/// The friend's PC on one line, and anything about it that may be the reason.
+fn draw_pc(ui: &mut egui::Ui, pc: Option<&PcInfo>, t: u64) {
+    let Some(pc) = pc else {
+        ui.label(RichText::new("Their Banada is too old to describe the PC.").color(MUTED));
+        return;
+    };
+    ui.label(RichText::new(pc.summary()).font(mono(12.0)).color(MUTED));
+    // Judged as it was then: a driver doesn't get older while the item waits.
+    for f in pc.check(t, None).iter().filter(|f| f.level > Level::Fine) {
+        let color = if f.level == Level::Problem { RED } else { AMBER };
+        ui.horizontal_wrapped(|ui| {
+            kit::dot(ui, color, 8.0);
+            // "Disk C:" brings its own colon.
+            ui.label(RichText::new(format!("{}: {}", f.what.trim_end_matches(':'), f.have)).color(color));
+        });
+    }
+}
+
+/// "Installing Our SMP 1.0.4 failed 3 times".
+fn failed_line(item: &Item, name: &dyn Fn(&str) -> String) -> String {
+    let What::Failed { pack, outcome, times } = &item.what else { return String::new() };
+    let verb = match outcome.action.as_str() {
+        "update" => "Updating",
+        "repair" => "Repairing",
+        "remove" => "Removing",
+        "download" => "Downloading",
+        _ => "Installing",
+    };
+    let mut line = format!("{verb} {}", name(pack));
+    if !outcome.pack_version.is_empty() {
+        line.push_str(&format!(" {}", outcome.pack_version));
+    }
+    line.push_str(" failed");
+    if *times > 1 {
+        line.push_str(&format!(" {times} times"));
+    }
+    line
+}
+
+/// The whole item as text, to paste somewhere.
+fn as_text(item: &Item, name: &dyn Fn(&str) -> String) -> String {
+    let mut parts = vec![format!("{}, {}", item.who, usage::format_utc(item.t))];
+    match &item.what {
+        What::Report { note, .. } => parts.extend(note.clone()),
+        What::Failed { outcome, .. } => {
+            parts.push(failed_line(item, name));
+            parts.extend(outcome.error.clone());
+        }
+    }
+    parts.extend(item.pc.as_ref().map(|pc| pc.summary()));
+    if let What::Report { text, .. } = &item.what {
+        parts.push(format!("\n{text}"));
+    }
+    parts.join("\n")
+}

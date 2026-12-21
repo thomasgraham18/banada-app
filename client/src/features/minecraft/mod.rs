@@ -10,10 +10,15 @@
 //! updates leave them alone. Installing and removing ask to close Prism if it's open (then
 //! close it, politely), because Prism rewrites instance files while it's open.
 //!
-//! Installs, removals and getting Prism each run as a task
+//! Repair (`repair_pack`) checks every file against the install record and
+//! installs the pack's version again over the damaged ones. The servers packs
+//! join are asked now and then whether they are up (`servers`).
+//!
+//! Installs, repairs, removals and getting Prism each run as a task
 //! (`Tasks::spawn`); the list loads on a plain background thread.
 
 mod prism;
+mod servers;
 
 use std::{
     cell::Cell,
@@ -34,7 +39,7 @@ use banada_core::{
     paths::{Places, System},
     prism_setup,
     receipt::{self, ReceiptState},
-    uninstall, Error,
+    uninstall, verify, Error,
 };
 use banada_ui::{self as kit, human_size, plural, space, text_strong, Tone};
 use eframe::egui::{self, RichText};
@@ -43,6 +48,7 @@ use crate::{
     features::{is_newer, mods::worker::Changes, Card, ContentUpdate, Cx, Feature, GuideStep, Playable},
     services::tasks::{Ended, Reporter, TaskId, TaskState},
 };
+use servers::Servers;
 
 const ID: &str = "minecraft";
 /// `Running::pack` of the "get Prism" task.
@@ -95,6 +101,7 @@ struct Loaded {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Job {
     Install,
+    Repair,
     Remove,
     GetPrism,
 }
@@ -118,6 +125,10 @@ enum Action {
     /// Second press: remove for real.
     ConfirmRemove(usize),
     CancelRemove,
+    Repair(usize),
+    /// Second press: repair for real (true: the pack's settings come back too).
+    ConfirmRepair(usize, bool),
+    CancelRepair,
     Launch(usize),
     OpenFolder(usize),
     Cancel(TaskId),
@@ -134,13 +145,15 @@ enum Action {
     CancelClose,
 }
 
-/// An install, update or removal waiting for the player's OK to close Prism.
+/// An install, update, repair or removal waiting for the player's OK to close Prism.
 struct AskClose {
     pack: String,
-    /// `Job::Install` or `Job::Remove`.
+    /// `Job::Install`, `Job::Repair` or `Job::Remove`.
     job: Job,
     /// Settings the player keeps as theirs (installs only).
     keep: BTreeSet<String>,
+    /// Put the pack's settings back too (repairs only).
+    reset: bool,
 }
 
 /// Settings files the player changed, for them to choose from before an
@@ -170,6 +183,8 @@ pub struct Minecraft {
     done: HashMap<String, String>,
     /// The pack whose Remove was pressed once (waiting for "Yes, remove").
     confirm_remove: Option<String>,
+    /// The pack whose Repair was pressed once.
+    confirm_repair: Option<String>,
     checking: Option<Checking>,
     /// An update waiting for the player to choose which settings to keep.
     choice: Option<Choice>,
@@ -178,6 +193,8 @@ pub struct Minecraft {
     message: Option<String>,
     /// Home's "Update and play": launch this pack once its update finishes.
     play_after: Option<String>,
+    /// Whether the packs' servers are up.
+    servers: Servers,
 }
 
 impl Minecraft {
@@ -192,11 +209,13 @@ impl Minecraft {
             failed: HashMap::new(),
             done: HashMap::new(),
             confirm_remove: None,
+            confirm_repair: None,
             checking: None,
             choice: None,
             ask_close: None,
             message: None,
             play_after: None,
+            servers: Servers::default(),
         };
         me.load(cx, false);
         me
@@ -290,7 +309,7 @@ impl Minecraft {
             let id = pack.entry.id.clone();
             self.failed.remove(&id);
             self.done.remove(&id);
-            self.ask_close = Some(AskClose { pack: id, job: Job::Install, keep });
+            self.ask_close = Some(AskClose { pack: id, job: Job::Install, keep, reset: false });
             return true;
         }
         self.begin_install(cx, i, keep, false)
@@ -323,6 +342,38 @@ impl Minecraft {
         true
     }
 
+    fn start_repair(&mut self, cx: &mut Cx, i: usize, reset: bool) {
+        let Some(pack) = self.pack(i) else { return };
+        if self.busy(&pack.entry.id).is_some() {
+            return;
+        }
+        if prism::running() == Some(true) && self.prism.is_some() {
+            let id = pack.entry.id.clone();
+            self.failed.remove(&id);
+            self.done.remove(&id);
+            self.ask_close = Some(AskClose { pack: id, job: Job::Repair, keep: BTreeSet::new(), reset });
+            return;
+        }
+        self.begin_repair(cx, i, reset, false);
+    }
+
+    fn begin_repair(&mut self, cx: &mut Cx, i: usize, reset: bool, close_prism: bool) {
+        let (Some(pack), Some(prism)) = (self.pack(i), self.prism.clone()) else { return };
+        if self.busy(&pack.entry.id).is_some() {
+            return;
+        }
+        let entry = pack.entry.clone();
+        let id = entry.id.clone();
+        self.failed.remove(&id);
+        self.done.remove(&id);
+        let task = cx.tasks.spawn(format!("Repairing {}", entry.name), move |r| {
+            let result = repair_pack(&entry, &prism, reset, close_prism, r);
+            report_outcome("repair", &entry.id, &entry.version, &result);
+            ended(result, "minecraft: repair")
+        });
+        self.running.push(Running { task, pack: id, job: Job::Repair });
+    }
+
     /// A pack is being installed, updated or removed right now (Prism
     /// mustn't be started on a half-written instance).
     fn changing_files(&self) -> bool {
@@ -338,7 +389,7 @@ impl Minecraft {
             let id = pack.entry.id.clone();
             self.failed.remove(&id);
             self.done.remove(&id);
-            self.ask_close = Some(AskClose { pack: id, job: Job::Remove, keep: BTreeSet::new() });
+            self.ask_close = Some(AskClose { pack: id, job: Job::Remove, keep: BTreeSet::new(), reset: false });
             return;
         }
         self.begin_remove(cx, i, false);
@@ -441,6 +492,7 @@ impl Minecraft {
                     if let Some(i) = self.index_of(&ask.pack) {
                         match ask.job {
                             Job::Remove => self.begin_remove(cx, i, true),
+                            Job::Repair => self.begin_repair(cx, i, ask.reset, true),
                             _ => drop(self.begin_install(cx, i, ask.keep, true)),
                         }
                     }
@@ -451,6 +503,12 @@ impl Minecraft {
             Action::ConfirmRemove(i) => {
                 self.confirm_remove = None;
                 self.start_remove(cx, i);
+            }
+            Action::Repair(i) => self.confirm_repair = self.pack(i).map(|p| p.entry.id.clone()),
+            Action::CancelRepair => self.confirm_repair = None,
+            Action::ConfirmRepair(i, reset) => {
+                self.confirm_repair = None;
+                self.start_repair(cx, i, reset);
             }
             Action::Launch(i) => self.launch(i),
             Action::OpenFolder(i) => {
@@ -551,6 +609,27 @@ fn load_packs() -> Result<Vec<Pack>, String> {
         crate::services::log::error(format!("minecraft: loading the list: {e}"));
         e.user_message()
     })
+}
+
+/// The server a pack joins, if it has one.
+fn server_of(pack: &Pack) -> Option<&str> {
+    pack.info.as_ref().ok()?.server.as_deref()
+}
+
+/// The server Home's card talks about: an installed pack's, else any.
+fn main_server(packs: &[Pack]) -> Option<&str> {
+    let have = packs.iter().filter(|p| p.installed != Installed::No);
+    have.chain(packs).find_map(server_of)
+}
+
+/// The Java the installed packs need (the newest one, if they differ).
+fn needs_java(packs: &[Pack]) -> Option<u32> {
+    packs
+        .iter()
+        .filter(|p| p.installed != Installed::No)
+        .filter_map(|p| p.info.as_ref().ok())
+        .map(|info| mccp_core::mcprocess::required_java(&info.minecraft_version))
+        .max()
 }
 
 fn installed(data_dir: &std::path::Path, id: &str) -> Installed {
@@ -676,9 +755,124 @@ fn prepare(entry: &CatalogEntry, prism: &Prism) -> Result<Prepared, Stop> {
 /// player's own (the pack's version of them isn't installed).
 fn install_pack(entry: &CatalogEntry, prism: &Prism, keep: &BTreeSet<String>, close_prism: bool, r: &Reporter) -> Result<String, Stop> {
     r.progress(None, "Getting the pack's file list");
-    let Prepared { data_dir, server, manifest, manifest_hash, previous, places } = prepare(entry, prism)?;
+    let mut pack = prepare(entry, prism)?;
     ensure_prism_closed(close_prism, r)?;
-    let manifest = minecraft::keeping(&manifest, keep);
+    pack.manifest = minecraft::keeping(&pack.manifest, keep);
+    let backed_up = put_in_place(pack, r)?;
+    let mut message = format!("{} {} is ready to play.", entry.name, entry.version);
+    if backed_up > 0 {
+        message.push_str(&format!(
+            " {} changed since the last install (by you or by the game) now {} the pack's version; Banada kept the \
+             old copies and puts them back if you remove the pack.",
+            plural(backed_up, "file"),
+            if backed_up == 1 { "has" } else { "have" }
+        ));
+    }
+    Ok(message)
+}
+
+/// Check every file of an installed pack and put back the damaged ones.
+/// What changes in normal use (`minecraft::is_normal_change`) stays, unless
+/// the player asked for the pack's settings back (`reset`).
+fn repair_pack(entry: &CatalogEntry, prism: &Prism, reset: bool, close_prism: bool, r: &Reporter) -> Result<String, Stop> {
+    r.progress(None, "Getting the pack's file list");
+    let mut pack = prepare(entry, prism)?;
+    let Some(receipt) = &pack.previous else {
+        return Err(Stop::Say("This pack isn't installed.".into()));
+    };
+    if receipt.version != pack.manifest.version {
+        return Err(Stop::Say("There is another version of this pack now. Press Update instead: it checks every file too.".into()));
+    }
+    ensure_prism_closed(close_prism, r)?;
+
+    let last = Cell::new(Instant::now() - Duration::from_secs(1));
+    let mut drift = verify::check(receipt, r.cancel_flag(), &|done, total| {
+        if last.get().elapsed() >= Duration::from_millis(100) {
+            last.set(Instant::now());
+            r.progress(Some(share(done as u64, total as u64)), "Checking the pack's files");
+        }
+    })?;
+    let added = added_mods(receipt);
+    let mut leave = BTreeSet::new();
+    if !reset {
+        let info = pack.manifest.minecraft.clone().unwrap_or_default();
+        let normal = |location: &str, path: &banada_core::manifest::RelPath| {
+            pack.places.resolve(location, path).is_ok_and(|at| minecraft::is_normal_change(path.as_str(), &at, &info))
+        };
+        // Settings the player kept on an update aren't in the record, so
+        // they come from the manifest; Prism's own files from the check.
+        let settings = minecraft::changed_settings(&pack.manifest, pack.previous.as_ref(), &pack.places);
+        for f in pack.manifest.files.iter().filter(|f| settings.iter().any(|s| s == f.path.as_str())) {
+            if normal(&f.location, &f.path) {
+                leave.insert(f.path.as_str().to_owned());
+            }
+        }
+        for f in &drift.changed {
+            if normal(&f.location, &f.path) {
+                leave.insert(f.path.as_str().to_owned());
+            }
+        }
+        drift.changed.retain(|f| !leave.contains(f.path.as_str()));
+    }
+    let mut message = if drift.is_empty() {
+        format!("Every file of {} is as it should be. Nothing had to be repaired.", entry.name)
+    } else {
+        let names: Vec<&str> = drift.missing.iter().chain(&drift.changed).map(|f| f.path.as_str()).collect();
+        crate::services::log::info(format!("minecraft: repairing {}: {}", entry.id, names.join(", ")));
+        pack.manifest = minecraft::leaving(&pack.manifest, &leave);
+        put_in_place(pack, r)?;
+        format!("{} is repaired: {} put back.", entry.name, plural(names.len(), "file"))
+    };
+    if !added.is_empty() {
+        message.push_str(&format!(
+            " You also have {} that {} from this pack ({}). If the game still crashes, try without {}.",
+            plural(added.len(), "mod"),
+            if added.len() == 1 { "isn't" } else { "aren't" },
+            short_list(&added),
+            if added.len() == 1 { "it" } else { "them" }
+        ));
+    }
+    Ok(message)
+}
+
+/// "a.jar, b.jar and 3 more".
+fn short_list(names: &[String]) -> String {
+    const SHOWN: usize = 4;
+    let mut list = names.iter().take(SHOWN).cloned().collect::<Vec<_>>().join(", ");
+    if names.len() > SHOWN {
+        list.push_str(&format!(" and {} more", names.len() - SHOWN));
+    }
+    list
+}
+
+/// Mods in the pack's mods folder(s) that didn't come from the pack.
+fn added_mods(receipt: &receipt::Receipt) -> Vec<String> {
+    let places = receipt.places();
+    let ours: BTreeSet<PathBuf> = receipt
+        .files
+        .iter()
+        .filter_map(|f| places.resolve(&f.location, &f.path).ok())
+        .map(|p| PathBuf::from(p.to_string_lossy().to_lowercase()))
+        .collect();
+    let Some(folder) = receipt.location(INSTANCE_LOCATION) else { return Vec::new() };
+    let mut added: Vec<String> = [".minecraft", "minecraft"]
+        .iter()
+        .filter_map(|game| std::fs::read_dir(folder.join(game).join("mods")).ok())
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("jar")))
+        .filter(|p| !ours.contains(&PathBuf::from(p.to_string_lossy().to_lowercase())))
+        .filter_map(|p| Some(p.file_name()?.to_string_lossy().into_owned()))
+        .collect();
+    added.sort();
+    added
+}
+
+/// Run the installer on a prepared pack (Prism is closed). Returns how many
+/// changed files it backed up first.
+fn put_in_place(pack: Prepared, r: &Reporter) -> Result<usize, Stop> {
+    let Prepared { data_dir, server, manifest, manifest_hash, previous, places } = pack;
     // Minecraft keeps mod jars open while it runs, even after Prism itself
     // has closed: a file in use can't be replaced, so stop before starting.
     let mut touched: Vec<PathBuf> = manifest.files.iter().filter_map(|f| places.resolve(&f.location, &f.path).ok()).collect();
@@ -719,17 +913,8 @@ fn install_pack(entry: &CatalogEntry, prism: &Prism, keep: &BTreeSet<String>, cl
         cancel: r.cancel_flag(),
         on_progress: &on_progress,
     };
-    let receipt = install::install(&ctx, &manifest, manifest_hash, previous)?;
-    let mut message = format!("{} {} is ready to play.", entry.name, receipt.version);
-    if backed_up.get() > 0 {
-        message.push_str(&format!(
-            " {} changed since the last install (by you or by the game) now {} the pack's version; Banada kept the \
-             old copies and puts them back if you remove the pack.",
-            plural(backed_up.get(), "file"),
-            if backed_up.get() == 1 { "has" } else { "have" }
-        ));
-    }
-    Ok(message)
+    install::install(&ctx, &manifest, manifest_hash, previous)?;
+    Ok(backed_up.get())
 }
 
 fn share(done: u64, total: u64) -> f32 {
@@ -844,11 +1029,15 @@ impl Feature for Minecraft {
             List::Loaded(packs) if packs.is_empty() => ("No Minecraft packs yet.".to_owned(), None),
             List::Loaded(packs) => {
                 let have = packs.iter().filter(|p| matches!(p.installed, Installed::Yes { .. })).count();
-                if have == 0 {
-                    (format!("{} to play.", plural(packs.len(), "pack")), None)
+                let mut status = if have == 0 {
+                    format!("{} to play.", plural(packs.len(), "pack"))
                 } else {
-                    (format!("{have} of {} installed.", plural(packs.len(), "pack")), None)
+                    format!("{have} of {} installed.", plural(packs.len(), "pack"))
+                };
+                if let Some(server) = main_server(packs).and_then(|s| self.servers.get(s)) {
+                    status = format!("{} · {status}", server.text());
                 }
+                (status, None)
             }
         };
         let updates = self.updates().len();
@@ -898,6 +1087,7 @@ impl Feature for Minecraft {
                 let Installed::Yes { version, .. } = &pack.installed else { unreachable!() };
                 let busy = self.busy(&pack.entry.id).map(|job| match job {
                     Job::Remove => "Removing…".to_owned(),
+                    Job::Repair => "Repairing…".to_owned(),
                     _ => "Updating…".to_owned(),
                 });
                 ContentUpdate {
@@ -935,6 +1125,9 @@ impl Feature for Minecraft {
                 let mut detail = info.summary();
                 if let Some(server) = &info.server {
                     detail.push_str(&format!(" · joins {server}"));
+                    if let Some(state) = self.servers.get(server) {
+                        detail.push_str(&format!(" · {}", state.text()));
+                    }
                 }
                 let id = &pack.entry.id;
                 let asking = self.ask_close.as_ref().is_some_and(|a| &a.pack == id);
@@ -1000,6 +1193,10 @@ impl Feature for Minecraft {
     }
 
     fn poll(&mut self, cx: &mut Cx) {
+        if let List::Loaded(packs) = &self.list {
+            let wanted = packs.iter().filter_map(server_of);
+            self.servers.poll(wanted, cx.egui);
+        }
         if let Some(checking) = &self.checking {
             let result = match checking.rx.try_recv() {
                 Ok(result) => Some(result),
@@ -1032,6 +1229,9 @@ impl Feature for Minecraft {
             match rx.try_recv() {
                 Ok(loaded) => {
                     self.loader = None;
+                    if let Ok(packs) = &loaded.packs {
+                        crate::services::pc::set_game(loaded.prism.clone(), needs_java(packs));
+                    }
                     self.looked = true;
                     self.prism = loaded.prism;
                     let quiet = std::mem::take(&mut self.quiet_load);
@@ -1314,6 +1514,12 @@ impl Minecraft {
                                 line.push_str(&format!(" · by {author}"));
                             }
                             ui.label(RichText::new(line).color(kit::MUTED));
+                            if let Some(state) = info.server.as_deref().and_then(|s| self.servers.get(s)) {
+                                ui.horizontal(|ui| {
+                                    kit::dot(ui, state.color(), 8.0);
+                                    ui.label(RichText::new(state.text()).color(kit::TEXT_BODY));
+                                });
+                            }
                         }
                         Err(message) => {
                             ui.label(RichText::new(message).color(kit::ERROR));
@@ -1426,12 +1632,19 @@ impl Minecraft {
                     } else if keep {
                         *action = Some(Action::CancelRemove);
                     }
+                } else if self.confirm_repair.as_deref() == Some(pack.entry.id.as_str()) {
+                    draw_repair(ui, i, action);
                 } else {
                     ui.add_space(space::XS);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = space::L;
                         if have_prism && kit::link(ui, "Open instance folder", kit::ACCENT, true) {
                             *action = Some(Action::OpenFolder(i));
+                        }
+                        // An unfinished or older install is put right by its own button.
+                        let whole = matches!(&pack.installed, Installed::Yes { version, complete: true } if *version == pack.version);
+                        if have_prism && whole && pack.info.is_ok() && kit::link(ui, "Repair", kit::ACCENT, true) {
+                            *action = Some(Action::Repair(i));
                         }
                         if kit::link(ui, "Remove", kit::ACCENT, true) {
                             *action = Some(Action::Remove(i));
@@ -1443,10 +1656,44 @@ impl Minecraft {
     }
 }
 
+/// Repair was pressed: say what it does, and offer the bigger one too.
+fn draw_repair(ui: &mut egui::Ui, i: usize, action: &mut Option<Action>) {
+    ui.add_space(space::S);
+    ui.separator();
+    ui.label(RichText::new("Game crashing or acting strange?").font(text_strong(14.0)).color(kit::TEXT));
+    ui.label(
+        RichText::new(
+            "Banada checks every file of this pack and puts back the ones that are missing or damaged. \
+             Your worlds, screenshots and settings stay as they are.",
+        )
+        .color(kit::TEXT_BODY),
+    );
+    ui.label(
+        RichText::new(
+            "Still broken after that? Reset the settings too: keybinds, video and mod settings go back to the \
+             pack's. Banada keeps a copy of yours.",
+        )
+        .color(kit::MUTED),
+    );
+    ui.add_space(space::XS);
+    ui.horizontal(|ui| {
+        if kit::primary_button(ui, "Repair", true) {
+            *action = Some(Action::ConfirmRepair(i, false));
+        }
+        if kit::secondary_button(ui, "Repair and reset settings", true) {
+            *action = Some(Action::ConfirmRepair(i, true));
+        }
+        if kit::link(ui, "Not now", kit::ACCENT, true) {
+            *action = Some(Action::CancelRepair);
+        }
+    });
+}
+
 /// Prism is open: ask before Banada closes it for them.
 fn draw_ask_close(ui: &mut egui::Ui, ask: &AskClose, action: &mut Option<Action>) {
     let (what, button) = match ask.job {
         Job::Remove => ("remove this pack", "Close Prism and remove"),
+        Job::Repair => ("repair this pack", "Close Prism and repair"),
         _ => ("install this pack", "Close Prism and continue"),
     };
     ui.add_space(space::S);

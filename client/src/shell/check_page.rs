@@ -1,0 +1,136 @@
+//! "Check my PC": the usual reasons a game won't run (a full disk, an old
+//! graphics driver, no Java, little memory), checked in the background, each
+//! with what to do about it. The rules are `banada_core::pc`, shared with the
+//! owner's Inbox. Nothing is changed here: the buttons open Windows' own
+//! settings or the card maker's driver page.
+
+use std::{
+    sync::mpsc::{self, Receiver, TryRecvError},
+    thread,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use banada_core::pc::{Finding, Fix, Level};
+use banada_ui::{self as kit, plural, space};
+use eframe::egui::{self, RichText};
+
+use super::page_frame;
+use crate::services::pc;
+
+#[derive(Default)]
+pub struct PcCheck {
+    found: Vec<Finding>,
+    checking: Option<Receiver<Vec<Finding>>>,
+    /// Checked since this page was opened.
+    fresh: bool,
+}
+
+impl PcCheck {
+    /// The page was left: check again next time.
+    pub fn left(&mut self) {
+        self.fresh = false;
+    }
+
+    fn start(&mut self, ctx: &egui::Context) {
+        let (tx, rx) = mpsc::channel();
+        let ctx = ctx.clone();
+        thread::spawn(move || {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            let _ = tx.send(pc::gather().check(now, pc::needs_java()));
+            ctx.request_repaint();
+        });
+        self.checking = Some(rx);
+        self.fresh = true;
+    }
+}
+
+/// The label of a fix's button, and what it opens.
+fn fix_link(fix: Fix) -> (&'static str, &'static str) {
+    match fix {
+        Fix::NvidiaDriver => ("Get the NVIDIA driver", "https://www.nvidia.com/en-us/drivers/"),
+        Fix::AmdDriver => ("Get the AMD driver", "https://www.amd.com/en/support/download/drivers.html"),
+        Fix::IntelDriver => ("Get the Intel driver", "https://www.intel.com/content/www/us/en/support/detect.html"),
+        Fix::WindowsUpdate => ("Open Windows Update", "ms-settings:windowsupdate"),
+        Fix::FreeSpace => ("See what takes up space", "ms-settings:storagesense"),
+    }
+}
+
+/// `report` draws the "Something wrong?" card, for when this didn't help.
+pub fn show(ui: &mut egui::Ui, check: &mut PcCheck, report: impl FnOnce(&mut egui::Ui)) {
+    if let Some(rx) = &check.checking {
+        match rx.try_recv() {
+            Ok(found) => {
+                check.found = found;
+                check.checking = None;
+            }
+            Err(TryRecvError::Empty) => {}
+            Err(TryRecvError::Disconnected) => check.checking = None,
+        }
+    }
+    if !check.fresh && check.checking.is_none() {
+        check.start(ui.ctx());
+    }
+    egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
+        kit::page_scroll(ui, |ui| {
+            let subtitle = "The usual reasons a game crashes or an install fails. Nothing on your PC is changed.";
+            let busy = check.checking.is_some();
+            if kit::page_header(ui, "Check my PC", Some(subtitle), |ui| kit::secondary_button(ui, "Check again", !busy)) {
+                check.start(ui.ctx());
+            }
+            if check.found.is_empty() {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(RichText::new("Looking…").color(kit::MUTED));
+                });
+                return;
+            }
+            let wrong = check.found.iter().filter(|f| f.level > Level::Fine).count();
+            if wrong == 0 {
+                ui.label(RichText::new("Your PC looks fine.").font(kit::text_strong(18.0)).color(kit::OK));
+            } else {
+                ui.label(RichText::new(format!("{} to look at.", plural(wrong, "thing"))).font(kit::text_strong(18.0)).color(kit::WARN));
+            }
+            ui.add_space(space::M);
+            kit::card(ui, |ui| {
+                ui.set_width(ui.available_width());
+                for (n, finding) in check.found.iter().enumerate() {
+                    if n > 0 {
+                        ui.add_space(space::S);
+                        kit::divider(ui);
+                        ui.add_space(space::S);
+                    }
+                    draw_finding(ui, finding);
+                }
+            });
+            ui.add_space(space::M);
+            report(ui);
+        });
+    });
+}
+
+fn draw_finding(ui: &mut egui::Ui, finding: &Finding) {
+    let color = match finding.level {
+        Level::Fine => kit::OK,
+        Level::Warning => kit::WARN,
+        Level::Problem => kit::ERROR,
+    };
+    let fix = finding.fix.map(fix_link);
+    let ((), pressed) = kit::split_row(
+        ui,
+        |ui| {
+            ui.horizontal_wrapped(|ui| {
+                kit::dot(ui, color, 8.0);
+                ui.label(RichText::new(&finding.what).font(kit::text_medium(16.0)).color(kit::TEXT));
+                ui.label(RichText::new(&finding.have).color(kit::TEXT_BODY));
+            });
+            if !finding.advice.is_empty() {
+                let color = if finding.level == Level::Fine { kit::MUTED } else { color };
+                ui.label(RichText::new(&finding.advice).color(color));
+            }
+        },
+        |ui| fix.is_some_and(|(label, _)| kit::secondary_button(ui, label, true)),
+    );
+    if let (true, Some((_, target))) = (pressed, fix) {
+        crate::services::open_link(target);
+    }
+}

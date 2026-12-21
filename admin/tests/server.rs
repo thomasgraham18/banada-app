@@ -426,7 +426,7 @@ fn help_requests_come_only_from_approved_apps() {
         let id = if id.is_empty() { String::new() } else { format!("X-Banada-Id: {}\r\n", id.repeat(32)) };
         raw(addr, format!("POST /help HTTP/1.1\r\nHost: x\r\n{id}Content-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).status
     };
-    let ask = HelpPost::Ask { session: session.clone(), remote_id: "123456789".into(), password: password.clone() };
+    let ask = HelpPost::Ask { session: session.clone(), remote_id: "123456789".into(), password: password.clone(), pc: None };
     assert_eq!(post("b", &ask), 403);
     assert_eq!(post("", &ask), 403);
     assert!(help::waiting(&usage).is_empty());

@@ -12,11 +12,13 @@ pub mod manifest;
 pub mod minecraft;
 pub mod net;
 pub mod paths;
+pub mod pc;
 pub mod prism_setup;
 pub mod receipt;
 pub mod remote_help;
 pub mod signed;
 pub mod uninstall;
 pub mod update;
+pub mod verify;
 
 pub use error::{Error, Result};

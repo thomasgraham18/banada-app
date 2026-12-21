@@ -133,7 +133,10 @@ code made on your PC and the app's version. The code says nothing about you; the
 to let your PC get packs, and to see which friends use Banada and whether installs worked.
 Settings has a switch that asks the site not to log what you download. Like any website, the site also notes the internet address each request comes
 from and, through Cloudflare, its country. **Send to <owner>** in Settings sends a message and
-diagnostics only when you press it; paths outside Banada's own folders are left out. All of
+diagnostics only when you press it; paths outside Banada's own folders are left out. A report, a failed
+install and **Request help** also say what kind of PC it is: Windows version, memory, graphics card
+and driver, free disk space and Java. For a pack with a Minecraft server, Banada asks that server
+whether it is online and how many are playing, as Minecraft's own server list does. All of
 this stays on the owner's PC: nothing goes to anyone else, and there are no ads or trackers.
 
 **Banada Panel** sends nothing about you to anyone. It talks to Modrinth when you check for or

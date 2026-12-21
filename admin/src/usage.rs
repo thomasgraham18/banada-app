@@ -271,13 +271,16 @@ impl Friend {
     pub fn label(&self) -> String {
         match (&self.name, &self.id) {
             (Some(name), _) => name.clone(),
-            (None, Some(id)) => format!("unnamed friend ({})", &id[..8.min(id.len())]),
-            (None, None) => match self.places.first() {
-                Some(place) => format!("someone unknown from {} (browser or older app)", place.ip),
-                None => "someone unknown (browser or older app)".into(),
-            },
+            (None, Some(id)) => unnamed(id),
+            // Never the address: that stays behind "Addresses" on the Usage page.
+            (None, None) => "someone unknown (browser or older app)".into(),
         }
     }
+}
+
+/// What an install without a name is called: "unnamed friend (1a2b3c4d)".
+pub fn unnamed(id: &str) -> String {
+    format!("unnamed friend ({})", id.get(..8).unwrap_or(id))
 }
 
 /// Clear the log: move every log file (`usage-*.jsonl`, `outcomes-*.jsonl`)

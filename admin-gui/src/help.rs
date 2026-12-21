@@ -1,7 +1,7 @@
 //! "<friend> wants help": a bar under the title bar on every page, with
 //! Connect, which opens the owner's RustDesk on the friend's PC with the
 //! one-time password filled in. The requests are small files the site server
-//! writes (`banada_admin::help`).
+//! writes (`banada_admin::help`). The Inbox shows the same friends as cards.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -93,14 +93,23 @@ fn ago(asked: u64) -> String {
     }
 }
 
-enum Do {
+/// What was pressed for a friend who is asking.
+pub enum Do {
     Connect(Request, String),
     Remove(Request),
 }
 
-/// The bar, one line per friend. Nothing while nobody asks.
+impl HelpDesk {
+    /// How many friends are asking, or being helped, right now.
+    pub fn len(&self) -> usize {
+        self.waiting.len()
+    }
+}
+
+/// The bar, one line per friend. Nothing while nobody asks, and on the
+/// Inbox, which has the same friends at the top.
 pub fn banner(app: &mut App, ui: &mut egui::Ui) {
-    if app.help.waiting.is_empty() {
+    if app.help.waiting.is_empty() || app.screen == crate::app::Screen::Inbox {
         return;
     }
     let desk = &app.help;
@@ -114,62 +123,86 @@ pub fn banner(app: &mut App, ui: &mut egui::Ui) {
         )
         .show(ui, |ui| {
             for (request, name) in &desk.waiting {
-                let connecting = desk.connecting.as_ref().is_some_and(|(s, _)| *s == request.session);
-                let error = desk.error.as_ref().filter(|(s, _)| *s == request.session).map(|(_, why)| why);
-                let new = request.password.is_some();
-                let password = request.password.as_ref().or_else(|| desk.passwords.get(&request.session));
-                let (_, (remove, connect)) = kit::split_row(
-                    ui,
-                    |ui| {
-                        // Level with the middle of the small buttons.
-                        ui.add_space(5.0);
-                        let words = match (error, new) {
-                            (Some(why), _) => format!("That didn't work for {name}: {why}"),
-                            _ if connecting => format!("Connecting to {name}…"),
-                            (None, true) => format!("{name} wants help (asked {}).", ago(request.t)),
-                            (None, false) => format!("Helping {name}. Close the RustDesk window when you're done."),
-                        };
-                        ui.label(RichText::new(words).color(if error.is_some() { kit::ERROR } else { kit::TEXT }));
-                    },
-                    |ui| {
-                        // Right to left: the first button added is the rightmost.
-                        let remove = kit::small_button(ui, if new { "Dismiss" } else { "End" }, !connecting);
-                        let label = if new { "Connect" } else { "Connect again" };
-                        let connect = password.is_some() && kit::small_button(ui, label, desk.connecting.is_none());
-                        (remove, connect)
-                    },
-                );
-                if remove {
-                    todo = Some(Do::Remove(request.clone()));
-                }
-                if let (true, Some(password)) = (connect, password) {
-                    todo = Some(Do::Connect(request.clone(), password.clone()));
-                }
+                row(ui, desk, request, name, &mut todo);
             }
         });
+    if let Some(todo) = todo {
+        perform(app, ui.ctx(), todo);
+    }
+}
+
+/// The same friends as cards, with what their PC looks like (`about`).
+pub fn cards(desk: &HelpDesk, ui: &mut egui::Ui, about: impl Fn(&mut egui::Ui, &Request)) -> Option<Do> {
+    let mut todo = None;
+    for (request, name) in &desk.waiting {
+        kit::card(ui, |ui| {
+            row(ui, desk, request, name, &mut todo);
+            about(ui, request);
+        });
+        ui.add_space(12.0);
+    }
+    todo
+}
+
+/// One friend: what they want or how it goes, and the buttons.
+fn row(ui: &mut egui::Ui, desk: &HelpDesk, request: &Request, name: &str, todo: &mut Option<Do>) {
+    let connecting = desk.connecting.as_ref().is_some_and(|(s, _)| *s == request.session);
+    let error = desk.error.as_ref().filter(|(s, _)| *s == request.session).map(|(_, why)| why);
+    let new = request.password.is_some();
+    let password = request.password.as_ref().or_else(|| desk.passwords.get(&request.session));
+    let (_, (remove, connect)) = kit::split_row(
+        ui,
+        |ui| {
+            // Level with the middle of the small buttons.
+            ui.add_space(5.0);
+            let words = match (error, new) {
+                (Some(why), _) => format!("That didn't work for {name}: {why}"),
+                _ if connecting => format!("Connecting to {name}…"),
+                (None, true) => format!("{name} wants help (asked {}).", ago(request.t)),
+                (None, false) => format!("Helping {name}. Close the RustDesk window when you're done."),
+            };
+            ui.label(RichText::new(words).color(if error.is_some() { kit::ERROR } else { kit::TEXT }));
+        },
+        |ui| {
+            // Right to left: the first button added is the rightmost.
+            let remove = kit::small_button(ui, if new { "Dismiss" } else { "End" }, !connecting);
+            let label = if new { "Connect" } else { "Connect again" };
+            let connect = password.is_some() && kit::small_button(ui, label, desk.connecting.is_none());
+            (remove, connect)
+        },
+    );
+    if remove {
+        *todo = Some(Do::Remove(request.clone()));
+    }
+    if let (true, Some(password)) = (connect, password) {
+        *todo = Some(Do::Connect(request.clone(), password.clone()));
+    }
+}
+
+/// Do what was pressed.
+pub fn perform(app: &mut App, ctx: &egui::Context, todo: Do) {
     let Some(dir) = folder(app) else { return };
     match todo {
-        Some(Do::Remove(request)) => {
+        Do::Remove(request) => {
             // Their app hears it at its next "still here" and closes RustDesk.
             if let Err(e) = help::dismiss(&dir, &request) {
                 app.help.error = Some((request.session.clone(), e.to_string()));
             }
             app.help.looked = None;
-            ui.ctx().request_repaint();
+            ctx.request_repaint();
         }
-        Some(Do::Connect(request, password)) => {
+        Do::Connect(request, password) => {
             let desk = &mut app.help;
             desk.error = None;
             desk.passwords.insert(request.session.clone(), password.clone());
             let (tx, rx) = mpsc::channel();
             desk.connecting = Some((request.session.clone(), rx));
-            let ctx = ui.ctx().clone();
+            let ctx = ctx.clone();
             std::thread::spawn(move || {
                 let _ = tx.send(connect(&dir, &request, &password));
                 ctx.request_repaint();
             });
         }
-        None => {}
     }
 }
 

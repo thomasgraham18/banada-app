@@ -55,6 +55,8 @@ struct Row {
     note: Option<(String, NoteKind)>,
     /// Showing "Remove this mod? Yes / Keep it" instead of removing straight away.
     confirm_uninstall: bool,
+    /// Showing what Repair does, with "Repair / Not now".
+    confirm_repair: bool,
     /// Set when we're asking the player to pick a folder.
     prompt: Option<FolderAsk>,
     /// Folders picked so far for the install in progress (it may ask for
@@ -121,6 +123,10 @@ enum Action {
     KeepMod(String),
     Uninstall(GameView),
     Repair(GameView),
+    /// First click on Repair for a pack that is installed: explain it (pack id).
+    AskRepair(String),
+    CancelRepair(String),
+    CheckFiles(GameView),
     /// Pick the folder the prompt asks for, then retry the install.
     PickFolder(GameView),
     /// Keep the picked folder although it lacks the expected file, and retry.
@@ -191,6 +197,7 @@ impl Mods {
                 view,
                 note: None,
                 confirm_uninstall: false,
+                confirm_repair: false,
                 prompt: None,
                 picks: Picks::new(),
             })
@@ -203,6 +210,7 @@ impl Mods {
             |o, r| {
                 r.note = o.note;
                 r.confirm_uninstall = o.confirm_uninstall;
+                r.confirm_repair = o.confirm_repair;
                 r.prompt = o.prompt;
                 r.picks = o.picks;
             },
@@ -276,6 +284,7 @@ impl Mods {
                                 view,
                                 note: None,
                                 confirm_uninstall: false,
+                                confirm_repair: false,
                                 prompt: None,
                                 picks: Picks::new(),
                             })
@@ -385,12 +394,13 @@ impl Mods {
             row.note = None;
             row.prompt = None;
             row.confirm_uninstall = false;
+            row.confirm_repair = false;
         }
-        // Only installs can be cancelled (while downloading). A cancel left
+        // Only installs and repairs can be cancelled (until files are moved). A cancel left
         // over from the last install is cleared here, on the UI thread,
         // before the worker starts, so neither side can see a stale one.
         self.worker.cancel.store(false, Ordering::Relaxed);
-        let cancel = matches!(cmd, Command::Install { .. }).then(|| self.worker.cancel.clone());
+        let cancel = matches!(cmd, Command::Install { .. } | Command::CheckFiles { .. }).then(|| self.worker.cancel.clone());
         let verb = match what {
             "Installing" => "Install",
             "Removing" => "Remove",
@@ -478,6 +488,20 @@ impl Mods {
             Action::Repair(view) => {
                 let id = view.entry.id.clone();
                 self.start(cx, "Repairing", &id, Command::Repair { view });
+            }
+            Action::AskRepair(id) => {
+                if let Some(row) = self.row_mut(&id) {
+                    row.confirm_repair = true;
+                }
+            }
+            Action::CancelRepair(id) => {
+                if let Some(row) = self.row_mut(&id) {
+                    row.confirm_repair = false;
+                }
+            }
+            Action::CheckFiles(view) => {
+                let id = view.entry.id.clone();
+                self.start(cx, "Repairing", &id, Command::CheckFiles { view });
             }
             Action::PickFolder(view) => {
                 let id = view.entry.id.clone();
