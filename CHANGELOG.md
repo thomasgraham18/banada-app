@@ -21,6 +21,10 @@ MINOR for features or breaking changes and PATCH for fixes).
   Home, and extras for the games. Three things change every Monday, and nothing is gone for good.
 - Fish from Snow Run turn into sardines for the Pantry, up to three a day.
 
+### Changed
+- On your buddy's page only its next stage can be seen. The ones after it are sealed in frosted ice with
+  a glitching signal inside. The ice cracks when you point at it, and breaks when your buddy grows up.
+
 ### Fixed
 - The buddy is back in the sidebar at Banada's normal window size. The WinUtil entry had pushed it out.
 

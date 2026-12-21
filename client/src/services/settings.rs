@@ -73,6 +73,9 @@ pub struct BuddySave {
     pub played: u32,
     pub fish: u32,
     pub slides: u32,
+    /// How grown up it was when its page was last seen (0 = a hatchling): the
+    /// ice around a stage breaks once, while the player looks.
+    pub seen_stage: u8,
     pub tools: Vec<String>,
     /// The Banada it last ran in, to notice an update.
     pub version: String,
@@ -232,6 +235,7 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
         played: read(take("played")),
         fish: read(take("fish")),
         slides: read(take("slides")),
+        seen_stage: read(take("seen_stage")),
         tools: read(take("tools")),
         version: read(take("version")),
         pick: read(take("pick")),

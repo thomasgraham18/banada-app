@@ -179,6 +179,9 @@ pub struct BuddyUi {
     happy: bool,
     /// Treats in its jar: which tricks it knows.
     jar: u32,
+    /// Its page shows the ice around newly unlocked stages break: which
+    /// stage it had when last seen, and since when.
+    thaw: Option<(usize, Instant)>,
     /// Home should scroll to its Updates list (the player said yes to several).
     pub show_updates: bool,
     /// Windows' "Animation effects" switch, looked up now and then.
@@ -206,6 +209,7 @@ impl Default for BuddyUi {
             gained: None,
             happy: false,
             jar: 0,
+            thaw: None,
             show_updates: false,
             motion: (true, None),
             #[cfg(debug_assertions)]

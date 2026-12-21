@@ -14,6 +14,7 @@ pub mod format;
 pub mod igloo_art;
 mod item;
 pub mod paint;
+pub mod sealed;
 pub mod sprite;
 pub mod tokens;
 pub mod wheel;
