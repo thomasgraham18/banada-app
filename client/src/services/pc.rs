@@ -205,6 +205,11 @@ fn on_battery() -> bool {
     }
 }
 
+/// How much memory the PC has, in MB; 0 if Windows won't say.
+pub fn installed_memory_mb() -> u64 {
+    memory().0
+}
+
 #[cfg(not(windows))]
 fn memory() -> (u64, u8) {
     (0, 0)
