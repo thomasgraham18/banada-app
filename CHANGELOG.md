@@ -28,6 +28,10 @@ MINOR for features or breaking changes and PATCH for fixes).
   with enough memory now gets a fitting amount.
 
 ### Added
+- **Friends get onto your Minecraft server by themselves.** Turn it on in Banada Admin (Usage, People). A friend
+  with your chosen Discord role, or whom you approve, types their Minecraft name in Settings and is whitelisted.
+  Removing their approval or blocking them takes them off again; names you added by hand are never removed.
+  Needs the new site server, Banada Admin, Banada and Banada Panel.
 - **Banada Wrapped, "The First Winter":** until January 31 a wrapped parcel waits on Home. Up to four cards told
   by your buddy, then a postcard to copy or save as a picture. You choose what goes on it (friends' names are off
   unless you turn them on), and nothing leaves your PC.

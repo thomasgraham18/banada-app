@@ -105,7 +105,7 @@ fn usage_card(ui: &mut egui::Ui, cx: &mut Cx) {
         ui.add_space(space::S);
         let accounts = if sign_in::offered(cx.settings.get()) {
             "If you sign in with Discord, the site keeps your Discord name, picture and number, which of your PCs are \
-             yours, and your buddy. "
+             yours, and your buddy, and your Minecraft name if you save one. "
         } else {
             ""
         };

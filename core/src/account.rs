@@ -70,6 +70,20 @@ pub struct Me {
     pub suggested_name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keep: Option<Keep>,
+    /// Set while the owner whitelists friends on his Minecraft server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minecraft: Option<MinecraftMe>,
+}
+
+/// What the app shows about the Minecraft server.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MinecraftMe {
+    /// The name they linked.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Approved by the owner himself, or by the role he chose.
+    #[serde(default)]
+    pub may_join: bool,
 }
 
 /// Fetch a picture `Me::avatar` names: a small PNG from Discord's own picture
