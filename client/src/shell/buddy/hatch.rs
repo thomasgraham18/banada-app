@@ -57,7 +57,7 @@ impl Hatch {
 
     /// Draw it. Returns the name once "Keep" is pressed.
     pub fn show(&mut self, ui: &mut egui::Ui, settings: &Settings, moves: bool) -> Option<String> {
-        let dressed = Dressed::plain(settings.buddy.pick.unwrap_or_else(|| Buddy::of(&settings.install_id)));
+        let dressed = Dressed::plain(super::of(settings).buddy);
         // The steps are company for a wide window; a narrow one does without.
         if ui.available_width() >= 1040.0 {
             egui::Panel::left("buddy-steps")
@@ -192,7 +192,10 @@ impl Hatch {
         ui.add_space(space::M);
 
         let first_look = self.name.is_none();
-        let name = self.name.get_or_insert_with(|| Buddy::suggested_name(&settings.install_id).to_owned());
+        let name = self.name.get_or_insert_with(|| match &settings.account {
+            Some(me) if !me.suggested_name.is_empty() => me.suggested_name.clone(),
+            _ => Buddy::suggested_name(&settings.install_id).to_owned(),
+        });
         let mut kept = false;
         centred_row(ui, "buddy-name", |ui| {
             ui.spacing_mut().item_spacing.x = 24.0;

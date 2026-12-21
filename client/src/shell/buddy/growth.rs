@@ -142,7 +142,7 @@ pub fn achieve(seen: &[Feat], settings: &mut SettingsStore, notes: &mut Notifica
             if let Some(hat) = hat.filter(|_| !had) {
                 // The very first one goes straight on.
                 if s.buddy.hats.is_empty() {
-                    s.buddy.wearing = Some(hat);
+                    s.buddy.style(|b| b.wearing = Some(hat));
                 }
                 s.buddy.hats.push(hat);
             }

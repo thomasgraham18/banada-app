@@ -1,0 +1,329 @@
+//! "People" on the Usage page: everyone who signed in with Discord
+//! (`banada_admin::accounts`), and which approved PCs nobody signed in on yet.
+
+use std::collections::BTreeMap;
+
+use banada_admin::{
+    access::Access,
+    accounts::{self, Account, Accounts},
+    usage::{self, Friend},
+};
+use banada_ui::{self as kit, portrait::Portraits, Tone};
+use eframe::egui::{self, vec2, Align, Layout, RichText};
+
+use crate::{app::App, theme::*};
+
+#[derive(Default)]
+pub struct AccountsUi {
+    all: Accounts,
+    /// Why the file can't be read.
+    error: Option<String>,
+    /// Whose "Block" was pressed and not yet confirmed.
+    asking: Option<String>,
+    /// Names being typed.
+    names: BTreeMap<String, String>,
+    portraits: Portraits,
+}
+
+/// What was pressed. The first is always whose (their Discord id).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    Approve(String),
+    AskBlock(String),
+    CancelBlock,
+    Block(String, bool),
+    Rename(String, String),
+    /// End the session on this PC.
+    SignOut(String, String),
+    /// Give them the buddy of this PC.
+    BuddyOf(String, String),
+}
+
+impl AccountsUi {
+    pub fn owner_of(&self, install_id: &str) -> Option<&str> {
+        self.all.of_device(install_id).map(String::as_str)
+    }
+
+    /// What the buddy on this PC is made from, if somebody signed in on it.
+    pub fn seed_of(&self, install_id: &str) -> Option<&str> {
+        self.all.accounts.get(self.owner_of(install_id)?).map(|a| a.buddy_seed.as_str())
+    }
+}
+
+/// Read the accounts again (with the rest of the page).
+pub fn load(app: &mut App) {
+    let read = app.ws.as_ref().map_or(Ok(Accounts::default()), |ws| Accounts::read(&usage::dir_for_site(&ws.site())));
+    let ui = &mut app.accounts;
+    (ui.all, ui.error) = match read {
+        Ok(all) => (all, None),
+        Err(e) => (Accounts::default(), Some(e)),
+    };
+}
+
+/// A PC in words: how much of its id tells it apart, and when it was seen.
+fn pc_words(id: &str, friends: &[Friend], now: u64) -> String {
+    let seen = friends.iter().find(|f| f.id.as_deref() == Some(id));
+    let short = id.get(..8).unwrap_or(id);
+    match seen {
+        Some(f) => {
+            let version = f.version.as_ref().map(|v| format!(" · v{v}")).unwrap_or_default();
+            format!("PC {short}{version} · last seen {}", usage::format_ago(f.last_seen, now))
+        }
+        None => format!("PC {short}"),
+    }
+}
+
+/// Approved PCs without an account, by name.
+fn not_signed_in(all: &Accounts, access: &Access, friends: &[Friend]) -> Vec<String> {
+    let name = |id: &String| friends.iter().find(|f| f.id.as_ref() == Some(id)).map_or_else(|| usage::unnamed(id), Friend::label);
+    access.ids.iter().filter(|id| all.of_device(id).is_none()).map(name).collect()
+}
+
+pub fn draw(ui: &mut egui::Ui, state: &mut AccountsUi, access: &Access, friends: &[Friend]) -> Option<Action> {
+    let mut action = None;
+    kit::card(ui, |ui| {
+        ui.label(RichText::new("People").font(bold(16.0)).color(TEXT));
+        if let Some(why) = &state.error {
+            ui.label(RichText::new(format!("Can't show who signed in: {why}. Until it is fixed, nobody can sign in.")).color(RED));
+            return;
+        }
+        ui.label(
+            RichText::new(
+                "Everyone who signed in with Discord. Members of your Discord server get in by themselves; approve \
+                 anyone else here. Approving or blocking someone counts for all their PCs.",
+            )
+            .color(DESC),
+        );
+        let now = usage::now_secs();
+        for (id, account) in &state.all.accounts {
+            ui.add_space(10.0);
+            kit::divider(ui);
+            ui.add_space(10.0);
+            let typed = state.names.entry(id.clone()).or_insert_with(|| account.label.clone().unwrap_or_default());
+            let asking = state.asking.as_ref() == Some(id);
+            if let Some(a) = person(ui, id, account, &state.all, friends, now, asking, typed, &mut state.portraits) {
+                action = Some(a);
+            }
+        }
+        let waiting = not_signed_in(&state.all, access, friends);
+        if !waiting.is_empty() {
+            ui.add_space(10.0);
+            kit::divider(ui);
+            ui.add_space(10.0);
+            ui.label(RichText::new(format!("Not signed in yet ({})", waiting.len())).font(bold(14.0)).color(TEXT));
+            ui.label(RichText::new(waiting.join(", ")).color(DESC));
+            ui.label(RichText::new("Their Banada still works as before, until signing in is needed (Health page).").color(MUTED));
+        }
+    });
+    action
+}
+
+#[allow(clippy::too_many_arguments)]
+fn person(
+    ui: &mut egui::Ui,
+    id: &str,
+    account: &Account,
+    all: &Accounts,
+    friends: &[Friend],
+    now: u64,
+    asking: bool,
+    typed: &mut String,
+    portraits: &mut Portraits,
+) -> Option<Action> {
+    let mut action = None;
+    let who = || id.to_owned();
+    ui.horizontal(|ui| {
+        let avatar = all.me(id, None).and_then(|me| me.avatar);
+        portraits.show(ui, avatar.as_deref(), &account.discord_name, 40.0);
+        ui.add_space(8.0);
+        ui.vertical(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(account.name()).font(bold(17.0)).color(TEXT));
+                if account.blocked {
+                    kit::badge(ui, "blocked", Tone::Error);
+                } else if account.approved {
+                    kit::badge(ui, "approved", Tone::Ok);
+                } else {
+                    kit::badge(ui, "waiting", Tone::Warn);
+                }
+                match account.member {
+                    Some(true) => kit::badge(ui, "in your server", Tone::Accent),
+                    Some(false) => kit::badge(ui, "not in your server", Tone::Neutral),
+                    None => kit::badge(ui, "server: can't tell", Tone::Neutral),
+                };
+            });
+            let known_as = if account.username.is_empty() || account.username == account.discord_name {
+                account.discord_name.clone()
+            } else {
+                format!("{} (@{})", account.discord_name, account.username)
+            };
+            ui.label(RichText::new(format!("{known_as} on Discord")).color(MUTED));
+        });
+    });
+    for pc in &account.devices {
+        let (signed_in, its_buddy) = (all.has_session(pc, now), account.buddy_seed == *pc);
+        let ((), (out, buddy)) = kit::split_row(
+            ui,
+            |ui| {
+                let mut words = pc_words(pc, friends, now);
+                words.push_str(if signed_in { " · signed in" } else { " · signed out" });
+                ui.label(RichText::new(words).color(DESC));
+            },
+            |ui| {
+                let out = signed_in && kit::small_button(ui, "Sign out", true);
+                let more = account.devices.len() > 1;
+                let buddy = more && !its_buddy && kit::small_button(ui, "Use this PC's buddy", true);
+                if more && its_buddy {
+                    ui.label(RichText::new("their buddy").color(MUTED));
+                }
+                (out, buddy)
+            },
+        );
+        if out {
+            action = Some(Action::SignOut(who(), pc.clone()));
+        }
+        if buddy {
+            action = Some(Action::BuddyOf(who(), pc.clone()));
+        }
+    }
+    if asking {
+        ui.label(RichText::new(format!("Block {}?", account.name())).font(bold(16.0)).color(RED));
+        ui.label(
+            RichText::new("The site refuses all their PCs everything, and they can't sign in on another one with this Discord account.").color(DESC),
+        );
+        ui.horizontal(|ui| {
+            if outline_button(ui, "Block them", true) {
+                action = Some(Action::Block(who(), true));
+            }
+            if outline_button(ui, "Cancel", true) {
+                action = Some(Action::CancelBlock);
+            }
+        });
+    }
+    ui.add_space(4.0);
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), 40.0), Layout::right_to_left(Align::Center), |ui| {
+        if account.blocked {
+            if outline_button(ui, "Unblock", true) {
+                action = Some(Action::Block(who(), false));
+            }
+        } else {
+            if outline_button(ui, "Block", !asking) {
+                action = Some(Action::AskBlock(who()));
+            }
+            if !account.approved && primary_button(ui, "Approve", true) {
+                action = Some(Action::Approve(who()));
+            }
+        }
+        if outline_button(ui, "Save name", true) {
+            action = Some(Action::Rename(who(), typed.clone()));
+        }
+        text_field_hint(ui, typed, true, "Your name for them (empty: their Discord name)");
+    });
+    action
+}
+
+/// Do it. True when the page should be read again.
+pub fn apply(app: &mut App, action: Action) -> bool {
+    match &action {
+        Action::AskBlock(id) => {
+            app.accounts.asking = Some(id.clone());
+            return false;
+        }
+        Action::CancelBlock => {
+            app.accounts.asking = None;
+            return false;
+        }
+        _ => {}
+    }
+    let Some(dir) = app.ws.as_ref().map(|ws| usage::dir_for_site(&ws.site())) else { return false };
+    let (result, done) = match &action {
+        Action::Approve(id) => (accounts::approve(&dir, id, None), "Approved, with all their PCs."),
+        Action::Block(id, yes) => {
+            (accounts::set_blocked(&dir, id, *yes), if *yes { "Blocked, with all their PCs." } else { "Unblocked. They have to sign in again." })
+        }
+        Action::Rename(id, name) => (accounts::rename(&dir, id, name), "Saved the name."),
+        Action::SignOut(_, pc) => (accounts::sign_out_device(&dir, pc), "Signed that PC out."),
+        Action::BuddyOf(id, pc) => (accounts::use_buddy_of(&dir, id, pc), "They have that buddy now. Its name, days and hats stay."),
+        Action::AskBlock(_) | Action::CancelBlock => return false,
+    };
+    app.accounts.asking = None;
+    if let Action::Rename(id, _) = &action {
+        app.accounts.names.remove(id);
+        // The PCs' cards show it too.
+        app.usage_names.clear();
+    }
+    app.status = Some(match result {
+        Ok(()) => (done.to_owned(), false),
+        Err(e) => (format!("That didn't work: {e}"), true),
+    });
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use banada_admin::accounts::{sign_in, Profile};
+
+    /// Draw the card without a window; `press` clicks that button.
+    fn show(state: &mut AccountsUi, access: &Access, press: Option<&str>) -> (Vec<String>, Option<Action>) {
+        let ctx = egui::Context::default();
+        crate::theme::setup(&ctx);
+        let mut action = None;
+        let mut texts = Vec::new();
+        let mut frame = |events: Vec<egui::Event>, texts: &mut Vec<(String, egui::Rect)>| {
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(1000.0, 1200.0));
+            let input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| action = draw(ui, state, access, &[]).or(action.take()));
+            out.textures_delta.clear();
+            texts.clear();
+            for s in &out.shapes {
+                collect(&s.shape, texts);
+            }
+        };
+        for _ in 0..3 {
+            frame(vec![], &mut texts);
+        }
+        if let Some(label) = press {
+            let at = texts.iter().find(|(t, _)| t.eq_ignore_ascii_case(label)).unwrap_or_else(|| panic!("no {label:?} in {texts:?}")).1.center();
+            frame(vec![egui::Event::PointerMoved(at)], &mut texts);
+            for pressed in [true, false] {
+                let event = egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+                frame(vec![event], &mut texts);
+            }
+        }
+        (texts.into_iter().map(|(t, _)| t.to_lowercase()).collect(), action)
+    }
+
+    fn collect(shape: &egui::Shape, out: &mut Vec<(String, egui::Rect)>) {
+        match shape {
+            egui::Shape::Text(t) => out.push((t.galley.text().to_owned(), t.visual_bounding_rect())),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| collect(s, out)),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn people_are_let_in_and_blocked_after_a_question() {
+        let dir = std::env::temp_dir().join(format!("banada-accounts-card-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (desk, other) = ("a".repeat(32), "b".repeat(32));
+        let sam = Profile { id: "1000001".into(), username: "sam".into(), global_name: Some("Sammy".into()), avatar: None };
+        sign_in(&dir, &desk, &sam, Some(false), usage::now_secs()).unwrap();
+        let mut access = Access::default();
+        access.set_approved(&other, true).unwrap();
+        let mut state = AccountsUi { all: Accounts::read(&dir).unwrap(), ..AccountsUi::default() };
+        assert_eq!((state.owner_of(&desk), state.seed_of(&desk), state.owner_of(&other)), (Some("1000001"), Some(desk.as_str()), None));
+
+        let (texts, _) = show(&mut state, &access, None);
+        let has = |words: &str| texts.iter().any(|t| t.contains(words));
+        assert!(has("sammy (@sam) on discord") && has("waiting") && has("not in your server"), "{texts:?}");
+        assert!(has("not signed in yet (1)") && has("signed in"));
+        let sam = "1000001".to_owned();
+        assert_eq!(show(&mut state, &access, Some("Approve")).1, Some(Action::Approve(sam.clone())));
+        assert_eq!(show(&mut state, &access, Some("Sign out")).1, Some(Action::SignOut(sam.clone(), desk)));
+        assert_eq!(show(&mut state, &access, Some("Block")).1, Some(Action::AskBlock(sam.clone())));
+        state.asking = Some(sam.clone());
+        assert_eq!(show(&mut state, &access, Some("Block them")).1, Some(Action::Block(sam, true)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

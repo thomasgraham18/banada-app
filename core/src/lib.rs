@@ -1,6 +1,7 @@
 //! Shared logic for Banada: catalog and manifest types, detection, install,
 //! downloads, app updates, Minecraft (Prism) instances.
 
+pub mod account;
 pub mod appdirs;
 pub mod buddy;
 pub mod catalog;

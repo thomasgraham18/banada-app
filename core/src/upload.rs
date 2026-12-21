@@ -179,6 +179,8 @@ pub fn is_refused_kind(name: &str) -> bool {
 pub enum SendError {
     Cancelled,
     NotApproved,
+    /// The site wants to know who it is first (`account`).
+    SignInFirst,
     Refused(Refusal),
     /// The site is from before "Send files".
     TooOld,
@@ -195,7 +197,10 @@ impl SendError {
     pub fn message(&self, owner: &str) -> String {
         match self {
             SendError::Cancelled => "Stopped.".into(),
-            SendError::NotApproved => format!("This PC isn't approved yet. Send {owner} this PC's code, from Settings."),
+            SendError::NotApproved => {
+                format!("You aren't let in yet. Sign in with Discord in Settings; if you already did, {owner} still has to approve you.")
+            }
+            SendError::SignInFirst => "Sign in with Discord first, in Settings.".into(),
             SendError::Refused(Refusal::TooBig) => "It's too big. A file can be up to 2 GB.".into(),
             SendError::Refused(Refusal::FriendFull) => {
                 format!("You already have a lot waiting for {owner}. Try again once some of it has been picked up.")
@@ -221,7 +226,7 @@ impl SendError {
 
     /// The next file would fail the same way.
     pub fn stops_all(&self) -> bool {
-        matches!(self, SendError::Cancelled | SendError::NotApproved | SendError::TooOld | SendError::Offline(_))
+        matches!(self, SendError::Cancelled | SendError::NotApproved | SendError::SignInFirst | SendError::TooOld | SendError::Offline(_))
     }
 }
 
@@ -339,6 +344,7 @@ impl Sender<'_> {
                     Ok(answer) => return Ok(answer),
                     Err(_) => "an answer that makes no sense".to_owned(),
                 },
+                Ok((401, _)) => return Err(SendError::SignInFirst),
                 Ok((403, _)) => return Err(SendError::NotApproved),
                 Ok((404 | 405, _)) => return Err(SendError::TooOld),
                 Ok((status, text)) => match Refusal::from_word(&text) {

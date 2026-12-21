@@ -23,7 +23,7 @@ use std::{
 };
 
 use banada_core::{
-    buddy::{pick_key, Buddy, Picks},
+    buddy::{Buddy, Picks},
     catalog::Catalog,
     Error,
 };
@@ -146,10 +146,10 @@ impl ContentChecks {
         matches!(self.status, Status::Offline { .. })
     }
 
-    /// The buddy the owner picked for this install, if any. The outer
+    /// The buddy the owner picked for this player (`key`: their `pick_key`), if any. The outer
     /// `None`: no pack list seen yet, so nothing is known.
-    pub fn buddy_pick(&self, install_id: &str) -> Option<Option<Buddy>> {
-        self.picks.as_ref().map(|p| p.get(&pick_key(install_id)).copied())
+    pub fn buddy_pick(&self, key: &str) -> Option<Option<Buddy>> {
+        self.picks.as_ref().map(|p| p.get(key).copied())
     }
 
     pub fn checking(&self) -> bool {
