@@ -1414,11 +1414,6 @@ fn answer_minecraft(mut request: tiny_http::Request, shared: &Shared) -> (u16, u
         Some(n) if n <= MAX_NAME_BYTES => n,
         _ => return reply(request, 413, "too large\n"),
     };
-    let now = now_secs();
-    let ip = origin(&request).ip.unwrap_or_default();
-    if !within_limits(&shared.name_posts, NAMES_PER_HOUR, NAMES_PER_IP_PER_HOUR, ip, now) {
-        return reply(request, 429, "too many, try again later\n");
-    }
     // Only a session says who they are: an approved PC alone never counts.
     if bearer(&request).is_none() {
         return reply(request, 401, "sign in first\n");
@@ -1428,6 +1423,12 @@ fn answer_minecraft(mut request: tiny_http::Request, shared: &Shared) -> (u16, u
         Ok(_) => return reply(request, 401, "sign in first\n"),
         Err((status, text)) => return reply(request, status, text),
     };
+    // Counted only now, so strangers can't use up the friends' hour.
+    let now = now_secs();
+    let ip = origin(&request).ip.unwrap_or_default();
+    if !within_limits(&shared.name_posts, NAMES_PER_HOUR, NAMES_PER_IP_PER_HOUR, ip, now) {
+        return reply(request, 429, "too many, try again later\n");
+    }
     let settings = crate::mc_friends::McSettings::load(workspace);
     if !settings.on || settings.server.is_none() {
         return reply(request, 404, "not found\n");
