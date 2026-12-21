@@ -235,9 +235,9 @@ fn met(seed: &str, done: quiz::Done, hatched: bool, taken: &[Species]) -> Met {
         quiz::Done::Skipped => Met {
             answers: None,
             traits: Vec::new(),
-            // Whoever skips has the id's own buddy, unless somebody else holds
-            // that animal.
-            own: Some(Buddy::of_among(seed, taken)).filter(|b| !hatched && *b != Buddy::of(seed)),
+            // Whoever skips gets the id's own colours and temper, and an animal
+            // nobody holds. It is kept, so more animals later swap nobody's.
+            own: (!hatched).then(|| Buddy::of_among(seed, taken)),
             aura: Aura::of(seed),
         },
     }
@@ -1590,7 +1590,7 @@ mod tests {
     }
 
     #[test]
-    fn whoever_skips_gets_the_ids_own_buddy() {
+    fn whoever_skips_gets_a_buddy_that_is_kept() {
         let ctx = egui::Context::default();
         kit::setup(&ctx);
         let mut settings = store();
@@ -1602,7 +1602,9 @@ mod tests {
         let mut pal = still();
         assert!(pal.has_the_window(&settings) && !needs_aura(settings.get()));
         click(&mut pal, &mut settings, &ctx, SKIP);
-        assert_eq!(of(settings.get()).buddy, Buddy { aura: Some(Aura::of(&id)), ..Buddy::of(&id) });
+        let hatched = Buddy::of_among(&id, &[]);
+        assert_eq!(settings.get().buddy.met.as_ref().and_then(|m| m.own), Some(hatched));
+        assert_eq!(of(settings.get()).buddy, Buddy { aura: Some(Aura::of(&id)), ..hatched });
         // On to the ice, also after a restart.
         assert!(pal.quiz.is_none() && pal.has_the_window(&settings));
         let mut again = still();
