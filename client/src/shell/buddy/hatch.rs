@@ -126,7 +126,12 @@ impl Hatch {
         const GAP: f32 = 24.0;
         let since = ui.input(|i| i.time) - self.tapped;
         let first_look = self.name.is_none();
-        let wheel = self.name.get_or_insert_with(|| names::wheel(Buddy::suggested_name(&settings.install_id)));
+        let wheel = self.name.get_or_insert_with(|| {
+            names::wheel(match &settings.account {
+                Some(me) if !me.suggested_name.is_empty() => &me.suggested_name,
+                _ => Buddy::suggested_name(&settings.install_id),
+            })
+        });
         let mut kept = false;
         ui.spacing_mut().item_spacing.x = GAP;
         ui.horizontal_top(|ui| {

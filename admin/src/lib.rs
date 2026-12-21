@@ -61,10 +61,12 @@
 //! through a callback, so both the command line and the visual editor can drive it.
 
 pub mod access;
+pub mod accounts;
 pub mod block;
 pub mod buddies;
 pub mod desk;
 pub mod discord;
+pub mod discord_login;
 pub mod error;
 pub mod health;
 pub mod help;

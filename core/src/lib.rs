@@ -1,6 +1,7 @@
 //! Shared logic for Banada: catalog and manifest types, detection, install,
 //! downloads, app updates, Minecraft (Prism) instances.
 
+pub mod account;
 pub mod appdirs;
 pub mod aura;
 pub mod buddy;
@@ -24,5 +25,6 @@ pub mod uninstall;
 pub mod update;
 pub mod upload;
 pub mod verify;
+pub mod winutil;
 
 pub use error::{Error, Result};

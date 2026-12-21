@@ -536,7 +536,7 @@ fn the_buddy_lineup_is_for_approved_apps() {
     let server = start_server(opts, quiet()).unwrap();
     let base = format!("http://{}", server.local_addr());
     let card = Card { name: "Pixel".into(), buddy: Buddy::of(&sam), days: 1, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![] };
-    let post = serde_json::to_value(CardPost { card: Some(card.clone()) }).unwrap();
+    let post = serde_json::to_value(CardPost { card: Some(card.clone()), keep: None }).unwrap();
     let as_friend = |id: &str, usage: bool| {
         let id = ClientId { install_id: id.into(), usage, version: "0.14.0".into() };
         Server::new(&base).unwrap().identified(&id).unwrap().post_for_answer("/buddies", &post)
@@ -1032,4 +1032,161 @@ fn friends_can_send_files() {
     assert_eq!(post(&format!("{upload}/0"), &vec![0; PIECE_BYTES + 1]), 413);
     drop(server);
     assert!(matches!(sender(&friend).send(&file, &Start { upload: new_id(), ..start }), Err(SendError::Offline(_))));
+}
+
+/// A Discord and a bot of our own: the code "sam" is Sam, "jo" is Jo, and
+/// `members` are in the owner's server.
+fn fake_discord(members: Arc<Mutex<Vec<String>>>) -> String {
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", server.server_addr().to_ip().unwrap());
+    std::thread::spawn(move || {
+        for mut r in server.incoming_requests() {
+            let mut body = String::new();
+            r.as_reader().read_to_string(&mut body).unwrap();
+            let auth = r.headers().iter().find(|h| h.field.equiv("Authorization")).map(|h| h.value.to_string()).unwrap_or_default();
+            let (status, answer) = match r.url() {
+                "/oauth2/token" => {
+                    let field = |name: &str| body.split('&').find_map(|p| p.strip_prefix(name)).unwrap_or("").to_owned();
+                    let right = auth.starts_with("Basic ") && field("grant_type=") == "authorization_code" && field("code_verifier=") == "v";
+                    match field("code=") {
+                        code if right && (code == "sam" || code == "jo") => (200, format!(r#"{{"access_token":"discord-{code}"}}"#)),
+                        _ => (400, r#"{"error":"invalid_grant"}"#.to_owned()),
+                    }
+                }
+                "/users/@me" if auth == "Bearer discord-sam" => {
+                    (200, r#"{"id":"1000001","username":"sam","global_name":"Sammy","avatar":"abc123","email":"not@kept"}"#.to_owned())
+                }
+                "/users/@me" if auth == "Bearer discord-jo" => (200, r#"{"id":"1000002","username":"jo","global_name":null}"#.to_owned()),
+                url if auth == "Bearer bot-token" && url.starts_with("/api/banada/member/") => {
+                    let id = url.rsplit('/').next().unwrap();
+                    (200, format!(r#"{{"member":{}}}"#, members.lock().unwrap().iter().any(|m| m == id)))
+                }
+                _ => (404, "{}".to_owned()),
+            };
+            let _ = r.respond(tiny_http::Response::from_string(answer).with_status_code(status));
+        }
+    });
+    base
+}
+
+#[test]
+fn signing_in_with_discord() {
+    use banada_admin::{
+        access::Access,
+        accounts::{self, Accounts, SignInSettings},
+        discord::BotLink,
+        usage,
+    };
+    use banada_core::{
+        account::{parse_me, SignIn, SignedIn, REDIRECT},
+        buddy::{parse_lineup, Buddy, Card, CardPost},
+        identity::ClientId,
+    };
+    let dir = Dir::new("signin");
+    publish_site(&dir, "http://localhost");
+    let folder = usage::dir_for_site(&dir.site());
+    let workspace = folder.parent().unwrap().to_owned();
+    let (desk, laptop, jos) = ("a".repeat(32), "b".repeat(32), "c".repeat(32));
+    // Sam's desk was let in long ago; access control is on.
+    let mut access = Access { on: true, ..Access::default() };
+    access.set_approved(&desk, true).unwrap();
+    access.save(&folder).unwrap();
+    usage::set_label(&folder, &desk, "Sam").unwrap();
+    let members = Arc::new(Mutex::new(Vec::new()));
+    let fake = fake_discord(members.clone());
+    let link: BotLink = serde_json::from_value(serde_json::json!({ "url": fake, "token": "bot-token" })).unwrap();
+    banada_admin::discord::save(&workspace, &link).unwrap();
+
+    let mut opts = ServerOptions::with_inbox(dir.site());
+    opts.addr = "127.0.0.1:0".parse().unwrap();
+    opts.discord_api = fake;
+    let log = Arc::new(Mutex::new(String::new()));
+    let sink = log.clone();
+    let server = start_server(opts, Arc::new(move |r| sink.lock().unwrap().push_str(&format!("{r:?}")))).unwrap();
+    let addr = server.local_addr();
+    let site = |id: &str, token: Option<&str>| {
+        let id = ClientId { install_id: id.into(), usage: true, version: "0.17.0".into() };
+        let server = Server::new(&format!("http://{addr}")).unwrap();
+        match token {
+            Some(token) => server.signed_in(&id, token).unwrap(),
+            None => server.identified(&id).unwrap(),
+        }
+    };
+    let sign_in = |id: &str, code: &str, verifier: &str| {
+        let ask = SignIn { code: code.into(), code_verifier: verifier.into(), redirect_uri: REDIRECT.into() };
+        let (status, body) = site(id, None).post_answer("/auth/discord", &serde_json::to_value(ask).unwrap()).unwrap();
+        (status, serde_json::from_slice::<SignedIn>(&body).ok())
+    };
+    let post = |id: &str, name: &str| {
+        let card = Card { name: name.into(), buddy: Buddy::of(id), days: 1, hat: None, best: 5, extra: 0, feats: vec![] };
+        serde_json::to_value(CardPost { card: Some(card), keep: None }).unwrap()
+    };
+    let buddies = |id: &str, name: &str, token: Option<&str>| site(id, token).post_answer("/buddies", &post(id, name)).unwrap();
+
+    // Not set up yet: said so, and nothing else changes.
+    assert_eq!(sign_in(&desk, "sam", "v").0, 501);
+    SignInSettings { client_secret: "hush-hush".into(), required: false }.save(&workspace).unwrap();
+    assert_eq!(sign_in(&desk, "wrong", "v").0, 400);
+    assert_eq!(sign_in(&desk, "sam", "not-the-verifier").0, 400);
+
+    // The app from before still works on an approved PC, and its buddy comes along.
+    assert_eq!(buddies(&desk, "Pixel", None).0, 200);
+    let (status, sam) = sign_in(&desk, "sam", "v");
+    let sam = sam.unwrap();
+    assert_eq!((status, sam.me.name.as_str(), sam.me.approved), (200, "Sammy", true));
+    assert_eq!((sam.me.buddy, sam.me.keep.unwrap().name.as_str()), (Buddy::of(&desk), "Pixel"));
+    assert_eq!(sam.me.avatar.as_deref(), Some("https://cdn.discordapp.com/avatars/1000001/abc123.png?size=64"));
+    // A second PC: let in with them, the same buddy, and packs too.
+    assert_eq!(request(addr, "GET", "/catalog.json", &format!("X-Banada-Id: {laptop}\r\n")).status, 403);
+    let on_laptop = sign_in(&laptop, "sam", "v").1.unwrap();
+    assert_eq!(on_laptop.me.buddy, Buddy::of(&desk));
+    assert_eq!(request(addr, "GET", "/catalog.json", &format!("X-Banada-Id: {laptop}\r\n")).status, 200);
+    let (status, answer) = buddies(&laptop, "Pixel", Some(&on_laptop.token));
+    assert_eq!((status, parse_lineup(&answer).unwrap().len()), (200, 1), "one friend with two PCs");
+    assert_eq!(parse_me(&answer).unwrap().key, parse_lineup(&answer).unwrap()[0].key);
+
+    // Jo isn't in the server yet: signed in, waiting. Then they join.
+    let jo = sign_in(&jos, "jo", "v").1.unwrap();
+    assert!(!jo.me.approved);
+    assert_eq!(buddies(&jos, "Bolt", Some(&jo.token)).0, 403);
+    members.lock().unwrap().push("1000002".into());
+    let jo = sign_in(&jos, "jo", "v").1.unwrap();
+    assert!(jo.me.approved);
+    assert_eq!(parse_lineup(&buddies(&jos, "Bolt", Some(&jo.token)).1).unwrap().len(), 2);
+
+    // A token on another PC, or none that we know: 401 on what friends share.
+    assert_eq!(buddies(&desk, "Pixel", Some(&jo.token)).0, 401);
+    for path in ["/buddies", "/help", "/upload/start"] {
+        assert_eq!(site(&desk, Some("made-up")).post_status(path, &post(&desk, "Pixel")).unwrap(), 401, "{path}");
+    }
+    // Once signing in is required, an approved PC alone isn't enough; packs still are.
+    SignInSettings { client_secret: "hush-hush".into(), required: true }.save(&workspace).unwrap();
+    for path in ["/buddies", "/help", "/upload/start"] {
+        assert_eq!(site(&desk, None).post_status(path, &post(&desk, "Pixel")).unwrap(), 401, "{path}");
+    }
+    assert_eq!(request(addr, "GET", "/catalog.json", &format!("X-Banada-Id: {desk}\r\n")).status, 200);
+    assert_eq!(buddies(&desk, "Pixel", Some(&sam.token)).0, 200);
+
+    // Signing out ends that PC's session only.
+    assert_eq!(site(&laptop, Some(&on_laptop.token)).post_status("/auth/signout", &serde_json::json!({})).unwrap(), 200);
+    assert_eq!(buddies(&laptop, "Pixel", Some(&on_laptop.token)).0, 401);
+    assert_eq!(buddies(&desk, "Pixel", Some(&sam.token)).0, 200);
+    // Blocked: out everywhere, and no way back in.
+    accounts::set_blocked(&folder, "1000001", true).unwrap();
+    assert_eq!(buddies(&desk, "Pixel", Some(&sam.token)).0, 403);
+    assert_eq!(sign_in(&"d".repeat(32), "sam", "v").0, 403);
+    assert_eq!(parse_lineup(&buddies(&jos, "Bolt", Some(&jo.token)).1).unwrap().len(), 1);
+
+    // No token, code or secret in a log line, in a file, or served.
+    let kept = fs::read_to_string(folder.join("accounts.json")).unwrap();
+    for secret in [sam.token.as_str(), jo.token.as_str(), "hush-hush", "discord-sam", "not@kept"] {
+        assert!(!log.lock().unwrap().contains(secret) && !kept.contains(secret));
+    }
+    assert_eq!(Accounts::read(&folder).unwrap().accounts.len(), 2);
+    for path in ["/discord-signin.json", "/accounts.json", "/usage/accounts.json", "/../usage/accounts.json", "/auth/discord"] {
+        assert_eq!(request(addr, "GET", path, &format!("X-Banada-Id: {jos}\r\n")).status, 404, "{path}");
+    }
+    let big = "x".repeat(3000);
+    let head = format!("POST /auth/discord HTTP/1.1\r\nHost: x\r\nX-Banada-Id: {jos}\r\nContent-Length: 3000\r\n\r\n{big}");
+    assert_eq!(raw(addr, head.as_bytes()).status, 413);
 }

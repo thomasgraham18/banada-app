@@ -3,6 +3,9 @@
 //! buddies of every approved friend, with who is here right now. The answer
 //! isn't signed: it is only ever shown.
 //!
+//! A player who is signed in also gets `me`: their account, and their buddy as
+//! all their PCs together know it.
+//!
 //! With usage turned off in Settings no card goes out, and the player isn't
 //! in anyone's lineup. The site is often off: a failure is only logged.
 
@@ -15,9 +18,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use banada_core::buddy::{parse_lineup, Card, CardPost, Friend};
+use banada_core::{
+    account::{parse_me, Me},
+    buddy::{parse_lineup, CardPost, Friend},
+};
 
-use super::log;
+use super::{account, log};
 
 const EVERY: Duration = Duration::from_secs(60);
 /// After no answer (or a site that doesn't know lineups yet).
@@ -30,12 +36,29 @@ const JUST_CAME: Duration = Duration::from_secs(2 * 60);
 /// After a longer gap (the window was hidden) nobody "just came in".
 const GAP: Duration = Duration::from_secs(3 * 60);
 
-type Send = Arc<dyn Fn(&CardPost) -> Result<Vec<Friend>, String> + std::marker::Send + Sync>;
+/// What the site answered.
+#[derive(Default)]
+struct Answer {
+    friends: Vec<Friend>,
+    me: Option<Me>,
+    /// Signed in, but not let in yet.
+    waiting: bool,
+    /// Which session it was for (`account::is_current`).
+    turn: u64,
+}
+
+/// News about the player's own account, for the shell.
+pub enum Mine {
+    Known(Box<Me>),
+    Waiting,
+}
+
+type Send = Arc<dyn Fn(&CardPost) -> Result<Answer, String> + std::marker::Send + Sync>;
 
 pub struct Friends {
     send: Send,
-    tx: Sender<Result<Vec<Friend>, String>>,
-    rx: Receiver<Result<Vec<Friend>, String>>,
+    tx: Sender<Result<Answer, String>>,
+    rx: Receiver<Result<Answer, String>>,
     asking: bool,
     asked: Option<Instant>,
     answered: Option<Instant>,
@@ -43,14 +66,24 @@ pub struct Friends {
     sent: CardPost,
     list: Vec<Friend>,
     came: Option<(Friend, Instant)>,
+    mine: Option<Mine>,
 }
 
 impl Default for Friends {
     fn default() -> Self {
         Self::with(Arc::new(|post| {
             let body = serde_json::to_value(post).map_err(|e| e.to_string())?;
-            let answer = super::server().and_then(|s| s.post_for_answer("/buddies", &body)).map_err(|e| e.to_string())?;
-            parse_lineup(&answer).ok_or_else(|| "the answer isn't a lineup".to_owned())
+            let (server, turn) = account::social_server().map_err(|e| e.to_string())?;
+            let (status, answer) = server.post_answer("/buddies", &body).map_err(|e| e.to_string())?;
+            account::heard(status, turn);
+            match status {
+                200 => {
+                    let friends = parse_lineup(&answer).ok_or_else(|| "the answer isn't a lineup".to_owned())?;
+                    Ok(Answer { friends, me: parse_me(&answer), waiting: false, turn })
+                }
+                403 => Ok(Answer { waiting: true, turn, ..Answer::default() }),
+                _ => Err(format!("the site answered {status}")),
+            }
         }))
     }
 }
@@ -69,6 +102,7 @@ impl Friends {
             sent: CardPost::default(),
             list: Vec::new(),
             came: None,
+            mine: None,
         }
     }
 
@@ -77,19 +111,28 @@ impl Friends {
         &self.list
     }
 
+    /// What the last answer said about the player themself.
+    pub fn mine(&mut self) -> Option<Mine> {
+        self.mine.take()
+    }
+
+    /// Somebody else is signed in now, or nobody: ask afresh.
+    pub fn forget(&mut self) {
+        *self = Friends::with(self.send.clone());
+    }
+
     /// Who opened Banada a moment ago.
     pub fn just_came(&self) -> Option<&Friend> {
         self.came.as_ref().filter(|(_, at)| at.elapsed() < JUST_CAME).map(|(f, _)| f)
     }
 
     /// Every frame while the window is open. `me` is the player's
-    /// `pick_key`. Returns how long until there is something to do.
-    pub fn poll(&mut self, me: &str, card: Option<Card>, repaint: impl Fn() + std::marker::Send + 'static) -> Duration {
+    /// key in the lineup. Returns how long until there is something to do.
+    pub fn poll(&mut self, me: &str, post: CardPost, repaint: impl Fn() + std::marker::Send + 'static) -> Duration {
         while let Ok(answer) = self.rx.try_recv() {
             self.asking = false;
             self.take(me, answer);
         }
-        let post = CardPost { card };
         let wait = if self.failed {
             AFTER_FAILURE
         } else if post != self.sent {
@@ -114,9 +157,27 @@ impl Friends {
         EVERY
     }
 
-    fn take(&mut self, me: &str, answer: Result<Vec<Friend>, String>) {
+    fn take(&mut self, me: &str, answer: Result<Answer, String>) {
+        let mut mine = me.to_owned();
         let mut list = match answer {
-            Ok(list) => list,
+            Ok(answer) => {
+                // An answer for an earlier session says nothing about this one.
+                let current = account::is_current(answer.turn);
+                if let Some(me) = answer.me {
+                    mine = me.key.clone();
+                    self.mine = current.then(|| Mine::Known(Box::new(me)));
+                } else if answer.waiting && current {
+                    self.mine = Some(Mine::Waiting);
+                }
+                if answer.waiting {
+                    // Nobody to show, and no hurry to ask again.
+                    self.failed = true;
+                    self.list.clear();
+                    self.answered = None;
+                    return;
+                }
+                answer.friends
+            }
             Err(why) => {
                 if !self.failed {
                     log::info(format!("friends' buddies: no answer (the server may be off): {why}"));
@@ -129,7 +190,7 @@ impl Friends {
             }
         };
         self.failed = false;
-        list.retain(|f| f.key != me);
+        list.retain(|f| f.key != mine);
         // Those here first, each group by name, so nobody jumps around.
         list.sort_by_cached_key(|f| (!f.here, f.owner.to_lowercase(), f.key.clone()));
         if self.answered.is_some_and(|at| at.elapsed() < GAP) {
@@ -146,7 +207,7 @@ impl Friends {
     /// friends, and `friend` that one just came in. Nothing is sent then.
     #[cfg(debug_assertions)]
     pub fn preview_from_env(&mut self) {
-        use banada_core::buddy::{Buddy, Glow, Species, Temper};
+        use banada_core::buddy::{Buddy, Card, Glow, Species, Temper};
         let words = std::env::var("BANADA_BUDDY_PREVIEW").unwrap_or_default();
         let has = |word: &str| words.split_whitespace().any(|w| w == word);
         if !has("friends") && !has("friend") {
@@ -173,7 +234,7 @@ impl Friends {
             friend("", "Waffle", Species::Seal, Glow::Mint, Glow::Violet, 2, None, 240, false),
         ];
         let shown = list.clone();
-        self.send = Arc::new(move |_| Ok(shown.clone()));
+        self.send = Arc::new(move |_| Ok(Answer { friends: shown.clone(), ..Answer::default() }));
         if has("friend") {
             self.came = Some((list[0].clone(), Instant::now()));
         }
@@ -184,7 +245,11 @@ impl Friends {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use banada_core::buddy::Buddy;
+    use banada_core::buddy::{Buddy, Card};
+
+    fn list(friends: Vec<Friend>) -> Result<Answer, String> {
+        Ok(Answer { friends, turn: u64::MAX, ..Answer::default() })
+    }
 
     fn friend(name: &str, here: bool) -> Friend {
         let card = Card { name: name.into(), buddy: Buddy::of(name), days: 1, hat: None, best: 0, extra: 0, feats: vec![] };
@@ -196,31 +261,31 @@ mod tests {
         let mut friends = Friends::with(Arc::new(|_| Err("not used".into())));
         let came = |f: &Friends| f.just_came().map(|f| f.owner.clone());
         // Those already here when Banada opens didn't just come in.
-        friends.take("Me", Ok(vec![friend("Me", true), friend("Sam", true), friend("Jo", false)]));
+        friends.take("Me", list(vec![friend("Me", true), friend("Sam", true), friend("Jo", false)]));
         assert_eq!(friends.others().len(), 2);
         assert_eq!(came(&friends), None);
-        friends.take("Me", Ok(vec![friend("Me", true), friend("Sam", true), friend("Jo", true)]));
+        friends.take("Me", list(vec![friend("Me", true), friend("Sam", true), friend("Jo", true)]));
         assert_eq!(came(&friends).as_deref(), Some("Jo"));
         // The server went off and came back: nobody "came in" by that.
         friends.came = None;
         friends.take("Me", Err("off".into()));
         assert!(friends.others().iter().all(|f| !f.here));
-        friends.take("Me", Ok(vec![friend("Sam", true), friend("Jo", true)]));
+        friends.take("Me", list(vec![friend("Sam", true), friend("Jo", true)]));
         assert_eq!(came(&friends), None);
     }
 
     #[test]
     fn it_asks_once_and_waits_for_the_answer() {
-        let mut friends = Friends::with(Arc::new(|_| Ok(vec![friend("Sam", true)])));
+        let mut friends = Friends::with(Arc::new(|_| list(vec![friend("Sam", true)])));
         let (tx, rx) = mpsc::channel();
         let done = move || {
             let _ = tx.send(());
         };
-        friends.poll("Me", None, done.clone());
+        friends.poll("Me", CardPost::default(), done.clone());
         rx.recv_timeout(Duration::from_secs(10)).unwrap();
-        assert!(friends.poll("Me", None, done.clone()) > Duration::from_secs(50));
+        assert!(friends.poll("Me", CardPost::default(), done.clone()) > Duration::from_secs(50));
         assert_eq!(friends.others().len(), 1);
         // A new hat doesn't wait the whole minute.
-        assert!(friends.poll("Me", Some(friend("Me", true).card), done) <= AFTER_CHANGE);
+        assert!(friends.poll("Me", CardPost { card: Some(friend("Me", true).card), keep: None }, done) <= AFTER_CHANGE);
     }
 }

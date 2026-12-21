@@ -1,7 +1,12 @@
 //! The friends' lineup: each app sends its buddy's card (`POST /buddies`)
 //! about once a minute while its window is open, and gets everyone's back.
 //! Only approved friends are listed or answered (`server` checks), and what
-//! they get holds first names, never install ids.
+//! they get holds first names, never install or Discord ids.
+//!
+//! A friend is filed under their Discord id, or under the install id of a PC
+//! nobody has signed in on yet (`accounts::Friend::key`). For an account, the
+//! buddy's name, hats and days are kept here too, so they are the same on
+//! each of its PCs.
 //!
 //! Kept as `buddies.json` in the usage folder (beside `site\`, never
 //! served). Who is here right now is only remembered, not written.
@@ -14,16 +19,17 @@ use std::{
 };
 
 use banada_core::{
+    account::{Keep, Outcome},
     aura::Aura,
-    buddy::{growth, pick_key, Buddy, Card, CardPost, Feat, Friend, Stage, NAME_CHARS},
+    buddy::{growth, Buddy, Card, CardPost, Feat, Friend, Stage, NAME_CHARS},
     identity::clean_name,
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{access::Access, inbox::Refused, usage};
+use crate::{accounts::People, inbox::Refused};
 
 /// Longest `/buddies` body accepted.
-pub const MAX_BYTES: usize = 1024;
+pub const MAX_BYTES: usize = 8 * 1024;
 /// Apps write once a minute: after this many quiet seconds a friend left.
 const HERE_FOR: u64 = 150;
 /// More than anyone can have, so a made-up number can't stretch the page.
@@ -49,6 +55,9 @@ struct Kept {
     /// The achievements Discord knows.
     #[serde(default)]
     told_feats: Vec<String>,
+    /// An account's buddy, together from all its PCs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    keep: Option<Keep>,
 }
 
 impl Kept {
@@ -125,14 +134,28 @@ impl Lineup {
     }
 
     /// Take `id`'s card (`usage` = it may be shown) and answer with the
-    /// lineup, as JSON.
-    pub fn post(&self, id: &str, usage: bool, body: &[u8], access: &Access, now: u64) -> Result<String, Refused> {
+    /// lineup, as JSON. `id`: see the top. An account also gets `me`.
+    pub fn post(&self, id: &str, usage: bool, body: &[u8], people: &People, now: u64) -> Result<String, Refused> {
         let post: CardPost = serde_json::from_slice(body).map_err(|_| Refused::Bad)?;
-        let card = match post.card.filter(|_| usage) {
+        let mut card = match post.card.filter(|_| usage) {
             Some(card) => Some(tidy(card, now).ok_or(Refused::Bad)?),
             None => None,
         };
+        let is_account = people.accounts.accounts.contains_key(id);
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        // An account's PCs each know a part of it: put them together first.
+        let mut keep = state.kept.get(id).and_then(|k| k.keep.clone());
+        if let (true, Some(card)) = (is_account, &mut card) {
+            let sent = post.keep.and_then(|k| k.cleaned(now)).unwrap_or_else(|| Keep::of_card(card));
+            let all = keep.get_or_insert_with(|| sent.clone());
+            all.merge(&sent);
+            card.name = all.name.clone();
+            card.hat = all.wearing.clone();
+            (card.days, card.extra, card.best) = (all.days, all.extra, all.best.min(MAX_METRES));
+            card.feats = all.feats.clone();
+            // From a PC whose Banada doesn't know about auras yet.
+            card.buddy.aura = card.buddy.aura.or(all.met.map(|m| m.aura));
+        }
         if card.is_some() {
             state.seen.insert(id.to_owned(), now);
         } else {
@@ -140,14 +163,15 @@ impl Lineup {
         }
         let changed = match (state.kept.get_mut(id), card) {
             (Some(kept), card) => {
-                let changed = kept.card != card;
+                let changed = kept.card != card || kept.keep != keep;
                 kept.card = card;
+                kept.keep = keep.clone();
                 changed
             }
             (None, Some(card)) => {
                 // What it had when it came isn't news, only what follows.
                 let (told_growth, told_feats) = (growth(card.days, card.extra), card.feats.clone());
-                state.kept.insert(id.to_owned(), Kept { card: Some(card), hatched: now, told: false, told_growth, told_feats });
+                state.kept.insert(id.to_owned(), Kept { card: Some(card), hatched: now, told: false, told_growth, told_feats, keep: keep.clone() });
                 true
             }
             (None, None) => false,
@@ -155,16 +179,71 @@ impl Lineup {
         if changed {
             self.save(&state).map_err(|_| Refused::Full)?;
         }
-        let names = usage::load_labels(&self.dir);
-        let friends: Vec<Friend> = shown(&state, access)
+        let friends: Vec<Friend> = shown(&state, people)
             .map(|(id, card)| Friend {
-                key: pick_key(id),
-                owner: names.get(id).cloned().unwrap_or_default(),
+                key: people.public_key(id),
+                owner: people.name(id),
                 card: card.clone(),
                 here: state.seen.get(id).is_some_and(|at| now.saturating_sub(*at) < HERE_FOR),
             })
             .collect();
-        Ok(serde_json::json!({ "friends": friends }).to_string())
+        drop(state);
+        Ok(match people.accounts.me(id, keep) {
+            Some(me) => serde_json::json!({ "friends": friends, "me": me }).to_string(),
+            None => serde_json::json!({ "friends": friends }).to_string(),
+        })
+    }
+
+    /// What an account's buddy is so far.
+    pub fn keep_of(&self, account: &str) -> Option<Keep> {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.kept.get(account)?.keep.clone()
+    }
+
+    /// Someone signed in on a PC that may have had a buddy of its own: it
+    /// moves into the account. True if that one is the older of two: then it
+    /// is the one that stays (`accounts::use_buddy_of`), with its name.
+    pub fn move_in(&self, install_id: &str, account: &str, now: u64) -> std::io::Result<bool> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(mut pc) = state.kept.remove(install_id) else { return Ok(false) };
+        state.seen.remove(install_id);
+        let mut from_pc = pc.card.as_ref().map(Keep::of_card);
+        let older = match state.kept.get_mut(account) {
+            None => {
+                pc.keep = from_pc;
+                state.kept.insert(account.to_owned(), pc);
+                false
+            }
+            Some(have) => {
+                let older = pc.hatched < have.hatched && from_pc.is_some();
+                if let (true, Some(k)) = (older, &mut from_pc) {
+                    k.styled = now;
+                }
+                have.hatched = have.hatched.min(pc.hatched);
+                // Discord hears nothing twice.
+                have.told |= pc.told;
+                have.told_growth = have.told_growth.max(pc.told_growth);
+                for feat in pc.told_feats {
+                    if !have.told_feats.contains(&feat) {
+                        have.told_feats.push(feat);
+                    }
+                }
+                if let Some(k) = from_pc {
+                    let keep = have.keep.get_or_insert_with(Keep::default);
+                    keep.merge(&k);
+                    if older {
+                        // The buddy that stays keeps its own aura too.
+                        let theirs = pc.card.map(|c| c.buddy);
+                        let own = theirs.map(|b| Buddy { aura: None, ..b }).filter(|b| *b != Buddy::of(install_id));
+                        let aura = theirs.and_then(|b| b.aura).or(keep.met.map(|m| m.aura));
+                        keep.met = aura.map(|aura| Outcome { own, aura });
+                    }
+                }
+                older
+            }
+        };
+        self.save(&state)?;
+        Ok(older)
     }
 
     /// Is there anything about `id`'s buddy Discord hasn't heard? (A quick
@@ -177,7 +256,7 @@ impl Lineup {
     /// What Discord should hear about `id`'s buddy now: first that it
     /// hatched (while that is news), then what it achieved. Counts as a try,
     /// so the bot isn't asked again right away.
-    pub fn news(&self, id: &str, access: &Access, now: u64) -> Option<News> {
+    pub fn news(&self, id: &str, people: &People, now: u64) -> Option<News> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let kept = state.kept.get(id)?;
         let card = kept.card.clone()?;
@@ -186,13 +265,12 @@ impl Lineup {
             return None;
         }
         let what = if !kept.told && now.saturating_sub(kept.hatched) <= NEWS_FOR {
-            What::Hatched { count: shown(&state, access).count() }
+            What::Hatched { count: shown(&state, people).count() }
         } else {
             kept.grew()?
         };
         state.tried.insert(id.to_owned(), now);
-        let owner = usage::load_labels(&self.dir).get(id).cloned().unwrap_or_default();
-        Some(News { id: id.to_owned(), owner, card, what })
+        Some(News { id: id.to_owned(), owner: people.name(id), card, what })
     }
 
     /// Discord heard this.
@@ -231,16 +309,22 @@ pub fn kept(dir: &Path) -> BTreeMap<String, Buddy> {
 }
 
 /// The cards friends may see: those of approved friends.
-fn shown<'a>(state: &'a State, access: &'a Access) -> impl Iterator<Item = (&'a String, &'a Card)> {
-    state.kept.iter().filter(|(id, _)| access.is_approved(id)).filter_map(|(id, k)| Some((id, k.card.as_ref()?)))
+fn shown<'a>(state: &'a State, people: &'a People) -> impl Iterator<Item = (&'a String, &'a Card)> {
+    state.kept.iter().filter(|(id, _)| people.is_friend(id)).filter_map(|(id, k)| Some((id, k.card.as_ref()?)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        access::Access,
+        accounts::{self, Profile},
+        usage,
+    };
     use banada_core::{
+        account::{parse_me, public_key},
         aura::{Charm, Colours, Motion, Shape, PACE, SHADE, TILT},
-        buddy::{parse_lineup, Glow, Species, Temper},
+        buddy::{parse_lineup, pick_key, Glow, Species, Temper},
     };
 
     /// 2027-01-19: buddies are 30 days old.
@@ -256,10 +340,10 @@ mod tests {
     fn grown(name: &str, best: u32, days: u32, extra: u32, feats: &[&str]) -> Vec<u8> {
         let feats = feats.iter().map(|f| (*f).to_owned()).collect();
         let card = Card { name: name.into(), buddy: Buddy::of(name), days, hat: None, best, extra, feats };
-        serde_json::to_vec(&CardPost { card: Some(card) }).unwrap()
+        serde_json::to_vec(&CardPost { card: Some(card), keep: None }).unwrap()
     }
 
-    fn setup(name: &str) -> (PathBuf, Access) {
+    fn setup(name: &str) -> (PathBuf, People) {
         let dir = std::env::temp_dir().join(format!("banada-buddies-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
@@ -267,15 +351,17 @@ mod tests {
         access.set_approved(SAM, true).unwrap();
         access.set_approved(JO, true).unwrap();
         usage::set_label(&dir, SAM, "Sam").unwrap();
-        (dir, access)
+        access.save(&dir).unwrap();
+        let people = People::load(&dir, access);
+        (dir, people)
     }
 
     #[test]
     fn everyone_sees_everyone_without_ids() {
-        let (dir, mut access) = setup("lineup");
+        let (dir, mut people) = setup("lineup");
         let lineup = Lineup::open(&dir);
-        lineup.post(SAM, true, &body("Pixel", 1980), &access, 1000).unwrap();
-        let answer = lineup.post(JO, true, &body("A very long name\u{7}", u32::MAX), &access, 1100).unwrap();
+        lineup.post(SAM, true, &body("Pixel", 1980), &people, 1000).unwrap();
+        let answer = lineup.post(JO, true, &body("A very long name\u{7}", u32::MAX), &people, 1100).unwrap();
         assert!(!answer.contains(SAM) && !answer.contains(JO));
         let friends = parse_lineup(answer.as_bytes()).unwrap();
         assert_eq!((friends[0].owner.as_str(), friends[0].card.name.as_str(), friends[0].here), ("Sam", "Pixel", true));
@@ -283,18 +369,18 @@ mod tests {
         assert_eq!(friends[1].card.best, MAX_METRES);
         // Later Sam has closed it; a restarted server still knows the card.
         let lineup = Lineup::open(&dir);
-        let friends = parse_lineup(lineup.post(JO, true, &body("Moose", 5), &access, 2000).unwrap().as_bytes()).unwrap();
+        let friends = parse_lineup(lineup.post(JO, true, &body("Moose", 5), &people, 2000).unwrap().as_bytes()).unwrap();
         assert_eq!(friends.iter().map(|f| f.here).collect::<Vec<_>>(), [false, true]);
         // No longer approved: gone from the lineup.
-        access.set_approved(SAM, false).unwrap();
-        let friends = parse_lineup(lineup.post(JO, true, &body("Moose", 5), &access, 2001).unwrap().as_bytes()).unwrap();
+        people.access.set_approved(SAM, false).unwrap();
+        let friends = parse_lineup(lineup.post(JO, true, &body("Moose", 5), &people, 2001).unwrap().as_bytes()).unwrap();
         assert_eq!(friends.len(), 1);
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn an_aura_is_passed_on_and_fits() {
-        let (dir, access) = setup("aura");
+        let (dir, people) = setup("aura");
         let lineup = Lineup::open(&dir);
         // The longest of everything.
         let aura = Aura {
@@ -306,9 +392,9 @@ mod tests {
             name: "\u{1F427}".repeat(NAME_CHARS), buddy, days: u32::MAX, hat: Some("goggles".into()), best: u32::MAX, extra: u32::MAX,
             feats: Feat::ALL.iter().map(|f| f.word().to_owned()).collect(),
         };
-        let body = serde_json::to_vec(&CardPost { card: Some(card) }).unwrap();
+        let body = serde_json::to_vec(&CardPost { card: Some(card), keep: None }).unwrap();
         assert!(body.len() <= MAX_BYTES, "{} bytes", body.len());
-        let answer = lineup.post(SAM, true, &body, &access, NOW).unwrap();
+        let answer = lineup.post(SAM, true, &body, &people, NOW).unwrap();
         let got = parse_lineup(answer.as_bytes()).unwrap()[0].card.buddy;
         assert_eq!(got, Buddy { aura: Some(aura.tidy()), ..buddy });
         let a = got.aura.unwrap();
@@ -320,70 +406,113 @@ mod tests {
 
     #[test]
     fn usage_off_leaves_the_lineup() {
-        let (dir, access) = setup("off");
+        let (dir, people) = setup("off");
         let lineup = Lineup::open(&dir);
-        lineup.post(SAM, true, &body("Pixel", 1), &access, 1).unwrap();
-        assert_eq!(lineup.post(SAM, false, &body("Pixel", 1), &access, 2).unwrap(), r#"{"friends":[]}"#);
+        lineup.post(SAM, true, &body("Pixel", 1), &people, 1).unwrap();
+        assert_eq!(lineup.post(SAM, false, &body("Pixel", 1), &people, 2).unwrap(), r#"{"friends":[]}"#);
         assert!(!fs::read_to_string(file(&dir)).unwrap().contains("Pixel"));
-        assert!(lineup.post(SAM, true, b"nonsense", &access, 3).is_err());
-        assert!(lineup.post(SAM, true, &body("  ", 1), &access, 3).is_err());
+        assert!(lineup.post(SAM, true, b"nonsense", &people, 3).is_err());
+        assert!(lineup.post(SAM, true, &body("  ", 1), &people, 3).is_err());
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_hatch_is_told_once_and_only_while_it_is_news() {
-        let (dir, access) = setup("news");
+        let (dir, people) = setup("news");
         let lineup = Lineup::open(&dir);
-        lineup.post(SAM, true, &body("Pixel", 0), &access, 1000).unwrap();
-        let hatch = lineup.news(SAM, &access, 1000).unwrap();
+        lineup.post(SAM, true, &body("Pixel", 0), &people, 1000).unwrap();
+        let hatch = lineup.news(SAM, &people, 1000).unwrap();
         assert_eq!((hatch.owner.as_str(), &hatch.what), ("Sam", &What::Hatched { count: 1 }));
-        assert_eq!(lineup.news(SAM, &access, 1060), None, "not again right away");
-        assert!(lineup.news(SAM, &access, 1000 + RETRY_AFTER).is_some(), "the bot was off: try again");
+        assert_eq!(lineup.news(SAM, &people, 1060), None, "not again right away");
+        assert!(lineup.news(SAM, &people, 1000 + RETRY_AFTER).is_some(), "the bot was off: try again");
         lineup.told(&hatch);
         let lineup = Lineup::open(&dir);
-        assert_eq!(lineup.news(SAM, &access, 9000), None);
-        lineup.post(JO, true, &body("Moose", 0), &access, 1000).unwrap();
-        assert_eq!(lineup.news(JO, &access, 1001 + NEWS_FOR), None, "old news");
+        assert_eq!(lineup.news(SAM, &people, 9000), None);
+        lineup.post(JO, true, &body("Moose", 0), &people, 1000).unwrap();
+        assert_eq!(lineup.news(JO, &people, 1001 + NEWS_FOR), None, "old news");
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn growing_up_and_achievements_are_told_once() {
-        let (dir, access) = setup("grew");
+        let (dir, people) = setup("grew");
         let lineup = Lineup::open(&dir);
         // What it brought along is no news, its hatch is.
-        lineup.post(SAM, true, &grown("Pixel", 0, 9, 0, &["unpacked"]), &access, NOW).unwrap();
-        let hatch = lineup.news(SAM, &access, NOW).unwrap();
+        lineup.post(SAM, true, &grown("Pixel", 0, 9, 0, &["unpacked"]), &people, NOW).unwrap();
+        let hatch = lineup.news(SAM, &people, NOW).unwrap();
         lineup.told(&hatch);
         assert!(!lineup.maybe_news(SAM));
         // Ten busy days: a Fledgling, and one achievement.
-        lineup.post(SAM, true, &grown("Pixel", 0, 11, 90, &["unpacked", "handy", "nonsense"]), &access, NOW + 60).unwrap();
+        lineup.post(SAM, true, &grown("Pixel", 0, 11, 90, &["unpacked", "handy", "nonsense"]), &people, NOW + 60).unwrap();
         assert!(lineup.maybe_news(SAM));
-        let news = lineup.news(SAM, &access, NOW + 60).unwrap();
+        let news = lineup.news(SAM, &people, NOW + 60).unwrap();
         assert_eq!(news.what, What::Grew { stage: Some(Stage::Fledgling), feats: vec![Feat::Handy] });
-        assert_eq!(lineup.news(SAM, &access, NOW + 120), None, "not again right away");
-        assert!(lineup.news(SAM, &access, NOW + 60 + RETRY_AFTER).is_some(), "the bot was off: try again");
+        assert_eq!(lineup.news(SAM, &people, NOW + 120), None, "not again right away");
+        assert!(lineup.news(SAM, &people, NOW + 60 + RETRY_AFTER).is_some(), "the bot was off: try again");
         lineup.told(&news);
         // Still so after a restart, and when an app forgets and earns it again.
         let lineup = Lineup::open(&dir);
-        lineup.post(SAM, true, &grown("Pixel", 0, 1, 0, &[]), &access, NOW + 9000).unwrap();
-        lineup.post(SAM, true, &grown("Pixel", 0, 11, 90, &["handy"]), &access, NOW + 9060).unwrap();
+        lineup.post(SAM, true, &grown("Pixel", 0, 1, 0, &[]), &people, NOW + 9000).unwrap();
+        lineup.post(SAM, true, &grown("Pixel", 0, 11, 90, &["handy"]), &people, NOW + 9060).unwrap();
         assert!(!lineup.maybe_news(SAM));
         // Nobody is an elder yet, whatever an app says.
-        lineup.post(SAM, true, &grown("Pixel", 0, 5000, 90_000, &["handy"]), &access, NOW + 9120).unwrap();
-        assert_eq!(lineup.news(SAM, &access, NOW + 9120), None);
+        lineup.post(SAM, true, &grown("Pixel", 0, 5000, 90_000, &["handy"]), &people, NOW + 9120).unwrap();
+        assert_eq!(lineup.news(SAM, &people, NOW + 9120), None);
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_lineup_from_before_achievements_still_opens() {
-        let (dir, access) = setup("older");
+        let (dir, people) = setup("older");
         let old = r#"{"SAM":{"card":{"name":"Pixel","species":"fox","glow":"mint","accent":"amber","temper":"nosy","days":2,"best":7},"hatched":5,"told":true}}"#;
         fs::write(file(&dir), old.replace("SAM", SAM)).unwrap();
         let lineup = Lineup::open(&dir);
         assert!(!lineup.maybe_news(SAM));
-        lineup.post(SAM, true, &grown("Pixel", 7, 2, 4, &["unpacked"]), &access, NOW).unwrap();
-        assert_eq!(lineup.news(SAM, &access, NOW).unwrap().what, What::Grew { stage: None, feats: vec![Feat::Unpacked] });
+        lineup.post(SAM, true, &grown("Pixel", 7, 2, 4, &["unpacked"]), &people, NOW).unwrap();
+        assert_eq!(lineup.news(SAM, &people, NOW).unwrap().what, What::Grew { stage: None, feats: vec![Feat::Unpacked] });
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_buddy_moves_into_the_account_and_the_older_one_stays() {
+        let (dir, people) = setup("account");
+        let lineup = Lineup::open(&dir);
+        // Sam's laptop came first, then the desk.
+        lineup.post(JO, true, &grown("Bolt", 40, 9, 20, &["handy"]), &people, NOW).unwrap();
+        let hatch = lineup.news(JO, &people, NOW).unwrap();
+        lineup.told(&hatch);
+        lineup.post(SAM, true, &grown("Pixel", 900, 4, 30, &[]), &people, NOW + 50).unwrap();
+        let sam = Profile { id: "1000001".into(), username: "sammy".into(), ..Profile::default() };
+        for (pc, older) in [(SAM, false), (JO, true)] {
+            accounts::sign_in(&dir, pc, &sam, None, NOW + 100).unwrap();
+            assert_eq!(lineup.move_in(pc, &sam.id, NOW + 100).unwrap(), older);
+        }
+        accounts::use_buddy_of(&dir, &sam.id, JO).unwrap();
+        let people = People::load(&dir, Access::read(&dir).unwrap());
+
+        // From a PC that knows less: it hears the rest, and nothing goes down.
+        let answer = lineup.post(&sam.id, true, &grown("Pixel", 5, 2, 0, &[]), &people, NOW + 200).unwrap();
+        assert!(!answer.contains(&sam.id) && !answer.contains(SAM) && !answer.contains(JO));
+        let friends = parse_lineup(answer.as_bytes()).unwrap();
+        assert_eq!(friends.len(), 1, "one friend, not two PCs");
+        let f = &friends[0];
+        assert_eq!((f.key.clone(), f.owner.as_str()), (public_key(&sam.id), "Sam"));
+        assert_eq!((f.card.name.as_str(), f.card.days, f.card.extra, f.card.best), ("Bolt", 9, 30, 900));
+        let me = parse_me(answer.as_bytes()).unwrap();
+        assert_eq!((me.buddy, me.pick_key), (Buddy::of(JO), pick_key(JO)));
+        assert_eq!(me.keep.map(|k| (k.name, k.days)), Some(("Bolt".into(), 9)));
+        // Discord heard of it already.
+        assert!(!lineup.maybe_news(&sam.id));
+
+        // A new name on one PC reaches the others, also after a restart.
+        let named = Keep { name: "Comet".into(), styled: NOW + 300, days: 9, ..Keep::default() };
+        let CardPost { card, .. } = serde_json::from_slice(&grown("Comet", 0, 9, 0, &[])).unwrap();
+        let post = serde_json::to_vec(&CardPost { card, keep: Some(named) }).unwrap();
+        lineup.post(&sam.id, true, &post, &people, NOW + 300).unwrap();
+        assert_eq!(Lineup::open(&dir).keep_of(&sam.id).unwrap().name, "Comet");
+        // Usage off: out of the lineup, but the buddy isn't lost.
+        assert!(parse_lineup(lineup.post(&sam.id, false, &post, &people, NOW + 400).unwrap().as_bytes()).unwrap().is_empty());
+        assert_eq!(lineup.keep_of(&sam.id).unwrap().name, "Comet");
         let _ = fs::remove_dir_all(&dir);
     }
 }

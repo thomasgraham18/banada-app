@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use banada_core::{
     aura::Aura,
-    buddy::{Buddy, Card, Feat, Friend, Glow, Species, Stage, Temper},
+    buddy::{pick_key, Buddy, Card, CardPost, Feat, Friend, Glow, Species, Stage, Temper},
 };
 use banada_ui::{
     self as kit,
@@ -29,7 +29,10 @@ use banada_ui::{
 };
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, Pos2, Rect, Response, RichText, Sense, Stroke, Vec2};
 
-use super::{Nav, Page};
+use super::{
+    sign_in::{door, Door},
+    Nav, Page,
+};
 use crate::{
     features::{Feature, GameServer},
     services::{
@@ -120,14 +123,41 @@ pub fn server_asleep(site_off: bool, features: &[Box<dyn Feature>]) -> bool {
     site_off || features.iter().any(|f| f.game_server() == Some(GameServer::Asleep))
 }
 
+/// Has the player a buddy to show? Not before they met it, and not once
+/// they signed out (or the site wants them to sign in).
+pub fn has_buddy(settings: &Settings) -> bool {
+    !settings.buddy.name.is_empty() && (settings.account.is_some() || !settings.sign_in_needed)
+}
+
+/// What the player's hand-picked buddy is filed under in the pack list.
+pub fn picked_under(settings: &Settings) -> String {
+    match &settings.account {
+        Some(me) if !me.pick_key.is_empty() => me.pick_key.clone(),
+        _ => pick_key(&settings.install_id),
+    }
+}
+
+/// The player's key in the lineup.
+pub fn key(settings: &Settings) -> String {
+    settings.account.as_ref().map_or_else(|| pick_key(&settings.install_id), |me| me.key.clone())
+}
+
+/// What the questions roll with: this PC's install id, unless the account's
+/// buddy comes from another one. Two players on one PC must not get the same.
+fn seed(settings: &Settings) -> String {
+    let under = picked_under(settings);
+    if under == pick_key(&settings.install_id) { settings.install_id.clone() } else { under }
+}
+
 /// The buddy of these settings: the owner's pick, else who hatched from the
-/// player's answers, else the install id's own. Its aura is the pick's, else
-/// what came of the questions; `None` until they were answered or skipped.
+/// player's answers, else the account's, else the install id's own. Its aura
+/// is the pick's, else what came of the questions; `None` until they were
+/// answered or skipped.
 pub fn of(settings: &Settings) -> Dressed {
     let save = &settings.buddy;
     let stage = growth::stage(save);
     let met = save.met.as_ref();
-    let mut buddy = save.pick.or(met.and_then(|m| m.own)).unwrap_or_else(|| Buddy::of(&settings.install_id));
+    let mut buddy = save.pick.or(met.and_then(|m| m.own)).or(settings.account.as_ref().map(|me| me.buddy)).unwrap_or_else(|| Buddy::of(&settings.install_id));
     buddy.aura = buddy.aura.or(met.map(|m| m.aura));
     Dressed {
         buddy,
@@ -139,20 +169,20 @@ pub fn of(settings: &Settings) -> Dressed {
 
 /// Did it hatch before there were questions, and not get its aura yet?
 pub fn needs_aura(settings: &Settings) -> bool {
-    !settings.buddy.name.is_empty() && of(settings).buddy.aura.is_none()
+    has_buddy(settings) && of(settings).buddy.aura.is_none()
 }
 
 /// The questions are done, for good. `hatched`: they came after the buddy,
 /// which stays who it is and only gets its aura.
-fn met(install_id: &str, done: quiz::Done, hatched: bool) -> Met {
+fn met(seed: &str, done: quiz::Done, hatched: bool) -> Met {
     match done {
         quiz::Done::Answered(answers) => Met {
             answers: Some(answers),
             traits: answers.traits().map(str::to_owned).to_vec(),
-            own: (!hatched).then(|| answers.buddy(install_id)),
-            aura: answers.aura(install_id),
+            own: (!hatched).then(|| answers.buddy(seed)),
+            aura: answers.aura(seed),
         },
-        quiz::Done::Skipped => Met { answers: None, traits: Vec::new(), own: None, aura: Aura::of(install_id) },
+        quiz::Done::Skipped => Met { answers: None, traits: Vec::new(), own: None, aura: Aura::of(seed) },
     }
 }
 
@@ -168,7 +198,7 @@ fn aura_time(ui: &egui::Ui, d: &Dressed, moves: bool) -> Option<f64> {
 /// usage off.
 pub fn card(settings: &Settings) -> Option<Card> {
     let save = &settings.buddy;
-    if save.name.is_empty() || settings.skip_usage_id {
+    if !has_buddy(settings) || settings.skip_usage_id {
         return None;
     }
     let dressed = of(settings);
@@ -181,6 +211,14 @@ pub fn card(settings: &Settings) -> Option<Card> {
         extra: save.extra,
         feats: save.feats.iter().map(|f| f.word().to_owned()).collect(),
     })
+}
+
+/// What goes to the site: the card, and for an account all that belongs to
+/// its buddy, so the player's other PCs know it too.
+pub fn post(settings: &Settings) -> CardPost {
+    let card = card(settings);
+    let keep = (card.is_some() && settings.account.is_some()).then(|| settings.buddy.keep());
+    CardPost { card, keep }
 }
 
 /// Why the buddy is awake while everything is up to date.
@@ -219,6 +257,9 @@ pub struct BuddyUi {
     playing: Option<(Instant, Duration)>,
     /// Growth points it just got.
     gained: Option<(u32, Instant)>,
+    /// Its page shows the ice around newly unlocked stages break: which
+    /// stage it had when last seen, and since when.
+    thaw: Option<(usize, Instant)>,
     /// Home should scroll to its Updates list (the player said yes to several).
     pub show_updates: bool,
     /// Windows' "Animation effects" switch, looked up now and then.
@@ -248,6 +289,7 @@ impl Default for BuddyUi {
             played: None,
             playing: None,
             gained: None,
+            thaw: None,
             show_updates: false,
             motion: (true, None),
             #[cfg(debug_assertions)]
@@ -259,19 +301,14 @@ impl Default for BuddyUi {
 }
 
 impl BuddyUi {
-    /// Has the player not met their buddy yet?
-    pub fn waiting_at_the_door(settings: &SettingsStore) -> bool {
-        settings.get().buddy.name.is_empty()
-    }
-
     /// The ice is open, but the buddy has no name yet.
     pub fn just_met(&self, settings: &SettingsStore) -> bool {
-        Self::waiting_at_the_door(settings) && self.hatch.out()
+        door(settings.get()) == Door::Hatch && self.hatch.out()
     }
 
     /// Is something on that needs the whole window (`meet`)?
     pub fn has_the_window(&self, settings: &SettingsStore) -> bool {
-        Self::waiting_at_the_door(settings) || self.quiz.is_some() || self.found
+        door(settings.get()) == Door::Hatch || has_buddy(settings.get()) && (self.quiz.is_some() || self.found)
     }
 
     /// The first meeting, instead of every page: the questions, the ice, and
@@ -279,9 +316,15 @@ impl BuddyUi {
     /// the aura that comes of them.
     pub fn meet(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore) {
         let moves = self.moves();
-        let hatched = !Self::waiting_at_the_door(settings);
+        let hatched = !settings.get().buddy.name.is_empty();
         if self.found {
             self.found = !found(ui, settings.get(), moves);
+            return;
+        }
+        if hatched && !needs_aura(settings.get()) {
+            // Answered on another PC meanwhile.
+            self.quiz = None;
+            ui.ctx().request_repaint();
             return;
         }
         if hatched || settings.get().buddy.met.is_none() {
@@ -290,14 +333,14 @@ impl BuddyUi {
             if let Some(done) = self.quiz.get_or_insert_default().show(ui, &who, moves) {
                 self.quiz = None;
                 self.found = hatched && matches!(done, quiz::Done::Answered(_));
-                settings.update(|s| s.buddy.met = Some(met(&s.install_id, done, hatched)));
+                settings.update(|s| s.buddy.met = Some(met(&seed(s), done, hatched)));
                 ui.ctx().request_repaint();
             }
             return;
         }
         if let Some(name) = self.hatch.show(ui, settings.get(), moves) {
             settings.update(|s| {
-                s.buddy.name = name;
+                s.buddy.style(|b| b.name = name);
                 s.buddy.since = crate::services::local_date();
             });
         }
@@ -305,7 +348,7 @@ impl BuddyUi {
 
     /// The player did something that helps it grow.
     pub fn did(&mut self, deed: &Deed, settings: &mut SettingsStore, notes: &mut Notifications) {
-        if Self::waiting_at_the_door(settings) {
+        if !has_buddy(settings.get()) {
             return;
         }
         let points = growth::did(deed, settings, notes, &crate::services::local_date());
@@ -382,7 +425,7 @@ impl BuddyUi {
             Some(_) => self.working_since = self.working_since.or_else(|| Some(Instant::now())),
             None => self.working_since = None,
         }
-        if Self::waiting_at_the_door(settings) {
+        if !has_buddy(settings.get()) {
             return;
         }
         if open {
@@ -457,9 +500,7 @@ impl BuddyUi {
         let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), SCENE.y), Sense::hover());
         let left = row.center().x - SCENE.x / 2.0;
         let at = |x: f32, y: f32| pos2(left + x, row.top() + y);
-        // 420 x 210 on the board, the drawing centred in it.
-        let igloo_h = 420.0 * 190.0 / 404.0;
-        art::paint_igloo(ui.painter(), Rect::from_min_size(at(110.0, 250.0 - 210.0 + (210.0 - igloo_h) / 2.0), vec2(420.0, igloo_h)));
+        let igloo_h = igloo(ui.painter(), at(110.0, 40.0));
         let ground = at(0.0, 250.0 - (210.0 - igloo_h) / 2.0 - igloo_h * 7.0 / 190.0).y;
 
         let dressed = of(settings.get());
@@ -690,7 +731,7 @@ impl BuddyUi {
                 for hat in Hat::ALL {
                     if hat_row(ui, hat, save.hats.contains(&hat), dressed.hat == Some(hat), dressed.stage) {
                         let on = save.wearing != Some(hat);
-                        settings.update(|s| s.buddy.wearing = on.then_some(hat));
+                        settings.update(|s| s.buddy.style(|b| b.wearing = on.then_some(hat)));
                     }
                 }
                 ui.add_space(space::M);
@@ -829,6 +870,21 @@ fn found(ui: &mut egui::Ui, settings: &Settings, moves: bool) -> bool {
         })
         .inner
     })
+}
+
+/// The igloo on Home, in the 420 x 210 the board gives it from `at`. Returns
+/// its height.
+fn igloo(painter: &egui::Painter, at: Pos2) -> f32 {
+    let height = 420.0 * 190.0 / 404.0;
+    art::paint_igloo(painter, Rect::from_min_size(at + vec2(0.0, (210.0 - height) / 2.0), vec2(420.0, height)));
+    height
+}
+
+/// The top of Home while nobody stands at the door.
+pub fn empty_scene(ui: &mut egui::Ui) {
+    ui.add_space(space::M);
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 250.0), Sense::hover());
+    igloo(ui.painter(), pos2(row.center().x - 210.0, row.top() + 40.0));
 }
 
 /// One moment of the buddy's little act on Home.
@@ -1001,6 +1057,23 @@ mod tests {
         let mine = card(settings.get()).unwrap();
         assert_eq!((mine.name.as_str(), mine.hat), ("Biscuit", None));
         settings.update(|s| s.skip_usage_id = true);
+        assert_eq!(card(settings.get()), None);
+    }
+
+    #[test]
+    fn an_account_brings_its_own_buddy_and_signing_out_hides_it() {
+        let mut settings = store();
+        assert_eq!(post(settings.get()).keep, None, "only an account's is kept on the site");
+        assert_eq!(key(settings.get()), pick_key(&settings.get().install_id));
+        let me = crate::services::account::somebody("sam");
+        settings.update(|s| s.account = Some(me.clone()));
+        assert_eq!(of(settings.get()).buddy, me.buddy);
+        assert_eq!((key(settings.get()), picked_under(settings.get())), (me.key.clone(), me.pick_key.clone()));
+        assert_eq!(post(settings.get()).keep.unwrap().name, "Biscuit");
+        settings.update(|s| s.skip_usage_id = true);
+        assert_eq!(post(settings.get()), CardPost::default(), "usage off: nothing goes out");
+        settings.update(|s| (s.account, s.sign_in_needed, s.skip_usage_id) = (None, true, false));
+        assert!(!has_buddy(settings.get()));
         assert_eq!(card(settings.get()), None);
     }
 

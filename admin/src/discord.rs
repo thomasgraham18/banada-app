@@ -7,6 +7,8 @@
 //!   (`buddies`; also sent by the site server).
 //! * **Help alerts:** "Request help", a "Send to Thomas" report or a failed install makes the
 //!   bot DM the owner (sent by the site server, `banada-server`, as it stores them).
+//! * **Signing in:** the site server asks whether someone is in the owner's Discord server,
+//!   which lets them in without waiting (`accounts`).
 //! * **Server status:** the admin tells the bot whether the Minecraft server
 //!   is up and who's on, for the bot's `/server` command.
 //!
@@ -30,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::{
-    access::Access,
+    accounts::People,
     buddies::{Lineup, News, What},
     inbox::Post,
     publish::{PackStatus, PublishReport},
@@ -170,6 +172,13 @@ impl BotLink {
         });
         let answer = self.call(reqwest::Method::POST, "announce", Some(&body))?;
         Ok(format!("Posted a test in #{}.", answer["channel"].as_str().unwrap_or("the updates channel")))
+    }
+
+    /// Is this Discord user in the owner's server? `Err`: the bot is off, or
+    /// can't tell.
+    pub fn is_member(&self, discord_id: &str) -> Result<bool, String> {
+        let answer = self.call(reqwest::Method::GET, &format!("member/{discord_id}"), None)?;
+        answer["member"].as_bool().ok_or_else(|| "The Discord bot's answer makes no sense.".into())
     }
 
     pub fn announce(&self, a: &Announcement) -> Result<(), String> {
@@ -334,18 +343,18 @@ fn tell(link: &BotLink, news: &News) -> Result<(), String> {
     }
 }
 
-/// Called by the site server after it took `id`'s buddy card: if the buddy is
+/// Called by the site server after it took `key`'s buddy card: if the buddy is
 /// new, grew up or achieved something, the bot says so, on a thread of its own. A bot that is off is
 /// told again later (`Lineup::news`).
-pub fn welcome(usage: &Path, lineup: &Arc<Lineup>, id: &str, access: &Access, now: u64) {
-    if !lineup.maybe_news(id) {
+pub fn welcome(usage: &Path, lineup: &Arc<Lineup>, key: &str, people: &People, now: u64) {
+    if !lineup.maybe_news(key) {
         return;
     }
     let link = load(usage.parent().unwrap_or(usage));
     if !link.hatches || !link.is_set_up() {
         return;
     }
-    let Some(news) = lineup.news(id, access, now) else { return };
+    let Some(news) = lineup.news(key, people, now) else { return };
     let lineup = lineup.clone();
     std::thread::spawn(move || {
         if tell(&link, &news).is_ok() {

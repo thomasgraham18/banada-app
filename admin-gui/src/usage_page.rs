@@ -4,6 +4,7 @@
 
 use banada_admin::{
     access::Access,
+    accounts,
     block::{address_key, Blocked, Who},
     buddies,
     usage::{self, Friend},
@@ -52,7 +53,8 @@ struct Blocking<'a> {
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     chrome(ui, app, Screen::Usage);
     // Loaded when the page opens and on Refresh; a handful of small files.
-    if app.usage.is_none() {
+    let refreshed = app.usage.is_none();
+    if refreshed {
         let (friends, access, blocked) = match &app.ws {
             Some(ws) => {
                 let dir = usage::dir_for_site(&ws.site());
@@ -64,6 +66,9 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         app.buddies = app.ws.as_ref().map(|ws| buddies::kept(&usage::dir_for_site(&ws.site()))).unwrap_or_default();
         app.access = access;
         app.blocked = blocked;
+    }
+    if refreshed {
+        crate::accounts_card::load(app);
     }
     if app.site.is_none() {
         app.site = Some(crate::server_page::SiteUi::load(app));
@@ -79,6 +84,8 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let confirm_clear = app.confirm_clear;
     // (install id, name) when "Save name" is pressed.
     let mut rename: Option<(String, String)> = None;
+    let people = &mut app.accounts;
+    let mut person: Option<crate::accounts_card::Action> = None;
     let friends: &[Friend] = app.usage.as_deref().unwrap_or(&[]);
     let theirs = &app.buddies;
     let names = &mut app.usage_names;
@@ -150,6 +157,8 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                 ui.add_space(20.0);
                 turn_on = access_card(ui, access, access_error, friends, blocked, code, &mut approve);
                 ui.add_space(20.0);
+                person = crate::accounts_card::draw(ui, people, access, friends);
+                ui.add_space(20.0);
                 if blocked_error.is_some() || !blocked.is_empty() {
                     blocked_card(ui, blocked_error, friends, &mut blocking);
                     ui.add_space(20.0);
@@ -161,8 +170,11 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                     let focused = focus.is_some() && f.id == focus;
                     let buddy = |ui: &mut egui::Ui| {
                         if let Some(id) = &f.id {
-                            if let Some(chosen) = buddy_row(ui, id, theirs.get(id).copied(), &picks, picking, can_send) {
-                                pick = Some((id.clone(), chosen));
+                            // On a PC someone signed in on, it is the account's.
+                            let seed = people.seed_of(id).unwrap_or(id);
+                            let own = theirs.get(people.owner_of(id).unwrap_or(id)).copied();
+                            if let Some(chosen) = buddy_row(ui, seed, own, &picks, picking, can_send) {
+                                pick = Some((seed.to_owned(), chosen));
                             }
                         }
                     };
@@ -176,13 +188,16 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let block_action = blocking.action;
 
     if let (Some((id, name)), Some(ws)) = (rename, &app.ws) {
-        match usage::set_label(&usage::dir_for_site(&ws.site()), &id, &name) {
+        match set_name(&usage::dir_for_site(&ws.site()), &id, &name) {
             Ok(()) => {
                 app.usage_names.remove(&id);
                 refresh = true;
             }
             Err(e) => app.status = Some((format!("Couldn't save that name: {e}"), true)),
         }
+    }
+    if let Some(action) = person {
+        refresh |= crate::accounts_card::apply(app, action);
     }
     if ask_clear {
         app.confirm_clear = true;
@@ -207,7 +222,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             // Start from the file, so a change made elsewhere isn't lost, and
             // never write over a file that couldn't be read: that would lose
             // the approved list.
-            let result = Access::read(&dir).map_err(std::io::Error::other).and_then(|mut access| {
+            let result = accounts::lock(&dir).and_then(|_lock| Access::read(&dir).map_err(std::io::Error::other).and_then(|mut access| {
                 if let Some(on) = turn_on {
                     access.on = on;
                 }
@@ -215,7 +230,10 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                     access.set_approved(id, *yes)?;
                 }
                 access.save(&dir)
-            });
+            }));
+            // Someone signed in on it: that lets in the person, not only the PC.
+            let person = approve.as_ref().filter(|(_, yes)| *yes).and_then(|(id, _)| app.accounts.owner_of(id));
+            let result = result.and_then(|()| person.map_or(Ok(()), |who| accounts::approve(&dir, who, None)));
             if result.is_ok() && approve.as_ref().is_some_and(|(id, _)| *id == app.approve_code.trim().to_ascii_lowercase()) {
                 app.approve_code.clear();
             }
@@ -334,6 +352,18 @@ fn access_card(
     pressed
 }
 
+/// Name a PC, or whoever is signed in on it.
+fn set_name(dir: &std::path::Path, id: &str, name: &str) -> std::io::Result<()> {
+    let all = accounts::Accounts::read(dir).map_err(std::io::Error::other)?;
+    match all.of_device(id) {
+        Some(who) => accounts::rename(dir, who, name),
+        None => {
+            let _lock = accounts::lock(dir)?;
+            usage::set_label(dir, id, name)
+        }
+    }
+}
+
 /// Which card `f` is, while a question is open on it.
 fn card_key(f: &Friend) -> String {
     f.id.clone().unwrap_or_else(|| f.places.first().map(|p| p.ip.clone()).unwrap_or_default())
@@ -342,6 +372,7 @@ fn card_key(f: &Friend) -> String {
 /// Save one block or unblock, starting from the file, so a change made
 /// elsewhere isn't lost, and never writing over a file that couldn't be read.
 fn set_blocked(dir: &std::path::Path, who: &Who, yes: bool) -> std::io::Result<()> {
+    let _lock = accounts::lock(dir)?;
     let mut list = Blocked::read(dir).map_err(std::io::Error::other)?;
     list.set(who, yes)?;
     list.save(dir)
