@@ -61,6 +61,7 @@
 
 pub mod access;
 pub mod block;
+pub mod buddies;
 pub mod desk;
 pub mod discord;
 pub mod error;

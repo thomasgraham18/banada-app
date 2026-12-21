@@ -1,10 +1,11 @@
 //! Home: the neon igloo with the buddy at its door and a greeting, the owner's message, Play (or the
 //! first-run guide), a card per feature, updates, then recent activity.
 
+use banada_core::buddy::Friend;
 use banada_ui::{self as kit, human_size, paint, space, text, text_strong, Icon, Tone};
 use eframe::egui::{self, RichText, Vec2};
 
-use super::{activity::notification_row, buddy::BuddyUi, page_frame, Nav, Page};
+use super::{activity::notification_row, buddy::{card, lineup, BuddyUi}, page_frame, Nav, Page};
 use crate::{
     features::{ContentUpdate, Cx, Feature, GuideStep, Playable},
     services::content::ContentChecks,
@@ -16,7 +17,7 @@ const CARD_HEIGHT: f32 = 168.0;
 /// How many notifications Home shows.
 const RECENT: usize = 5;
 
-pub fn show(ui: &mut egui::Ui, features: &[Box<dyn Feature>], cx: &mut Cx, content: &ContentChecks, buddy: &mut BuddyUi) -> Option<Nav> {
+pub fn show(ui: &mut egui::Ui, features: &[Box<dyn Feature>], cx: &mut Cx, content: &ContentChecks, buddy: &mut BuddyUi, friends: &[Friend]) -> Option<Nav> {
     let mut nav = None;
     egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
         kit::page_scroll(ui, |ui| {
@@ -43,6 +44,11 @@ pub fn show(ui: &mut egui::Ui, features: &[Box<dyn Feature>], cx: &mut Cx, conte
                 if guide_section(ui, features[i].title(), &steps) {
                     nav = Some(Nav::Go(Page::Feature(i)));
                 }
+                ui.add_space(space::XXL);
+            }
+
+            if !friends.is_empty() {
+                lineup::show(ui, card(cx.settings.get()).as_ref(), friends);
                 ui.add_space(space::XXL);
             }
 

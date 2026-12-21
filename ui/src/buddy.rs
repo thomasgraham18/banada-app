@@ -2,7 +2,7 @@
 //! moods' props, the hats, the igloo they live beside and the Snow Run scene.
 //! Everything is the approved boards' SVG (`buddy_art`, or the strings here).
 
-use banada_core::buddy::{Buddy, Glow, Species, Stage};
+use banada_core::buddy::{Buddy, Card, Glow, Species, Stage};
 use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Vec2};
 use serde::{Deserialize, Serialize};
 
@@ -54,6 +54,16 @@ impl Hat {
         }
     }
 
+    /// The word used in files and in the lineup.
+    pub fn word(self) -> &'static str {
+        match self {
+            Hat::Toque => "toque",
+            Hat::Scarf => "scarf",
+            Hat::Goggles => "goggles",
+            Hat::Lantern => "lantern",
+        }
+    }
+
     /// What it takes, as on the board.
     pub fn how(self) -> &'static str {
         match self {
@@ -86,6 +96,14 @@ impl Dressed {
     /// Grown up, no hat: how it is shown on the drop.
     pub fn plain(buddy: Buddy) -> Self {
         Dressed { buddy, stage: Stage::Grown, hat: None }
+    }
+
+    /// A friend's, from the lineup.
+    pub fn from_card(card: &Card) -> Self {
+        let stage = Stage::of(card.days);
+        // A hat from a newer Banada is left off.
+        let hat = card.hat.as_deref().and_then(|h| Hat::ALL.into_iter().find(|hat| hat.word() == h));
+        Dressed { buddy: card.buddy, stage, hat: hat.filter(|_| stage > Stage::Hatchling) }
     }
 
     /// Its size next to a grown one (the "Growing up" board: 56, 84, 116, 132).
