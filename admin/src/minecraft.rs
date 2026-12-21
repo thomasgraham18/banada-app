@@ -385,7 +385,8 @@ pub fn set_instance_name(pack_dir: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
-/// `instance.cfg` without this PC's own settings (`MACHINE_KEYS`, `MEMORY_KEYS`) or anything
+/// `instance.cfg` without this PC's own settings (`MACHINE_KEYS`, `MEMORY_KEYS`), what was
+/// filled in on Prism's export windows (`Export...`: see `pack_details`) or anything
 /// that would run commands on a friend's PC (`minecraft::RUNS_COMMANDS`), and with
 /// `name` as the instance's name. Other lines stay exactly as they were.
 pub fn clean_instance_cfg(text: &str, name: &str) -> String {
@@ -396,6 +397,7 @@ pub fn clean_instance_cfg(text: &str, name: &str) -> String {
         let key = line.split_once('=').map(|(k, _)| k.trim());
         match key {
             Some(k) if MACHINE_KEYS.iter().chain(MEMORY_KEYS).chain(minecraft::RUNS_COMMANDS).any(|m| m.eq_ignore_ascii_case(k)) => continue,
+            Some(k) if k.starts_with("Export") => continue,
             Some("name") => {
                 if !named {
                     out.push(format!("name={}", cfg_quote(name)));
@@ -416,7 +418,7 @@ pub fn clean_instance_cfg(text: &str, name: &str) -> String {
 }
 
 /// A value written the way Qt's INI format reads it back.
-fn cfg_quote(value: &str) -> String {
+pub(crate) fn cfg_quote(value: &str) -> String {
     let value: String = value.chars().filter(|c| !c.is_control()).collect();
     let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
     if escaped.contains([';', '=', ',', '"', '#']) || escaped != escaped.trim() {

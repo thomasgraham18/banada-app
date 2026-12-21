@@ -41,6 +41,7 @@
 //!   pack's file tree), with every path validated and links refused.
 //!
 //! * [`minecraft`]: import the owner's Prism instance export as a Minecraft pack.
+//! * [`pack_details`]: a pack's version and author, the same in Banada and Prism.
 //! * [`prism_sync`]: keep a pack and the server's mods in step with the owner's Prism instance.
 //! * [`mcsync`]: compare the server's mods with a Minecraft pack's and copy them across.
 //! * The Minecraft server itself (`mcserver`, `mcprocess`, `modrinth`, `mcbackup`,
@@ -62,6 +63,7 @@ pub mod health;
 pub mod inbox;
 pub mod mcsync;
 pub mod minecraft;
+pub mod pack_details;
 pub mod prism_sync;
 pub mod publish;
 pub mod release;

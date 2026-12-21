@@ -362,7 +362,7 @@ mod tests {
             minecraft_version: "1.21.1".into(),
             loader: Some("Fabric".into()),
             loader_version: Some("0.16.5".into()),
-            server: None,
+            ..Default::default()
         };
         let mut server = ServerInfo {
             folder: PathBuf::new(),

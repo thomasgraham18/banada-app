@@ -93,6 +93,18 @@ pub fn until(now: (u32, u32, u32), at: (u32, u32)) -> Duration {
     Duration::from_secs(u64::from(wait))
 }
 
+/// Is a program with this file name running (`java.exe`)? `None` when
+/// Windows wouldn't say.
+#[cfg(windows)]
+pub fn is_running(exe: &str) -> Option<bool> {
+    win::is_running(exe)
+}
+
+#[cfg(not(windows))]
+pub fn is_running(_exe: &str) -> Option<bool> {
+    None
+}
+
 #[cfg(windows)]
 mod win {
     use std::{mem::size_of, time::Duration};
@@ -144,10 +156,10 @@ mod win {
         }
     }
 
-    /// A `java.exe` / `javaw.exe` below `pid` (searching a few levels down).
-    pub fn find_child_java(pid: u32) -> Option<u32> {
+    /// Every process: its id, its parent's id and its program in lowercase.
+    fn processes() -> Option<Vec<(u32, u32, String)>> {
         // SAFETY: a ToolHelp snapshot walked with a correctly sized entry; closed by `Handle`.
-        let procs: Vec<(u32, u32, String)> = unsafe {
+        unsafe {
             let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
             if snap == INVALID_HANDLE_VALUE {
                 return None;
@@ -166,8 +178,18 @@ mod win {
                     }
                 }
             }
-            out
-        };
+            Some(out)
+        }
+    }
+
+    pub fn is_running(exe: &str) -> Option<bool> {
+        let exe = exe.to_ascii_lowercase();
+        Some(processes()?.iter().any(|(_, _, name)| *name == exe))
+    }
+
+    /// A `java.exe` / `javaw.exe` below `pid` (searching a few levels down).
+    pub fn find_child_java(pid: u32) -> Option<u32> {
+        let procs = processes()?;
         let mut level = vec![pid];
         for _ in 0..4 {
             let children: Vec<&(u32, u32, String)> = procs.iter().filter(|(_, parent, _)| level.contains(parent)).collect();

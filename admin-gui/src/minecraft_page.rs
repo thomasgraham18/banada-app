@@ -6,6 +6,8 @@
 use std::path::PathBuf;
 
 use banada_admin::{
+    pack_details::{check_version, tidy_version},
+    prism_sync::is_linked,
     minecraft::{import_export, pack_dir, preview_export, set_instance_name, ExportPreview, MINECRAFT_FOLDER},
     workspace::{save_pack, PackDoc},
     Experience, PackConfig, PackState,
@@ -25,7 +27,7 @@ use crate::{
 /// An export picked for import, once its contents were read.
 pub struct PendingImport {
     pub zip: PathBuf,
-    pub preview: ExportPreview,
+    pub preview: Box<ExportPreview>,
     /// The pack it replaces, or `None` for a new pack.
     pub into: Option<String>,
     /// Name for a new pack.
@@ -41,6 +43,11 @@ pub struct DetailsForm {
     pub name: String,
     pub description: String,
     pub server: String,
+    pub author: String,
+    pub version: String,
+    /// The version friends have (none: never published).
+    pub published: Option<String>,
+    pub linked: bool,
     /// "What's new", sent with this change.
     pub notes: String,
 }
@@ -49,6 +56,17 @@ pub struct DetailsForm {
 pub struct MinecraftUi {
     pub pending: Option<PendingImport>,
     pub editing: Option<DetailsForm>,
+}
+
+impl DetailsForm {
+    /// The version typed for this change: `None` leaves the numbering to Banada.
+    fn new_version(&self) -> Result<Option<String>, String> {
+        let same = self.published.is_some() && tidy_version(&self.version) == self.published;
+        if same || self.version.trim().is_empty() {
+            return Ok(None);
+        }
+        check_version(&self.version, self.published.as_deref()).map(Some)
+    }
 }
 
 /// What the owner did this frame.
@@ -231,6 +249,9 @@ fn draw_pack(ui: &mut egui::Ui, app: &mut App, pack: &PackDoc, busy: bool) -> Op
                     if let Some(server) = &info.server {
                         line.push_str(&format!(" · joins {server}"));
                     }
+                    if let Some(author) = &info.author {
+                        line.push_str(&format!(" · by {author}"));
+                    }
                     ui.label(RichText::new(line).color(DESC));
                 }
                 ui.label(RichText::new(&row.detail).color(MUTED));
@@ -276,6 +297,12 @@ fn draw_pack(ui: &mut egui::Ui, app: &mut App, pack: &PackDoc, busy: bool) -> Op
                 field_label(ui, "Server");
                 text_field_hint(ui, &mut form.server, !busy, "play.example.com (optional)");
                 ui.end_row();
+                field_label(ui, "Author");
+                text_field_hint(ui, &mut form.author, !busy, "optional, friends see it");
+                ui.end_row();
+                field_label(ui, "Version");
+                text_field_hint(ui, &mut form.version, !busy, "e.g. 2.0");
+                ui.end_row();
                 field_label(ui, "What's new");
                 text_field_hint(ui, &mut form.notes, !busy, "optional, e.g. New server address");
                 ui.end_row();
@@ -285,12 +312,20 @@ fn draw_pack(ui: &mut egui::Ui, app: &mut App, pack: &PackDoc, busy: bool) -> Op
             if !server_ok {
                 ui.label(RichText::new("A server looks like play.example.com or play.example.com:25565.").color(RED));
             }
+            let version = form.new_version();
+            if let Err(why) = &version {
+                ui.label(RichText::new(why).color(RED));
+            }
             ui.label(
                 RichText::new("Friends join the server when they press Play. Saving publishes the change to friends.")
                     .color(MUTED),
             );
+            if form.linked {
+                let words = "Prism gets the version and author too. To send new mods under a new version, set it under Review and sync instead.";
+                ui.add(egui::Label::new(RichText::new(words).color(MUTED)).wrap());
+            }
             ui.horizontal(|ui| {
-                if primary_button(ui, "Save and publish", server_ok && !form.name.trim().is_empty() && !busy) {
+                if primary_button(ui, "Save and publish", server_ok && version.is_ok() && !form.name.trim().is_empty() && !busy) {
                     todo = Some(Do::SaveDetails);
                 }
                 if link(ui, "Cancel", MUTED, true) {
@@ -315,7 +350,7 @@ fn perform(app: &mut App, todo: Do) {
                 return;
             };
             app.job("reading the export", move |ctx| {
-                let preview = preview_export(&zip)?;
+                let preview = Box::new(preview_export(&zip)?);
                 ctx.send(Event::ExportPreview { zip, preview, into });
                 Ok(String::new())
             });
@@ -359,7 +394,16 @@ fn perform(app: &mut App, todo: Do) {
         }
         Do::Edit(id) => {
             let Some(pack) = packs(app).into_iter().find(|p| p.id == id) else { return };
+            let published = app.plan_for(&id).and_then(|p| match &p.state {
+                PackState::Live { version } => Some(version.clone()),
+                PackState::Modified { published, .. } => Some(published.clone()),
+                _ => None,
+            });
             app.minecraft.editing = Some(DetailsForm {
+                author: pack.config.author.clone().unwrap_or_default(),
+                version: published.clone().or_else(|| pack.config.next_version.clone()).unwrap_or_else(|| "1.0.0".into()),
+                published,
+                linked: app.ws.as_ref().is_some_and(|ws| is_linked(ws, &id)),
                 name: pack.config.name.clone().unwrap_or_else(|| id.clone()),
                 description: pack.config.description.clone(),
                 server: pack.config.server.clone().unwrap_or_default(),
@@ -371,18 +415,28 @@ fn perform(app: &mut App, todo: Do) {
         Do::SaveDetails => {
             let Some(form) = app.minecraft.editing.take() else { return };
             let Some(pack) = packs(app).into_iter().find(|p| p.id == form.id) else { return };
-            let config = PackConfig {
+            let Ok(version) = form.new_version() else {
+                app.minecraft.editing = Some(form);
+                return;
+            };
+            let mut config = PackConfig {
                 name: Some(form.name.trim().to_owned()),
                 description: form.description.trim().to_owned(),
                 server: Some(form.server.trim().to_owned()).filter(|s| !s.is_empty()),
+                author: Some(form.author.trim().to_owned()).filter(|a| !a.is_empty()),
                 ..pack.config
             };
+            if let Some(version) = version {
+                config.version = None;
+                config.next_version = Some(version);
+            }
             let notes = Some(form.notes.trim().to_owned()).filter(|n| !n.is_empty());
             app.job("saving", move |ctx| {
                 save_pack(&ctx.ws.mock(), MINECRAFT_FOLDER, &form.id, &config)?;
                 // Prism shows the instance under this name.
                 set_instance_name(&pack_dir(&ctx.ws, &form.id), &form.name)?;
                 let published = publish_one(ctx, &form.id, notes);
+                prism_page::tell_prism(&ctx.ws, &form.id);
                 ctx.reload()?;
                 Ok(format!("Saved. {}", published?))
             });
