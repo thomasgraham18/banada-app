@@ -125,6 +125,7 @@ pub fn list(_exes: &[&str]) -> Vec<Process> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
     use super::*;
 
     #[cfg(windows)]

@@ -46,6 +46,7 @@ impl ShowRequest {
 
 /// What the tray asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))] // only Windows uses it
 pub enum TrayAsk {
     Open,
     CheckNow,

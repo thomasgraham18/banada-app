@@ -37,6 +37,7 @@ pub enum StepKind {
     Choice,
     Button,
     #[cfg(test)]
+    #[cfg_attr(not(windows), allow(dead_code))] // only the Windows-only tests ask for it
     Selftest,
 }
 

@@ -108,8 +108,14 @@ fn wait<T>(rx: mpsc::Receiver<T>, until: Instant) -> Option<T> {
     rx.recv_timeout(until.saturating_duration_since(Instant::now())).ok()
 }
 
+#[cfg(not(windows))]
+fn restart_waiting() -> bool {
+    false
+}
+
 /// Windows installed something and needs a restart to finish: this key is
 /// there exactly as long as that is so.
+#[cfg(windows)]
 fn restart_waiting() -> bool {
     use windows_sys::Win32::System::Registry::{RegCloseKey, RegOpenKeyExW, HKEY_LOCAL_MACHINE, KEY_READ};
     let key = r"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired";
@@ -125,12 +131,24 @@ fn restart_waiting() -> bool {
     }
 }
 
+#[cfg(not(windows))]
+fn up_days() -> u32 {
+    0
+}
+
+#[cfg(windows)]
 fn up_days() -> u32 {
     // SAFETY: takes nothing, returns milliseconds.
     let milliseconds = unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() };
     (milliseconds / 86_400_000) as u32
 }
 
+#[cfg(not(windows))]
+fn on_battery() -> bool {
+    false
+}
+
+#[cfg(windows)]
 fn on_battery() -> bool {
     use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
     // SAFETY: the struct is plain data.
@@ -141,7 +159,13 @@ fn on_battery() -> bool {
     }
 }
 
+#[cfg(not(windows))]
+fn memory() -> (u64, u8) {
+    (0, 0)
+}
+
 /// (installed MB, percent in use), zeros if Windows won't say.
+#[cfg(windows)]
 fn memory() -> (u64, u8) {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     // SAFETY: the struct is plain data, and says its own size as asked.
@@ -155,7 +179,13 @@ fn memory() -> (u64, u8) {
     }
 }
 
+#[cfg(not(windows))]
+fn graphics() -> Vec<Graphics> {
+    Vec::new()
+}
+
 /// The graphics cards Windows can show a picture with, and their drivers.
+#[cfg(windows)]
 fn graphics() -> Vec<Graphics> {
     use windows_sys::Win32::Graphics::Gdi::{EnumDisplayDevicesW, DISPLAY_DEVICEW, DISPLAY_DEVICE_MIRRORING_DRIVER};
     let mut names: Vec<String> = Vec::new();
@@ -198,6 +228,7 @@ fn graphics() -> Vec<Graphics> {
 }
 
 /// "2026-09-17" from the registry's "9-17-2026".
+#[cfg_attr(not(windows), allow(dead_code))] // only Windows uses it
 fn iso_date(text: &str) -> Option<String> {
     let nums: Vec<u32> = text.split('-').map(|p| p.parse().ok()).collect::<Option<_>>()?;
     let [month, day, year] = nums[..] else { return None };
@@ -239,7 +270,13 @@ fn disks(prism: Option<&Prism>) -> Vec<Disk> {
         .collect()
 }
 
+#[cfg(not(windows))]
+fn built_in_drives() -> Vec<String> {
+    Vec::new()
+}
+
 /// "C:", "D:", ...: the drives Windows calls fixed.
+#[cfg(windows)]
 fn built_in_drives() -> Vec<String> {
     use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
     const DRIVE_FIXED: u32 = 3;
@@ -268,7 +305,13 @@ fn drive(path: &Path) -> Option<String> {
     }
 }
 
+#[cfg(not(windows))]
+fn space(_drive: &str) -> Option<(u64, u64)> {
+    None
+}
+
 /// (free for this player, total) bytes of a drive.
+#[cfg(windows)]
 fn space(drive: &str) -> Option<(u64, u64)> {
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
     let root: Vec<u16> = format!("{drive}\\").encode_utf16().chain(Some(0)).collect();
@@ -337,6 +380,7 @@ fn gets_java(cfg: &str) -> bool {
 mod tests {
     use super::*;
 
+    #[cfg(windows)] // asks Windows itself
     #[test]
     fn this_pc_can_be_described() {
         let pc = gather();
@@ -351,6 +395,7 @@ mod tests {
         assert!(serde_json::to_string(&pc).unwrap().len() < 2_500);
     }
 
+    #[cfg(windows)] // Windows paths
     #[test]
     fn reads_the_registrys_dates_and_java_versions() {
         assert_eq!(iso_date("9-17-2026").as_deref(), Some("2026-09-17"));

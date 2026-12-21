@@ -10,6 +10,7 @@ pub mod diagnostics;
 pub mod dirs;
 pub mod discord;
 pub mod doorbell;
+#[cfg_attr(not(windows), path = "health_other.rs")]
 mod health;
 pub mod friends;
 pub mod help;
@@ -113,6 +114,11 @@ pub fn open_link(target: &'static str) {
 }
 
 /// Show a file selected in Explorer. Only ever called with our own files.
+#[cfg(not(windows))]
+pub fn reveal_file(_path: &std::path::Path) {}
+
+/// Show a file selected in Explorer. Only ever called with our own files.
+#[cfg(windows)]
 pub fn reveal_file(path: &std::path::Path) {
     use std::os::windows::process::CommandExt;
     // Explorer wants `/select,"<path>"` as one argument, quoted its own way.
@@ -149,6 +155,14 @@ pub fn local_date() -> String {
 
 /// Does the player want things to move? Windows' "Animation effects" switch
 /// (Settings, Accessibility, Visual effects).
+#[cfg(not(windows))]
+pub fn animations_on() -> bool {
+    true
+}
+
+/// Does the player want things to move? Windows' "Animation effects" switch
+/// (Settings, Accessibility, Visual effects).
+#[cfg(windows)]
 pub fn animations_on() -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION};
     let mut on: windows_sys::core::BOOL = 1;
@@ -166,6 +180,48 @@ pub fn local_timestamp() -> String {
     )
 }
 
+/// Only Windows is asked for the local time zone; elsewhere (development and
+/// tests) the clock is read as UTC.
+#[cfg(not(windows))]
+#[allow(non_snake_case)] // the field names of Windows' SYSTEMTIME
+struct Utc {
+    wYear: u16,
+    wMonth: u16,
+    wDay: u16,
+    wHour: u16,
+    wMinute: u16,
+    wSecond: u16,
+}
+
+#[cfg(not(windows))]
+fn local_time() -> Utc {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let (mut days, rest) = (secs / 86_400, secs % 86_400);
+    let leap = |y: u64| y.is_multiple_of(4) && (!y.is_multiple_of(100) || y.is_multiple_of(400));
+    let mut year = 1970;
+    while days >= if leap(year) { 366 } else { 365 } {
+        days -= if leap(year) { 366 } else { 365 };
+        year += 1;
+    }
+    let mut month = 1;
+    for length in [31, if leap(year) { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] {
+        if days < length {
+            break;
+        }
+        days -= length;
+        month += 1;
+    }
+    Utc {
+        wYear: year as u16,
+        wMonth: month,
+        wDay: days as u16 + 1,
+        wHour: (rest / 3600) as u16,
+        wMinute: (rest / 60 % 60) as u16,
+        wSecond: (rest % 60) as u16,
+    }
+}
+
+#[cfg(windows)]
 fn local_time() -> windows_sys::Win32::Foundation::SYSTEMTIME {
     use windows_sys::Win32::System::SystemInformation::GetLocalTime;
     // SAFETY: GetLocalTime only writes into the struct we hand it.

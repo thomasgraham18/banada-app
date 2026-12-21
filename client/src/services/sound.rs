@@ -3,11 +3,14 @@
 //! sounds on top. One channel, `synth::RATE` samples a second. A PC without
 //! a sound card just stays silent.
 
+use std::sync::Arc;
+#[cfg(windows)]
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Mutex, OnceLock},
 };
 
+#[cfg(windows)]
 use windows_sys::Win32::Media::{
     Audio::{
         waveOutClose, waveOutGetPosition, waveOutOpen, waveOutPrepareHeader, waveOutReset, waveOutUnprepareHeader, waveOutWrite, PlaySoundW,
@@ -16,8 +19,13 @@ use windows_sys::Win32::Media::{
     MMTIME, TIME_BYTES, TIME_SAMPLES,
 };
 
-use crate::games::pulse::synth::{self, Sound, RATE};
+#[cfg(windows)]
+use crate::games::pulse::synth::{self, RATE};
+#[cfg(not(windows))]
+use crate::games::pulse::synth::RATE;
+use crate::games::pulse::synth::Sound;
 
+#[cfg(windows)]
 fn format() -> WAVEFORMATEX {
     WAVEFORMATEX {
         wFormatTag: WAVE_FORMAT_PCM as u16,
@@ -30,9 +38,34 @@ fn format() -> WAVEFORMATEX {
     }
 }
 
+#[cfg(windows)]
 const HEADER: u32 = size_of::<WAVEHDR>() as u32;
 
+/// No sound outside Windows: there is never a player.
+#[cfg(not(windows))]
+pub struct Player(std::convert::Infallible);
+
+#[cfg(not(windows))]
+impl Player {
+    pub fn open() -> Option<Player> {
+        None
+    }
+
+    pub fn play(&mut self, _pcm: &Arc<Vec<i16>>, _from: usize) -> bool {
+        match self.0 {}
+    }
+
+    pub fn stop(&mut self) {
+        match self.0 {}
+    }
+
+    pub fn position(&self) -> Option<usize> {
+        match self.0 {}
+    }
+}
+
 /// The music: one sound output, kept open while the game is.
+#[cfg(windows)]
 pub struct Player {
     out: HWAVEOUT,
     /// What Windows is playing now: its header and the samples it points
@@ -42,6 +75,7 @@ pub struct Player {
     from: usize,
 }
 
+#[cfg(windows)]
 impl Player {
     pub fn open() -> Option<Player> {
         let mut out: HWAVEOUT = std::ptr::null_mut();
@@ -109,6 +143,7 @@ impl Player {
     }
 }
 
+#[cfg(windows)]
 impl Drop for Player {
     fn drop(&mut self) {
         self.stop();
@@ -118,6 +153,7 @@ impl Drop for Player {
 }
 
 /// The samples as a WAV file.
+#[cfg_attr(not(windows), allow(dead_code))] // only Windows uses it
 pub fn wav(pcm: &[i16]) -> Vec<u8> {
     let bytes = size_of_val(pcm) as u32;
     let mut out = Vec::with_capacity(44 + bytes as usize);
@@ -137,7 +173,11 @@ pub fn wav(pcm: &[i16]) -> Vec<u8> {
     out
 }
 
+#[cfg(not(windows))]
+pub fn play_once(_sound: Sound) {}
+
 /// Play a short sound over the music (a new one ends the last).
+#[cfg(windows)]
 pub fn play_once(sound: Sound) {
     static MADE: OnceLock<Mutex<HashMap<u8, &'static [u8]>>> = OnceLock::new();
     let Ok(mut made) = MADE.get_or_init(Mutex::default).lock() else { return };
@@ -163,6 +203,7 @@ mod tests {
 
     /// On a real sound output, and silent. `cargo test -p client sound_output -- --ignored`
     #[test]
+    #[cfg(windows)]
     #[ignore = "needs a sound output"]
     fn a_sound_output_says_how_far_it_is() {
         let mut player = Player::open().expect("no sound output");

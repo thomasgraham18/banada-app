@@ -196,6 +196,7 @@ pub enum Sound {
     Home,
 }
 
+#[cfg_attr(not(windows), allow(dead_code))] // only Windows uses it
 pub fn sound(which: Sound) -> Vec<i16> {
     let bells = |pitches: &[i32], gap: f32| -> Vec<Note> {
         pitches.iter().enumerate().map(|(i, p)| Note { voice: Voice::Bell, at: i as f32 * gap, len: 1.0, pitch: *p }).collect()

@@ -8,6 +8,7 @@
 //! then watches the session. Stop, the owner finishing, or Banada closing
 //! ends RustDesk, and the password with it.
 
+#[cfg_attr(not(windows), path = "rustdesk_other.rs")]
 mod rustdesk;
 
 use std::{

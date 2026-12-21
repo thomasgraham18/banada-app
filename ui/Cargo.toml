@@ -14,3 +14,8 @@ resvg = { version = "0.51.0", default-features = false }
 [dev-dependencies]
 # Only for writing assets/buddies (see `buddy::tests`).
 png = "0.18"
+
+# Linux is only for development and tests (Banada ships on Windows): without a
+# window system winit doesn't compile there at all.
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.37.0", default-features = false, features = ["x11"] }
