@@ -93,7 +93,7 @@ traits! {
 }
 
 traits! {
-    /// Something a buddy and its player did together. Four of them come with a hat.
+    /// Something a buddy and its player did together. Six of them come with a hat.
     Feat {
         Unpacked = "unpacked", "Unpacked";
         FullIgloo = "full_igloo", "Full igloo";
@@ -107,6 +107,8 @@ traits! {
         Regular = "regular", "Regular";
         Furniture = "furniture", "Part of the furniture";
         Wardrobe = "wardrobe", "Full wardrobe";
+        OpenDoor = "open_door", "Open door";
+        OutVisiting = "out_visiting", "Out visiting";
     }
 }
 
@@ -125,7 +127,9 @@ impl Feat {
             Feat::Avalanche => "5 000 m in Snow Run",
             Feat::Regular => "Opened Banada on 7 days",
             Feat::Furniture => "Opened Banada on 100 days",
-            Feat::Wardrobe => "Earned all four hats",
+            Feat::Wardrobe => "Earned four hats",
+            Feat::OpenDoor => "Had 5 different friends' buddies over",
+            Feat::OutVisiting => "Sent your buddy to 5 different friends",
         }
     }
 
@@ -332,8 +336,8 @@ pub struct CardPost {
     /// Admin. Only sent with a card, and never passed on to friends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub purse: Option<Purse>,
-    /// The owner's gifts (`Gift::id`) this app has put in its igloo, so the
-    /// site stops sending them. At most `MAX_GOT`.
+    /// The owner's gifts (`Gift::id`) and the visits (`Visit::id`) this app
+    /// has put in its igloo, so the site stops sending them. At most `MAX_GOT`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub got: Vec<String>,
     /// "Appear Offline": stay in the lineup, but never as someone who is here.
@@ -342,6 +346,10 @@ pub struct CardPost {
     /// Never sent together with `appear_offline`.
     #[serde(default, deserialize_with = "known_doing", skip_serializing_if = "Option::is_none")]
     pub status: Option<Doing>,
+    /// "Let buddies visit" in Settings. `None`: an app from before visits
+    /// (or no card), so no buddy wanders over or out on its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visitors: Option<bool>,
 }
 
 /// What a friend's igloo holds: shells, treats and the Snow Market things

@@ -1267,3 +1267,61 @@ fn signing_in_with_discord() {
     let head = format!("POST /auth/discord HTTP/1.1\r\nHost: x\r\nX-Banada-Id: {jos}\r\nContent-Length: 3000\r\n\r\n{big}");
     assert_eq!(raw(addr, head.as_bytes()).status, 413);
 }
+
+#[test]
+fn a_visit_is_for_friends_and_rings_the_doorbell() {
+    use banada_admin::{access::Access, usage};
+    use banada_core::{
+        buddy::{Buddy, Card, CardPost},
+        doorbell::{Answer, Ring},
+        identity::ClientId,
+        visit::{parse_reply, parse_visits, Word},
+    };
+    let dir = Dir::new("visit");
+    publish_site(&dir, "http://localhost");
+    let folder = usage::dir_for_site(&dir.site());
+    let (sam, jo, stranger) = ("a".repeat(32), "c".repeat(32), "b".repeat(32));
+    let mut access = Access { on: false, ..Access::default() };
+    access.set_approved(&sam, true).unwrap();
+    access.set_approved(&jo, true).unwrap();
+    access.save(&folder).unwrap();
+    let mut opts = ServerOptions::with_inbox(dir.site());
+    opts.addr = "127.0.0.1:0".parse().unwrap();
+    let server = start_server(opts, quiet()).unwrap();
+    let addr = server.local_addr();
+    let site = |id: &str| {
+        let id = ClientId { install_id: id.into(), usage: true, version: "0.21.0".into() };
+        Server::new(&format!("http://{addr}")).unwrap().identified(&id).unwrap()
+    };
+    let check_in = |id: &str| {
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of(id), days: 1, hat: None, best: 0, extra: 0, feats: vec![] };
+        let post = serde_json::to_value(CardPost { card: Some(card), visitors: Some(true), ..CardPost::default() }).unwrap();
+        site(id).post_answer("/buddies", &post).unwrap().1
+    };
+    let ring = |had: Option<&str>| {
+        let (_, bytes) = site(&jo).wait_for_ring(had).unwrap();
+        serde_json::from_slice::<Answer>(&bytes).unwrap()
+    };
+    check_in(&sam);
+    let jos_key = banada_core::buddy::pick_key(&jo);
+    check_in(&jo);
+    let had = ring(None).stamp;
+
+    let to_jo = serde_json::json!({ "to": jos_key });
+    // The same door as the lineup.
+    assert_eq!(site(&stranger).post_status("/visit", &to_jo).unwrap(), 403);
+    assert_eq!(request(addr, "GET", "/visit", "").status, 404);
+    assert_eq!(site(&sam).post_status("/visit", &serde_json::json!({ "to": "x".repeat(400) })).unwrap(), 413);
+    assert_eq!(site(&sam).post_status("/visit", &serde_json::json!([1])).unwrap(), 400);
+    let (status, body) = site(&sam).post_answer("/visit", &to_jo).unwrap();
+    assert_eq!((status, parse_reply(&body)), (200, Some(Word::Ok)));
+    assert_eq!(parse_reply(&site(&sam).post_answer("/visit", &to_jo).unwrap().1), Some(Word::Already));
+
+    let rang = ring(Some(&had));
+    assert_eq!(rang.ring, [Ring::Visits]);
+    assert_eq!(parse_visits(&check_in(&jo)).len(), 1);
+    // A stamp of three numbers, from before visits, is still understood.
+    let three = rang.stamp.rsplit_once('-').unwrap().0;
+    assert_eq!(ring(Some(three)).ring, [Ring::Visits]);
+    server.stop();
+}

@@ -82,6 +82,7 @@ pub mod server;
 pub mod site_settings;
 pub mod uploads;
 pub mod usage;
+pub mod visits;
 pub mod workspace;
 
 // The Minecraft server tools, shared with the standalone app (see `mccp-core`).

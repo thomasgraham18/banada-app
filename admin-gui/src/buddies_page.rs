@@ -313,6 +313,9 @@ fn buddy_card(ui: &mut egui::Ui, row: &Row, name: &str, form: &mut Option<(Strin
                                 ui.label(RichText::new("Igloo not known yet: their Banada is older than this page.").color(MUTED));
                             }
                         }
+                        if row.visits > 0 {
+                            ui.label(RichText::new(format!("Had {} over so far", kit::plural(row.visits as usize, "visiting buddy"))).color(DESC));
+                        }
                         if row.last > 0 {
                             ui.label(RichText::new(format!("Last change {}", usage::format_ago(row.last, now))).color(MUTED));
                         }

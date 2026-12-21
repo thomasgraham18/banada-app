@@ -297,7 +297,7 @@ impl App {
                 Ring::Catalog => self.content.check_soon(),
                 Ring::App if !self.settings.get().skip_update_checks => self.updates.check_soon(repaint),
                 Ring::App => {}
-                Ring::Gifts => self.friends.ask_now(),
+                Ring::Gifts | Ring::Visits => self.friends.ask_now(),
             }
         }
     }

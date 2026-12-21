@@ -30,31 +30,47 @@ pub enum Ring {
     App,
     /// The owner sent this friend's igloo something (`buddy::Gift`).
     Gifts,
+    /// A friend's buddy came over (`visit::Visit`). Older apps skip the word.
+    Visits,
 }
 
 /// Where the site is: one number per thing that can ring. Only ever
-/// compared for being equal.
+/// compared for being equal. Only the site reads the word: an app sends back
+/// what it got (`had`), so a number can be added at the end.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Stamp {
     pub catalog: u64,
     pub app: u64,
     pub gifts: u64,
+    pub visits: u64,
 }
 
 impl Stamp {
     pub fn word(&self) -> String {
-        format!("{:x}-{:x}-{:x}", self.catalog, self.app, self.gifts)
+        format!("{:x}-{:x}-{:x}-{:x}", self.catalog, self.app, self.gifts, self.visits)
     }
 
+    /// Also a word of three numbers, from a site before visits.
     pub fn parse(word: &str) -> Option<Stamp> {
         let mut parts = word.split('-').map(|p| u64::from_str_radix(p, 16).ok());
-        let stamp = Stamp { catalog: parts.next()??, app: parts.next()??, gifts: parts.next()?? };
+        let (catalog, app, gifts) = (parts.next()??, parts.next()??, parts.next()??);
+        let visits = match parts.next() {
+            Some(n) => n?,
+            None => 0,
+        };
+        let stamp = Stamp { catalog, app, gifts, visits };
         parts.next().is_none().then_some(stamp)
     }
 
     /// What is different in `now`.
     pub fn rings(&self, now: &Stamp) -> Vec<Ring> {
-        [(self.catalog != now.catalog, Ring::Catalog), (self.app != now.app, Ring::App), (self.gifts != now.gifts, Ring::Gifts)]
+        let changes = [
+            (self.catalog != now.catalog, Ring::Catalog),
+            (self.app != now.app, Ring::App),
+            (self.gifts != now.gifts, Ring::Gifts),
+            (self.visits != now.visits, Ring::Visits),
+        ];
+        changes
             .into_iter()
             .filter_map(|(changed, ring)| changed.then_some(ring))
             .collect()
@@ -83,14 +99,18 @@ mod tests {
 
     #[test]
     fn a_stamp_goes_there_and_back_and_says_what_changed() {
-        let a = Stamp { catalog: 0x1234, app: 0, gifts: u64::MAX };
+        let a = Stamp { catalog: 0x1234, app: 0, gifts: u64::MAX, visits: 3 };
         assert_eq!(Stamp::parse(&a.word()), Some(a));
-        for bad in ["", "1-2", "1-2-3-4", "x-1-2", "-1-2"] {
+        for bad in ["", "1-2", "1-2-3-4-5", "1-2-3-", "1-2-3-x", "x-1-2", "-1-2"] {
             assert_eq!(Stamp::parse(bad), None, "{bad}");
         }
+        // The three numbers of a site from before visits still read.
+        assert_eq!(Stamp::parse("1-2-3"), Some(Stamp { catalog: 1, app: 2, gifts: 3, visits: 0 }));
+        assert_eq!(Stamp::parse("1-2-3-4"), Some(Stamp { catalog: 1, app: 2, gifts: 3, visits: 4 }));
+        assert_eq!(a.rings(&Stamp { visits: 4, ..a }), [Ring::Visits]);
         let b = Stamp { gifts: 7, ..a };
         assert_eq!(a.rings(&b), [Ring::Gifts]);
-        assert_eq!(a.rings(&Stamp::default()), [Ring::Catalog, Ring::Gifts]);
+        assert_eq!(a.rings(&Stamp::default()), [Ring::Catalog, Ring::Gifts, Ring::Visits]);
         assert!(a.rings(&a).is_empty());
         let answer: Answer = serde_json::from_str(r#"{"stamp":"1-2-3","ring":["gifts","something_new"]}"#).unwrap();
         assert_eq!((answer.ring, answer.later), (vec![Ring::Gifts], false));

@@ -46,6 +46,8 @@ pub enum Post {
     Help,
     /// The friends' lineup: handled by `buddies`.
     Buddies,
+    /// A buddy sent to visit a friend: handled by `buddies`.
+    Visit,
 }
 
 impl Post {
@@ -55,6 +57,7 @@ impl Post {
             Post::Report => MAX_REPORT_BYTES,
             Post::Help => crate::help::MAX_BYTES,
             Post::Buddies => crate::buddies::MAX_BYTES,
+            Post::Visit => banada_core::visit::MAX_ASK_BYTES,
         }
     }
 }
@@ -197,7 +200,7 @@ pub fn accept(dir: &Path, post: Post, client: Option<&ClientInfo>, body: &[u8], 
         }
         Post::Help => crate::help::accept(dir, client, body, now),
         // The server answers these itself, with the lineup.
-        Post::Buddies => Err(Refused::Bad),
+        Post::Buddies | Post::Visit => Err(Refused::Bad),
     }
 }
 
