@@ -7,6 +7,10 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-21
+
+The dark theme is also in Banada Panel 0.3.0.
+
 ### Added
 - **WinUtil.** Chris Titus Tech's Windows Utility has its own page in Banada: install, update or uninstall
   240 apps, apply and undo tweaks, change Windows preferences and DNS, add Windows features, run fixes,
