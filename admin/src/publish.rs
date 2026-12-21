@@ -124,7 +124,7 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     fs::rename(&tmp, path).map_err(|e| AdminError::io(path, e))
 }
 
-fn blob_path(site: &Path, sha: &Sha256) -> PathBuf {
+pub(crate) fn blob_path(site: &Path, sha: &Sha256) -> PathBuf {
     site.join("blobs").join(sha.prefix()).join(sha.to_hex())
 }
 
@@ -270,7 +270,7 @@ fn decide(pack: &ScannedPack, existing: Option<&Manifest>, bump: Bump) -> Result
     Ok((candidate(pack, to), status))
 }
 
-fn load_existing(site: &Path, id: &str) -> Result<Option<Manifest>> {
+pub(crate) fn load_existing(site: &Path, id: &str) -> Result<Option<Manifest>> {
     let path = manifest_path(site, id);
     let bytes = match fs::read(&path) {
         Ok(b) => b,

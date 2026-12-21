@@ -81,7 +81,12 @@ pub(super) fn tick(page: &mut McServerUi, s: &mut Settings) {
         }
     }
 
-    // The daily restart.
+    // The daily restart (not while the app is changing the mods).
+    if page.hold.is_some() {
+        page.live.next_restart = None;
+        return;
+    }
+    let live = &mut page.live;
     let Some(at) = at else {
         live.next_restart = None;
         return;

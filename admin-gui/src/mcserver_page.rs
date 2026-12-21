@@ -41,6 +41,7 @@ pub fn init() {
 
 /// Give the sync tab this frame's packs and choice.
 fn prepare_sync(app: &mut App) {
+    app.mcserver.sync.ws = app.ws.clone();
     app.mcserver.sync.packs = sync::packs(app);
     app.mcserver.sync.chosen = app.config.mc_sync_pack.clone();
 }

@@ -41,6 +41,7 @@
 //!   pack's file tree), with every path validated and links refused.
 //!
 //! * [`minecraft`]: import the owner's Prism instance export as a Minecraft pack.
+//! * [`prism_sync`]: keep a pack and the server's mods in step with the owner's Prism instance.
 //! * [`mcsync`]: compare the server's mods with a Minecraft pack's and copy them across.
 //! * The Minecraft server itself (`mcserver`, `mcprocess`, `modrinth`, `mcbackup`,
 //!   `mcplayers`, `mcstats`, `motd`) lives in the `mccp-core` crate, shared with the
@@ -61,6 +62,7 @@ pub mod health;
 pub mod inbox;
 pub mod mcsync;
 pub mod minecraft;
+pub mod prism_sync;
 pub mod publish;
 pub mod release;
 pub mod scan;

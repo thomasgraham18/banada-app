@@ -565,7 +565,7 @@ impl ScannedPack {
                 )));
             }
             match self.files.iter().find(|f| f.entry.path.as_str().eq_ignore_ascii_case(minecraft::INSTANCE_CFG)) {
-                None => problems.push(Problem::error("the instance has no instance.cfg; import a Prism export")),
+                None => problems.push(Problem::error("the instance has no instance.cfg; sync it from Prism or import an export")),
                 // Packs imported before memory settings were left out still carry this PC's.
                 Some(cfg) => {
                     let text = fs::read(&cfg.source).unwrap_or_default();
@@ -642,6 +642,14 @@ impl HashCache {
         match self.lock().get(path) {
             Some((size, t, sha)) if *size == md.len() && *t == mtime => Some(*sha),
             _ => None,
+        }
+    }
+
+    /// The hash of `path`: the remembered one if the file hasn't changed, else read now.
+    pub(crate) fn hash(&self, path: &Path, md: &fs::Metadata) -> Result<Sha256> {
+        match self.lookup(path, md) {
+            Some(sha) => Ok(sha),
+            None => self.hash_and_store(path, md),
         }
     }
 
@@ -725,7 +733,7 @@ pub(crate) fn read_pack_config(pack_dir: &Path) -> Result<PackConfig> {
 /// What `<pack>/INSTANCE/mmc-pack.json` says, with the pack's server.
 fn read_instance_info(pack_dir: &Path, server: Option<&str>) -> std::result::Result<MinecraftInfo, String> {
     let path = pack_dir.join(minecraft::INSTANCE_LOCATION).join(minecraft::PACK_FILE);
-    let bytes = fs::read(&path).map_err(|_| format!("it has no {}; import a Prism export", minecraft::PACK_FILE))?;
+    let bytes = fs::read(&path).map_err(|_| format!("it has no {}; sync it from Prism or import an export", minecraft::PACK_FILE))?;
     let mut info = minecraft::read_pack_file(&bytes)?;
     // Commands in instance.cfg would run on friends' PCs: never published.
     let cfg = fs::read(pack_dir.join(minecraft::INSTANCE_LOCATION).join(minecraft::INSTANCE_CFG)).unwrap_or_default();

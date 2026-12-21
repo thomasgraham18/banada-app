@@ -235,6 +235,9 @@ pub struct McServerUi {
     egui: egui::Context,
     /// The settings changed: the app should save them.
     settings_changed: bool,
+    /// Set while the app itself is changing the server's mods (the words say
+    /// what it is doing): the panel then starts, restarts and changes nothing.
+    pub hold: Option<String>,
 }
 
 impl McServerUi {
@@ -263,6 +266,71 @@ impl McServerUi {
                 p.shut_down(Duration::from_secs(45));
             }
         }
+    }
+
+    /// Read the server folder and look for Java if that wasn't done yet, so
+    /// the app can use the server before its page was ever opened.
+    pub fn prepare(&mut self, s: &Settings, egui: &egui::Context) {
+        let Some(folder) = &s.server else { return };
+        if self.scan.as_ref().is_none_or(|scan| &scan.folder != folder) && self.loading.is_none() {
+            self.rescan(folder.clone(), egui);
+        }
+        if self.javas.is_none() && self.java_loading.is_none() {
+            self.find_java(egui);
+        }
+    }
+
+    /// Is the folder read and Java looked for ([`McServerUi::prepare`])?
+    pub fn prepared(&self, s: &Settings) -> bool {
+        self.javas.is_some() && self.loading.is_none() && self.scan.as_ref().is_some_and(|scan| Some(&scan.folder) == s.server.as_ref())
+    }
+
+    /// Start the server for the app (also while `hold` is set).
+    pub fn start_server(&mut self, s: &Settings) -> Result<(), String> {
+        self.restart_after_stop = false;
+        start(self, s);
+        if self.alive() {
+            return Ok(());
+        }
+        Err(self.message.as_ref().map(|(text, _)| text.clone()).unwrap_or_else(|| "The server couldn't be started.".into()))
+    }
+
+    /// Ask the server to save and stop, telling players why first.
+    pub fn stop_server(&mut self, why: Option<&str>) -> Result<(), String> {
+        self.restart_after_stop = false;
+        let Some(p) = &self.process else { return Ok(()) };
+        if !p.state().is_alive() {
+            return Ok(());
+        }
+        if let Some(why) = why {
+            let _ = p.send(&mccp_core::mcplayers::say(why));
+        }
+        p.stop().map_err(|e| e.to_string())
+    }
+
+    /// End the server at once (it didn't stop when asked).
+    pub fn kill_server(&self) {
+        if let Some(p) = &self.process {
+            p.kill();
+        }
+    }
+
+    /// The players on the server now.
+    pub fn online(&self) -> Vec<String> {
+        if self.alive() { self.players.online.names.iter().cloned().collect() } else { Vec::new() }
+    }
+
+    /// A world backup is being made or restored.
+    pub fn backing_up(&self) -> bool {
+        self.backups.busy()
+    }
+
+    /// Why the server crashed, from its crash report, if it wrote one.
+    pub fn crash_words(&self) -> Option<String> {
+        let (_, lines) = self.crash.as_ref()?;
+        let lines = mcbackup::crash_summary(lines);
+        // The error itself says more than the "Description:" above it.
+        lines.iter().find(|l| !l.starts_with("Description:")).or(lines.first()).cloned()
     }
 
     /// Read `folder` again, on a thread of its own.
@@ -361,7 +429,7 @@ fn tick(page: &mut McServerUi, s: &mut Settings, extra: Option<&mut dyn ExtraTab
     let mut extra_changed = false;
     if let (Some(extra), Some(folder)) = (extra, s.server.clone()) {
         let info = page.scan.as_ref().and_then(|scan| scan.info.as_ref().ok()).cloned();
-        let alive = page.alive();
+        let alive = page.alive() || page.hold.is_some();
         let egui = page.egui.clone();
         let mut cx = TabCx { folder: &folder, info: info.as_ref(), alive, message: &mut page.message, egui: &egui };
         extra_changed = extra.tick(&mut cx);
@@ -396,7 +464,10 @@ fn tick(page: &mut McServerUi, s: &mut Settings, extra: Option<&mut dyn ExtraTab
         // Auto-restart: at most 3 crashes in 10 minutes, then it waits for the owner.
         page.crash_times.retain(|t| t.elapsed() < Duration::from_secs(600));
         page.crash_times.push(Instant::now());
-        if s.auto_restart && page.crash_times.len() <= 3 {
+        if page.hold.is_some() {
+            // The app is trying new mods and deals with this itself.
+            page.crash_times.pop();
+        } else if s.auto_restart && page.crash_times.len() <= 3 {
             page.message = Some(("The server crashed, so it was started again.".into(), true));
             start(page, s);
             if let Some(p) = &page.process {
@@ -507,6 +578,7 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
                 Tab::Extra => {
                     if let Some(extra) = extra {
                         let info = page.scan.as_ref().and_then(|scan| scan.info.as_ref().ok()).cloned();
+                        let alive = alive || page.hold.is_some();
                         let mut cx = TabCx { folder, info: info.as_ref(), alive, message: &mut page.message, egui: &egui };
                         extra.draw(ui, &mut cx);
                     }
@@ -907,6 +979,17 @@ fn start(page: &mut McServerUi, s: &Settings) {
 
 fn perform(page: &mut McServerUi, s: &mut Settings, d: Do) {
     let egui = page.egui.clone();
+    if let Some(what) = &page.hold {
+        // Stop and Kill still work; what the app is doing then notices.
+        let clashes = matches!(
+            d,
+            Do::Choose | Do::Toggle { .. } | Do::Start | Do::Restart | Do::Modrinth(_) | Do::Backup(_) | Do::SaveSettings(_)
+        );
+        if clashes {
+            page.message = Some((format!("{what} Wait until that's done."), true));
+            return;
+        }
+    }
     match d {
         Do::Choose => {
             let mut dialog = rfd::FileDialog::new().set_title("Choose your Minecraft server's folder");

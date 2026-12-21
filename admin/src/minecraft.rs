@@ -257,7 +257,7 @@ pub fn import_export(ws: &Workspace, zip_path: &Path, pack_id: &str, name: &str)
     let game_dir = mock.join(MINECRAFT_FOLDER);
     let pack_dir = game_dir.join(pack_id);
     let existing = real_dir(&pack_dir)?;
-    let mut config = if existing {
+    let config = if existing {
         let config = read_pack_config(&pack_dir)?;
         if config.experience != Experience::Minecraft {
             return Err(AdminError::Invalid(format!("`{pack_id}` is already a pack that isn't a Minecraft pack")));
@@ -320,34 +320,7 @@ pub fn import_export(ws: &Workspace, zip_path: &Path, pack_id: &str, name: &str)
         }
     };
 
-    // 2. Swap it in: the old instance aside, the new one in, the old one away.
-    if !real_dir(&game_dir)? {
-        fs::create_dir_all(&game_dir).map_err(|e| AdminError::io(&game_dir, e))?;
-    }
-    let game_json = game_dir.join("game.json");
-    if fs::symlink_metadata(&game_json).is_err() {
-        write_atomic(&game_json, &to_json(&GameConfig { name: "Minecraft".into(), ..Default::default() }))?;
-    }
-    fs::create_dir_all(&pack_dir).map_err(|e| AdminError::io(&pack_dir, e))?;
-    let instance = pack_dir.join(INSTANCE_LOCATION);
-    let old = staging.join("previous");
-    let had_old = real_dir(&instance)?;
-    if had_old {
-        fs::rename(&instance, &old).map_err(|e| AdminError::io(&instance, e))?;
-    }
-    if let Err(e) = fs::rename(&instance_new, &instance) {
-        if had_old {
-            let _ = fs::rename(&old, &instance);
-        }
-        let _ = fs::remove_dir_all(&staging);
-        return Err(AdminError::io(&instance, e));
-    }
-    let _ = fs::remove_dir_all(&staging);
-    let _ = fs::remove_dir(&staging_root); // only if empty
-
-    // 3. pack.json: a Minecraft pack, everything kept.
-    config.experience = Experience::Minecraft;
-    write_atomic(&pack_dir.join("pack.json"), &to_json(&config))?;
+    put_in_place(ws, &pack_dir, &staging, &instance_new, config)?;
 
     Ok(ImportReport {
         pack_id: pack_id.to_owned(),
@@ -357,6 +330,42 @@ pub fn import_export(ws: &Workspace, zip_path: &Path, pack_id: &str, name: &str)
         info,
         replaced: existing,
     })
+}
+
+/// Swap a staged instance into a pack: the old instance aside, the new one
+/// in, the old one away; then `pack.json`. `staging` (which holds
+/// `instance_new`) is removed. If the swap fails the pack is as it was.
+pub(crate) fn put_in_place(ws: &Workspace, pack_dir: &Path, staging: &Path, instance_new: &Path, mut config: PackConfig) -> Result<()> {
+    let game_dir = ws.mock().join(MINECRAFT_FOLDER);
+    if !real_dir(&game_dir)? {
+        fs::create_dir_all(&game_dir).map_err(|e| AdminError::io(&game_dir, e))?;
+    }
+    let game_json = game_dir.join("game.json");
+    if fs::symlink_metadata(&game_json).is_err() {
+        write_atomic(&game_json, &to_json(&GameConfig { name: "Minecraft".into(), ..Default::default() }))?;
+    }
+    fs::create_dir_all(pack_dir).map_err(|e| AdminError::io(pack_dir, e))?;
+    let instance = pack_dir.join(INSTANCE_LOCATION);
+    let old = staging.join("previous");
+    let had_old = real_dir(&instance)?;
+    if had_old {
+        fs::rename(&instance, &old).map_err(|e| AdminError::io(&instance, e))?;
+    }
+    if let Err(e) = fs::rename(instance_new, &instance) {
+        if had_old {
+            let _ = fs::rename(&old, &instance);
+        }
+        let _ = fs::remove_dir_all(staging);
+        return Err(AdminError::io(&instance, e));
+    }
+    let _ = fs::remove_dir_all(staging);
+    if let Some(root) = staging.parent() {
+        let _ = fs::remove_dir(root); // only if empty
+    }
+
+    // pack.json: a Minecraft pack, everything kept.
+    config.experience = Experience::Minecraft;
+    write_atomic(&pack_dir.join("pack.json"), &to_json(&config))
 }
 
 /// Rename the instance in Prism to the pack's display name (after the
@@ -419,7 +428,7 @@ fn cfg_quote(value: &str) -> String {
 
 /// Is `path` a real folder? (`false` when nothing is there; a link or a
 /// file is an error.)
-fn real_dir(path: &Path) -> Result<bool> {
+pub(crate) fn real_dir(path: &Path) -> Result<bool> {
     match fs::symlink_metadata(path) {
         Ok(md) if is_link(&md) => Err(crate::scan::link_error(path)),
         Ok(md) if md.is_dir() => Ok(true),
