@@ -20,4 +20,7 @@ so most people are on the latest version.
   in a signed list before anything is installed.
 - The site sends data only, never instructions to run. Paths from a pack are checked so nothing
   is written outside the folders the pack names, and links are not followed.
+- Signing in with Discord happens in your own browser, with a one-time code that only the Banada that
+  asked can use (PKCE). The session it gives is encrypted on your PC, works on that PC only, and the
+  site keeps nothing but its hash.
 - The signing keys never leave the owner's PC and are not in this repository.

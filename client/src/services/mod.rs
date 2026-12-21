@@ -2,6 +2,7 @@
 //! settings, the app's folders and its log file. Features reach the first
 //! three through `features::Cx`.
 
+pub mod account;
 pub mod background;
 pub mod content;
 pub mod deeds;

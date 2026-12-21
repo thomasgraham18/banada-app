@@ -172,11 +172,12 @@ impl Games {
 /// comes off.
 pub fn swap_hat(settings: &mut SettingsStore, hat: Hat) {
     settings.update(|s| {
-        let b = &mut s.buddy;
-        b.wearing = (b.wearing != Some(hat)).then_some(hat);
-        if b.wearing.zip(b.wear).is_some_and(|(hat, item)| same_spot(hat, item)) {
-            b.wear = None;
-        }
+        s.buddy.style(|b| {
+            b.wearing = (b.wearing != Some(hat)).then_some(hat);
+            if b.wearing.zip(b.wear).is_some_and(|(hat, item)| same_spot(hat, item)) {
+                b.wear = None;
+            }
+        });
     });
 }
 
@@ -186,12 +187,18 @@ fn put_on(settings: &mut SettingsStore, item: Item) {
         let b = &mut s.buddy;
         b.wear = Some(item);
         if b.wearing.is_some_and(|hat| same_spot(hat, item)) {
-            b.wearing = None;
+            b.style(|b| b.wearing = None);
         }
     });
 }
 
 // ------------------------------------------------------ What the pages share ---
+
+/// What this buddy likes best: the same on every PC it is on.
+fn favourite(settings: &Settings) -> Treat {
+    let b = buddy::of(settings).buddy;
+    economy::favourite(&[b.species.label(), b.glow.label(), b.accent.label(), b.temper.label()].join(" "))
+}
 
 fn food(treat: Treat) -> Food {
     match treat {

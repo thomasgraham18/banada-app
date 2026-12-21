@@ -5,11 +5,11 @@ use banada_core::buddy::Friend;
 use banada_ui::{self as kit, human_size, paint, space, text, text_strong, Icon, Tone};
 use eframe::egui::{self, RichText, Vec2};
 
-use super::{activity::notification_row, buddy::{card, lineup, BuddyUi}, page_frame, Nav, Page};
+use super::{activity::notification_row, buddy::{self, card, lineup, BuddyUi}, page_frame, sign_in, Nav, Page};
 use crate::{
     features::{ContentUpdate, Cx, Feature, GuideStep, Playable},
     games::save::IglooSave,
-    services::content::ContentChecks,
+    services::{account::Account, content::ContentChecks},
 };
 
 /// Feature cards are at least this wide; as many fit in a row as can.
@@ -18,11 +18,26 @@ const CARD_HEIGHT: f32 = 168.0;
 /// How many notifications Home shows.
 const RECENT: usize = 5;
 
-pub fn show(ui: &mut egui::Ui, features: &[Box<dyn Feature>], cx: &mut Cx, content: &ContentChecks, buddy: &mut BuddyUi, igloo: &IglooSave, friends: &[Friend]) -> Option<Nav> {
+#[allow(clippy::too_many_arguments)]
+pub fn show(
+    ui: &mut egui::Ui,
+    features: &[Box<dyn Feature>],
+    cx: &mut Cx,
+    content: &ContentChecks,
+    buddy: &mut BuddyUi,
+    igloo: &IglooSave,
+    friends: &[Friend],
+    account: &mut Account,
+) -> Option<Nav> {
     let mut nav = None;
+    let has_buddy = buddy::has_buddy(cx.settings.get());
     egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
         kit::page_scroll(ui, |ui| {
-            nav = buddy.home_scene(ui, cx.settings, igloo, content.owner().unwrap_or("the owner"));
+            if has_buddy {
+                nav = buddy.home_scene(ui, cx.settings, igloo, content.owner().unwrap_or("the owner"));
+            } else {
+                buddy::empty_scene(ui);
+            }
             hero(ui);
             ui.add_space(space::XL);
             if let Some(message) = content.message() {
@@ -48,7 +63,14 @@ pub fn show(ui: &mut egui::Ui, features: &[Box<dyn Feature>], cx: &mut Cx, conte
                 ui.add_space(space::XXL);
             }
 
-            if !friends.is_empty() {
+            if !has_buddy {
+                sign_in::home_card(ui, account);
+                ui.add_space(space::XXL);
+            } else if cx.settings.get().account.is_none() {
+                sign_in::nudge(ui, account, &cx.settings.get().buddy.name);
+                ui.add_space(space::XXL);
+            }
+            if has_buddy && !friends.is_empty() {
                 lineup::show(ui, card(cx.settings.get()).as_ref(), friends);
                 ui.add_space(space::XXL);
             }

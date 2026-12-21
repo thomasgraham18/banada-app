@@ -1,0 +1,613 @@
+//! "Sign in with Discord" on this PC (`banada_core::account` has the shared
+//! part).
+//!
+//! The browser shows Discord's own page and brings a one-time code back to a
+//! tiny web server here, which listens only on this PC (127.0.0.1) and only
+//! while a sign-in is going on. The code goes to Banada's site, which answers
+//! with a session token.
+//!
+//! The token works like a password. It is kept in `signin.dat`, locked with
+//! Windows' own encryption (DPAPI) so only this Windows user can read it, is
+//! never logged and never in `settings.json`, and only goes to Banada's own
+//! site, with what friends share (`social_server`).
+//!
+//! The site is often off: that never signs anyone out. Only its 401 does.
+
+use std::{
+    io::{self, Read, Write},
+    net::{Ipv4Addr, TcpListener, TcpStream},
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver},
+        Arc, Mutex, MutexGuard,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+use banada_core::{
+    account::{self, authorize_url, random_secret, read_callback, Callback, Me, SignIn, SignedIn},
+    net::Server,
+};
+use eframe::egui;
+
+use super::{
+    dirs, log,
+    settings::{BuddySave, Settings, SettingsStore},
+};
+
+const FILE: &str = "signin.dat";
+/// How long the browser gets to come back.
+const PATIENCE: Duration = Duration::from_secs(5 * 60);
+/// How long one connection may take to say what it wants. A browser also
+/// opens some it never uses.
+const ASKING: Duration = Duration::from_secs(1);
+
+// ------------------------------------------------------------ the session ---
+
+#[derive(Default)]
+struct Session {
+    token: Option<String>,
+    /// Goes up with every sign-in and sign-out, so a late answer to an older
+    /// session changes nothing.
+    turn: u64,
+}
+
+static SESSION: Mutex<Session> = Mutex::new(Session { token: None, turn: 0 });
+/// The site said 401 since the last look (`Account::poll`).
+static REFUSED: AtomicBool = AtomicBool::new(false);
+
+fn session() -> MutexGuard<'static, Session> {
+    SESSION.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn set_token(token: Option<String>) {
+    let mut s = session();
+    s.token = token;
+    s.turn += 1;
+}
+
+fn file() -> Option<PathBuf> {
+    dirs::data_dir().ok().map(|d| d.join(FILE))
+}
+
+/// The site, for what friends share: with the session, if there is one. Give
+/// `turn` to `heard` with the answer's status.
+pub fn social_server() -> banada_core::error::Result<(Server, u64)> {
+    let server = super::server()?;
+    let (token, turn) = {
+        let s = session();
+        (s.token.clone(), s.turn)
+    };
+    Ok(match (token, super::client_id()) {
+        (Some(token), Some(id)) => (server.signed_in(&id, &token)?, turn),
+        _ => (server, turn),
+    })
+}
+
+/// What the site answered. 401: the session is over (or signing in is needed
+/// now), so sign out quietly.
+pub fn heard(status: u16, turn: u64) {
+    let mut s = session();
+    if status != 401 || s.turn != turn {
+        return;
+    }
+    if s.token.take().is_some() {
+        log::info("sign-in: the site ended this session");
+    }
+    s.turn += 1;
+    drop(s);
+    if let Some(file) = file() {
+        let _ = std::fs::remove_file(file);
+    }
+    REFUSED.store(true, Ordering::Relaxed);
+}
+
+/// Is this still the session that `turn` was about?
+pub fn is_current(turn: u64) -> bool {
+    session().turn == turn
+}
+
+// ------------------------------------------------------------- the player ---
+
+/// The sign-in going on, if any, and the player's picture.
+#[derive(Default)]
+pub struct Account {
+    flow: Option<Flow>,
+    problem: Option<String>,
+    /// The player's Discord picture.
+    pub portraits: banada_ui::portrait::Portraits,
+}
+
+struct Flow {
+    cancel: Arc<AtomicBool>,
+    /// Discord answered; the site is asked now.
+    finishing: Arc<AtomicBool>,
+    done: Receiver<Result<SignedIn, String>>,
+}
+
+/// What a sign-in button shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Step {
+    Idle,
+    /// The browser has Discord's page open.
+    InBrowser,
+    Finishing,
+}
+
+impl Account {
+    /// Read the saved session. The token and who it is for belong together:
+    /// one without the other is no sign-in.
+    pub fn open(settings: &mut SettingsStore) -> Account {
+        if let Some(path) = file() {
+            let token = patiently(|| std::fs::read(&path)).ok().and_then(|b| unlock(&b)).and_then(|b| String::from_utf8(b).ok());
+            match (token.filter(|t| account::is_code(t)), settings.get().account.is_some()) {
+                (Some(token), true) => set_token(Some(token)),
+                (None, true) => {
+                    log::info("sign-in: the saved session can't be read; sign in again");
+                    settings.update(signed_out);
+                }
+                (_, false) => {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+        }
+        Account::default()
+    }
+
+    pub fn step(&self) -> Step {
+        match &self.flow {
+            None => Step::Idle,
+            Some(f) if f.finishing.load(Ordering::Relaxed) => Step::Finishing,
+            Some(_) => Step::InBrowser,
+        }
+    }
+
+    /// Why the last try didn't work.
+    pub fn problem(&self) -> Option<&str> {
+        self.problem.as_deref()
+    }
+
+    /// Open Discord's page in the browser and wait for it.
+    pub fn sign_in(&mut self, ctx: &egui::Context) {
+        if self.flow.is_some() {
+            return;
+        }
+        self.problem = None;
+        let (tx, done) = mpsc::channel();
+        let flow = Flow { cancel: Arc::default(), finishing: Arc::default(), done };
+        let (cancel, finishing, ctx) = (flow.cancel.clone(), flow.finishing.clone(), ctx.clone());
+        thread::spawn(move || {
+            let result = run(&cancel, &finishing, &ctx);
+            let _ = tx.send(result);
+            ctx.request_repaint();
+        });
+        self.flow = Some(flow);
+    }
+
+    /// Stop waiting for the browser.
+    pub fn cancel(&mut self) {
+        if let Some(flow) = self.flow.take() {
+            flow.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    pub fn sign_out(&mut self, settings: &mut SettingsStore) {
+        self.cancel();
+        self.problem = None;
+        // Tell the site, if it is there; here it ends anyway.
+        let server = session().token.is_some().then(social_server);
+        if let Some(Ok((server, _))) = server {
+            thread::spawn(move || {
+                if let Err(e) = server.post_status("/auth/signout", &serde_json::json!({})) {
+                    log::info(format!("sign-in: the site wasn't told about signing out: {e}"));
+                }
+            });
+        }
+        set_token(None);
+        if let Some(file) = file() {
+            let _ = std::fs::remove_file(file);
+        }
+        settings.update(signed_out);
+    }
+
+    /// Every frame: take what the threads brought. True when who is signed in
+    /// changed.
+    pub fn poll(&mut self, settings: &mut SettingsStore) -> bool {
+        let mut changed = false;
+        if REFUSED.swap(false, Ordering::Relaxed) && session().token.is_none() {
+            settings.update(signed_out);
+            changed = true;
+        }
+        let done = self.flow.as_ref().and_then(|f| match f.done.try_recv() {
+            Ok(done) => Some(done),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => Some(Err("Signing in stopped unexpectedly. Try once more.".into())),
+        });
+        if let Some(done) = done {
+            self.flow = None;
+            match done {
+                Ok(SignedIn { token, me }) => {
+                    match file().map(|f| save(&f, &token)) {
+                        Some(Ok(())) => {}
+                        // It works until Banada closes.
+                        Some(Err(e)) => log::error(format!("sign-in: couldn't be saved: {e}")),
+                        None => {}
+                    }
+                    set_token(Some(token));
+                    REFUSED.store(false, Ordering::Relaxed);
+                    settings.update(|s| signed_in(s, me));
+                    changed = true;
+                }
+                Err(why) => self.problem = (!why.is_empty()).then_some(why),
+            }
+        }
+        changed
+    }
+}
+
+/// This PC is somebody's now.
+fn signed_in(s: &mut Settings, me: Me) {
+    if !s.buddy_of.is_empty() && s.buddy_of != me.key {
+        // Another player's buddy stays with their account.
+        s.buddy = BuddySave::default();
+    }
+    s.sign_in_needed = false;
+    s.door_later = false;
+    know(s, me);
+}
+
+/// What the site says about the player: from signing in, and with every
+/// lineup. Their buddy here and there becomes one.
+pub fn know(s: &mut Settings, mut me: Me) {
+    if let Some(mut keep) = me.keep.take() {
+        // The site's copy first: where nobody knows better, it is right.
+        keep.merge(&s.buddy.keep());
+        s.buddy.take(&keep);
+    }
+    s.buddy_of = me.key.clone();
+    s.account = Some(me);
+}
+
+/// The buddy stays on this PC, for when they come back.
+fn signed_out(s: &mut Settings) {
+    s.account = None;
+    s.sign_in_needed = true;
+}
+
+// ------------------------------------------------------------ signing in ---
+
+/// The whole sign-in. An empty error: the player stopped it, nothing to say.
+fn run(cancel: &AtomicBool, finishing: &AtomicBool, ctx: &egui::Context) -> Result<SignedIn, String> {
+    let odd = |e: io::Error| {
+        log::error(format!("sign-in: {e}"));
+        "Couldn't start signing in. Restart Banada and try again.".to_owned()
+    };
+    let (state, verifier) = (random_secret().map_err(odd)?, random_secret().map_err(odd)?);
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, account::PORT)).map_err(|e| {
+        log::error(format!("sign-in: port {}: {e}", account::PORT));
+        "Another program is in the way of signing in. Close a second Banada if there is one, or restart this PC.".to_owned()
+    })?;
+    if !open_browser(&authorize_url(&state, &verifier)) {
+        return Err("Couldn't open your web browser.".into());
+    }
+    let code = match wait(&listener, &state, cancel, PATIENCE).map_err(odd)? {
+        Some(Callback::Code(code)) => code,
+        Some(Callback::Declined) => return Err("You pressed Cancel on Discord's page. Nothing was changed.".into()),
+        None if cancel.load(Ordering::Relaxed) => return Err(String::new()),
+        None => return Err("Nothing came back from Discord's page. Try once more.".into()),
+    };
+    drop(listener);
+    finishing.store(true, Ordering::Relaxed);
+    ctx.request_repaint();
+    let ask = SignIn { code, code_verifier: verifier, redirect_uri: account::REDIRECT.into() };
+    let body = serde_json::to_value(&ask).map_err(|e| odd(e.into()))?;
+    let answer = super::server().and_then(|s| s.post_answer("/auth/discord", &body));
+    match answer {
+        Ok((200, body)) => serde_json::from_slice(&body).map_err(|_| "The server's answer makes no sense. Is Banada up to date?".into()),
+        Ok((status, _)) => {
+            log::error(format!("sign-in: the site answered {status}"));
+            Err(refused(status).into())
+        }
+        Err(e) => {
+            log::error(format!("sign-in: the site can't be reached: {e}"));
+            Err("Discord said yes, but Banada's server doesn't answer. It may be off: try again later.".into())
+        }
+    }
+}
+
+fn refused(status: u16) -> &'static str {
+    match status {
+        400 => "Discord didn't accept that. Try once more.",
+        403 => "This account or PC can't sign in. Ask the person who runs the server.",
+        404 | 405 => "The server doesn't know about signing in yet. Tell the person who runs it.",
+        429 => "That's a lot of tries. Wait a little and try again.",
+        501 => "Signing in isn't set up on the server yet. Tell the person who runs it.",
+        502 => "The server couldn't reach Discord. Try again in a few minutes.",
+        _ => "The server had a problem. Try again later.",
+    }
+}
+
+/// Wait for the browser to come back with the answer to `state`. Anything
+/// else that knocks gets a 404. `None`: cancelled, or nobody came.
+fn wait(listener: &TcpListener, state: &str, cancel: &AtomicBool, patience: Duration) -> io::Result<Option<Callback>> {
+    listener.set_nonblocking(true)?;
+    let until = Instant::now() + patience;
+    while Instant::now() < until && !cancel.load(Ordering::Relaxed) {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                if let Some(callback) = answer(stream, state) {
+                    return Ok(Some(callback));
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(50)),
+            // One that hung up again before it was looked at.
+            Err(e) if e.kind() == io::ErrorKind::ConnectionReset || e.kind() == io::ErrorKind::ConnectionAborted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(None)
+}
+
+/// One connection: read what it asks, and answer.
+fn answer(mut stream: TcpStream, state: &str) -> Option<Callback> {
+    let head = read_head(&mut stream)?;
+    let callback = read_callback(head.lines().next().unwrap_or(""), state);
+    let (status, words) = match &callback {
+        Some(Callback::Code(_)) => ("200 OK", "Discord said yes. Go back to Banada. You can close this tab."),
+        Some(Callback::Declined) => ("200 OK", "You weren't signed in. You can close this tab."),
+        None => ("404 Not Found", "Nothing here."),
+    };
+    let page = format!(
+        "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Banada</title>\
+         <body style=\"background:#0a0c1c;color:#e8ecf8;font:18px system-ui;display:grid;place-items:center;height:90vh\"><p>{words}</p>"
+    );
+    let _ = write!(
+        stream,
+        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\
+         Referrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{page}",
+        page.len()
+    );
+    let _ = stream.shutdown(std::net::Shutdown::Write);
+    callback
+}
+
+/// The head of a request. `None`: too long, too slow, or nothing.
+fn read_head(stream: &mut TcpStream) -> Option<String> {
+    stream.set_nonblocking(false).ok()?;
+    stream.set_write_timeout(Some(ASKING)).ok()?;
+    let until = Instant::now() + ASKING;
+    let mut head = Vec::new();
+    let mut piece = [0; 2048];
+    while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() || head.len() > 32 * 1024 {
+            return None;
+        }
+        stream.set_read_timeout(Some(left)).ok()?;
+        match stream.read(&mut piece) {
+            Ok(n) if n > 0 => head.extend_from_slice(&piece[..n]),
+            _ => return None,
+        }
+    }
+    String::from_utf8(head).ok()
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}
+
+/// Open `url`, which is always `authorize_url`'s, in the player's browser.
+fn open_browser(url: &str) -> bool {
+    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+    let (verb, url) = (wide("open"), wide(url));
+    // SAFETY: both strings end in a zero and live until the call returns.
+    let done = unsafe {
+        ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), url.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL)
+    };
+    done as usize > 32
+}
+
+// -------------------------------------------------------------- the file ---
+
+fn save(path: &Path, token: &str) -> io::Result<()> {
+    let locked = lock(token.as_bytes()).ok_or_else(io::Error::last_os_error)?;
+    let tmp = path.with_extension("tmp");
+    patiently(|| std::fs::write(&tmp, &locked))?;
+    patiently(|| std::fs::rename(&tmp, path))
+}
+
+/// A virus scanner may hold a file for a moment, above all a new one. That
+/// must not cost anybody their sign-in, so try for up to a second.
+fn patiently<T>(mut f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    for _ in 0..20 {
+        match f() {
+            // Access denied, or in use by another program.
+            Err(e) if matches!(e.raw_os_error(), Some(5 | 32 | 33)) => thread::sleep(Duration::from_millis(50)),
+            other => return other,
+        }
+    }
+    f()
+}
+
+/// Encrypt for this Windows user (DPAPI).
+fn lock(plain: &[u8]) -> Option<Vec<u8>> {
+    dpapi(plain, true)
+}
+
+fn unlock(locked: &[u8]) -> Option<Vec<u8>> {
+    dpapi(locked, false)
+}
+
+fn dpapi(bytes: &[u8], protect: bool) -> Option<Vec<u8>> {
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::{
+        Foundation::LocalFree,
+        Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB},
+    };
+    let input = CRYPT_INTEGER_BLOB { cbData: u32::try_from(bytes.len()).ok()?, pbData: bytes.as_ptr().cast_mut() };
+    let mut out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: null_mut() };
+    // SAFETY: `input` points at `bytes`, which is only read; Windows fills
+    // `out` with memory of its own, copied and freed below.
+    unsafe {
+        let ok = if protect {
+            CryptProtectData(&input, null(), null(), null(), null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out)
+        } else {
+            CryptUnprotectData(&input, null_mut(), null(), null(), null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out)
+        };
+        if ok == 0 || out.pbData.is_null() {
+            return None;
+        }
+        let result = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+        LocalFree(out.pbData.cast());
+        Some(result)
+    }
+}
+
+/// For tests elsewhere: someone who is signed in.
+#[cfg(test)]
+pub fn somebody(key: &str) -> Me {
+    use banada_core::buddy::{pick_key, Buddy};
+    Me {
+        key: key.into(),
+        name: "Sammy".into(),
+        avatar: None,
+        approved: true,
+        buddy: Buddy::of(key),
+        pick_key: pick_key(key),
+        suggested_name: "Pixel".into(),
+        keep: None,
+    }
+}
+
+/// Debug builds: `account` in `BANADA_BUDDY_PREVIEW` is someone signed in,
+/// `waiting` someone who isn't let in yet, `signed-out` somebody who left.
+#[cfg(debug_assertions)]
+pub fn preview_from_env(settings: &mut SettingsStore) {
+    use banada_core::buddy::{pick_key, Buddy};
+    let words = std::env::var("BANADA_BUDDY_PREVIEW").unwrap_or_default();
+    let has = |word: &str| words.split_whitespace().any(|w| w == word);
+    if has("account") || has("waiting") {
+        let me = Me {
+            key: "preview".into(),
+            name: "Sammy".into(),
+            avatar: None,
+            approved: !has("waiting"),
+            buddy: Buddy::of("preview"),
+            pick_key: pick_key("preview"),
+            suggested_name: String::new(),
+            keep: None,
+        };
+        settings.update(|s| know(s, me));
+    } else if has("signed-out") {
+        settings.update(signed_out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use banada_core::account::Keep;
+
+    fn ask(port: u16, line: &str) -> String {
+        let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        write!(s, "{line}\r\nHost: 127.0.0.1\r\n\r\n").unwrap();
+        let mut answer = String::new();
+        let _ = s.read_to_string(&mut answer);
+        answer
+    }
+
+    #[test]
+    fn it_waits_for_our_own_answer_only() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let waiting = thread::spawn(move || {
+            let got = wait(&listener, "abc", &AtomicBool::new(false), Duration::from_secs(20)).unwrap();
+            drop(listener);
+            got
+        });
+        // A connection the browser opened and never used.
+        let idle = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        assert!(ask(port, "GET /favicon.ico HTTP/1.1").starts_with("HTTP/1.1 404"));
+        assert!(ask(port, "GET /callback?code=evil&state=guess HTTP/1.1").starts_with("HTTP/1.1 404"));
+        let page = ask(port, "GET /callback?code=good&state=abc HTTP/1.1");
+        assert!(page.starts_with("HTTP/1.1 200") && page.contains("You can close this tab"));
+        assert_eq!(waiting.join().unwrap(), Some(Callback::Code("good".into())));
+        // After that one, nobody listens any more.
+        assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, port)).is_err());
+        drop(idle);
+    }
+
+    #[test]
+    fn it_gives_up_when_told_or_when_nobody_comes() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let start = Instant::now();
+        assert_eq!(wait(&listener, "abc", &AtomicBool::new(true), PATIENCE).unwrap(), None);
+        assert_eq!(wait(&listener, "abc", &AtomicBool::new(false), Duration::from_millis(100)).unwrap(), None);
+        assert!(start.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn the_token_is_locked_on_disk() {
+        let path = std::env::temp_dir().join(format!("banada-signin-{}.dat", std::process::id()));
+        save(&path, "a-secret-token").unwrap();
+        let bytes = patiently(|| std::fs::read(&path)).unwrap();
+        assert!(!bytes.windows(8).any(|w| w == b"a-secret"));
+        assert_eq!(unlock(&bytes).as_deref(), Some(&b"a-secret-token"[..]));
+        assert_eq!(unlock(b"something else"), None);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn a_file_in_use_for_a_moment_is_waited_for() {
+        let mut tries = 0;
+        let read = patiently(|| {
+            tries += 1;
+            if tries < 3 { Err(io::Error::from_raw_os_error(32)) } else { Ok(tries) }
+        });
+        assert_eq!(read.unwrap(), 3);
+        // A missing file is no reason to wait.
+        let start = Instant::now();
+        assert!(patiently(|| std::fs::read("no such file here")).is_err());
+        assert!(start.elapsed() < Duration::from_millis(500));
+    }
+
+    /// The only test that touches the one session of this process.
+    #[test]
+    fn a_late_refusal_ends_nothing_newer() {
+        set_token(Some("one".into()));
+        let old = session().turn;
+        set_token(Some("two".into()));
+        heard(401, old);
+        assert_eq!(session().token.as_deref(), Some("two"));
+        let now = session().turn;
+        heard(403, now);
+        heard(500, now);
+        assert!(is_current(now) && !is_current(old));
+        // Not `heard(401, now)`: it would delete the file of a real copy.
+        set_token(None);
+    }
+
+    #[test]
+    fn the_buddy_goes_along_but_not_to_somebody_else() {
+        let mut s = Settings::default();
+        s.buddy.name = "Biscuit".into();
+        s.buddy.days = 12;
+        let keep = Keep { name: "Bolt".into(), days: 40, hats: vec!["toque".into(), "crown".into()], ..Keep::default() };
+        signed_in(&mut s, Me { keep: Some(keep), ..somebody("sam") });
+        // Where nobody chose later, the account's name stays.
+        assert_eq!((s.buddy.name.as_str(), s.buddy.days, s.buddy.hats.len()), ("Bolt", 40, 1));
+        assert_eq!(s.account.as_ref().unwrap().keep, None);
+        s.buddy.style(|b| b.name = "Comet".into());
+        know(&mut s, Me { keep: Some(Keep { name: "Bolt".into(), days: 3, ..Keep::default() }), ..somebody("sam") });
+        assert_eq!((s.buddy.name.as_str(), s.buddy.days), ("Comet", 40), "a newer name wins, days never go down");
+        // Signed out and back in: still there. Somebody else: their own.
+        signed_out(&mut s);
+        assert!(s.sign_in_needed && s.account.is_none());
+        signed_in(&mut s, somebody("sam"));
+        assert_eq!(s.buddy.name, "Comet");
+        signed_in(&mut s, somebody("jo"));
+        assert_eq!((s.buddy.name.as_str(), s.buddy.days, s.buddy_of.as_str()), ("", 0, "jo"));
+    }
+}

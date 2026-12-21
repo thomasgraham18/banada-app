@@ -35,19 +35,24 @@ pub fn points(deed: &Deed) -> u32 {
     }
 }
 
-/// Everything it has, bonus days included.
-pub fn all_points(save: &BuddySave) -> u32 {
-    growth(save.days.saturating_add(save.bonus), save.extra)
-}
-
-/// Enough treats this week (`games::economy::feed` counts them): one day
-/// more, besides what the days and deeds give.
-pub fn treated(settings: &mut SettingsStore, notes: &mut Notifications) {
-    change(settings, notes, |s| s.bonus = s.bonus.saturating_add(1));
+/// Enough treats this week (`games::economy::feed` counts them): the points
+/// of one more day. Once a week, whichever of the player's PCs it is on.
+/// False if this week had its bonus day.
+pub fn treated(settings: &mut SettingsStore, notes: &mut Notifications) -> bool {
+    let save = &settings.get().buddy;
+    let week = save.days.div_ceil(7);
+    if save.bonus_week >= week {
+        return false;
+    }
+    change(settings, notes, |s| {
+        (s.bonus_week, s.bonus_days) = (week, s.bonus_days.saturating_add(1));
+        s.extra = s.extra.saturating_add(DAY_POINTS);
+    });
+    true
 }
 
 pub fn stage(save: &BuddySave) -> Stage {
-    Stage::at(all_points(save))
+    Stage::at(growth(save.days, save.extra))
 }
 
 /// Count today if it wasn't counted yet. Days only add up: no streaks to lose.
@@ -79,7 +84,7 @@ pub fn did(deed: &Deed, settings: &mut SettingsStore, notes: &mut Notifications,
     if save.today.contains(&key) {
         return 0;
     }
-    let room = (EXTRA_A_DAY.saturating_sub(save.today_extra)).min((save.days * EXTRA_A_DAY).saturating_sub(save.extra));
+    let room = (EXTRA_A_DAY.saturating_sub(save.today_extra)).min((save.days * EXTRA_A_DAY + save.bonus_days * DAY_POINTS).saturating_sub(save.extra));
     let gained = points(deed).min(room);
     change(settings, notes, |s| {
         s.today.push(key);
@@ -153,7 +158,7 @@ pub fn achieve(seen: &[Feat], settings: &mut SettingsStore, notes: &mut Notifica
             if let Some(hat) = hat.filter(|_| !had) {
                 // The very first one goes straight on.
                 if s.buddy.hats.is_empty() {
-                    s.buddy.wearing = Some(hat);
+                    s.buddy.style(|b| b.wearing = Some(hat));
                 }
                 s.buddy.hats.push(hat);
             }
@@ -256,15 +261,22 @@ mod tests {
     }
 
     #[test]
-    fn a_bonus_day_is_a_day_and_takes_no_room_from_deeds() {
+    fn a_bonus_day_counts_once_a_week() {
         let (mut settings, mut notes) = store();
         settings.update(|s| (s.buddy.days, s.buddy.extra) = (12, 70));
         assert_eq!(stage(&settings.get().buddy), Stage::Hatchling);
-        treated(&mut settings, &mut notes);
-        assert_eq!(all_points(&settings.get().buddy), 200);
-        assert_eq!(stage(&settings.get().buddy), Stage::Fledgling);
+        assert!(treated(&mut settings, &mut notes));
+        let save = &settings.get().buddy;
+        assert_eq!((save.days, save.extra, stage(save)), (12, 80, Stage::Fledgling));
         assert_eq!(notes.newest_first().count(), 1, "growing up is announced");
-        assert_eq!((settings.get().buddy.days, settings.get().buddy.extra), (12, 70));
+        // Also when another PC gave it.
+        let mut there = BuddySave { days: 12, ..Default::default() };
+        there.take(&save.keep());
+        settings.update(|s| s.buddy = there);
+        assert!(!treated(&mut settings, &mut notes));
+        settings.update(|s| s.buddy.days = 15);
+        assert!(treated(&mut settings, &mut notes));
+        assert_eq!(settings.get().buddy.extra, 90);
     }
 
     #[test]

@@ -177,8 +177,9 @@ pub fn buy_treat(save: &mut IglooSave, treat: Treat) -> bool {
     true
 }
 
-pub fn favourite(install_id: &str) -> Treat {
-    Treat::ALL[Buddy::favourite(install_id, Treat::ALL.len())]
+/// `who`: anything that stays the same for a buddy.
+pub fn favourite(who: &str) -> Treat {
+    Treat::ALL[Buddy::favourite(who, Treat::ALL.len())]
 }
 
 /// What feeding a treat did.

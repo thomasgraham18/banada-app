@@ -11,6 +11,9 @@
 //!   `help` and `buddies`, and rate-limited here, and `/upload/...` ("Send
 //!   files", in pieces, approved apps only), stored by `uploads` within its
 //!   limits;
+//! * `/buddies`, `/help` and `/upload/...` are what friends share: they want
+//!   a session from `POST /auth/discord` ("Sign in with Discord", `accounts`),
+//!   or, for now, an approved install id. `POST /auth/signout` ends one;
 //! * with access control on (`access`, the owner's approved install ids),
 //!   the pack list, manifests, their signatures and pack files go only to
 //!   approved apps; everyone else gets `403`. The app-update feed and
@@ -53,7 +56,9 @@ use banada_core::manifest::{is_safe_id, RelPath};
 use tiny_http::Method;
 
 use crate::{
-    access, block,
+    access,
+    accounts::{self, People, Refusal},
+    block,
     buddies::Lineup,
     error::{AdminError, Result},
     scan::is_link,
@@ -88,6 +93,8 @@ pub struct ServerOptions {
     pub inbox: Option<PathBuf>,
     /// How much friends may send with "Send files".
     pub uploads: uploads::Limits,
+    /// Discord's API (tests bring their own).
+    pub discord_api: String,
 }
 
 impl ServerOptions {
@@ -99,6 +106,7 @@ impl ServerOptions {
             threads: DEFAULT_THREADS,
             inbox: None,
             uploads: uploads::Limits::default(),
+            discord_api: crate::discord_login::API.to_owned(),
         }
     }
 
@@ -133,6 +141,13 @@ const UPLOADS_AT_ONCE_PER_FRIEND: usize = 3;
 /// So does `/buddies`: an open Banada posts its card once a minute.
 const BUDDIES_PER_HOUR: u32 = 6000;
 const BUDDIES_PER_IP_PER_HOUR: u32 = 600;
+
+/// Signing in asks Discord a question each time, and a stranger may try.
+const AUTH_PER_HOUR: u32 = 200;
+const AUTH_PER_IP_PER_HOUR: u32 = 30;
+/// Someone who waits to be let in is looked up in the owner's Discord server
+/// again at most this often.
+const ASK_BOT_EVERY: Duration = Duration::from_secs(60);
 
 /// One answered request, for a log line or a counter.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -240,6 +255,11 @@ struct Shared {
     /// And for `/buddies`.
     buddy_posts: Mutex<Posts>,
     lineup: Option<Arc<Lineup>>,
+    /// And for `/auth/...`.
+    auth_posts: Mutex<Posts>,
+    discord_api: String,
+    /// When the bot was last asked about each waiting account.
+    asked_bot: Mutex<std::collections::HashMap<String, Instant>>,
 }
 
 type Posts = (u64, u32, std::collections::HashMap<String, u32>);
@@ -368,6 +388,9 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         posts: Mutex::default(),
         help_posts: Mutex::default(),
         buddy_posts: Mutex::default(),
+        auth_posts: Mutex::default(),
+        discord_api: opts.discord_api,
+        asked_bot: Mutex::default(),
     });
     let max = opts.threads.max(1);
     let dispatcher = {
@@ -748,6 +771,7 @@ fn reason(status: u16) -> &'static str {
         200 => "OK",
         206 => "Partial Content",
         400 => "Bad Request",
+        401 => "Unauthorized",
         403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
@@ -757,6 +781,8 @@ fn reason(status: u16) -> &'static str {
         416 => "Range Not Satisfiable",
         429 => "Too Many Requests",
         500 => "Internal Server Error",
+        501 => "Not Implemented",
+        502 => "Bad Gateway",
         503 => "Service Unavailable",
         _ => "",
     }
@@ -852,6 +878,132 @@ impl Drop for Uploading<'_> {
     }
 }
 
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// The session token a request brought along. One that makes no sense is
+/// still one (""): it is refused, and doesn't pass for an app without.
+fn bearer(request: &tiny_http::Request) -> Option<String> {
+    let header = request.headers().iter().find(|h| h.field.equiv("Authorization"))?;
+    let token = header.value.as_str().strip_prefix("Bearer ").unwrap_or("").trim();
+    Some(if banada_core::account::is_code(token) { token.to_owned() } else { String::new() })
+}
+
+/// Is this Discord user in the owner's server? `None`: the bot can't say.
+fn ask_bot(dir: &Path, account: &str) -> Option<bool> {
+    let link = crate::discord::load(dir.parent().unwrap_or(dir));
+    link.is_set_up().then(|| link.is_member(account).ok()).flatten()
+}
+
+/// May this request use what friends share? `Err` is the answer to give.
+fn friend(shared: &Shared, request: &tiny_http::Request) -> std::result::Result<accounts::Friend, (u16, &'static str)> {
+    let (Some(dir), Some(access)) = (&shared.inbox, &shared.access) else { return Err((404, "not found\n")) };
+    let client = client_info(request);
+    let id = client.as_ref().map(|c| c.id.as_str());
+    let token = bearer(request);
+    let required = accounts::SignInSettings::load(dir.parent().unwrap_or(dir)).required;
+    let ask = || accounts::authorize(dir, id, token.as_deref(), &access.get(), required, now_secs());
+    let mut answer = ask();
+    if let Err(Refusal::Waiting(account)) = &answer {
+        // The bot was off, or they joined the server since.
+        let due = {
+            let mut asked = lock(&shared.asked_bot);
+            asked.retain(|_, at| at.elapsed() < ASK_BOT_EVERY);
+            let due = !asked.contains_key(account);
+            if due {
+                asked.insert(account.clone(), Instant::now());
+            }
+            due
+        };
+        if due && ask_bot(dir, account) == Some(true) && accounts::approve(dir, account, Some(true)).is_ok() {
+            answer = ask();
+        }
+    }
+    answer.map_err(|refusal| match refusal {
+        Refusal::SignIn => (401, "sign in first\n"),
+        Refusal::Waiting(_) => (403, "waiting to be let in\n"),
+        Refusal::No => (403, "not approved\n"),
+        Refusal::Trouble => (503, "try again later\n"),
+    })
+}
+
+/// Count a post from `ip`; false when that was too many this hour.
+fn within_limits(counter: &Mutex<Posts>, per_hour: u32, per_ip: u32, ip: String, now: u64) -> bool {
+    let mut posts = lock(counter);
+    if posts.0 != now / 3600 {
+        *posts = (now / 3600, 0, std::collections::HashMap::new());
+    }
+    let from_ip = posts.2.get(&ip).copied().unwrap_or(0);
+    if posts.1 >= per_hour || from_ip >= per_ip {
+        return false;
+    }
+    posts.1 += 1;
+    posts.2.insert(ip, from_ip + 1);
+    true
+}
+
+/// `POST /auth/discord` and `/auth/signout`. Returns (status, body bytes).
+fn answer_auth(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
+    use crate::discord_login::{self, LoginError};
+    let reply = |request: tiny_http::Request, status: u16, text: &str| {
+        let bytes = send(request, status, false, &error_headers(), Body::Text(text), shared);
+        (status, bytes)
+    };
+    let signing_in = match request.url() {
+        "/auth/discord" => true,
+        "/auth/signout" => false,
+        _ => return reply(request, 404, "not found\n"),
+    };
+    let (Some(dir), Some(lineup)) = (&shared.inbox, &shared.lineup) else { return reply(request, 404, "not found\n") };
+    let len = match request.body_length() {
+        Some(n) if n <= banada_core::account::MAX_AUTH_BYTES => n,
+        _ => return reply(request, 413, "too large\n"),
+    };
+    let now = now_secs();
+    let ip = origin(&request).ip.unwrap_or_default();
+    if !within_limits(&shared.auth_posts, AUTH_PER_HOUR, AUTH_PER_IP_PER_HOUR, ip, now) {
+        return reply(request, 429, "too many, try again later\n");
+    }
+    if !signing_in {
+        let done = bearer(&request).map_or(Ok(()), |token| accounts::sign_out(dir, &token));
+        return if done.is_ok() { reply(request, 200, "ok\n") } else { reply(request, 503, "try again later\n") };
+    }
+    let Some(client) = client_info(&request) else { return reply(request, 400, "bad request\n") };
+    let mut body = Vec::with_capacity(len);
+    let read = request.as_reader().take(len as u64).read_to_end(&mut body);
+    let ask = match serde_json::from_slice::<banada_core::account::SignIn>(&body) {
+        Ok(ask) if read.is_ok() => ask,
+        _ => return reply(request, 400, "bad request\n"),
+    };
+    let settings = accounts::SignInSettings::load(dir.parent().unwrap_or(dir));
+    if !settings.is_set_up() {
+        return reply(request, 501, "signing in isn't set up\n");
+    }
+    let profile = match discord_login::profile(&shared.discord_api, &settings.client_secret, &ask) {
+        Ok(profile) => profile,
+        Err(LoginError::Code) => return reply(request, 400, "discord refused the code\n"),
+        // The owner's to fix: Health's "Check" says so too.
+        Err(LoginError::Secret) => return reply(request, 501, "signing in isn't set up\n"),
+        Err(LoginError::Discord(_)) => return reply(request, 502, "discord doesn't answer\n"),
+    };
+    let token = match accounts::sign_in(dir, &client.id, &profile, ask_bot(dir, &profile.id), now) {
+        Ok(token) => token,
+        Err(accounts::NoEntry::Blocked) => return reply(request, 403, "not allowed\n"),
+        Err(accounts::NoEntry::File(_)) => return reply(request, 503, "try again later\n"),
+    };
+    // The PC's own buddy moves in with the account's; the older one stays.
+    if lineup.move_in(&client.id, &profile.id, now).unwrap_or(false) {
+        let _ = accounts::use_buddy_of(dir, &profile.id, &client.id);
+    }
+    let me = accounts::Accounts::read(dir).ok().and_then(|all| all.me(&profile.id, lineup.keep_of(&profile.id)));
+    let Some(me) = me else { return reply(request, 503, "try again later\n") };
+    let answer = serde_json::to_string(&banada_core::account::SignedIn { token, me }).unwrap_or_default();
+    let headers = [("Content-Type", "application/json; charset=utf-8".to_owned()), ("Cache-Control", "no-store".to_owned())];
+    let bytes = send(request, 200, false, &headers, Body::Text(&answer), shared);
+    (200, bytes)
+}
+
 /// `POST /upload/...` ("Send files"). Returns (status, body bytes).
 fn answer_upload(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     let reply = |request: tiny_http::Request, status: u16, text: &str| {
@@ -862,10 +1014,10 @@ fn answer_upload(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64)
     let (Some(ask), Some(receiver), Some(dir)) = (ask, &shared.uploads, &shared.inbox) else {
         return reply(request, 404, "not found\n");
     };
-    // Like `/help`: only approved friends, even while access control is off.
-    let approved = |id: &String| shared.access.as_ref().is_some_and(|a| a.get().is_approved(id));
-    let Some(id) = client_info(&request).map(|c| c.id).filter(approved) else {
-        return reply(request, 403, "not approved\n");
+    // Like `/help`: only friends, even while access control is off.
+    let id = match friend(shared, &request) {
+        Ok(friend) => friend.install_id,
+        Err((status, text)) => return reply(request, status, text),
     };
     let len = match request.body_length() {
         Some(n) if n <= ask.max_bytes() => n,
@@ -880,7 +1032,7 @@ fn answer_upload(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64)
     if read.is_err() || body.len() != len {
         return reply(request, 400, "bad request\n");
     }
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let now = now_secs();
     match receiver.accept(&ask, &id, &body, now) {
         Ok(at) => {
             if matches!(ask, uploads::Ask::Done(_)) && receiver.worth_telling(&id, now) {
@@ -914,18 +1066,20 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     let client = client_info(&request);
     // An outcome is usage from an app that should be getting packs; a report
     // may come from a PC that isn't approved yet (asking to be let in). Help
-    // is for approved friends even while access control is off: a stranger
-    // must not reach the owner's screen, or see the friends' names.
+    // and the lineup are for friends even while access control is off: a
+    // stranger must not reach the owner's screen, or see the friends' names.
     // Checked before counting, so refused posts don't use up the hour.
-    let welcome = match post {
-        Post::Report => true,
-        Post::Event => allowed(shared, client.as_ref()),
-        Post::Help | Post::Buddies => client.as_ref().is_some_and(|c| shared.access.as_ref().is_some_and(|a| a.get().is_approved(&c.id))),
-    };
-    if !welcome {
-        return reply(request, 403, "not approved\n");
+    let mut key = String::new();
+    match post {
+        Post::Report => {}
+        Post::Event if allowed(shared, client.as_ref()) => {}
+        Post::Event => return reply(request, 403, "not approved\n"),
+        Post::Help | Post::Buddies => match friend(shared, &request) {
+            Ok(friend) => key = friend.key().to_owned(),
+            Err((status, text)) => return reply(request, status, text),
+        },
     }
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let now = now_secs();
     let ip = origin(&request).ip.unwrap_or_default();
     {
         let (counter, per_hour, per_ip) = match post {
@@ -933,17 +1087,9 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
             Post::Buddies => (&shared.buddy_posts, BUDDIES_PER_HOUR, BUDDIES_PER_IP_PER_HOUR),
             Post::Event | Post::Report => (&shared.posts, POSTS_PER_HOUR, POSTS_PER_IP_PER_HOUR),
         };
-        let mut posts = lock(counter);
-        if posts.0 != now / 3600 {
-            *posts = (now / 3600, 0, std::collections::HashMap::new());
-        }
-        let from_ip = posts.2.get(&ip).copied().unwrap_or(0);
-        if posts.1 >= per_hour || from_ip >= per_ip {
-            drop(posts);
+        if !within_limits(counter, per_hour, per_ip, ip, now) {
             return reply(request, 429, "too many, try again later\n");
         }
-        posts.1 += 1;
-        posts.2.insert(ip, from_ip + 1);
     }
     let mut body = Vec::new();
     if request.as_reader().take(post.max_bytes() as u64 + 1).read_to_end(&mut body).is_err() {
@@ -954,9 +1100,10 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         let mut access = access.get();
         // Someone blocked by hand is nobody's friend here either.
         access.ids.retain(|id| !shared.blocked.as_ref().is_some_and(|b| b.refuses(Some(id), None)));
-        return match lineup.post(&client.id, client.usage, &body, &access, now) {
+        let people = People::load(dir, access);
+        return match lineup.post(&key, client.usage, &body, &people, now) {
             Ok(answer) => {
-                crate::discord::welcome(dir, lineup, &client.id, &access, now);
+                crate::discord::welcome(dir, lineup, &key, &people, now);
                 let headers = [("Content-Type", "application/json; charset=utf-8".to_owned()), ("Cache-Control", "no-store".to_owned())];
                 let bytes = send(request, 200, false, &headers, Body::Text(&answer), shared);
                 (200, bytes)
@@ -986,6 +1133,7 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Method::Get => false,
         Method::Head => true,
         Method::Post if shared.inbox.is_some() && request.url().starts_with("/upload/") => return answer_upload(request, shared),
+        Method::Post if shared.inbox.is_some() && request.url().starts_with("/auth/") => return answer_auth(request, shared),
         Method::Post if shared.inbox.is_some() => return answer_post(request, shared),
         _ => {
             let mut headers = error_headers();

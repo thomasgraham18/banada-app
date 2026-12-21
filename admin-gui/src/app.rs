@@ -122,6 +122,9 @@ pub struct App {
     pub help: crate::help::HelpDesk,
     /// The link to the Discord bot (Health page; status for /server).
     pub discord: crate::discord_card::DiscordUi,
+    pub signin: crate::signin_card::SignInUi,
+    /// The people on the Usage page, read again with `usage`.
+    pub accounts: crate::accounts_card::AccountsUi,
     /// Health's "what's new" box (for the packs about to change).
     pub publish_notes: String,
     /// Health's message to friends; `None` = read it again.
@@ -170,6 +173,8 @@ impl App {
             server_stats: Arc::default(),
             usage: None,
             usage_names: Default::default(),
+            signin: Default::default(),
+            accounts: Default::default(),
             buddy_pick: None,
             usage_focus: None,
             self_update: Default::default(),
@@ -410,6 +415,7 @@ impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         crate::help::tick(self, ctx);
         crate::discord_card::tick(self, ctx);
+        crate::signin_card::tick(self);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {

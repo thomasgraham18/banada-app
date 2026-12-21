@@ -4,7 +4,8 @@
 //! "One buddy, six moods" with the player's own buddy in them.
 
 use super::*;
-use growth::{all_points, helps, progress, Help};
+use banada_core::buddy::growth as all_points;
+use growth::{helps, progress, Help};
 use kit::sealed::{self, Signal};
 
 /// A grown buddy's size on the timeline.
@@ -141,7 +142,7 @@ impl BuddyUi {
     /// is. What comes after the next one is sealed in ice (`kit::sealed`).
     fn growing_up(&mut self, ui: &mut egui::Ui, d: &Dressed, settings: &mut SettingsStore) {
         let save = &settings.get().buddy.clone();
-        let points = all_points(save);
+        let points = all_points(save.days, save.extra);
         let next = d.stage.next();
         kit::section_label(ui, "Growing up");
         ui.add_space(space::XS);

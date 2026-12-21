@@ -118,7 +118,7 @@ impl SendFiles {
 
 /// The task: send every file, and say how each went.
 fn run(r: &Reporter, items: &[Item], batch: &str, note: &str, owner: &str, tell: &Sender<Outcome>) -> Ended {
-    let server = match crate::services::server() {
+    let (server, turn) = match crate::services::account::social_server() {
         Ok(s) => s,
         Err(e) => return Ended::Failed(e.user_message()),
     };
@@ -158,6 +158,9 @@ fn run(r: &Reporter, items: &[Item], batch: &str, note: &str, owner: &str, tell:
             sending.join().unwrap_or(Err(SendError::Offline("it crashed".into())))
         });
         before += item.size;
+        if matches!(result, Err(SendError::SignInFirst)) {
+            crate::services::account::heard(401, turn);
+        }
         let stop = result.as_ref().is_err_and(SendError::stops_all);
         let result = result.map_err(|e| {
             crate::services::log::error(format!("send files: {} ({} bytes): {e:?}", item.name, item.size));

@@ -125,7 +125,7 @@ impl Pantry {
 
         let save = desk.igloo.get();
         let favourite = if save.favourite_known {
-            format!("Favourite: {}", economy::favourite(&desk.settings.get().install_id).label())
+            format!("Favourite: {}", favourite(desk.settings.get()).label())
         } else {
             "Favourite: still a secret".to_owned()
         };
@@ -177,12 +177,11 @@ impl Pantry {
     }
 
     fn feed(&mut self, ui: &egui::Ui, treat: Treat, desk: &mut Desk) {
-        let favourite = economy::favourite(&desk.settings.get().install_id);
-        let Some(fed) = desk.igloo.update(|s| economy::feed(s, treat, favourite)) else { return };
+        let favourite = favourite(desk.settings.get());
+        let Some(mut fed) = desk.igloo.update(|s| economy::feed(s, treat, favourite)) else { return };
         let name = desk.name();
-        if fed.bonus {
-            buddy::treated(desk.settings, desk.notes);
-        }
+        // Another PC may have given this week's.
+        fed.bonus = fed.bonus && buddy::treated(desk.settings, desk.notes);
         if let Some(trick) = fed.learned {
             desk.notes.push(
                 Level::Success,
