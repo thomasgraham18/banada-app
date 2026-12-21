@@ -592,7 +592,7 @@ mod tests {
                 events: pressed.map(key).into_iter().collect(),
                 ..Default::default()
             };
-            ctx.run_ui(input, |ui| run.show(ui, &mut settings, false, &[], true)).textures_delta.clear();
+            ctx.run_ui(input, |ui| { run.show(ui, &mut settings, false, &[], true); }).textures_delta.clear();
         };
         frame(&mut run, None);
         frame(&mut run, Some(true));
