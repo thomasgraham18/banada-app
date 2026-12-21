@@ -215,6 +215,6 @@ mod tests {
     #[test]
     fn connects_to_the_friends_pc_with_the_password() {
         let request = Request::new("a".repeat(32), "s".into(), "123456789".into(), None, 1);
-        assert_eq!(connect_args(&request, "Pass"), ["--connect", "123456789@public", "--password", "Pass"]);
+        assert_eq!(connect_args(&request, "Pass"), ["--connect", "123456789", "--password", "Pass"]);
     }
 }

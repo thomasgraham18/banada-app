@@ -95,7 +95,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 **`admin-gui/`**: egui editor over the library.
 - `app.rs`: state, shell, status bar.
 - `worker.rs`: jobs and events, tunnel check.
-- `help.rs`: the "<friend> wants help" bar on every page (looks every 3 s, also while minimized; flashes the taskbar). Connect opens the installed RustDesk, or a downloaded one, on the friend's PC.
+- `help.rs`: the "<friend> wants help" bar on every page (looks every 3 s, also while minimized; flashes the taskbar). Connect opens the installed RustDesk, or a downloaded one, on the friend's PC. The owner must be logged in to RustDesk (the public servers ask for it), and only a plain id sends the login: never `id@public`.
 - Left nav like the client: `mods_page.rs` (games → mod packs), `downloads_page.rs` (flat list of
   download packs, in `mock/downloads/`), `minecraft_page.rs` (link to Prism, import a Prism export, edit name,
   description and server), `server_page.rs` (no page of its own: cards drawn at the top of Health:
