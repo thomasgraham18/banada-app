@@ -10,7 +10,7 @@ mod home;
 mod settings_page;
 mod snow_run;
 
-use banada_ui::{self as kit, space, NAV_WIDTH, TITLE_BAR_HEIGHT};
+use banada_ui::{self as kit, space, NAV_FOLDED_WIDTH, NAV_WIDTH, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
 use std::sync::Arc;
 
@@ -31,6 +31,10 @@ use crate::{
 
 /// Request help and the lines under it, at the bottom of the sidebar.
 const NAV_BOTTOM: f32 = 160.0;
+/// Size of the logo on top of it.
+const NAV_LOGO: f32 = 48.0;
+/// Seconds it takes to fold or unfold.
+const FOLDING: f32 = 0.22;
 
 /// Which page is showing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -381,76 +385,141 @@ impl App {
         self.tray_shows = Some((dressed, holding, words));
     }
 
+    /// The left navigation, folded down to its icons if the player likes.
+    /// Folding slides it, and halfway there the one look fades into the other.
     fn nav_panel(&mut self, ui: &mut egui::Ui) -> Option<Nav> {
-        let mut nav = None;
-        // Something new to look at in Activity (not while looking at it).
-        let unread = self.notes.unread() > 0 && self.page != Page::Activity;
-        let activity_dot = unread || self.tasks.any_running();
-        let footer = self.content.short_lines();
-        let owner = self.owner();
-        let help = &mut self.help;
-        let (buddy, settings, on_its_page) = (&mut self.buddy, &self.settings, self.page == Page::Buddy);
-        let mut buddy_nav = None;
+        if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::B)) {
+            self.fold_sidebar();
+        }
+        let folded = self.settings.get().sidebar_folded;
+        let time = if self.buddy.moves() { FOLDING } else { 0.0 };
+        let open = ui.ctx().animate_bool_with_time_and_easing(
+            egui::Id::unique("shell-nav-open"),
+            !folded,
+            time,
+            egui::emath::easing::cubic_in_out,
+        );
         let panel = egui::Panel::left("shell-nav")
-            .exact_size(NAV_WIDTH)
+            .exact_size(egui::lerp(NAV_FOLDED_WIDTH..=NAV_WIDTH, open))
             .resizable(false)
-            .frame(
-                egui::Frame::new()
-                    .fill(kit::look().ground)
-                    .inner_margin(Margin { left: 30, right: 30, top: 6, bottom: space::L as i8 }),
-            )
+            .frame(egui::Frame::new().fill(kit::look().ground))
             .show(ui, |ui| {
+                let panel = ui.max_rect();
+                ui.set_clip_rect(panel.intersect(ui.clip_rect()));
+                // Each look keeps its own width while the panel slides, so
+                // nothing in it is squeezed on the way.
+                let full = open > 0.5;
+                let (width, side) = if full { (NAV_WIDTH, 30.0) } else { (NAV_FOLDED_WIDTH, 10.0) };
+                let inside = egui::Rect::from_min_max(
+                    panel.min + egui::vec2(side, 6.0),
+                    egui::pos2(panel.left() + width - side, panel.bottom() - space::L),
+                );
+                let look = egui::UiBuilder::new().id_salt(full).max_rect(inside).layout(egui::Layout::top_down(egui::Align::Min));
+                let mut ui = ui.new_child(look);
+                ui.set_opacity((open * 2.0 - 1.0).abs());
                 ui.spacing_mut().item_spacing.y = 6.0;
-                kit::logo(ui, 48.0);
-                ui.add_space(space::XL);
-                // Home, Activity, Check my PC, Settings and the features. In a
-                // low window they move closer together, clear of the bottom.
-                let entries = (self.features.len() + 4) as f32;
-                let gap = ui.spacing().item_spacing.y;
-                let height = ((ui.available_height() - NAV_BOTTOM) / entries - gap).clamp(28.0, kit::NAV_ENTRY_HEIGHT);
-                let mut number = 0;
-                let mut item = |ui: &mut egui::Ui, label: &str, page: Page, dot: bool| {
-                    number += 1;
-                    if kit::nav_entry_sized(ui, Some(number), label, self.page == page, dot, height).clicked() {
-                        nav = Some(Nav::Go(page));
-                    }
-                };
-                item(ui, "Home", Page::Home, false);
-                for (i, f) in self.features.iter().enumerate() {
-                    item(ui, f.title(), Page::Feature(i), false);
-                }
-                item(ui, "Activity", Page::Activity, activity_dot);
-                item(ui, "Check my PC", Page::CheckPc, false);
-                let update_dot = self.updates.available().is_some();
-                item(ui, "Settings", Page::Settings, update_dot);
-
-                // At the bottom: the app's version and when content was
-                // last checked, in small mono capitals.
-                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
-                    // Bottom-up: the last line first.
-                    for line in footer.iter().rev() {
-                        kit::mono_label(ui, line, 11.0, kit::MUTED, 0.06);
-                    }
-                    kit::mono_label(ui, concat!("Banada ", env!("CARGO_PKG_VERSION")), 11.0, kit::MUTED, 0.06);
-                    ui.add_space(space::M);
-                    // The buddy is on top of these, if there is room.
-                    if ui.available_height() > 170.0 {
-                        buddy_nav = buddy.footer(ui, settings, on_its_page);
-                        ui.add_space(space::M);
-                    }
-                    help.nav_button(ui, &owner);
-                });
+                if full { self.nav_full(&mut ui) } else { self.nav_folded(&mut ui) }
             });
-        // The sidebar's edge: a faint cyan line.
+        // The sidebar's edge: a faint line.
         let edge = panel.response.rect;
         ui.painter().vline(
             edge.right(),
             edge.y_range(),
             egui::Stroke::new(1.0, kit::accent().gamma_multiply(0.2)),
         );
-        buddy_nav.or(nav)
+        panel.inner
     }
+
+    fn fold_sidebar(&mut self) {
+        self.settings.update(|s| s.sidebar_folded = !s.sidebar_folded);
+    }
+
+    /// The navigation from top to bottom: icon, name, page, and whether
+    /// there is something new to see.
+    fn nav_entries(&self) -> Vec<(kit::Icon, String, Page, bool)> {
+        // Something new to look at in Activity (not while looking at it).
+        let unread = self.notes.unread() > 0 && self.page != Page::Activity;
+        let activity_dot = unread || self.tasks.any_running();
+        let update_dot = self.updates.available().is_some();
+        let mut entries = vec![(kit::Icon::Home, "Home".to_owned(), Page::Home, false)];
+        entries.extend(self.features.iter().enumerate().map(|(i, f)| (f.icon(), f.title().to_owned(), Page::Feature(i), false)));
+        entries.push((kit::Icon::Pulse, "Activity".to_owned(), Page::Activity, activity_dot));
+        entries.push((kit::Icon::Monitor, "Check my PC".to_owned(), Page::CheckPc, false));
+        entries.push((kit::Icon::Sliders, "Settings".to_owned(), Page::Settings, update_dot));
+        entries
+    }
+
+    fn nav_full(&mut self, ui: &mut egui::Ui) -> Option<Nav> {
+        let mut nav = None;
+        let logo = kit::logo(ui, NAV_LOGO).rect;
+        let corner = egui::Rect::from_center_size(
+            egui::pos2(ui.max_rect().right() - 10.0, logo.center().y),
+            egui::Vec2::splat(32.0),
+        );
+        let mut corner = ui.new_child(egui::UiBuilder::new().max_rect(corner));
+        if kit::icon_button(&mut corner, kit::Icon::Sidebar, egui::Vec2::splat(32.0), "Fold the sidebar (Ctrl+B)").clicked() {
+            self.fold_sidebar();
+        }
+        ui.add_space(space::XL);
+        let entries = self.nav_entries();
+        let height = nav_entry_height(ui, entries.len());
+        for (i, (_, label, page, dot)) in entries.iter().enumerate() {
+            if kit::nav_entry_sized(ui, Some(i + 1), label, self.page == *page, *dot, height).clicked() {
+                nav = Some(Nav::Go(*page));
+            }
+        }
+
+        // At the bottom: the app's version and when content was
+        // last checked, in small mono capitals.
+        let footer = self.content.short_lines();
+        let owner = self.owner();
+        ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            // Bottom-up: the last line first.
+            for line in footer.iter().rev() {
+                kit::mono_label(ui, line, 11.0, kit::MUTED, 0.06);
+            }
+            kit::mono_label(ui, concat!("Banada ", env!("CARGO_PKG_VERSION")), 11.0, kit::MUTED, 0.06);
+            ui.add_space(space::M);
+            // The buddy is on top of these, if there is room.
+            if ui.available_height() > 170.0 {
+                nav = self.buddy.footer(ui, &self.settings, self.page == Page::Buddy).or(nav.take());
+                ui.add_space(space::M);
+            }
+            self.help.nav_button(ui, &owner);
+        });
+        nav
+    }
+
+    /// Only icons, each at the height it has in the full one.
+    fn nav_folded(&mut self, ui: &mut egui::Ui) -> Option<Nav> {
+        let mut nav = None;
+        let logo = ui.painter().layout_no_wrap("Banada".to_owned(), kit::script(NAV_LOGO), kit::WARM_WHITE).size().y;
+        let size = egui::vec2(ui.available_width(), logo);
+        if kit::icon_button(ui, kit::Icon::Sidebar, size, "Unfold the sidebar (Ctrl+B)").clicked() {
+            self.fold_sidebar();
+        }
+        ui.add_space(space::XL);
+        let entries = self.nav_entries();
+        let height = nav_entry_height(ui, entries.len());
+        for (icon, label, page, dot) in entries {
+            if kit::nav_icon(ui, icon, &label, self.page == page, dot, height).clicked() {
+                nav = Some(Nav::Go(page));
+            }
+        }
+        let owner = self.owner();
+        ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+            nav = self.buddy.small_footer(ui, &self.settings, self.page == Page::Buddy).or(nav.take());
+            self.help.nav_icon(ui, &owner);
+        });
+        nav
+    }
+}
+
+/// In a low window the entries move closer together, clear of the bottom.
+fn nav_entry_height(ui: &egui::Ui, entries: usize) -> f32 {
+    let gap = ui.spacing().item_spacing.y;
+    ((ui.available_height() - NAV_BOTTOM) / entries as f32 - gap).clamp(28.0, kit::NAV_ENTRY_HEIGHT)
 }
 
 impl eframe::App for App {

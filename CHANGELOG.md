@@ -8,6 +8,11 @@ MINOR for features or breaking changes and PATCH for fixes).
 ## [Unreleased]
 
 ### Added
+- **The sidebar folds** down to its icons, for more room: the button beside the logo, or Ctrl+B. Point at
+  an icon for its name. Banada remembers it.
+- **A name wheel for buddies.** A buddy's name is now picked from a wheel of 196 names instead of typed:
+  scroll it, drag it, use the arrow keys, type a letter, or press "Surprise me". A buddy that already has
+  a name keeps it, and that name is on its wheel too.
 - **A dark theme** for Banada and Banada Panel: violet on black, like Banada Admin. Turn it on under
   Theme in Banada's Settings, or with "Theme" in Banada Panel's title bar. It changes at once, and
   the look you know stays the default.

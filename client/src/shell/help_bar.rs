@@ -78,6 +78,24 @@ impl HelpBar {
         }
     }
 
+    /// The same in the folded sidebar: an icon. What it means has to be read
+    /// first, so it opens the words and the button instead of asking at once.
+    pub fn nav_icon(&mut self, ui: &mut egui::Ui, owner: &str) {
+        let icon = kit::icon_button(ui, kit::Icon::Lifebuoy, vec2(ui.available_width(), 40.0), "Request help");
+        egui::Popup::from_toggle_button_response(&icon)
+            .align(egui::RectAlign::RIGHT_END)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                let before = self.help.ready();
+                ui.allocate_ui_with_layout(vec2(210.0, 96.0), egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                    self.nav_button(ui, owner);
+                });
+                if before && !self.help.ready() {
+                    ui.close();
+                }
+            });
+    }
+
     /// The bar at the top of the window, and the small one on top of everything.
     pub fn show(&mut self, ui: &mut egui::Ui, owner: &str, notes: &mut Notifications) {
         let state = self.help.state();

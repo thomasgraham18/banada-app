@@ -83,6 +83,8 @@ pub struct Settings {
     /// Banada's colours.
     pub theme: Theme,
     pub start_page: StartPage,
+    /// The sidebar shows only its icons.
+    pub sidebar_folded: bool,
     /// The page open last (a page id: "home", "activity", a feature id).
     pub last_page: String,
     /// The player turned off automatic update checks (stored this way
@@ -178,6 +180,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
     Settings {
         theme: take(&mut fields, "theme"),
         start_page: take(&mut fields, "start_page"),
+        sidebar_folded: take(&mut fields, "sidebar_folded"),
         last_page: take(&mut fields, "last_page"),
         skip_update_checks: take(&mut fields, "skip_update_checks"),
         downloads_folder: take(&mut fields, "downloads_folder"),
@@ -360,6 +363,7 @@ mod tests {
         assert_eq!(s.last_page, "mods");
         assert_eq!(s.downloads_folder, None);
         s.last_page = "activity".into();
+        s.sidebar_folded = true;
         s.downloads_folder = Some(PathBuf::from(r"D:\Stuff"));
         s.skip_content_checks = true;
         s.announced_updates.insert("mods/example".into(), "1.2.0".into());
