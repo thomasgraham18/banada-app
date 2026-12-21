@@ -1023,6 +1023,10 @@ impl Feature for Minecraft {
         ID
     }
 
+    fn group(&self) -> Option<crate::features::Group> {
+        Some(crate::features::Group::Play)
+    }
+
     fn title(&self) -> &str {
         "Minecraft"
     }

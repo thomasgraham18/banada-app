@@ -200,6 +200,10 @@ pub struct Settings {
     pub start_page: StartPage,
     /// The sidebar shows only its icons.
     pub sidebar_folded: bool,
+    /// Sidebar sections the player has opened (true) or closed, by id; one
+    /// that isn't here is as it comes (`features::Group::open_at_first`).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub sidebar_groups: BTreeMap<String, bool>,
     /// The page open last (a page id: "home", "activity", a feature id).
     pub last_page: String,
     /// The player turned off automatic update checks (stored this way
@@ -333,6 +337,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         theme: take(&mut fields, "theme"),
         start_page: take(&mut fields, "start_page"),
         sidebar_folded: take(&mut fields, "sidebar_folded"),
+        sidebar_groups: take(&mut fields, "sidebar_groups"),
         last_page: take(&mut fields, "last_page"),
         skip_update_checks: take(&mut fields, "skip_update_checks"),
         downloads_folder: take(&mut fields, "downloads_folder"),
@@ -532,6 +537,7 @@ mod tests {
         assert_eq!(s.downloads_folder, None);
         s.last_page = "activity".into();
         s.sidebar_folded = true;
+        s.sidebar_groups.insert("tools".into(), true);
         s.sign_in_ready = true;
         s.downloads_folder = Some(PathBuf::from(r"D:\Stuff"));
         s.skip_content_checks = true;

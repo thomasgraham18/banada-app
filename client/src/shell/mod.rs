@@ -18,7 +18,7 @@ use eframe::egui::{self, Margin, RichText};
 use std::sync::Arc;
 
 use crate::{
-    features::{self, Cx, Feature},
+    features::{self, Cx, Feature, Group},
     games::{economy::fished, gift},
     services::{
         account::{self, Account},
@@ -40,6 +40,10 @@ use crate::{
 const NAV_BOTTOM: f32 = 160.0;
 /// The same with the buddy on top of them.
 const NAV_BOTTOM_BUDDY: f32 = 250.0;
+/// The lowest a line of the sidebar gets.
+const NAV_ENTRY_MIN: f32 = 28.0;
+/// How much lower an entry inside a section is than the lines around it.
+const NAV_SUB_LESS: f32 = 8.0;
 /// Size of the logo on top of it.
 const NAV_LOGO: f32 = 48.0;
 /// Seconds it takes to fold or unfold.
@@ -217,6 +221,7 @@ impl App {
             let last = app.settings.get().last_page.clone();
             app.page = app.page_from_id(&last).unwrap_or(Page::Home);
         }
+        app.open_group_of(app.page);
         app
     }
 
@@ -277,6 +282,7 @@ impl App {
             self.buddy.seen();
         }
         self.page = page;
+        self.open_group_of(page);
         let id = self.page_id(page).to_owned();
         self.settings.update(|s| s.last_page = id);
     }
@@ -572,22 +578,51 @@ impl App {
         self.settings.update(|s| s.sidebar_folded = !s.sidebar_folded);
     }
 
-    /// The navigation from top to bottom: icon, name, page, and whether
-    /// there is something new to see.
-    fn nav_entries(&self) -> Vec<(kit::Icon, String, Page, bool)> {
+    /// The navigation from top to bottom, each section's entries together.
+    fn nav_entries(&self) -> Vec<Entry> {
+        let entry = |icon, label: &str, page, dot, group| Entry { icon, label: label.to_owned(), page, dot, group };
         // Something new to look at in Activity (not while looking at it).
         let unread = self.notes.unread() > 0 && self.page != Page::Activity;
         let activity_dot = unread || self.tasks.any_running();
         let update_dot = self.updates.available().is_some();
-        let mut entries = vec![(kit::Icon::Home, "Home".to_owned(), Page::Home, false)];
-        entries.extend(self.features.iter().enumerate().map(|(i, f)| (f.icon(), f.title().to_owned(), Page::Feature(i), false)));
+        let mut grouped: Vec<Entry> = self
+            .features
+            .iter()
+            .enumerate()
+            .map(|(i, f)| entry(f.icon(), f.title(), Page::Feature(i), false, f.group()))
+            .collect();
         if buddy::has_buddy(self.settings.get()) {
-            entries.push((kit::Icon::Games, "Mini-games".to_owned(), Page::PolarPulse, false));
+            grouped.push(entry(kit::Icon::Games, "Mini-games", Page::PolarPulse, false, Some(Group::Play)));
         }
-        entries.push((kit::Icon::Pulse, "Activity".to_owned(), Page::Activity, activity_dot));
-        entries.push((kit::Icon::Monitor, "Check my PC".to_owned(), Page::CheckPc, false));
-        entries.push((kit::Icon::Sliders, "Settings".to_owned(), Page::Settings, update_dot));
+        grouped.push(entry(kit::Icon::Monitor, "Check my PC", Page::CheckPc, false, Some(Group::Tools)));
+        // A stable sort: within a section the order above stays. A feature
+        // without a section comes first, under Home.
+        grouped.sort_by_key(|e| e.group);
+
+        let mut entries = vec![entry(kit::Icon::Home, "Home", Page::Home, false, None)];
+        entries.append(&mut grouped);
+        entries.push(entry(kit::Icon::Pulse, "Activity", Page::Activity, activity_dot, None));
+        entries.push(entry(kit::Icon::Sliders, "Settings", Page::Settings, update_dot, None));
         entries
+    }
+
+    fn group_open(&self, group: Group) -> bool {
+        self.settings.get().sidebar_groups.get(group.id()).copied().unwrap_or(group.open_at_first())
+    }
+
+    fn set_group_open(&mut self, group: Group, open: bool) {
+        self.settings.update(|s| {
+            s.sidebar_groups.insert(group.id().to_owned(), open);
+        });
+    }
+
+    /// Open the section the page shown is in, so the sidebar says where the
+    /// player is. They can close it again.
+    fn open_group_of(&mut self, page: Page) {
+        let group = self.nav_entries().into_iter().find(|e| in_entry(page, e.page)).and_then(|e| e.group);
+        if let Some(group) = group.filter(|&g| !self.group_open(g)) {
+            self.set_group_open(group, true);
+        }
     }
 
     fn nav_full(&mut self, ui: &mut egui::Ui) -> Option<Nav> {
@@ -603,10 +638,39 @@ impl App {
         }
         ui.add_space(space::XL);
         let entries = self.nav_entries();
-        let height = nav_entry_height(ui, entries.len());
-        for (i, (_, label, page, dot)) in entries.iter().enumerate() {
-            if kit::nav_entry_sized(ui, Some(i + 1), label, in_entry(self.page, *page), *dot, height).clicked() {
-                nav = Some(Nav::Go(*page));
+        let rows = nav_rows(&entries, |g| self.group_open(g), self.page);
+        let inside = rows.iter().filter(|r| matches!(r, Row::Entry(i) if entries[*i].group.is_some())).count();
+        // Every section open in the smallest window: the lines move closer.
+        let gap = ui.spacing().item_spacing.y;
+        let tightest = rows.len() as f32 * (NAV_ENTRY_MIN + gap) - inside as f32 * NAV_SUB_LESS;
+        if tightest > ui.available_height() - NAV_BOTTOM {
+            ui.spacing_mut().item_spacing.y = 2.0;
+        }
+        let height = nav_entry_height(ui, rows.len(), inside);
+        // Numbers count the lines at the left edge, so closing a section
+        // doesn't renumber anything.
+        let mut number = 0;
+        for row in rows {
+            match row {
+                Row::Head { group, open, lit, dot } => {
+                    number += 1;
+                    if kit::nav_group(ui, number, group.label(), open, lit, dot, height).clicked() {
+                        self.set_group_open(group, !open);
+                    }
+                }
+                Row::Entry(i) => {
+                    let e = &entries[i];
+                    let here = in_entry(self.page, e.page);
+                    let response = if e.group.is_some() {
+                        kit::nav_sub_entry(ui, &e.label, here, e.dot, height - NAV_SUB_LESS)
+                    } else {
+                        number += 1;
+                        kit::nav_entry_sized(ui, Some(number), &e.label, here, e.dot, height)
+                    };
+                    if response.clicked() {
+                        nav = Some(Nav::Go(e.page));
+                    }
+                }
             }
         }
 
@@ -642,8 +706,9 @@ impl App {
         }
         ui.add_space(space::XL);
         let entries = self.nav_entries();
-        let height = nav_entry_height(ui, entries.len());
-        for (icon, label, page, dot) in entries {
+        let height = nav_entry_height(ui, entries.len(), 0);
+        // Icons take little room: all of them show, open section or not.
+        for Entry { icon, label, page, dot, .. } in entries {
             if kit::nav_icon(ui, icon, &label, in_entry(self.page, page), dot, height).clicked() {
                 nav = Some(Nav::Go(page));
             }
@@ -659,6 +724,54 @@ impl App {
     }
 }
 
+/// One page in the sidebar.
+struct Entry {
+    icon: kit::Icon,
+    label: String,
+    page: Page,
+    /// Something new to see there.
+    dot: bool,
+    group: Option<Group>,
+}
+
+/// One line of the unfolded sidebar.
+#[derive(Debug, PartialEq)]
+enum Row {
+    /// A section's head. `lit` and `dot`: it is closed and hides the page
+    /// shown, or something new.
+    Head { group: Group, open: bool, lit: bool, dot: bool },
+    /// The entry with this index.
+    Entry(usize),
+}
+
+/// The lines to draw: a head before each section, and its entries if open.
+fn nav_rows(entries: &[Entry], open: impl Fn(Group) -> bool, current: Page) -> Vec<Row> {
+    let mut rows = Vec::new();
+    let mut last = None;
+    for (i, entry) in entries.iter().enumerate() {
+        let Some(group) = entry.group else {
+            rows.push(Row::Entry(i));
+            last = None;
+            continue;
+        };
+        let open = open(group);
+        if last != Some(group) {
+            let inside = || entries.iter().filter(move |e| e.group == Some(group));
+            rows.push(Row::Head {
+                group,
+                open,
+                lit: !open && inside().any(|e| in_entry(current, e.page)),
+                dot: !open && inside().any(|e| e.dot),
+            });
+            last = Some(group);
+        }
+        if open {
+            rows.push(Row::Entry(i));
+        }
+    }
+    rows
+}
+
 /// Is `current` the page of this sidebar entry? The Mini-games entry (which
 /// opens Polar Pulse) stays lit on every page of the games and shops.
 fn in_entry(current: Page, entry: Page) -> bool {
@@ -670,12 +783,15 @@ fn in_entry(current: Page, entry: Page) -> bool {
 
 /// In a low window the entries move closer together, clear of the bottom. The
 /// buddy keeps its place there as long as that leaves them a fair height.
-fn nav_entry_height(ui: &egui::Ui, entries: usize) -> f32 {
+/// `inside` of the `lines` are a section's entries, which are `NAV_SUB_LESS`
+/// lower than the height returned.
+fn nav_entry_height(ui: &egui::Ui, lines: usize, inside: usize) -> f32 {
     let gap = ui.spacing().item_spacing.y;
-    let height = |bottom: f32| (ui.available_height() - bottom) / entries as f32 - gap;
+    let less = NAV_SUB_LESS * inside as f32;
+    let height = |bottom: f32| (ui.available_height() - bottom + less) / lines as f32 - gap;
     let with_buddy = height(NAV_BOTTOM_BUDDY);
     let height = if with_buddy >= 32.0 { with_buddy } else { height(NAV_BOTTOM) };
-    height.clamp(28.0, kit::NAV_ENTRY_HEIGHT)
+    height.clamp(NAV_ENTRY_MIN, kit::NAV_ENTRY_HEIGHT)
 }
 
 impl eframe::App for App {
@@ -1157,6 +1273,39 @@ mod tests {
                 })
                 .collect()
         }
+    }
+
+    #[test]
+    fn closed_sections_hide_their_entries_but_not_their_news() {
+        let entry = |page, dot, group| Entry { icon: kit::Icon::Home, label: String::new(), page, dot, group };
+        let entries = [
+            entry(Page::Home, false, None),
+            entry(Page::Feature(0), false, Some(Group::Play)),
+            entry(Page::PolarPulse, false, Some(Group::Play)),
+            entry(Page::Feature(1), true, Some(Group::Tools)),
+            entry(Page::Settings, false, None),
+        ];
+        let head = |group, open, lit, dot| Row::Head { group, open, lit, dot };
+
+        // Open: the head says nothing itself, its entries do.
+        assert_eq!(
+            nav_rows(&entries, |_| true, Page::Feature(1)),
+            [
+                Row::Entry(0),
+                head(Group::Play, true, false, false),
+                Row::Entry(1),
+                Row::Entry(2),
+                head(Group::Tools, true, false, false),
+                Row::Entry(3),
+                Row::Entry(4),
+            ]
+        );
+        // Closed: the head carries the dot, and is lit over the page shown,
+        // also from a game reached through Mini-games.
+        assert_eq!(
+            nav_rows(&entries, |_| false, Page::SnowRun),
+            [Row::Entry(0), head(Group::Play, false, true, false), head(Group::Tools, false, false, true), Row::Entry(4)]
+        );
     }
 
     #[test]
