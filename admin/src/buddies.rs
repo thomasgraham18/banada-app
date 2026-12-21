@@ -14,7 +14,8 @@ use std::{
 };
 
 use banada_core::{
-    buddy::{growth, pick_key, Card, CardPost, Feat, Friend, Stage, NAME_CHARS},
+    aura::Aura,
+    buddy::{growth, pick_key, Buddy, Card, CardPost, Feat, Friend, Stage, NAME_CHARS},
     identity::clean_name,
 };
 use serde::{Deserialize, Serialize};
@@ -103,6 +104,7 @@ fn tidy(card: Card, now: u64) -> Option<Card> {
     let name: String = clean_name(&card.name)?.chars().take(NAME_CHARS).collect();
     card.name = name.trim().to_owned();
     card.best = card.best.min(MAX_METRES);
+    card.buddy.aura = card.buddy.aura.map(Aura::tidy);
     card.hat = card.hat.filter(|h| h.len() <= 20 && h.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'));
     Some(card)
 }
@@ -221,6 +223,13 @@ impl Lineup {
     }
 }
 
+/// Everyone's buddy as their app last sent it, by install id, for the
+/// owner's Usage page.
+pub fn kept(dir: &Path) -> BTreeMap<String, Buddy> {
+    let kept: BTreeMap<String, Kept> = fs::read(file(dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    kept.into_iter().filter_map(|(id, k)| Some((id, k.card?.buddy))).collect()
+}
+
 /// The cards friends may see: those of approved friends.
 fn shown<'a>(state: &'a State, access: &'a Access) -> impl Iterator<Item = (&'a String, &'a Card)> {
     state.kept.iter().filter(|(id, _)| access.is_approved(id)).filter_map(|(id, k)| Some((id, k.card.as_ref()?)))
@@ -229,7 +238,10 @@ fn shown<'a>(state: &'a State, access: &'a Access) -> impl Iterator<Item = (&'a 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use banada_core::buddy::{parse_lineup, Buddy};
+    use banada_core::{
+        aura::{Charm, Colours, Motion, Shape, PACE, SHADE, TILT},
+        buddy::{parse_lineup, Glow, Species, Temper},
+    };
 
     /// 2027-01-19: buddies are 30 days old.
     const NOW: u64 = 1_797_724_800 + 30 * 86_400;
@@ -277,6 +289,32 @@ mod tests {
         access.set_approved(SAM, false).unwrap();
         let friends = parse_lineup(lineup.post(JO, true, &body("Moose", 5), &access, 2001).unwrap().as_bytes()).unwrap();
         assert_eq!(friends.len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_aura_is_passed_on_and_fits() {
+        let (dir, access) = setup("aura");
+        let lineup = Lineup::open(&dir);
+        // The longest of everything.
+        let aura = Aura {
+            motion: Motion::Shimmer, pace: 255, colours: Colours::VioletCoral, shape: Shape::Curtain,
+            charm: Charm::Snowflakes, phase: 255, tilt: -128, strands: 255, shade: 255,
+        };
+        let buddy = Buddy { species: Species::Narwhal, glow: Glow::Violet, accent: Glow::Amber, temper: Temper::Gremlin, aura: Some(aura) };
+        let card = Card {
+            name: "\u{1F427}".repeat(NAME_CHARS), buddy, days: u32::MAX, hat: Some("goggles".into()), best: u32::MAX, extra: u32::MAX,
+            feats: Feat::ALL.iter().map(|f| f.word().to_owned()).collect(),
+        };
+        let body = serde_json::to_vec(&CardPost { card: Some(card) }).unwrap();
+        assert!(body.len() <= MAX_BYTES, "{} bytes", body.len());
+        let answer = lineup.post(SAM, true, &body, &access, NOW).unwrap();
+        let got = parse_lineup(answer.as_bytes()).unwrap()[0].card.buddy;
+        assert_eq!(got, Buddy { aura: Some(aura.tidy()), ..buddy });
+        let a = got.aura.unwrap();
+        assert!(a.pace <= PACE && a.tilt.abs() <= TILT && a.shade <= SHADE);
+        assert_eq!(kept(&dir), BTreeMap::from([(SAM.to_owned(), got)]));
+        assert!(kept(&dir.join("nowhere")).is_empty());
         let _ = fs::remove_dir_all(&dir);
     }
 

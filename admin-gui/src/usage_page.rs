@@ -5,9 +5,13 @@
 use banada_admin::{
     access::Access,
     block::{address_key, Blocked, Who},
+    buddies,
     usage::{self, Friend},
 };
-use banada_core::buddy::{pick_key, Buddy, Glow, Picks, Species, Temper};
+use banada_core::{
+    aura::{Aura, Charm, Colours, Motion, Shape},
+    buddy::{pick_key, Buddy, Glow, Picks, Species, Temper},
+};
 use banada_ui::{
     self as kit,
     buddy::{paint_buddy, Dressed},
@@ -57,6 +61,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             None => (Vec::new(), Ok(Access::default()), Ok(Blocked::default())),
         };
         app.usage = Some(friends);
+        app.buddies = app.ws.as_ref().map(|ws| buddies::kept(&usage::dir_for_site(&ws.site()))).unwrap_or_default();
         app.access = access;
         app.blocked = blocked;
     }
@@ -75,6 +80,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     // (install id, name) when "Save name" is pressed.
     let mut rename: Option<(String, String)> = None;
     let friends: &[Friend] = app.usage.as_deref().unwrap_or(&[]);
+    let theirs = &app.buddies;
     let names = &mut app.usage_names;
     let picking = &mut app.buddy_pick;
     let mut copy_id: Option<String> = None;
@@ -155,7 +161,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                     let focused = focus.is_some() && f.id == focus;
                     let buddy = |ui: &mut egui::Ui| {
                         if let Some(id) = &f.id {
-                            if let Some(chosen) = buddy_row(ui, id, &picks, picking, can_send) {
+                            if let Some(chosen) = buddy_row(ui, id, theirs.get(id).copied(), &picks, picking, can_send) {
                                 pick = Some((id.clone(), chosen));
                             }
                         }
@@ -417,16 +423,18 @@ fn blocked_card(ui: &mut egui::Ui, error: Option<&str>, friends: &[Friend], bloc
 }
 
 /// A friend's buddy, and the form to pick one by hand. `Some` once a choice
-/// is sent: the buddy, or `None` for the one their id gives them.
+/// is sent: the buddy, or `None` for their own. `theirs`: the one their app
+/// last sent.
 fn buddy_row(
     ui: &mut egui::Ui,
     id: &str,
+    theirs: Option<Buddy>,
     picks: &Picks,
     picking: &mut Option<(String, Buddy)>,
     can_send: bool,
 ) -> Option<Option<Buddy>> {
     let picked = picks.get(&pick_key(id)).copied();
-    let now = picked.unwrap_or_else(|| Buddy::of(id));
+    let now = picked.or(theirs).unwrap_or_else(|| Buddy::of(id));
     let mut chosen = None;
     let open = picking.as_ref().is_some_and(|(who, _)| who == id);
     let shown = picking.as_ref().filter(|_| open).map_or(now, |(_, b)| *b);
@@ -436,14 +444,14 @@ fn buddy_row(
         |ui| {
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(vec2(52.0, 52.0), Sense::hover());
-                paint_buddy(ui.painter(), &Dressed::plain(shown), rect.center_bottom() - vec2(0.0, 2.0), 44.0, Pose::default(), 0.0);
+                paint_buddy(ui.painter(), &Dressed::plain(shown), rect.center_bottom() - vec2(0.0, 2.0), 44.0, Pose::default());
                 ui.add_space(8.0);
                 ui.vertical(|ui| {
                     ui.add_space(6.0);
-                    let aurora = if shown.aurora { " · aurora" } else { "" };
+                    let aura = shown.aura.map(|a| format!(" · {} aura", a.shape.label().to_lowercase())).unwrap_or_default();
                     ui.label(
                         RichText::new(format!(
-                            "{} · {} and {} · {}{aurora}",
+                            "{} · {} and {} · {}{aura}",
                             shown.species.label(),
                             shown.glow.word(),
                             shown.accent.word(),
@@ -451,7 +459,7 @@ fn buddy_row(
                         ))
                         .color(TEXT),
                     );
-                    ui.label(RichText::new(if picked.is_some() { "Buddy, picked by you" } else { "Buddy, from their ID" }).color(MUTED));
+                    ui.label(RichText::new(if picked.is_some() { "Buddy, picked by you" } else { "Buddy, their own" }).color(MUTED));
                 });
             });
         },
@@ -468,7 +476,16 @@ fn buddy_row(
         choice(ui, (id, "glow"), &mut b.glow, Glow::ALL, |g| g.label());
         choice(ui, (id, "accent"), &mut b.accent, Glow::ALL, |g| g.label());
         choice(ui, (id, "temper"), &mut b.temper, Temper::ALL, Temper::label);
-        ui.checkbox(&mut b.aurora, "Aurora");
+        let mut shape = b.aura.map(|a| a.shape);
+        let shapes: Vec<_> = std::iter::once(None).chain(Shape::ALL.iter().copied().map(Some)).collect();
+        choice(ui, (id, "aura"), &mut shape, &shapes, |s| s.map_or("Their own aura", Shape::label));
+        // Its waves and lean stay those of their id, so it is still one of a kind.
+        b.aura = shape.map(|shape| Aura { shape, ..b.aura.unwrap_or_else(|| Aura::of(id)) }.tidy());
+        if let Some(aura) = &mut b.aura {
+            choice(ui, (id, "colours"), &mut aura.colours, Colours::ALL, Colours::label);
+            choice(ui, (id, "motion"), &mut aura.motion, Motion::ALL, Motion::label);
+            choice(ui, (id, "charm"), &mut aura.charm, Charm::ALL, Charm::label);
+        }
     });
     ui.add_space(6.0);
     ui.horizontal(|ui| {
@@ -739,19 +756,20 @@ mod tests {
         let own = Buddy::of(id);
         let (mut picks, mut picking) = (Picks::new(), None);
 
-        assert_eq!(click(&ctx, "Pick a buddy", |ui| buddy_row(ui, id, &picks, &mut picking, true)), None);
+        assert_eq!(click(&ctx, "Pick a buddy", |ui| buddy_row(ui, id, Some(own), &picks, &mut picking, true)), None);
         assert_eq!(picking, Some((id.to_owned(), own)), "it starts from the one they have");
         // Nothing changed yet: nothing to send.
-        assert_eq!(click(&ctx, "Send this buddy", |ui| buddy_row(ui, id, &picks, &mut picking, true)), None);
-        assert_eq!(click(&ctx, "Aurora", |ui| buddy_row(ui, id, &picks, &mut picking, true)), None);
-        let sent = click(&ctx, "Send this buddy", |ui| buddy_row(ui, id, &picks, &mut picking, true));
-        let wanted = Buddy { aurora: !own.aurora, ..own };
+        assert_eq!(click(&ctx, "Send this buddy", |ui| buddy_row(ui, id, Some(own), &picks, &mut picking, true)), None);
+        assert_eq!(click(&ctx, "Their own aura", |ui| buddy_row(ui, id, Some(own), &picks, &mut picking, true)), None);
+        assert_eq!(click(&ctx, "Afternoon rings", |ui| buddy_row(ui, id, Some(own), &picks, &mut picking, true)), None);
+        let sent = click(&ctx, "Send this buddy", |ui| buddy_row(ui, id, Some(own), &picks, &mut picking, true));
+        let wanted = Buddy { aura: Some(Aura { shape: Shape::Rings, ..Aura::of(id) }.tidy()), ..own };
         assert_eq!(sent, Some(Some(wanted)));
 
         picks.insert(pick_key(id), wanted);
         picking = Some((id.to_owned(), wanted));
-        assert_eq!(click(&ctx, "Back to their own", |ui| buddy_row(ui, id, &picks, &mut picking, true)), Some(None));
-        assert_eq!(click(&ctx, "Cancel", |ui| buddy_row(ui, id, &picks, &mut picking, true)), None);
+        assert_eq!(click(&ctx, "Back to their own", |ui| buddy_row(ui, id, Some(own), &picks, &mut picking, true)), Some(None));
+        assert_eq!(click(&ctx, "Cancel", |ui| buddy_row(ui, id, Some(own), &picks, &mut picking, true)), None);
         assert_eq!(picking, None);
     }
 

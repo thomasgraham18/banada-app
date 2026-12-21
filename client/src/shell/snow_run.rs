@@ -435,7 +435,7 @@ impl SnowRun {
         }
         // The board has it 8 off the ice (its feet a little above the line).
         let foot = scene.at(x, ICE_Y - 8.0 - lift) + vec2(0.0, if w.low || self.phase == Phase::Over { 0.0 } else { 6.0 * k });
-        art::paint_buddy(scene.painter, dressed, foot, size, pose, 0.0);
+        art::paint_buddy(scene.painter, dressed, foot, size, pose);
     }
 }
 
@@ -467,7 +467,7 @@ fn words(ui: &mut egui::Ui, settings: &SettingsStore, dressed: Dressed, friends:
         for (name, buddy, best) in buddy::lineup::board(dressed, settings.get().buddy.best, friends) {
             let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 50.0), Sense::hover());
             let painter = ui.painter();
-            art::paint_buddy(painter, &buddy, row.left_center() + vec2(17.0, 17.0), 34.0, Pose::default(), 0.0);
+            art::paint_buddy(painter, &buddy, row.left_center() + vec2(17.0, 17.0), 34.0, Pose::default());
             let score = painter.layout_job(kit::spaced_job(&metres(best).to_uppercase(), kit::mono(12.0), kit::WARM_WHITE, 0.14));
             let room = row.width() - 46.0 - score.size().x - 12.0;
             kit::paint::text_elided(painter, row.left_center() + vec2(46.0, 0.0), &name, text_medium(15.0), kit::TEXT, room);

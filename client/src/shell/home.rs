@@ -48,7 +48,7 @@ pub fn show(ui: &mut egui::Ui, features: &[Box<dyn Feature>], cx: &mut Cx, conte
             }
 
             if !friends.is_empty() {
-                lineup::show(ui, card(cx.settings.get()).as_ref(), friends);
+                lineup::show(ui, card(cx.settings.get()).as_ref(), friends, buddy.moves());
                 ui.add_space(space::XXL);
             }
 

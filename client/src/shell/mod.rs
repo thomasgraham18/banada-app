@@ -182,7 +182,8 @@ impl App {
             let ctx = cc.egui_ctx.clone();
             app.content.check_now(move || ctx.request_repaint());
         }
-        if app.settings.get().start_page == StartPage::LastUsed {
+        // A buddy without its aura says so on Home.
+        if app.settings.get().start_page == StartPage::LastUsed && !buddy::needs_aura(app.settings.get()) {
             let last = app.settings.get().last_page.clone();
             app.page = app.page_from_id(&last).unwrap_or(Page::Home);
         }
@@ -582,10 +583,11 @@ impl eframe::App for App {
             .frame(egui::Frame::new().fill(kit::look().ground))
             .show(ui, |ui| kit::window::title_bar(ui, |_| ()));
 
-        // The very first time, a parcel waits at the door: only that.
-        if buddy::BuddyUi::waiting_at_the_door(&self.settings) {
+        // The very first time, a parcel waits at the door: only that. Also
+        // while a buddy that already hatched finds its aura.
+        if self.buddy.has_the_window(&self.settings) {
             ui.painter().rect_filled(ui.available_rect_before_wrap(), 0, kit::look().ground);
-            self.buddy.hatch(ui, &mut self.settings);
+            self.buddy.meet(ui, &mut self.settings);
             kit::window::resize_edges(ui);
             return;
         }
