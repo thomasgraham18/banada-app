@@ -50,6 +50,40 @@ pub struct Process {
 /// us see them (the player's own).
 #[cfg(windows)]
 pub fn list(exes: &[&str]) -> Vec<Process> {
+    let wanted = |name: &str| exes.iter().any(|exe| name.eq_ignore_ascii_case(exe));
+    ids(wanted).into_iter().filter_map(look_at).collect()
+}
+
+/// The full paths of the running programs, as far as Windows says.
+#[cfg(windows)]
+pub fn paths() -> Vec<String> {
+    use windows_sys::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION},
+    };
+    ids(|_| true)
+        .into_iter()
+        .filter_map(|pid| {
+            // SAFETY: the handle is checked and closed here; the buffer's real
+            // length is passed, and `len` says how much of it was filled.
+            unsafe {
+                let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+                if process.is_null() {
+                    return None;
+                }
+                let mut buffer = [0u16; 1024];
+                let mut len = buffer.len() as u32;
+                let read = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, buffer.as_mut_ptr(), &mut len) != 0;
+                CloseHandle(process);
+                read.then(|| String::from_utf16_lossy(&buffer[..len as usize]))
+            }
+        })
+        .collect()
+}
+
+/// The ids of the running programs whose exe name is wanted.
+#[cfg(windows)]
+fn ids(wanted: impl Fn(&str) -> bool) -> Vec<u32> {
     use windows_sys::Win32::{
         Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
         System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS},
@@ -66,15 +100,20 @@ pub fn list(exes: &[&str]) -> Vec<Process> {
         let mut ok = Process32FirstW(snapshot, &mut entry) != 0;
         while ok {
             let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
-            let name = String::from_utf16_lossy(&entry.szExeFile[..len]);
-            if exes.iter().any(|exe| name.eq_ignore_ascii_case(exe)) {
+            if wanted(&String::from_utf16_lossy(&entry.szExeFile[..len])) {
                 pids.push(entry.th32ProcessID);
             }
             ok = Process32NextW(snapshot, &mut entry) != 0;
         }
         CloseHandle(snapshot);
     }
-    pids.into_iter().filter_map(look_at).collect()
+    pids
+}
+
+/// See above: only Windows is asked.
+#[cfg(not(windows))]
+pub fn paths() -> Vec<String> {
+    Vec::new()
 }
 
 #[cfg(windows)]
@@ -136,6 +175,13 @@ mod tests {
         let me = std::env::current_exe().unwrap();
         let me = me.file_name().unwrap().to_str().unwrap();
         assert_eq!(running(me), Some(true));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn knows_where_the_running_programs_are() {
+        let me = std::env::current_exe().unwrap().to_string_lossy().to_lowercase();
+        assert!(paths().iter().any(|p| p.to_lowercase() == me));
     }
 
     #[cfg(windows)]

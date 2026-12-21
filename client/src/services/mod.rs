@@ -13,11 +13,13 @@ pub mod doorbell;
 #[cfg_attr(not(windows), path = "health_other.rs")]
 mod health;
 pub mod friends;
+pub mod games_running;
 pub mod help;
 pub mod log;
 pub mod media;
 pub mod memories;
 pub mod notify;
+pub mod optins;
 pub mod processes;
 pub mod pc;
 pub mod report;

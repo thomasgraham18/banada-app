@@ -5,6 +5,11 @@
 //!
 //! "Appear Offline" and a new status go out at once.
 //!
+//! Two things go along only if the player opted in (both off until then,
+//! `share`): the PC's card (processor, graphics, memory, SSD or hard disk) and
+//! the newest pack installed or updated. A post without them takes them off the
+//! site, and switching one on or off goes out at once too.
+//!
 //! A player who is signed in also gets `me`: their account, and their buddy as
 //! all their PCs together know it.
 //!
@@ -27,9 +32,10 @@ use std::{
 use banada_core::{
     account::{parse_me, Me},
     buddy::{parse_gifts, parse_lineup, parse_lineup_keys, parse_taken, CardPost, Friend, Gift, Species, MAX_GOT},
+    pc_card::{PackNews, PcCard},
 };
 
-use super::{account, log};
+use super::{account, log, settings::Settings};
 
 const EVERY: Duration = Duration::from_secs(60);
 /// After no answer (or a site that doesn't know lineups yet).
@@ -65,6 +71,22 @@ pub enum Mine {
 }
 
 type Send = Arc<dyn Fn(&CardPost) -> Result<Answer, String> + std::marker::Send + Sync>;
+
+/// Add what the player chose to share to a post with a card. `pc` is only
+/// asked when its switch is on. News is kept back while appearing offline.
+pub fn share(post: &mut CardPost, settings: &Settings, pc: impl FnOnce() -> Option<PcCard>, now: u64) {
+    if post.card.is_none() {
+        return;
+    }
+    if settings.share_pc_card {
+        post.pc = pc();
+    }
+    if settings.share_pack_activity && !post.appear_offline {
+        // With its own time, which the site cuts back to now if this PC's clock
+        // was ahead: cut back here, it would be new (and sent) every second.
+        post.news = settings.pack_news.clone().and_then(|n| Some(PackNews { t: n.t, ..n.cleaned(now)? }));
+    }
+}
 
 pub struct Friends {
     send: Send,
@@ -206,9 +228,10 @@ impl Friends {
         }
         post.got = self.got.clone();
         // Friends shouldn't read "Playing" a minute after the game closed, and
-        // hiding must not wait. Also after a failure: each change tries once.
-        let news = (post.appear_offline, post.status) != (self.sent.appear_offline, self.sent.status);
-        let wait = if news {
+        // hiding (or no longer sharing) must not wait. Also after a failure:
+        // each change tries once.
+        let urgent = (post.appear_offline, post.status, &post.pc, &post.news) != (self.sent.appear_offline, self.sent.status, &self.sent.pc, &self.sent.news);
+        let wait = if urgent {
             Duration::ZERO
         } else if self.failed {
             AFTER_FAILURE
@@ -308,7 +331,10 @@ impl Friends {
     // The feature too, so that a release build with it stops at its own message alone.
     #[cfg(any(debug_assertions, feature = "ui-testing"))]
     pub fn make_up(&mut self, count: usize) {
-        use banada_core::buddy::{Buddy, Card, Doing, Glow, Species, Temper};
+        use banada_core::{
+            buddy::{Buddy, Card, Doing, Glow, Species, Temper},
+            pc_card::{Storage, Verb},
+        };
         let friend = |owner: &str, name: &str, species, glow, accent, days, hat: Option<&str>, best, status: Option<Doing>| Friend {
             key: name.into(),
             owner: owner.into(),
@@ -324,14 +350,24 @@ impl Friends {
             },
             here: status.is_some() || owner == "Kim",
             status,
+            pc: None,
+            news: None,
         };
-        let list = [
+        let mut list = [
             friend("Sam", "Pixel", Species::Fox, Glow::Violet, Glow::Amber, 104, Some("toque"), 1980, Some(Doing::Updating)),
             friend("Alex", "Bolt", Species::Hare, Glow::Amber, Glow::Cyan, 31, None, 0, Some(Doing::GettingHelp)),
             friend("Jo", "Moose", Species::Bear, Glow::Cyan, Glow::Amber, 260, None, 866, Some(Doing::Playing)),
             friend("Kim", "Comet", Species::Owl, Glow::Violet, Glow::Mint, 12, None, 0, None),
             friend("", "Waffle", Species::Seal, Glow::Mint, Glow::Violet, 2, None, 240, None),
         ];
+        // Sam shares both, Jo only the PC.
+        let pc = |processor: &str, graphics: &str, memory_gb, storage| {
+            Some(PcCard { processor: processor.into(), graphics: graphics.into(), memory_gb, storage })
+        };
+        list[0].pc = pc("AMD Ryzen 7 7800X3D 8-Core Processor", "NVIDIA GeForce RTX 4070", 32, Storage::Ssd);
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        list[0].news = Some(PackNews { pack: "Banada SMP".into(), version: "2.0.3".into(), verb: Verb::Updated, t: now });
+        list[2].pc = pc("11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz", "Intel(R) UHD Graphics", 8, Storage::HardDisk);
         let list: Vec<Friend> = (0..count)
             .map(|i| {
                 let mut f = list[i % list.len()].clone();
@@ -360,7 +396,7 @@ mod tests {
 
     fn friend(name: &str, here: bool) -> Friend {
         let card = Card { name: name.into(), buddy: Buddy::of(name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None };
-        Friend { key: name.into(), owner: name.into(), card, here, status: None }
+        Friend { key: name.into(), owner: name.into(), card, here, status: None, pc: None, news: None }
     }
 
     #[test]
@@ -408,6 +444,32 @@ mod tests {
         assert_eq!(friends.others().len(), 1);
         // A new hat doesn't wait the whole minute.
         assert!(friends.poll("Me", CardPost { card: Some(friend("Me", true).card), keep: None, ..CardPost::default() }, done) <= AFTER_CHANGE);
+    }
+
+    #[test]
+    fn only_what_was_switched_on_is_shared() {
+        use banada_core::pc_card::{Verb, NEWS_SECONDS};
+        let pc = || Some(PcCard { processor: "p".into(), ..PcCard::default() });
+        let news = PackNews { pack: "Banada SMP".into(), version: "2".into(), verb: Verb::Updated, t: 100 };
+        let mut settings = Settings { pack_news: Some(news.clone()), ..Settings::default() };
+        let shared = |settings: &Settings, appear_offline, now| {
+            let mut post = CardPost { card: Some(friend("Me", true).card), appear_offline, ..CardPost::default() };
+            share(&mut post, settings, pc, now);
+            (post.pc, post.news)
+        };
+        assert_eq!(shared(&settings, false, 200), (None, None), "both are off until switched on");
+        settings.share_pc_card = true;
+        assert_eq!(shared(&settings, false, 200), (pc(), None));
+        settings.share_pack_activity = true;
+        assert_eq!(shared(&settings, false, 200), (pc(), Some(news)));
+        assert_eq!(shared(&settings, true, 200), (pc(), None), "news would give them away");
+        assert_eq!(shared(&settings, false, 100 + NEWS_SECONDS), (pc(), None), "old news");
+        // This PC's clock was put back since: still the same news every second.
+        assert_eq!(shared(&settings, false, 50), shared(&settings, false, 51));
+        // No card (usage off, or no buddy): nothing at all.
+        let mut post = CardPost::default();
+        share(&mut post, &settings, pc, 200);
+        assert_eq!(post, CardPost::default());
     }
 
     #[test]

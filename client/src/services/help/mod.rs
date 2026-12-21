@@ -8,6 +8,7 @@
 //! then watches the session. Stop, the owner finishing, or Banada closing
 //! ends RustDesk, and the password with it.
 
+pub mod history;
 #[cfg_attr(not(windows), path = "rustdesk_other.rs")]
 mod rustdesk;
 
@@ -65,11 +66,13 @@ pub struct Help {
 struct Shared {
     state: Mutex<State>,
     stop: AtomicBool,
+    /// The site has heard that a session ended, and nobody has looked yet.
+    told: AtomicBool,
 }
 
 impl Default for Shared {
     fn default() -> Self {
-        Shared { state: Mutex::new(State::Idle), stop: AtomicBool::new(false) }
+        Shared { state: Mutex::new(State::Idle), stop: AtomicBool::new(false), told: AtomicBool::new(false) }
     }
 }
 
@@ -99,6 +102,11 @@ impl Stopper {
 impl Help {
     pub fn state(&self) -> State {
         self.shared.state.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// True once after each session the site was told about has ended.
+    pub fn just_ended(&self) -> bool {
+        self.shared.told.swap(false, Ordering::SeqCst)
     }
 
     pub fn active(&self) -> bool {
@@ -135,6 +143,7 @@ impl Help {
             set(State::Over(over));
             if let Some(session) = session {
                 let _ = post_help(&HelpPost::End { session });
+                shared.told.store(true, Ordering::SeqCst);
                 repaint();
             }
         });

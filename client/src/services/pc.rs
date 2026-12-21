@@ -5,11 +5,17 @@
 //! What Windows itself knows about the PC's health is in `health`. It takes a
 //! few seconds (disks may be asleep, Windows Update is slow), so call `gather`
 //! on a background thread only.
+//!
+//! `card` is the opt-in PC card friends see: four facts, gathered once without
+//! the slow health half.
 
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
-    sync::{mpsc, RwLock},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, OnceLock, RwLock,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -17,6 +23,7 @@ use std::{
 use banada_core::{
     detect::prism::{cfg_value, Prism},
     pc::{java_major, Disk, Graphics, PcInfo},
+    pc_card::PcCard,
 };
 
 use super::{
@@ -52,6 +59,45 @@ pub fn needs_java() -> Option<u32> {
     game().needs_java
 }
 
+/// The longest the card waits to hear whether Windows is on an SSD.
+const CARD_WAIT: Duration = Duration::from_secs(10);
+
+/// This PC's card (`banada_core::pc_card`), once it has been looked at. The
+/// first call starts that on a thread of its own and calls `ready` when done;
+/// until then it is `None`.
+pub fn card(ready: impl FnOnce() + Send + 'static) -> Option<PcCard> {
+    static CARD: OnceLock<PcCard> = OnceLock::new();
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if CARD.get().is_none() && !STARTED.swap(true, Ordering::Relaxed) {
+        thread::spawn(move || {
+            let _ = CARD.set(look_for_card());
+            ready();
+        });
+    }
+    CARD.get().cloned()
+}
+
+/// Only the processor, the graphics cards, the memory and the kind of drive
+/// Windows is on.
+fn look_for_card() -> PcCard {
+    let drives = aside(health::drives);
+    let system = std::env::var_os("SystemDrive").and_then(|d| drive(Path::new(&d)));
+    let number = system.as_deref().and_then(health::disk_of).map(|(number, _)| number);
+    let drives = wait(drives, Instant::now() + CARD_WAIT).unwrap_or_default();
+    let hard_disk = drives.iter().find(|d| Some(d.number) == number).and_then(|d| d.hard_disk);
+    PcCard::from_pc(&PcInfo {
+        processor: processor(),
+        memory_mb: memory().0,
+        graphics: graphics(),
+        disks: vec![Disk { hard_disk, ..Disk::default() }],
+        ..PcInfo::default()
+    })
+}
+
+fn processor() -> String {
+    registry_string(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString").unwrap_or_default()
+}
+
 pub fn gather() -> PcInfo {
     let until = Instant::now() + WAIT;
     let updates = aside(|| health::updates(restart_waiting()));
@@ -69,7 +115,7 @@ pub fn gather() -> PcInfo {
         disks: disks(prism.as_ref()),
         java: java(prism.as_ref()),
         prism_gets_java: prism.as_ref().is_some_and(prism_gets_java),
-        processor: registry_string(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString").unwrap_or_default(),
+        processor: processor(),
         memory_used_percent,
         up_days: up_days(),
         on_battery: on_battery(),

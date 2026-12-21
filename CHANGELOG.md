@@ -7,7 +7,27 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- **You choose what friends see.** Banada asks once which extra things you want to share, with nothing ticked:
+  your PC card, what you install and update, and the game you're playing on Discord. Change them any time in
+  Settings, "What friends can see". It only asks again when there is something new to choose.
+- **Your game on Discord** (off unless you turn it on): your Discord profile can say "Playing" and the name of the
+  Steam or Epic game running on your PC, also while Banada waits in the tray. The name is never sent to Banada's
+  site.
+- **Help history.** The Activity page lists the times you asked for help ("Help from Thomas"): when, who helped,
+  how long it took and any note about it. You only ever see your own, and no password is kept. Banada Admin's
+  Inbox has "Past help" with everyone's, where you can write a note on each. Needs the new site server.
+- **Show friends your PC** (off until you switch it on). Friends can see your processor, graphics card, memory and
+  whether Windows is on an SSD, with a score out of 1000: a stronger PC scores higher. Nothing else about your PC is
+  shared.
+- **Show friends what you play with** (off until you switch it on). A line under your buddy says which pack you just
+  installed or updated ("Updated Banada SMP to 2.0.3"), for a week.
+- Click a buddy on Home to see their card. Click your own to see exactly what friends see.
+- Banada Admin's Buddies page shows the PC and score of friends who share it. Needs the new site server.
+
 ### Changed
+- Settings has one place for everything about sharing, "What friends can see": Appear Offline and the Discord
+  switches moved there. Do Not Disturb has its own box.
 - Banada, Banada Admin and Banada Panel: screen readers can now read the buttons, links and other controls.
 
 ### Fixed
