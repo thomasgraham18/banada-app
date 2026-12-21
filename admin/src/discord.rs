@@ -1,0 +1,411 @@
+//! The link to the owner's Discord bot (Banada Bot, `github.com/thomasgraham18/banada-bot`),
+//! so friends hear about things even when Banada is closed:
+//!
+//! * **Pack updates:** after a publish, each pack that got a new version is
+//!   posted in the bot's updates channel, with its "what's new" note.
+//! * **Help alerts:** a "Send to Thomas" report or a failed install makes the
+//!   bot DM the owner (sent by the site server, `banada-server`, as it stores them).
+//! * **Server status:** the admin tells the bot whether the Minecraft server
+//!   is up and who's on, for the bot's `/server` command.
+//!
+//! The bot runs on the same PC (Docker, `127.0.0.1:3000`). Its address and
+//! the bot's "Banada link token" live in `<workspace>\discord.json`, beside
+//! `site\` (never served), so the admin GUI and the background site server
+//! read the same file. No file, or an empty address, means the link is off.
+//!
+//! Nothing here may hold up a publish or a friend's request for long: every
+//! call has a short timeout, and failures come back as plain words.
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+use banada_core::catalog::{Catalog, Experience};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::{
+    inbox::Post,
+    publish::{PackStatus, PublishReport},
+};
+
+const FILE: &str = "discord.json";
+const TIMEOUT: Duration = Duration::from_secs(5);
+/// The bot's own limit on what it posts; longer notes are cut here first.
+const MAX_NOTES_CHARS: usize = 3000;
+
+/// The admin's settings for the bot link.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotLink {
+    /// e.g. `http://127.0.0.1:3000`. Empty: the link is off.
+    #[serde(default)]
+    pub url: String,
+    /// The bot's "Banada link token" (it prints it when it starts).
+    #[serde(default)]
+    pub token: String,
+    /// Post pack updates.
+    #[serde(default = "yes")]
+    pub announce: bool,
+    /// DM the owner about reports and failed installs.
+    #[serde(default = "yes")]
+    pub alerts: bool,
+    /// Send the Minecraft server's status for `/server`.
+    #[serde(default = "yes")]
+    pub status: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for BotLink {
+    fn default() -> Self {
+        BotLink {
+            url: "http://127.0.0.1:3000".to_owned(),
+            token: String::new(),
+            announce: true,
+            alerts: true,
+            status: true,
+        }
+    }
+}
+
+/// `<workspace>\discord.json`.
+pub fn path(workspace: &Path) -> PathBuf {
+    workspace.join(FILE)
+}
+
+/// The workspace a site folder belongs to (`<workspace>\site`).
+pub fn workspace_of_site(site: &Path) -> &Path {
+    site.parent().unwrap_or(site)
+}
+
+/// The saved settings (defaults when there is no readable file).
+pub fn load(workspace: &Path) -> BotLink {
+    fs::read(path(workspace))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+pub fn save(workspace: &Path, link: &BotLink) -> std::io::Result<()> {
+    let json = serde_json::to_vec_pretty(link).map_err(std::io::Error::other)?;
+    let file = path(workspace);
+    let temp = file.with_extension("json.tmp");
+    fs::write(&temp, json)?;
+    fs::rename(&temp, &file)
+}
+
+impl BotLink {
+    /// Is there enough to reach the bot?
+    pub fn is_set_up(&self) -> bool {
+        !self.url.trim().is_empty() && !self.token.trim().is_empty()
+    }
+
+    fn endpoint(&self, route: &str) -> String {
+        format!("{}/api/banada/{route}", self.url.trim().trim_end_matches('/'))
+    }
+
+    /// One call to the bot. `Ok` is its JSON answer; `Err` is plain words.
+    fn call(&self, method: reqwest::Method, route: &str, body: Option<&Value>) -> Result<Value, String> {
+        if !self.is_set_up() {
+            return Err("The Discord bot isn't set up (address and token, on the Health page).".into());
+        }
+        let client = reqwest::blocking::Client::builder()
+            .timeout(TIMEOUT)
+            .build()
+            .map_err(|e| format!("Couldn't start a connection: {e}"))?;
+        let mut request = client.request(method, self.endpoint(route)).bearer_auth(self.token.trim());
+        if let Some(body) = body {
+            request = request.json(body);
+        }
+        let response = request.send().map_err(|e| {
+            if e.is_connect() || e.is_timeout() {
+                "Couldn't reach the Discord bot. Is it running?".to_owned()
+            } else {
+                format!("Couldn't reach the Discord bot: {e}")
+            }
+        })?;
+        let status = response.status();
+        let answer: Value = response.json().unwrap_or(Value::Null);
+        if status.is_success() {
+            return Ok(answer);
+        }
+        if status.as_u16() == 401 {
+            return Err("The Discord bot refused the token. Copy the \"Banada link token\" from the bot's log again.".into());
+        }
+        if status.as_u16() == 404 {
+            return Err("The Discord bot doesn't know Banada yet. Update and restart the bot.".into());
+        }
+        Err(answer["error"].as_str().map(str::to_owned).unwrap_or_else(|| format!("The Discord bot answered {status}.")))
+    }
+
+    /// Check the link. `Ok` says which bot answered and whether it has a channel.
+    pub fn hello(&self) -> Result<String, String> {
+        let answer = self.call(reqwest::Method::GET, "hello", None)?;
+        let bot = answer["bot"].as_str().unwrap_or("The bot");
+        Ok(if answer["channel"].is_string() {
+            format!("Connected to {bot}.")
+        } else {
+            format!("Connected to {bot}, but it has no updates channel yet: run /banada-updates in Discord.")
+        })
+    }
+
+    /// Post a test update (it pings nobody).
+    pub fn test_post(&self) -> Result<String, String> {
+        let body = json!({
+            "pack": "Banada", "kind": "mods", "test": true,
+            "notes": "If you can read this, Banada Admin can post pack updates here.",
+        });
+        let answer = self.call(reqwest::Method::POST, "announce", Some(&body))?;
+        Ok(format!("Posted a test in #{}.", answer["channel"].as_str().unwrap_or("the updates channel")))
+    }
+
+    pub fn announce(&self, a: &Announcement) -> Result<(), String> {
+        self.call(reqwest::Method::POST, "announce", Some(&serde_json::to_value(a).map_err(|e| e.to_string())?))
+            .map(|_| ())
+    }
+
+    pub fn alert(&self, a: &Alert) -> Result<(), String> {
+        self.call(reqwest::Method::POST, "alert", Some(&serde_json::to_value(a).map_err(|e| e.to_string())?))
+            .map(|_| ())
+    }
+
+    pub fn send_status(&self, s: &ServerStatus) -> Result<(), String> {
+        self.call(reqwest::Method::PUT, "status", Some(&serde_json::to_value(s).map_err(|e| e.to_string())?))
+            .map(|_| ())
+    }
+}
+
+// ---------------------------------------------------------------- pack updates
+
+/// One "pack updated" post.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Announcement {
+    pub pack: String,
+    pub version: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub notes: String,
+    /// "mods", "files" or "minecraft".
+    pub kind: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub game: String,
+}
+
+/// The posts for a publish: every pack that is new or got a new version,
+/// with its name and notes as friends now see them in the signed catalog.
+pub fn announcements(site: &Path, report: &PublishReport) -> Vec<Announcement> {
+    let changed: Vec<&str> = report
+        .packs
+        .iter()
+        .filter(|p| !matches!(p.status, PackStatus::Unchanged { .. }))
+        .map(|p| p.id.as_str())
+        .collect();
+    if changed.is_empty() {
+        return Vec::new();
+    }
+    let Some(catalog) = fs::read(site.join("catalog.json")).ok().and_then(|b| Catalog::parse(&b).ok()) else {
+        return Vec::new();
+    };
+    catalog
+        .entries
+        .iter()
+        .filter(|e| changed.contains(&e.id.as_str()))
+        .filter_map(|e| {
+            let kind = match &e.experience {
+                Experience::Mods => "mods",
+                Experience::Files => "files",
+                Experience::Minecraft => "minecraft",
+                Experience::Other(_) => return None,
+            };
+            Some(Announcement {
+                pack: e.name.clone(),
+                version: e.version.clone(),
+                notes: e.notes.as_deref().unwrap_or("").chars().take(MAX_NOTES_CHARS).collect(),
+                kind: kind.to_owned(),
+                game: if kind == "mods" { e.game_name().to_owned() } else { String::new() },
+            })
+        })
+        .collect()
+}
+
+/// After a publish: post its updates, if the link is on. Returns a short
+/// line for the status bar ("Posted in Discord."), or `None` when there was
+/// nothing to post or the link is off.
+pub fn announce_publish(site: &Path, report: &PublishReport) -> Option<String> {
+    let link = load(workspace_of_site(site));
+    if !link.announce || !link.is_set_up() {
+        return None;
+    }
+    let posts = announcements(site, report);
+    if posts.is_empty() {
+        return None;
+    }
+    let failed: Vec<String> = posts.iter().filter_map(|a| link.announce(a).err()).collect();
+    Some(match failed.first() {
+        None => "Posted in Discord.".to_owned(),
+        Some(why) => format!("Not posted in Discord: {why}"),
+    })
+}
+
+// ---------------------------------------------------------------- help alerts
+
+/// A DM to the owner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Alert {
+    pub title: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub text: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub friend: String,
+}
+
+/// What a stored post from a friend's app is worth a DM about: every report,
+/// and outcomes that failed. `friend` is the name the owner gave the install
+/// on the Usage page, if any. `body` was already accepted by `inbox::accept`.
+pub fn alert_for(post: Post, body: &[u8], friend: Option<&str>) -> Option<Alert> {
+    let v: Value = serde_json::from_slice(body).ok()?;
+    let who = friend.map(str::to_owned).unwrap_or_else(|| "A friend".to_owned());
+    let words = |key: &str, max: usize| -> String {
+        v[key].as_str().unwrap_or("").chars().filter(|c| !c.is_control() || *c == '\n').take(max).collect::<String>().trim().to_owned()
+    };
+    match post {
+        Post::Report => {
+            let note = words("note", 500);
+            Some(Alert {
+                title: format!("{who} sent you a report"),
+                text: if note.is_empty() { "No note. The details are on the Usage page.".into() } else { format!("\u{201c}{note}\u{201d}") },
+                friend: friend.unwrap_or("").to_owned(),
+            })
+        }
+        Post::Event => {
+            if v["ok"].as_bool() != Some(false) {
+                return None;
+            }
+            let (action, pack) = (words("action", 20), words("pack", 64));
+            let error = words("error", 300);
+            Some(Alert {
+                title: format!("{who}'s {action} of {pack} failed"),
+                text: if error.is_empty() { "No details. See the Usage page.".into() } else { error },
+                friend: friend.unwrap_or("").to_owned(),
+            })
+        }
+    }
+}
+
+/// Called by the site server after it stored a post (`usage` is the inbox
+/// folder): DMs the owner, on a thread of its own so the friend's app gets
+/// its answer at once.
+pub fn alert_after_post(usage: &Path, post: Post, body: &[u8], install_id: Option<&str>) {
+    let workspace = usage.parent().unwrap_or(usage);
+    let link = load(workspace);
+    if !link.alerts || !link.is_set_up() {
+        return;
+    }
+    let friend = install_id.and_then(|id| crate::usage::load_labels(usage).get(id).cloned());
+    let Some(alert) = alert_for(post, body, friend.as_deref()) else { return };
+    std::thread::spawn(move || {
+        let _ = link.alert(&alert);
+    });
+}
+
+// ---------------------------------------------------------------- server status
+
+/// The Minecraft server, as `/server` shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ServerStatus {
+    pub online: bool,
+    pub players: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max: Option<u32>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub version: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::publish::PackReport;
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("banada-discord-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("site")).unwrap();
+        dir
+    }
+
+    #[test]
+    fn settings_default_to_off_and_round_trip() {
+        let ws = temp("settings");
+        let link = load(&ws);
+        assert!(!link.is_set_up(), "no token yet");
+        assert!(announce_publish(&ws.join("site"), &PublishReport::default()).is_none());
+        let link = BotLink { token: "abc".into(), alerts: false, ..BotLink::default() };
+        save(&ws, &link).unwrap();
+        assert_eq!(load(&ws), link);
+        assert_eq!(link.endpoint("hello"), "http://127.0.0.1:3000/api/banada/hello");
+        // Older or hand-written files: missing switches are on.
+        fs::write(path(&ws), r#"{"url":"http://x/","token":"t"}"#).unwrap();
+        let link = load(&ws);
+        assert!(link.announce && link.alerts && link.status);
+        assert_eq!(link.endpoint("status"), "http://x/api/banada/status");
+        let _ = fs::remove_dir_all(ws);
+    }
+
+    #[test]
+    fn only_new_and_updated_packs_are_announced() {
+        let ws = temp("announce");
+        let site = ws.join("site");
+        fs::write(
+            site.join("catalog.json"),
+            r#"{"schema_version":1,"entries":[
+              {"id":"mc","name":"Dirt Town","version":"1.0.14","experience":"minecraft","manifest_url":"m","notes":"Added Create"},
+              {"id":"sky","name":"Better Sky","version":"2.0.0","experience":"mods","manifest_url":"m","game_name":"Skyrim"},
+              {"id":"pics","name":"Pictures","version":"1.0.0","experience":"files","manifest_url":"m"}]}"#,
+        )
+        .unwrap();
+        let pack = |id: &str, status| PackReport { id: id.into(), status, files: 1, bytes: 1 };
+        let report = PublishReport {
+            packs: vec![
+                pack("mc", PackStatus::Updated { from: "1.0.13".into(), to: "1.0.14".into() }),
+                pack("sky", PackStatus::New { version: "2.0.0".into() }),
+                pack("pics", PackStatus::Unchanged { version: "1.0.0".into() }),
+            ],
+            ..PublishReport::default()
+        };
+        let posts = announcements(&site, &report);
+        assert_eq!(posts.len(), 2);
+        assert_eq!(posts[0].pack, "Dirt Town");
+        assert_eq!(posts[0].kind, "minecraft");
+        assert_eq!(posts[0].notes, "Added Create");
+        assert_eq!(posts[0].game, "");
+        assert_eq!(posts[1].game, "Skyrim");
+        let _ = fs::remove_dir_all(ws);
+    }
+
+    #[test]
+    fn reports_and_failures_become_alerts() {
+        let a = alert_for(Post::Report, br#"{"text":"diag","note":"Minecraft won't start"}"#, Some("Sam")).unwrap();
+        assert_eq!(a.title, "Sam sent you a report");
+        assert!(a.text.contains("Minecraft won't start"));
+        let a = alert_for(Post::Event, br#"{"action":"update","pack":"mc","ok":false,"error":"Disk full"}"#, None).unwrap();
+        assert_eq!(a.title, "A friend's update of mc failed");
+        assert_eq!(a.text, "Disk full");
+        assert!(alert_for(Post::Event, br#"{"action":"install","pack":"mc","ok":true}"#, None).is_none());
+        assert!(alert_for(Post::Report, b"not json", None).is_none());
+    }
+
+    #[test]
+    fn an_unreachable_bot_is_said_plainly() {
+        // Port 9 (discard) on loopback: nothing listens there.
+        let link = BotLink { url: "http://127.0.0.1:9".into(), token: "t".into(), ..BotLink::default() };
+        let err = link.hello().unwrap_err();
+        assert!(err.contains("Couldn't reach the Discord bot"), "{err}");
+        let off = BotLink::default();
+        assert!(off.hello().unwrap_err().contains("isn't set up"));
+    }
+}
