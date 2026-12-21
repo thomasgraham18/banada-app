@@ -581,6 +581,9 @@ impl App {
         let update_dot = self.updates.available().is_some();
         let mut entries = vec![(kit::Icon::Home, "Home".to_owned(), Page::Home, false)];
         entries.extend(self.features.iter().enumerate().map(|(i, f)| (f.icon(), f.title().to_owned(), Page::Feature(i), false)));
+        if buddy::has_buddy(self.settings.get()) {
+            entries.push((kit::Icon::Games, "Mini-games".to_owned(), Page::PolarPulse, false));
+        }
         entries.push((kit::Icon::Pulse, "Activity".to_owned(), Page::Activity, activity_dot));
         entries.push((kit::Icon::Monitor, "Check my PC".to_owned(), Page::CheckPc, false));
         entries.push((kit::Icon::Sliders, "Settings".to_owned(), Page::Settings, update_dot));
@@ -602,7 +605,7 @@ impl App {
         let entries = self.nav_entries();
         let height = nav_entry_height(ui, entries.len());
         for (i, (_, label, page, dot)) in entries.iter().enumerate() {
-            if kit::nav_entry_sized(ui, Some(i + 1), label, self.page == *page, *dot, height).clicked() {
+            if kit::nav_entry_sized(ui, Some(i + 1), label, in_entry(self.page, *page), *dot, height).clicked() {
                 nav = Some(Nav::Go(*page));
             }
         }
@@ -641,7 +644,7 @@ impl App {
         let entries = self.nav_entries();
         let height = nav_entry_height(ui, entries.len());
         for (icon, label, page, dot) in entries {
-            if kit::nav_icon(ui, icon, &label, self.page == page, dot, height).clicked() {
+            if kit::nav_icon(ui, icon, &label, in_entry(self.page, page), dot, height).clicked() {
                 nav = Some(Nav::Go(page));
             }
         }
@@ -653,6 +656,15 @@ impl App {
             self.help.nav_icon(ui, &owner);
         });
         nav
+    }
+}
+
+/// Is `current` the page of this sidebar entry? The Mini-games entry (which
+/// opens Polar Pulse) stays lit on every page of the games and shops.
+fn in_entry(current: Page, entry: Page) -> bool {
+    match entry {
+        Page::PolarPulse => matches!(current, Page::PolarPulse | Page::Igloo21 | Page::SnowRun | Page::Pantry | Page::SnowMarket),
+        _ => current == entry,
     }
 }
 

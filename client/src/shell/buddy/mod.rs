@@ -968,7 +968,9 @@ impl BuddyUi {
         let asleep = self.asleep();
         let pose = Pose { alpha: if asleep { 0.6 } else { 1.0 }, ..Pose::default() };
         // A little left of the middle: what it holds is on its right.
-        let foot = rect.center_bottom() - vec2(8.0, 2.0);
+        // Centred when nothing is beside it.
+        let beside = matches!(self.mood, Mood::Update(_) | Mood::FriendIn | Mood::ServerAsleep | Mood::Broke);
+        let foot = rect.center_bottom() - vec2(if beside { 8.0 } else { 0.0 }, 2.0);
         art::paint_buddy(painter, &dressed, foot, 44.0, pose);
         paint_prop(painter, self.mood, self.visitor.as_ref(), foot - vec2(0.0, 6.0), 44.0, 0.45, asleep);
         let save = &settings.get().buddy;
@@ -1318,7 +1320,7 @@ fn hat_row(ui: &mut egui::Ui, hat: Hat, earned: bool, worn: bool, stage: Stage) 
     let (name, note): (Color32, String) = match (earned, wearable, worn) {
         (_, _, true) => (kit::WARM_WHITE, "Wearing it".into()),
         (true, true, _) => (kit::WARM_WHITE, "Put it on".into()),
-        (true, false, _) => (kit::WARM_WHITE, "Once it's a bit bigger".into()),
+        (true, false, _) => (kit::WARM_WHITE, "Earned · fits once it's grown".into()),
         (false, ..) => (kit::MUTED, hat.how().into()),
     };
     painter.text(pos2(rect.left() + 42.0, rect.center().y), Align2::LEFT_CENTER, hat.label(), text_strong(14.0), name);

@@ -16,7 +16,7 @@ const PLACE: f32 = 128.0;
 /// How high an aura reaches over the ground.
 const TALL: f32 = 122.0;
 /// Under the violet line's top: the two lines of words.
-const WORDS: f32 = 44.0;
+const WORDS: f32 = 58.0;
 /// Room for one more: what someone's PC is busy with.
 const STATUS: f32 = 22.0;
 /// How many the Snow Run board shows.

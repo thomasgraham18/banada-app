@@ -281,6 +281,8 @@ pub enum Icon {
     Monitor,
     /// Request help: a lifebuoy.
     Lifebuoy,
+    /// Mini-games: a die.
+    Games,
     /// Fold or unfold the sidebar: a window with its left part split off.
     Sidebar,
     ChevronRight,
@@ -343,6 +345,12 @@ pub fn icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             closed(vec![p(2.5, 3.5), p(17.5, 3.5), p(17.5, 13.5), p(2.5, 13.5)]);
             line(vec![p(10.0, 13.5), p(10.0, 17.0)]);
             line(vec![p(6.5, 17.0), p(13.5, 17.0)]);
+        }
+        Icon::Games => {
+            closed(vec![p(3.5, 3.5), p(16.5, 3.5), p(16.5, 16.5), p(3.5, 16.5)]);
+            for (x, y) in [(7.0, 7.0), (13.0, 7.0), (10.0, 10.0), (7.0, 13.0), (13.0, 13.0)] {
+                painter.circle_filled(p(x, y), 1.1 * scale, color);
+            }
         }
         Icon::Lifebuoy => {
             painter.circle_stroke(p(10.0, 10.0), 7.5 * scale, stroke);
