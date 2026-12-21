@@ -6,15 +6,22 @@
 use super::*;
 use banada_core::buddy::growth as all_points;
 use growth::{helps, progress, Help};
+use kit::sealed::{self, Signal};
 
 /// A grown buddy's size on the timeline.
 const ON_LINE: f32 = 96.0;
 const GAP: f32 = 16.0;
+/// The ice around a stage nobody has seen yet, and how long it takes to
+/// break: it strains, then bursts.
+const ICE: f32 = 124.0;
+const STRAIN: f32 = 1.1;
+const BURST: f32 = 0.9;
 
 impl BuddyUi {
     /// The page was left: a name not yet chosen is forgotten.
     pub fn left_page(&mut self) {
         self.rename = None;
+        self.thaw = None;
     }
 
     pub fn page(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, friends: &[Friend]) -> Option<Nav> {
@@ -29,7 +36,7 @@ impl BuddyUi {
                 }
                 self.who(ui, &dressed, settings);
                 ui.add_space(space::XXL);
-                growing_up(ui, &dressed, &save);
+                self.growing_up(ui, &dressed, settings);
                 ui.add_space(space::XL);
                 today(ui, &save);
                 ui.add_space(space::XXL);
@@ -124,6 +131,138 @@ impl BuddyUi {
                 ui.add_space(space::S);
                 numbers(ui, &save);
             });
+        });
+    }
+
+    /// The "Growing up" board: its four stages on a line, lit as far as it
+    /// is. What comes after the next one is sealed in ice (`kit::sealed`).
+    fn growing_up(&mut self, ui: &mut egui::Ui, d: &Dressed, settings: &mut SettingsStore) {
+        let save = &settings.get().buddy.clone();
+        let points = all_points(save.days, save.extra);
+        let next = d.stage.next();
+        kit::section_label(ui, "Growing up");
+        ui.add_space(space::XS);
+        let words = match next {
+            Some(next) => format!(
+                "{} of {} points to {}. That takes {} at most, less if you do things together.",
+                points,
+                next.from_points(),
+                next.label(),
+                kit::plural(lineup::days_until(next, points), "day")
+            ),
+            None => format!("{points} points, and as grown up as a buddy gets."),
+        };
+        ui.label(RichText::new(words).font(text(15.0)).color(kit::TEXT));
+        ui.add_space(space::S);
+
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 200.0), Sense::hover());
+        let column = rect.width() / 4.0;
+        let middle = |i: usize| rect.left() + column * (i as f32 + 0.5);
+        let ground = rect.bottom() - 30.0;
+        let line = rect.bottom() - 10.0;
+        let painter = ui.painter();
+        painter.hline(rect.x_range(), line, Stroke::new(2.0, kit::look().track));
+        let here = Stage::ALL.iter().position(|s| *s == d.stage).unwrap_or(0);
+        let seen = usize::from(save.seen_stage).min(here);
+        let moves = self.moves();
+        if seen < here && self.thaw.is_none() && ui.is_rect_visible(rect.shrink2(vec2(0.0, 60.0))) {
+            // Once only, and only when it can be seen.
+            settings.update(|s| s.buddy.seen_stage = here as u8);
+            self.thaw = moves.then(|| (seen, Instant::now()));
+        }
+        let (from, since) = self.thaw.map_or((seen, 0.0), |(from, at)| (from, at.elapsed().as_secs_f32()));
+        // Debug builds: `strain`, `burst` and `crack` hold a moment for a picture.
+        #[cfg(debug_assertions)]
+        let (from, since) = match () {
+            _ if previews("strain") => (0, STRAIN * 0.95),
+            _ if previews("burst") => (0, STRAIN + BURST * 0.25),
+            _ => (from, since),
+        };
+        // Animations off: it is simply open.
+        let from = if moves { from } else { here };
+        let ices: [Ice; 4] = std::array::from_fn(|i| ice(i, here, from, since));
+        let time = ui.input(|i| i.time);
+        let alive = moves && ui.input(|i| i.focused);
+        let signals: [Signal; 4] = std::array::from_fn(|i| if alive { Signal::at(i as u32, time) } else { Signal::still(i as u32) });
+        if ui.is_rect_visible(rect) {
+            if ices.iter().any(|i| matches!(i, Ice::Burst(_)) || matches!(i, Ice::Sealed(s) if *s > 0.0)) {
+                ui.ctx().request_repaint();
+            } else if alive && ices.iter().any(|i| *i != Ice::Open) {
+                let next = signals.iter().map(|s| s.next()).fold(1.0, f64::min);
+                ui.ctx().request_repaint_after(Duration::from_secs_f64(next));
+            }
+        }
+        let lit = match next {
+            Some(next) => {
+                let (from, to) = (d.stage.from_points(), next.from_points());
+                let along = points.saturating_sub(from) as f32 / (to - from) as f32;
+                egui::lerp(middle(here)..=middle(here + 1), along)
+            }
+            None => rect.right(),
+        };
+        kit::paint::neon_line(painter, vec![pos2(rect.left(), line), pos2(lit, line)], 2.0, kit::accent());
+        // The hat it will wear once it can.
+        let hat = save.wearing.filter(|h| save.hats.contains(h));
+        for (i, stage) in Stage::ALL.into_iter().enumerate() {
+            let block = Rect::from_center_size(pos2(middle(i), ground - ICE * 0.42), Vec2::splat(ICE));
+            let (now, alpha) = match ices[i] {
+                Ice::Sealed(strain) => {
+                    let hover = ui.interact(block, ui.scope_id().with(("ice", i)), Sense::hover());
+                    let crack = ui.ctx().animate_bool_with_time(hover.id, hover.hovered(), 0.35);
+                    #[cfg(debug_assertions)]
+                    let crack = if previews("crack") { 1.0 } else { crack };
+                    sealed::paint_frozen(painter, d.buddy.species, block, signals[i], crack, strain);
+                    hover.on_hover_text(if i == here + 2 {
+                        format!("The ice breaks when {} grows up", save.name)
+                    } else {
+                        "Frozen solid. Something is moving in there.".to_owned()
+                    });
+                    (false, 0.0)
+                }
+                Ice::Burst(t) => {
+                    sealed::paint_burst(painter, block, t);
+                    (true, t)
+                }
+                Ice::Open => (true, 1.0),
+            };
+            if now {
+                let then = Dressed { stage, hat: hat.filter(|_| stage > Stage::Hatchling), ..*d };
+                let alpha = alpha * if i <= here { 1.0 } else { 0.75 };
+                let size = ON_LINE * then.relative_size();
+                let pose = Pose { alpha, ..Pose::default() };
+                art::paint_stage(painter, &then, standing(&then, pos2(middle(i), ground), size), ON_LINE, pose, 0.0);
+            }
+            let color = if i <= here { kit::MINT } else if i == here + 1 { kit::AMBER } else { kit::MUTED };
+            painter.circle_filled(pos2(middle(i), line), 7.0, kit::look().ground);
+            kit::paint::neon_circle(painter, pos2(middle(i), line), 7.0, 2.0, color);
+            if i == here {
+                painter.circle_filled(pos2(middle(i), line), 3.5, color);
+            }
+        }
+        ui.add_space(space::S);
+        ui.columns(4, |columns| {
+            for (i, (ui, stage)) in columns.iter_mut().zip(Stage::ALL).enumerate() {
+                ui.vertical_centered(|ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    if matches!(ices[i], Ice::Sealed(_)) {
+                        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
+                        sealed::paint_name(ui.painter(), rect.center(), 16.0, signals[i]);
+                        kit::mono_label(ui, &format!("{} points", stage.from_points()), 11.0, kit::MUTED, 0.18);
+                        ui.label(RichText::new("No signal.").font(text(13.0)).color(kit::MUTED));
+                        return;
+                    }
+                    ui.label(RichText::new(stage.label()).font(text_strong(17.0)).color(kit::WARM_WHITE));
+                    let (when, color) = if i < here {
+                        ("Been there".to_owned(), kit::MINT)
+                    } else if i == here {
+                        ("Now".to_owned(), kit::MINT)
+                    } else {
+                        ("Sneak peek".to_owned(), kit::AMBER)
+                    };
+                    kit::mono_label(ui, &when, 11.0, color, 0.18);
+                    ui.label(RichText::new(stage.brings()).font(text(13.0)).color(kit::TEXT));
+                });
+            }
         });
     }
 
@@ -234,84 +373,32 @@ fn numbers(ui: &mut egui::Ui, save: &crate::services::settings::BuddySave) {
     });
 }
 
-/// The "Growing up" board: its four stages on a line, lit as far as it is.
-fn growing_up(ui: &mut egui::Ui, d: &Dressed, save: &crate::services::settings::BuddySave) {
-    let points = all_points(save.days, save.extra);
-    let next = d.stage.next();
-    kit::section_label(ui, "Growing up");
-    ui.add_space(space::XS);
-    let words = match next {
-        Some(next) => format!(
-            "{} of {} points to {}. That takes {} at most, less if you do things together.",
-            points,
-            next.from_points(),
-            next.label(),
-            kit::plural(lineup::days_until(next, points), "day")
-        ),
-        None => format!("{points} points, and as grown up as a buddy gets."),
-    };
-    ui.label(RichText::new(words).font(text(15.0)).color(kit::TEXT));
-    ui.add_space(space::S);
+#[cfg(debug_assertions)]
+fn previews(word: &str) -> bool {
+    std::env::var("BANADA_BUDDY_PREVIEW").is_ok_and(|v| v.split_whitespace().any(|w| w == word))
+}
 
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 200.0), Sense::hover());
-    let column = rect.width() / 4.0;
-    let middle = |i: usize| rect.left() + column * (i as f32 + 0.5);
-    let ground = rect.bottom() - 30.0;
-    let line = rect.bottom() - 10.0;
-    let painter = ui.painter();
-    painter.hline(rect.x_range(), line, Stroke::new(2.0, kit::look().track));
-    let here = Stage::ALL.iter().position(|s| *s == d.stage).unwrap_or(0);
-    let lit = match next {
-        Some(next) => {
-            let (from, to) = (d.stage.from_points(), next.from_points());
-            let along = points.saturating_sub(from) as f32 / (to - from) as f32;
-            egui::lerp(middle(here)..=middle(here + 1), along)
-        }
-        None => rect.right(),
-    };
-    kit::paint::neon_line(painter, vec![pos2(rect.left(), line), pos2(lit, line)], 2.0, kit::accent());
-    // The hat it will wear once it can.
-    let hat = save.wearing.filter(|h| save.hats.contains(h));
-    for (i, stage) in Stage::ALL.into_iter().enumerate() {
-        let hat = hat.filter(|_| stage > Stage::Hatchling);
-        let then = Dressed { stage, hat, ..*d };
-        // What is further away stays a secret: only its shadow.
-        let alpha = match i {
-            _ if i <= here => 1.0,
-            _ if i == here + 1 => 0.75,
-            _ => 0.14,
-        };
-        let size = ON_LINE * then.relative_size();
-        let pose = Pose { alpha, ..Pose::default() };
-        art::paint_stage(painter, &then, standing(&then, pos2(middle(i), ground), size), ON_LINE, pose, 0.0);
-        let color = if i <= here { kit::MINT } else if i == here + 1 { kit::AMBER } else { kit::MUTED };
-        painter.circle_filled(pos2(middle(i), line), 7.0, kit::look().ground);
-        kit::paint::neon_circle(painter, pos2(middle(i), line), 7.0, 2.0, color);
-        if i == here {
-            painter.circle_filled(pos2(middle(i), line), 3.5, color);
-        }
+/// What a stage on the timeline looks like: seen, or its ice (0 to 1:
+/// straining) or the pieces of it (0 to 1).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Ice {
+    Open,
+    Sealed(f32),
+    Burst(f32),
+}
+
+/// Stage `i` for a buddy at stage `here` whose page was last seen at `seen`,
+/// `since` seconds ago. The next stage is a sneak peek; what follows is sealed.
+fn ice(i: usize, here: usize, seen: usize, since: f32) -> Ice {
+    if i > here + 1 {
+        Ice::Sealed(0.0)
+    } else if i <= seen + 1 || since >= STRAIN + BURST {
+        Ice::Open
+    } else if since < STRAIN {
+        Ice::Sealed(since / STRAIN)
+    } else {
+        Ice::Burst((since - STRAIN) / BURST)
     }
-    ui.add_space(space::S);
-    ui.columns(4, |columns| {
-        for (i, (ui, stage)) in columns.iter_mut().zip(Stage::ALL).enumerate() {
-            ui.vertical_centered(|ui| {
-                ui.spacing_mut().item_spacing.y = 4.0;
-                ui.label(RichText::new(stage.label()).font(text_strong(17.0)).color(kit::WARM_WHITE));
-                let (when, color) = if i < here {
-                    ("Been there".to_owned(), kit::MINT)
-                } else if i == here {
-                    ("Now".to_owned(), kit::MINT)
-                } else if i == here + 1 {
-                    ("Sneak peek".to_owned(), kit::AMBER)
-                } else {
-                    (format!("{} points", stage.from_points()), kit::MUTED)
-                };
-                kit::mono_label(ui, &when, 11.0, color, 0.18);
-                let what = if i <= here + 1 { stage.brings() } else { "Still a secret." };
-                ui.label(RichText::new(what).font(text(13.0)).color(if i <= here + 1 { kit::TEXT } else { kit::MUTED }));
-            });
-        }
-    });
 }
 
 /// What helps it grow today, and what already did.
@@ -403,5 +490,23 @@ fn hats(ui: &mut egui::Ui, d: &Dressed, settings: &mut SettingsStore) {
             let on = save.wearing != Some(hat);
             settings.update(|s| s.buddy.wearing = on.then_some(hat));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_next_stage_can_be_seen() {
+        let all = |here, seen, since| -> [Ice; 4] { std::array::from_fn(|i| ice(i, here, seen, since)) };
+        let sealed = Ice::Sealed(0.0);
+        assert_eq!(all(0, 0, 9.0), [Ice::Open, Ice::Open, sealed, sealed]);
+        assert_eq!(all(2, 2, 0.0), [Ice::Open; 4]);
+        // It just became a Fledgling: Grown's ice strains, bursts and is gone.
+        assert_eq!(all(1, 0, 0.0), [Ice::Open, Ice::Open, sealed, sealed]);
+        assert!(matches!(all(1, 0, STRAIN / 2.0)[2], Ice::Sealed(s) if s > 0.4));
+        assert!(matches!(all(1, 0, STRAIN + 0.1)[2], Ice::Burst(_)));
+        assert_eq!(all(1, 0, STRAIN + BURST), [Ice::Open, Ice::Open, Ice::Open, sealed]);
     }
 }

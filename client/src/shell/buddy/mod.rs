@@ -167,6 +167,9 @@ pub struct BuddyUi {
     playing: Option<(Instant, Duration)>,
     /// Growth points it just got.
     gained: Option<(u32, Instant)>,
+    /// Its page shows the ice around newly unlocked stages break: which
+    /// stage it had when last seen, and since when.
+    thaw: Option<(usize, Instant)>,
     /// Home should scroll to its Updates list (the player said yes to several).
     pub show_updates: bool,
     /// Windows' "Animation effects" switch, looked up now and then.
@@ -192,6 +195,7 @@ impl Default for BuddyUi {
             played: None,
             playing: None,
             gained: None,
+            thaw: None,
             show_updates: false,
             motion: (true, None),
             #[cfg(debug_assertions)]

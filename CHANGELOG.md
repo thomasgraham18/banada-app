@@ -7,6 +7,10 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Changed
+- On your buddy's page only its next stage can be seen. The ones after it are sealed in frosted ice with
+  a glitching signal inside. The ice cracks when you point at it, and breaks when your buddy grows up.
+
 ## [0.17.0] - 2026-12-21
 
 The dark theme is also in Banada Panel 0.3.0.
