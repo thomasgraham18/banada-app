@@ -111,12 +111,12 @@ fn style(temper: Temper, species: Species) -> Style {
         Temper::Gremlin => Style { tempo: 1.0, bob: 0.06, lean: 0.14, sway: 0.05, hop: (8, 0.16), turn: 4 },
     };
     match species {
-        // On their bellies: they slide more than they tilt.
-        Species::Seal | Species::Narwhal => (s.lean, s.sway, s.hop.1) = (s.lean * 0.6, s.sway + 0.03, s.hop.1 * 0.6),
+        // Low down: they slide more than they tilt.
+        Species::Seal | Species::Narwhal | Species::Crab => (s.lean, s.sway, s.hop.1) = (s.lean * 0.6, s.sway + 0.03, s.hop.1 * 0.6),
         Species::Hare => s.hop = (s.hop.0 / 2, s.hop.1 * 1.4),
         Species::Penguin | Species::Puffin => s.lean *= 1.2,
         Species::Bear => (s.bob, s.hop.1) = (s.bob * 1.2, s.hop.1 * 0.7),
-        Species::Fox | Species::Owl => {}
+        Species::Fox | Species::Owl | Species::Reindeer | Species::Lynx | Species::Otter => {}
     }
     s
 }
