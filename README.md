@@ -58,7 +58,7 @@ every day, it should be a nice place to be. That is why there is an igloo, and w
 ## Buddies
 
 The first time Banada opens, a block of ice waits at the door. Four odd questions and three taps, and your
-buddy hatches: one of eight arctic animals, with its own two colours, its own temper and an aura nobody
+buddy hatches: one of twelve arctic animals, with its own two colours, its own temper and an aura nobody
 else has. Your answers have a say in all of it. Its mood tells you how things are.
 It turns up with a parcel when there is an update, holds a lantern while the server sleeps, and sleeps
 itself when nothing needs you.

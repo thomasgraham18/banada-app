@@ -7,6 +7,9 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- Four new buddies: reindeer, lynx, sea otter and snow crab. Buddies you already have stay as they are.
+
 ## [0.22.0] - 2026-12-21
 
 ### Fixed
