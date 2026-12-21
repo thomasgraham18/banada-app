@@ -8,7 +8,7 @@
 //! In the texts: `{name}` its own, `{owner}` who runs the server, `{who}` and
 //! `{pal}` a friend who is here and their buddy, `{pack}` and `{hours}` the
 //! pack played most, `{days}` days together, `{row}` days in a row, `{fish}`,
-//! `{best}`, `{metres}`, `{pets}`, and `{what}` and `{ago}` in a memory. A
+//! `{best}`, `{metres}`, `{pets}`, `{title}` and `{artist}` of the song that plays, and `{what}` and `{ago}` in a memory. A
 //! topic that uses one must ask for it in `when`.
 
 use banada_core::buddy::{Species, Stage, Temper};
@@ -30,6 +30,8 @@ pub enum For {
     Pet,
     /// A slide in Snow Run ended.
     Slide,
+    /// Music or a video plays, and it dances.
+    Song,
     /// It was asked to be quiet, or that it may talk again.
     Shh,
     TalkAgain,
@@ -80,6 +82,10 @@ pub enum When {
     About(&'static str, &'static str),
     /// The slide that just ended: from this many metres, to below that.
     Slid(u32, u32),
+    /// The song that plays has a title and an artist.
+    Titled,
+    /// So has it, and the one before was by the same artist.
+    SameArtist,
     Record,
 }
 
@@ -525,6 +531,24 @@ pub const TOPICS: &[Topic] = &[
     topic(Slide, 6, &[Is(Brave), Slid(500, u32::MAX)], &["Fear? Never heard of it. What was that crunch?"]),
     topic(Slide, 6, &[Is(Chatty), Slid(500, u32::MAX)], &["I narrated the whole thing! Did you hear? Again from the top?"]),
     topic(Slide, 6, &[Is(Gremlin), Slid(500, u32::MAX)], &["I may have bitten an icicle on the way past."]),
+
+    // ------------------------------------------------------------- Song ---
+    // Not everything is a song: the lines without a title may be about a video.
+    topic(Song, 6, &[], &["Ooh, what's this? I like it.", "My feet started without me.", "Turn it up! Or don't. I'm dancing anyway.", "This is my jam. They're all my jam.", "Dance floor's open. It's ice. Careful."]),
+    topic(Song, 10, &[Titled], &["Ooh, {title}! Good pick.", "{title}! I know this one. I don't, but I will.", "{artist}! You have good ears.", "{title} goes straight to my feet.", "Is this {artist}? I'm a fan as of now."]),
+    topic(Song, 24, &[SameArtist], &["{artist} again? I'm not complaining.", "More {artist}! Yes please.", "Two in a row by {artist}. I see how it is."]),
+    topic(Song, 7, &[Is(Sleepy)], &["I'm dancing lying down. On the inside.", "Mm. Good one to nod off to. Nod. Nod."]),
+    topic(Song, 7, &[Is(Sleepy), Titled], &["{title}. I'll dream along to this."]),
+    topic(Song, 7, &[Is(Nosy)], &["What are we listening to? Who picked it? Was it you?", "Where does the sound come from? I checked behind the igloo."]),
+    topic(Song, 7, &[Is(Nosy), Titled], &["{artist}, hm? Tell me everything about {artist}."]),
+    topic(Song, 7, &[Is(Brave)], &["I dance like nobody's watching. Everybody may watch.", "Stand back. I'm about to do the big move."]),
+    topic(Song, 7, &[Is(Brave), Titled], &["{title}! I'd march into a blizzard to this."]),
+    topic(Song, 7, &[Is(Chatty)], &["Music! Music! I love music! Do you love music?", "I'd sing along but I'd never stop!"]),
+    topic(Song, 7, &[Is(Chatty), Titled], &["{title}! {title}! Sorry. I just like saying it!"]),
+    topic(Song, 7, &[Is(Gremlin)], &["I'm going to dance on something I shouldn't.", "Louder. The neighbours are snow."]),
+    topic(Song, 7, &[Is(Gremlin), Titled], &["I'm stealing {title}. It's mine now."]),
+    topic(Song, 6, &[Now(Part::Night)], &["A midnight disco. Just us and the ice."]),
+    topic(Song, 6, &[Now(Part::Morning)], &["Dancing before noon! Today's going to be good."]),
 
     // -------------------------------------------------------------- Shh ---
     topic(Shh, 10, &[], &["Okay. I'll just sit here with you. Quietly.", "Shh it is. You can still pat me, though."]),

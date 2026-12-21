@@ -379,6 +379,21 @@ pub fn paint_lantern(painter: &Painter, rect: Rect) {
     });
 }
 
+/// A music note `tall` points high around `at`: one, or (`pair`) two tied together.
+pub fn paint_note(painter: &Painter, at: Pos2, tall: f32, pair: bool, color: Color32, pose: Pose) {
+    let (w, lines) = if pair {
+        (34.0, r##"<ellipse cx="8" cy="26" rx="5" ry="3.8" transform="rotate(-20 8 26)"/><ellipse cx="25" cy="23" rx="5" ry="3.8" transform="rotate(-20 25 23)"/><path d="M12.7 24.5 V7 L29.7 4 V21.5 M12.7 12 L29.7 9" fill="none"/>"##)
+    } else {
+        (24.0, r##"<ellipse cx="8" cy="26" rx="5" ry="3.8" transform="rotate(-20 8 26)"/><path d="M12.7 24.5 V3 Q13.5 9 18 11 Q21 13 18.5 18" fill="none"/>"##)
+    };
+    let rect = Rect::from_center_size(at, vec2(w, 32.0) * tall / 32.0);
+    let c = hex(color);
+    sprite::paint(painter, &format!("note{pair}{c}"), [0.0, 0.0, w, 32.0], 13.0, rect, pose, |f| {
+        let width = 1.6 * f.unit;
+        f.glow(4.0, color, &format!(r##"<g fill="{GROUND_HEX}" stroke="{c}" stroke-width="{width:.2}" stroke-linecap="round" stroke-linejoin="round">{lines}</g>"##))
+    });
+}
+
 /// A hat on its own, for the list of hats; dim until earned.
 pub fn paint_hat(painter: &Painter, rect: Rect, hat: Hat, earned: bool) {
     paint_feat(painter, rect, hat.feat(), earned);

@@ -27,6 +27,7 @@ use crate::{
         settings::{SettingsStore, StartPage},
         content::{self, ContentChecks},
         discord::{self, Discord},
+        media::Media,
         friends::{Friends, Mine},
         tasks::{Ended, Tasks},
         updates::Updates,
@@ -95,6 +96,7 @@ pub struct App {
     pc_check: check_page::PcCheck,
     /// What the player's Discord profile shows.
     discord: Discord,
+    media: Media,
     /// Signing in with Discord.
     account: Account,
     buddy: buddy::BuddyUi,
@@ -167,6 +169,7 @@ impl App {
             help: Default::default(),
             pc_check: Default::default(),
             discord: Default::default(),
+            media: Default::default(),
             account,
             buddy: Default::default(),
             snow_run: Default::default(),
@@ -344,6 +347,15 @@ impl App {
         if let Some((metres, fish)) = self.snow_run.just_slid() {
             self.buddy.slid(metres, &mut self.settings, &mut self.notes);
             self.snow_run.brought(self.games.igloo.update(|i| fished(i, fish)));
+        }
+        let settings = self.settings.get();
+        let dances = !self.hidden && buddy::has_buddy(settings) && !settings.skip_buddy_dance;
+        self.media.listen(dances, || {
+            let ctx = ctx.clone();
+            Box::new(move || ctx.request_repaint())
+        });
+        if let Some(wait) = self.buddy.hear(self.media.playing()) {
+            ctx.request_repaint_after(wait);
         }
         self.poll_buddy();
         let repaint = {
