@@ -223,6 +223,9 @@ pub struct SnowRun {
     slid: Option<(u32, u32)>,
     /// Sardines the fish of this run came to.
     sardines: u32,
+    /// What the buddy says about the slide that just ended.
+    says: Option<String>,
+    dice: buddy::talk::Dice,
 }
 
 impl SnowRun {
@@ -284,8 +287,15 @@ impl SnowRun {
                         s.buddy.slides = s.buddy.slides.saturating_add(1);
                     });
                     self.slid = Some((metres, fish));
+                    self.says = buddy::talk::after_slide(metres, metres > best, settings, &mut self.dice);
                 }
                 self.draw(ui, rect, &dressed, trail);
+                if let (Phase::Over, Some(says)) = (self.phase, &self.says) {
+                    // Over its head, in the empty sky.
+                    let k = rect.width() / SCENE.x;
+                    let tag = Rect::from_min_size(rect.min + vec2(24.0, 16.0), vec2(230.0, 92.0));
+                    buddy::speech_tag(ui, tag, rect.min + vec2(BUDDY_X, 190.0) * k, says, None, false);
+                }
                 ui.add_space(space::L);
                 words(ui, settings, dressed, friends);
             });

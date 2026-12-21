@@ -120,6 +120,10 @@ fn change(settings: &mut SettingsStore, notes: &mut Notifications, f: impl FnOnc
     let now = stage(save);
     if now > before {
         notes.push(Level::Success, format!("{} grew up: {}", save.name, now.label()), now.brings());
+        settings.update(|s| {
+            let day = s.buddy.last_day.clone();
+            s.buddy.memories.news(&day, "stage", now.label());
+        });
     }
 }
 
@@ -166,6 +170,10 @@ pub fn achieve(seen: &[Feat], settings: &mut SettingsStore, notes: &mut Notifica
         if had {
             continue;
         }
+        settings.update(|s| {
+            let day = s.buddy.last_day.clone();
+            s.buddy.memories.news(&day, "feat", feat.word());
+        });
         let name = &settings.get().buddy.name;
         let with = hat.map_or_else(String::new, |h| format!(" It comes with a hat: {}.", h.label().to_lowercase()));
         notes.push(Level::Success, format!("{name} achieved: {}", feat.label()), format!("{}.{with}", feat.how()));
