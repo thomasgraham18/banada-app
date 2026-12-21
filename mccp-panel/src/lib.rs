@@ -328,7 +328,9 @@ impl McServerUi {
     /// Why the server crashed, from its crash report, if it wrote one.
     pub fn crash_words(&self) -> Option<String> {
         let (_, lines) = self.crash.as_ref()?;
-        mcbackup::crash_summary(lines).into_iter().next()
+        let lines = mcbackup::crash_summary(lines);
+        // The error itself says more than the "Description:" above it.
+        lines.iter().find(|l| !l.starts_with("Description:")).or(lines.first()).cloned()
     }
 
     /// Read `folder` again, on a thread of its own.

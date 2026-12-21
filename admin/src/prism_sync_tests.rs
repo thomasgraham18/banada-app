@@ -55,6 +55,7 @@ impl World {
             ("config/a.toml", "a = 1\n"),
             ("config/private/notes.md", "mine"),
             ("saves/World/level.dat", "world"),
+            ("assets/skins/ab/abcd", "face"),
             (".fabric/processedMods/x.jar", "cache"),
             ("mods-backup/old/shared-0.jar", "old"),
             ("Distant_Horizons_server_data/x/data.sqlite", "lod"),
@@ -176,6 +177,7 @@ fn ships_only_what_should_ship() {
         "minecraft/options.txt",
         "minecraft/config/private/notes.md",
         "minecraft/saves",
+        "minecraft/assets",
         "minecraft/.fabric",
         "minecraft/mods-backup",
         "minecraft/Distant_Horizons_server_data",
@@ -300,6 +302,7 @@ fn a_failed_start_puts_everything_back() {
     let swapped = swap_server_mods(&look, &staged, "t1").unwrap();
     assert_eq!(w.server_mods(), ["content-1.jar", "hud-1.jar", "perms-1.jar", "shared-2.jar"]);
     swapped.undo().unwrap();
+    assert!(!w.server().join("mods/.removed/t1").exists(), "no empty folder left behind");
     staged.discard();
     assert_eq!(w.server_mods(), ["hud-1.jar", "perms-1.jar", "shared-1.jar"]);
     assert!(w.in_pack("minecraft/mods/shared-1.jar").is_file(), "the pack wasn't touched");

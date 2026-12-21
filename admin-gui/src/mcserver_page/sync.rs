@@ -71,6 +71,8 @@ impl ExtraTab for SyncUi {
     fn push_target(&self) -> Option<Result<String, String>> {
         let chosen = self.packs.iter().find(|(id, _, _)| Some(id) == self.chosen.as_ref());
         Some(match chosen {
+            // A linked pack's Prism instance gets the file too.
+            Some((id, name, _)) if self.ws.as_ref().is_some_and(|ws| prism_sync::is_linked(ws, id)) => Ok(format!("{name} and Prism")),
             Some((_, name, _)) => Ok(name.clone()),
             None => Err("To push configs to friends, choose a pack on the Pack sync tab first.".into()),
         })

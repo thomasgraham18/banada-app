@@ -59,6 +59,9 @@ struct Picker {
     name: String,
 }
 
+/// A change to the link, made before looking.
+type First = Box<dyn FnOnce(&Workspace, Option<&ServerInfo>, &HashCache) -> Result<(), AdminError> + Send>;
+
 /// A look (or a change to the link, then a look) on its own thread.
 struct Looking {
     pack: String,
@@ -70,8 +73,8 @@ pub struct PrismUi {
     cache: Arc<HashCache>,
     seen: BTreeMap<String, Seen>,
     looking: Option<Looking>,
-    /// Packs still to look at.
-    waiting: Vec<String>,
+    /// Packs still to look at, and what to do first.
+    waiting: Vec<(String, Option<First>)>,
     stale: bool,
     picker: Option<Picker>,
     /// The pack whose changes are open.
@@ -403,14 +406,19 @@ fn look_now(ws: &Workspace, pack: &str, server: Option<&ServerInfo>, cache: &Has
     }
 }
 
-/// Do `first` (a change to the link), then look, on a thread.
+/// Change the link, then look: started by [`update`] once the server is known.
 fn look_after(app: &mut App, pack: &str, first: impl FnOnce(&Workspace, Option<&ServerInfo>, &HashCache) -> Result<(), AdminError> + Send + 'static) {
+    app.prism.waiting.insert(0, (pack.to_owned(), Some(Box::new(first))));
+}
+
+fn start_look(app: &mut App, pack: &str, first: Option<First>) {
     let Some(ws) = app.ws.clone() else { return };
     let server = app.mcserver.panel.info().filter(|_| server_for(app, pack)).cloned();
     let (cache, egui, id) = (app.prism.cache.clone(), app.egui.clone(), pack.to_owned());
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let seen = match first(&ws, server.as_ref(), &cache) {
+        let done = first.map_or(Ok(()), |first| first(&ws, server.as_ref(), &cache));
+        let seen = match done {
             Ok(()) => look_now(&ws, &id, server.as_ref(), &cache),
             Err(e) => Seen::Failed(e.to_string()),
         };
@@ -435,10 +443,11 @@ pub fn update(app: &mut App, packs: &[PackDoc]) {
         return;
     }
     if std::mem::take(&mut app.prism.stale) {
-        app.prism.waiting = packs.iter().map(|p| p.id.clone()).collect();
+        app.prism.waiting.retain(|(_, first)| first.is_some());
+        app.prism.waiting.extend(packs.iter().map(|p| (p.id.clone(), None)));
         app.prism.seen.retain(|id, _| packs.iter().any(|p| &p.id == id));
     }
-    let Some(next) = app.prism.waiting.first().cloned() else { return };
+    let Some(next) = app.prism.waiting.first().map(|(id, _)| id.clone()) else { return };
     if server_for(app, &next) {
         let egui = app.egui.clone();
         app.mcserver.panel.prepare(&app.config.mc, &egui);
@@ -447,8 +456,8 @@ pub fn update(app: &mut App, packs: &[PackDoc]) {
             return;
         }
     }
-    app.prism.waiting.remove(0);
-    look_after(app, &next, |_, _, _| Ok(()));
+    let (_, first) = app.prism.waiting.remove(0);
+    start_look(app, &next, first);
 }
 
 pub fn perform(app: &mut App, todo: PrismDo) {
@@ -459,8 +468,11 @@ pub fn perform(app: &mut App, todo: PrismDo) {
                 app.status = Some(("No Prism Launcher instances were found on this PC.".into(), true));
                 return;
             }
-            let name = instances[0].name.clone();
-            app.prism.picker = Some(Picker { pack, instances, chosen: 0, name });
+            // Linking again: start from the instance it has now.
+            let now = pack.as_ref().zip(app.ws.as_ref()).and_then(|(id, ws)| prism_sync::load_link(ws, id).ok().flatten());
+            let chosen = now.and_then(|l| instances.iter().position(|i| i.folder == l.instance)).unwrap_or(0);
+            let name = instances[chosen].name.clone();
+            app.prism.picker = Some(Picker { pack, instances, chosen, name });
         }
         PrismDo::CancelPick => app.prism.picker = None,
         PrismDo::Link => link(app),
@@ -470,7 +482,10 @@ pub fn perform(app: &mut App, todo: PrismDo) {
         }
         PrismDo::Look(pack) => {
             app.status = None;
-            // The server folder too: its mods may have changed outside Banada.
+            // The server too: its version may have changed outside Banada.
+            if server_for(app, &pack) {
+                rescan(app);
+            }
             look_after(app, &pack, |_, _, _| Ok(()));
         }
         PrismDo::Open(pack) => {
@@ -519,6 +534,11 @@ fn link(app: &mut App) {
         }
     };
     let new = picker.pack.is_none();
+    // No pack goes with the server yet, so this one does.
+    if app.config.mc.server.is_some() && app.config.mc_sync_pack.is_none() {
+        app.config.mc_sync_pack = Some(id.clone());
+        crate::config::save(&app.config);
+    }
     look_after(app, &id, {
         let id = id.clone();
         move |ws, server, cache| prism_sync::link(ws, &id, &folder, server.map(|s| s.folder.as_path()), cache).map(|_| ())
@@ -578,11 +598,12 @@ fn link_button(ui: &mut egui::Ui, text: &str) -> bool {
 /// The Prism part of a pack's card.
 pub fn draw(ui: &mut egui::Ui, app: &mut App, pack: &str, busy: bool) -> Option<PrismDo> {
     let mut todo = None;
-    let looking = app.prism.looking.as_ref().is_some_and(|l| l.pack == pack) || app.prism.waiting.iter().any(|w| w == pack);
+    let looking = app.prism.looking.as_ref().is_some_and(|l| l.pack == pack) || app.prism.waiting.iter().any(|(w, _)| w == pack);
     let running = app.prism.run.as_ref().is_some_and(|r| r.pack == pack);
     let has_server = server_for(app, pack);
     let online = app.mcserver.panel.online();
     let server_alive = app.mcserver.panel.alive();
+    let progress = app.progress.clone().or_else(|| app.busy.clone());
     let id = pack.to_owned();
     ui.add_space(8.0);
     kit::divider(ui);
@@ -590,6 +611,13 @@ pub fn draw(ui: &mut egui::Ui, app: &mut App, pack: &str, busy: bool) -> Option<
     let PrismUi { seen, open, confirm, all_mods, filter, notes, picker, .. } = &mut app.prism;
     let enabled = !busy && !looking && !running;
     match seen.get(pack) {
+        _ if running => {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(RichText::new("Syncing from Prism").font(bold(14.0)).color(ACCENT));
+            });
+            ui.label(RichText::new(progress.unwrap_or_default()).color(DESC));
+        }
         None => {
             ui.horizontal(|ui| {
                 ui.spinner();
@@ -771,13 +799,15 @@ impl Review<'_> {
     }
 
     fn dest_menu(&self, ui: &mut egui::Ui, salt: &str, key: &str, dest: Dest) -> Option<PrismDo> {
-        let choices: Vec<(String, String)> = Dest::ALL.iter().map(|d| (d.label().to_owned(), d.label().to_owned())).collect();
-        let mut current = dest.label().to_owned();
-        let changed = ui
-            .add_enabled_ui(self.enabled, |ui| dropdown(ui, &format!("dest-{salt}-{key}"), dest.label(), &choices, &mut current))
-            .inner;
-        let picked = Dest::ALL.into_iter().find(|d| d.label() == current)?;
-        (changed && picked != dest).then(|| PrismDo::Dest(self.id.to_owned(), key.to_owned(), picked))
+        let mut picked = dest;
+        ui.add_enabled_ui(self.enabled, |ui| {
+            egui::ComboBox::from_id_salt((salt, self.id, key)).width(170.0).selected_text(dest.label()).show_ui(ui, |ui| {
+                for d in Dest::ALL {
+                    ui.selectable_value(&mut picked, d, d.label());
+                }
+            });
+        });
+        (picked != dest).then(|| PrismDo::Dest(self.id.to_owned(), key.to_owned(), picked))
     }
 
     fn other_files(&self, ui: &mut egui::Ui) {

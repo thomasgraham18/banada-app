@@ -131,6 +131,11 @@ fn link_path(ws: &Workspace, pack_id: &str) -> PathBuf {
     ws.root.join(LINKS_FOLDER).join(format!("{pack_id}.json"))
 }
 
+/// Has this pack a link (without reading it)?
+pub fn is_linked(ws: &Workspace, pack_id: &str) -> bool {
+    link_path(ws, pack_id).is_file()
+}
+
 /// The pack's link, or `None` when it has none.
 pub fn load_link(ws: &Workspace, pack_id: &str) -> Result<Option<Link>> {
     let path = link_path(ws, pack_id);
@@ -259,7 +264,9 @@ fn never(rel: &str) -> bool {
     }
     let first = parts.next().unwrap_or_default();
     let in_folder = parts.next().is_some();
-    never_shipped(rel) || (in_folder && (PRISM_SKIPS.contains(&first) || first.starts_with("mods-backup")))
+    // Faces of players seen online: new ones turn up all the time.
+    let skins = lower.split_once('/').is_some_and(|(_, r)| r.starts_with("assets/skins/"));
+    skins || never_shipped(rel) || (in_folder && (PRISM_SKIPS.contains(&first) || first.starts_with("mods-backup")))
 }
 
 /// One file of the instance.
@@ -966,6 +973,8 @@ impl Swapped {
                 problems.push(format!("{} is still there, so the old one stays in {}", was.display(), now.display()));
             } else if let Err(e) = fs::rename(&now, &was) {
                 problems.push(format!("couldn't put {} back from {}: {e}", was.display(), now.display()));
+            } else if let Some(dir) = now.parent() {
+                let _ = fs::remove_dir(dir); // only once it's empty
             }
         }
         if problems.is_empty() {
