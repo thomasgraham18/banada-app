@@ -328,3 +328,97 @@ fn a_sitting_ends_with_the_pack_or_the_year() {
     assert_eq!(year.longest, Longest { minutes: 2, day: "04-03".into(), pack: "a".into() });
     assert_eq!((year.packs["a"], year.packs["b"]), (2, 1));
 }
+
+#[test]
+fn a_clock_set_back_into_2026_leaves_the_winter_alone() {
+    let data = Data::new("winter-back");
+    let igloo = IglooSave::default();
+    let days = || data.year("sam", 2026).unwrap().first_winter.unwrap().days;
+    let mut recorder = data.recorder("sam");
+    recorder.snapshot("2026-12-28", &buddy(7, "2026-12-20"), &igloo);
+    recorder.record(&[opened("2027-05-01")]);
+    recorder.snapshot("2026-12-30", &buddy(99, "2026-12-20"), &igloo);
+    drop(recorder);
+    assert_eq!(days(), 7);
+    // Also after a restart, when only the file tells.
+    data.recorder("sam").snapshot("2026-12-30", &buddy(99, "2026-12-20"), &igloo);
+    assert_eq!(days(), 7);
+}
+
+#[test]
+fn the_winters_totals_never_go_down() {
+    let data = Data::new("winter-down");
+    let mut full = buddy(5, "2026-12-20");
+    full.tools = vec!["repair".into()];
+    (full.memories.pets, full.memories.parts, full.memories.in_a_row) = (30, [1, 0, 4, 0], 5);
+    full.memories.packs.insert("Snowpack".into(), 80);
+    data.recorder("sam").snapshot("2026-12-24", &full, &IglooSave::default());
+    // Somebody else was signed in: the buddy is back, without its memories.
+    let mut back = buddy(6, "2026-12-20");
+    back.tools = vec!["send".into(), "repair".into()];
+    (back.memories.pets, back.memories.parts, back.memories.in_a_row) = (1, [0, 1, 0, 0], 1);
+    back.memories.packs.insert("Other".into(), 3);
+    let mut recorder = data.recorder("sam");
+    for _ in 0..2 {
+        recorder.snapshot("2026-12-25", &back, &IglooSave::default());
+    }
+    drop(recorder);
+    let winter = data.year("sam", 2026).unwrap().first_winter.unwrap();
+    assert_eq!((winter.days, winter.pets, winter.parts, winter.in_a_row), (6, 30, [1, 1, 4, 0], 1));
+    assert_eq!((winter.packs["Snowpack"], winter.packs["Other"], winter.tools), (80, 3, vec!["repair".to_owned(), "send".into()]));
+}
+
+#[test]
+fn a_file_in_use_loses_nothing() {
+    let data = Data::new("in-use");
+    data.recorder("sam").record(&[opened("2027-01-01")]);
+    let path = file(&data.0, "sam", 2027);
+    let kept = path.with_extension("kept");
+    fs::rename(&path, &kept).unwrap();
+    // A folder in its place can't be read either.
+    fs::create_dir(&path).unwrap();
+    let mut recorder = data.recorder("sam");
+    recorder.record(&[opened("2027-01-02")]);
+    recorder.record(&[note("2027-01-02", Event::Pet)]);
+    assert_eq!(recorder.waiting.len(), 2);
+    fs::remove_dir(&path).unwrap();
+    fs::rename(&kept, &path).unwrap();
+    // Quitting tries once more.
+    drop(recorder);
+    let year = data.year("sam", 2027).unwrap();
+    assert_eq!((year.total_days(), year.pets), (2, 1));
+}
+
+#[test]
+fn a_save_that_failed_is_tried_again() {
+    let data = Data::new("again");
+    let path = file(&data.0, "sam", 2026);
+    let mut recorder = data.recorder("sam");
+    recorder.record(&[opened("2026-12-31")]);
+    // Written by now, or soon; then a folder is in the way of the next one.
+    recorder.saver = None;
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    recorder.record(&[note("2026-12-31", Event::Pet)]);
+    // Longer than it is patient with one save.
+    thread::sleep(Duration::from_millis(1500));
+    fs::remove_dir(&path).unwrap();
+    recorder.record(&[opened("2027-01-01")]);
+    drop(recorder);
+    assert_eq!((data.year("sam", 2026).unwrap().pets, data.year("sam", 2027).unwrap().total_days()), (1, 1));
+}
+
+#[test]
+fn years_that_couldnt_be_moved_go_to_nobody_else() {
+    let data = Data::new("stuck");
+    data.recorder("local").record(&[opened("2027-06-01")]);
+    // Sam signed in, but the folder was in use.
+    let mut recorder = Recorder::new(Some(data.0.clone()));
+    (recorder.who, recorder.home) = ("sam".into(), LOCAL.into());
+    recorder.record(&[opened("2027-06-02")]);
+    recorder.set_who("jo");
+    recorder.record(&[opened("2027-06-03")]);
+    drop(recorder);
+    assert_eq!(data.year("sam", 2027).unwrap().total_days(), 2);
+    assert_eq!((data.year("jo", 2027).unwrap().total_days(), data.year("local", 2027)), (1, None));
+}

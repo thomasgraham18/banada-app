@@ -22,13 +22,14 @@ use std::{
     path::{Path, PathBuf},
     sync::mpsc::{self, Sender},
     thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
 
 use banada_core::pc::days_since_1970;
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use super::{log, memories::Part, settings::BuddySave, settings::Settings};
+use super::{account::patiently, log, memories::Part, settings::BuddySave, settings::Settings};
 use crate::games::{blackjack::Outcome, save::IglooSave};
 
 const SCHEMA: u32 = 1;
@@ -45,6 +46,10 @@ const NAME: usize = 64;
 /// can still be copied.
 const FIRST_WINTER: u16 = 2026;
 const LATE_COPY: &str = "2027-01";
+/// A file in use by another program is tried again this often; until then so
+/// many events wait.
+const TRY_AGAIN: Duration = Duration::from_secs(2);
+const WAITING: usize = 2000;
 
 // --------------------------------------------------------------- events ---
 
@@ -266,6 +271,40 @@ impl FirstWinter {
             nights_cleared: igloo.nights.iter().filter(|n| n.cleared).count() as u32,
             pearls: igloo.nights.iter().flat_map(|n| n.pearls).filter(|p| *p).count() as u32,
         }
+    }
+
+    /// These newer numbers on top of what was copied before. Totals only go
+    /// up: a buddy that comes back from the site after another account was
+    /// signed in, or after the settings were lost, has forgotten its memories.
+    fn on_top_of(mut self, old: &FirstWinter) -> Self {
+        for (new, old) in [
+            (&mut self.days, old.days),
+            (&mut self.played, old.played),
+            (&mut self.best, old.best),
+            (&mut self.brought, old.brought),
+            (&mut self.fish, old.fish),
+            (&mut self.slides, old.slides),
+            (&mut self.pets, old.pets),
+            (&mut self.nights_cleared, old.nights_cleared),
+            (&mut self.pearls, old.pearls),
+        ] {
+            *new = (*new).max(old);
+        }
+        self.parts = std::array::from_fn(|i| self.parts[i].max(old.parts[i]));
+        if self.since.is_empty() || (!old.since.is_empty() && old.since < self.since) {
+            self.since.clone_from(&old.since);
+        }
+        for (new, old) in [(&mut self.tools, &old.tools), (&mut self.hats, &old.hats), (&mut self.feats, &old.feats)] {
+            // In the order they came.
+            let more: Vec<String> = new.drain(..).filter(|w| !old.contains(w)).collect();
+            new.extend(old.iter().cloned().chain(more));
+        }
+        for (pack, minutes) in &old.packs {
+            let now = self.packs.entry(pack.clone()).or_default();
+            *now = (*now).max(*minutes);
+        }
+        while self.packs.len() > PACKS && drop_least(&mut self.packs, |m| *m) {}
+        self
     }
 }
 
@@ -631,17 +670,18 @@ fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         fs::create_dir_all(dir)?;
     }
     let tmp = path.with_extension("json.tmp");
-    let mut out = fs::File::create(&tmp)?;
+    let mut out = patiently(|| fs::File::create(&tmp))?;
     out.write_all(bytes)?;
     out.sync_all()?;
     drop(out);
-    fs::rename(&tmp, path)
+    patiently(|| fs::rename(&tmp, path))
 }
 
 type Saves = Sender<(PathBuf, Vec<u8>)>;
 
 /// One thread writes in order; of several saves of a file only the newest.
-/// Dropping it waits for the last one.
+/// One that fails is tried again with the next, and at the end. Dropping it
+/// waits for the last one.
 struct Saver(Option<(Saves, JoinHandle<()>)>);
 
 impl Saver {
@@ -650,13 +690,23 @@ impl Saver {
         let thread = thread::Builder::new()
             .name("year".into())
             .spawn(move || {
-                while let Ok((path, bytes)) = rx.recv() {
-                    let mut latest = BTreeMap::from([(path, bytes)]);
-                    latest.extend(rx.try_iter());
-                    for (path, bytes) in latest {
-                        if let Err(e) = write(&path, &bytes) {
+                let mut left: BTreeMap<PathBuf, Vec<u8>> = BTreeMap::new();
+                let mut told = false;
+                loop {
+                    let next = rx.recv();
+                    let last = next.is_err();
+                    left.extend(next);
+                    left.extend(rx.try_iter());
+                    left.retain(|path, bytes| {
+                        let Err(e) = write(path, bytes) else { return false };
+                        // Once: the other errors in the diagnostics matter more.
+                        if !std::mem::replace(&mut told, true) {
                             log::error(format!("year: couldn't save: {}", e.kind()));
                         }
+                        true
+                    });
+                    if last {
+                        break;
                     }
                 }
             })
@@ -684,7 +734,15 @@ pub struct Recorder {
     data: Option<PathBuf>,
     /// "" until `set_who` was called.
     who: String,
+    /// Whose folder is written: `who`, or still `local` if that couldn't be
+    /// moved (the next start tries again).
+    home: String,
     years: BTreeMap<u16, Slot>,
+    /// Files in use by another program, since when, and what waits for them.
+    locked: BTreeMap<u16, Instant>,
+    waiting: Vec<Note>,
+    /// There was a file for a year after the First Winter's (looked up once).
+    later: Option<bool>,
     saver: Option<Saver>,
     /// The lineup the names were last checked against.
     lineup: Option<BTreeSet<String>>,
@@ -695,7 +753,18 @@ pub struct Recorder {
 impl Recorder {
     /// `data`: the app's data folder (`None`: nothing is kept).
     pub fn new(data: Option<PathBuf>) -> Self {
-        Recorder { data, who: String::new(), years: BTreeMap::new(), saver: None, lineup: None, told: false }
+        Recorder {
+            data,
+            who: String::new(),
+            home: String::new(),
+            years: BTreeMap::new(),
+            locked: BTreeMap::new(),
+            waiting: Vec::new(),
+            later: None,
+            saver: None,
+            lineup: None,
+            told: false,
+        }
     }
 
     /// Whose buddy this is now (`who`). Ask all the time: the first sign-in
@@ -705,30 +774,58 @@ impl Recorder {
             return;
         }
         // Everything on disk before a folder moves.
+        self.last_try();
         self.saver = None;
         self.years.clear();
+        self.locked.clear();
+        self.later = None;
         self.lineup = None;
-        self.who = who.to_owned();
+        let waiting = std::mem::take(&mut self.waiting);
+        let before = std::mem::replace(&mut self.who, who.to_owned());
+        let home = std::mem::replace(&mut self.home, who.to_owned());
         let Some(data) = &self.data else { return };
         let local = folder(data, LOCAL);
+        // It couldn't be moved to the last player: not the next one's either.
+        if home == LOCAL && before != LOCAL && patiently(|| fs::rename(&local, folder(data, &before))).is_err() {
+            return;
+        }
         if who == LOCAL || !local.is_dir() {
             return;
         }
-        // Somebody who has years here already doesn't get these too, and
-        // nobody after them may: set them aside.
-        let mut to = folder(data, who);
+        let failed = |e: std::io::Error| log::error(format!("year: couldn't move the years from before signing in: {}", e.kind()));
+        let to = folder(data, who);
         if to.exists() {
-            to = local.with_file_name(format!("{LOCAL}.old-{}", now_millis()));
+            // Somebody who has years here already doesn't get these too, and
+            // nobody after them may: set them aside.
+            let aside = local.with_file_name(format!("{LOCAL}.old-{}", now_millis()));
+            patiently(|| fs::rename(&local, &aside)).unwrap_or_else(failed);
+            return;
         }
-        if let Err(e) = fs::rename(&local, to) {
-            log::error(format!("year: couldn't move the years from before signing in: {}", e.kind()));
+        if let Err(e) = patiently(|| fs::rename(&local, &to)) {
+            failed(e);
+            // Go on in there: a folder of their own now would be in the way
+            // of moving it later.
+            self.home = LOCAL.to_owned();
+        }
+        if before == LOCAL {
+            self.waiting = waiting;
         }
     }
 
-    /// The year's numbers, read once. `None`: that file is to be left alone.
+    /// Before the end: what still waits for a file.
+    fn last_try(&mut self) {
+        self.locked.clear();
+        self.record(&[]);
+    }
+
+    /// The year's numbers, read once. `None`: that file is to be left alone,
+    /// or can't be read right now (`locked`).
     fn year(&mut self, year: u16) -> Option<&mut Year> {
         if !self.years.contains_key(&year) {
-            let path = file(self.data.as_ref()?, &self.who, year);
+            if self.locked.get(&year).is_some_and(|at| at.elapsed() < TRY_AGAIN) {
+                return None;
+            }
+            let path = file(self.data.as_ref()?, &self.home, year);
             let slot = match read(&path, year) {
                 Read::Found(found) => Slot::Open(found),
                 Read::Missing => Slot::Open(Box::new(Year::new(year))),
@@ -745,9 +842,11 @@ impl Recorder {
                     if !std::mem::replace(&mut self.told, true) {
                         log::error(format!("year: couldn't read a file: {why}"));
                     }
+                    self.locked.insert(year, Instant::now());
                     return None;
                 }
             };
+            self.locked.remove(&year);
             self.years.insert(year, slot);
         }
         match self.years.get_mut(&year) {
@@ -762,7 +861,7 @@ impl Recorder {
             self.saver = Saver::start();
         }
         if let Some((tx, _)) = self.saver.as_ref().and_then(|s| s.0.as_ref()) {
-            let _ = tx.send((file(data, &self.who, year), found.to_bytes()));
+            let _ = tx.send((file(data, &self.home, year), found.to_bytes()));
         }
     }
 
@@ -772,10 +871,15 @@ impl Recorder {
             return;
         }
         let mut changed = BTreeSet::new();
-        for note in notes {
+        let waited = std::mem::take(&mut self.waiting);
+        for note in waited.iter().chain(notes) {
             let Some(year) = year_of(&note.day) else { continue };
-            if self.year(year).is_some_and(|y| y.apply(&note.day, &note.event)) {
-                changed.insert(year);
+            if let Some(found) = self.year(year) {
+                if found.apply(&note.day, &note.event) {
+                    changed.insert(year);
+                }
+            } else if self.locked.contains_key(&year) && self.waiting.len() < WAITING {
+                self.waiting.push(note.clone());
             }
         }
         changed.into_iter().for_each(|y| self.save(y));
@@ -784,6 +888,11 @@ impl Recorder {
     /// Keep the First Winter's numbers: as they are all through 2026, or once
     /// in January 2027 for a PC that had no Banada with this in 2026. Call it
     /// before today is counted for the buddy.
+    ///
+    /// Once a later year was counted, 2026 on the clock means it was set back,
+    /// and the totals have more in them than 2026: what was copied stays. (A
+    /// clock that was ahead for a moment in 2026 costs the days after that;
+    /// the other way round the First Winter would be lost for good.)
     pub fn snapshot(&mut self, today: &str, buddy: &BuddySave, igloo: &IglooSave) {
         if self.who.is_empty() {
             return;
@@ -794,15 +903,29 @@ impl Recorder {
         if !in_2026 && !late {
             return;
         }
+        if in_2026 && self.after_winter() {
+            return;
+        }
         let Some(year) = self.year(FIRST_WINTER) else { return };
         if !in_2026 && year.first_winter.is_some() {
             return;
         }
-        let now = Some(FirstWinter::of(buddy, igloo));
+        let now = FirstWinter::of(buddy, igloo);
+        let now = Some(match &year.first_winter {
+            Some(old) => now.on_top_of(old),
+            None => now,
+        });
         if year.first_winter != now {
             year.first_winter = now;
             self.save(FIRST_WINTER);
         }
+    }
+
+    /// Was a year after the First Winter's counted here?
+    fn after_winter(&mut self) -> bool {
+        let Some(data) = &self.data else { return false };
+        self.years.keys().any(|y| *y > FIRST_WINTER)
+            || *self.later.get_or_insert_with(|| all_years(&folder(data, &self.home)).iter().any(|y| *y > FIRST_WINTER))
     }
 
     /// The site answered with these friends (`Friend::key`): names of anyone
@@ -818,7 +941,7 @@ impl Recorder {
         }
         let keys: BTreeSet<String> = keys.map(short).collect();
         let Some(data) = &self.data else { return };
-        let mut years = all_years(&folder(data, &self.who));
+        let mut years = all_years(&folder(data, &self.home));
         years.extend(self.years.keys());
         let mut all_seen = true;
         for year in years {
@@ -830,6 +953,12 @@ impl Recorder {
             }
         }
         self.lineup = all_seen.then_some(keys);
+    }
+}
+
+impl Drop for Recorder {
+    fn drop(&mut self) {
+        self.last_try();
     }
 }
 

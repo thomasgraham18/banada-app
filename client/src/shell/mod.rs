@@ -485,7 +485,7 @@ impl App {
         let mut notes = self.settings.take_notes();
         notes.extend(self.games.igloo.take_notes());
         if let Some(list) = self.friends.lineup() {
-            self.year.lineup(list.iter().map(|f| f.key.as_str()));
+            self.year.lineup(list.iter().map(String::as_str));
         }
         if counts {
             self.year.record(&notes);
@@ -535,8 +535,9 @@ impl App {
         let visitor = self.friends.just_came().filter(|_| self.settings.get().may_disturb());
         let facts = buddy::facts(&self.features, &self.tasks, self.content.offline(), visitor.is_some());
         self.buddy.came_in(visitor);
-        // Time together only counts while the player is looking.
-        if !self.hidden {
+        // Time together only counts while the player is looking, and not before
+        // there is a buddy: the year wouldn't count that day's friends then.
+        if !self.hidden && buddy::has_buddy(self.settings.get()) {
             self.buddy.meet(self.friends.others(), &mut self.settings);
         }
         self.buddy.poll(&facts, &self.features, &mut self.settings, &mut self.notes, !self.hidden);
@@ -983,7 +984,6 @@ impl eframe::App for App {
     }
 }
 
-/// A buddy's picture in `assets/buddies/`.
 /// What a finished task adds to the year. (Request help and Check my PC
 /// aren't tasks; Banada updating itself doesn't go through here.)
 fn year_event(deed: &Deed, doing: Option<Doing>) -> Option<Event> {
@@ -999,6 +999,7 @@ fn year_event(deed: &Deed, doing: Option<Doing>) -> Option<Event> {
     }
 }
 
+/// A buddy's picture in `assets/buddies/`.
 fn buddy_picture(b: &banada_core::buddy::Buddy) -> String {
     format!("{}-{}-{}.png", b.species.word(), b.glow.word(), b.accent.word())
 }
