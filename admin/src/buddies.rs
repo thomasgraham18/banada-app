@@ -27,7 +27,7 @@ use std::{
 use banada_core::{
     account::{Keep, Outcome},
     aura::Aura,
-    buddy::{growth, Buddy, Species, Card, CardPost, Doing, Feat, Friend, Gift, Purse, Stage, MAX_GOT, NAME_CHARS},
+    buddy::{growth, Buddy, Species, Card, CardPost, Doing, Feat, Friend, Gift, Purse, Stage, MAX_GOT, NAME_CHARS, Reroll},
     identity::clean_name,
     pc_card::{PackNews, PcCard},
 };
@@ -97,10 +97,18 @@ impl Kept {
         self.claimed.as_deref().and_then(Species::of_word).or_else(|| self.card.as_ref().map(|c| c.buddy.species))
     }
 
+    /// Nobody else can roll these: its own, and while a reroll isn't decided
+    /// the one on offer.
+    fn holds(&self) -> impl Iterator<Item = Species> {
+        let offer = self.keep.as_ref().and_then(|k| k.reroll).filter(|r| !r.done).map(|r| r.offer);
+        self.species().into_iter().chain(offer)
+    }
+
     /// What happened since Discord last heard, once it has welcomed it.
     fn grew(&self) -> Option<What> {
         let card = self.card.as_ref()?;
-        let stage = Some(card.stage()).filter(|s| *s > Stage::at(self.told_growth));
+        // One set by hand (testing) is no news for Discord.
+        let stage = Some(card.natural_stage()).filter(|s| *s > Stage::at(self.told_growth));
         let feats: Vec<Feat> =
             card.feats.iter().filter(|w| !self.told_feats.contains(w)).filter_map(|w| Feat::of(w)).collect();
         (stage.is_some() || !feats.is_empty()).then_some(What::Grew { stage, feats })
@@ -197,6 +205,12 @@ fn note_got(kept: &mut Kept, got: &[String]) -> bool {
     changed
 }
 
+/// The stage the owner last set for this friend, once their app has it. An
+/// app's own word for it (`Card::grown`) is never taken.
+fn set_stage(gifts: &[Gift], got: &[String]) -> Option<Stage> {
+    gifts.iter().rev().filter(|g| got.contains(&g.id)).find_map(|g| g.edit.as_ref().filter(|e| e.set_stage)).and_then(|e| e.stage)
+}
+
 fn tidy(card: Card, now: u64) -> Option<Card> {
     let mut card = card.honest(now);
     let name: String = clean_name(&card.name)?.chars().take(NAME_CHARS).collect();
@@ -238,7 +252,19 @@ impl Lineup {
         let pc_card = post.pc.filter(|_| card.is_some()).map(PcCard::cleaned);
         let news = post.news.filter(|_| card.is_some() && !post.appear_offline).and_then(|n| n.cleaned(now));
         let is_account = people.accounts.accounts.contains_key(id);
+        let owners = read_gifts(&self.dir).remove(id).unwrap_or_default();
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        // Does this post say that an edit of the buddy itself has arrived?
+        let edited = {
+            let had = state.kept.get(id).map(|k| k.got.as_slice()).unwrap_or_default();
+            owners.iter().any(|g| g.edit.as_ref().is_some_and(|e| e.buddy.is_some()) && got.contains(&g.id) && !had.contains(&g.id))
+        };
+        let undecided = |k: Option<&Keep>| k.and_then(|k| k.reroll).is_none_or(|r| !r.done);
+        let was_undecided = undecided(state.kept.get(id).and_then(|k| k.keep.as_ref()));
+        if let Some(card) = &mut card {
+            let had = state.kept.get(id).map(|k| k.got.clone()).unwrap_or_default();
+            card.grown = set_stage(&owners, &[had, got.clone()].concat());
+        }
         // An account's PCs each know a part of it: put them together first.
         let mut keep = state.kept.get(id).and_then(|k| k.keep.clone());
         if let (true, Some(card)) = (is_account, &mut card) {
@@ -249,9 +275,16 @@ impl Lineup {
             card.hat = all.wearing.clone();
             (card.days, card.extra, card.best) = (all.days, all.extra, all.best.min(MAX_METRES));
             card.feats = all.feats.clone();
+            // A PC that hasn't heard of a change still shows the old buddy.
+            if let Some(changed) = all.made.buddy {
+                card.buddy = Buddy { aura: changed.aura.or(card.buddy.aura), ..changed };
+            }
             // From a PC whose Banada doesn't know about auras yet.
             card.buddy.aura = card.buddy.aura.or(all.met.map(|m| m.aura));
         }
+        // A new animal by the owner's edit or the reroll: the claim moves along,
+        // and the other one is free again.
+        let moved = edited || (was_undecided && !undecided(keep.as_ref()));
         if card.is_some() {
             let pcs = state.seen.entry(id.to_owned()).or_default();
             pcs.retain(|_, s| now.saturating_sub(s.at) < HERE_FOR);
@@ -270,7 +303,7 @@ impl Lineup {
                 kept.keep = keep.clone();
                 kept.purse = purse;
                 let mut changed = note_got(kept, &got) || changed;
-                if is_account && kept.claimed.is_none() {
+                if is_account && (kept.claimed.is_none() || (moved && kept.card.is_some())) {
                     // Claimed by the first card; an older buddy keeps its species.
                     kept.claimed = kept.card.as_ref().map(|c| c.buddy.species.word().to_owned());
                     changed |= kept.claimed.is_some();
@@ -311,11 +344,11 @@ impl Lineup {
         let done = state.kept.get(id).map(|k| k.got.clone()).unwrap_or_default();
         let taken = taken_by_others(&state, people, id);
         drop(state);
-        let gifts: Vec<Gift> = read_gifts(&self.dir)
-            .remove(id)
-            .unwrap_or_default()
+        let gifts: Vec<Gift> = owners
             .into_iter()
             .filter(|g| !done.contains(&g.id))
+            // An app from before the editor would call an edit arrived and drop it.
+            .filter(|g| post.edits || g.edit.is_none())
             .filter_map(Gift::cleaned)
             .collect();
         let mut answer = serde_json::json!({ "friends": friends });
@@ -476,6 +509,11 @@ pub struct Row {
     /// Only if they share it.
     pub pc: Option<PcCard>,
     pub hatched: u64,
+    /// The hats it has, as far as the site knows (an account's, else the one
+    /// on its card).
+    pub hats: Vec<String>,
+    /// The reroll, once used.
+    pub reroll: Option<Reroll>,
     /// When the app last wrote something new (0: before this was kept).
     pub last: u64,
     /// The owner's gifts, oldest first, and whether each arrived.
@@ -493,7 +531,13 @@ pub fn rows(dir: &Path) -> Vec<Row> {
                 let got = k.got.contains(&g.id);
                 (g, got)
             });
-            Row { card: k.card, purse: k.purse, pc: k.pc, hatched: k.hatched, last: k.last, gifts: gifts.collect(), key }
+            let gifts = gifts.collect();
+            let hats = match &k.keep {
+                Some(keep) => keep.hats.clone(),
+                None => k.card.iter().filter_map(|c| c.hat.clone()).collect(),
+            };
+            let reroll = k.keep.as_ref().and_then(|keep| keep.reroll);
+            Row { card: k.card, purse: k.purse, pc: k.pc, hatched: k.hatched, last: k.last, gifts, hats, reroll, key }
         })
         .collect()
 }
@@ -514,7 +558,9 @@ pub fn send_gift(dir: &Path, key: &str, mut gift: Gift, now: u64) -> std::io::Re
     // Keep the list short: the oldest delivered ones go first.
     let got = got_of(dir, key);
     while list.len() > GIFTS_KEPT {
-        let at = list.iter().position(|g| got.contains(&g.id)).unwrap_or(0);
+        // The newest stage set by hand stays: the site reads it from here.
+        let stage = list.iter().rposition(|g| g.edit.as_ref().is_some_and(|e| e.set_stage));
+        let at = (0..list.len()).find(|i| Some(*i) != stage && got.contains(&list[*i].id)).unwrap_or(0);
         list.remove(at);
     }
     write_gifts(dir, &all)?;
@@ -562,7 +608,7 @@ fn taken_by_others(state: &State, people: &People, except: &str) -> Vec<Species>
         .kept
         .iter()
         .filter(|(id, _)| id.as_str() != except && people.accounts.accounts.contains_key(id.as_str()))
-        .filter_map(|(_, k)| k.species())
+        .flat_map(|(_, k)| k.holds())
         .collect();
     taken.sort_by_key(|s| Species::ALL.iter().position(|a| a == s));
     taken.dedup();
@@ -573,7 +619,7 @@ fn taken_by_others(state: &State, people: &People, except: &str) -> Vec<Species>
 /// Buddies page: once all are claimed, new friends get a repeat).
 pub fn claimed(dir: &Path, accounts: &crate::accounts::Accounts) -> (usize, usize) {
     let kept: BTreeMap<String, Kept> = fs::read(file(dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    let mut taken: Vec<Species> = kept.iter().filter(|(id, _)| accounts.accounts.contains_key(id.as_str())).filter_map(|(_, k)| k.species()).collect();
+    let mut taken: Vec<Species> = kept.iter().filter(|(id, _)| accounts.accounts.contains_key(id.as_str())).flat_map(|(_, k)| k.holds()).collect();
     taken.sort_by_key(|s| Species::ALL.iter().position(|a| a == s));
     taken.dedup();
     (taken.len(), Species::ALL.len())
@@ -592,6 +638,7 @@ mod tests {
         usage,
     };
     use banada_core::{
+        buddy::{Edit, Made},
         account::{parse_me, public_key},
         aura::{Charm, Colours, Motion, Shape, PACE, SHADE, TILT},
         buddy::{parse_lineup, pick_key, Glow, Species, Temper},
@@ -610,7 +657,7 @@ mod tests {
 
     fn grown(name: &str, best: u32, days: u32, extra: u32, feats: &[&str]) -> Vec<u8> {
         let feats = feats.iter().map(|f| (*f).to_owned()).collect();
-        let card = Card { name: name.into(), buddy: Buddy::of(name), days, hat: None, best, extra, feats };
+        let card = Card { name: name.into(), buddy: Buddy::of(name), days, hat: None, best, extra, feats, grown: None };
         serde_json::to_vec(&CardPost { card: Some(card), keep: None, ..CardPost::default() }).unwrap()
     }
 
@@ -662,6 +709,7 @@ mod tests {
         let card = Card {
             name: "\u{1F427}".repeat(NAME_CHARS), buddy, days: u32::MAX, hat: Some("goggles".into()), best: u32::MAX, extra: u32::MAX,
             feats: Feat::ALL.iter().map(|f| f.word().to_owned()).collect(),
+            grown: None,
         };
         let body = serde_json::to_vec(&CardPost { card: Some(card), keep: None, ..CardPost::default() }).unwrap();
         assert!(body.len() <= MAX_BYTES, "{} bytes", body.len());
@@ -993,12 +1041,107 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// Ann signed in, a post of hers with this buddy, and what Ben sees taken.
+    fn ann_and_ben(name: &str) -> (PathBuf, People, Lineup) {
+        let (dir, _) = setup(name);
+        for (pc, id) in [(SAM, "1000001"), (JO, "1000002")] {
+            let profile = Profile { id: id.into(), username: format!("u{id}"), ..Profile::default() };
+            accounts::sign_in(&dir, pc, &profile, None, NOW).unwrap();
+        }
+        let people = People::load(&dir, Access::read(&dir).unwrap());
+        let lineup = Lineup::open(&dir);
+        (dir, people, lineup)
+    }
+
+    fn posted(species: Species, change: impl FnOnce(&mut CardPost)) -> Vec<u8> {
+        let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None };
+        let keep = Keep { name: "Pixel".into(), days: 1, ..Keep::default() };
+        let mut post = CardPost { card: Some(card), keep: Some(keep), edits: true, ..CardPost::default() };
+        change(&mut post);
+        serde_json::to_vec(&post).unwrap()
+    }
+
+    fn taken_for_ben(lineup: &Lineup, people: &People) -> Vec<Species> {
+        let ask = serde_json::to_vec(&CardPost::default()).unwrap();
+        banada_core::buddy::parse_taken(lineup.post("1000002", JO, true, &ask, people, NOW + 100).unwrap().as_bytes())
+    }
+
+    #[test]
+    fn a_reroll_holds_both_animals_until_one_is_chosen() {
+        for keeps_new in [false, true] {
+            let (dir, people, lineup) = ann_and_ben(if keeps_new { "reroll-new" } else { "reroll-old" });
+            let ann = "1000001";
+            lineup.post(ann, SAM, true, &posted(Species::Fox, |_| {}), &people, NOW).unwrap();
+            assert_eq!(taken_for_ben(&lineup, &people), [Species::Fox]);
+            let offered = |p: &mut CardPost| p.keep.as_mut().unwrap().reroll = Some(Reroll { offer: Species::Seal, done: false });
+            lineup.post(ann, SAM, true, &posted(Species::Fox, offered), &people, NOW + 1).unwrap();
+            assert_eq!(taken_for_ben(&lineup, &people), [Species::Fox, Species::Seal]);
+            assert_eq!(rows(&dir)[0].reroll, Some(Reroll { offer: Species::Seal, done: false }));
+
+            let now_is = if keeps_new { Species::Seal } else { Species::Fox };
+            let chosen = |p: &mut CardPost| {
+                let keep = p.keep.as_mut().unwrap();
+                keep.reroll = Some(Reroll { offer: Species::Seal, done: true });
+                if keeps_new {
+                    keep.made = Made { at: NOW, buddy: Some(Buddy { species: Species::Seal, ..Buddy::of("x") }), stage: None };
+                }
+            };
+            lineup.post(ann, SAM, true, &posted(now_is, chosen), &people, NOW + 2).unwrap();
+            assert_eq!(taken_for_ben(&lineup, &people), [now_is], "the other one is free again");
+            // A second offer never replaces the first, and nothing reopens it.
+            let again = |p: &mut CardPost| p.keep.as_mut().unwrap().reroll = Some(Reroll { offer: Species::Owl, done: false });
+            lineup.post(ann, SAM, true, &posted(Species::Fox, again), &people, NOW + 3).unwrap();
+            assert_eq!(taken_for_ben(&lineup, &people), [now_is]);
+            assert_eq!(lineup.keep_of(ann).unwrap().reroll, Some(Reroll { offer: Species::Seal, done: true }));
+            // A PC that hasn't heard yet shows the chosen animal all the same.
+            let answer = lineup.post(ann, SAM, true, &posted(Species::Fox, |_| {}), &people, NOW + 4).unwrap();
+            assert_eq!(parse_lineup(answer.as_bytes()).unwrap()[0].card.buddy.species, now_is);
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn the_editors_changes_arrive_and_the_claim_moves() {
+        let (dir, people, lineup) = ann_and_ben("edit");
+        let ann = "1000001";
+        lineup.post(ann, SAM, true, &posted(Species::Fox, |_| {}), &people, NOW).unwrap();
+        let buddy = Buddy { species: Species::Bear, ..Buddy::of("x") };
+        let edit = Edit { buddy: Some(buddy), set_stage: true, stage: Some(Stage::Elder), ..Edit::default() };
+        let id = send_gift(&dir, ann, Gift { edit: Some(edit), ..Gift::default() }, NOW).unwrap();
+
+        // An app from before the editor doesn't get it, so it can't lose it.
+        let old = posted(Species::Fox, |p| p.edits = false);
+        let answer = lineup.post(ann, SAM, true, &old, &people, NOW + 1).unwrap();
+        assert!(banada_core::buddy::parse_gifts(answer.as_bytes()).is_empty());
+        let answer = lineup.post(ann, SAM, true, &posted(Species::Fox, |_| {}), &people, NOW + 2).unwrap();
+        assert_eq!(banada_core::buddy::parse_gifts(answer.as_bytes()).len(), 1);
+        assert_eq!(taken_for_ben(&lineup, &people), [Species::Fox], "not yet in");
+
+        let applied = |p: &mut CardPost| {
+            p.got = vec![id.clone()];
+            p.keep.as_mut().unwrap().made = Made { at: NOW, buddy: Some(buddy), stage: Some(Stage::Elder) };
+        };
+        let answer = lineup.post(ann, SAM, true, &posted(Species::Bear, applied), &people, NOW + 3).unwrap();
+        assert_eq!(taken_for_ben(&lineup, &people), [Species::Bear]);
+        let card = parse_lineup(answer.as_bytes()).unwrap()[0].card.clone();
+        assert_eq!((card.buddy.species, card.stage(), card.natural_stage()), (Species::Bear, Stage::Elder, Stage::Hatchling));
+        // Friends see the stage, Discord hears nothing of it.
+        assert!(lineup.news(ann, &people, NOW + 3).is_none_or(|n| matches!(n.what, What::Hatched { .. })));
+
+        // An app can't give itself one.
+        let cheat = posted(Species::Seal, |p| p.card.as_mut().unwrap().grown = Some(Stage::Elder));
+        let ben = lineup.post("1000002", JO, true, &cheat, &people, NOW + 4).unwrap();
+        let friends = parse_lineup(ben.as_bytes()).unwrap();
+        assert_eq!(friends.iter().map(|f| f.card.grown).collect::<Vec<_>>(), [Some(Stage::Elder), None]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn one_animal_per_signed_in_person() {
         let (dir, _) = setup("one-each");
         let lineup = Lineup::open(&dir);
         let card = |species: Species| {
-            let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 3, hat: None, best: 0, extra: 0, feats: vec![] };
+            let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None };
             serde_json::to_vec(&CardPost { card: Some(card), ..CardPost::default() }).unwrap()
         };
         const CY: &str = "cccccccccccccccccccccccccccccccc";
