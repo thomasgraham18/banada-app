@@ -24,6 +24,11 @@ jobs:
           cargo build --locked -p client
           New-Item -ItemType Directory -Force shots, target\debug | Out-Null
           Copy-Item installer\portable.txt target\debug\
+          # The runner has no graphics card: draw with Mesa, from MSYS2's signed packages.
+          C:\msys64\usr\bin\pacman.exe -Sy --noconfirm mingw-w64-ucrt-x86_64-mesa | Out-Null
+          Copy-Item C:\msys64\ucrt64\bin\opengl32.dll target\debug\
+          $env:PATH = "$env:PATH;C:\msys64\ucrt64\bin"
+          $env:GALLIUM_DRIVER = "llvmpipe"
           foreach ($view in "optins", "friends tall", "rich") {
             Remove-Item -Recurse -Force target\debug\data -ErrorAction SilentlyContinue
             $env:BANADA_BUDDY_PREVIEW = $view
