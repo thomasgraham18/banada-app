@@ -7,6 +7,8 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+## [0.20.3] - 2026-12-21
+
 ### Added
 - **Banada listens instead of checking.** Gifts from Banada Admin, new pack versions, a new Banada and your message
   to friends now arrive within a second or two, while Banada is open and while it waits in the tray (a gift or a
