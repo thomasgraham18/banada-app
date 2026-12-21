@@ -9,6 +9,10 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ### Added
 - Four new buddies: reindeer, lynx, sea otter and snow crab. Buddies you already have stay as they are.
+- **Music player:** while Spotify or another player is playing or paused on your PC, a small player at the bottom of
+  Banada shows the cover, title and artist, how far the song is, and buttons for shuffle, previous, play/pause, next
+  and repeat. Click the progress line to jump in the song. No sign-in, and what you listen to never leaves your PC.
+  Buttons your player doesn't support are greyed out. Turn it off in Settings.
 
 ## [0.22.0] - 2026-12-21
 
