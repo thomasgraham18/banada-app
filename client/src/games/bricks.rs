@@ -171,7 +171,7 @@ impl Landmark {
     }
 
     /// The first Night it can be built in.
-    pub fn from_night(self) -> u32 {
+    pub fn opens_in(self) -> u32 {
         match self {
             Landmark::Rink => 2,
             Landmark::HotSpring => 3,
@@ -584,7 +584,7 @@ pub fn same_friends(save: &mut BrickSave, friends: &[Friend]) {
 /// What is built next, and what it costs.
 pub fn next(save: &BrickSave, friends: &[Friend]) -> Option<(Landmark, u64)> {
     let night = save.night();
-    let landmark = Landmark::ALL.into_iter().filter(|l| l.from_night() <= night).find(|l| match l {
+    let landmark = Landmark::ALL.into_iter().filter(|l| l.opens_in() <= night).find(|l| match l {
         Landmark::Guests => save.guests.len() < GUESTS && homeless(save, friends).next().is_some(),
         _ => !save.has(*l),
     })?;
@@ -640,9 +640,10 @@ pub fn visitors<'a>(save: &BrickSave, friends: &'a [Friend]) -> Vec<&'a Friend> 
     friends.iter().filter(|f| visiting_now(f) && save.guests.iter().any(|g| g.key == f.key)).take(GUESTS).collect()
 }
 
-/// Wave at a visitor: once a day, ten minutes of the crew's work.
+/// Wave at a visitor: once a day, ten minutes of the crew's work. With no
+/// crew there is nothing to give, and the day's wave is kept.
 pub fn wave(save: &mut IglooSave) -> Option<Gain> {
-    if save.today.waved {
+    if save.today.waved || base_rate(&save.bricks) == 0 {
         return None;
     }
     save.today.waved = true;

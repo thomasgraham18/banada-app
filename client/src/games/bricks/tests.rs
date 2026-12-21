@@ -223,6 +223,7 @@ fn friends_with_an_igloo_who_are_in_are_visiting() {
     let list = vec![friend("Sam", true), friend("Jo", false), friend("Kim", true)];
     s.bricks.guests = vec![Guest { key: "key-Sam".into(), name: "Sam".into() }, Guest { key: "key-Jo".into(), name: "Jo".into() }];
     assert_eq!(visitors(&s.bricks, &list).iter().map(|f| f.owner.as_str()).collect::<Vec<_>>(), ["Sam"]);
+    assert_eq!(wave(&mut IglooSave::default()), None, "no crew yet: the wave is kept");
     assert_eq!(wave(&mut s).unwrap().bricks, 600);
     assert_eq!(wave(&mut s), None, "once a day");
     economy::opened(&mut s, 2);
