@@ -1,0 +1,296 @@
+//! "Request help" on the owner's side: who is asking right now.
+//!
+//! A friend's app posts `/help` (see `banada_core::remote_help::HelpPost`):
+//! once to ask, then "still here" until it ends. Each install has at most
+//! one request, kept in `help\` inside the usage folder (never served):
+//!
+//! * `<install id>.json`: the request, with the session's one-time password.
+//!   The owner's Connect blanks the password (`take`), and the file goes when
+//!   the session ends, is dismissed or stops saying "still here". It is the
+//!   only place the password is ever written on this side. When the owner
+//!   ends it (`dismiss`) the file stays, marked, until the app has heard.
+//! * `<install id>.seen`: touched by "still here". A file of its own, so the
+//!   server never writes back a password the admin tool just blanked.
+//!
+//! The site server and Banada Admin are usually two programs; these files are
+//! how one tells the other, one at a time (`lock`).
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::{Duration, SystemTime},
+};
+
+use banada_core::{
+    identity::is_valid_install_id,
+    remote_help::{HelpPost, EXPIRES_AFTER_SECS},
+};
+use serde::{Deserialize, Serialize};
+
+use crate::{inbox::Refused, server::ClientInfo, usage};
+
+/// Longest `/help` body accepted.
+pub const MAX_BYTES: usize = 1024;
+
+fn folder(dir: &Path) -> PathBuf {
+    dir.join("help")
+}
+
+/// One friend's request.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Request {
+    /// The friend's install id.
+    pub id: String,
+    pub session: String,
+    pub remote_id: String,
+    /// `None` once the owner connected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password: Option<String>,
+    /// Seconds since 1970 (UTC).
+    pub t: u64,
+    /// The owner dismissed or ended it: their app is told, then closes it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    ended: bool,
+}
+
+impl Request {
+    pub fn new(id: String, session: String, remote_id: String, password: Option<String>, t: u64) -> Request {
+        Request { id, session, remote_id, password, t, ended: false }
+    }
+}
+
+/// Without the password, so it can't end up in a log by accident.
+impl std::fmt::Debug for Request {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "help request from {} at {}", self.id, self.t)
+    }
+}
+
+fn request_file(dir: &Path, id: &str) -> PathBuf {
+    folder(dir).join(format!("{id}.json"))
+}
+
+fn seen_file(dir: &Path, id: &str) -> PathBuf {
+    folder(dir).join(format!("{id}.seen"))
+}
+
+/// Held while the files are read and changed, in either program, so neither
+/// undoes what the other just wrote. The system lets go if a program dies.
+fn lock(dir: &Path) -> std::io::Result<fs::File> {
+    fs::create_dir_all(folder(dir))?;
+    let file = fs::File::create(folder(dir).join("lock"))?;
+    file.lock()?;
+    Ok(file)
+}
+
+fn read(dir: &Path, id: &str) -> Option<Request> {
+    let r: Request = serde_json::from_slice(&fs::read(request_file(dir, id)).ok()?).ok()?;
+    (r.id == id).then_some(r)
+}
+
+fn write(dir: &Path, request: &Request) -> std::io::Result<()> {
+    let path = request_file(dir, &request.id);
+    // Written aside and renamed, so a reader never sees half of it.
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, serde_json::to_vec(request).map_err(std::io::Error::other)?)?;
+    fs::rename(&tmp, &path)
+}
+
+fn remove(dir: &Path, id: &str) {
+    if is_valid_install_id(id) {
+        let _ = fs::remove_file(request_file(dir, id));
+        let _ = fs::remove_file(seen_file(dir, id));
+    }
+}
+
+/// Check and act on one post. `client` is who sent it; the server has
+/// already checked that it is approved. A friend can only ever touch their
+/// own request.
+pub fn accept(dir: &Path, client: Option<&ClientInfo>, body: &[u8], now: u64) -> Result<(), Refused> {
+    let id = &client.ok_or(Refused::NoId)?.id;
+    let post: HelpPost = serde_json::from_slice(body).map_err(|_| Refused::Bad)?;
+    if !post.is_valid() {
+        return Err(Refused::Bad);
+    }
+    let _lock = lock(dir).map_err(|_| Refused::Full)?;
+    let current = |session: &str| read(dir, id).filter(|r| r.session == session);
+    match post {
+        HelpPost::Ask { session, remote_id, password } => {
+            let request = Request::new(id.clone(), session, remote_id, Some(password), now);
+            write(dir, &request).and_then(|()| fs::write(seen_file(dir, id), b"")).map_err(|_| Refused::Full)
+        }
+        HelpPost::Alive { session } => {
+            if current(&session).ok_or(Refused::Unknown)?.ended {
+                return Err(Refused::Gone);
+            }
+            fs::write(seen_file(dir, id), b"").map_err(|_| Refused::Full)
+        }
+        HelpPost::End { session } => {
+            // An old session's goodbye must not remove a newer request.
+            if current(&session).is_some() {
+                remove(dir, id);
+            }
+            Ok(())
+        }
+    }
+}
+
+/// The owner is connecting: blank the stored password (it was read by
+/// `waiting`), leaving the request so both sides know it is being handled.
+pub fn take(dir: &Path, request: &Request) -> std::io::Result<()> {
+    change(dir, request, |stored| Request { password: None, ..stored })
+}
+
+/// The owner doesn't want this request, or is done with it: it is gone from
+/// `waiting`, and the friend's app closes the session within seconds. A newer
+/// request from the same friend stays.
+pub fn dismiss(dir: &Path, request: &Request) -> std::io::Result<()> {
+    change(dir, request, |stored| Request { password: None, ended: true, ..stored })
+}
+
+fn change(dir: &Path, request: &Request, how: impl FnOnce(Request) -> Request) -> std::io::Result<()> {
+    let _lock = lock(dir)?;
+    match read(dir, &request.id) {
+        Some(stored) if stored.session == request.session => write(dir, &how(stored)),
+        _ => Ok(()),
+    }
+}
+
+/// Requests whose app is still there, oldest first. Expired ones are deleted.
+pub fn waiting(dir: &Path) -> Vec<Request> {
+    waiting_at(dir, SystemTime::now())
+}
+
+fn waiting_at(dir: &Path, now: SystemTime) -> Vec<Request> {
+    let mut all = Vec::new();
+    if !folder(dir).exists() {
+        return all;
+    }
+    let Ok(_lock) = lock(dir) else { return all };
+    for entry in fs::read_dir(folder(dir)).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let Some(id) = path.file_stem().and_then(|s| s.to_str()).filter(|s| is_valid_install_id(s)) else { continue };
+        if path.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let touched = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
+        // The later of the two: a new request is written just before its `.seen`.
+        let seen = touched(&path).max(touched(&seen_file(dir, id)));
+        let gone = seen.is_none_or(|t| now.duration_since(t).is_ok_and(|d| d > Duration::from_secs(EXPIRES_AFTER_SECS)));
+        if gone {
+            remove(dir, id);
+        } else if let Some(request) = read(dir, id).filter(|r| !r.ended) {
+            all.push(request);
+        }
+    }
+    all.sort_by_key(|r| r.t);
+    all
+}
+
+/// Who a request is from, as the owner named them on the Usage page.
+pub fn name(labels: &std::collections::BTreeMap<String, String>, request: &Request) -> String {
+    labels.get(&request.id).cloned().unwrap_or_else(|| format!("Unnamed friend ({})", request.id.get(..8).unwrap_or("?")))
+}
+
+/// `name`, reading the names from the usage folder.
+pub fn names(dir: &Path) -> std::collections::BTreeMap<String, String> {
+    usage::load_labels(dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use banada_core::remote_help::{new_password, new_session};
+
+    const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    fn who(id: &str) -> ClientInfo {
+        ClientInfo { id: id.into(), version: None, usage: true }
+    }
+
+    fn tmp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("banada-help-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn post(dir: &Path, id: &str, post: &HelpPost) -> Result<(), Refused> {
+        accept(dir, Some(&who(id)), &serde_json::to_vec(post).unwrap(), 100)
+    }
+
+    fn ask(session: &str, password: &str) -> HelpPost {
+        HelpPost::Ask { session: session.into(), remote_id: "123456789".into(), password: password.into() }
+    }
+
+    fn everything_written(dir: &Path) -> String {
+        fs::read_dir(folder(dir)).into_iter().flatten().flatten().map(|e| fs::read_to_string(e.path()).unwrap()).collect()
+    }
+
+    #[test]
+    fn a_session_from_asking_to_ending() {
+        let dir = tmp("session");
+        let (s, pw) = (new_session(), new_password().unwrap());
+        assert_eq!(post(&dir, A, &HelpPost::Alive { session: s.clone() }), Err(Refused::Unknown));
+        post(&dir, A, &ask(&s, &pw)).unwrap();
+        let all = waiting(&dir);
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].password.as_deref(), Some(pw.as_str()));
+        assert!(!format!("{all:?}").contains(&pw));
+
+        // Connecting blanks the password for good; "still here" can't bring it back.
+        take(&dir, &all[0]).unwrap();
+        post(&dir, A, &HelpPost::Alive { session: s.clone() }).unwrap();
+        assert_eq!(waiting(&dir)[0].password, None);
+        assert!(!everything_written(&dir).contains(&pw));
+
+        post(&dir, A, &HelpPost::End { session: s }).unwrap();
+        assert!(waiting(&dir).is_empty() && everything_written(&dir).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn friends_and_old_sessions_only_touch_their_own() {
+        let dir = tmp("own");
+        let (s, old, pw) = (new_session(), new_session(), new_password().unwrap());
+        post(&dir, A, &ask(&s, &pw)).unwrap();
+        post(&dir, B, &HelpPost::End { session: s.clone() }).unwrap();
+        post(&dir, A, &HelpPost::End { session: old.clone() }).unwrap();
+        assert_eq!(post(&dir, B, &HelpPost::Alive { session: s.clone() }), Err(Refused::Unknown));
+        assert_eq!(post(&dir, A, &HelpPost::Alive { session: old }), Err(Refused::Unknown));
+        let first = waiting(&dir).remove(0);
+        // Dismissed by the owner: the friend's app hears it is over.
+        dismiss(&dir, &first).unwrap();
+        assert!(waiting(&dir).is_empty() && !everything_written(&dir).contains(&pw));
+        assert_eq!(post(&dir, A, &HelpPost::Alive { session: s }), Err(Refused::Gone));
+        // They asked again: a late dismiss or connect of the first leaves it be.
+        post(&dir, A, &ask(&new_session(), &pw)).unwrap();
+        dismiss(&dir, &first).unwrap();
+        take(&dir, &first).unwrap();
+        assert_eq!(waiting(&dir)[0].password.as_deref(), Some(pw.as_str()));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_silent_request_expires_and_is_deleted() {
+        let dir = tmp("expiry");
+        post(&dir, A, &ask(&new_session(), &new_password().unwrap())).unwrap();
+        let after = |secs| SystemTime::now() + Duration::from_secs(secs);
+        assert_eq!(waiting_at(&dir, after(EXPIRES_AFTER_SECS - 5)).len(), 1);
+        assert!(waiting_at(&dir, after(EXPIRES_AFTER_SECS + 5)).is_empty());
+        assert!(everything_written(&dir).is_empty(), "the password is gone from the disk too");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn odd_posts_are_refused() {
+        let dir = tmp("odd");
+        let good = serde_json::to_vec(&ask(&new_session(), &new_password().unwrap())).unwrap();
+        assert_eq!(accept(&dir, None, &good, 1), Err(Refused::NoId));
+        let bad_id = String::from_utf8(good).unwrap().replace("123456789", "1 --option x");
+        for body in ["nope", r#"{"do":"run"}"#, r#"{"do":"alive","session":"../x"}"#, &bad_id] {
+            assert_eq!(accept(&dir, Some(&who(A)), body.as_bytes(), 1), Err(Refused::Bad), "{body}");
+        }
+        assert!(!dir.exists());
+    }
+}

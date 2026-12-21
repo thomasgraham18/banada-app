@@ -42,6 +42,8 @@ const MAX_TEXT_CHARS: usize = 24 * 1024;
 pub enum Post {
     Event,
     Report,
+    /// "Request help": handled by `help`.
+    Help,
 }
 
 impl Post {
@@ -49,6 +51,7 @@ impl Post {
         match self {
             Post::Event => MAX_EVENT_BYTES,
             Post::Report => MAX_REPORT_BYTES,
+            Post::Help => crate::help::MAX_BYTES,
         }
     }
 }
@@ -111,6 +114,10 @@ pub enum Refused {
     /// A post without an install id (403): only identified apps count, and
     /// a report the owner can't tie to an install is just noise.
     NoId,
+    /// The owner ended that help session (410).
+    Gone,
+    /// The site doesn't know that help session, any more or yet (409).
+    Unknown,
     /// The inbox is full or couldn't be written (503).
     Full,
 }
@@ -120,6 +127,8 @@ impl Refused {
         match self {
             Refused::Bad => 400,
             Refused::NoId => 403,
+            Refused::Gone => 410,
+            Refused::Unknown => 409,
             Refused::Full => 503,
         }
     }
@@ -171,6 +180,7 @@ pub fn accept(dir: &Path, post: Post, client: Option<&ClientInfo>, body: &[u8], 
             };
             append(&monthly(&dir.join("reports"), "reports", now), &report)
         }
+        Post::Help => crate::help::accept(dir, client, body, now),
     }
 }
 

@@ -34,6 +34,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - `fetch.rs`: resumable `.part` download, then a size + SHA-256 check.
 - `update.rs`: the signed app feed (verify, compare versions, verified download).
 - `appdirs.rs`: `AppDirs`, `Mode` = Installed | Portable | Loose.
+- `remote_help.rs`: "Request help" (remote control through RustDesk), shared by both sides: the pinned RustDesk portable exe (`VERSION`, `URL`, `SIZE`, `SHA256`; `ensure` downloads it and checks the hash before every use, and puts its AGPL licence and a source link beside it), `RELAY` (the one place to switch from RustDesk's free public servers to an own one), `HelpPost` (the `POST /help` body: ask, alive, end) and the timings. RustDesk is always an unmodified, separate program: never link it or copy its code (AGPL).
 - `identity.rs`: `ClientId`: the random install id and version the app sends as `X-Banada-Id` / `X-Banada-Version` to Banada's own site only (never GitHub). The id is always sent (it is what access control approves); Settings' switch (`skip_usage_id`) only adds `X-Banada-No-Usage: 1`, and the server then logs nothing but refusals. Settings shows the id as "This PC's code" with Copy. A 403 from the site is `Error::NotApproved`.
 - `error.rs`: `Error`; `user_message()` gives plain English.
 
@@ -43,6 +44,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - `shell/`:
   - `mod.rs`: nav, routing, close-while-busy guard; runs content checks and announces updates.
   - `home.rs`: owner's message, Play (or the first-run guide), cards, Updates. `activity.rs`, `settings_page.rs` (incl. "Send to <owner>").
+  - `help_bar.rs`: Request help's sidebar button, the top bar with Stop, and the small always-on-top bar while the owner is connected. Debug builds: `BANADA_HELP_PREVIEW=download|preparing|waiting|connected|failed|finished` shows a state without a session.
   - The shell never matches on feature ids.
 - `features/mod.rs`:
   - `Feature` trait: `card`, `ui`, `catalog_changed`, `updates`, `start_update`, `playables`/`play` (Home's Play rows), `guide` (first-run steps).
@@ -65,6 +67,8 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   - `dirs.rs`: the only way to the data folder. `log.rs`.
   - `updates.rs`: app updates, `feed_url()`.
   - `content.rs`: `ContentChecks` (startup, every 15 min, Check now; keeps the catalog's message and owner).
+  - `help/`: a "Request help" session. `mod.rs`: the worker (check the site, get RustDesk, start it, post `/help`, watch until either side ends it) and `State`. `rustdesk.rs`: runs RustDesk from outside: edits its settings files (`%APPDATA%\RustDesk\config`; the friend's own values are saved in `<data>\remote-help\` and put back at the end, or when Banada next starts after a crash), runs `--server` in a job object that dies with Banada, and reads its log to know when the owner is connected. The password is new for each session and never logged.
+  - `processes.rs`: is a program running.
   - `report.rs`: outcome lines after install/update/remove/download (`POST /event`, only with the usage id on) and "Send to <owner>" (`POST /report`).
   - `mod.rs`: `server()` (live; saves verified lists in `<data>\saved\`) and `server_for_lists()` (falls back to the saved lists when offline). Installs always use `server()`.
 
@@ -75,6 +79,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - `server.rs`: the built-in HTTP server with a strict allowlist and ranges.
 - `bin_server.rs`: `banada-server`, the same server as a windowless background program (log file, one-step rotation, refuses a folder without `catalog.json`). `scripts/install-server.ps1` installs it as scheduled task `BanadaServer` in `%LOCALAPPDATA%\BanadaServer`; `release.ps1` restarts it. Per-request hook = `on_request` in `main`.
 - `inbox.rs`: checks and stores the app's `POST /event` (outcome lines in `usage\outcomes-YYYY-MM.jsonl`, same shape as usage lines) and `POST /report` (`usage\reports\`). Both need a valid install id; with access control on, `/event` needs an approved one (a report may ask to be let in). Size caps, field checks, 10 MB per monthly file.
+- `help.rs`: "Request help" requests, one small file per friend in `usage\help\` (`POST /help`; approved ids only, even with access control off). The one-time password is in that file only until the owner presses Connect (`take`) or the request ends or expires (130 s without a "still here").
 - `access.rs`: access control. `usage\approved.json` (`on`, `ids`); no file = off (everyone gets packs), a damaged file = on with nobody approved. With it on, the server answers 403 for `catalog.json`, manifests, their `.sig`s and blobs unless `X-Banada-Id` is approved; `app/` and `games.json` stay open. `Cached` re-reads the file when it changes. The admin's Usage page turns it on/off and approves ids.
 - `site_settings.rs`: `mock/site.json` (owner's message and first name), written into `catalog.json` on publish.
 - `health.rs`: facts for the admin Health page (key present and matching the app's public key, released version, repo finder).
@@ -90,6 +95,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 **`admin-gui/`**: egui editor over the library.
 - `app.rs`: state, shell, status bar.
 - `worker.rs`: jobs and events, tunnel check.
+- `help.rs`: the "<friend> wants help" bar on every page (looks every 3 s, also while minimized; flashes the taskbar). Connect opens the installed RustDesk, or a downloaded one, on the friend's PC.
 - Left nav like the client: `mods_page.rs` (games → mod packs), `downloads_page.rs` (flat list of
   download packs, in `mock/downloads/`), `minecraft_page.rs` (link to Prism, import a Prism export, edit name,
   description and server), `server_page.rs` (no page of its own: cards drawn at the top of Health:
@@ -149,7 +155,8 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   - Rollout order for signing: publish once with the new admin (adds `.sig` files; 0.2.0 apps ignore them), then release 0.3.0.
   - `sign_site` signs only files the admin just wrote; any other file must already verify, else it stops ("changed outside the admin tool"). `banada-admin sign --trust-site-as-it-is` overrides, after checking.
   - The built-in server serves only allowlisted names; a new site file type needs a route in `admin/src/server.rs`.
-  - Its only writes: `POST /event` and `POST /report`, only with `ServerOptions::with_inbox` (all real servers use it), into the usage folder (never served), size-capped and at most 300 an hour (20 per address, from `CF-Connecting-IP`).
+  - Its only writes: `POST /event`, `POST /report` and `POST /help`, only with `ServerOptions::with_inbox` (all real servers use it), into the usage folder (never served), size-capped and at most 300 an hour (20 per address, from `CF-Connecting-IP`); `/help` has its own limits, since an open session says "still here" every 15 s.
+  - **Newer RustDesk:** change `VERSION`, `URL`, `SIZE` and `SHA256` in `core/src/remote_help.rs` (hash from its GitHub release), then do a whole session between two PCs: the settings names and log lines `client/src/services/help/rustdesk.rs` relies on may have changed.
   - Cloudflare also has a rate-limiting rule (set up 2026-12-20): `/catalog.json`, `/manifests/*`, `/report*`, `/event`, 60 requests per 10 s per IP, block 10 s. Blobs are left out on purpose (a Minecraft pack is ~2,700 files).
 - **Releasing x.y.z:**
   1. Move the CHANGELOG `[Unreleased]` entries under `[x.y.z] - date`.

@@ -109,6 +109,8 @@ pub struct App {
     pub usage_focus: Option<String>,
     /// "Banada Admin X is ready" (see `self_update`).
     pub self_update: crate::self_update::SelfUpdate,
+    /// Friends who pressed "Request help" (see `help`).
+    pub help: crate::help::HelpDesk,
     /// Health's "what's new" box (for the packs about to change).
     pub publish_notes: String,
     /// Health's message to friends; `None` = read it again.
@@ -159,6 +161,7 @@ impl App {
             usage_names: Default::default(),
             usage_focus: None,
             self_update: Default::default(),
+            help: Default::default(),
             reports: Vec::new(),
             access: Ok(Default::default()),
             approve_code: String::new(),
@@ -388,6 +391,11 @@ impl App {
 }
 
 impl eframe::App for App {
+    /// Also runs while the window is minimized, unlike `ui`.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        crate::help::tick(self, ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.drain_events();
         mcserver_page::tick(self);
@@ -403,6 +411,7 @@ impl eframe::App for App {
             .exact_size(kit::TITLE_BAR_HEIGHT)
             .frame(egui::Frame::new().fill(kit::NAV_BG))
             .show(ui, |ui| kit::window::title_bar(ui, |_| ()));
+        crate::help::banner(self, ui);
         self.update_banner(ui);
         match self.screen {
             Screen::Setup => draw_setup(self, ui),

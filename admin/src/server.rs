@@ -5,9 +5,9 @@
 //! narrow:
 //!
 //! * only `GET` and `HEAD` (anything else gets `405`), plus, when it has an
-//!   inbox folder, two small size-capped `POST`s from the app: `/event` (an
-//!   install outcome) and `/report` ("Send to Thomas"), checked and stored by
-//!   `inbox` and rate-limited here;
+//!   inbox folder, three small size-capped `POST`s from the app: `/event` (an
+//!   install outcome), `/report` ("Send to Thomas") and `/help` ("Request
+//!   help"), checked and stored by `inbox` and `help`, and rate-limited here;
 //! * with access control on (`access`, the owner's approved install ids),
 //!   the pack list, manifests, their signatures and pack files go only to
 //!   approved apps; everyone else gets `403`. The app-update feed and
@@ -109,6 +109,11 @@ const POSTS_PER_HOUR: u32 = 300;
 /// sharing one internet connection.
 const POSTS_PER_IP_PER_HOUR: u32 = 60;
 
+/// `/help` counts on its own: an open help session posts "still here" every
+/// 15 seconds, and that must not use up the hour for reports (or be cut off).
+const HELP_PER_HOUR: u32 = 3000;
+const HELP_PER_IP_PER_HOUR: u32 = 600;
+
 /// One answered request, for a log line or a counter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RequestLog {
@@ -202,8 +207,12 @@ struct Shared {
     access: Option<access::Cached>,
     /// (hour since 1970, posts taken in it, per address), for
     /// `POSTS_PER_HOUR` and `POSTS_PER_IP_PER_HOUR`.
-    posts: Mutex<(u64, u32, std::collections::HashMap<String, u32>)>,
+    posts: Mutex<Posts>,
+    /// The same for `/help`.
+    help_posts: Mutex<Posts>,
 }
+
+type Posts = (u64, u32, std::collections::HashMap<String, u32>);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     // A panic elsewhere must not take the server down with it.
@@ -322,7 +331,8 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         failure: Mutex::new(None),
         access: opts.inbox.as_ref().map(access::Cached::new),
         inbox: opts.inbox,
-        posts: Mutex::new((0, 0, std::collections::HashMap::new())),
+        posts: Mutex::default(),
+        help_posts: Mutex::default(),
     });
     let max = opts.threads.max(1);
     let dispatcher = {
@@ -698,6 +708,8 @@ fn reason(status: u16) -> &'static str {
         403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
+        409 => "Conflict",
+        410 => "Gone",
         413 => "Content Too Large",
         416 => "Range Not Satisfiable",
         429 => "Too Many Requests",
@@ -774,7 +786,7 @@ fn copy_file(file: &mut File, start: u64, len: u64, writer: &mut dyn Write, shar
     sent
 }
 
-/// `POST /event` or `POST /report` into the inbox. Returns (status, body bytes).
+/// `POST /event`, `/report` or `/help` into the inbox. Returns (status, body bytes).
 fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     use crate::inbox::{self, Post};
     let reply = |request: tiny_http::Request, status: u16, text: &str| {
@@ -784,6 +796,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     let post = match request.url().split(['?', '#']).next() {
         Some("/event") => Post::Event,
         Some("/report") => Post::Report,
+        Some("/help") => Post::Help,
         _ => return reply(request, 404, "not found\n"),
     };
     // The length must be given, and small, before anything is read.
@@ -793,20 +806,31 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     }
     let client = client_info(&request);
     // An outcome is usage from an app that should be getting packs; a report
-    // may come from a PC that isn't approved yet (asking to be let in).
+    // may come from a PC that isn't approved yet (asking to be let in). Help
+    // is for approved friends even while access control is off: a stranger
+    // must not reach the owner's screen.
     // Checked before counting, so refused posts don't use up the hour.
-    if post == Post::Event && !allowed(shared, client.as_ref()) {
+    let welcome = match post {
+        Post::Report => true,
+        Post::Event => allowed(shared, client.as_ref()),
+        Post::Help => client.as_ref().is_some_and(|c| shared.access.as_ref().is_some_and(|a| a.get().is_approved(&c.id))),
+    };
+    if !welcome {
         return reply(request, 403, "not approved\n");
     }
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let ip = origin(&request).ip.unwrap_or_default();
     {
-        let mut posts = lock(&shared.posts);
+        let (counter, per_hour, per_ip) = match post {
+            Post::Help => (&shared.help_posts, HELP_PER_HOUR, HELP_PER_IP_PER_HOUR),
+            Post::Event | Post::Report => (&shared.posts, POSTS_PER_HOUR, POSTS_PER_IP_PER_HOUR),
+        };
+        let mut posts = lock(counter);
         if posts.0 != now / 3600 {
             *posts = (now / 3600, 0, std::collections::HashMap::new());
         }
         let from_ip = posts.2.get(&ip).copied().unwrap_or(0);
-        if posts.1 >= POSTS_PER_HOUR || from_ip >= POSTS_PER_IP_PER_HOUR {
+        if posts.1 >= per_hour || from_ip >= per_ip {
             drop(posts);
             return reply(request, 429, "too many, try again later\n");
         }

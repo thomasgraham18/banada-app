@@ -14,6 +14,7 @@ pub mod net;
 pub mod paths;
 pub mod prism_setup;
 pub mod receipt;
+pub mod remote_help;
 pub mod signed;
 pub mod uninstall;
 pub mod update;

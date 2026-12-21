@@ -168,18 +168,26 @@ impl Server {
     /// Send a small JSON body to `path` on the site (`/event`, `/report`).
     /// Short timeout: this is never worth waiting long for.
     pub fn post_json(&self, path: &str, body: &serde_json::Value) -> Result<()> {
+        match self.post_status(path, body)? {
+            200..=299 => Ok(()),
+            status => Err(Error::Network { url: format!("{}{path}", self.base_url), message: format!("the site answered {status}") }),
+        }
+    }
+
+    /// The same, giving back the site's answer (its HTTP status) for callers
+    /// that treat refusals differently (`/help`).
+    pub fn post_status(&self, path: &str, body: &serde_json::Value) -> Result<u16> {
         let url = format!("{}{path}", self.base_url);
         let net = |e: reqwest::Error| Error::Network { url: url.clone(), message: e.to_string() };
-        self.client
+        let response = self
+            .client
             .post(&url)
             .timeout(Duration::from_secs(20))
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .body(serde_json::to_vec(body).unwrap_or_default())
             .send()
-            .map_err(net)?
-            .error_for_status()
             .map_err(net)?;
-        Ok(())
+        Ok(response.status().as_u16())
     }
 
     pub fn fetch_catalog(&self) -> Result<Catalog> {

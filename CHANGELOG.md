@@ -7,6 +7,15 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- **Request help** in Banada's sidebar: one click, and the owner can see and control the friend's PC,
+  with nothing to install, set up or accept. A bar says who is connected, on top of every window,
+  with Stop always there. It uses RustDesk (downloaded the first time, about 25 MB, and checked), with
+  a new password for each session that stops working when the session ends.
+- Banada Admin: a "wants help" bar with **Connect**, which opens RustDesk on the friend's PC with the
+  password filled in. Only approved PCs can ask, and a request disappears when it ends or the
+  friend's Banada closes.
+
 ## [0.11.0] - 2026-12-20
 
 ### Added

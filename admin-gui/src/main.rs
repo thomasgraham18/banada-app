@@ -9,6 +9,7 @@ mod builder;
 mod config;
 mod downloads_page;
 mod health_page;
+mod help;
 mod log;
 mod mcserver_page;
 mod minecraft_page;

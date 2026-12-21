@@ -1,0 +1,220 @@
+//! "<friend> wants help": a bar under the title bar on every page, with
+//! Connect, which opens the owner's RustDesk on the friend's PC with the
+//! one-time password filled in. The requests are small files the site server
+//! writes (`banada_admin::help`).
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::mpsc,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+use banada_admin::help::{self, Request};
+use banada_core::remote_help;
+use banada_ui as kit;
+use eframe::egui::{self, Margin, RichText, UserAttentionType, ViewportCommand};
+
+use crate::app::App;
+
+/// How often to look for new requests.
+const LOOK_EVERY: Duration = Duration::from_secs(3);
+
+#[derive(Default)]
+pub struct HelpDesk {
+    looked: Option<Instant>,
+    waiting: Vec<(Request, String)>,
+    /// Sessions already announced by flashing the taskbar.
+    announced: BTreeSet<String>,
+    /// Passwords of sessions connected to, by session: only here, never on
+    /// disk again, so "Connect again" works until this window closes.
+    passwords: BTreeMap<String, String>,
+    /// The session being connected to, and how that went.
+    connecting: Option<(String, mpsc::Receiver<Result<(), String>>)>,
+    error: Option<(String, String)>,
+}
+
+fn folder(app: &App) -> Option<PathBuf> {
+    app.ws.as_ref().map(|ws| banada_admin::usage::dir_for_site(&ws.site()))
+}
+
+/// Every frame, also while the window is minimized: look for requests, and
+/// flash the taskbar for a new one.
+pub fn tick(app: &mut App, ctx: &egui::Context) {
+    ctx.request_repaint_after(LOOK_EVERY);
+    let Some(dir) = folder(app) else { return };
+    let desk = &mut app.help;
+    if let Some((session, rx)) = &desk.connecting {
+        match rx.try_recv() {
+            Ok(result) => {
+                if let Err(why) = result {
+                    crate::log::error(format!("couldn't connect to help a friend: {why}"));
+                    desk.error = Some((session.clone(), why));
+                }
+                desk.connecting = None;
+                desk.looked = None;
+            }
+            Err(mpsc::TryRecvError::Disconnected) => desk.connecting = None,
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+    }
+    if desk.looked.is_some_and(|t| t.elapsed() < LOOK_EVERY) {
+        return;
+    }
+    desk.looked = Some(Instant::now());
+    let requests = help::waiting(&dir);
+    let current = |session: &String| requests.iter().any(|r| r.session == *session);
+    desk.passwords.retain(|s, _| current(s));
+    desk.announced.retain(|s| current(s));
+    if requests.is_empty() {
+        desk.waiting.clear();
+        return;
+    }
+    let labels = help::names(&dir);
+    for request in &requests {
+        if request.password.is_some() && desk.announced.insert(request.session.clone()) {
+            crate::log::info(format!("{} wants help", help::name(&labels, request)));
+            ctx.send_viewport_cmd(ViewportCommand::RequestUserAttention(UserAttentionType::Informational));
+        }
+    }
+    let named = |r: Request| {
+        let name = help::name(&labels, &r);
+        (r, name)
+    };
+    desk.waiting = requests.into_iter().map(named).collect();
+}
+
+fn ago(asked: u64) -> String {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(asked, |d| d.as_secs());
+    match now.saturating_sub(asked) / 60 {
+        0 => "just now".into(),
+        minutes => format!("{} ago", kit::plural(minutes as usize, "minute")),
+    }
+}
+
+enum Do {
+    Connect(Request, String),
+    Remove(Request),
+}
+
+/// The bar, one line per friend. Nothing while nobody asks.
+pub fn banner(app: &mut App, ui: &mut egui::Ui) {
+    if app.help.waiting.is_empty() {
+        return;
+    }
+    let desk = &app.help;
+    let mut todo = None;
+    egui::Panel::top("admin-help")
+        .frame(
+            egui::Frame::new()
+                .fill(kit::WARN.gamma_multiply(0.08))
+                .stroke(egui::Stroke::new(1.0, kit::WARN.gamma_multiply(0.5)))
+                .inner_margin(Margin::symmetric(24, 8)),
+        )
+        .show(ui, |ui| {
+            for (request, name) in &desk.waiting {
+                let connecting = desk.connecting.as_ref().is_some_and(|(s, _)| *s == request.session);
+                let error = desk.error.as_ref().filter(|(s, _)| *s == request.session).map(|(_, why)| why);
+                let new = request.password.is_some();
+                let password = request.password.as_ref().or_else(|| desk.passwords.get(&request.session));
+                let (_, (remove, connect)) = kit::split_row(
+                    ui,
+                    |ui| {
+                        // Level with the middle of the small buttons.
+                        ui.add_space(5.0);
+                        let words = match (error, new) {
+                            (Some(why), _) => format!("That didn't work for {name}: {why}"),
+                            _ if connecting => format!("Connecting to {name}…"),
+                            (None, true) => format!("{name} wants help (asked {}).", ago(request.t)),
+                            (None, false) => format!("Helping {name}. Close the RustDesk window when you're done."),
+                        };
+                        ui.label(RichText::new(words).color(if error.is_some() { kit::ERROR } else { kit::TEXT }));
+                    },
+                    |ui| {
+                        // Right to left: the first button added is the rightmost.
+                        let remove = kit::small_button(ui, if new { "Dismiss" } else { "End" }, !connecting);
+                        let label = if new { "Connect" } else { "Connect again" };
+                        let connect = password.is_some() && kit::small_button(ui, label, desk.connecting.is_none());
+                        (remove, connect)
+                    },
+                );
+                if remove {
+                    todo = Some(Do::Remove(request.clone()));
+                }
+                if let (true, Some(password)) = (connect, password) {
+                    todo = Some(Do::Connect(request.clone(), password.clone()));
+                }
+            }
+        });
+    let Some(dir) = folder(app) else { return };
+    match todo {
+        Some(Do::Remove(request)) => {
+            // Their app hears it at its next "still here" and closes RustDesk.
+            if let Err(e) = help::dismiss(&dir, &request) {
+                app.help.error = Some((request.session.clone(), e.to_string()));
+            }
+            app.help.looked = None;
+            ui.ctx().request_repaint();
+        }
+        Some(Do::Connect(request, password)) => {
+            let desk = &mut app.help;
+            desk.error = None;
+            desk.passwords.insert(request.session.clone(), password.clone());
+            let (tx, rx) = mpsc::channel();
+            desk.connecting = Some((request.session.clone(), rx));
+            let ctx = ui.ctx().clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(connect(&dir, &request, &password));
+                ctx.request_repaint();
+            });
+        }
+        None => {}
+    }
+}
+
+/// Open RustDesk on the friend's PC (on a background thread: it may have to
+/// be downloaded first), then blank the stored password.
+fn connect(dir: &Path, request: &Request, password: &str) -> Result<(), String> {
+    let exe = match installed() {
+        Some(exe) => exe,
+        None => {
+            let folder = crate::config::dir().ok_or("Windows didn't say where to keep files")?.join("remote-help");
+            std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+            remote_help::ensure(&folder, &Default::default(), &mut |_| ()).map_err(|e| e.user_message())?
+        }
+    };
+    Command::new(&exe)
+        .args(connect_args(request, password))
+        // It prints its arguments, password included.
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("RustDesk didn't start ({e})"))?;
+    // It has the password now; this PC's disk doesn't need it any more.
+    help::take(dir, request).map_err(|e| format!("the used password couldn't be cleared ({e})"))
+}
+
+/// The server checked both when the request came in (`HelpPost::is_valid`):
+/// digits, and letters and digits, so neither can pass for an option.
+fn connect_args(request: &Request, password: &str) -> [String; 4] {
+    ["--connect".into(), remote_help::connect_target(&request.remote_id), "--password".into(), password.into()]
+}
+
+/// The owner's own RustDesk, if it is installed.
+fn installed() -> Option<PathBuf> {
+    let exe = PathBuf::from(std::env::var_os("ProgramFiles")?).join("RustDesk").join("rustdesk.exe");
+    exe.is_file().then_some(exe)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn connects_to_the_friends_pc_with_the_password() {
+        let request = Request::new("a".repeat(32), "s".into(), "123456789".into(), None, 1);
+        assert_eq!(connect_args(&request, "Pass"), ["--connect", "123456789@public", "--password", "Pass"]);
+    }
+}
