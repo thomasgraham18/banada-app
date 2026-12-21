@@ -79,6 +79,10 @@ const PETTED: Duration = Duration::from_millis(900);
 /// How long the sidebar shows what it just gained.
 const GAIN_SHOWS: Duration = Duration::from_secs(6);
 
+/// How long it tells that the server went to sleep, once each time. After
+/// that only its lantern does.
+const TELLS_OF_SERVER: Duration = Duration::from_secs(12);
+
 /// How the buddy feels: a friendlier status light.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mood {
@@ -89,6 +93,7 @@ pub enum Mood {
     Installing(Option<f32>),
     /// Someone else just opened Banada.
     FriendIn,
+    /// Nothing to act on: it holds a lantern and carries on as ever.
     ServerAsleep,
     Broke,
 }
@@ -290,6 +295,8 @@ pub struct BuddyUi {
     rename: Option<Wheel>,
     /// When the running work began.
     working_since: Option<Instant>,
+    /// When it first told that the server sleeps, for as long as it does.
+    server_told: Option<Instant>,
     /// When Play was last pressed.
     played: Option<Instant>,
     /// The game runs: when it was last seen, and for how long since the last
@@ -342,6 +349,7 @@ impl Default for BuddyUi {
             petted: None,
             rename: None,
             working_since: None,
+            server_told: None,
             played: None,
             playing: None,
             gained: None,
@@ -554,6 +562,9 @@ impl BuddyUi {
         } else {
             answers.filter(|a| a.night_owl() && lines::is_night(local_hour())).map(|_| Up::Late)
         };
+        if !facts.server_asleep && self.mood != Mood::ServerAsleep {
+            self.server_told = None;
+        }
         match facts.working {
             Some(_) => self.working_since = self.working_since.or_else(|| Some(Instant::now())),
             None => self.working_since = None,
@@ -600,7 +611,7 @@ impl BuddyUi {
 
     /// Does it dance? Trouble, work and a visitor at the door come first.
     fn jams(&self) -> bool {
-        self.jam.on() && matches!(self.mood, Mood::UpToDate | Mood::Update(_))
+        self.jam.on() && (talk::calm(self.mood) || matches!(self.mood, Mood::Update(_)))
     }
 
     /// From the Pantry: fed today, and how full the jar is.
@@ -620,8 +631,8 @@ impl BuddyUi {
     fn doing(&self) -> &'static str {
         match (self.mood, self.up) {
             _ if self.jams() => "Dancing",
-            (Mood::UpToDate, _) if self.happy => "Happy",
-            (Mood::UpToDate, Some(Up::Late)) => "Up late",
+            (Mood::UpToDate | Mood::ServerAsleep, _) if self.happy => "Happy",
+            (Mood::UpToDate | Mood::ServerAsleep, Some(Up::Late)) => "Up late",
             (Mood::UpToDate, Some(Up::Missing)) => "Awake",
             (mood, _) => mood.word(),
         }
@@ -634,6 +645,12 @@ impl BuddyUi {
             Mood::Installing(_) => self.working_since.is_some_and(|at| at.elapsed() > LONG_WORK),
             _ => false,
         }
+    }
+
+    /// Do its mood's words show? The sleeping server is told once, or the
+    /// buddy would say nothing else for as long as the server is off.
+    fn tells(&mut self) -> bool {
+        self.mood != Mood::ServerAsleep || self.server_told.get_or_insert_with(Instant::now).elapsed() < TELLS_OF_SERVER
     }
 
     /// Dozing: nothing to do, nothing to say, no treat to be glad about, and
@@ -772,7 +789,7 @@ impl BuddyUi {
             if speech_tag(ui, tag, tip, lines::MISSING, Some("Help it look"), true) {
                 self.quiz = Some(Default::default());
             }
-        } else if self.mood != Mood::UpToDate {
+        } else if self.mood != Mood::UpToDate && self.tells() {
             let turn = match (self.mood, self.working_since) {
                 (Mood::Installing(_), Some(at)) => (at.elapsed().as_secs() / NEW_WORDS.as_secs()) as u32,
                 _ => 0,
@@ -1032,7 +1049,7 @@ impl BuddyUi {
             Mood::Update(n) => format!("{name} has a parcel: {} waiting", kit::plural(n, "update")),
             Mood::Installing(_) => format!("{name} is keeping an eye on the work"),
             Mood::FriendIn => format!("{name} is waving: {} came in", self.visitor.as_ref().map_or("a friend", lineup::owner)),
-            Mood::ServerAsleep => format!("{name} is on watch: the server's asleep"),
+            Mood::ServerAsleep => format!("{name} is {}: the server's asleep", if self.jams() { "dancing" } else { "on watch" }),
             Mood::Broke => format!("{name} is worried: something broke"),
             Mood::UpToDate => match self.up {
                 Some(Up::Missing) => format!("{name} thinks it's missing something"),
@@ -1518,12 +1535,31 @@ mod tests {
             (Mood::Update(1), true),
             (Mood::Installing(None), false),
             (Mood::FriendIn, false),
-            (Mood::ServerAsleep, false),
+            (Mood::ServerAsleep, true),
             (Mood::Broke, false),
         ] {
             pal.mood = mood;
             assert_eq!(pal.jams(), dances, "{mood:?}");
         }
+    }
+
+    #[test]
+    fn a_sleeping_server_is_told_once_and_changes_little() {
+        let mut pal = still();
+        let (mut settings, mut notes) = (store(), Notifications::default());
+        let mut look = |pal: &mut BuddyUi, server_asleep| {
+            pal.poll(&Facts { updates: 0, working: None, server_asleep, friend_in: false }, &[], &mut settings, &mut notes, false);
+        };
+        look(&mut pal, true);
+        assert_eq!(pal.mood, Mood::ServerAsleep);
+        assert!(pal.tells() && !pal.asleep() && talk::calm(pal.mood));
+        pal.server_told = Instant::now().checked_sub(TELLS_OF_SERVER);
+        look(&mut pal, true);
+        assert!(!pal.tells(), "told already");
+        // It woke up and went to sleep again: news.
+        look(&mut pal, false);
+        look(&mut pal, true);
+        assert!(pal.tells());
     }
 
     #[test]
