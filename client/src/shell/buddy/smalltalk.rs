@@ -473,7 +473,7 @@ pub const TOPICS: &[Topic] = &[
     topic(News, 10, &[About("feat", "regular")], &["Seven days together! That makes you a regular. The usual?"]),
     topic(News, 10, &[About("feat", "furniture")], &["A hundred days! We're part of the furniture now. I'm the lamp."]),
     topic(News, 10, &[About("feat", "wardrobe")], &["All four hats! I only have one head. This is a real problem."]),
-    topic(News, 10, &[About("stage", "Fledgling")], &["Look at me! I have a second colour! And I can wear hats!", "I grew! The ice came off and everything!"]),
+    topic(News, 10, &[About("stage", "Fledgling")], &["Look at me! I have a second colour! And I can wear hats!", "I grew! Look, my feet are further away!"]),
     topic(News, 10, &[About("stage", "Grown")], &["I'm all grown up. Don't worry, I'm still me.", "I'm Grown now! I hit my head on the door. Totally worth it."]),
     topic(News, 10, &[About("stage", "Elder")], &["I'm an Elder now. Thank you for every single one of those days."]),
     topic(News, 10, &[About("days", "")], &["Today is day {what} together! I made you a snowball. It's round!", "Day {what}! That's {what} days you came by. I'm lucky."]),

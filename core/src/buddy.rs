@@ -350,7 +350,7 @@ impl Stage {
     /// What this stage brings.
     pub fn brings(self) -> &'static str {
         match self {
-            Stage::Hatchling => "Small and wobbly, still standing in a bit of its ice. One colour only.",
+            Stage::Hatchling => "Small and wobbly, fresh out of the ice. One colour only.",
             Stage::Fledgling => "Its second colour comes in, and it can wear hats.",
             Stage::Grown => "Full size. It learns new idle tricks and has more to say.",
             Stage::Elder => "Its aura glows a bit brighter, after all those days together.",

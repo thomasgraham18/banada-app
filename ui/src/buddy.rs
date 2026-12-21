@@ -285,11 +285,8 @@ pub fn paint_buddy(painter: &Painter, d: &Dressed, foot: Pos2, size: f32, pose: 
 }
 
 /// How far above its drawing's bottom edge its feet are, for a buddy of
-/// `size`. A hatchling stands in its ice, whose edge is the drawing's.
+/// `size`.
 pub fn feet(d: &Dressed, size: f32) -> f32 {
-    if d.stage == Stage::Hatchling {
-        return 1.0;
-    }
     let feet = match d.buddy.species {
         Species::Seal | Species::Narwhal => 97.0,
         Species::Owl | Species::Penguin => 106.0,
@@ -298,22 +295,12 @@ pub fn feet(d: &Dressed, size: f32) -> f32 {
     size * (120.0 - feet) / 120.0
 }
 
-/// The buddy in its aura (an elder's is brighter), a hatchling in its bit of
-/// ice. `size` is a grown one's; younger ones come out smaller. `time` moves
+/// The buddy in its aura (an elder's is brighter). `size` is a grown one's; younger ones come out smaller. `time` moves
 /// the aura, `None` keeps it still.
 pub fn paint_stage(painter: &Painter, d: &Dressed, foot: Pos2, size: f32, pose: Pose, time: Option<f64>) {
     let own = size * d.relative_size();
     if let Some(aura) = &d.buddy.aura {
         paint_aura(painter, aura, foot, own, pose.alpha, time, d.stage == Stage::Elder);
-    }
-    if d.stage == Stage::Hatchling {
-        // 70 x 26 behind a buddy of 56.
-        let k = own / 56.0;
-        let rect = Rect::from_min_size(foot + vec2(-35.0, -26.0) * k, vec2(70.0, 26.0) * k);
-        let around = Pose { alpha: pose.alpha, ..Pose::default() };
-        sprite::paint(painter, "shell", [0.0, 0.0, 70.0, 26.0], 3.0, rect, around, |_| {
-            format!(r##"<path d="M4 4 L14 14 L24 4 L35 14 L46 4 L56 14 L66 4 V24 H4 Z" fill="{GROUND_HEX}" stroke="{CY}" stroke-width="2" stroke-linejoin="round"/>"##)
-        });
     }
     paint_buddy(painter, d, foot, own, pose);
 }

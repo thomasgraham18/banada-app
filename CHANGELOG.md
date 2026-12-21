@@ -18,6 +18,9 @@ MINOR for features or breaking changes and PATCH for fixes).
   draws slowly enough to follow, your purse shows the change, and "Deal again" is one click with the same bet.
 - Only two cards of the same rank can be split in Igloo 21 (two kings, not a king and a ten).
 
+### Removed
+- The jagged bit of ice around a young buddy. It looked like a crown.
+
 ## [0.19.0] - 2026-12-21
 
 ### Added
