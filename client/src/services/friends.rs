@@ -78,6 +78,8 @@ pub struct Friends {
     gifts: Vec<Gift>,
     /// Gift ids put in, for the next post.
     got: Vec<String>,
+    /// The doorbell rang for a gift while a post was out: post again after.
+    again: bool,
 }
 
 impl Default for Friends {
@@ -116,6 +118,16 @@ impl Friends {
             mine: None,
             gifts: Vec::new(),
             got: Vec::new(),
+            again: false,
+        }
+    }
+
+    /// The doorbell rang for a gift: post now, not at the next minute.
+    pub fn ask_now(&mut self) {
+        if self.asking {
+            self.again = true;
+        } else {
+            self.asked = None;
         }
     }
 
@@ -159,6 +171,9 @@ impl Friends {
         while let Ok(answer) = self.rx.try_recv() {
             self.asking = false;
             self.take(me, answer);
+            if std::mem::take(&mut self.again) {
+                self.asked = None;
+            }
         }
         post.got = self.got.clone();
         // Friends shouldn't read "Playing" a minute after the game closed, and

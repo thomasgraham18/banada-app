@@ -46,14 +46,17 @@ use std::{
     panic::{catch_unwind, AssertUnwindSafe},
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Condvar, Mutex, MutexGuard,
     },
     thread,
     time::{Duration, Instant},
 };
 
-use banada_core::manifest::{is_safe_id, RelPath};
+use banada_core::{
+    doorbell::{self, Stamp},
+    manifest::{is_safe_id, RelPath},
+};
 use tiny_http::Method;
 
 use crate::{
@@ -73,6 +76,12 @@ pub const DEFAULT_PORT: u16 = 8787;
 /// a thread for as long as the download takes, so a few friends installing
 /// big packs at once must not use them all up.
 pub const DEFAULT_THREADS: usize = 32;
+
+/// The most doorbells (`GET /wait`) held at once: each holds a thread, and
+/// downloads must always find some. More ask again later.
+const MAX_WAITING: usize = 16;
+/// How often a held doorbell looks whether anything changed.
+const LOOK_EVERY: Duration = Duration::from_millis(500);
 
 /// Longest request path (as received) shown in the request log.
 const LOG_PATH_LIMIT: usize = 200;
@@ -261,6 +270,8 @@ struct Shared {
     discord_api: String,
     /// When the bot was last asked about each waiting account.
     asked_bot: Mutex<std::collections::HashMap<String, Instant>>,
+    /// Doorbells held right now (`MAX_WAITING`).
+    waiting: AtomicUsize,
 }
 
 type Posts = (u64, u32, std::collections::HashMap<String, u32>);
@@ -392,6 +403,7 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         auth_posts: Mutex::default(),
         discord_api: opts.discord_api,
         asked_bot: Mutex::default(),
+        waiting: AtomicUsize::new(0),
     });
     let max = opts.threads.max(1);
     let dispatcher = {
@@ -929,6 +941,64 @@ fn friend(shared: &Shared, request: &tiny_http::Request) -> std::result::Result<
     })
 }
 
+/// Where the site is for friend `key`: the pack list, the app feed and the
+/// owner's gifts for them (`doorbell`). A missing file is 0.
+fn stamp(shared: &Shared, key: &str) -> Stamp {
+    let changed = |path: PathBuf| {
+        fs::metadata(path).ok().map_or(0, |m| {
+            let at = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as u64);
+            at ^ m.len().rotate_left(48)
+        })
+    };
+    Stamp {
+        catalog: changed(shared.site.join("catalog.json")),
+        app: changed(shared.site.join("app").join("latest.json")),
+        gifts: shared.lineup.as_ref().map_or(0, |l| l.waiting_gifts(key)),
+    }
+}
+
+/// Keeps `Shared::waiting` right, also if the thread panics.
+struct Waiting<'a>(&'a AtomicUsize);
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// `GET /wait?had=<stamp>`: the doorbell. For friends, like `/buddies`.
+/// Answers once the stamp differs from `had`, or with nothing rung after
+/// `HOLD_SECS`, or at once without `had`. Returns (status, body bytes).
+fn answer_wait(request: tiny_http::Request, shared: &Shared, head: bool) -> (u16, u64) {
+    let key = match friend(shared, &request) {
+        Ok(friend) => friend.key().to_owned(),
+        Err((status, text)) => {
+            let bytes = send(request, status, head, &error_headers(), Body::Text(text), shared);
+            return (status, bytes);
+        }
+    };
+    let had = request.url().split_once("?had=").and_then(|(_, w)| Stamp::parse(w));
+    let mut now = stamp(shared, &key);
+    let mut later = false;
+    if let (Some(had), false) = (had, head) {
+        if shared.waiting.fetch_add(1, Ordering::SeqCst) >= MAX_WAITING {
+            later = true;
+        }
+        let _waiting = Waiting(&shared.waiting);
+        let start = Instant::now();
+        while !later && had == now && start.elapsed() < Duration::from_secs(doorbell::HOLD_SECS) && !shared.stopping.load(Ordering::SeqCst) {
+            thread::sleep(LOOK_EVERY);
+            now = stamp(shared, &key);
+        }
+    }
+    let ring = had.map(|h| h.rings(&now)).unwrap_or_default();
+    let answer = doorbell::Answer { stamp: now.word(), ring, later };
+    let text = serde_json::to_string(&answer).unwrap_or_default();
+    let headers = [("Content-Type", "application/json; charset=utf-8".to_owned()), ("Cache-Control", "no-store".to_owned())];
+    let bytes = send(request, 200, head, &headers, Body::Text(&text), shared);
+    (200, bytes)
+}
+
 /// Count a post from `ip`; false when that was too many this hour.
 fn within_limits(counter: &Mutex<Posts>, per_hour: u32, per_ip: u32, ip: String, now: u64) -> bool {
     let mut posts = lock(counter);
@@ -1150,6 +1220,9 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         let headers = [("Content-Type", "application/json; charset=utf-8".to_owned()), ("Cache-Control", "no-store".to_owned())];
         let bytes = send(request, 200, head, &headers, Body::Text(&text), shared);
         return (200, bytes);
+    }
+    if request.url() == "/wait" || request.url().starts_with("/wait?") {
+        return answer_wait(request, shared, head);
     }
     let target = route(request.url());
     if target.as_ref().is_some_and(Target::needs_approval) && !allowed(shared, client_info(&request).as_ref()) {

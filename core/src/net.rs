@@ -287,6 +287,22 @@ impl Server {
         }
     }
 
+    /// Ring the doorbell (`doorbell`): `GET /wait`, held by the site until
+    /// something changes or `HOLD_SECS` pass. Gives the status and the answer.
+    pub fn wait_for_ring(&self, had: Option<&str>) -> Result<(u16, Vec<u8>)> {
+        let url = match had {
+            Some(had) => format!("{}/wait?had={had}", self.base_url),
+            None => format!("{}/wait", self.base_url),
+        };
+        let net = |message: String| Error::Network { url: url.clone(), message };
+        let timeout = Duration::from_secs(crate::doorbell::ASK_TIMEOUT_SECS);
+        let response = self.client.get(&url).timeout(timeout).send().map_err(|e| net(with_causes(&e)))?;
+        let status = response.status().as_u16();
+        let mut bytes = Vec::new();
+        response.take(4096).read_to_end(&mut bytes).map_err(|e| net(e.to_string()))?;
+        Ok((status, bytes))
+    }
+
     pub fn fetch_catalog(&self) -> Result<Catalog> {
         Catalog::parse(&self.get_signed("the pack list", &format!("{}/catalog.json", self.base_url))?)
     }

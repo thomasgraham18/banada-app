@@ -9,6 +9,7 @@ pub mod deeds;
 pub mod diagnostics;
 pub mod dirs;
 pub mod discord;
+pub mod doorbell;
 mod health;
 pub mod friends;
 pub mod help;
