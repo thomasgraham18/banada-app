@@ -148,7 +148,7 @@ mod imp {
             let check = MenuItem::new("Check for new versions", true, None);
             let quit = MenuItem::new("Quit Banada", true, None);
             menu.append_items(&[&open, &check, &PredefinedMenuItem::separator(), &quit]).ok()?;
-            let picture = banada_ui::window_icon();
+            let picture = banada_ui::tray_icon();
             let icon = tray_icon::Icon::from_rgba(picture.rgba, picture.width, picture.height).ok()?;
             let tray = TrayIconBuilder::new()
                 .with_tooltip("Banada")

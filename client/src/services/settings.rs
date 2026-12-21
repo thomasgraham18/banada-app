@@ -32,7 +32,7 @@ use banada_core::{
 use banada_ui::{buddy::Hat, Item, Theme};
 use serde::{Deserialize, Serialize};
 
-use super::memories::Memories;
+use super::{memories::Memories, year};
 
 const FILE: &str = "settings.json";
 
@@ -268,6 +268,10 @@ pub struct Settings {
     pub start_page: StartPage,
     /// The sidebar shows only its icons.
     pub sidebar_folded: bool,
+    /// Sidebar sections the player has opened (true) or closed, by id; one
+    /// that isn't here is as it comes (`features::Group::open_at_first`).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub sidebar_groups: BTreeMap<String, bool>,
     /// The page open last (a page id: "home", "activity", a feature id).
     pub last_page: String,
     /// The player turned off automatic update checks (stored this way
@@ -419,6 +423,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         theme: take(&mut fields, "theme"),
         start_page: take(&mut fields, "start_page"),
         sidebar_folded: take(&mut fields, "sidebar_folded"),
+        sidebar_groups: take(&mut fields, "sidebar_groups"),
         last_page: take(&mut fields, "last_page"),
         skip_update_checks: take(&mut fields, "skip_update_checks"),
         downloads_folder: take(&mut fields, "downloads_folder"),
@@ -512,6 +517,8 @@ pub struct SettingsStore {
     settings: Settings,
     saves: Option<Sender<Settings>>,
     failures: Receiver<()>,
+    /// What happened, for the year's count, until `App::poll` takes it.
+    year: Vec<year::Note>,
 }
 
 impl SettingsStore {
@@ -535,6 +542,7 @@ impl SettingsStore {
                 settings,
                 saves,
                 failures,
+                year: Vec::new(),
             },
             damaged,
         )
@@ -553,6 +561,16 @@ impl SettingsStore {
                 let _ = tx.send(self.settings.clone());
             }
         }
+    }
+
+    /// Something happened that counts towards the year (`services::year`).
+    /// It isn't part of the settings, and nothing here saves it.
+    pub fn note(&mut self, event: year::Event) {
+        self.year.push(year::Note { day: super::local_date(), event });
+    }
+
+    pub fn take_notes(&mut self) -> Vec<year::Note> {
+        std::mem::take(&mut self.year)
     }
 
     /// True if a save failed since the last call.
@@ -626,6 +644,7 @@ mod tests {
         assert_eq!(s.downloads_folder, None);
         s.last_page = "activity".into();
         s.sidebar_folded = true;
+        s.sidebar_groups.insert("tools".into(), true);
         s.sign_in_ready = true;
         s.downloads_folder = Some(PathBuf::from(r"D:\Stuff"));
         s.skip_content_checks = true;

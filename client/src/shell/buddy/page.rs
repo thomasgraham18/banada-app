@@ -17,6 +17,32 @@ const ICE: f32 = 124.0;
 const STRAIN: f32 = 1.1;
 const BURST: f32 = 0.9;
 
+/// The newest snow globes from Brick by Brick, if any Night has melted.
+fn globes(ui: &mut egui::Ui, igloo: &IglooSave) -> Option<Nav> {
+    let globes = &igloo.bricks.globes;
+    if globes.is_empty() {
+        return None;
+    }
+    ui.add_space(space::L);
+    kit::section_label(ui, "Snow globes");
+    ui.add_space(space::S);
+    let fits = ((ui.available_width() / 64.0) as usize).max(1);
+    let mut nav = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        for globe in globes.iter().rev().take(fits) {
+            let (rect, response) = ui.allocate_exact_size(vec2(56.0, 64.0), Sense::click());
+            kit::brick_art::paint_globe(ui.painter(), rect, kit::accent(), kit::VIOLET);
+            let with = if globe.friends.is_empty() { String::new() } else { format!(", with {}", globe.friends.join(", ")) };
+            let words = format!("Night {}: {}{with}", globe.night, kit::plural(globe.landmarks as usize, "landmark"));
+            if response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(words).clicked() {
+                nav = Some(Nav::Go(Page::Bricks));
+            }
+        }
+    });
+    nav
+}
+
 impl BuddyUi {
     /// The page was left: a name not yet chosen is forgotten.
     pub fn left_page(&mut self) {
@@ -49,6 +75,7 @@ impl BuddyUi {
                 kit::section_label(ui, "Things to do together");
                 ui.add_space(space::S);
                 nav = games::places(ui, igloo, &dressed).or(nav.take());
+                nav = globes(ui, igloo).or(nav.take());
                 ui.add_space(space::XXL);
                 self.growing_up(ui, &dressed, settings);
                 ui.add_space(space::XL);

@@ -2,3 +2,5 @@
 example-server/blobs/** binary
 # The mock packs are hashed byte for byte by banada-admin, so no line-ending conversion.
 example-mock/** binary
+assets/icon/*.rgba binary
+assets/icon/*.bmp binary

@@ -18,19 +18,28 @@ traits! {
 traits! {
     /// Its shape.
     Shape {
-        Halo = "halo", "Sunrise halo";
-        Rings = "rings", "Afternoon rings";
-        Ribbons = "ribbons", "Sunset ribbons";
-        Curtain = "curtain", "Night curtain";
+        // The words are what the shapes were first called; they are in
+        // friends' files, so they stay.
+        #[serde(rename = "halo")]
+        Flare = "halo", "Sunrise flare";
+        #[serde(rename = "rings")]
+        Shockwave = "rings", "Afternoon shockwave";
+        #[serde(rename = "ribbons")]
+        Bolts = "ribbons", "Sunset bolts";
+        #[serde(rename = "curtain")]
+        Blizzard = "curtain", "Night blizzard";
     }
 }
 
 traits! {
     /// The three small things floating in it.
     Charm {
-        Hearts = "hearts", "Hearts";
+        // Still written "hearts", their first name: older Banadas drop an
+        // aura with a word they don't know.
+        #[serde(rename = "hearts", alias = "embers")]
+        Embers = "hearts", "Embers";
         Fish = "fish", "Fish";
-        Stars = "stars", "Stars";
+        Stars = "stars", "Sparks";
         Steam = "steam", "Steam";
         Snowflakes = "snowflakes", "Snowflakes";
     }
@@ -73,19 +82,19 @@ pub struct Aura {
     pub phase: u8,
     /// How far it leans, in degrees.
     pub tilt: i8,
-    /// A curtain's strands or a halo's rays.
+    /// A blizzard's streaks or a flare's points.
     pub strands: u8,
     /// How far each colour leans to the other, in percent.
     pub shade: u8,
 }
 
 impl Shape {
-    /// The fewest and the most strands or rays it is drawn with.
+    /// The fewest and the most streaks or points it is drawn with.
     fn strands(self) -> (u8, u8) {
         match self {
-            Shape::Curtain => (5, 7),
-            Shape::Halo => (7, 11),
-            Shape::Rings | Shape::Ribbons => (2, 2),
+            Shape::Blizzard => (5, 7),
+            Shape::Flare => (7, 11),
+            Shape::Shockwave | Shape::Bolts => (2, 2),
         }
     }
 }
@@ -181,7 +190,7 @@ mod tests {
     fn it_never_changes_and_stays_in_range() {
         assert!(all().iter().all(|a| a.tidy() == *a));
         let counts = |shape| all().iter().filter(|a| a.shape == shape).map(|a| a.strands).collect::<HashSet<_>>().len();
-        assert_eq!((counts(Shape::Curtain), counts(Shape::Halo)), (3, 5));
+        assert_eq!((counts(Shape::Blizzard), counts(Shape::Flare)), (3, 5));
         // A fixed example: if this fails, friends' auras would change.
         let a = Aura::of("0123456789abcdef0123456789abcdef");
         assert_eq!(serde_json::to_string(&a).unwrap(), PINNED);
@@ -194,6 +203,16 @@ mod tests {
         let wild = Aura { pace: 200, tilt: -90, strands: 255, shade: 100, ..Aura::of("x") }.tidy();
         assert_eq!((wild.pace, wild.tilt, wild.shade), (PACE, -TILT, SHADE));
         assert!(wild.strands <= 11);
+    }
+
+    #[test]
+    fn embers_are_written_as_hearts() {
+        // Both words are read; only the one older Banadas know is written.
+        for word in ["hearts", "embers"] {
+            let aura: Aura = serde_json::from_str(&PINNED.replace("snowflakes", word)).unwrap();
+            assert_eq!(aura.charm, Charm::Embers);
+            assert_eq!(serde_json::to_value(aura).unwrap()["charm"], "hearts");
+        }
     }
 
     #[test]

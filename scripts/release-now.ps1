@@ -11,13 +11,14 @@
   3. sets the version, runs the tests and clippy (a failure puts the files back);
   4. commits "Release X", tags vX and pushes both together;
   5. runs scripts\release.ps1, which publishes and updates Banada Admin and the site server;
-  6. checks the live downloads, and rebuilds Banada Bot if its main has something new.
+  6. checks the live downloads, rebuilds Banada Bot if its main has something new, and
+     has the bot post the release in Discord (scripts\announce-app.ps1; a failure only warns).
 
   If it stops after the tag but before publishing, running it again offers to finish
   that same version.
 
 .EXAMPLE
-  .\scripts\release-now.ps1 -Preview     # only print what would ship; changes nothing
+  .\scripts\release-now.ps1 -Preview     # only print what would ship and be posted; changes nothing
 .EXAMPLE
   .\scripts\release-now.ps1 -MakeShortcut
 #>
@@ -27,7 +28,7 @@ param(
     [string] $Live = "https://banadaapp.thomasg.ca",
     [switch] $Preview,
     [switch] $MakeShortcut,
-    # For trying the script in a scratch clone: no window, no "press Enter".
+    # For trying the script in a scratch clone: no window, no "press Enter", no Discord post.
     [switch] $Unattended
 )
 
@@ -176,6 +177,8 @@ if ($Preview) {
     Write-Host "Version: $($versions[0])"
     Write-Host "Notes:`n$notes`n"
     Write-Host ($what -join "`n")
+    Write-Host ""
+    & (Join-Path $PSScriptRoot "announce-app.ps1") -Site $Site -Version $versions[0] -Notes $notes -Preview
     Finish 0
 }
 
@@ -324,6 +327,7 @@ if ($LASTEXITCODE -ne 0) {
 # --- 6. Live check and Banada Bot --------------------------------------------------------
 
 $problems = @()
+$live_ok = $false
 Step "Checking the live downloads"
 try {
     $feed = Invoke-RestMethod -UseBasicParsing "$Live/app/latest.json" -Headers @{ "Cache-Control" = "no-cache" } -TimeoutSec 30
@@ -336,6 +340,7 @@ try {
         Write-Host "  $($part.file) matches"
         Remove-Item $copy
     }
+    $live_ok = $true
 } catch { $problems += "The live download check failed: $($_.Exception.Message)" }
 
 if ($botNew) {
@@ -356,6 +361,14 @@ if ($botNew) {
         docker tag banadabot:latest "banadabot:git-$botHead"
         Write-Host "  Banada Bot $botHead is running"
     } else { $problems += "Banada Bot wasn't updated properly (see above). The old one is kept as banadabot:before-$version." }
+}
+
+# Last, so the bot is the new one. Friends are only told about a download that works, and a
+# post that fails is no reason to call the release failed.
+if ($live_ok) {
+    Step "Telling Discord"
+    & (Join-Path $PSScriptRoot "announce-app.ps1") -Site $Site -Version $version -NotesFile $notesFile -Preview:$Unattended
+    if ($LASTEXITCODE -ne 0) { Write-Host "  The release itself is fine; post it by hand if you like." -ForegroundColor Yellow }
 }
 
 Write-Host ""

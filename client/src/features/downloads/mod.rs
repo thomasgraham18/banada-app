@@ -365,6 +365,10 @@ impl Feature for Downloads {
         ID
     }
 
+    fn group(&self) -> Option<crate::features::Group> {
+        Some(crate::features::Group::Files)
+    }
+
     fn title(&self) -> &str {
         "Downloads"
     }

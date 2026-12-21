@@ -365,6 +365,35 @@ pub fn after_slide(metres: u32, record: bool, settings: &mut SettingsStore, dice
     words
 }
 
+/// What happened in Brick by Brick.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BrickNews {
+    /// A long run of taps.
+    Streak,
+    Built,
+    /// The crew's pile from while Banada was away.
+    Haul,
+    Thaw,
+}
+
+/// What it says about it, unless it was asked to be quiet.
+pub fn about_bricks(news: BrickNews, settings: &mut SettingsStore, dice: &mut Dice) -> Option<String> {
+    if !settings.get().buddy_may_chat() {
+        return None;
+    }
+    let what_for = match news {
+        BrickNews::Streak => For::Cutting,
+        BrickNews::Built => For::Built,
+        BrickNews::Haul => For::Hauled,
+        BrickNews::Thaw => For::Thawed,
+    };
+    let scene = Scene::of(settings.get(), "", Vec::new());
+    let mut m = settings.get().buddy.memories.clone();
+    let words = pick(what_for, &scene, &mut m, None, dice);
+    settings.update(|s| s.buddy.memories = m);
+    words
+}
+
 /// What it says about the song that plays.
 pub fn about_song(song: Song, scene: &Scene, m: &mut Memories, dice: &mut Dice) -> Option<String> {
     pick(For::Song, &Scene { song: Some(song), ..scene.clone() }, m, None, dice)
@@ -686,7 +715,7 @@ mod tests {
                 let about = Moment { kind: (*kind).into(), detail: detail.clone(), ..Moment::default() };
                 assert!(pick(For::News, &s, &mut m, Some(&about), &mut dice).is_some(), "{kind} {detail}");
             }
-            for what_for in [For::Hello, For::Remark, For::Pet, For::Shh, For::TalkAgain] {
+            for what_for in [For::Hello, For::Remark, For::Pet, For::Shh, For::TalkAgain, For::Cutting, For::Built, For::Hauled, For::Thawed] {
                 assert!(pick(what_for, &s, &mut m, None, &mut dice).is_some());
             }
             for metres in [0, 99, 100, 499, 500, 1499, 1500, 90_000] {
