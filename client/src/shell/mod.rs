@@ -381,6 +381,10 @@ impl App {
             let owner = self.owner();
             for gift in &gifts {
                 let given = self.games.igloo.update(|i| gift::apply(i, gift));
+                // The testing editor's changes to the buddy itself, also once.
+                if let (Some(_), Some(edit)) = (&given, &gift.edit) {
+                    self.settings.update(|s| s.buddy.edit(edit, gift.made));
+                }
                 // Taking away is done quietly.
                 if let Some(words) = given.filter(|w| !w.is_empty()) {
                     let title = format!("A gift from {owner}");
@@ -841,7 +845,7 @@ impl eframe::App for App {
             Page::Activity => activity::show(ui, &mut cx),
             Page::CheckPc => check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)),
             Page::Settings => settings_page::show(ui, &mut cx, updates, content, report, account),
-            Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others(), games.igloo.get()).or(nav),
+            Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others(), friends.taken_if_heard(), games.igloo.get()).or(nav),
             Page::SnowRun => nav = snow_run.show(ui, cx.settings, server_asleep, friends.others(), games.igloo.get().uses(kit::Item::RunTrail)).or(nav),
             Page::PolarPulse | Page::Igloo21 | Page::Pantry | Page::SnowMarket => {
                 let moves = buddy.moves();
