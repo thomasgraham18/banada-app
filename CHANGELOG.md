@@ -7,6 +7,12 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- **Music player:** while Spotify or another player is playing or paused on your PC, a small player at the bottom of
+  Banada shows the cover, title and artist, how far the song is, and buttons for shuffle, previous, play/pause, next
+  and repeat. Click the progress line to jump in the song. No sign-in, and what you listen to never leaves your PC.
+  Buttons your player doesn't support are greyed out. Turn it off in Settings.
+
 ## [0.22.0] - 2026-12-21
 
 ### Fixed
@@ -14,10 +20,6 @@ MINOR for features or breaking changes and PATCH for fixes).
   with enough memory now gets a fitting amount.
 
 ### Added
-- **Music player:** while Spotify or another player is playing or paused on your PC, a small player at the bottom of
-  Banada shows the cover, title and artist, how far the song is, and buttons for shuffle, previous, play/pause, next
-  and repeat. Click the progress line to jump in the song. No sign-in, and what you listen to never leaves your PC.
-  Buttons your player doesn't support are greyed out. Turn it off in Settings.
 - **Banada Wrapped, "The First Winter":** until January 31 a wrapped parcel waits on Home. Up to four cards told
   by your buddy, then a postcard to copy or save as a picture. You choose what goes on it (friends' names are off
   unless you turn them on), and nothing leaves your PC.
