@@ -313,6 +313,9 @@ pub struct Settings {
     /// The buddy doesn't listen for music to dance to (stored this way round
     /// so a missing field means "dance").
     pub skip_buddy_dance: bool,
+    /// No music player at the bottom of the window (stored this way round so a
+    /// missing field means "show").
+    pub skip_player: bool,
     /// Friends keep the player's buddy in their lineup, but never see them
     /// online or what their PC is busy with.
     pub appear_offline: bool,
@@ -446,6 +449,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         hide_from_discord: take(&mut fields, "hide_from_discord"),
         discord_hint_shown: take(&mut fields, "discord_hint_shown"),
         skip_buddy_dance: take(&mut fields, "skip_buddy_dance"),
+        skip_player: take(&mut fields, "skip_player"),
         appear_offline: take(&mut fields, "appear_offline"),
         skip_visits: take(&mut fields, "skip_visits"),
         do_not_disturb: take(&mut fields, "do_not_disturb"),
