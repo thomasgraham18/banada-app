@@ -1,0 +1,17 @@
+name: Windows tests (throwaway)
+on:
+  push:
+    branches: ["buddy-admin-wintest"]
+jobs:
+  test:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: cargo clippy --workspace --all-targets -j 2 -- -D warnings
+      - run: cargo test --workspace -j 2
