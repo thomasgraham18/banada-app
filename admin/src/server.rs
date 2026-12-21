@@ -8,7 +8,9 @@
 //!   inbox folder, four small size-capped `POST`s from the app: `/event` (an
 //!   install outcome), `/report` ("Send to Thomas"), `/help` ("Request help")
 //!   and `/buddies` (the friends' lineup), checked and stored by `inbox`,
-//!   `help` and `buddies`, and rate-limited here;
+//!   `help` and `buddies`, and rate-limited here, and `/upload/...` ("Send
+//!   files", in pieces, approved apps only), stored by `uploads` within its
+//!   limits;
 //! * with access control on (`access`, the owner's approved install ids),
 //!   the pack list, manifests, their signatures and pack files go only to
 //!   approved apps; everyone else gets `403`. The app-update feed and
@@ -55,6 +57,7 @@ use crate::{
     buddies::Lineup,
     error::{AdminError, Result},
     scan::is_link,
+    uploads,
 };
 
 /// The port the Cloudflare Tunnel expects (`http://127.0.0.1:8787`).
@@ -83,6 +86,8 @@ pub struct ServerOptions {
     /// The owner's `approved.json` (see `access`) and `blocked.json` (see
     /// `block`) are read from here too.
     pub inbox: Option<PathBuf>,
+    /// How much friends may send with "Send files".
+    pub uploads: uploads::Limits,
 }
 
 impl ServerOptions {
@@ -93,6 +98,7 @@ impl ServerOptions {
             addr: SocketAddr::from((Ipv4Addr::LOCALHOST, DEFAULT_PORT)),
             threads: DEFAULT_THREADS,
             inbox: None,
+            uploads: uploads::Limits::default(),
         }
     }
 
@@ -119,6 +125,11 @@ const POSTS_PER_IP_PER_HOUR: u32 = 60;
 const HELP_PER_HOUR: u32 = 3000;
 const HELP_PER_IP_PER_HOUR: u32 = 600;
 
+/// Pieces of friends' files taken at the same time, in all and per friend. A
+/// slow upload holds a thread (and a piece in memory), and packs must still
+/// get theirs. An app that is told "busy" tries again by itself.
+const UPLOADS_AT_ONCE: usize = 8;
+const UPLOADS_AT_ONCE_PER_FRIEND: usize = 3;
 /// So does `/buddies`: an open Banada posts its card once a minute.
 const BUDDIES_PER_HOUR: u32 = 6000;
 const BUDDIES_PER_IP_PER_HOUR: u32 = 600;
@@ -222,6 +233,10 @@ struct Shared {
     posts: Mutex<Posts>,
     /// The same for `/help`.
     help_posts: Mutex<Posts>,
+    /// "Send files", when there is an inbox folder.
+    uploads: Option<uploads::Receiver>,
+    /// The install id of each upload request being answered right now.
+    uploading: Mutex<Vec<String>>,
     /// And for `/buddies`.
     buddy_posts: Mutex<Posts>,
     lineup: Option<Arc<Lineup>>,
@@ -345,6 +360,8 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         on_request,
         failure: Mutex::new(None),
         access: opts.inbox.as_ref().map(access::Cached::new),
+        uploads: opts.inbox.clone().map(|dir| uploads::Receiver::new(dir, opts.uploads)),
+        uploading: Mutex::default(),
         lineup: opts.inbox.as_ref().map(|dir| Arc::new(Lineup::open(dir))),
         blocked: opts.inbox.as_ref().map(block::Cached::new),
         inbox: opts.inbox,
@@ -812,6 +829,69 @@ fn copy_file(file: &mut File, start: u64, len: u64, writer: &mut dyn Write, shar
     sent
 }
 
+/// Counts one upload request; uncounts it when dropped (even on panic).
+struct Uploading<'a>(&'a Shared, String);
+
+impl<'a> Uploading<'a> {
+    fn begin(shared: &'a Shared, id: &str) -> Option<Uploading<'a>> {
+        let mut now = lock(&shared.uploading);
+        if now.len() >= UPLOADS_AT_ONCE || now.iter().filter(|i| *i == id).count() >= UPLOADS_AT_ONCE_PER_FRIEND {
+            return None;
+        }
+        now.push(id.to_owned());
+        Some(Uploading(shared, id.to_owned()))
+    }
+}
+
+impl Drop for Uploading<'_> {
+    fn drop(&mut self) {
+        let mut now = lock(&self.0.uploading);
+        if let Some(i) = now.iter().position(|id| *id == self.1) {
+            now.swap_remove(i);
+        }
+    }
+}
+
+/// `POST /upload/...` ("Send files"). Returns (status, body bytes).
+fn answer_upload(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
+    let reply = |request: tiny_http::Request, status: u16, text: &str| {
+        let bytes = send(request, status, false, &error_headers(), Body::Text(text), shared);
+        (status, bytes)
+    };
+    let ask = request.url().split(['?', '#']).next().and_then(uploads::Ask::from_path);
+    let (Some(ask), Some(receiver), Some(dir)) = (ask, &shared.uploads, &shared.inbox) else {
+        return reply(request, 404, "not found\n");
+    };
+    // Like `/help`: only approved friends, even while access control is off.
+    let approved = |id: &String| shared.access.as_ref().is_some_and(|a| a.get().is_approved(id));
+    let Some(id) = client_info(&request).map(|c| c.id).filter(approved) else {
+        return reply(request, 403, "not approved\n");
+    };
+    let len = match request.body_length() {
+        Some(n) if n <= ask.max_bytes() => n,
+        _ => return reply(request, 413, "too large\n"),
+    };
+    let Some(_counted) = Uploading::begin(shared, &id) else {
+        return reply(request, 503, "busy, try again in a moment\n");
+    };
+    let mut body = Vec::with_capacity(len);
+    let read = request.as_reader().take(len as u64).read_to_end(&mut body);
+    // Cut off on the way: nothing of the piece is kept.
+    if read.is_err() || body.len() != len {
+        return reply(request, 400, "bad request\n");
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    match receiver.accept(&ask, &id, &body, now) {
+        Ok(at) => {
+            if matches!(ask, uploads::Ask::Done(_)) && receiver.worth_telling(&id, now) {
+                crate::discord::alert_files(dir, &id);
+            }
+            reply(request, 200, &serde_json::to_string(&at).unwrap_or_default())
+        }
+        Err(refusal) => reply(request, refusal.status(), refusal.word()),
+    }
+}
+
 /// `POST /event`, `/report`, `/help` or `/buddies` into the inbox. Returns (status, body bytes).
 fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     use crate::inbox::{self, Post};
@@ -905,6 +985,7 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     let head = match request.method() {
         Method::Get => false,
         Method::Head => true,
+        Method::Post if shared.inbox.is_some() && request.url().starts_with("/upload/") => return answer_upload(request, shared),
         Method::Post if shared.inbox.is_some() => return answer_post(request, shared),
         _ => {
             let mut headers = error_headers();

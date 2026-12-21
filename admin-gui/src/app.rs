@@ -487,7 +487,7 @@ pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
     status_bar(ui, app);
     let mut go = None;
     let pending = server_page::changes(app).len();
-    let waiting = app.inbox.open_items() > 0 || app.help.len() > 0;
+    let waiting = app.inbox.needs_a_look() || app.help.len() > 0;
     let health_dot = crate::health_page::needs_attention(app);
     let panel = egui::Panel::left("nav")
         .exact_size(kit::NAV_WIDTH)

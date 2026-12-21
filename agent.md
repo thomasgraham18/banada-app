@@ -35,6 +35,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - `fetch.rs`: resumable `.part` download, then a size + SHA-256 check.
 - `update.rs`: the signed app feed (verify, compare versions, verified download).
 - `appdirs.rs`: `AppDirs`, `Mode` = Installed | Portable | Loose.
+- `upload.rs`: "Send files", shared by both sides: the requests' shapes and limits, `clean_file_name`, `is_refused_kind` (shortcuts, `desktop.ini` and the like), and `Sender`. A file goes in 8 MB pieces (Cloudflare refuses bodies over 100 MB): `POST /upload/start` answers how much is there already, `/upload/<id>/<offset>` adds a piece, `/upload/<id>/done` checks the SHA-256, `/upload/<id>/cancel` drops it. Repeating any of them is harmless, which is how a cut-off sending resumes.
 - `remote_help.rs`: "Request help" (remote control through RustDesk), shared by both sides: the pinned RustDesk portable exe (`VERSION`, `URL`, `SIZE`, `SHA256`; `ensure` downloads it and checks the hash before every use, and puts its AGPL licence and a source link beside it), `RELAY` (the one place to switch from RustDesk's free public servers to an own one), `HelpPost` (the `POST /help` body: ask, alive, end) and the timings. RustDesk is always an unmodified, separate program: never link it or copy its code (AGPL).
 - `pc.rs`: `PcInfo` (facts are optional: older apps don't send them all, and what isn't known isn't judged; what a friend's PC looks like; sent with failures, reports and help requests, `cleaned` by the server) and `check` (the findings and advice on Check my PC and in the Inbox).
 - `verify.rs`: an installed pack's files against its receipt (`Drift`: missing, changed), for Repair.
@@ -57,6 +58,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   - `mod.rs`: state and task adapter, `busy`.
   - `worker.rs`: the one worker thread, commands and events (`Refresh { quiet }`, `changes()`).
   - `view.rs`, `install_page.rs`, `theme.rs`.
+- `features/send/`: the Send files page and its task; `outbox.rs` keeps the list (waiting and sent) in `<data>\sent.json`, with each file's upload id so it resumes after a restart.
 - `features/downloads/`:
   - `mod.rs`: page and state.
   - `tree.rs`: picks.
@@ -90,6 +92,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - `help.rs`: "Request help" requests, one small file per friend in `usage\help\` (`POST /help`; approved ids only, even with access control off). The one-time password is in that file only until the owner presses Connect (`take`) or the request ends or expires (130 s without a "still here").
 - `desk.rs`: the Inbox's list, made from `inbox`'s outcomes and reports: one item per friend and pack, sorted by itself when a later try worked; what the owner marked done is in `usage\inbox-done.json`.
 - `access.rs`: access control. `usage\approved.json` (`on`, `ids`); no file = off (everyone gets packs), a damaged file = on with nobody approved. With it on, the server answers 403 for `catalog.json`, manifests, their `.sig`s and blobs unless `X-Banada-Id` is approved; `app/` and `games.json` stay open. `Cached` re-reads the file when it changes. The admin's Usage page turns it on/off and approves ids.
+- `uploads.rs`: the receiving side of "Send files". Approved ids only, even with access control off. Records are in `usage\uploads\<id>.json`, the files in `<workspace>\uploads\<friend>\` (another folder: `<workspace>\uploads.json`), unfinished ones in `unfinished\` there for 3 days. Limits are in `Limits`. Files get the from-the-internet mark and are never opened, run or served.
 - `block.rs`: who the owner blocked by hand on the Usage page (never automatic): install ids and addresses (`CF-Connecting-IP`; IPv6 as its /64) in `usage\blocked.json`. The server checks it first in `answer`, so a blocked one gets 403 for every URL and post, with access control on or off and even if approved. `Cached` re-reads the file when it changes, keeps the last good list if it can't be read, and refuses everyone if it never could.
 - `discord.rs`: the link to the owner's Discord bot (`github.com/thomasgraham18/banada-bot`, `/api/banada/*` with the bot's link token), settings in `<workspace>\discord.json` (never served; read by the GUI and the site server). Publishes post their new versions (`announce_publish`, via `server_page::publish_line`); the site server DMs the owner after a stored help request, report or failed outcome (`alert_after_post`, never the help password); the GUI's `discord_card.rs` (Health) edits it and sends the Minecraft server's status about once a minute.
 - `site_settings.rs`: `mock/site.json` (owner's message, first name and hand-picked buddies), written into `catalog.json` on publish.
@@ -106,7 +109,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 **`admin-gui/`**: egui editor over the library.
 - `app.rs`: state, shell, status bar.
 - `worker.rs`: jobs and events, tunnel check.
-- `inbox_page.rs`: the Inbox: help requests (`help::cards`), then `desk`'s items, read every 15 s for the dot in the nav.
+- `inbox_page.rs`: the Inbox: help requests (`help::cards`), then the files friends sent (`files_card.rs`), then `desk`'s items, read every 15 s for the dot in the nav.
 - `help.rs`: the "<friend> wants help" bar on every page but the Inbox (looks every 3 s, also while minimized; flashes the taskbar). Connect opens the installed RustDesk, or a downloaded one, on the friend's PC. The owner must be logged in to RustDesk (the public servers ask for it), and only a plain id sends the login: never `id@public`.
 - Left nav like the client: `mods_page.rs` (games → mod packs), `downloads_page.rs` (flat list of
   download packs, in `mock/downloads/`), `minecraft_page.rs` (link to Prism, import a Prism export, edit name,
@@ -168,6 +171,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   - `sign_site` signs only files the admin just wrote; any other file must already verify, else it stops ("changed outside the admin tool"). `banada-admin sign --trust-site-as-it-is` overrides, after checking.
   - The built-in server serves only allowlisted names; a new site file type needs a route in `admin/src/server.rs`.
   - Its only writes: `POST /event`, `POST /report` and `POST /help`, only with `ServerOptions::with_inbox` (all real servers use it), into the usage folder (never served), size-capped and at most 300 an hour (20 per address, from `CF-Connecting-IP`); `/help` has its own limits, since an open session says "still here" every 15 s. `POST /buddies` (approved ids only, even with access control off; own limits, once a minute per open Banada) is the only post with a real answer: the lineup.
+  - "Send files" also writes: `POST /upload/...` (see `uploads.rs`), at most 8 at once and 3 per friend. An older server refuses it, so the server is updated with the release that brings it. Never let the site serve the uploads folder.
   - The server must be at least as new as the apps: one from 0.12.1 or before may refuse the bigger `/help` and `/event` bodies (they carry `PcInfo`). `release.ps1` updates it.
   - **Newer RustDesk:** change `VERSION`, `URL`, `SIZE` and `SHA256` in `core/src/remote_help.rs` (hash from its GitHub release), then do a whole session between two PCs: the settings names and log lines `client/src/services/help/rustdesk.rs` relies on may have changed.
   - Cloudflare also has a rate-limiting rule (set up 2026-12-20): `/catalog.json`, `/manifests/*`, `/report*`, `/event`, 60 requests per 10 s per IP, block 10 s. Blobs are left out on purpose (a Minecraft pack is ~2,700 files).

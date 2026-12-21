@@ -1,6 +1,7 @@
 //! The Inbox page: friends who may need help, in one list: who
 //! pressed Request help (`help`), their reports and the installs that failed
-//! (`desk`), each with what their PC looks like. The list is read again every
+//! (`desk`), each with what their PC looks like, and the files they sent
+//! (`files_card`). The list is read again every
 //! few seconds on a background thread, so the dot in the navigation is right
 //! on every page.
 
@@ -20,6 +21,7 @@ use eframe::egui::{self, Margin, RichText};
 
 use crate::{
     app::{chrome, App, Screen},
+    files_card::{self, FilesUi},
     help,
     theme::*,
 };
@@ -31,15 +33,21 @@ const FINISHED_SHOWN: usize = 30;
 #[derive(Default)]
 pub struct InboxUi {
     items: Vec<Item>,
+    pub files: FilesUi,
     /// Read at least once.
     looked: bool,
-    loading: Option<Receiver<Vec<Item>>>,
+    loading: Option<Receiver<(Vec<Item>, files_card::Found)>>,
     last: Option<Instant>,
 }
 
 impl InboxUi {
     pub fn open_items(&self) -> usize {
         self.items.iter().filter(|i| i.state == State::Open).count()
+    }
+
+    /// Someone needs help, or sent files the owner hasn't seen.
+    pub fn needs_a_look(&self) -> bool {
+        self.open_items() > 0 || self.files.unseen()
     }
 
     /// Read the list again at the next frame.
@@ -50,11 +58,16 @@ impl InboxUi {
 
 /// Every frame, on every page.
 pub fn tick(app: &mut App) {
+    files_card::tick(app);
+    if app.screen != Screen::Inbox {
+        app.inbox.files.left();
+    }
     let inbox = &mut app.inbox;
     if let Some(rx) = &inbox.loading {
         match rx.try_recv() {
-            Ok(items) => {
+            Ok((items, files)) => {
                 inbox.items = items;
+                inbox.files.take(files);
                 inbox.looked = true;
                 inbox.loading = None;
             }
@@ -71,7 +84,7 @@ pub fn tick(app: &mut App) {
     let (tx, rx) = mpsc::channel();
     let ctx = app.egui.clone();
     thread::spawn(move || {
-        let _ = tx.send(desk::items(&dir, usage::now_secs()));
+        let _ = tx.send((desk::items(&dir, usage::now_secs()), files_card::look(&dir)));
         ctx.request_repaint();
     });
     inbox.loading = Some(rx);
@@ -88,7 +101,11 @@ enum Act {
 
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     chrome(ui, app, Screen::Inbox);
+    if let Some(ws) = &app.ws {
+        files_card::seen(&mut app.inbox.files, usage::dir_for_site(&ws.site()));
+    }
     let mut act = None;
+    let mut files_act = None;
     let mut helping = None;
     let now = usage::now_secs();
     let name = |pack: &str| app.plan_for(pack).map_or_else(|| pack.to_owned(), |p| p.manifest.name.clone());
@@ -101,7 +118,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                 kit::heading(ui, "Inbox");
                 ui.label(
                     RichText::new(
-                        "Friends who may need a hand: who asked for help, what they sent you from Banada, and installs that failed. \
+                        "Friends who may need a hand: who asked for help, their reports and installs that failed. Files they send you are here too. \
                          A failure leaves the list by itself once it works for them.",
                     )
                     .color(DESC),
@@ -113,6 +130,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                     ui.label(RichText::new("Nobody needs help right now.").color(MUTED));
                 }
                 helping = help::cards(&app.help, ui, |ui, request| draw_pc(ui, request.pc.as_ref(), request.t));
+                files_act = files_card::draw(&app.inbox.files, ui, now);
                 for item in &open {
                     draw_item(ui, item, &name, now, &mut act);
                     ui.add_space(12.0);
@@ -133,6 +151,9 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
 
     if let Some(todo) = helping {
         help::perform(app, ui.ctx(), todo);
+    }
+    if let Some(act) = files_act {
+        files_card::perform(app, act);
     }
     match act {
         Some(Act::Done(key, done)) => {

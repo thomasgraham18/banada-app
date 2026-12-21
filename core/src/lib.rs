@@ -20,6 +20,7 @@ pub mod remote_help;
 pub mod signed;
 pub mod uninstall;
 pub mod update;
+pub mod upload;
 pub mod verify;
 
 pub use error::{Error, Result};

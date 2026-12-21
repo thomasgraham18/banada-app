@@ -27,6 +27,9 @@ use crate::{
     },
 };
 
+/// Request help and the lines under it, at the bottom of the sidebar.
+const NAV_BOTTOM: f32 = 160.0;
+
 /// Which page is showing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
@@ -350,10 +353,15 @@ impl App {
                 ui.spacing_mut().item_spacing.y = 6.0;
                 kit::logo(ui, 48.0);
                 ui.add_space(space::XL);
+                // Home, Activity, Check my PC, Settings and the features. In a
+                // low window they move closer together, clear of the bottom.
+                let entries = (self.features.len() + 4) as f32;
+                let gap = ui.spacing().item_spacing.y;
+                let height = ((ui.available_height() - NAV_BOTTOM) / entries - gap).clamp(28.0, kit::NAV_ENTRY_HEIGHT);
                 let mut number = 0;
                 let mut item = |ui: &mut egui::Ui, label: &str, page: Page, dot: bool| {
                     number += 1;
-                    if kit::nav_entry(ui, Some(number), label, self.page == page, dot).clicked() {
+                    if kit::nav_entry_sized(ui, Some(number), label, self.page == page, dot, height).clicked() {
                         nav = Some(Nav::Go(page));
                     }
                 };

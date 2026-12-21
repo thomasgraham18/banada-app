@@ -31,6 +31,14 @@ MINOR for features or breaking changes and PATCH for fixes).
   switch in Settings to stay out of it.
 - Banada Bot welcomes each new buddy in the Discord updates channel (needs the newest bot; there is a switch
   for it in Banada Admin, Health, Discord).
+- **Send files.** A new page to send files to the owner: drop them in or choose them, add a note if you
+  like, and send. Up to 2 GB a file. A sending that was cut off goes on where it stopped. Only approved
+  PCs can send.
+- Banada Admin: friends' files are in the **Inbox**, with who sent them, their note and the size, and
+  Open folder, Save to and Delete. The Discord bot tells you too, if it's linked. Files wait in
+  `uploads` in your workspace (you can choose another folder) until you delete them, and nothing is
+  opened by itself. A friend can have 5 GB waiting and everyone together 20 GB, and nothing more is
+  taken while that drive has under 20 GB free.
 - Banada Admin: **Pick a buddy** on a friend's card in Usage gives them another one.
 - Banada Admin: **Block** on the Usage page, for a PC or an internet address you don't recognise.
   The site refuses it everything from its next request, even with access control off. Nothing is
