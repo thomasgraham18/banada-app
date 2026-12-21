@@ -592,7 +592,7 @@ fn numbers(ui: &mut egui::Ui, save: &crate::services::settings::BuddySave) {
         (save.days.max(1).to_string(), "Days together"),
         (save.brought.to_string(), "Packs and updates"),
         (played, "Played"),
-        (crate::shell::snow_run::metres(save.best), "Best slide"),
+        (crate::shell::wrapped::metres(save.best), "Best slide"),
         (save.fish.to_string(), "Fish caught"),
         (save.slides.to_string(), "Slides"),
     ];

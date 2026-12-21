@@ -523,6 +523,20 @@ impl Friends {
         self.came = None;
         self.list = list;
     }
+
+    /// As if the lineup's answer brought this visit: the shell puts it in the
+    /// way it does a real one.
+    #[cfg(feature = "ui-testing")]
+    pub fn test_visit(&mut self, visit: Visit) {
+        self.visits.push(visit);
+    }
+
+    /// What the site says from now on when the buddy is sent over.
+    #[cfg(feature = "ui-testing")]
+    pub fn test_answer(&mut self, sent: Sent) {
+        self.visiting = Arc::new(move |_| sent);
+        self.outings.clear();
+    }
 }
 
 #[cfg(test)]

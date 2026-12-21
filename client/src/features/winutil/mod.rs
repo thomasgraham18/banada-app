@@ -347,7 +347,7 @@ impl Feature for WinUtil {
     }
 
     fn icon(&self) -> kit::Icon {
-        kit::Icon::Sliders
+        kit::Icon::Wrench
     }
 
     fn card(&self) -> Card {
