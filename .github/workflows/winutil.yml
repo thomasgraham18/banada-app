@@ -28,6 +28,11 @@ jobs:
           persist-credentials: false
       - name: Build
         run: cargo test --locked -p client --no-run
+      # GitHub's network adapters have IPv6 off, which no normal PC has, and
+      # WinUtil's DNS change sets both.
+      - name: Turn IPv6 on
+        shell: powershell
+        run: Enable-NetAdapterBinding -Name * -ComponentID ms_tcpip6
       - name: Try it
         timeout-minutes: 40
         run: cargo test --locked -p client real_changes -- --ignored --nocapture

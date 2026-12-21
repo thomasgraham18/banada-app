@@ -14,6 +14,9 @@ MINOR for features or breaking changes and PATCH for fixes).
   straight from Chris's GitHub, checks the file, and lets WinUtil's own code do the work.
   Nothing runs before you have seen the whole list and pressed the button. Changes to Windows make a
   restore point first unless you untick it, and risky tweaks and ones that can't be undone are marked.
+- **A dark theme** for Banada and Banada Panel: violet on black, like Banada Admin. Turn it on under
+  Theme in Banada's Settings, or with "Theme" in Banada Panel's title bar. It changes at once, and
+  the look you know stays the default.
 
 ## [0.16.0] - 2026-12-21
 

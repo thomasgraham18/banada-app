@@ -40,7 +40,7 @@ fn draw_plan(ui: &mut egui::Ui, plan: &Plan, action: &mut Option<Action>) {
         ui.label(RichText::new(&plan.title).font(text_strong(17.0)).color(kit::TEXT));
         for (heading, names) in &plan.groups {
             ui.add_space(space::S);
-            kit::mono_label(ui, &format!("{heading} ({})", names.len()), 11.0, kit::CYAN, 0.2);
+            kit::mono_label(ui, &format!("{heading} ({})", names.len()), 11.0, kit::accent(), 0.2);
             ui.label(RichText::new(names.join(", ")).color(kit::TEXT_BODY));
         }
         ui.add_space(space::S);
@@ -100,7 +100,7 @@ impl WinUtil {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = space::L;
             for (part, name) in Part::ALL {
-                let color = if part == self.part { kit::CYAN } else { kit::MUTED };
+                let color = if part == self.part { kit::accent() } else { kit::MUTED };
                 if kit::link(ui, name, color, true) && part != self.part {
                     *action = Some(Action::Show(part));
                 }
@@ -278,7 +278,7 @@ impl WinUtil {
                         // each row needs its own id.
                         let side = ui
                             .push_id(&item.key, |ui| {
-                                kit::segmented(ui, ["Off", "On"], chosen, [kit::MUTED, kit::CYAN], true)
+                                kit::segmented(ui, ["Off", "On"], chosen, [kit::MUTED, kit::accent()], true)
                             })
                             .inner;
                         if wanted.is_some() {

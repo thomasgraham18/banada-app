@@ -563,10 +563,10 @@ impl Downloads {
                 None => "No folder yet".to_owned(),
             };
             ui.label(RichText::new(shown).font(kit::mono(12.0)).color(kit::TEXT_BODY));
-            if kit::link(ui, "Change folder", kit::ACCENT, true) {
+            if kit::link(ui, "Change folder", kit::accent(), true) {
                 *action = Some(Action::ChooseFolder);
             }
-            if custom && kit::link(ui, "Use Downloads folder", kit::ACCENT, true) {
+            if custom && kit::link(ui, "Use Downloads folder", kit::accent(), true) {
                 *action = Some(Action::UseDefaultFolder);
             }
         });
@@ -594,7 +594,7 @@ impl Downloads {
                                 "New version available. You downloaded {have}; {} is saved as a new copy next to it.",
                                 pack.version
                             ))
-                            .color(kit::ACCENT),
+                            .color(kit::accent()),
                         );
                     }
                     if let Some(problem) = self.failed.get(&pack.entry.id) {
@@ -659,10 +659,10 @@ impl Downloads {
                 ui.add_space(space::S);
                 ui.separator();
                 ui.horizontal(|ui| {
-                    if kit::link(ui, "Select all", kit::ACCENT, true) {
+                    if kit::link(ui, "Select all", kit::accent(), true) {
                         *action = Some(Action::Tick(i, tree.root.file_paths(), true));
                     }
-                    if kit::link(ui, "Select none", kit::ACCENT, !pack.selected.is_empty()) {
+                    if kit::link(ui, "Select none", kit::accent(), !pack.selected.is_empty()) {
                         *action = Some(Action::Tick(i, tree.root.file_paths(), false));
                     }
                 });
@@ -691,7 +691,7 @@ impl Downloads {
         let ((), clear) = kit::split_row(
             ui,
             |ui| kit::section_label(ui, "History"),
-            |ui| !self.history.entries().is_empty() && kit::link(ui, "Clear history", kit::ACCENT, true),
+            |ui| !self.history.entries().is_empty() && kit::link(ui, "Clear history", kit::accent(), true),
         );
         if clear {
             *action = Some(Action::ClearHistory);
@@ -724,7 +724,7 @@ impl Downloads {
                     |ui| {
                         ui.label(RichText::new(&entry.when).font(kit::mono(12.0)).color(kit::MUTED));
                         ui.add_space(space::S);
-                        kit::link(ui, "Show in folder", kit::ACCENT, true)
+                        kit::link(ui, "Show in folder", kit::accent(), true)
                     },
                 );
                 if show {

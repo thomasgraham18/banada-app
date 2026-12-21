@@ -9,6 +9,13 @@
 # last line has `done`. Keep this file ASCII: Windows PowerShell 5.1 reads it.
 
 $ErrorActionPreference = 'Continue'
+# Started from PowerShell 7, this would inherit its module folders, and then
+# Windows PowerShell can't load its own modules (WinUtil needs some for winget).
+$env:PSModulePath = @(
+    [Environment]::GetFolderPath('MyDocuments') + '\WindowsPowerShell\Modules'
+    "$env:ProgramFiles\WindowsPowerShell\Modules"
+    "$PSHOME\Modules"
+) -join ';'
 $request = $BanadaRequest
 $outStream = [IO.FileStream]::new($request.out, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite)
 $outWriter = [IO.StreamWriter]::new($outStream, [Text.UTF8Encoding]::new($false))

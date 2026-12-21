@@ -220,14 +220,14 @@ fn paint_step_mark(ui: &egui::Ui, center: egui::Pos2, mark: StepMark) {
             p.circle_filled(center, 2.5, GREEN);
         }
         StepMark::Running => {
-            kit::paint::neon_circle(p, center, 6.0, 2.0, ACCENT);
+            kit::paint::neon_circle(p, center, 6.0, 2.0, accent());
         }
         StepMark::Failed => {
             kit::paint::neon_circle(p, center, 6.0, 2.0, RED);
             p.circle_filled(center, 2.5, RED);
         }
         StepMark::Waiting => {
-            p.circle_stroke(center, 6.5, Stroke::new(1.0, LINE));
+            p.circle_stroke(center, 6.5, Stroke::new(1.0, line()));
         }
     }
 }
@@ -275,10 +275,10 @@ pub(super) fn draw_install_page(ui: &mut egui::Ui, page: &InstallPage) -> Option
                             capitalized(page.step_label(page.phase, true))
                         };
                         ui.horizontal(|ui| {
-                            kit::mono_label(ui, &step, 13.0, ACCENT, 0.1);
+                            kit::mono_label(ui, &step, 13.0, accent(), 0.1);
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 let percent = format!("{:.0}%", page.overall_fraction() * 100.0);
-                                ui.label(RichText::new(percent).font(regular(13.0)).color(ACCENT));
+                                ui.label(RichText::new(percent).font(regular(13.0)).color(accent()));
                             });
                         });
                         ui.add_space(space::M);

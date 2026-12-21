@@ -465,7 +465,10 @@ mod tests {
         let windirstat = "[string][bool](winget list --id WinDirStat.WinDirStat -e --accept-source-agreements | Select-String WinDirStat.WinDirStat)";
 
         use StepKind::*;
-        go("restore point", one(Tweaks, RESTORE_POINT), None, "[string](@(Get-ComputerRestorePoint).Count -gt 0)", "True");
+        // Windows Server has no restore points.
+        if powershell("(Get-CimInstance Win32_OperatingSystem).ProductType") == "1" {
+            go("restore point", one(Tweaks, RESTORE_POINT), None, "[string](@(Get-ComputerRestorePoint).Count -gt 0)", "True");
+        }
         go("tweak", vec![Step::new(Tweaks, vec!["WPFTweaksActivity".into(), "WPFTweaksDeliveryOptimization".into()], "Test")], None, activity, "0");
         go("tweak undo", vec![Step::new(Undo, vec!["WPFTweaksActivity".into(), "WPFTweaksDeliveryOptimization".into()], "Test")], None, activity, "");
         go("preference on", one(TogglesOn, "WPFToggleHiddenFiles"), None, hidden, "1");
@@ -474,14 +477,14 @@ mod tests {
         go("choice back", vec![one(Choice, "WPFMultiplaneOverlay").remove(0).with_value("Enabled")], None, overlay, "");
         go("feature", one(Features, "WPFFeatureRegBackup"), None, "[string][bool](Get-ScheduledTask -TaskName AutoRegBackup -EA 0)", "True");
         go("fix", one(Button, "WPFFixesNTPPool"), None, "[string]((w32tm /query /configuration) -match 'pool.ntp.org').Count", "1");
-        go("updates security", one(Button, "WPFUpdatessecurity"), None, "[string](Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\WindowsUpdate\\UX\\Settings' -EA 0).DeferFeatureUpdatesPeriodInDays", "365");
+        go("updates security", one(Button, "WPFUpdatessecurity"), None, "[string](Get-ItemProperty 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate' -EA 0).DeferFeatureUpdatesPeriodInDays", "365");
         go("updates default", one(Button, "WPFUpdatesdefault"), None, "", "");
         go("install", one(Install, &app), None, windirstat, "True");
         go("uninstall", one(Uninstall, &app), None, windirstat, "False");
         go("built-in app", one(RemoveBuiltIn, &built_in), None, "[string]@(Get-AppxPackage -AllUsers Microsoft.GetHelp).Count", "0");
         go("dns", vec![one(Dns, "WPFchangedns").remove(0).with_value("Google")], None, dns, "True");
         go("dns back", vec![one(Dns, "WPFchangedns").remove(0).with_value("DHCP")], None, dns, "False");
-        go("stop", vec![one(Install, &app).remove(0), one(Tweaks, "WPFTweaksActivity").remove(0)], Some(6), activity, "");
+        go("stop", vec![one(Install, &app).remove(0), one(Tweaks, "WPFTweaksActivity").remove(0)], Some(2), activity, "");
         assert!(problems.is_empty(), "went wrong: {problems:?}");
     }
 }
