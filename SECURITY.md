@@ -23,4 +23,8 @@ so most people are on the latest version.
 - Signing in with Discord happens in your own browser, with a one-time code that only the Banada that
   asked can use (PKCE). The session it gives is encrypted on your PC, works on that PC only, and the
   site keeps nothing but its hash.
+- Signing in with Plex (Movies & shows) also happens in your own browser. Banada never writes the Plex token
+  down; the request server (Seerr) keeps it, as it does when you use its website, so signing out ends the session
+  but does not take that token back. Remove it under "Authorized devices" in Plex if you want to. Seerr's session
+  is encrypted on your PC, only ever sent to the one address built into the app, and no redirect is followed.
 - The signing keys never leave the owner's PC and are not in this repository.

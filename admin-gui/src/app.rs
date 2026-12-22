@@ -429,6 +429,12 @@ impl eframe::App for App {
         crate::help::tick(self, ctx);
         crate::discord_card::tick(self, ctx);
         crate::signin_card::tick(self);
+        // Backups and restarts carry on while minimized.
+        mcserver_page::tick(self);
+        if self.mcserver.panel.busy() && ctx.input(|i| i.viewport().close_requested()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.mcserver.panel.say_wait();
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -437,7 +443,6 @@ impl eframe::App for App {
             self.config.zoom = zoom;
             config::save(&self.config);
         }
-        mcserver_page::tick(self);
         crate::prism_page::tick(self);
         inbox_page::tick(self);
         // The server stopped by itself (rare: its socket failed): say so.

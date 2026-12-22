@@ -7,6 +7,7 @@
 pub mod downloads;
 pub mod minecraft;
 pub mod mods;
+pub mod requests;
 pub mod send;
 pub mod winutil;
 
@@ -251,6 +252,7 @@ pub fn all(cx: &mut Cx) -> Vec<Box<dyn Feature>> {
         Box::new(downloads::Downloads::new(cx)),
         Box::new(send::SendFiles::new()),
         Box::new(winutil::WinUtil::new()),
+        Box::new(requests::Requests::new()),
     ]
 }
 

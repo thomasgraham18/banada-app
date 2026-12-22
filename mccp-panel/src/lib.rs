@@ -16,6 +16,7 @@
 
 mod backups;
 mod console;
+mod create;
 mod friends;
 pub mod log;
 mod live;
@@ -25,6 +26,7 @@ pub mod motd;
 mod players;
 mod settings;
 pub mod theme;
+mod update;
 
 use std::{
     path::PathBuf,
@@ -72,6 +74,23 @@ pub struct Settings {
     /// Back up the world before the daily restart.
     #[serde(default, rename = "mc_restart_backup")]
     pub restart_backup: bool,
+    /// Back up the running server's world every this many hours (0: never).
+    #[serde(default, rename = "mc_backup_hours")]
+    pub backup_hours: u32,
+    /// Automatic backups to keep, besides one a day for a week.
+    #[serde(default = "default_backup_keep", rename = "mc_backup_keep")]
+    pub backup_keep: u32,
+    /// No automatic backup when nobody has played since the last one.
+    #[serde(default = "yes", rename = "mc_backup_skip_idle")]
+    pub backup_skip_idle: bool,
+}
+
+fn default_backup_keep() -> u32 {
+    8
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn default_min_mb() -> u32 {
@@ -92,6 +111,9 @@ impl Default for Settings {
             auto_restart: false,
             restart_at: String::new(),
             restart_backup: false,
+            backup_hours: 0,
+            backup_keep: default_backup_keep(),
+            backup_skip_idle: true,
         }
     }
 }
@@ -227,6 +249,9 @@ pub struct McServerUi {
     players: players::PlayersUi,
     friends: friends::FriendsUi,
     live: live::LiveUi,
+    /// "New server" is open.
+    create: Option<create::CreateUi>,
+    update: update::UpdateUi,
     /// When the current process was started (to find its crash report).
     started_at: Option<SystemTime>,
     /// The crash report of the last crash: (file, first lines).
@@ -237,12 +262,60 @@ pub struct McServerUi {
     egui: egui::Context,
     /// The settings changed: the app should save them.
     settings_changed: bool,
+    /// The app's other servers, if it has several: their folders and ports.
+    pub others: Others,
+    /// The app lists several servers and adds new ones itself.
+    pub many: bool,
+    /// The server stopped during a backup: start it when that's done.
+    start_after_backup: bool,
     /// Set while the app itself is changing the server's mods (the words say
     /// what it is doing): the panel then starts, restarts and changes nothing.
     pub hold: Option<String>,
 }
 
+/// The same folder, however each path is spelled.
+pub fn same_folder(a: &std::path::Path, b: &std::path::Path) -> bool {
+    a == b || matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(x), Ok(y)) if x == y)
+}
+
+/// What the other servers in the app have taken.
+#[derive(Default)]
+pub struct Others {
+    pub folders: Vec<PathBuf>,
+    pub ports: Vec<u16>,
+}
+
 impl McServerUi {
+    /// Files are being changed (an update, a sync, a backup or restore, mods,
+    /// a new server): closing or dropping the panel now could leave them half done.
+    pub fn busy(&self) -> bool {
+        self.hold.is_some() || self.backups.busy() || self.mr.working() || self.create.as_ref().is_some_and(|c| c.busy())
+    }
+
+    /// The app was asked to close while [`busy`](Self::busy).
+    pub fn say_wait(&mut self) {
+        self.message = Some(("Still working on the server's files. Close again when that's done.".into(), true));
+    }
+
+    /// Open the "New server" form.
+    pub fn new_server(&mut self) {
+        if !self.alive() && !self.busy() {
+            self.message = None;
+            self.create = Some(create::CreateUi::default());
+        }
+    }
+
+    /// Is the "New server" form open (or a server being made)?
+    pub fn creating(&self) -> bool {
+        self.create.is_some()
+    }
+
+    /// The port in this server's settings (once its folder has been read).
+    pub fn port(&self) -> Option<u16> {
+        let properties = self.info()?.properties.as_ref()?;
+        Some(properties.port())
+    }
+
     /// The settings changed since the last call: save them.
     pub fn take_settings_changed(&mut self) -> bool {
         std::mem::take(&mut self.settings_changed)
@@ -424,6 +497,8 @@ enum Do {
     Player(mccp_core::mcplayers::Action, String),
     /// Undo "kept out" for a friend (by their key).
     LetIn(String),
+    NewServer,
+    Update(update::UpdateDo),
 }
 
 /// Runs every frame, whichever page is showing: notices the server ending
@@ -444,6 +519,8 @@ fn tick(page: &mut McServerUi, s: &mut Settings, extra: Option<&mut dyn ExtraTab
             page.rescan(folder, &egui);
         }
     }
+    create::tick(page, s);
+    update::tick(page, s);
     backups::tick(page, s);
     players::tick(page);
     if let Some(folder) = &s.server {
@@ -476,9 +553,13 @@ fn tick(page: &mut McServerUi, s: &mut Settings, extra: Option<&mut dyn ExtraTab
             page.crash_times.pop();
         } else if s.auto_restart && page.crash_times.len() <= 3 {
             page.message = Some(("The server crashed, so it was started again.".into(), true));
-            start(page, s);
-            if let Some(p) = &page.process {
-                p.note("Started again after a crash.");
+            if page.backups.busy() {
+                page.start_after_backup = true;
+            } else {
+                start(page, s);
+                if let Some(p) = &page.process {
+                    p.note("Started again after a crash.");
+                }
             }
         } else {
             let more = if s.auto_restart { " It crashed 3 times in 10 minutes, so it wasn't started again." } else { "" };
@@ -486,7 +567,11 @@ fn tick(page: &mut McServerUi, s: &mut Settings, extra: Option<&mut dyn ExtraTab
         }
     } else if page.restart_after_stop {
         page.restart_after_stop = false;
-        start(page, s);
+        if page.backups.busy() {
+            page.start_after_backup = true;
+        } else {
+            start(page, s);
+        }
     }
 }
 
@@ -516,12 +601,23 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
         .show(ui, |ui| {
             ui.set_max_width(ui.available_width().min(900.0));
             let pressed = kit::page_header_with(ui, header.kicker, header.title, header.subtitle, |ui| {
-                if folder.is_none() {
-                    primary_button(ui, "Choose server folder…", true).then_some(Do::Choose)
+                if page.create.is_some() {
+                    None
+                } else if folder.is_none() {
+                    let choose = primary_button(ui, "Choose server folder…", true);
+                    let new = outline_button(ui, "New server…", true);
+                    if choose {
+                        Some(Do::Choose)
+                    } else {
+                        new.then_some(Do::NewServer)
+                    }
                 } else {
                     let refresh = outline_button(ui, "Refresh", !loading);
                     let choose = outline_button(ui, "Change folder…", !alive);
-                    if choose {
+                    let new = !page.many && outline_button(ui, "New server…", !alive);
+                    if new {
+                        Some(Do::NewServer)
+                    } else if choose {
                         Some(Do::Choose)
                     } else if refresh {
                         Some(Do::Refresh)
@@ -538,12 +634,16 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
                 ui.add_space(12.0);
             }
 
+            if page.create.is_some() {
+                create::draw(ui, page, s);
+                return;
+            }
             let Some(folder) = &folder else {
                 kit::card(ui, |ui| {
                     ui.label(
                         RichText::new(
-                            "No server folder yet. Choose the folder your Minecraft server runs from \
-                             (the one with its server jar or run.bat).",
+                            "No server yet. Make a new one, or choose the folder your Minecraft server already \
+                             runs from (the one with its server jar or run.bat).",
                         )
                         .color(kit::pal::muted()),
                     );
@@ -581,7 +681,7 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
                 Tab::ModSettings => modsettings::draw(ui, page, folder, extra),
                 Tab::Players => players::draw(ui, page, folder),
                 Tab::Settings => settings::draw(ui, page),
-                Tab::Backups => backups::draw(ui, page, folder),
+                Tab::Backups => backups::draw(ui, page, s, folder),
                 Tab::Extra => {
                     if let Some(extra) = extra {
                         let info = page.scan.as_ref().and_then(|scan| scan.info.as_ref().ok()).cloned();
@@ -866,6 +966,10 @@ fn overview(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> Optio
     ui.add_space(16.0);
 
     if let Some(info) = &info {
+        if let Some(d) = update::draw(ui, page, info) {
+            todo = Some(d);
+        }
+        ui.add_space(16.0);
         summary_card(ui, info);
     }
     todo
@@ -948,6 +1052,10 @@ fn start(page: &mut McServerUi, s: &Settings) {
     if page.alive() {
         return;
     }
+    if page.backups.busy() {
+        page.message = Some(("The world is being backed up or restored. Start the server when that's done.".into(), true));
+        return;
+    }
     let Some(info) = page.info().cloned() else { return };
     if info.eula != Eula::Accepted {
         page.message = Some(("Accept Minecraft's EULA first (Overview).".into(), true));
@@ -976,6 +1084,7 @@ fn start(page: &mut McServerUi, s: &Settings) {
             page.process = Some(p);
             page.players.reset();
             page.live.reset();
+            page.backups.server_started();
             page.mod_settings.server_started();
             page.started_at = Some(SystemTime::now());
             page.crash = None;
@@ -995,7 +1104,7 @@ fn perform(page: &mut McServerUi, s: &mut Settings, d: Do) {
         // Stop and Kill still work; what the app is doing then notices.
         let clashes = matches!(
             d,
-            Do::Choose | Do::Toggle { .. } | Do::Start | Do::Restart | Do::Modrinth(_) | Do::Backup(_) | Do::SaveSettings(_)
+            Do::Choose | Do::NewServer | Do::Update(_) | Do::Toggle { .. } | Do::Start | Do::Restart | Do::Modrinth(_) | Do::Backup(_) | Do::SaveSettings(_)
         );
         if clashes {
             page.message = Some((format!("{what} Wait until that's done."), true));
@@ -1003,12 +1112,26 @@ fn perform(page: &mut McServerUi, s: &mut Settings, d: Do) {
         }
     }
     match d {
+        Do::NewServer => {
+            if !page.alive() && !page.busy() {
+                page.message = None;
+                page.create = Some(create::CreateUi::default());
+            }
+        }
         Do::Choose => {
+            if page.busy() {
+                page.say_wait();
+                return;
+            }
             let mut dialog = rfd::FileDialog::new().set_title("Choose your Minecraft server's folder");
             if let Some(current) = &s.server {
                 dialog = dialog.set_directory(current);
             }
             if let Some(folder) = dialog.pick_folder() {
+                if page.others.folders.iter().any(|other| same_folder(other, &folder)) {
+                    page.message = Some(("That server is already in the list.".into(), true));
+                    return;
+                }
                 crate::log::info(format!("Minecraft server folder: {}", folder.display()));
                 s.server = Some(folder.clone());
                 page.settings_changed = true;
@@ -1059,6 +1182,7 @@ fn perform(page: &mut McServerUi, s: &mut Settings, d: Do) {
         }
         Do::Stop => {
             page.restart_after_stop = false;
+            page.start_after_backup = false;
             if let Some(Err(e)) = page.process.as_ref().map(|p| p.stop()) {
                 page.message = Some((e.to_string(), true));
             }
@@ -1106,6 +1230,7 @@ fn perform(page: &mut McServerUi, s: &mut Settings, d: Do) {
             }
         }
         Do::Modrinth(what) => mods::perform(page, s, what),
+        Do::Update(what) => update::perform(page, s, what),
         Do::Backup(what) => backups::perform(page, s, what),
         Do::OpenFile(path) => {
             let _ = std::process::Command::new("explorer").arg(&path).spawn();

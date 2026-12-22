@@ -574,13 +574,14 @@ fn wide(text: &str) -> Vec<u16> {
 }
 
 #[cfg(not(windows))]
-fn open_browser(_url: &str) -> bool {
+pub(crate) fn open_browser(_url: &str) -> bool {
     false
 }
 
-/// Open `url`, which is always `authorize_url`'s, in the player's browser.
+/// Open `url` in the player's browser. Only for addresses built by Banada
+/// or checked to be on a known site (Discord's sign-in, Plex's own pages).
 #[cfg(windows)]
-fn open_browser(url: &str) -> bool {
+pub(crate) fn open_browser(url: &str) -> bool {
     use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
     let (verb, url) = (wide("open"), wide(url));
     // SAFETY: both strings end in a zero and live until the call returns.
@@ -601,7 +602,7 @@ fn save(path: &Path, token: &str) -> io::Result<()> {
 
 /// A virus scanner may hold a file for a moment, above all a new one. That
 /// must not cost anybody their sign-in, so try for up to a second.
-pub(super) fn patiently<T>(mut f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+pub(crate) fn patiently<T>(mut f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     for _ in 0..20 {
         match f() {
             // Access denied, or in use by another program.
@@ -613,11 +614,11 @@ pub(super) fn patiently<T>(mut f: impl FnMut() -> io::Result<T>) -> io::Result<T
 }
 
 /// Encrypt for this Windows user (DPAPI).
-fn lock(plain: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn lock(plain: &[u8]) -> Option<Vec<u8>> {
     dpapi(plain, true)
 }
 
-fn unlock(locked: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn unlock(locked: &[u8]) -> Option<Vec<u8>> {
     dpapi(locked, false)
 }
 

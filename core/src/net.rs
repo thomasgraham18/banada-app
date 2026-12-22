@@ -542,7 +542,7 @@ mod saved {
 }
 
 /// The first byte of a `Content-Range: bytes <first>-<last>/<len>` header.
-fn content_range_start(response: &reqwest::blocking::Response) -> Option<u64> {
+pub(crate) fn content_range_start(response: &reqwest::blocking::Response) -> Option<u64> {
     let value = response.headers().get(reqwest::header::CONTENT_RANGE)?.to_str().ok()?;
     let (first, _) = value.strip_prefix("bytes ")?.split_once('-')?;
     first.trim().parse().ok()

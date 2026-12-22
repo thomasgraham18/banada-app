@@ -4,6 +4,9 @@
 //! write everything out (`save-off`, `save-all flush`), waits for "Saved the
 //! game", zips, then turns saving back on (`save-on`), so the zip never
 //! catches a half-written region file.
+//!
+//! The schedule does the same while the server runs. Its backups are marked
+//! automatic, and only those are cleared away when there are too many.
 
 use std::{
     sync::mpsc::{self, Receiver, TryRecvError},
@@ -12,6 +15,7 @@ use std::{
 
 use mccp_core::{
     mcbackup::{self, Backup, BACKUPS_FOLDER},
+    mcprocess::State,
     time::{file_stamp_now, format_utc},
 };
 use banada_ui as kit;
@@ -19,6 +23,11 @@ use eframe::egui::{self, RichText};
 
 use super::{Do, McServerUi};
 use crate::{theme::*, Settings};
+
+/// The choices for "how often", in hours (0: never).
+const HOURS: [u32; 6] = [0, 1, 3, 6, 12, 24];
+/// The soonest a scheduled backup follows the server's start.
+const SETTLE: Duration = Duration::from_secs(5 * 60);
 
 /// Longest wait for the server to say it saved.
 const SAVE_WAIT: Duration = Duration::from_secs(90);
@@ -42,6 +51,16 @@ pub(super) struct BackupsUi {
     confirm_restore: Option<String>,
     /// `save-on` must be sent when the zip is done.
     resume_saving: bool,
+    /// The backup being made is the schedule's.
+    auto: bool,
+    /// The running server never said it had saved.
+    unconfirmed: bool,
+    /// When the schedule's next backup is due (`None`: not worked out yet).
+    next_auto: Option<Instant>,
+    /// The setting "keep the last", for the backup being made.
+    keep: u32,
+    /// Somebody has been on since the last backup (or since the start).
+    played: bool,
 }
 
 impl BackupsUi {
@@ -51,6 +70,13 @@ impl BackupsUi {
 
     pub(super) fn reload_list(&mut self) {
         self.list = None;
+    }
+
+    /// A new server process: work the schedule out again. The first one is
+    /// taken whether or not anyone joins, to cover the session before.
+    pub(super) fn server_started(&mut self) {
+        self.next_auto = None;
+        self.played = true;
     }
 }
 
@@ -71,7 +97,64 @@ fn level_name(page: &McServerUi) -> String {
         .to_owned()
 }
 
-pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &std::path::Path) -> Option<Do> {
+/// How long until the first scheduled backup, `age` after the newest one.
+fn first_wait(every: Duration, age: Option<Duration>) -> Duration {
+    age.map_or(Duration::ZERO, |age| every.saturating_sub(age)).max(SETTLE.min(every))
+}
+
+fn hours_label(hours: u32) -> String {
+    match hours {
+        0 => "Never".to_owned(),
+        1 => "Every hour".to_owned(),
+        24 => "Every day".to_owned(),
+        n => format!("Every {n} hours"),
+    }
+}
+
+/// The "Back up by itself" card.
+fn schedule_card(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) {
+    kit::card(ui, |ui| {
+        ui.label(RichText::new("Back up by itself").font(bold(16.0)).color(kit::pal::text()));
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            kit::mono_label(ui, "How often", 11.0, kit::pal::muted(), 0.12);
+            ui.add_space(12.0);
+            let choices: Vec<(String, String)> = HOURS.iter().map(|h| (h.to_string(), hours_label(*h))).collect();
+            let mut current = s.backup_hours.to_string();
+            if dropdown(ui, "mc-backup-hours", &hours_label(s.backup_hours), &choices, &mut current) {
+                s.backup_hours = current.parse().unwrap_or(0);
+                page.settings_changed = true;
+                page.backups.next_auto = None;
+            }
+        });
+        if s.backup_hours == 0 {
+            return;
+        }
+        ui.horizontal(|ui| {
+            kit::mono_label(ui, "Keep the last", 11.0, kit::pal::muted(), 0.12);
+            ui.add_space(12.0);
+            if ui.add(egui::DragValue::new(&mut s.backup_keep).range(1..=200).speed(0.1)).changed() {
+                page.settings_changed = true;
+            }
+            ui.label(RichText::new(format!("and one a day for {} days", mcbackup::KEEP_DAYS)).color(kit::pal::text_body()));
+        });
+        ui.horizontal(|ui| {
+            kit::mono_label(ui, "Skip when nobody has played", 11.0, kit::pal::muted(), 0.12);
+            ui.add_space(12.0);
+            let on = s.backup_skip_idle;
+            if let Some(side) = kit::segmented(ui, ["On", "Off"], if on { 0 } else { 1 }, [kit::pal::mint(), kit::pal::muted()], true) {
+                s.backup_skip_idle = side == 0;
+                page.settings_changed = true;
+            }
+        });
+        ui.label(
+            RichText::new("Runs while the server does. Only automatic backups are ever deleted, never ones you made.")
+                .color(kit::pal::muted()),
+        );
+    });
+}
+
+pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings, folder: &std::path::Path) -> Option<Do> {
     let mut todo = None;
     let alive = page.alive();
     let level = level_name(page);
@@ -122,6 +205,9 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &std::path:
         Stage::Idle => {}
     }
     ui.add_space(12.0);
+    schedule_card(ui, page, s);
+    ui.add_space(12.0);
+    let b = &page.backups;
 
     if let Some(name) = &b.confirm_restore {
         kit::card(ui, |ui| {
@@ -165,7 +251,8 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &std::path:
                 ui,
                 |ui| {
                     ui.label(RichText::new(&backup.file).font(kit::text_medium(14.0)).color(kit::pal::text()));
-                    ui.label(RichText::new(format!("{when} · {}", human_size(backup.size))).font(mono(11.0)).color(kit::pal::muted()));
+                    let by = if mcbackup::is_auto(&backup.file, &level) { " · automatic" } else { "" };
+                    ui.label(RichText::new(format!("{when} · {}{by}", human_size(backup.size))).font(mono(11.0)).color(kit::pal::muted()));
                 },
                 |ui| kit::small_button(ui, "Restore", !alive && !busy),
             );
@@ -192,24 +279,7 @@ pub(super) fn perform(page: &mut McServerUi, s: &Settings, what: BackupDo) {
         }
         BackupDo::CancelRestore => page.backups.confirm_restore = None,
         BackupDo::ConfirmRestore(name) => page.backups.confirm_restore = Some(name),
-        BackupDo::Now => {
-            if page.backups.busy() {
-                return;
-            }
-            match &page.process {
-                Some(p) if p.state().is_alive() => {
-                    let since = p.with_console(|c| c.last_seq());
-                    let sent = p.send("save-off").and_then(|_| p.send("save-all flush"));
-                    if let Err(e) = sent {
-                        page.message = Some((e.to_string(), true));
-                        return;
-                    }
-                    page.backups.resume_saving = true;
-                    page.backups.stage = Stage::Saving { since, started: Instant::now() };
-                }
-                _ => start_zip(page, &folder, &egui),
-            }
-        }
+        BackupDo::Now => start(page, s, false),
         BackupDo::Restore(name) => {
             if page.alive() || page.backups.busy() {
                 return;
@@ -234,17 +304,79 @@ pub(super) fn perform(page: &mut McServerUi, s: &Settings, what: BackupDo) {
     }
 }
 
+/// Start a backup: ask a running server to save first.
+pub(super) fn start(page: &mut McServerUi, s: &Settings, auto: bool) {
+    let Some(folder) = s.server.clone() else { return };
+    if page.backups.busy() {
+        return;
+    }
+    let egui = page.egui.clone();
+    page.backups.auto = auto;
+    page.backups.unconfirmed = false;
+    page.backups.keep = s.backup_keep;
+    page.backups.played = !page.players.online.names.is_empty();
+    match &page.process {
+        Some(p) if p.state().is_alive() => {
+            let since = p.with_console(|c| c.last_seq());
+            let sent = p.send("save-off").and_then(|_| p.send("save-all flush"));
+            if let Err(e) = sent {
+                page.message = Some((e.to_string(), true));
+                return;
+            }
+            page.backups.resume_saving = true;
+            page.backups.stage = Stage::Saving { since, started: Instant::now() };
+        }
+        _ => start_zip(page, &folder, &egui),
+    }
+}
+
+/// Start the schedule's backup when it is due.
+fn schedule(page: &mut McServerUi, s: &Settings, folder: &std::path::Path) {
+    if !page.players.online.names.is_empty() {
+        page.backups.played = true;
+    }
+    if s.backup_hours == 0 || page.hold.is_some() || page.state() != Some(State::Running) {
+        return;
+    }
+    let every = Duration::from_secs(u64::from(s.backup_hours) * 3600);
+    let next = *page.backups.next_auto.get_or_insert_with(|| {
+        let age = mcbackup::list_backups(folder).first().and_then(|b| b.modified).and_then(|m| m.elapsed().ok());
+        Instant::now() + first_wait(every, age)
+    });
+    if Instant::now() < next {
+        return;
+    }
+    page.backups.next_auto = Some(Instant::now() + every);
+    if s.backup_skip_idle && !page.backups.played {
+        return;
+    }
+    start(page, s, true);
+}
+
 fn start_zip(page: &mut McServerUi, folder: &std::path::Path, egui: &egui::Context) {
     let level = level_name(page);
     let folder = folder.to_path_buf();
+    let auto = page.backups.auto;
     let (tx, rx) = mpsc::channel();
     let egui = egui.clone();
+    let keep = page.backups.keep;
+    let unconfirmed = page.backups.unconfirmed;
     std::thread::spawn(move || {
-        let result = mcbackup::backup(&folder, &level, &file_stamp_now(), &mut |_| {})
+        let result = mcbackup::backup(&folder, &level, &file_stamp_now(), auto, &mut |_| {})
             .map(|path| {
+                // Only once the new one is safely there.
+                if auto && !unconfirmed {
+                    for old in mcbackup::prune(&folder, &level, keep as usize) {
+                        crate::log::info(format!("removed the old automatic backup {old}"));
+                    }
+                }
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 crate::log::info(format!("backed up the world to {name}"));
-                format!("Backed up the world to {name}.")
+                if unconfirmed {
+                    format!("Backed up the world to {name}, but the server never said it had saved. Older backups were all kept.")
+                } else {
+                    format!("Backed up the world to {name}.")
+                }
             })
             .map_err(|e| format!("Couldn't back up the world: {e}"));
         let _ = tx.send(result);
@@ -259,13 +391,14 @@ pub(super) fn tick(page: &mut McServerUi, s: &mut Settings) {
     let Some(folder) = s.server.clone() else { return };
     let egui = page.egui.clone();
     match page.backups.stage {
-        Stage::Idle => {}
+        Stage::Idle => schedule(page, s, &folder),
         Stage::Saving { since, started } => {
             let saved = page.process.as_ref().is_some_and(|p| {
                 p.with_console(|c| c.since(since).iter().any(|l| l.text.contains("Saved the game")))
             });
             let gone = !page.alive();
             if saved || gone || started.elapsed() > SAVE_WAIT {
+                page.backups.unconfirmed = !saved && !gone;
                 start_zip(page, &folder, &egui);
             } else {
                 egui.request_repaint_after(Duration::from_millis(250));
@@ -284,6 +417,10 @@ pub(super) fn tick(page: &mut McServerUi, s: &mut Settings) {
             page.backups.rx = None;
             page.backups.stage = Stage::Idle;
             page.backups.list = None;
+            // Any backup restarts the schedule's clock.
+            if s.backup_hours > 0 {
+                page.backups.next_auto = Some(Instant::now() + Duration::from_secs(u64::from(s.backup_hours) * 3600));
+            }
             if std::mem::take(&mut page.backups.resume_saving) {
                 if let Some(p) = &page.process {
                     let _ = p.send("save-on");
@@ -298,6 +435,23 @@ pub(super) fn tick(page: &mut McServerUi, s: &mut Settings) {
             if std::mem::take(&mut page.live.restart_after_backup) {
                 super::perform(page, s, Do::Restart);
             }
+            if std::mem::take(&mut page.start_after_backup) {
+                super::start(page, s);
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_first_scheduled_backup_counts_from_the_newest_one() {
+        let h = Duration::from_secs(3600);
+        assert_eq!(first_wait(3 * h, None), SETTLE);
+        assert_eq!(first_wait(3 * h, Some(h)), 2 * h);
+        assert_eq!(first_wait(3 * h, Some(10 * h)), SETTLE);
+        assert_eq!(first_wait(Duration::from_secs(60), Some(h)), Duration::from_secs(60));
     }
 }

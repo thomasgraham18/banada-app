@@ -27,6 +27,13 @@ enum MrResult {
     Changed(Vec<(String, bool)>),
 }
 
+impl ModrinthUi {
+    /// Mods are being downloaded or changed.
+    pub(super) fn working(&self) -> bool {
+        self.busy.is_some()
+    }
+}
+
 #[derive(Default)]
 pub(super) struct ModrinthUi {
     report: Option<UpdateReport>,
