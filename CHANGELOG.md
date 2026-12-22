@@ -8,6 +8,8 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- Banada Admin: **open games one at a time.** Friends > People has a tick box for each game in Mr. Walrus's game
+  room, and names the testers who play the closed ones ahead. Needs the new site server.
 - **Buddies fidget:** the fox, hare, lynx, polar bear, reindeer, sabertooth, mammoth, frost dragon, Fenrir,
   Cerberus and griffin now and then look around, stretch and yawn, scratch or groom, shift their weight and
   sniff the snow, at every age.
@@ -24,6 +26,7 @@ Semantic Versioning.
 
 ### Changed
 
+- **Brick by Brick is open from the first day** for a new buddy.
 - **Mr. Walrus is Banada's icon now**, as a shiny 3D sticker: on the taskbar, the desktop shortcut and the installer.
 - **Banada Admin and Banada Panel have a new layout.** Open columns that fill a wide screen, a glowing outline only
   on what matters most, bigger on big screens, and a Compact switch. Buddies shows your friend's buddy big and
@@ -116,16 +119,10 @@ Semantic Versioning.
 - **Trophies and Thaw & Order:** a trophy shelf for every buddy (the newest one carried on Home), boards for every
   game, and Mr. Walrus's rulings on who did what to whom. News of friends who played your buddy while you were out,
   and a switch, "Friends hear about my games".
-- **Under the Ice:** hide the kraken, the megalodon and friends under a frozen lake, then drill for the other side's.
-- **Whiteout:** our own card game for two to six. Empty your hand before the storm hits.
-- **Cold Bluff:** hide your dice, bluff about them and call the liar, while your buddy struggles to keep a straight face.
-- **Snow Doodle:** draw in the snow while friends on a call guess the word.
-- **Icefall:** drop ice blocks and line up four, against a friend or a buddy. The winner's buddy dances on the pile.
-  Find it in Mr. Walrus's game room.
 - **Game Night:** pick an evening and the Banada bot posts it in Discord. Everyone's buddies gather round one table,
   you vote on Igloo Hold'em or Igloo 21, and the winner's buddy wears the Night Crown until the next one. Turning up
   and playing earns shells, and so does your first game against the buddies each day. Needs the new site server and bot.
-- **Play friends for shells:** a table of Cold Bluff or Whiteout can have a buy-in of 25, 50 or 100
+- **Play friends for shells:** some tables in the game room can have a buy-in of 25, 50 or 100
   shells and the winners take the pot. Needs the new site server.
 - **Igloo 21 for the pot:** ten rounds against Mr. Walrus with the same bet for everyone; whoever ends furthest
   ahead takes the shells the table put in. Find it in Mr. Walrus's game room, or from the friends' table.
