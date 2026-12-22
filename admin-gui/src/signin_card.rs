@@ -20,7 +20,7 @@ use banada_core::account::REDIRECT;
 use banada_ui as kit;
 use eframe::egui::{self, Align, Layout, RichText};
 
-use crate::{app::App, theme::*};
+use crate::{layout, app::App, theme::*};
 
 #[derive(Default)]
 pub struct SignInUi {
@@ -67,7 +67,7 @@ fn change_words(all: &Accounts, saved: Option<&ChosenRole>, new: Option<&ChosenR
         .map(|(how, names)| {
             format!(
                 "Approved now {how}: {names}. Without \"{}\" they lose their approval, unless you press Keep approved for \
-                 them first (Usage page, People).",
+                 them first (Friends page, People).",
                 new.name
             )
         })
@@ -181,9 +181,8 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         list_roles(&mut app.signin, &ws, app.egui.clone());
     }
     let (mut save, mut check) = (false, false);
-    kit::card(ui, |ui| {
+    layout::card(ui, "Sign in with Discord", |_| (), |ui| {
         let s = &mut app.signin;
-        ui.label(RichText::new("Sign in with Discord").font(bold(16.0)).color(kit::pal::text()));
         ui.label(
             RichText::new(
                 "Friends sign in for what they share: buddies, Request help and Send files. In Discord's Developer Portal, \

@@ -183,7 +183,12 @@ pub fn name_box(ui: &mut egui::Ui, id: &str, label: &str, hint: &str, text: &mut
 
 /// The message line: progress, the last result, or what is running.
 pub fn message_line(ui: &mut egui::Ui, app: &App) {
-    let message = match (&app.progress, &app.status, &app.busy) {
+    status_line(ui, &app.progress, &app.status, &app.busy);
+}
+
+/// `message_line` for a page that has parts of the app borrowed.
+pub fn status_line(ui: &mut egui::Ui, progress: &Option<String>, status: &Option<(String, bool)>, busy: &Option<String>) {
+    let message = match (progress, status, busy) {
         (Some(p), _, _) => Some((p.clone(), false)),
         (None, Some(s), _) => Some(s.clone()),
         (None, None, Some(b)) => Some((format!("{}…", capitalise(b)), false)),
@@ -191,7 +196,7 @@ pub fn message_line(ui: &mut egui::Ui, app: &App) {
     };
     if let Some((text, is_error)) = message {
         ui.horizontal(|ui| {
-            if app.busy.is_some() {
+            if busy.is_some() {
                 ui.spinner();
             }
             ui.add(egui::Label::new(RichText::new(text).color(if is_error { kit::pal::error() } else { kit::pal::text_body() })).wrap());

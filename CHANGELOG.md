@@ -56,6 +56,8 @@ Semantic Versioning.
 - Brick by Brick's "Early risers" memory now says five more snowmen each time it is picked, which is what it does.
 
 ### Behind the scenes
+- **Banada Admin redone:** it looks like Banada, opens on Today (status, what needs you, release, the message),
+  has a Setup page for set-once things, and Friends in tabs with filled boxes.
 - Banada Admin can choose the Discord role that hatches the Out of the Ice buddies, and the buddy reset is now a big
   red button.
 - A full release no longer runs the tests again when they have already passed on GitHub for the same commit.
