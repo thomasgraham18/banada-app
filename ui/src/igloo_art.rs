@@ -1,5 +1,5 @@
 //! What belongs to the buddy games, drawn like the buddies: treats, the
-//! Snow Market's things, the Old Walrus, the cards' suits and Polar Pulse's
+//! Snow Market's things, Mr. Walrus, the cards' suits and Polar Pulse's
 //! pieces. All original; line colours are the tokens'.
 
 use banada_core::buddy::{Glow, Moment};
@@ -548,7 +548,7 @@ pub fn paint_moment(painter: &Painter, rect: Rect, moment: Moment, d: &Dressed) 
     }
 }
 
-// -------------------------------------------------------- The Old Walrus ---
+// -------------------------------------------------------- Mr. Walrus ---
 
 /// The dealer's face.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -610,7 +610,7 @@ pub fn paint_tusk(painter: &Painter, foot: Pos2, height: f32) {
     painter.line_segment([at(0.06, 0.2), at(0.50, 0.2)], Stroke::new(line, crate::pal::amber()));
 }
 
-/// The Old Walrus behind its table, whose edge is `foot`'s height.
+/// Mr. Walrus behind its table, whose edge is `foot`'s height.
 pub fn paint_walrus(painter: &Painter, foot: Pos2, width: f32, face: Walrus, pose: Pose) {
     let size = WALRUS * (width / WALRUS.x);
     walrus(face).paint(painter, Rect::from_min_size(foot - vec2(size.x / 2.0, size.y), size), 7.0, pose);

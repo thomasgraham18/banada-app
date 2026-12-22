@@ -211,7 +211,7 @@ pub fn about_project(project: Project) -> &'static str {
         Project::GreatSpruce => "One big tree in the middle. Each friend hangs one bauble in their glow.",
         Project::Bell => "Swings once when a friend comes inside.",
         Project::Bandstand => "Lights up when somebody is playing music.",
-        Project::Walrus => "The Old Walrus, in snow. He says it looks nothing like him.",
+        Project::Walrus => "Mr. Walrus, in snow. He says it looks nothing like him.",
         Project::Wish => "Once built: toss in 5 shells a day and get a wish back.",
     }
 }

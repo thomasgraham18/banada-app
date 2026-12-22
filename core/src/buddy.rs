@@ -747,6 +747,9 @@ pub struct Friend {
     /// three or more friends.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tusk: bool,
+    /// Wears the Night Crown of the last Game Night.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub night_crown: bool,
     /// Only for someone who is `here` and chose to share it.
     #[serde(default, deserialize_with = "lenient_song", skip_serializing_if = "Option::is_none")]
     pub song: Option<Song>,
@@ -1118,7 +1121,7 @@ mod tests {
     #[test]
     fn a_lineup_skips_friends_it_cannot_read() {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
-        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false };
+        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false };
         let mut yeti = serde_json::to_value(&friend).unwrap();
         yeti["species"] = "yeti".into();
         let answer = serde_json::json!({ "friends": [friend, yeti] }).to_string();
@@ -1194,7 +1197,7 @@ mod tests {
             assert!(serde_json::from_str::<CardPost>(odd).unwrap().spot.is_empty(), "{odd}");
         }
         let card = Card { name: "Pixel".into(), buddy: Buddy::of("a"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
-        let friend = Friend { key: "k".into(), owner: "Sam".into(), card, here: true, status: None, pc: None, news: None, treats: false, at_table: false, song: None, jam: None, spot: vec!["flag".into()], crown: false, at_holdem: false, tusk: false };
+        let friend = Friend { key: "k".into(), owner: "Sam".into(), card, here: true, status: None, pc: None, news: None, treats: false, at_table: false, song: None, jam: None, spot: vec!["flag".into()], crown: false, at_holdem: false, tusk: false, night_crown: false };
         let mut answer = serde_json::to_value(&friend).unwrap();
         let read = |v: serde_json::Value| parse_lineup(serde_json::json!({ "friends": [v] }).to_string().as_bytes()).unwrap().remove(0);
         assert_eq!(read(answer.clone()), friend);
@@ -1205,7 +1208,7 @@ mod tests {
     #[test]
     fn the_holdem_seat_and_tusk_are_left_out_when_off() {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of("a"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
-        let mut friend = Friend { key: "k".into(), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false };
+        let mut friend = Friend { key: "k".into(), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false };
         let plain = serde_json::to_string(&friend).unwrap();
         assert!(!plain.contains("at_holdem") && !plain.contains("tusk"));
         assert_eq!(serde_json::from_str::<Friend>(&plain).unwrap(), friend);

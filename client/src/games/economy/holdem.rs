@@ -1,6 +1,6 @@
 //! Igloo Hold'em's shells: every one that goes in or out.
 //!
-//! Solo: the Old Walrus pays the first two places of the day's first finished
+//! Solo: Mr. Walrus pays the first two places of the day's first finished
 //! game. At the friends' table a seat is paid for with a `Hold` that carries
 //! this PC's own random ticket (a chips game's holds no shells), saved before
 //! the site hears of it; the site's answer then settles it by that ticket,

@@ -386,6 +386,11 @@ impl Server {
         self.wait_for("/holdem", had, Duration::from_secs(crate::holdem::ASK_TIMEOUT_SECS))
     }
 
+    /// `GET /room` (`rooms`), the same for the other games' shared table.
+    pub fn wait_for_room(&self, had: Option<u64>) -> Result<(u16, Vec<u8>)> {
+        self.wait_for("/room", had, Duration::from_secs(crate::rooms::HOLD_SECS + 15))
+    }
+
     fn wait_for(&self, path: &str, had: Option<u64>, timeout: Duration) -> Result<(u16, Vec<u8>)> {
         const MAX: u64 = 64 * 1024;
         let url = match had {
