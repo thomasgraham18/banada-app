@@ -86,9 +86,12 @@ enum Choice {
     Table(NightGame),
 }
 
+/// A tile's line drawing.
+type Picture = fn(&Painter, Rect, Color32);
+
 /// What there is to play: the two card tables, then every game with a screen.
-fn shelf() -> Vec<(Choice, &'static str, Color32, fn(&Painter, Rect, Color32))> {
-    let tables: [(Page, &str, fn(&Painter, Rect, Color32)); 2] = [(Page::Igloo21, "Igloo 21", pictures::igloo21), (Page::Holdem, "Igloo Hold'em", pictures::holdem)];
+fn shelf() -> Vec<(Choice, &'static str, Color32, Picture)> {
+    let tables: [(Page, &str, Picture); 2] = [(Page::Igloo21, "Igloo 21", pictures::igloo21), (Page::Holdem, "Igloo Hold'em", pictures::holdem)];
     tables
         .into_iter()
         .map(|(page, name, picture)| (Choice::Page(page), name, place_color(page), picture))
