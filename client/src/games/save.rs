@@ -113,6 +113,10 @@ pub struct IglooSave {
     pub gifts: Vec<String>,
     /// The visits already put in (`Visit::id`), newest last (`visits::apply`).
     pub visits: Vec<String>,
+    /// When the treats of the last seven days were sent along.
+    pub treats_sent: Vec<u64>,
+    /// What the buddy has to tell about its last outing, until it has.
+    pub home_line: Option<String>,
     /// Visitors by the igloo: the first stands there, the others wait.
     #[serde(deserialize_with = "known")]
     pub guests: Vec<Guest>,

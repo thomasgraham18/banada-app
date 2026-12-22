@@ -8,12 +8,8 @@ use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Vec2};
 use crate::{
     buddy::{feet, paint_buddy, Dressed, BEAR_CX, BEAR_GROUND, BEAR_R},
     sprite::{self, hex, Pose},
-    tokens::*,
     Item,
 };
-
-/// Ice and snow, the same in every theme like the igloo.
-pub const ICE: Color32 = CYAN;
 
 const GR: &str = "#070b1f";
 const CY: &str = "#7ff0ff";
@@ -75,19 +71,19 @@ fn food(food: Food) -> Drawing {
         Food::Sardine => Drawing::new(
             "sardine",
             size,
-            MINT,
+            crate::pal::mint(),
             r##"<path d="M6 25 Q18 13 34 24 L43 17 V32 L34 26 Q18 36 6 25 Z"/><path d="M15 20 Q18 25 15 30" fill="none"/><path d="M21 23 H29 M23 27 H28" fill="none" stroke-width="1.4"/><circle cx="11" cy="23.5" r="1.3" fill="#5ef2c2" stroke="none"/>"##,
         ),
         Food::Salmon => Drawing::new(
             "salmon",
             size,
-            AMBER,
+            crate::pal::amber(),
             r##"<path d="M3 26 Q8 14 22 12 L26 7 L30 13 Q36 16 38 21 L46 12 V37 L38 28 Q32 38 18 38 Q7 36 3 26 Z"/><path d="M14 17 Q19 26 14 34" fill="none"/><path d="M21 20 Q25 25 21 31 M28 19 Q32 25 28 31" fill="none" stroke-width="1.5"/><circle cx="9" cy="23" r="1.6" fill="#ffb36b" stroke="none"/>"##,
         ),
         Food::Jelly => Drawing::new(
             "jelly",
             size,
-            VIOLET,
+            crate::pal::violet(),
             format!(
                 r##"<g fill="none"><path d="M14 27 Q10 34 14 38 T12 46" stroke="{MI}"/><path d="M20 28 Q24 34 20 39 T21 47"/><path d="M28 28 Q24 34 28 39 T27 47" stroke="{MI}"/><path d="M34 27 Q38 34 34 38 T36 46"/></g><path d="M8 25 Q8 4 24 4 Q40 4 40 25 Q36 30 32 25 Q28 30 24 25 Q20 30 16 25 Q12 30 8 25 Z"/><path d="M14 18 Q16 10 23 9" fill="none" stroke="{MI}" stroke-width="1.6"/>"##
             ),
@@ -105,7 +101,7 @@ fn shell() -> Drawing {
     Drawing::new(
         "scallop",
         vec2(28.0, 28.0),
-        WARM_WHITE,
+        crate::pal::warm_white(),
         r##"<path d="M10 21 L3 14 Q2 4 14 3 Q26 4 25 14 L18 21 L20 25 H8 Z"/><path d="M14 21 V6 M12 21 L7 8 M16 21 L21 8" fill="none" stroke-width="1.5"/>"##,
     )
 }
@@ -124,7 +120,7 @@ fn worn(item: Item) -> Option<Drawing> {
         Item::AuroraScarf => Drawing::new(
             "aurora-scarf",
             size,
-            MINT,
+            crate::pal::mint(),
             format!(
                 r##"<linearGradient id="scarf" gradientUnits="userSpaceOnUse" x1="4" y1="12" x2="40" y2="42"><stop offset="0" stop-color="{MI}"/><stop offset=".55" stop-color="{CY}"/><stop offset="1" stop-color="{VI}"/></linearGradient><g stroke="url(#scarf)"><path d="M6 13 Q22 21 38 13 V22 Q22 30 6 22 Z"/><path d="M27 25 V42 H36 V22"/><path d="M27 36 H36 M12 17 V24" fill="none"/></g>"##
             ),
@@ -132,19 +128,19 @@ fn worn(item: Item) -> Option<Drawing> {
         Item::Earmuffs => Drawing::new(
             "earmuffs",
             size,
-            VIOLET,
+            crate::pal::violet(),
             r##"<path d="M7 28 Q7 6 22 6 Q37 6 37 28" fill="none"/><circle cx="7" cy="31" r="6.5"/><circle cx="37" cy="31" r="6.5"/>"##,
         ),
         Item::SnowShades => Drawing::new(
             "snow-shades",
             size,
-            CYAN,
+            crate::pal::cyan(),
             r##"<path d="M4 16 H20 V22 Q18 29 12 29 Q5 29 4 21 Z"/><path d="M24 16 H40 V21 Q39 29 32 29 Q26 29 24 22 Z"/><path d="M20 18 H24 M4 17 L1 16 M40 17 L43 16" fill="none"/><path d="M8 25 L14 19 M28 25 L34 19" fill="none" stroke-width="1.4"/>"##,
         ),
         Item::BowTie => Drawing::new(
             "bow-tie",
             size,
-            MINT,
+            crate::pal::mint(),
             r##"<path d="M20 22 L6 13 Q3 22 6 31 Z"/><path d="M24 22 L38 13 Q41 22 38 31 Z"/><rect x="18" y="18" width="8" height="8"/>"##,
         ),
         _ => return None,
@@ -163,7 +159,7 @@ fn corner(item: Item) -> Option<Drawing> {
         Item::Sled => Drawing::new(
             "sled",
             vec2(92.0, 44.0),
-            AMBER,
+            crate::pal::amber(),
             format!(
                 r##"<path d="M6 40 H70 Q88 40 86 24 Q85 16 78 18" fill="none"/><path d="M18 40 V24 M44 40 V24 M66 40 L70 24" fill="none"/><path d="M8 18 H76 V24 H8 Z"/><path d="M78 18 Q88 8 74 4" fill="none" stroke="{VI}" stroke-width="1.5"/>"##
             ),
@@ -171,7 +167,7 @@ fn corner(item: Item) -> Option<Drawing> {
         Item::Snowman => Drawing::new(
             "snowman",
             vec2(56.0, 66.0),
-            CYAN,
+            crate::pal::cyan(),
             format!(
                 r##"<circle cx="28" cy="48" r="15"/><circle cx="28" cy="25" r="10.5"/><path d="M42 44 L54 34 M50 37 L52 30 M14 44 L3 36" fill="none" stroke="{VI}"/><path d="M18 17 H38 M21 17 V5 H35 V17 Z" stroke="{VI}"/><path d="M28 26 L38 28 L28 29.5 Z" stroke="{AM}" stroke-width="1.6"/><g fill="{CY}" stroke="none"><circle cx="24.5" cy="22.5" r="1.5"/><circle cx="31.5" cy="22.5" r="1.5"/><circle cx="28" cy="43" r="1.5"/><circle cx="28" cy="50" r="1.5"/></g>"##
             ),
@@ -179,7 +175,7 @@ fn corner(item: Item) -> Option<Drawing> {
         Item::FishingHole => Drawing::new(
             "fishing-hole",
             vec2(96.0, 74.0),
-            CYAN,
+            crate::pal::cyan(),
             format!(
                 r##"<ellipse cx="34" cy="64" rx="30" ry="7"/><path d="M18 64 Q26 60 34 64 T50 64" fill="none" stroke-width="1.4"/><path d="M34 62 V12" fill="none" stroke="{WW}" stroke-width="1"/><path d="M34 12 L82 60" fill="none" stroke="{AM}" stroke-width="2.4"/><path d="M76 72 L82 58 L92 72" fill="none" stroke="{AM}"/><circle cx="34" cy="56" r="3" stroke="{MI}"/><circle cx="73" cy="51" r="4" stroke="{AM}"/>"##
             ),
@@ -187,7 +183,7 @@ fn corner(item: Item) -> Option<Drawing> {
         Item::PaperStar => Drawing::new(
             "paper-star",
             vec2(32.0, 40.0),
-            AMBER,
+            crate::pal::amber(),
             format!(
                 r##"<path d="M16 21 V39" fill="none"/><path d="M16 2 L19.3 10.5 L28.4 11 L21.3 16.7 L23.6 25.5 L16 20.6 L8.4 25.5 L10.7 16.7 L3.6 11 L12.7 10.5 Z"/><path d="M16 2 L19.3 10.5 L28.4 11 L21.3 16.7 L23.6 25.5 L16 20.6 L8.4 25.5 L10.7 16.7 L3.6 11 L12.7 10.5 Z" fill="{AM}" fill-opacity=".35" stroke="none"/><path d="M16 2 V20.6" fill="none" stroke-width="1"/>"##
             ),
@@ -195,7 +191,7 @@ fn corner(item: Item) -> Option<Drawing> {
         Item::IceRink => Drawing::new(
             "ice-rink",
             vec2(96.0, 24.0),
-            ICE,
+            crate::pal::cyan(),
             format!(
                 r##"<ellipse cx="48" cy="12" rx="46" ry="10"/><ellipse cx="48" cy="12" rx="46" ry="10" fill="{CY}" fill-opacity=".12" stroke="none"/><path d="M20 14 Q34 3 58 9 M36 18 Q62 20 76 10" fill="none" stroke="{WW}" stroke-width="1.3"/>"##
             ),
@@ -203,7 +199,7 @@ fn corner(item: Item) -> Option<Drawing> {
         Item::Mailbox => Drawing::new(
             "mailbox",
             vec2(46.0, 58.0),
-            VIOLET,
+            crate::pal::violet(),
             format!(
                 r##"<path d="M17 36 V56 M23 36 V56 M10 56 H31" fill="none"/><path d="M5 36 V20 Q5 8 20 8 Q35 8 35 20 V36 Z"/><path d="M12 20 H28" fill="none"/><path d="M35 28 H40 V6" fill="none" stroke="{AM}"/><path d="M40 6 H29 V14 H40" stroke="{AM}"/>"##
             ),
@@ -211,22 +207,28 @@ fn corner(item: Item) -> Option<Drawing> {
         Item::Kite => Drawing::new(
             "kite",
             vec2(44.0, 62.0),
-            MINT,
+            crate::pal::mint(),
             format!(
                 r##"<path d="M22 3 L37 20 L22 42 L7 20 Z"/><path d="M22 3 V42 M7 20 H37" fill="none" stroke-width="1.2"/><g fill="none" stroke="{VI}" stroke-width="1.6"><path d="M22 42 Q14 48 22 52 T24 61"/><path d="M14 43 L20 48 V43 L14 48 Z M22 49 L28 55 V49 L22 55 Z M17 55 L23 61 V55 L17 61 Z"/></g>"##
             ),
         ),
-        Item::Snowdrops => Drawing::new(
-            "snowdrops",
-            vec2(48.0, 40.0),
-            MINT,
-            format!(
-                r##"<path d="M14 36 Q11 13 17 10 Q21 9 21 14 M24 36 Q22 6 31 5 Q36 4 36 10 M33 36 Q35 20 40 19 Q44 18 44 22" fill="none"/><path d="M24 34 Q20 26 17 25 M27 34 Q30 26 33 24" fill="none" stroke-width="1.5"/><g fill="{WW}" stroke="{WW}" stroke-width="1"><path d="M21 13 Q15 17 16 25 Q19 24 19 21 Q21 27 23 21 Q23 24 26 25 Q27 17 21 13 Z"/><path d="M36 9 Q30 13 31 21 Q34 20 34 17 Q36 23 38 17 Q38 20 41 21 Q42 13 36 9 Z"/><path d="M44 21 Q39 24 40 31 Q42 30 42 28 Q44 33 46 28 Q46 30 48 31 Q49 24 44 21 Z"/></g><path d="M2 39 Q11 31 24 35 Q37 31 46 39" fill="none" stroke="{CY}"/>"##
-            ),
-        ),
+        Item::Snowdrops => snowdrops(),
         Item::Campfire => campfire(false),
         _ => return lights(item),
     })
+}
+
+/// Snowdrops, with white heads.
+fn snowdrops() -> Drawing {
+    let head = WW;
+    Drawing::new(
+        "snowdrops",
+        vec2(48.0, 40.0),
+        crate::pal::mint(),
+        format!(
+            r##"<path d="M14 36 Q11 13 17 10 Q21 9 21 14 M24 36 Q22 6 31 5 Q36 4 36 10 M33 36 Q35 20 40 19 Q44 18 44 22" fill="none"/><path d="M24 34 Q20 26 17 25 M27 34 Q30 26 33 24" fill="none" stroke-width="1.5"/><g fill="{head}" stroke="{WW}" stroke-width="1"><path d="M21 13 Q15 17 16 25 Q19 24 19 21 Q21 27 23 21 Q23 24 26 25 Q27 17 21 13 Z"/><path d="M36 9 Q30 13 31 21 Q34 20 34 17 Q36 23 38 17 Q38 20 41 21 Q42 13 36 9 Z"/><path d="M44 21 Q39 24 40 31 Q42 30 42 28 Q44 33 46 28 Q46 30 48 31 Q49 24 44 21 Z"/></g><path d="M2 39 Q11 31 24 35 Q37 31 46 39" fill="none" stroke="{CY}"/>"##
+        ),
+    )
 }
 
 /// A set of lights for the igloo, in the box of `buddy::paint_igloo`
@@ -253,7 +255,7 @@ fn campfire(other: bool) -> Drawing {
     Drawing::new(
         key,
         vec2(56.0, 50.0),
-        AMBER,
+        crate::pal::amber(),
         format!(
             r##"<path d="{outer}"/><path d="{inner}" stroke="{VI}"/><g stroke="{VI}"><rect x="7" y="37" width="42" height="6" rx="3" transform="rotate(13 28 40)"/><rect x="7" y="37" width="42" height="6" rx="3" transform="rotate(-13 28 40)"/><rect x="14" y="43" width="28" height="6" rx="3"/></g>"##
         ),
@@ -267,7 +269,7 @@ fn kite_flying() -> Drawing {
     Drawing::new(
         "kite-flying",
         vec2(150.0, 228.0),
-        MINT,
+        crate::pal::mint(),
         format!(
             r##"<path d="M127 40 Q112 150 75 224" fill="none" stroke="{WW}" stroke-width="1"/><path d="M75 227 L77 217 M71 219 L83 222" fill="none" stroke="{VI}"/><path d="M127 4 L142 21 L127 44 L112 21 Z"/><path d="M127 4 V44 M112 21 H142" fill="none" stroke-width="1.2"/><g fill="none" stroke="{VI}" stroke-width="1.6"><path d="M127 44 Q139 52 132 60 T140 82"/><path d="M132 47 L138 55 L139 49 L131 53 Z M128 59 L136 63 V57 L128 65 Z M132 71 L140 77 L141 71 L132 77 Z"/></g>"##
         ),
@@ -315,17 +317,17 @@ fn string_of_lamps(lamps: usize, color: impl Fn(usize) -> String) -> String {
 }
 
 fn string_lights() -> Drawing {
-    Drawing::new("string-lights", LIGHTS, AMBER, string_of_lamps(14, |i| [AM, MI, VI, CY][i % 4].to_owned()))
+    Drawing::new("string-lights", LIGHTS, crate::pal::amber(), string_of_lamps(14, |i| [AM, MI, VI, CY][i % 4].to_owned()))
 }
 
 /// Mint to cyan to violet, across the dome.
 fn aurora(t: f32) -> String {
-    hex(if t < 0.5 { MINT.lerp_to_gamma(CYAN, t * 2.0) } else { CYAN.lerp_to_gamma(VIOLET, t * 2.0 - 1.0) })
+    hex(if t < 0.5 { crate::pal::mint().lerp_to_gamma(crate::pal::cyan(), t * 2.0) } else { crate::pal::cyan().lerp_to_gamma(crate::pal::violet(), t * 2.0 - 1.0) })
 }
 
 fn aurora_lights() -> Drawing {
     const LAMPS: usize = 14;
-    Drawing::new("aurora-lights", LIGHTS, CYAN, string_of_lamps(LAMPS, |i| aurora(i as f32 / (LAMPS - 1) as f32)))
+    Drawing::new("aurora-lights", LIGHTS, crate::pal::cyan(), string_of_lamps(LAMPS, |i| aurora(i as f32 / (LAMPS - 1) as f32)))
 }
 
 /// A paper lantern hanging from (x, y).
@@ -338,7 +340,7 @@ fn lantern(x: f32, y: f32) -> String {
 fn lantern_row() -> Drawing {
     let (wire, at) = strung(8, 3.0, 5.0);
     let hung: String = at[1..8].iter().map(|(x, y)| lantern(*x, *y)).collect();
-    Drawing::new("lantern-row", LIGHTS, AMBER, wire + &hung)
+    Drawing::new("lantern-row", LIGHTS, crate::pal::amber(), wire + &hung)
 }
 
 fn icicle_lights() -> Drawing {
@@ -353,7 +355,7 @@ fn icicle_lights() -> Drawing {
             )
         })
         .collect();
-    Drawing::new("icicle-lights", LIGHTS, CYAN, drops)
+    Drawing::new("icicle-lights", LIGHTS, crate::pal::cyan(), drops)
 }
 
 /// A short stake with its lamp, standing on (x, y).
@@ -367,7 +369,7 @@ fn lamp_post(x: f32, y: f32) -> String {
 fn path_lamps() -> Drawing {
     let middle = BEAR_CX + 12.0;
     let both = [-66.0, 66.0].map(|x| lamp_post(middle + x, BEAR_GROUND - 1.5)).concat();
-    Drawing::new("path-lamps", LIGHTS, AMBER, both)
+    Drawing::new("path-lamps", LIGHTS, crate::pal::amber(), both)
 }
 
 /// Something bought for the igloo's corner, standing with its bottom middle
@@ -415,9 +417,9 @@ fn picture(item: Item) -> Drawing {
         // A bit of them: whole they are an arch.
         Item::StringLights | Item::AuroraLights => {
             let (key, color, colors) = if item == Item::StringLights {
-                ("lights-bit", AMBER, [AM, MI, VI, CY].map(str::to_owned))
+                ("lights-bit", crate::pal::amber(), [AM, MI, VI, CY].map(str::to_owned))
             } else {
-                ("aurora-bit", CYAN, [0.0, 0.33, 0.67, 1.0].map(aurora))
+                ("aurora-bit", crate::pal::cyan(), [0.0, 0.33, 0.67, 1.0].map(aurora))
             };
             let lamps: String = [(10, 20), (24, 26), (38, 26), (52, 20)]
                 .iter()
@@ -430,7 +432,7 @@ fn picture(item: Item) -> Drawing {
         Item::LanternRow => {
             let hung = [(12.0, 9.0), (31.0, 13.0), (50.0, 9.0)].map(|(x, y)| lantern(x, y)).concat();
             let svg = format!(r##"<path d="M2 5 Q31 21 60 5" fill="none" stroke="{WW}" stroke-width="1.4"/>{hung}"##);
-            Drawing::new("lantern-bit", vec2(62.0, 38.0), AMBER, svg)
+            Drawing::new("lantern-bit", vec2(62.0, 38.0), crate::pal::amber(), svg)
         }
         Item::IcicleLights => {
             let drops: String = [(8, 14, 34, CY), (19, 9, 20, WW), (30, 8, 31, CY), (41, 9, 20, WW), (52, 14, 34, CY)]
@@ -438,33 +440,33 @@ fn picture(item: Item) -> Drawing {
                 .map(|(x, from, to, c)| format!(r##"<path d="M{x} {from} V{to}" fill="none" stroke="{c}" stroke-width="1.6"/><circle cx="{x}" cy="{to}" r="2.4" fill="{WW}" stroke="{c}" stroke-width="1.2"/>"##))
                 .collect();
             let svg = format!(r##"<path d="M2 18 Q31 -2 60 18" fill="none" stroke="{CY}" stroke-width="2"/>{drops}"##);
-            Drawing::new("icicle-bit", vec2(62.0, 40.0), CYAN, svg)
+            Drawing::new("icicle-bit", vec2(62.0, 40.0), crate::pal::cyan(), svg)
         }
         Item::PathLamps => {
             let posts = [14.0, 46.0].map(|x| lamp_post(x, 40.0)).concat();
             let svg = format!(r##"<path d="M2 40 H58" fill="none" stroke="{VI}"/>{posts}"##);
-            Drawing::new("lamps-bit", size, AMBER, svg)
+            Drawing::new("lamps-bit", size, crate::pal::amber(), svg)
         }
         Item::FloeColours => {
             let floes = [(3, 5, CY), (27, 14, MI), (3, 24, AM), (27, 33, VI)].map(|(x, y, c)| format!(r##"<path d="M{x} {y} h29 l-5 7 h-18 Z" stroke="{c}"/>"##));
-            Drawing::new("floes", size, CYAN, floes.concat())
+            Drawing::new("floes", size, crate::pal::cyan(), floes.concat())
         }
         Item::CardBacks => Drawing::new(
             "card-backs",
             size,
-            VIOLET,
+            crate::pal::violet(),
             format!(r##"<g transform="rotate(-10 20 24)"><rect x="8" y="6" width="24" height="34"/></g><g transform="rotate(8 38 24)"><rect x="26" y="5" width="25" height="35"/><path d="M29 26 Q34 12 39 22 T48 16" fill="none" stroke="{MI}"/><path d="M29 33 Q35 19 40 29 T48 24" fill="none"/></g>"##),
         ),
         Item::RunTrail => Drawing::new(
             "run-trail",
             size,
-            MINT,
+            crate::pal::mint(),
             format!(r##"<path d="M3 36 Q16 36 22 26 T40 14" fill="none"/><path d="M3 41 Q19 42 26 32 T43 20" fill="none" stroke="{VI}"/><path d="M3 31 Q12 31 18 21 T36 8" fill="none" stroke="{CY}"/><circle cx="49" cy="13" r="6"/>"##),
         ),
         Item::TagFrame => Drawing::new(
             "tag-frame",
             size,
-            VIOLET,
+            crate::pal::violet(),
             format!(r##"<rect x="4" y="9" width="52" height="26"/><rect x="8" y="13" width="44" height="18" stroke="{MI}" stroke-width="1.3"/><path d="M15 22 H36 M41 22 H45" fill="none" stroke="{WW}"/>"##),
         ),
         _ => worn(item).or_else(|| corner(item)).unwrap_or_else(shell),
@@ -484,13 +486,13 @@ fn keepsake(moment: Moment, glow: Glow) -> Drawing {
         Moment::Snowball => Drawing::new(
             "snowballs",
             size,
-            ICE,
+            crate::pal::cyan(),
             r##"<circle cx="21" cy="32" r="9"/><circle cx="39" cy="32" r="9"/><circle cx="30" cy="18.8" r="7"/><path d="M6 41 H54" fill="none"/>"##,
         ),
         Moment::Stargazer => Drawing::new(
             "spyglass",
             size,
-            AMBER,
+            crate::pal::amber(),
             format!(
                 r##"<path d="M28 26 L16 42 M28 26 V42 M28 26 L40 42" fill="none"/><g transform="rotate(-30 28 22)"><rect x="11" y="19.5" width="16" height="6"/><rect x="27" y="17.5" width="17" height="10"/><circle cx="47" cy="22.5" r="3" stroke="{MI}"/></g>"##
             ),
@@ -508,7 +510,7 @@ fn keepsake(moment: Moment, glow: Glow) -> Drawing {
             Drawing::new(key, size, color, format!(r##"<path d="M18 42 V2 M10 42 H30" fill="none" stroke="{pole}"/><path d="M19 4 L47 11 L19 19 Z"/>"##))
         }
         // The buddy on it is painted on top (`paint_moment`).
-        Moment::Sculptor => Drawing::new("plinth", size, ICE, r##"<rect x="15" y="34" width="30" height="8"/>"##),
+        Moment::Sculptor => Drawing::new("plinth", size, crate::pal::cyan(), r##"<rect x="15" y="34" width="30" height="8"/>"##),
     }
 }
 
@@ -572,7 +574,7 @@ fn walrus(face: Walrus) -> Drawing {
     let svg = format!(
         r##"<path d="M22 188 Q20 120 66 104 H174 Q220 120 218 188 Z"/><path d="M92 132 L76 188 M148 132 L164 188" fill="none" stroke-width="1.5" opacity=".6"/><path d="M66 86 Q56 24 120 20 Q184 24 174 86 Q184 118 160 130 Q120 142 80 130 Q56 118 66 86 Z"/><path d="M104 40 Q120 34 136 40 M110 48 Q120 44 130 48" fill="none" stroke-width="1.5" opacity=".7"/>{eyes}<path d="M96 114 Q93 146 103 166 Q111 146 111 116 Z" stroke="{WW}"/><path d="M144 114 Q147 146 137 166 Q129 146 129 116 Z" stroke="{WW}"/><ellipse cx="98" cy="102" rx="24" ry="19"/><ellipse cx="142" cy="102" rx="24" ry="19"/><path d="M108 82 Q120 76 132 82 Q130 93 120 94 Q110 93 108 82 Z"/>{whiskers}<path d="M120 154 L104 145 V164 Z M120 154 L136 145 V164 Z" stroke="{AM}"/><circle cx="120" cy="154" r="3.5" stroke="{AM}"/><path d="M8 188 Q10 164 40 162 Q66 164 70 188 M26 188 V178 M40 188 V176 M54 188 V178"/><path d="M232 188 Q230 164 200 162 Q174 164 170 188 M214 188 V178 M200 188 V176 M186 188 V178"/>"##
     );
-    Drawing { line: 2.4, ..Drawing::new(key, WALRUS, VIOLET, svg) }
+    Drawing { line: 2.4, ..Drawing::new(key, WALRUS, crate::pal::violet(), svg) }
 }
 
 /// The Old Walrus behind its table, whose edge is `foot`'s height.
@@ -586,10 +588,10 @@ pub fn paint_walrus(painter: &Painter, foot: Pos2, width: f32, face: Walrus, pos
 fn suit(suit: u8) -> Drawing {
     let size = vec2(24.0, 24.0);
     match suit {
-        0 => Drawing::new("suit-snow", size, CYAN, r##"<path d="M12 2 V22 M3.3 7 L20.7 17 M3.3 17 L20.7 7 M9 3.5 L12 6.5 L15 3.5 M9 20.5 L12 17.5 L15 20.5" fill="none"/>"##),
-        1 => Drawing::new("suit-fish", size, MINT, r##"<path d="M2 12 Q9 4 16 12 L22 7 V17 L16 12 Q9 20 2 12 Z"/><circle cx="6.5" cy="11.5" r="1" fill="#5ef2c2" stroke="none"/>"##),
-        2 => Drawing::new("suit-moon", size, VIOLET, r##"<path d="M15 3 Q5 5 5 13 Q6 21 14 21.5 Q19 21 20.5 17 Q12 18 11.5 11 Q11.5 6 15 3 Z"/>"##),
-        _ => Drawing::new("suit-star", size, AMBER, r##"<path d="M12 2.5 L14.8 9 L21.8 9.6 L16.5 14.2 L18.1 21 L12 17.4 L5.9 21 L7.5 14.2 L2.2 9.6 L9.2 9 Z"/>"##),
+        0 => Drawing::new("suit-snow", size, crate::pal::cyan(), r##"<path d="M12 2 V22 M3.3 7 L20.7 17 M3.3 17 L20.7 7 M9 3.5 L12 6.5 L15 3.5 M9 20.5 L12 17.5 L15 20.5" fill="none"/>"##),
+        1 => Drawing::new("suit-fish", size, crate::pal::mint(), r##"<path d="M2 12 Q9 4 16 12 L22 7 V17 L16 12 Q9 20 2 12 Z"/><circle cx="6.5" cy="11.5" r="1" fill="#5ef2c2" stroke="none"/>"##),
+        2 => Drawing::new("suit-moon", size, crate::pal::violet(), r##"<path d="M15 3 Q5 5 5 13 Q6 21 14 21.5 Q19 21 20.5 17 Q12 18 11.5 11 Q11.5 6 15 3 Z"/>"##),
+        _ => Drawing::new("suit-star", size, crate::pal::amber(), r##"<path d="M12 2.5 L14.8 9 L21.8 9.6 L16.5 14.2 L18.1 21 L12 17.4 L5.9 21 L7.5 14.2 L2.2 9.6 L9.2 9 Z"/>"##),
     }
 }
 
@@ -610,7 +612,7 @@ fn card_back(aurora: bool) -> Drawing {
         Drawing::new(
             "back-aurora",
             CARD,
-            VIOLET,
+            crate::pal::violet(),
             format!(
                 r##"<rect x="1" y="1" width="82" height="116"/><g fill="none"><path d="M9 52 Q26 14 44 40 T75 26" stroke="{MI}"/><path d="M9 66 Q28 28 46 54 T75 40"/><path d="M9 80 Q30 44 48 68 T75 54" stroke="{CY}"/><path d="M9 106 L28 86 L40 97 L54 80 L75 106" stroke-width="1.5"/></g><g fill="{WW}" stroke="none"><circle cx="18" cy="18" r="1.3"/><circle cx="60" cy="13" r="1.3"/><circle cx="38" cy="22" r="1"/></g>"##
             ),
@@ -619,7 +621,7 @@ fn card_back(aurora: bool) -> Drawing {
         Drawing::new(
             "back-igloo",
             CARD,
-            VIOLET,
+            crate::pal::violet(),
             r##"<rect x="1" y="1" width="82" height="116"/><rect x="8" y="8" width="68" height="102" stroke-width="1" opacity=".6"/><g fill="none"><path d="M20 72 A22 22 0 0 1 64 72 Z"/><path d="M46 72 V65 A5 5 0 0 1 56 65 V72"/><path d="M16 78 H68" stroke-width="1.2"/></g>"##,
         )
     }
@@ -645,7 +647,7 @@ pub fn paint_floe(painter: &Painter, foot: Pos2, width: f32, color: Color32, pos
 
 /// A pearl; `have` = already brought home once.
 pub fn paint_pearl(painter: &Painter, at: Pos2, radius: f32, have: bool) {
-    let color = if have { MUTED } else { WARM_WHITE };
+    let color = if have { crate::pal::muted() } else { crate::pal::warm_white() };
     let c = hex(color);
     let rect = Rect::from_center_size(at, Vec2::splat(radius * 2.0));
     sprite::paint(painter, &format!("pearl{have}"), [0.0, 0.0, 24.0, 24.0], 15.0, rect, Pose::default(), |f| {
@@ -659,7 +661,7 @@ pub fn paint_checkpoint(painter: &Painter, foot: Pos2, height: f32) {
     let k = height / 64.0;
     let rect = Rect::from_min_size(foot - vec2(14.0, 64.0) * k, vec2(28.0, 64.0) * k);
     sprite::paint(painter, "checkpoint", [0.0, 0.0, 28.0, 64.0], 18.0, rect, Pose::default(), |f| {
-        f.glow(6.0, CORAL_GLOW, &format!(r##"<g fill="{GR}" stroke="{CO}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 30 V63 M8 63 H20" fill="none"/><path d="M8 8 Q14 0 20 8" fill="none"/><rect x="6" y="8" width="16" height="22"/><path d="M14 13 Q10 20 14 25 Q18 20 14 13"/></g>"##))
+        f.glow(6.0, crate::pal::coral_glow(), &format!(r##"<g fill="{GR}" stroke="{CO}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 30 V63 M8 63 H20" fill="none"/><path d="M8 8 Q14 0 20 8" fill="none"/><rect x="6" y="8" width="16" height="22"/><path d="M14 13 Q10 20 14 25 Q18 20 14 13"/></g>"##))
     });
 }
 
@@ -684,7 +686,7 @@ pub fn paint_jar(painter: &Painter, rect: Rect, full: f32) {
         String::new()
     };
     sprite::paint(painter, &format!("jar{step}"), [0.0, 0.0, 72.0, 96.0], 18.0, rect, Pose::default(), |f| {
-        f.glow(5.0, CYAN, &format!(r##"<g fill="none" stroke="{CY}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><path d="M18 6 H54 V14 H18 Z"/><path d="M20 14 Q8 18 8 30 V82 Q8 94 20 94 H52 Q64 94 64 82 V30 Q64 18 52 14"/><path d="M15 32 V50" stroke-width="1.6" opacity=".6"/></g>{fill}"##))
+        f.glow(5.0, crate::pal::cyan(), &format!(r##"<g fill="none" stroke="{CY}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><path d="M18 6 H54 V14 H18 Z"/><path d="M20 14 Q8 18 8 30 V82 Q8 94 20 94 H52 Q64 94 64 82 V30 Q64 18 52 14"/><path d="M15 32 V50" stroke-width="1.6" opacity=".6"/></g>{fill}"##))
     });
 }
 

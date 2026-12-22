@@ -1,8 +1,8 @@
 Banada media pack: Sleepy Bear and Neon Script B
-Line Igloo style. Made 2026-12-21.
+Line Igloo style. Redrawn 2026-12-21 (media kit 2).
 
 Each mark has two versions:
-  full  - the detailed drawing (bricks, snow cap, zz / stars, dome bricks, glow).
+  full  - the detailed drawing (bricks and zz / stars, glow).
           Use at 64px and up: website, Discord, splash, banners, print.
   icon  - simplified for small sizes. Use at 48px and below: taskbar, tray, favicon.
 
@@ -12,11 +12,9 @@ Each comes in two backgrounds:
                  the white and cyan lines are meant to glow on dark.
 
 Folders, per mark:
-  svg/                       4 vector files (full/icon x tile/transparent). Scale to any size.
-  png/tile/, png/transparent/
-      icon: 16 24 32 48 64 128 256 px
-      full: 64 128 256 512 1024 2048 px
-  <mark>.ico                 Windows icon: 16-48 use the icon version, 64-256 use the full version.
+  *.svg                      full/icon x tile/transparent
+  *.png                      the sizes the apps and installers use
+  <mark>.ico                 Windows icon, 16 to 256 px, each size drawn with its own detail.
 
 Suggested uses:
   Discord server icon / bot avatar : full-tile-512.png

@@ -5,7 +5,7 @@
 use std::f32::consts::{PI, TAU};
 
 use banada_core::buddy::Moment;
-use banada_ui::{self as kit, igloo_art::ICE, sprite::Pose};
+use banada_ui::{self as kit, sprite::Pose};
 use eframe::egui::{self, pos2, vec2, Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 
 /// From one habit to the next, in seconds.
@@ -216,15 +216,15 @@ pub fn paint(painter: &Painter, extra: Extra, home: Pos2, buddy: Pos2, size: f32
         Extra::Twinkle(alpha) => twinkle(painter, buddy - vec2(0.0, 1.02 * size), 3.0 * k.max(0.8), kit::accent().gamma_multiply(alpha)),
         Extra::Snowball { x, r } => {
             let middle = home + vec2(x * size, -r * k);
-            painter.circle_stroke(middle, r * k, Stroke::new(1.5, ICE));
+            painter.circle_stroke(middle, r * k, Stroke::new(1.5, kit::pal::cyan()));
         }
         Extra::Spyglass(lit) => {
             let from = buddy + vec2(way * 0.14 * size, -0.55 * size);
             let (s, c) = 50f32.to_radians().sin_cos();
             let out = vec2(way * c, -s);
             let end = from + out * 14.0 * k;
-            painter.line_segment([from, end], Stroke::new(3.0 * k, kit::AMBER));
-            painter.line_segment([end - out * 2.0 * k, end + out * 3.0 * k], Stroke::new(5.0 * k, kit::AMBER));
+            painter.line_segment([from, end], Stroke::new(3.0 * k, kit::pal::amber()));
+            painter.line_segment([end - out * 2.0 * k, end + out * 3.0 * k], Stroke::new(5.0 * k, kit::pal::amber()));
             for (alpha, (x, y)) in lit.into_iter().zip([(12.0, 20.0), (28.0, 6.0)]) {
                 if alpha > 0.0 {
                     twinkle(painter, end + vec2(way * x, -y) * k, 3.0 * k.max(0.8), kit::accent().gamma_multiply(alpha));
@@ -234,7 +234,7 @@ pub fn paint(painter: &Painter, extra: Extra, home: Pos2, buddy: Pos2, size: f32
         Extra::Angel(alpha) => {
             // Printed in the snow where it lay, seen flat: a wing to each
             // side and the skirt below.
-            let stroke = Stroke::new(1.5, kit::MUTED.gamma_multiply(alpha));
+            let stroke = Stroke::new(1.5, kit::pal::muted().gamma_multiply(alpha));
             let top = home + vec2(0.45 * size, 4.0 * k);
             let at = |x: f32, y: f32| top + vec2(x, y) * k;
             for side in [-1.0, 1.0] {
@@ -245,7 +245,7 @@ pub fn paint(painter: &Painter, extra: Extra, home: Pos2, buddy: Pos2, size: f32
         Extra::Block { alpha, cut, spark } => {
             let left = home.x + 0.46 * size + 6.0 * k;
             let block = Rect::from_min_max(pos2(left, home.y - 22.0 * k), pos2(left + 16.0 * k, home.y));
-            let stroke = Stroke::new(1.5, ICE.gamma_multiply(alpha));
+            let stroke = Stroke::new(1.5, kit::pal::cyan().gamma_multiply(alpha));
             if cut {
                 let points = vec![
                     block.left_top() + vec2(0.0, 8.0 * k),

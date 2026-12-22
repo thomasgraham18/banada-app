@@ -304,7 +304,7 @@ fn purse(ui: &mut egui::Ui, save: &IglooSave, change: Option<&(String, Color32)>
     let counts = Treat::ALL.map(|t| (t, t.count(save)));
     let shells = thousands(save.shells);
     // As wide as what is in it (`amount`'s measures), so it ends at the edge.
-    let wide = |n: &str, height: f32| height + 6.0 + ui.painter().layout_job(kit::spaced_job(n, mono(height * 0.62), kit::TEXT, 0.06)).size().x;
+    let wide = |n: &str, height: f32| height + 6.0 + ui.painter().layout_job(kit::spaced_job(n, mono(height * 0.62), kit::pal::text(), 0.06)).size().x;
     let width = wide(&shells, 24.0) + 18.0 + counts.iter().map(|(_, n)| wide(&n.to_string(), 22.0) + 12.0).sum::<f32>() - 12.0;
     let change = change.map(|(words, color)| (ui.painter().layout_no_wrap(words.clone(), mono(15.0), *color), *color));
     let before = change.as_ref().map_or(0.0, |(g, _)| g.size().x + 18.0);
@@ -315,9 +315,9 @@ fn purse(ui: &mut egui::Ui, save: &IglooSave, change: Option<&(String, Color32)>
     }
     let mut x = rect.left() + before;
     let y = rect.center().y;
-    x += amount(painter, pos2(x, y), 24.0, igloo_art::paint_shell, &shells, kit::WARM_WHITE) + 18.0;
+    x += amount(painter, pos2(x, y), 24.0, igloo_art::paint_shell, &shells, kit::pal::warm_white()) + 18.0;
     for (treat, n) in counts {
-        let color = if n > 0 { kit::TEXT } else { kit::MUTED };
+        let color = if n > 0 { kit::pal::text() } else { kit::pal::muted() };
         x += amount(painter, pos2(x, y), 22.0, |p, r| igloo_art::paint_food(p, r, food(treat), n > 0), &n.to_string(), color) + 12.0;
     }
     response.on_hover_text("Shells are play money: found and won here, never bought with real money.");
@@ -326,7 +326,7 @@ fn purse(ui: &mut egui::Ui, save: &IglooSave, change: Option<&(String, Color32)>
 /// The shells alone, for the buddy's menu.
 pub fn shells(ui: &mut egui::Ui, save: &IglooSave) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
-    amount(ui.painter(), rect.left_center(), 22.0, igloo_art::paint_shell, &format!("{} shells", thousands(save.shells)), kit::WARM_WHITE);
+    amount(ui.painter(), rect.left_center(), 22.0, igloo_art::paint_shell, &format!("{} shells", thousands(save.shells)), kit::pal::warm_white());
 }
 
 pub use market::{name_frame, trail};
@@ -369,8 +369,11 @@ fn header_with(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: 
     nav
 }
 
+/// A colour of the running theme, asked for when drawn.
+type Colour = fn() -> Color32;
+
 /// The two shops, kept apart from the games on the right, each in its own colour.
-const SHOPS: [(Page, &str, Color32); 2] = [(Page::Pantry, "Pantry", kit::AMBER), (Page::SnowMarket, "Snow Market", kit::MINT)];
+const SHOPS: [(Page, &str, Colour); 2] = [(Page::Pantry, "Pantry", kit::pal::amber), (Page::SnowMarket, "Snow Market", kit::pal::mint)];
 
 /// The row under a game page's title: the games as links on the left, the
 /// shops as boxes on the right. Snow Run shows it too.
@@ -387,7 +390,7 @@ pub fn games_row(ui: &mut egui::Ui, here: Page, opened: Opened, buddy: &str) -> 
                 }
                 for (page, name, _) in PLACES.iter().filter(|(p, ..)| opened.has(*p) && !SHOPS.iter().any(|(s, ..)| s == p)) {
                     if *page == here {
-                        ui.label(RichText::new(*name).font(text(14.0)).color(kit::MUTED));
+                        ui.label(RichText::new(*name).font(text(14.0)).color(kit::pal::muted()));
                     } else if kit::link(ui, name, kit::accent(), true) {
                         nav = Some(Nav::Go(*page));
                     }
@@ -400,7 +403,7 @@ pub fn games_row(ui: &mut egui::Ui, here: Page, opened: Opened, buddy: &str) -> 
             let mut nav = None;
             // Right to left: the last shop goes on first.
             for (page, name, color) in SHOPS.iter().rev().filter(|(p, ..)| opened.has(*p)) {
-                if shop_box(ui, name, *color, *page == here) {
+                if shop_box(ui, name, color(), *page == here) {
                     nav = Some(Nav::Go(*page));
                 }
             }
@@ -499,8 +502,8 @@ pub fn places(ui: &mut egui::Ui, save: &IglooSave, dressed: &Dressed, opened: Op
             Page::Pantry => igloo_art::paint_food(painter, icon, Food::Salmon, true),
             _ => igloo_art::paint_shell(painter, icon.shrink(4.0)),
         }
-        painter.text(pos2(rect.left() + 14.0, rect.bottom() - 34.0), Align2::LEFT_CENTER, name, text_strong(14.0), kit::WARM_WHITE);
-        kit::paint::text_elided(painter, pos2(rect.left() + 14.0, rect.bottom() - 15.0), &about, text(12.0), kit::MUTED, rect.width() - 24.0);
+        painter.text(pos2(rect.left() + 14.0, rect.bottom() - 34.0), Align2::LEFT_CENTER, name, text_strong(14.0), kit::pal::warm_white());
+        kit::paint::text_elided(painter, pos2(rect.left() + 14.0, rect.bottom() - 15.0), &about, text(12.0), kit::pal::muted(), rect.width() - 24.0);
     });
     nav
 }

@@ -172,30 +172,30 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
 
                 // Keys.
                 kit::card(ui, |ui| {
-                    ui.label(RichText::new("Signing keys").font(bold(16.0)).color(TEXT));
+                    ui.label(RichText::new("Signing keys").font(bold(16.0)).color(kit::pal::text()));
                     ui.label(
                         RichText::new(
                             "Losing the content key stops every friend's Banada from taking new packs until an app \
                              update ships a new key; losing the release key means no more app updates. Keep a copy \
                              off this PC (a USB stick or a password manager).",
                         )
-                        .color(DESC),
+                        .color(kit::pal::text_body()),
                     );
                     ui.add_space(8.0);
                     key_line(ui, "Content key (packs)", h.content_key.as_ref());
                     key_line(ui, "Release key (app updates)", h.release_key.as_ref());
                     ui.add_space(8.0);
                     let line = match app.config.keys_backed_up {
-                        None => ("Never confirmed as backed up.".to_owned(), AMBER),
+                        None => ("Never confirmed as backed up.".to_owned(), kit::pal::amber()),
                         Some(t) => {
                             let days = health::days_between(t, now);
-                            let color = if days < BACKUP_EVERY_DAYS { GREEN } else { AMBER };
+                            let color = if days < BACKUP_EVERY_DAYS { kit::pal::mint() } else { kit::pal::amber() };
                             (format!("Backed up {}.", usage::format_ago(t, now)), color)
                         }
                     };
                     ui.horizontal(|ui| {
                         kit::dot(ui, line.1, 8.0);
-                        ui.label(RichText::new(line.0).color(TEXT));
+                        ui.label(RichText::new(line.0).color(kit::pal::text()));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             backed_up = outline_button(ui, "I backed them up today", true);
                             open_keys = outline_button(ui, "Open key folder", true);
@@ -206,34 +206,34 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
 
                 // Servers.
                 kit::card(ui, |ui| {
-                    ui.label(RichText::new("Background server and site check").font(bold(16.0)).color(TEXT));
+                    ui.label(RichText::new("Background server and site check").font(bold(16.0)).color(kit::pal::text()));
                     ui.add_space(8.0);
                     let mine = env!("CARGO_PKG_VERSION");
                     let server = h.server_version.lock().unwrap_or_else(|e| e.into_inner()).clone();
                     ui.horizontal(|ui| {
                         let (color, words) = match server.as_deref() {
-                            None => (MUTED, "Background server: asking…".to_owned()),
-                            Some(v) if v == mine => (GREEN, format!("Background server {v}, same as this tool")),
+                            None => (kit::pal::muted(), "Background server: asking…".to_owned()),
+                            Some(v) if v == mine => (kit::pal::mint(), format!("Background server {v}, same as this tool")),
                             Some(v) if v.starts_with(|c: char| c.is_ascii_digit()) => {
-                                (AMBER, format!("Background server {v}, this tool is {mine}: run the release script to update it"))
+                                (kit::pal::amber(), format!("Background server {v}, this tool is {mine}: run the release script to update it"))
                             }
-                            Some(v) => (MUTED, format!("Background server: {v}")),
+                            Some(v) => (kit::pal::muted(), format!("Background server: {v}")),
                         };
                         kit::dot(ui, color, 8.0);
-                        ui.label(RichText::new(words).color(TEXT));
+                        ui.label(RichText::new(words).color(kit::pal::text()));
                     });
                     let check = h.site_check.lock().unwrap_or_else(|e| e.into_inner()).clone();
                     ui.horizontal(|ui| {
                         let (color, words) = match &check {
-                            None if app.ws.is_none() => (MUTED, "Site check: open a workspace first".to_owned()),
-                            None if h.checking => (MUTED, "Site check: checking every file…".to_owned()),
-                            None => (MUTED, "Site check: not run yet".to_owned()),
-                            Some(Ok(problems)) if problems.is_empty() => (GREEN, "Site check: every file is there and signed".to_owned()),
-                            Some(Ok(problems)) => (RED, format!("Site check: {}", plural(problems.len(), "problem"))),
-                            Some(Err(e)) => (RED, format!("Site check failed: {e}")),
+                            None if app.ws.is_none() => (kit::pal::muted(), "Site check: open a workspace first".to_owned()),
+                            None if h.checking => (kit::pal::muted(), "Site check: checking every file…".to_owned()),
+                            None => (kit::pal::muted(), "Site check: not run yet".to_owned()),
+                            Some(Ok(problems)) if problems.is_empty() => (kit::pal::mint(), "Site check: every file is there and signed".to_owned()),
+                            Some(Ok(problems)) => (kit::pal::error(), format!("Site check: {}", plural(problems.len(), "problem"))),
+                            Some(Err(e)) => (kit::pal::error(), format!("Site check failed: {e}")),
                         };
                         kit::dot(ui, color, 8.0);
-                        ui.label(RichText::new(words).color(TEXT));
+                        ui.label(RichText::new(words).color(kit::pal::text()));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let running = h.checking && check.is_none();
                             check_site = outline_button(ui, "Check site", app.ws.is_some() && !running);
@@ -241,7 +241,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                     });
                     if let Some(Ok(problems)) = &check {
                         for p in problems.iter().take(5) {
-                            ui.label(RichText::new(p).color(RED));
+                            ui.label(RichText::new(p).color(kit::pal::error()));
                         }
                     }
                 });
@@ -255,33 +255,33 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
 
                 // Friends' versions.
                 kit::card(ui, |ui| {
-                    ui.label(RichText::new("Friends' app versions").font(bold(16.0)).color(TEXT));
+                    ui.label(RichText::new("Friends' app versions").font(bold(16.0)).color(kit::pal::text()));
                     let latest = h.latest.as_deref();
                     ui.label(
                         RichText::new(match latest {
                             Some(v) => format!("Friends are offered {v}."),
                             None => "No app release on the site yet.".to_owned(),
                         })
-                        .color(DESC),
+                        .color(kit::pal::text_body()),
                     );
                     ui.add_space(8.0);
                     let friends = app.usage.as_deref().unwrap_or(&[]);
                     let known: Vec<_> = friends.iter().filter(|f| f.id.is_some()).collect();
                     if known.is_empty() {
-                        ui.label(RichText::new("Nobody has opened Banada with an ID yet.").color(MUTED));
+                        ui.label(RichText::new("Nobody has opened Banada with an ID yet.").color(kit::pal::muted()));
                     }
                     for f in known {
                         let version = f.version.as_deref().unwrap_or("unknown");
                         let behind = latest.is_some_and(|l| health::is_behind(version, l));
                         ui.horizontal(|ui| {
-                            kit::dot(ui, if behind { AMBER } else { GREEN }, 8.0);
+                            kit::dot(ui, if behind { kit::pal::amber() } else { kit::pal::mint() }, 8.0);
                             // The name opens their profile on the Usage page.
-                            if kit::link(ui, &f.label(), TEXT, true) {
+                            if kit::link(ui, &f.label(), kit::pal::text(), true) {
                                 open_profile = f.id.clone();
                             }
                             ui.label(
                                 RichText::new(format!("{version} · seen {}", usage::format_ago(f.last_seen, now)))
-                                    .color(if behind { AMBER } else { DESC }),
+                                    .color(if behind { kit::pal::amber() } else { kit::pal::text_body() }),
                             );
                         });
                     }
@@ -290,11 +290,11 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
 
                 // Release.
                 kit::card(ui, |ui| {
-                    ui.label(RichText::new("Release the app").font(bold(16.0)).color(TEXT));
+                    ui.label(RichText::new("Release the app").font(bold(16.0)).color(kit::pal::text()));
                     let Some((root, version)) = &h.repo else {
                         ui.label(
                             RichText::new("Run this tool from the Banada repository (target\\release) to release from here.")
-                                .color(MUTED),
+                                .color(kit::pal::muted()),
                         );
                         return;
                     };
@@ -307,7 +307,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                              \"Release {version}\" and tag v{version}.",
                             root.display()
                         ))
-                        .color(DESC),
+                        .color(kit::pal::text_body()),
                     );
                     ui.add_space(8.0);
                     let label = field_label(ui, "Release notes (friends see these in the update banner)");
@@ -323,9 +323,9 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                         let ready = newer && app.ws.is_some() && !app.release_notes.trim().is_empty();
                         release = primary_button(ui, &format!("Release {version}"), ready);
                         if !newer {
-                            ui.label(RichText::new(format!("{version} is already out: bump the version first.")).color(AMBER));
+                            ui.label(RichText::new(format!("{version} is already out: bump the version first.")).color(kit::pal::amber()));
                         } else if app.release_notes.trim().is_empty() {
-                            ui.label(RichText::new("Write the notes first.").color(MUTED));
+                            ui.label(RichText::new("Write the notes first.").color(kit::pal::muted()));
                         }
                     });
                 });
@@ -363,17 +363,17 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
 
 fn key_line(ui: &mut egui::Ui, label: &str, key: Option<&KeyState>) {
     let (color, words) = match key {
-        None => (RED, "can't tell where it should be (no USERPROFILE)".to_owned()),
-        Some(k) if !k.present => (RED, format!("missing ({})", k.path.display())),
+        None => (kit::pal::error(), "can't tell where it should be (no USERPROFILE)".to_owned()),
+        Some(k) if !k.present => (kit::pal::error(), format!("missing ({})", k.path.display())),
         Some(k) => match k.matches_app {
-            Some(true) => (GREEN, "here, and the one Banada trusts".to_owned()),
-            Some(false) => (RED, "here, but NOT the one built into Banada".to_owned()),
-            None => (RED, "here, but it can't be read".to_owned()),
+            Some(true) => (kit::pal::mint(), "here, and the one Banada trusts".to_owned()),
+            Some(false) => (kit::pal::error(), "here, but NOT the one built into Banada".to_owned()),
+            None => (kit::pal::error(), "here, but it can't be read".to_owned()),
         },
     };
     ui.horizontal(|ui| {
         kit::dot(ui, color, 8.0);
-        ui.label(RichText::new(format!("{label}: {words}")).color(TEXT));
+        ui.label(RichText::new(format!("{label}: {words}")).color(kit::pal::text()));
     });
 }
 

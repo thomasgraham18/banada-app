@@ -742,7 +742,7 @@ mod tests {
         assert_eq!(load(&tmp.0), Loaded::Ok(s));
         // One from a newer version, or not a theme at all: only the theme
         // falls back.
-        for theme in [r#""aurora""#, "7", "null"] {
+        for theme in [r#""plaid""#, "7", "null"] {
             fs::write(tmp.0.join(FILE), format!(r#"{{"theme": {theme}, "last_page": "mods"}}"#)).unwrap();
             assert_eq!(load(&tmp.0), Loaded::Ok(Settings { last_page: "mods".into(), ..Settings::default() }));
         }

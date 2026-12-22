@@ -15,7 +15,7 @@ use std::{
 
 use banada_core::{
     buddy::{Gift, Species, Stage},
-    visit::{Kind, Left, Visit},
+    visit::{Back, Kind, Left, Visit, Treat},
 };
 use banada_ui::buddy::Hat;
 use eframe::egui;
@@ -29,8 +29,15 @@ use crate::{
 };
 
 /// What `visit-answer` can have the site say.
-const ANSWERS: [(&str, Sent); 5] =
-    [("ok", Sent::Ok), ("already", Sent::Already), ("no", Sent::No), ("unsupported", Sent::Unsupported), ("failed", Sent::Failed)];
+const ANSWERS: [(&str, Sent); 7] = [
+    ("ok", Sent::Ok),
+    ("already", Sent::Already),
+    ("no", Sent::No),
+    ("unsupported", Sent::Unsupported),
+    ("failed", Sent::Failed),
+    ("no-treat", Sent::NoTreat),
+    ("enough", Sent::Enough),
+];
 /// The most days, friends or things one command may ask for.
 const MOST_DAYS: u32 = 3_650;
 const MOST_FRIENDS: usize = 60;
@@ -111,7 +118,7 @@ fn one_of<T: Copy>(word: Option<&str>, all: &[T], name: impl Fn(T) -> String, wh
 impl App {
     pub(super) fn run_test_command(&mut self, ctx: &egui::Context) {
         let Ok(Command { id, command }) = self.control.commands.try_recv() else { return };
-        let result = self.test_command(&command);
+        let result = self.test_command(ctx, &command);
         ctx.request_repaint();
         reply(&self.control.folder, &id, result);
     }
@@ -133,7 +140,7 @@ impl App {
         }
     }
 
-    fn test_command(&mut self, command: &str) -> Result<Value, String> {
+    fn test_command(&mut self, ctx: &egui::Context, command: &str) -> Result<Value, String> {
         let mut words = command.split_whitespace();
         let what = words.next().unwrap_or_default();
         let first = words.next();
@@ -210,6 +217,12 @@ impl App {
                 }
                 Ok(json!(month))
             }
+            "theme" => {
+                let theme = one_of(first, &banada_ui::Theme::ALL, |t| t.label().to_lowercase(), "theme")?;
+                self.settings.update(|s| s.theme = theme);
+                banada_ui::switch_theme(ctx, theme);
+                self.test_state()
+            }
             "sharing" => {
                 self.need_buddy()?;
                 self.settings.update(|s| s.optins_seen.clear());
@@ -230,19 +243,35 @@ impl App {
                 let all: Vec<&(String, String)> = friends.iter().collect();
                 let (_, from) = one_of(first, &all, |(name, _)| name.clone(), "friend")?;
                 let mut left = Left { shells: 5, sardines: 0 };
-                let (mut kind, mut days) = (Kind::Sent, 0);
+                let (mut kind, mut days, mut treat) = (Kind::Sent, 0, None);
                 for word in words {
                     match word {
                         "shells" => {}
                         "sardine" => left = Left { shells: 0, sardines: 1 },
                         "footprints" => left = Left::default(),
                         "wander" => kind = Kind::Wander,
+                        "with-sardine" => treat = Some(Treat::Sardine),
+                        "with-salmon" => treat = Some(Treat::Salmon),
                         n => days = u64::from(number(Some(n), MOST_DAYS)?),
                     }
                 }
                 let id = format!("v{}", banada_core::identity::new_install_id());
                 let made = super::now_secs().saturating_sub(days * 86_400);
-                self.friends.test_visit(Visit { id: id.chars().take(40).collect(), from: from.clone(), kind, left, made });
+                self.friends.test_visit(Visit { id: id.chars().take(40).collect(), from: from.clone(), kind, left, treat, made });
+                self.test_state()
+            }
+            // The player's buddy is back from a friend's, or the friend waved.
+            "back" => {
+                self.need_buddy()?;
+                let friends: Vec<(String, String)> = self.friends.others().iter().map(|f| (f.card.name.clone(), f.key.clone())).collect();
+                if friends.is_empty() {
+                    return Err("Nobody to come back from. Make some first: friends <n>.".into());
+                }
+                let all: Vec<&(String, String)> = friends.iter().collect();
+                let (_, host) = one_of(first, &all, |(name, _)| name.clone(), "friend")?;
+                let waved = words.next() == Some("waved");
+                let id: String = format!("h{}", banada_core::identity::new_install_id()).chars().take(40).collect();
+                self.friends.test_back(Back { id, host: host.clone(), kind: Kind::Sent, waved, made: super::now_secs() });
                 self.test_state()
             }
             // The owner's buddy wipe, as the lineup would bring it.
@@ -288,7 +317,7 @@ impl App {
                 self.test_state()
             }
             "state" => self.test_state(),
-            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, month <yyyy-mm>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [days ago], visit-answer <word>, winter, state.".into()),
+            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, month <yyyy-mm>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, winter, state.".into()),
         }
     }
 

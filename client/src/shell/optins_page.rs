@@ -35,7 +35,7 @@ impl Choices {
                         ui.label(
                             RichText::new("These are all off. Tick only the ones you want, or none.")
                                 .font(text(16.0))
-                                .color(kit::TEXT_BODY),
+                                .color(kit::pal::text_body()),
                         );
                         ui.add_space(space::L);
                         for o in asked {
@@ -46,7 +46,7 @@ impl Choices {
                         ui.spacing_mut().item_spacing = vec2(space::M, space::M);
                         save = kit::primary_button(ui, "Save my choices", true);
                         ui.label(
-                            RichText::new("You can change these any time in Settings > What friends can see.").color(kit::MUTED),
+                            RichText::new("You can change these any time in Settings > What friends can see.").color(kit::pal::muted()),
                         );
                     });
                 });
@@ -67,16 +67,16 @@ impl Choices {
     fn choice(&mut self, ui: &mut egui::Ui, settings: &SettingsStore, o: &OptIn) {
         kit::card(ui, |ui| {
             let mut ticked = self.ticked.contains(&o.id);
-            if ui.checkbox(&mut ticked, RichText::new(o.title).font(text_strong(15.0)).color(kit::TEXT)).changed() {
+            if ui.checkbox(&mut ticked, RichText::new(o.title).font(text_strong(15.0)).color(kit::pal::text())).changed() {
                 if ticked {
                     self.ticked.push(o.id);
                 } else {
                     self.ticked.retain(|id| *id != o.id);
                 }
             }
-            ui.label(RichText::new(o.words).color(kit::TEXT_BODY));
+            ui.label(RichText::new(o.words).color(kit::pal::text_body()));
             if let Some(why) = (o.blocked)(settings.get()) {
-                ui.label(RichText::new(why).color(kit::MUTED));
+                ui.label(RichText::new(why).color(kit::pal::muted()));
             }
         });
     }

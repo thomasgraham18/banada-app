@@ -933,9 +933,9 @@ impl Feature for Mods {
 
         // ---- footer: server status and keyboard hints
         let dot_color = match &self.games {
-            GameList::Loaded(_) => GREEN,
-            GameList::Loading => AMBER,
-            GameList::Failed(_) => RED,
+            GameList::Loaded(_) => kit::pal::mint(),
+            GameList::Loading => kit::pal::amber(),
+            GameList::Failed(_) => kit::pal::error(),
         };
         egui::Panel::bottom("mods-footer")
             .exact_size(34.0)
@@ -944,9 +944,9 @@ impl Feature for Mods {
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = space::S;
                     kit::dot(ui, dot_color, 7.0);
-                    ui.label(RichText::new(server_host()).font(regular(12.0)).color(MUTED));
+                    ui.label(RichText::new(server_host()).font(regular(12.0)).color(kit::pal::muted()));
                     ui.add_space(space::M);
-                    ui.label(RichText::new("↑↓ select   Enter install   / filter").font(text(12.0)).color(MUTED));
+                    ui.label(RichText::new("↑↓ select   Enter install   / filter").font(text(12.0)).color(kit::pal::muted()));
                 });
             });
 
@@ -981,7 +981,7 @@ impl Feature for Mods {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.filter)
                         .id(id)
-                        .hint_text(RichText::new("Type to filter  ( / )").color(MUTED))
+                        .hint_text(RichText::new("Type to filter  ( / )").color(kit::pal::muted()))
                         .margin(Margin::symmetric(10, 8))
                         .desired_width(games_width),
                 );
@@ -1006,18 +1006,18 @@ impl Feature for Mods {
                     bar_frame(margin).show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.spinner();
-                            ui.label(RichText::new("Loading the mod list…").color(MUTED));
+                            ui.label(RichText::new("Loading the mod list…").color(kit::pal::muted()));
                         });
                     });
                 }
                 GameList::Failed(message) => {
                     bar_frame(margin).show(ui, |ui| {
-                        ui.label(RichText::new(message).color(RED));
+                        ui.label(RichText::new(message).color(kit::pal::error()));
                     });
                 }
                 GameList::Loaded(rows) if rows.is_empty() => {
                     bar_frame(margin).show(ui, |ui| {
-                        ui.label(RichText::new("There are no mods available yet.").color(MUTED));
+                        ui.label(RichText::new("There are no mods available yet.").color(kit::pal::muted()));
                     });
                 }
                 GameList::Loaded(rows) => {

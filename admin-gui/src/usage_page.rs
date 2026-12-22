@@ -129,12 +129,12 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                         "Who has used Banada, and what they did. Each friend's app keeps one random ID \
                          for good, so each card below is one install: name it once and it stays theirs.",
                     )
-                    .color(DESC),
+                    .color(kit::pal::text_body()),
                 );
                 if confirm_clear {
                     ui.add_space(12.0);
                     kit::card(ui, |ui| {
-                        ui.label(RichText::new("Clear the usage log?").font(bold(16.0)).color(TEXT));
+                        ui.label(RichText::new("Clear the usage log?").font(bold(16.0)).color(kit::pal::text()));
                         ui.label(
                             RichText::new(
                                 "Every visit, download and outcome below is cleared (failed installs leave the \
@@ -142,7 +142,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                                  approved and blocked PCs and reports stay. A copy of \
                                  the old log is kept in a cleared-<date> folder inside usage\\.",
                             )
-                            .color(DESC),
+                            .color(kit::pal::text_body()),
                         );
                         ui.add_space(8.0);
                         ui.horizontal(|ui| {
@@ -165,7 +165,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                     ui.add_space(20.0);
                 }
                 if friends.is_empty() {
-                    ui.label(RichText::new("Nobody yet. Friends show up here once they open Banada.").color(MUTED));
+                    ui.label(RichText::new("Nobody yet. Friends show up here once they open Banada.").color(kit::pal::muted()));
                 }
                 for f in friends {
                     let focused = focus.is_some() && f.id == focus;
@@ -351,7 +351,7 @@ fn access_card(
     let mut pressed = None;
     kit::card(ui, |ui| {
         if let Some(e) = error {
-            ui.label(RichText::new(format!("Can't change who gets packs: {e}. The server keeps everyone out until it is fixed.")).color(RED));
+            ui.label(RichText::new(format!("Can't change who gets packs: {e}. The server keeps everyone out until it is fixed.")).color(kit::pal::error()));
             return;
         }
         let waiting = friends.iter().filter(|f| f.id.as_deref().is_some_and(|id| !access.is_approved(id) && !blocked.ids.contains(id)) && f.refused.is_some()).count();
@@ -359,7 +359,7 @@ fn access_card(
             ui,
             |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Who can get packs").font(bold(16.0)).color(TEXT));
+                    ui.label(RichText::new("Who can get packs").font(bold(16.0)).color(kit::pal::text()));
                     if access.on {
                         kit::badge(ui, "approved PCs only", kit::Tone::Ok);
                     } else {
@@ -385,9 +385,9 @@ fn access_card(
              it and it gets packs from its next check."
                 .to_owned()
         };
-        ui.label(RichText::new(text).color(DESC));
+        ui.label(RichText::new(text).color(kit::pal::text_body()));
         if !access.on && access.ids.is_empty() {
-            ui.label(RichText::new("Nobody is approved yet: turning it on now would lock everyone out.").color(AMBER));
+            ui.label(RichText::new("Nobody is approved yet: turning it on now would lock everyone out.").color(kit::pal::amber()));
         }
         ui.add_space(8.0);
         // A friend's code from their Settings ("This PC's code").
@@ -477,12 +477,12 @@ fn block_question(who: &Who, f: &Friend, friends: &[Friend]) -> (String, String)
 /// Everyone blocked, so a block can be undone even after the log is cleared.
 fn blocked_card(ui: &mut egui::Ui, error: Option<&str>, friends: &[Friend], blocking: &mut Blocking) {
     kit::card(ui, |ui| {
-        ui.label(RichText::new("Blocked").font(bold(16.0)).color(TEXT));
+        ui.label(RichText::new("Blocked").font(bold(16.0)).color(kit::pal::text()));
         if let Some(e) = error {
-            ui.label(RichText::new(format!("Can't change who is blocked: {e}. Fix or delete the file in the usage folder.")).color(RED));
+            ui.label(RichText::new(format!("Can't change who is blocked: {e}. Fix or delete the file in the usage folder.")).color(kit::pal::error()));
             return;
         }
-        ui.label(RichText::new("The site refuses these, even while anyone else can get packs.").color(DESC));
+        ui.label(RichText::new("The site refuses these, even while anyone else can get packs.").color(kit::pal::text_body()));
         let ids = blocking.list.ids.iter().map(|id| {
             let name = friends.iter().find(|f| f.id.as_ref() == Some(id)).map_or_else(|| usage::unnamed(id), Friend::label);
             (Who::Id(id.clone()), name, format!("ID {id}"))
@@ -493,8 +493,8 @@ fn blocked_card(ui: &mut egui::Ui, error: Option<&str>, friends: &[Friend], bloc
                 ui,
                 |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(name).color(TEXT));
-                        ui.label(RichText::new(detail).font(mono(12.0)).color(MUTED));
+                        ui.label(RichText::new(name).color(kit::pal::text()));
+                        ui.label(RichText::new(detail).font(mono(12.0)).color(kit::pal::muted()));
                     });
                 },
                 |ui| kit::small_button(ui, "Unblock", true),
@@ -541,9 +541,9 @@ fn buddy_row(
                             shown.accent.word(),
                             shown.temper.word()
                         ))
-                        .color(TEXT),
+                        .color(kit::pal::text()),
                     );
-                    ui.label(RichText::new(if picked.is_some() { "Buddy, picked by you" } else { "Buddy, their own" }).color(MUTED));
+                    ui.label(RichText::new(if picked.is_some() { "Buddy, picked by you" } else { "Buddy, their own" }).color(kit::pal::muted()));
                 });
             });
         },
@@ -579,7 +579,7 @@ fn buddy_row(
         if picked.is_some() && outline_button(ui, "Back to their own", can_send) {
             chosen = Some(None);
         }
-        ui.label(RichText::new("Goes out with the pack list. Its name, days and hats stay.").color(MUTED));
+        ui.label(RichText::new("Goes out with the pack list. Its name, days and hats stay.").color(kit::pal::muted()));
     });
     chosen
 }
@@ -617,7 +617,7 @@ fn friend_card(
             ui,
             |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new(f.label()).font(bold(17.0)).color(TEXT));
+                    ui.label(RichText::new(f.label()).font(bold(17.0)).color(kit::pal::text()));
                     if let Some(v) = &f.version {
                         kit::badge(ui, &format!("v{v}"), kit::Tone::Neutral);
                     }
@@ -632,7 +632,7 @@ fn friend_card(
                     }
                 });
                 if let Some(id) = &f.id {
-                    ui.label(RichText::new(format!("Code {}", public_code(id))).font(mono(12.0)).color(MUTED));
+                    ui.label(RichText::new(format!("Code {}", public_code(id))).font(mono(12.0)).color(kit::pal::muted()));
                 }
             },
             |ui| f.id.is_some() && kit::small_button(ui, "Copy code", true),
@@ -641,9 +641,9 @@ fn friend_card(
             *copy = f.id.as_deref().map(public_code);
         }
         if let Some(t) = f.refused.filter(|_| id_blocked) {
-            ui.label(RichText::new(format!("Blocked. Last tried to get in {}.", usage::format_ago(t, now))).color(AMBER));
+            ui.label(RichText::new(format!("Blocked. Last tried to get in {}.", usage::format_ago(t, now))).color(kit::pal::amber()));
         } else if let Some(t) = f.refused.filter(|_| f.id.as_deref().is_some_and(|id| !access.is_approved(id))) {
-            ui.label(RichText::new(format!("Refused the pack list {}: approve this PC to let it in.", usage::format_ago(t, now))).color(AMBER));
+            ui.label(RichText::new(format!("Refused the pack list {}: approve this PC to let it in.", usage::format_ago(t, now))).color(kit::pal::amber()));
         }
         ui.label(
             RichText::new(format!(
@@ -653,7 +653,7 @@ fn friend_card(
                 f.checks,
                 usage::human_bytes(f.bytes)
             ))
-            .color(DESC),
+            .color(kit::pal::text_body()),
         );
 
         buddy(ui);
@@ -663,21 +663,21 @@ fn friend_card(
             ui.add_space(6.0);
             kit::mono_label(ui, "Did", 11.0, ACCENT, 0.2);
             for (t, pack, o) in f.outcomes.iter().take(6) {
-                let color = if o.ok { GREEN } else { RED };
+                let color = if o.ok { kit::pal::mint() } else { kit::pal::error() };
                 ui.label(RichText::new(format!("{} · {}", usage::outcome_line(pack, o), usage::format_ago(*t, now))).color(color));
             }
         }
 
         if !f.visits.is_empty() {
             ui.add_space(4.0);
-            egui::CollapsingHeader::new(RichText::new(format!("Visits ({})", f.visits.len())).color(DESC))
+            egui::CollapsingHeader::new(RichText::new(format!("Visits ({})", f.visits.len())).color(kit::pal::text_body()))
                 .id_salt(("visits", f.id.as_deref().unwrap_or(""), f.first_seen))
                 .default_open(focus)
                 .show(ui, |ui| {
                     for v in &f.visits {
-                        ui.label(RichText::new(visit_line(v, now)).color(DESC));
+                        ui.label(RichText::new(visit_line(v, now)).color(kit::pal::text_body()));
                         for did in &v.did {
-                            ui.label(RichText::new(format!("    {did}")).color(TEXT));
+                            ui.label(RichText::new(format!("    {did}")).color(kit::pal::text()));
                         }
                     }
                 });
@@ -685,25 +685,25 @@ fn friend_card(
         // Only "when": the app loads every pack's list each time it opens, so a
         // count here would count app opens, not installs.
         if !f.packs.is_empty() || !f.app_downloads.is_empty() {
-            egui::CollapsingHeader::new(RichText::new("Packs and app files").color(DESC))
+            egui::CollapsingHeader::new(RichText::new("Packs and app files").color(kit::pal::text_body()))
                 .id_salt(("packs", f.id.as_deref().unwrap_or(""), f.first_seen))
                 .show(ui, |ui| {
                     for (pack, last) in &f.packs {
-                        ui.label(RichText::new(format!("{pack}: last looked at {}", usage::format_ago(*last, now))).color(DESC));
+                        ui.label(RichText::new(format!("{pack}: last looked at {}", usage::format_ago(*last, now))).color(kit::pal::text_body()));
                     }
                     for (file, n) in &f.app_downloads {
-                        ui.label(RichText::new(format!("App file {file}: {n} times")).color(DESC));
+                        ui.label(RichText::new(format!("App file {file}: {n} times")).color(kit::pal::text_body()));
                     }
                 });
         }
         // Logged for the day it matters, and out of the way until then.
         if !f.places.is_empty() {
-            egui::CollapsingHeader::new(RichText::new(format!("Addresses ({})", f.places.len())).color(DESC))
+            egui::CollapsingHeader::new(RichText::new(format!("Addresses ({})", f.places.len())).color(kit::pal::text_body()))
                 .id_salt(("places", f.id.as_deref().unwrap_or(""), f.first_seen))
                 .show(ui, |ui| {
                     for place in f.places.iter().take(8) {
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new(&place.ip).font(mono(13.0)).color(TEXT));
+                            ui.label(RichText::new(&place.ip).font(mono(13.0)).color(kit::pal::text()));
                             if let Some(c) = &place.country {
                                 kit::badge(ui, c, kit::Tone::Neutral);
                             }
@@ -714,7 +714,7 @@ fn friend_card(
                                     usage::format_ago(place.first_seen, now),
                                     plural(place.requests as usize, "request")
                                 ))
-                                .color(DESC),
+                                .color(kit::pal::text_body()),
                             );
                             let who = Who::Ip(place.ip.clone());
                             if blocking.list.has(&who) {
@@ -732,8 +732,8 @@ fn friend_card(
         // Asked here, by the buttons that lead to it, so it's always in view.
         if let Some(ask) = blocking.asking.filter(|a| a.card == card_id) {
             let (title, text) = block_question(&ask.who, f, friends);
-            ui.label(RichText::new(title).font(bold(16.0)).color(RED));
-            ui.label(RichText::new(text).color(DESC));
+            ui.label(RichText::new(title).font(bold(16.0)).color(kit::pal::error()));
+            ui.label(RichText::new(text).color(kit::pal::text_body()));
             ui.horizontal(|ui| {
                 if outline_button(ui, "Block it", true) {
                     blocking.action = Some(BlockAction::Set(ask.who.clone(), true));
@@ -750,7 +750,7 @@ fn friend_card(
                     "Signed in as {}: \"Remove approval\" removes it for their whole account, on all their PCs.",
                     a.name()
                 ))
-                .color(MUTED),
+                .color(kit::pal::muted()),
             );
         }
         // Only apps that sent an id can be named.

@@ -10,6 +10,12 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- Three new themes in Banada and Banada Panel: Hearth, Aurora and the light Daylight. Your current theme stays.
+- **Visits get an answer.** When your buddy has been to a friend's igloo, it comes home and tells you, and your friend
+  can wave back with one click. While a friend's buddy is over, yours stays up for it.
+- **Treats as gifts.** Send your buddy over with a sardine or a salmon for your friend, paid in shells, up to three a
+  week. Shells themselves never move between friends.
+- Both need the new site server and the new Banada on both ends.
 - **A new buddy's things open as it grows.** It starts with Snow Run, the Pantry and Igloo 21. Polar Pulse and Brick
   by Brick thaw after a few days together, and the Snow Market once it has grown up a stage. The buddy tells you when
   something opens. Buddies that are already here keep everything.
@@ -32,6 +38,8 @@ Semantic Versioning.
   the ground by the igloo at once; setting out a fourth brings the oldest inside.
 
 ### Changed
+- Refreshed Sleepy Bear and B logos and icons.
+- Outlines and progress lines in the Igloo and Dark themes are brighter, so they are easier to see.
 - The buddy's page has three tabs: Today, Collection and About.
 - The "Mini-games" entry in the sidebar is now your buddy's name. It opens the buddy's page, with the games, the
   Pantry and the Snow Market from there.
