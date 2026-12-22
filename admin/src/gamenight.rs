@@ -11,6 +11,8 @@ use banada_core::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::talk::{Snapshot, Talk};
+
 /// Dues not collected by then are dropped.
 const DUE_DAYS: u64 = 60;
 const DAY: u64 = 24 * 3600;
@@ -80,6 +82,8 @@ pub struct Book {
     paid: BTreeMap<String, (u64, u8)>,
     /// The site's day a night was last held on.
     held: Option<u64>,
+    /// Trophies, table talk and away news.
+    talk: Talk,
     #[serde(skip)]
     posts: Vec<Post>,
 }
@@ -203,6 +207,7 @@ impl Book {
     /// A finished friends' game. `room`: one of the shared table's, which pays
     /// by itself (Hold'em and Igloo 21 have their own prizes).
     pub fn report(&mut self, done: &Finished, room: bool, now: u64, day: fn(u64) -> u64) {
+        self.talk.report(done, &self.wins, now, day);
         for key in &done.winners {
             *self.wins.entry(key.clone()).or_default().entry(done.game).or_default() += 1;
         }
@@ -287,6 +292,16 @@ impl Book {
         if let Some(n) = self.won.remove(from) {
             *self.won.entry(to.to_owned()).or_default() += n;
         }
+        self.talk.rename(from, to);
+    }
+
+    pub(crate) fn talk_mut(&mut self) -> &mut Talk {
+        &mut self.talk
+    }
+
+    /// A copy for the lineup and the board (`sitting` is the rooms' to fill).
+    pub(crate) fn talk_view(&self) -> Snapshot {
+        Snapshot { talk: self.talk.clone(), wins: self.wins.clone(), nights: self.won.clone(), sitting: BTreeMap::new() }
     }
 
     /// What `key`, on `pc`, is shown; `public` turns a site key into the one

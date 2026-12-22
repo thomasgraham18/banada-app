@@ -98,6 +98,7 @@ pub mod scan;
 pub mod server;
 pub mod site_settings;
 pub mod table;
+pub mod talk;
 pub mod uploads;
 pub mod usage;
 pub mod village;

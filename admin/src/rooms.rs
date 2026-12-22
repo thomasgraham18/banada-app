@@ -314,7 +314,7 @@ impl Live {
     }
 
     /// Do something with Hold'em's or Igloo 21's news for Game Night.
-    fn book<T>(&self, change: impl FnOnce(&mut Book, u64) -> T) -> T {
+    pub(crate) fn book<T>(&self, change: impl FnOnce(&mut Book, u64) -> T) -> T {
         let mut store = self.locked();
         let rev = store.rev;
         let now = self.now() / 1000;
@@ -341,6 +341,22 @@ impl Live {
         });
     }
 
+    /// What the lineup and the board are told of the book, and who sits at
+    /// which game: the newest live room of each. A day-long game isn't a table
+    /// anyone sits at.
+    pub(crate) fn talk_view(&self) -> crate::talk::Snapshot {
+        let store = self.locked();
+        let mut view = store.book.talk_view();
+        let mut live: Vec<&Room> = store.rooms.iter().filter(|r| !r.over() && !r.slow()).collect();
+        live.sort_by_key(|r| r.id);
+        for room in live {
+            for seat in room.seats().iter().filter(|s| s.buddy.is_none()) {
+                view.sitting.insert(seat.key.clone(), room.kind().game);
+            }
+        }
+        view
+    }
+
     /// Who wears the Night Crown.
     pub fn crown(&self) -> BTreeSet<String> {
         self.locked().book.keys()
@@ -356,7 +372,7 @@ impl Live {
     }
 }
 
-fn local_day(secs: u64) -> u64 {
+pub(crate) fn local_day(secs: u64) -> u64 {
     crate::hands::local_secs(secs) / 86400
 }
 
