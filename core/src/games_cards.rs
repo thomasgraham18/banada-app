@@ -127,6 +127,25 @@ pub struct Whiteout {
     /// Draws in a row that found no card anywhere.
     stuck: usize,
     over: bool,
+    /// A game against buddies on this PC: their tells may be shown.
+    #[serde(default)]
+    solo: bool,
+}
+
+/// What a seat's hidden hand lets slip, for the screen to act out by temper.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tell {
+    /// Holds no card of the current colour (a sleepy one nods off).
+    pub bare: bool,
+    /// Holds a Slip or Snowball for a next player who is nearly out (nosy).
+    pub aim: bool,
+    /// Holds a draw card it can play (brave).
+    pub ready: bool,
+    /// The colour it holds most (chatty).
+    pub wants: Option<u8>,
+    /// Holds a Blizzard, or is bluffing (gremlin).
+    pub grin: bool,
 }
 
 /// One seat's view. No other hand and no card of the draw pile is in it.
@@ -148,6 +167,10 @@ pub struct View {
     pub last: Option<Event>,
     /// Points left in each hand, once it is over.
     pub points: Vec<u32>,
+    /// By seat, the viewer's own left blank. Empty unless the game is solo:
+    /// these come from hidden hands.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tells: Vec<Tell>,
 }
 
 impl View {
@@ -186,6 +209,33 @@ impl Whiteout {
         self.turn = seat;
         self.drawn = None;
         self.turns += 1;
+    }
+
+    fn tell(&self, seat: usize) -> Tell {
+        let (hand, next) = (&self.hands[seat], self.next(seat));
+        let Some(&top) = self.played.last() else {
+            return Tell::default();
+        };
+        let fits = |f: fn(Face) -> bool| {
+            hand.iter()
+                .any(|c| f(c.face) && c.fits(top, self.colour))
+        };
+        let mut count = [0usize; COLOURS as usize];
+        for c in hand.iter().filter_map(|c| c.colour) {
+            count[usize::from(c)] += 1;
+        }
+        // The same from frame to frame: now and then a grin means nothing.
+        let fake = (self.turns as usize * 7 + seat * 5).is_multiple_of(12);
+        Tell {
+            bare: !hand.iter().any(|c| c.colour == Some(self.colour)),
+            aim: self.hands[next].len() <= 3
+                && fits(|f| matches!(f, Face::Slip | Face::Snowball)),
+            ready: fits(|f| matches!(f, Face::Snowball | Face::Blizzard)),
+            wants: (0..COLOURS)
+                .filter(|&c| count[usize::from(c)] > 0)
+                .max_by_key(|&c| count[usize::from(c)]),
+            grin: fake || hand.iter().any(|c| c.face == Face::Blizzard),
+        }
     }
 
     fn points(&self) -> Vec<u32> {
@@ -395,7 +445,7 @@ impl Rules for Whiteout {
     type Move = Move;
     type View = View;
 
-    fn new(seats: usize, _options: &Value, _now: u64, dice: &mut Dice) -> Self {
+    fn new(seats: usize, options: &Value, _now: u64, dice: &mut Dice) -> Self {
         let seats = seats.clamp(Self::MIN_SEATS, Self::MAX_SEATS);
         let mut game = Whiteout {
             hands: vec![Vec::new(); seats],
@@ -411,6 +461,7 @@ impl Rules for Whiteout {
             turns: 0,
             stuck: 0,
             over: false,
+            solo: options.get("solo").and_then(Value::as_bool) == Some(true),
         };
         for seat in 0..seats {
             game.give(seat, DEAL, dice);
@@ -493,7 +544,35 @@ impl Rules for Whiteout {
             failed: self.failed.clone(),
             last: self.last,
             points: if self.over { self.points() } else { Vec::new() },
+            tells: if self.solo && !self.over {
+                (0..self.hands.len())
+                    .map(|s| {
+                        if Some(s) == seat {
+                            Tell::default()
+                        } else {
+                            self.tell(s)
+                        }
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
         }
+    }
+
+    /// The friend draws one card (none, if they already had) and the turn ends.
+    fn timed_out(&mut self, seat: usize, now: u64, dice: &mut Dice) -> bool {
+        if self.over || seat != self.turn {
+            return false;
+        }
+        if self.drawn.is_none() {
+            self.play(seat, Move::Draw, now, dice);
+        }
+        // A card that could be played is kept.
+        if self.drawn.is_some() {
+            self.play(seat, Move::Keep, now, dice);
+        }
+        true
     }
 
     fn winners(&self) -> Option<Vec<usize>> {
@@ -694,6 +773,41 @@ mod tests {
             (g.hands, g.pile) = (hands, secret);
         }
         assert!(g.view(None).hand.is_empty());
+    }
+
+    #[test]
+    fn a_turn_run_out_draws_one_and_passes() {
+        for card in [num(0, 4), num(2, 4)] {
+            let mut g = set(&[&[num(0, 7)], &[num(2, 2)]]);
+            g.pile = vec![card];
+            assert!(!g.timed_out(1, 0, &mut roller(1)));
+            assert!(g.timed_out(0, 0, &mut roller(1)));
+            assert_eq!((g.hands[0].len(), g.turn, g.drawn), (2, 1, None));
+        }
+        let mut g = set(&[&[num(0, 7)], &[num(2, 2)]]);
+        g.pile = vec![num(0, 4), num(0, 5)];
+        assert!(g.play(0, Move::Draw, 0, &mut roller(1)));
+        assert!(g.timed_out(0, 0, &mut roller(1)));
+        assert_eq!((g.hands[0].len(), g.turn), (2, 1), "no second card");
+    }
+
+    #[test]
+    fn tells_are_for_solo_games_only() {
+        for options in [Value::Null, serde_json::json!({ "solo": false })] {
+            let g = Whiteout::new(3, &options, 0, &mut roller(4));
+            for seat in [Some(0), Some(1), None] {
+                assert!(g.view(seat).tells.is_empty());
+                let sent = serde_json::to_string(&g.view(seat)).unwrap();
+                assert!(!sent.contains("tells"));
+            }
+        }
+        let options = serde_json::json!({ "solo": true });
+        let mut g = Whiteout::new(3, &options, 0, &mut roller(4));
+        g.hands[1] = vec![wild(Face::Blizzard)];
+        let tells = g.view(Some(0)).tells;
+        assert_eq!(tells.len(), 3);
+        assert_eq!(tells[0], Tell::default(), "not your own");
+        assert!(tells[1].bare && tells[1].ready && tells[1].grin);
     }
 
     #[test]
