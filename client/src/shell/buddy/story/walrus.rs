@@ -183,6 +183,8 @@ pub const LORE: &[&str] = &[
     "Isla saw the first shape under the ice, from the lighthouse. She rang me. I knew.",
     "I held sixteen coats. Some don't fit their owners any more. I kept them anyway.",
     "Don't ask me how it ends. I'm the dealer. I only know what's next.",
+    "That winter was a draught. Somebody left a door open on Glacio. I'd swear to it.",
+    "A door open for a thousand winters. Nobody checks doors. I check doors now.",
 ];
 
 /// Once, quietly, the first time the player sits down with an Elder: one
