@@ -46,6 +46,7 @@ use banada_core::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    discord::Face,
     accounts::People,
     hands,
     inbox::Refused,
@@ -1086,6 +1087,16 @@ impl Lineup {
         Some(News { id: id.to_owned(), owner: people.name(id), card, what })
     }
 
+    /// Whose buddy is whose, for the bot's buddy replies: signed-in friends
+    /// with a card in the lineup (`key` is their Discord id), in id order.
+    pub fn faces(&self, people: &People) -> Vec<Face> {
+        let state = self.locked();
+        shown(&state, people)
+            .filter(|(id, _)| people.accounts.accounts.contains_key(*id))
+            .map(|(id, card)| Face::of(id, card))
+            .collect()
+    }
+
     /// Discord heard this.
     pub fn told(&self, news: &News) {
         let mut state = self.locked();
@@ -1413,6 +1424,23 @@ mod tests {
         people.access.set_approved(SAM, false).unwrap();
         let friends = parse_lineup(lineup.post(JO, JO, true, &body("Moose", 5), &people, 2001).unwrap().as_bytes()).unwrap();
         assert_eq!(friends.len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_bot_hears_only_of_signed_in_friends_buddies() {
+        let (dir, mut people) = setup("faces");
+        let account = r#"{"discord_name":"S","approved":true,"devices":[],"buddy_seed":"s","created":1}"#;
+        people.accounts.accounts.insert("1000001".into(), serde_json::from_str(account).unwrap());
+        let lineup = Lineup::open(&dir);
+        lineup.post("1000001", SAM, true, &body("Pixel", 0), &people, 1000).unwrap();
+        // A PC nobody signed in on has no Discord id to answer.
+        lineup.post(JO, JO, true, &body("Moose", 0), &people, 1000).unwrap();
+        let faces = lineup.faces(&people);
+        assert_eq!(faces, [Face::of("1000001", &lineup.news("1000001", &people, 1000).unwrap().card)]);
+        let json = serde_json::to_value(&faces[0]).unwrap();
+        assert_eq!((json["discordId"].as_str(), json["name"].as_str()), (Some("1000001"), Some("Pixel")));
+        assert_eq!(json["legend"], Species::ICE.contains(&Buddy::of("Pixel").species));
         let _ = fs::remove_dir_all(&dir);
     }
 
