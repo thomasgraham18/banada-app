@@ -787,11 +787,17 @@ fn waiting(ui: &mut egui::Ui, room: &RoomView, faces: &[SeatFace]) {
                 continue;
             };
             let tag = levels::rank_tag_width(&painter, 18.0, standing);
-            let room = rect.width() - tag - 4.0;
-            let name = painter.layout_no_wrap(face.name.clone(), text_strong(13.0), kit::pal::warm_white()).size().x.min(room);
-            let left = at - egui::vec2((tag + 4.0 + name) / 2.0, 0.0);
+            let whole = painter.layout_no_wrap(face.name.clone(), text_strong(13.0), kit::pal::warm_white()).size().x;
+            // The rank before a buddy's own name, where the whole name still fits.
+            let mark = face.dressed.as_ref().filter(|_| face.buddy).map(|d| levels::rank_mark(&painter, d.buddy.species, standing, text_strong(13.0), kit::pal::warm_white()));
+            let mark = mark.filter(|m| tag + 4.0 + m.width() + whole <= rect.width());
+            let before = mark.as_ref().map_or(0.0, levels::RankMark::width);
+            let room = rect.width() - tag - 4.0 - before;
+            let left = at - egui::vec2((tag + 4.0 + before + whole.min(room)) / 2.0, 0.0);
             levels::rank_tag(&painter, left, 18.0, standing);
-            kit::paint::text_elided(&painter, left + egui::vec2(tag + 4.0, 0.0), &face.name, text_strong(13.0), kit::pal::warm_white(), room);
+            let bar = mark.and_then(|m| m.paint(&painter, left + egui::vec2(tag + 4.0, 0.0)));
+            levels::classified_hover(ui, bar);
+            kit::paint::text_elided(&painter, left + egui::vec2(tag + 4.0 + before, 0.0), &face.name, text_strong(13.0), kit::pal::warm_white(), room);
         }
     });
     ui.add_space(space::S);

@@ -445,6 +445,7 @@ impl FriendsSide {
                 note,
                 tusk: tusk == Some(chair.key.as_str()),
                 standing: friends.iter().find(|f| f.key == chair.key && !chair.you).and_then(|f| f.standing),
+                named: face.stands_in,
             })
         });
         let name = |i: usize| faces.get(i).and_then(Option::as_ref).map_or_else(|| "somebody".to_owned(), |f| f.name.clone());

@@ -605,14 +605,20 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under):
         moving = true;
     }
     let color = if place.here { kit::pal::warm_white() } else { kit::pal::muted() };
+    let mut bar = None;
     match &place.standing {
         Some(standing) => {
-            // The emblem and level, then the name, centred together.
+            // The emblem and level, then the rank if there is room for it
+            // and the name, centred together.
             let name = painter.layout_no_wrap(place.card.name.clone(), text_strong(14.0), color);
             let tag = levels::rank_tag_width(painter, EMBLEM, standing);
-            let left = foot + vec2(-(tag + 5.0 + name.size().x) / 2.0, 13.0 + under);
+            let mark = levels::rank_mark(painter, place.card.buddy.species, standing, text_strong(14.0), color);
+            let mark = Some(mark).filter(|m| tag + 5.0 + m.width() + name.size().x <= rect.width() - 6.0);
+            let before = mark.as_ref().map_or(0.0, levels::RankMark::width);
+            let left = foot + vec2(-(tag + 5.0 + before + name.size().x) / 2.0, 13.0 + under);
             levels::rank_tag(painter, left, EMBLEM, standing);
-            painter.galley(left + vec2(tag + 5.0, -name.size().y / 2.0), name, color);
+            bar = mark.and_then(|m| m.paint(painter, left + vec2(tag + 5.0, 0.0)));
+            painter.galley(left + vec2(tag + 5.0 + before, -name.size().y / 2.0), name, color);
         }
         None => {
             painter.text(foot + vec2(0.0, 13.0 + under), Align2::CENTER_CENTER, &place.card.name, text_strong(14.0), color);
@@ -655,6 +661,7 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under):
         }
         ui.label(RichText::new("Click for the whole card").color(kit::accent()));
     });
+    levels::classified_hover(ui, bar);
     (clicked, moving)
 }
 
@@ -784,6 +791,16 @@ fn card_top(ui: &mut egui::Ui, place: &Place, moves: bool) {
         ui.vertical(|ui| {
             ui.add_space(space::XL);
             ui.horizontal(|ui| {
+                if let Some(standing) = &place.standing {
+                    let color = kit::pal::warm_white();
+                    let mark = levels::rank_mark(ui.painter(), dressed.buddy.species, standing, text_strong(20.0), color);
+                    let name = ui.painter().layout_no_wrap(place.card.name.clone(), text_strong(20.0), color).size().x;
+                    if mark.width() + name + levels::rank_tag_width(ui.painter(), EMBLEM, standing) + 2.0 * ui.spacing().item_spacing.x <= ui.available_width() {
+                        let (rect, _) = ui.allocate_exact_size(vec2(mark.width() - ui.spacing().item_spacing.x, 28.0), Sense::hover());
+                        let bar = mark.paint(ui.painter(), rect.left_center());
+                        levels::classified_hover(ui, bar);
+                    }
+                }
                 ui.label(RichText::new(&place.card.name).font(text_strong(20.0)).color(kit::pal::warm_white()));
                 if let Some(standing) = &place.standing {
                     let wide = levels::rank_tag_width(ui.painter(), EMBLEM, standing);
