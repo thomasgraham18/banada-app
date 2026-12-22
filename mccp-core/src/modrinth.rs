@@ -157,7 +157,7 @@ pub fn set_user_agent(agent: impl Into<String>) {
     let _ = USER_AGENT.set(agent.into());
 }
 
-fn user_agent() -> String {
+pub(crate) fn user_agent() -> String {
     USER_AGENT.get().cloned().unwrap_or_else(|| concat!("mccp/", env!("CARGO_PKG_VERSION")).to_owned())
 }
 

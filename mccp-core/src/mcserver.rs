@@ -330,7 +330,7 @@ fn identify(folder: &Path, jars: &[String]) -> Found {
     if let Some(v) = only_child_dir(&libs.join("net/neoforged/neoforge")) {
         return Found {
             loader: Loader::NeoForge,
-            minecraft_version: neoforge_minecraft_version(&v),
+            minecraft_version: crate::mccreate::neoforge_minecraft(&v),
             loader_version: Some(v),
             jar: None,
         };
@@ -419,18 +419,6 @@ fn jar_version_json(jar: &Path) -> Option<String> {
     let bytes = read_jar_entry(jar, "version.json")?;
     let v: Version = serde_json::from_slice(&bytes).ok()?;
     v.id.or(v.name)
-}
-
-/// NeoForge 21.1.77 is for Minecraft 1.21.1, 20.4.x for 1.20.4, 21.0.x for 1.21.
-/// Later numbering (Minecraft's year versions) isn't guessed.
-fn neoforge_minecraft_version(v: &str) -> Option<String> {
-    let mut parts = v.split('.');
-    let major: u32 = parts.next()?.parse().ok()?;
-    let minor: u32 = parts.next()?.parse().ok()?;
-    if !(20..25).contains(&major) {
-        return None;
-    }
-    Some(if minor == 0 { format!("1.{major}") } else { format!("1.{major}.{minor}") })
 }
 
 /// "1.20.1-47.2.0" -> ("1.20.1", "47.2.0").
@@ -1044,8 +1032,8 @@ mod tests {
         assert_eq!(info.loader, Loader::NeoForge);
         assert_eq!(info.loader_version.as_deref(), Some("21.1.77"), "the newest of two");
         assert_eq!(info.minecraft_version.as_deref(), Some("1.21.1"));
-        assert_eq!(neoforge_minecraft_version("21.0.167").as_deref(), Some("1.21"));
-        assert_eq!(neoforge_minecraft_version("26.1.0.4"), None);
+        assert_eq!(crate::mccreate::neoforge_minecraft("21.0.167").as_deref(), Some("1.21"));
+        assert_eq!(crate::mccreate::neoforge_minecraft("26.1.0.4").as_deref(), Some("26.1"));
 
         let old = Temp::new("neoforge-1201");
         old.dir("libraries/net/neoforged/forge/1.20.1-47.1.106");

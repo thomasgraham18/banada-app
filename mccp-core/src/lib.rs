@@ -20,6 +20,7 @@
 
 pub mod error;
 pub mod mcbackup;
+pub mod mccreate;
 pub mod mcfriends;
 pub mod mcping;
 pub mod mcplayers;

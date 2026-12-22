@@ -16,6 +16,7 @@
 
 mod backups;
 mod console;
+mod create;
 mod friends;
 pub mod log;
 mod live;
@@ -247,6 +248,8 @@ pub struct McServerUi {
     players: players::PlayersUi,
     friends: friends::FriendsUi,
     live: live::LiveUi,
+    /// "New server" is open.
+    create: Option<create::CreateUi>,
     /// When the current process was started (to find its crash report).
     started_at: Option<SystemTime>,
     /// The crash report of the last crash: (file, first lines).
@@ -444,6 +447,7 @@ enum Do {
     Player(mccp_core::mcplayers::Action, String),
     /// Undo "kept out" for a friend (by their key).
     LetIn(String),
+    NewServer,
 }
 
 /// Runs every frame, whichever page is showing: notices the server ending
@@ -464,6 +468,7 @@ fn tick(page: &mut McServerUi, s: &mut Settings, extra: Option<&mut dyn ExtraTab
             page.rescan(folder, &egui);
         }
     }
+    create::tick(page, s);
     backups::tick(page, s);
     players::tick(page);
     if let Some(folder) = &s.server {
@@ -536,12 +541,23 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
         .show(ui, |ui| {
             ui.set_max_width(ui.available_width().min(900.0));
             let pressed = kit::page_header_with(ui, header.kicker, header.title, header.subtitle, |ui| {
-                if folder.is_none() {
-                    primary_button(ui, "Choose server folder…", true).then_some(Do::Choose)
+                if page.create.is_some() {
+                    None
+                } else if folder.is_none() {
+                    let choose = primary_button(ui, "Choose server folder…", true);
+                    let new = outline_button(ui, "New server…", true);
+                    if choose {
+                        Some(Do::Choose)
+                    } else {
+                        new.then_some(Do::NewServer)
+                    }
                 } else {
                     let refresh = outline_button(ui, "Refresh", !loading);
                     let choose = outline_button(ui, "Change folder…", !alive);
-                    if choose {
+                    let new = outline_button(ui, "New server…", !alive);
+                    if new {
+                        Some(Do::NewServer)
+                    } else if choose {
                         Some(Do::Choose)
                     } else if refresh {
                         Some(Do::Refresh)
@@ -558,12 +574,16 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
                 ui.add_space(12.0);
             }
 
+            if page.create.is_some() {
+                create::draw(ui, page, s);
+                return;
+            }
             let Some(folder) = &folder else {
                 kit::card(ui, |ui| {
                     ui.label(
                         RichText::new(
-                            "No server folder yet. Choose the folder your Minecraft server runs from \
-                             (the one with its server jar or run.bat).",
+                            "No server yet. Make a new one, or choose the folder your Minecraft server already \
+                             runs from (the one with its server jar or run.bat).",
                         )
                         .color(kit::pal::muted()),
                     );
@@ -1016,7 +1036,7 @@ fn perform(page: &mut McServerUi, s: &mut Settings, d: Do) {
         // Stop and Kill still work; what the app is doing then notices.
         let clashes = matches!(
             d,
-            Do::Choose | Do::Toggle { .. } | Do::Start | Do::Restart | Do::Modrinth(_) | Do::Backup(_) | Do::SaveSettings(_)
+            Do::Choose | Do::NewServer | Do::Toggle { .. } | Do::Start | Do::Restart | Do::Modrinth(_) | Do::Backup(_) | Do::SaveSettings(_)
         );
         if clashes {
             page.message = Some((format!("{what} Wait until that's done."), true));
@@ -1024,6 +1044,12 @@ fn perform(page: &mut McServerUi, s: &mut Settings, d: Do) {
         }
     }
     match d {
+        Do::NewServer => {
+            if !page.alive() {
+                page.message = None;
+                page.create = Some(create::CreateUi::default());
+            }
+        }
         Do::Choose => {
             let mut dialog = rfd::FileDialog::new().set_title("Choose your Minecraft server's folder");
             if let Some(current) = &s.server {
