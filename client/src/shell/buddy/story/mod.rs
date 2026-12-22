@@ -17,6 +17,7 @@ use banada_core::buddy::Species;
 
 mod ice_one;
 mod ice_two;
+pub mod keeper;
 mod north;
 pub mod villagers;
 pub mod walrus;

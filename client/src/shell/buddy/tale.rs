@@ -8,7 +8,7 @@ use std::time::Duration;
 use banada_core::buddy::{Species, Stage};
 
 use super::{
-    story::{self, villagers, walrus, Story},
+    story::{self, keeper, villagers, walrus, Story},
     talk::{reading_time, Dice, Scene},
 };
 use crate::services::memories::{days_between, line_id, Memories, StoryAt};
@@ -80,6 +80,8 @@ pub(super) fn after(scene: &Scene, m: &mut Memories, dice: &mut Dice) -> Option<
     let lines: Vec<&str> = story.chapters[..told]
         .iter()
         .flat_map(|c| c.after.iter().copied())
+        // The keeper of the village comes up once it has begun its own story.
+        .chain(if told > 0 { keeper::ABOUT } else { &[] }.iter().copied())
         .chain(elder.into_iter().flatten().copied())
         .filter(|l| !lately.contains(&line_id(l)))
         .collect();
@@ -129,7 +131,7 @@ pub fn sits_down(m: &mut Memories, species: Species, stage: Stage, name: &str, t
     m.walrus.day = today.to_owned();
     // A hint about their own buddy among every few words of lore.
     let hints = walrus::hints(species);
-    let lore: Vec<&str> = walrus::LORE.iter().chain(if m.walrus.named { walrus::NAMED } else { &[] }).copied().collect();
+    let lore: Vec<&str> = walrus::LORE.iter().chain(keeper::WALRUS).chain(if m.walrus.named { walrus::NAMED } else { &[] }).copied().collect();
     let mut lines = Vec::new();
     for (i, few) in lore.chunks(2).enumerate() {
         lines.extend(hints.get(i).map(|l| (*l, name)));
@@ -169,13 +171,17 @@ impl Aside {
 
 /// What Nana Moss says this time: about one time in three, about this buddy.
 pub fn nana(species: Species, name: &str, dice: &mut Dice) -> String {
-    let line = if dice.roll(3) == 0 { villagers::nana_on(species) } else { villagers::NANA[dice.roll(villagers::NANA.len())] };
+    let line = if dice.roll(3) == 0 { villagers::nana_on(species) } else { {
+        let all: Vec<&str> = villagers::NANA.iter().chain(keeper::NANA).copied().collect();
+        all[dice.roll(all.len())]
+    } };
     line.replace("{name}", name)
 }
 
 /// And Pip.
 pub fn pip(name: &str, dice: &mut Dice) -> String {
-    villagers::PIP[dice.roll(villagers::PIP.len())].replace("{name}", name)
+    let all: Vec<&str> = villagers::PIP.iter().chain(keeper::PIP).copied().collect();
+    all[dice.roll(all.len())].replace("{name}", name)
 }
 
 #[cfg(test)]
@@ -225,7 +231,7 @@ mod tests {
             lines.extend(story.elder.iter().chain(walrus::hints(species)).copied());
             lines.push(villagers::nana_on(species));
         }
-        lines.extend([walrus::LORE, walrus::NAME, walrus::NAMED, villagers::NANA, villagers::PIP].into_iter().flatten().copied());
+        lines.extend([walrus::LORE, walrus::NAME, walrus::NAMED, villagers::NANA, villagers::PIP, keeper::ABOUT, keeper::NANA, keeper::PIP, keeper::WALRUS, keeper::SAYS].into_iter().flatten().copied());
         let bad: Vec<(usize, &str)> = lines
             .iter()
             .filter_map(|line| {
