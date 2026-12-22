@@ -433,7 +433,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "banada-admin"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "banada-core",
  "clap",
@@ -453,7 +453,7 @@ dependencies = [
 
 [[package]]
 name = "banada-admin-gui"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "banada-admin",
  "banada-core",
@@ -473,7 +473,7 @@ dependencies = [
 
 [[package]]
 name = "banada-core"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "dirs",
  "ed25519-dalek",
@@ -505,7 +505,7 @@ dependencies = [
 
 [[package]]
 name = "banada-ui"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "banada-core",
  "eframe",
@@ -788,7 +788,7 @@ checksum = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486"
 
 [[package]]
 name = "client"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "banada-admin",
  "banada-core",
@@ -2372,7 +2372,7 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "mccp-core"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "reqwest",
  "serde",
@@ -2387,7 +2387,7 @@ dependencies = [
 
 [[package]]
 name = "mccp-panel"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "banada-ui",
  "eframe",
