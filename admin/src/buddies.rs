@@ -1248,10 +1248,11 @@ fn taken_by_others(state: &State, people: &People, except: &str) -> Vec<Species>
 /// Buddies page: once all are claimed, new friends get a repeat).
 pub fn claimed(dir: &Path, accounts: &crate::accounts::Accounts) -> (usize, usize) {
     let kept = read_kept(dir);
-    let mut taken: Vec<Species> = kept.iter().filter(|(id, _)| accounts.accounts.contains_key(id.as_str())).flat_map(|(_, k)| k.holds()).collect();
+    let mut taken: Vec<Species> =
+        kept.iter().filter(|(id, _)| accounts.accounts.contains_key(id.as_str())).flat_map(|(_, k)| k.holds()).filter(|s| Species::BASIC.contains(s)).collect();
     taken.sort_by_key(|s| Species::ALL.iter().position(|a| a == s));
     taken.dedup();
-    (taken.len(), Species::ALL.len())
+    (taken.len(), Species::BASIC.len())
 }
 
 fn shown<'a>(state: &'a State, people: &'a People) -> impl Iterator<Item = (&'a String, &'a Card)> {
@@ -1390,7 +1391,7 @@ mod tests {
         lineup.post(JO, JO, true, &body("Moose", 1), &people, 1001).unwrap();
         // As a newer server left it.
         let mut kept: serde_json::Value = serde_json::from_slice(&fs::read(file(&dir)).unwrap()).unwrap();
-        kept[SAM]["card"]["species"] = "yeti".into();
+        kept[SAM]["card"]["species"] = "unicorn".into();
         fs::write(file(&dir), kept.to_string()).unwrap();
         let lineup = Lineup::open(&dir);
         let answer = lineup.post(JO, JO, true, &body("Moose", 1), &people, 2000).unwrap();
@@ -2047,7 +2048,7 @@ mod tests {
         let both = taken(&lineup.post(ann, SAM, true, &serde_json::to_vec(&CardPost::default()).unwrap(), &people, NOW + 7).unwrap());
         assert!(both.contains(&Species::Seal) && both.contains(&Species::Penguin));
         let (claimed, all) = claimed(&dir, &people.accounts);
-        assert_eq!((claimed, all), (2, Species::ALL.len()));
+        assert_eq!((claimed, all), (2, Species::BASIC.len()));
         let _ = fs::remove_dir_all(&dir);
     }
 
