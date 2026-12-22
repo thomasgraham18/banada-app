@@ -71,7 +71,8 @@ pub trait Rules: Serialize + DeserializeOwned + Send + Sized + 'static {
     const MAX_SEATS: usize;
     /// The buddies "Against buddies" sits down beside the player.
     const SOLO_BUDDIES: usize = 1;
-    /// The most seats buddies fill a table up to.
+    /// The most seats buddies fill a table up to. 0: friends only, buddies
+    /// never sit.
     const FILL_SEATS: usize = Self::MAX_SEATS;
     /// A turn's time, after which the seat's buddy moves for it. `None`: no
     /// limit from the room (a day-long game, or one with its own clock). Nor
@@ -129,7 +130,8 @@ pub trait Rules: Serialize + DeserializeOwned + Send + Sized + 'static {
     /// A move for a buddy in `seat`, which is in `turn()`. It may only look at
     /// what `view(Some(seat))` shows, and the move must be one `play` takes.
     fn bot(&self, seat: usize, style: BotStyle, dice: &mut Dice) -> Self::Move;
-    /// `seat` gives up (`gives_up` games only): the game must end.
+    /// `seat` gives up (`gives_up` games only): the game must end, or never
+    /// wait on that seat again.
     fn quit(&mut self, _seat: usize) {}
     /// The next time the game does something by itself.
     fn next_due(&self) -> Option<u64> {
@@ -516,8 +518,11 @@ impl Room {
         if self.stake.is_some() && (!(self.kind.min.max(2)..=pot::MOST_SEATS).contains(&friends) || self.seats.iter().any(|s| s.away)) {
             return false;
         }
-        let seats = (friends + wanted).min(self.kind.fill).clamp(self.kind.min, self.kind.max).max(friends);
-        let seats = if self.stake.is_some() { friends } else { seats };
+        let seats = match self.kind.fill {
+            _ if self.stake.is_some() => friends,
+            0 => friends,
+            fill => (friends + wanted).min(fill).clamp(self.kind.min, self.kind.max).max(friends),
+        };
         let mut free: Vec<&(String, BotStyle)> = buddies.iter().filter(|(k, _)| self.seat_of(k).is_none()).collect();
         let mut filled = Vec::new();
         while friends + filled.len() < seats && !free.is_empty() {

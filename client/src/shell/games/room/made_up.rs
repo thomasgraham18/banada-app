@@ -1,5 +1,5 @@
-//! Tiny games for the tests, while `KINDS` has none that take a buy-in: one
-//! that may be played for a pot, one that only is, and one that never is.
+//! Tiny games that stand in for three real ones in the tests: one that may be
+//! played for a pot, one that only is, and one that never is.
 
 use banada_core::{
     gamenight_result::NightGame,

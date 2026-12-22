@@ -56,13 +56,13 @@ pub struct News {
     pub body: String,
 }
 
-/// The games there are (and in tests, made-up ones: `made_up`).
+/// The games there are (in tests, made-up ones stand in for some: `made_up`).
 fn kinds() -> impl Iterator<Item = &'static GameKind> {
     #[cfg(test)]
     let more: &[GameKind] = &made_up::KINDS;
     #[cfg(not(test))]
     let more: &[GameKind] = &[];
-    KINDS.iter().chain(more)
+    KINDS.iter().filter(|k| more.iter().all(|m| m.game != k.game)).chain(more)
 }
 
 fn kind_of(game: NightGame) -> Option<&'static GameKind> {
@@ -472,7 +472,7 @@ impl GameRoom {
                         self.open_table(desk.igloo, kind, stake, options.clone());
                         ui.ctx().request_repaint();
                     }
-                    if kind.pot != Pot::Only && kit::secondary_button(ui, "Against buddies", true) {
+                    if kind.pot != Pot::Only && kind.fill > 0 && kit::secondary_button(ui, "Against buddies", true) {
                         self.open_solo(kind.game, options, desk, friends);
                     }
                 });
