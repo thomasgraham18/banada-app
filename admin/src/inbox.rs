@@ -56,6 +56,8 @@ pub enum Post {
     Holdem,
     /// `POST /room`: the shared table of the other games.
     Room,
+    /// `POST /talk`: the board and away news, handled by `talk`.
+    Talk,
     /// The activity log: handled by `diag`.
     Diag,
 }
@@ -72,6 +74,7 @@ impl Post {
             Post::Table => banada_core::table::MAX_ASK_BYTES,
             Post::Holdem => banada_core::holdem::MAX_ASK_BYTES,
             Post::Room => banada_core::rooms::MAX_ASK_BYTES,
+            Post::Talk => banada_core::talk::MAX_ASK_BYTES,
             Post::Diag => crate::diag::MAX_BYTES,
         }
     }
@@ -216,7 +219,7 @@ pub fn accept(dir: &Path, post: Post, client: Option<&ClientInfo>, body: &[u8], 
         }
         Post::Help => crate::help::accept(dir, client, body, now),
         // The server answers these itself, with the lineup.
-        Post::Buddies | Post::Visit | Post::Hands | Post::Table | Post::Holdem | Post::Room | Post::Diag => Err(Refused::Bad),
+        Post::Buddies | Post::Visit | Post::Hands | Post::Table | Post::Holdem | Post::Room | Post::Talk | Post::Diag => Err(Refused::Bad),
     }
 }
 

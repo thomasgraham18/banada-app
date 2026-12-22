@@ -99,6 +99,18 @@ pub fn igloo21(painter: &Painter, rect: Rect, color: Color32) {
     lines(painter, rect, (64.0, 48.0), color, &[&card(23.0, 25.0, -0.22), &card(41.0, 24.0, 0.18), &[(40.0, 17.0), (45.0, 24.0), (40.0, 31.0), (35.0, 24.0), (40.0, 17.0)]]);
 }
 
+/// Two cards over the pot's chips.
+pub fn igloo21_pot(painter: &Painter, rect: Rect, color: Color32) {
+    let chip = |y: f32| [(44.0, y), (47.0, y + 3.0), (53.0, y + 4.5), (59.0, y + 3.0), (62.0, y)];
+    lines(
+        painter,
+        rect,
+        (64.0, 48.0),
+        color,
+        &[&card(13.0, 24.0, -0.22), &card(31.0, 23.0, 0.18), &ring(53.0, 24.0, 8.0), &[(44.0, 33.0), (44.0, 39.0)], &[(62.0, 33.0), (62.0, 39.0)], &chip(33.0), &chip(39.0)],
+    );
+}
+
 /// A stack of chips beside one standing.
 pub fn holdem(painter: &Painter, rect: Rect, color: Color32) {
     let chip = |y: f32| [(6.0, y), (10.0, y + 4.0), (18.0, y + 6.0), (26.0, y + 4.0), (30.0, y)];

@@ -378,9 +378,14 @@ pub struct Settings {
     /// "Let buddies visit" is off (stored this way round so a missing field
     /// means "let them"): no visitors, and the buddy doesn't wander off.
     pub skip_visits: bool,
-    /// No word when a friend sits down at Igloo 21's friends' table (stored
-    /// this way round so a missing field means "say so").
+    /// No word when a friend opens or sits down at a table, in any game
+    /// (stored this way round so a missing field means "say so").
     pub skip_table_news: bool,
+    /// "Friends hear about my games" is off (stored this way round so a
+    /// missing field means they do).
+    pub skip_games_talk: bool,
+    /// The rulings and away news already shown (`services::talk`).
+    pub talk: super::talk::Seen,
     /// No Windows pop-ups, no chat from the buddy. Ask `may_disturb`.
     pub do_not_disturb: bool,
     /// Opt-in: friends see this PC's card (processor, graphics, memory,
@@ -517,6 +522,8 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         appear_offline: take(&mut fields, "appear_offline"),
         skip_visits: take(&mut fields, "skip_visits"),
         skip_table_news: take(&mut fields, "skip_table_news"),
+        skip_games_talk: take(&mut fields, "skip_games_talk"),
+        talk: take(&mut fields, "talk"),
         do_not_disturb: take(&mut fields, "do_not_disturb"),
         share_pc_card: take(&mut fields, "share_pc_card"),
         share_pack_activity: take(&mut fields, "share_pack_activity"),

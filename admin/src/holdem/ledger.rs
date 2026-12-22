@@ -1,21 +1,21 @@
 //! What finished games came to (`usage\holdem.json`, never served): what is
 //! owed, the day's paid games, the month's wins and the Lucky Tusk.
 
-use std::{
-    collections::BTreeMap,
-    fs::{self, File},
-    io::{self, Write},
-    path::{Path, PathBuf},
-};
+use std::{collections::BTreeMap, io, path::Path};
 
 use banada_core::holdem::{Due, GameEnd, Kind, Mark, Placed};
 use serde::{Deserialize, Serialize};
 
 use super::Pal;
+use crate::dues::{self, Dues};
 
-/// Dues are kept this long, and this many a friend.
-pub(super) const OWED_SECS: u64 = 60 * 86_400;
-pub(super) const OWED_KEPT: usize = 200;
+/// A shell game's pot by place: the same rule as the friends' pot.
+pub(super) use banada_core::pot::shares as shell_pays;
+#[cfg(test)]
+pub(super) use crate::dues::OWED_KEPT;
+pub(super) use crate::dues::OWED_SECS;
+
+const FILE: &str = "holdem.json";
 /// Chips games a friend is paid for in a day.
 const PAID_A_DAY: u32 = 2;
 /// For knocking a friend out, in a paid game.
@@ -34,7 +34,7 @@ pub(super) struct Paid {
 #[serde(default)]
 pub(super) struct Ledger {
     /// By the friend's key on this site, like all of these.
-    pub dues: BTreeMap<String, Vec<Due>>,
+    pub dues: Dues<Due>,
     pub paid: Paid,
     /// The month `wins` are of: year * 100 + month.
     pub month: u64,
@@ -88,22 +88,6 @@ pub(super) fn month(local: u64) -> u64 {
     y * 100 + m
 }
 
-/// A shell game's pot (`stake` from each of `n`) by place. Two or three: the
-/// winner takes it. More: 35 % to the second, rounded down.
-pub(super) fn shell_pays(stake: u32, n: usize) -> Vec<u32> {
-    let pot = stake * n as u32;
-    let second = if n >= 4 { pot * 35 / 100 } else { 0 };
-    let mut pays = vec![0; n];
-    if let Some(first) = pays.first_mut() {
-        *first = pot - second;
-    }
-    if let Some(next) = pays.get_mut(1) {
-        *next = second;
-    }
-    debug_assert_eq!(pays.iter().sum::<u32>(), pot);
-    pays
-}
-
 /// The Walrus's prize for place `place` (from 0) with `real` friends playing.
 pub(super) fn prize(real: usize, place: usize) -> u32 {
     let table: &[u32] = match real {
@@ -148,8 +132,7 @@ impl Ledger {
                         if paid { prize(real, i) + KNOCKOUT * u32::from(entrant.knockouts) } else { 0 }
                     }
                 };
-                let list = self.dues.entry(site.clone()).or_default();
-                list.push(Due {
+                let due = Due {
                     ticket: entrant.ticket,
                     game: record.game,
                     kind: record.kind,
@@ -161,8 +144,8 @@ impl Ledger {
                     knockouts: entrant.knockouts,
                     marks: entrant.marks.clone(),
                     at: record.at,
-                });
-                list.drain(..list.len().saturating_sub(OWED_KEPT));
+                };
+                dues::push(&mut self.dues, site, due);
                 if i == 0 && real >= 2 {
                     let wins = self.wins.entry(site.clone()).or_default();
                     *wins = wins.saturating_add(1);
@@ -173,35 +156,18 @@ impl Ledger {
             }
             places.push(Placed { key: entrant.key.clone(), place, real: entrant.site.is_some(), pay });
         }
-        self.dues.retain(|_, list| {
-            list.retain(|d| record.at.saturating_sub(d.at) < OWED_SECS);
-            !list.is_empty()
-        });
+        dues::forget_old(&mut self.dues, record.at);
         GameEnd { game: record.game, kind: Some(record.kind), places }
     }
 
     /// That due is in the friend's igloo. False if there was none.
     pub fn got(&mut self, key: &str, ticket: u64) -> bool {
-        let Some(list) = self.dues.get_mut(key) else { return false };
-        let had = list.len();
-        list.retain(|d| d.ticket != ticket);
-        let gone = list.len() != had;
-        if list.is_empty() {
-            self.dues.remove(key);
-        }
-        gone
+        dues::got(&mut self.dues, key, ticket)
     }
 
     /// What `from` (a PC) had is `to`'s (its account). True if it had anything.
     pub fn rename(&mut self, from: &str, to: &str) -> bool {
-        let mut had = false;
-        if let Some(mut list) = self.dues.remove(from) {
-            let all = self.dues.entry(to.to_owned()).or_default();
-            all.append(&mut list);
-            all.sort_by_key(|d| d.at);
-            all.drain(..all.len().saturating_sub(OWED_KEPT));
-            had = true;
-        }
+        let mut had = dues::rename(&mut self.dues, from, to);
         for counts in [&mut self.paid.counts, &mut self.wins] {
             if let Some(n) = counts.remove(from) {
                 let all = counts.entry(to.to_owned()).or_default();
@@ -220,37 +186,10 @@ impl Ledger {
     /// unknown, so the buy-ins come back. One that can't be read (locked by a
     /// backup, say) is an error and stays where it is.
     pub fn open(dir: &Path) -> io::Result<Ledger> {
-        let bytes = match fs::read(file(dir)) {
-            Ok(bytes) => bytes,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Ledger::default()),
-            Err(e) => return Err(e),
-        };
-        if let Ok(ledger) = serde_json::from_slice(&bytes) {
-            return Ok(ledger);
-        }
-        set_aside(dir)?;
-        Ok(Ledger::default())
+        dues::open(dir, FILE)
     }
 
     pub fn save(&self, dir: &Path) -> io::Result<()> {
-        fs::create_dir_all(dir)?;
-        let tmp = file(dir).with_extension("tmp");
-        let mut out = File::create(&tmp)?;
-        out.write_all(&serde_json::to_vec_pretty(self).map_err(io::Error::other)?)?;
-        out.sync_all()?;
-        drop(out);
-        fs::rename(&tmp, file(dir))
+        dues::save(dir, FILE, self)
     }
-}
-
-/// Keep a damaged file under a name of its own, by the time.
-fn set_aside(dir: &Path) -> io::Result<()> {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
-    let name = |n: u32| dir.join(format!("holdem.damaged-{now}-{n}.json"));
-    let free = (0..1000).map(name).find(|p| !p.exists()).ok_or_else(|| io::Error::other("no name left"))?;
-    fs::rename(file(dir), free)
-}
-
-fn file(dir: &Path) -> PathBuf {
-    dir.join("holdem.json")
 }

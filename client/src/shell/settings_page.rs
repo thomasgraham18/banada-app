@@ -204,8 +204,8 @@ fn habits_card(ui: &mut egui::Ui, cx: &mut Cx) {
         if sign_in::offered(cx.settings.get()) && super::buddy::has_buddy(cx.settings.get()) {
             let mut table = !cx.settings.get().skip_table_news;
             let news = ui
-                .checkbox(&mut table, "Tell me when a friend sits down at a card table")
-                .on_hover_text("A Windows pop-up, at most every half hour for each friend. Do Not Disturb stops it too.");
+                .checkbox(&mut table, "Tell me when a friend opens a table")
+                .on_hover_text("Any game. A Windows pop-up, at most every half hour for each friend. Do Not Disturb stops it too.");
             if news.changed() {
                 cx.settings.update(|s| s.skip_table_news = !table);
             }
@@ -493,7 +493,13 @@ fn sharing_card(ui: &mut egui::Ui, cx: &mut Cx) {
         for o in optins::ALL.iter().filter(|o| o.seen == Seen::InBanada) {
             optin_switch(ui, cx, o);
         }
-
+        let mut heard = !cx.settings.get().skip_games_talk;
+        let games = ui.checkbox(&mut heard, "Friends hear about my games").on_hover_text(
+            "Thaw & Order: rulings about wins and losses against friends, for everyone in the lineup. Off, none are about you.",
+        );
+        if games.changed() {
+            cx.settings.update(|s| s.skip_games_talk = !heard);
+        }
     });
 }
 
