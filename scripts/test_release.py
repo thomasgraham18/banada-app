@@ -52,6 +52,7 @@ STUB_RELEASE = r'''param($Site, $Notes, $Events, $ServerUrl, [switch] $NoInstall
 $script:EventsFile = $Events
 . (Join-Path $PSScriptRoot "release-steps.ps1")
 if ($env:STUB_RELEASE -eq "fail") { exit 1 }
+Write-Host "lto=$env:CARGO_PROFILE_RELEASE_LTO jobs=$env:BANADA_BUILD_JOBS"
 $version = [regex]::Match([System.IO.File]::ReadAllText((Join-Path (Get-Location) "Cargo.toml")), '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
 Write-Step "build_app"
 Write-Step "publish"
@@ -92,6 +93,9 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 
 
 class Release(unittest.TestCase):
+    # Most tests are about the full release; development releases have their own.
+    full = True
+
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="banada-release-test-"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
@@ -173,7 +177,7 @@ class Release(unittest.TestCase):
 
     def command(self, *args):
         return [PWSH, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
-                str(self.work / "scripts" / "release-now.ps1"), *map(str, args)]
+                str(self.work / "scripts" / "release-now.ps1"), *(["-Full"] if self.full else []), *map(str, args)]
 
     def script(self, *args, **env):
         command = self.command("-Site", self.site, "-Live", self.live, "-Scratch", *args)
@@ -245,6 +249,14 @@ class Release(unittest.TestCase):
             warnings = json.loads((run / "plan.json").read_text(encoding="utf-8"))["warnings"]
             self.assertEqual(any("gh auth login" in w for w in warnings), warned, warnings)
 
+    def test_a_development_release_leaves_the_tests_out(self):
+        self.full = False
+        # "cargo test" would fail here, so finishing shows it never ran.
+        end, events, done = self.admin("run", self.confirm(self.plan()), STUB_CARGO="test")
+        self.assertEqual(end["result"], "done", done.stdout + done.stderr)
+        self.assertNotIn("tests", [e["id"] for e in events if e["event"] == "step"])
+        self.assertIn("lto=off jobs=", done.stdout)
+
     def test_release_as_confirmed(self):
         notes = "- Café notes with \"quotes\" and $5 and $(x)."
         end, events, done = self.admin("run", self.confirm(self.plan(), notes=notes))
@@ -253,6 +265,7 @@ class Release(unittest.TestCase):
                          ["check", "version", "tests", "clippy", "push", "build_app", "publish", "live", "github", "discord"])
         self.assertIn("v0.31.0", self.git("ls-remote", "--tags", "origin"))
         self.assertIn("Café notes", self.git("log", "-1", "--format=%B"))
+        self.assertIn("lto= jobs=", done.stdout)
         self.assertNotIn("SECRET-TOKEN", done.stdout + done.stderr + json.dumps(events))
 
     def test_nothing_without_a_confirmation(self):

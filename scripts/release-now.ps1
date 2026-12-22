@@ -43,8 +43,16 @@ param(
     [string] $RunDir = "",
     # For trying a whole release in a scratch clone: a test key, no GitHub, bot or Discord,
     # nothing installed. Needs a scratch -Site and a -Live on this PC.
-    [switch] $Scratch
+    [switch] $Scratch,
+    # A full release this once: tests, clippy and the fully optimised build.
+    [switch] $Full
 )
+
+# THE ONE SWITCH. $false (the owner, 2026-12-22, while Banada is in development): releases
+# leave out the tests and clippy and build without link-time optimisation, which is much
+# faster and a somewhat bigger download. $true brings the full release back. Signing, the
+# checks of the live download and the Discord post are the same either way.
+$FullReleases = $false
 
 # Not "Stop": git, cargo and docker write progress to stderr. $LASTEXITCODE is checked instead.
 $ErrorActionPreference = "Continue"
@@ -56,6 +64,11 @@ if ($Admin -and ($Unattended -or $Preview -or $MakeShortcut)) { Write-Host "-Adm
 if ($Admin -and -not (Test-Path $RunDir -PathType Container)) { Write-Host "-Admin needs the folder of its run (-RunDir)."; exit 1 }
 # release.ps1 looks for what it built in the repository's own target folder.
 Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue
+$fast = -not ($Full -or $FullReleases)
+# How release.ps1 builds. Unset, Cargo.toml's own release profile and two jobs apply.
+foreach ($name in "CARGO_PROFILE_RELEASE_LTO", "CARGO_PROFILE_RELEASE_CODEGEN_UNITS", "CARGO_PROFILE_RELEASE_INCREMENTAL", "BANADA_BUILD_JOBS") {
+    Remove-Item "Env:$name" -ErrorAction SilentlyContinue
+}
 . (Join-Path $PSScriptRoot "release-steps.ps1")
 if ($Admin) {
     $RunDir = (Resolve-Path $RunDir).Path
@@ -463,6 +476,7 @@ $what = @("New since $liveVersion, which is live now ($($commits.Count) commits)
     @($commits | ForEach-Object { "  - $_" }) +
     @("", "Also updated: the site server, Banada Admin (if it is open: its 'Restart to update')", $botPlan)
 if ($resume) { $what = @("$cargoVersion is tagged on GitHub but not live. This publishes it.", "Cancel if Claude is releasing it right now.", "") + $what }
+if ($fast) { $what = @("Development release: no tests or clippy.", "") + $what }
 if ($ghWarning) {
     Write-Host "WARNING: $ghWarning" -ForegroundColor Yellow
     $what = @("WARNING: $ghWarning", "") + $what
@@ -668,7 +682,10 @@ if (-not $resume) {
     Mark-Files
     $script:setting = $false
 
-    if (Tested-On-GitHub $head) {
+    if ($fast) {
+        Write-Host ""
+        Write-Host "Development release: tests and clippy are left out."
+    } elseif (Tested-On-GitHub $head) {
         Step "Tests already passed on GitHub for this commit, so they aren't run again" "tests"
         Step "Clippy passed there too" "clippy"
     } else {
@@ -710,7 +727,7 @@ if (-not $resume) {
 
 # --- 5. Build and publish ----------------------------------------------------------------
 
-Step "Building and publishing $version (about 6 minutes)"
+Step "Building and publishing $version"
 Check-Clean
 # release.ps1 reports its steps and problems into an events file, Admin's or one of our own.
 $events = $script:EventsFile
@@ -718,6 +735,18 @@ if (-not $events) { $events = Join-Path $temp "events.jsonl"; Remove-Item $event
 $release = @("-Site", $Site, "-Notes", $notesFile, "-Events", $events)
 if ($Scratch) {
     $release += @("-ServerUrl", $Live, "-NoInstall", "-ServerTask", "BanadaServerTest")
+}
+if ($fast) {
+    $env:CARGO_PROFILE_RELEASE_LTO = "off"
+    $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = "16"
+    $env:CARGO_PROFILE_RELEASE_INCREMENTAL = "true"
+    # One job for each thread, but no more than one for every 2 GB of memory.
+    $jobs = [Environment]::ProcessorCount
+    if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) {
+        $memory = (Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).TotalPhysicalMemory
+        if ($memory) { $jobs = [Math]::Min($jobs, [int][Math]::Floor($memory / 2GB)) }
+    }
+    $env:BANADA_BUILD_JOBS = [Math]::Max(2, $jobs)
 }
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "release.ps1") @release
 if ($LASTEXITCODE -ne 0) {
