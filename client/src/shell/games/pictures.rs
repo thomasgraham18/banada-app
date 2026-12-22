@@ -37,12 +37,22 @@ pub fn walrus(painter: &Painter, rect: Rect, alpha: f32) {
 }
 
 /// A beat over the ice.
-pub fn polar_pulse(painter: &Painter, rect: Rect, color: Color32) {
+pub fn polar_pulse(painter: &Painter, rect: Rect, _: Color32) {
+    kit::sticker::paint(painter, rect, kit::sticker::Sticker::PolarPulse, 0.5);
+}
+
+#[allow(dead_code)]
+fn polar_pulse_lines(painter: &Painter, rect: Rect, color: Color32) {
     lines(painter, rect, (64.0, 48.0), color, &[&[(2.0, 30.0), (20.0, 30.0), (28.0, 4.0), (36.0, 44.0), (43.0, 22.0), (62.0, 22.0)]]);
 }
 
 /// A slope with a spike of ice on it.
-pub fn snow_run(painter: &Painter, rect: Rect, color: Color32) {
+pub fn snow_run(painter: &Painter, rect: Rect, _: Color32) {
+    kit::sticker::paint(painter, rect, kit::sticker::Sticker::SnowRun, 0.5);
+}
+
+#[allow(dead_code)]
+fn snow_run_lines(painter: &Painter, rect: Rect, color: Color32) {
     lines(painter, rect, (64.0, 48.0), color, &[&[(2.0, 6.0), (62.0, 42.0)], &[(34.0, 25.0), (42.0, 4.0), (47.0, 33.0)]]);
 }
 
@@ -108,7 +118,12 @@ fn card(x: f32, y: f32, turn: f32) -> [(f32, f32); 5] {
 }
 
 /// Two cards, a diamond on the front one.
-pub fn igloo21(painter: &Painter, rect: Rect, color: Color32) {
+pub fn igloo21(painter: &Painter, rect: Rect, _: Color32) {
+    kit::sticker::paint(painter, rect, kit::sticker::Sticker::Igloo21, 0.5);
+}
+
+#[allow(dead_code)]
+fn igloo21_lines(painter: &Painter, rect: Rect, color: Color32) {
     lines(painter, rect, (64.0, 48.0), color, &[&card(23.0, 25.0, -0.22), &card(41.0, 24.0, 0.18), &[(40.0, 17.0), (45.0, 24.0), (40.0, 31.0), (35.0, 24.0), (40.0, 17.0)]]);
 }
 
@@ -125,7 +140,12 @@ pub fn igloo21_pot(painter: &Painter, rect: Rect, color: Color32) {
 }
 
 /// A stack of chips beside one standing.
-pub fn holdem(painter: &Painter, rect: Rect, color: Color32) {
+pub fn holdem(painter: &Painter, rect: Rect, _: Color32) {
+    kit::sticker::paint(painter, rect, kit::sticker::Sticker::Holdem, 0.5);
+}
+
+#[allow(dead_code)]
+fn holdem_lines(painter: &Painter, rect: Rect, color: Color32) {
     let chip = |y: f32| [(6.0, y), (10.0, y + 4.0), (18.0, y + 6.0), (26.0, y + 4.0), (30.0, y)];
     lines(
         painter,
@@ -213,7 +233,12 @@ pub fn doodle(painter: &Painter, rect: Rect, color: Color32) {
 }
 
 /// A king and a pawn beside it.
-pub fn chess(painter: &Painter, rect: Rect, color: Color32) {
+pub fn chess(painter: &Painter, rect: Rect, _: Color32) {
+    kit::sticker::paint(painter, rect, kit::sticker::Sticker::Kings, 0.5);
+}
+
+#[allow(dead_code)]
+fn chess_lines(painter: &Painter, rect: Rect, color: Color32) {
     lines(painter, rect, (56.0, 40.0), color, &[
         // The king: cross, crown, body and foot.
         &[(20.0, 1.0), (20.0, 9.0)],
