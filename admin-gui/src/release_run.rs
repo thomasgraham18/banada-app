@@ -74,6 +74,35 @@ pub struct Plan {
     pub bot_plan: String,
     #[serde(default)]
     pub warnings: Vec<String>,
+    /// What everyone has, and what only the owner's PCs have on top of it
+    /// ("" when nothing). From a script before private releases: both "".
+    #[serde(default)]
+    pub public_version: String,
+    #[serde(default)]
+    pub private_version: String,
+    #[serde(default)]
+    pub private_notes: String,
+    #[serde(default)]
+    pub new_commits: u32,
+}
+
+impl Plan {
+    /// Is there anything to build? (Else only the private release is left to give out.)
+    pub fn can_build(&self) -> bool {
+        self.resume || self.new_commits > 0 || self.private_version.is_empty()
+    }
+}
+
+/// Who a release is for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Audience {
+    /// Only the owner's PCs.
+    #[default]
+    Me,
+    Everyone,
+    /// Give everyone the private release.
+    Promote,
 }
 
 /// `request.json`: what the owner confirmed. The script releases exactly this
@@ -86,6 +115,7 @@ struct Request<'a> {
     resume: bool,
     version: &'a str,
     notes: &'a str,
+    audience: Audience,
     confirmed_at: u64,
 }
 
@@ -126,6 +156,7 @@ pub enum Left {
 
 /// What the card shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(clippy::large_enum_variant)] // One of them, held by one card.
 pub enum State {
     Idle,
     Checking,
@@ -408,7 +439,7 @@ pub fn new_run(runs_dir: &Path) -> io::Result<PathBuf> {
 }
 
 /// The owner pressed Release: write what he confirmed, in a new run folder.
-pub fn confirm(runs_dir: &Path, plan: &Plan, version: &str, notes: &str) -> io::Result<PathBuf> {
+pub fn confirm(runs_dir: &Path, plan: &Plan, version: &str, notes: &str, audience: Audience) -> io::Result<PathBuf> {
     let dir = new_run(runs_dir)?;
     let request = Request {
         protocol: 1,
@@ -417,6 +448,7 @@ pub fn confirm(runs_dir: &Path, plan: &Plan, version: &str, notes: &str) -> io::
         resume: plan.resume,
         version,
         notes,
+        audience,
         confirmed_at: now(),
     };
     std::fs::write(dir.join("request.json"), serde_json::to_vec_pretty(&request)?)?;
@@ -658,7 +690,7 @@ mod tests {
                 "versions":[{"version":"0.31.0","label":"x"}]}"#,
         )
         .unwrap();
-        let run = confirm(&runs_dir, &plan, "0.31.0", "- \"Café\"").unwrap();
+        let run = confirm(&runs_dir, &plan, "0.31.0", "- \"Café\"", Audience::Everyone).unwrap();
         let request: serde_json::Value = serde_json::from_slice(&std::fs::read(run.join("request.json")).unwrap()).unwrap();
         assert_eq!(request["head"], "abc");
         assert_eq!(request["notes"], "- \"Café\"");
@@ -728,7 +760,7 @@ mod tests {
         let (state, _) = wait(&|s| !matches!(s, State::Checking));
         let State::Ready(plan) = state else { panic!("no plan: {state:?} {}", tail(&dir)) };
 
-        let dir = confirm(&runs_dir, &plan, &plan.versions[plan.picked].version, &plan.notes).unwrap();
+        let dir = confirm(&runs_dir, &plan, &plan.versions[plan.picked].version, &plan.notes, Audience::Everyone).unwrap();
         start(&target, Mode::Run, &dir).unwrap();
         let (state, steps) = wait(&|s| !matches!(s, State::Running { .. }));
         assert!(matches!(state, State::Done(_)), "{state:?} {}", tail(&dir));

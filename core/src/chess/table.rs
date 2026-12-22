@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicBool;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{takes_draw, think, Draw, End, Game, How, Move, Side, Style, WALRUS_LEVEL};
+use super::{takes_draw, think, Draw, End, Game, How, Move, Side, Square, Style, WALRUS_LEVEL};
 use crate::{
     gamenight_result::NightGame,
     pot::Pot,
@@ -24,6 +24,12 @@ const QUICK_MATE: usize = 10;
 const WALRUS_NODES: u64 = 220_000;
 /// A debug build's engine is some ten times slower: keep the window awake.
 const DEBUG_NODES: u64 = 15_000;
+/// Against a buddy on this PC: how often the player may take a move back,
+pub const TAKE_BACKS: u8 = 3;
+/// and ask what the buddy would do.
+pub const HINTS: u8 = 3;
+/// The hint's node cap: it is thought on the UI thread.
+const HINT_NODES: u64 = 30_000;
 
 /// How hard the buddies at the table try. The host picks it:
 /// `{"strength": "hard"}`. It never touches a friend's own moves.
@@ -90,7 +96,8 @@ impl Pace {
 }
 
 /// What a seat sends. On the wire: `{"move":"e2e4"}`, `"resign"`,
-/// `"offer_draw"`, `"accept_draw"`, `"decline_draw"`.
+/// `"offer_draw"`, `"accept_draw"`, `"decline_draw"`, `"offer_later"`,
+/// `"accept_later"`, `"decline_later"`, `"take_back"`, `"hint"`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Play {
@@ -99,6 +106,13 @@ pub enum Play {
     OfferDraw,
     AcceptDraw,
     DeclineDraw,
+    /// Carry on later: offer to turn a live game into one by post.
+    OfferLater,
+    AcceptLater,
+    DeclineLater,
+    /// Against a buddy on this PC only, and never against Mr. Walrus.
+    TakeBack,
+    Hint,
 }
 
 /// The same for both seats and for someone looking on: chess hides nothing.
@@ -121,6 +135,19 @@ pub struct View {
     /// A game against a buddy on this PC: there is no clock.
     #[serde(default)]
     pub untimed: bool,
+    /// The seat whose offer to carry on later stands.
+    #[serde(default)]
+    pub later: Option<usize>,
+    /// Played for shells: it cannot become a game by post.
+    #[serde(default)]
+    pub pot: bool,
+    #[serde(default)]
+    pub backs_left: u8,
+    #[serde(default)]
+    pub hints_left: u8,
+    /// The piece the buddy points at, until the next move.
+    #[serde(default)]
+    pub hint: Option<Square>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -138,6 +165,19 @@ struct Saved {
     strength: Strength,
     #[serde(default)]
     untimed: bool,
+    #[serde(default)]
+    later: Option<usize>,
+    /// As `offered`, for carrying on later.
+    #[serde(default)]
+    offered_later: [Option<usize>; 2],
+    #[serde(default)]
+    pot: bool,
+    #[serde(default)]
+    backs: u8,
+    #[serde(default)]
+    hints: u8,
+    #[serde(default)]
+    hint: Option<Square>,
 }
 
 /// The table's state.
@@ -153,19 +193,26 @@ pub struct Table {
     since: u64,
     strength: Strength,
     untimed: bool,
+    later: Option<usize>,
+    offered_later: [Option<usize>; 2],
+    pot: bool,
+    /// Take-backs and hints used.
+    backs: u8,
+    hints: u8,
+    hint: Option<Square>,
 }
 
 impl TryFrom<Saved> for Table {
     type Error = &'static str;
     fn try_from(s: Saved) -> Result<Table, &'static str> {
         let mut game = Game::from_moves(&s.moves).ok_or("moves that are not a game")?;
-        if s.white > 1 || s.offer.is_some_and(|o| o > 1) {
+        if s.white > 1 || s.offer.is_some_and(|o| o > 1) || s.later.is_some_and(|o| o > 1) {
             return Err("no such seat");
         }
         if let Some(end) = s.end {
             game.set_end(end);
         }
-        Ok(Table { game, pace: s.pace, white: s.white, offer: s.offer, offered: s.offered, left: s.left, since: s.since, strength: s.strength, untimed: s.untimed })
+        Ok(Table { game, pace: s.pace, white: s.white, offer: s.offer, offered: s.offered, left: s.left, since: s.since, strength: s.strength, untimed: s.untimed, later: s.later, offered_later: s.offered_later, pot: s.pot, backs: s.backs, hints: s.hints, hint: s.hint })
     }
 }
 
@@ -182,6 +229,12 @@ impl From<Table> for Saved {
             since: t.since,
             strength: t.strength,
             untimed: t.untimed,
+            later: t.later,
+            offered_later: t.offered_later,
+            pot: t.pot,
+            backs: t.backs,
+            hints: t.hints,
+            hint: t.hint,
         }
     }
 }
@@ -250,7 +303,10 @@ impl Rules for Table {
         };
         let strength = options.get("strength").and_then(|v| Strength::deserialize(v).ok()).unwrap_or_default();
         let untimed = options.get("solo").and_then(Value::as_bool).unwrap_or(false);
-        Table { game: Game::new(), pace, white, offer: None, offered: [None; 2], left: [pace.clock().0; 2], since: now, strength, untimed }
+        // The room says so itself for a table with a stake.
+        let pot = options.get("pot").and_then(Value::as_bool).unwrap_or(false);
+        let (offer, later) = (None, None);
+        Table { game: Game::new(), pace, white, offer, offered: [None; 2], left: [pace.clock().0; 2], since: now, strength, untimed, later, offered_later: [None; 2], pot, backs: 0, hints: 0, hint: None }
     }
 
     fn slow(&self) -> bool {
@@ -278,6 +334,7 @@ impl Rules for Table {
         if now >= self.deadline() {
             return false;
         }
+        let helped = self.untimed && self.strength != Strength::Walrus;
         match m {
             Play::Move(m) => {
                 let to_move = self.to_move();
@@ -288,6 +345,10 @@ impl Rules for Table {
                 if self.offer == Some(1 - seat) {
                     self.offer = None;
                 }
+                if self.later == Some(1 - seat) {
+                    self.later = None;
+                }
+                self.hint = None;
                 let (start, added) = self.pace.clock();
                 self.left[seat] = if self.pace.by_post() || self.untimed {
                     start
@@ -317,6 +378,50 @@ impl Rules for Table {
                 }
                 self.offer = None;
             }
+            Play::OfferLater => {
+                // A live game between friends, for fun; once for each move of one's own.
+                let made = self.made(seat);
+                if self.untimed || self.pot || self.pace.by_post() || self.later.is_some() || self.offered_later[seat] == Some(made) {
+                    return false;
+                }
+                (self.later, self.offered_later[seat]) = (Some(seat), Some(made));
+            }
+            Play::AcceptLater => {
+                if self.later != Some(1 - seat) {
+                    return false;
+                }
+                self.pace = Pace::Day3;
+                (self.left, self.since, self.later) = ([self.pace.clock().0; 2], now, None);
+            }
+            Play::DeclineLater => {
+                if self.later != Some(1 - seat) {
+                    return false;
+                }
+                self.later = None;
+            }
+            Play::TakeBack => {
+                // The player's own last move, and the answer to it if one came.
+                let back = if seat == self.to_move() { 2 } else { 1 };
+                if !helped || self.backs >= TAKE_BACKS || self.made(seat) == 0 {
+                    return false;
+                }
+                let moves = self.game.moves();
+                let Some(game) = Game::from_moves(&moves[..moves.len().saturating_sub(back)]) else { return false };
+                self.game = game;
+                self.backs += 1;
+                (self.offer, self.offered, self.hint) = (None, [None; 2], None);
+            }
+            Play::Hint => {
+                if !helped || self.hints >= HINTS || self.hint.is_some() || seat != self.to_move() {
+                    return false;
+                }
+                let nodes = if cfg!(debug_assertions) { DEBUG_NODES } else { HINT_NODES };
+                let style = Style { level: 3, temper: None, nodes: Some(nodes) };
+                let seed = self.game.moves().len() as u64;
+                let Some(thought) = think(&self.game, &style, seed, &AtomicBool::new(false)) else { return false };
+                self.hint = Some(thought.play.from);
+                self.hints += 1;
+            }
         }
         true
     }
@@ -333,6 +438,11 @@ impl Rules for Table {
             counts: Rules::counts(self),
             strength: self.strength,
             untimed: self.untimed,
+            later: self.later.filter(|_| self.game.end().is_none()),
+            pot: self.pot,
+            backs_left: TAKE_BACKS.saturating_sub(self.backs),
+            hints_left: HINTS.saturating_sub(self.hints),
+            hint: self.hint.filter(|_| self.game.end().is_none()),
         }
     }
 

@@ -18,6 +18,10 @@ pub const LENS: [u8; 4] = [5, 4, 3, 2];
 pub const NAMES: [&str; 4] = ["Kraken", "Megalodon", "Narwhal", "Seal"];
 /// A game given up counts once each side has drilled this often.
 const ENOUGH: usize = 10;
+const PLACE_MS: u64 = 60_000;
+const DRILL_MS: u64 = 20_000;
+/// Drills the clock makes in a row for one seat before it has left.
+const STRIKES: u8 = 3;
 
 /// One creature: its left or top end, how long it is, and which way it lies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,6 +121,27 @@ pub struct Fleet {
     won: Option<usize>,
     /// Won because the other left.
     quit: bool,
+    /// Against buddies: no clock, and their tells may be shown.
+    #[serde(default)]
+    solo: bool,
+    /// When the clock acts, and when it was last set or looked at.
+    #[serde(default)]
+    due: Option<u64>,
+    #[serde(default)]
+    at: u64,
+    #[serde(default)]
+    strikes: [u8; 2],
+}
+
+/// Solo only: what a buddy's face may give away about its own lake.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tell {
+    /// The last drill splashed right beside a creature.
+    pub near: bool,
+    /// The quarter the Kraken lies in: 0 and 1 the top, 2 and 3 the bottom.
+    pub kraken: u8,
+    /// A row that really holds a creature.
+    pub row: u8,
 }
 
 /// What one seat may know.
@@ -134,6 +159,10 @@ pub struct View {
     pub holes: [Vec<Hole>; 2],
     /// The lake drilled last.
     pub last: Option<usize>,
+    /// What is left on the clock; `None` with no limit.
+    pub left_ms: Option<u64>,
+    /// The other lake's secrets, for a solo buddy's face. Never sent online.
+    pub tell: Option<Tell>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -155,6 +184,44 @@ impl Fleet {
 
     fn surfaced(&self, seat: usize) -> Vec<Ship> {
         self.ships[seat].iter().copied().filter(|s| s.cells().all(|c| drilled(&self.holes[seat], c))).collect()
+    }
+
+    /// Set the clock going again, `ms` from `now`.
+    fn wind(&mut self, now: u64, ms: u64) {
+        self.at = now;
+        self.due = (!self.solo && self.won.is_none()).then_some(now + ms);
+    }
+
+    fn drill(&mut self, seat: usize, cell: u8, now: u64) -> bool {
+        let lake = 1 - seat;
+        if self.placing() || seat != self.turn || usize::from(cell) >= CELLS || drilled(&self.holes[lake], cell) {
+            return false;
+        }
+        let bite = self.ships[lake].iter().any(|s| s.covers(cell));
+        self.holes[lake].push(Hole { cell, bite });
+        self.last = Some(lake);
+        if !bite {
+            self.turn = lake;
+        } else if self.surfaced(lake).len() == LENS.len() {
+            self.won = Some(seat);
+        }
+        self.wind(now, DRILL_MS);
+        true
+    }
+
+    fn tell(&self, lake: usize) -> Option<Tell> {
+        let ships = self.ships.get(lake).filter(|s| self.solo && !s.is_empty())?;
+        let kraken = ships.first()?;
+        let mid = kraken.cells().nth(usize::from(kraken.len) / 2)?;
+        let quarter = (usize::from(mid) / SIDE / (SIDE / 2) * 2 + usize::from(mid) % SIDE / (SIDE / 2)) as u8;
+        let still = ships.iter().rev().find(|s| !s.cells().all(|c| drilled(&self.holes[lake], c)));
+        let row = still.map_or(0, |s| s.cell / SIDE as u8);
+        let beside = |a: u8, b: u8| {
+            let (a, b) = (usize::from(a), usize::from(b));
+            (a % SIDE).abs_diff(b % SIDE) + (a / SIDE).abs_diff(b / SIDE) == 1
+        };
+        let near = self.last == Some(lake) && self.holes[lake].last().is_some_and(|h| !h.bite && ships.iter().any(|s| s.cells().any(|c| beside(c, h.cell))));
+        Some(Tell { near, kraken: quarter, row })
     }
 }
 
@@ -226,15 +293,19 @@ impl Rules for Fleet {
     const NAME: &'static str = "Under the Ice";
     const MIN_SEATS: usize = 2;
     const MAX_SEATS: usize = 2;
-    // Long enough to place the creatures; the room has one limit for both parts.
-    const TURN_SECS: Option<u32> = Some(60);
+    // It keeps its own clock: a minute to place, then less for each drill.
+    const TURN_SECS: Option<u32> = None;
     const WATCHABLE: bool = true;
 
     type Move = Move;
     type View = View;
 
-    fn new(_seats: usize, _options: &Value, _now: u64, dice: &mut Dice) -> Self {
-        Fleet { ships: Default::default(), holes: Default::default(), turn: dice(2) as usize % 2, last: None, won: None, quit: false }
+    fn new(_seats: usize, options: &Value, now: u64, dice: &mut Dice) -> Self {
+        let turn = dice(2) as usize % 2;
+        let solo = options["solo"] == true;
+        let mut game = Fleet { ships: Default::default(), holes: Default::default(), turn, last: None, won: None, quit: false, solo, due: None, at: now, strikes: [0; 2] };
+        game.wind(now, PLACE_MS);
+        game
     }
 
     fn gives_up(&self) -> bool {
@@ -251,7 +322,7 @@ impl Rules for Fleet {
         }
     }
 
-    fn play(&mut self, seat: usize, m: Move, _now: u64, _dice: &mut Dice) -> bool {
+    fn play(&mut self, seat: usize, m: Move, now: u64, _dice: &mut Dice) -> bool {
         if self.won.is_some() || seat > 1 {
             return false;
         }
@@ -261,23 +332,50 @@ impl Rules for Fleet {
                     return false;
                 }
                 self.ships[seat] = ships;
+                if self.placing() {
+                    // The other still has the rest of their minute.
+                    self.at = now;
+                } else {
+                    self.wind(now, DRILL_MS);
+                }
             }
             Move::Drill(cell) => {
-                let lake = 1 - seat;
-                if self.placing() || seat != self.turn || usize::from(cell) >= CELLS || drilled(&self.holes[lake], cell) {
+                if !self.drill(seat, cell, now) {
                     return false;
                 }
-                let bite = self.ships[lake].iter().any(|s| s.covers(cell));
-                self.holes[lake].push(Hole { cell, bite });
-                self.last = Some(lake);
-                if !bite {
-                    self.turn = lake;
-                } else if self.surfaced(lake).len() == LENS.len() {
-                    self.won = Some(seat);
-                }
+                self.strikes[seat] = 0;
             }
         }
         true
+    }
+
+    fn next_due(&self) -> Option<u64> {
+        self.due.filter(|_| self.won.is_none())
+    }
+
+    fn tick(&mut self, now: u64, dice: &mut Dice) {
+        if self.next_due().is_none_or(|t| now < t) {
+            return;
+        }
+        if self.placing() {
+            for seat in 0..2 {
+                if self.ships[seat].is_empty() {
+                    self.ships[seat] = shuffle(dice);
+                }
+            }
+            self.wind(now, DRILL_MS);
+            return;
+        }
+        let seat = self.turn;
+        self.strikes[seat] += 1;
+        if self.strikes[seat] >= STRIKES {
+            Rules::quit(self, seat);
+            return;
+        }
+        let free: Vec<u8> = (0..CELLS as u8).filter(|&c| !drilled(&self.holes[1 - seat], c)).collect();
+        if let Some(cell) = pick(&free, dice) {
+            self.drill(seat, cell, now);
+        }
     }
 
     fn view(&self, seat: Option<usize>) -> View {
@@ -288,6 +386,8 @@ impl Rules for Fleet {
             surfaced: [self.surfaced(0), self.surfaced(1)],
             holes: self.holes.clone(),
             last: self.last,
+            left_ms: self.due.filter(|_| self.won.is_none()).map(|d| d.saturating_sub(self.at)),
+            tell: seat.filter(|&s| s < 2).and_then(|s| self.tell(1 - s)),
         }
     }
 
@@ -429,6 +529,54 @@ mod tests {
         let before = (seen(&g, Some(0)), seen(&g, None));
         g.ships[1] = rows(3);
         assert_eq!((seen(&g, Some(0)), seen(&g, None)), before);
+    }
+
+    #[test]
+    fn the_clock_places_then_drills_and_three_in_a_row_forfeits() {
+        let mut g = Fleet::new(2, &Value::Null, 1000, &mut |_| 0);
+        assert_eq!(g.next_due(), Some(1000 + PLACE_MS));
+        assert!(g.play(0, Move::Place(rows(0)), 5000, &mut |_| 0));
+        assert_eq!(Rules::view(&g, None).left_ms, Some(PLACE_MS - 4000));
+        g.tick(1000 + PLACE_MS, &mut |_| 0);
+        assert!(!g.placing() && fleet_ok(&g.ships[1]));
+        assert_eq!(g.next_due(), Some(1000 + PLACE_MS + DRILL_MS));
+        // A bite winds it again.
+        let seat = g.turn;
+        let bite = g.ships[1 - seat][0].cell;
+        assert!(g.play(seat, Move::Drill(bite), 70_000, &mut |_| 0));
+        assert_eq!((g.turn, g.next_due()), (seat, Some(90_000)));
+        let mut dice = rolls(5);
+        while g.won.is_none() {
+            let now = g.next_due().unwrap();
+            g.tick(now, &mut dice);
+        }
+        assert!(g.quit && g.next_due().is_none() && g.strikes.contains(&STRIKES));
+    }
+
+    fn solo() -> Value {
+        serde_json::json!({ "solo": true })
+    }
+
+    #[test]
+    fn solo_has_no_clock_and_tells_are_only_solo() {
+        for (options, is_solo) in [(Value::Null, false), (serde_json::json!({ "solo": false }), false), (solo(), true)] {
+            let mut g = Fleet::new(2, &options, 0, &mut |_| 0);
+            assert!(g.play(0, Move::Place(rows(0)), 0, &mut |_| 0));
+            assert!(g.play(1, Move::Place(rows(4)), 0, &mut |_| 0));
+            assert_eq!(g.next_due().is_none(), is_solo);
+            // Just below the Seal, in the last row but one of creatures.
+            assert!(drill(&mut g, 0, 58));
+            for seat in [Some(0), Some(1), None] {
+                let v = Rules::view(&g, seat);
+                assert_eq!(v.left_ms.is_none(), is_solo);
+                assert_eq!(v.tell.is_some(), is_solo && seat.is_some(), "{seat:?}");
+            }
+            if is_solo {
+                let tell = Rules::view(&g, Some(0)).tell.unwrap();
+                assert!(tell.near);
+                assert_eq!((tell.kraken, tell.row), (2, 7));
+            }
+        }
     }
 
     #[test]
