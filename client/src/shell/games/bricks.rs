@@ -2,6 +2,7 @@
 //! the Thaw. The rules are in `crate::games::bricks`; here is what is on
 //! screen, and the crew's clock while Banada is open.
 
+use banada_core::shells::Shells;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use banada_core::buddy::Friend;
@@ -577,7 +578,7 @@ impl Bricks {
                 build |= price_button(ui, button, &count(price), save.bricks >= price, &format!("Build {} for {} bricks", landmark.label(), count(price)));
                 if landmark.shells() > 0 && !save.paid.contains(&landmark) && (landmark != Landmark::Guests || save.guests.len() as u32 >= save.guests_paid) {
                     let at = pos2(button.left() - 46.0, rect.center().y);
-                    amount(ui.painter(), at, 16.0, igloo_art::paint_shell, &format!("+{}", landmark.shells()), kit::pal::amber());
+                    amount(ui.painter(), at, 16.0, igloo_art::paint_shell, &format!("+{}", Shells::from(landmark.shells()).short()), kit::pal::amber());
                 }
             } else if built {
                 small(painter, pos2(rect.right(), rect.center().y), Align2::RIGHT_CENTER, "Built", kit::pal::mint());
@@ -648,7 +649,7 @@ impl Bricks {
                 });
             };
             if away.gain.shells > 0 {
-                line(ui, &|p, r| igloo_art::paint_shell(p, r.shrink(2.0)), &format!("+{} shells", away.gain.shells), kit::pal::amber());
+                line(ui, &|p, r| igloo_art::paint_shell(p, r.shrink(2.0)), &format!("+{} shells", Shells::from(away.gain.shells).words()), kit::pal::amber());
             }
             if sardine {
                 line(ui, &|p, r| igloo_art::paint_food(p, r, Food::Sardine, true), "1 sardine from the fishing hut", kit::pal::mint());
@@ -843,7 +844,7 @@ fn footer(ui: &mut egui::Ui, desk: &Desk, friends: &[Friend]) {
     let (loads, part) = rules::order(save);
     let words = if save.today.brick_order { "Today's order · delivered".to_owned() } else { format!("Today's order · {loads} of {} loads", rules::LOADS) };
     small(painter, pos2(rect.left(), rect.top() + 6.0), Align2::LEFT_CENTER, &words, kit::accent());
-    let shells = format!("+{}", economy::BRICKS_ORDER);
+    let shells = format!("+{}", Shells::from(economy::BRICKS_ORDER).short());
     amount(painter, pos2(rect.left() + order - 40.0, rect.top() + 6.0), 14.0, igloo_art::paint_shell, &shells, kit::pal::amber());
     line(painter, pos2(rect.left(), rect.bottom() - 2.0), order, part, kit::accent());
     ui.interact(Rect::from_min_size(rect.min, vec2(order, 20.0)), ui.scope_id().with("order"), Sense::hover())

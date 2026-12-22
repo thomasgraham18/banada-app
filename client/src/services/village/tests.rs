@@ -53,7 +53,7 @@ impl Rig {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let mut igloo = Igloo::open(Some(dir.clone()), ID);
-        igloo.update(|s| s.shells = 100);
+        igloo.update(|s| s.shells = 100u32.into());
         let fake = Arc::<Fake>::default();
         let mut village = service(&fake);
         village.site = open();
@@ -113,7 +113,7 @@ impl Rig {
     }
 
     fn holds(&self) -> Option<u32> {
-        self.save().village.pending.map(|p| p.held)
+        self.save().village.pending.map(|p| p.held.up_to_u32())
     }
 }
 
@@ -122,14 +122,14 @@ fn a_yes_spends_the_hold_and_counts_the_use() {
     let mut rig = Rig::new("yes");
     rig.answers([said(Word::Ok, 40)]);
     assert!(rig.click(Once::Firework));
-    assert_eq!((rig.save().shells, rig.save().total(), rig.holds()), (60, 100, Some(40)));
+    assert_eq!((rig.save().shells, rig.save().total(), rig.holds()), (60u32.into(), 100u32.into(), Some(40)));
     assert_eq!(rig.village.status(&rig.save(), false).unwrap(), "On the way…");
     rig.run();
-    assert_eq!((rig.save().shells, rig.save().total(), rig.holds()), (60, 60, None));
+    assert_eq!((rig.save().shells, rig.save().total(), rig.holds()), (60u32.into(), 60u32.into(), None));
     assert_eq!(rig.save().today.used["firework"], 1);
     assert_eq!(rig.village.status(&rig.save(), false).unwrap(), Note::Done.words());
     let asked = rig.asked();
-    assert_eq!((asked.len(), asked[0].void, asked[0].shells, asked[0].thing.as_str()), (1, false, 40, "firework"));
+    assert_eq!((asked.len(), asked[0].void, asked[0].shells, asked[0].thing.as_str()), (1, false, 40u32.into(), "firework"));
     assert!(banada_core::village::is_ask_id(&asked[0].id) && asked[0].ends_in >= 1);
 }
 
@@ -154,13 +154,13 @@ fn nothing_is_sent_before_the_hold_is_on_disk() {
 fn what_cant_be_saved_is_never_sent() {
     // No folder to keep it in.
     let mut igloo = Igloo::open(None, ID);
-    igloo.update(|s| s.shells = 100);
+    igloo.update(|s| s.shells = 100u32.into());
     let fake = Arc::<Fake>::default();
     let mut village = service(&fake);
     village.site = open();
     assert!(village.use_it(&mut igloo, Once::Cocoa, false));
     village.poll(&mut igloo, &open(), || {});
-    assert_eq!((igloo.get().shells, igloo.get().village.pending.as_ref()), (100, None));
+    assert_eq!((igloo.get().shells, igloo.get().village.pending.as_ref()), (100u32.into(), None));
     assert_eq!(village.status(igloo.get(), false).unwrap(), Note::CantSave.words());
     assert!(fake.asked.lock().unwrap().is_empty());
 }
@@ -172,7 +172,7 @@ fn a_second_click_does_nothing() {
     assert!(rig.click(Once::Sparkler));
     assert!(!rig.click(Once::Sparkler) && !rig.click(Once::Firework));
     rig.run();
-    assert_eq!((rig.asked().len(), rig.save().shells), (1, 80));
+    assert_eq!((rig.asked().len(), rig.save().shells), (1, 80u32.into()));
 }
 
 #[test]
@@ -186,7 +186,7 @@ fn a_crash_before_sending_is_voided_at_the_next_start() {
     assert_eq!(rig.village.status(&rig.save(), false).unwrap(), "No answer yet. Your 40 shells are set aside until the site says whether they arrived.");
     rig.pass(5);
     assert!(rig.asked()[0].void);
-    assert_eq!((rig.save().shells, rig.holds()), (100, None));
+    assert_eq!((rig.save().shells, rig.holds()), (100u32.into(), None));
     assert!(rig.save().today.used.is_empty());
     assert_eq!(rig.village.status(&rig.save(), false).unwrap(), Note::Back.words());
 }
@@ -202,7 +202,7 @@ fn a_crash_after_a_yes_still_pays_once() {
     rig.pass(5);
     let asked = rig.asked();
     assert!(asked.len() == 1 && asked[0].void);
-    assert_eq!((rig.save().shells, rig.save().total(), rig.save().today.used["firework"]), (60, 60, 1));
+    assert_eq!((rig.save().shells, rig.save().total(), rig.save().today.used["firework"]), (60u32.into(), 60u32.into(), 1));
 }
 
 #[test]
@@ -224,7 +224,7 @@ fn an_unclear_answer_is_asked_about_and_never_bought_again() {
     assert!(!asked[0].void && asked[1..].iter().all(|a| a.void && a.id == asked[0].id));
     rig.answers([said(Word::Ok, 40)]);
     rig.pass(300);
-    assert_eq!((rig.save().shells, rig.holds()), (60, None));
+    assert_eq!((rig.save().shells, rig.holds()), (60u32.into(), None));
 }
 
 #[test]
@@ -234,7 +234,7 @@ fn what_the_site_cant_have_seen_comes_back_at_once() {
         rig.answers([posted.clone()]);
         assert!(rig.click(Once::Cocoa));
         rig.run();
-        assert_eq!((rig.save().shells, rig.holds()), (100, None), "{posted:?}");
+        assert_eq!((rig.save().shells, rig.holds()), (100u32.into(), None), "{posted:?}");
         assert_eq!(rig.village.status(&rig.save(), false).unwrap(), SITE_OFF);
     }
 }
@@ -246,7 +246,7 @@ fn a_refusal_in_words_returns_the_shells() {
         rig.answers([said(word, 0)]);
         assert!(rig.click(Once::Cocoa));
         rig.run();
-        assert_eq!((rig.save().shells, rig.village.status(&rig.save(), false).unwrap()), (100, note.words().to_owned()));
+        assert_eq!((rig.save().shells, rig.village.status(&rig.save(), false).unwrap()), (100u32.into(), note.words().to_owned()));
     }
 }
 
@@ -281,7 +281,7 @@ fn a_wipe_of_everything_drops_the_hold_and_the_late_answer() {
         rig.poll();
         assert!(start.elapsed().as_secs() < 5);
     }
-    assert_eq!((rig.save().shells, rig.holds(), rig.save().today.used.len()), (0, None, 0));
+    assert_eq!((rig.save().shells, rig.holds(), rig.save().today.used.len()), (0u32.into(), None, 0));
 }
 
 #[test]
@@ -289,12 +289,12 @@ fn the_owners_exact_purse_leaves_nothing_to_come_back() {
     let mut rig = Rig::new("edit");
     rig.answers([said(Word::Void, 0)]);
     assert!(rig.click(Once::Firework));
-    let exact = banada_core::buddy::Purse { shells: 7, ..Default::default() };
+    let exact = banada_core::buddy::Purse { shells: 7u32.into(), ..Default::default() };
     let edit = banada_core::buddy::Edit { purse: Some(exact), ..Default::default() };
     let gift = banada_core::buddy::Gift { id: "g1".into(), edit: Some(edit), ..Default::default() };
     rig.igloo().update(|s| crate::games::gift::apply(s, &gift));
     rig.run();
-    assert_eq!((rig.save().shells, rig.save().total(), rig.holds()), (7, 7, None));
+    assert_eq!((rig.save().shells, rig.save().total(), rig.holds()), (7u32.into(), 7u32.into(), None));
 }
 
 #[test]
@@ -357,14 +357,14 @@ fn a_chip_is_held_sent_and_spent() {
     let mut rig = Rig::new("chip");
     rig.answers([said(Word::Ok, 50)]);
     assert!(rig.chip(Project::Bell, 50));
-    assert_eq!((rig.save().shells, rig.save().total(), rig.holds()), (50, 100, Some(50)));
+    assert_eq!((rig.save().shells, rig.save().total(), rig.holds()), (50u32.into(), 100u32.into(), Some(50)));
     assert_eq!(rig.says(Project::Bell).unwrap(), "On the way…");
     assert_eq!(rig.says(Project::Walrus).unwrap(), ONE_AT_A_TIME);
     assert!(!rig.chip(Project::Walrus, 10) && !rig.click(Once::Sparkler), "one at a time");
     rig.run();
     let asked = rig.asked();
-    assert_eq!((asked.len(), asked[0].act, asked[0].thing.as_str(), asked[0].shells, asked[0].void), (1, Act::Chip, "bell", 50, false));
-    assert_eq!((rig.save().shells, rig.save().total(), rig.holds()), (50, 50, None));
+    assert_eq!((asked.len(), asked[0].act, asked[0].thing.as_str(), asked[0].shells, asked[0].void), (1, Act::Chip, "bell", 50u32.into(), false));
+    assert_eq!((rig.save().shells, rig.save().total(), rig.holds()), (50u32.into(), 50u32.into(), None));
     assert!(rig.save().today.used.is_empty());
     assert_eq!(rig.says(Project::Bell).unwrap(), Note::Chipped.words());
     assert_eq!((rig.says(Project::Walrus), rig.village.status(&rig.save(), false)), (None, None), "it is said on its card only");
@@ -372,19 +372,19 @@ fn a_chip_is_held_sent_and_spent() {
 
 #[test]
 fn what_the_pot_had_no_room_for_comes_back() {
-    for (word, taken, shells, note) in [(Word::Ok, 30, 70, Note::Topped), (Word::Full, 0, 100, Note::Full), (Word::No, 0, 100, Note::No)] {
+    for (word, taken, shells, note) in [(Word::Ok, 30, 70u32, Note::Topped), (Word::Full, 0, 100, Note::Full), (Word::No, 0, 100, Note::No)] {
         let mut rig = Rig::new("chip-over");
         rig.answers([said(word, taken)]);
         assert!(rig.chip(Project::Bell, 100));
         rig.run();
-        assert_eq!((rig.save().shells, rig.save().total(), rig.holds()), (shells, shells, None));
+        assert_eq!((rig.save().shells, rig.save().total(), rig.holds()), (shells.into(), shells.into(), None));
         assert_eq!(rig.says(Project::Bell).unwrap(), note.words());
     }
 }
 
 #[test]
 fn an_unsure_chip_is_voided_and_returns_or_settles() {
-    for (answer, shells, note) in [(said(Word::Void, 0), 100, Note::Back), (said(Word::Ok, 50), 50, Note::Chipped), (said(Word::Ok, 20), 80, Note::Topped)] {
+    for (answer, shells, note) in [(said(Word::Void, 0), 100u32, Note::Back), (said(Word::Ok, 50), 50, Note::Chipped), (said(Word::Ok, 20), 80, Note::Topped)] {
         let mut rig = Rig::new("chip-unsure");
         rig.answers([Posted::Unsure, answer]);
         assert!(rig.chip(Project::Bell, 50));
@@ -393,7 +393,7 @@ fn an_unsure_chip_is_voided_and_returns_or_settles() {
         rig.pass(5);
         let asked = rig.asked();
         assert!(asked.len() == 2 && asked[1].void && asked[1].id == asked[0].id && asked[1].act == Act::Chip);
-        assert_eq!((rig.save().shells, rig.holds()), (shells, None));
+        assert_eq!((rig.save().shells, rig.holds()), (shells.into(), None));
         assert_eq!(rig.says(Project::Bell).unwrap(), note.words());
     }
 }
@@ -410,7 +410,7 @@ fn a_crash_after_a_yes_to_a_chip_still_pays_once() {
     rig.pass(5);
     let asked = rig.asked();
     assert!(asked.len() == 1 && asked[0].void && asked[0].act == Act::Chip);
-    assert_eq!((rig.save().shells, rig.save().total(), rig.holds()), (50, 50, None));
+    assert_eq!((rig.save().shells, rig.save().total(), rig.holds()), (50u32.into(), 50u32.into(), None));
 }
 
 #[test]
@@ -464,5 +464,5 @@ fn a_void_that_is_turned_away_says_to_sign_in_and_keeps_the_hold() {
         assert_eq!((says(&rig).as_str(), rig.holds()), (shut, Some(40)));
     }
     rig.pass(300);
-    assert_eq!((rig.holds(), rig.save().shells, says(&rig).as_str()), (None, 100, Note::Back.words()));
+    assert_eq!((rig.holds(), rig.save().shells, says(&rig).as_str()), (None, 100u32.into(), Note::Back.words()));
 }

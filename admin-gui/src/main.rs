@@ -19,6 +19,7 @@ mod help;
 mod files_card;
 mod logs_card;
 mod inbox_page;
+mod layout;
 mod log;
 mod mcserver_page;
 mod minecraft_page;
@@ -30,6 +31,8 @@ mod music_card;
 mod self_update;
 mod server_page;
 mod theme;
+mod today_page;
+mod setup_page;
 #[cfg(any(feature = "ui-testing", test))]
 #[cfg_attr(not(feature = "ui-testing"), allow(dead_code))] // only its tests run then
 mod ui_testing;

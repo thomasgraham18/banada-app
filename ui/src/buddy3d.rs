@@ -133,13 +133,19 @@ pub fn length(d: &Dressed, play: Play) -> f64 {
     figure(d).and_then(|f| f.moves.length(play.clip())).map_or(1.0, f64::from)
 }
 
-fn who(d: &Dressed) -> String {
+pub(crate) fn who(d: &Dressed) -> String {
     let b = &d.buddy;
     format!("3d/{}/{}/{}/{}/{:?}/{:?}/{}{}", b.species.word(), stage(d) as u8, b.glow.word(), b.accent.word(), d.hat, d.wear, d.crown, d.star)
 }
 
 /// It, looking to the left as its model does, `scale` pixels to a unit of a size 1 model, its feet at `foot`.
-fn draw(f: &Figure, d: &Dressed, (play, step): (Play, u32), px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
+fn draw(f: &Figure, d: &Dressed, at: (Play, u32), px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
+    // A little one has one colour only.
+    let accent = if stage(d) == Stage::Hatchling { d.buddy.glow } else { d.buddy.accent };
+    draw_in(f, d, &paint_of(d.buddy.glow, accent), at, px, scale, foot)
+}
+
+fn draw_in(f: &Figure, d: &Dressed, paint: &Paint, (play, step): (Play, u32), px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
     let w = worn(d, f);
     let things: Vec<_> = w.on.iter().filter_map(|(file, place, higher)| Some((model_files::thing(file)?, *place, *higher))).collect();
     let stance = Stance {
@@ -150,9 +156,7 @@ fn draw(f: &Figure, d: &Dressed, (play, step): (Play, u32), px: [usize; 2], scal
         scarf: w.scarf,
         ..Stance::default()
     };
-    // A little one has one colour only.
-    let accent = if stage(d) == Stage::Hatchling { d.buddy.glow } else { d.buddy.accent };
-    f.model.render(&paint_of(d.buddy.glow, accent), &stance, px, scale / f.model.size, foot)
+    f.model.render(paint, &stance, px, scale / f.model.size, foot)
 }
 
 /// Draw it in the square `rect`. False: it has no model.
@@ -187,6 +191,38 @@ pub(crate) fn paint_villager(painter: &Painter, who: Villager, clip: &str, t: f6
         let feet = [wide as f32 / 2.0, (ground.y - rect.top()) * point];
         Some(f.model.render(&paint_of(Glow::Violet, Glow::Amber), &stance, [wide as usize, high as usize], scale * point, feet))
     });
+}
+
+/// A buddy (or, with `None`, Mr. Walrus) standing on `foot` in a picture of
+/// `size` pixels, as large as `tall` and `wide` let it be, its edge in `rim`.
+pub(crate) fn fitted(d: Option<&Dressed>, size: [u32; 2], foot: [f32; 2], tall: f32, wide: f32, rim: Rgb) -> Option<Vec<u8>> {
+    let f = match d {
+        Some(d) => figure(d)?,
+        None => model_files::villager(Villager::Walrus)?,
+    };
+    let render = |px: [usize; 2], scale: f32, foot: [f32; 2]| match d {
+        Some(d) => {
+            let paint = Paint { border: rim, ..paint_of(d.buddy.glow, d.buddy.accent) };
+            draw_in(&f, d, &paint, (Play::Idle, 0), px, scale, foot)
+        }
+        None => {
+            let stance = Stance { clip: Some((&f.moves, "idle", 0.0)), ..Stance::default() };
+            f.model.render(&Paint { border: rim, ..paint_of(Glow::Violet, Glow::Amber) }, &stance, px, scale / f.model.size, foot)
+        }
+    };
+    // Once small, to see how far it reaches from its foot.
+    const SIDE: usize = 120;
+    const AT: [f32; 2] = [60.0, 105.0];
+    let small = render([SIDE; 2], 3.0, AT);
+    let (mut up, mut out) = (1.0f32, 1.0f32);
+    for (i, p) in small.as_chunks::<4>().0.iter().enumerate() {
+        if p[3] > 127 {
+            up = up.max(AT[1] - (i / SIDE) as f32);
+            out = out.max(((i % SIDE) as f32 + 0.5 - AT[0]).abs());
+        }
+    }
+    let scale = 3.0 * (tall / up).min(wide / 2.0 / out);
+    Some(render(size.map(|v| v as usize), scale, foot))
 }
 
 /// How wide a `picture` is whose square is `square` pixels.

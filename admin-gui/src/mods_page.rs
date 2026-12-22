@@ -13,6 +13,7 @@ use eframe::egui::{self, Align, Id, Key, Layout, Margin, RichText, Vec2};
 
 use crate::{
     app::{chrome, App, Screen},
+    layout,
     builder,
     theme::*,
 };
@@ -183,7 +184,12 @@ pub fn name_box(ui: &mut egui::Ui, id: &str, label: &str, hint: &str, text: &mut
 
 /// The message line: progress, the last result, or what is running.
 pub fn message_line(ui: &mut egui::Ui, app: &App) {
-    let message = match (&app.progress, &app.status, &app.busy) {
+    status_line(ui, &app.progress, &app.status, &app.busy);
+}
+
+/// `message_line` for a page that has parts of the app borrowed.
+pub fn status_line(ui: &mut egui::Ui, progress: &Option<String>, status: &Option<(String, bool)>, busy: &Option<String>) {
+    let message = match (progress, status, busy) {
         (Some(p), _, _) => Some((p.clone(), false)),
         (None, Some(s), _) => Some(s.clone()),
         (None, None, Some(b)) => Some((format!("{}…", capitalise(b)), false)),
@@ -191,7 +197,7 @@ pub fn message_line(ui: &mut egui::Ui, app: &App) {
     };
     if let Some((text, is_error)) = message {
         ui.horizontal(|ui| {
-            if app.busy.is_some() {
+            if busy.is_some() {
                 ui.spinner();
             }
             ui.add(egui::Label::new(RichText::new(text).color(if is_error { kit::pal::error() } else { kit::pal::text_body() })).wrap());
@@ -243,12 +249,56 @@ pub fn confirm_box(ui: &mut egui::Ui, app: &App, target: &DeleteTarget) -> Optio
     act
 }
 
+/// The list at the left of Mods & files: each game, then the downloads.
+/// Returns what was pressed and whether Downloads was.
+pub fn rail(app: &App, ui: &mut egui::Ui) -> (Option<Act>, bool) {
+    let mut act = None;
+    let mut downloads = false;
+    let busy = app.busy.is_some();
+    let on_downloads = app.screen == Screen::Downloads;
+    ui.spacing_mut().item_spacing.y = 2.0;
+    for g in app.mod_games() {
+        let chosen = !on_downloads && g.slug == app.selected_game;
+        let line = plural(g.packs.len(), "pack");
+        if layout::rail_row(ui, ACCENT, &g.config.name, &line, None, chosen).clicked() && !chosen {
+            act = Some(Act::SelectGame(g.slug.clone()));
+        }
+    }
+    ui.add_space(6.0);
+    if app.new_game.is_none() && link(ui, "+ New game", ACCENT, !busy) {
+        act = Some(Act::StartNewGame);
+    }
+    ui.add_space(6.0);
+    kit::divider(ui);
+    ui.add_space(6.0);
+    let line = plural(app.download_packs().len(), "pack");
+    if layout::rail_row(ui, kit::pal::mint(), "Downloads", &line, None, on_downloads).clicked() && !on_downloads {
+        downloads = true;
+    }
+    (act, downloads)
+}
+
+/// The rail beside `body`.
+pub fn with_rail(app: &mut App, ui: &mut egui::Ui, body: impl FnOnce(&mut App, &mut egui::Ui)) -> (Option<Act>, bool) {
+    let width = if ui.available_width() >= kit::BOARD_TWO { 240.0 } else { 180.0 };
+    ui.horizontal_top(|ui| {
+        let pressed = ui
+            .allocate_ui_with_layout(egui::vec2(width, 0.0), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(width);
+                rail(app, ui)
+            })
+            .inner;
+        ui.add_space(8.0);
+        ui.vertical(|ui| body(app, ui));
+        pressed
+    })
+    .inner
+}
+
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     chrome(ui, app, Screen::Mods);
     let mut act: Option<Act> = None;
     let busy = app.busy.is_some();
-    let games: Vec<(String, String, usize)> =
-        app.mod_games().iter().map(|g| (g.slug.clone(), g.config.name.clone(), g.packs.len())).collect();
     // Download packs are listed on Downloads, even in an old game folder.
     let rows: Vec<PackRow> = app
         .games
@@ -264,115 +314,81 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         .unwrap_or_default();
     // The downloads folder holds every download pack: it is never deleted as a game.
     let deletable = !app.selected_game.eq_ignore_ascii_case(DOWNLOADS_FOLDER);
+    let mut pressed = (None, false);
 
-    egui::CentralPanel::default()
-        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 32, right: 32, top: 28, bottom: 16 }))
-        .show(ui, |ui| {
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.set_max_width(ui.available_width() - 18.0);
-                kit::heading(ui, "Mods");
-                ui.label(RichText::new("Mod packs install into a game's folder on your friends' PCs.").color(kit::pal::text_body()));
-                ui.add_space(20.0);
-                message_line(ui, app);
-                if let Some(target) = app.confirm_delete.clone() {
-                    if let Some(a) = confirm_box(ui, app, &target) {
-                        act = Some(a);
-                    }
+    layout::page(ui, "mods", |ui| {
+        layout::header(ui, "Mods & files", "Mod packs install into a game's folder on your friends' PCs.", |_| ());
+        message_line(ui, app);
+        if let Some(target) = app.confirm_delete.clone() {
+            if let Some(a) = confirm_box(ui, app, &target) {
+                act = Some(a);
+            }
+        }
+        pressed = with_rail(app, ui, |app, ui| {
+            if let Some(text) = &mut app.new_game {
+                if let Some(ok) = name_box(ui, "new-game", "Game name", "e.g. Skyrim", text) {
+                    act = Some(if ok { Act::CreateGame(text.trim().to_owned()) } else { Act::CancelNew });
                 }
-
-                ui.horizontal_top(|ui| {
-                    // ---- games
-                    ui.vertical(|ui| {
-                        ui.set_width(220.0);
-                        kit::section_label(ui, "Games");
-                        ui.add_space(8.0);
-                        ui.spacing_mut().item_spacing.y = 4.0;
-                        for (slug, name, count) in &games {
-                            let label = format!("{name}  ({count})");
-                            if kit::nav_item(ui, &label, *slug == app.selected_game, false).clicked() {
-                                act = Some(Act::SelectGame(slug.clone()));
-                            }
-                        }
-                        ui.add_space(10.0);
-                        if app.new_game.is_none() && link(ui, "+ New game", ACCENT, !busy) {
-                            act = Some(Act::StartNewGame);
-                        }
-                    });
-                    ui.add_space(24.0);
-
-                    // ---- the chosen game
-                    ui.vertical(|ui| {
-                        if let Some(text) = &mut app.new_game {
-                            if let Some(ok) = name_box(ui, "new-game", "Game name", "e.g. Skyrim", text) {
-                                act = Some(if ok { Act::CreateGame(text.trim().to_owned()) } else { Act::CancelNew });
-                            }
-                            ui.add_space(16.0);
-                        }
-                        if app.selected_game.is_empty() {
-                            ui.label(RichText::new("Add a game to start making mod packs for it.").color(kit::pal::muted()));
-                            return;
-                        }
-                        kit::card(ui, |ui| {
-                            field_label(ui, "Game name");
-                            // Too narrow for one row: the buttons go under
-                            // the name box.
-                            let wide = ui.available_width() >= 560.0;
-                            let dirty = app.form != app.saved_form;
-                            let name_field = |ui: &mut egui::Ui, name: &mut String, width: f32| {
-                                ui.add(egui::TextEdit::singleline(name).desired_width(width).margin(Margin::symmetric(14, 11)));
-                            };
-                            let selected = &app.selected_game;
-                            let mut buttons = |ui: &mut egui::Ui| {
-                                if primary_button(ui, "Save", dirty && !busy) {
-                                    act = Some(Act::SaveName);
-                                }
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if deletable && link(ui, "Delete game", kit::pal::muted(), !busy) {
-                                        act = Some(Act::AskDelete(DeleteTarget::Game(selected.clone())));
-                                    }
-                                });
-                            };
-                            if wide {
-                                ui.horizontal(|ui| {
-                                    name_field(ui, &mut app.form.name, 320.0);
-                                    buttons(ui);
-                                });
-                            } else {
-                                name_field(ui, &mut app.form.name, f32::INFINITY);
-                                ui.horizontal(|ui| buttons(ui));
-                            }
-                        });
-                        ui.add_space(20.0);
+                ui.add_space(12.0);
+            }
+            if app.selected_game.is_empty() {
+                ui.label(RichText::new("Add a game to start making mod packs for it.").color(kit::pal::muted()));
+                return;
+            }
+            let title = app.form.slug.clone();
+            let dirty = app.form != app.saved_form;
+            let selected = app.selected_game.clone();
+            let (delete, ()) = layout::card(
+                ui,
+                "Game name",
+                |ui| deletable && link(ui, "Delete game", kit::pal::muted(), !busy),
+                |ui| {
+                    ui.push_id(title, |ui| {
                         ui.horizontal(|ui| {
-                            kit::section_label(ui, "Packs");
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if app.new_pack.is_none() && link(ui, "+ New pack", ACCENT, !busy) {
-                                    act = Some(Act::StartNewPack);
-                                }
-                            });
-                        });
-                        ui.add_space(8.0);
-                        if let Some(text) = &mut app.new_pack {
-                            if let Some(ok) = name_box(ui, "new-pack", "Pack name", "e.g. Survival playthrough", text) {
-                                act = Some(if ok {
-                                    Act::CreatePack(Kind::Mods, app.selected_game.clone(), text.trim().to_owned())
-                                } else {
-                                    Act::CancelNew
-                                });
+                            let width = (ui.available_width() - 100.0).min(360.0);
+                            ui.add(egui::TextEdit::singleline(&mut app.form.name).desired_width(width).margin(Margin::symmetric(14, 9)));
+                            if primary_button(ui, "Save", dirty && !busy) {
+                                act = Some(Act::SaveName);
                             }
-                            ui.add_space(10.0);
-                        }
-                        if let Some(a) = pack_list(ui, &rows, "No packs yet. Use + New pack.", !busy) {
-                            act = Some(a);
-                        }
-                        ui.add_space(Vec2::splat(8.0).y);
+                        });
                     });
+                },
+            );
+            if delete {
+                act = Some(Act::AskDelete(DeleteTarget::Game(selected.clone())));
+            }
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                kit::section_label(ui, "Packs");
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if app.new_pack.is_none() && link(ui, "+ New pack", ACCENT, !busy) {
+                        act = Some(Act::StartNewPack);
+                    }
                 });
             });
+            ui.add_space(8.0);
+            if let Some(text) = &mut app.new_pack {
+                if let Some(ok) = name_box(ui, "new-pack", "Pack name", "e.g. Survival playthrough", text) {
+                    act = Some(if ok {
+                        Act::CreatePack(Kind::Mods, app.selected_game.clone(), text.trim().to_owned())
+                    } else {
+                        Act::CancelNew
+                    });
+                }
+                ui.add_space(10.0);
+            }
+            if let Some(a) = pack_list(ui, &rows, "No packs yet. Use + New pack.", !busy) {
+                act = Some(a);
+            }
         });
+    });
 
-    if let Some(act) = act {
+    let (rail_act, downloads) = pressed;
+    if let Some(act) = act.or(rail_act) {
         perform(app, act);
+    }
+    if downloads {
+        app.go(Screen::Downloads);
     }
 }
 

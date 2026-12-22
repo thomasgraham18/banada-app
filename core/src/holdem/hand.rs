@@ -133,6 +133,8 @@ pub struct Hand {
     street: Street,
     turn: Option<usize>,
     step: u32,
+    /// The board's size when betting stopped for good with two or more in.
+    closed: Option<usize>,
     outcome: Option<Outcome>,
 }
 
@@ -188,9 +190,11 @@ impl Hand {
             street: Street::Preflop,
             turn: None,
             step: 0,
+            closed: None,
             outcome: None,
         };
         hand.turn = hand.next_to_act(big);
+        hand.note_closed();
         Some(hand)
     }
 
@@ -355,6 +359,7 @@ impl Hand {
         self.seats[seat].last = Some(mv);
         self.step += 1;
         self.turn = self.next_to_act(seat);
+        self.note_closed();
         Ok(())
     }
 
@@ -381,6 +386,18 @@ impl Hand {
         }
         self.turn = self.next_to_act(self.button);
         true
+    }
+
+    fn note_closed(&mut self) {
+        if self.closed.is_none() && self.no_more_betting() {
+            self.closed = Some(self.board.len());
+        }
+    }
+
+    /// How many board cards were out when no more betting was possible and two
+    /// or more hands were in; `None` if that never happened.
+    pub fn closed_at(&self) -> Option<usize> {
+        self.closed
     }
 
     /// Give back the uncalled bet and share the pots. `None` while the hand

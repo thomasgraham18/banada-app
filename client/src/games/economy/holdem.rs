@@ -15,7 +15,7 @@ use banada_core::{
 };
 
 use super::{
-    earn,
+    earn_small,
     pot::{self, Owes, Whose},
 };
 pub use super::pot::{date_returned, undo};
@@ -40,7 +40,7 @@ pub fn solo_prize(save: &mut IglooSave, place: usize) -> Option<u32> {
         return None;
     }
     let shells = place.checked_sub(1).and_then(|i| SOLO_PRIZE.get(i)).copied().unwrap_or(0);
-    Some(earn(save, shells))
+    Some(earn_small(save, shells))
 }
 
 /// The shells a seat costs.
@@ -93,6 +93,7 @@ impl Owes for Due {
     }
     /// A game counted: the feats it earned.
     fn counted(&self, save: &mut IglooSave) {
+        crate::games::stats::holdem_result(save, false, self.place == 1);
         let p = &mut save.poker;
         p.finished = true;
         p.shark |= self.place == 1 && self.real >= 3;

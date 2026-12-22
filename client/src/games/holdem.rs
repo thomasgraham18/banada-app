@@ -15,6 +15,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use super::{
     economy::holdem::solo_prize,
     save::{known, IglooSave},
+    stats,
 };
 
 /// Up when a saved hand would no longer play out the same: it is then dealt
@@ -282,9 +283,10 @@ pub fn street(game: &mut Game) -> bool {
     dealt
 }
 
-/// What came of the hand and the game, into the save: the feats, the places
-/// and the prize. Safe to call after every change.
+/// What came of the hand and the game, into the save: the feats, the places,
+/// the prize and the counters. Safe to call after every change.
 pub fn record(save: &mut IglooSave, game: &Game) {
+    stats::holdem_solo(save, game);
     if let Some((hand, outcome)) = game.hand().and_then(|h| h.outcome().map(|o| (h, o))) {
         if !hand.seat(ME).is_some_and(|s| s.folded || !s.in_hand) {
             let cards = [mine(hand, ME).cards, hand.board().to_vec()].concat();
@@ -303,6 +305,7 @@ pub fn record(save: &mut IglooSave, game: &Game) {
     let places: Vec<usize> = result.iter().map(|f| f.seat).collect();
     let place = places.iter().position(|&s| s == ME).map_or(places.len(), |i| i + 1);
     let paid = solo_prize(save, place);
+    stats::holdem_result(save, true, place == 1);
     save.poker.finished = true;
     if let Some(solo) = &mut save.poker.solo {
         (solo.places, solo.paid) = (places, paid);
@@ -320,6 +323,7 @@ pub fn give_up(save: &mut IglooSave) {
     });
     places.push(ME);
     let paid = solo_prize(save, places.len());
+    stats::holdem_result(save, true, false);
     if let Some(solo) = &mut save.poker.solo {
         (solo.places, solo.paid) = (places, paid);
     }
@@ -423,7 +427,7 @@ mod tests {
             std::fs::write(dir.join("igloo.json"), format!("x\n{body}")).unwrap();
             let igloo = Igloo::open(Some(dir.clone()), "me");
             let save = igloo.get();
-            assert_eq!((save.shells, save.poker.hold.map(|h| h.shells), &save.poker.done, &save.poker.returned), (77, Some(50), &vec![1], &vec![Returned { ticket: 2, shells: 25, at: 0, room: false }]), "{solo}");
+            assert_eq!((save.shells, save.poker.hold.map(|h| h.shells), &save.poker.done, &save.poker.returned), (77u32.into(), Some(50), &vec![1], &vec![Returned { ticket: 2, shells: 25, at: 0, room: false }]), "{solo}");
             assert!(save.poker.solo.is_none() && save.poker.pals.is_empty() && save.poker.explained);
         }
         let _ = std::fs::remove_dir_all(&dir);
@@ -450,7 +454,7 @@ mod tests {
         save.poker.solo = Some(Solo::start(2, seats(4)));
         give_up(&mut save);
         let solo = save.poker.solo.as_ref().unwrap();
-        assert_eq!((solo.place(), solo.paid, save.today.poker_solo, save.shells), (Some(5), Some(0), true, 0));
+        assert_eq!((solo.place(), solo.paid, save.today.poker_solo, save.shells), (Some(5), Some(0), true, 0u32.into()));
         assert!(feats(&save).is_empty());
     }
 

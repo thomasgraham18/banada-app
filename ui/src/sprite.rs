@@ -222,16 +222,20 @@ fn texture(ctx: &Context, key: &str, size: [u32; 2], make: impl FnOnce() -> Opti
 /// `rect`. `pad` is the room around it for its glow, in points. `key` must
 /// name everything `body` depends on: `body` only runs the first time.
 pub fn paint(painter: &Painter, key: &str, view: [f32; 4], pad: f32, rect: Rect, pose: Pose, body: impl FnOnce(&Frame) -> String) {
-    // The theme's colours are part of the picture (see below), so its ground
-    // is part of the key: the theme can change while the app runs.
-    let ground = hex(crate::look().ground);
-    paint_pixels(painter, &format!("{key}{ground}"), pad, rect, pose, |size| {
+    // The theme's colours are part of the picture (see `themed`), so its
+    // ground is part of the key: the theme can change while the app runs.
+    let key = format!("{key}{}", hex(crate::look().ground));
+    paint_fixed(painter, &key, view, pad, rect, pose, |f| themed(&body(f)));
+}
+
+/// `paint` for a drawing whose colours are its own and stay as written in
+/// every theme (chess pieces: a side must not change with the look).
+pub fn paint_fixed(painter: &Painter, key: &str, view: [f32; 4], pad: f32, rect: Rect, pose: Pose, body: impl FnOnce(&Frame) -> String) {
+    paint_pixels(painter, key, pad, rect, pose, |size| {
         let unit = view[2] / rect.width();
         let p = pad * unit;
         let region = [view[0] - p, view[1] - p, view[2] + 2.0 * p, view[3] + 2.0 * p];
-        // Drawings are filled with the boards' ground, so what is behind them
-        // doesn't show through: the running app's ground, here.
-        let body = themed(&body(&Frame { unit, region }));
+        let body = body(&Frame { unit, region });
         render(region, &body, size)
     });
 }

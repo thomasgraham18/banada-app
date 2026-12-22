@@ -23,6 +23,11 @@ pub struct McServerUi {
 }
 
 impl McServerUi {
+    /// Did the server end without being asked to?
+    pub fn crashed(&self) -> bool {
+        matches!(self.panel.state(), Some(mccp_core::mcprocess::State::Stopped { crashed: true, .. }))
+    }
+
     /// Is the server process alive (starting, running or stopping)?
     pub fn alive(&self) -> bool {
         self.panel.alive()
@@ -81,7 +86,7 @@ pub fn draw(app: &mut App, ui: &mut eframe::egui::Ui) {
     chrome(ui, app, Screen::McServer);
     prepare_sync(app);
     let header = Header {
-        kicker: Some("Admin · Minecraft server"),
+        kicker: None,
         title: "Server",
         subtitle: Some("The Minecraft server your friends join: run it, watch it, and choose its mods."),
     };

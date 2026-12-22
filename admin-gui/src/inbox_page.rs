@@ -22,10 +22,11 @@ use banada_core::{
     remote_help::{clean_note, HelpSession, NOTE_CHARS},
 };
 use banada_ui as kit;
-use eframe::egui::{self, Margin, RichText};
+use eframe::egui::{self, RichText};
 
 use crate::{
     app::{chrome, App, Screen},
+    layout,
     files_card::{self, FilesUi},
     logs_card::{self, LogsUi},
     help,
@@ -61,8 +62,19 @@ fn past(dir: &std::path::Path) -> Vec<Past> {
 /// What one background read of the folder brings.
 type Read = (Vec<Item>, files_card::Found, Vec<Past>, logs_card::Found);
 
+/// The views of the Inbox.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Needs,
+    Files,
+    Finished,
+    Logs,
+}
+
 #[derive(Default)]
 pub struct InboxUi {
+    /// `None`: not picked since the page was opened.
+    tab: Option<Tab>,
     items: Vec<Item>,
     pub files: FilesUi,
     logs: LogsUi,
@@ -95,6 +107,9 @@ impl InboxUi {
 pub fn tick(app: &mut App) {
     files_card::tick(app);
     if app.screen != Screen::Inbox {
+        app.inbox.tab = None;
+    }
+    if app.inbox.tab != Some(Tab::Files) {
         app.inbox.files.left();
     }
     let inbox = &mut app.inbox;
@@ -140,8 +155,17 @@ enum Act {
 
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     chrome(ui, app, Screen::Inbox);
-    if let Some(ws) = &app.ws {
-        files_card::seen(&mut app.inbox.files, usage::dir_for_site(&ws.site()));
+    let needs = app.inbox.open_items() + app.help.len();
+    let new_files = app.inbox.files.unseen();
+    // Decided once the folder has been read.
+    let tab = app.inbox.tab.unwrap_or(if needs == 0 && new_files { Tab::Files } else { Tab::Needs });
+    if app.inbox.looked {
+        app.inbox.tab = Some(tab);
+    }
+    if tab == Tab::Files {
+        if let Some(ws) = &app.ws {
+            files_card::seen(&mut app.inbox.files, usage::dir_for_site(&ws.site()));
+        }
     }
     let mut act = None;
     let mut switch = None;
@@ -153,48 +177,54 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let mut logs = std::mem::take(&mut app.inbox.logs);
     let name = |pack: &str| app.plan_for(pack).map_or_else(|| pack.to_owned(), |p| p.manifest.name.clone());
     let (open, finished): (Vec<&Item>, Vec<&Item>) = app.inbox.items.iter().partition(|i| i.state == State::Open);
-    egui::CentralPanel::default()
-        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 32, right: 32, top: 28, bottom: 16 }))
-        .show(ui, |ui| {
-            egui::ScrollArea::vertical().id_salt("inbox").auto_shrink([false, false]).show(ui, |ui| {
-                ui.set_max_width(ui.available_width().min(900.0));
-                kit::heading(ui, "Inbox");
-                ui.label(
-                    RichText::new(
-                        "Friends who may need a hand: who asked for help, their reports and installs that failed. Files they send you are here too. \
-                         A failure leaves the list by itself once it works for them.",
-                    )
-                    .color(kit::pal::text_body()),
-                );
-                ui.add_space(20.0);
-                if !app.inbox.looked {
-                    ui.spinner();
-                } else if open.is_empty() && app.help.len() == 0 {
+    let status = (app.progress.clone(), app.status.clone(), app.busy.clone());
+    let mut picked = None;
+    layout::page(ui, "inbox", |ui| {
+        layout::header(ui, "Inbox", "Help requests, reports, failed installs and files from friends.", |_| ());
+        crate::mods_page::status_line(ui, &status.0, &status.1, &status.2);
+        let files: usize = app.inbox.files.count();
+        let labels = [
+            format!("Needs you ({needs})"),
+            format!("Files ({files})"),
+            format!("Finished ({})", finished.len()),
+            "Logs".to_owned(),
+        ];
+        let tabs = [Tab::Needs, Tab::Files, Tab::Finished, Tab::Logs];
+        let chosen = tabs.iter().position(|t| *t == tab).unwrap_or(0);
+        if let Some(i) = kit::tabs(ui, &labels.each_ref().map(String::as_str), chosen) {
+            picked = Some(tabs[i]);
+        }
+        ui.add_space(kit::BOARD_GAP);
+        if !app.inbox.looked {
+            ui.spinner();
+        }
+        match tab {
+            Tab::Needs => {
+                if app.inbox.looked && open.is_empty() && app.help.len() == 0 {
                     ui.label(RichText::new("Nobody needs help right now.").color(kit::pal::muted()));
                 }
                 helping = help::cards(&app.help, ui, |ui, request| draw_pc(ui, request.pc.as_ref(), request.t));
-                files_act = files_card::draw(&app.inbox.files, ui, now);
-                for item in &open {
-                    draw_item(ui, item, &name, now, &mut act);
-                    ui.add_space(12.0);
-                }
-                if !finished.is_empty() {
-                    ui.add_space(8.0);
-                    egui::CollapsingHeader::new(RichText::new(format!("Finished ({})", finished.len())).color(kit::pal::text_body()))
-                        .id_salt("inbox-finished")
-                        .show(ui, |ui| {
-                            for item in finished.iter().take(FINISHED_SHOWN) {
-                                draw_item(ui, item, &name, now, &mut act);
-                                ui.add_space(8.0);
-                            }
-                        });
-                }
+                kit::board(ui, 0.5, &kit::alternating(0..open.len()), |ui, i| draw_item(ui, open[i], &name, now, &mut act));
+            }
+            Tab::Files => files_act = files_card::draw(&app.inbox.files, ui, now),
+            Tab::Finished => {
+                let shown = finished.len().min(FINISHED_SHOWN);
+                kit::board(ui, 0.5, &kit::alternating(0..shown), |ui, i| draw_item(ui, finished[i], &name, now, &mut act));
                 draw_past(ui, &app.inbox.past, &mut drafts, &mut act);
+                if finished.is_empty() && app.inbox.past.is_empty() {
+                    ui.label(RichText::new("Nothing finished yet.").color(kit::pal::muted()));
+                }
+            }
+            Tab::Logs => {
                 if let Some(ws) = &app.ws {
                     switch = logs_card::draw(&mut logs, ui, &usage::dir_for_site(&ws.site()), now);
                 }
-            });
-        });
+            }
+        }
+    });
+    if picked.is_some() {
+        app.inbox.tab = picked;
+    }
 
     app.inbox.drafts = drafts;
     app.inbox.logs = logs;
@@ -262,9 +292,9 @@ fn draw_past(ui: &mut egui::Ui, past: &[Past], drafts: &mut BTreeMap<(String, St
         return;
     }
     ui.add_space(8.0);
-    egui::CollapsingHeader::new(RichText::new(format!("Past help ({})", past.len())).color(kit::pal::text_body()))
-        .id_salt("inbox-past-help")
-        .show(ui, |ui| {
+    kit::section_label(ui, &format!("Past help ({})", past.len()));
+    ui.add_space(8.0);
+    ui.scope(|ui| {
             for p in past.iter().take(PAST_SHOWN) {
                 let key = (p.id.clone(), p.session.id.clone());
                 let mut note = drafts.get(&key).unwrap_or(&p.session.note).clone();

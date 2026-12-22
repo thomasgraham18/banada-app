@@ -41,7 +41,7 @@ gradient), which is in git history, and before it the terminal style.
 **Five themes** (the approved media kit, 2026-12-21): Igloo (the default, the table above), Dark
 (black and violet), Hearth (warm dark brown, lamp-light lines), Aurora (spruce green, orchid lines)
 and Daylight (ink on snow, the light one, no glow). Banada picks in Settings, Banada Panel with its
-title-bar button. **Banada Admin is always Dark**, so its window can't be taken for Banada's. Each is
+title-bar button. **Banada Admin is always Igloo**, like the app; the violet ADMIN tag, its name in the taskbar and its icon tell them apart. Each is
 a `Look` in `tokens.rs` holding every colour: text at least 4.5:1 on all surfaces, lines and tracks 3:1.
 
 Screens never name a colour constant (a test in `tokens.rs` checks): they ask `accent()`, `look()`
@@ -115,8 +115,9 @@ names. Status colours only for status, never decoration.
 - **Home:** the neon igloo line drawing (cyan dome and bricks, violet ground, coral door) with the
   buddy on the ground line beside it, a script greeting and one line under it, then Play, the friends' lineup
   (buddies on a violet line, lit up while their owner is here, else at 45 %), the feature cards, Updates and Recent activity.
-- **Admin:** black and violet (see Colours), same sidebar ("Banada" + ADMIN tag, numbered entries). Publish shows the **ON AIR**
-  neon sign (`on_air_sign`) while the site is being served.
+- **Admin:** the app's look, with a numbered sidebar ("Banada" + ADMIN tag). Pages use the window's width: a compact
+  header row, tight cards (`admin-gui/src/layout.rs`), two columns where there is room (`board`), and filled-box
+  `tabs` to switch views. One coral button a page. Today leads with status tiles and what needs doing.
 
 ## 3. Components (`ui/src/widgets.rs`)
 

@@ -11,7 +11,10 @@ Semantic Versioning.
 ### Added
 - **Your buddy in 3D:** every buddy is a real character now, with its own shape at every age and moves of its own.
   It breathes, sleeps, waves, shivers and does the one thing only its kind does. Hats, scarves and crowns are 3D too,
-  and Mr. Walrus has a face for every hand. Your buddy looks the same on the desktop, in the tray and on your postcard.
+  and Mr. Walrus has a face for every hand. The chess pieces are the buddies as well. Your buddy looks the same on the desktop, in the tray and on your postcard.
+- **Kings of the Ice:** chess with your buddy as your king, on the Game Night page. Play a friend, or play against the
+  buddies any time (go easy, their own game, try hard, or take on Mr. Walrus). Click a piece or drag it, watch each
+  one make its own move when it captures, and switch to plain chess pieces if you like them better. A live game between friends can be played for shells.
 - **Three shapes in the ice:** a new buddy is picked by pressing and holding one until it thaws.
 - After a buddy reset, your old buddy lives on in your village.
 - **Trophies and Thaw & Order:** a trophy shelf for every buddy (the newest one carried on Home), boards for every
@@ -34,6 +37,7 @@ Semantic Versioning.
 ### Changed
 - Buddies grow up sooner: Fledgling in the first week, Grown in about a month (three weeks if you do a lot), Elder
   after half a year of days.
+- Banada can now count shells far past four billion.
 - **Mr. Walrus's help can't buy a seat** among friends, on any day, until those shells are spent.
 
 ### Fixed
@@ -57,6 +61,9 @@ Semantic Versioning.
 - Brick by Brick's "Early risers" memory now says five more snowmen each time it is picked, which is what it does.
 
 ### Behind the scenes
+- Banada counts how your games go (hands, rolls, wins), kept on this PC only and sent nowhere.
+- **Banada Admin redone:** it looks like Banada, opens on Today (status, what needs you, release, the message),
+  has a Setup page for set-once things, and Friends in tabs with filled boxes.
 - Banada Admin can choose the Discord role that hatches the Out of the Ice buddies, and the buddy reset is now a big
   red button.
 - A full release no longer runs the tests again when they have already passed on GitHub for the same commit.

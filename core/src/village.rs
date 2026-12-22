@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 
+use crate::shells::Shells;
+
 /// An enum whose variants each have a fixed word (also in files) and a name.
 macro_rules! things {
     ($(#[$doc:meta])* $name:ident: $($variant:ident = $word:literal, $label:literal;)+) => {
@@ -196,7 +198,7 @@ pub struct Ask {
     pub act: Act,
     /// The word of a `Once` or a `Project`.
     pub thing: String,
-    pub shells: u32,
+    pub shells: Shells,
     /// Seconds to the sender's midnight.
     #[serde(default)]
     pub ends_in: u32,
@@ -315,7 +317,7 @@ mod tests {
 
     #[test]
     fn the_wire_reads_what_it_knows() {
-        let ask = Ask { id: format!("p{}", "0a".repeat(16)), act: Act::Use, thing: "firework".into(), shells: 40, ends_in: 5, void: false };
+        let ask = Ask { id: format!("p{}", "0a".repeat(16)), act: Act::Use, thing: "firework".into(), shells: 40u32.into(), ends_in: 5, void: false };
         let text = serde_json::to_string(&ask).unwrap();
         assert!(is_ask_id(&ask.id) && !text.contains("void") && text.contains("\"act\":\"use\""), "{text}");
         assert_eq!(serde_json::from_str::<Ask>(&text).unwrap(), ask);

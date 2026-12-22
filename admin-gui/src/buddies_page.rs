@@ -27,9 +27,10 @@ use banada_ui::{
     sprite::Pose,
     Item,
 };
-use eframe::egui::{self, vec2, Align, Layout, Margin, RichText, Sense};
+use eframe::egui::{self, vec2, RichText, Sense};
 
 use crate::{
+    layout,
     app::{chrome, App, Screen},
     buddy_editor::{self, EditForm},
     theme::*,
@@ -89,7 +90,7 @@ impl GiftForm {
     fn gift(&self) -> Gift {
         let words = |want: Thing| self.things.iter().filter(|(_, t)| *t == want).filter_map(|(i, _)| word(*i)).collect();
         Gift {
-            shells: self.shells,
+            shells: self.shells.into(),
             sardines: self.sardines,
             salmon: self.salmon,
             jellies: self.jellies,
@@ -119,8 +120,10 @@ fn now() -> u64 {
 /// What a gift does, in a few words: "+50 shells, −1 sardine, gives Little sled".
 fn describe(g: &Gift) -> String {
     let mut parts = Vec::new();
+    if !g.shells.is_zero() {
+        parts.push(format!("{}{}", if g.shells.less { "\u{2212}" } else { "+" }, g.shells.by.count()));
+    }
     for (n, one, many) in [
-        (g.shells, "shell", "shells"),
         (g.sardines, "sardine", "sardines"),
         (g.salmon, "salmon", "salmon"),
         (g.jellies, "aurora jelly", "aurora jellies"),
@@ -145,7 +148,7 @@ fn describe(g: &Gift) -> String {
 fn purse_line(p: &Purse) -> String {
     format!(
         "{} · {} · {} · {} · treat jar {}",
-        kit::plural(p.shells as usize, "shell"),
+        p.shells.count(),
         kit::plural(p.sardines as usize, "sardine"),
         format_args!("{} salmon", p.salmon),
         if p.jellies == 1 { "1 aurora jelly".to_owned() } else { format!("{} aurora jellies", p.jellies) },
@@ -228,64 +231,64 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let pots = ui_state.pots.as_ref();
     let last = app.ws.as_ref().map(|ws| buddies::last_wipe(&usage::dir_for_site(&ws.site()))).unwrap_or_default();
 
-    egui::CentralPanel::default()
-        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 32, right: 32, top: 28, bottom: 16 }))
-        .show(ui, |ui| {
-            egui::ScrollArea::vertical().id_salt("buddies").auto_shrink([false, false]).show(ui, |ui| {
-                ui.set_max_width(ui.available_width().min(900.0));
-                ui.horizontal(|ui| {
-                    kit::heading(ui, "Buddies");
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        refresh = outline_button(ui, "Refresh", true);
-                    });
-                });
-                ui.label(
-                    RichText::new(
-                        "Everyone's buddy and what is in their igloo, as their Banada last told the site. Give or take \
-                         shells, treats and Snow Market things: it arrives the next time their Banada is open (within \
-                         a minute), and counts once. Taking never goes below nothing, and only gifts show them a note.",
-                    )
-                    .color(kit::pal::text_body()),
-                );
-                let (taken, all) = claimed;
-                if all > 0 {
-                    ui.add_space(6.0);
-                    let line = if taken >= all {
-                        format!("All {all} animals are taken: from now on new friends get a repeat. Add species, or hand-pick one.")
-                    } else {
-                        format!("{taken} of {all} animals are taken. Each new friend rolls among the rest.")
-                    };
-                    ui.label(RichText::new(line).color(kit::pal::text_body()));
-                }
-                if let Some((ok, text)) = said {
-                    ui.add_space(6.0);
-                    ui.label(RichText::new(text).color(if *ok { kit::pal::mint() } else { kit::pal::error() }));
-                }
-                ui.add_space(12.0);
-                if let Some(pots) = pots {
-                    village_card::draw(ui, pots);
-                    ui.add_space(10.0);
-                }
-                if rows.is_empty() {
-                    kit::card(ui, |ui| {
-                        ui.label(
-                            RichText::new("No buddies yet. A friend's buddy shows up here once their Banada has written to the site.")
-                                .color(kit::pal::muted()),
-                        );
-                    });
-                    ui.add_space(10.0);
-                }
-                for (row, name) in rows {
-                    if let Some(a) = buddy_card(ui, row, name, form, editing, now) {
-                        action = Some(a);
-                    }
-                    ui.add_space(10.0);
-                }
-                if let Some(a) = wipe_card(ui, wiping, last, now) {
+    let status = (app.progress.clone(), app.status.clone(), app.busy.clone());
+
+    layout::page(ui, "buddies", |ui| {
+        refresh = layout::header(ui, "Buddies", "Everyone's buddy and igloo, and what you give them.", |ui| {
+            outline_button(ui, "Refresh", true)
+        });
+        crate::mods_page::status_line(ui, &status.0, &status.1, &status.2);
+        let (taken, all) = claimed;
+        ui.horizontal_wrapped(|ui| {
+            if all > 0 {
+                let line = if taken >= all {
+                    format!("All {all} animals are taken: from now on new friends get a repeat. Add species, or hand-pick one.")
+                } else {
+                    format!("{taken} of {all} animals are taken. Each new friend rolls among the rest.")
+                };
+                ui.label(RichText::new(line).color(kit::pal::text_body()));
+            }
+            ui.label(RichText::new("How gifts work").color(ACCENT)).on_hover_text(
+                "What you see is what their Banada last told the site. A gift arrives the next time their Banada is \
+                 open (within a minute), and counts once. Taking never goes below nothing, and only gifts show them \
+                 a note.",
+            );
+        });
+        if let Some((ok, text)) = said {
+            ui.label(RichText::new(text).color(if *ok { kit::pal::mint() } else { kit::pal::error() }));
+        }
+        ui.add_space(8.0);
+        if rows.is_empty() {
+            ui.label(
+                RichText::new("No buddies yet. A friend's buddy shows up here once their Banada has written to the site.")
+                    .color(kit::pal::muted()),
+            );
+            ui.add_space(kit::BOARD_GAP);
+        }
+        // The one being given to or edited comes first, across the page.
+        let busy_key = form.as_ref().map(|f| f.0.clone()).or_else(|| editing.as_ref().map(|e| e.0.clone()));
+        let (first, rest): (Vec<usize>, Vec<usize>) = (0..rows.len()).partition(|&i| busy_key.as_ref() == Some(&rows[i].0.key));
+        let mut card = |ui: &mut egui::Ui, i: usize| {
+            let (row, name) = &rows[i];
+            ui.push_id(&row.key, |ui| {
+                if let Some(a) = buddy_card(ui, row, name, form, editing, now) {
                     action = Some(a);
                 }
             });
-        });
+        };
+        for i in first {
+            card(ui, i);
+            ui.add_space(kit::BOARD_GAP);
+        }
+        kit::board(ui, 0.5, &kit::alternating(rest), card);
+        if let Some(pots) = pots {
+            village_card::draw(ui, pots);
+            ui.add_space(kit::BOARD_GAP);
+        }
+        if let Some(a) = wipe_card(ui, wiping, last, now) {
+            action = Some(a);
+        }
+    });
 
     let Some(ws) = &app.ws else { return };
     let dir = usage::dir_for_site(&ws.site());
@@ -342,9 +345,12 @@ fn buddy_card(
     let mut action = None;
     let open = form.as_ref().is_some_and(|(k, _)| *k == row.key);
     let edits = editing.as_ref().is_some_and(|(k, _)| *k == row.key);
-    kit::card(ui, |ui| {
-        let ((), toggle) = kit::split_row(
+    kit::card_frame().inner_margin(16).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 6.0;
+        let ((), toggle) = kit::split_row_or_stack(
             ui,
+            "buddy",
             |ui| {
                 ui.horizontal(|ui| {
                     let (rect, _) = ui.allocate_exact_size(vec2(64.0, 64.0), Sense::hover());
@@ -463,8 +469,7 @@ fn red_button(ui: &mut egui::Ui, label: &str) -> bool {
 /// Start everyone over. It asks once more, since there is no undo.
 fn wipe_card(ui: &mut egui::Ui, wiping: &mut Option<bool>, last: Wipe, now: u64) -> Option<Action> {
     let mut action = None;
-    kit::card(ui, |ui| {
-        ui.label(RichText::new("Reset all buddies").font(bold(16.0)).color(kit::pal::text()));
+    layout::card(ui, "Reset all buddies", |_| (), |ui| {
         ui.label(RichText::new("Everyone's buddy goes and they hatch again: new animal, name, aura, age and hats.").color(kit::pal::text_body()));
         if last.number > 0 {
             ui.label(RichText::new(format!("Last reset {}", usage::format_ago(last.at, now))).color(kit::pal::muted()));
@@ -576,7 +581,7 @@ mod tests {
 
     #[test]
     fn a_gift_reads_like_a_sentence() {
-        let g = Gift { shells: 50, sardines: -1, jellies: 2, give: vec!["bow_tie".into()], take: vec!["sled".into()], ..Gift::default() };
+        let g = Gift { shells: 50.into(), sardines: -1, jellies: 2, give: vec!["bow_tie".into()], take: vec!["sled".into()], ..Gift::default() };
         assert_eq!(describe(&g), "+50 shells, \u{2212}1 sardine, +2 aurora jellies, gives Bow tie, takes Little sled");
         let mut f = GiftForm::new();
         assert!(f.gift().is_empty());

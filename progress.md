@@ -24,7 +24,7 @@ Last updated: 2026-12-21. Read `agent.md` first for conventions and rules.
   Market). Not built: a
   friends' board for Polar Pulse (a run is kept as its key presses, so a server could replay it).
 - Released in 0.19.0 but hidden: **Sign in with Discord** (accounts for what friends share). Banada shows nothing of it until the owner adds the redirect and saves the client secret (Admin,
-  Health page). To let a Discord role in by itself, Banada Bot needs its `member` (with `roles`) and `roles` routes live, and the role is picked on the Health page. The release
+  Health page). To let a Discord role in by itself, Banada Bot needs its `member` (with `roles`) and `roles` routes live, and the role is picked on Admin's Setup page. The release
   after sign-in is set up: turn the grace off (`TODO` in `admin/src/accounts.rs`). Invite codes: later.
   Signing in with the real Discord was never tried here (it needs the secret); all tests use a stand-in.
 - 0.18.0 (2026-12-21): the WinUtil page.
@@ -72,7 +72,7 @@ Last updated: 2026-12-21. Read `agent.md` first for conventions and rules.
   update through Prism end to end; the admin's Server page since it moved to the shared crates;
   the Banada Panel installer; a real server jar with real Modrinth downloads; "Close anyway"
   with a task running (every scratch pack installs into a real folder).
-- **Site access:** turn on "approved PCs only" on the admin's Usage page once every friend's PC
+- **Site access:** turn on "approved PCs only" on the admin's Friends page once every friend's PC
   is approved (0.8.3; friends on older apps must update first).
 - Not yet tried against a real install: a Steam Workshop location.
 
