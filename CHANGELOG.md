@@ -54,8 +54,6 @@ Semantic Versioning.
 
 ### Behind the scenes
 - The Download button on thomasg.ca works again: each release is now put on GitHub Releases, and the button gets the installer from there.
-
-### Behind the scenes
 - With the whitelist switch on in Banada Admin, the Minecraft server folder also gets a list of friends' buddies, ready
   for a mod to show them.
 
