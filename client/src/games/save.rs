@@ -88,6 +88,11 @@ pub struct Today {
     /// Shells won and lost at Igloo 21 today, once a hand has been played
     /// for shells.
     pub table_net: Option<i64>,
+    /// The same in shells, won and lost apart. `table_net` is no longer
+    /// written.
+    pub table_played: bool,
+    pub table_won: Shells,
+    pub table_lost: Shells,
 }
 
 /// The shells put down on one round of the friends' table, out of the purse
@@ -96,7 +101,10 @@ pub struct Today {
 #[serde(default)]
 pub struct Held {
     pub round: u64,
+    /// In chips, as the site counts them.
     pub shells: u32,
+    /// Shells a chip (`blackjack::in_shells`).
+    pub unit: Shells,
 }
 
 /// The checked proofs that are kept.
@@ -157,6 +165,8 @@ pub struct IglooSave {
     /// The newest day whose hands of the day paid their shells.
     pub hands_paid: u32,
     pub held: Option<Held>,
+    /// Shells a chip for the hand on the solo Igloo 21 table.
+    pub table_unit: Shells,
     /// The last round of the friends' table that was settled here.
     pub last_paid: u64,
     /// Game Night's and the game room's dues paid here, the newest last.
@@ -234,7 +244,7 @@ impl IglooSave {
     /// table (`held`), a seat at Hold'em's (`PokerSave::hold`) and what is set aside for the village while the site is
     /// asked (`VillageSave::pending`). Each hold is settled by its own answer.
     pub fn total(&self) -> Shells {
-        let held = self.held.map_or(0, |h| h.shells);
+        let held = self.held.map_or(Shells::ZERO, |h| banada_core::blackjack::in_shells(h.shells.into(), h.unit));
         let seat = self.poker.hold.map_or(0, |h| h.shells);
         self.shown() + held + seat
     }
@@ -472,6 +482,7 @@ impl Igloo {
                 nights: save.nights.clone(),
                 rides_of: save.rides_of.clone(),
                 table: save.table.clone(),
+                table_unit: save.table_unit,
                 held: save.held,
                 bricks: save.bricks.clone(),
                 rank: save.rank,
@@ -708,6 +719,14 @@ mod tests {
         assert_eq!((again.get().shells, again.get().nights.len(), again.get().night(2).pearls[1]), (40u32.into(), 3, true));
         assert!(!again.get().edited);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_buddy_wipe_keeps_what_the_hand_on_the_table_is_worth() {
+        let mut igloo = Igloo::open(None, ID);
+        igloo.update(|s| s.table_unit = 1_000u32.into());
+        igloo.wipe(false);
+        assert_eq!(igloo.get().table_unit, 1_000u32);
     }
 
     #[test]

@@ -12,9 +12,13 @@ Semantic Versioning.
 - **Friends' villages:** a friend's card says what their Brick by Brick village has.
 - **Collect from Home:** when your crew has been busy while you were out, Home says so.
 - **The last upgrade:** Mr. Walrus has something for whoever buys every one of his upgrades.
+- **Bigger bets at Igloo 21:** against Mr. Walrus the top bet now grows with your village, up to one hour of its
+  work, and the chips grow with it. With little or no village it stays 5 to 200 shells. Needs the new site server.
 - When a new game opens in the game room, Home tells you until you've been to look.
 
 ### Fixed
+
+- Banada no longer closes when you open your buddy's page at some display scales, such as 125%.
 - Raising a building together: a share is now described as 24 hours of your village's work, not a day.
 
 ## [0.51.0] - 2026-12-22
