@@ -17,7 +17,7 @@ mod snow_run;
 mod test_control;
 mod wrapped;
 
-use banada_core::{buddy::{CardPost, Doing, Wipe}, detect::running::Game, doorbell::Ring, pc_card::PackNews};
+use banada_core::{buddy::{CardPost, Doing, Wipe}, detect::running::Game, doorbell::Ring, pc_card::PackNews, visit::Treat};
 use banada_ui::{self as kit, space, NAV_FOLDED_WIDTH, NAV_WIDTH, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
 use std::sync::Arc;
@@ -102,8 +102,11 @@ pub enum Nav {
     Play(usize, String),
     /// "Yes, carry them inside": start the only update, or show them all.
     BringUpdates,
-    /// Send the player's buddy to the friend with this lineup key.
-    SendVisit(String),
+    /// Send the player's buddy to the friend with this lineup key, with a
+    /// treat if given.
+    SendVisit(String, Option<Treat>),
+    /// Wave back at the visitor of this visit.
+    Wave(String),
 }
 
 pub struct App {
@@ -646,15 +649,60 @@ impl App {
             }
             self.friends.got(came.into_iter().map(|v| v.id));
         }
-        for key in self.friends.reached() {
-            self.games.igloo.update(|i| visits::went(i, &key));
+        self.backs(ctx);
+        for (key, treat) in self.friends.reached() {
+            let now = now_secs();
+            self.games.igloo.update(|i| {
+                visits::went(i, &key);
+                if let Some(treat) = treat {
+                    visits::paid(i, treat, now);
+                }
+            });
             self.buddy.did(&Deed::Visit, &mut self.settings, &mut self.notes);
+        }
+        for visit in self.friends.waved() {
+            self.games.igloo.update(|i| visits::waved(i, &visit));
+        }
+        if self.buddy.take_told_home() {
+            self.games.igloo.update(|i| i.home_line = None);
         }
         self.buddy.visited(&visits::feats(self.games.igloo.get()), &mut self.settings, &mut self.notes);
         let open = !self.hidden && !self.settings.get().skip_visits && !ctx.input(|i| i.viewport().minimized.unwrap_or(false));
         if let Some(wait) = self.visitor_time.tick(std::time::Instant::now(), open, &mut self.games.igloo) {
             ctx.request_repaint_after(wait);
         }
+    }
+
+    /// News of the buddy's own outings: it is back from a friend's, or the
+    /// friend waved. Each is told once.
+    fn backs(&mut self, ctx: &egui::Context) {
+        let came = self.friends.backs();
+        if came.is_empty() || !buddy::has_buddy(self.settings.get()) {
+            return;
+        }
+        for back in &came {
+            let Some(host) = self.friends.others().iter().find(|f| f.key == back.host) else { continue };
+            let settings = self.settings.get();
+            let mine = settings.buddy.name.clone();
+            let pair = buddy::visit::Pair::of(buddy::of(settings).buddy.temper, host.card.buddy.temper);
+            let (who, pal) = (buddy::lineup::owner(host), host.card.name.as_str());
+            let (title, body, line) = if back.waved {
+                let title = format!("{who} waved back");
+                (title, format!("{pal} waved at {mine}."), format!("{who} waved at me!"))
+            } else {
+                let title = format!("{mine} is back from {who}'s");
+                (title, format!("{} with {pal}.", pair.after()), format!("Back from {who}'s. {}.", pair.after()))
+            };
+            if !self.games.igloo.update(|i| visits::heard(i, &back.id).then(|| i.home_line = Some(line)).is_some()) {
+                continue;
+            }
+            if self.hidden {
+                // Silent with Do Not Disturb (`pop_up` sees to that).
+                background::pop_up(self.settings.get(), &title, &body, &self.show, ctx);
+            }
+            self.notes.push(Level::Success, title, body);
+        }
+        self.friends.got(came.into_iter().map(|b| b.id));
     }
 
     /// Hand what happened to the year's count. Without a buddy to show
@@ -1283,7 +1331,7 @@ impl eframe::App for App {
             }
             Page::CheckPc => check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)),
             Page::Settings => settings_page::show(ui, &mut cx, updates, content, report, account),
-            Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others(), friends.taken_if_heard(), games.igloo.get(), shelf).or(nav),
+            Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others(), friends.taken_if_heard(), games.igloo.get(), shelf, &|visit| friends.waving(visit)).or(nav),
             Page::SnowRun => nav = snow_run.show(ui, cx.settings, server_asleep, friends.others(), games.igloo.get().uses(kit::Item::RunTrail)).or(nav),
             Page::PolarPulse | Page::Igloo21 | Page::Bricks | Page::Pantry | Page::SnowMarket => {
                 let moves = buddy.moves();
@@ -1378,9 +1426,13 @@ impl eframe::App for App {
                 let repaint = ctx.clone();
                 self.content.check_now(move || repaint.request_repaint());
             }
-            Some(Nav::SendVisit(key)) => {
+            Some(Nav::Wave(visit)) => {
+                let ctx = ui.ctx().clone();
+                self.friends.wave(&visit, move || ctx.request_repaint());
+            }
+            Some(Nav::SendVisit(key, treat)) => {
                 let ctx = ctx.clone();
-                self.friends.send_visit(&key, move || ctx.request_repaint());
+                self.friends.send_visit(&key, treat, move || ctx.request_repaint());
             }
             Some(Nav::BringUpdates) | None => {}
         }

@@ -10,6 +10,11 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- **Visits get an answer.** When your buddy has been to a friend's igloo, it comes home and tells you, and your friend
+  can wave back with one click. While a friend's buddy is over, yours stays up for it.
+- **Treats as gifts.** Send your buddy over with a sardine or a salmon for your friend, paid in shells, up to three a
+  week. Shells themselves never move between friends.
+- Both need the new site server and the new Banada on both ends.
 - **A new buddy's things open as it grows.** It starts with Snow Run, the Pantry and Igloo 21. Polar Pulse and Brick
   by Brick thaw after a few days together, and the Snow Market once it has grown up a stage. The buddy tells you when
   something opens. Buddies that are already here keep everything.

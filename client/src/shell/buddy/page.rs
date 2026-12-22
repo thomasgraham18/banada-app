@@ -4,7 +4,8 @@
 //! "One buddy, six moods" with the player's own buddy in them.
 
 use super::*;
-use crate::games::visits::FRIENDS_FOR_A_HAT;
+use crate::games::visits::{self, FRIENDS_FOR_A_HAT};
+use crate::services::friends::Sent;
 use crate::shell::wrapped::Shelf;
 use banada_core::{buddy::growth as all_points, visit::Left};
 use growth::{helps, progress, Help};
@@ -84,6 +85,8 @@ impl BuddyUi {
     }
 
     /// `taken`: the animals other friends hold, once the site has said.
+    /// `waving`: how a wave at a visit stands.
+    #[allow(clippy::too_many_arguments)]
     pub fn page(
         &mut self,
         ui: &mut egui::Ui,
@@ -92,6 +95,7 @@ impl BuddyUi {
         taken: Option<&[Species]>,
         igloo: &IglooSave,
         shelf: Shelf,
+        waving: &dyn Fn(&str) -> Option<Sent>,
     ) -> Option<Nav> {
         let mut nav = None;
         let dressed = of(settings.get());
@@ -122,7 +126,7 @@ impl BuddyUi {
                         ui.add_space(space::XL);
                         today(ui, &save);
                         ui.add_space(space::XXL);
-                        guestbook(ui, &save.name, igloo);
+                        nav = guestbook(ui, &save.name, igloo, settings.get().appear_offline, waving).or(nav.take());
                         if friends.is_empty() && settings.get().skip_usage_id {
                             ui.add_space(space::M);
                             ui.label(RichText::new("Friends don't see your buddy: usage is off in Settings.").color(kit::MUTED));
@@ -713,15 +717,16 @@ fn help_row(ui: &mut egui::Ui, help: &Help) {
 }
 
 /// Who came over, newest first.
-fn guestbook(ui: &mut egui::Ui, name: &str, igloo: &IglooSave) {
+fn guestbook(ui: &mut egui::Ui, name: &str, igloo: &IglooSave, hidden: bool, waving: &dyn Fn(&str) -> Option<Sent>) -> Option<Nav> {
     kit::section_label(ui, "Guestbook");
     ui.add_space(space::S);
     if igloo.guestbook.is_empty() {
         let words = format!("Nobody has been over yet. Click a friend's buddy on Home to send {name} to theirs.");
         ui.label(RichText::new(words).color(kit::MUTED));
-        return;
+        return None;
     }
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let mut nav = None;
+    let now = crate::shell::now_secs();
     kit::card(ui, |ui| {
         ui.set_width(ui.available_width());
         for entry in igloo.guestbook.iter().rev() {
@@ -732,11 +737,35 @@ fn guestbook(ui: &mut egui::Ui, name: &str, igloo: &IglooSave) {
             let width = when.size().x;
             painter.galley(pos2(row.right() - width, y - when.size().y / 2.0), when, kit::MUTED);
             let how = if entry.wander { "wandered over" } else { "came over" };
-            let words = format!("{}'s {} {how} and left {left}", entry.who, entry.pal);
-            kit::paint::text_elided(painter, pos2(row.left(), y), &words, text(14.0), kit::TEXT, row.width() - width - 16.0);
+            let words = match entry.treat {
+                Some(treat) => format!("{}'s {} {how} with {} and left {left}", entry.who, entry.pal, treat.words()),
+                None => format!("{}'s {} {how} and left {left}", entry.who, entry.pal),
+            };
+            // The wave, to the left of the day.
+            let wave = match () {
+                _ if entry.waved => visit::Wave::Yes(Some(Sent::Ok)),
+                _ if !visits::waveable(entry, now) => visit::Wave::No,
+                _ if hidden => visit::Wave::Hidden,
+                _ => visit::Wave::Yes(waving(&entry.id)),
+            };
+            let button = wave.button();
+            let room = row.width() - width - 16.0 - if button.is_some() { WAVE_ROOM } else { 0.0 };
+            kit::paint::text_elided(painter, pos2(row.left(), y), &words, text(14.0), kit::TEXT, room);
+            if let Some((label, can)) = button {
+                let rect = Rect::from_min_max(pos2(row.right() - width - WAVE_ROOM, row.top()), pos2(row.right() - width - 12.0, row.bottom()));
+                let layout = egui::Layout::right_to_left(egui::Align::Center);
+                let pressed = ui.scope_builder(egui::UiBuilder::new().max_rect(rect).layout(layout), |ui| kit::link(ui, label, kit::accent(), can)).inner;
+                if pressed {
+                    nav = Some(Nav::Wave(entry.id.clone()));
+                }
+            }
         }
     });
+    nav
 }
+
+/// Room a guestbook line keeps for its wave.
+const WAVE_ROOM: f32 = 130.0;
 
 /// "Today", "Yesterday" or how many days ago.
 fn when(made: u64, now: u64) -> String {

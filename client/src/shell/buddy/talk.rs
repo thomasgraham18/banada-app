@@ -457,6 +457,12 @@ impl Voice {
         self.mood.map_or(0, |(.., pick)| pick as u32)
     }
 
+    /// News of its own, told instead of the hello.
+    pub fn tell(&mut self, words: String, now: Instant) {
+        self.hello = false;
+        self.say(words, now);
+    }
+
     pub fn say(&mut self, words: String, now: Instant) {
         self.saying = Some((words.clone(), now + reading_time(&words)));
     }

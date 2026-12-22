@@ -16,6 +16,7 @@ use banada_ui::{
 use eframe::egui::{self, pos2, Align2, Rect, Sense};
 
 use super::{aura_time, jam, standing, Act, Mood};
+use crate::services::friends::Sent;
 use crate::games::{
     save::{Igloo, IglooSave},
     visits::{self, Guest},
@@ -24,6 +25,8 @@ use crate::games::{
 const MINUTE: Duration = Duration::from_secs(60);
 /// A grown visitor's size: a little smaller than the one at home.
 pub const SIZE: f32 = 80.0;
+/// The wave button's middle, under the ground line.
+pub const WAVE_DOWN: f32 = 46.0;
 
 /// What host and visitor do together.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -101,16 +104,56 @@ impl Pair {
         act
     }
 
+    /// What they did, told afterwards.
+    pub fn after(self) -> &'static str {
+        match self {
+            Pair::Nap => "They napped side by side",
+            Pair::Watch => "One dozed while the other kept watch",
+            Pair::QuietSit => "They had a quiet sit",
+            Pair::DoubleTrouble => "It was double trouble",
+            Pair::Mischief => "They were up to something",
+            Pair::Talkers => "They both talked at once",
+            Pair::Stories => "They swapped stories",
+            Pair::Inspecting => "They inspected everything",
+            Pair::Snowballs => "They compared snowballs",
+            Pair::Staring => "They had a staring contest",
+        }
+    }
+
     fn asleep(self) -> bool {
         self == Pair::Nap
     }
 }
 
+/// The button under a visitor: whether it can be waved at, and how that went.
+pub enum Wave {
+    No,
+    Yes(Option<Sent>),
+    /// Appear Offline: a wave would give the player away.
+    Hidden,
+}
+
+impl Wave {
+    /// The button's words and whether it can be pressed.
+    pub fn button(&self) -> Option<(&'static str, bool)> {
+        match self {
+            Wave::No => None,
+            Wave::Hidden => Some(("Wave back", false)),
+            Wave::Yes(None) => Some(("Wave back", true)),
+            Wave::Yes(Some(Sent::Sending)) => Some(("Waving…", false)),
+            Wave::Yes(Some(Sent::Ok)) => Some(("Waved", false)),
+            Wave::Yes(Some(Sent::Failed)) => Some(("Try again", true)),
+            Wave::Yes(Some(_)) => Some(("Can't wave now", false)),
+        }
+    }
+}
+
 /// Draw the visitor beside the buddy at home. `ground`: the line they stand
 /// on, at the scene's left edge; `x`: how far along it the visitor stands;
-/// `jams`: there is music; `k`: how large the scene is drawn.
+/// `jams`: there is music; `k`: how large the scene is drawn. True when the
+/// wave button was pressed.
 #[allow(clippy::too_many_arguments)]
-pub fn paint(ui: &mut egui::Ui, guest: &Guest, host: &Dressed, mood: Mood, ground: egui::Pos2, x: f32, moves: bool, jams: bool, k: f32) {
+pub fn paint(ui: &mut egui::Ui, guest: &Guest, host: &Dressed, mood: Mood, ground: egui::Pos2, x: f32, moves: bool, jams: bool, k: f32, wave: &Wave) -> bool {
     let dressed = Dressed::from_card(&guest.card);
     let size = SIZE * dressed.relative_size() * k;
     // It looks at the one at home (which paces its line while installing).
@@ -146,6 +189,10 @@ pub fn paint(ui: &mut egui::Ui, guest: &Guest, host: &Dressed, mood: Mood, groun
         ui.label(egui::RichText::new(words).font(kit::text_strong(14.0)).color(kit::WARM_WHITE));
         ui.label(egui::RichText::new(format!("Visiting for about {} more", kit::plural(guest.minutes_left as usize, "minute"))).color(kit::MUTED));
     });
+    let Some((label, can)) = wave.button() else { return false };
+    let rect = Rect::from_center_size(pos2(x - 30.0, ground.y + WAVE_DOWN), egui::vec2(140.0, 30.0));
+    let layout = egui::Layout::top_down(egui::Align::Center);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect).layout(layout), |ui| kit::small_button(ui, label, can)).inner
 }
 
 /// Counts the time the visitor is watched: only with the window open.
