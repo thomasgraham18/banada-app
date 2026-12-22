@@ -219,7 +219,13 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   - `release` refuses a version that isn't newer, and never changes a released file.
 - **GitHub later:** upload the same 4 files to a release and build with `BANADA_UPDATE_URL=.../releases/latest/download`.
 - **GitHub build:** `.github/workflows/build.yml` builds `banada.exe`, the installer and the portable zip on every push (not for `.md`-only ones) and keeps them on the run's page. It publishes nothing and holds none of the keys; `release.ps1` still makes the releases. Its SignPath signing steps are off until the project is accepted: they need the repository variables and secret named at the top of the file, and artifact configurations `exe` and `installer` in SignPath. To release signed files, download them from the tag's run and use `banada-admin release` (step 5 above).
-- **Versioning:** semver; while 0.y, MINOR for features or breaking changes, PATCH for fixes. The format `schema_version` is separate from the app version: bump it only when an old client would misbehave.
+- **Version numbers** (owner, 2026-12-22): the number says how big a release is; not strict semver. Examples from 0.30.1:
+  - **Small** (fixes and tweaks): the last number goes up by one for each separate fix, whether anyone would notice it or not (six of them: 0.30.7).
+  - **Medium** (any new feature, however many fixes come with it): 0.31.0.
+  - **Big** (changes how Banada looks or feels): the next ten, 0.40.0. From 0.x9 the ten after that (0.39 to 0.50.0), so it does not look like a medium one.
+  - **1.0.0:** only when the owner says so.
+  - `release-now.ps1` picks by itself: medium if `[Unreleased]` has an "Added" entry that isn't about an owner-only tool, else small, counting its entries. So **every fix gets its own changelog line**, hidden ones too: put what friends would not notice under `### Behind the scenes`, which stays out of the notes they read. It can't tell what is big: the thread that makes a big change adds a line `<!-- release: big -->` under `## [Unreleased]` (`medium` also works, for a feature not listed under "Added"; `1.0` only on the owner's word). With several such lines the biggest wins. The owner can pick another size or type a number in the window.
+  - The format `schema_version` is separate from the app version: bump it only when an old client would misbehave.
 
 ## 5. Rules that must not be broken
 - **Never trust a path** from a manifest or receipt: `RelPath`, `Places`, links checked, recheck before each write. A missing location fails; it never falls back.
