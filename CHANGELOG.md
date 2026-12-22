@@ -11,6 +11,9 @@ Semantic Versioning.
 
 - Banada Admin: **let people or a Discord role into a closed game.** "Sync everyone" takes all of that back again.
   Needs the new site server.
+- **A helper in Discord:** someone the owner picks can let a waiting friend in and restart the Minecraft server,
+  nothing else. The restart is off until "Restart from Discord" is turned on on the Server page, and players get a
+  minute's warning.
 
 ### Behind the scenes
 

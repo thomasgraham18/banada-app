@@ -593,6 +593,14 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         let shared = shared.clone();
         drop(thread::Builder::new().name("site-mc-friends".into()).spawn(move || keep_friends_listed(&shared)));
     }
+    if shared.inbox.is_some() {
+        let shared = shared.clone();
+        drop(thread::Builder::new().name("site-host".into()).spawn(move || {
+            if let Some(dir) = &shared.inbox {
+                crate::host::run(dir, &shared.stopping);
+            }
+        }));
+    }
     let dispatcher = {
         let http = http.clone();
         let shared = shared.clone();
