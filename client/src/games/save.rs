@@ -61,6 +61,17 @@ pub struct Today {
     pub load_made: u64,
     /// A visitor was waved at.
     pub waved: bool,
+    /// Bonuses of the friends' table.
+    pub table_bonuses: u32,
+}
+
+/// The shells put down on one round of the friends' table, out of the purse
+/// until the site says how it ended. A bet for fun holds none.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Held {
+    pub round: u64,
+    pub shells: u32,
 }
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
@@ -103,6 +114,9 @@ pub struct IglooSave {
     pub stages_paid: u32,
     /// The newest day whose hands of the day paid their shells.
     pub hands_paid: u32,
+    pub held: Option<Held>,
+    /// The last round of the friends' table that was settled here.
+    pub last_paid: u64,
     #[serde(deserialize_with = "known")]
     pub owned: Vec<Item>,
     /// The bought things standing by the igloo, or in use in a game.
@@ -244,6 +258,8 @@ pub struct Igloo {
     saver: Option<(Saves, JoinHandle<()>)>,
     done: Receiver<(u64, bool)>,
     failed: bool,
+    /// The newest save that was tried didn't work.
+    unkept: bool,
     /// What changes meant for the year's count, until `App::poll` takes it.
     year: Vec<year::Note>,
 }
@@ -271,7 +287,7 @@ impl Igloo {
         }
         let (done_tx, done) = mpsc::channel();
         let saver = keep.and_then(|dir| spawn_saver(dir, done_tx));
-        Igloo { save, install_id: install_id.to_owned(), made: 0, written: 0, saver, done, failed: false, year: Vec::new() }
+        Igloo { save, install_id: install_id.to_owned(), made: 0, written: 0, saver, done, failed: false, unkept: false, year: Vec::new() }
     }
 
     pub fn get(&self) -> &IglooSave {
@@ -298,7 +314,7 @@ impl Igloo {
     pub fn wipe(&mut self, everything: bool) {
         let save = &self.save;
         // What was already put in stays known, so nothing counts twice.
-        let mut new = IglooSave { gifts: save.gifts.clone(), visits: save.visits.clone(), hands_paid: save.hands_paid, muted: save.muted, edited: save.edited, ..IglooSave::default() };
+        let mut new = IglooSave { gifts: save.gifts.clone(), visits: save.visits.clone(), hands_paid: save.hands_paid, last_paid: save.last_paid, muted: save.muted, edited: save.edited, ..IglooSave::default() };
         if !everything {
             new = IglooSave {
                 shells: save.shells,
@@ -313,6 +329,7 @@ impl Igloo {
                 nights: save.nights.clone(),
                 rides_of: save.rides_of.clone(),
                 table: save.table.clone(),
+                held: save.held,
                 bricks: save.bricks.clone(),
                 ..new
             };
@@ -344,8 +361,15 @@ impl Igloo {
         while let Ok((number, ok)) = self.done.try_recv() {
             self.written = number;
             self.failed |= !ok;
+            self.unkept = !ok;
         }
         self.written >= self.made || self.saver.as_ref().is_some_and(|(_, thread)| thread.is_finished())
+    }
+
+    /// Everything up to now is on disk, for sure. (Without a data folder
+    /// there is nothing to wait for.)
+    pub fn kept(&mut self) -> bool {
+        self.settled() && !self.unkept && (self.written >= self.made)
     }
 
     /// True if a save failed since the last call.

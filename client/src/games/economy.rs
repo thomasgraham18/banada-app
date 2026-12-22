@@ -2,9 +2,12 @@
 //! paid once or capped per day, and "a day" is Banada's own count of days it
 //! was opened (`BuddySave::days`), which a clock turned back can't push.
 
-use banada_core::buddy::{Buddy, Stage};
+use banada_core::{
+    buddy::{Buddy, Stage},
+    table::{Answer, Phase, Settled, BONUS_A_DAY, BONUS_SHELLS},
+};
 
-use super::save::{IglooSave, Today};
+use super::save::{Held, IglooSave, Today};
 
 pub const DAILY: u32 = 20;
 /// Instead of `DAILY` on a new buddy's first day.
@@ -169,6 +172,96 @@ pub fn hands(save: &mut IglooSave, day: u32) -> u32 {
     earn(save, banada_core::hands::REWARD_SHELLS)
 }
 
+/// The friends' table: put a bet on `round`, out of the purse and into
+/// `held`, which must be on disk before the site hears of it. A bet for fun
+/// holds nothing, so that its bonus is known to be ours. False: it can't be.
+pub fn table_bet(save: &mut IglooSave, round: u64, amount: u32, fun: bool) -> bool {
+    let shells = if fun { 0 } else { amount };
+    if save.held.is_some() || shells > save.shells {
+        return false;
+    }
+    save.shells -= shells;
+    save.held = Some(Held { round, shells });
+    true
+}
+
+/// Double, split or insurance: more on a bet of shells this PC holds.
+pub fn table_more(save: &mut IglooSave, round: u64, more: u32) -> bool {
+    let Some(held) = save.held.as_mut().filter(|h| h.round == round && h.shells > 0 && more <= save.shells) else { return false };
+    save.shells -= more;
+    held.shells = held.shells.saturating_add(more);
+    true
+}
+
+/// What was just put down never left: it couldn't be saved.
+pub fn table_undo(save: &mut IglooSave, more: u32, bet: bool) {
+    let Some(held) = save.held.as_mut() else { return };
+    let back = more.min(held.shells);
+    held.shells -= back;
+    save.shells = save.shells.saturating_add(back);
+    if bet {
+        save.held = None;
+    }
+}
+
+/// A round of mine is over: what was held, less what was put down, plus what
+/// comes back.
+fn table_pay(save: &mut IglooSave, held: Held, over: &Settled) {
+    let left = (u64::from(held.shells) + u64::from(over.back)).saturating_sub(u64::from(over.staked));
+    save.shells = save.shells.saturating_add(u32::try_from(left).unwrap_or(u32::MAX));
+    if over.bonus {
+        table_bonus(save);
+    }
+    (save.held, save.last_paid) = (None, over.round);
+}
+
+/// Everyone who bet ended ahead: a few shells, a few times a day. Returns what
+/// was given now.
+pub fn table_bonus(save: &mut IglooSave) -> u32 {
+    if save.today.table_bonuses >= BONUS_A_DAY {
+        return 0;
+    }
+    save.today.table_bonuses += 1;
+    earn(save, BONUS_SHELLS)
+}
+
+/// The site has answered. `sure`: a bet the answer doesn't show isn't there.
+/// Pays or gives back what is held, and returns the rounds to tell the site
+/// `got` for (once all this is on disk). A round that is neither held here nor
+/// was the last one settled is another PC's, and left alone.
+pub fn table_heard(save: &mut IglooSave, answer: &Answer, sure: bool) -> Vec<u64> {
+    let mut got = Vec::new();
+    for over in &answer.owed {
+        if let Some(held) = save.held.filter(|h| h.round == over.round) {
+            table_pay(save, held, over);
+            got.push(over.round);
+        } else if over.round == save.last_paid {
+            got.push(over.round);
+        }
+    }
+    let Some(held) = save.held.filter(|_| sure && answer.phase != Phase::Unknown) else { return got };
+    let on_table = answer.round == held.round
+        && answer.mine().is_some_and(|c| {
+            // Before the deal what is held is exactly the bet: anything else
+            // is another PC's, which the site took first.
+            c.bet > 0 && (answer.phase != Phase::Betting || held.shells == if c.fun { 0 } else { c.bet })
+        });
+    if !on_table {
+        save.shells = save.shells.saturating_add(held.shells);
+        save.held = None;
+    }
+    got
+}
+
+/// Nothing from the site for a long while: what is held comes back, and the
+/// round counts as settled, so it is never paid as well.
+pub fn table_give_up(save: &mut IglooSave) -> u32 {
+    let Some(held) = save.held.take() else { return 0 };
+    save.shells = save.shells.saturating_add(held.shells);
+    save.last_paid = held.round;
+    held.shells
+}
+
 /// Pay for growing up, once per stage: shells and an aurora jelly each.
 /// Returns the shells.
 pub fn grew_up(save: &mut IglooSave, stage: Stage) -> u32 {
@@ -198,7 +291,7 @@ pub fn fished(save: &mut IglooSave, fish: u32) -> u32 {
 /// The Old Walrus slides over some shells: once a day, to somebody who is
 /// out of them and has nothing on the table.
 pub fn walrus_would_help(save: &IglooSave) -> bool {
-    save.shells < WALRUS_BELOW && !save.today.walrus && !save.table.playing()
+    save.shells < WALRUS_BELOW && !save.today.walrus && !save.table.playing() && save.held.is_none_or(|h| h.shells == 0)
 }
 
 pub fn walrus(save: &mut IglooSave) -> bool {
@@ -290,6 +383,7 @@ pub fn cleared(save: &mut IglooSave, night: usize, pearls: [bool; 3], aurora: bo
 mod tests {
     use super::*;
     use crate::games::blackjack;
+    use banada_core::table::Chair;
 
     #[test]
     fn the_day_pays_once_and_a_clock_turned_back_changes_nothing() {
@@ -310,6 +404,135 @@ mod tests {
         let pay = banada_core::hands::REWARD_SHELLS;
         assert_eq!([hands(&mut s, 20), hands(&mut s, 20), hands(&mut s, 19), hands(&mut s, 21)], [pay, 0, 0, pay]);
         assert_eq!(s.shells, 2 * pay);
+    }
+
+    /// The site's answer: round 7 with my bet on it, or betting for `round`.
+    fn answer(phase: Phase, round: u64, mine: Option<(u32, bool)>, owed: &[(u64, u32, u32, bool)]) -> Answer {
+        let chair = mine.map(|(bet, fun)| Chair { key: "a".into(), bet, fun, ..Chair::default() });
+        Answer {
+            phase,
+            round,
+            me: chair.as_ref().map(|_| 0),
+            seats: vec![chair.unwrap_or_default()],
+            owed: owed.iter().map(|&(round, staked, back, bonus)| Settled { round, staked, back, bonus, at: 0 }).collect(),
+            ..Answer::default()
+        }
+    }
+
+    fn holding(shells: u32, held: u32) -> IglooSave {
+        IglooSave { shells, held: Some(Held { round: 7, shells: held }), ..IglooSave::default() }
+    }
+
+    fn money(s: &IglooSave) -> (u32, Option<u32>, u64) {
+        (s.shells, s.held.map(|h| h.shells), s.last_paid)
+    }
+
+    #[test]
+    fn a_bet_leaves_the_purse_for_held() {
+        let mut s = IglooSave { shells: 100, ..IglooSave::default() };
+        assert!(!table_bet(&mut s, 7, 101, false), "can't afford it");
+        assert!(!table_more(&mut s, 7, 5), "nothing held");
+        let before = s.clone();
+        assert!(table_bet(&mut s, 7, 50, false));
+        assert_eq!(money(&s), (50, Some(50), 0));
+        // Held shells aren't spent ones: the year's count waits for the end.
+        assert!(crate::services::year::igloo_events(&before, &s).is_empty());
+        assert!(!table_bet(&mut s, 8, 5, false), "one at a time");
+        // Double: the extra goes first. Not for another round, or too much.
+        assert!(!table_more(&mut s, 8, 5) && !table_more(&mut s, 7, 51));
+        assert!(table_more(&mut s, 7, 50));
+        assert_eq!(money(&s), (0, Some(100), 0));
+        table_undo(&mut s, 50, false);
+        assert_eq!(money(&s), (50, Some(50), 0));
+        table_undo(&mut s, 50, true);
+        assert_eq!(money(&s), (100, None, 0));
+        // For fun: always affordable, nothing held, nothing to double with.
+        s.shells = 0;
+        assert!(table_bet(&mut s, 7, 200, true));
+        assert!(!table_more(&mut s, 7, 5));
+        assert_eq!(money(&s), (0, Some(0), 0));
+    }
+
+    #[test]
+    fn an_owed_round_is_paid_once() {
+        // Won a doubled bet; and a split half lost; and everything lost.
+        for (held, staked, back, after) in [(50, 50, 100, 150), (100, 100, 200, 250), (100, 100, 50, 100), (50, 50, 0, 50), (60, 50, 100, 160), (50, 80, 0, 50)] {
+            let mut s = holding(50, held);
+            let over = answer(Phase::Betting, 8, None, &[(7, staked, back, false)]);
+            assert_eq!(table_heard(&mut s, &over, true), [7]);
+            assert_eq!(money(&s), (after, None, 7), "{held} {staked} {back}");
+            // The site hasn't heard `got`: said again, nothing paid again.
+            assert_eq!(table_heard(&mut s, &over, true), [7]);
+            assert_eq!(money(&s), (after, None, 7));
+        }
+        let mut s = holding(u32::MAX, 5);
+        table_heard(&mut s, &answer(Phase::Betting, 8, None, &[(7, 5, u32::MAX, true)]), true);
+        assert_eq!(s.shells, u32::MAX);
+    }
+
+    #[test]
+    fn another_pcs_round_is_left_alone() {
+        let mut s = IglooSave { shells: 100, last_paid: 3, ..IglooSave::default() };
+        assert!(table_heard(&mut s, &answer(Phase::Betting, 9, None, &[(7, 50, 100, true)]), true).is_empty());
+        assert_eq!(money(&s), (100, None, 3));
+        // Nor paid for by a PC that holds another round: that one comes back.
+        let mut s = holding(100, 20);
+        assert!(table_heard(&mut s, &answer(Phase::Betting, 9, None, &[(5, 50, 100, false)]), true).is_empty());
+        assert_eq!(money(&s), (120, None, 0));
+    }
+
+    #[test]
+    fn a_bet_that_is_not_there_comes_back() {
+        let back = |phase, round, mine, sure| {
+            let mut s = holding(10, 25);
+            table_heard(&mut s, &answer(phase, round, mine, &[]), sure);
+            (s.shells, s.held.is_some())
+        };
+        for phase in [Phase::Betting, Phase::Asking, Phase::Picking] {
+            assert_eq!(back(phase, 7, Some((25, false)), true), (10, true), "on the table");
+        }
+        // The site started over, the round went on without me, or I was too late.
+        assert_eq!(back(Phase::Betting, 9, None, true), (35, false));
+        assert_eq!(back(Phase::Picking, 9, Some((25, false)), true), (35, false));
+        assert_eq!(back(Phase::Betting, 7, Some((0, false)), true), (35, false));
+        // Another PC's bet was there first.
+        assert_eq!(back(Phase::Betting, 7, Some((5, false)), true), (35, false));
+        assert_eq!(back(Phase::Betting, 7, Some((25, true)), true), (35, false));
+        // Not while the bet may still be on its way.
+        assert_eq!(back(Phase::Betting, 7, Some((0, false)), false), (10, true));
+        assert_eq!(back(Phase::Unknown, 9, None, true), (10, true));
+    }
+
+    #[test]
+    fn nothing_from_the_site_gives_it_back_and_never_pays_as_well() {
+        let mut s = holding(10, 25);
+        assert_eq!(table_give_up(&mut s), 25);
+        assert_eq!(money(&s), (35, None, 7));
+        assert_eq!(table_give_up(&mut s), 0);
+        // The site comes back with the round: only told `got`.
+        assert_eq!(table_heard(&mut s, &answer(Phase::Betting, 9, None, &[(7, 25, 50, true)]), true), [7]);
+        assert_eq!(money(&s), (35, None, 7));
+    }
+
+    #[test]
+    fn the_tables_bonus_is_three_a_day() {
+        let mut s = IglooSave::default();
+        opened(&mut s, 1);
+        s.shells = 0;
+        assert_eq!([0; 4].map(|_| table_bonus(&mut s)), [BONUS_SHELLS, BONUS_SHELLS, BONUS_SHELLS, 0]);
+        opened(&mut s, 2);
+        s.shells = 0;
+        assert_eq!(table_bonus(&mut s), BONUS_SHELLS);
+        // With the round it came with, also a bet for fun.
+        let mut s = holding(0, 0);
+        table_heard(&mut s, &answer(Phase::Betting, 9, None, &[(7, 0, 0, true)]), true);
+        assert_eq!((money(&s), s.today.table_bonuses), ((BONUS_SHELLS, None, 7), 1));
+    }
+
+    #[test]
+    fn the_walrus_leaves_someone_with_shells_on_the_friends_table() {
+        assert!(!walrus_would_help(&holding(0, 25)));
+        assert!(walrus_would_help(&holding(0, 0)));
     }
 
     #[test]
