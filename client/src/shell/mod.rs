@@ -128,6 +128,8 @@ pub struct App {
     content: ContentChecks,
     /// Settings' "Send to Thomas" form.
     report: settings_page::ReportForm,
+    /// Which of Settings' tabs is showing.
+    settings_tab: settings_page::Tab,
     /// "Request help": the owner sees and controls this PC for a while.
     help: help_bar::HelpBar,
     /// The Check my PC page.
@@ -236,6 +238,7 @@ impl App {
             updates: Updates::default(),
             content: ContentChecks::default(),
             report: Default::default(),
+            settings_tab: Default::default(),
             help: Default::default(),
             pc_check: Default::default(),
             disk_space: Default::default(),
@@ -422,9 +425,20 @@ impl App {
         if self.page == Page::SnowRun {
             self.snow_run.left();
         }
+        // Arriving at Settings for something: open the tab it is on.
+        if page == Page::Settings {
+            if self.updates.available().is_some() {
+                self.settings_tab = settings_page::Tab::Updates;
+            } else if self.page == Page::Igloo21 {
+                self.settings_tab = settings_page::Tab::Friends;
+            }
+        }
         self.wrapped.close();
         self.games.left(self.page);
         self.buddy.left_page();
+        if page == Page::Buddy {
+            self.buddy.back_from(self.page);
+        }
         if page == Page::CheckPc {
             self.buddy.seen();
         }
@@ -1160,10 +1174,24 @@ fn nav_entry_height(ui: &egui::Ui, lines: usize, inside: usize) -> f32 {
     height.clamp(NAV_ENTRY_MIN, kit::NAV_ENTRY_HEIGHT)
 }
 
+/// Notes a frame that took so long the window didn't respond (a file dialog
+/// does this too: the line before it usually says).
+struct Stuck(std::time::Instant, &'static str);
+
+impl Drop for Stuck {
+    fn drop(&mut self) {
+        let took = self.0.elapsed();
+        if took >= std::time::Duration::from_secs(1) {
+            crate::services::log::info(format!("the window didn't respond for {} while {}", banada_core::trace::secs(took), self.1));
+        }
+    }
+}
+
 impl eframe::App for App {
     /// Runs before every frame, and also while the window is hidden in the
     /// tray: background work (checks, tasks, updates) and the tray's clicks.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let _watch = Stuck(std::time::Instant::now(), "working in the background");
         self.help.logic(ctx);
         #[cfg(feature = "ui-testing")]
         self.run_test_command(ctx);
@@ -1192,6 +1220,7 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let _watch = Stuck(std::time::Instant::now(), "drawing");
         let ctx = ui.ctx().clone();
         #[cfg(debug_assertions)]
         self.screenshot.poll(&ctx);
@@ -1363,6 +1392,7 @@ impl eframe::App for App {
             updates,
             content,
             report,
+            settings_tab,
             pc_check,
             disk_space,
             buddy,
@@ -1401,7 +1431,7 @@ impl eframe::App for App {
             }
             Page::CheckPc => nav = check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)).or(nav),
             Page::Space => space_page::show(ui, disk_space, cx.settings.get().prism_exe.clone()),
-            Page::Settings => settings_page::show(ui, &mut cx, updates, content, report, account, desk_away),
+            Page::Settings => settings_page::show(ui, &mut cx, settings_tab, updates, content, report, account, desk_away),
             Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others(), friends.taken_if_heard(), games.igloo.get(), shelf, &|visit| friends.waving(visit)).or(nav),
             Page::SnowRun => nav = snow_run.show(ui, cx.settings, server_asleep, friends.others(), games.igloo.get().uses(kit::Item::RunTrail)).or(nav),
             Page::PolarPulse | Page::Igloo21 | Page::Bricks | Page::Pantry | Page::SnowMarket => {
@@ -1728,6 +1758,7 @@ impl App {
                     },
                 );
                 if whats_new {
+                    self.settings_tab = settings_page::Tab::Updates;
                     nav = Some(Nav::Go(Page::Settings));
                 }
                 if later {

@@ -596,6 +596,7 @@ def states(mcp, look):
             reach(mcp, to) if to else top(mcp)
         return go
 
+    look("buddy-games", tab("Games", "Play Polar Pulse"))
     look("keepsakes", tab("Collection", "Keepsakes"))
     look("buddy-about", tab("About"))
     do("decor all")
@@ -616,7 +617,8 @@ def states(mcp, look):
     for command in ["buddy fox hatchling", "as-new"]:
         do(command)
     settle()
-    look("buddy-new", tab("Today", "Things to do together"))
+    look("buddy-new", tab("Today"))
+    look("buddy-games-new", tab("Games", "Play Polar Pulse"))
     look("igloo-21-new", page("igloo-21"))
 
 

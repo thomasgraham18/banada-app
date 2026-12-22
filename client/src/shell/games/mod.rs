@@ -378,6 +378,21 @@ pub const PLACES: [(Page, &str, &str); 6] = [
     (Page::SnowMarket, "Snow Market", "Things for shells"),
 ];
 
+/// The first of `PLACES` are the games; the rest are the shops.
+const GAMES: usize = 4;
+
+/// Where `page` is in the games' switch, if it is a game.
+pub fn game_index(page: Page) -> Option<usize> {
+    PLACES[..GAMES].iter().position(|(p, ..)| *p == page)
+}
+
+/// The four games as one switch, like the parts of the buddy's page. `chosen`
+/// is lit (none when it is no game's index). Returns the one clicked.
+fn game_switch(ui: &mut egui::Ui, chosen: usize) -> Option<usize> {
+    let names: [&str; GAMES] = std::array::from_fn(|i| PLACES[i].1);
+    kit::segmented(ui, names, chosen, [kit::accent(); GAMES], true)
+}
+
 /// Title, purse, and links to the other pages.
 fn header(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave, who: (Opened, &str)) -> Option<Nav> {
     header_with(ui, here, eyebrow, title, save, who, None)
@@ -412,42 +427,42 @@ type Colour = fn() -> Color32;
 /// The two shops, kept apart from the games on the right, each in its own colour.
 const SHOPS: [(Page, &str, Colour); 2] = [(Page::Pantry, "Pantry", kit::pal::amber), (Page::SnowMarket, "Snow Market", kit::pal::mint)];
 
-/// The row under a game page's title: the games as links on the left, the
-/// shops as boxes on the right. Snow Run shows it too.
+/// The row under a game page's title: the way back to the buddy and the games'
+/// switch on the left, the shops as boxes on the right. Snow Run shows it too.
 pub fn games_row(ui: &mut egui::Ui, here: Page, opened: Opened, buddy: &str) -> Option<Nav> {
-    let (games, shops) = kit::split_row(
+    let (games, shop) = kit::split_row(
         ui,
         |ui| {
-            ui.add_space(6.0);
             let mut nav = None;
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 22.0;
+                ui.spacing_mut().item_spacing = vec2(space::L, space::S);
+                ui.set_row_height(30.0);
                 if kit::link(ui, buddy, kit::accent(), true) {
                     nav = Some(Nav::Go(Page::Buddy));
                 }
-                for (page, name, _) in PLACES.iter().filter(|(p, ..)| opened.has(*p) && !SHOPS.iter().any(|(s, ..)| s == p)) {
-                    if *page == here {
-                        ui.label(RichText::new(*name).font(text(14.0)).color(kit::pal::muted()));
-                    } else if kit::link(ui, name, kit::accent(), true) {
-                        nav = Some(Nav::Go(*page));
-                    }
+                // A game not open yet leads to the buddy's page, which says when.
+                if let Some(i) = game_switch(ui, game_index(here).unwrap_or(GAMES)) {
+                    nav = Some(Nav::Go(PLACES[i].0));
                 }
             });
             nav
         },
-        |ui| {
-            ui.spacing_mut().item_spacing.x = space::S;
-            let mut nav = None;
-            // Right to left: the last shop goes on first.
-            for (page, name, color) in SHOPS.iter().rev().filter(|(p, ..)| opened.has(*p)) {
-                if shop_box(ui, name, color(), *page == here) {
-                    nav = Some(Nav::Go(*page));
-                }
-            }
-            nav
-        },
+        |ui| shops(ui, here, opened),
     );
-    games.or(shops)
+    games.or(shop)
+}
+
+/// The shops' boxes, for the right end of a row.
+pub fn shops(ui: &mut egui::Ui, here: Page, opened: Opened) -> Option<Nav> {
+    // A right-to-left row: the last shop goes on first.
+    ui.spacing_mut().item_spacing.x = space::S;
+    let mut nav = None;
+    for (page, name, color) in SHOPS.iter().rev().filter(|(p, ..)| opened.has(*p)) {
+        if shop_box(ui, name, color(), *page == here) {
+            nav = Some(Nav::Go(*page));
+        }
+    }
+    nav
 }
 
 /// A square outlined box in the shop's colour, lit while you are in it.
@@ -510,37 +525,44 @@ fn grid<T>(ui: &mut egui::Ui, items: &[T], min: f32, most: usize, height: f32, m
     }
 }
 
-/// The six places as boxes, on the buddy's own page.
-pub fn places(ui: &mut egui::Ui, save: &IglooSave, dressed: &Dressed, opened: Opened, buddy: &str) -> Option<Nav> {
+/// The Games part of the buddy's page: a switch between the games, and the
+/// chosen one with its Play button.
+pub fn games_tab(ui: &mut egui::Ui, save: &IglooSave, dressed: &Dressed, opened: Opened, buddy: &str, chosen: &mut usize) -> Option<Nav> {
+    if let Some(i) = game_switch(ui, *chosen) {
+        *chosen = i;
+        ui.ctx().request_repaint();
+    }
+    ui.add_space(space::M);
+    let (page, name, about) = PLACES[(*chosen).min(GAMES - 1)];
+    let open = opened.has(page);
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 168.0), Sense::hover());
+    kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::accent().gamma_multiply(0.5), 0.2);
+    // Not open yet: faded, with when it will be.
+    let mut painter = ui.painter().clone();
+    if !open {
+        painter.set_opacity(0.4);
+    }
+    let painter = &painter;
+    let icon = Rect::from_center_size(pos2(rect.left() + 84.0, rect.center().y), Vec2::splat(104.0));
+    match page {
+        Page::PolarPulse => {
+            let color = floe_color(save, dressed);
+            igloo_art::paint_floe(painter, icon.center() + vec2(0.0, 6.0), 120.0, color, Default::default());
+        }
+        Page::Igloo21 => igloo_art::paint_item(painter, icon, Item::CardBacks),
+        Page::SnowRun => igloo_art::paint_item(painter, icon, Item::RunTrail),
+        _ => brick_art::paint_icon(painter, icon.shrink(10.0), brick_art::Icon::Brick, kit::accent()),
+    }
+    let left = rect.left() + 168.0;
+    painter.text(pos2(left, rect.top() + 38.0), Align2::LEFT_CENTER, name, text_strong(22.0), kit::pal::warm_white());
+    let about = if open { about.to_owned() } else { Opened::when(page, buddy) };
+    kit::paint::text_elided(painter, pos2(left, rect.top() + 68.0), &about, text(15.0), kit::pal::muted(), rect.right() - left - space::M);
     let mut nav = None;
-    grid(ui, &PLACES, 150.0, 3, 96.0, |ui, rect, _, (page, name, about)| {
-        let open = opened.has(*page);
-        let response = pick_box(ui, rect, name, name, false, open);
-        if response.clicked() {
-            nav = Some(Nav::Go(*page));
+    let button = Rect::from_min_max(pos2(left, rect.top() + 100.0), rect.max - Vec2::splat(space::M));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(button), |ui| {
+        if kit::primary_button(ui, &format!("Play {name}"), open) {
+            nav = Some(Nav::Go(page));
         }
-        // Not open yet: faded, with when it will be.
-        let mut painter = ui.painter().clone();
-        let later = Opened::when(*page, buddy);
-        let about = if open { (*about).to_owned() } else { later };
-        if !open {
-            painter.set_opacity(0.4);
-        }
-        let painter = &painter;
-        let icon = Rect::from_center_size(pos2(rect.left() + 32.0, rect.top() + 30.0), Vec2::splat(36.0));
-        match page {
-            Page::PolarPulse => {
-                let color = floe_color(save, dressed);
-                igloo_art::paint_floe(painter, icon.center() + vec2(0.0, 2.0), 42.0, color, Default::default());
-            }
-            Page::Igloo21 => igloo_art::paint_item(painter, icon, Item::CardBacks),
-            Page::SnowRun => igloo_art::paint_item(painter, icon, Item::RunTrail),
-            Page::Bricks => brick_art::paint_icon(painter, icon.shrink(3.0), brick_art::Icon::Brick, kit::accent()),
-            Page::Pantry => igloo_art::paint_food(painter, icon, Food::Salmon, true),
-            _ => igloo_art::paint_shell(painter, icon.shrink(4.0)),
-        }
-        painter.text(pos2(rect.left() + 14.0, rect.bottom() - 34.0), Align2::LEFT_CENTER, name, text_strong(14.0), kit::pal::warm_white());
-        kit::paint::text_elided(painter, pos2(rect.left() + 14.0, rect.bottom() - 15.0), &about, text(12.0), kit::pal::muted(), rect.width() - 24.0);
     });
     nav
 }

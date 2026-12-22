@@ -7,7 +7,23 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- **Settings is in tabs** (General, Buddy, Friends, Updates and Help) with much less text, so there's far less
+  scrolling. The longer explanations show when you hold the mouse over a line.
+- A Minecraft pack with an update now just says which version you have and how big the download is. Hold the mouse
+  over it for the rest.
+- **Banada Wrapped** is put away for now. Your year is still being counted.
+- **The games are easier to reach.** Your buddy's page has a new Games tab: pick Polar Pulse, Igloo 21, Snow Run or
+  Brick by Brick and press Play. The Pantry and the Snow Market sit at the top right of that page, and the game pages
+  use the same switch to hop between games.
+- Your buddy no longer gets a box around it when you point at it in the folded sidebar.
+
 ### Added
+- **Banada sends its own activity log** to the person who runs it: what it did, what was slow and what broke, so
+  problems can be found without you reporting them. No paths, file names you send, messages or passwords. The
+  usage switch in Settings stops it. Needs the new site server.
+- **Zoom with the mouse wheel:** hold Ctrl and scroll to make everything bigger or smaller. The page stays where it
+  is while you do.
 - **The friends' table** in Igloo 21: pull up a chair with your friends, five seats against the Old Walrus, everyone
   picking at the same time. Bet your own shells, or play for fun when the purse is empty. When the whole table beats
   the Walrus, everyone gets 5 shells more. Your shells never go to anyone else, and if the server goes off, your bet

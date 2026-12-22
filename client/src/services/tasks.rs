@@ -13,7 +13,7 @@
 //! once, so the shell can turn it into a notification.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     panic::{catch_unwind, AssertUnwindSafe},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -21,6 +21,7 @@ use std::{
         Arc,
     },
     thread,
+    time::Instant,
 };
 
 use banada_core::{buddy::Doing, pc_card::PackNews};
@@ -122,6 +123,10 @@ pub struct Tasks {
     /// Oldest first.
     tasks: Vec<TaskInfo>,
     cancels: HashMap<TaskId, Arc<AtomicBool>>,
+    /// When each running task began, for the log.
+    began: HashMap<TaskId, Instant>,
+    /// Tasks whose messages name the player's own files (see `keep_private`).
+    private: HashSet<TaskId>,
     /// Endings not yet handed out by `poll`.
     just_ended: Vec<(TaskInfo, Ended)>,
     repaint: Repaint,
@@ -136,6 +141,8 @@ impl Tasks {
             rx,
             tasks: Vec::new(),
             cancels: HashMap::new(),
+            began: HashMap::new(),
+            private: HashSet::new(),
             just_ended: Vec::new(),
             repaint,
         }
@@ -145,6 +152,7 @@ impl Tasks {
         let id = self.next_id;
         self.next_id += 1;
         super::log::info(format!("task {id} started: {name}"));
+        self.began.insert(id, Instant::now());
         self.tasks.push(TaskInfo {
             id,
             name,
@@ -259,6 +267,12 @@ impl Tasks {
         }
     }
 
+    /// This task's messages may name the player's own files: keep them out
+    /// of the log that is sent by itself.
+    pub fn keep_private(&mut self, id: TaskId) {
+        self.private.insert(id);
+    }
+
     /// Apply messages from task threads, then hand out every task that ended
     /// since the last call (each exactly once).
     pub fn poll(&mut self) -> Vec<(TaskInfo, Ended)> {
@@ -272,13 +286,27 @@ impl Tasks {
     }
 
     fn end(&mut self, id: TaskId, ended: Ended) {
+        let began = self.began.get(&id).copied();
+        let private = self.private.remove(&id);
         let Some(t) = self.get_running_mut(id) else {
             return; // Unknown, or already ended: the first ending wins.
         };
+        let took = began.map_or_else(String::new, |at| format!(" after {}", banada_core::trace::secs(at.elapsed())));
         match &ended {
-            Ended::Finished(m) => super::log::info(format!("task {id} finished: {m}")),
-            Ended::Failed(m) => super::log::error(format!("task {id} failed: {m}")),
-            Ended::Cancelled(m) => super::log::info(format!("task {id} cancelled: {m}")),
+            _ if private => {
+                let how = match &ended {
+                    Ended::Finished(_) => "finished",
+                    Ended::Failed(m) => {
+                        super::log::error_local(format!("task {id} failed: {m}"));
+                        "failed"
+                    }
+                    Ended::Cancelled(_) => "cancelled",
+                };
+                super::log::info(format!("task {id} {how}{took}"));
+            }
+            Ended::Finished(m) => super::log::info(format!("task {id} finished{took}: {m}")),
+            Ended::Failed(m) => super::log::error(format!("task {id} failed{took}, at \"{}\": {m}", t.status)),
+            Ended::Cancelled(m) => super::log::info(format!("task {id} cancelled{took}, at \"{}\": {m}", t.status)),
         }
         t.state = TaskState::Ended(ended.clone());
         t.cancellable = false;
@@ -287,6 +315,7 @@ impl Tasks {
         }
         let info = t.clone();
         self.cancels.remove(&id);
+        self.began.remove(&id);
         self.just_ended.push((info, ended));
         self.prune();
     }

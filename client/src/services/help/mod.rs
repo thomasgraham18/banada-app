@@ -262,12 +262,18 @@ fn run(shared: &Shared, set: &dyn Fn(State), asked: &mut Option<String>) -> Over
     // First see that a request can get through and that this PC may ask,
     // before downloading or starting anything: a "still here" for a session
     // the site can't know, which it answers with 409.
+    // Each step is logged with the time since the press, so a session that
+    // never gets going shows where it stopped.
+    let began = Instant::now();
+    let step = |what: &str| log::info(format!("help: {what} ({})", banada_core::trace::secs(began.elapsed())));
+    step("asked for, checking the site");
     let post: Post = Arc::new(post_help);
     match send_steady(&post, &HelpPost::Alive { session: remote_help::new_session() }, shared) {
         None => return Over::Stopped,
         Some(Ok(409)) => {}
         Some(answer) => return refused(&answer, SITE_OFF),
     }
+    step("the site answers");
     // Takes a few seconds, so it runs while RustDesk gets ready.
     let (tell, pc) = mpsc::channel();
     thread::spawn(move || {
@@ -285,6 +291,7 @@ fn run(shared: &Shared, set: &dyn Fn(State), asked: &mut Option<String>) -> Over
         done += n;
         set(State::Preparing(Some((done as f32 / remote_help::SIZE as f32).min(1.0))));
     };
+    step("getting the RustDesk program ready");
     let exe = match remote_help::ensure(&data, &shared.stop, &mut on_bytes) {
         Ok(exe) => exe,
         Err(_) if shared.stopping() => return Over::Stopped,
@@ -297,6 +304,7 @@ fn run(shared: &Shared, set: &dyn Fn(State), asked: &mut Option<String>) -> Over
     if shared.stopping() {
         return Over::Stopped;
     }
+    step("RustDesk is ready, starting it");
 
     let password = match remote_help::new_password() {
         Ok(p) => p,
@@ -320,6 +328,7 @@ fn run(shared: &Shared, set: &dyn Fn(State), asked: &mut Option<String>) -> Over
         }
         thread::sleep(Duration::from_millis(250));
     }
+    step("RustDesk is online");
     let Some(remote_id) = host.id(&shared.stop) else {
         if shared.stopping() {
             return Over::Stopped;
@@ -327,13 +336,14 @@ fn run(shared: &Shared, set: &dyn Fn(State), asked: &mut Option<String>) -> Over
         return Over::Failed("The remote help program didn't answer. Try again.".into());
     };
 
+    step("RustDesk gave its number, sending the request");
     let session = remote_help::new_session();
     *asked = Some(session.clone());
     let ask = HelpPost::Ask { session: session.clone(), remote_id, password, pc: pc.recv().ok() };
     match send_steady(&post, &ask, shared) {
         None => Over::Stopped,
         Some(Ok(200)) => {
-            log::info("help requested");
+            step("help requested");
             watch(&mut host, &session, &post, shared, set, &Timing::REAL)
         }
         Some(answer) => refused(&answer, CUT_OFF),
