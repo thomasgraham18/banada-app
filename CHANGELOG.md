@@ -35,8 +35,6 @@ Semantic Versioning.
   after half a year of days.
 - Banada can now count shells far past four billion.
 - **Mr. Walrus's help can't buy a seat** among friends, on any day, until those shells are spent.
-
-### Changed
 - The games menu is a row of picture tiles. Igloo 21, Igloo Hold'em and the table games are in Mr. Walrus's game room.
 - Polar Pulse: **Ride** and **Practice** are over the Night cards, in sight without scrolling.
 - The Snow Run and Pantry pages are titled by their names, like the other pages.
