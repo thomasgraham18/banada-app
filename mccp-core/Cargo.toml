@@ -19,6 +19,7 @@ sha1 = "0.10"
 sha2.workspace = true
 toml = "1"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+flate2 = "1"
 zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]

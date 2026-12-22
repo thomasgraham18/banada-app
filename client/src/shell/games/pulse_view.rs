@@ -447,7 +447,7 @@ impl View<'_> {
                 self.say(if aurora { "Aurora clear!" } else { "Home!" }, &words, if aurora { kit::pal::mint() } else { kit::pal::warm_white() });
             }
             Phase::Riding if ride.wait > 0.0 => self.say("Ready?", "Here it comes", kit::pal::warm_white()),
-            Phase::Riding if ride.practice && ride.lanterns.is_empty() => hint("C drops a lantern to start from · X takes it back"),
+            Phase::Riding if ride.practice && ride.lanterns.is_empty() => hint("C sets a checkpoint · X removes it"),
             // The first rides say what to press.
             Phase::Riding if mine.attempts <= 3 && !mine.cleared && ride.world.tick < 100 * CELL => {
                 hint(match self.night.ground_at(ride.world.tick + 4 * CELL) {

@@ -479,7 +479,7 @@ fn an_old_link_stops_sending_client_mods_to_the_server() {
     let hud = w.server().join("mods/hud-1.jar");
     let was = fs::read(&hud).unwrap();
     // As links made before had it.
-    for (old, new) in [(Dest::Both, Dest::Friends), (Dest::Server, Dest::Nowhere)] {
+    for old in [Dest::Both, Dest::Server] {
         let mut l = load_link(&w.ws, PACK).unwrap().unwrap();
         l.mods.insert("id:hud".into(), old);
         let version = Version { sha256: Sha256::of_bytes(&was), enabled: true };
@@ -488,11 +488,20 @@ fn an_old_link_stops_sending_client_mods_to_the_server() {
         let look = w.look();
         assert!(!look.for_server(), "{}", look.summary());
         let l = load_link(&w.ws, PACK).unwrap().unwrap();
-        assert_eq!(l.mods["id:hud"], new);
+        // Friends have it, so they keep it.
+        assert_eq!(l.mods["id:hud"], Dest::Friends);
         assert!(!l.synced.contains_key("id:hud"));
-        // Friends are compared as before.
-        assert_eq!(look.mods.iter().any(|m| m.name == "hud" && m.friends), new == Dest::Nowhere);
+        assert!(!look.mods.iter().any(|m| m.name == "hud"));
     }
+    // One friends never had stays with the owner.
+    let zoom = w.game().join("mods/zoom-1.jar");
+    jar(&zoom, "zoom", "1", "client", "x");
+    let mut l = load_link(&w.ws, PACK).unwrap().unwrap();
+    l.mods.insert("id:zoom".into(), Dest::Server);
+    save_link(&w.ws, PACK, &l).unwrap();
+    w.look();
+    assert_eq!(load_link(&w.ws, PACK).unwrap().unwrap().mods["id:zoom"], Dest::Nowhere);
+    fs::remove_file(zoom).unwrap();
     // A new one in Prism, and then none: the server's copy is never touched.
     fs::remove_file(w.game().join("mods/hud-1.jar")).unwrap();
     jar(&w.game().join("mods/hud-2.jar"), "hud", "2", "client", "two");

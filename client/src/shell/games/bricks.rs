@@ -8,6 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use banada_core::buddy::Friend;
 use banada_ui::{
     brick_art::{self, Icon, Place},
+    buddy3d, igloo_art,
     sprite::Pose,
 };
 
@@ -107,6 +108,8 @@ pub struct Bricks {
     says: Option<String>,
     said_at: Option<f64>,
     dice: Dice,
+    /// When the foreman was last clicked.
+    nodded: Option<Instant>,
 }
 
 fn now_secs() -> u64 {
@@ -419,11 +422,13 @@ impl Bricks {
         }
         brick_art::paint_stack(ui.painter(), pos2(rect.right() - 46.0, ground), 50.0, kit::accent());
 
+        self.foreman(ui, pos2(rect.right() - 126.0, ground), desk.moves);
+
         // The buddy's words, in the sky over home.
         let time = ui.input(|i| i.time);
         match (&self.says, self.said_at) {
             (Some(says), Some(at)) if time - at < SPOKEN => {
-                let tag = Rect::from_min_max(pos2(rect.left() + 244.0, rect.top()), pos2((rect.left() + 500.0).min(rect.right() - 96.0), ground - 24.0));
+                let tag = Rect::from_min_max(pos2(rect.left() + 244.0, rect.top()), pos2((rect.left() + 500.0).min(rect.right() - 176.0), ground - 24.0));
                 buddy::speech_tag(ui, tag, pos2(tag.left() + 14.0, ground - 8.0), says, None, false);
             }
             _ => self.says = None,
@@ -431,6 +436,33 @@ impl Bricks {
 
         if build {
             self.build(desk, friends, time);
+        }
+    }
+
+    /// Hunter, the foreman: sits on the half-built wall and watches the work.
+    /// He says nothing; a click gets the slow blink.
+    fn foreman(&mut self, ui: &mut egui::Ui, foot: Pos2, moves: bool) {
+        const BLINK: f64 = 2.5;
+        const WALL: f32 = 30.0;
+        const SCALE: f32 = 2.6;
+        brick_art::paint_half_wall(ui.painter(), foot, WALL, kit::accent());
+        let moving = moves && ui.input(|i| i.focused);
+        let since = self.nodded.map(|at| at.elapsed().as_secs_f64()).filter(|t| *t < BLINK);
+        let (clip, t) = match since {
+            Some(t) if moving => ("blink", t),
+            _ => ("sit", if moving { ui.input(|i| i.time) } else { 0.0 }),
+        };
+        let seat = foot - vec2(0.0, brick_art::wall_seat(WALL));
+        igloo_art::paint_foreman(ui.painter(), clip, t, seat, SCALE);
+        if moving {
+            ui.ctx().request_repaint_after(Duration::from_secs_f64(1.0 / buddy3d::FRAMES));
+        }
+        let hit = Rect::from_min_max(seat - vec2(10.0, 22.0) * SCALE, foot + vec2(10.0 * SCALE, 0.0));
+        let response = ui.interact(hit, ui.scope_id().with("foreman"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Hunter"));
+        if response.on_hover_text("Hunter, the foreman").clicked() {
+            self.nodded = Some(Instant::now());
+            ui.ctx().request_repaint();
         }
     }
 
@@ -677,7 +709,7 @@ impl Bricks {
                 ui.add_space(space::S);
                 ui.vertical(|ui| {
                     ui.add_space(space::S);
-                    let says = self.says.clone().unwrap_or_else(|| "The pile grew.".to_owned());
+                    let says = self.says.clone().unwrap_or_else(|| "Your village kept earning.".to_owned());
                     ui.label(RichText::new(says).font(text_strong(17.0)).color(kit::pal::warm_white()));
                     ui.label(RichText::new(format!("{} and the crew cut for {}.", desk.name(), span(away.seconds))).font(text(14.0)).color(kit::pal::muted()));
                 });
@@ -697,7 +729,7 @@ impl Bricks {
                 });
             };
             if !away.gain.bonus.is_zero() {
-                line(ui, &|p, r| igloo_art::paint_shell(p, r.shrink(2.0)), &format!("+{} more from Mr. Walrus", away.gain.bonus.words()), kit::pal::amber());
+                line(ui, &|p, r| igloo_art::paint_shell(p, r.shrink(2.0)), &format!("+{} daily bonus", away.gain.bonus.words()), kit::pal::amber());
             }
             if sardine {
                 line(ui, &|p, r| igloo_art::paint_food(p, r, Food::Sardine, true), "1 sardine from the fishing hut", kit::pal::mint());
@@ -707,7 +739,7 @@ impl Bricks {
             }
             ui.add_space(space::M);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                hauled = kit::primary_button(ui, "Haul it in", true);
+                hauled = kit::primary_button(ui, "Collect", true);
             });
         });
         if hauled {
@@ -723,7 +755,7 @@ impl Bricks {
         let mut answer = None;
         boxed(ui, 620.0, |ui| {
             kit::mono_label(ui, "The Thaw", 11.0, kit::pal::amber(), 0.24);
-            ui.label(RichText::new("Let spring melt the village?").font(text_strong(18.0)).color(kit::pal::warm_white()));
+            ui.label(RichText::new("Start the village over for a permanent boost?").font(text_strong(18.0)).color(kit::pal::warm_white()));
             ui.add_space(space::M);
             let stars = u64::from(save.standing());
             ui.columns(2, |columns| {
@@ -734,12 +766,12 @@ impl Bricks {
                 ];
                 let stays = [
                     "The guest igloos".to_owned(),
-                    format!("{stars} frost stars more: the crew works {}% faster, for good", stars * rules::STAR_PERCENT),
+                    format!("NEW: {stars} frost stars. Your crew works {}% faster, forever", stars * rules::STAR_PERCENT),
                     "One memory, your pick".to_owned(),
                     "A snow globe of this Winter".to_owned(),
-                    "Your shells, treats, the ledger and everything else".to_owned(),
+                    "Your shells, treats, Mr. Walrus upgrades and everything else".to_owned(),
                 ];
-                for (ui, (title, color, list)) in columns.iter_mut().zip([("What goes", kit::pal::amber(), &goes[..]), ("What stays", kit::pal::mint(), &stays[..])]) {
+                for (ui, (title, color, list)) in columns.iter_mut().zip([("You lose", kit::pal::amber(), &goes[..]), ("You keep", kit::pal::mint(), &stays[..])]) {
                     ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                         kit::mono_label(ui, title, 11.0, color, 0.18);
                         ui.add_space(space::XS);
@@ -750,10 +782,10 @@ impl Bricks {
                 }
             });
             ui.add_space(space::S);
-            ui.label(RichText::new("Landmarks don't pay shells a second time. There's no hurry: the village is fine as it is.").font(text(13.0)).color(kit::pal::muted()));
+            ui.label(RichText::new("Rebuilt landmarks don't pay shells again. No rush: you can do this whenever you like.").font(text(13.0)).color(kit::pal::muted()));
             ui.add_space(space::M);
             ui.horizontal(|ui| {
-                if kit::primary_button(ui, "Let it melt", true) {
+                if kit::primary_button(ui, "Start over", true) {
                     answer = Some(true);
                 }
                 if kit::secondary_button(ui, "Not yet", true) {
@@ -880,7 +912,7 @@ impl Bricks {
     }
 }
 
-/// The footer: today's order, who is visiting, and how long the crew goes on.
+/// The footer: the daily bonus, who is visiting, and how long the crew goes on.
 fn footer(ui: &mut egui::Ui, desk: &Desk, friends: &[Friend]) {
     let save = desk.igloo.get();
     kit::divider(ui);
@@ -888,14 +920,14 @@ fn footer(ui: &mut egui::Ui, desk: &Desk, friends: &[Friend]) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
     let painter = ui.painter();
     let order = (rect.width() * 0.5).min(420.0);
-    let (loads, part) = rules::order(save);
-    let words = if save.today.brick_order { "Today's order · delivered".to_owned() } else { format!("Today's order · {loads} of {} loads", rules::LOADS) };
+    let (_, part) = rules::order(save);
+    let words = if save.today.brick_order { "Daily bonus · paid today".to_owned() } else { "Daily bonus · fills itself".to_owned() };
     small(painter, pos2(rect.left(), rect.top() + 6.0), Align2::LEFT_CENTER, &words, kit::accent());
     let shells = format!("+{}", economy::worth(save, economy::BRICKS_ORDER_MINUTES, economy::BRICKS_ORDER).short());
     amount(painter, pos2(rect.left() + order - 40.0, rect.top() + 6.0), 14.0, igloo_art::paint_shell, &shells, kit::pal::amber());
     line(painter, pos2(rect.left(), rect.bottom() - 2.0), order, part, kit::accent());
     ui.interact(Rect::from_min_size(rect.min, vec2(order, 20.0)), ui.scope_id().with("order"), Sense::hover())
-        .on_hover_text(format!("A load is {} shells of village work today: twenty minutes of your crew.", rules::load(save).words()));
+        .on_hover_text("Nothing to do: everything your village makes fills this bar. A full bar pays bonus shells, once a day.");
 
     let visiting = rules::visitors(save, friends);
     let words = match visiting.as_slice() {
@@ -937,44 +969,60 @@ fn bought_note(ui: &mut egui::Ui, desk: &mut Desk) {
     }
 }
 
-/// Mr. Walrus's ledger: the next page, and whether it can be signed.
+/// Mr. Walrus's doublings (his ledger, in the rules): what is on sale, when and for how much.
 fn ledger(ui: &mut egui::Ui, desk: &mut Desk) {
     let save = desk.igloo.get();
-    let pages = save.bricks.pages.min(rules::PAGES);
+    let bought = save.bricks.pages.min(rules::PAGES);
     let ready = rules::page_ready(save);
     let price = rules::page_price(&save.bricks);
-    let mut sign = false;
+    let mut buy = false;
     kit::card(ui, |ui| {
         let words = |ui: &mut egui::Ui, words: &str, color: Color32| {
             ui.label(RichText::new(words).font(text(14.0)).color(color));
         };
         kit::split_row(
             ui,
-            |ui| kit::mono_label(ui, "Mr. Walrus's ledger", 11.0, kit::pal::amber(), 0.18),
-            |ui| kit::mono_label(ui, &format!("Page {} of {}", (pages + 1).min(rules::PAGES), rules::PAGES), 11.0, kit::pal::muted(), 0.12),
+            |ui| kit::mono_label(ui, "Mr. Walrus's upgrade", 11.0, kit::pal::amber(), 0.18),
+            |ui| kit::mono_label(ui, &format!("{bought} bought so far"), 11.0, kit::pal::muted(), 0.12),
         );
         if ready == rules::Ready::Full {
-            words(ui, "The ledger is full.", kit::pal::warm_white());
+            words(ui, "You've bought every one.", kit::pal::warm_white());
             return;
         }
-        words(ui, "Everything the village earns doubles.", kit::pal::warm_white());
+        ui.label(RichText::new("Double your shells, forever").font(text_strong(18.0)).color(kit::pal::warm_white()));
+        words(ui, "Your village earns twice as much.", kit::pal::text());
         match ready {
+            rules::Ready::No { .. } if !save.bricks.has_crew() => words(ui, "Hire crew to start unlocking it.", kit::pal::text()),
             rules::Ready::No { hours_left, .. } => {
-                words(ui, &format!("Mr. Walrus is still reading. Ready after {} of village work.", kit::plural(hours_left as usize, "more hour")), kit::pal::text());
-                words(ui, &format!("Hours count while you have crew, with Banada closed too (up to {} h at a time).", rules::away_cap(&save.bricks) / 3600), kit::pal::muted());
-                words(ui, &format!("Price: {}", price.count()), kit::pal::muted());
+                words(ui, &format!("Unlocks in {}", kit::plural(hours_left as usize, "hour")), kit::pal::text());
+                let cap = rules::away_cap(&save.bricks) / 3600;
+                words(ui, &format!("Counts down with Banada closed too, up to {cap} h each time."), kit::pal::muted());
             }
-            ready => {
-                if let rules::Ready::Short(short) = ready {
-                    words(ui, &format!("{} more needed.", short.count()), kit::pal::muted());
-                }
-                sign = kit::secondary_button(ui, &format!("Sign · {}", price.count()), ready == rules::Ready::Yes);
-            }
+            rules::Ready::Short(short) => words(ui, &format!("{} more to go.", short.count()), kit::pal::muted()),
+            _ => {}
         }
+        ui.add_space(space::XS);
+        ui.horizontal(|ui| {
+            price_box(ui, price);
+            buy = kit::secondary_button(ui, "Buy", ready == rules::Ready::Yes);
+        });
     });
-    if sign {
+    if buy {
         desk.igloo.update(rules::sign_page);
     }
+}
+
+/// A price in its own amber box.
+fn price_box(ui: &mut egui::Ui, price: Shells) {
+    let color = kit::pal::amber();
+    egui::Frame::new().fill(color.gamma_multiply(0.08)).stroke(Stroke::new(1.0, color)).inner_margin(egui::Margin::symmetric(14, 8)).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+            igloo_art::paint_shell(ui.painter(), rect.shrink(1.0));
+            ui.add_space(space::XS);
+            ui.label(RichText::new(price.count()).font(text_strong(16.0)).color(color));
+        });
+    });
 }
 
 fn tools(ui: &mut egui::Ui, desk: &mut Desk) {

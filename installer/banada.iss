@@ -62,8 +62,8 @@ Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "banada.exe"; Flags: ignorev
 [Icons]
 ; The AppUserModelID lets Banada's Windows pop-ups show under its own name
 ; (services/background.rs APP_ID). It must match that, and never change.
-Name: "{autoprograms}\Banada"; Filename: "{app}\banada.exe"; AppUserModelID: "Banada.App"
-Name: "{autodesktop}\Banada"; Filename: "{app}\banada.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Banada"; Filename: "{app}\banada.exe"; AppUserModelID: "Banada.App"; Check: NewShortcut('{autoprograms}\Banada.lnk')
+Name: "{autodesktop}\Banada"; Filename: "{app}\banada.exe"; Tasks: desktopicon; Check: NewShortcut('{autodesktop}\Banada.lnk')
 
 [Registry]
 ; "Start Banada when I sign in" (Settings) adds this value; uninstalling removes it.
@@ -74,3 +74,5 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Filename: "{app}\banada.exe"; Description: "{cm:LaunchProgram,Banada}"; Flags: nowait postinstall skipifsilent
 ; Silent install (an update from inside Banada): start the new version.
 Filename: "{app}\banada.exe"; Flags: nowait; Check: WizardSilent
+
+#include "shortcuts.iss"

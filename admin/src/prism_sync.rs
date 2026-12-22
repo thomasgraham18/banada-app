@@ -785,8 +785,10 @@ pub fn look(ws: &Workspace, pack_id: &str, server: Option<&ServerInfo>, cache: &
         let chosen = link.mods.entry(key.clone()).or_insert_with(|| default_dest(&jar.info, blocked, has_server));
         // A mod for players' games only never goes to the server. A link made
         // before says it did: forget that, and leave the server's copy be.
+        // One set to "Server only" stays with friends who have it already.
         if jar.info.client_only() {
-            *chosen = Dest::of(chosen.friends(), false);
+            let friends = chosen.friends() || (*chosen == Dest::Server && published.contains_key(key));
+            *chosen = Dest::of(friends, false);
             link.synced.remove(key);
             synced_after.remove(key);
         }
