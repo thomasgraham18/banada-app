@@ -387,6 +387,11 @@ function Other-Release {
 function Check-Clean {
     $dirty = @(git status --porcelain)
     if ($LASTEXITCODE -ne 0) { Stop-Here "git can't read $root." }
+    # Cargo rewrites Cargo.lock by itself when it builds. A change to it alone is nobody's work.
+    if ($dirty.Count -eq 1 -and $dirty[0] -match '^ M Cargo\.lock$') {
+        git restore -- Cargo.lock
+        $dirty = @(git status --porcelain)
+    }
     if ($dirty.Count) {
         Write-Host ($dirty -join "`n")
         Stop-Here "these files in $root have changes that aren't committed: $(($dirty | ForEach-Object { $_.Substring(3) }) -join ', '). Someone may still be working on them. Nothing was changed." "dirty"
@@ -858,6 +863,9 @@ if (-not $resume) {
         $script:written = $hashes
         Write-Mark "files_set" @{ head = [string]$head; hashes = $hashes }
     }
+    # Cargo.lock holds the version too, and goes into the same commit.
+    cargo update --workspace --offline
+    if ($LASTEXITCODE -ne 0) { Write-Host "Cargo.lock wasn't brought up to date; the build does it." -ForegroundColor Yellow }
     Mark-Files
     $script:setting = $false
 
