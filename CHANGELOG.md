@@ -26,6 +26,21 @@ Semantic Versioning.
 - **Mr. Walrus's help can't buy a seat** among friends, on any day, until those shells are spent.
 
 ### Fixed
+- In the smallest window, **Request help** no longer covers the sidebar's last lines.
+- Igloo Hold'em: your speech bubble and the result no longer cover your cards, and the small table's words have room.
+- Snow Run's Igloo board shows names in the smallest window.
+- Igloo 21: tags, buddies and names at the friends' table no longer overlap in the smallest window.
+- Igloo 21: **Next hand**, **See the board** and **Take a seat** are in the middle like the other buttons.
+- Mr. Walrus's speech bubble in Igloo 21 points at Mr. Walrus again.
+- A big buddy's aura no longer covers **Cut a brick** or gets cut off when trying something on.
+- Mods: in the smallest window the buttons go under the words instead of over them.
+- Buttons, links and sliders that stand side by side are level with each other.
+- Downloads says **Choose folder** while there is no folder yet.
+- The Mods page's list of games lines up with its title.
+- Numbers have a comma for thousands everywhere, and huge ones are written right.
+- Home counts only the friends who are here.
+- Banada Admin: in a small window the Server page's buttons go under its title, and the cards are evenly spaced.
+- Banada Panel: in a small window the page is no longer cut off on the right.
 - The dealer is called **Mr. Walrus** everywhere; some pages still said "the Old Walrus".
 - Igloo 21 wrote "the walrus" in some places and "the Walrus" in others.
 - Brick by Brick's "Early risers" memory now says five more snowmen each time it is picked, which is what it does.

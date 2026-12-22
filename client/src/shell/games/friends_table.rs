@@ -590,27 +590,24 @@ impl FriendsTable {
             _ => format!("{} are at the table.", listed(&there)),
         };
         let free = answer.seats.iter().any(|c| c.key.is_empty() || c.show || c.gone);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = space::M;
-            if free {
+        if free {
+            kit::centred_row(ui, "seat", |ui| {
                 if kit::primary_button(ui, "Take a seat", !self.service.posting()) {
                     self.service.send(Ask::Sit { seat: None });
                     ui.ctx().request_repaint();
                 }
-                words(ui, &who, kit::pal::text());
-            } else {
-                words(ui, &format!("All five seats are taken. You can watch. {who}"), kit::pal::text());
-            }
-        });
+            });
+        }
+        let line = if free { who } else { format!("All five seats are taken. You can watch. {who}") };
+        ui.vertical_centered(|ui| words(ui, &line, kit::pal::text()));
         ui.add_space(space::S);
         let mut nav = None;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = space::M;
+        kit::centred_row(ui, "pot", |ui| {
             if kit::secondary_button(ui, "Play for the pot", true) {
                 nav = Some(Nav::Go(Page::GameNight));
             }
-            words(ui, "Ten rounds against each other, for shells.", kit::pal::muted());
         });
+        ui.vertical_centered(|ui| words(ui, "Ten rounds against each other, for shells.", kit::pal::muted()));
         nav
     }
 
@@ -688,6 +685,8 @@ impl FriendsTable {
         if wait > 0.0 {
             ui.ctx().request_repaint_after(Duration::from_secs_f64(wait));
         }
+        // As tall as the buttons from the start, so the words sit level.
+        ui.spacing_mut().interact_size.y = 30.0;
         kit::centred_row(ui, "reactions", |ui| {
             ui.spacing_mut().item_spacing = vec2(space::S, space::S);
             kit::mono_label(ui, &format!("{} can", desk.name()), 11.0, kit::pal::muted(), 0.14);
@@ -760,8 +759,9 @@ impl Baize<'_> {
         painter.rect_stroke(bubble, 0, Stroke::new(1.0, kit::pal::violet().gamma_multiply(0.7)), egui::StrokeKind::Inside);
         painter.galley(bubble.min + vec2(10.0, 7.0), galley, kit::pal::text());
 
-        // Its cards, a back where one is hidden.
-        let wc = card_size(h * 0.17);
+        // Its cards, a back where one is hidden. In a small table they shrink,
+        // to stay clear of the tags over the seats.
+        let wc = card_size((h * 0.17).min(h * 0.455 - 9.5 - 3.0 - (h * 0.23 + 7.0)));
         let shown = self.cloth.walrus;
         let step = (wc.x + 6.0).min(200.0 / shown.max(1) as f32);
         let from = middle - (step * shown.saturating_sub(1) as f32 + wc.x) / 2.0;
@@ -883,7 +883,7 @@ impl Baize<'_> {
         }
 
         // What is on it, under the cards.
-        let line = y(if hands > 1 { 0.785 } else { 0.755 });
+        let line = y(if hands > 1 { 0.775 } else { 0.755 });
         let laid = self.cloth.hands[i].first().filter(|c| hands == 1 && !c.is_empty());
         let total = laid.map(|c| cards::total_words(c));
         let gain = chair.gain.filter(|_| answer.over && lies && !self.cloth.busy(answer));
@@ -910,10 +910,14 @@ impl Baize<'_> {
             x += galley.size().x + 8.0;
         }
 
-        // The buddy, and what it is up to.
-        let foot = pos2(middle, y(0.908));
+        // The buddy, and what it is up to. In a small table the lines under it
+        // move up, to stay off the frame.
+        let owner_line = y(0.978).min(column.bottom() - 9.0);
+        let name_line = y(0.933).min(owner_line - 13.0);
+        let foot = pos2(middle, y(0.908).min(name_line - 8.0));
         if let Some(d) = &face.buddy {
-            let size = (h * 0.125).min(column.width() * 0.5) * (0.6 + 0.4 * d.relative_size().min(1.0));
+            // No taller than the room under what is bet.
+            let size = (h * 0.125).min(column.width() * 0.5).min(foot.y - line - 6.0) * (0.6 + 0.4 * d.relative_size().min(1.0));
             let reaction = chair.reaction.filter(|_| time - self.reactions[i].1 < REACT_SHOW_MS as f64 / 1000.0);
             let won = gain.is_some_and(|g| g > 0);
             let since = (time - self.reactions[i].1) as f32;
@@ -953,13 +957,13 @@ impl Baize<'_> {
         }
         let name = painter.layout_job(egui::text::LayoutJob::simple_singleline(face.pal.clone(), text_strong(13.0), fade(kit::pal::warm_white())));
         let half = (column.width() - 6.0).min(name.size().x) / 2.0;
-        kit::paint::text_elided(painter, pos2(middle - half, y(0.933)), &face.pal, text_strong(13.0), fade(kit::pal::warm_white()), column.width() - 6.0);
+        kit::paint::text_elided(painter, pos2(middle - half, name_line), &face.pal, text_strong(13.0), fade(kit::pal::warm_white()), column.width() - 6.0);
         let (under, color) = if chair.show {
             (if column.width() < 140.0 { "For show".to_owned() } else { "Plays for show".to_owned() }, kit::pal::muted())
         } else {
             (face.owner.chars().take(12).collect(), if mine { kit::accent() } else { kit::pal::muted() })
         };
-        centred(painter, pos2(middle, y(0.978)), &under, 10.0, color, 0.14);
+        centred(painter, pos2(middle, owner_line), &under, 10.0, color, 0.14);
     }
 }
 

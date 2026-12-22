@@ -56,7 +56,11 @@ impl Controls {
             }
         });
         ui.add_space(space::XS);
+        // As tall as the buttons from the start, so the slider sits level.
+        let usual = std::mem::replace(&mut ui.spacing_mut().interact_size.y, 30.0);
         kit::centred_row(ui, "holdem-raise", |ui| {
+            // The row is that tall now; the slider keeps its own size.
+            ui.spacing_mut().interact_size.y = usual;
             ui.spacing_mut().item_spacing.x = space::S;
             let range = legal.raise;
             let (low, high) = range.unwrap_or((0, 1));
@@ -72,6 +76,7 @@ impl Controls {
             }
             extra(ui);
         });
+        ui.spacing_mut().interact_size.y = usual;
         chosen
     }
 }
