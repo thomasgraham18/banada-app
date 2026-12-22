@@ -665,8 +665,8 @@ fn preview_game(state: &str, seed: u64, mut seats: Vec<Option<Pal>>) -> Option<S
     if duel {
         // Down to two, late in the game.
         let other = 3;
-        for i in 0..SEATS {
-            solo.stacks[i] = match i {
+        for (i, stack) in solo.stacks.iter_mut().enumerate() {
+            *stack = match i {
                 ME => if state == "won" { 4000 } else { 1000 },
                 _ if i == other => if state == "won" { 2000 } else { 5000 },
                 _ => 0,

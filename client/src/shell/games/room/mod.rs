@@ -75,6 +75,9 @@ pub struct GameRoom {
     picking: night::Picking,
     /// Where the night sends the player.
     go: Option<Page>,
+    /// A made-up night, for looking at the screen.
+    #[cfg(feature = "ui-testing")]
+    pretend: Option<NightState>,
     /// A table just asked for: shown when it arrives.
     wanted: Option<NightGame>,
     on_screen: bool,
@@ -127,6 +130,7 @@ impl GameRoom {
     /// the Walrus owes. `signed_in`: there is an account or an approved PC to
     /// ask with. Returns what to pop up.
     pub(super) fn poll(&mut self, ctx: &egui::Context, signed_in: bool, igloo: &mut Igloo, friends: &[Friend], notes: &mut Notifications) -> Vec<News> {
+        self.pay_solo(igloo, notes);
         if !signed_in {
             return Vec::new();
         }
@@ -149,6 +153,17 @@ impl GameRoom {
             }
         }
         std::mem::take(&mut self.news)
+    }
+
+    /// Games against buddies are paid here: the site never sees them.
+    fn pay_solo(&mut self, igloo: &mut Igloo, notes: &mut Notifications) {
+        let done: Vec<(u64, bool)> = self.solo.iter().filter_map(|r| Some((r.id, r.won(ME)?))).filter(|d| !igloo.get().room_paid.contains(&d.0)).collect();
+        for (id, won) in done {
+            let shells = igloo.update(|i| economy::solo_game(i, id, won));
+            if shells > 0 {
+                notes.push(Level::Success, format!("The Old Walrus paid you {shells} shells"), "For your first game against the buddies today.");
+            }
+        }
     }
 
     fn heard_rooms(&mut self, answer: &Answer, friends: &[Friend]) {
@@ -307,9 +322,41 @@ impl GameRoom {
         }
     }
 
+    /// `night <state>` of the screen tests: what the site might say, with
+    /// the lineup's friends at the table.
+    #[cfg(feature = "ui-testing")]
+    pub(super) fn test_night(&mut self, state: &str, friends: &[Friend]) {
+        use banada_core::gamenight::{Guest, NightView};
+        let now = now_ms() / 1000;
+        let phase = match state {
+            "planned" => Some(Phase::Planned),
+            "doors" => Some(Phase::Doors),
+            "playing" => Some(Phase::Playing),
+            _ => None,
+        };
+        let guest = |key: &str, i: usize| {
+            let votes = if i % 2 == 0 { vec![NightGame::Holdem] } else { vec![NightGame::Igloo21, NightGame::Holdem] };
+            let rsvp = Some(if i == 3 { Rsvp::Maybe } else { Rsvp::In });
+            Guest { key: key.to_owned(), rsvp, votes, seated: phase != Some(Phase::Planned) && i < 3, ..Default::default() }
+        };
+        let night = phase.map(|phase| NightView {
+            at: if phase == Phase::Planned { now + 7 * 3600 } else { now },
+            caller: friends.first().map_or_else(String::new, |f| f.key.clone()),
+            phase,
+            guests: std::iter::once("me").chain(friends.iter().map(|f| f.key.as_str())).enumerate().map(|(i, k)| guest(k, i)).collect(),
+            game: (phase == Phase::Playing).then(|| "igloo21".to_owned()),
+            round: 4,
+        });
+        let crown = friends.get(1).map(|f| f.key.clone()).into_iter().collect();
+        self.pretend = (state != "off").then(|| NightState { night, crown, won: 2, you: "me".to_owned(), now, ..Default::default() });
+    }
+
     /// Game Night, once the site has been heard.
     fn night(&mut self, ui: &mut egui::Ui, desk: &Desk, friends: &[Friend]) {
-        let Some(state) = self.service.as_ref().and_then(Service::answer).map(|a| a.night.clone()) else { return };
+        let heard = self.service.as_ref().and_then(Service::answer).map(|a| a.night.clone());
+        #[cfg(feature = "ui-testing")]
+        let heard = self.pretend.clone().or(heard);
+        let Some(state) = heard else { return };
         match night::show(ui, &state, &mut self.picking, desk, friends) {
             Some(night::Press::Ask(ask)) => self.send(Ask::Night { ask }),
             Some(night::Press::Play(game)) => self.play_night(game),
@@ -371,7 +418,7 @@ impl GameRoom {
                         self.send(Ask::Open { game: kind.game, invite: Vec::new(), options: options.clone() });
                         self.wanted = Some(kind.game);
                     }
-                    if kit::secondary_button(ui, "Against buddies", true) {
+                    if kind.fill > 0 && kit::secondary_button(ui, "Against buddies", true) {
                         self.open_solo(kind.game, options, desk, friends);
                     }
                 });

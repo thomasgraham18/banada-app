@@ -68,7 +68,7 @@ pub fn equity(hole: [Card; 2], board: &[Card], opponents: usize, dice: &mut Rng)
         let mine = best(&seven).rank;
         let mut sharing = 1;
         let mut beaten = false;
-        for theirs in unseen[missing..drawn].chunks_exact(2) {
+        for theirs in unseen[missing..drawn].as_chunks::<2>().0 {
             seven[..2].copy_from_slice(theirs);
             let rank = best(&seven).rank;
             beaten |= rank > mine;

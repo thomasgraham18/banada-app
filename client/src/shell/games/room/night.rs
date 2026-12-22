@@ -157,12 +157,16 @@ fn table(ui: &mut egui::Ui, state: &NightState, night: &NightView, desk: &Desk, 
         ui.horizontal_wrapped(|ui| {
             for game in votable() {
                 let count = night.guests.iter().filter(|g| g.votes.contains(&game)).count();
-                let mut on = mine.contains(&game);
+                let on = mine.contains(&game);
                 let label = if count == 0 { name_of(game).to_owned() } else { format!("{}  {count}", name_of(game)) };
-                if ui.toggle_value(&mut on, RichText::new(label).font(text(14.0))).changed() {
+                let chip = egui::Button::new(RichText::new(label).font(text(14.0)))
+                    .selected(on)
+                    .frame_when_inactive(true)
+                    .stroke(Stroke::new(1.0, if on { kit::accent() } else { kit::pal::muted() }));
+                if ui.add(chip).clicked() {
                     let mut games = mine.clone();
                     games.retain(|&g| g != game);
-                    if on {
+                    if !on {
                         games.push(game);
                     }
                     *press = Some(Press::Ask(NightAsk::Vote { games }));
@@ -212,8 +216,8 @@ fn table(ui: &mut egui::Ui, state: &NightState, night: &NightView, desk: &Desk, 
 /// The round table: seated and IN buddies round it, MAYBEs behind, dimmed.
 fn seats(ui: &mut egui::Ui, state: &NightState, night: &NightView, desk: &Desk, friends: &[Friend]) {
     let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(vec2(width, 230.0), Sense::hover());
-    let centre = pos2(rect.center().x, rect.top() + 122.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 246.0), Sense::hover());
+    let centre = pos2(rect.center().x, rect.top() + 134.0);
     let radius = vec2((width * 0.36).min(270.0), 62.0);
     let painter = ui.painter();
     painter.add(egui::epaint::EllipseShape::stroke(centre, radius * 0.72, Stroke::new(1.5, kit::accent())));
@@ -248,12 +252,12 @@ fn seats(ui: &mut egui::Ui, state: &NightState, night: &NightView, desk: &Desk, 
     for (at, name, dressed, dim) in placed {
         let alpha = if dim { 0.4 } else { 1.0 };
         if let Some(d) = dressed {
-            let size = 60.0 * (0.65 + 0.35 * d.relative_size().min(1.0));
+            let size = 76.0 * (0.65 + 0.35 * d.relative_size().min(1.0));
             let foot = buddy::standing(&d, at + vec2(0.0, 24.0), size);
             art::paint_buddy(painter, &d, foot, size, kit::sprite::Pose { alpha, ..Default::default() });
         }
         let color: Color32 = if name == "You" { kit::accent() } else { kit::pal::warm_white() };
-        painter.text(at + vec2(0.0, 36.0), Align2::CENTER_CENTER, name, text_strong(12.0), color.gamma_multiply(alpha));
+        painter.text(at + vec2(0.0, 38.0), Align2::CENTER_CENTER, name, text_strong(12.0), color.gamma_multiply(alpha));
     }
     if night.guests.is_empty() {
         painter.text(centre, Align2::CENTER_CENTER, "Nobody yet", text(13.0), kit::pal::muted());

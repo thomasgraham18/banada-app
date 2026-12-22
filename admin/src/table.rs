@@ -1,5 +1,5 @@
 //! The friends' table of Igloo 21 (`banada_core::table`): five seats, one
-//! clock, the Old Walrus. Only the site server has it.
+//! clock, Mr. Walrus. Only the site server has it.
 //!
 //! The table itself (`Game`) is in memory: a restart takes it away, and each
 //! app gets back a bet on a round that never ended. Only what is owed for

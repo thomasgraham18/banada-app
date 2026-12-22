@@ -1337,6 +1337,11 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let _watch = Stuck(std::time::Instant::now(), "drawing");
         let ctx = ui.ctx().clone();
+        // Only a window that can be seen is drawn. eframe shows one that was
+        // started in the tray (`--tray`) at its first frame, whatever we asked.
+        if self.hidden {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        }
         #[cfg(debug_assertions)]
         self.screenshot.poll(&ctx);
         if self.jam.asking() {
@@ -2062,7 +2067,7 @@ mod tests {
     fn every_buddy_has_a_picture_for_discord() {
         use banada_core::buddy::{Buddy, Glow, Species};
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/buddies");
-        for &species in Species::ALL {
+        for &species in Species::BASIC {
             for &glow in Glow::ALL {
                 for &accent in Glow::ALL {
                     let name = buddy_picture(&Buddy { species, glow, accent, ..Buddy::of("x") });

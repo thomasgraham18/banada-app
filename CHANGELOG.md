@@ -11,6 +11,24 @@ Semantic Versioning.
 - **Trophies and Thaw & Order:** a trophy shelf for every buddy (the newest one carried on Home), boards for every
   game, and Mr. Walrus's rulings on who did what to whom. News of friends who played your buddy while you were out,
   and a switch, "Friends hear about my games".
+
+### Fixed
+- The dealer is called **Mr. Walrus** everywhere; some pages still said "the Old Walrus".
+- Igloo 21 wrote "the walrus" in some places and "the Walrus" in others.
+- Brick by Brick's "Early risers" memory now says five more snowmen each time it is picked, which is what it does.
+
+## [0.32.0] - 2026-12-22
+
+### Added
+- **Under the Ice:** hide the kraken, the megalodon and friends under a frozen lake, then drill for the other side's.
+- **Whiteout:** our own card game for two to six. Empty your hand before the storm hits.
+- **Cold Bluff:** hide your dice, bluff about them and call the liar, while your buddy struggles to keep a straight face.
+- **Snow Doodle:** draw in the snow while friends on a call guess the word.
+- **Icefall:** drop ice blocks and line up four, against a friend or a buddy. The winner's buddy dances on the pile.
+  Find it under Game Night.
+- **Game Night:** pick an evening and the Banada bot posts it in Discord. Everyone's buddies gather round one table,
+  you vote on Igloo Hold'em or Igloo 21, and the winner's buddy wears the Night Crown until the next one. Turning up
+  and playing earns shells, and so does your first game against the buddies each day. Needs the new site server and bot.
 - **Igloo Hold'em:** real Texas Hold'em, dealt by the Old Walrus. Play solo against the buddies, each with a temper
   and a tell of its own, or sit down with up to five friends at the friends' table.
 - **Chips games or shell games:** a chips game is free and the Walrus pays the winners. In a shell game everyone
@@ -53,6 +71,7 @@ Semantic Versioning.
 - A world restore that fails part way (a full disk, say) now leaves your world as it was.
 - The Minecraft server's daily restart now happens while Banada Panel or Admin is minimized.
 - The server can no longer be started while a backup is being restored, and closing the app waits for that work.
+- **Banada stays in the tray when it starts with Windows.** Its window came up by itself anyway.
 - **Packs show up right after you sign in**, or once you're let in. Before, they could stay missing for a long time.
 - **Request help copes with slow internet:** the download carries on where it got to instead of starting again, gives
   up with a clear message if nothing arrives, and its bar no longer fills long before it's done. If it doesn't get

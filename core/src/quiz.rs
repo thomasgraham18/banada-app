@@ -169,7 +169,7 @@ impl Answers {
             Grab::Cocoa => &[(Bear, 2), (Hare, 2)],
             Grab::Nothing => &[(Crab, 4)],
         });
-        weights(Species::ALL, &extra)
+        weights(Species::BASIC, &extra)
     }
 
     fn temper_weights(&self) -> Vec<u32> {
@@ -212,10 +212,10 @@ impl Answers {
     pub fn buddy_among(&self, install_id: &str, taken: &[Species]) -> Buddy {
         let free = Species::free(taken);
         let by_species: Vec<u32> =
-            Species::ALL.iter().zip(self.species_weights()).map(|(s, w)| if free.contains(s) { w } else { 0 }).collect();
+            Species::BASIC.iter().zip(self.species_weights()).map(|(s, w)| if free.contains(s) { w } else { 0 }).collect();
         let glow = Glow::ALL[roll("glow", install_id, &weights(Glow::ALL, &[(banana_glow(self.banana), 4)]))];
         Buddy {
-            species: Species::ALL[roll("species", install_id, &by_species)],
+            species: Species::BASIC[roll("species", install_id, &by_species)],
             glow,
             accent: Buddy::accent_for(install_id, glow),
             temper: Temper::ALL[roll("temper", install_id, &self.temper_weights())],
@@ -324,7 +324,7 @@ mod tests {
 
     #[test]
     fn the_boards_example() {
-        // 3 AM, mostly dogs and a friend's hand: the animals in `Species::ALL`'s order.
+        // 3 AM, mostly dogs and a friend's hand: the animals in `Species::BASIC`'s order.
         let w = BOARD.species_weights();
         assert_eq!(w, [1, 3, 1, 5, 3, 3, 1, 2, 1, 1, 4, 4]);
         let percent: Vec<u32> = w.iter().map(|w| (w * 100 + 14) / 29).collect();
@@ -368,7 +368,7 @@ mod tests {
                 *s += f64::from(w) / sum / all;
             }
         }
-        assert_eq!(share.len(), Species::ALL.len());
+        assert_eq!(share.len(), Species::BASIC.len());
         assert!(share.iter().all(|s| (0.065..=0.105).contains(s)), "{share:?}");
     }
 
@@ -381,7 +381,7 @@ mod tests {
             assert_eq!(answers.aura(ID).tidy(), answers.aura(ID));
         }
         // Nothing is ruled out, whatever the answers.
-        assert_eq!(ids(4000).map(|id| BOARD.buddy(&id).species).collect::<HashSet<_>>().len(), Species::ALL.len());
+        assert_eq!(ids(4000).map(|id| BOARD.buddy(&id).species).collect::<HashSet<_>>().len(), Species::BASIC.len());
         assert_eq!(ids(4000).map(|id| BOARD.buddy(&id).temper).collect::<HashSet<_>>().len(), 5);
         assert_eq!(ids(4000).map(|id| BOARD.buddy(&id).glow).collect::<HashSet<_>>().len(), 4);
     }
@@ -403,15 +403,15 @@ mod tests {
         assert_eq!(BOARD.buddy_among(ID, &[]), BOARD.buddy(ID), "nothing taken, nothing changes");
         // All but one taken: the one left is the only possible roll.
         let left = Species::Seal;
-        let taken: Vec<Species> = Species::ALL.iter().copied().filter(|s| *s != left).collect();
+        let taken: Vec<Species> = Species::BASIC.iter().copied().filter(|s| *s != left).collect();
         assert!(ids(300).all(|id| BOARD.buddy_among(&id, &taken).species == left));
         // Still random among the rest, and the answers still tilt it.
         let some = [Species::Puffin, Species::Fox];
         let seen: HashSet<_> = ids(2000).map(|id| BOARD.buddy_among(&id, &some).species).collect();
-        assert_eq!(seen.len(), Species::ALL.len() - 2);
+        assert_eq!(seen.len(), Species::BASIC.len() - 2);
         assert!(!seen.contains(&Species::Puffin) && !seen.contains(&Species::Fox));
         // Everything taken: a repeat, not a crash.
-        assert!(ids(50).all(|id| Species::ALL.contains(&BOARD.buddy_among(&id, Species::ALL).species)));
+        assert!(ids(50).all(|id| Species::BASIC.contains(&BOARD.buddy_among(&id, Species::BASIC).species)));
     }
 
     #[test]
