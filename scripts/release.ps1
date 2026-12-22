@@ -37,10 +37,12 @@ param(
     # For trial runs: don't install Banada Admin, and restart a test server, not the real one.
     [switch] $NoInstall,
     [string] $ServerTask = "BanadaServer",
-    # For the owner's PCs only: published beside the site, into <workspace>\private, which
-    # the site server hands to no one else.
-    [switch] $Private
+    # Without it the release is for the owner's PCs only: published beside the site, into
+    # <workspace>\private, which the site server hands to no one else. A test build
+    # (-ServerUrl) from release-now.ps1 goes the same way; one run by hand does not.
+    [switch] $Everyone
 )
+$Private = -not $Everyone -and (-not $ServerUrl -or $ServerTask -eq "BanadaServerTest")
 
 # Not "Stop": cargo writes progress to stderr, which Windows PowerShell 5.1
 # would treat as an error. Every step checks $LASTEXITCODE instead.

@@ -57,7 +57,8 @@ shutil.copytree(private / "app", site / "app", dirs_exist_ok=True)
 shutil.rmtree(private)
 """
 
-STUB_RELEASE = r'''param($Site, $Notes, $Events, $ServerUrl, [switch] $NoInstall, $ServerTask, [switch] $Private)
+STUB_RELEASE = r'''param($Site, $Notes, $Events, $ServerUrl, [switch] $NoInstall, $ServerTask, [switch] $Everyone)
+$Private = -not $Everyone
 $script:EventsFile = $Events
 . (Join-Path $PSScriptRoot "release-steps.ps1")
 if ($env:STUB_RELEASE -eq "fail") { exit 1 }

@@ -49,6 +49,8 @@ Semantic Versioning.
 - Brick by Brick's "Early risers" memory now says five more snowmen each time it is picked, which is what it does.
 
 ### Behind the scenes
+- **Banada Admin, "Only me":** a release reaches only the owner's PCs until he gives it to everyone, so he can try it first.
+- **Banada Admin, closed for work:** one switch shuts Banada for everyone else with a message of his choosing, and keeps approvals, buddies, shells and saves.
 - A full release no longer runs the tests again when they have already passed on GitHub for the same commit.
 - While Banada is in development, releases skip the tests and use faster build settings, so they take a fraction of the time. The download is a little bigger.
 - A release says before it starts if the website's download can't be updated because GitHub is signed out.

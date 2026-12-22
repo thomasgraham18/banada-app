@@ -1061,9 +1061,13 @@ fn shut_out(shared: &Shared, request: &tiny_http::Request) -> bool {
 /// tells the owner about trouble. Packs and what friends share do not.
 fn open_while_closed(method: &Method, url: &str) -> bool {
     if *method == Method::Post {
-        return matches!(url, "/event" | "/report" | "/diag");
+        return matches!(url, "/event" | "/report" | "/diag" | "/auth/signout");
     }
-    url == "/status"
+    // The shared tables can still be read, so a round already played is paid;
+    // nothing can be bet or joined (those are posts).
+    let table = url.split('?').next().is_some_and(|path| matches!(path, "/table" | "/holdem" | "/room"));
+    table
+        || url == "/status"
         || url == "/wait"
         || url.starts_with("/wait?")
         || matches!(route(url), Some(Target::List(_) | Target::CatalogSig | Target::AppFeed(_) | Target::AppFile(_)))

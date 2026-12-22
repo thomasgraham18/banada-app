@@ -82,6 +82,10 @@ fn act(app: &mut App, press: Press) {
             owner.pcs.remove(&id);
         }
         Press::Close => {
+            // The PC this is pressed on is his: never shut it out.
+            if let Some(id) = &app.owner.this_pc {
+                owner.pcs.insert(id.clone());
+            }
             if !owner.closed {
                 owner.message_before = on_home;
             }

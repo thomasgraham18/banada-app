@@ -527,6 +527,11 @@ if ($resume) {
         $versions = @($pending)
         $labels = @("$pending   on your PCs now")
         $picked = 0
+        # With nobody to ask, only an explicit "promote" may give it out.
+        if ($Unattended -and $Audience -ne "promote") {
+            Write-Host "Nothing new to build. $pending is on the owner's PCs only."
+            Finish 0
+        }
         $Audience = "promote"
     }
 }
@@ -897,7 +902,7 @@ Check-Clean
 $events = $script:EventsFile
 if (-not $events) { $events = Join-Path $temp "events.jsonl"; Remove-Item $events -ErrorAction SilentlyContinue }
 $release = @("-Site", $Site, "-Notes", $notesFile, "-Events", $events)
-if (-not $toAll) { $release += "-Private" }
+if ($toAll) { $release += "-Everyone" }
 if ($Scratch) {
     $release += @("-ServerUrl", $Live, "-NoInstall", "-ServerTask", "BanadaServerTest")
 }
