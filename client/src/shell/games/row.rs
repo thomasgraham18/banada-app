@@ -50,9 +50,9 @@ fn cell(space: usize) -> (usize, usize) {
     }
 }
 
-/// A seat's colour: its buddy's own glow.
-fn colour(table: &Table, seat: usize) -> Color32 {
-    table.looks.get(seat).and_then(|l| l.as_ref()).map_or_else(kit::accent, |d| banada_ui::buddy::glow_color(d.buddy.glow))
+/// A seat's colour. By seat, not by buddy: two buddies can glow alike.
+fn colour(seat: usize) -> Color32 {
+    [kit::pal::amber, kit::pal::violet, kit::pal::mint, kit::pal::coral, kit::accent, kit::pal::warm_white][seat % 6]()
 }
 
 fn name<'a>(table: &Table<'a>, seat: usize) -> &'a str {
@@ -163,14 +163,37 @@ fn receipt_words(what: For) -> &'static str {
 pub fn show(ui: &mut egui::Ui, view: &View, table: &Table) -> Option<Move> {
     let mut chosen = None;
     let width = ui.available_width();
-    let w = (width - SIDE - GAP).clamp(480.0, 760.0);
-    let h = (w * 0.76).min(ui.available_height().max(390.0));
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = GAP;
-        let (rect, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
-        board(ui, rect, view, table, &mut chosen);
-        ui.allocate_ui(vec2(SIDE, h), |ui| side(ui, view, table));
-    });
+    // Room for a column beside the board, or else the seats go above it and
+    // the story below.
+    let beside = width >= 480.0 + GAP + SIDE;
+    let w = if beside { (width - SIDE - GAP).min(760.0) } else { width.min(760.0) };
+    let h = (w * 0.64).clamp(372.0, 480.0);
+    if !beside {
+        ui.horizontal_wrapped(|ui| {
+            for seat in 0..view.players.len() {
+                purse(ui, view, table, seat);
+                ui.add_space(GAP);
+            }
+        });
+        ui.add_space(4.0);
+    }
+    // One block for both, so what is placed inside can't move what follows.
+    let across = if beside { w + GAP + SIDE } else { w };
+    let (area, _) = ui.allocate_exact_size(vec2(across, h), Sense::hover());
+    let rect = Rect::from_min_size(area.min, vec2(w, h));
+    board(ui, rect, view, table, &mut chosen);
+    if beside {
+        let column = Rect::from_min_max(pos2(rect.right() + GAP, area.top()), area.max);
+        let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(column));
+        for seat in 0..view.players.len() {
+            purse(ui, view, table, seat);
+        }
+        ui.separator();
+        story(ui, view, table, 8);
+    }
+    if !beside {
+        story(ui, view, table, 4);
+    }
     chosen
 }
 
@@ -195,7 +218,7 @@ fn board(ui: &mut egui::Ui, rect: Rect, view: &View, table: &Table, chosen: &mut
             _ => None,
         };
         let owner = spot.and_then(|s| view.spots[s].owner);
-        let line = owner.map_or_else(|| kit::pal::muted().gamma_multiply(0.5), |o| colour(table, o));
+        let line = owner.map_or_else(|| kit::pal::muted().gamma_multiply(0.5), |o| colour(o));
         kit::paint::neon_rect(&painter, r, if owner.is_some() { 1.6 } else { 1.0 }, line, if owner.is_some() { 0.5 } else { 0.0 });
         wrapped(&painter, pos2(r.center().x, r.top() + 2.0), label(space), if spot.is_some() { kit::pal::text() } else { kit::accent() });
         let Some(s) = spot else { continue };
@@ -226,12 +249,13 @@ fn board(ui: &mut egui::Ui, rect: Rect, view: &View, table: &Table, chosen: &mut
     pieces.sort_by(|a, b| a.0.y.total_cmp(&b.0.y));
     for (foot, seat) in pieces {
         if view.turn == seat && view.phase != Phase::Over {
-            kit::paint::glow(&painter, foot - vec2(0.0, 8.0), 20.0, colour(table, seat).gamma_multiply(0.5));
+            kit::paint::glow(&painter, foot - vec2(0.0, 8.0), 20.0, colour(seat).gamma_multiply(0.5));
         }
+        painter.line_segment([foot + vec2(-9.0, 2.0), foot + vec2(9.0, 2.0)], Stroke::new(2.0, colour(seat)));
         match table.looks.get(seat).and_then(|l| l.as_ref()) {
-            Some(look) => banada_ui::buddy::paint_stage(&painter, look, foot, 34.0, banada_ui::sprite::Pose::default(), None),
+            Some(look) => banada_ui::buddy::paint_buddy(&painter, look, foot, 40.0, banada_ui::sprite::Pose::default()),
             None => {
-                painter.circle_stroke(foot - vec2(0.0, 7.0), 6.0, Stroke::new(1.6, colour(table, seat)));
+                painter.circle_stroke(foot - vec2(0.0, 7.0), 6.0, Stroke::new(1.6, colour(seat)));
             }
         }
     }
@@ -257,7 +281,8 @@ fn middle(ui: &mut egui::Ui, lake: Rect, view: &View, table: &Table, chosen: &mu
 
     // His latest receipts, each open to a shout.
     let slips = Rect::from_min_max(pos2(lake.left() + 84.0, lake.top() + 14.0), pos2(lake.right() - 80.0, lake.top() + 92.0));
-    ui.scope_builder(egui::UiBuilder::new().max_rect(slips), |ui| {
+    {
+        let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(slips));
         for r in view.receipts.iter().rev().filter(|r| !r.closed).take(3) {
             ui.horizontal(|ui| {
                 // Owed and counted, both shown: spotting the gap is the game.
@@ -268,10 +293,11 @@ fn middle(ui: &mut egui::Ui, lake: Rect, view: &View, table: &Table, chosen: &mu
                 }
             });
         }
-    });
+    }
 
     let below = Rect::from_min_max(pos2(lake.left(), lake.top() + 96.0), lake.max);
-    ui.scope_builder(egui::UiBuilder::new().max_rect(below), |ui| {
+    {
+        let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(below));
         ui.vertical_centered(|ui| {
             if let Some(scores) = &view.scores {
                 thaw(ui, view, table, scores);
@@ -288,7 +314,7 @@ fn middle(ui: &mut egui::Ui, lake: Rect, view: &View, table: &Table, chosen: &mu
             }
             actions(ui, view, view.turn, chosen);
         });
-    });
+    }
 }
 
 fn actions(ui: &mut egui::Ui, view: &View, me: usize, chosen: &mut Option<Move>) {
@@ -357,6 +383,10 @@ fn thaw(ui: &mut egui::Ui, view: &View, table: &Table, scores: &[banada_core::ga
     ui.label(RichText::new("The ice breaks").color(kit::accent()).size(16.0));
     let mut order: Vec<usize> = (0..scores.len()).collect();
     order.sort_by_key(|&s| (std::cmp::Reverse(scores[s].total()), std::cmp::Reverse(view.owned(s))));
+    if let Some(&first) = order.first() {
+        let wins = if table.your == Some(first) { "win" } else { "wins" };
+        ui.label(RichText::new(format!("{} {wins}.", name(table, first))).color(colour(first)));
+    }
     egui::Grid::new("row_thaw").spacing(vec2(12.0, 2.0)).show(ui, |ui| {
         for head in ["", "pebbles", "spots", "built", "mayor", "sock", "total"] {
             ui.label(RichText::new(head).size(10.0).color(kit::pal::muted()));
@@ -364,35 +394,33 @@ fn thaw(ui: &mut egui::Ui, view: &View, table: &Table, scores: &[banada_core::ga
         ui.end_row();
         for seat in order {
             let s = &scores[seat];
-            ui.label(RichText::new(name(table, seat)).color(colour(table, seat)));
+            ui.label(RichText::new(name(table, seat)).color(colour(seat)));
             for n in [s.cash, s.spots, s.buildings, s.mayor, s.sock] {
                 ui.label(RichText::new(n.to_string()).size(11.0));
             }
-            ui.label(RichText::new(s.total().to_string()).strong());
+            ui.label(RichText::new(s.total().to_string()).size(12.0).color(kit::pal::text()));
             ui.end_row();
         }
     });
 }
 
-/// Everyone's pebbles, and the last few things that happened.
-fn side(ui: &mut egui::Ui, view: &View, table: &Table) {
-    ui.vertical(|ui| {
-        ui.set_width(SIDE);
-        for (seat, p) in view.players.iter().enumerate() {
-            ui.horizontal(|ui| {
-                let turn = view.turn == seat && view.phase != Phase::Over;
-                ui.label(RichText::new(format!("{}{}", if turn { "> " } else { "" }, name(table, seat))).color(colour(table, seat)));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let cash = RichText::new(format!("{}p", p.cash)).color(if p.cash < 0 { kit::pal::amber() } else { kit::pal::text() });
-                    ui.label(cash).on_hover_text(format!("{} spots, worth {}p in all{}", view.owned(seat), view.total(seat), if p.cash < 0 { ". On the Walrus's Tab" } else { "" }));
-                });
-            });
-        }
-        ui.separator();
-        let mut lines: Vec<String> = view.events.iter().rev().filter_map(|e| told(table, e)).take(8).collect();
-        lines.reverse();
-        for line in lines {
-            ui.label(RichText::new(line).size(10.5).color(kit::pal::muted()));
-        }
+/// A seat's name and pebbles; more on hover.
+fn purse(ui: &mut egui::Ui, view: &View, table: &Table, seat: usize) {
+    let p = &view.players[seat];
+    let turn = view.turn == seat && view.phase != Phase::Over;
+    let tab = if p.cash < 0 { ". On the Walrus's Tab" } else { "" };
+    let more = format!("{} spots, worth {}p in all{tab}", view.owned(seat), view.total(seat));
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(format!("{}{}", if turn { "> " } else { "" }, name(table, seat))).color(colour(seat)));
+        ui.label(RichText::new(format!("{}p", p.cash)).color(if p.cash < 0 { kit::pal::amber() } else { kit::pal::text() })).on_hover_text(more);
     });
+}
+
+/// The last few things that happened.
+fn story(ui: &mut egui::Ui, view: &View, table: &Table, most: usize) {
+    let mut lines: Vec<String> = view.events.iter().rev().filter_map(|e| told(table, e)).take(most).collect();
+    lines.reverse();
+    for line in lines {
+        ui.label(RichText::new(line).size(10.5).color(kit::pal::muted()));
+    }
 }
