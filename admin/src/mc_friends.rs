@@ -14,11 +14,17 @@ use std::{
 use banada_core::account::{public_key, Me, MinecraftMe};
 use mccp_core::{
     mcfriends::{Friend, Wanted, WANTED},
+    mcplayers::valid_name,
     mcprocess::write_replacing,
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{accounts::Accounts, mc_buddies, usage};
+use crate::{
+    accounts::{self, Accounts, NotLinked},
+    mc_buddies,
+    mojang::{self, LookupError},
+    usage,
+};
 
 const FILE: &str = "minecraft-friends.json";
 
@@ -107,6 +113,35 @@ pub fn export(workspace: &Path) -> Result<(), String> {
     mc_buddies::export(&dir, &accounts, &server)
 }
 
+/// The owner types someone's Minecraft name in Banada Admin. Asks Mojang, so
+/// call it off the UI thread. `Ok`: the name as Mojang spells it. `Err`: words
+/// for the owner.
+pub fn link_by_owner(workspace: &Path, mojang_api: &str, id: &str, name: &str) -> Result<String, String> {
+    let name = name.trim();
+    if !valid_name(name) {
+        return Err("That isn't a Minecraft name. They are up to 16 letters, numbers or _.".to_owned());
+    }
+    let player = mojang::player(mojang_api, name).map_err(|e| match e {
+        LookupError::Nobody => format!("No Minecraft account is called {name}. Check the spelling."),
+        LookupError::Trouble => "Mojang didn't answer. Try again in a minute.".to_owned(),
+    })?;
+    let dir = usage::dir_for_site(&workspace.join("site"));
+    match accounts::set_minecraft_by_owner(&dir, id, &player.uuid, &player.name).map_err(|e| e.to_string())? {
+        Ok(_) => {}
+        Err(NotLinked::Taken) => {
+            let all = Accounts::read(&dir)?;
+            let theirs = all.accounts.values().find(|a| a.minecraft.as_ref().and_then(|m| m.uuid.as_deref()) == Some(player.uuid.as_str()));
+            let who = theirs.map_or("somebody else", |a| a.name());
+            return Err(format!("{} is already linked to {who}. Clear it there first.", player.name));
+        }
+        // The owner has no limit.
+        Err(NotLinked::TooOften) => return Err("Changed too often.".to_owned()),
+    }
+    // A list that can't be written is said on the People card, which tries again.
+    let _ = export(workspace);
+    Ok(player.name)
+}
+
 /// Stop asking for anything in a server folder. Whoever is on its whitelist
 /// stays on it.
 fn withdraw(server: &Path) -> std::io::Result<()> {
@@ -129,7 +164,7 @@ pub fn fill(workspace: &Path, all: &Accounts, id: &str, me: &mut Me) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::accounts::{self, ApprovedBy, NotLinked, Profile};
+    use crate::accounts::{ApprovedBy, Profile};
 
     #[test]
     fn only_the_owners_or_the_roles_approval_gets_on() {
@@ -188,6 +223,52 @@ mod tests {
         change_settings(&workspace, &off).unwrap();
         change_settings(&workspace, &off).unwrap();
         assert_eq!(listed(), None);
+        let _ = fs::remove_dir_all(&workspace);
+    }
+
+    /// A made-up Mojang that knows Steve, on this PC.
+    fn fake_mojang(uuid: &str) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let found = format!(r#"{{"id":"{uuid}","name":"Steve"}}"#);
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut ask = [0; 2048];
+                let n = stream.read(&mut ask).unwrap_or(0);
+                let known = String::from_utf8_lossy(&ask[..n]).to_ascii_lowercase().contains("/minecraft/steve ");
+                let (status, body) = if known { ("200 OK", found.as_str()) } else { ("404 Not Found", "") };
+                let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        address
+    }
+
+    #[test]
+    fn the_owner_links_a_name_without_the_friends_limit() {
+        let workspace = std::env::temp_dir().join(format!("banada-mc-owner-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&workspace);
+        let dir = usage::dir_for_site(&workspace.join("site"));
+        for (n, id) in ["1000001", "1000002"].into_iter().enumerate() {
+            let profile = Profile { id: id.into(), username: format!("friend{n}"), ..Default::default() };
+            accounts::sign_in(&dir, &n.to_string().repeat(32), &profile, None, None, 1).unwrap();
+        }
+        // Their three changes are used up.
+        for at in [20, 21, 22] {
+            accounts::set_minecraft(&dir, "1000001", &at.to_string().repeat(16), "Alex", at).unwrap().unwrap();
+        }
+        let uuid = "a".repeat(32);
+        let mojang = fake_mojang(&uuid);
+        assert_eq!(link_by_owner(&workspace, &mojang, "1000001", " steve "), Ok("Steve".into()));
+        let link = Accounts::read(&dir).unwrap().accounts["1000001"].minecraft.clone().unwrap();
+        assert_eq!((link.uuid.as_deref(), link.changes.len()), (Some(uuid.as_str()), 3), "not counted against them");
+
+        let why = |id: &str, name: &str| link_by_owner(&workspace, &mojang, id, name).unwrap_err();
+        assert!(why("1000002", "Steve").contains("already linked to friend0"));
+        assert!(why("1000002", "Nobody_here").contains("No Minecraft account"));
+        assert!(why("1000002", "not a name").contains("isn't a Minecraft name"));
+        assert!(why("9999999", "Steve").contains("already linked"));
+        assert!(link_by_owner(&workspace, "http://127.0.0.1:1", "1000002", "Steve").unwrap_err().contains("didn't answer"));
         let _ = fs::remove_dir_all(&workspace);
     }
 }

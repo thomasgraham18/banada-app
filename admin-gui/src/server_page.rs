@@ -1,5 +1,6 @@
 //! Publishing: what is still waiting to go out (with one button for all
-//! of it), the message to friends, this PC's server and the public address.
+//! of it), the message to friends, an invite to copy, this PC's server and the
+//! public address.
 //! Drawn at the top of the Health page; there is no separate Publish page.
 
 use banada_admin::{site_settings::SiteSettings, Bump, PackPlan, PackState, PublishOptions};
@@ -112,6 +113,18 @@ pub fn publish_line(ctx: &crate::worker::Ctx, report: &banada_admin::PublishRepo
     line
 }
 
+/// The friends' download page (thomasg.ca, so it's up even when this PC is off).
+const DOWNLOAD_PAGE: &str = "https://thomasg.ca/banada";
+
+/// What "Copy invite" puts on the clipboard: the link, and the one thing a
+/// friend needs to know before the unsigned installer warns them.
+pub fn invite_text() -> String {
+    format!(
+        "I made an app called Banada that gets our mods and packs in one click. Download it here: {DOWNLOAD_PAGE}\n\
+         If Windows says it protected your PC, click More info, then Run anyway."
+    )
+}
+
 /// Publishing, the message to friends and this PC's server, as cards at the
 /// top of the Health page. There is no Publish page any more: packs are
 /// published where they are edited (the builder's Publish, Minecraft's
@@ -133,6 +146,7 @@ pub fn draw_cards(app: &mut App, ui: &mut egui::Ui) {
     };
     let mut publish = false;
     let mut toggle = false;
+    let mut copied_invite = false;
     let mut save_site = false;
     if app.site.is_none() {
         app.site = Some(SiteUi::load(app));
@@ -263,6 +277,20 @@ pub fn draw_cards(app: &mut App, ui: &mut egui::Ui) {
     }
 
     kit::card(ui, |ui| {
+        ui.label(RichText::new("Invite a friend").font(bold(16.0)).color(kit::pal::text()));
+        ui.label(RichText::new("Copies the download link with two lines to paste into Discord.").color(kit::pal::muted()));
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if outline_button(ui, "Copy invite", true) {
+                ui.ctx().copy_text(invite_text());
+                copied_invite = true;
+            }
+            ui.label(RichText::new(DOWNLOAD_PAGE).color(kit::pal::muted()));
+        });
+    });
+    ui.add_space(16.0);
+
+    kit::card(ui, |ui| {
         ui.label(RichText::new("Your server").font(bold(16.0)).color(kit::pal::text()));
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -304,6 +332,9 @@ pub fn draw_cards(app: &mut App, ui: &mut egui::Ui) {
         }
     });
 
+    if copied_invite {
+        app.status = Some(("Copied the invite. Paste it to a friend on Discord.".to_owned(), false));
+    }
     if toggle {
         app.toggle_server();
     }
@@ -443,6 +474,14 @@ fn publish_all(app: &mut App, notes: Option<String>) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_invite_has_the_link_and_the_smartscreen_steps() {
+        let text = super::invite_text();
+        assert!(text.contains("Download it here: https://thomasg.ca/banada\n"), "{text}");
+        assert!(text.ends_with("click More info, then Run anyway."));
+        assert_eq!(text.lines().count(), 2);
+    }
+
     use super::*;
     use banada_admin::HashCache;
     use std::fs;

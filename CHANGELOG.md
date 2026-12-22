@@ -8,6 +8,8 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- **Admin: Copy invite** (Health page) copies a ready-to-send message with the download link.
+- **Admin: set a friend's Minecraft name** yourself, under Usage > People.
 - **Movies & shows:** ask for something to watch from inside Banada, pick seasons, and see how far your requests
   are. Sign in with Plex (the account you watch with). The owner approves or declines on the same page.
 - **Banada Panel can look after several servers:** they're listed down the side with what's running and on
