@@ -68,6 +68,9 @@ pub struct Settings {
     /// Start the server again by itself after a crash.
     #[serde(default, rename = "mc_auto_restart")]
     pub auto_restart: bool,
+    /// The owner's own Minecraft name, for "To me".
+    #[serde(default, rename = "mc_me")]
+    pub me: String,
     /// Restart the server every day at this local time ("05:00"; empty: never).
     #[serde(default, rename = "mc_restart_at")]
     pub restart_at: String,
@@ -106,6 +109,7 @@ impl Default for Settings {
         Settings {
             server: None,
             java: None,
+            me: String::new(),
             memory_min_mb: default_min_mb(),
             memory_max_mb: default_max_mb(),
             auto_restart: false,
@@ -497,6 +501,7 @@ enum Do {
     Player(mccp_core::mcplayers::Action, String),
     /// Undo "kept out" for a friend (by their key).
     LetIn(String),
+    Players(players::PlayerDo),
     NewServer,
     Update(update::UpdateDo),
 }
@@ -522,7 +527,7 @@ fn tick(page: &mut McServerUi, s: &mut Settings, extra: Option<&mut dyn ExtraTab
     create::tick(page, s);
     update::tick(page, s);
     backups::tick(page, s);
-    players::tick(page);
+    players::tick(page, s.server.as_deref());
     if let Some(folder) = &s.server {
         friends::tick(page, folder);
     }
@@ -699,7 +704,7 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
                     .show(ui, |ui| mods::draw(ui, page, loading))
                     .inner,
                 Tab::ModSettings => modsettings::draw(ui, page, folder, extra),
-                Tab::Players => players::draw(ui, page, folder),
+                Tab::Players => players::draw(ui, page, s, folder),
                 Tab::Settings => settings::draw(ui, page),
                 Tab::Backups => backups::draw(ui, page, s, folder),
                 Tab::Extra => {
@@ -1279,6 +1284,7 @@ fn perform(page: &mut McServerUi, s: &mut Settings, d: Do) {
                 Err(e) => page.message = Some((e, true)),
             }
         }
+        Do::Players(what) => players::apply(page, s, what),
         Do::Player(action, name) => {
             use mccp_core::mcplayers::Action;
             if let Some(folder) = s.server.clone().filter(|_| page.alive()) {
