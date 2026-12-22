@@ -7,6 +7,8 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.51.0] - 2026-12-22
+
 ### Added
 - **Raise something together:** one building at a time, raised by the whole group with no deadline: Isla's
   lighthouse, the long table or the old harbour. A share costs a day of your own village's income, ten at most
@@ -36,6 +38,7 @@ Semantic Versioning.
 - Banada Admin: Friends > People lists everyone in your Discord server, with who is not on Banada, how often and how
   recently the others use it, and a message you can copy to any one of them.
 - Release notes are no longer cut off at "Mr.".
+- Holding a block of ice with the mouse now thaws it, so a new buddy can be chosen without the keyboard.
 
 ## [0.50.0] - 2026-12-22
 
