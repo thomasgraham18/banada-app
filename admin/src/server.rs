@@ -229,6 +229,10 @@ const VILLAGE_PER_IP_PER_HOUR: u32 = 60;
 const VISITS_PER_HOUR: u32 = 600;
 const VISITS_PER_IP_PER_HOUR: u32 = 60;
 
+/// `/hands` is a post per play, a few dozen in a run.
+const HANDS_PER_HOUR: u32 = 3000;
+const HANDS_PER_IP_PER_HOUR: u32 = 400;
+
 /// Signing in asks Discord a question each time, and a stranger may try.
 const AUTH_PER_HOUR: u32 = 200;
 const AUTH_PER_IP_PER_HOUR: u32 = 30;
@@ -353,6 +357,8 @@ struct Shared {
     village_posts: Mutex<Posts>,
     /// And for `/visit`.
     visit_posts: Mutex<Posts>,
+    /// And for `/hands`.
+    hands_posts: Mutex<Posts>,
     /// And for `/auth/...`.
     auth_posts: Mutex<Posts>,
     discord_api: String,
@@ -503,6 +509,7 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         history_posts: Mutex::default(),
         buddy_posts: Mutex::default(),
         visit_posts: Mutex::default(),
+        hands_posts: Mutex::default(),
         auth_posts: Mutex::default(),
         discord_api: opts.discord_api,
         mojang_api: opts.mojang_api,
@@ -1641,7 +1648,7 @@ fn answer_history(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     (200, bytes)
 }
 
-/// `POST /event`, `/report`, `/help`, `/buddies` or `/visit` into the inbox. Returns (status, body bytes).
+/// `POST /event`, `/report`, `/help`, `/buddies`, `/visit` or `/hands` into the inbox. Returns (status, body bytes).
 fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     use crate::inbox::{self, Post};
     let reply = |request: tiny_http::Request, status: u16, text: &str| {
@@ -1654,6 +1661,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Some("/help") => Post::Help,
         Some("/buddies") => Post::Buddies,
         Some("/visit") => Post::Visit,
+        Some("/hands") => Post::Hands,
         _ => return reply(request, 404, "not found\n"),
     };
     // The length must be given, and small, before anything is read.
@@ -1677,7 +1685,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Post::Report => {}
         Post::Event if allowed(shared, client.as_ref()) => {}
         Post::Event => return reply(request, 403, "not approved\n"),
-        Post::Help | Post::Buddies | Post::Visit => match friend(shared, &request) {
+        Post::Help | Post::Buddies | Post::Visit | Post::Hands => match friend(shared, &request) {
             Ok(friend) => (key, pc) = (friend.key().to_owned(), friend.install_id),
             Err((status, text)) => {
                 let status = if post == Post::Buddies { unprompted(bearer(&request).is_some(), status) } else { status };
@@ -1692,6 +1700,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
             Post::Help => (&shared.help_posts, HELP_PER_HOUR, HELP_PER_IP_PER_HOUR),
             Post::Buddies => (&shared.buddy_posts, BUDDIES_PER_HOUR, BUDDIES_PER_IP_PER_HOUR),
             Post::Visit => (&shared.visit_posts, VISITS_PER_HOUR, VISITS_PER_IP_PER_HOUR),
+            Post::Hands => (&shared.hands_posts, HANDS_PER_HOUR, HANDS_PER_IP_PER_HOUR),
             Post::Event | Post::Report => (&shared.posts, POSTS_PER_HOUR, POSTS_PER_IP_PER_HOUR),
         };
         if !within_limits(counter, per_hour, per_ip, ip, now) {
@@ -1700,13 +1709,14 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     }
     let Some(body) = read_body(&mut request, len, BODY_WITHIN) else { return give_up(request, shared) };
     let Some(dir) = &shared.inbox else { return reply(request, 405, "method not allowed\n") };
-    if let (Post::Buddies | Post::Visit, Some(client), Some(lineup), Some(access)) = (post, &client, &shared.lineup, &shared.access) {
+    if let (Post::Buddies | Post::Visit | Post::Hands, Some(client), Some(lineup), Some(access)) = (post, &client, &shared.lineup, &shared.access) {
         let mut access = access.get();
         // Someone blocked by hand is nobody's friend here either.
         access.ids.retain(|id| !shared.blocked.as_ref().is_some_and(|b| b.refuses(Some(id), None)));
         let people = People::load(dir, access);
         let answered = match post {
             Post::Visit => lineup.visit(&key, &body, &people, now),
+            Post::Hands => lineup.hands(&key, &body, &people, now),
             _ => lineup.post(&key, &pc, client.usage, &body, &people, now).inspect(|_| crate::discord::welcome(dir, lineup, &key, &people, now)),
         };
         return match answered {

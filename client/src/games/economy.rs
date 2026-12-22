@@ -159,6 +159,16 @@ pub fn hut_sardine(save: &mut IglooSave, has_hut: bool) -> bool {
     true
 }
 
+/// The hands of the day on the site's day `day` are finished: the same shells
+/// for everyone, once a day. Returns what was given now.
+pub fn hands(save: &mut IglooSave, day: u32) -> u32 {
+    if day <= save.hands_paid {
+        return 0;
+    }
+    save.hands_paid = day;
+    earn(save, banada_core::hands::REWARD_SHELLS)
+}
+
 /// Pay for growing up, once per stage: shells and an aurora jelly each.
 /// Returns the shells.
 pub fn grew_up(save: &mut IglooSave, stage: Stage) -> u32 {
@@ -301,6 +311,14 @@ mod tests {
         assert!(s.today.walrus && s.today.sardines == SARDINES_A_DAY);
         assert_eq!(opened(&mut s, 2), DAILY);
         assert_eq!((s.shells, &s.today), (WELCOME + DAILY, &Today { opened: true, ..Today::default() }));
+    }
+
+    #[test]
+    fn the_hands_of_the_day_pay_once_for_each_day() {
+        let mut s = IglooSave::default();
+        let pay = banada_core::hands::REWARD_SHELLS;
+        assert_eq!([hands(&mut s, 20), hands(&mut s, 20), hands(&mut s, 19), hands(&mut s, 21)], [pay, 0, 0, pay]);
+        assert_eq!(s.shells, 2 * pay);
     }
 
     #[test]

@@ -139,6 +139,12 @@ pub struct BuddySave {
     /// ice around a stage breaks once, while the player looks.
     pub seen_stage: u8,
     pub tools: Vec<String>,
+    /// For the tech achievements, of this PC only: what the last check left
+    /// to sort out (`Checkup::open`), and the months ("YYYY-MM") with a
+    /// check, and with one that found nothing.
+    pub pc_open: Vec<String>,
+    pub checked_months: Vec<String>,
+    pub clear_months: Vec<String>,
     /// The Banada it last ran in, to notice an update.
     pub version: String,
     /// The owner picked this one by hand (from the pack list).
@@ -556,6 +562,9 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
         slides: read(take("slides")),
         seen_stage: read(take("seen_stage")),
         tools: read(take("tools")),
+        pc_open: read(take("pc_open")),
+        checked_months: read(take("checked_months")),
+        clear_months: read(take("clear_months")),
         version: read(take("version")),
         pick: read(take("pick")),
         met: read(take("met")),

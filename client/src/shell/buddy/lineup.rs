@@ -9,7 +9,7 @@
 //! sends the player's buddy over, with a treat if wanted.
 
 use banada_core::{
-    buddy::{growth, Card, Doing, Feat, Friend, Stage, DAY_POINTS},
+    buddy::{growth, Card, Doing, Feat, Friend, NightBest, Stage, DAY_POINTS},
     pc_card::{PackNews, PcCard},
     village::{clean_spot, Decor, Once, Project},
     song::Song,
@@ -226,6 +226,8 @@ struct Place<'a> {
     song: Option<&'a Song>,
     /// Their Banada can take a treat.
     treats: bool,
+    /// Best at yesterday's hands of the day.
+    crown: bool,
     /// What is out at their spot.
     spot: Vec<Decor>,
     /// Their sky lantern is up, or their buddy holds a sparkler.
@@ -236,6 +238,10 @@ struct Place<'a> {
 }
 
 impl Place<'_> {
+    fn dressed(&self) -> Dressed {
+        Dressed { crown: self.crown, ..Dressed::from_card(self.card) }
+    }
+
     fn spots(&self) -> Spots {
         let mounted = self.spot.iter().any(|d| d.on_igloo());
         let ground = self.spot.iter().filter(|d| !d.on_igloo()).count() + usize::from(!self.cocoa.is_empty());
@@ -297,11 +303,11 @@ fn stands(people: usize, built: &[Project]) -> Vec<Stand> {
 /// of the friend the player sends their buddy to, and the treat to go with it.
 /// `short`: the window is low, so the village is drawn smaller.
 #[allow(clippy::too_many_arguments)]
-pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &Scene, moves: bool, now: u64, outing: &Outing, short: bool) -> Option<(String, Option<Treat>)> {
+pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &Scene, moves: bool, now: u64, outing: &Outing, short: bool, crown: bool) -> Option<(String, Option<Treat>)> {
     if others.is_empty() {
         return None;
     }
-    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: village.save.spot(), lantern: false, sparkler: false, cocoa: Vec::new() });
+    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: village.save.spot(), lantern: false, sparkler: false, cocoa: Vec::new(), crown });
     let theirs = others.iter().map(|f| Place {
         key: &f.key,
         owner: owner(f),
@@ -316,6 +322,7 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
         lantern: false,
         sparkler: false,
         cocoa: Vec::new(),
+        crown: f.crown,
     });
     let mut places: Vec<Place> = me.into_iter().chain(theirs).collect();
     let keys: Vec<&str> = mine.map(|y| y.key.as_str()).into_iter().chain(others.iter().map(|f| f.key.as_str())).collect();
@@ -503,7 +510,7 @@ fn told_apart(owner: &str) -> String {
 /// with what is out at its spot. Returns whether it was clicked, and whether
 /// something at its spot moves with `village`'s time.
 fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under): (f32, f32), size: f32, village: Option<f64>) -> (bool, bool) {
-    let dressed = Dressed::from_card(place.card);
+    let dressed = place.dressed();
     // The aura of somebody who isn't here keeps still.
     let time = super::aura_time(ui, &dressed, moves && place.here);
     let painter = ui.painter();
@@ -676,7 +683,7 @@ fn muted(ui: &mut egui::Ui, words: &str) {
 
 /// The buddy with its name and whose it is.
 fn card_top(ui: &mut egui::Ui, place: &Place, moves: bool) {
-    let dressed = Dressed::from_card(place.card);
+    let dressed = place.dressed();
     let time = super::aura_time(ui, &dressed, moves && place.here);
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(vec2(PLACE, TALL), Sense::hover());
@@ -763,10 +770,20 @@ fn facts(card: &Card, d: &Dressed) -> Vec<String> {
 /// The Snow Run board: the best few, and the player whatever their place.
 /// Each: whose, their buddy, metres.
 pub fn board(mine: Dressed, best: u32, others: &[Friend]) -> Vec<(String, Dressed, u32)> {
+    ranked(mine, best, others, |f| f.card.best)
+}
+
+/// Polar Pulse's board for one Night, the same way.
+pub fn pulse_board(mine: Dressed, best: NightBest, night: usize, others: &[Friend]) -> Vec<(String, Dressed, NightBest)> {
+    ranked(mine, best, others, |f| f.card.pulse.get(night).copied().unwrap_or_default())
+}
+
+/// The best few of those who have a score, and always the player.
+fn ranked<S: Copy + Ord + Default>(mine: Dressed, best: S, others: &[Friend], score: impl Fn(&Friend) -> S) -> Vec<(String, Dressed, S)> {
     let mut rows: Vec<_> = others
         .iter()
-        .filter(|f| f.card.best > 0)
-        .map(|f| (told_apart(owner(f)), Dressed::from_card(&f.card), f.card.best))
+        .filter(|f| score(f) > S::default())
+        .map(|f| (told_apart(owner(f)), Dressed::from_card(&f.card), score(f)))
         .collect();
     rows.sort_by_key(|r| std::cmp::Reverse(r.2));
     // Ahead of whoever has the same.
@@ -779,6 +796,22 @@ pub fn board(mine: Dressed, best: u32, others: &[Friend]) -> Vec<(String, Dresse
     rows
 }
 
+/// One line of a board: the buddy, whose it is, and the score on the right.
+/// Returns the line and how wide the score is.
+pub fn board_row(ui: &mut egui::Ui, width: f32, name: &str, buddy: &Dressed, score: &str, color: egui::Color32) -> (Rect, f32) {
+    let (row, _) = ui.allocate_exact_size(vec2(width, 50.0), Sense::hover());
+    let painter = ui.painter();
+    art::paint_buddy(painter, buddy, row.left_center() + vec2(17.0, 17.0), 34.0, Pose::default());
+    let words = painter.layout_job(kit::spaced_job(&score.to_uppercase(), kit::mono(12.0), color, 0.14));
+    let size = words.size();
+    // Room for what a board may put left of the score.
+    let room = row.width() - 46.0 - size.x - 12.0 - 64.0;
+    kit::paint::text_elided(painter, row.left_center() + vec2(46.0, 0.0), name, kit::text_medium(15.0), kit::pal::text(), room);
+    painter.galley(row.right_center() - vec2(size.x, size.y / 2.0), words, color);
+    painter.hline(row.x_range(), row.bottom() - 0.5, Stroke::new(1.0, kit::look().line));
+    (row, size.x)
+}
+
 
 #[cfg(test)]
 mod tests {
@@ -786,8 +819,8 @@ mod tests {
     use banada_core::buddy::Buddy;
 
     fn friend(owner: &str, best: u32) -> Friend {
-        let card = Card { name: "Pixel".into(), buddy: Buddy::of(owner), days: 31, hat: Some("toque".into()), best, extra: 45, feats: vec!["unpacked".into()], grown: None, night: None };
-        Friend { key: owner.into(), owner: owner.into(), card, here: false, treats: false, status: None, pc: None, news: None, song: None, spot: vec![] }
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of(owner), days: 31, hat: Some("toque".into()), best, extra: 45, feats: vec!["unpacked".into()], grown: None, night: None, pulse: vec![] };
+        Friend { key: owner.into(), owner: owner.into(), card, here: false, treats: false, status: None, pc: None, news: None, song: None, spot: vec![], crown: false }
     }
 
     #[test]
@@ -795,6 +828,22 @@ mod tests {
         assert_eq!(told_apart("Sam"), "Sam");
         assert_eq!(told_apart("Sam (@mallory)"), "@mallory");
         assert_eq!(told_apart("Sam (@sam) (@eve)"), "@eve");
+    }
+
+    #[test]
+    fn the_pulse_board_is_per_night() {
+        let ride = |percent| NightBest { aurora: false, percent, pearls: 0 };
+        let mut sam = friend("Sam", 0);
+        sam.card.pulse = vec![ride(100), ride(40)];
+        let mut jo = friend("Jo", 0);
+        jo.card.pulse = vec![ride(60)];
+        let names = |night, mine| {
+            pulse_board(Dressed::plain(Buddy::of("me")), ride(mine), night, &[jo.clone(), sam.clone()]).into_iter().map(|r| r.0).collect::<Vec<_>>()
+        };
+        assert_eq!(names(0, 80), ["Sam", "You", "Jo"]);
+        // Only those who rode that Night, and the player even without a try.
+        assert_eq!(names(1, 0), ["Sam", "You"]);
+        assert_eq!(names(2, 0), ["You"]);
     }
 
     #[test]
@@ -822,7 +871,7 @@ mod tests {
         use banada_core::village::Out;
         use crate::services::village::Site;
         let card = friend("Sam", 0).card;
-        let place = |key: &'static str| Place { key, owner: "x", card: &card, here: true, status: None, pc: None, news: None, treats: false, song: None, spot: vec![], lantern: false, sparkler: false, cocoa: vec![] };
+        let place = |key: &'static str| Place { key, owner: "x", card: &card, here: true, status: None, pc: None, news: None, treats: false, song: None, spot: vec![], lantern: false, sparkler: false, cocoa: vec![], crown: false };
         let mut places = [place(""), place("sam"), place("jo")];
         let out = |thing, by: &str, left| Out { id: "p".into(), thing, by: by.into(), left };
         let news = banada_core::village::News {
@@ -848,7 +897,7 @@ mod tests {
         let card = friend("Sam", 0).card;
         for (i, a) in ground.iter().enumerate() {
             for b in &ground[i + 1..] {
-                let place = Place { key: "sam", owner: "x", card: &card, here: true, status: None, pc: None, news: None, treats: false, song: None, spot: vec![*a, *b], lantern: false, sparkler: false, cocoa: vec!["Moose".into()] };
+                let place = Place { key: "sam", owner: "x", card: &card, here: true, status: None, pc: None, news: None, treats: false, song: None, spot: vec![*a, *b], lantern: false, sparkler: false, cocoa: vec!["Moose".into()], crown: false };
                 let at = place.spots();
                 assert_eq!(at.things.len(), 3);
                 assert!(at.things.windows(2).all(|w| w[1] - w[0] >= THING), "{a:?} {b:?}");
@@ -911,7 +960,7 @@ mod tests {
             for short in [false, true] {
                 let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(700.0, 900.0))), ..Default::default() }, |ui| {
                     let top = ui.cursor().top();
-                    assert_eq!(show(ui, Some(&mine), others, &scene, true, 100, &outing, short), None);
+                    assert_eq!(show(ui, Some(&mine), others, &scene, true, 100, &outing, short, false), None);
                     used = ui.cursor().top() - top;
                 });
                 out.textures_delta.clear();
@@ -986,6 +1035,6 @@ mod tests {
         let f = friend("Sam", 1980);
         let d = Dressed::from_card(&f.card);
         let [young, grown] = [Stage::Fledgling, Stage::Grown].map(|s| s.name(d.buddy.species));
-        assert_eq!(facts(&f.card, &d), [&format!("{young} · day 31"), &format!("{grown} in 55 days or sooner"), "1 of 14 achievements", "Wearing its toque", "Best Snow Run: 1 980 m"]);
+        assert_eq!(facts(&f.card, &d), [&format!("{young} · day 31"), &format!("{grown} in 55 days or sooner"), &format!("1 of {} achievements", Feat::ALL.len()), "Wearing its toque", "Best Snow Run: 1 980 m"]);
     }
 }

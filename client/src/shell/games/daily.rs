@@ -1,0 +1,922 @@
+//! Igloo 21's hands of the day: the same ten hands for every friend, with play
+//! chips. The site deals (`services::hands`); this lays what it sends on solo's
+//! table and shows the board once the player's own run is finished.
+
+use std::time::Duration;
+
+use banada_core::{
+    account::Me,
+    blackjack::{self as rules, Card, Round},
+    hands::{Answer, Play, Played, Row, HANDS, MAX_BET, MIN_BET, REWARD_SHELLS},
+};
+
+use super::{
+    cards::{self, Felt, View, REST},
+    *,
+};
+use crate::{
+    games::economy,
+    services::hands::{Hands, Problem},
+    shell::buddy::lineup,
+};
+
+/// How often the site is asked while the finished board is open.
+const AGAIN: Duration = Duration::from_secs(60);
+const CHIPS: [u32; 3] = [10, 50, 100];
+/// The board and the hand's details side by side from this width.
+const WIDE: f32 = 860.0;
+const PANEL: f32 = 320.0;
+/// The widest the board is drawn.
+const BOARD: f32 = 600.0;
+const ROW: f32 = 66.0;
+
+pub struct Daily {
+    hands: Hands,
+    /// Whose run this is (`Me::key`).
+    who: String,
+    /// The site was asked since the mode was opened.
+    opened: bool,
+    felt: Felt,
+    /// At the table, not on the page before it or the board.
+    playing: bool,
+    /// The last hand "Next hand" was pressed for.
+    moved: u32,
+    bet: u32,
+    /// The chips shown until the cards lie there: no peeking at the result.
+    purse: Option<u32>,
+    /// When the player last answered about insurance.
+    answered: f64,
+    /// The hand picked on the board, from 0.
+    picked: usize,
+    yesterday: bool,
+}
+
+impl Default for Daily {
+    fn default() -> Self {
+        Daily { hands: Hands::default(), who: String::new(), opened: false, felt: Felt::default(), playing: false, moved: 0, bet: 50, purse: None, answered: -REST, picked: 0, yesterday: false }
+    }
+}
+
+/// Somebody on the board: the player, or a friend of the lineup.
+struct Face {
+    buddy: Dressed,
+    pal: String,
+    owner: String,
+}
+
+/// A key nobody knows is left out.
+fn face(key: &str, me: &str, settings: &Settings, friends: &[Friend]) -> Option<Face> {
+    if key == me {
+        return Some(Face { buddy: buddy::of(settings), pal: settings.buddy.name.clone(), owner: "You".into() });
+    }
+    let f = friends.iter().find(|f| f.key == key)?;
+    Some(Face { buddy: Dressed::from_card(&f.card), pal: f.card.name.clone(), owner: lineup::owner(f).to_owned() })
+}
+
+/// What a round has on the table, in chips.
+fn staked(round: &Round) -> u32 {
+    let rules::Stake::Shells(bet) = round.stake else { return 0 };
+    bet * round.hands.iter().map(|h| 1 + u32::from(h.doubled)).sum::<u32>() + round.insured
+}
+
+/// "Sam", "Sam and Jo", "Sam, Jo and Kim".
+fn listed(names: &[String]) -> String {
+    match names.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => names.concat(),
+    }
+}
+
+/// "a 4", "an ace".
+fn a_card(card: Card) -> String {
+    match card.face() {
+        "A" => "an ace".into(),
+        "J" => "a jack".into(),
+        "Q" => "a queen".into(),
+        "K" => "a king".into(),
+        n @ "8" => format!("an {n}"),
+        n => format!("a {n}"),
+    }
+}
+
+/// What somebody did with a hand: "Hit, got a 4 for 20".
+fn did(played: &Played) -> String {
+    let round = &played.round;
+    let made = |play| played.moves.iter().any(|m| m.play == play);
+    if made(Play::EvenMoney) {
+        return "Took even money".into();
+    }
+    if made(Play::Surrender) {
+        return "Surrendered".into();
+    }
+    let split = round.hands.len() > 1;
+    let drew = |p: &Play| matches!(p, Play::Hit | Play::Double);
+    // Nothing was theirs to decide.
+    let decided = played.moves.iter().any(|m| !matches!(m.play, Play::Insure | Play::Decline));
+    let parts: Vec<String> = round
+        .hands
+        .iter()
+        .enumerate()
+        .map(|(i, hand)| {
+            let total = hand.total();
+            let moves = || played.moves.iter().filter(move |m| m.hand == i && drew(&m.play));
+            let cards: Vec<String> = moves().flat_map(|m| &m.cards).map(|c| a_card(*c)).collect();
+            if cards.is_empty() {
+                return match () {
+                    _ if !decided && rules::natural(&hand.cards) => "had blackjack".into(),
+                    _ if !decided && rules::natural(&round.dealer) => "walrus had blackjack".into(),
+                    _ => format!("stood on {total}"),
+                };
+            }
+            let how = if moves().any(|m| m.play == Play::Double) { "doubled" } else { "hit" };
+            let cards = listed(&cards);
+            if total > 21 { format!("{how}, got {cards} and went over ({total})") } else { format!("{how}, got {cards} for {total}") }
+        })
+        .collect();
+    let mut words = parts.join("; ");
+    if split {
+        words = format!("split: {words}");
+    }
+    if made(Play::Insure) {
+        words = format!("took insurance, {words}");
+    }
+    let mut letters = words.chars();
+    letters.next().map(|c| c.to_uppercase().chain(letters).collect()).unwrap_or_default()
+}
+
+/// Won, lost or even, as a square.
+fn square(painter: &Painter, at: Pos2, size: f32, gain: i64) {
+    let rect = Rect::from_center_size(at, Vec2::splat(size));
+    match gain {
+        1.. => {
+            painter.rect_filled(rect, 0, kit::pal::mint());
+        }
+        0 => {
+            painter.rect_stroke(rect, 0, Stroke::new(1.5, kit::pal::warm_white()), egui::StrokeKind::Inside);
+        }
+        _ => {
+            painter.rect_stroke(rect, 0, Stroke::new(1.0, kit::pal::muted().gamma_multiply(0.6)), egui::StrokeKind::Inside);
+        }
+    }
+}
+
+fn won_word(gain: i64) -> &'static str {
+    match gain {
+        1.. => "won",
+        0 => "even",
+        _ => "lost",
+    }
+}
+
+fn words(ui: &mut egui::Ui, words: &str, color: Color32) {
+    ui.label(RichText::new(words).font(text(14.0)).color(color));
+}
+
+fn repaint(ctx: &egui::Context) -> impl Fn() + Send + 'static {
+    let ctx = ctx.clone();
+    move || ctx.request_repaint()
+}
+
+impl Daily {
+    /// The page or the mode was left: ask again next time.
+    pub fn left(&mut self) {
+        (self.opened, self.playing, self.yesterday, self.purse, self.felt) = (false, false, false, None, Felt::default());
+    }
+
+    /// The hand on the table. None once "Next hand" cleared it.
+    fn round(&self) -> Option<&Round> {
+        let answer = self.hands.answer()?;
+        answer.round.as_ref().filter(|r| !(r.over() && self.moved == answer.hand))
+    }
+
+    /// Every frame of Igloo 21: take the site's answer, lay its cards, and pay
+    /// the shells for a finished run.
+    pub fn poll(&mut self, ui: &egui::Ui, desk: &mut Desk, time: f64) {
+        if let Some(before) = self.hands.poll() {
+            self.heard(before, time);
+        }
+        let round = self.hands.answer().and_then(|a| a.round.as_ref()).cloned();
+        self.felt.lay(ui, round.as_ref(), true, desk.moves, time);
+        if self.felt.busy(round.as_ref(), true) {
+            return;
+        }
+        self.purse = None;
+        if let Some(day) = self.hands.answer().filter(|a| a.reward).map(|a| a.day) {
+            desk.igloo.update(|i| economy::hands(i, day));
+            // The site is told once it is on disk.
+            if desk.igloo.settled() {
+                self.hands.got(day, repaint(ui.ctx()));
+            } else {
+                ui.ctx().request_repaint_after(Duration::from_millis(20));
+            }
+        }
+    }
+
+    /// A new answer: what changed decides how the cards move.
+    fn heard(&mut self, before: Option<Answer>, time: f64) {
+        let (Some(before), Some(now)) = (before, self.hands.answer()) else { return };
+        if before.day != now.day {
+            (self.felt, self.moved, self.picked, self.purse, self.playing, self.yesterday) = (Felt::default(), 0, 0, None, false, false);
+            return;
+        }
+        let dealt = now.hand > before.hand;
+        if now.step > before.step {
+            let had = before.round.as_ref().filter(|_| !dealt).map_or(0, staked);
+            let more = now.round.as_ref().map_or(0, staked).saturating_sub(had);
+            self.purse = Some(before.chips.saturating_sub(more));
+        }
+        if dealt {
+            self.felt.dealt(time);
+        } else if let (Some(old), Some(new)) = (&before.round, &now.round) {
+            if let Some(active) = old.active().filter(|_| new.hands.len() > old.hands.len()) {
+                self.felt.split(active);
+            }
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], time: f64) -> Option<Nav> {
+        let Some(me) = desk.settings.get().account.as_ref().map(|a: &Me| a.key.clone()) else {
+            return self.trouble(ui, Problem::SignedOut);
+        };
+        if self.who != me {
+            // Somebody else's run says nothing about this one.
+            if !self.who.is_empty() {
+                *self = Daily::default();
+            }
+            self.who = me;
+        }
+        if !std::mem::replace(&mut self.opened, true) {
+            self.hands.ask(None, repaint(ui.ctx()));
+        }
+        let Some(answer) = self.hands.answer().cloned() else {
+            return match self.hands.problem().filter(|_| !self.hands.busy()) {
+                Some(problem) => self.trouble(ui, problem),
+                None => {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        words(ui, "Asking the server for today's hands.", kit::pal::text_body());
+                    });
+                    None
+                }
+            };
+        };
+        let mut nav = None;
+        if let Some(problem) = self.hands.problem() {
+            nav = self.trouble(ui, problem);
+            ui.add_space(space::M);
+        }
+        self.playing |= !answer.finished && answer.hand > 0;
+        // The last hand stays on the table until "See the board".
+        let at_table = self.playing && !(answer.finished && self.moved == answer.hand);
+        if at_table {
+            self.table(ui, desk, &answer, time);
+        } else if self.yesterday && !answer.yesterday.is_empty() {
+            self.board(ui, desk, friends, &answer, &answer.yesterday, true);
+        } else if answer.finished {
+            self.board(ui, desk, friends, &answer, &answer.board, false);
+            if self.hands.age().is_none_or(|age| age >= AGAIN) {
+                self.hands.ask(None, repaint(ui.ctx()));
+            }
+            ui.ctx().request_repaint_after(AGAIN);
+        } else {
+            self.intro(ui, desk, friends, &answer);
+        }
+        nav
+    }
+
+    fn trouble(&mut self, ui: &mut egui::Ui, problem: Problem) -> Option<Nav> {
+        let line = match problem {
+            Problem::SignedOut => "Sign in with Discord to play the hands of the day. You can do that in Settings.",
+            Problem::NotLetIn => "You're signed in, but not let in yet. This opens once you are.",
+            Problem::NoCard => "Friends can't see your buddy, so there is no board to join. Turn \"Who uses Banada\" back on in Settings.",
+            Problem::SiteOff => "The server is off right now. Your hands are kept there, so try again later.",
+            Problem::TooOld => "The server needs an update before this works.",
+            Problem::TooMany => "Too many tries just now. Give it a minute.",
+            Problem::Trouble => "Something went wrong at the server.",
+        };
+        words(ui, line, kit::pal::text());
+        words(ui, "Solo works as always.", kit::pal::muted());
+        ui.add_space(space::S);
+        if matches!(problem, Problem::SignedOut | Problem::NoCard) && kit::secondary_button(ui, "Open Settings", true) {
+            return Some(Nav::Go(Page::Settings));
+        }
+        if problem != Problem::SignedOut && kit::secondary_button(ui, "Try again", !self.hands.busy()) {
+            self.hands.ask(None, repaint(ui.ctx()));
+        }
+        None
+    }
+
+    // ------------------------------------------------------ Before a run ---
+
+    fn intro(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], answer: &Answer) {
+        kit::script_title(ui, "Hands of the day", 34.0);
+        ui.add_space(space::S);
+        words(ui, "Ten hands against the Old Walrus, the same ones for every friend, with 1,000 play chips.", kit::pal::text());
+        words(ui, &format!("One try a day: most chips at the end does best, and finishing is worth {REWARD_SHELLS} shells."), kit::pal::text());
+        ui.add_space(space::L);
+        let faces: Vec<(Face, bool)> = answer
+            .played
+            .iter()
+            .filter_map(|key| Some((face(key, &self.who, desk.settings.get(), friends)?, answer.crowned.contains(key))))
+            .collect();
+        let names: Vec<String> = faces.iter().map(|(f, _)| f.owner.clone()).collect();
+        let who = match names.len() {
+            0 => "Nobody has played today yet. You're first.".to_owned(),
+            1 => format!("{} has played today.", names[0]),
+            _ => format!("{} have played today.", listed(&names)),
+        };
+        kit::section_label(ui, &who);
+        if !faces.is_empty() {
+            ui.add_space(space::S);
+            ui.horizontal_wrapped(|ui| {
+                for (face, crown) in &faces {
+                    let (rect, _) = ui.allocate_exact_size(vec2(92.0, 86.0), Sense::hover());
+                    let d = Dressed { crown: *crown, ..face.buddy };
+                    let size = 56.0 * d.relative_size().min(1.0);
+                    let foot = buddy::standing(&d, pos2(rect.center().x, rect.bottom() - 18.0), size);
+                    art::paint_buddy(ui.painter(), &d, foot, size, Default::default());
+                    ui.painter().text(pos2(rect.center().x, rect.bottom() - 8.0), Align2::CENTER_CENTER, &face.pal, text(13.0), kit::pal::text_body());
+                }
+            });
+        }
+        ui.add_space(space::L);
+        if kit::primary_button(ui, "Play today's hands", true) {
+            self.playing = true;
+            ui.ctx().request_repaint();
+        }
+        if !answer.yesterday.is_empty() {
+            ui.add_space(space::M);
+            if kit::link(ui, "Yesterday's board", kit::accent(), true) {
+                self.yesterday = true;
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ Playing ---
+
+    fn table(&mut self, ui: &mut egui::Ui, desk: &mut Desk, answer: &Answer, time: f64) {
+        let busy = self.felt.busy(answer.round.as_ref(), true);
+        let round = self.round().cloned();
+        let over = round.as_ref().is_some_and(Round::over);
+        let number = if round.is_some() { answer.hand } else { answer.hand + 1 }.clamp(1, HANDS as u32);
+        // A hand whose cards are still coming has no square yet.
+        let done = &answer.past[..answer.past.len().saturating_sub(usize::from(busy && over))];
+        let chips = self.purse.filter(|_| busy).unwrap_or(answer.chips);
+        ui.horizontal(|ui| {
+            kit::mono_label(ui, &format!("Hand {number} of {HANDS}"), 13.0, kit::accent(), 0.2);
+            ui.add_space(space::L);
+            kit::mono_label(ui, &format!("{} chips", thousands(chips)), 15.0, kit::pal::warm_white(), 0.1);
+            ui.add_space(space::L);
+            let (rect, response) = ui.allocate_exact_size(vec2(HANDS as f32 * 18.0, 16.0), Sense::hover());
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{} of {HANDS} hands played", done.len())));
+            for i in 0..HANDS {
+                let at = pos2(rect.left() + 9.0 + 18.0 * i as f32, rect.center().y);
+                match done.get(i) {
+                    Some(played) => square(ui.painter(), at, 12.0, played.gain),
+                    None => {
+                        ui.painter().circle_filled(at, 1.5, kit::pal::muted().gamma_multiply(0.6));
+                    }
+                }
+            }
+        });
+        ui.add_space(space::S);
+        let rect = cards::table_place(ui, 0.0);
+        let view = View {
+            round: round.as_ref(),
+            moves: desk.moves,
+            aurora: desk.igloo.get().uses(Item::CardBacks),
+            buddy: desk.dressed(),
+            helped: false,
+            untouched: answer.hand == 0,
+            chips: true,
+            greeting: (answer.hand > 0).then_some("Next one. How much?"),
+        };
+        self.felt.table(ui, rect, &view, time, busy);
+        ui.add_space(space::M);
+        match &round {
+            Some(round) if !round.over() || busy => self.moves(ui, answer, round, busy, time),
+            Some(_) => {
+                // It comes up where STAND was: a click too many must not skip.
+                let rested = self.felt.rested(ui, time);
+                let label = if answer.finished { "See the board" } else { "Next hand" };
+                if kit::primary_button(ui, label, rested) {
+                    self.moved = answer.hand;
+                    ui.ctx().request_repaint();
+                }
+            }
+            None => self.bets(ui, answer),
+        }
+    }
+
+    fn play(&mut self, ui: &egui::Ui, play: Play) {
+        self.hands.ask(Some(play), repaint(ui.ctx()));
+    }
+
+    fn moves(&mut self, ui: &mut egui::Ui, answer: &Answer, round: &Round, busy: bool, time: f64) {
+        // After an answer about insurance the other buttons come up in the
+        // same place.
+        let rested = time - self.answered >= REST;
+        if !rested {
+            ui.ctx().request_repaint_after(Duration::from_secs_f64((REST - (time - self.answered)).max(0.0)));
+        }
+        let free = !busy && !self.hands.busy();
+        if round.asks && !busy {
+            let (even, cost) = (round.even_money(), round.insurance().unwrap_or(0));
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = space::M;
+                let mut play = None;
+                if kit::primary_button(ui, "No thanks", free) {
+                    play = Some(Play::Decline);
+                }
+                if even && kit::secondary_button(ui, "Even money", free) {
+                    play = Some(Play::EvenMoney);
+                }
+                if !even && kit::secondary_button(ui, &format!("Insurance · {cost}"), free && answer.can(Play::Insure)) {
+                    play = Some(Play::Insure);
+                }
+                if let Some(play) = play {
+                    self.answered = time;
+                    self.play(ui, play);
+                }
+                let line = if even { "Pays 1 to 1 now, whatever it has.".to_owned() } else { format!("Pays {} if the walrus has a blackjack.", 2 * cost) };
+                words(ui, &line, kit::pal::text());
+            });
+            return;
+        }
+        let ready = free && !round.over() && rested;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = space::M;
+            if kit::primary_button(ui, "Stand", ready) {
+                self.play(ui, Play::Stand);
+            }
+            for (label, play) in [("Hit", Play::Hit), ("Double", Play::Double), ("Split", Play::Split), ("Surrender", Play::Surrender)] {
+                if kit::secondary_button(ui, label, ready && answer.can(play)) {
+                    self.play(ui, play);
+                }
+            }
+        });
+    }
+
+    fn bets(&mut self, ui: &mut egui::Ui, answer: &Answer) {
+        let most = answer.chips.min(MAX_BET) / MIN_BET * MIN_BET;
+        self.bet = self.bet.min(most);
+        // In one row, so that Deal is in sight where STAND was.
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(space::S, space::S);
+            for chip in CHIPS {
+                if cards::chip_button(ui, chip, "chips", self.bet + chip <= most) {
+                    self.bet += chip;
+                    ui.ctx().request_repaint();
+                }
+            }
+            if kit::small_button(ui, "Clear", self.bet > 0) {
+                self.bet = 0;
+                ui.ctx().request_repaint();
+            }
+            ui.add_space(space::M);
+            let deal = Play::Deal(self.bet);
+            if kit::primary_button(ui, "Deal", !self.hands.busy() && answer.can(deal)) {
+                self.play(ui, deal);
+            }
+            ui.add_space(space::S);
+            let line = match self.bet {
+                0 => format!("Bet {MIN_BET} to {MAX_BET} chips."),
+                n => format!("Betting {n} chips."),
+            };
+            words(ui, &line, kit::pal::text());
+        });
+    }
+
+    // ------------------------------------------------------------- Board ---
+
+    fn board(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], answer: &Answer, rows: &[Row], old: bool) {
+        let settings = desk.settings.get();
+        let rows: Vec<(&Row, Face)> = rows.iter().filter_map(|r| Some((r, face(&r.key, &self.who, settings, friends)?))).collect();
+        kit::split_row(
+            ui,
+            |ui| {
+                kit::script_title(ui, if old { "How yesterday went" } else { "Same cards, who did best?" }, 34.0);
+            },
+            |ui| {
+                ui.add_space(space::M);
+                if !old {
+                    kit::mono_label(ui, "New hands at midnight", 11.0, kit::pal::muted(), 0.14);
+                }
+            },
+        );
+        ui.add_space(space::S);
+        let width = ui.available_width();
+        // Who played neither shows here nor counts as "not yet".
+        let waiting: Vec<String> = friends.iter().filter(|f| !answer.played.contains(&f.key)).map(|f| lineup::owner(f).to_owned()).collect();
+        let waiting = match waiting.len() {
+            0 => None,
+            1 => Some(format!("{} hasn't played yet", waiting[0])),
+            2 | 3 => Some(format!("{} haven't played yet", listed(&waiting))),
+            n => Some(format!("{n} friends haven't played yet")),
+        };
+        let waiting = waiting.filter(|_| !old);
+        if width >= WIDE {
+            let left = (width - PANEL - space::L).min(BOARD);
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = space::L;
+                ui.vertical(|ui| {
+                    ui.set_width(left);
+                    self.rows(ui, &rows, answer);
+                    legend(ui, waiting.as_deref());
+                });
+                ui.vertical(|ui| {
+                    ui.set_width(PANEL);
+                    self.details(ui, &rows);
+                });
+            });
+        } else {
+            ui.scope(|ui| {
+                ui.set_max_width(BOARD);
+                self.rows(ui, &rows, answer);
+                legend(ui, waiting.as_deref());
+                ui.add_space(space::L);
+                self.details(ui, &rows);
+            });
+        }
+        ui.add_space(space::M);
+        if !old {
+            let crowned: Vec<String> = answer.crowned.iter().filter_map(|k| Some(face(k, &self.who, desk.settings.get(), friends)?.pal)).collect();
+            let line = match crowned.len() {
+                0 => "The crown is handed out at midnight.".to_owned(),
+                1 => format!("{} wears the crown. The next one is handed out at midnight.", crowned[0]),
+                _ => format!("{} wear the crown. The next one is handed out at midnight.", listed(&crowned)),
+            };
+            reward(ui, &line);
+            ui.add_space(space::M);
+        }
+        if old {
+            if kit::link(ui, "Back to today", kit::accent(), true) {
+                self.yesterday = false;
+                ui.ctx().request_repaint();
+            }
+        } else if !answer.yesterday.is_empty() && kit::link(ui, "Yesterday's board", kit::accent(), true) {
+            self.yesterday = true;
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// Place, buddy, name, the ten squares and the chips.
+    fn rows(&mut self, ui: &mut egui::Ui, rows: &[(&Row, Face)], answer: &Answer) {
+        let width = ui.available_width();
+        let cell = if width < 540.0 { 22.0 } else { 25.0 };
+        let names = (width - 96.0 - cell * HANDS as f32 - 80.0).clamp(80.0, 150.0);
+        let x = |left: f32, i: usize| left + 96.0 + names + cell * (i as f32 + 0.5);
+        let picked = self.picked.min(HANDS - 1);
+        let mut pick = None;
+
+        let (head, _) = ui.allocate_exact_size(vec2(width, 22.0), Sense::hover());
+        for i in 0..HANDS {
+            let rect = Rect::from_center_size(pos2(x(head.left(), i), head.center().y), vec2(cell, 22.0));
+            let response = ui.interact(rect, ui.scope_id().with(("hand", i)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, i == picked, format!("Hand {}", i + 1)));
+            let color = if i == picked { kit::accent() } else if response.hovered() { kit::pal::text() } else { kit::pal::muted() };
+            ui.painter().text(rect.center(), Align2::CENTER_CENTER, i + 1, mono(11.0), color);
+            if response.clicked() {
+                pick = Some(i);
+            }
+        }
+        ui.painter().text(head.right_center() - vec2(4.0, 0.0), Align2::RIGHT_CENTER, "CHIPS", mono(11.0), kit::pal::muted());
+
+        for (n, (row, face)) in rows.iter().enumerate() {
+            let (rect, _) = ui.allocate_exact_size(vec2(width, ROW), Sense::hover());
+            let painter = ui.painter().clone();
+            let middle = rect.center().y + 4.0;
+            // The same chips, the same place.
+            let place = rows.iter().take_while(|r| r.0.chips > row.chips).count() + 1;
+            let first = if place == 1 { kit::pal::amber() } else { kit::pal::muted() };
+            painter.text(pos2(rect.left() + 4.0, middle), Align2::LEFT_CENTER, place, mono(15.0), first);
+            let d = Dressed { crown: answer.crowned.contains(&row.key), ..face.buddy };
+            let size = 46.0 * d.relative_size().min(1.0);
+            art::paint_buddy(&painter, &d, buddy::standing(&d, pos2(rect.left() + 52.0, rect.bottom() - 8.0), size), size, Default::default());
+            let left = rect.left() + 90.0;
+            kit::paint::text_elided(&painter, pos2(left, middle - 9.0), &face.pal, text_strong(15.0), kit::pal::warm_white(), names - 4.0);
+            let mine = row.key == self.who;
+            let owner: String = face.owner.chars().take(12).collect();
+            let color = if mine { kit::accent() } else { kit::pal::muted() };
+            let galley = painter.layout_job(kit::spaced_job(&owner.to_uppercase(), mono(10.0), color, 0.14));
+            painter.galley(pos2(left, middle + 5.0), galley, color);
+            for i in 0..HANDS {
+                let at = pos2(x(rect.left(), i), middle);
+                if i == picked {
+                    let line = if mine { kit::accent() } else { kit::accent().gamma_multiply(0.55) };
+                    painter.rect_stroke(Rect::from_center_size(at, Vec2::splat(cell - 2.0)), 0, Stroke::new(1.0, line), egui::StrokeKind::Inside);
+                }
+                let Some(played) = row.hands.get(i) else {
+                    painter.circle_filled(at, 1.5, kit::pal::muted().gamma_multiply(0.6));
+                    continue;
+                };
+                square(&painter, at, cell - 9.0, played.gain);
+                let response = ui.interact(Rect::from_center_size(at, Vec2::splat(cell)), ui.scope_id().with(("square", n, i)), Sense::click());
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{}, hand {}: {}", face.pal, i + 1, won_word(played.gain))));
+                if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                    pick = Some(i);
+                }
+            }
+            painter.text(pos2(rect.right() - 4.0, middle), Align2::RIGHT_CENTER, thousands(row.chips), kit::mono_bold(16.0), kit::pal::warm_white());
+            painter.hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, kit::look().line_soft));
+        }
+        if let Some(i) = pick {
+            self.picked = i;
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// The picked hand: the cards everyone got, and what each did with them.
+    fn details(&mut self, ui: &mut egui::Ui, rows: &[(&Row, Face)]) {
+        let i = self.picked.min(HANDS - 1);
+        let played = || rows.iter().filter_map(|(row, _)| row.hands.get(i));
+        let frame = egui::Frame::new().stroke(Stroke::new(1.0, kit::accent().gamma_multiply(0.45))).inner_margin(16);
+        frame.show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            kit::section_label(ui, &format!("Hand {} · what everyone did", i + 1));
+            ui.add_space(space::M);
+            // The first two are the same for all; a split moved the second to
+            // the last hand. The walrus drew furthest where anyone stayed in.
+            let start = played().next().map(|p| {
+                let hands = &p.round.hands;
+                let second = if hands.len() > 1 { hands.last().and_then(|h| h.cards.first()) } else { hands.first().and_then(|h| h.cards.get(1)) };
+                hands.first().and_then(|h| h.cards.first()).into_iter().chain(second).copied().collect::<Vec<_>>()
+            });
+            let walrus = played().map(|p| &p.round.dealer).max_by_key(|d| d.len());
+            if let (Some(start), Some(walrus)) = (start, walrus) {
+                both_hands(ui, &start, walrus);
+                ui.add_space(space::M);
+            }
+            // The player first.
+            let mut order: Vec<&(&Row, Face)> = rows.iter().collect();
+            order.sort_by_key(|(row, _)| row.key != self.who);
+            for (row, face) in order {
+                kit::divider(ui);
+                let (line, gain) = row.hands.get(i).map_or(("Out of chips".to_owned(), None), |p| (did(p), Some(p.gain)));
+                entry(ui, &face.owner, &line, gain);
+            }
+        });
+    }
+}
+
+/// "Everyone got" at the left, "Walrus had" at the right.
+fn both_hands(ui: &mut egui::Ui, start: &[Card], walrus: &[Card]) {
+    let card = igloo_art::CARD * (62.0 / igloo_art::CARD.y);
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(vec2(width, card.y + 22.0), Sense::hover());
+    let (mine, theirs) = (cards::total_words(start), cards::total_words(walrus));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("Everyone got {mine}, the walrus had {theirs}")));
+    let painter = ui.painter();
+    let label = |at: Pos2, align: Align2, line: String| {
+        painter.text(at, align, line, mono(11.0), kit::pal::muted());
+    };
+    label(rect.left_top(), Align2::LEFT_TOP, format!("EVERYONE GOT {mine}"));
+    label(rect.right_top(), Align2::RIGHT_TOP, format!("WALRUS HAD {theirs}"));
+    let top = rect.top() + 22.0;
+    for (i, c) in start.iter().enumerate() {
+        cards::face_up(painter, Rect::from_min_size(pos2(rect.left() + i as f32 * (card.x + 6.0), top), card), *c, false);
+    }
+    // Over each other if it drew many.
+    let room = width - 2.0 * card.x - 20.0;
+    let step = (card.x + 6.0).min((room - card.x) / walrus.len().saturating_sub(1).max(1) as f32);
+    let from = rect.right() - card.x - step * walrus.len().saturating_sub(1) as f32;
+    for (i, c) in walrus.iter().enumerate() {
+        cards::face_up(painter, Rect::from_min_size(pos2(from + step * i as f32, top), card), *c, false);
+    }
+}
+
+/// One friend's line in the details: who, what they did, what it came to.
+fn entry(ui: &mut egui::Ui, owner: &str, line: &str, gain: Option<i64>) {
+    let width = ui.available_width();
+    let (name, number) = (74.0, 46.0);
+    let galley = ui.painter().layout(line.to_owned(), text(13.0), kit::pal::text(), width - name - number - 8.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, galley.size().y + 8.0), Sense::hover());
+    let gain = gain.map(|g| (if g > 0 { format!("+{g}") } else { g.to_string() }, if g > 0 { kit::pal::mint() } else if g < 0 { kit::pal::amber() } else { kit::pal::text() }));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{owner}: {line} {}", gain.as_ref().map_or("", |g| &g.0))));
+    let painter = ui.painter();
+    let top = rect.top() + 4.0;
+    kit::paint::text_elided(painter, pos2(rect.left(), top + 8.0), owner, text_strong(13.0), kit::pal::warm_white(), name - 8.0);
+    painter.galley(pos2(rect.left() + name, top), galley, kit::pal::text());
+    if let Some((number, color)) = gain {
+        painter.text(pos2(rect.right(), top + 1.0), Align2::RIGHT_TOP, number, mono(13.0), color);
+    }
+}
+
+fn legend(ui: &mut egui::Ui, waiting: Option<&str>) {
+    ui.add_space(space::S);
+    ui.horizontal_wrapped(|ui| {
+        for (gain, label) in [(1, "Won"), (-1, "Lost"), (0, "Even")] {
+            let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+            square(ui.painter(), rect.center(), 14.0, gain);
+            kit::mono_label(ui, label, 11.0, kit::pal::muted(), 0.14);
+            ui.add_space(space::M);
+        }
+    });
+    if let Some(waiting) = waiting {
+        ui.add_space(space::XS);
+        kit::mono_label(ui, waiting, 11.0, kit::pal::muted(), 0.14);
+    }
+}
+
+/// The shells for playing, and who wears the crown.
+fn reward(ui: &mut egui::Ui, crown: &str) {
+    let response = egui::Frame::new()
+        .inner_margin(egui::Margin::symmetric(16, 12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_top(|ui| {
+                let (rect, _) = ui.allocate_exact_size(vec2(58.0, 20.0), Sense::hover());
+                amount(ui.painter(), rect.left_center(), 18.0, igloo_art::paint_shell, &format!("+{REWARD_SHELLS}"), kit::pal::amber());
+                ui.add(egui::Label::new(RichText::new(format!("For playing today, the same for everyone. {crown}")).font(text(14.0)).color(kit::pal::text())).wrap());
+            });
+        })
+        .response;
+    let r = response.rect;
+    let points = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
+    ui.painter().extend(egui::Shape::dashed_line(&points, Stroke::new(1.0, kit::pal::muted().gamma_multiply(0.5)), 4.0, 4.0));
+}
+
+impl Daily {
+    /// UI testing and debug pictures (`Cards::show_hands`).
+    #[cfg(any(debug_assertions, feature = "ui-testing"))]
+    pub fn preview(&mut self, state: &str, settings: &mut SettingsStore, friends: &mut crate::services::friends::Friends) {
+        use crate::services::hands::fake;
+        if friends.others().is_empty() {
+            friends.make_up(5);
+        }
+        *self = Daily::default();
+        if state == "signed-out" {
+            settings.update(|s| (s.account, s.sign_in_ready, s.sign_in_needed) = (None, true, false));
+            return;
+        }
+        let own = buddy::of(settings.get()).buddy;
+        settings.update(|s| {
+            s.sign_in_ready = true;
+            if s.account.is_none() {
+                s.account = Some(Me { key: "preview".into(), name: "Sammy".into(), avatar: None, approved: true, buddy: own, pick_key: String::new(), suggested_name: String::new(), keep: None, minecraft: None });
+            }
+        });
+        if state == "live" {
+            return;
+        }
+        let me = settings.get().account.as_ref().map(|a| a.key.clone()).unwrap_or_default();
+        let keys: Vec<String> = friends.others().iter().map(|f| f.key.clone()).collect();
+        let site = if state == "picked" { "board" } else { state };
+        self.hands = Hands::fake(fake::new(site, &me, &keys));
+        self.picked = if state == "picked" { 6 } else { 0 };
+        self.yesterday = state == "yesterday";
+        self.playing = matches!(state, "playing" | "insurance" | "over" | "last");
+        // Nine hands are behind them: the tenth is about to be bet.
+        self.moved = if state == "last" { HANDS as u32 - 1 } else { 0 };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::friends::Friends;
+    use banada_core::hands::Move;
+
+    fn played(dealer: &[u8], hands: &[&[u8]], moves: &[(Play, usize, &[u8])]) -> Played {
+        let hand = |cards: &&[u8]| rules::Hand { cards: cards.iter().copied().map(Card).collect(), doubled: false, done: true, outcome: None };
+        Played {
+            round: Round { stake: rules::Stake::Shells(50), dealer: dealer.iter().copied().map(Card).collect(), hands: hands.iter().map(hand).collect(), asks: false, insured: 0 },
+            moves: moves.iter().map(|(play, hand, cards)| Move { play: *play, hand: *hand, cards: cards.iter().copied().map(Card).collect(), total: 0 }).collect(),
+            gain: 0,
+        }
+    }
+
+    #[test]
+    fn what_they_did_in_words() {
+        // 9 is a ten, 5 a six, 3 a four, 0 an ace, 7 an eight, 12 a king.
+        let nine = [9, 8];
+        for (dealer, hands, moves, words) in [
+            (nine, vec![&[9u8, 5][..]], vec![(Play::Stand, 0, &[][..])], "Stood on 16"),
+            (nine, vec![&[9, 5, 3][..]], vec![(Play::Hit, 0, &[3][..])], "Hit, got a 4 for 20"),
+            (nine, vec![&[9, 5, 1, 0][..]], vec![(Play::Hit, 0, &[1][..]), (Play::Hit, 0, &[0][..])], "Hit, got a 2 and an ace for 19"),
+            (nine, vec![&[9, 5, 12][..]], vec![(Play::Hit, 0, &[12][..])], "Hit, got a king and went over (26)"),
+            (nine, vec![&[5, 3, 7][..]], vec![(Play::Double, 0, &[7][..])], "Doubled, got an 8 for 18"),
+            (nine, vec![&[9, 5][..]], vec![(Play::Surrender, 0, &[][..])], "Surrendered"),
+            (nine, vec![&[9, 0][..]], vec![], "Had blackjack"),
+            ([0, 9], vec![&[9, 5][..]], vec![(Play::Decline, 0, &[][..])], "Walrus had blackjack"),
+            ([0, 5], vec![&[9, 7][..]], vec![(Play::Insure, 0, &[][..]), (Play::Stand, 0, &[][..])], "Took insurance, stood on 18"),
+            (
+                nine,
+                vec![&[7, 9][..], &[7, 1, 12][..]],
+                vec![(Play::Split, 0, &[9, 1][..]), (Play::Stand, 0, &[][..]), (Play::Hit, 1, &[12][..])],
+                "Split: stood on 18; hit, got a king for 20",
+            ),
+        ] {
+            assert_eq!(did(&played(&dealer, &hands, &moves)), words);
+        }
+        assert_eq!(listed(&["Sam".into(), "Jo".into(), "Kim".into()]), "Sam, Jo and Kim");
+    }
+
+    /// The page against the fake site, frame by frame, without a window.
+    struct Rig {
+        ctx: egui::Context,
+        daily: Daily,
+        igloo: Igloo,
+        settings: SettingsStore,
+        notes: Notifications,
+        friends: Friends,
+        time: f64,
+    }
+
+    impl Rig {
+        fn new(state: &str) -> Rig {
+            let ctx = egui::Context::default();
+            kit::setup(&ctx);
+            let (mut settings, mut friends, mut daily) = (super::super::tests::settings(), Friends::default(), Daily::default());
+            daily.preview(state, &mut settings, &mut friends);
+            let mut igloo = Igloo::open(None, "x");
+            igloo.update(|s| s.shells = 100);
+            Rig { ctx, daily, igloo, settings, notes: Notifications::default(), friends, time: 5.0 }
+        }
+
+        /// Frames until the site has answered and the cards lie there; what
+        /// the last one says.
+        fn settle(&mut self) -> String {
+            let mut said = String::new();
+            for frame in 0..400 {
+                self.time += 0.05;
+                let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 1400.0))), time: Some(self.time), ..Default::default() };
+                let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: true, village: &mut Default::default() };
+                let (daily, friends, time) = (&mut self.daily, self.friends.others(), self.time);
+                let mut out = self.ctx.run_ui(input, |ui| {
+                    daily.poll(ui, &mut desk, time);
+                    daily.show(ui, &mut desk, friends, time);
+                });
+                out.textures_delta.clear();
+                said.clear();
+                out.shapes.iter().for_each(|s| read(&s.shape, &mut said));
+                if self.daily.hands.busy() {
+                    std::thread::sleep(Duration::from_millis(5));
+                } else if frame > 100 {
+                    break;
+                }
+            }
+            said
+        }
+
+        fn play(&mut self, play: Play) -> String {
+            self.daily.hands.ask(Some(play), || {});
+            self.settle()
+        }
+    }
+
+    fn read(shape: &egui::Shape, words: &mut String) {
+        match shape {
+            egui::Shape::Text(t) => {
+                words.push_str(t.galley.text());
+                words.push('\n');
+            }
+            egui::Shape::Vec(all) => all.iter().for_each(|s| read(s, words)),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn a_hand_on_the_table_hides_the_walrus_card_until_it_ends() {
+        let mut rig = Rig::new("playing");
+        let said = rig.settle();
+        assert!(said.contains("HAND 3 OF 10") && said.contains("STAND\n"), "{said}");
+        assert_eq!(rig.daily.hands.answer().and_then(|a| a.round.as_ref()).map(|r| r.dealer.len()), Some(1));
+        let said = rig.play(Play::Stand);
+        assert!(said.contains("NEXT HAND") && said.contains("WALRUS "), "{said}");
+    }
+
+    #[test]
+    fn the_last_hand_pays_once_and_leads_to_the_board() {
+        let mut rig = Rig::new("last");
+        let said = rig.settle();
+        assert!(said.contains("HAND 10 OF 10") && said.contains("DEAL\n"), "{said}");
+        assert_eq!(rig.igloo.get().shells, 100);
+        let mut said = rig.play(Play::Deal(10));
+        for play in [Play::Decline, Play::Stand] {
+            if rig.daily.hands.answer().is_some_and(|a| a.can(play)) {
+                said = rig.play(play);
+            }
+        }
+        assert!(said.contains("SEE THE BOARD"), "{said}");
+        assert_eq!((rig.igloo.get().shells, rig.igloo.get().hands_paid), (100 + REWARD_SHELLS, 20_000));
+        assert!(rig.daily.hands.answer().is_some_and(|a| !a.reward), "the site was told");
+        rig.daily.moved = 10;
+        let said = rig.settle();
+        for want in ["Same cards, who did best?", "Pixel", "Biscuit", "HAND 1 · WHAT EVERYONE DID", "+15"] {
+            assert!(said.contains(want), "{want}: {said}");
+        }
+        assert_eq!(rig.igloo.get().shells, 100 + REWARD_SHELLS);
+    }
+
+    #[test]
+    fn before_a_run_and_without_the_site() {
+        let said = Rig::new("intro").settle();
+        assert!(said.contains("PLAY TODAY'S HANDS") && said.contains("SAM AND ALEX HAVE PLAYED TODAY.") && !said.contains("CHIPS\n"), "{said}");
+        let said = Rig::new("off").settle();
+        assert!(said.contains("The server is off") && said.contains("TRY AGAIN"), "{said}");
+        let said = Rig::new("signed-out").settle();
+        assert!(said.contains("Sign in with Discord"), "{said}");
+    }
+}

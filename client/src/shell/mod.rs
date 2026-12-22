@@ -13,6 +13,7 @@ mod player;
 mod settings_page;
 mod sign_in;
 mod snow_run;
+mod space_page;
 #[cfg(feature = "ui-testing")]
 mod test_control;
 #[cfg(feature = "ui-testing")]
@@ -75,6 +76,8 @@ pub enum Page {
     Feature(usize),
     Activity,
     CheckPc,
+    /// What fills the drives, and clearing the throwaway things.
+    Space,
     Settings,
     /// All about the buddy (from the sidebar's footer).
     Buddy,
@@ -128,6 +131,8 @@ pub struct App {
     help: help_bar::HelpBar,
     /// The Check my PC page.
     pc_check: check_page::PcCheck,
+    /// The Disk space page.
+    disk_space: space_page::SpacePage,
     /// Past help sessions, listed on Activity.
     past_help: History,
     /// What the player's Discord profile shows.
@@ -230,6 +235,7 @@ impl App {
             report: Default::default(),
             help: Default::default(),
             pc_check: Default::default(),
+            disk_space: Default::default(),
             past_help: Default::default(),
             discord: Default::default(),
             game_watch: Default::default(),
@@ -269,8 +275,9 @@ impl App {
             app.help.preview_from_env();
             app.buddy.preview_from_env(&mut app.settings);
             app.snow_run.preview_from_env();
-            preview = app.games.preview_from_env(&mut app.settings);
+            // Before the games: the hands of the day need the friends' keys.
             app.friends.preview_from_env();
+            preview = app.games.preview_from_env(&mut app.settings, &mut app.friends);
             // `music`: a made-up song; the PC isn't listened to.
             if let Some(track) = std::env::var("BANADA_BUDDY_PREVIEW").ok().and_then(|words| player::sample(&words)) {
                 app.media.make_up(track);
@@ -363,6 +370,7 @@ impl App {
             Page::Home => "home",
             Page::Activity => "activity",
             Page::CheckPc => "check-pc",
+            Page::Space => "disk-space",
             Page::Settings => "settings",
             Page::Buddy => "buddy",
             Page::SnowRun => "snow-run",
@@ -380,6 +388,7 @@ impl App {
             "home" => Some(Page::Home),
             "activity" => Some(Page::Activity),
             "check-pc" => Some(Page::CheckPc),
+            "disk-space" => Some(Page::Space),
             "settings" => Some(Page::Settings),
             "buddy" => Some(Page::Buddy),
             "snow-run" => Some(Page::SnowRun),
@@ -402,6 +411,9 @@ impl App {
         }
         if self.page == Page::CheckPc {
             self.pc_check.left();
+        }
+        if self.page == Page::Space {
+            self.disk_space.left();
         }
         if self.page == Page::SnowRun {
             self.snow_run.left();
@@ -518,7 +530,9 @@ impl App {
             let mut post = buddy::post(settings, doing(self.help.help.active(), &self.tasks, playing));
             let wake = ctx.clone();
             friends::share(&mut post, settings, || pc::card(move || wake.request_repaint()), self.media.song().filter(|_| shares_song(settings)), now_secs());
-            if post.card.is_some() {
+            if let Some(card) = &mut post.card {
+                // For the friends' board on Polar Pulse's page.
+                card.pulse = self.games.igloo.update(|i| i.claim_rides(&settings.buddy_of));
                 // For the owner's Buddies page only (`games::gift`).
                 post.purse = Some(gift::purse(self.games.igloo.get()));
                 // Friends see what is out at the spot.
@@ -594,6 +608,7 @@ impl App {
             // A dropped connection within one request is still one.
             if tool == Tool::CheckPc {
                 self.settings.note(Event::CheckPc);
+                self.buddy.checked(self.pc_check.checkup(), &mut self.settings, &mut self.notes);
             } else if !std::mem::replace(&mut self.help_counted, true) {
                 self.settings.note(Event::Help);
             }
@@ -912,6 +927,7 @@ impl App {
             grouped.push(entry(kit::Icon::Games, &self.settings.get().buddy.name, Page::Buddy, false, Some(Group::Play)));
         }
         grouped.push(entry(kit::Icon::Monitor, "Check my PC", Page::CheckPc, false, Some(Group::Tools)));
+        grouped.push(entry(kit::Icon::Drive, "Disk space", Page::Space, false, Some(Group::Tools)));
         // A stable sort: within a section the order above stays. A feature
         // without a section comes first, under Home.
         grouped.sort_by_key(|e| e.group);
@@ -1338,6 +1354,7 @@ impl eframe::App for App {
             content,
             report,
             pc_check,
+            disk_space,
             buddy,
             snow_run,
             games,
@@ -1372,13 +1389,14 @@ impl eframe::App for App {
                 past_help.look(move || repaint.request_repaint());
                 activity::show(ui, &mut cx, past_help.sessions(), content.owner().unwrap_or("the owner"));
             }
-            Page::CheckPc => check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)),
+            Page::CheckPc => nav = check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)).or(nav),
+            Page::Space => space_page::show(ui, disk_space, cx.settings.get().prism_exe.clone()),
             Page::Settings => settings_page::show(ui, &mut cx, updates, content, report, account),
             Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others(), friends.taken_if_heard(), games.igloo.get(), shelf, &|visit| friends.waving(visit)).or(nav),
             Page::SnowRun => nav = snow_run.show(ui, cx.settings, server_asleep, friends.others(), games.igloo.get().uses(kit::Item::RunTrail)).or(nav),
             Page::PolarPulse | Page::Igloo21 | Page::Bricks | Page::Pantry | Page::SnowMarket => {
                 let moves = buddy.moves();
-                nav = games.show(page, ui, cx.settings, friends.others(), cx.notes, moves).or(nav);
+                nav = games.show(page, ui, cx.settings, friends.others(), friends.rides(), cx.notes, moves).or(nav);
             }
         }
 

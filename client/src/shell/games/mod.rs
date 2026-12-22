@@ -5,6 +5,7 @@
 
 mod bricks;
 mod cards;
+mod daily;
 mod market;
 mod pantry;
 mod pulse;
@@ -14,7 +15,7 @@ mod village;
 use std::time::Duration;
 
 use banada_ui::format::thousands;
-use banada_core::buddy::{Friend, Stage};
+use banada_core::buddy::{Friend, NightBest, Stage};
 use banada_ui::{
     self as kit,
     brick_art,
@@ -149,7 +150,7 @@ impl Games {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn show(&mut self, page: Page, ui: &mut egui::Ui, settings: &mut SettingsStore, friends: &[Friend], notes: &mut Notifications, moves: bool) -> Option<Nav> {
+    pub fn show(&mut self, page: Page, ui: &mut egui::Ui, settings: &mut SettingsStore, friends: &[Friend], rides: &[NightBest], notes: &mut Notifications, moves: bool) -> Option<Nav> {
         let mut desk = Desk { igloo: &mut self.igloo, settings, notes, moves, village: &mut self.village };
         match page {
             Page::Pantry => {
@@ -158,9 +159,9 @@ impl Games {
                 nav
             }
             Page::SnowMarket => self.market.show(ui, &mut desk),
-            Page::Igloo21 => self.cards.show(ui, &mut desk),
+            Page::Igloo21 => self.cards.show(ui, &mut desk, friends),
             Page::Bricks => self.bricks.show(ui, &mut desk, friends),
-            _ => self.pulse.show(ui, &mut desk),
+            _ => self.pulse.show(ui, &mut desk, friends, rides),
         }
     }
 
@@ -174,7 +175,7 @@ impl Games {
     /// picture. They change the data of the copy they run in. Returns the page
     /// to open, if a word asks for one.
     #[cfg(debug_assertions)]
-    pub fn preview_from_env(&mut self, settings: &mut SettingsStore) -> Option<Page> {
+    pub fn preview_from_env(&mut self, settings: &mut SettingsStore, friends: &mut crate::services::friends::Friends) -> Option<Page> {
         let Ok(words) = std::env::var("BANADA_BUDDY_PREVIEW") else { return None };
         let words: Vec<&str> = words.split_whitespace().collect();
         // First, so that `everything` goes by the month asked for.
@@ -188,7 +189,7 @@ impl Games {
                 "guest" => self.igloo.update(|s| {
                     use banada_core::{buddy::{Buddy, Card}, visit::{Left, Visit}};
                     (s.guests, s.guestbook, s.visits) = Default::default();
-                    let card = Card { name: "Pixel".into(), buddy: Buddy::of("pixel"), days: 104, hat: Some("toque".into()), best: 0, extra: 0, feats: vec![], grown: None, night: None };
+                    let card = Card { name: "Pixel".into(), buddy: Buddy::of("pixel"), days: 104, hat: Some("toque".into()), best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
                     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
                     for (i, shells) in [0, 5].into_iter().enumerate() {
                         let visit = Visit { id: format!("v{i}"), from: format!("sam{i}"), left: Left { shells, sardines: 0 }, made: now - 90_000 * (1 - i as u64), ..Visit::default() };
@@ -243,12 +244,22 @@ impl Games {
         if words.iter().any(|w| crate::games::village::preview_word(w)) {
             self.igloo.update(|s| crate::games::village::preview(&words, &mut s.village));
         }
+        if words.contains(&"crown") {
+            friends.test_crown(true);
+        }
         self.happy = words.contains(&"happy");
-        self.cards.preview(&words, &mut self.igloo);
+        self.cards.preview(&words, &mut self.igloo, settings, friends);
         self.pulse.preview(&words);
         let days = settings.get().buddy.days;
         let bricks = self.bricks.preview(&words, &mut self.igloo, days).then_some(Page::Bricks);
-        bricks.or_else(|| words.contains(&"market").then_some(Page::SnowMarket))
+        let hands = words.iter().any(|w| w.starts_with("hands-")).then_some(Page::Igloo21);
+        bricks.or(hands).or_else(|| words.contains(&"market").then_some(Page::SnowMarket))
+    }
+
+    /// UI testing: `do hands <state>` (`Cards::show_hands`).
+    #[cfg(feature = "ui-testing")]
+    pub fn test_hands(&mut self, state: &str, settings: &mut SettingsStore, friends: &mut crate::services::friends::Friends) {
+        self.cards.show_hands(state, settings, friends);
     }
 }
 
@@ -613,7 +624,7 @@ mod tests {
                     for _ in 0..3 {
                         let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
                         let mut out = ctx.run_ui(input, |ui| {
-                            games.show(page, ui, &mut settings, &[], &mut notes, true);
+                            games.show(page, ui, &mut settings, &[], &[], &mut notes, true);
                         });
                         out.textures_delta.clear();
                         assert!(out.shapes.len() > 10, "{page:?}");
