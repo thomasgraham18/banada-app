@@ -27,7 +27,7 @@ pub const VISITOR_PERCENT: u64 = 5;
 /// Each frost star, in percent.
 pub const STAR_PERCENT: u64 = 10;
 /// The crew works on for this long while Banada is away, in seconds.
-pub const AWAY_CAP: u64 = 8 * HOUR;
+pub const AWAY_CAP: u64 = 12 * HOUR;
 const HOUR: u64 = 3_600;
 /// What each Long nights memory adds, and how many count.
 pub const LONG_NIGHT: u64 = 2 * HOUR;
