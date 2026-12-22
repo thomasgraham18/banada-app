@@ -2740,7 +2740,7 @@ fn the_stall_is_only_for_approved_friends_and_only_with_access_control() {
     let mut writer = encoder.write_header().unwrap();
     writer.write_image_data(&[7; 16 * 16 * 4]).unwrap();
     writer.finish().unwrap();
-    let words = stall::Words { name: "Paper moon".into(), about: "Round.".into(), price: 40u32.into(), from: None };
+    let words = stall::Words { name: "Paper moon".into(), about: "Round.".into(), price: 40u32.into(), from: None, movement: None };
     let thing = stall::add(&dir.site(), &words, Place::Sky, &png_bytes, &key).unwrap();
     let file = format!("/stall/{}", thing.sha256);
     let data = usage::dir_for_site(&dir.site());

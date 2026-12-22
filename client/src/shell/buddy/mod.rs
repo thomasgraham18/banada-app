@@ -1155,7 +1155,7 @@ impl BuddyUi {
             residents: !settings.get().buddy.residents.is_empty(),
             line: (!matches!(self.mood, Mood::Installing(_))).then(|| company.line.max(LINE_END)),
         };
-        crate::shell::games::paint_stall(ui, igloo, stall, pos2(left, row.top()), k, &scene);
+        crate::shell::games::paint_stall(ui, igloo, stall, pos2(left, row.top()), k, &scene, moves);
         self.rink = igloo.uses(Item::IceRink);
 
         let time = ui.input(|i| i.time);

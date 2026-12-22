@@ -17,43 +17,80 @@ pub struct Picture {
     pub rgba: Vec<u8>,
 }
 
-/// The size of a picture that is of the allowed kind, from its header alone.
-pub fn measure(bytes: &[u8]) -> Result<(u32, u32), &'static str> {
-    if bytes.len() as u64 > MAX_PICTURE {
-        return Err("The picture's file is bigger than 512 KB.");
+/// Why a picture isn't taken.
+enum Fault {
+    Bytes,
+    NotPng,
+    Sides,
+    NoAlpha,
+    Broken,
+}
+
+impl Fault {
+    /// In the words of the stall's own limits.
+    fn words(self) -> &'static str {
+        match self {
+            Fault::Bytes => "The picture's file is bigger than 512 KB.",
+            Fault::NotPng => "That isn't a PNG picture.",
+            Fault::Sides => "The picture has to be at most 512 by 512.",
+            Fault::NoAlpha => "The picture needs a see-through background: save it as a PNG with transparency (RGBA).",
+            Fault::Broken => "The picture is damaged.",
+        }
+    }
+}
+
+fn measured(bytes: &[u8], side: u32, most: u64) -> Result<(u32, u32), Fault> {
+    if bytes.len() as u64 > most {
+        return Err(Fault::Bytes);
     }
     // The signature, then the first chunk, which must be the 13-byte header.
     let header = bytes.get(..33).filter(|h| h.starts_with(b"\x89PNG\r\n\x1a\n") && &h[8..16] == b"\0\0\0\x0dIHDR");
-    let Some(header) = header else { return Err("That isn't a PNG picture.") };
+    let Some(header) = header else { return Err(Fault::NotPng) };
     let number = |at: usize| u32::from_be_bytes([header[at], header[at + 1], header[at + 2], header[at + 3]]);
     let (width, height) = (number(16), number(20));
-    if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
-        return Err("The picture has to be at most 512 by 512.");
+    if width == 0 || height == 0 || width > side || height > side {
+        return Err(Fault::Sides);
     }
     // Eight bits a colour, colour type 6: red, green, blue and see-through.
     if header[24] != 8 || header[25] != 6 {
-        return Err("The picture needs a see-through background: save it as a PNG with transparency (RGBA).");
+        return Err(Fault::NoAlpha);
     }
     Ok((width, height))
 }
 
-pub fn decode(bytes: &[u8]) -> Result<Picture, &'static str> {
-    const BROKEN: &str = "The picture is damaged.";
-    let (width, height) = measure(bytes)?;
+fn decoded(bytes: &[u8], side: u32, most: u64) -> Result<Picture, Fault> {
+    let (width, height) = measured(bytes, side, most)?;
     let length = width as usize * height as usize * 4;
     let mut decoder = png::Decoder::new_with_limits(Cursor::new(bytes), png::Limits { bytes: length + DECODER_ROOM });
     decoder.set_ignore_text_chunk(true);
     decoder.set_ignore_iccp_chunk(true);
-    let mut reader = decoder.read_info().map_err(|_| BROKEN)?;
+    let mut reader = decoder.read_info().map_err(|_| Fault::Broken)?;
     if reader.output_buffer_size() != Some(length) {
-        return Err(BROKEN);
+        return Err(Fault::Broken);
     }
     let mut rgba = vec![0; length];
-    let out = reader.next_frame(&mut rgba).map_err(|_| BROKEN)?;
+    let out = reader.next_frame(&mut rgba).map_err(|_| Fault::Broken)?;
     if (out.width, out.height, out.color_type, out.bit_depth) != (width, height, png::ColorType::Rgba, png::BitDepth::Eight) {
-        return Err(BROKEN);
+        return Err(Fault::Broken);
     }
     Ok(Picture { width, height, rgba })
+}
+
+/// The size of a picture that is of the allowed kind, from its header alone.
+pub fn measure(bytes: &[u8]) -> Result<(u32, u32), &'static str> {
+    measured(bytes, MAX_SIDE, MAX_PICTURE).map_err(Fault::words)
+}
+
+/// A stall picture, within the stall's limits.
+pub fn decode(bytes: &[u8]) -> Result<Picture, &'static str> {
+    decoded(bytes, MAX_SIDE, MAX_PICTURE).map_err(Fault::words)
+}
+
+/// The same careful decode with other limits, for a picture that Banada Admin
+/// is going to make smaller. Nothing decoded this way goes on the stall
+/// without passing `decode`.
+pub fn decode_within(bytes: &[u8], side: u32, most: u64) -> Option<Picture> {
+    decoded(bytes, side, most).ok()
 }
 
 impl Picture {
@@ -163,6 +200,15 @@ pub(super) mod tests {
         assert!(decode(b"GIF89a, or anything else at all, long enough").is_err());
         assert!(decode(&good[..40]).is_err(), "cut off");
         assert!(decode(&[good.clone(), vec![0; MAX_PICTURE as usize]].concat()).is_err(), "too many bytes");
+    }
+
+    #[test]
+    fn other_limits_leave_the_stalls_own_alone() {
+        let big = png(1024, 2, png::ColorType::Rgba, |_, _| [1, 2, 3, 255]);
+        assert!(decode(&big).is_err() && measure(&big).is_err());
+        assert_eq!(decode_within(&big, 1024, MAX_PICTURE).map(|p| p.width), Some(1024));
+        assert!(decode_within(&big, 1023, MAX_PICTURE).is_none());
+        assert!(decode_within(&big, 1024, big.len() as u64 - 1).is_none());
     }
 
     #[test]

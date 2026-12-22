@@ -30,6 +30,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The runner is on UTC; the owner is not. Tests run on his clock (Halifax).
+      - run: tzutil /s "Atlantic Standard Time"
       - run: cargo test ${{ matrix.packages }} --locked --no-fail-fast
   clippy:
     runs-on: windows-2025

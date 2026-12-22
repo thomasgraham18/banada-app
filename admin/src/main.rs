@@ -91,6 +91,13 @@ enum Command {
         /// Not for sale before this day (2027-03-01).
         #[arg(long)]
         from: Option<String>,
+        /// How it moves: sway, bob, spin, breathe, hop, flicker, glow, wiggle
+        /// or drift. Without it, it is still.
+        #[arg(long, requires = "picture", value_parser = motion_word)]
+        motion: Option<banada_core::stall::Motion>,
+        /// 1 slow, 2 normal, 3 quick.
+        #[arg(long, requires = "motion", value_parser = clap::value_parser!(u8).range(1..=3))]
+        pace: Option<u8>,
         #[arg(long, value_name = "ID", conflicts_with_all = ["picture", "on"])]
         off: Option<String>,
         #[arg(long, value_name = "ID", conflicts_with = "picture")]
@@ -225,6 +232,12 @@ fn main() -> ExitCode {
     }
 }
 
+/// `--motion`'s word.
+fn motion_word(word: &str) -> Result<banada_core::stall::Motion, String> {
+    use banada_core::stall::Motion;
+    Motion::of_word(word).ok_or_else(|| format!("use one of: {}", Motion::ALL.map(Motion::word).join(", ")))
+}
+
 fn human(bytes: u64) -> String {
     match bytes {
         b if b < 1024 => format!("{b} B"),
@@ -342,11 +355,12 @@ fn run(cli: Cli) -> banada_admin::Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Command::Stall { site, picture, name, about, price, sky, from, off, on, content_key } => {
+        Command::Stall { site, picture, name, about, price, sky, from, motion, pace, off, on, content_key } => {
             use banada_admin::stall;
             if let Some(path) = picture {
                 let price = price.unwrap_or_default().parse().map_err(|_| banada_admin::AdminError::Invalid("The price has to be a whole number of shells.".into()))?;
-                let words = stall::Words { name: name.unwrap_or_default(), about, price, from };
+                let movement = motion.map(|motion| (motion, pace.unwrap_or(banada_core::stall::NORMAL_PACE)));
+                let words = stall::Words { name: name.unwrap_or_default(), about, price, from, movement };
                 let (bytes, seen) = stall::read_picture(&path)?;
                 for warning in seen.warnings() {
                     println!("Note: {warning}");

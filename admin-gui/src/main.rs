@@ -30,6 +30,7 @@ mod mods_page;
 mod music_card;
 mod stall_card;
 mod owner_card;
+mod pictures_view;
 mod self_update;
 mod server_page;
 mod theme;

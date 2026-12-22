@@ -6,6 +6,7 @@ use banada_core::{
     shells::Shells,
     stall::{Picture, Place, Thing},
 };
+use banada_ui::motion::{self, Moving};
 use eframe::egui::{Align, Layout, TextureHandle, TextureOptions, UiBuilder};
 
 use super::*;
@@ -48,10 +49,12 @@ fn fitted(picture: &Picture, tall: f32, wide: f32) -> Vec2 {
     vec2(w, h) * (tall / h).min(wide / w)
 }
 
-fn draw(painter: &Painter, entry: &Entry, picture: &Picture, at: Rect) {
+/// Its picture resting at `at`, moving as the thing does if `live`.
+fn draw(painter: &Painter, entry: &Entry, picture: &Picture, at: Rect, live: bool) {
     let texture = texture(painter.ctx(), &entry.thing.sha256, picture);
-    let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-    painter.image(texture.id(), at, whole, Color32::WHITE);
+    let thing = &entry.thing;
+    let moving = Moving { movement: thing.movement(), sky: thing.place() == Some(Place::Sky), phase: motion::phase(&thing.id) };
+    moving.draw(painter, texture.id(), at, live);
 }
 
 /// "New on the stall" in the Snow Market. Nothing at all with nothing to show.
@@ -80,9 +83,12 @@ fn card(ui: &mut egui::Ui, rect: Rect, entry: &Entry, things: &[&Thing], today: 
     kit::paint::neon_rect(ui.painter(), rect, 1.0, line.gamma_multiply(0.45), 0.15);
     let inside = rect.shrink(12.0);
     if let Some(picture) = &entry.picture {
-        let size = fitted(picture, PICTURE, inside.width());
+        // Room to drift to either side; only the card under the pointer moves.
+        let size = fitted(picture, PICTURE, inside.width() / 1.4);
         let middle = pos2(inside.center().x, inside.top() + PICTURE / 2.0);
-        draw(ui.painter(), entry, picture, Rect::from_center_size(middle, size));
+        let live = desk.moves && ui.rect_contains_pointer(rect);
+        let painter = ui.painter().with_clip_rect(rect.shrink(1.0).intersect(ui.clip_rect()));
+        draw(&painter, entry, picture, Rect::from_center_size(middle, size), live);
     }
     let words = Rect::from_min_max(pos2(inside.left(), inside.top() + PICTURE + 8.0), inside.max);
     let mut ui = ui.new_child(UiBuilder::new().id_salt(("stall-card", &thing.id)).max_rect(words).layout(Layout::top_down(Align::Min)));
@@ -174,8 +180,9 @@ fn places(save: &IglooSave, shelf: &Shelf, scene: &Scene) -> Vec<(String, Rect)>
         .collect()
 }
 
-/// `corner`: the scene's top left on screen; `k`: how large it is drawn.
-pub fn paint_home(ui: &egui::Ui, save: &IglooSave, shelf: &Shelf, corner: Pos2, k: f32, scene: &Scene) {
+/// `corner`: the scene's top left on screen; `k`: how large it is drawn;
+/// `moves`: Windows wants movement.
+pub fn paint_home(ui: &egui::Ui, save: &IglooSave, shelf: &Shelf, corner: Pos2, k: f32, scene: &Scene, moves: bool) {
     let all = places(save, shelf, scene);
     // The ground goes on under what stands past its end.
     let reach = all.iter().map(|(_, at)| at).filter(|at| at.bottom() >= scene.ground).fold(0.0_f32, |far, at| far.max(at.right()));
@@ -187,7 +194,7 @@ pub fn paint_home(ui: &egui::Ui, save: &IglooSave, shelf: &Shelf, corner: Pos2, 
         let Some(entry) = shelf.entry(&id) else { continue };
         let Some(picture) = &entry.picture else { continue };
         let at = Rect::from_min_size(corner + at.min.to_vec2() * k, at.size() * k);
-        draw(ui.painter(), entry, picture, at);
+        draw(ui.painter(), entry, picture, at, moves);
     }
 }
 
