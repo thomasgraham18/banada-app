@@ -84,6 +84,9 @@ pub struct Book {
     /// The latest pot rooms whose result is counted, so none counts twice.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pots: Vec<u64>,
+    /// Nights called or moved by friend: the site's day and how many. Each
+    /// one is a post in Discord.
+    called: BTreeMap<String, (u64, u8)>,
     #[serde(skip)]
     posts: Vec<Post>,
 }
@@ -92,6 +95,16 @@ impl Book {
     fn due(&mut self, key: &str, night: bool, won: bool, pay: u32, now: u64) {
         self.next += 1;
         self.owed.push(Owed { key: key.to_owned(), due: Due { id: self.next, night, won, pay }, pc: None, at: now });
+    }
+
+    /// May `key` call or move a night again today? Counts it if so.
+    fn may_call(&mut self, key: &str, today: u64) -> bool {
+        let count = self.called.entry(key.to_owned()).or_default();
+        if count.0 != today {
+            *count = (today, 0);
+        }
+        count.1 = count.1.saturating_add(1);
+        count.1 <= CALLS_A_DAY
     }
 
     /// `key` asks. `day`: the site's day of an hour. `false`: nothing changed.
@@ -103,7 +116,7 @@ impl Book {
             return before != self.owed.len();
         }
         if let NightAsk::Call { at } = ask {
-            if self.night.is_some() || !fine(at) || self.held == Some(day(at)) {
+            if self.night.is_some() || !fine(at) || self.held == Some(day(at)) || !self.may_call(key, day(now)) {
                 return false;
             }
             let mut night = Night { at, caller: key.to_owned(), guests: Vec::new(), game: None, locked: 0, message: None, rounds: Vec::new() };
@@ -112,10 +125,17 @@ impl Book {
             self.posts.push(Post::Called { at, caller: key.to_owned() });
             return true;
         }
+        // A move is a second call: neither onto a day already played.
+        if let NightAsk::Move { at } = ask {
+            let allowed = self.night.as_ref().is_some_and(|n| now < n.at && n.caller == key && at != n.at);
+            if !allowed || !fine(at) || self.held == Some(day(at)) || !self.may_call(key, day(now)) {
+                return false;
+            }
+        }
         let Some(night) = &mut self.night else { return false };
         let early = now < night.at;
         match ask {
-            NightAsk::Move { at } if early && night.caller == key && fine(at) && at != night.at => {
+            NightAsk::Move { at } => {
                 let was = std::mem::replace(&mut night.at, at);
                 self.posts.push(Post::Changed { at: Some(at), was, caller: key.to_owned(), message: night.message.clone() });
             }
@@ -125,7 +145,9 @@ impl Book {
             }
             NightAsk::Rsvp { answer } if early => night.guest(key).rsvp = Some(answer),
             NightAsk::Vote { mut games } if night.game.is_none() => {
-                games.truncate(12);
+                // One tick a game, however often it was sent.
+                games.sort();
+                games.dedup();
                 night.guest(key).votes = games;
             }
             NightAsk::Seat if !early => night.guest(key).seated = true,
@@ -271,6 +293,18 @@ impl Book {
         guest.rounds += 1;
     }
 
+    /// Rounds just dealt, a friend's line each. One counts only if two of
+    /// those seated played it: nobody wins a night alone.
+    pub fn rounds(&mut self, batch: &[(u64, String, i32)], now: u64) {
+        for (round, key, halves) in batch {
+            let Some(night) = &self.night else { return };
+            let others = batch.iter().any(|(r, k, _)| r == round && k != key && night.seated().any(|g| g.key == *k));
+            if others {
+                self.round(*round, key, *halves, now);
+            }
+        }
+    }
+
     /// Settle Igloo 21 once enough rounds are in. Only between rounds: each
     /// round's scores arrive together.
     pub fn decide_rounds(&mut self, now: u64) -> bool {
@@ -301,6 +335,21 @@ impl Book {
         self.owed.iter_mut().for_each(|o| swap(&mut o.key));
         for (game, n) in self.wins.remove(from).unwrap_or_default() {
             *self.wins.entry(to.to_owned()).or_default().entry(game).or_default() += n;
+        }
+        if let Some(night) = &mut self.night {
+            swap(&mut night.caller);
+            // One friend, one chair.
+            if night.guests.iter().any(|g| g.key == to) {
+                night.guests.retain(|g| g.key != from);
+            } else {
+                night.guests.iter_mut().for_each(|g| swap(&mut g.key));
+            }
+        }
+        for days in [&mut self.paid, &mut self.called] {
+            if let Some(old) = days.remove(from) {
+                let new = days.entry(to.to_owned()).or_default();
+                *new = (*new).max(old);
+            }
         }
         if let Some(n) = self.won.remove(from) {
             *self.won.entry(to.to_owned()).or_default() += n;
@@ -418,6 +467,24 @@ mod tests {
         assert!(book.state("b", "other", AT, |k| k.to_owned()).0.dues.is_empty());
         assert!(book.ask("b", NightAsk::Got { dues: vec![id] }, AT, day));
         assert!(state(&mut book, "b").dues.is_empty());
+    }
+
+    #[test]
+    fn no_second_paid_night_and_nobody_wins_alone() {
+        use NightGame::{Holdem, Igloo21};
+        let mut book = doors([Holdem; 3]);
+        book.report(&done(Holdem, &["b"]), false, AT + 500, day);
+        // Tomorrow's can't be moved back onto the day just played.
+        assert!(book.ask("a", NightAsk::Call { at: AT + DAY }, AT + 700, day));
+        assert!(!book.ask("a", NightAsk::Move { at: AT + 2000 }, AT + 700, day));
+        // Nor can one friend keep posting all day.
+        let moves = (1..10).filter(|i| book.ask("a", NightAsk::Move { at: AT + DAY + i * 60 }, AT + 700, day)).count();
+        assert_eq!(moves, usize::from(CALLS_A_DAY) - 1);
+        // Rounds only one of those seated played don't count.
+        let mut book = doors([Igloo21; 3]);
+        let alone: Vec<_> = (1..=10).map(|r| (r, "a".to_owned(), 2)).collect();
+        book.rounds(&alone, AT);
+        assert!(!book.decide_rounds(AT));
     }
 
     #[test]

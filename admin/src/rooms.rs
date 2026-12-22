@@ -25,6 +25,7 @@ use std::{
 use banada_core::{
     buddy::Temper,
     gamenight_result::{Finished, NightGame},
+    hands::Word,
     holdem::below,
     pot::{Buy, PotState},
     rooms::{self, Answer, Ask, BotStyle, GameKind, Room, RoomView, Saved, HOLD_SECS},
@@ -331,6 +332,7 @@ impl Store {
             if room.stake().is_some() && !open {
                 continue;
             }
+            changed |= room.drop_absent(now, ALONE_MS, |k| self.seen.get(k).copied());
             // Buddies move one at a time, a pause apart, so one step is all
             // that can be due, however long nobody looked.
             changed |= room.tick(now, &mut dice);
@@ -518,6 +520,10 @@ impl Live {
 
     /// `POST /room`.
     pub fn ask(&self, key: &str, pc: &str, friends: Friends, ask: Ask) -> Answer {
+        // The other tables' rule: nobody without a buddy card sits down.
+        if !friends.contains_key(key) {
+            return Answer { word: Word::NoCard, ..Answer::default() };
+        }
         let mut store = self.locked();
         let (rev, now) = (store.rev, self.now());
         let answer = store.ask(key, pc, friends, ask, now);
@@ -528,6 +534,9 @@ impl Live {
     /// `GET /room`: once the revision is no longer `had`, or after
     /// `HOLD_SECS`, or at once without `had`.
     pub fn watch(&self, key: &str, pc: &str, friends: Friends, had: Option<u64>, stopping: &AtomicBool) -> Answer {
+        if !friends.contains_key(key) {
+            return Answer { word: Word::NoCard, ..Answer::default() };
+        }
         let mut store = self.locked();
         let (rev, now) = (store.rev, self.now());
         store.arrive(key, pc, friends, now);
@@ -570,9 +579,7 @@ impl Live {
             for done in &finished {
                 book.report(done, false, now, local_day);
             }
-            for (round, key, halves) in &rounds {
-                book.round(*round, key, *halves, now);
-            }
+            book.rounds(&rounds, now);
             book.decide_rounds(now);
         });
     }

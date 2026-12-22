@@ -367,6 +367,26 @@ fn a_restart_costs_no_turn_and_an_empty_table_is_called_off() {
     assert!(tickets(&look(&mut s, "b", now + ALONE_MS)).is_empty());
 }
 
+#[test]
+fn a_game_waits_for_everyone_and_who_is_gone_gets_up() {
+    let dir = Dir::new();
+    let mut s = store(&dir);
+    let id = ask(&mut s, "a", open(buy(1, 50)), T).rooms[0].id;
+    ask(&mut s, "b", Ask::Sit { room: id, pot: buy(2, 50) }, T);
+    // "b" closed Banada: nothing is played for their shells.
+    let later = T + AWAY_SECS * 1000;
+    let a = ask(&mut s, "a", Ask::Start { room: id, buddies: 0 }, later);
+    assert!(!a.rooms[0].started && a.rooms[0].seats[1].away);
+    // A restart gives them their five minutes again, then the seat is free.
+    let mut s = store(&dir);
+    look(&mut s, "a", T + ALONE_MS);
+    assert_eq!(look(&mut s, "a", T + 2 * ALONE_MS - 1).rooms[0].seats.len(), 2);
+    assert_eq!(look(&mut s, "a", T + 2 * ALONE_MS).rooms[0].seats.len(), 1);
+    assert!(tickets(&look(&mut s, "b", T + 2 * ALONE_MS)).is_empty());
+    ask(&mut s, "b", Ask::Sit { room: id, pot: buy(3, 50) }, T + 2 * ALONE_MS);
+    assert!(ask(&mut s, "a", Ask::Start { room: id, buddies: 0 }, T + 2 * ALONE_MS).rooms[0].started);
+}
+
 fn begin_after(s: &mut Store, now: u64) -> u64 {
     let id = ask(s, "a", open(buy(11, 50)), now).rooms.iter().map(|r| r.id).max().unwrap();
     ask(s, "b", Ask::Sit { room: id, pot: buy(12, 50) }, now);

@@ -6,6 +6,8 @@ use banada_ui::buddy::Dressed;
 use eframe::egui::{self, Color32};
 use serde_json::Value;
 
+mod four;
+
 /// Who is in a seat, as drawn.
 pub struct SeatFace {
     /// The friend's name ("You" for the player), or a buddy's own.
@@ -60,6 +62,7 @@ pub fn screen(game: NightGame) -> Option<(Look, Box<dyn Screen>)> {
             Look { about: "Ten rounds, everyone gets the same bet. Most ahead of the Walrus takes the pot.", color: banada_ui::pal::cards },
             Box::new(crate::shell::games::friends_table::PotTable::default()),
         )),
+        NightGame::FourInARow => Some((Look { about: "Drop ice blocks and line up four. Two players.", color: banada_ui::pal::cyan }, Box::new(four::Icefall::default()))),
         _ => None,
     }
 }

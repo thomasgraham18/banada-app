@@ -185,6 +185,8 @@ fn hat_place(species: Species, hat: Hat) -> ((f32, f32), (f32, f32), f32) {
                 Lynx => (60.0, 42.0, 0.66),
                 Otter => (60.0, 31.0, 0.74),
                 Crab => (60.0, 37.0, 0.66),
+                // Out of the Ice: on the block it is still in.
+                _ => (60.0, 30.0, 0.90),
             };
             // The cap's brim is a little higher in its drawing.
             ((22.0, if hat == Hat::ExplorerCap { 31.0 } else { 33.0 }), (x, y), s)
@@ -204,6 +206,7 @@ fn hat_place(species: Species, hat: Hat) -> ((f32, f32), (f32, f32), f32) {
                 Lynx => (60.0, 80.0, 0.84),
                 Otter => (60.0, 64.0, 0.86),
                 Crab => (60.0, 88.0, 1.20),
+                _ => (60.0, 78.0, 1.40),
             };
             ((22.0, 21.0), (x, y), s)
         }
@@ -222,6 +225,7 @@ fn hat_place(species: Species, hat: Hat) -> ((f32, f32), (f32, f32), f32) {
                 Lynx => (60.0, 52.0, 1.05),
                 Otter => (60.0, 41.0, 0.90),
                 Crab => (60.0, 41.0, 0.90),
+                _ => (60.0, 58.0, 1.00),
             };
             ((22.0, 22.0), (x, y), s)
         }
@@ -241,6 +245,7 @@ fn hat_place(species: Species, hat: Hat) -> ((f32, f32), (f32, f32), f32) {
                 Lynx => (60.0, 37.0, 0.82),
                 Otter => (60.0, 27.0, 0.74),
                 Crab => (60.0, 26.0, 0.80),
+                _ => (60.0, 26.0, 0.90),
             };
             ((22.0, 22.0), (x, y), s)
         }
@@ -285,6 +290,7 @@ fn wear_place(species: Species, item: Item) -> ((f32, f32), (f32, f32), f32) {
                 Lynx => (60.0, 34.0, 1.30),
                 Otter => (60.0, 23.0, 1.20),
                 Crab => (60.0, 33.0, 1.10),
+                _ => (60.0, 24.0, 1.40),
             };
             ((22.0, 6.0), (x, y), s)
         }
@@ -309,6 +315,7 @@ fn crown_place(d: &Dressed) -> (f32, f32) {
         Lynx => (60.0, 14.0),
         Otter => (60.0, 26.0),
         Crab => (60.0, 30.0),
+        _ => (60.0, 22.0),
     };
     // How far the hat or earmuffs reach up from where they sit.
     let above = |((_, hy), (_, y), s): ((f32, f32), (f32, f32), f32), top: f32| y - (hy - top) * s;
@@ -815,6 +822,7 @@ pub fn tray_icon(d: &Dressed, holding: bool, size: u32) -> Option<Vec<u8>> {
         Species::Lynx => (25.0, 9.0, 70.0),
         Species::Otter => (30.0, 16.0, 60.0),
         Species::Crab => (14.0, 14.0, 92.0),
+        _ => (22.0, 18.0, 76.0),
     };
     // Only what is worn on the head shows.
     let hat = d.hat.filter(|h| matches!(h, Hat::Toque | Hat::Goggles | Hat::ChefHat | Hat::ExplorerCap | Hat::Visor));
@@ -1115,7 +1123,7 @@ mod tests {
         const HEAD: usize = 88;
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/buddies");
         std::fs::create_dir_all(&dir).unwrap();
-        for &species in Species::ALL {
+        for &species in Species::BASIC {
             for &glow in Glow::ALL {
                 for &accent in Glow::ALL {
                     let buddy = Buddy { species, glow, accent, ..Buddy::of("x") };

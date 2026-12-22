@@ -214,7 +214,7 @@ impl PotTable {
                 }
                 let waiting = self.sent.is_some_and(|(r, b, at)| (r, b) == (view.round, view.beat) && time - at < SENT_SECS);
                 let ready = rest <= 0.0 && !waiting && self.cloth.lies(answer, seat);
-                let insurance = ("Insurance".to_owned(), "Costs half a point, and pays a whole one if the walrus has a blackjack.".to_owned());
+                let insurance = ("Insurance".to_owned(), "Costs half a point, and pays a whole one if the Walrus has a blackjack.".to_owned());
                 return move_row(ui, &round_of(chair, answer), answer.phase == Phase::Asking, insurance, |p| ready && answer.can(p, 0));
             }
             _ => line(ui, ""),

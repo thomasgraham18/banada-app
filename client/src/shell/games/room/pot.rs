@@ -37,6 +37,8 @@ pub(super) struct Pots {
     picked: BTreeMap<u64, Shells>,
     /// The started pot table whose leaving was asked about.
     pub(super) leaving: Option<u64>,
+    /// The pot game last known to be on.
+    pub(super) started: Option<u64>,
     /// What the pot games counted here came to, by room.
     ends: BTreeMap<u64, Due>,
 }
@@ -131,6 +133,10 @@ impl GameRoom {
     /// Open a table of `kind`, for `stake` (0: for fun).
     pub(super) fn open_table(&mut self, igloo: &mut Igloo, kind: &GameKind, stake: Shells, options: Value) {
         let game = kind.game;
+        // Over days there is no turn limit: never for shells (`list` says so).
+        if stake > 0 && kind.by_post(&options) {
+            return;
+        }
         let open = |pot| Ask::Open { game, invite: Vec::new(), options, pot };
         let asked = match stake {
             0 if kind.pot != Pot::Only => {

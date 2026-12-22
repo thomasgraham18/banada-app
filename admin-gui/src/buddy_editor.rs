@@ -127,13 +127,13 @@ pub fn draw(ui: &mut egui::Ui, key: &str, f: &mut EditForm) -> Option<Gift> {
     ui.horizontal_top(|ui| {
         // How it will look.
         let dressed = Dressed {
+            star: false,
             buddy: f.now.buddy,
             stage: f.now.stage.unwrap_or(f.natural),
             hat: f.now.wearing.filter(|_| f.now.stage.unwrap_or(f.natural) > Stage::Hatchling),
             wear: None,
             night: f.now.night,
             crown: false,
-            star: false,
         };
         let (rect, _) = ui.allocate_exact_size(vec2(150.0, 170.0), Sense::hover());
         paint_stage(ui.painter(), &dressed, rect.center_bottom() - vec2(0.0, 12.0), 100.0, Pose::default(), None);
@@ -144,7 +144,7 @@ pub fn draw(ui: &mut egui::Ui, key: &str, f: &mut EditForm) -> Option<Gift> {
             ui.add(egui::TextEdit::singleline(&mut now.name).char_limit(NAME_CHARS).desired_width(170.0));
             ui.end_row();
             name_of(ui, "Animal");
-            combo(ui, "species", Species::ALL, &mut now.buddy.species, Species::label);
+            combo(ui, "species", Species::BASIC, &mut now.buddy.species, Species::label);
             ui.end_row();
             name_of(ui, "Glow");
             combo(ui, "glow", Glow::ALL, &mut now.buddy.glow, Glow::label);

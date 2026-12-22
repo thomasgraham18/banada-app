@@ -124,7 +124,7 @@ fn did(played: &Played) -> String {
             if cards.is_empty() {
                 return match () {
                     _ if !decided && rules::natural(&hand.cards) => "had blackjack".into(),
-                    _ if !decided && rules::natural(&round.dealer) => "walrus had blackjack".into(),
+                    _ if !decided && rules::natural(&round.dealer) => "Walrus had blackjack".into(),
                     _ => format!("stood on {total}"),
                 };
             }
@@ -311,7 +311,7 @@ impl Daily {
     fn intro(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], answer: &Answer) {
         kit::script_title(ui, "Hands of the day", 34.0);
         ui.add_space(space::S);
-        words(ui, "Ten hands against the Old Walrus, the same ones for every friend, with 1,000 play chips.", kit::pal::text());
+        words(ui, "Ten hands against Mr. Walrus, the same ones for every friend, with 1,000 play chips.", kit::pal::text());
         words(ui, &format!("One try a day: most chips at the end does best, and finishing is worth {REWARD_SHELLS} shells."), kit::pal::text());
         ui.add_space(space::L);
         let faces: Vec<(Face, bool)> = answer
@@ -440,7 +440,7 @@ impl Daily {
                     self.play(ui, play);
                 }
             });
-            let line = if even { "Pays 1 to 1 now, whatever it has.".to_owned() } else { format!("Pays {} if the walrus has a blackjack.", 2 * cost) };
+            let line = if even { "Pays 1 to 1 now, whatever it has.".to_owned() } else { format!("Pays {} if the Walrus has a blackjack.", 2 * cost) };
             ui.vertical_centered(|ui| words(ui, &line, kit::pal::text()));
             return;
         }
@@ -671,7 +671,7 @@ fn both_hands(ui: &mut egui::Ui, start: &[Card], walrus: &[Card]) {
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(vec2(width, card.y + 22.0), Sense::hover());
     let (mine, theirs) = (cards::total_words(start), cards::total_words(walrus));
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("Everyone got {mine}, the walrus had {theirs}")));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("Everyone got {mine}, the Walrus had {theirs}")));
     let painter = ui.painter();
     let label = |at: Pos2, align: Align2, line: String| {
         painter.text(at, align, line, mono(11.0), kit::pal::muted());

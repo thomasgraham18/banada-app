@@ -10,18 +10,25 @@ Semantic Versioning.
 ### Added
 - **Play friends for shells:** in the games where betting makes sense, a table can have a buy-in of 25, 50 or 100
   shells and the winners take the pot. Needs the new site server.
+- **Igloo 21 for the pot:** ten rounds against Mr. Walrus with the same bet for everyone; whoever ends furthest
+  ahead takes the shells the table put in. Find it under Game Night, or from the friends' table.
 
 ### Changed
-- **The Old Walrus's help can't buy a seat** among friends, on any day, until those shells are spent.
-- **Igloo 21 for the pot:** ten rounds against the Old Walrus with the same bet for everyone; whoever ends furthest
-  ahead takes the shells the table put in. Find it under Game Night, or from the friends' table.
+- **Mr. Walrus's help can't buy a seat** among friends, on any day, until those shells are spent.
+
+### Fixed
+- The dealer is called **Mr. Walrus** everywhere; some pages still said "the Old Walrus".
+- Igloo 21 wrote "the walrus" in some places and "the Walrus" in others.
+- Brick by Brick's "Early risers" memory now says five more snowmen each time it is picked, which is what it does.
 
 ## [0.32.0] - 2026-12-22
 
 ### Added
+- **Icefall:** drop ice blocks and line up four, against a friend or a buddy. The winner's buddy dances on the pile.
+  Find it under Game Night.
 - **Game Night:** pick an evening and the Banada bot posts it in Discord. Everyone's buddies gather round one table,
   you vote on Igloo Hold'em or Igloo 21, and the winner's buddy wears the Night Crown until the next one. Turning up
-  and playing earns shells. Needs the new site server and bot.
+  and playing earns shells, and so does your first game against the buddies each day. Needs the new site server and bot.
 - **Igloo Hold'em:** real Texas Hold'em, dealt by the Old Walrus. Play solo against the buddies, each with a temper
   and a tell of its own, or sit down with up to five friends at the friends' table.
 - **Chips games or shell games:** a chips game is free and the Walrus pays the winners. In a shell game everyone

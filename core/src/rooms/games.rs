@@ -4,7 +4,7 @@
 use super::{igloo21::Igloo21, GameKind};
 use crate::gamenight_result::NightGame;
 
-pub static KINDS: [GameKind; 1] = [GameKind::of::<Igloo21>()];
+pub static KINDS: [GameKind; 2] = [GameKind::of::<crate::games_four::Icefall>(), GameKind::of::<Igloo21>()];
 
 pub fn kind(game: NightGame) -> Option<&'static GameKind> {
     KINDS.iter().find(|k| k.game == game)

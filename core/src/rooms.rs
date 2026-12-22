@@ -219,6 +219,12 @@ pub struct GameKind {
 }
 
 impl GameKind {
+    /// Would these options make it a game over days? Such a one has no turn
+    /// limit, so it is never for a pot.
+    pub fn by_post(&self, options: &Value) -> bool {
+        (self.new)(self.min, options, 0, &mut |_| 0).slow()
+    }
+
     pub const fn of<R: Rules>() -> GameKind {
         fn new<R: Rules>(seats: usize, options: &Value, now: u64, dice: &mut Dice) -> Box<dyn Board> {
             Box::new(R::new(seats, options, now, dice))
@@ -367,7 +373,7 @@ impl Room {
     pub fn open_with(id: u64, kind: &'static GameKind, host: &str, invited: Vec<String>, options: Value, buy: Option<Buy>, now: u64) -> Option<Room> {
         let fine = match buy {
             None => kind.pot != Pot::Only,
-            Some(buy) => kind.pot != Pot::Never && buy.allowed(),
+            Some(buy) => kind.pot != Pot::Never && buy.allowed() && !kind.by_post(&options),
         };
         let mut room = fine.then(|| Room::open(id, kind, host, invited, options, now))?;
         if let Some(buy) = buy {
@@ -482,6 +488,17 @@ impl Room {
         true
     }
 
+    /// Before a pot game starts: whoever was not heard from for `ms` gets up,
+    /// and has the buy-in back. `true` if somebody did.
+    pub fn drop_absent(&mut self, now: u64, ms: u64, heard: impl Fn(&str) -> Option<u64>) -> bool {
+        if self.stake.is_none() || self.board.is_some() {
+            return false;
+        }
+        let (had, touched) = (self.seats.len(), self.touched);
+        self.seats.retain(|s| now < heard(&s.key).unwrap_or(0).max(touched) + ms);
+        self.seats.len() != had
+    }
+
     fn put_out(&mut self, at: usize) {
         let seat = &mut self.seats[at];
         (seat.buddy, seat.out, seat.away) = (Some(PLAIN), true, false);
@@ -495,7 +512,8 @@ impl Room {
             return false;
         }
         let friends = self.seats.len();
-        if self.stake.is_some() && !(self.kind.min.max(2)..=pot::MOST_SEATS).contains(&friends) {
+        // Nobody's buy-in is played for while they are elsewhere.
+        if self.stake.is_some() && (!(self.kind.min.max(2)..=pot::MOST_SEATS).contains(&friends) || self.seats.iter().any(|s| s.away)) {
             return false;
         }
         let seats = (friends + wanted).min(self.kind.fill).clamp(self.kind.min, self.kind.max).max(friends);
@@ -764,6 +782,12 @@ impl Room {
             }
         }
         had
+    }
+
+    /// Once a game that counts is over: did `key` win it?
+    pub fn won(&self, key: &str) -> Option<bool> {
+        let board = self.board.as_ref().filter(|b| self.ended.is_some() && b.counts())?;
+        Some(board.winners()?.contains(&self.seat_of(key)?))
     }
 
     /// The report of a game that just ended, once.

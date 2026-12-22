@@ -1,4 +1,4 @@
-//! Igloo 21's friends' table: five seats against the Old Walrus, on the site's
+//! Igloo 21's friends' table: five seats against Mr. Walrus, on the site's
 //! clock (`services::table`). The shells are `games::economy`'s: what is put
 //! down is held, and saved, before the site hears of it. `poll` runs on every
 //! page; `show` lays the cards one by one, seat 4 first, the Walrus last.
@@ -666,7 +666,7 @@ impl FriendsTable {
         let can = |play| ready && answer.can(play, shells);
         let round = round_of(chair, answer);
         let cost = round.insurance().unwrap_or(0);
-        let insurance = (format!("Insurance · {cost}"), format!("Pays {} if the walrus has a blackjack.", 2 * cost));
+        let insurance = (format!("Insurance · {cost}"), format!("Pays {} if the Walrus has a blackjack.", 2 * cost));
         let play = move_row(ui, &round, answer.phase == Phase::Asking, insurance, can);
         let Some(play) = play else { return };
         let ask = Ask::Pick { round: answer.round, beat: answer.beat, play };

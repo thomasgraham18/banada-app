@@ -138,6 +138,15 @@ impl Rig {
         self.said.iter().filter(|(t, _)| t.to_lowercase().contains(&words.to_lowercase())).count()
     }
 
+    /// Which one of everything reading exactly `label` belongs to `game` in
+    /// the list of games, for `press`.
+    fn under(&self, game: &str, label: &str) -> Option<usize> {
+        let from = self.said.iter().position(|(t, _)| t == game)?;
+        let more = self.said[from + 1..].iter().position(|(t, _)| kinds().any(|k| k.name == t)).map_or(self.said.len(), |n| from + 1 + n);
+        let count = |to: usize| self.said[..to].iter().filter(|(t, _)| t.eq_ignore_ascii_case(label)).count();
+        (count(more) > count(from)).then(|| count(from))
+    }
+
     /// Press the `nth` thing that reads exactly `label`.
     fn press(&mut self, label: &str, nth: usize) {
         let at = self.said.iter().filter(|(t, _)| t.eq_ignore_ascii_case(label)).nth(nth).map(|s| s.1);
@@ -177,9 +186,11 @@ fn buy_of(ask: &Ask) -> Option<Buy> {
 fn each_game_offers_what_it_may_be_played_for() {
     let rig = Rig::new("offers", 500, takes_buy_ins());
     // Snowballs may, Icicles only, Doodles never.
-    assert_eq!((rig.says("for fun"), rig.says("against buddies"), rig.says("open a table, 25 shells")), (1, 2, 1), "{:?}", rig.said);
-    for label in ["25", "50", "100"] {
-        assert_eq!(rig.said.iter().filter(|(t, _)| t == label).count(), 2, "{label}: {:?}", rig.said);
+    let has = |game, label| rig.under(game, label).is_some();
+    for (game, fun, stakes) in [("Snowballs", true, true), ("Icicles", false, true), ("Doodles", false, false)] {
+        assert_eq!((has(game, "for fun"), has(game, "open a table, 25 shells")), (fun && stakes, !fun && stakes), "{game}: {:?}", rig.said);
+        assert_eq!(has(game, "against buddies"), game != "Icicles", "{game}: {:?}", rig.said);
+        assert!(["25", "50", "100"].iter().all(|b| has(game, b) == stakes), "{game}: {:?}", rig.said);
     }
 }
 
@@ -187,21 +198,21 @@ fn each_game_offers_what_it_may_be_played_for() {
 fn a_buy_in_is_on_disk_before_it_is_asked_for_and_a_fun_table_has_none() {
     let mut rig = Rig::new("sends", 500, takes_buy_ins());
     // Snowballs for fun, then Doodles: no stake, nothing held.
-    for nth in [0, 2] {
-        rig.press("open a table", nth.min(1));
+    for game in ["Snowballs", "Doodles"] {
+        rig.press("open a table", rig.under(game, "open a table").unwrap());
         let asked = rig.asked();
         assert!(matches!(&asked[..], [Ask::Open { pot: None, .. }]), "{asked:?}");
         assert_eq!(rig.money(), (500, 500));
     }
     // The pick stays, and the button says what it costs.
-    rig.press("50", 0);
-    rig.press("open a table, 50 shells", 0);
+    rig.press("50", rig.under("Snowballs", "50").unwrap());
+    rig.press("open a table, 50 shells", rig.under("Snowballs", "open a table, 50 shells").unwrap());
     let asked = rig.asked();
     let [Ask::Open { game: NightGame::Dice, pot: Some(buy), .. }] = &asked[..] else { panic!("{asked:?}") };
     assert!(buy.allowed() && buy.stake == 50);
     // The site shows no such ticket, so it comes straight back.
     assert_eq!((rig.money(), rig.igloo.get().poker.hold), ((500, 500), None));
-    assert_eq!(rig.says("open a table, 50 shells"), 1);
+    assert!(rig.under("Snowballs", "open a table, 50 shells").is_some());
 }
 
 #[test]
