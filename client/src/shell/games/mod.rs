@@ -198,6 +198,15 @@ impl Games {
         again
     }
 
+    /// Brick by Brick's haul that hasn't been looked at.
+    pub fn haul(&self) -> Option<Shells> {
+        self.bricks.haul()
+    }
+
+    pub fn collect_haul(&mut self) {
+        self.bricks.collect();
+    }
+
     /// Igloo 21 as it is played alone with the Walrus, for his tour.
     pub fn solo_table(&mut self) {
         self.cards.solo();
@@ -483,6 +492,7 @@ pub fn shells(ui: &mut egui::Ui, save: &IglooSave) {
 }
 
 pub use levels::{card as level_card, Press as LevelPress};
+pub use bricks::paint_ledger;
 pub use market::{name_frame, trail};
 pub use stall::{paint_home as paint_stall, Scene as StallScene};
 

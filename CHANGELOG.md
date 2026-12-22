@@ -7,6 +7,12 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **New numbers:** the first time your shells reach a million, a billion and so on, the word fills the screen.
+- **Friends' villages:** a friend's card says what their Brick by Brick village has.
+- **Collect from Home:** when your crew has been busy while you were out, Home says so.
+- **The last upgrade:** Mr. Walrus has something for whoever buys every one of his upgrades.
+
 ## [0.50.0] - 2026-12-22
 
 <!-- release: 0.50.0 -->

@@ -184,7 +184,7 @@ impl BuddyUi {
                     Tab::Story => its_story(ui, &save.name, dressed.buddy.species, &save.memories),
                     Tab::Collection => {
                         crate::shell::games::room::shelf::row(ui, &self.talk.holds);
-                        nav = keepsakes(ui, shelf, &dressed, &settings.get().buddy).or(nav.take());
+                        nav = keepsakes(ui, shelf, &dressed, &settings.get().buddy, igloo.bricks.book_closed.as_deref()).or(nav.take());
                         hats(ui, &dressed, settings);
                         ui.add_space(space::XXL);
                         achievements(ui, &save, igloo);
@@ -698,10 +698,10 @@ fn moment_keepsakes(ui: &mut egui::Ui, d: &Dressed, save: &crate::services::sett
 
 /// The "Founding friend" stamp, a tile for each year kept, and what its
 /// moments left it.
-fn keepsakes(ui: &mut egui::Ui, shelf: Shelf, d: &Dressed, save: &crate::services::settings::BuddySave) -> Option<Nav> {
+fn keepsakes(ui: &mut egui::Ui, shelf: Shelf, d: &Dressed, save: &crate::services::settings::BuddySave, ledger: Option<&str>) -> Option<Nav> {
     let reached: Vec<Moment> = Moment::reached(save.days, growth::total(save)).collect();
     let years = shelf.founding || shelf.winter || shelf.running.is_some();
-    if !years && reached.is_empty() {
+    if !years && reached.is_empty() && ledger.is_none() {
         return None;
     }
     let mut nav = None;
@@ -737,6 +737,17 @@ fn keepsakes(ui: &mut egui::Ui, shelf: Shelf, d: &Dressed, save: &crate::service
             ui.add_space(space::M);
         }
         moment_keepsakes(ui, d, save, &reached);
+    }
+    if let Some(day) = ledger {
+        if years || !reached.is_empty() {
+            ui.add_space(space::M);
+        }
+        let (rect, response) = ui.allocate_exact_size(vec2(120.0, 84.0), Sense::hover());
+        games::paint_ledger(ui.painter(), Rect::from_center_size(rect.center_top() + vec2(0.0, 22.0), vec2(60.0, 44.0)));
+        ui.painter().text(rect.center_top() + vec2(0.0, 56.0), Align2::CENTER_CENTER, "Mr. Walrus's ledger", text_strong(13.0), kit::pal::warm_white());
+        let day = day_words(day).unwrap_or_default();
+        ui.painter().text(rect.center_top() + vec2(0.0, 74.0), Align2::CENTER_CENTER, &day, text(12.0), kit::pal::muted());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("Mr. Walrus's ledger, {day}")));
     }
     ui.add_space(space::XL);
     nav

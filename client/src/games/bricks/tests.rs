@@ -612,3 +612,22 @@ fn a_locked_page_is_next_no_sooner_than_it_unlocks() {
     let all = coming(&s, &[], 0);
     assert!(all.is_none_or(|c| c.aim != Aim::Page || c.minutes == Some(240)), "{all:?}");
 }
+
+#[test]
+fn a_new_number_name_is_written_down_once_and_old_ones_get_no_fuss() {
+    let mut s = IglooSave { shells: Shells::pow10(6), ..Default::default() };
+    assert!(names_due(&s));
+    names_heard(&mut s, "2026-12-23");
+    assert_eq!((s.bricks.named, s.bricks.cheered, s.bricks.names.len()), (1, 1, 0));
+    assert!(!names_due(&s));
+    s.shells = Shells::pow10(9);
+    names_heard(&mut s, "2026-12-24");
+    assert_eq!((s.bricks.named, s.bricks.cheered), (2, 1));
+    assert_eq!(s.bricks.names, [Named { step: 2, day: "2026-12-24".into() }]);
+    // Spent and earned again: not a second time.
+    s.shells = 0u32.into();
+    assert!(!names_due(&s));
+    s.shells = Shells::pow10(9);
+    assert!(!names_due(&s));
+    assert_eq!(Shells::pow10(3 * 3).name().map(|n| n.1), Some("billion"));
+}

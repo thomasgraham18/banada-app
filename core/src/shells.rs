@@ -208,6 +208,16 @@ impl Shells {
         (number, step - 1)
     }
 
+    /// The name the amount goes by, from a million up: 1 is "million", 2
+    /// "billion" and so on. `None` below that.
+    pub fn name(self) -> Option<(u32, &'static str)> {
+        if self < 1_000_000 {
+            return None;
+        }
+        let step = self.three().1;
+        Some((step as u32, LADDER[step].0))
+    }
+
     /// Under a million the number with commas ("999,999"), from there
     /// "70.2 billion": three digits, rounded down.
     pub fn words(self) -> String {

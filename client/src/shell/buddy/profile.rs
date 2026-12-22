@@ -296,6 +296,10 @@ fn parts(ui: &mut egui::Ui, place: &Place, you: Option<&You>, tags: &[&str], ope
     }
     right_now(ui, place, you);
     numbers(ui, place);
+    if let Some(words) = place.standing.as_ref().and_then(village_words) {
+        section(ui, "Brick by Brick");
+        muted(ui, &words);
+    }
     if !tags.is_empty() {
         section(ui, "Best in the group");
         ui.horizontal_wrapped(|ui| {
@@ -406,6 +410,24 @@ fn number_list(standing: Option<&Standing>, feats: usize) -> Vec<(String, &'stat
         list.push((format!("{feats} of {}", Feat::ALL.len()), "Achievements"));
     }
     list
+}
+
+/// What their village has, so a newcomer sees a road. `None`: nothing yet, or
+/// an older Banada.
+fn village_words(s: &Standing) -> Option<String> {
+    if s.landmarks == 0 && s.pages == 0 {
+        return None;
+    }
+    let mut parts = Vec::new();
+    if let Some((_, name)) = s.purse.name() {
+        parts.push(format!("Shells in the {name}s"));
+    }
+    parts.push(format!("Winter {}", s.winter.max(1)));
+    parts.push(kit::plural(s.landmarks as usize, "landmark"));
+    if s.pages > 0 {
+        parts.push(kit::plural(s.pages as usize, "Walrus upgrade"));
+    }
+    Some(parts.join(" \u{b7} "))
 }
 
 fn numbers(ui: &mut egui::Ui, place: &Place) {
@@ -660,6 +682,13 @@ fn muted(ui: &mut egui::Ui, words: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_village_is_told_in_words() {
+        let s = Standing { purse: Shells::pow10(9), winter: 3, landmarks: 14, pages: 6, ..Standing::default() };
+        assert_eq!(village_words(&s).as_deref(), Some("Shells in the billions \u{b7} Winter 3 \u{b7} 14 landmarks \u{b7} 6 Walrus upgrades"));
+        assert_eq!(village_words(&Standing::default()), None);
+    }
     use super::super::lineup::of_friend;
     use banada_core::buddy::{Buddy, Card, Friend};
 
@@ -689,7 +718,7 @@ mod tests {
 
     #[test]
     fn the_best_of_the_group_needs_three_and_no_tie() {
-        let of = |level, prestige, purse: u32, things| Some(Standing { level, prestige, master: 0, purse: purse.into(), things, envelope: None });
+        let of = |level, prestige, purse: u32, things| Some(Standing { level, prestige, master: 0, purse: purse.into(), things, envelope: None, ..Standing::default() });
         let people = [(of(5, 1, 900, 3), 200), (of(40, 0, 100, 3), 100), (of(2, 0, 50, 1), 0), (None, 900)];
         // A prestige beats any level; a tie in things is nobody's.
         assert_eq!(best_in_group(&people, 0), ["Richest", "Highest level"]);

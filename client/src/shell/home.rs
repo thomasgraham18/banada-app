@@ -44,6 +44,8 @@ pub fn show(
     playing: bool,
     // A firework going off over the village.
     burst: Option<Burst>,
+    // What Brick by Brick's crew brought in while the player was away.
+    haul: Option<banada_core::shells::Shells>,
 ) -> Option<Nav> {
     let mut nav = None;
     let has_buddy = buddy::has_buddy(cx.settings.get());
@@ -84,6 +86,11 @@ pub fn show(
             }
             if buddy.welcome && welcome_card(ui, &cx.settings.get().buddy.name, cx) {
                 buddy.welcome = false;
+            }
+            if let Some(made) = haul.filter(|_| has_buddy && !buddy.welcome) {
+                if let Some(go) = haul_line(ui, made) {
+                    nav = Some(go);
+                }
             }
             // One thing at a time: the summary first.
             if let Some(ruling) = buddy.talk.home.as_ref().filter(|_| has_buddy && !buddy.welcome) {
@@ -187,6 +194,22 @@ fn welcome_card(ui: &mut egui::Ui, name: &str, cx: &Cx) -> bool {
     });
     ui.add_space(space::M);
     done
+}
+
+/// Brick by Brick's haul, collected from here.
+fn haul_line(ui: &mut egui::Ui, made: banada_core::shells::Shells) -> Option<Nav> {
+    let mut nav = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(format!("Your crew cut {} shells while you were out.", made.words())).font(text(15.0)).color(kit::pal::warm_white()));
+        if kit::secondary_button(ui, "Collect", true) {
+            nav = Some(Nav::CollectHaul);
+        }
+        if kit::link(ui, "See the village", kit::accent(), true) {
+            nav = Some(Nav::Go(Page::Bricks));
+        }
+    });
+    ui.add_space(space::M);
+    nav
 }
 
 /// The last few notifications. True: see them all.
