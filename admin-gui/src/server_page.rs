@@ -115,7 +115,7 @@ pub fn publish_line(ctx: &crate::worker::Ctx, report: &banada_admin::PublishRepo
 }
 
 /// The friends' download page (thomasg.ca, so it's up even when this PC is off).
-const DOWNLOAD_PAGE: &str = "https://thomasg.ca/banada";
+pub const DOWNLOAD_PAGE: &str = "https://thomasg.ca/banada";
 
 /// What "Copy invite" puts on the clipboard: the link, and the one thing a
 /// friend needs to know before the unsigned installer warns them.

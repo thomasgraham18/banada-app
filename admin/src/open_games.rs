@@ -1,6 +1,6 @@
 //! The owner's choice of which games are open (`banada_core::open_games`), and
-//! who may play the closed ones ahead: the owner's PCs (`private`) and the
-//! testers named here.
+//! who may play a closed one ahead: the owner's PCs (`private`), the testers
+//! named here (every game), and the people and Discord roles let into one.
 //!
 //! Stored as `open_games.json` in the usage folder (never served), written by
 //! Banada Admin and read again by the site when it changes, so that opening a
@@ -8,7 +8,7 @@
 //! keeps what was last read.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     time::SystemTime,
@@ -23,6 +23,10 @@ use serde::{Deserialize, Serialize};
 use crate::private;
 
 const FILE: &str = "open_games.json";
+/// The roles the site last heard each account has, for the roles let in.
+const ROLES_FILE: &str = "member_roles.json";
+/// How long what the bot said about someone's roles is taken as current.
+pub const ROLES_FRESH: u64 = 3600;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Choice {
@@ -32,15 +36,33 @@ pub struct Choice {
     /// Friends who play the closed ones too, by their key on this site.
     #[serde(default)]
     pub testers: BTreeSet<String>,
+    /// Friends let into one closed game.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub people: BTreeMap<NightGame, BTreeSet<String>>,
+    /// Discord roles let into one closed game, id and name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub roles: BTreeMap<NightGame, BTreeMap<String, String>>,
 }
 
 impl Default for Choice {
     fn default() -> Self {
-        Choice { open: open_at_first(), testers: BTreeSet::new() }
+        Choice { open: open_at_first(), testers: BTreeSet::new(), people: BTreeMap::new(), roles: BTreeMap::new() }
     }
 }
 
 impl Choice {
+    /// Does anyone have more than what is open to all?
+    pub fn has_extras(&self) -> bool {
+        !self.testers.is_empty() || self.people.values().any(|p| !p.is_empty()) || self.roles.values().any(|r| !r.is_empty())
+    }
+
+    /// Everyone back to the games that are open to all.
+    pub fn end_extras(&mut self) {
+        self.testers.clear();
+        self.people.clear();
+        self.roles.clear();
+    }
+
     /// A damaged file is an error, so that Admin never writes over it blindly.
     pub fn read(dir: &Path) -> Result<Choice, String> {
         match fs::read(dir.join(FILE)) {
@@ -58,10 +80,35 @@ impl Choice {
     }
 }
 
+/// What the bot said of an account's roles, and when.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Seen {
+    #[serde(default)]
+    pub roles: BTreeSet<String>,
+    #[serde(default)]
+    pub at: u64,
+}
+
+pub type MemberRoles = BTreeMap<String, Seen>;
+
+/// Empty for a missing or damaged file: it is only a copy of Discord.
+pub fn member_roles(dir: &Path) -> MemberRoles {
+    fs::read(dir.join(ROLES_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// Note what the bot said about `account`.
+pub fn saw_roles(dir: &Path, account: &str, roles: BTreeSet<String>, now: u64) -> std::io::Result<()> {
+    let mut all = member_roles(dir);
+    all.insert(account.to_owned(), Seen { roles, at: now });
+    let tmp = dir.join(format!("{ROLES_FILE}.tmp"));
+    fs::write(&tmp, serde_json::to_vec(&all).map_err(std::io::Error::other)?)?;
+    fs::rename(&tmp, dir.join(ROLES_FILE))
+}
+
 /// Every game open, for tests about something else.
 #[cfg(test)]
 pub(crate) fn open_all(dir: &Path) {
-    Choice { open: banada_core::open_games::HOLDABLE.into(), testers: BTreeSet::new() }.save(dir).unwrap();
+    Choice { open: banada_core::open_games::HOLDABLE.into(), ..Choice::default() }.save(dir).unwrap();
 }
 
 /// The site's copy.
@@ -69,18 +116,41 @@ pub struct Gate {
     dir: PathBuf,
     stamp: Option<SystemTime>,
     choice: Choice,
+    roles_stamp: Option<SystemTime>,
+    roles: MemberRoles,
     owner: private::Cached,
 }
 
 impl Gate {
     pub fn open(dir: &Path) -> Gate {
-        let mut gate = Gate { dir: dir.to_owned(), stamp: None, choice: Choice::default(), owner: private::Cached::new(dir) };
+        let mut gate = Gate {
+            dir: dir.to_owned(),
+            stamp: None,
+            choice: Choice::default(),
+            roles_stamp: None,
+            roles: MemberRoles::new(),
+            owner: private::Cached::new(dir),
+        };
         gate.changed();
         gate
     }
 
-    /// Read the file again if it changed. `true`: the choice is different.
+    /// Read the files again if they changed. `true`: someone may see other
+    /// games than before.
     pub fn changed(&mut self) -> bool {
+        let mut changed = false;
+        let stamp = fs::metadata(self.dir.join(ROLES_FILE)).and_then(|m| m.modified()).ok();
+        if stamp != self.roles_stamp {
+            self.roles_stamp = stamp;
+            let roles = member_roles(&self.dir);
+            let same = roles.len() == self.roles.len() && roles.iter().all(|(k, v)| self.roles.get(k).is_some_and(|o| o.roles == v.roles));
+            self.roles = roles;
+            changed = !same;
+        }
+        self.choice_changed() || changed
+    }
+
+    fn choice_changed(&mut self) -> bool {
         let stamp = fs::metadata(self.dir.join(FILE)).and_then(|m| m.modified()).ok();
         if stamp.is_some() && stamp == self.stamp {
             return false;
@@ -105,11 +175,14 @@ impl Gate {
     pub fn closed_to(&self, key: &str, pc: &str) -> Closed {
         let held = self.held();
         let ahead = self.owner.get().is_owner(Some(pc)) || self.choice.testers.contains(key) || self.choice.testers.contains(pc);
-        if ahead {
-            Closed { held: BTreeSet::new(), early: held }
-        } else {
-            Closed { held, early: BTreeSet::new() }
-        }
+        let theirs = self.roles.get(key);
+        let let_in = |game: &NightGame| {
+            ahead
+                || self.choice.people.get(game).is_some_and(|p| p.contains(key))
+                || self.choice.roles.get(game).zip(theirs).is_some_and(|(roles, seen)| seen.roles.iter().any(|r| roles.contains_key(r)))
+        };
+        let (early, held) = held.into_iter().partition(let_in);
+        Closed { held, early }
     }
 }
 
@@ -133,6 +206,23 @@ mod tests {
         assert!(gate.changed());
         assert!(!gate.is_held(NightGame::Dice));
         assert!(gate.closed_to("josh", &them).early.contains(&NightGame::Cards));
+        // One game, for one person or one role.
+        let mut choice = Choice::default();
+        choice.people.entry(NightGame::Dice).or_default().insert("ann".into());
+        choice.roles.entry(NightGame::Cards).or_default().insert("900".into(), "testers".into());
+        choice.save(&dir).unwrap();
+        saw_roles(&dir, "bo", ["900".to_owned()].into(), 1).unwrap();
+        gate.stamp = None;
+        assert!(gate.changed());
+        assert_eq!(gate.closed_to("ann", &them).early, [NightGame::Dice].into());
+        assert_eq!(gate.closed_to("bo", &them).early, [NightGame::Cards].into());
+        assert!(gate.closed_to("cy", &them).early.is_empty());
+        choice.end_extras();
+        assert!(!choice.has_extras());
+        choice.open.insert(NightGame::Dice);
+        choice.save(&dir).unwrap();
+        gate.stamp = None;
+        assert!(gate.changed() && gate.closed_to("bo", &them).early.is_empty());
         // A damaged file keeps the last choice.
         fs::write(dir.join(FILE), b"{ no").unwrap();
         gate.stamp = None;

@@ -87,7 +87,7 @@ CHANGELOG = """# Changelog
 ## [Unreleased]
 
 ### Added
-- **A new thing:** it does something for friends.
+- **A new thing:** it does something for friends of Mr. Walrus. Only the first sentence is told.
 
 ### Fixed
 - A fix.
@@ -261,6 +261,8 @@ class Release(unittest.TestCase):
         self.assertEqual([v["version"] for v in plan["versions"]], ["0.30.2", "0.31.0", "0.40.0"])
         self.assertEqual(plan["picked"], 1)
         self.assertIn("A new thing", plan["notes"])
+        self.assertIn("for friends of Mr. Walrus.", plan["notes"])
+        self.assertNotIn("Only the first", plan["notes"])
         self.assertEqual(plan["commits"], ["Something new"])
         # Words, never null: Banada Admin reads these as text.
         self.assertEqual((plan["private_version"], plan["private_notes"]), ("", ""))

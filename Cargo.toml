@@ -26,6 +26,10 @@ opt-level = 2
 [profile.dev.package.banada-ui]
 opt-level = 2
 
+# Shells arithmetic and card shuffles: the economy suite does millions.
+[profile.dev.package.banada-core]
+opt-level = 2
+
 # Small, portable release binary (milestone item 4).
 [profile.release]
 opt-level = "z"      # optimise for size

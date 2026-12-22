@@ -9,6 +9,8 @@ use crate::services::friends::Sent;
 use crate::shell::wrapped::Shelf;
 use banada_ui::format::thousands;
 use growth::{helps, progress, Help};
+use banada_core::village::Goal;
+use banada_ui::village_art::{self, Piece};
 use kit::sealed::{self, Signal};
 
 /// A grown buddy's size on the timeline.
@@ -185,6 +187,7 @@ impl BuddyUi {
                     Tab::Collection => {
                         crate::shell::games::room::shelf::row(ui, &self.talk.holds);
                         nav = keepsakes(ui, shelf, &dressed, &settings.get().buddy, igloo.bricks.book_closed.as_deref()).or(nav.take());
+                        goal_keepsakes(ui, igloo, &dressed);
                         hats(ui, &dressed, settings);
                         ui.add_space(space::XXL);
                         achievements(ui, &save, igloo);
@@ -751,6 +754,32 @@ fn keepsakes(ui: &mut egui::Ui, shelf: Shelf, d: &Dressed, save: &crate::service
     }
     ui.add_space(space::XL);
     nav
+}
+
+/// A small drawing of each thing the group raised with this player's help.
+fn goal_keepsakes(ui: &mut egui::Ui, igloo: &IglooSave, d: &Dressed) {
+    let kept = &igloo.village.keepsakes;
+    if kept.is_empty() {
+        return;
+    }
+    kit::section_label(ui, "Raised together");
+    ui.add_space(space::S);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(GAP, GAP);
+        for goal in kept {
+            let (rect, response) = ui.allocate_exact_size(vec2(150.0, 120.0), Sense::hover());
+            painter_tile(ui.painter(), rect, *goal, d);
+            response.on_hover_text(format!("You helped raise {}.", goal.label()));
+        }
+    });
+    ui.add_space(space::XL);
+}
+
+fn painter_tile(painter: &egui::Painter, rect: Rect, goal: Goal, d: &Dressed) {
+    painter.rect_stroke(rect, kit::radius::BUTTON, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
+    let picture = Rect::from_center_size(pos2(rect.center().x, rect.top() + 50.0), Vec2::splat(88.0));
+    village_art::paint_fit(painter, Piece::Goal(goal), picture, art::glow_color(d.buddy.glow));
+    centred(painter, pos2(rect.center().x, rect.bottom() - 16.0), goal.label(), 10.0, kit::pal::text_body(), 0.1);
 }
 
 /// One year on the shelf. `open`: it has a postcard to look at. True when clicked.

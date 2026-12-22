@@ -20,6 +20,7 @@ mod backups;
 mod console;
 mod create;
 mod friends;
+mod helper;
 pub mod log;
 mod live;
 mod mods;
@@ -70,6 +71,10 @@ pub struct Settings {
     /// Start the server again by itself after a crash.
     #[serde(default, rename = "mc_auto_restart")]
     pub auto_restart: bool,
+    /// May the owner's helper restart the server from Discord
+    /// (`mccp_core::mchelper`)?
+    #[serde(default, rename = "mc_helper_restart")]
+    pub helper_restart: bool,
     /// The owner's own Minecraft name, for "To me".
     #[serde(default, rename = "mc_me")]
     pub me: String,
@@ -115,6 +120,7 @@ impl Default for Settings {
             memory_min_mb: default_min_mb(),
             memory_max_mb: default_max_mb(),
             auto_restart: false,
+            helper_restart: false,
             restart_at: String::new(),
             restart_backup: false,
             backup_hours: 0,
@@ -238,6 +244,7 @@ pub struct McServerUi {
     players: players::PlayersUi,
     friends: friends::FriendsUi,
     live: live::LiveUi,
+    helper: helper::HelperUi,
     /// "New server" is open.
     create: Option<create::CreateUi>,
     update: update::UpdateUi,
@@ -325,6 +332,8 @@ impl McServerUi {
     pub fn tick(&mut self, s: &mut Settings, egui: &egui::Context) {
         self.egui = egui.clone();
         tick(self, s);
+        // After it, so a crash or a Restart has been dealt with.
+        helper::tick(self, s);
     }
 
     /// Draw the panel in the rest of the window.
@@ -335,6 +344,7 @@ impl McServerUi {
 
     /// The app is closing: stop the server properly (it saves the world).
     pub fn shut_down(&self) {
+        helper::closing(self);
         if let Some(p) = &self.process {
             if p.state().is_alive() {
                 crate::log::info("stopping the Minecraft server because the app is closing");
@@ -1090,6 +1100,8 @@ fn overview_setup(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) ->
         ui.label(RichText::new("at most 3 times in 10 minutes").color(kit::pal::muted()));
     });
     ui.add_space(10.0);
+    helper::setting(ui, page, s);
+    ui.add_space(10.0);
     live::schedule(ui, page, s);
 
     if let Some(info) = &info {
@@ -1315,6 +1327,7 @@ fn perform(page: &mut McServerUi, s: &mut Settings, d: Do) {
             start(page, s);
         }
         Do::Stop => {
+            helper::stopped(page);
             page.restart_after_stop = false;
             page.start_after_backup = false;
             if let Some(Err(e)) = page.process.as_ref().map(|p| p.stop()) {
@@ -1336,6 +1349,7 @@ fn perform(page: &mut McServerUi, s: &mut Settings, d: Do) {
                 return;
             }
             page.confirm_kill = false;
+            helper::stopped(page);
             page.restart_after_stop = false;
             if let Some(p) = &page.process {
                 crate::log::info("killed the Minecraft server");

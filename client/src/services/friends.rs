@@ -731,6 +731,13 @@ impl Friends {
             _ if has("trio") => 3,
             _ => 5,
         });
+        // A goal half raised, as a site would say it.
+        if has("goal") {
+            let goal = banada_core::village::GoalNews { goal: "lighthouse".into(), given: 12, needed: 30, names: vec!["Sam".into(), "Jo".into(), "Josh".into()], mine: 2 };
+            let news = News { goal: Some(goal), ..News::default() };
+            *self.fake.lock().unwrap_or_else(|e| e.into_inner()) = Some(news.clone());
+            self.site = Site::of(Some(news));
+        }
         if has("friend") {
             self.came = Some((self.list[0].clone(), Instant::now()));
         }

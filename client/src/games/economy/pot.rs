@@ -5,7 +5,7 @@
 //! answer of its own kind (`Whose`). Shells held here are still the player's
 //! (`IglooSave::total`).
 
-use banada_core::pot::Due;
+use banada_core::{pot::Due, shells::Shells};
 
 use super::earn;
 use crate::games::{
@@ -159,7 +159,10 @@ pub fn settle<D: Owes>(save: &mut IglooSave, whose: Whose, game: u64, owed: &[D]
             // Given back, but the game counted: take the stake again.
             let paid = save.poker.returned.remove(at).shells;
             if due.possible(paid) {
-                save.shells = (save.shells + due.pay()).saturating_sub(due.stake());
+                let has = save.shells + due.pay();
+                // Spent meanwhile: the rest comes out of what is earned next.
+                save.poker.owes = save.poker.owes.saturating_add(Shells::from(due.stake()).saturating_sub(has).up_to_u32());
+                save.shells = has.saturating_sub(due.stake());
                 due.counted(save);
                 heard.counted.push(ticket);
             }

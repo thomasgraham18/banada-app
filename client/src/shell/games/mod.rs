@@ -94,6 +94,11 @@ impl Desk<'_> {
 }
 
 impl Games {
+    /// The Snow Market opens at its Village tab next.
+    pub fn show_village(&mut self) {
+        self.market.show_village();
+    }
+
     pub fn new(data_dir: Option<std::path::PathBuf>, settings: &mut SettingsStore) -> Self {
         let pulse = pulse::Pulse::with_data(data_dir.as_deref());
         let room = room::GameRoom::new(data_dir.clone());

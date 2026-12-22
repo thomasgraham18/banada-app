@@ -3,8 +3,8 @@
 //! through the `Feature` trait and never looks at their ids' meaning.
 
 mod activity;
-mod buddy;
-mod games;
+pub(crate) mod buddy;
+pub(crate) mod games;
 mod help_bar;
 mod check_page;
 mod credits;
@@ -137,6 +137,8 @@ pub enum Nav {
     LevelUp,
     /// Home's Brick by Brick line: the haul has been seen.
     CollectHaul,
+    /// Home's goal line: the village page, where a share is given.
+    GiveShare,
 }
 
 pub struct App {
@@ -1847,6 +1849,10 @@ impl eframe::App for App {
             Some(Nav::CheckContent) => {
                 let repaint = ctx.clone();
                 self.content.check_now(move || repaint.request_repaint());
+            }
+            Some(Nav::GiveShare) => {
+                self.games.show_village();
+                self.go(Page::SnowMarket);
             }
             Some(Nav::Rulings) => {
                 self.games.room.side.open_rulings();
