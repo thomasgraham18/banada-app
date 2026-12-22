@@ -291,7 +291,7 @@ fn wear_place(species: Species, item: Item) -> ((f32, f32), (f32, f32), f32) {
 
 /// Where the crown's lowest line goes on the 120 x 120 buddy: above whatever
 /// is on its head (ears, antlers, a hat, earmuffs).
-fn crown_place(d: &Dressed) -> (f32, f32) {
+pub(crate) fn crown_place(d: &Dressed) -> (f32, f32) {
     use Species::*;
     // The head's middle, and the top of the bare animal there.
     let (x, bare) = match d.buddy.species {
@@ -433,7 +433,7 @@ pub fn svg(d: &Dressed, x: f32, y: f32, size: f32) -> String {
     format!(r#"<g transform="translate({x} {y}) scale({})">{around}{}</g>"#, size / 120.0, body(d, stroke_width(size)))
 }
 
-fn key(d: &Dressed) -> String {
+pub(crate) fn key(d: &Dressed) -> String {
     let b = &d.buddy;
     let one_colour = d.stage == Stage::Hatchling;
     format!("{}/{}/{}/{one_colour}/{:?}/{:?}/{}/{}", b.species.word(), b.glow.word(), b.accent.word(), d.hat, d.wear, d.night, d.crown)
