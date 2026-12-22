@@ -30,6 +30,9 @@ Semantic Versioning.
   the Recycle Bin). Nothing is ticked until you tick it, and each says what happens first. Check my PC's "See
   what takes up space" now opens it.
 
+### Behind the scenes
+- The Download button on thomasg.ca works again: each release is now put on GitHub Releases, and the button gets the installer from there.
+
 ## [0.30.0] - 2026-12-21
 
 <!-- release: big -->
