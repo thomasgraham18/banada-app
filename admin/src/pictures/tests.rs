@@ -112,7 +112,7 @@ fn a_good_answer_gives_pictures_the_stall_takes() {
     let _ = fs::remove_dir_all(&site);
     fs::create_dir_all(&site).unwrap();
     let signing = ed25519_dalek::SigningKey::from_bytes(&[4; 32]);
-    let words = crate::stall::Words { name: "Moon".into(), about: String::new(), price: 5u32.into(), from: None };
+    let words = crate::stall::Words { name: "Moon".into(), about: String::new(), price: 5u32.into(), from: None, movement: None };
     crate::stall::add(&site, &words, banada_core::stall::Place::Ground, &drawn.pictures[0].bytes, &signing).unwrap();
     fs::remove_dir_all(site).unwrap();
 
