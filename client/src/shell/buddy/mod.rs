@@ -17,6 +17,9 @@ mod lines;
 mod met;
 mod names;
 pub mod page;
+pub(in crate::shell) use page::day_words;
+mod corner;
+mod potter;
 mod quiz;
 mod smalltalk;
 pub mod talk;
@@ -29,7 +32,7 @@ use std::time::{Duration, Instant};
 
 use banada_core::{
     aura::Aura,
-    buddy::{pick_key, Buddy, Card, CardPost, Doing, Feat, Friend, Glow, Made, Reroll, Species, Stage, Temper, Wipe},
+    buddy::{pick_key, Buddy, Card, CardPost, Doing, Feat, Friend, Glow, Made, Moment, Reroll, Species, Stage, Temper, Wipe},
 };
 use banada_ui::{
     self as kit,
@@ -56,7 +59,7 @@ use crate::{
         deeds::Deed,
         local_date, local_hour,
         media::Playing,
-        memories::{days_between, Memories},
+        memories::{days_between, line_id, Memories},
         notify::Notifications,
         settings::{BuddySave, Met, Settings, SettingsStore},
         tasks::Tasks,
@@ -93,6 +96,15 @@ const GAIN_SHOWS: Duration = Duration::from_secs(6);
 /// that only its lantern does.
 const TELLS_OF_SERVER: Duration = Duration::from_secs(12);
 
+/// Nothing from the player for this long, and it dozes.
+const DOZE_AFTER: Duration = Duration::from_secs(10 * 60);
+/// A sleepy one dozes sooner.
+const SLEEPY_DOZES_AFTER: Duration = Duration::from_secs(4 * 60);
+/// On its first day it takes much longer.
+const FIRST_DAY_DOZES_AFTER: Duration = Duration::from_secs(20 * 60);
+/// Its stretch after a doze, in seconds.
+const STRETCH: f32 = 0.6;
+
 /// How the buddy feels: a friendlier status light.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mood {
@@ -112,7 +124,7 @@ impl Mood {
     /// What the sidebar says it is doing.
     fn word(self) -> &'static str {
         match self {
-            Mood::UpToDate => "Asleep",
+            Mood::UpToDate => "Pottering",
             Mood::Update(_) => "Awake",
             Mood::Installing(_) => "Pacing",
             Mood::FriendIn => "Waving",
@@ -402,6 +414,25 @@ pub struct BuddyUi {
     reveal: Option<(Instant, Instant)>,
     /// Treats in its jar: which tricks it knows.
     jar: u32,
+    /// The player's last input in the window, the time as of this frame, and
+    /// whether the window is away in the tray. For dozing.
+    last_input: Instant,
+    now: Instant,
+    hidden: bool,
+    /// Looked up every frame: the hour, days together and its temper.
+    hour: u16,
+    days: u32,
+    temper: Temper,
+    /// Its own number: which habit when.
+    habit_seed: u32,
+    /// The moments it has told of, and whether each habit is still new.
+    moments: Vec<(Moment, bool)>,
+    /// The habit of a moment just told, and since when it shows it.
+    show_off: Option<(u8, Option<f64>)>,
+    /// The little ice rink is out: its short walk is a glide towards it.
+    rink: bool,
+    /// It was just woken from a doze: it stretches.
+    woke: Option<Instant>,
     /// Its page shows the ice around newly unlocked stages break: which
     /// stage it had when last seen, and since when.
     thaw: Option<(usize, Instant)>,
@@ -421,6 +452,12 @@ pub struct BuddyUi {
     /// `jam` in it: music is on.
     #[cfg(debug_assertions)]
     preview_jam: bool,
+    /// `asleep` or `potter` in it: asleep or not, whatever the time.
+    #[cfg(debug_assertions)]
+    preview_asleep: Option<bool>,
+    /// `potter-N` in it: habit N, held at one moment (in its lengths).
+    #[cfg(debug_assertions)]
+    preview_habit: Option<(u8, f32)>,
 }
 
 impl Default for BuddyUi {
@@ -435,6 +472,7 @@ impl Default for BuddyUi {
             tab: Default::default(),
             up: None,
             mood: Mood::UpToDate,
+            rink: false,
             visitor: None,
             broke: false,
             chatting: false,
@@ -457,6 +495,16 @@ impl Default for BuddyUi {
             happy: false,
             reveal: None,
             jar: 0,
+            last_input: Instant::now(),
+            now: Instant::now(),
+            hidden: false,
+            hour: 12,
+            days: 2,
+            temper: Temper::Brave,
+            habit_seed: 0,
+            moments: Vec::new(),
+            show_off: None,
+            woke: None,
             thaw: None,
             show_updates: false,
             motion: (true, None),
@@ -468,6 +516,10 @@ impl Default for BuddyUi {
             preview_talk: false,
             #[cfg(debug_assertions)]
             preview_jam: false,
+            #[cfg(debug_assertions)]
+            preview_asleep: None,
+            #[cfg(debug_assertions)]
+            preview_habit: None,
         }
     }
 }
@@ -480,6 +532,7 @@ impl BuddyUi {
         (self.hatch, self.quiz, self.found) = (new.hatch, new.quiz, new.found);
         (self.how_we_met, self.rerolling, self.rename, self.thaw) = (false, false, None, None);
         (self.happy, self.jar, self.gained, self.welcomed) = (false, 0, None, None);
+        (self.moments, self.show_off, self.woke) = (Vec::new(), None, None);
     }
 
     /// The ice is open, but the buddy has no name yet.
@@ -731,8 +784,13 @@ impl BuddyUi {
         }
         if open {
             growth::another_day(settings, notes, &local_date());
+            if let Some(moment) = growth::next_moment(settings, notes, &local_date()) {
+                // It does the new thing right away.
+                self.show_off = Some((potter::of(moment), None));
+            }
             self.announce_openings(settings, notes);
         }
+        self.look_at(settings.get());
         self.visits(open, settings);
         if settings.get().buddy.version != env!("CARGO_PKG_VERSION") {
             // Banada itself was updated (not: this is the first time it looks).
@@ -758,6 +816,78 @@ impl BuddyUi {
         .filter_map(|(feat, now)| now.then_some(feat))
         .collect();
         growth::achieve(&seen, settings, notes);
+    }
+
+    /// What dozing and pottering go by.
+    fn look_at(&mut self, settings: &Settings) {
+        let save = &settings.buddy;
+        (self.hour, self.days, self.temper) = (local_hour(), save.days, of(settings).buddy.temper);
+        self.habit_seed = line_id(&settings.install_id);
+        self.moments = Moment::ALL
+            .into_iter()
+            .filter_map(|m| {
+                let i = save.moments_told.iter().position(|w| w == m.word())?;
+                let came = save.moment_days.get(i).copied().unwrap_or(0);
+                Some((m, save.days.saturating_sub(came) < potter::NEW_FOR))
+            })
+            .collect();
+    }
+
+    /// Every frame: the time, and whether the window is away in the tray,
+    /// which counts as nobody here from the moment it went.
+    pub fn clock(&mut self, now: Instant, hidden: bool) {
+        self.now = now;
+        if hidden && !self.hidden {
+            self.last_input = now;
+        }
+        self.hidden = hidden;
+    }
+
+    /// Every frame with a window: the player's pointer and keys in it.
+    pub fn watch_input(&mut self, ctx: &egui::Context) {
+        use egui::Event::*;
+        let input = ctx.input(|i| {
+            i.events.iter().any(|e| matches!(e, PointerMoved(_) | PointerButton { .. } | MouseWheel { .. } | Key { .. } | Text(_) | Paste(_) | Copy | Cut | Touch { .. } | Zoom(_)))
+        });
+        self.notice(Instant::now(), input);
+        // Looked at again when it would doze off, if nothing else repaints.
+        if let Some(left) = self.doze_after().checked_sub(self.idle()) {
+            ctx.request_repaint_after(left + Duration::from_millis(100));
+        }
+    }
+
+    fn notice(&mut self, now: Instant, input: bool) {
+        self.now = now;
+        if !input {
+            return;
+        }
+        // Night sleep isn't broken by the mouse, so only a doze ends here.
+        let dozing = self.asleep() && !self.bedtime();
+        self.last_input = now;
+        if dozing {
+            self.woke = Some(now);
+        }
+    }
+
+    fn idle(&self) -> Duration {
+        self.now.saturating_duration_since(self.last_input)
+    }
+
+    fn first_day(&self) -> bool {
+        self.days <= 1
+    }
+
+    /// Late at night. Not on its first day: a buddy just hatched is awake.
+    fn bedtime(&self) -> bool {
+        lines::is_night(self.hour) && !self.first_day()
+    }
+
+    fn doze_after(&self) -> Duration {
+        match self.temper {
+            _ if self.first_day() => FIRST_DAY_DOZES_AFTER,
+            Temper::Sleepy => SLEEPY_DOZES_AFTER,
+            _ => DOZE_AFTER,
+        }
     }
 
     /// Say so, once, when something new has opened.
@@ -807,6 +937,8 @@ impl BuddyUi {
             (Mood::UpToDate | Mood::ServerAsleep, _) if self.happy => "Happy",
             (Mood::UpToDate | Mood::ServerAsleep, Some(Up::Late)) => "Up late",
             (Mood::UpToDate, Some(Up::Missing)) => "Awake",
+            (Mood::UpToDate, _) if self.asleep() => "Asleep",
+            (Mood::UpToDate, _) if self.first_day() => "Exploring",
             (mood, _) => mood.word(),
         }
     }
@@ -826,10 +958,23 @@ impl BuddyUi {
         self.mood != Mood::ServerAsleep || self.server_told.get_or_insert_with(Instant::now).elapsed() < TELLS_OF_SERVER
     }
 
-    /// Dozing: nothing to do, nothing to say, no treat to be glad about, and
-    /// nothing keeps it up.
+    /// Dozing: nothing to do, nothing to say, no treat to be glad about,
+    /// nothing keeps it up, and it is late or nobody has been here a while.
     fn asleep(&self) -> bool {
-        !self.guest_over && self.mood == Mood::UpToDate && self.up.is_none() && !self.happy && !self.jams() && !self.chatting && !self.voice.speaking() && self.reveal.is_none()
+        #[cfg(debug_assertions)]
+        if let Some(forced) = self.preview_asleep {
+            return forced;
+        }
+        !self.guest_over
+            && self.mood == Mood::UpToDate
+            && self.up.is_none()
+            && !self.happy
+            && !self.jams()
+            && !self.chatting
+            && !self.voice.speaking()
+            && self.show_off.is_none()
+            && self.reveal.is_none()
+            && (self.bedtime() || self.idle() >= self.doze_after())
     }
 
     /// Its small talk on Home right now, if any. `focused`: the player looks
@@ -908,19 +1053,14 @@ impl BuddyUi {
         for item in igloo.dome_light().into_iter().chain(lamps) {
             igloo_art::paint_lights(ui.painter(), item, place);
         }
-        // The sled moves over for the path lamp by the door.
-        let sled = if lamps.is_some() { 196.0 } else { 214.0 };
-        for (item, x, down) in [(Item::FishingHole, 46.0, 10.0), (Item::Snowman, 128.0, 1.0), (Item::Sled, sled, 1.0)] {
-            if igloo.uses(item) {
-                igloo_art::paint_corner(ui.painter(), item, pos2(at(x, 0.0).x, ground + down * k), k);
-            }
-        }
+        corner::paint(ui, igloo, place, left, ground, moves, k, lamps.is_some());
+        self.rink = igloo.uses(Item::IceRink);
 
         let time = ui.input(|i| i.time);
         let focused = ui.input(|i| i.focused);
         let pick = self.voice.words_for(self.mood);
         #[cfg(debug_assertions)]
-        let focused = focused || self.preview_talk;
+        let focused = focused || self.preview_talk || self.preview_habit.is_some();
         let reveal = self.reveal_at(settings, focused, moves);
         self.guest_over = guest.is_some();
         // Back from an outing: it says so, once, when it is looked at.
@@ -936,11 +1076,19 @@ impl BuddyUi {
             None => self.small_talk(ui.ctx(), focused, settings, owner, guest.as_ref()),
         };
         let mut act = Act::default();
+        // Out of focus it waits; without movement there is nothing to show.
+        if focused || !moves {
+            self.show_off_at(time, moves);
+        }
         if moves && focused {
             act = self.act(time, &dressed, size);
             if let Some(t) = self.petted.map(|at| at.elapsed().as_secs_f32() / PETTED.as_secs_f32()).filter(|t| *t < 1.0) {
                 let lift = 9.0 * ((t * 3.0).fract() * std::f32::consts::PI).sin();
                 act = Act { lift, next: 1.0 / 30.0, ..Act::default() };
+            }
+            if let Some(t) = self.woke.map(|at| at.elapsed().as_secs_f32() / STRETCH).filter(|t| *t < 1.0) {
+                act.scale.y *= 1.0 + 0.12 * (t * std::f32::consts::PI).sin();
+                act.next = 1.0 / 30.0;
             }
             ui.ctx().request_repaint_after(Duration::from_secs_f64(act.next));
         }
@@ -968,12 +1116,20 @@ impl BuddyUi {
             scale: act.scale,
         };
         let foot = standing(&dressed, pos2(x, ground - act.lift * k), drawn);
+        // The angel it made lies under it; the rest is in front.
+        let extra = |under: bool| {
+            if let Some(extra) = act.extra.filter(|e| matches!(e, potter::Extra::Angel(_)) == under) {
+                potter::paint(ui.painter(), extra, pos2(home_x, ground), pos2(x, ground), drawn, act.turned);
+            }
+        };
+        extra(true);
         if let Some(t) = reveal {
             art::paint_reveal(ui.painter(), &dressed, foot, 92.0 * k, pose, aura_time(ui, &dressed, moves), t);
             ui.ctx().request_repaint();
         } else {
             art::paint_stage(ui.painter(), &dressed, foot, 92.0 * k, pose, aura_time(ui, &dressed, moves));
         }
+        extra(false);
         // A parcel stays on the ground while its owner dances.
         let prop_x = if self.jams() { home_x } else { x };
         match company.arrival {
@@ -1078,6 +1234,81 @@ impl BuddyUi {
         nav
     }
 
+    /// A moment was just told: the new habit starts when the buddy is next
+    /// seen at rest, once. Without movement there is nothing to show.
+    fn show_off_at(&mut self, time: f64, moves: bool) {
+        let Some((habit, from)) = self.show_off else { return };
+        match from {
+            _ if !moves => self.show_off = None,
+            // A habit that needs room waits for the visitor to leave.
+            None if self.mood == Mood::UpToDate && !self.jams() && potter::with_room(habit, self.guest_over, 0) == habit => {
+                self.show_off = Some((habit, Some(time)));
+            }
+            Some(from) if time - from >= potter::EVERY => self.show_off = None,
+            _ => {}
+        }
+    }
+
+    /// The trick from the treat jar, `t` of the way through it.
+    fn trick(&self, time: f64, t: f32, size: f32) -> Act {
+        let known = Trick::known(self.jar).count();
+        let (shift, pose) = tricks::at(Trick::ALL[(time / 21.0) as usize % known], t);
+        Act { x: shift.x * size, lift: -shift.y * size, angle: pose.angle, scale: pose.scale, turned: pose.flip, next: 1.0 / 30.0, ..Act::default() }
+    }
+
+    /// Habit `habit`, `since` seconds after it began. `rest`: seconds until
+    /// the next one.
+    fn habit(habit: u8, since: f32, size: f32, rest: f64) -> Act {
+        let len = potter::length(habit);
+        if since < len {
+            let (shift, pose, extra) = potter::at(habit, since / len);
+            return Act { x: shift.x * size, lift: -shift.y * size, angle: pose.angle, scale: pose.scale, turned: pose.flip, extra, next: 1.0 / 30.0, ..Act::default() };
+        }
+        let (extra, fades) = potter::left(habit, since - len);
+        Act { extra, next: if fades { 0.1 } else { rest }, ..Act::default() }
+    }
+
+    /// Up to date and awake: a habit now and then, and every third 7 seconds
+    /// a trick, if the treat jar taught it one.
+    fn potter(&self, time: f64, size: f32) -> Act {
+        #[cfg(debug_assertions)]
+        if let Some((habit, at)) = self.preview_habit {
+            return Act { next: 60.0, ..Self::habit(habit, at * potter::length(habit), size, 60.0) };
+        }
+        // It listens while its menu is open, and holds still for a scene.
+        if self.chatting || self.reveal.is_some() {
+            return Act::default();
+        }
+        if let Some((habit, Some(from))) = self.show_off {
+            let since = (time - from) as f32;
+            return Self::habit(habit, since, size, (potter::EVERY - (time - from)).max(0.1));
+        }
+        let tricks = self.jar >= Trick::ALL[0].at();
+        let every = if self.first_day() { potter::EVERY_AT_FIRST } else { potter::EVERY };
+        let (slot, at) = ((time / every) as u64, time % every);
+        let habit = potter::with_room(potter::pick(&self.moments, slot, self.habit_seed), self.guest_over, slot);
+        // A trick has 1.5 of every 21 seconds, from the 14th. A habit that
+        // would run into one is left out.
+        let to_window = |from: f64| (14.0 - from).rem_euclid(21.0);
+        let (length, trick) = (f64::from(potter::length(habit)), f64::from(tricks::LENGTH));
+        let start = to_window(time - at);
+        let clash = tricks && (start < length || start > 21.0 - trick);
+        let rest = every - at;
+        let mut act = if clash { Act { next: rest, ..Act::default() } } else { Self::habit(habit, at as f32, size, rest) };
+        if self.rink && habit == potter::SHUFFLE {
+            act = act.glide(at as f32 / potter::length(habit));
+        }
+        if tricks {
+            if to_window(time) > 21.0 - trick {
+                // What the habit before it left stays.
+                let t = (21.0 - to_window(time)) / trick;
+                return Act { extra: act.extra, ..self.trick(time, t as f32, size) };
+            }
+            act.next = act.next.min(to_window(time).max(0.01));
+        }
+        act
+    }
+
     /// The moment it turns Starborn, once: how far the scene on Home is (0 to
     /// 1), or `None` when there is nothing to play. It waits to be looked at;
     /// left halfway, it starts over. Without animations there is only the
@@ -1154,14 +1385,10 @@ impl BuddyUi {
                 }
                 Err(wait) => act.next = wait,
             },
+            Mood::UpToDate => return self.potter(time, size),
             // Every third time a trick from the treat jar, if it knows one.
             _ if self.jar >= Trick::ALL[0].at() && (time / 7.0) as u64 % 3 == 2 => match beat(7.0, f64::from(tricks::LENGTH)) {
-                Ok(t) => {
-                    let known = Trick::known(self.jar).count();
-                    let (shift, pose) = tricks::at(Trick::ALL[(time / 21.0) as usize % known], t);
-                    (act.x, act.lift, act.angle, act.scale, act.turned) = (shift.x * size, -shift.y * size, pose.angle, pose.scale, pose.flip);
-                    act.next = FRAME;
-                }
+                Ok(t) => act = self.trick(time, t, size),
                 Err(wait) => act.next = wait,
             },
             _ => match beat(7.0, 0.7) {
@@ -1363,7 +1590,8 @@ impl BuddyUi {
                 _ if self.jams() => format!("{name} is dancing: all up to date"),
                 _ if self.happy => format!("{name} is happy: all up to date"),
                 Some(Up::Late) => format!("{name} is up late with you: all up to date"),
-                None => format!("{name} is asleep: all up to date"),
+                None if self.asleep() => format!("{name} is asleep: all up to date"),
+                None => format!("{name} is pottering about: all up to date"),
             },
         }
     }
@@ -1374,8 +1602,10 @@ impl BuddyUi {
     /// meeting; `q1`, `q2`, `q3`, `q3-day`, `q4`, `q4-hand` or `q4-late` a
     /// question before it (after `missing`: one for a buddy without its
     /// aura); `names` the wheel on its page. `answered` answers the
-    /// questions, `found` and `howwemet` show what came of them. It changes
-    /// the settings of the copy it runs in.
+    /// questions, `found` and `howwemet` show what came of them. `asleep` is
+    /// it asleep; `potter` awake, and `potter-1` to `potter-9` one habit, held
+    /// mid-movement (`potter-8@1.5`: half its length after it); `moments` all
+    /// four, told. It changes the settings of the copy it runs in.
     #[cfg(debug_assertions)]
     pub fn preview_from_env(&mut self, settings: &mut SettingsStore) {
         let Ok(words) = std::env::var("BANADA_BUDDY_PREVIEW") else { return };
@@ -1393,7 +1623,33 @@ impl BuddyUi {
                     self.preview = self.preview.or(Some(Mood::UpToDate));
                 }
                 "names" => self.rename = Some(names::wheel(&save.name)),
-                "asleep" => self.preview = Some(Mood::UpToDate),
+                "asleep" => {
+                    (self.preview, self.preview_asleep) = (Some(Mood::UpToDate), Some(true));
+                    save.memories.quiet = true;
+                }
+                "potter" => (self.preview, self.preview_asleep) = (Some(Mood::UpToDate), Some(false)),
+                "moments" => {
+                    (save.days, save.extra) = (150, 500);
+                    let today = crate::services::local_date();
+                    for moment in Moment::ALL {
+                        save.memories.happened(&today, "moment", moment.word());
+                    }
+                    save.moments_told = Moment::ALL.map(|m| m.word().to_owned()).to_vec();
+                    save.moment_days = vec![0; Moment::ALL.len()];
+                }
+                _ if word.starts_with("potter-") => {
+                    let (habit, at) = word["potter-".len()..].split_once('@').unwrap_or((&word["potter-".len()..], ""));
+                    if let Ok(habit) = habit.parse::<u8>() {
+                        // Where each shows best.
+                        let shows = [0.45, 0.3, 0.25, 0.3, 0.55, 0.55, 0.6, 0.55, 0.55];
+                        let at = at.parse().ok().or_else(|| shows.get(usize::from(habit).wrapping_sub(1)).copied());
+                        if let Some(at) = at {
+                            (self.preview, self.preview_asleep, self.preview_habit) = (Some(Mood::UpToDate), Some(false), Some((habit, at)));
+                            // Nothing it says gets in the way.
+                            save.memories.quiet = true;
+                        }
+                    }
+                }
                 "update" => self.preview = Some(Mood::Update(2)),
                 "installing" => self.preview = Some(Mood::Installing(Some(0.43))),
                 "friend" => self.preview = Some(Mood::FriendIn),
@@ -1518,6 +1774,18 @@ fn paint_igloo(painter: &egui::Painter, at: Pos2, awake: bool, k: f32) -> f32 {
     height
 }
 
+impl Act {
+    /// The short walk the other way, towards the rink, without the waddle.
+    /// `t`: how far through it.
+    fn glide(mut self, t: f32) -> Act {
+        if t < 1.0 {
+            // It faces where it goes: there first, then back.
+            (self.x, self.angle, self.turned) = (-self.x, 0.0, t > 0.5);
+        }
+        self
+    }
+}
+
 /// How large Home's scene is drawn in a window this high: full size from the
 /// usual 800 up, down to 0.6 at the smallest, so what follows it is in sight.
 pub fn scene_scale(window_height: f32) -> f32 {
@@ -1545,13 +1813,15 @@ struct Act {
     away: bool,
     /// Turned around by a trick.
     turned: bool,
+    /// What a habit brought out.
+    extra: Option<potter::Extra>,
     /// Seconds until it moves again.
     next: f64,
 }
 
 impl Default for Act {
     fn default() -> Self {
-        Act { x: 0.0, lift: 0.0, angle: 0.0, scale: Vec2::splat(1.0), away: false, turned: false, next: 60.0 }
+        Act { x: 0.0, lift: 0.0, angle: 0.0, scale: Vec2::splat(1.0), away: false, turned: false, extra: None, next: 60.0 }
     }
 }
 
@@ -2017,9 +2287,126 @@ mod tests {
         assert!(!sent.to_string().contains("777"));
     }
 
+    const MINUTE: Duration = Duration::from_secs(60);
+
+    #[test]
+    fn it_is_awake_by_day_and_asleep_at_night() {
+        let mut pal = still();
+        assert!(!pal.asleep());
+        assert_eq!((pal.doing(), pal.tray_line("Biscuit")), ("Pottering", "Biscuit is pottering about: all up to date".to_owned()));
+        for (hour, asleep) in [(21, false), (22, true), (3, true), (4, false)] {
+            pal.hour = hour;
+            assert_eq!(pal.asleep(), asleep, "at {hour}");
+        }
+        pal.hour = 23;
+        assert_eq!((pal.doing(), pal.tray_line("Biscuit")), ("Asleep", "Biscuit is asleep: all up to date".to_owned()));
+        // Night owls keep it up.
+        pal.up = Some(Up::Late);
+        assert!(!pal.asleep());
+        assert_eq!(pal.doing(), "Up late");
+    }
+
+    #[test]
+    fn it_dozes_when_nobody_has_been_here_a_while() {
+        let mut pal = still();
+        let start = Instant::now();
+        pal.notice(start, true);
+        pal.notice(start + 9 * MINUTE, false);
+        assert!(!pal.asleep());
+        pal.notice(start + 10 * MINUTE, false);
+        assert!(pal.asleep());
+        // A move of the mouse wakes it, with a stretch.
+        pal.notice(start + 11 * MINUTE, true);
+        assert!(!pal.asleep() && pal.woke.is_some());
+        // A sleepy one dozes sooner.
+        pal.temper = Temper::Sleepy;
+        pal.notice(start + 14 * MINUTE, false);
+        assert!(!pal.asleep());
+        pal.notice(start + 15 * MINUTE, false);
+        assert!(pal.asleep());
+    }
+
+    #[test]
+    fn night_sleep_is_not_broken_by_the_mouse() {
+        let mut pal = still();
+        pal.hour = 23;
+        pal.notice(Instant::now(), true);
+        assert!(pal.asleep() && pal.woke.is_none());
+        // Its menu does.
+        pal.chatting = true;
+        assert!(!pal.asleep());
+    }
+
+    #[test]
+    fn it_is_awake_on_its_first_day() {
+        let mut pal = still();
+        let start = Instant::now();
+        (pal.days, pal.hour, pal.temper) = (1, 23, Temper::Sleepy);
+        pal.notice(start, true);
+        pal.notice(start + 19 * MINUTE, false);
+        assert!(!pal.asleep());
+        assert_eq!(pal.doing(), "Exploring");
+        pal.notice(start + 20 * MINUTE, false);
+        assert!(pal.asleep());
+    }
+
+    #[test]
+    fn the_tray_counts_as_nobody_from_when_it_went_there() {
+        let mut pal = still();
+        let start = Instant::now();
+        pal.notice(start, true);
+        pal.clock(start + 9 * MINUTE, true);
+        pal.clock(start + 18 * MINUTE, true);
+        assert!(!pal.asleep());
+        pal.clock(start + 19 * MINUTE, true);
+        assert!(pal.asleep());
+    }
+
+    #[test]
+    fn it_potters_in_the_picture_and_shows_off_a_new_habit_once() {
+        let mut pal = BuddyUi { habit_seed: 3, ..Default::default() };
+        let d = of(store().get());
+        let acts: Vec<Act> = (0..6000).map(|i| pal.act(f64::from(i) / 30.0, &d, 100.0)).collect();
+        assert!(acts.iter().all(|a| (-40.0..=70.0).contains(&a.x)));
+        assert!(acts.iter().any(|a| a.x > 20.0) && acts.iter().any(|a| a.angle.abs() > 0.1));
+        // Between habits it is still, and nothing repaints until the next.
+        let still_for = acts.iter().map(|a| a.next).fold(0.0, f64::max);
+        assert!(still_for > 6.0, "{still_for}");
+        pal.show_off = Some((potter::of(Moment::Snowball), None));
+        pal.hour = 23;
+        assert!(!pal.asleep(), "it stays up for that");
+        pal.show_off_at(5.0, true);
+        assert!(matches!(pal.act(6.0, &d, 100.0).extra, Some(potter::Extra::Snowball { .. })));
+        pal.show_off_at(5.0 + potter::EVERY, true);
+        assert!(pal.show_off.is_none() && pal.asleep());
+    }
+
+    #[test]
+    fn a_habit_and_a_trick_dont_cut_each_other_off() {
+        let pal = BuddyUi { jar: Trick::ALL[0].at(), habit_seed: 9, ..Default::default() };
+        let d = of(store().get());
+        let mut before = Act::default();
+        for i in 0..30_000 {
+            let act = pal.act(f64::from(i) / 30.0, &d, 100.0);
+            assert!((act.x - before.x).abs() < 6.0 && (act.lift - before.lift).abs() < 25.0, "a jump at {}", f64::from(i) / 30.0);
+            before = act;
+        }
+    }
+
+    #[test]
+    fn a_moment_is_shown_right_away() {
+        let (mut settings, mut notes) = (store(), Notifications::default());
+        settings.update(|s| s.buddy.days = 40);
+        let mut pal = still();
+        pal.poll(&Facts { updates: 0, working: None, server_asleep: false, friend_in: false }, &[], &mut settings, &mut notes, true);
+        assert_eq!(pal.show_off, Some((potter::of(Moment::Snowball), None)));
+        assert_eq!(pal.moments, [(Moment::Snowball, true)]);
+    }
+
     #[test]
     fn trouble_comes_before_dancing() {
         let mut pal = still();
+        pal.hour = 23;
         let song = || Some(Playing { title: "Night Drive".into(), artist: "The Floes".into() });
         assert!(pal.asleep());
         pal.hear(song());
@@ -2073,6 +2460,7 @@ mod tests {
         assert_eq!(pal.small_talk(&ctx, true, &mut settings, "Thomas", None), None);
         pal.voice.visit(Instant::now().checked_sub(Duration::from_secs(5)).unwrap());
         assert_eq!(pal.small_talk(&ctx, false, &mut settings, "Thomas", None), None);
+        pal.hour = 23;
         assert!(pal.asleep());
         let hello = pal.small_talk(&ctx, true, &mut settings, "Thomas", None);
         assert!(hello.is_some() && !pal.asleep());

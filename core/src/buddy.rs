@@ -771,9 +771,69 @@ impl Stage {
     }
 }
 
+/// A little moment between two stages, by growth points: the buddy picks up
+/// a habit and something to keep. Worked out from the points, never sent.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Moment {
+    Snowball,
+    Stargazer,
+    SnowAngel,
+    Sculptor,
+}
+
+impl Moment {
+    /// In the order they come.
+    pub const ALL: [Moment; 4] = [Moment::Snowball, Moment::Stargazer, Moment::SnowAngel, Moment::Sculptor];
+
+    /// Growth points at which it happens.
+    pub fn from_points(self) -> u32 {
+        match self {
+            Moment::Snowball => 400,
+            Moment::Stargazer => 650,
+            Moment::SnowAngel => 1400,
+            Moment::Sculptor => 1900,
+        }
+    }
+
+    /// The word kept in the buddy's save and memories.
+    pub fn word(self) -> &'static str {
+        match self {
+            Moment::Snowball => "snowball",
+            Moment::Stargazer => "stargazer",
+            Moment::SnowAngel => "snow_angel",
+            Moment::Sculptor => "sculptor",
+        }
+    }
+
+    /// What people read.
+    pub fn label(self) -> &'static str {
+        match self {
+            Moment::Snowball => "Snowball season",
+            Moment::Stargazer => "Stargazing",
+            Moment::SnowAngel => "Snow angels",
+            Moment::Sculptor => "Ice carving",
+        }
+    }
+
+    /// The ones a buddy with this many points has come to.
+    pub fn reached(points: u32) -> impl Iterator<Item = Moment> {
+        Moment::ALL.into_iter().filter(move |m| points >= m.from_points())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn moments_come_between_the_stages() {
+        assert_eq!(Moment::reached(399).count(), 0);
+        assert_eq!(Moment::reached(650).collect::<Vec<_>>(), [Moment::Snowball, Moment::Stargazer]);
+        assert_eq!(Moment::reached(u32::MAX).count(), 4);
+        for m in Moment::ALL {
+            assert!(Stage::ALL.iter().all(|s| s.from_points() != m.from_points()), "{m:?}");
+        }
+    }
 
     #[test]
     fn every_animal_has_its_own_words_for_its_age() {

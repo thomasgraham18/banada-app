@@ -32,6 +32,11 @@ Semantic Versioning.
 - **More lights for your igloo** in the Snow Market: paper lanterns, aurora lights and icicle lights for the dome
   (one set out at a time, String lights included), and path lamps by the door, which go with any of them. With more
   on the stall, how many things rest each Monday now varies.
+- **Your buddy picks things up as it grows.** Between its stages come four little moments: a new habit, a few new things to
+  say, a keepsake on its page and a mark on its growing-up line.
+- **A new Snow Market thing every month.** From December: a paper star for the top of the igloo, a little ice rink, a snow
+  mailbox, a kite, snowdrops and a campfire. This month's has its own card at the top of the market. Three things fit on
+  the ground by the igloo at once; setting out a fourth brings the oldest inside.
 
 ### Changed
 - Refreshed Sleepy Bear and B logos and icons.
@@ -49,6 +54,8 @@ Semantic Versioning.
 - Clearer words on Snow Run's page, under Request help, at the hatch and before the first question.
 - WinUtil now uses a version that has been checked for Banada. Newer versions arrive with a Banada update.
 - Banada keeps to the newest pack list it has seen.
+- **Your buddy is awake when everything is up to date.** It potters about by the igloo (looks around, pokes the snow, hops,
+  wanders off and back, looks up), and sleeps only late at night or when you have been away from the window a while. With a friend's buddy visiting it stays up and keeps to its own spot.
 
 ### Fixed
 - Home with a friend around: a friend who just came in stands beside your buddy instead of behind it, the speech tag

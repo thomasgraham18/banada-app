@@ -156,6 +156,12 @@ impl Games {
         }
     }
 
+    /// UI testing: the month the Snow Market takes it to be.
+    #[cfg(feature = "ui-testing")]
+    pub fn pretend_month(&mut self, month: &str) -> bool {
+        self.market.pretend(month)
+    }
+
     /// Debug builds: words in `BANADA_BUDDY_PREVIEW` that set up a page for a
     /// picture. They change the data of the copy they run in. Returns the page
     /// to open, if a word asks for one.
@@ -163,6 +169,10 @@ impl Games {
     pub fn preview_from_env(&mut self, settings: &mut SettingsStore) -> Option<Page> {
         let Ok(words) = std::env::var("BANADA_BUDDY_PREVIEW") else { return None };
         let words: Vec<&str> = words.split_whitespace().collect();
+        // First, so that `everything` goes by the month asked for.
+        for month in words.iter().filter_map(|w| w.strip_prefix("month-")) {
+            self.market.pretend(month);
+        }
         let slug = |i: &Item| i.label().to_lowercase().replace(' ', "-");
         for word in &words {
             match *word {
@@ -202,9 +212,13 @@ impl Games {
                 }
                 "poor" => self.igloo.update(|s| (s.shells, s.sardines, s.salmon) = (10, 0, 0)),
                 "everything" => {
+                    let today = self.market.today();
                     self.igloo.update(|s| {
-                        s.owned = Item::ALL.to_vec();
-                        s.out = Item::ALL.iter().copied().filter(|i| !i.is_worn()).collect();
+                        s.owned = Item::ALL.iter().copied().filter(|i| crate::games::market::released(*i, &today)).collect();
+                        s.out.clear();
+                        for item in s.owned.clone().into_iter().filter(|i| !i.is_worn()) {
+                            crate::games::market::toggle(s, item);
+                        }
                         s.floe = Some(banada_core::buddy::Glow::Mint);
                     });
                 }
@@ -582,7 +596,7 @@ mod tests {
                     for item in Item::ALL {
                         for week in 0..4 {
                             s.shells += 1000;
-                            market::buy(s, *item, week);
+                            market::buy(s, *item, week, "2030-01-15");
                         }
                     }
                 });
