@@ -207,7 +207,8 @@ fn texture(ctx: &Context, key: &str, size: [u32; 2], make: impl FnOnce() -> Opti
     if let Some(found) = cache.lock().get(&full_key) {
         return found.clone();
     }
-    let texture = make().map(|rgba| {
+    // A picture of the wrong size isn't shown; egui would close the app.
+    let texture = make().filter(|rgba| rgba.len() == size[0] as usize * size[1] as usize * 4).map(|rgba| {
         let image = ColorImage::from_rgba_premultiplied([size[0] as usize, size[1] as usize], &rgba);
         ctx.load_texture(key, image, TextureOptions::LINEAR)
     });
@@ -379,8 +380,18 @@ fn upright(pose: Pose) -> bool {
 
 /// `rect` with `pad` around it, and its size in pixels.
 fn area(painter: &Painter, pad: f32, rect: Rect) -> (Rect, [u32; 2]) {
-    let (outer, ppp) = (rect.expand(pad), painter.ctx().pixels_per_point());
-    (outer, [(outer.width() * ppp).round().max(1.0) as u32, (outer.height() * ppp).round().max(1.0) as u32])
+    let outer = rect.expand(pad);
+    (outer, in_pixels(outer.size(), painter.ctx().pixels_per_point()))
+}
+
+/// `size` in whole pixels, and a square stays one. Where a rectangle sits
+/// decides the last bits of its width and height, so at some display scales
+/// one side of a square rounded up and the other down, and a picture drawn
+/// square didn't fit its texture: that closed the app.
+fn in_pixels(size: Vec2, ppp: f32) -> [u32; 2] {
+    let pixels = |v: f32| (v * ppp).round().max(1.0) as u32;
+    let width = pixels(size.x);
+    [width, if (size.x - size.y).abs() < 0.01 { width } else { pixels(size.y) }]
 }
 
 /// The size in pixels that a picture in `rect` is made at.
@@ -419,4 +430,31 @@ fn place(painter: &Painter, texture: &TextureHandle, size: [u32; 2], pad: f32, r
     }
     mesh.indices = vec![0, 1, 2, 0, 2, 3];
     painter.add(Shape::mesh(mesh));
+}
+
+#[cfg(test)]
+mod pixel_tests {
+    use super::*;
+
+    #[test]
+    fn a_square_is_square_in_pixels_wherever_it_sits() {
+        for ppp in [1.0, 1.1, 1.25, 1.5, 1.75, 2.0] {
+            for tenth in 0..4000 {
+                let at = tenth as f32 * 0.37;
+                for side in [18.0, 22.0, 26.0, 34.0, 40.0, 72.0] {
+                    let rect = Rect::from_min_size(pos2(at, at * 3.1), Vec2::splat(side));
+                    for pad in [0.0, side * 0.3, side * 0.4] {
+                        let [w, h] = in_pixels(rect.expand(pad).size(), ppp);
+                        assert_eq!(w, h, "{side} at {at}, {ppp}x, pad {pad}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_picture_of_the_wrong_size_is_left_out() {
+        let ctx = Context::default();
+        assert!(texture(&ctx, "short", [3, 4], || Some(vec![0; 3 * 3 * 4])).is_none());
+    }
 }

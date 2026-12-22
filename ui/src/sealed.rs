@@ -214,3 +214,24 @@ mod tests {
         assert!((all.iter().sum::<f32>() / 400.0 - 0.5).abs() < 0.08);
     }
 }
+
+#[cfg(test)]
+mod scale_tests {
+    use super::*;
+    use eframe::egui;
+
+    #[test]
+    fn a_frozen_stage_draws_at_125_percent_wherever_it_sits() {
+        let ctx = egui::Context::default();
+        ctx.set_pixels_per_point(1.25);
+        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 900.0))), max_texture_side: Some(8192), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| {
+            let buddy = Buddy::of("a test install");
+            for i in 0..40 {
+                let at = Pos2::new(7.4 + 0.37 * i as f32, 22.94 + 1.147 * i as f32);
+                ghost(ui.painter(), buddy, Color32::WHITE, Rect::from_min_size(at, Vec2::splat(18.0 + 4.0 * (i % 6) as f32)), 1.0);
+            }
+        });
+        out.textures_delta.clear();
+    }
+}
