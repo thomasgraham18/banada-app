@@ -142,6 +142,17 @@ pub fn holdem(painter: &Painter, rect: Rect, color: Color32) {
     );
 }
 
+/// A pair of scales, level.
+pub fn fair(painter: &Painter, rect: Rect, color: Color32) {
+    lines(
+        painter,
+        rect,
+        (64.0, 48.0),
+        color,
+        &[&[(32.0, 6.0), (32.0, 42.0)], &[(20.0, 42.0), (44.0, 42.0)], &[(10.0, 10.0), (54.0, 10.0)], &[(10.0, 10.0), (3.0, 27.0), (17.0, 27.0), (10.0, 10.0)], &[(54.0, 10.0), (47.0, 27.0), (61.0, 27.0), (54.0, 10.0)]],
+    );
+}
+
 /// The board, with its discs stacked.
 pub fn four_in_a_row(painter: &Painter, rect: Rect, color: Color32) {
     lines(

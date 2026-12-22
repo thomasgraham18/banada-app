@@ -56,6 +56,7 @@ const PAGES: [Page; 15] = [
     Page::Igloo21,
     Page::Holdem,
     Page::GameNight,
+    Page::Fair,
     Page::Bricks,
     Page::Levels,
     Page::Pantry,
@@ -157,7 +158,7 @@ impl App {
                 if self.covered() {
                     return Err("The first meeting covers every page. Make a buddy first: buddy <species> <stage> [hat].".into());
                 }
-                if matches!(page, Page::GameNight | Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Levels | Page::Pantry | Page::SnowMarket) {
+                if matches!(page, Page::GameNight | Page::Fair | Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Levels | Page::Pantry | Page::SnowMarket) {
                     self.need_buddy()?;
                 }
                 self.go(page);

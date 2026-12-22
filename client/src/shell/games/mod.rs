@@ -7,6 +7,7 @@ mod bricks;
 mod cards;
 pub(in crate::shell) mod chess_screen;
 mod daily;
+mod fair;
 mod friends_table;
 mod holdem;
 pub(in crate::shell) mod levels;
@@ -57,6 +58,7 @@ pub struct Games {
     bricks: bricks::Bricks,
     holdem: holdem::Holdem,
     levels: levels::Levels,
+    fair: fair::Fair,
     /// The village's use-once things (`App::poll` moves it along).
     pub village: crate::services::village::Village,
     /// The player's crown, for the friends' table.
@@ -94,7 +96,7 @@ impl Games {
         if settings.get().buddy.wear.is_some_and(|w| !igloo.get().owned.contains(&w)) {
             settings.update(|s| s.buddy.wear = None);
         }
-        Games { igloo, happy: false, pantry: Default::default(), market: Default::default(), cards: Default::default(), pulse, bricks: Default::default(), holdem: Default::default(), levels: Default::default(), village: Default::default(), crown: false, room }
+        Games { igloo, happy: false, pantry: Default::default(), market: Default::default(), cards: Default::default(), pulse, bricks: Default::default(), holdem: Default::default(), levels: Default::default(), fair: Default::default(), village: Default::default(), crown: false, room }
     }
 
     /// The owner's buddy wipe (`Igloo::wipe`): the pages start afresh too.
@@ -201,6 +203,8 @@ impl Games {
             Page::Bricks => self.bricks.left(),
             Page::Holdem => self.holdem.left(),
             Page::Levels => self.levels.left(),
+            // A running simulation stops with it.
+            Page::Fair => self.fair = Default::default(),
             Page::GameNight => {
                 self.room.left();
                 self.room.side.close();
@@ -224,6 +228,8 @@ impl Games {
             Page::Holdem => self.holdem.show(ui, &mut desk, friends),
             Page::Levels => self.levels.show(ui, &mut desk),
             Page::GameNight => self.room.show(ui, &mut desk, friends),
+            // The counters and the proofs to read, and nothing else of the igloo.
+            Page::Fair => self.fair.show(ui, desk.settings.get(), &desk.igloo.get().stats, &desk.igloo.get().proofs),
             _ => self.pulse.show(ui, &mut desk, friends, rides),
         }
     }
@@ -451,7 +457,7 @@ pub const PLACES: [(Page, &str, &str); 9] = [
     (Page::GameNight, "Mr. Walrus's game room", "Games with the boys"),
     (Page::PolarPulse, "Polar Pulse", "A music run over the ice"),
     (Page::SnowRun, "Snow Run", "A slide for fish"),
-    (Page::Bricks, "Brick by Brick", "Bricks and a village"),
+    (Page::Bricks, "Brick by Brick", "A village that earns shells"),
     (Page::Levels, "Levels", "Show how far you've come"),
     (Page::Igloo21, "Igloo 21", "Cards with Mr. Walrus"),
     (Page::Holdem, "Igloo Hold'em", "Poker with your buddies"),
@@ -566,7 +572,7 @@ pub(in crate::shell) fn menu(ui: &mut egui::Ui, here: Page, who: &Who) -> Option
         .filter(|(page, _)| *page != Page::SnowMarket || who.opened.has(*page))
         .collect();
     let shops = places.iter().filter(|(page, _)| matches!(page, Page::Pantry | Page::SnowMarket)).count();
-    let lit = if IN_THE_ROOM.contains(&here) { Page::GameNight } else { here };
+    let lit = if IN_THE_ROOM.contains(&here) || here == Page::Fair { Page::GameNight } else { here };
 
     let width = ui.available_width();
     let height = tile_height(width);
@@ -852,7 +858,7 @@ mod tests {
                 games.igloo.update(|s| s.shells = Shells::pow10(40));
             }
             for size in [vec2(700.0, 600.0), vec2(1300.0, 900.0)] {
-                for page in [Page::Pantry, Page::SnowMarket, Page::Igloo21, Page::Holdem, Page::PolarPulse, Page::Bricks, Page::Levels, Page::GameNight] {
+                for page in [Page::Pantry, Page::SnowMarket, Page::Igloo21, Page::Holdem, Page::PolarPulse, Page::Bricks, Page::Levels, Page::GameNight, Page::Fair] {
                     for _ in 0..3 {
                         let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
                         let mut out = ctx.run_ui(input, |ui| {

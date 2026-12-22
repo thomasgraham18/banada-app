@@ -95,6 +95,8 @@ pub enum Page {
     Levels,
     /// The game room: chess, the board game and the small games.
     GameNight,
+    /// The odds, and a simulator (from the game room).
+    Fair,
     Pantry,
     SnowMarket,
 }
@@ -413,6 +415,7 @@ impl App {
             Page::Levels => "levels",
             Page::Holdem => "igloo-holdem",
             Page::GameNight => "game-night",
+            Page::Fair => "fair-games",
             Page::Pantry => "pantry",
             Page::SnowMarket => "snow-market",
             Page::Feature(i) => self.features[i].id(),
@@ -434,6 +437,7 @@ impl App {
             "levels" => Some(Page::Levels),
             "igloo-holdem" => Some(Page::Holdem),
             "game-night" => Some(Page::GameNight),
+            "fair-games" => Some(Page::Fair),
             "pantry" => Some(Page::Pantry),
             "snow-market" => Some(Page::SnowMarket),
             _ => self.features.iter().position(|f| f.id() == id).map(Page::Feature),
@@ -1325,7 +1329,7 @@ fn fit_games_label(ui: &egui::Ui, number: usize, name: &str) -> String {
 
 /// A page of the buddy's games and shops.
 fn is_game(page: Page) -> bool {
-    matches!(page, Page::GameNight | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::SnowRun | Page::Bricks | Page::Levels | Page::Pantry | Page::SnowMarket)
+    matches!(page, Page::GameNight | Page::Fair | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::SnowRun | Page::Bricks | Page::Levels | Page::Pantry | Page::SnowMarket)
 }
 
 /// Is `current` the page of this sidebar entry? The buddy's entry stays lit on
@@ -1489,7 +1493,7 @@ impl eframe::App for App {
         {
             self.buddy.at_play(&mut self.settings, &mut self.notes);
         }
-        if matches!(self.page, Page::GameNight | Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Levels | Page::Pantry | Page::SnowMarket) && !buddy::has_buddy(self.settings.get()) {
+        if matches!(self.page, Page::GameNight | Page::Fair | Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Levels | Page::Pantry | Page::SnowMarket) && !buddy::has_buddy(self.settings.get()) {
             self.go(Page::Home);
         }
         // A game or shop that has not opened yet (the page open last time).
@@ -1648,7 +1652,7 @@ impl eframe::App for App {
             Page::Settings => settings_page::show(ui, &mut cx, settings_tab, updates, content, report, account, desk_away),
             Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others(), friends.taken_if_heard(), games.igloo.get(), shelf, &|visit| friends.waving(visit)).or(nav),
             Page::SnowRun => nav = snow_run.show(ui, cx.settings, server_asleep, friends.others(), games.igloo.get().uses(kit::Item::RunTrail)).or(nav),
-            Page::GameNight | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Levels | Page::Pantry | Page::SnowMarket => {
+            Page::GameNight | Page::Fair | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Levels | Page::Pantry | Page::SnowMarket => {
                 let moves = buddy.moves();
                 nav = games.show(page, ui, cx.settings, friends.others(), friends.rides(), cx.notes, moves).or(nav);
             }
