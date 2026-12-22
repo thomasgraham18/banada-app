@@ -7,6 +7,17 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **Under the Ice:** hide the kraken, the megalodon and friends under a frozen lake, then drill for the other side's.
+- **Whiteout:** our own card game for two to six. Empty your hand before the storm hits.
+- **Cold Bluff:** hide your dice, bluff about them and call the liar, while your buddy struggles to keep a straight face.
+- **Snow Doodle:** draw in the snow while friends on a call guess the word.
+- **Icefall:** drop ice blocks and line up four, against a friend or a buddy. The winner's buddy dances on the pile.
+  Find it under Game Night.
+- **Game Night:** pick an evening and the Banada bot posts it in Discord. Everyone's buddies gather round one table,
+  you vote on Igloo Hold'em or Igloo 21, and the winner's buddy wears the Night Crown until the next one. Turning up
+  and playing earns shells, and so does your first game against the buddies each day. Needs the new site server and bot.
+
 ### Fixed
 - In the smallest window, **Request help** no longer covers the sidebar's last lines.
 - Igloo Hold'em: your speech bubble and the result no longer cover your cards, and the small table's words have room.
@@ -30,15 +41,6 @@ Semantic Versioning.
 ## [0.32.0] - 2026-12-22
 
 ### Added
-- **Under the Ice:** hide the kraken, the megalodon and friends under a frozen lake, then drill for the other side's.
-- **Whiteout:** our own card game for two to six. Empty your hand before the storm hits.
-- **Cold Bluff:** hide your dice, bluff about them and call the liar, while your buddy struggles to keep a straight face.
-- **Snow Doodle:** draw in the snow while friends on a call guess the word.
-- **Icefall:** drop ice blocks and line up four, against a friend or a buddy. The winner's buddy dances on the pile.
-  Find it under Game Night.
-- **Game Night:** pick an evening and the Banada bot posts it in Discord. Everyone's buddies gather round one table,
-  you vote on Igloo Hold'em or Igloo 21, and the winner's buddy wears the Night Crown until the next one. Turning up
-  and playing earns shells, and so does your first game against the buddies each day. Needs the new site server and bot.
 - **Igloo Hold'em:** real Texas Hold'em, dealt by the Old Walrus. Play solo against the buddies, each with a temper
   and a tell of its own, or sit down with up to five friends at the friends' table.
 - **Chips games or shell games:** a chips game is free and the Walrus pays the winners. In a shell game everyone
