@@ -55,6 +55,8 @@ pub struct Today {
     pub brick_first: bool,
     /// The day's order was paid.
     pub brick_order: bool,
+    /// A game against buddies was paid.
+    pub solo_game: bool,
     /// The fishing hut was asked for its sardine.
     pub brick_hut: bool,
     /// Seconds of away work paid.
