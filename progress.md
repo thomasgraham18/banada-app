@@ -56,10 +56,11 @@ Last updated: 2026-12-22. Read `agent.md` first for conventions and rules.
   (`scripts/icons.py`). The data folder stays `BanadaMods` (renaming it would orphan installs).
 
 ## Built, not released
-- **Shell economy and its screens** (2026-12-22, branch `claude/shell-engine`): Brick by Brick pays shells, Mr. Walrus's
-  ledger, buy many, the Levels page, ranks beside names and three village boards. Friends' standings need the new site
-  server and new apps on both ends. Looked at on Linux only. The emblem is not drawn on the seats inside a started
-  game room game (chess and the small games), only on waiting seats and the two card tables.
+- **Shell economy** (2026-12-22, on main, unreleased): Brick by Brick pays shells (an old save's bricks became shells, once),
+  Mr. Walrus's ledger, levels and prestige, three boards, finishes, the Fair games page and shop things from Admin.
+  Prices come from the simulated year (`games/simulate.rs`). A real 0.32.0 save is a test fixture. Needs the new site
+  server for ranks beside names, the boards and the stall. Linux only so far: not seen on Windows, and picking a file in
+  Admin's "Snow Market things" was never tried. Not built: stakes of 1/5/20 %, community goals, making pictures in Admin.
 - **3D buddies and Mr. Walrus** (2026-12-22): replace the drawings everywhere, all models in the installer (9 MB). Left for
   later: Admin's live 3D editor, the bot's posts using `assets/buddies/3d/` for the first twelve species, the villagers
   (`model_files::Villager`) on the pages, more moves for games.

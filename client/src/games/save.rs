@@ -561,6 +561,31 @@ fn spawn_saver(dir: PathBuf, done: Sender<(u64, bool)>) -> Option<(Saves, JoinHa
 mod tests {
     use super::*;
 
+    /// `igloo.json` as Banada 0.32.0 itself wrote it (for the install id "me").
+    #[test]
+    fn a_save_from_0_32_0_comes_through_whole() {
+        use crate::games::bricks::{Crew, Landmark};
+        let old = include_bytes!("save/igloo-0.32.0.json");
+        let check = |save: &IglooSave| {
+            // Its shells, and its bricks as shells, one for one.
+            assert_eq!(save.shells, Shells::from(48_213 + 7_654_321_098_765u64));
+            assert_eq!((save.sardines, save.salmon, save.jellies, save.day, save.fish), (7, 3, 1, 41, 912));
+            assert_eq!(save.owned, [Item::Sled, Item::BowTie, Item::PaperStar, Item::CardBacks]);
+            assert_eq!((&save.out[..], &save.gifts[..]), (&[Item::Sled, Item::PaperStar][..], &["g1".to_owned()][..]));
+            let b = &save.bricks;
+            assert_eq!((b.crew, b.tools, b.night, b.stars, b.count(Crew::Kiln)), ([130, 80, 41, 12, 3, 1], [3, 2], 3, 14, 1));
+            assert_eq!((b.early_risers, b.long_nights, b.warm_mittens, b.guests_paid, b.last), (1, 1, true, 2, 1_797_900_000));
+            assert!(b.has(Landmark::Lanterns) && b.paid.len() == 3);
+            assert!(!save.edited && save.rank == Default::default());
+        };
+        let save = from_bytes(old, "me").expect("it reads");
+        check(&save);
+        // Written and read again, the bricks aren't paid twice.
+        let body = serde_json::to_vec(&save).unwrap();
+        let again = [seal("banada-igloo", "me", &body).as_bytes(), b"\n", &body].concat();
+        check(&from_bytes(&again, "me").unwrap());
+    }
+
     #[test]
     fn a_pending_from_a_newer_banada_gives_its_shells_back() {
         for (act, thing, shells) in [("borrow", "cocoa", 140u32), ("use", "confetti", 140), ("chip", "moonbase", 140), ("use", "cocoa", 100)] {
