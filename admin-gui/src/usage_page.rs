@@ -19,7 +19,7 @@ use banada_core::{
 use std::collections::BTreeSet;
 
 use banada_ui::{
-    self as kit,
+    self as kit, neon,
     buddy::{paint_buddy, Dressed},
     sprite::Pose,
 };
@@ -287,8 +287,6 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             });
             ui.add_space(kit::BOARD_GAP);
         }
-        turn_on = access_card(ui, access, access_error, friends, blocked, code, &mut approve);
-        ui.add_space(kit::BOARD_GAP);
         if let Some(e) = blocked_error {
             ui.label(RichText::new(format!("Can't change who is blocked: {e}.")).color(kit::pal::error()));
         }
@@ -302,20 +300,21 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             *tab = tabs[i].0;
         }
         ui.add_space(kit::BOARD_GAP);
-        match *tab {
-            Tab::People => person = crate::accounts_card::draw(ui, people, access, friends),
-            Tab::Blocked => blocked_card(ui, blocked_error, friends, &mut blocking),
-            Tab::Pcs => {
+        if !order.iter().any(|f| Some(card_key(f)) == *selected) {
+            *selected = order.first().map(|f| card_key(f));
+        }
+        let parts = [neon::column(1.0, 0), neon::column(1.3, 1), neon::column(1.0, 0)];
+        neon::columns(ui, &parts, |ui, column| match (column, *tab) {
+            (0, Tab::People) => crate::accounts_card::list(ui, people, access),
+            (1, Tab::People) => person = person.take().or_else(|| crate::accounts_card::detail(ui, people, friends)),
+            (0, Tab::Blocked) => blocked_card(ui, blocked_error, friends, &mut blocking),
+            (0, Tab::Pcs) => {
                 hide = hide_line(ui, &strangers, hidden_count, asking_hide);
                 if friends.is_empty() {
-                    ui.label(RichText::new("Nobody yet. Friends show up here once they open Banada.").color(kit::pal::muted()));
+                    neon::note(ui, "Nobody yet. Friends show up here once they open Banada.");
                     return;
                 }
-                if !order.iter().any(|f| Some(card_key(f)) == *selected) {
-                    *selected = order.first().map(|f| card_key(f));
-                }
-                let wide = ui.available_width() >= kit::BOARD_TWO;
-                let row = |ui: &mut egui::Ui, f: &Friend, selected: &mut Option<String>, another: &mut bool| {
+                for f in &order {
                     let key = card_key(f);
                     let id_blocked = f.id.as_ref().is_some_and(|id| blocked.ids.contains(id));
                     let (color, tag) = if id_blocked {
@@ -332,54 +331,40 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                     let chosen = selected.as_ref() == Some(&key);
                     if layout::rail_row(ui, color, &f.label(), &line, tag, chosen).clicked() && !chosen {
                         *selected = Some(key);
-                        *another = true;
+                        picked_another = true;
                     }
-                };
-                let mut card = |ui: &mut egui::Ui, f: &Friend| {
-                    let buddy = |ui: &mut egui::Ui| {
-                        if let Some(id) = &f.id {
-                            // On a PC someone signed in on, it is the account's.
-                            let seed = people.seed_of(id).unwrap_or(id);
-                            let own = theirs.get(people.owner_of(id).unwrap_or(id)).copied();
-                            if let Some(chosen) = buddy_row(ui, seed, own, &picks, picking, can_send) {
-                                pick = Some((seed.to_owned(), chosen));
-                            }
-                        }
-                    };
-                    let account = f.id.as_deref().and_then(|id| people.account_of(id));
-                    let focused = focus.is_some() && f.id == focus;
-                    ui.push_id(card_key(f), |ui| {
-                        if let Some(r) = friend_card(ui, f, account, friends, names, focused, &mut copy_id, access, &mut approve, &mut blocking, buddy) {
-                            rename = Some(r);
-                        }
-                    });
-                };
-                if wide {
-                    ui.horizontal_top(|ui| {
-                        ui.allocate_ui_with_layout(vec2(280.0, 0.0), Layout::top_down(Align::Min), |ui| {
-                            ui.set_width(280.0);
-                            ui.spacing_mut().item_spacing.y = 2.0;
-                            for f in &order {
-                                row(ui, f, selected, &mut picked_another);
-                            }
-                        });
-                        ui.add_space(4.0);
-                        ui.vertical(|ui| {
-                            if let Some(f) = order.iter().find(|f| Some(card_key(f)) == *selected) {
-                                card(ui, f);
-                            }
-                        });
-                    });
-                } else {
-                    for f in &order {
-                        row(ui, f, selected, &mut picked_another);
-                        if Some(card_key(f)) == *selected {
-                            card(ui, f);
-                        }
-                    }
+                    neon::rule(ui);
                 }
             }
-        }
+            (1, Tab::Pcs) => {
+                let Some(f) = order.iter().find(|f| Some(card_key(f)) == *selected) else { return };
+                let buddy = |ui: &mut egui::Ui| {
+                    if let Some(id) = &f.id {
+                        // On a PC someone signed in on, it is the account's.
+                        let seed = people.seed_of(id).unwrap_or(id);
+                        let own = theirs.get(people.owner_of(id).unwrap_or(id)).copied();
+                        if let Some(chosen) = buddy_row(ui, seed, own, &picks, picking, can_send) {
+                            pick = Some((seed.to_owned(), chosen));
+                        }
+                    }
+                };
+                let account = f.id.as_deref().and_then(|id| people.account_of(id));
+                let focused = focus.is_some() && f.id == focus;
+                ui.push_id(card_key(f), |ui| {
+                    if let Some(r) = friend_card(ui, f, account, friends, names, focused, &mut copy_id, access, &mut approve, &mut blocking, buddy) {
+                        rename = Some(r);
+                    }
+                });
+            }
+            (2, _) => {
+                turn_on = access_card(ui, access, access_error, friends, blocked, code, &mut approve);
+                if *tab == Tab::People {
+                    ui.add_space(neon::section_gap());
+                    person = person.take().or_else(|| crate::accounts_card::signing_in(ui, people));
+                }
+            }
+            _ => {}
+        });
     });
     let block_action = blocking.action;
     // A question left open on a card that is no longer shown is dropped.
@@ -557,9 +542,9 @@ fn access_card(
     approve: &mut Option<(String, bool)>,
 ) -> Option<bool> {
     let mut pressed = None;
-    kit::card_frame().inner_margin(16).show(ui, |ui| {
+    ui.scope(|ui| {
         ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = 6.0;
+        ui.spacing_mut().item_spacing.y = 8.0;
         if let Some(e) = error {
             ui.label(RichText::new(format!("Can't change who gets packs: {e}. The server keeps everyone out until it is fixed.")).color(kit::pal::error()));
             return;
@@ -569,7 +554,7 @@ fn access_card(
             ui,
             |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Who can get packs").font(bold(16.0)).color(kit::pal::text()));
+                    kit::mono_label(ui, "Who can get packs", 12.0, kit::pal::cyan(), 0.14);
                     if access.on {
                         kit::badge(ui, "approved PCs only", kit::Tone::Ok);
                     } else {

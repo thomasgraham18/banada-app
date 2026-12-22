@@ -71,6 +71,15 @@ pub fn card_lined<A, R>(
     kit::neon::panel(ui, line, |ui| card(ui, title, right, body))
 }
 
+/// One section in a column: a gap under it, unless it drew nothing.
+pub fn stacked(ui: &mut egui::Ui, section: impl FnOnce(&mut egui::Ui)) {
+    let top = ui.cursor().top();
+    ui.scope(section);
+    if ui.min_rect().bottom() > top + 1.0 {
+        ui.add_space(kit::neon::section_gap());
+    }
+}
+
 /// One stat tile: what, how it is, and a line more.
 pub struct Tile {
     pub caption: &'static str,

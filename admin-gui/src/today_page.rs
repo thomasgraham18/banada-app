@@ -1,24 +1,18 @@
 //! Today: how things stand, what needs doing, releasing and the message to
 //! friends. The page Admin opens on.
 
-use banada_ui::{self as kit, Side};
+use banada_ui::{self as kit, neon};
+use banada_admin::desk::{State, What};
 use eframe::egui::{self, Color32, RichText};
 
 use crate::{
     app::{chrome, tunnel_text, App, Screen},
     health_page, layout,
     mods_page::message_line,
-    server_page, usage_page,
+    server_page,
+    theme::mono,
+    usage_page,
 };
-
-#[derive(Clone, Copy)]
-enum Card {
-    Publish,
-    Release,
-    OnlyMe,
-    Message,
-    Versions,
-}
 
 /// Something to see to: how bad, what, and the page where it is dealt with.
 struct Need {
@@ -116,6 +110,55 @@ fn status_tiles(app: &mut App) -> [(layout::Tile, Screen); 4] {
     [(site, Screen::Settings), (server, Screen::McServer), (friends, Screen::Usage), (inbox, Screen::Inbox)]
 }
 
+/// The three newest things waiting in the Inbox. True when one is clicked.
+fn newest_in_inbox(app: &App, ui: &mut egui::Ui) -> bool {
+    let now = banada_admin::usage::now_secs();
+    let newest: Vec<_> = app.inbox.items.iter().filter(|i| i.state == State::Open).take(3).collect();
+    let mut clicked = false;
+    layout::card(ui, "Newest in your Inbox", |_| (), |ui| {
+        if newest.is_empty() {
+            neon::note(ui, "Nothing waiting.");
+        }
+        for item in &newest {
+            let (dot, what) = match &item.what {
+                What::Report { .. } => (kit::pal::amber(), "sent a report"),
+                What::Failed { .. } => (kit::pal::error(), "had an install fail"),
+            };
+            let ago = banada_admin::usage::format_ago(item.t, now);
+            clicked |= layout::rail_row(ui, dot, &format!("{} {what}", item.who), "", Some((&ago, kit::pal::muted())), false).clicked();
+            neon::rule(ui);
+        }
+    });
+    clicked
+}
+
+/// Who is playing and what the console last said. True to go to Server.
+fn on_the_server(app: &App, ui: &mut egui::Ui) -> bool {
+    let panel = &app.mcserver.panel;
+    let players = panel.online();
+    let lines = panel.tail(5);
+    layout::card(ui, "On the server now", |ui| kit::link(ui, "Open", kit::pal::cyan(), true), |ui| {
+        if !panel.alive() {
+            neon::note(ui, "The server is stopped.");
+            return;
+        }
+        if players.is_empty() {
+            neon::note(ui, "Nobody is on.");
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                for name in &players {
+                    kit::dot(ui, kit::pal::mint(), 8.0);
+                    ui.label(RichText::new(name).color(kit::pal::text()));
+                }
+            });
+        }
+        for line in &lines {
+            ui.add(egui::Label::new(RichText::new(line).font(mono(12.0)).color(kit::pal::text_body())).truncate());
+        }
+    })
+    .0
+}
+
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     chrome(ui, app, Screen::Today);
     if app.usage.is_none() {
@@ -137,35 +180,43 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         if let Some(i) = layout::tiles(ui, &tiles) {
             go = Some(pages[i]);
         }
+        ui.add_space(neon::section_gap() - 12.0);
         let needs = needs(app);
-        if needs.is_empty() {
-            ui.horizontal(|ui| {
-                kit::dot(ui, kit::pal::mint(), 8.0);
-                ui.label(RichText::new("Nothing needs you.").color(kit::pal::mint()));
-            });
-        } else {
-            layout::card_lined(ui, kit::pal::amber().gamma_multiply(0.6), "Needs you", |_| (), |ui| {
-                for need in &needs {
-                    if layout::rail_row(ui, need.color, &need.words, "", Some(("Open", kit::pal::muted())), false).clicked() {
-                        go = Some(need.go);
+        let parts = [neon::column(1.0, 0), neon::column(1.0, 0), neon::column(1.0, 1), neon::column(1.0, 1)];
+        neon::columns(ui, &parts, |ui, column| match column {
+            0 => {
+                layout::stacked(ui, |ui| {
+                    if needs.is_empty() {
+                        ui.horizontal(|ui| {
+                            kit::dot(ui, kit::pal::mint(), 8.0);
+                            ui.label(RichText::new("Nothing needs you.").color(kit::pal::mint()));
+                        });
+                        return;
                     }
+                    layout::card(ui, "Needs you", |_| (), |ui| {
+                        for need in &needs {
+                            if layout::rail_row(ui, need.color, &need.words, "", Some(("Open", kit::pal::muted())), false).clicked() {
+                                go = Some(need.go);
+                            }
+                            neon::rule(ui);
+                        }
+                    });
+                });
+                layout::stacked(ui, |ui| server_page::publish_card(app, ui));
+                layout::stacked(ui, |ui| crate::release_card::draw(app, ui));
+            }
+            1 => layout::stacked(ui, |ui| crate::owner_card::draw(app, ui)),
+            2 => layout::stacked(ui, |ui| server_page::message_card(app, ui)),
+            _ => layout::stacked(ui, |ui| open_profile = health_page::versions_card(app, ui).or(open_profile.take())),
+        });
+        neon::columns(ui, &[neon::column(1.0, 0), neon::column(1.0, 1)], |ui, column| {
+            if column == 0 {
+                if newest_in_inbox(app, ui) {
+                    go = Some(Screen::Inbox);
                 }
-            });
-        }
-        ui.add_space(kit::BOARD_GAP);
-        let cards = [
-            (Card::Publish, Side::Left),
-            (Card::Release, Side::Left),
-            (Card::OnlyMe, Side::Left),
-            (Card::Message, Side::Right),
-            (Card::Versions, Side::Right),
-        ];
-        kit::board(ui, 0.58, &cards, |ui, card| match card {
-            Card::Publish => server_page::publish_card(app, ui),
-            Card::Release => crate::release_card::draw(app, ui),
-            Card::OnlyMe => crate::owner_card::draw(app, ui),
-            Card::Message => server_page::message_card(app, ui),
-            Card::Versions => open_profile = health_page::versions_card(app, ui).or(open_profile.take()),
+            } else if on_the_server(app, ui) {
+                go = Some(Screen::McServer);
+            }
         });
     });
     if invite {
