@@ -106,6 +106,11 @@ fn dashed(plain: &str) -> String {
     format!("{}-{}-{}-{}-{}", &plain[..8], &plain[8..12], &plain[12..16], &plain[16..20], &plain[20..])
 }
 
+/// A UUID the way Minecraft writes it, from any spelling of it.
+pub fn dashed_uuid(uuid: &str) -> Option<String> {
+    plain(uuid).map(|u| dashed(&u))
+}
+
 fn same_uuid(a: &str, b: &str) -> bool {
     plain(a).is_some_and(|a| plain(b) == Some(a))
 }

@@ -110,8 +110,10 @@ pub fn igloo_events(before: &IglooSave, after: &IglooSave) -> Vec<Event> {
             let lost = round.hands.iter().filter(|h| matches!(h.outcome, Some(Outcome::Lose | Outcome::Bust | Outcome::Surrender))).count();
             events.push(Event::Hands { played: round.hands.len() as u32, lost: lost as u32 });
         }
-    } else if before.gifts == after.gifts && before.shells != after.shells {
-        events.push(Event::Shells { earned: after.shells.saturating_sub(before.shells), spent: before.shells.saturating_sub(after.shells) });
+    } else if before.gifts == after.gifts && before.total() != after.total() {
+        // With what is set aside (at the friends' table, or for the village):
+        // holding isn't spending, nor is getting it back earning.
+        events.push(Event::Shells { earned: after.total().saturating_sub(before.total()), spent: before.total().saturating_sub(after.total()) });
     }
     events
 }

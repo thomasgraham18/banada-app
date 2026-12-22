@@ -50,8 +50,10 @@
 //! * [`release`]: the app's own releases: the signing key ([`keygen`]) and
 //!   publishing a version into the site's `app/` folder ([`release()`]).
 //! * [`site_settings`]: the owner's message and name (`mock/site.json`), written into the catalog.
+//! * [`mc_buddies`]: which buddy each friend has, for a mod on that server.
 //! * [`mc_friends`]: which friends belong on the Minecraft server's whitelist.
 //! * [`mojang`]: whose Minecraft account a name is.
+//! * [`table`]: Igloo 21's friends' table.
 //! * [`inbox`]: install outcomes and reports friends' apps post to the server.
 //! * [`help`]: friends asking for remote help ("Request help") right now.
 //! * [`help_history`]: the help sessions that are over, and the owner's notes.
@@ -68,13 +70,16 @@ pub mod accounts;
 pub mod block;
 pub mod buddies;
 pub mod desk;
+pub mod diag;
 pub mod discord;
 pub mod discord_login;
 pub mod error;
+pub mod hands;
 pub mod health;
 pub mod help;
 pub mod help_history;
 pub mod inbox;
+pub mod mc_buddies;
 pub mod mc_friends;
 pub mod mcsync;
 pub mod minecraft;
@@ -87,8 +92,10 @@ pub mod release;
 pub mod scan;
 pub mod server;
 pub mod site_settings;
+pub mod table;
 pub mod uploads;
 pub mod usage;
+pub mod village;
 pub mod visits;
 pub mod workspace;
 

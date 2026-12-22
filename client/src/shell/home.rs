@@ -1,14 +1,15 @@
 //! Home: the Sleepy Bear igloo with the buddy beside it and a greeting, the owner's message, Play (or the
 //! first-run guide), a card per feature, updates, then recent activity.
 
+use banada_core::song::Song;
 use banada_ui::{self as kit, human_size, paint, space, text, text_strong, Icon, Tone};
 use eframe::egui::{self, RichText, Vec2};
 
-use super::{activity::notification_row, buddy::{self, lineup, BuddyUi}, page_frame, sign_in, Nav, Page};
+use super::{activity::notification_row, buddy::{self, lineup, village_row, BuddyUi}, page_frame, sign_in, Nav, Page};
 use crate::{
     features::{ContentUpdate, Cx, Feature, GuideStep, Playable},
     games::{save::IglooSave, visits},
-    services::{account::Account, content::ContentChecks, friends::Friends, pc},
+    services::{account::Account, content::ContentChecks, friends::Friends, pc, village::Burst},
 };
 
 /// Feature cards are at least this wide; as many fit in a row as can.
@@ -29,10 +30,16 @@ pub fn show(
     buddy: &mut BuddyUi,
     igloo: &IglooSave,
     friends: &Friends,
+    // What plays here, for the player's own card in the village.
+    song: Option<Song>,
     account: &mut Account,
     // Banada Wrapped is waiting, with this many cards. Its button is then the
     // screen's one coral thing.
     parcel: Option<usize>,
+    // Somebody is playing music: the village's bandstand.
+    playing: bool,
+    // A firework going off over the village.
+    burst: Option<Burst>,
 ) -> Option<Nav> {
     let mut nav = None;
     let has_buddy = buddy::has_buddy(cx.settings.get());
@@ -44,7 +51,7 @@ pub fn show(
         kit::page_scroll(ui, |ui| {
             if has_buddy {
                 let awake = lineup::anyone_here(friends.others());
-                nav = buddy.home_scene(ui, cx.settings, igloo, content.owner().unwrap_or("the owner"), awake, k, &|visit| friends.waving(visit));
+                nav = buddy.home_scene(ui, cx.settings, igloo, content.owner().unwrap_or("the owner"), awake, k, &|visit| friends.waving(visit), &|key| friends.crowned(key));
             } else {
                 buddy::empty_scene(ui, k);
             }
@@ -53,10 +60,11 @@ pub fn show(
                 let now = super::now_secs();
                 let wake = ui.ctx().clone();
                 let settings = cx.settings.get();
-                let you = lineup::you(settings, || pc::card(move || wake.request_repaint()), now);
+                let you = lineup::you(settings, || pc::card(move || wake.request_repaint()), song, now);
                 let how = |key: &str| friends.outing(key);
                 let outing = lineup::Outing { name: &settings.buddy.name, hidden: settings.appear_offline, how: &how, shells: igloo.shells, treats_left: visits::treats_left(igloo, now) };
-                if let Some((key, treat)) = lineup::show(ui, you.as_ref(), friends.others(), buddy.moves(), now, &outing, short) {
+                let village = village_row::Scene { save: &igloo.village, playing, came: friends.came_at(), site: friends.site(), burst };
+                if let Some((key, treat)) = lineup::show(ui, you.as_ref(), friends.others(), &village, buddy.moves(), now, &outing, short, friends.crown()) {
                     nav = Some(Nav::SendVisit(key, treat));
                 }
                 ui.add_space(if short { 0.0 } else { space::S });

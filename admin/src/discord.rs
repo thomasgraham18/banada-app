@@ -27,7 +27,10 @@ use std::{
     time::Duration,
 };
 
-use banada_core::catalog::{Catalog, Experience};
+use banada_core::{
+    catalog::{Catalog, Experience},
+    voice::{VoiceAnswer, VoicePlay},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -172,6 +175,13 @@ impl BotLink {
         });
         let answer = self.call(reqwest::Method::POST, "announce", Some(&body))?;
         Ok(format!("Posted a test in #{}.", answer["channel"].as_str().unwrap_or("the updates channel")))
+    }
+
+    /// Play a friend's song in the voice channel they are in.
+    pub fn play(&self, discord_id: &str, song: &VoicePlay) -> Result<VoiceAnswer, String> {
+        let body = json!({ "discordId": discord_id, "title": song.title, "artist": song.artist, "position": song.position });
+        let answer = self.call(reqwest::Method::POST, "play", Some(&body))?;
+        serde_json::from_value(answer).map_err(|_| "The Discord bot's answer makes no sense.".into())
     }
 
     /// Is this Discord user in the owner's server, and with which roles?
@@ -428,7 +438,7 @@ pub fn alert_for(post: Post, body: &[u8], friend: Option<&str>) -> Option<Alert>
                 friend: friend.unwrap_or("").to_owned(),
             })
         }
-        Post::Buddies | Post::Visit => None,
+        Post::Buddies | Post::Visit | Post::Hands | Post::Table | Post::Diag => None,
         // Only the "please help" itself (never "still here" or the end), and
         // never anything from the body: it holds the session's password.
         Post::Help => (v["do"].as_str() == Some("ask")).then(|| Alert {

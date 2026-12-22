@@ -13,14 +13,17 @@ mod player;
 mod settings_page;
 mod sign_in;
 mod snow_run;
+mod space_page;
 #[cfg(feature = "ui-testing")]
 mod test_control;
+#[cfg(feature = "ui-testing")]
+mod test_village;
 mod wrapped;
 
 use banada_core::{buddy::{CardPost, Doing, Wipe}, detect::running::Game, doorbell::Ring, pc_card::PackNews, visit::Treat};
 use banada_ui::{self as kit, space, NAV_FOLDED_WIDTH, NAV_WIDTH, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
-use std::sync::Arc;
+use std::{sync::Arc, time::Instant};
 
 use crate::{
     features::{self, Cx, Feature, Group},
@@ -36,7 +39,9 @@ use crate::{
         content::{self, ContentChecks},
         discord::{self, Discord},
         help::history::History,
-        media::Media,
+        desk_buddy::{Asked, DeskBuddy},
+        media::{Command, Media},
+        voice::Voice,
         games_running::GameWatch,
         optins,
         doorbell::Doorbell,
@@ -72,6 +77,8 @@ pub enum Page {
     Feature(usize),
     Activity,
     CheckPc,
+    /// What fills the drives, and clearing the throwaway things.
+    Space,
     Settings,
     /// All about the buddy (from the sidebar's footer).
     Buddy,
@@ -121,10 +128,14 @@ pub struct App {
     content: ContentChecks,
     /// Settings' "Send to Thomas" form.
     report: settings_page::ReportForm,
+    /// Which of Settings' tabs is showing.
+    settings_tab: settings_page::Tab,
     /// "Request help": the owner sees and controls this PC for a while.
     help: help_bar::HelpBar,
     /// The Check my PC page.
     pc_check: check_page::PcCheck,
+    /// The Disk space page.
+    disk_space: space_page::SpacePage,
     /// Past help sessions, listed on Activity.
     past_help: History,
     /// What the player's Discord profile shows.
@@ -134,8 +145,12 @@ pub struct App {
     /// The ticks on the sharing choices screen.
     choices: optins_page::Choices,
     media: Media,
+    /// The buddy on the desktop, when switched on.
+    desk_buddy: DeskBuddy,
     /// The strip for what plays.
     player: player::Player,
+    /// "Play in voice" on the music player.
+    voice: Voice,
     /// Signing in with Discord.
     account: Account,
     buddy: buddy::BuddyUi,
@@ -223,14 +238,18 @@ impl App {
             updates: Updates::default(),
             content: ContentChecks::default(),
             report: Default::default(),
+            settings_tab: Default::default(),
             help: Default::default(),
             pc_check: Default::default(),
+            disk_space: Default::default(),
             past_help: Default::default(),
             discord: Default::default(),
             game_watch: Default::default(),
             choices: Default::default(),
             media: Default::default(),
+            desk_buddy: Default::default(),
             player: Default::default(),
+            voice: Default::default(),
             account,
             buddy: Default::default(),
             snow_run: Default::default(),
@@ -263,8 +282,9 @@ impl App {
             app.help.preview_from_env();
             app.buddy.preview_from_env(&mut app.settings);
             app.snow_run.preview_from_env();
-            preview = app.games.preview_from_env(&mut app.settings);
+            // Before the games: the hands of the day need the friends' keys.
             app.friends.preview_from_env();
+            preview = app.games.preview_from_env(&mut app.settings, &mut app.friends);
             // `music`: a made-up song; the PC isn't listened to.
             if let Some(track) = std::env::var("BANADA_BUDDY_PREVIEW").ok().and_then(|words| player::sample(&words)) {
                 app.media.make_up(track);
@@ -357,6 +377,7 @@ impl App {
             Page::Home => "home",
             Page::Activity => "activity",
             Page::CheckPc => "check-pc",
+            Page::Space => "disk-space",
             Page::Settings => "settings",
             Page::Buddy => "buddy",
             Page::SnowRun => "snow-run",
@@ -374,6 +395,7 @@ impl App {
             "home" => Some(Page::Home),
             "activity" => Some(Page::Activity),
             "check-pc" => Some(Page::CheckPc),
+            "disk-space" => Some(Page::Space),
             "settings" => Some(Page::Settings),
             "buddy" => Some(Page::Buddy),
             "snow-run" => Some(Page::SnowRun),
@@ -397,12 +419,26 @@ impl App {
         if self.page == Page::CheckPc {
             self.pc_check.left();
         }
+        if self.page == Page::Space {
+            self.disk_space.left();
+        }
         if self.page == Page::SnowRun {
             self.snow_run.left();
+        }
+        // Arriving at Settings for something: open the tab it is on.
+        if page == Page::Settings {
+            if self.updates.available().is_some() {
+                self.settings_tab = settings_page::Tab::Updates;
+            } else if self.page == Page::Igloo21 {
+                self.settings_tab = settings_page::Tab::Friends;
+            }
         }
         self.wrapped.close();
         self.games.left(self.page);
         self.buddy.left_page();
+        if page == Page::Buddy {
+            self.buddy.back_from(self.page);
+        }
         if page == Page::CheckPc {
             self.buddy.seen();
         }
@@ -511,10 +547,14 @@ impl App {
             let playing = self.features.iter().any(|f| f.playing().is_some());
             let mut post = buddy::post(settings, doing(self.help.help.active(), &self.tasks, playing));
             let wake = ctx.clone();
-            friends::share(&mut post, settings, || pc::card(move || wake.request_repaint()), now_secs());
-            if post.card.is_some() {
+            friends::share(&mut post, settings, || pc::card(move || wake.request_repaint()), self.media.song().filter(|_| shares_song(settings)), now_secs());
+            if let Some(card) = &mut post.card {
+                // For the friends' board on Polar Pulse's page.
+                card.pulse = self.games.igloo.update(|i| i.claim_rides(&settings.buddy_of));
                 // For the owner's Buddies page only (`games::gift`).
                 post.purse = Some(gift::purse(self.games.igloo.get()));
+                // Friends see what is out at the spot.
+                post.spot = self.games.igloo.get().village.spot().iter().map(|d| d.word().to_owned()).collect();
             }
             let wait = self.friends.poll(&buddy::key(settings), post, move || repaint.request_repaint());
             ctx.request_repaint_after(wait);
@@ -524,6 +564,18 @@ impl App {
             let repaint = ctx.clone();
             let settings = self.settings.get();
             let wait = self.friends.poll(&buddy::key(settings), CardPost { wipe: settings.buddy_wipe, ..CardPost::default() }, move || repaint.request_repaint());
+            ctx.request_repaint_after(wait);
+        }
+        // Shells set aside for the village: also from the tray, and at start.
+        let repaint = ctx.clone();
+        let village = self.games.village.poll(&mut self.games.igloo, self.friends.site(), move || repaint.request_repaint());
+        if let Some(news) = village.news {
+            self.friends.heard_village(news);
+        }
+        if village.settled {
+            self.friends.ask_now();
+        }
+        if let Some(wait) = village.wait {
             ctx.request_repaint_after(wait);
         }
         // Before gifts and the account's copy, which are the new buddy's.
@@ -574,6 +626,7 @@ impl App {
             // A dropped connection within one request is still one.
             if tool == Tool::CheckPc {
                 self.settings.note(Event::CheckPc);
+                self.buddy.checked(self.pc_check.checkup(), &mut self.settings, &mut self.notes);
             } else if !std::mem::replace(&mut self.help_counted, true) {
                 self.settings.note(Event::Help);
             }
@@ -586,10 +639,17 @@ impl App {
             self.settings.note(Event::Slide { metres, fish });
             self.snow_run.brought(self.games.igloo.update(|i| fished(i, fish)));
         }
+        // The bot has the song: this PC's player stops, so it isn't heard twice.
+        if let Some(song) = self.voice.poll(ctx) {
+            if self.media.track().is_some_and(|t| t.playing && t.title == song.title) {
+                self.media.send(Command::Pause);
+            }
+        }
         let settings = self.settings.get();
         let dances = !self.hidden && buddy::has_buddy(settings) && !settings.skip_buddy_dance;
-        let listens = !self.hidden && (dances || !settings.skip_player);
-        self.media.listen(listens, || {
+        let shares = shares_song(settings);
+        let listens = shares || (!self.hidden && (dances || !settings.skip_player));
+        self.media.listen(listens, self.hidden, || {
             let ctx = ctx.clone();
             Box::new(move || ctx.request_repaint())
         });
@@ -668,7 +728,7 @@ impl App {
         }
         self.buddy.visited(&visits::feats(self.games.igloo.get()), &mut self.settings, &mut self.notes);
         let open = !self.hidden && !self.settings.get().skip_visits && !ctx.input(|i| i.viewport().minimized.unwrap_or(false));
-        if let Some(wait) = self.visitor_time.tick(std::time::Instant::now(), open, &mut self.games.igloo) {
+        if let Some(wait) = self.visitor_time.tick(Instant::now(), open, &mut self.games.igloo) {
             ctx.request_repaint_after(wait);
         }
     }
@@ -782,6 +842,10 @@ impl App {
                 ctx.request_repaint_after(again);
             }
         }
+        // After `hidden`: the seat it gives up is said at once.
+        if self.games.poll_table(ctx, self.friends.others(), self.friends.crown(), &mut self.notes) {
+            self.friends.ask_now();
+        }
         self.buddy.treats(self.games.happy, self.games.igloo.get().jar);
         let Some(tray) = &self.tray else { return };
         if !buddy::has_buddy(self.settings.get()) {
@@ -885,6 +949,7 @@ impl App {
             grouped.push(entry(kit::Icon::Games, &self.settings.get().buddy.name, Page::Buddy, false, Some(Group::Play)));
         }
         grouped.push(entry(kit::Icon::Monitor, "Check my PC", Page::CheckPc, false, Some(Group::Tools)));
+        grouped.push(entry(kit::Icon::Drive, "Disk space", Page::Space, false, Some(Group::Tools)));
         // A stable sort: within a section the order above stays. A feature
         // without a section comes first, under Home.
         grouped.sort_by_key(|e| e.group);
@@ -1109,10 +1174,24 @@ fn nav_entry_height(ui: &egui::Ui, lines: usize, inside: usize) -> f32 {
     height.clamp(NAV_ENTRY_MIN, kit::NAV_ENTRY_HEIGHT)
 }
 
+/// Notes a frame that took so long the window didn't respond (a file dialog
+/// does this too: the line before it usually says).
+struct Stuck(std::time::Instant, &'static str);
+
+impl Drop for Stuck {
+    fn drop(&mut self) {
+        let took = self.0.elapsed();
+        if took >= std::time::Duration::from_secs(1) {
+            crate::services::log::info(format!("the window didn't respond for {} while {}", banada_core::trace::secs(took), self.1));
+        }
+    }
+}
+
 impl eframe::App for App {
     /// Runs before every frame, and also while the window is hidden in the
     /// tray: background work (checks, tasks, updates) and the tray's clicks.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let _watch = Stuck(std::time::Instant::now(), "working in the background");
         self.help.logic(ctx);
         #[cfg(feature = "ui-testing")]
         self.run_test_command(ctx);
@@ -1128,6 +1207,7 @@ impl eframe::App for App {
                 TrayAsk::Quit => self.quit(ctx),
             }
         }
+        self.desk_buddy(ctx);
         if self.show.take() {
             self.show_window(ctx);
         }
@@ -1140,6 +1220,7 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let _watch = Stuck(std::time::Instant::now(), "drawing");
         let ctx = ui.ctx().clone();
         #[cfg(debug_assertions)]
         self.screenshot.poll(&ctx);
@@ -1279,8 +1360,17 @@ impl eframe::App for App {
         // room and the player's whole attention.
         if !wrapping && !self.settings.get().skip_player && !is_game(self.page) {
             if let Some(track) = self.media.track() {
+                // Only for a signed-in friend: that is how the bot knows
+                // whose voice channel to join.
+                let signed_in = self.settings.get().account.as_ref().is_some_and(|a| a.approved);
+                self.player.voice = signed_in.then(|| player::VoiceButton { busy: self.voice.busy(), note: self.voice.note() });
                 if let Some(command) = self.player.show(ui, &track) {
                     self.media.send(command);
+                    ctx.request_repaint();
+                }
+                if std::mem::take(&mut self.player.voice_pressed) {
+                    let position = track.position(Instant::now()).map_or(0, |at| at.as_secs());
+                    self.voice.ask(banada_core::voice::VoicePlay { title: track.title.clone(), artist: track.artist.clone(), position }, &ctx);
                     ctx.request_repaint();
                 }
             }
@@ -1293,6 +1383,7 @@ impl eframe::App for App {
         let today = crate::services::local_date();
         let parcel = self.wrapped.parcel(self.settings.get(), &today);
         let shelf = self.wrapped.shelf(self.settings.get());
+        let desk_away = self.desk_buddy.away();
         let App {
             features,
             tasks,
@@ -1301,7 +1392,9 @@ impl eframe::App for App {
             updates,
             content,
             report,
+            settings_tab,
             pc_check,
+            disk_space,
             buddy,
             snow_run,
             games,
@@ -1309,6 +1402,7 @@ impl eframe::App for App {
             account,
             wrapped,
             past_help,
+            media,
             ..
         } = self;
         let server_asleep = buddy::server_asleep(content.offline(), features);
@@ -1325,19 +1419,24 @@ impl eframe::App for App {
                     .frame(egui::Frame::new())
                     .show(ui, |ui| features[i].ui(ui, &mut cx));
             }
-            Page::Home => nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), friends, account, parcel).or(nav),
+            Page::Home => {
+                let playing = buddy::village_row::anybody_playing(media, friends.others());
+                let burst = games.village.burst(cx.settings.get().may_disturb() && !friends.others().is_empty());
+                nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), friends, self.media.song(), account, parcel, playing, burst).or(nav);
+            }
             Page::Activity => {
                 let repaint = ctx.clone();
                 past_help.look(move || repaint.request_repaint());
                 activity::show(ui, &mut cx, past_help.sessions(), content.owner().unwrap_or("the owner"));
             }
-            Page::CheckPc => check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)),
-            Page::Settings => settings_page::show(ui, &mut cx, updates, content, report, account),
+            Page::CheckPc => nav = check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)).or(nav),
+            Page::Space => space_page::show(ui, disk_space, cx.settings.get().prism_exe.clone()),
+            Page::Settings => settings_page::show(ui, &mut cx, settings_tab, updates, content, report, account, desk_away),
             Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others(), friends.taken_if_heard(), games.igloo.get(), shelf, &|visit| friends.waving(visit)).or(nav),
             Page::SnowRun => nav = snow_run.show(ui, cx.settings, server_asleep, friends.others(), games.igloo.get().uses(kit::Item::RunTrail)).or(nav),
             Page::PolarPulse | Page::Igloo21 | Page::Bricks | Page::Pantry | Page::SnowMarket => {
                 let moves = buddy.moves();
-                nav = games.show(page, ui, cx.settings, friends.others(), cx.notes, moves).or(nav);
+                nav = games.show(page, ui, cx.settings, friends.others(), friends.rides(), cx.notes, moves).or(nav);
             }
         }
 
@@ -1496,6 +1595,17 @@ fn discord_activity(
     }
 }
 
+/// Is there any point in listening for friends while the window is hidden, or
+/// in sending what plays? Not when the site wouldn't show it.
+fn shares_song(settings: &crate::services::settings::Settings) -> bool {
+    settings.share_song
+        && !settings.appear_offline
+        && !settings.skip_usage_id
+        && !settings.sign_in_needed
+        && settings.account.as_ref().is_none_or(|a| a.approved)
+        && buddy::has_buddy(settings)
+}
+
 /// Seconds since 1970.
 pub fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
@@ -1545,6 +1655,22 @@ fn announce_updates(features: &[Box<dyn Feature>], cx: &mut Cx, toast: Option<(&
 }
 
 impl App {
+    /// The buddy on the desktop: out when switched on (never with Do Not
+    /// Disturb), and what was clicked on it.
+    fn desk_buddy(&mut self, ctx: &egui::Context) {
+        match self.desk_buddy.poll() {
+            Some(Asked::Home) => self.settings.update(|s| s.desk_buddy = false),
+            Some(Asked::Open) => self.show.raise(),
+            None => {}
+        }
+        let settings = self.settings.get();
+        let out = settings.desk_buddy && settings.may_disturb() && !self.quitting && buddy::has_buddy(settings);
+        self.desk_buddy.sync(out.then(|| buddy::of(settings)), || {
+            let ctx = ctx.clone();
+            Box::new(move || ctx.request_repaint())
+        });
+    }
+
     /// Closing hides the window instead of quitting (the player's setting,
     /// and only when there is a tray icon to come back from).
     fn keeps_in_tray(&self) -> bool {
@@ -1632,6 +1758,7 @@ impl App {
                     },
                 );
                 if whats_new {
+                    self.settings_tab = settings_page::Tab::Updates;
                     nav = Some(Nav::Go(Page::Settings));
                 }
                 if later {

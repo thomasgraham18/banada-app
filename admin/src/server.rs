@@ -67,6 +67,8 @@ use std::{
 use banada_core::{
     doorbell::{self, Stamp},
     manifest::{is_safe_id, RelPath},
+    table::MAX_HELD,
+    voice::VoicePlay,
 };
 use tiny_http::Method;
 
@@ -74,10 +76,11 @@ use crate::{
     access,
     accounts::{self, Heard, People, Refusal},
     block,
-    buddies::Lineup,
+    buddies::{self, Lineup},
     error::{AdminError, Result},
+    inbox,
     scan::is_link,
-    uploads,
+    table, uploads,
 };
 
 /// The port the Cloudflare Tunnel expects (`http://127.0.0.1:8787`).
@@ -202,6 +205,11 @@ const NAMES_PER_IP_PER_HOUR: u32 = 20;
 /// Questions to Mojang per friend per hour.
 const LOOKUPS_PER_HOUR: usize = 10;
 const MAX_NAME_BYTES: usize = 256;
+/// `/voice` is a button press: the bot searches and joins for each one.
+const PLAYS_PER_HOUR: u32 = 600;
+const PLAYS_PER_IP_PER_HOUR: u32 = 90;
+const PLAYS_PER_FRIEND_PER_MINUTE: usize = 6;
+const MAX_PLAY_BYTES: usize = 2048;
 /// How often the list for the Minecraft server is brought up to date.
 const FRIENDS_EVERY: Duration = Duration::from_secs(3);
 
@@ -214,9 +222,29 @@ const UPLOADS_AT_ONCE_PER_FRIEND: usize = 3;
 const BUDDIES_PER_HOUR: u32 = 6000;
 const BUDDIES_PER_IP_PER_HOUR: u32 = 600;
 
+/// `/village` is a button press too, and a void is asked again every few
+/// minutes at most.
+const VILLAGE_PER_HOUR: u32 = 600;
+const VILLAGE_PER_IP_PER_HOUR: u32 = 60;
+
 /// `/visit` is a button press, at most a few a day per friend.
 const VISITS_PER_HOUR: u32 = 600;
 const VISITS_PER_IP_PER_HOUR: u32 = 60;
+
+/// `/hands` is a post per play, a few dozen in a run.
+const HANDS_PER_HOUR: u32 = 3000;
+const HANDS_PER_IP_PER_HOUR: u32 = 400;
+
+/// The activity logs: one every couple of minutes from each open Banada.
+const DIAG_PER_HOUR: u32 = 1500;
+const DIAG_PER_IP_PER_HOUR: u32 = 120;
+/// PCs that aren't friends (yet) have their own, so they can't use up theirs.
+const STRANGER_DIAG_PER_HOUR: u32 = 200;
+const STRANGER_DIAG_PER_IP_PER_HOUR: u32 = 30;
+
+/// `POST /table` is a post per bet and pick, five friends an evening.
+const TABLE_PER_HOUR: u32 = 6000;
+const TABLE_PER_IP_PER_HOUR: u32 = 1500;
 
 /// Signing in asks Discord a question each time, and a stranger may try.
 const AUTH_PER_HOUR: u32 = 200;
@@ -337,8 +365,21 @@ struct Shared {
     /// And for `/buddies`.
     buddy_posts: Mutex<Posts>,
     lineup: Option<Arc<Lineup>>,
+    /// The village (`village`), and the count of `/village` posts.
+    village: Option<crate::village::Village>,
+    village_posts: Mutex<Posts>,
     /// And for `/visit`.
     visit_posts: Mutex<Posts>,
+    /// And for `/hands`.
+    hands_posts: Mutex<Posts>,
+    diag_posts: Mutex<Posts>,
+    stranger_diag_posts: Mutex<Posts>,
+    /// And for `/table`.
+    table_posts: Mutex<Posts>,
+    /// Igloo 21's friends' table, when there is an inbox folder.
+    table: Option<table::Live>,
+    /// `GET /table` questions held right now (`MAX_HELD`).
+    watching: AtomicUsize,
     /// And for `/auth/...`.
     auth_posts: Mutex<Posts>,
     discord_api: String,
@@ -347,6 +388,9 @@ struct Shared {
     name_posts: Mutex<Posts>,
     /// When each account's recent Mojang questions were asked.
     lookups: Mutex<HashMap<String, Vec<Instant>>>,
+    /// The same, for `/voice`.
+    voice_posts: Mutex<Posts>,
+    voice_plays: Mutex<HashMap<String, Vec<Instant>>>,
     /// When the bot was last asked about each waiting account.
     asked_bot: Mutex<HashMap<String, Instant>>,
     /// Doorbells held right now (`MAX_WAITING`).
@@ -477,18 +521,28 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         uploads: opts.inbox.clone().map(|dir| uploads::Receiver::new(dir, opts.uploads)),
         uploading: Mutex::default(),
         lineup: opts.inbox.as_ref().map(|dir| Arc::new(Lineup::open(dir))),
+        village: opts.inbox.as_ref().map(crate::village::Village::open),
+        village_posts: Mutex::default(),
         blocked: opts.inbox.as_ref().map(block::Cached::new),
+        table: opts.inbox.as_ref().map(|dir| table::Live::open(dir, buddies::random)),
+        table_posts: Mutex::default(),
+        watching: AtomicUsize::new(0),
         inbox: opts.inbox,
         posts: Mutex::default(),
         help_posts: Mutex::default(),
         history_posts: Mutex::default(),
         buddy_posts: Mutex::default(),
         visit_posts: Mutex::default(),
+        hands_posts: Mutex::default(),
+        diag_posts: Mutex::default(),
+        stranger_diag_posts: Mutex::default(),
         auth_posts: Mutex::default(),
         discord_api: opts.discord_api,
         mojang_api: opts.mojang_api,
         name_posts: Mutex::default(),
         lookups: Mutex::default(),
+        voice_posts: Mutex::default(),
+        voice_plays: Mutex::default(),
         asked_bot: Mutex::default(),
         waiting: AtomicUsize::new(0),
     });
@@ -1177,7 +1231,10 @@ fn ask_bot(dir: &Path, account: &str) -> Option<Heard> {
 
 /// An approved account's PC brings its own buddy into the account; the older
 /// of the two stays.
-fn move_buddy_in(dir: &Path, lineup: &Lineup, install_id: &str, account: &str) {
+fn move_buddy_in(dir: &Path, village: Option<&crate::village::Village>, lineup: &Lineup, install_id: &str, account: &str) {
+    if let Some(village) = village {
+        village.rename(install_id, account);
+    }
     if lineup.move_in(install_id, account, now_secs()).unwrap_or(false) {
         let _ = accounts::use_buddy_of(dir, account, install_id);
     }
@@ -1210,7 +1267,7 @@ fn friend(shared: &Shared, request: &tiny_http::Request) -> std::result::Result<
     }
     // Let in since they signed in: the buddy of this PC moves in now.
     if let (Ok(accounts::Friend { install_id, account: Some(account) }), Some(lineup)) = (&answer, &shared.lineup) {
-        move_buddy_in(dir, lineup, install_id, account);
+        move_buddy_in(dir, shared.village.as_ref(), lineup, install_id, account);
     }
     answer.map_err(|refusal| match refusal {
         Refusal::SignIn => (401, "sign in first\n"),
@@ -1271,9 +1328,12 @@ fn stamp(shared: &Shared, key: &str) -> Stamp {
         catalog: changed(shared.site.join("catalog.json")),
         app: changed(shared.site.join("app").join("latest.json")),
         gifts: shared.lineup.as_ref().map_or(0, |l| l.waiting_gifts(key)),
-        visits: shared.lineup.as_ref().map_or(0, |l| l.waiting_visits(key)),
+        // With the village's number: something used or built rings for everyone.
+        visits: shared.lineup.as_ref().map_or(0, |l| l.waiting_visits(key)) ^ shared.village.as_ref().map_or(0, |v| v.serial().wrapping_mul(0x9e37_79b9_7f4a_7c15)),
     }
 }
+
+mod village_route;
 
 /// Keeps `Shared::waiting` right, also if the thread panics.
 struct Waiting<'a>(&'a AtomicUsize);
@@ -1312,6 +1372,47 @@ fn answer_wait(request: tiny_http::Request, shared: &Shared, head: bool) -> (u16
     }
     let ring = had.map(|h| h.rings(&now)).unwrap_or_default();
     let answer = doorbell::Answer { stamp: now.word(), ring, later };
+    let text = serde_json::to_string(&answer).unwrap_or_default();
+    let headers = [("Content-Type", "application/json; charset=utf-8".to_owned()), ("Cache-Control", "no-store".to_owned())];
+    let bytes = send(request, 200, head, &headers, Body::Text(&text), shared);
+    (200, bytes)
+}
+
+/// The friends as the lineup and the table know them. Someone blocked by hand
+/// is nobody's friend there either.
+fn people(shared: &Shared, dir: &Path, access: &access::Cached) -> People {
+    let mut access = access.get();
+    access.ids.retain(|id| !shared.blocked.as_ref().is_some_and(|b| b.refuses(Some(id), None)));
+    People::load(dir, access)
+}
+
+/// `GET /table?had=<rev>`: the friends' table, held until it changes. For
+/// friends, like `/wait`. Returns (status, body bytes).
+fn answer_table(request: tiny_http::Request, shared: &Shared, head: bool) -> (u16, u64) {
+    let refuse = |request: tiny_http::Request, status: u16, text: &str| {
+        let bytes = send(request, status, head, &error_headers(), Body::Text(text), shared);
+        (status, bytes)
+    };
+    let (key, pc) = match friend(shared, &request) {
+        Ok(friend) => (friend.key().to_owned(), friend.install_id),
+        Err((status, text)) => {
+            let status = unprompted(bearer(&request).is_some(), status);
+            return refuse(request, status, text);
+        }
+    };
+    let (Some(dir), Some(access), Some(lineup), Some(table)) = (&shared.inbox, &shared.access, &shared.lineup, &shared.table) else {
+        return refuse(request, 404, "not found\n");
+    };
+    let had = request.url().split_once("?had=").and_then(|(_, rev)| rev.parse().ok()).filter(|_| !head);
+    let friends = lineup.table_friends(&people(shared, dir, access));
+    let held = had.map(|_| {
+        let others = shared.watching.fetch_add(1, Ordering::SeqCst);
+        (Waiting(&shared.watching), others)
+    });
+    let later = held.as_ref().is_some_and(|(_, others)| *others >= MAX_HELD);
+    let mut answer = table.watch(&key, &pc, friends, had.filter(|_| !later), &shared.stopping);
+    drop(held);
+    answer.later = later;
     let text = serde_json::to_string(&answer).unwrap_or_default();
     let headers = [("Content-Type", "application/json; charset=utf-8".to_owned()), ("Cache-Control", "no-store".to_owned())];
     let bytes = send(request, 200, head, &headers, Body::Text(&text), shared);
@@ -1386,7 +1487,7 @@ fn answer_auth(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     // The PC's own buddy moves in with the account's, once that is approved
     // (if that comes later, `friend` does it).
     if accounts::Accounts::read(dir).ok().and_then(|all| all.accounts.get(&profile.id).map(|a| a.approved)) == Some(true) {
-        move_buddy_in(dir, lineup, &client.id, &profile.id);
+        move_buddy_in(dir, shared.village.as_ref(), lineup, &client.id, &profile.id);
     }
     let me = accounts::Accounts::read(dir).ok().and_then(|all| {
         let mut me = all.me(&profile.id, lineup.keep_of(&profile.id))?;
@@ -1395,6 +1496,58 @@ fn answer_auth(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     });
     let Some(me) = me else { return reply(request, 503, "try again later\n") };
     let answer = serde_json::to_string(&banada_core::account::SignedIn { token, me }).unwrap_or_default();
+    let headers = [("Content-Type", "application/json; charset=utf-8".to_owned()), ("Cache-Control", "no-store".to_owned())];
+    let bytes = send(request, 200, false, &headers, Body::Text(&answer), shared);
+    (200, bytes)
+}
+
+/// `POST /voice` ("Play in voice"): a signed-in friend's song, passed to the
+/// bot as theirs. Nothing of it is logged or kept.
+fn answer_voice(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
+    let reply = |request: tiny_http::Request, status: u16, text: &str| {
+        let bytes = send(request, status, false, &error_headers(), Body::Text(text), shared);
+        (status, bytes)
+    };
+    let Some(dir) = &shared.inbox else { return reply(request, 404, "not found\n") };
+    let workspace = dir.parent().unwrap_or(dir);
+    let len = match request.body_length() {
+        Some(n) if n <= MAX_PLAY_BYTES => n,
+        _ => return reply(request, 413, "too large\n"),
+    };
+    // Only a session says who they are, and so whose voice channel it is.
+    if bearer(&request).is_none() {
+        return reply(request, 401, "sign in first\n");
+    }
+    let account = match friend(shared, &request) {
+        Ok(accounts::Friend { account: Some(account), .. }) => account,
+        Ok(_) => return reply(request, 401, "sign in first\n"),
+        Err((status, text)) => return reply(request, status, text),
+    };
+    let ip = origin(&request).ip.unwrap_or_default();
+    let allowed = within_limits(&shared.voice_posts, PLAYS_PER_HOUR, PLAYS_PER_IP_PER_HOUR, ip, now_secs()) && {
+        let mut plays = lock(&shared.voice_plays);
+        let theirs = plays.entry(account.clone()).or_default();
+        theirs.retain(|at| at.elapsed() < Duration::from_secs(60));
+        let allowed = theirs.len() < PLAYS_PER_FRIEND_PER_MINUTE;
+        if allowed {
+            theirs.push(Instant::now());
+        }
+        allowed
+    };
+    if !allowed {
+        return reply(request, 429, "too many, try again later\n");
+    }
+    let bot = crate::discord::load(workspace);
+    if !bot.is_set_up() {
+        return reply(request, 404, "not found\n");
+    }
+    let Some(body) = read_body(&mut request, len, BODY_WITHIN) else { return give_up(request, shared) };
+    let Some(song) = serde_json::from_slice::<VoicePlay>(&body).ok().and_then(|song| song.cleaned()) else {
+        return reply(request, 400, "bad request\n");
+    };
+    // What they listen to is passed on and forgotten: not logged, not kept.
+    let Ok(answer) = bot.play(&account, &song) else { return reply(request, 502, "the bot doesn't answer\n") };
+    let answer = serde_json::to_string(&answer).unwrap_or_default();
     let headers = [("Content-Type", "application/json; charset=utf-8".to_owned()), ("Cache-Control", "no-store".to_owned())];
     let bytes = send(request, 200, false, &headers, Body::Text(&answer), shared);
     (200, bytes)
@@ -1562,9 +1715,9 @@ fn answer_history(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     (200, bytes)
 }
 
-/// `POST /event`, `/report`, `/help`, `/buddies` or `/visit` into the inbox. Returns (status, body bytes).
+/// `POST /event`, `/report`, `/help`, `/buddies`, `/visit`, `/hands` or `/table` into the inbox. Returns (status, body bytes).
 fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
-    use crate::inbox::{self, Post};
+    use crate::inbox::Post;
     let reply = |request: tiny_http::Request, status: u16, text: &str| {
         let bytes = send(request, status, false, &error_headers(), Body::Text(text), shared);
         (status, bytes)
@@ -1575,6 +1728,9 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Some("/help") => Post::Help,
         Some("/buddies") => Post::Buddies,
         Some("/visit") => Post::Visit,
+        Some("/hands") => Post::Hands,
+        Some("/diag") => Post::Diag,
+        Some("/table") => Post::Table,
         _ => return reply(request, 404, "not found\n"),
     };
     // The length must be given, and small, before anything is read.
@@ -1594,11 +1750,19 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     // stranger must not reach the owner's screen, or see the friends' names.
     // Checked before counting, so refused posts don't use up the hour.
     let (mut key, mut pc) = (String::new(), String::new());
+    // Whose log: a friend's (approved or signed in, also with access control
+    // off) or a stranger's.
+    let mut let_in = false;
     match post {
         Post::Report => {}
+        // A PC that can't get in yet is one to hear from, but only a real one.
+        Post::Diag => {
+            let Some(id) = client.as_ref().map(|c| c.id.as_str()) else { return reply(request, 403, "not approved\n") };
+            let_in = shared.access.as_ref().is_some_and(|a| a.get().is_approved(id)) || friend(shared, &request).is_ok();
+        }
         Post::Event if allowed(shared, client.as_ref()) => {}
         Post::Event => return reply(request, 403, "not approved\n"),
-        Post::Help | Post::Buddies | Post::Visit => match friend(shared, &request) {
+        Post::Help | Post::Buddies | Post::Visit | Post::Hands | Post::Table => match friend(shared, &request) {
             Ok(friend) => (key, pc) = (friend.key().to_owned(), friend.install_id),
             Err((status, text)) => {
                 let status = if post == Post::Buddies { unprompted(bearer(&request).is_some(), status) } else { status };
@@ -1613,6 +1777,10 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
             Post::Help => (&shared.help_posts, HELP_PER_HOUR, HELP_PER_IP_PER_HOUR),
             Post::Buddies => (&shared.buddy_posts, BUDDIES_PER_HOUR, BUDDIES_PER_IP_PER_HOUR),
             Post::Visit => (&shared.visit_posts, VISITS_PER_HOUR, VISITS_PER_IP_PER_HOUR),
+            Post::Hands => (&shared.hands_posts, HANDS_PER_HOUR, HANDS_PER_IP_PER_HOUR),
+            Post::Diag if let_in => (&shared.diag_posts, DIAG_PER_HOUR, DIAG_PER_IP_PER_HOUR),
+            Post::Diag => (&shared.stranger_diag_posts, STRANGER_DIAG_PER_HOUR, STRANGER_DIAG_PER_IP_PER_HOUR),
+            Post::Table => (&shared.table_posts, TABLE_PER_HOUR, TABLE_PER_IP_PER_HOUR),
             Post::Event | Post::Report => (&shared.posts, POSTS_PER_HOUR, POSTS_PER_IP_PER_HOUR),
         };
         if !within_limits(counter, per_hour, per_ip, ip, now) {
@@ -1621,17 +1789,30 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     }
     let Some(body) = read_body(&mut request, len, BODY_WITHIN) else { return give_up(request, shared) };
     let Some(dir) = &shared.inbox else { return reply(request, 405, "method not allowed\n") };
-    if let (Post::Buddies | Post::Visit, Some(client), Some(lineup), Some(access)) = (post, &client, &shared.lineup, &shared.access) {
-        let mut access = access.get();
-        // Someone blocked by hand is nobody's friend here either.
-        access.ids.retain(|id| !shared.blocked.as_ref().is_some_and(|b| b.refuses(Some(id), None)));
-        let people = People::load(dir, access);
+    if post == Post::Diag {
+        return match crate::diag::accept(dir, client.as_ref(), let_in, &body) {
+            Ok(answer) => {
+                let headers = [("Content-Type", "application/json; charset=utf-8".to_owned()), ("Cache-Control", "no-store".to_owned())];
+                let bytes = send(request, 200, false, &headers, Body::Text(&answer), shared);
+                (200, bytes)
+            }
+            Err(refused) => reply(request, refused.status(), "refused\n"),
+        };
+    }
+    if let (Post::Buddies | Post::Visit | Post::Hands | Post::Table, Some(client), Some(lineup), Some(access)) = (post, &client, &shared.lineup, &shared.access) {
+        let people = people(shared, dir, access);
+        if let (Post::Buddies, Some(table)) = (post, &shared.table) {
+            lineup.set_at_table(table.sitting());
+        }
         let answered = match post {
             Post::Visit => lineup.visit(&key, &body, &people, now),
+            Post::Hands => lineup.hands(&key, &body, &people, now),
+            Post::Table => table_post(shared, lineup, &key, &pc, &body, &people),
             _ => lineup.post(&key, &pc, client.usage, &body, &people, now).inspect(|_| crate::discord::welcome(dir, lineup, &key, &people, now)),
         };
         return match answered {
             Ok(answer) => {
+                let answer = if post == Post::Buddies { village_route::add(shared, &key, &people, now, answer) } else { answer };
                 let headers = [("Content-Type", "application/json; charset=utf-8".to_owned()), ("Cache-Control", "no-store".to_owned())];
                 let bytes = send(request, 200, false, &headers, Body::Text(&answer), shared);
                 (200, bytes)
@@ -1649,6 +1830,14 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     }
 }
 
+/// `POST /table`: what `key` asks of the friends' table, and how it then stands.
+fn table_post(shared: &Shared, lineup: &Lineup, key: &str, pc: &str, body: &[u8], people: &People) -> std::result::Result<String, inbox::Refused> {
+    let ask = banada_core::table::parse_ask(body).ok_or(inbox::Refused::Bad)?;
+    let table = shared.table.as_ref().ok_or(inbox::Refused::Bad)?;
+    let answer = table.ask(key, pc, lineup.table_friends(people), ask);
+    serde_json::to_string(&answer).map_err(|_| inbox::Refused::Bad)
+}
+
 /// Work out and send the answer to one request. Returns (status, body bytes).
 fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     // Before anything else, so a block covers every URL and every post.
@@ -1663,7 +1852,9 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Method::Post if shared.inbox.is_some() && request.url().starts_with("/upload/") => return answer_upload(request, shared),
         Method::Post if shared.inbox.is_some() && request.url().starts_with("/auth/") => return answer_auth(request, shared),
         Method::Post if shared.inbox.is_some() && request.url() == "/help/history" => return answer_history(request, shared),
+        Method::Post if shared.inbox.is_some() && request.url() == "/village" => return village_route::answer(request, shared),
         Method::Post if shared.inbox.is_some() && request.url() == "/account/minecraft" => return answer_minecraft(request, shared),
+        Method::Post if shared.inbox.is_some() && request.url() == "/voice" => return answer_voice(request, shared),
         Method::Post if shared.inbox.is_some() => return answer_post(request, shared),
         _ => {
             let mut headers = error_headers();
@@ -1682,6 +1873,9 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     }
     if request.url() == "/wait" || request.url().starts_with("/wait?") {
         return answer_wait(request, shared, head);
+    }
+    if shared.inbox.is_some() && (request.url() == "/table" || request.url().starts_with("/table?")) {
+        return answer_table(request, shared, head);
     }
     let target = route(request.url());
     if target.as_ref().is_some_and(Target::needs_approval) && !allowed(shared, client_info(&request).as_ref()) {
@@ -1738,6 +1932,21 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_buddy_moving_in_takes_its_village_things_along() {
+        const PC: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let dir = std::env::temp_dir().join(format!("banada-move-village-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("village.json");
+        std::fs::write(&file, format!(r#"{{"pots":{{"bell":{{"in":50,"who":["{PC}"]}}}},"receipts":[]}}"#)).unwrap();
+        let village = crate::village::Village::open(&dir);
+        move_buddy_in(&dir, Some(&village), &Lineup::open(&dir), PC, "1000001");
+        let kept = std::fs::read_to_string(&file).unwrap();
+        assert!(kept.contains("1000001") && !kept.contains(PC), "{kept}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     const HASH: &str = "ab0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd";
 

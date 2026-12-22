@@ -90,6 +90,37 @@ pub fn redact(text: &str, keep: Option<&Path>) -> String {
     out
 }
 
+/// `redact`, strict, for the log that is sent by itself: a name may hold
+/// spaces, commas or brackets, so everything from a path's start goes, up to
+/// the first character no Windows name can have (`:` before the reason, a
+/// quote) or the end of the line.
+pub fn redact_all(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let letter_colon = |i: usize| i + 1 < chars.len() && chars[i].is_ascii_alphabetic() && chars[i + 1] == ':';
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let drive = letter_colon(i) && matches!(chars.get(i + 2), Some('\\' | '/')) && (i == 0 || !chars[i - 1].is_ascii_alphanumeric());
+        let unc = chars[i] == '\\' && chars.get(i + 1) == Some(&'\\');
+        if !(drive || unc) {
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        // The drive's own colon, also in `\\?\C:\`, doesn't end it.
+        let mut at = i;
+        while at < chars.len() && matches!(chars[at], '\\' | '?' | '.') {
+            at += 1;
+        }
+        i = if letter_colon(at) { at + 2 } else { at };
+        while i < chars.len() && !matches!(chars[i], ':' | '"' | '|' | '<' | '>' | '*' | '?' | '\r' | '\n') {
+            i += 1;
+        }
+        out.push_str("<path>");
+    }
+    out
+}
+
 /// "Windows 11 24H2 (build 26200)", from the registry; "Windows" if it can't be read.
 pub fn windows_version() -> String {
     let read = |name: &str| registry_string(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", name);
@@ -156,6 +187,22 @@ mod tests {
         assert_eq!(redact(r"C:\Users\Sam\AppData\Local\BanadaMods2\x", Some(data)), "<path>");
         // Not paths: left alone.
         assert_eq!(redact("HTTP 404 at 10:30: nothing", Some(data)), "HTTP 404 at 10:30: nothing");
+    }
+
+    #[test]
+    fn what_is_sent_keeps_no_part_of_a_path() {
+        for (line, sent) in [
+            (r"C:\Users\Sam\My Secret Diary.txt: denied", "<path>: denied"),
+            (r"C:\Users\Sam O'Brien\Desktop\x.txt", "<path>"),
+            (r"C:\Games (old)\Sam\x.txt, gone", "<path>"),
+            (r"Saved to D:\My Stuff.", "Saved to <path>"),
+            (r#"can't open "D:\a b\c.txt" now"#, r#"can't open "<path>" now"#),
+            (r"\\?\C:\Users\Sam\a: busy", "<path>: busy"),
+            (r#"Os { path: "C:\\Users\\Sam\\x" }"#, r#"Os { path: "<path>" }"#),
+            ("HTTP 404 at 10:30: nothing", "HTTP 404 at 10:30: nothing"),
+        ] {
+            assert_eq!(redact_all(line), sent, "{line}");
+        }
     }
 
     #[test]

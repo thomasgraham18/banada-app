@@ -14,10 +14,12 @@ use banada_admin::{
     accounts::People,
     buddies::{self, Row},
     usage,
+    village::{self, PotLine, Unreadable},
 };
 use banada_core::{
     buddy::{Gift, Purse, Wipe},
     pc_card::{PcCard, Storage},
+    village::Decor,
 };
 use banada_ui::{
     self as kit,
@@ -31,6 +33,7 @@ use crate::{
     app::{chrome, App, Screen},
     buddy_editor::{self, EditForm},
     theme::*,
+    village_card,
 };
 
 /// What the page keeps between frames.
@@ -38,6 +41,8 @@ use crate::{
 pub struct BuddiesUi {
     /// Read when the page opens and on Refresh.
     rows: Option<Vec<(Row, String)>>,
+    /// The village's pots, read with them.
+    pots: Option<Result<Vec<PotLine>, Unreadable>>,
     /// Species claimed by signed-in friends, and how many there are.
     claimed: (usize, usize),
     /// The friend whose give-or-take form is open, and what is in it.
@@ -156,6 +161,12 @@ fn pc_line(pc: &PcCard) -> String {
     format!("PC: {} · score {} ({})", facts.join(" · "), pc.score(), pc.tier())
 }
 
+/// "Out in the village: Door flag, Deck chair".
+fn spot_line(words: &[String]) -> String {
+    let names: Vec<&str> = words.iter().filter_map(|w| Decor::ALL.iter().find(|d| d.word() == w).map(|d| d.label())).collect();
+    format!("Out in the village: {}", names.join(", "))
+}
+
 fn load(app: &App) -> Vec<(Row, String)> {
     let Some(ws) = &app.ws else { return Vec::new() };
     let dir = usage::dir_for_site(&ws.site());
@@ -170,6 +181,12 @@ fn load(app: &App) -> Vec<(Row, String)> {
     // Named friends first, by name; then the rest by their buddy's name.
     rows.sort_by_cached_key(|(r, name)| (name.is_empty(), name.to_lowercase(), r.card.as_ref().map(|c| c.name.to_lowercase()), r.key.clone()));
     rows
+}
+
+fn pots(app: &App) -> Option<Result<Vec<PotLine>, Unreadable>> {
+    let dir = usage::dir_for_site(&app.ws.as_ref()?.site());
+    let people = People::load(&dir, Access::read(&dir).unwrap_or_default());
+    Some(village::board(&dir, &people))
 }
 
 fn claimed(app: &App) -> (usize, usize) {
@@ -196,6 +213,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         let rows = load(app);
         app.buddies_ui.rows = Some(rows);
         app.buddies_ui.claimed = claimed(app);
+        app.buddies_ui.pots = pots(app);
     }
     let mut refresh = false;
     let mut action: Option<Action> = None;
@@ -207,6 +225,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let wiping = &mut ui_state.wiping;
     let now = now();
     let claimed = ui_state.claimed;
+    let pots = ui_state.pots.as_ref();
     let last = app.ws.as_ref().map(|ws| buddies::last_wipe(&usage::dir_for_site(&ws.site()))).unwrap_or_default();
 
     egui::CentralPanel::default()
@@ -243,6 +262,10 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                     ui.label(RichText::new(text).color(if *ok { kit::pal::mint() } else { kit::pal::error() }));
                 }
                 ui.add_space(12.0);
+                if let Some(pots) = pots {
+                    village_card::draw(ui, pots);
+                    ui.add_space(10.0);
+                }
                 if rows.is_empty() {
                     kit::card(ui, |ui| {
                         ui.label(
@@ -365,6 +388,9 @@ fn buddy_card(
                         }
                         if row.visits > 0 {
                             ui.label(RichText::new(format!("Had {} over so far", kit::plural(row.visits as usize, "visiting buddy"))).color(kit::pal::text_body()));
+                        }
+                        if !row.spot.is_empty() {
+                            ui.label(RichText::new(spot_line(&row.spot)).color(kit::pal::text_body()));
                         }
                         // Only friends who switched it on have one.
                         if let Some(pc) = &row.pc {

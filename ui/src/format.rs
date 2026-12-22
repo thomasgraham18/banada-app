@@ -10,6 +10,11 @@ pub fn plural(n: usize, word: &str) -> String {
     }
 }
 
+/// "1,285". For amounts under a million.
+pub fn thousands(n: u32) -> String {
+    if n < 1000 { n.to_string() } else { format!("{},{:03}", n / 1000, n % 1000) }
+}
+
 /// A byte count for people: "512 B", "1.5 KB", "20.3 MB", "1.25 GB".
 pub fn human_size(bytes: u64) -> String {
     const KB: f64 = 1024.0;

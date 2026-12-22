@@ -11,6 +11,7 @@
 //! before that, so quitting never undoes a hand.
 
 use std::{
+    collections::BTreeMap,
     fs,
     io::{ErrorKind, Write},
     path::{Path, PathBuf},
@@ -18,7 +19,10 @@ use std::{
     thread::{self, JoinHandle},
 };
 
-use banada_core::{buddy::Glow, seal::seal};
+use banada_core::{
+    buddy::{Glow, NightBest},
+    seal::seal,
+};
 use banada_ui::Item;
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 
@@ -26,6 +30,7 @@ use super::{
     blackjack::Table,
     bricks::BrickSave,
     pulse::world::Run,
+    village::VillageSave,
     visits::{Entry, Guest},
 };
 use crate::services::{local_date, year};
@@ -58,6 +63,21 @@ pub struct Today {
     pub load_made: u64,
     /// A visitor was waved at.
     pub waved: bool,
+    /// Use-once village things used, by their word.
+    pub used: BTreeMap<String, u8>,
+    /// The wishing hole has had its toss.
+    pub wished: bool,
+    /// Bonuses of the friends' table.
+    pub table_bonuses: u32,
+}
+
+/// The shells put down on one round of the friends' table, out of the purse
+/// until the site says how it ended. A bet for fun holds none.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Held {
+    pub round: u64,
+    pub shells: u32,
 }
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
@@ -98,6 +118,11 @@ pub struct IglooSave {
     pub favourite_known: bool,
     /// Growing up paid out for this many stages.
     pub stages_paid: u32,
+    /// The newest day whose hands of the day paid their shells.
+    pub hands_paid: u32,
+    pub held: Option<Held>,
+    /// The last round of the friends' table that was settled here.
+    pub last_paid: u64,
     #[serde(deserialize_with = "known")]
     pub owned: Vec<Item>,
     /// The bought things standing by the igloo, or in use in a game.
@@ -106,6 +131,9 @@ pub struct IglooSave {
     /// The floe's colour, once those are bought.
     pub floe: Option<Glow>,
     pub nights: Vec<NightSave>,
+    /// The account whose rides these are (`Settings::buddy_of`), once one has
+    /// been signed in: another player on this PC doesn't show them as theirs.
+    pub rides_of: String,
     pub muted: bool,
     pub table: Table,
     /// The owner's gifts already put in (`Gift::id`), newest last, so none
@@ -129,6 +157,8 @@ pub struct IglooSave {
     pub visited: Vec<String>,
     /// Brick by Brick.
     pub bricks: BrickSave,
+    /// The village decorations on Home.
+    pub village: VillageSave,
     /// Sardines from the fishing hut in `week`.
     pub hut_sardines: u32,
     /// The file was changed outside Banada at some point.
@@ -139,6 +169,22 @@ pub struct IglooSave {
 }
 
 impl IglooSave {
+    /// Every shell that is the player's: the purse, a bet at the friends'
+    /// table (`held`) and what is set aside for the village while the site is
+    /// asked (`VillageSave::pending`). Each hold is settled by its own answer.
+    pub fn total(&self) -> u32 {
+        self.shells
+            .saturating_add(self.held.map_or(0, |h| h.shells))
+            .saturating_add(self.village.pending.as_ref().map_or(0, |p| p.held))
+    }
+
+    /// What the purse shows, here and to the owner: the shells, with what is
+    /// set aside for the village (not spent until the site says so). A bet at
+    /// the friends' table has left the purse, as on main.
+    pub fn shown(&self) -> u32 {
+        self.shells.saturating_add(self.village.pending.as_ref().map_or(0, |p| p.held))
+    }
+
     pub fn uses(&self, item: Item) -> bool {
         if item.is_dome_light() {
             return self.dome_light() == Some(item);
@@ -150,6 +196,32 @@ impl IglooSave {
     /// more than one out.
     pub fn dome_light(&self) -> Option<Item> {
         self.out.iter().rev().copied().find(|i| i.is_dome_light() && self.owned.contains(i))
+    }
+
+    /// The rides `account` may show as its own: the first account signed in
+    /// on this PC claims them. Nobody signed in: they go with the PC.
+    pub fn claim_rides(&mut self, account: &str) -> Vec<NightBest> {
+        if self.rides_of.is_empty() {
+            account.clone_into(&mut self.rides_of);
+        }
+        if self.rides_of == account { self.pulse_bests() } else { Vec::new() }
+    }
+
+    /// What this PC knows of Polar Pulse, as friends see it (`Card::pulse`).
+    pub fn pulse_bests(&self) -> Vec<NightBest> {
+        let mut bests: Vec<NightBest> = self
+            .nights
+            .iter()
+            .map(|n| NightBest {
+                aurora: n.aurora,
+                percent: if n.cleared { 100 } else { n.best.min(100) as u8 },
+                pearls: n.pearls.iter().filter(|p| **p).count() as u8,
+            })
+            .collect();
+        while bests.last() == Some(&NightBest::default()) {
+            bests.pop();
+        }
+        bests
     }
 
     pub fn night(&self, i: usize) -> NightSave {
@@ -165,7 +237,7 @@ impl IglooSave {
 }
 
 /// A list without the things a newer Banada added.
-fn known<'de, T: DeserializeOwned, D: Deserializer<'de>>(d: D) -> Result<Vec<T>, D::Error> {
+pub(super) fn known<'de, T: DeserializeOwned, D: Deserializer<'de>>(d: D) -> Result<Vec<T>, D::Error> {
     Ok(Vec::<serde_json::Value>::deserialize(d)?.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect())
 }
 
@@ -183,6 +255,7 @@ fn from_bytes(bytes: &[u8], install_id: &str) -> Option<IglooSave> {
     let (first, body) = (&bytes[..cut], &bytes[cut + 1..]);
     let mut save: IglooSave = serde_json::from_slice(body).ok()?;
     save.edited |= first != seal("banada-igloo", install_id, body).as_bytes();
+    save.shells = save.shells.saturating_add(super::village::orphaned_hold(&save, body));
     if !save.table.is_sound() {
         save.table = Table::default();
     }
@@ -210,6 +283,8 @@ pub struct Igloo {
     saver: Option<(Saves, JoinHandle<()>)>,
     done: Receiver<(u64, bool)>,
     failed: bool,
+    /// The newest save that was tried didn't work.
+    unkept: bool,
     /// What changes meant for the year's count, until `App::poll` takes it.
     year: Vec<year::Note>,
 }
@@ -237,7 +312,7 @@ impl Igloo {
         }
         let (done_tx, done) = mpsc::channel();
         let saver = keep.and_then(|dir| spawn_saver(dir, done_tx));
-        Igloo { save, install_id: install_id.to_owned(), made: 0, written: 0, saver, done, failed: false, year: Vec::new() }
+        Igloo { save, install_id: install_id.to_owned(), made: 0, written: 0, saver, done, failed: false, unkept: false, year: Vec::new() }
     }
 
     pub fn get(&self) -> &IglooSave {
@@ -264,9 +339,12 @@ impl Igloo {
     pub fn wipe(&mut self, everything: bool) {
         let save = &self.save;
         // What was already put in stays known, so nothing counts twice.
-        let mut new = IglooSave { gifts: save.gifts.clone(), visits: save.visits.clone(), muted: save.muted, edited: save.edited, ..IglooSave::default() };
+        let mut new = IglooSave { gifts: save.gifts.clone(), visits: save.visits.clone(), hands_paid: save.hands_paid, last_paid: save.last_paid, muted: save.muted, edited: save.edited, ..IglooSave::default() };
+        // What the village built is everybody's: it stays.
+        new.village.built = save.village.built.clone();
         if !everything {
             new = IglooSave {
+                village: save.village.clone(),
                 shells: save.shells,
                 sardines: save.sardines,
                 salmon: save.salmon,
@@ -277,7 +355,9 @@ impl Igloo {
                 got_on: save.got_on.clone(),
                 floe: save.floe,
                 nights: save.nights.clone(),
+                rides_of: save.rides_of.clone(),
                 table: save.table.clone(),
+                held: save.held,
                 bricks: save.bricks.clone(),
                 ..new
             };
@@ -309,8 +389,23 @@ impl Igloo {
         while let Ok((number, ok)) = self.done.try_recv() {
             self.written = number;
             self.failed |= !ok;
+            self.unkept = !ok;
         }
         self.written >= self.made || self.saver.as_ref().is_some_and(|(_, thread)| thread.is_finished())
+    }
+
+    /// Is everything up to now really on disk? Unlike `settled`, a failed
+    /// save doesn't count: nothing is asked of the site that this PC could
+    /// forget. Without a data folder the answer is no.
+    pub fn on_disk(&mut self) -> bool {
+        self.settled();
+        self.saver.is_some() && !self.unkept && self.written >= self.made
+    }
+
+    /// Everything up to now is on disk, for sure. (Without a data folder
+    /// there is nothing to wait for.)
+    pub fn kept(&mut self) -> bool {
+        self.settled() && !self.unkept && (self.written >= self.made)
     }
 
     /// True if a save failed since the last call.
@@ -349,6 +444,19 @@ fn spawn_saver(dir: PathBuf, done: Sender<(u64, bool)>) -> Option<(Saves, JoinHa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pending_from_a_newer_banada_gives_its_shells_back() {
+        for (act, thing, shells) in [("borrow", "cocoa", 140), ("use", "confetti", 140), ("chip", "moonbase", 140), ("use", "cocoa", 100)] {
+            let body = format!(r#"{{"shells":100,"village":{{"owned":["flag"],"pending":{{"id":"p1","act":"{act}","thing":"{thing}","held":40}}}}}}"#);
+            let mut bytes = seal("banada-igloo", "me", body.as_bytes()).into_bytes();
+            bytes.push(b'\n');
+            bytes.extend(body.as_bytes());
+            let save = from_bytes(&bytes, "me").expect("the rest of the file still reads");
+            assert_eq!((save.shells, save.total(), save.village.owned.len()), (shells, 140, 1), "{act} {thing}");
+            assert_eq!(save.village.pending.is_some(), shells == 100);
+        }
+    }
 
     const ID: &str = "0123456789abcdef0123456789abcdef";
 
@@ -393,6 +501,82 @@ mod tests {
         let s = igloo.get();
         assert!(s.shells == 0 && s.owned.is_empty() && s.nights.is_empty() && s.gifts == ["g1"]);
         assert!(igloo.take_notes().is_empty(), "nothing for the year's count");
+    }
+
+    #[test]
+    fn a_wipe_and_the_village() {
+        use banada_core::village::{Decor, Project};
+        let mut igloo = Igloo::open(None, ID);
+        igloo.update(|s| {
+            s.village.owned = vec![Decor::Flag, Decor::Moon];
+            s.village.out = vec![Decor::Flag];
+            s.village.built = vec![Project::Bell];
+        });
+        let before = igloo.get().village.clone();
+        igloo.wipe(false);
+        assert_eq!(igloo.get().village, before);
+        igloo.wipe(true);
+        assert_eq!(igloo.get().village, VillageSave { built: vec![Project::Bell], ..Default::default() });
+    }
+
+    /// An `igloo.json` as 0.30 wrote it, before there was a village.
+    #[test]
+    fn a_save_from_before_the_village_loads_and_keeps_its_seal() {
+        let dir = folder("pre-village");
+        let body = br#"{
+  "shells": 1285,
+  "sardines": 2,
+  "day": 14,
+  "today": { "opened": true, "walrus": true, "waved": true },
+  "jar": 30,
+  "owned": ["sled", "bow_tie"],
+  "out": ["sled"],
+  "gifts": ["g1"],
+  "muted": true,
+  "edited": false
+}"#;
+        let mut bytes = seal("banada-igloo", ID, body).into_bytes();
+        bytes.push(b'\n');
+        bytes.extend_from_slice(body);
+        fs::write(dir.join(FILE), bytes).unwrap();
+        let mut igloo = Igloo::open(Some(dir.clone()), ID);
+        assert_eq!((igloo.get().shells, igloo.get().day, igloo.get().edited), (1285, 14, false));
+        assert_eq!(igloo.get().village, VillageSave::default());
+        assert!(!igloo.get().today.wished && igloo.get().today.used.is_empty());
+        let loaded = igloo.get().clone();
+        igloo.update(|s| s.village.owned.push(banada_core::village::Decor::Stones));
+        drop(igloo);
+        let again = Igloo::open(Some(dir.clone()), ID);
+        assert!(!again.get().edited, "the seal holds");
+        assert_eq!(again.get().village.owned, [banada_core::village::Decor::Stones]);
+        assert_eq!(IglooSave { village: Default::default(), ..again.get().clone() }, loaded);
+        drop(again);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_save_is_settled_but_not_on_disk() {
+        let dir = folder("on-disk");
+        let mut igloo = Igloo::open(Some(dir.clone()), ID);
+        assert!(igloo.on_disk());
+        // Something in the way of the temp file.
+        fs::create_dir_all(dir.join(format!("{FILE}.tmp"))).unwrap();
+        igloo.update(|s| s.shells = 7);
+        let start = std::time::Instant::now();
+        while !igloo.settled() {
+            assert!(start.elapsed().as_secs() < 5);
+            thread::yield_now();
+        }
+        assert!(!igloo.on_disk());
+        fs::remove_dir(dir.join(format!("{FILE}.tmp"))).unwrap();
+        igloo.update(|s| s.shells = 8);
+        while !igloo.on_disk() {
+            assert!(start.elapsed().as_secs() < 5);
+            thread::yield_now();
+        }
+        assert!(!Igloo::open(None, ID).on_disk(), "kept nowhere");
+        drop(igloo);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

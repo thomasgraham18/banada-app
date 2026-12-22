@@ -6,6 +6,7 @@ pub mod account;
 pub mod background;
 pub mod content;
 pub mod deeds;
+pub mod desk_buddy;
 pub mod diagnostics;
 pub mod dirs;
 pub mod discord;
@@ -14,6 +15,7 @@ pub mod doorbell;
 mod health;
 pub mod friends;
 pub mod games_running;
+pub mod hands;
 pub mod help;
 pub mod log;
 pub mod media;
@@ -27,8 +29,13 @@ pub mod report;
 pub mod screenshot;
 pub mod settings;
 pub mod sound;
+pub mod space;
+pub mod table;
 pub mod tasks;
+pub mod telemetry;
 pub mod updates;
+pub mod village;
+pub mod voice;
 pub mod year;
 
 /// Where the Banada site lives (content, and for now the app's own update
@@ -162,6 +169,12 @@ pub fn local_time_hm() -> String {
 /// The local hour, 0 to 23 (for Home's greeting).
 pub fn local_hour() -> u16 {
     local_time().wHour
+}
+
+/// Seconds left until the next local midnight (at least 1).
+pub fn secs_to_midnight() -> u32 {
+    let t = local_time();
+    (86_400 - (u32::from(t.wHour) * 3600 + u32::from(t.wMinute) * 60 + u32::from(t.wSecond)).min(86_399)).max(1)
 }
 
 /// Today's local date, "YYYY-MM-DD".

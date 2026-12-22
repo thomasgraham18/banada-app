@@ -190,6 +190,7 @@ impl ContentChecks {
         }
         self.checking = true;
         self.last_check = Some(Instant::now());
+        log::info("content check: started");
         let (fetch, tx) = (self.fetch.clone(), self.tx.clone());
         thread::spawn(move || {
             // A crash in the check must still end it, or "Checking…" would stay.
@@ -229,6 +230,8 @@ impl ContentChecks {
         let mut fresh = None;
         while let Ok(result) = self.rx.try_recv() {
             self.checking = false;
+            let took = self.last_check.map(|t| t.elapsed()).unwrap_or_default();
+            log::info(format!("content check: finished after {}", banada_core::trace::secs(took)));
             match result {
                 Ok((catalog, saved)) => {
                     self.message = catalog.message().map(str::to_owned);

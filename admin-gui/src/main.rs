@@ -16,6 +16,7 @@ mod downloads_page;
 mod health_page;
 mod help;
 mod files_card;
+mod logs_card;
 mod inbox_page;
 mod log;
 mod mcserver_page;
@@ -29,6 +30,7 @@ mod theme;
 #[cfg_attr(not(feature = "ui-testing"), allow(dead_code))] // only its tests run then
 mod ui_testing;
 mod usage_page;
+mod village_card;
 mod worker;
 
 #[cfg(all(feature = "ui-testing", not(debug_assertions)))]

@@ -49,6 +49,18 @@ pub fn edition(today: &str) -> Option<u16> {
     }
 }
 
+/// Is this the owner's own PC? Only there is Banada Admin set up, and that
+/// needs no name or id of anyone in the app. Looked for once.
+fn owners_pc() -> bool {
+    static OWNERS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OWNERS.get_or_init(|| std::env::var_os("APPDATA").is_some_and(|dir| has_admin(std::path::Path::new(&dir))))
+}
+
+/// Has Banada Admin saved its settings under this `%APPDATA%`?
+fn has_admin(appdata: &std::path::Path) -> bool {
+    appdata.join("banada-admin").join("config.json").is_file()
+}
+
 /// "Dec 21" for "2026-12-21".
 fn short_date(day: &str) -> Option<String> {
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -202,6 +214,9 @@ pub struct Wrapped {
     /// What copying or saving said.
     note: Option<String>,
     saving: Option<Receiver<Option<String>>>,
+    /// For now only the owner sees any of Wrapped (`owners_pc`). The counting
+    /// goes on for everyone.
+    pub shown: bool,
     /// Debug builds, `BANADA_BUDDY_PREVIEW`: made-up numbers.
     #[cfg(debug_assertions)]
     preview: bool,
@@ -214,6 +229,7 @@ impl Wrapped {
         if self.preview {
             return;
         }
+        self.shown = self.shown || owners_pc();
         let who = year::who(settings);
         if self.looked.as_ref().is_some_and(|(at, of)| *of == who && at.elapsed() < LOOK_AGAIN) {
             return;
@@ -240,10 +256,13 @@ impl Wrapped {
         let in_time = edition(today) == Some(FIRST);
         #[cfg(debug_assertions)]
         let in_time = in_time || self.preview;
-        Some(self.cards(settings).len()).filter(|n| in_time && *n > 0)
+        Some(self.cards(settings).len()).filter(|n| self.shown && in_time && *n > 0)
     }
 
     pub fn shelf(&self, settings: &Settings) -> Shelf {
+        if !self.shown {
+            return Shelf::default();
+        }
         Shelf {
             founding: year::founding_friend(&settings.buddy, self.files.winter.as_ref()),
             winter: !self.cards(settings).is_empty(),
@@ -287,7 +306,7 @@ impl Wrapped {
     pub fn preview_from_env(&mut self) -> Option<bool> {
         let words = std::env::var("BANADA_BUDDY_PREVIEW").ok()?;
         let word = words.split_whitespace().find_map(|w| w.strip_prefix("wrapped-"))?;
-        self.preview = true;
+        (self.preview, self.shown) = (true, true);
         let winter = FirstWinter {
             days: 9,
             since: "2026-12-21".into(),
