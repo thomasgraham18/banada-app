@@ -30,6 +30,9 @@ pub struct Config {
     /// How big everything is (Ctrl + and -).
     #[serde(default)]
     pub zoom: banada_ui::Zoom,
+    /// Tighter rows and gaps.
+    #[serde(default)]
+    pub compact: bool,
     /// The Server page's settings (folder, Java, memory, restarts), from the
     /// shared panel. Flattened, so they stay top-level `mc_…` keys in the file.
     #[serde(flatten)]
@@ -58,6 +61,7 @@ impl Default for Config {
             keys_backed_up: None,
             release_seen: None,
             zoom: Default::default(),
+            compact: false,
             mc: mccp_panel::Settings::default(),
         }
     }

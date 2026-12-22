@@ -465,7 +465,9 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.drain_events();
-        if let Some(zoom) = kit::zoom::update(ui.ctx(), self.config.zoom, kit::zoom::ROOM) {
+        kit::neon::set_compact(ui.ctx(), self.config.compact);
+        let boost = kit::neon::boost(ui.ctx().content_rect().width() * ui.ctx().zoom_factor());
+        if let Some(zoom) = kit::zoom::update_scaled(ui.ctx(), self.config.zoom, kit::zoom::ROOM, boost) {
             self.config.zoom = zoom;
             config::save(&self.config);
         }
@@ -597,6 +599,13 @@ pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
             ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
                 let name = if narrow { concat!("v", env!("CARGO_PKG_VERSION")) } else { concat!("Banada Admin ", env!("CARGO_PKG_VERSION")) };
                 kit::mono_label(ui, name, 11.0, kit::pal::muted(), 0.06);
+                if !narrow {
+                    let words = if app.config.compact { "Compact: on" } else { "Compact: off" };
+                    if kit::link(ui, words, kit::pal::muted(), true) {
+                        app.config.compact = !app.config.compact;
+                        config::save(&app.config);
+                    }
+                }
             });
         });
     // The sidebar's edge: a faint line.

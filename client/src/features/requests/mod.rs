@@ -428,6 +428,15 @@ impl Requests {
             self.draw_sign_in(ui, action);
         } else if self.open.is_some() {
             self.draw_title(ui, action);
+        } else if ui.available_width() >= 1100.0 && !(self.waiting.is_empty() && self.mine.is_empty()) {
+            kit::split_wide(ui, 1100.0, 0.66, |ui, side| {
+                if side == kit::Side::Left {
+                    self.draw_browse(ui, action);
+                } else {
+                    self.draw_waiting(ui, action);
+                    self.draw_mine(ui, action);
+                }
+            });
         } else {
             self.draw_waiting(ui, action);
             self.draw_browse(ui, action);

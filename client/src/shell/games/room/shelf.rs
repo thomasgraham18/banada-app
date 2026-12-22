@@ -138,6 +138,9 @@ pub fn paint_in_hand(painter: &Painter, foot: Pos2, height: f32, holds: &[String
     }
 }
 
+/// How large a trophy is on the shelf.
+const TROPHY: f32 = 48.0;
+
 /// The shelf: everything held, newest first. Nothing if there is nothing.
 pub fn row(ui: &mut egui::Ui, holds: &[String]) {
     let shown: Vec<Trophy> = holds.iter().filter_map(|w| trophy(w)).collect();
@@ -145,15 +148,15 @@ pub fn row(ui: &mut egui::Ui, holds: &[String]) {
         return;
     }
     ui.add_space(space::M);
-    kit::section_label(ui, "Trophy shelf");
+    kit::section_label(ui, "Trophies");
     ui.add_space(space::S);
     ui.horizontal_wrapped(|ui| {
         for one in shown {
-            let (rect, response) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
+            let (rect, response) = ui.allocate_exact_size(Vec2::splat(TROPHY), Sense::hover());
             let painter = ui.painter();
             let ink = one.metal.map_or_else(|| if one.game.is_empty() { kit::accent() } else { game_color(&one.game) }, Metal::ink);
             if one.game == "holdem" && one.metal.is_none() {
-                paint_tusk(painter, rect.center_bottom() - egui::vec2(0.0, 4.0), 28.0);
+                paint_tusk(painter, rect.center_bottom() - egui::vec2(0.0, 4.0), TROPHY - 8.0);
             } else {
                 drawing(&one.game).unwrap_or(cup)(painter, rect.shrink(2.0), ink);
             }
@@ -162,7 +165,6 @@ pub fn row(ui: &mut egui::Ui, holds: &[String]) {
             response.on_hover_text(one.words);
         }
     });
-    ui.add_space(space::M);
 }
 
 #[cfg(test)]

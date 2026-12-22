@@ -3,50 +3,25 @@
 //! columns are `kit::board`, views on a page `kit::tabs`.
 
 use banada_ui as kit;
-use eframe::egui::{self, vec2, Color32, CursorIcon, Margin, RichText, Sense, Stroke, StrokeKind};
+use eframe::egui::{self, vec2, Color32, CursorIcon, Margin, RichText, Sense};
 
 use crate::theme::*;
 
-/// A page is never wider than this.
-const MAX_WIDTH: f32 = 1400.0;
-/// Kept clear for the scroll bar at the window's edge.
-const BAR: f32 = 12.0;
+/// A page's margin at each side. The right one has the scroll bar in it.
+const PAGE_MARGIN: i8 = 28;
 
-/// A page: everything scrolls, the scroll bar at the window's edge.
-pub fn page<R>(ui: &mut egui::Ui, id: &str, body: impl FnOnce(&mut egui::Ui) -> R) {
-    egui::CentralPanel::default()
-        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 24, right: 0, top: 16, bottom: 0 }))
-        .show(ui, |ui| {
-            egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).show(ui, |ui| {
-                ui.set_max_width((ui.available_width() - BAR - 12.0).min(MAX_WIDTH));
-                // A page rises into place and fades in when it is opened.
-                let here = arrival(ui, "page", id, 0.22);
-                if here < 1.0 {
-                    ui.multiply_opacity(here);
-                    ui.add_space((1.0 - here) * 14.0);
-                }
-                body(ui);
-                ui.add_space(16.0);
-            });
-        });
-}
-
-/// The wide page's margin at each side. The right one has the scroll bar in it.
-const WIDE_MARGIN: i8 = 28;
-
-/// A page that fills the window however wide it is (the Admin style of
-/// `banada_ui::neon`). The margins are inside what scrolls, so that a
+/// A page that fills the window however wide it is. The margins are inside what scrolls, so that a
 /// panel's glow at the edge isn't cut off.
-pub fn wide_page<R>(ui: &mut egui::Ui, id: &str, body: impl FnOnce(&mut egui::Ui) -> R) {
+pub fn page<R>(ui: &mut egui::Ui, id: &str, body: impl FnOnce(&mut egui::Ui) -> R) {
     egui::CentralPanel::default().frame(egui::Frame::new().fill(BG)).show(ui, |ui| {
         // The scroll bar takes its room only while there is something to
         // scroll, and counts as part of the right margin: the same on both
         // sides either way.
-        let key = egui::Id::unique(("wide-page-scrolls", id));
+        let key = egui::Id::unique(("page-scrolls", id));
         let scrolls: bool = ui.data(|d| d.get_temp(key)).unwrap_or(false);
         let bar = if scrolls { ui.spacing().scroll.allocated_width() as i8 } else { 0 };
         let out = egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).show(ui, |ui| {
-            let margin = Margin { left: WIDE_MARGIN, right: (WIDE_MARGIN - bar).max(8), top: 16, bottom: 16 };
+            let margin = Margin { left: PAGE_MARGIN, right: (PAGE_MARGIN - bar).max(8), top: 16, bottom: 16 };
             egui::Frame::new().inner_margin(margin).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let here = arrival(ui, "page", id, 0.22);
@@ -85,13 +60,18 @@ pub fn header<A>(ui: &mut egui::Ui, title: &str, line: &str, actions: impl FnOnc
     out
 }
 
-/// A tight card: its title with `right` (a tag, a small button) on the same
-/// row, then `body`.
+/// A section of a page: its small cyan heading with `right` (a tag, a small
+/// action) on the same row, then `body`, open on the page's ground.
 pub fn card<A, R>(ui: &mut egui::Ui, title: &str, right: impl FnOnce(&mut egui::Ui) -> A, body: impl FnOnce(&mut egui::Ui) -> R) -> (A, R) {
-    framed(ui, kit::card_frame().stroke(Stroke::new(1.0, LINE)), title, right, body)
+    ui.scope(|ui| {
+        ui.set_width(ui.available_width());
+        let pressed = kit::neon::heading(ui, title, right);
+        (pressed, body(ui))
+    })
+    .inner
 }
 
-/// `card` with another outline (amber for what needs doing).
+/// `card` with a glowing outline, for the few things that matter most.
 pub fn card_lined<A, R>(
     ui: &mut egui::Ui,
     line: Color32,
@@ -99,31 +79,16 @@ pub fn card_lined<A, R>(
     right: impl FnOnce(&mut egui::Ui) -> A,
     body: impl FnOnce(&mut egui::Ui) -> R,
 ) -> (A, R) {
-    framed(ui, kit::card_frame().stroke(Stroke::new(1.0, line)), title, right, body)
+    kit::neon::panel(ui, line, |ui| card(ui, title, right, body))
 }
 
-fn framed<A, R>(
-    ui: &mut egui::Ui,
-    frame: egui::Frame,
-    title: &str,
-    right: impl FnOnce(&mut egui::Ui) -> A,
-    body: impl FnOnce(&mut egui::Ui) -> R,
-) -> (A, R) {
-    frame
-        .inner_margin(Margin::same(16))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = 6.0;
-            let (_, pressed) = kit::split_row(
-                ui,
-                |ui| {
-                    ui.label(RichText::new(title).font(bold(15.0)).color(kit::pal::text()));
-                },
-                right,
-            );
-            (pressed, body(ui))
-        })
-        .inner
+/// One section in a column: a gap under it, unless it drew nothing.
+pub fn stacked(ui: &mut egui::Ui, section: impl FnOnce(&mut egui::Ui)) {
+    let top = ui.cursor().top();
+    ui.scope(section);
+    if ui.min_rect().bottom() > top + 1.0 {
+        ui.add_space(kit::neon::section_gap());
+    }
 }
 
 /// One stat tile: what, how it is, and a line more.
@@ -155,19 +120,19 @@ pub fn tiles(ui: &mut egui::Ui, tiles: &[Tile]) -> Option<usize> {
         if response.hovered() {
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
         }
-        let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+        let painter = ui.painter().with_clip_rect(rect.expand(10.0).intersect(ui.clip_rect()));
         if hot {
-            painter.rect_filled(rect, 0, HOVER_BG);
+            painter.rect_filled(rect, kit::neon::PANEL_RADIUS, HOVER_BG);
         }
-        painter.rect_stroke(rect, 0, Stroke::new(1.0, if hot { ACCENT } else { LINE }), StrokeKind::Inside);
+        // Outlined in the colour of how it stands.
+        kit::neon::outline(&painter, rect.shrink(1.0), kit::neon::PANEL_RADIUS, if hot { ACCENT } else { tile.color });
         let left = rect.left() + 14.0;
-        painter.circle_filled(egui::pos2(rect.right() - 16.0, rect.top() + 18.0), 4.0, tile.color);
-        let text = |y: f32, words: &str, font: egui::FontId, color: Color32| {
+                let text = |y: f32, words: &str, font: egui::FontId, color: Color32| {
             let galley = painter.layout_no_wrap(words.to_owned(), font, color);
             painter.galley(egui::pos2(left, rect.top() + y), galley, color);
         };
         text(10.0, &tile.caption.to_uppercase(), mono(11.0), kit::pal::muted());
-        text(28.0, &tile.value, bold(19.0), kit::pal::text());
+        text(28.0, &tile.value, bold(19.0), tile.color);
         text(55.0, &tile.line, regular(12.0), kit::pal::muted());
         if response.clicked() {
             clicked = Some(i);
@@ -189,7 +154,6 @@ pub fn rail_row(ui: &mut egui::Ui, dot: Color32, title: &str, line: &str, tag: O
     }
     let painter = ui.painter();
     if selected {
-        painter.rect_filled(rect, 0, SEL_BG);
         painter.rect_filled(egui::Rect::from_min_size(rect.min, vec2(3.0, rect.height())), 0, ACCENT);
     } else if response.hovered() || response.has_focus() {
         painter.rect_filled(rect, 0, HOVER_BG);
@@ -232,8 +196,8 @@ pub fn line_row<A>(ui: &mut egui::Ui, dot: Color32, words: &str, actions: impl F
 /// How far along the arrival of `what` in `slot` is, 0 to 1: it starts over
 /// when another thing takes the slot, or this one has been away.
 pub fn arrival(ui: &egui::Ui, slot: &str, what: &str, seconds: f64) -> f32 {
-    let key = egui::Id::new(("arrival", slot));
-    let what = egui::Id::new(what);
+    let key = egui::Id::unique(("arrival", slot));
+    let what = egui::Id::unique(what);
     let now = ui.input(|i| i.time);
     let frame = ui.ctx().cumulative_frame_nr();
     // (the thing, when it came, the last frame it was drawn)

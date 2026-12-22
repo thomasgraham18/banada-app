@@ -23,6 +23,8 @@ const TWO_COLUMNS: f32 = 640.0;
 const LIST_LEAST: f32 = 350.0;
 /// Between two lists of mods.
 const LIST_GAP: f32 = 24.0;
+/// Inside one of the three panels.
+const PANEL_PAD: egui::Vec2 = egui::Vec2::new(20.0, 15.0);
 /// A mod's row, and one in the full list.
 const ROW: f32 = 44.0;
 const SHORT_ROW: f32 = 36.0;
@@ -115,7 +117,7 @@ pub fn draw_picker(ui: &mut egui::Ui, app: &mut App, busy: bool) -> Option<Prism
                 // Rounded like the fields, not filled.
                 let widgets = &mut ui.visuals_mut().widgets;
                 for look in [&mut widgets.inactive, &mut widgets.hovered, &mut widgets.active, &mut widgets.open] {
-                    look.corner_radius = neon::FIELD_RADIUS.into();
+                    look.corner_radius = neon::RADIUS.into();
                     look.weak_bg_fill = Color32::TRANSPARENT;
                 }
                 let choices: Vec<(String, String)> =
@@ -310,7 +312,7 @@ pub fn draw(ui: &mut egui::Ui, app: &mut App, pack: &str, busy: bool) -> Option<
         ui.add_space(24.0);
         page.rest(ui, filter, busy, &mut todo);
     } else {
-        neon::columns(ui, cols, 300.0, |ui, column| match column {
+        neon::sized_columns(ui, cols, 300.0, |ui, column| match column {
             0 => page.changes(ui, filter, &mut todo),
             1 if three => page.rest(ui, filter, busy, &mut todo),
             1 => {
@@ -443,7 +445,7 @@ impl Page<'_> {
         let arrow = (room * 0.07).clamp(26.0, 120.0);
         let gap = if room >= 900.0 { 16.0 } else { 8.0 };
         let width = ((room - 2.0 * (arrow + 2.0 * gap)) / 3.0).floor();
-        let pad = if width >= 240.0 { neon::PANEL_PAD } else { vec2(12.0, neon::PANEL_PAD.y) };
+        let pad = if width >= 240.0 { PANEL_PAD } else { vec2(12.0, PANEL_PAD.y) };
         let inside = width - 2.0 * pad.x;
         let big_size = if width >= 290.0 { 25.0 } else { 20.0 };
         let wrapped = |words: &str, font: egui::FontId, color: Color32| ui.painter().layout(words.to_owned(), font, color, inside);
@@ -468,7 +470,7 @@ impl Page<'_> {
         let mut x = all.left();
         for (i, (place, parts)) in places.iter().zip(laid).enumerate() {
             let rect = Rect::from_min_size(pos2(x, all.top()), vec2(width, height));
-            neon::panel_outline(ui.painter(), rect, place.tone);
+            neon::outline(ui.painter(), rect, neon::PANEL_RADIUS, place.tone);
             let mut y = rect.top() + pad.y;
             for (galley, above) in parts {
                 if galley.text().is_empty() {
@@ -621,19 +623,19 @@ impl Page<'_> {
         let look = self.look;
         if !look.mods.is_empty() {
             let n = look.mods.len();
-            neon::heading(ui, &format!("{} to update", plural(n, "mod")));
+            neon::heading(ui, &format!("{} to update", plural(n, "mod")), |_| ());
             ui.add_space(4.0);
             Self::in_lists(ui, n, 2, |ui, i, width| {
                 let m = &look.mods[i];
                 let (full, short) = versions(m);
                 // One that is gone from Prism has nowhere left to go.
                 let options = (m.new.is_some() || m.change != Change::Removed).then_some(m.options);
-                self.row(ui, width, ROW, &m.name, (&full, &short), Some(word(m.change)), &m.key, m.dest, options, todo);
+                self.row(ui, width, if neon::compact() { SHORT_ROW } else { ROW }, &m.name, (&full, &short), Some(word(m.change)), &m.key, m.dest, options, todo);
             });
             return;
         }
         if look.other_files() > 0 {
-            neon::heading(ui, &format!("{} to update", plural(look.other_files(), "file")));
+            neon::heading(ui, &format!("{} to update", plural(look.other_files(), "file")), |_| ());
             ui.add_space(8.0);
             self.files(ui);
             ui.add_space(24.0);
@@ -650,7 +652,7 @@ impl Page<'_> {
             }
             ui.add_space(18.0);
         }
-        neon::heading(ui, &format!("Where each mod goes · {}", plural(look.choices.len(), "mod")));
+        neon::heading(ui, &format!("Where each mod goes · {}", plural(look.choices.len(), "mod")), |_| ());
         ui.add_space(8.0);
         self.all_mods(ui, filter, todo, 3);
     }
@@ -713,21 +715,21 @@ impl Page<'_> {
     fn rest(&self, ui: &mut egui::Ui, filter: &mut String, busy: bool, todo: &mut Option<PrismDo>) {
         let look = self.look;
         let salt = |what: &str| format!("{what}-{}", self.id);
-        neon::heading(ui, "Everything else");
+        neon::heading(ui, "Everything else", |_| ());
         ui.spacing_mut().item_spacing.y = 4.0;
         let files = look.added.len() + look.changed.len() + look.removed.len();
         // Without mods to show, the files are in the left column already.
         if files > 0 && !look.mods.is_empty() {
-            neon::fold(ui, &salt("files"), "Quests, menus and settings", &plural(files, "file"), |ui| self.files(ui));
+            neon::fold(ui, &salt("files"), "Quests, menus and settings", &plural(files, "file"), false, |ui| self.files(ui));
         }
         if !look.settings_differ.is_empty() {
-            neon::fold(ui, &salt("differ"), "Different on the server", &plural(look.settings_differ.len(), "file"), |ui| {
+            neon::fold(ui, &salt("differ"), "Different on the server", &plural(look.settings_differ.len(), "file"), false, |ui| {
                 quiet(ui, "The server's settings count when you play there. Nothing is copied.");
                 file_list(ui, &look.settings_differ);
             });
         }
         if !look.stops.is_empty() {
-            neon::fold(ui, &salt("stops"), "Will stop shipping", &plural(look.stops.len(), "file"), |ui| {
+            neon::fold(ui, &salt("stops"), "Will stop shipping", &plural(look.stops.len(), "file"), false, |ui| {
                 quiet(ui, "Friends have these now, but you unticked them in Prism's export list (.packignore).");
                 for file in look.stops.iter().take(30) {
                     kit::split_row(
@@ -749,7 +751,7 @@ impl Page<'_> {
             });
         }
         if !look.drift.is_empty() {
-            neon::fold(ui, &salt("drift"), "Changed on the server", &plural(look.drift.len(), "mod"), |ui| {
+            neon::fold(ui, &salt("drift"), "Changed on the server", &plural(look.drift.len(), "mod"), false, |ui| {
                 quiet(ui, "These stay as they are unless you choose Prism's.");
                 for d in &look.drift {
                     ui.label(RichText::new(&d.name).font(bold(14.0)).color(kit::pal::text()));
@@ -763,7 +765,7 @@ impl Page<'_> {
         }
         // Without changed mods, the full list is in the left column already.
         if !look.mods.is_empty() {
-            neon::fold(ui, &salt("all"), "Where each mod goes", &plural(look.choices.len(), "mod"), |ui| {
+            neon::fold(ui, &salt("all"), "Where each mod goes", &plural(look.choices.len(), "mod"), false, |ui| {
                 quiet(ui, "Taking the server off a mod leaves the server's own copy where it is.");
                 egui::ScrollArea::vertical().id_salt(("every-mod", self.id)).max_height(420.0).show(ui, |ui| {
                     self.all_mods(ui, filter, todo, 1);
@@ -771,7 +773,7 @@ impl Page<'_> {
             });
         }
         let loader = look.info.loader.clone().unwrap_or_else(|| Loader::Vanilla.label().to_owned());
-        neon::fold(ui, &salt("link"), "Prism link", &format!("{} {loader}", look.info.minecraft_version), |ui| {
+        neon::fold(ui, &salt("link"), "Prism link", &format!("{} {loader}", look.info.minecraft_version), false, |ui| {
             quiet(ui, &format!("Linked to {}.", look.instance_name));
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 18.0;
@@ -800,7 +802,7 @@ impl Page<'_> {
             return;
         }
         if look.in_step() {
-            neon::heading(ui, "Last update");
+            neon::heading(ui, "Last update", |_| ());
             match &look.details.published {
                 Some(version) => {
                     let by = if look.details.author.is_empty() { String::new() } else { format!(" by {}", look.details.author) };
@@ -812,7 +814,7 @@ impl Page<'_> {
             self.notes(ui);
             return;
         }
-        neon::heading(ui, "This update");
+        neon::heading(ui, "This update", |_| ());
         ui.add_space(4.0);
         if look.for_friends() {
             self.details(ui, typed);
@@ -822,7 +824,7 @@ impl Page<'_> {
             neon::field(ui, "whats-new", notes, width, self.enabled, "e.g. Added Create").labelled_by(label.id);
             ui.add_space(14.0);
         }
-        neon::heading(ui, "What will happen");
+        neon::heading(ui, "What will happen", |_| ());
         ui.add_space(4.0);
         let mut lines = Vec::new();
         if look.for_server() {
@@ -927,7 +929,7 @@ impl Page<'_> {
     /// The update as it goes: a tick for each step done.
     fn steps(&self, ui: &mut egui::Ui, run: &Running) {
         let look = self.look;
-        neon::heading(ui, updating_words(look));
+        neon::heading(ui, updating_words(look), |_| ());
         ui.add_space(6.0);
         let send = format!("Send {} to friends", run.version);
         let sending = format!("Sending {} to friends", run.version);

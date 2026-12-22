@@ -1,75 +1,261 @@
-//! Banada Admin's style (approved by the owner from the Minecraft page):
-//! neon outlines on the ground, nothing filled, a few rounded corners, few
-//! boxes. A screen is a header row with plain-text actions and one coral
-//! [`call_to_action`], outlined [`panel`]s for what matters most, and under
-//! them [`columns`] of rows with thin lines between, each under a
-//! [`heading`]; what is seldom needed is in a [`fold`].
+//! The look of Banada Admin and Banada Panel: open columns on the page's
+//! ground, each under a small cyan heading with thin lines between rows; a
+//! rounded, glowing outline only around the few things that matter most; one
+//! coral button. Turned on once with [`use_neon`]; Banada itself keeps its
+//! own cards and buttons.
+
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use eframe::egui::{
-    self, pos2, vec2, Align, Color32, CornerRadius, CursorIcon, FontId, Layout, Painter, Rect, Response, Sense,
-    Shape, Stroke, StrokeKind, Ui, WidgetInfo,
+    self, pos2, vec2, Align, Color32, CornerRadius, CursorIcon, FontId, Layout, Margin, Painter, Rect, Response,
+    RichText, Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo,
 };
 
-use crate::{accent, fonts::*, look, paint, pal, smooth, spaced_job};
+use crate::{accent, fonts, fonts::*, paint, pal, smooth, spaced_job, tokens::look};
 
-/// A panel's corner.
+static ON: AtomicBool = AtomicBool::new(false);
+static COMPACT: AtomicBool = AtomicBool::new(false);
+
+/// The corners of a glowing panel.
 pub const PANEL_RADIUS: u8 = 14;
-/// A panel's padding: left and right, top and bottom.
-pub const PANEL_PAD: egui::Vec2 = egui::Vec2::new(20.0, 15.0);
-/// How far a panel's glow reaches outside its outline.
-pub const GLOW: f32 = 12.0;
-/// The call to action's and a field's corner.
-pub const BUTTON_RADIUS: u8 = 10;
-pub const FIELD_RADIUS: u8 = 8;
-/// Between two columns.
-pub const COLUMN_GAP: f32 = 40.0;
+/// The corners of fields and small outlines.
+pub const RADIUS: u8 = 8;
+/// The corners of the one coral button.
+pub const CALL_RADIUS: u8 = 10;
+
+/// Between columns, and between the sections stacked in one.
+const GAP: (f32, f32) = (40.0, 28.0);
+const GAP_COMPACT: (f32, f32) = (28.0, 16.0);
+/// A screen at least this wide (at 100 %) draws everything bigger.
+const BIG_SCREEN: f32 = 2400.0;
+const BIG_FACTOR: f32 = 1.3;
+
+/// Whether this app uses this look.
+pub fn on() -> bool {
+    ON.load(Ordering::Relaxed)
+}
+
+pub fn compact() -> bool {
+    COMPACT.load(Ordering::Relaxed)
+}
+
+/// Turns the look on: call after [`crate::setup`].
+pub fn use_neon(ctx: &egui::Context) {
+    ON.store(true, Ordering::Relaxed);
+    ctx.all_styles_mut(|style| {
+        let v = &mut style.visuals;
+        v.extreme_bg_color = Color32::TRANSPARENT;
+        v.text_edit_bg_color = Some(Color32::TRANSPARENT);
+        for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
+            w.corner_radius = RADIUS.into();
+        }
+        v.window_corner_radius = PANEL_RADIUS.into();
+        v.menu_corner_radius = RADIUS.into();
+    });
+}
+
+/// Tighter rows and gaps, still with margins.
+pub fn set_compact(ctx: &egui::Context, compact: bool) {
+    if COMPACT.swap(compact, Ordering::Relaxed) != compact {
+        ctx.request_repaint();
+    }
+    ctx.all_styles_mut(|style| {
+        style.spacing.item_spacing.y = if compact { 4.0 } else { 7.0 };
+        style.spacing.interact_size.y = if compact { 28.0 } else { 36.0 };
+    });
+}
+
+/// How much bigger than chosen to draw, in a window `width` points wide at
+/// 100 %.
+pub fn boost(width: f32) -> f32 {
+    if width >= BIG_SCREEN {
+        BIG_FACTOR
+    } else {
+        1.0
+    }
+}
+
+/// Between columns.
+pub fn column_gap() -> f32 {
+    if compact() {
+        GAP_COMPACT.0
+    } else {
+        GAP.0
+    }
+}
+
+/// Between sections in a column.
+pub fn section_gap() -> f32 {
+    if compact() {
+        GAP_COMPACT.1
+    } else {
+        GAP.1
+    }
+}
+
+/// A rounded outline in `color` with a soft glow: for the few things that
+/// matter most on a page.
+pub fn outline(painter: &egui::Painter, rect: egui::Rect, radius: u8, color: Color32) {
+    let glow = look().glow;
+    if glow > 0.0 {
+        for i in 1..=6u8 {
+            let d = f32::from(i) * 1.6;
+            let alpha = 0.10 * glow * (1.0 - f32::from(i) / 7.0);
+            painter.rect_stroke(rect.expand(d), radius.saturating_add(d as u8), Stroke::new(1.6, color.gamma_multiply(alpha)), StrokeKind::Middle);
+        }
+    }
+    painter.rect_stroke(rect, radius, Stroke::new(1.0, color), StrokeKind::Inside);
+}
+
+/// A glowing panel as wide as there is room for.
+pub fn panel<R>(ui: &mut Ui, color: Color32, body: impl FnOnce(&mut Ui) -> R) -> R {
+    let margin = if compact() { Margin::symmetric(14, 10) } else { Margin::symmetric(20, 15) };
+    let shown = egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        body(ui)
+    });
+    outline(ui.painter(), shown.response.rect, PANEL_RADIUS, color);
+    shown.inner
+}
+
+/// A section's small cyan heading, in capitals, with `right` (a tag, a small
+/// action) at the end of the row.
+pub fn heading<A>(ui: &mut Ui, title: &str, right: impl FnOnce(&mut Ui) -> A) -> A {
+    let (_, out) = crate::split_row(
+        ui,
+        |ui| {
+            crate::mono_label(ui, title, 12.0, crate::pal::cyan(), 0.14);
+        },
+        right,
+    );
+    out
+}
+
+/// The thin line between rows.
+pub fn rule(ui: &mut Ui) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), egui::Sense::hover());
+    ui.painter().rect_filled(rect, 0, look().line_soft);
+}
+
+/// A row that folds more away: an arrow and a name, with a word or count at
+/// the right. Closed unless `open`; the choice is remembered.
+pub fn fold<R>(ui: &mut Ui, id: &str, title: &str, note: &str, open: bool, body: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+    let key = ui.scope_id().with(("fold", id));
+    let mut is_open = ui.data_mut(|d| *d.get_temp_mut_or(key, open));
+    let height = if compact() { 30.0 } else { 38.0 };
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title));
+    if response.clicked() {
+        is_open = !is_open;
+        ui.data_mut(|d| d.insert_temp(key, is_open));
+    }
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let painter = ui.painter();
+    let color = if response.hovered() || response.has_focus() { crate::pal::cyan() } else { crate::pal::text() };
+    let y = rect.center().y;
+    painter.text(egui::pos2(rect.left(), y), egui::Align2::LEFT_CENTER, if is_open { "▾" } else { "▸" }, fonts::mono(13.0), crate::pal::cyan());
+    painter.text(egui::pos2(rect.left() + 18.0, y), egui::Align2::LEFT_CENTER, title, fonts::text(14.0), color);
+    painter.text(egui::pos2(rect.right(), y), egui::Align2::RIGHT_CENTER, note, fonts::text(13.0), crate::pal::muted());
+    painter.hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, look().line_soft));
+    let openness = ui.ctx().animate_bool_with_time(key, is_open, 0.15);
+    is_open.then(|| {
+        ui.scope(|ui| {
+            ui.multiply_opacity(openness);
+            body(ui)
+        })
+        .inner
+    })
+}
+
+/// One part of a page's columns.
+pub struct Column {
+    /// Its share of the width on a wide page.
+    pub weight: f32,
+    /// Which of the two columns it stacks into when the page is narrower
+    /// (0 left, 1 right).
+    pub side: usize,
+}
+
+pub fn column(weight: f32, side: usize) -> Column {
+    Column { weight, side }
+}
+
+/// The narrowest a column gets before the page folds to fewer.
+const LEAST: f32 = 300.0;
+
+/// Columns that fill the page's width: all side by side where each gets at
+/// least [`LEAST`], else two, else one. `draw` gets which column.
+pub fn columns(ui: &mut Ui, columns: &[Column], mut draw: impl FnMut(&mut Ui, usize)) {
+    let room = ui.available_width();
+    let gap = column_gap();
+    let total: f32 = columns.iter().map(|c| c.weight).sum();
+    let narrowest = columns
+        .iter()
+        .map(|c| (room - gap * (columns.len().saturating_sub(1)) as f32) * c.weight / total.max(0.001))
+        .fold(f32::MAX, f32::min);
+    // Each column on screen: which parts it holds, and its weight.
+    let groups: Vec<(Vec<usize>, f32)> = if narrowest >= LEAST {
+        columns.iter().enumerate().map(|(i, c)| (vec![i], c.weight)).collect()
+    } else if room >= 2.0 * LEAST + gap {
+        (0..2)
+            .map(|side| {
+                let held: Vec<usize> = (0..columns.len()).filter(|&i| columns[i].side == side).collect();
+                let weight = held.iter().map(|&i| columns[i].weight).fold(0.0, f32::max);
+                (held, weight)
+            })
+            .filter(|(held, _)| !held.is_empty())
+            .collect()
+    } else {
+        vec![((0..columns.len()).collect(), 1.0)]
+    };
+    let total: f32 = groups.iter().map(|g| g.1).sum();
+    let free = room - gap * (groups.len().saturating_sub(1)) as f32;
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        for (held, weight) in &groups {
+            let width = (free * weight / total.max(0.001)).floor();
+            ui.allocate_ui_with_layout(vec2(width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.set_width(width);
+                ui.spacing_mut().item_spacing.x = 8.0;
+                for (n, &i) in held.iter().enumerate() {
+                    if n > 0 {
+                        ui.add_space(section_gap());
+                    }
+                    ui.push_id(("column", i), |ui| draw(ui, i));
+                }
+            });
+        }
+    });
+}
+
+/// A quiet line of explanation.
+pub fn note(ui: &mut Ui, words: &str) {
+    ui.add(egui::Label::new(RichText::new(words).color(crate::pal::muted())).wrap());
+}
+
+/// The outline of a small thing (a button, a tag) in this look: rounded.
+pub(crate) fn small_outline(painter: &egui::Painter, rect: egui::Rect, radius: u8, width: f32, color: Color32, strength: f32) {
+    let strength = strength * look().glow;
+    if strength > 0.0 {
+        for i in 1..=5u8 {
+            let d = f32::from(i) * 1.6;
+            let alpha = 0.14 * strength * (1.0 - f32::from(i) / 6.0);
+            painter.rect_stroke(rect.expand(d), radius.saturating_add(d as u8), Stroke::new(1.6, color.gamma_multiply(alpha)), StrokeKind::Middle);
+        }
+    }
+    painter.rect_stroke(rect, radius, Stroke::new(width, color), StrokeKind::Inside);
+}
+
 /// The call to action's height, padding at each side and letter size.
 pub const CTA_HEIGHT: f32 = 50.0;
 const CTA_PAD: f32 = 28.0;
 const CTA_SIZE: f32 = 16.0;
-/// A fold's row.
-pub const FOLD_HEIGHT: f32 = 40.0;
 /// A flow arrow's dash and gap, and how fast lit dashes travel (points a second).
 const DASH: f32 = 7.0;
 const DASH_GAP: f32 = 5.0;
 const DASH_SPEED: f64 = 24.0;
-
-/// A soft glow outside a rounded outline, never inside it: nothing on a
-/// light theme.
-fn halo(painter: &Painter, rect: Rect, radius: u8, color: Color32, strength: f32) {
-    let strength = strength * look().glow;
-    if strength <= 0.0 {
-        return;
-    }
-    const RINGS: usize = 8;
-    let step = GLOW / RINGS as f32;
-    for i in 0..RINGS {
-        let near = 1.0 - i as f32 / RINGS as f32;
-        let alpha = 0.22 * strength * near * near;
-        let out = i as f32 * step;
-        let corner = CornerRadius::same(radius.saturating_add(out.round() as u8));
-        painter.rect_stroke(rect.expand(out), corner, Stroke::new(step, color.gamma_multiply(alpha)), StrokeKind::Outside);
-    }
-}
-
-/// A panel's outline and glow around `rect`, for a screen that lays out the
-/// inside itself (panels of one height, say).
-pub fn panel_outline(painter: &Painter, rect: Rect, color: Color32) {
-    halo(painter, rect, PANEL_RADIUS, color, 0.8);
-    painter.rect_stroke(rect, CornerRadius::same(PANEL_RADIUS), Stroke::new(1.0, color), StrokeKind::Inside);
-}
-
-/// An outlined panel as wide as there is room, with a glow in its colour.
-pub fn panel<R>(ui: &mut Ui, color: Color32, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let out = egui::Frame::new()
-        .inner_margin(egui::Margin::symmetric(PANEL_PAD.x as i8, PANEL_PAD.y as i8))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            add(ui)
-        });
-    panel_outline(ui.painter(), out.response.rect, color);
-    out.inner
-}
 
 fn cta_galley(ui: &Ui, label: &str, color: Color32) -> (std::sync::Arc<egui::Galley>, f32) {
     let job = spaced_job(&label.to_uppercase(), mono(CTA_SIZE), color, 0.08);
@@ -97,12 +283,13 @@ pub fn call_to_action(ui: &mut Ui, label: &str, enabled: bool) -> bool {
         let painter = ui.painter();
         let hot = enabled && (response.hovered() || response.has_focus());
         if enabled {
-            halo(painter, rect, BUTTON_RADIUS, pal::coral(), if hot { 1.4 } else { 0.9 });
+            small_outline(painter, rect, CALL_RADIUS, 2.0, color, if hot { 1.5 } else { 1.0 });
+        } else {
+            painter.rect_stroke(rect, CALL_RADIUS, Stroke::new(2.0, color), StrokeKind::Inside);
         }
-        painter.rect_stroke(rect, CornerRadius::same(BUTTON_RADIUS), Stroke::new(2.0, color), StrokeKind::Inside);
         if response.has_focus() {
             let ring = Stroke::new(1.0, look().accent_hover);
-            painter.rect_stroke(rect.expand(3.0), CornerRadius::same(BUTTON_RADIUS + 3), ring, StrokeKind::Outside);
+            painter.rect_stroke(rect.expand(3.0), CornerRadius::same(CALL_RADIUS + 3), ring, StrokeKind::Outside);
         }
         let pos = pos2(rect.center().x - width / 2.0, rect.center().y - galley.size().y / 2.0);
         if enabled {
@@ -115,15 +302,6 @@ pub fn call_to_action(ui: &mut Ui, label: &str, enabled: bool) -> bool {
 
 fn small_caps(ui: &Ui, label: &str, color: Color32, spacing: f32) -> std::sync::Arc<egui::Galley> {
     ui.painter().layout_job(spaced_job(&label.to_uppercase(), mono(12.0), color, spacing))
-}
-
-/// A column's heading: cyan mono capitals.
-pub fn heading(ui: &mut Ui, label: &str) -> Response {
-    let galley = small_caps(ui, label, accent(), 0.14);
-    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x.min(ui.available_width()), 20.0), Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, true, label));
-    ui.painter().galley(pos2(rect.left(), rect.center().y - galley.size().y / 2.0), galley, accent());
-    response
 }
 
 /// How wide [`text_action`] will be.
@@ -158,40 +336,6 @@ fn triangle(painter: &Painter, at: egui::Pos2, down: bool, color: Color32) {
     painter.add(Shape::convex_polygon(points, color, Stroke::NONE));
 }
 
-/// A full-width row (arrow, title, a quiet count at the right, a thin line
-/// under it) that opens what `add` draws. Whether it is open is remembered
-/// by `salt`.
-pub fn fold<R>(ui: &mut Ui, salt: &str, title: &str, count: &str, add: impl FnOnce(&mut Ui) -> R) -> Option<R> {
-    let key = egui::Id::unique(("neon-fold", salt));
-    let mut open: bool = ui.data(|d| d.get_temp(key)).unwrap_or(false);
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), FOLD_HEIGHT), Sense::click());
-    if response.clicked() {
-        open = !open;
-        ui.data_mut(|d| d.insert_temp(key, open));
-    }
-    let name = if count.is_empty() { title.to_owned() } else { format!("{title}, {count}") };
-    response.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, open, &name));
-    let hot = response.hovered() || response.has_focus();
-    let painter = ui.painter();
-    let ink = if hot { accent() } else { pal::text() };
-    triangle(painter, pos2(rect.left() + 4.0, rect.center().y), open, ink);
-    let count_galley = painter.layout_no_wrap(count.to_owned(), text(14.0), pal::muted());
-    let count_left = rect.right() - count_galley.size().x;
-    painter.galley(pos2(count_left, rect.center().y - count_galley.size().y / 2.0), count_galley, pal::muted());
-    let mut job = egui::text::LayoutJob::simple_singleline(title.to_owned(), text(14.0), ink);
-    job.wrap = egui::text::TextWrapping::truncate_at_width((count_left - rect.left() - 24.0).max(0.0));
-    let title_galley = painter.layout_job(job);
-    painter.galley(pos2(rect.left() + 14.0, rect.center().y - title_galley.size().y / 2.0), title_galley, ink);
-    painter.hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, look().line_soft));
-    response.on_hover_cursor(CursorIcon::PointingHand);
-    open.then(|| {
-        ui.add_space(8.0);
-        let out = add(ui);
-        ui.add_space(12.0);
-        out
-    })
-}
-
 /// A thin outlined text field, `width` wide in all. `salt` tells it from
 /// the others; label it with `labelled_by`.
 pub fn field(ui: &mut Ui, salt: &str, value: &mut String, width: f32, enabled: bool, hint: &str) -> Response {
@@ -201,7 +345,7 @@ pub fn field(ui: &mut Ui, salt: &str, value: &mut String, width: f32, enabled: b
     let margin = egui::Margin::symmetric(11, 9);
     let frame = egui::Frame::new()
         .stroke(Stroke::new(1.0, line))
-        .corner_radius(CornerRadius::same(FIELD_RADIUS))
+        .corner_radius(CornerRadius::same(RADIUS))
         .inner_margin(margin);
     ui.add_enabled(
         enabled,
@@ -253,7 +397,7 @@ pub fn quiet_choice<T: Copy + PartialEq>(
     picked
 }
 
-/// A column of [`columns`].
+/// A column of [`sized_columns`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Col {
     /// This many points.
@@ -264,8 +408,8 @@ pub enum Col {
 
 /// Each column's width in `room`, or `None` when a shared one would be
 /// narrower than `least`.
-fn widths(room: f32, cols: &[Col], least: f32) -> Option<Vec<f32>> {
-    let gaps = COLUMN_GAP * cols.len().saturating_sub(1) as f32;
+fn widths(room: f32, gap: f32, cols: &[Col], least: f32) -> Option<Vec<f32>> {
+    let gaps = gap * cols.len().saturating_sub(1) as f32;
     let (mut fixed, mut shares) = (0.0, 0.0);
     for col in cols {
         match col {
@@ -281,17 +425,18 @@ fn widths(room: f32, cols: &[Col], least: f32) -> Option<Vec<f32>> {
     fits.then(|| cols.iter().map(|c| match *c { Col::Fixed(w) => w, Col::Share(s) => left * s / shares }).collect())
 }
 
-/// Columns side by side that fill the width, [`COLUMN_GAP`] apart, or one
+/// Columns side by side that fill the width, [`column_gap`] apart, or one
 /// under the other when a shared one would be narrower than `least`.
 /// `add` draws the column it is given the number of.
-pub fn columns(ui: &mut Ui, cols: &[Col], least: f32, mut add: impl FnMut(&mut Ui, usize)) {
+pub fn sized_columns(ui: &mut Ui, cols: &[Col], least: f32, mut add: impl FnMut(&mut Ui, usize)) {
     let room = ui.available_width();
-    let Some(widths) = widths(room, cols, least) else {
+    let gap = column_gap();
+    let Some(widths) = widths(room, gap, cols, least) else {
         for i in 0..cols.len() {
             if i > 0 {
-                ui.add_space(COLUMN_GAP / 2.0);
+                ui.add_space(section_gap());
             }
-            ui.push_id(("neon-column", i), |ui| add(ui, i));
+            ui.push_id(("neon-sized-column", i), |ui| add(ui, i));
         }
         return;
     };
@@ -301,12 +446,12 @@ pub fn columns(ui: &mut Ui, cols: &[Col], least: f32, mut add: impl FnMut(&mut U
     for (i, width) in widths.into_iter().enumerate() {
         let max = Rect::from_min_size(pos2(x, top.y), vec2(width, f32::INFINITY));
         let mut child = ui.new_child(
-            egui::UiBuilder::new().id_salt(("neon-column", i)).max_rect(max).layout(Layout::top_down(Align::Min)),
+            egui::UiBuilder::new().id_salt(("neon-sized-column", i)).max_rect(max).layout(Layout::top_down(Align::Min)),
         );
         child.set_width(width);
         add(&mut child, i);
         bottom = bottom.max(child.min_rect().bottom());
-        x += width + COLUMN_GAP;
+        x += width + gap;
     }
     ui.allocate_rect(Rect::from_min_max(top, pos2(top.x + room, bottom)), Sense::hover());
 }
@@ -361,9 +506,9 @@ mod tests {
     #[test]
     fn columns_fill_the_width_or_stack() {
         let cols = [Col::Share(1.0), Col::Fixed(270.0), Col::Fixed(340.0)];
-        assert_eq!(widths(1456.0, &cols, 340.0), Some(vec![766.0, 270.0, 340.0]));
-        assert_eq!(widths(900.0, &cols, 340.0), None);
+        assert_eq!(widths(1456.0, 40.0, &cols, 340.0), Some(vec![766.0, 270.0, 340.0]));
+        assert_eq!(widths(900.0, 40.0, &cols, 340.0), None);
         let halves = [Col::Share(1.0), Col::Share(1.0)];
-        assert_eq!(widths(640.0, &halves, 300.0), Some(vec![300.0, 300.0]));
+        assert_eq!(widths(640.0, 40.0, &halves, 300.0), Some(vec![300.0, 300.0]));
     }
 }

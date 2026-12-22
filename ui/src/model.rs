@@ -1023,6 +1023,10 @@ mod tests {
                 for clip in ["idle", "sleep", "wake", "walk", "wave", "happy", "shiver", "special"] {
                     assert!(moves.length(clip).is_some_and(|l| l > 0.2), "{name} {age} {clip}");
                 }
+                // Moves for now and then, where it has them (`living.rs`).
+                for clip in moves.names().filter(|c| c.starts_with("idle_")) {
+                    assert!(crate::living::PASTIMES.contains(&clip) && (1.5..10.0).contains(&moves.length(clip).unwrap()), "{name} {age} {clip}");
+                }
             }
         }
     }

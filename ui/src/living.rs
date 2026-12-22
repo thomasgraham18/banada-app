@@ -19,6 +19,11 @@ use crate::{
 
 /// Seconds one move takes to become the next.
 const BLEND: f64 = 0.25;
+/// What one that just stands does now and then instead, where its file has it.
+pub(crate) const PASTIMES: [&str; 5] = ["idle_look", "idle_stretch", "idle_scratch", "idle_shift", "idle_sniff"];
+/// Seconds in which it does at most one of them, and how often it does.
+const EVERY: f64 = 14.0;
+const OFTEN: f32 = 0.6;
 /// One not seen for this long starts afresh.
 const FORGET: f64 = 20.0;
 
@@ -83,6 +88,8 @@ pub(crate) fn hold(ctx: &Context, who: &str, size: [u32; 2], f: &Figure, play: O
     // What it does all the time, everyone does in their own time.
     let rests = matches!(clip, "idle" | "sleep");
     let t = if rests { t + f64::from(chance(seed, 0)) * 60.0 } else { t };
+    let own = (clip == "idle").then(|| pastime(seed, now, &|clip| f.moves.length(clip))).flatten();
+    let (clip, t) = own.unwrap_or((clip, t));
     let length = f64::from(f.moves.length(clip).unwrap_or(1.0)).max(0.01);
     let mut from = None;
     if let Some(life) = lives.all.get_mut(&key) {
@@ -121,6 +128,24 @@ fn chance(seed: u64, n: u64) -> f32 {
 fn turn(seed: u64, now: f64, every: f64) -> (u64, f32) {
     let now = now.max(0.0) + f64::from(chance(seed, 1)) * every * 7.0;
     ((now / every) as u64, (now % every) as f32)
+}
+
+/// What it does at `now` instead of just standing, and how many seconds into
+/// it: one of the `PASTIMES` it has (`length`), not the same twice in a row.
+fn pastime(seed: u64, now: f64, length: &dyn Fn(&str) -> Option<f32>) -> Option<(&'static str, f64)> {
+    let has: Vec<(&'static str, f32)> = PASTIMES.iter().filter_map(|clip| Some((*clip, length(clip)?))).collect();
+    let (n, t) = turn(seed ^ 0x1d1e, now, EVERY);
+    let any = |n: u64| (chance(seed, n * 3 + 7) * has.len() as f32) as usize;
+    if has.is_empty() || chance(seed, n * 3 + 8) > OFTEN {
+        return None;
+    }
+    let mut which = any(n) % has.len();
+    if n > 0 && which == any(n - 1) % has.len() {
+        which = (which + 1) % has.len();
+    }
+    let (clip, long) = has[which];
+    let from = chance(seed, n * 3 + 9) * (EVERY as f32 - long).max(0.0);
+    (from..from + long).contains(&t).then(|| (clip, f64::from(t - from)))
 }
 
 /// Where it looks: now and then somewhere else (0 is ahead), getting there in
@@ -208,6 +233,33 @@ mod tests {
         }
         let at = |seed| little(seed, 9.0, &ALL)[0].1;
         assert_ne!(at(1), at(2));
+    }
+
+    #[test]
+    fn now_and_then_it_does_something_else_that_it_has_and_does_it_whole() {
+        let has = |clip: &str| match clip {
+            "idle_look" => Some(4.0),
+            "idle_sniff" => Some(3.0),
+            _ => None,
+        };
+        let (mut before, mut done, mut busy): (Option<(&str, f64)>, _, _) = (None, Vec::new(), 0);
+        for n in 0..60_000 {
+            let is = pastime(5, f64::from(n) / 50.0, &has);
+            busy += u32::from(is.is_some());
+            match (before, is) {
+                (Some((a, was)), Some((b, t))) => assert!(a == b && t > was),
+                (None, Some((clip, t))) => {
+                    assert!(n == 0 || t < 0.05, "{clip} from its start");
+                    done.push(clip);
+                }
+                (Some((clip, t)), None) => assert!(f64::from(has(clip).unwrap()) - t < 0.05, "{clip} to its end"),
+                _ => {}
+            }
+            before = is;
+        }
+        assert!(done.contains(&"idle_look") && done.contains(&"idle_sniff"));
+        assert!((6_000..24_000).contains(&busy), "{busy} of 60000");
+        assert_eq!(pastime(5, 3.0, &|_| None), None);
     }
 
     #[test]

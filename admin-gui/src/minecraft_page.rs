@@ -103,7 +103,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     prism_page::update(app, &packs);
     let shown = app.prism.shown(&packs).and_then(|id| packs.iter().find(|p| p.id == id));
 
-    layout::wide_page(ui, "minecraft", |ui| {
+    layout::page(ui, "minecraft", |ui| {
         if let Some(d) = draw_header(ui, app, shown, busy) {
             todo = Some(d);
         }

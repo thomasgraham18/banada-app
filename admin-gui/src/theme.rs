@@ -43,6 +43,7 @@ pub fn mono_bold(size: f32) -> FontId {
 pub fn setup(ctx: &egui::Context) {
     kit::set_theme(kit::Theme::Igloo);
     kit::setup(ctx);
+    kit::neon::use_neon(ctx);
     ctx.all_styles_mut(|style| {
         style.spacing.interact_size.y = 36.0;
         style.text_styles.insert(egui::TextStyle::Body, kit::text(13.0));

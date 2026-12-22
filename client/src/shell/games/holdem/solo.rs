@@ -395,7 +395,7 @@ impl SoloTable {
             let row = Rect::from_min_size(pos2(all.center().x - width / 2.0, all.top() + each * i as f32), vec2(width, each - 3.0));
             let mine = seat == ME;
             let line = if mine { kit::accent() } else { kit::look().line };
-            ui.painter().rect_stroke(row, 0, Stroke::new(1.0, line), egui::StrokeKind::Inside);
+            ui.painter().rect_stroke(row, kit::radius::BUTTON, Stroke::new(1.0, line), egui::StrokeKind::Inside);
             ui.painter().text(pos2(row.left() + 14.0, row.center().y), Align2::LEFT_CENTER, ordinal(i + 1), mono(13.0), if i < 2 { kit::pal::amber() } else { kit::pal::muted() });
             let look = if mine { Some(desk.dressed()) } else { solo.pal(seat).map(Pal::dressed) };
             if let Some(d) = look {

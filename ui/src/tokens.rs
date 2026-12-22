@@ -419,12 +419,11 @@ pub mod pal {
     }
 }
 
-/// Corner radii, in points. Line Igloo is square: everything is 0. The
-/// names stay so code can say what a corner belongs to.
+/// Corner radii, in points: softly rounded, so a page isn't all hard corners.
 pub mod radius {
-    pub const CARD: u8 = 0;
-    pub const BUTTON: u8 = 0;
-    pub const PILL: u8 = 0;
+    pub const CARD: u8 = 14;
+    pub const BUTTON: u8 = 10;
+    pub const PILL: u8 = 8;
 }
 
 /// The spacing scale (8-point grid, plus 4 for tight gaps). Use these for
@@ -448,7 +447,7 @@ pub const TITLE_BAR_HEIGHT: f32 = 36.0;
 pub const SCROLL_BAR_WIDTH: f32 = 10.0;
 /// A page's left and right margin, and its top margin.
 pub const PAGE_MARGIN_X: f32 = 40.0;
-pub const PAGE_MARGIN_TOP: f32 = 28.0;
+pub const PAGE_MARGIN_TOP: f32 = 20.0;
 
 #[cfg(test)]
 mod tests {

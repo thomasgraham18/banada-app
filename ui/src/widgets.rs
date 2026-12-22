@@ -72,12 +72,38 @@ pub fn mono_label(ui: &mut Ui, text: &str, size: f32, color: Color32, spacing: f
 // ------------------------------------------------------------------ Cards ---
 
 /// The frame of a card: a 1 px outline on the ground, no fill, no shadow,
-/// square corners.
+/// rounded corners.
 pub fn card_frame() -> Frame {
+    // Admin and Panel have open columns, not boxes (see `neon`).
+    if crate::neon::on() {
+        return Frame::new();
+    }
     Frame::new()
         .stroke(Stroke::new(1.0, look().line))
         .corner_radius(radius::CARD)
-        .inner_margin(Margin::same(space::L as i8))
+        .inner_margin(Margin::symmetric(20, space::M as i8))
+}
+
+/// Two columns where the page is at least `from` wide, the left one `share`
+/// of it, else one under the other. `draw` is called for each side in turn.
+pub fn split_wide(ui: &mut Ui, from: f32, share: f32, mut draw: impl FnMut(&mut Ui, Side)) {
+    let width = ui.available_width();
+    if width < from {
+        draw(ui, Side::Left);
+        ui.add_space(space::L);
+        draw(ui, Side::Right);
+        return;
+    }
+    let left = ((width - space::XL) * share).floor();
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = space::XL;
+        for (side, wide) in [(Side::Left, left), (Side::Right, width - space::XL - left)] {
+            ui.vertical(|ui| {
+                ui.set_width(wide);
+                draw(ui, side);
+            });
+        }
+    });
 }
 
 /// The gap between lines inside a card.
@@ -102,16 +128,18 @@ pub fn card<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> InnerRes
 pub fn clickable_card(ui: &mut Ui, size: Vec2, add_contents: impl FnOnce(&mut Ui, f32)) -> Response {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let t = ui.ctx().animate_bool_with_time(response.id, response.contains_pointer(), FADE * 1.5);
+    // It lifts under the pointer and gives when pressed.
+    let face = rect.translate(vec2(0.0, bounce(ui, &response) - 2.0 * t));
     let painter = ui.painter();
     if t > 0.0 {
-        painter.rect_filled(rect, 0, accent().gamma_multiply(0.03 * t));
+        painter.rect_filled(face, radius::CARD, accent().gamma_multiply(0.03 * t));
     }
-    paint::neon_rect(painter, rect, 1.0, look().line.lerp_to_gamma(accent().gamma_multiply(0.8), t), 0.6 * t);
+    paint::neon_rect(painter, face, 1.0, look().line.lerp_to_gamma(accent().gamma_multiply(0.8), t), 0.6 * t);
     if response.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
     if response.has_focus() {
-        painter.rect_stroke(rect.expand(3.0), 0, Stroke::new(1.0, accent()), StrokeKind::Outside);
+        painter.rect_stroke(rect.expand(3.0), radius::BUTTON + 3, Stroke::new(1.0, accent()), StrokeKind::Outside);
     }
     let inner = rect.shrink(space::L);
     // A child Ui that takes no space of its own: the card already
@@ -182,6 +210,9 @@ fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind, wide: Optio
     let galley = ui.painter().layout_job(job);
     // Letter spacing also follows the last letter; leave it out when centring.
     let text_width = galley.size().x - galley.job.sections[0].format.extra_letter_spacing;
+    // In Admin and Panel the quiet actions are plain cyan words.
+    let plain = crate::neon::on() && kind != ButtonKind::Primary && wide.is_none();
+    let pad = if plain { 8.0 } else { pad };
     let size = match wide {
         // One of a row of equals: all one height, whichever is coral.
         Some(width) => vec2(width.max(text_width + 16.0), 42.0),
@@ -201,21 +232,33 @@ fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind, wide: Optio
     let pressed = enabled && response.is_pointer_button_down_on();
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
+        let round = if !crate::neon::on() {
+            0
+        } else if kind == ButtonKind::Primary {
+            crate::neon::CALL_RADIUS
+        } else {
+            crate::neon::RADIUS
+        };
         if enabled {
             let fill = if pressed { 0.16 } else { 0.07 * hover };
             if fill > 0.0 {
-                painter.rect_filled(rect, 0, color.gamma_multiply(fill));
+                painter.rect_filled(rect, round, color.gamma_multiply(fill));
             }
             // The primary button always glows a little; the others only
             // under the mouse.
             let resting = if kind == ButtonKind::Primary { 0.6 } else { 0.0 };
             let line_color = if kind == ButtonKind::Primary { color } else { color.gamma_multiply(0.55 + 0.45 * hover) };
-            paint::neon_rect(painter, rect, line, line_color, resting + (1.0 - resting) * hover);
-        } else {
-            painter.rect_stroke(rect, 0, Stroke::new(1.0, look().line), StrokeKind::Inside);
+            if !crate::neon::on() {
+                paint::neon_rect(painter, rect, line, line_color, resting + (1.0 - resting) * hover);
+            } else if !plain {
+                let line = if kind == ButtonKind::Primary { 2.0 } else { line };
+                crate::neon::small_outline(painter, rect, round, line, line_color, resting + (1.0 - resting) * hover);
+            }
+        } else if !plain {
+            painter.rect_stroke(rect, round, Stroke::new(1.0, look().line), StrokeKind::Inside);
         }
         if response.has_focus() {
-            painter.rect_stroke(rect.expand(3.0), 0, Stroke::new(1.0, look().accent_hover), StrokeKind::Outside);
+            painter.rect_stroke(rect.expand(3.0), round, Stroke::new(1.0, look().accent_hover), StrokeKind::Outside);
         }
         let pos = egui::pos2(rect.center().x - text_width / 2.0, rect.center().y - galley.size().y / 2.0);
         if enabled && kind == ButtonKind::Primary {
@@ -317,11 +360,18 @@ pub fn segmented<const N: usize>(ui: &mut Ui, labels: [&str; N], chosen: usize, 
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, i == chosen, labels[i]));
         let painter = ui.painter();
         let text_color = if i == chosen {
-            painter.rect_filled(side, 0, if enabled { colors[i] } else { crate::pal::muted() });
-            crate::pal::on_fill()
+            let color = if enabled { colors[i] } else { crate::pal::muted() };
+            // No filled boxes in Admin and Panel: the chosen one is ringed.
+            if crate::neon::on() {
+                crate::neon::small_outline(painter, side.shrink(1.0), crate::neon::RADIUS, 1.5, color, 0.6);
+                color
+            } else {
+                painter.rect_filled(side, radius::BUTTON, color);
+                crate::pal::on_fill()
+            }
         } else {
             if enabled && response.hovered() {
-                painter.rect_filled(side, 0, colors[i].gamma_multiply(0.10));
+                painter.rect_filled(side, radius::BUTTON, colors[i].gamma_multiply(0.10));
             }
             crate::pal::muted()
         };
@@ -333,7 +383,9 @@ pub fn segmented<const N: usize>(ui: &mut Ui, labels: [&str; N], chosen: usize, 
             clicked = Some(i);
         }
     }
-    ui.painter().rect_stroke(rect, 0, Stroke::new(1.0, crate::pal::muted().gamma_multiply(0.5)), StrokeKind::Inside);
+    if !crate::neon::on() {
+        ui.painter().rect_stroke(rect, radius::BUTTON, Stroke::new(1.0, crate::pal::muted().gamma_multiply(0.5)), StrokeKind::Inside);
+    }
     clicked
 }
 
@@ -448,14 +500,27 @@ fn strip(ui: &mut Ui, items: &[MenuItem], chosen: usize, apart: usize, words_are
         let response = ui.interact(side, ui.scope_id().with(("menu", i, item.label)), if enabled { Sense::click() } else { Sense::hover() });
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, i == chosen, item.label));
         let painter = ui.painter();
-        let text_color = if i == chosen {
-            painter.rect_filled(side, 0, item.color);
+        let underlined = crate::neon::on() && words_are != Words::Places;
+        let text_color = if underlined {
+            if i == chosen {
+                painter.hline(side.shrink2(vec2(pad / 2.0 - 2.0, 0.0)).x_range(), side.bottom() - 1.0, Stroke::new(2.0, item.color));
+                item.color
+            } else {
+                if response.hovered() {
+                    ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+                    crate::pal::text()
+                } else {
+                    crate::pal::muted()
+                }
+            }
+        } else if i == chosen {
+            painter.rect_filled(side, radius::BUTTON, item.color);
             crate::pal::on_fill()
         } else if !enabled {
             crate::pal::muted().gamma_multiply(0.45)
         } else {
             if response.hovered() {
-                painter.rect_filled(side, 0, item.color.gamma_multiply(0.10));
+                painter.rect_filled(side, radius::BUTTON, item.color.gamma_multiply(0.10));
                 ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
             }
             if words_are == Words::Places { item.color } else { crate::pal::muted() }
@@ -468,8 +533,11 @@ fn strip(ui: &mut Ui, items: &[MenuItem], chosen: usize, apart: usize, words_are
             response.on_hover_text(hint);
         }
     }
+    if crate::neon::on() && words_are != Words::Places {
+        return clicked;
+    }
     for (_, rect) in strips {
-        ui.painter().rect_stroke(rect, 0, Stroke::new(1.0, crate::pal::muted().gamma_multiply(0.5)), StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, radius::BUTTON, Stroke::new(1.0, crate::pal::muted().gamma_multiply(0.5)), StrokeKind::Inside);
     }
     clicked
 }
@@ -487,7 +555,11 @@ pub fn tag(ui: &mut Ui, label: &str, color: Color32) -> Response {
     let galley = ui.painter().layout_job(spaced_job(&tag_case(label), mono(11.0), color, 0.12));
     let size = galley.size() + vec2(16.0, 6.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-    paint::neon_rect(ui.painter(), rect, 1.0, color, 0.35);
+    if crate::neon::on() {
+        crate::neon::small_outline(ui.painter(), rect, 6, 1.0, color, 0.35);
+    } else {
+        paint::neon_rect(ui.painter(), rect, 1.0, color, 0.35);
+    }
     // Centre on the letters, not on the spacing after the last one.
     let shift = galley.job.sections[0].format.extra_letter_spacing / 2.0;
     ui.painter()
@@ -629,7 +701,7 @@ pub fn page_header_with<A>(
         },
         actions,
     );
-    ui.add_space(space::L);
+    ui.add_space(space::M);
     pressed
 }
 
@@ -885,7 +957,7 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, size: Vec2, hint: &str) -> Response 
 /// next one).
 pub fn beside(response: Response, label: &str) -> Response {
     if response.has_focus() {
-        let ring = egui::Shape::rect_stroke(response.rect, 0, Stroke::new(1.0, accent()), StrokeKind::Outside);
+        let ring = egui::Shape::rect_stroke(response.rect, radius::BUTTON, Stroke::new(1.0, accent()), StrokeKind::Outside);
         response.ctx.layer_painter(response.layer_id).add(ring);
     }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
@@ -955,7 +1027,7 @@ fn nav_row(ui: &mut Ui, text: &str, label: &str, indent: f32, selected: bool, do
     }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
     if response.has_focus() {
-        painter.rect_stroke(rect.expand(2.0), 0, Stroke::new(1.0, accent()), StrokeKind::Outside);
+        painter.rect_stroke(rect.expand(2.0), radius::BUTTON, Stroke::new(1.0, accent()), StrokeKind::Outside);
     }
     if response.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
