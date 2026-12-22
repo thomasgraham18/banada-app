@@ -162,7 +162,7 @@ fn decor_action(ui: &mut egui::Ui, thing: Decor, desk: &mut Desk, week: u64) {
         let short = rules::price(thing).saturating_sub(save.shells);
         if !rules::on_the_stall(thing, week) {
             muted(ui, "Resting this week. Back on Monday.");
-        } else if kit::primary_button(ui, &format!("Buy · {} shells", rules::price(thing)), short == 0) {
+        } else if kit::primary_button(ui, &format!("Buy · {} shells", thousands(rules::price(thing))), short == 0) {
             desk.igloo.update(|s| rules::buy(s, thing, week));
         } else if short > 0 {
             muted(ui, &format!("{} more to go.", kit::plural(short as usize, "shell")));

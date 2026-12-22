@@ -274,6 +274,8 @@ fn bounds(species: Species) -> (f32, f32, f32, f32) {
         Lynx => (60.0, 11.0, 100.0, 66.0),
         Otter => (72.0, 27.0, 104.0, 70.0),
         Crab => (60.0, 24.0, 110.0, 100.0),
+        // Out of the Ice: still drawn as a block of ice.
+        _ => (60.0, 20.0, 104.0, 68.0),
     }
 }
 

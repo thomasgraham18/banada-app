@@ -398,7 +398,7 @@ pub struct Earned {
 fn tell(link: &BotLink, news: &News) -> Result<(), String> {
     let b = &news.card.buddy;
     let (friend, buddy) = (news.owner.clone(), news.card.name.clone());
-    let (species, color) = (b.species.label().to_lowercase(), b.glow.label().to_lowercase());
+    let (species, color) = (b.species.in_words(), b.glow.label().to_lowercase());
     let picture = format!("{}-{}-{}", b.species.word(), b.glow.word(), b.accent.word());
     match &news.what {
         What::Hatched { count } => {
@@ -568,7 +568,7 @@ pub fn alert_for(post: Post, body: &[u8], friend: Option<&str>) -> Option<Alert>
                 friend: friend.unwrap_or("").to_owned(),
             })
         }
-        Post::Buddies | Post::Visit | Post::Hands | Post::Table | Post::Holdem | Post::Room | Post::Diag => None,
+        Post::Buddies | Post::Visit | Post::Hands | Post::Table | Post::Holdem | Post::Room | Post::Talk | Post::Diag => None,
         // Only the "please help" itself (never "still here" or the end), and
         // never anything from the body: it holds the session's password.
         Post::Help => (v["do"].as_str() == Some("ask")).then(|| Alert {

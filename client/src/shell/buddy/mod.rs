@@ -363,6 +363,8 @@ enum Up {
 }
 
 pub struct BuddyUi {
+    /// Thaw & Order and the trophies, as the shell last worked them out.
+    pub talk: crate::shell::games::room::talk::Shown,
     /// Time in its games: the day, when last seen playing, how long so far.
     together: Option<(String, Instant, Duration)>,
     hatch: hatch::Hatch,
@@ -469,6 +471,7 @@ pub struct BuddyUi {
 impl Default for BuddyUi {
     fn default() -> Self {
         BuddyUi {
+            talk: Default::default(),
             together: None,
             hatch: Default::default(),
             quiz: None,

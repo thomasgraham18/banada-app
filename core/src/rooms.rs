@@ -19,9 +19,11 @@ use serde_json::Value;
 use crate::{
     buddy::Temper,
     gamenight_result::{Finished, Moment, NightGame},
+    pot::{self, Buy, Due, Pot, Shells},
 };
 
 mod games;
+pub mod igloo21;
 #[cfg(test)]
 mod tests;
 mod wire;
@@ -33,6 +35,12 @@ pub use wire::*;
 pub const BOT_MS: u64 = 1200;
 /// An away friend's turn, moved for them.
 pub const AWAY_MS: u64 = 1500;
+/// A turn at a pot table of a game with no turn time of its own.
+const POT_TURN_SECS: u32 = 60;
+/// Turns run out in a row before a pot seat is out.
+const MOST_MISSED: u8 = 3;
+/// Who plays for a friend when nothing is known of their buddy.
+const PLAIN: BotStyle = BotStyle { temper: Temper::Sleepy, skill: 1 };
 
 /// A number under `n` (`n` is at least 1).
 pub type Dice<'a> = dyn FnMut(u32) -> u32 + 'a;
@@ -63,12 +71,17 @@ pub trait Rules: Serialize + DeserializeOwned + Send + Sized + 'static {
     const MAX_SEATS: usize;
     /// The buddies "Against buddies" sits down beside the player.
     const SOLO_BUDDIES: usize = 1;
-    /// The most seats buddies fill a table up to.
+    /// The most seats buddies fill a table up to. 0: friends only, buddies
+    /// never sit.
     const FILL_SEATS: usize = Self::MAX_SEATS;
     /// A turn's time, after which the seat's buddy moves for it. `None`: no
     /// limit from the room (a day-long game, or one with its own clock). Nor
     /// is there one with a single friend at the table: nobody is kept waiting.
     const TURN_SECS: Option<u32>;
+    /// May friends play it for shells (`crate::pot`)?
+    const POT: Pot = Pot::Never;
+    /// A turn at a pot table, for a game with no `TURN_SECS`.
+    const POT_TURN: u32 = POT_TURN_SECS;
     /// Friends without a seat are sent `view(None)` and may watch.
     const WATCHABLE: bool = false;
 
@@ -97,6 +110,15 @@ pub trait Rules: Serialize + DeserializeOwned + Send + Sized + 'static {
     fn view(&self, seat: Option<usize>) -> Self::View;
     /// `Some` once it is over: the winning seats, empty for a draw.
     fn winners(&self) -> Option<Vec<usize>>;
+    /// Once it is over: the seats (of `seats`) in the order they came in, tied
+    /// ones together. A pot of four or more also pays the second place, so a game
+    /// that may be played for one writes its own. A pot room takes out of this
+    /// whoever left or stopped playing.
+    fn places(&self, seats: usize) -> Vec<Vec<usize>> {
+        let first = self.winners().unwrap_or_default();
+        let rest = (0..seats).filter(|s| !first.contains(s)).collect();
+        [first, rest].into_iter().filter(|g: &Vec<usize>| !g.is_empty()).collect()
+    }
     /// Does the finished game count? `false` for one cut short (a resignation
     /// or a leave) before the game's own point: no prizes, no report.
     fn counts(&self) -> bool {
@@ -110,7 +132,8 @@ pub trait Rules: Serialize + DeserializeOwned + Send + Sized + 'static {
     /// A move for a buddy in `seat`, which is in `turn()`. It may only look at
     /// what `view(Some(seat))` shows, and the move must be one `play` takes.
     fn bot(&self, seat: usize, style: BotStyle, dice: &mut Dice) -> Self::Move;
-    /// `seat` gives up (`gives_up` games only): the game must end.
+    /// `seat` gives up (`gives_up` games only): the game must end, or never
+    /// wait on that seat again.
     fn quit(&mut self, _seat: usize) {}
     /// The next time the game does something by itself.
     fn next_due(&self) -> Option<u64> {
@@ -128,6 +151,7 @@ pub trait Board: Send {
     fn play(&mut self, seat: usize, m: &Value, now: u64, dice: &mut Dice) -> bool;
     fn view(&self, seat: Option<usize>) -> Value;
     fn winners(&self) -> Option<Vec<usize>>;
+    fn places(&self, seats: usize) -> Vec<Vec<usize>>;
     fn counts(&self) -> bool;
     fn moment(&self) -> Option<Told>;
     fn bot_move(&mut self, seat: usize, style: BotStyle, now: u64, dice: &mut Dice) -> bool;
@@ -155,6 +179,9 @@ impl<R: Rules> Board for R {
     }
     fn winners(&self) -> Option<Vec<usize>> {
         Rules::winners(self)
+    }
+    fn places(&self, seats: usize) -> Vec<Vec<usize>> {
+        Rules::places(self, seats)
     }
     fn counts(&self) -> bool {
         Rules::counts(self)
@@ -190,11 +217,19 @@ pub struct GameKind {
     pub fill: usize,
     pub turn_secs: Option<u32>,
     pub watchable: bool,
+    pub pot: Pot,
+    pub pot_turn: u32,
     new: fn(usize, &Value, u64, &mut Dice) -> Box<dyn Board>,
     load: fn(Value) -> Option<Box<dyn Board>>,
 }
 
 impl GameKind {
+    /// Would these options make it a game over days? Such a one has no turn
+    /// limit, so it is never for a pot.
+    pub fn by_post(&self, options: &Value) -> bool {
+        (self.new)(self.min, options, 0, &mut |_| 0).slow()
+    }
+
     pub const fn of<R: Rules>() -> GameKind {
         fn new<R: Rules>(seats: usize, options: &Value, now: u64, dice: &mut Dice) -> Box<dyn Board> {
             Box::new(R::new(seats, options, now, dice))
@@ -211,6 +246,8 @@ impl GameKind {
             fill: R::FILL_SEATS,
             turn_secs: R::TURN_SECS,
             watchable: R::WATCHABLE,
+            pot: R::POT,
+            pot_turn: R::POT_TURN,
             new: new::<R>,
             load: load::<R>,
         }
@@ -227,11 +264,30 @@ pub struct Seat {
     /// The friend isn't there just now: turns are short.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub away: bool,
+    /// The app's number for the buy-in of this seat at a pot table; 0 at a
+    /// table for fun.
+    #[serde(default, skip_serializing_if = "no_ticket")]
+    pub ticket: u64,
+    /// Left a pot game, or stopped playing it: the seat is played on, and can
+    /// neither win nor be placed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub out: bool,
+    /// Turns run out in a row, at a pot table.
+    #[serde(default, skip_serializing_if = "none_missed")]
+    pub missed: u8,
+}
+
+fn no_ticket(ticket: &u64) -> bool {
+    *ticket == 0
+}
+
+fn none_missed(missed: &u8) -> bool {
+    *missed == 0
 }
 
 impl Seat {
     pub fn friend(key: &str) -> Seat {
-        Seat { key: key.to_owned(), buddy: None, away: false }
+        Seat { key: key.to_owned(), buddy: None, away: false, ticket: 0, out: false, missed: 0 }
     }
 
     /// A friend playing for themself.
@@ -257,6 +313,17 @@ pub struct Room {
     /// The last thing anybody did.
     touched: u64,
     report: Option<Finished>,
+    /// What each seat paid; `None` at a table for fun.
+    stake: Option<Shells>,
+    /// The pot is written down: only then is the result told.
+    settled: bool,
+    /// A pot game that ended because only this seat was left in.
+    last_in: Option<usize>,
+    /// The friends are back: the next tick starts the clocks again.
+    back: bool,
+    /// When a friend still in a pot game was last there. `None`: loaded, and
+    /// not looked at since (`resume`). Not written down.
+    heard: Option<u64>,
 }
 
 /// A room as it is written down.
@@ -275,12 +342,51 @@ pub struct Saved {
     ended: Option<u64>,
     since: u64,
     touched: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stake: Option<Shells>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    settled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_in: Option<usize>,
 }
 
 impl Room {
-    /// A new room with `host` in the first seat.
+    /// A new room for fun with `host` in the first seat.
     pub fn open(id: u64, kind: &'static GameKind, host: &str, invited: Vec<String>, options: Value, now: u64) -> Room {
-        Room { id, kind, seats: vec![Seat::friend(host)], invited, options, board: None, players: Vec::new(), started: 0, ended: None, since: now, touched: now, report: None }
+        Room {
+            id,
+            kind,
+            seats: vec![Seat::friend(host)],
+            invited,
+            options,
+            board: None,
+            players: Vec::new(),
+            started: 0,
+            ended: None,
+            since: now,
+            touched: now,
+            report: None,
+            stake: None,
+            settled: false,
+            last_in: None,
+            back: false,
+            heard: Some(now),
+        }
+    }
+
+    /// `open`, or for the pot with the host's own buy-in. `None`: the game
+    /// isn't played that way, or that is no buy-in.
+    pub fn open_with(id: u64, kind: &'static GameKind, host: &str, invited: Vec<String>, options: Value, buy: Option<Buy>, now: u64) -> Option<Room> {
+        let fine = match buy {
+            None => kind.pot != Pot::Only,
+            Some(buy) => kind.pot != Pot::Never && buy.allowed() && !kind.by_post(&options),
+        };
+        let mut room = fine.then(|| Room::open(id, kind, host, invited, options, now))?;
+        if let Some(buy) = buy {
+            room.stake = Some(buy.stake);
+            room.seats[0].ticket = buy.ticket;
+        }
+        Some(room)
     }
 
     pub fn kind(&self) -> &'static GameKind {
@@ -291,6 +397,17 @@ impl Room {
         &self.seats
     }
 
+    /// What each seat paid; `None` at a table for fun.
+    pub fn stake(&self) -> Option<Shells> {
+        self.stake
+    }
+
+    /// The pot is written down (`paid`).
+    pub fn settled(&self) -> bool {
+        self.settled
+    }
+
+    /// The seat `key` plays. Not one that is out of a pot game.
     pub fn seat_of(&self, key: &str) -> Option<usize> {
         self.seats.iter().position(|s| s.is(key))
     }
@@ -327,24 +444,44 @@ impl Room {
         self.invited.is_empty() || self.invited.iter().any(|k| k == key)
     }
 
-    /// Take a free seat before the start.
+    /// Take a free seat before the start, at a table for fun.
     pub fn sit(&mut self, key: &str, now: u64) -> bool {
-        if self.board.is_some() || self.seat_of(key).is_some() || self.seats.len() >= self.kind.max || !self.asks(key) {
+        self.sit_with(key, None, now)
+    }
+
+    /// `sit`, or with the buy-in of a pot table, which must be its stake.
+    pub fn sit_with(&mut self, key: &str, buy: Option<Buy>, now: u64) -> bool {
+        let fits = match (self.stake, buy) {
+            (None, None) => true,
+            (Some(stake), Some(buy)) => buy.stake == stake && buy.allowed() && self.seats.iter().all(|s| s.ticket != buy.ticket),
+            _ => false,
+        };
+        let max = if self.stake.is_some() { self.kind.max.min(pot::MOST_SEATS) } else { self.kind.max };
+        if !fits || self.board.is_some() || self.seat_of(key).is_some() || self.seats.len() >= max || !self.asks(key) {
             return false;
         }
-        self.seats.push(Seat::friend(key));
+        self.seats.push(Seat { ticket: buy.map_or(0, |b| b.ticket), ..Seat::friend(key) });
         self.touched = now;
         true
     }
 
     /// Get up. In a game, the friend's buddy plays on, unless leaving gives
-    /// the game up.
+    /// the game up. Leaving a pot game before its end gives up the buy-in.
     pub fn leave(&mut self, key: &str, style: BotStyle, now: u64) -> bool {
         let Some(at) = self.seat_of(key) else { return false };
         self.touched = now;
         match &mut self.board {
             None => {
                 self.seats.remove(at);
+            }
+            Some(_) if self.stake.is_some() => {
+                if self.ended.is_none() {
+                    self.put_out(at);
+                    self.settle(now);
+                } else {
+                    // Played out: getting up changes nothing of the result.
+                    self.seats[at].buddy = Some(PLAIN);
+                }
             }
             Some(board) => {
                 if board.gives_up() && self.ended.is_none() {
@@ -357,19 +494,44 @@ impl Room {
         true
     }
 
+    /// Before a pot game starts: whoever was not heard from for `ms` gets up,
+    /// and has the buy-in back. `true` if somebody did.
+    pub fn drop_absent(&mut self, now: u64, ms: u64, heard: impl Fn(&str) -> Option<u64>) -> bool {
+        if self.stake.is_none() || self.board.is_some() {
+            return false;
+        }
+        let (had, touched) = (self.seats.len(), self.touched);
+        self.seats.retain(|s| now < heard(&s.key).unwrap_or(0).max(touched) + ms);
+        self.seats.len() != had
+    }
+
+    fn put_out(&mut self, at: usize) {
+        let seat = &mut self.seats[at];
+        (seat.buddy, seat.out, seat.away) = (Some(PLAIN), true, false);
+    }
+
     /// The host deals. `buddies` sit in up to that many free seats, and in as
-    /// many as the game needs to begin.
+    /// many as the game needs to begin. A pot game is for the friends sitting
+    /// only, two at the least.
     pub fn start(&mut self, key: &str, buddies: &[(String, BotStyle)], wanted: usize, now: u64, dice: &mut Dice) -> bool {
         if self.board.is_some() || self.host() != Some(key) {
             return false;
         }
         let friends = self.seats.len();
-        let seats = (friends + wanted).min(self.kind.fill).clamp(self.kind.min, self.kind.max).max(friends);
+        // Nobody's buy-in is played for while they are elsewhere.
+        if self.stake.is_some() && (!(self.kind.min.max(2)..=pot::MOST_SEATS).contains(&friends) || self.seats.iter().any(|s| s.away)) {
+            return false;
+        }
+        let seats = match self.kind.fill {
+            _ if self.stake.is_some() => friends,
+            0 => friends,
+            fill => (friends + wanted).min(fill).clamp(self.kind.min, self.kind.max).max(friends),
+        };
         let mut free: Vec<&(String, BotStyle)> = buddies.iter().filter(|(k, _)| self.seat_of(k).is_none()).collect();
         let mut filled = Vec::new();
         while friends + filled.len() < seats && !free.is_empty() {
             let (key, style) = free.remove(dice(free.len() as u32) as usize % free.len().max(1));
-            filled.push(Seat { key: key.clone(), buddy: Some(*style), away: false });
+            filled.push(Seat { buddy: Some(*style), ..Seat::friend(key) });
         }
         if friends + filled.len() < self.kind.min {
             return false;
@@ -378,6 +540,7 @@ impl Room {
         self.seats.extend(filled);
         self.board = Some((self.kind.new)(self.seats.len(), &self.options, now, dice));
         (self.started, self.since, self.touched) = (now, now, now);
+        self.heard = Some(now);
         true
     }
 
@@ -393,37 +556,70 @@ impl Room {
             return false;
         }
         self.touched = now;
-        if board.turn() != waiting {
+        // At Igloo 21 one seat may pick beat after beat: each gets its own wait.
+        if board.turn() != waiting || (self.kind.game == NightGame::Igloo21 && waiting.len() == 1) {
             self.since = now;
         }
+        self.seats[seat].missed = 0;
         self.settle(now);
         true
     }
 
     /// Say which friends are here. `true` if that changed a seat.
     pub fn presence(&mut self, here: impl Fn(&str) -> bool) -> bool {
+        let stopped = self.stopped();
         let mut changed = false;
         for seat in self.seats.iter_mut().filter(|s| s.buddy.is_none()) {
             let away = !here(&seat.key);
             changed |= seat.away != away;
             seat.away = away;
         }
+        self.back |= stopped && !self.stopped();
         changed
+    }
+
+    /// A pot game's clocks stand still while no friend still in it is there.
+    fn stopped(&self) -> bool {
+        self.stake.is_some() && self.board.is_some() && self.ended.is_none() && !self.anyone_there()
+    }
+
+    fn anyone_there(&self) -> bool {
+        self.seats.iter().any(|s| s.buddy.is_none() && !s.away)
+    }
+
+    /// A pot room read back from disk: a restart costs nobody a turn.
+    pub fn resume(&mut self, now: u64) {
+        if self.stake.is_some() && self.heard.is_none() {
+            (self.since, self.touched, self.heard) = (now, now, Some(now));
+        }
+    }
+
+    /// Note that a friend still in is there just now (after `presence`).
+    pub fn hear(&mut self, now: u64) {
+        if self.anyone_there() {
+            self.heard = Some(now);
+        }
+    }
+
+    /// A pot game under way that nobody still in has been at for `ms`.
+    pub fn abandoned(&self, now: u64, ms: u64) -> bool {
+        self.stake.is_some() && self.board.is_some() && self.ended.is_none() && self.heard.is_some_and(|t| now >= t + ms)
     }
 
     /// When `seat`, waited on since `self.since`, is moved for.
     fn moves_at(&self, seat: usize) -> Option<(u64, BotStyle)> {
         let at = self.seats.get(seat)?;
         // A friend's own buddy is not known here: it plays plainly.
-        let plain = BotStyle { temper: Temper::Sleepy, skill: 1 };
         match at.buddy {
             Some(style) => Some((self.since + BOT_MS, style)),
+            // At a pot table the whole turn is theirs, there or not.
+            None if self.stake.is_some() => Some((self.since + u64::from(self.kind.turn_secs.unwrap_or(self.kind.pot_turn)) * 1000, PLAIN)),
             None if self.slow() => None,
             None => {
                 let limit = self.turn_limit();
                 let full = limit.map(|s| self.since + u64::from(s) * 1000);
                 let short = (at.away && limit.is_some()).then_some(self.since + AWAY_MS);
-                full.into_iter().chain(short).min().map(|t| (t, plain))
+                full.into_iter().chain(short).min().map(|t| (t, PLAIN))
             }
         }
     }
@@ -435,20 +631,24 @@ impl Room {
 
     /// The next time anything happens by itself.
     pub fn next_due(&self) -> Option<u64> {
-        let board = self.board.as_ref().filter(|_| self.ended.is_none())?;
+        let board = self.board.as_ref().filter(|_| self.ended.is_none() && !self.stopped())?;
         board.turn().into_iter().filter_map(|s| self.moves_at(s).map(|m| m.0)).chain(board.next_due()).min()
     }
 
     /// Do one thing that is due by `now`; `true` if something happened. Buddies
     /// move one at a time, so that each move is seen.
     pub fn tick(&mut self, now: u64, dice: &mut Dice) -> bool {
-        if self.ended.is_some() {
+        if self.ended.is_some() || self.stopped() {
             return false;
+        }
+        if std::mem::take(&mut self.back) {
+            self.since = now;
         }
         let Some(board) = &self.board else { return false };
         let waiting = board.turn();
         let due = waiting.iter().filter_map(|&s| self.moves_at(s).map(|(t, style)| (t, s, style))).filter(|m| m.0 <= now).min_by_key(|m| m.0);
         let own = board.next_due().is_some_and(|t| t <= now);
+        let mut ran_out = None;
         let Some(board) = &mut self.board else { return false };
         if own {
             board.tick(now, dice);
@@ -458,6 +658,7 @@ impl Room {
                 self.since = now;
                 return false;
             }
+            ran_out = Some(seat).filter(|&s| self.stake.is_some() && self.seats[s].buddy.is_none());
         } else {
             return false;
         }
@@ -465,29 +666,131 @@ impl Room {
         if board.turn() != waiting || due.is_some() {
             self.since = now;
         }
+        if let Some(seat) = ran_out {
+            self.seats[seat].missed = self.seats[seat].missed.saturating_add(1);
+            if self.seats[seat].missed >= MOST_MISSED {
+                self.put_out(seat);
+            }
+        }
         self.settle(now);
         true
     }
 
-    /// Note the end, once.
+    /// Note the end, once. A pot game's report waits for `paid`.
     fn settle(&mut self, now: u64) {
         if self.ended.is_some() {
             return;
         }
-        let Some(winners) = self.board.as_ref().and_then(|b| b.winners()) else { return };
-        self.ended = Some(now);
-        // A game with one friend is practice.
-        if self.players.len() < 2 || !self.board.as_ref().is_some_and(|b| b.counts()) {
+        if self.stake.is_some() {
+            let mut still_in = (0..self.seats.len()).filter(|&s| !self.seats[s].out);
+            if let (Some(seat), None) = (still_in.next(), still_in.next()) {
+                (self.last_in, self.ended) = (Some(seat), Some(now));
+                return;
+            }
+        }
+        if self.board.as_ref().and_then(|b| b.winners()).is_none() {
             return;
+        }
+        self.ended = Some(now);
+        if self.stake.is_none() {
+            self.report = self.reported(now);
+        }
+    }
+
+    /// What Game Night hears of the game, which ended at `ended`.
+    fn reported(&self, ended: u64) -> Option<Finished> {
+        let board = self.board.as_ref()?;
+        let pot = self.stake.is_some();
+        // A game with one friend is practice. Igloo 21 for the pot is no night's game.
+        if self.players.len() < 2 || (pot && self.kind.game == NightGame::Igloo21) || (self.last_in.is_none() && !board.counts()) {
+            return None;
         }
         // A seat a friend began in is theirs to win, even if their buddy
         // finished it; a buddy's own seat wins for nobody.
         let friend = |s: usize| self.seats.get(s).filter(|s| self.players.contains(&s.key)).map(|s| s.key.clone());
-        let winners = winners.into_iter().filter_map(friend).collect();
+        let winners = self.winners().into_iter().filter_map(friend).collect();
         // Nothing is said about a buddy's own seat.
-        let told = self.board.as_ref().and_then(|b| b.moment());
+        let told = if self.last_in.is_some() { None } else { board.moment() };
         let moment = told.and_then(|t| Some(Moment { word: t.word.to_owned(), about: friend(t.about)?, by: t.by.and_then(friend), n: t.n }));
-        self.report = Some(Finished { game: self.kind.game, started: self.started / 1000, ended: now / 1000, players: self.players.clone(), winners, moment });
+        Some(Finished { game: self.kind.game, started: self.started / 1000, ended: ended / 1000, players: self.players.clone(), winners, moment, pot })
+    }
+
+    /// A finished pot game's seats still in, in the order they came in: the
+    /// game's `places` without those out, and nobody missing or twice.
+    fn places(&self) -> Vec<Vec<usize>> {
+        if let Some(seat) = self.last_in {
+            return vec![vec![seat]];
+        }
+        let mut left: Vec<usize> = (0..self.seats.len()).filter(|&s| !self.seats[s].out).collect();
+        let given = self.board.as_ref().map(|b| b.places(self.seats.len())).unwrap_or_default();
+        let mut places = Vec::new();
+        for mut group in given {
+            group.retain(|seat| left.iter().position(|s| s == seat).map(|at| left.remove(at)).is_some());
+            if !group.is_empty() {
+                places.push(group);
+            }
+        }
+        if !left.is_empty() {
+            places.push(left);
+        }
+        places
+    }
+
+    fn winners(&self) -> Vec<usize> {
+        let of_board = self.board.as_ref().and_then(|b| b.winners());
+        if self.stake.is_none() {
+            return of_board.unwrap_or_default();
+        }
+        if self.ended.is_none() {
+            return Vec::new();
+        }
+        let first = self.places().into_iter().next().unwrap_or_default();
+        // A draw of everyone still in is still nobody's win.
+        let draw = self.last_in.is_none() && of_board.is_some_and(|w| w.is_empty()) && first.len() == self.seats.iter().filter(|s| !s.out).count();
+        if draw {
+            Vec::new()
+        } else {
+            first
+        }
+    }
+
+    /// What a pot game that is over came to, by the friend's key: one due for
+    /// everyone who paid, and no shell more or less than they put in. `at`:
+    /// seconds since 1970.
+    pub fn dues(&self, at: u64) -> Vec<(String, Due)> {
+        let Some(stake) = self.stake.filter(|_| self.ended.is_some()) else { return Vec::new() };
+        let paid = self.seats.len();
+        let pays = pot::pays(stake, paid, &self.places());
+        let due = |(i, seat): (usize, &Seat)| {
+            let lost = if pays.is_empty() { (1, stake) } else { (paid as u8, 0) };
+            let (place, pay) = pays.iter().find(|p| p.0 == i).map_or(lost, |p| (p.1, p.2));
+            (seat.key.clone(), Due { ticket: seat.ticket, game: self.kind.game, room: self.id, stake, pay, place, of: paid as u8, at })
+        };
+        self.seats.iter().enumerate().map(due).collect()
+    }
+
+    /// The pot is on disk: the result may be told, and the report is made.
+    pub fn paid(&mut self, now: u64) {
+        let Some(ended) = self.ended.filter(|_| self.stake.is_some() && !self.settled) else { return };
+        (self.settled, self.touched) = (true, now);
+        self.report = self.reported(ended);
+    }
+
+    /// The PC `from` signed in as `to`: its seat at a pot table is the
+    /// account's, unless the account sits here already. `true` if anything
+    /// changed.
+    pub fn takeover(&mut self, from: &str, to: &str) -> bool {
+        if self.stake.is_none() || self.seats.iter().any(|s| s.key == to) {
+            return false;
+        }
+        let mut had = false;
+        for key in self.seats.iter_mut().map(|s| &mut s.key).chain(&mut self.players).chain(&mut self.invited) {
+            if key == from {
+                to.clone_into(key);
+                had = true;
+            }
+        }
+        had
     }
 
     /// Once a game that counts is over: did `key` win it?
@@ -506,7 +809,8 @@ impl Room {
         let your = self.seat_of(key);
         let board = self.board.as_ref();
         let turn = board.filter(|_| self.ended.is_none()).map(|b| b.turn()).unwrap_or_default();
-        let left = your.filter(|s| turn.contains(s)).and_then(|s| self.moves_at(s)).map(|(t, _)| t.saturating_sub(now));
+        let settling = self.stake.is_some() && self.ended.is_some() && !self.settled;
+        let left = your.filter(|s| turn.contains(s) && !self.stopped()).and_then(|s| self.moves_at(s)).map(|(t, _)| t.saturating_sub(now));
         RoomView {
             id: self.id,
             game: self.kind.game,
@@ -514,12 +818,15 @@ impl Room {
             host: self.host().map(str::to_owned),
             your,
             started: self.board.is_some(),
-            over: self.ended.is_some(),
-            winners: board.and_then(|b| b.winners()).unwrap_or_default(),
+            over: self.ended.is_some() && !settling,
+            stake: self.stake,
+            settling,
+            // Nobody is told how it came out before the pot is written down.
+            winners: if settling { Vec::new() } else { self.winners() },
             turn,
             left_ms: left,
             invited: self.invited.clone(),
-            slow: self.slow(),
+            slow: self.slow() && self.stake.is_none(),
             view: board.filter(|_| your.is_some() || self.kind.watchable).map(|b| b.view(your)),
         }
     }
@@ -537,6 +844,9 @@ impl Room {
             ended: self.ended,
             since: self.since,
             touched: self.touched,
+            stake: self.stake,
+            settled: self.settled,
+            last_in: self.last_in,
         }
     }
 
@@ -547,7 +857,7 @@ impl Room {
             Some(state) => Some((kind.load)(state)?),
             None => None,
         };
-        let Saved { id, seats, invited, options, players, started, ended, since, touched, .. } = saved;
-        Some(Room { id, kind, seats, invited, options, board, players, started, ended, since, touched, report: None })
+        let Saved { id, seats, invited, options, players, started, ended, since, touched, stake, settled, last_in, .. } = saved;
+        Some(Room { id, kind, seats, invited, options, board, players, started, ended, since, touched, report: None, stake, settled, last_in, back: false, heard: None })
     }
 }

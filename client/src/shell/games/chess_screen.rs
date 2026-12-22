@@ -734,3 +734,18 @@ impl Screen for ChessScreen {
         true
     }
 }
+
+/// Chess's trophy on the shelf: a knight on a plinth, in line art.
+pub(in crate::shell) fn trophy(painter: &egui::Painter, rect: egui::Rect, color: egui::Color32) {
+    let at = |x: f32, y: f32| egui::pos2(rect.left() + x * rect.width(), rect.top() + y * rect.height());
+    let line = (rect.height() / 22.0).clamp(1.0, 2.0);
+    let paths: [&[(f32, f32)]; 3] = [
+        &[(0.34, 0.74), (0.4, 0.58), (0.54, 0.44), (0.4, 0.46), (0.3, 0.52), (0.23, 0.42), (0.42, 0.22), (0.48, 0.08), (0.56, 0.18), (0.72, 0.32), (0.75, 0.55), (0.66, 0.74)],
+        &[(0.28, 0.74), (0.72, 0.74), (0.72, 0.82), (0.28, 0.82), (0.28, 0.74)],
+        &[(0.22, 0.82), (0.78, 0.82), (0.78, 0.93), (0.22, 0.93), (0.22, 0.82)],
+    ];
+    for path in paths {
+        painter.add(egui::Shape::line(path.iter().map(|&(x, y)| at(x, y)).collect(), egui::Stroke::new(line, color)));
+    }
+    painter.circle_filled(at(0.51, 0.27), line, color);
+}

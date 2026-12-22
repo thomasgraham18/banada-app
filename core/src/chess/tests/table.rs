@@ -66,6 +66,7 @@ fn a_whole_game_to_checkmate_reported_once() {
             players: vec!["a".into(), "b".into()],
             winners: vec!["a".into()],
             moment: Some(Moment { word: "quick_mate".into(), about: "b".into(), by: Some("a".into()), n: 3 }),
+            pot: false,
         }
     );
     assert!(room.take_finished().is_none());

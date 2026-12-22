@@ -9,6 +9,7 @@ use serde_json::Value;
 use super::{takes_draw, think, Draw, End, Game, How, Move, Side, Style, WALRUS_LEVEL};
 use crate::{
     gamenight_result::NightGame,
+    pot::Pot,
     rooms::{BotStyle, Dice, Rules, Told},
 };
 
@@ -229,6 +230,11 @@ impl Rules for Table {
     const MAX_SEATS: usize = 2;
     const TURN_SECS: Option<u32> = None;
     const WATCHABLE: bool = true;
+
+    /// Friends may play it for shells (live only: a by-post game is refused a stake).
+    const POT: Pot = Pot::May;
+    /// The clock is what matters; a single think may take this long.
+    const POT_TURN: u32 = 5 * 60;
 
     type Move = Play;
     type View = View;
