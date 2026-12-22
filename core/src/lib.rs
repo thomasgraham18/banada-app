@@ -12,6 +12,7 @@ pub mod doorbell;
 pub mod error;
 pub mod fetch;
 pub mod hands;
+pub mod holdem;
 pub mod identity;
 pub mod install;
 pub mod loopback;
