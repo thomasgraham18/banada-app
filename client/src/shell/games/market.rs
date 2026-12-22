@@ -57,17 +57,14 @@ impl Market {
                 if Opened::of(&desk.settings.get().buddy).has(Page::SnowMarket) {
                     month_card(ui, week, &today, desk);
                 }
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = space::S;
-                    for tab in Tab::ALL {
-                        if tab_button(ui, tab.label(), self.tab == tab && !self.on_village) {
-                            (self.tab, self.looking_at, self.on_village) = (tab, None, false);
-                        }
+                let labels: Vec<&str> = Tab::ALL.iter().map(|t| t.label()).chain(["Village"]).collect();
+                let chosen = Tab::ALL.iter().position(|&t| !self.on_village && t == self.tab).unwrap_or(Tab::ALL.len());
+                if let Some(i) = kit::tabs(ui, &labels, chosen) {
+                    match Tab::ALL.get(i) {
+                        Some(&tab) => (self.tab, self.looking_at, self.on_village) = (tab, None, false),
+                        None => (self.on_village, self.village) = (true, Default::default()),
                     }
-                    if tab_button(ui, "Village", self.on_village) {
-                        (self.on_village, self.village) = (true, Default::default());
-                    }
-                });
+                }
                 if self.tab == Tab::Corner && !self.on_village {
                     ui.add_space(space::S);
                     ui.label(RichText::new("Three things fit on the ground by the igloo. Set one out and the oldest goes inside.").font(text(13.0)).color(kit::pal::muted()));
@@ -185,22 +182,6 @@ fn month_buy(ui: &mut egui::Ui, item: Item, week: u64, today: &str, desk: &mut D
         let words = day.map_or_else(|| "By your igloo.".to_owned(), |day| format!("By your igloo since {day}."));
         ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::mint()));
     }
-}
-
-fn tab_button(ui: &mut egui::Ui, label: &str, on: bool) -> bool {
-    let color = if on { kit::pal::warm_white() } else { kit::pal::muted() };
-    let galley = ui.painter().layout_job(kit::spaced_job(&label.to_uppercase(), mono(12.0), color, 0.14));
-    let (rect, response) = ui.allocate_exact_size(galley.size() + vec2(28.0, 16.0), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
-    let painter = ui.painter();
-    if on {
-        kit::paint::neon_line(painter, vec![rect.left_bottom(), rect.right_bottom()], 2.0, kit::accent());
-    } else {
-        let line = if response.hovered() { kit::accent() } else { kit::look().line };
-        painter.hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, line));
-    }
-    painter.galley(rect.center() - galley.size() / 2.0, galley, color);
-    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
 /// Is it in use (worn, standing outside, or switched on)?

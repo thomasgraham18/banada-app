@@ -43,7 +43,7 @@ use mccp_core::{
     mcserver::{self, Eula, Launch, Loader, ModInfo, ServerInfo},
 };
 use banada_ui as kit;
-use eframe::egui::{self, Align, Layout, Margin, RichText, Sense};
+use eframe::egui::{self, Align, Layout, Margin, RichText};
 
 use serde::{Deserialize, Serialize};
 
@@ -702,38 +702,21 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
     }
 }
 
-/// The row of tabs under the header: mono capitals, the chosen one cyan and underlined.
+/// The row of tabs under the header: filled boxes, on a second line rather
+/// than off the edge of a small window.
 fn tabs(ui: &mut egui::Ui, current: &mut Tab, extra: Option<&str>) {
-    // On a second line rather than off the edge of a small window (which took
-    // the page's right side along).
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-        for tab in Tab::ALL {
-            let label = match (tab, extra) {
-                (Tab::Extra, None) => continue,
-                (Tab::Extra, Some(label)) => label,
-                _ => tab.label(),
-            };
-            let chosen = *current == tab;
-            let color = if chosen { accent() } else { kit::pal::muted() };
-            let response = kit::mono_label(ui, label, 12.0, color, 0.2).interact(Sense::click());
-            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, label));
-            if chosen {
-                let r = response.rect;
-                ui.painter().hline(r.x_range(), r.bottom() + 4.0, egui::Stroke::new(1.5, accent()));
-            }
-            if response.hovered() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
-            if response.clicked() {
-                *current = tab;
-            }
-            ui.add_space(20.0);
-        }
-    });
-    ui.add_space(6.0);
-    kit::divider(ui);
+    let shown: Vec<(Tab, &str)> = Tab::ALL
+        .into_iter()
+        .filter_map(|tab| match tab {
+            Tab::Extra => extra.map(|label| (tab, label)),
+            _ => Some((tab, tab.label())),
+        })
+        .collect();
+    let labels: Vec<&str> = shown.iter().map(|t| t.1).collect();
+    let chosen = shown.iter().position(|t| t.0 == *current).unwrap_or(0);
+    if let Some(i) = kit::tabs(ui, &labels, chosen) {
+        *current = shown[i].0;
+    }
 }
 
 fn status_badge(ui: &mut egui::Ui, state: Option<&State>) {
