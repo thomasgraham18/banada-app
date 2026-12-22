@@ -15,7 +15,7 @@ use super::{
     *,
 };
 use crate::{
-    games::economy,
+    games::{economy, stats},
     services::hands::{Hands, Problem},
     shell::buddy::lineup,
 };
@@ -194,6 +194,9 @@ impl Daily {
     pub fn poll(&mut self, ui: &egui::Ui, desk: &mut Desk, time: f64) {
         if let Some(before) = self.hands.poll() {
             self.heard(before, time);
+        }
+        if let Some(answer) = self.hands.answer().filter(|a| stats::daily_due(desk.igloo.get(), a)) {
+            desk.igloo.update(|i| stats::daily(i, answer));
         }
         let round = self.hands.answer().and_then(|a| a.round.as_ref()).cloned();
         self.felt.lay(ui, round.as_ref(), true, desk.moves, time);
@@ -913,6 +916,9 @@ mod tests {
             assert!(said.contains(want), "{want}: {said}");
         }
         assert_eq!(rig.igloo.get().shells, 100 + REWARD_SHELLS);
+        // Every hand of the run once, however many frames.
+        let hands = rig.daily.hands.answer().map_or(0, |a| a.past.len()) as u64;
+        assert_eq!((rig.igloo.get().stats.twentyone.daily.rounds, hands), (hands, 10));
     }
 
     #[test]

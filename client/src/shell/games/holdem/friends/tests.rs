@@ -144,6 +144,17 @@ fn a_finished_game_is_paid_once_and_told() {
     rig.settle();
     assert_eq!(rig.igloo.get().shells, 1270);
     assert!(rig.igloo.get().poker.finished);
+    // And for the counters, once.
+    let results = rig.igloo.get().stats.games["holdem"].friends;
+    assert_eq!(results.won + results.lost, 1);
+}
+
+#[test]
+fn a_hand_that_ended_is_counted_once() {
+    let mut rig = Rig::new("showdown", "counted");
+    rig.settle();
+    rig.settle();
+    assert_eq!(rig.igloo.get().stats.holdem.friends.hands, 1);
 }
 
 #[test]

@@ -23,7 +23,7 @@ mod pot;
 pub(super) use pot::PotTable;
 
 use crate::{
-    games::economy,
+    games::{economy, stats},
     services::table::{Problem, Service},
     shell::buddy::lineup,
 };
@@ -296,7 +296,12 @@ impl FriendsTable {
             self.heard = Instant::now();
             let sure = sure && self.pending.is_none() && !self.service.posting();
             if let Some(answer) = self.service.answer() {
-                self.tell.extend(igloo.update(|i| economy::table_heard(i, answer, sure)));
+                self.tell.extend(igloo.update(|i| {
+                    let held = i.held;
+                    let got = economy::table_heard(i, answer, sure);
+                    stats::friends21(i, answer, held);
+                    got
+                }));
             }
         }
         let lost = self.service.failures() >= TRIES && self.heard.elapsed() >= GIVE_UP;
@@ -1229,6 +1234,8 @@ mod tests {
         // 100, plus 100 back and the bonus; 50 were already held.
         assert_eq!((rig.igloo.get().shells, rig.igloo.get().held, rig.igloo.get().last_paid), (205, None, 99));
         assert!(rig.table.service.answer().is_some_and(|a| a.owed.is_empty()), "the site was told");
+        let t = &rig.igloo.get().stats.twentyone.friends;
+        assert_eq!((t.rounds, t.put, t.back), (1, 50, 100), "once, by the site's sums");
     }
 
     #[test]

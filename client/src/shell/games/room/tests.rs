@@ -321,6 +321,9 @@ fn the_end_is_counted_told_and_said_back() {
     assert_eq!((rig.says("you won 100 shells."), rig.says("a made-up board")), (1, 1), "{:?}", rig.said);
     assert_eq!(rig.notes.newest_first().count(), 0, "it was looked at");
     assert!(rig.asked().contains(&Ask::PotGot { ticket: 7 }));
+    // And for the counters, once.
+    let results = rig.igloo.get().stats.games["dice"].friends;
+    assert_eq!(results.won + results.drawn + results.lost, 1);
 }
 
 #[test]

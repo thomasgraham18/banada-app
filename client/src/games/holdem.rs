@@ -15,6 +15,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use super::{
     economy::holdem::solo_prize,
     save::{known, IglooSave},
+    stats,
 };
 
 /// Up when a saved hand would no longer play out the same: it is then dealt
@@ -282,9 +283,10 @@ pub fn street(game: &mut Game) -> bool {
     dealt
 }
 
-/// What came of the hand and the game, into the save: the feats, the places
-/// and the prize. Safe to call after every change.
+/// What came of the hand and the game, into the save: the feats, the places,
+/// the prize and the counters. Safe to call after every change.
 pub fn record(save: &mut IglooSave, game: &Game) {
+    stats::holdem_solo(save, game);
     if let Some((hand, outcome)) = game.hand().and_then(|h| h.outcome().map(|o| (h, o))) {
         if !hand.seat(ME).is_some_and(|s| s.folded || !s.in_hand) {
             let cards = [mine(hand, ME).cards, hand.board().to_vec()].concat();
@@ -303,6 +305,7 @@ pub fn record(save: &mut IglooSave, game: &Game) {
     let places: Vec<usize> = result.iter().map(|f| f.seat).collect();
     let place = places.iter().position(|&s| s == ME).map_or(places.len(), |i| i + 1);
     let paid = solo_prize(save, place);
+    stats::holdem_result(save, true, place == 1);
     save.poker.finished = true;
     if let Some(solo) = &mut save.poker.solo {
         (solo.places, solo.paid) = (places, paid);
@@ -320,6 +323,7 @@ pub fn give_up(save: &mut IglooSave) {
     });
     places.push(ME);
     let paid = solo_prize(save, places.len());
+    stats::holdem_result(save, true, false);
     if let Some(solo) = &mut save.poker.solo {
         (solo.places, solo.paid) = (places, paid);
     }

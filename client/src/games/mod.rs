@@ -16,5 +16,6 @@ pub mod holdem;
 pub mod market;
 pub mod pulse;
 pub mod save;
+pub mod stats;
 pub mod village;
 pub mod visits;
