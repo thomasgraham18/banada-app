@@ -43,7 +43,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx, past_help: &[HelpSession], owner: &s
             ui.add_space(space::S);
             if cx.notes.is_empty() {
                 ui.label(
-                    RichText::new("Nothing yet. Installs and other work will show up here.").color(kit::MUTED),
+                    RichText::new("Nothing yet. Installs and other work will show up here.").color(kit::pal::muted()),
                 );
             } else {
                 kit::card(ui, |ui| {
@@ -83,13 +83,13 @@ fn help_row(ui: &mut egui::Ui, session: &HelpSession) {
             } else {
                 format!("{} didn't connect", session.helper)
             };
-            ui.label(RichText::new(title).font(text_strong(14.0)).color(kit::TEXT));
+            ui.label(RichText::new(title).font(text_strong(14.0)).color(kit::pal::text()));
             if !session.note.is_empty() {
-                ui.label(RichText::new(&session.note).font(text(13.0)).color(kit::TEXT_BODY));
+                ui.label(RichText::new(&session.note).font(text(13.0)).color(kit::pal::text_body()));
             }
         },
         |ui| {
-            ui.label(RichText::new(mccp_core::time::local_words(session.asked)).font(kit::mono(12.0)).color(kit::MUTED));
+            ui.label(RichText::new(mccp_core::time::local_words(session.asked)).font(kit::mono(12.0)).color(kit::pal::muted()));
         },
     );
 }
@@ -100,9 +100,9 @@ fn task_card(ui: &mut egui::Ui, task: &TaskInfo) -> bool {
         let ((), cancel) = kit::split_row(
             ui,
             |ui| {
-                ui.label(RichText::new(&task.name).font(text_strong(15.0)).color(kit::TEXT));
+                ui.label(RichText::new(&task.name).font(text_strong(15.0)).color(kit::pal::text()));
                 if !task.status.is_empty() {
-                    ui.label(RichText::new(&task.status).color(kit::TEXT_BODY));
+                    ui.label(RichText::new(&task.status).color(kit::pal::text_body()));
                 }
             },
             |ui| task.cancellable && kit::secondary_button(ui, "Cancel", true),
@@ -140,19 +140,19 @@ pub fn notification_row(ui: &mut egui::Ui, note: &Notification) {
                 ui.add_space(space::XS);
                 ui.vertical(|ui| {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(&note.title).font(text_strong(14.0)).color(kit::TEXT));
+                        ui.label(RichText::new(&note.title).font(text_strong(14.0)).color(kit::pal::text()));
                         if !note.read {
                             kit::badge(ui, "New", Tone::Accent);
                         }
                     });
                     if !note.body.is_empty() {
-                        ui.label(RichText::new(&note.body).font(text(13.0)).color(kit::TEXT_BODY));
+                        ui.label(RichText::new(&note.body).font(text(13.0)).color(kit::pal::text_body()));
                     }
                 });
             });
         },
         |ui| {
-            ui.label(RichText::new(&note.time).font(kit::mono(12.0)).color(kit::MUTED));
+            ui.label(RichText::new(&note.time).font(kit::mono(12.0)).color(kit::pal::muted()));
         },
     );
 }

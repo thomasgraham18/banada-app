@@ -10,6 +10,10 @@ pub enum Deed {
     Played(u32),
     /// A slide in Snow Run.
     Slide,
+    /// A few minutes in one of the buddy's games today.
+    Together,
+    /// A buddy went visiting, or one came over.
+    Visit,
 }
 
 impl Deed {
@@ -20,6 +24,8 @@ impl Deed {
             Deed::Tool(tool) => format!("tool:{}", tool.word()),
             Deed::Played(minutes) => format!("played:{minutes}"),
             Deed::Slide => "slide".to_owned(),
+            Deed::Together => "together".to_owned(),
+            Deed::Visit => "visit".to_owned(),
         }
     }
 }
@@ -33,8 +39,6 @@ pub enum Tool {
 }
 
 impl Tool {
-    pub const ALL: [Tool; 4] = [Tool::CheckPc, Tool::Repair, Tool::Help, Tool::Send];
-
     pub fn word(self) -> &'static str {
         match self {
             Tool::CheckPc => "check-pc",

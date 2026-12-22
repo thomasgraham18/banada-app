@@ -50,6 +50,8 @@
 //! * [`release`]: the app's own releases: the signing key ([`keygen`]) and
 //!   publishing a version into the site's `app/` folder ([`release()`]).
 //! * [`site_settings`]: the owner's message and name (`mock/site.json`), written into the catalog.
+//! * [`mc_friends`]: which friends belong on the Minecraft server's whitelist.
+//! * [`mojang`]: whose Minecraft account a name is.
 //! * [`inbox`]: install outcomes and reports friends' apps post to the server.
 //! * [`help`]: friends asking for remote help ("Request help") right now.
 //! * [`help_history`]: the help sessions that are over, and the owner's notes.
@@ -73,8 +75,10 @@ pub mod health;
 pub mod help;
 pub mod help_history;
 pub mod inbox;
+pub mod mc_friends;
 pub mod mcsync;
 pub mod minecraft;
+pub mod mojang;
 mod night;
 pub mod pack_details;
 pub mod prism_sync;

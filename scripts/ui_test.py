@@ -580,7 +580,7 @@ def states(mcp, look):
     do("winter")
     settle(6)  # the year's files are looked at every few seconds
     look("winter-parcel", page("home"))
-    press(find("Unwrap", 1))
+    press(reach(mcp, "Unwrap"))
     look("winter-card")
     for _ in range(8):
         if any(w.name == "Copy picture" for w in on_screen()):
@@ -589,7 +589,21 @@ def states(mcp, look):
         settle()
     look("winter-postcard")
     escape()
-    look("keepsakes", page("buddy", "Keepsakes"))
+    def tab(name, to=None):
+        def go():
+            page("buddy")()
+            press(reach(mcp, name))
+            reach(mcp, to) if to else top(mcp)
+        return go
+
+    look("keepsakes", tab("Collection", "Keepsakes"))
+    look("buddy-about", tab("About"))
+    # A buddy hatched today: what is still frozen.
+    for command in ["buddy fox hatchling", "as-new"]:
+        do(command)
+    settle()
+    look("buddy-new", tab("Today", "Things to do together"))
+    look("igloo-21-new", page("igloo-21"))
 
 
 def tour(folder, pages):

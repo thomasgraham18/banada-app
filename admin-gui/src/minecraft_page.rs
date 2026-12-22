@@ -133,7 +133,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                         "Your Prism Launcher instances, for friends to install and play in one click. Change and test \
                          mods in Prism, then sync them to friends and your server here.",
                     )
-                    .color(DESC),
+                    .color(kit::pal::text_body()),
                 );
                 ui.add_space(20.0);
                 message_line(ui, app);
@@ -156,7 +156,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                 }
                 if packs.is_empty() {
                     kit::card(ui, |ui| {
-                        ui.label(RichText::new("No Minecraft packs yet. Use + New from Prism.").color(MUTED));
+                        ui.label(RichText::new("No Minecraft packs yet. Use + New from Prism.").color(kit::pal::muted()));
                     });
                 }
                 for pack in &packs {
@@ -181,15 +181,15 @@ fn draw_pending(ui: &mut egui::Ui, pending: &mut PendingImport, busy: bool) -> O
             Some(id) => format!("Import a newer export into {id}"),
             None => "Import a new Minecraft pack".to_owned(),
         };
-        ui.label(RichText::new(title).font(bold(16.0)).color(TEXT));
-        ui.label(RichText::new(pending.zip.display().to_string()).font(mono(12.0)).color(MUTED));
+        ui.label(RichText::new(title).font(bold(16.0)).color(kit::pal::text()));
+        ui.label(RichText::new(pending.zip.display().to_string()).font(mono(12.0)).color(kit::pal::muted()));
         ui.add_space(8.0);
         match &p.info {
             Ok(info) => {
-                ui.label(RichText::new(info.summary()).color(TEXT));
+                ui.label(RichText::new(info.summary()).color(kit::pal::text()));
             }
             Err(why) => {
-                ui.label(RichText::new(format!("This isn't a Prism instance export: {why}.")).color(RED));
+                ui.label(RichText::new(format!("This isn't a Prism instance export: {why}.")).color(kit::pal::error()));
             }
         }
         ui.add_space(8.0);
@@ -197,23 +197,23 @@ fn draw_pending(ui: &mut egui::Ui, pending: &mut PendingImport, busy: bool) -> O
             cols[0].label(
                 RichText::new(format!("Ships: {} · {}", plural(p.ships.len(), "file"), human_size(p.total_bytes())))
                     .font(bold(14.0))
-                    .color(GREEN),
+                    .color(kit::pal::mint()),
             );
             for (group, n) in ExportPreview::groups(p.ships.keys()) {
-                cols[0].label(RichText::new(format!("{group}  ({n})")).font(mono(12.0)).color(DESC));
+                cols[0].label(RichText::new(format!("{group}  ({n})")).font(mono(12.0)).color(kit::pal::text_body()));
             }
             cols[1].label(
-                RichText::new(format!("Never ships: {}", plural(p.never.len(), "file"))).font(bold(14.0)).color(AMBER),
+                RichText::new(format!("Never ships: {}", plural(p.never.len(), "file"))).font(bold(14.0)).color(kit::pal::amber()),
             );
             cols[1].label(
                 RichText::new("Worlds and their backups, screenshots, logs, crash reports, Distant Horizons data and map/waypoint data stay with each player.")
-                    .color(MUTED),
+                    .color(kit::pal::muted()),
             );
             for (group, n) in ExportPreview::groups(p.never.iter()) {
-                cols[1].label(RichText::new(format!("{group}  ({n})")).font(mono(12.0)).color(DESC));
+                cols[1].label(RichText::new(format!("{group}  ({n})")).font(mono(12.0)).color(kit::pal::text_body()));
             }
             for (path, why) in p.ignored.iter().take(10) {
-                cols[1].label(RichText::new(format!("Left out: {path} ({why})")).color(MUTED));
+                cols[1].label(RichText::new(format!("Left out: {path} ({why})")).color(kit::pal::muted()));
             }
         });
         ui.add_space(10.0);
@@ -233,7 +233,7 @@ fn draw_pending(ui: &mut egui::Ui, pending: &mut PendingImport, busy: bool) -> O
             if primary_button(ui, "Import and publish", ok && !busy) {
                 todo = Some(Do::Import);
             }
-            if link(ui, "Cancel", MUTED, true) {
+            if link(ui, "Cancel", kit::pal::muted(), true) {
                 todo = Some(Do::CancelImport);
             }
         });
@@ -249,7 +249,7 @@ fn draw_pack(ui: &mut egui::Ui, app: &mut App, pack: &PackDoc, busy: bool) -> Op
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(&row.name).font(bold(15.0)).color(TEXT));
+                    ui.label(RichText::new(&row.name).font(bold(15.0)).color(kit::pal::text()));
                     kit::badge(ui, row.status.0, row.status.1);
                 });
                 if let Some(info) = plan.as_ref().and_then(|p| p.manifest.minecraft.as_ref()) {
@@ -260,12 +260,12 @@ fn draw_pack(ui: &mut egui::Ui, app: &mut App, pack: &PackDoc, busy: bool) -> Op
                     if let Some(author) = &info.author {
                         line.push_str(&format!(" · by {author}"));
                     }
-                    ui.label(RichText::new(line).color(DESC));
+                    ui.label(RichText::new(line).color(kit::pal::text_body()));
                 }
-                ui.label(RichText::new(&row.detail).color(MUTED));
+                ui.label(RichText::new(&row.detail).color(kit::pal::muted()));
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if link(ui, "Delete", RED, !busy) {
+                if link(ui, "Delete", kit::pal::error(), !busy) {
                     todo = Some(Do::Mods(Act::AskDelete(DeleteTarget::Pack(row.game.clone(), row.id.clone()))));
                 }
                 if outline_button(ui, "Edit details", !busy && app.minecraft.editing.is_none()) {
@@ -284,7 +284,7 @@ fn draw_pack(ui: &mut egui::Ui, app: &mut App, pack: &PackDoc, busy: bool) -> Op
         });
         if let Some(plan) = &plan {
             for problem in &plan.problems {
-                let color = if problem.is_error() { RED } else { AMBER };
+                let color = if problem.is_error() { kit::pal::error() } else { kit::pal::amber() };
                 ui.label(RichText::new(&problem.text).color(color));
             }
         }
@@ -318,25 +318,25 @@ fn draw_pack(ui: &mut egui::Ui, app: &mut App, pack: &PackDoc, busy: bool) -> Op
             let server = form.server.trim();
             let server_ok = server.is_empty() || banada_admin::is_server_address(server);
             if !server_ok {
-                ui.label(RichText::new("A server looks like play.example.com or play.example.com:25565.").color(RED));
+                ui.label(RichText::new("A server looks like play.example.com or play.example.com:25565.").color(kit::pal::error()));
             }
             let version = form.new_version();
             if let Err(why) = &version {
-                ui.label(RichText::new(why).color(RED));
+                ui.label(RichText::new(why).color(kit::pal::error()));
             }
             ui.label(
                 RichText::new("Friends join the server when they press Play. Saving publishes the change to friends.")
-                    .color(MUTED),
+                    .color(kit::pal::muted()),
             );
             if form.linked {
                 let words = "Prism gets the version and author too. To send new mods under a new version, set it under Review and sync instead.";
-                ui.add(egui::Label::new(RichText::new(words).color(MUTED)).wrap());
+                ui.add(egui::Label::new(RichText::new(words).color(kit::pal::muted())).wrap());
             }
             ui.horizontal(|ui| {
                 if primary_button(ui, "Save and publish", server_ok && version.is_ok() && !form.name.trim().is_empty() && !busy) {
                     todo = Some(Do::SaveDetails);
                 }
-                if link(ui, "Cancel", MUTED, true) {
+                if link(ui, "Cancel", kit::pal::muted(), true) {
                     todo = Some(Do::CancelEdit);
                 }
             });

@@ -16,6 +16,7 @@
 
 mod backups;
 mod console;
+mod friends;
 pub mod log;
 mod live;
 mod mods;
@@ -224,6 +225,7 @@ pub struct McServerUi {
     mod_settings: modsettings::ModSettingsUi,
     backups: backups::BackupsUi,
     players: players::PlayersUi,
+    friends: friends::FriendsUi,
     live: live::LiveUi,
     /// When the current process was started (to find its crash report).
     started_at: Option<SystemTime>,
@@ -420,6 +422,8 @@ enum Do {
     OpenFile(PathBuf),
     SetAutoRestart(bool),
     Player(mccp_core::mcplayers::Action, String),
+    /// Undo "kept out" for a friend (by their key).
+    LetIn(String),
 }
 
 /// Runs every frame, whichever page is showing: notices the server ending
@@ -442,6 +446,9 @@ fn tick(page: &mut McServerUi, s: &mut Settings, extra: Option<&mut dyn ExtraTab
     }
     backups::tick(page, s);
     players::tick(page);
+    if let Some(folder) = &s.server {
+        friends::tick(page, folder);
+    }
     live::tick(page, s);
     let Some(state) = page.state() else { return };
     if state.is_alive() {
@@ -527,7 +534,7 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
                 todo = pressed;
             }
             if let Some((text, is_error)) = &page.message {
-                ui.add(egui::Label::new(RichText::new(text).color(if *is_error { RED } else { DESC })).wrap());
+                ui.add(egui::Label::new(RichText::new(text).color(if *is_error { kit::pal::error() } else { kit::pal::text_body() })).wrap());
                 ui.add_space(12.0);
             }
 
@@ -538,7 +545,7 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
                             "No server folder yet. Choose the folder your Minecraft server runs from \
                              (the one with its server jar or run.bat).",
                         )
-                        .color(MUTED),
+                        .color(kit::pal::muted()),
                     );
                 });
                 return;
@@ -546,15 +553,15 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
             if loading && page.scan.is_none() {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(RichText::new("Reading the server folder…").color(DESC));
+                    ui.label(RichText::new("Reading the server folder…").color(kit::pal::text_body()));
                 });
                 return;
             }
             if page.scan.as_ref().is_some_and(|scan| scan.info.is_err()) {
                 let e = page.scan.as_ref().and_then(|scan| scan.info.as_ref().err()).cloned().unwrap_or_default();
                 kit::card(ui, |ui| {
-                    ui.label(RichText::new(folder.display().to_string()).font(mono(12.0)).color(MUTED));
-                    ui.label(RichText::new(format!("Couldn't read this folder: {e}")).color(RED));
+                    ui.label(RichText::new(folder.display().to_string()).font(mono(12.0)).color(kit::pal::muted()));
+                    ui.label(RichText::new(format!("Couldn't read this folder: {e}")).color(kit::pal::error()));
                 });
                 return;
             }
@@ -605,7 +612,7 @@ fn tabs(ui: &mut egui::Ui, current: &mut Tab, extra: Option<&str>) {
                 _ => tab.label(),
             };
             let chosen = *current == tab;
-            let color = if chosen { accent() } else { MUTED };
+            let color = if chosen { accent() } else { kit::pal::muted() };
             let response = kit::mono_label(ui, label, 12.0, color, 0.2).interact(Sense::click());
             response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, label));
             if chosen {
@@ -661,12 +668,12 @@ fn overview(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> Optio
                         } else {
                             format!("ran for {}", format_duration(p.uptime()))
                         };
-                        ui.label(RichText::new(words).font(mono(13.0)).color(MUTED));
+                        ui.label(RichText::new(words).font(mono(13.0)).color(kit::pal::muted()));
                     }
                 });
                 if let Some(p) = &page.process {
                     ui.add_space(4.0);
-                    ui.add(egui::Label::new(RichText::new(p.plan().display()).font(mono(11.0)).color(MUTED)).truncate());
+                    ui.add(egui::Label::new(RichText::new(p.plan().display()).font(mono(11.0)).color(kit::pal::muted())).truncate());
                 }
             },
             |ui| {
@@ -694,7 +701,7 @@ fn overview(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> Optio
             ui.add_space(8.0);
             ui.label(
                 RichText::new("Kill ends the server at once: anything not yet saved in the world is lost. Use Stop if you can.")
-                    .color(AMBER),
+                    .color(kit::pal::amber()),
             );
             ui.horizontal(|ui| {
                 if outline_button(ui, "Yes, kill it", true) {
@@ -707,7 +714,7 @@ fn overview(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> Optio
         }
         if !alive && !eula_ok && info.is_some() {
             ui.add_space(8.0);
-            ui.label(RichText::new("The server can't start until Minecraft's EULA is accepted (below).").color(MUTED));
+            ui.label(RichText::new("The server can't start until Minecraft's EULA is accepted (below).").color(kit::pal::muted()));
         }
     });
     ui.add_space(16.0);
@@ -715,11 +722,11 @@ fn overview(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> Optio
     // The last crash, and restarting by itself.
     if matches!(state, Some(State::Stopped { crashed: true, .. })) {
         kit::card(ui, |ui| {
-            ui.label(RichText::new("The server crashed").font(bold(16.0)).color(RED));
+            ui.label(RichText::new("The server crashed").font(bold(16.0)).color(kit::pal::error()));
             match &page.crash {
                 Some((path, lines)) => {
                     for line in mcbackup::crash_summary(lines) {
-                        ui.add(egui::Label::new(RichText::new(line).font(mono(12.0)).color(TEXT)).wrap());
+                        ui.add(egui::Label::new(RichText::new(line).font(mono(12.0)).color(kit::pal::text())).wrap());
                     }
                     ui.add_space(4.0);
                     if link(ui, "Open the crash report", accent(), true) {
@@ -727,20 +734,20 @@ fn overview(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> Optio
                     }
                 }
                 None => {
-                    ui.label(RichText::new("It wrote no crash report: the Console tab shows its last lines.").color(DESC));
+                    ui.label(RichText::new("It wrote no crash report: the Console tab shows its last lines.").color(kit::pal::text_body()));
                 }
             }
         });
         ui.add_space(16.0);
     }
     ui.horizontal(|ui| {
-        kit::mono_label(ui, "Restart after a crash", 11.0, MUTED, 0.12);
+        kit::mono_label(ui, "Restart after a crash", 11.0, kit::pal::muted(), 0.12);
         ui.add_space(12.0);
         let on = s.auto_restart;
-        if let Some(side) = kit::segmented(ui, ["On", "Off"], if on { 0 } else { 1 }, [kit::MINT, kit::MUTED], true) {
+        if let Some(side) = kit::segmented(ui, ["On", "Off"], if on { 0 } else { 1 }, [kit::pal::mint(), kit::pal::muted()], true) {
             todo = Some(Do::SetAutoRestart(side == 0));
         }
-        ui.label(RichText::new("at most 3 times in 10 minutes").color(MUTED));
+        ui.label(RichText::new("at most 3 times in 10 minutes").color(kit::pal::muted()));
     });
     ui.add_space(16.0);
 
@@ -748,13 +755,13 @@ fn overview(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> Optio
     if let Some(info) = &info {
         if info.looks_like_server() && info.eula != Eula::Accepted {
             kit::card(ui, |ui| {
-                ui.label(RichText::new("Minecraft's EULA").font(bold(16.0)).color(TEXT));
+                ui.label(RichText::new("Minecraft's EULA").font(bold(16.0)).color(kit::pal::text()));
                 ui.label(
                     RichText::new(
                         "Mojang asks every server owner to accept the Minecraft End User License Agreement \
                          before the server runs. Accepting sets eula=true in this server's eula.txt.",
                     )
-                    .color(DESC),
+                    .color(kit::pal::text_body()),
                 );
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
@@ -773,14 +780,14 @@ fn overview(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> Optio
 
     // Java and memory.
     kit::card(ui, |ui| {
-        ui.label(RichText::new("Java and memory").font(bold(16.0)).color(TEXT));
+        ui.label(RichText::new("Java and memory").font(bold(16.0)).color(kit::pal::text()));
         ui.add_space(8.0);
         let needed = info.as_ref().and_then(|i| i.minecraft_version.as_deref()).map(mcprocess::required_java);
         match (&page.javas, &page.java_loading) {
             (_, Some(_)) => {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(RichText::new("Looking for Java…").color(DESC));
+                    ui.label(RichText::new("Looking for Java…").color(kit::pal::text_body()));
                 });
             }
             (Some(javas), None) => {
@@ -815,11 +822,11 @@ fn overview(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> Optio
                 if javas.is_empty() && s.java.is_none() {
                     ui.label(
                         RichText::new("No Java found on this PC. Install Java (for example Temurin) or use Browse… to pick java.exe.")
-                            .color(AMBER),
+                            .color(kit::pal::amber()),
                     );
                 } else if let (Some(need), Some(have)) = (needed, major) {
                     if have < need {
-                        ui.label(RichText::new(format!("This Minecraft needs Java {need} or newer; this one is Java {have}.")).color(AMBER));
+                        ui.label(RichText::new(format!("This Minecraft needs Java {need} or newer; this one is Java {have}.")).color(kit::pal::amber()));
                     }
                 }
             }
@@ -828,14 +835,14 @@ fn overview(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> Optio
         ui.add_space(10.0);
         let mut changed = false;
         ui.horizontal(|ui| {
-            kit::mono_label(ui, "Memory", 11.0, MUTED, 0.12);
+            kit::mono_label(ui, "Memory", 11.0, kit::pal::muted(), 0.12);
             ui.add_space(12.0);
-            ui.label(RichText::new("at least").color(DESC));
+            ui.label(RichText::new("at least").color(kit::pal::text_body()));
             changed |= ui
                 .add_enabled(!alive, egui::DragValue::new(&mut s.memory_min_mb).range(0..=262_144).speed(64).suffix(" MB"))
                 .changed();
             ui.add_space(8.0);
-            ui.label(RichText::new("at most").color(DESC));
+            ui.label(RichText::new("at most").color(kit::pal::text_body()));
             changed |= ui
                 .add_enabled(!alive, egui::DragValue::new(&mut s.memory_max_mb).range(0..=262_144).speed(64).suffix(" MB"))
                 .changed();
@@ -846,7 +853,7 @@ fn overview(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> Optio
         if let Some(Launch::Script(script)) = info.as_ref().and_then(|i| i.launch.as_ref()) {
             if let Ok(plan) = mcprocess::plan_launch(info.as_ref().unwrap(), std::path::Path::new("java"), memory(s)) {
                 if !plan.memory_applied {
-                    ui.label(RichText::new(format!("{script} sets its own memory, so these numbers aren't used.")).color(MUTED));
+                    ui.label(RichText::new(format!("{script} sets its own memory, so these numbers aren't used.")).color(kit::pal::muted()));
                 }
             }
         }
@@ -870,20 +877,20 @@ fn memory(s: &Settings) -> Memory {
 
 fn summary_card(ui: &mut egui::Ui, info: &ServerInfo) {
     kit::card(ui, |ui| {
-        ui.label(RichText::new(info.folder.display().to_string()).font(mono(12.0)).color(MUTED));
+        ui.label(RichText::new(info.folder.display().to_string()).font(mono(12.0)).color(kit::pal::muted()));
         ui.add_space(6.0);
         if !info.looks_like_server() {
-            ui.label(RichText::new("This doesn't look like a Minecraft server folder").font(bold(16.0)).color(TEXT));
+            ui.label(RichText::new("This doesn't look like a Minecraft server folder").font(bold(16.0)).color(kit::pal::text()));
             ui.label(
                 RichText::new(
                     "There's no server jar, start script, eula.txt or server.properties here. \
                      Choose the folder the server runs from.",
                 )
-                .color(AMBER),
+                .color(kit::pal::amber()),
             );
             return;
         }
-        ui.label(RichText::new(info.summary()).font(bold(18.0)).color(TEXT));
+        ui.label(RichText::new(info.summary()).font(bold(18.0)).color(kit::pal::text()));
         ui.add_space(12.0);
         let starts = match &info.launch {
             Some(Launch::Jar(jar)) => format!("java -jar {jar}"),
@@ -891,7 +898,7 @@ fn summary_card(ui: &mut egui::Ui, info: &ServerInfo) {
             None => "Not found".to_owned(),
         };
         fact(ui, "Starts with", |ui| {
-            ui.label(RichText::new(starts).font(mono(13.0)).color(TEXT));
+            ui.label(RichText::new(starts).font(mono(13.0)).color(kit::pal::text()));
         });
         fact(ui, "EULA", |ui| {
             let (label, tone) = match info.eula {
@@ -903,7 +910,7 @@ fn summary_card(ui: &mut egui::Ui, info: &ServerInfo) {
         });
         if let Some(p) = &info.properties {
             fact(ui, "Port", |ui| {
-                ui.label(RichText::new(p.port().to_string()).font(mono(13.0)).color(TEXT));
+                ui.label(RichText::new(p.port().to_string()).font(mono(13.0)).color(kit::pal::text()));
             });
             if let Some(message) = p.get("motd").filter(|v| !v.is_empty()) {
                 fact(ui, "Message", |ui| {
@@ -913,14 +920,14 @@ fn summary_card(ui: &mut egui::Ui, info: &ServerInfo) {
             for (key, label) in [("level-name", "World"), ("max-players", "Max players"), ("gamemode", "Game mode")] {
                 if let Some(value) = p.get(key).filter(|v| !v.is_empty()) {
                     fact(ui, label, |ui| {
-                        ui.add(egui::Label::new(RichText::new(value).color(TEXT)).truncate());
+                        ui.add(egui::Label::new(RichText::new(value).color(kit::pal::text())).truncate());
                     });
                 }
             }
         }
         for note in &info.notes {
             ui.add_space(6.0);
-            ui.label(RichText::new(note).color(AMBER));
+            ui.label(RichText::new(note).color(kit::pal::amber()));
         }
     });
 }
@@ -930,7 +937,7 @@ fn fact(ui: &mut egui::Ui, label: &str, value: impl FnOnce(&mut egui::Ui)) {
     ui.horizontal(|ui| {
         ui.allocate_ui_with_layout(egui::vec2(130.0, 24.0), Layout::left_to_right(Align::Center), |ui| {
             ui.set_min_width(130.0);
-            kit::mono_label(ui, label, 11.0, MUTED, 0.12);
+            kit::mono_label(ui, label, 11.0, kit::pal::muted(), 0.12);
         });
         value(ui);
     });
@@ -959,6 +966,10 @@ fn start(page: &mut McServerUi, s: &Settings) {
         }
     };
     let egui = page.egui.clone();
+    page.friends.reset();
+    if let Some(folder) = &s.server {
+        friends::before_start(page, folder);
+    }
     match ServerProcess::start(plan, Arc::new(move |_| egui.request_repaint())) {
         Ok(p) => {
             crate::log::info(format!("started the Minecraft server: {}", p.plan().display()));
@@ -1099,7 +1110,25 @@ fn perform(page: &mut McServerUi, s: &mut Settings, d: Do) {
         Do::OpenFile(path) => {
             let _ = std::process::Command::new("explorer").arg(&path).spawn();
         }
+        Do::LetIn(key) => {
+            let Some(folder) = s.server.clone() else { return };
+            match mccp_core::mcfriends::let_in(&folder, &key) {
+                Ok(()) => {
+                    page.friends.soon();
+                    page.players.reread();
+                }
+                Err(e) => page.message = Some((e, true)),
+            }
+        }
         Do::Player(action, name) => {
+            use mccp_core::mcplayers::Action;
+            if let Some(folder) = s.server.clone().filter(|_| page.alive()) {
+                match action {
+                    Action::WhitelistRemove if friends::remove(page, &folder, &name) => return,
+                    Action::WhitelistAdd => friends::claimed(page, &folder, &name),
+                    _ => {}
+                }
+            }
             let (Some(p), Some(command)) = (&page.process, mccp_core::mcplayers::command(action, &name)) else { return };
             match p.send(&command) {
                 Ok(()) => {
@@ -1128,6 +1157,10 @@ fn perform(page: &mut McServerUi, s: &mut Settings, d: Do) {
             }
         }
         Do::Send(command) => {
+            let mut words = command.trim().trim_start_matches('/').split_whitespace();
+            if let (Some("whitelist"), Some("add"), Some(name), Some(folder)) = (words.next(), words.next(), words.next(), s.server.clone()) {
+                friends::claimed(page, &folder, name);
+            }
             if let Some(p) = &page.process {
                 match p.send(&command) {
                     Ok(()) => {

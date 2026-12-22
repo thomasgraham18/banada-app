@@ -223,6 +223,11 @@ pub struct Table {
 }
 
 impl Table {
+    /// No hand has ever been dealt here.
+    pub fn untouched(&self) -> bool {
+        self.seed == 0
+    }
+
     pub fn playing(&self) -> bool {
         self.round.as_ref().is_some_and(|r| !r.over())
     }

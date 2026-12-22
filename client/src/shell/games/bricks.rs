@@ -205,17 +205,17 @@ impl Bricks {
             |ui| {
                 ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
-                    let galley = ui.painter().layout_job(kit::spaced_job(&count(save.bricks.bricks), mono(32.0), kit::WARM_WHITE, 0.04));
+                    let galley = ui.painter().layout_job(kit::spaced_job(&count(save.bricks.bricks), mono(32.0), kit::pal::warm_white(), 0.04));
                     let (rect, _) = ui.allocate_exact_size(vec2(galley.size().x + 40.0, galley.size().y), Sense::hover());
                     let icon = Rect::from_center_size(pos2(rect.left() + 15.0, rect.center().y), Vec2::splat(30.0));
                     brick_art::paint_icon(ui.painter(), icon, Icon::Brick, kit::accent());
-                    ui.painter().galley(pos2(rect.left() + 40.0, rect.top()), galley, kit::WARM_WHITE);
+                    ui.painter().galley(pos2(rect.left() + 40.0, rect.top()), galley, kit::pal::warm_white());
                     kit::mono_label(ui, &words, 11.0, kit::accent(), 0.1);
                     purse(ui, save, None);
                 });
             },
         );
-        let nav = games_row(ui, Page::Bricks);
+        let nav = games_row(ui, Page::Bricks, Opened::of(&desk.settings.get().buddy), &desk.name());
         ui.add_space(space::M);
         nav
     }
@@ -287,7 +287,7 @@ impl Bricks {
                 brick_art::paint_place(ui.painter(), pos2(x, ground), height, *place, kit::accent(), alpha);
                 let slot = Rect::from_min_max(pos2(x - each / 2.0, rect.top()), pos2(x + each / 2.0, rect.bottom()));
                 if let Some(price) = price {
-                    label(ui.painter(), pos2(x, rect.bottom() - 8.0), &count(price), kit::AMBER, each * 1.4);
+                    label(ui.painter(), pos2(x, rect.bottom() - 8.0), &count(price), kit::pal::amber(), each * 1.4);
                     build |= build_spot(ui, slot, *landmark, price, can);
                 } else {
                     ui.interact(slot, ui.scope_id().with(landmark.label()), Sense::hover()).on_hover_text(landmark.label());
@@ -312,8 +312,8 @@ impl Bricks {
                 ui.painter().hline(cell.x_range(), ground, Stroke::new(1.0, kit::look().line));
                 let Some(guest) = save.guests.get(i) else {
                     let price = coming(Landmark::Guests).unwrap_or(0);
-                    brick_art::paint_hut(ui.painter(), pos2(x, ground), 70.0, kit::MUTED, kit::MUTED, None, 0.6);
-                    label(ui.painter(), pos2(x, cell.bottom() - 8.0), &count(price), kit::AMBER, each);
+                    brick_art::paint_hut(ui.painter(), pos2(x, ground), 70.0, kit::pal::muted(), kit::pal::muted(), None, 0.6);
+                    label(ui.painter(), pos2(x, cell.bottom() - 8.0), &count(price), kit::pal::amber(), each);
                     build |= build_spot(ui, cell, Landmark::Guests, price, can);
                     continue;
                 };
@@ -325,8 +325,8 @@ impl Bricks {
                     (name, _) => name.to_owned(),
                 };
                 let hut_x = if here { x - 14.0 } else { x };
-                let color = if here { kit::accent() } else { kit::MUTED };
-                brick_art::paint_hut(ui.painter(), pos2(hut_x, ground), 66.0, color, kit::VIOLET, here.then_some(kit::AMBER), if here { 1.0 } else { 0.7 });
+                let color = if here { kit::accent() } else { kit::pal::muted() };
+                brick_art::paint_hut(ui.painter(), pos2(hut_x, ground), 66.0, color, kit::pal::violet(), here.then_some(kit::pal::amber()), if here { 1.0 } else { 0.7 });
                 if let Some(friend) = friend {
                     let dressed = Dressed::from_card(&friend.card);
                     let size = 40.0 * (0.5 + 0.5 * dressed.relative_size().min(1.0));
@@ -337,7 +337,7 @@ impl Bricks {
                     art::paint_stage(ui.painter(), &dressed, buddy::standing(&dressed, foot, size), full, pose, aura);
                 }
                 let words = if here { format!("{name} · here") } else { name };
-                label(ui.painter(), pos2(x, cell.bottom() - 8.0), &words, if here { kit::MINT } else { kit::MUTED }, each - 4.0);
+                label(ui.painter(), pos2(x, cell.bottom() - 8.0), &words, if here { kit::pal::mint() } else { kit::pal::muted() }, each - 4.0);
                 if let (true, Some(friend)) = (here, friend) {
                     let spot = ui.interact(cell.shrink(2.0), ui.scope_id().with(("guest", i)), Sense::click());
                     let waved = desk.igloo.get().today.waved;
@@ -364,22 +364,22 @@ impl Bricks {
         // Home.
         let (rect, _) = ui.allocate_exact_size(vec2(width, 112.0), Sense::hover());
         let ground = rect.bottom() - 18.0;
-        kit::paint::neon_line(ui.painter(), vec![pos2(rect.left(), ground + 1.5), pos2(rect.right(), ground + 1.5)], 3.0, kit::VIOLET);
+        kit::paint::neon_line(ui.painter(), vec![pos2(rect.left(), ground + 1.5), pos2(rect.right(), ground + 1.5)], 3.0, kit::pal::violet());
         let home = pos2(rect.left() + 82.0, ground);
         let home_slot = Rect::from_min_max(rect.min, pos2(rect.left() + 164.0, rect.bottom()));
         if save.has(Landmark::Igloo) {
-            brick_art::paint_hut(ui.painter(), home, 160.0, kit::accent(), kit::VIOLET, Some(kit::AMBER), 1.0);
+            brick_art::paint_hut(ui.painter(), home, 160.0, kit::accent(), kit::pal::violet(), Some(kit::pal::amber()), 1.0);
             label(ui.painter(), pos2(home.x, rect.bottom() - 7.0), "Your igloo", kit::accent(), 160.0);
         } else {
-            brick_art::paint_hut(ui.painter(), home, 160.0, kit::MUTED, kit::MUTED, None, 0.5);
+            brick_art::paint_hut(ui.painter(), home, 160.0, kit::pal::muted(), kit::pal::muted(), None, 0.5);
             let price = coming(Landmark::Igloo).unwrap_or_else(|| rules::price(&save, Landmark::Igloo));
-            label(ui.painter(), pos2(home.x, rect.bottom() - 7.0), &format!("Your igloo · {}", count(price)), kit::AMBER, 180.0);
+            label(ui.painter(), pos2(home.x, rect.bottom() - 7.0), &format!("Your igloo · {}", count(price)), kit::pal::amber(), 180.0);
             if coming(Landmark::Igloo).is_some() {
                 build |= build_spot(ui, home_slot, Landmark::Igloo, price, can);
             }
         }
-        // The lantern row, in this Night's colour.
-        let lamp = [kit::AMBER, kit::MINT, kit::VIOLET, kit::CORAL_GLOW][(save.night() as usize - 1) % 4];
+        // The lantern path, in this Winter's colour.
+        let lamp = [kit::pal::amber(), kit::pal::mint(), kit::pal::violet(), kit::pal::coral_glow()][(save.night() as usize - 1) % 4];
         let lanterns = coming(Landmark::Lanterns);
         if save.has(Landmark::Lanterns) || lanterns.is_some() {
             let alpha = if lanterns.is_some() { 0.4 } else { 1.0 };
@@ -387,7 +387,7 @@ impl Bricks {
                 brick_art::paint_lantern(ui.painter(), pos2(rect.left() + 182.0 + 18.0 * i as f32, ground), tall, lamp, alpha);
             }
             if let Some(price) = lanterns {
-                label(ui.painter(), pos2(rect.left() + 200.0, rect.bottom() - 7.0), &count(price), kit::AMBER, 80.0);
+                label(ui.painter(), pos2(rect.left() + 200.0, rect.bottom() - 7.0), &count(price), kit::pal::amber(), 80.0);
                 let slot = Rect::from_min_max(pos2(rect.left() + 170.0, rect.top()), pos2(rect.left() + 232.0, rect.bottom()));
                 build |= build_spot(ui, slot, Landmark::Lanterns, price, can);
             }
@@ -465,15 +465,15 @@ impl Bricks {
 
         let painter = ui.painter();
         let hot = response.hovered() || hopping;
-        painter.rect_filled(button, 0, kit::CORAL.gamma_multiply(if hot { 0.14 } else { 0.05 }));
-        kit::paint::neon_rect(painter, button, 2.0, kit::CORAL, if hot { 0.9 } else { 0.6 });
-        brick_art::paint_icon(painter, Rect::from_center_size(pos2(button.left() + 34.0, button.center().y), Vec2::splat(36.0)), Icon::Brick, kit::CORAL);
-        centred(painter, pos2(button.center().x + 22.0, button.center().y), "Cut a brick", 13.0, kit::CORAL, 0.16);
+        painter.rect_filled(button, 0, kit::pal::coral().gamma_multiply(if hot { 0.14 } else { 0.05 }));
+        kit::paint::neon_rect(painter, button, 2.0, kit::pal::coral(), if hot { 0.9 } else { 0.6 });
+        brick_art::paint_icon(painter, Rect::from_center_size(pos2(button.left() + 34.0, button.center().y), Vec2::splat(36.0)), Icon::Brick, kit::pal::coral());
+        centred(painter, pos2(button.center().x + 22.0, button.center().y), "Cut a brick", 13.0, kit::pal::coral(), 0.16);
         // A chip that rises from the button.
         let power = rules::tap_power(&desk.igloo.get().bricks, stage);
         if desk.moves && self.taps > 0 && since < 0.5 {
             let k = (since / 0.5) as f32;
-            painter.text(pos2(button.right() - 14.0, button.top() - 2.0 - 14.0 * k), Align2::CENTER_CENTER, format!("+{}", count(power)), mono(13.0), kit::WARM_WHITE.gamma_multiply(1.0 - k));
+            painter.text(pos2(button.right() - 14.0, button.top() - 2.0 - 14.0 * k), Align2::CENTER_CENTER, format!("+{}", count(power)), mono(13.0), kit::pal::warm_white().gamma_multiply(1.0 - k));
             ui.ctx().request_repaint();
         }
         if hopping {
@@ -485,7 +485,7 @@ impl Bricks {
         let note_width = rect.right() - x - if wide { flurry_width + space::M } else { 0.0 };
         if note_width > 60.0 {
             let mut y = rect.center().y - 14.0;
-            for (words, color) in [(format!("+{} a tap", count(power)), kit::MINT), (kit::plural(self.taps as usize, "tap"), kit::MUTED)] {
+            for (words, color) in [(format!("+{} a tap", count(power)), kit::pal::mint()), (kit::plural(self.taps as usize, "tap"), kit::pal::muted())] {
                 let galley = painter.layout_job(kit::spaced_job(&words.to_uppercase(), mono(11.0), color, 0.1));
                 painter.with_clip_rect(Rect::from_min_size(pos2(x, y - 4.0), vec2(note_width, 22.0)).intersect(ui.clip_rect())).galley(pos2(x, y), galley, color);
                 y += 20.0;
@@ -494,17 +494,17 @@ impl Bricks {
         if wide {
             let left = rect.right() - flurry_width;
             let top = rect.center().y - 24.0;
-            small(painter, pos2(left, top), Align2::LEFT_CENTER, "Flurry", kit::AMBER);
+            small(painter, pos2(left, top), Align2::LEFT_CENTER, "Flurry", kit::pal::amber());
             let status = if self.flurry.on() {
                 format!("Crew ×2 · {} s", self.flurry.left.div_ceil(1000))
             } else {
                 format!("{} / {}", self.flurry.meter, rules::FLURRY_TAPS)
             };
-            small(painter, pos2(rect.right(), top), Align2::RIGHT_CENTER, &status, kit::AMBER);
+            small(painter, pos2(rect.right(), top), Align2::RIGHT_CENTER, &status, kit::pal::amber());
             let full = if self.flurry.on() { self.flurry.left as f32 / rules::FLURRY_MS as f32 } else { self.flurry.meter as f32 / rules::FLURRY_TAPS as f32 };
-            line(painter, pos2(left, top + 16.0), flurry_width, full, kit::AMBER);
-            let hint = painter.layout("Fill it and the crew works double for a minute.".to_owned(), text(12.0), kit::MUTED, flurry_width);
-            painter.galley(pos2(left, top + 26.0), hint, kit::MUTED);
+            line(painter, pos2(left, top + 16.0), flurry_width, full, kit::pal::amber());
+            let hint = painter.layout("Fill it and the crew works double for a minute.".to_owned(), text(12.0), kit::pal::muted(), flurry_width);
+            painter.galley(pos2(left, top + 26.0), hint, kit::pal::muted());
         }
     }
 
@@ -521,7 +521,7 @@ impl Bricks {
             let village = format!("Village {standing}/{}", all.len());
             for (side, words) in [(Side::Crew, "Crew"), (Side::Tools, "Tools"), (Side::Village, village.as_str())] {
                 let on = self.side == side;
-                let color = if on { kit::accent() } else { kit::MUTED };
+                let color = if on { kit::accent() } else { kit::pal::muted() };
                 let galley = ui.painter().layout_job(kit::spaced_job(&words.to_uppercase(), mono(12.0), color, 0.16));
                 let (rect, response) = ui.allocate_exact_size(galley.size() + vec2(2.0, 14.0), Sense::click());
                 response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, words));
@@ -541,7 +541,7 @@ impl Bricks {
             Side::Village => self.landmarks(ui, desk, friends),
         }
         ui.add_space(space::S);
-        ui.label(RichText::new("Prices are in bricks. Shells never buy bricks.").font(text(12.0)).color(kit::MUTED));
+        ui.label(RichText::new("Prices are in bricks. Shells never buy bricks.").font(text(12.0)).color(kit::pal::muted()));
     }
 
     fn crew(&mut self, ui: &mut egui::Ui, desk: &mut Desk) {
@@ -577,20 +577,20 @@ impl Bricks {
             } else {
                 landmark.label().to_owned()
             };
-            let color = if built || coming.is_some() { kit::WARM_WHITE } else { kit::MUTED };
+            let color = if built || coming.is_some() { kit::pal::warm_white() } else { kit::pal::muted() };
             painter.text(pos2(rect.left(), rect.center().y), Align2::LEFT_CENTER, name, text_strong(14.0), color);
             if let Some((_, price)) = coming {
                 let button = Rect::from_min_max(pos2(rect.right() - 98.0, rect.top() + 3.0), pos2(rect.right(), rect.bottom() - 4.0));
                 build |= price_button(ui, button, &count(price), save.bricks >= price, &format!("Build {} for {} bricks", landmark.label(), count(price)));
                 if landmark.shells() > 0 && !save.paid.contains(&landmark) && (landmark != Landmark::Guests || save.guests.len() as u32 >= save.guests_paid) {
                     let at = pos2(button.left() - 46.0, rect.center().y);
-                    amount(ui.painter(), at, 16.0, igloo_art::paint_shell, &format!("+{}", landmark.shells()), kit::AMBER);
+                    amount(ui.painter(), at, 16.0, igloo_art::paint_shell, &format!("+{}", landmark.shells()), kit::pal::amber());
                 }
             } else if built {
-                small(painter, pos2(rect.right(), rect.center().y), Align2::RIGHT_CENTER, "Built", kit::MINT);
+                small(painter, pos2(rect.right(), rect.center().y), Align2::RIGHT_CENTER, "Built", kit::pal::mint());
             } else {
                 let words = if landmark == Landmark::Guests { "For friends" } else { &count(rules::price(&save, landmark)) };
-                small(painter, pos2(rect.right(), rect.center().y), Align2::RIGHT_CENTER, words, kit::MUTED);
+                small(painter, pos2(rect.right(), rect.center().y), Align2::RIGHT_CENTER, words, kit::pal::muted());
             }
         }
         ui.add_space(space::S);
@@ -636,15 +636,15 @@ impl Bricks {
                 ui.vertical(|ui| {
                     ui.add_space(space::S);
                     let says = self.says.clone().unwrap_or_else(|| "The pile grew.".to_owned());
-                    ui.label(RichText::new(says).font(text_strong(17.0)).color(kit::WARM_WHITE));
-                    ui.label(RichText::new(format!("{} and the crew cut for {}.", desk.name(), span(away.seconds))).font(text(14.0)).color(kit::MUTED));
+                    ui.label(RichText::new(says).font(text_strong(17.0)).color(kit::pal::warm_white()));
+                    ui.label(RichText::new(format!("{} and the crew cut for {}.", desk.name(), span(away.seconds))).font(text(14.0)).color(kit::pal::muted()));
                 });
             });
             ui.add_space(space::S);
-            let galley = ui.painter().layout_job(kit::spaced_job(&format!("+{}", count(away.gain.bricks)), mono(28.0), kit::WARM_WHITE, 0.04));
+            let galley = ui.painter().layout_job(kit::spaced_job(&format!("+{}", count(away.gain.bricks)), mono(28.0), kit::pal::warm_white(), 0.04));
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), galley.size().y), Sense::hover());
             brick_art::paint_icon(ui.painter(), Rect::from_center_size(pos2(rect.left() + 14.0, rect.center().y), Vec2::splat(28.0)), Icon::Brick, kit::accent());
-            ui.painter().galley(pos2(rect.left() + 38.0, rect.top()), galley, kit::WARM_WHITE);
+            ui.painter().galley(pos2(rect.left() + 38.0, rect.top()), galley, kit::pal::warm_white());
             ui.add_space(space::S);
             kit::divider(ui);
             let line = |ui: &mut egui::Ui, picture: &dyn Fn(&Painter, Rect), words: &str, color: Color32| {
@@ -655,13 +655,13 @@ impl Bricks {
                 });
             };
             if away.gain.shells > 0 {
-                line(ui, &|p, r| igloo_art::paint_shell(p, r.shrink(2.0)), &format!("+{} shells", away.gain.shells), kit::AMBER);
+                line(ui, &|p, r| igloo_art::paint_shell(p, r.shrink(2.0)), &format!("+{} shells", away.gain.shells), kit::pal::amber());
             }
             if sardine {
-                line(ui, &|p, r| igloo_art::paint_food(p, r, Food::Sardine, true), "1 sardine from the fishing hut", kit::MINT);
+                line(ui, &|p, r| igloo_art::paint_food(p, r, Food::Sardine, true), "1 sardine from the fishing hut", kit::pal::mint());
             }
             for (name, pal) in &visiting {
-                line(ui, &|p, r| art::paint_buddy(p, pal, buddy::standing(pal, r.center_bottom(), 24.0), 24.0, Pose::default()), &format!("{name} is visiting"), kit::MINT);
+                line(ui, &|p, r| art::paint_buddy(p, pal, buddy::standing(pal, r.center_bottom(), 24.0), 24.0, Pose::default()), &format!("{name} is visiting"), kit::pal::mint());
             }
             ui.add_space(space::M);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
@@ -680,8 +680,8 @@ impl Bricks {
         let save = desk.igloo.get().bricks.clone();
         let mut answer = None;
         boxed(ui, 620.0, |ui| {
-            kit::mono_label(ui, "The Thaw", 11.0, kit::AMBER, 0.24);
-            ui.label(RichText::new("Let spring melt the village?").font(text_strong(18.0)).color(kit::WARM_WHITE));
+            kit::mono_label(ui, "The Thaw", 11.0, kit::pal::amber(), 0.24);
+            ui.label(RichText::new("Let spring melt the village?").font(text_strong(18.0)).color(kit::pal::warm_white()));
             ui.add_space(space::M);
             let stars = u64::from(save.standing());
             ui.columns(2, |columns| {
@@ -695,21 +695,21 @@ impl Bricks {
                     "The guest igloos".to_owned(),
                     format!("{stars} frost stars more: the crew works {}% faster, for good", stars * rules::STAR_PERCENT),
                     "One memory, your pick".to_owned(),
-                    "A snow globe of this Night".to_owned(),
+                    "A snow globe of this Winter".to_owned(),
                     "Your shells, treats and everything else".to_owned(),
                 ];
-                for (ui, (title, color, list)) in columns.iter_mut().zip([("What goes", kit::AMBER, &goes[..]), ("What stays", kit::MINT, &stays[..])]) {
+                for (ui, (title, color, list)) in columns.iter_mut().zip([("What goes", kit::pal::amber(), &goes[..]), ("What stays", kit::pal::mint(), &stays[..])]) {
                     ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                         kit::mono_label(ui, title, 11.0, color, 0.18);
                         ui.add_space(space::XS);
                         for words in list {
-                            ui.label(RichText::new(words).font(text(14.0)).color(kit::TEXT));
+                            ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::text()));
                         }
                     });
                 }
             });
             ui.add_space(space::S);
-            ui.label(RichText::new("Landmarks don't pay shells a second time. There's no hurry: the village is fine as it is.").font(text(13.0)).color(kit::MUTED));
+            ui.label(RichText::new("Landmarks don't pay shells a second time. There's no hurry: the village is fine as it is.").font(text(13.0)).color(kit::pal::muted()));
             ui.add_space(space::M);
             ui.horizontal(|ui| {
                 if kit::primary_button(ui, "Let it melt", true) {
@@ -750,9 +750,9 @@ impl Bricks {
             brick_art::paint_place(&painter, pos2(rect.left() + each * (i as f32 + 0.5), ground - 74.0 + down), height, place, kit::accent(), alpha);
         }
         let (down, alpha) = sink(70.0);
-        brick_art::paint_hut(&painter, pos2(rect.center().x, ground + down), 180.0, kit::accent(), kit::VIOLET, Some(kit::AMBER), alpha);
+        brick_art::paint_hut(&painter, pos2(rect.center().x, ground + down), 180.0, kit::accent(), kit::pal::violet(), Some(kit::pal::amber()), alpha);
         for (i, x) in [-230.0, -160.0, 160.0, 230.0].into_iter().enumerate().take(save.guests.len()) {
-            brick_art::paint_hut(&painter, pos2(rect.center().x + x, ground + down * (0.7 + 0.1 * i as f32)), 66.0, kit::accent(), kit::VIOLET, None, 1.0);
+            brick_art::paint_hut(&painter, pos2(rect.center().x + x, ground + down * (0.7 + 0.1 * i as f32)), 66.0, kit::accent(), kit::pal::violet(), None, 1.0);
         }
         // The meltwater, and drops falling.
         for row in 0..3 {
@@ -766,7 +766,7 @@ impl Bricks {
             ui.painter().add(egui::Shape::line(points, Stroke::new(1.5, kit::accent().gamma_multiply((0.25 + 0.5 * k) / (row as f32 + 1.0)))));
         }
         let words = if t < 0.35 { "Spring comes to the village." } else if t < 0.7 { "Drip. Drop. The crew takes off its scarves." } else { "Only the good parts stay." };
-        ui.painter().text(pos2(rect.center().x, rect.bottom() - 14.0), Align2::CENTER_CENTER, words, text(15.0), kit::TEXT);
+        ui.painter().text(pos2(rect.center().x, rect.bottom() - 14.0), Align2::CENTER_CENTER, words, text(15.0), kit::pal::text());
         ui.add_space(space::S);
         let mut on = t >= 1.0;
         ui.vertical_centered(|ui| {
@@ -785,8 +785,8 @@ impl Bricks {
     fn memory(&mut self, ui: &mut egui::Ui, desk: &mut Desk) {
         let offers: Vec<Memory> = rules::memories(&desk.igloo.get().bricks).collect();
         let mut picked = None;
-        kit::mono_label(ui, "The Thaw", 11.0, kit::AMBER, 0.24);
-        ui.label(RichText::new("Keep one memory of this Night.").font(text_strong(18.0)).color(kit::WARM_WHITE));
+        kit::mono_label(ui, "The Thaw", 11.0, kit::pal::amber(), 0.24);
+        ui.label(RichText::new("Keep one memory of this Winter.").font(text_strong(18.0)).color(kit::pal::warm_white()));
         ui.add_space(space::M);
         grid(ui, &offers, 220.0, 3, 130.0, |ui, rect, _, memory| {
             if pick_box(ui, rect, memory.label(), memory.label(), false, true).clicked() {
@@ -799,9 +799,9 @@ impl Bricks {
                 Memory::WarmMittens => Icon::Mitten,
             };
             brick_art::paint_icon(painter, Rect::from_center_size(rect.min + vec2(28.0, 28.0), Vec2::splat(30.0)), icon, kit::accent());
-            painter.text(rect.min + vec2(14.0, 60.0), Align2::LEFT_CENTER, memory.label(), text_strong(15.0), kit::WARM_WHITE);
-            let about = painter.layout(memory.about().to_owned(), text(13.0), kit::TEXT, rect.width() - 28.0);
-            painter.galley(rect.min + vec2(14.0, 76.0), about, kit::TEXT);
+            painter.text(rect.min + vec2(14.0, 60.0), Align2::LEFT_CENTER, memory.label(), text_strong(15.0), kit::pal::warm_white());
+            let about = painter.layout(memory.about().to_owned(), text(13.0), kit::pal::text(), rect.width() - 28.0);
+            painter.galley(rect.min + vec2(14.0, 76.0), about, kit::pal::text());
         });
         if let Some(memory) = picked {
             let day = desk.settings.get().buddy.days;
@@ -817,18 +817,18 @@ impl Bricks {
     fn shelf(&mut self, ui: &mut egui::Ui, desk: &mut Desk) {
         let globes = desk.igloo.get().bricks.globes.clone();
         kit::section_label(ui, "Snow globes");
-        ui.label(RichText::new("One for every Night that melted.").font(text(14.0)).color(kit::TEXT));
+        ui.label(RichText::new("One for every Winter that melted.").font(text(14.0)).color(kit::pal::text()));
         ui.add_space(space::M);
         let newest: Vec<Globe> = globes.into_iter().rev().collect();
         grid(ui, &newest, 160.0, 6, 176.0, |ui, rect, _, globe| {
             ui.painter().rect_stroke(rect, 0, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
             let painter = ui.painter();
-            brick_art::paint_globe(painter, Rect::from_center_size(pos2(rect.center().x, rect.top() + 54.0), vec2(80.0, 90.0)), kit::accent(), kit::VIOLET);
-            painter.text(pos2(rect.center().x, rect.top() + 116.0), Align2::CENTER_CENTER, format!("Night {}", globe.night), text_strong(15.0), kit::WARM_WHITE);
-            centred(painter, pos2(rect.center().x, rect.top() + 138.0), &format!("Day {} · {}", globe.day, kit::plural(globe.landmarks as usize, "landmark")), 9.5, kit::MUTED, 0.08);
+            brick_art::paint_globe(painter, Rect::from_center_size(pos2(rect.center().x, rect.top() + 54.0), vec2(80.0, 90.0)), kit::accent(), kit::pal::violet());
+            painter.text(pos2(rect.center().x, rect.top() + 116.0), Align2::CENTER_CENTER, format!("Winter {}", globe.night), text_strong(15.0), kit::pal::warm_white());
+            centred(painter, pos2(rect.center().x, rect.top() + 138.0), &format!("Day {} · {}", globe.day, kit::plural(globe.landmarks as usize, "landmark")), 9.5, kit::pal::muted(), 0.08);
             let friends = globe.friends.join(", ");
             if !friends.is_empty() {
-                label(painter, pos2(rect.center().x, rect.top() + 158.0), &friends, kit::MINT, rect.width() - 12.0);
+                label(painter, pos2(rect.center().x, rect.top() + 158.0), &friends, kit::pal::mint(), rect.width() - 12.0);
                 ui.interact(rect, ui.scope_id().with(("globe", globe.night)), Sense::hover()).on_hover_text(format!("With {friends}"));
             }
         });
@@ -851,7 +851,7 @@ fn footer(ui: &mut egui::Ui, desk: &Desk, friends: &[Friend]) {
     let words = if save.today.brick_order { "Today's order · delivered".to_owned() } else { format!("Today's order · {loads} of {} loads", rules::LOADS) };
     small(painter, pos2(rect.left(), rect.top() + 6.0), Align2::LEFT_CENTER, &words, kit::accent());
     let shells = format!("+{}", economy::BRICKS_ORDER);
-    amount(painter, pos2(rect.left() + order - 40.0, rect.top() + 6.0), 14.0, igloo_art::paint_shell, &shells, kit::AMBER);
+    amount(painter, pos2(rect.left() + order - 40.0, rect.top() + 6.0), 14.0, igloo_art::paint_shell, &shells, kit::pal::amber());
     line(painter, pos2(rect.left(), rect.bottom() - 2.0), order, part, kit::accent());
     ui.interact(Rect::from_min_size(rect.min, vec2(order, 20.0)), ui.scope_id().with("order"), Sense::hover())
         .on_hover_text(format!("A load is {} bricks today: twenty minutes of your crew.", count(rules::load(&save.bricks))));
@@ -863,16 +863,16 @@ fn footer(ui: &mut egui::Ui, desk: &Desk, friends: &[Friend]) {
         [one] => format!("{} is visiting · +{}%", one.card.name, rules::VISITOR_PERCENT),
         more => format!("{} visiting · +{}%", more.len(), rules::VISITOR_PERCENT * more.len() as u64),
     };
-    let color = if visiting.is_empty() { kit::MUTED } else { kit::MINT };
+    let color = if visiting.is_empty() { kit::pal::muted() } else { kit::pal::mint() };
     ui.add_space(space::S);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = space::L;
         kit::mono_label(ui, &words, 11.0, color, 0.1);
         let hours = rules::away_cap(&save.bricks) / 3600;
-        kit::mono_label(ui, &format!("Crew keeps going {hours} h after you leave"), 11.0, kit::MUTED, 0.1);
+        kit::mono_label(ui, &format!("Crew keeps going {hours} h after you leave"), 11.0, kit::pal::muted(), 0.1);
         if save.bricks.stars > 0 {
             let stars = u64::from(save.bricks.stars);
-            kit::mono_label(ui, &format!("Night {} · {stars} frost stars · +{}%", save.bricks.night(), stars * rules::STAR_PERCENT), 11.0, kit::AMBER, 0.1);
+            kit::mono_label(ui, &format!("Winter {} · {stars} frost stars · +{}%", save.bricks.night(), stars * rules::STAR_PERCENT), 11.0, kit::pal::amber(), 0.1);
         }
     });
 }
@@ -918,11 +918,11 @@ impl Row<'_> {
         let response = ui.interact(button, ui.scope_id().with(self.name), sense);
         let painter = ui.painter();
         painter.hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, kit::look().line_soft));
-        let color = if self.can { kit::MINT } else if self.owned.is_empty() || self.price.is_none() { kit::MUTED } else { kit::accent() };
+        let color = if self.can { kit::pal::mint() } else if self.owned.is_empty() || self.price.is_none() { kit::pal::muted() } else { kit::accent() };
         brick_art::paint_icon(painter, Rect::from_center_size(pos2(rect.left() + 14.0, rect.center().y), Vec2::splat(26.0)), self.icon, color);
         let left = rect.left() + 38.0;
-        let name = painter.text(pos2(left, rect.top() + 18.0), Align2::LEFT_CENTER, self.name, text_strong(14.0), kit::WARM_WHITE);
-        painter.text(pos2(name.right() + 7.0, rect.top() + 18.0), Align2::LEFT_CENTER, self.owned, mono(11.0), kit::MUTED);
+        let name = painter.text(pos2(left, rect.top() + 18.0), Align2::LEFT_CENTER, self.name, text_strong(14.0), kit::pal::warm_white());
+        painter.text(pos2(name.right() + 7.0, rect.top() + 18.0), Align2::LEFT_CENTER, self.owned, mono(11.0), kit::pal::muted());
         kit::paint::text_elided(painter, pos2(left, rect.top() + 36.0), self.note, mono(10.5), color, button.left() - left - 6.0);
         match self.price {
             Some(price) => {
@@ -936,7 +936,7 @@ impl Row<'_> {
 }
 
 fn draw_price(painter: &Painter, rect: Rect, words: &str, can: bool, hovered: bool) {
-    let color = if can { kit::MINT } else { kit::MUTED };
+    let color = if can { kit::pal::mint() } else { kit::pal::muted() };
     if can {
         painter.rect_filled(rect, 0, color.gamma_multiply(if hovered { 0.14 } else { 0.05 }));
         kit::paint::neon_rect(painter, rect, 1.0, color, if hovered { 0.8 } else { 0.4 });
@@ -960,7 +960,7 @@ fn price_button(ui: &mut egui::Ui, rect: Rect, words: &str, can: bool, hint: &st
 fn build_spot(ui: &mut egui::Ui, rect: Rect, landmark: Landmark, price: u64, can: bool) -> bool {
     let response = ui.interact(rect, ui.scope_id().with(("spot", landmark.label())), Sense::click());
     if can && response.hovered() {
-        kit::paint::neon_rect(ui.painter(), rect.shrink(2.0), 1.0, kit::MINT, 0.4);
+        kit::paint::neon_rect(ui.painter(), rect.shrink(2.0), 1.0, kit::pal::mint(), 0.4);
     }
     let response = if can { response.on_hover_cursor(CursorIcon::PointingHand) } else { response };
     let words = format!("{}: {} bricks{}", landmark.label(), count(price), if can { ". Click to build it." } else { "" });

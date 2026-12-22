@@ -33,29 +33,24 @@ gradient), which is in git history, and before it the terminal style.
 | `TEXT` | `#DFE8FF` | Primary text |
 | `TEXT_BODY` | `#B6C0EA` | Paragraphs, descriptions |
 | `MUTED` | `#8A96C8` | Labels, metadata (about 6:1 on the ground; lowest allowed) |
-| `LINE` | `#282E49` | Card outlines, dividers (rgba(138,150,200,.25) on the ground) |
+| `LINE` | `#5D6792` | Card outlines, dividers (rgba(138,150,200,.25) on the ground) |
 | `LINE_SOFT` | `#1F2540` | Dividers between list rows |
-| `TRACK` | `#1F394C` | Unlit part of a progress line, scroll bar handle (cyan at 20 %) |
+| `TRACK` | `#56738A` | Unlit part of a progress line, scroll bar handle |
 | `FIELD_BG`, `SURFACE`, `SURFACE_HOVER`, `SELECTED_BG` | barely off the ground | Text fields, menus, a row under the mouse, a selected row. Cards have no fill |
 
-**Banada Admin is black and violet** (owner, 2026-12-21), so its window can't be taken for
-Banada's: the `BLACK` look in `tokens.rs`. Banada and Banada Panel use `ARCTIC`, the table above,
-unless the player picks **Theme: Dark** (Settings in Banada, the title bar in Banada Panel), which is
-the same `BLACK`. Igloo is the default.
-Text, status colours, coral and the script titles are the same in both; only these change:
+**Five themes** (the approved media kit, 2026-12-21): Igloo (the default, the table above), Dark
+(black and violet), Hearth (warm dark brown, lamp-light lines), Aurora (spruce green, orchid lines)
+and Daylight (ink on snow, the light one, no glow). Banada picks in Settings, Banada Panel with its
+title-bar button. **Banada Admin is always Dark**, so its window can't be taken for Banada's. Each is
+a `Look` in `tokens.rs` holding every colour: text at least 4.5:1 on all surfaces, lines and tracks 3:1.
 
-| `Look` field | Admin and the dark theme | Instead of |
-|---|---|---|
-| `ground` | `#000000` | `GROUND`, `BG`, `NAV_BG` |
-| `accent`, `accent_hover` | `#B49CFF`, `#DCD1FF` | `CYAN`, `ACCENT_HOVER` |
-| `field`, `surface` | `#0C0A12`, `#0E0C15` | `FIELD_BG`, `SURFACE` |
-| `hover`, `selected` | `#151120`, `#211A33` | `SURFACE_HOVER`, `SELECTED_BG` |
-| `line`, `line_soft`, `track` | `#302C3C`, `#221F2B`, `#2B253D` | `LINE`, `LINE_SOFT`, `TRACK` |
+Screens never name a colour constant (a test in `tokens.rs` checks): they ask `accent()`, `look()`
+for surfaces and lines, and `kit::pal::*` for text and meanings, so they follow the theme. Admin's
+screens use `admin-gui/src/theme.rs`.
 
-Every screen of Banada and Banada Panel uses `look()` and `accent()` for these, never the
-constants (a test in `tokens.rs` checks), so it follows the theme. Admin's screens use the names in `admin-gui/src/theme.rs` (a test checks that they do).
-The console's own lines, the CPU line on the Server page, a buddy's species and its "Installing"
-stay cyan, next to violet ones. So do the drawings (igloo, buddies, the games).
+Drawings (igloo, buddies, the games) are written in Igloo's colours and keep them in the dark
+themes. On Daylight `sprite::themed` inks them; a new colour in a drawing needs its pair in
+`sprite::INKED`. The title bar's mark takes the theme's accent.
 
 The older names stay as aliases so screens build unchanged; new code should use the Line Igloo
 names. Status colours only for status, never decoration.

@@ -17,7 +17,7 @@ mod snow_run;
 mod test_control;
 mod wrapped;
 
-use banada_core::{buddy::{CardPost, Doing, Wipe}, detect::running::Game, doorbell::Ring, pc_card::PackNews};
+use banada_core::{buddy::{CardPost, Doing, Wipe}, detect::running::Game, doorbell::Ring, pc_card::PackNews, visit::Treat};
 use banada_ui::{self as kit, space, NAV_FOLDED_WIDTH, NAV_WIDTH, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
 use std::sync::Arc;
@@ -102,8 +102,11 @@ pub enum Nav {
     Play(usize, String),
     /// "Yes, carry them inside": start the only update, or show them all.
     BringUpdates,
-    /// Send the player's buddy to the friend with this lineup key.
-    SendVisit(String),
+    /// Send the player's buddy to the friend with this lineup key, with a
+    /// treat if given.
+    SendVisit(String, Option<Treat>),
+    /// Wave back at the visitor of this visit.
+    Wave(String),
 }
 
 pub struct App {
@@ -284,7 +287,7 @@ impl App {
             }
             // `tall`: a whole page in one picture.
             if std::env::var("BANADA_BUDDY_PREVIEW").is_ok_and(|v| v.contains("tall")) {
-                cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(1280.0, 2300.0)));
+                cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(if std::env::var("BANADA_BUDDY_PREVIEW").is_ok_and(|v| v.contains("small")) { 960.0 } else { 1280.0 }, 2300.0)));
             }
         }
         if !buddy::has_buddy(app.settings.get()) {
@@ -635,6 +638,7 @@ impl App {
                 let friend = self.friends.others().iter().find(|f| f.key == visit.from);
                 let friend = friend.map(|f| (buddy::lineup::owner(f), &f.card));
                 let Some(entry) = self.games.igloo.update(|i| visits::apply(i, visit, friend)) else { continue };
+                self.buddy.did(&Deed::Visit, &mut self.settings, &mut self.notes);
                 // Made well before Banada started: it was closed then.
                 let (title, body) = visits::news(&entry, visit.made.saturating_add(120) < self.started);
                 if self.hidden {
@@ -645,14 +649,60 @@ impl App {
             }
             self.friends.got(came.into_iter().map(|v| v.id));
         }
-        for key in self.friends.reached() {
-            self.games.igloo.update(|i| visits::went(i, &key));
+        self.backs(ctx);
+        for (key, treat) in self.friends.reached() {
+            let now = now_secs();
+            self.games.igloo.update(|i| {
+                visits::went(i, &key);
+                if let Some(treat) = treat {
+                    visits::paid(i, treat, now);
+                }
+            });
+            self.buddy.did(&Deed::Visit, &mut self.settings, &mut self.notes);
+        }
+        for visit in self.friends.waved() {
+            self.games.igloo.update(|i| visits::waved(i, &visit));
+        }
+        if self.buddy.take_told_home() {
+            self.games.igloo.update(|i| i.home_line = None);
         }
         self.buddy.visited(&visits::feats(self.games.igloo.get()), &mut self.settings, &mut self.notes);
         let open = !self.hidden && !self.settings.get().skip_visits && !ctx.input(|i| i.viewport().minimized.unwrap_or(false));
         if let Some(wait) = self.visitor_time.tick(std::time::Instant::now(), open, &mut self.games.igloo) {
             ctx.request_repaint_after(wait);
         }
+    }
+
+    /// News of the buddy's own outings: it is back from a friend's, or the
+    /// friend waved. Each is told once.
+    fn backs(&mut self, ctx: &egui::Context) {
+        let came = self.friends.backs();
+        if came.is_empty() || !buddy::has_buddy(self.settings.get()) {
+            return;
+        }
+        for back in &came {
+            let Some(host) = self.friends.others().iter().find(|f| f.key == back.host) else { continue };
+            let settings = self.settings.get();
+            let mine = settings.buddy.name.clone();
+            let pair = buddy::visit::Pair::of(buddy::of(settings).buddy.temper, host.card.buddy.temper);
+            let (who, pal) = (buddy::lineup::owner(host), host.card.name.as_str());
+            let (title, body, line) = if back.waved {
+                let title = format!("{who} waved back");
+                (title, format!("{pal} waved at {mine}."), format!("{who} waved at me!"))
+            } else {
+                let title = format!("{mine} is back from {who}'s");
+                (title, format!("{} with {pal}.", pair.after()), format!("Back from {who}'s. {}.", pair.after()))
+            };
+            if !self.games.igloo.update(|i| visits::heard(i, &back.id).then(|| i.home_line = Some(line)).is_some()) {
+                continue;
+            }
+            if self.hidden {
+                // Silent with Do Not Disturb (`pop_up` sees to that).
+                background::pop_up(self.settings.get(), &title, &body, &self.show, ctx);
+            }
+            self.notes.push(Level::Success, title, body);
+        }
+        self.friends.got(came.into_iter().map(|b| b.id));
     }
 
     /// Hand what happened to the year's count. Without a buddy to show
@@ -830,7 +880,8 @@ impl App {
             .map(|(i, f)| entry(f.icon(), f.title(), Page::Feature(i), false, f.group()))
             .collect();
         if buddy::has_buddy(self.settings.get()) {
-            grouped.push(entry(kit::Icon::Games, "Mini-games", Page::PolarPulse, false, Some(Group::Play)));
+            // Under the buddy's own name: its page, its games and its things.
+            grouped.push(entry(kit::Icon::Games, &self.settings.get().buddy.name, Page::Buddy, false, Some(Group::Play)));
         }
         grouped.push(entry(kit::Icon::Monitor, "Check my PC", Page::CheckPc, false, Some(Group::Tools)));
         // A stable sort: within a section the order above stays. A feature
@@ -920,9 +971,9 @@ impl App {
             ui.spacing_mut().item_spacing.y = 4.0;
             // Bottom-up: the last line first.
             for line in footer.iter().rev() {
-                kit::mono_label(ui, line, 11.0, kit::MUTED, 0.06);
+                kit::mono_label(ui, line, 11.0, kit::pal::muted(), 0.06);
             }
-            kit::mono_label(ui, concat!("Banada ", env!("CARGO_PKG_VERSION")), 11.0, kit::MUTED, 0.06);
+            kit::mono_label(ui, concat!("Banada ", env!("CARGO_PKG_VERSION")), 11.0, kit::pal::muted(), 0.06);
             ui.add_space(space::M);
             // The buddy is on top of these, if there is room.
             if ui.available_height() > 170.0 && buddy::has_buddy(self.settings.get()) {
@@ -937,7 +988,7 @@ impl App {
     /// Only icons, each at the height it has in the full one.
     fn nav_folded(&mut self, ui: &mut egui::Ui) -> Option<Nav> {
         let mut nav = None;
-        let logo = ui.painter().layout_no_wrap("Banada".to_owned(), kit::script(NAV_LOGO), kit::WARM_WHITE).size().y;
+        let logo = ui.painter().layout_no_wrap("Banada".to_owned(), kit::script(NAV_LOGO), kit::pal::warm_white()).size().y;
         // A low window (zoomed in) has less above the icons.
         let low = ui.available_height() < NAV_FOLDED_LOW;
         let size = egui::vec2(ui.available_width(), if low { 32.0 } else { logo });
@@ -1033,13 +1084,15 @@ fn nav_rows(entries: &[Entry], open: impl Fn(Group) -> bool, current: Page) -> V
     rows
 }
 
-/// Is `current` the page of this sidebar entry? The Mini-games entry (which
-/// opens Polar Pulse) stays lit on every page of the games and shops.
+/// A page of the buddy's games and shops.
+fn is_game(page: Page) -> bool {
+    matches!(page, Page::PolarPulse | Page::Igloo21 | Page::SnowRun | Page::Bricks | Page::Pantry | Page::SnowMarket)
+}
+
+/// Is `current` the page of this sidebar entry? The buddy's entry stays lit on
+/// every page of its games and shops.
 fn in_entry(current: Page, entry: Page) -> bool {
-    match entry {
-        Page::PolarPulse => matches!(current, Page::PolarPulse | Page::Igloo21 | Page::SnowRun | Page::Bricks | Page::Pantry | Page::SnowMarket),
-        _ => current == entry,
-    }
+    current == entry || (entry == Page::Buddy && is_game(current))
 }
 
 /// In a low window the entries move closer together, clear of the bottom. The
@@ -1147,8 +1200,18 @@ impl eframe::App for App {
             kit::window::resize_edges(ui);
             return;
         }
+        // Keys, clicks or the mouse moving on a game is playing with the buddy.
+        if matches!(self.page, Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Bricks)
+            && ui.input(|i| i.focused && !i.events.is_empty())
+        {
+            self.buddy.at_play(&mut self.settings, &mut self.notes);
+        }
         if matches!(self.page, Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Bricks | Page::Pantry | Page::SnowMarket) && !buddy::has_buddy(self.settings.get()) {
             self.go(Page::Home);
+        }
+        // A game or shop that has not opened yet (the page open last time).
+        if !buddy::Opened::of(&self.settings.get().buddy).has(self.page) {
+            self.go(Page::Buddy);
         }
 
         self.wrapped.refresh(self.settings.get());
@@ -1165,8 +1228,8 @@ impl eframe::App for App {
             egui::Panel::top("shell-close-blocked")
                 .frame(
                     egui::Frame::new()
-                        .fill(kit::WARN.gamma_multiply(0.06))
-                        .stroke(egui::Stroke::new(1.0, kit::WARN.gamma_multiply(0.5)))
+                        .fill(kit::pal::amber().gamma_multiply(0.06))
+                        .stroke(egui::Stroke::new(1.0, kit::pal::amber().gamma_multiply(0.5)))
                         .inner_margin(Margin::symmetric(space::L as i8, space::S as i8)),
                 )
                 .show(ui, |ui| {
@@ -1175,7 +1238,7 @@ impl eframe::App for App {
                             ui.spinner();
                             ui.label(
                                 RichText::new("Stopping safely… Banada closes as soon as it can.")
-                                    .color(kit::WARN),
+                                    .color(kit::pal::amber()),
                             );
                         });
                         return;
@@ -1185,7 +1248,7 @@ impl eframe::App for App {
                         |ui| {
                             ui.label(
                                 RichText::new("Wait for the current task to finish, then close the app.")
-                                    .color(kit::WARN),
+                                    .color(kit::pal::amber()),
                             );
                         },
                         |ui| kit::secondary_button(ui, "Close anyway", true),
@@ -1212,7 +1275,7 @@ impl eframe::App for App {
 
         // The music player, under the page. Not under the games, which need the
         // room and the player's whole attention.
-        if !wrapping && !self.settings.get().skip_player && !in_entry(self.page, Page::PolarPulse) {
+        if !wrapping && !self.settings.get().skip_player && !is_game(self.page) {
             if let Some(track) = self.media.track() {
                 if let Some(command) = self.player.show(ui, &track) {
                     self.media.send(command);
@@ -1268,7 +1331,7 @@ impl eframe::App for App {
             }
             Page::CheckPc => check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)),
             Page::Settings => settings_page::show(ui, &mut cx, updates, content, report, account),
-            Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others(), friends.taken_if_heard(), games.igloo.get(), shelf).or(nav),
+            Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others(), friends.taken_if_heard(), games.igloo.get(), shelf, &|visit| friends.waving(visit)).or(nav),
             Page::SnowRun => nav = snow_run.show(ui, cx.settings, server_asleep, friends.others(), games.igloo.get().uses(kit::Item::RunTrail)).or(nav),
             Page::PolarPulse | Page::Igloo21 | Page::Bricks | Page::Pantry | Page::SnowMarket => {
                 let moves = buddy.moves();
@@ -1363,9 +1426,13 @@ impl eframe::App for App {
                 let repaint = ctx.clone();
                 self.content.check_now(move || repaint.request_repaint());
             }
-            Some(Nav::SendVisit(key)) => {
+            Some(Nav::Wave(visit)) => {
+                let ctx = ui.ctx().clone();
+                self.friends.wave(&visit, move || ctx.request_repaint());
+            }
+            Some(Nav::SendVisit(key, treat)) => {
                 let ctx = ctx.clone();
-                self.friends.send_visit(&key, move || ctx.request_repaint());
+                self.friends.send_visit(&key, treat, move || ctx.request_repaint());
             }
             Some(Nav::BringUpdates) | None => {}
         }
@@ -1539,7 +1606,7 @@ impl App {
                         RichText::new(format!(
                             "Banada {version} is ready. It will restart to update when the current task finishes."
                         ))
-                        .color(kit::TEXT),
+                        .color(kit::pal::text()),
                     );
                     return;
                 }
@@ -1550,7 +1617,7 @@ impl App {
                     ui,
                     |ui| {
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new(format!("Banada {version} is available.")).color(kit::TEXT));
+                            ui.label(RichText::new(format!("Banada {version} is available.")).color(kit::pal::text()));
                             kit::link(ui, "What's new", kit::accent(), true)
                         })
                         .inner
@@ -1633,7 +1700,7 @@ mod tests {
         let entries = [
             entry(Page::Home, false, None),
             entry(Page::Feature(0), false, Some(Group::Play)),
-            entry(Page::PolarPulse, false, Some(Group::Play)),
+            entry(Page::Buddy, false, Some(Group::Play)),
             entry(Page::Feature(1), true, Some(Group::Tools)),
             entry(Page::Settings, false, None),
         ];
@@ -1653,7 +1720,7 @@ mod tests {
             ]
         );
         // Closed: the head carries the dot, and is lit over the page shown,
-        // also from a game reached through Mini-games.
+        // also from a game reached through the buddy.
         assert_eq!(
             nav_rows(&entries, |_| false, Page::SnowRun),
             [Row::Entry(0), head(Group::Play, false, true, false), head(Group::Tools, false, false, true), Row::Entry(4)]

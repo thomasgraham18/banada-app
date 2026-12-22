@@ -30,22 +30,22 @@ fn groups<T>(all: &[T], shown: impl Fn(&T) -> bool, group: impl Fn(&T) -> &str) 
 
 fn description(ui: &mut egui::Ui, text: &str) {
     if !text.is_empty() {
-        ui.label(RichText::new(text).color(kit::MUTED));
+        ui.label(RichText::new(text).color(kit::pal::muted()));
     }
 }
 
 /// The last look before anything runs.
 fn draw_plan(ui: &mut egui::Ui, plan: &Plan, action: &mut Option<Action>) {
     kit::card(ui, |ui| {
-        ui.label(RichText::new(&plan.title).font(text_strong(17.0)).color(kit::TEXT));
+        ui.label(RichText::new(&plan.title).font(text_strong(17.0)).color(kit::pal::text()));
         for (heading, names) in &plan.groups {
             ui.add_space(space::S);
             kit::mono_label(ui, &format!("{heading} ({})", names.len()), 11.0, kit::accent(), 0.2);
-            ui.label(RichText::new(names.join(", ")).color(kit::TEXT_BODY));
+            ui.label(RichText::new(names.join(", ")).color(kit::pal::text_body()));
         }
         ui.add_space(space::S);
         for warning in &plan.warnings {
-            ui.label(RichText::new(warning).color(kit::WARN));
+            ui.label(RichText::new(warning).color(kit::pal::amber()));
         }
         if let Some(mut on) = plan.restore_point {
             if ui.checkbox(&mut on, "Make a restore point first, so Windows can go back").changed() {
@@ -53,7 +53,7 @@ fn draw_plan(ui: &mut egui::Ui, plan: &Plan, action: &mut Option<Action>) {
             }
         }
         ui.label(
-            RichText::new("Windows will ask for permission. WinUtil then does the work in the background.").color(kit::MUTED),
+            RichText::new("Windows will ask for permission. WinUtil then does the work in the background.").color(kit::pal::muted()),
         );
         ui.add_space(space::S);
         ui.horizontal(|ui| {
@@ -77,16 +77,16 @@ impl WinUtil {
         }
         ui.horizontal_wrapped(|ui| {
             if let Some(saved) = &self.saved {
-                kit::mono_label(ui, &format!("Release {}, checked for Banada", saved.version), 11.0, kit::MUTED, 0.12);
+                kit::mono_label(ui, &format!("Release {}, checked for Banada", saved.version), 11.0, kit::pal::muted(), 0.12);
             }
             if self.loader.is_some() {
                 ui.spinner();
-                ui.label(RichText::new("Getting WinUtil…").color(kit::MUTED));
+                ui.label(RichText::new("Getting WinUtil…").color(kit::pal::muted()));
             }
             ui.hyperlink_to("Made by Chris Titus Tech (MIT licence)", PROJECT_URL);
         });
         if let Some(problem) = &self.problem {
-            ui.label(RichText::new(problem).color(kit::WARN));
+            ui.label(RichText::new(problem).color(kit::pal::amber()));
         }
         ui.add_space(space::M);
         self.draw_run(ui, cx, action);
@@ -100,7 +100,7 @@ impl WinUtil {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = space::L;
             for (part, name) in Part::ALL {
-                let color = if part == self.part { kit::accent() } else { kit::MUTED };
+                let color = if part == self.part { kit::accent() } else { kit::pal::muted() };
                 if kit::link(ui, name, color, true) && part != self.part {
                     *action = Some(Action::Show(part));
                 }
@@ -117,7 +117,7 @@ impl WinUtil {
                     0 => "Nothing chosen yet.".to_owned(),
                     n => format!("{} chosen.", plural(n, "item")),
                 };
-                ui.label(RichText::new(chosen).color(kit::TEXT_BODY));
+                ui.label(RichText::new(chosen).color(kit::pal::text_body()));
             },
             |ui| {
                 if self.picks.len() == 0 {
@@ -162,14 +162,14 @@ impl WinUtil {
             Part::Updates => self.draw_updates(ui, &saved.lists, &search, action),
         };
         if !any {
-            ui.label(RichText::new("Nothing here matches your search.").color(kit::MUTED));
+            ui.label(RichText::new("Nothing here matches your search.").color(kit::pal::muted()));
         }
         self.saved = Some(saved);
     }
 
     fn tick(&self, ui: &mut egui::Ui, key: &str, name: &str, enabled: bool, action: &mut Option<Action>) {
         let mut on = self.picks.ticked.contains(key);
-        let label = RichText::new(name).font(text_medium(15.0)).color(kit::TEXT);
+        let label = RichText::new(name).font(text_medium(15.0)).color(kit::pal::text());
         if ui.add_enabled(enabled, egui::Checkbox::new(&mut on, label)).changed() {
             *action = Some(Action::Tick(key.to_owned(), on));
         }
@@ -177,7 +177,7 @@ impl WinUtil {
 
     fn draw_presets(&self, ui: &mut egui::Ui, lists: &Lists, built_in: bool, action: &mut Option<Action>) {
         ui.horizontal_wrapped(|ui| {
-            kit::mono_label(ui, "Chris's picks", 11.0, kit::MUTED, 0.2);
+            kit::mono_label(ui, "Chris's picks", 11.0, kit::pal::muted(), 0.2);
             for (name, keys) in &lists.presets {
                 if keys.iter().any(|k| lists.built_in.iter().any(|b| &b.key == k)) == built_in {
                     let label = if built_in { "Suggested" } else { name };
@@ -269,7 +269,7 @@ impl WinUtil {
                 let ((), side) = kit::split_row(
                     ui,
                     |ui| {
-                        ui.label(RichText::new(&item.name).font(text_medium(15.0)).color(kit::TEXT));
+                        ui.label(RichText::new(&item.name).font(text_medium(15.0)).color(kit::pal::text()));
                         description(ui, &item.description);
                     },
                     |ui| {
@@ -278,7 +278,7 @@ impl WinUtil {
                         // each row needs its own id.
                         let side = ui
                             .push_id(&item.key, |ui| {
-                                kit::segmented(ui, ["Off", "On"], chosen, [kit::MUTED, kit::accent()], true)
+                                kit::segmented(ui, ["Off", "On"], chosen, [kit::pal::muted(), kit::accent()], true)
                             })
                             .inner;
                         if wanted.is_some() {
@@ -292,7 +292,7 @@ impl WinUtil {
                 }
             }
             Kind::Choice(options) => {
-                ui.label(RichText::new(&item.name).font(text_medium(15.0)).color(kit::TEXT));
+                ui.label(RichText::new(&item.name).font(text_medium(15.0)).color(kit::pal::text()));
                 description(ui, &item.description);
                 let mut current = self.picks.choices.get(&item.key).cloned().unwrap_or_default();
                 let nice = |o: &str| o.replace('_', " ");
@@ -317,7 +317,7 @@ impl WinUtil {
         let ((), pressed) = kit::split_row(
             ui,
             |ui| {
-                ui.label(RichText::new(name).font(text_medium(15.0)).color(kit::TEXT));
+                ui.label(RichText::new(name).font(text_medium(15.0)).color(kit::pal::text()));
                 description(ui, about);
             },
             |ui| ui.push_id(name, |ui| kit::small_button(ui, "Run", self.running.is_none())).inner,
@@ -343,7 +343,7 @@ impl WinUtil {
             let ((), stop) = kit::split_row(
                 ui,
                 |ui| {
-                    ui.label(RichText::new(&task.status).color(kit::TEXT_BODY));
+                    ui.label(RichText::new(&task.status).color(kit::pal::text_body()));
                 },
                 |ui| task.cancellable && kit::small_button(ui, "Stop", true),
             );
@@ -354,9 +354,9 @@ impl WinUtil {
             ui.add_space(space::M);
         } else if let Some(result) = &self.result {
             let (text, color) = match result {
-                Ended::Finished(m) => (m, kit::OK),
-                Ended::Failed(m) => (m, kit::ERROR),
-                Ended::Cancelled(m) => (m, kit::WARN),
+                Ended::Finished(m) => (m, kit::pal::mint()),
+                Ended::Failed(m) => (m, kit::pal::error()),
+                Ended::Cancelled(m) => (m, kit::pal::amber()),
             };
             ui.label(RichText::new(text).color(color));
             ui.add_space(space::M);
@@ -364,7 +364,7 @@ impl WinUtil {
     }
 
     fn draw_built_in(&self, ui: &mut egui::Ui, lists: &Lists, search: &str, action: &mut Option<Action>) -> bool {
-        ui.label(RichText::new("Tick the apps that came with Windows and that you want to remove.").color(kit::TEXT_BODY));
+        ui.label(RichText::new("Tick the apps that came with Windows and that you want to remove.").color(kit::pal::text_body()));
         ui.add_space(space::M);
         let groups = groups(&lists.built_in, |b| matches(search, &[&b.name, &b.description]), |b| &b.category);
         for (name, apps) in &groups {

@@ -125,8 +125,101 @@ pub struct Account {
     ready: Ready,
     flow: Option<Flow>,
     problem: Option<String>,
+    /// The "Your Minecraft name" field.
+    pub minecraft: MinecraftField,
     /// The player's Discord picture.
     pub portraits: banada_ui::portrait::Portraits,
+}
+
+/// "Your Minecraft name" in Settings.
+#[derive(Default)]
+pub struct MinecraftField {
+    /// What is being typed; `None` until touched.
+    pub typed: Option<String>,
+    /// How the last save went: (words, is an error).
+    pub note: Option<(String, bool)>,
+    saving: Option<Receiver<Result<Option<String>, String>>>,
+}
+
+impl MinecraftField {
+    pub fn saving(&self) -> bool {
+        self.saving.is_some()
+    }
+
+    /// Tell the site the name (`None`: unlink it).
+    pub fn save(&mut self, name: Option<String>, ctx: &egui::Context) {
+        if self.saving.is_some() {
+            return;
+        }
+        self.note = None;
+        let (tx, rx) = mpsc::channel();
+        self.saving = Some(rx);
+        let ctx = ctx.clone();
+        thread::spawn(move || {
+            let _ = tx.send(save_minecraft(name));
+            ctx.request_repaint();
+        });
+    }
+
+    /// Take the answer. True when the linked name changed.
+    fn poll(&mut self, settings: &mut SettingsStore) -> bool {
+        let done = match self.saving.as_ref().map(Receiver::try_recv) {
+            Some(Ok(done)) => done,
+            Some(Err(mpsc::TryRecvError::Disconnected)) => Err(minecraft_words(0)),
+            _ => return false,
+        };
+        self.saving = None;
+        match done {
+            Ok(name) => {
+                let words = match &name {
+                    Some(name) => format!("Saved as {name}."),
+                    None => "Removed.".to_owned(),
+                };
+                self.note = Some((words, false));
+                self.typed = None;
+                settings.update(|s| {
+                    if let Some(mc) = s.account.as_mut().and_then(|a| a.minecraft.as_mut()) {
+                        mc.name = name;
+                    }
+                });
+                true
+            }
+            Err(why) => {
+                self.note = Some((why, true));
+                false
+            }
+        }
+    }
+}
+
+fn save_minecraft(name: Option<String>) -> Result<Option<String>, String> {
+    let (server, turn) = social_server().map_err(|_| minecraft_words(0))?;
+    let (status, bytes) = server.post_answer("/account/minecraft", &serde_json::json!({ "name": name })).map_err(|e| {
+        log::info(format!("Minecraft name: {e}"));
+        minecraft_words(0)
+    })?;
+    heard(status, turn);
+    if status != 200 {
+        return Err(minecraft_words(status));
+    }
+    let answer: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| minecraft_words(0))?;
+    Ok(answer["name"].as_str().map(str::to_owned))
+}
+
+/// The site's refusal in words for the player.
+fn minecraft_words(status: u16) -> String {
+    match status {
+        400 => "A Minecraft name is 1 to 16 letters, digits or underscores.",
+        401 => "Sign in again, then save it.",
+        403 => "You haven't been let in yet.",
+        404 => "The server owner has turned this off for now.",
+        409 => "That name is already linked to somebody else. Ask the owner.",
+        422 => "No Minecraft account has that name.",
+        429 => "Too many changes. Try again later, or ask the owner.",
+        502 => "Couldn't check the name with Mojang. Try again in a minute.",
+        _ => "Couldn't reach the site. Try again in a minute.",
+    }
+    .to_owned()
 }
 
 /// Is signing in set up on the site? Asked now and then; the answer stays in
@@ -274,7 +367,7 @@ impl Account {
     /// Every frame: take what the threads brought. True when who is signed in
     /// changed.
     pub fn poll(&mut self, settings: &mut SettingsStore) -> bool {
-        let mut changed = false;
+        let mut changed = self.minecraft.poll(settings);
         if REFUSED.swap(false, Ordering::Relaxed) && session().token.is_none() {
             settings.update(signed_out);
             changed = true;
@@ -569,6 +662,7 @@ pub fn somebody(key: &str) -> Me {
         pick_key: pick_key(key),
         suggested_name: "Pixel".into(),
         keep: None,
+        minecraft: None,
     }
 }
 
@@ -592,6 +686,7 @@ pub fn preview_from_env(settings: &mut SettingsStore) {
             pick_key: pick_key("preview"),
             suggested_name: String::new(),
             keep: None,
+            minecraft: Some(banada_core::account::MinecraftMe { name: None, may_join: true }),
         };
         settings.update(|s| know(s, me));
     } else if has("signed-out") {

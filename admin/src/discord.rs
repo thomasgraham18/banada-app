@@ -467,6 +467,29 @@ pub fn alert_after_post(usage: &Path, post: Post, body: &[u8], install_id: Optio
     });
 }
 
+/// A friend linked a Minecraft name: DM the owner, if he wants alerts.
+pub fn alert_minecraft(usage: &Path, account: &str, name: &str) {
+    let workspace = usage.parent().unwrap_or(usage);
+    let link = load(workspace);
+    if !link.alerts || !link.is_set_up() {
+        return;
+    }
+    let Some(account) = crate::accounts::Accounts::read(usage).ok().and_then(|mut all| all.accounts.remove(account)) else { return };
+    let text = if account.may_play() {
+        "They can join your Minecraft server. To undo it: Banada Admin, Usage, People."
+    } else {
+        "They can't join your Minecraft server until you approve them: Banada Admin, Usage, People."
+    };
+    let alert = Alert {
+        title: format!("{} linked the Minecraft name {name}", account.name()),
+        text: text.to_owned(),
+        friend: account.name().to_owned(),
+    };
+    std::thread::spawn(move || {
+        let _ = link.alert(&alert);
+    });
+}
+
 /// The same after a file arrived ("Send files").
 pub fn alert_files(usage: &Path, install_id: &str) {
     let link = load(usage.parent().unwrap_or(usage));

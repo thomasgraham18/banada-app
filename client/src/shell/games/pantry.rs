@@ -33,7 +33,7 @@ impl Pantry {
         let had = desk.igloo.get().jar;
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             kit::page_scroll(ui, |ui| {
-                nav = header(ui, Page::Pantry, "Buddy corner · the Pantry", "What's for dinner?", desk.igloo.get());
+                nav = header(ui, Page::Pantry, "The Pantry", "What's for dinner?", desk.igloo.get(), (Opened::of(&desk.settings.get().buddy), &desk.name()));
                 let width = ui.available_width();
                 let left = 300.0_f32.min(width * 0.42);
                 ui.horizontal_top(|ui| {
@@ -68,7 +68,7 @@ impl Pantry {
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
         kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::accent().gamma_multiply(0.5), 0.2);
         let ground = rect.bottom() - 78.0;
-        kit::paint::neon_line(&painter, vec![pos2(rect.left() + 20.0, ground + 1.5), pos2(rect.right() - 20.0, ground + 1.5)], 3.0, kit::VIOLET);
+        kit::paint::neon_line(&painter, vec![pos2(rect.left() + 20.0, ground + 1.5), pos2(rect.right() - 20.0, ground + 1.5)], 3.0, kit::pal::violet());
 
         let dressed = desk.dressed();
         // Smaller while young, but never lost in its frame.
@@ -130,9 +130,9 @@ impl Pantry {
             "Favourite: still a secret".to_owned()
         };
         let words = self.says.clone().unwrap_or_else(|| format!("{} watches your hands.", desk.name()));
-        let galley = painter.layout(words, text(14.0), kit::TEXT, rect.width() - 28.0);
-        painter.galley(pos2(x - galley.size().x / 2.0, ground + 14.0), galley, kit::TEXT);
-        centred(&painter, pos2(x, rect.bottom() - 14.0), &favourite, 10.5, kit::MUTED, 0.14);
+        let galley = painter.layout(words, text(14.0), kit::pal::text(), rect.width() - 28.0);
+        painter.galley(pos2(x - galley.size().x / 2.0, ground + 14.0), galley, kit::pal::text());
+        centred(&painter, pos2(x, rect.bottom() - 14.0), &favourite, 10.5, kit::pal::muted(), 0.14);
     }
 
     /// One treat: how many there are, and what can be done with it.
@@ -156,7 +156,7 @@ impl Pantry {
         let room = buttons.min_rect().left() - rect.left() - 70.0;
         let painter = ui.painter();
         let name = format!("{} · {have}", treat.label());
-        kit::paint::text_elided(painter, pos2(rect.left() + 58.0, rect.center().y - 10.0), &name, text_strong(15.0), kit::WARM_WHITE, room);
+        kit::paint::text_elided(painter, pos2(rect.left() + 58.0, rect.center().y - 10.0), &name, text_strong(15.0), kit::pal::warm_white(), room);
         let about = match treat {
             // Zoomed in as far as it goes.
             Treat::Sardine if room < 120.0 => "+1 to jar.",
@@ -169,7 +169,7 @@ impl Pantry {
             Treat::Salmon => "Counts as three in the jar.",
             Treat::Jelly => "Counts as five. Never for sale: found by growing up and in Aurora clears.",
         };
-        kit::paint::text_elided(painter, pos2(rect.left() + 58.0, rect.center().y + 10.0), about, text(12.5), kit::MUTED, room);
+        kit::paint::text_elided(painter, pos2(rect.left() + 58.0, rect.center().y + 10.0), about, text(12.5), kit::pal::muted(), room);
 
         if buy {
             desk.igloo.update(|s| economy::buy_treat(s, treat));
@@ -216,20 +216,20 @@ impl Pantry {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 128.0), Sense::hover());
         let most = Trick::ALL[2].at();
         igloo_art::paint_jar(ui.painter(), Rect::from_min_size(rect.min + vec2(8.0, 4.0), vec2(78.0, 104.0)), jar as f32 / most as f32);
-        centred(ui.painter(), pos2(rect.left() + 47.0, rect.bottom() - 6.0), &format!("{jar} in it"), 11.0, kit::TEXT, 0.12);
+        centred(ui.painter(), pos2(rect.left() + 47.0, rect.bottom() - 6.0), &format!("{jar} in it"), 11.0, kit::pal::text(), 0.12);
         let row = Rect::from_min_max(pos2(rect.left() + 112.0, rect.top()), rect.max);
         let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(row));
         grid(&mut inner, &Trick::ALL, 100.0, 3, 116.0, |ui, rect, _, trick| {
             let known = jar >= trick.at();
             let doing = matches!(self.doing, Some((Doing::Trick(_), _)));
-            let color = if known { kit::MINT } else { kit::look().line };
+            let color = if known { kit::pal::mint() } else { kit::look().line };
             ui.painter().rect_stroke(rect, 0, Stroke::new(1.0, color.gamma_multiply(0.7)), egui::StrokeKind::Inside);
             let painter = ui.painter();
-            let name = if known { kit::WARM_WHITE } else { kit::TEXT_BODY };
+            let name = if known { kit::pal::warm_white() } else { kit::pal::text_body() };
             kit::paint::text_elided(painter, rect.min + vec2(14.0, 22.0), trick.label(), text_strong(15.0), name, rect.width() - 20.0);
             let state = if known { "Learned".to_owned() } else { format!("{} of {}", jar, trick.at()) };
-            let galley = painter.layout_job(kit::spaced_job(&state.to_uppercase(), mono(10.5), if known { kit::MINT } else { kit::MUTED }, 0.12));
-            painter.galley(rect.min + vec2(14.0, 38.0), galley, kit::MUTED);
+            let galley = painter.layout_job(kit::spaced_job(&state.to_uppercase(), mono(10.5), if known { kit::pal::mint() } else { kit::pal::muted() }, 0.12));
+            painter.galley(rect.min + vec2(14.0, 38.0), galley, kit::pal::muted());
             if known {
                 let row = Rect::from_min_max(rect.min + vec2(14.0, 68.0), rect.max - vec2(8.0, 8.0));
                 let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(row));
@@ -238,7 +238,7 @@ impl Pantry {
                     self.says = Some(format!("{} has been practising.", desk.name()));
                 }
                 if !desk.moves {
-                    ui.label(RichText::new("Windows' animations are off.").font(text(11.0)).color(kit::MUTED));
+                    ui.label(RichText::new("Windows' animations are off.").font(text(11.0)).color(kit::pal::muted()));
                 }
             } else {
                 let y = rect.bottom() - 18.0;
@@ -266,15 +266,15 @@ fn week(ui: &mut egui::Ui, desk: &Desk) {
         let from = pos2(rect.left() + i as f32 * (each + gap), rect.top() + 27.0);
         let line = vec![from, from + vec2(each, 0.0)];
         if i < fed {
-            kit::paint::neon_line(painter, line, 4.0, kit::MINT);
+            kit::paint::neon_line(painter, line, 4.0, kit::pal::mint());
         } else {
             painter.add(egui::Shape::line(line, Stroke::new(4.0, kit::look().track)));
         }
     }
     let (words, color) = if save.bonus {
-        ("That was a bonus day of growing. The next one is next week.".to_owned(), kit::MINT)
+        ("That was a bonus day of growing. The next one is next week.".to_owned(), kit::pal::mint())
     } else {
-        (format!("{fed} of {TREATS_A_WEEK}. Five in one week make {} a day older.", desk.name()), kit::MUTED)
+        (format!("{fed} of {TREATS_A_WEEK}. Five in one week make {} a day older.", desk.name()), kit::pal::muted())
     };
     kit::paint::text_elided(painter, pos2(rect.left(), rect.top() + 48.0), &words, text(13.0), color, rect.width());
 }
