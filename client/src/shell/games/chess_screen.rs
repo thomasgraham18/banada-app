@@ -739,7 +739,7 @@ impl ChessScreen {
         // The list takes what the rest leaves over.
         let help = helped(view, table);
         let below = match () {
-            _ if help => 208.0,
+            _ if help => 262.0,
             _ if view.untimed => 148.0,
             _ => 196.0,
         };
