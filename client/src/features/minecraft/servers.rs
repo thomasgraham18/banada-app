@@ -37,8 +37,8 @@ impl State {
 
     pub fn color(self) -> egui::Color32 {
         match self {
-            State::Online(_) => kit::OK,
-            State::Offline => kit::MUTED,
+            State::Online(_) => kit::pal::mint(),
+            State::Offline => kit::pal::muted(),
         }
     }
 }

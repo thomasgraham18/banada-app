@@ -75,7 +75,7 @@ pub fn gradient_rect(
 /// The old brand gradient, now cyan to violet at `t`, with `alpha` (0 to 1).
 /// Line Igloo uses no gradient fills; this is for the rare thin accent.
 pub fn brand(t: f32, alpha: f32) -> Color32 {
-    accent().lerp_to_gamma(ACCENT_2, t).gamma_multiply(alpha)
+    accent().lerp_to_gamma(crate::pal::violet(), t).gamma_multiply(alpha)
 }
 
 /// A soft round glow that fades out to nothing at `radius`.
@@ -83,6 +83,7 @@ pub fn glow(painter: &Painter, center: Pos2, radius: f32, color: Color32) {
     // Rings from the centre outwards, with how much of the colour each keeps.
     const RINGS: [(f32, f32); 5] = [(0.0, 1.0), (0.25, 0.78), (0.5, 0.42), (0.75, 0.14), (1.0, 0.0)];
     const STEPS: usize = 48;
+    let color = color.gamma_multiply(crate::look().glow);
     let mut mesh = Mesh::default();
     mesh.colored_vertex(center, color);
     for &(r, keep) in &RINGS[1..] {
@@ -112,9 +113,15 @@ pub fn glow(painter: &Painter, center: Pos2, radius: f32, color: Color32) {
 /// The halo layers under a neon line: (extra width, opacity).
 const HALO: [(f32, f32); 3] = [(9.0, 0.07), (5.0, 0.13), (2.5, 0.25)];
 
+/// `HALO` as strong as the theme glows: not at all on a light ground.
+fn halo() -> [(f32, f32); 3] {
+    let glow = crate::look().glow;
+    HALO.map(|(extra, alpha)| (extra, alpha * glow))
+}
+
 /// An open line (a polyline) in `color`, `width` wide, with a neon glow.
 pub fn neon_line(painter: &Painter, points: Vec<Pos2>, width: f32, color: Color32) {
-    for (extra, alpha) in HALO {
+    for (extra, alpha) in halo() {
         painter.add(Shape::line(points.clone(), Stroke::new(width + extra, color.gamma_multiply(alpha))));
     }
     painter.add(Shape::line(points, Stroke::new(width, color)));
@@ -122,7 +129,7 @@ pub fn neon_line(painter: &Painter, points: Vec<Pos2>, width: f32, color: Color3
 
 /// A closed outline with a neon glow.
 pub fn neon_closed(painter: &Painter, points: Vec<Pos2>, width: f32, color: Color32) {
-    for (extra, alpha) in HALO {
+    for (extra, alpha) in halo() {
         painter.add(Shape::closed_line(points.clone(), Stroke::new(width + extra, color.gamma_multiply(alpha))));
     }
     painter.add(Shape::closed_line(points, Stroke::new(width, color)));
@@ -132,6 +139,7 @@ pub fn neon_closed(painter: &Painter, points: Vec<Pos2>, width: f32, color: Colo
 /// `box-shadow: 0 0 14px c, inset 0 0 14px c`), scaled by `strength`
 /// (0 = a plain line, 1 = full glow).
 pub fn neon_rect(painter: &Painter, rect: Rect, width: f32, color: Color32, strength: f32) {
+    let strength = strength * crate::look().glow;
     if strength > 0.0 {
         // Outside: rings that fade outwards.
         for i in 1..=6 {
@@ -154,7 +162,7 @@ pub fn neon_rect(painter: &Painter, rect: Rect, width: f32, color: Color32, stre
 
 /// A circle outline with a neon glow (the changelog's timeline nodes).
 pub fn neon_circle(painter: &Painter, center: Pos2, radius: f32, width: f32, color: Color32) {
-    for (extra, alpha) in HALO {
+    for (extra, alpha) in halo() {
         painter.circle_stroke(center, radius, Stroke::new(width + extra, color.gamma_multiply(alpha)));
     }
     painter.circle_stroke(center, radius, Stroke::new(width, color));
@@ -183,11 +191,12 @@ pub fn glow_text(
 /// in a ring around where it will be drawn.
 pub fn glow_galley(painter: &Painter, pos: Pos2, galley: &std::sync::Arc<egui::Galley>, glow: Color32) {
     let size = galley.size().y;
+    let strength = crate::look().glow;
     for (r, alpha) in [(size * 0.09, 0.05), (size * 0.05, 0.10), (size * 0.025, 0.16)] {
         for k in 0..8 {
             let a = std::f32::consts::TAU * k as f32 / 8.0;
             let offset = vec2(a.cos(), a.sin()) * r;
-            painter.galley_with_override_text_color(pos + offset, galley.clone(), glow.gamma_multiply(alpha));
+            painter.galley_with_override_text_color(pos + offset, galley.clone(), glow.gamma_multiply(alpha * strength));
         }
     }
 }
@@ -214,15 +223,15 @@ pub fn igloo(painter: &Painter, rect: Rect) {
 
     // Stars first, so everything else is drawn over them.
     for (x, y, r) in [(40.0, 40.0, 2.0), (110.0, 22.0, 1.5), (340.0, 30.0, 2.0), (388.0, 80.0, 1.5), (70.0, 96.0, 1.5)] {
-        painter.circle_filled(p(x, y), r * scale, WARM_WHITE.gamma_multiply(0.85));
+        painter.circle_filled(p(x, y), r * scale, crate::pal::warm_white().gamma_multiply(0.85));
     }
 
     // The dome: three arcs, the inner ones fainter.
-    neon_line(painter, arc(210.0, 260.0, 170.0, 180.0, 360.0), w(3.0), CYAN);
-    neon_line(painter, arc(210.0, 260.0, 130.0, 180.0, 360.0), w(3.0), CYAN.gamma_multiply(0.55));
-    neon_line(painter, arc(210.0, 260.0, 90.0, 180.0, 360.0), w(3.0), CYAN.gamma_multiply(0.40));
+    neon_line(painter, arc(210.0, 260.0, 170.0, 180.0, 360.0), w(3.0), crate::pal::cyan());
+    neon_line(painter, arc(210.0, 260.0, 130.0, 180.0, 360.0), w(3.0), crate::pal::cyan().gamma_multiply(0.55));
+    neon_line(painter, arc(210.0, 260.0, 90.0, 180.0, 360.0), w(3.0), crate::pal::cyan().gamma_multiply(0.40));
     // The bricks' joints.
-    let joint = Stroke::new(w(2.0), CYAN.gamma_multiply(0.30));
+    let joint = Stroke::new(w(2.0), crate::pal::cyan().gamma_multiply(0.30));
     for (a, b) in [
         ((165.0, 130.0), (150.0, 260.0)),
         ((210.0, 90.0), (210.0, 260.0)),
@@ -233,7 +242,7 @@ pub fn igloo(painter: &Painter, rect: Rect) {
         painter.line_segment([p(a.0, a.1), p(b.0, b.1)], joint);
     }
     // The ground.
-    neon_line(painter, vec![p(20.0, 262.0), p(400.0, 262.0)], w(3.0), VIOLET);
+    neon_line(painter, vec![p(20.0, 262.0), p(400.0, 262.0)], w(3.0), crate::pal::violet());
 
     // The door: an outer arch and a lit inner one.
     let mut outer = vec![p(255.0, 262.0)];
@@ -243,9 +252,9 @@ pub fn igloo(painter: &Painter, rect: Rect) {
     inner.extend(arc(291.0, 216.0, 17.0, 180.0, 360.0));
     inner.push(p(308.0, 262.0));
     // The doorway's light first, under the lines.
-    painter.add(Shape::convex_polygon(inner.clone(), CORAL.gamma_multiply(0.25), Stroke::NONE));
-    neon_line(painter, outer, w(4.0), CORAL);
-    neon_line(painter, inner, w(4.0), CORAL);
+    painter.add(Shape::convex_polygon(inner.clone(), crate::pal::coral().gamma_multiply(0.25), Stroke::NONE));
+    neon_line(painter, outer, w(4.0), crate::pal::coral());
+    neon_line(painter, inner, w(4.0), crate::pal::coral());
 }
 
 /// Text on one line, cut with "…" if it's wider than `max_width`. Placed

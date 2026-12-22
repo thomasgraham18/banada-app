@@ -11,6 +11,7 @@
 //! workspace's `mock/` directory (copies of the files they add), so the
 //! command-line tool and this editor always agree about what a pack contains.
 
+use banada_ui as kit;
 use std::{
     collections::{BTreeMap, HashSet},
     path::PathBuf,
@@ -463,17 +464,17 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                             Some(p) => format!("version {} · {}", p.manifest.version, human_size(p.bytes)),
                             None => String::new(),
                         };
-                        ui.label(RichText::new(target).color(MUTED));
+                        ui.label(RichText::new(target).color(kit::pal::muted()));
                         if let Some(text) = &app.progress {
-                            ui.add(egui::Label::new(RichText::new(text).color(DESC)).truncate());
+                            ui.add(egui::Label::new(RichText::new(text).color(kit::pal::text_body())).truncate());
                         } else if let Some((text, is_error)) = &app.status {
-                            let color = if *is_error { RED } else { GREEN };
+                            let color = if *is_error { kit::pal::error() } else { kit::pal::mint() };
                             ui.add(egui::Label::new(RichText::new(text).color(color)).truncate())
                                 .on_hover_text(text);
                         } else if let Some(error) = &first_error {
                             // Say up front why the build buttons are off.
                             let text = format!("Can't publish yet: {error}");
-                            ui.add(egui::Label::new(RichText::new(&text).color(RED)).truncate())
+                            ui.add(egui::Label::new(RichText::new(&text).color(kit::pal::error())).truncate())
                                 .on_hover_text(text);
                         }
                     },
@@ -482,7 +483,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                     if primary_button(ui, "Publish", can_build) {
                         act = Some(Act::BuildUpload);
                     }
-                    if link(ui, "View manifest", MUTED, plan.is_some()) {
+                    if link(ui, "View manifest", kit::pal::muted(), plan.is_some()) {
                         act = Some(Act::Preview);
                     }
                     if busy {
@@ -507,7 +508,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 25, right: 25, top: 18, bottom: 14 }))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                if link(ui, back_label, MUTED, true) {
+                if link(ui, back_label, kit::pal::muted(), true) {
                     act = Some(Act::Back);
                 }
             });
@@ -529,7 +530,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                     ui.add(
                         egui::TextEdit::singleline(&mut form.version)
                             .desired_width(ui.available_width())
-                            .hint_text(RichText::new(format!("auto ({version_hint})")).color(MUTED))
+                            .hint_text(RichText::new(format!("auto ({version_hint})")).color(kit::pal::muted()))
                             .margin(Margin::symmetric(14, 11)),
                     );
                 });
@@ -573,7 +574,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.add_space(16.0);
-                ui.label(RichText::new("Files").font(bold(14.0)).color(TEXT));
+                ui.label(RichText::new("Files").font(bold(14.0)).color(kit::pal::text()));
                 ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                     ui.add_space(8.0);
                     if link(ui, "+ New folder", ACCENT, !busy && has_location) {
@@ -622,7 +623,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                         "Each top-level folder is a place on your friend's PC (the game folder, Documents, …). \
                          Folders inside it are copied there as they are."
                     };
-                    ui.label(RichText::new(note).color(MUTED));
+                    ui.label(RichText::new(note).color(kit::pal::muted()));
                     if !download {
                         ui.add_space(10.0);
                         let label = if advanced { "Hide advanced options" } else { "Advanced options" };
@@ -778,12 +779,12 @@ fn draw_tree_row(ui: &mut egui::Ui, row: &TreeRow, selected: bool) -> bool {
         Align2::LEFT_CENTER,
         &row.text,
         if selected { mono_bold(13.0) } else { mono(13.0) },
-        if selected { ACCENT } else { TEXT },
+        if selected { ACCENT } else { kit::pal::text() },
     );
     if let Some(kind) = &row.kind {
-        paint_text(&clipped, egui::pos2(name.right(), y), Align2::LEFT_CENTER, format!(" · {kind}"), regular(12.0), MUTED);
+        paint_text(&clipped, egui::pos2(name.right(), y), Align2::LEFT_CENTER, format!(" · {kind}"), regular(12.0), kit::pal::muted());
     }
-    paint_text(p, egui::pos2(rect.right() - 16.0, y), Align2::RIGHT_CENTER, row.count, regular(13.0), MUTED);
+    paint_text(p, egui::pos2(rect.right() - 16.0, y), Align2::RIGHT_CENTER, row.count, regular(13.0), kit::pal::muted());
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -798,7 +799,7 @@ fn draw_new_location(ui: &mut egui::Ui, new: &mut NewLocation, act: &mut Option<
         egui::TextEdit::singleline(&mut new.name)
             .id(Id::unique("new-location-name"))
             .desired_width(ui.available_width())
-            .hint_text(RichText::new("e.g. Downloads, Tool").color(MUTED))
+            .hint_text(RichText::new("e.g. Downloads, Tool").color(kit::pal::muted()))
             .margin(Margin::symmetric(14, 11)),
     );
     if response.changed() && !new.kind_touched {
@@ -817,7 +818,7 @@ fn draw_new_location(ui: &mut egui::Ui, new: &mut NewLocation, act: &mut Option<
         if link(ui, "Add", ACCENT, !new.name.trim().is_empty()) || enter {
             *act = Some(Act::ConfirmAddLocation);
         }
-        if link(ui, "Cancel", MUTED, true) || ui.input(|i| i.key_pressed(Key::Escape)) {
+        if link(ui, "Cancel", kit::pal::muted(), true) || ui.input(|i| i.key_pressed(Key::Escape)) {
             *act = Some(Act::CancelAddLocation);
         }
     });
@@ -854,10 +855,10 @@ fn draw_location_settings(ui: &mut egui::Ui, edit: &mut LocationEdit, hidden: &m
 
 fn location_settings_body(ui: &mut egui::Ui, edit: &mut LocationEdit, hidden: &mut bool) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(format!("Where {} goes", edit.key)).font(bold(14.0)).color(TEXT));
+        ui.label(RichText::new(format!("Where {} goes", edit.key)).font(bold(14.0)).color(kit::pal::text()));
         banada_ui::badge(ui, &capital(&kind_name(edit.edit.kind)), banada_ui::Tone::Accent);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if link(ui, if *hidden { "Show" } else { "Hide" }, MUTED, true) {
+            if link(ui, if *hidden { "Show" } else { "Hide" }, kit::pal::muted(), true) {
                 *hidden = !*hidden;
             }
         });
@@ -917,7 +918,7 @@ fn location_settings_body(ui: &mut egui::Ui, edit: &mut LocationEdit, hidden: &m
         opt_field(ui, &mut l.hint, "e.g. Pick the folder MO2 is in");
     }
     ui.add_space(6.0);
-    ui.label(RichText::new(capital(&kind_help(l.kind))).font(regular(12.0)).color(MUTED));
+    ui.label(RichText::new(capital(&kind_help(l.kind))).font(regular(12.0)).color(kit::pal::muted()));
 }
 
 fn draw_files(
@@ -936,11 +937,11 @@ fn draw_files(
 
     if location.is_empty() {
         // A new pack: nothing to show until it has somewhere to put files.
-        ui.label(RichText::new("This pack has nowhere to put files yet").font(bold(20.0)).color(TEXT));
+        ui.label(RichText::new("This pack has nowhere to put files yet").font(bold(20.0)).color(kit::pal::text()));
         ui.add_space(10.0);
         ui.label(
             RichText::new("Add a place on your friend's PC: the game folder, Documents, a folder they pick, …")
-                .color(MUTED),
+                .color(kit::pal::muted()),
         );
         ui.add_space(10.0);
         if link(ui, "+ Add a place to install to", ACCENT, !busy) {
@@ -957,19 +958,19 @@ fn draw_files(
         ..Default::default()
     };
     let place = if is_download(app) { "Your friend's folder".to_owned() } else { format!("<{location}>") };
-    job.append(&place, 0.0, heading(MUTED, false));
+    job.append(&place, 0.0, heading(kit::pal::muted(), false));
     let rest = if is_location { "\\".to_owned() } else { format!("\\{}\\", path.replace('/', "\\")) };
-    job.append(&rest, 0.0, heading(TEXT, true));
+    job.append(&rest, 0.0, heading(kit::pal::text(), true));
     ui.horizontal(|ui| {
         ui.label(job);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             // On a location row these rename or delete the whole location.
             // Renaming or deleting a whole location is an advanced change.
             if !is_location || advanced {
-                if link(ui, "Delete", MUTED, !busy) {
+                if link(ui, "Delete", kit::pal::muted(), !busy) {
                     *act = Some(Act::AskDelete);
                 }
-                if link(ui, "Rename", MUTED, !busy) {
+                if link(ui, "Rename", kit::pal::muted(), !busy) {
                     *act = Some(Act::StartRename);
                 }
             }
@@ -988,7 +989,7 @@ fn draw_files(
                 InlineKind::Rename if is_location => "new location name",
                 InlineKind::Rename => "new name",
             };
-            ui.label(RichText::new(label).color(MUTED));
+            ui.label(RichText::new(label).color(kit::pal::muted()));
             let response = ui.add(
                 egui::TextEdit::singleline(&mut inline.text)
                     .id(Id::unique("inline-name"))
@@ -1002,7 +1003,7 @@ fn draw_files(
             if link(ui, "OK", ACCENT, true) || enter {
                 *act = Some(Act::ConfirmInline);
             }
-            if link(ui, "Cancel", MUTED, true) || ui.input(|i| i.key_pressed(Key::Escape)) {
+            if link(ui, "Cancel", kit::pal::muted(), true) || ui.input(|i| i.key_pressed(Key::Escape)) {
                 *act = Some(Act::CancelInline);
             }
         });
@@ -1021,11 +1022,11 @@ fn draw_files(
             format!("delete this folder and its {}?", plural(count, "file"))
         };
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("{what} (your original files are not touched)")).color(AMBER));
+            ui.label(RichText::new(format!("{what} (your original files are not touched)")).color(kit::pal::amber()));
             if link(ui, "Yes, delete", ACCENT, true) {
                 *act = Some(Act::DeleteFolder);
             }
-            if link(ui, "Keep", MUTED, true) {
+            if link(ui, "Keep", kit::pal::muted(), true) {
                 *act = Some(Act::CancelDelete);
             }
         });
@@ -1041,7 +1042,7 @@ fn draw_files(
     if !problems.is_empty() {
         ui.add_space(8.0);
         for p in problems {
-            let (mark, color) = if p.is_error() { ("Problem", RED) } else { ("Note", AMBER) };
+            let (mark, color) = if p.is_error() { ("Problem", kit::pal::error()) } else { ("Note", kit::pal::amber()) };
             ui.label(RichText::new(format!("{mark}: {}", p.text)).font(regular(12.0)).color(color));
         }
     }
@@ -1062,8 +1063,8 @@ fn draw_files(
             ui.spacing_mut().item_spacing.y = 0.0;
             let (hdr, _) = ui.allocate_exact_size(Vec2::new(width - 2.0, 38.0), Sense::hover());
             let y = hdr.center().y;
-            paint_text(ui.painter(), egui::pos2(hdr.left() + 24.0, y), Align2::LEFT_CENTER, "name", regular(13.0), MUTED);
-            paint_text(ui.painter(), egui::pos2(hdr.left() + width * 0.49, y), Align2::LEFT_CENTER, "added from", regular(13.0), MUTED);
+            paint_text(ui.painter(), egui::pos2(hdr.left() + 24.0, y), Align2::LEFT_CENTER, "name", regular(13.0), kit::pal::muted());
+            paint_text(ui.painter(), egui::pos2(hdr.left() + width * 0.49, y), Align2::LEFT_CENTER, "added from", regular(13.0), kit::pal::muted());
             ui.painter().hline(hdr.x_range(), hdr.bottom(), Stroke::new(1.0, LINE));
             for (i, (name, size, source)) in files.iter().enumerate() {
                 let (rect, response) = ui.allocate_exact_size(Vec2::new(width - 2.0, 41.0), Sense::click());
@@ -1079,19 +1080,19 @@ fn draw_files(
                 if i + 1 < files.len() {
                     p.hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, ROW_LINE));
                 }
-                paint_text(p, egui::pos2(rect.left() + 24.0, y), Align2::LEFT_CENTER, format!("· {name}"), bold(13.0), if selected { ACCENT } else { TEXT });
+                paint_text(p, egui::pos2(rect.left() + 24.0, y), Align2::LEFT_CENTER, format!("· {name}"), bold(13.0), if selected { ACCENT } else { kit::pal::text() });
                 let from = source.clone().unwrap_or_else(|| human_size(*size));
                 // Long source paths are cut off before the × instead of running over it.
                 let clip = egui::Rect::from_min_max(
                     egui::pos2(rect.left() + width * 0.49, rect.top()),
                     egui::pos2(rect.right() - 52.0, rect.bottom()),
                 );
-                paint_text(&p.with_clip_rect(clip), egui::pos2(clip.left(), y), Align2::LEFT_CENTER, from, regular(13.0), MUTED);
+                paint_text(&p.with_clip_rect(clip), egui::pos2(clip.left(), y), Align2::LEFT_CENTER, from, regular(13.0), kit::pal::muted());
                 // The × at the right removes just this file.
                 let x_rect = egui::Rect::from_center_size(egui::pos2(rect.right() - 24.0, y), Vec2::splat(28.0));
                 let x_response = ui.interact(x_rect, ui.scope_id().with(("rm", name)), Sense::click());
                 x_response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !busy, format!("Remove {name}")));
-                let color = if x_response.hovered() { RED } else { MUTED };
+                let color = if x_response.hovered() { kit::pal::error() } else { kit::pal::muted() };
                 paint_text(ui.painter(), x_rect.center(), Align2::CENTER_CENTER, "×", regular(14.0), color);
                 if x_response.hovered() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -1116,7 +1117,7 @@ fn draw_files(
         ui.painter().rect_filled(rect, 0.0, SEL_BG.gamma_multiply(0.6));
     }
     let center = rect.center();
-    paint_text(ui.painter(), center - Vec2::new(0.0, 14.0), Align2::CENTER_CENTER, "Drop files or folders here", bold(14.0), TEXT);
+    paint_text(ui.painter(), center - Vec2::new(0.0, 14.0), Align2::CENTER_CENTER, "Drop files or folders here", bold(14.0), kit::pal::text());
     let target = match kind {
         _ if is_download(app) && is_location => "→ saved into the folder your friend picks".to_owned(),
         _ if is_download(app) => format!("→ saved into {}\\ in the folder your friend picks", path.replace('/', "\\")),
@@ -1124,7 +1125,7 @@ fn draw_files(
         Some(kind) => format!("→ goes into {}\\ in the {}", path.replace('/', "\\"), kind_name(kind)),
         None => String::new(),
     };
-    paint_text(ui.painter(), center + Vec2::new(0.0, 14.0), Align2::CENTER_CENTER, target, regular(13.0), MUTED);
+    paint_text(ui.painter(), center + Vec2::new(0.0, 14.0), Align2::CENTER_CENTER, target, regular(13.0), kit::pal::muted());
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }

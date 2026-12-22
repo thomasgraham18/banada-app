@@ -157,7 +157,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi) -> Option<Do> {
             } else {
                 "Changes apply the next time the server starts. The old file is kept as server.properties.banada-old."
             };
-            ui.label(RichText::new(note).color(MUTED));
+            ui.label(RichText::new(note).color(kit::pal::muted()));
         },
         |ui| {
             let mut d = None;
@@ -180,7 +180,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi) -> Option<Do> {
             kit::section_label(ui, "Server name");
             ui.label(
                 RichText::new("The message under your server's name in the server list. Build it from pieces, each with its own colour and style.")
-                    .color(MUTED),
+                    .color(kit::pal::muted()),
             );
             ui.add_space(8.0);
             let mut code = form.values.get(MOTD).cloned().unwrap_or_else(|| MOTD_DEFAULT.to_owned());
@@ -202,7 +202,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi) -> Option<Do> {
         }
         let others: Vec<String> = form.order.iter().filter(|k| !known(k)).cloned().collect();
         if !others.is_empty() {
-            egui::CollapsingHeader::new(RichText::new(format!("Other settings ({})", others.len())).color(DESC))
+            egui::CollapsingHeader::new(RichText::new(format!("Other settings ({})", others.len())).color(kit::pal::text_body()))
                 .id_salt("other-settings")
                 .show(ui, |ui| {
                     for key in others {
@@ -225,9 +225,9 @@ fn row(ui: &mut egui::Ui, label: &str, help: &str, control: impl FnOnce(&mut egu
     ui.horizontal(|ui| {
         ui.allocate_ui_with_layout(egui::vec2(260.0, 36.0), Layout::top_down(Align::Min), |ui| {
             ui.set_min_width(260.0);
-            ui.label(RichText::new(label).font(kit::text_medium(14.0)).color(TEXT));
+            ui.label(RichText::new(label).font(kit::text_medium(14.0)).color(kit::pal::text()));
             if !help.is_empty() {
-                ui.add(egui::Label::new(RichText::new(help).font(regular(12.0)).color(MUTED)).wrap());
+                ui.add(egui::Label::new(RichText::new(help).font(regular(12.0)).color(kit::pal::muted())).wrap());
             }
         });
         ui.add_space(12.0);
@@ -259,7 +259,7 @@ fn field_row(ui: &mut egui::Ui, form: &mut SettingsForm, field: &Field) {
         }
         Kind::Switch => {
             let on = current.trim().eq_ignore_ascii_case("true");
-            if let Some(side) = kit::segmented(ui, ["On", "Off"], if on { 0 } else { 1 }, [kit::MINT, kit::MUTED], true) {
+            if let Some(side) = kit::segmented(ui, ["On", "Off"], if on { 0 } else { 1 }, [kit::pal::mint(), kit::pal::muted()], true) {
                 form.values.insert(field.key.to_owned(), if side == 0 { "true" } else { "false" }.to_owned());
             }
         }

@@ -55,7 +55,7 @@ pub fn slider(ui: &mut Ui, label: &str, width: f32, at: &mut usize, n: usize, mo
     painter.circle_filled(knot, KNOT, look().ground);
     // The glow is the accent's, the line warm white, as on the board.
     paint::neon_circle(painter, knot, KNOT - 1.0, 2.0, accent());
-    painter.circle_stroke(knot, KNOT - 1.0, Stroke::new(2.0, WARM_WHITE));
+    painter.circle_stroke(knot, KNOT - 1.0, Stroke::new(2.0, crate::pal::warm_white()));
     if focused {
         let around = rect.expand2(vec2(6.0, 0.0));
         focus_outline(ui, &[around.left_top(), around.right_top(), around.right_bottom(), around.left_bottom()]);

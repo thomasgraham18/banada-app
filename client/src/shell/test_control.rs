@@ -119,7 +119,7 @@ fn one_of<T: Copy>(word: Option<&str>, all: &[T], name: impl Fn(T) -> String, wh
 impl App {
     pub(super) fn run_test_command(&mut self, ctx: &egui::Context) {
         let Ok(Command { id, command }) = self.control.commands.try_recv() else { return };
-        let result = self.test_command(&command);
+        let result = self.test_command(ctx, &command);
         ctx.request_repaint();
         reply(&self.control.folder, &id, result);
     }
@@ -141,7 +141,7 @@ impl App {
         }
     }
 
-    fn test_command(&mut self, command: &str) -> Result<Value, String> {
+    fn test_command(&mut self, ctx: &egui::Context, command: &str) -> Result<Value, String> {
         let mut words = command.split_whitespace();
         let what = words.next().unwrap_or_default();
         let first = words.next();
@@ -196,6 +196,12 @@ impl App {
                 let n: u32 = number(first, MOST_DAYS)?;
                 self.need_buddy()?;
                 buddy::BuddyUi::test_skip_days(&mut self.settings, &mut self.notes, n);
+                self.test_state()
+            }
+            "theme" => {
+                let theme = one_of(first, &banada_ui::Theme::ALL, |t| t.label().to_lowercase(), "theme")?;
+                self.settings.update(|s| s.theme = theme);
+                banada_ui::switch_theme(ctx, theme);
                 self.test_state()
             }
             "sharing" => {

@@ -159,13 +159,13 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                         "Friends who may need a hand: who asked for help, their reports and installs that failed. Files they send you are here too. \
                          A failure leaves the list by itself once it works for them.",
                     )
-                    .color(DESC),
+                    .color(kit::pal::text_body()),
                 );
                 ui.add_space(20.0);
                 if !app.inbox.looked {
                     ui.spinner();
                 } else if open.is_empty() && app.help.len() == 0 {
-                    ui.label(RichText::new("Nobody needs help right now.").color(MUTED));
+                    ui.label(RichText::new("Nobody needs help right now.").color(kit::pal::muted()));
                 }
                 helping = help::cards(&app.help, ui, |ui, request| draw_pc(ui, request.pc.as_ref(), request.t));
                 files_act = files_card::draw(&app.inbox.files, ui, now);
@@ -175,7 +175,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                 }
                 if !finished.is_empty() {
                     ui.add_space(8.0);
-                    egui::CollapsingHeader::new(RichText::new(format!("Finished ({})", finished.len())).color(DESC))
+                    egui::CollapsingHeader::new(RichText::new(format!("Finished ({})", finished.len())).color(kit::pal::text_body()))
                         .id_salt("inbox-finished")
                         .show(ui, |ui| {
                             for item in finished.iter().take(FINISHED_SHOWN) {
@@ -244,7 +244,7 @@ fn draw_past(ui: &mut egui::Ui, past: &[Past], drafts: &mut BTreeMap<(String, St
         return;
     }
     ui.add_space(8.0);
-    egui::CollapsingHeader::new(RichText::new(format!("Past help ({})", past.len())).color(DESC))
+    egui::CollapsingHeader::new(RichText::new(format!("Past help ({})", past.len())).color(kit::pal::text_body()))
         .id_salt("inbox-past-help")
         .show(ui, |ui| {
             for p in past.iter().take(PAST_SHOWN) {
@@ -253,12 +253,12 @@ fn draw_past(ui: &mut egui::Ui, past: &[Past], drafts: &mut BTreeMap<(String, St
                 kit::card(ui, |ui| {
                     let who = ui
                         .horizontal_wrapped(|ui| {
-                            let who = ui.label(RichText::new(&p.who).font(bold(14.0)).color(TEXT));
+                            let who = ui.label(RichText::new(&p.who).font(bold(14.0)).color(kit::pal::text()));
                             if p.unnamed {
-                                ui.label(RichText::new("not named by you").size(12.0).color(MUTED));
+                                ui.label(RichText::new("not named by you").size(12.0).color(kit::pal::muted()));
                             }
                             let when = mccp_core::time::local_words(p.session.asked);
-                            ui.label(RichText::new(format!("{when} · {}", p.session.length_words())).color(DESC));
+                            ui.label(RichText::new(format!("{when} · {}", p.session.length_words())).color(kit::pal::text_body()));
                             who.id
                         })
                         .inner;
@@ -271,7 +271,7 @@ fn draw_past(ui: &mut egui::Ui, past: &[Past], drafts: &mut BTreeMap<(String, St
                                 .id_salt(&key)
                                 .char_limit(NOTE_CHARS)
                                 .desired_width(width)
-                                .hint_text(RichText::new("A note about it (they see it too)").color(MUTED));
+                                .hint_text(RichText::new("A note about it (they see it too)").color(kit::pal::muted()));
                             // Named for whose session it is.
                             ui.add(edit).labelled_by(who)
                         },
@@ -298,11 +298,11 @@ fn draw_item(ui: &mut egui::Ui, item: &Item, name: &dyn Fn(&str) -> String, now:
                 ui.horizontal_wrapped(|ui| {
                     match &item.id {
                         Some(id) => {
-                            if kit::link(ui, &item.who, TEXT, true) {
+                            if kit::link(ui, &item.who, kit::pal::text(), true) {
                                 *act = Some(Act::Friend(id.clone()));
                             }
                         }
-                        None => drop(ui.label(RichText::new(&item.who).font(bold(14.0)).color(TEXT))),
+                        None => drop(ui.label(RichText::new(&item.who).font(bold(14.0)).color(kit::pal::text()))),
                     }
                     match (&item.what, item.state) {
                         (_, State::Done) => kit::badge(ui, "done", kit::Tone::Neutral),
@@ -314,7 +314,7 @@ fn draw_item(ui: &mut egui::Ui, item: &Item, name: &dyn Fn(&str) -> String, now:
                     if let Some(v) = &item.app_version {
                         line.push_str(&format!(" · Banada {v}"));
                     }
-                    ui.label(RichText::new(line).color(DESC));
+                    ui.label(RichText::new(line).color(kit::pal::text_body()));
                 });
             },
             |ui| {
@@ -335,23 +335,23 @@ fn draw_item(ui: &mut egui::Ui, item: &Item, name: &dyn Fn(&str) -> String, now:
         }
         match &item.what {
             What::Report { note, .. } => match note {
-                Some(note) => drop(ui.label(RichText::new(format!("\u{201c}{note}\u{201d}")).color(TEXT))),
-                None => drop(ui.label(RichText::new("Sent their diagnostics without a note.").color(MUTED))),
+                Some(note) => drop(ui.label(RichText::new(format!("\u{201c}{note}\u{201d}")).color(kit::pal::text()))),
+                None => drop(ui.label(RichText::new("Sent their diagnostics without a note.").color(kit::pal::muted()))),
             },
             What::Failed { outcome, .. } => {
-                ui.label(RichText::new(failed_line(item, name)).color(TEXT));
+                ui.label(RichText::new(failed_line(item, name)).color(kit::pal::text()));
                 if let Some(error) = &outcome.error {
-                    ui.label(RichText::new(error).color(if item.state == State::Open { RED } else { DESC }));
+                    ui.label(RichText::new(error).color(if item.state == State::Open { kit::pal::error() } else { kit::pal::text_body() }));
                 }
             }
         }
         if let State::Sorted(t) = item.state {
-            ui.label(RichText::new(format!("It worked {}.", usage::format_ago(t, now))).color(GREEN));
+            ui.label(RichText::new(format!("It worked {}.", usage::format_ago(t, now))).color(kit::pal::mint()));
         }
         draw_pc(ui, item.pc.as_ref(), item.t);
         if let What::Report { text, .. } = &item.what {
-            egui::CollapsingHeader::new(RichText::new("Diagnostics").color(DESC)).id_salt(&item.key).show(ui, |ui| {
-                ui.label(RichText::new(text).font(mono(12.0)).color(DESC));
+            egui::CollapsingHeader::new(RichText::new("Diagnostics").color(kit::pal::text_body())).id_salt(&item.key).show(ui, |ui| {
+                ui.label(RichText::new(text).font(mono(12.0)).color(kit::pal::text_body()));
             });
         }
     });
@@ -360,15 +360,15 @@ fn draw_item(ui: &mut egui::Ui, item: &Item, name: &dyn Fn(&str) -> String, now:
 /// The friend's PC on one line, and anything about it that may be the reason.
 fn draw_pc(ui: &mut egui::Ui, pc: Option<&PcInfo>, t: u64) {
     let Some(pc) = pc else {
-        ui.label(RichText::new("Their Banada is too old to describe the PC.").color(MUTED));
+        ui.label(RichText::new("Their Banada is too old to describe the PC.").color(kit::pal::muted()));
         return;
     };
-    ui.label(RichText::new(pc.summary()).font(mono(12.0)).color(MUTED));
+    ui.label(RichText::new(pc.summary()).font(mono(12.0)).color(kit::pal::muted()));
     // Judged as it was then: a driver doesn't get older while the item waits.
     // Rows of text only: no need for the height of a button.
     ui.spacing_mut().interact_size.y = 18.0;
     for f in pc.check(t, None).iter().filter(|f| f.level > Level::Fine) {
-        let color = if f.level == Level::Problem { RED } else { AMBER };
+        let color = if f.level == Level::Problem { kit::pal::error() } else { kit::pal::amber() };
         ui.horizontal_wrapped(|ui| {
             kit::dot(ui, color, 8.0);
             // "Disk C:" brings its own colon.

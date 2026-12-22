@@ -14,6 +14,7 @@ Semantic Versioning.
   few things that are safe to clear (graphics shader cache, temporary files older than a week, crash reports,
   the Recycle Bin). Nothing is ticked until you tick it, and each says what happens first. Check my PC's "See
   what takes up space" now opens it.
+- Three new themes in Banada and Banada Panel: Hearth, Aurora and the light Daylight. Your current theme stays.
 - **Visits get an answer.** When your buddy has been to a friend's igloo, it comes home and tells you, and your friend
   can wave back with one click. While a friend's buddy is over, yours stays up for it.
 - **Treats as gifts.** Send your buddy over with a sardine or a salmon for your friend, paid in shells, up to three a
@@ -36,6 +37,8 @@ Semantic Versioning.
   on the stall, how many things rest each Monday now varies.
 
 ### Changed
+- Refreshed Sleepy Bear and B logos and icons.
+- Outlines and progress lines in the Igloo and Dark themes are brighter, so they are easier to see.
 - The buddy's page has three tabs: Today, Collection and About.
 - The "Mini-games" entry in the sidebar is now your buddy's name. It opens the buddy's page, with the games, the
   Pantry and the Snow Market from there.

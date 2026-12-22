@@ -46,13 +46,51 @@ pub struct Frame {
 impl Frame {
     /// `inner` with a glow behind it, like CSS `drop-shadow(0 0 <blur>px <color>)`.
     pub fn glow(&self, blur: f32, color: Color32, inner: &str) -> String {
+        // Ink on a light ground doesn't glow.
+        if crate::look().glow <= 0.0 {
+            return inner.to_owned();
+        }
         let [x, y, w, h] = self.region;
         format!(
-            r##"<filter id="glow" filterUnits="userSpaceOnUse" x="{x}" y="{y}" width="{w}" height="{h}" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="0" stdDeviation="{}" flood-color="{}"/></filter><g filter="url(#glow)">{inner}</g>"##,
+            r##"<filter id="glow" filterUnits="userSpaceOnUse" x="{x}" y="{y}" width="{w}" height="{h}" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="0" stdDeviation="{}" flood-color="{}" flood-opacity="{}"/></filter><g filter="url(#glow)">{inner}</g>"##,
             blur * self.unit,
-            hex(color)
+            hex(color),
+            crate::look().glow
         )
     }
+}
+
+/// The colours drawings are written in, and what each is inked in on a light
+/// ground: the drawings are made for night, so there the light strokes turn
+/// dark and the dark fills turn pale.
+const INKED: [(&str, &str); 13] = [
+    ("#fff3e0", "#0b1437"),
+    ("#dfe8ff", "#0b1437"),
+    ("#e8ecf8", "#1d2a50"),
+    ("#dff6ff", "#3d5a80"),
+    ("#cfefff", "#5b82a8"),
+    ("#8a96c8", "#55607d"),
+    ("#7ff0ff", "#007a94"),
+    ("#b49cff", "#6a4fd0"),
+    ("#5ef2c2", "#10805a"),
+    ("#ffb36b", "#a85d00"),
+    ("#ff8a7a", "#c23a30"),
+    ("#ff6a5c", "#c23a30"),
+    ("#0a0c1c", "#e6eef7"),
+];
+
+/// A drawing's colours as the running theme wants them: the boards' ground
+/// becomes the theme's (so shapes filled with it still hide what is behind
+/// them), and on a light ground every colour is inked.
+pub fn themed(body: &str) -> String {
+    let look = crate::look();
+    let mut body = body.to_owned();
+    if look.light {
+        for (night, day) in INKED {
+            body = body.replace(night, day);
+        }
+    }
+    body.replace("#070b1f", &hex(look.ground))
 }
 
 /// `#rrggbb` for SVG.
@@ -152,8 +190,8 @@ pub fn paint(painter: &Painter, key: &str, view: [f32; 4], pad: f32, rect: Rect,
     }
     let ppp = painter.ctx().pixels_per_point();
     let size = [(outer.width() * ppp).round().max(1.0) as u32, (outer.height() * ppp).round().max(1.0) as u32];
-    // The theme's ground is part of the picture (see below), so it's part of
-    // the key: the theme can change while the app runs.
+    // The theme's colours are part of the picture (see below), so its ground
+    // is part of the key: the theme can change while the app runs.
     let ground = hex(crate::look().ground);
     let Some(texture) = texture(painter.ctx(), &format!("{key}{ground}"), size, || {
         let unit = view[2] / rect.width();
@@ -161,7 +199,7 @@ pub fn paint(painter: &Painter, key: &str, view: [f32; 4], pad: f32, rect: Rect,
         let region = [view[0] - p, view[1] - p, view[2] + 2.0 * p, view[3] + 2.0 * p];
         // Drawings are filled with the boards' ground, so what is behind them
         // doesn't show through: the running app's ground, here.
-        let body = body(&Frame { unit, region }).replace("#070b1f", &ground);
+        let body = themed(&body(&Frame { unit, region }));
         render(region, &body, size)
     }) else {
         return;

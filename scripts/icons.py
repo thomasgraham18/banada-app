@@ -5,6 +5,8 @@
 #
 # Sleepy Bear is Banada itself: its exe, window, installer and website.
 # Neon Script B is the small mark: tray, title bar, sign-in page, Admin, Panel.
+# The title bar's mark, one per theme (assets/icon/banada-mark-<theme>-64.rgba),
+# is drawn by the media kit's generator, not here.
 # The tile versions sit on the navy square; "full" is the detailed drawing
 # (64 px and up), "icon" the simple one for small sizes.
 import os
@@ -50,7 +52,6 @@ def main():
         rgba(load(mark, "icon-tile-256"), f"{app}-256.rgba")
     shutil.copyfile(source(BEAR, "full-tile-1024"), os.path.join(ICONS, "banada-icon-1024.png"))
     rgba(load(B, "icon-tile-64"), "banada-tray-64.rgba")
-    rgba(load(B, "icon-transparent-64"), "banada-mark-64.rgba")
     wizard((410, 797), load(BEAR, "full-transparent-512"), "banada-wizard.bmp")
     wizard((138, 140), load(BEAR, "full-tile-512"), "banada-wizard-small.bmp")
 

@@ -3,12 +3,11 @@
 
 use eframe::egui::{self, RichText};
 
-use crate::MUTED;
 
 /// Muted label above a form field.
 /// Returns the label, for a field to be `labelled_by`.
 pub fn field_label(ui: &mut egui::Ui, text: &str) -> egui::Response {
-    ui.label(RichText::new(text).color(MUTED))
+    ui.label(RichText::new(text).color(crate::pal::muted()))
 }
 
 /// A single-line text field that fills the available width.
@@ -29,7 +28,7 @@ pub fn text_field_hint(ui: &mut egui::Ui, text: &mut String, enabled: bool, hint
         enabled,
         egui::TextEdit::singleline(text)
             .desired_width(width)
-            .hint_text(RichText::new(hint).color(MUTED))
+            .hint_text(RichText::new(hint).color(crate::pal::muted()))
             .margin(egui::Margin::symmetric(14, 11)),
     )
 }

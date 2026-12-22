@@ -18,12 +18,6 @@ pub(super) fn sel_bg() -> Color32 {
 pub(super) fn hover_bg() -> Color32 {
     kit::look().hover
 }
-pub(super) const TEXT: Color32 = kit::TEXT;
-pub(super) const DESC: Color32 = kit::TEXT_BODY;
-pub(super) const MUTED: Color32 = kit::MUTED;
-pub(super) const GREEN: Color32 = kit::OK;
-pub(super) const AMBER: Color32 = kit::WARN;
-pub(super) const RED: Color32 = kit::ERROR;
 
 /// The games list on the left of the Mods page.
 pub(super) const SIDEBAR_WIDTH: f32 = 220.0;

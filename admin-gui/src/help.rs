@@ -133,8 +133,8 @@ pub fn banner(app: &mut App, ui: &mut egui::Ui) {
     egui::Panel::top("admin-help")
         .frame(
             egui::Frame::new()
-                .fill(kit::WARN.gamma_multiply(0.08))
-                .stroke(egui::Stroke::new(1.0, kit::WARN.gamma_multiply(0.5)))
+                .fill(kit::pal::amber().gamma_multiply(0.08))
+                .stroke(egui::Stroke::new(1.0, kit::pal::amber().gamma_multiply(0.5)))
                 .inner_margin(Margin::symmetric(24, 8)),
         )
         .show(ui, |ui| {
@@ -177,9 +177,9 @@ fn row(ui: &mut egui::Ui, desk: &HelpDesk, request: &Request, name: &str, unname
                 (None, true) => format!("{name} wants help (asked {}).", ago(request.t)),
                 (None, false) => format!("Helping {name}. Close the RustDesk window when you're done."),
             };
-            ui.label(RichText::new(words).color(if error.is_some() { kit::ERROR } else { kit::TEXT }));
+            ui.label(RichText::new(words).color(if error.is_some() { kit::pal::error() } else { kit::pal::text() }));
             if unnamed {
-                ui.label(RichText::new("not named by you").size(12.0).color(kit::MUTED));
+                ui.label(RichText::new("not named by you").size(12.0).color(kit::pal::muted()));
             }
         },
         |ui| {

@@ -118,7 +118,7 @@ pub fn pack_list(ui: &mut egui::Ui, rows: &[PackRow], empty: &str, enabled: bool
     let mut act = None;
     kit::card(ui, |ui| {
         if rows.is_empty() {
-            ui.label(RichText::new(empty).color(MUTED));
+            ui.label(RichText::new(empty).color(kit::pal::muted()));
         }
         for (i, row) in rows.iter().enumerate() {
             if i > 0 {
@@ -132,10 +132,10 @@ pub fn pack_list(ui: &mut egui::Ui, rows: &[PackRow], empty: &str, enabled: bool
                 ui,
                 |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(&row.name).font(bold(15.0)).color(TEXT));
+                        ui.label(RichText::new(&row.name).font(bold(15.0)).color(kit::pal::text()));
                         kit::badge(ui, row.status.0, row.status.1);
                     });
-                    ui.label(RichText::new(&row.detail).color(MUTED));
+                    ui.label(RichText::new(&row.detail).color(kit::pal::muted()));
                 },
                 |ui| {
                     // A row of their own, so the link sits level with the button.
@@ -143,7 +143,7 @@ pub fn pack_list(ui: &mut egui::Ui, rows: &[PackRow], empty: &str, enabled: bool
                         if outline_button(ui, "Open", enabled) {
                             act = Some(Act::Open(row.game.clone(), row.id.clone()));
                         }
-                        if link(ui, "Delete", MUTED, enabled) {
+                        if link(ui, "Delete", kit::pal::muted(), enabled) {
                             act = Some(Act::AskDelete(DeleteTarget::Pack(row.game.clone(), row.id.clone())));
                         }
                     });
@@ -158,7 +158,7 @@ pub fn pack_list(ui: &mut egui::Ui, rows: &[PackRow], empty: &str, enabled: bool
 pub fn name_box(ui: &mut egui::Ui, id: &str, label: &str, hint: &str, text: &mut String) -> Option<bool> {
     let mut result = None;
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new(label).color(MUTED));
+        ui.label(RichText::new(label).color(kit::pal::muted()));
         let response = ui.add(
             egui::TextEdit::singleline(text)
                 .id(Id::unique(id))
@@ -174,7 +174,7 @@ pub fn name_box(ui: &mut egui::Ui, id: &str, label: &str, hint: &str, text: &mut
         if primary_button(ui, "Create", !text.trim().is_empty()) || (enter && !text.trim().is_empty()) {
             result = Some(true);
         }
-        if link(ui, "Cancel", MUTED, true) || ui.input(|i| i.key_pressed(Key::Escape)) {
+        if link(ui, "Cancel", kit::pal::muted(), true) || ui.input(|i| i.key_pressed(Key::Escape)) {
             result = Some(false);
         }
     });
@@ -194,7 +194,7 @@ pub fn message_line(ui: &mut egui::Ui, app: &App) {
             if app.busy.is_some() {
                 ui.spinner();
             }
-            ui.add(egui::Label::new(RichText::new(text).color(if is_error { RED } else { DESC })).wrap());
+            ui.add(egui::Label::new(RichText::new(text).color(if is_error { kit::pal::error() } else { kit::pal::text_body() })).wrap());
         });
         ui.add_space(12.0);
     }
@@ -225,16 +225,16 @@ pub fn confirm_box(ui: &mut egui::Ui, app: &App, target: &DeleteTarget) -> Optio
     };
     let mut act = None;
     egui::Frame::new()
-        .stroke(egui::Stroke::new(1.0, RED))
+        .stroke(egui::Stroke::new(1.0, kit::pal::error()))
         .corner_radius(kit::radius::CARD)
         .inner_margin(Margin::symmetric(14, 10))
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(format!("{text}{live} Your original files are not touched.")).color(TEXT));
-                if link(ui, "Yes, delete", RED, true) {
+                ui.label(RichText::new(format!("{text}{live} Your original files are not touched.")).color(kit::pal::text()));
+                if link(ui, "Yes, delete", kit::pal::error(), true) {
                     act = Some(Act::ConfirmDelete);
                 }
-                if link(ui, "Keep", MUTED, true) || ui.input(|i| i.key_pressed(Key::Escape)) {
+                if link(ui, "Keep", kit::pal::muted(), true) || ui.input(|i| i.key_pressed(Key::Escape)) {
                     act = Some(Act::CancelDelete);
                 }
             });
@@ -271,7 +271,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 ui.set_max_width(ui.available_width() - 18.0);
                 kit::heading(ui, "Mods");
-                ui.label(RichText::new("Mod packs install into a game's folder on your friends' PCs.").color(DESC));
+                ui.label(RichText::new("Mod packs install into a game's folder on your friends' PCs.").color(kit::pal::text_body()));
                 ui.add_space(20.0);
                 message_line(ui, app);
                 if let Some(target) = app.confirm_delete.clone() {
@@ -309,7 +309,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                             ui.add_space(16.0);
                         }
                         if app.selected_game.is_empty() {
-                            ui.label(RichText::new("Add a game to start making mod packs for it.").color(MUTED));
+                            ui.label(RichText::new("Add a game to start making mod packs for it.").color(kit::pal::muted()));
                             return;
                         }
                         kit::card(ui, |ui| {
@@ -327,7 +327,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                                     act = Some(Act::SaveName);
                                 }
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if deletable && link(ui, "Delete game", MUTED, !busy) {
+                                    if deletable && link(ui, "Delete game", kit::pal::muted(), !busy) {
                                         act = Some(Act::AskDelete(DeleteTarget::Game(selected.clone())));
                                     }
                                 });

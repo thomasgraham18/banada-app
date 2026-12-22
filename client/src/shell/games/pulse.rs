@@ -499,7 +499,7 @@ impl Pulse {
                 } else {
                     format!("The first clear brings {} shells. Pearls are 25 each.", FIRST_CLEAR[chosen])
                 };
-                ui.label(RichText::new(pays).font(text(14.0)).color(kit::TEXT));
+                ui.label(RichText::new(pays).font(text(14.0)).color(kit::pal::text()));
                 ui.add_space(space::XL);
                 how_it_plays(ui);
             });
@@ -536,7 +536,7 @@ fn how_it_plays(ui: &mut egui::Ui) {
             ui.add_space(space::XS);
             // Columns stretch their text to both edges unless told not to.
             ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                ui.label(RichText::new(body).font(text(14.0)).color(kit::TEXT));
+                ui.label(RichText::new(body).font(text(14.0)).color(kit::pal::text()));
             });
         }
     });
@@ -554,11 +554,11 @@ fn night_box(ui: &mut egui::Ui, rect: Rect, i: usize, on: bool, save: &IglooSave
         let galley = painter.layout_job(kit::spaced_job(&words.to_uppercase(), mono(10.5), color, 0.12));
         painter.galley(at, galley, color);
     };
-    small(pos2(left, rect.top() + 14.0), &format!("Night {} · {} bpm", i + 1, night.bpm), kit::MUTED);
-    let color = if open { kit::WARM_WHITE } else { kit::MUTED };
+    small(pos2(left, rect.top() + 14.0), &format!("Night {} · {} bpm", i + 1, night.bpm), kit::pal::muted());
+    let color = if open { kit::pal::warm_white() } else { kit::pal::muted() };
     kit::paint::text_elided(painter, pos2(left, rect.top() + 44.0), &night.name, text_strong(18.0), color, rect.width() - 30.0);
     if !open {
-        small(pos2(left, rect.top() + 64.0), &format!("Opens after {}", nights()[i - 1].name), kit::MUTED);
+        small(pos2(left, rect.top() + 64.0), &format!("Opens after {}", nights()[i - 1].name), kit::pal::muted());
         return false;
     }
     let mut ways = "Slide".to_owned();
@@ -567,12 +567,12 @@ fn night_box(ui: &mut egui::Ui, rect: Rect, i: usize, on: bool, save: &IglooSave
             ways.push_str(word);
         }
     }
-    painter.text(pos2(left, rect.top() + 70.0), Align2::LEFT_CENTER, ways, text(13.0), kit::TEXT_BODY);
+    painter.text(pos2(left, rect.top() + 70.0), Align2::LEFT_CENTER, ways, text(13.0), kit::pal::text_body());
     let y = rect.bottom() - 46.0;
     let (from, to) = (pos2(left, y), pos2(rect.right() - 16.0, y));
     painter.line_segment([from, to], Stroke::new(3.0, kit::look().track));
     if mine.best > 0 {
-        let color = if mine.cleared { kit::MINT } else { kit::accent() };
+        let color = if mine.cleared { kit::pal::mint() } else { kit::accent() };
         kit::paint::neon_line(painter, vec![from, from.lerp(to, mine.best as f32 / 100.0)], 3.0, color);
     }
     let words = match (mine.aurora, mine.cleared, mine.attempts) {
@@ -582,13 +582,13 @@ fn night_box(ui: &mut egui::Ui, rect: Rect, i: usize, on: bool, save: &IglooSave
         (_, _, 1) => format!("Best {} % · 1 try", mine.best),
         (_, _, n) => format!("Best {} % · {n} tries", mine.best),
     };
-    small(pos2(left, rect.bottom() - 30.0), &words, if mine.cleared { kit::MINT } else { kit::MUTED });
+    small(pos2(left, rect.bottom() - 30.0), &words, if mine.cleared { kit::pal::mint() } else { kit::pal::muted() });
     for (n, have) in mine.pearls.into_iter().enumerate() {
         let at = pos2(rect.right() - 62.0 + 20.0 * n as f32, rect.bottom() - 23.0);
         if have {
             igloo_art::paint_pearl(painter, at, 7.0, false);
         } else {
-            painter.circle_stroke(at, 6.0, Stroke::new(1.0, kit::MUTED.gamma_multiply(0.6)));
+            painter.circle_stroke(at, 6.0, Stroke::new(1.0, kit::pal::muted().gamma_multiply(0.6)));
         }
     }
     clicked

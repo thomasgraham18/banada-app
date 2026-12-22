@@ -580,7 +580,7 @@ def states(mcp, look):
     do("winter")
     settle(6)  # the year's files are looked at every few seconds
     look("winter-parcel", page("home"))
-    press(find("Unwrap", 1))
+    press(reach(mcp, "Unwrap"))
     look("winter-card")
     for _ in range(8):
         if any(w.name == "Copy picture" for w in on_screen()):
@@ -602,7 +602,7 @@ def states(mcp, look):
     for command in ["buddy fox hatchling", "as-new"]:
         do(command)
     settle()
-    look("buddy-new", page("buddy", "Things to do together"))
+    look("buddy-new", tab("Today", "Things to do together"))
     look("igloo-21-new", page("igloo-21"))
 
 

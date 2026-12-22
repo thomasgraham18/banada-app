@@ -93,15 +93,15 @@ pub fn show(ui: &mut egui::Ui, check: &mut PcCheck, report: impl FnOnce(&mut egu
             if check.found.is_empty() {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(RichText::new("Looking… this takes a few seconds.").color(kit::MUTED));
+                    ui.label(RichText::new("Looking… this takes a few seconds.").color(kit::pal::muted()));
                 });
                 return;
             }
             let wrong = check.found.iter().filter(|f| f.level > Level::Fine).count();
             if wrong == 0 {
-                ui.label(RichText::new("Your PC looks fine.").font(kit::text_strong(18.0)).color(kit::OK));
+                ui.label(RichText::new("Your PC looks fine.").font(kit::text_strong(18.0)).color(kit::pal::mint()));
             } else {
-                ui.label(RichText::new(format!("{} to look at.", plural(wrong, "thing"))).font(kit::text_strong(18.0)).color(kit::WARN));
+                ui.label(RichText::new(format!("{} to look at.", plural(wrong, "thing"))).font(kit::text_strong(18.0)).color(kit::pal::amber()));
             }
             ui.add_space(space::M);
             kit::card(ui, |ui| {
@@ -127,9 +127,9 @@ pub fn show(ui: &mut egui::Ui, check: &mut PcCheck, report: impl FnOnce(&mut egu
 /// True when its button asks for the Disk space page.
 fn draw_finding(ui: &mut egui::Ui, finding: &Finding) -> bool {
     let color = match finding.level {
-        Level::Fine => kit::OK,
-        Level::Warning => kit::WARN,
-        Level::Problem => kit::ERROR,
+        Level::Fine => kit::pal::mint(),
+        Level::Warning => kit::pal::amber(),
+        Level::Problem => kit::pal::error(),
     };
     let fix = finding.fix.map(fix_link);
     let ((), pressed) = kit::split_row(
@@ -137,11 +137,11 @@ fn draw_finding(ui: &mut egui::Ui, finding: &Finding) -> bool {
         |ui| {
             ui.horizontal_wrapped(|ui| {
                 kit::dot(ui, color, 8.0);
-                ui.label(RichText::new(&finding.what).font(kit::text_medium(16.0)).color(kit::TEXT));
-                ui.label(RichText::new(&finding.have).color(kit::TEXT_BODY));
+                ui.label(RichText::new(&finding.what).font(kit::text_medium(16.0)).color(kit::pal::text()));
+                ui.label(RichText::new(&finding.have).color(kit::pal::text_body()));
             });
             if !finding.advice.is_empty() {
-                let color = if finding.level == Level::Fine { kit::MUTED } else { color };
+                let color = if finding.level == Level::Fine { kit::pal::muted() } else { color };
                 ui.label(RichText::new(&finding.advice).color(color));
             }
         },
