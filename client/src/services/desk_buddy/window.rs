@@ -545,7 +545,9 @@ pub(super) fn run(shared: Arc<Shared>, tell: Sender<Asked>, wake: Box<dyn Fn() +
                         }
                         destroy(&mut window);
                         if why.as_deref() != Some(words.as_str()) {
-                            log::info(format!("desktop buddy staying in: {words}"));
+                            // Which game or program stays on this PC.
+                            log::info_local(format!("desktop buddy staying in: {words}"));
+                            log::info(format!("desktop buddy staying in ({reason:?})"));
                             why = Some(words.clone());
                         }
                     }

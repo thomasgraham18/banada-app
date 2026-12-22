@@ -29,7 +29,12 @@ fn main() -> eframe::Result {
     // A crash goes into the log, so it is sent the next time Banada runs.
     let usual = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |panic| {
-        services::log::error(format!("crash: {panic}"));
+        // What it says may quote what it was working on: only where it
+        // happened and Banada's own fixed words are sent.
+        services::log::error_local(format!("crash: {panic}"));
+        let at = panic.location().map(ToString::to_string).unwrap_or_default();
+        let words = panic.payload().downcast_ref::<&'static str>().copied().unwrap_or("");
+        services::log::info(format!("crash at {at} {words}"));
         usual(panic);
     }));
     services::log::info(format!(

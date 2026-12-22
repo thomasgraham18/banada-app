@@ -63,6 +63,12 @@ pub fn error_local(message: impl AsRef<str>) {
     write_file("ERROR", message.as_ref());
 }
 
+/// The same for a line that isn't a problem.
+#[cfg_attr(not(windows), allow(dead_code))] // the desktop buddy is Windows only
+pub fn info_local(message: impl AsRef<str>) {
+    write_file("INFO", message.as_ref());
+}
+
 fn remember(message: &str) {
     if let Ok(mut recent) = RECENT.lock() {
         if recent.len() == RECENT_MAX {

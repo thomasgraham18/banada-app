@@ -22,7 +22,7 @@ pub struct LogsUi {
     collecting: bool,
     pcs: Vec<(Sent, String)>,
     /// Text read for an open log: by PC, with when it was last added to.
-    open: BTreeMap<String, (u64, String)>,
+    open: BTreeMap<(String, bool), (u64, String)>,
 }
 
 /// What a look at the folder found.
@@ -80,19 +80,19 @@ pub fn draw(logs: &mut LogsUi, ui: &mut egui::Ui, dir: &Path, now: u64) -> Optio
                 let shown = egui::CollapsingHeader::new(RichText::new(header).color(kit::pal::text()))
                     .id_salt(("log", &pc.id, pc.unknown))
                     .show(ui, |ui| {
-                        let entry = logs.open.entry(pc.id.clone()).or_default();
+                        let entry = logs.open.entry((pc.id.clone(), pc.unknown)).or_default();
                         if entry.0 != pc.last || entry.1.is_empty() {
                             *entry = (pc.last, diag::tail(dir, pc, SHOWN));
                         }
                         if kit::small_button(ui, "Copy", true) {
                             ui.ctx().copy_text(entry.1.clone());
                         }
-                        egui::ScrollArea::vertical().id_salt(("log-text", &pc.id)).max_height(320.0).stick_to_bottom(true).show(ui, |ui| {
+                        egui::ScrollArea::vertical().id_salt(("log-text", &pc.id, pc.unknown)).max_height(320.0).stick_to_bottom(true).show(ui, |ui| {
                             ui.label(RichText::new(&entry.1).font(mono(12.0)).color(kit::pal::text_body()));
                         });
                     });
                 if shown.fully_closed() {
-                    logs.open.remove(&pc.id);
+                    logs.open.remove(&(pc.id.clone(), pc.unknown));
                 }
             }
         });

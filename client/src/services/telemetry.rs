@@ -46,6 +46,8 @@ struct Queue {
     dir: PathBuf,
     /// Lines of late, when, and how often they came again.
     seen: Vec<(String, Instant, u32)>,
+    /// Lines at the top of `sending` that have gone already.
+    done: usize,
 }
 
 impl Queue {
@@ -58,16 +60,34 @@ impl Queue {
     }
 
     fn add(&mut self, level: &str, message: &str, time: &str, now: Instant) {
-        let message: String = diagnostics::redact(message, None).replace(['\r', '\n'], " ").chars().take(MAX_LINE).collect();
-        self.seen.retain(|(_, at, _)| now.duration_since(*at) < REPEAT);
+        let message: String = diagnostics::redact_all(message).replace(['\r', '\n'], " ").chars().take(MAX_LINE).collect();
+        // How often one came again is said when it is forgotten.
+        let mut gone = Vec::new();
+        self.seen.retain(|(m, at, again)| {
+            let keep = now.duration_since(*at) < REPEAT;
+            if !keep && *again > 0 {
+                gone.push(format!("(came {again} more times) {m}"));
+            }
+            keep
+        });
+        for line in gone {
+            self.push(level, &line, time);
+        }
         if let Some((_, _, again)) = self.seen.iter_mut().find(|(m, _, _)| *m == message) {
             *again += 1;
             return;
         }
         if self.seen.len() == REMEMBERED {
-            self.seen.remove(0);
+            let (m, _, again) = self.seen.remove(0);
+            if again > 0 {
+                self.push(level, &format!("(came {again} more times) {m}"), time);
+            }
         }
         self.seen.push((message.clone(), now, 0));
+        self.push(level, &message, time);
+    }
+
+    fn push(&self, level: &str, message: &str, time: &str) {
         if fs::metadata(self.waiting()).is_ok_and(|m| m.len() > MAX_QUEUE) {
             return;
         }
@@ -84,25 +104,35 @@ impl Queue {
         let text = read(&self.sending());
         let mut size = 0;
         text.lines()
+            .skip(self.done)
+            // A damaged file mustn't jam it: long lines are cut.
+            .map(|line| line.chars().take(MAX_LINE + 40).collect::<String>())
             .take_while(|line| {
                 size += line.len() + 1;
                 size <= BATCH_BYTES
             })
-            .map(str::to_owned)
             .collect()
     }
 
-    fn sent(&self, lines: usize) {
+    /// `lines` more of the file have gone. If it can't be rewritten (held by
+    /// an antivirus, say), they are still not sent twice.
+    fn sent(&mut self, lines: usize) {
         let text = read(&self.sending());
-        let rest: String = text.lines().skip(lines).map(|l| format!("{l}\n")).collect();
-        if rest.is_empty() {
-            let _ = fs::remove_file(self.sending());
+        self.done += lines;
+        let rest: String = text.lines().skip(self.done).map(|l| format!("{l}\n")).collect();
+        let kept = if rest.is_empty() {
+            fs::remove_file(self.sending()).is_ok()
         } else {
-            let _ = fs::write(self.sending(), rest);
+            let tmp = self.dir.join("sending.tmp");
+            fs::write(&tmp, rest).and_then(|()| fs::rename(&tmp, self.sending())).is_ok()
+        };
+        if kept {
+            self.done = 0;
         }
     }
 
-    fn clear(&self) {
+    fn clear(&mut self) {
+        self.done = 0;
         let _ = fs::remove_file(self.waiting());
         let _ = fs::remove_file(self.sending());
     }
@@ -116,7 +146,7 @@ fn read(path: &Path) -> String {
 pub fn init(dir: &Path) {
     let _ = fs::create_dir_all(dir);
     if let Ok(mut slot) = QUEUE.lock() {
-        *slot = Some(Queue { dir: dir.to_path_buf(), seen: Vec::new() });
+        *slot = Some(Queue { dir: dir.to_path_buf(), seen: Vec::new(), done: 0 });
     }
 }
 
@@ -125,8 +155,9 @@ pub(super) fn record(level: &str, message: &str) {
     if !COLLECT.load(Ordering::Relaxed) || super::client_id().is_some_and(|id| !id.usage) {
         return;
     }
-    // Not waited for: a crash hook may come through here.
-    if let Ok(mut slot) = QUEUE.try_lock() {
+    // A crash hook may come through here while the lock is held: don't wait.
+    let slot = if thread::panicking() { QUEUE.try_lock().ok() } else { QUEUE.lock().ok() };
+    if let Some(mut slot) = slot {
         if let Some(queue) = slot.as_mut() {
             queue.add(level, message, &super::local_timestamp(), Instant::now());
         }
@@ -150,8 +181,8 @@ pub fn start() {
     }
 }
 
-fn with_queue<T>(act: impl FnOnce(&Queue) -> T) -> Option<T> {
-    QUEUE.lock().ok()?.as_ref().map(act)
+fn with_queue<T>(act: impl FnOnce(&mut Queue) -> T) -> Option<T> {
+    QUEUE.lock().ok()?.as_mut().map(act)
 }
 
 /// Send one batch; how long to wait before the next.
@@ -162,13 +193,15 @@ fn send_once() -> Duration {
         return EVERY;
     }
     let off = !COLLECT.load(Ordering::Relaxed);
-    let lines = with_queue(Queue::batch).unwrap_or_default();
+    let lines = with_queue(|q| q.batch()).unwrap_or_default();
     // With nothing to say, only ask whether collecting is wanted again.
     if lines.is_empty() && !off {
         return EVERY;
     }
     let body = serde_json::json!({ "lines": lines });
-    let Ok((status, answer)) = super::server().and_then(|s| s.post_answer("/diag", &body)) else { return EVERY };
+    // With the session, if signed in: the site keeps friends' logs apart from strangers'.
+    let server = super::account::social_server().map(|(s, _)| s).or_else(|_| super::server());
+    let Ok((status, answer)) = server.and_then(|s| s.post_answer("/diag", &body)) else { return EVERY };
     match status {
         200 => {
             let collect = serde_json::from_slice::<serde_json::Value>(&answer).ok().and_then(|v| v["collect"].as_bool()).unwrap_or(true);
@@ -199,7 +232,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("banada-telemetry-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        Queue { dir, seen: Vec::new() }
+        Queue { dir, seen: Vec::new(), done: 0 }
     }
 
     #[test]
@@ -219,7 +252,7 @@ mod tests {
         // After a while the same line counts again.
         q.sent(1);
         q.add("INFO", "again", "10:30", now + REPEAT);
-        assert_eq!(q.batch(), ["10:30 INFO again"]);
+        assert_eq!(q.batch(), ["10:30 INFO (came 1 more times) again", "10:30 INFO again"]);
         fs::remove_dir_all(&q.dir).unwrap();
     }
 

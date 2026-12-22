@@ -310,6 +310,16 @@ fn the_inbox_takes_only_small_checked_posts() {
     assert_eq!(post("/event", id, event), 200);
     assert_eq!(post("/event", "", event), 403);
     assert_eq!(post("/event", id, "nope"), 400);
+    // The activity log: from any real PC, kept apart until it is approved.
+    let lines = r#"{"lines":["10:00 INFO banada starting"]}"#;
+    assert_eq!(post("/diag", id, lines), 200);
+    assert_eq!(post("/diag", "", lines), 403);
+    assert_eq!(post("/diag", id, "nope"), 400);
+    let usage = banada_admin::usage::dir_for_site(&dir.site());
+    let logs = banada_admin::diag::list(&usage);
+    assert_eq!(logs.len(), 1);
+    assert!(logs[0].unknown);
+    assert!(banada_admin::diag::tail(&usage, &logs[0], 1000).contains("banada starting"));
     assert_eq!(post("/report", "", r#"{"text":"Banada 0.7.0","note":"help"}"#), 403);
     assert_eq!(post("/report", id, r#"{"text":"Banada 0.7.0","note":"help"}"#), 200);
     assert_eq!(post("/catalog.json", id, event), 404);
