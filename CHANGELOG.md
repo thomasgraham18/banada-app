@@ -14,6 +14,13 @@ Semantic Versioning.
   at the Snow Market have something to say when you walk in.
 - **The keeper:** the village has a keeper who walks the lanterns every night. Everybody has a different name for her.
 
+### Changed
+- **Brick by Brick:** Mr. Walrus's ledger is now "Double your shells, forever", with the price in its own box and a Buy button.
+- **Brick by Brick:** "Today's order" is now "Daily bonus" and says it fills itself. The Thaw says plainly what you lose and keep.
+- **Igloo 21:** the house rules are one short line each, not one long paragraph.
+- **The icon by the clock:** its explanation says what the amber dot means and how to find the icon.
+- **Plainer words** around the app: the Pantry's treat jar, Polar Pulse's checkpoints, Settings, the Snow Market and more.
+
 ### Behind the scenes
 - Banada Bot can answer a friend as their buddy when they mention it. Off until the owner turns it on in Discord.
 

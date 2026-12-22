@@ -43,10 +43,10 @@ const AGAIN: [u64; 4] = [5, 30, 60, 300];
 const FRESH: Duration = Duration::from_secs(60);
 pub const BURST_SECS: f32 = 6.0;
 
-pub const OLD_SITE: &str = "The village needs the site to catch up. Nothing is spent.";
+pub const OLD_SITE: &str = "The server needs an update first. Nothing was spent.";
 const SITE_OFF: &str = "The site isn't answering. Nothing was spent.";
 const APPEARING_OFFLINE: &str = "Not while you appear offline.";
-const ONE_AT_A_TIME: &str = "One at a time: your last asking isn't answered yet.";
+const ONE_AT_A_TIME: &str = "Still waiting on your last one. Try again in a moment.";
 
 /// What is known of the village's site.
 #[derive(Clone, PartialEq, Debug, Default)]

@@ -342,7 +342,7 @@ impl BrickSave {
         Landmark::ALL.iter().filter(|l| self.has(**l)).count() as u32
     }
 
-    fn has_crew(&self) -> bool {
+    pub fn has_crew(&self) -> bool {
         self.crew.iter().any(|n| *n > 0)
     }
 }

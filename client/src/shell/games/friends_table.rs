@@ -1162,7 +1162,7 @@ fn move_row(ui: &mut egui::Ui, round: &Round, asking: bool, insurance: (String, 
         }
     });
     if asking {
-        let line = if round.even_money() { "Pays 1 to 1 now, whatever it has.".to_owned() } else { insurance.1 };
+        let line = if round.even_money() { "Win your bet now, even if the Walrus has blackjack.".to_owned() } else { insurance.1 };
         ui.vertical_centered(|ui| words(ui, &line, kit::pal::text()));
     }
     play

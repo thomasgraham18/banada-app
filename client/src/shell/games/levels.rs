@@ -260,9 +260,9 @@ impl Levels {
             return;
         }
         let prices = if now + 1 < PRESTIGES {
-            "Level prices go up ten million times."
+            "Levels will cost ten million times more than before."
         } else {
-            "This is the last one: from then on every level costs the same, and they are counted for good."
+            "This is the last prestige. After it every level costs the same."
         };
         for words in [
             format!("Prestige {}: back to level 1, with a new emblem.", now + 1),

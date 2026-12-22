@@ -1655,13 +1655,13 @@ impl BuddyUi {
     /// The tray icon's words for how things are.
     pub fn tray_line(&self, name: &str) -> String {
         match self.mood {
-            Mood::Update(n) => format!("{name} has a parcel: {} waiting", kit::plural(n, "update")),
+            Mood::Update(n) => format!("{name}: {} waiting", kit::plural(n, "update")),
             Mood::Installing(_) => format!("{name} is keeping an eye on the work"),
-            Mood::FriendIn => format!("{name} is waving: {} came in", self.visitor.as_ref().map_or("a friend", lineup::owner)),
-            Mood::ServerAsleep => format!("{name} is {}: the server's asleep", if self.jams() { "dancing" } else { "on watch" }),
+            Mood::FriendIn => format!("{name} is waving: {} is online", self.visitor.as_ref().map_or("a friend", lineup::owner)),
+            Mood::ServerAsleep => format!("{name} is {}: the server is off", if self.jams() { "dancing" } else { "on watch" }),
             Mood::Broke => format!("{name} is worried: something broke"),
             Mood::UpToDate => match self.up {
-                Some(Up::Missing) => format!("{name} thinks it's missing something"),
+                Some(Up::Missing) => format!("{name} has a few questions for you"),
                 _ if self.jams() => format!("{name} is dancing: all up to date"),
                 _ if self.happy => format!("{name} is happy: all up to date"),
                 Some(Up::Late) => format!("{name} is up late with you: all up to date"),

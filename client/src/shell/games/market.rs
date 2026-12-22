@@ -80,13 +80,13 @@ impl Market {
                 }
                 if self.tab == Tab::Corner && !self.on_village {
                     ui.add_space(space::S);
-                    ui.label(RichText::new("Three things fit on the ground by the igloo. Set one out and the oldest goes inside.").font(text(13.0)).color(kit::pal::muted()));
+                    ui.label(RichText::new("Three things fit by the igloo. Put out a fourth and the oldest is put away.").font(text(13.0)).color(kit::pal::muted()));
                 }
                 ui.add_space(space::M);
                 if self.on_village {
                     self.village.show(ui, desk, week);
                     ui.add_space(space::L);
-                    weekly_note(ui, &today, "A few things for your spot, sky and path rest and others come back");
+                    weekly_note(ui, &today, "Some items for sale change");
                     return;
                 }
                 let width = ui.available_width();
@@ -115,7 +115,7 @@ impl Market {
                     });
                 });
                 ui.add_space(space::L);
-                weekly_note(ui, &today, "A few things rest and others come back");
+                weekly_note(ui, &today, "Some items for sale change");
             });
         });
         nav
@@ -187,7 +187,7 @@ fn month_buy(ui: &mut egui::Ui, item: Item, week: u64, today: &str, desk: &mut D
         });
     } else if !save.uses(item) {
         // Put away, or a gift still indoors.
-        if kit::secondary_button(ui, "Set it out", true) {
+        if kit::secondary_button(ui, "Put it out", true) {
             desk.igloo.update(|s| rules::toggle(s, item));
         }
     } else {
@@ -254,7 +254,7 @@ fn closer(ui: &mut egui::Ui, item: Item, week: u64, today: &str, desk: &mut Desk
     if !save.owned.contains(&item) {
         let short = Shells::from(price(item)).saturating_sub(save.shells);
         if !on_the_stall(item, week, today) {
-            ui.label(RichText::new("Resting this week. Back on Monday.").color(kit::pal::muted()));
+            ui.label(RichText::new("Not for sale this week. Back Monday.").color(kit::pal::muted()));
         } else if kit::primary_button(ui, &format!("Buy · {} shells", Shells::from(price(item)).short()), short == 0) {
             if desk.igloo.update(|s| rules::buy(s, item, week, today)) && item.is_worn() {
                 put_on(desk.settings, item);
@@ -269,7 +269,7 @@ fn closer(ui: &mut egui::Ui, item: Item, week: u64, today: &str, desk: &mut Desk
         (true, true) => "Take it off",
         (true, false) => "Put it on",
         (false, true) => "Put it away",
-        (false, false) => "Set it out",
+        (false, false) => "Put it out",
     };
     if kit::secondary_button(ui, label, true) {
         if !item.is_worn() {
