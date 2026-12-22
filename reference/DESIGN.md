@@ -56,8 +56,9 @@ The older names stay as aliases so screens build unchanged; new code should use 
 names. Status colours only for status, never decoration.
 
 ### Shape, glow, spacing
-- **Everything is outline:** 1 to 2 px borders, square corners (`radius::*` are all 0), no
-  filled cards, no drop shadows (menus keep a dark shadow only to lift off the page).
+- **Everything is outline:** 1 to 2 px borders, no filled cards, no drop shadows (menus keep
+  a dark shadow only to lift off the page). Banada's screens have square corners
+  (`radius::*` are all 0); Admin's newer style has a few rounded ones (below).
 - **Glow** (`ui/src/paint.rs`): egui can't blur, so a glow is the same line drawn again,
   wider and fainter: `neon_line`, `neon_closed`, `neon_circle`, and `neon_rect` (glow outside
   and inside, like CSS `box-shadow: 0 0 14px c, inset 0 0 14px c`). Text glow is `glow_text` /
@@ -118,6 +119,12 @@ names. Status colours only for status, never decoration.
 - **Admin:** the app's look, with a numbered sidebar ("Banada" + ADMIN tag). Pages use the window's width: a compact
   header row, tight cards (`admin-gui/src/layout.rs`), two columns where there is room (`board`), and filled-box
   `tabs` to switch views. One coral button a page. Today leads with status tiles and what needs doing.
+- **Admin style** (approved by the owner from the Minecraft page; `ui/src/neon.rs`; pages move to it
+  as they are redone): no filled boxes, neon outlines only, few boxes, compact but not cramped,
+  everything lines up, the full width filled (21:9 too), plain words. A header row with plain-text
+  actions and one big coral button; outlined panels (corner 14, glow in their colour, nothing
+  tinted inside) for what matters most; under them columns with mono cyan headings, rows with thin
+  lines, folds for the rest; buttons and fields rounded 10 and 8.
 
 ## 3. Components (`ui/src/widgets.rs`)
 

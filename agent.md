@@ -181,7 +181,8 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 
 **`admin-gui/`**: egui editor over the library.
 - `app.rs`: state, shell, status bar. The sidebar: Today, Inbox, Friends, Buddies, Mods & files, Minecraft, Server, Bot, Setup.
-- `layout.rs`: what every page is made of: `page`, `header`, `card`, `tiles`, `rail_row`, `line_row`. Two columns are `kit::board`, tabs are `kit::tabs`, and a page has one coral button. Admin wears the Line Igloo theme like Banada.
+- **The Admin style** is `ui/src/neon.rs` (`banada_ui::neon`: `panel` / `panel_outline`, `call_to_action`, `heading`, `text_action`, `fold`, `field`, `quiet_choice`, `columns`, `flow_arrow`), approved by the owner from the Minecraft page: use it when redoing a screen, with `layout::wide_page` (no width limit). See `reference/DESIGN.md`.
+- `layout.rs`: what every page not yet redone is made of: `page`, `header`, `card`, `tiles`, `rail_row`, `line_row`. Two columns are `kit::board`, tabs are `kit::tabs`, and a page has one coral button. Admin wears the Line Igloo theme like Banada.
 - `today_page.rs` (Today: status tiles, what needs you, publish, "Release Banada", the message to friends) and `setup_page.rs` (what is set up once: site, keys, server name, sign-in, music).
 - `worker.rs`: jobs and events, tunnel check.
 - `buddies_page.rs`: Buddies: every friend's buddy and igloo (from `buddies::rows`), and "Give or take" (shells, treats, Snow Market things; a gift not yet arrived can be taken back).
@@ -198,7 +199,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - Opening a workspace runs `workspace::move_download_packs` (files packs from game folders into
   `mock/downloads/`; ids and published versions unchanged).
 - `mcserver_page.rs`: Server (`Screen::McServer`): the shared panel from `mccp-panel` with the admin's settings (`config.mc`, flattened, so still `mc_*` keys), log (admin.log). It gives the panel the `ConfigTarget` behind Mod settings' "Copy to Prism" (`mcserver_page/sync.rs`) and a `StartWarning` while friends are behind the server (`prism_page::friends_warning`; the page runs the same looks as Minecraft for that).
-- `prism_page.rs`: updating from Prism on the Minecraft page ("Update everyone", "Update friends", "Update the server"), with Prism / Server / Friends status blocks. An update is a state machine moved along by `tick` each frame (staging, stopping, backing up the world when mods leave, swapping, starting, publishing; on failure giving up, undoing). `McServerUi::hold` keeps the panel from starting, restarting or changing mods meanwhile. It refuses to stop or swap while another program runs the server.
+- `prism_page.rs` + `prism_page/view.rs`: updating from Prism on the Minecraft page ("Update everyone", "Update friends", "Update the server"). `minecraft_page.rs` draws the header (the one coral button), text tabs for several packs and the forms; `view.rs` draws the shown pack: Prism → Server → Friends panels with arrows, then the changed mods, everything else (folds) and this update ("What will happen"; the step list while it runs). The review is always open. An update is a state machine moved along by `tick` each frame (staging, stopping, backing up the world when mods leave, swapping, starting, publishing; on failure giving up, undoing). `McServerUi::hold` keeps the panel from starting, restarting or changing mods meanwhile. It refuses to stop or swap while another program runs the server.
 - Publishing happens where things are edited: updating from Prism, the builder's Publish, Minecraft's "Import and publish" and "Save and publish", a game rename. There is no Publish page.
 - `config.rs`: `%APPDATA%\banada-admin\config.json`. `theme.rs`.
 - `self_update.rs`: the admin's update notice: site `app\latest.json` newer than the tool + an admin build of that version beside it / in `target\release` / `target\admin-gui\<v>\` (checked with `--version`) → "Restart to update". An installed copy (no repository above its exe) instead looks for `target\admin-gui\<v>\banada-admin-<v>-setup.exe` in the repository its `repo.txt` names, and runs it silently. The admin window is frameless like the client (`kit::window::title_bar`, `resize_edges` last).
@@ -368,6 +369,11 @@ admin 960x600). A tour page is the top of the page; use `scroll` and `shot` for 
 The client's tour ends with `states` (also `--pages states`): the guestbook empty and filled, a
 friend's card, a visitor, Wrapped's parcel, card, postcard and shelf, and the village on Home and
 in the market.
+
+`start admin --pack` adds a made-up Prism instance linked to a pack with a published version, and
+a server folder whose Java is `scripts/fake_java.py` (`scripts/fake_pack.py` writes them), so
+updates run for real: in the server folder, `start-seconds` slows a start, and a mod with
+"crasher" in its name makes it fail.
 
 **`do` commands** (the features' own code paths, scratch data only):
 - `pages`, `page <id>`, `state`.
