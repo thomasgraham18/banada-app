@@ -31,11 +31,12 @@ use std::{
 use banada_core::{
     account::{Keep, Outcome},
     aura::Aura,
-    buddy::{growth, or_default, Buddy, Species, Card, CardPost, Doing, Feat, Friend, Gift, Purse, Stage, Wipe, MAX_GOT, NAME_CHARS, Reroll},
+    buddy::{growth, or_default, Buddy, Species, Card, CardPost, Doing, Feat, Friend, Gift, Purse, Stage, Wipe, MAX_GOT, NAME_CHARS, NightBest, Reroll},
     identity::clean_name,
     visit::{is_back_id, Ask, Kind, Reply, Word, MAX_KEY},
     hands::{self as daily, Answer},
     pc_card::{PackNews, PcCard},
+    song::Song,
 };
 use serde::{Deserialize, Serialize};
 
@@ -174,6 +175,8 @@ struct Seen {
     at: u64,
     offline: bool,
     status: Option<Doing>,
+    /// Never written to disk.
+    song: Option<Song>,
 }
 
 impl State {
@@ -185,6 +188,15 @@ impl State {
             return (false, None);
         }
         (true, recent().filter_map(|s| s.status).min())
+    }
+
+    /// The song `id` is listening to, from the PC that said so last; nothing
+    /// while they aren't seen as here.
+    fn hears(&self, id: &str, now: u64) -> Option<Song> {
+        if self.hides(id, now) {
+            return None;
+        }
+        self.recent(id, now).filter(|s| s.song.is_some()).max_by_key(|s| s.at).and_then(|s| s.song.clone())
     }
 
     /// The PCs of `id` that wrote lately.
@@ -457,6 +469,7 @@ impl Lineup {
         // is how turning its switch off takes it away.
         let pc_card = post.pc.filter(|_| card.is_some()).map(PcCard::cleaned);
         let news = post.news.filter(|_| card.is_some() && !post.appear_offline).and_then(|n| n.cleaned(now));
+        let song = post.song.filter(|_| card.is_some() && !post.appear_offline).and_then(|s| s.cleaned());
         let is_account = people.accounts.accounts.contains_key(id);
         let owners = live_gifts(&self.dir, id);
         let mut state = self.locked();
@@ -502,15 +515,25 @@ impl Lineup {
         // A new animal by the owner's edit or the reroll: the claim moves along,
         // and the other one is free again.
         let moved = edited || (was_undecided && !undecided(keep.as_ref()));
+        // A song isn't held for anyone who has gone quiet. (The rest of what
+        // was seen stays: visits go by it.)
+        for seen in state.seen.values_mut().flat_map(HashMap::values_mut).filter(|s| now.saturating_sub(s.at) >= HERE_FOR) {
+            seen.song = None;
+        }
         if card.is_some() {
             let pcs = state.seen.entry(id.to_owned()).or_default();
             pcs.retain(|_, s| now.saturating_sub(s.at) < HERE_FOR);
-            pcs.insert(pc.to_owned(), Seen { at: now, offline: post.appear_offline, status: post.status });
+            pcs.insert(pc.to_owned(), Seen { at: now, offline: post.appear_offline, status: post.status, song });
         } else if let Some(pcs) = state.seen.get_mut(id) {
             pcs.remove(pc);
         }
         let changed = match (state.kept.get_mut(id).filter(|_| !stale), card) {
-            (Some(kept), card) => {
+            (Some(kept), mut card) => {
+                // Each of an account's PCs knows its own Polar Pulse rides.
+                // Not from before a wipe: that one starts over.
+                if let (true, Some(card), Some(had)) = (is_account && kept.wipe >= wipe.number, &mut card, &kept.card) {
+                    NightBest::merge(&mut card.pulse, &had.pulse);
+                }
                 // A clock that runs ahead is cut back to now on every post:
                 // not a change worth writing down.
                 let told = |n: &Option<PackNews>| n.as_ref().map(|n| (n.pack.clone(), n.version.clone(), n.verb));
@@ -623,8 +646,9 @@ impl Lineup {
                 // News would give away someone who appears offline.
                 let news = kept.and_then(|k| k.news.clone()).filter(|_| !state.hides(id, now)).and_then(|n| n.cleaned(now));
                 let card = Card { night: kept.and_then(|k| k.night), ..card.clone() };
+                let song = state.hears(id, now);
                 let treats = kept.is_some_and(|k| k.replies && k.visitors != Some(false));
-                Friend { key: people.public_key(id), owner: people.name(id), card, here, treats, status, pc, news, crown: crowned.contains(id) }
+                Friend { key: people.public_key(id), owner: people.name(id), card, here, treats, status, pc, news, song, crown: crowned.contains(id) }
             })
             .collect();
         // The owner's gifts it hasn't put in its igloo yet.
@@ -1128,7 +1152,7 @@ mod tests {
 
     fn grown(name: &str, best: u32, days: u32, extra: u32, feats: &[&str]) -> Vec<u8> {
         let feats = feats.iter().map(|f| (*f).to_owned()).collect();
-        let card = Card { name: name.into(), buddy: Buddy::of(name), days, hat: None, best, extra, feats, grown: None, night: None };
+        let card = Card { name: name.into(), buddy: Buddy::of(name), days, hat: None, best, extra, feats, grown: None, night: None, pulse: vec![] };
         serde_json::to_vec(&CardPost { card: Some(card), keep: None, ..CardPost::default() }).unwrap()
     }
 
@@ -1200,6 +1224,7 @@ mod tests {
             feats: Feat::ALL.iter().map(|f| f.word().to_owned()).collect(),
             grown: None,
             night: None,
+            pulse: vec![NightBest { aurora: true, percent: 100, pearls: 3 }; banada_core::buddy::MAX_NIGHTS],
         };
         let body = serde_json::to_vec(&CardPost { card: Some(card), keep: None, ..CardPost::default() }).unwrap();
         assert!(body.len() <= MAX_BYTES, "{} bytes", body.len());
@@ -1305,6 +1330,29 @@ mod tests {
     }
 
     #[test]
+    fn polar_pulse_rides_from_both_pcs_count() {
+        let (dir, people, lineup) = ann_and_ben("two-pcs-pulse");
+        let ride = |percent| NightBest { aurora: false, percent, pearls: 0 };
+        let from = |pc: &str, pulse: Vec<NightBest>, now| {
+            let mut post: CardPost = serde_json::from_slice(&body("Pixel", 1)).unwrap();
+            post.card.as_mut().unwrap().pulse = pulse;
+            let answer = lineup.post("1000001", pc, true, &serde_json::to_vec(&post).unwrap(), &people, now).unwrap();
+            parse_lineup(answer.as_bytes()).unwrap()[0].card.pulse.clone()
+        };
+        from("desk", vec![ride(80), ride(20)], NOW);
+        assert_eq!(from("laptop", vec![ride(30), ride(100)], NOW + 60), [ride(80), ride(100)]);
+        // An older Banada sends none: nothing is lost.
+        assert_eq!(from("desk", vec![], NOW + 120), [ride(80), ride(100)]);
+        // A wipe starts over.
+        wipe(&dir, true, NOW + 130).unwrap();
+        let mut post: CardPost = serde_json::from_slice(&body("Pixel", 1)).unwrap();
+        post.wipe = 1;
+        let answer = lineup.post("1000001", "desk", true, &serde_json::to_vec(&post).unwrap(), &people, NOW + 180).unwrap();
+        assert!(parse_lineup(answer.as_bytes()).unwrap()[0].card.pulse.is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn one_friends_pcs_count_together() {
         let (dir, people) = setup("two-pcs");
         let lineup = Lineup::open(&dir);
@@ -1406,6 +1454,41 @@ mod tests {
         let (pc, news) = (pc.unwrap(), news.unwrap());
         assert_eq!((pc.processor.len(), pc.memory_gb), (80, 4096));
         assert_eq!((news.pack.len(), news.t), (80, NOW));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_song_is_passed_on_while_its_listener_is_here_and_never_written_down() {
+        let (dir, people) = setup("song");
+        let lineup = Lineup::open(&dir);
+        let playing = |title: &str, offline| {
+            let CardPost { card, .. } = serde_json::from_slice(&body("Pixel", 1)).unwrap();
+            let song = Some(Song { title: title.into(), artist: "Drake".into() });
+            serde_json::to_vec(&CardPost { card, song, appear_offline: offline, ..CardPost::default() }).unwrap()
+        };
+        let heard = |now| {
+            let answer = lineup.post(JO, JO, true, &body("Moose", 1), &people, now).unwrap();
+            parse_lineup(answer.as_bytes()).unwrap().into_iter().find(|f| f.owner == "Sam").and_then(|f| f.song).map(|s| s.title)
+        };
+        lineup.post(SAM, "desk", true, &playing("One\u{7} Dance", false), &people, NOW).unwrap();
+        assert_eq!(heard(NOW + 1).as_deref(), Some("One Dance"));
+        assert!(!fs::read_to_string(file(&dir)).unwrap().contains("Drake"));
+        // A silent PC of theirs doesn't hide the one that plays.
+        lineup.post(SAM, "laptop", true, &body("Pixel", 1), &people, NOW + 2).unwrap();
+        assert_eq!(heard(NOW + 3).as_deref(), Some("One Dance"));
+        // The music stopped.
+        lineup.post(SAM, "desk", true, &body("Pixel", 1), &people, NOW + 4).unwrap();
+        assert_eq!(heard(NOW + 5), None);
+        // Not from someone who appears offline, on this PC or another.
+        lineup.post(SAM, "desk", true, &playing("One Dance", true), &people, NOW + 6).unwrap();
+        assert_eq!(heard(NOW + 7), None);
+        lineup.post(SAM, "desk", true, &playing("One Dance", false), &people, NOW + 8).unwrap();
+        lineup.post(SAM, "laptop", true, &busy("Pixel", None, true), &people, NOW + 9).unwrap();
+        assert_eq!(heard(NOW + 10), None);
+        // Gone with the listener.
+        lineup.post(SAM, "laptop", true, &body("Pixel", 1), &people, NOW + 11).unwrap();
+        assert_eq!(heard(NOW + 12).as_deref(), Some("One Dance"));
+        assert_eq!(heard(NOW + 1000), None);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1618,7 +1701,7 @@ mod tests {
     }
 
     fn posted(species: Species, change: impl FnOnce(&mut CardPost)) -> Vec<u8> {
-        let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
+        let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
         let keep = Keep { name: "Pixel".into(), days: 1, ..Keep::default() };
         let mut post = CardPost { card: Some(card), keep: Some(keep), edits: true, ..CardPost::default() };
         change(&mut post);
@@ -1705,7 +1788,7 @@ mod tests {
         let (dir, _) = setup("one-each");
         let lineup = Lineup::open(&dir);
         let card = |species: Species| {
-            let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
+            let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
             serde_json::to_vec(&CardPost { card: Some(card), ..CardPost::default() }).unwrap()
         };
         const CY: &str = "cccccccccccccccccccccccccccccccc";
@@ -1754,7 +1837,7 @@ mod tests {
     /// Check in as a buddy `past` points past Elder (below it if negative).
     fn check_in(lineup: &Lineup, people: &People, id: &str, past: i32, got: &[String], now: u64) -> String {
         let days = u32::try_from(250 + past.div_euclid(10)).unwrap();
-        let card = Card { name: id[..1].into(), buddy: Buddy::of(id), days, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
+        let card = Card { name: id[..1].into(), buddy: Buddy::of(id), days, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
         let post = CardPost { card: Some(card), got: got.to_vec(), visitors: Some(true), edits: true, ..CardPost::default() };
         lineup.post(id, id, true, &serde_json::to_vec(&post).unwrap(), people, now).unwrap()
     }
@@ -1896,7 +1979,7 @@ mod tests {
     #[test]
     fn an_app_cannot_say_it_but_the_owners_testing_switch_can() {
         let (dir, people, lineup) = four("night-switch");
-        let card = Card { name: "s".into(), buddy: Buddy::of("x"), days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: Some(9) };
+        let card = Card { name: "s".into(), buddy: Buddy::of("x"), days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: Some(9), pulse: vec![] };
         let cheat = serde_json::to_vec(&CardPost { card: Some(card), ..CardPost::default() }).unwrap();
         for now in [LATE, LATE + 1] {
             let answer = lineup.post(SAM, SAM, true, &cheat, &people, now).unwrap();
