@@ -33,6 +33,7 @@ pub mod sealed;
 pub mod signature;
 pub mod smooth;
 pub mod sprite;
+pub mod sticker;
 pub mod tokens;
 pub mod village_art;
 pub mod wheel;

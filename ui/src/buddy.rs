@@ -2,6 +2,7 @@
 //! moods' props, the hats, the igloo they live beside and the Snow Run scene.
 //! Everything is the approved boards' SVG (`buddy_art`, or the strings here).
 
+use crate::sticker::Sticker;
 use banada_core::buddy::{Buddy, Card, Feat, Glow, Stage};
 use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Vec2};
 use serde::{Deserialize, Serialize};
@@ -347,11 +348,12 @@ pub(crate) const BEAR_R: f32 = 156.0;
 /// round ears, a snow cap, and the door in the middle as its muzzle, the
 /// nose its one coral thing. Awake while a friend is here.
 pub fn paint_igloo(painter: &Painter, rect: Rect, awake: bool) {
-    // The dome is filled with the ground, which the themes don't share.
-    let ground = hex(look().ground);
-    sprite::paint(painter, &format!("bear-igloo{awake}{ground}"), BEAR_VIEW, 26.0, rect, Pose::default(), |f| {
-        neon(f.unit, &bear(awake, &ground))
-    });
+    let k = rect.width() / BEAR_VIEW[2];
+    let at = |x: f32, y: f32| rect.min + vec2(x - BEAR_VIEW[0], y) * k;
+    crate::paint::neon_line(painter, vec![at(-10.0, BEAR_GROUND), at(390.0, BEAR_GROUND)], 3.0 * k, crate::pal::violet());
+    // The drifts at its foot lie over the line.
+    let place = Rect::from_min_max(at(BEAR_CX - 154.0, BEAR_GROUND - 260.0), at(BEAR_CX + 154.0, BEAR_GROUND + 9.0));
+    crate::sticker::paint(painter, place, if awake { Sticker::IglooAwake } else { Sticker::IglooAsleep }, 1.0);
 }
 
 /// The sleeping bear's "Z z", over its right ear. `rect` as for `paint_igloo`.
@@ -371,10 +373,9 @@ pub fn paint_aurora(painter: &Painter, rect: Rect) {
 /// A friend's little igloo (84 x 44, standing on the bottom edge), its door
 /// in their buddy's glow.
 pub fn paint_little_igloo(painter: &Painter, rect: Rect, door: Color32) {
-    let (door, ground) = (hex(door), hex(look().ground));
-    sprite::paint(painter, &format!("little-igloo{door}{ground}"), [0.0, 0.0, 84.0, 44.0], 12.0, rect, Pose::default(), |f| {
-        neon(f.unit, &little_igloo(&door, &ground))
-    });
+    let what = if door == crate::pal::amber() { Sticker::LittleAmber } else if door == crate::pal::violet() { Sticker::LittleViolet } else { Sticker::LittleMint };
+    let k = rect.height() / 44.0;
+    crate::sticker::paint(painter, Rect::from_min_max(rect.min - vec2(-1.0, 20.0) * k, rect.max + vec2(-1.0, 3.0) * k), what, 1.0);
 }
 
 fn little_igloo(door: &str, ground: &str) -> String {
