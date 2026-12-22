@@ -374,6 +374,8 @@ pub struct BuddyUi {
     rerolling: bool,
     /// The part of its page shown.
     pub(super) tab: page::Tab,
+    /// The game chosen on that page's Games tab.
+    game: usize,
     up: Option<Up>,
     pub mood: Mood,
     /// Who came in last: they stand beside it while it waves.
@@ -474,6 +476,7 @@ impl Default for BuddyUi {
             how_we_met: false,
             rerolling: false,
             tab: Default::default(),
+            game: 0,
             up: None,
             mood: Mood::UpToDate,
             rink: false,
@@ -1472,7 +1475,8 @@ impl BuddyUi {
         let dressed = of(settings.get());
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::click());
         let painter = ui.painter();
-        if response.hovered() || open {
+        // Marked while its page is open. No box on hover: the buddy stands free.
+        if open {
             painter.rect_filled(rect, 0, kit::accent().gamma_multiply(0.07));
         }
         let asleep = self.asleep();

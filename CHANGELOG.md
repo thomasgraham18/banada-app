@@ -13,6 +13,10 @@ Semantic Versioning.
 - A Minecraft pack with an update now just says which version you have and how big the download is. Hold the mouse
   over it for the rest.
 - **Banada Wrapped** is put away for now. Your year is still being counted.
+- **The games are easier to reach.** Your buddy's page has a new Games tab: pick Polar Pulse, Igloo 21, Snow Run or
+  Brick by Brick and press Play. The Pantry and the Snow Market sit at the top right of that page, and the game pages
+  use the same switch to hop between games.
+- Your buddy no longer gets a box around it when you point at it in the folded sidebar.
 
 ### Added
 - **The friends' table** in Igloo 21: pull up a chair with your friends, five seats against the Old Walrus, everyone
