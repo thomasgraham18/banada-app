@@ -12,6 +12,13 @@ Semantic Versioning.
   recently the others use it, and a message you can copy to any one of them.
 
 ### Added
+- **Brick by Brick head start:** the first time you open it, Mr. Walrus leaves you a snowman and a small pile of
+  shells.
+- **Brick by Brick goals:** a "Next" line at the top says what is coming and how long it takes, and after time away
+  you see what your haul can buy. Collect takes you to it.
+- Banada Admin: **open games one at a time.** Friends > People has a tick box for each game in Mr. Walrus's game
+  room, and names the testers who play the closed ones ahead. Needs the new site server.
+- **Credits:** Settings has a new Credits tab with the four who made Banada, and the font licences.
 - **Legend badges:** your level now has a badge of its own: a beast for every prestige, in a frame that goes from
   cracked ice to iron, steel and burning gold as you climb.
 - **Ranks:** buddies have military ranks, by the kind of animal and the level. Where there is room, a friend's
@@ -22,6 +29,8 @@ Semantic Versioning.
   sniff the snow, at every age.
 - **Mr. Walrus and the water buddies fidget too:** Mr. Walrus, Nana Moss, Pip, Isla, the seal, narwhal,
   megalodon, Loch Ness monster, snow crab, kraken and young sea otter.
+- **The two-legged buddies and birds fidget too:** the penguin, puffin, owl, phoenix, T. rex, yeti, alien,
+  minotaur, gremlin, Mothman, sloth, and the grown-up hare and sea otter.
 - **Server panel, players:** everyone is on one list, so no name is typed twice. One press brings them to you,
   saves, freezes, kicks or bans them, plus fun buttons and a search of every server command.
 
@@ -33,6 +42,8 @@ Semantic Versioning.
 
 ### Changed
 
+- **Brick by Brick is open from the first day** for a new buddy.
+- Things and places are now little 3D stickers: the igloos, your village, Brick by Brick, the Snow Market, food, trophies and the game pictures.
 - **Auras in 3D:** your buddy's aura is now solid like your buddy: fire with sparks, waves over the ground, lightning or a
   blizzard, going round behind it and in front of it. Everyone keeps the aura and colours they have.
 - **Mr. Walrus is Banada's icon now**, as a shiny 3D sticker: on the taskbar, the desktop shortcut and the installer.
@@ -62,7 +73,7 @@ Semantic Versioning.
 - Banada Admin and Banada Panel: the server isn't started (or changed by an update) while it is already running
   somewhere else, such as from start.bat.
 - **Graphics:** a new choice in Settings: Potato, Medium or High end. Medium is 60 frames a second, High end is
-  everything your screen can show.
+  everything your screen can show. Animations keep going when you click away, or tick the box to pause them.
 
 ### Changed
 - Banada Admin: the Server page's **Pack sync** tab is gone. The pack moves in one place, the Minecraft page, and
@@ -129,16 +140,10 @@ Semantic Versioning.
 - **Trophies and Thaw & Order:** a trophy shelf for every buddy (the newest one carried on Home), boards for every
   game, and Mr. Walrus's rulings on who did what to whom. News of friends who played your buddy while you were out,
   and a switch, "Friends hear about my games".
-- **Under the Ice:** hide the kraken, the megalodon and friends under a frozen lake, then drill for the other side's.
-- **Whiteout:** our own card game for two to six. Empty your hand before the storm hits.
-- **Cold Bluff:** hide your dice, bluff about them and call the liar, while your buddy struggles to keep a straight face.
-- **Snow Doodle:** draw in the snow while friends on a call guess the word.
-- **Icefall:** drop ice blocks and line up four, against a friend or a buddy. The winner's buddy dances on the pile.
-  Find it in Mr. Walrus's game room.
 - **Game Night:** pick an evening and the Banada bot posts it in Discord. Everyone's buddies gather round one table,
   you vote on Igloo Hold'em or Igloo 21, and the winner's buddy wears the Night Crown until the next one. Turning up
   and playing earns shells, and so does your first game against the buddies each day. Needs the new site server and bot.
-- **Play friends for shells:** a table of Cold Bluff or Whiteout can have a buy-in of 25, 50 or 100
+- **Play friends for shells:** some tables in the game room can have a buy-in of 25, 50 or 100
   shells and the winners take the pot. Needs the new site server.
 - **Igloo 21 for the pot:** ten rounds against Mr. Walrus with the same bet for everyone; whoever ends furthest
   ahead takes the shells the table put in. Find it in Mr. Walrus's game room, or from the friends' table.

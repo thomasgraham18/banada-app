@@ -32,6 +32,7 @@ pub mod manifest;
 pub mod minecraft;
 pub mod music;
 pub mod net;
+pub mod open_games;
 pub mod odds;
 pub mod paths;
 pub mod pc;

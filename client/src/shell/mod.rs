@@ -7,6 +7,7 @@ mod buddy;
 mod games;
 mod help_bar;
 mod check_page;
+mod credits;
 mod home;
 mod optins_page;
 mod player;
@@ -1453,6 +1454,7 @@ impl eframe::App for App {
         }
         self.screen.look(ctx.input(|i| i.focused));
         kit::smooth::set(self.settings.get().graphics);
+        kit::smooth::rest_when_away(self.settings.get().rest_when_away);
         #[cfg(debug_assertions)]
         self.screenshot.poll(&ctx);
         if self.jam.asking() {

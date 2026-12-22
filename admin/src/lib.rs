@@ -97,6 +97,7 @@ pub mod pack_details;
 pub mod pictures;
 mod pot;
 pub mod prism_sync;
+pub mod open_games;
 pub mod private;
 pub mod publish;
 pub mod release;

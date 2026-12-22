@@ -1,5 +1,7 @@
 //! Finishes: better versions of a thing bought for the corner or the village.
-//! No new art: the thing is drawn as always and then recoloured. Every colour
+//! No new art: the thing is drawn as always and then recoloured. A sticker
+//! keeps its navy line and takes the finish by how light each part is
+//! (`recolor_sticker`). Every other colour
 //! keeps its alpha and how strongly it stands out from the ground, and takes
 //! the finish's colour for that strength. Drawings from SVG are recoloured as
 //! their pixels are made (`sprite` asks `current`); egui's own shapes are
@@ -209,6 +211,55 @@ pub(crate) fn recolor_pixels(rgba: &mut [u8], width: u32, n: u8) {
     }
 }
 
+/// A sticker's finish, from its shaded side to where the light catches it.
+const STICKER: [[[u8; 3]; 4]; 8] = [
+    [[0x1f, 0x52, 0xb0], [0x3f, 0x86, 0xe0], [0x74, 0xbe, 0xfa], [0xc4, 0xec, 0xff]],
+    [[0x5e, 0x24, 0x10], [0x9c, 0x46, 0x22], [0xd8, 0x7c, 0x4a], [0xff, 0xc0, 0x98]],
+    [[0x44, 0x48, 0x52], [0x72, 0x77, 0x82], [0xa8, 0xad, 0xb6], [0xe4, 0xe6, 0xea]],
+    [[0x84, 0x54, 0x00], [0xc8, 0x90, 0x00], [0xfa, 0xc4, 0x10], [0xff, 0xee, 0x80]],
+    [[0x72, 0x08, 0x08], [0xc4, 0x22, 0x0c], [0xff, 0x5c, 0x14], [0xff, 0xba, 0x38]],
+    [[0x1c, 0x14, 0x52], [0x30, 0x28, 0x90], [0x4a, 0x46, 0xd4], [0x8e, 0x92, 0xff]],
+    // Aurora goes by place: see `recolor_sticker`.
+    [[0x2a, 0xf0, 0xa4], [0x34, 0x9c, 0xff], [0xb8, 0x56, 0xfa], [0xb8, 0x56, 0xfa]],
+    [[0x76, 0x60, 0x34], [0xac, 0x90, 0x52], [0xe4, 0xcc, 0x88], [0xff, 0xf6, 0xd4]],
+];
+
+/// Recolour a sticker's pixels (straight RGBA, `width` to a row) in finish `n`.
+/// Alpha stays and so does the navy line; the rest takes the finish's colour
+/// for how light it is.
+pub(crate) fn recolor_sticker(rgba: &mut [u8], width: u32, n: u8) {
+    let width = width.max(1) as usize;
+    let last = (width - 1).max(1) as f32;
+    for (i, p) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        if p[3] == 0 {
+            continue;
+        }
+        let out = coated([p[0], p[1], p[2]], n, (i % width) as f32 / last);
+        p[..3].copy_from_slice(&out);
+    }
+}
+
+fn coated(rgb: [u8; 3], n: u8, u: f32) -> [u8; 3] {
+    let luma = (0.299 * f32::from(rgb[0]) + 0.587 * f32::from(rgb[1]) + 0.114 * f32::from(rgb[2])) / 255.0;
+    // The line's navy (and eyes, doorways) stays; a soft step keeps its edge smooth.
+    let take = ((luma - 0.23) / 0.12).clamp(0.0, 1.0);
+    let strength = ((luma - 0.32) / 0.7).clamp(0.0, 1.0);
+    let ramp = &STICKER[usize::from(n.clamp(1, MOST) - 1)];
+    let between = |a: [u8; 3], b: [u8; 3], f: f32| -> [f32; 3] { std::array::from_fn(|i| f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * f) };
+    let new = if n == AURORA {
+        // Across from mint to violet, darker in the shade and pale in the light.
+        let at = u.clamp(0.0, 1.0) * 2.0;
+        let hue = if at < 1.0 { between(ramp[0], ramp[1], at) } else { between(ramp[1], ramp[2], at - 1.0) };
+        let pale = ((strength - 0.7) * 2.0).max(0.0);
+        hue.map(|c| c * (0.45 + 0.65 * strength).min(1.0) * (1.0 - pale) + 255.0 * pale)
+    } else {
+        let at = strength * 3.0;
+        let i = (at as usize).min(2);
+        between(ramp[i], ramp[i + 1], at - i as f32)
+    };
+    std::array::from_fn(|i| (f32::from(rgb[i]) + (new[i] - f32::from(rgb[i])) * take).round().clamp(0.0, 255.0) as u8)
+}
+
 /// A square of the finish itself, for picking it.
 pub fn swatch(painter: &Painter, rect: Rect, n: u8) {
     if n == 0 {
@@ -230,6 +281,23 @@ pub fn swatch(painter: &Painter, rect: Rect, n: u8) {
 mod tests {
     use super::*;
     use crate::tokens::Theme;
+
+    #[test]
+    fn a_sticker_looks_different_in_each_finish_and_keeps_its_line() {
+        // Snow and a spruce's green, plain and in each finish.
+        for rgb in [[0xd6, 0xec, 0xff], [0x2f, 0xb4, 0x88]] {
+            let made: Vec<[u8; 3]> = std::iter::once(rgb).chain((1..=MOST).map(|n| coated(rgb, n, 0.5))).collect();
+            for (i, a) in made.iter().enumerate() {
+                for b in &made[i + 1..] {
+                    let apart: u32 = a.iter().zip(b).map(|(a, b)| u32::from(a.abs_diff(*b))).sum();
+                    assert!(apart > 40, "{rgb:?}: {a:?} {b:?}");
+                }
+            }
+        }
+        let mut px = [0x1d, 0x2c, 0x66, 200, 9, 9, 9, 0];
+        recolor_sticker(&mut px, 2, 4);
+        assert_eq!(px, [0x1d, 0x2c, 0x66, 200, 9, 9, 9, 0]);
+    }
 
     #[test]
     fn eight_finishes_differ_from_each_other_and_keep_alpha_and_the_ground() {
