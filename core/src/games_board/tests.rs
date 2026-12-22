@@ -104,3 +104,31 @@ fn a_tab_counts_one_and_a_half_times() {
     g.players[0].cash = -41;
     assert_eq!(g.scores()[0].cash, -62);
 }
+
+#[test]
+fn the_walrus_keeps_his_count_to_himself() {
+    let mut dice = seeded(7);
+    let mut game = Game::new(3, &serde_json::Value::Null, 0, &mut dice);
+    for p in &mut game.players {
+        (p.payments, p.fiddle) = (5, 2);
+    }
+    assert!(game.view_of().players.iter().all(|p| (p.payments, p.fiddle) == (0, 0)));
+}
+
+#[test]
+fn what_mr_walrus_rules_on() {
+    let mut dice = seeded(7);
+    let mut game = Game::new(3, &serde_json::Value::Null, 0, &mut dice);
+    assert!(Rules::moment(&game).is_none(), "nothing before the Thaw");
+    game.phase = Phase::Over;
+    game.players[0].cash = 900;
+    assert!(Rules::moment(&game).is_none(), "everyone still has ground");
+    for spot in &mut game.spots {
+        spot.owner = spot.owner.filter(|&o| o != 1);
+    }
+    assert_eq!(Rules::moment(&game).map(|t| t.word), Some("no_ground"));
+    game.players[0].skint = true;
+    assert_eq!(Rules::moment(&game).map(|t| (t.word, t.about)), Some(("comeback", 0)));
+    game.players[2].lodge_stays[1] = 3;
+    assert_eq!(Rules::moment(&game).map(|t| (t.word, t.about, t.by, t.n)), Some(("lodge_again", 2, Some(1), 3)));
+}

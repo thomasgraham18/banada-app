@@ -14,6 +14,21 @@ use banada_core::{rooms, talk};
 pub fn ruling(game: &str, word: &str) -> Option<&'static [&'static str]> {
     match (game, word) {
         // Each game's own words go here, above the book's.
+        ("board", "lodge_again") => Some(&[
+            "{about} slept in {by}'s lodges {n} times. The court orders {about} to bring a pillow.",
+            "Let the record show {n} visits by {about} to {by}'s lodges. Rent was due every time.",
+            "In the matter of {by}'s lodges: {n} stays by {about}, none of them free.",
+        ]),
+        ("board", "comeback") => Some(&[
+            "Guilty: {about}, of going nearly broke and winning anyway.",
+            "Let the record show a win for {about}, from nearly nothing. The court has questions.",
+            "The court finds {about} guilty of a comeback. The pebbles will be counted again.",
+        ]),
+        ("board", "no_ground") => Some(&[
+            "The court finds {about} guilty of finishing with no ground at all.",
+            "Let the record show that {about} went home owning nothing but the scarf.",
+            "Guilty: {about}, of ending the night without a single spot.",
+        ]),
         ("fourinarow", "missed_three") => Some(&[
             "The court finds {about} guilty of not looking. {by} thanks them.",
             "Guilty: {about}, of leaving the winning chute wide open.",
