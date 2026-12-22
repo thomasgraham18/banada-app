@@ -100,6 +100,14 @@ pub trait Rules: Serialize + DeserializeOwned + Send + Sized + 'static {
     fn view(&self, seat: Option<usize>) -> Self::View;
     /// `Some` once it is over: the winning seats, empty for a draw.
     fn winners(&self) -> Option<Vec<usize>>;
+    /// Once it is over: the seats (of `seats`) in the order they came in, tied
+    /// ones together. A pot of four or more also pays the second place, so a game
+    /// that may be played for one writes its own.
+    fn places(&self, seats: usize) -> Vec<Vec<usize>> {
+        let first = self.winners().unwrap_or_default();
+        let rest = (0..seats).filter(|s| !first.contains(s)).collect();
+        [first, rest].into_iter().filter(|g: &Vec<usize>| !g.is_empty()).collect()
+    }
     /// Does the finished game count? `false` for one cut short (a resignation
     /// or a leave) before the game's own point: no prizes, no report.
     fn counts(&self) -> bool {
@@ -131,6 +139,7 @@ pub trait Board: Send {
     fn play(&mut self, seat: usize, m: &Value, now: u64, dice: &mut Dice) -> bool;
     fn view(&self, seat: Option<usize>) -> Value;
     fn winners(&self) -> Option<Vec<usize>>;
+    fn places(&self, seats: usize) -> Vec<Vec<usize>>;
     fn counts(&self) -> bool;
     fn moment(&self) -> Option<Told>;
     fn bot_move(&mut self, seat: usize, style: BotStyle, now: u64, dice: &mut Dice) -> bool;
@@ -158,6 +167,9 @@ impl<R: Rules> Board for R {
     }
     fn winners(&self) -> Option<Vec<usize>> {
         Rules::winners(self)
+    }
+    fn places(&self, seats: usize) -> Vec<Vec<usize>> {
+        Rules::places(self, seats)
     }
     fn counts(&self) -> bool {
         Rules::counts(self)
