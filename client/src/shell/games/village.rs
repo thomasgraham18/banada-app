@@ -10,7 +10,10 @@ use banada_ui::village_art::{self, Piece};
 
 use super::*;
 use crate::{
-    games::village::{self as rules, WISHES, WISH_PRICE},
+    games::{
+        finishes::Thing,
+        village::{self as rules, WISHES, WISH_PRICE},
+    },
     services::village::Note,
     shell::buddy::village_row,
 };
@@ -41,7 +44,7 @@ impl VillageTab {
                 ui.set_width(right);
                 // The list is long: the picture and its button stay in sight.
                 let top = ui.cursor().top();
-                let scrolled = (ui.clip_rect().top() + space::S - top).clamp(0.0, (tall - 420.0).max(0.0));
+                let scrolled = (ui.clip_rect().top() + space::S - top).clamp(0.0, (tall - 520.0).max(0.0));
                 ui.add_space(scrolled);
                 self.closer(ui, desk, week);
             });
@@ -94,7 +97,8 @@ impl VillageTab {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 200.0), Sense::hover());
         kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::accent().gamma_multiply(0.5), 0.2);
         let painter = ui.painter().with_clip_rect(rect.shrink(1.0).intersect(ui.clip_rect()));
-        village_row::preview(&painter, rect, self.looking_at, &desk.dressed());
+        let time = shimmer(ui, desk);
+        village_row::preview(&painter, rect, self.looking_at, &desk.dressed(), &desk.igloo.get().finishes, time);
         ui.add_space(space::M);
         let (name, words) = match self.looking_at {
             Piece::Decor(d) => (d.label(), rules::about(d)),
@@ -106,7 +110,10 @@ impl VillageTab {
         ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::text()));
         ui.add_space(space::S);
         match self.looking_at {
-            Piece::Decor(thing) => decor_action(ui, thing, desk, week),
+            Piece::Decor(thing) => {
+                decor_action(ui, thing, desk, week);
+                finish_row(ui, desk, Thing::Decor(thing));
+            }
             Piece::Project(project) => project_action(ui, project, desk),
             Piece::Once(once) => once_action(ui, once, desk),
             _ => {}
@@ -304,7 +311,7 @@ fn stall(ui: &mut egui::Ui, rect: Rect, thing: Decor, on: bool, week: u64, desk:
     let here = owned || rules::on_the_stall(thing, week);
     let painter = ui.painter();
     let picture = Rect::from_center_size(pos2(rect.center().x, rect.top() + 62.0), vec2(96.0, 96.0));
-    village_art::paint_fit(painter, Piece::Decor(thing), picture, glow(desk));
+    finished(painter, desk, Thing::Decor(thing), None, |p| village_art::paint_fit(p, Piece::Decor(thing), picture, glow(desk)));
     if !here {
         painter.rect_filled(picture.expand(6.0), 0, kit::look().ground.gamma_multiply(0.6));
     }

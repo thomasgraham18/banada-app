@@ -57,7 +57,12 @@ use super::{
 };
 use crate::{
     features::{Feature, GameServer},
-    games::{economy::Trick, save::IglooSave, visits::{self, Guest as Staying}},
+    games::{
+        economy::Trick,
+        finishes::{self, Thing},
+        save::IglooSave,
+        visits::{self, Guest as Staying},
+    },
     services::{
         friends::Sent,
         deeds::Deed,
@@ -1119,7 +1124,9 @@ impl BuddyUi {
         let place = Rect::from_min_size(at(110.0, 40.0 + (210.0 - igloo_h) / 2.0), vec2(420.0, igloo_h) * k);
         let lamps = igloo.uses(Item::PathLamps).then_some(Item::PathLamps);
         for item in igloo.dome_light().into_iter().chain(lamps) {
-            igloo_art::paint_lights(ui.painter(), item, place);
+            let n = finishes::shown(&igloo.finishes, Thing::Item(item));
+            let time = ui.input(|i| (moves && i.focused).then_some(i.time));
+            kit::finish::paint(ui.painter(), n, time, |p| igloo_art::paint_lights(p, item, place));
         }
         corner::paint(ui, igloo, place, left, ground, moves, k, lamps.is_some());
         residents(ui, &settings.get().buddy.residents, at(0.0, 0.0).x, ground, k, moves);

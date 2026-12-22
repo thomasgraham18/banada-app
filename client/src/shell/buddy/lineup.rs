@@ -33,6 +33,7 @@ use crate::{
 
 use super::village_row::{self, Scene, THING};
 use crate::shell::games::levels;
+use crate::games::finishes::Finishes;
 use crate::services::village::{Site, BURST_SECS};
 
 /// A grown buddy's size, as on the board.
@@ -461,7 +462,7 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
             // Not over the count.
             let clear = if beside { rect.left() + words_wide + space::M } else { rect.left() };
             let area = Rect::from_min_max(pos2(from_x.max(clear), rect.top()), pos2(to, rect.top() + sky));
-            next = village_row::paint_sky(ui.painter(), area, village.save, time).filter(|_| ui.is_rect_visible(area));
+            next = village_row::paint_sky(ui.painter(), area, village.save, time, village.finishes).filter(|_| ui.is_rect_visible(area));
         }
         if beside && n == 0 {
             let galley = ui.painter().layout_job(kit::spaced_job(&count.to_uppercase(), kit::mono(12.0), kit::accent(), 0.2));
@@ -470,7 +471,12 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
         }
         // The ground the village stands on, as long as the village is wide.
         let path = village.save.path();
-        village_row::paint_path(ui.painter(), path, from_x, to, ground + 1.0);
+        match path.filter(|p| *p != Decor::Bunting) {
+            Some(bought) => village_row::finished(ui.painter(), village.finishes, bought, time, |painter| {
+                village_row::paint_path(painter, path, from_x, to, ground + 1.0);
+            }),
+            None => village_row::paint_path(ui.painter(), path, from_x, to, ground + 1.0),
+        }
         if path == Some(Decor::Bunting) {
             let igloos: Vec<Rect> = row
                 .iter()
@@ -479,7 +485,9 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
                     _ => None,
                 })
                 .collect();
-            village_row::paint_bunting(ui.painter(), &igloos, ground, size);
+            village_row::finished(ui.painter(), village.finishes, Decor::Bunting, time, |painter| {
+                village_row::paint_bunting(painter, &igloos, ground, size);
+            });
         }
         let mut moving = false;
         for (i, x) in row {
@@ -488,7 +496,9 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
             let project = match stands[i] {
                 Stand::Person(p) => {
                     let place = &places[p];
-                    let (clicked, mut moved) = one(ui, slot, place, moves, (head, under), size, time);
+                    // A friend's finishes aren't known: theirs are plain.
+                    let mine = if place.key.is_empty() { village.finishes } else { &Finishes::new() };
+                    let (clicked, mut moved) = one(ui, slot, place, moves, (head, under), size, time, mine);
                     if place.lantern {
                         let x = slot.left() + place.spots().stands;
                         village_row::paint_lantern(ui.painter(), x, rect.top(), sky, time);
@@ -553,7 +563,8 @@ fn told_apart(owner: &str) -> String {
 /// `under` their usual line and itself `size` times as large as on the board,
 /// with what is out at its spot. Returns whether it was clicked, and whether
 /// something at its spot moves with `village`'s time.
-fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under): (f32, f32), size: f32, village: Option<f64>) -> (bool, bool) {
+#[allow(clippy::too_many_arguments)]
+fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under): (f32, f32), size: f32, village: Option<f64>, finishes: &Finishes) -> (bool, bool) {
     let dressed = place.dressed();
     // The aura of somebody who isn't here keeps still.
     let time = super::aura_time(ui, &dressed, moves && place.here);
@@ -568,7 +579,9 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under):
     let on_ground = place.spot.iter().filter(|d| !d.on_igloo());
     let many = on_ground.clone().count();
     for (thing, x) in on_ground.zip(&spots.things) {
-        village_row::paint_thing(&dimmed, *thing, rect.left() + x, foot.y, size, glow);
+        village_row::finished(&dimmed, finishes, *thing, village, |painter| {
+            village_row::paint_thing(painter, *thing, rect.left() + x, foot.y, size, glow);
+        });
     }
     // The mug is nearest the door.
     if let Some(x) = spots.things.get(many).filter(|_| !place.cocoa.is_empty()) {
@@ -578,7 +591,7 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under):
     if let Some(x) = spots.igloo {
         let house = house(rect.left() + x, foot.y, size);
         art::paint_little_igloo(&dimmed, house, glow);
-        moving = village_row::paint_mounted(&dimmed, &place.spot, house, place.here, village.filter(|_| place.here));
+        moving = village_row::paint_mounted(&dimmed, &place.spot, house, place.here, village.filter(|_| place.here), finishes);
     }
     let stand = super::standing(&dressed, foot, SIZE * size * dressed.relative_size());
     art::paint_stage(painter, &dressed, stand, SIZE * size, Pose { alpha, ..Pose::default() }, time);
@@ -1052,7 +1065,8 @@ mod tests {
         let ctx = egui::Context::default();
         kit::setup(&ctx);
         let save = crate::games::village::VillageSave { owned: Decor::ALL.to_vec(), out: Decor::ALL.to_vec(), built: Project::ALL.to_vec(), last_wish: None, pending: None };
-        let scene = Scene { save: &save, playing: true, came: None, site: &Site::Unknown, burst: None };
+        let finishes = Finishes::new();
+        let scene = Scene { save: &save, finishes: &finishes, playing: true, came: None, site: &Site::Unknown, burst: None };
         let mine = You { key: "me".into(), card: friend("Me", 0).card, pc: None, news: None, shares_pc: false, shares_news: false, shares_song: false, song: None, offline: false };
         let outing = Outing { name: "Pixel", hidden: false, how: &|_| None, shells: 0, treats_left: 0 };
         let drawn = |others: &[Friend]| {

@@ -4,7 +4,10 @@
 use std::{f64::consts::TAU, time::Duration};
 
 use super::*;
-use crate::games::market;
+use crate::games::{
+    finishes::{self, Thing},
+    market,
+};
 
 /// The kite is around here, and its peg here on the ground (scene units).
 const KITE_PEG: f32 = 10.0;
@@ -27,6 +30,8 @@ pub(super) fn paint(ui: &egui::Ui, igloo: &IglooSave, igloo_at: Rect, left: f32,
     // Behind the things on the ground, which its line passes; but over a wide
     // one at the far left, where its peg is.
     let over = places.first().is_some_and(|(item, ..)| matches!(item, Item::FishingHole | Item::IceRink));
+    let shimmer = live.then_some(time);
+    let shown = |item| finishes::shown(&igloo.finishes, Thing::Item(item));
     let kite = || {
         let lean = if live {
             ui.ctx().request_repaint_after(Duration::from_secs_f64(1.0 / 15.0));
@@ -34,25 +39,27 @@ pub(super) fn paint(ui: &egui::Ui, igloo: &IglooSave, igloo_at: Rect, left: f32,
         } else {
             0.0
         };
-        igloo_art::paint_kite(painter, pos2(left + KITE_PEG * k, ground), k, lean);
+        kit::finish::paint(painter, shown(Item::Kite), shimmer, |p| igloo_art::paint_kite(p, pos2(left + KITE_PEG * k, ground), k, lean));
     };
     if igloo.uses(Item::Kite) && !over {
         kite();
     }
     if igloo.uses(Item::PaperStar) {
-        igloo_art::paint_paper_star(painter, igloo_at, k);
+        kit::finish::paint(painter, shown(Item::PaperStar), shimmer, |p| igloo_art::paint_paper_star(p, igloo_at, k));
     }
     for (item, x, down) in places {
         // The third place moves over for the path lamp by the door.
         let x = if lamps { x.min(BY_THE_LAMP) } else { x };
         let foot = pos2(left + x * k, ground + down * k);
-        if item == Item::Campfire && live {
-            // Its flame has two shapes, changing twice a second.
-            ui.ctx().request_repaint_after(Duration::from_secs_f64(0.5 - time % 0.5 + 0.001));
-            igloo_art::paint_campfire(painter, foot, k, (time * 2.0) as u64 % 2 == 1);
-        } else {
-            igloo_art::paint_corner(painter, item, foot, k);
-        }
+        kit::finish::paint(painter, shown(item), shimmer, |painter| {
+            if item == Item::Campfire && live {
+                // Its flame has two shapes, changing twice a second.
+                ui.ctx().request_repaint_after(Duration::from_secs_f64(0.5 - time % 0.5 + 0.001));
+                igloo_art::paint_campfire(painter, foot, k, (time * 2.0) as u64 % 2 == 1);
+            } else {
+                igloo_art::paint_corner(painter, item, foot, k);
+            }
+        });
     }
     if igloo.uses(Item::Kite) && over {
         kite();

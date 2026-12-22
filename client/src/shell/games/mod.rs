@@ -39,6 +39,7 @@ use crate::{
     games::{
         bricks::Landmark,
         economy::{self, Treat},
+        finishes::{self, Thing},
         save::{Igloo, IglooSave},
     },
     services::{
@@ -713,6 +714,57 @@ fn pick_box(ui: &mut egui::Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::
         painter.rect_stroke(rect, 0, Stroke::new(1.0, line), egui::StrokeKind::Inside);
     }
     if enabled { response.on_hover_cursor(CursorIcon::PointingHand) } else { response }
+}
+
+/// The time for Banadium's shimmer on a page: `None` while it stands still.
+fn shimmer(ui: &egui::Ui, desk: &Desk) -> Option<f64> {
+    ui.input(|i| (desk.moves && i.focused).then_some(i.time))
+}
+
+/// Draw `thing` as it is in the player's igloo: in the finish that is on it.
+fn finished<R>(painter: &Painter, desk: &Desk, thing: Thing, time: Option<f64>, draw: impl FnOnce(&Painter) -> R) -> R {
+    kit::finish::paint(painter, finishes::shown(&desk.igloo.get().finishes, thing), time, draw)
+}
+
+/// Under an owned thing's words: the finish on it, those bought to pick from,
+/// and the next one for sale.
+fn finish_row(ui: &mut egui::Ui, desk: &mut Desk, thing: Thing) {
+    let save = desk.igloo.get();
+    if !thing.can() || !thing.owned(save) {
+        return;
+    }
+    let (best, shown, next, shells) = (finishes::best(&save.finishes, thing), finishes::shown(&save.finishes, thing), finishes::next(save, thing), save.shells);
+    ui.add_space(space::M);
+    ui.label(RichText::new(format!("Finish: {}", kit::finish::name(shown))).font(text_strong(14.0)).color(kit::pal::warm_white()));
+    if best > 0 {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
+            for n in 0..=best {
+                let name = kit::finish::name(n);
+                let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
+                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, n == shown, name));
+                kit::finish::swatch(ui.painter(), rect.shrink(7.0), n);
+                if n == shown || response.hovered() {
+                    kit::paint::neon_rect(ui.painter(), rect.shrink(2.0), 1.0, kit::accent(), 0.4);
+                }
+                if response.on_hover_text(name).on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                    desk.igloo.update(|s| finishes::show(s, thing, n));
+                }
+            }
+        });
+    }
+    let Some((n, price)) = next else {
+        ui.label(RichText::new("Every finish is yours.").color(kit::pal::mint()));
+        return;
+    };
+    let short = price.saturating_sub(shells);
+    let words = format!("Buy {} · {}", kit::finish::name(n), price.short());
+    if kit::secondary_button(ui, &words, short == 0) {
+        desk.igloo.update(|s| finishes::buy_finish(s, thing));
+    }
+    if short > 0 {
+        ui.label(RichText::new(format!("{} more to go.", short.short())).color(kit::pal::muted()));
+    }
 }
 
 /// Equal boxes in rows; `draw` gets each one's place.

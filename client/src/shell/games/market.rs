@@ -4,6 +4,7 @@ use banada_core::shells::Shells;
 use banada_core::{buddy::Glow, pc::days_since_1970};
 
 use super::{village, *};
+use crate::games::finishes::Thing;
 use crate::games::market::{self as rules, about, just_in, on_the_stall, price, Tab};
 
 #[derive(Default)]
@@ -122,7 +123,7 @@ fn weekly_note(ui: &mut egui::Ui, today: &str, what: &str) {
 }
 
 /// About how tall `closer` is.
-const CLOSER: f32 = 380.0;
+const CLOSER: f32 = 480.0;
 
 const MONTHS: [&str; 12] =
     ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -137,7 +138,7 @@ fn month_card(ui: &mut egui::Ui, week: u64, today: &str, desk: &mut Desk) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = space::L;
                 let (rect, _) = ui.allocate_exact_size(vec2(180.0, 120.0), Sense::hover());
-                igloo_art::paint_item(ui.painter(), rect.shrink(8.0), item);
+                finished(ui.painter(), desk, Thing::Item(item), None, |p| igloo_art::paint_item(p, rect.shrink(8.0), item));
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 6.0;
                     let month = item.arrives().and_then(|(_, m)| MONTHS.get(usize::from(m).wrapping_sub(1))).copied().unwrap_or_default();
@@ -197,7 +198,7 @@ fn stall(ui: &mut egui::Ui, rect: Rect, item: Item, on: bool, week: u64, today: 
     let here = owned || on_the_stall(item, week, today);
     let painter = ui.painter();
     let picture = Rect::from_center_size(pos2(rect.center().x, rect.top() + 62.0), vec2((rect.width() - 40.0).min(110.0), 78.0));
-    igloo_art::paint_item(painter, picture, item);
+    finished(painter, desk, Thing::Item(item), None, |p| igloo_art::paint_item(p, picture, item));
     if !here {
         painter.rect_filled(picture.expand(12.0), 0, kit::look().ground.gamma_multiply(0.6));
     }
@@ -232,7 +233,7 @@ fn closer(ui: &mut egui::Ui, item: Item, week: u64, today: &str, desk: &mut Desk
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 220.0), Sense::hover());
     kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::accent().gamma_multiply(0.5), 0.2);
     let painter = ui.painter().with_clip_rect(rect.shrink(1.0).intersect(ui.clip_rect()));
-    try_on(&painter, rect, item, desk);
+    try_on(&painter, rect, item, desk, shimmer(ui, desk));
     ui.add_space(space::M);
     ui.label(RichText::new(item.label()).font(text_strong(18.0)).color(kit::pal::warm_white()));
     ui.label(RichText::new(about(item)).font(text(14.0)).color(kit::pal::text()));
@@ -268,6 +269,7 @@ fn closer(ui: &mut egui::Ui, item: Item, week: u64, today: &str, desk: &mut Desk
             put_on(desk.settings, item);
         }
     }
+    finish_row(ui, desk, Thing::Item(item));
     if item == Item::FloeColours && on {
         ui.add_space(space::S);
         let now = floe_color(desk.igloo.get(), &desk.dressed());
@@ -289,7 +291,8 @@ fn closer(ui: &mut egui::Ui, item: Item, week: u64, today: &str, desk: &mut Desk
 }
 
 /// How it would look: the player's own buddy with it.
-fn try_on(painter: &Painter, rect: Rect, item: Item, desk: &Desk) {
+fn try_on(painter: &Painter, rect: Rect, item: Item, desk: &Desk, time: Option<f64>) {
+    let thing = Thing::Item(item);
     let mut d = desk.dressed();
     let ground = rect.bottom() - 36.0;
     let line = |color| kit::paint::neon_line(painter, vec![pos2(rect.left() + 16.0, ground + 1.5), pos2(rect.right() - 16.0, ground + 1.5)], 3.0, color);
@@ -316,7 +319,7 @@ fn try_on(painter: &Painter, rect: Rect, item: Item, desk: &Desk) {
         }
         Item::StringLights | Item::LanternRow | Item::AuroraLights | Item::IcicleLights | Item::PathLamps => {
             let place = igloo(rect.left() + 14.0, rect.width() - 80.0);
-            igloo_art::paint_lights(painter, item, place);
+            finished(painter, desk, thing, time, |p| igloo_art::paint_lights(p, item, place));
             stand(&d, rect.right() - 40.0, 54.0);
         }
         _ if item.on_the_ground() => {
@@ -326,17 +329,17 @@ fn try_on(painter: &Painter, rect: Rect, item: Item, desk: &Desk) {
                 Item::IceRink => 11.0,
                 _ => 1.0,
             };
-            igloo_art::paint_corner(painter, item, pos2(middle - 46.0, ground + down), 1.25);
+            finished(painter, desk, thing, time, |p| igloo_art::paint_corner(p, item, pos2(middle - 46.0, ground + down), 1.25));
             stand(&d, middle + 74.0, 84.0);
         }
         Item::PaperStar => {
             let place = igloo(rect.left() + 14.0, rect.width() - 80.0);
-            igloo_art::paint_paper_star(painter, place, 1.0);
+            finished(painter, desk, thing, time, |p| igloo_art::paint_paper_star(p, place, 1.0));
             stand(&d, rect.right() - 40.0, 54.0);
         }
         Item::Kite => {
             line(kit::pal::violet());
-            igloo_art::paint_kite(painter, pos2(middle - 80.0, ground), 0.75, 0.0);
+            finished(painter, desk, thing, time, |p| igloo_art::paint_kite(p, pos2(middle - 80.0, ground), 0.75, 0.0));
             stand(&d, middle + 74.0, 84.0);
         }
         Item::FloeColours => {

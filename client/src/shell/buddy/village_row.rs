@@ -20,7 +20,10 @@ use banada_ui::{
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2};
 
 use crate::{
-    games::village::VillageSave,
+    games::{
+        finishes::{self, Finishes, Thing},
+        village::VillageSave,
+    },
     services::{
         media::Media,
         village::{Burst, Site, BURST_SECS},
@@ -39,6 +42,8 @@ pub const FRAME: f64 = 1.0 / 15.0;
 /// What the village needs besides the lineup.
 pub struct Scene<'a> {
     pub save: &'a VillageSave,
+    /// The player's own finishes (nobody else's are known).
+    pub finishes: &'a Finishes,
     /// Somebody is playing music (`anybody_playing`).
     pub playing: bool,
     /// When a friend last went from away to here.
@@ -59,6 +64,13 @@ pub fn anybody_playing(media: &Media, friends: &[Friend]) -> bool {
 /// The time for what moves; `None` draws it still.
 pub fn clock(ui: &egui::Ui, moves: bool) -> Option<f64> {
     (moves && ui.input(|i| i.focused)).then(|| ui.input(|i| i.time))
+}
+
+// -------------------------------------------------------------- Finishes ---
+
+/// Draw `thing` in the finish that is on it.
+pub fn finished<R>(painter: &Painter, finishes: &Finishes, thing: Decor, time: Option<f64>, draw: impl FnOnce(&Painter) -> R) -> R {
+    kit::finish::paint(painter, finishes::shown(finishes, Thing::Decor(thing)), time, draw)
 }
 
 // ----------------------------------------------------------------- Spots ---
@@ -85,32 +97,34 @@ pub fn paint_thing(painter: &Painter, thing: Decor, x: f32, ground: f32, size: f
 
 /// What of a spot is drawn on the little igloo, over `igloo`. `lit`: its owner
 /// is here. True if something of it moves.
-pub fn paint_mounted(painter: &Painter, spot: &[Decor], igloo: Rect, lit: bool, time: Option<f64>) -> bool {
+pub fn paint_mounted(painter: &Painter, spot: &[Decor], igloo: Rect, lit: bool, time: Option<f64>, finishes: &Finishes) -> bool {
     let k = igloo.width() / IGLOO.x;
     let mut moving = false;
-    let draw = |piece, pose| village_art::paint_mounted(painter, piece, igloo, pose);
-    for thing in spot {
-        match thing {
-            Decor::Chimney => {
-                draw(Piece::Pipe, Pose::default());
-                // A puff that rises a little and thins, over and over.
-                let (rise, alpha) = time.map_or((0.0, 1.0), |t| {
-                    let p = ((t * 0.3) % 1.0) as f32;
-                    (4.0 * p, 0.3 + 0.7 * (p * std::f32::consts::PI).sin())
-                });
-                village_art::paint_mounted(painter, Piece::Smoke, igloo.translate(vec2(0.0, -rise * k)), Pose { alpha, ..Pose::default() });
-                moving = true;
+    for &thing in spot {
+        finished(painter, finishes, thing, time, |painter| {
+            let draw = |piece, pose| village_art::paint_mounted(painter, piece, igloo, pose);
+            match thing {
+                Decor::Chimney => {
+                    draw(Piece::Pipe, Pose::default());
+                    // A puff that rises a little and thins, over and over.
+                    let (rise, alpha) = time.map_or((0.0, 1.0), |t| {
+                        let p = ((t * 0.3) % 1.0) as f32;
+                        (4.0 * p, 0.3 + 0.7 * (p * std::f32::consts::PI).sin())
+                    });
+                    village_art::paint_mounted(painter, Piece::Smoke, igloo.translate(vec2(0.0, -rise * k)), Pose { alpha, ..Pose::default() });
+                    moving = true;
+                }
+                Decor::Vane => {
+                    draw(Piece::VanePost, Pose::default());
+                    // The wind changes now and then.
+                    let flip = time.is_some_and(|t| (t / 6.5) as u64 % 3 == 1);
+                    draw(Piece::Fish, Pose { flip, ..Pose::default() });
+                    moving = true;
+                }
+                Decor::Window => draw(Piece::Window { lit }, Pose::default()),
+                _ => {}
             }
-            Decor::Vane => {
-                draw(Piece::VanePost, Pose::default());
-                // The wind changes now and then.
-                let flip = time.is_some_and(|t| (t / 6.5) as u64 % 3 == 1);
-                draw(Piece::Fish, Pose { flip, ..Pose::default() });
-                moving = true;
-            }
-            Decor::Window => draw(Piece::Window { lit }, Pose::default()),
-            _ => {}
-        }
+        });
     }
     moving
 }
@@ -180,7 +194,7 @@ pub fn crossing(t: f64, period: f64, lasts: f64, ahead: f64) -> Result<f32, f64>
 /// The sky things that are out, within `area` (the room over the first row,
 /// from where nothing is written to the village's end). Returns how soon to
 /// draw again.
-pub fn paint_sky(painter: &Painter, area: Rect, save: &VillageSave, time: Option<f64>) -> Option<f64> {
+pub fn paint_sky(painter: &Painter, area: Rect, save: &VillageSave, time: Option<f64>, finishes: &Finishes) -> Option<f64> {
     let mut next: Option<f64> = None;
     let mut again = |secs: f64| next = Some(next.map_or(secs, |n| n.min(secs)));
     let (room, middle) = (area.height(), area.center().y);
@@ -188,22 +202,26 @@ pub fn paint_sky(painter: &Painter, area: Rect, save: &VillageSave, time: Option
     let ends = |p: f32| (p * 8.0).min((1.0 - p) * 8.0).clamp(0.0, 1.0);
     let draw = |thing: Decor, x: f32, y: f32, k: f32, (mx, my): (f32, f32), alpha: f32| {
         let foot = pos2(x + (48.0 - mx) * k, y + (84.0 - my) * k);
-        village_art::paint_at(painter, Piece::Decor(thing), foot, k, Color32::TRANSPARENT, Pose { alpha, ..Pose::default() });
+        finished(painter, finishes, thing, time, |painter| {
+            village_art::paint_at(painter, Piece::Decor(thing), foot, k, Color32::TRANSPARENT, Pose { alpha, ..Pose::default() });
+        });
     };
     if save.uses(Decor::Moon) {
         draw(Decor::Moon, area.right() - 22.0, middle, (room - 8.0) / 60.0, (49.0, 46.0), 1.0);
     }
     if save.uses(Decor::Snowfall) {
-        for i in 0..12 {
-            let n = i as f64;
-            let fall = time.map_or(n * 0.618, |t| n * 0.618 + t * (0.05 + 0.01 * (i % 3) as f64)) % 1.0;
-            let fall = fall as f32;
-            let sway = time.map_or(0.0, |t| (t * 0.8 + n).sin() as f32 * 3.0);
-            let x = area.left() + (i as f32 + 0.5 + 0.25 * (n * 2.3).sin() as f32) / 12.0 * area.width() + sway;
-            let y = area.top() + 4.0 + fall * (room - 8.0);
-            let size = 9.0 + 3.0 * (i % 3) as f32 * room / 56.0;
-            village_art::paint_small(painter, Piece::Flake { violet: i % 2 == 1 }, pos2(x, y), size, Pose { alpha: ends(fall).max(0.15), ..Pose::default() });
-        }
+        finished(painter, finishes, Decor::Snowfall, time, |painter| {
+            for i in 0..12 {
+                let n = i as f64;
+                let fall = time.map_or(n * 0.618, |t| n * 0.618 + t * (0.05 + 0.01 * (i % 3) as f64)) % 1.0;
+                let fall = fall as f32;
+                let sway = time.map_or(0.0, |t| (t * 0.8 + n).sin() as f32 * 3.0);
+                let x = area.left() + (i as f32 + 0.5 + 0.25 * (n * 2.3).sin() as f32) / 12.0 * area.width() + sway;
+                let y = area.top() + 4.0 + fall * (room - 8.0);
+                let size = 9.0 + 3.0 * (i % 3) as f32 * room / 56.0;
+                village_art::paint_small(painter, Piece::Flake { violet: i % 2 == 1 }, pos2(x, y), size, Pose { alpha: ends(fall).max(0.15), ..Pose::default() });
+            }
+        });
         if time.is_some() {
             again(FRAME);
         }
@@ -388,7 +406,7 @@ pub fn paint_project(painter: &Painter, project: Project, foot: Pos2, size: f32,
 
 /// The picked thing in place, small, with the player's buddy: the market's
 /// right-hand picture.
-pub fn preview(painter: &Painter, rect: Rect, what: Piece, d: &Dressed) {
+pub fn preview(painter: &Painter, rect: Rect, what: Piece, d: &Dressed, finishes: &Finishes, time: Option<f64>) {
     let inks = Inks::now();
     let glow = art::glow_color(d.buddy.glow);
     let ground = rect.bottom() - 32.0;
@@ -406,33 +424,38 @@ pub fn preview(painter: &Painter, rect: Rect, what: Piece, d: &Dressed) {
         Piece::Decor(thing) if thing.on_igloo() => {
             line();
             let house = igloo(middle - 36.0, 1.3);
-            paint_mounted(painter, &[thing], house, true, None);
+            paint_mounted(painter, &[thing], house, true, time, finishes);
             buddy(middle + 66.0, 76.0);
         }
         Piece::Decor(thing) if thing.place() == Place::Spot => {
             line();
-            paint_thing(painter, thing, middle - 46.0, ground, 1.5, glow);
+            finished(painter, finishes, thing, time, |p| paint_thing(p, thing, middle - 46.0, ground, 1.5, glow));
             buddy(middle + 46.0, 76.0);
         }
         Piece::Decor(thing) => {
             let houses = [igloo(rect.left() + 56.0, 1.0), igloo(rect.right() - 56.0, 1.0)];
             let path = (thing.place() == Place::Path).then_some(thing);
-            paint_path(painter, path, rect.left() + 14.0, rect.right() - 14.0, ground);
+            let (from, to) = (rect.left() + 14.0, rect.right() - 14.0);
             if thing == Decor::Bunting {
-                paint_bunting(painter, &houses, ground, 1.0);
+                paint_path(painter, path, from, to, ground);
+                finished(painter, finishes, thing, time, |p| paint_bunting(p, &houses, ground, 1.0));
+            } else if let Some(path) = path {
+                finished(painter, finishes, path, time, |p| paint_path(p, Some(path), from, to, ground));
+            } else {
+                paint_path(painter, None, from, to, ground);
             }
             buddy(middle, 70.0);
             if thing.place() == Place::Sky {
                 let save = VillageSave { owned: vec![thing], out: vec![thing], ..Default::default() };
                 let sky = Rect::from_min_max(rect.min + vec2(14.0, 16.0), pos2(rect.right() - 14.0, rect.top() + 92.0));
-                paint_sky(painter, sky, &save, None);
+                paint_sky(painter, sky, &save, None, finishes);
             }
         }
         Piece::Project(project) => {
             line();
             let size = 1.3;
             let save = VillageSave { built: vec![project], ..Default::default() };
-            let scene = Scene { save: &save, playing: true, came: None, site: &Site::Unknown, burst: None };
+            let scene = Scene { save: &save, finishes, playing: true, came: None, site: &Site::Unknown, burst: None };
             paint_project(painter, project, pos2(middle - 40.0, ground), size, &[glow], &scene, None);
             buddy(rect.right() - 48.0, 68.0);
         }

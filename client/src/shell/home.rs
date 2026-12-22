@@ -94,7 +94,7 @@ pub fn show(
                 let you = lineup::you(settings, || pc::card(move || wake.request_repaint()), song, now);
                 let how = |key: &str| friends.outing(key);
                 let outing = lineup::Outing { name: &settings.buddy.name, hidden: settings.appear_offline, how: &how, shells: igloo.shells.up_to_u32(), treats_left: visits::treats_left(igloo, now) };
-                let village = village_row::Scene { save: &igloo.village, playing, came: friends.came_at(), site: friends.site(), burst };
+                let village = village_row::Scene { finishes: &igloo.finishes, save: &igloo.village, playing, came: friends.came_at(), site: friends.site(), burst };
                 let moves = buddy.moves();
                 if let Some((key, treat)) = lineup::show(ui, you.as_ref(), friends.others(), &village, moves, now, &outing, short, (friends.crown(), friends.tusk(), friends.night_crown()), &buddy.talk) {
                     nav = Some(Nav::SendVisit(key, treat));
