@@ -38,6 +38,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - `detect/`: Steam detection (`steam.rs`, `vdf.rs`); which installed Steam or Epic game is running (`running.rs`, for Discord); finding Prism Launcher (`prism.rs`: the player's pick, registry, default folder, PATH; data folder; `InstanceDir`).
 - `minecraft.rs`: Minecraft packs: `MinecraftInfo` (manifest `minecraft` block), `read_pack_file` (mmc-pack.json), `never_shipped`, `check_manifest`, `is_server_address`, `instance_folder_name` = `Banada-<id>`. `with_memory` carries the player's memory lines in `instance.cfg` over an update and suggests an amount when they have none.
 - `prism_setup.rs`: Prism's official Windows installer from the GitHub API, checked against the release's SHA-256 digest.
+- `seerr.rs` (tests in `seerr/tests.rs`): Movies & shows: the owner's Seerr (request site for his Plex) and Plex's PIN sign-in. **Rules:** no Banada headers (the install id works like a password), no redirects, no logging here at all, the Plex token lives in memory only until Seerr has it, a session only goes to the address it was made with, and there is no Seerr API key anywhere. A 403 means either "not allowed" or "signed out": `/auth/me` tells which.
 - `winutil.rs`: Chris Titus's WinUtil: one release from its GitHub, the one checked for this Banada (`checked()`: version, size and SHA-256 of its `winutil.ps1`, saved in `<data>\winutil` and hashed again on every read; a saved copy of another release is not used) and the `Lists` embedded in it. `is_on` reads a preference's state without changing it.
 - `install.rs`: journaled install; downloads (`DOWNLOAD_WORKERS` files at once) and verifies into a temp folder first; `reuse_installed` copies unchanged files on update.
 - `receipt.rs`: install record, a journal (`InProgress` before the first change).
@@ -85,6 +86,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   - `servers.rs`: asks the packs' servers for their status every minute (`mccp_core::mcping`).
   - `playing.rs`: is a pack being played: a Java whose command line names `<instance>/natives` (looked for every 10 s, only while Discord shows it).
   - `prism.rs`: is Prism running, launch (`-l <folder> [-s <server>]`), run its installer.
+- `features/requests/`: the Movies & shows page (`mod.rs`) and its two threads (`worker.rs`: Seerr, and posters). Addresses are constants, changeable in debug builds only (`BANADA_SEERR_URL`, `BANADA_PLEX_URL`, `BANADA_PICTURES_URL`; `scripts/fake_seerr.py` stands in for all three in UI tests). The session is `<data>\seerr.dat` (DPAPI). Nothing is asked of Seerr until the page is first opened.
 - `features/winutil/`:
   - `mod.rs`, `view.rs`, `icons.rs`: the page and what is picked. Choosing changes nothing.
   - `plan.rs`: every change becomes a `Plan`, shown for a last look; only its button starts it. A restore point is ticked by default for changes to Windows, and if it fails nothing else runs.

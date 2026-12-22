@@ -350,6 +350,9 @@ pub struct Settings {
     /// The player turned off sending that id (stored this way round so a
     /// missing field means "send").
     pub skip_usage_id: bool,
+    /// A random id Plex knows this PC by, made at the first Plex sign-in (not
+    /// the install id, which works like a password).
+    pub plex_client_id: String,
     /// Closing the window quits Banada instead of keeping it in the tray
     /// (stored this way round so a missing field means "keep in the tray").
     pub quit_on_close: bool,
@@ -500,6 +503,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         prism_exe: take(&mut fields, "prism_exe"),
         install_id: take(&mut fields, "install_id"),
         skip_usage_id: take(&mut fields, "skip_usage_id"),
+        plex_client_id: take(&mut fields, "plex_client_id"),
         quit_on_close: take(&mut fields, "quit_on_close"),
         tray_hint_shown: take(&mut fields, "tray_hint_shown"),
         hide_from_discord: take(&mut fields, "hide_from_discord"),

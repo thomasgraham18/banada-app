@@ -39,6 +39,8 @@ every day, it should be a nice place to be. That is why there is an igloo, and w
   control their PC until either of you stops it. That part runs
   [RustDesk](https://github.com/rustdesk/rustdesk), a separate AGPL-3.0 program that Banada downloads
   when it is first needed.
+- **Movies & shows.** If you run [Seerr](https://github.com/seerr-team/seerr) next to Plex, friends ask for
+  things to watch from Banada's own page, and you approve them there.
 - **WinUtil built in.** [Chris Titus Tech's Windows Utility](https://github.com/ChrisTitusTech/winutil) (MIT)
   with Banada's own page: install apps, tweak and fix Windows. A release of his that was checked for Banada, and nothing runs
   before the player has seen the whole list.
@@ -221,6 +223,11 @@ and Send files. Banada asks Discord for your name, picture and account number, a
 servers or messages. The owner's PC keeps those, which of your PCs are yours, and your buddy's progress. It never
 sees your password, and doesn't keep Discord's own token.
 If the owner linked their Discord bot, it also checks whether you are in their Discord server and which roles you have there. **Sign out** is in Settings.
+
+**Movies & shows** is only used if you open it. Signing in with Plex happens on Plex's own page in your browser. The
+Plex sign-in that comes back is a key to your whole Plex account: Banada hands it to the owner's request server
+(Seerr), which keeps it, and does not save it itself. Banada keeps Seerr's session, encrypted on your PC. What you
+search for and ask for goes to Seerr only, and posters are loaded from TMDB, which sees your internet address.
 
 **Banada Panel** sends nothing about you to anyone. It talks to Modrinth when you check for or
 search mods, and to GitHub to check for its own updates.

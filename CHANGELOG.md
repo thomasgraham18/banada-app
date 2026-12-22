@@ -19,6 +19,8 @@ Semantic Versioning.
 - Your buddy no longer gets a box around it when you point at it in the folded sidebar.
 
 ### Added
+- **Movies & shows:** ask for something to watch from inside Banada, pick seasons, and see how far your requests
+  are. Sign in with Plex (the account you watch with). The owner approves or declines on the same page.
 - **Banada sends its own activity log** to the person who runs it: what it did, what was slow and what broke, so
   problems can be found without you reporting them. No paths, file names you send, messages or passwords. The
   usage switch in Settings stops it. Needs the new site server.
