@@ -4,7 +4,7 @@
 
 use banada_core::{
     shells::Shells,
-    village::{Act, Decor, Once, Place, Project, SPOT_MOST},
+    village::{Act, Decor, Goal, Once, Place, Project, Raised, SPOT_MOST},
 };
 use serde::{Deserialize, Serialize};
 
@@ -51,6 +51,12 @@ pub struct VillageSave {
     /// The village's projects, as this PC knows them.
     #[serde(deserialize_with = "known")]
     pub built: Vec<Project>,
+    /// The goals the group has raised, as this PC knows them.
+    #[serde(deserialize_with = "known")]
+    pub raised: Vec<Goal>,
+    /// Those this player gave to: a keepsake each.
+    #[serde(deserialize_with = "known")]
+    pub keepsakes: Vec<Goal>,
     /// The wish last heard, a place in `WISHES`.
     pub last_wish: Option<u8>,
     /// Shells set aside while the site is asked: one asking at a time.
@@ -79,6 +85,7 @@ fn known_pending<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Pendin
     Ok(serde_json::from_value::<Pending>(value).ok().filter(|p| match p.act {
         Act::Use => banada_core::village::once(&p.thing).is_some(),
         Act::Chip => banada_core::village::project(&p.thing).is_some(),
+        Act::Share => banada_core::village::goal(&p.thing).is_some(),
     }))
 }
 
@@ -118,6 +125,51 @@ pub fn hold_chip(save: &mut IglooSave, id: String, project: Project, shells: u32
     true
 }
 
+/// What a goal is, under its drawing.
+pub fn about_goal(goal: Goal) -> &'static str {
+    match goal {
+        Goal::Lighthouse => "Isla's lighthouse, so nobody comes home in the dark. It stands for everyone once it's raised.",
+        Goal::LongTable => "One table long enough for the whole village. It stands for everyone once it's raised.",
+        Goal::Harbour => "The old harbour, with a boat in it again. It stands for everyone once it's raised.",
+    }
+}
+
+/// A share costs a day of the player's own village income, so a newcomer's
+/// counts the same as a veteran's.
+pub const SHARE_MINUTES: u64 = 24 * 60;
+/// And never less than this.
+pub const SHARE_LEAST: u32 = 100;
+
+/// What one share costs this player now.
+pub fn share_price(save: &IglooSave) -> Shells {
+    crate::games::economy::worth(save, SHARE_MINUTES, SHARE_LEAST)
+}
+
+/// Set a share's price aside for `goal` under `id`. False if something is
+/// already set aside, it stands already, or there aren't the shells.
+pub fn hold_share(save: &mut IglooSave, id: String, goal: Goal) -> bool {
+    let price = share_price(save);
+    if save.village.pending.is_some() || save.village.raised.contains(&goal) || !save.shells.pay(price) {
+        return false;
+    }
+    save.village.pending = Some(Pending { id, act: Act::Share, thing: goal.word().to_owned(), held: price, asked: false });
+    true
+}
+
+/// The goals the site says stand, and which of them this player gave to.
+/// Nothing is ever taken out.
+pub fn add_raised(village: &mut VillageSave, raised: &[Raised]) {
+    for done in raised {
+        let Some(goal) = banada_core::village::goal(&done.goal) else { continue };
+        if !village.raised.contains(&goal) {
+            village.raised.push(goal);
+        }
+        if done.mine && !village.keepsakes.contains(&goal) {
+            village.keepsakes.push(goal);
+        }
+    }
+}
+
 /// What the site says is built joins what this PC knows of. Nothing is ever
 /// taken out.
 pub fn add_built(village: &mut VillageSave, built: &[Project]) {
@@ -135,7 +187,13 @@ pub fn settle(save: &mut IglooSave, id: &str, took: u32) -> bool {
         return false;
     }
     let Some(pending) = save.village.pending.take() else { return false };
-    save.shells += pending.held.saturating_sub(took);
+    // A share's `took` is how many shares counted, not shells: all of the
+    // hold goes, or all of it comes back.
+    save.shells += match pending.act {
+        Act::Share if took > 0 => Shells::ZERO,
+        Act::Share => pending.held,
+        Act::Use | Act::Chip => pending.held.saturating_sub(took),
+    };
     if took > 0 && pending.act == Act::Use {
         let used = save.today.used.entry(pending.thing).or_default();
         *used = used.saturating_add(1);
@@ -320,6 +378,8 @@ pub fn wish(save: &mut IglooSave, roll: u64) -> Option<usize> {
 #[cfg(any(debug_assertions, feature = "ui-testing"))]
 pub fn preview_word(word: &str) -> bool {
     word == "village"
+        || word == "goal"
+        || word == "goal-built"
         || Decor::ALL.iter().any(|d| d.word() == word)
         || Project::ALL.iter().any(|p| p.word() == word)
         || Once::ALL.iter().any(|o| o.word() == word)
@@ -354,6 +414,10 @@ pub fn test_everything(village: &mut VillageSave) {
 #[cfg(debug_assertions)]
 pub fn preview(words: &[&str], village: &mut VillageSave) {
     for word in words {
+        if *word == "goal-built" {
+            village.raised = Goal::ALL.to_vec();
+            village.keepsakes = Goal::ALL.to_vec();
+        }
         if *word == "village" {
             test_everything(village);
             village.built = Project::ALL.to_vec();

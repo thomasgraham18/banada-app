@@ -28,6 +28,11 @@ pub struct Market {
 }
 
 impl Market {
+    /// Open at the Village tab.
+    pub fn show_village(&mut self) {
+        (self.on_village, self.village) = (true, Default::default());
+    }
+
     pub fn left(&mut self) {
         (self.looking_at, self.pip) = (None, None);
     }

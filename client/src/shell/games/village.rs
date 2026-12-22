@@ -5,7 +5,7 @@
 //! built wishing hole takes a toss, which stays on this PC.
 
 use banada_core::shells::Shells;
-use banada_core::village::{Decor, Once, Place, Pot, Project};
+use banada_core::village::{Decor, Goal, Once, Place, Pot, Project, SHARES_EACH, GoalNews};
 use banada_ui::village_art::{self, Piece};
 
 use super::*;
@@ -15,7 +15,7 @@ use crate::{
         village::{self as rules, WISHES, WISH_PRICE},
     },
     services::village::Note,
-    shell::buddy::village_row,
+    shell::buddy::{goal_bar, village_row},
 };
 
 pub struct VillageTab {
@@ -58,6 +58,12 @@ impl VillageTab {
         };
         let gap = |ui: &mut egui::Ui| ui.add_space(space::XL);
 
+        if desk.village.goal().is_some() || !desk.igloo.get().village.raised.is_empty() {
+            section(ui, "Raising together");
+            self.raising(ui, desk);
+            gap(ui);
+        }
+
         for (label, spot) in [("Your spot", true), ("Sky and path", false)] {
             section(ui, label);
             let things: Vec<Decor> = rules::section(spot).collect();
@@ -92,6 +98,23 @@ impl VillageTab {
         });
     }
 
+    /// The goal being raised, with its button; and what already stands.
+    fn raising(&mut self, ui: &mut egui::Ui, desk: &mut Desk) {
+        let current = desk.village.goal().map(|(goal, news)| (goal, news.clone()));
+        if let Some((goal, news)) = current {
+            let on = self.looking_at == Piece::Goal(goal);
+            if goal_card(ui, goal, &news, on, desk) {
+                self.looking_at = Piece::Goal(goal);
+            }
+        }
+        for goal in desk.igloo.get().village.raised.clone() {
+            let words = format!("{} stands in your village.", goal.label());
+            if kit::link(ui, &words, kit::pal::mint(), true) {
+                self.looking_at = Piece::Goal(goal);
+            }
+        }
+    }
+
     /// The thing being looked at: in place, its words and what can be done.
     fn closer(&mut self, ui: &mut egui::Ui, desk: &mut Desk, week: u64) {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 200.0), Sense::hover());
@@ -104,6 +127,7 @@ impl VillageTab {
             Piece::Decor(d) => (d.label(), rules::about(d)),
             Piece::Project(p) => (p.label(), rules::about_project(p)),
             Piece::Once(o) => (o.label(), rules::about_once(o)),
+            Piece::Goal(g) => (g.label(), rules::about_goal(g)),
             _ => ("", ""),
         };
         ui.label(RichText::new(name).font(text_strong(18.0)).color(kit::pal::warm_white()));
@@ -119,6 +143,47 @@ impl VillageTab {
             _ => {}
         }
     }
+}
+
+/// The goal as a card: how far it is, who gave, and the share to give. True
+/// when clicked.
+fn goal_card(ui: &mut egui::Ui, goal: Goal, news: &GoalNews, on: bool, desk: &mut Desk) -> bool {
+    const ART: f32 = 112.0;
+    let width = ui.available_width();
+    let price = rules::share_price(desk.igloo.get());
+    let mut clicked = false;
+    let card = egui::Frame::new().inner_margin(14).show(ui, |ui| {
+        ui.set_width(width - 28.0);
+        ui.horizontal_top(|ui| {
+            let (art, response) = ui.allocate_exact_size(Vec2::splat(ART - 16.0), Sense::click());
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, goal.label()));
+            clicked |= response.clicked();
+            village_art::paint_fit(ui.painter(), Piece::Goal(goal), art, glow(desk));
+            ui.vertical(|ui| {
+                ui.label(RichText::new(goal.label()).font(text_strong(15.0)).color(kit::pal::warm_white()));
+                kit::mono_label(ui, &goal_bar::count_words(news), 12.0, kit::pal::text(), 0.08);
+                kit::progress_bar(ui, goal_bar::fraction(news), ui.available_width().min(260.0));
+                ui.label(RichText::new(goal_bar::names_words(news)).font(text(12.0)).color(kit::pal::muted()));
+                ui.add_space(space::S);
+                let can = desk.village.can_share(desk.igloo.get(), price);
+                let words = format!("Give a share · {}", price.short());
+                if outlined(ui, &words, &format!("Give a share to {}, {} shells", goal.label(), price.words()), can) && desk.village.share(desk.igloo) {
+                    ui.ctx().request_repaint();
+                }
+                muted(ui, &format!("A share is a day of your village's income. You've given {} of {SHARES_EACH}.", news.mine.min(SHARES_EACH)));
+                let save = desk.igloo.get();
+                if let Some(words) = desk.village.share_status(save) {
+                    let color = if words == Note::Shared.words() { kit::pal::mint() } else { kit::pal::muted() };
+                    ui.label(RichText::new(words).color(color));
+                } else if save.shells < price && news.mine < SHARES_EACH {
+                    muted(ui, &format!("{} more to go.", price.saturating_sub(save.shells).count()));
+                }
+            });
+        });
+    });
+    let edge = if on { kit::accent() } else { kit::accent().gamma_multiply(0.5) };
+    kit::paint::neon_rect(ui.painter(), card.response.rect, 1.0, edge, 0.2);
+    clicked
 }
 
 fn muted(ui: &mut egui::Ui, words: &str) {

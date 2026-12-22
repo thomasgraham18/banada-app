@@ -8,7 +8,9 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
-
+- **Raise something together:** one building at a time, raised by the whole group with no deadline: Isla's
+  lighthouse, the long table or the old harbour. A share costs a day of your own village's income, ten at most
+  each. Home shows how far it is and who gave. It then stands in everyone's village, and givers keep a keepsake.
 - Banada Admin: **let people or a Discord role into a closed game.** "Sync everyone" takes all of that back again.
   Needs the new site server.
 - **A helper in Discord:** someone the owner picks can let a waiting friend in and restart the Minecraft server,
@@ -27,7 +29,6 @@ Semantic Versioning.
   paid from the next shells you earn. Before, spending it first made it free.
 
 ### Behind the scenes
-
 - Banada Admin: Friends > People lists everyone in your Discord server, with who is not on Banada, how often and how
   recently the others use it, and a message you can copy to any one of them.
 - Release notes are no longer cut off at "Mr.".
