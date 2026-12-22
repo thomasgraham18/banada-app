@@ -4,7 +4,7 @@
 
 mod activity;
 pub(crate) mod buddy;
-mod games;
+pub(crate) mod games;
 mod help_bar;
 mod check_page;
 mod home;

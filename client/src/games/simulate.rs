@@ -164,3 +164,8 @@ fn the_economy_suite() {
     let broken = sections.iter().flat_map(|s| &s.findings).filter(|f| f.weight == Weight::Broken).count();
     assert_eq!(broken, 0, "something that must always hold didn't: see the report");
 }
+
+mod report;
+mod tables;
+mod rules;
+mod group;
