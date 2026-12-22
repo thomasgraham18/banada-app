@@ -84,6 +84,7 @@ pub mod health;
 pub mod hidden;
 pub mod help;
 pub mod help_history;
+mod host;
 pub mod holdem;
 pub mod inbox;
 pub mod mc_buddies;
