@@ -2,7 +2,9 @@ use std::{cell::RefCell, collections::VecDeque};
 
 use banada_core::{
     blackjack::{Card, Outcome},
+    fair::{check, dealt_in, replay, Promise},
     table::parse_answer,
+    update::to_hex,
 };
 
 use super::*;
@@ -58,7 +60,7 @@ struct Night {
 impl Night {
     /// These friends may sit; nobody has yet.
     fn of(keys: &[&str]) -> Night {
-        let mut game = Game::new(Owed::new(), 1, dice);
+        let mut game = Game::new(Owed::new(), 1, dice, || None);
         game.set_friends(keys.iter().map(|k| ((*k).to_owned(), format!("key-{k}"))).collect());
         Night { game, now: T }
     }
@@ -110,7 +112,7 @@ impl Night {
 
     fn bet_as(&mut self, key: &str, amount: u32, fun: bool) -> Answer {
         let round = self.look(key).round;
-        self.ask(key, Ask::Bet { round, amount, fun })
+        self.ask(key, Ask::Bet { round, amount, fun, salt: 0 })
     }
 
     fn bet(&mut self, key: &str, amount: u32) -> Answer {
@@ -324,17 +326,17 @@ fn stale_and_repeated_bets_and_picks_change_nothing() {
     let round = night.look("a").round;
     let rev = night.look("a").rev;
     for bad in [
-        Ask::Bet { round: round + 1, amount: 10, fun: false },
-        Ask::Bet { round, amount: 4, fun: false },
-        Ask::Bet { round, amount: 201, fun: true },
+        Ask::Bet { round: round + 1, amount: 10, fun: false, salt: 0 },
+        Ask::Bet { round, amount: 4, fun: false, salt: 0 },
+        Ask::Bet { round, amount: 201, fun: true, salt: 0 },
         Ask::Pick { round, beat: 0, play: Play::Hit },
         Ask::Got { round },
         Ask::Sit { seat: Some(3) },
     ] {
         assert_eq!(night.ask("a", bad).rev, rev, "{bad:?}");
     }
-    let bet = night.ask("a", Ask::Bet { round, amount: 10, fun: false });
-    let again = night.ask("a", Ask::Bet { round, amount: 200, fun: true });
+    let bet = night.ask("a", Ask::Bet { round, amount: 10, fun: false, salt: 0 });
+    let again = night.ask("a", Ask::Bet { round, amount: 200, fun: true, salt: 0 });
     assert_eq!((again.rev, mine(&again).bet, mine(&again).fun), (bet.rev, 10, false));
     rig(&[10, 7]);
     let dealt = night.bet("b", 10);
@@ -346,7 +348,7 @@ fn stale_and_repeated_bets_and_picks_change_nothing() {
         Ask::Pick { round, beat: 1, play: Play::Deal(10) },
         Ask::Pick { round, beat: 1, play: Play::Split },
         Ask::Pick { round, beat: 1, play: Play::Insure },
-        Ask::Bet { round, amount: 10, fun: false },
+        Ask::Bet { round, amount: 10, fun: false, salt: 0 },
     ] {
         assert_eq!(night.ask("a", bad).rev, dealt.rev, "{bad:?}");
     }
@@ -517,7 +519,7 @@ fn reactions_wait_their_turn_and_fade() {
 fn what_is_owed_is_kept_a_week_twenty_at_most_and_moves_with_a_sign_in() {
     let settled = |round, at| Settled { round, staked: 5, back: 0, bonus: false, at };
     let owed: Owed = [("pc".to_owned(), (1..=19).map(|r| settled(r, T / 1000)).collect())].into();
-    let mut game = Game::new(owed, 1, dice);
+    let mut game = Game::new(owed, 1, dice, || None);
     game.set_friends([("account".to_owned(), "key".to_owned())].into());
     game.seen("account", "pc", T);
     assert_eq!(game.answer("account", T).owed.len(), 19);
@@ -571,4 +573,254 @@ fn a_held_question_wakes_for_a_change() {
     });
     assert!(start.elapsed() < Duration::from_secs(3));
     let _ = fs::remove_dir_all(&dir);
+}
+
+// ------------------------------------------------------------- The proof ---
+
+thread_local! {
+    /// Every secret drawn on this thread, newest last.
+    static DRAWN: RefCell<Vec<[u8; 32]>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Secrets that can be told apart, and looked for in what is sent.
+fn drawn() -> Option<[u8; 32]> {
+    DRAWN.with(|d| {
+        let mut all = d.borrow_mut();
+        let mut bytes = [0xc3; 32];
+        bytes[..8].copy_from_slice(&(all.len() as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15).to_le_bytes());
+        all.push(bytes);
+        Some(bytes)
+    })
+}
+
+/// splitmix64, so that a failure comes back the same.
+struct Luck(u64);
+
+impl Luck {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        (z ^ (z >> 31)) % n
+    }
+}
+
+/// Friends coming, going, betting and playing at random, with what each app
+/// would keep, and every answer looked through.
+struct Evening {
+    night: Night,
+    luck: Luck,
+    keys: [&'static str; 7],
+    promises: [Option<Promise>; 7],
+    /// The last round that was checked over as a whole.
+    opened: u64,
+    rounds: u32,
+    checked: u32,
+    /// The revision last looked through.
+    rev: u64,
+    seen: BTreeMap<&'static str, u32>,
+}
+
+impl Evening {
+    fn new() -> Evening {
+        let keys = ["a", "b", "c", "d", "e", "f", "g"];
+        let mut night = Night::of(&keys);
+        night.game = Game::new(Owed::new(), 1, dice, drawn);
+        night.game.set_friends(Evening::friends(&keys, None));
+        Evening { night, luck: Luck(21), keys, promises: [None; 7], opened: 0, rounds: 0, checked: 0, rev: 0, seen: BTreeMap::new() }
+    }
+
+    fn friends(keys: &[&str], without: Option<&str>) -> Friends {
+        keys.iter().filter(|k| without != Some(**k)).map(|k| ((*k).to_owned(), format!("key-{k}"))).collect()
+    }
+
+    fn saw(&mut self, what: &'static str) {
+        *self.seen.entry(what).or_default() += 1;
+    }
+
+    /// Everyone's answer as it stands: the secret of the round being played is
+    /// in none of them, nor is a salt of it, and a round just over holds for
+    /// all who bet.
+    fn look_through(&mut self) {
+        // Nothing to see that wasn't there before.
+        if std::mem::replace(&mut self.rev, self.night.game.rev) == self.night.game.rev {
+            return;
+        }
+        let secret = to_hex(&DRAWN.with(|d| d.borrow().last().copied()).unwrap());
+        let proof = self.night.game.proof.clone();
+        let fresh = proof.as_ref().filter(|p| p.round != self.opened);
+        for i in 0..self.keys.len() {
+            let answer = self.night.game.answer(self.keys[i], self.night.now);
+            let text = serde_json::to_string(&answer).unwrap();
+            assert!(!text.contains(&secret), "{text}");
+            if answer.word != Word::Ok {
+                continue;
+            }
+            if fresh.is_some() {
+                assert_eq!(parse_answer(text.as_bytes()).unwrap(), answer);
+            }
+            assert_eq!(answer.seal, Some(Secret::new(DRAWN.with(|d| *d.borrow().last().unwrap())).seal(answer.round)));
+            assert!(answer.proof.as_ref().is_none_or(|p| p.round != answer.round));
+            for s in &self.night.game.seated {
+                let salt = s.salt.filter(|salt| *salt > 1000);
+                assert!(salt.is_none_or(|salt| !text.contains(&salt.to_string())), "{text}");
+            }
+            let Some(proof) = fresh else { continue };
+            let Some(promise) = self.promises[i].filter(|p| p.round == proof.round) else { continue };
+            assert!(answer.over);
+            self.promises[i] = None;
+            // Blocked before the deal, or the seat taken since: nothing of theirs.
+            if !dealt_in(&promise, &answer) {
+                continue;
+            }
+            assert_eq!(check(&promise, answer.proof.as_ref().unwrap(), &answer), Ok(()), "{promise:?} {answer:?}");
+            self.checked += 1;
+        }
+        let Some(proof) = fresh else { return };
+        self.opened = proof.round;
+        self.rounds += 1;
+        // Card for card what the site has there, and the Walrus's with it.
+        let replayed = replay(proof).expect("replays");
+        let mut removed = false;
+        for (place, round) in self.night.game.places.iter().zip(&replayed.seats) {
+            match &place.spot {
+                Some(spot) => assert_eq!(spot.table.round.as_ref(), round.as_ref()),
+                None => removed |= round.is_some(),
+            }
+        }
+        if !removed {
+            assert_eq!(replayed.walrus, self.night.game.walrus);
+        }
+        assert_eq!(to_hex(&DRAWN.with(|d| d.borrow()[d.borrow().len() - 2])), proof.secret);
+        if removed {
+            self.saw("seat taken mid-round");
+        }
+        if proof.seats.iter().any(|s| s.salt.is_none()) {
+            self.saw("buddy for show");
+        }
+        for round in replayed.seats.iter().flatten() {
+            if round.hands.len() > 1 {
+                self.saw("split");
+            }
+            if round.insured > 0 {
+                self.saw("insured");
+            }
+            if round.hands.iter().any(|h| h.doubled) {
+                self.saw("doubled");
+            }
+            if round.hands.iter().any(|h| h.outcome == Some(Outcome::Surrender)) {
+                self.saw("surrendered");
+            }
+            if round.hands.iter().any(|h| h.outcome == Some(Outcome::EvenMoney)) {
+                self.saw("even money");
+            }
+        }
+    }
+
+    fn step(&mut self) {
+        let i = self.luck.below(self.keys.len() as u64) as usize;
+        let key = self.keys[i];
+        let now = self.night.look(key);
+        self.look_through();
+        let mine = now.mine().cloned();
+        match (self.luck.below(100), mine) {
+            // Time passes with some of them quiet.
+            (0..=5, _) => {
+                let here: Vec<&str> = self.keys.iter().copied().filter(|_| self.luck.below(3) > 0).collect();
+                let ms = 1000 + self.luck.below(60_000);
+                let end = self.night.now + ms;
+                while self.night.now < end {
+                    self.night.now = end.min(self.night.now + 5000);
+                    for key in &here {
+                        self.night.look(key);
+                        self.look_through();
+                    }
+                }
+                self.saw("quiet");
+            }
+            (6, _) => {
+                self.night.ask(key, Ask::Leave);
+            }
+            // Somebody stops being a friend for a moment.
+            (7, _) => {
+                let keys = self.keys;
+                self.night.game.set_friends(Evening::friends(&keys, Some(key)));
+                self.night.game.tick(self.night.now);
+                self.look_through();
+                self.night.game.set_friends(Evening::friends(&keys, None));
+            }
+            (_, None) => {
+                let seat = (self.luck.below(2) == 0).then(|| self.luck.below(SEATS as u64) as usize);
+                self.night.ask(key, Ask::Sit { seat });
+            }
+            (_, Some(chair)) if now.phase == Phase::Betting => {
+                if chair.bet == 0 {
+                    let amount = MIN_BET + self.luck.below(u64::from(MAX_BET - MIN_BET) + 1) as u32;
+                    let salt = 1_000_000_000 + self.luck.below(u64::MAX / 2);
+                    let fun = self.luck.below(4) == 0;
+                    let seat = now.me.unwrap() as u8;
+                    self.promises[i] = Some(Promise { round: now.round, seal: now.seal.unwrap(), seat, bet: amount, salt });
+                    self.night.ask(key, Ask::Bet { round: now.round, amount, fun, salt });
+                }
+            }
+            (_, Some(chair)) => {
+                let all = [Play::Hit, Play::Stand, Play::Double, Play::Split, Play::Insure, Play::Decline, Play::EvenMoney, Play::Surrender];
+                let can: Vec<Play> = all.into_iter().filter(|p| now.can(*p, u32::MAX)).collect();
+                if !chair.ready && !can.is_empty() {
+                    // The rare ones often, so that they are seen enough.
+                    let rare = can.iter().copied().find(|p| matches!(p, Play::Split | Play::EvenMoney));
+                    let play = rare.filter(|_| self.luck.below(3) > 0).unwrap_or_else(|| can[self.luck.below(can.len() as u64) as usize]);
+                    self.night.ask(key, Ask::Pick { round: now.round, beat: now.beat, play });
+                }
+            }
+        }
+        self.look_through();
+        self.night.now += self.luck.below(1500);
+    }
+}
+
+#[test]
+fn thousands_of_rounds_replay_and_no_secret_shows_before_its_round_ends() {
+    DRAWN.with(|d| d.borrow_mut().clear());
+    let mut evening = Evening::new();
+    for _ in 0..200_000 {
+        if evening.rounds >= 2000 {
+            break;
+        }
+        evening.step();
+    }
+    assert!(evening.rounds >= 2000, "{}", evening.rounds);
+    assert!(evening.checked >= 4000, "{}", evening.checked);
+    for what in ["split", "insured", "doubled", "surrendered", "even money", "buddy for show", "seat taken mid-round", "quiet"] {
+        assert!(evening.seen.get(what).is_some_and(|n| *n >= 5), "{what}: {:?}", evening.seen);
+    }
+}
+
+#[test]
+fn a_round_is_sealed_before_the_bets_and_the_next_one_is_sealed_anew() {
+    let mut night = Night::seated(&["a"]);
+    night.game = Game::new(Owed::new(), 1, dice, drawn);
+    night.game.set_friends([("a".to_owned(), "key-a".to_owned())].into());
+    let before = night.ask("a", Ask::Sit { seat: Some(0) });
+    let seal = before.seal.unwrap();
+    assert_eq!(before.proof, None);
+    let bet = night.ask("a", Ask::Bet { round: before.round, amount: 10, fun: false, salt: 0 });
+    // An app from before the proof sends no salt: 0, and it still holds.
+    let done = if bet.over { bet } else { night.finish(&["a"]) };
+    let proof = done.proof.clone().unwrap();
+    assert_eq!((proof.round, proof.seal), (before.round, seal));
+    let promise = Promise { round: before.round, seal, seat: 0, bet: 10, salt: 0 };
+    assert_eq!(check(&promise, &proof, &done), Ok(()));
+    assert!(done.round != before.round && done.seal.is_some_and(|s| s != seal));
+}
+
+#[test]
+fn without_random_numbers_nothing_is_sealed_or_claimed() {
+    let mut night = Night::seated(&["a"]);
+    night.bet("a", 10);
+    let done = night.finish(&["a"]);
+    assert!(done.over && done.seal.is_none() && done.proof.is_none());
+    let text = serde_json::to_string(&done).unwrap();
+    assert!(!text.contains("seal") && !text.contains("proof"), "{text}");
 }

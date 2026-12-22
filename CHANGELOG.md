@@ -8,6 +8,8 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- **Fair shoes:** at Igloo 21's friends' table the shuffle is sealed before anyone bets, and after the round
+  your PC checks that the cards dealt are that shuffle's. Needs the new site server.
 - **Kings of the Ice:** chess with your buddy as your king, on the Game Night page. Play a friend, or play against the
   buddies any time (go easy, their own game, try hard, or take on Mr. Walrus). Click a piece or drag it, watch each
   one make its own move when it captures, and switch to plain chess pieces if you like them better. A live game between friends can be played for shells.

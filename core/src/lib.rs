@@ -11,6 +11,7 @@ pub mod chess;
 pub mod detect;
 pub mod doorbell;
 pub mod error;
+pub mod fair;
 pub mod fetch;
 pub mod gamenight;
 pub mod gamenight_result;

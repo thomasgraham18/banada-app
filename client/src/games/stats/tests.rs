@@ -207,3 +207,20 @@ fn where_a_friends_hand_stopped() {
     assert_eq!(watch.see(1, &at(2, 0, true)), Some(0));
     assert_eq!(watch.see(1, &at(3, 4, true)), None);
 }
+
+#[test]
+fn a_checked_round_counts_once_and_a_broken_one_is_dropped_last() {
+    use banada_core::fair::{Broken, Promise, Proof};
+    let seal = banada_core::fair::Secret::new([1; 32]).seal(1);
+    let kept = |round, broken| Kept { proof: Proof { round, seal, secret: String::new(), seats: vec![], plays: vec![] }, promise: Promise { round, seal, seat: 0, bet: 5, salt: 1 }, broken, at: 0 };
+    let mut save = IglooSave::default();
+    proven(&mut save, kept(1, Some(Broken::Cards)));
+    proven(&mut save, kept(1, Some(Broken::Cards)));
+    assert_eq!((save.stats.proven.rounds, save.stats.proven.broken, save.proofs.len()), (1, 1, 1), "once");
+    assert!(save.stats.since > 0);
+    for round in 2..=9 {
+        proven(&mut save, kept(round, None));
+    }
+    let rounds: Vec<u64> = save.proofs.iter().map(|k| k.proof.round).collect();
+    assert_eq!((save.stats.proven.rounds, save.stats.proven.broken, rounds), (9, 1, vec![1, 6, 7, 8, 9]));
+}

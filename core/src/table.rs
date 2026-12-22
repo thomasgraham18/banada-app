@@ -13,6 +13,7 @@ use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 
 use crate::{
     blackjack::{Card, Hand, Round, Stake, Table, MAX_HANDS},
+    fair::{Proof, Seal},
     hands::{self, Play, Word},
 };
 
@@ -74,13 +75,24 @@ pub enum Ask {
     },
     Leave,
     /// `round` as last heard. A bet can't be changed. `fun`: play chips,
-    /// nothing paid.
-    Bet { round: u64, amount: u32, fun: bool },
+    /// nothing paid. `salt`: the app's share of the shuffle (`fair`), 0 from
+    /// an app from before it.
+    Bet {
+        round: u64,
+        amount: u32,
+        fun: bool,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        salt: u64,
+    },
     /// `round` and `beat` as last heard. Never `Play::Deal`.
     Pick { round: u64, beat: u32, play: Play },
     React { what: Emote },
     /// The shells of that round are in the igloo.
     Got { round: u64 },
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 pub fn parse_ask(body: &[u8]) -> Option<Ask> {
@@ -216,6 +228,12 @@ pub struct Answer {
     /// Mine only.
     #[serde(skip_serializing_if = "Vec::is_empty", deserialize_with = "known")]
     pub owed: Vec<Settled>,
+    /// The promise about `round`'s shuffle (`fair`).
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "maybe")]
+    pub seal: Option<Seal>,
+    /// The last finished round, opened: never the one being played.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "maybe")]
+    pub proof: Option<Proof>,
 }
 
 impl Answer {
@@ -278,7 +296,8 @@ mod tests {
             (Ask::Sit { seat: None }, r#"{"sit":{}}"#),
             (Ask::Sit { seat: Some(4) }, r#"{"sit":{"seat":4}}"#),
             (Ask::Leave, r#""leave""#),
-            (Ask::Bet { round: 7, amount: 25, fun: true }, r#"{"bet":{"round":7,"amount":25,"fun":true}}"#),
+            (Ask::Bet { round: 7, amount: 25, fun: true, salt: 0 }, r#"{"bet":{"round":7,"amount":25,"fun":true}}"#),
+            (Ask::Bet { round: 7, amount: 25, fun: false, salt: u64::MAX }, r#"{"bet":{"round":7,"amount":25,"fun":false,"salt":18446744073709551615}}"#),
             (Ask::Pick { round: 7, beat: 2, play: Play::EvenMoney }, r#"{"pick":{"round":7,"beat":2,"play":"even_money"}}"#),
             (Ask::React { what: Emote::Facepalm }, r#"{"react":{"what":"facepalm"}}"#),
             (Ask::Got { round: 7 }, r#"{"got":{"round":7}}"#),
@@ -289,8 +308,9 @@ mod tests {
         assert_eq!(parse_ask(b"{}"), Some(Ask::Look));
         assert_eq!(parse_ask(br#"{"peek":{}}"#), None);
         assert_eq!(parse_ask(b"nonsense"), None);
-        let longest = Ask::Pick { round: u64::MAX, beat: u32::MAX, play: Play::EvenMoney };
-        assert!(serde_json::to_string(&longest).unwrap().len() <= MAX_ASK_BYTES);
+        for longest in [Ask::Pick { round: u64::MAX, beat: u32::MAX, play: Play::EvenMoney }, Ask::Bet { round: u64::MAX, amount: u32::MAX, fun: false, salt: u64::MAX }] {
+            assert!(serde_json::to_string(&longest).unwrap().len() <= MAX_ASK_BYTES);
+        }
     }
 
     #[test]
@@ -306,6 +326,23 @@ mod tests {
         assert_eq!((answer.seats[0].hands.len(), answer.seats[0].reaction, answer.walrus, answer.owed.len()), (1, None, vec![Card(3)], 1));
         assert_eq!(parse_answer(br#"{"word":"closed","phase":"raffle"}"#).map(|a| (a.word, a.phase)), Some((Word::Unknown, Phase::Unknown)));
         assert_eq!(parse_answer(b"not found"), None);
+    }
+
+    #[test]
+    fn a_seal_or_proof_it_cant_read_is_none_and_nothing_else_is_lost() {
+        let seal = "ab".repeat(32);
+        let read = |text: String| parse_answer(text.as_bytes()).unwrap();
+        let old = read(r#"{"word":"ok","rev":3}"#.to_owned());
+        assert_eq!((old.seal, old.proof), (None, None));
+        let good = read(format!(r#"{{"rev":3,"seal":"{seal}","proof":{{"round":1,"seal":"{seal}","secret":"00","seats":[],"plays":[]}}}}"#));
+        assert_eq!(good.seal.map(|s| s.to_string()), Some(seal.clone()));
+        assert!(good.proof.is_some());
+        for bad in [r#""xyz""#, "7", "null", "{}", r#"[1]"#] {
+            let answer = read(format!(r#"{{"rev":3,"seal":{bad},"proof":{bad}}}"#));
+            assert_eq!((answer.rev, answer.seal, answer.proof), (3, None, None), "{bad}");
+        }
+        let odd = format!(r#"{{"round":1,"seal":"{seal}","secret":"00","seats":[],"plays":[{{"beat":1,"seat":0,"play":"peek"}}]}}"#);
+        assert_eq!(read(format!(r#"{{"rev":3,"proof":{odd}}}"#)).proof, None);
     }
 
     #[test]

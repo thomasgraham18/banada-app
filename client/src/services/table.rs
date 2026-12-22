@@ -88,6 +88,7 @@ pub mod fake {
 
     use banada_core::{
         blackjack::{Card, Hand, Outcome},
+        fair::Secret,
         table::{Chair, Emote, Phase, Reaction, Settled, ASK_SECS, BET_SECS, PICK_SECS, SEATS},
     };
 
@@ -120,6 +121,7 @@ pub mod fake {
         // Seat 0 on the left, as the player sees it.
         let mut seats = vec![show(3), friend(0), me, friend(1), show(2)];
         let mut answer = Answer { word: Word::Ok, rev: 1, round: ROUND, me: Some(2), ..Answer::default() };
+        answer.seal = Some(Secret::new([42; 32]).seal(ROUND));
         let cards = |seats: &mut Vec<Chair>, all: [&[u8]; 5]| {
             for (chair, cards) in seats.iter_mut().zip(all) {
                 if !cards.is_empty() {
@@ -254,7 +256,7 @@ pub mod fake {
         let now = table.round;
         let Some(chair) = table.me.and_then(|i| table.seats.get_mut(i)) else { return };
         match ask {
-            Ask::Bet { round, amount, fun } if betting && round == now && chair.bet == 0 => {
+            Ask::Bet { round, amount, fun, .. } if betting && round == now && chair.bet == 0 => {
                 (chair.bet, chair.fun) = (amount, fun);
                 if table.left_ms == 0 {
                     table.left_ms = BET_SECS * 1000;
@@ -321,7 +323,7 @@ mod tests {
                 Ok(_) => Ok(rev(1)),
             }
         }));
-        let bet = Ask::Bet { round: 1, amount: 5, fun: false };
+        let bet = Ask::Bet { round: 1, amount: 5, fun: false, salt: 0 };
         // A question out before the bet failed says nothing about it.
         service.asked = 1;
         service.send(bet);
