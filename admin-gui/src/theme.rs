@@ -14,12 +14,10 @@ pub const ACCENT: Color32 = kit::BLACK.accent;
 pub const BG: Color32 = kit::BLACK.ground;
 pub const LINE: Color32 = kit::BLACK.line;
 
-/// Body text in rows and descriptions.
 /// Lines between table rows.
 pub const ROW_LINE: Color32 = kit::BLACK.line_soft;
 pub const SEL_BG: Color32 = kit::BLACK.selected;
 pub const HOVER_BG: Color32 = kit::BLACK.hover;
-
 
 /// UI text.
 pub fn regular(size: f32) -> FontId {
