@@ -2,6 +2,7 @@
 //! the purse, never past it, and each digit turns like a wheel: up when shells
 //! come in, down when they are spent. Digits are one width, so nothing shifts.
 
+use crate::smooth;
 use banada_core::shells::Shells;
 use eframe::egui::{self, pos2, vec2, Color32, FontId, Painter, Pos2, Rect, Vec2};
 
@@ -124,7 +125,8 @@ pub struct Rolled {
 
 /// This frame of the total called `id`. Asks for the next one while it moves.
 pub fn roll(ctx: &egui::Context, id: egui::Id, value: Shells, form: Form) -> Rolled {
-    let (now, dt, looking) = ctx.input(|i| (i.time, i.stable_dt.min(0.05), i.viewport().focused != Some(false)));
+    let (now, dt) = ctx.input(|i| (i.time, i.stable_dt.min(0.05)));
+    let looking = smooth::watched(ctx);
     let mut c = ctx.data_mut(|d| d.get_temp::<Counter>(id)).unwrap_or_else(|| Counter::at(value, now));
     // Just arrived on the page, or nobody is looking: no counting.
     if now - c.seen > 1.5 || !looking {
@@ -136,7 +138,7 @@ pub fn roll(ctx: &egui::Context, id: egui::Id, value: Shells, form: Form) -> Rol
     let text = form.word(shown);
     let turning = c.turn(&text, c.to.roughly() >= c.from, dt);
     if turning || shown != c.to {
-        ctx.request_repaint();
+        smooth::next(ctx);
     }
     let wheels = c.wheels.clone();
     ctx.data_mut(|d| d.insert_temp(id, c));
@@ -162,6 +164,14 @@ impl Rolled {
         let extra = font.size * spacing;
         let height = self.size(painter, font, spacing).y;
         let top = left_middle.y - height / 2.0;
+        // At rest it is painted as the words they are, in one piece.
+        let mut digits = self.text.chars().rev().filter_map(|c| c.to_digit(10));
+        if self.wheels.iter().all(|w| digits.next().is_some_and(|d| *w == d as f32)) {
+            let g = painter.layout_job(crate::spaced_job(&self.text, font.clone(), color, spacing));
+            let width = g.size().x;
+            painter.galley(pos2(left_middle.x, top), g, color);
+            return width;
+        }
         let mut x = left_middle.x;
         let mut digit = self.text.chars().filter(char::is_ascii_digit).count();
         for c in self.text.chars() {

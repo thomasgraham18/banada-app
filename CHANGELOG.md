@@ -19,6 +19,8 @@ Semantic Versioning.
 
 ### Changed
 
+- The rest of Banada has the new look: pages use two columns on a wide screen, corners are softly rounded, and buttons have more room around them.
+- Your shell total rolls like a counter: it climbs as shells come in and rolls down when you spend.
 - Banada Admin: pages rise in as you open them, buttons hop when pressed, and finished jobs fade in.
 
 ### Added
