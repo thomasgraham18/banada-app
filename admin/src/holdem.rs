@@ -553,7 +553,7 @@ impl Room {
             let players: Vec<String> = record.entrants.iter().filter(|e| e.dealt).filter_map(|e| e.site.clone()).collect();
             if players.len() >= 2 {
                 let winners = players.iter().take(1).cloned().collect();
-                self.finished.push(Finished { game: NightGame::Holdem, started: self.started, ended: record.at, players, winners });
+                self.finished.push(Finished { game: NightGame::Holdem, started: self.started, ended: record.at, players, winners, moment: None });
             }
         }
         self.ledger = next;
