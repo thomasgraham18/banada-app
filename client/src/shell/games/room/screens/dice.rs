@@ -1,6 +1,8 @@
 //! Cold Bluff: the cups round the table, the bid in the middle, and the
 //! buddies who cannot keep a straight face.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use banada_core::{
     buddy::Temper,
     games_dice::{legal, odds, odds_word, Bid, Move, Reveal, View},
@@ -9,21 +11,33 @@ use banada_ui::{self as kit, buddy as art, space, text, text_strong};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Pos2, Rect, RichText, Sense, Shape, Stroke, StrokeKind, Vec2};
 use serde_json::Value;
 
-use super::{Screen, SeatFace, Seated};
+use super::{
+    chatter::{bubble, pick},
+    Screen, SeatFace, Seated,
+};
 use crate::shell::buddy;
 
-const RULES: [&str; 3] = [
-    "1. Everyone rolls in secret.",
-    "2. Say how many of one face there are on the WHOLE table. The next player must say more, or call \"Bluff!\".",
-    "3. Cups up. Whoever was wrong loses a die. Last player with dice wins.",
+const RULES: &str = "1. Everyone rolls in secret.  2. Say how many of one face there are on the WHOLE table. The next player must say more, or call \"Bluff!\".  3. Cups up. Whoever was wrong loses a die. Last player with dice wins.";
+/// Mr. Walrus's walkthrough: what he says, the small print, the click.
+const WALRUS: [(&str, &str, &str); 3] = [
+    (
+        "Say you can see two 4s under your cup. Others hide more, so bid \"three 4s\".",
+        "A bid means: at least that many on the whole table, yours included. About one hidden die in six shows any face, and a 1 is just a 1.",
+        "Bid three 4s",
+    ),
+    (
+        "Brave says six 4s. You doubt it. Call Bluff!",
+        "Or say more: a higher count of any face, or the same count of a higher face. The buddies can see under their player's cup, and a yawn, a peek, a flat chest, sudden silence or a grin may mean a stretch. Some are faking.",
+        "Bluff!",
+    ),
+    ("Cups up. There were only three, so Brave loses a die.", "Had there been six, you would have lost one. Last player with dice wins. That is the whole game.", "Deal me in"),
 ];
-const HELP: [&str; 4] = [
-    "A bid like \"four 3s\" means: at least four dice on the table show a 3, yours included.",
-    "To say more: a higher count of any face, or the same count of a higher face.",
-    "Count your own dice first. Of the hidden ones, about one in six shows any face. A 1 is just a 1.",
-    "Watch the buddies. They can see under their player's cup: a yawn, a peek, a puffed chest gone flat, sudden silence or a grin may mean a stretch. Some are faking.",
-];
-const AREA: f32 = 400.0;
+/// Said once a run, unasked.
+static WELCOMED: AtomicBool = AtomicBool::new(false);
+/// The table's height: less in a small window, so the picker stays on screen.
+const AREA: (f32, f32) = (310.0, 400.0);
+/// What the page needs above and below the table.
+const CHROME: f32 = 350.0;
 /// Seconds a tell shows.
 const TELL: f64 = 2.0;
 /// Seconds between one cup lifting and the next.
@@ -40,7 +54,8 @@ pub struct ColdBluff {
     /// The bid being picked.
     count: u8,
     face: u8,
-    help: bool,
+    /// The walkthrough's step, while it is open.
+    step: Option<usize>,
     odds_for_all: bool,
 }
 
@@ -93,36 +108,44 @@ fn cup(painter: &egui::Painter, center: Pos2, color: Color32) {
 
 /// The buddy's tell, in a little bubble.
 fn tell(painter: &egui::Painter, center: Pos2, temper: Temper) {
+    let clip = painter.clip_rect().shrink(2.0);
+    let size = vec2(96.0, 50.0);
+    let center = center.clamp(clip.min + size / 2.0, (clip.max - size / 2.0).max(clip.min + size / 2.0));
     let color = kit::pal::amber();
     let line = Stroke::new(2.0, color);
-    let at = |x: f32, y: f32| center + vec2(x, y);
-    painter.rect_stroke(Rect::from_center_size(center, vec2(44.0, 30.0)), 10.0, Stroke::new(1.5, color), StrokeKind::Inside);
+    let card = Rect::from_center_size(center, size);
+    painter.rect_filled(card, 10.0, kit::look().ground);
+    painter.rect_stroke(card, 10.0, Stroke::new(2.0, color), StrokeKind::Inside);
+    let at = |x: f32, y: f32| center + vec2(x, y - 8.0);
     let word = match temper {
         Temper::Sleepy => {
             painter.circle_stroke(at(-6.0, 1.0), 7.0, line);
             painter.text(at(10.0, -4.0), Align2::CENTER_CENTER, "z", text_strong(14.0), color);
-            "yawn"
+            "Tell: yawns"
         }
         Temper::Nosy => {
-            painter.add(egui::epaint::EllipseShape::stroke(center, vec2(13.0, 7.0), line));
+            painter.add(egui::epaint::EllipseShape::stroke(at(0.0, 0.0), vec2(13.0, 7.0), line));
             painter.circle_filled(at(6.0, 1.0), 3.5, color);
-            "peek"
+            "Tell: peeks"
         }
         Temper::Brave => {
             for x in [-8.0, 8.0] {
                 painter.add(Shape::line(vec![at(x - 5.0, -1.0), at(x, 8.0), at(x + 5.0, -1.0)], line));
                 painter.line_segment([at(x, -9.0), at(x, 8.0)], line);
             }
-            "deflates"
+            "Tell: deflates"
         }
-        Temper::Chatty => "goes quiet",
+        Temper::Chatty => {
+            painter.text(at(0.0, 0.0), Align2::CENTER_CENTER, ". . .", text_strong(16.0), color);
+            "Tell: goes quiet"
+        }
         Temper::Gremlin => {
             let teeth = (0..9).map(|i| at(i as f32 * 4.0 - 16.0, if i % 2 == 0 { -3.0 } else { 5.0 })).collect::<Vec<_>>();
             painter.add(Shape::line(teeth, line));
-            "grins"
+            "Tell: grins"
         }
     };
-    painter.text(at(0.0, 23.0), Align2::CENTER_CENTER, word, text(12.0), color);
+    painter.text(center + vec2(0.0, 14.0), Align2::CENTER_CENTER, word, text_strong(12.0), color);
 }
 
 /// Mr. Walrus's one line on a call.
@@ -130,6 +153,36 @@ fn verdict(seats: &[SeatFace], your: Option<usize>, r: &Reveal) -> String {
     let loses = if your == Some(r.loser) { "You lose a die.".to_owned() } else { format!("{} loses a die.", name(seats, r.loser)) };
     let were = if r.found == 1 { "was" } else { "were" };
     format!("There {were} {}. The bid was {}. {loses}", some(r.found, r.bid.face), number(r.bid.count))
+}
+
+/// Who among the buddies has something to say now, seat by seat. An empty
+/// pick keeps them quiet, so that they talk only now and then.
+fn chatter(table: &Seated, view: &View, cups_up: bool) -> Vec<(usize, &'static str)> {
+    let buddy = |s: usize| table.seats.get(s).is_some_and(|f| f.buddy);
+    let seed = |s: usize| u64::from(view.round) * 31 + s as u64 * 7 + u64::from(view.left.iter().sum::<u8>());
+    let mut said = Vec::new();
+    let mut say = |s: usize, lines: &[&'static str]| said.push((s, pick(lines, seed(s))));
+    if table.over {
+        if let Some(&s) = table.winners.first() {
+            say(s, &["Last cup standing.", "Best liars in the village.", "I kept a straight face! Did you see my face?"]);
+        }
+    } else if let Some(r) = view.reveal.as_ref().filter(|_| cups_up) {
+        let right = if r.loser == r.caller { r.bid.seat } else { r.caller };
+        if buddy(r.loser) {
+            say(r.loser, &["That was my favourite die.", "I blinked. Sorry. I blinked.", "They got lucky, we got honest.", ""]);
+        }
+        if buddy(right) {
+            // The caller called it, or the bid held up.
+            let lines: &[&str] = if right == r.caller { &["Called it. Cold as ice.", ""] } else { &["They believed us!", "That was the truth. For once.", "", ""] };
+            say(right, lines);
+        }
+    } else if view.reveal.is_none() && view.round == 0 && view.bids.len() < 2 {
+        let buddies: Vec<usize> = (0..table.seats.len()).filter(|&s| buddy(s)).collect();
+        if let Some(&s) = buddies.get(usize::from(view.mine.iter().sum::<u8>()) % buddies.len().max(1)) {
+            say(s, &["Cups down. Faces straight.", "I can see your dice. I'm saying nothing.", "Nobody look at me this round."]);
+        }
+    }
+    said
 }
 
 fn line(table: &Seated, view: &View) -> String {
@@ -186,6 +239,29 @@ impl ColdBluff {
         }
     }
 
+    /// Mr. Walrus's three steps, over the table until clicked through.
+    fn walkthrough(&mut self, ctx: &egui::Context) {
+        let Some(step) = self.step else { return };
+        let Some(&(says, more, click)) = WALRUS.get(step) else { return };
+        let mut next = self.step;
+        let modal = egui::Modal::new(egui::Id::unique("cold bluff walkthrough")).show(ctx, |ui| {
+            ui.set_width(420.0);
+            ui.label(RichText::new(format!("Mr. Walrus, {} of {}", step + 1, WALRUS.len())).font(text(13.0)).color(kit::pal::muted()));
+            ui.label(RichText::new(says).font(text_strong(18.0)).color(kit::pal::warm_white()));
+            ui.label(RichText::new(more).font(text(13.0)).color(kit::pal::muted()));
+            ui.add_space(space::M);
+            ui.horizontal(|ui| {
+                if kit::primary_button(ui, click, true) {
+                    next = Some(step + 1).filter(|&n| n < WALRUS.len());
+                }
+                if kit::secondary_button(ui, "Skip", true) {
+                    next = None;
+                }
+            });
+        });
+        self.step = next.filter(|_| !modal.should_close());
+    }
+
     /// Count, face, Bid and Bluff. Only what may be said can be clicked.
     fn picker(&mut self, ui: &mut egui::Ui, view: &View, temper: Option<Temper>) -> Option<Move> {
         let last: Option<&Bid> = view.bids.last();
@@ -224,7 +300,7 @@ impl ColdBluff {
             }
             ui.add_space(space::M);
             if kit::primary_button(ui, "Bid", may) {
-                say = Some(Move::Bid { count: self.count, face: self.face, temper, stand_in: false });
+                say = Some(Move::Bid { count: self.count, face: self.face, temper });
             }
             if kit::secondary_button(ui, "Bluff!", last.is_some()) {
                 say = Some(Move::Bluff);
@@ -245,31 +321,30 @@ impl Screen for ColdBluff {
         let now = ui.input(|i| i.time);
         self.follow(&view, now);
 
-        for rule in RULES {
-            ui.label(RichText::new(rule).font(text(13.0)).color(kit::pal::muted()));
+        if !WELCOMED.swap(true, Ordering::Relaxed) {
+            self.step = Some(0);
         }
-        if kit::secondary_button(ui, if self.help { "Close" } else { "How to play" }, true) {
-            self.help = !self.help;
+        ui.label(RichText::new(RULES).font(text(12.0)).color(kit::pal::muted()));
+        if kit::secondary_button(ui, "How to play", true) {
+            self.step = Some(0);
         }
-        if self.help {
-            kit::card(ui, |ui| {
-                for tip in HELP {
-                    ui.label(RichText::new(tip).font(text(13.0)));
-                }
-            });
-        }
+        self.walkthrough(ui.ctx());
 
         let width = ui.available_width();
-        let (area, _) = ui.allocate_exact_size(vec2(width, AREA), Sense::hover());
+        let height = (ui.ctx().content_rect().height() - CHROME).clamp(AREA.0, AREA.1);
+        let (area, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         let painter = ui.painter_at(area);
         let centre = area.center() - vec2(0.0, 16.0);
-        let radius = vec2((width / 2.0 - 80.0).clamp(120.0, 300.0), AREA / 2.0 - 68.0);
+        let radius = vec2((width / 2.0 - 80.0).clamp(120.0, 300.0), height / 2.0 - 64.0);
         painter.add(egui::epaint::EllipseShape::stroke(centre, radius * 0.78, Stroke::new(1.0, kit::pal::muted().gamma_multiply(0.5))));
 
         // Your seat at the bottom, the others clockwise from it.
         let n = view.left.len().max(1);
         let you = table.your.unwrap_or(0);
         let since = self.lifted.map_or(0.0, |l| now - l.1);
+        let said = chatter(table, &view, !table.moves || since >= n as f64 * LIFT);
+        // Drawn after everyone, so that no seat covers a bubble.
+        let mut bubbles = Vec::new();
         for (seat, face) in table.seats.iter().enumerate() {
             let step = (seat + n - you) % n;
             let angle = std::f32::consts::TAU * step as f32 / n as f32;
@@ -323,12 +398,22 @@ impl Screen for ColdBluff {
                 _ => face.name.clone(),
             };
             painter.text(at + vec2(0.0, 52.0), Align2::CENTER_CENTER, label, text_strong(13.0), color.gamma_multiply(alpha.max(0.6)));
-            let bubble = at + vec2(52.0, -34.0);
+            let beside = at + vec2(56.0, -30.0);
+            let mouth = at + vec2(-38.0, -40.0);
+            let chatty = face.dressed.is_some_and(|d| d.buddy.temper == Temper::Chatty);
             if let Some(&(_, temper, _)) = self.tells.iter().find(|t| t.0 == seat) {
-                tell(&painter, bubble, temper);
-            } else if view.reveal.is_none() && !table.over && view.bids.last().is_some_and(|b| b.seat == seat) && face.dressed.is_some_and(|d| d.buddy.temper == Temper::Chatty) {
+                bubbles.push((beside, Some(temper), ""));
+            } else if let Some(&(_, words)) = said.iter().find(|s| s.0 == seat && !s.1.is_empty()) {
+                bubbles.push((mouth, None, words));
+            } else if view.reveal.is_none() && !table.over && view.bids.last().is_some_and(|b| b.seat == seat) && chatty {
                 // A chatty one never stops, until it does.
-                painter.text(bubble, Align2::CENTER_CENTER, "blah blah", text(12.0), kit::pal::muted());
+                bubbles.push((mouth, None, "blah blah"));
+            }
+        }
+        for (at, temper, words) in bubbles {
+            match temper {
+                Some(temper) => tell(&painter, at, temper),
+                None => bubble(&painter, at, words, kit::pal::muted()),
             }
         }
 
@@ -363,7 +448,7 @@ impl Screen for ColdBluff {
         let mut chosen = None;
         ui.vertical_centered(|ui| {
             if let Some(r) = &view.reveal {
-                ui.label(RichText::new(verdict(table.seats, table.your, r)).font(text_strong(16.0)).color(kit::pal::amber()));
+                ui.label(RichText::new(format!("Mr. Walrus: {}", verdict(table.seats, table.your, r))).font(text_strong(16.0)).color(kit::pal::amber()));
             }
             ui.label(RichText::new(say).font(text(15.0)).color(kit::pal::warm_white()));
         });
