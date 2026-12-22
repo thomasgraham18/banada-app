@@ -8,6 +8,7 @@
 //! (`friend_card`). "You" shows exactly what friends get. A friend's card also
 //! sends the player's buddy over, with a treat if wanted.
 
+use banada_core::shells::Shells;
 use banada_core::{
     buddy::{growth, Card, Doing, Feat, Friend, NightBest, Stage, DAY_POINTS},
     pc_card::{PackNews, PcCard},
@@ -180,7 +181,7 @@ fn treat_buttons(mine: &Outing, takes: bool, can_send: bool) -> Option<[(Treat, 
     (takes && can_send).then(|| {
         [Treat::Sardine, Treat::Salmon].map(|treat| {
             let price = visits::price(treat);
-            let words = format!("With {} · {price}", treat.words());
+            let words = format!("With {} · {}", treat.words(), Shells::from(price).short());
             (treat, words, mine.treats_left > 0 && mine.shells >= price)
         })
     })

@@ -165,10 +165,9 @@ pub fn just_in(item: Item, week: u64, today: &str) -> bool {
 /// Buy it, if it is on the stall, not here yet and there are shells for it.
 /// It goes into use right away.
 pub fn buy(save: &mut IglooSave, item: Item, week: u64, today: &str) -> bool {
-    if save.owned.contains(&item) || !on_the_stall(item, week, today) || save.shells < price(item) {
+    if save.owned.contains(&item) || !on_the_stall(item, week, today) || !save.shells.pay(price(item)) {
         return false;
     }
-    save.shells -= price(item);
     save.owned.push(item);
     note_got(save, item, today);
     if !item.is_worn() {
@@ -308,7 +307,7 @@ mod tests {
 
     #[test]
     fn one_set_of_dome_lights_at_a_time() {
-        let mut s = IglooSave { shells: 5000, ..Default::default() };
+        let mut s = IglooSave { shells: 5000u32.into(), ..Default::default() };
         let buy_it = |s: &mut IglooSave, item| {
             let week = (0..4).find(|w| on_the_stall(item, *w, LATER)).unwrap();
             assert!(buy(s, item, week, LATER));
@@ -342,11 +341,11 @@ mod tests {
     #[test]
     fn buying_takes_shells_once() {
         let week = (0..4).find(|w| on_the_stall(Item::BowTie, *w, LATER) && on_the_stall(Item::Sled, *w, LATER)).unwrap();
-        let mut s = IglooSave { shells: 450, ..Default::default() };
+        let mut s = IglooSave { shells: 450u32.into(), ..Default::default() };
         assert!(buy(&mut s, Item::BowTie, week, LATER));
         assert!(!buy(&mut s, Item::BowTie, week, LATER), "already here");
         assert!(!buy(&mut s, Item::Sled, week, LATER), "too dear");
-        assert_eq!((s.shells, s.owned.as_slice()), (250, [Item::BowTie].as_slice()));
+        assert_eq!((s.shells, s.owned.as_slice()), (250u32.into(), [Item::BowTie].as_slice()));
         let away = (0..4).find(|w| !on_the_stall(Item::TagFrame, *w, LATER)).unwrap();
         assert!(!buy(&mut s, Item::TagFrame, away, LATER), "it rests this week");
         assert!(buy(&mut s, Item::TagFrame, away + 1, LATER));
@@ -355,7 +354,7 @@ mod tests {
         assert!(!s.uses(Item::TagFrame));
         toggle(&mut s, Item::Sled);
         assert!(!s.uses(Item::Sled), "not bought");
-        s.shells = 2000;
+        s.shells = 2000u32.into();
         assert!(!buy(&mut s, Item::PaperStar, 0, "2026-11-30"), "not here yet");
         assert!(buy(&mut s, Item::PaperStar, 0, "2026-12-22"));
         assert_eq!(s.got_on, [(Item::PaperStar, "2026-12-22".to_owned())]);
@@ -374,7 +373,7 @@ mod tests {
         assert!(!s.uses(Item::Snowman), "the oldest goes inside");
         assert_eq!(ground(&s), [(Item::FishingHole, 46), (Item::Sled, 128), (Item::Mailbox, 214)]);
         assert!([Item::StringLights, Item::PaperStar, Item::Kite].iter().all(|i| s.uses(*i)), "these don't count");
-        s.shells = 5000;
+        s.shells = 5000u32.into();
         s.owned.retain(|i| *i != Item::Campfire);
         assert!(buy(&mut s, Item::Campfire, 0, LATER) || buy(&mut s, Item::Campfire, 1, LATER));
         assert_eq!(ground(&s), [(Item::Sled, 46), (Item::Mailbox, 128), (Item::Campfire, 214)]);

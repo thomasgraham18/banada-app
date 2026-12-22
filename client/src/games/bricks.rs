@@ -624,7 +624,7 @@ pub fn build(save: &mut IglooSave, friends: &[Friend]) -> Option<(Landmark, Gain
         }
         new
     };
-    let shells = if first { economy::earn(save, landmark.shells()) } else { 0 };
+    let shells = if first { economy::earn_small(save, landmark.shells()) } else { 0 };
     Some((landmark, Gain { bricks: 0, shells }))
 }
 
@@ -691,7 +691,7 @@ pub fn thaw(save: &mut IglooSave, memory: Memory, day: u32) -> Option<Gain> {
     b.crew[Crew::Snowman as usize] = b.early_risers.saturating_mul(EARLY_SNOWMEN);
     b.built.clear();
     let first = !std::mem::replace(&mut b.thaw_paid, true);
-    let shells = if first { economy::earn(save, economy::FIRST_THAW) } else { 0 };
+    let shells = if first { economy::earn_small(save, economy::FIRST_THAW) } else { 0 };
     Some(Gain { bricks: 0, shells })
 }
 

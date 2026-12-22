@@ -2,7 +2,10 @@
 //! for buying, setting out and the wishing hole. No drawing here. Kept apart
 //! from the Snow Market's `Item`s, which change month by month.
 
-use banada_core::village::{Act, Decor, Once, Place, Project, SPOT_MOST};
+use banada_core::{
+    shells::Shells,
+    village::{Act, Decor, Once, Place, Project, SPOT_MOST},
+};
 use serde::{Deserialize, Serialize};
 
 use super::save::{known, IglooSave};
@@ -63,7 +66,7 @@ pub struct Pending {
     pub act: Act,
     /// The word of the thing or project.
     pub thing: String,
-    pub held: u32,
+    pub held: Shells,
     /// It went out to the site.
     #[serde(default)]
     pub asked: bool,
@@ -80,12 +83,12 @@ fn known_pending<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Pendin
 }
 
 /// The shells held by a pending asking in `igloo.json` that was dropped.
-pub(super) fn orphaned_hold(save: &IglooSave, body: &[u8]) -> u32 {
+pub(super) fn orphaned_hold(save: &IglooSave, body: &[u8]) -> Shells {
     if save.village.pending.is_some() {
-        return 0;
+        return Shells::ZERO;
     }
     let file: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
-    file["village"]["pending"]["held"].as_u64().map_or(0, |h| u32::try_from(h).unwrap_or(u32::MAX))
+    Shells::deserialize(&file["village"]["pending"]["held"]).unwrap_or_default()
 }
 
 /// How many of a use-once thing are left today: the lower of this PC's count
@@ -98,22 +101,20 @@ pub fn left_today(save: &IglooSave, once: Once, site: Option<u8>) -> u8 {
 /// Set the price of `once` aside under `id`. False if something is already
 /// set aside, or there aren't the shells.
 pub fn hold(save: &mut IglooSave, id: String, once: Once) -> bool {
-    if save.village.pending.is_some() || save.shells < once.price() {
+    if save.village.pending.is_some() || !save.shells.pay(once.price()) {
         return false;
     }
-    save.shells -= once.price();
-    save.village.pending = Some(Pending { id, act: Act::Use, thing: once.word().to_owned(), held: once.price(), asked: false });
+    save.village.pending = Some(Pending { id, act: Act::Use, thing: once.word().to_owned(), held: once.price().into(), asked: false });
     true
 }
 
 /// Set `shells` aside for `project`'s pot under `id`. False if something is
 /// already set aside, it is built, or there aren't the shells.
 pub fn hold_chip(save: &mut IglooSave, id: String, project: Project, shells: u32) -> bool {
-    if save.village.pending.is_some() || save.village.built(project) || shells == 0 || save.shells < shells {
+    if save.village.pending.is_some() || save.village.built(project) || shells == 0 || !save.shells.pay(shells) {
         return false;
     }
-    save.shells -= shells;
-    save.village.pending = Some(Pending { id, act: Act::Chip, thing: project.word().to_owned(), held: shells, asked: false });
+    save.village.pending = Some(Pending { id, act: Act::Chip, thing: project.word().to_owned(), held: shells.into(), asked: false });
     true
 }
 
@@ -134,7 +135,7 @@ pub fn settle(save: &mut IglooSave, id: &str, took: u32) -> bool {
         return false;
     }
     let Some(pending) = save.village.pending.take() else { return false };
-    save.shells = save.shells.saturating_add(pending.held - took.min(pending.held));
+    save.shells += pending.held.saturating_sub(took);
     if took > 0 && pending.act == Act::Use {
         let used = save.today.used.entry(pending.thing).or_default();
         *used = used.saturating_add(1);
@@ -250,10 +251,9 @@ pub fn just_in(thing: Decor, week: u64) -> bool {
 /// Buy it, if it is on the stall, not here yet and there are shells for it.
 /// It goes into use right away, unless two are already out at the spot.
 pub fn buy(save: &mut IglooSave, thing: Decor, week: u64) -> bool {
-    if save.village.owned.contains(&thing) || !on_the_stall(thing, week) || save.shells < price(thing) {
+    if save.village.owned.contains(&thing) || !on_the_stall(thing, week) || !save.shells.pay(price(thing)) {
         return false;
     }
-    save.shells -= price(thing);
     save.village.owned.push(thing);
     set_out(&mut save.village, thing);
     true
@@ -305,7 +305,9 @@ pub fn wish(save: &mut IglooSave, roll: u64) -> Option<usize> {
         }
         None => roll % many,
     };
-    save.shells -= WISH_PRICE;
+    if !save.shells.pay(WISH_PRICE) {
+        return None;
+    }
     save.today.wished = true;
     save.village.last_wish = Some(line as u8);
     Some(line as usize)
@@ -375,7 +377,7 @@ mod tests {
     }
 
     fn rich(things: &[Decor]) -> IglooSave {
-        let mut s = IglooSave { shells: 9000, ..Default::default() };
+        let mut s = IglooSave { shells: 9000u32.into(), ..Default::default() };
         for t in things {
             assert!(buy(&mut s, *t, week_for(&[*t])), "{t:?}");
         }
@@ -384,32 +386,32 @@ mod tests {
 
     #[test]
     fn a_hold_is_neither_spent_nor_back_until_settled() {
-        let mut s = IglooSave { shells: 100, ..Default::default() };
+        let mut s = IglooSave { shells: 100u32.into(), ..Default::default() };
         assert!(hold(&mut s, "p1".into(), Once::Cocoa));
         assert!(!hold(&mut s, "p2".into(), Once::Sparkler), "one at a time");
-        assert_eq!((s.shells, s.total()), (20, 100));
-        assert!(crate::services::year::igloo_events(&IglooSave { shells: 100, ..Default::default() }, &s).is_empty(), "holding isn't spending");
+        assert_eq!((s.shells, s.total()), (20u32.into(), 100u32.into()));
+        assert!(crate::services::year::igloo_events(&IglooSave { shells: 100u32.into(), ..Default::default() }, &s).is_empty(), "holding isn't spending");
         assert!(!crate::games::economy::walrus_would_help(&s), "held shells are still theirs");
         assert_eq!(crate::games::gift::purse(&s).shells, 100);
         assert!(!settle(&mut s, "p2", 0), "not that one");
         // It took less than was held: the rest comes back.
         assert!(settle(&mut s, "p1", 30));
-        assert_eq!((s.shells, s.today.used["cocoa"]), (70, 1));
+        assert_eq!((s.shells, s.today.used["cocoa"]), (70u32.into(), 1));
         assert!(!settle(&mut s, "p1", 30), "once");
         assert_eq!(left_today(&s, Once::Cocoa, None), 0);
     }
 
     #[test]
     fn a_chip_holds_and_an_overshoot_comes_back() {
-        let mut s = IglooSave { shells: 120, ..Default::default() };
+        let mut s = IglooSave { shells: 120u32.into(), ..Default::default() };
         assert!(!hold_chip(&mut s, "p0".into(), Project::Bell, 121));
         assert!(!hold_chip(&mut s, "p0".into(), Project::Bell, 0));
         assert!(hold_chip(&mut s, "p1".into(), Project::Bell, 100));
         assert!(!hold_chip(&mut s, "p2".into(), Project::Bell, 10) && !hold(&mut s, "p3".into(), Once::Sparkler), "one at a time");
-        assert_eq!((s.shells, s.total()), (20, 120));
+        assert_eq!((s.shells, s.total()), (20u32.into(), 120u32.into()));
         // The pot needed 30: seventy come back.
         assert!(settle(&mut s, "p1", 30));
-        assert_eq!((s.shells, s.total()), (90, 90));
+        assert_eq!((s.shells, s.total()), (90u32.into(), 90u32.into()));
         assert!(s.today.used.is_empty(), "a chip is not a use");
         // And never more than was held, whatever the site says.
         assert!(hold_chip(&mut s, "p4".into(), Project::Bell, 50));
@@ -456,12 +458,12 @@ mod tests {
     #[test]
     fn buying_takes_shells_once_and_things_rest() {
         let week = week_for(&[Flag]);
-        let mut s = IglooSave { shells: 300, ..Default::default() };
+        let mut s = IglooSave { shells: 300u32.into(), ..Default::default() };
         assert!(buy(&mut s, Flag, week));
         assert!(!buy(&mut s, Flag, week), "already here");
         assert!(!buy(&mut s, Spruce, week_for(&[Spruce])), "too dear");
-        assert_eq!((s.shells, s.village.owned.as_slice()), (50, [Flag].as_slice()));
-        s.shells = 9000;
+        assert_eq!((s.shells, s.village.owned.as_slice()), (50u32.into(), [Flag].as_slice()));
+        s.shells = 9000u32.into();
         let away = (0..4).find(|w| !on_the_stall(Spruce, *w)).unwrap();
         assert!(!buy(&mut s, Spruce, away), "it rests this week");
         assert!(just_in(Spruce, away + 1) && buy(&mut s, Spruce, away + 1));
@@ -475,22 +477,22 @@ mod tests {
 
     #[test]
     fn a_wish_a_day_once_built_and_never_the_same_twice() {
-        let mut s = IglooSave { shells: 100, ..Default::default() };
+        let mut s = IglooSave { shells: 100u32.into(), ..Default::default() };
         assert_eq!(wish(&mut s, 7), None, "not built");
         s.village.built.push(Project::Wish);
         assert_eq!(wish(&mut s, 7), Some(7));
-        assert_eq!((s.shells, s.today.wished, s.village.last_wish), (95, true, Some(7)));
+        assert_eq!((s.shells, s.today.wished, s.village.last_wish), (95u32.into(), true, Some(7)));
         assert_eq!(wish(&mut s, 8), None, "once a day");
         for roll in 0..200 {
             s.today.wished = false;
-            s.shells = 5;
+            s.shells = 5u32.into();
             let last = s.village.last_wish.map(usize::from);
             let heard = wish(&mut s, roll).unwrap();
             assert!(heard < WISHES.len() && Some(heard) != last);
             assert_eq!(s.shells, 0);
         }
         s.today.wished = false;
-        s.shells = 4;
+        s.shells = 4u32.into();
         assert_eq!(wish(&mut s, 1), None, "too few shells");
         assert_eq!(WISHES.len(), 24);
     }

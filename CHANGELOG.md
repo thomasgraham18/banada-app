@@ -33,6 +33,7 @@ Semantic Versioning.
 ### Changed
 - Buddies grow up sooner: Fledgling in the first week, Grown in about a month (three weeks if you do a lot), Elder
   after half a year of days.
+- Banada can now count shells far past four billion.
 - **Mr. Walrus's help can't buy a seat** among friends, on any day, until those shells are spent.
 
 ### Fixed

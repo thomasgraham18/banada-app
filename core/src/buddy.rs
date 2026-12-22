@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::{
+    shells::{ShellChange, Shells},
     aura::Aura,
     pc_card::{lenient_news, lenient_pc, PackNews, PcCard},
     jam::{lenient_jam, JamLink},
@@ -589,7 +590,7 @@ pub struct Wipe {
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Purse {
-    pub shells: u32,
+    pub shells: Shells,
     pub sardines: u32,
     pub salmon: u32,
     pub jellies: u32,
@@ -627,7 +628,7 @@ pub fn is_word(w: &str) -> bool {
 #[serde(default)]
 pub struct Gift {
     pub id: String,
-    pub shells: i64,
+    pub shells: ShellChange,
     pub sardines: i64,
     pub salmon: i64,
     pub jellies: i64,
@@ -692,7 +693,8 @@ impl Gift {
         if !id_ok {
             return None;
         }
-        for n in [&mut self.shells, &mut self.sardines, &mut self.salmon, &mut self.jellies] {
+        self.shells.by = self.shells.by.min(Shells::from(MAX_GIFT.unsigned_abs()));
+        for n in [&mut self.sardines, &mut self.salmon, &mut self.jellies] {
             *n = (*n).clamp(-MAX_GIFT, MAX_GIFT);
         }
         for list in [&mut self.give, &mut self.take] {
@@ -706,7 +708,8 @@ impl Gift {
     }
 
     pub fn is_empty(&self) -> bool {
-        [self.shells, self.sardines, self.salmon, self.jellies].iter().all(|n| *n == 0)
+        self.shells.is_zero()
+            && [self.sardines, self.salmon, self.jellies].iter().all(|n| *n == 0)
             && self.give.is_empty()
             && self.take.is_empty()
             && self.edit.as_ref().is_none_or(|e| *e == Edit::default())

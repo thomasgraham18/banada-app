@@ -70,7 +70,7 @@ pub fn apply(save: &mut IglooSave, visit: &Visit, friend: Option<(&str, &Card)>)
     save.visits.push(visit.id.clone());
     trim(&mut save.visits, REMEMBERED);
     let left = visit.left.clamped();
-    save.shells = save.shells.saturating_add(left.shells);
+    economy::earn(save, left.shells);
     save.sardines = save.sardines.saturating_add(left.sardines);
     if let Some(treat) = visit.treat {
         let n = of(treat).count_mut(save);
@@ -117,7 +117,8 @@ pub fn treats_left(save: &IglooSave, now: u64) -> usize {
 
 /// The site took a treat along: it is paid for now.
 pub fn paid(save: &mut IglooSave, treat: Treat, now: u64) {
-    save.shells = save.shells.saturating_sub(price(treat));
+    // The site has sent it: what is there pays, never below nothing.
+    save.shells = save.shells.checked_sub(price(treat)).unwrap_or_default();
     save.treats_sent.push(now);
     save.treats_sent.retain(|at| now.saturating_sub(*at) < WEEK_SECS);
     trim(&mut save.treats_sent, TREATS_A_WEEK);
@@ -220,13 +221,13 @@ mod tests {
         let pixel = card("Pixel");
         let greedy = Visit { left: Left { shells: 5000, sardines: 70 }, ..visit(1, "sam", 0) };
         let entry = apply(&mut save, &greedy, Some(("Sam", &pixel))).unwrap();
-        assert_eq!((save.shells, save.sardines), (8, 1));
+        assert_eq!((save.shells, save.sardines), (8u32.into(), 1));
         assert_eq!((entry.who.as_str(), entry.pal.as_str(), entry.shells), ("Sam", "Pixel", 8));
         assert_eq!(apply(&mut save, &greedy, Some(("Sam", &pixel))), None, "only once");
-        assert_eq!((save.shells, save.guestbook.len(), save.guests.len()), (8, 1, 1));
+        assert_eq!((save.shells, save.guestbook.len(), save.guests.len()), (8u32.into(), 1, 1));
         // Somebody the lineup doesn't show: in the book, but nobody to draw.
         apply(&mut save, &visit(2, "gone", 3), None).unwrap();
-        assert_eq!((save.shells, save.guestbook.len(), save.guests.len(), save.hosted.len()), (11, 2, 1, 1));
+        assert_eq!((save.shells, save.guestbook.len(), save.guests.len(), save.hosted.len()), (11u32.into(), 2, 1, 1));
     }
 
     #[test]
@@ -275,19 +276,19 @@ mod tests {
 
     #[test]
     fn a_treat_is_paid_in_shells_and_arrives_as_a_treat() {
-        let mut save = IglooSave { shells: 100, ..IglooSave::default() };
+        let mut save = IglooSave { shells: 100u32.into(), ..IglooSave::default() };
         assert_eq!((price(Treat::Sardine), price(Treat::Salmon)), (15, 60));
         assert_eq!(treats_left(&save, 1000), 3);
         for i in 0..3 {
             paid(&mut save, Treat::Sardine, 1000 + i);
         }
-        assert_eq!((save.shells, save.sardines, treats_left(&save, 1010)), (55, 0, 0));
+        assert_eq!((save.shells, save.sardines, treats_left(&save, 1010)), (55u32.into(), 0, 0));
         assert_eq!(treats_left(&save, 1000 + WEEK_SECS), 1);
 
         let pixel = card("Pixel");
         let gift = Visit { treat: Some(Treat::Salmon), ..visit(1, "sam", 0) };
         let entry = apply(&mut save, &gift, Some(("Sam", &pixel))).unwrap();
-        assert_eq!((save.shells, save.salmon), (55, 1), "the treat comes, never shells for it");
+        assert_eq!((save.shells, save.salmon), (55u32.into(), 1), "the treat comes, never shells for it");
         assert_eq!(news(&entry, false), ("Sam sent Pixel over".into(), "Pixel brought you a salmon from Sam.".into()));
         assert!(apply(&mut save, &gift, Some(("Sam", &pixel))).is_none());
         assert_eq!(save.salmon, 1);
