@@ -7,6 +7,8 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-21
+
 <!-- release: big -->
 
 ### Added
