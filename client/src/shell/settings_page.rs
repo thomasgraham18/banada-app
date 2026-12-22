@@ -115,7 +115,7 @@ fn zoom_card(ui: &mut egui::Ui, cx: &mut Cx) {
         ui.label(RichText::new("Size").font(text_strong(15.0)).color(kit::pal::text()));
         ui.add_space(space::S);
         ui.label(
-            RichText::new("Makes text and everything else bigger or smaller. Also Ctrl and + or -, and Ctrl and 0 to reset.")
+            RichText::new("Makes text and everything else bigger or smaller. Also Ctrl and the scroll wheel, or + and -; Ctrl and 0 resets.")
                 .color(kit::pal::text_body()),
         );
         ui.add_space(space::S);

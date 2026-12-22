@@ -8,6 +8,8 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- **Zoom with the mouse wheel:** hold Ctrl and scroll to make everything bigger or smaller. The page stays where it
+  is while you do.
 - **The friends' table** in Igloo 21: pull up a chair with your friends, five seats against the Old Walrus, everyone
   picking at the same time. Bet your own shells, or play for fun when the purse is empty. When the whole table beats
   the Walrus, everyone gets 5 shells more. Your shells never go to anyone else, and if the server goes off, your bet
