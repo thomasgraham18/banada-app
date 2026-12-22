@@ -23,6 +23,7 @@ use crate::{
 };
 
 mod games;
+pub mod igloo21;
 #[cfg(test)]
 mod tests;
 mod wire;
@@ -528,7 +529,8 @@ impl Room {
             return false;
         }
         self.touched = now;
-        if board.turn() != waiting {
+        // At Igloo 21 one seat may pick beat after beat: each gets its own wait.
+        if board.turn() != waiting || (self.kind.game == NightGame::Igloo21 && waiting.len() == 1) {
             self.since = now;
         }
         self.seats[seat].missed = 0;

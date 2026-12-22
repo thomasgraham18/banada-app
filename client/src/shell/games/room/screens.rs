@@ -56,6 +56,10 @@ pub fn screen(game: NightGame) -> Option<(Look, Box<dyn Screen>)> {
         return Some(made_up);
     }
     match game {
+        NightGame::Igloo21 => Some((
+            Look { about: "Ten rounds, everyone gets the same bet. Most ahead of the Walrus takes the pot.", color: banada_ui::pal::cards },
+            Box::new(crate::shell::games::friends_table::PotTable::default()),
+        )),
         _ => None,
     }
 }
