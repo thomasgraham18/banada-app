@@ -53,6 +53,7 @@
 //! * [`mc_buddies`]: which buddy each friend has, for a mod on that server.
 //! * [`mc_friends`]: which friends belong on the Minecraft server's whitelist.
 //! * [`mojang`]: whose Minecraft account a name is.
+//! * [`pictures`]: stall pictures drawn from words, by OpenAI with the owner's key.
 //! * [`table`]: Igloo 21's friends' table.
 //! * [`inbox`]: install outcomes and reports friends' apps post to the server.
 //! * [`help`]: friends asking for remote help ("Request help") right now.
@@ -91,6 +92,7 @@ pub mod music;
 pub mod mojang;
 mod night;
 pub mod pack_details;
+pub mod pictures;
 mod pot;
 pub mod prism_sync;
 pub mod private;

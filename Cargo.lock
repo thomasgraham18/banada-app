@@ -436,6 +436,7 @@ name = "banada-admin"
 version = "0.32.0"
 dependencies = [
  "banada-core",
+ "base64 0.22.1",
  "clap",
  "ed25519-dalek",
  "getrandom 0.3.4",
