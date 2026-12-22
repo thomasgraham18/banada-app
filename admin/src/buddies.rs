@@ -927,6 +927,28 @@ pub fn kept(dir: &Path) -> BTreeMap<String, Buddy> {
     kept.into_iter().filter_map(|(id, k)| Some((id, k.card?.buddy))).collect()
 }
 
+/// Each friend's buddy and the age friends see it as, by `Kept`'s key.
+pub(crate) type Looks = BTreeMap<String, (Card, Stage)>;
+
+/// The buddies the friends' lineup shows, as their apps last sent them.
+/// `None`: nothing has been kept yet. A file that is there but can't be read is an error, so whoever
+/// copies it on never takes trouble for an empty igloo.
+pub(crate) fn looks(dir: &Path) -> Result<Option<Looks>, String> {
+    let bytes = match fs::read(file(dir)) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("Can't read the buddies: {e}")),
+    };
+    let kept: BTreeMap<String, Kept> = serde_json::from_slice(&bytes).map_err(|e| format!("The buddies file is damaged: {e}"))?;
+    let number = last_wipe(dir).number;
+    let looks = kept.into_iter().filter(|(_, k)| k.wipe >= number).filter_map(|(key, k)| {
+        let card = k.card?;
+        let stage = if k.night.is_some() { Stage::Elder } else { card.stage() };
+        Some((key, (card, stage)))
+    });
+    Ok(Some(looks.collect()))
+}
+
 /// One friend's buddy on the owner's Buddies page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
