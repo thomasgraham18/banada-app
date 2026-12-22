@@ -394,7 +394,7 @@ struct Shared {
     holdem_watching: AtomicUsize,
     /// And for `/room`, the other games' shared table.
     room_posts: Mutex<Posts>,
-    rooms: Option<rooms::Live>,
+    rooms: Option<Arc<rooms::Live>>,
     room_watching: AtomicUsize,
     /// And for `/auth/...`.
     auth_posts: Mutex<Posts>,
@@ -546,7 +546,7 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         holdem: opts.inbox.as_ref().map(holdem::Live::open),
         holdem_posts: Mutex::default(),
         holdem_watching: AtomicUsize::new(0),
-        rooms: opts.inbox.as_ref().map(rooms::Live::open),
+        rooms: opts.inbox.as_ref().map(|dir| Arc::new(rooms::Live::open(dir))),
         room_posts: Mutex::default(),
         room_watching: AtomicUsize::new(0),
         inbox: opts.inbox,
@@ -1527,6 +1527,14 @@ fn night_news(shared: &Shared) {
     let finished = shared.holdem.as_ref().map(holdem::Live::take_finished).unwrap_or_default();
     let rounds = shared.table.as_ref().map(table::Live::take_scored).unwrap_or_default();
     rooms.heard(finished, rounds);
+    let posts = rooms.take_posts();
+    if posts.is_empty() {
+        return;
+    }
+    let (Some(dir), Some(access), Some(lineup)) = (&shared.inbox, &shared.access, &shared.lineup) else { return };
+    let names = lineup.night_names(&people(shared, dir, access));
+    let told = rooms.clone();
+    crate::discord::night(dir, posts, names, move |at, message| told.announced(at, message));
 }
 
 /// Count a post from `ip` (an IPv6 address with all of its /64); false when

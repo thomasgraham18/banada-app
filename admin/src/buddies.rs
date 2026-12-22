@@ -881,6 +881,12 @@ impl Lineup {
         shown(&state, people).map(|(id, card)| (id.clone(), pal(id, card))).collect()
     }
 
+    /// Each friend's buddy's name and their own, by the site's key.
+    pub fn night_names(&self, people: &People) -> BTreeMap<String, (String, String)> {
+        let state = self.locked();
+        shown(&state, people).map(|(id, card)| (id.clone(), (card.name.clone(), people.name(id)))).collect()
+    }
+
     /// A number for the visits and visit news waiting for `id`, like
     /// `waiting_gifts`. Also changes when `id` becomes Starborn, so an open
     /// app asks at once.
