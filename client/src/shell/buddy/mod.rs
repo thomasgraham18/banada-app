@@ -1453,7 +1453,7 @@ impl BuddyUi {
                 Ok(t) => act = self.trick(time, t, size),
                 Err(wait) => act.next = wait,
             },
-            _ => act.play = once(if (time / 7.0) as u64 % 2 == 0 { Play::Happy } else { Play::Special }, 7.0),
+            _ => act.play = once(if ((time / 7.0) as u64).is_multiple_of(2) { Play::Happy } else { Play::Special }, 7.0),
         }
         act
     }

@@ -66,7 +66,7 @@ pub fn push_point(p: &mut String, x: u16, y: u16) {
 
 /// The points of a line; what can't be read is left out.
 pub fn points(p: &str) -> impl Iterator<Item = (u16, u16)> + '_ {
-    p.as_bytes().chunks_exact(4).filter_map(|c| Some((digit(c[0])? * 64 + digit(c[1])?, digit(c[2])? * 64 + digit(c[3])?)))
+    p.as_bytes().as_chunks::<4>().0.iter().filter_map(|c| Some((digit(c[0])? * 64 + digit(c[1])?, digit(c[2])? * 64 + digit(c[3])?)))
 }
 
 fn sound(l: &Line) -> bool {
