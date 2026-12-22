@@ -63,6 +63,11 @@ pub fn show(
                     nav = Some(go);
                 }
             }
+            if let Some(ruling) = buddy.talk.home.as_ref().filter(|_| has_buddy) {
+                if crate::shell::games::room::talk::home_line(ui, ruling) {
+                    nav = Some(Nav::Rulings);
+                }
+            }
             // The village, right under the bear.
             if has_buddy && !friends.others().is_empty() {
                 let now = super::now_secs();
@@ -72,7 +77,8 @@ pub fn show(
                 let how = |key: &str| friends.outing(key);
                 let outing = lineup::Outing { name: &settings.buddy.name, hidden: settings.appear_offline, how: &how, shells: igloo.shells, treats_left: visits::treats_left(igloo, now) };
                 let village = village_row::Scene { save: &igloo.village, playing, came: friends.came_at(), site: friends.site(), burst };
-                if let Some((key, treat)) = lineup::show(ui, you.as_ref(), friends.others(), &village, buddy.moves(), now, &outing, short, (friends.crown(), friends.tusk(), friends.night_crown())) {
+                let moves = buddy.moves();
+                if let Some((key, treat)) = lineup::show(ui, you.as_ref(), friends.others(), &village, moves, now, &outing, short, (friends.crown(), friends.tusk(), friends.night_crown()), &buddy.talk) {
                     nav = Some(Nav::SendVisit(key, treat));
                 }
                 ui.add_space(if short { 0.0 } else { space::S });

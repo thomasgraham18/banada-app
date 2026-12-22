@@ -1859,6 +1859,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Some("/table") => Post::Table,
         Some("/holdem") => Post::Holdem,
         Some("/room") => Post::Room,
+        Some("/talk") => Post::Talk,
         _ => return reply(request, 404, "not found\n"),
     };
     // The length must be given, and small, before anything is read.
@@ -1880,7 +1881,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     let (mut key, mut pc) = (String::new(), String::new());
     // Before who asks is looked up: a list that can't be read must not read
     // as "not approved" here.
-    if let (Post::Holdem | Post::Room, Some(dir), Some(access)) = (post, &shared.inbox, &shared.access) {
+    if let (Post::Holdem | Post::Room | Post::Talk, Some(dir), Some(access)) = (post, &shared.inbox, &shared.access) {
         if holdem_people(shared, dir, access).is_none() {
             return reply(request, 503, "try again later\n");
         }
@@ -1897,7 +1898,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         }
         Post::Event if allowed(shared, client.as_ref()) => {}
         Post::Event => return reply(request, 403, "not approved\n"),
-        Post::Help | Post::Buddies | Post::Visit | Post::Hands | Post::Table | Post::Holdem | Post::Room => match friend(shared, &request) {
+        Post::Help | Post::Buddies | Post::Visit | Post::Hands | Post::Table | Post::Holdem | Post::Room | Post::Talk => match friend(shared, &request) {
             Ok(friend) => (key, pc) = (friend.key().to_owned(), friend.install_id),
             Err((status, text)) => {
                 let status = if post == Post::Buddies { unprompted(bearer(&request).is_some(), status) } else { status };
@@ -1917,7 +1918,8 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
             Post::Diag => (&shared.stranger_diag_posts, STRANGER_DIAG_PER_HOUR, STRANGER_DIAG_PER_IP_PER_HOUR),
             Post::Table => (&shared.table_posts, TABLE_PER_HOUR, TABLE_PER_IP_PER_HOUR),
             Post::Holdem => (&shared.holdem_posts, HOLDEM_PER_HOUR, HOLDEM_PER_IP_PER_HOUR),
-            Post::Room => (&shared.room_posts, ROOM_PER_HOUR, ROOM_PER_IP_PER_HOUR),
+            // The board is looked at from the rooms' pages: one allowance.
+            Post::Room | Post::Talk => (&shared.room_posts, ROOM_PER_HOUR, ROOM_PER_IP_PER_HOUR),
             Post::Event | Post::Report => (&shared.posts, POSTS_PER_HOUR, POSTS_PER_IP_PER_HOUR),
         };
         if !within_limits(counter, per_hour, per_ip, ip, now) {
@@ -1936,9 +1938,9 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
             Err(refused) => reply(request, refused.status(), "refused\n"),
         };
     }
-    if let (Post::Buddies | Post::Visit | Post::Hands | Post::Table | Post::Holdem | Post::Room, Some(client), Some(lineup), Some(access)) = (post, &client, &shared.lineup, &shared.access) {
+    if let (Post::Buddies | Post::Visit | Post::Hands | Post::Table | Post::Holdem | Post::Room | Post::Talk, Some(client), Some(lineup), Some(access)) = (post, &client, &shared.lineup, &shared.access) {
         let people = match post {
-            Post::Holdem | Post::Room => match holdem_people(shared, dir, access) {
+            Post::Holdem | Post::Room | Post::Talk => match holdem_people(shared, dir, access) {
                 Some(people) => people,
                 None => return reply(request, 503, "try again later\n"),
             },
@@ -1953,6 +1955,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         }
         if let (Post::Buddies, Some(rooms)) = (post, &shared.rooms) {
             lineup.set_night_crown(rooms.crown());
+            lineup.set_talk(rooms.talk_view());
         }
         let answered = match post {
             Post::Visit => lineup.visit(&key, &body, &people, now),
@@ -1960,6 +1963,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
             Post::Table => table_post(shared, lineup, &key, &pc, &body, &people),
             Post::Holdem => holdem_post(shared, lineup, &key, &pc, &body, &people),
             Post::Room => room_post(shared, lineup, &key, &pc, &body, &people),
+            Post::Talk => crate::talk::post(shared.rooms.as_deref(), lineup, &key, &pc, &body, &people, now),
             _ => lineup.post(&key, &pc, client.usage, &body, &people, now).inspect(|_| crate::discord::welcome(dir, lineup, &key, &people, now)),
         };
         night_news(shared);

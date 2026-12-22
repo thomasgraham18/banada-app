@@ -7,30 +7,58 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **Three shapes in the ice:** a new buddy is picked by pressing and holding one until it thaws.
+- After a buddy reset, your old buddy lives on in your village.
+- **Trophies and Thaw & Order:** a trophy shelf for every buddy (the newest one carried on Home), boards for every
+  game, and Mr. Walrus's rulings on who did what to whom. News of friends who played your buddy while you were out,
+  and a switch, "Friends hear about my games".
+- **Under the Ice:** hide the kraken, the megalodon and friends under a frozen lake, then drill for the other side's.
+- **Whiteout:** our own card game for two to six. Empty your hand before the storm hits.
+- **Cold Bluff:** hide your dice, bluff about them and call the liar, while your buddy struggles to keep a straight face.
+- **Snow Doodle:** draw in the snow while friends on a call guess the word.
+- **Icefall:** drop ice blocks and line up four, against a friend or a buddy. The winner's buddy dances on the pile.
+  Find it under Game Night.
+- **Game Night:** pick an evening and the Banada bot posts it in Discord. Everyone's buddies gather round one table,
+  you vote on Igloo Hold'em or Igloo 21, and the winner's buddy wears the Night Crown until the next one. Turning up
+  and playing earns shells, and so does your first game against the buddies each day. Needs the new site server and bot.
+- **Play friends for shells:** a table of Cold Bluff or Whiteout can have a buy-in of 25, 50 or 100
+  shells and the winners take the pot. Needs the new site server.
+- **Igloo 21 for the pot:** ten rounds against Mr. Walrus with the same bet for everyone; whoever ends furthest
+  ahead takes the shells the table put in. Find it under Game Night, or from the friends' table.
+
+### Changed
+- Buddies grow up sooner: Fledgling in the first week, Grown in about a month (three weeks if you do a lot), Elder
+  after half a year of days.
+- **Mr. Walrus's help can't buy a seat** among friends, on any day, until those shells are spent.
+
 ### Fixed
+- In the smallest window, **Request help** no longer covers the sidebar's last lines.
+- Igloo Hold'em: your speech bubble and the result no longer cover your cards, and the small table's words have room.
+- Snow Run's Igloo board shows names in the smallest window.
+- Igloo 21: tags, buddies and names at the friends' table no longer overlap in the smallest window.
+- Igloo 21: **Next hand**, **See the board** and **Take a seat** are in the middle like the other buttons.
+- Mr. Walrus's speech bubble in Igloo 21 points at Mr. Walrus again.
+- A big buddy's aura no longer covers **Cut a brick** or gets cut off when trying something on.
+- Mods: in the smallest window the buttons go under the words instead of over them.
+- Buttons, links and sliders that stand side by side are level with each other.
+- Downloads says **Choose folder** while there is no folder yet.
+- The Mods page's list of games lines up with its title.
+- Numbers have a comma for thousands everywhere, and huge ones are written right.
+- Home counts only the friends who are here.
+- Banada Admin: in a small window the Server page's buttons go under its title, and the cards are evenly spaced.
+- Banada Panel: in a small window the page is no longer cut off on the right.
 - The dealer is called **Mr. Walrus** everywhere; some pages still said "the Old Walrus".
 - Igloo 21 wrote "the walrus" in some places and "the Walrus" in others.
 - Brick by Brick's "Early risers" memory now says five more snowmen each time it is picked, which is what it does.
 
-### Added
-
-- A new buddy is picked from three shapes in the ice: press and hold one until it thaws.
-- After a buddy reset, your old buddy lives on in your village.
-
-### Changed
-
-- Buddies grow up sooner: Fledgling in the first week, Grown in about a month (three weeks if you do a lot), Elder after half a year of days.
-
 ### Behind the scenes
-
-- Banada Admin can choose the Discord role that hatches the Out of the Ice buddies, and the buddy reset is now a big red button.
+- Banada Admin can choose the Discord role that hatches the Out of the Ice buddies, and the buddy reset is now a big
+  red button.
 
 ## [0.32.0] - 2026-12-22
 
 ### Added
-- **Game Night:** pick an evening and the Banada bot posts it in Discord. Everyone's buddies gather round one table,
-  you vote on Igloo Hold'em or Igloo 21, and the winner's buddy wears the Night Crown until the next one. Turning up
-  and playing earns shells, and so does your first game against the buddies each day. Needs the new site server and bot.
 - **Igloo Hold'em:** real Texas Hold'em, dealt by the Old Walrus. Play solo against the buddies, each with a temper
   and a tell of its own, or sit down with up to five friends at the friends' table.
 - **Chips games or shell games:** a chips game is free and the Walrus pays the winners. In a shell game everyone

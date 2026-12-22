@@ -24,7 +24,10 @@ use crate::{
         friends::{self, Sent},
         settings::Settings,
     },
-    shell::snow_run::metres,
+    shell::{
+        games::room::{at_table, shelf, talk::Shown},
+        snow_run::metres,
+    },
 };
 
 use super::village_row::{self, Scene, THING};
@@ -125,9 +128,12 @@ fn rows(widths: &[f32], available: f32) -> Vec<Vec<(usize, f32)>> {
         .collect()
 }
 
-/// The words over the lineup: how many besides the player.
-fn inside(others: usize) -> String {
-    format!("{} inside", kit::plural(others, "friend"))
+/// The words over the lineup: how many besides the player are here.
+fn inside(others: &[Friend]) -> String {
+    match others.iter().filter(|f| f.here).count() {
+        0 => "Nobody else inside right now".to_owned(),
+        here => format!("{} inside", kit::plural(here, "friend")),
+    }
 }
 
 /// "Sam", or what a friend without a name is called.
@@ -226,6 +232,12 @@ struct Place<'a> {
     at_holdem: bool,
     /// Holds Hold'em's Lucky Tusk.
     tusk: bool,
+    /// The line for the table they sit at (`at`, any game).
+    at: Option<&'static str>,
+    /// Their trophies, newest first.
+    holds: &'a [String],
+    /// A ruling of Thaw & Order is about them today.
+    court: bool,
     pc: Option<&'a PcCard>,
     /// Only while it is fresh.
     news: Option<&'a PackNews>,
@@ -249,6 +261,7 @@ impl Place<'_> {
     /// The line under its name.
     fn doing(&self) -> Option<&'static str> {
         match () {
+            _ if self.at.is_some() => self.at,
             _ if self.at_table => Some("At the Igloo 21 table"),
             _ if self.at_holdem => Some("At the Hold'em table"),
             _ => self.status.map(Doing::label),
@@ -320,11 +333,11 @@ fn stands(people: usize, built: &[Project]) -> Vec<Stand> {
 /// of the friend the player sends their buddy to, and the treat to go with it.
 /// `short`: the window is low, so the village is drawn smaller.
 #[allow(clippy::too_many_arguments)]
-pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &Scene, moves: bool, now: u64, outing: &Outing, short: bool, (crown, tusk, star): (bool, bool, bool)) -> Option<(String, Option<Treat>)> {
+pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &Scene, moves: bool, now: u64, outing: &Outing, short: bool, (crown, tusk, star): (bool, bool, bool), talk: &'_ Shown) -> Option<(String, Option<Treat>)> {
     if others.is_empty() {
         return None;
     }
-    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, at_table: false, at_holdem: false, tusk, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: village.save.spot(), lantern: false, sparkler: false, cocoa: Vec::new(), crown: crown || star, star });
+    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, at_table: false, at_holdem: false, tusk, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: village.save.spot(), lantern: false, sparkler: false, cocoa: Vec::new(), crown: crown || star, star, at: None, holds: &talk.holds, court: talk.court.iter().any(String::is_empty) });
     let theirs = others.iter().map(|f| Place {
         key: &f.key,
         owner: owner(f),
@@ -334,6 +347,9 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
         at_table: f.at_table && f.here,
         at_holdem: f.at_holdem && f.here,
         tusk: f.tusk,
+        at: f.at.as_deref().filter(|_| f.here).map(at_table),
+        holds: &f.holds,
+        court: talk.court.contains(&f.key),
         pc: f.pc.as_ref(),
         news: f.news.as_ref().filter(|n| n.fresh(now)),
         song: f.song.as_ref().filter(|_| f.here),
@@ -372,7 +388,7 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
     let rows = rows(&widths, ui.available_width());
     // The count sits in the empty corner over the first row, or on a line of
     // its own when that row reaches that far.
-    let count = inside(others.len());
+    let count = inside(others);
     let job = kit::spaced_job(&count.to_uppercase(), kit::mono(12.0), kit::accent(), 0.2);
     let words_wide = ui.painter().layout_job(job).size().x;
     let beside = rows.first().and_then(|row| row.first()).is_some_and(|&(_, x)| x > words_wide + space::M);
@@ -559,9 +575,10 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under):
     }
     let stand = super::standing(&dressed, foot, SIZE * size * dressed.relative_size());
     art::paint_stage(painter, &dressed, stand, SIZE * size, Pose { alpha, ..Pose::default() }, time);
-    // The Lucky Tusk stands beside whoever holds it.
-    if place.tusk {
-        banada_ui::igloo_art::paint_tusk(&dimmed, foot + vec2(SIZE * size * 0.46, 0.0), 30.0 * size);
+    // The newest trophy that moves stands beside whoever holds it.
+    shelf::paint_in_hand(&dimmed, foot + vec2(SIZE * size * 0.46, 0.0), 30.0 * size, place.holds, place.tusk);
+    if place.court {
+        gavel(&dimmed, foot - vec2(SIZE * size * 0.46, 0.0), 24.0 * size);
     }
     if place.sparkler {
         village_row::paint_sparkler(&dimmed, foot, size, village);
@@ -601,9 +618,25 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under):
     let clicked = response.clicked();
     response.on_hover_ui(|ui| {
         progress(ui, place, &dressed);
+        if place.court {
+            ui.label(RichText::new("In court today. See Thaw & Order.").color(kit::pal::amber()));
+        }
         ui.label(RichText::new("Click for the whole card").color(kit::accent()));
     });
     (clicked, moving)
+}
+
+/// The small "in court" mark: a judge's gavel on its block.
+fn gavel(painter: &egui::Painter, foot: egui::Pos2, height: f32) {
+    let at = |x: f32, y: f32| foot + vec2((x - 0.5) * height, (y - 1.0) * height);
+    let color = kit::pal::amber();
+    for path in [
+        [(0.15, 0.3), (0.45, 0.05), (0.7, 0.35), (0.4, 0.6), (0.15, 0.3)].as_slice(),
+        &[(0.55, 0.48), (0.95, 0.85)],
+        &[(0.05, 1.0), (0.55, 1.0), (0.55, 0.85), (0.05, 0.85), (0.05, 1.0)],
+    ] {
+        kit::paint::neon_line(painter, path.iter().map(|&(x, y)| at(x, y)).collect(), 1.2, color);
+    }
 }
 
 /// A music note around `middle`, drawn: the fonts have none.
@@ -637,6 +670,7 @@ fn friend_card(ctx: &egui::Context, place: &Place, you: Option<&You>, moves: boo
         egui::ScrollArea::vertical().max_height((screen.height() - below).max(160.0)).show(ui, |ui| {
             ui.set_width(width);
             card_top(ui, place, moves);
+            shelf::row(ui, place.holds);
             if let Some(line) = cocoa_line(&place.cocoa) {
                 ui.add_space(space::M);
                 ui.label(RichText::new(line).font(kit::text_medium(15.0)).color(kit::pal::amber()));
@@ -822,16 +856,21 @@ fn ranked<S: Copy + Ord + Default>(mine: Dressed, best: S, others: &[Friend], sc
     rows
 }
 
+/// How much of a board's line is left for the name.
+fn name_room(width: f32, score: f32, left_of_score: f32) -> f32 {
+    width - 46.0 - score - 12.0 - left_of_score
+}
+
 /// One line of a board: the buddy, whose it is, and the score on the right.
+/// `left_of_score` is kept free for what a board draws there itself.
 /// Returns the line and how wide the score is.
-pub fn board_row(ui: &mut egui::Ui, width: f32, name: &str, buddy: &Dressed, score: &str, color: egui::Color32) -> (Rect, f32) {
+pub fn board_row(ui: &mut egui::Ui, width: f32, name: &str, buddy: &Dressed, score: &str, left_of_score: f32, color: egui::Color32) -> (Rect, f32) {
     let (row, _) = ui.allocate_exact_size(vec2(width, 50.0), Sense::hover());
     let painter = ui.painter();
     art::paint_buddy(painter, buddy, row.left_center() + vec2(17.0, 17.0), 34.0, Pose::default());
     let words = painter.layout_job(kit::spaced_job(&score.to_uppercase(), kit::mono(12.0), color, 0.14));
     let size = words.size();
-    // Room for what a board may put left of the score.
-    let room = row.width() - 46.0 - size.x - 12.0 - 64.0;
+    let room = name_room(row.width(), size.x, left_of_score);
     kit::paint::text_elided(painter, row.left_center() + vec2(46.0, 0.0), name, kit::text_medium(15.0), kit::pal::text(), room);
     painter.galley(row.right_center() - vec2(size.x, size.y / 2.0), words, color);
     painter.hline(row.x_range(), row.bottom() - 0.5, Stroke::new(1.0, kit::look().line));
@@ -846,7 +885,7 @@ mod tests {
 
     fn friend(owner: &str, best: u32) -> Friend {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of(owner), days: 31, hat: Some("toque".into()), best, extra: 45, feats: vec!["unpacked".into()], grown: None, night: None, pulse: vec![] };
-        Friend { key: owner.into(), owner: owner.into(), card, here: false, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false }
+        Friend { key: owner.into(), owner: owner.into(), card, here: false, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, holds: vec![], at: None }
     }
 
     #[test]
@@ -854,6 +893,14 @@ mod tests {
         assert_eq!(told_apart("Sam"), "Sam");
         assert_eq!(told_apart("Sam (@mallory)"), "@mallory");
         assert_eq!(told_apart("Sam (@sam) (@eve)"), "@eve");
+    }
+
+    #[test]
+    fn a_narrow_board_still_has_room_for_names() {
+        // Snow Run's column in the smallest window.
+        assert!(name_room(177.0, 61.0, 0.0) >= 55.0);
+        // Polar Pulse keeps room for its pearls.
+        assert_eq!(name_room(480.0, 61.0, 64.0), 297.0);
     }
 
     #[test]
@@ -897,7 +944,7 @@ mod tests {
         use banada_core::village::Out;
         use crate::services::village::Site;
         let card = friend("Sam", 0).card;
-        let place = |key: &'static str| Place { key, owner: "x", card: &card, here: true, status: None, at_table: false, at_holdem: false, tusk: false, pc: None, news: None, treats: false, song: None, spot: vec![], lantern: false, sparkler: false, cocoa: vec![], crown: false, star: false };
+        let place = |key: &'static str| Place { key, owner: "x", card: &card, here: true, status: None, at_table: false, at_holdem: false, tusk: false, at: None, holds: &[], court: false, pc: None, news: None, treats: false, song: None, spot: vec![], lantern: false, sparkler: false, cocoa: vec![], crown: false, star: false };
         let mut places = [place(""), place("sam"), place("jo")];
         let out = |thing, by: &str, left| Out { id: "p".into(), thing, by: by.into(), left };
         let news = banada_core::village::News {
@@ -923,7 +970,7 @@ mod tests {
         let card = friend("Sam", 0).card;
         for (i, a) in ground.iter().enumerate() {
             for b in &ground[i + 1..] {
-                let place = Place { key: "sam", owner: "x", card: &card, here: true, status: None, at_table: false, at_holdem: false, tusk: false, pc: None, news: None, treats: false, song: None, spot: vec![*a, *b], lantern: false, sparkler: false, cocoa: vec!["Moose".into()], crown: false, star: false };
+                let place = Place { key: "sam", owner: "x", card: &card, here: true, status: None, at_table: false, at_holdem: false, tusk: false, at: None, holds: &[], court: false, pc: None, news: None, treats: false, song: None, spot: vec![*a, *b], lantern: false, sparkler: false, cocoa: vec!["Moose".into()], crown: false, star: false };
                 let at = place.spots();
                 assert_eq!(at.things.len(), 3);
                 assert!(at.things.windows(2).all(|w| w[1] - w[0] >= THING), "{a:?} {b:?}");
@@ -986,7 +1033,7 @@ mod tests {
             for short in [false, true] {
                 let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(700.0, 900.0))), ..Default::default() }, |ui| {
                     let top = ui.cursor().top();
-                    assert_eq!(show(ui, Some(&mine), others, &scene, true, 100, &outing, short, (false, false, false)), None);
+                    assert_eq!(show(ui, Some(&mine), others, &scene, true, 100, &outing, short, (false, false, false), &Default::default()), None);
                     used = ui.cursor().top() - top;
                 });
                 out.textures_delta.clear();
@@ -1019,9 +1066,12 @@ mod tests {
     }
 
     #[test]
-    fn the_count_leaves_the_player_out() {
-        assert_eq!(inside(1), "1 friend inside");
-        assert_eq!(inside(2), "2 friends inside");
+    fn the_count_has_those_here_but_not_the_player() {
+        let here = |owner: &str| Friend { here: true, ..friend(owner, 0) };
+        let away = friend("Jo", 0);
+        assert_eq!(inside(&[here("Sam"), away.clone()]), "1 friend inside");
+        assert_eq!(inside(&[here("Sam"), away.clone(), here("Kim")]), "2 friends inside");
+        assert_eq!(inside(&[away]), "Nobody else inside right now");
     }
 
     #[test]
@@ -1061,6 +1111,6 @@ mod tests {
         let f = friend("Sam", 1980);
         let d = Dressed::from_card(&f.card);
         let [grown, elder] = [Stage::Grown, Stage::Elder].map(|s| s.name(d.buddy.species));
-        assert_eq!(facts(&f.card, &d), [&format!("{grown} · day 31"), &format!("{elder} in 149 days or sooner"), &format!("1 of {} achievements", Feat::ALL.len()), "Wearing its toque", "Best Snow Run: 1 980 m"]);
+        assert_eq!(facts(&f.card, &d), [&format!("{grown} · day 31"), &format!("{elder} in 149 days or sooner"), &format!("1 of {} achievements", Feat::ALL.len()), "Wearing its toque", "Best Snow Run: 1,980 m"]);
     }
 }

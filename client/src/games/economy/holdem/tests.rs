@@ -37,7 +37,7 @@ fn with_ticket(ticket: u64) -> Answer {
 }
 
 fn back(ticket: u64, shells: u32) -> Returned {
-    Returned { ticket, shells, at: NOW }
+    Returned { ticket, shells, at: NOW, room: false }
 }
 
 /// What the purse holds and what is the player's.
@@ -266,7 +266,7 @@ fn the_walrus_is_no_way_to_buy_in() {
 #[test]
 fn a_returned_entry_is_read_with_or_without_its_time() {
     let mut save: IglooSave = serde_json::from_str(r#"{"poker":{"returned":[[2,25],[3,50,900]]}}"#).unwrap();
-    assert_eq!(save.poker.returned, [Returned { ticket: 2, shells: 25, at: 0 }, Returned { ticket: 3, shells: 50, at: 900 }]);
+    assert_eq!(save.poker.returned, [Returned { ticket: 2, shells: 25, at: 0, room: false }, Returned { ticket: 3, shells: 50, at: 900, room: false }]);
     assert!(!owing(&save, 900 + OWING_SECS));
     date_returned(&mut save, NOW);
     assert_eq!((save.poker.returned[0].at, save.poker.returned[1].at), (NOW, 900));

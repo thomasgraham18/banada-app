@@ -38,6 +38,8 @@ use banada_core::{
     hatch,
     pc_card::{PackNews, PcCard},
     village::clean_spot,
+    gamenight_result::NightGame,
+    talk::game_id,
     jam::JamLink,
     song::Song,
 };
@@ -48,6 +50,7 @@ use crate::{
     hands,
     inbox::Refused,
     night,
+    talk,
     visits::{self, Book, SEEN_SECS, WANDER_ONE_IN},
 };
 
@@ -136,6 +139,9 @@ struct Kept {
     spot: Vec<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     spot_by: String,
+    /// "Friends hear about my games" is off, as the app last said.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    quiet_games: bool,
     /// The newest wipe when this was first kept: from before a newer one, it
     /// is gone.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -324,6 +330,8 @@ pub struct Lineup {
     at_holdem: Mutex<(BTreeSet<String>, Option<String>)>,
     /// Who wears Game Night's crown (`set_night_crown`).
     night_crown: Mutex<BTreeSet<String>>,
+    /// Game Night's book as last told (`set_talk`).
+    talk: Mutex<talk::Snapshot>,
     /// Where chance comes from (tests bring their own).
     dice: fn() -> u64,
     /// This PC's clock from seconds since 1970 (tests bring their own).
@@ -483,7 +491,7 @@ impl Lineup {
         }
         state.visits = Book::open(&dir);
         state.hands = hands::Book::open(&dir);
-        Lineup { dir, state: Mutex::new(state), at_table: Mutex::default(), at_holdem: Mutex::default(), night_crown: Mutex::default(), dice: random, clock: hands::local_secs }
+        Lineup { dir, state: Mutex::new(state), at_table: Mutex::default(), at_holdem: Mutex::default(), night_crown: Mutex::default(), talk: Mutex::default(), dice: random, clock: hands::local_secs }
     }
 
     /// Take `id`'s card (`usage` = it may be shown) and answer with the
@@ -497,6 +505,7 @@ impl Lineup {
         let (visits_got, got): (Vec<String>, Vec<String>) = got.into_iter().partition(|id| banada_core::visit::is_visit_id(id));
         let (backs_got, got): (Vec<String>, Vec<String>) = got.into_iter().partition(|id| is_back_id(id));
         let visitors = post.visitors;
+        let quiet_games = post.quiet_games;
         let purse = post.purse.filter(|_| usage && post.card.is_some()).map(Purse::tidy);
         let mut card = match post.card.filter(|_| usage) {
             Some(card) => Some(tidy(card, now).ok_or(Refused::Bad)?),
@@ -595,7 +604,8 @@ impl Lineup {
                     let by = if spot.is_empty() { String::new() } else { pc.to_owned() };
                     (kept.spot, kept.spot_by) = (spot.clone(), by);
                 }
-                let changed = changed || kept.spot != before;
+                let changed = changed || kept.spot != before || kept.quiet_games != quiet_games;
+                kept.quiet_games = quiet_games;
                 kept.card = card;
                 kept.keep = keep.clone();
                 kept.purse = purse;
@@ -628,6 +638,7 @@ impl Lineup {
                     shared_by: pc.to_owned(),
                     spot_by: if spot.is_empty() { String::new() } else { pc.to_owned() },
                     spot: spot.clone(),
+                    quiet_games,
                     wipe: wipe.number,
                 };
                 note_visitors(&mut kept, pc, visitors);
@@ -697,6 +708,10 @@ impl Lineup {
         };
         let seated = self.at_table.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let (holdem, tusk) = self.at_holdem.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let book = self.talk.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        // Everyone in the lineup, by the site's key and the public one.
+        let publics: BTreeMap<String, String> = shown(&state, people).map(|(id, _)| (id.clone(), people.public_key(id))).collect();
+        let quiet: BTreeSet<String> = publics.keys().filter(|k| state.kept.get(*k).is_some_and(|k| k.quiet_games)).cloned().collect();
         let friends: Vec<Friend> = shown(&state, people)
             .map(|(id, card)| {
                 let (here, status) = state.sees(id, now);
@@ -709,7 +724,13 @@ impl Lineup {
                 let song = state.hears(id, now);
                 let jam = state.hosts(id, now);
                 let treats = kept.is_some_and(|k| k.replies && k.visitors != Some(false));
-                Friend { key: people.public_key(id), owner: people.name(id), card, here, treats, status, pc, news, song, jam, spot, crown: crowned.contains(id), at_table: seated.contains(id) && !state.hides(id, now), at_holdem: holdem.contains(id) && !state.hides(id, now), tusk: tusk.as_ref() == Some(id), night_crown: self.night_crown.lock().unwrap_or_else(|e| e.into_inner()).contains(id) }
+                let holds = book.holds(id, tusk.as_ref() == Some(id), self.night_crown.lock().unwrap_or_else(|e| e.into_inner()).contains(id), publics.keys());
+                // A room, else Hold'em's table, else Igloo 21's.
+                let at = book.room_of(id)
+                    .or_else(|| holdem.contains(id).then(|| game_id(NightGame::Holdem)))
+                    .or_else(|| seated.contains(id).then(|| game_id(NightGame::Igloo21)))
+                    .filter(|_| !state.hides(id, now));
+                Friend { key: people.public_key(id), owner: people.name(id), card, here, treats, status, pc, news, song, jam, spot, crown: crowned.contains(id), at_table: seated.contains(id) && !state.hides(id, now), at_holdem: holdem.contains(id) && !state.hides(id, now), tusk: tusk.as_ref() == Some(id), night_crown: self.night_crown.lock().unwrap_or_else(|e| e.into_inner()).contains(id), holds, at }
             })
             .collect();
         // The owner's gifts it hasn't put in its igloo yet.
@@ -732,6 +753,14 @@ impl Lineup {
         }
         if self.night_crown.lock().unwrap_or_else(|e| e.into_inner()).contains(id) {
             answer["night_crown"] = true.into();
+        }
+        let moments = book.lines(now, |k| publics.get(k).filter(|_| !quiet.contains(k)).cloned());
+        if !moments.is_empty() {
+            answer["moments"] = serde_json::to_value(moments).map_err(|_| Refused::Bad)?;
+        }
+        let away = book.away(id, now, |k| publics.get(k).cloned());
+        if !away.is_empty() {
+            answer["away"] = serde_json::to_value(away).map_err(|_| Refused::Bad)?;
         }
         if wipe.number > 0 {
             answer["wipe"] = serde_json::to_value(wipe).map_err(|_| Refused::Bad)?;
@@ -891,6 +920,16 @@ impl Lineup {
         *self.night_crown.lock().unwrap_or_else(|e| e.into_inner()) = keys;
     }
 
+    /// Game Night's book, for trophies, table talk and away news.
+    pub fn set_talk(&self, book: talk::Snapshot) {
+        *self.talk.lock().unwrap_or_else(|e| e.into_inner()) = book;
+    }
+
+    /// Has `id` chosen "Appear Offline" on a PC that is here?
+    pub fn appears_offline(&self, id: &str, now: u64) -> bool {
+        self.locked().hides(id, now)
+    }
+
     /// Who Hold'em's table says is sitting at it, and holds the Lucky Tusk
     /// (`Friend::at_holdem`, `Friend::tusk`).
     pub fn set_holdem(&self, sitting: BTreeSet<String>, tusk: Option<String>) {
@@ -973,6 +1012,7 @@ impl Lineup {
                 // Discord hears nothing twice.
                 have.told |= pc.told;
                 have.replies |= pc.replies;
+                have.quiet_games |= pc.quiet_games;
                 have.off_pcs.extend(std::mem::take(&mut pc.off_pcs));
                 if !have.off_pcs.is_empty() {
                     have.visitors = Some(false);
