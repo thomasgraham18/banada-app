@@ -104,7 +104,7 @@ fn every_state_says_what_it_should() {
 fn a_seat_is_saved_before_it_is_asked_for_and_leaving_the_lobby_gives_it_back() {
     let mut rig = Rig::new("empty", "sit");
     rig.settle();
-    rig.igloo.update(|s| s.shells = 200);
+    rig.igloo.update(|s| s.shells = 200u32.into());
     let game = rig.table.service.answer().map_or(0, |a| a.game);
     {
         let mut desk = Desk { igloo: &mut rig.igloo, settings: &mut rig.settings, notes: &mut rig.notes, moves: true, village: &mut Default::default() };
@@ -113,10 +113,10 @@ fn a_seat_is_saved_before_it_is_asked_for_and_leaving_the_lobby_gives_it_back() 
     assert!(!rig.table.free() && rig.table.service.answer().and_then(mine_of).is_none(), "not sent before it is saved");
     let said = rig.settle();
     assert!(rig.table.service.answer().and_then(mine_of).is_some(), "{said}");
-    assert_eq!((rig.igloo.get().shells, rig.igloo.get().total(), rig.igloo.get().poker.hold.map(|h| h.shells)), (150, 200, Some(50)));
+    assert_eq!((rig.igloo.get().shells, rig.igloo.get().total(), rig.igloo.get().poker.hold.map(|h| h.shells)), (150u32.into(), 200u32.into(), Some(50)));
     rig.table.service.send(Ask::Leave);
     rig.settle();
-    assert_eq!((rig.igloo.get().shells, rig.igloo.get().poker.hold), (200, None));
+    assert_eq!((rig.igloo.get().shells, rig.igloo.get().poker.hold), (200u32.into(), None));
 }
 
 #[test]
@@ -124,14 +124,14 @@ fn without_a_folder_to_save_in_nothing_is_paid() {
     let mut rig = Rig::new("empty", "nofolder");
     rig.igloo = Igloo::open(None, "x");
     rig.settle();
-    rig.igloo.update(|s| s.shells = 200);
+    rig.igloo.update(|s| s.shells = 200u32.into());
     let game = rig.table.service.answer().map_or(0, |a| a.game);
     {
         let mut desk = Desk { igloo: &mut rig.igloo, settings: &mut rig.settings, notes: &mut rig.notes, moves: true, village: &mut Default::default() };
         rig.table.sit(&mut desk, game, Kind::Shells(50));
     }
     rig.settle();
-    assert_eq!((rig.igloo.get().shells, rig.igloo.get().poker.hold, rig.table.service.answer().and_then(mine_of)), (200, None, None));
+    assert_eq!((rig.igloo.get().shells, rig.igloo.get().poker.hold, rig.table.service.answer().and_then(mine_of)), (200u32.into(), None, None));
 }
 
 #[test]
@@ -139,7 +139,7 @@ fn a_finished_game_is_paid_once_and_told() {
     let mut rig = Rig::new("over", "paid");
     rig.settle();
     // 1140, plus the 130 the pot owes; 50 were already held.
-    assert_eq!((rig.igloo.get().shells, rig.igloo.get().poker.hold), (1270, None));
+    assert_eq!((rig.igloo.get().shells, rig.igloo.get().poker.hold), (1270u32.into(), None));
     assert!(rig.table.service.answer().is_some_and(|a| a.owed.is_empty()), "the site was told");
     rig.settle();
     assert_eq!(rig.igloo.get().shells, 1270);
@@ -150,7 +150,7 @@ fn a_finished_game_is_paid_once_and_told() {
 fn a_day_without_the_site_gives_the_buy_in_back() {
     let mut rig = Rig::new("off", "silent");
     rig.igloo.update(|s| {
-        s.shells = 100;
+        s.shells = 100u32.into();
         s.poker.hold = Some(crate::games::holdem::Hold { ticket: 9, game: 1, shells: 50, since: now_secs() - money::SILENT_SECS });
     });
     // A PC just woken tries a few times before it gives up.
@@ -160,7 +160,7 @@ fn a_day_without_the_site_gives_the_buy_in_back() {
         rig.table.service.retry();
         rig.settle();
     }
-    assert_eq!((rig.igloo.get().shells, rig.igloo.get().poker.hold), (150, None));
+    assert_eq!((rig.igloo.get().shells, rig.igloo.get().poker.hold), (150u32.into(), None));
     assert_eq!(rig.notes.newest_first().count(), 1);
 }
 
@@ -204,7 +204,7 @@ fn what_is_owed_on_returned_shells_is_asked_for_with_the_page_closed() {
     use crate::services::holdem::fake::TICKET;
     let mut rig = Rig::new("over", "dues");
     rig.igloo.update(|s| {
-        s.shells = 100;
+        s.shells = 100u32.into();
         s.poker.hold = None;
         s.poker.returned = vec![Returned { ticket: TICKET, shells: 50, at: now_secs() }];
     });
@@ -213,7 +213,7 @@ fn what_is_owed_on_returned_shells_is_asked_for_with_the_page_closed() {
         std::thread::sleep(Duration::from_millis(3));
     }
     // The pot's 130 less the 50 that had come back.
-    assert_eq!((rig.igloo.get().shells, rig.igloo.get().poker.returned.len()), (180, 0));
+    assert_eq!((rig.igloo.get().shells, rig.igloo.get().poker.returned.len()), (180u32.into(), 0));
     assert!(!rig.table.on_screen());
 }
 

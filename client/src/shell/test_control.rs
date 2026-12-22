@@ -5,6 +5,7 @@
 //! for a repaint, the App runs it on the UI thread, and the answer is renamed
 //! to `control\reply.json` with the same id. One command at a time.
 
+use banada_core::shells::{ShellChange, Shells};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -174,14 +175,17 @@ impl App {
                 self.test_state()
             }
             "shells" | "treats" => {
-                let n: u32 = number(first, MOST_THINGS)?;
+                // Shells may be as large as a purse gets.
+                let shells = if what == "shells" { number(first, Shells::PURSE)? } else { Shells::ZERO };
+                let n: u32 = if what == "shells" { 0 } else { number(first, MOST_THINGS)? };
                 self.need_buddy()?;
                 let save = self.games.igloo.get();
                 let to = |now: u32| i64::from(n) - i64::from(now);
                 // A gift from the owner of exactly the difference.
                 let mut change = Gift { id: format!("ui-test-{}", banada_core::identity::new_install_id()), ..Gift::default() };
                 if what == "shells" {
-                    change.shells = to(save.shells);
+                    let now = save.shells;
+                    change.shells = ShellChange { less: shells < now, by: shells.saturating_sub(now) + now.saturating_sub(shells) };
                 } else {
                     (change.sardines, change.salmon, change.jellies) = (to(save.sardines), to(save.salmon), to(save.jellies));
                 }

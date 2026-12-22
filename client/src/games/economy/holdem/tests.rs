@@ -10,7 +10,7 @@ const NOW: u64 = 1_800_000_000;
 const SHELLS: Kind = Kind::Shells(50);
 
 fn purse(shells: u32) -> IglooSave {
-    IglooSave { shells, ..IglooSave::default() }
+    IglooSave { shells: shells.into(), ..IglooSave::default() }
 }
 
 /// A purse with a seat at a 50-shell game bought (ticket 7).
@@ -42,7 +42,7 @@ fn back(ticket: u64, shells: u32) -> Returned {
 
 /// What the purse holds and what is the player's.
 fn money(save: &IglooSave) -> (u32, u32) {
-    (save.shells, save.total())
+    (save.shells.up_to_u32(), save.total().up_to_u32())
 }
 
 /// The same answer again changes nothing.
@@ -133,12 +133,12 @@ fn a_lost_post_comes_back_and_a_late_one_is_still_counted() {
     // Spent meanwhile: they stay given back until the game is counted.
     let mut save = seated();
     heard(&mut save, &answer(), true, NOW);
-    save.shells = 10;
+    save.shells = 10u32.into();
     again(&mut save, &with_ticket(7));
     // The shells were spent meanwhile: never below nothing.
     let mut save = seated();
     heard(&mut save, &answer(), true, NOW);
-    save.shells = 10;
+    save.shells = 10u32.into();
     heard(&mut save, &owed(due(7, SHELLS, 0)), true, NOW);
     assert_eq!(money(&save), (0, 0));
 }
@@ -238,7 +238,7 @@ fn the_buddy_wipe_keeps_what_is_owed_and_a_clean_one_only_what_was_paid() {
         let poker = &save.poker;
         assert_eq!((&poker.done, poker.shark), (&vec![1], false));
         if everything {
-            assert_eq!((poker.hold, poker.returned.len(), save.total()), (None, 0, 0));
+            assert_eq!((poker.hold, poker.returned.len(), save.total()), (None, 0, 0u32.into()));
         } else {
             assert_eq!((poker.hold.map(|h| h.ticket), &poker.returned, money(save)), (Some(7), &vec![back(2, 25)], (150, 200)));
         }
@@ -252,7 +252,7 @@ fn the_walrus_is_no_way_to_buy_in() {
     assert!(walrus(&mut save));
     assert_eq!(save.shells, WALRUS_TO);
     assert!(!can_buy(&save, Kind::Shells(25)) && can_buy(&save, Kind::Chips));
-    save.shells = WALRUS_TO + 25;
+    save.shells = (WALRUS_TO + 25).into();
     assert!(can_buy(&save, Kind::Shells(25)) && !can_buy(&save, SHELLS));
     // And while shells are held he keeps his.
     let mut save = purse(50);

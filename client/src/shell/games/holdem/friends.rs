@@ -4,6 +4,7 @@
 //! `games::economy::holdem`'s: a seat's are held, and saved, before the site
 //! hears of it. `poll` runs on every page and in the tray.
 
+use banada_core::shells::Shells;
 use std::{
     collections::BTreeSet,
     time::Duration,
@@ -224,7 +225,7 @@ impl FriendsSide {
         if self.service.failures() >= TRIES && self.pending.is_none() && !self.service.posting() && igloo.get().poker.hold.is_some() {
             let back = igloo.update(|i| money::give_up(i, now_secs()));
             if back > 0 {
-                notes.push(Level::Info, "Your buy-in at Hold'em is back", format!("The server didn't answer for a day, so your {back} shells came back."));
+                notes.push(Level::Info, "Your buy-in at Hold'em is back", format!("The server didn't answer for a day, so your {} shells came back.", Shells::from(back).words()));
             }
         }
         if let Some(ask) = self.pending {
@@ -540,10 +541,10 @@ impl FriendsSide {
         ui.add_space(space::XS);
         let line = match () {
             _ if answer.queued => "You're watching. A seat is kept for you in the next game.".to_owned(),
-            _ if answer.late && !can && money::stake(kind) > desk.igloo.get().shells => format!("It's early enough to join, but a seat is {} shells.", money::stake(kind)),
+            _ if answer.late && !can && desk.igloo.get().shells < money::stake(kind) => format!("It's early enough to join, but a seat is {} shells.", Shells::from(money::stake(kind)).words()),
             _ if answer.late => match money::stake(kind) {
                 0 => "It's early enough to join: a free seat with 1,000 chips.".to_owned(),
-                n => format!("It's early enough to join: {n} shells for 1,000 chips."),
+                n => format!("It's early enough to join: {} shells for 1,000 chips.", Shells::from(n).words()),
             },
             _ if answer.chairs.iter().all(|c| !c.key.is_empty() && c.real) => "All six seats are taken. You can watch.".to_owned(),
             _ => "A game is on. You can watch.".to_owned(),
@@ -622,7 +623,7 @@ impl FriendsSide {
         }
         let held = fake::holding(state);
         igloo.update(|i| {
-            i.shells = i.shells.max(1140);
+            i.shells = i.shells.max(Shells::from(1140u32));
             i.poker.hold = held.map(|shells| Hold { ticket: fake::TICKET, game: fake::GAME, shells, since: now_secs() });
             (i.poker.done, i.poker.returned) = Default::default();
         });

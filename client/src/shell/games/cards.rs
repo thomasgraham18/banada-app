@@ -3,6 +3,7 @@
 //! the cards down one by one, and only once they are safely on disk, so
 //! quitting never takes a card back.
 
+use banada_core::shells::Shells;
 use std::time::Duration;
 
 use super::*;
@@ -720,10 +721,10 @@ impl Cards {
         }
 
         if walrus_would_help(save) {
-            let gift = WALRUS_TO.saturating_sub(save.total());
+            let gift = Shells::from(WALRUS_TO).saturating_sub(save.total());
             kit::centred_row(ui, "gift", |ui| {
                 ui.label(RichText::new("Mr. Walrus noticed your empty purse.").font(text(14.0)).color(kit::pal::text()));
-                if kit::small_button(ui, &format!("Take {gift} shells"), true) {
+                if kit::small_button(ui, &format!("Take {} shells", gift.short()), true) {
                     self.helped = desk.igloo.update(walrus);
                 }
             });
@@ -741,7 +742,7 @@ impl Cards {
                 self.act(desk, None, rules::decline);
             } else if even && kit::secondary_button(ui, "Even money", true) {
                 self.act(desk, None, rules::even_money);
-            } else if !even && kit::secondary_button(ui, &format!("Insurance · {cost}"), rules::can_insure(desk.igloo.get())) {
+            } else if !even && kit::secondary_button(ui, &format!("Insurance · {}", Shells::from(cost).short()), rules::can_insure(desk.igloo.get())) {
                 self.act(desk, Some(Stake::Shells(cost)), rules::insure);
             } else {
                 answered = false;
@@ -762,7 +763,7 @@ impl Cards {
     fn bets(&mut self, ui: &mut egui::Ui, desk: &mut Desk, time: f64) {
         let save = desk.igloo.get();
         // A bet from last time may be more than there is now.
-        self.bet = self.bet.min(save.shells).min(MAX_BET);
+        self.bet = self.bet.min(save.shells.up_to_u32()).min(MAX_BET);
         self.treat = self.treat.filter(|t| t.count(save) > 0);
         // After a hand the next one is one click away; the chips are below.
         let again = save.table.round.is_some();
@@ -783,7 +784,7 @@ impl Cards {
         kit::centred_row(ui, "chips", |ui| {
             ui.spacing_mut().item_spacing = vec2(space::S, space::S);
             for chip in [5u32, 25, 100] {
-                let enabled = self.treat.is_some() || self.bet + chip <= MAX_BET.min(save.shells);
+                let enabled = self.treat.is_some() || self.bet + chip <= MAX_BET.min(save.shells.up_to_u32());
                 if chip_button(ui, chip, "shells", enabled) {
                     self.bet = if self.treat.take().is_some() { chip } else { self.bet + chip };
                     changed = true;
@@ -827,8 +828,8 @@ impl Cards {
             }
             let words = match (self.treat, self.bet) {
                 (Some(t), _) => format!("Betting one {}. A win brings another.", t.label().to_lowercase()),
-                (None, 0) => format!("Put {MIN_BET} to {MAX_BET} shells on the table, or a treat."),
-                (None, n) => format!("Betting {n} shells."),
+                (None, 0) => format!("Put {} to {} shells on the table, or a treat.", Shells::from(MIN_BET).words(), Shells::from(MAX_BET).words()),
+                (None, n) => format!("Betting {} shells.", Shells::from(n).words()),
             };
             let words = self.problem.unwrap_or(&words);
             ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::text()));
@@ -915,8 +916,15 @@ fn ending(round: &Round, change: String) -> Ending {
 
 fn change(gain: Gain) -> String {
     let part = |n: i64, one: &str, many: &str| (n != 0).then(|| format!("{n:+} {}", if n.abs() == 1 { one } else { many }));
-    let parts = [part(gain.shells, "shell", "shells"), part(gain.sardines, "sardine", "sardines"), part(gain.salmon, "salmon", "salmon")];
+    let shells = (gain.shells != 0).then(|| signed_shells(gain.shells));
+    let parts = [shells, part(gain.sardines, "sardine", "sardines"), part(gain.salmon, "salmon", "salmon")];
     parts.into_iter().flatten().collect::<Vec<_>>().join(", ")
+}
+
+/// "+25 shells", "-1 shell".
+pub(super) fn signed_shells(n: i64) -> String {
+    let sign = if n < 0 { "-" } else { "+" };
+    format!("{sign}{}", Shells::from(n.unsigned_abs()).count())
 }
 
 /// The result, in the middle of the table until the next deal.
@@ -995,7 +1003,7 @@ fn stake(painter: &Painter, at: Pos2, k: f32, stake: Stake, stakes: u32, chips: 
                     y += 7.0;
                 }
             }
-            format!("{} {}", n * stakes, if chips { "chips" } else { "shells" })
+            if chips { format!("{} chips", n * stakes) } else { format!("{} shells", Shells::from(n * stakes).words()) }
         }
         _ => {
             for i in 0..stakes {
@@ -1041,7 +1049,7 @@ mod tests {
     use super::*;
 
     fn deal(seed: u64) -> IglooSave {
-        let mut save = IglooSave { shells: 5000, ..Default::default() };
+        let mut save = IglooSave { shells: 5000u32.into(), ..Default::default() };
         rules::deal(&mut save, Stake::Shells(5), || seed).unwrap();
         save
     }
@@ -1162,7 +1170,7 @@ mod tests {
     fn a_lost_round_says_so_and_the_next_can_be_dealt() {
         // A hand that the walrus wins if the player just stands.
         let lost = |seed: &u64| {
-            let mut s = IglooSave { shells: 1000, ..Default::default() };
+            let mut s = IglooSave { shells: 1000u32.into(), ..Default::default() };
             rules::deal(&mut s, Stake::Shells(25), || *seed).unwrap();
             let open = s.table.playing();
             rules::stand(&mut s);
@@ -1173,7 +1181,7 @@ mod tests {
             let ctx = egui::Context::default();
             kit::setup(&ctx);
             let mut igloo = Igloo::open(None, "x");
-            igloo.update(|s| s.shells = 1000);
+            igloo.update(|s| s.shells = 1000u32.into());
             let mut rig = Rig { ctx, cards: Cards::default(), igloo, settings: super::super::tests::settings(), notes: Notifications::default(), time: 5.0 };
             assert!(rig.frames(0.1, moves).contains("DEAL\n"));
             rig.with(|cards, desk, time| cards.deal(desk, Stake::Shells(25), || seed, time));
@@ -1203,7 +1211,7 @@ mod tests {
         kit::setup(&ctx);
         let mut igloo = Igloo::open(None, "x");
         igloo.update(|s| {
-            s.shells = 975;
+            s.shells = 975u32.into();
             rules::set_up(s, Stake::Shells(25), &[0, 24], &[&[9, 33]]);
             s.table.round.as_mut().unwrap().asks = true;
         });
@@ -1228,7 +1236,7 @@ mod tests {
     #[test]
     fn insurance_and_surrender_have_their_words() {
         let ending = |dealer: &[u8], insured: u32, bet: u32, end: fn(&mut IglooSave)| {
-            let mut s = IglooSave { shells: 500, ..Default::default() };
+            let mut s = IglooSave { shells: 500u32.into(), ..Default::default() };
             rules::set_up(&mut s, Stake::Shells(bet), dealer, &[&[9, 32]]);
             s.table.round.as_mut().unwrap().insured = insured;
             end(&mut s);
@@ -1259,7 +1267,7 @@ mod tests {
             (Stake::Salmon, vec![7, 25], vec![vec![9, 34], vec![9, 34]], "You win", "+2 salmon"),
             (shells, vec![7, 25], vec![vec![9, 34], vec![9, 32]], "Even", ""),
         ] {
-            let mut s = IglooSave { shells: 100, sardines: 5, salmon: 5, ..Default::default() };
+            let mut s = IglooSave { shells: 100u32.into(), sardines: 5, salmon: 5, ..Default::default() };
             let hands: Vec<&[u8]> = hands.iter().map(Vec::as_slice).collect();
             rules::set_up(&mut s, stake, &dealer, &hands);
             hands.iter().for_each(|_| rules::stand(&mut s));

@@ -14,7 +14,7 @@ use banada_core::{
     holdem::{Answer, Due, Kind, Mark, Phase},
 };
 
-use super::{earn, WALRUS_TO};
+use super::{earn, earn_small, WALRUS_TO};
 use crate::games::{
     holdem::{Hold, Returned},
     save::IglooSave,
@@ -41,7 +41,7 @@ pub fn solo_prize(save: &mut IglooSave, place: usize) -> Option<u32> {
         return None;
     }
     let shells = place.checked_sub(1).and_then(|i| SOLO_PRIZE.get(i)).copied().unwrap_or(0);
-    Some(earn(save, shells))
+    Some(earn_small(save, shells))
 }
 
 /// The shells a seat costs.
@@ -63,11 +63,10 @@ pub fn can_buy(save: &IglooSave, kind: Kind) -> bool {
 /// Put the shells of a seat down. The site may only hear of it once this is
 /// on disk (`Igloo::on_disk`); if that fails, `undo`.
 pub fn buy(save: &mut IglooSave, ticket: u64, game: u64, kind: Kind, now: u64) -> bool {
-    if ticket == 0 || !can_buy(save, kind) {
+    let shells = stake(kind);
+    if ticket == 0 || !can_buy(save, kind) || !save.shells.pay(shells) {
         return false;
     }
-    let shells = stake(kind);
-    save.shells -= shells;
     save.poker.hold = Some(Hold { ticket, game, shells, since: now });
     true
 }
@@ -75,7 +74,7 @@ pub fn buy(save: &mut IglooSave, ticket: u64, game: u64, kind: Kind, now: u64) -
 /// The buy never left this PC.
 pub fn undo(save: &mut IglooSave, ticket: u64) {
     if let Some(hold) = save.poker.hold.take_if(|h| h.ticket == ticket) {
-        save.shells = save.shells.saturating_add(hold.shells);
+        save.shells += hold.shells;
     }
 }
 
@@ -87,7 +86,7 @@ fn keep<T>(list: &mut Vec<T>, entry: T) {
 /// The hold comes back, and its ticket is remembered in case the site counted
 /// that game after all.
 fn give_back(save: &mut IglooSave, hold: Hold, now: u64) {
-    save.shells = save.shells.saturating_add(hold.shells);
+    save.shells += hold.shells;
     save.poker.hold = None;
     keep(&mut save.poker.returned, Returned { ticket: hold.ticket, shells: hold.shells, at: now });
 }
@@ -132,12 +131,12 @@ pub fn heard(save: &mut IglooSave, answer: &Answer, sure: bool, now: u64) -> Vec
         if let Some(hold) = save.poker.hold.filter(|h| h.ticket == due.ticket) {
             if possible(due, hold.shells) {
                 // The prize is earned; the buy-in just comes back into it.
-                save.shells = save.shells.saturating_add(hold.shells).saturating_sub(due.stake);
+                save.shells = (save.shells + hold.shells).saturating_sub(due.stake);
                 earn(save, due.pay);
                 earned(save, due);
             } else {
                 crate::services::log::info("hold'em: the server's sum for a game can't be right; the buy-in is back");
-                save.shells = save.shells.saturating_add(hold.shells);
+                save.shells += hold.shells;
             }
             save.poker.hold = None;
             keep(&mut save.poker.done, due.ticket);
@@ -148,7 +147,7 @@ pub fn heard(save: &mut IglooSave, answer: &Answer, sure: bool, now: u64) -> Vec
             // Given back, but the game counted: take the stake again.
             let held = save.poker.returned.remove(at).shells;
             if possible(due, held) {
-                save.shells = save.shells.saturating_add(due.pay).saturating_sub(due.stake);
+                save.shells = (save.shells + due.pay).saturating_sub(due.stake);
                 earned(save, due);
             }
             keep(&mut save.poker.done, due.ticket);
@@ -157,10 +156,9 @@ pub fn heard(save: &mut IglooSave, answer: &Answer, sure: bool, now: u64) -> Vec
     }
     // The site has a seat whose shells had come back: they go down again.
     if save.poker.hold.is_none() {
-        let seated = answer.ticket.and_then(|t| save.poker.returned.iter().position(|r| r.ticket == t && r.shells <= save.shells));
-        if let Some(at) = seated {
+        let seated = answer.ticket.and_then(|t| save.poker.returned.iter().position(|r| r.ticket == t && save.shells >= r.shells));
+        if let Some(at) = seated.filter(|at| save.shells.pay(save.poker.returned[*at].shells)) {
             let Returned { ticket, shells, .. } = save.poker.returned.remove(at);
-            save.shells -= shells;
             save.poker.hold = Some(Hold { ticket, game: answer.game, shells, since: now });
         }
     }

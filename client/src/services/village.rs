@@ -266,7 +266,7 @@ impl Village {
         if first {
             "On the way…".to_owned()
         } else {
-            let shells = banada_ui::format::plural(pending.held as usize, "shell");
+            let shells = pending.held.count();
             let (are, they) = if pending.held == 1 { ("is", "it") } else { ("are", "they") };
             if self.shut_out {
                 return format!("Sign in again to settle this. Your {shells} {are} set aside.");
@@ -391,7 +391,7 @@ impl Village {
             igloo.update(|s| rules::settle(s, id, reply.taken));
             self.note = ended(match reply.word {
                 _ if reply.taken > 0 && pending.act == Act::Use => Note::Done,
-                _ if reply.taken >= pending.held && reply.taken > 0 => Note::Chipped,
+                _ if pending.held <= reply.taken && reply.taken > 0 => Note::Chipped,
                 _ if reply.taken > 0 => Note::Topped,
                 Word::Void => Note::Back,
                 Word::Already => Note::Already,
@@ -522,7 +522,7 @@ impl Village {
                 _ if ask.void => reply(Word::Void, 0, site.clone()),
                 _ if ask.act == Act::Chip => {
                     let taken = match (site.as_mut(), banada_core::village::project(&ask.thing)) {
-                        (Some(news), Some(project)) => fake_chip(news, project, ask.shells, "You"),
+                        (Some(news), Some(project)) => fake_chip(news, project, ask.shells.up_to_u32(), "You"),
                         _ => 0,
                     };
                     reply(if taken > 0 { Word::Ok } else { Word::Full }, taken, site.clone())
@@ -533,7 +533,7 @@ impl Village {
                         let left = news.left.entry(ask.thing.clone()).or_insert_with(|| once.a_day());
                         *left = left.saturating_sub(1);
                     }
-                    reply(Word::Ok, ask.shells, site.clone())
+                    reply(Word::Ok, ask.shells.up_to_u32(), site.clone())
                 }
             }
         });

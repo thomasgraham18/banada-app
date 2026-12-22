@@ -4,6 +4,7 @@
 //! site). A pot shows what is in it and first names, never who gave what. A
 //! built wishing hole takes a toss, which stays on this PC.
 
+use banada_core::shells::Shells;
 use banada_core::village::{Decor, Once, Place, Pot, Project};
 use banada_ui::village_art::{self, Piece};
 
@@ -132,7 +133,7 @@ fn status_line(ui: &mut egui::Ui, desk: &Desk) {
 fn use_button(ui: &mut egui::Ui, once: Once, desk: &mut Desk) -> bool {
     let offline = desk.settings.get().appear_offline;
     let can = desk.village.can_use(desk.igloo.get(), once, offline);
-    let used = outlined(ui, &format!("Use · {}", once.price()), &format!("Use {}, {} shells", once.label(), once.price()), can);
+    let used = outlined(ui, &format!("Use · {}", Shells::from(once.price()).short()), &format!("Use {}, {} shells", once.label(), Shells::from(once.price()).words()), can);
     if used && desk.village.use_it(desk.igloo, once, offline) {
         ui.ctx().request_repaint();
     }
@@ -143,11 +144,11 @@ fn once_action(ui: &mut egui::Ui, once: Once, desk: &mut Desk) {
     use_button(ui, once, desk);
     let save = desk.igloo.get();
     let left = desk.village.left_today(save, once);
-    let short = once.price().saturating_sub(save.shells);
+    let short = Shells::from(once.price()).saturating_sub(save.shells);
     muted(ui, &format!("{left} left today"));
     status_line(ui, desk);
     if short > 0 && left > 0 && desk.igloo.get().village.pending.is_none() {
-        muted(ui, &format!("{} more to go.", kit::plural(short as usize, "shell")));
+        muted(ui, &format!("{} more to go.", short.count()));
     }
 }
 
@@ -159,13 +160,13 @@ fn glow(desk: &Desk) -> Color32 {
 fn decor_action(ui: &mut egui::Ui, thing: Decor, desk: &mut Desk, week: u64) {
     let save = desk.igloo.get();
     if !save.village.owned.contains(&thing) {
-        let short = rules::price(thing).saturating_sub(save.shells);
+        let short = Shells::from(rules::price(thing)).saturating_sub(save.shells);
         if !rules::on_the_stall(thing, week) {
             muted(ui, "Resting this week. Back on Monday.");
-        } else if kit::primary_button(ui, &format!("Buy · {} shells", rules::price(thing)), short == 0) {
+        } else if kit::primary_button(ui, &format!("Buy · {} shells", Shells::from(rules::price(thing)).short()), short == 0) {
             desk.igloo.update(|s| rules::buy(s, thing, week));
         } else if short > 0 {
-            muted(ui, &format!("{} more to go.", kit::plural(short as usize, "shell")));
+            muted(ui, &format!("{} more to go.", short.count()));
         }
         return;
     }
@@ -200,8 +201,8 @@ fn project_action(ui: &mut egui::Ui, project: Project, desk: &mut Desk) {
     }
     let (wished, last, shells) = (save.today.wished, save.village.last_wish, save.shells);
     ui.add_space(space::S);
-    let short = WISH_PRICE.saturating_sub(shells);
-    if outlined(ui, &format!("Toss a shell · {WISH_PRICE}"), &format!("Toss a shell, {WISH_PRICE} shells"), !wished && short == 0) {
+    let short = Shells::from(WISH_PRICE).saturating_sub(shells);
+    if outlined(ui, &format!("Toss a shell · {}", Shells::from(WISH_PRICE).short()), &format!("Toss a shell, {} shells", Shells::from(WISH_PRICE).words()), !wished && short == 0) {
         // Any number will do for which line.
         let roll = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64 / 1000);
         desk.igloo.update(|s| rules::wish(s, roll));
@@ -212,16 +213,16 @@ fn project_action(ui: &mut egui::Ui, project: Project, desk: &mut Desk) {
         }
         muted(ui, "One wish a day.");
     } else if short > 0 {
-        muted(ui, &format!("{} more to go.", kit::plural(short as usize, "shell")));
+        muted(ui, &format!("{} more to go.", short.count()));
     }
 }
 
 /// "1,240 / 2,000", or only what it takes while the site can't say what is in
 /// it.
 fn pot_words(project: Project, pot: Option<&Pot>) -> String {
-    let goal = thousands(project.pot());
+    let goal = Shells::from(project.pot()).words();
     match pot {
-        Some(pot) => format!("{} / {goal}", thousands(pot.put.min(project.pot()))),
+        Some(pot) => format!("{} / {goal}", Shells::from(pot.put.min(project.pot())).words()),
         None => format!("Pot of {goal}"),
     }
 }
@@ -258,7 +259,7 @@ fn purse_words(project: Project, pot: Option<&Pot>, shells: u32) -> Option<Strin
     let (last, others) = short.split_last()?;
     let least = chips.iter().map(|(.., n)| *n).filter(|n| *n > 0).min()?;
     if least > shells {
-        return Some(format!("{} more to chip in.", kit::plural((least - shells) as usize, "shell")));
+        return Some(format!("{} more to chip in.", Shells::from(least - shells).count()));
     }
     let which = if others.is_empty() { (*last).to_owned() } else { format!("{} or {last}", others.join(", ")) };
     Some(format!("Not enough shells for {which}."))
@@ -319,7 +320,7 @@ fn stall(ui: &mut egui::Ui, rect: Rect, thing: Decor, on: bool, week: u64, desk:
     } else {
         let price = rules::price(thing);
         let color = if save.shells >= price { kit::pal::warm_white() } else { kit::pal::muted() };
-        let w = amount(painter, pos2(left, y), 18.0, igloo_art::paint_shell, &thousands(price), color);
+        let w = amount(painter, pos2(left, y), 18.0, igloo_art::paint_shell, &Shells::from(price).short(), color);
         if rules::just_in(thing, week) {
             let galley = painter.layout_job(kit::spaced_job("BACK AGAIN", mono(10.0), kit::pal::amber(), 0.12));
             if w + galley.size().x + 40.0 < rect.width() {
@@ -341,7 +342,7 @@ fn project_card(ui: &mut egui::Ui, project: Project, on: bool, desk: &mut Desk) 
     let wide = (width - ART - EDGE).max(80.0);
     let built = desk.igloo.get().village.built(project);
     let pot = desk.village.pot(project);
-    let shells = desk.igloo.get().shells;
+    let shells = desk.igloo.get().shells.up_to_u32();
     let layout = |ui: &egui::Ui, words: String, size: f32, color: Color32, wrap: f32| ui.painter().layout(words, text(size), color, wrap);
     let about = layout(ui, rules::about_project(project).to_owned(), 13.0, kit::pal::text_body(), wide);
     // A built one with nobody to name says nothing about it.
@@ -481,7 +482,7 @@ mod tests {
         for rich in [false, true] {
             if rich {
                 igloo.update(|s| {
-                    s.shells = 9000;
+                    s.shells = 9000u32.into();
                     rules::test_everything(&mut s.village);
                     s.village.built = Project::ALL.to_vec();
                 });
