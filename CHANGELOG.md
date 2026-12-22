@@ -10,6 +10,7 @@ Semantic Versioning.
 ### Added
 - Banada Admin: **open games one at a time.** Friends > People has a tick box for each game in Mr. Walrus's game
   room, and names the testers who play the closed ones ahead. Needs the new site server.
+- **Credits:** Settings has a new Credits tab with the four who made Banada, and the font licences.
 - **Legend badges:** your level now has a badge of its own: a beast for every prestige, in a frame that goes from
   cracked ice to iron, steel and burning gold as you climb.
 - **Ranks:** buddies have military ranks, by the kind of animal and the level. Where there is room, a friend's
@@ -20,6 +21,8 @@ Semantic Versioning.
   sniff the snow, at every age.
 - **Mr. Walrus and the water buddies fidget too:** Mr. Walrus, Nana Moss, Pip, Isla, the seal, narwhal,
   megalodon, Loch Ness monster, snow crab, kraken and young sea otter.
+- **The two-legged buddies and birds fidget too:** the penguin, puffin, owl, phoenix, T. rex, yeti, alien,
+  minotaur, gremlin, Mothman, sloth, and the grown-up hare and sea otter.
 - **Server panel, players:** everyone is on one list, so no name is typed twice. One press brings them to you,
   saves, freezes, kicks or bans them, plus fun buttons and a search of every server command.
 
