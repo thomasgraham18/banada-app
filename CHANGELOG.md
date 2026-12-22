@@ -19,6 +19,8 @@ Semantic Versioning.
 - Your buddy no longer gets a box around it when you point at it in the folded sidebar.
 
 ### Added
+- **Update a server's Minecraft version safely** (Panel and Admin): see which mods are ready first; the world, mods
+  and settings are saved, and **Undo update** puts them all back.
 - **Make a new Minecraft server from Banada Panel or Admin:** pick Vanilla, Fabric, NeoForge or Paper and a
   version, or start from a Modrinth pack, and it is downloaded and set up in its own folder.
 - **Banada Panel and Admin can back up your world by themselves:** every few hours while the server runs, keeping the

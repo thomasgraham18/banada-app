@@ -26,6 +26,7 @@ pub mod motd;
 mod players;
 mod settings;
 pub mod theme;
+mod update;
 
 use std::{
     path::PathBuf,
@@ -250,6 +251,7 @@ pub struct McServerUi {
     live: live::LiveUi,
     /// "New server" is open.
     create: Option<create::CreateUi>,
+    update: update::UpdateUi,
     /// When the current process was started (to find its crash report).
     started_at: Option<SystemTime>,
     /// The crash report of the last crash: (file, first lines).
@@ -448,6 +450,7 @@ enum Do {
     /// Undo "kept out" for a friend (by their key).
     LetIn(String),
     NewServer,
+    Update(update::UpdateDo),
 }
 
 /// Runs every frame, whichever page is showing: notices the server ending
@@ -469,6 +472,7 @@ fn tick(page: &mut McServerUi, s: &mut Settings, extra: Option<&mut dyn ExtraTab
         }
     }
     create::tick(page, s);
+    update::tick(page, s);
     backups::tick(page, s);
     players::tick(page);
     if let Some(folder) = &s.server {
@@ -906,6 +910,10 @@ fn overview(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> Optio
     ui.add_space(16.0);
 
     if let Some(info) = &info {
+        if let Some(d) = update::draw(ui, page, info) {
+            todo = Some(d);
+        }
+        ui.add_space(16.0);
         summary_card(ui, info);
     }
     todo
@@ -1036,7 +1044,7 @@ fn perform(page: &mut McServerUi, s: &mut Settings, d: Do) {
         // Stop and Kill still work; what the app is doing then notices.
         let clashes = matches!(
             d,
-            Do::Choose | Do::NewServer | Do::Toggle { .. } | Do::Start | Do::Restart | Do::Modrinth(_) | Do::Backup(_) | Do::SaveSettings(_)
+            Do::Choose | Do::NewServer | Do::Update(_) | Do::Toggle { .. } | Do::Start | Do::Restart | Do::Modrinth(_) | Do::Backup(_) | Do::SaveSettings(_)
         );
         if clashes {
             page.message = Some((format!("{what} Wait until that's done."), true));
@@ -1153,6 +1161,7 @@ fn perform(page: &mut McServerUi, s: &mut Settings, d: Do) {
             }
         }
         Do::Modrinth(what) => mods::perform(page, s, what),
+        Do::Update(what) => update::perform(page, s, what),
         Do::Backup(what) => backups::perform(page, s, what),
         Do::OpenFile(path) => {
             let _ = std::process::Command::new("explorer").arg(&path).spawn();

@@ -20,6 +20,8 @@ use crate::{theme::*, Settings};
 
 const EULA_URL: &str = "https://aka.ms/MinecraftEULA";
 
+type Releases = Result<Vec<String>, String>;
+
 enum Msg {
     Step(String),
     Done(Result<PathBuf, String>),
@@ -30,7 +32,7 @@ pub(super) struct CreateUi {
     kind: Option<Loader>,
     /// The releases for each kind asked about so far (by its label).
     versions: BTreeMap<&'static str, Result<Vec<String>, String>>,
-    asking: Option<(&'static str, Receiver<Result<Vec<String>, String>>)>,
+    asking: Option<(&'static str, Receiver<Releases>)>,
     version: String,
     name: String,
     /// The folder the new server's folder is made in.
