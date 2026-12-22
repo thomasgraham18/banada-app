@@ -8,6 +8,8 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- **A Bot page in Banada Admin** (owner only): the music that's playing, where the bot posts, role menus and the
+  bot's settings, without opening the web panel. The Discord bot card moved there from Health.
 - **Movies & shows:** ask for something to watch from inside Banada, pick seasons, and see how far your requests
   are. Sign in with Plex (the account you watch with). The owner approves or declines on the same page.
 - **Banada Panel can look after several servers:** they're listed down the side with what's running and on

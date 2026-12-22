@@ -125,7 +125,7 @@ impl BotLink {
     /// One call to the bot. `Ok` is its JSON answer; `Err` is plain words.
     fn call(&self, method: reqwest::Method, route: &str, body: Option<&Value>) -> Result<Value, String> {
         if !self.is_set_up() {
-            return Err("The Discord bot isn't set up (address and token, on the Health page).".into());
+            return Err("The Discord bot isn't set up (address and token, on the Bot page).".into());
         }
         let client = reqwest::blocking::Client::builder()
             .timeout(TIMEOUT)
@@ -154,6 +154,21 @@ impl BotLink {
             return Err("The Discord bot doesn't know Banada yet. Update and restart the bot.".into());
         }
         Err(answer["error"].as_str().map(str::to_owned).unwrap_or_else(|| format!("The Discord bot answered {status}.")))
+    }
+
+    /// Was the panel password typed where the link token goes? Only the
+    /// password opens `/api/status`. `false` when the bot can't be asked.
+    pub fn has_panel_password(&self) -> bool {
+        if !self.is_set_up() {
+            return false;
+        }
+        let url = format!("{}/api/status", self.url.trim().trim_end_matches('/'));
+        reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(3))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .and_then(|client| client.get(url).bearer_auth(self.token.trim()).send())
+            .is_ok_and(|answer| answer.status().is_success())
     }
 
     /// Check the link. `Ok` says which bot answered and whether it has a channel.

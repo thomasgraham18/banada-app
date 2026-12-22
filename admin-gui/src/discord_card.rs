@@ -1,4 +1,4 @@
-//! The Discord card on the Health page, and the Minecraft server's status
+//! The link card on the Bot page, and the Minecraft server's status
 //! sent to the bot for its `/server` command (see `banada_admin::discord`).
 //!
 //! The settings live in `<workspace>\discord.json`, so the background site
@@ -148,12 +148,12 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let mut test = false;
     kit::card(ui, |ui| {
         let d = &mut app.discord;
-        ui.label(RichText::new("Discord").font(bold(16.0)).color(kit::pal::text()));
+        ui.label(RichText::new("What the bot is told").font(bold(16.0)).color(kit::pal::text()));
         ui.label(
             RichText::new(
                 "Banada Bot posts pack updates and new buddies in your updates channel, answers /server, and DMs you when a \
-                 friend asks for help, sends a report or an install fails. In Discord, pick the channel with \
-                 /banada-updates. The token is the \"Banada link token\" in the bot's log.",
+                 friend asks for help, sends a report or an install fails. It is told with the \"Banada link token\" from \
+                 the bot's log, which can only do these things.",
             )
             .color(kit::pal::text_body()),
         );
@@ -208,6 +208,12 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     });
     if save || check || test {
         let form = app.discord.form.clone();
+        // This file is read by more than this window: only the link token may
+        // be written to it.
+        if app.bot.is_panel_password(&form.token) || form.has_panel_password() {
+            app.discord.result = Some(Err("That is the panel password. This box takes the \"Banada link token\".".into()));
+            return;
+        }
         match discord::save(&ws, &form) {
             Ok(()) => app.discord.saved = form,
             Err(e) => {

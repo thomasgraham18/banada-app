@@ -461,6 +461,7 @@ dependencies = [
  "dirs",
  "ed25519-dalek",
  "eframe",
+ "egui",
  "mccp-core",
  "mccp-panel",
  "rfd",

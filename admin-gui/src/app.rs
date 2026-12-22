@@ -43,6 +43,8 @@ pub enum Screen {
     Usage,
     /// Everyone's buddy and igloo, with gifts.
     Buddies,
+    /// Banada Bot's panel.
+    Bot,
     Health,
     Builder,
 }
@@ -124,9 +126,11 @@ pub struct App {
     pub self_update: crate::self_update::SelfUpdate,
     /// Friends who pressed "Request help" (see `help`).
     pub help: crate::help::HelpDesk,
-    /// The link to the Discord bot (Health page; status for /server).
+    /// The link token to the Discord bot (Bot page; status for /server).
     pub discord: crate::discord_card::DiscordUi,
     pub signin: crate::signin_card::SignInUi,
+    /// The Bot page.
+    pub bot: crate::bot_page::BotUi,
     /// The Buddies page.
     pub buddies_ui: crate::buddies_page::BuddiesUi,
     /// The people on the Usage page, read again with `usage`.
@@ -183,6 +187,7 @@ impl App {
             signin: Default::default(),
             accounts: Default::default(),
             buddies_ui: Default::default(),
+            bot: Default::default(),
             buddy_pick: None,
             usage_focus: None,
             self_update: Default::default(),
@@ -467,6 +472,7 @@ impl eframe::App for App {
             Screen::Inbox => inbox_page::draw(self, ui),
             Screen::Usage => usage_page::draw(self, ui),
             Screen::Buddies => crate::buddies_page::draw(self, ui),
+            Screen::Bot => crate::bot_page::draw(self, ui),
             Screen::Health => crate::health_page::draw(self, ui),
             Screen::Builder => builder::draw(self, ui),
         }
@@ -542,6 +548,7 @@ pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
                 (Screen::Inbox, "Inbox", waiting),
                 (Screen::Usage, "Usage", false),
                 (Screen::Buddies, "Buddies", false),
+                (Screen::Bot, "Bot", false),
                 // Publishing lives on Health now: its dot also means "waiting to publish".
                 (Screen::Health, "Health", health_dot || pending > 0),
             ];

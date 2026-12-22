@@ -5,6 +5,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod bot_page;
 mod buddies_page;
 mod buddy_editor;
 mod builder;

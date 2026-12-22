@@ -68,6 +68,7 @@
 pub mod access;
 pub mod accounts;
 pub mod block;
+pub mod botpanel;
 pub mod buddies;
 pub mod desk;
 pub mod diag;

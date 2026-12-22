@@ -247,8 +247,6 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                 });
                 ui.add_space(16.0);
 
-                crate::discord_card::draw(app, ui);
-                ui.add_space(16.0);
                 crate::signin_card::draw(app, ui);
                 ui.add_space(16.0);
                 let Some(h) = app.health.as_ref() else { return };
