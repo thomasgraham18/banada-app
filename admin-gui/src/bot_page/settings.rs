@@ -5,12 +5,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use banada_ui as kit;
+use banada_ui::{self as kit, neon};
 use eframe::egui::{self, RichText};
 use serde_json::{json, Map, Value};
 
 use super::{channel_choices, pick, role_choices, text, text_box, BotUi, Refs, Tag};
-use crate::theme::*;
+use crate::{layout, theme::*};
 
 /// The pages shown straight away, with their names here. The rest (and any the
 /// bot adds later) are under "More".
@@ -160,7 +160,8 @@ fn open(bot: &mut BotUi, page: String) {
 fn menu(bot: &mut BotUi, ui: &mut egui::Ui, schema: &[Value]) {
     let entry = |bot: &mut BotUi, ui: &mut egui::Ui, p: &Value| {
         let id = text(&p["id"]);
-        if ui.selectable_label(bot.settings.page == id, label_of(p)).clicked() {
+        let chosen = bot.settings.page == id;
+        if layout::rail_row(ui, kit::pal::cyan(), &label_of(p), "", None, chosen).clicked() && !chosen {
             open(bot, id);
         }
     };
@@ -197,36 +198,44 @@ fn page(bot: &mut BotUi, ui: &mut egui::Ui, schema: &[Value], guilds: &[super::G
     if !current || bot.settings.stale {
         bot.want(&egui, Tag::Package(guild.clone(), id.clone()), format!("/api/guilds/{guild}/panel/{id}"));
     }
-    if id == "bot" {
-        bot_wide(bot, ui);
-        ui.add_space(10.0);
-    }
+    // Every server's settings come first on the bot's own page.
+    let wide = usize::from(id == "bot");
+    let package = if current { schema.iter().find(|p| p["id"] == id.as_str()) } else { None };
+    let shown: Vec<Value> = package.and_then(|p| p["sections"].as_array().cloned()).unwrap_or_default();
+    let count = wide + shown.len();
+    let across = (((ui.available_width() + neon::column_gap()) / (360.0 + neon::column_gap())) as usize).clamp(1, 3).min(count.max(1));
+    let parts: Vec<_> = (0..across).map(|i| neon::column(1.0, i % 2)).collect();
+    let sections = bot.settings.sections.clone();
+    neon::columns(ui, &parts, |ui, column| {
+        for n in (0..count).filter(|n| n % across == column) {
+            if n < wide {
+                bot_wide(bot, ui);
+            } else {
+                let i = n - wide;
+                let section = &shown[i];
+                let data = sections.get(i).cloned().unwrap_or_default();
+                ui.push_id(("section", &id, i), |ui| {
+                    layout::card(ui, &text(&section["title"]), |_| (), |ui| {
+                        if let Some(help) = section["help"].as_str() {
+                            neon::note(ui, help);
+                        }
+                        ui.add_space(4.0);
+                        match section["kind"].as_str().unwrap_or("") {
+                            "config" | "row" => form_section(bot, ui, &id, i, section, &data),
+                            "list" => list_section(bot, ui, &id, i, section, &data),
+                            "view" => view_section(bot, ui, &id, i, section, &data),
+                            "commandLevels" => level_section(bot, ui, &data),
+                            "oauth" => oauth_section(bot, ui),
+                            _ => {}
+                        }
+                    });
+                });
+            }
+            ui.add_space(neon::section_gap());
+        }
+    });
     if !current {
         ui.spinner();
-        return;
-    }
-    let Some(pkg) = schema.iter().find(|p| p["id"] == id.as_str()) else { return };
-    let sections = bot.settings.sections.clone();
-    for (i, section) in pkg["sections"].as_array().into_iter().flatten().enumerate() {
-        let data = sections.get(i).cloned().unwrap_or_default();
-        ui.push_id(("section", &id, i), |ui| {
-            kit::card(ui, |ui| {
-                ui.label(RichText::new(text(&section["title"])).font(bold(15.0)).color(kit::pal::text()));
-                if let Some(help) = section["help"].as_str() {
-                    ui.label(RichText::new(help).color(kit::pal::muted()));
-                }
-                ui.add_space(4.0);
-                match section["kind"].as_str().unwrap_or("") {
-                    "config" | "row" => form_section(bot, ui, &id, i, section, &data),
-                    "list" => list_section(bot, ui, &id, i, section, &data),
-                    "view" => view_section(bot, ui, &id, i, section, &data),
-                    "commandLevels" => level_section(bot, ui, &data),
-                    "oauth" => oauth_section(bot, ui),
-                    _ => {}
-                }
-            });
-        });
-        ui.add_space(10.0);
     }
 }
 
@@ -682,8 +691,7 @@ fn bot_wide(bot: &mut BotUi, ui: &mut egui::Ui) {
     };
     let Some((form, saved)) = &mut bot.settings.bot else { return };
     let (mut save, mut post) = (false, false);
-    kit::card(ui, |ui| {
-        ui.label(RichText::new("For every server").font(bold(15.0)).color(kit::pal::text()));
+    layout::card(ui, "For every server", |_| (), |ui| {
         ui.label(RichText::new("A server's own settings, below, win over these.").color(kit::pal::muted()));
         let check = |ui: &mut egui::Ui, form: &mut Value, key: &str, label: &str| {
             let mut on = form[key] == true;

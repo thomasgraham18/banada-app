@@ -4,13 +4,13 @@
 
 use std::time::{Duration, Instant};
 
-use banada_ui as kit;
+use banada_ui::{self as kit, neon};
 use eframe::egui::{self, RichText};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use super::{channel_choices, pick, role_choices, text, text_box, BotUi, Tag};
-use crate::theme::*;
+use crate::{layout, theme::*};
 
 /// The bot's limits.
 const MAX_OPTIONS: usize = 20;
@@ -238,24 +238,7 @@ pub(super) fn draw(bot: &mut BotUi, ui: &mut egui::Ui) {
     }
     actions(bot, ui);
     ui.add_space(10.0);
-    let wide = ui.available_width() >= 760.0;
-    if wide {
-        let total = ui.available_width();
-        let side = (total * 0.34).min(340.0);
-        ui.horizontal_top(|ui| {
-            ui.allocate_ui_with_layout(
-                egui::vec2(total - side - 14.0, 0.0),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| editor(bot, ui),
-            );
-            ui.add_space(6.0);
-            ui.allocate_ui_with_layout(egui::vec2(side, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| beside(bot, ui));
-        });
-    } else {
-        editor(bot, ui);
-        ui.add_space(12.0);
-        beside(bot, ui);
-    }
+    editor(bot, ui);
 }
 
 /// The preview, the publish log and the picks, asked for as they go stale.
@@ -289,30 +272,34 @@ fn actions(bot: &mut BotUi, ui: &mut egui::Ui) {
     let egui = ui.ctx().clone();
     let dirty = bot.roles.dirty();
     let idle = !bot.roles.running() && !bot.busy(&Tag::BoardRun) && !bot.busy(&Tag::BoardSave);
-    ui.horizontal_wrapped(|ui| {
-        if primary_button(ui, "Publish to Discord", idle) {
-            save_and_run(bot, &egui, "publish");
-        }
-        if outline_button(ui, "Save", dirty && idle) {
-            bot.roles.then = None;
-            save(bot, &egui);
-        }
-        if outline_button(ui, "Create missing roles", idle) {
-            save_and_run(bot, &egui, "create-roles");
-        }
-        if bot.sure(ui, "restyle", "Restyle roles", idle) {
-            save_and_run(bot, &egui, "restyle");
-        }
-        if bot.sure(ui, "repost", "Repost all", idle) {
-            save_and_run(bot, &egui, "repost");
-        }
-        if dirty {
-            if bot.sure(ui, "undo-board", "Undo changes", idle) {
-                bot.roles.board = bot.roles.saved.clone();
+    // The page's one coral button sits at the far right.
+    let mut publish = false;
+    kit::split_row(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            if outline_button(ui, "Save", dirty && idle) {
+                bot.roles.then = None;
+                save(bot, &egui);
             }
-            ui.label(RichText::new("Unsaved changes").color(kit::pal::amber()));
-        }
-    });
+            if outline_button(ui, "Create missing roles", idle) {
+                save_and_run(bot, &egui, "create-roles");
+            }
+            if bot.sure(ui, "restyle", "Restyle roles", idle) {
+                save_and_run(bot, &egui, "restyle");
+            }
+            if bot.sure(ui, "repost", "Repost all", idle) {
+                save_and_run(bot, &egui, "repost");
+            }
+            if dirty {
+                if bot.sure(ui, "undo-board", "Undo changes", idle) {
+                    bot.roles.board = bot.roles.saved.clone();
+                }
+                ui.label(RichText::new("Unsaved changes").color(kit::pal::amber()));
+            }
+        });
+    }, |ui| publish = primary_button(ui, "Publish to Discord", idle));
+    if publish {
+        save_and_run(bot, &egui, "publish");
+    }
 }
 
 fn editor(bot: &mut BotUi, ui: &mut egui::Ui) {
@@ -328,77 +315,93 @@ fn editor(bot: &mut BotUi, ui: &mut egui::Ui) {
     let before = board.clone();
     let mut template = false;
 
-    kit::card(ui, |ui| {
-        field_label(ui, "Channel to post in");
-        pick(ui, "board-channel", &mut board.channel_id, &channels, 260.0);
-        ui.checkbox(&mut board.remove_unknown, "Remove reactions that are not one of the options");
-        ui.checkbox(&mut board.raise_new_roles, "Put new roles just below the bot's role, so their colour shows");
-        field_label(ui, "Intro message (optional, posted first)");
-        text_box(ui, &mut board.intro.content, 2);
-    });
-    ui.add_space(10.0);
-
-    ui.horizontal_wrapped(|ui| {
-        for (i, group) in board.groups.iter().enumerate() {
-            if ui.selectable_label(bot.roles.group == i, &group.name).clicked() {
-                bot.roles.group = i;
-            }
-        }
-        if kit::small_button(ui, "Add group", board.groups.len() < MAX_GROUPS) {
-            board.groups.push(Group {
-                id: new_id(),
-                name: "New group".into(),
-                kind: "colour".into(),
-                exclusive: true,
-                ..Default::default()
-            });
-            bot.roles.group = board.groups.len() - 1;
-        }
-        template = bot.sure(ui, "template", "Load starter template", !bot.busy(&Tag::Template));
-    });
-    ui.add_space(6.0);
-
     let at = bot.roles.group.min(board.groups.len().saturating_sub(1));
     let mut remove_group = false;
-    if let Some(group) = board.groups.get_mut(at) {
-        kit::card(ui, |ui| {
-            field_label(ui, "Group name (only shown here)");
-            text_field(ui, &mut group.name, true);
-            ui.horizontal_wrapped(|ui| {
-                field_label(ui, "Type");
-                let kinds = [("colour", "Colour roles"), ("icon", "Role icons"), ("plain", "Plain roles")]
-                    .map(|(v, l)| (v.to_owned(), l.to_owned()));
-                pick(ui, "group-kind", &mut group.kind, &kinds, 150.0);
-                field_label(ui, "Role name prefix");
-                ui.add(egui::TextEdit::singleline(&mut group.role_prefix).desired_width(140.0));
+    let two = board.groups.get(at).is_some_and(|g| g.menus.len() > 1);
+    let mut parts = vec![neon::column(1.0, 0), neon::column(1.1, 0)];
+    if two {
+        parts.push(neon::column(1.1, 0));
+    }
+    parts.push(neon::column(1.0, 1));
+    let last = parts.len() - 1;
+    let mut gone = None;
+    neon::columns(ui, &parts, |ui, part| {
+        if part == last {
+            beside(bot, ui);
+            return;
+        }
+        if part == 0 {
+            layout::card(ui, "Where it posts", |_| (), |ui| {
+                field_label(ui, "Channel to post in");
+                pick(ui, "board-channel", &mut board.channel_id, &channels, 260.0);
+                ui.checkbox(&mut board.remove_unknown, "Remove reactions that are not one of the options");
+                ui.checkbox(&mut board.raise_new_roles, "Put new roles just below the bot's role, so their colour shows");
+                field_label(ui, "Intro message (optional, posted first)");
+                text_box(ui, &mut board.intro.content, 2);
             });
-            ui.checkbox(&mut group.exclusive, "Members keep only one role from this group");
-            egui::CollapsingHeader::new(match group.required_role_ids.len() {
-                0 => "Who may pick: everyone".to_owned(),
-                n => format!("Who may pick: {}", plural(n, "role")),
-            })
-            .id_salt("group-required")
-            .show(ui, |ui| {
-                for (id, name) in &roles {
-                    let mut on = group.required_role_ids.contains(id);
-                    if ui.checkbox(&mut on, name).changed() {
-                        if on {
-                            group.required_role_ids.push(id.clone());
-                        } else {
-                            group.required_role_ids.retain(|r| r != id);
+            ui.add_space(neon::section_gap());
+            layout::card(ui, "Groups", |_| (), |ui| {
+                let names: Vec<&str> = board.groups.iter().map(|g| g.name.as_str()).collect();
+                if let Some(i) = kit::name_tabs(ui, &names, at) {
+                    bot.roles.group = i;
+                }
+                ui.horizontal_wrapped(|ui| {
+                    if kit::small_button(ui, "Add group", board.groups.len() < MAX_GROUPS) {
+                        board.groups.push(Group {
+                            id: new_id(),
+                            name: "New group".into(),
+                            kind: "colour".into(),
+                            exclusive: true,
+                            ..Default::default()
+                        });
+                        bot.roles.group = board.groups.len() - 1;
+                    }
+                    template = bot.sure(ui, "template", "Load starter template", !bot.busy(&Tag::Template));
+                });
+                let Some(group) = board.groups.get_mut(at) else { return };
+                neon::rule(ui);
+                field_label(ui, "Group name (only shown here)");
+                text_field(ui, &mut group.name, true);
+                ui.horizontal_wrapped(|ui| {
+                    field_label(ui, "Type");
+                    let kinds = [("colour", "Colour roles"), ("icon", "Role icons"), ("plain", "Plain roles")]
+                        .map(|(v, l)| (v.to_owned(), l.to_owned()));
+                    pick(ui, "group-kind", &mut group.kind, &kinds, 150.0);
+                    field_label(ui, "Role name prefix");
+                    ui.add(egui::TextEdit::singleline(&mut group.role_prefix).desired_width(140.0));
+                });
+                ui.checkbox(&mut group.exclusive, "Members keep only one role from this group");
+                egui::CollapsingHeader::new(match group.required_role_ids.len() {
+                    0 => "Who may pick: everyone".to_owned(),
+                    n => format!("Who may pick: {}", plural(n, "role")),
+                })
+                .id_salt("group-required")
+                .show(ui, |ui| {
+                    for (id, name) in &roles {
+                        let mut on = group.required_role_ids.contains(id);
+                        if ui.checkbox(&mut on, name).changed() {
+                            if on {
+                                group.required_role_ids.push(id.clone());
+                            } else {
+                                group.required_role_ids.retain(|r| r != id);
+                            }
                         }
                     }
-                }
+                });
+                field_label(ui, "Header (above the first menu)");
+                text_box(ui, &mut group.header, 2);
+                remove_group = bot.sure(ui, "remove-group", "Remove group", true);
             });
-            field_label(ui, "Header (above the first menu)");
-            text_box(ui, &mut group.header, 2);
-            remove_group = bot.sure(ui, "remove-group", "Remove group", true);
-        });
+            return;
+        }
+        // The group's menus, shared out between the middle columns.
+        let Some(group) = board.groups.get_mut(at) else { return };
         let colour = group.kind == "colour";
-        let mut gone = None;
-        for (mi, menu) in group.menus.iter_mut().enumerate() {
-            ui.add_space(10.0);
-            kit::card(ui, |ui| {
+        let across = last - 1;
+        let count = group.menus.len();
+        for (mi, menu) in group.menus.iter_mut().enumerate().filter(|(mi, _)| mi % across == part - 1) {
+            let title = if menu.title.is_empty() { format!("Menu {}", mi + 1) } else { menu.title.clone() };
+            layout::card(ui, &title, |_| (), |ui| {
                 ui.push_id(("menu", menu.id.clone()), |ui| {
                     field_label(ui, "Menu title");
                     text_field(ui, &mut menu.title, true);
@@ -419,14 +422,14 @@ fn editor(bot: &mut BotUi, ui: &mut egui::Ui) {
                     });
                 });
             });
+            ui.add_space(neon::section_gap());
         }
-        if let Some(mi) = gone {
-            group.menus.remove(mi);
-        }
-        ui.add_space(8.0);
-        if kit::small_button(ui, "Add menu", group.menus.len() < MAX_MENUS) {
+        if part == 1 && kit::small_button(ui, "Add menu", count < MAX_MENUS) {
             group.menus.push(Menu { id: new_id(), title: "New menu".into(), ..Default::default() });
         }
+    });
+    if let (Some(mi), Some(group)) = (gone, board.groups.get_mut(at)) {
+        group.menus.remove(mi);
     }
     if remove_group {
         board.groups.remove(at);
@@ -499,9 +502,8 @@ fn options(ui: &mut egui::Ui, menu: &mut Menu, colour: bool, roles: &[(String, S
 fn beside(bot: &mut BotUi, ui: &mut egui::Ui) {
     let r = &bot.roles;
     if r.job["name"].as_str().is_some_and(|n| !n.is_empty()) {
-        kit::card(ui, |ui| {
-            let running = if r.running() { " (running…)" } else { "" };
-            kit::section_label(ui, &format!("{}{running}", text(&r.job["name"])));
+        let running = if r.running() { " (running…)" } else { "" };
+        layout::card(ui, &format!("{}{running}", text(&r.job["name"])), |_| (), |ui| {
             let color = if r.job["ok"] == false { kit::pal::error() } else { kit::pal::text_body() };
             for line in r.job["lines"].as_array().into_iter().flatten() {
                 ui.label(RichText::new(text(line)).color(color));
@@ -510,8 +512,7 @@ fn beside(bot: &mut BotUi, ui: &mut egui::Ui) {
         ui.add_space(10.0);
     }
     let roles = bot.refs.get(&bot.guild).and_then(|refs| refs.roles.clone()).unwrap_or_default();
-    kit::card(ui, |ui| {
-        kit::section_label(ui, "How it looks in Discord");
+    layout::card(ui, "How it looks in Discord", |_| (), |ui| {
         if r.preview.is_empty() {
             ui.label(RichText::new("Nothing to post yet.").color(kit::pal::muted()));
         }
@@ -528,8 +529,7 @@ fn beside(bot: &mut BotUi, ui: &mut egui::Ui) {
         }
     });
     ui.add_space(10.0);
-    kit::card(ui, |ui| {
-        kit::section_label(ui, "Latest picks");
+    layout::card(ui, "Latest picks", |_| (), |ui| {
         if r.activity.is_empty() {
             ui.label(RichText::new("Nothing yet.").color(kit::pal::muted()));
         }

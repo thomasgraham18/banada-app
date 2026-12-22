@@ -2,12 +2,12 @@
 //! site server uses (the card that used to be on Health).
 
 use banada_admin::botpanel;
-use banada_ui::{self as kit, Side};
+use banada_ui::{self as kit, neon};
 use eframe::egui::{self, RichText};
 use serde_json::{json, Value};
 
 use super::{channel_choices, pick, role_choices, text, BotUi, Tag};
-use crate::{app::App, config, theme::*};
+use crate::{app::App, config, layout, theme::*};
 
 #[derive(Default)]
 pub struct State {
@@ -31,20 +31,51 @@ pub(super) fn answered(bot: &mut BotUi, tag: Tag, answer: Value) {
 }
 
 pub(super) fn draw(app: &mut App, ui: &mut egui::Ui) {
-    #[derive(Clone, Copy)]
-    enum Card {
-        Music,
-        Posts,
-        Discord,
-        Footer,
-    }
-    let cards = [(Card::Music, Side::Left), (Card::Posts, Side::Right), (Card::Discord, Side::Left), (Card::Footer, Side::Right)];
-    kit::board(ui, 0.5, &cards, |ui, card| match card {
-        Card::Music => music(&mut app.bot, ui),
-        Card::Posts => posts(&mut app.bot, ui),
-        Card::Discord => crate::discord_card::draw(app, ui),
-        Card::Footer => footer(&mut app.bot, ui),
+    let parts = [neon::column(1.1, 0), neon::column(0.9, 0), neon::column(1.0, 1), neon::column(1.0, 1)];
+    neon::columns(ui, &parts, |ui, part| match part {
+        0 => music(&mut app.bot, ui),
+        1 => up_next(&mut app.bot, ui),
+        2 => {
+            posts(&mut app.bot, ui);
+            ui.add_space(neon::section_gap());
+            footer(&mut app.bot, ui);
+        }
+        _ => crate::discord_card::draw(app, ui),
     });
+}
+
+/// What is waiting to play, on each server that plays.
+fn up_next(bot: &mut BotUi, ui: &mut egui::Ui) {
+    let egui = ui.ctx().clone();
+    let guilds = bot.status.as_ref().and_then(|s| s["guilds"].as_array()).cloned().unwrap_or_default();
+    let idle = !bot.busy(&Tag::Music);
+    let mut act: Option<(String, Value)> = None;
+    layout::card(ui, "Up next", |_| (), |ui| {
+        let mut any = false;
+        for g in guilds.iter().filter(|g| g["queue"].is_object()) {
+            let id = text(&g["id"]);
+            for (i, song) in g["queue"]["upcoming"].as_array().into_iter().flatten().enumerate() {
+                any = true;
+                kit::split_row(
+                    ui,
+                    |ui| ui.label(RichText::new(text(&song["name"])).color(kit::pal::text_body())),
+                    |ui| {
+                        if kit::small_button(ui, "Remove", idle) {
+                            act = Some((id.clone(), json!({ "index": i + 1 })));
+                        }
+                        ui.label(RichText::new(text(&song["duration"])).color(kit::pal::muted()));
+                    },
+                );
+                neon::rule(ui);
+            }
+        }
+        if !any {
+            neon::note(ui, "Nothing waiting.");
+        }
+    });
+    if let Some((g, body)) = act {
+        bot.ask(&egui, Tag::Music, "POST", format!("/api/music/{g}/remove"), Some(body));
+    }
 }
 
 fn music(bot: &mut BotUi, ui: &mut egui::Ui) {
@@ -52,8 +83,7 @@ fn music(bot: &mut BotUi, ui: &mut egui::Ui) {
     let guilds = bot.status.as_ref().and_then(|s| s["guilds"].as_array()).cloned().unwrap_or_default();
     let idle = !bot.busy(&Tag::Music);
     let mut act: Option<(String, &str, Value)> = None;
-    kit::card(ui, |ui| {
-        ui.label(RichText::new("Music").font(bold(16.0)).color(kit::pal::text()));
+    layout::card(ui, "Music", |_| (), |ui| {
         let playing: Vec<_> = guilds.iter().filter(|g| g["queue"].is_object()).collect();
         if playing.is_empty() {
             ui.label(RichText::new("Nothing playing.").color(kit::pal::muted()));
@@ -97,24 +127,6 @@ fn music(bot: &mut BotUi, ui: &mut egui::Ui) {
                     bot.overview.volume = Some((id.clone(), volume));
                 }
             });
-            let upcoming = q["upcoming"].as_array().cloned().unwrap_or_default();
-            if !upcoming.is_empty() {
-                ui.add_space(6.0);
-                kit::section_label(ui, "Up next");
-                for (i, song) in upcoming.iter().enumerate() {
-                    kit::split_row(
-                        ui,
-                        |ui| ui.label(RichText::new(text(&song["name"])).color(kit::pal::text_body())),
-                        |ui| {
-                            if kit::small_button(ui, "Remove", idle) {
-                                act = Some((id.clone(), "remove", json!({ "index": i + 1 })));
-                            }
-                            ui.label(RichText::new(text(&song["duration"])).color(kit::pal::muted()));
-                        },
-                    );
-                    kit::divider(ui);
-                }
-            }
         }
     });
     if let Some((g, action, body)) = act {
@@ -129,8 +141,7 @@ fn posts(bot: &mut BotUi, ui: &mut egui::Ui) {
     }
     bot.want_refs(&egui);
     let mut save = false;
-    kit::card(ui, |ui| {
-        ui.label(RichText::new("Where Banada posts").font(bold(16.0)).color(kit::pal::text()));
+    layout::card(ui, "Where Banada posts", |_| (), |ui| {
         if bot.overview.saved.is_none() {
             let words = if bot.calls.failed.contains(&Tag::Updates) {
                 "Update and restart the bot to pick the channel here. Until then, use /banada-updates in Discord."
@@ -179,9 +190,10 @@ fn footer(bot: &mut BotUi, ui: &mut egui::Ui) {
     let Some(panel) = bot.panel.clone() else { return };
     let status = bot.status.clone().unwrap_or_default();
     let mut forget = false;
-    kit::card(ui, |ui| {
-        kit::split_row(
+    layout::card(ui, "The bot", |_| (), |ui| {
+        kit::split_row_or_stack(
             ui,
+            "bot-footer",
             |ui| {
                 let servers = status["guilds"].as_array().map_or(0, Vec::len);
                 ui.label(

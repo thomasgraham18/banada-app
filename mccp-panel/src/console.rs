@@ -21,7 +21,7 @@ fn color(line: &Line) -> Color32 {
     }
 }
 
-pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi) -> Option<Do> {
+pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, room: f32) -> Option<Do> {
     let mut todo = None;
     let alive = page.alive();
 
@@ -35,8 +35,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi) -> Option<Do> {
     ui.add_space(8.0);
 
     // The command box sits at the bottom; the output takes the rest.
-    let box_height = 52.0;
-    let height = (ui.available_height() - box_height).max(120.0);
+    let height = (room - 110.0).max(120.0);
     let lines: Vec<Line> = match &page.process {
         Some(p) => {
             let needle = page.console_filter.trim().to_lowercase();
@@ -50,7 +49,8 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi) -> Option<Do> {
         None => Vec::new(),
     };
     egui::Frame::new()
-        .stroke(egui::Stroke::new(1.0, look().line))
+        .stroke(egui::Stroke::new(1.0, look().line_soft))
+        .corner_radius(8)
         .inner_margin(egui::Margin::symmetric(12, 8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());

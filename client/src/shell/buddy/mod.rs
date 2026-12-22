@@ -8,6 +8,7 @@
 //! going on, else `talk` (when it speaks and what about) with the words in
 //! `smalltalk` and the running jokes in `jokes`. While music plays it dances:
 //! `jam`. A friend's buddy over for a visit: `visit`.
+//! The row of friends on Home: `lineup`; the card it opens: `profile`.
 
 mod growth;
 mod hatch;
@@ -22,6 +23,7 @@ pub(in crate::shell) use page::day_words;
 mod corner;
 mod ellie;
 mod potter;
+mod profile;
 mod quiz;
 mod smalltalk;
 mod story;
@@ -348,18 +350,18 @@ fn met(seed: &str, done: quiz::Done, hatched: bool, taken: &[Species]) -> Met {
 /// next picture of it too. `None`: nothing should move. For the one or two a
 /// page is about; a list of them uses `aura_time`.
 pub fn alive(ui: &egui::Ui, d: &Dressed, moves: bool) -> Option<f64> {
-    if !moves || !ui.input(|i| i.focused) {
+    if !moves || !kit::smooth::watched(ui.ctx()) {
         return None;
     }
-    ui.ctx().request_repaint_after(Duration::from_secs_f64(1.0 / buddy3d::FRAMES));
+    kit::smooth::next(ui.ctx());
     aura_time(ui, d, moves).or_else(|| Some(ui.input(|i| i.time)))
 }
 
 /// The time that moves a buddy's aura; asks for the next picture of it too.
 /// `None`: it has none, or nothing should move.
 pub fn aura_time(ui: &egui::Ui, d: &Dressed, moves: bool) -> Option<f64> {
-    let aura = d.buddy.aura.as_ref().filter(|_| moves && ui.input(|i| i.focused))?;
-    ui.ctx().request_repaint_after(Duration::from_secs_f64(kit::aura::next_frame(aura)));
+    d.buddy.aura.as_ref().filter(|_| moves && kit::smooth::watched(ui.ctx()))?;
+    kit::smooth::next(ui.ctx());
     Some(ui.input(|i| i.time))
 }
 
@@ -1146,7 +1148,7 @@ impl BuddyUi {
         let lamps = igloo.uses(Item::PathLamps).then_some(Item::PathLamps);
         for item in igloo.dome_light().into_iter().chain(lamps) {
             let n = finishes::shown(&igloo.finishes, Thing::Item(item));
-            let time = ui.input(|i| (moves && i.focused).then_some(i.time));
+            let time = (moves && kit::smooth::watched(ui.ctx())).then(|| ui.input(|i| i.time));
             kit::finish::paint(ui.painter(), n, time, |p| igloo_art::paint_lights(p, item, place));
         }
         corner::paint(ui, igloo, place, left, ground, moves, k, lamps.is_some());
@@ -1555,7 +1557,7 @@ impl BuddyUi {
         let painter = ui.painter();
         // Marked while its page is open. No box on hover: the buddy stands free.
         if open {
-            painter.rect_filled(rect, 0, kit::accent().gamma_multiply(0.07));
+            painter.rect_filled(rect, kit::radius::BUTTON, kit::accent().gamma_multiply(0.07));
         }
         let asleep = self.asleep();
         // A little left of the middle: what it holds is on its right.
@@ -2054,7 +2056,7 @@ pub fn speech_tag(ui: &mut egui::Ui, area: Rect, tip: Pos2, words: &str, link: O
         }
         clicked = response.clicked();
     }
-    painter.rect_filled(rect, 0, kit::look().ground);
+    painter.rect_filled(rect, kit::radius::BUTTON, kit::look().ground);
     kit::paint::neon_rect(&painter, rect, 1.0, line, 0.5);
     let top = pos2(tip.x, rect.bottom());
     painter.add(egui::Shape::line(vec![top - vec2(8.0, 0.0), tip, top + vec2(8.0, 0.0)], Stroke::new(1.0, line)));
@@ -2079,7 +2081,7 @@ fn hat_row(ui: &mut egui::Ui, hat: Hat, earned: bool, worn: bool, stage: Stage) 
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), sense);
     let painter = ui.painter();
     if wearable && response.hovered() {
-        painter.rect_filled(rect, 0, kit::accent().gamma_multiply(0.05));
+        painter.rect_filled(rect, kit::radius::BUTTON, kit::accent().gamma_multiply(0.05));
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
     painter.hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, kit::look().line_soft));

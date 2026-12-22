@@ -12,6 +12,19 @@ mod ui_testing;
 #[cfg(all(feature = "ui-testing", not(debug_assertions)))]
 compile_error!("ui-testing is for debug builds only: it lets other programs drive the app");
 
+/// The graphics drivers look for these two in a program (`build.rs` makes them
+/// seen): on a PC with two graphics cards, run on the fast one.
+#[cfg(all(windows, target_env = "msvc"))]
+#[allow(non_upper_case_globals)]
+mod fast_card {
+    #[no_mangle]
+    #[used]
+    pub static NvOptimusEnablement: u32 = 1;
+    #[no_mangle]
+    #[used]
+    pub static AmdPowerXpressRequestHighPerformance: u32 = 1;
+}
+
 fn main() -> eframe::Result {
     let started = std::time::Instant::now();
     // Before anything is read or written.

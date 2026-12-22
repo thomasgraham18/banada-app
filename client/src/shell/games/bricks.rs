@@ -8,6 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use banada_core::buddy::Friend;
 use banada_ui::{
     brick_art::{self, Icon, Place},
+    igloo_art,
     sprite::Pose,
 };
 
@@ -107,6 +108,8 @@ pub struct Bricks {
     says: Option<String>,
     said_at: Option<f64>,
     dice: Dice,
+    /// When the foreman was last clicked.
+    nodded: Option<Instant>,
 }
 
 fn now_secs() -> u64 {
@@ -230,11 +233,12 @@ impl Bricks {
         }
         title_row(ui, "Mini-games · idle", "Brick by Brick", |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
-            let galley = ui.painter().layout_job(kit::spaced_job(&save.shown().words(), mono(32.0), kit::pal::warm_white(), 0.04));
-            let (rect, _) = ui.allocate_exact_size(vec2(galley.size().x + 40.0, galley.size().y), Sense::hover());
+            let total = kit::roll::roll(ui.ctx(), ui.scope_id().with("shells"), save.shown(), kit::roll::Form::Words);
+            let size = total.size(ui.painter(), &mono(32.0), 0.04);
+            let (rect, _) = ui.allocate_exact_size(vec2(size.x + 40.0, size.y), Sense::hover());
             let icon = Rect::from_center_size(pos2(rect.left() + 15.0, rect.center().y), Vec2::splat(30.0));
             igloo_art::paint_shell(ui.painter(), icon);
-            ui.painter().galley(pos2(rect.left() + 40.0, rect.top()), galley, kit::pal::warm_white());
+            total.paint(ui.painter(), pos2(rect.left() + 40.0, rect.center().y), &mono(32.0), 0.04, kit::pal::warm_white());
             kit::mono_label(ui, &words, 11.0, kit::accent(), 0.1);
         });
         let nav = menu(ui, Page::Bricks, &Who::of(desk.settings.get()));
@@ -419,11 +423,13 @@ impl Bricks {
         }
         brick_art::paint_stack(ui.painter(), pos2(rect.right() - 46.0, ground), 50.0, kit::accent());
 
+        self.foreman(ui, pos2(rect.right() - 126.0, ground), desk.moves);
+
         // The buddy's words, in the sky over home.
         let time = ui.input(|i| i.time);
         match (&self.says, self.said_at) {
             (Some(says), Some(at)) if time - at < SPOKEN => {
-                let tag = Rect::from_min_max(pos2(rect.left() + 244.0, rect.top()), pos2((rect.left() + 500.0).min(rect.right() - 96.0), ground - 24.0));
+                let tag = Rect::from_min_max(pos2(rect.left() + 244.0, rect.top()), pos2((rect.left() + 500.0).min(rect.right() - 176.0), ground - 24.0));
                 buddy::speech_tag(ui, tag, pos2(tag.left() + 14.0, ground - 8.0), says, None, false);
             }
             _ => self.says = None,
@@ -431,6 +437,33 @@ impl Bricks {
 
         if build {
             self.build(desk, friends, time);
+        }
+    }
+
+    /// Hunter, the foreman: sits on the half-built wall and watches the work.
+    /// He says nothing; a click gets the slow blink.
+    fn foreman(&mut self, ui: &mut egui::Ui, foot: Pos2, moves: bool) {
+        const BLINK: f64 = 2.5;
+        const WALL: f32 = 30.0;
+        const SCALE: f32 = 2.6;
+        brick_art::paint_half_wall(ui.painter(), foot, WALL, kit::accent());
+        let moving = moves && kit::smooth::watched(ui.ctx());
+        let since = self.nodded.map(|at| at.elapsed().as_secs_f64()).filter(|t| *t < BLINK);
+        let (clip, t) = match since {
+            Some(t) if moving => ("blink", t),
+            _ => ("sit", if moving { ui.input(|i| i.time) } else { 0.0 }),
+        };
+        let seat = foot - vec2(0.0, brick_art::wall_seat(WALL));
+        igloo_art::paint_foreman(ui.painter(), clip, t, moving, seat, SCALE);
+        if moving {
+            kit::smooth::next(ui.ctx());
+        }
+        let hit = Rect::from_min_max(seat - vec2(10.0, 22.0) * SCALE, foot + vec2(10.0 * SCALE, 0.0));
+        let response = ui.interact(hit, ui.scope_id().with("foreman"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Hunter"));
+        if response.on_hover_text("Hunter, the foreman").clicked() {
+            self.nodded = Some(Instant::now());
+            ui.ctx().request_repaint();
         }
     }
 
@@ -491,8 +524,8 @@ impl Bricks {
         let painter = ui.painter();
         let hot = response.hovered() || hopping;
         // Solid ground first: a big aura reaches this far.
-        painter.rect_filled(button, 0, kit::look().ground);
-        painter.rect_filled(button, 0, kit::pal::coral().gamma_multiply(if hot { 0.14 } else { 0.05 }));
+        painter.rect_filled(button, kit::radius::BUTTON, kit::look().ground);
+        painter.rect_filled(button, kit::radius::BUTTON, kit::pal::coral().gamma_multiply(if hot { 0.14 } else { 0.05 }));
         kit::paint::neon_rect(painter, button, 2.0, kit::pal::coral(), if hot { 0.9 } else { 0.6 });
         brick_art::paint_icon(painter, Rect::from_center_size(pos2(button.left() + 34.0, button.center().y), Vec2::splat(36.0)), Icon::Brick, kit::pal::coral());
         centred(painter, pos2(button.center().x + 22.0, button.center().y), "Cut a brick", 13.0, kit::pal::coral(), 0.16);
@@ -862,7 +895,7 @@ impl Bricks {
         ui.add_space(space::M);
         let newest: Vec<Globe> = globes.into_iter().rev().collect();
         grid(ui, &newest, 160.0, 6, 176.0, |ui, rect, _, globe| {
-            ui.painter().rect_stroke(rect, 0, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
+            ui.painter().rect_stroke(rect, kit::radius::BUTTON, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
             let painter = ui.painter();
             brick_art::paint_globe(painter, Rect::from_center_size(pos2(rect.center().x, rect.top() + 54.0), vec2(80.0, 90.0)), kit::accent(), kit::pal::violet());
             painter.text(pos2(rect.center().x, rect.top() + 116.0), Align2::CENTER_CENTER, format!("Winter {}", globe.night), text_strong(15.0), kit::pal::warm_white());
@@ -1058,10 +1091,10 @@ impl Row<'_> {
 fn draw_price(painter: &Painter, rect: Rect, over: &str, words: &str, can: bool, hovered: bool) {
     let color = if can { kit::pal::mint() } else { kit::pal::muted() };
     if can {
-        painter.rect_filled(rect, 0, color.gamma_multiply(if hovered { 0.14 } else { 0.05 }));
+        painter.rect_filled(rect, kit::radius::BUTTON, color.gamma_multiply(if hovered { 0.14 } else { 0.05 }));
         kit::paint::neon_rect(painter, rect, 1.0, color, if hovered { 0.8 } else { 0.4 });
     } else {
-        painter.rect_stroke(rect, 0, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
+        painter.rect_stroke(rect, kit::radius::BUTTON, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
     }
     let size = if words.chars().count() > 11 { 9.5 } else { 11.0 };
     let mut middle = rect.center();

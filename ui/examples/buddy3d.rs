@@ -28,11 +28,13 @@ fn wave(t: f32) -> Stance<'static> {
     let turn = |x, y, z| Move { turn: [x, y, z], ..Move::default() };
     let breath = 0.02 * (2.0 * a).sin();
     Stance {
+        from: None,
         yaw: -0.2 + 0.25 * a.sin(),
         without: &[],
         worn: Vec::new(),
         scarf: None,
         clip: None,
+        around: None,
         moves: vec![
             ("body", Move { stretch: [1.0 - breath / 2.0, 1.0 + breath, 1.0 - breath / 2.0], ..Move::default() }),
             ("head", Move { lift: 7.4 * breath, ..turn(0.04 * (2.0 * a).sin(), 0.22 * a.sin(), -0.15 * up) }),

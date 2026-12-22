@@ -1,0 +1,289 @@
+//! What makes the 3D buddies look alive between and on top of the moves made
+//! in Blender: one move flows into the next, and while one just stands it
+//! also looks around, blinks, twitches an ear and sways its tail, each in its
+//! own time, so no two are in step and no loop is seen to come round.
+
+use std::{
+    collections::HashMap,
+    f32::consts::TAU,
+    hash::{DefaultHasher, Hash, Hasher},
+    sync::Arc,
+};
+
+use eframe::egui::{mutex::Mutex, Context, Id};
+
+use crate::{
+    model::{eased, Held, Move, Stance},
+    model_files::Figure,
+};
+
+/// Seconds one move takes to become the next.
+const BLEND: f64 = 0.25;
+/// What one that just stands does now and then instead, where its file has it.
+pub(crate) const PASTIMES: [&str; 5] = ["idle_look", "idle_stretch", "idle_scratch", "idle_shift", "idle_sniff"];
+/// Seconds in which it does at most one of them, and how often it does.
+const EVERY: f64 = 14.0;
+const OFTEN: f32 = 0.6;
+/// One not seen for this long starts afresh.
+const FORGET: f64 = 20.0;
+
+/// One buddy on the screen, as it was last drawn.
+struct Life {
+    clip: String,
+    t: f64,
+    /// When that was.
+    at: f64,
+    held: Held,
+    /// The pose it is leaving, and since when.
+    from: Option<(Held, f64)>,
+}
+
+#[derive(Default)]
+struct Lives {
+    /// How many with this key were drawn in this pass: the same buddy can be
+    /// there twice.
+    pass: u64,
+    drawn: HashMap<(String, [u32; 2]), u32>,
+    all: HashMap<(String, [u32; 2], u32), Life>,
+}
+
+/// Where in the clip `t` seconds are: it goes round, but for waking up, which
+/// ends standing.
+pub(crate) fn within(f: &Figure, clip: &str, t: f64) -> f32 {
+    let length = f64::from(f.moves.length(clip).unwrap_or(1.0)).max(0.01);
+    let t = t.max(0.0);
+    (if clip == "wake" { t.min(length) } else { t % length }) as f32
+}
+
+/// The pose to draw for `who`, drawn this many pixels in `size`: `play` is the clip and how many seconds into it. `None`:
+/// it doesn't move; it stays as it was last seen moving, or is as in `still`.
+pub(crate) fn hold(ctx: &Context, who: &str, size: [u32; 2], f: &Figure, play: Option<(&str, f64)>, still: (&str, f64)) -> Held {
+    let lives: Arc<Mutex<Lives>> = ctx.data_mut(|d| d.get_temp_mut_or_default::<Arc<Mutex<Lives>>>(Id::unique("banada-lives")).clone());
+    let (now, pass) = (ctx.input(|i| i.time), ctx.cumulative_pass_nr());
+    let mut lives = lives.lock();
+    let lives = &mut *lives;
+    if lives.pass != pass {
+        lives.pass = pass;
+        lives.drawn.clear();
+        if lives.all.len() > 40 {
+            lives.all.retain(|_, l| now - l.at < FORGET);
+        }
+    }
+    let n = lives.drawn.entry((who.to_owned(), size)).or_default();
+    let key = (who.to_owned(), size, *n);
+    *n += 1;
+    let Some((clip, t)) = play else {
+        return match lives.all.get_mut(&key).filter(|l| now - l.at < FORGET) {
+            Some(life) => {
+                life.at = now;
+                life.held.clone()
+            }
+            None => f.model.hold(&Stance { clip: Some((&f.moves, still.0, within(f, still.0, still.1))), ..Stance::default() }),
+        };
+    };
+    // A move it doesn't have: it just stands.
+    let clip = if f.moves.has(clip) { clip } else { "idle" };
+    // Not by its size, which changes with the window's.
+    let seed = seed(&(who, key.2));
+    // What it does all the time, everyone does in their own time.
+    let rests = matches!(clip, "idle" | "sleep");
+    let t = if rests { t + f64::from(chance(seed, 0)) * 60.0 } else { t };
+    let own = (clip == "idle").then(|| pastime(seed, now, &|clip| f.moves.length(clip))).flatten();
+    let (clip, t) = own.unwrap_or((clip, t));
+    let length = f64::from(f.moves.length(clip).unwrap_or(1.0)).max(0.01);
+    let mut from = None;
+    if let Some(life) = lives.all.get_mut(&key) {
+        from = life.from.take();
+        let off = (t - life.t - (now - life.at)).abs();
+        let off = if clip == "wake" { off } else { (off % length).min(length - off % length) };
+        if life.clip != clip || off > 0.1 {
+            from = Some((life.held.clone(), now));
+        }
+    }
+    from = from.filter(|(_, since)| now - since < BLEND);
+    let left = from.as_ref().map(|(held, since)| (held.clone(), 1.0 - eased(((now - since) / BLEND) as f32)));
+    let moves = if clip == "idle" { little(seed, now, &f.model.joints()) } else { Vec::new() };
+    let held = f.model.hold(&Stance { clip: Some((&f.moves, clip, within(f, clip, t))), moves, from: left, ..Stance::default() });
+    lives.all.insert(key, Life { clip: clip.to_owned(), t, at: now, held: held.clone(), from });
+    held
+}
+
+fn seed(of: &impl Hash) -> u64 {
+    let mut h = DefaultHasher::new();
+    of.hash(&mut h);
+    h.finish()
+}
+
+/// A number from 0 to 1 that is always the same for `seed` and `n`.
+fn chance(seed: u64, n: u64) -> f32 {
+    // SplitMix64.
+    let mut z = seed.wrapping_add((n + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    ((z ^ (z >> 31)) >> 40) as f32 / (1u64 << 24) as f32
+}
+
+/// Time cut in turns of about `every` seconds: which one, and how many seconds
+/// into it.
+fn turn(seed: u64, now: f64, every: f64) -> (u64, f32) {
+    let now = now.max(0.0) + f64::from(chance(seed, 1)) * every * 7.0;
+    ((now / every) as u64, (now % every) as f32)
+}
+
+/// What it does at `now` instead of just standing, and how many seconds into
+/// it: one of the `PASTIMES` it has (`length`), not the same twice in a row.
+fn pastime(seed: u64, now: f64, length: &dyn Fn(&str) -> Option<f32>) -> Option<(&'static str, f64)> {
+    let has: Vec<(&'static str, f32)> = PASTIMES.iter().filter_map(|clip| Some((*clip, length(clip)?))).collect();
+    let (n, t) = turn(seed ^ 0x1d1e, now, EVERY);
+    let any = |n: u64| (chance(seed, n * 3 + 7) * has.len() as f32) as usize;
+    if has.is_empty() || chance(seed, n * 3 + 8) > OFTEN {
+        return None;
+    }
+    let mut which = any(n) % has.len();
+    if n > 0 && which == any(n - 1) % has.len() {
+        which = (which + 1) % has.len();
+    }
+    let (clip, long) = has[which];
+    let from = chance(seed, n * 3 + 9) * (EVERY as f32 - long).max(0.0);
+    (from..from + long).contains(&t).then(|| (clip, f64::from(t - from)))
+}
+
+/// Where it looks: now and then somewhere else (0 is ahead), getting there in
+/// half a second.
+fn glance(seed: u64, now: f64) -> [f32; 2] {
+    let (n, t) = turn(seed, now, 2.7);
+    let to = |n: u64| {
+        let r = |k: u64| chance(seed, n * 4 + k) * 2.0 - 1.0;
+        // Ahead, about every other time.
+        if chance(seed, n * 4 + 3) < 0.45 { [0.0; 2] } else { [r(0) * 0.3, r(1) * 0.1] }
+    };
+    let (was, is) = (to(n), to(n + 1));
+    // Not on the beat either.
+    let f = eased((t - chance(seed, n ^ 0xbeef) * 1.5) / 0.5);
+    std::array::from_fn(|i| was[i] + (is[i] - was[i]) * f)
+}
+
+/// 1 at the middle of a short moment, `long` seconds, that comes in some of
+/// the turns; 0 else.
+fn flick(seed: u64, now: f64, every: f64, often: f32, long: f32) -> f32 {
+    let (n, t) = turn(seed, now, every);
+    if chance(seed, n * 2) > often {
+        return 0.0;
+    }
+    let from = chance(seed, n * 2 + 1) * (every as f32 - long);
+    let f = (t - from) / long;
+    if (0.0..1.0).contains(&f) { (f * std::f32::consts::PI).sin() } else { 0.0 }
+}
+
+/// The little motions at `now`, for a model with these joints.
+fn little(seed: u64, now: f64, joints: &[&'static str]) -> Vec<(&'static str, Move)> {
+    let mut out = Vec::new();
+    let blink = 1.0 - 0.9 * flick(seed ^ 0xb1, now, 3.1, 0.6, 0.16);
+    // Slow, never quite the same twice.
+    let sway = |k: u64, slow: f32| {
+        let (a, b) = (chance(seed, k + 900) * TAU, chance(seed, k + 901) * TAU);
+        let t = (now % 100_000.0) as f32;
+        (t * TAU / slow + a).sin() * 0.6 + (t * TAU / (slow * 1.618) + b).sin() * 0.4
+    };
+    for (n, joint) in joints.iter().enumerate() {
+        let own = seed ^ (n as u64 + 1).wrapping_mul(0x51_7cc1);
+        let turned = |turn: [f32; 3]| Move { turn, ..Move::default() };
+        let by = match *joint {
+            // All of a many-headed one's heads, each its own way.
+            "head" | "head_l" | "head_r" => {
+                let [side, up] = glance(if *joint == "head" { seed } else { own }, now);
+                turned([up, side, sway(3, 5.3) * 0.025])
+            }
+            "eye_l" | "eye_r" if blink < 1.0 => Move { stretch: [1.0, blink, 1.0], ..Move::default() },
+            "ear_l" | "ear_r" => {
+                let side = if *joint == "ear_l" { -1.0 } else { 1.0 };
+                turned([0.0, 0.0, side * 0.3 * flick(own, now, 4.3, 0.4, 0.22)])
+            }
+            "tail" => turned([0.0, sway(11, 3.1) * 0.1, 0.0]),
+            "tail_2" => turned([0.0, sway(11, 3.1) * 0.07, 0.0]),
+            "scarf_tail" => turned([0.0, 0.0, sway(13, 2.6) * 0.06]),
+            _ => continue,
+        };
+        out.push((*joint, by));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ALL: [&str; 9] = ["head", "eye_l", "eye_r", "ear_l", "ear_r", "tail", "tail_2", "scarf_tail", "body"];
+
+    #[test]
+    fn little_motions_stay_little_never_jump_and_differ() {
+        let far = |a: &Move, b: &Move| a.turn.iter().zip(b.turn).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+        for seed in [1, 77, u64::MAX] {
+            let mut before = little(seed, 0.0, &ALL);
+            for n in 1..20_000 {
+                let is = little(seed, f64::from(n) / 120.0, &ALL);
+                for (joint, m) in &is {
+                    assert!(m.turn.iter().all(|t| t.abs() < 0.35) && (0.09..=1.0).contains(&m.stretch[1]), "{joint} {m:?}");
+                    if let Some((_, was)) = before.iter().find(|(j, _)| j == joint) {
+                        assert!(far(m, was) < 0.05, "{joint} jumps at {n}");
+                    }
+                }
+                before = is;
+            }
+        }
+        let at = |seed| little(seed, 9.0, &ALL)[0].1;
+        assert_ne!(at(1), at(2));
+    }
+
+    #[test]
+    fn now_and_then_it_does_something_else_that_it_has_and_does_it_whole() {
+        let has = |clip: &str| match clip {
+            "idle_look" => Some(4.0),
+            "idle_sniff" => Some(3.0),
+            _ => None,
+        };
+        let (mut before, mut done, mut busy): (Option<(&str, f64)>, _, _) = (None, Vec::new(), 0);
+        for n in 0..60_000 {
+            let is = pastime(5, f64::from(n) / 50.0, &has);
+            busy += u32::from(is.is_some());
+            match (before, is) {
+                (Some((a, was)), Some((b, t))) => assert!(a == b && t > was),
+                (None, Some((clip, t))) => {
+                    assert!(n == 0 || t < 0.05, "{clip} from its start");
+                    done.push(clip);
+                }
+                (Some((clip, t)), None) => assert!(f64::from(has(clip).unwrap()) - t < 0.05, "{clip} to its end"),
+                _ => {}
+            }
+            before = is;
+        }
+        assert!(done.contains(&"idle_look") && done.contains(&"idle_sniff"));
+        assert!((6_000..24_000).contains(&busy), "{busy} of 60000");
+        assert_eq!(pastime(5, 3.0, &|_| None), None);
+    }
+
+    #[test]
+    fn a_new_move_starts_from_the_pose_before_and_a_loop_is_no_new_move() {
+        let ctx = Context::default();
+        let f = crate::model_files::of(banada_core::buddy::Species::Fox, banada_core::buddy::Stage::Grown).unwrap();
+        let frame = |now: f64, play: Option<(&str, f64)>| {
+            let mut out = None;
+            let input = eframe::egui::RawInput { time: Some(now), ..Default::default() };
+            ctx.run_ui(input, |ui| out = Some(hold(ui.ctx(), "fox", [64; 2], &f, play, ("idle", 0.0)))).textures_delta.clear();
+            out.unwrap()
+        };
+        let mut before = frame(10.0, Some(("walk", 0.0)));
+        let mut most = 0.0f32;
+        for n in 1..900 {
+            let t = f64::from(n) / 100.0;
+            // Walking, then happy in the middle of a step, then standing.
+            let play = if t < 3.13 { ("walk", t) } else if t < 4.0 { ("happy", t - 3.13) } else { ("idle", 10.0 + t) };
+            let is = frame(10.0 + t, Some(play));
+            most = most.max(is.apart(&before));
+            before = is;
+        }
+        assert!(most < 0.45, "no joint turns {most} in a hundredth of a second");
+        // Nothing moves any more: it stays as it was, but for rounding.
+        assert!(frame(19.1, None).apart(&before) < 0.005);
+    }
+}

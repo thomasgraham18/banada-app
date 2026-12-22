@@ -6,8 +6,10 @@
 //! Two apps show this panel: the standalone server app (Banada Panel, `banada-panel`) and the
 //! Banada admin tool. Each keeps the panel's [`Settings`] in its own config
 //! file (saving them when [`McServerUi::take_settings_changed`] says so),
-//! sends the log lines where it likes ([`log::set_logger`]) and may add one
-//! tab of its own ([`ExtraTab`]; Banada's is Pack sync).
+//! sends the log lines where it likes ([`log::set_logger`]). An app with its
+//! own pack of mods may also let Mod settings copy a config into it
+//! ([`ConfigTarget`]; Banada's is the Prism instance) and have something asked
+//! before the server is started by hand ([`StartWarning`]).
 //!
 //! Reading a big mods folder opens every jar, and finding Java runs every
 //! `java -version`, so both happen on threads of their own. The process's
@@ -42,7 +44,7 @@ use mccp_core::{
     mcprocess::{self, format_duration, JavaInstall, Memory, ServerProcess, State},
     mcserver::{self, Eula, Launch, Loader, ModInfo, ServerInfo},
 };
-use banada_ui as kit;
+use banada_ui::{self as kit, neon};
 use eframe::egui::{self, Align, Layout, Margin, RichText};
 
 use serde::{Deserialize, Serialize};
@@ -68,6 +70,9 @@ pub struct Settings {
     /// Start the server again by itself after a crash.
     #[serde(default, rename = "mc_auto_restart")]
     pub auto_restart: bool,
+    /// The owner's own Minecraft name, for "To me".
+    #[serde(default, rename = "mc_me")]
+    pub me: String,
     /// Restart the server every day at this local time ("05:00"; empty: never).
     #[serde(default, rename = "mc_restart_at")]
     pub restart_at: String,
@@ -106,6 +111,7 @@ impl Default for Settings {
         Settings {
             server: None,
             java: None,
+            me: String::new(),
             memory_min_mb: default_min_mb(),
             memory_max_mb: default_max_mb(),
             auto_restart: false,
@@ -126,31 +132,18 @@ pub struct Header<'a> {
     pub subtitle: Option<&'a str>,
 }
 
-/// One extra tab an app adds after the panel's own (Banada's Pack sync).
-pub trait ExtraTab {
-    fn label(&self) -> &str;
-    /// Every frame, whichever tab shows. Return `true` after changing the
-    /// server folder, so the panel reads it again.
-    fn tick(&mut self, _cx: &mut TabCx) -> bool {
-        false
-    }
-    /// Draw the tab's contents.
-    fn draw(&mut self, ui: &mut egui::Ui, cx: &mut TabCx);
-    /// Where the Mod settings tab can copy a config file for players: the
-    /// target's name, or why it can't now. `None`: this app has no such thing.
-    fn push_target(&self) -> Option<Result<String, String>> {
-        None
-    }
+/// Where the Mod settings tab can copy a config file for players.
+pub trait ConfigTarget {
+    /// The target's name, or why nothing can be copied now.
+    fn name(&self) -> Result<String, String>;
     /// Copy the config file at `rel` (in the server `folder`) there. A
     /// different file already there is only replaced when `replace` is set.
-    fn push_config(&mut self, _folder: &std::path::Path, _rel: &str, _replace: bool) -> Result<PushResult, String> {
-        Err("There's no client pack here.".into())
-    }
+    fn copy(&mut self, folder: &std::path::Path, rel: &str, replace: bool) -> Result<CopyResult, String>;
 }
 
-/// What [`ExtraTab::push_config`] did.
+/// What [`ConfigTarget::copy`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PushResult {
+pub enum CopyResult {
     Copied,
     /// It has the same file already.
     Same,
@@ -158,17 +151,16 @@ pub enum PushResult {
     WouldReplace,
 }
 
-/// What an extra tab may see and change of the panel.
-pub struct TabCx<'a> {
-    /// The server folder.
-    pub folder: &'a std::path::Path,
-    /// The last reading of it, if it worked.
-    pub info: Option<&'a ServerInfo>,
-    /// The server process is running (starting, running or stopping).
-    pub alive: bool,
-    /// The panel's message line: (text, is_error).
-    pub message: &'a mut Option<(String, bool)>,
-    pub egui: &'a egui::Context,
+/// Something the app wants asked before a button starts or restarts the
+/// server. Starts the panel makes by itself, and the app's own, never wait.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartWarning {
+    /// One plain line for Overview, with `fix` as a link after it.
+    pub line: String,
+    /// What Start and Restart ask first.
+    pub question: String,
+    /// The words that put it right (see [`McServerUi::take_fix_asked`]).
+    pub fix: String,
 }
 
 /// The Minecraft EULA, which the owner must accept before the server runs.
@@ -191,12 +183,10 @@ enum Tab {
     Players,
     Settings,
     Backups,
-    /// The app's own tab, if it has one.
-    Extra,
 }
 
 impl Tab {
-    const ALL: [Tab; 8] = [Tab::Overview, Tab::Console, Tab::Mods, Tab::ModSettings, Tab::Players, Tab::Settings, Tab::Backups, Tab::Extra];
+    const ALL: [Tab; 7] = [Tab::Overview, Tab::Console, Tab::Mods, Tab::ModSettings, Tab::Players, Tab::Settings, Tab::Backups];
 
     fn label(self) -> &'static str {
         match self {
@@ -207,7 +197,6 @@ impl Tab {
             Tab::Players => "Players",
             Tab::Settings => "Settings",
             Tab::Backups => "Backups",
-            Tab::Extra => "",
         }
     }
 }
@@ -271,6 +260,12 @@ pub struct McServerUi {
     /// Set while the app itself is changing the server's mods (the words say
     /// what it is doing): the panel then starts, restarts and changes nothing.
     pub hold: Option<String>,
+    /// Set by the app each frame.
+    pub start_warning: Option<StartWarning>,
+    /// The warning's question is showing: `Some(true)` for Restart.
+    asked_start: Option<bool>,
+    /// The warning's fix was pressed.
+    fix_asked: bool,
 }
 
 /// The same folder, however each path is spelled.
@@ -321,16 +316,21 @@ impl McServerUi {
         std::mem::take(&mut self.settings_changed)
     }
 
+    /// The [`StartWarning`]'s fix was pressed since the last call.
+    pub fn take_fix_asked(&mut self) -> bool {
+        std::mem::take(&mut self.fix_asked)
+    }
+
     /// Runs every frame, whichever page is showing (see [`tick`]).
-    pub fn tick(&mut self, s: &mut Settings, egui: &egui::Context, extra: Option<&mut dyn ExtraTab>) {
+    pub fn tick(&mut self, s: &mut Settings, egui: &egui::Context) {
         self.egui = egui.clone();
-        tick(self, s, extra);
+        tick(self, s);
     }
 
     /// Draw the panel in the rest of the window.
-    pub fn draw(&mut self, ui: &mut egui::Ui, s: &mut Settings, header: &Header, extra: Option<&mut dyn ExtraTab>) {
+    pub fn draw(&mut self, ui: &mut egui::Ui, s: &mut Settings, header: &Header, target: Option<&mut dyn ConfigTarget>) {
         self.egui = ui.ctx().clone();
-        draw(self, s, ui, header, extra);
+        draw(self, s, ui, header, target);
     }
 
     /// The app is closing: stop the server properly (it saves the world).
@@ -468,6 +468,15 @@ impl McServerUi {
     }
 
     /// Is the server process alive (starting, running or stopping)?
+    /// The console's last `n` lines, oldest first.
+    pub fn tail(&self, n: usize) -> Vec<String> {
+        let Some(process) = &self.process else { return Vec::new() };
+        process.with_console(|c| {
+            let lines: Vec<String> = c.lines().map(|l| l.text.clone()).collect();
+            lines[lines.len().saturating_sub(n)..].to_vec()
+        })
+    }
+
     pub fn alive(&self) -> bool {
         self.state().is_some_and(|s| s.is_alive())
     }
@@ -497,23 +506,16 @@ enum Do {
     Player(mccp_core::mcplayers::Action, String),
     /// Undo "kept out" for a friend (by their key).
     LetIn(String),
+    Players(players::PlayerDo),
     NewServer,
     Update(update::UpdateDo),
 }
 
 /// Runs every frame, whichever page is showing: notices the server ending
 /// (rescan; start again after Restart) and keeps the uptime ticking.
-fn tick(page: &mut McServerUi, s: &mut Settings, extra: Option<&mut dyn ExtraTab>) {
+fn tick(page: &mut McServerUi, s: &mut Settings) {
     page.poll();
-    let mut extra_changed = false;
-    if let (Some(extra), Some(folder)) = (extra, s.server.clone()) {
-        let info = page.scan.as_ref().and_then(|scan| scan.info.as_ref().ok()).cloned();
-        let alive = page.alive() || page.hold.is_some();
-        let egui = page.egui.clone();
-        let mut cx = TabCx { folder: &folder, info: info.as_ref(), alive, message: &mut page.message, egui: &egui };
-        extra_changed = extra.tick(&mut cx);
-    }
-    if page.mr.take_rescan() || extra_changed {
+    if page.mr.take_rescan() {
         if let Some(folder) = s.server.clone() {
             let egui = page.egui.clone();
             page.rescan(folder, &egui);
@@ -522,7 +524,7 @@ fn tick(page: &mut McServerUi, s: &mut Settings, extra: Option<&mut dyn ExtraTab
     create::tick(page, s);
     update::tick(page, s);
     backups::tick(page, s);
-    players::tick(page);
+    players::tick(page, s.server.as_deref());
     if let Some(folder) = &s.server {
         friends::tick(page, folder);
     }
@@ -575,7 +577,7 @@ fn tick(page: &mut McServerUi, s: &mut Settings, extra: Option<&mut dyn ExtraTab
     }
 }
 
-fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Header, extra: Option<&mut dyn ExtraTab>) {
+fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Header, target: Option<&mut dyn ConfigTarget>) {
     let folder = s.server.clone();
     let egui = page.egui.clone();
     // First visit (or the folder changed since the last reading): read it.
@@ -588,18 +590,18 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
     if page.javas.is_none() && page.java_loading.is_none() {
         page.find_java(&egui);
     }
-    if extra.is_none() && page.tab == Tab::Extra {
-        page.tab = Tab::Overview;
-    }
-    let extra_label = extra.as_ref().map(|e| e.label().to_owned());
     let loading = page.loading.is_some();
     let alive = page.alive();
     let mut todo: Option<Do> = None;
+    // The question goes once it no longer applies.
+    if page.start_warning.is_none() || page.hold.is_some() || page.asked_start.is_some_and(|restart| restart != alive) {
+        page.asked_start = None;
+    }
+    let mut anyway = None;
 
     egui::CentralPanel::default()
         .frame(egui::Frame::new().fill(look().ground).inner_margin(Margin { left: 24, right: 24, top: 16, bottom: 12 }))
         .show(ui, |ui| {
-            ui.set_max_width(ui.available_width().min(1400.0));
             let actions = |ui: &mut egui::Ui| {
                 if page.create.is_some() {
                     None
@@ -628,7 +630,9 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
             };
             // Without a line above the title it is the tight header of a
             // busy app: a smaller title, the actions beside it.
-            let pressed = if header.kicker.is_some() {
+            // A low window, or Compact, keeps the height for the tab.
+            let short = neon::compact() || ui.ctx().content_rect().height() < 700.0;
+            let pressed = if header.kicker.is_some() && !short {
                 kit::page_header_with(ui, header.kicker, header.title, header.subtitle, actions)
             } else {
                 let ((), pressed) = kit::split_row_or_stack(
@@ -637,7 +641,7 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
                     |ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
                         kit::script_title(ui, header.title, 40.0);
-                        if let Some(line) = header.subtitle {
+                        if let Some(line) = header.subtitle.filter(|_| !short) {
                             ui.label(RichText::new(line).color(kit::pal::muted()));
                         }
                     },
@@ -686,122 +690,141 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
                 return;
             }
 
-            tabs(ui, &mut page.tab, extra_label.as_deref());
+            let pressed = status_panel(ui, page);
+            if pressed.is_some() {
+                todo = pressed;
+            }
+            ui.add_space(neon::section_gap().min(18.0));
+            anyway = start_question(ui, page);
+            tabs(ui, &mut page.tab);
             ui.add_space(16.0);
             let d = match page.tab {
                 Tab::Overview => egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
-                    .show(ui, |ui| overview(ui, page, s))
+                    .show(ui, |ui| {
+                        // Clear of the scroll bar.
+                        egui::Frame::new().inner_margin(Margin { right: 12, ..Margin::ZERO }).show(ui, |ui| overview(ui, page, s)).inner
+                    })
                     .inner,
-                Tab::Console => console::draw(ui, page),
+                Tab::Console => {
+                    let height = ui.available_height();
+                    let mut d = None;
+                    let parts = [neon::column(3.0, 0), neon::column(1.0, 1)];
+                    neon::columns(ui, &parts, |ui, part| match part {
+                        0 => d = console::draw(ui, page, height),
+                        _ => on_now(ui, page),
+                    });
+                    d
+                }
                 Tab::Mods => egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| mods::draw(ui, page, loading))
                     .inner,
-                Tab::ModSettings => modsettings::draw(ui, page, folder, extra),
-                Tab::Players => players::draw(ui, page, folder),
+                Tab::ModSettings => modsettings::draw(ui, page, folder, target),
+                Tab::Players => players::draw(ui, page, s, folder),
                 Tab::Settings => settings::draw(ui, page),
                 Tab::Backups => backups::draw(ui, page, s, folder),
-                Tab::Extra => {
-                    if let Some(extra) = extra {
-                        let info = page.scan.as_ref().and_then(|scan| scan.info.as_ref().ok()).cloned();
-                        let alive = alive || page.hold.is_some();
-                        let mut cx = TabCx { folder, info: info.as_ref(), alive, message: &mut page.message, egui: &egui };
-                        extra.draw(ui, &mut cx);
-                    }
-                    None
-                }
             };
             if d.is_some() {
                 todo = d;
             }
         });
 
-    if let Some(d) = todo {
+    if let Some(d) = anyway {
         perform(page, s, d);
+    } else if let Some(d) = todo {
+        // Only buttons come through here: the panel's own starts don't ask.
+        match d {
+            Do::Start | Do::Restart if page.start_warning.is_some() && page.hold.is_none() => {
+                page.asked_start = Some(matches!(d, Do::Restart));
+            }
+            d => perform(page, s, d),
+        }
     }
 }
 
+/// "Start anyway?", after Start or Restart while the app has a warning.
+/// Returns what to do when the answer is yes.
+fn start_question(ui: &mut egui::Ui, page: &mut McServerUi) -> Option<Do> {
+    let (restart, warning) = (page.asked_start?, page.start_warning.clone()?);
+    let mut anyway = None;
+    neon::panel(ui, kit::pal::amber(), |ui| {
+        ui.add(egui::Label::new(RichText::new(&warning.question).color(kit::pal::amber())).wrap());
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if primary_button(ui, &warning.fix, true) {
+                page.fix_asked = true;
+                page.asked_start = None;
+            }
+            if outline_button(ui, "Start anyway", true) {
+                anyway = Some(if restart { Do::Restart } else { Do::Start });
+                page.asked_start = None;
+            }
+            if link(ui, "Cancel", kit::pal::muted(), true) {
+                page.asked_start = None;
+            }
+        });
+    });
+    ui.add_space(16.0);
+    anyway
+}
+
 /// The row of tabs under the header.
-fn tabs(ui: &mut egui::Ui, current: &mut Tab, extra: Option<&str>) {
-    let shown: Vec<(Tab, &str)> = Tab::ALL
-        .into_iter()
-        .filter_map(|tab| match (tab, extra) {
-            (Tab::Extra, None) => None,
-            (Tab::Extra, Some(label)) => Some((tab, label)),
-            _ => Some((tab, tab.label())),
-        })
-        .collect();
-    let labels: Vec<&str> = shown.iter().map(|t| t.1).collect();
-    let chosen = shown.iter().position(|t| t.0 == *current).unwrap_or(0);
+fn tabs(ui: &mut egui::Ui, current: &mut Tab) {
+    let labels = Tab::ALL.map(Tab::label);
+    let chosen = Tab::ALL.iter().position(|t| t == current).unwrap_or(0);
     if let Some(i) = kit::tabs(ui, &labels, chosen) {
-        *current = shown[i].0;
+        *current = Tab::ALL[i];
     }
     ui.add_space(6.0);
     kit::divider(ui);
 }
 
-fn status_badge(ui: &mut egui::Ui, state: Option<&State>) {
-    let (label, tone) = match state {
-        None => ("Stopped", kit::Tone::Neutral),
-        Some(State::Starting) => ("Starting", kit::Tone::Warn),
-        Some(State::Running) => ("Running", kit::Tone::Ok),
-        Some(State::Stopping) => ("Stopping", kit::Tone::Warn),
-        Some(State::Stopped { crashed: true, .. }) => ("Crashed", kit::Tone::Error),
-        Some(State::Stopped { .. }) => ("Stopped", kit::Tone::Neutral),
-    };
-    kit::badge(ui, label, tone);
-}
-
-/// The overview: running it on one side, how it is set up on the other,
-/// one under the other where there isn't room for both.
-const TWO_COLUMNS: f32 = 940.0;
-
-fn overview(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> Option<Do> {
-    // Its two columns need more than a board's: the Java and restart rows are wide.
-    if ui.available_width() < TWO_COLUMNS {
-        let run = overview_run(ui, page, s);
-        return overview_setup(ui, page, s).or(run);
-    }
-    let mut todo = None;
-    ui.columns(2, |columns| {
-        let run = overview_run(&mut columns[0], page, s);
-        todo = overview_setup(&mut columns[1], page, s).or(run);
-    });
-    todo
-}
-
-fn overview_run(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> Option<Do> {
+/// The bar over every tab: whether it runs, and the buttons that change that.
+fn status_panel(ui: &mut egui::Ui, page: &mut McServerUi) -> Option<Do> {
     let mut todo = None;
     let info = page.info().cloned();
     let state = page.state();
     let alive = state.as_ref().is_some_and(|s| s.is_alive());
     let eula_ok = info.as_ref().is_some_and(|i| i.eula == Eula::Accepted);
     let can_start = info.as_ref().is_some_and(|i| i.launch.is_some()) && eula_ok && !alive;
+    if let Some(warning) = page.start_warning.clone().filter(|_| page.asked_start.is_none()) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(&warning.line).color(kit::pal::amber()));
+            if link(ui, &warning.fix, accent(), true) {
+                page.fix_asked = true;
+            }
+        });
+        ui.add_space(8.0);
+    }
 
-    // Run: status, uptime and the buttons.
-    kit::card(ui, |ui| {
-        let ((), pressed) = kit::split_row(
+    let (word, color) = match state {
+        Some(State::Starting) => ("Starting", kit::pal::amber()),
+        Some(State::Running) => ("Running", kit::pal::mint()),
+        Some(State::Stopping) => ("Stopping", kit::pal::amber()),
+        Some(State::Stopped { crashed: true, .. }) => ("Crashed", kit::pal::error()),
+        _ => ("Stopped", kit::pal::muted()),
+    };
+    // Settings has its own coral button.
+    let settings = page.tab == Tab::Settings;
+    neon::panel(ui, color, |ui| {
+        let ((), pressed) = kit::split_row_or_stack(
             ui,
+            "server-status",
             |ui| {
-                ui.horizontal(|ui| {
-                    status_badge(ui, state.as_ref());
+                ui.horizontal_wrapped(|ui| {
+                    kit::dot(ui, color, 9.0);
+                    ui.label(RichText::new(word).font(bold(22.0)).color(kit::pal::text()));
                     if alive && page.mod_settings.restart_needed() {
                         kit::badge(ui, "Restart needed", kit::Tone::Warn);
                     }
+                    let mut words: Vec<String> = info.iter().filter(|i| i.looks_like_server()).map(|i| i.summary()).collect();
                     if let Some(p) = &page.process {
-                        let words = if alive {
-                            format!("up {}", format_duration(p.uptime()))
-                        } else {
-                            format!("ran for {}", format_duration(p.uptime()))
-                        };
-                        ui.label(RichText::new(words).font(mono(13.0)).color(kit::pal::muted()));
+                        let time = format_duration(p.uptime());
+                        words.push(if alive { format!("up {time}") } else { format!("ran for {time}") });
                     }
+                    ui.label(RichText::new(words.join(" · ")).color(kit::pal::muted()));
                 });
-                if let Some(p) = &page.process {
-                    ui.add_space(4.0);
-                    ui.add(egui::Label::new(RichText::new(p.plan().display()).font(mono(11.0)).color(kit::pal::muted())).truncate());
-                }
             },
             |ui| {
                 let mut d = None;
@@ -809,14 +832,19 @@ fn overview_run(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> O
                     if outline_button(ui, "Kill", true) {
                         d = Some(Do::Kill);
                     }
+                    let can_stop = state != Some(State::Stopping);
+                    let stop = if settings { outline_button(ui, "Stop", can_stop) } else { primary_button(ui, "Stop", can_stop) };
+                    if stop {
+                        d = Some(Do::Stop);
+                    }
                     if outline_button(ui, "Restart", state == Some(State::Running)) {
                         d = Some(Do::Restart);
                     }
-                    if outline_button(ui, "Stop", state != Some(State::Stopping)) {
-                        d = Some(Do::Stop);
+                } else {
+                    let start = if settings { outline_button(ui, "Start server", can_start) } else { primary_button(ui, "Start server", can_start) };
+                    if start {
+                        d = Some(Do::Start);
                     }
-                } else if primary_button(ui, "Start server", can_start) {
-                    d = Some(Do::Start);
                 }
                 d
             },
@@ -825,7 +853,6 @@ fn overview_run(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> O
             todo = pressed;
         }
         if page.confirm_kill {
-            ui.add_space(8.0);
             ui.label(
                 RichText::new("Kill ends the server at once: anything not yet saved in the world is lost. Use Stop if you can.")
                     .color(kit::pal::amber()),
@@ -840,15 +867,91 @@ fn overview_run(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> O
             });
         }
         if !alive && !eula_ok && info.is_some() {
-            ui.add_space(8.0);
-            ui.label(RichText::new("The server can't start until Minecraft's EULA is accepted (below).").color(kit::pal::muted()));
+            ui.label(RichText::new("The server can't start until Minecraft's EULA is accepted (on Overview).").color(kit::pal::muted()));
         }
     });
-    ui.add_space(16.0);
+    todo
+}
 
-    // The last crash, and restarting by itself.
-    if matches!(state, Some(State::Stopped { crashed: true, .. })) {
-        kit::card(ui, |ui| {
+/// Who is playing right now.
+fn on_now(ui: &mut egui::Ui, page: &mut McServerUi) {
+    let names: Vec<String> = if page.alive() { page.players.online.names.iter().cloned().collect() } else { Vec::new() };
+    let open = neon::heading(ui, &format!("On now · {}", names.len()), |ui| link(ui, "Open Players", accent(), true));
+    for name in &names {
+        ui.horizontal(|ui| {
+            kit::dot(ui, kit::pal::mint(), 8.0);
+            ui.label(RichText::new(name).font(bold(14.0)).color(kit::pal::text()));
+        });
+        neon::rule(ui);
+    }
+    if names.is_empty() {
+        neon::note(ui, "Nobody is on.");
+    }
+    if open {
+        page.tab = Tab::Players;
+    }
+}
+
+/// The console's last lines and a box to type a command into.
+fn latest(ui: &mut egui::Ui, page: &mut McServerUi) -> Option<Do> {
+    let mut todo = None;
+    let alive = page.alive();
+    if neon::heading(ui, "Latest", |ui| link(ui, "Open Console", accent(), true)) {
+        page.tab = Tab::Console;
+    }
+    let lines = page.tail(14);
+    if lines.is_empty() {
+        neon::note(ui, "Nothing yet. The server's output shows here once it starts.");
+    }
+    for line in lines {
+        ui.add(egui::Label::new(RichText::new(line).font(mono(12.0)).color(kit::pal::text_body())).truncate());
+    }
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let send = outline_button(ui, "Send", alive && !page.command.trim().is_empty());
+            let hint = if alive { "Type a command" } else { "Start the server to type commands" };
+            let response = text_field_hint(ui, &mut page.command, alive, hint);
+            let enter = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if (send || enter) && alive && !page.command.trim().is_empty() {
+                todo = Some(Do::Send(std::mem::take(&mut page.command)));
+                response.request_focus();
+            }
+        });
+    });
+    todo
+}
+
+/// The overview's four columns.
+fn overview(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> Option<Do> {
+    let mut todo = None;
+    let parts = [neon::column(1.0, 0), neon::column(1.4, 1), neon::column(0.8, 0), neon::column(1.1, 1)];
+    neon::columns(ui, &parts, |ui, part| {
+        let pressed = match part {
+            0 => {
+                let crash = overview_alerts(ui, page);
+                live::draw(ui, page, s).or(crash)
+            }
+            1 => latest(ui, page),
+            2 => {
+                on_now(ui, page);
+                None
+            }
+            _ => overview_setup(ui, page, s),
+        };
+        if pressed.is_some() {
+            todo = pressed;
+        }
+    });
+    todo
+}
+
+/// The last crash, and the EULA when it isn't accepted yet.
+fn overview_alerts(ui: &mut egui::Ui, page: &mut McServerUi) -> Option<Do> {
+    let mut todo = None;
+    let info = page.info().cloned();
+    if matches!(page.state(), Some(State::Stopped { crashed: true, .. })) {
+        neon::panel(ui, kit::pal::error(), |ui| {
             ui.label(RichText::new("The server crashed").font(bold(16.0)).color(kit::pal::error()));
             match &page.crash {
                 Some((path, lines)) => {
@@ -865,23 +968,11 @@ fn overview_run(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> O
                 }
             }
         });
-        ui.add_space(16.0);
+        ui.add_space(neon::section_gap());
     }
-    ui.horizontal(|ui| {
-        kit::mono_label(ui, "Restart after a crash", 11.0, kit::pal::muted(), 0.12);
-        ui.add_space(12.0);
-        let on = s.auto_restart;
-        if let Some(side) = kit::segmented(ui, ["On", "Off"], if on { 0 } else { 1 }, [kit::pal::mint(), kit::pal::muted()], true) {
-            todo = Some(Do::SetAutoRestart(side == 0));
-        }
-        ui.label(RichText::new("at most 3 times in 10 minutes").color(kit::pal::muted()));
-    });
-    ui.add_space(16.0);
-
-    // The EULA, when it isn't accepted yet.
     if let Some(info) = &info {
         if info.looks_like_server() && info.eula != Eula::Accepted {
-            kit::card(ui, |ui| {
+            neon::panel(ui, kit::pal::amber(), |ui| {
                 ui.label(RichText::new("Minecraft's EULA").font(bold(16.0)).color(kit::pal::text()));
                 ui.label(
                     RichText::new(
@@ -901,10 +992,9 @@ fn overview_run(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> O
                     }
                 });
             });
-            ui.add_space(16.0);
+            ui.add_space(neon::section_gap());
         }
     }
-
     todo
 }
 
@@ -912,10 +1002,7 @@ fn overview_setup(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) ->
     let mut todo = None;
     let info = page.info().cloned();
     let alive = page.state().is_some_and(|s| s.is_alive());
-    // Java and memory.
-    kit::card(ui, |ui| {
-        ui.label(RichText::new("Java and memory").font(bold(16.0)).color(kit::pal::text()));
-        ui.add_space(8.0);
+    neon::heading(ui, "Java and memory", |_| ());
         let needed = info.as_ref().and_then(|i| i.minecraft_version.as_deref()).map(mcprocess::required_java);
         match (&page.javas, &page.java_loading) {
             (_, Some(_)) => {
@@ -991,20 +1078,28 @@ fn overview_setup(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) ->
                 }
             }
         }
+    
+    ui.add_space(10.0);
+    ui.horizontal_wrapped(|ui| {
+        kit::mono_label(ui, "Restart after a crash", 11.0, kit::pal::muted(), 0.12);
+        ui.add_space(12.0);
+        let on = s.auto_restart;
+        if let Some(side) = kit::segmented(ui, ["On", "Off"], if on { 0 } else { 1 }, [kit::pal::mint(), kit::pal::muted()], true) {
+            todo = Some(Do::SetAutoRestart(side == 0));
+        }
+        ui.label(RichText::new("at most 3 times in 10 minutes").color(kit::pal::muted()));
     });
-    ui.add_space(16.0);
-
-    if let Some(d) = live::draw(ui, page, s) {
-        todo = Some(d);
-    }
-    ui.add_space(16.0);
+    ui.add_space(10.0);
+    live::schedule(ui, page, s);
 
     if let Some(info) = &info {
+        ui.add_space(neon::section_gap());
         if let Some(d) = update::draw(ui, page, info) {
             todo = Some(d);
         }
-        ui.add_space(16.0);
-        summary_card(ui, info);
+        ui.add_space(neon::section_gap());
+        let title = if info.looks_like_server() { info.summary() } else { "Not a server folder".to_owned() };
+        neon::fold(ui, "this-server", "This server", &title, !info.looks_like_server(), |ui| summary_card(ui, info));
     }
     todo
 }
@@ -1014,7 +1109,7 @@ fn memory(s: &Settings) -> Memory {
 }
 
 fn summary_card(ui: &mut egui::Ui, info: &ServerInfo) {
-    kit::card(ui, |ui| {
+    ui.scope(|ui| {
         ui.label(RichText::new(info.folder.display().to_string()).font(mono(12.0)).color(kit::pal::muted()));
         ui.add_space(6.0);
         if !info.looks_like_server() {
@@ -1107,6 +1202,11 @@ fn start(page: &mut McServerUi, s: &Settings) {
             return;
         }
     };
+    // Another program's server on this world (ours isn't running: see above).
+    if s.server.as_deref().is_some_and(mcserver::running_elsewhere) {
+        page.message = Some((mcserver::RUNNING_ELSEWHERE.into(), true));
+        return;
+    }
     let egui = page.egui.clone();
     page.friends.reset();
     if let Some(folder) = &s.server {
@@ -1279,6 +1379,7 @@ fn perform(page: &mut McServerUi, s: &mut Settings, d: Do) {
                 Err(e) => page.message = Some((e, true)),
             }
         }
+        Do::Players(what) => players::apply(page, s, what),
         Do::Player(action, name) => {
             use mccp_core::mcplayers::Action;
             if let Some(folder) = s.server.clone().filter(|_| page.alive()) {

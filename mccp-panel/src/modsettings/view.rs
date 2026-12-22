@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use banada_ui as kit;
+use banada_ui::{self as kit, neon};
 use eframe::egui::{self, Align, Layout, RichText, Sense};
 use mccp_core::modconfig::{ConfigFile, Place, Setting, Value};
 
@@ -130,12 +130,12 @@ pub(super) fn question(ui: &mut egui::Ui, ask: &Ask, open: &Open) -> Option<Answ
                 "The file is backed up, then deleted. The mod writes a new one with its defaults the next time the server starts.".to_owned(),
             ),
             Ask::ReplaceInPack => (
-                "Replace the pack's copy?".to_owned(),
-                "The client pack has a different version of this file. Replacing it can't be undone here.".to_owned(),
+                "Replace Prism's copy?".to_owned(),
+                "Your Prism instance has a different version of this file. The old one is kept in the workspace's prism-backups folder.".to_owned(),
             ),
             Ask::PushSecret(key) => (
                 "This file may hold a password".to_owned(),
-                format!("\"{key}\" looks like a password or token. Everyone who installs the client pack could read it."),
+                format!("\"{key}\" looks like a password or token. It goes to friends with the next update, and they could all read it."),
             ),
         };
         ui.label(RichText::new(title).font(bold(16.0)).color(kit::pal::text()));
@@ -209,7 +209,7 @@ pub(super) fn file_view(
             act = Some(Act::ResetFile);
         }
         if let Some(target) = target {
-            if outline_button(ui, "Push to client pack", target.is_ok() && !dirty && !missing) {
+            if outline_button(ui, "Copy to Prism", target.is_ok() && !dirty && !missing) {
                 act = Some(Act::Push { replace: false, secrets_ok: false });
             }
         }
@@ -284,28 +284,42 @@ fn form(ui: &mut egui::Ui, open: &mut Open, words: &[String]) -> Option<Act> {
         return None;
     }
     let mut act = None;
-    let mut section: Option<String> = None;
+    // The settings by section, each section whole in one column.
+    let mut sections: Vec<(String, Vec<&Setting>)> = Vec::new();
     for s in shown.iter().take(MAX_ROWS) {
         let here = s.section();
-        if section.as_ref() != Some(&here) {
-            if section.is_some() {
-                ui.add_space(14.0);
-            }
-            if !here.is_empty() {
-                kit::section_label(ui, &here);
-                if let Some((_, help)) = parsed.sections.iter().find(|(name, _)| *name == here) {
+        match sections.last_mut() {
+            Some((name, list)) if *name == here => list.push(s),
+            _ => sections.push((here, vec![s])),
+        }
+    }
+    let gap = neon::column_gap();
+    let across = (((ui.available_width() + gap) / (460.0 + gap)) as usize).clamp(1, 3).min(sections.len().max(1));
+    let parts: Vec<_> = (0..across).map(|i| neon::column(1.0, i % 2)).collect();
+    neon::columns(ui, &parts, |ui, column| {
+        for (here, list) in sections.iter().skip(column).step_by(across) {
+            let mut rows = |ui: &mut egui::Ui| {
+                if let Some((_, help)) = parsed.sections.iter().find(|(name, _)| name == here) {
                     small(ui, help, kit::pal::muted());
                 }
+                for s in list {
+                    ui.push_id(&s.path, |ui| {
+                        if let Some(a) = setting_row(ui, open, s) {
+                            act = Some(a);
+                        }
+                    });
+                    neon::rule(ui);
+                }
+            };
+            if here.is_empty() {
+                rows(ui);
+            } else {
+                let count = list.len().to_string();
+                neon::fold(ui, here, here, &count, true, rows);
             }
-            section = Some(here);
+            ui.add_space(14.0);
         }
-        ui.push_id(&s.path, |ui| {
-            if let Some(a) = setting_row(ui, open, s) {
-                act = Some(a);
-            }
-        });
-        kit::divider(ui);
-    }
+    });
     if shown.len() > MAX_ROWS {
         ui.add_space(8.0);
         note(ui, format!("{} more: search to find them, or use the text view.", shown.len() - MAX_ROWS), kit::pal::muted());

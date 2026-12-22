@@ -18,7 +18,7 @@ use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2
 
 use crate::{
     buddy::Dressed,
-    buddy3d,
+    buddy3d::{self, Mixed},
     signature::{self, Act, Frame, Placed},
     sprite::{self, hex, Play, Pose},
 };
@@ -229,30 +229,26 @@ const SUNK: f32 = 86.0;
 /// The army's stand a little higher: they are small, and more of them shows.
 const STOOD: f32 = 82.0;
 
-/// The creature on a `size` pixel picture of a square with `pad` units around
-/// it: its 3D model, its own colours drawn towards its side's coat.
-fn creature(set: &Set, piece: Piece, size: [u32; 2], pad: f32, play: Option<(Play, f64)>) -> Option<Vec<u8>> {
-    let c = coat(piece.side);
-    let unit = size[1] as f32 / (100.0 + 2.0 * pad);
-    let ground = if piece.kind == Kind::King { SUNK } else { STOOD };
-    let foot = [size[0] as f32 / 2.0, (ground + pad) * unit];
-    let (tall, wide) = ((ground - top_of(piece.kind)) * unit, 98.0 * unit);
-    let army;
-    let who = match (piece.kind, set.king(piece.side)) {
+/// Whose model a piece is: `None` for Mr. Walrus.
+fn creature(set: &Set, piece: Piece) -> Option<Dressed> {
+    match (piece.kind, set.king(piece.side)) {
         // No crown, no stars: chess already has its own signs for a king.
-        (Kind::King, King::Buddy(d)) => {
-            army = Dressed { night: false, crown: false, ..*d };
-            Some(&army)
-        }
+        (Kind::King, King::Buddy(d)) => Some(Dressed { night: false, crown: false, ..*d }),
         (Kind::King, King::Walrus) => None,
         _ => {
             let plain = Dressed::plain(Buddy { species: species_of(set, piece)?, glow: Glow::Cyan, accent: Glow::Amber, ..Buddy::of("chess") });
             // Pawns are the little ones.
-            army = if piece.kind == Kind::Pawn { Dressed { stage: Stage::Hatchling, ..plain } } else { plain };
-            Some(&army)
+            Some(if piece.kind == Kind::Pawn { Dressed { stage: Stage::Hatchling, ..plain } } else { plain })
         }
-    };
-    let mut rgba = buddy3d::fitted(who, size, foot, tall, wide, [c.edge.r(), c.edge.g(), c.edge.b()], play)?;
+    }
+}
+
+/// How the creature stands on a `size` pixel picture of a square with `pad`
+/// units around it, its own colours drawn towards its side's coat.
+fn fit(piece: Piece, size: [u32; 2], pad: f32) -> buddy3d::Fit {
+    let c = coat(piece.side);
+    let unit = size[1] as f32 / (100.0 + 2.0 * pad);
+    let ground = if piece.kind == Kind::King { SUNK } else { STOOD };
     // A king keeps more of himself: he is somebody.
     let mix = match (piece.side, piece.kind) {
         (Side::White, Kind::King) => 0.1,
@@ -260,18 +256,14 @@ fn creature(set: &Set, piece: Piece, size: [u32; 2], pad: f32, play: Option<(Pla
         (Side::Black, Kind::King) => 0.2,
         (Side::Black, _) => 0.32,
     };
-    let fill = [c.fill.r(), c.fill.g(), c.fill.b()];
-    let rim = [c.edge.r(), c.edge.g(), c.edge.b()];
-    for p in rgba.as_chunks_mut::<4>().0 {
-        if p[3] == 255 && p[..3] == rim {
-            continue;
-        }
-        let a = f32::from(p[3]) / 255.0;
-        for (to, f) in p.iter_mut().zip(fill) {
-            *to = (f32::from(*to) * (1.0 - mix) + f32::from(f) * a * mix) as u8;
-        }
+    buddy3d::Fit {
+        size,
+        foot: [size[0] as f32 / 2.0, (ground + pad) * unit],
+        tall: (ground - top_of(piece.kind)) * unit,
+        wide: 98.0 * unit,
+        rim: [c.edge.r(), c.edge.g(), c.edge.b()],
+        tint: ([c.fill.r(), c.fill.g(), c.fill.b()], mix),
     }
-    Some(rgba)
 }
 
 /// A buddy's line colour on a side's coat.
@@ -319,13 +311,18 @@ fn drawing(set: &Set, piece: Piece) -> String {
     format!("{pennant}{}", plinth(piece))
 }
 
+/// What `drawing` gives as pixels, with `pad` units around the square.
+fn over(set: &Set, piece: Piece, size: [u32; 2], pad: f32) -> Option<Vec<u8>> {
+    sprite::render([-pad, -pad, 100.0 + 2.0 * pad, 100.0 + 2.0 * pad], &drawing(set, piece), size)
+}
+
 /// The whole piece as pixels, with `pad` units around its square.
-fn picture(set: &Set, piece: Piece, size: [u32; 2], pad: f32, play: Option<(Play, f64)>) -> Option<Vec<u8>> {
-    let over = sprite::render([-pad, -pad, 100.0 + 2.0 * pad, 100.0 + 2.0 * pad], &drawing(set, piece), size)?;
+fn picture(set: &Set, piece: Piece, size: [u32; 2], pad: f32, play: Option<Mixed>) -> Option<Vec<u8>> {
+    let over = over(set, piece, size, pad)?;
     if set.classic {
         return Some(over);
     }
-    let mut out = creature(set, piece, size, pad, play)?;
+    let mut out = buddy3d::fitted(creature(set, piece).as_ref(), &fit(piece, size, pad), play)?;
     for (to, from) in out.as_chunks_mut::<4>().0.iter_mut().zip(over.as_chunks::<4>().0) {
         for (t, f) in to.iter_mut().zip(from) {
             *t = f.saturating_add((u16::from(*t) * u16::from(255 - from[3]) / 255) as u8);
@@ -361,19 +358,24 @@ fn best_from(set: &Set, piece: Piece) -> f64 {
     }
 }
 
-/// The move a piece's model makes. `None`, standing still, is most of them.
-fn play_of(set: &Set, piece: Piece, moment: Moment) -> Option<(Play, f64)> {
-    let king = piece.kind == Kind::King;
-    let t = |t: f32| f64::from(t.clamp(0.0, 1.0));
+/// The move a piece's model makes, softly from standing and back to it.
+/// `None`, standing still, is most of them.
+fn play_of(set: &Set, piece: Piece, moment: Moment) -> Option<Mixed> {
+    // Sixteen moving models are too much for the processor.
+    let king = piece.kind == Kind::King || crate::gpu::in_use();
+    let t = |t: f32| t.clamp(0.0, 1.0);
+    // In over the first tenth of it, and out again over the last.
+    let soft = |at: f32| (1.0 - at.min(1.0 - at) * 10.0).max(0.0);
+    let play = |play, from: f64, at: f32, seconds: f64| Some((play, from + f64::from(at) * seconds, soft(at)));
     match moment {
         // The phoenix's Special burns it down to its ash, so it flaps instead.
-        Moment::Act(_, at) if at < 1.0 && piece.kind == Kind::Bishop => Some((Play::Happy, t(at) * SHOWN)),
-        Moment::Act(_, at) if at < 1.0 => Some((Play::Special, best_from(set, piece) + t(at) * SHOWN)),
-        Moment::Taken(_, at) if at < 0.6 => Some((Play::Shiver, t(at) * SHOWN)),
-        // The army only hops: sixteen moving models would be slow.
-        Moment::Shiver(at) if king => Some((Play::Shiver, t(at))),
-        Moment::Happy(at) if king => Some((Play::Happy, t(at) * 2.0)),
-        Moment::Sleep(at) => Some((Play::Sleep, t(at) * 2.0)),
+        Moment::Act(_, at) if at < 1.0 && piece.kind == Kind::Bishop => play(Play::Happy, 0.0, t(at), SHOWN),
+        Moment::Act(_, at) if at < 1.0 => play(Play::Special, best_from(set, piece), t(at), SHOWN),
+        Moment::Taken(_, at) if at < 0.6 => play(Play::Shiver, 0.0, t(at), SHOWN),
+        Moment::Shiver(at) if king => play(Play::Shiver, 0.0, t(at), 1.0),
+        Moment::Happy(at) if king => play(Play::Happy, 0.0, t(at), 2.0),
+        // It stays asleep.
+        Moment::Sleep(at) => Some((Play::Sleep, f64::from(t(at)) * 2.0, (1.0 - t(at) * 4.0).max(0.0))),
         _ => None,
     }
 }
@@ -422,13 +424,21 @@ pub fn paint_piece(painter: &Painter, set: &Set, piece: Piece, foot: Pos2, momen
         }
     }
     let rect = Rect::from_min_size(pos2(at.x - s / 2.0, at.y - s), Vec2::splat(s));
-    pose.play = if set.classic { None } else { play_of(set, piece, moment) };
-    match pose.play {
-        None => sprite::paint_pixels(painter, &key(set, piece), 2.0, rect, pose, |size| picture(set, piece, size, 200.0 / s, None)),
-        Some((play, seconds)) => {
-            let step = format!("{play:?}{}", (seconds * buddy3d::FRAMES) as u64);
-            let pad = s * MOVING_PAD / 100.0;
-            sprite::paint_moving(painter, &key(set, piece), &step, pad, rect, pose, |size| picture(set, piece, size, MOVING_PAD, pose.play));
+    let play = if set.classic { None } else { play_of(set, piece, moment) };
+    // The graphics card draws the creature, and what is over it lies on top.
+    let pad = s * MOVING_PAD / 100.0;
+    let who = if set.classic { None } else { creature(set, piece) };
+    if !set.classic && buddy3d::paint_fitted(painter, &key(set, piece), who.as_ref(), pad, rect, pose, play, |size| fit(piece, size, MOVING_PAD)) {
+        sprite::paint_pixels(painter, &format!("{}/over", key(set, piece)), pad, rect, pose, |size| over(set, piece, size, MOVING_PAD));
+    } else {
+        match play {
+            None => sprite::paint_pixels(painter, &key(set, piece), 2.0, rect, pose, |size| picture(set, piece, size, 200.0 / s, None)),
+            Some((what, seconds, left)) => {
+                // Twelve pictures a second, each drawn once.
+                let step = (seconds * 12.0) as u64;
+                let play = Some((what, step as f64 / 12.0, left));
+                sprite::paint_moving(painter, &key(set, piece), &format!("{what:?}{step}"), pad, rect, pose, |size| picture(set, piece, size, MOVING_PAD, play));
+            }
         }
     }
     if let Some(t) = zzz {

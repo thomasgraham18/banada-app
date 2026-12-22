@@ -2,7 +2,6 @@
 //! hungry and never minds waiting; treats are only ever a bit of fun.
 
 use banada_core::shells::Shells;
-use std::time::Duration;
 
 use super::*;
 use crate::{
@@ -119,9 +118,8 @@ impl Pantry {
             } else {
                 ui.ctx().request_repaint();
             }
-        } else if desk.moves && ui.input(|i| i.focused) {
+        } else if desk.moves && kit::smooth::watched(ui.ctx()) {
             pose.scale.y = 1.0 + 0.015 * (time as f32 * 1.6).sin();
-            ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
         art::paint_stage(&painter, &dressed, buddy::standing(&dressed, place, size), full, pose, buddy::alive(ui, &dressed, desk.moves));
         if let Some((treat, at)) = treat_at {
@@ -228,7 +226,7 @@ impl Pantry {
             let known = jar >= trick.at();
             let doing = matches!(self.doing, Some((Doing::Trick(_), _)));
             let color = if known { kit::pal::mint() } else { kit::look().line };
-            ui.painter().rect_stroke(rect, 0, Stroke::new(1.0, color.gamma_multiply(0.7)), egui::StrokeKind::Inside);
+            ui.painter().rect_stroke(rect, kit::radius::BUTTON, Stroke::new(1.0, color.gamma_multiply(0.7)), egui::StrokeKind::Inside);
             let painter = ui.painter();
             let name = if known { kit::pal::warm_white() } else { kit::pal::text_body() };
             kit::paint::text_elided(painter, rect.min + vec2(14.0, 22.0), trick.label(), text_strong(15.0), name, rect.width() - 20.0);

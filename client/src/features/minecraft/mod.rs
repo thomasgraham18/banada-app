@@ -1431,9 +1431,18 @@ impl Minecraft {
                 ui.label(RichText::new("No Minecraft packs yet.").color(kit::pal::muted()));
             }
             List::Loaded(packs) => {
-                for (i, pack) in packs.iter().enumerate() {
-                    self.draw_pack(ui, cx, i, pack, action);
-                    ui.add_space(space::S);
+                // Two abreast where there is room, in reading order.
+                let columns = if ui.available_width() >= 1100.0 && packs.len() > 1 { 2 } else { 1 };
+                let mut draw = |ui: &mut egui::Ui, column: usize| {
+                    for (i, pack) in packs.iter().enumerate().filter(|(i, _)| i % columns == column) {
+                        self.draw_pack(ui, cx, i, pack, action);
+                        ui.add_space(space::S);
+                    }
+                };
+                if columns == 2 {
+                    kit::split_wide(ui, 1100.0, 0.5, |ui, side| draw(ui, usize::from(side == kit::Side::Right)));
+                } else {
+                    draw(ui, 0);
                 }
             }
         }

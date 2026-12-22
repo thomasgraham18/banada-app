@@ -3,16 +3,13 @@
 //! so they can't differ.
 //!
 //! Rules (as in the client's buddy corner): still when movement isn't wanted
-//! or nobody is looking, at most `FRAMES` repaints a second, and only for
-//! something that moves and can be seen.
+//! or nobody can look, and a next frame (`smooth`) only for something that
+//! moves and can be seen.
 
-use std::{f64::consts::TAU, time::Duration};
+use std::f64::consts::TAU;
 
 use banada_core::stall::{Motion, NORMAL_PACE, PACES};
 use eframe::egui::{self, pos2, vec2, Color32, Mesh, Painter, Pos2, Rect, TextureId, Vec2};
-
-/// Repaints a second while something moves.
-pub const FRAMES: f64 = 20.0;
 
 /// Where a picture is, against where it rests. All in shares of its own size.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -165,12 +162,12 @@ impl Moving {
     /// it moves and can be seen.
     pub fn draw(self, painter: &Painter, texture: TextureId, at: Rect, live: bool) {
         let ctx = painter.ctx();
-        let moving = self.movement.filter(|_| live && ctx.input(|i| i.focused));
+        let moving = self.movement.filter(|_| live && crate::smooth::watched(ctx));
         let Some((motion, pace)) = moving else {
             return paint(painter, texture, at, vec2(0.5, 0.5), Pose::REST);
         };
         if painter.clip_rect().intersects(at) {
-            ctx.request_repaint_after(Duration::from_secs_f64(1.0 / FRAMES));
+            crate::smooth::next(ctx);
         }
         let seconds = ctx.input(|i| i.time) + self.phase;
         paint(painter, texture, at, pivot(motion, self.sky), pose(motion, pace, seconds));

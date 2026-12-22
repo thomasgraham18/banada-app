@@ -56,14 +56,18 @@ The older names stay as aliases so screens build unchanged; new code should use 
 names. Status colours only for status, never decoration.
 
 ### Shape, glow, spacing
-- **Everything is outline:** 1 to 2 px borders, square corners (`radius::*` are all 0), no
-  filled cards, no drop shadows (menus keep a dark shadow only to lift off the page).
+- **Everything is outline:** 1 to 2 px neon borders, softly rounded corners (`radius::CARD`
+  14, `radius::BUTTON` 10), no filled or see-through cards, no drop shadows (menus keep a dark
+  shadow only to lift off the page). Less boxy means fewer boxes inside boxes and more open
+  space, never a fill. Compact, not cramped: a card's margin is 16 up and down,
+  20 sideways.
 - **Glow** (`ui/src/paint.rs`): egui can't blur, so a glow is the same line drawn again,
   wider and fainter: `neon_line`, `neon_closed`, `neon_circle`, and `neon_rect` (glow outside
   and inside, like CSS `box-shadow: 0 0 14px c, inset 0 0 14px c`). Text glow is `glow_text` /
   `glow_galley` (faint copies in a ring behind the letters).
 - Spacing: 8-point grid, `space::{XS 4, S 8, M 16, L 24, XL 32, XXL 48}`. Page margins
-  `PAGE_MARGIN_X` 40 and `PAGE_MARGIN_TOP` 28.
+  `PAGE_MARGIN_X` 40 and `PAGE_MARGIN_TOP` 20.
+- Wide screens: pages reflow into two columns (`kit::split_wide`, from about 1100 points).
 
 ### Type (`ui/src/fonts.rs`, all embedded from `ui/assets/fonts/`)
 - **Yellowtail** (Apache 2.0) via `script`: the logo and page titles **only**. Warm white with
@@ -118,6 +122,12 @@ names. Status colours only for status, never decoration.
 - **Admin:** the app's look, with a numbered sidebar ("Banada" + ADMIN tag). Pages use the window's width: a compact
   header row, tight cards (`admin-gui/src/layout.rs`), two columns where there is room (`board`), and filled-box
   `tabs` to switch views. One coral button a page. Today leads with status tiles and what needs doing.
+- **Admin style** (approved by the owner from the Minecraft page; `ui/src/neon.rs`; pages move to it
+  as they are redone): no filled boxes, neon outlines only, few boxes, compact but not cramped,
+  everything lines up, the full width filled (21:9 too), plain words. A header row with plain-text
+  actions and one big coral button; outlined panels (corner 14, glow in their colour, nothing
+  tinted inside) for what matters most; under them columns with mono cyan headings, rows with thin
+  lines, folds for the rest; buttons and fields rounded 10 and 8.
 
 ## 3. Components (`ui/src/widgets.rs`)
 
@@ -169,8 +179,8 @@ do about it in one or two short sentences, in the words of its temper.
   (folding the sidebar, turning a wheel; at once with Windows' "Animation effects" off). Nothing moves on
   its own when nothing is happening (it would keep the CPU busy).
 - The one exception is the **buddy** (approved 2026-12-20): a short trick every few seconds, slow
-  breathing while asleep, pacing during an install, and its aura (`aura::next_frame`: 14 to 25 pictures a
-  second), and dancing while music plays on the PC (30 pictures a second, with a few notes in its glow). Only
+  breathing while asleep, pacing during an install, and its aura (solid pieces in the buddy's own 3D
+  scene, moving at the Graphics setting's rate), and dancing while music plays on the PC (30 pictures a second, with a few notes in its glow). Only
   while the window has the focus, and never with
   Windows' "Animation effects" off.
 - The **buddy's games** (approved 2026-12-21) move while they are played. Their pages keep to the rest: neon

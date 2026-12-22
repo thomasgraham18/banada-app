@@ -255,16 +255,28 @@ impl SendFiles {
     fn draw(&mut self, ui: &mut egui::Ui, cx: &Cx, action: &mut Option<Action>) {
         let subtitle = format!("Screenshots, worlds, logs or anything else, straight to {}. Up to 2 GB a file.", self.owner());
         kit::page_header(ui, "Send files", Some(&subtitle), |_| ());
-        if drop_zone(ui) {
-            *action = Some(Action::Pick);
+        // With nothing sent yet there is only the one column to fill.
+        let sent = self.outbox.sent().next().is_some();
+        let mut draw = |ui: &mut egui::Ui, side: kit::Side| {
+            if side == kit::Side::Right {
+                self.draw_sent(ui, action);
+                return;
+            }
+            if drop_zone(ui) {
+                *action = Some(Action::Pick);
+            }
+            if let Some(message) = &self.message {
+                ui.add_space(space::S);
+                ui.label(RichText::new(message).color(kit::pal::amber()));
+            }
+            self.draw_sending(ui, cx, action);
+            self.draw_waiting(ui, action);
+        };
+        if sent {
+            kit::split_wide(ui, 1100.0, 0.55, draw);
+        } else {
+            draw(ui, kit::Side::Left);
         }
-        if let Some(message) = &self.message {
-            ui.add_space(space::S);
-            ui.label(RichText::new(message).color(kit::pal::amber()));
-        }
-        self.draw_sending(ui, cx, action);
-        self.draw_waiting(ui, action);
-        self.draw_sent(ui, action);
     }
 
     fn draw_sending(&self, ui: &mut egui::Ui, cx: &Cx, action: &mut Option<Action>) {
@@ -340,7 +352,6 @@ impl SendFiles {
         if self.outbox.sent().next().is_none() {
             return;
         }
-        ui.add_space(space::XL);
         let ((), clear) =
             kit::split_row(ui, |ui| kit::section_label(ui, "Sent"), |ui| kit::link(ui, "Clear list", kit::accent(), true));
         if clear {

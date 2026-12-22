@@ -29,7 +29,7 @@ use banada_core::{
     pc_card::PackNews,
     quiz::Answers,
 };
-use banada_ui::{buddy::Hat, Item, Theme, Zoom};
+use banada_ui::{buddy::Hat, smooth::Graphics, Item, Theme, Zoom};
 use serde::{Deserialize, Serialize};
 
 use super::{memories::Memories, year};
@@ -327,6 +327,8 @@ impl BuddySave {
 pub struct Settings {
     /// Banada's colours.
     pub theme: Theme,
+    /// How smoothly things move.
+    pub graphics: Graphics,
     /// How big everything is (Ctrl + and -).
     pub zoom: Zoom,
     /// The window's size as the player left it, at 100 % zoom. `None`: never
@@ -514,6 +516,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
     }
     Settings {
         theme: take(&mut fields, "theme"),
+        graphics: take(&mut fields, "graphics"),
         zoom: take(&mut fields, "zoom"),
         start_page: take(&mut fields, "start_page"),
         window: take(&mut fields, "window"),

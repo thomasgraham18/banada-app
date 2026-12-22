@@ -29,7 +29,6 @@ use banada_core::buddy::{Friend, NightBest, Stage};
 use banada_ui::{
     self as kit,
     buddy::{self as art, same_spot, Dressed, Hat},
-    buddy3d,
     igloo_art::{self, Food},
     mono, space, sprite, text, text_strong, Item,
 };
@@ -48,6 +47,9 @@ use crate::{
         settings::{Settings, SettingsStore},
     },
 };
+
+/// A save that failed is tried again after this.
+const SAVE_AGAIN: Duration = Duration::from_secs(5);
 
 pub struct Games {
     pub igloo: Igloo,
@@ -155,6 +157,7 @@ impl Games {
 
     /// The game room and Game Night, on every page. Returns what to pop up.
     pub fn poll_room(&mut self, ctx: &egui::Context, signed_in: bool, friends: &[Friend], notes: &mut Notifications) -> Vec<room::News> {
+        self.igloo.save_again(SAVE_AGAIN);
         self.room.poll(ctx, signed_in, &mut self.igloo, friends, notes)
     }
 
@@ -440,10 +443,12 @@ fn amount(painter: &Painter, left_middle: Pos2, height: f32, picture: impl FnOnc
 /// `change`: what has just been won or lost, in front of them.
 fn purse(ui: &mut egui::Ui, save: &IglooSave, change: Option<&(String, Color32)>) {
     let counts = Treat::ALL.map(|t| (t, t.count(save)));
-    let shells = save.shown().short();
+    let shells = kit::roll::roll(ui.ctx(), egui::Id::unique("purse shells"), save.shown(), kit::roll::Form::Short);
+    let font = mono(24.0 * 0.62);
     // As wide as what is in it (`amount`'s measures), so it ends at the edge.
     let wide = |n: &str, height: f32| height + 6.0 + ui.painter().layout_job(kit::spaced_job(n, mono(height * 0.62), kit::pal::text(), 0.06)).size().x;
-    let width = wide(&shells, 24.0) + 18.0 + counts.iter().map(|(_, n)| wide(&n.to_string(), 22.0) + 12.0).sum::<f32>() - 12.0;
+    let shells_wide = 24.0 + 6.0 + shells.size(ui.painter(), &font, 0.06).x;
+    let width = shells_wide + 18.0 + counts.iter().map(|(_, n)| wide(&n.to_string(), 22.0) + 12.0).sum::<f32>() - 12.0;
     let change = change.map(|(words, color)| (ui.painter().layout_no_wrap(words.clone(), mono(15.0), *color), *color));
     let before = change.as_ref().map_or(0.0, |(g, _)| g.size().x + 18.0);
     let (rect, response) = ui.allocate_exact_size(vec2(width + before, 30.0), Sense::hover());
@@ -453,7 +458,9 @@ fn purse(ui: &mut egui::Ui, save: &IglooSave, change: Option<&(String, Color32)>
     }
     let mut x = rect.left() + before;
     let y = rect.center().y;
-    x += amount(painter, pos2(x, y), 24.0, igloo_art::paint_shell, &shells, kit::pal::warm_white()) + 18.0;
+    igloo_art::paint_shell(painter, Rect::from_min_size(pos2(x, y - 12.0), Vec2::splat(24.0)));
+    shells.paint(painter, pos2(x + 30.0, y), &font, 0.06, kit::pal::warm_white());
+    x += shells_wide + 18.0;
     for (treat, n) in counts {
         let color = if n > 0 { kit::pal::text() } else { kit::pal::muted() };
         x += amount(painter, pos2(x, y), 22.0, |p, r| igloo_art::paint_food(p, r, food(treat), n > 0), &n.to_string(), color) + 12.0;
@@ -464,7 +471,10 @@ fn purse(ui: &mut egui::Ui, save: &IglooSave, change: Option<&(String, Color32)>
 /// The shells alone, for the buddy's menu.
 pub fn shells(ui: &mut egui::Ui, save: &IglooSave) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
-    amount(ui.painter(), rect.left_center(), 22.0, igloo_art::paint_shell, &save.shown().count(), kit::pal::warm_white());
+    let total = kit::roll::roll(ui.ctx(), egui::Id::unique("menu shells"), save.shown(), kit::roll::Form::Count);
+    let left = rect.left_center();
+    igloo_art::paint_shell(ui.painter(), Rect::from_min_size(left - vec2(0.0, 11.0), Vec2::splat(22.0)));
+    total.paint(ui.painter(), left + vec2(28.0, 0.0), &mono(22.0 * 0.62), 0.06, kit::pal::warm_white());
 }
 
 pub use levels::{card as level_card, Press as LevelPress};
@@ -634,13 +644,13 @@ pub(in crate::shell) fn menu(ui: &mut egui::Ui, here: Page, who: &Who) -> Option
         };
         let painter = ui.painter();
         if chosen {
-            painter.rect_filled(rect, 0, color.gamma_multiply(0.08));
+            painter.rect_filled(rect, kit::radius::BUTTON, color.gamma_multiply(0.08));
             kit::paint::neon_rect(painter, rect, 1.5, color, 0.7);
         } else {
             if hot {
-                painter.rect_filled(rect, 0, color.gamma_multiply(0.07));
+                painter.rect_filled(rect, kit::radius::BUTTON, color.gamma_multiply(0.07));
             }
-            painter.rect_stroke(rect, 0, Stroke::new(1.0, color.gamma_multiply(if hot { 0.8 } else { 0.45 * alpha })), egui::StrokeKind::Inside);
+            painter.rect_stroke(rect, kit::radius::BUTTON, Stroke::new(1.0, color.gamma_multiply(if hot { 0.8 } else { 0.45 * alpha })), egui::StrokeKind::Inside);
         }
         let art = Rect::from_min_max(rect.min + vec2(6.0, if low { 4.0 } else { 8.0 }), pos2(rect.right() - 6.0, rect.bottom() - under));
         let art = art.shrink(press_give(ui, &response, enabled && ui.style().animation_time > 0.0));
@@ -749,17 +759,17 @@ fn pick_box(ui: &mut egui::Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::
     } else {
         let hot = enabled && response.hovered();
         if hot {
-            painter.rect_filled(rect, 0, kit::accent().gamma_multiply(0.05));
+            painter.rect_filled(rect, kit::radius::BUTTON, kit::accent().gamma_multiply(0.05));
         }
         let line = if hot { kit::accent().gamma_multiply(0.6) } else { kit::look().line };
-        painter.rect_stroke(rect, 0, Stroke::new(1.0, line), egui::StrokeKind::Inside);
+        painter.rect_stroke(rect, kit::radius::BUTTON, Stroke::new(1.0, line), egui::StrokeKind::Inside);
     }
     if enabled { response.on_hover_cursor(CursorIcon::PointingHand) } else { response }
 }
 
 /// The time for Banadium's shimmer on a page: `None` while it stands still.
 fn shimmer(ui: &egui::Ui, desk: &Desk) -> Option<f64> {
-    ui.input(|i| (desk.moves && i.focused).then_some(i.time))
+    (desk.moves && kit::smooth::watched(ui.ctx())).then(|| ui.input(|i| i.time))
 }
 
 /// Draw `thing` as it is in the player's igloo: in the finish that is on it.
@@ -829,9 +839,9 @@ fn floe_color(save: &IglooSave, dressed: &Dressed) -> Color32 {
 
 /// How Mr. Walrus stands behind a table: moving, where things may move.
 fn at_the_table(ui: &egui::Ui, moves: bool) -> sprite::Pose {
-    let moves = moves && ui.input(|i| i.focused);
+    let moves = moves && kit::smooth::watched(ui.ctx());
     if moves {
-        ui.ctx().request_repaint_after(Duration::from_secs_f64(1.0 / buddy3d::FRAMES));
+        kit::smooth::next(ui.ctx());
     }
     sprite::Pose { play: moves.then(|| (sprite::Play::Idle, ui.input(|i| i.time))), ..sprite::Pose::default() }
 }

@@ -27,49 +27,83 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx, past_help: &[HelpSession], owner: &s
             }
 
             let running: Vec<TaskInfo> = cx.tasks.running().cloned().collect();
-            if !running.is_empty() {
-                kit::section_label(ui, "In progress");
-                ui.add_space(space::S);
-                for task in &running {
-                    if task_card(ui, task) {
-                        cx.tasks.cancel(task.id);
+            let width = ui.available_width();
+            // Help from the owner has the right-hand column, where there is any.
+            let help = !past_help.is_empty();
+            let mut draw = |ui: &mut egui::Ui, side: kit::Side| {
+                if side == kit::Side::Right {
+                    if help {
+                        past(ui, past_help, owner);
                     }
-                    ui.add_space(space::S);
+                    return;
                 }
-                ui.add_space(space::L);
-            }
-
-            kit::section_label(ui, "Notifications");
-            ui.add_space(space::S);
-            if cx.notes.is_empty() {
-                ui.label(
-                    RichText::new("Nothing yet. Installs and other work will show up here.").color(kit::pal::muted()),
-                );
+                if !running.is_empty() {
+                    kit::section_label(ui, "In progress");
+                    ui.add_space(space::S);
+                    for task in &running {
+                        if task_card(ui, task) {
+                            cx.tasks.cancel(task.id);
+                        }
+                        ui.add_space(space::S);
+                    }
+                    ui.add_space(space::M);
+                }
+                notifications(ui, cx);
+            };
+            if help {
+                kit::split_wide(ui, WIDE, 0.6, draw);
+            } else if width >= WIDE {
+                ui.vertical(|ui| {
+                    ui.set_width(width);
+                    draw(ui, kit::Side::Left);
+                });
             } else {
-                kit::card(ui, |ui| {
-                    for (i, note) in cx.notes.newest_first().enumerate() {
-                        if i > 0 {
-                            ui.separator();
-                        }
-                        notification_row(ui, note);
-                    }
-                });
-            }
-
-            if !past_help.is_empty() {
-                ui.add_space(space::L);
-                kit::section_label(ui, &format!("Help from {owner}"));
-                ui.add_space(space::S);
-                kit::card(ui, |ui| {
-                    for (i, session) in past_help.iter().enumerate() {
-                        if i > 0 {
-                            ui.separator();
-                        }
-                        help_row(ui, session);
-                    }
-                });
+                draw(ui, kit::Side::Left);
             }
         });
+    });
+}
+
+/// Wider than this and the page is in two columns.
+const WIDE: f32 = 1100.0;
+
+fn notifications(ui: &mut egui::Ui, cx: &Cx) {
+    kit::section_label(ui, "Notifications");
+    ui.add_space(space::S);
+    if cx.notes.is_empty() {
+        ui.label(RichText::new("Nothing yet. Installs and other work will show up here.").color(kit::pal::muted()));
+        return;
+    }
+    let notes: Vec<&Notification> = cx.notes.newest_first().collect();
+    let list = |ui: &mut egui::Ui, notes: &[&Notification]| {
+        kit::card(ui, |ui| {
+            for (i, note) in notes.iter().enumerate() {
+                if i > 0 {
+                    ui.separator();
+                }
+                notification_row(ui, note);
+            }
+        });
+    };
+    // With the room for it, newest down the left and on down the right.
+    if ui.available_width() >= WIDE && notes.len() > 1 {
+        let (first, rest) = notes.split_at(notes.len().div_ceil(2));
+        kit::split_wide(ui, WIDE, 0.5, |ui, side| list(ui, if side == kit::Side::Left { first } else { rest }));
+    } else {
+        list(ui, &notes);
+    }
+}
+
+fn past(ui: &mut egui::Ui, past_help: &[HelpSession], owner: &str) {
+    kit::section_label(ui, &format!("Help from {owner}"));
+    ui.add_space(space::S);
+    kit::card(ui, |ui| {
+        for (i, session) in past_help.iter().enumerate() {
+            if i > 0 {
+                ui.separator();
+            }
+            help_row(ui, session);
+        }
     });
 }
 

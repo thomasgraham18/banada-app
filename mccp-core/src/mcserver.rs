@@ -810,6 +810,39 @@ pub fn count_enabled(mods: &[ModInfo]) -> (usize, usize) {
     (on, mods.len() - on)
 }
 
+/// What to say when [`running_elsewhere`] is true.
+pub const RUNNING_ELSEWHERE: &str = "The server is already running somewhere else, such as Banada Panel or start.bat. Stop it there first.";
+
+/// The world's folder name: `level-name` in `server.properties`, or `world`.
+pub fn level_name(server: &Path) -> std::io::Result<String> {
+    let text = match fs::read(server.join("server.properties")) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e),
+    };
+    let name = Properties::parse(&text).get("level-name").map(str::trim).filter(|n| !n.is_empty()).map(str::to_owned);
+    Ok(name.unwrap_or_else(|| "world".into()))
+}
+
+/// Is a Minecraft server running in this folder? A running one keeps its
+/// world's `session.lock` locked. Only ask while our own server isn't running.
+/// Anything that can't be told counts as "no". The file is neither made nor
+/// changed, and the lock is let go at once.
+pub fn running_elsewhere(server: &Path) -> bool {
+    let Ok(level) = level_name(server) else { return false };
+    let path = server.join(level).join("session.lock");
+    let Ok(file) = fs::OpenOptions::new().read(true).write(true).open(path) else { return false };
+    match file.try_lock() {
+        Ok(()) => {
+            let _ = file.unlock();
+            false
+        }
+        Err(fs::TryLockError::WouldBlock) => true,
+        // Windows' lock violation, should it come through as a plain error.
+        Err(fs::TryLockError::Error(e)) => cfg!(windows) && e.raw_os_error() == Some(33),
+    }
+}
+
 /// `server.properties` as a map (later keys win), for callers that want lookups only.
 pub fn properties_map(p: &Properties) -> BTreeMap<String, String> {
     p.entries.iter().cloned().collect()
@@ -1208,6 +1241,28 @@ mod tests {
             assert_eq!(p.get(k), Some(v.as_str()), "{k}");
         }
         assert_eq!(p.get("max-players"), Some("20"));
+    }
+
+    #[test]
+    fn notices_a_server_running_elsewhere() {
+        let t = Temp::new("lock");
+        t.file("server.properties", b"level-name=my world\n");
+        // No world yet, and the check makes none.
+        assert!(!running_elsewhere(&t.0));
+        assert!(!t.0.join("my world").exists());
+        t.file("my world/session.lock", b"\xe2\x98\x83");
+        assert!(!running_elsewhere(&t.0));
+        let held = fs::OpenOptions::new().read(true).write(true).open(t.0.join("my world/session.lock")).unwrap();
+        held.lock().unwrap();
+        assert!(running_elsewhere(&t.0));
+        drop(held);
+        assert!(!running_elsewhere(&t.0));
+        // Let go again, so a server can start, and left as it was.
+        let after = fs::OpenOptions::new().read(true).write(true).open(t.0.join("my world/session.lock")).unwrap();
+        assert!(after.try_lock().is_ok());
+        // Windows refuses a read while it is locked.
+        drop(after);
+        assert_eq!(fs::read(t.0.join("my world/session.lock")).unwrap(), b"\xe2\x98\x83");
     }
 
     #[test]
