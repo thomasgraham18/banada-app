@@ -8,11 +8,16 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- **Buddies fidget:** the fox, hare, lynx, polar bear, reindeer, sabertooth, mammoth, frost dragon, Fenrir,
+  Cerberus and griffin now and then look around, stretch and yawn, scratch or groom, shift their weight and
+  sniff the snow, at every age.
+- **Mr. Walrus and the water buddies fidget too:** Mr. Walrus, Nana Moss, Pip, Isla, the seal, narwhal,
+  megalodon, Loch Ness monster, snow crab, kraken and young sea otter.
 - **Server panel, players:** everyone is on one list, so no name is typed twice. One press brings them to you,
   saves, freezes, kicks or bans them, plus fun buttons and a search of every server command.
 
 ### Fixed
-
+- When Windows won't let Banada save your shells for a moment, it now tries again instead of waiting for the next change.
 - Names no longer print backwards when a Discord name carries a hidden mark, and emoji show in colour instead of empty boxes.
 - Banada Admin: test copies can be hidden from your lists (Friends > PCs), Today's list shows only friends, and the
   Minecraft pack line no longer runs under its buttons.
@@ -21,6 +26,9 @@ Semantic Versioning.
 
 - **Auras in 3D:** your buddy's aura is now solid like your buddy: fire with sparks, waves over the ground, lightning or a
   blizzard, going round behind it and in front of it. Everyone keeps the aura and colours they have.
+- **Banada Admin and Banada Panel have a new layout.** Open columns that fill a wide screen, a glowing outline only
+  on what matters most, bigger on big screens, and a Compact switch. Buddies shows your friend's buddy big and
+  moving, Mods & files opens a pack beside its list, and the Server page shows whether it runs on every tab.
 - The rest of Banada has the new look: pages use two columns on a wide screen, corners are softly rounded, and buttons have more room around them.
 - Your shell total rolls like a counter: it climbs as shells come in and rolls down when you spend.
 - Banada Admin: pages rise in as you open them, buttons hop when pressed, and finished jobs fade in.
@@ -36,10 +44,23 @@ Semantic Versioning.
 - **The keeper:** meet Ellie Mae, on Home. She walks the lanterns in the evening and at night and sleeps by day.
   Give her a belly rub. Everybody has a different name for her.
 - **The foreman:** Brick by Brick has a foreman. He sits on the wall, says nothing, and everybody works harder.
+- Banada Admin: **Update everyone.** The Minecraft page shows Prism, your server and your friends side by side, and
+  one button brings them up to what is in Prism.
+- Banada Admin: before an update takes mods off the server, the world is backed up.
+- Banada Admin: Start and Restart on the Server page ask first when friends don't have the mods the server has.
+- Banada Admin: the Minecraft page lists the settings that are different on the server.
+- Banada Admin and Banada Panel: the server isn't started (or changed by an update) while it is already running
+  somewhere else, such as from start.bat.
 - **Graphics:** a new choice in Settings: Potato, Medium or High end. Medium is 60 frames a second, High end is
   everything your screen can show.
 
 ### Changed
+- Banada Admin: the Server page's **Pack sync** tab is gone. The pack moves in one place, the Minecraft page, and
+  your server goes with the pack you linked with it.
+- Banada Admin: **Push to client pack** is now **Copy to Prism**. The file goes to friends with the next update.
+- Banada Admin: "Leave alone" is now "Only me", and mods that only work in players' games are no longer offered
+  for the server.
+- Banada Admin: packs linked to Prism no longer offer "Import a zip…".
 - **Brick by Brick:** Mr. Walrus's ledger is now "Double your shells, forever", with the price in its own box and a Buy button.
 - **Brick by Brick:** "Today's order" is now "Daily bonus" and says it fills itself. The Thaw says plainly what you lose and keep.
 - **Igloo 21:** the house rules are one short line each, not one long paragraph.

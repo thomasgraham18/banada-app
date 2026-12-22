@@ -275,25 +275,27 @@ fn actions(bot: &mut BotUi, ui: &mut egui::Ui) {
     // The page's one coral button sits at the far right.
     let mut publish = false;
     kit::split_row(ui, |ui| {
-        if outline_button(ui, "Save", dirty && idle) {
-            bot.roles.then = None;
-            save(bot, &egui);
-        }
-        if outline_button(ui, "Create missing roles", idle) {
-            save_and_run(bot, &egui, "create-roles");
-        }
-        if bot.sure(ui, "restyle", "Restyle roles", idle) {
-            save_and_run(bot, &egui, "restyle");
-        }
-        if bot.sure(ui, "repost", "Repost all", idle) {
-            save_and_run(bot, &egui, "repost");
-        }
-        if dirty {
-            if bot.sure(ui, "undo-board", "Undo changes", idle) {
-                bot.roles.board = bot.roles.saved.clone();
+        ui.horizontal_wrapped(|ui| {
+            if outline_button(ui, "Save", dirty && idle) {
+                bot.roles.then = None;
+                save(bot, &egui);
             }
-            ui.label(RichText::new("Unsaved changes").color(kit::pal::amber()));
-        }
+            if outline_button(ui, "Create missing roles", idle) {
+                save_and_run(bot, &egui, "create-roles");
+            }
+            if bot.sure(ui, "restyle", "Restyle roles", idle) {
+                save_and_run(bot, &egui, "restyle");
+            }
+            if bot.sure(ui, "repost", "Repost all", idle) {
+                save_and_run(bot, &egui, "repost");
+            }
+            if dirty {
+                if bot.sure(ui, "undo-board", "Undo changes", idle) {
+                    bot.roles.board = bot.roles.saved.clone();
+                }
+                ui.label(RichText::new("Unsaved changes").color(kit::pal::amber()));
+            }
+        });
     }, |ui| publish = primary_button(ui, "Publish to Discord", idle));
     if publish {
         save_and_run(bot, &egui, "publish");
