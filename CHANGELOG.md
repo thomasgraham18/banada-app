@@ -11,6 +11,8 @@ Semantic Versioning.
 - **Game Night:** pick an evening and the Banada bot posts it in Discord. Everyone's buddies gather round one table,
   you vote on Igloo Hold'em or Igloo 21, and the winner's buddy wears the Night Crown until the next one. Turning up
   and playing earns shells, and so does your first game against the buddies each day. Needs the new site server and bot.
+- **Icefall:** drop ice blocks and line up four, against a friend or a buddy. The winner's buddy dances on the pile.
+  Find it under Game Night.
 - **The Walrus's Cut:** a property game round the frozen lake for 2 to 6, under Game Night. Claim spots, build igloos and
   lodges, and shout HEY! when Mr. Walrus counts you short. Play it against buddies or with friends.
 

@@ -14,6 +14,7 @@ pub mod fetch;
 pub mod gamenight;
 pub mod games_board;
 pub mod gamenight_result;
+pub mod games_four;
 pub mod hands;
 pub mod holdem;
 pub mod identity;
