@@ -37,9 +37,6 @@ pub struct Config {
     /// shared panel. Flattened, so they stay top-level `mc_…` keys in the file.
     #[serde(flatten)]
     pub mc: mccp_panel::Settings,
-    /// The Minecraft pack the server's mods are compared with (pack id).
-    #[serde(default)]
-    pub mc_sync_pack: Option<String>,
 }
 
 fn default_base_url() -> String {
@@ -66,7 +63,6 @@ impl Default for Config {
             zoom: Default::default(),
             compact: false,
             mc: mccp_panel::Settings::default(),
-            mc_sync_pack: None,
         }
     }
 }
@@ -142,9 +138,9 @@ mod tests {
         assert_eq!(config.mc.memory_max_mb, 8192);
         assert_eq!(config.mc.memory_min_mb, 2048);
         assert!(config.mc.auto_restart);
-        assert_eq!(config.mc_sync_pack.as_deref(), Some("igloo"));
         let json = serde_json::to_value(&config).unwrap();
         assert_eq!(json["mc_memory_max_mb"], 8192);
-        assert_eq!(json["mc_sync_pack"], "igloo");
+        // The pack is no longer chosen here: an old choice loads and is dropped.
+        assert!(json.get("mc_sync_pack").is_none());
     }
 }
