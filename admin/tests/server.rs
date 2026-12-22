@@ -2678,3 +2678,50 @@ fn the_music_pack_is_only_for_approved_friends_and_only_with_access_control() {
         assert_eq!(request(addr, "GET", path, friend).status, 403, "{path}");
     }
 }
+
+#[test]
+fn the_owner_alone_gets_a_private_release_and_stays_in_while_closed() {
+    use banada_admin::private::{self, Owner};
+    const ME: &str = "X-Banada-Id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n";
+    const JOSH: &str = "X-Banada-Id: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\r\n";
+    let dir = Dir::new("owner-first");
+    publish_site(&dir, "http://localhost");
+    let feed = |site: &Path, v: &str| {
+        write(&site.join("app").join("latest.json"), format!("{{\"version\":\"{v}\"}}").as_bytes());
+        write(&site.join("app").join(format!("banada-{v}-setup.exe")), v.as_bytes());
+    };
+    feed(&dir.site(), "0.32.0");
+    feed(&private::dir_for_site(&dir.site()), "0.33.0");
+    let usage = banada_admin::usage::dir_for_site(&dir.site());
+    let mut owner = Owner { pcs: ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned()].into(), ..Owner::default() };
+    owner.save(&usage).unwrap();
+    let mut opts = ServerOptions::with_inbox(dir.site());
+    opts.addr = "127.0.0.1:0".parse().unwrap();
+    let server = start_server(opts, quiet()).unwrap();
+    let addr = server.local_addr();
+    let ask = |path: &str, id: &str| request(addr, "GET", path, id);
+    let text = |r: &Reply| String::from_utf8_lossy(&r.body).into_owned();
+
+    assert!(text(&ask("/app/latest.json", ME)).contains("0.33.0"));
+    let exe = ask("/app/banada-0.33.0-setup.exe", ME);
+    assert_eq!((exe.status, exe.header("Cache-Control")), (200, Some("private, no-store")));
+    for other in [JOSH, ""] {
+        assert!(text(&ask("/app/latest.json", other)).contains("0.32.0"));
+        assert_eq!(ask("/app/banada-0.33.0-setup.exe", other).status, 404);
+        assert_eq!(ask("/app/banada-0.32.0-setup.exe", other).status, 200);
+    }
+
+    owner.closed = true;
+    owner.message = "Back soon".into();
+    owner.save(&usage).unwrap();
+    // A new time even on file systems with coarse clocks.
+    let file = fs::File::options().write(true).open(usage.join("owner.json")).unwrap();
+    file.set_modified(std::time::SystemTime::now() + Duration::from_secs(5)).unwrap();
+    assert!(text(&ask("/status", JOSH)).contains("Back soon"));
+    assert!(text(&ask("/status", ME)).contains("false"));
+    assert_eq!(ask("/catalog.json", JOSH).status, 200);
+    assert_eq!(ask("/app/latest.json", JOSH).status, 200);
+    assert_eq!(ask("/manifests/alpha.json", JOSH).status, 503);
+    assert_eq!(ask("/manifests/alpha.json", ME).status, 200);
+    assert_eq!(request(addr, "POST", "/buddies", &format!("{JOSH}Content-Length: 0\r\n")).status, 503);
+}

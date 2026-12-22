@@ -1,8 +1,8 @@
 //! How a chess piece looks. `paint_piece` is the only way one reaches the
-//! screen (board, drag, snowbank, promotion picker, how-they-move card), so a
-//! 3D renderer can later replace its inside and nothing else.
+//! screen (board, drag, snowbank, promotion picker, how-they-move card), so
+//! what is inside can change and nothing else.
 //!
-//! A piece is, back to front: its creature, a plinth, and on the plinth the
+//! A piece is, back to front: its creature (the buddies' 3D models), a plinth, and on the plinth the
 //! chess figurine that says which piece it is. The side shows in the coat (a
 //! white piece is pale with dark lines, a black one dark with pale lines) and
 //! in the plinth. These colours are the pieces' own and are the same in every
@@ -10,17 +10,16 @@
 //! depend on the creature: the figurine and the plinth carry them.
 
 use banada_core::{
-    buddy::Species,
+    buddy::{Buddy, Glow, Species, Stage},
     chess::{Kind, Piece, Side},
 };
 use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2};
 
 use crate::{
-    buddy::{self, Dressed},
-    buddy_art,
-    igloo_art::{self, Walrus},
+    buddy::Dressed,
+    buddy3d,
     signature::{self, Act, Frame, Placed},
-    sprite::{self, hex, Pose},
+    sprite::{self, hex, Play, Pose},
 };
 
 /// Who stands for a side's king.
@@ -73,11 +72,11 @@ pub enum Moment {
 /// Mr. Walrus, who is no `Species`.
 pub fn species_of(set: &Set, piece: Piece) -> Option<Species> {
     Some(match piece.kind {
-        Kind::Pawn => Species::Seal,
-        Kind::Knight => Species::Reindeer,
-        Kind::Bishop => Species::Penguin,
-        Kind::Rook => Species::Bear,
-        Kind::Queen => Species::Owl,
+        Kind::Pawn => Species::Sloth,
+        Kind::Knight => Species::Fenrir,
+        Kind::Bishop => Species::Phoenix,
+        Kind::Rook => Species::Mammoth,
+        Kind::Queen => Species::Kraken,
         Kind::King => match set.king(piece.side) {
             King::Buddy(d) => d.buddy.species,
             King::Walrus => return None,
@@ -112,22 +111,18 @@ struct Coat {
     line: Color32,
     /// The ring round the whole silhouette.
     rim: Color32,
-    /// Beak, nose, antlers.
-    accent: Color32,
 }
 
 const WHITE: Coat = Coat {
     fill: Color32::from_rgb(0xff, 0xfa, 0xf0),
     line: Color32::from_rgb(0x12, 0x17, 0x30),
     rim: Color32::from_rgb(0x12, 0x17, 0x30),
-    accent: Color32::from_rgb(0x9a, 0x50, 0x00),
 };
 
 const BLACK: Coat = Coat {
     fill: Color32::from_rgb(0x17, 0x1c, 0x36),
     line: Color32::from_rgb(0xdc, 0xe6, 0xff),
     rim: Color32::from_rgb(0xdc, 0xe6, 0xff),
-    accent: Color32::from_rgb(0xff, 0xb3, 0x6b),
 };
 
 fn coat(side: Side) -> &'static Coat {
@@ -145,16 +140,13 @@ const PLINTH_TOP: f32 = 63.0;
 const PLINTH_BOTTOM: f32 = 97.5;
 /// The figurine's height: 19 points on a 64 point square.
 const MARK: f32 = 30.0;
-/// The width of the rim around a creature.
-const RIM: f32 = 3.0;
-
 /// How high up the square a piece reaches: its top, in units from the top.
 fn top_of(kind: Kind) -> f32 {
     match kind {
-        Kind::Pawn => 34.0,
-        Kind::Knight | Kind::Bishop => 20.0,
-        Kind::Rook => 16.0,
-        Kind::Queen => 9.0,
+        Kind::Pawn => 24.0,
+        Kind::Knight | Kind::Bishop => 8.0,
+        Kind::Rook => 5.0,
+        Kind::Queen => 1.0,
         Kind::King => 5.0,
     }
 }
@@ -219,135 +211,58 @@ fn plinth(piece: Piece) -> String {
     )
 }
 
-/// The shapes without their own colours and widths, so the group around them
-/// decides. `fill="none"` stays: an open line stays a line.
-fn bare(shapes: &str) -> String {
-    let mut out = String::with_capacity(shapes.len());
-    let mut rest = shapes;
-    loop {
-        let next = [" fill=\"", " stroke=\"", " stroke-width=\""].iter().filter_map(|a| rest.find(a).map(|at| (at, *a))).min();
-        let Some((at, name)) = next else { break };
-        let value = &rest[at + name.len()..];
-        let end = value.find('"').map_or(value.len(), |e| e + 1);
-        out.push_str(&rest[..at]);
-        if name == " fill=\"" && value.starts_with("none\"") {
-            out.push_str(" fill=\"none\"");
-        }
-        rest = &value[end..];
-    }
-    out.push_str(rest);
-    out
-}
-
-/// A creature in a coat, as a sticker: the rim round everything, the fill on
-/// that, the drawing's own lines on top. `shapes` are written with
-/// `currentColor` for lines and `ACC` for the second colour; `k` is units of
-/// the square per unit of the drawing.
-fn sticker(shapes: &str, coat: &Coat, k: f32) -> String {
-    // Detail lines, the thick bar under a line-only part (antlers, legs), and
-    // the rim, in the drawing's own units.
-    let (line, bar, rim) = (2.0 / k, 4.6 / k, RIM / k);
-    let fill = hex(coat.fill);
-    let plain = bare(shapes);
-    let drawn = shapes.replace("currentColor", &hex(coat.line)).replace("ACC", &hex(coat.accent));
-    format!(
-        r##"<g stroke-linecap="round" stroke-linejoin="round"><g fill="{r}" stroke="{r}" stroke-width="{:.2}">{plain}</g><g fill="{fill}" stroke="{fill}" stroke-width="{bar:.2}">{plain}</g><g fill="{fill}" stroke="{l}" stroke-width="{line:.2}">{drawn}</g></g>"##,
-        bar + 2.0 * rim,
-        r = hex(coat.rim),
-        l = hex(coat.line),
-    )
-}
-
-/// A species' drawing: its middle (x), top, bottom and width, in its 120 box.
-fn bounds(species: Species) -> (f32, f32, f32, f32) {
-    use Species::*;
-    match species {
-        Puffin => (64.0, 24.0, 104.0, 68.0),
-        Fox => (68.0, 20.0, 102.0, 68.0),
-        Seal => (54.0, 29.0, 98.0, 96.0),
-        Owl => (60.0, 28.0, 106.0, 58.0),
-        Narwhal => (62.0, 40.0, 106.0, 108.0),
-        Penguin => (60.0, 20.0, 107.0, 84.0),
-        Bear => (60.0, 23.0, 104.0, 64.0),
-        Hare => (62.0, 12.0, 104.0, 66.0),
-        Reindeer => (60.0, 15.0, 104.0, 68.0),
-        Lynx => (60.0, 11.0, 100.0, 66.0),
-        Otter => (72.0, 27.0, 104.0, 70.0),
-        Crab => (60.0, 24.0, 110.0, 100.0),
-        // Out of the Ice: still drawn as a block of ice.
-        _ => (60.0, 20.0, 104.0, 68.0),
-    }
-}
-
-/// Where the drawing's foot goes on the square: down behind the plinth.
+/// Where a king's foot goes on the square: down behind the plinth.
 const SUNK: f32 = 84.0;
+/// The army's stand higher: they are small, and more of them shows.
+const STOOD: f32 = 71.0;
 
-/// Fits a drawing's (middle, top, bottom, width) under `top`: the transform
-/// and the scale.
-fn fit((x, from, to, width): (f32, f32, f32, f32), top: f32, widest: f32) -> (String, f32) {
-    let k = ((SUNK - top) / (to - from)).min(widest / width);
-    (format!("translate(50 {SUNK}) scale({k:.4}) translate({} {})", -x, -to), k)
-}
-
-fn creature(set: &Set, piece: Piece) -> String {
+/// The creature on a `size` pixel picture of a square with `pad` units around
+/// it: its 3D model, its own colours drawn towards its side's coat.
+fn creature(set: &Set, piece: Piece, size: [u32; 2], pad: f32, play: Option<(Play, f64)>) -> Option<Vec<u8>> {
     let c = coat(piece.side);
-    let top = top_of(piece.kind);
-    let (shapes, (place, k)) = match (piece.kind, set.king(piece.side)) {
-        (Kind::King, King::Buddy(d)) => (dressed_shapes(d, piece.side), {
-            let (x, mut from, to, width) = bounds(d.buddy.species);
-            // A hat reaches higher than the bare head.
-            from = from.min(buddy::crown_place(&Dressed { crown: false, ..*d }).1 + 4.0);
-            fit((x, from, to, width), top, 90.0)
-        }),
-        (Kind::King, King::Walrus) => {
-            let (shapes, _) = igloo_art::walrus_shapes(Walrus::Calm);
-            // Its own few colours become the coat's.
-            let shapes = shapes.replace("#b49cff", "currentColor").replace("#ffb36b", "ACC").replace("#fff3e0", "currentColor");
-            (shapes, fit((120.0, 20.0, 188.0, 224.0), top, 98.0))
+    let unit = size[1] as f32 / (100.0 + 2.0 * pad);
+    let ground = if piece.kind == Kind::King { SUNK } else { STOOD };
+    let foot = [size[0] as f32 / 2.0, (ground + pad) * unit];
+    let (tall, wide) = ((ground - top_of(piece.kind)) * unit, 98.0 * unit);
+    let army;
+    let who = match (piece.kind, set.king(piece.side)) {
+        // No crown, no stars: chess already has its own signs for a king.
+        (Kind::King, King::Buddy(d)) => {
+            army = Dressed { night: false, crown: false, ..*d };
+            Some(&army)
         }
+        (Kind::King, King::Walrus) => None,
         _ => {
-            let species = species_of(set, piece).unwrap_or(Species::Seal);
-            (army_shapes(species), fit(bounds(species), top, 90.0))
+            let plain = Dressed::plain(Buddy { species: species_of(set, piece)?, glow: Glow::Cyan, accent: Glow::Amber, ..Buddy::of("chess") });
+            // Pawns are the little ones.
+            army = if piece.kind == Kind::Pawn { Dressed { stage: Stage::Hatchling, ..plain } } else { plain };
+            Some(&army)
         }
     };
-    format!(r#"<g transform="{place}">{}</g>"#, sticker(&shapes, c, k))
-}
-
-/// An army creature's shapes: the buddy's drawing. The penguin gets flippers
-/// held out and a bigger beak, or it is a plain arch at this size.
-fn army_shapes(species: Species) -> String {
-    let drawn = buddy_art::species(species);
-    if species != Species::Penguin {
-        return drawn.to_owned();
+    let mut rgba = buddy3d::fitted(who, size, foot, tall, wide, [c.rim.r(), c.rim.g(), c.rim.b()], play)?;
+    // A king keeps more of himself: he is somebody.
+    let mix = match (piece.side, piece.kind) {
+        (Side::White, Kind::King) => 0.1,
+        (Side::White, _) => 0.18,
+        (Side::Black, Kind::King) => 0.22,
+        (Side::Black, _) => 0.3,
+    };
+    let fill = [c.fill.r(), c.fill.g(), c.fill.b()];
+    let rim = [c.rim.r(), c.rim.g(), c.rim.b()];
+    for p in rgba.as_chunks_mut::<4>().0 {
+        if p[3] == 255 && p[..3] == rim {
+            continue;
+        }
+        let a = f32::from(p[3]) / 255.0;
+        for (to, f) in p.iter_mut().zip(fill) {
+            *to = (f32::from(*to) * (1.0 - mix) + f32::from(f) * a * mix) as u8;
+        }
     }
-    format!(
-        r##"<path d="M40 46 Q16 56 18 80 Q28 78 38 68 Z"/><path d="M80 46 Q104 56 102 80 Q92 78 82 68 Z"/>{drawn}<path d="M51 46 H69 L60 60 Z" fill="ACC" stroke="ACC"/>"##
-    )
-}
-
-/// A buddy as it looks today, in the drawing's own 120 box. A king keeps his own hues: the bright ones on a
-/// dark coat, the inked ones on a pale coat.
-fn dressed_shapes(d: &Dressed, side: Side) -> String {
-    // No crown, no stars: chess already has its own signs for a king.
-    let plain = Dressed { night: false, crown: false, ..*d };
-    let svg = buddy::svg(&plain, 0.0, 0.0, 120.0);
-    let (glow, accent) = (hue(d.buddy.glow, side), hue(d.buddy.accent, side));
-    let second = if d.stage == banada_core::buddy::Stage::Hatchling { glow } else { accent };
-    let theme_glow = hex(buddy::glow_color(d.buddy.glow));
-    let theme_accent = hex(buddy::glow_color(d.buddy.accent));
-    let coat = coat(side);
-    // The drawings' ground becomes the coat, the theme's two glows the king's
-    // own hues, and what is left of the hats' amber the coat's accent.
-    svg.replace("#070b1f", &hex(coat.fill))
-        .replace("currentColor", &theme_glow)
-        .replace(&theme_glow, &hex(glow))
-        .replace(&theme_accent, &hex(second))
-        .replace("#ffb36b", &hex(coat.accent))
+    Some(rgba)
 }
 
 /// A buddy's line colour on a side's coat.
-fn hue(glow: banada_core::buddy::Glow, side: Side) -> Color32 {
-    use banada_core::buddy::Glow;
+fn hue(glow: Glow, side: Side) -> Color32 {
     let [bright, inked] = match glow {
         Glow::Cyan => [(0x7f, 0xf0, 0xff), (0x00, 0x62, 0x7a)],
         Glow::Mint => [(0x5e, 0xf2, 0xc2), (0x0a, 0x6b, 0x4a)],
@@ -365,7 +280,7 @@ fn hue(glow: banada_core::buddy::Glow, side: Side) -> Color32 {
 fn pennant(set: &Set, side: Side) -> String {
     let glow = match set.king(side) {
         King::Buddy(d) => d.buddy.accent,
-        King::Walrus => banada_core::buddy::Glow::Violet,
+        King::Walrus => Glow::Violet,
     };
     let flag = hex(hue(glow, Side::Black));
     let rim = hex(WHITE.rim);
@@ -374,7 +289,8 @@ fn pennant(set: &Set, side: Side) -> String {
     )
 }
 
-/// The whole piece, on a 100 unit square.
+/// What is drawn over the creature, or the whole piece in the plain set, on a
+/// 100 unit square.
 fn drawing(set: &Set, piece: Piece) -> String {
     if set.classic {
         let c = coat(piece.side);
@@ -387,18 +303,69 @@ fn drawing(set: &Set, piece: Piece) -> String {
         return mark(piece.kind, 50.0, 92.0 - tall / 2.0, tall, c.fill, Some((c.rim, 3.0)), c.line);
     }
     let pennant = if piece.kind == Kind::King { pennant(set, piece.side) } else { String::new() };
-    format!("{}{pennant}{}", creature(set, piece), plinth(piece))
+    format!("{pennant}{}", plinth(piece))
+}
+
+/// The whole piece as pixels, with `pad` units around its square.
+fn picture(set: &Set, piece: Piece, size: [u32; 2], pad: f32, play: Option<(Play, f64)>) -> Option<Vec<u8>> {
+    let over = sprite::render([-pad, -pad, 100.0 + 2.0 * pad, 100.0 + 2.0 * pad], &drawing(set, piece), size)?;
+    if set.classic {
+        return Some(over);
+    }
+    let mut out = creature(set, piece, size, pad, play)?;
+    for (to, from) in out.as_chunks_mut::<4>().0.iter_mut().zip(over.as_chunks::<4>().0) {
+        for (t, f) in to.iter_mut().zip(from) {
+            *t = f.saturating_add((u16::from(*t) * u16::from(255 - from[3]) / 255) as u8);
+        }
+    }
+    Some(out)
 }
 
 /// Everything the picture depends on.
 fn key(set: &Set, piece: Piece) -> String {
     let king = match (piece.kind, set.king(piece.side)) {
-        (Kind::King, King::Buddy(d)) if !set.classic => format!("{}{:?}", buddy::key(d), d.stage),
+        (Kind::King, King::Buddy(d)) if !set.classic => buddy3d::who(d),
         (Kind::King, King::Walrus) => "walrus".to_owned(),
         _ => String::new(),
     };
     format!("chess/{:?}/{:?}/{}/{king}", piece.side, piece.kind, set.classic)
 }
+
+/// Seconds of a capturing piece's own move that are shown, however fast the
+/// capture goes.
+const SHOWN: f64 = 1.5;
+
+/// Where in its Special the best part starts.
+fn best_from(set: &Set, piece: Piece) -> f64 {
+    match (piece.kind, set.king(piece.side)) {
+        (Kind::Pawn, _) => 1.4,
+        (Kind::Knight, _) => 0.6,
+        (Kind::Bishop, _) => 1.2,
+        (Kind::Rook, _) => 1.1,
+        (Kind::Queen, _) => 1.4,
+        // A king is anybody: the middle of his.
+        (Kind::King, King::Buddy(d)) => ((buddy3d::length(d, Play::Special) - SHOWN) / 2.0).max(0.0),
+        (Kind::King, King::Walrus) => 0.0,
+    }
+}
+
+/// The move a piece's model makes. `None`, standing still, is most of them.
+fn play_of(set: &Set, piece: Piece, moment: Moment) -> Option<(Play, f64)> {
+    let king = piece.kind == Kind::King;
+    let t = |t: f32| f64::from(t.clamp(0.0, 1.0));
+    match moment {
+        Moment::Act(_, at) if at < 1.0 => Some((Play::Special, best_from(set, piece) + t(at) * SHOWN)),
+        Moment::Taken(_, at) if at < 0.6 => Some((Play::Shiver, t(at) * SHOWN)),
+        // The army only hops: sixteen moving models would be slow.
+        Moment::Shiver(at) if king => Some((Play::Shiver, t(at))),
+        Moment::Happy(at) if king => Some((Play::Happy, t(at) * 2.0)),
+        Moment::Sleep(at) => Some((Play::Sleep, t(at) * 2.0)),
+        _ => None,
+    }
+}
+
+/// Room round the square for a model that moves, in units of 100.
+const MOVING_PAD: f32 = 45.0;
 
 /// Draw a piece whose square's bottom edge has its middle at `foot`.
 pub fn paint_piece(painter: &Painter, set: &Set, piece: Piece, foot: Pos2, moment: Moment) {
@@ -441,7 +408,15 @@ pub fn paint_piece(painter: &Painter, set: &Set, piece: Piece, foot: Pos2, momen
         }
     }
     let rect = Rect::from_min_size(pos2(at.x - s / 2.0, at.y - s), Vec2::splat(s));
-    sprite::paint_fixed(painter, &key(set, piece), [0.0, 0.0, 100.0, 100.0], 2.0, rect, pose, |_| drawing(set, piece));
+    pose.play = if set.classic { None } else { play_of(set, piece, moment) };
+    match pose.play {
+        None => sprite::paint_pixels(painter, &key(set, piece), 2.0, rect, pose, |size| picture(set, piece, size, 200.0 / s, None)),
+        Some((play, seconds)) => {
+            let step = format!("{play:?}{}", (seconds * buddy3d::FRAMES) as u64);
+            let pad = s * MOVING_PAD / 100.0;
+            sprite::paint_moving(painter, &key(set, piece), &step, pad, rect, pose, |size| picture(set, piece, size, MOVING_PAD, pose.play));
+        }
+    }
     if let Some(t) = zzz {
         paint_zzz(painter, foot - vec2(-0.1 * s, 0.6 * s), s, t);
     }
@@ -465,7 +440,15 @@ pub fn paint_capture(painter: &Painter, set: &Set, taker: Piece, taken: Piece, f
     let f: Frame = signature::frame(act, t);
     let middle = to - vec2(0.0, 0.4 * s);
     let taken_at = placed_foot(from, to, &f.taken, s);
-    paint_piece(painter, set, taken, taken_at, Moment::Taken(act, t));
+    // What is dragged under is gone below its square's edge.
+    let under = if act == Act::Drag {
+        let mut clip = painter.clip_rect();
+        clip.max.y = clip.max.y.min(to.y);
+        painter.with_clip_rect(clip)
+    } else {
+        painter.clone()
+    };
+    paint_piece(&under, set, taken, taken_at, Moment::Taken(act, t));
     let taker_at = placed_foot(from, to, &f.taker, s);
     if let Some(t) = f.streak {
         paint_streak(painter, taker_at - vec2(0.0, 0.35 * s), (to - from).normalized(), s, t);

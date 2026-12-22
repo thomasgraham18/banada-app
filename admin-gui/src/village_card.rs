@@ -7,11 +7,10 @@ use banada_admin::village::{PotLine, Unreadable};
 use banada_ui as kit;
 use eframe::egui::{self, RichText};
 
-use crate::theme::*;
+use crate::{layout, theme::*};
 
 pub fn draw(ui: &mut egui::Ui, pots: &Result<Vec<PotLine>, Unreadable>) {
-    kit::card(ui, |ui| {
-        ui.label(RichText::new("Village pots").font(bold(16.0)).color(kit::pal::text()));
+    layout::card(ui, "Village pots", |_| (), |ui| {
         let Ok(pots) = pots else {
             ui.label(
                 RichText::new(
@@ -22,16 +21,21 @@ pub fn draw(ui: &mut egui::Ui, pots: &Result<Vec<PotLine>, Unreadable>) {
             );
             return;
         };
-        for line in pots {
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(line.project.label()).color(kit::pal::text()));
-                let amount = format!("{} / {}", Shells::from(line.put).words(), Shells::from(line.project.pot()).words());
-                ui.label(RichText::new(amount).font(mono(12.0)).color(kit::pal::text_body()));
-                let (state, color) = if line.built { ("built", kit::pal::mint()) } else { ("not built yet", kit::pal::muted()) };
-                ui.label(RichText::new(state).font(mono(12.0)).color(color));
-                let names = if line.names.is_empty() { "Nobody yet.".to_owned() } else { format!("Chipped in: {}", line.names.join(", ")) };
-                ui.label(RichText::new(names).color(kit::pal::muted()));
+        let across = if ui.available_width() >= 640.0 { 3 } else { 2 };
+        for row in pots.chunks(across) {
+            ui.columns(across, |columns| {
+                for (ui, line) in columns.iter_mut().zip(row) {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    ui.label(RichText::new(line.project.label()).font(bold(13.5)).color(kit::pal::text()));
+                    let (state, color) = if line.built { ("built", kit::pal::mint()) } else { ("not built yet", kit::pal::muted()) };
+                    let amount = format!("{} / {} · {state}", Shells::from(line.put).words(), Shells::from(line.project.pot()).words());
+                    ui.label(RichText::new(amount).font(mono(12.0)).color(color));
+                    let fraction = line.put as f32 / line.project.pot().max(1) as f32;
+                    kit::progress_bar(ui, fraction.min(1.0), ui.available_width());
+                    let names = if line.names.is_empty() { "Nobody yet.".to_owned() } else { format!("Chipped in: {}", line.names.join(", ")) };
+                    ui.label(RichText::new(names).color(kit::pal::muted()));
+                    ui.add_space(4.0);
+                }
             });
         }
     });

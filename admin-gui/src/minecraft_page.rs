@@ -13,10 +13,11 @@ use banada_admin::{
     Experience, PackConfig, PackState,
 };
 use banada_ui as kit;
-use eframe::egui::{self, Align, Layout, Margin, RichText};
+use eframe::egui::{self, Align, Layout, RichText};
 
 use crate::{
     app::{chrome, App, Screen},
+    layout,
     mods_page::{self, confirm_box, free_id, message_line, Act, DeleteTarget},
     prism_page::{self, PrismDo},
     server_page::publish_one,
@@ -101,41 +102,23 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let packs = packs(app);
     prism_page::update(app, &packs);
 
-    egui::CentralPanel::default()
-        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 32, right: 32, top: 28, bottom: 16 }))
-        .show(ui, |ui| {
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.set_max_width(ui.available_width().min(900.0));
-                // Too narrow for one row: the buttons go under the title.
-                let wide = ui.available_width() >= 600.0;
-                let mut buttons = |ui: &mut egui::Ui| {
-                    if app.minecraft.pending.is_some() || app.prism.picking() {
-                        return;
-                    }
-                    if primary_button(ui, "+ New from Prism…", !busy) {
-                        todo = Some(Do::Prism(PrismDo::Pick(None)));
-                    }
-                    if outline_button(ui, "Import a zip…", !busy) {
-                        todo = Some(Do::Pick(None));
-                    }
-                };
-                ui.horizontal(|ui| {
-                    kit::heading(ui, "Minecraft");
-                    if wide {
-                        ui.with_layout(Layout::right_to_left(Align::Center), &mut buttons);
-                    }
-                });
-                if !wide {
-                    ui.horizontal_wrapped(&mut buttons);
-                }
-                ui.label(
-                    RichText::new(
-                        "Your Prism Launcher instances, for friends to install and play in one click. Change and test \
-                         mods in Prism, then sync them to friends and your server here.",
-                    )
-                    .color(kit::pal::text_body()),
+    layout::page(ui, "minecraft", |ui| {
+                let free = app.minecraft.pending.is_none() && !app.prism.picking();
+                let (new, import) = layout::header(
+                    ui,
+                    "Minecraft",
+                    "Your Prism instances, for friends to play in one click. Test in Prism, then sync here.",
+                    |ui| {
+                        let new = free && primary_button(ui, "+ New from Prism…", !busy);
+                        (new, free && outline_button(ui, "Import a zip…", !busy))
+                    },
                 );
-                ui.add_space(20.0);
+                if new {
+                    todo = Some(Do::Prism(PrismDo::Pick(None)));
+                }
+                if import {
+                    todo = Some(Do::Pick(None));
+                }
                 message_line(ui, app);
                 if let Some(target) = app.confirm_delete.clone() {
                     if let Some(a) = confirm_box(ui, app, &target) {
@@ -165,8 +148,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                     }
                     ui.add_space(12.0);
                 }
-            });
-        });
+    });
 
     if let Some(d) = todo {
         perform(app, d);

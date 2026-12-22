@@ -1,10 +1,12 @@
 //! Under the Ice: the two lakes, the creatures, and the holes drilled in them.
 
+use banada_core::buddy::Temper;
 use banada_core::games_fleet::{fits, shuffle, Ship, View, LENS, NAMES, SIDE};
 use banada_ui::{self as kit, buddy as art, sprite::Pose, text, text_strong};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Pos2, Rect, RichText, Sense, Shape, Stroke, StrokeKind, Vec2};
 use serde_json::{json, Value};
 
+use super::chatter::{bubble, pick};
 use super::{Screen, SeatFace, Seated};
 use crate::shell::buddy;
 
@@ -14,6 +16,9 @@ const EDGE: f32 = 18.0;
 const GAP: f32 = 24.0;
 /// Room below the lake for the letters and the four creatures.
 const BOTTOM: f32 = 70.0;
+/// Seconds a bubble stays, and a nosy buddy's eyes rest.
+const TALK: f64 = 3.5;
+const GLANCE: f64 = 2.0;
 
 #[derive(Default)]
 pub struct Lake {
@@ -23,10 +28,60 @@ pub struct Lake {
     held: Option<(usize, u8)>,
     /// The cell picked to drill.
     picked: Option<u8>,
-    /// The time left last told, and when it was.
-    clock: Option<(u64, f64)>,
+    /// The time left last told, what had happened by then, and when it was.
+    clock: Option<((u64, usize), f64)>,
     /// The creatures were sent because the time ran short.
     hurried: bool,
+    /// How many holes there were when the buddies last had a say.
+    heard: Option<(usize, bool)>,
+    /// Each seat's bubble, and when it goes.
+    said: [Option<(String, f64)>; 2],
+    /// When the game's first drill was waited on.
+    began: Option<f64>,
+}
+
+/// What `seat`'s buddy says, or shows, about the lakes as they now are.
+fn remark(view: &View, over: bool, winners: &[usize], seat: usize, temper: Temper) -> Option<String> {
+    let drilled = view.holes[0].len() + view.holes[1].len();
+    let seed = (drilled as u64) << 4 | seat as u64;
+    let say = |s: &str| Some(s.to_owned());
+    if over {
+        return match winners.first() {
+            Some(&w) if w == seat => say(pick(&["Whole lake, wide awake.", "All four up. Somebody get them a blanket.", "The Walrus owes me shells."], seed)),
+            _ => say("Fine. I'll move the lake."),
+        };
+    }
+    let Some(lake) = view.last else {
+        return say(pick(&["Shh. They're sleeping down there.", "Drill's warm. Where first?", "My Kraken is hidden SO well. I mean. What Kraken."], seed));
+    };
+    let hole = *view.holes.get(lake)?.last()?;
+    let up = view.surfaced[lake].iter().find(|s| s.covers(hole.cell));
+    let odd = |n: u64| pick(&["y", "n", "n", "n"][..n as usize], seed ^ 0x55) == "y";
+    if lake == seat {
+        // Drilled by the other: the face gives things away first.
+        if let Some(tell) = view.tell.as_ref() {
+            let splashes = view.holes[seat].iter().filter(|h| !h.bite).count();
+            match temper {
+                Temper::Sleepy if tell.near && odd(2) => return say("!! I'm up. I'm up."),
+                // One flinch in three is put on: near misses come about a
+                // third of the time, so a far splash fools seldom.
+                Temper::Gremlin if tell.near => return say("Eep!"),
+                Temper::Gremlin if !hole.bite && pick(&["y", "n", "n", "n", "n", "n"], seed) == "y" => return say("Eep!"),
+                Temper::Chatty if !hole.bite && splashes == 3 => return Some(format!("Row {} is empty. Totally empty.", tell.row + 1)),
+                _ => {}
+            }
+        }
+        return match up {
+            Some(s) if s.len == 2 => say("They found the Seal. Poor Seal."),
+            Some(_) => say("That was a lucky hole."),
+            None => None,
+        };
+    }
+    match up {
+        Some(s) if s.len == 5 => say("The big one! Tell me it's the big one."),
+        Some(_) => say("Up it comes!"),
+        None => (hole.bite && odd(3)).then(|| "Bite! Something's down there.".to_owned()),
+    }
 }
 
 fn dice(n: u32) -> u32 {
@@ -222,11 +277,12 @@ fn owner(painter: &egui::Painter, grid: Grid, face: &SeatFace, title: &str, turn
 
 impl Lake {
     /// Seconds left, counted down from what was last told.
-    fn left(&mut self, ui: &egui::Ui, table: &Seated) -> Option<u64> {
-        let told = table.left_ms?;
+    fn left(&mut self, ui: &egui::Ui, view: &View) -> Option<u64> {
+        let told = view.left_ms?;
         let now = ui.input(|i| i.time);
-        if self.clock.map(|c| c.0) != Some(told) {
-            self.clock = Some((told, now));
+        let key = (told, view.holes[0].len() + view.holes[1].len() + usize::from(view.ready[0]) + usize::from(view.ready[1]));
+        if self.clock.map(|c| c.0) != Some(key) {
+            self.clock = Some((key, now));
         }
         let since = self.clock.map_or(0.0, |c| now - c.1);
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
@@ -253,11 +309,11 @@ impl Lake {
     }
 
     /// Arrange the creatures, then Ready.
-    fn hide(&mut self, ui: &mut egui::Ui, table: &Seated) -> Option<Value> {
+    fn hide(&mut self, ui: &mut egui::Ui, view: &View) -> Option<Value> {
         if self.hiding.is_empty() {
             self.hiding = shuffle(&mut dice);
         }
-        let left = self.left(ui, table);
+        let left = self.left(ui, view);
         ui.vertical_centered(|ui| {
             ui.label(RichText::new("Hide your creatures under the ice.").font(text_strong(16.0)).color(kit::pal::warm_white()));
             ui.label(RichText::new("Drag to move. Right-click or press R to turn.").font(text(13.0)).color(kit::pal::muted()));
@@ -371,9 +427,12 @@ impl Screen for Lake {
     fn show(&mut self, ui: &mut egui::Ui, table: &Seated) -> Option<Value> {
         let view: View = serde_json::from_value(table.view.clone()).unwrap_or_default();
         if !table.over && table.your.is_some_and(|s| s < 2 && !view.ready[s]) {
-            return self.hide(ui, table);
+            // A new game.
+            (self.heard, self.said, self.began) = (None, Default::default(), None);
+            return self.hide(ui, &view);
         }
-        let left = self.left(ui, table);
+        self.hurried = false;
+        let left = self.left(ui, &view);
         // Your lake is on the right, the one you drill on the left, larger.
         let me = table.your.unwrap_or(0).min(1);
         let them = 1 - me;
@@ -420,6 +479,46 @@ impl Screen for Lake {
                     ui.ctx().request_repaint();
                 }
                 owner(&painter, grid, face, &title, turn, hop);
+            }
+        }
+
+        // The buddies talk, now and then, and give themselves away.
+        let drilled = view.holes[0].len() + view.holes[1].len();
+        if both && self.heard != Some((drilled, table.over)) {
+            self.heard = Some((drilled, table.over));
+            self.began = (drilled == 0).then_some(now);
+            for (seat, face) in table.seats.iter().take(2).enumerate() {
+                let temper = face.dressed.map(|d| d.buddy.temper).filter(|_| face.buddy);
+                let line = temper.and_then(|t| remark(&view, table.over, table.winners, seat, t));
+                if let Some(line) = line {
+                    self.said[seat] = Some((line, if table.over { f64::MAX } else { now + TALK }));
+                } else if table.over || drilled == 0 {
+                    self.said[seat] = None;
+                }
+            }
+        }
+        for (seat, grid) in [(them, theirs), (me, yours)] {
+            let Some(face) = table.seats.get(seat).filter(|f| f.buddy) else { continue };
+            let temper = face.dressed.map(|d| d.buddy.temper);
+            let mouth = pos2(grid.at.x + 30.0, grid.at.y - 56.0);
+            if let Some((line, until)) = self.said[seat].as_ref().filter(|s| now < s.1) {
+                bubble(&painter, mouth, line, kit::pal::cyan());
+                if *until < f64::MAX {
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+                }
+            } else if temper == Some(Temper::Sleepy) && !table.over {
+                painter.text(mouth + vec2(20.0, 8.0), Align2::LEFT_CENTER, "z z z", text(12.0), kit::pal::muted());
+            }
+            // A nosy one looks at its own Kraken before the first hole.
+            let fresh = self.began.is_some_and(|t| now - t < GLANCE);
+            if let Some(tell) = view.tell.as_ref().filter(|_| seat == them && fresh && temper == Some(Temper::Nosy)) {
+                let half = SIDE as f32 / 2.0 * grid.cell;
+                let spot = grid.at + vec2(f32::from(tell.kraken % 2) + 0.5, f32::from(tell.kraken / 2) + 0.5) * half;
+                for way in [-9.0, 9.0] {
+                    painter.circle_stroke(spot + vec2(way, 0.0), 7.0, Stroke::new(1.5, kit::pal::warm_white()));
+                    painter.circle_filled(spot + vec2(way, 2.0), 2.5, kit::pal::warm_white());
+                }
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
             }
         }
 

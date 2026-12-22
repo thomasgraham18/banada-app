@@ -136,6 +136,7 @@ pub struct App {
     /// The link token to the Discord bot (Bot page; status for /server).
     pub discord: crate::discord_card::DiscordUi,
     pub signin: crate::signin_card::SignInUi,
+    pub owner: crate::owner_card::OwnerUi,
     /// The Bot page.
     pub bot: crate::bot_page::BotUi,
     /// The Buddies page.
@@ -192,6 +193,7 @@ impl App {
             buddies: Default::default(),
             usage_names: Default::default(),
             signin: Default::default(),
+            owner: Default::default(),
             accounts: Default::default(),
             buddies_ui: Default::default(),
             bot: Default::default(),

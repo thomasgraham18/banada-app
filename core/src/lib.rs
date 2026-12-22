@@ -14,6 +14,7 @@ pub mod error;
 pub mod fair;
 pub mod fetch;
 pub mod gamenight;
+pub mod games_board;
 pub mod gamenight_result;
 pub mod games_fleet;
 pub mod games_cards;

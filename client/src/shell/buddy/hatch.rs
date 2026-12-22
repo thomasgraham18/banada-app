@@ -3,14 +3,14 @@
 //! the owner picked by hand has a single block instead, cracked in three taps.
 
 use banada_core::{
-    buddy::{Buddy, Species},
+    buddy::{Buddy, Species, Stage},
     hatch::{pick, SHAPES},
     quiz::Answers,
 };
 use banada_ui::{
     self as kit,
     buddy::{self as art, glow_color, Dressed},
-    space, text,
+    buddy3d, space, text,
     sprite::Pose,
     wheel::Wheel,
 };
@@ -41,11 +41,6 @@ pub enum Step {
     Named(String),
 }
 
-/// Can this Banada draw it? The friends' series waits for its models.
-fn drawable(species: Species) -> bool {
-    Species::BASIC.contains(&species)
-}
-
 /// Every animal this Banada can draw, the best match for the player first:
 /// the answers' order in the north, an order of the roll's own elsewhere.
 fn ranked(settings: &Settings, roll: &str) -> Vec<Species> {
@@ -57,7 +52,7 @@ fn ranked(settings: &Settings, roll: &str) -> Vec<Species> {
         Some(answers) => answers.ranked(roll),
         None => shuffled(Species::BASIC.to_vec()),
     };
-    let ice = shuffled(Species::ICE.iter().copied().filter(|s| drawable(*s)).collect());
+    let ice = shuffled(Species::ICE.to_vec());
     north.into_iter().chain(ice).collect()
 }
 
@@ -283,8 +278,8 @@ impl Hatch {
                     let painter = ui.painter();
                     // A dim shape: enough to wonder about.
                     let dim = Pose { alpha: 0.22 + 0.5 * progress, angle: shake, ..Pose::default() };
-                    let shape = Dressed::plain(Buddy { species, ..like });
-                    art::paint_buddy(painter, &shape, rect.center_bottom() - vec2(0.0, side * 0.2), side * 0.6, dim);
+                    let shape = Dressed { stage: Stage::Hatchling, ..Dressed::plain(Buddy { species, ..like }) };
+                    buddy3d::paint_shape(painter, &shape, Rect::from_center_size(rect.center() + vec2(0.0, side * 0.02), Vec2::splat(side * 0.5)), kit::pal::cyan(), dim);
                     art::paint_ice(painter, rect.shrink(side * 0.08), cracked.min(2), Pose { angle: shake, ..Pose::default() });
                     ui.add_space(space::S);
                     ui.label(RichText::new(format!("\u{201c}{}\u{201d}", hint(species))).font(text(15.0)).color(kit::pal::text()));
@@ -305,7 +300,7 @@ impl Hatch {
             answers,
             words: &lines::first_words(&dressed.buddy, answers),
             grown: self.stepping_out(ui, moves),
-            time: super::aura_time(ui, dressed, moves),
+            time: super::alive(ui, dressed, moves),
             foot: 172.0,
         };
         met::screen(ui, &scene, |ui| {
@@ -470,7 +465,7 @@ impl Hatch {
         // Its aura reaches one and a half times its height.
         let foot = rect.center() + vec2(0.0, 82.0 * k);
         let pose = Pose { scale: Vec2::splat(grown.max(0.05)), alpha: grown.max(0.2), ..Pose::default() };
-        art::paint_stage(ui.painter(), dressed, foot, 150.0 * k, pose, super::aura_time(ui, dressed, moves));
+        art::paint_stage(ui.painter(), dressed, foot, 150.0 * k, pose, super::alive(ui, dressed, moves));
 
         ui.add_space(space::S);
         let mut tags = vec![
@@ -586,11 +581,11 @@ mod tests {
     }
 
     #[test]
-    fn everybody_in_the_north_is_ranked_once() {
+    fn everybody_is_ranked_once() {
         let all = ranked(&Settings::default(), "roll");
-        assert_eq!(all.len(), Species::BASIC.len());
-        assert!(Species::BASIC.iter().all(|s| all.contains(s)));
-        assert!(Species::BASIC.iter().chain(Species::ICE).all(|s| hint(*s) != hint_unknown()));
+        assert_eq!(all.len(), Species::ALL.len());
+        assert!(Species::ALL.iter().all(|s| all.contains(s)));
+        assert!(Species::ALL.iter().all(|s| hint(*s) != hint_unknown()));
     }
 
     fn hint_unknown() -> &'static str {

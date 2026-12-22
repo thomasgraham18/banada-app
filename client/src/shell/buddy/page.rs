@@ -261,7 +261,7 @@ impl BuddyUi {
                 kit::paint::neon_line(ui.painter(), line.to_vec(), 3.0, kit::pal::violet());
             }
             let x = rect.center().x - 12.0;
-            let mut pose = Pose { alpha: if asleep { 0.7 } else { 1.0 }, ..Pose::default() };
+            let mut pose = Pose { alpha: if asleep { 0.85 } else { 1.0 }, ..Pose::default() };
             let time = ui.input(|i| i.time);
             let moves = self.moves() && ui.input(|i| i.focused);
             #[cfg(debug_assertions)]
@@ -273,11 +273,11 @@ impl BuddyUi {
                 ui.ctx().request_repaint_after(Duration::from_secs_f64(act.next));
             } else if moves && self.mood == Mood::UpToDate && !asleep {
                 act = self.act(time, d, size);
-                (pose.angle, pose.scale, pose.flip) = (act.angle, act.scale, act.turned);
+                (pose.angle, pose.scale, pose.flip, pose.play) = (act.angle, act.scale, act.turned, act.play);
                 ui.ctx().request_repaint_after(Duration::from_secs_f64(act.next));
             } else if moves {
-                pose.scale.y = 1.0 + 0.015 * (time as f32 * 1.4).sin();
-                ui.ctx().request_repaint_after(Duration::from_millis(100));
+                // On the spot: the line under it is too short for a walk.
+                pose.play = self.act(time, d, size).play;
             }
             // Inside its frame, and off the words under the line.
             let inside = ui.painter().with_clip_rect(rect.shrink(1.0).with_max_y(ground + 3.0).intersect(ui.clip_rect()));
@@ -287,7 +287,7 @@ impl BuddyUi {
                 }
             };
             extra(true);
-            art::paint_stage(&inside, d, standing(d, pos2(x + act.x, ground - act.lift), size), full, pose, aura_time(ui, d, moves));
+            art::paint_stage(&inside, d, standing(d, pos2(x + act.x, ground - act.lift), size), full, pose, alive(ui, d, moves));
             extra(false);
             if self.jams() {
                 jam::paint_notes(&inside, d, pos2(x, ground), size, moves.then_some(time));
@@ -427,7 +427,7 @@ impl BuddyUi {
                     let crack = ui.ctx().animate_bool_with_time(hover.id, hover.hovered(), 0.35);
                     #[cfg(debug_assertions)]
                     let crack = if previews("crack") { 1.0 } else { crack };
-                    sealed::paint_frozen(painter, d.buddy.species, block, signals[i], crack, strain);
+                    sealed::paint_frozen(painter, d.buddy, block, signals[i], crack, strain);
                     hover.on_hover_text(if i == here + 2 {
                         format!("The ice breaks when {} grows up", save.name)
                     } else {
@@ -518,7 +518,14 @@ impl BuddyUi {
             }
             let ground = rect.top() + 112.0;
             let x = rect.left() + rect.width() * 0.42;
-            art::paint_buddy(painter, &grown, standing(&grown, pos2(x, ground), size), size, Pose::default());
+            let play = match mood {
+                Mood::Installing(_) => kit::sprite::Play::Walk,
+                Mood::FriendIn => kit::sprite::Play::Wave,
+                Mood::Broke => kit::sprite::Play::Shiver,
+                Mood::Update(_) => kit::sprite::Play::Happy,
+                _ => kit::sprite::Play::Idle,
+            };
+            art::paint_buddy(painter, &grown, standing(&grown, pos2(x, ground), size), size, Pose { play: Some((play, 0.4)), ..Pose::default() });
             paint_prop(painter, *mood, self.visitor.as_ref(), pos2(x, ground), size, 0.75, false);
             if let Mood::Installing(Some(done)) = mood {
                 let (from, to) = (pos2(rect.left() + 18.0, ground + 8.0), pos2(rect.right() - 18.0, ground + 8.0));

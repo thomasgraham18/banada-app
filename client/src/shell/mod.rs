@@ -186,6 +186,8 @@ pub struct App {
     help_counted: bool,
     /// The site's doorbell: it rings when there is something new.
     doorbell: Doorbell,
+    /// Whether the owner has closed Banada for work.
+    closed: crate::services::closed::Closed,
     /// `access`, as of the last frame.
     access: Option<bool>,
     /// What the tray icon shows now: who, holding a parcel or not, and its words.
@@ -281,6 +283,7 @@ impl App {
             wrapped: Default::default(),
             help_counted: false,
             doorbell: Default::default(),
+            closed: Default::default(),
             access: let_in,
             tray_shows: None,
             opened_narrow: false,
@@ -476,6 +479,8 @@ impl App {
     fn listen(&mut self, ctx: &egui::Context) {
         let wake = ctx.clone();
         self.doorbell.start(move || wake.request_repaint());
+        let wake = ctx.clone();
+        self.closed.start(move || wake.request_repaint());
         self.content.listening(self.doorbell.works());
         for ring in self.doorbell.rings() {
             let repaint = {
@@ -483,7 +488,10 @@ impl App {
                 move || ctx.request_repaint()
             };
             match ring {
-                Ring::Catalog => self.content.check_soon(),
+                Ring::Catalog => {
+                    self.content.check_soon();
+                    self.closed.ask_again();
+                }
                 Ring::App if !self.settings.get().skip_update_checks => self.updates.check_soon(repaint),
                 Ring::App => {}
                 Ring::Gifts | Ring::Visits => self.friends.ask_now(),
@@ -1059,10 +1067,6 @@ impl App {
             .enumerate()
             .map(|(i, f)| entry(f.icon(), f.title(), Page::Feature(i), false, f.group()))
             .collect();
-        if buddy::has_buddy(self.settings.get()) {
-            // Under the buddy's own name: its page, its games and its things.
-            grouped.push(entry(kit::Icon::Games, &self.settings.get().buddy.name, Page::Buddy, false, Some(Group::Play)));
-        }
         grouped.push(entry(kit::Icon::Monitor, "Check my PC", Page::CheckPc, false, Some(Group::Tools)));
         grouped.push(entry(kit::Icon::Drive, "Disk space", Page::Space, false, Some(Group::Tools)));
         // A stable sort: within a section the order above stays. A feature
@@ -1070,6 +1074,11 @@ impl App {
         grouped.sort_by_key(|e| e.group);
 
         let mut entries = vec![entry(kit::Icon::Home, "Home", Page::Home, false, None)];
+        if buddy::has_buddy(self.settings.get()) {
+            // The buddy's own line, right under Home: its page, its games and
+            // its things.
+            entries.push(entry(kit::Icon::Games, &games_label(&self.settings.get().buddy.name), Page::Buddy, false, None));
+        }
         entries.append(&mut grouped);
         entries.push(entry(kit::Icon::Pulse, "Activity", Page::Activity, activity_dot, None));
         entries.push(entry(kit::Icon::Sliders, "Settings", Page::Settings, update_dot, None));
@@ -1172,7 +1181,11 @@ impl App {
                                         kit::nav_sub_entry(ui, &e.label, here, e.dot, height - NAV_SUB_LESS)
                                     } else {
                                         number += 1;
-                                        kit::nav_entry_sized(ui, Some(number), &e.label, here, e.dot, height)
+                                        let label = match e.page {
+                                            Page::Buddy => fit_games_label(ui, number, &self.settings.get().buddy.name),
+                                            _ => e.label.clone(),
+                                        };
+                                        kit::nav_entry_sized(ui, Some(number), &label, here, e.dot, height)
                                     };
                                     if response.clicked() {
                                         nav = Some(Nav::Go(e.page));
@@ -1208,14 +1221,14 @@ impl App {
                 nav = self.buddy.small_footer(ui, &self.settings, self.page == Page::Buddy).or(nav.take());
             }
             self.help.nav_icon(ui, &owner);
-            // The icons get what is left, and scroll rather than run into
-            // the buddy. All of them show, their section open or not.
-            let height = if low {
-                let each = ui.available_height() / entries.len() as f32 - ui.spacing().item_spacing.y;
-                each.clamp(NAV_ICON_MIN, height)
-            } else {
-                height
-            };
+            // The icons get what is left, close up to fit in it, and scroll
+            // rather than run into the buddy. All of them show, their section
+            // open or not.
+            let room = ui.available_height() / entries.len() as f32;
+            if room < height + ui.spacing().item_spacing.y {
+                ui.spacing_mut().item_spacing.y = 2.0;
+            }
+            let height = (room - ui.spacing().item_spacing.y).floor().clamp(NAV_ICON_MIN, height);
             ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                 egui::ScrollArea::vertical()
                     .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
@@ -1283,6 +1296,26 @@ fn nav_rows(entries: &[Entry], open: impl Fn(Group) -> bool, current: Page) -> V
         }
     }
     rows
+}
+
+/// The sidebar's line for the buddy and its games.
+fn games_label(name: &str) -> String {
+    format!("{name} & games")
+}
+
+/// `games_label` with the buddy's name cut short where the line, numbered
+/// `number`, is too narrow for all of it.
+fn fit_games_label(ui: &egui::Ui, number: usize, name: &str) -> String {
+    let room = ui.available_width();
+    let wide = |label: &str| ui.painter().layout_no_wrap(format!("{number:02}  {label}"), kit::mono(14.0), kit::pal::text()).size().x;
+    let mut label = games_label(name);
+    let mut kept = name.chars().count();
+    while wide(&label) > room && kept > 1 {
+        kept -= 1;
+        let short: String = name.chars().take(kept).collect();
+        label = games_label(&format!("{}…", short.trim_end()));
+    }
+    label
 }
 
 /// A page of the buddy's games and shops.
@@ -1415,6 +1448,14 @@ impl eframe::App for App {
             .frame(egui::Frame::new().fill(kit::look().ground))
             .show(ui, |ui| kit::window::title_bar(ui, |_| ()));
 
+        // Closed for work: the owner's words and nothing else. Updates still
+        // arrive (they are not part of what is closed).
+        if let Some(message) = self.closed.message() {
+            ui.painter().rect_filled(ui.available_rect_before_wrap(), 0, kit::look().ground);
+            closed_page(ui, message);
+            kit::window::resize_edges(ui);
+            return;
+        }
         // The very first time, a parcel waits at the door: only that. Also
         // while a buddy that already hatched finds its aura.
         let door = self.buddy.door(self.settings.get()) == sign_in::Door::SignIn;
@@ -1734,7 +1775,7 @@ fn year_event(deed: &Deed, doing: Option<Doing>) -> Option<Event> {
     }
 }
 
-/// A buddy's picture in `assets/buddies/`.
+/// A buddy's picture in `assets/buddies/3d/`.
 fn buddy_picture(b: &banada_core::buddy::Buddy) -> String {
     format!("{}-{}-{}.png", b.species.word(), b.glow.word(), b.accent.word())
 }
@@ -1994,6 +2035,16 @@ fn page_frame() -> egui::Frame {
     egui::Frame::new()
 }
 
+/// The whole window while Banada is closed for work.
+fn closed_page(ui: &mut egui::Ui, message: &str) {
+    ui.vertical_centered(|ui| {
+        ui.add_space(ui.available_height() / 3.0);
+        ui.label(egui::RichText::new(message).size(22.0).color(kit::pal::text()));
+        ui.add_space(10.0);
+        ui.label(egui::RichText::new("Your buddy and your things are safe.").color(kit::pal::muted()));
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2043,8 +2094,8 @@ mod tests {
         let entry = |page, dot, group| Entry { icon: kit::Icon::Home, label: String::new(), page, dot, group };
         let entries = [
             entry(Page::Home, false, None),
+            entry(Page::Buddy, false, None),
             entry(Page::Feature(0), false, Some(Group::Play)),
-            entry(Page::Buddy, false, Some(Group::Play)),
             entry(Page::Feature(1), true, Some(Group::Tools)),
             entry(Page::Settings, false, None),
         ];
@@ -2055,20 +2106,35 @@ mod tests {
             nav_rows(&entries, |_| true, Page::Feature(1)),
             [
                 Row::Entry(0),
-                head(Group::Play, true, false, false),
                 Row::Entry(1),
+                head(Group::Play, true, false, false),
                 Row::Entry(2),
                 head(Group::Tools, true, false, false),
                 Row::Entry(3),
                 Row::Entry(4),
             ]
         );
-        // Closed: the head carries the dot, and is lit over the page shown,
-        // also from a game reached through the buddy.
+        // Closed: the head carries the dot, and is lit over the page shown.
         assert_eq!(
-            nav_rows(&entries, |_| false, Page::SnowRun),
-            [Row::Entry(0), head(Group::Play, false, true, false), head(Group::Tools, false, false, true), Row::Entry(4)]
+            nav_rows(&entries, |_| false, Page::Feature(0)),
+            [Row::Entry(0), Row::Entry(1), head(Group::Play, false, true, false), head(Group::Tools, false, false, true), Row::Entry(4)]
         );
+        // The buddy's line is lit from its games, in no section.
+        assert!(in_entry(Page::SnowRun, Page::Buddy) && !in_entry(Page::SnowRun, Page::Home));
+    }
+
+    #[test]
+    fn a_long_buddy_name_is_cut_and_keeps_the_games() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        ctx.run_ui(Default::default(), |ui| {
+            ui.set_width(200.0);
+            assert_eq!(fit_games_label(ui, 2, "Biscuit"), "Biscuit & games");
+            let cut = fit_games_label(ui, 2, "Sir Biscuit of the Northern Ice");
+            assert!(cut.starts_with("Sir") && cut.ends_with("… & games"), "{cut}");
+        })
+        .textures_delta
+        .clear();
     }
 
     #[test]
@@ -2085,8 +2151,8 @@ mod tests {
     #[test]
     fn every_buddy_has_a_picture_for_discord() {
         use banada_core::buddy::{Buddy, Glow, Species};
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/buddies");
-        for &species in Species::BASIC {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/buddies/3d");
+        for &species in Species::ALL {
             for &glow in Glow::ALL {
                 for &accent in Glow::ALL {
                     let name = buddy_picture(&Buddy { species, glow, accent, ..Buddy::of("x") });

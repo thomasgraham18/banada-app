@@ -18,7 +18,7 @@ use crate::{
     layout,
     app::{App, Screen},
     config,
-    release_run::{self as run, Left, Mode, Plan, State, Status, Target},
+    release_run::{self as run, Audience, Left, Mode, Plan, State, Status, Target},
     theme::*,
 };
 
@@ -37,6 +37,8 @@ pub struct ReleaseUi {
     repo: Option<Option<PathBuf>>,
     version: String,
     notes: String,
+    /// Who it is for. Each new check starts from "only my PCs".
+    audience: Audience,
     /// The notes are the owner's own words now: a new check keeps them.
     edited: bool,
     /// The plan the version and notes were last set from.
@@ -298,6 +300,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
 fn ready(release: &mut ReleaseUi, ui: &mut egui::Ui, plan: &Plan, from: Option<PathBuf>, press: &mut Option<Press>) {
     if release.loaded != from {
         release.loaded = from;
+        release.audience = if plan.can_build() { Audience::Me } else { Audience::Promote };
         release.version = plan.versions[plan.picked.min(plan.versions.len() - 1)].version.clone();
         if !release.edited || plan.resume {
             release.notes = plan.notes.clone();
@@ -307,8 +310,39 @@ fn ready(release: &mut ReleaseUi, ui: &mut egui::Ui, plan: &Plan, from: Option<P
     if plan.resume {
         ui.label(RichText::new(format!("{} is on GitHub but friends don't have it yet.", release.version)).color(kit::pal::amber()));
     } else {
-        ui.label(RichText::new(format!("Friends have {} now.", plan.live_version)).color(kit::pal::text_body()));
+        let friends = if plan.private_version.is_empty() { &plan.live_version } else { &plan.public_version };
+        ui.label(RichText::new(format!("Friends have {friends} now.")).color(kit::pal::text_body()));
+        if !plan.private_version.is_empty() {
+            ui.label(RichText::new(format!("{} is on your PCs only.", plan.private_version)).color(kit::pal::amber()));
+        }
         ui.add_space(6.0);
+    }
+    field_label(ui, "Who gets it");
+    if plan.can_build() {
+        ui.radio_value(&mut release.audience, Audience::Me, "Only my PCs (friends see nothing)");
+        ui.radio_value(&mut release.audience, Audience::Everyone, "Everyone");
+    }
+    if !plan.private_version.is_empty() {
+        ui.radio_value(&mut release.audience, Audience::Promote, format!("Give {}, the build on my PCs, to everyone", plan.private_version));
+    }
+    ui.add_space(6.0);
+    if release.audience == Audience::Promote {
+        field_label(ui, "What friends will read");
+        ui.label(RichText::new(&plan.private_notes).color(kit::pal::text_body()));
+        ui.label(RichText::new("Nothing is built again: these are the files you have been using, with their notes.").color(kit::pal::muted()));
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if primary_button(ui, &format!("Give {} to everyone…", plan.private_version), true) {
+                release.confirm = Some(true);
+                release.error = None;
+            }
+            if outline_button(ui, "Check again", true) {
+                *press = Some(Press::Check);
+            }
+        });
+        return;
+    }
+    if !plan.resume {
         for choice in &plan.versions {
             if ui.radio(release.version == choice.version, &choice.label).clicked() {
                 release.version = choice.version.clone();
@@ -338,7 +372,9 @@ fn ready(release: &mut ReleaseUi, ui: &mut egui::Ui, plan: &Plan, from: Option<P
         }
     });
     ui.label(RichText::new("Also updated: the site server and Banada Admin.").color(kit::pal::muted()));
-    ui.label(RichText::new(&plan.bot_plan).color(kit::pal::muted()));
+    if release.audience == Audience::Everyone {
+        ui.label(RichText::new(&plan.bot_plan).color(kit::pal::muted()));
+    }
     for warning in &plan.warnings {
         ui.label(RichText::new(warning).color(kit::pal::amber()));
     }
@@ -358,12 +394,26 @@ fn ready(release: &mut ReleaseUi, ui: &mut egui::Ui, plan: &Plan, from: Option<P
 
 /// The one question. Cancel has the focus, so Enter alone never releases.
 fn confirm(release: &mut ReleaseUi, egui: &egui::Context, plan: &Plan, fresh: bool, press: &mut Option<Press>) {
-    let version = release.version.trim().to_owned();
+    let audience = release.audience;
+    let version = match audience {
+        Audience::Promote => plan.private_version.clone(),
+        _ => release.version.trim().to_owned(),
+    };
     let mut close = false;
     let modal = egui::Modal::new(egui::Id::unique("confirm-release")).frame(kit::card_frame().fill(BG).inner_margin(20)).show(egui, |ui| {
         ui.set_max_width(420.0);
-        ui.label(RichText::new(format!("Release Banada {version} to your friends?")).font(bold(16.0)).color(kit::pal::text()));
-        ui.label(RichText::new("This publishes it on GitHub and your site. It can't be taken back.").color(kit::pal::text_body()));
+        let (question, after) = match audience {
+            Audience::Me => (
+                format!("Release Banada {version} to your PCs only?"),
+                "Friends keep what they have, and nothing is posted. The code goes to GitHub, which is public.",
+            ),
+            _ => (
+                format!("Release Banada {version} to your friends?"),
+                "This publishes it on GitHub and your site. It can't be taken back.",
+            ),
+        };
+        ui.label(RichText::new(question).font(bold(16.0)).color(kit::pal::text()));
+        ui.label(RichText::new(after).color(kit::pal::text_body()));
         ui.add_space(12.0);
         ui.horizontal(|ui| {
             let cancel = ui.button("Cancel");
@@ -371,7 +421,11 @@ fn confirm(release: &mut ReleaseUi, egui: &egui::Context, plan: &Plan, fresh: bo
                 cancel.request_focus();
             }
             close |= cancel.clicked();
-            let verb = if plan.resume { "Finish" } else { "Release" };
+            let verb = match (plan.resume, audience) {
+                (_, Audience::Promote) => "Give out",
+                (true, _) => "Finish",
+                _ => "Release",
+            };
             if primary_button(ui, &format!("{verb} {version}"), true) {
                 *press = Some(Press::Confirmed);
                 close = true;
@@ -401,7 +455,12 @@ fn act(app: &mut App, press: Press, status: &Status) {
         let (dir, mode) = match (&press, &status.state) {
             (Press::Check, _) => (run::new_run(&runs).map_err(io)?, Mode::Plan),
             (Press::Confirmed, State::Ready(plan)) => {
-                (run::confirm(&runs, plan, release.version.trim(), release.notes.trim()).map_err(io)?, Mode::Run)
+                let (version, notes) = match release.audience {
+                    Audience::Promote => (plan.private_version.clone(), plan.private_notes.trim().to_owned()),
+                    _ => (release.version.trim().to_owned(), release.notes.trim().to_owned()),
+                };
+                release.version = version.clone();
+                (run::confirm(&runs, plan, &version, &notes, release.audience).map_err(io)?, Mode::Run)
             }
             (Press::Carry(mode), _) => (status.run.clone().ok_or("There is no release to carry on.")?, *mode),
             _ => return Ok(()),

@@ -302,7 +302,7 @@ fn key_line(ui: &mut egui::Ui, label: &str, key: Option<&KeyState>) {
             None => (kit::pal::error(), "here, but it can't be read".to_owned()),
         },
     };
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         kit::dot(ui, color, 8.0);
         ui.label(RichText::new(format!("{label}: {words}")).color(kit::pal::text()));
     });

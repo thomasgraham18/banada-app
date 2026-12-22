@@ -19,6 +19,11 @@
   If it stops after the tag but before publishing, running it again offers to finish
   that same version.
 
+  A release goes to the owner's PCs only unless he picks everyone (-Audience "me", the
+  default): it is published into <workspace>\private, which the site server hands to his
+  PCs alone, and GitHub, the bot and Discord are left out. -Audience "promote" then gives
+  everyone that very build (the same signed files) and does the steps left out.
+
   Banada Admin's Release card runs this same script, without a window, one -Admin step at a
   time. Each run has a folder (-RunDir): "plan" writes plan.json there (what would ship and
   the versions offered), the owner confirms in Admin, Admin writes request.json, "run" reads
@@ -45,7 +50,10 @@ param(
     # nothing installed. Needs a scratch -Site and a -Live on this PC.
     [switch] $Scratch,
     # A full release this once: tests, clippy and the fully optimised build.
-    [switch] $Full
+    [switch] $Full,
+    # Who gets it: "me" (the owner's PCs only), "everyone", or "promote" (give everyone the
+    # private release). The window and Admin ask; this is what they start from.
+    [ValidateSet("me", "everyone", "promote")] [string] $Audience = "me"
 )
 
 # THE ONE SWITCH. $false (the owner, 2026-12-22, while Banada is in development): releases
@@ -80,6 +88,11 @@ if ($Admin) {
 }
 $utf8 = New-Object System.Text.UTF8Encoding $false
 $today = Get-Date -Format "yyyy-MM-dd"
+$private = Join-Path (Split-Path -Parent ([System.IO.Path]::GetFullPath($Site))) "private"
+function Feed-Version($folder) {
+    $feed = Join-Path $folder "app\latest.json"
+    if (Test-Path $feed) { (Get-Content $feed -Raw -Encoding UTF8 | ConvertFrom-Json).version }
+}
 
 function Finish([int] $code) {
     if (-not ($Unattended -or $Preview -or $Admin)) { Write-Host ""; Read-Host "Press Enter to close" | Out-Null }
@@ -222,6 +235,31 @@ function Check-Live($version, $temp) {
         return $false
     }
 }
+# A private release: the files are what was signed, everyone else is still offered what
+# they had, and this PC is offered the new one.
+function Check-Private($version, $public) {
+    Step "Checking that only your PCs are offered it" "live"
+    try {
+        $feed = Get-Content (Join-Path $private "app\latest.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($feed.version -ne $version) { throw "the private folder says $($feed.version)" }
+        foreach ($part in $feed.installer, $feed.portable) {
+            if ((Get-FileHash (Join-Path $private "app\$($part.file)") -Algorithm SHA256).Hash -ne $part.sha256) { throw "$($part.file) isn't the file that was signed" }
+        }
+        $all = Invoke-RestMethod -UseBasicParsing "$Live/app/latest.json" -Headers @{ "Cache-Control" = "no-cache" } -TimeoutSec 30
+        if ($all.version -ne $public) { throw "everyone else is offered $($all.version) instead of $public" }
+        $settings = Join-Path $env:LOCALAPPDATA "BanadaMods\settings.json"
+        if (-not $Scratch -and (Test-Path $settings)) {
+            $id = (Get-Content $settings -Raw -Encoding UTF8 | ConvertFrom-Json).install_id
+            $mine = Invoke-RestMethod -UseBasicParsing "$Live/app/latest.json" -Headers @{ "Cache-Control" = "no-cache"; "X-Banada-Id" = $id } -TimeoutSec 30
+            if ($mine.version -ne $version) { throw "this PC is still offered $($mine.version): the site server may not have restarted" }
+        }
+        Write-Mark "live_ok"
+        return $true
+    } catch {
+        Add-Problem "live" "The check of the private release failed: $($_.Exception.Message)"
+        return $false
+    }
+}
 # The website's Download button gets the installer from GitHub.
 function Publish-GitHub($version) {
     Step "Putting $version on GitHub" "github"
@@ -244,11 +282,36 @@ function Tell-Discord($version, $notesFile) {
     } else { Write-Mark "discord_done" }
 }
 
+# Only for a release everyone gets: friends see what the bot does.
+function Update-Bot {
+    if ($botNew) {
+        Step "Updating Banada Bot" "bot"
+        git -C $Bot merge --quiet --ff-only origin/main
+        $ok = $LASTEXITCODE -eq 0 -and (git -C $Bot rev-parse --short=7 HEAD) -eq $botHead
+        if ($ok) {
+            # The old image stays, to go back to.
+            docker tag $running "banadabot:before-$version"
+            docker compose --project-directory $Bot up -d --build
+            $ok = $LASTEXITCODE -eq 0
+        }
+        if ($ok) {
+            Start-Sleep -Seconds 15
+            $ok = (docker inspect banadabot --format "{{.State.Status}} {{.RestartCount}}") -eq "running 0"
+        }
+        if ($ok) {
+            docker tag banadabot:latest "banadabot:git-$botHead"
+            Write-Host "  Banada Bot $botHead is running"
+            Write-Mark "bot_done"
+        } else { Add-Problem "bot" "Banada Bot wasn't updated properly (see above). The old one is kept as banadabot:before-$version." }
+    }
+}
+
 if ($Admin -eq "finish") {
     $start = @(Read-Events | Where-Object { $_.event -eq "mark" -and $_.id -eq "published" })[-1]
     if (-not $start) { Stop-Here "that release never got as far as publishing. Check what's new and release again." }
     $version = "$($start.data.version)"
-    $liveVersion = (Get-Content (Join-Path $Site "app\latest.json") -Raw -Encoding UTF8 | ConvertFrom-Json).version
+    $toAll = "$($start.data.audience)" -ne "me"
+    $liveVersion = Feed-Version $(if ($toAll) { $Site } else { $private })
     if ($liveVersion -ne $version) { Stop-Here "the site is at $liveVersion now, not $version. Nothing was changed." "moved_on" }
     $temp = Join-Path $env:TEMP "banada-release-$version"
     New-Item -ItemType Directory -Force $temp | Out-Null
@@ -275,8 +338,10 @@ if ($Admin -eq "finish") {
         if ($LASTEXITCODE -ne 0) { Add-Problem "server" "The site server didn't restart." } else { Write-Mark "server_ok" }
     }
     $live_ok = $true
-    if (-not (Has-Mark "live_ok")) { $live_ok = Check-Live $version $temp }
-    if (-not (Has-Mark "github_done")) { Publish-GitHub $version }
+    if (-not (Has-Mark "live_ok")) {
+        $live_ok = if ($toAll) { Check-Live $version $temp } else { Check-Private $version (Feed-Version $Site) }
+    }
+    if ($toAll -and -not (Has-Mark "github_done")) { Publish-GitHub $version }
 
     # These can't be redone from here (or could post twice), so they stay said.
     foreach ($id in "admin_build", "bot", "discord") {
@@ -290,7 +355,7 @@ if ($Admin -eq "finish") {
     if ($live_ok -and $reached -contains "discord" -and -not (Has-Mark "discord_done") -and -not (Problem-Of "discord")) {
         Add-Problem "discord" "The release may not have been posted in Discord. Have a look there."
     }
-    if ($live_ok -and -not ($reached -contains "discord")) {
+    if ($toAll -and $live_ok -and -not ($reached -contains "discord")) {
         $request = Join-Path $RunDir "request.json"
         if (Test-Path $request) {
             $notesFile = Join-Path $temp "notes.txt"
@@ -343,7 +408,12 @@ $head = git rev-parse HEAD
 
 # --- 2. What would ship ------------------------------------------------------------------
 
-$liveVersion = (Get-Content (Join-Path $Site "app\latest.json") -Raw -Encoding UTF8 | ConvertFrom-Json).version
+# What everyone has, and what only the owner's PCs have on top of it, if anything.
+$publicVersion = Feed-Version $Site
+$pending = Feed-Version $private
+if ($pending -and [version]$pending -le [version]$publicVersion) { $pending = $null }
+# The newest version built: what main is compared with.
+$liveVersion = if ($pending) { $pending } else { $publicVersion }
 $cargoVersion = [regex]::Match((Read-Text "Cargo.toml"), '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
 if (-not (git tag --list "v$liveVersion")) { Stop-Here "the live version is $liveVersion, but there is no tag v$liveVersion to compare with." }
 
@@ -364,6 +434,12 @@ function Changelog-Body($name) {
 }
 # Without the "<!-- release: big -->" lines, which are for Release-Size only.
 function Changelog-Section($name) { ((Changelog-Body $name) -replace '(?m)^<!--.*?-->[ \t]*\r?\n?', '').Trim() }
+# Friends read about everything since what they have, private releases included.
+function Since-Public {
+    $names = [regex]::Matches((Read-Text "CHANGELOG.md"), '(?m)^## \[(\d+\.\d+\.\d+)\]') | ForEach-Object { $_.Groups[1].Value } |
+        Where-Object { [version]$_ -gt [version]$publicVersion }
+    (@("Unreleased") + @($names) | ForEach-Object { Changelog-Section $_ } | Where-Object { $_ }) -join "`r`n`r`n"
+}
 # The entries friends would notice: all but "Behind the scenes" and the owner-only tools.
 function Friend-Entries($section) {
     $section = $section -replace '(?ms)^### Behind the scenes[^\r\n]*(\r?\n.*?)?(?=^### |\z)', ''
@@ -417,9 +493,9 @@ if ($resume) {
     $versions = @($cargoVersion)
     $labels = @($cargoVersion)
     $picked = 0
-    $notes = Friend-Notes (Changelog-Section $cargoVersion) $commits
+    $notes = Friend-Notes (Since-Public) $commits
 } else {
-    if (-not $commits.Count) {
+    if (-not $commits.Count -and -not $pending) {
         Write-Host "Nothing new: $liveVersion is live and main has no commits since." -ForegroundColor Green
         End-Run "nothing" "" "Nothing new. $liveVersion is live."
         Finish 0
@@ -445,8 +521,24 @@ if ($resume) {
         $labels += "1.0.0   Banada 1.0"
     }
     $picked = [Math]::Min([array]::IndexOf(@("small", "medium", "big", "1.0"), $size), $versions.Count - 1)
-    $notes = Friend-Notes $unreleased $commits
+    $notes = Friend-Notes (Since-Public) $commits
+    if (-not $commits.Count) {
+        # Nothing new to build: all that is left is to give the private release to everyone.
+        $versions = @($pending)
+        $labels = @("$pending   on your PCs now")
+        $picked = 0
+        # With nobody to ask, only an explicit "promote" may give it out.
+        if ($Unattended -and $Audience -ne "promote") {
+            Write-Host "Nothing new to build. $pending is on the owner's PCs only."
+            Finish 0
+        }
+        $Audience = "promote"
+    }
 }
+# The notes of the private release are signed into it: promoting shows those.
+$pendingNotes = ""
+if ($pending) { $pendingNotes = "$((Get-Content (Join-Path $private "app\latest.json") -Raw -Encoding UTF8 | ConvertFrom-Json).notes)" -replace "`r?`n", "`r`n" }
+if ($Audience -eq "promote" -and -not $pending) { Stop-Here "there is no private release to give to everyone." }
 
 # Banada Bot: a build is tagged banadabot:git-<commit>, so the running one says what it is.
 $botPlan = "Banada Bot: not found, left alone"
@@ -474,13 +566,15 @@ if (-not $Scratch -or $env:BANADA_CHECK_GH) {
 
 $what = @("New since $liveVersion, which is live now ($($commits.Count) commits):") +
     @($commits | ForEach-Object { "  - $_" }) +
-    @("", "Also updated: the site server, Banada Admin (if it is open: its 'Restart to update')", $botPlan)
+    @("", "Also updated: the site server, Banada Admin (if it is open: its 'Restart to update')", "$botPlan (only when everyone gets it)")
 if ($resume) { $what = @("$cargoVersion is tagged on GitHub but not live. This publishes it.", "Cancel if Claude is releasing it right now.", "") + $what }
 if ($fast) { $what = @("Development release: no tests or clippy.", "") + $what }
 if ($ghWarning) {
     Write-Host "WARNING: $ghWarning" -ForegroundColor Yellow
     $what = @("WARNING: $ghWarning", "") + $what
 }
+
+if ($pending) { $what = @("$pending is on your PCs only; everyone else has $publicVersion.", "") + $what }
 
 if ($Preview) {
     Write-Host ""
@@ -503,10 +597,13 @@ if ($Admin -eq "plan") {
         if (-not $inno) { Stop-Here "Inno Setup 6 isn't installed (winget install --id JRSoftware.InnoSetup -e --scope user)." "inno" }
     }
     if ($ghWarning) { $warnings += $ghWarning }
+    # An older Banada Admin doesn't ask who it is for: say it here.
+    $warnings += "Unless you choose everyone, only your PCs get this release."
     $choices = @()
     for ($i = 0; $i -lt $versions.Count; $i++) { $choices += @{ version = [string]$versions[$i]; label = [string]$labels[$i] } }
     $plan = @{
         protocol = 1; head = [string]$head; live_version = [string]$liveVersion; cargo_version = [string]$cargoVersion
+        public_version = "$publicVersion"; private_version = "$pending"; private_notes = "$pendingNotes"; new_commits = [int]$commits.Count
         resume = [bool]$resume; versions = @($choices); picked = [int]$picked; notes = [string]$notes
         commits = @($commits | ForEach-Object { [string]$_ }); bot_plan = [string]$botPlan; warnings = @($warnings)
     }
@@ -522,7 +619,7 @@ function Ask {
     [System.Windows.Forms.Application]::EnableVisualStyles()
     $form = New-Object System.Windows.Forms.Form
     $form.Text = "Release Banada"
-    $form.ClientSize = New-Object System.Drawing.Size 720, 610
+    $form.ClientSize = New-Object System.Drawing.Size 720, 660
     $form.StartPosition = "CenterScreen"
     $form.FormBorderStyle = "FixedDialog"
     $form.MaximizeBox = $false
@@ -553,22 +650,47 @@ function Ask {
     $labels | ForEach-Object { [void]$pick.Items.Add($_) }
     $pick.SelectedIndex = $picked
     $form.Controls.Add($pick)
-    Add-Label "What friends will read (you can change it)" 54
-    $notesBox = Add-Box $notes 78 190 $false
-    Add-Label "What will ship" 280
-    [void](Add-Box ($what -join "`r`n") 304 240 $true)
+    Add-Label "Who gets it" 54
+    $who = New-Object System.Windows.Forms.ComboBox
+    $who.DropDownStyle = "DropDownList"
+    $who.Location = New-Object System.Drawing.Point 110, 50
+    $who.Width = 400
+    $choices = @()
+    if ($commits.Count -or $resume) {
+        $choices += @{ Id = "me"; Text = "Only my PCs (friends see nothing)" }
+        $choices += @{ Id = "everyone"; Text = "Everyone" }
+    }
+    if ($pending) { $choices += @{ Id = "promote"; Text = "Give $pending, the build on my PCs, to everyone" } }
+    $choices | ForEach-Object { [void]$who.Items.Add($_.Text) }
+    $who.SelectedIndex = 0
+    $form.Controls.Add($who)
+    Add-Label "What friends will read (you can change it)" 90
+    $notesBox = Add-Box $notes 114 190 $false
+    Add-Label "What will ship" 316
+    [void](Add-Box ($what -join "`r`n") 340 254 $true)
+    $ownNotes = @{ text = $notes }
+    $show = {
+        $promoting = $choices[$who.SelectedIndex].Id -eq "promote"
+        $pick.Enabled = -not $promoting
+        # The signed notes can't be changed, and what was typed comes back.
+        if ($promoting) { if (-not $notesBox.ReadOnly) { $ownNotes.text = $notesBox.Text }; $notesBox.Text = $pendingNotes }
+        elseif ($notesBox.ReadOnly) { $notesBox.Text = $ownNotes.text }
+        $notesBox.ReadOnly = $promoting
+    }
+    $who.Add_SelectedIndexChanged($show)
+    & $show
 
     $no = New-Object System.Windows.Forms.Button
     $no.Text = "Cancel"; $no.DialogResult = "Cancel"
-    $no.Location = New-Object System.Drawing.Point 474, 560
+    $no.Location = New-Object System.Drawing.Point 474, 610
     $no.Size = New-Object System.Drawing.Size 100, 34
     $yes = New-Object System.Windows.Forms.Button
     $yes.Text = "Release"
     $yes.Add_Click({
-        if (Typed-Version $pick.Text) { $form.DialogResult = "OK" }
+        if ($choices[$who.SelectedIndex].Id -eq "promote" -or (Typed-Version $pick.Text)) { $form.DialogResult = "OK" }
         else { [void][System.Windows.Forms.MessageBox]::Show($form, "Type a version like 0.31.0, higher than $cargoVersion and not used before.", "Release Banada") }
     })
-    $yes.Location = New-Object System.Drawing.Point 584, 560
+    $yes.Location = New-Object System.Drawing.Point 584, 610
     $yes.Size = New-Object System.Drawing.Size 120, 34
     $form.Controls.AddRange(@($no, $yes))
     $form.CancelButton = $no
@@ -577,7 +699,9 @@ function Ask {
     $form.TopMost = $true
 
     if ($form.ShowDialog() -ne "OK") { return $null }
-    @{ Version = Typed-Version $pick.Text; Notes = $notesBox.Text.Trim() }
+    $id = $choices[$who.SelectedIndex].Id
+    $v = if ($id -eq "promote") { $pending } else { Typed-Version $pick.Text }
+    @{ Version = $v; Notes = $notesBox.Text.Trim(); Audience = $id }
 }
 
 # What the owner confirmed in Banada Admin, checked against what is there now.
@@ -590,16 +714,37 @@ function Confirmed {
     if ($request.head -ne $head -or $request.live_version -ne $liveVersion -or [bool]$request.resume -ne [bool]$resume) {
         Stop-Here "something new was added to main, or another release happened. Nothing was released." "changed"
     }
+    # An Admin from before this asks nothing about who: then it is only the owner.
+    $who = "$($request.audience)"
+    if ($who -notin "me", "everyone", "promote") { $who = "me" }
+    if ($who -eq "promote") {
+        if (-not $pending -or "$($request.version)" -ne $pending) { Stop-Here "that private release isn't there any more. Nothing was changed." "changed" }
+        return @{ Version = $pending; Notes = $pendingNotes; Audience = $who }
+    }
+    if (-not $commits.Count -and -not $resume) { Stop-Here "there is nothing new to build. Nothing was changed." "changed" }
     $typed = Typed-Version "$($request.version)"
     if (-not $typed -or $typed -ne "$($request.version)") { Stop-Here "$($request.version) can't be released from here. Nothing was changed." "version" }
-    @{ Version = $typed; Notes = ("$($request.notes)" -replace "`r`n", "`n" -replace "`n", "`r`n").Trim() }
+    @{ Version = $typed; Notes = ("$($request.notes)" -replace "`r`n", "`n" -replace "`n", "`r`n").Trim(); Audience = $who }
 }
 
 if ($Admin -eq "run") { $answer = Confirmed }
-elseif ($Unattended) { $answer = @{ Version = $versions[$picked]; Notes = $notes } } else { $answer = Ask }
+elseif ($Unattended) {
+    $answer = @{ Version = $versions[$picked]; Notes = $notes; Audience = $Audience }
+    if ($Audience -eq "promote") { $answer = @{ Version = $pending; Notes = $pendingNotes; Audience = $Audience } }
+} else { $answer = Ask }
 if (-not $answer) { Write-Host "Cancelled. Nothing was changed."; exit 0 }
 if (-not $answer.Notes) { Stop-Here "the notes are empty. Nothing was changed." }
 $version = $answer.Version
+$toAll = $answer.Audience -ne "me"
+# A private release needs to know a PC of yours before anything is changed.
+if (-not $toAll -and -not $Scratch) {
+    $mine = $false
+    $settings = Join-Path $env:LOCALAPPDATA "BanadaMods\settings.json"
+    $owner = Join-Path (Split-Path -Parent ([System.IO.Path]::GetFullPath($Site))) "usage\owner.json"
+    if (Test-Path $settings) { $mine = [bool](Get-Content $settings -Raw -Encoding UTF8 | ConvertFrom-Json).install_id }
+    if (-not $mine -and (Test-Path $owner)) { $mine = @((Get-Content $owner -Raw -Encoding UTF8 | ConvertFrom-Json).pcs).Count -gt 0 }
+    if (-not $mine) { Stop-Here "no PC is known to be yours. Open the installed Banada on this PC once, then try again. Nothing was changed." "owner" }
+}
 
 # The window may have been open for a while.
 if (Other-Release) { Stop-Here "another release started meanwhile. Nothing was changed." }
@@ -630,6 +775,30 @@ $temp = Join-Path $env:TEMP "banada-release-$version"
 New-Item -ItemType Directory -Force $temp | Out-Null
 $notesFile = Join-Path $temp "notes.txt"
 [System.IO.File]::WriteAllText($notesFile, $answer.Notes, $utf8)
+
+if ($answer.Audience -eq "promote") {
+    Step "Giving $version to everyone" "publish"
+    $tool = Join-Path $root "target\release\banada-admin.exe"
+    if (-not (Test-Path $tool)) {
+        cargo build --release -p banada-admin
+        if ($LASTEXITCODE -ne 0) { Stop-Here "banada-admin didn't build. Nothing was changed." }
+    }
+    & $tool promote --site $Site --public-key-file (Join-Path $root "client\release_pubkey.txt")
+    if ($LASTEXITCODE -ne 0) { Stop-Here "$version couldn't be given to everyone (see above). Everyone else still has $publicVersion." }
+    Write-Mark "published" @{ version = [string]$version; audience = "promote" }
+    $live_ok = Check-Live $version $temp
+    Publish-GitHub $version
+    Update-Bot
+    if ($live_ok) { Tell-Discord $version $notesFile }
+    if ($problems.Count) {
+        $problems | ForEach-Object { Write-Host "  $_" -ForegroundColor Yellow }
+        End-Run "problems" "" "Banada $version is out, but not everything worked."
+        Finish 1
+    }
+    Write-Host "Banada $version is out to everyone." -ForegroundColor Green
+    End-Run "done" "" "Banada $version is out to everyone."
+    Finish 0
+}
 
 # Only ever puts back these files, which were clean before, and leaves one that somebody
 # else has edited since this script wrote it.
@@ -733,6 +902,7 @@ Check-Clean
 $events = $script:EventsFile
 if (-not $events) { $events = Join-Path $temp "events.jsonl"; Remove-Item $events -ErrorAction SilentlyContinue }
 $release = @("-Site", $Site, "-Notes", $notesFile, "-Events", $events)
+$release += if ($toAll) { "-Everyone" } else { "-OwnerOnly" }
 if ($Scratch) {
     $release += @("-ServerUrl", $Live, "-NoInstall", "-ServerTask", "BanadaServerTest")
 }
@@ -750,7 +920,7 @@ if ($fast) {
 }
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "release.ps1") @release
 if ($LASTEXITCODE -ne 0) {
-    Stop-Here "$version is tagged on GitHub but NOT published (see above). Friends still get $liveVersion. Release it again to finish it."
+    Stop-Here "$version is tagged on GitHub but NOT published (see above). Friends still get $publicVersion. Release it again to finish it."
 }
 if (Test-Path $events) {
     foreach ($line in [System.IO.File]::ReadAllLines($events)) {
@@ -761,33 +931,18 @@ if (Test-Path $events) {
 
 # --- 6. Live check and Banada Bot --------------------------------------------------------
 
-$live_ok = Check-Live $version $temp
-Publish-GitHub $version
-
-if ($botNew) {
-    Step "Updating Banada Bot" "bot"
-    git -C $Bot merge --quiet --ff-only origin/main
-    $ok = $LASTEXITCODE -eq 0 -and (git -C $Bot rev-parse --short=7 HEAD) -eq $botHead
-    if ($ok) {
-        # The old image stays, to go back to.
-        docker tag $running "banadabot:before-$version"
-        docker compose --project-directory $Bot up -d --build
-        $ok = $LASTEXITCODE -eq 0
-    }
-    if ($ok) {
-        Start-Sleep -Seconds 15
-        $ok = (docker inspect banadabot --format "{{.State.Status}} {{.RestartCount}}") -eq "running 0"
-    }
-    if ($ok) {
-        docker tag banadabot:latest "banadabot:git-$botHead"
-        Write-Host "  Banada Bot $botHead is running"
-        Write-Mark "bot_done"
-    } else { Add-Problem "bot" "Banada Bot wasn't updated properly (see above). The old one is kept as banadabot:before-$version." }
+if ($toAll) {
+    $live_ok = Check-Live $version $temp
+    Publish-GitHub $version
+    Update-Bot
+} else {
+    $live_ok = Check-Private $version $publicVersion
 }
 
 # Last, so the bot is the new one. Friends are only told about a download that works, and a
 # post that fails is no reason to call the release failed.
-if ($live_ok) { Tell-Discord $version $notesFile }
+if ($toAll -and $live_ok) { Tell-Discord $version $notesFile }
+$out = if ($toAll) { "Banada $version is out." } else { "Banada $version is on your PCs only. Everyone else still has $publicVersion." }
 
 Write-Host ""
 if ($problems.Count) {
@@ -796,6 +951,6 @@ if ($problems.Count) {
     End-Run "problems" "" "Banada $version is out, but not everything worked."
     Finish 1
 }
-Write-Host "Banada $version is out." -ForegroundColor Green
-End-Run "done" "" "Banada $version is out."
+Write-Host $out -ForegroundColor Green
+End-Run "done" "" $out
 Finish 0

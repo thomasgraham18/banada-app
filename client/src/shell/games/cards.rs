@@ -169,7 +169,7 @@ impl Default for Cards {
 pub(super) fn table_place(ui: &mut egui::Ui, more: f32) -> Rect {
     let used = ui.next_widget_position().y - ui.min_rect().top();
     let room = ui.clip_rect().height() - used - UNDER - more;
-    let width = ui.available_width().min(1100.0).min(room.max(240.0) * TABLE.x / TABLE.y);
+    let width = ui.available_width().min(1100.0).min(room.max(200.0) * TABLE.x / TABLE.y);
     let size = vec2(width, width * TABLE.y / TABLE.x);
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width().min(1100.0), size.y), Sense::hover());
     Rect::from_min_size(pos2(row.center().x - size.x / 2.0, row.top()), size)
@@ -261,7 +261,7 @@ impl Felt {
         } else {
             Walrus::Calm
         };
-        igloo_art::paint_walrus(&painter, at(450.0, EDGE), 196.0 * k, face, Default::default());
+        igloo_art::paint_walrus(&painter, at(450.0, EDGE), 196.0 * k, face, super::at_the_table(ui, view.moves));
         painter.rect_filled(Rect::from_min_max(at(0.0, EDGE), rect.max).shrink2(vec2(2.0, 0.0)).with_max_y(rect.bottom() - 2.0), 0, kit::look().ground);
         kit::paint::neon_line(&painter, vec![at(24.0, EDGE), at(876.0, EDGE)], 3.0, kit::pal::violet());
         let line = view.greeting.filter(|_| round.is_none()).map_or_else(|| self.walrus_says(round, &outcomes, view.helped, busy), str::to_owned);
@@ -594,7 +594,7 @@ impl Cards {
                 }
                 let over = shown.table.round.as_ref().filter(|r| r.over() && !busy && mode == Mode::Solo);
                 let change = over.map(result).filter(|r| !r.change.is_empty()).map(|r| (r.change, r.color));
-                nav = header_with(ui, Page::Igloo21, "Cards with Mr. Walrus", "Igloo 21", &shown, &Who::of(desk.settings.get()), change.as_ref());
+                nav = header_with(ui, Page::Igloo21, "Mr. Walrus's game room", "Igloo 21", &shown, &Who::of(desk.settings.get()), change.as_ref());
                 if offered {
                     let modes = [Mode::Solo, Mode::Friends, Mode::Today];
                     let chosen = modes.iter().position(|m| *m == mode).unwrap_or(0);

@@ -104,7 +104,8 @@ fn look(site: &Path) -> Option<Found> {
 
 /// [`look`] for a tool running from `here`.
 fn look_from(site: &Path, here: Option<PathBuf>) -> Option<Found> {
-    let latest = health::latest_released(site)?;
+    // A private release counts: this tool is the owner's.
+    let latest = banada_admin::private::pending(site).map(|v| v.to_string()).or_else(|| health::latest_released(site))?;
     if !health::is_behind(MINE, &latest) {
         return None;
     }

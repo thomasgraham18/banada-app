@@ -89,6 +89,11 @@ fn view(moves: &str) -> View {
         counts: false,
         strength: Strength::Own,
         untimed: true,
+        later: None,
+        pot: false,
+        backs_left: 3,
+        hints_left: 3,
+        hint: None,
     }
 }
 
@@ -230,4 +235,21 @@ fn a_checkmate_is_shown_and_no_longer_takes_moves() {
     assert_eq!((rig.screen.shown, rig.screen.end), (7, 1.0));
     rig.click("e1");
     assert_eq!(rig.screen.selected, None);
+}
+
+#[test]
+fn look_out_for_me_asks_first_for_go_easy_only() {
+    let mut rig = Rig::new("e2e4 e7e5", 0);
+    rig.click("f1");
+    assert_eq!(rig.click("a6"), play("f1a6"), "off unless going easy");
+    let mut rig = Rig::new("e2e4 e7e5", 0);
+    rig.view.strength = Strength::Easy;
+    rig.click("f1");
+    assert_eq!(rig.click("a6"), None);
+    let (m, warning) = rig.screen.pending.expect("it asks");
+    assert_eq!(worry(&rig.screen.game, m, warning), "Your bishop on a6 can be taken there. Play it anyway?");
+    // Another piece instead drops the question.
+    rig.click("g1");
+    assert_eq!(rig.screen.pending, None);
+    assert_eq!(rig.click("f3"), play("g1f3"));
 }

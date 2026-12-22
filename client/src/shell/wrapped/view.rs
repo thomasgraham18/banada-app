@@ -274,7 +274,7 @@ fn paint_pal(ui: &egui::Ui, d: &Dressed, foot: Pos2, moves: bool) {
     // Smaller while young, but never tiny.
     let size = 112.0 * (0.4 + 0.6 * d.relative_size().min(1.0));
     let full = size / d.relative_size();
-    let time = buddy::aura_time(ui, d, moves);
+    let time = buddy::alive(ui, d, moves);
     art::paint_stage(ui.painter(), d, buddy::standing(d, foot, size), full, Pose::default(), time);
 }
 

@@ -16,7 +16,7 @@ use banada_core::{
     song::Song,
     visit::Treat,
 };
-use banada_ui::{self as kit, buddy::{self as art, Dressed}, space, sprite::Pose, text_strong};
+use banada_ui::{self as kit, buddy3d, buddy::{self as art, Dressed}, space, sprite::Pose, text_strong};
 use eframe::egui::{self, pos2, vec2, Align, Align2, Layout, Rect, RichText, Sense, Stroke};
 
 use crate::{
@@ -744,7 +744,7 @@ fn muted(ui: &mut egui::Ui, words: &str) {
 /// The buddy with its name and whose it is.
 fn card_top(ui: &mut egui::Ui, place: &Place, moves: bool) {
     let dressed = place.dressed();
-    let time = super::aura_time(ui, &dressed, moves && place.here);
+    let time = super::alive(ui, &dressed, moves && place.here);
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(vec2(PLACE, TALL), Sense::hover());
         let foot = pos2(rect.center().x, rect.bottom() - 4.0);
@@ -868,7 +868,7 @@ fn name_room(width: f32, score: f32, left_of_score: f32) -> f32 {
 pub fn board_row(ui: &mut egui::Ui, width: f32, name: &str, buddy: &Dressed, score: &str, left_of_score: f32, color: egui::Color32) -> (Rect, f32) {
     let (row, _) = ui.allocate_exact_size(vec2(width, 50.0), Sense::hover());
     let painter = ui.painter();
-    art::paint_buddy(painter, buddy, row.left_center() + vec2(17.0, 17.0), 34.0, Pose::default());
+    buddy3d::paint_head(painter, buddy, Rect::from_center_size(row.left_center() + vec2(17.0, 0.0), vec2(34.0, 34.0)), 1.0);
     let words = painter.layout_job(kit::spaced_job(&score.to_uppercase(), kit::mono(12.0), color, 0.14));
     let size = words.size();
     let room = name_room(row.width(), size.x, left_of_score);
