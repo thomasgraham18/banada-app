@@ -2796,6 +2796,24 @@ fn the_stall_is_only_for_approved_friends_and_only_with_access_control() {
     assert!(client(SigningKey::from_bytes(&[6; 32]).verifying_key()).fetch_stall().is_err());
     assert!(Server::new(&format!("http://{addr}")).unwrap().identified(&id).unwrap().fetch_stall().is_err());
 
+    // Links out of the site are not followed, neither the folder nor a file.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let folder = dir.site().join("stall");
+        let (picture, outside) = (folder.join(thing.sha256.to_hex()), dir.path().join("outside"));
+        fs::rename(&folder, &outside).unwrap();
+        symlink(&outside, &folder).unwrap();
+        assert_eq!(request(addr, "GET", &file, friend).status, 404);
+        assert!(stall::add(&dir.site(), &words, Place::Sky, &png_bytes, &key).is_err(), "nor written through");
+        fs::remove_file(&folder).unwrap();
+        fs::rename(&outside, &folder).unwrap();
+        let kept = dir.path().join("kept");
+        fs::rename(&picture, &kept).unwrap();
+        symlink(&kept, &picture).unwrap();
+        assert_eq!(request(addr, "GET", &file, friend).status, 404);
+    }
+
     // A blocked friend gets nothing.
     let mut blocked = Blocked::default();
     blocked.set(&Who::Id("a".repeat(32)), true).unwrap();
