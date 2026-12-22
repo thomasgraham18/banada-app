@@ -521,6 +521,13 @@ if ($resume) {
         $labels += "1.0.0   Banada 1.0"
     }
     $picked = [Math]::Min([array]::IndexOf(@("small", "medium", "big", "1.0"), $size), $versions.Count - 1)
+    # "<!-- release: 0.45.0 -->": the owner named the number. It takes the big one's place.
+    $named = [regex]::Match((Changelog-Body "Unreleased"), '(?m)^<!-- release: (\d+\.\d+\.\d+) -->\s*$').Groups[1].Value
+    if ($named -and (Typed-Version $named)) {
+        $versions[2] = Typed-Version $named
+        $labels[2] = "$($versions[2])   big: a new look or feel"
+        $picked = 2
+    }
     $notes = Friend-Notes (Since-Public) $commits
     if (-not $commits.Count) {
         # Nothing new to build: all that is left is to give the private release to everyone.

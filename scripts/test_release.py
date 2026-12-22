@@ -245,6 +245,17 @@ class Release(unittest.TestCase):
         self.assertEqual(self.git("ls-remote", "--tags", "origin").count("refs/tags/v0.31.0"), 0)
         self.assertIn('version = "0.30.0"', (self.work / "Cargo.toml").read_text())
 
+    def test_a_number_the_owner_named_is_offered(self):
+        self.git("pull", "-q", "origin", "main")
+        changelog = self.work / "CHANGELOG.md"
+        changelog.write_text(changelog.read_text(encoding="utf-8").replace("## [Unreleased]\n", "## [Unreleased]\n\n<!-- release: big -->\n<!-- release: 0.45.0 -->\n", 1), encoding="utf-8", newline="")
+        self.git("commit", "-qam", "Name it")
+        self.git("push", "-q", "origin", "main")
+        plan = self.plan()
+        self.assertEqual([v["version"] for v in plan["versions"]], ["0.30.2", "0.31.0", "0.45.0"])
+        self.assertEqual(plan["picked"], 2)
+        self.assertNotIn("0.45.0", plan["notes"])
+
     def test_plan_changes_nothing(self):
         plan = self.plan()
         self.assertEqual([v["version"] for v in plan["versions"]], ["0.30.2", "0.31.0", "0.40.0"])
