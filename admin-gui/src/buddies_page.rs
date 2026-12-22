@@ -499,7 +499,7 @@ fn red_button(ui: &mut egui::Ui, label: &str) -> bool {
     let button = egui::Button::new(text).fill(kit::tokens::ERROR.gamma_multiply(0.55)).stroke(egui::Stroke::new(2.0, kit::tokens::ERROR));
     // Its bounce moves only the picture: where to press stays put.
     let (rect, _) = ui.allocate_exact_size(vec2(320.0, 56.0), egui::Sense::hover());
-    let response = ui.interact(rect, ui.id().with(label), egui::Sense::click());
+    let response = ui.interact(rect, ui.scope_id().with(label), egui::Sense::click());
     let lift = kit::bounce(ui, &response);
     ui.put(rect.translate(vec2(0.0, lift)), button.min_size(rect.size()).sense(egui::Sense::hover()));
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
