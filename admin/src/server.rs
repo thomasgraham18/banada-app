@@ -1472,6 +1472,7 @@ fn answer_held(
     let later = holding.as_ref().is_some_and(|(_, others)| *others >= most);
     let text = watch(&key, &pc, dir, access, lineup, had.filter(|_| !later), later);
     drop(holding);
+    night_news(shared);
     let text = match text {
         Ok(text) => text,
         Err((status, text)) => return refuse(request, status, text),
@@ -1511,13 +1512,21 @@ fn answer_holdem(request: tiny_http::Request, shared: &Shared, head: bool) -> (u
 /// `GET /room?had=<rev>`: the other games' rooms.
 fn answer_room(request: tiny_http::Request, shared: &Shared, head: bool) -> (u16, u64) {
     const LATER: (u16, &str) = (503, "try again later\n");
-    answer_held(request, shared, head, (&shared.room_watching, banada_core::rooms::MAX_HELD), |key, _, dir, access, lineup, had, later| {
+    answer_held(request, shared, head, (&shared.room_watching, banada_core::rooms::MAX_HELD), |key, pc, dir, access, lineup, had, later| {
         let friends = lineup.holdem_friends(&holdem_people(shared, dir, access).ok_or(LATER)?);
         let rooms = shared.rooms.as_ref().ok_or((404, "not found\n"))?;
-        let mut answer = rooms.watch(key, friends, had, &shared.stopping);
+        let mut answer = rooms.watch(key, pc, friends, had, &shared.stopping);
         answer.later = later;
         Ok(serde_json::to_string(&answer).unwrap_or_default())
     })
+}
+
+/// Tell Game Night what the two older tables finished.
+fn night_news(shared: &Shared) {
+    let Some(rooms) = &shared.rooms else { return };
+    let finished = shared.holdem.as_ref().map(holdem::Live::take_finished).unwrap_or_default();
+    let rounds = shared.table.as_ref().map(table::Live::take_scored).unwrap_or_default();
+    rooms.heard(finished, rounds);
 }
 
 /// Count a post from `ip` (an IPv6 address with all of its /64); false when
@@ -1931,9 +1940,10 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
             Post::Hands => lineup.hands(&key, &body, &people, now),
             Post::Table => table_post(shared, lineup, &key, &pc, &body, &people),
             Post::Holdem => holdem_post(shared, lineup, &key, &pc, &body, &people),
-            Post::Room => room_post(shared, lineup, &key, &body, &people),
+            Post::Room => room_post(shared, lineup, &key, &pc, &body, &people),
             _ => lineup.post(&key, &pc, client.usage, &body, &people, now).inspect(|_| crate::discord::welcome(dir, lineup, &key, &people, now)),
         };
+        night_news(shared);
         return match answered {
             Ok(answer) => {
                 let answer = if post == Post::Buddies { village_route::add(shared, &key, &people, now, answer) } else { answer };
@@ -1972,11 +1982,11 @@ fn holdem_post(shared: &Shared, lineup: &Lineup, key: &str, pc: &str, body: &[u8
 }
 
 /// `POST /room`: what `key` asks of the shared table, and how it then stands.
-fn room_post(shared: &Shared, lineup: &Lineup, key: &str, body: &[u8], people: &People) -> std::result::Result<String, inbox::Refused> {
+fn room_post(shared: &Shared, lineup: &Lineup, key: &str, pc: &str, body: &[u8], people: &People) -> std::result::Result<String, inbox::Refused> {
     let ask = banada_core::rooms::parse_ask(body).ok_or(inbox::Refused::Bad)?;
     let rooms = shared.rooms.as_ref().ok_or(inbox::Refused::Bad)?;
     let friends = lineup.holdem_friends(people);
-    serde_json::to_string(&rooms.ask(key, friends, ask)).map_err(|_| inbox::Refused::Bad)
+    serde_json::to_string(&rooms.ask(key, pc, friends, ask)).map_err(|_| inbox::Refused::Bad)
 }
 
 /// Work out and send the answer to one request. Returns (status, body bytes).

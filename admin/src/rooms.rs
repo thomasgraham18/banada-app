@@ -24,9 +24,13 @@ use banada_core::{
     table::AWAY_SECS,
 };
 
-use crate::holdem::Friends;
+use crate::{
+    gamenight::{Book, Post},
+    holdem::Friends,
+};
 
 const FILE: &str = "rooms.json";
+const BOOK: &str = "gamenight.json";
 const MOST_ROOMS: usize = 60;
 /// Unfinished rooms one friend may sit in.
 const MOST_EACH: usize = 10;
@@ -59,8 +63,8 @@ struct Store {
     friends: Friends,
     /// When each friend's app was last heard from.
     seen: BTreeMap<String, u64>,
-    /// Games that ended, until Game Night takes them.
-    finished: Vec<Finished>,
+    /// Game Night and the prizes.
+    book: Book,
     unsaved: bool,
     kinds: Kinds,
     words: Words,
@@ -71,7 +75,8 @@ impl Store {
         let saved: Vec<Saved> = fs::read(dir.join(FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let rooms: Vec<Room> = saved.into_iter().filter_map(|s| Room::load(s, kinds)).collect();
         let next = rooms.iter().map(|r| r.id).max().unwrap_or(rev).max(rev) + 1;
-        Store { dir, rooms, next, rev, friends: Friends::new(), seen: BTreeMap::new(), finished: Vec::new(), unsaved: false, kinds, words }
+        let book = fs::read(dir.join(BOOK)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        Store { dir, rooms, next, rev, friends: Friends::new(), seen: BTreeMap::new(), book, unsaved: false, kinds, words }
     }
 
     fn save(&mut self) {
@@ -79,14 +84,18 @@ impl Store {
             return;
         }
         let saved: Vec<Saved> = self.rooms.iter().map(Room::save).collect();
-        let write = || -> std::io::Result<()> {
+        let write = |name: &str, bytes: Vec<u8>| -> std::io::Result<()> {
             fs::create_dir_all(&self.dir)?;
-            let tmp = self.dir.join(FILE).with_extension("tmp");
-            fs::write(&tmp, serde_json::to_vec(&saved)?)?;
-            fs::rename(&tmp, self.dir.join(FILE))
+            let tmp = self.dir.join(name).with_extension("tmp");
+            fs::write(&tmp, bytes)?;
+            fs::rename(&tmp, self.dir.join(name))
+        };
+        let all = || -> std::io::Result<()> {
+            write(BOOK, serde_json::to_vec(&self.book)?)?;
+            write(FILE, serde_json::to_vec(&saved)?)
         };
         // Tried again with the next change.
-        self.unsaved = write().is_err();
+        self.unsaved = all().is_err();
     }
 
     fn changed(&mut self) {
@@ -122,8 +131,12 @@ impl Store {
             // Buddies move one at a time, a pause apart, so one step is all
             // that can be due, however long nobody looked.
             changed |= room.tick(now, &mut dice);
-            self.finished.extend(room.take_finished());
+            if let Some(done) = room.take_finished() {
+                self.book.report(&done, true, now / 1000, local_day);
+                changed = true;
+            }
         }
+        changed |= self.book.tick(now / 1000, fits, local_day, &mut dice);
         let before = self.rooms.len();
         let seen = &self.seen;
         self.rooms.retain(|r| {
@@ -178,15 +191,22 @@ impl Store {
                 at(&self.rooms, room).is_some_and(|i| self.rooms[i].start(key, &free, usize::from(buddies), now, &mut dice))
             }
             Ask::Play { room, m } => at(&self.rooms, room).is_some_and(|i| self.rooms[i].play(key, &m, now, &mut dice)),
+            Ask::Night { ask } => {
+                let changed = self.book.ask(key, ask, now / 1000, local_day);
+                // A seat or a tick may close the vote.
+                changed | self.book.tick(now / 1000, fits, local_day, &mut dice)
+            }
         };
         if done {
-            self.finished.extend(self.rooms.iter_mut().filter_map(Room::take_finished));
+            for ended in self.rooms.iter_mut().filter_map(Room::take_finished).collect::<Vec<_>>() {
+                self.book.report(&ended, true, now / 1000, local_day);
+            }
             self.changed();
         }
     }
 
     /// The rooms as `key`'s app sees them: public keys only.
-    fn answer(&self, key: &str, now: u64) -> Answer {
+    fn answer(&mut self, key: &str, pc: &str, now: u64) -> Answer {
         let public = |site: &str| self.friends.get(site).map_or_else(String::new, |p| p.key.clone());
         let shown = |r: &Room| {
             let mut view: RoomView = r.shown(key, now);
@@ -199,7 +219,17 @@ impl Store {
         };
         // Someone else's invitation is nothing to see until the game is on.
         let rooms = self.rooms.iter().filter(|r| r.started() || r.asks(key)).map(shown).collect();
-        Answer { rev: self.rev, rooms, ..Answer::default() }
+        let mut answer = Answer { rev: self.rev, rooms, ..Answer::default() };
+        let friends = &self.friends;
+        let public = |site: &str| friends.get(site).map_or_else(String::new, |p| p.key.clone());
+        let (night, stamped) = self.book.state(key, pc, now / 1000, public);
+        answer.night = night;
+        // Which PC is paid is written down before it is told.
+        if stamped {
+            self.unsaved = true;
+            self.save();
+        }
+        answer
     }
 
     /// The next time anything happens by itself.
@@ -231,9 +261,12 @@ impl Live {
     }
 
     /// `key`'s app is here.
-    fn arrive(&self, store: &mut Store, key: &str, friends: Friends) -> u64 {
+    fn arrive(&self, store: &mut Store, key: &str, pc: &str, friends: Friends) -> u64 {
         let now = self.now();
         store.friends = friends;
+        if key != pc {
+            store.book.rename(pc, key);
+        }
         store.seen.insert(key.to_owned(), now);
         now
     }
@@ -245,23 +278,23 @@ impl Live {
     }
 
     /// `POST /room`.
-    pub fn ask(&self, key: &str, friends: Friends, ask: Ask) -> Answer {
+    pub fn ask(&self, key: &str, pc: &str, friends: Friends, ask: Ask) -> Answer {
         let mut store = self.locked();
         let rev = store.rev;
-        let now = self.arrive(&mut store, key, friends);
+        let now = self.arrive(&mut store, key, pc, friends);
         store.tick(now);
         store.act(key, ask, now);
         store.save();
         self.wake(&store, rev);
-        store.answer(key, now)
+        store.answer(key, pc, now)
     }
 
     /// `GET /room`: once the revision is no longer `had`, or after
     /// `HOLD_SECS`, or at once without `had`.
-    pub fn watch(&self, key: &str, friends: Friends, had: Option<u64>, stopping: &AtomicBool) -> Answer {
+    pub fn watch(&self, key: &str, pc: &str, friends: Friends, had: Option<u64>, stopping: &AtomicBool) -> Answer {
         let mut store = self.locked();
         let rev = store.rev;
-        let now = self.arrive(&mut store, key, friends);
+        let now = self.arrive(&mut store, key, pc, friends);
         store.tick(now);
         self.wake(&store, rev);
         let start = Instant::now();
@@ -277,16 +310,57 @@ impl Live {
         // Still waiting at the end is still here.
         let now = self.now();
         store.seen.insert(key.to_owned(), now);
-        store.answer(key, now)
+        store.answer(key, pc, now)
     }
 
-    /// The games that ended since last asked.
-    pub fn take_finished(&self) -> Vec<Finished> {
+    /// Do something with Hold'em's or Igloo 21's news for Game Night.
+    fn book<T>(&self, change: impl FnOnce(&mut Book, u64) -> T) -> T {
         let mut store = self.locked();
         let rev = store.rev;
+        let now = self.now() / 1000;
+        let out = change(&mut store.book, now);
+        store.changed();
         store.tick(self.now());
         self.wake(&store, rev);
-        std::mem::take(&mut store.finished)
+        out
+    }
+
+    /// Finished games of Hold'em, and whole rounds of Igloo 21.
+    pub fn heard(&self, finished: Vec<Finished>, rounds: Vec<(u64, String, i32)>) {
+        if finished.is_empty() && rounds.is_empty() {
+            return;
+        }
+        self.book(|book, now| {
+            for done in &finished {
+                book.report(done, false, now, local_day);
+            }
+            for (round, key, halves) in &rounds {
+                book.round(*round, key, *halves, now);
+            }
+            book.decide_rounds(now);
+        });
+    }
+
+    /// What to say in Discord, once.
+    pub fn take_posts(&self) -> Vec<Post> {
+        self.locked().book.take_posts()
+    }
+
+    pub fn announced(&self, at: u64, message: String) {
+        self.book(|book, _| book.announced(at, message));
+    }
+}
+
+fn local_day(secs: u64) -> u64 {
+    crate::hands::local_secs(secs) / 86400
+}
+
+/// Who may sit at a game, for the night's vote.
+fn fits(game: NightGame) -> Option<(usize, usize)> {
+    match game {
+        NightGame::Holdem => Some((2, 6)),
+        NightGame::Igloo21 => Some((2, 5)),
+        _ => rooms::kind(game).map(|k| (k.min, k.max)),
     }
 }
 
@@ -369,19 +443,18 @@ mod tests {
         let dir = temp("play");
         let mut s = store(&dir);
         s.act("site-a", open(&["b"]), 0);
-        let id = s.answer("site-a", 0).rooms[0].id;
-        assert!(s.answer("site-c", 0).rooms.is_empty(), "not asked");
-        let seen = s.answer("site-b", 0);
+        let id = s.answer("site-a", "pc", 0).rooms[0].id;
+        assert!(s.answer("site-c", "pc", 0).rooms.is_empty(), "not asked");
+        let seen = s.answer("site-b", "pc", 0);
         assert_eq!(seen.rooms[0].host.as_deref(), Some("a"));
         assert!(!serde_json::to_string(&seen).unwrap().contains("site-"));
         s.act("site-b", Ask::Sit { room: id }, 0);
         s.act("site-a", Ask::Start { room: id, buddies: 0 }, 0);
         s.save();
         let mut back = store(&dir);
-        assert!(back.answer("site-b", 0).rooms[0].started);
+        assert!(back.answer("site-b", "pc", 0).rooms[0].started);
         back.act("site-a", Ask::Play { room: id, m: json!(true) }, 5000);
-        assert_eq!(back.finished.len(), 1);
-        assert_eq!(back.finished[0].winners, ["site-a"]);
+        assert_eq!(back.answer("site-a", "pc", 5000).night.dues[0].pay, 15);
         back.tick(5000 + DONE_MS);
         assert!(back.rooms.is_empty());
     }
