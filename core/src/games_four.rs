@@ -32,6 +32,11 @@ pub struct Icefall {
     won: Option<usize>,
     /// The winner's last block landed where the other could have stopped it.
     missed: bool,
+    #[serde(default)]
+    solo: bool,
+    /// Seeds a nosy buddy's choice, so that its eyes can be there first.
+    #[serde(default)]
+    salt: u32,
 }
 
 /// What both seats see: everything.
@@ -43,6 +48,8 @@ pub struct View {
     pub turn: usize,
     pub last: Option<u8>,
     pub line: Vec<u8>,
+    /// Solo only: what `intent` needs to see where a nosy buddy will play.
+    pub salt: Option<u32>,
 }
 
 /// The column to drop a block in.
@@ -146,6 +153,36 @@ fn search(g: &mut Grid, who: u8, depth: u32, mut alpha: i32, beta: i32, defence:
     best.unwrap_or(0)
 }
 
+/// The columns where `who` would make four right now.
+pub fn chances(cells: &[Option<u8>], who: u8) -> Vec<usize> {
+    let g = grid(cells);
+    (0..COLS).filter(|&c| wins(&g, c, who)).collect()
+}
+
+/// How many empty cells, reachable yet or not, would give `who` four: three in
+/// a line with an open end.
+pub fn open_threes(cells: &[Option<u8>], who: u8) -> usize {
+    let g = grid(cells);
+    (0..CELLS)
+        .filter(|&at| {
+            let mut next = g;
+            next[at] = Some(who);
+            g[at].is_none() && !line_through(&next, at).is_empty()
+        })
+        .count()
+}
+
+/// The column a nosy buddy is about to play: the same every time it is asked
+/// about the same board.
+pub fn intent(cells: &[Option<u8>], me: u8, last: Option<u8>, skill: u8, salt: u32) -> u8 {
+    let mut n = cells.iter().fold(salt, |n, c| n.wrapping_mul(31).wrapping_add(c.map_or(0, |s| u32::from(s) + 1)));
+    let mut dice = move |m: u32| {
+        n = n.wrapping_mul(1103515245).wrapping_add(12345);
+        (n >> 16) % m.max(1)
+    };
+    choose(cells, me, last, BotStyle { temper: Temper::Nosy, skill }, &mut dice)
+}
+
 /// A buddy's column. Its age is how far ahead it looks, its temper how it
 /// leans.
 pub fn choose(cells: &[Option<u8>], me: u8, last: Option<u8>, style: BotStyle, dice: &mut Dice) -> u8 {
@@ -199,8 +236,10 @@ impl Rules for Icefall {
     type Move = Move;
     type View = View;
 
-    fn new(_seats: usize, _options: &Value, _now: u64, dice: &mut Dice) -> Self {
-        Icefall { cells: vec![None; CELLS], turn: dice(2) as usize % 2, last: None, line: Vec::new(), won: None, missed: false }
+    fn new(_seats: usize, options: &Value, _now: u64, dice: &mut Dice) -> Self {
+        let turn = dice(2) as usize % 2;
+        let solo = options["solo"] == true;
+        Icefall { cells: vec![None; CELLS], turn, last: None, line: Vec::new(), won: None, missed: false, solo, salt: dice(u32::MAX) }
     }
 
     fn turn(&self) -> Vec<usize> {
@@ -233,7 +272,7 @@ impl Rules for Icefall {
     }
 
     fn view(&self, _seat: Option<usize>) -> View {
-        View { cells: self.cells.clone(), turn: self.turn, last: self.last, line: self.line.clone() }
+        View { cells: self.cells.clone(), turn: self.turn, last: self.last, line: self.line.clone(), salt: self.solo.then_some(self.salt) }
     }
 
     fn winners(&self) -> Option<Vec<usize>> {
@@ -249,6 +288,9 @@ impl Rules for Icefall {
     }
 
     fn bot(&self, seat: usize, style: BotStyle, dice: &mut Dice) -> Move {
+        if self.solo && style.temper == Temper::Nosy {
+            return intent(&self.cells, seat as u8, self.last, style.skill, self.salt);
+        }
         choose(&self.cells, seat as u8, self.last, style, dice)
     }
 }
@@ -302,6 +344,26 @@ mod tests {
         }
         drop(&mut g, &[5]);
         assert_eq!(g.bot(0, style(Temper::Sleepy, 3), &mut |_| 0), 0);
+    }
+
+    #[test]
+    fn a_nosy_buddys_eyes_are_honest_and_only_solo() {
+        let online = game();
+        assert_eq!(online.view(Some(0)).salt, None);
+        let mut g = Icefall::new(2, &serde_json::json!({ "solo": true }), 0, &mut |_| 0);
+        drop(&mut g, &[3, 2]);
+        let v = g.view(Some(0));
+        let said = intent(&v.cells, 0, v.last, 1, v.salt.unwrap());
+        assert_eq!(g.bot(0, style(Temper::Nosy, 1), &mut |_| 5), said);
+    }
+
+    #[test]
+    fn threes_are_counted() {
+        let mut g = game();
+        drop(&mut g, &[0, 6, 1, 6, 2]);
+        assert_eq!(chances(&g.cells, 0), vec![3]);
+        assert_eq!(open_threes(&g.cells, 0), 1);
+        assert_eq!(open_threes(&g.cells, 1), 0);
     }
 
     #[test]

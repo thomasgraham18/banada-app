@@ -2,15 +2,17 @@
 //! line in `screen`.
 
 use banada_core::gamenight_result::NightGame;
-use banada_ui::buddy::Dressed;
+use banada_ui::{self as kit, buddy::Dressed};
 use eframe::egui::{self, Color32};
 use serde_json::Value;
 
 mod fleet;
 mod cards;
+mod chatter;
 mod dice;
 mod draw;
 mod four;
+use super::super::chess_screen::ChessScreen;
 
 /// Who is in a seat, as drawn.
 pub struct SeatFace {
@@ -23,6 +25,8 @@ pub struct SeatFace {
 }
 
 /// A game in progress, as one seat sees it.
+// Not every game's screen needs every field.
+#[allow(dead_code)]
 pub struct Seated<'a> {
     /// The rules' `View` for `your` seat (`None`: looking on).
     pub view: &'a Value,
@@ -47,6 +51,11 @@ pub trait Screen {
     fn options(&mut self, _ui: &mut egui::Ui) -> Value {
         Value::Null
     }
+
+    /// The started game takes the page: no title or menu above it.
+    fn roomy(&self) -> bool {
+        false
+    }
 }
 
 /// How a game looks in the list.
@@ -66,6 +75,7 @@ pub fn screen(game: NightGame) -> Option<(Look, Box<dyn Screen>)> {
             Look { about: "Ten rounds, everyone gets the same bet. Most ahead of the Walrus takes the pot.", color: banada_ui::pal::cards },
             Box::new(crate::shell::games::friends_table::PotTable::default()),
         )),
+        NightGame::Chess => Some((Look { about: "Chess, with your buddy as king.", color: kit::accent }, Box::<ChessScreen>::default())),
         NightGame::FourInARow => Some((Look { about: "Drop ice blocks and line up four. Two players.", color: banada_ui::pal::cyan }, Box::new(four::Icefall::default()))),
         NightGame::Fleet => Some((Look { about: "Hide creatures under the ice and drill for the other side's. Two players.", color: banada_ui::pal::violet }, Box::new(fleet::Lake::default()))),
         NightGame::Cards => Some((Look { about: "Match colour or number, and empty your hand before the storm. Two to six players.", color: banada_ui::pal::violet }, Box::new(cards::Whiteout::default()))),

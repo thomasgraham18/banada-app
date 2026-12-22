@@ -2,12 +2,16 @@
 //! the scores. The drawer's strokes are shown at once and posted at most once
 //! a second.
 
-use banada_core::games_draw::{points, push_point, Line, Move, Phase, View, COLOURS, DRAW_MS, ERASER, GUESS_CHARS, HEIGHT, IDLE_MS, MAX_LINES, MAX_POINTS, NUDGE_MS, PICK_MS, POST_LINES, POST_POINTS, SHOW_MS, WIDTH};
-use banada_ui::{self as kit, buddy as art, sprite::Pose, text, text_strong};
+use banada_core::buddy::Temper;
+use banada_core::games_draw::{points, push_point, Feed, Line, Move, Phase, View, COLOURS, DRAW_MS, ERASER, GUESS_CHARS, HEIGHT, IDLE_MS, MAX_LINES, MAX_POINTS, NUDGE_MS, PICK_MS, POST_LINES, POST_POINTS, SHOW_MS, WIDTH};
+use banada_ui::{self as kit, buddy as art, space, sprite::Pose, text, text_strong};
 use eframe::egui::{self, pos2, vec2, Color32, Pos2, RichText, Sense, Shape, Stroke, StrokeKind};
 use serde_json::Value;
 
-use super::{Screen, SeatFace, Seated};
+use super::{
+    chatter::{bubble, pick},
+    Screen, SeatFace, Seated,
+};
 use crate::shell::buddy;
 
 const TOOLS: f32 = 96.0;
@@ -30,6 +34,30 @@ const INKS: [(&str, Color32); COLOURS as usize] = [
     ("Slate grey", Color32::from_rgb(0x7a, 0x86, 0x99)),
 ];
 
+/// Said before there is a word, or once it is out.
+const START: [&str; 2] = ["Mittens off. Drawing hands on.", "I'm guessing 'walrus'. It's always a walrus."];
+const LOSING: [&str; 2] = ["That is not a giraffe. That is a ladder with a face.", "We are drawing with our feet today."];
+const WIN: [&str; 2] = ["Best doodler in the village.", "Hang it on the igloo wall."];
+const SNICKER: [&str; 2] = ["Hee hee. What was that?", "Snrk. Lovely. Truly."];
+const PLEASED: [&str; 2] = ["Told you I can draw.", "Nailed it."];
+/// Said while others may still be guessing: none may hold a word of the list.
+const GOT: [&str; 2] = ["Got it! First try. Ish.", "I knew it."];
+const BRAVE: [&str; 2] = ["Yes! Go on!", "Brilliant!"];
+/// Seconds a bubble stays, and how late a sleepy buddy is.
+const REMARK: f64 = 3.0;
+const LATE: f64 = 1.5;
+
+fn temper(face: &SeatFace) -> Option<Temper> {
+    face.dressed.map(|d| d.buddy.temper)
+}
+
+/// What one buddy is saying, and from when.
+struct Remark {
+    seat: usize,
+    say: String,
+    from: f64,
+}
+
 #[derive(Default)]
 pub struct Doodle {
     turn: Option<u32>,
@@ -49,10 +77,15 @@ pub struct Doodle {
     eraser: bool,
     sure: bool,
     guess: String,
+    /// The feed and the ticks last seen this turn, to tell what is new.
+    heard: Vec<Feed>,
+    had: Vec<bool>,
+    remark: Option<Remark>,
 }
 
 impl Doodle {
-    fn follow(&mut self, view: &View, now: f64) {
+    /// Whether there is anything new.
+    fn follow(&mut self, view: &View, now: f64) -> bool {
         if self.turn != Some(view.turn) {
             self.turn = Some(view.turn);
             self.mine = view.lines.clone();
@@ -62,11 +95,66 @@ impl Doodle {
             self.sure = false;
             self.guess.clear();
             self.seq = None;
+            self.heard.clear();
+            self.had.clear();
+            self.remark = None;
         }
-        if self.seq != Some(view.seq) {
+        let new = self.seq != Some(view.seq);
+        if new {
             self.seq = Some(view.seq);
             self.ends = now + view.left_ms as f64 / 1000.0;
         }
+        new
+    }
+
+    /// Which buddy has something to say about what just happened.
+    fn react(&mut self, view: &View, seats: &[SeatFace], now: f64) {
+        let had = std::mem::replace(&mut self.had, view.got.clone());
+        let heard = std::mem::replace(&mut self.heard, view.feed.clone());
+        // The feed drops its oldest: the longest old tail that still leads it.
+        let old = (0..=heard.len().min(view.feed.len())).rev().find(|&k| heard[heard.len() - k..] == view.feed[..k]).unwrap_or(0);
+        if !matches!(view.phase, Phase::Draw | Phase::Show) {
+            return;
+        }
+        let seed = u64::from(view.turn) * 31 + u64::from(view.seq);
+        let there = |s: usize| !view.gone.get(s).copied().unwrap_or_default();
+        let of = |t: Temper, not: usize| (0..seats.len()).find(|&s| s != not && s != view.drawer && there(s) && temper(&seats[s]) == Some(t));
+        let right = (0..view.got.len()).find(|&s| view.got[s] && had.get(s) != Some(&true));
+        let shout = view.feed[old..].iter().rev().find(|f| !f.got && !f.hush && seats.get(f.seat).and_then(temper) == Some(Temper::Chatty));
+        let said = if let Some(s) = right {
+            match of(Temper::Brave, s) {
+                Some(brave) => Some((brave, pick(&BRAVE, seed).to_owned())),
+                None => Some((s, pick(&GOT, seed).to_owned())),
+            }
+        } else if view.phase == Phase::Draw {
+            shout.map(|f| (f.seat, format!("{}?!", f.text)))
+        } else if !view.lines.is_empty() && view.gains.iter().all(|g| *g == 0) {
+            match of(Temper::Gremlin, view.drawer) {
+                Some(gremlin) => Some((gremlin, pick(&SNICKER, seed).to_owned())),
+                None => Some((view.drawer, pick(&LOSING, seed).to_owned())),
+            }
+        } else if view.got.contains(&true) {
+            Some((view.drawer, pick(&PLEASED, seed).to_owned()))
+        } else {
+            None
+        };
+        if let Some((seat, say)) = said {
+            let late = if seats.get(seat).and_then(temper) == Some(Temper::Sleepy) { LATE } else { 0.0 };
+            self.remark = Some(Remark { seat, say, from: now + late });
+        }
+    }
+
+    /// The bubble to show now: the start and the win stay up.
+    fn saying(&self, view: &View, table: &Seated, now: f64) -> Option<(usize, &str)> {
+        let seed = u64::from(view.turn);
+        if table.over {
+            return table.winners.first().map(|&w| (w, pick(&WIN, seed)));
+        }
+        if view.phase == Phase::Pick {
+            return Some((view.drawer, pick(&START, seed)));
+        }
+        let r = self.remark.as_ref().filter(|r| now >= r.from && now < r.from + REMARK)?;
+        Some((r.seat, &r.say))
     }
 
     /// The pen is down at `at`, in canvas units.
@@ -207,8 +295,8 @@ impl Doodle {
     }
 }
 
-/// A row of the scoreboard.
-fn score(ui: &mut egui::Ui, face: &SeatFace, seat: usize, view: &View, moves: bool) {
+/// A row of the scoreboard. Returns where its buddy speaks from.
+fn score(ui: &mut egui::Ui, face: &SeatFace, seat: usize, view: &View, moves: bool) -> Pos2 {
     let (rect, _) = ui.allocate_exact_size(vec2(SIDE, 38.0), Sense::hover());
     let painter = ui.painter_at(rect);
     let got = view.got.get(seat).copied().unwrap_or_default();
@@ -216,7 +304,9 @@ fn score(ui: &mut egui::Ui, face: &SeatFace, seat: usize, view: &View, moves: bo
         let size = 30.0;
         let hop = if got && moves { (ui.input(|i| i.time) * 6.0).sin().abs() as f32 * 4.0 } else { 0.0 };
         let foot = buddy::standing(d, pos2(rect.left() + 20.0, rect.bottom() - 2.0 - hop), size);
-        art::paint_buddy(&painter, d, foot, size, Pose::default());
+        // A nosy one leans toward the canvas.
+        let lean = if temper(face) == Some(Temper::Nosy) && view.phase == Phase::Draw && seat != view.drawer { -0.25 } else { 0.0 };
+        art::paint_buddy(&painter, d, foot, size, Pose { angle: lean, ..Default::default() });
     }
     let gone = view.gone.get(seat).copied().unwrap_or_default();
     let color = if gone { kit::pal::muted() } else { kit::pal::warm_white() };
@@ -236,6 +326,7 @@ fn score(ui: &mut egui::Ui, face: &SeatFace, seat: usize, view: &View, moves: bo
         let c = pos2(rect.left() + 36.0, rect.top() + 9.0);
         painter.add(Shape::line(vec![c + vec2(-5.0, 0.0), c + vec2(-1.0, 4.0), c + vec2(6.0, -5.0)], Stroke::new(2.5, kit::pal::mint())));
     }
+    pos2(rect.left() + 20.0, rect.top() + 4.0)
 }
 
 fn say(ui: &mut egui::Ui, line: impl Into<String>, size: f32, color: Color32) {
@@ -246,7 +337,9 @@ impl Screen for Doodle {
     fn show(&mut self, ui: &mut egui::Ui, table: &Seated) -> Option<Value> {
         let view: View = serde_json::from_value(table.view.clone()).unwrap_or_default();
         let now = ui.input(|i| i.time);
-        self.follow(&view, now);
+        if self.follow(&view, now) {
+            self.react(&view, table.seats, now);
+        }
         let left = (self.ends - now).max(0.0);
         let drawer = table.your == Some(view.drawer);
         let name = |s: usize| table.seats.get(s).map_or("", |f| f.name.as_str());
@@ -290,9 +383,13 @@ impl Screen for Doodle {
         });
 
         if view.phase == Phase::Pick && drawer {
+            let gaps = space::S * 2.0;
+            let card = ((ui.available_width() - gaps) / 3.0).floor().min(180.0);
             ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = space::S;
+                ui.add_space(((ui.available_width() - 3.0 * card - gaps) / 2.0).max(0.0));
                 for (i, word) in view.choices.iter().enumerate() {
-                    if kit::secondary_button(ui, word, true) {
+                    if kit::move_button(ui, word, true, false, card) {
                         out = Some(Move::Pick { turn: view.turn, choice: i as u8 });
                     }
                 }
@@ -301,9 +398,10 @@ impl Screen for Doodle {
         }
 
         let tools = if drawer { TOOLS } else { 0.0 };
-        let gaps = 3.0 * ui.spacing().item_spacing.x;
+        let gaps = if drawer { 2.0 } else { 1.0 } * ui.spacing().item_spacing.x;
         let wide = (ui.available_width() - tools - SIDE - gaps).min((ui.available_height() - 60.0) * 4.0 / 3.0).clamp(280.0, 800.0);
         ui.horizontal_top(|ui| {
+            ui.add_space(((ui.available_width() - tools - wide - SIDE - gaps) / 2.0).max(0.0));
             if drawer {
                 ui.vertical(|ui| {
                     ui.set_width(TOOLS);
@@ -315,9 +413,7 @@ impl Screen for Doodle {
             self.canvas(ui, &view, drawing, vec2(wide, wide * 0.75));
             ui.vertical(|ui| {
                 ui.set_width(SIDE);
-                for (seat, face) in table.seats.iter().enumerate() {
-                    score(ui, face, seat, &view, table.moves);
-                }
+                let mouths: Vec<Pos2> = table.seats.iter().enumerate().map(|(seat, face)| score(ui, face, seat, &view, table.moves)).collect();
                 ui.add_space(6.0);
                 for f in &view.feed {
                     let who = name(f.seat);
@@ -327,6 +423,12 @@ impl Screen for Doodle {
                     }
                     if f.close {
                         say(ui, "So close!", 13.0, kit::pal::amber());
+                    }
+                }
+                // Last, so that it lies over the rows.
+                if let Some((seat, line)) = self.saying(&view, table, now) {
+                    if let Some(&mouth) = mouths.get(seat).filter(|_| table.seats[seat].dressed.is_some()) {
+                        bubble(ui.painter(), mouth, line, kit::pal::cyan());
                     }
                 }
             });
@@ -339,7 +441,10 @@ impl Screen for Doodle {
                     say(ui, "You've got it! Shush now.", 15.0, kit::pal::mint());
                 } else {
                     ui.horizontal(|ui| {
-                        let edit = ui.add(egui::TextEdit::singleline(&mut self.guess).char_limit(GUESS_CHARS).hint_text("Type your guess").desired_width(wide.min(360.0)));
+                        // The box and its button, in the middle.
+                        let box_wide = wide.min(360.0);
+                        ui.add_space(((ui.available_width() - box_wide - 100.0) / 2.0).max(0.0));
+                        let edit = ui.add(egui::TextEdit::singleline(&mut self.guess).char_limit(GUESS_CHARS).hint_text("Type your guess").desired_width(box_wide));
                         let entered = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                         let pressed = kit::primary_button(ui, "Guess", !self.guess.trim().is_empty());
                         if (entered || pressed) && !self.guess.trim().is_empty() {
@@ -362,5 +467,20 @@ impl Screen for Doodle {
             }
         }
         out.and_then(|m| serde_json::to_value(m).ok())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_buddy_says_while_guessing_holds_no_word() {
+        let plain = |s: &str| format!(" {} ", s.to_lowercase().replace(|c: char| !c.is_alphanumeric(), " "));
+        for word in include_str!("../../../../../../core/src/games_draw_words.txt").lines() {
+            for line in GOT.iter().chain(&BRAVE) {
+                assert!(!plain(line).contains(&plain(word)), "{line:?} holds {word:?}");
+            }
+        }
     }
 }
