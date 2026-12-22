@@ -8,6 +8,7 @@ use serde_json::Value;
 
 mod fleet;
 mod cards;
+mod chatter;
 mod dice;
 mod draw;
 mod four;

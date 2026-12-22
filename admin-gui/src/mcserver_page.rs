@@ -86,7 +86,7 @@ pub fn draw(app: &mut App, ui: &mut eframe::egui::Ui) {
     chrome(ui, app, Screen::McServer);
     prepare_sync(app);
     let header = Header {
-        kicker: Some("Admin · Minecraft server"),
+        kicker: None,
         title: "Server",
         subtitle: Some("The Minecraft server your friends join: run it, watch it, and choose its mods."),
     };

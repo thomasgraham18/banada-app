@@ -1,10 +1,12 @@
 //! Icefall: the chutes, the blocks, and the winner dancing on the pile.
 
-use banada_core::games_four::{landing, View, COLS, ROWS};
+use banada_core::buddy::Temper;
+use banada_core::games_four::{chances, intent, landing, open_threes, View, COLS, ROWS};
 use banada_ui::{self as kit, buddy as art, sprite::Pose, text, text_strong};
 use eframe::egui::{self, pos2, vec2, Color32, Pos2, Rect, RichText, Sense, Shape, Stroke, StrokeKind};
 use serde_json::Value;
 
+use super::chatter::{bubble, pick};
 use super::{Screen, SeatFace, Seated};
 use crate::shell::buddy;
 
@@ -13,11 +15,73 @@ const TOP: f32 = 96.0;
 const SIDE: f32 = 120.0;
 /// Seconds a block takes to fall the whole way.
 const FALL: f64 = 0.35;
+/// Seconds a bubble stays.
+const TALK: f64 = 3.5;
 
 #[derive(Default)]
 pub struct Icefall {
     /// The last block seen, and when it was first drawn.
     seen: Option<(u8, f64)>,
+    /// How many blocks were down when the buddies last had a say.
+    heard: Option<usize>,
+    /// Each seat's bubble, and when it goes.
+    said: [Option<(&'static str, f64)>; 2],
+}
+
+fn temper(face: &SeatFace) -> Option<Temper> {
+    face.dressed.map(|d| d.buddy.temper)
+}
+
+/// What `seat`'s buddy says about the board as it now is; mostly nothing.
+fn remark(view: &View, over: bool, winners: &[usize], seat: u8, temper: Temper) -> Option<&'static str> {
+    let blocks = view.cells.iter().flatten().count();
+    let seed = (blocks as u64) << 8 | u64::from(seat) << 4 | u64::from(view.last.unwrap_or(0)) << 16;
+    if over {
+        let won = winners.first()?;
+        return Some(if *won == usize::from(seat) {
+            pick(&["FOUR! Clear the roof, I'm dancing.", "Stacked and sorted.", "Tell the Walrus. Tell everyone."], seed)
+        } else if temper == Temper::Gremlin {
+            "I was being polite."
+        } else {
+            pick(&["That one slipped.", "The ice is rigged."], seed)
+        });
+    }
+    if blocks == 0 {
+        return Some(match temper {
+            Temper::Sleepy => "Is it my go? Wake me.",
+            _ => pick(&["Blocks ready. Don't blink.", "I call the middle."], seed),
+        });
+    }
+    // Only about the block that just fell.
+    let last = usize::from(view.last?);
+    let who = view.cells.get(last).copied().flatten()?;
+    let mut before = view.cells.clone();
+    before[last] = None;
+    let made = open_threes(&view.cells, who) > open_threes(&before, who);
+    // Chatty hears itself before anything else.
+    if temper == Temper::Chatty && who != seat && !chances(&view.cells, seat).is_empty() {
+        return Some("Ooh.");
+    }
+    if who == seat {
+        if temper == Temper::Gremlin {
+            // A grin for a double threat, and one in five is put on.
+            let double = chances(&view.cells, seat).len() >= 2;
+            let fake = !double && made && seed.is_multiple_of(5);
+            if double || fake {
+                return Some("*grins*");
+            }
+        }
+        if temper == Temper::Brave && made {
+            return Some("*puffs up*");
+        }
+        let three = temper == Temper::Chatty && made;
+        if three {
+            return Some("Three! Nobody look at my three!");
+        }
+        (made && pick(&["y", "n"], seed) == "y").then(|| pick(&["Cold. Very cold.", "Saw that coming. Mostly."], seed >> 1))
+    } else {
+        (made && pick(&["y", "n"], seed) == "y").then(|| if temper == Temper::Gremlin { "I was being polite." } else { pick(&["That one slipped.", "The ice is rigged."], seed >> 1) })
+    }
 }
 
 fn color(seat: u8) -> Color32 {
@@ -133,6 +197,43 @@ impl Screen for Icefall {
         for (seat, x) in [(0u8, board.left() - SIDE / 2.0), (1, board.right() + SIDE / 2.0)] {
             if let Some(face) = table.seats.get(usize::from(seat)) {
                 player(&painter, face, seat, pos2(x, board.center().y - 40.0), !table.over && view.turn == usize::from(seat));
+            }
+        }
+
+        // The buddies talk, now and then, and give themselves away.
+        let blocks = view.cells.iter().flatten().count();
+        let key = blocks * 2 + usize::from(table.over);
+        if self.heard != Some(key) {
+            self.heard = Some(key);
+            for (seat, face) in table.seats.iter().take(2).enumerate() {
+                let line = temper(face).filter(|_| face.buddy).and_then(|t| remark(&view, table.over, table.winners, seat as u8, t));
+                if let Some(line) = line {
+                    self.said[seat] = Some((line, if table.over { f64::MAX } else { now + TALK }));
+                } else if table.over || blocks == 0 {
+                    self.said[seat] = None;
+                }
+            }
+        }
+        for (seat, x) in [(0usize, board.left() - SIDE / 2.0), (1, board.right() + SIDE / 2.0)] {
+            let Some(face) = table.seats.get(seat).filter(|f| f.buddy) else { continue };
+            let mouth = pos2(x, board.center().y - 76.0);
+            let turn = !table.over && view.turn == seat;
+            let held = self.said[seat].filter(|s| now < s.1).map(|s| s.0);
+            let yawn = (turn && temper(face) == Some(Temper::Sleepy) && blocks % 4 >= 2).then_some("*yaaawn*");
+            if let Some(line) = held.or(yawn) {
+                bubble(&painter, mouth, line, color(seat as u8));
+                if held.is_some() && !table.over {
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+                }
+            }
+            // A nosy one's eyes go where its block will.
+            if let (true, Some(d), Some(salt)) = (turn && temper(face) == Some(Temper::Nosy), face.dressed, view.salt) {
+                let col = intent(&view.cells, seat as u8, view.last, d.stage as u8, salt);
+                let spot = pos2(board.left() + (f32::from(col) + 0.5) * cell, board.top() - cell / 2.0);
+                for way in [-6.0, 6.0] {
+                    painter.circle_stroke(spot + vec2(way, 0.0), 5.0, Stroke::new(1.5, kit::pal::warm_white()));
+                    painter.circle_filled(spot + vec2(way, 2.0), 2.0, color(seat as u8));
+                }
             }
         }
 
