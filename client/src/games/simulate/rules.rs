@@ -47,7 +47,7 @@ const ID: &str = "rules";
 
 /// Rules this suite found not to hold, and which are not fixed yet. The
 /// report still says Broken; the quick test only stops at new ones.
-const KNOWN: [&str; 1] = [OWED_AFTER_GIVEN_BACK];
+const KNOWN: [&str; 0] = [];
 
 const LEDGER: &str = "Shells change by exactly what was said, in every action";
 const OWED_AFTER_GIVEN_BACK: &str = "A seat given back and then counted by the site is paid for in full";
@@ -229,13 +229,14 @@ impl World {
             self.last.pop_front();
         }
         self.last.push_back(what);
-        let (before, purse) = (self.save().total(), self.save().shells);
+        let (before, purse, owed) = (self.save().total(), self.save().shells, self.save().poker.owes);
         let igloo = &mut self.igloo;
         let done = catch_unwind(AssertUnwindSafe(|| igloo.update(f)));
         self.check(NO_PANIC, done.is_ok(), || "it crashed".into());
         let Ok(moved) = done else { return Shells::ZERO };
         let after = self.save().total();
-        let want = (before + moved.gave).checked_sub(moved.took);
+        // What a lost seat still costs is taken later, from what is earned.
+        let want = (before + moved.gave + self.save().poker.owes).checked_sub(moved.took + owed);
         self.check(rule, want == Some(after), || format!("had {before}, was told +{} -{}, has {after}", moved.gave, moved.took));
         if moved.earns {
             let now = self.save().shells;
@@ -1093,7 +1094,7 @@ fn lost_seat_spent(t: &mut Tally) {
     let due = pot::Due { ticket: 7, game: banada_core::gamenight_result::NightGame::Dice, room: 1, stake: 100, pay: 0, place: 2, of: 2, at: 0 };
     let had = s.total();
     let heard = economy::pot::settle(&mut s, Whose::Room, 1, &[due], &[], true, 100_000);
-    let paid = had.saturating_sub(s.total());
+    let paid = had.saturating_sub(s.total()) + s.poker.owes;
     t.check(OWED_AFTER_GIVEN_BACK, back == 100 && spent && heard.counted == [7] && paid == Shells::from(100u32), || {
         format!("sit down for 100 with 100 shells, hear nothing for a day (the 100 come back), spend them, then the site says the seat lost: it takes {paid} of the 100, and the winner keeps all of them, so shells appear from nowhere")
     });
@@ -1193,12 +1194,11 @@ mod tests {
         assert_eq!(broken(&t), Vec::<String>::new());
     }
 
-    /// The known ones still happen: once fixed, take them off the list.
     #[test]
-    fn the_known_breaks_still_happen() {
+    fn a_seat_given_back_spent_and_lost_is_still_paid_for() {
         let mut t = Tally::default();
         lost_seat_spent(&mut t);
-        assert_eq!(KNOWN.map(|name| t.0[name].broke), [1]);
+        assert_eq!(broken(&t), Vec::<String>::new());
     }
 
     #[test]

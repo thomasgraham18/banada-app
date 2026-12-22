@@ -86,9 +86,6 @@ struct World {
     late: Vec<(usize, &'static str, Ask)>,
     games: BTreeSet<u64>,
     walrus: u64,
-    /// Shells that came from nowhere: a returned buy-in spent before its game
-    /// turned out lost.
-    made: u64,
     count: BTreeMap<&'static str, u32>,
     dice: Rng,
 }
@@ -115,6 +112,11 @@ fn set_full(dir: &Path, full: bool) {
     }
 }
 
+/// What is the player's, less what a lost seat still costs.
+fn net(save: &IglooSave) -> i64 {
+    i64::from(save.total().up_to_u32()) - i64::from(save.poker.owes)
+}
+
 impl World {
     fn new(seed: u64) -> World {
         let dir = std::env::temp_dir().join(format!("banada-holdem-random-{seed}-{}", std::process::id()));
@@ -139,7 +141,7 @@ impl World {
             .collect();
         let ctx = egui::Context::default();
         let settings = crate::shell::games::tests::settings();
-        World { room, dir, now, ctx, settings, notes: Notifications::default(), pcs, up, asked, wires: Vec::new(), late: Vec::new(), games: BTreeSet::new(), walrus: 0, made: 0, count: BTreeMap::new(), dice }
+        World { room, dir, now, ctx, settings, notes: Notifications::default(), pcs, up, asked, wires: Vec::new(), late: Vec::new(), games: BTreeSet::new(), walrus: 0, count: BTreeMap::new(), dice }
     }
 
     fn roll(&mut self, n: u32) -> u32 {
@@ -150,8 +152,8 @@ impl World {
         *self.count.entry(what).or_default() += 1;
     }
 
-    fn total(&self) -> u64 {
-        self.pcs.iter().map(|p| u64::try_from(p.igloo.get().total()).expect("small")).sum()
+    fn total(&self) -> i64 {
+        self.pcs.iter().map(|p| net(p.igloo.get())).sum()
     }
 
     /// The site takes `ask` from the PC `pc`, signed in as `account`.
@@ -206,23 +208,17 @@ impl World {
 
     fn account(&mut self, i: usize, before: &IglooSave, after: &IglooSave) {
         let owed = self.pcs[i].side.service.answer().map_or(&[][..], |a| &a.owed);
-        let (mut due_to, mut retaken) = (0_i64, 0);
-        for ticket in after.poker.done.iter().filter(|t| !before.poker.done.contains(t)) {
-            let due = owed.iter().find(|d| d.ticket == *ticket).expect("settled by what was owed");
-            due_to += i64::from(due.pay) - i64::from(due.stake);
-            if before.poker.returned.iter().any(|r| r.ticket == *ticket) {
-                retaken += u64::from(due.stake);
-            }
-        }
-        let extra = i64::from(after.total().up_to_u32()) - i64::from(before.total().up_to_u32()) - due_to;
-        if extra != 0 {
-            let extra = u64::try_from(extra).expect("shells went missing");
-            // The purse was emptied, before any seat the same answer freed
-            // (what a seat holds can't be taken).
-            let freed = before.poker.hold.filter(|h| after.poker.hold.is_none() && !after.poker.done.contains(&h.ticket)).map_or(0, |h| h.shells);
-            assert!(extra <= retaken && after.shells == freed, "{extra} shells from nowhere: {before:?} {after:?}");
-            self.made += extra;
-            self.saw("made up");
+        let due_to: i64 = after
+            .poker
+            .done
+            .iter()
+            .filter(|t| !before.poker.done.contains(t))
+            .map(|t| owed.iter().find(|d| d.ticket == *t).expect("settled by what was owed"))
+            .map(|due| i64::from(due.pay) - i64::from(due.stake))
+            .sum();
+        assert_eq!(net(after), net(before) + due_to, "{before:?} {after:?}");
+        if after.poker.owes > before.poker.owes {
+            self.saw("owed");
         }
     }
 
@@ -554,11 +550,8 @@ fn whatever_happens_shells_only_change_by_what_the_walrus_pays() {
         }
         world.settle();
         assert!(world.pcs.iter().all(|p| p.igloo.get().poker.hold.is_none()), "seed {seed}: something is still held");
-        // Exactly: the Walrus's prizes, and the one case that can't be taken
-        // back, counted as it happened (never more than the buy-in then).
-        assert_eq!(world.total(), start + world.walrus + world.made, "seed {seed}");
-        let times = u64::from(world.count.get("made up").copied().unwrap_or(0));
-        assert!(world.made <= 100 * times, "seed {seed}: {}", world.made);
+        // Exactly: the Walrus's prizes.
+        assert_eq!(world.total(), start + i64::try_from(world.walrus).unwrap(), "seed {seed}");
         for (what, n) in &world.count {
             *seen.entry(what).or_default() += n;
         }

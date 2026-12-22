@@ -8,9 +8,12 @@
 
 mod cards;
 mod cheats;
+mod group;
 mod measures;
 mod players;
 mod report;
+mod rules;
+mod tables;
 
 use std::path::PathBuf;
 
@@ -135,12 +138,11 @@ fn a_month_of_each_profile_adds_up_every_day() {
     });
 }
 
-/// Every part of the report. `rules::sections()` and `group::sections()`
-/// (the integrity rules and the group of friends) are added here.
+/// Every part of the report, anything broken first.
 fn every_section() -> Vec<Section> {
     let mut all = players::sections();
-    // all.extend(rules::sections());
-    // all.extend(group::sections());
+    all.extend(rules::sections());
+    all.extend(group::sections());
     all.sort_by_key(|s| s.findings.iter().map(|f| f.weight).min().unwrap_or(Weight::Fine) != Weight::Broken);
     all
 }
@@ -164,8 +166,3 @@ fn the_economy_suite() {
     let broken = sections.iter().flat_map(|s| &s.findings).filter(|f| f.weight == Weight::Broken).count();
     assert_eq!(broken, 0, "something that must always hold didn't: see the report");
 }
-
-mod report;
-mod tables;
-mod rules;
-mod group;

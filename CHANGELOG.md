@@ -27,6 +27,8 @@ Semantic Versioning.
   saves, freezes, kicks or bans them, plus fun buttons and a search of every server command.
 
 ### Fixed
+- Playing for shells: a buy-in that was handed back while the site was away, and then turned out to be lost, is now
+  paid from the next shells you earn. Before, spending it first made it free.
 - When Windows won't let Banada save your shells for a moment, it now tries again instead of waiting for the next change.
 - Names no longer print backwards when a Discord name carries a hidden mark, and emoji show in colour instead of empty boxes.
 - Banada Admin: test copies can be hidden from your lists (Friends > PCs), Today's list shows only friends, and the
