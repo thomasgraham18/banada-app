@@ -12,7 +12,7 @@ use serde_json::Value;
 use crate::{
     gamenight_result::NightGame,
     pot::Pot,
-    rooms::{BotStyle, Dice, Rules},
+    rooms::{BotStyle, Dice, Rules, Told},
 };
 
 mod bot;
@@ -32,6 +32,8 @@ pub const SLED_FARE: i32 = 20;
 pub const SUPPER: i32 = 20;
 pub const MAYOR: i32 = 100;
 pub const SOCK_START: i32 = 30;
+/// Under this many pebbles is nearly broke.
+const SKINT: i32 = 30;
 /// Every cheat and every HEY! is this much.
 pub const PEBBLE: i32 = 10;
 /// Events kept for the screen.
@@ -126,6 +128,12 @@ pub struct Player {
     /// Bank payments so far, and which one of the current four he fiddles.
     payments: u32,
     fiddle: u32,
+    /// Lodge rent paid to each seat, and whether this one was ever nearly
+    /// broke: what Mr. Walrus rules on afterwards.
+    #[serde(default)]
+    lodge_stays: [u32; 6],
+    #[serde(default)]
+    skint: bool,
 }
 
 /// What a bank receipt was for.
@@ -388,8 +396,13 @@ impl Game {
     }
 
     fn view_of(&self) -> View {
+        // The bank count is the Walrus's secret.
+        let mut players = self.players.clone();
+        for p in &mut players {
+            (p.payments, p.fiddle) = (0, 0);
+        }
         View {
-            players: self.players.clone(),
+            players,
             spots: self.spots,
             sock: self.sock,
             round: self.round,
@@ -476,6 +489,9 @@ impl Game {
         }
         self.receipts.retain(|r| r.age < 2);
         self.card = None;
+        for p in &mut self.players {
+            p.skint |= p.cash < SKINT;
+        }
         self.dice = [dice(6) as u8 + 1, dice(6) as u8 + 1];
         self.say(Event::Rolled { seat: self.turn, dice: self.dice });
         self.phase = Phase::Pick;
@@ -535,6 +551,9 @@ impl Game {
                 self.players[seat].cash -= amount;
                 self.players[owner].cash += amount;
                 self.say(Event::Rent { from: seat, to: owner, spot, amount });
+                if self.spots[spot].level == 2 {
+                    self.players[seat].lodge_stays[owner] += 1;
+                }
                 if self.spots[spot].level == 0 && self.players[seat].cash >= 2 * price {
                     self.phase = Phase::BuyOut { spot };
                 } else {
@@ -781,7 +800,7 @@ impl Rules for Game {
         let first = dice(n as u32) as usize;
         let players = (0..n)
             // Later in the order, a few more pebbles.
-            .map(|s| Player { cash: START_CASH + SEAT_EXTRA * ((s + n - first) % n) as i32, pos: 0, caught: 0, payments: 0, fiddle: 0 })
+            .map(|s| Player { cash: START_CASH + SEAT_EXTRA * ((s + n - first) % n) as i32, pos: 0, caught: 0, payments: 0, fiddle: 0, lodge_stays: [0; 6], skint: false })
             .collect();
         // Starter spots, dealt in snake order so the rent starts early.
         let each = match n {
@@ -857,6 +876,22 @@ impl Rules for Game {
     /// A game cut short within three rounds pays nothing and isn't told.
     fn counts(&self) -> bool {
         self.phase == Phase::Over || self.round > 3
+    }
+
+    /// The same lodge again and again, else a win from nearly nothing, else
+    /// somebody who ended with no ground.
+    fn moment(&self) -> Option<Told> {
+        let winner = *self.winners()?.first()?;
+        let seats = 0..self.players.len();
+        let stays = seats.clone().flat_map(|s| seats.clone().map(move |o| (self.players[s].lodge_stays[o], s, o))).max_by_key(|x| x.0);
+        if let Some((n @ 3.., about, by)) = stays {
+            return Some(Told { word: "lodge_again", about, by: Some(by), n });
+        }
+        if self.players[winner].skint {
+            return Some(Told { word: "comeback", about: winner, by: None, n: 1 });
+        }
+        let about = seats.filter(|&s| self.spots.iter().all(|p| p.owner != Some(s))).min_by_key(|&s| self.rank(s))?;
+        Some(Told { word: "no_ground", about, by: None, n: 1 })
     }
 
     fn bot(&self, seat: usize, style: BotStyle, dice: &mut Dice) -> Move {
