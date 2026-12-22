@@ -13,7 +13,7 @@ use banada_admin::{
     Experience, PackConfig, PackState,
 };
 use banada_ui as kit;
-use eframe::egui::{self, Align, Layout, RichText};
+use eframe::egui::{self, RichText};
 
 use crate::{
     app::{chrome, App, Screen},
@@ -228,8 +228,11 @@ fn draw_pack(ui: &mut egui::Ui, app: &mut App, pack: &PackDoc, busy: bool) -> Op
     let row = mods_page::row_of(app, MINECRAFT_FOLDER, pack);
     let plan = app.plan_for(&pack.id).cloned();
     kit::card(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
+        // Where the buttons would run into the words, they go underneath.
+        kit::split_row_or_stack(
+            ui,
+            &pack.id,
+            |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(&row.name).font(bold(15.0)).color(kit::pal::text()));
                     kit::badge(ui, row.status.0, row.status.1);
@@ -245,8 +248,8 @@ fn draw_pack(ui: &mut egui::Ui, app: &mut App, pack: &PackDoc, busy: bool) -> Op
                     ui.label(RichText::new(line).color(kit::pal::text_body()));
                 }
                 ui.label(RichText::new(&row.detail).color(kit::pal::muted()));
-            });
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            },
+            |ui| {
                 if link(ui, "Delete", kit::pal::error(), !busy) {
                     todo = Some(Do::Mods(Act::AskDelete(DeleteTarget::Pack(row.game.clone(), row.id.clone()))));
                 }
@@ -262,8 +265,8 @@ fn draw_pack(ui: &mut egui::Ui, app: &mut App, pack: &PackDoc, busy: bool) -> Op
                 if waiting && primary_button(ui, "Publish", !busy) {
                     todo = Some(Do::Publish(pack.id.clone()));
                 }
-            });
-        });
+            },
+        );
         if let Some(plan) = &plan {
             for problem in &plan.problems {
                 let color = if problem.is_error() { kit::pal::error() } else { kit::pal::amber() };

@@ -324,6 +324,7 @@ impl Accounts {
                     for a in all.accounts.values_mut() {
                         let by = if a.member == Some(true) { ApprovedBy::Membership } else { ApprovedBy::Owner };
                         a.approved_by.get_or_insert(by);
+                        a.discord_name = banada_core::identity::plain_direction(&a.discord_name);
                     }
                     all
                 })
@@ -491,7 +492,10 @@ pub fn sign_in(
             buddy_seed: if seed_taken { new_install_id() } else { install_id.to_owned() },
             created: now,
         });
-        let old_name = std::mem::replace(&mut account.discord_name, profile.global_name.clone().unwrap_or_else(|| profile.username.clone()));
+        let old_name = std::mem::replace(
+            &mut account.discord_name,
+            banada_core::identity::plain_direction(profile.global_name.as_deref().unwrap_or(&profile.username)),
+        );
         account.username = profile.username.clone();
         account.avatar = profile.avatar.clone();
         if let Some(heard) = heard {

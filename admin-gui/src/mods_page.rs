@@ -196,7 +196,10 @@ pub fn status_line(ui: &mut egui::Ui, progress: &Option<String>, status: &Option
         _ => None,
     };
     if let Some((text, is_error)) = message {
+        // News fades in, so that something finishing is seen.
+        let shown = crate::layout::arrival(ui, "status", &text, 0.35);
         ui.horizontal(|ui| {
+            ui.multiply_opacity(shown);
             if busy.is_some() {
                 ui.spinner();
             }
