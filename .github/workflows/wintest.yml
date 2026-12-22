@@ -4,6 +4,8 @@ on:
     branches: [site-upkeep-wintest]
 permissions:
   contents: read
+env:
+  BANADA_SERVER_URL: http://127.0.0.1:9
 jobs:
   test:
     strategy:
@@ -12,10 +14,55 @@ jobs:
         packages: ["-p banada-core -p banada-admin -p banada-admin-gui", "-p client", "-p mccp-core -p mccp-panel -p banada-panel -p banada-ui"]
     runs-on: windows-2025
     timeout-minutes: 60
-    env:
-      BANADA_SERVER_URL: http://127.0.0.1:9
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: cargo test ${{ matrix.packages }} --locked --no-fail-fast
+  winutil:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo test --locked -p banada-core winutil -- --ignored --nocapture
+      - run: cargo test --locked -p client the_runner -- --ignored --nocapture
+  release:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Release script
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tokens = $null; $errors = $null
+          $ast = [Management.Automation.Language.Parser]::ParseFile("$PWD\scripts\release-now.ps1", [ref]$tokens, [ref]$errors)
+          if ($errors.Count) { $errors | Out-String; throw 'does not parse' }
+          $root = "$PWD"; $utf8 = New-Object System.Text.UTF8Encoding($false)
+          foreach ($name in 'Read-Text', 'Write-Text', 'Swap') {
+            $f = $ast.Find({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq $name }, $true)
+            . ([scriptblock]::Create($f.Extent.Text))
+          }
+          function Undo-Version { throw 'undo' }
+          function Stop-Here($why) { throw $why }
+          $text = [IO.File]::ReadAllText("$PWD\scripts\release-now.ps1")
+          $step = [regex]::Match($text, '(?s)\$catalog = Join-Path \$Site "catalog\.json".*?\r?\n    \}').Value
+          if (-not $step) { throw 'step not found' }
+          $Site = Join-Path $env:TEMP 'site'; New-Item -ItemType Directory -Force $Site | Out-Null
+          function Try-It($json, $want) {
+            Set-Content (Join-Path $Site 'catalog.json') $json -Encoding UTF8
+            . ([scriptblock]::Create($step))
+            $got = (Read-Text 'client/content_floor.txt').Trim()
+            if ($got -ne $want) { throw "floor is '$got', wanted '$want'" }
+            "ok: $got"
+          }
+          Try-It '{"schema_version":1,"entries":[]}' '0'
+          Try-It '{"schema_version":1,"entries":[],"issued":1797900000}' '1797900000'
+          Try-It '{"schema_version":1,"entries":[],"issued":1797900999}' '1797900999'
+          git status --porcelain
+          git checkout -- client/content_floor.txt
+      - run: cargo build --release --locked -p banada-admin -p banada-admin-gui -p banada-panel
