@@ -568,3 +568,47 @@ fn the_tower_always_fits_in_a_purse() {
     s.night = 500;
     assert_eq!(price(&s, Landmark::Tower), dearest);
 }
+
+#[test]
+fn the_head_start_is_given_once_and_only_to_a_village_nobody_started() {
+    let mut s = IglooSave::default();
+    assert_eq!(head_start(&mut s, NOW), Some(sh(200)));
+    assert_eq!((s.bricks.count(Crew::Snowman), s.shells, s.bricks.last), (1, sh(200), NOW));
+    assert_eq!(head_start(&mut s, NOW), None);
+    assert_eq!(buys(&s, &[]), Some(Buys::Enough { aim: Aim::Landmark(Landmark::Igloo), count: 1 }));
+    for mut had in [with_crew(Crew::Snowman, 1), IglooSave::default()] {
+        if !had.bricks.has_crew() {
+            had.bricks.night = 2;
+        }
+        let before = had.clone();
+        assert_eq!(head_start(&mut had, NOW), None);
+        assert_eq!(had.shells, before.shells);
+        assert_eq!(had.bricks, before.bricks);
+    }
+}
+
+#[test]
+fn there_is_always_a_next_thing_and_its_wait() {
+    // One snowman, 6 a minute, nothing in the purse: the cheapest is it again.
+    let mut s = with_crew(Crew::Snowman, 1);
+    let next = coming(&s, &[], 0).unwrap();
+    assert_eq!((next.aim, next.price, next.minutes), (Aim::Crew(Crew::Snowman), sh(18), Some(3)));
+    assert_eq!(buys(&s, &[]), Some(Buys::Toward { aim: Aim::Crew(Crew::Snowman), percent: 0 }));
+    s.shells = sh(9);
+    assert_eq!(buys(&s, &[]), Some(Buys::Toward { aim: Aim::Crew(Crew::Snowman), percent: 50 }));
+    s.shells = sh(40);
+    assert_eq!(buys(&s, &[]), Some(Buys::Enough { aim: Aim::Crew(Crew::Snowman), count: 2 }));
+    assert_eq!(coming(&s, &[], 0).unwrap().aim, Aim::Tool(Tool::Mittens));
+    // With nobody earning, the cheapest and no wait to tell.
+    assert_eq!(coming(&IglooSave::default(), &[], 0).map(|c| (c.price, c.minutes)), Some((sh(15), None)));
+}
+
+#[test]
+fn a_locked_page_is_next_no_sooner_than_it_unlocks() {
+    let mut s = with_crew(Crew::Kiln, 100);
+    s.bricks.tools = [TOOL_LEVELS; 2];
+    s.bricks.built = Landmark::ALL.to_vec();
+    s.shells = page_price(&s.bricks);
+    let all = coming(&s, &[], 0);
+    assert!(all.is_none_or(|c| c.aim != Aim::Page || c.minutes == Some(240)), "{all:?}");
+}

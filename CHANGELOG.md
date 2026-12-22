@@ -11,6 +11,10 @@ Semantic Versioning.
 - **Copy a result:** copy a Thaw & Order ruling, a game room result or a Hold'em result and paste it wherever you like.
 - **Tonight at Igloo 21:** the table says how many shells you're up or down today.
 - **Welcome back:** after two weeks or more away, Home sums up what came in, in one place.
+- **Brick by Brick head start:** the first time you open it, Mr. Walrus leaves you a snowman and a small pile of
+  shells.
+- **Brick by Brick goals:** a "Next" line at the top says what is coming and how long it takes, and after time away
+  you see what your haul can buy. Collect takes you to it.
 - Banada Admin: **open games one at a time.** Friends > People has a tick box for each game in Mr. Walrus's game
   room, and names the testers who play the closed ones ahead. Needs the new site server.
 - **Credits:** Settings has a new Credits tab with the four who made Banada, and the font licences.
@@ -71,7 +75,7 @@ Semantic Versioning.
 - Banada Admin and Banada Panel: the server isn't started (or changed by an update) while it is already running
   somewhere else, such as from start.bat.
 - **Graphics:** a new choice in Settings: Potato, Medium or High end. Medium is 60 frames a second, High end is
-  everything your screen can show.
+  everything your screen can show. Animations keep going when you click away, or tick the box to pause them.
 
 ### Changed
 - Banada Admin: the Server page's **Pack sync** tab is gone. The pack moves in one place, the Minecraft page, and

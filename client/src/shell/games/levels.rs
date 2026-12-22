@@ -186,7 +186,7 @@ pub fn card(ui: &mut egui::Ui, rect: Rect, save: &IglooSave, moves: bool) -> Opt
     let rank = save.rank;
     let tall = rect.height() > 160.0;
     let id = ui.scope_id().with("level-card");
-    let moves = moves && ui.input(|i| i.focused);
+    let moves = moves && kit::smooth::watched(ui.ctx());
     let time = if moves { ui.input(|i| i.time) } else { 0.0 };
     // A new level flashes, once.
     let now = ui.input(|i| i.time);
@@ -328,7 +328,7 @@ impl Levels {
         let rank = desk.igloo.get().rank;
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
         // The Master's head turns, where the page may move.
-        let time = (rank.is_master() && desk.moves && ui.input(|i| i.focused)).then(|| ui.input(|i| i.time));
+        let time = (rank.is_master() && desk.moves && kit::smooth::watched(ui.ctx())).then(|| ui.input(|i| i.time));
         if time.is_some() && ui.is_rect_visible(rect) {
             ui.ctx().request_repaint_after(Duration::from_secs_f64(1.0 / badge::FRAMES));
         }

@@ -62,7 +62,9 @@ static GRAPHICS: AtomicU8 = AtomicU8::new(Graphics::Medium as u8);
 /// The screen's own frames a second; 0: not known.
 static SCREEN: AtomicU32 = AtomicU32::new(0);
 /// Nothing fills the screen in front of the window.
-static CLEAR: AtomicBool = AtomicBool::new(false);
+static CLEAR: AtomicBool = AtomicBool::new(true);
+/// The player wants things still while another window is in use.
+static RESTS: AtomicBool = AtomicBool::new(false);
 
 pub fn set(graphics: Graphics) {
     GRAPHICS.store(graphics as u8, Ordering::Relaxed);
@@ -74,23 +76,25 @@ pub fn graphics() -> Graphics {
 
 /// What only the program knows: how many frames a second the screen shows (0:
 /// unknown), and whether the window may be seen while another one is in use.
-/// Until it is told, things move only in the window in use.
 pub fn set_screen(frames: u32, clear: bool) {
     SCREEN.store(frames, Ordering::Relaxed);
     CLEAR.store(clear, Ordering::Relaxed);
 }
 
+/// Whether things stand still while another window is in use.
+pub fn rest_when_away(rest: bool) {
+    RESTS.store(rest, Ordering::Relaxed);
+}
+
 /// May things move: is anybody able to look? Not while it is minimised, nor
-/// behind a game.
+/// behind a game. Beside another window they go on, unless the player says no.
 pub fn watched(ctx: &Context) -> bool {
-    ctx.input(|i| i.viewport().minimized != Some(true) && (i.focused || CLEAR.load(Ordering::Relaxed)))
+    ctx.input(|i| i.viewport().minimized != Some(true) && (i.focused || CLEAR.load(Ordering::Relaxed) && !RESTS.load(Ordering::Relaxed)))
 }
 
 /// Something moves: ask for the next frame of it.
 pub fn next(ctx: &Context) {
-    // Beside another program it is only glanced at.
-    let graphics = if ctx.input(|i| i.focused) { graphics() } else { Graphics::Potato };
-    match wait(graphics, SCREEN.load(Ordering::Relaxed)) {
+    match wait(graphics(), SCREEN.load(Ordering::Relaxed)) {
         None => ctx.request_repaint(),
         Some(wait) => ctx.request_repaint_after(wait),
     }
