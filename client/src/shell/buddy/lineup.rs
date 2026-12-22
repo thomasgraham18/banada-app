@@ -985,7 +985,7 @@ mod tests {
             for short in [false, true] {
                 let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(700.0, 900.0))), ..Default::default() }, |ui| {
                     let top = ui.cursor().top();
-                    assert_eq!(show(ui, Some(&mine), others, &scene, true, 100, &outing, short, (false, false)), None);
+                    assert_eq!(show(ui, Some(&mine), others, &scene, true, 100, &outing, short, (false, false, false)), None);
                     used = ui.cursor().top() - top;
                 });
                 out.textures_delta.clear();
