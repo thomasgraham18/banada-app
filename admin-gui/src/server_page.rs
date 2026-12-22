@@ -431,7 +431,7 @@ fn publish_message(app: &mut App) {
         let sent = publish_list(ctx);
         ctx.reload()?;
         sent?;
-        Ok("Sent: friends see the message next time Banada checks.".to_owned())
+        Ok("Sent: friends see it next time Banada checks.".to_owned())
     });
 }
 
