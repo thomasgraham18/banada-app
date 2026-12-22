@@ -43,6 +43,7 @@ impl App {
         let config = config::load();
         kit::set_theme(config.theme);
         kit::setup(&cc.egui_ctx);
+        kit::neon::use_neon(&cc.egui_ctx);
         // The panel's forms were made with the admin tool's taller controls.
         cc.egui_ctx.all_styles_mut(|style| {
             style.spacing.interact_size.y = 36.0;
@@ -272,12 +273,15 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        if let Some(zoom) = kit::zoom::update(&ctx, self.config.zoom, kit::zoom::ROOM) {
+        kit::neon::set_compact(&ctx, self.config.compact);
+        let boost = kit::neon::boost(ctx.content_rect().width() * ctx.zoom_factor());
+        if let Some(zoom) = kit::zoom::update_scaled(&ctx, self.config.zoom, kit::zoom::ROOM, boost) {
             self.config.zoom = zoom;
             config::save(&self.config);
         }
         // The window has no Windows frame: this is its title bar.
         let mut switch = false;
+        let mut tighten = false;
         egui::Panel::top("title-bar")
             .exact_size(kit::TITLE_BAR_HEIGHT)
             .frame(egui::Frame::new().fill(kit::look().ground).inner_margin(egui::Margin { left: 16, ..Default::default() }))
@@ -288,12 +292,20 @@ impl eframe::App for App {
                     kit::mono_label(ui, concat!("v", env!("CARGO_PKG_VERSION")), 11.0, kit::pal::muted(), 0.1);
                     ui.add_space(16.0);
                     switch = kit::link(ui, &format!("Theme: {}", self.config.theme.label()), kit::pal::muted(), true);
+                    ui.add_space(12.0);
+                    let words = if self.config.compact { "Compact: on" } else { "Compact: off" };
+                    tighten = kit::link(ui, words, kit::pal::muted(), true);
                 });
             });
         if switch {
             self.config.theme = self.config.theme.next();
             config::save(&self.config);
             kit::switch_theme(&ctx, self.config.theme);
+            kit::neon::use_neon(&ctx);
+        }
+        if tighten {
+            self.config.compact = !self.config.compact;
+            config::save(&self.config);
         }
         self.update_banner(ui);
         self.server_list(ui);

@@ -14,6 +14,9 @@ pub struct Config {
     /// How big everything is (Ctrl + and -).
     #[serde(default)]
     pub zoom: banada_ui::Zoom,
+    /// Tighter rows and gaps.
+    #[serde(default)]
+    pub compact: bool,
     /// The first server's settings (folder, Java, memory, restarts). Flat, as
     /// when the panel had only the one.
     #[serde(flatten)]
