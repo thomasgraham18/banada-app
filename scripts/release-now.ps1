@@ -902,7 +902,7 @@ Check-Clean
 $events = $script:EventsFile
 if (-not $events) { $events = Join-Path $temp "events.jsonl"; Remove-Item $events -ErrorAction SilentlyContinue }
 $release = @("-Site", $Site, "-Notes", $notesFile, "-Events", $events)
-if ($toAll) { $release += "-Everyone" }
+$release += if ($toAll) { "-Everyone" } else { "-OwnerOnly" }
 if ($Scratch) {
     $release += @("-ServerUrl", $Live, "-NoInstall", "-ServerTask", "BanadaServerTest")
 }

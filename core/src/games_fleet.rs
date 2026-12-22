@@ -358,9 +358,9 @@ impl Rules for Fleet {
             return;
         }
         if self.placing() {
-            for seat in 0..2 {
-                if self.ships[seat].is_empty() {
-                    self.ships[seat] = shuffle(dice);
+            for ships in &mut self.ships {
+                if ships.is_empty() {
+                    *ships = shuffle(dice);
                 }
             }
             self.wind(now, DRILL_MS);
