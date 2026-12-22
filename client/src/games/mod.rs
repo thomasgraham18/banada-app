@@ -15,4 +15,5 @@ pub mod gift;
 pub mod market;
 pub mod pulse;
 pub mod save;
+pub mod village;
 pub mod visits;

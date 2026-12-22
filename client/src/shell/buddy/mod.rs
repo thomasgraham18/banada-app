@@ -24,6 +24,7 @@ mod quiz;
 mod smalltalk;
 pub mod talk;
 pub mod tricks;
+pub mod village_row;
 mod unhinged;
 mod unlocks;
 pub mod visit;

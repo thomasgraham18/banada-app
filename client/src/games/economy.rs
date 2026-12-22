@@ -291,14 +291,14 @@ pub fn fished(save: &mut IglooSave, fish: u32) -> u32 {
 /// The Old Walrus slides over some shells: once a day, to somebody who is
 /// out of them and has nothing on the table.
 pub fn walrus_would_help(save: &IglooSave) -> bool {
-    save.shells < WALRUS_BELOW && !save.today.walrus && !save.table.playing() && save.held.is_none_or(|h| h.shells == 0)
+    save.total() < WALRUS_BELOW && !save.today.walrus && !save.table.playing() && save.held.is_none_or(|h| h.shells == 0)
 }
 
 pub fn walrus(save: &mut IglooSave) -> bool {
     let helps = walrus_would_help(save);
     if helps {
         save.today.walrus = true;
-        earn(save, WALRUS_TO.saturating_sub(save.shells));
+        earn(save, WALRUS_TO.saturating_sub(save.total()));
     }
     helps
 }
@@ -382,6 +382,15 @@ pub fn cleared(save: &mut IglooSave, night: usize, pearls: [bool; 3], aurora: bo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_walrus_counts_what_is_held() {
+        let mut s = IglooSave { shells: 14, ..Default::default() };
+        assert!(crate::games::village::hold_chip(&mut s, "p1".into(), banada_core::village::Project::Bell, 10));
+        assert!(walrus(&mut s));
+        // Topped up to `WALRUS_TO` counting the ten set aside, not on top of them.
+        assert_eq!((s.shells, s.total()), (WALRUS_TO - 10, WALRUS_TO));
+    }
     use crate::games::blackjack;
     use banada_core::table::Chair;
 
@@ -451,6 +460,58 @@ mod tests {
         assert!(table_bet(&mut s, 7, 200, true));
         assert!(!table_more(&mut s, 7, 5));
         assert_eq!(money(&s), (0, Some(0), 0));
+    }
+
+    #[test]
+    fn a_table_bet_and_a_village_hold_are_both_still_the_players() {
+        use crate::services::year::{igloo_events, Event};
+        use crate::games::{gift, village};
+        let start = IglooSave { shells: 40, ..IglooSave::default() };
+        let mut s = start.clone();
+        assert!(table_bet(&mut s, 7, 20, false));
+        assert!(village::hold_chip(&mut s, "p1".into(), banada_core::village::Project::Bell, 15));
+        assert_eq!((s.shells, s.total(), gift::purse(&s).shells), (5, 40, 20));
+        assert!(igloo_events(&start, &s).is_empty(), "holding isn't spending");
+        // Out of shells to spend, but not out of shells.
+        assert!(!walrus_would_help(&s));
+
+        // The village's answer first: the bet stays as it was.
+        let both = s.clone();
+        assert!(village::settle(&mut s, "p1", 15));
+        assert_eq!((money(&s), s.total()), ((5, Some(20), 0), 25));
+        assert_eq!(igloo_events(&both, &s), [Event::Shells { earned: 0, spent: 15 }]);
+        // Or the table's first: the village's hold stays as it was.
+        let mut s = both.clone();
+        table_heard(&mut s, &answer(Phase::Betting, 8, None, &[(7, 20, 0, false)]), true);
+        assert_eq!((money(&s), s.village.pending.as_ref().map(|p| p.held), s.total()), ((5, None, 7), Some(15), 20));
+        assert_eq!(igloo_events(&both, &s), [Event::Shells { earned: 0, spent: 20 }]);
+        assert!(walrus(&mut s));
+        assert_eq!((s.total(), s.village.pending.as_ref().map(|p| p.held)), (WALRUS_TO, Some(15)));
+
+        // Either one given back changes no total.
+        for village_first in [true, false] {
+            let mut s = both.clone();
+            if village_first {
+                village::settle(&mut s, "p1", 0);
+                assert_eq!((money(&s), s.total()), ((20, Some(20), 0), 40));
+                table_give_up(&mut s);
+            } else {
+                table_give_up(&mut s);
+                assert_eq!((s.shells, s.village.pending.as_ref().map(|p| p.held), s.total()), (25, Some(15), 40));
+                village::settle(&mut s, "p1", 0);
+            }
+            assert_eq!((s.shells, s.total()), (40, 40));
+        }
+
+        // The owner's editor saves the purse it was shown (without the table's
+        // bet, as before the village): nothing counts twice.
+        let mut s = both.clone();
+        let edit = banada_core::buddy::Edit { purse: Some(gift::purse(&s)), ..Default::default() };
+        gift::apply(&mut s, &banada_core::buddy::Gift { id: "e".into(), edit: Some(edit), ..Default::default() });
+        assert_eq!((money(&s), s.total()), ((20, Some(20), 0), 40));
+        table_give_up(&mut s);
+        village::settle(&mut s, "p1", 0);
+        assert_eq!((s.shells, s.total()), (40, 40));
     }
 
     #[test]

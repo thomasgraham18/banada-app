@@ -45,6 +45,12 @@ Semantic Versioning.
   few things that are safe to clear (graphics shader cache, temporary files older than a week, crash reports,
   the Recycle Bin). Nothing is ticked until you tick it, and each says what happens first. Check my PC's "See
   what takes up space" now opens it.
+- Village things to buy with shells, in the Snow Market's new Village tab: a door flag, a stovepipe, a crescent moon, a boardwalk and more for the village under the bear on Home.
+- Friends now see the things you set out at your spot in the village, and you see theirs.
+- Fireworks, sky lanterns, sparklers and a round of cocoa in the Village tab: use one and your friends see it.
+- Village projects everyone chips shells into: a gate, a great spruce, a bell, a bandstand, a Snow Walrus and a wishing hole. When a pot is full it is built in every friend's village, for good. You see who chipped in, never how much.
+- Once the wishing hole is built, toss in 5 shells a day and get a wish back.
+- The village bandstand lights up while you, or a friend who is showing their song, has music playing.
 
 ### Behind the scenes
 - The Download button on thomasg.ca works again: each release is now put on GitHub Releases, and the button gets the installer from there.

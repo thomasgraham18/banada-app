@@ -16,6 +16,8 @@ mod snow_run;
 mod space_page;
 #[cfg(feature = "ui-testing")]
 mod test_control;
+#[cfg(feature = "ui-testing")]
+mod test_village;
 mod wrapped;
 
 use banada_core::{buddy::{CardPost, Doing, Wipe}, detect::running::Game, doorbell::Ring, pc_card::PackNews, visit::Treat};
@@ -551,6 +553,8 @@ impl App {
                 card.pulse = self.games.igloo.update(|i| i.claim_rides(&settings.buddy_of));
                 // For the owner's Buddies page only (`games::gift`).
                 post.purse = Some(gift::purse(self.games.igloo.get()));
+                // Friends see what is out at the spot.
+                post.spot = self.games.igloo.get().village.spot().iter().map(|d| d.word().to_owned()).collect();
             }
             let wait = self.friends.poll(&buddy::key(settings), post, move || repaint.request_repaint());
             ctx.request_repaint_after(wait);
@@ -560,6 +564,18 @@ impl App {
             let repaint = ctx.clone();
             let settings = self.settings.get();
             let wait = self.friends.poll(&buddy::key(settings), CardPost { wipe: settings.buddy_wipe, ..CardPost::default() }, move || repaint.request_repaint());
+            ctx.request_repaint_after(wait);
+        }
+        // Shells set aside for the village: also from the tray, and at start.
+        let repaint = ctx.clone();
+        let village = self.games.village.poll(&mut self.games.igloo, self.friends.site(), move || repaint.request_repaint());
+        if let Some(news) = village.news {
+            self.friends.heard_village(news);
+        }
+        if village.settled {
+            self.friends.ask_now();
+        }
+        if let Some(wait) = village.wait {
             ctx.request_repaint_after(wait);
         }
         // Before gifts and the account's copy, which are the new buddy's.
@@ -1386,6 +1402,7 @@ impl eframe::App for App {
             account,
             wrapped,
             past_help,
+            media,
             ..
         } = self;
         let server_asleep = buddy::server_asleep(content.offline(), features);
@@ -1402,7 +1419,11 @@ impl eframe::App for App {
                     .frame(egui::Frame::new())
                     .show(ui, |ui| features[i].ui(ui, &mut cx));
             }
-            Page::Home => nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), friends, self.media.song(), account, parcel).or(nav),
+            Page::Home => {
+                let playing = buddy::village_row::anybody_playing(media, friends.others());
+                let burst = games.village.burst(cx.settings.get().may_disturb() && !friends.others().is_empty());
+                nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), friends, self.media.song(), account, parcel, playing, burst).or(nav);
+            }
             Page::Activity => {
                 let repaint = ctx.clone();
                 past_help.look(move || repaint.request_repaint());

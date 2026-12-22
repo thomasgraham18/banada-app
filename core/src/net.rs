@@ -66,6 +66,17 @@ fn with_causes(e: &dyn std::error::Error) -> String {
     text
 }
 
+/// What became of a post that must not be sent twice (`Server::post_once`).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Posted {
+    /// The site's status and its answer.
+    Answer(u16, Vec<u8>),
+    /// No connection: the site never saw it.
+    NotSent,
+    /// It may or may not have arrived.
+    Unsure,
+}
+
 pub struct Server {
     base_url: String,
     client: reqwest::blocking::Client,
@@ -303,6 +314,32 @@ impl Server {
         Ok((status, bytes))
     }
 
+    /// `post_answer` for what spends something: whether the site can have
+    /// seen it is told apart from an answer. Sent once, never again by itself.
+    pub fn post_once(&self, path: &str, body: &serde_json::Value) -> Posted {
+        const MAX: u64 = 256 * 1024;
+        let response = match self
+            .client
+            .post(format!("{}{path}", self.base_url))
+            .timeout(Duration::from_secs(20))
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(serde_json::to_vec(body).unwrap_or_default())
+            .send()
+        {
+            Ok(response) => response,
+            Err(e) if e.is_connect() => return Posted::NotSent,
+            Err(_) => return Posted::Unsure,
+        };
+        let status = response.status().as_u16();
+        let mut bytes = Vec::new();
+        match response.take(MAX + 1).read_to_end(&mut bytes) {
+            Ok(_) if bytes.len() as u64 <= MAX => Posted::Answer(status, bytes),
+            // A refusal is one, however its words arrive.
+            _ if status != 200 => Posted::Answer(status, Vec::new()),
+            _ => Posted::Unsure,
+        }
+    }
+
     /// Can friends sign in with Discord yet? A site from before that can't
     /// say, which is a no. An error: nobody knows right now.
     pub fn sign_in_ready(&self) -> Result<bool> {
@@ -519,6 +556,14 @@ mod tests {
         net::{TcpListener, TcpStream},
         thread,
     };
+
+    #[test]
+    fn no_connection_means_the_post_was_never_sent() {
+        // A port nobody listens on any more.
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let server = Server::new(&format!("http://127.0.0.1:{port}")).unwrap();
+        assert!(matches!(server.post_once("/village", &serde_json::json!({})), Posted::NotSent));
+    }
 
     /// A tiny one-shot HTTP server: answers each incoming request with the
     /// next (status line, body) pair, then stops. Returns its base URL and the

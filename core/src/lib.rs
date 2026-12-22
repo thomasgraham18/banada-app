@@ -35,6 +35,7 @@ pub mod uninstall;
 pub mod update;
 pub mod upload;
 pub mod verify;
+pub mod village;
 pub mod voice;
 pub mod visit;
 pub mod winutil;

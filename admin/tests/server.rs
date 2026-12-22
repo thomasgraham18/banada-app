@@ -2148,6 +2148,98 @@ fn a_buddy_moves_in_once_the_account_is_approved() {
     assert_eq!(accounts::Accounts::read(&folder).unwrap().accounts["1000002"].approved_by, Some(ApprovedBy::Role));
 }
 
+/// `POST /village`: for friends only, small, taken for once, and everyone's
+/// doorbell rings.
+#[test]
+fn the_village_is_for_friends_and_rings_the_doorbell() {
+    use banada_admin::{access::Access, usage};
+    use banada_core::{
+        buddy::{parse_lineup, Buddy, Card, CardPost},
+        doorbell::{Answer, Ring},
+        identity::ClientId,
+        net::Posted,
+        village::{parse_village, Act, Ask, Once, Reply, Word},
+    };
+    let dir = Dir::new("village");
+    publish_site(&dir, "http://localhost");
+    let folder = usage::dir_for_site(&dir.site());
+    let (sam, jo) = ("a".repeat(32), "c".repeat(32));
+    let mut access = Access { on: false, ..Access::default() };
+    access.set_approved(&sam, true).unwrap();
+    access.set_approved(&jo, true).unwrap();
+    access.save(&folder).unwrap();
+    let mut opts = ServerOptions::with_inbox(dir.site());
+    opts.addr = "127.0.0.1:0".parse().unwrap();
+    let server = start_server(opts, quiet()).unwrap();
+    let base = format!("http://{}", server.local_addr());
+    let site = |id: &str| Server::new(&base).unwrap().identified(&ClientId { install_id: id.into(), usage: true, version: "0.31.0".into() }).unwrap();
+    let card = |name: &str| {
+        let card = Card { name: name.into(), buddy: Buddy::of(name), days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
+        serde_json::to_value(CardPost { card: Some(card), spot: vec!["flag".into()], ..CardPost::default() }).unwrap()
+    };
+    let lineup = |id: &str, name: &str| site(id).post_for_answer("/buddies", &card(name)).unwrap();
+    let ask = |n: u32| serde_json::to_value(Ask { id: format!("p{n:032x}"), act: Act::Use, thing: "cocoa".into(), shells: 80, ends_in: 600, void: false }).unwrap();
+    let post = |id: &str, body: &serde_json::Value| match site(id).post_once("/village", body) {
+        Posted::Answer(status, bytes) => (status, serde_json::from_slice::<Reply>(&bytes).ok()),
+        other => panic!("{other:?}"),
+    };
+
+    // Without a card nothing of theirs goes out.
+    assert_eq!(post(&sam, &ask(1)).1.map(|r| (r.word, r.taken)), Some((Word::No, 0)));
+    lineup(&sam, "Pixel");
+    lineup(&jo, "Moose");
+    // Strangers, a session that makes no sense, a long body and a wrong id.
+    assert_eq!(post(&"b".repeat(32), &ask(2)).0, 403);
+    let body = ask(2).to_string();
+    let head = |extra: &str, len: usize| format!("POST /village HTTP/1.1\r\nHost: x\r\nX-Banada-Id: {sam}\r\n{extra}Content-Length: {len}\r\n\r\n");
+    let bad = head("Authorization: Bearer nonsense\r\n", body.len());
+    assert_eq!(raw(server.local_addr(), format!("{bad}{body}").as_bytes()).status, 401);
+    assert_eq!(raw(server.local_addr(), format!("{}{}", head("", 1025), " ".repeat(1025)).as_bytes()).status, 413);
+    assert_eq!(post(&sam, &serde_json::json!({ "id": "p1", "act": "use", "thing": "cocoa", "shells": 80 })).0, 400);
+    assert_eq!(request(server.local_addr(), "GET", "/village", "").status, 404);
+
+    // The doorbell Jo holds rings when Sam's round of cocoa goes out.
+    let wait = |had: Option<&str>| {
+        let (status, bytes) = site(&jo).wait_for_ring(had).unwrap();
+        assert_eq!(status, 200);
+        serde_json::from_slice::<Answer>(&bytes).unwrap()
+    };
+    let had = wait(None).stamp;
+    let started = Instant::now();
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            std::thread::sleep(Duration::from_millis(700));
+            let (status, reply) = post(&sam, &ask(3));
+            let reply = reply.unwrap();
+            assert_eq!((status, reply.word, reply.taken), (200, Word::Ok, 80));
+            assert_eq!(reply.village.unwrap().left["cocoa"], 0);
+        });
+        assert_eq!(wait(Some(&had)).ring, [Ring::Visits]);
+    });
+    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+
+    // The lineup has the village and the spots; an app from before reads the rest.
+    let answer = lineup(&jo, "Moose");
+    let village = parse_village(&answer).unwrap();
+    assert_eq!((village.out[0].thing, village.left["cocoa"], village.closed), (Once::Cocoa, 1, false));
+    let friends = parse_lineup(&answer).unwrap();
+    let pixel = friends.iter().find(|f| f.card.name == "Pixel").unwrap();
+    assert_eq!((pixel.spot.as_slice(), &pixel.key), (["flag".to_owned()].as_slice(), &village.out[0].by));
+    // A chip fills a pot; friends see the sum and a first name.
+    let chip = serde_json::to_value(Ask { id: format!("p{:032x}", 9), act: Act::Chip, thing: "bell".into(), shells: 50, ends_in: 0, void: false }).unwrap();
+    let (status, reply) = post(&sam, &chip);
+    assert_eq!((status, reply.map(|r| (r.word, r.taken))), (200, Some((Word::Ok, 50))));
+    let pot = parse_village(&lineup(&jo, "Moose")).unwrap().pots["bell"].clone();
+    assert_eq!(pot.put, 50);
+    // A damaged village is left as it is: closed, and 503.
+    fs::write(folder.join("village.json"), b"{oops").unwrap();
+    assert_eq!(post(&sam, &ask(4)).0, 503);
+    let village = parse_village(&lineup(&jo, "Moose")).unwrap();
+    assert!(village.closed && village.out.is_empty());
+    assert_eq!(fs::read(folder.join("village.json")).unwrap(), b"{oops");
+    server.stop();
+}
+
 #[test]
 fn a_signed_in_friend_links_their_minecraft_name() {
     use banada_admin::{accounts, accounts::SignInSettings, discord::BotLink, mc_friends::McSettings, usage};

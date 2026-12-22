@@ -22,6 +22,7 @@ pub mod quiz_art;
 pub mod sealed;
 pub mod sprite;
 pub mod tokens;
+pub mod village_art;
 pub mod wheel;
 pub mod widgets;
 pub mod window;

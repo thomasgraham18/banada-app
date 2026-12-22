@@ -662,7 +662,7 @@ mod tests {
         }
 
         fn with<R>(&mut self, f: impl FnOnce(&mut Pulse, &mut Desk) -> R) -> R {
-            let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: true };
+            let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: true, village: &mut Default::default() };
             f(&mut self.pulse, &mut desk)
         }
 

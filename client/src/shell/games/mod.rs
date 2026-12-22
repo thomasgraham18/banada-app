@@ -11,9 +11,11 @@ mod market;
 mod pantry;
 mod pulse;
 mod pulse_view;
+mod village;
 
 use std::time::Duration;
 
+use banada_ui::format::thousands;
 use banada_core::buddy::{Friend, NightBest, Stage};
 use banada_ui::{
     self as kit,
@@ -46,6 +48,8 @@ pub struct Games {
     cards: cards::Cards,
     pulse: pulse::Pulse,
     bricks: bricks::Bricks,
+    /// The village's use-once things (`App::poll` moves it along).
+    pub village: crate::services::village::Village,
     /// The player's crown, for the friends' table.
     crown: bool,
 }
@@ -57,6 +61,7 @@ struct Desk<'a> {
     notes: &'a mut Notifications,
     /// Windows wants things to move.
     moves: bool,
+    village: &'a mut crate::services::village::Village,
 }
 
 impl Desk<'_> {
@@ -76,7 +81,7 @@ impl Games {
         if settings.get().buddy.wear.is_some_and(|w| !igloo.get().owned.contains(&w)) {
             settings.update(|s| s.buddy.wear = None);
         }
-        Games { igloo, happy: false, pantry: Default::default(), market: Default::default(), cards: Default::default(), pulse: Default::default(), bricks: Default::default(), crown: false }
+        Games { igloo, happy: false, pantry: Default::default(), market: Default::default(), cards: Default::default(), pulse: Default::default(), bricks: Default::default(), village: Default::default(), crown: false }
     }
 
     /// The owner's buddy wipe (`Igloo::wipe`): the pages start afresh too.
@@ -148,7 +153,10 @@ impl Games {
         match page {
             Page::PolarPulse => self.pulse.left(&mut self.igloo),
             Page::Pantry => self.pantry = Default::default(),
-            Page::SnowMarket => self.market.left(),
+            Page::SnowMarket => {
+                self.market.left();
+                self.village.read();
+            }
             Page::Igloo21 => self.cards.left(),
             Page::Bricks => self.bricks.left(),
             _ => {}
@@ -157,7 +165,7 @@ impl Games {
 
     #[allow(clippy::too_many_arguments)]
     pub fn show(&mut self, page: Page, ui: &mut egui::Ui, settings: &mut SettingsStore, friends: &[Friend], rides: &[NightBest], notes: &mut Notifications, moves: bool) -> Option<Nav> {
-        let mut desk = Desk { igloo: &mut self.igloo, settings, notes, moves };
+        let mut desk = Desk { igloo: &mut self.igloo, settings, notes, moves, village: &mut self.village };
         match page {
             Page::Pantry => {
                 let (nav, fed) = self.pantry.show(ui, &mut desk);
@@ -247,6 +255,9 @@ impl Games {
                 }
             }
         }
+        if words.iter().any(|w| crate::games::village::preview_word(w)) {
+            self.igloo.update(|s| crate::games::village::preview(&words, &mut s.village));
+        }
         if words.contains(&"crown") {
             friends.test_crown(true);
         }
@@ -314,11 +325,6 @@ fn food(treat: Treat) -> Food {
     }
 }
 
-/// "1,285".
-fn thousands(n: u32) -> String {
-    if n < 1000 { n.to_string() } else { format!("{},{:03}", n / 1000, n % 1000) }
-}
-
 /// "Twelve shells" as a drawing and a number, left to right. Returns its width.
 fn amount(painter: &Painter, left_middle: Pos2, height: f32, picture: impl FnOnce(&Painter, Rect), n: &str, color: Color32) -> f32 {
     let galley = painter.layout_job(kit::spaced_job(n, mono(height * 0.62), color, 0.06));
@@ -333,7 +339,7 @@ fn amount(painter: &Painter, left_middle: Pos2, height: f32, picture: impl FnOnc
 /// `change`: what has just been won or lost, in front of them.
 fn purse(ui: &mut egui::Ui, save: &IglooSave, change: Option<&(String, Color32)>) {
     let counts = Treat::ALL.map(|t| (t, t.count(save)));
-    let shells = thousands(save.shells);
+    let shells = thousands(save.shown());
     // As wide as what is in it (`amount`'s measures), so it ends at the edge.
     let wide = |n: &str, height: f32| height + 6.0 + ui.painter().layout_job(kit::spaced_job(n, mono(height * 0.62), kit::pal::text(), 0.06)).size().x;
     let width = wide(&shells, 24.0) + 18.0 + counts.iter().map(|(_, n)| wide(&n.to_string(), 22.0) + 12.0).sum::<f32>() - 12.0;
@@ -357,7 +363,7 @@ fn purse(ui: &mut egui::Ui, save: &IglooSave, change: Option<&(String, Color32)>
 /// The shells alone, for the buddy's menu.
 pub fn shells(ui: &mut egui::Ui, save: &IglooSave) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
-    amount(ui.painter(), rect.left_center(), 22.0, igloo_art::paint_shell, &format!("{} shells", thousands(save.shells)), kit::pal::warm_white());
+    amount(ui.painter(), rect.left_center(), 22.0, igloo_art::paint_shell, &format!("{} shells", thousands(save.shown())), kit::pal::warm_white());
 }
 
 pub use market::{name_frame, trail};

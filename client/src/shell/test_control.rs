@@ -190,6 +190,7 @@ impl App {
                 let n: usize = number(first, MOST_FRIENDS)?;
                 self.need_buddy()?;
                 self.friends.make_up(n);
+                self.test_village_answer("ok")?;
                 self.test_state()
             }
             "skip-days" => {
@@ -342,8 +343,23 @@ impl App {
                 self.year.record(&notes);
                 self.test_state()
             }
+            "decor" | "village" => {
+                self.need_buddy()?;
+                self.test_village(what, first, &mut words)?;
+                self.test_state()
+            }
+            "village-answer" => {
+                self.need_buddy()?;
+                self.test_village_answer(first.unwrap_or_default())?;
+                self.test_state()
+            }
+            "village-use" => {
+                self.need_buddy()?;
+                self.test_village_use(first, words.next())?;
+                self.test_state()
+            }
             "state" => self.test_state(),
-            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, month <yyyy-mm>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, hands <state>, table <state>, crown [off], winter, state.".into()),
+            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, month <yyyy-mm>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, hands <state>, table <state>, crown [off], winter, decor <key|all|none>, village built|empty|pot <project> <n>, village-use <once> [friend], village-answer <ok|already|no|full|old|off|unsure>, state.".into()),
         }
     }
 

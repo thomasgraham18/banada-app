@@ -842,7 +842,7 @@ mod tests {
             for frame in 0..400 {
                 self.time += 0.05;
                 let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 1400.0))), time: Some(self.time), ..Default::default() };
-                let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: true };
+                let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: true, village: &mut Default::default() };
                 let (daily, friends, time) = (&mut self.daily, self.friends.others(), self.time);
                 let mut out = self.ctx.run_ui(input, |ui| {
                     daily.poll(ui, &mut desk, time);

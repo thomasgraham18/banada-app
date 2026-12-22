@@ -615,7 +615,7 @@ fn little_igloo(door: &str, ground: &str) -> String {
 
 /// Each line with a glow of its own colour around it (one blur of the whole
 /// drawing, laid under it).
-fn neon(unit: f32, inner: &str) -> String {
+pub(crate) fn neon(unit: f32, inner: &str) -> String {
     if crate::look().glow <= 0.0 {
         return inner.to_owned();
     }

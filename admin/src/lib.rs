@@ -93,6 +93,7 @@ pub mod site_settings;
 pub mod table;
 pub mod uploads;
 pub mod usage;
+pub mod village;
 pub mod visits;
 pub mod workspace;
 

@@ -11,6 +11,7 @@
 use banada_core::{
     buddy::{growth, Card, Doing, Feat, Friend, NightBest, Stage, DAY_POINTS},
     pc_card::{PackNews, PcCard},
+    village::{clean_spot, Decor, Once, Project},
     song::Song,
     visit::Treat,
 };
@@ -25,6 +26,9 @@ use crate::{
     },
     shell::snow_run::metres,
 };
+
+use super::village_row::{self, Scene, THING};
+use crate::services::village::{Site, BURST_SECS};
 
 /// A grown buddy's size, as on the board.
 const SIZE: f32 = 72.0;
@@ -62,16 +66,31 @@ pub fn anyone_here(others: &[Friend]) -> bool {
     others.iter().any(|f| f.here)
 }
 
+/// Where things go in a buddy's place, from its left.
+#[derive(PartialEq, Debug)]
+struct Spots {
+    width: f32,
+    /// Where the buddy stands; the words go under it.
+    stands: f32,
+    /// The middle of the little igloo.
+    igloo: Option<f32>,
+    /// The middles of what stands on the ground beside it.
+    things: Vec<f32>,
+}
+
 /// A friend who is here has a little igloo and stands to the right of it; the
-/// player (the big igloo is theirs) and those away stand alone. Returns how
-/// wide the place is, and from its left where the buddy stands and the middle
-/// of the igloo. The words go under the buddy.
-fn spots(friend: bool, here: bool) -> (f32, f32, Option<f32>) {
-    if friend && here {
+/// player (the big igloo is theirs) and those away stand alone, unless
+/// something of their spot is `mounted` on a little igloo. Each of `things` on
+/// the ground (a village decoration, a mug) takes its room on the left, on the
+/// side away from the buddy.
+fn spots(friend: bool, here: bool, things: usize, mounted: bool) -> Spots {
+    let left = things as f32 * THING;
+    let things = (0..things).map(|i| THING * i as f32 + 24.0).collect();
+    if (friend && here) || mounted {
         // In from the left, so it is nearer its own buddy than the neighbour's.
-        (PAIR, PAIR - PLACE / 2.0, Some(IGLOO.x / 2.0 + 12.0))
+        Spots { width: PAIR + left, stands: PAIR - PLACE / 2.0 + left, igloo: Some(IGLOO.x / 2.0 + 12.0 + left), things }
     } else {
-        (PLACE, PLACE / 2.0, None)
+        Spots { width: PLACE + left, stands: PLACE / 2.0 + left, igloo: None, things }
     }
 }
 
@@ -163,6 +182,8 @@ fn treat_buttons(mine: &Outing, takes: bool, can_send: bool) -> Option<[(Treat, 
 
 /// The player as friends get them.
 pub struct You {
+    /// Their key in the lineup.
+    key: String,
     card: Card,
     pc: Option<PcCard>,
     news: Option<PackNews>,
@@ -180,6 +201,7 @@ pub fn you(settings: &Settings, pc: impl FnOnce() -> Option<PcCard>, song: Optio
     let mut post = super::post(settings, None);
     friends::share(&mut post, settings, pc, song, now);
     Some(You {
+        key: super::key(settings),
         card: post.card?,
         pc: post.pc,
         news: post.news,
@@ -208,6 +230,13 @@ struct Place<'a> {
     treats: bool,
     /// Best at yesterday's hands of the day.
     crown: bool,
+    /// What is out at their spot.
+    spot: Vec<Decor>,
+    /// Their sky lantern is up, or their buddy holds a sparkler.
+    lantern: bool,
+    sparkler: bool,
+    /// Whose cocoa is by their door, by buddy name.
+    cocoa: Vec<String>,
 }
 
 impl Place<'_> {
@@ -219,17 +248,73 @@ impl Place<'_> {
     fn dressed(&self) -> Dressed {
         Dressed { crown: self.crown, ..Dressed::from_card(self.card) }
     }
+
+    fn spots(&self) -> Spots {
+        let mounted = self.spot.iter().any(|d| d.on_igloo());
+        let ground = self.spot.iter().filter(|d| !d.on_igloo()).count() + usize::from(!self.cocoa.is_empty());
+        spots(!self.key.is_empty(), self.here, ground, mounted)
+    }
+}
+
+/// The words of a spot as things, only what can be.
+fn things(words: &[String]) -> Vec<Decor> {
+    clean_spot(words.to_vec()).iter().filter_map(|w| Decor::ALL.iter().find(|d| d.word() == w).copied()).collect()
+}
+
+/// Who gets what of the use-once things out. `keys`: each place's lineup key,
+/// the player's own for "You"; `names`: the buddies' names. A round of cocoa
+/// is for everyone but its sender.
+fn hand_out(places: &mut [Place], keys: &[&str], names: &[&str], site: &Site) {
+    for out in site.out() {
+        let Some(from) = keys.iter().position(|k| *k == out.by) else { continue };
+        match out.thing {
+            Once::SkyLantern => places[from].lantern = true,
+            Once::Sparkler => places[from].sparkler = true,
+            Once::Cocoa => {
+                for (_, place) in places.iter_mut().enumerate().filter(|(i, _)| *i != from) {
+                    let name = names[from].to_owned();
+                    if !place.cocoa.contains(&name) {
+                        place.cocoa.push(name);
+                    }
+                }
+            }
+            Once::Firework => {}
+        }
+    }
+}
+
+/// "Cocoa from Biscuit", or from several.
+fn cocoa_line(from: &[String]) -> Option<String> {
+    let (last, rest) = from.split_last()?;
+    Some(if rest.is_empty() { format!("Cocoa from {last}") } else { format!("Cocoa from {} and {last}", rest.join(", ")) })
+}
+
+/// Who or what stands in a row.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Stand {
+    /// The village gate, before the first.
+    Gate,
+    Person(usize),
+    /// The other projects, after the last.
+    Project(Project),
+}
+
+/// The village in order: the gate, everyone, then what else was built.
+fn stands(people: usize, built: &[Project]) -> Vec<Stand> {
+    let gate = built.contains(&Project::Arch).then_some(Stand::Gate);
+    let after = village_row::AFTER.into_iter().filter(|p| built.contains(p)).map(Stand::Project);
+    gate.into_iter().chain((0..people).map(Stand::Person)).chain(after).collect()
 }
 
 /// Nothing at all until there is someone besides the player. Returns the key
 /// of the friend the player sends their buddy to, and the treat to go with it.
 /// `short`: the window is low, so the village is drawn smaller.
 #[allow(clippy::too_many_arguments)]
-pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: bool, now: u64, outing: &Outing, short: bool, crown: bool) -> Option<(String, Option<Treat>)> {
+pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &Scene, moves: bool, now: u64, outing: &Outing, short: bool, crown: bool) -> Option<(String, Option<Treat>)> {
     if others.is_empty() {
         return None;
     }
-    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, at_table: false, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), crown });
+    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, at_table: false, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: village.save.spot(), lantern: false, sparkler: false, cocoa: Vec::new(), crown });
     let theirs = others.iter().map(|f| Place {
         key: &f.key,
         owner: owner(f),
@@ -241,9 +326,19 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: boo
         news: f.news.as_ref().filter(|n| n.fresh(now)),
         song: f.song.as_ref().filter(|_| f.here),
         treats: f.treats,
+        spot: things(&f.spot),
+        lantern: false,
+        sparkler: false,
+        cocoa: Vec::new(),
         crown: f.crown,
     });
-    let places: Vec<Place> = me.into_iter().chain(theirs).collect();
+    let mut places: Vec<Place> = me.into_iter().chain(theirs).collect();
+    let keys: Vec<&str> = mine.map(|y| y.key.as_str()).into_iter().chain(others.iter().map(|f| f.key.as_str())).collect();
+    let names: Vec<&str> = mine.map(|y| y.card.name.as_str()).into_iter().chain(others.iter().map(|f| f.card.name.as_str())).collect();
+    hand_out(&mut places, &keys, &names, village.site);
+    // Who sent the firework that is going off.
+    let burst = village.burst.as_ref().and_then(|b| Some((keys.iter().position(|k| *k == b.by).map(|i| names[i])?, b.since)));
+    let from = burst.map(|(name, _)| format!("FROM {}", name.to_uppercase()));
     // Whose card is open.
     let id = egui::Id::unique("friend-card");
     let mut open: Option<String> = ui.data(|d| d.get_temp(id));
@@ -252,7 +347,15 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: boo
     let size = if short { 0.75 } else { 1.0 };
     let head = if short { 68.0 } else { HEAD_ROOM };
     let under = if short { 4.0 } else { UNDER };
-    let widths: Vec<f32> = places.iter().map(|p| spots(!p.key.is_empty(), p.here).0).collect();
+    let stands = stands(places.len(), &village.save.built);
+    let widths: Vec<f32> = stands
+        .iter()
+        .map(|stand| match *stand {
+            Stand::Gate => village_row::project_width(Project::Arch, size),
+            Stand::Person(i) => places[i].spots().width,
+            Stand::Project(p) => village_row::project_width(p, size),
+        })
+        .collect();
     let rows = rows(&widths, ui.available_width());
     // The count sits in the empty corner over the first row, or on a line of
     // its own when that row reaches that far.
@@ -260,8 +363,16 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: boo
     let job = kit::spaced_job(&count.to_uppercase(), kit::mono(12.0), kit::accent(), 0.2);
     let words_wide = ui.painter().layout_job(job).size().x;
     let beside = rows.first().and_then(|row| row.first()).is_some_and(|&(_, x)| x > words_wide + space::M);
+    let from_line = |painter: &egui::Painter, at: egui::Pos2| {
+        if let Some(from) = &from {
+            let galley = painter.layout_job(kit::spaced_job(from, kit::mono(11.0), kit::pal::amber(), 0.14));
+            painter.galley(at, galley, kit::pal::amber());
+        }
+    };
     if !beside {
+        let line = ui.cursor().min;
         kit::section_label(ui, &count);
+        from_line(ui.painter(), line + vec2(words_wide + space::L, 1.0));
         ui.add_space(space::S);
     }
     // Every row stands on ground as long as the widest row, so that a second
@@ -270,38 +381,107 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: boo
         .iter()
         .filter_map(|row| row.first().zip(row.last()).map(|(&(_, from), &(last, x))| x + widths[last] - from))
         .fold(0.0, f32::max);
+    // A bauble each, in the order they stand.
+    let glows: Vec<egui::Color32> = places.iter().map(|p| art::glow_color(p.card.buddy.glow)).collect();
+    let time = village_row::clock(ui, moves);
     for (n, row) in rows.into_iter().enumerate() {
         if n > 0 {
             ui.add_space(space::M);
         }
+        let people = || row.iter().filter_map(|&(i, _)| match stands[i] {
+            Stand::Person(p) => Some(&places[p]),
+            _ => None,
+        });
         let mut words = WORDS - UNDER + under;
-        if row.iter().any(|&(i, _)| places[i].doing().is_some()) {
+        if people().any(|p| p.doing().is_some()) {
             words += STATUS;
         }
-        if row.iter().any(|&(i, _)| places[i].song.is_some()) {
+        if people().any(|p| p.song.is_some()) {
             words += SONG;
         }
-        if row.iter().any(|&(i, _)| places[i].news.is_some()) {
+        if people().any(|p| p.news.is_some()) {
             words += NEWS;
         }
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), head + words), Sense::hover());
+        // Nothing to name under a row of buildings.
+        if people().next().is_none() {
+            words = under + 10.0;
+        }
+        // A row with a tall building grows to hold it, and the first row for
+        // what is in the sky; so does a row with a lantern over it.
+        let head = row.iter().fold(head, |head, &(i, _)| match stands[i] {
+            Stand::Gate => head.max(village_row::project_height(Project::Arch, size)),
+            Stand::Project(p) => head.max(village_row::project_height(p, size)),
+            Stand::Person(_) => head,
+        });
+        let room = if short { 36.0 } else { 56.0 };
+        let lantern = people().any(|p| p.lantern) || (n == 0 && burst.is_some());
+        let sky = if lantern { room } else if n == 0 { village_row::sky_room(village.save, short) } else { 0.0 };
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), sky + head + words), Sense::hover());
+        let ground = rect.top() + sky + head;
+        let half = wide.min(rect.width()) / 2.0;
+        let (from_x, to) = (rect.center().x - half, rect.center().x + half);
+        let mut next = None;
+        if sky > 0.0 {
+            // Not over the count.
+            let clear = if beside { rect.left() + words_wide + space::M } else { rect.left() };
+            let area = Rect::from_min_max(pos2(from_x.max(clear), rect.top()), pos2(to, rect.top() + sky));
+            next = village_row::paint_sky(ui.painter(), area, village.save, time).filter(|_| ui.is_rect_visible(area));
+        }
         if beside && n == 0 {
             let galley = ui.painter().layout_job(kit::spaced_job(&count.to_uppercase(), kit::mono(12.0), kit::accent(), 0.2));
             ui.painter().galley(rect.left_top() + vec2(0.0, space::S), galley, kit::accent());
+            from_line(ui.painter(), rect.left_top() + vec2(0.0, space::S + 20.0));
         }
         // The ground the village stands on, as long as the village is wide.
-        {
-            let half = wide.min(rect.width()) / 2.0;
-            let (from, to) = (rect.center().x - half, rect.center().x + half);
-            let y = rect.top() + head + 1.0;
-            kit::paint::neon_line(ui.painter(), vec![pos2(from, y), pos2(to, y)], 3.0, kit::pal::violet());
+        let path = village.save.path();
+        village_row::paint_path(ui.painter(), path, from_x, to, ground + 1.0);
+        if path == Some(Decor::Bunting) {
+            let igloos: Vec<Rect> = row
+                .iter()
+                .filter_map(|&(i, x)| match stands[i] {
+                    Stand::Person(p) => places[p].spots().igloo.map(|middle| house(rect.left() + x + middle, ground, size)),
+                    _ => None,
+                })
+                .collect();
+            village_row::paint_bunting(ui.painter(), &igloos, ground, size);
         }
+        let mut moving = false;
         for (i, x) in row {
-            let place = &places[i];
-            let slot = Rect::from_min_size(pos2(rect.left() + x, rect.top()), vec2(widths[i], rect.height()));
-            if one(ui, slot, place, moves, (head, under), size) {
-                open = Some(place.key.to_owned());
-            }
+            let slot = Rect::from_min_max(pos2(rect.left() + x, rect.top() + sky), pos2(rect.left() + x + widths[i], rect.bottom()));
+            let foot = pos2(slot.center().x, ground);
+            let project = match stands[i] {
+                Stand::Person(p) => {
+                    let place = &places[p];
+                    let (clicked, mut moved) = one(ui, slot, place, moves, (head, under), size, time);
+                    if place.lantern {
+                        let x = slot.left() + place.spots().stands;
+                        village_row::paint_lantern(ui.painter(), x, rect.top(), sky, time);
+                        moved = true;
+                    }
+                    moving |= moved && ui.is_rect_visible(rect);
+                    if clicked {
+                        open = Some(place.key.to_owned());
+                    }
+                    continue;
+                }
+                Stand::Gate => Project::Arch,
+                Stand::Project(p) => p,
+            };
+            let moved = village_row::paint_project(ui.painter(), project, foot, size, &glows, village, time);
+            moving |= moved && ui.is_rect_visible(slot);
+        }
+        if moving && time.is_some() {
+            next = Some(village_row::FRAME);
+        }
+        // A burst also plays while the window isn't focused; with movement
+        // off it stands still until its time is up.
+        if let (0, Some((_, since))) = (n, burst) {
+            let area = Rect::from_min_max(pos2(from_x, rect.top()), pos2(to, rect.top() + sky));
+            village_row::paint_burst(ui.painter(), area, since, moves.then(|| ui.input(|i| i.time)));
+            next = Some(if moves { village_row::FRAME } else { f64::from((BURST_SECS - since).max(0.1)) });
+        }
+        if let Some(secs) = next {
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(secs));
         }
     }
     let shown = open.as_deref().and_then(|key| places.iter().find(|p| p.key == key));
@@ -321,6 +501,12 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: boo
     send
 }
 
+/// A little igloo whose middle is at `x`, `size` times as large as on the board.
+fn house(x: f32, ground: f32, size: f32) -> Rect {
+    let house = IGLOO * size;
+    Rect::from_min_size(pos2(x - house.x / 2.0, ground - house.y), house)
+}
+
 /// Whose, where there is little room. A friend who goes by someone else's
 /// name comes as "Name (@username)": the username tells them apart.
 fn told_apart(owner: &str) -> String {
@@ -328,22 +514,42 @@ fn told_apart(owner: &str) -> String {
 }
 
 /// One buddy outside, its ground `head` under the top of its place, its words
-/// `under` their usual line and itself `size` times as large as on the board. True when it was clicked.
-fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under): (f32, f32), size: f32) -> bool {
+/// `under` their usual line and itself `size` times as large as on the board,
+/// with what is out at its spot. Returns whether it was clicked, and whether
+/// something at its spot moves with `village`'s time.
+fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under): (f32, f32), size: f32, village: Option<f64>) -> (bool, bool) {
     let dressed = place.dressed();
     // The aura of somebody who isn't here keeps still.
     let time = super::aura_time(ui, &dressed, moves && place.here);
     let painter = ui.painter();
     let alpha = if place.here { 1.0 } else { 0.45 };
-    let (_, stands, igloo) = spots(!place.key.is_empty(), place.here);
-    let foot = pos2(rect.left() + stands, rect.top() + head);
-    if let Some(x) = igloo {
-        let house = IGLOO * size;
-        let house = Rect::from_min_size(pos2(rect.left() + x - house.x / 2.0, foot.y - house.y), house);
-        art::paint_little_igloo(painter, house, art::glow_color(dressed.buddy.glow));
+    let spots = place.spots();
+    let foot = pos2(rect.left() + spots.stands, rect.top() + head);
+    let glow = art::glow_color(dressed.buddy.glow);
+    // What is at their spot stays while they are away, dimmed like them.
+    let mut dimmed = painter.clone();
+    dimmed.multiply_opacity(alpha);
+    let on_ground = place.spot.iter().filter(|d| !d.on_igloo());
+    let many = on_ground.clone().count();
+    for (thing, x) in on_ground.zip(&spots.things) {
+        village_row::paint_thing(&dimmed, *thing, rect.left() + x, foot.y, size, glow);
+    }
+    // The mug is nearest the door.
+    if let Some(x) = spots.things.get(many).filter(|_| !place.cocoa.is_empty()) {
+        village_row::paint_mug(&dimmed, rect.left() + x, foot.y, size);
+    }
+    let mut moving = false;
+    if let Some(x) = spots.igloo {
+        let house = house(rect.left() + x, foot.y, size);
+        art::paint_little_igloo(&dimmed, house, glow);
+        moving = village_row::paint_mounted(&dimmed, &place.spot, house, place.here, village.filter(|_| place.here));
     }
     let stand = super::standing(&dressed, foot, SIZE * size * dressed.relative_size());
     art::paint_stage(painter, &dressed, stand, SIZE * size, Pose { alpha, ..Pose::default() }, time);
+    if place.sparkler {
+        village_row::paint_sparkler(&dimmed, foot, size, village);
+        moving = true;
+    }
     let color = if place.here { kit::pal::warm_white() } else { kit::pal::muted() };
     painter.text(foot + vec2(0.0, 13.0 + under), Align2::CENTER_CENTER, &place.card.name, text_strong(14.0), color);
     let color = if place.here { kit::pal::mint() } else { kit::pal::muted() };
@@ -380,7 +586,7 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under):
         progress(ui, place, &dressed);
         ui.label(RichText::new("Click for the whole card").color(kit::accent()));
     });
-    clicked
+    (clicked, moving)
 }
 
 /// A music note around `middle`, drawn: the fonts have none.
@@ -414,6 +620,10 @@ fn friend_card(ctx: &egui::Context, place: &Place, you: Option<&You>, moves: boo
         egui::ScrollArea::vertical().max_height((screen.height() - below).max(160.0)).show(ui, |ui| {
             ui.set_width(width);
             card_top(ui, place, moves);
+            if let Some(line) = cocoa_line(&place.cocoa) {
+                ui.add_space(space::M);
+                ui.label(RichText::new(line).font(kit::text_medium(15.0)).color(kit::pal::amber()));
+            }
             if let Some(song) = place.song {
                 ui.add_space(space::M);
                 let line = if you.is_some() { song.line("You") } else { song.line(place.owner) };
@@ -618,7 +828,7 @@ mod tests {
 
     fn friend(owner: &str, best: u32) -> Friend {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of(owner), days: 31, hat: Some("toque".into()), best, extra: 45, feats: vec!["unpacked".into()], grown: None, night: None, pulse: vec![] };
-        Friend { key: owner.into(), owner: owner.into(), card, here: false, treats: false, status: None, pc: None, news: None, song: None, crown: false, at_table: false }
+        Friend { key: owner.into(), owner: owner.into(), card, here: false, treats: false, status: None, pc: None, news: None, song: None, crown: false, spot: vec![], at_table: false }
     }
 
     #[test]
@@ -665,20 +875,108 @@ mod tests {
     }
 
     #[test]
+    fn use_once_things_go_to_the_right_places() {
+        use banada_core::village::Out;
+        use crate::services::village::Site;
+        let card = friend("Sam", 0).card;
+        let place = |key: &'static str| Place { key, owner: "x", card: &card, here: true, status: None, at_table: false, pc: None, news: None, treats: false, song: None, spot: vec![], lantern: false, sparkler: false, cocoa: vec![], crown: false };
+        let mut places = [place(""), place("sam"), place("jo")];
+        let out = |thing, by: &str, left| Out { id: "p".into(), thing, by: by.into(), left };
+        let news = banada_core::village::News {
+            out: vec![out(Once::SkyLantern, "me", 9), out(Once::Sparkler, "sam", 9), out(Once::Cocoa, "jo", 9), out(Once::Cocoa, "me", 9), out(Once::Sparkler, "jo", 0), out(Once::Cocoa, "nobody", 9)],
+            ..Default::default()
+        };
+        hand_out(&mut places, &["me", "sam", "jo"], &["Biscuit", "Pixel", "Moose"], &Site::of(Some(news)));
+        assert_eq!(places.each_ref().map(|p| (p.lantern, p.sparkler)), [(true, false), (false, true), (false, false)]);
+        assert_eq!(places.each_ref().map(|p| cocoa_line(&p.cocoa)), [
+            Some("Cocoa from Moose".into()),
+            Some("Cocoa from Moose and Biscuit".into()),
+            Some("Cocoa from Biscuit".into()),
+        ]);
+        // The mug takes a place on the ground.
+        assert_eq!(places[1].spots().things.len(), 1);
+    }
+
+    /// Every two things that stand on the ground, and a mug: none runs into
+    /// another or into the little igloo.
+    #[test]
+    fn two_things_and_a_mug_keep_apart() {
+        let ground: Vec<Decor> = Decor::ALL.iter().copied().filter(|d| d.place() == banada_core::village::Place::Spot && !d.on_igloo()).collect();
+        let card = friend("Sam", 0).card;
+        for (i, a) in ground.iter().enumerate() {
+            for b in &ground[i + 1..] {
+                let place = Place { key: "sam", owner: "x", card: &card, here: true, status: None, at_table: false, pc: None, news: None, treats: false, song: None, spot: vec![*a, *b], lantern: false, sparkler: false, cocoa: vec!["Moose".into()], crown: false };
+                let at = place.spots();
+                assert_eq!(at.things.len(), 3);
+                assert!(at.things.windows(2).all(|w| w[1] - w[0] >= THING), "{a:?} {b:?}");
+                assert!(at.things[2] + THING / 2.0 <= at.igloo.unwrap() - IGLOO.x / 2.0, "{a:?} {b:?}");
+                assert!(at.stands + PLACE / 2.0 <= at.width);
+            }
+        }
+    }
+
+    #[test]
     fn a_little_igloo_and_its_buddy_dont_overlap() {
         for (friend, here) in [(false, true), (true, false)] {
-            assert_eq!(spots(friend, here), (PLACE, PLACE / 2.0, None));
+            assert_eq!(spots(friend, here, 0, false), Spots { width: PLACE, stands: PLACE / 2.0, igloo: None, things: vec![] });
         }
-        let (width, stands, Some(igloo)) = spots(true, true) else { panic!("a friend who is here has an igloo") };
-        let igloo = Rect::from_min_max(pos2(igloo - IGLOO.x / 2.0, TALL - IGLOO.y), pos2(igloo + IGLOO.x / 2.0, TALL));
-        // The biggest buddy there is, an elder: its body fills about this
-        // much of its drawing.
-        let own = SIZE * 132.0 / 116.0 * 0.7;
-        let buddy = Rect::from_min_max(pos2(stands - own / 2.0, TALL - own), pos2(stands + own / 2.0, TALL));
-        assert!(!igloo.intersects(buddy), "{igloo:?} {buddy:?}");
-        // Both inside the place, and so are the words under the buddy.
-        assert!(igloo.left() >= 0.0 && buddy.right() <= width);
-        assert!(stands + (PLACE - 8.0) / 2.0 <= width);
+        assert!(spots(false, true, 0, true).igloo.is_some(), "something on it: your own place gets one too");
+        // With none, one or two things of a spot, and a mug besides.
+        for (friend, here, mounted, things) in (0..=3).flat_map(|n| [(true, true, false, n), (true, true, true, n), (false, true, false, n), (false, true, true, n), (true, false, false, n)]) {
+            let at = spots(friend, here, things, mounted);
+            // The biggest buddy there is, an elder: its body fills about this
+            // much of its drawing.
+            let own = SIZE * 132.0 / 116.0 * 0.7;
+            let boxed = |x: f32, w: f32, h: f32| Rect::from_min_max(pos2(x - w / 2.0, TALL - h), pos2(x + w / 2.0, TALL));
+            let buddy = boxed(at.stands, own, own);
+            let mut all: Vec<Rect> = at.things.iter().map(|x| boxed(*x, THING - 0.5, 60.0)).collect();
+            assert_eq!(all.len(), things);
+            all.extend(at.igloo.map(|x| boxed(x, IGLOO.x, IGLOO.y)));
+            all.push(buddy);
+            for (i, a) in all.iter().enumerate() {
+                for b in &all[i + 1..] {
+                    assert!(!a.intersects(*b), "{things} {mounted}: {a:?} {b:?}");
+                }
+                assert!(a.left() >= 0.0 && a.right() <= at.width, "{a:?} {}", at.width);
+            }
+            // The words under the buddy are inside the place, and clear of
+            // what stands on the other side.
+            assert!(at.stands + (PLACE - 8.0) / 2.0 <= at.width);
+        }
+    }
+
+    #[test]
+    fn the_gate_goes_first_and_the_rest_last() {
+        use Project::*;
+        assert_eq!(stands(2, &[]), [Stand::Person(0), Stand::Person(1)]);
+        let built = [Wish, Arch, Bell, GreatSpruce, Walrus, Bandstand];
+        let p = Stand::Project;
+        assert_eq!(stands(1, &built), [Stand::Gate, Stand::Person(0), p(GreatSpruce), p(Bell), p(Bandstand), p(Walrus), p(Wish)]);
+    }
+
+    /// With no friends the village isn't drawn, whatever was bought.
+    #[test]
+    fn nothing_is_drawn_without_friends() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let save = crate::games::village::VillageSave { owned: Decor::ALL.to_vec(), out: Decor::ALL.to_vec(), built: Project::ALL.to_vec(), last_wish: None, pending: None };
+        let scene = Scene { save: &save, playing: true, came: None, site: &Site::Unknown, burst: None };
+        let mine = You { key: "me".into(), card: friend("Me", 0).card, pc: None, news: None, shares_pc: false, shares_news: false, shares_song: false, song: None, offline: false };
+        let outing = Outing { name: "Pixel", hidden: false, how: &|_| None, shells: 0, treats_left: 0 };
+        let drawn = |others: &[Friend]| {
+            let mut used = 0.0;
+            for short in [false, true] {
+                let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(700.0, 900.0))), ..Default::default() }, |ui| {
+                    let top = ui.cursor().top();
+                    assert_eq!(show(ui, Some(&mine), others, &scene, true, 100, &outing, short, false), None);
+                    used = ui.cursor().top() - top;
+                });
+                out.textures_delta.clear();
+            }
+            used
+        };
+        assert_eq!(drawn(&[]), 0.0);
+        assert!(drawn(&[friend("Jo", 0)]) > 100.0);
     }
 
     #[test]

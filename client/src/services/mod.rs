@@ -34,6 +34,7 @@ pub mod table;
 pub mod tasks;
 pub mod telemetry;
 pub mod updates;
+pub mod village;
 pub mod voice;
 pub mod year;
 
@@ -168,6 +169,12 @@ pub fn local_time_hm() -> String {
 /// The local hour, 0 to 23 (for Home's greeting).
 pub fn local_hour() -> u16 {
     local_time().wHour
+}
+
+/// Seconds left until the next local midnight (at least 1).
+pub fn secs_to_midnight() -> u32 {
+    let t = local_time();
+    (86_400 - (u32::from(t.wHour) * 3600 + u32::from(t.wMinute) * 60 + u32::from(t.wSecond)).min(86_399)).max(1)
 }
 
 /// Today's local date, "YYYY-MM-DD".

@@ -222,6 +222,11 @@ const UPLOADS_AT_ONCE_PER_FRIEND: usize = 3;
 const BUDDIES_PER_HOUR: u32 = 6000;
 const BUDDIES_PER_IP_PER_HOUR: u32 = 600;
 
+/// `/village` is a button press too, and a void is asked again every few
+/// minutes at most.
+const VILLAGE_PER_HOUR: u32 = 600;
+const VILLAGE_PER_IP_PER_HOUR: u32 = 60;
+
 /// `/visit` is a button press, at most a few a day per friend.
 const VISITS_PER_HOUR: u32 = 600;
 const VISITS_PER_IP_PER_HOUR: u32 = 60;
@@ -360,6 +365,9 @@ struct Shared {
     /// And for `/buddies`.
     buddy_posts: Mutex<Posts>,
     lineup: Option<Arc<Lineup>>,
+    /// The village (`village`), and the count of `/village` posts.
+    village: Option<crate::village::Village>,
+    village_posts: Mutex<Posts>,
     /// And for `/visit`.
     visit_posts: Mutex<Posts>,
     /// And for `/hands`.
@@ -513,6 +521,8 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         uploads: opts.inbox.clone().map(|dir| uploads::Receiver::new(dir, opts.uploads)),
         uploading: Mutex::default(),
         lineup: opts.inbox.as_ref().map(|dir| Arc::new(Lineup::open(dir))),
+        village: opts.inbox.as_ref().map(crate::village::Village::open),
+        village_posts: Mutex::default(),
         blocked: opts.inbox.as_ref().map(block::Cached::new),
         table: opts.inbox.as_ref().map(|dir| table::Live::open(dir, buddies::random)),
         table_posts: Mutex::default(),
@@ -1221,7 +1231,10 @@ fn ask_bot(dir: &Path, account: &str) -> Option<Heard> {
 
 /// An approved account's PC brings its own buddy into the account; the older
 /// of the two stays.
-fn move_buddy_in(dir: &Path, lineup: &Lineup, install_id: &str, account: &str) {
+fn move_buddy_in(dir: &Path, village: Option<&crate::village::Village>, lineup: &Lineup, install_id: &str, account: &str) {
+    if let Some(village) = village {
+        village.rename(install_id, account);
+    }
     if lineup.move_in(install_id, account, now_secs()).unwrap_or(false) {
         let _ = accounts::use_buddy_of(dir, account, install_id);
     }
@@ -1254,7 +1267,7 @@ fn friend(shared: &Shared, request: &tiny_http::Request) -> std::result::Result<
     }
     // Let in since they signed in: the buddy of this PC moves in now.
     if let (Ok(accounts::Friend { install_id, account: Some(account) }), Some(lineup)) = (&answer, &shared.lineup) {
-        move_buddy_in(dir, lineup, install_id, account);
+        move_buddy_in(dir, shared.village.as_ref(), lineup, install_id, account);
     }
     answer.map_err(|refusal| match refusal {
         Refusal::SignIn => (401, "sign in first\n"),
@@ -1315,9 +1328,12 @@ fn stamp(shared: &Shared, key: &str) -> Stamp {
         catalog: changed(shared.site.join("catalog.json")),
         app: changed(shared.site.join("app").join("latest.json")),
         gifts: shared.lineup.as_ref().map_or(0, |l| l.waiting_gifts(key)),
-        visits: shared.lineup.as_ref().map_or(0, |l| l.waiting_visits(key)),
+        // With the village's number: something used or built rings for everyone.
+        visits: shared.lineup.as_ref().map_or(0, |l| l.waiting_visits(key)) ^ shared.village.as_ref().map_or(0, |v| v.serial().wrapping_mul(0x9e37_79b9_7f4a_7c15)),
     }
 }
+
+mod village_route;
 
 /// Keeps `Shared::waiting` right, also if the thread panics.
 struct Waiting<'a>(&'a AtomicUsize);
@@ -1471,7 +1487,7 @@ fn answer_auth(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     // The PC's own buddy moves in with the account's, once that is approved
     // (if that comes later, `friend` does it).
     if accounts::Accounts::read(dir).ok().and_then(|all| all.accounts.get(&profile.id).map(|a| a.approved)) == Some(true) {
-        move_buddy_in(dir, lineup, &client.id, &profile.id);
+        move_buddy_in(dir, shared.village.as_ref(), lineup, &client.id, &profile.id);
     }
     let me = accounts::Accounts::read(dir).ok().and_then(|all| {
         let mut me = all.me(&profile.id, lineup.keep_of(&profile.id))?;
@@ -1796,6 +1812,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         };
         return match answered {
             Ok(answer) => {
+                let answer = if post == Post::Buddies { village_route::add(shared, &key, &people, now, answer) } else { answer };
                 let headers = [("Content-Type", "application/json; charset=utf-8".to_owned()), ("Cache-Control", "no-store".to_owned())];
                 let bytes = send(request, 200, false, &headers, Body::Text(&answer), shared);
                 (200, bytes)
@@ -1835,6 +1852,7 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Method::Post if shared.inbox.is_some() && request.url().starts_with("/upload/") => return answer_upload(request, shared),
         Method::Post if shared.inbox.is_some() && request.url().starts_with("/auth/") => return answer_auth(request, shared),
         Method::Post if shared.inbox.is_some() && request.url() == "/help/history" => return answer_history(request, shared),
+        Method::Post if shared.inbox.is_some() && request.url() == "/village" => return village_route::answer(request, shared),
         Method::Post if shared.inbox.is_some() && request.url() == "/account/minecraft" => return answer_minecraft(request, shared),
         Method::Post if shared.inbox.is_some() && request.url() == "/voice" => return answer_voice(request, shared),
         Method::Post if shared.inbox.is_some() => return answer_post(request, shared),
@@ -1914,6 +1932,21 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_buddy_moving_in_takes_its_village_things_along() {
+        const PC: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let dir = std::env::temp_dir().join(format!("banada-move-village-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("village.json");
+        std::fs::write(&file, format!(r#"{{"pots":{{"bell":{{"in":50,"who":["{PC}"]}}}},"receipts":[]}}"#)).unwrap();
+        let village = crate::village::Village::open(&dir);
+        move_buddy_in(&dir, Some(&village), &Lineup::open(&dir), PC, "1000001");
+        let kept = std::fs::read_to_string(&file).unwrap();
+        assert!(kept.contains("1000001") && !kept.contains(PC), "{kept}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     const HASH: &str = "ab0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd";
 
