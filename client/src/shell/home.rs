@@ -16,6 +16,9 @@ const CARD_MIN_WIDTH: f32 = 260.0;
 const CARD_HEIGHT: f32 = 168.0;
 /// How many notifications Home shows.
 const RECENT: usize = 5;
+/// A window lower than this has Home drawn tighter, so that the first thing to
+/// do is in sight without scrolling.
+const SHORT: f32 = 760.0;
 
 #[allow(clippy::too_many_arguments)]
 pub fn show(
@@ -34,34 +37,54 @@ pub fn show(
     let mut nav = None;
     let has_buddy = buddy::has_buddy(cx.settings.get());
     egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
+        #[cfg(debug_assertions)]
+        let parcel = parcel.filter(|_| !preview_word("no-parcel"));
+        let height = ui.ctx().content_rect().height();
+        let (short, k) = (height < SHORT, buddy::scene_scale(height));
         kit::page_scroll(ui, |ui| {
             if has_buddy {
                 let awake = lineup::anyone_here(friends.others());
-                nav = buddy.home_scene(ui, cx.settings, igloo, content.owner().unwrap_or("the owner"), awake, &|visit| friends.waving(visit));
+                nav = buddy.home_scene(ui, cx.settings, igloo, content.owner().unwrap_or("the owner"), awake, k, &|visit| friends.waving(visit));
             } else {
-                buddy::empty_scene(ui);
+                buddy::empty_scene(ui, k);
+            }
+            // The village, right under the bear.
+            if has_buddy && !friends.others().is_empty() {
+                let now = super::now_secs();
+                let wake = ui.ctx().clone();
+                let settings = cx.settings.get();
+                let you = lineup::you(settings, || pc::card(move || wake.request_repaint()), now);
+                let how = |key: &str| friends.outing(key);
+                let outing = lineup::Outing { name: &settings.buddy.name, hidden: settings.appear_offline, how: &how, shells: igloo.shells, treats_left: visits::treats_left(igloo, now) };
+                if let Some((key, treat)) = lineup::show(ui, you.as_ref(), friends.others(), buddy.moves(), now, &outing, short) {
+                    nav = Some(Nav::SendVisit(key, treat));
+                }
+                ui.add_space(if short { 0.0 } else { space::S });
             }
             if let Some(cards) = parcel {
-                ui.add_space(space::M);
-                if wrapped_card(ui, &cx.settings.get().buddy.name, cards) {
+                ui.add_space(if short { space::S } else { space::M });
+                if wrapped_card(ui, &cx.settings.get().buddy.name, cards, short) {
                     nav = Some(Nav::Unwrap);
                 }
             }
-            hero(ui);
-            ui.add_space(space::XL);
+            hero(ui, short);
+            ui.add_space(if short { space::S } else { space::XL });
             if let Some(message) = content.message() {
                 owner_message(ui, message, content.owner());
                 ui.add_space(space::XL);
             }
 
             // A returning player wants to start the game; a new one needs the way there.
-            let playables: Vec<(usize, Playable)> = features
+            #[allow(unused_mut)]
+            let mut playables: Vec<(usize, Playable)> = features
                 .iter()
                 .enumerate()
                 .flat_map(|(i, f)| f.playables().into_iter().map(move |p| (i, p)))
                 .collect();
+            #[cfg(debug_assertions)]
+            playables.extend(preview_play(features));
             if !playables.is_empty() {
-                if let Some(go) = play_section(ui, &playables, parcel.is_none()) {
+                if let Some(go) = play_section(ui, &playables, parcel.is_none(), short) {
                     nav = Some(go);
                 }
                 ui.add_space(space::XXL);
@@ -79,19 +102,6 @@ pub fn show(
                 sign_in::nudge(ui, account, &cx.settings.get().buddy.name);
                 ui.add_space(space::XXL);
             }
-            if has_buddy && !friends.others().is_empty() {
-                let now = super::now_secs();
-                let wake = ui.ctx().clone();
-                let settings = cx.settings.get();
-                let you = lineup::you(settings, || pc::card(move || wake.request_repaint()), now);
-                let how = |key: &str| friends.outing(key);
-                let outing = lineup::Outing { name: &settings.buddy.name, hidden: settings.appear_offline, how: &how, shells: igloo.shells, treats_left: visits::treats_left(igloo, now) };
-                if let Some((key, treat)) = lineup::show(ui, you.as_ref(), friends.others(), buddy.moves(), now, &outing) {
-                    nav = Some(Nav::SendVisit(key, treat));
-                }
-                ui.add_space(space::XXL);
-            }
-
             if let Some(go) = feature_cards(ui, features) {
                 nav = Some(go);
             }
@@ -134,8 +144,34 @@ pub fn show(
     nav
 }
 
-/// The wrapped parcel, while it is the season. True: unwrap it.
-fn wrapped_card(ui: &mut egui::Ui, buddy: &str, cards: usize) -> bool {
+/// Debug builds: is this word in `BANADA_BUDDY_PREVIEW`?
+#[cfg(debug_assertions)]
+fn preview_word(word: &str) -> bool {
+    std::env::var("BANADA_BUDDY_PREVIEW").is_ok_and(|v| v.split_whitespace().any(|w| w == word))
+}
+
+/// Debug builds: `play` in `BANADA_BUDDY_PREVIEW` shows a made-up pack that is
+/// ready to play (and `no-parcel` puts Wrapped's parcel away).
+#[cfg(debug_assertions)]
+fn preview_play(features: &[Box<dyn Feature>]) -> Option<(usize, Playable)> {
+    if !preview_word("play") {
+        return None;
+    }
+    let i = features.iter().position(|f| f.id() == "minecraft")?;
+    let pack = Playable {
+        entry_id: "preview".into(),
+        name: "Banada SMP".into(),
+        detail: "Minecraft 1.21.1 · Fabric · joins play.example.net".into(),
+        update: false,
+        ready: true,
+        status: None,
+    };
+    Some((i, pack))
+}
+
+/// The wrapped parcel, while it is the season. True: unwrap it. In a short
+/// window it is one low row, and the rest of its words are its tip.
+fn wrapped_card(ui: &mut egui::Ui, buddy: &str, cards: usize, short: bool) -> bool {
     let inside = match cards {
         1 => "One card".to_owned(),
         2 => "Two cards".to_owned(),
@@ -148,6 +184,25 @@ fn wrapped_card(ui: &mut egui::Ui, buddy: &str, cards: usize) -> bool {
          you choose to show it."
     );
     let mut open = false;
+    if short {
+        kit::card_frame().inner_margin(egui::Margin::symmetric(space::M as i8, space::S as i8)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(44.0), egui::Sense::hover());
+                kit::buddy::paint_gift(ui.painter(), rect.shrink(2.0));
+                ui.add_space(space::S);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    kit::mono_label(ui, "Banada Wrapped \u{b7} until January 31", 10.0, kit::AMBER, 0.18);
+                    kit::script_title(ui, "Something came for you", 24.0).on_hover_text(&words);
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    open = kit::primary_button(ui, "Unwrap \u{2192}", true);
+                });
+            });
+        });
+        return open;
+    }
     kit::card(ui, |ui| {
         ui.horizontal_top(|ui| {
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(84.0), egui::Sense::hover());
@@ -178,14 +233,32 @@ pub fn greeting(hour: u16) -> &'static str {
     }
 }
 
-/// The greeting in the script under the igloo.
-fn hero(ui: &mut egui::Ui) {
+/// The greeting in the script under the igloo; in a short window with its
+/// line beside it.
+fn hero(ui: &mut egui::Ui, short: bool) {
+    const TAGLINE: &str = "Everything Banada can do for you, in one place.";
+    if short {
+        ui.add_space(space::XS);
+        let hello = greeting(crate::services::local_hour());
+        let wide = |font| ui.painter().layout_no_wrap(hello.to_owned(), font, kit::TEXT).size().x;
+        let line = ui.painter().layout_no_wrap(TAGLINE.to_owned(), text(15.0), kit::TEXT).size().x;
+        let both = wide(kit::script(30.0)) + 30.0 * 0.2 + space::M + line;
+        let before = ((ui.available_width() - both) / 2.0).max(0.0).floor();
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.add_space(before);
+            kit::script_title(ui, hello, 30.0);
+            ui.add_space(space::M);
+            ui.label(RichText::new(TAGLINE).font(text(15.0)).color(kit::TEXT));
+        });
+        return;
+    }
     ui.add_space(space::M);
     ui.vertical_centered(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         kit::script_title(ui, greeting(crate::services::local_hour()), 46.0);
         ui.add_space(space::XS);
-        ui.label(RichText::new("Everything Banada can do for you, in one place.").font(text(15.0)).color(kit::TEXT));
+        ui.label(RichText::new(TAGLINE).font(text(15.0)).color(kit::TEXT));
     });
 }
 
@@ -206,11 +279,16 @@ fn owner_message(ui: &mut egui::Ui, message: &str, owner: Option<&str>) {
 
 /// "Play": one row per installed pack that can start from here. The first
 /// row's button is the screen's one coral call to action.
-fn play_section(ui: &mut egui::Ui, playables: &[(usize, Playable)], coral: bool) -> Option<Nav> {
+fn play_section(ui: &mut egui::Ui, playables: &[(usize, Playable)], coral: bool, short: bool) -> Option<Nav> {
     let mut nav = None;
     kit::section_label(ui, "Play");
-    ui.add_space(space::S);
-    kit::card(ui, |ui| {
+    ui.add_space(if short { space::XS } else { space::S });
+    // A thinner frame in a short window, so the button is higher up.
+    let frame = kit::card_frame();
+    let frame = if short { frame.inner_margin(egui::Margin::symmetric(space::L as i8, space::S as i8)) } else { frame };
+    frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = if short { space::XS } else { kit::CARD_LINE_GAP };
         for (n, (i, play)) in playables.iter().enumerate() {
             if n > 0 {
                 ui.add_space(space::S);
@@ -431,6 +509,15 @@ fn updates_section(ui: &mut egui::Ui, features: &[Box<dyn Feature>], content: &C
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn homes_scene_is_full_size_from_the_usual_window_up() {
+        use super::buddy::scene_scale;
+        assert_eq!(scene_scale(800.0), 1.0);
+        assert_eq!(scene_scale(2300.0), 1.0);
+        assert!((0.6..0.65).contains(&scene_scale(660.0)));
+        assert!(scene_scale(720.0) > scene_scale(660.0));
+    }
+
     #[test]
     fn the_greeting_follows_the_clock() {
         assert_eq!(super::greeting(4), "Good evening");

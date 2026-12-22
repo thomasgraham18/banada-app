@@ -7,6 +7,8 @@ use banada_core::buddy::{Buddy, Stage};
 use super::save::{IglooSave, Today};
 
 pub const DAILY: u32 = 20;
+/// Instead of `DAILY` on a new buddy's first day.
+pub const WELCOME: u32 = 100;
 pub const PEARL: u32 = 25;
 pub const REPLAY: u32 = 10;
 pub const REPLAYS_A_DAY: u32 = 50;
@@ -16,7 +18,8 @@ pub const FISH_A_SARDINE: u32 = 25;
 pub const SARDINES_A_DAY: u32 = 3;
 /// The Old Walrus helps out below this, once a day.
 pub const WALRUS_BELOW: u32 = 25;
-pub const WALRUS: u32 = 100;
+/// And tops the purse up to this.
+pub const WALRUS_TO: u32 = 50;
 /// Brick by Brick: the first away haul or tap of a day, the day's order, and
 /// the first Thaw. Its landmarks' shells are in `bricks::Landmark`.
 pub const BRICKS_DAY: u32 = 15;
@@ -127,7 +130,7 @@ pub fn opened(save: &mut IglooSave, days: u32) -> u32 {
     if std::mem::replace(&mut save.today.opened, true) {
         return 0;
     }
-    earn(save, DAILY)
+    earn(save, if days == 1 { WELCOME } else { DAILY })
 }
 
 pub fn earn(save: &mut IglooSave, shells: u32) -> u32 {
@@ -192,7 +195,7 @@ pub fn walrus(save: &mut IglooSave) -> bool {
     let helps = walrus_would_help(save);
     if helps {
         save.today.walrus = true;
-        earn(save, WALRUS);
+        earn(save, WALRUS_TO.saturating_sub(save.shells));
     }
     helps
 }
@@ -281,14 +284,14 @@ mod tests {
     #[test]
     fn the_day_pays_once_and_a_clock_turned_back_changes_nothing() {
         let mut s = IglooSave::default();
-        assert_eq!([opened(&mut s, 1), opened(&mut s, 1), opened(&mut s, 1)], [DAILY, 0, 0]);
+        assert_eq!([opened(&mut s, 1), opened(&mut s, 1), opened(&mut s, 1)], [WELCOME, 0, 0]);
         s.today.walrus = true;
         fished(&mut s, 500);
         // The counter stands still while the clock is behind: all caps stay.
         assert_eq!(opened(&mut s, 1), 0);
         assert!(s.today.walrus && s.today.sardines == SARDINES_A_DAY);
         assert_eq!(opened(&mut s, 2), DAILY);
-        assert_eq!((s.shells, &s.today), (40, &Today { opened: true, ..Today::default() }));
+        assert_eq!((s.shells, &s.today), (WELCOME + DAILY, &Today { opened: true, ..Today::default() }));
     }
 
     #[test]
@@ -318,7 +321,7 @@ mod tests {
         assert!(!walrus(&mut s));
         s.shells = 24;
         assert!(walrus(&mut s));
-        assert_eq!(s.shells, 124);
+        assert_eq!(s.shells, WALRUS_TO);
         s.shells = 0;
         assert!(!walrus(&mut s));
         opened(&mut s, 2);

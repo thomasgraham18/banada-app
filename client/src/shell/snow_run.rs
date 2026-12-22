@@ -265,7 +265,7 @@ impl SnowRun {
                 kit::split_row(
                     ui,
                     |ui| {
-                        kit::eyebrow(ui, "Snow Run · the mini-game");
+                        kit::eyebrow(ui, "Snow Run · quick and endless");
                         kit::script_title(ui, if server_asleep { "Server's napping. Go for a slide?" } else { "Go for a slide?" }, 46.0);
                     },
                     |ui| {
@@ -480,11 +480,11 @@ fn words(ui: &mut egui::Ui, settings: &SettingsStore, dressed: Dressed, friends:
             (
                 "How it plays",
                 "Space to hop the ice spikes, hold to belly-slide under icicles. Fish add to your score, and 25 of them \
-                 are a sardine for the Pantry (3 a day). Each run ends at the next igloo door, and the night gets faster.",
+                 are a sardine for the Pantry (3 a day). You pass an igloo door every 250 m, and the night gets faster.",
             ),
             (
-                "When it shows",
-                "When the server is asleep, while a long download runs, or any time from the buddy menu. It never blocks anything.",
+                "Or Polar Pulse?",
+                "Snow Run goes on until you hit something, and friends' best slides are on the board. Polar Pulse has levels set to music.",
             ),
         ]) {
             kit::eyebrow(ui, title);

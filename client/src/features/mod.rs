@@ -199,6 +199,11 @@ pub trait Feature {
     fn playing(&self) -> Option<Playing> {
         None
     }
+    /// The pack being played, for the buddy's growth. It stays on this PC, so
+    /// it can know more than `playing`, which others get to see.
+    fn played(&self) -> Option<String> {
+        self.playing().map(|p| p.name)
+    }
     /// The first-run steps, while the player has nothing to play yet and
     /// this feature has something to offer. `None` once it doesn't apply.
     fn guide(&self) -> Option<Vec<GuideStep>> {

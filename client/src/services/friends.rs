@@ -538,17 +538,22 @@ impl Friends {
     }
 
     /// Debug builds: `friends` in `BANADA_BUDDY_PREVIEW` shows the board's
-    /// friends (`trio`: three of them, all here), and `friend` that one just
-    /// came in. Nothing is sent then.
+    /// friends (`trio`: three of them, all here; `solo` and `duo`: one or
+    /// two, here), and `friend` that one just came in. Nothing is sent then.
     #[cfg(debug_assertions)]
     pub fn preview_from_env(&mut self) {
         let words = std::env::var("BANADA_BUDDY_PREVIEW").unwrap_or_default();
         let has = |word: &str| words.split_whitespace().any(|w| w == word);
         // Brick by Brick's pictures have friends in them.
-        if !["friends", "trio", "friend", "bricks", "bricks-away", "thaw", "globes"].into_iter().any(has) {
+        if !["friends", "trio", "duo", "solo", "friend", "bricks", "bricks-away", "thaw", "globes"].into_iter().any(has) {
             return;
         }
-        self.make_up(if has("trio") { 3 } else { 5 });
+        self.make_up(match () {
+            _ if has("solo") => 1,
+            _ if has("duo") => 2,
+            _ if has("trio") => 3,
+            _ => 5,
+        });
         if has("friend") {
             self.came = Some((self.list[0].clone(), Instant::now()));
         }
