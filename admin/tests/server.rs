@@ -676,7 +676,7 @@ fn the_doorbell_rings_for_a_gift_and_a_publish() {
     let sam2 = sam.clone();
     let sender = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(700));
-        buddies::send_gift(&folder2, &sam2, Gift { shells: 5, ..Gift::default() }, 1).unwrap();
+        buddies::send_gift(&folder2, &sam2, Gift { shells: 5.into(), ..Gift::default() }, 1).unwrap();
     });
     let (_, rang) = ask(&sam, Some(&had));
     sender.join().unwrap();
@@ -1317,13 +1317,13 @@ fn signing_in_with_discord() {
     // Not set up yet: said so, and nothing else changes, not even when
     // signing in is said to be needed.
     for required in [false, true] {
-        SignInSettings { client_secret: "  ".into(), required, role: boys() }.save(&workspace).unwrap();
+        SignInSettings { client_secret: "  ".into(), required, role: boys(), friends_role: None }.save(&workspace).unwrap();
         assert!(!site(&jos, None).sign_in_ready().unwrap());
         assert_eq!(sign_in(&desk, "sam", "v").0, 501);
         assert_eq!(buddies(&desk, "Pixel", None).0, 200);
         assert_eq!(buddies(&jos, "Bolt", None).0, 403);
     }
-    SignInSettings { client_secret: "hush-hush".into(), required: false, role: boys() }.save(&workspace).unwrap();
+    SignInSettings { client_secret: "hush-hush".into(), required: false, role: boys(), friends_role: None }.save(&workspace).unwrap();
     // Now it is, for everyone, let in or not. The secret stays here.
     let answer = request(addr, "GET", "/auth/discord", &format!("X-Banada-Id: {jos}\r\n"));
     assert_eq!((answer.status, answer.body.as_slice()), (200, &br#"{"signin":true}"#[..]));
@@ -1364,7 +1364,7 @@ fn signing_in_with_discord() {
         assert_eq!(site(&desk, Some("made-up")).post_status(path, &post(&desk, "Pixel")).unwrap(), 401, "{path}");
     }
     // Once signing in is required, an approved PC alone isn't enough; packs still are.
-    SignInSettings { client_secret: "hush-hush".into(), required: true, role: boys() }.save(&workspace).unwrap();
+    SignInSettings { client_secret: "hush-hush".into(), required: true, role: boys(), friends_role: None }.save(&workspace).unwrap();
     // (`/buddies` says 403: an app repeats it, and starts over on a 401.)
     for (path, status) in [("/buddies", 403), ("/help", 401), ("/upload/start", 401)] {
         assert_eq!(site(&desk, None).post_status(path, &post(&desk, "Pixel")).unwrap(), status, "{path}");
@@ -2367,7 +2367,7 @@ fn a_buddy_moves_in_once_the_account_is_approved() {
     let fake = fake_discord(bot.clone());
     let link: BotLink = serde_json::from_value(serde_json::json!({ "url": fake, "token": "bot-token" })).unwrap();
     banada_admin::discord::save(&workspace, &link).unwrap();
-    SignInSettings { client_secret: "hush".into(), required: false, role: boys() }.save(&workspace).unwrap();
+    SignInSettings { client_secret: "hush".into(), required: false, role: boys(), friends_role: None }.save(&workspace).unwrap();
     let server = serve_inbox(&dir, |o| o.discord_api = fake);
     let post = |path: &str, id: &str, token: Option<&str>, body: String| {
         let auth = token.map_or_else(String::new, |t| format!("Authorization: Bearer {t}\r\n"));
@@ -2433,7 +2433,7 @@ fn the_village_is_for_friends_and_rings_the_doorbell() {
         serde_json::to_value(CardPost { card: Some(card), spot: vec!["flag".into()], ..CardPost::default() }).unwrap()
     };
     let lineup = |id: &str, name: &str| site(id).post_for_answer("/buddies", &card(name)).unwrap();
-    let ask = |n: u32| serde_json::to_value(Ask { id: format!("p{n:032x}"), act: Act::Use, thing: "cocoa".into(), shells: 80, ends_in: 600, void: false }).unwrap();
+    let ask = |n: u32| serde_json::to_value(Ask { id: format!("p{n:032x}"), act: Act::Use, thing: "cocoa".into(), shells: 80u32.into(), ends_in: 600, void: false }).unwrap();
     let post = |id: &str, body: &serde_json::Value| match site(id).post_once("/village", body) {
         Posted::Answer(status, bytes) => (status, serde_json::from_slice::<Reply>(&bytes).ok()),
         other => panic!("{other:?}"),
@@ -2481,7 +2481,7 @@ fn the_village_is_for_friends_and_rings_the_doorbell() {
     let pixel = friends.iter().find(|f| f.card.name == "Pixel").unwrap();
     assert_eq!((pixel.spot.as_slice(), &pixel.key), (["flag".to_owned()].as_slice(), &village.out[0].by));
     // A chip fills a pot; friends see the sum and a first name.
-    let chip = serde_json::to_value(Ask { id: format!("p{:032x}", 9), act: Act::Chip, thing: "bell".into(), shells: 50, ends_in: 0, void: false }).unwrap();
+    let chip = serde_json::to_value(Ask { id: format!("p{:032x}", 9), act: Act::Chip, thing: "bell".into(), shells: 50u32.into(), ends_in: 0, void: false }).unwrap();
     let (status, reply) = post(&sam, &chip);
     assert_eq!((status, reply.map(|r| (r.word, r.taken))), (200, Some((Word::Ok, 50))));
     let pot = parse_village(&lineup(&jo, "Moose")).unwrap().pots["bell"].clone();

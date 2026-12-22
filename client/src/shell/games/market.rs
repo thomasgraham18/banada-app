@@ -1,5 +1,6 @@
 //! The Snow Market: look at things, try them on, buy them with shells.
 
+use banada_core::shells::Shells;
 use banada_core::{buddy::Glow, pc::days_since_1970};
 
 use super::{village, *};
@@ -163,13 +164,13 @@ fn month_card(ui: &mut egui::Ui, week: u64, today: &str, desk: &mut Desk) {
 fn month_buy(ui: &mut egui::Ui, item: Item, week: u64, today: &str, desk: &mut Desk) {
     let save = desk.igloo.get();
     if !save.owned.contains(&item) {
-        let short = price(item).saturating_sub(save.shells);
+        let short = Shells::from(price(item)).saturating_sub(save.shells);
         ui.horizontal(|ui| {
-            if kit::secondary_button(ui, &format!("Buy · {} shells", banada_ui::format::thousands(price(item))), short == 0) {
+            if kit::secondary_button(ui, &format!("Buy · {} shells", Shells::from(price(item)).short()), short == 0) {
                 desk.igloo.update(|s| rules::buy(s, item, week, today));
             }
             if short > 0 {
-                ui.label(RichText::new(format!("{} more to go.", kit::plural(short as usize, "shell"))).color(kit::pal::muted()));
+                ui.label(RichText::new(format!("{} more to go.", short.count())).color(kit::pal::muted()));
             }
         });
     } else if !save.uses(item) {
@@ -215,7 +216,7 @@ fn stall(ui: &mut egui::Ui, rect: Rect, item: Item, on: bool, week: u64, today: 
         small("Back on Monday", kit::pal::muted());
     } else {
         let color = if desk.igloo.get().shells >= price(item) { kit::pal::warm_white() } else { kit::pal::muted() };
-        let w = amount(painter, pos2(left, y), 18.0, igloo_art::paint_shell, &thousands(price(item)), color);
+        let w = amount(painter, pos2(left, y), 18.0, igloo_art::paint_shell, &Shells::from(price(item)).short(), color);
         if just_in(item, week, today) {
             let galley = painter.layout_job(kit::spaced_job("BACK AGAIN", mono(10.0), kit::pal::amber(), 0.12));
             if w + galley.size().x + 40.0 < rect.width() {
@@ -239,15 +240,15 @@ fn closer(ui: &mut egui::Ui, item: Item, week: u64, today: &str, desk: &mut Desk
 
     let save = desk.igloo.get();
     if !save.owned.contains(&item) {
-        let short = price(item).saturating_sub(save.shells);
+        let short = Shells::from(price(item)).saturating_sub(save.shells);
         if !on_the_stall(item, week, today) {
             ui.label(RichText::new("Resting this week. Back on Monday.").color(kit::pal::muted()));
-        } else if kit::primary_button(ui, &format!("Buy · {} shells", banada_ui::format::thousands(price(item))), short == 0) {
+        } else if kit::primary_button(ui, &format!("Buy · {} shells", Shells::from(price(item)).short()), short == 0) {
             if desk.igloo.update(|s| rules::buy(s, item, week, today)) && item.is_worn() {
                 put_on(desk.settings, item);
             }
         } else if short > 0 {
-            ui.label(RichText::new(format!("{} more to go.", kit::plural(short as usize, "shell"))).color(kit::pal::muted()));
+            ui.label(RichText::new(format!("{} more to go.", short.count())).color(kit::pal::muted()));
         }
         return;
     }

@@ -32,6 +32,7 @@ pub mod visit;
 use std::time::{Duration, Instant};
 
 use banada_core::{
+    account::Resident,
     aura::Aura,
     pc::Checkup,
     buddy::{pick_key, Buddy, Card, CardPost, Doing, Feat, Friend, Glow, Made, Moment, Reroll, Species, Stage, Temper, Wipe},
@@ -203,6 +204,31 @@ pub fn picked_under(settings: &Settings) -> String {
     }
 }
 
+/// The last two who moved into the village, at the left of Home's scene,
+/// waving now and then.
+fn residents(ui: &mut egui::Ui, residents: &[Resident], left: f32, ground: f32, k: f32, moves: bool) {
+    const EVERY: f64 = 9.0;
+    let time = ui.input(|i| i.time);
+    for (n, resident) in residents.iter().rev().take(2).enumerate() {
+        let size = 42.0 * k;
+        let foot = pos2(left + (30.0 + 48.0 * n as f32) * k, ground);
+        // Each at its own time.
+        let into = (time + n as f64 * 3.7) % EVERY;
+        let angle = if moves && into < 1.2 { (into * 16.0).sin() as f32 * 0.16 } else { 0.0 };
+        if moves {
+            let wait = if into < 1.2 { 1.0 / 30.0 } else { EVERY - into };
+            ui.ctx().request_repaint_after(Duration::from_secs_f64(wait));
+        }
+        let dressed = Dressed { buddy: resident.buddy, ..Dressed::plain(resident.buddy) };
+        art::paint_buddy(ui.painter(), &dressed, foot, size, Pose { angle, ..Pose::default() });
+        let hit = Rect::from_center_size(foot - vec2(0.0, size / 2.0), Vec2::splat(size));
+        let words = format!("{} lives in the village now", resident.name);
+        let response = ui.interact(hit, ui.scope_id().with(("resident", n)), Sense::hover());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &words));
+        response.on_hover_text(words);
+    }
+}
+
 /// The player's key in the lineup.
 pub fn key(settings: &Settings) -> String {
     settings.account.as_ref().map_or_else(|| pick_key(&settings.install_id), |me| me.key.clone())
@@ -238,7 +264,13 @@ pub fn wipe(settings: &mut Settings, wipe: &Wipe) -> Option<bool> {
     }
     let mut memories = Memories::default();
     memories.quiet = old.memories.quiet;
+    // The old one isn't gone: it moves into the village.
+    let mut residents = old.residents.clone();
+    let left = Resident { name: old.name.clone(), buddy: of(settings).buddy };
+    banada_core::account::move_in(&mut residents, &[left]);
+    let old = &settings.buddy;
     settings.buddy = BuddySave {
+        residents,
         version: old.version.clone(),
         pick: old.pick,
         memories,
@@ -587,15 +619,25 @@ impl BuddyUi {
             }
             return;
         }
-        if let Some(name) = self.hatch.show(ui, settings.get(), moves) {
-            settings.update(|s| {
+        let roll = seed(settings.get());
+        match self.hatch.show(ui, settings.get(), &roll, taken, moves) {
+            Some(hatch::Step::Thawed(species)) => settings.update(|s| {
+                let buddy = Buddy { species, aura: None, ..of(s).buddy };
+                if let Some(met) = &mut s.buddy.met {
+                    met.own = Some(buddy);
+                    s.buddy.chosen = true;
+                }
+                // Or the same account's earlier roll would stand.
+            }),
+            Some(hatch::Step::Named(name)) => settings.update(|s| {
                 s.buddy.style(|b| b.name = name);
                 s.buddy.since = crate::services::local_date();
                 // `style` has just put the time there.
                 s.buddy.hatched_at = s.buddy.styled;
                 s.buddy.gradual = Some(true);
                 s.buddy.told_open = 0;
-            });
+            }),
+            None => {}
         }
     }
 
@@ -1070,6 +1112,7 @@ impl BuddyUi {
             igloo_art::paint_lights(ui.painter(), item, place);
         }
         corner::paint(ui, igloo, place, left, ground, moves, k, lamps.is_some());
+        residents(ui, &settings.get().buddy.residents, at(0.0, 0.0).x, ground, k, moves);
         self.rink = igloo.uses(Item::IceRink);
 
         let time = ui.input(|i| i.time);
@@ -2413,7 +2456,7 @@ mod tests {
     #[test]
     fn a_moment_is_shown_right_away() {
         let (mut settings, mut notes) = (store(), Notifications::default());
-        settings.update(|s| s.buddy.days = 40);
+        settings.update(|s| s.buddy.days = 60);
         let mut pal = still();
         pal.poll(&Facts { updates: 0, working: None, server_asleep: false, friend_in: false }, &[], &mut settings, &mut notes, true);
         assert_eq!(pal.show_off, Some((potter::of(Moment::Snowball), None)));

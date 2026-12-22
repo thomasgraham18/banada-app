@@ -16,7 +16,7 @@ fn with_crew(crew: Crew, n: u32) -> IglooSave {
     s.bricks.crew[crew as usize] = n;
     s.bricks.last = NOW;
     economy::opened(&mut s, 1);
-    s.shells = 0;
+    s.shells = 0u32.into();
     s
 }
 
@@ -255,7 +255,7 @@ fn shells_are_paid_once_even_after_a_thaw() {
 fn a_day_pays_fifteen_and_twenty_five_once() {
     let mut s = IglooSave::default();
     economy::opened(&mut s, 1);
-    s.shells = 0;
+    s.shells = 0u32.into();
     assert_eq!(tap(&mut s, 0), Gain { bricks: 1, shells: 15 });
     assert_eq!(tap(&mut s, 0).shells, 0);
     // With no crew a load is sixty bricks: three of them by tapping.
@@ -345,7 +345,7 @@ fn edited_numbers_saturate() {
     (b.bricks, b.carry, b.stars, b.night, b.last) = (u64::MAX, u64::MAX, u32::MAX, u32::MAX, 1);
     (b.crew, b.tools, b.early_risers, b.long_nights, b.guests_paid) = ([u32::MAX; 6], [u32::MAX; 2], u32::MAX, u32::MAX, u32::MAX);
     b.built = vec![Landmark::Tower];
-    (s.shells, s.today.load_made, s.today.loads, s.today.away) = (u32::MAX, u64::MAX, u32::MAX, 0);
+    (s.shells, s.today.load_made, s.today.loads, s.today.away) = (u32::MAX.into(), u64::MAX, u32::MAX, 0);
     assert!(rate(&s.bricks, usize::MAX, true) > 0);
     work(&mut s, u64::MAX, u64::MAX, usize::MAX);
     tap(&mut s, u32::MAX);
@@ -356,7 +356,7 @@ fn edited_numbers_saturate() {
     build(&mut s, &friends(1));
     hire(&mut s.bricks, Crew::Kiln, 5);
     thaw(&mut s, Memory::EarlyRisers, u32::MAX).unwrap();
-    assert_eq!((s.shells, s.bricks.night, s.bricks.stars), (u32::MAX, u32::MAX, u32::MAX));
+    assert_eq!((s.shells.up_to_u32(), s.bricks.night, s.bricks.stars), (u32::MAX, u32::MAX, u32::MAX));
     let mut f = Flurry::default();
     f.tap(u64::MAX);
     f.pass(u64::MAX);

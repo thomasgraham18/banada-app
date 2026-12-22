@@ -1,6 +1,7 @@
 //! The Pantry: feed the buddy, fill the treat jar, learn tricks. It is never
 //! hungry and never minds waiting; treats are only ever a bit of fun.
 
+use banada_core::shells::Shells;
 use std::time::Duration;
 
 use super::*;
@@ -151,7 +152,7 @@ impl Pantry {
         let feed = kit::small_button(&mut buttons, "Feed", have > 0 && ready);
         let mut buy = false;
         if let Some(price) = treat.price() {
-            buy = kit::small_button(&mut buttons, &format!("Buy · {price}"), desk.igloo.get().shells >= price);
+            buy = kit::small_button(&mut buttons, &format!("Buy · {}", Shells::from(price).short()), desk.igloo.get().shells >= price);
         }
         let room = buttons.min_rect().left() - rect.left() - 70.0;
         let painter = ui.painter();

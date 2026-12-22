@@ -22,6 +22,7 @@ use std::{
 use banada_core::{
     buddy::{Glow, NightBest},
     seal::seal,
+    shells::Shells,
 };
 use banada_ui::Item;
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
@@ -103,7 +104,7 @@ pub struct NightSave {
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct IglooSave {
-    pub shells: u32,
+    pub shells: Shells,
     /// The Old Walrus's shells still in the purse: they can't buy a seat
     /// among friends (`economy::pot::can_pay`). Spending takes them along.
     #[serde(deserialize_with = "count")]
@@ -185,18 +186,17 @@ impl IglooSave {
     /// Every shell that is the player's: the purse, a bet at the friends'
     /// table (`held`), a seat at Hold'em's (`PokerSave::hold`) and what is set aside for the village while the site is
     /// asked (`VillageSave::pending`). Each hold is settled by its own answer.
-    pub fn total(&self) -> u32 {
-        self.shells
-            .saturating_add(self.held.map_or(0, |h| h.shells))
-            .saturating_add(self.village.pending.as_ref().map_or(0, |p| p.held))
-            .saturating_add(self.poker.hold.map_or(0, |h| h.shells))
+    pub fn total(&self) -> Shells {
+        let held = self.held.map_or(0, |h| h.shells);
+        let seat = self.poker.hold.map_or(0, |h| h.shells);
+        self.shown() + held + seat
     }
 
     /// What the purse shows, here and to the owner: the shells, with what is
     /// set aside for the village (not spent until the site says so). A bet at
     /// the friends' table has left the purse, as on main.
-    pub fn shown(&self) -> u32 {
-        self.shells.saturating_add(self.village.pending.as_ref().map_or(0, |p| p.held))
+    pub fn shown(&self) -> Shells {
+        self.shells + self.village.pending.as_ref().map_or(Shells::ZERO, |p| p.held)
     }
 
     pub fn uses(&self, item: Item) -> bool {
@@ -274,7 +274,7 @@ fn from_bytes(bytes: &[u8], install_id: &str) -> Option<IglooSave> {
     let (first, body) = (&bytes[..cut], &bytes[cut + 1..]);
     let mut save: IglooSave = serde_json::from_slice(body).ok()?;
     save.edited |= first != seal("banada-igloo", install_id, body).as_bytes();
-    save.shells = save.shells.saturating_add(super::village::orphaned_hold(&save, body));
+    save.shells += super::village::orphaned_hold(&save, body);
     if !save.table.is_sound() {
         save.table = Table::default();
     }
@@ -345,7 +345,7 @@ impl Igloo {
         // Shells spent take the Walrus's help with them. Not during a solo
         // hand, whose bet is out of the purse only until it ends.
         if !self.save.table.playing() {
-            self.save.helped = self.save.helped.min(self.save.total());
+            self.save.helped = self.save.helped.min(self.save.total().up_to_u32());
         }
         if self.save != before {
             let events = year::igloo_events(&before, &self.save);
@@ -473,18 +473,81 @@ mod tests {
 
     #[test]
     fn a_pending_from_a_newer_banada_gives_its_shells_back() {
-        for (act, thing, shells) in [("borrow", "cocoa", 140), ("use", "confetti", 140), ("chip", "moonbase", 140), ("use", "cocoa", 100)] {
+        for (act, thing, shells) in [("borrow", "cocoa", 140u32), ("use", "confetti", 140), ("chip", "moonbase", 140), ("use", "cocoa", 100)] {
             let body = format!(r#"{{"shells":100,"village":{{"owned":["flag"],"pending":{{"id":"p1","act":"{act}","thing":"{thing}","held":40}}}}}}"#);
             let mut bytes = seal("banada-igloo", "me", body.as_bytes()).into_bytes();
             bytes.push(b'\n');
             bytes.extend(body.as_bytes());
             let save = from_bytes(&bytes, "me").expect("the rest of the file still reads");
-            assert_eq!((save.shells, save.total(), save.village.owned.len()), (shells, 140, 1), "{act} {thing}");
+            assert_eq!((save.shells, save.total(), save.village.owned.len()), (shells.into(), 140u32.into(), 1), "{act} {thing}");
             assert_eq!(save.village.pending.is_some(), shells == 100);
         }
     }
 
     const ID: &str = "0123456789abcdef0123456789abcdef";
+
+    fn sealed(body: &str) -> Vec<u8> {
+        let mut bytes = seal("banada-igloo", ID, body.as_bytes()).into_bytes();
+        bytes.push(b'\n');
+        bytes.extend(body.as_bytes());
+        bytes
+    }
+
+    /// Before `Shells`, every amount was a plain number; a small purse still
+    /// is, so either Banada reads the other's file.
+    #[test]
+    fn plain_numbers_read_and_small_purses_stay_plain() {
+        let body = r#"{"shells":4294967295,"held":{"round":7,"shells":25},"village":{"pending":{"id":"p1","act":"use","thing":"cocoa","held":80,"asked":true}},"poker":{"hold":{"ticket":5,"shells":50}}}"#;
+        let save = from_bytes(&sealed(body), ID).unwrap();
+        assert!(!save.edited, "the seal holds");
+        assert_eq!((save.shells, save.held.map(|h| h.shells), save.poker.hold.map(|h| h.shells)), (u32::MAX.into(), Some(25), Some(50)));
+        assert_eq!(save.village.pending.as_ref().map(|p| p.held), Some(80u32.into()));
+        assert_eq!(save.total(), Shells::from(u64::from(u32::MAX) + 25 + 80 + 50));
+        let written = to_bytes(&IglooSave { shells: 1285u32.into(), ..save }, ID);
+        let body = &written[written.iter().position(|b| *b == b'\n').unwrap() + 1..];
+        let value: serde_json::Value = serde_json::from_slice(body).unwrap();
+        assert_eq!((value["shells"].as_u64(), value["village"]["pending"]["held"].as_u64()), (Some(1285), Some(80)));
+    }
+
+    #[test]
+    fn a_huge_purse_goes_through_a_whole_save() {
+        let dir = folder("huge");
+        let big = Shells::pow10(40);
+        let mut igloo = Igloo::open(Some(dir.clone()), ID);
+        igloo.update(|s| s.shells = big);
+        assert!(igloo.update(|s| crate::games::village::hold(s, "p1".into(), banada_core::village::Once::Cocoa)));
+        drop(igloo);
+        let mut igloo = Igloo::open(Some(dir.clone()), ID);
+        assert!(!igloo.get().edited);
+        assert_eq!((igloo.get().total(), igloo.get().shown()), (big, big));
+        // Spent, earned, bet and paid back: not one is lost or made.
+        assert!(igloo.update(|s| crate::games::village::settle(s, "p1", 80)));
+        assert!(igloo.update(|s| crate::games::economy::buy_treat(s, crate::games::economy::Treat::Salmon)));
+        assert_eq!(igloo.update(|s| crate::games::economy::earn(s, 500u32)), 500);
+        assert!(igloo.update(|s| crate::games::economy::table_bet(s, 3, 100, false)));
+        assert_eq!(igloo.update(crate::games::economy::table_give_up), 100);
+        let want = big.checked_sub(80u32 + 60).unwrap() + 500;
+        assert!(!igloo.take_notes().is_empty(), "the year hears of it");
+        drop(igloo);
+        let again = Igloo::open(Some(dir.clone()), ID);
+        assert_eq!((again.get().shells, again.get().total(), again.get().edited), (want, want, false));
+        assert_eq!((again.get().shells.words(), again.get().shells.short()), ("10 walrusillion".to_owned(), "10Wa".to_owned()));
+        assert_eq!(crate::games::gift::purse(again.get()).shells, want);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Only `earn` and gifts stop at a full purse.
+    #[test]
+    fn a_full_purse_takes_nothing_more_but_keeps_what_is_paid_out() {
+        let mut save = IglooSave { shells: Shells::PURSE.checked_sub(5u32).unwrap(), ..IglooSave::default() };
+        assert_eq!(crate::games::economy::earn(&mut save, 20u32), 5);
+        assert_eq!(crate::games::economy::earn(&mut save, 20u32), 0);
+        assert_eq!(save.shells, Shells::PURSE);
+        assert!(crate::games::economy::table_bet(&mut save, 1, 25, false));
+        save.shells = Shells::PURSE;
+        crate::games::economy::table_give_up(&mut save);
+        assert_eq!(save.shells, Shells::PURSE + 25);
+    }
 
     fn folder(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("banada-igloo-test-{name}-{}", std::process::id()));
@@ -497,13 +560,13 @@ mod tests {
     fn it_is_all_there_after_quitting() {
         let dir = folder("quit");
         let mut igloo = Igloo::open(Some(dir.clone()), ID);
-        for shells in 1..=40 {
-            igloo.update(|s| s.shells = shells);
+        for shells in 1u32..=40 {
+            igloo.update(|s| s.shells = shells.into());
         }
         igloo.update(|s| s.night_mut(2).pearls[1] = true);
         drop(igloo);
         let again = Igloo::open(Some(dir.clone()), ID);
-        assert_eq!((again.get().shells, again.get().nights.len(), again.get().night(2).pearls[1]), (40, 3, true));
+        assert_eq!((again.get().shells, again.get().nights.len(), again.get().night(2).pearls[1]), (40u32.into(), 3, true));
         assert!(!again.get().edited);
         fs::remove_dir_all(dir).unwrap();
     }
@@ -512,7 +575,7 @@ mod tests {
     fn a_wipe_keeps_the_belongings_unless_everything_goes() {
         let mut igloo = Igloo::open(None, ID);
         igloo.update(|s| {
-            (s.shells, s.jar, s.day, s.week, s.stages_paid) = (80, 12, 40, 6, 3);
+            (s.shells, s.jar, s.day, s.week, s.stages_paid) = (80u32.into(), 12, 40, 6, 3);
             s.owned = vec![Item::Sled];
             s.gifts = vec!["g1".into()];
             s.hosted = vec!["jo".into()];
@@ -521,7 +584,7 @@ mod tests {
         igloo.take_notes();
         igloo.wipe(false);
         let s = igloo.get();
-        assert_eq!((s.shells, s.jar, s.day, s.week, s.stages_paid), (80, 0, 0, 0, 0));
+        assert_eq!((s.shells, s.jar, s.day, s.week, s.stages_paid), (80u32.into(), 0, 0, 0, 0));
         assert!(s.owned == [Item::Sled] && s.night(1).cleared && s.hosted.is_empty() && s.gifts == ["g1"]);
         igloo.wipe(true);
         let s = igloo.get();
@@ -566,7 +629,7 @@ mod tests {
         bytes.extend_from_slice(body);
         fs::write(dir.join(FILE), bytes).unwrap();
         let mut igloo = Igloo::open(Some(dir.clone()), ID);
-        assert_eq!((igloo.get().shells, igloo.get().day, igloo.get().edited), (1285, 14, false));
+        assert_eq!((igloo.get().shells, igloo.get().day, igloo.get().edited), (1285u32.into(), 14, false));
         assert_eq!(igloo.get().village, VillageSave::default());
         assert!(!igloo.get().today.wished && igloo.get().today.used.is_empty());
         let loaded = igloo.get().clone();
@@ -587,7 +650,7 @@ mod tests {
         assert!(igloo.on_disk());
         // Something in the way of the temp file.
         fs::create_dir_all(dir.join(format!("{FILE}.tmp"))).unwrap();
-        igloo.update(|s| s.shells = 7);
+        igloo.update(|s| s.shells = 7u32.into());
         let start = std::time::Instant::now();
         while !igloo.settled() {
             assert!(start.elapsed().as_secs() < 5);
@@ -595,7 +658,7 @@ mod tests {
         }
         assert!(!igloo.on_disk());
         fs::remove_dir(dir.join(format!("{FILE}.tmp"))).unwrap();
-        igloo.update(|s| s.shells = 8);
+        igloo.update(|s| s.shells = 8u32.into());
         while !igloo.on_disk() {
             assert!(start.elapsed().as_secs() < 5);
             thread::yield_now();
@@ -610,7 +673,7 @@ mod tests {
         let dir = folder("settled");
         let mut igloo = Igloo::open(Some(dir.clone()), ID);
         assert!(igloo.settled());
-        igloo.update(|s| s.shells = 7);
+        igloo.update(|s| s.shells = 7u32.into());
         let start = std::time::Instant::now();
         while !igloo.settled() {
             assert!(start.elapsed().as_secs() < 5, "never written");
@@ -625,15 +688,15 @@ mod tests {
     fn an_edited_file_counts_but_says_so() {
         let dir = folder("edited");
         let mut igloo = Igloo::open(Some(dir.clone()), ID);
-        igloo.update(|s| s.shells = 12);
+        igloo.update(|s| s.shells = 12u32.into());
         drop(igloo);
         let text = fs::read_to_string(dir.join(FILE)).unwrap().replace("\"shells\": 12", "\"shells\": 99999");
         fs::write(dir.join(FILE), text).unwrap();
         let igloo = Igloo::open(Some(dir.clone()), ID);
-        assert_eq!((igloo.get().shells, igloo.get().edited), (99999, true));
+        assert_eq!((igloo.get().shells, igloo.get().edited), (99999u32.into(), true));
         drop(igloo);
         // Somebody else's file, too.
-        fs::write(dir.join(FILE), to_bytes(&IglooSave { shells: 5, ..Default::default() }, "another")).unwrap();
+        fs::write(dir.join(FILE), to_bytes(&IglooSave { shells: 5u32.into(), ..Default::default() }, "another")).unwrap();
         assert!(Igloo::open(Some(dir.clone()), ID).get().edited);
         fs::remove_dir_all(dir).unwrap();
     }
@@ -657,7 +720,7 @@ mod tests {
         bytes.extend_from_slice(body);
         fs::write(dir.join(FILE), bytes).unwrap();
         let igloo = Igloo::open(Some(dir.clone()), ID);
-        assert_eq!((igloo.get().shells, &igloo.get().bricks, igloo.get().edited), (7, &BrickSave::default(), false));
+        assert_eq!((igloo.get().shells, &igloo.get().bricks, igloo.get().edited), (7u32.into(), &BrickSave::default(), false));
         assert!(igloo.get().today.opened && !igloo.get().today.brick_first);
         // Nor had it any ice chips.
         assert!(igloo.get().owned.is_empty() && !igloo.get().uses(Item::IceChips));
@@ -669,7 +732,7 @@ mod tests {
     fn things_from_a_newer_banada_are_left_out() {
         let text = r#"{"shells": 3, "owned": ["sled", "jetpack"], "out": ["jetpack", "sled"], "got_on": [["jetpack", "x"], ["kite", "2027-03-02"]], "new": 1}"#;
         let save: IglooSave = serde_json::from_str(text).unwrap();
-        assert_eq!((save.shells, &save.owned, &save.out), (3, &vec![Item::Sled], &vec![Item::Sled]));
+        assert_eq!((save.shells, &save.owned, &save.out), (3u32.into(), &vec![Item::Sled], &vec![Item::Sled]));
         assert_eq!(save.got_on, [(Item::Kite, "2027-03-02".to_owned())]);
         let save: IglooSave = serde_json::from_str(r#"{"owned": ["ice_chips"]}"#).unwrap();
         assert_eq!(save.owned, [Item::IceChips]);

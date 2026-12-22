@@ -2,6 +2,7 @@
 //! `games::pulse::world`'s; this page gives them time (from the music, when
 //! there is any) and Space. `pulse_view` draws them.
 
+use banada_core::shells::Shells;
 use std::{
     collections::{HashMap, VecDeque},
     path::PathBuf,
@@ -543,9 +544,9 @@ impl Pulse {
                 });
                 ui.add_space(space::S);
                 let pays = if desk.igloo.get().night(chosen).cleared {
-                    format!("Clearing it again brings {REPLAY} shells, up to 50 a day. Pearls and the Aurora clear still count.")
+                    format!("Clearing it again brings {} shells, up to 50 a day. Pearls and the Aurora clear still count.", Shells::from(REPLAY).words())
                 } else {
-                    format!("The first clear brings {} shells. Pearls are 25 each.", FIRST_CLEAR[chosen])
+                    format!("The first clear brings {} shells. Pearls are 25 each.", Shells::from(FIRST_CLEAR[chosen]).words())
                 };
                 ui.label(RichText::new(pays).font(text(14.0)).color(kit::pal::text()));
                 ui.add_space(space::M);
@@ -783,7 +784,7 @@ mod tests {
             rig.frame(vec![]);
         }
         let save = rig.igloo.get();
-        assert_eq!((save.shells, save.jellies), (110, 1));
+        assert_eq!((save.shells, save.jellies), (110u32.into(), 1));
         let night = save.night(0);
         assert_eq!((night.best, night.attempts, night.cleared, night.aurora), (100, 2, true, true));
         assert_eq!(save.pulse_bests(), [NightBest { aurora: true, percent: 100, pearls: night.pearls.iter().filter(|p| **p).count() as u8 }]);
@@ -832,7 +833,7 @@ mod tests {
         rig.ride(u32::MAX);
         assert_eq!(rig.get().phase, Phase::Home(Haul::default()));
         let save = rig.igloo.get();
-        assert_eq!((save.shells, save.jellies, save.night(0)), (0, 0, Default::default()));
+        assert_eq!((save.shells, save.jellies, save.night(0)), (0u32.into(), 0, Default::default()));
     }
 
     #[test]

@@ -229,6 +229,10 @@ const BUDDIES_PER_IP_PER_HOUR: u32 = 600;
 const VILLAGE_PER_HOUR: u32 = 600;
 const VILLAGE_PER_IP_PER_HOUR: u32 = 60;
 
+/// `/hatch` is asked once or twice in a buddy's life.
+const HATCH_PER_HOUR: u32 = 300;
+const HATCH_PER_IP_PER_HOUR: u32 = 30;
+
 /// `/visit` is a button press, at most a few a day per friend.
 const VISITS_PER_HOUR: u32 = 600;
 const VISITS_PER_IP_PER_HOUR: u32 = 60;
@@ -376,6 +380,8 @@ struct Shared {
     /// The village (`village`), and the count of `/village` posts.
     village: Option<crate::village::Village>,
     village_posts: Mutex<Posts>,
+    /// And for `/hatch`.
+    hatch_posts: Mutex<Posts>,
     /// And for `/visit`.
     visit_posts: Mutex<Posts>,
     /// And for `/hands`.
@@ -539,6 +545,7 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         lineup: opts.inbox.as_ref().map(|dir| Arc::new(Lineup::open(dir))),
         village: opts.inbox.as_ref().map(crate::village::Village::open),
         village_posts: Mutex::default(),
+        hatch_posts: Mutex::default(),
         blocked: opts.inbox.as_ref().map(block::Cached::new),
         table: opts.inbox.as_ref().map(|dir| table::Live::open(dir, buddies::random)),
         table_posts: Mutex::default(),
@@ -1375,6 +1382,7 @@ fn stamp(shared: &Shared, key: &str) -> Stamp {
     }
 }
 
+mod hatch_route;
 mod village_route;
 
 /// Keeps `Shared::waiting` right, also if the thread panics.
@@ -2019,6 +2027,7 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Method::Post if shared.inbox.is_some() && request.url().starts_with("/auth/") => return answer_auth(request, shared),
         Method::Post if shared.inbox.is_some() && request.url() == "/help/history" => return answer_history(request, shared),
         Method::Post if shared.inbox.is_some() && request.url() == "/village" => return village_route::answer(request, shared),
+        Method::Post if shared.inbox.is_some() && request.url() == "/hatch" => return hatch_route::answer(request, shared),
         Method::Post if shared.inbox.is_some() && request.url() == "/account/minecraft" => return answer_minecraft(request, shared),
         Method::Post if shared.inbox.is_some() && request.url() == "/voice" => return answer_voice(request, shared),
         Method::Post if shared.inbox.is_some() => return answer_post(request, shared),

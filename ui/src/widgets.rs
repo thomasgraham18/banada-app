@@ -677,6 +677,63 @@ pub fn split_row_or_stack<B, A>(ui: &mut Ui, salt: &str, body: impl FnOnce(&mut 
     out
 }
 
+/// Which column of a `board` a card goes in when there are two.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
+}
+
+/// With less room than this a `board` is one column.
+pub const BOARD_TWO: f32 = 820.0;
+/// Between a board's cards and its columns.
+pub const BOARD_GAP: f32 = 12.0;
+
+/// Cards in two columns where there is room, each column stacking its own,
+/// else in one column in the list's order. `share` is the left column's part
+/// of the width. A card that draws nothing leaves no gap.
+pub fn board<T: Copy>(ui: &mut Ui, share: f32, cards: &[(T, Side)], mut draw: impl FnMut(&mut Ui, T)) {
+    let spacing = ui.spacing().item_spacing;
+    let mut one = |ui: &mut Ui, card: T| {
+        let top = ui.cursor().top();
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing = spacing;
+            draw(ui, card);
+        });
+        if ui.min_rect().bottom() > top + 1.0 {
+            ui.add_space(BOARD_GAP);
+        }
+    };
+    let room = ui.available_width();
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        if room < BOARD_TWO {
+            for &(card, _) in cards {
+                one(ui, card);
+            }
+            return;
+        }
+        let left = ((room - BOARD_GAP) * share).floor();
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = BOARD_GAP;
+            for (side, width) in [(Side::Left, left), (Side::Right, room - BOARD_GAP - left)] {
+                ui.allocate_ui_with_layout(vec2(width, 0.0), Layout::top_down(Align::Min), |ui| {
+                    ui.set_width(width);
+                    ui.spacing_mut().item_spacing = vec2(spacing.x, 0.0);
+                    for &(card, _) in cards.iter().filter(|c| c.1 == side) {
+                        one(ui, card);
+                    }
+                });
+            }
+        });
+    });
+}
+
+/// The cards of a list dealt left, right, left...
+pub fn alternating<T: Copy>(cards: impl IntoIterator<Item = T>) -> Vec<(T, Side)> {
+    cards.into_iter().enumerate().map(|(i, c)| (c, if i % 2 == 0 { Side::Left } else { Side::Right })).collect()
+}
+
 /// A page's scrolling area. The page margins are inside it, so its scroll
 /// bar sits at the far right of the window, clear of the content.
 pub fn page_scroll<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> R {

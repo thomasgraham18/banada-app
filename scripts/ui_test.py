@@ -21,6 +21,7 @@ Linux (this needs Xvfb when there is no display); standard library only.
 import argparse
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -46,7 +47,7 @@ EGUI_MCP_VERSION = "0.3.0"
 SIZES = {"client": ((1280, 800), (960, 660)), "admin": ((1280, 800), (960, 600))}
 # Ctrl + presses that reach the largest zoom.
 ZOOM_PRESSES = 6
-ADMIN_PAGES = ["Mods", "Downloads", "Minecraft", "Server", "Inbox", "Usage", "Buddies", "Bot", "Health"]
+ADMIN_PAGES = ["Today", "Inbox", "Friends", "Buddies", "Mods & files", "Minecraft", "Server", "Bot", "Setup"]
 
 
 def fail(why):
@@ -359,6 +360,45 @@ def publish(mock, site, url, content_key):
          "--base-url", url, "--content-key", content_key], stdout=subprocess.DEVNULL)
 
 
+def seed_admin(workspace):
+    """Made-up friends, so Admin's pages can be judged with something on them."""
+    usage = workspace / "usage"
+    if usage.exists():
+        return
+    (usage / "reports").mkdir(parents=True)
+    now = int(time.time())
+    month = time.strftime("%Y-%m", time.gmtime(now))
+    mine = re.search(r'^version = "([^"]+)"', (REPO / "Cargo.toml").read_text(), re.M).group(1)
+    pc = {name: f"{n:032x}" for n, name in enumerate(["Alex", "Sam", "Priya", "Jordan", "Riley"], 0xa11ce)}
+    events, labels = [], {}
+    for n, (name, install) in enumerate(pc.items()):
+        labels[install] = name
+        version = "0.20.0" if name == "Jordan" else mine
+        base = {"id": install, "version": version, "bytes": 2048, "ip": f"203.0.113.{n + 10}", "country": "CA"}
+        kind = "refused" if name in ("Priya", "Riley") else "catalog"
+        events.append(dict(base, t=now - 86400 * (n + 1), kind=kind))
+        events.append(dict(base, t=now - 3600 * (n + 1), kind=kind))
+    failed = {"action": "install", "pack_version": "1.0.0", "ok": False, "error": "The disk is full."}
+    for name, outcome in [("Sam", failed), ("Alex", dict(failed, ok=True, error=None))]:
+        events.append({"t": now - 600, "id": pc[name], "version": mine, "kind": "outcome", "what": "example-game",
+                       "bytes": 0, "outcome": {k: v for k, v in outcome.items() if v is not None}})
+    outcomes = [e for e in events if e["kind"] == "outcome"]
+    visits = [e for e in events if e["kind"] != "outcome"]
+    lines = lambda items: "".join(json.dumps(item) + "\n" for item in items)
+    (usage / f"usage-{month}.jsonl").write_text(lines(visits))
+    (usage / f"outcomes-{month}.jsonl").write_text(lines(outcomes))
+    report = {"t": now - 7200, "id": pc["Jordan"], "version": "0.20.0", "note": "The install button does nothing.",
+              "text": "Banada diagnostics (made up)"}
+    (usage / "reports" / f"reports-{month}.jsonl").write_text(lines([report]))
+    (usage / "labels.json").write_text(json.dumps(labels))
+    (usage / "approved.json").write_text(json.dumps({"on": True, "ids": [pc["Alex"], pc["Sam"], pc["Jordan"]]}))
+    (usage / "blocked.json").write_text(json.dumps({"ids": [pc["Riley"]], "ips": ["198.51.100.7"]}))
+    files = workspace / "uploads" / "Sam"
+    files.mkdir(parents=True, exist_ok=True)
+    (files / "crash-log.txt").write_text("made up\n")
+    (files / "screenshot.png").write_bytes(b"made up")
+
+
 def start(app, fresh):
     if sys.platform != "linux":
         fail("this script is for Linux")
@@ -402,6 +442,7 @@ def start(app, fresh):
         workspace = config / "workspace"
         config.mkdir(exist_ok=True)
         publish(workspace / "mock", workspace / "site", url, key_folder / "content-key")
+        seed_admin(workspace)
         if not (config / "config.json").exists():
             settings = {"workspace": str(workspace), "base_url": url, "serve_port": ADMIN_PORT}
             (config / "config.json").write_text(json.dumps(settings, indent=1))
