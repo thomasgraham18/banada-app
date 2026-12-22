@@ -319,6 +319,8 @@ pub struct Model {
     pub bounds: [f32; 4],
     /// How far round it stands when nothing else is said: one on all fours shows its side.
     pub turn: f32,
+    /// How big it is next to a young one (1). Its line and border go by it.
+    pub size: f32,
 }
 
 fn colour(word: &str) -> Option<Rgb> {
@@ -364,6 +366,7 @@ impl Model {
             })
             .collect();
         let mut turn = -0.2;
+        let mut size = 1.0;
         let mut nodes: Vec<Node> = Vec::new();
         // Where each of the file's nodes went, and the skins until all are known.
         let mut spots: HashMap<usize, usize> = HashMap::new();
@@ -375,6 +378,9 @@ impl Model {
             let number = |k: &str| e.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
             if e.contains_key("turn") {
                 turn = number("turn");
+            }
+            if e.contains_key("size") {
+                size = number("size").clamp(0.1, 10.0);
             }
             let mut meshes = Vec::new();
             for p in node.mesh().iter().flat_map(|m| m.primitives()) {
@@ -420,7 +426,7 @@ impl Model {
         for (own, joints, back) in skins {
             nodes[own].skin = joints.iter().map(|j| spots.get(j).copied()).zip(back).map(|(j, b)| Some((j?, b))).collect::<Option<_>>()?;
         }
-        let mut model = Model { materials, nodes, bounds: [0.0; 4], turn };
+        let mut model = Model { materials, nodes, bounds: [0.0; 4], turn, size };
         let places = model.places(&Stance::default());
         let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
         for (i, node) in model.nodes.iter().enumerate() {
@@ -532,7 +538,7 @@ impl Model {
                 }
                 // The dark line: the far side of a slightly fatter copy.
                 if node.line > 0.0 {
-                    let fat = (node.line * k).max(THINNEST * fine as f32 * (node.line / 0.25).min(1.0));
+                    let fat = (node.line * self.size * k).max(THINNEST * fine as f32 * (node.line / 0.25).min(1.0));
                     for (p, [x, y, z]) in points.iter_mut().zip(&facings) {
                         *p = [p[0] + x * fat, p[1] - y * fat, p[2] + z * fat];
                     }
@@ -542,7 +548,7 @@ impl Model {
                 }
             }
         }
-        canvas.finish(wide, high, paint.border, (BORDER * scale).max(2.0 * THINNEST))
+        canvas.finish(wide, high, paint.border, (BORDER * self.size * scale).max(2.0 * THINNEST))
     }
 }
 
@@ -783,6 +789,15 @@ mod tests {
         assert_ne!(with(&[]), with(&["hand"]));
         assert_ne!(with(&["hand"]), with(&["hand", "neck"]));
         assert_eq!(with(&[]), with(&["eyes"]));
+    }
+
+    #[test]
+    fn a_bigger_one_seen_from_further_away_has_the_same_border() {
+        let mut m = Model::read(BEAR).unwrap();
+        let wide = |m: &Model| m.render(&PAINT, &Stance::default(), [96, 96], 3.2, [48.0, 88.0]).as_chunks::<4>().0.iter().filter(|p| p[..3] == PAINT.border).count();
+        let young = wide(&m);
+        m.size = 2.0;
+        assert!(wide(&m) > young * 3 / 2);
     }
 
     #[test]

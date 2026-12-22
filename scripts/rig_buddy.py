@@ -35,7 +35,7 @@ def _material(m, made):
 
 def plain(o): return o.name.split('.')[0]
 
-def pack(path, turn=None):
+def pack(path, turn=None, **more):
     """Rewrites the file smaller: bones that stay put in a clip are left out of it, weights take a byte each.
     For files clip() made only: every other sample goes."""
     d = open(path, 'rb').read(); n = struct.unpack('<I', d[12:16])[0]; g = json.loads(d[20:20 + n]); b = d[28 + n:]
@@ -61,7 +61,7 @@ def pack(path, turn=None):
             for i in range(0, len(v), 4):
                 q = [round(255 * x) for x in v[i:i + 4]]; q[q.index(max(q))] += 255 - sum(q); out += bytes(q)
             new[w] = bytes(out); A[w]['componentType'] = 5121; A[w]['normalized'] = True
-    if turn is not None: next(k for k in g['nodes'] if k.get('name') == 'root').setdefault('extras', {})['turn'] = turn
+    more = {**more, 'turn': turn}; next(k for k in g['nodes'] if k.get('name') == 'root').setdefault('extras', {}).update({k: round(v, 4) for k, v in more.items() if v is not None})
     halved = {}   # the exporter writes every frame, clip() keyed every other one
     for a in g.get('animations', []):
         for s in a['samplers']:
@@ -99,7 +99,9 @@ class Rig:
     def __init__(s, parts, bones, joints, chains, spots, triangles=10000):
         s.made, s.new, s.clips = {}, [], []
         root = parts['all']; turn = root.rotation_euler.copy(); at = root.location.copy(); root.rotation_euler = (0, 0, 0); root.location = (0, 0, 0)
-        bpy.context.view_layer.update(); s.bones = {'root': (Vector((0, 0, 0)), None), **{k: (Vector(a), p) for k, (a, p) in bones.items()}}
+        bpy.context.view_layer.update(); s.size = root.scale[0]      # how much bigger than a young one: the app's line, border and view go by it
+        s.hat = parts['head'].matrix_world.to_scale()[0] / 1.07      # and its head, for hats
+        s.bones = {'root': (Vector((0, 0, 0)), None), **{k: (Vector(a), p) for k, (a, p) in bones.items()}}
         spans = {}
         for o, line in chains.items():   # each link's place in the world, and its parent
             names = [n for n, _ in line[:-1]]; ps = [o.matrix_world @ Vector(p) for _, p in line[:-1]] + [o.matrix_world @ Vector(line[-1])]
@@ -206,7 +208,7 @@ class Rig:
             export_materials='EXPORT', export_skins=True, export_def_bones=False, export_morph=False, export_cameras=False, export_lights=False, export_animations=bool(s.clips),
             export_animation_mode='NLA_TRACKS', export_force_sampling=False, export_influence_nb=4,
             export_optimize_animation_size=False)
-        sc.render.fps = was; return pack(path, turn)
+        sc.render.fps = was; return pack(path, turn, size=s.size, hat=s.hat)
 
     def close(s):
         for c in s.new + [s.arm]: bpy.data.objects.remove(c)

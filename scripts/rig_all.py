@@ -6,7 +6,7 @@ Loads the kit's s*.py in order, then rig_buddy.py and every buddies_*.py in the 
 buddies_*.py adds to RIGS: name -> a function giving (Rig, turn or None)."""
 import sys, os, glob, bpy
 kit, own, out, *names = sys.argv[1:]; G = {'bpy': bpy, 'RIGS': {}}; bpy.data.scenes[0].name = 'Banada buddies'
-files = sorted(glob.glob(kit + '/s*.py')) + [own + '/rig_buddy.py', own + '/buddies_moves.py'] + sorted(p for p in glob.glob(own + '/buddies_*.py') if not p.endswith('_moves.py'))
+files = sorted(p for p in glob.glob(kit + '/s*.py') if not os.path.basename(p).startswith('s23')) + [own + '/rig_buddy.py', own + '/buddies_moves.py'] + sorted(p for p in glob.glob(own + '/buddies_*.py') if not p.endswith('_moves.py'))
 for p in files: exec(compile(open(p, encoding='utf-8').read(), p, 'exec'), G)
 G['stage'](); G['selves']()
 for n in names or G['RIGS']:

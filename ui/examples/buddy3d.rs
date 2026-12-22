@@ -52,7 +52,7 @@ fn main() {
         let model = Model::read(&glb).expect("a buddy");
         println!("{name}: read in {:.1} ms, {} triangles", start.elapsed().as_secs_f64() * 1e3, model.triangles());
         let draw = |stance: &Stance, size: usize| {
-            let scale = size as f32 / 34.0;
+            let scale = size as f32 / (34.0 * model.size);
             model.render(&paint, stance, [size, size], scale, [size as f32 * 0.5, size as f32 * 0.93])
         };
         for size in [32, 48, 64, 96, 160, 256, 512] {
