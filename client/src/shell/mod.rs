@@ -733,6 +733,23 @@ impl App {
         }
     }
 
+    /// A friend sat down at Igloo 21's friends' table. Not for someone who is
+    /// looking at that table, or who switched it off.
+    fn table_news(&mut self, ctx: &egui::Context) {
+        let sat = self.friends.sat_down();
+        let settings = self.settings.get();
+        if sat.is_empty() || settings.skip_table_news || !buddy::has_buddy(settings) || self.games.at_friends_table() {
+            return;
+        }
+        let (title, body) = sat_down_news(&sat);
+        // Also while the window is open somewhere behind a game.
+        if self.hidden || !ctx.input(|i| i.viewport().focused.unwrap_or(true)) {
+            // Silent with Do Not Disturb (`pop_up` sees to that).
+            background::pop_up(settings, &title, &body, &self.show, ctx);
+        }
+        self.notes.push(Level::Info, title, body);
+    }
+
     /// News of the buddy's own outings: it is back from a friend's, or the
     /// friend waved. Each is told once.
     fn backs(&mut self, ctx: &egui::Context) {
@@ -846,6 +863,7 @@ impl App {
         if self.games.poll_table(ctx, self.friends.others(), self.friends.crown(), &mut self.notes) {
             self.friends.ask_now();
         }
+        self.table_news(ctx);
         self.buddy.treats(self.games.happy, self.games.igloo.get().jar);
         let Some(tray) = &self.tray else { return };
         if !buddy::has_buddy(self.settings.get()) {
@@ -1617,6 +1635,16 @@ fn doing(help: bool, tasks: &Tasks, playing: bool) -> Option<Doing> {
     let help = help.then_some(Doing::GettingHelp);
     let playing = playing.then_some(Doing::Playing);
     tasks.running().filter_map(|t| t.doing).chain(help).chain(playing).min()
+}
+
+/// Who sat down at the friends' table, in a title and a line.
+fn sat_down_news(sat: &[banada_core::buddy::Friend]) -> (String, String) {
+    let who = match sat {
+        [one] => format!("{} is", buddy::lineup::owner(one)),
+        [one, two] => format!("{} and {} are", buddy::lineup::owner(one), buddy::lineup::owner(two)),
+        _ => format!("{} friends are", sat.len()),
+    };
+    (format!("{who} at the Igloo 21 table"), "Pull up a chair and play a round.".into())
 }
 
 /// One notification per pack per new version, remembered in settings so

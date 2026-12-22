@@ -58,6 +58,8 @@ const AFTER_CHANGE: Duration = Duration::from_secs(10);
 const JUST_CAME: Duration = Duration::from_secs(2 * 60);
 /// After a longer gap (the PC slept) nobody "just came in".
 const GAP: Duration = Duration::from_secs(3 * 60);
+/// The same friend sitting down at Igloo 21 again is no news for this long.
+const SAT_AGAIN: Duration = Duration::from_secs(30 * 60);
 
 /// "Not possible" and the like can be tried again after this long.
 const TRY_AGAIN: Duration = Duration::from_secs(10 * 60);
@@ -224,6 +226,10 @@ pub struct Friends {
     /// The player's own Polar Pulse rides as the site has them, all their
     /// PCs together.
     rides: Vec<NightBest>,
+    /// Who just sat down at Igloo 21's friends' table, for the shell.
+    sat: Vec<Friend>,
+    /// When that was last told, by their key.
+    sat_told: HashMap<String, Instant>,
     visiting: Visiting,
     went_tx: Sender<Went>,
     went_rx: Receiver<Went>,
@@ -291,6 +297,8 @@ impl Friends {
             waved: Vec::new(),
             night: None,
             rides: Vec::new(),
+            sat: Vec::new(),
+            sat_told: HashMap::new(),
             visiting: Arc::new(post_visit),
             went_tx,
             went_rx,
@@ -496,6 +504,12 @@ impl Friends {
         self.came.as_ref().filter(|(_, at)| at.elapsed() < JUST_CAME).map(|(f, _)| f)
     }
 
+    /// Who sat down at Igloo 21's friends' table since the last look: not who
+    /// was there already when Banada started, nor again within half an hour.
+    pub fn sat_down(&mut self) -> Vec<Friend> {
+        std::mem::take(&mut self.sat)
+    }
+
     /// Every frame, also in the tray. `me` is the player's
     /// key in the lineup. Returns how long until there is something to do.
     pub fn poll(&mut self, me: &str, mut post: CardPost, repaint: impl Fn() + std::marker::Send + 'static) -> Duration {
@@ -600,6 +614,13 @@ impl Friends {
             let was_here = |key: &str| self.list.iter().any(|f| f.key == key && f.here);
             if let Some(new) = list.iter().find(|f| f.here && !was_here(&f.key)) {
                 self.came = Some((new.clone(), Instant::now()));
+            }
+            let sat = |key: &str| self.list.iter().any(|f| f.key == key && f.at_table);
+            for new in list.iter().filter(|f| f.here && f.at_table && !sat(&f.key)) {
+                if self.sat_told.get(&new.key).is_none_or(|at| at.elapsed() >= SAT_AGAIN) {
+                    self.sat_told.insert(new.key.clone(), Instant::now());
+                    self.sat.push(new.clone());
+                }
             }
         }
         if self.answered.is_none() {
@@ -815,6 +836,31 @@ mod tests {
         friends.take("Me", answer(Some(5)));
         assert_eq!((friends.night(), friends.night()), (Some(5), None));
         assert_eq!(friends.others()[0].card.night, Some(7));
+    }
+
+    #[test]
+    fn sitting_down_at_the_table_is_told_once() {
+        let mut friends = Friends::with(Arc::new(|_| Err("not used".into())));
+        let at = |name: &str, here, at_table| Friend { at_table, ..friend(name, here) };
+        let told = |f: &mut Friends| f.sat_down().into_iter().map(|f| f.owner).collect::<Vec<_>>();
+        friends.take("Me", list(vec![at("Sam", true, true), at("Jo", true, false)]));
+        assert!(told(&mut friends).is_empty(), "sat there before Banada looked");
+        friends.take("Me", list(vec![at("Me", true, true), at("Sam", true, true), at("Jo", true, true), at("Kim", false, true)]));
+        assert_eq!(told(&mut friends), ["Jo"], "not the player, nor someone who isn't here");
+        assert!(told(&mut friends).is_empty());
+        // Up and down again soon after is no news; much later it is.
+        for later in [false, true] {
+            friends.take("Me", list(vec![at("Jo", true, false)]));
+            if later {
+                friends.sat_told.clear();
+            }
+            friends.take("Me", list(vec![at("Jo", true, true)]));
+            assert_eq!(told(&mut friends).len(), usize::from(later));
+        }
+        // After the site was off nobody knows who is new.
+        friends.take("Me", Err("off".into()));
+        friends.take("Me", list(vec![at("Lee", true, true)]));
+        assert!(told(&mut friends).is_empty());
     }
 
     #[test]

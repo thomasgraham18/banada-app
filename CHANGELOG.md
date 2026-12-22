@@ -21,6 +21,8 @@ Semantic Versioning.
 - Your buddy no longer gets a box around it when you point at it in the folded sidebar.
 
 ### Added
+- **A pop-up when a friend sits down at Igloo 21,** so you know when to pull up a chair. Switch it off in Settings,
+  under General. Do Not Disturb stops it too.
 - **Banada sends its own activity log** to the person who runs it: what it did, what was slow and what broke, so
   problems can be found without you reporting them. No paths, file names you send, messages or passwords. The
   usage switch in Settings stops it. Needs the new site server.
