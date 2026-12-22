@@ -187,9 +187,6 @@ struct Pc {
     seen: u64,
     life: u32,
     full: bool,
-    /// Of `made`, what its disk doesn't have yet: a crash takes it back, and
-    /// the same due is counted again.
-    unkept: u64,
 }
 
 struct Wire {
@@ -216,9 +213,6 @@ struct World {
     /// Shells spent and given outside the pots.
     spent: u64,
     helped: u64,
-    /// Shells that came from nowhere: a returned buy-in spent before its game
-    /// turned out lost.
-    made: u64,
     count: BTreeMap<&'static str, u32>,
     seed: u64,
 }
@@ -245,12 +239,17 @@ fn set_full(dir: &Path, full: bool) {
     }
 }
 
+/// What is the player's, less what a lost seat still costs.
+fn net(save: &IglooSave) -> i64 {
+    i64::from(save.total().up_to_u32()) - i64::from(save.poker.owes)
+}
+
 impl World {
     fn new(seed: u64) -> World {
         let dir = std::env::temp_dir().join(format!("banada-room-random-{seed}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let (up, asked) = mpsc::channel();
-        let mut world = World { site: Site::default(), ctx: egui::Context::default(), notes: Notifications::default(), pcs: Vec::new(), up, asked, wires: Vec::new(), late: Vec::new(), posted: Vec::new(), spent: 0, helped: 0, made: 0, count: BTreeMap::new(), seed: seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1 };
+        let mut world = World { site: Site::default(), ctx: egui::Context::default(), notes: Notifications::default(), pcs: Vec::new(), up, asked, wires: Vec::new(), late: Vec::new(), posted: Vec::new(), spent: 0, helped: 0, count: BTreeMap::new(), seed: seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1 };
         for (i, account) in PCS.into_iter().enumerate() {
             let dir = dir.join(format!("pc{i}"));
             fs::create_dir_all(&dir).unwrap();
@@ -258,7 +257,7 @@ impl World {
             let shells = 60 + world.roll(300);
             igloo.update(|s| s.shells = shells.into());
             let room = transport(i, &world.up);
-            world.pcs.push(Pc { account, dir, room, igloo, seen: 0, life: 0, full: false, unkept: 0 });
+            world.pcs.push(Pc { account, dir, room, igloo, seen: 0, life: 0, full: false });
         }
         world
     }
@@ -274,8 +273,8 @@ impl World {
         *self.count.entry(what).or_default() += 1;
     }
 
-    fn total(&self) -> u64 {
-        self.pcs.iter().map(|p| u64::from(p.igloo.get().total().up_to_u32())).sum()
+    fn total(&self) -> i64 {
+        self.pcs.iter().map(|p| net(p.igloo.get())).sum()
     }
 
     /// Take what PC `i` has just sent off its transport.
@@ -300,34 +299,23 @@ impl World {
         pc.room.poll(&self.ctx, signed_in, &mut pc.igloo, &[], &mut self.notes);
         let after = pc.igloo.get().clone();
         self.account(i, &before, &after);
-        let pc = &mut self.pcs[i];
-        if pc.igloo.kept() {
-            pc.unkept = 0;
-        }
         self.collect(i);
     }
 
     fn account(&mut self, i: usize, before: &IglooSave, after: &IglooSave) {
         let owed = self.pcs[i].room.service.as_ref().unwrap().answer().and_then(|a| a.pot.as_ref()).map_or(&[][..], |p| &p.owed);
-        let (mut due_to, mut retaken) = (0_i64, 0);
-        for ticket in after.poker.done.iter().filter(|t| !before.poker.done.contains(t)) {
-            let due = owed.iter().find(|d| d.ticket == *ticket).expect("settled by what was owed");
-            due_to += i64::from(due.pay) - i64::from(due.stake);
-            if before.poker.returned.iter().any(|r| r.ticket == *ticket) {
-                retaken += u64::from(due.stake);
-            }
-        }
+        let due_to: i64 = after
+            .poker
+            .done
+            .iter()
+            .filter(|t| !before.poker.done.contains(t))
+            .map(|t| owed.iter().find(|d| d.ticket == *t).expect("settled by what was owed"))
+            .map(|due| i64::from(due.pay) - i64::from(due.stake))
+            .sum();
         assert!(after.helped <= after.total().up_to_u32(), "{after:?}");
-        let extra = i64::from(after.total().up_to_u32()) - i64::from(before.total().up_to_u32()) - due_to;
-        if extra != 0 {
-            // A buy-in that had come back and was spent: the purse stops at 0,
-            // before any seat the same answer freed.
-            let extra = u64::try_from(extra).expect("shells went missing");
-            let freed = before.poker.hold.filter(|h| after.poker.hold.is_none() && !after.poker.done.contains(&h.ticket)).map_or(0, |h| h.shells);
-            assert!(extra <= retaken && after.shells == freed, "{extra} shells from nowhere: {before:?} {after:?}");
-            self.made += extra;
-            self.pcs[i].unkept += extra;
-            self.saw("made up");
+        assert_eq!(net(after), net(before) + due_to, "{before:?} {after:?}");
+        if after.poker.owes > before.poker.owes {
+            self.saw("owed");
         }
     }
 
@@ -483,7 +471,6 @@ impl World {
         pc.igloo = Igloo::open(None, &id);
         pc.igloo = Igloo::open(Some(pc.dir.clone()), &id);
         (pc.seen, pc.life) = (0, pc.life + 1);
-        self.made -= std::mem::take(&mut pc.unkept);
         self.saw("crash");
     }
 
@@ -704,9 +691,8 @@ fn whatever_happens_no_shell_is_made_or_lost_at_the_pot_tables() {
         assert!((0..PCS.len()).all(|i| !world.held(i)), "seed {seed}: something is still held");
         assert!(world.site.dues.values().all(|d| d.is_empty()), "seed {seed}: something was never counted: {:?}", world.site.dues);
         assert_eq!(world.site.balance, 0, "seed {seed}: a pot is shared out whole");
-        // Exactly: what was spent, what the Walrus gave, and the one case that
-        // can't be taken back, counted as it happened.
-        assert_eq!(world.total() + world.spent, start + world.helped + world.made, "seed {seed}");
+        // Exactly: what was spent and what the Walrus gave.
+        assert_eq!(world.total() + i64::try_from(world.spent).unwrap(), start + i64::try_from(world.helped).unwrap(), "seed {seed}");
         *seen.entry("games").or_default() += world.site.games;
         for (what, n) in &world.count {
             *seen.entry(what).or_default() += n;

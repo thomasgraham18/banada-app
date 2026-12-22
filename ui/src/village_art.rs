@@ -8,7 +8,7 @@
 //! What moves (smoke, the vane's fish, the bell, the bandstand's notes, flakes)
 //! is a piece of its own, placed by `Pose` and by where it is painted.
 
-use banada_core::village::{Decor, Once, Project};
+use banada_core::village::{Decor, Goal, Once, Project};
 use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect};
 
 use crate::{
@@ -51,6 +51,8 @@ pub enum Piece {
     Decor(Decor),
     Project(Project),
     Once(Once),
+    /// What the group raised together.
+    Goal(Goal),
     // --- As they stand in the village, where part of one is apart ---
     /// The great spruce without its baubles: each friend hangs one.
     Tree,
@@ -169,6 +171,9 @@ fn parts(piece: Piece, flag: Color32) -> Vec<Part> {
     match piece {
         Piece::Decor(d) => decor(d),
         Piece::Project(p) => project(p),
+        Piece::Goal(Goal::Lighthouse) => vec![stands(Sticker::Lighthouse, 3.2)],
+        Piece::Goal(Goal::LongTable) => vec![stands(Sticker::LongTable, 3.3)],
+        Piece::Goal(Goal::Harbour) => vec![stands(Sticker::Harbour, 3.3)],
         Piece::Once(Once::SkyLantern) => vec![Part::standing(Sticker::SkyLantern, 48.0, 80.0, 3.75)],
         Piece::Once(Once::Cocoa) => vec![stands(Sticker::Cocoa, 3.4)],
         Piece::Tree => project(Project::GreatSpruce),
@@ -418,14 +423,15 @@ mod tests {
     use crate::tokens::{Theme, AMBER, CORAL, CORAL_GLOW, CYAN, MINT, VIOLET, WARM_WHITE};
 
     #[test]
-    fn all_twenty_seven_are_a_sticker_or_draw_in_every_theme_with_no_coral() {
+    fn every_village_thing_is_a_sticker_or_draw_in_every_theme_with_no_coral() {
         let pieces: Vec<Piece> = Decor::ALL
             .iter()
             .map(|d| Piece::Decor(*d))
             .chain(Project::ALL.iter().map(|p| Piece::Project(*p)))
+            .chain(Goal::ALL.iter().map(|g| Piece::Goal(*g)))
             .chain(Once::ALL.iter().map(|o| Piece::Once(*o)))
             .collect();
-        assert_eq!(pieces.len(), 27);
+        assert_eq!(pieces.len(), 30);
         let parted = [Piece::Tree, Piece::Gate, Piece::BellFrame, Piece::Bell, Piece::Stand, Piece::Notes, Piece::Smoke,
             Piece::Flake { violet: false }, Piece::Paw];
         for theme in Theme::ALL {

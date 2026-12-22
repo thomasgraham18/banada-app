@@ -5,7 +5,7 @@ exclude = ["vendor/tiny_http"]
 resolver = "2"
 
 [workspace.package]
-version = "0.50.0"
+version = "0.51.0"
 edition = "2021"
 license = "MIT"
 
@@ -24,6 +24,10 @@ opt-level = 2
 opt-level = 2
 
 [profile.dev.package.banada-ui]
+opt-level = 2
+
+# Shells arithmetic and card shuffles: the economy suite does millions.
+[profile.dev.package.banada-core]
 opt-level = 2
 
 # Small, portable release binary (milestone item 4).

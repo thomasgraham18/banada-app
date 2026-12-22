@@ -318,7 +318,7 @@ pub(super) fn known<'de, T: DeserializeOwned, D: Deserializer<'de>>(d: D) -> Res
     Ok(Vec::<serde_json::Value>::deserialize(d)?.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect())
 }
 
-fn to_bytes(save: &IglooSave, install_id: &str) -> Vec<u8> {
+pub(super) fn to_bytes(save: &IglooSave, install_id: &str) -> Vec<u8> {
     // Plain data: this can't fail.
     let body = serde_json::to_vec_pretty(save).unwrap_or_default();
     let mut out = seal("banada-igloo", install_id, &body).into_bytes();
@@ -327,7 +327,7 @@ fn to_bytes(save: &IglooSave, install_id: &str) -> Vec<u8> {
     out
 }
 
-fn from_bytes(bytes: &[u8], install_id: &str) -> Option<IglooSave> {
+pub(super) fn from_bytes(bytes: &[u8], install_id: &str) -> Option<IglooSave> {
     let cut = bytes.iter().position(|b| *b == b'\n')?;
     let (first, body) = (&bytes[..cut], &bytes[cut + 1..]);
     let mut save: IglooSave = serde_json::from_slice(body).ok()?;
@@ -451,6 +451,8 @@ impl Igloo {
         let mut new = IglooSave { gifts: save.gifts.clone(), visits: save.visits.clone(), hands_paid: save.hands_paid, last_paid: save.last_paid, room_paid: save.room_paid.clone(), stats: save.stats.clone(), counted: save.counted.clone(), proofs: save.proofs.clone(), muted: save.muted, edited: save.edited, ..IglooSave::default() };
         // What the village built is everybody's: it stays.
         new.village.built = save.village.built.clone();
+        new.village.raised = save.village.raised.clone();
+        new.village.keepsakes = save.village.keepsakes.clone();
         new.poker = save.poker.after_wipe(everything);
         if !everything {
             new = IglooSave {

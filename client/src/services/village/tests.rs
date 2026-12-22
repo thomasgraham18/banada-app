@@ -2,6 +2,8 @@
 
 use std::{path::PathBuf, sync::Mutex};
 
+use banada_core::village::{GoalNews, Raised};
+
 use super::*;
 
 const ID: &str = "0123456789abcdef0123456789abcdef";
@@ -465,4 +467,76 @@ fn a_void_that_is_turned_away_says_to_sign_in_and_keeps_the_hold() {
     }
     rig.pass(300);
     assert_eq!((rig.holds(), rig.save().shells, says(&rig).as_str()), (None, 100u32.into(), Note::Back.words()));
+}
+
+fn raising(goal: &str, mine: u8) -> Site {
+    let news = GoalNews { goal: goal.into(), given: 3, needed: 30, names: vec!["Sam".into()], mine };
+    Site::Open { news: News { goal: Some(news), ..News::default() }, at: Instant::now() }
+}
+
+fn share(rig: &mut Rig) -> bool {
+    let igloo = rig.igloo.as_mut().unwrap();
+    rig.village.share(igloo)
+}
+
+#[test]
+fn a_share_spends_the_whole_price_or_none_of_it() {
+    for (word, taken, shells, note) in [(Word::Ok, 1, 400u32, Note::Shared), (Word::Already, 0, 500, Note::AllGiven), (Word::Full, 0, 500, Note::Stands), (Word::No, 0, 500, Note::No)] {
+        let mut rig = Rig::new("share");
+        rig.igloo().update(|s| s.shells = 500u32.into());
+        rig.village.site = raising("lighthouse", 0);
+        rig.answers([said(word, taken)]);
+        assert!(share(&mut rig));
+        // No village yet: the least a share costs.
+        assert_eq!((rig.save().shells, rig.save().total(), rig.holds()), (400u32.into(), 500u32.into(), Some(100)));
+        assert!(!share(&mut rig), "one at a time");
+        rig.run();
+        assert_eq!((rig.asked()[0].act, rig.asked()[0].thing.as_str()), (Act::Share, "lighthouse"));
+        assert_eq!((rig.save().shells, rig.save().total(), rig.holds()), (shells.into(), shells.into(), None));
+        assert_eq!(rig.village.share_status(&rig.save()).unwrap(), note.words());
+    }
+}
+
+#[test]
+fn an_unsure_share_is_voided_and_returns_or_settles() {
+    for (answer, shells) in [(said(Word::Void, 0), 500u32), (said(Word::Ok, 1), 400)] {
+        let mut rig = Rig::new("share-unsure");
+        rig.igloo().update(|s| s.shells = 500u32.into());
+        rig.village.site = raising("lighthouse", 0);
+        rig.answers([Posted::Unsure, answer]);
+        assert!(share(&mut rig));
+        rig.run();
+        // Banada closed and opened again while it was still unsettled.
+        rig.restart();
+        rig.run();
+        rig.pass(5);
+        let asked = rig.asked();
+        assert!(asked.len() == 2 && asked[1].void && asked[1].id == asked[0].id && asked[1].act == Act::Share);
+        assert_eq!((rig.save().shells, rig.holds()), (shells.into(), None));
+    }
+}
+
+#[test]
+fn a_share_needs_a_goal_the_shells_and_one_of_the_ten_left() {
+    let mut rig = Rig::new("share-can");
+    rig.village.site = raising("lighthouse", 0);
+    assert!(rig.village.can_share(&rig.save(), 100u32.into()));
+    assert!(!rig.village.can_share(&rig.save(), 101u32.into()));
+    for site in [open(), Site::Old, Site::Closed, raising("moat", 0), raising("lighthouse", 10)] {
+        rig.village.site = site;
+        assert!(!rig.village.can_share(&rig.save(), 100u32.into()));
+        assert!(!share(&mut rig));
+    }
+    assert_eq!(rig.save().shells, 100);
+}
+
+#[test]
+fn what_stands_and_who_keeps_it_stays_known() {
+    let mut rig = Rig::new("raised");
+    let raised = vec![Raised { goal: "lighthouse".into(), mine: true }, Raised { goal: "harbour".into(), mine: false }, Raised { goal: "moat".into(), mine: true }];
+    rig.village.site = Site::Open { news: News { raised, ..News::default() }, at: Instant::now() };
+    rig.poll();
+    rig.restart();
+    assert_eq!(rig.save().village.raised, [Goal::Lighthouse, Goal::Harbour]);
+    assert_eq!(rig.save().village.keepsakes, [Goal::Lighthouse]);
 }

@@ -12,7 +12,7 @@
 use banada_core::{
     buddy::{growth, Card, Doing, Feat, Friend, NightBest, Stage, Standing, DAY_POINTS},
     pc_card::{PackNews, PcCard},
-    village::{clean_spot, Decor, Once, Project},
+    village::{clean_spot, Decor, Goal, Once, Project},
     song::Song,
     visit::Treat,
 };
@@ -316,13 +316,16 @@ enum Stand {
     Person(usize),
     /// The other projects, after the last.
     Project(Project),
+    /// What the group raised together, at the far end.
+    Raised(Goal),
 }
 
 /// The village in order: the gate, everyone, then what else was built.
-fn stands(people: usize, built: &[Project]) -> Vec<Stand> {
+fn stands(people: usize, built: &[Project], raised: &[Goal]) -> Vec<Stand> {
     let gate = built.contains(&Project::Arch).then_some(Stand::Gate);
     let after = village_row::AFTER.into_iter().filter(|p| built.contains(p)).map(Stand::Project);
-    gate.into_iter().chain((0..people).map(Stand::Person)).chain(after).collect()
+    let raised = raised.iter().copied().map(Stand::Raised);
+    gate.into_iter().chain((0..people).map(Stand::Person)).chain(after).chain(raised).collect()
 }
 
 /// A friend's place. `court`: a ruling is about them today.
@@ -382,13 +385,14 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
     let size = if short { 0.75 } else { 1.0 };
     let head = if short { 68.0 } else { HEAD_ROOM };
     let under = if short { 4.0 } else { UNDER };
-    let stands = stands(places.len(), &village.save.built);
+    let stands = stands(places.len(), &village.save.built, &village.save.raised);
     let widths: Vec<f32> = stands
         .iter()
         .map(|stand| match *stand {
             Stand::Gate => village_row::project_width(Project::Arch, size),
             Stand::Person(i) => places[i].spots().width,
             Stand::Project(p) => village_row::project_width(p, size),
+            Stand::Raised(goal) => village_row::goal_width(goal, size),
         })
         .collect();
     let rows = rows(&widths, ui.available_width());
@@ -446,6 +450,7 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
         let head = row.iter().fold(head, |head, &(i, _)| match stands[i] {
             Stand::Gate => head.max(village_row::project_height(Project::Arch, size)),
             Stand::Project(p) => head.max(village_row::project_height(p, size)),
+                Stand::Raised(goal) => head.max(village_row::goal_height(goal, size)),
             Stand::Person(_) => head,
         });
         let room = if short { 36.0 } else { 56.0 };
@@ -510,6 +515,10 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
                 }
                 Stand::Gate => Project::Arch,
                 Stand::Project(p) => p,
+                Stand::Raised(goal) => {
+                    village_row::paint_goal(ui.painter(), goal, foot, size);
+                    continue;
+                }
             };
             let moved = village_row::paint_project(ui.painter(), project, foot, size, &glows, village, time);
             moving |= moved && ui.is_rect_visible(slot);
@@ -948,10 +957,10 @@ mod tests {
     #[test]
     fn the_gate_goes_first_and_the_rest_last() {
         use Project::*;
-        assert_eq!(stands(2, &[]), [Stand::Person(0), Stand::Person(1)]);
+        assert_eq!(stands(2, &[], &[]), [Stand::Person(0), Stand::Person(1)]);
         let built = [Wish, Arch, Bell, GreatSpruce, Walrus, Bandstand];
         let p = Stand::Project;
-        assert_eq!(stands(1, &built), [Stand::Gate, Stand::Person(0), p(GreatSpruce), p(Bell), p(Bandstand), p(Walrus), p(Wish)]);
+        assert_eq!(stands(1, &built, &[]), [Stand::Gate, Stand::Person(0), p(GreatSpruce), p(Bell), p(Bandstand), p(Walrus), p(Wish)]);
     }
 
     /// With no friends the village isn't drawn, whatever was bought.
@@ -959,7 +968,7 @@ mod tests {
     fn nothing_is_drawn_without_friends() {
         let ctx = egui::Context::default();
         kit::setup(&ctx);
-        let save = crate::games::village::VillageSave { owned: Decor::ALL.to_vec(), out: Decor::ALL.to_vec(), built: Project::ALL.to_vec(), last_wish: None, pending: None };
+        let save = crate::games::village::VillageSave { owned: Decor::ALL.to_vec(), out: Decor::ALL.to_vec(), built: Project::ALL.to_vec(), ..Default::default() };
         let finishes = Finishes::new();
         let scene = Scene { save: &save, finishes: &finishes, playing: true, came: None, site: &Site::Unknown, burst: None };
         let mine = You { key: "me".into(), card: friend("Me", 0).card, standing: Standing::default(), pc: None, news: None, shares_pc: false, shares_news: false, shares_song: false, song: None, offline: false };

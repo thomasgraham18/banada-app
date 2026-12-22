@@ -7,21 +7,39 @@ Semantic Versioning.
 
 ## [Unreleased]
 
-### Added
+### Behind the scenes
 
+- Banada Admin can open a pretend friend (Today > Only me): the installed Banada as somebody's very first start, with
+  the name, role and approval you pick, against a pretend site on your PC. It starts from zero every time.
+
+## [0.51.0] - 2026-12-22
+
+### Added
+- **Raise something together:** one building at a time, raised by the whole group with no deadline: Isla's
+  lighthouse, the long table or the old harbour. A share costs a day of your own village's income, ten at most
+  each. Home shows how far it is and who gave. It then stands in everyone's village, and givers keep a keepsake.
 - Banada Admin: **let people or a Discord role into a closed game.** "Sync everyone" takes all of that back again.
   Needs the new site server.
 - **A helper in Discord:** someone the owner picks can let a waiting friend in and restart the Minecraft server,
   nothing else. The restart is off until "Restart from Discord" is turned on on the Server page, and players get a
   minute's warning.
 
-### Behind the scenes
+### Changed
 
-- Banada Admin can open a pretend friend (Today > Only me): the installed Banada as somebody's very first start, with
-  the name, role and approval you pick, against a pretend site on your PC. It starts from zero every time.
+- **Levels:** the first levels of every climb cost much less, so a prestige is no longer followed by a long wait. The
+  last ones cost more.
+- **Brick by Brick:** the crew works 12 hours after you leave, up from 8. Long nights still adds two more each.
+
+### Fixed
+
+- Playing for shells: a buy-in that was handed back while the site was away, and then turned out to be lost, is now
+  paid from the next shells you earn. Before, spending it first made it free.
+
+### Behind the scenes
 - Banada Admin: Friends > People lists everyone in your Discord server, with who is not on Banada, how often and how
   recently the others use it, and a message you can copy to any one of them.
 - Release notes are no longer cut off at "Mr.".
+- Holding a block of ice with the mouse now thaws it, so a new buddy can be chosen without the keyboard.
 
 ## [0.50.0] - 2026-12-22
 
