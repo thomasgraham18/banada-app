@@ -171,6 +171,8 @@ pub struct App {
     help_counted: bool,
     /// The site's doorbell: it rings when there is something new.
     doorbell: Doorbell,
+    /// `access`, as of the last frame.
+    access: Option<bool>,
     /// What the tray icon shows now: who, holding a parcel or not, and its words.
     tray_shows: Option<(kit::buddy::Dressed, bool, String)>,
     /// The sidebar was opened in a window too narrow for it (not saved).
@@ -229,6 +231,7 @@ impl App {
             };
             features::all(&mut cx)
         };
+        let let_in = access(settings.get());
         let mut app = App {
             features,
             page: Page::Home,
@@ -261,6 +264,7 @@ impl App {
             wrapped: Default::default(),
             help_counted: false,
             doorbell: Default::default(),
+            access: let_in,
             tray_shows: None,
             opened_narrow: false,
             close_blocked: false,
@@ -619,6 +623,13 @@ impl App {
             Some(Mine::Known(me)) => self.settings.update(|s| account::know(s, *me)),
             Some(Mine::Waiting) => self.settings.update(|s| s.account.iter_mut().for_each(|a| a.approved = false)),
             None => {}
+        }
+        // Signed in, or let in since: the site may have refused the pack list
+        // and the doorbell until now, so ask both again.
+        let access = access(self.settings.get());
+        if std::mem::replace(&mut self.access, access) != access {
+            self.content.check_again();
+            self.doorbell.ask_again();
         }
         let used = [(self.pc_check.just_checked(), Tool::CheckPc), (self.help.connected(), Tool::Help)];
         for (_, tool) in used.into_iter().filter(|(now, _)| *now) {
@@ -1604,6 +1615,11 @@ fn shares_song(settings: &crate::services::settings::Settings) -> bool {
         && !settings.sign_in_needed
         && settings.account.as_ref().is_none_or(|a| a.approved)
         && buddy::has_buddy(settings)
+}
+
+/// Who this PC is to the site: nobody, or a player who is in or still waiting.
+fn access(settings: &crate::services::settings::Settings) -> Option<bool> {
+    settings.account.as_ref().map(|a| a.approved)
 }
 
 /// Seconds since 1970.

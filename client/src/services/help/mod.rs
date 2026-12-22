@@ -138,6 +138,10 @@ impl Help {
             let over = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&shared, &set, &mut session)))
                 .unwrap_or_else(|_| Over::Failed("Something went wrong inside Banada. Try again.".into()));
             log::info(format!("help session over: {over:?}"));
+            // The owner sees why in their Inbox, without being told.
+            if let Over::Failed(why) = &over {
+                tell_owner(Some(why));
+            }
             // RustDesk is closed by now (that cut the owner off); the goodbye
             // to the site comes last, since it may be slow.
             set(State::Over(over));
@@ -195,6 +199,18 @@ impl Help {
         self.shared.set(state);
     }
 }
+
+/// How a request went, for the owner's Inbox. A later one that gets through
+/// marks a failure there as sorted.
+fn tell_owner(error: Option<&str>) {
+    super::report::outcome("help", "remote-help", "", error);
+}
+
+/// A friend who gave up on the download after this long didn't get help either.
+const GAVE_UP: Duration = Duration::from_secs(60);
+
+const DOWNLOAD_STOPPED: &str = "The download of the remote help program kept stopping. Check your internet connection, then press \
+                                Request help again: it carries on from where it got to.";
 
 /// Sends one `/help` post; gives the site's HTTP status.
 type Post = Arc<dyn Fn(&HelpPost) -> Result<u16, Error> + Send + Sync>;
@@ -286,18 +302,28 @@ fn run(shared: &Shared, set: &dyn Fn(State), asked: &mut Option<String>) -> Over
     if let Err(e) = std::fs::create_dir_all(&data) {
         return Over::Failed(Error::io(&data, e).user_message());
     }
+    let started = Instant::now();
     let mut done = 0u64;
+    // `n` is how much is here in all, not what just came.
     let mut on_bytes = |n: u64| {
-        done += n;
+        done = n;
         set(State::Preparing(Some((done as f32 / remote_help::SIZE as f32).min(1.0))));
     };
     step("getting the RustDesk program ready");
     let exe = match remote_help::ensure(&data, &shared.stop, &mut on_bytes) {
         Ok(exe) => exe,
-        Err(_) if shared.stopping() => return Over::Stopped,
+        Err(_) if shared.stopping() => {
+            if started.elapsed() >= GAVE_UP {
+                tell_owner(Some(&format!("They cancelled after {} with {} of {} MB downloaded.", minutes(started.elapsed()), megabytes(done), megabytes(remote_help::SIZE))));
+            }
+            return Over::Stopped;
+        }
         Err(e) => {
-            log::error(format!("help: couldn't get RustDesk: {e}"));
-            return Over::Failed(e.user_message());
+            log::error(format!("help: couldn't get RustDesk after {} of {} MB: {e}", megabytes(done), megabytes(remote_help::SIZE)));
+            return Over::Failed(match e {
+                Error::Network { .. } => DOWNLOAD_STOPPED.into(),
+                e => e.user_message(),
+            });
         }
     };
     set(State::Preparing(None));
@@ -344,9 +370,22 @@ fn run(shared: &Shared, set: &dyn Fn(State), asked: &mut Option<String>) -> Over
         None => Over::Stopped,
         Some(Ok(200)) => {
             step("help requested");
+            tell_owner(None);
             watch(&mut host, &session, &post, shared, set, &Timing::REAL)
         }
         Some(answer) => refused(&answer, CUT_OFF),
+    }
+}
+
+/// Whole megabytes, as the bar and the owner say it.
+pub fn megabytes(bytes: u64) -> u64 {
+    bytes / 1_000_000
+}
+
+fn minutes(time: Duration) -> String {
+    match time.as_secs().div_ceil(60) {
+        1 => "a minute".into(),
+        n => format!("{n} minutes"),
     }
 }
 
