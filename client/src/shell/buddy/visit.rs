@@ -153,8 +153,8 @@ impl Wave {
 /// `jams`: there is music; `k`: how large the scene is drawn. True when the
 /// wave button was pressed.
 #[allow(clippy::too_many_arguments)]
-pub fn paint(ui: &mut egui::Ui, guest: &Guest, host: &Dressed, mood: Mood, ground: egui::Pos2, x: f32, moves: bool, jams: bool, k: f32, wave: &Wave) -> bool {
-    let dressed = Dressed::from_card(&guest.card);
+pub fn paint(ui: &mut egui::Ui, guest: &Guest, crown: bool, host: &Dressed, mood: Mood, ground: egui::Pos2, x: f32, moves: bool, jams: bool, k: f32, wave: &Wave) -> bool {
+    let dressed = Dressed { crown, ..Dressed::from_card(&guest.card) };
     let size = SIZE * dressed.relative_size() * k;
     // It looks at the one at home (which paces its line while installing).
     let faces_left = !matches!(mood, Mood::Installing(_) | Mood::FriendIn);

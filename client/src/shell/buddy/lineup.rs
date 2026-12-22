@@ -194,17 +194,25 @@ struct Place<'a> {
     news: Option<&'a PackNews>,
     /// Their Banada can take a treat.
     treats: bool,
+    /// Best at yesterday's hands of the day.
+    crown: bool,
+}
+
+impl Place<'_> {
+    fn dressed(&self) -> Dressed {
+        Dressed { crown: self.crown, ..Dressed::from_card(self.card) }
+    }
 }
 
 /// Nothing at all until there is someone besides the player. Returns the key
 /// of the friend the player sends their buddy to, and the treat to go with it.
 /// `short`: the window is low, so the village is drawn smaller.
 #[allow(clippy::too_many_arguments)]
-pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: bool, now: u64, outing: &Outing, short: bool) -> Option<(String, Option<Treat>)> {
+pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: bool, now: u64, outing: &Outing, short: bool, crown: bool) -> Option<(String, Option<Treat>)> {
     if others.is_empty() {
         return None;
     }
-    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false });
+    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, crown });
     let theirs = others.iter().map(|f| Place {
         key: &f.key,
         owner: owner(f),
@@ -214,6 +222,7 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: boo
         pc: f.pc.as_ref(),
         news: f.news.as_ref().filter(|n| n.fresh(now)),
         treats: f.treats,
+        crown: f.crown,
     });
     let places: Vec<Place> = me.into_iter().chain(theirs).collect();
     // Whose card is open.
@@ -293,7 +302,7 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: boo
 /// One buddy outside, its ground `head` under the top of its place, its words
 /// `under` their usual line and itself `size` times as large as on the board. True when it was clicked.
 fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under): (f32, f32), size: f32) -> bool {
-    let dressed = Dressed::from_card(place.card);
+    let dressed = place.dressed();
     // The aura of somebody who isn't here keeps still.
     let time = super::aura_time(ui, &dressed, moves && place.here);
     let painter = ui.painter();
@@ -415,7 +424,7 @@ fn muted(ui: &mut egui::Ui, words: &str) {
 
 /// The buddy with its name and whose it is.
 fn card_top(ui: &mut egui::Ui, place: &Place, moves: bool) {
-    let dressed = Dressed::from_card(place.card);
+    let dressed = place.dressed();
     let time = super::aura_time(ui, &dressed, moves && place.here);
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(vec2(PLACE, TALL), Sense::hover());

@@ -132,6 +132,7 @@ pub fn draw(ui: &mut egui::Ui, key: &str, f: &mut EditForm) -> Option<Gift> {
             hat: f.now.wearing.filter(|_| f.now.stage.unwrap_or(f.natural) > Stage::Hatchling),
             wear: None,
             night: f.now.night,
+            crown: false,
         };
         let (rect, _) = ui.allocate_exact_size(vec2(150.0, 170.0), Sense::hover());
         paint_stage(ui.painter(), &dressed, rect.center_bottom() - vec2(0.0, 12.0), 100.0, Pose::default(), None);

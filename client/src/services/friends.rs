@@ -94,6 +94,8 @@ struct Answer {
     waiting: bool,
     /// The owner's newest buddy wipe.
     wipe: Option<Wipe>,
+    /// The player wears the crown of the hands of the day.
+    crown: bool,
     /// Which session it was for (`account::is_current`).
     turn: u64,
 }
@@ -156,6 +158,11 @@ fn read_visit(status: u16, answer: &[u8]) -> (Sent, bool) {
     (sent, false)
 }
 
+/// The player's own `"crown": true` in the lineup's answer.
+fn parse_crown(answer: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(answer).ok().and_then(|a| a.get("crown")?.as_bool()).unwrap_or(false)
+}
+
 type Send = Arc<dyn Fn(&CardPost) -> Result<Answer, String> + std::marker::Send + Sync>;
 
 /// Add what the player chose to share to a post with a card. `pc` is only
@@ -187,6 +194,8 @@ pub struct Friends {
     keys: Option<Vec<String>>,
     came: Option<(Friend, Instant)>,
     mine: Option<Mine>,
+    /// The player's own crown, as the last answer had it.
+    crown: bool,
     /// The owner's gifts from the last answer, for the shell.
     gifts: Vec<Gift>,
     /// Gift ids put in, for the next post.
@@ -227,7 +236,7 @@ impl Default for Friends {
             match status {
                 200 => {
                     let friends = parse_lineup(&answer).ok_or_else(|| "the answer isn't a lineup".to_owned())?;
-                    Ok(Answer { friends, keys: parse_lineup_keys(&answer), me: parse_me(&answer), gifts: parse_gifts(&answer), visits: parse_visits(&answer), backs: parse_backs(&answer), taken: parse_taken(&answer), wipe: parse_wipe(&answer), waiting: false, turn })
+                    Ok(Answer { friends, keys: parse_lineup_keys(&answer), me: parse_me(&answer), gifts: parse_gifts(&answer), visits: parse_visits(&answer), backs: parse_backs(&answer), taken: parse_taken(&answer), wipe: parse_wipe(&answer), crown: parse_crown(&answer), waiting: false, turn })
                 }
                 403 => Ok(Answer { waiting: true, turn, ..Answer::default() }),
                 _ => Err(format!("the site answered {status}")),
@@ -253,6 +262,7 @@ impl Friends {
             keys: None,
             came: None,
             mine: None,
+            crown: false,
             gifts: Vec::new(),
             got: Vec::new(),
             taken: Vec::new(),
@@ -394,6 +404,16 @@ impl Friends {
         }
     }
 
+    /// Does the player wear the crown of the hands of the day?
+    pub fn crown(&self) -> bool {
+        self.crown
+    }
+
+    /// Does this friend? (By lineup key; empty is the player.)
+    pub fn crowned(&self, key: &str) -> bool {
+        if key.is_empty() { self.crown } else { self.list.iter().any(|f| f.key == key && f.crown) }
+    }
+
     /// The species other friends hold, as of the last answer: a new buddy
     /// rolls among the rest. Empty if the site hasn't said (then it is a
     /// plain roll; the site's own count still shows on the owner's page).
@@ -503,10 +523,12 @@ impl Friends {
                     // Nobody to show, and no hurry to ask again.
                     self.failed = true;
                     self.list.clear();
+                    self.crown = false;
                     self.answered = None;
                     return;
                 }
                 self.keys = answer.keys;
+                self.crown = is_current && answer.crown;
                 answer.friends
             }
             Err(why) => {
@@ -618,6 +640,18 @@ impl Friends {
         self.send = Arc::new(move |_| Ok(Answer { friends: shown.clone(), ..Answer::default() }));
         self.came = None;
         self.list = list;
+    }
+
+    /// The player and the first friend of a made-up lineup wear the crown,
+    /// or nobody does.
+    #[cfg(any(debug_assertions, feature = "ui-testing"))]
+    pub fn test_crown(&mut self, on: bool) {
+        if let Some(first) = self.list.first_mut() {
+            first.crown = on;
+        }
+        self.crown = on;
+        let shown = self.list.clone();
+        self.send = Arc::new(move |_| Ok(Answer { friends: shown.clone(), crown: on, turn: u64::MAX, ..Answer::default() }));
     }
 
     /// As if the lineup's answer brought this visit: the shell puts it in the

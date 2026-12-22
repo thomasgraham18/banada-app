@@ -44,7 +44,7 @@ pub fn show(
         kit::page_scroll(ui, |ui| {
             if has_buddy {
                 let awake = lineup::anyone_here(friends.others());
-                nav = buddy.home_scene(ui, cx.settings, igloo, content.owner().unwrap_or("the owner"), awake, k, &|visit| friends.waving(visit));
+                nav = buddy.home_scene(ui, cx.settings, igloo, content.owner().unwrap_or("the owner"), awake, k, &|visit| friends.waving(visit), &|key| friends.crowned(key));
             } else {
                 buddy::empty_scene(ui, k);
             }
@@ -56,7 +56,7 @@ pub fn show(
                 let you = lineup::you(settings, || pc::card(move || wake.request_repaint()), now);
                 let how = |key: &str| friends.outing(key);
                 let outing = lineup::Outing { name: &settings.buddy.name, hidden: settings.appear_offline, how: &how, shells: igloo.shells, treats_left: visits::treats_left(igloo, now) };
-                if let Some((key, treat)) = lineup::show(ui, you.as_ref(), friends.others(), buddy.moves(), now, &outing, short) {
+                if let Some((key, treat)) = lineup::show(ui, you.as_ref(), friends.others(), buddy.moves(), now, &outing, short, friends.crown()) {
                     nav = Some(Nav::SendVisit(key, treat));
                 }
                 ui.add_space(if short { 0.0 } else { space::S });
