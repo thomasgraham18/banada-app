@@ -7,6 +7,9 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- Banada can now count shells far past four billion.
+
 ### Fixed
 - The dealer is called **Mr. Walrus** everywhere; some pages still said "the Old Walrus".
 - Igloo 21 wrote "the walrus" in some places and "the Walrus" in others.
