@@ -162,6 +162,10 @@ fn look_card(ui: &mut egui::Ui, cx: &mut Cx) {
             }
             ui.label(RichText::new(format!("Graphics. {}", graphics.about())).color(kit::pal::muted()));
         });
+        let mut rests = cx.settings.get().rest_when_away;
+        if ui.checkbox(&mut rests, "Pause animations when I click away").changed() {
+            cx.settings.update(|s| s.rest_when_away = rests);
+        }
         ui.add_space(space::S);
         ui.horizontal_wrapped(|ui| {
             if let Some(zoom) = kit::zoom::picker(ui, cx.settings.get().zoom) {
@@ -229,6 +233,15 @@ fn habits_card(ui: &mut egui::Ui, cx: &mut Cx) {
         );
         if shown.changed() {
             cx.settings.update(|s| s.skip_player = !player);
+        }
+        if super::buddy::has_buddy(cx.settings.get()) {
+            ui.add_space(space::M);
+            let on = cx.settings.get().buddy.tour.is_some();
+            let hint = "Mr. Walrus's two-minute tour of Banada.";
+            if ui.add_enabled_ui(!on, |ui| kit::small_button(ui, "Show me around", true)).inner {
+                cx.settings.update(|s| s.buddy.tour = Some(Default::default()));
+            }
+            ui.label(RichText::new(hint).color(kit::pal::muted()));
         }
     });
 }

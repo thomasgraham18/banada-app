@@ -270,6 +270,10 @@ fn table_pay(save: &mut IglooSave, held: Held, over: &Settled) {
     let left = (u64::from(held.shells) + u64::from(over.back)).saturating_sub(u64::from(over.staked));
     // Paid out, so never clamped to `PURSE`.
     save.shells += Shells::from(left);
+    // A bet for fun holds nothing.
+    if held.shells > 0 {
+        crate::games::stats::tonight(save, left as i64 - i64::from(held.shells));
+    }
     if over.bonus {
         table_bonus(save);
     }

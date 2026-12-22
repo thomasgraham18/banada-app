@@ -513,7 +513,7 @@ pub(super) fn section() -> (Section, Vec<Number>) {
     let section = Section {
         id: "first-week",
         title: "Brick by Brick: the first week".into(),
-        lead: format!("A brand new friend: {} welcome shells and the 100 shell tour, then only Brick by Brick. They buy everything they can afford whenever they look, and tap {TAPS_A_SECOND} times a second in {TAP_BURST} second bursts for the first ten minutes. They first open Banada at {INSTALL_HOUR}:00.", economy::WELCOME),
+        lead: format!("A brand new friend: {} welcome shells and Mr. Walrus's tour and head start, then only Brick by Brick. They buy everything they can afford whenever they look, and tap {TAPS_A_SECOND} times a second in {TAP_BURST} second bursts for the first ten minutes. They first open Banada at {INSTALL_HOUR}:00.", economy::WELCOME),
         findings,
         charts: vec![chart("What was waiting at each visit", note, Shape::Line, "Day", "Shells", true, series.collect())],
         tables,

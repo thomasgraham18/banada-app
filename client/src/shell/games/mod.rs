@@ -198,6 +198,11 @@ impl Games {
         again
     }
 
+    /// Igloo 21 as it is played alone with the Walrus, for his tour.
+    pub fn solo_table(&mut self) {
+        self.cards.solo();
+    }
+
     /// The player went to another page.
     pub fn left(&mut self, page: Page) {
         match page {

@@ -32,7 +32,8 @@ pub(crate) enum Village {
 }
 
 impl Village {
-    pub(crate) const ALL: [Village; 3] = [Village::Richest, Village::Level, Village::Collector];
+    // Richest last: a newcomer can catch the others at the first two.
+    pub(crate) const ALL: [Village; 3] = [Village::Level, Village::Collector, Village::Richest];
 
     pub(crate) fn name(self) -> &'static str {
         match self {

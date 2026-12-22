@@ -302,6 +302,7 @@ pub(super) fn earn_day(save: &mut IglooSave, kind: &Kind, friends: &[Friend], da
     economy::opened(save, days);
     let hut = save.bricks.has(Landmark::Hut);
     economy::hut_sardine(save, hut);
+    bricks::head_start(save, now);
     bricks::back(save, now);
     economy::hands(save, day);
     let stage = Stage::of(days, days * 5);

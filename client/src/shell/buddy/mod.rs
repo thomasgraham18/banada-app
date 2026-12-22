@@ -418,6 +418,8 @@ enum Up {
 }
 
 pub struct BuddyUi {
+    /// Back after a long while: Home sums it up until "Okay".
+    pub welcome: bool,
     /// Thaw & Order and the trophies, as the shell last worked them out.
     pub talk: crate::shell::games::room::talk::Shown,
     /// Time in its games: the day, when last seen playing, how long so far.
@@ -532,6 +534,7 @@ pub struct BuddyUi {
 impl Default for BuddyUi {
     fn default() -> Self {
         BuddyUi {
+            welcome: false,
             talk: Default::default(),
             together: None,
             hatch: Default::default(),
@@ -668,6 +671,8 @@ impl BuddyUi {
                 s.buddy.hatched_at = s.buddy.styled;
                 s.buddy.gradual = Some(true);
                 s.buddy.told_open = 0;
+                // Mr. Walrus shows a new buddy's friend round.
+                s.buddy.tour = Some(Default::default());
             }),
             None => {}
         }
@@ -1195,11 +1200,12 @@ impl BuddyUi {
             None => self.small_talk(ui.ctx(), focused, settings, owner, guest.as_ref()),
         };
         let mut act = Act::default();
-        // Out of focus it waits; without movement there is nothing to show.
+        // Its news waits until it is looked at; without movement there is nothing to show.
         if focused || !moves {
             self.show_off_at(time, moves);
         }
-        if moves && focused {
+        let moving = moves && kit::smooth::watched(ui.ctx());
+        if moving {
             act = self.act(time, &dressed, size);
             if let Some(t) = self.petted.map(|at| at.elapsed().as_secs_f32() / PETTED.as_secs_f32()).filter(|t| *t < 1.0) {
                 act = Act { play: Some((Play::Happy, f64::from(t * PETTED.as_secs_f32()))), ..Act::default() };
@@ -1260,7 +1266,7 @@ impl BuddyUi {
             None => paint_prop(ui.painter(), self.mood, self.visitor.as_ref(), pos2(prop_x, ground), drawn, k, asleep),
         }
         if self.jams() {
-            jam::paint_notes(ui.painter(), &dressed, pos2(home_x, ground), drawn, (moves && focused).then_some(time));
+            jam::paint_notes(ui.painter(), &dressed, pos2(home_x, ground), drawn, moving.then_some(time));
         }
         if let Some(guest) = &guest {
             let now = crate::shell::now_secs();

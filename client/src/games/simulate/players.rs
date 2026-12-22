@@ -26,6 +26,7 @@ use crate::{
     services::{deeds::Deed, notify::Notifications, settings::SettingsStore},
     shell::{
         buddy::{growth, unlocks::Opened},
+        tour::GIFT,
         Page,
     },
 };
@@ -158,11 +159,11 @@ pub(super) struct Scenario {
 }
 
 impl Scenario {
-    /// The main plan: the app as it is, plus the two things still being built,
-    /// the 100 shell tour on day 1 and a held back game every two weeks.
+    /// The main plan: the app as it is, with Mr. Walrus's tour on day 1 and
+    /// a held back game every two weeks.
     pub(super) const AS_IS: Scenario = Scenario {
         games_day: None,
-        tour: 100,
+        tour: GIFT,
         held: &[(10, "Cold Bluff"), (24, "Icefall and Under the Ice"), (38, "Whiteout"), (52, "Snow Doodle")],
     };
 }
@@ -444,6 +445,11 @@ impl Player {
         }
         let hut = self.save.bricks.has(Landmark::Hut);
         economy::hut_sardine(&mut self.save, hut);
+        if self.habit.does.bricks && self.bricks_open() {
+            if let Some(pile) = bricks::head_start(&mut self.save, self.now) {
+                self.earn(Source::Village, pile);
+            }
+        }
         self.grow();
         let back = bricks::back(&mut self.save, self.now);
         if let Some(away) = back {
