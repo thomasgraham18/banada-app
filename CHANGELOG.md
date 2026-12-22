@@ -15,6 +15,10 @@ Semantic Versioning.
 - **The keeper:** meet Ellie Mae, on Home. She walks the lanterns in the evening and at night and sleeps by day.
   Give her a belly rub. Everybody has a different name for her.
 
+### Changed
+- **Friends' cards** are full profiles now: a big buddy that waves, their level, what they're up to,
+  trophies, achievements and best games. The PC is one line you can open.
+
 ### Behind the scenes
 - Banada Bot can answer a friend as their buddy when they mention it. Off until the owner turns it on in Discord.
 

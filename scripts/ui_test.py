@@ -617,7 +617,14 @@ def states(mcp, look):
     settle()
     press(reach(mcp, "Pixel, Sam"))
     look("friend-card")
+    press(reach(mcp, "PC, "))
+    look("friend-card-pc")
     escape()
+    # One who shares little, and the player's own.
+    for name, who in [("friend-card-bare", "Comet, Kim"), ("own-card", ", You")]:
+        press(reach(mcp, who))
+        look(name)
+        escape()
     do("visit Bolt")
     do("visit Pixel sardine 3")
     do("visit Moose footprints wander 1")

@@ -8,6 +8,7 @@
 //! going on, else `talk` (when it speaks and what about) with the words in
 //! `smalltalk` and the running jokes in `jokes`. While music plays it dances:
 //! `jam`. A friend's buddy over for a visit: `visit`.
+//! The row of friends on Home: `lineup`; the card it opens: `profile`.
 
 mod growth;
 mod hatch;
@@ -22,6 +23,7 @@ pub(in crate::shell) use page::day_words;
 mod corner;
 mod ellie;
 mod potter;
+mod profile;
 mod quiz;
 mod smalltalk;
 mod story;
