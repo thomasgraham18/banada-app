@@ -53,6 +53,8 @@ pub enum When {
     Wears(Hat),
     Only(Stage),
     AtLeast(Stage),
+    /// It is Starborn.
+    Starlit,
     Now(Part),
     /// Banada is mostly opened in this part of the day.
     Usually(Part),
@@ -226,6 +228,7 @@ pub const TOPICS: &[Topic] = &[
     topic(Hello, 40, &[Dates((4, 1), (4, 1))], &["I sold the igloo. April Fools! I'd never.", "Your shoelace is a fish. April Fools!"]),
     topic(Hello, 16, &[Only(Stage::Hatchling)], &["You're so big!", "Hi! I grew a bit. Look. No, look closer.", "You came back! You do that every time!", "Is this still my ice cube? It feels smaller."]),
     topic(Hello, 10, &[AtLeast(Stage::Elder)], &["There you are, old friend.", "After all this time I still get up when you come in."]),
+    topic(Hello, 14, &[Starlit], &["There you are. I could see you coming from up there."]),
     topic(Hello, 14, &[Trait("NIGHT OWL"), Now(Part::Night)], &["I stayed up. I had a feeling about you.", "Our time of day. Finally."]),
     topic(Hello, 14, &[Trait("EARLY BIRD"), Now(Part::Morning)], &["Up with the sun, both of us. Look at that sky.", "Early birds! We get the good snow."]),
     topic(Hello, 14, &[Trait("EARLY BIRD"), Now(Part::Night)], &["It's way past our bedtime. Yawn. Hi."]),
@@ -369,6 +372,13 @@ pub const TOPICS: &[Topic] = &[
         "Old buddies know: the best things are small and come by often.",
         "If I could pick again, I'd hatch right here.",
         "I've forgotten many things. Never the first time you said my name.",
+    ]),
+
+    topic(Remark, 12, &[Starlit], &[
+        "I'm down here and up there. It's fine. Don't think about it.",
+        "Count my dots. I'll wait.",
+        "The others were there too. That's the part I like.",
+        "Still me. Just easier to find at night.",
     ]),
 
     // ---------------------------------------------- Remarks: what it is ---
@@ -569,6 +579,7 @@ pub const TOPICS: &[Topic] = &[
 
     // -------------------------------------------------------------- Pet ---
     topic(Pet, 8, &[], &["Oh! That's nice.", "A bit to the left. There.", "Again. Please.", "I'm not saying I needed that. But.", "Your hand is so warm!"]),
+    topic(Pet, 10, &[Starlit], &["Careful, you'll smudge a star. Kidding. Do it again."]),
     topic(Pet, 10, &[Is(Sleepy)], &["Mmm. Keep going. I'm nearly gone.", "This is the best nap I've had standing up.", "If I fall asleep, that's a compliment.", "Zzz. Still awake. Zzz."]),
     topic(Pet, 10, &[Is(Nosy)], &["Ooh, what's that for? Not that I mind.", "Were you eating crisps? Your hand smells like crisps.", "Do you pet other buddies too? Asking for me.", "Is this a pat or a stroke? I'm taking notes."]),
     topic(Pet, 10, &[Is(Brave)], &["Guards don't get petted. Okay. This one does.", "I allow it.", "Quick, before anybody sees.", "My courage is right behind the ears. Yes. There."]),
