@@ -164,7 +164,7 @@ impl Hatch {
                 .exact_size(STEPS_WIDTH)
                 .resizable(false)
                 .frame(egui::Frame::new().fill(kit::look().ground).inner_margin(egui::Margin { left: 40, right: 40, top: 24, bottom: 0 }))
-                .show(ui, |ui| self.steps(ui, &dressed));
+                .show(ui, |ui| self.steps(ui, &dressed, settings.buddy.chosen));
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(kit::look().ground))
@@ -378,14 +378,19 @@ impl Hatch {
     }
 
     /// The left column: what happens, step by step.
-    fn steps(&self, ui: &mut egui::Ui, dressed: &Dressed) {
+    fn steps(&self, ui: &mut egui::Ui, dressed: &Dressed, chosen: bool) {
         kit::eyebrow(ui, "First run · the drop");
         ui.add_space(space::XS);
         ui.label(RichText::new("It happens once, the first time Banada opens.").color(kit::pal::muted()));
         ui.add_space(space::M);
+        // Picked from the three shapes, or the one block that was tapped.
+        let (waiting, opening) = match chosen {
+            true => (("A parcel at the door", "Three shapes were waiting."), ("Hold one to thaw it", "You picked. The others wait for somebody else.")),
+            false => (("A parcel at the door", "A block of ice is waiting."), ("Tap to crack it", "Three taps. It glows warmer each time.")),
+        };
         let steps = [
-            ("A parcel at the door", "A block of ice is waiting."),
-            ("Tap to crack it", "Three taps. It glows warmer each time."),
+            waiting,
+            opening,
             ("Out it comes", "Your buddy steps out and looks around."),
         ];
         for (i, (title, body)) in steps.into_iter().enumerate() {
