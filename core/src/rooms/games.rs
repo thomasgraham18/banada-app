@@ -4,7 +4,7 @@
 use super::{igloo21::Igloo21, GameKind};
 use crate::gamenight_result::NightGame;
 
-pub static KINDS: [GameKind; 7] = [
+pub static KINDS: [GameKind; 8] = [
     GameKind::of::<crate::games_board::Game>(),
     GameKind::of::<crate::games_four::Icefall>(),
     GameKind::of::<Igloo21>(),
@@ -12,6 +12,7 @@ pub static KINDS: [GameKind; 7] = [
     GameKind::of::<crate::games_cards::Whiteout>(),
     GameKind::of::<crate::games_dice::ColdBluff>(),
     GameKind::of::<crate::games_draw::Draw>(),
+    GameKind::of::<crate::chess::table::Table>(),
 ];
 
 pub fn kind(game: NightGame) -> Option<&'static GameKind> {

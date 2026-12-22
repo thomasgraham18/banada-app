@@ -2,6 +2,7 @@
 //! chips. The site deals (`services::hands`); this lays what it sends on solo's
 //! table and shows the board once the player's own run is finished.
 
+use banada_core::shells::Shells;
 use std::time::Duration;
 
 use banada_core::{
@@ -15,7 +16,7 @@ use super::{
     *,
 };
 use crate::{
-    games::economy,
+    games::{economy, stats},
     services::hands::{Hands, Problem},
     shell::buddy::lineup,
 };
@@ -195,6 +196,9 @@ impl Daily {
         if let Some(before) = self.hands.poll() {
             self.heard(before, time);
         }
+        if let Some(answer) = self.hands.answer().filter(|a| stats::daily_due(desk.igloo.get(), a)) {
+            desk.igloo.update(|i| stats::daily(i, answer));
+        }
         let round = self.hands.answer().and_then(|a| a.round.as_ref()).cloned();
         self.felt.lay(ui, round.as_ref(), true, desk.moves, time);
         if self.felt.busy(round.as_ref(), true) {
@@ -312,7 +316,7 @@ impl Daily {
         kit::script_title(ui, "Hands of the day", 34.0);
         ui.add_space(space::S);
         words(ui, "Ten hands against Mr. Walrus, the same ones for every friend, with 1,000 play chips.", kit::pal::text());
-        words(ui, &format!("One try a day: most chips at the end does best, and finishing is worth {REWARD_SHELLS} shells."), kit::pal::text());
+        words(ui, &format!("One try a day: most chips at the end does best, and finishing is worth {} shells.", Shells::from(REWARD_SHELLS).words()), kit::pal::text());
         ui.add_space(space::L);
         let faces: Vec<(Face, bool)> = answer
             .played
@@ -836,7 +840,7 @@ mod tests {
             let (mut settings, mut friends, mut daily) = (super::super::tests::settings(), Friends::default(), Daily::default());
             daily.preview(state, &mut settings, &mut friends);
             let mut igloo = Igloo::open(None, "x");
-            igloo.update(|s| s.shells = 100);
+            igloo.update(|s| s.shells = 100u32.into());
             Rig { ctx, daily, igloo, settings, notes: Notifications::default(), friends, time: 5.0 }
         }
 
@@ -905,7 +909,7 @@ mod tests {
             }
         }
         assert!(said.contains("SEE THE BOARD"), "{said}");
-        assert_eq!((rig.igloo.get().shells, rig.igloo.get().hands_paid), (100 + REWARD_SHELLS, 20_000));
+        assert_eq!((rig.igloo.get().shells, rig.igloo.get().hands_paid), ((100u32 + REWARD_SHELLS).into(), 20_000));
         assert!(rig.daily.hands.answer().is_some_and(|a| !a.reward), "the site was told");
         rig.daily.moved = 10;
         let said = rig.settle();
@@ -913,6 +917,9 @@ mod tests {
             assert!(said.contains(want), "{want}: {said}");
         }
         assert_eq!(rig.igloo.get().shells, 100 + REWARD_SHELLS);
+        // Every hand of the run once, however many frames.
+        let hands = rig.daily.hands.answer().map_or(0, |a| a.past.len()) as u64;
+        assert_eq!((rig.igloo.get().stats.twentyone.daily.rounds, hands), (hands, 10));
     }
 
     #[test]

@@ -25,7 +25,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use banada_core::pc::days_since_1970;
+use banada_core::{pc::days_since_1970, shells::Shells};
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
@@ -78,7 +78,7 @@ pub enum Event {
     Pearls(u32),
     /// Igloo 21 hands finished, and how many of them the Walrus won.
     Hands { played: u32, lost: u32 },
-    Shells { earned: u32, spent: u32 },
+    Shells { earned: Shells, spent: Shells },
     /// A friend (`Friend::key`, a hash) was in at the same time.
     Together { key: String, name: String },
 }
@@ -384,9 +384,9 @@ pub struct Year {
     pub hands_lost: u32,
     /// Shells: a private number, never on anything shared.
     #[serde(deserialize_with = "lenient")]
-    pub earned: u32,
+    pub earned: Shells,
     #[serde(deserialize_with = "lenient")]
-    pub spent: u32,
+    pub spent: Shells,
     /// By `Friend::key`.
     #[serde(deserialize_with = "lenient")]
     pub friends: BTreeMap<String, Pal>,
@@ -467,8 +467,8 @@ impl Year {
                 count(&mut self.hands_lost, *lost);
             }
             Event::Shells { earned, spent } => {
-                count(&mut self.earned, *earned);
-                count(&mut self.spent, *spent);
+                self.earned += *earned;
+                self.spent += *spent;
             }
             Event::Together { key, name } => {
                 let key = short(key);

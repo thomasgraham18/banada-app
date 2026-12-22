@@ -5,6 +5,7 @@
 //! for a repaint, the App runs it on the UI thread, and the answer is renamed
 //! to `control\reply.json` with the same id. One command at a time.
 
+use banada_core::shells::{ShellChange, Shells};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -174,14 +175,17 @@ impl App {
                 self.test_state()
             }
             "shells" | "treats" => {
-                let n: u32 = number(first, MOST_THINGS)?;
+                // Shells may be as large as a purse gets.
+                let shells = if what == "shells" { number(first, Shells::PURSE)? } else { Shells::ZERO };
+                let n: u32 = if what == "shells" { 0 } else { number(first, MOST_THINGS)? };
                 self.need_buddy()?;
                 let save = self.games.igloo.get();
                 let to = |now: u32| i64::from(n) - i64::from(now);
                 // A gift from the owner of exactly the difference.
                 let mut change = Gift { id: format!("ui-test-{}", banada_core::identity::new_install_id()), ..Gift::default() };
                 if what == "shells" {
-                    change.shells = to(save.shells);
+                    let now = save.shells;
+                    change.shells = ShellChange { less: shells < now, by: shells.saturating_sub(now) + now.saturating_sub(shells) };
                 } else {
                     (change.sardines, change.salmon, change.jellies) = (to(save.sardines), to(save.salmon), to(save.jellies));
                 }
@@ -326,6 +330,15 @@ impl App {
                 self.go(Page::GameNight);
                 self.test_state()
             }
+            "chess" => {
+                self.need_buddy()?;
+                let state = one_of(first, &crate::shell::games::chess_screen::TEST_STATES, |s| s.to_string(), "state")?;
+                if !crate::shell::games::chess_screen::test_open(&mut self.games.room, state, self.friends.others()) {
+                    return Err(format!("Couldn't set up chess {state}."));
+                }
+                self.go(Page::GameNight);
+                self.test_state()
+            }
             "holdem" => {
                 self.need_buddy()?;
                 let states = crate::services::holdem::fake::STATES.iter().copied().chain(["live"]).collect::<Vec<_>>();
@@ -409,7 +422,7 @@ impl App {
                 self.test_state()
             }
             "state" => self.test_state(),
-            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, month <yyyy-mm>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, hands <state>, table <state>, crown [off], winter, decor <key|all|none>, village built|empty|pot <project> <n>, village-use <once> [friend], village-answer <ok|already|no|full|old|off|unsure>, state.".into()),
+            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, month <yyyy-mm>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, hands <state>, table <state>, chess <state>, crown [off], winter, decor <key|all|none>, village built|empty|pot <project> <n>, village-use <once> [friend], village-answer <ok|already|no|full|old|off|unsure>, state.".into()),
         }
     }
 

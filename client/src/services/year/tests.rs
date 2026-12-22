@@ -211,17 +211,17 @@ fn the_first_sign_in_takes_local_over_and_the_next_one_starts_fresh() {
 
 #[test]
 fn the_igloo_counts_hands_and_what_was_earned_and_spent() {
-    let start = IglooSave { shells: 1000, ..IglooSave::default() };
+    let start = IglooSave { shells: 1000u32.into(), ..IglooSave::default() };
     let after = |from: &IglooSave, change: &dyn Fn(&mut IglooSave)| {
         let mut save = from.clone();
         change(&mut save);
         (igloo_events(from, &save), save)
     };
     // Shells outside the table.
-    assert_eq!(after(&start, &|s| s.shells += 20).0, [Event::Shells { earned: 20, spent: 0 }]);
-    assert_eq!(after(&start, &|s| s.shells -= 15).0, [Event::Shells { earned: 0, spent: 15 }]);
+    assert_eq!(after(&start, &|s| s.shells += 20).0, [Event::Shells { earned: 20u32.into(), spent: 0u32.into() }]);
+    assert_eq!(after(&start, &|s| s.shells = s.shells.saturating_sub(15u32)).0, [Event::Shells { earned: 0u32.into(), spent: 15u32.into() }]);
     // A gift is neither.
-    let gift = Gift { id: "g".into(), shells: 50, ..Gift::default() };
+    let gift = Gift { id: "g".into(), shells: 50.into(), ..Gift::default() };
     assert_eq!(after(&start, &|s| drop(gift::apply(s, &gift))).0, []);
     // A hand in the middle, then finished: the stake is neither.
     let mut open = start.clone();

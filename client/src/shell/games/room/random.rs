@@ -256,7 +256,7 @@ impl World {
             fs::create_dir_all(&dir).unwrap();
             let mut igloo = Igloo::open(Some(dir.clone()), &format!("pc{i}"));
             let shells = 60 + world.roll(300);
-            igloo.update(|s| s.shells = shells);
+            igloo.update(|s| s.shells = shells.into());
             let room = transport(i, &world.up);
             world.pcs.push(Pc { account, dir, room, igloo, seen: 0, life: 0, full: false, unkept: 0 });
         }
@@ -275,7 +275,7 @@ impl World {
     }
 
     fn total(&self) -> u64 {
-        self.pcs.iter().map(|p| u64::from(p.igloo.get().total())).sum()
+        self.pcs.iter().map(|p| u64::from(p.igloo.get().total().up_to_u32())).sum()
     }
 
     /// Take what PC `i` has just sent off its transport.
@@ -317,8 +317,8 @@ impl World {
                 retaken += u64::from(due.stake);
             }
         }
-        assert!(after.helped <= after.total(), "{after:?}");
-        let extra = i64::from(after.total()) - i64::from(before.total()) - due_to;
+        assert!(after.helped <= after.total().up_to_u32(), "{after:?}");
+        let extra = i64::from(after.total().up_to_u32()) - i64::from(before.total().up_to_u32()) - due_to;
         if extra != 0 {
             // A buy-in that had come back and was spent: the purse stops at 0,
             // before any seat the same answer freed.
@@ -552,7 +552,7 @@ impl World {
                 economy::walrus(s)
             });
             if helped {
-                self.helped += u64::from(pc.igloo.get().total() - before);
+                self.helped += u64::from(pc.igloo.get().total().up_to_u32() - before.up_to_u32());
                 self.saw("walrus");
             }
         }

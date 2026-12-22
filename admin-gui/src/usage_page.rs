@@ -1,4 +1,4 @@
-//! The Usage page: which friends use Banada and what they fetched, read from
+//! The Friends page: which friends use Banada and what they fetched, read from
 //! the usage log the server writes (`usage\` beside `site\`). Because it
 //! reads the files, it also shows what a separately running server logged.
 
@@ -19,12 +19,22 @@ use banada_ui::{
     buddy::{paint_buddy, Dressed},
     sprite::Pose,
 };
-use eframe::egui::{self, vec2, Align, Layout, Margin, RichText, Sense};
+use eframe::egui::{self, vec2, Align, Layout, RichText, Sense};
 
 use crate::{
     app::{chrome, App, Screen},
+    layout,
     theme::*,
 };
+
+/// The views under the access card.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Tab {
+    #[default]
+    People,
+    Pcs,
+    Blocked,
+}
 
 /// A "Block" that was pressed and not yet confirmed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,25 +61,42 @@ struct Blocking<'a> {
     action: Option<BlockAction>,
 }
 
+/// Read who uses Banada and who may: the log, access, blocks, buddies and
+/// people. A handful of small files.
+pub fn load(app: &mut App) {
+    let (friends, access, blocked) = match &app.ws {
+        Some(ws) => {
+            let dir = usage::dir_for_site(&ws.site());
+            (usage::summarize(&dir), Access::read(&dir), Blocked::read(&dir))
+        }
+        None => (Vec::new(), Ok(Access::default()), Ok(Blocked::default())),
+    };
+    app.usage = Some(friends);
+    app.buddies = app.ws.as_ref().map(|ws| buddies::kept(&usage::dir_for_site(&ws.site()))).unwrap_or_default();
+    app.access = access;
+    app.blocked = blocked;
+    crate::accounts_card::load(app);
+}
+
+/// PCs that were refused and are neither approved nor blocked, while access
+/// control is on: somebody waiting to be let in.
+pub fn waiting_pcs(app: &App) -> usize {
+    let (Ok(access), Ok(blocked)) = (&app.access, &app.blocked) else { return 0 };
+    if !access.on {
+        return 0;
+    }
+    app.usage
+        .iter()
+        .flatten()
+        .filter(|f| f.refused.is_some() && f.id.as_deref().is_some_and(|id| !access.is_approved(id) && !blocked.ids.contains(id)))
+        .count()
+}
+
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     chrome(ui, app, Screen::Usage);
-    // Loaded when the page opens and on Refresh; a handful of small files.
-    let refreshed = app.usage.is_none();
-    if refreshed {
-        let (friends, access, blocked) = match &app.ws {
-            Some(ws) => {
-                let dir = usage::dir_for_site(&ws.site());
-                (usage::summarize(&dir), Access::read(&dir), Blocked::read(&dir))
-            }
-            None => (Vec::new(), Ok(Access::default()), Ok(Blocked::default())),
-        };
-        app.usage = Some(friends);
-        app.buddies = app.ws.as_ref().map(|ws| buddies::kept(&usage::dir_for_site(&ws.site()))).unwrap_or_default();
-        app.access = access;
-        app.blocked = blocked;
-    }
-    if refreshed {
-        crate::accounts_card::load(app);
+    // Loaded when the page opens and on Refresh.
+    if app.usage.is_none() {
+        load(app);
     }
     if app.site.is_none() {
         app.site = Some(crate::server_page::SiteUi::load(app));
@@ -109,66 +136,100 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     };
     let mut blocking = Blocking { list: blocked, asking: app.confirm_block.as_ref(), action: None };
     let code = &mut app.approve_code;
-    // A friend picked on the Health page: opened and scrolled to, once.
+    // A friend picked on Today: opened, once.
     let focus = app.usage_focus.take();
+    if let Some(id) = &focus {
+        app.usage_tab = Tab::Pcs;
+        app.usage_selected = Some(id.clone());
+    }
+    let tab = &mut app.usage_tab;
+    let selected = &mut app.usage_selected;
+    let status = (app.progress.clone(), app.status.clone(), app.busy.clone());
+    let show_blocked = blocked_error.is_some() || !blocked.is_empty();
+    if *tab == Tab::Blocked && !show_blocked {
+        *tab = Tab::People;
+    }
+    // Somebody waiting comes first, in the list and as the one opened.
+    let waits = |f: &Friend| f.refused.is_some() && f.id.as_deref().is_some_and(|id| !access.is_approved(id) && !blocked.ids.contains(id));
+    let mut order: Vec<&Friend> = friends.iter().collect();
+    order.sort_by_key(|f| !waits(f));
+    let mut picked_another = false;
 
-    egui::CentralPanel::default()
-        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 32, right: 32, top: 28, bottom: 16 }))
-        .show(ui, |ui| {
-            egui::ScrollArea::vertical().id_salt("usage").auto_shrink([false, false]).show(ui, |ui| {
-                ui.set_max_width(ui.available_width().min(900.0));
-                ui.horizontal(|ui| {
-                    kit::heading(ui, "Usage");
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        refresh = outline_button(ui, "Refresh", true);
-                        ask_clear = outline_button(ui, "Clear log", !confirm_clear);
-                    });
-                });
+    layout::page(ui, "usage", |ui| {
+        (refresh, ask_clear) = layout::header(ui, "Friends", "Who uses Banada, and who may get packs.", |ui| {
+            let refresh = outline_button(ui, "Refresh", true);
+            (refresh, outline_button(ui, "Clear log", !confirm_clear))
+        });
+        crate::mods_page::status_line(ui, &status.0, &status.1, &status.2);
+        if confirm_clear {
+            layout::card_lined(ui, kit::pal::amber(), "Clear the usage log?", |_| (), |ui| {
                 ui.label(
                     RichText::new(
-                        "Who has used Banada, and what they did. Each friend's app keeps one random ID \
-                         for good, so each card below is one install: name it once and it stays theirs.",
+                        "Every visit, download and outcome is cleared (failed installs leave the Inbox too), and \
+                         the list starts again from the next request. Friends' names, approved and blocked PCs and \
+                         reports stay. A copy of the old log is kept in a cleared-<date> folder inside usage\\.",
                     )
                     .color(kit::pal::text_body()),
                 );
-                if confirm_clear {
-                    ui.add_space(12.0);
-                    kit::card(ui, |ui| {
-                        ui.label(RichText::new("Clear the usage log?").font(bold(16.0)).color(kit::pal::text()));
-                        ui.label(
-                            RichText::new(
-                                "Every visit, download and outcome below is cleared (failed installs leave the \
-                                 Inbox too), and the list starts again from the next request. Friends' names, \
-                                 approved and blocked PCs and reports stay. A copy of \
-                                 the old log is kept in a cleared-<date> folder inside usage\\.",
-                            )
-                            .color(kit::pal::text_body()),
-                        );
-                        ui.add_space(8.0);
-                        ui.horizontal(|ui| {
-                            if outline_button(ui, "Clear it", true) {
-                                clear = Some(true);
-                            }
-                            if outline_button(ui, "Cancel", true) {
-                                clear = Some(false);
-                            }
-                        });
-                    });
-                }
-                ui.add_space(20.0);
-                turn_on = access_card(ui, access, access_error, friends, blocked, code, &mut approve);
-                ui.add_space(20.0);
-                person = crate::accounts_card::draw(ui, people, access, friends);
-                ui.add_space(20.0);
-                if blocked_error.is_some() || !blocked.is_empty() {
-                    blocked_card(ui, blocked_error, friends, &mut blocking);
-                    ui.add_space(20.0);
-                }
+                ui.horizontal(|ui| {
+                    if outline_button(ui, "Clear it", true) {
+                        clear = Some(true);
+                    }
+                    if outline_button(ui, "Cancel", true) {
+                        clear = Some(false);
+                    }
+                });
+            });
+            ui.add_space(kit::BOARD_GAP);
+        }
+        turn_on = access_card(ui, access, access_error, friends, blocked, code, &mut approve);
+        ui.add_space(kit::BOARD_GAP);
+        if let Some(e) = blocked_error {
+            ui.label(RichText::new(format!("Can't change who is blocked: {e}.")).color(kit::pal::error()));
+        }
+        let mut tabs = vec![(Tab::People, format!("People ({})", people.people())), (Tab::Pcs, format!("PCs ({})", friends.len()))];
+        if show_blocked {
+            tabs.push((Tab::Blocked, format!("Blocked ({})", blocked.ids.len() + blocked.ips.len())));
+        }
+        let labels: Vec<&str> = tabs.iter().map(|t| t.1.as_str()).collect();
+        let chosen = tabs.iter().position(|t| t.0 == *tab).unwrap_or(0);
+        if let Some(i) = kit::tabs(ui, &labels, chosen) {
+            *tab = tabs[i].0;
+        }
+        ui.add_space(kit::BOARD_GAP);
+        match *tab {
+            Tab::People => person = crate::accounts_card::draw(ui, people, access, friends),
+            Tab::Blocked => blocked_card(ui, blocked_error, friends, &mut blocking),
+            Tab::Pcs => {
                 if friends.is_empty() {
                     ui.label(RichText::new("Nobody yet. Friends show up here once they open Banada.").color(kit::pal::muted()));
+                    return;
                 }
-                for f in friends {
-                    let focused = focus.is_some() && f.id == focus;
+                if !order.iter().any(|f| Some(card_key(f)) == *selected) {
+                    *selected = order.first().map(|f| card_key(f));
+                }
+                let wide = ui.available_width() >= kit::BOARD_TWO;
+                let row = |ui: &mut egui::Ui, f: &Friend, selected: &mut Option<String>, another: &mut bool| {
+                    let key = card_key(f);
+                    let id_blocked = f.id.as_ref().is_some_and(|id| blocked.ids.contains(id));
+                    let (color, tag) = if id_blocked {
+                        (kit::pal::error(), Some(("blocked", kit::pal::error())))
+                    } else if waits(f) {
+                        (kit::pal::amber(), Some(("waiting", kit::pal::amber())))
+                    } else if f.id.as_deref().is_some_and(|id| access.is_approved(id)) {
+                        (kit::pal::mint(), Some(("approved", kit::pal::mint())))
+                    } else {
+                        (kit::pal::muted(), None)
+                    };
+                    let version = f.version.as_deref().map(|v| format!("v{v} · ")).unwrap_or_default();
+                    let line = format!("{version}seen {}", usage::format_ago(f.last_seen, usage::now_secs()));
+                    let chosen = selected.as_ref() == Some(&key);
+                    if layout::rail_row(ui, color, &f.label(), &line, tag, chosen).clicked() && !chosen {
+                        *selected = Some(key);
+                        *another = true;
+                    }
+                };
+                let mut card = |ui: &mut egui::Ui, f: &Friend| {
                     let buddy = |ui: &mut egui::Ui| {
                         if let Some(id) = &f.id {
                             // On a PC someone signed in on, it is the account's.
@@ -180,14 +241,45 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                         }
                     };
                     let account = f.id.as_deref().and_then(|id| people.account_of(id));
-                    if let Some(r) = friend_card(ui, f, account, friends, names, focused, &mut copy_id, access, &mut approve, &mut blocking, buddy) {
-                        rename = Some(r);
+                    let focused = focus.is_some() && f.id == focus;
+                    ui.push_id(card_key(f), |ui| {
+                        if let Some(r) = friend_card(ui, f, account, friends, names, focused, &mut copy_id, access, &mut approve, &mut blocking, buddy) {
+                            rename = Some(r);
+                        }
+                    });
+                };
+                if wide {
+                    ui.horizontal_top(|ui| {
+                        ui.allocate_ui_with_layout(vec2(280.0, 0.0), Layout::top_down(Align::Min), |ui| {
+                            ui.set_width(280.0);
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            for f in &order {
+                                row(ui, f, selected, &mut picked_another);
+                            }
+                        });
+                        ui.add_space(4.0);
+                        ui.vertical(|ui| {
+                            if let Some(f) = order.iter().find(|f| Some(card_key(f)) == *selected) {
+                                card(ui, f);
+                            }
+                        });
+                    });
+                } else {
+                    for f in &order {
+                        row(ui, f, selected, &mut picked_another);
+                        if Some(card_key(f)) == *selected {
+                            card(ui, f);
+                        }
                     }
-                    ui.add_space(12.0);
                 }
-            });
-        });
+            }
+        }
+    });
     let block_action = blocking.action;
+    // A question left open on a card that is no longer shown is dropped.
+    if picked_another {
+        app.confirm_block = None;
+    }
 
     if let (Some((id, name)), Some(ws)) = (rename, &app.ws) {
         match set_name(&usage::dir_for_site(&ws.site()), &id, &name) {
@@ -349,7 +441,9 @@ fn access_card(
     approve: &mut Option<(String, bool)>,
 ) -> Option<bool> {
     let mut pressed = None;
-    kit::card(ui, |ui| {
+    kit::card_frame().inner_margin(16).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 6.0;
         if let Some(e) = error {
             ui.label(RichText::new(format!("Can't change who gets packs: {e}. The server keeps everyone out until it is fixed.")).color(kit::pal::error()));
             return;
@@ -389,7 +483,6 @@ fn access_card(
         if !access.on && access.ids.is_empty() {
             ui.label(RichText::new("Nobody is approved yet: turning it on now would lock everyone out.").color(kit::pal::amber()));
         }
-        ui.add_space(8.0);
         // A friend's code from their Settings ("This PC's code").
         // The install id behind it works as well (older apps show that).
         let row = egui::vec2(ui.available_width(), 38.0);
@@ -476,8 +569,7 @@ fn block_question(who: &Who, f: &Friend, friends: &[Friend]) -> (String, String)
 
 /// Everyone blocked, so a block can be undone even after the log is cleared.
 fn blocked_card(ui: &mut egui::Ui, error: Option<&str>, friends: &[Friend], blocking: &mut Blocking) {
-    kit::card(ui, |ui| {
-        ui.label(RichText::new("Blocked").font(bold(16.0)).color(kit::pal::text()));
+    layout::card(ui, "Blocked", |_| (), |ui| {
         if let Some(e) = error {
             ui.label(RichText::new(format!("Can't change who is blocked: {e}. Fix or delete the file in the usage folder.")).color(kit::pal::error()));
             return;

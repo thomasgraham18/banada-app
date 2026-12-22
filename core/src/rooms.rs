@@ -80,6 +80,8 @@ pub trait Rules: Serialize + DeserializeOwned + Send + Sized + 'static {
     const TURN_SECS: Option<u32>;
     /// May friends play it for shells (`crate::pot`)?
     const POT: Pot = Pot::Never;
+    /// A turn at a pot table, for a game with no `TURN_SECS`.
+    const POT_TURN: u32 = POT_TURN_SECS;
     /// Friends without a seat are sent `view(None)` and may watch.
     const WATCHABLE: bool = false;
 
@@ -216,6 +218,7 @@ pub struct GameKind {
     pub turn_secs: Option<u32>,
     pub watchable: bool,
     pub pot: Pot,
+    pub pot_turn: u32,
     new: fn(usize, &Value, u64, &mut Dice) -> Box<dyn Board>,
     load: fn(Value) -> Option<Box<dyn Board>>,
 }
@@ -244,6 +247,7 @@ impl GameKind {
             turn_secs: R::TURN_SECS,
             watchable: R::WATCHABLE,
             pot: R::POT,
+            pot_turn: R::POT_TURN,
             new: new::<R>,
             load: load::<R>,
         }
@@ -609,7 +613,7 @@ impl Room {
         match at.buddy {
             Some(style) => Some((self.since + BOT_MS, style)),
             // At a pot table the whole turn is theirs, there or not.
-            None if self.stake.is_some() => Some((self.since + u64::from(self.kind.turn_secs.unwrap_or(POT_TURN_SECS)) * 1000, PLAIN)),
+            None if self.stake.is_some() => Some((self.since + u64::from(self.kind.turn_secs.unwrap_or(self.kind.pot_turn)) * 1000, PLAIN)),
             None if self.slow() => None,
             None => {
                 let limit = self.turn_limit();
