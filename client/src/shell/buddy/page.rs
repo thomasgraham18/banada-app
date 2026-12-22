@@ -7,7 +7,7 @@ use super::*;
 use crate::games::visits::{self, FRIENDS_FOR_A_HAT};
 use crate::services::friends::Sent;
 use crate::shell::wrapped::Shelf;
-use banada_core::{buddy::growth as all_points, visit::Left};
+use banada_core::visit::Left;
 use growth::{helps, progress, Help};
 use kit::sealed::{self, Signal};
 
@@ -133,10 +133,7 @@ impl BuddyUi {
                         }
                     }
                     Tab::Collection => {
-                        if let Some(go) = keepsakes(ui, shelf) {
-                            nav = Some(go);
-                            ui.add_space(space::XL);
-                        }
+                        nav = keepsakes(ui, shelf, &dressed, &settings.get().buddy).or(nav.take());
                         hats(ui, &dressed, settings);
                         ui.add_space(space::XXL);
                         achievements(ui, &save, igloo);
@@ -267,11 +264,15 @@ impl BuddyUi {
             let time = ui.input(|i| i.time);
             let moves = self.moves() && ui.input(|i| i.focused);
             #[cfg(debug_assertions)]
-            let moves = moves || self.preview_jam;
+            let moves = moves || self.preview_jam || self.preview_habit.is_some();
             let mut act = Act::default();
             if moves && self.jams() {
                 act = jam::act(time, d, size);
                 (pose.angle, pose.scale, pose.flip) = (act.angle, act.scale, act.away);
+                ui.ctx().request_repaint_after(Duration::from_secs_f64(act.next));
+            } else if moves && self.mood == Mood::UpToDate && !asleep {
+                act = self.act(time, d, size);
+                (pose.angle, pose.scale, pose.flip) = (act.angle, act.scale, act.turned);
                 ui.ctx().request_repaint_after(Duration::from_secs_f64(act.next));
             } else if moves {
                 pose.scale.y = 1.0 + 0.015 * (time as f32 * 1.4).sin();
@@ -279,7 +280,14 @@ impl BuddyUi {
             }
             // Inside its frame, and off the words under the line.
             let inside = ui.painter().with_clip_rect(rect.shrink(1.0).with_max_y(ground + 3.0).intersect(ui.clip_rect()));
+            let extra = |under: bool| {
+                if let Some(extra) = act.extra.filter(|e| matches!(e, potter::Extra::Angel(_)) == under) {
+                    potter::paint(&inside, extra, pos2(x, ground), pos2(x + act.x, ground), size, act.turned);
+                }
+            };
+            extra(true);
             art::paint_stage(&inside, d, standing(d, pos2(x + act.x, ground - act.lift), size), full, pose, aura_time(ui, d, moves));
+            extra(false);
             if self.jams() {
                 jam::paint_notes(&inside, d, pos2(x, ground), size, moves.then_some(time));
             }
@@ -326,8 +334,7 @@ impl BuddyUi {
     /// is. What comes after the next one is sealed in ice (`kit::sealed`).
     fn growing_up(&mut self, ui: &mut egui::Ui, d: &Dressed, settings: &mut SettingsStore) {
         let save = &settings.get().buddy.clone();
-        // A stage set by the owner's testing editor counts as reached.
-        let points = all_points(save.days, save.extra).max(save.made.stage.map_or(0, Stage::from_points));
+        let points = growth::total(save);
         // A Starborn one has grown all the way, and has one node more.
         let d = &Dressed { stage: if d.night { Stage::Elder } else { d.stage }, ..*d };
         let nodes = growth_nodes(d);
@@ -394,6 +401,7 @@ impl BuddyUi {
             None => rect.right(),
         };
         kit::paint::neon_line(painter, vec![pos2(rect.left(), line), pos2(lit, line)], 2.0, kit::accent());
+        moment_marks(ui, points, line, middle);
         // The hat it will wear once it can.
         let hat = save.wearing.filter(|h| save.hats.contains(h));
         for (i, stage) in Stage::ALL.into_iter().enumerate() {
@@ -495,10 +503,8 @@ impl BuddyUi {
             }
             let ground = rect.top() + 112.0;
             let x = rect.left() + rect.width() * 0.42;
-            let asleep = *mood == Mood::UpToDate;
-            let pose = Pose { alpha: if asleep { 0.55 } else { 1.0 }, ..Pose::default() };
-            art::paint_buddy(painter, &grown, standing(&grown, pos2(x, ground), size), size, pose);
-            paint_prop(painter, *mood, self.visitor.as_ref(), pos2(x, ground), size, 0.75, asleep);
+            art::paint_buddy(painter, &grown, standing(&grown, pos2(x, ground), size), size, Pose::default());
+            paint_prop(painter, *mood, self.visitor.as_ref(), pos2(x, ground), size, 0.75, false);
             if let Mood::Installing(Some(done)) = mood {
                 let (from, to) = (pos2(rect.left() + 18.0, ground + 8.0), pos2(rect.right() - 18.0, ground + 8.0));
                 painter.line_segment([from, to], Stroke::new(3.0, kit::look().track));
@@ -510,6 +516,8 @@ impl BuddyUi {
             let what = painter.layout(mood.explained().to_owned(), text(13.0), kit::pal::text(), rect.width() - 24.0);
             painter.galley(at + vec2(0.0, 20.0), what, kit::pal::text());
         });
+        ui.add_space(space::XS);
+        ui.label(RichText::new("It sleeps when it's late, or when you've been away from the window a while.").color(kit::pal::muted()));
     }
 }
 
@@ -528,7 +536,7 @@ impl Mood {
 
     fn explained(self) -> &'static str {
         match self {
-            Mood::UpToDate => "Asleep by the door. Nothing needs you.",
+            Mood::UpToDate => "Pottering by the door. Nothing needs you.",
             Mood::Update(_) => "Turns up with a parcel and waits politely.",
             Mood::Installing(_) => "Paces the progress line until it is done.",
             Mood::ServerAsleep => "Holds a lantern and carries on as ever.",
@@ -538,15 +546,74 @@ impl Mood {
     }
 }
 
-/// The "Founding friend" stamp, and a tile for each year kept.
-fn keepsakes(ui: &mut egui::Ui, shelf: Shelf) -> Option<Nav> {
-    if !shelf.founding && !shelf.winter && shelf.running.is_none() {
+/// A small diamond on the growing-up line for each moment: filled once
+/// reached (its name on hover), else a "?" that tells nothing. `middle`:
+/// where a stage is.
+fn moment_marks(ui: &egui::Ui, points: u32, line: f32, middle: impl Fn(usize) -> f32) {
+    let painter = ui.painter();
+    for (n, moment) in Moment::ALL.into_iter().enumerate() {
+        let at = moment.from_points();
+        let stage = Stage::at(at);
+        let Some(next) = stage.next() else { continue };
+        let along = (at - stage.from_points()) as f32 / (next.from_points() - stage.from_points()) as f32;
+        let i = Stage::ALL.iter().position(|s| *s == stage).unwrap_or(0);
+        let at = pos2(egui::lerp(middle(i)..=middle(i + 1), along), line);
+        let reached = points >= moment.from_points();
+        let r = if reached { 6.0 } else { 9.0 };
+        let corners = vec![at - vec2(r, 0.0), at - vec2(0.0, r), at + vec2(r, 0.0), at + vec2(0.0, r)];
+        if reached {
+            painter.add(egui::Shape::convex_polygon(corners, kit::accent(), Stroke::NONE));
+        } else {
+            painter.add(egui::Shape::convex_polygon(corners, kit::look().ground, Stroke::new(1.0, kit::pal::muted())));
+            painter.text(at, Align2::CENTER_CENTER, "?", kit::mono(10.0), kit::pal::muted());
+        }
+        let words = if reached { moment.label() } else { "Something small, later." };
+        let response = ui.interact(Rect::from_center_size(at, Vec2::splat(20.0)), ui.scope_id().with(("moment", n)), Sense::hover());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
+        response.on_hover_text(words);
+    }
+}
+
+/// "22 Dec 2026", from "2026-12-22".
+pub(in crate::shell) fn day_words(day: &str) -> Option<String> {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let mut parts = day.split('-');
+    let (year, month, day) = (parts.next()?, parts.next()?.parse::<usize>().ok()?, parts.next()?.parse::<u32>().ok()?);
+    Some(format!("{day} {} {year}", MONTHS.get(month.checked_sub(1)?)?))
+}
+
+/// What its moments left it: a drawing each, its name and the day it came.
+fn moment_keepsakes(ui: &mut egui::Ui, d: &Dressed, save: &crate::services::settings::BuddySave, reached: &[Moment]) {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(GAP, GAP);
+        for &moment in reached {
+            let (rect, response) = ui.allocate_exact_size(vec2(120.0, 84.0), Sense::hover());
+            let painter = ui.painter();
+            igloo_art::paint_moment(painter, Rect::from_center_size(rect.center_top() + vec2(0.0, 22.0), vec2(60.0, 44.0)), moment, d);
+            painter.text(rect.center_top() + vec2(0.0, 56.0), Align2::CENTER_CENTER, moment.label(), text_strong(13.0), kit::pal::warm_white());
+            let day = save.memories.moments.iter().find(|m| m.kind == "moment" && m.detail == moment.word()).and_then(|m| day_words(&m.day));
+            if let Some(day) = &day {
+                painter.text(rect.center_top() + vec2(0.0, 74.0), Align2::CENTER_CENTER, day, text(12.0), kit::pal::muted());
+            }
+            let words = day.map_or_else(|| moment.label().to_owned(), |day| format!("{}, {day}", moment.label()));
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &words));
+        }
+    });
+}
+
+/// The "Founding friend" stamp, a tile for each year kept, and what its
+/// moments left it.
+fn keepsakes(ui: &mut egui::Ui, shelf: Shelf, d: &Dressed, save: &crate::services::settings::BuddySave) -> Option<Nav> {
+    let reached: Vec<Moment> = Moment::reached(growth::total(save)).collect();
+    let years = shelf.founding || shelf.winter || shelf.running.is_some();
+    if !years && reached.is_empty() {
         return None;
     }
     let mut nav = None;
     kit::section_label(ui, "Keepsakes");
     ui.add_space(space::S);
-    ui.horizontal(|ui| {
+    if years {
+        ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = GAP;
         if shelf.founding {
             let (rect, response) = ui.allocate_exact_size(Vec2::splat(120.0), Sense::hover());
@@ -568,7 +635,15 @@ fn keepsakes(ui: &mut egui::Ui, shelf: Shelf) -> Option<Nav> {
         if let Some((year, words)) = running {
             tile(ui, width, &year.to_string(), &words, false);
         }
-    });
+        });
+    }
+    if !reached.is_empty() {
+        if years {
+            ui.add_space(space::M);
+        }
+        moment_keepsakes(ui, d, save, &reached);
+    }
+    ui.add_space(space::XL);
     nav
 }
 

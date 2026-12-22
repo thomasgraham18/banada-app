@@ -133,6 +133,9 @@ pub struct IglooSave {
     pub hut_sardines: u32,
     /// The file was changed outside Banada at some point.
     pub edited: bool,
+    /// The day each monthly Snow Market thing came.
+    #[serde(deserialize_with = "known")]
+    pub got_on: Vec<(Item, String)>,
 }
 
 impl IglooSave {
@@ -271,6 +274,7 @@ impl Igloo {
                 fish: save.fish,
                 owned: save.owned.clone(),
                 out: save.out.clone(),
+                got_on: save.got_on.clone(),
                 floe: save.floe,
                 nights: save.nights.clone(),
                 table: save.table.clone(),
@@ -451,7 +455,9 @@ mod tests {
 
     #[test]
     fn things_from_a_newer_banada_are_left_out() {
-        let save: IglooSave = serde_json::from_str(r#"{"shells": 3, "owned": ["sled", "jetpack"], "new": 1}"#).unwrap();
-        assert_eq!((save.shells, save.owned), (3, vec![Item::Sled]));
+        let text = r#"{"shells": 3, "owned": ["sled", "jetpack"], "out": ["jetpack", "sled"], "got_on": [["jetpack", "x"], ["kite", "2027-03-02"]], "new": 1}"#;
+        let save: IglooSave = serde_json::from_str(text).unwrap();
+        assert_eq!((save.shells, &save.owned, &save.out), (3, &vec![Item::Sled], &vec![Item::Sled]));
+        assert_eq!(save.got_on, [(Item::Kite, "2027-03-02".to_owned())]);
     }
 }

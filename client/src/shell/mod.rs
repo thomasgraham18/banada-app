@@ -773,6 +773,7 @@ impl App {
         if !self.hidden && buddy::has_buddy(self.settings.get()) {
             self.buddy.meet(self.friends.others(), &mut self.settings);
         }
+        self.buddy.clock(std::time::Instant::now(), self.hidden);
         self.buddy.poll(&facts, &self.features, &mut self.settings, &mut self.notes, !self.hidden);
         if self.hidden {
             self.games.hidden();
@@ -1142,6 +1143,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         #[cfg(debug_assertions)]
         self.screenshot.poll(&ctx);
+        self.buddy.watch_input(&ctx);
         // The first meeting and Wrapped don't scroll: zoom leaves them their room.
         let fixed = self.buddy.door(self.settings.get()) == sign_in::Door::SignIn
             || self.buddy.has_the_window(&self.settings)
