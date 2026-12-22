@@ -8,6 +8,7 @@
 
 use banada_core::gamenight::{Due, MOST_GAME_DUE, MOST_NIGHT_DUE};
 use banada_core::{
+    blackjack::{in_shells, MAX_BET},
     buddy::{Buddy, Stage},
     shells::Shells,
     table::{Answer, Phase, Settled, BONUS_A_DAY, BONUS_SHELLS},
@@ -231,22 +232,39 @@ pub fn hands(save: &mut IglooSave, day: u32) -> Shells {
     earn_worth(save, HANDS_MINUTES, banada_core::hands::REWARD_SHELLS)
 }
 
+/// Shells a chip at Igloo 21 against Mr. Walrus: the top bet (`MAX_BET`
+/// chips) is one hour of the village's own work, and never under 200 shells.
+/// Two figures kept, rounded down.
+pub fn bet_unit(save: &IglooSave) -> Shells {
+    let mut unit = bricks::minutes_of_work(save, 60).div_rem(u64::from(MAX_BET)).0;
+    let mut tens = 0;
+    while unit >= 100u32 {
+        unit = unit.div_rem(10).0;
+        tens += 1;
+    }
+    for _ in 0..tens {
+        unit = unit.times(10);
+    }
+    unit.max(Shells::from(1u32))
+}
+
 /// The friends' table: put a bet on `round`, out of the purse and into
 /// `held`, which must be on disk before the site hears of it. A bet for fun
 /// holds nothing, so that its bonus is known to be ours. False: it can't be.
 pub fn table_bet(save: &mut IglooSave, round: u64, amount: u32, fun: bool) -> bool {
     let shells = if fun { 0 } else { amount };
-    if save.held.is_some() || !save.shells.pay(shells) {
+    let unit = if fun { Shells::from(1u32) } else { bet_unit(save) };
+    if save.held.is_some() || !save.shells.pay(in_shells(shells.into(), unit)) {
         return false;
     }
-    save.held = Some(Held { round, shells });
+    save.held = Some(Held { round, shells, unit });
     true
 }
 
 /// Double, split or insurance: more on a bet of shells this PC holds.
 pub fn table_more(save: &mut IglooSave, round: u64, more: u32) -> bool {
     let Some(held) = save.held.as_mut().filter(|h| h.round == round && h.shells > 0) else { return false };
-    if !save.shells.pay(more) {
+    if !save.shells.pay(in_shells(more.into(), held.unit)) {
         return false;
     }
     held.shells = held.shells.saturating_add(more);
@@ -258,7 +276,7 @@ pub fn table_undo(save: &mut IglooSave, more: u32, bet: bool) {
     let Some(held) = save.held.as_mut() else { return };
     let back = more.min(held.shells);
     held.shells -= back;
-    save.shells += back;
+    save.shells += in_shells(back.into(), held.unit);
     if bet {
         save.held = None;
     }
@@ -269,10 +287,10 @@ pub fn table_undo(save: &mut IglooSave, more: u32, bet: bool) {
 fn table_pay(save: &mut IglooSave, held: Held, over: &Settled) {
     let left = (u64::from(held.shells) + u64::from(over.back)).saturating_sub(u64::from(over.staked));
     // Paid out, so never clamped to `PURSE`.
-    save.shells += Shells::from(left);
+    save.shells += in_shells(left, held.unit);
     // A bet for fun holds nothing.
     if held.shells > 0 {
-        crate::games::stats::tonight(save, left as i64 - i64::from(held.shells));
+        crate::games::stats::tonight(save, left as i64 - i64::from(held.shells), held.unit);
     }
     if over.bonus {
         table_bonus(save);
@@ -309,10 +327,12 @@ pub fn table_heard(save: &mut IglooSave, answer: &Answer, sure: bool) -> Vec<u64
         && answer.mine().is_some_and(|c| {
             // Before the deal what is held is exactly the bet: anything else
             // is another PC's, which the site took first.
-            c.bet > 0 && (answer.phase != Phase::Betting || held.shells == if c.fun { 0 } else { c.bet })
+            c.bet > 0
+                && (answer.phase != Phase::Betting
+                    || held.shells == if c.fun { 0 } else { c.bet } && (c.unit.is_zero() || c.unit == held.unit.max(Shells::from(1u32))))
         });
     if !on_table {
-        save.shells += held.shells;
+        save.shells += in_shells(held.shells.into(), held.unit);
         save.held = None;
     }
     got
@@ -320,11 +340,12 @@ pub fn table_heard(save: &mut IglooSave, answer: &Answer, sure: bool) -> Vec<u64
 
 /// Nothing from the site for a long while: what is held comes back, and the
 /// round counts as settled, so it is never paid as well.
-pub fn table_give_up(save: &mut IglooSave) -> u32 {
-    let Some(held) = save.held.take() else { return 0 };
-    save.shells += held.shells;
+pub fn table_give_up(save: &mut IglooSave) -> Shells {
+    let Some(held) = save.held.take() else { return Shells::ZERO };
+    let back = in_shells(held.shells.into(), held.unit);
+    save.shells += back;
     save.last_paid = held.round;
-    held.shells
+    back
 }
 
 /// A finished game against buddies pays the first of the day, once.
@@ -551,7 +572,7 @@ mod tests {
     }
 
     fn holding(shells: u32, held: u32) -> IglooSave {
-        IglooSave { shells: shells.into(), held: Some(Held { round: 7, shells: held }), ..IglooSave::default() }
+        IglooSave { shells: shells.into(), held: Some(Held { round: 7, shells: held, unit: Default::default() }), ..IglooSave::default() }
     }
 
     fn money(s: &IglooSave) -> (u32, Option<u32>, u64) {
@@ -582,6 +603,25 @@ mod tests {
         assert!(table_bet(&mut s, 7, 200, true));
         assert!(!table_more(&mut s, 7, 5));
         assert_eq!(money(&s), (0, Some(0), 0));
+    }
+
+    #[test]
+    fn the_top_bet_grows_to_an_hour_of_the_village() {
+        let poor = IglooSave::default();
+        assert_eq!(bet_unit(&poor), 1u32);
+        let mut s = IglooSave::default();
+        s.bricks.crew = [100; 6];
+        let (unit, hour) = (bet_unit(&s), bricks::minutes_of_work(&s, 60));
+        assert!(unit > 1u32);
+        let top = unit.times(u64::from(MAX_BET));
+        assert!(top <= hour && top.times(10) >= hour.times(9), "{top:?} of {hour:?}");
+        // Held, doubled, paid: all in the same chips.
+        s.shells = unit.times(100);
+        assert!(table_bet(&mut s, 7, 50, false) && table_more(&mut s, 7, 50));
+        assert_eq!((s.shells, s.total()), (Shells::ZERO, unit.times(100)));
+        let held = s.held.unwrap();
+        table_pay(&mut s, held, &Settled { round: 7, staked: 100, back: 200, bonus: false, at: 0 });
+        assert_eq!((s.shells, s.held), (unit.times(200), None));
     }
 
     #[test]
