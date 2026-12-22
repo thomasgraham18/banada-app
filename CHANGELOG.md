@@ -7,6 +7,12 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Fixed
+- **Packs show up right after you sign in**, or once you're let in. Before, they could stay missing for a long time.
+- **Request help copes with slow internet:** the download carries on where it got to instead of starting again, gives
+  up with a clear message if nothing arrives, and its bar no longer fills long before it's done. If it doesn't get
+  through, the person who runs Banada is told (needs the new site server and Banada Admin).
+
 ## [0.31.0] - 2026-12-22
 
 ### Changed
@@ -60,12 +66,6 @@ Semantic Versioning.
 - The Download button on thomasg.ca works again: each release is now put on GitHub Releases, and the button gets the installer from there.
 - With the whitelist switch on in Banada Admin, the Minecraft server folder also gets a list of friends' buddies, ready
   for a mod to show them.
-
-### Fixed
-- **Packs show up right after you sign in**, or once you're let in. Before, they could stay missing for a long time.
-- **Request help copes with slow internet:** the download carries on where it got to instead of starting again, gives
-  up with a clear message if nothing arrives, and its bar no longer fills long before it's done. If it doesn't get
-  through, the person who runs Banada is told (needs the new site server and Banada Admin).
 
 ## [0.30.0] - 2026-12-21
 
