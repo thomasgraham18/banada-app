@@ -13,6 +13,7 @@ use banada_core::{
     gamenight::{Due, NightAsk, NightState, Phase, Rsvp},
     gamenight_result::NightGame,
     pot::{Pot, MOST_SEATS},
+    open_games::Closed,
     rooms::{Answer, Ask, BotStyle, GameKind, Room, RoomView, Saved, KINDS},
 };
 use banada_ui::{self as kit, buddy::Dressed, space, text, text_strong};
@@ -74,6 +75,8 @@ const SOLO: u64 = 1 << 62;
 /// The player's seat in a room on this PC.
 const ME: &str = "you";
 const SOLO_FILE: &str = "rooms.json";
+/// The site's last word on which games are closed here.
+const CLOSED_FILE: &str = "open_games.json";
 
 /// Something a friend did, for a pop-up.
 pub struct News {
@@ -100,6 +103,19 @@ const WIDE_ROOM: f32 = 1100.0;
 
 /// How many of the shelf's tiles are up front, on a row of their own.
 const FEATURED: usize = 5;
+
+/// Tiles of games that are held back aren't there at all.
+fn shown(held: &BTreeSet<NightGame>) -> Vec<(Choice, &'static str, Color32, Picture)> {
+    let mut tiles = shelf();
+    tiles.retain(|t| !matches!(t.0, Choice::Table(game) if held.contains(&game)));
+    tiles
+}
+
+/// How many of the shown tiles belong on the front row.
+fn front_of(tiles: &[(Choice, &'static str, Color32, Picture)], held: &BTreeSet<NightGame>) -> usize {
+    let gone = shelf().iter().take(FEATURED).filter(|t| matches!(t.0, Choice::Table(game) if held.contains(&game))).count();
+    (FEATURED - gone).min(tiles.len())
+}
 
 /// What there is to play. First the ones up front: the two card tables,
 /// chess, and the two games the player rides alone. Then every other game
@@ -140,6 +156,9 @@ pub struct GameRoom {
     /// Games against buddies.
     solo: Vec<Room>,
     solo_dir: Option<PathBuf>,
+    /// The games held back from this player, and those they have ahead of
+    /// friends. Kept, so that it holds while the site can't be reached.
+    closed: Closed,
     /// The table on screen, and its game's screen.
     at: Option<(u64, Option<Box<dyn Screen>>)>,
     screens: BTreeMap<u64, Box<dyn Screen>>,
@@ -201,7 +220,29 @@ impl GameRoom {
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
         let solo = saved.into_iter().filter_map(|s| Room::load(s, kind_of)).collect();
-        GameRoom { solo, solo_dir: data_dir, ..Default::default() }
+        let closed = data_dir
+            .as_ref()
+            .and_then(|d| std::fs::read(d.join(CLOSED_FILE)).ok())
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_else(Closed::at_first);
+        GameRoom { solo, solo_dir: data_dir, closed, ..Default::default() }
+    }
+
+    fn heard_closed(&mut self, closed: &Closed) {
+        if *closed == self.closed {
+            return;
+        }
+        self.closed = closed.clone();
+        if self.chosen.is_some_and(|g| self.closed.held.contains(&g)) {
+            self.chosen = None;
+        }
+        let Some(dir) = &self.solo_dir else { return };
+        if let Ok(bytes) = serde_json::to_vec(&self.closed) {
+            let tmp = dir.join("open_games.tmp");
+            if std::fs::write(&tmp, bytes).is_ok() {
+                let _ = std::fs::rename(&tmp, dir.join(CLOSED_FILE));
+            }
+        }
     }
 
     fn save_solo(&self) {
@@ -237,6 +278,9 @@ impl GameRoom {
             let sure = sure && self.pots.pending.is_none() && !service.posting();
             if let Some(answer) = service.answer() {
                 let answer = answer.clone();
+                if let Some(closed) = &answer.closed {
+                    self.heard_closed(closed);
+                }
                 self.heard_rooms(&answer, friends);
                 self.heard_night(&answer.night, friends);
                 self.settle_pots(&answer, sure, igloo, notes);
@@ -414,7 +458,7 @@ impl GameRoom {
     }
 
     fn open_solo(&mut self, game: NightGame, options: Value, desk: &Desk, friends: &[Friend]) {
-        let Some(kind) = kind_of(game).filter(|k| k.pot != Pot::Only) else { return };
+        let Some(kind) = kind_of(game).filter(|k| k.pot != Pot::Only && !self.closed.held.contains(&k.game)) else { return };
         let mut options = options;
         if let Value::Object(o) = &mut options {
             // A game on this PC: chess has no clock then.
@@ -462,7 +506,7 @@ impl GameRoom {
             }
             match self.at.as_ref().map(|a| a.0) {
                 Some(id) if self.room(id).is_some() => self.table(ui, id, desk, friends),
-                _ if self.side.show(ui, desk, friends) => {}
+                _ if { self.side.held.clone_from(&self.closed.held); self.side.show(ui, desk, friends) } => {}
                 _ => {
                     // A table asked for a moment ago, now there.
                     self.arrive();
@@ -580,7 +624,9 @@ impl GameRoom {
         #[cfg(feature = "ui-testing")]
         let heard = self.pretend.clone().or(heard);
         let Some(state) = heard else { return };
-        match night::show(ui, &state, &mut self.picking, desk, friends) {
+        // The night is everyone's, so nothing closed to friends is voted on.
+        let hidden: BTreeSet<NightGame> = self.closed.held.union(&self.closed.early).copied().collect();
+        match night::show(ui, &state, &mut self.picking, &hidden, desk, friends) {
             Some(night::Press::Ask(ask)) => self.send(Ask::Night { ask }),
             Some(night::Press::Play(game)) => self.play_night(game),
             None => {}
@@ -595,6 +641,7 @@ impl GameRoom {
         let here: Vec<RoomView> = self
             .solo
             .iter()
+            .filter(|r| !self.closed.held.contains(&r.kind().game))
             .map(|r| r.shown(ME, now_ms()))
             .chain(self.service.as_ref().and_then(Service::answer).into_iter().flat_map(|a| a.rooms.clone()))
             .collect();
@@ -644,8 +691,8 @@ impl GameRoom {
         let mut nav = None;
         let mut picked = false;
         let opened = who.opened;
-        let tiles = shelf();
-        let (front, more) = tiles.split_at(FEATURED.min(tiles.len()));
+        let tiles = shown(&self.closed.held);
+        let (front, more) = tiles.split_at(front_of(&tiles, &self.closed.held));
         let mut tile = |ui: &mut egui::Ui, rect: Rect, id: (&'static str, usize), &(choice, name, color, picture): &(Choice, &'static str, Color32, Picture), big: bool| {
             let on = matches!(choice, Choice::Table(game) if self.chosen == Some(game));
             let open = match choice {
@@ -686,7 +733,7 @@ impl GameRoom {
         };
         let width = ui.available_width();
         let tall = if width > 900.0 { 136.0 } else { 108.0 };
-        grid(ui, front, 116.0, FEATURED, tall, |ui, rect, i, item| tile(ui, rect, ("shelf", i), item, true));
+        grid(ui, front, 116.0, front.len().max(1), tall, |ui, rect, i, item| tile(ui, rect, ("shelf", i), item, true));
         ui.add_space(space::M);
         kit::section_label(ui, "More games");
         ui.add_space(space::S);
@@ -710,6 +757,9 @@ impl GameRoom {
             ui.set_width(ui.available_width());
             ui.label(RichText::new(kind.name).font(text_strong(18.0)).color(color()));
             ui.label(RichText::new(about).font(text(13.0)).color(kit::pal::muted()));
+            if self.closed.early.contains(&kind.game) {
+                pot::note(ui, "Not open to your friends yet.");
+            }
             // The same screen each frame, so that its choices stay.
             let screen = self.screens.entry(kind.game as u64).or_insert_with(|| choices);
             let options = screen.options(ui);
@@ -804,6 +854,11 @@ impl GameRoom {
             }
             return;
         }
+        if room.over && kit::secondary_button(ui, "Copy result", true) {
+            let me = desk.settings.get().account.as_ref().map_or("A friend", |a| a.name.as_str());
+            let names: Vec<&str> = faces.iter().enumerate().map(|(i, f)| if room.your == Some(i) { me } else { f.name.as_str() }).collect();
+            ui.ctx().copy_text(result_words(kind.name, &names, &room.winners));
+        }
         if room.over && id >= SOLO && kit::primary_button(ui, "Play again", true) {
             let options = self.solo.iter().find(|r| r.id == id).map_or(Value::Null, |r| r.save().options().clone());
             self.open_solo(room.game, options, desk, friends);
@@ -836,6 +891,34 @@ impl GameRoom {
                 self.send(Ask::Play { room: id, m });
             }
         }
+    }
+}
+
+/// "Chess in Banada: Sam beat Jo.", to paste somewhere.
+pub(in crate::shell) fn result_words(game: &str, names: &[&str], winners: &[usize]) -> String {
+    let join = |list: &[&str]| match list.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => list.concat(),
+    };
+    let won: Vec<&str> = winners.iter().filter_map(|&i| names.get(i).copied()).collect();
+    let lost: Vec<&str> = (0..names.len()).filter(|i| !winners.contains(i)).map(|i| names[i]).collect();
+    match () {
+        _ if won.is_empty() => format!("{game} in Banada: {} drew.", join(names)),
+        _ if lost.is_empty() => format!("{game} in Banada: {} won.", join(&won)),
+        _ => format!("{game} in Banada: {} beat {}.", join(&won), join(&lost)),
+    }
+}
+
+#[cfg(test)]
+mod result_tests {
+    use super::result_words;
+
+    #[test]
+    fn a_result_reads_as_a_sentence() {
+        let names = ["Sam", "Jo", "Ash"];
+        assert_eq!(result_words("Chess", &names[..2], &[1]), "Chess in Banada: Jo beat Sam.");
+        assert_eq!(result_words("Icefall", &names, &[0]), "Icefall in Banada: Sam beat Jo and Ash.");
+        assert_eq!(result_words("Chess", &names[..2], &[]), "Chess in Banada: Sam and Jo drew.");
     }
 }
 
@@ -879,11 +962,17 @@ fn waiting(ui: &mut egui::Ui, room: &RoomView, faces: &[SeatFace]) {
                 continue;
             };
             let tag = levels::rank_tag_width(&painter, 18.0, standing);
-            let room = rect.width() - tag - 4.0;
-            let name = painter.layout_no_wrap(face.name.clone(), text_strong(13.0), kit::pal::warm_white()).size().x.min(room);
-            let left = at - egui::vec2((tag + 4.0 + name) / 2.0, 0.0);
+            let whole = painter.layout_no_wrap(face.name.clone(), text_strong(13.0), kit::pal::warm_white()).size().x;
+            // The rank before a buddy's own name, where the whole name still fits.
+            let mark = face.dressed.as_ref().filter(|_| face.buddy).map(|d| levels::rank_mark(&painter, d.buddy.species, standing, text_strong(13.0), kit::pal::warm_white()));
+            let mark = mark.filter(|m| tag + 4.0 + m.width() + whole <= rect.width());
+            let before = mark.as_ref().map_or(0.0, levels::RankMark::width);
+            let room = rect.width() - tag - 4.0 - before;
+            let left = at - egui::vec2((tag + 4.0 + before + whole.min(room)) / 2.0, 0.0);
             levels::rank_tag(&painter, left, 18.0, standing);
-            kit::paint::text_elided(&painter, left + egui::vec2(tag + 4.0, 0.0), &face.name, text_strong(13.0), kit::pal::warm_white(), room);
+            let bar = mark.and_then(|m| m.paint(&painter, left + egui::vec2(tag + 4.0, 0.0)));
+            levels::classified_hover(ui, bar);
+            kit::paint::text_elided(&painter, left + egui::vec2(tag + 4.0 + before, 0.0), &face.name, text_strong(13.0), kit::pal::warm_white(), room);
         }
     });
     ui.add_space(space::S);

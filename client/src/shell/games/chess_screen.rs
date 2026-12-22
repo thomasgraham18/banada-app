@@ -11,7 +11,7 @@ mod tests;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use banada_core::{
-    buddy::{Buddy, Temper},
+    buddy::{Buddy, Species, Standing, Temper},
     chess::{
         san,
         table::{Pace, Play, Strength, View},
@@ -28,7 +28,10 @@ use eframe::egui::{self, pos2, vec2, CursorIcon, RichText, Role, Sense, Vec2, Wi
 use serde_json::{json, Value};
 
 use self::board::{Geometry, Scene, Tap};
-use super::room::screens::{Screen, SeatFace, Seated};
+use super::{
+    levels,
+    room::screens::{Screen, SeatFace, Seated},
+};
 
 #[cfg(feature = "ui-testing")]
 pub(in crate::shell) use states::{open as test_open, STATES as TEST_STATES};
@@ -212,6 +215,13 @@ fn name_of(view: &View, seats: &[SeatFace], seat: usize) -> String {
         Some(f) => f.name.clone(),
         None => "A friend".to_owned(),
     }
+}
+
+/// Whose rank stands before a seat's name: a friend's buddy's, when the name
+/// shown is that buddy's own.
+fn buddy_rank<'a>(view: &View, seats: &'a [SeatFace], seat: usize) -> Option<(Species, &'a Standing)> {
+    let face = seats.get(seat).filter(|f| f.buddy && view.strength != Strength::Walrus)?;
+    Some((face.dressed.as_ref()?.buddy.species, face.standing.as_ref()?))
 }
 
 /// The one line that says where the game stands.
@@ -547,6 +557,15 @@ impl ChessScreen {
         ui.horizontal(|ui| {
             let name = name_of(view, table.seats, seat);
             let color = if turn { kit::accent() } else { kit::pal::warm_white() };
+            // The rank before a friend's buddy's own name, where the whole row still fits.
+            let mark = buddy_rank(view, table.seats, seat).map(|(species, standing)| levels::rank_mark(ui.painter(), species, standing, text_strong(16.0), color));
+            let whole = |words: &str, font| ui.painter().layout_no_wrap(words.to_owned(), font, color).size().x;
+            let rest = whole(&name, text_strong(16.0)) + whole(side_name(side), mono(11.0)) + whole("Check", text_strong(13.0)) + 3.0 * ui.spacing().item_spacing.x;
+            if let Some(mark) = mark.filter(|m| m.width() + rest <= ui.available_width()) {
+                let (rect, _) = ui.allocate_exact_size(vec2(mark.width() - ui.spacing().item_spacing.x, 20.0), Sense::hover());
+                let bar = mark.paint(ui.painter(), rect.left_center());
+                levels::classified_hover(ui, bar);
+            }
             ui.add(egui::Label::new(RichText::new(name).font(text_strong(16.0)).color(color)).truncate());
             ui.label(RichText::new(side_name(side)).font(mono(11.0)).color(kit::pal::muted()));
             if turn && self.game.position().in_check(side) {
@@ -871,19 +890,4 @@ impl Screen for ChessScreen {
     fn roomy(&self) -> bool {
         true
     }
-}
-
-/// Chess's trophy on the shelf: a knight on a plinth, in line art.
-pub(in crate::shell) fn trophy(painter: &egui::Painter, rect: egui::Rect, color: egui::Color32) {
-    let at = |x: f32, y: f32| egui::pos2(rect.left() + x * rect.width(), rect.top() + y * rect.height());
-    let line = (rect.height() / 22.0).clamp(1.0, 2.0);
-    let paths: [&[(f32, f32)]; 3] = [
-        &[(0.34, 0.74), (0.4, 0.58), (0.54, 0.44), (0.4, 0.46), (0.3, 0.52), (0.23, 0.42), (0.42, 0.22), (0.48, 0.08), (0.56, 0.18), (0.72, 0.32), (0.75, 0.55), (0.66, 0.74)],
-        &[(0.28, 0.74), (0.72, 0.74), (0.72, 0.82), (0.28, 0.82), (0.28, 0.74)],
-        &[(0.22, 0.82), (0.78, 0.82), (0.78, 0.93), (0.22, 0.93), (0.22, 0.82)],
-    ];
-    for path in paths {
-        painter.add(egui::Shape::line(path.iter().map(|&(x, y)| at(x, y)).collect(), egui::Stroke::new(line, color)));
-    }
-    painter.circle_filled(at(0.51, 0.27), line, color);
 }

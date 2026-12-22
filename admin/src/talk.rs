@@ -17,6 +17,8 @@ use crate::{accounts::People, buddies::Lineup, inbox::Refused, rooms};
 const KEPT_SECS: u64 = 7 * 24 * 3600;
 const MOST_LINES: usize = 20;
 const MOST_AWAY: usize = 20;
+/// No ruling names a friend in this many of their first games at a table.
+const QUIET_GAMES: u32 = 5;
 /// A run of wins this long over one friend is told.
 const STREAK_AT: u32 = 3;
 /// What "won at every game" takes: every game that reports its winners.
@@ -76,6 +78,8 @@ pub struct Talk {
     /// Away news taken today: sender, whose buddy, game, day.
     sent: BTreeSet<(String, String, NightGame, u64)>,
     next: u64,
+    /// Friends' table games each friend has finished.
+    played: BTreeMap<String, u32>,
 }
 
 /// A month's number, from a day since 1970: years times twelve, plus the month.
@@ -98,6 +102,10 @@ impl Talk {
         let game = done.game;
         let played = |key: &String| done.players.contains(key);
         let winners: Vec<&String> = done.winners.iter().filter(|w| played(w)).collect();
+        for key in done.players.iter().collect::<BTreeSet<_>>() {
+            let n = self.played.entry(key.clone()).or_default();
+            *n = n.saturating_add(1);
+        }
         let month = month_of(day(now));
         self.months.retain(|&m, _| m + 1 >= month);
         for &winner in &winners {
@@ -152,6 +160,10 @@ impl Talk {
     }
 
     fn line(&mut self, game: NightGame, word: &str, about: &str, by: Option<&str>, n: u32, now: u64) {
+        // Someone new is left alone: no ruling names them yet.
+        if [Some(about), by].into_iter().flatten().any(|key| self.played.get(key).is_none_or(|&n| n <= QUIET_GAMES)) {
+            return;
+        }
         self.next += 1;
         let (game, word, about) = (game_id(game), word.to_owned(), about.to_owned());
         self.lines.push(Line { id: self.next, game, word, about, by: by.map(str::to_owned), n, at: now });
@@ -216,6 +228,10 @@ impl Talk {
         for line in &mut self.lines {
             swap(&mut line.about);
             line.by.iter_mut().for_each(swap);
+        }
+        if let Some(n) = self.played.remove(from) {
+            let had = self.played.entry(to.to_owned()).or_default();
+            *had = had.saturating_add(n);
         }
         if let Some(news) = self.away.remove(from) {
             self.away.entry(to.to_owned()).or_default().extend(news);
@@ -329,6 +345,24 @@ impl Snapshot {
             }
         }
         answer
+    }
+}
+
+impl Snapshot {
+    /// Nothing of a game that is held back: no trophy, board, line or news.
+    pub(crate) fn hide(&mut self, held: &BTreeSet<NightGame>) {
+        let hidden: BTreeSet<String> = held.iter().map(|&g| game_id(g)).collect();
+        self.talk.holders.retain(|g, _| !held.contains(g));
+        for month in self.talk.months.values_mut() {
+            month.retain(|g, _| !held.contains(g));
+        }
+        self.talk.lines.retain(|l| !hidden.contains(&l.game));
+        for list in self.talk.away.values_mut() {
+            list.retain(|n| !held.contains(&n.game));
+        }
+        for wins in self.wins.values_mut() {
+            wins.retain(|g, _| !held.contains(g));
+        }
     }
 }
 

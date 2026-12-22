@@ -1,14 +1,19 @@
 //! Levels: the page, and the emblem that stands for one beside a name. The
 //! rules are in `crate::games::levels`.
 
-use banada_core::{buddy::Standing, shells::Shells};
-use std::{f32::consts::{FRAC_PI_3, FRAC_PI_6}, time::Duration};
+use banada_core::{
+    buddy::{Species, Standing},
+    ranks::{self, Branch, Envelope},
+    shells::Shells,
+};
+use banada_ui::badge;
+use eframe::egui::{FontId, Galley};
+use std::{sync::Arc, time::Duration};
+
+mod scene;
 
 use super::*;
 use crate::games::levels::{self as rules, Rank, PRESTIGES, TOP};
-
-/// From this size the emblem has the level in it.
-const NUMBERED: f32 = 40.0;
 
 /// What `standing` is ranked as.
 pub(in crate::shell) fn rank_of(standing: &Standing) -> Rank {
@@ -31,121 +36,118 @@ pub(in crate::shell) fn words(standing: &Standing) -> String {
     }
 }
 
-/// The emblem of `rank`, as large as fits `rect`. Each prestige changes its
-/// outline or adds a part: arms, barbs, a ring, icicles, a crown of ice; the
-/// Master is gold all over. Small, the fine lines become bolder shapes.
+/// The badge of `rank`, as large as fits `rect`: the beast of its prestige in
+/// the frame of its level (`banada_ui::badge`). From `badge::SMALL` it has
+/// the number in its foot.
 pub(in crate::shell) fn emblem(painter: &Painter, rect: Rect, rank: &Rank) {
+    moving_emblem(painter, rect, rank, None);
+}
+
+/// `emblem`, with the Master's head turning at `time`.
+fn moving_emblem(painter: &Painter, rect: Rect, rank: &Rank, time: Option<f64>) {
     let size = rect.width().min(rect.height());
-    let r = size / 2.0;
-    let c = rect.center();
-    let p = rank.prestige();
     let master = rank.is_master();
-    let small = size < NUMBERED;
-    let color = match p {
-        0..=2 => kit::accent(),
-        3..=4 => kit::pal::mint(),
-        5..=7 => kit::pal::violet(),
-        8..=9 => kit::pal::warm_white(),
-        _ => kit::pal::amber(),
-    };
-    let wide = (r * 0.045).clamp(1.0, 3.0);
-    // No glow when small: it would blur the parts into one blob.
-    let line = |points: Vec<Pos2>| {
-        if small {
-            painter.add(egui::Shape::line(points, Stroke::new(1.2, color)));
-        } else {
-            kit::paint::neon_line(painter, points, wide, color);
-        }
-    };
-    // 0 is up, then clockwise, a sixth of a turn each.
-    let toward = |arm: f32| Vec2::angled(arm * FRAC_PI_3 - 3.0 * FRAC_PI_6);
-    let at = |arm: f32, far: f32| c + toward(arm) * (far * r);
-    let solid = |points: Vec<Pos2>| {
-        painter.add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
-    };
-
-    // Icicles and the crown need room around the ring.
-    let ring = match p {
-        6.. if small => 0.54,
-        6.. => 0.62,
-        _ => 0.76,
-    };
-    let core = match p {
-        0 => 0.7,
-        1..=5 => 0.46,
-        _ if small => 0.32,
-        _ => 0.4,
-    };
-    let far = if p >= 4 { ring } else { 0.92 };
-    let arms: &[u8] = match p {
-        0 => &[],
-        1 => &[0, 2, 4],
-        _ => &[0, 1, 2, 3, 4, 5],
-    };
-    for &arm in arms {
-        let arm = f32::from(arm);
-        line(vec![at(arm, core * 0.9), at(arm, far)]);
-        if p >= 3 && !small {
-            let barb = at(arm, far - 0.13);
-            let out = |turn: f32| barb + toward(arm + turn) * (0.17 * r);
-            line(vec![out(-0.8), barb, out(0.8)]);
-        }
-        if p == 3 && small {
-            painter.circle_filled(at(arm, far - 0.04), r * 0.15, color);
-        }
-    }
-    let circle = |far: f32| (0..=48).map(|i| at(i as f32 / 8.0, far)).collect::<Vec<_>>();
-    if p >= 4 {
-        line(circle(ring));
-    }
-    if p == 5 {
-        for i in 0..6 {
-            painter.circle_filled(at(i as f32 + 0.5, ring), r * if small { 0.14 } else { 0.08 }, color);
-        }
-    }
-    let hexagon: Vec<Pos2> = (0..6).map(|i| at(i as f32 + 0.5, core)).collect();
-    // Solid first, so that what is behind doesn't show through the number.
-    painter.add(egui::Shape::convex_polygon(hexagon.clone(), kit::look().ground, Stroke::NONE));
-    let fill = match () {
-        _ if master => 0.45,
-        _ if small && (p == 5 || p >= 8) => 0.8,
-        _ => 0.03 * p as f32,
-    };
-    painter.add(egui::Shape::convex_polygon(hexagon.clone(), color.gamma_multiply(fill), Stroke::NONE));
-    line(hexagon.iter().chain(hexagon.first()).copied().collect());
-
-    // Icicles under it: one, then three.
-    let spike = |base: Vec2, half: Vec2, tip: Vec2| solid(vec![c + (base - half) * r, c + (base + half) * r, c + tip * r]);
-    if p == 6 {
-        spike(vec2(0.0, 0.58), vec2(0.2, 0.0), vec2(0.0, 1.0));
-    }
-    if p >= 7 {
-        for x in [-0.38_f32, 0.0, 0.38] {
-            let tip = if x == 0.0 { 1.0 } else { 0.9 };
-            spike(vec2(x, 0.6 - x.abs() * 0.2), vec2(0.13, 0.0), vec2(x, tip));
-        }
-    }
-    // The crown of ice on top.
-    if p >= 8 {
-        for x in [-0.38_f32, 0.0, 0.38] {
-            let tip = if x == 0.0 { -1.0 } else { -0.92 };
-            spike(vec2(x, -0.6 + x.abs() * 0.2), vec2(0.19, 0.0), vec2(x, tip));
-        }
-    }
-    // A point of ice out to each side.
-    if p >= 9 {
-        for side in [-1.0_f32, 1.0] {
-            spike(vec2(side * 0.6, 0.0), vec2(0.0, 0.22), vec2(side, 0.0));
-        }
-    }
-    if master && !small {
-        line(circle(0.52));
-    }
-    if !small {
+    let tier = badge::tier(rank.level(), master);
+    let beast = badge::beast(rank.prestige());
+    badge::paint(painter, rect, beast, tier, time.filter(|_| master));
+    if size >= badge::SMALL {
+        // The Master's number can be long: it shrinks to fit the foot.
+        let unit = size / 200.0;
         let n = number(rank).to_string();
-        let tall = r * if n.len() > 3 { 0.24 } else { 0.36 };
-        let galley = painter.layout_no_wrap(n, kit::mono_bold(tall), kit::pal::warm_white());
-        painter.galley(c - galley.size() / 2.0, galley, kit::pal::warm_white());
+        let color = badge::number_color(tier);
+        let tall = (badge::NUMBER_TALL * unit).max(8.0);
+        let mut galley = painter.layout_no_wrap(n.clone(), kit::mono_bold(tall), color);
+        let wide = badge::NUMBER_WIDE * unit;
+        if galley.size().x > wide {
+            galley = painter.layout_no_wrap(n, kit::mono_bold(tall * wide / galley.size().x), color);
+        }
+        let middle = rect.center() + vec2(0.0, badge::NUMBER_AT * unit);
+        painter.galley(middle - galley.size() / 2.0, galley, color);
+    }
+}
+
+/// The space between a rank and the name it stands before.
+const GAP: f32 = 5.0;
+
+/// What stands before a friend's buddy's name: the rank as it is said, or,
+/// once an envelope is opened, a black bar. Ask `width` first: a name is
+/// never cut to make room for its rank.
+pub(in crate::shell) struct RankMark {
+    word: Arc<Galley>,
+    /// Classified: the unit its bar tells of.
+    unit: Option<&'static str>,
+    color: Color32,
+}
+
+pub(in crate::shell) fn rank_mark(painter: &Painter, species: Species, standing: &Standing, font: FontId, color: Color32) -> RankMark {
+    let branch = Branch::of(species);
+    let unit = standing.envelope.filter(|_| rank_of(standing).is_master()).map(|e| e.unit(branch));
+    // The bar is about five letters long.
+    let word = if unit.is_some() { "nnnnn" } else { branch.spoken(ranks::level_of(standing)) };
+    RankMark { word: painter.layout_no_wrap(word.to_owned(), font, color), unit, color }
+}
+
+impl RankMark {
+    /// With the space after it.
+    pub fn width(&self) -> f32 {
+        self.word.size().x + GAP
+    }
+
+    /// Returns the bar, if it is one, for `classified_hover`.
+    pub fn paint(&self, painter: &Painter, left_middle: Pos2) -> Option<(Rect, &'static str)> {
+        let size = self.word.size();
+        let Some(unit) = self.unit else {
+            painter.galley(left_middle - vec2(0.0, size.y / 2.0), self.word.clone(), self.color);
+            return None;
+        };
+        let bar = Rect::from_min_size(left_middle - vec2(0.0, size.y * 0.36), vec2(size.x, size.y * 0.72));
+        classified_bar(painter, bar);
+        Some((bar, unit))
+    }
+}
+
+/// Black, with a faint edge so that it shows on a dark ground too.
+fn classified_bar(painter: &Painter, bar: Rect) {
+    painter.rect_filled(bar, 0, Color32::BLACK);
+    painter.rect_stroke(bar, 0, Stroke::new(1.0, kit::pal::muted().gamma_multiply(0.6)), egui::StrokeKind::Inside);
+}
+
+/// What pointing at a black bar says. Call it after whatever lies under it.
+pub(in crate::shell) fn classified_hover(ui: &egui::Ui, bar: Option<(Rect, &'static str)>) {
+    let Some((rect, unit)) = bar else { return };
+    let words = format!("Rank: classified. {unit}");
+    let response = ui.interact(rect, ui.scope_id().with(("classified", rect.left() as i32, rect.top() as i32)), Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words.clone()));
+    response.on_hover_text(words);
+}
+
+/// The page's lines about the buddy's service: branch and rank, the title
+/// kept from prestige 5, the unit, and, with `next`, what comes next.
+pub(in crate::shell) fn service(ui: &mut egui::Ui, standing: &Standing, species: Species, next: bool) {
+    let branch = Branch::of(species);
+    let rank = rank_of(standing);
+    let level = ranks::level_of(standing);
+    let strong = |words: &str, color: Color32| RichText::new(words).font(text_strong(15.0)).color(color);
+    match standing.envelope {
+        None => {
+            ui.label(strong(&format!("{} · {}", branch.label(), branch.rank(level)), kit::pal::warm_white()));
+        }
+        Some(envelope) => {
+            let font = text_strong(15.0);
+            let words = ui.painter().layout_no_wrap(format!("{} · ", branch.label()), font.clone(), kit::pal::warm_white());
+            let mark = rank_mark(ui.painter(), species, standing, font, kit::pal::warm_white());
+            let (row, _) = ui.allocate_exact_size(vec2(words.size().x + mark.width() - GAP, words.size().y), Sense::hover());
+            ui.painter().galley(row.min, words.clone(), kit::pal::warm_white());
+            let bar = mark.paint(ui.painter(), row.left_center() + vec2(words.size().x, 0.0));
+            classified_hover(ui, bar);
+            ui.label(strong(envelope.unit(branch), kit::pal::mint()));
+        }
+    }
+    if rank.prestige() >= ranks::TITLE_FROM {
+        ui.label(strong(branch.title(), kit::pal::amber()));
+    }
+    if let Some((name, at)) = branch.next(level).filter(|_| next && !rank.is_master()) {
+        ui.label(RichText::new(format!("Next rank: {name} at level {at}")).font(text(14.0)).color(kit::pal::muted()));
     }
 }
 
@@ -184,7 +186,7 @@ pub fn card(ui: &mut egui::Ui, rect: Rect, save: &IglooSave, moves: bool) -> Opt
     let rank = save.rank;
     let tall = rect.height() > 160.0;
     let id = ui.scope_id().with("level-card");
-    let moves = moves && ui.input(|i| i.focused);
+    let moves = moves && kit::smooth::watched(ui.ctx());
     let time = if moves { ui.input(|i| i.time) } else { 0.0 };
     // A new level flashes, once.
     let now = ui.input(|i| i.time);
@@ -257,11 +259,14 @@ pub fn card(ui: &mut egui::Ui, rect: Rect, save: &IglooSave, moves: bool) -> Opt
 pub struct Levels {
     /// The page asks "really?" before a prestige.
     confirming: bool,
+    /// Mr. Walrus's two envelopes, while a Master is at them.
+    scene: scene::Envelopes,
 }
 
 impl Levels {
     pub fn left(&mut self) {
         self.confirming = false;
+        self.scene = Default::default();
     }
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk) -> Option<Nav> {
@@ -279,6 +284,13 @@ impl Levels {
                     ui.add_space(side);
                     ui.vertical(|ui| {
                         ui.set_width(width);
+                        if self.scene.plays(ui, desk) {
+                            kit::card(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.vertical_centered(|ui| self.scene.show(ui, desk));
+                            });
+                            ui.add_space(space::M);
+                        }
                         kit::card(ui, |ui| {
                             ui.set_width(ui.available_width());
                             if wide {
@@ -289,7 +301,7 @@ impl Levels {
                                         ui.set_width(half);
                                         ui.vertical_centered(|ui| {
                                             ui.add_space(space::M);
-                                            Levels::badge(ui, desk, 220.0);
+                                            Levels::badge(ui, desk, 260.0);
                                         });
                                     });
                                     ui.vertical(|ui| {
@@ -299,7 +311,7 @@ impl Levels {
                                 });
                             } else {
                                 ui.vertical_centered(|ui| {
-                                    Levels::badge(ui, desk, 160.0);
+                                    Levels::badge(ui, desk, if ui.ctx().content_rect().height() >= 760.0 { 240.0 } else { 160.0 });
                                     ui.add_space(space::S);
                                     self.words(ui, desk);
                                 });
@@ -315,7 +327,12 @@ impl Levels {
     fn badge(ui: &mut egui::Ui, desk: &Desk, size: f32) {
         let rank = desk.igloo.get().rank;
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-        emblem(ui.painter(), rect, &rank);
+        // The Master's head turns, where the page may move.
+        let time = (rank.is_master() && desk.moves && kit::smooth::watched(ui.ctx())).then(|| ui.input(|i| i.time));
+        if time.is_some() && ui.is_rect_visible(rect) {
+            ui.ctx().request_repaint_after(Duration::from_secs_f64(1.0 / badge::FRAMES));
+        }
+        moving_emblem(ui.painter(), rect, &rank, time);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Your emblem"));
     }
 
@@ -341,6 +358,8 @@ impl Levels {
             kit::paint::neon_line(ui.painter(), vec![bar.left_center(), bar.left_center() + vec2(bar.width() * full, 0.0)], 3.0, kit::accent());
             muted(ui, &format!("{} of {TOP}", rank.level()));
         }
+        ui.add_space(space::S);
+        service(ui, &rules::standing(&save), Who::of(desk.settings.get()).dressed.buddy.species, true);
         ui.add_space(space::M);
         if rules::can_prestige(&save) {
             self.prestige(ui, desk);
@@ -402,7 +421,9 @@ impl Levels {
 
 #[cfg(debug_assertions)]
 impl Levels {
-    /// `level-<n>`, `prestige-<n>`, `master-<n>` and `level-confirm` in
+    /// `level-<n>`, `prestige-<n>`, `master-<n>`, `level-confirm` and, for a
+    /// Master, `envelopes` (past his words), `envelope-ask`, `envelope-maple`
+    /// or `envelope-eagle` in
     /// `BANADA_BUDDY_PREVIEW`: a rank for a picture, with shells to spend.
     pub fn preview(&mut self, words: &[&str], igloo: &mut Igloo) -> bool {
         let number = |key: &str| words.iter().find_map(|w| w.strip_prefix(key)?.parse::<u32>().ok());
@@ -414,7 +435,9 @@ impl Levels {
         igloo.update(|s| {
             s.rank = Rank { level: if confirm { TOP } else { level.unwrap_or(1) }, prestige: prestige.unwrap_or(if master.is_some() { PRESTIGES } else { 0 }), master: master.unwrap_or(0) };
             s.shells = Shells::from(40_000u32).max(s.shells);
+            s.envelope = [("envelope-maple", Envelope::Maple), ("envelope-eagle", Envelope::Eagle)].into_iter().find(|(word, _)| words.contains(word)).map(|(_, e)| e);
         });
+        self.scene = scene::Envelopes::preview(words);
         self.confirming = confirm;
         true
     }
@@ -431,6 +454,24 @@ mod tests {
     }
 
     #[test]
+    fn what_stands_before_a_name() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        let mut out = ctx.run_ui(Default::default(), |ui| {
+            let mark = |species, standing: Standing| rank_mark(ui.painter(), species, &standing, text_strong(14.0), Color32::WHITE);
+            let at = |level, prestige, envelope| Standing { level, prestige, envelope, ..Standing::default() };
+            let chief = mark(Species::Kraken, at(14, 0, None));
+            assert_eq!((chief.word.text(), chief.unit), ("Chief", None));
+            assert_eq!(mark(Species::Fox, at(1, 10, None)).word.text(), "General", "a Master");
+            let secret = mark(Species::Owl, at(1, 10, Some(Envelope::Eagle)));
+            assert_eq!(secret.unit, Some("160th SOAR"));
+            // No envelope counts before Master.
+            assert_eq!(mark(Species::Owl, at(5, 9, Some(Envelope::Eagle))).unit, None);
+        });
+        out.textures_delta.clear();
+    }
+
+    #[test]
     fn every_emblem_and_the_page_draw() {
         let ctx = egui::Context::default();
         kit::setup(&ctx);
@@ -439,15 +480,26 @@ mod tests {
         let mut igloo = Igloo::open(None, "test");
         for p in 0..=PRESTIGES {
             for size in [20.0, 160.0] {
-                let mut out = ctx.run_ui(Default::default(), |ui| {
+                // The first drawing is on a thread of its own.
+                let draw = || ctx.run_ui(Default::default(), |ui| {
                     emblem(ui.painter(), Rect::from_min_size(Pos2::ZERO, Vec2::splat(size)), &Rank { level: 50, prestige: p, master: 12_345 });
                 });
-                out.textures_delta.clear();
-                assert!(out.shapes.len() > 1, "{p}");
+                // The badge, and on a big one the number.
+                let all = if size < badge::SMALL { 1 } else { 2 };
+                let there = (0..600).any(|_| {
+                    let mut out = draw();
+                    out.textures_delta.clear();
+                    let there = out.shapes.len() >= all;
+                    if !there {
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                    there
+                });
+                assert!(there, "{p} {size}");
             }
         }
         let mut page = Levels::default();
-        for words in [vec!["level-1"], vec!["level-23", "prestige-4"], vec!["level-confirm", "prestige-9"], vec!["master-187"]] {
+        for words in [vec!["level-1"], vec!["level-23", "prestige-4"], vec!["level-confirm", "prestige-9"], vec!["master-187"], vec!["master-3"], vec!["master-3", "envelopes"], vec!["master-3", "envelope-ask"], vec!["master-123456789", "envelope-eagle"]] {
             page.preview(&words, &mut igloo);
             for size in [vec2(700.0, 600.0), vec2(1280.0, 800.0)] {
                 let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };

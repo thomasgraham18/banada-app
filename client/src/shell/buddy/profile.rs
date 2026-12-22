@@ -234,8 +234,16 @@ fn buddy_column(ui: &mut egui::Ui, rect: Rect, place: &Place, open: &mut Open, m
     // "Elder megalodon" says it already.
     let (age, species) = (dressed.age_name(), b.species.label());
     let kind = if age.to_lowercase().contains(&species.to_lowercase()) { age } else { format!("{age} · {species}") };
+    // The rank stands before the name where the whole name still fits.
+    let (font, color) = (text_strong(20.0), kit::pal::warm_white());
+    let name = painter.layout_no_wrap(place.card.name.clone(), font.clone(), color);
+    let mark = place.standing.as_ref().map(|s| levels::rank_mark(&painter, b.species, s, font, color)).filter(|m| m.width() + name.size().x <= rect.width() - 16.0);
+    let before = mark.as_ref().map_or(0.0, levels::RankMark::width);
+    let left = foot + vec2(-(before + name.size().x) / 2.0, name_down);
+    let bar = mark.and_then(|m| m.paint(&painter, left));
+    painter.galley(left + vec2(before, -name.size().y / 2.0), name, color);
+    levels::classified_hover(ui, bar);
     let lines = [
-        (place.card.name.clone(), text_strong(20.0), kit::pal::warm_white(), 0.0),
         (kind, kit::text(14.0), kit::pal::muted(), 28.0),
         (format!("Day {} together · {}", place.card.days.max(1), b.temper.label().to_lowercase()), kit::text(14.0), kit::pal::muted(), 48.0),
     ];
@@ -284,7 +292,7 @@ fn section(ui: &mut egui::Ui, label: &str) {
 fn parts(ui: &mut egui::Ui, place: &Place, you: Option<&You>, tags: &[&str], open: &mut Open) {
     if let Some(standing) = &place.standing {
         ui.add_space(space::M);
-        rank(ui, standing);
+        rank(ui, standing, place.card.buddy.species);
     }
     right_now(ui, place, you);
     numbers(ui, place);
@@ -313,7 +321,7 @@ fn parts(ui: &mut egui::Ui, place: &Place, you: Option<&You>, tags: &[&str], ope
 }
 
 /// The level, the proud spot: the emblem, and the words beside it.
-fn rank(ui: &mut egui::Ui, standing: &Standing) {
+fn rank(ui: &mut egui::Ui, standing: &Standing, species: banada_core::buddy::Species) {
     let rank = levels::rank_of(standing);
     ui.horizontal(|ui| {
         let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(EMBLEM), Sense::hover());
@@ -323,7 +331,7 @@ fn rank(ui: &mut egui::Ui, standing: &Standing) {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = space::XS;
             let master = rank.is_master();
-            ui.add_space(if master || rank.prestige() == 0 { 48.0 } else { 40.0 });
+            ui.add_space(if master || rank.prestige() == 0 { 34.0 } else { 20.0 });
             let title = if master { "Prestige Master".to_owned() } else { format!("Level {}", rank.level()) };
             ui.label(RichText::new(title).font(text_strong(28.0)).color(kit::pal::warm_white()));
             let under = match () {
@@ -343,6 +351,7 @@ fn rank(ui: &mut egui::Ui, standing: &Standing) {
                     muted(ui, &format!("{} of {}", rank.level(), Standing::TOP));
                 });
             }
+            levels::service(ui, standing, species, false);
         });
     });
 }
@@ -680,7 +689,7 @@ mod tests {
 
     #[test]
     fn the_best_of_the_group_needs_three_and_no_tie() {
-        let of = |level, prestige, purse: u32, things| Some(Standing { level, prestige, master: 0, purse: purse.into(), things });
+        let of = |level, prestige, purse: u32, things| Some(Standing { level, prestige, master: 0, purse: purse.into(), things, envelope: None });
         let people = [(of(5, 1, 900, 3), 200), (of(40, 0, 100, 3), 100), (of(2, 0, 50, 1), 0), (None, 900)];
         // A prestige beats any level; a tie in things is nobody's.
         assert_eq!(best_in_group(&people, 0), ["Richest", "Highest level"]);

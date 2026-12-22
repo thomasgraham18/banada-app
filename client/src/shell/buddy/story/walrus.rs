@@ -8,7 +8,7 @@
 //!
 //! His name is a surprise: keep it out of the changelog and release notes.
 
-use banada_core::buddy::Species;
+use banada_core::{buddy::Species, ranks::Branch};
 
 /// What he lets slip about a buddy of this kind.
 pub fn hints(species: Species) -> &'static [&'static str] {
@@ -194,6 +194,49 @@ pub const NAME: &[&str] = &[
     "You raised that one well.",
     "Reginald. Sir Reginald Tuskington. Don't spread it around.",
 ];
+
+// --------------------------------------------------------- The envelopes ---
+//
+// The Master's scene on the Levels page, one line after another. Approved by
+// the owner word for word.
+
+/// Before the two envelopes.
+pub const ENVELOPES: &[&str] = &[
+    "Sit down. Not for cards. Put the chips away.",
+    "Ten prestiges. I've been counting. I count everything. It's the job. One of the jobs.",
+    "You thought I only dealt cards? For a thousand winters? With this watch? Come on.",
+    "Two envelopes. A maple leaf on one. An eagle on the other. {name} opens one.",
+];
+
+/// Once the maple leaf is open.
+pub const MAPLE: &[&str] = &[
+    "JTF2. You don't apply. They ask. I'm asking.",
+    "They say: we will find a way. {name} already did. Up through the ice.",
+    "The beret's in the envelope. Tan. Don't wear it to the Pantry. Nana Moss will ask.",
+];
+
+/// Once the eagle is open: the unit goes by the branch.
+pub fn eagle(branch: Branch) -> &'static [&'static str] {
+    match branch {
+        Branch::Navy => &["The SEALs. You don't apply. They ask. I'm asking."],
+        Branch::Army => &["Delta Force. Officially there is no envelope. Take it."],
+        Branch::Marines => &["Force Recon. First in. {name} always was."],
+        Branch::AirForce => &[
+            "The 160th. Night Stalkers. That's Army. {name} leaves the Air Force tonight.",
+            "Night Stalkers don't quit. Neither did {name}. Ten prestiges.",
+        ],
+    }
+}
+
+/// And after either.
+pub const CLOSE: &[&str] = &[
+    "From tonight {name} has no rank. Not one you can say out loud.",
+    "Missions are classified. Yours too. Especially the ones you lost at my table.",
+    "Welcome to the unit. This conversation was about the weather. Deal.",
+];
+
+/// At his tables, now and then, once an envelope is open.
+pub const ENVELOPE_AFTER: &[&str] = &["What envelope? Cut the deck."];
 
 /// After that, now and then.
 pub const NAMED: &[&str] = &[

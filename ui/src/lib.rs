@@ -7,6 +7,7 @@
 //! so every feature looks like part of one app.
 
 pub mod aura;
+pub mod badge;
 pub mod brick_art;
 pub mod buddy;
 pub mod buddy3d;
@@ -33,6 +34,7 @@ pub mod sealed;
 pub mod signature;
 pub mod smooth;
 pub mod sprite;
+pub mod sticker;
 pub mod tokens;
 pub mod village_art;
 pub mod wheel;

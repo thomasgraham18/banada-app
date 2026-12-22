@@ -267,6 +267,9 @@ pub struct Keep {
     /// A PC that hasn't been through them must not mix its buddy into it.
     #[serde(skip_serializing_if = "is_none_yet")]
     pub wipe: u32,
+    /// Mr. Walrus has paid this buddy for his tour.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub toured: bool,
 }
 
 fn is_none_yet(n: &u32) -> bool {
@@ -368,6 +371,7 @@ impl Keep {
             (mine, theirs) => mine.or(theirs),
         };
         self.chosen |= other.chosen;
+        self.toured |= other.toured;
         move_in(&mut self.residents, &other.residents);
         join(&mut self.feats, &other.feats);
         join(&mut self.tools, &other.tools);
