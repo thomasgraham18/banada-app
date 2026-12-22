@@ -14,6 +14,7 @@ pub mod fetch;
 pub mod hands;
 pub mod identity;
 pub mod install;
+pub mod jam;
 pub mod loopback;
 pub mod manifest;
 pub mod minecraft;
