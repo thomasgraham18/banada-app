@@ -12,6 +12,7 @@ mod market;
 mod pantry;
 mod pulse;
 mod pulse_view;
+mod row;
 mod village;
 
 use std::time::Duration;
