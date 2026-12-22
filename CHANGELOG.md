@@ -8,6 +8,9 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- **Copy a result:** copy a Thaw & Order ruling, a game room result or a Hold'em result and paste it wherever you like.
+- **Tonight at Igloo 21:** the table says how many shells you're up or down today.
+- **Welcome back:** after two weeks or more away, Home sums up what came in, in one place.
 - **Brick by Brick head start:** the first time you open it, Mr. Walrus leaves you a snowman and a small pile of
   shells.
 - **Brick by Brick goals:** a "Next" line at the top says what is coming and how long it takes, and after time away
@@ -34,6 +37,9 @@ Semantic Versioning.
   saves, freezes, kicks or bans them, plus fun buttons and a search of every server command.
 
 ### Fixed
+- Igloo 21 no longer cheers a split or double that lost shells overall.
+- Thaw & Order leaves a friend alone for their first five games at a table.
+- The village boards list Richest igloo last.
 - When Windows won't let Banada save your shells for a moment, it now tries again instead of waiting for the next change.
 - Names no longer print backwards when a Discord name carries a hidden mark, and emoji show in colour instead of empty boxes.
 - Banada Admin: test copies can be hidden from your lists (Friends > PCs), Today's list shows only friends, and the

@@ -854,6 +854,11 @@ impl GameRoom {
             }
             return;
         }
+        if room.over && kit::secondary_button(ui, "Copy result", true) {
+            let me = desk.settings.get().account.as_ref().map_or("A friend", |a| a.name.as_str());
+            let names: Vec<&str> = faces.iter().enumerate().map(|(i, f)| if room.your == Some(i) { me } else { f.name.as_str() }).collect();
+            ui.ctx().copy_text(result_words(kind.name, &names, &room.winners));
+        }
         if room.over && id >= SOLO && kit::primary_button(ui, "Play again", true) {
             let options = self.solo.iter().find(|r| r.id == id).map_or(Value::Null, |r| r.save().options().clone());
             self.open_solo(room.game, options, desk, friends);
@@ -886,6 +891,34 @@ impl GameRoom {
                 self.send(Ask::Play { room: id, m });
             }
         }
+    }
+}
+
+/// "Chess in Banada: Sam beat Jo.", to paste somewhere.
+pub(in crate::shell) fn result_words(game: &str, names: &[&str], winners: &[usize]) -> String {
+    let join = |list: &[&str]| match list.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => list.concat(),
+    };
+    let won: Vec<&str> = winners.iter().filter_map(|&i| names.get(i).copied()).collect();
+    let lost: Vec<&str> = (0..names.len()).filter(|i| !winners.contains(i)).map(|i| names[i]).collect();
+    match () {
+        _ if won.is_empty() => format!("{game} in Banada: {} drew.", join(names)),
+        _ if lost.is_empty() => format!("{game} in Banada: {} won.", join(&won)),
+        _ => format!("{game} in Banada: {} beat {}.", join(&won), join(&lost)),
+    }
+}
+
+#[cfg(test)]
+mod result_tests {
+    use super::result_words;
+
+    #[test]
+    fn a_result_reads_as_a_sentence() {
+        let names = ["Sam", "Jo", "Ash"];
+        assert_eq!(result_words("Chess", &names[..2], &[1]), "Chess in Banada: Jo beat Sam.");
+        assert_eq!(result_words("Icefall", &names, &[0]), "Icefall in Banada: Sam beat Jo and Ash.");
+        assert_eq!(result_words("Chess", &names[..2], &[]), "Chess in Banada: Sam and Jo drew.");
     }
 }
 

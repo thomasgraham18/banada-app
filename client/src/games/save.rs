@@ -85,6 +85,9 @@ pub struct Today {
     pub table_bonuses: u32,
     /// Today's first solo game of Igloo Hold'em was counted.
     pub poker_solo: bool,
+    /// Shells won and lost at Igloo 21 today, once a hand has been played
+    /// for shells.
+    pub table_net: Option<i64>,
 }
 
 /// The shells put down on one round of the friends' table, out of the purse
