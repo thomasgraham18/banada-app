@@ -322,6 +322,24 @@ pub struct BrickSave {
     pub last: u64,
     /// Mr. Walrus's head start was given. Once, ever.
     pub head_start: bool,
+    /// The number names the purse has reached, the newest last.
+    pub names: Vec<Named>,
+    /// The highest name seen (`Shells::name`), and the highest made a fuss of.
+    pub named: u32,
+    pub cheered: u32,
+    /// The names the purse had before anyone was counting were passed over.
+    pub names_counted: bool,
+    /// The day Mr. Walrus closed his full ledger and gave it away.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub book_closed: Option<String>,
+}
+
+/// A number name, and the day the purse first reached it.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Named {
+    pub step: u32,
+    pub day: String,
 }
 
 impl BrickSave {
@@ -746,6 +764,27 @@ pub fn head_start(save: &mut IglooSave, now: u64) -> Option<Shells> {
     save.bricks.crew[Crew::Snowman as usize] = 1;
     save.bricks.last = now;
     Some(economy::earn(save, HEAD_START))
+}
+
+// ----------------------------------------------------------------- Names ---
+
+/// Does `names_heard` have something to write down?
+pub fn names_due(save: &IglooSave) -> bool {
+    !save.bricks.names_counted || save.shown().name().is_some_and(|(step, _)| step > save.bricks.named)
+}
+
+/// Write down a name the purse has just reached. What it already had the
+/// first time of asking gets no fuss.
+pub fn names_heard(save: &mut IglooSave, day: &str) {
+    let step = save.shown().name().map_or(0, |(step, _)| step);
+    let b = &mut save.bricks;
+    if !b.names_counted {
+        b.names_counted = true;
+        (b.named, b.cheered) = (step, step);
+    } else if step > b.named {
+        b.named = step;
+        b.names.push(Named { step, day: day.to_owned() });
+    }
 }
 
 // ----------------------------------------------------------------- Goals ---

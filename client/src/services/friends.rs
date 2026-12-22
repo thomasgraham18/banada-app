@@ -801,7 +801,7 @@ impl Friends {
         list[0].holds = words(&["chess", "night_crown", "chess_gold", "fleet_silver"]);
         list[2].card.feats = words(&["unpacked", "ice_legs", "weather_report"]);
         // Kim's Banada is from before standings.
-        let standing = |level, prestige, master, shells: u64, things| Some(banada_core::buddy::Standing { level, prestige, master, purse: Shells::from(shells), things, envelope: None });
+        let standing = |level, prestige, master, shells: u64, things| Some(banada_core::buddy::Standing { level, prestige, master, purse: Shells::from(shells), things, envelope: None, ..Default::default() });
         list[0].standing = standing(23, 4, 0, 70_200_000_000, 31);
         list[1].standing = standing(7, 0, 0, 12_800, 6);
         list[2].standing = standing(1, 10, 187, 903_000_000_000_000, 31);

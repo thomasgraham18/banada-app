@@ -1603,9 +1603,9 @@ mod tests {
             let answer = lineup.post(JO, JO, true, &body("Moose", 1), &people, NOW).unwrap();
             parse_lineup(answer.as_bytes()).unwrap().into_iter().find(|f| f.owner == "Sam").unwrap().standing
         };
-        let wild = Standing { level: 80, prestige: 30, master: 2, purse: Shells::MAX, things: 9, envelope: None };
+        let wild = Standing { level: 80, prestige: 30, master: 2, purse: Shells::MAX, things: 9, envelope: None, ..Standing::default() };
         lineup.post(SAM, SAM, true, &post(Some(wild)), &people, NOW).unwrap();
-        let kept = Standing { level: 50, prestige: 10, master: 2, purse: Shells::PURSE, things: 9, envelope: None };
+        let kept = Standing { level: 50, prestige: 10, master: 2, purse: Shells::PURSE, things: 9, envelope: None, ..Standing::default() };
         assert_eq!(jo_sees(&lineup), Some(kept));
         // Still there after the site starts again.
         assert_eq!(jo_sees(&Lineup::open(&dir)), Some(kept));

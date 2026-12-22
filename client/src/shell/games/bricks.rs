@@ -30,6 +30,8 @@ const STREAK: u32 = 60;
 /// How long the buddy's words stay.
 const SPOKEN: f64 = 7.0;
 const HOP: f64 = 0.18;
+/// A shorter time away isn't worth a line on Home, in seconds.
+const HOME_HAUL: u64 = 10 * 60;
 /// How long the thing a haul was for stays lit, in seconds.
 const LIT: f64 = 4.0;
 /// The crew panel's width.
@@ -117,6 +119,8 @@ pub struct Bricks {
     /// What the player was just shown to, since when, and whether the page has
     /// still to scroll to it.
     lit: Option<(Aim, f64, bool)>,
+    /// Which of Mr. Walrus's closing words is showing.
+    page_of_book: usize,
 }
 
 fn now_secs() -> u64 {
@@ -185,6 +189,9 @@ impl Bricks {
                 igloo.update(|s| rules::back(s, now_secs()))
             }
         };
+        if rules::names_due(igloo.get()) {
+            igloo.update(|s| rules::names_heard(s, &crate::services::local_date()));
+        }
         match (away.filter(|a| !a.gain.made.is_zero()), &mut self.card) {
             (Some(away), Some(card)) => {
                 card.away.seconds += away.seconds;
@@ -197,6 +204,16 @@ impl Bricks {
             _ => {}
         }
         if igloo.get().bricks.crew.iter().any(|n| *n > 0) { tick } else { Duration::from_secs(60) }
+    }
+
+    /// The haul still waiting to be looked at, for Home: not for a short gap.
+    pub fn haul(&self) -> Option<Shells> {
+        self.card.as_ref().filter(|c| !c.start && c.away.seconds >= HOME_HAUL).map(|c| c.away.gain.made)
+    }
+
+    /// Home's Collect. The shells are in the purse already.
+    pub fn collect(&mut self) {
+        self.card = None;
     }
 
     fn say(&mut self, news: BrickNews, desk: &mut Desk, time: f64) {
@@ -221,6 +238,7 @@ impl Bricks {
                 bought_note(ui, desk);
                 if self.card.is_some() {
                     self.away_card(ui, desk, friends);
+                } else if self.name_card(ui, desk) || self.book_card(ui, desk) {
                 } else {
                     match self.showing {
                         Showing::Village => self.game(ui, desk, friends),
@@ -840,6 +858,77 @@ impl Bricks {
         }
     }
 
+    // --------------------------------------------------- Names and the book ---
+
+    /// The purse has a new name: said once, as big as it gets. True while it
+    /// is on screen.
+    fn name_card(&mut self, ui: &mut egui::Ui, desk: &mut Desk) -> bool {
+        let b = &desk.igloo.get().bricks;
+        if b.named <= b.cheered {
+            return false;
+        }
+        let Some(word) = Shells::pow10(3 * (b.named + 1)).name().map(|(_, word)| word) else { return false };
+        let dressed = desk.dressed();
+        let an = if word.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
+        let mut done = false;
+        boxed(ui, 640.0, |ui| {
+            ui.vertical_centered(|ui| {
+                kit::mono_label(ui, "A new number", 11.0, kit::pal::amber(), 0.24);
+                let size = (ui.available_width() / (word.len() as f32 * 0.55)).min(96.0);
+                ui.label(RichText::new(word).font(kit::script(size)).color(kit::pal::warm_white()));
+                ui.label(RichText::new(format!("You've got {an} {word} shells.")).font(text_strong(18.0)).color(kit::pal::mint()));
+                let (rect, _) = ui.allocate_exact_size(vec2(120.0, 140.0), Sense::hover());
+                let size = 88.0 * (0.4 + 0.6 * dressed.relative_size().min(1.0));
+                let foot = pos2(rect.center().x, rect.bottom() - 16.0);
+                art::paint_stage(ui.painter(), &dressed, buddy::standing(&dressed, foot, size), size / dressed.relative_size(), Pose::default(), buddy::alive(ui, &dressed, desk.moves));
+                ui.label(RichText::new(format!("{}: \u{201c}{}! I counted twice.\u{201d}", desk.name(), capital(word))).font(text(14.0)).color(kit::pal::text()));
+                ui.add_space(space::S);
+                done = kit::primary_button(ui, "Nice", true);
+            });
+        });
+        if done {
+            desk.igloo.update(|s| s.bricks.cheered = s.bricks.named);
+        }
+        true
+    }
+
+    /// The ledger is full: Mr. Walrus closes it and gives it away. True while
+    /// it is on screen.
+    fn book_card(&mut self, ui: &mut egui::Ui, desk: &mut Desk) -> bool {
+        let b = &desk.igloo.get().bricks;
+        if b.pages < rules::PAGES || b.book_closed.is_some() {
+            return false;
+        }
+        let (words, button) = BOOK[self.page_of_book.min(BOOK.len() - 1)];
+        let mut on = false;
+        boxed(ui, 520.0, |ui| {
+            ui.vertical_centered(|ui| {
+                kit::mono_label(ui, "The last page", 11.0, kit::pal::amber(), 0.24);
+                let (rect, _) = ui.allocate_exact_size(vec2(120.0, 112.0), Sense::hover());
+                let face = if self.page_of_book + 1 == BOOK.len() { igloo_art::Walrus::Pleased } else { igloo_art::Walrus::Calm };
+                igloo_art::paint_walrus(ui.painter(), pos2(rect.center().x, rect.bottom()), 110.0, face, Pose::default());
+                ui.add_space(space::S);
+                ui.label(RichText::new(format!("\u{201c}{words}\u{201d}")).font(text_strong(17.0)).color(kit::pal::warm_white()));
+                if self.page_of_book + 1 == BOOK.len() {
+                    ui.add_space(space::S);
+                    let (rect, _) = ui.allocate_exact_size(vec2(72.0, 56.0), Sense::hover());
+                    paint_ledger(ui.painter(), rect);
+                }
+                ui.add_space(space::M);
+                on = kit::primary_button(ui, button, true);
+            });
+        });
+        if on {
+            if self.page_of_book + 1 < BOOK.len() {
+                self.page_of_book += 1;
+            } else {
+                self.page_of_book = 0;
+                desk.igloo.update(|s| s.bricks.book_closed = Some(crate::services::local_date()));
+            }
+        }
+        true
+    }
+
     // ------------------------------------------------------------- The Thaw ---
 
     fn confirm(&mut self, ui: &mut egui::Ui, desk: &mut Desk) {
@@ -1004,6 +1093,31 @@ impl Bricks {
     }
 }
 
+/// What Mr. Walrus says as he closes the full ledger, and the button under it.
+const BOOK: [(&str, &str); 3] = [
+    ("That was the last page. I have been filling this book since your first brick.", "Go on"),
+    ("Every lantern is in it, and every haul. I added them up twice.", "Go on"),
+    ("There's nothing left for me to add. The village keeps itself now. Here. It's yours.", "Take the ledger"),
+];
+
+/// The ledger, closed: a cover, its spine and a clasp.
+pub fn paint_ledger(painter: &Painter, rect: Rect) {
+    let cover = rect.shrink2(vec2(rect.width() * 0.14, rect.height() * 0.06));
+    kit::paint::neon_rect(painter, cover, 1.5, kit::pal::amber(), 0.8);
+    let spine = cover.left() + cover.width() * 0.2;
+    kit::paint::neon_line(painter, vec![pos2(spine, cover.top()), pos2(spine, cover.bottom())], 1.5, kit::pal::amber());
+    for part in [0.3, 0.44] {
+        let y = cover.top() + cover.height() * part;
+        painter.line_segment([pos2(spine + 8.0, y), pos2(cover.right() - 8.0, y)], Stroke::new(1.5, kit::pal::violet()));
+    }
+    painter.circle_stroke(pos2(cover.right(), cover.center().y), 3.0, Stroke::new(1.5, kit::pal::amber()));
+}
+
+fn capital(word: &str) -> String {
+    let mut letters = word.chars();
+    letters.next().map(|c| c.to_uppercase().collect::<String>() + letters.as_str()).unwrap_or_default()
+}
+
 /// The footer: the daily bonus, who is visiting, and how long the crew goes on.
 fn footer(ui: &mut egui::Ui, desk: &Desk, friends: &[Friend]) {
     let save = desk.igloo.get();
@@ -1021,6 +1135,22 @@ fn footer(ui: &mut egui::Ui, desk: &Desk, friends: &[Friend]) {
     ui.interact(Rect::from_min_size(rect.min, vec2(order, 20.0)), ui.scope_id().with("order"), Sense::hover())
         .on_hover_text("Nothing to do: everything your village makes fills this bar. A full bar pays bonus shells, once a day.");
 
+    if !save.bricks.names.is_empty() {
+        ui.add_space(space::S);
+        let reached: Vec<String> = save
+            .bricks
+            .names
+            .iter()
+            .filter_map(|n| {
+                let word = Shells::pow10(3 * (n.step + 1)).name()?.1;
+                let day = crate::shell::buddy::day_words(&n.day).unwrap_or_default();
+                Some(format!("{word} {day}"))
+            })
+            .collect();
+        ui.horizontal_wrapped(|ui| {
+            kit::mono_label(ui, &format!("Numbers reached: {}", reached.join(" \u{b7} ")), 11.0, kit::pal::muted(), 0.1);
+        });
+    }
     let visiting = rules::visitors(save, friends);
     let words = match visiting.as_slice() {
         [] if save.bricks.guests.is_empty() => "Friends with an igloo here can visit".to_owned(),
@@ -1079,7 +1209,7 @@ fn ledger(ui: &mut egui::Ui, desk: &mut Desk, lit: Option<bool>) {
             |ui| kit::mono_label(ui, &format!("{bought} bought so far"), 11.0, kit::pal::muted(), 0.12),
         );
         if ready == rules::Ready::Full {
-            words(ui, "You've bought every one.", kit::pal::warm_white());
+            words(ui, "The book is full. The village keeps earning.", kit::pal::warm_white());
             return;
         }
         ui.label(RichText::new("Double your shells, forever").font(text_strong(18.0)).color(kit::pal::warm_white()));
@@ -1387,7 +1517,7 @@ impl Bricks {
     pub fn preview(&mut self, words: &[&str], igloo: &mut Igloo, days: u32) -> bool {
         use crate::games::bricks::{BrickSave, Guest};
         let has = |w: &str| words.contains(&w);
-        if !["bricks", "bricks-away", "thaw", "globes", "ledger", "ledger-full", "walrus-note"].iter().any(|w| has(w)) {
+        if !["bricks", "bricks-away", "thaw", "globes", "ledger", "ledger-full", "walrus-note", "billion"].iter().any(|w| has(w)) {
             return false;
         }
         let tower = has("thaw") || has("globes");
@@ -1423,6 +1553,11 @@ impl Bricks {
             }
             if has("walrus-note") {
                 b.walrus_bought = Shells::from(1_284_300u32);
+            }
+            if has("billion") {
+                (b.names_counted, b.named) = (true, 2);
+                b.names = vec![rules::Named { step: 2, day: "2026-12-23".into() }];
+                s.shells = Shells::pow10(9);
             }
             s.bricks = b;
         });
