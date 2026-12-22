@@ -143,7 +143,7 @@ pub fn picture(d: &buddy::Dressed, size: f32, flip: bool, angle: f32, tall: f32)
     let side = side as u32;
     let mut rgba = sprite::render([-pad, -pad, side as f32, side as f32], &body, [side, side])?;
     // The faintest of the glow is dropped, so it doesn't swallow clicks.
-    for pixel in rgba.chunks_exact_mut(4) {
+    for pixel in rgba.as_chunks_mut::<4>().0 {
         if pixel[3] < 24 {
             pixel.fill(0);
         }
@@ -164,7 +164,7 @@ mod tests {
             let p = picture(&d, 128.0, true, 6.0, 0.9).unwrap();
             assert_eq!(p.rgba.len(), (p.side * p.side * 4) as usize);
             assert!(p.under > 0 && (p.under as u32) < p.side / 2, "{stage:?}");
-            assert!(p.rgba.chunks_exact(4).any(|px| px[3] == 255), "{stage:?}");
+            assert!(p.rgba.as_chunks::<4>().0.iter().any(|px| px[3] == 255), "{stage:?}");
             assert!(p.rgba[..4] == [0, 0, 0, 0], "the corner is see-through");
         }
     }
@@ -174,11 +174,28 @@ mod tests {
     #[test]
     #[ignore]
     fn it_comes_out_and_goes_home() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, IsWindowVisible};
         let mut desk = DeskBuddy::default();
+        // Is its window there, and to be seen?
+        let out = || {
+            let class: Vec<u16> = "BanadaDeskBuddy\0".encode_utf16().collect();
+            // SAFETY: a terminated class name; no window name.
+            unsafe {
+                let window = FindWindowW(class.as_ptr(), std::ptr::null());
+                !window.is_null() && IsWindowVisible(window) != 0
+            }
+        };
+        assert!(!out(), "none before it is asked for");
         desk.sync(Some(buddy::Dressed::plain(Buddy::of("x"))), || Box::new(|| ()));
-        std::thread::sleep(Duration::from_secs(6));
+        let start = Instant::now();
+        while desk.away().is_some() && start.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
         assert_eq!(desk.away(), None);
+        std::thread::sleep(Duration::from_secs(5));
+        assert!(desk.away().is_none() && out(), "it stays out: {:?}", desk.away());
         desk.sync(None, || Box::new(|| ()));
         std::thread::sleep(Duration::from_secs(1));
+        assert!(!out(), "its window is gone");
     }
 }
