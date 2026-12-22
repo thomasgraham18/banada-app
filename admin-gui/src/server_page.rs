@@ -1,14 +1,15 @@
 //! Publishing: what is still waiting to go out (with one button for all
 //! of it), the message to friends, an invite to copy, this PC's server and the
 //! public address.
-//! Drawn at the top of the Health page; there is no separate Publish page.
+//! Publishing and the message are on Today, the server and your name on Setup.
 
 use banada_admin::{site_settings::SiteSettings, Bump, PackPlan, PackState, PublishOptions};
 use banada_ui as kit;
-use eframe::egui::{self, Align, Layout, RichText};
+use eframe::egui::{self, RichText};
 
 use crate::{
     app::{tunnel_text, App},
+    layout,
     theme::*,
     worker::Tunnel,
 };
@@ -125,65 +126,42 @@ pub fn invite_text() -> String {
     )
 }
 
-/// Publishing, the message to friends and this PC's server, as cards at the
-/// top of the Health page. There is no Publish page any more: packs are
-/// published where they are edited (the builder's Publish, Minecraft's
-/// Import and Save), so this only shows when something is still waiting.
-pub fn draw_cards(app: &mut App, ui: &mut egui::Ui) {
+/// What is still waiting to go out, with one button for all of it. Packs are
+/// published where they are edited, so this shows only when something is left.
+pub fn publish_card(app: &mut App, ui: &mut egui::Ui) {
     let busy = app.busy.is_some();
     let changes = changes(app);
     let blocked = changes.iter().any(|c| c.problem.is_some());
     let drafts = app.plans.iter().filter(|p| p.state == PackState::Draft).count();
     let empty = empty_of(&app.plans);
-    let (tunnel_color, tunnel_words) = tunnel_text(app);
-    let tunnel_help = match app.tunnel {
-        Some(Tunnel::Up) => "Friends' copies of Banada can see what you've published.",
-        Some(Tunnel::NotPublished) => "The tunnel works, but there is no pack list yet. Publish to create it.",
-        Some(Tunnel::Down) => {
-            "Friends can't reach your server. Check that this tool is serving and that the Cloudflare tunnel is running."
-        }
-        None => "",
-    };
-    let mut publish = false;
-    let mut toggle = false;
-    let mut copied_invite = false;
-    let mut save_site = false;
-    if app.site.is_none() {
-        app.site = Some(SiteUi::load(app));
-    }
     let site_unpublished = app.site.as_ref().is_some_and(SiteUi::unpublished);
     // Once everything is out, the next publish starts with an empty note.
     if changes.is_empty() && !busy {
         app.publish_notes.clear();
     }
     // Only when something is waiting (or the site has no pack list yet).
-    let show_changes = !changes.is_empty() || site_unpublished || app.tunnel == Some(Tunnel::NotPublished);
-
-    if show_changes {
-        kit::card(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label(RichText::new("Waiting to be published").font(bold(16.0)).color(kit::pal::text()));
-                    let line = if changes.is_empty() {
-                        "Nothing new: everything is published.".to_owned()
-                    } else {
-                        let total: u64 = changes.iter().map(|c| c.bytes).sum();
-                        format!("{} · {} in total", plural(changes.len(), "pack"), human_size(total))
-                    };
-                    ui.label(RichText::new(line).color(kit::pal::muted()));
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    // Also offered with no changes: it writes a missing pack list.
-                    let label = match (changes.is_empty(), site_unpublished) {
-                        (false, _) => "Publish all changes",
-                        (true, true) => "Publish message",
-                        (true, false) => "Publish again",
-                    };
-                    if primary_button(ui, label, !busy && !blocked) {
-                        publish = true;
-                    }
-                });
-            });
+    if changes.is_empty() && !site_unpublished && app.tunnel != Some(Tunnel::NotPublished) {
+        return;
+    }
+    let mut publish = false;
+    // Also offered with no changes: it writes a missing pack list.
+    let label = match (changes.is_empty(), site_unpublished) {
+        (false, _) => "Publish all changes",
+        (true, true) => "Publish message",
+        (true, false) => "Publish again",
+    };
+    layout::card(
+        ui,
+        "Waiting to be published",
+        |ui| publish = primary_button(ui, label, !busy && !blocked),
+        |ui| {
+            let line = if changes.is_empty() {
+                "Nothing new: everything is published.".to_owned()
+            } else {
+                let total: u64 = changes.iter().map(|c| c.bytes).sum();
+                format!("{} · {} in total", plural(changes.len(), "pack"), human_size(total))
+            };
+            ui.label(RichText::new(line).color(kit::pal::muted()));
             for c in &changes {
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
@@ -227,134 +205,145 @@ pub fn draw_cards(app: &mut App, ui: &mut egui::Ui) {
                     .color(kit::pal::muted()),
                 );
             }
-        });
-        ui.add_space(16.0);
-    }
-
-    if let Some(site) = app.site.as_mut() {
-        kit::card(ui, |ui| {
-            let title = ui.label(RichText::new("Message to friends").font(bold(16.0)).color(kit::pal::text()));
-            ui.label(
-                RichText::new("Shown on everyone's Home, e.g. \"Server restarts Friday 8pm\". Leave empty for none.")
-                    .color(kit::pal::muted()),
-            );
-            ui.add_space(8.0);
-            let mut message = site.form.message.clone().unwrap_or_default();
-            ui.add_enabled(
-                !busy,
-                egui::TextEdit::multiline(&mut message)
-                    .desired_rows(2)
-                    .desired_width(f32::INFINITY)
-                    .margin(egui::Margin::symmetric(14, 11)),
-            )
-            .labelled_by(title.id);
-            site.form.message = Some(message);
-            ui.add_space(8.0);
-            field_label(ui, "Your first name (the app says \"Tell Thomas\" and \"Send to Thomas\")");
-            let mut owner = site.form.owner.clone().unwrap_or_default();
-            text_field_hint(ui, &mut owner, !busy, "Thomas");
-            site.form.owner = Some(owner);
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                let edited = site.form.cleaned() != site.saved;
-                // Saving sends it out too: no separate publish step.
-                let unsent = site.unpublished();
-                let label = if edited || !unsent { "Save and send" } else { "Send" };
-                if primary_button(ui, label, !busy && (edited || unsent)) {
-                    save_site = true;
-                }
-                let note = if edited {
-                    "Not sent yet."
-                } else if unsent {
-                    "Saved, but friends don't have it yet."
-                } else {
-                    "Friends have this."
-                };
-                ui.label(RichText::new(note).color(kit::pal::muted()));
-            });
-        });
-        ui.add_space(16.0);
-    }
-
-    crate::music_card::draw(app, ui);
-
-    kit::card(ui, |ui| {
-        ui.label(RichText::new("Invite a friend").font(bold(16.0)).color(kit::pal::text()));
-        ui.label(RichText::new("Copies the download link with two lines to paste into Discord.").color(kit::pal::muted()));
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            if outline_button(ui, "Copy invite", true) {
-                ui.ctx().copy_text(invite_text());
-                copied_invite = true;
-            }
-            ui.label(RichText::new(DOWNLOAD_PAGE).color(kit::pal::muted()));
-        });
-    });
-    ui.add_space(16.0);
-
-    kit::card(ui, |ui| {
-        ui.label(RichText::new("Your server").font(bold(16.0)).color(kit::pal::text()));
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            let (color, words) = if app.server.is_some() {
-                (kit::pal::mint(), format!("Serving on this PC, port {}", app.config.serve_port))
-            } else if app.server_elsewhere {
-                (kit::pal::mint(), format!("Served by the background server, port {}", app.config.serve_port))
-            } else if let Some(e) = &app.server_error {
-                (kit::pal::error(), e.clone())
-            } else {
-                (kit::pal::muted(), "Not serving".to_owned())
-            };
-            kit::dot(ui, color, 8.0);
-            ui.label(RichText::new(words).color(kit::pal::text()));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                // Nothing to start or stop here when the background server does it.
-                if app.server.is_some() || !app.server_elsewhere {
-                    let label = if app.server.is_some() { "Stop" } else { "Start" };
-                    if outline_button(ui, label, true) {
-                        toggle = true;
-                    }
-                }
-            });
-        });
-        ui.add_space(10.0);
-        ui.horizontal(|ui| {
-            kit::dot(ui, tunnel_color, 8.0);
-            ui.label(RichText::new(format!("{}: {tunnel_words}", app.config.base_url)).color(kit::pal::text()));
-        });
-        if !tunnel_help.is_empty() {
-            ui.label(RichText::new(tunnel_help).color(kit::pal::muted()));
-        }
-        ui.add_space(12.0);
-        if let Some(dir) = crate::log::dir() {
-            if link(ui, "Open log folder", ACCENT, true) {
-                let _ = std::fs::create_dir_all(&dir);
-                let _ = std::process::Command::new("explorer.exe").arg(&dir).spawn();
-            }
-        }
-    });
-    ui.add_space(16.0);
-
-    if copied_invite {
-        app.status = Some(("Copied the invite. Paste it to a friend on Discord.".to_owned(), false));
-    }
-    if toggle {
-        app.toggle_server();
-    }
-    if save_site {
-        if let (Some(site), Some(ws)) = (app.site.as_mut(), &app.ws) {
-            match site.form.save(&ws.mock()) {
-                Ok(()) => {
-                    site.saved = site.form.cleaned();
-                    publish_message(app);
-                }
-                Err(e) => app.status = Some((format!("Couldn't save the message: {e}"), true)),
-            }
-        }
-    }
+        },
+    );
     if publish {
         let notes = Some(app.publish_notes.clone()).filter(|n| !n.trim().is_empty());
         publish_all(app, notes);
+    }
+}
+
+/// Save the message or your name, whichever `keep` takes from the form, and
+/// send the list out. What is half typed in the other stays unsaved.
+fn save_site(app: &mut App, keep: impl FnOnce(&SiteSettings, &mut SiteSettings)) {
+    let (Some(site), Some(ws)) = (app.site.as_mut(), &app.ws) else { return };
+    let mut next = site.saved.clone();
+    keep(&site.form, &mut next);
+    match next.save(&ws.mock()) {
+        Ok(()) => {
+            site.saved = next.cleaned();
+            publish_message(app);
+        }
+        Err(e) => app.status = Some((format!("Couldn't save that: {e}"), true)),
+    }
+}
+
+/// The message on everyone's Home.
+pub fn message_card(app: &mut App, ui: &mut egui::Ui) {
+    let busy = app.busy.is_some();
+    let Some(site) = app.site.as_mut() else { return };
+    let mut send = false;
+    let edited = cleaned_text(&site.form.message) != cleaned_text(&site.saved.message);
+    let unsent = site.unpublished();
+    layout::card(ui, "Message to friends", |_| (), |ui| {
+        let title = ui.label(
+            RichText::new("On everyone's Home, e.g. \"Server restarts Friday 8pm\". Empty for none.").color(kit::pal::muted()),
+        );
+        let mut message = site.form.message.clone().unwrap_or_default();
+        ui.add_enabled(
+            !busy,
+            egui::TextEdit::multiline(&mut message)
+                .desired_rows(2)
+                .desired_width(f32::INFINITY)
+                .margin(egui::Margin::symmetric(14, 11)),
+        )
+        .labelled_by(title.id);
+        site.form.message = Some(message);
+        ui.horizontal(|ui| {
+            // Saving sends it out too: no separate publish step.
+            let label = if edited || !unsent { "Save and send" } else { "Send" };
+            send = primary_button(ui, label, !busy && (edited || unsent));
+            let note = if edited {
+                "Not sent yet."
+            } else if unsent {
+                "Saved, but friends don't have it yet."
+            } else {
+                "Friends have this."
+            };
+            ui.label(RichText::new(note).color(kit::pal::muted()));
+        });
+    });
+    if send {
+        save_site(app, |form, next| next.message = form.message.clone());
+    }
+}
+
+/// The owner's first name, as the app says it.
+pub fn name_card(app: &mut App, ui: &mut egui::Ui) {
+    let busy = app.busy.is_some();
+    if app.site.is_none() {
+        app.site = Some(SiteUi::load(app));
+    }
+    let Some(site) = app.site.as_mut() else { return };
+    let mut send = false;
+    let edited = cleaned_text(&site.form.owner) != cleaned_text(&site.saved.owner);
+    layout::card(ui, "Your first name", |_| (), |ui| {
+        let label = field_label(ui, "The app says \"Tell Thomas\" and \"Send to Thomas\"");
+        let mut owner = site.form.owner.clone().unwrap_or_default();
+        ui.add_enabled(
+            !busy,
+            egui::TextEdit::singleline(&mut owner).hint_text("Thomas").desired_width(f32::INFINITY).margin(egui::Margin::symmetric(14, 9)),
+        )
+        .labelled_by(label.id);
+        site.form.owner = Some(owner);
+        send = outline_button(ui, "Save name", !busy && edited);
+    });
+    if send {
+        save_site(app, |form, next| next.owner = form.owner.clone());
+    }
+}
+
+fn cleaned_text(text: &Option<String>) -> String {
+    text.as_deref().unwrap_or_default().trim().to_owned()
+}
+
+/// The download link with two lines to paste into Discord.
+pub fn copy_invite(app: &mut App, ctx: &egui::Context) {
+    ctx.copy_text(invite_text());
+    app.status = Some((format!("Copied the invite ({DOWNLOAD_PAGE}). Paste it to a friend on Discord."), false));
+}
+
+/// This PC's server and the public address, the first half of Setup's site card.
+pub fn server_lines(app: &mut App, ui: &mut egui::Ui) {
+    let (tunnel_color, tunnel_words) = tunnel_text(app);
+    let tunnel_help = match app.tunnel {
+        Some(Tunnel::Up) => "Friends' copies of Banada can see what you've published.",
+        Some(Tunnel::NotPublished) => "The tunnel works, but there is no pack list yet. Publish to create it.",
+        Some(Tunnel::Down) => {
+            "Friends can't reach your server. Check that this tool is serving and that the Cloudflare tunnel is running."
+        }
+        None => "",
+    };
+    let mut toggle = false;
+    let (color, words) = if app.server.is_some() {
+        (kit::pal::mint(), format!("Serving on this PC, port {}", app.config.serve_port))
+    } else if app.server_elsewhere {
+        (kit::pal::mint(), format!("Served by the background server, port {}", app.config.serve_port))
+    } else if let Some(e) = &app.server_error {
+        (kit::pal::error(), e.clone())
+    } else {
+        (kit::pal::muted(), "Not serving".to_owned())
+    };
+    // Nothing to start or stop here when the background server does it.
+    let can_toggle = app.server.is_some() || !app.server_elsewhere;
+    let label = if app.server.is_some() { "Stop" } else { "Start" };
+    layout::line_row(ui, color, &words, |ui| {
+        if can_toggle {
+            toggle = kit::small_button(ui, label, true);
+        }
+    });
+    layout::line_row(ui, tunnel_color, &format!("{}: {tunnel_words}", app.config.base_url), |_| ());
+    if !tunnel_help.is_empty() {
+        ui.label(RichText::new(tunnel_help).color(kit::pal::muted()));
+    }
+    if let Some(dir) = crate::log::dir() {
+        if link(ui, "Open log folder", ACCENT, true) {
+            let _ = std::fs::create_dir_all(&dir);
+            let _ = std::process::Command::new("explorer.exe").arg(&dir).spawn();
+        }
+    }
+    if toggle {
+        app.toggle_server();
     }
 }
 
@@ -411,7 +400,7 @@ pub fn publish_list(ctx: &crate::worker::Ctx) -> Result<(), banada_admin::AdminE
 pub fn pick_buddy(app: &mut App, install_id: &str, buddy: Option<banada_core::buddy::Buddy>) {
     let Some(mock) = app.ws.as_ref().map(|ws| ws.mock()) else { return };
     let key = banada_core::buddy::pick_key(install_id);
-    // From the file: what is being typed on the Health page stays unsaved.
+    // From the file: what is being typed on Today or Setup stays unsaved.
     let saved = SiteSettings::load(&mock).and_then(|mut settings| {
         match buddy {
             Some(b) => settings.buddies.insert(key, b),
