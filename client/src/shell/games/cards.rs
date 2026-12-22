@@ -394,7 +394,7 @@ impl Felt {
             let first = [(-17.0, FIRST_HAND, kit::pal::warm_white()), (1.0, TABLE_RULES[0], kit::pal::muted()), (17.0, TABLE_RULES[1], kit::pal::muted())];
             let lines: &[_] = if view.untouched { &first } else { &rules };
             for &(y, line, color) in lines {
-                centred(&painter, strip.center() + vec2(0.0, y * k), line, size, color, 0.08);
+                centred(&painter, strip.center() + vec2(0.0, y * k.max(0.68)), line, size, color, 0.08);
             }
         }
         self.player(ui, &painter, at(92.0, 412.0), k, view, time, mine, &outcomes, busy);

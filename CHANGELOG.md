@@ -13,7 +13,7 @@ Semantic Versioning.
 - Snow Run's Igloo board shows names in the smallest window.
 - Igloo 21: tags, buddies and names at the friends' table no longer overlap in the smallest window.
 - Igloo 21: **Next hand**, **See the board** and **Take a seat** are in the middle like the other buttons.
-- Igloo 21: the walrus's speech bubble points at the walrus again.
+- Mr. Walrus's speech bubble in Igloo 21 points at Mr. Walrus again.
 - A big buddy's aura no longer covers **Cut a brick** or gets cut off when trying something on.
 - Mods: in the smallest window the buttons go under the words instead of over them.
 - Buttons, links and sliders that stand side by side are level with each other.
@@ -22,6 +22,7 @@ Semantic Versioning.
 - Numbers have a comma for thousands everywhere, and huge ones are written right.
 - Home counts only the friends who are here.
 - Banada Admin: in a small window the Server page's buttons go under its title, and the cards are evenly spaced.
+- Banada Panel: in a small window the page is no longer cut off on the right.
 
 ## [0.32.0] - 2026-12-22
 
