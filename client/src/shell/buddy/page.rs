@@ -32,16 +32,18 @@ const BURST: f32 = 0.9;
 pub enum Tab {
     #[default]
     Today,
+    Games,
     Collection,
     About,
 }
 
 impl Tab {
-    const ALL: [Tab; 3] = [Tab::Today, Tab::Collection, Tab::About];
+    const ALL: [Tab; 4] = [Tab::Today, Tab::Games, Tab::Collection, Tab::About];
 
     fn label(self) -> &'static str {
         match self {
             Tab::Today => "Today",
+            Tab::Games => "Games",
             Tab::Collection => "Collection",
             Tab::About => "About",
         }
@@ -84,6 +86,13 @@ impl BuddyUi {
         self.rerolling = false;
     }
 
+    /// Back from a game: the page opens on Games, with that one chosen.
+    pub fn back_from(&mut self, game: Page) {
+        if let Some(i) = games::game_index(game) {
+            (self.tab, self.game) = (Tab::Games, i);
+        }
+    }
+
     /// `taken`: the animals other friends hold, once the site has said.
     /// `waving`: how a wave at a visit stands.
     #[allow(clippy::too_many_arguments)]
@@ -103,11 +112,10 @@ impl BuddyUi {
             kit::page_scroll(ui, |ui| {
                 let save = settings.get().buddy.clone();
                 let subtitle = format!("{} {}", lines::nature(&dressed.buddy), together(save.days));
-                if kit::page_header_with(ui, Some("Your buddy"), &save.name, Some(&subtitle), |ui| kit::secondary_button(ui, "Pantry", true)) {
-                    nav = Some(Nav::Go(Page::Pantry));
-                }
+                let opened = Opened::of(&save);
+                nav = kit::page_header_with(ui, Some("Your buddy"), &save.name, Some(&subtitle), |ui| games::shops(ui, Page::Buddy, opened));
                 let chosen = self.tab as usize;
-                if let Some(i) = kit::segmented(ui, Tab::ALL.map(Tab::label), chosen, [kit::accent(); 3], true) {
+                if let Some(i) = kit::segmented(ui, Tab::ALL.map(Tab::label), chosen, [kit::accent(); 4], true) {
                     self.tab = Tab::ALL[i];
                     ui.ctx().request_repaint();
                 }
@@ -116,11 +124,6 @@ impl BuddyUi {
                     Tab::Today => {
                         self.who(ui, &dressed, settings);
                         self.reroll(ui, &dressed, settings, taken);
-                        ui.add_space(space::XL);
-                        kit::section_label(ui, "Things to do together");
-                        ui.add_space(space::S);
-                        let opened = Opened::of(&save);
-                        nav = games::places(ui, igloo, &dressed, opened, &save.name).or(nav.take());
                         ui.add_space(space::XXL);
                         self.growing_up(ui, &dressed, settings);
                         ui.add_space(space::XL);
@@ -131,6 +134,9 @@ impl BuddyUi {
                             ui.add_space(space::M);
                             ui.label(RichText::new("Friends don't see your buddy: usage is off in Settings.").color(kit::pal::muted()));
                         }
+                    }
+                    Tab::Games => {
+                        nav = games::games_tab(ui, igloo, &dressed, opened, &save.name, &mut self.game).or(nav.take());
                     }
                     Tab::Collection => {
                         nav = keepsakes(ui, shelf, &dressed, &settings.get().buddy).or(nav.take());

@@ -7,6 +7,12 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- **The games are easier to reach.** Your buddy's page has a new Games tab: pick Polar Pulse, Igloo 21, Snow Run or
+  Brick by Brick and press Play. The Pantry and the Snow Market sit at the top right of that page, and the game pages
+  use the same switch to hop between games.
+- Your buddy no longer gets a box around it when you point at it in the folded sidebar.
+
 ### Added
 - **Zoom with the mouse wheel:** hold Ctrl and scroll to make everything bigger or smaller. The page stays where it
   is while you do.

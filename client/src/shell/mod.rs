@@ -423,6 +423,9 @@ impl App {
         self.wrapped.close();
         self.games.left(self.page);
         self.buddy.left_page();
+        if page == Page::Buddy {
+            self.buddy.back_from(self.page);
+        }
         if page == Page::CheckPc {
             self.buddy.seen();
         }
