@@ -8,7 +8,7 @@
 //! What moves (smoke, the vane's fish, the bell, the bandstand's notes, flakes)
 //! is a drawing of its own, placed by `Pose` and by where it is painted.
 
-use banada_core::village::{Decor, Once, Project};
+use banada_core::village::{Decor, Goal, Once, Project};
 use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect};
 
 use crate::{
@@ -50,6 +50,8 @@ pub enum Piece {
     Decor(Decor),
     Project(Project),
     Once(Once),
+    /// What the group raised together.
+    Goal(Goal),
     // --- As they stand in the village, where part of one is apart ---
     /// The great spruce without its baubles: each friend hangs one.
     Tree,
@@ -324,6 +326,32 @@ fn body(piece: Piece, i: &Inks, flag: Color32) -> String {
                     + &g(v, 2.0, r#"<path d="M22 84 H72"/>"#)
             }
         },
+        Piece::Goal(goal) => match goal {
+            Goal::Lighthouse => {
+                // Rocks, the tower with its bands, the lamp room and its light.
+                g(v, 2.0, r#"<path d="M18 84 L26 76 L36 80 L44 74 H56 L64 80 L72 77 L80 84 Z"/>"#)
+                    + &g(w, 2.0, r#"<path d="M38 74 L42 30 H54 L58 74 M36 30 H60 M41 18 V30 M55 18 V30 M39 18 Q48 4 57 18 Z M44 74 V64 A4 4 0 0 1 52 64 V74"/>"#)
+                    + &g(a, 2.0, r#"<path d="M40 48 H56 M39 58 H57"/>"#)
+                    + &g(y, 2.0, r#"<circle cx="48" cy="24" r="3.5" FILL/>"#)
+                    + &g(y, 1.5, r#"<path d="M35 21 L14 15 M35 26 L14 32 M61 21 L82 15 M61 26 L82 32"/>"#)
+            }
+            Goal::LongTable => {
+                // One long table, its benches, mugs and two lanterns.
+                g(w, 2.0, r#"<path d="M6 60 H90 M10 66 H86 M6 60 L10 66 M90 60 L86 66 M18 66 L14 84 M78 66 L82 84 M48 66 V84"/>"#)
+                    + &g(v, 2.0, r#"<path d="M2 74 H12 M84 74 H94 M22 76 H42 M54 76 H74 M24 76 V84 M40 76 V84 M56 76 V84 M72 76 V84"/>"#)
+                    + &g(a, 1.8, r#"<path d="M20 52 H28 V60 H20 Z M28 54 Q33 56 28 58 M42 52 H50 V60 H42 Z M50 54 Q55 56 50 58 M66 52 H74 V60 H66 Z M74 54 Q79 56 74 58"/>"#)
+                    + &g(y, 1.8, r#"<path d="M32 46 H38 V60 H32 Z M58 46 H64 V60 H58 Z M32 46 L35 42 L38 46 M58 46 L61 42 L64 46"/><circle cx="35" cy="53" r="2" SOLID/><circle cx="61" cy="53" r="2" SOLID/>"#)
+            }
+            Goal::Harbour => {
+                // The old jetty with its lamp, a boat moored beside it, water.
+                g(v, 2.0, r#"<path d="M2 64 H44 M2 70 H44 M8 70 V84 M24 70 V84 M40 64 V84"/>"#)
+                    + &g(w, 2.0, r#"<path d="M12 64 V36 M12 36 H20 M20 36 V40"/>"#)
+                    + &g(y, 2.0, r#"<rect x="16" y="40" width="8" height="9" FILL/>"#)
+                    + &g(w, 2.0, r#"<path d="M50 70 H92 L84 80 H58 Z M70 70 V34 M70 36 L88 64 H70"/>"#)
+                    + &g(y, 1.8, r#"<path d="M40 60 Q48 72 56 70"/>"#)
+                    + &g(a, 1.6, r#"<path d="M46 84 Q52 81 58 84 T70 84 T82 84 T94 84"/>"#)
+            }
+        },
         Piece::Tree => tree(i) + &g(y, 1.6, r#"<circle cx="48" cy="8" r="3" FILL/>"#),
         Piece::Gate => gate(i),
         Piece::BellFrame => bell_frame(i),
@@ -394,14 +422,15 @@ mod tests {
     use crate::tokens::{Theme, AMBER, CORAL, CORAL_GLOW, CYAN, MINT, VIOLET, WARM_WHITE};
 
     #[test]
-    fn all_twenty_seven_draw_in_every_theme_with_no_coral() {
+    fn every_village_drawing_draws_in_every_theme_with_no_coral() {
         let pieces: Vec<Piece> = Decor::ALL
             .iter()
             .map(|d| Piece::Decor(*d))
             .chain(Project::ALL.iter().map(|p| Piece::Project(*p)))
+            .chain(Goal::ALL.iter().map(|g| Piece::Goal(*g)))
             .chain(Once::ALL.iter().map(|o| Piece::Once(*o)))
             .collect();
-        assert_eq!(pieces.len(), 27);
+        assert_eq!(pieces.len(), 30);
         let parts = [Piece::Tree, Piece::Gate, Piece::BellFrame, Piece::Bell, Piece::Stand, Piece::Notes, Piece::Pipe, Piece::Smoke,
             Piece::VanePost, Piece::Fish, Piece::Window { lit: true }, Piece::Window { lit: false }, Piece::Flake { violet: false }, Piece::Paw];
         for theme in Theme::ALL {

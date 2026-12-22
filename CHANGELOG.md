@@ -8,6 +8,9 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- **Raise something together:** one building at a time, raised by the whole group with no deadline: Isla's
+  lighthouse, the long table or the old harbour. A share costs a day of your own village's income, ten at most
+  each. Home shows how far it is and who gave. It then stands in everyone's village, and givers keep a keepsake.
 - **Legend badges:** your level now has a badge of its own: a beast for every prestige, in a frame that goes from
   cracked ice to iron, steel and burning gold as you climb.
 - **Ranks:** buddies have military ranks, by the kind of animal and the level. Where there is room, a friend's

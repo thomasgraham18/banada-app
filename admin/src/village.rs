@@ -23,7 +23,7 @@ use std::{
     time::SystemTime,
 };
 
-use banada_core::village::{self as wire, Act, Ask, News, Once, Out, Pot, Project, Reply, Word, CHIP_LEAST, MOST_ENDS_IN};
+use banada_core::village::{self as wire, Act, Ask, Goal, GoalNews, News, Once, Out, Pot, Project, Raised, Reply, Word, CHIP_LEAST, MOST_ENDS_IN, SHARES_EACH};
 use serde::{Deserialize, Serialize};
 
 use crate::accounts::People;
@@ -55,6 +55,44 @@ struct Data {
     uses: BTreeMap<String, Vec<Used>>,
     /// Oldest first.
     receipts: Vec<Receipt>,
+    /// The goal being raised.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    raising: Option<Raising>,
+    /// Those finished, first first. Never removed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    raised: Vec<Done>,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+struct Raising {
+    goal: String,
+    /// Who gave, first first. The count is for the limit and the total, and
+    /// is never served to anyone but its owner.
+    #[serde(default)]
+    who: Vec<Gave>,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+struct Gave {
+    key: String,
+    shares: u8,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+struct Done {
+    goal: String,
+    givers: Vec<String>,
+    at: u64,
+}
+
+impl Raising {
+    fn given(&self) -> u32 {
+        self.who.iter().map(|g| u32::from(g.shares)).sum()
+    }
+
+    fn of(&self, key: &str) -> u8 {
+        self.who.iter().find(|g| g.key == key).map_or(0, |g| g.shares)
+    }
 }
 
 /// One project's pot. No amounts per friend are kept.
@@ -105,6 +143,8 @@ pub struct Sender<'a> {
     pub out_of_sight: bool,
     /// Who is here right now (their own key among them).
     pub here: Vec<String>,
+    /// The shares the goal takes now (`wire::goal_size`).
+    pub goal_size: u32,
 }
 
 #[derive(Default)]
@@ -157,6 +197,8 @@ impl Data {
             || self.uses.values().flatten().any(|u| u.to.iter().any(|k| k == key))
             || self.receipts.iter().any(|r| r.who == key)
             || self.pots.values().any(|p| p.who.iter().any(|k| k == key))
+            || self.raising.iter().any(|r| r.who.iter().any(|g| g.key == key))
+            || self.raised.iter().any(|d| d.givers.iter().any(|k| k == key))
     }
 }
 
@@ -182,7 +224,77 @@ fn decide(data: &mut Data, ask: &Ask, sender: &Sender, now: u64) -> (Word, u32) 
     match ask.act {
         Act::Use => use_once(data, ask, sender, now),
         Act::Chip => chip(data, ask, sender, now),
+        Act::Share => share(data, ask, sender, now),
     }
+}
+
+/// One share of the goal being raised: at most `SHARES_EACH` a friend, and
+/// none once it has what it needs. Returns 1 if it counted.
+fn share(data: &mut Data, ask: &Ask, sender: &Sender, now: u64) -> (Word, u32) {
+    // A group that shrank may already have given enough.
+    finish(data, sender.goal_size, now);
+    let Some(goal) = wire::goal(&ask.thing) else { return (Word::No, 0) };
+    if data.raised.iter().any(|d| d.goal == goal.word()) {
+        return (Word::Full, 0);
+    }
+    let Some(raising) = data.raising.as_mut().filter(|r| r.goal == goal.word()) else { return (Word::No, 0) };
+    if ask.shells == 0 {
+        return (Word::No, 0);
+    }
+    if raising.of(sender.who) >= SHARES_EACH {
+        return (Word::Already, 0);
+    }
+    match raising.who.iter_mut().find(|g| g.key == sender.who) {
+        Some(gave) => gave.shares += 1,
+        None => raising.who.push(Gave { key: sender.who.to_owned(), shares: 1 }),
+    }
+    data.serial += 1;
+    finish(data, sender.goal_size, now);
+    (Word::Ok, 1)
+}
+
+/// The goal being raised has `size` shares or more: it stands, for good.
+fn finish(data: &mut Data, size: u32, now: u64) -> bool {
+    if size == 0 || data.raising.as_ref().is_none_or(|r| r.given() < size) {
+        return false;
+    }
+    let Some(done) = data.raising.take() else { return false };
+    data.raised.push(Done { goal: done.goal, givers: done.who.into_iter().map(|g| g.key).collect(), at: now });
+    data.serial += 1;
+    true
+}
+
+/// The goal as Banada Admin shows it.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct GoalLine {
+    /// Being raised, with the shares given and who gave (first names).
+    pub raising: Option<(Goal, u32, Vec<String>)>,
+    pub raised: Vec<Goal>,
+}
+
+/// For the owner. Reads only.
+pub fn goals(dir: &Path, people: &People) -> Result<GoalLine, Unreadable> {
+    let data = read(dir).map_err(|()| Unreadable)?;
+    let raising = data.raising.as_ref().and_then(|r| {
+        let names = r.who.iter().map(|g| first_name(&people.name(&g.key))).filter(|n| !n.is_empty()).collect();
+        Some((wire::goal(&r.goal)?, r.given(), names))
+    });
+    Ok(GoalLine { raising, raised: data.raised.iter().filter_map(|d| wire::goal(&d.goal)).collect() })
+}
+
+/// The owner picks what is raised next. Not while another has shares in it,
+/// and not one that already stands: `Ok(false)`, nothing changed.
+pub fn pick_goal(dir: &Path, goal: Goal) -> io::Result<bool> {
+    let _lock = lock(dir)?;
+    let mut data = read(dir).map_err(|()| io::Error::other("village.json can't be read"))?;
+    let started = data.raising.as_ref().is_some_and(|r| r.given() > 0);
+    if started || data.raised.iter().any(|d| d.goal == goal.word()) {
+        return Ok(false);
+    }
+    data.raising = Some(Raising { goal: goal.word().to_owned(), who: Vec::new() });
+    data.serial += 1;
+    write(dir, &data)?;
+    Ok(true)
 }
 
 /// Shells into a project's pot: never more than it still needs, and at least
@@ -323,6 +435,23 @@ impl Village {
         }
         data.uses.values_mut().flatten().flat_map(|u| u.to.iter_mut()).for_each(swap);
         data.receipts.iter_mut().for_each(|r| swap(&mut r.who));
+        if let Some(raising) = &mut data.raising {
+            // Given as the PC and as the account: one giver, both counts.
+            let mut merged: Vec<Gave> = Vec::new();
+            for mut gave in std::mem::take(&mut raising.who) {
+                swap(&mut gave.key);
+                match merged.iter_mut().find(|m| m.key == gave.key) {
+                    Some(m) => m.shares = m.shares.saturating_add(gave.shares),
+                    None => merged.push(gave),
+                }
+            }
+            raising.who = merged;
+        }
+        for done in &mut data.raised {
+            done.givers.iter_mut().for_each(swap);
+            let mut seen = BTreeSet::new();
+            done.givers.retain(|k| seen.insert(k.clone()));
+        }
         for kitty in data.pots.values_mut() {
             kitty.who.iter_mut().for_each(swap);
             let mut seen = BTreeSet::new();
@@ -375,9 +504,24 @@ impl Village {
         Ok(Reply { word, taken, village: None })
     }
 
+    /// Finish the goal if a shrunken group has already given enough. Writes
+    /// only then.
+    pub fn settle_goal(&self, size: u32, now: u64) {
+        let enough = self.look().data.as_ref().and_then(|d| d.raising.as_ref()).is_some_and(|r| r.given() >= size);
+        if !enough {
+            return;
+        }
+        let Ok(_lock) = lock(&self.dir) else { return };
+        let Ok(mut data) = read(&self.dir) else { return };
+        if finish(&mut data, size, now) {
+            // Failing, it is finished by the next one who asks.
+            drop(write(&self.dir, &data));
+        }
+    }
+
     /// The village as `asker` sees it. `shown`: the friends with a card in
     /// the lineup; `people` gives their names and public keys.
-    pub fn news(&self, asker: &str, shown: &BTreeSet<String>, people: &People, now: u64) -> News {
+    pub fn news(&self, asker: &str, shown: &BTreeSet<String>, people: &People, goal_size: u32, now: u64) -> News {
         let cached = self.look();
         let Some(data) = &cached.data else { return News { closed: true, ..News::default() } };
         let mut news = News::default();
@@ -397,6 +541,14 @@ impl Village {
             }
         }
         let mine = data.uses.get(asker).map(Vec::as_slice).unwrap_or_default();
+        news.goal = data.raising.as_ref().map(|r| GoalNews {
+            goal: r.goal.clone(),
+            given: r.given(),
+            needed: goal_size,
+            names: r.who.iter().filter(|g| shown.contains(&g.key)).map(|g| first_name(&people.name(&g.key))).filter(|n| !n.is_empty()).collect(),
+            mine: r.of(asker),
+        });
+        news.raised = data.raised.iter().map(|d| Raised { goal: d.goal.clone(), mine: d.givers.iter().any(|k| k == asker) }).collect();
         news.left = Once::ALL.iter().map(|o| (o.word().to_owned(), left(mine, *o, now))).collect();
         news
     }
@@ -456,7 +608,7 @@ mod tests {
     }
 
     fn sam() -> Sender<'static> {
-        Sender { who: SAM, pc: SAM, out_of_sight: false, here: vec![SAM.into()] }
+        Sender { who: SAM, pc: SAM, out_of_sight: false, here: vec![SAM.into()], goal_size: 10 }
     }
 
     fn got(village: &Village, ask: &Ask, sender: &Sender, now: u64) -> (Word, u32) {
@@ -472,7 +624,7 @@ mod tests {
     }
 
     fn news(village: &Village, asker: &str, now: u64) -> News {
-        village.news(asker, &[SAM.to_owned(), JO.to_owned()].into(), &people(), now)
+        village.news(asker, &[SAM.to_owned(), JO.to_owned()].into(), &people(), 10, now)
     }
 
     #[test]
@@ -537,7 +689,7 @@ mod tests {
         // By public key, and only of a friend with a card.
         let out = &news(&village, JO, NOW).out[0];
         assert!(out.by == people().public_key(SAM) && !out.by.contains(SAM));
-        assert!(village.news(JO, &[JO.to_owned()].into(), &people(), NOW).out.is_empty());
+        assert!(village.news(JO, &[JO.to_owned()].into(), &people(), 10, NOW).out.is_empty());
     }
 
     #[test]
@@ -578,7 +730,7 @@ mod tests {
     #[test]
     fn one_account_shares_its_limits_and_a_sign_in_keeps_the_receipt() {
         let (dir, village) = village("account");
-        let desk = Sender { who: "1000001", pc: SAM, out_of_sight: false, here: vec![] };
+        let desk = Sender { who: "1000001", pc: SAM, out_of_sight: false, here: vec![], goal_size: 10 };
         let laptop = Sender { pc: JO, ..desk.clone() };
         assert_eq!(got(&village, &ask(1, Once::Cocoa), &desk, NOW).0, Word::Ok);
         assert_eq!(got(&village, &ask(2, Once::Cocoa), &laptop, NOW).0, Word::Already);
@@ -736,7 +888,7 @@ mod tests {
                     let village = if t % 2 == 0 { &village } else { &other };
                     s.spawn(move || {
                         let who = format!("{t:032x}");
-                        let sender = Sender { who: &who, pc: &who, out_of_sight: false, here: vec![] };
+                        let sender = Sender { who: &who, pc: &who, out_of_sight: false, here: vec![], goal_size: 10 };
                         (0..4).map(|n| got(village, &chip_in(t * 10 + n, Project::Wish, 37), &sender, NOW).1).sum::<u32>()
                     })
                 })
@@ -796,7 +948,7 @@ mod tests {
         got(&village, &chip_in(1, Project::Bell, 1111), &sam(), NOW);
         let jo = Sender { who: JO, pc: JO, ..sam() };
         let reply = village.post(&chip_in(2, Project::Bell, 777), &jo, NOW).unwrap();
-        let reply = Reply { village: Some(village.news(JO, &[SAM.to_owned(), JO.to_owned()].into(), &named(), NOW)), ..reply };
+        let reply = Reply { village: Some(village.news(JO, &[SAM.to_owned(), JO.to_owned()].into(), &named(), 10, NOW)), ..reply };
         let lineup = serde_json::to_value(news(&village, SAM, NOW)).unwrap();
         for value in [serde_json::to_value(&reply).unwrap(), lineup.clone()] {
             let pot = &value.pointer("/village/pots/bell").or_else(|| value.pointer("/pots/bell")).unwrap().as_object().unwrap();
@@ -813,7 +965,7 @@ mod tests {
         assert_eq!(serde_json::to_value(&reply).unwrap()["taken"], 777);
         assert!(!lineup.to_string().contains("777") && !lineup.to_string().contains("taken"));
         // First names, those with a card only, in the order of first chip.
-        let names = |shown: &[&str]| village.news(JO, &shown.iter().map(|s| (*s).to_owned()).collect(), &named(), NOW).pots["bell"].names.clone();
+        let names = |shown: &[&str]| village.news(JO, &shown.iter().map(|s| (*s).to_owned()).collect(), &named(), 10, NOW).pots["bell"].names.clone();
         assert_eq!(names(&[JO, SAM]), ["Sam", "Jo"]);
         assert_eq!(names(&[JO]), ["Jo"]);
         // The pot keeps no amounts either.
@@ -843,8 +995,66 @@ mod tests {
         fs::write(file(&dir.0), format!(r#"{{"pots": {{"bell": {{"in": 3000, "who": ["{SAM}", "gone"], "built_at": 5}}, "walrus": {{"in": 10}}}}, "receipts": []}}"#)).unwrap();
         let mut people = people();
         people.labels.insert(SAM.into(), "Sam".into());
-        let news = village.news(JO, &[SAM.to_owned()].into(), &people, NOW);
+        let news = village.news(JO, &[SAM.to_owned()].into(), &people, 10, NOW);
         assert_eq!((news.built.as_slice(), news.pots["bell"].put, news.pots["bell"].names.clone()), ([Project::Bell].as_slice(), 3000, vec!["Sam".to_owned()]));
         assert_eq!(news.pots["walrus"].put, 10);
+    }
+
+    fn give(n: u32, goal: Goal) -> Ask {
+        Ask { id: id(n), act: Act::Share, thing: goal.word().into(), shells: 500u32.into(), ends_in: 0, void: false }
+    }
+
+    #[test]
+    fn a_share_counts_once_and_ten_each() {
+        let (dir, village) = village("shares");
+        let sam = Sender { goal_size: 100, ..sam() };
+        let jo = Sender { who: JO, pc: JO, ..sam.clone() };
+        assert_eq!(got(&village, &give(1, Goal::Harbour), &sam, NOW), (Word::No, 0), "none picked");
+        assert!(pick_goal(&dir.0, Goal::Lighthouse).unwrap());
+        assert_eq!(got(&village, &give(2, Goal::Harbour), &sam, NOW), (Word::No, 0), "not that one");
+        for n in 10..20 {
+            assert_eq!(got(&village, &give(n, Goal::Lighthouse), &sam, NOW), (Word::Ok, 1));
+        }
+        assert_eq!(got(&village, &give(20, Goal::Lighthouse), &sam, NOW), (Word::Already, 0));
+        // The same id again, and its void, are told the same and add nothing.
+        assert_eq!(got(&village, &give(10, Goal::Lighthouse), &sam, NOW), (Word::Ok, 1));
+        assert_eq!(got(&village, &Ask { void: true, ..give(10, Goal::Lighthouse) }, &sam, NOW), (Word::Ok, 1));
+        assert_eq!(got(&village, &give(30, Goal::Lighthouse), &jo, NOW), (Word::Ok, 1));
+        let seen = village.news(JO, &[SAM.to_owned(), JO.to_owned()].into(), &people(), 100, NOW).goal.unwrap();
+        assert_eq!((seen.given, seen.needed, seen.mine), (11, 100, 1));
+        // Started: it can't be swapped away.
+        assert!(!pick_goal(&dir.0, Goal::Harbour).unwrap());
+    }
+
+    #[test]
+    fn a_full_goal_stands_and_takes_no_more() {
+        let (dir, village) = village("full-goal");
+        assert!(pick_goal(&dir.0, Goal::Lighthouse).unwrap());
+        for n in 1..=10 {
+            assert_eq!(got(&village, &give(n, Goal::Lighthouse), &sam(), NOW), (Word::Ok, 1));
+        }
+        let jo = Sender { who: JO, pc: JO, ..sam() };
+        assert_eq!(got(&village, &give(11, Goal::Lighthouse), &jo, NOW), (Word::Full, 0));
+        let mine = |who| news(&village, who, NOW).raised;
+        assert_eq!(mine(SAM), [Raised { goal: "lighthouse".into(), mine: true }]);
+        assert_eq!(mine(JO), [Raised { goal: "lighthouse".into(), mine: false }]);
+        assert!(news(&village, SAM, NOW).goal.is_none());
+        assert!(!pick_goal(&dir.0, Goal::Lighthouse).unwrap(), "it stands already");
+        assert!(pick_goal(&dir.0, Goal::Harbour).unwrap());
+    }
+
+    #[test]
+    fn a_shrunken_group_finishes_what_it_has_given() {
+        let (dir, village) = village("shrink");
+        assert!(pick_goal(&dir.0, Goal::LongTable).unwrap());
+        let sam = Sender { goal_size: 15, ..sam() };
+        assert_eq!(got(&village, &give(1, Goal::LongTable), &sam, NOW).0, Word::Ok);
+        village.settle_goal(2, NOW);
+        assert!(news(&village, SAM, NOW).raised.is_empty());
+        village.settle_goal(1, NOW);
+        assert_eq!(news(&village, SAM, NOW).raised.len(), 1);
+        // Signing in keeps the keepsake.
+        village.rename(SAM, "1000001");
+        assert!(news(&village, "1000001", NOW).raised[0].mine);
     }
 }

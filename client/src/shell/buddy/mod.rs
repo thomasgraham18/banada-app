@@ -14,6 +14,7 @@ mod growth;
 mod hatch;
 mod jam;
 mod jokes;
+pub mod goal_bar;
 pub mod lineup;
 mod lines;
 mod met;

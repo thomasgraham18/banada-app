@@ -102,6 +102,14 @@ pub fn show(
                 }
                 ui.add_space(if short { 0.0 } else { space::S });
             }
+            // What the group is raising, under the village.
+            if let Some((goal, news)) = friends.site().goal().filter(|_| has_buddy) {
+                let can_go = buddy::Opened::of(&cx.settings.get().buddy).has(Page::SnowMarket);
+                if crate::shell::buddy::goal_bar::show(ui, goal, news, can_go) {
+                    nav = Some(Nav::GiveShare);
+                }
+                ui.add_space(if short { 0.0 } else { space::S });
+            }
             if let Some(cards) = parcel {
                 ui.add_space(if short { space::S } else { space::M });
                 if wrapped_card(ui, &cx.settings.get().buddy.name, cards, short) {
