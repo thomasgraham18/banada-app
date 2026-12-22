@@ -58,11 +58,13 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "banada-panel.exe"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Banada Panel"; Filename: "{app}\banada-panel.exe"
-Name: "{autodesktop}\Banada Panel"; Filename: "{app}\banada-panel.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Banada Panel"; Filename: "{app}\banada-panel.exe"; Check: NewShortcut('{autoprograms}\Banada Panel.lnk')
+Name: "{autodesktop}\Banada Panel"; Filename: "{app}\banada-panel.exe"; Tasks: desktopicon; Check: NewShortcut('{autodesktop}\Banada Panel.lnk')
 
 [Run]
 ; Normal install: offer to start the app on the last page.
 Filename: "{app}\banada-panel.exe"; Description: "{cm:LaunchProgram,Banada Panel}"; Flags: nowait postinstall skipifsilent
 ; Silent install (an update from inside the app): start the new version.
 Filename: "{app}\banada-panel.exe"; Flags: nowait; Check: WizardSilent
+
+#include "shortcuts.iss"
