@@ -237,6 +237,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - **Admin data:**
   - Settings: `%APPDATA%\banada-admin\config.json` (`workspace`, `base_url`, `serve_port` 8787, `auto_serve`).
   - The owner's real workspace is `Documents\banada-workspace` in his user folder (also in the admin config). Never write to it, or to its `site`, in tests.
+- **Windows leftovers:** only an installed `banada.exe`, or a portable one outside `%TEMP%`, gets a tray icon (`services::background::has_tray`), because Windows' taskbar settings keep an entry per exe path for good. Give test copies no tray. Installers never rewrite or bring back a shortcut (`installer/shortcuts.iss`): every new `[Icons]` line needs its `Check: NewShortcut(..)`.
 
 ## 4. Hosting and releases
 - **Hosting:** `https://banadaapp.thomasg.ca` → Cloudflare Tunnel → `127.0.0.1:8787` (the standalone `banada-server`, or the admin GUI's server, over `site/`). See `HOSTING.md`.

@@ -14,6 +14,10 @@ Semantic Versioning.
   at the Snow Market have something to say when you walk in.
 - **The keeper:** the village has a keeper who walks the lanterns every night. Everybody has a different name for her.
 
+### Fixed
+- Updating no longer moves your desktop shortcuts, drops taskbar pins or brings back a shortcut you deleted.
+- Test copies no longer leave their own entry in Windows' taskbar settings.
+
 ### Behind the scenes
 - Banada Bot can answer a friend as their buddy when they mention it. Off until the owner turns it on in Discord.
 
