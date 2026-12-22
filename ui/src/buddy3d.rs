@@ -248,6 +248,11 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose, aura
     true
 }
 
+/// Is this villager still in the middle of its move `clip`, `t` seconds in?
+pub(crate) fn villager_plays(who: Villager, clip: &str, t: f64) -> bool {
+    model_files::villager(who).is_some_and(|f| f.moves.length(clip).is_some_and(|l| t < f64::from(l)))
+}
+
 /// One of the villagers, `scale` points to a unit of its model (a buddy is
 /// about 17 high), looking straight ahead, its feet `under` units below `foot`,
 /// `t` seconds into its move `clip`. Unless `moves`, it stays at that moment.

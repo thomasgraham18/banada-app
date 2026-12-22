@@ -418,6 +418,8 @@ enum Up {
 }
 
 pub struct BuddyUi {
+    /// Back after a long while: Home sums it up until "Okay".
+    pub welcome: bool,
     /// Thaw & Order and the trophies, as the shell last worked them out.
     pub talk: crate::shell::games::room::talk::Shown,
     /// Time in its games: the day, when last seen playing, how long so far.
@@ -532,6 +534,7 @@ pub struct BuddyUi {
 impl Default for BuddyUi {
     fn default() -> Self {
         BuddyUi {
+            welcome: false,
             talk: Default::default(),
             together: None,
             hatch: Default::default(),
@@ -668,6 +671,8 @@ impl BuddyUi {
                 s.buddy.hatched_at = s.buddy.styled;
                 s.buddy.gradual = Some(true);
                 s.buddy.told_open = 0;
+                // Mr. Walrus shows a new buddy's friend round.
+                s.buddy.tour = Some(Default::default());
             }),
             None => {}
         }

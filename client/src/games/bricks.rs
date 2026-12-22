@@ -285,6 +285,8 @@ pub struct Globe {
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BrickSave {
+    /// Bricks laid by hand, ever.
+    pub laid: u64,
     /// The bricks of a save from when they were their own money. Read once
     /// (`from_bricks`), never written again.
     #[serde(rename = "bricks", skip_serializing)]
@@ -655,6 +657,7 @@ pub fn seen(save: &mut BrickSave, now: u64) {
 /// A tap that counted.
 pub fn tap(save: &mut IglooSave, stage: u32) -> Gain {
     let day = economy::brick_day(save);
+    save.bricks.laid = save.bricks.laid.saturating_add(1);
     let mut gain = add(save, tap_power(save, stage));
     gain.bonus += day;
     gain

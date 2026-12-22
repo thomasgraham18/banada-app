@@ -234,6 +234,15 @@ fn habits_card(ui: &mut egui::Ui, cx: &mut Cx) {
         if shown.changed() {
             cx.settings.update(|s| s.skip_player = !player);
         }
+        if super::buddy::has_buddy(cx.settings.get()) {
+            ui.add_space(space::M);
+            let on = cx.settings.get().buddy.tour.is_some();
+            let hint = "Mr. Walrus's two-minute tour of Banada.";
+            if ui.add_enabled_ui(!on, |ui| kit::small_button(ui, "Show me around", true)).inner {
+                cx.settings.update(|s| s.buddy.tour = Some(Default::default()));
+            }
+            ui.label(RichText::new(hint).color(kit::pal::muted()));
+        }
     });
 }
 

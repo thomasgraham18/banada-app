@@ -459,6 +459,15 @@ pub fn paint_keeper(painter: &Painter, clip: &str, t: f64, moves: bool, foot: Po
     crate::buddy3d::paint_villager(painter, crate::model_files::Villager::Ellie, clip, t, moves, foot, scale, 0.0, Pose { flip, ..Pose::default() });
 }
 
+/// Mr. Walrus on his own feet at `foot`, showing somebody round: `t` seconds
+/// into his move `clip`, which plays once (then he stands, and fidgets).
+/// Unless `moves`, he stands still.
+pub fn paint_host(painter: &Painter, clip: &str, t: f64, moves: bool, foot: Pos2, scale: f32) {
+    use crate::{buddy3d, model_files::Villager};
+    let (clip, t) = if moves && buddy3d::villager_plays(Villager::Walrus, clip, t) { (clip, t) } else { ("idle", t.max(0.0)) };
+    buddy3d::paint_villager(painter, Villager::Walrus, clip, t, moves, foot, scale, 0.0, Pose::default());
+}
+
 /// Hunter, the foreman, on `foot`, `t` seconds into "sit" or "blink".
 /// Unless `moves`, he stays at that moment.
 pub fn paint_foreman(painter: &Painter, clip: &str, t: f64, moves: bool, foot: Pos2, scale: f32) {

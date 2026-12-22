@@ -786,9 +786,12 @@ mod tests {
     fn a_held_game_is_neither_shown_nor_opened_to_a_friend() {
         let dir = temp("held");
         let mut s = store(&dir);
+        // A change is seen by the file's time, which Windows moves in steps:
+        // wait before each write, so that it differs from the last one's.
+        let later = || std::thread::sleep(std::time::Duration::from_millis(50));
         // Back to the first choice: dice is held, chess is not.
+        later();
         crate::open_games::Choice::default().save(&dir).unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(20));
         s.tick(0);
         let dice = || Ask::Open { game: NightGame::Dice, invite: Vec::new(), options: Value::Null, pot: None };
         s.act("site-a", dice(), 0);
@@ -799,8 +802,8 @@ mod tests {
         // A tester can, and it stays between testers.
         let mut choice = crate::open_games::Choice::default();
         choice.testers.insert("site-a".into());
+        later();
         choice.save(&dir).unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(20));
         let rev = s.rev;
         s.tick(0);
         assert!(s.rev > rev, "waiting apps are woken");

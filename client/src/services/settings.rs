@@ -13,6 +13,7 @@
 //! - Saving writes a temp file and renames it over the real one, on a
 //!   background thread so the UI never waits on the disk.
 
+use crate::shell::tour::Tour;
 use std::{
     collections::BTreeMap,
     fs,
@@ -189,6 +190,15 @@ pub struct BuddySave {
     pub residents: Vec<Resident>,
     /// The openings this PC has announced (`shell::buddy::Opened::news`).
     pub told_open: u8,
+    /// Mr. Walrus's tour, while it is on (`shell::tour`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tour: Option<Tour>,
+    /// He has paid for the tour: once for each buddy.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub toured: bool,
+    /// The tour's free treat was handed over.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub tour_treat: bool,
 }
 
 /// How the player and the buddy met. The answers and traits are never sent
@@ -281,6 +291,7 @@ impl BuddySave {
             made: self.made,
             hats_set: self.hats_set,
             reroll: self.reroll,
+            toured: self.toured,
         }
     }
 
@@ -292,6 +303,7 @@ impl BuddySave {
         }
         self.name = keep.name.clone();
         self.wearing = keep.wearing.as_ref().and_then(hat);
+        self.toured = keep.toured;
         self.styled = keep.styled;
         self.since = keep.since.clone();
         self.days = keep.days;
@@ -619,6 +631,9 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
         chosen: read(take("chosen")),
         residents: known(take("residents")),
         told_open: read(take("told_open")),
+        tour: read(take("tour")),
+        toured: read(take("toured")),
+        tour_treat: read(take("tour_treat")),
     }
 }
 
