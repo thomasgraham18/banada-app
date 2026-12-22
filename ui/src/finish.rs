@@ -184,6 +184,14 @@ fn tinted(color: Color32, n: u8, u: f32, time: Option<f64>, ground: Color32, lig
 pub(crate) fn recolor_pixels(rgba: &mut [u8], width: u32, n: u8) {
     let (ground, light) = (crate::look().ground, crate::look().light);
     let width = width.max(1) as usize;
+    // Where the lines are (not the room around them, nor their glow), so
+    // that what goes by place runs from one side of the thing to the other.
+    let (from, to) = rgba
+        .chunks_exact(4)
+        .enumerate()
+        .filter(|(_, p)| p[3] > 160)
+        .fold((width, 0), |(from, to), (i, _)| (from.min(i % width), to.max(i % width)));
+    let wide = to.saturating_sub(from).max(1) as f32;
     for (i, p) in rgba.chunks_exact_mut(4).enumerate() {
         let a = p[3];
         if a == 0 {
@@ -191,7 +199,7 @@ pub(crate) fn recolor_pixels(rgba: &mut [u8], width: u32, n: u8) {
         }
         let k = 255.0 / f32::from(a);
         let straight = [p[0], p[1], p[2]].map(|c| (f32::from(c) * k).min(255.0) as u8);
-        let u = (i % width) as f32 / width as f32;
+        let u = ((i % width).saturating_sub(from) as f32 / wide).min(1.0);
         let out = map(straight, n, u, ground, light);
         for (to, c) in p.iter_mut().zip(out) {
             *to = (c / k).round().clamp(0.0, f32::from(a)) as u8;
