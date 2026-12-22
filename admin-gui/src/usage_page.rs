@@ -5,6 +5,8 @@
 use banada_admin::{
     access::Access,
     accounts::{self, Account},
+    hidden,
+    private,
     block::{address_key, Blocked, Who},
     buddies,
     usage::{self, Friend},
@@ -14,6 +16,8 @@ use banada_core::{
     buddy::{pick_key, Buddy, Glow, Picks, Species, Temper},
     identity::{public_code, read_code},
 };
+use std::collections::BTreeSet;
+
 use banada_ui::{
     self as kit,
     buddy::{paint_buddy, Dressed},
@@ -76,6 +80,100 @@ pub fn load(app: &mut App) {
     app.access = access;
     app.blocked = blocked;
     crate::accounts_card::load(app);
+    sort_out(app);
+}
+
+/// Which PCs are somebody the owner knows, and leave out the ones he hid.
+/// One he has since named or let in shows again.
+fn sort_out(app: &mut App) {
+    let Some(dir) = app.ws.as_ref().map(|ws| usage::dir_for_site(&ws.site())) else { return };
+    let owners = private::Owner::read(&dir).map(|o| o.pcs).unwrap_or_default();
+    let access = app.access.as_ref().ok();
+    let blocked = app.blocked.as_ref().ok();
+    let friends = app.usage.take().unwrap_or_default();
+    app.known_pcs = friends
+        .iter()
+        .filter_map(|f| {
+            let id = f.id.as_ref()?;
+            let known = f.name.is_some()
+                || owners.contains(id)
+                || access.is_some_and(|a| a.is_approved(id))
+                || blocked.is_some_and(|b| b.ids.contains(id))
+                || app.accounts.account_of(id).is_some();
+            known.then(|| id.clone())
+        })
+        .collect();
+    app.hidden_pcs = hidden::load(&dir);
+    app.hidden_pcs.retain(|id| !app.known_pcs.contains(id));
+    let mut friends = friends;
+    friends.retain(|f| f.id.as_ref().is_none_or(|id| !app.hidden_pcs.contains(id)));
+    app.usage = Some(friends);
+}
+
+/// Change who is hidden and read the lists again.
+fn set_hidden(app: &mut App, change: impl FnOnce(&mut BTreeSet<String>)) {
+    let Some(dir) = app.ws.as_ref().map(|ws| usage::dir_for_site(&ws.site())) else { return };
+    let mut ids = hidden::load(&dir);
+    change(&mut ids);
+    match hidden::save(&dir, &ids) {
+        Ok(()) => load(app),
+        Err(e) => app.status = Some((format!("Couldn't save that: {e}"), true)),
+    }
+}
+
+/// What was pressed about test copies.
+enum Hide {
+    Ask,
+    Cancel,
+    These(Vec<String>),
+    ShowAll,
+}
+
+/// The line above the PCs: hide the ones that are nobody he knows, or show
+/// the hidden ones again.
+fn hide_line(ui: &mut egui::Ui, strangers: &[String], hidden: usize, asking: bool) -> Option<Hide> {
+    let mut press = None;
+    let muted = |words: String| RichText::new(words).color(kit::pal::muted());
+    if asking && !strangers.is_empty() {
+        ui.label(
+            RichText::new(format!(
+                "Hide {}? Nothing is deleted. A friend still waiting to be let in is among them if you haven't named them.",
+                strangers.len()
+            ))
+            .color(kit::pal::amber()),
+        );
+        ui.horizontal(|ui| {
+            if kit::small_button(ui, "Yes, hide them", true) {
+                press = Some(Hide::These(strangers.to_vec()));
+            }
+            if kit::small_button(ui, "Cancel", true) {
+                press = Some(Hide::Cancel);
+            }
+        });
+    } else if !strangers.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(muted(format!("{} you never named or let in (test copies, for instance).", pcs(strangers.len()))));
+            if kit::link(ui, "Hide them", ACCENT, true) {
+                press = Some(Hide::Ask);
+            }
+        });
+    }
+    if hidden > 0 {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(muted(format!("{hidden} hidden.")));
+            if kit::link(ui, "Show them again", ACCENT, true) {
+                press = Some(Hide::ShowAll);
+            }
+        });
+    }
+    if press.is_some() || !strangers.is_empty() || hidden > 0 {
+        ui.add_space(8.0);
+    }
+    press
+}
+
+fn pcs(n: usize) -> String {
+    if n == 1 { "1 PC".to_owned() } else { format!("{n} PCs") }
 }
 
 /// PCs that were refused and are neither approved nor blocked, while access
@@ -142,6 +240,13 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         app.usage_tab = Tab::Pcs;
         app.usage_selected = Some(id.clone());
     }
+    let strangers: Vec<String> = friends
+        .iter()
+        .filter_map(|f| f.id.clone())
+        .filter(|id| !app.known_pcs.contains(id))
+        .collect();
+    let (hidden_count, asking_hide) = (app.hidden_pcs.len(), app.hide_asking);
+    let mut hide = None;
     let tab = &mut app.usage_tab;
     let selected = &mut app.usage_selected;
     let status = (app.progress.clone(), app.status.clone(), app.busy.clone());
@@ -201,6 +306,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             Tab::People => person = crate::accounts_card::draw(ui, people, access, friends),
             Tab::Blocked => blocked_card(ui, blocked_error, friends, &mut blocking),
             Tab::Pcs => {
+                hide = hide_line(ui, &strangers, hidden_count, asking_hide);
                 if friends.is_empty() {
                     ui.label(RichText::new("Nobody yet. Friends show up here once they open Banada.").color(kit::pal::muted()));
                     return;
@@ -289,6 +395,16 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             }
             Err(e) => app.status = Some((format!("Couldn't save that name: {e}"), true)),
         }
+    }
+    match hide {
+        Some(Hide::Ask) => app.hide_asking = true,
+        Some(Hide::Cancel) => app.hide_asking = false,
+        Some(Hide::These(ids)) => {
+            app.hide_asking = false;
+            set_hidden(app, |hidden| hidden.extend(ids));
+        }
+        Some(Hide::ShowAll) => set_hidden(app, BTreeSet::clear),
+        None => {}
     }
     if let Some(action) = person {
         refresh |= crate::accounts_card::apply(app, action);

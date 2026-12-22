@@ -228,9 +228,9 @@ pub(crate) fn paint_villager(painter: &Painter, who: Villager, clip: &str, t: f6
     let ground = foot + vec2(0.0, under * scale);
     let rect = Rect::from_min_max(ground - vec2(wide / 2.0, high), ground + vec2(wide / 2.0, 2.0 * scale));
     let key = format!("3d/{who:?}");
-    // Ellie Mae is a four-legged cat: seen a little from the side, as her file says, and edged in cyan.
+    // The cats have four legs: seen a little from the side, as their files say, and edged in cyan.
     let (yaw, glow) = match who {
-        Villager::Ellie => (f.model.turn, Glow::Cyan),
+        Villager::Ellie | Villager::Hunter => (f.model.turn, Glow::Cyan),
         _ => (Stance::default().yaw, Glow::Violet),
     };
     let paint = paint_of(glow, Glow::Amber);

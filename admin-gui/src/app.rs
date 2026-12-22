@@ -120,6 +120,12 @@ pub struct App {
     /// Friends' buddies as their apps last sent them, by install id (read with `usage`).
     pub buddies: std::collections::BTreeMap<String, banada_core::buddy::Buddy>,
     pub usage_names: std::collections::BTreeMap<String, String>,
+    /// PCs the owner has named, let in or signed in: his friends, and his own.
+    pub known_pcs: std::collections::BTreeSet<String>,
+    /// The PCs left out of the lists (`banada_admin::hidden`).
+    pub hidden_pcs: std::collections::BTreeSet<String>,
+    /// "Hide them" was pressed and not yet confirmed.
+    pub hide_asking: bool,
     /// The buddy being picked for a friend, on the Usage page: (install id, buddy).
     pub buddy_pick: Option<(String, banada_core::buddy::Buddy)>,
     /// Which view the Friends page shows, and the PC picked there.
@@ -192,6 +198,9 @@ impl App {
             usage: None,
             buddies: Default::default(),
             usage_names: Default::default(),
+            known_pcs: Default::default(),
+            hidden_pcs: Default::default(),
+            hide_asking: false,
             signin: Default::default(),
             owner: Default::default(),
             accounts: Default::default(),

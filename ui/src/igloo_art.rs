@@ -578,6 +578,12 @@ pub fn paint_keeper(painter: &Painter, clip: &str, t: f64, moves: bool, foot: Po
     crate::buddy3d::paint_villager(painter, crate::model_files::Villager::Ellie, clip, t, moves, foot, scale, 0.0, Pose { flip, ..Pose::default() });
 }
 
+/// Hunter, the foreman, on `foot`, `t` seconds into "sit" or "blink".
+/// Unless `moves`, he stays at that moment.
+pub fn paint_foreman(painter: &Painter, clip: &str, t: f64, moves: bool, foot: Pos2, scale: f32) {
+    crate::buddy3d::paint_villager(painter, crate::model_files::Villager::Hunter, clip, t, moves, foot, scale, 0.0, Pose::default());
+}
+
 /// And Pip's.
 pub fn paint_pip_face(painter: &Painter, rect: Rect) {
     let side = rect.width().min(rect.height());

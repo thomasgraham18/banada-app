@@ -80,6 +80,7 @@ pub mod error;
 pub mod gamenight;
 pub mod hands;
 pub mod health;
+pub mod hidden;
 pub mod help;
 pub mod help_history;
 pub mod holdem;

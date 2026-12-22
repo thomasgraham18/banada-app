@@ -352,7 +352,8 @@ const LABELS: &str = "labels.json";
 pub fn load_labels(dir: &Path) -> BTreeMap<String, String> {
     fs::read(dir.join(LABELS))
         .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
+        .and_then(|b| serde_json::from_slice::<BTreeMap<String, String>>(&b).ok())
+        .map(|labels| labels.into_iter().map(|(id, name)| (id, banada_core::identity::plain_direction(&name))).collect())
         .unwrap_or_default()
 }
 

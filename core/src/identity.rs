@@ -77,10 +77,17 @@ pub fn read_code(text: &str) -> Option<String> {
     (digits.len() == CODE_DIGITS && digits.bytes().all(|b| b.is_ascii_hexdigit())).then(|| grouped(&digits))
 }
 
+/// `text` without the invisible marks that turn writing around. A Discord name
+/// with one in it printed the words after it backwards.
+pub fn plain_direction(text: &str) -> String {
+    let turns = |c: char| matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    text.chars().filter(|&c| !turns(c)).collect()
+}
+
 /// Tidy a label the owner typed: trim, drop control characters, cut to the limit.
 /// `None` if nothing is left.
 pub fn clean_name(text: &str) -> Option<String> {
-    let name: String = text.chars().filter(|c| !c.is_control()).collect();
+    let name: String = plain_direction(text).chars().filter(|c| !c.is_control()).collect();
     let name: String = name.trim().chars().take(MAX_NAME_CHARS).collect();
     let name = name.trim().to_owned();
     (!name.is_empty()).then_some(name)

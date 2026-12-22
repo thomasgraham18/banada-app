@@ -177,8 +177,10 @@ fn load(app: &App) -> Vec<(Row, String)> {
     let Some(ws) = &app.ws else { return Vec::new() };
     let dir = usage::dir_for_site(&ws.site());
     let people = People::load(&dir, Access::read(&dir).unwrap_or_default());
+    let hidden = banada_admin::hidden::load(&dir);
     let mut rows: Vec<(Row, String)> = buddies::rows(&dir)
         .into_iter()
+        .filter(|r| !hidden.contains(&r.key) || app.known_pcs.contains(&r.key))
         .map(|r| {
             let name = people.name(&r.key);
             (r, name)
@@ -495,7 +497,12 @@ fn buddy_card(
 fn red_button(ui: &mut egui::Ui, label: &str) -> bool {
     let text = RichText::new(label).font(bold(18.0)).color(kit::pal::warm_white());
     let button = egui::Button::new(text).fill(kit::tokens::ERROR.gamma_multiply(0.55)).stroke(egui::Stroke::new(2.0, kit::tokens::ERROR));
-    ui.add(button.min_size(vec2(320.0, 56.0))).clicked()
+    // Its bounce moves only the picture: where to press stays put.
+    let (rect, _) = ui.allocate_exact_size(vec2(320.0, 56.0), egui::Sense::hover());
+    let response = ui.interact(rect, ui.id().with(label), egui::Sense::click());
+    let lift = kit::bounce(ui, &response);
+    ui.put(rect.translate(vec2(0.0, lift)), button.min_size(rect.size()).sense(egui::Sense::hover()));
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 /// Start everyone over. It asks once more, since there is no undo.
