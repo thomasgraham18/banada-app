@@ -36,7 +36,7 @@ use std::{
 
 use banada_core::{
     account::{parse_me, Me},
-    buddy::{parse_gifts, parse_lineup, parse_lineup_keys, parse_taken, parse_wipe, CardPost, Friend, Gift, Species, Wipe, MAX_GOT},
+    buddy::{parse_gifts, parse_lineup, parse_lineup_keys, parse_taken, parse_wipe, CardPost, Friend, Gift, NightBest, Species, Wipe, MAX_GOT},
     visit::{parse_reply, parse_visits, Ask, Visit, Word},
     pc_card::{PackNews, PcCard},
 };
@@ -178,6 +178,9 @@ pub struct Friends {
     visits: Vec<Visit>,
     /// Since when the player's own buddy is Starborn, if the site said so.
     night: Option<u64>,
+    /// The player's own Polar Pulse rides as the site has them, all their
+    /// PCs together.
+    rides: Vec<NightBest>,
     visiting: Visiting,
     went_tx: Sender<(String, Sent)>,
     went_rx: Receiver<(String, Sent)>,
@@ -230,6 +233,7 @@ impl Friends {
             again: false,
             visits: Vec::new(),
             night: None,
+            rides: Vec::new(),
             visiting: Arc::new(post_visit),
             went_tx,
             went_rx,
@@ -240,6 +244,10 @@ impl Friends {
 
     /// Since when the own buddy is Starborn, as the last answer had it. Read
     /// it before the gifts of the same answer, which may switch it off.
+    pub fn rides(&self) -> &[NightBest] {
+        &self.rides
+    }
+
     pub fn night(&mut self) -> Option<u64> {
         self.night.take()
     }
@@ -444,7 +452,9 @@ impl Friends {
         };
         self.failed = false;
         if is_current {
-            self.night = list.iter().find(|f| f.key == mine).and_then(|f| f.card.night);
+            let own = list.iter().find(|f| f.key == mine);
+            self.night = own.and_then(|f| f.card.night);
+            self.rides = own.map(|f| f.card.pulse.clone()).unwrap_or_default();
         }
         list.retain(|f| f.key != mine);
         // Those here first, each group by name, so nobody jumps around.
@@ -518,7 +528,7 @@ impl Friends {
             friend("", "Waffle", Species::Seal, Glow::Mint, Glow::Violet, 2, None, 240, None),
         ];
         // How far some of them got on Polar Pulse.
-        let ride = |aurora, percent, pearls| banada_core::buddy::NightBest { aurora, percent, pearls };
+        let ride = |aurora, percent, pearls| NightBest { aurora, percent, pearls };
         list[0].card.pulse = vec![ride(true, 100, 3), ride(false, 100, 1), ride(false, 62, 0)];
         list[2].card.pulse = vec![ride(false, 100, 2), ride(false, 47, 0)];
         list[4].card.pulse = vec![ride(false, 81, 0)];

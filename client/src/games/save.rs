@@ -109,6 +109,9 @@ pub struct IglooSave {
     /// The floe's colour, once those are bought.
     pub floe: Option<Glow>,
     pub nights: Vec<NightSave>,
+    /// The account whose rides these are (`Settings::buddy_of`), once one has
+    /// been signed in: another player on this PC doesn't show them as theirs.
+    pub rides_of: String,
     pub muted: bool,
     pub table: Table,
     /// The owner's gifts already put in (`Gift::id`), newest last, so none
@@ -148,7 +151,16 @@ impl IglooSave {
         self.out.iter().rev().copied().find(|i| i.is_dome_light() && self.owned.contains(i))
     }
 
-    /// What friends see of Polar Pulse (`Card::pulse`).
+    /// The rides `account` may show as its own: the first account signed in
+    /// on this PC claims them. Nobody signed in: they go with the PC.
+    pub fn claim_rides(&mut self, account: &str) -> Vec<NightBest> {
+        if self.rides_of.is_empty() {
+            account.clone_into(&mut self.rides_of);
+        }
+        if self.rides_of == account { self.pulse_bests() } else { Vec::new() }
+    }
+
+    /// What this PC knows of Polar Pulse, as friends see it (`Card::pulse`).
     pub fn pulse_bests(&self) -> Vec<NightBest> {
         let mut bests: Vec<NightBest> = self
             .nights
@@ -289,6 +301,7 @@ impl Igloo {
                 out: save.out.clone(),
                 floe: save.floe,
                 nights: save.nights.clone(),
+                rides_of: save.rides_of.clone(),
                 table: save.table.clone(),
                 bricks: save.bricks.clone(),
                 ..new

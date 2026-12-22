@@ -12,7 +12,7 @@ mod pulse_view;
 
 use std::time::Duration;
 
-use banada_core::buddy::{Friend, Stage};
+use banada_core::buddy::{Friend, NightBest, Stage};
 use banada_ui::{
     self as kit,
     brick_art,
@@ -141,7 +141,7 @@ impl Games {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn show(&mut self, page: Page, ui: &mut egui::Ui, settings: &mut SettingsStore, friends: &[Friend], notes: &mut Notifications, moves: bool) -> Option<Nav> {
+    pub fn show(&mut self, page: Page, ui: &mut egui::Ui, settings: &mut SettingsStore, friends: &[Friend], rides: &[NightBest], notes: &mut Notifications, moves: bool) -> Option<Nav> {
         let mut desk = Desk { igloo: &mut self.igloo, settings, notes, moves };
         match page {
             Page::Pantry => {
@@ -152,7 +152,7 @@ impl Games {
             Page::SnowMarket => self.market.show(ui, &mut desk),
             Page::Igloo21 => self.cards.show(ui, &mut desk),
             Page::Bricks => self.bricks.show(ui, &mut desk, friends),
-            _ => self.pulse.show(ui, &mut desk, friends),
+            _ => self.pulse.show(ui, &mut desk, friends, rides),
         }
     }
 
@@ -578,7 +578,7 @@ mod tests {
                     for _ in 0..3 {
                         let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
                         let mut out = ctx.run_ui(input, |ui| {
-                            games.show(page, ui, &mut settings, &[], &mut notes, true);
+                            games.show(page, ui, &mut settings, &[], &[], &mut notes, true);
                         });
                         out.textures_delta.clear();
                         assert!(out.shapes.len() > 10, "{page:?}");

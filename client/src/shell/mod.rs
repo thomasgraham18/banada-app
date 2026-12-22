@@ -511,7 +511,7 @@ impl App {
             friends::share(&mut post, settings, || pc::card(move || wake.request_repaint()), now_secs());
             if let Some(card) = &mut post.card {
                 // For the friends' board on Polar Pulse's page.
-                card.pulse = self.games.igloo.get().pulse_bests();
+                card.pulse = self.games.igloo.update(|i| i.claim_rides(&settings.buddy_of));
                 // For the owner's Buddies page only (`games::gift`).
                 post.purse = Some(gift::purse(self.games.igloo.get()));
             }
@@ -1282,7 +1282,7 @@ impl eframe::App for App {
             Page::SnowRun => nav = snow_run.show(ui, cx.settings, server_asleep, friends.others(), games.igloo.get().uses(kit::Item::RunTrail)).or(nav),
             Page::PolarPulse | Page::Igloo21 | Page::Bricks | Page::Pantry | Page::SnowMarket => {
                 let moves = buddy.moves();
-                nav = games.show(page, ui, cx.settings, friends.others(), cx.notes, moves).or(nav);
+                nav = games.show(page, ui, cx.settings, friends.others(), friends.rides(), cx.notes, moves).or(nav);
             }
         }
 
