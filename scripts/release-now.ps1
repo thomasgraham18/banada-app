@@ -7,7 +7,8 @@
   1. checks that nothing is half done: the checkout is clean, on main, level with
      GitHub, and no other release is running on this PC;
   2. shows the version, the notes friends will read (both can be changed) and every
-     commit since the version that is live now. Closing the window changes nothing;
+     commit since the version that is live now. Closing the window changes nothing.
+     The version offered goes by how big the release is (agent.md, "Version numbers");
   3. sets the version, runs the tests and clippy (a failure puts the files back);
   4. commits "Release X", tags vX and pushes both together;
   5. runs scripts\release.ps1, which publishes and updates Banada Admin and the site server;
@@ -115,19 +116,29 @@ if ([version]$cargoVersion -gt [version]$liveVersion) {
 
 $commits = @(git log --no-merges --format=%s "v$liveVersion..HEAD" | Where-Object { $_ -notmatch '^Release \d' })
 
-function Changelog-Section($name) {
+function Changelog-Body($name) {
     $m = [regex]::Match((Read-Text "CHANGELOG.md"), "(?ms)^## \[$([regex]::Escape($name))\][^\r\n]*\r?\n(.*?)(?=^## \[|\z)")
     $m.Groups[1].Value.Trim()
+}
+# Without the "<!-- release: big -->" lines, which are for Release-Size only.
+function Changelog-Section($name) { ((Changelog-Body $name) -replace '(?m)^<!--.*?-->[ \t]*\r?\n?', '').Trim() }
+# The entries friends would notice: all but "Behind the scenes" and the owner-only tools.
+function Friend-Entries($section) {
+    $section = $section -replace '(?ms)^### Behind the scenes[^\r\n]*(\r?\n.*?)?(?=^### |\z)', ''
+    foreach ($m in [regex]::Matches($section, '(?ms)^- (.*?)(?=^- |^#|\z)')) {
+        $text = ($m.Groups[1].Value -replace '\s+', ' ').Trim()
+        # "**Buddies page in Banada Admin:** ..." is owner-only; a mention further on isn't.
+        $title = [regex]::Match($text, '^\*\*.*?\*\*|^.*?[.!?](?=\s|$)|^.*$').Value
+        if ($title -notmatch 'Banada (Admin|Panel|Bot)') { @{ Text = $text; Title = $title } }
+    }
 }
 # The changelog is written for people, commit titles aren't: so the notes are the first
 # sentence of each entry, without the owner-only tools. Commit titles if there are none.
 function Friend-Notes($section, $titles) {
     $notes = @()
-    foreach ($m in [regex]::Matches($section, '(?ms)^- (.*?)(?=^- |^#|\z)')) {
-        $text = ($m.Groups[1].Value -replace '\s+', ' ').Trim()
-        # "**Buddies page in Banada Admin:** ..." is owner-only; a mention further on isn't.
-        $title = [regex]::Match($text, '^\*\*.*?\*\*|^.*?[.!?](?=\s|$)|^.*$').Value
-        if ($title -match 'Banada (Admin|Panel|Bot)') { continue }
+    foreach ($entry in Friend-Entries $section) {
+        $text = $entry.Text
+        $title = $entry.Title
         # A bold title that is a whole sentence says little alone: take the next one too.
         $count = if ($title -match '[.!?]\*\*$') { 2 } else { 1 }
         $text = $text -replace '\*\*|`', ''
@@ -137,9 +148,33 @@ function Friend-Notes($section, $titles) {
     $notes -join "`r`n"
 }
 
+# The size of a release decides its number: the biggest "<!-- release: ... -->" line under
+# [Unreleased], and medium at least when friends get something under "Added".
+function Release-Size {
+    $sizes = "small", "medium", "big", "1.0"
+    $size = 0
+    foreach ($m in [regex]::Matches((Changelog-Body "Unreleased"), '(?m)^<!-- release: (small|medium|big|1\.0) -->\s*$')) {
+        $size = [Math]::Max($size, [array]::IndexOf($sizes, $m.Groups[1].Value))
+    }
+    foreach ($m in [regex]::Matches($unreleased, '(?ms)^### Added[^\r\n]*\r?\n(.*?)(?=^### |\z)')) {
+        if (@(Friend-Entries $m.Groups[1].Value).Count) { $size = [Math]::Max($size, 1) }
+    }
+    $sizes[$size]
+}
+# A version from what was picked or typed in the window, or nothing if it can't be released.
+function Typed-Version($text) {
+    if ($resume) { return $cargoVersion }
+    $m = [regex]::Match($text, '^\s*v?(\d{1,4}\.\d{1,4}\.\d{1,4})(\s|$)')
+    if (-not $m.Success) { return }
+    $typed = ([version]$m.Groups[1].Value).ToString()
+    if ([version]$typed -gt [version]$cargoVersion -and -not (git tag --list "v$typed")) { $typed }
+}
+
 $unreleased = Changelog-Section "Unreleased"
 if ($resume) {
     $versions = @($cargoVersion)
+    $labels = @($cargoVersion)
+    $picked = 0
     $notes = Friend-Notes (Changelog-Section $cargoVersion) $commits
 } else {
     if (-not $commits.Count) {
@@ -147,10 +182,26 @@ if ($resume) {
         Finish 0
     }
     $v = [version]$cargoVersion
-    $patch = "$($v.Major).$($v.Minor).$($v.Build + 1)"
-    $minor = "$($v.Major).$($v.Minor + 1).0"
-    # The small step is the usual one, also with something new in it; the window offers the big one.
-    $versions = @($patch, $minor)
+    $size = Release-Size
+    # A small release goes up by one for each change friends would notice, and by one more
+    # for all the others together.
+    $seen = @(Friend-Entries $unreleased).Count
+    $others = [regex]::Matches($unreleased, '(?m)^- ').Count -gt $seen
+    $count = [Math]::Max(1, $seen + [int]$others)
+    $changes = "$seen noticeable" + $(if ($others) { ", plus 1 for the rest" })
+    $versions = @(
+        "$($v.Major).$($v.Minor).$($v.Build + $count)",
+        "$($v.Major).$($v.Minor + 1).0",
+        "$($v.Major).$([int][Math]::Floor($v.Minor / 10) * 10 + 10).0")
+    $labels = @(
+        "$($versions[0])   small: fixes and tweaks ($changes)",
+        "$($versions[1])   medium: new features",
+        "$($versions[2])   big: a new look or feel")
+    if ($size -eq "1.0" -and $v.Major -lt 1) {
+        $versions += "1.0.0"
+        $labels += "1.0.0   Banada 1.0"
+    }
+    $picked = [Math]::Min([array]::IndexOf(@("small", "medium", "big", "1.0"), $size), $versions.Count - 1)
     $notes = Friend-Notes $unreleased $commits
 }
 
@@ -174,11 +225,12 @@ if ($resume) { $what = @("$cargoVersion is tagged on GitHub but not live. This p
 
 if ($Preview) {
     Write-Host ""
-    Write-Host "Version: $($versions[0])"
+    Write-Host "Version: $($labels[$picked])"
+    if ($labels.Count -gt 1) { Write-Host "Choices:`n  $($labels -join "`n  ")" }
     Write-Host "Notes:`n$notes`n"
     Write-Host ($what -join "`n")
     Write-Host ""
-    & (Join-Path $PSScriptRoot "announce-app.ps1") -Site $Site -Version $versions[0] -Notes $notes -Preview
+    & (Join-Path $PSScriptRoot "announce-app.ps1") -Site $Site -Version $versions[$picked] -Notes $notes -Preview
     Finish 0
 }
 
@@ -213,10 +265,12 @@ function Ask {
     }
     Add-Label "Version" 18
     $pick = New-Object System.Windows.Forms.ComboBox
-    $pick.DropDownStyle = "DropDownList"
+    # Another number can be typed over the suggested one.
+    $pick.DropDownStyle = if ($resume) { "DropDownList" } else { "DropDown" }
     $pick.Location = New-Object System.Drawing.Point 90, 14
-    $versions | ForEach-Object { [void]$pick.Items.Add($_) }
-    $pick.SelectedIndex = 0
+    $pick.Width = 420
+    $labels | ForEach-Object { [void]$pick.Items.Add($_) }
+    $pick.SelectedIndex = $picked
     $form.Controls.Add($pick)
     Add-Label "What friends will read (you can change it)" 54
     $notesBox = Add-Box $notes 78 190 $false
@@ -228,7 +282,11 @@ function Ask {
     $no.Location = New-Object System.Drawing.Point 474, 560
     $no.Size = New-Object System.Drawing.Size 100, 34
     $yes = New-Object System.Windows.Forms.Button
-    $yes.Text = "Release"; $yes.DialogResult = "OK"
+    $yes.Text = "Release"
+    $yes.Add_Click({
+        if (Typed-Version $pick.Text) { $form.DialogResult = "OK" }
+        else { [void][System.Windows.Forms.MessageBox]::Show($form, "Type a version like 0.31.0, higher than $cargoVersion and not used before.", "Release Banada") }
+    })
     $yes.Location = New-Object System.Drawing.Point 584, 560
     $yes.Size = New-Object System.Drawing.Size 120, 34
     $form.Controls.AddRange(@($no, $yes))
@@ -238,10 +296,10 @@ function Ask {
     $form.TopMost = $true
 
     if ($form.ShowDialog() -ne "OK") { return $null }
-    @{ Version = [string]$pick.SelectedItem; Notes = $notesBox.Text.Trim() }
+    @{ Version = Typed-Version $pick.Text; Notes = $notesBox.Text.Trim() }
 }
 
-if ($Unattended) { $answer = @{ Version = $versions[0]; Notes = $notes } } else { $answer = Ask }
+if ($Unattended) { $answer = @{ Version = $versions[$picked]; Notes = $notes } } else { $answer = Ask }
 if (-not $answer) { Write-Host "Cancelled. Nothing was changed."; exit 0 }
 if (-not $answer.Notes) { Stop-Here "the notes are empty. Nothing was changed." }
 $version = $answer.Version
