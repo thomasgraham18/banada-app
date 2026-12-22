@@ -1551,8 +1551,6 @@ fn announce_updates(features: &[Box<dyn Feature>], cx: &mut Cx, toast: Option<(&
 }
 
 impl App {
-    /// Closing hides the window instead of quitting (the player's setting,
-    /// and only when there is a tray icon to come back from).
     /// The buddy on the desktop: out when switched on (never with Do Not
     /// Disturb), and what was clicked on it.
     fn desk_buddy(&mut self, ctx: &egui::Context) {
@@ -1569,6 +1567,8 @@ impl App {
         });
     }
 
+    /// Closing hides the window instead of quitting (the player's setting,
+    /// and only when there is a tray icon to come back from).
     fn keeps_in_tray(&self) -> bool {
         self.tray.is_some() && !self.settings.get().quit_on_close
     }

@@ -8,9 +8,12 @@
 //! keyboard, and its window is destroyed, not hidden, whenever `safety` sees a
 //! reason. A check that can't be made is a reason too.
 
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    mpsc, Arc, Mutex,
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Mutex,
+    },
+    time::{Duration, Instant},
 };
 
 use banada_ui::{buddy, sprite};
@@ -43,6 +46,7 @@ pub struct Shared {
 struct Worker {
     shared: Arc<Shared>,
     asked: mpsc::Receiver<Asked>,
+    thread: std::thread::JoinHandle<()>,
 }
 
 impl Drop for Worker {
@@ -55,12 +59,19 @@ impl Drop for Worker {
 #[derive(Default)]
 pub struct DeskBuddy {
     worker: Option<Worker>,
+    /// When the thread last ended by itself, so it isn't restarted at once.
+    failed: Option<Instant>,
 }
 
 impl DeskBuddy {
     /// Called with what is wanted now: `None` takes it off the desktop. `wake`
     /// is called (from the thread) when there is something to `poll`.
     pub fn sync(&mut self, wanted: Option<buddy::Dressed>, wake: impl FnOnce() -> Box<dyn Fn() + Send>) {
+        if self.worker.as_ref().is_some_and(|w| w.thread.is_finished()) {
+            self.worker = None;
+            self.failed = Some(Instant::now());
+        }
+        let wanted = wanted.filter(|_| self.failed.is_none_or(|t| t.elapsed() >= Duration::from_secs(30)));
         match (wanted, &self.worker) {
             (None, _) => self.worker = None,
             (Some(dressed), Some(worker)) => *worker.shared.dressed.lock().unwrap_or_else(|e| e.into_inner()) = dressed,
@@ -88,12 +99,12 @@ fn start(dressed: buddy::Dressed, wake: impl FnOnce() -> Box<dyn Fn() + Send>) -
     });
     let (tell, asked) = mpsc::channel();
     let (theirs, wake) = (shared.clone(), wake());
-    std::thread::Builder::new()
+    let thread = std::thread::Builder::new()
         .name("desk-buddy".into())
         .spawn(move || window::run(theirs, tell, wake))
         .map_err(|e| crate::services::log::error(format!("desktop buddy: {e}")))
         .ok()?;
-    Some(Worker { shared, asked })
+    Some(Worker { shared, asked, thread })
 }
 
 /// Only Windows has a desktop for it (Banada ships there).
@@ -165,9 +176,9 @@ mod tests {
     fn it_comes_out_and_goes_home() {
         let mut desk = DeskBuddy::default();
         desk.sync(Some(buddy::Dressed::plain(Buddy::of("x"))), || Box::new(|| ()));
-        std::thread::sleep(std::time::Duration::from_secs(6));
+        std::thread::sleep(Duration::from_secs(6));
         assert_eq!(desk.away(), None);
         desk.sync(None, || Box::new(|| ()));
-        std::thread::sleep(std::time::Duration::from_secs(1));
+        std::thread::sleep(Duration::from_secs(1));
     }
 }
