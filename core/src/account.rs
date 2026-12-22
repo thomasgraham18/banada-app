@@ -197,8 +197,8 @@ mod keep_tests {
 
     #[test]
     fn an_animal_from_a_newer_banada_costs_only_what_names_it() {
-        let text = r#"{"name":"Pixel","days":5,"reroll":{"offer":"yeti"},"made":{"at":7,"buddy":{"species":"yeti"}},
-            "met":{"own":{"species":"yeti"},"aura":null}}"#;
+        let text = r#"{"name":"Pixel","days":5,"reroll":{"offer":"unicorn"},"made":{"at":7,"buddy":{"species":"unicorn"}},
+            "met":{"own":{"species":"unicorn"},"aura":null}}"#;
         let keep: Keep = serde_json::from_str(text).unwrap();
         assert_eq!(keep, Keep { name: "Pixel".into(), days: 5, ..Keep::default() });
     }

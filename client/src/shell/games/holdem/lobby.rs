@@ -11,7 +11,7 @@ use super::{
     friends::{face, mine_of, name_of, words, Face, FriendsSide},
 };
 use crate::{
-    games::economy::{holdem as money, WALRUS_TO},
+    games::economy::holdem as money,
     shell::buddy::{self, lineup},
 };
 
@@ -32,13 +32,15 @@ fn kind_line(kind: Kind) -> String {
 /// Why a seat at this game can't be bought right now.
 fn why_not(save: &IglooSave, kind: Kind) -> Option<String> {
     let stake = money::stake(kind);
-    if money::can_buy(save, kind) || save.poker.hold.is_some() {
+    if money::can_buy(save, kind) || money::held(save).is_some() {
         return None;
     }
-    Some(if save.shells < stake {
+    Some(if save.poker.hold.is_some() {
+        "A buy-in of yours is in a game in the game room. One at a time.".to_owned()
+    } else if save.shells < stake {
         format!("A seat is {} shells.", Shells::from(stake).words())
     } else {
-        format!("The Walrus's help can't buy a seat: you'd need {}.", Shells::from(WALRUS_TO + stake).words())
+        format!("The Walrus's help can't buy a seat: you'd need {}.", (Shells::from(stake) + save.helped).words())
     })
 }
 
@@ -179,7 +181,7 @@ fn board(ui: &mut egui::Ui, desk: &Desk, friends: &[Friend], answer: &Answer) {
                 let Face { name, look, .. } = name_of(key, desk, friends);
                 let look = look.unwrap_or_else(|| Dressed::plain(banada_core::buddy::Buddy::of(key)));
                 let score = format!("{wins} {}", if *wins == 1 { "win" } else { "wins" });
-                lineup::board_row(ui, width, &name, &look, &score, kit::pal::amber());
+                lineup::board_row(ui, width, &name, &look, &score, 0.0, kit::pal::amber());
             }
         });
     });
@@ -273,7 +275,7 @@ pub(super) fn result(side: &mut FriendsSide, ui: &mut egui::Ui, desk: &mut Desk,
                 let look = look.unwrap_or_else(|| Dressed::plain(banada_core::buddy::Buddy::of(&place.key)));
                 let pay = if place.pay > 0 { format!(" · +{}", place.pay) } else { String::new() };
                 let color = if place.key == me { kit::accent() } else { kit::pal::amber() };
-                lineup::board_row(ui, width, &name, &look, &format!("{}{pay}", ordinal(usize::from(place.place))), color);
+                lineup::board_row(ui, width, &name, &look, &format!("{}{pay}", ordinal(usize::from(place.place))), 0.0, color);
             }
         });
     });

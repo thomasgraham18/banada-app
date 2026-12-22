@@ -1102,3 +1102,45 @@ fn until_a_buddy_moves_no_answer_depends_on_its_cards() {
     }
     assert!(checked > 24 && thinking > 12, "{checked} {thinking}");
 }
+
+/// The dues are shared with the pot's ledger now: the file is as it was.
+#[test]
+fn a_ledger_written_before_reads_and_writes_the_same() {
+    let written = r#"{
+  "dues": {
+    "a": [
+      {
+        "ticket": 97000,
+        "game": 7,
+        "kind": {
+          "shells": 50
+        },
+        "stake": 50,
+        "pay": 100,
+        "place": 1,
+        "of": 2,
+        "real": 2,
+        "knockouts": 1,
+        "at": 1800000000
+      }
+    ]
+  },
+  "paid": {
+    "day": 20833,
+    "counts": {
+      "a": 1
+    }
+  },
+  "month": 202701,
+  "wins": {
+    "a": 2
+  },
+  "tusk": null
+}"#;
+    let dir = Dir::new("kept");
+    fs::write(dir.0.join("holdem.json"), written).unwrap();
+    let ledger = Ledger::open(&dir.0).unwrap();
+    assert_eq!((ledger.dues["a"][0].pay, ledger.wins["a"]), (100, 2));
+    ledger.save(&dir.0).unwrap();
+    assert_eq!(fs::read_to_string(dir.0.join("holdem.json")).unwrap(), written);
+}

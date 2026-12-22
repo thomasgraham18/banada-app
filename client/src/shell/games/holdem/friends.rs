@@ -222,7 +222,7 @@ impl FriendsSide {
                 self.tell.extend(got);
             }
         }
-        if self.service.failures() >= TRIES && self.pending.is_none() && !self.service.posting() && igloo.get().poker.hold.is_some() {
+        if self.service.failures() >= TRIES && self.pending.is_none() && !self.service.posting() && money::held(igloo.get()).is_some() {
             let back = igloo.update(|i| money::give_up(i, now_secs()));
             if back > 0 {
                 notes.push(Level::Info, "Your buy-in at Hold'em is back", format!("The server didn't answer for a day, so your {} shells came back.", Shells::from(back).words()));
@@ -247,7 +247,7 @@ impl FriendsSide {
                 self.service.send(Ask::Got { ticket });
             }
         }
-        self.ticket = igloo.get().poker.hold.map(|h| h.ticket);
+        self.ticket = money::held(igloo.get()).map(|h| h.ticket);
         // A newer answer, and the seat still doesn't know: tell it again.
         if fresh.is_some() && self.left && !self.open && !self.service.posting() && self.playing_seat() {
             self.service.send(Ask::Leave);
@@ -257,7 +257,7 @@ impl FriendsSide {
             self.say = !std::mem::replace(&mut self.said, true);
             ctx.request_repaint();
         }
-        let hold = igloo.get().poker.hold;
+        let hold = money::held(igloo.get());
         // A seat in the lobby is kept by asking; else once a minute while
         // shells are about it.
         let waiting = hold.is_some() && self.service.answer().is_some_and(|a| a.table.is_none() && mine_of(a).is_some());
@@ -624,7 +624,7 @@ impl FriendsSide {
         let held = fake::holding(state);
         igloo.update(|i| {
             i.shells = i.shells.max(Shells::from(1140u32));
-            i.poker.hold = held.map(|shells| Hold { ticket: fake::TICKET, game: fake::GAME, shells, since: now_secs() });
+            i.poker.hold = held.map(|shells| Hold { ticket: fake::TICKET, game: fake::GAME, shells, since: now_secs(), room: false });
             (i.poker.done, i.poker.returned) = Default::default();
         });
     }

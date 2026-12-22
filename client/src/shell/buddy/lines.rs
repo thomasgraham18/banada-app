@@ -161,7 +161,7 @@ pub fn first_words(b: &Buddy, answers: &Answers) -> String {
 
 /// The line under its tags when it steps out of the ice.
 pub fn first_impression(b: &Buddy) -> String {
-    let name = b.species.label().to_lowercase();
+    let name = b.species.in_words();
     let article = if matches!(b.species, Species::Fox) { "An" } else { "A" };
     let what = match b.temper {
         Temper::Sleepy => "It is already looking for somewhere to nap.",

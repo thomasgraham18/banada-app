@@ -329,7 +329,9 @@ fn try_on(painter: &Painter, rect: Rect, item: Item, desk: &Desk) {
             d.hat = d.hat.filter(|h| !same_spot(*h, item));
             // Close up, whatever its age.
             d.stage = d.stage.max(Stage::Fledgling);
-            stand(&d, middle, 150.0 / d.relative_size());
+            // An aura reaches far over its buddy: smaller, so all of it fits.
+            let close = if d.buddy.aura.is_some() { 118.0 } else { 150.0 };
+            stand(&d, middle, close / d.relative_size());
         }
         Item::StringLights | Item::LanternRow | Item::AuroraLights | Item::IcicleLights | Item::PathLamps => {
             let place = igloo(rect.left() + 14.0, rect.width() - 80.0);

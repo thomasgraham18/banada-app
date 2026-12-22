@@ -60,6 +60,23 @@ traits! {
         Lynx = "lynx", "Lynx";
         Otter = "otter", "Sea otter";
         Crab = "crab", "Snow crab";
+        // Out of the Ice (`Species::ICE`).
+        Dragon = "dragon", "Frost dragon";
+        Trex = "trex", "T. rex";
+        Kraken = "kraken", "Kraken";
+        Yeti = "yeti", "Yeti";
+        Phoenix = "phoenix", "Phoenix";
+        Sabertooth = "sabertooth", "Sabertooth";
+        Mammoth = "mammoth", "Woolly mammoth";
+        Fenrir = "fenrir", "Fenrir wolf";
+        Cerberus = "cerberus", "Cerberus";
+        Megalodon = "megalodon", "Megalodon";
+        Minotaur = "minotaur", "Minotaur";
+        Griffin = "griffin", "Griffin";
+        Mothman = "mothman", "Mothman";
+        Gremlin = "gremlin", "Gremlin";
+        Nessie = "nessie", "Loch Ness monster";
+        Sloth = "sloth", "Giant ground sloth";
     }
 }
 
@@ -68,11 +85,32 @@ impl Species {
     /// that is worked out from an id stays the same animal. Never change it.
     const FIRST: &'static [Species] = Species::ALL.split_at(8).0;
 
+    /// The twelve everybody can hatch.
+    pub const BASIC: &'static [Species] = Species::ALL.split_at(12).0;
+
+    /// The series "Out of the Ice". No hatch or reroll gives one by itself.
+    pub const ICE: &'static [Species] = Species::ALL.split_at(12).1;
+
+    /// No legs to run or stand up on: it slides, on its belly or its shell.
+    pub fn slides(self) -> bool {
+        use Species::*;
+        matches!(self, Seal | Narwhal | Crab | Kraken | Megalodon | Nessie)
+    }
+
+    /// Its name inside a sentence: "snow hare", but "T. rex".
+    pub fn in_words(self) -> String {
+        use Species::*;
+        match self {
+            Trex | Fenrir | Cerberus | Nessie | Mothman => self.label().to_owned(),
+            _ => self.label().to_lowercase(),
+        }
+    }
+
     /// The animal a reroll offers instead of `current`: one nobody has taken.
     /// Unlike a hatch it never repeats: `None` when there is no free other one.
     pub fn reroll(seed: &str, current: Species, taken: &[Species]) -> Option<Species> {
         let free: Vec<Species> =
-            Species::ALL.iter().copied().filter(|s| *s != current && !taken.contains(s)).collect();
+            Species::BASIC.iter().copied().filter(|s| *s != current && !taken.contains(s)).collect();
         if free.is_empty() {
             return None;
         }
@@ -83,13 +121,13 @@ impl Species {
     /// The species nobody has taken yet. Once all are taken (there are more
     /// friends than species) it is all of them again: a repeat beats no buddy.
     pub fn free(taken: &[Species]) -> Vec<Species> {
-        let free: Vec<Species> = Species::ALL.iter().copied().filter(|s| !taken.contains(s)).collect();
-        if free.is_empty() { Species::ALL.to_vec() } else { free }
+        let free: Vec<Species> = Species::BASIC.iter().copied().filter(|s| !taken.contains(s)).collect();
+        if free.is_empty() { Species::BASIC.to_vec() } else { free }
     }
 
     /// Have all been taken?
     pub fn all_taken(taken: &[Species]) -> bool {
-        Species::ALL.iter().all(|s| taken.contains(s))
+        Species::BASIC.iter().all(|s| taken.contains(s))
     }
 
     pub fn of_word(word: &str) -> Option<Species> {
@@ -156,13 +194,13 @@ impl Feat {
         match self {
             Feat::Unpacked => "First pack installed",
             Feat::FullIgloo => "Played with three friends",
-            Feat::IceLegs => "1 000 m in Snow Run",
+            Feat::IceLegs => "1,000 m in Snow Run",
             Feat::NightWatch => "Opened Banada while the server slept",
             Feat::ParcelService => "Brought in 10 updates or packs",
             Feat::Handy => "Used three different tools",
             Feat::Marathon => "Played for 10 hours",
             Feat::GoneFishing => "Caught 100 fish",
-            Feat::Avalanche => "5 000 m in Snow Run",
+            Feat::Avalanche => "5,000 m in Snow Run",
             Feat::Regular => "Opened Banada on 7 days",
             Feat::Furniture => "Opened Banada on 100 days",
             Feat::Wardrobe => "Earned four hats",
@@ -516,6 +554,9 @@ pub struct CardPost {
     /// The village decorations out at this player's spot (their words).
     #[serde(default, deserialize_with = "lenient_spot", skip_serializing_if = "Vec::is_empty")]
     pub spot: Vec<String>,
+    /// "Friends hear about my games" is off: no table talk about them.
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "std::ops::Not::not")]
+    pub quiet_games: bool,
 }
 
 /// Whatever isn't a spot that can be is nothing out (`village::clean_spot`).
@@ -753,6 +794,12 @@ pub struct Friend {
     /// Wears the Night Crown of the last Game Night.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub night_crown: bool,
+    /// The trophies held, by their words (`talk`), the newest moving one first.
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "Vec::is_empty")]
+    pub holds: Vec<String>,
+    /// The id of the game whose table they sit at.
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
     /// Only for someone who is `here` and chose to share it.
     #[serde(default, deserialize_with = "lenient_song", skip_serializing_if = "Option::is_none")]
     pub song: Option<Song>,
@@ -859,6 +906,22 @@ impl Stage {
             Lynx => ["Kitten", "Young lynx", "Grown lynx", "Elder lynx"],
             Otter => ["Otter pup", "Young otter", "Grown otter", "Elder otter"],
             Crab => ["Crablet", "Young crab", "Grown crab", "Elder crab"],
+            Dragon => ["Dragonling", "Young dragon", "Grown dragon", "Elder dragon"],
+            Trex => ["Rexling", "Young T. rex", "Grown T. rex", "Elder T. rex"],
+            Kraken => ["Krakling", "Young kraken", "Grown kraken", "Elder kraken"],
+            Yeti => ["Snowball", "Young yeti", "Grown yeti", "Elder yeti"],
+            Phoenix => ["Ember", "Fledgling", "Grown phoenix", "Elder phoenix"],
+            Sabertooth => ["Saber kitten", "Young sabertooth", "Grown sabertooth", "Elder sabertooth"],
+            Mammoth => ["Mammoth calf", "Young mammoth", "Grown mammoth", "Elder mammoth"],
+            Fenrir => ["Wolf pup", "Young Fenrir", "Grown Fenrir", "Elder Fenrir"],
+            Cerberus => ["Three pups", "Young Cerberus", "Grown Cerberus", "Elder Cerberus"],
+            Megalodon => ["Shark pup", "Young megalodon", "Grown megalodon", "Elder megalodon"],
+            Minotaur => ["Bull calf", "Young minotaur", "Grown minotaur", "Elder minotaur"],
+            Griffin => ["Fluffball", "Fledgling", "Grown griffin", "Elder griffin"],
+            Mothman => ["Mothling", "Young Mothman", "Grown Mothman", "Elder Mothman"],
+            Gremlin => ["Gremling", "Young gremlin", "Grown gremlin", "Elder gremlin"],
+            Nessie => ["Little ripple", "Young Nessie", "Grown Nessie", "Elder Nessie"],
+            Sloth => ["Sloth baby", "Young sloth", "Grown sloth", "Elder sloth"],
         };
         match self {
             Stage::Hatchling => little,
@@ -1124,15 +1187,15 @@ mod tests {
     #[test]
     fn a_lineup_skips_friends_it_cannot_read() {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
-        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false };
-        let mut yeti = serde_json::to_value(&friend).unwrap();
-        yeti["species"] = "yeti".into();
-        let answer = serde_json::json!({ "friends": [friend, yeti] }).to_string();
+        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, holds: vec![], at: None };
+        let mut unicorn = serde_json::to_value(&friend).unwrap();
+        unicorn["species"] = "unicorn".into();
+        let answer = serde_json::json!({ "friends": [friend, unicorn] }).to_string();
         assert_eq!(parse_lineup(answer.as_bytes()), Some(vec![friend]));
         assert_eq!(parse_lineup(b"ok"), None);
         // One this version can't read isn't gone.
         let keys = |text: &str| parse_lineup_keys(text.as_bytes());
-        let newer = r#"{"friends":[{"key":"a","species":"yeti"},{"key":"b"}]}"#;
+        let newer = r#"{"friends":[{"key":"a","species":"unicorn"},{"key":"b"}]}"#;
         assert_eq!(parse_lineup(newer.as_bytes()), Some(vec![]));
         assert_eq!(keys(newer), Some(vec!["a".into(), "b".into()]));
         assert_eq!([keys(r#"{"friends":[{"key":"a"},{}]}"#), keys("ok")], [None, None]);
@@ -1157,6 +1220,7 @@ mod tests {
         }
         // Nothing but their own is free: no repeat, no reroll.
         let others: Vec<Species> = Species::ALL.iter().copied().filter(|s| *s != Species::Fox).collect();
+        assert!(ids(200).all(|id| !Species::ICE.contains(&Species::reroll(&id, Species::Fox, &[]).unwrap())));
         assert_eq!(Species::reroll("a", Species::Fox, &others), None);
     }
 
@@ -1175,7 +1239,7 @@ mod tests {
     fn skippers_get_a_free_animal_too() {
         let ids = || (0..500).map(|i| format!("pc-{i}"));
         // A new hatch can be any of them.
-        assert_eq!(ids().map(|id| Buddy::of_among(&id, &[]).species).collect::<HashSet<_>>().len(), Species::ALL.len());
+        assert_eq!(ids().map(|id| Buddy::of_among(&id, &[]).species).collect::<HashSet<_>>(), Species::BASIC.iter().copied().collect());
         let taken = [Species::Penguin, Species::Bear, Species::Owl];
         for id in ids() {
             let b = Buddy::of_among(&id, &taken);
@@ -1183,9 +1247,9 @@ mod tests {
             // Only the animal differs from the id's own.
             assert_eq!(Buddy { species: Buddy::of(&id).species, ..b }, Buddy::of(&id));
         }
-        assert_eq!(Species::free(Species::ALL).len(), Species::ALL.len());
-        assert!(Species::all_taken(Species::ALL) && !Species::all_taken(&taken));
-        assert_eq!(parse_taken(br#"{"taken":["fox","yeti","owl"]}"#), [Species::Fox, Species::Owl]);
+        assert_eq!(Species::free(Species::BASIC).len(), Species::BASIC.len());
+        assert!(Species::all_taken(Species::BASIC) && !Species::all_taken(&taken));
+        assert_eq!(parse_taken(br#"{"taken":["fox","unicorn","owl"]}"#), [Species::Fox, Species::Owl]);
     }
 
     /// A post and an answer from before the village, and ones with it, read
@@ -1200,7 +1264,7 @@ mod tests {
             assert!(serde_json::from_str::<CardPost>(odd).unwrap().spot.is_empty(), "{odd}");
         }
         let card = Card { name: "Pixel".into(), buddy: Buddy::of("a"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
-        let friend = Friend { key: "k".into(), owner: "Sam".into(), card, here: true, status: None, pc: None, news: None, treats: false, at_table: false, song: None, jam: None, spot: vec!["flag".into()], crown: false, at_holdem: false, tusk: false, night_crown: false };
+        let friend = Friend { key: "k".into(), owner: "Sam".into(), card, here: true, status: None, pc: None, news: None, treats: false, at_table: false, song: None, jam: None, spot: vec!["flag".into()], crown: false, at_holdem: false, tusk: false, night_crown: false, holds: vec![], at: None };
         let mut answer = serde_json::to_value(&friend).unwrap();
         let read = |v: serde_json::Value| parse_lineup(serde_json::json!({ "friends": [v] }).to_string().as_bytes()).unwrap().remove(0);
         assert_eq!(read(answer.clone()), friend);
@@ -1211,7 +1275,7 @@ mod tests {
     #[test]
     fn the_holdem_seat_and_tusk_are_left_out_when_off() {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of("a"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
-        let mut friend = Friend { key: "k".into(), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false };
+        let mut friend = Friend { key: "k".into(), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, holds: vec![], at: None };
         let plain = serde_json::to_string(&friend).unwrap();
         assert!(!plain.contains("at_holdem") && !plain.contains("tusk"));
         assert_eq!(serde_json::from_str::<Friend>(&plain).unwrap(), friend);

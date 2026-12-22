@@ -192,6 +192,11 @@ impl App {
                 self.games.igloo.update(|i| gift::apply(i, &change));
                 self.test_state()
             }
+            "talk" => {
+                self.need_buddy()?;
+                self.test_talk();
+                self.test_state()
+            }
             "friends" => {
                 let n: usize = number(first, MOST_FRIENDS)?;
                 self.need_buddy()?;

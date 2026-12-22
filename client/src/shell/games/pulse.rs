@@ -130,10 +130,10 @@ fn camera(ground: Ground, y: f32) -> f32 {
     }
 }
 
-/// Owls and puffins fly a little better.
+/// Those with wings fly a little better.
 fn has_wings(d: &Dressed) -> bool {
     use banada_core::buddy::Species;
-    matches!(d.buddy.species, Species::Owl | Species::Puffin)
+    matches!(d.buddy.species, Species::Owl | Species::Puffin | Species::Dragon | Species::Phoenix | Species::Griffin | Species::Mothman)
 }
 
 /// Each Night opens with the one before it.
@@ -586,7 +586,7 @@ fn friends_board(ui: &mut egui::Ui, night: usize, desk: &Desk, friends: &[Friend
             b => format!("{} %", b.percent),
         };
         let color = if best.percent >= 100 { kit::pal::mint() } else { kit::pal::warm_white() };
-        let (row, score) = lineup::board_row(ui, width, &name, &buddy, &words, color);
+        let (row, score) = lineup::board_row(ui, width, &name, &buddy, &words, 64.0, color);
         // Pearls only come home with a clear.
         if best.percent >= 100 {
             for n in 0..3u8 {
