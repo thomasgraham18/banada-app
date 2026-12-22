@@ -254,7 +254,9 @@ impl Hatch {
             for (i, &species) in shapes.iter().enumerate() {
                 ui.vertical(|ui| {
                     ui.set_width(side);
-                    let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
+                    // Drag too: a press that only senses clicks stops counting
+                    // as held before the ice has had time to thaw.
+                    let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click_and_drag());
                     let label = format!("Thaw block {}", i + 1);
                     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
                     if i == 0 && ui.memory(|m| m.focused().is_none()) {
@@ -580,6 +582,65 @@ mod tests {
         let thawed = (0..4).find_map(|_| frame(&mut hatch, vec![]));
         assert_eq!(thawed, Some(Step::Thawed(shapes[0])));
         assert!(hatch.out());
+    }
+
+    /// The same with only the mouse, held still long enough and with the small
+    /// wobble a hand makes, through to the Keep button.
+    #[test]
+    fn holding_with_the_mouse_thaws_and_the_buddy_can_be_named() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        ctx.enable_accesskit();
+        let mut settings = Settings { install_id: "0123456789abcdef0123456789abcdef".into(), skip_usage_id: true, ..Settings::default() };
+        let mut hatch = Hatch::default();
+        let mut time = 0.0;
+        // Where each labelled thing was drawn last.
+        let mut places = std::collections::HashMap::new();
+        let mut frame = |hatch: &mut Hatch, settings: &Settings, places: &mut std::collections::HashMap<String, Rect>, events: Vec<egui::Event>| {
+            time += 0.25;
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Default::default(), vec2(1280.0, 764.0))),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let mut step = None;
+            let mut out = ctx.run_ui(input, |ui| step = hatch.show(ui, settings, "roll", &[], true));
+            out.textures_delta.clear();
+            if let Some(tree) = out.platform_output.accesskit_update {
+                for (_, node) in tree.nodes {
+                    if let (Some(label), Some(b)) = (node.label(), node.bounds()) {
+                        places.insert(label.to_owned(), Rect::from_min_max(pos2(b.x0 as f32, b.y0 as f32), pos2(b.x1 as f32, b.y1 as f32)));
+                    }
+                }
+            }
+            step
+        };
+        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        for _ in 0..3 {
+            frame(&mut hatch, &settings, &mut places, vec![]);
+        }
+        let shapes = hatch.shapes.clone().unwrap();
+        let at = places["Thaw block 2"].center();
+        frame(&mut hatch, &settings, &mut places, vec![egui::Event::PointerMoved(at)]);
+        assert_eq!(frame(&mut hatch, &settings, &mut places, vec![button(at, true)]), None);
+        let mut thawed = None;
+        for n in 1..8 {
+            let moved = egui::Event::PointerMoved(at + vec2(n as f32 * 3.0, n as f32 * 2.0));
+            thawed = thawed.or_else(|| frame(&mut hatch, &settings, &mut places, vec![moved]));
+        }
+        assert_eq!(thawed, Some(Step::Thawed(shapes[1])));
+
+        settings.buddy.chosen = true;
+        frame(&mut hatch, &settings, &mut places, vec![button(at, false)]);
+        for _ in 0..8 {
+            frame(&mut hatch, &settings, &mut places, vec![]);
+        }
+        let name = hatch.name.as_ref().map(Wheel::chosen).unwrap().to_owned();
+        let keep = places[&format!("Keep {name} →")].center();
+        frame(&mut hatch, &settings, &mut places, vec![egui::Event::PointerMoved(keep)]);
+        frame(&mut hatch, &settings, &mut places, vec![button(keep, true)]);
+        assert_eq!(frame(&mut hatch, &settings, &mut places, vec![button(keep, false)]), Some(Step::Named(name)));
     }
 
     #[test]
