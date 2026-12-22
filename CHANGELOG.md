@@ -57,6 +57,10 @@ Semantic Versioning.
 - **Less scrolling:** Banada opens bigger where your screen allows, remembers the size you make it, and uses the
   room of a wide screen.
 
+### Changed
+- **Friends' cards** are full profiles now: a big buddy that waves, their level, what they're up to,
+  trophies, achievements and best games. The PC is one line you can open.
+
 ### Behind the scenes
 - Banada Bot can answer a friend as their buddy when they mention it. Off until the owner turns it on in Discord.
 
