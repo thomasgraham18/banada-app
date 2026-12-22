@@ -7,6 +7,7 @@ pub mod aura;
 pub mod blackjack;
 pub mod buddy;
 pub mod catalog;
+pub mod chess;
 pub mod detect;
 pub mod doorbell;
 pub mod error;
