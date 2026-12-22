@@ -14,6 +14,7 @@ use std::{
 use banada_core::account::{public_key, Me, MinecraftMe};
 use mccp_core::{
     mcfriends::{Friend, Wanted, WANTED},
+    mchelper,
     mcplayers::valid_name,
     mcprocess::write_replacing,
 };
@@ -78,6 +79,22 @@ pub fn change_settings(workspace: &Path, settings: &McSettings) -> std::io::Resu
         Some(old) => withdraw(&old),
         None => Ok(()),
     }
+}
+
+/// Put a restart asked for from Discord into the server folder, unless it is
+/// there already or was answered. `None`: the switch is off, there is no
+/// server folder, or it can't be written. `Some`: the folder to look for the
+/// answer in.
+pub(crate) fn ask_restart(workspace: &Path, id: &str, at: u64) -> Option<PathBuf> {
+    // Under the lock, so a switch going off can't be followed by a new file.
+    let _lock = lock(workspace).ok()?;
+    let settings = McSettings::load(workspace);
+    let server = settings.server.filter(|s| settings.on && s.join("server.properties").is_file())?;
+    let there = mchelper::read_ask(&server).is_some_and(|a| a.id == id) || mchelper::read_answer(&server).is_some_and(|a| a.id == id);
+    if !there {
+        mchelper::write_ask(&server, id, at).ok()?;
+    }
+    Some(server)
 }
 
 /// Bring the files in the server folder up to date. Nothing happens while the
@@ -145,7 +162,7 @@ pub fn link_by_owner(workspace: &Path, mojang_api: &str, id: &str, name: &str) -
 /// Stop asking for anything in a server folder. Whoever is on its whitelist
 /// stays on it.
 fn withdraw(server: &Path) -> std::io::Result<()> {
-    let gone = [WANTED, mc_buddies::FILE].map(|file| match fs::remove_file(server.join(file)) {
+    let gone = [WANTED, mc_buddies::FILE, mchelper::ASK, mchelper::ANSWER].map(|file| match fs::remove_file(server.join(file)) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
     });

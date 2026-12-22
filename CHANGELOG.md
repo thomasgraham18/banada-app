@@ -8,6 +8,9 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- **A helper in Discord:** someone the owner picks can let a waiting friend in and restart the Minecraft server,
+  nothing else. The restart is off until "Restart from Discord" is turned on on the Server page, and players get a
+  minute's warning.
 - **Buddies fidget:** the fox, hare, lynx, polar bear, reindeer, sabertooth, mammoth, frost dragon, Fenrir,
   Cerberus and griffin now and then look around, stretch and yawn, scratch or groom, shift their weight and
   sniff the snow, at every age.
