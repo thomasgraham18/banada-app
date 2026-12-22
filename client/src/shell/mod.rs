@@ -773,21 +773,19 @@ impl App {
         }
     }
 
-    /// The game room, on every page: tables friends opened.
+    /// The game room and Game Night, on every page.
     fn room_news(&mut self, ctx: &egui::Context) {
-        let opened = self.games.room.poll(ctx, buddy::has_buddy(self.settings.get()));
+        let signed_in = buddy::has_buddy(self.settings.get());
+        let news = self.games.poll_room(ctx, signed_in, self.friends.others(), &mut self.notes);
         if self.settings.get().skip_table_news || (self.page == Page::GameNight && !self.hidden) {
             return;
         }
-        for table in opened {
-            let Some(friend) = self.friends.others().iter().find(|f| f.key == table.key) else { continue };
-            let title = format!("{} opened a table", buddy::lineup::owner(friend));
-            let body = format!("{} in the game room. Pull up a chair.", table.game);
+        for one in news {
             if self.hidden || !ctx.input(|i| i.viewport().focused.unwrap_or(true)) {
                 // Silent with Do Not Disturb (`pop_up` sees to that).
-                background::pop_up(self.settings.get(), &title, &body, &self.show, ctx);
+                background::pop_up(self.settings.get(), &one.title, &one.body, &self.show, ctx);
             }
-            self.notes.push(Level::Info, title, body);
+            self.notes.push(Level::Info, one.title, one.body);
         }
     }
 

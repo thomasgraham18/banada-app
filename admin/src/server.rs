@@ -1943,6 +1943,9 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
             let (sitting, tusk) = holdem.lineup();
             lineup.set_holdem(sitting, tusk);
         }
+        if let (Post::Buddies, Some(rooms)) = (post, &shared.rooms) {
+            lineup.set_night_crown(rooms.crown());
+        }
         let answered = match post {
             Post::Visit => lineup.visit(&key, &body, &people, now),
             Post::Hands => lineup.hands(&key, &body, &people, now),

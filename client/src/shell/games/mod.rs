@@ -134,6 +134,11 @@ impl Games {
         self.holdem.poll(ctx, friends, &mut self.igloo, notes)
     }
 
+    /// The game room and Game Night, on every page. Returns what to pop up.
+    pub fn poll_room(&mut self, ctx: &egui::Context, signed_in: bool, friends: &[Friend], notes: &mut Notifications) -> Vec<room::News> {
+        self.room.poll(ctx, signed_in, &mut self.igloo, friends, notes)
+    }
+
     /// Every frame: the day's shells, what growing up brings, and Brick by
     /// Brick's crew. Only once the player has met the buddy. Returns when the
     /// crew wants to be looked at again.

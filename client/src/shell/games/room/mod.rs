@@ -9,19 +9,25 @@ use std::{
 
 use banada_core::{
     buddy::{Friend, Stage, Temper},
+    gamenight::{Due, NightAsk, NightState, Phase, Rsvp},
     gamenight_result::NightGame,
-    rooms::{self, Ask, BotStyle, Room, RoomView, Saved, KINDS},
+    rooms::{self, Answer, Ask, BotStyle, Room, RoomView, Saved, KINDS},
 };
 use banada_ui::{self as kit, buddy::Dressed, space, text, text_strong};
 use eframe::egui::{self, RichText};
 use serde_json::Value;
 
+mod night;
 pub mod screens;
 
 use self::screens::{screen, Look, Screen, SeatFace, Seated};
 use super::{header, page_frame, Desk, Page, Who};
 use crate::{
-    services::rooms::Service,
+    games::{economy, save::Igloo},
+    services::{
+        notify::{Level, Notifications},
+        rooms::Service,
+    },
     shell::{
         buddy::{self, lineup},
         Nav,
@@ -34,10 +40,15 @@ const SOLO: u64 = 1 << 62;
 const ME: &str = "you";
 const SOLO_FILE: &str = "rooms.json";
 
-/// A table a friend opened, to tell the player about.
-pub struct Opened {
-    pub key: String,
-    pub game: &'static str,
+/// Something a friend did, for a pop-up.
+pub struct News {
+    pub title: String,
+    pub body: String,
+}
+
+/// How a game looks, if this app has a screen for it.
+fn look_of(game: NightGame) -> Option<Look> {
+    screen(game).map(|s| s.0)
 }
 
 #[derive(Default)]
@@ -51,9 +62,14 @@ pub struct GameRoom {
     screens: BTreeMap<u64, Box<dyn Screen>>,
     /// Tables already told of; `None` until the first answer.
     known: Option<BTreeSet<u64>>,
-    news: Vec<Opened>,
+    news: Vec<News>,
+    /// The night last told of: its hour, and whether its doors were.
+    told_night: Option<(u64, bool)>,
+    picking: night::Picking,
+    /// Where the night sends the player.
+    go: Option<Page>,
     /// A table just asked for: shown when it arrives.
-    wanted: Option<(NightGame, bool)>,
+    wanted: Option<NightGame>,
     on_screen: bool,
 }
 
@@ -98,37 +114,106 @@ impl GameRoom {
         self.on_screen = false;
     }
 
-    /// Every frame, on any page and in the tray: hear the site. `signed_in`:
-    /// there is an account or an approved PC to ask with. Returns the tables
-    /// friends just opened.
-    pub fn poll(&mut self, ctx: &egui::Context, signed_in: bool) -> Vec<Opened> {
-        if !signed_in || KINDS.is_empty() {
+    /// Every frame, on any page and in the tray: hear the site, and pay what
+    /// the Walrus owes. `signed_in`: there is an account or an approved PC to
+    /// ask with. Returns what to pop up.
+    pub(super) fn poll(&mut self, ctx: &egui::Context, signed_in: bool, igloo: &mut Igloo, friends: &[Friend], notes: &mut Notifications) -> Vec<News> {
+        if !signed_in {
             return Vec::new();
         }
         let service = self.service.get_or_insert_with(Service::default);
         service.hear();
         if service.take_fresh().is_some() {
             if let Some(answer) = service.answer() {
-                let mine = answer.rooms.iter().filter(|r| r.your.is_some()).map(|r| r.id);
-                let asked: Vec<&RoomView> = answer.rooms.iter().filter(|r| !r.started && r.your.is_none()).collect();
-                if let Some(known) = &mut self.known {
-                    for room in asked.iter().filter(|r| !known.contains(&r.id)) {
-                        if let (Some(key), Some(kind)) = (&room.host, rooms::kind(room.game)) {
-                            self.news.push(Opened { key: key.clone(), game: kind.name });
-                        }
-                    }
-                }
-                let seen = asked.iter().map(|r| r.id).chain(mine).collect();
-                self.known.get_or_insert_with(BTreeSet::new).extend::<BTreeSet<u64>>(seen);
+                let answer = answer.clone();
+                self.heard_rooms(&answer, friends);
+                self.heard_night(&answer.night, friends);
+                self.pay(&answer.night.dues, igloo, notes);
             }
         }
         // Held while a table is on screen; else looked at once a minute, so
         // that an invitation or a turn is heard of.
         let watch = self.on_screen;
-        if let Some(wait) = service.go(watch, true, move_on(ctx)) {
-            ctx.request_repaint_after(wait);
+        if let Some(service) = &mut self.service {
+            if let Some(wait) = service.go(watch, true, move_on(ctx)) {
+                ctx.request_repaint_after(wait);
+            }
         }
         std::mem::take(&mut self.news)
+    }
+
+    fn heard_rooms(&mut self, answer: &Answer, friends: &[Friend]) {
+        let mine = answer.rooms.iter().filter(|r| r.your.is_some()).map(|r| r.id);
+        let asked: Vec<&RoomView> = answer.rooms.iter().filter(|r| !r.started && r.your.is_none()).collect();
+        if let Some(known) = &self.known {
+            for room in asked.iter().filter(|r| !known.contains(&r.id)) {
+                let friend = friends.iter().find(|f| Some(&f.key) == room.host.as_ref());
+                if let (Some(friend), Some(kind)) = (friend, rooms::kind(room.game)) {
+                    self.news.push(News { title: format!("{} opened a table", lineup::owner(friend)), body: format!("{} in the game room. Pull up a chair.", kind.name) });
+                }
+            }
+        }
+        let seen: Vec<u64> = asked.iter().map(|r| r.id).chain(mine).collect();
+        self.known.get_or_insert_with(BTreeSet::new).extend(seen);
+    }
+
+    /// Two pop-ups a night: it was called, and its doors opened.
+    fn heard_night(&mut self, state: &NightState, friends: &[Friend]) {
+        let Some(night) = &state.night else { return };
+        let told = self.told_night.filter(|t| t.0 == night.at);
+        let open = night.phase != Phase::Planned;
+        let caller = friends.iter().find(|f| f.key == night.caller);
+        if told.is_none() && !open && night.caller != state.you {
+            let who = caller.map_or("A buddy", |f| f.card.name.as_str());
+            self.news.push(News { title: format!("Game night {}", night::when(night.at, state.now)), body: format!("{who} saved you a chair.") });
+        }
+        let coming = night.guest(&state.you).is_some_and(|g| matches!(g.rsvp, Some(Rsvp::In | Rsvp::Maybe)) && !g.seated);
+        if open && !told.is_some_and(|t| t.1) && coming {
+            self.news.push(News { title: "Game night is starting".to_owned(), body: "Your buddy is at the table. Take your seat.".to_owned() });
+        }
+        self.told_night = Some((night.at, open));
+    }
+
+    /// Pay once, save, and only then say so to the site.
+    fn pay(&mut self, dues: &[Due], igloo: &mut Igloo, notes: &mut Notifications) {
+        if dues.is_empty() {
+            return;
+        }
+        let shells = igloo.update(|i| dues.iter().map(|d| economy::room_due(i, d)).sum::<u32>());
+        if shells > 0 {
+            let night = dues.iter().any(|d| d.night);
+            let why = if night { "For game night." } else { "For playing with the boys." };
+            notes.push(Level::Success, format!("The Old Walrus paid you {shells} shells"), why);
+        }
+        if igloo.on_disk() {
+            self.send(Ask::Night { ask: NightAsk::Got { dues: dues.iter().map(|d| d.id).collect() } });
+        }
+    }
+
+    /// Off to the night's game: the two card tables have pages of their own.
+    fn play_night(&mut self, game: NightGame) {
+        match game {
+            NightGame::Holdem => self.go = Some(Page::Holdem),
+            NightGame::Igloo21 => self.go = Some(Page::Igloo21),
+            game => {
+                let there = self.service.as_ref().and_then(Service::answer).and_then(|a| {
+                    let mut of = a.rooms.iter().filter(|r| r.game == game && !r.over);
+                    of.find(|r| r.your.is_some() || !r.started).cloned()
+                });
+                match there {
+                    Some(room) => {
+                        if room.your.is_none() {
+                            self.send(Ask::Sit { room: room.id });
+                        }
+                        self.at = Some((room.id, None));
+                    }
+                    None => {
+                        self.send(Ask::Open { game, invite: Vec::new(), options: Value::Null });
+                        self.wanted = Some(game);
+                    }
+                }
+            }
+        }
     }
 
     /// Move the buddies in games on this PC.
@@ -180,15 +265,16 @@ impl GameRoom {
                 _ => {
                     // A table asked for a moment ago, now there.
                     self.arrive();
+                    self.night(ui, desk, friends);
                     self.list(ui, desk, friends);
                 }
             }
         }));
-        nav
+        nav.or_else(|| self.go.take().map(Nav::Go))
     }
 
     fn arrive(&mut self) {
-        let Some((game, _)) = self.wanted else { return };
+        let Some(game) = self.wanted else { return };
         let mine = self.service.as_ref().and_then(Service::answer).and_then(|a| a.rooms.iter().find(|r| r.game == game && r.your.is_some() && !r.over).map(|r| r.id));
         if let Some(id) = mine {
             self.at = Some((id, None));
@@ -208,6 +294,19 @@ impl GameRoom {
             service.send(ask);
             service.retry();
         }
+    }
+
+    /// Game Night, once the site has been heard.
+    fn night(&mut self, ui: &mut egui::Ui, desk: &Desk, friends: &[Friend]) {
+        let Some(state) = self.service.as_ref().and_then(Service::answer).map(|a| a.night.clone()) else { return };
+        match night::show(ui, &state, &mut self.picking, desk, friends) {
+            Some(night::Press::Ask(ask)) => self.send(Ask::Night { ask }),
+            Some(night::Press::Play(game)) => self.play_night(game),
+            None => {}
+        }
+        // Countdowns move.
+        ui.ctx().request_repaint_after(Duration::from_secs(20));
+        ui.add_space(space::M);
     }
 
     /// The games to open, and the tables there are.
@@ -259,7 +358,7 @@ impl GameRoom {
                 ui.horizontal(|ui| {
                     if kit::primary_button(ui, "Open a table", self.service.is_some()) {
                         self.send(Ask::Open { game: kind.game, invite: Vec::new(), options: options.clone() });
-                        self.wanted = Some((kind.game, false));
+                        self.wanted = Some(kind.game);
                     }
                     if kit::secondary_button(ui, "Against buddies", true) {
                         let buddies = kind.min.max(2) - 1;
@@ -270,7 +369,7 @@ impl GameRoom {
             ui.add_space(space::S);
         }
         if !any {
-            ui.label(RichText::new("The game room is being built.").font(text(14.0)).color(kit::pal::muted()));
+            ui.label(RichText::new("More games are on the way.").font(text(14.0)).color(kit::pal::muted()));
         }
     }
 
@@ -363,7 +462,7 @@ fn face(room: &RoomView, i: usize, desk: &Desk, friends: &[Friend]) -> SeatFace 
         Some(f) => {
             // A friend goes by their own name; their buddy alone by its own.
             let name = if seat.buddy { f.card.name.clone() } else { lineup::owner(f).to_owned() };
-            (name, Some(Dressed { crown: f.crown, ..Dressed::from_card(&f.card) }))
+            (name, Some(Dressed { crown: f.crown || f.night_crown, star: f.night_crown, ..Dressed::from_card(&f.card) }))
         }
         None if seat.buddy => ("A buddy".to_owned(), Some(Dressed::plain(buddy::of(desk.settings.get()).buddy))),
         None => ("A friend".to_owned(), None),

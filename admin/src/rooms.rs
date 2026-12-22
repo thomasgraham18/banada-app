@@ -341,6 +341,11 @@ impl Live {
         });
     }
 
+    /// Who wears the Night Crown.
+    pub fn crown(&self) -> BTreeSet<String> {
+        self.locked().book.keys()
+    }
+
     /// What to say in Discord, once.
     pub fn take_posts(&self) -> Vec<Post> {
         self.locked().book.take_posts()

@@ -105,6 +105,7 @@ struct Answer {
     crown: bool,
     /// The player holds Hold'em's Lucky Tusk.
     tusk: bool,
+    night_crown: bool,
     /// Which session it was for (`account::is_current`).
     turn: u64,
 }
@@ -188,6 +189,11 @@ fn parse_tusk(answer: &[u8]) -> bool {
     serde_json::from_slice::<serde_json::Value>(answer).ok().and_then(|a| a.get("tusk")?.as_bool()).unwrap_or(false)
 }
 
+/// The player's own `"night_crown": true` in the lineup's answer.
+fn parse_night_crown(answer: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(answer).ok().and_then(|a| a.get("night_crown")?.as_bool()).unwrap_or(false)
+}
+
 /// The player's own `"crown": true` in the lineup's answer.
 fn parse_crown(answer: &[u8]) -> bool {
     serde_json::from_slice::<serde_json::Value>(answer).ok().and_then(|a| a.get("crown")?.as_bool()).unwrap_or(false)
@@ -232,6 +238,7 @@ pub struct Friends {
     crown: bool,
     /// And whether the Lucky Tusk is theirs.
     tusk: bool,
+    night_crown: bool,
     /// The owner's gifts from the last answer, for the shell.
     gifts: Vec<Gift>,
     /// Gift ids put in, for the next post.
@@ -284,7 +291,7 @@ impl Default for Friends {
             match status {
                 200 => {
                     let friends = parse_lineup(&answer).ok_or_else(|| "the answer isn't a lineup".to_owned())?;
-                    Ok(Answer { friends, keys: parse_lineup_keys(&answer), me: parse_me(&answer), gifts: parse_gifts(&answer), visits: parse_visits(&answer), backs: parse_backs(&answer), taken: parse_taken(&answer), wipe: parse_wipe(&answer), crown: parse_crown(&answer), tusk: parse_tusk(&answer), village: parse_village(&answer), waiting: false, turn })
+                    Ok(Answer { friends, keys: parse_lineup_keys(&answer), me: parse_me(&answer), gifts: parse_gifts(&answer), visits: parse_visits(&answer), backs: parse_backs(&answer), taken: parse_taken(&answer), wipe: parse_wipe(&answer), crown: parse_crown(&answer), tusk: parse_tusk(&answer), night_crown: parse_night_crown(&answer), village: parse_village(&answer), waiting: false, turn })
                 }
                 403 => Ok(Answer { waiting: true, turn, ..Answer::default() }),
                 _ => Err(format!("the site answered {status}")),
@@ -312,6 +319,7 @@ impl Friends {
             mine: None,
             crown: false,
             tusk: false,
+            night_crown: false,
             gifts: Vec::new(),
             got: Vec::new(),
             taken: Vec::new(),
@@ -479,13 +487,18 @@ impl Friends {
     }
 
     /// Is the Lucky Tusk the player's?
+    /// Does the player wear Game Night's crown?
+    pub fn night_crown(&self) -> bool {
+        self.night_crown
+    }
+
     pub fn tusk(&self) -> bool {
         self.tusk
     }
 
     /// Does this friend? (By lineup key; empty is the player.)
     pub fn crowned(&self, key: &str) -> bool {
-        if key.is_empty() { self.crown } else { self.list.iter().any(|f| f.key == key && f.crown) }
+        if key.is_empty() { self.crown || self.night_crown } else { self.list.iter().any(|f| f.key == key && (f.crown || f.night_crown)) }
     }
 
     /// The species other friends hold, as of the last answer: a new buddy
@@ -613,7 +626,7 @@ impl Friends {
                     // Nobody to show, and no hurry to ask again.
                     self.failed = true;
                     self.list.clear();
-                    (self.crown, self.tusk) = (false, false);
+                    (self.crown, self.tusk, self.night_crown) = (false, false, false);
                     self.answered = None;
                     self.site = Site::Unknown;
                     return;
@@ -622,6 +635,7 @@ impl Friends {
                 self.keys = answer.keys;
                 self.crown = is_current && answer.crown;
                 self.tusk = is_current && answer.tusk;
+                self.night_crown = is_current && answer.night_crown;
                 answer.friends
             }
             Err(why) => {
@@ -724,6 +738,7 @@ impl Friends {
             at_table: false,
             at_holdem: false,
             tusk: false,
+            night_crown: false,
             song: None, jam: None,
             spot: Vec::new(),
         };
