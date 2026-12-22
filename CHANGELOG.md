@@ -12,7 +12,7 @@ Semantic Versioning.
   saves, freezes, kicks or bans them, plus fun buttons and a search of every server command.
 
 ### Fixed
-
+- When Windows won't let Banada save your shells for a moment, it now tries again instead of waiting for the next change.
 - Names no longer print backwards when a Discord name carries a hidden mark, and emoji show in colour instead of empty boxes.
 - Banada Admin: test copies can be hidden from your lists (Friends > PCs), Today's list shows only friends, and the
   Minecraft pack line no longer runs under its buttons.
