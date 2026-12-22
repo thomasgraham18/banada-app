@@ -1,8 +1,8 @@
 //! The Health page: the things that can really hurt, in one place. Are the
 //! signing keys on this PC, the ones Banada trusts, and backed up? Is the
 //! background server the same version as this tool? Can friends reach the
-//! site, and is it sound? Which app version does each friend run? And a
-//! button that runs the release script.
+//! site, and is it sound? Which app version does each friend run? And the
+//! card that releases Banada (`release_card`).
 
 use std::{
     path::PathBuf,
@@ -36,8 +36,6 @@ pub struct Health {
     release_key: Option<KeyState>,
     /// The app version friends are offered (`site\app\latest.json`).
     latest: Option<String>,
-    /// The checkout this tool runs from, and its Cargo.toml version.
-    repo: Option<(PathBuf, Option<String>)>,
     /// `banada-server --version` of the installed background server, filled
     /// in by a thread (`None` while it runs).
     server_version: Arc<Mutex<Option<String>>>,
@@ -53,15 +51,10 @@ type SiteCheck = Result<Vec<String>, String>;
 impl Health {
     fn load(app: &App) -> Self {
         let site = app.ws.as_ref().map(|ws| ws.site());
-        let repo = std::env::current_exe().ok().and_then(|exe| health::repo_for_exe(&exe)).map(|root| {
-            let version = std::fs::read_to_string(root.join("Cargo.toml")).ok().and_then(|t| health::cargo_version(&t));
-            (root, version)
-        });
         let health = Health {
             content_key: content_key_path().map(|p| health::key_state(&p, CONTENT_PUBLIC_KEY)),
             release_key: health::release_key_path().map(|p| health::key_state(&p, RELEASE_PUBLIC_KEY)),
             latest: site.as_deref().and_then(health::latest_released),
-            repo,
             server_version: Arc::default(),
             site_check: Arc::default(),
             checking: false,
@@ -142,7 +135,6 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let mut refresh = false;
     let mut backed_up = false;
     let mut open_keys = false;
-    let mut release = false;
     let mut check_site = false;
     let mut open_profile: Option<String> = None;
     let now = usage::now_secs();
@@ -288,47 +280,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                 });
                 ui.add_space(16.0);
 
-                // Release.
-                kit::card(ui, |ui| {
-                    ui.label(RichText::new("Release the app").font(bold(16.0)).color(kit::pal::text()));
-                    let Some((root, version)) = &h.repo else {
-                        ui.label(
-                            RichText::new("Run this tool from the Banada repository (target\\release) to release from here.")
-                                .color(kit::pal::muted()),
-                        );
-                        return;
-                    };
-                    let version = version.as_deref().unwrap_or("unknown");
-                    let newer = h.latest.as_deref().is_none_or(|l| health::is_behind(l, version));
-                    ui.label(
-                        RichText::new(format!(
-                            "Builds {version} from {} with scripts\\release.ps1 in a new window, and publishes it to \
-                             your site. First set the version in Cargo.toml, move the CHANGELOG entries, commit \
-                             \"Release {version}\" and tag v{version}.",
-                            root.display()
-                        ))
-                        .color(kit::pal::text_body()),
-                    );
-                    ui.add_space(8.0);
-                    let label = field_label(ui, "Release notes (friends see these in the update banner)");
-                    ui.add(
-                        egui::TextEdit::multiline(&mut app.release_notes)
-                            .desired_rows(3)
-                            .desired_width(f32::INFINITY)
-                            .margin(egui::Margin::symmetric(14, 11)),
-                    )
-                    .labelled_by(label.id);
-                    ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        let ready = newer && app.ws.is_some() && !app.release_notes.trim().is_empty();
-                        release = primary_button(ui, &format!("Release {version}"), ready);
-                        if !newer {
-                            ui.label(RichText::new(format!("{version} is already out: bump the version first.")).color(kit::pal::amber()));
-                        } else if app.release_notes.trim().is_empty() {
-                            ui.label(RichText::new("Write the notes first.").color(kit::pal::muted()));
-                        }
-                    });
-                });
+                crate::release_card::draw(app, ui);
             });
         });
 
@@ -345,9 +297,6 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         if let Some(dir) = content_key_path().and_then(|p| p.parent().map(PathBuf::from)) {
             let _ = std::process::Command::new("explorer.exe").arg(dir).spawn();
         }
-    }
-    if release {
-        start_release(app);
     }
     if check_site {
         if let Some(mut h) = app.health.take() {
@@ -375,36 +324,4 @@ fn key_line(ui: &mut egui::Ui, label: &str, key: Option<&KeyState>) {
         kit::dot(ui, color, 8.0);
         ui.label(RichText::new(format!("{label}: {words}")).color(kit::pal::text()));
     });
-}
-
-/// Run `scripts\release.ps1` in its own console window, so the owner sees
-/// every step (and its errors) as it builds.
-fn start_release(app: &mut App) {
-    let (Some(Some((root, _))), Some(ws)) = (app.health.as_ref().map(|h| h.repo.clone()), &app.ws) else { return };
-    let notes = root.join("target").join("release-notes.txt");
-    let _ = std::fs::create_dir_all(root.join("target"));
-    if let Err(e) = std::fs::write(&notes, app.release_notes.trim()) {
-        app.status = Some((format!("Couldn't write the notes: {e}"), true));
-        return;
-    }
-    let mut command = std::process::Command::new("powershell.exe");
-    command
-        .args(["-NoExit", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
-        .arg(root.join("scripts").join("release.ps1"))
-        .arg("-Site")
-        .arg(ws.site())
-        .arg("-Notes")
-        .arg(&notes)
-        .current_dir(&root);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
-        command.creation_flags(CREATE_NEW_CONSOLE);
-    }
-    app.status = Some(match command.spawn() {
-        Ok(_) => ("The release is building in its own window. Close it when it says it's done.".to_owned(), false),
-        Err(e) => (format!("Couldn't start PowerShell: {e}"), true),
-    });
-    crate::log::info("started scripts\\release.ps1 from the Health page");
 }

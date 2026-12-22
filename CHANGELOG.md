@@ -7,6 +7,13 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **Release Banada from Banada Admin:** the Health page shows what is new, asks once, and releases with a progress bar.
+  Banada Admin can be closed meanwhile, and a step that fails after publishing can be tried again by itself.
+
+### Fixed
+- **The site server stays up when its update fails:** the one that was running is put back.
+
 ### Changed
 - **WinUtil's app list is much shorter:** the apps sit side by side in columns. Hold the mouse over one to read what
   it is, and press its arrow for the website.

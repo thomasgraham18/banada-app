@@ -294,6 +294,18 @@ class Release(unittest.TestCase):
         end, _, done = self.admin("finish", run)
         self.assertEqual(end["result"], "done", done.stdout)
 
+    def test_only_the_failed_upload_is_tried_again(self):
+        # GitHub is skipped in a trial run, so the failure is written in by hand.
+        run = self.confirm(self.plan())
+        _, events, _ = self.admin("run", run)
+        events = [e for e in events if e["event"] != "end" and e.get("id") != "github_done"]
+        events.append({"v": 1, "t": 1, "event": "problem", "id": "github", "text": "The GitHub upload failed."})
+        events.append({"v": 1, "t": 1, "event": "end", "result": "problems", "code": "", "text": ""})
+        (run / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+        end, after, done = self.admin("finish", run)
+        self.assertEqual(end["result"], "done", done.stdout)
+        self.assertEqual([e["id"] for e in after[len(events):] if e["event"] == "step"], ["github"])
+
     def test_the_shortcut_still_releases(self):
         done = self.script("-Unattended")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)

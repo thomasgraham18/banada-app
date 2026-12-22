@@ -193,9 +193,22 @@ function Check-Live($version, $temp) {
 function Publish-GitHub($version) {
     Step "Putting $version on GitHub" "github"
     if ($Unattended -or $Scratch) { Write-Host "  skipped (a trial run)"; return }
-    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "publish-github.ps1") -Version $version
-    if ($LASTEXITCODE -ne 0) { Add-Problem "github" "The GitHub upload failed, so the website still downloads the version before. Run scripts\publish-github.ps1 -Version $version." }
-    else { Write-Mark "github_done" }
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "publish-github.ps1") -Version $version | Tee-Object -Variable said | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+        $why = @($said | ForEach-Object { "$_" } | Where-Object { $_ -match '^GitHub upload failed: ' })[-1] -replace '^GitHub upload failed: ', ''
+        if ($why) { $why = " ($why)" }
+        Add-Problem "github" "The GitHub upload failed$why, so the website still downloads the version before."
+        Write-Host "  To try it by hand: scripts\publish-github.ps1 -Version $version"
+    } else { Write-Mark "github_done" }
+}
+
+function Tell-Discord($version, $notesFile) {
+    Step "Telling Discord" "discord"
+    & (Join-Path $PSScriptRoot "announce-app.ps1") -Site $Site -Version $version -NotesFile $notesFile -Preview:($Unattended -or $Scratch)
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  The release itself is fine; post it by hand if you like." -ForegroundColor Yellow
+        if ($Admin) { Write-Problem "discord" "Banada Bot didn't post the release in Discord. Post it by hand if you like." }
+    }
 }
 
 if ($Admin -eq "finish") {
@@ -206,15 +219,42 @@ if ($Admin -eq "finish") {
     if ($liveVersion -ne $version) { Stop-Here "the site is at $liveVersion now, not $version. Nothing was changed." "changed" }
     $temp = Join-Path $env:TEMP "banada-release-$version"
     New-Item -ItemType Directory -Force $temp | Out-Null
+
+    # Only what went wrong last time, and what was never reached.
+    $events = @(Read-Events)
+    $from = 0
+    for ($i = 0; $i -lt $events.Count - 1; $i++) {
+        if ($events[$i].event -eq "start" -and $events[$i].mode -ne "undo") {
+            if (@($events[($i + 1)..($events.Count - 1)] | Where-Object { $_.event -eq "end" }).Count) { $from = $i }
+        }
+    }
+    $last = @($events[$from..($events.Count - 1)])
+    $failed = @($last | Where-Object { $_.event -eq "problem" } | ForEach-Object { $_.id })
+    $cutOff = -not @($last | Where-Object { $_.event -eq "end" }).Count
+    $reached = @($events | Where-Object { $_.event -eq "step" } | ForEach-Object { $_.id })
+    $uploaded = @($events | Where-Object { $_.event -eq "mark" -and $_.id -eq "github_done" }).Count
+
     $serverExe = Join-Path $root "target\release\banada-server.exe"
     $task = if ($Scratch) { "BanadaServerTest" } else { "BanadaServer" }
-    if ((Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) -and (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) -and (Test-Path $serverExe)) {
+    if (($cutOff -or $failed -contains "server") -and (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) -and
+        (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) -and (Test-Path $serverExe)) {
         Step "Updating the site server" "server"
-        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "install-server.ps1") -Exe $serverExe -TaskName $task
-        if ($LASTEXITCODE -ne 0) { Add-Problem "server" "The site server didn't restart. Run scripts\install-server.ps1." }
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "install-server.ps1") -Exe $serverExe -TaskName $task | Out-Host
+        if ($LASTEXITCODE -ne 0) { Add-Problem "server" "The site server didn't restart." }
     }
-    $null = Check-Live $version $temp
-    Publish-GitHub $version
+    $told = $reached -contains "discord"
+    $live_ok = $true
+    if ($cutOff -or $failed -contains "live" -or $failed -contains "server" -or -not $told) { $live_ok = Check-Live $version $temp }
+    if ($failed -contains "github" -or -not $uploaded) { Publish-GitHub $version }
+    # Friends weren't told yet because the download didn't check out then.
+    if ($live_ok -and -not $told) {
+        $request = Join-Path $RunDir "request.json"
+        if (Test-Path $request) {
+            $notesFile = Join-Path $temp "notes.txt"
+            [System.IO.File]::WriteAllText($notesFile, "$(([System.IO.File]::ReadAllText($request, $utf8) | ConvertFrom-Json).notes)", $utf8)
+            Tell-Discord $version $notesFile
+        }
+    }
     if ($problems.Count) { End-Run "problems" "" "Banada $version is out, but not everything worked." }
     else { End-Run "done" "" "Banada $version is out." }
     exit 0
@@ -641,14 +681,7 @@ if ($botNew) {
 
 # Last, so the bot is the new one. Friends are only told about a download that works, and a
 # post that fails is no reason to call the release failed.
-if ($live_ok) {
-    Step "Telling Discord" "discord"
-    & (Join-Path $PSScriptRoot "announce-app.ps1") -Site $Site -Version $version -NotesFile $notesFile -Preview:($Unattended -or $Scratch)
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "  The release itself is fine; post it by hand if you like." -ForegroundColor Yellow
-        if ($Admin) { Write-Problem "discord" "Banada Bot didn't post the release in Discord. Post it by hand if you like." }
-    }
-}
+if ($live_ok) { Tell-Discord $version $notesFile }
 
 Write-Host ""
 if ($problems.Count) {
