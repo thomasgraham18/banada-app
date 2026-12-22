@@ -220,11 +220,15 @@ impl BuddyUi {
             let time = ui.input(|i| i.time);
             let moves = self.moves() && ui.input(|i| i.focused);
             #[cfg(debug_assertions)]
-            let moves = moves || self.preview_jam;
+            let moves = moves || self.preview_jam || self.preview_habit.is_some();
             let mut act = Act::default();
             if moves && self.jams() {
                 act = jam::act(time, d, size);
                 (pose.angle, pose.scale, pose.flip) = (act.angle, act.scale, act.away);
+                ui.ctx().request_repaint_after(Duration::from_secs_f64(act.next));
+            } else if moves && self.mood == Mood::UpToDate && !asleep {
+                act = self.act(time, d, size);
+                (pose.angle, pose.scale, pose.flip) = (act.angle, act.scale, act.turned);
                 ui.ctx().request_repaint_after(Duration::from_secs_f64(act.next));
             } else if moves {
                 pose.scale.y = 1.0 + 0.015 * (time as f32 * 1.4).sin();
@@ -233,6 +237,9 @@ impl BuddyUi {
             // Inside its frame, and off the words under the line.
             let inside = ui.painter().with_clip_rect(rect.shrink(1.0).with_max_y(ground + 3.0).intersect(ui.clip_rect()));
             art::paint_stage(&inside, d, standing(d, pos2(x + act.x, ground - act.lift), size), full, pose, aura_time(ui, d, moves));
+            if let Some(extra) = act.extra {
+                potter::paint(&inside, extra, pos2(x + act.x, ground), size, act.turned);
+            }
             if self.jams() {
                 jam::paint_notes(&inside, d, pos2(x, ground), size, moves.then_some(time));
             }
@@ -427,10 +434,8 @@ impl BuddyUi {
             }
             let ground = rect.top() + 112.0;
             let x = rect.left() + rect.width() * 0.42;
-            let asleep = *mood == Mood::UpToDate;
-            let pose = Pose { alpha: if asleep { 0.55 } else { 1.0 }, ..Pose::default() };
-            art::paint_buddy(painter, &grown, standing(&grown, pos2(x, ground), size), size, pose);
-            paint_prop(painter, *mood, self.visitor.as_ref(), pos2(x, ground), size, 0.75, asleep);
+            art::paint_buddy(painter, &grown, standing(&grown, pos2(x, ground), size), size, Pose::default());
+            paint_prop(painter, *mood, self.visitor.as_ref(), pos2(x, ground), size, 0.75, false);
             if let Mood::Installing(Some(done)) = mood {
                 let (from, to) = (pos2(rect.left() + 18.0, ground + 8.0), pos2(rect.right() - 18.0, ground + 8.0));
                 painter.line_segment([from, to], Stroke::new(3.0, kit::look().track));
@@ -442,6 +447,8 @@ impl BuddyUi {
             let what = painter.layout(mood.explained().to_owned(), text(13.0), kit::TEXT, rect.width() - 24.0);
             painter.galley(at + vec2(0.0, 20.0), what, kit::TEXT);
         });
+        ui.add_space(space::XS);
+        ui.label(RichText::new("It sleeps when it's late, or when you've been away from the window a while.").color(kit::MUTED));
     }
 }
 
@@ -460,7 +467,7 @@ impl Mood {
 
     fn explained(self) -> &'static str {
         match self {
-            Mood::UpToDate => "Asleep by the door. Nothing needs you.",
+            Mood::UpToDate => "Pottering by the door. Nothing needs you.",
             Mood::Update(_) => "Turns up with a parcel and waits politely.",
             Mood::Installing(_) => "Paces the progress line until it is done.",
             Mood::ServerAsleep => "Holds a lantern and carries on as ever.",

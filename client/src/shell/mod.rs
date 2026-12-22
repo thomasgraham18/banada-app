@@ -710,6 +710,7 @@ impl App {
         if !self.hidden && buddy::has_buddy(self.settings.get()) {
             self.buddy.meet(self.friends.others(), &mut self.settings);
         }
+        self.buddy.clock(std::time::Instant::now(), self.hidden);
         self.buddy.poll(&facts, &self.features, &mut self.settings, &mut self.notes, !self.hidden);
         if self.hidden {
             self.games.hidden();
@@ -1043,6 +1044,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         #[cfg(debug_assertions)]
         self.screenshot.poll(&ctx);
+        self.buddy.watch_input(&ctx);
 
         // Closing mid-task would leave half-finished work behind (an install
         // can be recovered next launch, but it's kinder not to need that).

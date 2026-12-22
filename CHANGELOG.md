@@ -7,6 +7,10 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Changed
+- **Your buddy is awake when everything is up to date.** It potters about by the igloo (looks around, pokes the snow, hops,
+  wanders off and back, looks up), and sleeps only late at night or when you have been away from the window a while.
+
 ## [0.23.0] - 2026-12-21
 
 ### Added
