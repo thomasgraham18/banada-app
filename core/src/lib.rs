@@ -40,6 +40,7 @@ pub mod pot;
 pub mod pretend;
 pub mod prism_setup;
 pub mod quiz;
+pub mod ranks;
 pub mod receipt;
 pub mod remote_help;
 pub mod rooms;

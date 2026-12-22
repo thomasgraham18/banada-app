@@ -445,6 +445,7 @@ impl FriendsSide {
                 note,
                 tusk: tusk == Some(chair.key.as_str()),
                 standing: friends.iter().find(|f| f.key == chair.key && !chair.you).and_then(|f| f.standing),
+                named: face.stands_in,
             })
         });
         let name = |i: usize| faces.get(i).and_then(Option::as_ref).map_or_else(|| "somebody".to_owned(), |f| f.name.clone());
@@ -460,7 +461,7 @@ impl FriendsSide {
                 .map(|f| (f.card.buddy.species, f.card.name.clone()))
                 .collect();
             let mut memories = desk.settings.get().buddy.memories.clone();
-            let line = tale::about_friends(&mut memories, &seated)?;
+            let line = tale::about_friends(&mut memories, &seated, desk.igloo.get().rank.is_master() && desk.igloo.get().envelope.is_some())?;
             desk.settings.update(|s| s.buddy.memories = memories);
             Some(line)
         });

@@ -79,6 +79,8 @@ pub struct Scene {
     pub points: u32,
     /// Starborn.
     pub night: bool,
+    /// It has opened a Master's envelope (`BuddyUi::enveloped`).
+    pub enveloped: bool,
     pub hat: Option<Hat>,
     pub name: String,
     pub owner: String,
@@ -110,6 +112,7 @@ impl Scene {
             stage: dressed.stage,
             points: super::growth::total(save),
             night: dressed.night,
+            enveloped: false,
             hat: dressed.hat,
             name: save.name.clone(),
             owner: owner.to_owned(),
@@ -139,6 +142,7 @@ impl Scene {
             When::AtLeast(stage) => self.stage >= stage,
             When::Points(points) => self.points >= points,
             When::Starlit => self.night,
+            When::Enveloped => self.enveloped,
             When::Now(p) => part == p,
             When::Usually(p) => m.usual_part() == Some(p),
             When::Unusual => m.usual_part().is_some_and(|p| p != part),
@@ -568,6 +572,7 @@ mod tests {
             slid: None,
             song: None,
             unhinged: false,
+            enveloped: false,
         }
     }
 
