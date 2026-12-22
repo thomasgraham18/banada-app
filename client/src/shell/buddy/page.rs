@@ -129,6 +129,7 @@ impl BuddyUi {
                         }
                     }
                     Tab::Collection => {
+                        crate::shell::games::room::shelf::row(ui, &self.talk.holds);
                         nav = keepsakes(ui, shelf, &dressed, &settings.get().buddy).or(nav.take());
                         hats(ui, &dressed, settings);
                         ui.add_space(space::XXL);

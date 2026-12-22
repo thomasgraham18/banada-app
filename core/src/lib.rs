@@ -45,6 +45,7 @@ pub mod signed;
 pub mod space;
 pub mod trace;
 pub mod table;
+pub mod talk;
 pub mod uninstall;
 pub mod update;
 pub mod upload;
