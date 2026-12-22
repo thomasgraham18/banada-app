@@ -30,6 +30,10 @@ Semantic Versioning.
 ## [0.32.0] - 2026-12-22
 
 ### Added
+- **Under the Ice:** hide the kraken, the megalodon and friends under a frozen lake, then drill for the other side's.
+- **Whiteout:** our own card game for two to six. Empty your hand before the storm hits.
+- **Cold Bluff:** hide your dice, bluff about them and call the liar, while your buddy struggles to keep a straight face.
+- **Snow Doodle:** draw in the snow while friends on a call guess the word.
 - **Icefall:** drop ice blocks and line up four, against a friend or a buddy. The winner's buddy dances on the pile.
   Find it under Game Night.
 - **Game Night:** pick an evening and the Banada bot posts it in Discord. Everyone's buddies gather round one table,
