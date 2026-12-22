@@ -53,6 +53,8 @@ pub enum When {
     Wears(Hat),
     Only(Stage),
     AtLeast(Stage),
+    /// Growth points at least.
+    Points(u32),
     Now(Part),
     /// Banada is mostly opened in this part of the day.
     Usually(Part),
@@ -527,6 +529,12 @@ pub const TOPICS: &[Topic] = &[
     topic(Remark, 7, &[Trait("EXPLORER")], &["Where to next? You've got the compass.", "There's a hill I haven't looked behind yet."]),
     topic(Remark, 7, &[Trait("COSY")], &["Cocoa? I'm thinking cocoa.", "You saved the cocoa first. We're the same."]),
     topic(Remark, 7, &[Trait("FROZE SOLID")], &["You grabbed nothing that day. I respect it. Hands free."]),
+
+    // --------------------------------------------- Remarks: its moments ---
+    topic(Remark, 9, &[Points(400)], &["I made a snowball. Then a second one, to keep it company.", "Snowball count: several. I'm not ready to talk numbers.", "I'm saving the round ones."]),
+    topic(Remark, 9, &[Points(650)], &["I looked at a star for a while. It looked back. Polite.", "The spyglass works on snow too. It's snow.", "There's a star I check on. It's doing fine."]),
+    topic(Remark, 9, &[Points(1400)], &["I made a snow angel. It's the best one. I checked the others.", "Lying in the snow is a hobby if you wave your arms.", "The pennant's up. That means we live here."]),
+    topic(Remark, 9, &[Points(1900)], &["I carved you something. It's a cube. It's meant to be a cube.", "Ice carving is mostly waiting. I'm good at the waiting part.", "The statue looks like me. I was the only model who'd stay still."]),
 
     // ------------------------------------------------------------- News ---
     topic(News, 10, &[About("feat", "unpacked")], &["Our first pack! I carried it. You clicked. Teamwork.", "First pack's in! And I got a hat out of it!"]),

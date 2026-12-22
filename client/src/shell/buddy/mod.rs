@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 
 use banada_core::{
     aura::Aura,
-    buddy::{pick_key, Buddy, Card, CardPost, Doing, Feat, Friend, Glow, Made, Reroll, Species, Stage, Temper, Wipe},
+    buddy::{pick_key, Buddy, Card, CardPost, Doing, Feat, Friend, Glow, Made, Moment, Reroll, Species, Stage, Temper, Wipe},
 };
 use banada_ui::{
     self as kit,
@@ -398,6 +398,10 @@ pub struct BuddyUi {
     temper: Temper,
     /// Its own number: which habit when.
     habit_seed: u32,
+    /// The moments it has told of, and whether each habit is still new.
+    moments: Vec<(Moment, bool)>,
+    /// The habit of a moment just told, and since when it shows it.
+    show_off: Option<(u8, Option<f64>)>,
     /// It was just woken from a doze: it stretches.
     woke: Option<Instant>,
     /// Its page shows the ice around newly unlocked stages break: which
@@ -463,6 +467,8 @@ impl Default for BuddyUi {
             days: 2,
             temper: Temper::Brave,
             habit_seed: 0,
+            moments: Vec::new(),
+            show_off: None,
             woke: None,
             thaw: None,
             show_updates: false,
@@ -491,7 +497,7 @@ impl BuddyUi {
         (self.hatch, self.quiz, self.found) = (new.hatch, new.quiz, new.found);
         (self.how_we_met, self.rerolling, self.rename, self.thaw) = (false, false, None, None);
         (self.happy, self.jar, self.gained, self.welcomed) = (false, 0, None, None);
-        self.woke = None;
+        (self.moments, self.show_off, self.woke) = (Vec::new(), None, None);
     }
 
     /// The ice is open, but the buddy has no name yet.
@@ -717,6 +723,10 @@ impl BuddyUi {
         }
         if open {
             growth::another_day(settings, notes, &local_date());
+            if let Some(moment) = growth::next_moment(settings, notes, &local_date()) {
+                // It does the new thing right away.
+                self.show_off = Some((potter::of(moment), None));
+            }
         }
         self.look_at(settings.get());
         self.visits(open, settings);
@@ -751,6 +761,14 @@ impl BuddyUi {
         let save = &settings.buddy;
         (self.hour, self.days, self.temper) = (local_hour(), save.days, of(settings).buddy.temper);
         self.habit_seed = line_id(&settings.install_id);
+        self.moments = Moment::ALL
+            .into_iter()
+            .filter_map(|m| {
+                let i = save.moments_told.iter().position(|w| w == m.word())?;
+                let came = save.moment_days.get(i).copied().unwrap_or(0);
+                Some((m, save.days.saturating_sub(came) < potter::NEW_FOR))
+            })
+            .collect();
     }
 
     /// Every frame: the time, and whether the window is away in the tray,
@@ -876,6 +894,7 @@ impl BuddyUi {
             && !self.jams()
             && !self.chatting
             && !self.voice.speaking()
+            && self.show_off.is_none()
             && (self.bedtime() || self.idle() >= self.doze_after())
     }
 
@@ -953,6 +972,10 @@ impl BuddyUi {
         let guest = igloo.guests.first().filter(|_| !settings.get().skip_visits).cloned();
         let small_talk = self.small_talk(ui.ctx(), focused, settings, owner, guest.as_ref());
         let mut act = Act::default();
+        // Out of focus it waits; without movement there is nothing to show.
+        if focused || !moves {
+            self.show_off_at(time, moves);
+        }
         if moves && focused {
             act = self.act(time, &dressed, size);
             if let Some(t) = self.petted.map(|at| at.elapsed().as_secs_f32() / PETTED.as_secs_f32()).filter(|t| *t < 1.0) {
@@ -987,10 +1010,15 @@ impl BuddyUi {
             scale: act.scale,
         };
         let foot = standing(&dressed, pos2(x, ground - act.lift), size);
+        // The angel it made lies under it; the rest is in front.
+        let extra = |under: bool| {
+            if let Some(extra) = act.extra.filter(|e| matches!(e, potter::Extra::Angel(_)) == under) {
+                potter::paint(ui.painter(), extra, pos2(home_x, ground), pos2(x, ground), size, act.turned);
+            }
+        };
+        extra(true);
         art::paint_stage(ui.painter(), &dressed, foot, 92.0, pose, aura_time(ui, &dressed, moves));
-        if let Some(extra) = act.extra {
-            potter::paint(ui.painter(), extra, pos2(x, ground), size, act.turned);
-        }
+        extra(false);
         // A parcel stays on the ground while its owner dances.
         let prop_x = if self.jams() { home_x } else { x };
         paint_prop(ui.painter(), self.mood, self.visitor.as_ref(), pos2(prop_x, ground), size, 1.0, asleep);
@@ -1066,6 +1094,18 @@ impl BuddyUi {
         nav
     }
 
+    /// A moment was just told: the new habit starts when the buddy is next
+    /// seen at rest, once. Without movement there is nothing to show.
+    fn show_off_at(&mut self, time: f64, moves: bool) {
+        let Some((habit, from)) = self.show_off else { return };
+        match from {
+            _ if !moves => self.show_off = None,
+            None if self.mood == Mood::UpToDate && !self.jams() => self.show_off = Some((habit, Some(time))),
+            Some(from) if time - from >= potter::EVERY => self.show_off = None,
+            _ => {}
+        }
+    }
+
     /// The trick from the treat jar, `t` of the way through it.
     fn trick(&self, time: f64, t: f32, size: f32) -> Act {
         let known = Trick::known(self.jar).count();
@@ -1081,7 +1121,8 @@ impl BuddyUi {
             let (shift, pose, extra) = potter::at(habit, since / len);
             return Act { x: shift.x * size, lift: -shift.y * size, angle: pose.angle, scale: pose.scale, turned: pose.flip, extra, next: 1.0 / 30.0, ..Act::default() };
         }
-        Act { next: rest, ..Act::default() }
+        let (extra, fades) = potter::left(habit, since - len);
+        Act { extra, next: if fades { 0.1 } else { rest }, ..Act::default() }
     }
 
     /// Up to date and awake: a habit now and then, and every third 7 seconds
@@ -1095,10 +1136,14 @@ impl BuddyUi {
         if self.chatting {
             return Act::default();
         }
+        if let Some((habit, Some(from))) = self.show_off {
+            let since = (time - from) as f32;
+            return Self::habit(habit, since, size, (potter::EVERY - (time - from)).max(0.1));
+        }
         let tricks = self.jar >= Trick::ALL[0].at();
         let every = if self.first_day() { potter::EVERY_AT_FIRST } else { potter::EVERY };
         let (slot, at) = ((time / every) as u64, time % every);
-        let habit = potter::pick(slot, self.habit_seed);
+        let habit = potter::pick(&self.moments, slot, self.habit_seed);
         // A trick has 1.5 of every 21 seconds, from the 14th. A habit that
         // would run into one is left out.
         let to_window = |from: f64| (14.0 - from).rem_euclid(21.0);
@@ -1109,8 +1154,9 @@ impl BuddyUi {
         let mut act = if clash { Act { next: rest, ..Act::default() } } else { Self::habit(habit, at as f32, size, rest) };
         if tricks {
             if to_window(time) > 21.0 - trick {
+                // What the habit before it left stays.
                 let t = (21.0 - to_window(time)) / trick;
-                return self.trick(time, t as f32, size);
+                return Act { extra: act.extra, ..self.trick(time, t as f32, size) };
             }
             act.next = act.next.min(to_window(time).max(0.01));
         }
@@ -1378,8 +1424,9 @@ impl BuddyUi {
     /// question before it (after `missing`: one for a buddy without its
     /// aura); `names` the wheel on its page. `answered` answers the
     /// questions, `found` and `howwemet` show what came of them. `asleep` is
-    /// it asleep; `potter` awake, and `potter-1` to `potter-5` one habit, held
-    /// mid-movement. It changes the settings of the copy it runs in.
+    /// it asleep; `potter` awake, and `potter-1` to `potter-9` one habit, held
+    /// mid-movement (`potter-8@1.5`: half its length after it); `moments` all
+    /// four, told. It changes the settings of the copy it runs in.
     #[cfg(debug_assertions)]
     pub fn preview_from_env(&mut self, settings: &mut SettingsStore) {
         let Ok(words) = std::env::var("BANADA_BUDDY_PREVIEW") else { return };
@@ -1402,11 +1449,20 @@ impl BuddyUi {
                     save.memories.quiet = true;
                 }
                 "potter" => (self.preview, self.preview_asleep) = (Some(Mood::UpToDate), Some(false)),
+                "moments" => {
+                    (save.days, save.extra) = (150, 500);
+                    let today = crate::services::local_date();
+                    for moment in Moment::ALL {
+                        save.memories.happened(&today, "moment", moment.word());
+                    }
+                    save.moments_told = Moment::ALL.map(|m| m.word().to_owned()).to_vec();
+                    save.moment_days = vec![0; Moment::ALL.len()];
+                }
                 _ if word.starts_with("potter-") => {
                     let (habit, at) = word["potter-".len()..].split_once('@').unwrap_or((&word["potter-".len()..], ""));
                     if let Ok(habit) = habit.parse::<u8>() {
                         // Where each shows best.
-                        let shows = [0.45, 0.3, 0.25, 0.3, 0.55];
+                        let shows = [0.45, 0.3, 0.25, 0.3, 0.55, 0.55, 0.6, 0.55, 0.55];
                         let at = at.parse().ok().or_else(|| shows.get(usize::from(habit).wrapping_sub(1)).copied());
                         if let Some(at) = at {
                             (self.preview, self.preview_asleep, self.preview_habit) = (Some(Mood::UpToDate), Some(false), Some((habit, at)));
@@ -2003,8 +2059,8 @@ mod tests {
     }
 
     #[test]
-    fn it_potters_in_the_picture() {
-        let pal = BuddyUi { habit_seed: 3, ..Default::default() };
+    fn it_potters_in_the_picture_and_shows_off_a_new_habit_once() {
+        let mut pal = BuddyUi { habit_seed: 3, ..Default::default() };
         let d = of(store().get());
         let acts: Vec<Act> = (0..6000).map(|i| pal.act(f64::from(i) / 30.0, &d, 100.0)).collect();
         assert!(acts.iter().all(|a| (-40.0..=70.0).contains(&a.x)));
@@ -2012,6 +2068,13 @@ mod tests {
         // Between habits it is still, and nothing repaints until the next.
         let still_for = acts.iter().map(|a| a.next).fold(0.0, f64::max);
         assert!(still_for > 6.0, "{still_for}");
+        pal.show_off = Some((potter::of(Moment::Snowball), None));
+        pal.hour = 23;
+        assert!(!pal.asleep(), "it stays up for that");
+        pal.show_off_at(5.0, true);
+        assert!(matches!(pal.act(6.0, &d, 100.0).extra, Some(potter::Extra::Snowball { .. })));
+        pal.show_off_at(5.0 + potter::EVERY, true);
+        assert!(pal.show_off.is_none() && pal.asleep());
     }
 
     #[test]
@@ -2024,6 +2087,16 @@ mod tests {
             assert!((act.x - before.x).abs() < 6.0 && (act.lift - before.lift).abs() < 25.0, "a jump at {}", f64::from(i) / 30.0);
             before = act;
         }
+    }
+
+    #[test]
+    fn a_moment_is_shown_right_away() {
+        let (mut settings, mut notes) = (store(), Notifications::default());
+        settings.update(|s| s.buddy.days = 40);
+        let mut pal = still();
+        pal.poll(&Facts { updates: 0, working: None, server_asleep: false, friend_in: false }, &[], &mut settings, &mut notes, true);
+        assert_eq!(pal.show_off, Some((potter::of(Moment::Snowball), None)));
+        assert_eq!(pal.moments, [(Moment::Snowball, true)]);
     }
 
     #[test]

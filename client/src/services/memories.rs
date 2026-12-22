@@ -198,8 +198,11 @@ impl Memories {
             return;
         }
         if self.moments.len() >= MOMENTS {
-            // One it already told, else the oldest.
-            let out = self.moments.iter().position(|m| !m.told.is_empty()).unwrap_or(0);
+            // One it already told, else the oldest. A growing moment stays:
+            // its keepsake says the day it came.
+            let goes = |m: &&Moment| m.kind != "moment";
+            let told = self.moments.iter().position(|m| goes(&m) && !m.told.is_empty());
+            let out = told.or_else(|| self.moments.iter().position(|m| goes(&m))).unwrap_or(0);
             self.moments.remove(out);
         }
         self.moments.push(Moment { day: today.to_owned(), kind: kind.to_owned(), detail: detail.to_owned(), told: String::new() });

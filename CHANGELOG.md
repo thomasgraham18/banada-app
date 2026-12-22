@@ -7,6 +7,10 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- **Your buddy picks things up as it grows.** Between its stages come four little moments: a new habit, a few new things to
+  say, a keepsake on its page and a mark on its growing-up line.
+
 ### Changed
 - **Your buddy is awake when everything is up to date.** It potters about by the igloo (looks around, pokes the snow, hops,
   wanders off and back, looks up), and sleeps only late at night or when you have been away from the window a while.

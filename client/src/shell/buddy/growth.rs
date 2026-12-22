@@ -7,7 +7,7 @@
 //! The site also cuts down what friends and Discord see (`Card::honest`).
 
 use banada_core::{
-    buddy::{growth, Feat, Stage, DAY_POINTS, EXTRA_A_DAY},
+    buddy::{growth, Feat, Moment, Stage, DAY_POINTS, EXTRA_A_DAY},
     pc::days_since_1970,
 };
 use banada_ui::buddy::Hat;
@@ -52,6 +52,40 @@ pub fn treated(settings: &mut SettingsStore, notes: &mut Notifications) -> bool 
         s.extra = s.extra.saturating_add(DAY_POINTS);
     });
     true
+}
+
+/// Its growth points. A stage set by hand counts as reached.
+pub fn total(save: &BuddySave) -> u32 {
+    growth(save.days, save.extra).max(save.made.stage.map_or(0, Stage::from_points))
+}
+
+/// What it says when a moment comes.
+fn moment_words(moment: Moment) -> &'static str {
+    match moment {
+        Moment::Snowball => "It rolls snowballs now. It has plans for them. It won't say.",
+        Moment::Stargazer => "It found a spyglass. Mostly it looks at the same star.",
+        Moment::SnowAngel => "It makes snow angels. It checks each one twice.",
+        Moment::Sculptor => "It carves ice now. Every statue looks like someone you know.",
+    }
+}
+
+/// Announce the earliest moment it has come to and not told of, at most one a
+/// day. Returns it.
+pub fn next_moment(settings: &mut SettingsStore, notes: &mut Notifications, today: &str) -> Option<Moment> {
+    let save = &settings.get().buddy;
+    let moment = Moment::reached(total(save)).find(|m| !save.moments_told.iter().any(|w| w == m.word()))?;
+    if save.memories.moments.iter().any(|m| m.kind == "moment" && m.day == today) {
+        return None;
+    }
+    notes.push(Level::Success, format!("{} picked something up: {}", save.name, moment.label()), moment_words(moment));
+    settings.update(|s| {
+        let save = &mut s.buddy;
+        save.moments_told.push(moment.word().to_owned());
+        save.moment_days.resize(save.moments_told.len() - 1, 0);
+        save.moment_days.push(save.days);
+        save.memories.news(today, "moment", moment.word());
+    });
+    Some(moment)
 }
 
 /// How grown up it is: by its days and doings, unless one was set by hand.
@@ -330,6 +364,30 @@ mod tests {
         achieve(&[Feat::NightWatch], &mut settings, &mut notes);
         achieve(&[Feat::Unpacked], &mut settings, &mut notes);
         assert_eq!(settings.get().buddy.wearing, Some(Hat::Lantern));
+    }
+
+    #[test]
+    fn moments_are_told_once_and_one_a_day() {
+        let (mut settings, mut notes) = store();
+        settings.update(|s| s.buddy.days = 39);
+        assert_eq!(next_moment(&mut settings, &mut notes, "2027-03-01"), None);
+        // Already past three when this comes.
+        settings.update(|s| s.buddy.days = 140);
+        assert_eq!(next_moment(&mut settings, &mut notes, "2027-03-01"), Some(Moment::Snowball));
+        assert_eq!(next_moment(&mut settings, &mut notes, "2027-03-01"), None);
+        assert_eq!(next_moment(&mut settings, &mut notes, "2027-03-02"), Some(Moment::Stargazer));
+        assert_eq!(next_moment(&mut settings, &mut notes, "2027-03-03"), Some(Moment::SnowAngel));
+        assert_eq!(next_moment(&mut settings, &mut notes, "2027-03-04"), None);
+        let save = &settings.get().buddy;
+        assert_eq!(save.moments_told, ["snowball", "stargazer", "snow_angel"]);
+        assert_eq!(save.moment_days, [140, 140, 140]);
+        assert!(save.memories.moments.iter().any(|m| m.kind == "moment" && m.detail == "snowball" && m.day == "2027-03-01"));
+        let first = notes.newest_first().last().unwrap();
+        assert_eq!(first.title, "Biscuit picked something up: Snowball season");
+        assert_eq!(notes.newest_first().count(), 3);
+        // A stage set by hand is at least its points.
+        let grown = BuddySave { made: banada_core::buddy::Made { stage: Some(Stage::Grown), ..Default::default() }, ..Default::default() };
+        assert_eq!(total(&grown), 900);
     }
 
     #[test]

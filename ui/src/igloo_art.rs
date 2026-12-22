@@ -2,14 +2,18 @@
 //! Snow Market's things, the Old Walrus, the cards' suits and Polar Pulse's
 //! pieces. All original; line colours are the tokens'.
 
-use eframe::egui::{vec2, Color32, Painter, Pos2, Rect, Vec2};
+use banada_core::buddy::{Glow, Moment};
+use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Vec2};
 
 use crate::{
-    buddy::{BEAR_CX, BEAR_GROUND, BEAR_R},
+    buddy::{feet, paint_buddy, Dressed, BEAR_CX, BEAR_GROUND, BEAR_R},
     sprite::{self, hex, Pose},
     tokens::*,
     Item,
 };
+
+/// Ice and snow, the same in every theme like the igloo.
+pub const ICE: Color32 = CYAN;
 
 const GR: &str = "#070b1f";
 const CY: &str = "#7ff0ff";
@@ -265,6 +269,55 @@ pub fn paint_item(painter: &Painter, rect: Rect, item: Item) {
     picture(item).paint(painter, rect, 5.0, Pose::default());
 }
 
+// ------------------------------------------------------- Moment keepsakes ---
+
+/// What the buddy keeps of a moment, 60 x 44. `glow`: its own, for the flag.
+fn keepsake(moment: Moment, glow: Glow) -> Drawing {
+    let size = vec2(60.0, 44.0);
+    match moment {
+        Moment::Snowball => Drawing::new(
+            "snowballs",
+            size,
+            ICE,
+            r##"<circle cx="21" cy="32" r="9"/><circle cx="39" cy="32" r="9"/><circle cx="30" cy="18.8" r="7"/><path d="M6 41 H54" fill="none"/>"##,
+        ),
+        Moment::Stargazer => Drawing::new(
+            "spyglass",
+            size,
+            AMBER,
+            format!(
+                r##"<path d="M28 26 L16 42 M28 26 V42 M28 26 L40 42" fill="none"/><g transform="rotate(-30 28 22)"><rect x="11" y="19.5" width="16" height="6"/><rect x="27" y="17.5" width="17" height="10"/><circle cx="47" cy="22.5" r="3" stroke="{MI}"/></g>"##
+            ),
+        ),
+        Moment::SnowAngel => {
+            let color = crate::buddy::glow_color(glow);
+            let key = match glow {
+                Glow::Cyan => "pennant-cyan",
+                Glow::Mint => "pennant-mint",
+                Glow::Amber => "pennant-amber",
+                Glow::Violet => "pennant-violet",
+            };
+            // The look's main line colour: its card outlines are too faint.
+            let pole = hex(crate::look().accent);
+            Drawing::new(key, size, color, format!(r##"<path d="M18 42 V2 M10 42 H30" fill="none" stroke="{pole}"/><path d="M19 4 L47 11 L19 19 Z"/>"##))
+        }
+        // The buddy on it is painted on top (`paint_moment`).
+        Moment::Sculptor => Drawing::new("plinth", size, ICE, r##"<rect x="15" y="34" width="30" height="8"/>"##),
+    }
+}
+
+/// A moment's keepsake in `rect` (60 x 44). The ice statue is of `d` itself.
+pub fn paint_moment(painter: &Painter, rect: Rect, moment: Moment, d: &Dressed) {
+    keepsake(moment, d.buddy.glow).paint(painter, rect, 4.0, Pose::default());
+    if moment == Moment::Sculptor {
+        let statue = Dressed { hat: None, wear: None, ..*d };
+        let k = rect.height() / 44.0;
+        let size = 34.0 * k;
+        let foot = pos2(rect.center().x, rect.top() + 34.0 * k + feet(&statue, size));
+        paint_buddy(painter, &statue, foot, size, Pose { alpha: 0.55, ..Pose::default() });
+    }
+}
+
 // -------------------------------------------------------- The Old Walrus ---
 
 /// The dealer's face.
@@ -436,6 +489,7 @@ pub(crate) mod tests {
     fn all() -> Vec<Drawing> {
         let mut all: Vec<_> = [Food::Sardine, Food::Salmon, Food::Jelly].map(food).into();
         all.push(shell());
+        all.extend(Moment::ALL.map(|m| keepsake(m, Glow::Mint)));
         all.extend(Item::ALL.iter().map(|i| picture(*i)));
         all.push(string_lights());
         all.extend([card_back(false), card_back(true)]);
