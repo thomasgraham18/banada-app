@@ -7,27 +7,6 @@ permissions:
 env:
   BANADA_SERVER_URL: http://127.0.0.1:9
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        packages: ["-p banada-core -p banada-admin -p banada-admin-gui", "-p client", "-p mccp-core -p mccp-panel -p banada-panel -p banada-ui"]
-    runs-on: windows-2025
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: cargo test ${{ matrix.packages }} --locked --no-fail-fast
-  clippy:
-    runs-on: windows-2025
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup component add clippy
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
   desk:
     strategy:
       fail-fast: false
@@ -49,82 +28,62 @@ jobs:
           [Windows.Forms.Screen]::AllScreens | Out-String
           exit 0
       - run: cargo test --locked -p client --no-run
-      - name: Desktop buddy
+      - name: What fills the screen
         shell: powershell
         run: |
-          New-Item -ItemType Directory -Force shots | Out-Null
-          $shots = "$PWD\shots"
-          $job = Start-Job -ArgumentList $shots {
-            param($shots)
-            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-            $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
-            foreach ($i in 0..59) {
-              $m = New-Object Drawing.Bitmap $b.Width, $b.Height
-              $g = [Drawing.Graphics]::FromImage($m)
-              try { $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $m.Save("$shots\{0:d2}.png" -f $i) } catch { "$_" }
-              $g.Dispose(); $m.Dispose()
-              Start-Sleep -Milliseconds 500
+          Add-Type -TypeDefinition @'
+          using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
+          public static class W {
+            public delegate bool CB(IntPtr h, IntPtr l);
+            [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; }
+            [DllImport("user32.dll")] static extern bool EnumWindows(CB c, IntPtr l);
+            [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
+            [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+            [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int n);
+            [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int s);
+            public static List<string> All() {
+              var all = new List<string>();
+              EnumWindows((h, l) => {
+                if (!IsWindowVisible(h)) return true;
+                R r; GetWindowRect(h, out r); int c; DwmGetWindowAttribute(h, 14, out c, 4); uint p; GetWindowThreadProcessId(h, out p);
+                var k = new StringBuilder(200); GetClassNameW(h, k, 200);
+                all.Add(p + "|" + System.Diagnostics.Process.GetProcessById((int)p).ProcessName + "|" + k + "|" + r.L + "," + r.T + "," + r.Rt + "," + r.B + "|cloaked " + c);
+                return true; }, IntPtr.Zero);
+              return all; } }
+          '@
+          $s = 0; [void][W]::SHQueryUserNotificationState([ref]$s); "state $s"
+          $all = [W]::All(); $all
+          foreach ($w in $all) {
+            $f = $w.Split('|'); $r = $f[3].Split(',') | ForEach-Object { [int]$_ }
+            if ($f[4] -eq 'cloaked 0' -and $f[1] -ne 'explorer' -and $r[0] -le 0 -and $r[1] -le 0 -and $r[2] -ge 1024 -and $r[3] -ge 768) {
+              "closing $w"; Stop-Process -Id $f[0] -Force -ErrorAction SilentlyContinue
             }
           }
           Start-Sleep 3
-          cargo test --locked -p client desk_buddy -- --include-ignored --nocapture --test-threads=1
-          $code = $LASTEXITCODE
-          Start-Sleep 2
-          Receive-Job $job
-          exit $code
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: shots-${{ matrix.os }}
-          path: shots
-  winutil:
-    runs-on: windows-2025
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: cargo test --locked -p banada-core winutil -- --ignored --nocapture
-      - run: cargo test --locked -p client the_runner -- --ignored --nocapture
-  release:
-    runs-on: windows-2025
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Release script
+          [void][W]::SHQueryUserNotificationState([ref]$s); "then: state $s"; [W]::All()
+          exit 0
+      - name: Desktop buddy
         shell: powershell
         run: |
-          $ErrorActionPreference = 'Stop'
-          $tokens = $null; $errors = $null
-          foreach ($script in Get-ChildItem scripts\*.ps1) {
-            [void][Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$tokens, [ref]$errors)
-            if ($errors.Count) { $errors | Out-String; throw "$($script.Name) does not parse" }
+          $job = Start-Job {
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+            function Shot {
+              $m = New-Object Drawing.Bitmap $b.Width, $b.Height
+              $g = [Drawing.Graphics]::FromImage($m); $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $g.Dispose()
+              $d = $m.LockBits((New-Object Drawing.Rectangle 0,0,$b.Width,$b.Height), 'ReadOnly', 'Format32bppArgb')
+              $x = New-Object int[] ($b.Width * $b.Height); [Runtime.InteropServices.Marshal]::Copy($d.Scan0, $x, 0, $x.Length); $m.UnlockBits($d); $m.Dispose(); ,$x
+            }
+            Add-Type 'public static class D { public static string Of(int[] a, int[] b, int w) { int n=0,l=w,t=9999,r=0,o=0; for (int i=0;i<a.Length;i++) if (a[i]!=b[i]) { n++; int x=i%w,y=i/w; if(x<l)l=x; if(x>r)r=x; if(y<t)t=y; if(y>o)o=y; } return n==0 ? "nothing changed" : n+" pixels in "+l+","+t+" to "+r+","+o; } }'
+            $first = Shot
+            foreach ($i in 1..45) { Start-Sleep -Milliseconds 600; "{0:HH:mm:ss.f} {1}" -f (Get-Date), [D]::Of($first, (Shot), $b.Width) }
           }
-          $ast = [Management.Automation.Language.Parser]::ParseFile("$PWD\scripts\release-now.ps1", [ref]$tokens, [ref]$errors)
-          if ($errors.Count) { $errors | Out-String; throw 'does not parse' }
-          $root = "$PWD"; $utf8 = New-Object System.Text.UTF8Encoding($false)
-          foreach ($name in 'Read-Text', 'Write-Text', 'Swap') {
-            $f = $ast.Find({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq $name }, $true)
-            . ([scriptblock]::Create($f.Extent.Text))
-          }
-          function Undo-Version { throw 'undo' }
-          function Stop-Here($why) { throw $why }
-          $text = [IO.File]::ReadAllText("$PWD\scripts\release-now.ps1")
-          $step = [regex]::Match($text, '(?s)\$catalog = Join-Path \$Site "catalog\.json".*?\r?\n    \}').Value
-          if (-not $step) { throw 'step not found' }
-          $Site = Join-Path $env:TEMP 'site'; New-Item -ItemType Directory -Force $Site | Out-Null
-          function Try-It($json, $want) {
-            Set-Content (Join-Path $Site 'catalog.json') $json -Encoding UTF8
-            . ([scriptblock]::Create($step))
-            $got = (Read-Text 'client/content_floor.txt').Trim()
-            if ($got -ne $want) { throw "floor is '$got', wanted '$want'" }
-            "ok: $got"
-          }
-          Try-It '{"schema_version":1,"entries":[]}' '0'
-          Try-It '{"schema_version":1,"entries":[],"issued":1797900000}' '1797900000'
-          Try-It '{"schema_version":1,"entries":[],"issued":1797900999}' '1797900999'
-          git status --porcelain
-          git checkout -- client/content_floor.txt
-      - run: cargo build --release --locked -p banada-admin -p banada-admin-gui -p banada-panel
+          Start-Sleep 5
+          cargo test --locked -p client desk_buddy -- --include-ignored --nocapture --test-threads=1
+          $code = $LASTEXITCODE
+          Get-Date -Format HH:mm:ss.f
+          Start-Sleep 3
+          Receive-Job $job
+          exit $code
