@@ -186,6 +186,8 @@ pub struct App {
     help_counted: bool,
     /// The site's doorbell: it rings when there is something new.
     doorbell: Doorbell,
+    /// Whether the owner has closed Banada for work.
+    closed: crate::services::closed::Closed,
     /// `access`, as of the last frame.
     access: Option<bool>,
     /// What the tray icon shows now: who, holding a parcel or not, and its words.
@@ -281,6 +283,7 @@ impl App {
             wrapped: Default::default(),
             help_counted: false,
             doorbell: Default::default(),
+            closed: Default::default(),
             access: let_in,
             tray_shows: None,
             opened_narrow: false,
@@ -476,6 +479,8 @@ impl App {
     fn listen(&mut self, ctx: &egui::Context) {
         let wake = ctx.clone();
         self.doorbell.start(move || wake.request_repaint());
+        let wake = ctx.clone();
+        self.closed.start(move || wake.request_repaint());
         self.content.listening(self.doorbell.works());
         for ring in self.doorbell.rings() {
             let repaint = {
@@ -483,7 +488,10 @@ impl App {
                 move || ctx.request_repaint()
             };
             match ring {
-                Ring::Catalog => self.content.check_soon(),
+                Ring::Catalog => {
+                    self.content.check_soon();
+                    self.closed.ask_again();
+                }
                 Ring::App if !self.settings.get().skip_update_checks => self.updates.check_soon(repaint),
                 Ring::App => {}
                 Ring::Gifts | Ring::Visits => self.friends.ask_now(),
@@ -1440,6 +1448,14 @@ impl eframe::App for App {
             .frame(egui::Frame::new().fill(kit::look().ground))
             .show(ui, |ui| kit::window::title_bar(ui, |_| ()));
 
+        // Closed for work: the owner's words and nothing else. Updates still
+        // arrive (they are not part of what is closed).
+        if let Some(message) = self.closed.message() {
+            ui.painter().rect_filled(ui.available_rect_before_wrap(), 0, kit::look().ground);
+            closed_page(ui, message);
+            kit::window::resize_edges(ui);
+            return;
+        }
         // The very first time, a parcel waits at the door: only that. Also
         // while a buddy that already hatched finds its aura.
         let door = self.buddy.door(self.settings.get()) == sign_in::Door::SignIn;
@@ -2017,6 +2033,16 @@ impl App {
 /// scroll bar is at the window's edge.
 fn page_frame() -> egui::Frame {
     egui::Frame::new()
+}
+
+/// The whole window while Banada is closed for work.
+fn closed_page(ui: &mut egui::Ui, message: &str) {
+    ui.vertical_centered(|ui| {
+        ui.add_space(ui.available_height() / 3.0);
+        ui.label(egui::RichText::new(message).size(22.0).color(kit::pal::text()));
+        ui.add_space(10.0);
+        ui.label(egui::RichText::new("Your buddy and your things are safe.").color(kit::pal::muted()));
+    });
 }
 
 #[cfg(test)]

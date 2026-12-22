@@ -67,6 +67,8 @@ Semantic Versioning.
 - Brick by Brick's "Early risers" memory now says five more snowmen each time it is picked, which is what it does.
 
 ### Behind the scenes
+- **Banada Admin, "Only me":** a release reaches only the owner's PCs until he gives it to everyone, so he can try it first.
+- **Banada Admin, closed for work:** one switch shuts Banada for everyone else with a message of his choosing, and keeps approvals, buddies, shells and saves.
 - Banada counts how your games go (hands, rolls, wins), kept on this PC only and sent nowhere.
 - **Banada Admin redone:** it looks like Banada, opens on Today (status, what needs you, release, the message),
   has a Setup page for set-once things, and Friends in tabs with filled boxes.
