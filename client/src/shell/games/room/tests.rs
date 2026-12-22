@@ -332,7 +332,17 @@ fn the_end_is_counted_told_and_said_back() {
     assert_eq!(rig.money(), (300, 300));
     assert_eq!((rig.says("you won 100 shells."), rig.says("a made-up board")), (1, 1), "{:?}", rig.said);
     assert_eq!(rig.notes.newest_first().count(), 0, "it was looked at");
-    assert!(rig.asked().contains(&Ask::PotGot { ticket: 7 }));
+    // Said back only once the save is on disk, however slow that is.
+    let mut asked = rig.asked();
+    for _ in 0..500 {
+        if asked.contains(&Ask::PotGot { ticket: 7 }) {
+            break;
+        }
+        rig.frame(Vec::new());
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        asked.extend(rig.asked());
+    }
+    assert!(asked.contains(&Ask::PotGot { ticket: 7 }), "{asked:?}");
     // And for the counters, once.
     let results = rig.igloo.get().stats.games["dice"].friends;
     assert_eq!(results.won + results.drawn + results.lost, 1);

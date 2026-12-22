@@ -8,6 +8,7 @@ Semantic Versioning.
 ## [Unreleased]
 
 <!-- release: big -->
+<!-- release: 0.45.0 -->
 ### Added
 - **Finishes:** the things by your igloo and in your village can be made Frosted, Copper, Silver, Gold, Ember,
   Midnight, Aurora and Banadium, one after the other, each at a far bigger price. Each one counts for the Collector.

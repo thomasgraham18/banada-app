@@ -187,12 +187,14 @@ pub(crate) fn recolor_pixels(rgba: &mut [u8], width: u32, n: u8) {
     // Where the lines are (not the room around them, nor their glow), so
     // that what goes by place runs from one side of the thing to the other.
     let (from, to) = rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .enumerate()
         .filter(|(_, p)| p[3] > 160)
         .fold((width, 0), |(from, to), (i, _)| (from.min(i % width), to.max(i % width)));
     let wide = to.saturating_sub(from).max(1) as f32;
-    for (i, p) in rgba.chunks_exact_mut(4).enumerate() {
+    for (i, p) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let a = p[3];
         if a == 0 {
             continue;
