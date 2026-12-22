@@ -1,4 +1,4 @@
-//! Igloo Row's board: draws a `View` and returns the move clicked, nothing
+//! The board of The Walrus's Cut: draws a `View` and returns the move clicked, nothing
 //! else. The shared friends' table holds the game, online or solo.
 
 use banada_core::games_board::{cost, kit_cost, Event, For, Move, Phase, Space, View, BOARD, CARDS, SLED_FARE, SPOT_LIST, SUPPER};
@@ -14,7 +14,7 @@ use super::{
 
 const REGULARS: [&str; 6] = ["Pip", "Moose", "Tuva", "Bo", "Juniper", "Ziggy"];
 
-/// Igloo Row at the shared friends' table.
+/// The Walrus's Cut at the shared friends' table.
 pub struct Row;
 
 impl Screen for Row {

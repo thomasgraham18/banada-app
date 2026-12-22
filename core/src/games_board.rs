@@ -1,4 +1,4 @@
-//! Igloo Row, the property game round the frozen lake: claim spots, build
+//! The Walrus's Cut, the property game round the frozen lake: claim spots, build
 //! igloos and lodges, and catch Mr. Walrus short-changing you. Play money
 //! only ("pebbles"), never shells.
 //!
@@ -755,7 +755,7 @@ fn shuffled(n: usize, dice: &mut Dice) -> Vec<usize> {
 
 impl Rules for Game {
     const GAME: NightGame = NightGame::Board;
-    const NAME: &'static str = "Igloo Row";
+    const NAME: &'static str = "The Walrus's Cut";
     const MIN_SEATS: usize = 2;
     const MAX_SEATS: usize = MAX_PLAYERS;
     const TURN_SECS: Option<u32> = Some(25);
