@@ -7,6 +7,7 @@ use eframe::egui::{self, Color32};
 use serde_json::Value;
 
 mod fleet;
+mod cards;
 mod four;
 
 /// Who is in a seat, as drawn.
@@ -57,6 +58,7 @@ pub fn screen(game: NightGame) -> Option<(Look, Box<dyn Screen>)> {
     match game {
         NightGame::FourInARow => Some((Look { about: "Drop ice blocks and line up four. Two players.", color: banada_ui::pal::cyan }, Box::new(four::Icefall::default()))),
         NightGame::Fleet => Some((Look { about: "Hide creatures under the ice and drill for the other side's. Two players.", color: banada_ui::pal::violet }, Box::new(fleet::Lake::default()))),
+        NightGame::Cards => Some((Look { about: "Match colour or number, and empty your hand before the storm. Two to six players.", color: banada_ui::pal::violet }, Box::new(cards::Whiteout::default()))),
         _ => None,
     }
 }
