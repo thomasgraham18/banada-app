@@ -8,6 +8,8 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- Banada Admin: **let people or a Discord role into a closed game.** "Sync everyone" takes all of that back again.
+  Needs the new site server.
 - Banada Admin: **open games one at a time.** Friends > People has a tick box for each game in Mr. Walrus's game
   room, and names the testers who play the closed ones ahead. Needs the new site server.
 - **Credits:** Settings has a new Credits tab with the four who made Banada, and the font licences.

@@ -782,6 +782,14 @@ fn recheck(shared: &Shared, every: Duration) {
         if !crate::discord::load(workspace).is_set_up() {
             continue;
         }
+        if let Some((account, waiting)) = roles_due(dir, &unsure) {
+            if waiting {
+                pause = every.min(CATCH_UP_EVERY);
+            }
+            if !note_roles(dir, &account) {
+                unsure.insert((account, Some(ROLES_ASKED.to_owned())), Instant::now());
+            }
+        }
         unsure.retain(|_, at| at.elapsed() < RECHECK_RETRY);
         let role = accounts::SignInSettings::load(workspace).role.map(|r| r.id);
         let due = accounts::due_for_check(dir, now_secs(), role.as_deref());
@@ -796,6 +804,41 @@ fn recheck(shared: &Shared, every: Duration) {
             unsure.insert((account, role), Instant::now());
         }
     }
+}
+
+/// Stands for "their roles" among the questions that went unanswered.
+const ROLES_ASKED: &str = "roles";
+
+/// While a role is let into a closed game: whose roles to ask the bot about
+/// next, the longest ago first, and whether that one was never heard of.
+fn roles_due(dir: &Path, unsure: &HashMap<(String, Option<String>), Instant>) -> Option<(String, bool)> {
+    let choice = crate::open_games::Choice::read(dir).ok()?;
+    if choice.roles.values().all(|r| r.is_empty()) {
+        return None;
+    }
+    let seen = crate::open_games::member_roles(dir);
+    let now = now_secs();
+    let asked = Some(ROLES_ASKED.to_owned());
+    let all = accounts::Accounts::read(dir).ok()?;
+    all.accounts
+        .into_iter()
+        .filter(|(id, a)| a.approved && !a.blocked && !unsure.contains_key(&(id.clone(), asked.clone())))
+        .map(|(id, _)| (seen.get(&id).map_or(0, |s| s.at), id))
+        .filter(|(at, _)| now.saturating_sub(*at) >= crate::open_games::ROLES_FRESH)
+        .min()
+        .map(|(at, id)| (id, at == 0))
+}
+
+/// Ask the bot for `account`'s roles and note them. `false`: it can't say.
+fn note_roles(dir: &Path, account: &str) -> bool {
+    let link = crate::discord::load(dir.parent().unwrap_or(dir));
+    let Ok(answer) = link.member(account) else { return false };
+    let roles = match answer.roles {
+        Some(roles) if answer.member => roles.into_iter().collect(),
+        _ if !answer.member => Default::default(),
+        _ => return false,
+    };
+    crate::open_games::saw_roles(dir, account, roles, now_secs()).is_ok()
 }
 
 /// Method and path as received, made safe to print.
