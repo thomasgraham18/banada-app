@@ -6,20 +6,31 @@
 //! **Never serialised:** `Hand` and `Game` hold the deck and the hole cards, so
 //! they derive neither `Serialize` nor `Debug`.
 
+mod bots;
 mod deck;
+mod equity;
 mod game;
 mod hand;
 mod pots;
 mod rank;
+mod view;
+mod wire;
 
 use serde::{Deserialize, Serialize};
 
 pub use crate::blackjack::Card;
+pub use bots::{advice, decide, Advice, Gesture, Regular, Style, Thought, REGULARS};
 pub use deck::{below, Deck, Rng, Secret};
+pub use equity::ROLLOUTS;
 pub use game::{Finish, Game, Who};
 pub use hand::{Hand, Legal, Move, Outcome, PotResult, Refused, Seat, Street};
 pub use pots::Pot;
 pub use rank::{best, words_so_far, Best, Category, Rank};
+pub use view::{mine, table, HandEnd, Mine, Shown, Spot, TableView, Taken};
+pub use wire::{
+    parse_answer, parse_ask, Answer, Ask, Chair, Due, Emote, GameEnd, Mark, Phase, Placed, Reaction,
+    ASK_TIMEOUT_SECS, HOLD_SECS, MAX_ASK_BYTES, MAX_HELD,
+};
 
 pub const SEATS: usize = 6;
 /// Table chips each. They are never shells.
@@ -49,8 +60,11 @@ impl Kind {
 
 #[cfg(test)]
 mod tests {
+    mod bots;
     mod game;
     mod hand;
     mod pots;
     mod rank;
+    mod view;
+    mod wire;
 }

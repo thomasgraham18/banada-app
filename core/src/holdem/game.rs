@@ -38,6 +38,9 @@ pub struct Game {
     stacks: [u32; SEATS],
     button: usize,
     hand_no: u32,
+    /// The next hand keeps the button where it is: the first one, or one
+    /// restored.
+    keep_button: bool,
     /// The hand in play, or the last one.
     hand: Option<Hand>,
     settled: bool,
@@ -62,6 +65,7 @@ impl Game {
             stacks,
             button,
             hand_no: 0,
+            keep_button: true,
             hand: None,
             settled: true,
             dealt: [false; SEATS],
@@ -69,6 +73,41 @@ impl Game {
             knockouts: Vec::new(),
             ended: false,
         })
+    }
+
+    /// A saved game (solo), at the start of a hand: `stacks` as that hand
+    /// started, `button` and `hand_no` as they were while it was in play, and
+    /// `out` the busted seats, the first out first. The next `next_hand` deals
+    /// that hand again; then its moves are replayed. Between hands, keep the
+    /// last hand's numbers until the next one is dealt. Who knocked whom out
+    /// before is not kept, and every seat counts as dealt in. `None` if the
+    /// numbers don't fit together.
+    pub fn restore(
+        seats: [Option<Who>; SEATS],
+        stacks: [u32; SEATS],
+        button: usize,
+        hand_no: u32,
+        out: &[usize],
+    ) -> Option<Game> {
+        let mut game = Game::new(seats, button)?;
+        let fits = (0..SEATS).all(|i| {
+            let gone = out.iter().filter(|&&o| o == i).count();
+            match game.seats[i] {
+                Some(_) => gone == usize::from(stacks[i] == 0),
+                None => gone == 0 && stacks[i] == 0,
+            }
+        });
+        let playing = stacks.iter().filter(|&&s| s > 0).count();
+        if !fits || playing < 2 || out.iter().any(|&o| o >= SEATS) {
+            return None;
+        }
+        game.stacks = stacks;
+        game.hand_no = hand_no.saturating_sub(1);
+        game.out = out.to_vec();
+        if hand_no > 1 {
+            game.dealt = std::array::from_fn(|i| game.seats[i].is_some());
+        }
+        Some(game)
     }
 
     pub fn who(&self, seat: usize) -> Option<&Who> {
@@ -131,7 +170,7 @@ impl Game {
         }
         // The button moves to the next seat with chips; the first hand may
         // keep the one it was given.
-        let held = self.hand_no == 0 && self.stacks[self.button] > 0;
+        let held = self.keep_button && self.stacks[self.button] > 0;
         let button = if held {
             Some(self.button)
         } else {
@@ -142,6 +181,7 @@ impl Game {
         let Some(hand) = Hand::deal(&self.stacks, button, blinds, deck) else { return false };
         self.hand = Some(hand);
         self.button = button;
+        self.keep_button = false;
         self.hand_no += 1;
         self.settled = false;
         for (dealt, &stack) in self.dealt.iter_mut().zip(&self.stacks) {
