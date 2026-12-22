@@ -51,6 +51,10 @@ pub struct Look {
 
 /// `None`: this app has no screen for it, so it is not offered.
 pub fn screen(game: NightGame) -> Option<(Look, Box<dyn Screen>)> {
+    #[cfg(test)]
+    if let Some(made_up) = super::made_up::screen(game) {
+        return Some(made_up);
+    }
     match game {
         _ => None,
     }

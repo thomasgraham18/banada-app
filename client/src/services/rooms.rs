@@ -57,12 +57,12 @@ impl live::Table for Answer {
         0
     }
 
-    fn holds(_: &Ask) -> bool {
-        false
+    fn holds(ask: &Ask) -> bool {
+        matches!(ask, Ask::Open { pot: Some(_), .. } | Ask::Sit { pot: Some(_), .. })
     }
 
-    fn quiet(_: &Ask) -> bool {
-        false
+    fn quiet(ask: &Ask) -> bool {
+        matches!(ask, Ask::PotGot { .. })
     }
 
     fn site() -> live::Site<Self> {
