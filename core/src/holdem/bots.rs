@@ -192,8 +192,7 @@ pub(super) fn think(view: &TableView, mine: &Mine, style: &Style, dice: &mut Rng
     let mut bluff = false;
     let mut raising = false;
     let strength;
-    let calls;
-    if view.board.is_empty() {
+    let calls = if view.board.is_empty() {
         let top = top_share(hole[0], hole[1]);
         strength = 1000 - top;
         let seen = blur(top, NOISE[skill], dice);
@@ -213,7 +212,7 @@ pub(super) fn think(view: &TableView, mine: &Mine, style: &Style, dice: &mut Rng
                 range -= range * ODDS[skill] / 200;
             }
         }
-        calls = (seen as i32) < range || (pair && style.temper == Temper::Nosy);
+        (seen as i32) < range || (pair && style.temper == Temper::Nosy)
     } else {
         let worth = equity(hole, &view.board, opponents, dice);
         let fair = 1000 / (opponents as u32 + 1);
@@ -244,8 +243,8 @@ pub(super) fn think(view: &TableView, mine: &Mine, style: &Style, dice: &mut Rng
         let own_pair = best(&[hole.as_slice(), &view.board].concat()).rank.category()
             > best(&view.board).rank.category();
         let keeps = style.temper == Temper::Nosy && own_pair && dice.below(20) != 0;
-        calls = keeps || seen as i32 >= need;
-    }
+        keeps || seen as i32 >= need
+    };
 
     let play = match legal.raise {
         Some((low, high)) if raising => {
