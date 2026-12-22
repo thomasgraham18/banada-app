@@ -148,13 +148,13 @@ impl Pulse {
 
     /// As new, but still knowing where the pack is.
     pub fn fresh(&mut self) {
-        *self = Pulse { pack: self.pack.take(), ..Pulse::default() };
+        *self = Pulse { pack: self.pack.take(), asked: self.asked, new_music: self.new_music.clone(), ..Pulse::default() };
     }
 
     pub fn left(&mut self, igloo: &mut Igloo) {
         self.keep_best(igloo);
         // The songs stay: they take a moment to make.
-        *self = Pulse { songs: std::mem::take(&mut self.songs), chosen: self.chosen, pack: self.pack.take(), ..Pulse::default() };
+        *self = Pulse { songs: std::mem::take(&mut self.songs), chosen: self.chosen, pack: self.pack.take(), asked: self.asked, new_music: self.new_music.clone(), ..Pulse::default() };
     }
 
     /// Debug builds: `ride` shows a run on its way, `swim` and `glide` further

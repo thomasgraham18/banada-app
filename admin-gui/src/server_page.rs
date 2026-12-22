@@ -276,6 +276,8 @@ pub fn draw_cards(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(16.0);
     }
 
+    crate::music_card::draw(app, ui);
+
     kit::card(ui, |ui| {
         ui.label(RichText::new("Invite a friend").font(bold(16.0)).color(kit::pal::text()));
         ui.label(RichText::new("Copies the download link with two lines to paste into Discord.").color(kit::pal::muted()));

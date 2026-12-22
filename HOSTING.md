@@ -51,6 +51,7 @@ Only `GET`/`HEAD` of exactly these, everything else is `404` (other methods `405
 | `/games.json` | `no-cache`: a stub left for copies older than the catalog; it only tells them to update |
 | `/manifests/<pack id>.json` | `no-cache` |
 | `/blobs/<xx>/<sha256>` | `private, max-age=31536000, immutable` (named by content, never changes; `private` so Cloudflare never hands one to someone access control would refuse) |
+| `/music.json`, `/music.json.sig`, `/music/<sha256>` | `private, no-store`: Polar Pulse's music pack, only for approved PCs, and `404` for everyone while access control is off |
 | `/app/latest.json`, `/app/latest.json.sig` | `no-cache` (how installed copies learn about a new version) |
 | `/app/banada-<version>-setup.exe`, `/app/banada-<version>-portable.zip` | `public, max-age=31536000, immutable` (a released version never changes) |
 
@@ -110,6 +111,10 @@ site in it):
 ```
 caddy file-server --root "C:\path\to\workspace\site" --listen 127.0.0.1:8787
 ```
+
+**Never use another server while a music pack is published** (the "Music for Polar Pulse" card):
+only Banada's server keeps it to approved friends, and Caddy or Python would hand
+`site\music.json` and `site\music\` to anyone. Don't add a Cloudflare cache rule for them either.
 
 Turn the admin tool's server off (`[ stop ]`) first, or it will find the port in use. Caddy
 doesn't send the cache headers above, so with Caddy add the Cloudflare cache rule in step 3.

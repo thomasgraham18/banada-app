@@ -2,7 +2,10 @@
 //! `site\music.json` (signed) and `site\music\<sha256>`, apart from the packs,
 //! and the server hands it out only to approved PCs while access control is on.
 
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use banada_core::{
     manifest::Sha256,
@@ -15,6 +18,24 @@ use crate::{publish::write_atomic, AdminError, Result};
 /// The pack on the site, if any.
 pub fn published_music(site: &Path) -> Option<Pack> {
     Pack::parse(&fs::read(site.join("music.json")).ok()?).ok()
+}
+
+/// The site's folder for the pack's files. A link there is refused: files are
+/// deleted in it.
+fn music_dir(site: &Path) -> Result<PathBuf> {
+    let dir = site.join("music");
+    if fs::symlink_metadata(&dir).is_ok_and(|m| !m.is_dir()) || fs::read_link(&dir).is_ok() {
+        return Err(AdminError::Invalid(format!("{} is a link or a file, not a folder.", dir.display())));
+    }
+    Ok(dir)
+}
+
+/// The files in it that publishing wrote (named by their SHA-256). Anything
+/// else is left alone.
+fn ours(dir: &Path) -> Vec<(String, PathBuf)> {
+    let entries = fs::read_dir(dir).into_iter().flatten().flatten();
+    let named = |e: fs::DirEntry| e.file_name().into_string().ok().map(|n| (n, e.path()));
+    entries.filter_map(named).filter(|(n, _)| n.len() == 64 && n.bytes().all(|b| b.is_ascii_hexdigit())).collect()
 }
 
 /// Publish `night-1.ogg` to `night-6.ogg` from `from` (those that are there)
@@ -36,7 +57,7 @@ pub fn publish_music(site: &Path, from: &Path, key: &SigningKey) -> Result<Pack>
     if found.is_empty() {
         return Err(AdminError::Invalid(format!("There is no night-1.ogg to night-6.ogg in {}.", from.display())));
     }
-    let dir = site.join("music");
+    let dir = music_dir(site)?;
     fs::create_dir_all(&dir).map_err(|e| AdminError::io(&dir, e))?;
     let mut tracks = vec![];
     for (night, bytes) in &found {
@@ -51,10 +72,9 @@ pub fn publish_music(site: &Path, from: &Path, key: &SigningKey) -> Result<Pack>
     write_atomic(&site.join("music.json.sig"), format!("{sig}\n").as_bytes())?;
     write_atomic(&site.join("music.json"), &bytes)?;
     // Files of an earlier pack.
-    for entry in fs::read_dir(&dir).map_err(|e| AdminError::io(&dir, e))?.flatten() {
-        let name = entry.file_name();
-        if !pack.tracks.iter().any(|t| name.to_str() == Some(t.sha256.to_string().as_str())) {
-            let _ = fs::remove_file(entry.path());
+    for (name, path) in ours(&dir) {
+        if !pack.tracks.iter().any(|t| name == t.sha256.to_string()) {
+            let _ = fs::remove_file(path);
         }
     }
     Ok(pack)
@@ -70,10 +90,8 @@ pub fn remove_music(site: &Path) -> Result<()> {
         let path = site.join(name);
         gone(&path, fs::remove_file(&path))?;
     }
-    if let Some(entries) = fs::read_dir(site.join("music")).ok() {
-        for entry in entries.flatten() {
-            gone(&entry.path(), fs::remove_file(entry.path()))?;
-        }
+    for (_, path) in ours(&music_dir(site)?) {
+        gone(&path, fs::remove_file(&path))?;
     }
     Ok(())
 }
@@ -104,10 +122,13 @@ mod tests {
         let old = site.join("music").join(pack.tracks[0].sha256.to_string());
         assert!(old.is_file());
         fs::write(from.join("night-2.ogg"), b"OggS two").unwrap();
+        let kept = site.join("music").join("notes.txt");
+        fs::write(&kept, b"mine").unwrap();
         publish_music(&site, &from, &key).unwrap();
         assert!(!old.exists(), "the replaced file goes");
         remove_music(&site).unwrap();
-        assert!(published_music(&site).is_none() && fs::read_dir(site.join("music")).unwrap().next().is_none());
+        assert!(published_music(&site).is_none() && ours(&site.join("music")).is_empty());
+        assert!(kept.is_file(), "only its own files");
         remove_music(&site).unwrap();
         fs::remove_dir_all(root).unwrap();
     }

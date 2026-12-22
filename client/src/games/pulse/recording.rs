@@ -22,6 +22,8 @@ use crate::services::sound::Song;
 const BELL_NOTES: [i32; 6] = [81, 86, 88, 83, 84, 81];
 /// How loud the hop bells are over a recording, against the synth's own.
 const BELL_LEVEL: f32 = 0.4;
+/// No Night is longer than this: a file that decodes to more is not one.
+const MOST_SECONDS: usize = 180;
 
 /// The music pack's folder, in Banada's data folder.
 pub const FOLDER: &str = "pulse-music";
@@ -43,11 +45,8 @@ fn load(folder: &Path, index: usize, night: &Night) -> Option<Song> {
         let Ok(bytes) = std::fs::read(folder.join(format!("night-{}.{kind}", index + 1))) else {
             continue;
         };
-        let decoded = if kind == "ogg" {
-            ogg(&bytes)
-        } else {
-            wav(&bytes)
-        };
+        // A broken file must not take the Night's music with it.
+        let decoded = std::panic::catch_unwind(|| if kind == "ogg" { ogg(&bytes) } else { wav(&bytes) }).ok().flatten();
         let Some(mut song) =
             decoded.filter(|s| (1..=2).contains(&s.channels) && (8_000..=96_000).contains(&s.rate))
         else {
@@ -96,6 +95,9 @@ fn ogg(bytes: &[u8]) -> Option<Song> {
     let mut pcm = vec![];
     while let Some(packet) = read.read_dec_packet_itl().ok()? {
         pcm.extend(packet);
+        if pcm.len() > MOST_SECONDS * rate as usize * usize::from(channels) {
+            return None;
+        }
     }
     // The last block runs on past the end; the last page says where that is.
     let page = bytes.windows(4).rposition(|w| w == b"OggS")?;
@@ -167,7 +169,7 @@ mod tests {
 
     /// 30123 stereo frames at 44100 Hz with a click at frame 1000, encoded
     /// with libvorbis.
-    const CLICK: &[u8] = include_bytes!("testdata/click.ogg");
+    const CLICK: &[u8] = include_bytes!("../../../testdata/click.ogg");
 
     fn wav_file(rate: u32, channels: u16, frames: usize) -> Vec<u8> {
         let data = vec![0u8; frames * usize::from(channels) * 2];

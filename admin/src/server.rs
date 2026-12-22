@@ -1901,10 +1901,18 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     }
     let mut target = route(request.url());
     // Never to everyone: without access control there is no music pack.
-    if target.as_ref().is_some_and(Target::friends_only) && !shared.access.as_ref().is_some_and(|a| a.get().on) {
+    // One look at the list for both questions, so it can't change in between.
+    let music = target.as_ref().is_some_and(Target::friends_only);
+    let list = shared.access.as_ref().filter(|_| music).map(|a| a.get());
+    if music && !list.as_ref().is_some_and(|a| a.on) {
         target = None;
     }
-    if target.as_ref().is_some_and(Target::needs_approval) && !allowed(shared, client_info(&request).as_ref()) {
+    let client = client_info(&request);
+    let let_in = match &list {
+        Some(list) => list.allows(client.as_ref().map(|c| c.id.as_str())),
+        None => allowed(shared, client.as_ref()),
+    };
+    if target.as_ref().is_some_and(Target::needs_approval) && !let_in {
         let text = "this PC isn't approved to get packs; ask the owner to approve it\n";
         let bytes = send(request, 403, head, &error_headers(), Body::Text(text), shared);
         return (403, bytes);
