@@ -39,7 +39,7 @@ mod real;
 use self::screens::{screen, Look, Screen, SeatFace, Seated};
 use super::{header, page_frame, Desk, Page, Who};
 use crate::{
-    games::{economy, save::Igloo},
+    games::{economy, save::Igloo, stats},
     services::{
         notify::{Level, Notifications},
         rooms::Service,
@@ -157,6 +157,7 @@ impl GameRoom {
     /// an approved PC to ask with. Returns what to pop up.
     pub(super) fn poll(&mut self, ctx: &egui::Context, signed_in: bool, igloo: &mut Igloo, friends: &[Friend], notes: &mut Notifications) -> Vec<News> {
         self.pay_solo(igloo, notes);
+        self.count_solo(igloo);
         if !signed_in {
             self.give_up_pot(false, igloo, notes);
             return Vec::new();
@@ -172,6 +173,11 @@ impl GameRoom {
                 self.heard_night(&answer.night, friends);
                 self.settle_pots(&answer, sure, igloo, notes);
                 self.pay(&answer.night.dues, igloo, notes);
+                for room in &answer.rooms {
+                    if stats::room_due(igloo.get(), room) {
+                        igloo.update(|i| stats::room(i, room, false));
+                    }
+                }
             }
         }
         self.give_up_pot(true, igloo, notes);
@@ -195,6 +201,17 @@ impl GameRoom {
             let shells = igloo.update(|i| economy::solo_game(i, id, won));
             if shells > 0 {
                 notes.push(Level::Success, format!("Mr. Walrus paid you {} shells", Shells::from(shells).words()), "For your first game against the buddies today.");
+            }
+        }
+    }
+
+    /// The play counters of the games against buddies.
+    fn count_solo(&mut self, igloo: &mut Igloo) {
+        let now = now_ms();
+        for room in self.solo.iter().filter(|r| r.over() || r.kind().game == NightGame::Dice) {
+            let shown = room.shown(ME, now);
+            if stats::room_due(igloo.get(), &shown) {
+                igloo.update(|i| stats::room(i, &shown, true));
             }
         }
     }
