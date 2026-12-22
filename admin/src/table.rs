@@ -355,8 +355,12 @@ impl Game {
             if !spot.playing() {
                 continue;
             }
-            let hits_below = if who.show { 17 } else { 12 };
-            let play = who.pick.take().unwrap_or(if spot.total() < hits_below { Play::Hit } else { Play::Stand });
+            let play = match who.pick.take() {
+                _ if who.show => spot.buddy_play(),
+                Some(pick) => pick,
+                None if spot.total() < 12 => Play::Hit,
+                None => Play::Stand,
+            };
             let had = spot.cards();
             self.plays.push(Played { beat: self.beat, seat, play });
             spot.play(&mut self.shoe, play);

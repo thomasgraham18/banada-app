@@ -5,7 +5,7 @@ const ROUND: u64 = 77;
 const BYTES: [u8; 32] = [7; 32];
 
 /// A round as the site would play it: seats 0 and 3 friends, seat 4 a buddy
-/// there for show, everyone hitting below 15 and then standing.
+/// there for show, hitting below 17, the friends below 15.
 fn played(round: u64, bytes: [u8; 32]) -> (Promise, Proof, Answer) {
     let seated = vec![Seated { seat: 0, bet: 20, salt: Some(11) }, Seated { seat: 3, bet: 50, salt: Some(u64::MAX) }, Seated { seat: 4, bet: MIN, salt: None }];
     let secret = Secret::new(bytes);
@@ -21,6 +21,7 @@ fn played(round: u64, bytes: [u8; 32]) -> (Promise, Proof, Answer) {
             let Some(spot) = spot.as_mut().filter(|s| s.playing() && s.asks() == (beat == 0)) else { continue };
             let play = match () {
                 _ if beat == 0 => Play::Decline,
+                _ if seat == 4 => spot.buddy_play(),
                 _ if spot.total() < 15 => Play::Hit,
                 _ => Play::Stand,
             };
@@ -114,8 +115,38 @@ fn every_kind_of_tampering_is_told_apart() {
     assert_eq!(table_with(&|t| swap(&mut t.walrus[1])), Err(Broken::Cards));
     assert_eq!(table_with(&|t| t.walrus.truncate(1)), Err(Broken::Cards));
     assert_eq!(table_with(&|t| t.walrus.push(Card(0))), Err(Broken::Cards));
-    // A seat somebody else has taken since shows nothing to compare.
+    // A friend who had a say in the shuffle can't be a buddy for show, and one
+    // whose cards are gone can't be compared.
+    assert_eq!(table_with(&|t| t.seats[0].show = true), Err(Broken::Cards));
+    assert_eq!(table_with(&|t| t.seats[0].hands.clear()), Err(Broken::Unseen));
+    // A buddy's seat somebody has taken since shows nothing to compare.
     assert_eq!(table_with(&|t| t.seats[4].hands.clear()), Ok(()));
+}
+
+#[test]
+fn a_buddy_for_show_plays_only_by_its_rule_and_every_beat() {
+    let mut tried = [0; 3];
+    for byte in 0..200 {
+        let (promise, proof, table) = played(ROUND, [byte; 32]);
+        let Some(at) = proof.plays.iter().position(|p| p.seat == 4 && p.beat > 0) else { continue };
+        let mut p = proof.clone();
+        p.plays[at].play = if p.plays[at].play == Play::Hit { Play::Stand } else { Play::Hit };
+        assert_eq!(replay(&p), None, "{byte}: the other play");
+        tried[0] += 1;
+        // Left out while its cards are still there.
+        let mut p = proof.clone();
+        p.plays.retain(|p| p.seat != 4);
+        assert_eq!(check(&promise, &p, &table), Err(Broken::Cards), "{byte}: no plays");
+        tried[1] += 1;
+        // A beat later than it was its turn.
+        if let Some(friend) = proof.plays.iter().position(|p| p.seat == 3 && p.beat > 0) {
+            let mut p = proof.clone();
+            p.plays[friend].beat += 1;
+            assert_eq!(replay(&p), None, "{byte}: late");
+            tried[2] += 1;
+        }
+    }
+    assert!(tried.iter().all(|n| *n > 20), "{tried:?}");
 }
 
 #[test]

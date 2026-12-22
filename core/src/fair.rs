@@ -3,14 +3,17 @@
 //!
 //! Before anyone bets, the site shows a `Seal`: a hash of the round's number
 //! and a `Secret` it has just drawn. Each app sends a random salt with its
-//! bet, and both shoes are shuffled from the secret and all the salts, so
-//! neither the site nor a friend can pick them. Once the round is over the
-//! site publishes a `Proof`, and every app that bet replays it (`check`).
+//! bet, and both shoes are shuffled from the secret and all the salts: the
+//! site can't pick a shoe before it knows the salts, nor a friend at all. Once
+//! the round is over the site publishes a `Proof`, and every app that bet
+//! replays it (`check`).
+//!
+//! What it can't rule out: whoever runs the site could change its code to add
+//! a salt of their own last, through a friend's seat that is really theirs.
+//! That friend is then seen at the table, betting.
 //!
 //! The site deals and plays through `Spot`, which `replay` uses too: one
 //! piece of code, so the two can't drift apart.
-
-use std::cmp::Reverse;
 
 use serde::{de::Error as _, Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
@@ -116,6 +119,13 @@ pub struct Proof {
     pub plays: Vec<Played>,
 }
 
+impl Proof {
+    /// No bigger than a round can be, so one from a file or a site can be kept.
+    pub fn fits(&self) -> bool {
+        self.secret.len() == 64 && self.seats.len() <= SEATS && self.plays.len() <= MAX_PLAYS
+    }
+}
+
 /// What an app keeps when it bets.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Promise {
@@ -132,10 +142,21 @@ pub struct Promise {
 pub enum Broken {
     /// Another seal than promised, or the secret doesn't give it.
     Seal,
-    /// My seat, bet or salt isn't in it.
+    /// My seat, bet or salt isn't in it. Another PC on my account may have bet
+    /// first, so this accuses nobody.
     Bet,
+    /// A friend's cards were gone before they could be compared (someone took
+    /// the seat). Accuses nobody either.
+    Unseen,
     /// Replaying it doesn't give the cards on the table.
     Cards,
+}
+
+impl Broken {
+    /// Were the cards wrong, and not just impossible to check?
+    pub fn accuses(self) -> bool {
+        matches!(self, Broken::Seal | Broken::Cards)
+    }
 }
 
 /// One seat's cards in a round, and what was put down and came back.
@@ -178,6 +199,15 @@ impl Spot {
     /// The total of the hand being played.
     pub fn total(&self) -> u32 {
         self.table.round.as_ref().and_then(|r| Some(r.hands[r.active()?].total())).unwrap_or(21)
+    }
+
+    /// What a buddy there for show does: no insurance, and hits below 17.
+    pub fn buddy_play(&self) -> Play {
+        match () {
+            _ if self.asks() => Play::Decline,
+            _ if self.total() < 17 => Play::Hit,
+            _ => Play::Stand,
+        }
     }
 
     /// May this pick be made? The app sees to the shells.
@@ -244,11 +274,11 @@ pub struct Replayed {
 }
 
 /// Play a proof through the real rules. `None` if it isn't a whole round: a
-/// list out of order, a play that isn't allowed, or a friend's hand left
-/// unfinished. (A buddy there for show may be: a friend who takes its seat
-/// in the middle of a round takes its cards off the table.)
+/// list out of order, a play that isn't allowed (or not what a buddy there for
+/// show does), or a friend's hand left unfinished. (A buddy's may be: a friend
+/// who takes its seat in the middle of a round takes its cards off the table.)
 pub fn replay(proof: &Proof) -> Option<Replayed> {
-    if proof.seats.len() > SEATS || proof.plays.len() > MAX_PLAYS {
+    if !proof.fits() {
         return None;
     }
     let secret = Secret::new(hex_bytes(&proof.secret)?);
@@ -258,11 +288,6 @@ pub fn replay(proof: &Proof) -> Option<Replayed> {
             return None;
         }
     }
-    // By beat, and seat 4 first within one, each seat once.
-    let order = |p: &Played| (p.beat, Reverse(p.seat));
-    if !proof.plays.windows(2).all(|w| order(&w[0]) < order(&w[1])) {
-        return None;
-    }
     let (seats_seed, walrus_seed) = secret.seeds(proof.round, &proof.seats);
     let (mut shoe, walrus) = (Table::shuffled(seats_seed), Table::shuffled(walrus_seed));
     let mut spots: [Option<Spot>; SEATS] = Default::default();
@@ -271,14 +296,34 @@ pub fn replay(proof: &Proof) -> Option<Replayed> {
             *spot = Some(Spot::deal(s.bet, &mut shoe, &walrus)?);
         }
     }
-    for p in &proof.plays {
-        let spot = spots.get_mut(usize::from(p.seat))?.as_mut()?;
-        if spot.asks() != (p.beat == 0) || !spot.may(p.play) {
-            return None;
+    // As the table plays: the ace is answered first (beat 0), then beat after
+    // beat everyone still playing makes one play, seat 4 first.
+    let mut plays = proof.plays.iter().peekable();
+    let mut gone = [false; SEATS];
+    let first = u32::from(!spots.iter().flatten().any(Spot::asks));
+    for beat in first.. {
+        let before = plays.len();
+        for (seat, spot) in (0u8..SEATS as u8).zip(&mut spots).rev() {
+            let i = usize::from(seat);
+            let Some(spot) = spot.as_mut().filter(|s| !gone[i] && s.playing()) else { continue };
+            let friend = seated[i].is_some_and(|s| s.salt.is_some());
+            let Some(p) = plays.next_if(|p| (p.beat, p.seat) == (beat, seat)) else {
+                if friend {
+                    return None;
+                }
+                gone[i] = true;
+                continue;
+            };
+            if !spot.may(p.play) || !friend && p.play != spot.buddy_play() {
+                return None;
+            }
+            spot.play(&mut shoe, p.play);
         }
-        spot.play(&mut shoe, p.play);
+        if plays.len() == before {
+            break;
+        }
     }
-    if spots.iter().zip(&seated).any(|(spot, s)| s.is_some_and(|s| s.salt.is_some()) && spot.as_ref().is_some_and(Spot::playing)) {
+    if plays.next().is_some() {
         return None;
     }
     let seats = spots.map(|spot| spot.and_then(|s| s.table.round));
@@ -314,13 +359,21 @@ pub fn check(promise: &Promise, proof: &Proof, table: &Answer) -> Result<(), Bro
     let replayed = verify(promise, proof)?;
     // The longest hand the Walrus must be showing: its own for every friend,
     // and for every seat that still has its cards.
-    let mut need = 0;
+    let (mut need, mut unseen) = (0, false);
     for (i, round) in replayed.seats.iter().enumerate() {
         let shown = table.seats.get(i).map_or(&[][..], |c| &c.hands);
         if !shown.is_empty() && round.as_ref().is_none_or(|r| r.hands != shown) {
             return Err(Broken::Cards);
         }
         let friend = proof.seats.iter().any(|s| usize::from(s.seat) == i && s.salt.is_some());
+        // A buddy for show has no say in the shuffle, and one whose cards are
+        // still there has played them out.
+        let show = table.seats.get(i).is_some_and(|c| c.show);
+        let playing = round.as_ref().is_some_and(|r| !r.over());
+        if !shown.is_empty() && (friend && show || playing) {
+            return Err(Broken::Cards);
+        }
+        unseen |= friend && shown.is_empty();
         if let Some(round) = round.as_ref().filter(|_| friend || !shown.is_empty()) {
             need = need.max(round.dealer.len());
         }
@@ -329,6 +382,9 @@ pub fn check(promise: &Promise, proof: &Proof, table: &Answer) -> Result<(), Bro
     let extra = table.seats.iter().skip(SEATS).any(|c| !c.hands.is_empty());
     if extra || table.walrus.len() < need || !replayed.walrus.starts_with(&table.walrus) {
         return Err(Broken::Cards);
+    }
+    if unseen {
+        return Err(Broken::Unseen);
     }
     Ok(())
 }

@@ -36,6 +36,8 @@ pub struct Proven {
     pub rounds: u32,
     /// Of those, the ones that didn't hold.
     pub broken: u32,
+    /// Rounds played that couldn't be checked, and so aren't in `rounds`.
+    pub unchecked: u32,
 }
 
 fn lenient<'de, D: Deserializer<'de>>(d: D) -> Result<Proven, D::Error> {
@@ -154,6 +156,7 @@ impl Stats {
         bump_all(&mut self.dice, &other.dice);
         self.proven.rounds = self.proven.rounds.saturating_add(other.proven.rounds);
         self.proven.broken = self.proven.broken.saturating_add(other.proven.broken);
+        self.proven.unchecked = self.proven.unchecked.saturating_add(other.proven.unchecked);
         for (game, theirs) in &other.games {
             let mine = self.games.entry(game.clone()).or_default();
             mine.solo.add(&theirs.solo);

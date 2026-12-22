@@ -12,7 +12,7 @@ use std::{
 use banada_core::{
     blackjack::{self as rules, Card, Round, Stake, MAX_HANDS},
     fair::{self, Promise},
-    hands::Play,
+    hands::{Play, Word},
     table::{Answer, Ask, Chair, Emote, Phase, ASK_SECS, BET_SECS, BONUS_A_DAY, BONUS_SHELLS, MAX_BET, MIN_BET, PICK_SECS, REACT_EVERY_MS, REACT_SHOW_MS, SEATS},
 };
 use banada_ui::igloo_art::Walrus;
@@ -224,8 +224,9 @@ pub struct FriendsTable {
     /// What was promised before the bet now down, until its proof is checked.
     /// In memory only: after a restart nothing is claimed.
     promise: Option<Promise>,
-    /// The last round checked, and whether it held.
-    verdict: Option<(u64, bool)>,
+    /// Whether the last round held (`None`: couldn't be checked), while this
+    /// is the coming one.
+    verdict: Option<(u64, Option<bool>)>,
 }
 
 impl Default for FriendsTable {
@@ -267,19 +268,24 @@ fn words(ui: &mut egui::Ui, words: &str, color: Color32) {
     ui.label(RichText::new(words).font(text(14.0)).color(color));
 }
 
-/// The proof of the promised round, once its cards are on the table: checked,
-/// and the promise is used up. `held`: the bet this PC had down.
-fn checked(promise: &mut Option<Promise>, answer: &Answer, held: Option<Held>) -> Option<Kept> {
-    let mine = (*promise)?;
-    let proof = answer.proof.as_ref().filter(|p| answer.over && p.round == mine.round)?;
+/// The promised round once it is behind us: its proof checked, or `Err` if it
+/// was played and there is nothing to check it with. The promise is used up.
+/// `held`: the bet this PC had down.
+fn checked(promise: &mut Option<Promise>, answer: &Answer, held: Option<Held>) -> Option<Result<Kept, u64>> {
+    let mine = promise.filter(|p| answer.word == Word::Ok && p.round != answer.round)?;
     *promise = None;
-    // A bet that was given back, or another PC's seat: nothing of ours.
-    if held.is_none_or(|h| h.round != mine.round) || !fair::dealt_in(&mine, answer) {
-        return None;
+    held.filter(|h| h.round == mine.round)?;
+    let there = answer.over && fair::dealt_in(&mine, answer);
+    if let Some(proof) = answer.proof.as_ref().filter(|p| there && p.round == mine.round) {
+        let broken = fair::check(&mine, proof, answer).err();
+        if broken.is_some_and(|b| !b.accuses()) {
+            return Some(Err(mine.round));
+        }
+        let at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        return Some(Ok(Kept { proof: proof.clone(), promise: mine, broken, at }));
     }
-    let broken = fair::check(&mine, proof, answer).err();
-    let at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    Some(Kept { proof: proof.clone(), promise: mine, broken, at })
+    // A bet that never got there comes back: nothing was played.
+    answer.owed.iter().any(|s| s.round == mine.round).then_some(Err(mine.round))
 }
 
 /// A chair's cards as a round of the rules, for its words and sums.
@@ -325,9 +331,12 @@ impl FriendsTable {
                     let held = i.held;
                     let got = economy::table_heard(i, answer, sure);
                     stats::friends21(i, answer, held);
-                    if let Some(kept) = checked(promise, answer, held) {
-                        *verdict = Some((kept.proof.round, kept.broken.is_none()));
-                        stats::proven(i, kept);
+                    if let Some(found) = checked(promise, answer, held) {
+                        *verdict = Some((answer.round, found.as_ref().ok().map(|k| k.broken.is_none())));
+                        match found {
+                            Ok(kept) => stats::proven(i, kept),
+                            Err(round) => stats::unchecked(i, round),
+                        }
                     }
                     got
                 }));
@@ -537,16 +546,16 @@ impl FriendsTable {
             top = at.bottom() + 2.0;
             at
         };
-        let shown = answer.proof.as_ref().filter(|_| answer.over).map(|p| p.round);
-        match self.verdict.filter(|v| Some(v.0) == shown) {
-            Some((_, true)) => { line("Checked: the shuffle was locked in before you bet".into(), kit::pal::mint()); }
-            Some((_, false)) => { line("This round's cards don't match the seal".into(), kit::pal::amber()); }
+        match self.verdict.filter(|v| v.0 == answer.round) {
+            Some((_, Some(true))) => { line("Checked: these cards match the seal".into(), kit::pal::mint()); }
+            Some((_, Some(false))) => { line("This round's cards don't match the seal".into(), kit::pal::amber()); }
+            Some((_, None)) => { line("This round couldn't be checked".into(), kit::pal::muted()); }
             None => {}
         }
         if let Some(seal) = answer.seal.filter(|_| answer.phase == Phase::Betting) {
             let seal = seal.to_string();
             let at = line(format!("Cards sealed {}…", &seal[..4]), kit::pal::muted());
-            ui.interact(at, ui.scope_id().with("sealed"), Sense::hover()).on_hover_text("The shuffle is locked in before anyone bets. Mr. Walrus can't change it.");
+            ui.interact(at, ui.scope_id().with("sealed"), Sense::hover()).on_hover_text("Mr. Walrus's part of the shuffle is locked in before anyone bets, and every player's PC adds its own. Afterwards your PC checks the cards.");
         }
     }
 
@@ -1391,6 +1400,37 @@ mod tests {
         assert!(!said.contains("Checked:") && !said.contains("match the seal"), "{said}");
         let save = rig.igloo.get();
         assert_eq!((save.stats.proven.rounds, save.proofs.len(), save.held), (0, 0, None));
+    }
+
+    #[test]
+    fn a_round_that_is_never_opened_couldnt_be_checked() {
+        let mut rig = Rig::new("kept-back");
+        let site = honest_site(false);
+        rig.table.service = Service::fake(std::sync::Arc::new(move |question| site(question).map(|a| Answer { proof: None, ..a })));
+        rig.settle();
+        press(&mut rig, 30);
+        let said = rig.settle();
+        assert!(said.contains("This round couldn't be checked"), "{said}");
+        let save = rig.igloo.get();
+        assert_eq!((save.stats.proven.rounds, save.stats.proven.broken, save.stats.proven.unchecked, save.proofs.len()), (0, 0, 1, 0));
+    }
+
+    #[test]
+    fn another_pc_that_bet_first_accuses_nobody() {
+        let mut rig = Rig::new("two-pcs");
+        let site = honest_site(false);
+        // The site took the other PC's bet: another salt, the same shells.
+        rig.table.service = Service::fake(std::sync::Arc::new(move |question| {
+            site(match question {
+                Err(Ask::Bet { round, amount, fun, salt }) => Err(Ask::Bet { round, amount, fun, salt: salt ^ 1 }),
+                other => other,
+            })
+        }));
+        rig.settle();
+        press(&mut rig, 30);
+        let said = rig.settle();
+        assert!(said.contains("couldn't be checked") && !said.contains("don't match"), "{said}");
+        assert_eq!((rig.igloo.get().stats.proven.broken, rig.igloo.get().stats.proven.unchecked), (0, 1));
     }
 
     #[test]

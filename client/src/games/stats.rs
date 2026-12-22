@@ -127,6 +127,14 @@ pub fn friends21(save: &mut IglooSave, answer: &Answer, held: Option<Held>) {
     }
 }
 
+/// A round of the friends' table was played and couldn't be checked.
+pub fn unchecked(save: &mut IglooSave, round: u64) {
+    if std::mem::replace(&mut save.counted.proof, round) != round {
+        let count = &mut counting(save).proven;
+        count.unchecked = count.unchecked.saturating_add(1);
+    }
+}
+
 /// A round of the friends' table was checked against its seal: counted once,
 /// and kept among the last few. One that didn't hold is pushed out last.
 pub fn proven(save: &mut IglooSave, kept: Kept) {

@@ -232,7 +232,7 @@ pub struct Answer {
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "maybe")]
     pub seal: Option<Seal>,
     /// The last finished round, opened: never the one being played.
-    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "maybe")]
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "proof")]
     pub proof: Option<Proof>,
 }
 
@@ -278,6 +278,10 @@ fn known<'de, T: DeserializeOwned, D: Deserializer<'de>>(d: D) -> Result<Vec<T>,
 
 fn maybe<'de, T: DeserializeOwned, D: Deserializer<'de>>(d: D) -> Result<Option<T>, D::Error> {
     Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).ok())
+}
+
+fn proof<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Proof>, D::Error> {
+    Ok(maybe(d)?.filter(Proof::fits))
 }
 
 /// The site's answer to either question.
@@ -334,13 +338,15 @@ mod tests {
         let read = |text: String| parse_answer(text.as_bytes()).unwrap();
         let old = read(r#"{"word":"ok","rev":3}"#.to_owned());
         assert_eq!((old.seal, old.proof), (None, None));
-        let good = read(format!(r#"{{"rev":3,"seal":"{seal}","proof":{{"round":1,"seal":"{seal}","secret":"00","seats":[],"plays":[]}}}}"#));
+        let good = read(format!(r#"{{"rev":3,"seal":"{seal}","proof":{{"round":1,"seal":"{seal}","secret":"{seal}","seats":[],"plays":[]}}}}"#));
         assert_eq!(good.seal.map(|s| s.to_string()), Some(seal.clone()));
         assert!(good.proof.is_some());
         for bad in [r#""xyz""#, "7", "null", "{}", r#"[1]"#] {
             let answer = read(format!(r#"{{"rev":3,"seal":{bad},"proof":{bad}}}"#));
             assert_eq!((answer.rev, answer.seal, answer.proof), (3, None, None), "{bad}");
         }
+        let long = format!(r#"{{"round":1,"seal":"{seal}","secret":"{}","seats":[],"plays":[]}}"#, "0".repeat(100_000));
+        assert_eq!(read(format!(r#"{{"rev":3,"proof":{long}}}"#)).proof, None);
         let odd = format!(r#"{{"round":1,"seal":"{seal}","secret":"00","seats":[],"plays":[{{"beat":1,"seat":0,"play":"peek"}}]}}"#);
         assert_eq!(read(format!(r#"{{"rev":3,"proof":{odd}}}"#)).proof, None);
     }
