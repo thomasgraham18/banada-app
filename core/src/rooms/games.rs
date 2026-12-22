@@ -4,10 +4,11 @@
 use super::GameKind;
 use crate::gamenight_result::NightGame;
 
-pub static KINDS: [GameKind; 3] = [
+pub static KINDS: [GameKind; 4] = [
     GameKind::of::<crate::games_four::Icefall>(),
     GameKind::of::<crate::games_fleet::Fleet>(),
     GameKind::of::<crate::games_cards::Whiteout>(),
+    GameKind::of::<crate::games_dice::ColdBluff>(),
 ];
 
 pub fn kind(game: NightGame) -> Option<&'static GameKind> {
