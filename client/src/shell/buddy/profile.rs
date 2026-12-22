@@ -31,9 +31,15 @@ const WIDTH: f32 = 880.0;
 /// From this width the buddy has a column of its own.
 const TWO_COLUMNS: f32 = 700.0;
 /// The buddy's column.
-const LEFT: f32 = 340.0;
+const LEFT: f32 = 372.0;
+/// The card's rounded corners.
+const ROUND: u8 = 18;
+/// The card of a friend there is little to say about: one column.
+const NARROW: f32 = 460.0;
 /// The tallest the card's body gets.
 const HEIGHT: f32 = 560.0;
+/// The same without a level: there is less beside the buddy then.
+const LOWER: f32 = 450.0;
 /// Under the buddy's name: its two lines.
 const WORDS: f32 = 56.0;
 /// The room over the ground that an aura asks for, in the buddy's heights.
@@ -41,8 +47,10 @@ const AURA: f32 = 1.4;
 /// A buddy's own height, the youngest and an elder.
 const YOUNG: f32 = 215.0;
 const OLD: f32 = 260.0;
+/// How far in the edges of its column fade.
+const FADE: f32 = 36.0;
 /// The level's emblem.
-const EMBLEM: f32 = 92.0;
+const EMBLEM: f32 = 160.0;
 /// An achievement, and how many are shown before "+5".
 const FEAT: f32 = 36.0;
 const FEATS: usize = 12;
@@ -82,13 +90,14 @@ pub(super) fn card(ctx: &egui::Context, place: &Place, you: Option<&You>, tags: 
     let treats = visit.as_ref().and_then(|v| treat_buttons(outing, place.treats, v.1));
 
     let screen = ctx.content_rect();
-    let width = WIDTH.min(screen.width() - 64.0) - 2.0 * space::L;
+    let widest = if says_little(place, you) { NARROW } else { WIDTH };
+    let width = widest.min(screen.width() - 64.0) - 2.0 * space::L;
     let glow = art::glow_color(place.card.buddy.glow);
-    let frame = egui::Frame::new().fill(kit::look().ground).inner_margin(space::L as i8);
+    let frame = egui::Frame::new().fill(kit::look().ground).corner_radius(ROUND).inner_margin(space::L as i8);
     // The footer's height as last drawn: the body gets the rest.
     let below = egui::Id::unique("friend-card-footer");
     let footer_was: f32 = ctx.data(|d| d.get_temp(below)).unwrap_or(64.0);
-    let height = (screen.height() - 64.0 - 2.0 * space::L - footer_was).clamp(200.0, HEIGHT);
+    let height = (screen.height() - 64.0 - 2.0 * space::L - footer_was).clamp(200.0, if place.standing.is_some() { HEIGHT } else { LOWER });
 
     let modal = egui::Modal::new(egui::Id::unique("friend-card-window")).frame(frame).show(ctx, |ui| {
         ui.set_width(width);
@@ -120,9 +129,9 @@ pub(super) fn card(ctx: &egui::Context, place: &Place, you: Option<&You>, tags: 
             scroll("friend-card-whole", height).show(ui, |ui| {
                 let wide = width - space::M;
                 ui.set_width(wide);
+                who(ui, place, you);
                 let (top, _) = ui.allocate_exact_size(vec2(wide, 340.0), Sense::hover());
                 buddy_column(ui, Rect::from_center_size(top.center(), vec2(LEFT.min(wide), top.height())), place, &mut open, moves);
-                who(ui, place, you);
                 parts(ui, place, you, tags, &mut open);
             });
         }
@@ -136,9 +145,21 @@ pub(super) fn card(ctx: &egui::Context, place: &Place, you: Option<&You>, tags: 
         ctx.request_repaint();
     }
     let rect = modal.response.rect;
-    kit::paint::neon_rect(&ctx.layer_painter(modal.response.layer_id), rect, 1.5, glow, 0.5);
+    // `neon_rect` with round corners: the same line, wider and fainter.
+    let painter = ctx.layer_painter(modal.response.layer_id);
+    for (wide, seen) in [(9.0, 0.05), (5.0, 0.12), (1.5, 1.0)] {
+        painter.rect_stroke(rect, ROUND, Stroke::new(wide, glow.gamma_multiply(if wide > 2.0 { seen * kit::look().glow } else { seen })), egui::StrokeKind::Middle);
+    }
     ctx.data_mut(|d| d.insert_temp(state_id(), open));
     (!(close || modal.should_close()), send)
+}
+
+/// Nothing to put beside the buddy but the name: an older Banada, or somebody
+/// new who shares nothing.
+fn says_little(place: &Place, you: Option<&You>) -> bool {
+    let quiet = place.song.is_none() && place.news.is_none() && place.cocoa.is_empty() && !place.court;
+    let c = place.card;
+    you.is_none() && place.standing.is_none() && place.pc.is_none() && quiet && place.holds.is_empty() && earned(&c.feats).is_empty() && c.best == 0 && pulse_words(&c.pulse).is_none()
 }
 
 /// How tall the buddy is drawn: nearly the same at every age, so that each
@@ -155,7 +176,8 @@ fn own_height(relative: f32, tall: f32, stage: f32) -> f32 {
 fn buddy_column(ui: &mut egui::Ui, rect: Rect, place: &Place, open: &mut Open, moves: bool) {
     let dressed = place.dressed();
     let glow = art::glow_color(dressed.buddy.glow);
-    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    // An aura may reach over the margins, to the card's edge.
+    let painter = ui.painter().with_clip_rect(rect.expand2(vec2(space::L - 4.0, 0.0)).intersect(ui.clip_rect().expand(space::L - 4.0)));
     let relative = dressed.relative_size();
     let own = own_height(relative, buddy3d::tall(&dressed), rect.height() - WORDS - 64.0);
     // Its name goes under the rings an aura draws on the ground.
@@ -174,6 +196,17 @@ fn buddy_column(ui: &mut egui::Ui, rect: Rect, place: &Place, open: &mut Open, m
         (into >= 0.0 && into < buddy3d::length(&dressed, open.play)).then_some((open.play, into))
     });
     art::paint_stage(&painter, &dressed, super::standing(&dressed, foot, own), own / relative, Pose { play, ..Pose::default() }, time);
+
+    // What an aura has beyond the column fades out instead of being cut off.
+    let clip = painter.clip_rect();
+    let ground_color = kit::look().ground;
+    for side in [clip.left(), clip.right() - FADE] {
+        let edge = Rect::from_min_size(pos2(side, clip.top()), vec2(FADE, clip.height()));
+        let left = side == clip.left();
+        kit::paint::gradient_rect(&painter, edge, 0.0, false, |t| ground_color.gamma_multiply(if left { 1.0 - t } else { t }));
+    }
+    let over = Rect::from_min_size(clip.min, vec2(clip.width(), FADE));
+    kit::paint::gradient_rect(&painter, over, 0.0, true, |t| ground_color.gamma_multiply(1.0 - t));
 
     let trophy = shelf::in_hand(place.holds, place.tusk).is_some();
     shelf::paint_in_hand(&painter, pos2(rect.right() - 40.0, ground), 64.0, place.holds, place.tusk);
@@ -198,9 +231,12 @@ fn buddy_column(ui: &mut egui::Ui, rect: Rect, place: &Place, open: &mut Open, m
     }
 
     let b = dressed.buddy;
+    // "Elder megalodon" says it already.
+    let (age, species) = (dressed.age_name(), b.species.label());
+    let kind = if age.to_lowercase().contains(&species.to_lowercase()) { age } else { format!("{age} · {species}") };
     let lines = [
         (place.card.name.clone(), text_strong(20.0), kit::pal::warm_white(), 0.0),
-        (format!("{} · {}", dressed.age_name(), b.species.label()), kit::text(14.0), kit::pal::muted(), 28.0),
+        (kind, kit::text(14.0), kit::pal::muted(), 28.0),
         (format!("Day {} together · {}", place.card.days.max(1), b.temper.label().to_lowercase()), kit::text(14.0), kit::pal::muted(), 48.0),
     ];
     for (words, font, color, down) in lines {
@@ -287,7 +323,7 @@ fn rank(ui: &mut egui::Ui, standing: &Standing) {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = space::XS;
             let master = rank.is_master();
-            ui.add_space(if master || rank.prestige() == 0 { space::M } else { space::S });
+            ui.add_space(if master || rank.prestige() == 0 { 48.0 } else { 40.0 });
             let title = if master { "Prestige Master".to_owned() } else { format!("Level {}", rank.level()) };
             ui.label(RichText::new(title).font(text_strong(28.0)).color(kit::pal::warm_white()));
             let under = match () {
@@ -318,7 +354,8 @@ fn right_now(ui: &mut egui::Ui, place: &Place, you: Option<&You>) {
     if place.song.is_none() && place.news.is_none() && cocoa.is_none() && !place.court {
         return;
     }
-    section(ui, "Right now");
+    // The news may be a few days old.
+    section(ui, "Lately");
     let line = |ui: &mut egui::Ui, words: String, color: egui::Color32| {
         ui.add(egui::Label::new(RichText::new(words).font(kit::text_medium(15.0)).color(color)).wrap());
     };
@@ -346,7 +383,7 @@ fn earned(feats: &[String]) -> Vec<Feat> {
 }
 
 /// The big numbers, each with its label; one that is nothing is left out.
-fn number_list(standing: Option<&Standing>, feats: usize, days: u32) -> Vec<(String, &'static str)> {
+fn number_list(standing: Option<&Standing>, feats: usize) -> Vec<(String, &'static str)> {
     let mut list = Vec::new();
     if let Some(s) = standing {
         if s.purse > Shells::ZERO {
@@ -359,14 +396,11 @@ fn number_list(standing: Option<&Standing>, feats: usize, days: u32) -> Vec<(Str
     if feats > 0 {
         list.push((format!("{feats} of {}", Feat::ALL.len()), "Achievements"));
     }
-    if days > 0 {
-        list.push((days.to_string(), "Days with Banada"));
-    }
     list
 }
 
 fn numbers(ui: &mut egui::Ui, place: &Place) {
-    let list = number_list(place.standing.as_ref(), earned(&place.card.feats).len(), place.card.days);
+    let list = number_list(place.standing.as_ref(), earned(&place.card.feats).len());
     if list.is_empty() {
         return;
     }
@@ -600,7 +634,7 @@ fn footer(ui: &mut egui::Ui, outing: &Outing, visit: Option<&(String, bool, Opti
             }
             muted(ui, &match outing.treats_left {
                 0 => "No treats left this week.".to_owned(),
-                left => format!("{} left this week", kit::plural(left, "gift")),
+                left => format!("{} left this week", kit::plural(left, "treat")),
             });
         });
     }
@@ -659,8 +693,8 @@ mod tests {
 
     #[test]
     fn nothing_is_said_of_a_number_that_is_nothing() {
-        assert_eq!(number_list(None, 0, 0), vec![]);
-        assert_eq!(number_list(Some(&Standing::default()), 0, 12), [("12".to_owned(), "Days with Banada")]);
+        assert_eq!(number_list(None, 0), vec![]);
+        assert_eq!(number_list(Some(&Standing::default()), 2), [(format!("2 of {}", Feat::ALL.len()), "Achievements")]);
     }
 
     #[test]
