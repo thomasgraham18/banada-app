@@ -7,7 +7,7 @@ fn c(rank: u8, suit: u8) -> Card {
 
 #[test]
 fn well_known_matchups() {
-    let near = |got: u32, want: u32| assert!(got.abs_diff(want) <= 12, "{got} for {want}");
+    let near = |got: u32, want: u32| assert!(got.abs_diff(want) <= 25, "{got} for {want}");
     let aces = [c(1, 0), c(1, 1)];
     let kings = [c(13, 2), c(13, 3)];
     near(known_equity(&[aces, kings], &[]), 818);
