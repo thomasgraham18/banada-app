@@ -7,6 +7,9 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Behind the scenes
+- Banada Bot can answer a friend as their buddy when they mention it. Off until the owner turns it on in Discord.
+
 ## [0.45.0] - 2026-12-22
 
 <!-- release: big -->
