@@ -83,12 +83,13 @@ function Stop-Here($message, [string] $code = "") {
 }
 function Step($text, [string] $id = "") { Write-Host ""; Write-Host "== $text" -ForegroundColor Cyan; if ($id) { Write-Step $id } }
 # Admin must always hear how a run ended, also when the script itself breaks.
+# Set while the version files are being edited.
+$script:setting = $false
 trap {
-    if ($Admin) {
-        Write-Host $_
-        End-Run "stopped" "script" "The release script broke: $($_.Exception.Message)"
-        exit 1
-    }
+    Write-Host $_ -ForegroundColor Red
+    if ($script:setting) { Undo-Version }
+    End-Run "stopped" "script" "The release script broke: $($_.Exception.Message)"
+    Finish 1
 }
 function Read-Text($file) { [System.IO.File]::ReadAllText((Join-Path $root $file)) }
 function Write-Text($file, $text) { [System.IO.File]::WriteAllText((Join-Path $root $file), $text, $utf8) }
@@ -109,7 +110,16 @@ if ($MakeShortcut) {
 if ($Scratch) {
     if (-not $PSBoundParameters.ContainsKey("Site") -or -not $PSBoundParameters.ContainsKey("Live")) { Stop-Here "-Scratch needs its own -Site and -Live." }
     if ($Live -notmatch '^http://(127\.0\.0\.1|localhost)(:\d+)?$') { Stop-Here "-Scratch needs a -Live on this PC (http://127.0.0.1:<port>)." }
-    if ("$(git remote get-url origin)" -match 'github\.com') { Stop-Here "-Scratch refuses a clone whose origin is GitHub." }
+    foreach ($url in @(git remote get-url origin) + @(git remote get-url --push --all origin)) {
+        if (-not (Test-Path "$url")) { Stop-Here "-Scratch wants a clone whose origin is a folder on this PC." }
+    }
+    if ($Live -match ':8787$') { Stop-Here "-Scratch refuses port 8787, the real site's server." }
+    if (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) {
+        $served = (Get-ScheduledTask -TaskName "BanadaServer" -ErrorAction SilentlyContinue).Actions.Arguments
+        if ("$served" -match '--site "([^"]+)"' -and [System.IO.Path]::GetFullPath($Site).TrimEnd('\') -ieq [System.IO.Path]::GetFullPath($Matches[1]).TrimEnd('\')) {
+            Stop-Here "-Scratch refuses the folder the real site server serves."
+        }
+    }
     $real = Join-Path $env:USERPROFILE "Documents\banada-workspace"
     if ([System.IO.Path]::GetFullPath($Site).StartsWith([System.IO.Path]::GetFullPath($real), [StringComparison]::OrdinalIgnoreCase)) {
         Stop-Here "-Scratch refuses the real workspace."
@@ -120,14 +130,20 @@ if ($Admin -eq "run") {
     try { [System.IO.File]::Open($script:EventsFile, "CreateNew").Close() }
     catch { Write-Host "This run was already started."; exit 1 }
 }
-if ($Admin) { Write-Event "start" @{ run = (Split-Path -Leaf $RunDir); mode = $Admin } }
+function Start-Event { if ($Admin) { Write-Event "start" @{ run = (Split-Path -Leaf $RunDir); mode = $Admin } } }
 
 # One release at a time on this PC, however it was started. Held until this process ends.
 if (-not $Preview) {
     $owner = if ($Admin) { Split-Path -Leaf $RunDir } else { "shortcut" }
     $releaseLock = Lock-Release $root $owner
-    if (-not $releaseLock) { Stop-Here "another release is running on this PC. Wait for it to finish, then try again." "busy" }
+    if (-not $releaseLock) {
+        # An undo or finish shares its file with the run that may be holding the lock.
+        if ($Admin -eq "undo" -or $Admin -eq "finish") { Write-Host "Another release is running."; exit 1 }
+        Start-Event
+        Stop-Here "another release is running on this PC. Wait for it to finish, then try again." "busy"
+    }
 }
+Start-Event
 
 # --- undo and finish: what a cut-off run left behind -------------------------------------
 
@@ -154,11 +170,14 @@ if ($Admin -eq "undo") {
         $was = $mark.data.hashes.$_
         -not $was -or (Get-FileHash (Join-Path $root $_) -Algorithm SHA256).Hash -ne $was
     })
+    # Cargo only rewrites it along with a version change.
+    if ($dirty -contains "Cargo.lock" -and $dirty -notcontains "Cargo.toml") { $edited += "Cargo.lock" }
     if ($others.Count -or $edited.Count) {
         Stop-Here "these files were changed by someone else since, so nothing was put back: $(($others + $edited) -join ', ')"
     }
     git restore --staged --worktree -- $files
     if ($LASTEXITCODE -ne 0) { Stop-Here "git couldn't put the files back." }
+    Write-Mark "files_back"
     End-Run "done" "" "The files are back as they were. Nothing was released."
     exit 0
 }
@@ -183,6 +202,7 @@ function Check-Live($version, $temp) {
             Write-Host "  $($part.file) matches"
             Remove-Item $copy
         }
+        Write-Mark "live_ok"
         return $true
     } catch {
         Add-Problem "live" "The live download check failed: $($_.Exception.Message)"
@@ -208,7 +228,7 @@ function Tell-Discord($version, $notesFile) {
     if ($LASTEXITCODE -ne 0) {
         Write-Host "  The release itself is fine; post it by hand if you like." -ForegroundColor Yellow
         if ($Admin) { Write-Problem "discord" "Banada Bot didn't post the release in Discord. Post it by hand if you like." }
-    }
+    } else { Write-Mark "discord_done" }
 }
 
 if ($Admin -eq "finish") {
@@ -216,38 +236,48 @@ if ($Admin -eq "finish") {
     if (-not $start) { Stop-Here "that release never got as far as publishing. Check what's new and release again." }
     $version = "$($start.data.version)"
     $liveVersion = (Get-Content (Join-Path $Site "app\latest.json") -Raw -Encoding UTF8 | ConvertFrom-Json).version
-    if ($liveVersion -ne $version) { Stop-Here "the site is at $liveVersion now, not $version. Nothing was changed." "changed" }
+    if ($liveVersion -ne $version) { Stop-Here "the site is at $liveVersion now, not $version. Nothing was changed." "moved_on" }
     $temp = Join-Path $env:TEMP "banada-release-$version"
     New-Item -ItemType Directory -Force $temp | Out-Null
 
-    # Only what went wrong last time, and what was never reached.
+    # What all the attempts so far left undone: a later one never forgets a failure.
     $events = @(Read-Events)
-    $from = 0
-    for ($i = 0; $i -lt $events.Count - 1; $i++) {
-        if ($events[$i].event -eq "start" -and $events[$i].mode -ne "undo") {
-            if (@($events[($i + 1)..($events.Count - 1)] | Where-Object { $_.event -eq "end" }).Count) { $from = $i }
-        }
-    }
-    $last = @($events[$from..($events.Count - 1)])
-    $failed = @($last | Where-Object { $_.event -eq "problem" } | ForEach-Object { $_.id })
-    $cutOff = -not @($last | Where-Object { $_.event -eq "end" }).Count
     $reached = @($events | Where-Object { $_.event -eq "step" } | ForEach-Object { $_.id })
-    $uploaded = @($events | Where-Object { $_.event -eq "mark" -and $_.id -eq "github_done" }).Count
+    function Has-Mark([string] $id) { @($events | Where-Object { $_.event -eq "mark" -and $_.id -eq $id }).Count -gt 0 }
+    function Problem-Of([string] $id) { @($events | Where-Object { $_.event -eq "problem" -and $_.id -eq $id })[-1] }
+    # Cut off inside release.ps1: nothing after publishing is known to have happened.
+    $cutShort = -not ($reached -contains "live")
 
+    $serverPending = $cutShort
+    foreach ($event in $events) {
+        if ($event.event -eq "problem" -and $event.id -eq "server") { $serverPending = $true }
+        if ($event.event -eq "mark" -and $event.id -eq "server_ok") { $serverPending = $false }
+    }
     $serverExe = Join-Path $root "target\release\banada-server.exe"
     $task = if ($Scratch) { "BanadaServerTest" } else { "BanadaServer" }
-    if (($cutOff -or $failed -contains "server") -and (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) -and
+    if ($serverPending -and (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) -and
         (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) -and (Test-Path $serverExe)) {
         Step "Updating the site server" "server"
         & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "install-server.ps1") -Exe $serverExe -TaskName $task | Out-Host
-        if ($LASTEXITCODE -ne 0) { Add-Problem "server" "The site server didn't restart." }
+        if ($LASTEXITCODE -ne 0) { Add-Problem "server" "The site server didn't restart." } else { Write-Mark "server_ok" }
     }
-    $told = $reached -contains "discord"
     $live_ok = $true
-    if ($cutOff -or $failed -contains "live" -or $failed -contains "server" -or -not $told) { $live_ok = Check-Live $version $temp }
-    if ($failed -contains "github" -or -not $uploaded) { Publish-GitHub $version }
+    if (-not (Has-Mark "live_ok")) { $live_ok = Check-Live $version $temp }
+    if (-not (Has-Mark "github_done")) { Publish-GitHub $version }
+
+    # These can't be redone from here (or could post twice), so they stay said.
+    foreach ($id in "admin_build", "bot", "discord") {
+        $was = Problem-Of $id
+        if ($was) { Add-Problem $id "$($was.text)" }
+    }
+    if ($cutShort -and -not (Problem-Of "admin_build")) { Add-Problem "admin_build" "Banada Admin may not have been built. Run: cargo build --release -p banada-admin-gui" }
+    if ($reached -contains "bot" -and -not (Has-Mark "bot_done") -and -not (Problem-Of "bot")) { Add-Problem "bot" "Banada Bot may not have been updated." }
+
     # Friends weren't told yet because the download didn't check out then.
-    if ($live_ok -and -not $told) {
+    if ($live_ok -and $reached -contains "discord" -and -not (Has-Mark "discord_done") -and -not (Problem-Of "discord")) {
+        Add-Problem "discord" "The release may not have been posted in Discord. Have a look there."
+    }
+    if ($live_ok -and -not ($reached -contains "discord")) {
         $request = Join-Path $RunDir "request.json"
         if (Test-Path $request) {
             $notesFile = Join-Path $temp "notes.txt"
@@ -536,7 +566,7 @@ function Confirmed {
         Stop-Here "something new was added to main, or another release happened. Nothing was released." "changed"
     }
     $typed = Typed-Version "$($request.version)"
-    if (-not $typed -or $typed -ne "$($request.version)") { Stop-Here "$($request.version) can't be released from here. Nothing was changed." "changed" }
+    if (-not $typed -or $typed -ne "$($request.version)") { Stop-Here "$($request.version) can't be released from here. Nothing was changed." "version" }
     @{ Version = $typed; Notes = ("$($request.notes)" -replace "`r`n", "`n" -replace "`n", "`r`n").Trim() }
 }
 
@@ -562,8 +592,19 @@ New-Item -ItemType Directory -Force $temp | Out-Null
 $notesFile = Join-Path $temp "notes.txt"
 [System.IO.File]::WriteAllText($notesFile, $answer.Notes, $utf8)
 
-# Only ever puts back these files, which were clean before.
-function Undo-Version { git restore --staged --worktree -- $files }
+# Only ever puts back these files, which were clean before, and leaves one that somebody
+# else has edited since this script wrote it.
+$script:written = @{}
+function Edited-Since {
+    @($script:written.Keys | Where-Object { $_ -ne "Cargo.lock" -and (Get-FileHash (Join-Path $root $_) -Algorithm SHA256).Hash -ne $script:written[$_] })
+}
+function Undo-Version {
+    $theirs = @(Edited-Since)
+    git restore --staged --worktree -- @($files | Where-Object { $theirs -notcontains $_ })
+    if ($theirs.Count) { Write-Host "Left as somebody else has it now: $($theirs -join ', ')" -ForegroundColor Yellow }
+    else { Write-Mark "files_back" }
+    $script:setting = $false
+}
 
 if (-not $resume) {
     Step "Setting the version to $version" "version"
@@ -575,6 +616,7 @@ if (-not $resume) {
         if (-not $m.Success) { Undo-Version; Stop-Here "$file doesn't look as expected, so the version couldn't be set. Nothing was released." }
         Write-Text $file ($text.Substring(0, $m.Index) + (& $with $m) + $text.Substring($m.Index + $m.Length))
     }
+    $script:setting = $true
     $entry = if ($unreleased) { "" } else { "### Changed`r`n" + (($commits | ForEach-Object { "- $_" }) -join "`r`n") + "`r`n`r`n" }
     Swap "Cargo.toml" '(?m)^version\s*=\s*"[^"]+"' { "version = `"$version`"" }
     Swap "CHANGELOG.md" '(?m)^## \[Unreleased\][^\r\n]*\r?\n(\r?\n)*' { "## [Unreleased]`r`n`r`n## [$version] - $today`r`n`r`n$entry" }
@@ -595,9 +637,11 @@ if (-not $resume) {
             $path = Join-Path $root $file
             if (Test-Path $path) { $hashes[$file] = (Get-FileHash $path -Algorithm SHA256).Hash }
         }
+        $script:written = $hashes
         Write-Mark "files_set" @{ head = [string]$head; hashes = $hashes }
     }
     Mark-Files
+    $script:setting = $false
 
     Step "Running every test (a few minutes)" "tests"
     cargo test --workspace -j 2
@@ -608,6 +652,8 @@ if (-not $resume) {
 
     # Another thread may have edited the checkout during the tests; that must not ship.
     $others = @(git status --porcelain | Where-Object { $files -notcontains $_.Substring(3) })
+    $theirs = @(Edited-Since)
+    if ($theirs.Count) { $others += $theirs }
     if ($others.Count -or (git rev-parse HEAD) -ne $head) {
         Write-Host ($others -join "`n")
         Undo-Version
@@ -676,6 +722,7 @@ if ($botNew) {
     if ($ok) {
         docker tag banadabot:latest "banadabot:git-$botHead"
         Write-Host "  Banada Bot $botHead is running"
+        Write-Mark "bot_done"
     } else { Add-Problem "bot" "Banada Bot wasn't updated properly (see above). The old one is kept as banadabot:before-$version." }
 }
 

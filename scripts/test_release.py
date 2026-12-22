@@ -306,6 +306,32 @@ class Release(unittest.TestCase):
         self.assertEqual(end["result"], "done", done.stdout)
         self.assertEqual([e["id"] for e in after[len(events):] if e["event"] == "step"], ["github"])
 
+    def test_a_problem_that_cannot_be_retried_stays_said(self):
+        run = self.confirm(self.plan())
+        self.admin("run", run)
+        with (run / "events.jsonl").open("a") as events:
+            events.write(json.dumps({"v": 1, "t": 1, "event": "problem", "id": "admin_build", "text": "No build."}) + "\n")
+        for _ in range(2):
+            end, _, done = self.admin("finish", run)
+            self.assertEqual(end["result"], "problems", done.stdout)
+
+    def test_someone_edits_a_version_file_during_the_tests(self):
+        edit = f"echo mine >> {self.work}/CHANGELOG.md"
+        for cargo in ("", "clippy"):
+            end, _, done = self.admin("run", self.confirm(self.plan()), STUB_DURING_TESTS=edit, STUB_CARGO=cargo)
+            self.assertEqual(end["result"], "stopped", done.stdout)
+            self.assertIn("mine", (self.work / "CHANGELOG.md").read_text())
+            self.assertEqual(self.git("ls-remote", "--tags", "origin").count("refs/tags/v0.31.0"), 0)
+            self.git("checkout", "--", "CHANGELOG.md")
+
+    def test_a_script_error_while_setting_the_version(self):
+        plan = self.plan()
+        (self.site / "catalog.json").write_text("not json")
+        for args in (("-Admin", "run", "-RunDir", self.confirm(plan)), ("-Unattended",)):
+            done = self.script(*args)
+            self.assertNotEqual(done.returncode, 0, done.stdout)
+            self.untouched()
+
     def test_the_shortcut_still_releases(self):
         done = self.script("-Unattended")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)

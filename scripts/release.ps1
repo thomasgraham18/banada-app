@@ -212,6 +212,8 @@ if ((Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) -and (Get-Sche
     if ($LASTEXITCODE -ne 0) {
         Write-Host "The release is published, but the server didn't restart. Run .\scripts\install-server.ps1" -ForegroundColor Yellow
         Write-Problem "server" "The release is out, but the site server didn't restart. Run scripts\install-server.ps1."
+    } else {
+        Write-Mark "server_ok"
     }
 }
 

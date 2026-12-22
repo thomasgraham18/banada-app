@@ -259,12 +259,13 @@ fn read_run(dir: &Path) -> Option<Run> {
 }
 
 fn left_behind(events: &[Event]) -> Left {
-    let marked = |id: &str| events.iter().any(|e| e.event == "mark" && e.id == id);
+    let last = |id: &str| events.iter().rposition(|e| e.event == "mark" && e.id == id);
+    let marked = |id: &str| last(id).is_some();
     if marked("published") {
         Left::Published
     } else if marked("pushed") {
         Left::Pushed
-    } else if marked("files_set") {
+    } else if last("files_set") > last("files_back") {
         Left::Files
     } else {
         Left::Nothing
@@ -275,7 +276,8 @@ fn left_behind(events: &[Event]) -> Left {
 fn judge(run: &Run, locked: bool, now: u64) -> State {
     let (mode, events) = (run.mode, &run.events);
     // Undo and finish add to the run's file: only what came after their own start counts.
-    let from = events.iter().rposition(|e| e.event == "start" && e.mode == mode.word());
+    // Nor an earlier attempt of the same kind, from before the newest was started.
+    let from = events.iter().rposition(|e| e.event == "start" && e.mode == mode.word() && e.t + 2 >= run.spawned);
     let mine = from.map_or(&events[..0], |i| &events[i..]);
     let version = events
         .iter()
@@ -458,6 +460,7 @@ const REMOVED: [&str; 8] = [
 /// Start the script as a process that outlives this tool.
 pub fn start(target: &Target, mode: Mode, run: &Path) -> Result<(), String> {
     let fail = |e: io::Error| format!("Couldn't start the release: {e}");
+    let before = std::fs::read(run.join("mode")).ok();
     std::fs::write(run.join("mode"), mode.word()).map_err(fail)?;
     let command = |_breakaway: bool| -> io::Result<Command> {
         // One file for both, so what went wrong sits where it happened.
@@ -483,12 +486,18 @@ pub fn start(target: &Target, mode: Mode, run: &Path) -> Result<(), String> {
         }
         Ok(command)
     };
+    // A start that fails leaves the folder as it was.
+    let forget = || match &before {
+        Some(mode) => _ = std::fs::write(run.join("mode"), mode),
+        None => _ = std::fs::remove_file(run.join("mode")),
+    };
     let child = command(true).and_then(|mut c| c.spawn());
     let child = match child {
         // "Access denied": the group of processes this tool is in doesn't let one leave.
         #[cfg(windows)]
         Err(e) if e.raw_os_error() == Some(5) => {
             if job_kills_its_processes() {
+                forget();
                 return Err("Banada Admin was opened from inside another app, which would end the release when it \
                             closes. Close Admin, open it from the Start menu, then release."
                     .into());
@@ -497,7 +506,10 @@ pub fn start(target: &Target, mode: Mode, run: &Path) -> Result<(), String> {
         }
         other => other,
     };
-    let mut child = child.map_err(fail)?;
+    let mut child = child.map_err(|e| {
+        forget();
+        fail(e)
+    })?;
     // Only so it doesn't stay behind as a finished process while Admin is open.
     std::thread::spawn(move || {
         let _ = child.wait();
@@ -559,6 +571,11 @@ mod tests {
         assert!(matches!(judge(&r, false, 1005), State::Running { .. }));
     }
 
+    const STARTED_AND_BACK: &str = r#"{"t":1000,"event":"start","mode":"run"}
+{"t":1001,"event":"mark","id":"files_set"}
+{"t":1002,"event":"mark","id":"files_back"}
+{"t":1003,"event":"end","result":"stopped","text":"a test failed"}"#;
+
     #[test]
     fn a_run_that_never_started() {
         let r = run(Mode::Run, "");
@@ -577,6 +594,11 @@ mod tests {
         assert!(matches!(judge(&run(Mode::Undo, lines), true, 2001), State::Running { mode: Mode::Undo, .. }));
         let done = format!("{lines}{}", r#"{"t":2002,"event":"end","result":"done","text":"Back."}"#);
         assert_eq!(judge(&run(Mode::Undo, &done), false, 2003), State::Done("Back.".into()));
+        // Pressed again: the old attempt's end is not this one's.
+        let again = Run { spawned: 3000, ..run(Mode::Undo, &done) };
+        assert!(matches!(judge(&again, false, 3001), State::Running { .. }));
+        // Once put back, there is nothing left to put back.
+        assert!(matches!(judge(&run(Mode::Run, STARTED_AND_BACK), false, 2000), State::Stopped { left: Left::Nothing, .. }));
     }
 
     #[test]
@@ -598,7 +620,7 @@ mod tests {
 
     #[test]
     fn problems_are_listed() {
-        let lines = "{\"t\":1,\"event\":\"start\",\"mode\":\"run\"}\n{\"t\":2,\"event\":\"problem\",\"id\":\"server\",\"text\":\"No server.\"}\n\
+        let lines = "{\"t\":1000,\"event\":\"start\",\"mode\":\"run\"}\n{\"t\":2,\"event\":\"problem\",\"id\":\"server\",\"text\":\"No server.\"}\n\
                      {\"t\":3,\"event\":\"end\",\"result\":\"problems\",\"text\":\"Out, but:\"}";
         assert_eq!(
             judge(&run(Mode::Run, lines), false, 4),

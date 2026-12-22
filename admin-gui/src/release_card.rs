@@ -57,7 +57,8 @@ fn find_repo() -> Option<PathBuf> {
 }
 
 fn runs_dir() -> Option<PathBuf> {
-    config::dir().map(|d| d.join("releases"))
+    // Trial runs never sit among the real ones.
+    config::dir().map(|d| d.join(if cfg!(debug_assertions) { "releases-scratch" } else { "releases" }))
 }
 
 impl ReleaseUi {
@@ -243,13 +244,25 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    match left {
-                        Left::Files if outline_button(ui, "Put the files back", has_workspace) => press = Some(Press::Carry(Mode::Undo)),
-                        Left::Published if outline_button(ui, "Finish the last steps", has_workspace) => press = Some(Press::Carry(Mode::Finish)),
-                        _ => {}
-                    }
-                    check(ui, "Check again", &mut press);
-                    if outline_button(ui, "OK", true) {
+                    // A new check would take this run's place, and its way back with it.
+                    let dismiss = match left {
+                        Left::Files | Left::Published => {
+                            let (words, mode) = if *left == Left::Files {
+                                ("Put the files back", Mode::Undo)
+                            } else {
+                                ("Finish the last steps", Mode::Finish)
+                            };
+                            if primary_button(ui, words, has_workspace) {
+                                press = Some(Press::Carry(mode));
+                            }
+                            "Leave it"
+                        }
+                        _ => {
+                            check(ui, "Check again", &mut press);
+                            "OK"
+                        }
+                    };
+                    if outline_button(ui, dismiss, true) {
                         press = Some(Press::Dismiss);
                     }
                 });
