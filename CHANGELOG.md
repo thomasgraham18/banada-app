@@ -7,6 +7,8 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-22
+
 ### Changed
 - **WinUtil's app list is much shorter:** the apps sit side by side in columns. Hold the mouse over one to read what
   it is, and press its arrow for the website.
