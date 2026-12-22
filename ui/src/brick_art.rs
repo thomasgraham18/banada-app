@@ -114,6 +114,22 @@ pub fn paint_stack(painter: &Painter, foot: Pos2, height: f32, color: Color32) {
     stack(color).stand(painter, foot, height, 1.0);
 }
 
+/// The half-built wall the foreman sits on: two courses, the top one stopping
+/// short, and one block more where the dome begins to curve.
+fn half_wall(color: Color32) -> Art {
+    let body = r#"<rect x="3" y="18" width="24" height="14"/><rect x="29" y="18" width="24" height="14"/><rect x="55" y="18" width="24" height="14"/><rect x="11" y="2" width="28" height="14"/><rect x="41" y="2" width="26" height="14"/><rect x="69" y="4" width="12" height="12"/>"#;
+    Art { key: "half-wall".into(), size: vec2(84.0, 34.0), color, line: 1.8, body: body.into() }
+}
+
+/// How far above its foot the foreman's seat is, for a wall of this height.
+pub fn wall_seat(height: f32) -> f32 {
+    height * (34.0 - 2.0) / 34.0
+}
+
+pub fn paint_half_wall(painter: &Painter, foot: Pos2, height: f32, color: Color32) {
+    half_wall(color).stand(painter, foot, height, 1.0);
+}
+
 /// The landmarks that aren't igloos or lanterns.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Place {

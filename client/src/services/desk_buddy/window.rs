@@ -3,7 +3,7 @@
 
 use std::{
     cell::Cell,
-    collections::{hash_map::Entry, HashMap, HashSet},
+    collections::{HashMap, HashSet},
     mem::{size_of, zeroed},
     path::{Path, PathBuf},
     ptr::{null, null_mut},
@@ -33,7 +33,14 @@ use crate::services::log;
 
 /// How long everything has to be gone before it comes back.
 const COOLDOWN: Duration = Duration::from_secs(15);
-const FRAME_MS: u32 = 33;
+/// As often as a Windows timer goes: about 64 times a second.
+const FRAME_MS: u32 = 15;
+/// Pictures a second of its moves.
+const PICTURES: f64 = 60.0;
+/// Bytes of pictures kept before those of its other moves go.
+const KEEP: usize = 96 << 20;
+/// Seconds one move takes to become the next.
+const BLEND: f64 = 0.25;
 /// How often it looks around while there is no window.
 const IDLE_MS: u32 = 250;
 /// The clear spell it wants before coming out at all: a launcher may just have
@@ -324,7 +331,8 @@ fn destroy(window: &mut HWND) {
 
 /// Put the picture on the window, its top left at (x, y). `false`: Windows
 /// refused.
-fn draw(window: HWND, picture: &Picture, x: i32, y: i32, alpha: u8) -> bool {
+/// `left`: mirrored, looking left.
+fn draw(window: HWND, picture: &Picture, left: bool, x: i32, y: i32, alpha: u8) -> bool {
     // SAFETY: the bitmap is `side` square, 32 bits, which is the picture's
     // length; every handle made here is released here.
     unsafe {
@@ -348,6 +356,11 @@ fn draw(window: HWND, picture: &Picture, x: i32, y: i32, alpha: u8) -> bool {
             let out = std::slice::from_raw_parts_mut(bits.cast::<u8>(), picture.rgba.len());
             for (to, from) in out.as_chunks_mut::<4>().0.iter_mut().zip(picture.rgba.as_chunks::<4>().0) {
                 *to = [from[2], from[1], from[0], from[3]];
+            }
+            if left {
+                for row in out.chunks_exact_mut(picture.side as usize * 4) {
+                    row.as_chunks_mut::<4>().0.reverse();
+                }
             }
             let old = SelectObject(memory, bitmap);
             let (at, from, size) = (POINT { x, y }, POINT { x: 0, y: 0 }, SIZE { cx: side, cy: side });
@@ -387,20 +400,22 @@ struct Stroll {
     act: Act,
     left: bool,
     hop: f32,
-    clock: f32,
+    clock: f64,
     rng: Rng,
 }
 
 /// How to draw it this frame: looking left, its move, and which picture of it.
 struct Frame {
-    pose: (bool, Play, u32),
+    left: bool,
+    play: Play,
+    clock: f64,
     lift: f32,
     alpha: u8,
 }
 
 impl Stroll {
     fn step(&mut self, dt: f32, min: f32, max: f32, scale: f32) -> Frame {
-        self.clock += dt;
+        self.clock += f64::from(dt);
         let (mut play, mut lift, mut alpha) = (Play::Idle, 0.0f32, 255u8);
         self.act = match self.act {
             Act::Standing(left) if left > 0.0 => {
@@ -438,7 +453,7 @@ impl Stroll {
             alpha = 255;
         }
         self.x = self.x.clamp(min, max);
-        Frame { pose: (self.left, play, (f64::from(self.clock) * buddy3d::FRAMES) as u32), lift, alpha }
+        Frame { left: self.left, play, clock: self.clock, lift, alpha }
     }
 
     fn poked(&mut self) {
@@ -478,7 +493,11 @@ pub(super) fn run(shared: Arc<Shared>, tell: Sender<Asked>, wake: Box<dyn Fn() +
         let mut asked_windows: Option<Instant> = None;
         let mut windows_ok = true;
         let mut scale = 0.0f32;
-        let mut pictures: HashMap<(bool, Play, u32), Picture> = HashMap::new();
+        let mut pictures: HashMap<(Play, u32), Picture> = HashMap::new();
+        // What it does and since when; and the moment it came out of, and when.
+        let mut doing = (Play::Idle, 0.0f64);
+        let mut leaving: Option<((Play, f64), f64)> = None;
+        let mut stepped = Instant::now();
         let mut drawn_for = None;
         let mut shown = None;
         let mut window: HWND = null_mut();
@@ -607,24 +626,41 @@ pub(super) fn run(shared: Arc<Shared>, tell: Sender<Asked>, wake: Box<dyn Fn() +
             }
             let size = SIZE_AT_96 * scale;
             let (min, max) = (area.left as f32 + size / 2.0, area.right as f32 - size / 2.0);
-            let mut frame = stroll.step(FRAME_MS as f32 / 1000.0, min, max.max(min), scale);
+            // As long as it really was, or it would walk unevenly.
+            let passed = stepped.elapsed().as_secs_f32().min(0.1);
+            stepped = Instant::now();
+            let frame = stroll.step(passed, min, max.max(min), scale);
+            if doing.0 != frame.play {
+                leaving = Some(((doing.0, frame.clock - doing.1), frame.clock));
+                doing = (frame.play, frame.clock);
+            }
             // The moves go round, so every picture is drawn once.
-            let (left, play, n) = &mut frame.pose;
-            *n %= ((buddy3d::length(&dressed, *play) * buddy3d::FRAMES).round() as u32).max(1);
-            let (left, play, t) = (*left, *play, (f64::from(*n) + 0.5) / buddy3d::FRAMES);
-            if let Entry::Vacant(free) = pictures.entry(frame.pose) {
-                if let Some(p) = picture(&dressed, size, left, play, t) {
-                    free.insert(p);
+            let step = ((frame.clock - doing.1) * PICTURES) as u32 % ((buddy3d::length(&dressed, frame.play) * PICTURES).round() as u32).max(1);
+            let at = (frame.play, f64::from(step) / PICTURES);
+            leaving = leaving.filter(|(_, since)| frame.clock - since < BLEND);
+            // On the way from one move to another none of them is kept.
+            let passing = leaving.and_then(|(was, since)| {
+                let left = 1.0 - ((frame.clock - since) / BLEND) as f32;
+                picture(&dressed, size, at, Some((was, left * left * (3.0 - 2.0 * left))))
+            });
+            let key = (frame.play, step);
+            if passing.is_none() && !pictures.contains_key(&key) {
+                if pictures.values().map(|p| p.rgba.len()).sum::<usize>() > KEEP {
+                    pictures.retain(|(play, _), _| *play == frame.play);
+                }
+                if let Some(p) = picture(&dressed, size, at, None) {
+                    pictures.insert(key, p);
                 }
             }
-            if let Some(p) = pictures.get(&frame.pose) {
+            let mixed = passing.as_ref().map(|_| frame.clock.to_bits());
+            if let Some(p) = passing.as_ref().or_else(|| pictures.get(&key)) {
                 let top = area.bottom - p.side as i32 + p.under - (frame.lift + raise).round() as i32;
                 let x = (stroll.x - p.side as f32 / 2.0).round() as i32;
                 // Standing still costs nothing.
-                let now = (frame.pose, x, top, frame.alpha, p.side);
+                let now = (key, mixed, frame.left, x, top, frame.alpha, p.side);
                 if shown != Some(now) {
                     shown = Some(now);
-                    if !draw(window, p, x, top, frame.alpha) && !refused {
+                    if !draw(window, p, frame.left, x, top, frame.alpha) && !refused {
                         refused = true;
                         log::error("desktop buddy: Windows refused to draw it");
                     }

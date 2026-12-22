@@ -350,18 +350,18 @@ fn met(seed: &str, done: quiz::Done, hatched: bool, taken: &[Species]) -> Met {
 /// next picture of it too. `None`: nothing should move. For the one or two a
 /// page is about; a list of them uses `aura_time`.
 pub fn alive(ui: &egui::Ui, d: &Dressed, moves: bool) -> Option<f64> {
-    if !moves || !ui.input(|i| i.focused) {
+    if !moves || !kit::smooth::watched(ui.ctx()) {
         return None;
     }
-    ui.ctx().request_repaint_after(Duration::from_secs_f64(1.0 / buddy3d::FRAMES));
+    kit::smooth::next(ui.ctx());
     aura_time(ui, d, moves).or_else(|| Some(ui.input(|i| i.time)))
 }
 
 /// The time that moves a buddy's aura; asks for the next picture of it too.
 /// `None`: it has none, or nothing should move.
 pub fn aura_time(ui: &egui::Ui, d: &Dressed, moves: bool) -> Option<f64> {
-    let aura = d.buddy.aura.as_ref().filter(|_| moves && ui.input(|i| i.focused))?;
-    ui.ctx().request_repaint_after(Duration::from_secs_f64(kit::aura::next_frame(aura)));
+    d.buddy.aura.as_ref().filter(|_| moves && kit::smooth::watched(ui.ctx()))?;
+    kit::smooth::next(ui.ctx());
     Some(ui.input(|i| i.time))
 }
 
@@ -433,6 +433,8 @@ pub struct BuddyUi {
     rerolling: bool,
     /// The part of its page shown.
     pub(super) tab: page::Tab,
+    /// The guestbook shows every line, not only the newest.
+    all_guests: bool,
     up: Option<Up>,
     pub mood: Mood,
     /// Who came in last: they stand beside it while it waves.
@@ -536,6 +538,7 @@ impl Default for BuddyUi {
             how_we_met: false,
             rerolling: false,
             tab: Default::default(),
+            all_guests: false,
             up: None,
             mood: Mood::UpToDate,
             rink: false,
@@ -1145,7 +1148,7 @@ impl BuddyUi {
         let lamps = igloo.uses(Item::PathLamps).then_some(Item::PathLamps);
         for item in igloo.dome_light().into_iter().chain(lamps) {
             let n = finishes::shown(&igloo.finishes, Thing::Item(item));
-            let time = ui.input(|i| (moves && i.focused).then_some(i.time));
+            let time = (moves && kit::smooth::watched(ui.ctx())).then(|| ui.input(|i| i.time));
             kit::finish::paint(ui.painter(), n, time, |p| igloo_art::paint_lights(p, item, place));
         }
         corner::paint(ui, igloo, place, left, ground, moves, k, lamps.is_some());
@@ -1671,13 +1674,13 @@ impl BuddyUi {
     /// The tray icon's words for how things are.
     pub fn tray_line(&self, name: &str) -> String {
         match self.mood {
-            Mood::Update(n) => format!("{name} has a parcel: {} waiting", kit::plural(n, "update")),
+            Mood::Update(n) => format!("{name}: {} waiting", kit::plural(n, "update")),
             Mood::Installing(_) => format!("{name} is keeping an eye on the work"),
-            Mood::FriendIn => format!("{name} is waving: {} came in", self.visitor.as_ref().map_or("a friend", lineup::owner)),
-            Mood::ServerAsleep => format!("{name} is {}: the server's asleep", if self.jams() { "dancing" } else { "on watch" }),
+            Mood::FriendIn => format!("{name} is waving: {} is online", self.visitor.as_ref().map_or("a friend", lineup::owner)),
+            Mood::ServerAsleep => format!("{name} is {}: the server is off", if self.jams() { "dancing" } else { "on watch" }),
             Mood::Broke => format!("{name} is worried: something broke"),
             Mood::UpToDate => match self.up {
-                Some(Up::Missing) => format!("{name} thinks it's missing something"),
+                Some(Up::Missing) => format!("{name} has a few questions for you"),
                 _ if self.jams() => format!("{name} is dancing: all up to date"),
                 _ if self.happy => format!("{name} is happy: all up to date"),
                 Some(Up::Late) => format!("{name} is up late with you: all up to date"),

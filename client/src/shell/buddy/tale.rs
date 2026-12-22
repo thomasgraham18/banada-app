@@ -131,7 +131,7 @@ pub fn sits_down(m: &mut Memories, species: Species, stage: Stage, name: &str, t
     m.walrus.day = today.to_owned();
     // A hint about their own buddy among every few words of lore.
     let hints = walrus::hints(species);
-    let lore: Vec<&str> = walrus::LORE.iter().chain(keeper::WALRUS).chain(if m.walrus.named { walrus::NAMED } else { &[] }).copied().collect();
+    let lore: Vec<&str> = walrus::LORE.iter().chain(keeper::WALRUS).chain(keeper::WALRUS_ON_HUNTER).chain(if m.walrus.named { walrus::NAMED } else { &[] }).copied().collect();
     let mut lines = Vec::new();
     for (i, few) in lore.chunks(2).enumerate() {
         lines.extend(hints.get(i).map(|l| (*l, name)));
@@ -172,7 +172,7 @@ impl Aside {
 /// What Nana Moss says this time: about one time in three, about this buddy.
 pub fn nana(species: Species, name: &str, dice: &mut Dice) -> String {
     let line = if dice.roll(3) == 0 { villagers::nana_on(species) } else { {
-        let all: Vec<&str> = villagers::NANA.iter().chain(keeper::NANA).copied().collect();
+        let all: Vec<&str> = villagers::NANA.iter().chain(keeper::NANA).chain(keeper::NANA_ON_HUNTER).copied().collect();
         all[dice.roll(all.len())]
     } };
     line.replace("{name}", name)
@@ -231,7 +231,7 @@ mod tests {
             lines.extend(story.elder.iter().chain(walrus::hints(species)).copied());
             lines.push(villagers::nana_on(species));
         }
-        lines.extend([walrus::LORE, walrus::NAME, walrus::NAMED, villagers::NANA, villagers::PIP, keeper::ABOUT, keeper::NANA, keeper::PIP, keeper::WALRUS, keeper::SAYS].into_iter().flatten().copied());
+        lines.extend([walrus::LORE, walrus::NAME, walrus::NAMED, villagers::NANA, villagers::PIP, keeper::ABOUT, keeper::NANA, keeper::PIP, keeper::WALRUS, keeper::SAYS, keeper::FOREMAN, keeper::WALRUS_ON_HUNTER, keeper::NANA_ON_HUNTER].into_iter().flatten().copied());
         let bad: Vec<(usize, &str)> = lines
             .iter()
             .filter_map(|line| {

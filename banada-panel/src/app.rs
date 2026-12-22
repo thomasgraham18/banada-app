@@ -149,6 +149,7 @@ impl App {
         let like = &self.config.mc;
         let new = mccp_panel::Settings {
             java: like.java.clone(),
+            me: like.me.clone(),
             memory_min_mb: like.memory_min_mb,
             memory_max_mb: like.memory_max_mb,
             ..Default::default()

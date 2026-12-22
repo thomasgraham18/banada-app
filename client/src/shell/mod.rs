@@ -13,6 +13,7 @@ mod player;
 mod settings_page;
 mod sign_in;
 mod snow_run;
+mod window_size;
 mod space_page;
 #[cfg(feature = "ui-testing")]
 mod test_control;
@@ -41,6 +42,7 @@ use crate::{
         help::history::History,
         desk_buddy::{Asked, DeskBuddy},
         media::{Command, Media},
+        taskbar::{Buttons, Taskbar},
         voice::Voice,
         jam::Jam,
         games_running::GameWatch,
@@ -129,6 +131,8 @@ pub enum Nav {
     StopJam,
     /// Home's Thaw & Order line: the whole list, in the game room.
     Rulings,
+    /// "Level up" on the buddy's page: buy the next level.
+    LevelUp,
 }
 
 pub struct App {
@@ -206,12 +210,17 @@ pub struct App {
     close_when_idle: bool,
     /// The tray icon (`None` if Windows wouldn't make one: then closing quits).
     tray: Option<Tray>,
+    /// The music buttons on the taskbar's preview (`None` off Windows).
+    taskbar: Option<Taskbar>,
     /// Raised by a second Banada start, a pop-up click or the tray.
     show: ShowRequest,
     /// The window is hidden: Banada runs in the tray.
     hidden: bool,
+    /// How big the window opens, and keeping what the player makes it.
+    window_size: window_size::WindowSize,
     /// Quit for real (the tray's Quit, an update, "Close anyway").
     quitting: bool,
+    screen: crate::services::screen::Screen,
     /// Debug builds: `BANADA_SCREENSHOT` (see `services::screenshot`).
     #[cfg(debug_assertions)]
     screenshot: crate::services::screenshot::Screenshot,
@@ -294,9 +303,12 @@ impl App {
             close_blocked: false,
             close_when_idle: false,
             tray: Tray::new(&cc.egui_ctx),
+            taskbar: window_number(cc).and_then(|window| Taskbar::new(window, &cc.egui_ctx)),
             show,
             hidden: background::started_in_tray(),
             quitting: false,
+            screen: Default::default(),
+            window_size: Default::default(),
             #[cfg(debug_assertions)]
             screenshot: crate::services::screenshot::Screenshot::from_env(),
             #[cfg(feature = "ui-testing")]
@@ -1368,6 +1380,33 @@ impl Drop for Stuck {
     }
 }
 
+/// The window as Windows knows it (its `HWND`).
+fn window_number(cc: &eframe::CreationContext<'_>) -> Option<isize> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match cc.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(window) => Some(window.hwnd.get()),
+        _ => None,
+    }
+}
+
+impl App {
+    /// Previous, play or pause and next on the taskbar's preview, for what the
+    /// music player shows (also on the games' pages, and while minimized). The
+    /// same switch turns both off.
+    fn taskbar_music(&mut self, ctx: &egui::Context) {
+        let Some(taskbar) = &mut self.taskbar else { return };
+        let on = !self.settings.get().skip_player;
+        for command in taskbar.pressed() {
+            if on {
+                self.media.send(command);
+                ctx.request_repaint();
+            }
+        }
+        let track = if on { self.media.track() } else { None };
+        taskbar.show(track.as_ref().map(Buttons::of));
+    }
+}
+
 impl eframe::App for App {
     /// Runs before every frame, and also while the window is hidden in the
     /// tray: background work (checks, tasks, updates) and the tray's clicks.
@@ -1388,6 +1427,7 @@ impl eframe::App for App {
                 TrayAsk::Quit => self.quit(ctx),
             }
         }
+        self.taskbar_music(ctx);
         self.desk_buddy(ctx);
         if self.show.take() {
             self.show_window(ctx);
@@ -1409,6 +1449,8 @@ impl eframe::App for App {
         if self.hidden {
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         }
+        self.screen.look(ctx.input(|i| i.focused));
+        kit::smooth::set(self.settings.get().graphics);
         #[cfg(debug_assertions)]
         self.screenshot.poll(&ctx);
         if self.jam.asking() {
@@ -1431,6 +1473,9 @@ impl eframe::App for App {
             || self.buddy.has_the_window(&self.settings)
             || self.wrapped.is_open();
         let room = if fixed { kit::zoom::WHOLE_WINDOW } else { kit::zoom::ROOM };
+        if !self.hidden {
+            self.window_size.update(&ctx, &mut self.settings);
+        }
         if let Some(zoom) = kit::zoom::update(&ctx, self.settings.get().zoom, room) {
             self.settings.update(|s| s.zoom = zoom);
         }
@@ -1753,6 +1798,10 @@ impl eframe::App for App {
             Some(Nav::Rulings) => {
                 self.games.room.side.open_rulings();
                 self.go(Page::GameNight);
+            }
+            Some(Nav::LevelUp) => {
+                self.games.igloo.update(|s| crate::games::levels::buy(s, 1));
+                ctx.request_repaint();
             }
             Some(Nav::Wave(visit)) => {
                 let ctx = ui.ctx().clone();

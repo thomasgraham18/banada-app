@@ -15,4 +15,11 @@ fn main() {
             panic!("could not embed the exe icon: {e}");
         }
     }
+    // Seen by the graphics drivers (`main.rs`): on a PC with two graphics
+    // cards, run on the fast one.
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        for name in ["NvOptimusEnablement", "AmdPowerXpressRequestHighPerformance"] {
+            println!("cargo:rustc-link-arg-bins=/EXPORT:{name},DATA");
+        }
+    }
 }

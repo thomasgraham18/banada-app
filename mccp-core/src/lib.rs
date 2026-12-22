@@ -19,6 +19,7 @@
 //! * [`time`]: UTC dates for file names and messages.
 
 pub mod error;
+pub mod mcactions;
 pub mod mcbackup;
 pub mod mccreate;
 pub mod mcupdate;

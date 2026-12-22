@@ -19,6 +19,12 @@ pub fn page<R>(ui: &mut egui::Ui, id: &str, body: impl FnOnce(&mut egui::Ui) -> 
         .show(ui, |ui| {
             egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).show(ui, |ui| {
                 ui.set_max_width((ui.available_width() - BAR - 12.0).min(MAX_WIDTH));
+                // A page rises into place and fades in when it is opened.
+                let here = arrival(ui, "page", id, 0.22);
+                if here < 1.0 {
+                    ui.multiply_opacity(here);
+                    ui.add_space((1.0 - here) * 14.0);
+                }
                 body(ui);
                 ui.add_space(16.0);
             });
@@ -167,7 +173,10 @@ pub fn rail_row(ui: &mut egui::Ui, dot: Color32, title: &str, line: &str, tag: O
         let galley = p.layout_no_wrap(words.to_owned(), font, color);
         p.galley(egui::pos2(rect.left() + 28.0, rect.top() + y), galley, color);
     };
-    text(&clipped, 7.0, title, bold(13.5), kit::pal::text());
+    // The name ends in "…" rather than running into the tag.
+    let mut job = egui::text::LayoutJob::simple_singleline(title.to_owned(), bold(13.5), kit::pal::text());
+    job.wrap = egui::text::TextWrapping::truncate_at_width((right - rect.left() - 28.0).max(0.0));
+    clipped.galley(egui::pos2(rect.left() + 28.0, rect.top() + 7.0), painter.layout_job(job), kit::pal::text());
     if !line.is_empty() {
         let under = ui.painter().with_clip_rect(rect.shrink2(vec2(8.0, 0.0)).intersect(ui.clip_rect()));
         text(&under, 26.0, line, regular(12.0), kit::pal::muted());
@@ -184,4 +193,25 @@ pub fn line_row<A>(ui: &mut egui::Ui, dot: Color32, words: &str, actions: impl F
         actions(ui)
     })
     .inner
+}
+
+/// How far along the arrival of `what` in `slot` is, 0 to 1: it starts over
+/// when another thing takes the slot, or this one has been away.
+pub fn arrival(ui: &egui::Ui, slot: &str, what: &str, seconds: f64) -> f32 {
+    let key = egui::Id::new(("arrival", slot));
+    let what = egui::Id::new(what);
+    let now = ui.input(|i| i.time);
+    let frame = ui.ctx().cumulative_frame_nr();
+    // (the thing, when it came, the last frame it was drawn)
+    let last: Option<(egui::Id, f64, u64)> = ui.data(|d| d.get_temp(key));
+    let since = match last {
+        Some((id, since, seen)) if id == what && frame.saturating_sub(seen) <= 1 => since,
+        _ => now,
+    };
+    ui.data_mut(|d| d.insert_temp(key, (what, since, frame)));
+    let t = ((now - since) / seconds).clamp(0.0, 1.0) as f32;
+    if t < 1.0 {
+        ui.ctx().request_repaint();
+    }
+    1.0 - (1.0 - t).powi(3)
 }

@@ -1,6 +1,6 @@
 //! Settings: what the app opens on, and where it keeps its files.
 
-use banada_ui::{self as kit, space, text_strong, Theme};
+use banada_ui::{self as kit, smooth::Graphics, space, text_strong, Theme};
 use eframe::egui::{self, Margin, RichText};
 
 use super::{page_frame, sign_in};
@@ -153,6 +153,15 @@ fn look_card(ui: &mut egui::Ui, cx: &mut Cx) {
             ui.label(RichText::new(describe(theme)).color(kit::pal::muted()));
         });
         ui.add_space(space::S);
+        let graphics = cx.settings.get().graphics;
+        let chosen = Graphics::ALL.iter().position(|g| *g == graphics).unwrap_or(1);
+        ui.horizontal_wrapped(|ui| {
+            if let Some(side) = kit::segmented(ui, Graphics::ALL.map(Graphics::label), chosen, [kit::accent(); 3], true) {
+                cx.settings.update(|s| s.graphics = Graphics::ALL[side]);
+            }
+            ui.label(RichText::new(format!("Graphics. {}", graphics.about())).color(kit::pal::muted()));
+        });
+        ui.add_space(space::S);
         ui.horizontal_wrapped(|ui| {
             if let Some(zoom) = kit::zoom::picker(ui, cx.settings.get().zoom) {
                 cx.settings.update(|s| s.zoom = zoom);
@@ -179,14 +188,14 @@ fn habits_card(ui: &mut egui::Ui, cx: &mut Cx) {
         ui.add_space(space::S);
         let mut tray = !cx.settings.get().quit_on_close;
         let keep = ui
-            .checkbox(&mut tray, "Keep Banada in the tray when I close the window")
+            .checkbox(&mut tray, "Keep Banada running by the clock when I close it")
             .on_hover_text("From there it can tell you when a pack has a new version. Right-click its icon to quit.");
         if keep.changed() {
             cx.settings.update(|s| s.quit_on_close = !tray);
         }
         if cfg!(windows) {
             let mut start = crate::services::background::starts_with_windows();
-            if ui.checkbox(&mut start, "Start Banada in the tray when I sign in to Windows").changed() {
+            if ui.checkbox(&mut start, "Start Banada by the clock when I sign in to Windows").changed() {
                 if let Err(why) = crate::services::background::set_start_with_windows(start) {
                     cx.notes.push(crate::services::notify::Level::Error, "Couldn't change the start-up setting", why);
                 }
@@ -212,7 +221,8 @@ fn habits_card(ui: &mut egui::Ui, cx: &mut Cx) {
         }
         let mut player = !cx.settings.get().skip_player;
         let shown = ui.checkbox(&mut player, "Show the music player").on_hover_text(
-            "While Spotify or another player is playing or paused on this PC, a small player shows at the bottom of Banada. \
+            "While Spotify or another player is playing or paused on this PC, a small player shows at the bottom of Banada, and \
+             Banada's preview on the taskbar gets Previous, Play or Pause and Next. \
              It needs no sign-in, and what you listen to stays on your PC unless you press Play in voice, which sends that \
              song to Banada Bot.",
         );
@@ -486,7 +496,7 @@ fn sharing_card(ui: &mut egui::Ui, cx: &mut Cx) {
         }
         ui.add_space(space::S);
         let mut offline = cx.settings.get().appear_offline;
-        let box_ = ui.checkbox(&mut offline, "Appear Offline").on_hover_text("Your buddy stays in their lineup, but looks like you're away.");
+        let box_ = ui.checkbox(&mut offline, "Appear Offline").on_hover_text("Friends still see your buddy, but you look offline.");
         if box_.changed() {
             cx.settings.update(|s| s.appear_offline = offline);
         }
@@ -495,7 +505,7 @@ fn sharing_card(ui: &mut egui::Ui, cx: &mut Cx) {
         }
         let mut heard = !cx.settings.get().skip_games_talk;
         let games = ui.checkbox(&mut heard, "Friends hear about my games").on_hover_text(
-            "Thaw & Order: rulings about wins and losses against friends, for everyone in the lineup. Off, none are about you.",
+            "Thaw & Order: Mr. Walrus jokes about who beat who, and friends see it. Off, none mention you.",
         );
         if games.changed() {
             cx.settings.update(|s| s.skip_games_talk = !heard);

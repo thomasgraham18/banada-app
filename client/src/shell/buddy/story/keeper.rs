@@ -49,4 +49,34 @@ pub const SAYS: &[&str] = &[
     "Lanterns: all lit. You may carry on.",
     "It's Ellie Mae. Ellie is for strangers. There are no strangers here.",
     "I heard my full name. I know what I did. I'd do it again.",
+    "The spot by the fire is Hunter's. I keep it warm for him. That's the whole job.",
 ];
+
+// ------------------------------------------------------------- Hunter ---
+// Hunter, the foreman of Brick by Brick: the owner's first cat, orange,
+// stoic, wise and very loving. He was here before the village: he came in
+// out of the cold one day, sat down by the fire and stayed, and the village
+// was built around that spot. He has no nickname and he never says a word:
+// the others speak of him. He is always here, always home; nothing about
+// him is ever sad. The owner has read every line: ask him before changing
+// or adding any.
+
+/// What a buddy says of him while bricks are cut.
+pub const FOREMAN: &[&str] = &[
+    "Hunter's on the wall. Watching. I've never cut a brick so straight in my life.",
+    "Hunter blinked at my brick. Slowly. That's a yes. I think that's a yes.",
+    "Hunter moved one brick with his paw. An inch. It was right. It's always right.",
+    "The crew says: foreman's watching. Look busy. No, be busy. He can tell.",
+    "Hunter nodded at the east wall. The crew has been proud all week.",
+];
+
+/// Mr. Walrus about him.
+pub const WALRUS_ON_HUNTER: &[&str] = &[
+    "I pay the crew. They work for Hunter. I've made my peace with it.",
+    "Hunter was here before the village. No nickname. He never needed one.",
+    "Hunter came in out of the cold one day and sat by my fire. Never said why. He stayed.",
+    "Took Hunter a year to sit by me. Now he sits nowhere else. Best company I ever kept.",
+];
+
+/// Nana Moss about him.
+pub const NANA_ON_HUNTER: &[&str] = &["Hunter sits with you and says nothing, and you feel better. I can't cook that."];
