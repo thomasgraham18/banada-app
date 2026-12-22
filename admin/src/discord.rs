@@ -39,11 +39,12 @@ use banada_core::{
     gamenight_result::NightGame,
     voice::{VoiceAnswer, VoicePlay},
 };
+use mccp_core::mchelper::{self, Progress, Why};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::{
-    accounts::People,
+    accounts::{ChosenRole, People},
     buddies::{Lineup, News, What},
     gamenight::Post as NightPost,
     inbox::Post,
@@ -215,6 +216,18 @@ impl BotLink {
         serde_json::from_value(answer).map_err(|_| "The Discord bot's answer makes no sense.".into())
     }
 
+    /// Everyone in the owner's server, bots left out.
+    pub fn members(&self) -> Result<Vec<crate::community::Member>, String> {
+        let answer = self.call(reqwest::Method::GET, "members", None).map_err(|why| {
+            if why.contains("doesn't know Banada yet") {
+                "The Discord bot can't list members yet. Update and restart the bot.".to_owned()
+            } else {
+                why
+            }
+        })?;
+        serde_json::from_value(answer).map_err(|_| "The Discord bot's answer makes no sense.".into())
+    }
+
     /// The roles of the owner's server, highest first.
     pub fn roles(&self) -> Result<Vec<GuildRole>, String> {
         let answer = self.call(reqwest::Method::GET, "roles", None).map_err(|why| {
@@ -253,6 +266,39 @@ impl BotLink {
         self.call(reqwest::Method::PUT, "faces", Some(&json!({ "faces": faces }))).map(|_| ())
     }
 
+    /// Who is signed in and waiting to be let in, for the helper.
+    pub fn waiting(&self, list: &WaitingList) -> Result<(), String> {
+        self.call(reqwest::Method::PUT, "waiting", Some(&serde_json::to_value(list).map_err(|e| e.to_string())?))
+            .map(|_| ())
+    }
+
+    /// A restart the helper asked for and nobody has answered yet. An id that
+    /// isn't one of the bot's is refused, so it never reaches a URL or a file.
+    pub fn asks(&self) -> Result<Option<RestartAsk>, String> {
+        #[derive(Deserialize)]
+        struct Asks {
+            restart: Option<RestartAsk>,
+        }
+        let nonsense = || "The Discord bot's answer makes no sense.".to_owned();
+        let asks: Asks = serde_json::from_value(self.call(reqwest::Method::GET, "asks", None)?).map_err(|_| nonsense())?;
+        match asks.restart {
+            Some(ask) if !mchelper::valid_id(&ask.id) => Err(nonsense()),
+            ask => Ok(ask),
+        }
+    }
+
+    /// What became of an ask.
+    pub fn answer_ask(&self, id: &str, state: Progress, why: Option<Why>) -> Result<(), String> {
+        if !mchelper::valid_id(id) {
+            return Err("That isn't one of the bot's asks.".into());
+        }
+        let mut body = json!({ "state": state });
+        if let Some(why) = why {
+            body["why"] = json!(why);
+        }
+        self.call(reqwest::Method::PUT, &format!("asks/{id}"), Some(&body)).map(|_| ())
+    }
+
     pub fn alert(&self, a: &Alert) -> Result<(), String> {
         self.call(reqwest::Method::POST, "alert", Some(&serde_json::to_value(a).map_err(|e| e.to_string())?))
             .map(|_| ())
@@ -262,6 +308,34 @@ impl BotLink {
         self.call(reqwest::Method::PUT, "status", Some(&serde_json::to_value(s).map_err(|e| e.to_string())?))
             .map(|_| ())
     }
+}
+
+/// Did a call fail because the bot is from before it knew the route?
+pub fn is_old_bot(why: &str) -> bool {
+    why.contains("doesn't know Banada yet")
+}
+
+/// The accounts waiting to be let in, and the role that lets them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WaitingList {
+    pub role: Option<ChosenRole>,
+    pub people: Vec<Newcomer>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Newcomer {
+    #[serde(rename = "discordId")]
+    pub discord_id: String,
+    pub name: String,
+    pub username: String,
+}
+
+/// A restart asked for in Discord.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct RestartAsk {
+    pub id: String,
+    /// Unix seconds.
+    pub at: u64,
 }
 
 /// What the bot knows about one Discord user.
