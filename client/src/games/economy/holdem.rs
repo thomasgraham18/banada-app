@@ -14,8 +14,10 @@ use banada_core::{
     holdem::{Answer, Due, Kind, Mark, Phase},
 };
 
+use banada_core::shells::Shells;
+
 use super::{
-    earn_small,
+    earn, worth, SOLO_PLAYED_MINUTES, SOLO_WON_MINUTES,
     pot::{self, Owes, Whose},
 };
 pub use super::pot::{date_returned, undo};
@@ -35,12 +37,21 @@ const MOST_CHIPS: u32 = 65;
 
 /// A solo game ended with the player at `place` (1 won; giving up is last).
 /// `None`: today's game was counted already, so this one pays nothing.
-pub fn solo_prize(save: &mut IglooSave, place: usize) -> Option<u32> {
+pub fn solo_prize(save: &mut IglooSave, place: usize) -> Option<Shells> {
     if std::mem::replace(&mut save.today.poker_solo, true) {
         return None;
     }
-    let shells = place.checked_sub(1).and_then(|i| SOLO_PRIZE.get(i)).copied().unwrap_or(0);
-    Some(earn_small(save, shells))
+    let shells = solo_worth(save, place);
+    Some(earn(save, shells))
+}
+
+/// What a place in the day's first game pays.
+pub fn solo_worth(save: &IglooSave, place: usize) -> Shells {
+    match place {
+        1 => worth(save, SOLO_WON_MINUTES, SOLO_PRIZE[0]),
+        2 => worth(save, SOLO_PLAYED_MINUTES, SOLO_PRIZE[1]),
+        _ => Shells::ZERO,
+    }
 }
 
 /// The shells a seat costs.

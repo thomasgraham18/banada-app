@@ -1,7 +1,6 @@
 //! A Polar Pulse ride as a picture: the sky, the ice with its beat marks,
 //! what is in the way, the buddy on its floe, and the numbers on top.
 
-use banada_core::shells::Shells;
 use super::{
     pulse::{Phase, Ride, OUCH},
     *,
@@ -430,8 +429,8 @@ impl View<'_> {
             }
             Phase::Home(haul) => {
                 let mut brings: Vec<String> = vec![];
-                if haul.shells > 0 {
-                    brings.push(format!("+{} shells", Shells::from(haul.shells).words()));
+                if !haul.shells.is_zero() {
+                    brings.push(format!("+{} shells", haul.shells.words()));
                 }
                 if haul.pearls > 0 {
                     brings.push(kit::plural(haul.pearls as usize, "new pearl"));

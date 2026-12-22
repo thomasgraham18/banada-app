@@ -8,6 +8,7 @@
 use banada_core::{
     buddy::{Buddy, Feat, Stage},
     holdem::{best, mine, Category, Deck, Game, Hand, Move, Rng, Who, SEATS, START},
+    shells::Shells,
 };
 use banada_ui::buddy::{Dressed, Hat};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -87,7 +88,7 @@ pub struct Returned {
 impl From<Vec<serde_json::Value>> for Returned {
     fn from(n: Vec<serde_json::Value>) -> Returned {
         let at = |i: usize| n.get(i).and_then(serde_json::Value::as_u64).unwrap_or(0);
-        let room = n.get(3).is_some_and(|v| v.as_u64() != Some(0));
+        let room = n.get(3).is_some_and(|v| v.as_u64() != Some(0u32.into()));
         Returned { ticket: at(0), shells: u32::try_from(at(1)).unwrap_or(u32::MAX), at: at(2), room }
     }
 }
@@ -126,7 +127,7 @@ pub struct Solo {
     pub places: Vec<usize>,
     /// What it paid; `None` for a game after the day's first.
     #[serde(default)]
-    pub paid: Option<u32>,
+    pub paid: Option<Shells>,
 }
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
@@ -432,16 +433,16 @@ mod tests {
     #[test]
     fn the_walrus_pays_the_first_game_of_the_day() {
         let mut save = IglooSave::default();
-        assert_eq!(solo_prize(&mut save, 1), Some(15));
+        assert_eq!(solo_prize(&mut save, 1), Some(15u32.into()));
         assert_eq!(solo_prize(&mut save, 1), None);
         assert_eq!(save.shells, 15);
         // A new day, by Banada's own count.
         crate::games::economy::opened(&mut save, 9);
         let before = save.shells;
-        assert_eq!(solo_prize(&mut save, 2), Some(5));
+        assert_eq!(solo_prize(&mut save, 2), Some(5u32.into()));
         assert_eq!(save.shells, before + 5);
         crate::games::economy::opened(&mut save, 10);
-        assert_eq!(solo_prize(&mut save, 3), Some(0));
+        assert_eq!(solo_prize(&mut save, 3), Some(0u32.into()));
     }
 
     #[test]
@@ -450,7 +451,7 @@ mod tests {
         save.poker.solo = Some(Solo::start(2, seats(4)));
         give_up(&mut save);
         let solo = save.poker.solo.as_ref().unwrap();
-        assert_eq!((solo.place(), solo.paid, save.today.poker_solo, save.shells), (Some(5), Some(0), true, 0u32.into()));
+        assert_eq!((solo.place(), solo.paid, save.today.poker_solo, save.shells), (Some(5), Some(0u32.into()), true, 0u32.into()));
         assert!(feats(&save).is_empty());
     }
 

@@ -391,7 +391,7 @@ fn landmark_shells_are_paid_once_even_after_a_thaw() {
     let mut s = IglooSave::default();
     let ten = friends(10);
     assert_eq!(build_all(&mut s, &ten), sh(25 + 50 + 75 + 200 + 100 + 150 + 250 + 400));
-    assert_eq!(thaw(&mut s, Memory::WarmMittens, 30).unwrap().bonus, sh(u64::from(economy::FIRST_THAW)));
+    assert_eq!(thaw(&mut s, Memory::WarmMittens, 30).unwrap().bonus, sh(u64::from(economy::FIRST_THAW)), "with no crew, the least");
     assert_eq!(build_all(&mut s, &ten), Shells::ZERO, "the ice rink pays nothing either");
     assert_eq!(thaw(&mut s, Memory::LongNights, 60).unwrap().bonus, Shells::ZERO);
 }
@@ -417,7 +417,8 @@ fn a_load_is_twenty_minutes_of_the_crew() {
     assert_eq!(load(&s), sh(1_200));
     work(&mut s, 30 * 60_000, 0, 0);
     assert_eq!((s.today.loads, s.today.load_made), (1, sh(600)));
-    assert_eq!(work(&mut s, 30 * 60_000, 0, 0).bonus, sh(u64::from(economy::BRICKS_ORDER)));
+    // Half an hour of the crew.
+    assert_eq!(work(&mut s, 30 * 60_000, 0, 0).bonus, sh(1_800));
 }
 
 #[test]
@@ -446,6 +447,9 @@ fn a_thaw_keeps_and_loses_the_right_things() {
     build_all(&mut s, &two);
     (s.shells, s.bricks.tools, s.bricks.crew) = (999u32.into(), [2, 1], [7, 3, 0, 0, 0, 0]);
     (s.bricks.pages, s.bricks.read_ms) = (5, 1234);
+    // A day of the village as it stood, before it melts.
+    let reward = minutes_of_work(&s, 24 * 60);
+    assert!(reward > sh(u64::from(economy::FIRST_THAW)));
     thaw(&mut s, Memory::EarlyRisers, 40).unwrap();
     let b = &s.bricks;
     // Seven landmarks and the two guest igloos as one.
@@ -453,7 +457,7 @@ fn a_thaw_keeps_and_loses_the_right_things() {
     assert_eq!((b.pages, b.read_ms), (5, 1234), "the ledger stays");
     assert!(b.built.is_empty() && b.guests.len() == 2);
     assert_eq!(b.globes, [Globe { night: 1, day: 40, landmarks: 8, friends: vec!["F0".into(), "F1".into()] }]);
-    assert_eq!(s.shells, sh(999 + u64::from(economy::FIRST_THAW)), "the purse stays");
+    assert_eq!(s.shells, sh(999) + reward, "the purse stays");
     build_all(&mut s, &two);
     thaw(&mut s, Memory::EarlyRisers, 70).unwrap();
     assert_eq!((s.bricks.count(Crew::Snowman), s.bricks.stars), (10, 17), "they stack; the rink counts");

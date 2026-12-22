@@ -845,7 +845,7 @@ fn footer(ui: &mut egui::Ui, desk: &Desk, friends: &[Friend]) {
     let (loads, part) = rules::order(save);
     let words = if save.today.brick_order { "Today's order · delivered".to_owned() } else { format!("Today's order · {loads} of {} loads", rules::LOADS) };
     small(painter, pos2(rect.left(), rect.top() + 6.0), Align2::LEFT_CENTER, &words, kit::accent());
-    let shells = format!("+{}", Shells::from(economy::BRICKS_ORDER).short());
+    let shells = format!("+{}", economy::worth(save, economy::BRICKS_ORDER_MINUTES, economy::BRICKS_ORDER).short());
     amount(painter, pos2(rect.left() + order - 40.0, rect.top() + 6.0), 14.0, igloo_art::paint_shell, &shells, kit::pal::amber());
     line(painter, pos2(rect.left(), rect.bottom() - 2.0), order, part, kit::accent());
     ui.interact(Rect::from_min_size(rect.min, vec2(order, 20.0)), ui.scope_id().with("order"), Sense::hover())

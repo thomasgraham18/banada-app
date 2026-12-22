@@ -1,6 +1,10 @@
 //! Where shells and treats come from and what treats do. Every source is
 //! paid once or capped per day, and "a day" is Banada's own count of days it
 //! was opened (`BuddySave::days`), which a clock turned back can't push.
+//!
+//! What Mr. Walrus pays grows with the village (`worth`): so many minutes of
+//! its work, and never less than the flat sum it used to be. Pots, table bets,
+//! gifts, landmarks and his help are flat.
 
 use banada_core::gamenight::{Due, MOST_GAME_DUE, MOST_NIGHT_DUE};
 use banada_core::{
@@ -9,7 +13,10 @@ use banada_core::{
     table::{Answer, Phase, Settled, BONUS_A_DAY, BONUS_SHELLS},
 };
 
-use super::save::{Held, IglooSave, Today};
+use super::{
+    bricks,
+    save::{Held, IglooSave, Today},
+};
 
 pub mod holdem;
 pub mod pot;
@@ -19,7 +26,8 @@ pub const DAILY: u32 = 20;
 pub const WELCOME: u32 = 100;
 pub const PEARL: u32 = 25;
 pub const REPLAY: u32 = 10;
-pub const REPLAYS_A_DAY: u32 = 50;
+/// Paid replays a day.
+pub const REPLAYS_A_DAY: u32 = 5;
 /// The first clear of each Night.
 pub const FIRST_CLEAR: [u32; 6] = [100, 150, 200, 250, 325, 400];
 pub const FISH_A_SARDINE: u32 = 25;
@@ -38,6 +46,25 @@ pub const BRICKS_ORDER: u32 = 25;
 pub const FIRST_THAW: u32 = 200;
 /// Sardines from the village's fishing hut.
 pub const HUT_SARDINES_A_WEEK: u32 = 3;
+/// How many minutes of the village's work each payout is worth.
+pub const OPENED_MINUTES: u64 = 10;
+pub const HANDS_MINUTES: u64 = 10;
+pub const BRICKS_DAY_MINUTES: u64 = 10;
+pub const BRICKS_ORDER_MINUTES: u64 = 30;
+pub const REPLAY_MINUTES: u64 = 5;
+pub const PEARL_MINUTES: u64 = 10;
+pub const FIRST_CLEAR_MINUTES: u64 = 60;
+pub const SOLO_WON_MINUTES: u64 = 10;
+pub const SOLO_PLAYED_MINUTES: u64 = 5;
+pub const TABLE_BONUS_MINUTES: u64 = 5;
+pub const VISIT_MINUTES: u64 = 5;
+pub const GREW_MINUTES: u64 = 24 * 60;
+pub const FIRST_THAW_MINUTES: u64 = 24 * 60;
+const GAME_DUE_MINUTES: u64 = 15;
+const NIGHT_DUE_MINUTES: u64 = 20;
+const BIG_DUE_MINUTES: u64 = 60;
+/// A night's due above this is for more than turning up.
+const SMALL_NIGHT_DUE: u32 = 10;
 /// This many treats in a week make the buddy a day older.
 pub const TREATS_A_WEEK: u32 = 5;
 
@@ -127,9 +154,21 @@ impl Trick {
     }
 }
 
+/// What a payout comes to: the village's base rate (no flurry, no visitors)
+/// for `minutes`, and never less than `at_least`.
+pub fn worth(save: &IglooSave, minutes: u64, at_least: u32) -> Shells {
+    bricks::minutes_of_work(save, minutes).max(Shells::from(at_least))
+}
+
+/// `earn` what `worth` says: returns what was given.
+fn earn_worth(save: &mut IglooSave, minutes: u64, at_least: u32) -> Shells {
+    let shells = worth(save, minutes, at_least);
+    earn(save, shells)
+}
+
 /// Banada is open on this day: clear yesterday's counts and give the day's
 /// shells. Returns what was given now.
-pub fn opened(save: &mut IglooSave, days: u32) -> u32 {
+pub fn opened(save: &mut IglooSave, days: u32) -> Shells {
     if save.day != days {
         save.day = days;
         save.today = Today::default();
@@ -139,9 +178,9 @@ pub fn opened(save: &mut IglooSave, days: u32) -> u32 {
         (save.week, save.fed, save.bonus, save.hut_sardines) = (week, 0, false, 0);
     }
     if std::mem::replace(&mut save.today.opened, true) {
-        return 0;
+        return Shells::ZERO;
     }
-    earn_small(save, if days == 1 { WELCOME } else { DAILY })
+    earn_worth(save, OPENED_MINUTES, if days == 1 { WELCOME } else { DAILY })
 }
 
 /// The one way shells come in. A purse stops at `Shells::PURSE`: returns
@@ -152,7 +191,7 @@ pub fn earn(save: &mut IglooSave, shells: impl Into<Shells>) -> Shells {
     given
 }
 
-/// `earn` for the Walrus's small sums: what was given is never more than what
+/// `earn` for the Walrus's flat small sums: what was given is never more than what
 /// was asked for, so it fits.
 pub fn earn_small(save: &mut IglooSave, shells: u32) -> u32 {
     earn(save, shells).up_to_u32()
@@ -160,12 +199,12 @@ pub fn earn_small(save: &mut IglooSave, shells: u32) -> u32 {
 
 /// Brick by Brick's first away haul or tap of the day. Returns the shells.
 pub fn brick_day(save: &mut IglooSave) -> Shells {
-    if std::mem::replace(&mut save.today.brick_first, true) { Shells::ZERO } else { earn(save, BRICKS_DAY) }
+    if std::mem::replace(&mut save.today.brick_first, true) { Shells::ZERO } else { earn_worth(save, BRICKS_DAY_MINUTES, BRICKS_DAY) }
 }
 
 /// Today's order is delivered.
 pub fn brick_order(save: &mut IglooSave) -> Shells {
-    if std::mem::replace(&mut save.today.brick_order, true) { Shells::ZERO } else { earn(save, BRICKS_ORDER) }
+    if std::mem::replace(&mut save.today.brick_order, true) { Shells::ZERO } else { earn_worth(save, BRICKS_ORDER_MINUTES, BRICKS_ORDER) }
 }
 
 /// The fishing hut, asked once on each day's first opening: a sardine, a few
@@ -181,12 +220,12 @@ pub fn hut_sardine(save: &mut IglooSave, has_hut: bool) -> bool {
 
 /// The hands of the day on the site's day `day` are finished: the same shells
 /// for everyone, once a day. Returns what was given now.
-pub fn hands(save: &mut IglooSave, day: u32) -> u32 {
+pub fn hands(save: &mut IglooSave, day: u32) -> Shells {
     if day <= save.hands_paid {
-        return 0;
+        return Shells::ZERO;
     }
     save.hands_paid = day;
-    earn_small(save, banada_core::hands::REWARD_SHELLS)
+    earn_worth(save, HANDS_MINUTES, banada_core::hands::REWARD_SHELLS)
 }
 
 /// The friends' table: put a bet on `round`, out of the purse and into
@@ -236,12 +275,12 @@ fn table_pay(save: &mut IglooSave, held: Held, over: &Settled) {
 
 /// Everyone who bet ended ahead: a few shells, a few times a day. Returns what
 /// was given now.
-pub fn table_bonus(save: &mut IglooSave) -> u32 {
+pub fn table_bonus(save: &mut IglooSave) -> Shells {
     if save.today.table_bonuses >= BONUS_A_DAY {
-        return 0;
+        return Shells::ZERO;
     }
     save.today.table_bonuses += 1;
-    earn_small(save, BONUS_SHELLS)
+    earn_worth(save, TABLE_BONUS_MINUTES, BONUS_SHELLS)
 }
 
 /// The site has answered. `sure`: a bet the answer doesn't show isn't there.
@@ -283,43 +322,54 @@ pub fn table_give_up(save: &mut IglooSave) -> u32 {
 
 /// A finished game against buddies pays the first of the day, once.
 /// Returns the shells.
-pub fn solo_game(save: &mut IglooSave, id: u64, won: bool) -> u32 {
+pub fn solo_game(save: &mut IglooSave, id: u64, won: bool) -> Shells {
     if save.room_paid.contains(&id) {
-        return 0;
+        return Shells::ZERO;
     }
     save.room_paid.push(id);
     let over = save.room_paid.len().saturating_sub(200);
     save.room_paid.drain(..over);
     if std::mem::replace(&mut save.today.solo_game, true) {
-        0
+        Shells::ZERO
+    } else if won {
+        earn_worth(save, SOLO_WON_MINUTES, SOLO_WON)
     } else {
-        earn_small(save, if won { SOLO_WON } else { SOLO_PLAYED })
+        earn_worth(save, SOLO_PLAYED_MINUTES, SOLO_PLAYED)
     }
 }
 
-/// Pay a due of Game Night or the game room, once. Returns the shells paid;
-/// a sum the Walrus never pays is not.
-pub fn room_due(save: &mut IglooSave, due: &Due) -> u32 {
+/// Pay a due of Game Night or the game room, once. Returns the shells paid.
+/// The site's sum says what it was for and is the least paid; a sum the Walrus
+/// never pays is not.
+pub fn room_due(save: &mut IglooSave, due: &Due) -> Shells {
     let most = if due.night { MOST_NIGHT_DUE } else { MOST_GAME_DUE };
     if save.room_paid.contains(&due.id) || due.pay > most {
-        return 0;
+        return Shells::ZERO;
     }
     save.room_paid.push(due.id);
     let over = save.room_paid.len().saturating_sub(200);
     save.room_paid.drain(..over);
-    earn_small(save, due.pay)
+    if due.pay == 0 {
+        return Shells::ZERO;
+    }
+    let minutes = match (due.night, due.pay > SMALL_NIGHT_DUE) {
+        (false, _) => GAME_DUE_MINUTES,
+        (true, false) => NIGHT_DUE_MINUTES,
+        (true, true) => BIG_DUE_MINUTES,
+    };
+    earn_worth(save, minutes, due.pay)
 }
 
 /// Pay for growing up, once per stage: shells and an aurora jelly each.
 /// Returns the shells.
-pub fn grew_up(save: &mut IglooSave, stage: Stage) -> u32 {
-    let mut paid = 0;
+pub fn grew_up(save: &mut IglooSave, stage: Stage) -> Shells {
+    let mut paid = Shells::ZERO;
     for (i, shells) in [250, 1000, 2500].into_iter().enumerate() {
         let i = i as u32 + 1;
         if stage as u32 >= i && save.stages_paid < i {
             save.stages_paid = i;
             save.jellies = save.jellies.saturating_add(1);
-            paid += earn_small(save, shells);
+            paid += earn_worth(save, GREW_MINUTES, shells);
         }
     }
     paid
@@ -401,7 +451,7 @@ pub fn feed(save: &mut IglooSave, treat: Treat, favourite: Treat) -> Option<Fed>
 /// What clearing a Night brought home.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Haul {
-    pub shells: u32,
+    pub shells: Shells,
     pub first: bool,
     /// Pearls that weren't here yet.
     pub pearls: u32,
@@ -413,12 +463,13 @@ pub struct Haul {
 pub fn cleared(save: &mut IglooSave, night: usize, pearls: [bool; 3], aurora: bool) -> Haul {
     let had = save.night(night);
     let mut haul = Haul { first: !had.cleared, jelly: aurora && !had.aurora, ..Haul::default() };
-    haul.shells = if haul.first {
-        FIRST_CLEAR.get(night).copied().unwrap_or(0)
+    let clear = if haul.first {
+        FIRST_CLEAR.get(night).map_or(Shells::ZERO, |least| worth(save, FIRST_CLEAR_MINUTES, *least))
+    } else if save.today.replays < REPLAYS_A_DAY {
+        save.today.replays += 1;
+        worth(save, REPLAY_MINUTES, REPLAY)
     } else {
-        let paid = REPLAY.min(REPLAYS_A_DAY.saturating_sub(save.today.replays));
-        save.today.replays += paid;
-        paid
+        Shells::ZERO
     };
     let kept = save.night_mut(night);
     kept.cleared = true;
@@ -427,9 +478,9 @@ pub fn cleared(save: &mut IglooSave, night: usize, pearls: [bool; 3], aurora: bo
         haul.pearls += u32::from(got && !*have);
         *have |= got;
     }
-    haul.shells += haul.pearls * PEARL;
+    let shells = clear + worth(save, PEARL_MINUTES, PEARL).times(u64::from(haul.pearls));
     save.jellies = save.jellies.saturating_add(u32::from(haul.jelly));
-    haul.shells = earn_small(save, haul.shells);
+    haul.shells = earn(save, shells);
     haul
 }
 
@@ -439,9 +490,9 @@ mod tests {
     fn the_first_game_against_buddies_pays_once_a_day() {
         let mut save = super::IglooSave::default();
         assert_eq!(super::solo_game(&mut save, 1, true), super::SOLO_WON);
-        assert_eq!((super::solo_game(&mut save, 1, true), super::solo_game(&mut save, 2, true)), (0, 0));
+        assert_eq!((super::solo_game(&mut save, 1, true), super::solo_game(&mut save, 2, true)), (0u32.into(), 0u32.into()));
         save.today = Default::default();
-        assert_eq!((super::solo_game(&mut save, 1, true), super::solo_game(&mut save, 3, false)), (0, super::SOLO_PLAYED));
+        assert_eq!((super::solo_game(&mut save, 1, true), super::solo_game(&mut save, 3, false)), (0u32.into(), super::SOLO_PLAYED.into()));
     }
 
     use super::*;
@@ -703,18 +754,59 @@ mod tests {
     fn nights_pay_first_then_a_little_up_to_a_limit() {
         let mut s = IglooSave::default();
         let first = cleared(&mut s, 0, [true, false, false], false);
-        assert_eq!(first, Haul { shells: 125, first: true, pearls: 1, jelly: false });
+        assert_eq!(first, Haul { shells: 125u32.into(), first: true, pearls: 1, jelly: false });
         let again = cleared(&mut s, 0, [true, true, false], true);
-        assert_eq!(again, Haul { shells: 35, first: false, pearls: 1, jelly: true });
-        assert_eq!(cleared(&mut s, 0, [true, true, false], true), Haul { shells: 10, ..Haul::default() });
+        assert_eq!(again, Haul { shells: 35u32.into(), first: false, pearls: 1, jelly: true });
+        assert_eq!(cleared(&mut s, 0, [true, true, false], true), Haul { shells: 10u32.into(), ..Haul::default() });
         for _ in 0..20 {
             cleared(&mut s, 0, [false; 3], false);
         }
-        assert_eq!((s.today.replays, s.shells, s.jellies), (50, (100u32 + 50 + 50).into(), 1));
+        assert_eq!((s.today.replays, s.shells, s.jellies), (5, (100u32 + 50 + 50).into(), 1));
         // Another Night's first clear doesn't care about that limit.
         assert_eq!(cleared(&mut s, 5, [false; 3], false).shells, 400);
         opened(&mut s, 2);
         assert_eq!(cleared(&mut s, 0, [false; 3], false).shells, 10);
+    }
+
+    /// A snowman crew making `rate` shells a minute.
+    fn village(rate: u32) -> IglooSave {
+        let mut s = IglooSave::default();
+        s.bricks.crew[bricks::Crew::Snowman as usize] = 10;
+        s.bricks.stars = (rate / 6 - 10) as _;
+        assert_eq!(bricks::base_rate(&s), rate);
+        s
+    }
+
+    #[test]
+    fn payouts_are_minutes_of_the_village_and_never_less_than_before() {
+        let mut s = village(600);
+        assert_eq!((worth(&s, 10, 20), worth(&s, 10, 9_000)), (6_000u32.into(), 9_000u32.into()));
+        assert_eq!(opened(&mut s, 1), 6_000u32);
+        assert_eq!(opened(&mut s, 2), 6_000u32);
+        assert_eq!(hands(&mut s, 1), 6_000u32);
+        assert_eq!(brick_day(&mut s), 6_000u32);
+        assert_eq!(brick_order(&mut s), 18_000u32);
+        assert_eq!(solo_game(&mut s, 1, true), 6_000u32);
+        assert_eq!(table_bonus(&mut s), 3_000u32);
+        assert_eq!(holdem::solo_prize(&mut s, 1), Some(6_000u32.into()));
+        assert_eq!(cleared(&mut s, 0, [true, false, false], false).shells, 36_000u32 + 6_000);
+        assert_eq!(cleared(&mut s, 0, [false; 3], false).shells, 3_000u32);
+        // Once a stage, a day of work each.
+        assert_eq!(grew_up(&mut s, Stage::Fledgling), 864_000u32);
+        assert_eq!(grew_up(&mut s, Stage::Fledgling), 0u32);
+        // A due says what it was for; the site's sum is the least.
+        let mut due = |id, night, pay| room_due(&mut s, &Due { id, night, pay, won: false });
+        assert_eq!([due(2, false, 5), due(3, true, 10), due(4, true, 35), due(5, true, 0)], [9_000u32, 12_000, 36_000, 0].map(Shells::from));
+        assert_eq!([due(2, false, 5), due(6, false, MOST_GAME_DUE + 1)], [Shells::ZERO; 2]);
+    }
+
+    #[test]
+    fn five_replays_are_paid_a_day() {
+        let mut s = village(6_000);
+        opened(&mut s, 1);
+        cleared(&mut s, 0, [false; 3], false);
+        let paid: Vec<u32> = (0..7).map(|_| cleared(&mut s, 0, [false; 3], false).shells.up_to_u32()).collect();
+        assert_eq!(paid, [30_000, 30_000, 30_000, 30_000, 30_000, 0, 0]);
     }
 
     #[test]

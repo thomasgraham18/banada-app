@@ -7,7 +7,8 @@
 
 use banada_core::{
     buddy::{Card, Feat},
-    visit::{Kind, Treat, Visit, TREATS_A_WEEK, WEEK_SECS},
+    shells::Shells,
+    visit::{Kind, Left, Treat, Visit, TREATS_A_WEEK, WEEK_SECS},
 };
 use serde::{Deserialize, Serialize};
 
@@ -52,7 +53,7 @@ pub struct Entry {
     pub pal: String,
     pub made: u64,
     pub wander: bool,
-    pub shells: u32,
+    pub shells: Shells,
     pub sardines: u32,
     /// The visit's id, for waving back; empty on lines from before that.
     pub id: String,
@@ -70,7 +71,9 @@ pub fn apply(save: &mut IglooSave, visit: &Visit, friend: Option<(&str, &Card)>)
     save.visits.push(visit.id.clone());
     trim(&mut save.visits, REMEMBERED);
     let left = visit.left.clamped();
-    economy::earn(save, left.shells);
+    // Nothing left is nothing paid: footprints stay footprints.
+    let shells = if left.shells == 0 { Shells::ZERO } else { economy::worth(save, economy::VISIT_MINUTES, left.shells) };
+    let shells = economy::earn(save, shells);
     save.sardines = save.sardines.saturating_add(left.sardines);
     if let Some(treat) = visit.treat {
         let n = of(treat).count_mut(save);
@@ -78,7 +81,7 @@ pub fn apply(save: &mut IglooSave, visit: &Visit, friend: Option<(&str, &Card)>)
     }
     let (who, pal) = friend.map_or(("A friend", "Their buddy"), |(who, card)| (who, card.name.as_str()));
     let short = |s: &str| s.chars().take(NAME).collect::<String>();
-    let entry = Entry { who: short(who), pal: short(pal), made: visit.made, wander: visit.kind == Kind::Wander, shells: left.shells, sardines: left.sardines, id: visit.id.clone(), treat: visit.treat, waved: false };
+    let entry = Entry { who: short(who), pal: short(pal), made: visit.made, wander: visit.kind == Kind::Wander, shells, sardines: left.sardines, id: visit.id.clone(), treat: visit.treat, waved: false };
     save.guestbook.push(entry.clone());
     trim(&mut save.guestbook, GUESTBOOK);
     if let Some((_, card)) = friend {
@@ -168,11 +171,21 @@ pub fn feats(save: &IglooSave) -> Vec<Feat> {
         .collect()
 }
 
+/// What a line of the guestbook left, in words (`Left::words`, for any amount).
+pub fn left_words(entry: &Entry) -> Option<String> {
+    let treats = Left { shells: 0, sardines: entry.sardines }.words();
+    let shells = (!entry.shells.is_zero()).then(|| entry.shells.count());
+    match (shells, treats) {
+        (Some(shells), Some(treats)) => Some(format!("{shells} and {treats}")),
+        (shells, treats) => shells.or(treats),
+    }
+}
+
 /// The words for Activity and the pop-up. `away`: it came while Banada was
 /// closed.
 pub fn news(entry: &Entry, away: bool) -> (String, String) {
-    let Entry { who, pal, wander, shells, sardines, treat, .. } = entry;
-    let left = banada_core::visit::Left { shells: *shells, sardines: *sardines }.words();
+    let Entry { who, pal, wander, treat, .. } = entry;
+    let left = left_words(entry);
     if let Some(treat) = treat {
         let title = if away { format!("{who} left something at your door") } else { format!("{who} sent {pal} over") };
         let also = left.map_or_else(String::new, |left| format!(" It also brought {left}."));
@@ -205,7 +218,7 @@ fn trim<T>(list: &mut Vec<T>, keep: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use banada_core::{buddy::Buddy, visit::Left};
+    use banada_core::buddy::Buddy;
 
     fn card(name: &str) -> Card {
         Card { name: name.into(), buddy: Buddy::of(name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] }
@@ -222,7 +235,7 @@ mod tests {
         let greedy = Visit { left: Left { shells: 5000, sardines: 70 }, ..visit(1, "sam", 0) };
         let entry = apply(&mut save, &greedy, Some(("Sam", &pixel))).unwrap();
         assert_eq!((save.shells, save.sardines), (8u32.into(), 1));
-        assert_eq!((entry.who.as_str(), entry.pal.as_str(), entry.shells), ("Sam", "Pixel", 8));
+        assert_eq!((entry.who.as_str(), entry.pal.as_str(), entry.shells), ("Sam", "Pixel", 8u32.into()));
         assert_eq!(apply(&mut save, &greedy, Some(("Sam", &pixel))), None, "only once");
         assert_eq!((save.shells, save.guestbook.len(), save.guests.len()), (8u32.into(), 1, 1));
         // Somebody the lineup doesn't show: in the book, but nobody to draw.
@@ -302,10 +315,10 @@ mod tests {
 
     #[test]
     fn the_words_say_what_happened() {
-        let entry = Entry { who: "Sam".into(), pal: "Pixel".into(), shells: 5, ..Entry::default() };
+        let entry = Entry { who: "Sam".into(), pal: "Pixel".into(), shells: 5u32.into(), ..Entry::default() };
         assert_eq!(news(&entry, true), ("Sam left something at your door".into(), "Pixel brought 5 shells, for your igloo.".into()));
         assert_eq!(news(&entry, false).0, "Sam sent Pixel over");
-        let feet = Entry { shells: 0, wander: true, ..entry };
+        let feet = Entry { shells: Shells::ZERO, wander: true, ..entry };
         assert_eq!(news(&feet, false), ("Pixel wandered over".into(), "Pixel left footprints in the snow.".into()));
         assert_eq!(news(&feet, true).0, "Sam's buddy came by while you were out");
     }

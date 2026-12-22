@@ -170,7 +170,7 @@ impl Games {
             notes.push(
                 Level::Success,
                 format!("{} has a present for growing up", save.name),
-                format!("{} shells and an aurora jelly, for the Pantry and the Snow Market.", Shells::from(shells).words()),
+                format!("{} shells and an aurora jelly, for the Pantry and the Snow Market.", shells.words()),
             );
         }
         if self.igloo.save_failed() {

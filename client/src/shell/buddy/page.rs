@@ -7,7 +7,6 @@ use super::*;
 use crate::games::visits::{self, FRIENDS_FOR_A_HAT};
 use crate::services::friends::Sent;
 use crate::shell::wrapped::Shelf;
-use banada_core::visit::Left;
 use banada_ui::format::thousands;
 use growth::{helps, progress, Help};
 use kit::sealed::{self, Signal};
@@ -820,7 +819,7 @@ fn guestbook(ui: &mut egui::Ui, name: &str, igloo: &IglooSave, hidden: bool, wav
     kit::card(ui, |ui| {
         ui.set_width(ui.available_width());
         for entry in igloo.guestbook.iter().rev() {
-            let left = Left { shells: entry.shells, sardines: entry.sardines }.words().unwrap_or_else(|| "footprints".to_owned());
+            let left = visits::left_words(entry).unwrap_or_else(|| "footprints".to_owned());
             let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
             let (painter, y) = (ui.painter(), row.center().y);
             let when = painter.layout_job(kit::spaced_job(&when(entry.made, now).to_uppercase(), kit::mono(11.0), kit::pal::muted(), 0.12));

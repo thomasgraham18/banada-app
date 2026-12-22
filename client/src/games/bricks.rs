@@ -898,7 +898,7 @@ pub fn thaw(save: &mut IglooSave, memory: Memory, day: u32) -> Option<Gain> {
         return None;
     }
     // Worked out while the village still stands.
-    let reward = if save.bricks.thaw_paid { 0 } else { economy::FIRST_THAW };
+    let reward = if save.bricks.thaw_paid { Shells::ZERO } else { economy::worth(save, economy::FIRST_THAW_MINUTES, economy::FIRST_THAW) };
     let b = &mut save.bricks;
     let landmarks = b.standing();
     let friends = b.guests.iter().map(|g| g.name.clone()).filter(|n| !n.is_empty()).collect();

@@ -2,7 +2,6 @@
 //! `games::pulse::world`'s; this page gives them time (from the music, when
 //! there is any) and Space. `pulse_view` draws them.
 
-use banada_core::shells::Shells;
 use std::{
     collections::{HashMap, VecDeque},
     path::PathBuf,
@@ -14,7 +13,7 @@ use std::{
 use super::{pulse_view as view, *};
 use crate::{
     games::{
-        economy::{self, Haul, FIRST_CLEAR, REPLAY},
+        economy::{self, Haul, FIRST_CLEAR, REPLAY, REPLAYS_A_DAY},
         pulse::{
             level::{nights, Ground, Night},
             recording,
@@ -187,7 +186,7 @@ impl Pulse {
         ride.before = ride.world.y;
         ride.camera = camera(n.ground_at(tick), ride.world.y);
         ride.phase = match () {
-            _ if has("home") => Phase::Home(Haul { shells: 175, first: true, pearls: 3, jelly: true }),
+            _ if has("home") => Phase::Home(Haul { shells: 175u32.into(), first: true, pearls: 3, jelly: true }),
             _ if has("crash") => Phase::Crashed(OUCH),
             // Riding, but its time stands still.
             _ => Phase::Riding,
@@ -551,9 +550,10 @@ impl Pulse {
                 });
                 ui.add_space(space::S);
                 let pays = if desk.igloo.get().night(chosen).cleared {
-                    format!("Clearing it again brings {} shells, up to 50 a day. Pearls and the Aurora clear still count.", Shells::from(REPLAY).words())
+                    format!("Clearing it again brings {} shells, {REPLAYS_A_DAY} times a day. Pearls and the Aurora clear still count.", economy::worth(desk.igloo.get(), economy::REPLAY_MINUTES, REPLAY).words())
                 } else {
-                    format!("The first clear brings {} shells. Pearls are 25 each.", Shells::from(FIRST_CLEAR[chosen]).words())
+                    let save = desk.igloo.get();
+                    format!("The first clear brings {} shells. Pearls are {} each.", economy::worth(save, economy::FIRST_CLEAR_MINUTES, FIRST_CLEAR[chosen]).words(), economy::worth(save, economy::PEARL_MINUTES, economy::PEARL).words())
                 };
                 ui.label(RichText::new(pays).font(text(14.0)).color(kit::pal::text()));
                 ui.add_space(space::XL);
@@ -779,7 +779,7 @@ mod tests {
             assert_eq!(rig.get().phase, Phase::Riding);
             rig.ride(u32::MAX);
             let Phase::Home(haul) = rig.get().phase else { panic!("{:?}", rig.get().phase) };
-            assert_eq!((haul.shells, haul.jelly), if round == 0 { (100, true) } else { (10, false) });
+            assert_eq!((haul.shells, haul.jelly), if round == 0 { (100u32.into(), true) } else { (10u32.into(), false) });
             rig.frame(vec![]);
         }
         let save = rig.igloo.get();

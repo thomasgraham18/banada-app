@@ -529,7 +529,9 @@ impl FriendsTable {
         let line = if answer.bonus {
             let had = desk.igloo.get().today.table_bonuses >= BONUS_A_DAY && mine.is_some();
             let extra = if had { " You've had today's three." } else { "" };
-            format!("The whole table beat the Walrus: +{} for everyone.{extra}", Shells::from(BONUS_SHELLS).words())
+            // Each is paid what their own village makes it.
+            let bonus = economy::worth(desk.igloo.get(), economy::TABLE_BONUS_MINUTES, BONUS_SHELLS);
+            format!("The whole table beat the Walrus: +{} for you.{extra}", bonus.words())
         } else {
             format!("Walrus had {}.", rules::total(&answer.walrus).0)
         };
@@ -1202,7 +1204,7 @@ mod tests {
             ("ready", "Ready. Waiting for Sam."),
             ("split", "SURRENDER"),
             ("over", "YOU WIN · +50 SHELLS"),
-            ("bonus", "The whole table beat the Walrus: +5 for everyone."),
+            ("bonus", "The whole table beat the Walrus: +5 for you."),
             ("full", "All five seats are taken. You can watch."),
             ("off", "The server is off right now."),
         ] {

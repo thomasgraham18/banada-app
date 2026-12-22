@@ -193,8 +193,8 @@ impl GameRoom {
         for (id, won) in done {
             self.tell_owner(id, won);
             let shells = igloo.update(|i| economy::solo_game(i, id, won));
-            if shells > 0 {
-                notes.push(Level::Success, format!("Mr. Walrus paid you {} shells", Shells::from(shells).words()), "For your first game against the buddies today.");
+            if !shells.is_zero() {
+                notes.push(Level::Success, format!("Mr. Walrus paid you {} shells", shells.words()), "For your first game against the buddies today.");
             }
         }
     }
@@ -258,11 +258,11 @@ impl GameRoom {
         if dues.is_empty() {
             return;
         }
-        let shells = igloo.update(|i| dues.iter().map(|d| economy::room_due(i, d)).sum::<u32>());
-        if shells > 0 {
+        let shells = igloo.update(|i| dues.iter().map(|d| economy::room_due(i, d)).sum::<Shells>());
+        if !shells.is_zero() {
             let night = dues.iter().any(|d| d.night);
             let why = if night { "For game night." } else { "For playing with the boys." };
-            notes.push(Level::Success, format!("Mr. Walrus paid you {} shells", Shells::from(shells).words()), why);
+            notes.push(Level::Success, format!("Mr. Walrus paid you {} shells", shells.words()), why);
         }
         if igloo.on_disk() {
             self.send(Ask::Night { ask: NightAsk::Got { dues: dues.iter().map(|d| d.id).collect() } });

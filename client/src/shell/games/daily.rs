@@ -313,7 +313,7 @@ impl Daily {
         kit::script_title(ui, "Hands of the day", 34.0);
         ui.add_space(space::S);
         words(ui, "Ten hands against Mr. Walrus, the same ones for every friend, with 1,000 play chips.", kit::pal::text());
-        words(ui, &format!("One try a day: most chips at the end does best, and finishing is worth {} shells.", Shells::from(REWARD_SHELLS).words()), kit::pal::text());
+        words(ui, &format!("One try a day: most chips at the end does best, and finishing is worth {} shells.", economy::worth(desk.igloo.get(), economy::HANDS_MINUTES, REWARD_SHELLS).words()), kit::pal::text());
         ui.add_space(space::L);
         let faces: Vec<(Face, bool)> = answer
             .played
@@ -553,7 +553,7 @@ impl Daily {
                 1 => format!("{} wears the crown. The next one is handed out at midnight.", crowned[0]),
                 _ => format!("{} wear the crown. The next one is handed out at midnight.", listed(&crowned)),
             };
-            reward(ui, &line);
+            reward(ui, &economy::worth(desk.igloo.get(), economy::HANDS_MINUTES, REWARD_SHELLS), &line);
             ui.add_space(space::M);
         }
         if old {
@@ -726,14 +726,14 @@ fn legend(ui: &mut egui::Ui, waiting: Option<&str>) {
 }
 
 /// The shells for playing, and who wears the crown.
-fn reward(ui: &mut egui::Ui, crown: &str) {
+fn reward(ui: &mut egui::Ui, shells: &Shells, crown: &str) {
     let response = egui::Frame::new()
         .inner_margin(egui::Margin::symmetric(16, 12))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_top(|ui| {
-                let (rect, _) = ui.allocate_exact_size(vec2(58.0, 20.0), Sense::hover());
-                amount(ui.painter(), rect.left_center(), 18.0, igloo_art::paint_shell, &format!("+{REWARD_SHELLS}"), kit::pal::amber());
+                let (rect, _) = ui.allocate_exact_size(vec2(78.0, 20.0), Sense::hover());
+                amount(ui.painter(), rect.left_center(), 18.0, igloo_art::paint_shell, &format!("+{}", shells.short()), kit::pal::amber());
                 ui.add(egui::Label::new(RichText::new(format!("For playing today, the same for everyone. {crown}")).font(text(14.0)).color(kit::pal::text())).wrap());
             });
         })
