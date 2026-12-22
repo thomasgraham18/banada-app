@@ -195,7 +195,7 @@ impl Feat {
             Feat::Unpacked => "First pack installed",
             Feat::FullIgloo => "Played with three friends",
             Feat::IceLegs => "1,000 m in Snow Run",
-            Feat::NightWatch => "Opened Banada while the server slept",
+            Feat::NightWatch => "Opened Banada while the server was off",
             Feat::ParcelService => "Brought in 10 updates or packs",
             Feat::Handy => "Used three different tools",
             Feat::Marathon => "Played for 10 hours",
