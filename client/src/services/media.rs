@@ -6,9 +6,10 @@
 //! pause, skip and so on when a button of its music player is pressed, from a
 //! thread of its own, and only while the window is open and a switch allows it
 //! (`Settings::skip_buddy_dance`, `Settings::skip_player`). Nothing of it is
-//! saved or logged, and nothing is sent anywhere unless the player opted in to
-//! show friends their song (`Settings::share_song`): then it listens in the
-//! tray too, and the song's title and artist go with the buddy's card. If
+//! saved or logged, and nothing is sent anywhere but in two cases. Pressing
+//! "Play in voice" sends that song to Banada Bot (`services::voice`). A player
+//! who opted in to show friends their song (`Settings::share_song`) is listened
+//! to in the tray too, and the title and artist go with the buddy's card. If
 //! Windows won't tell, nothing is playing.
 //!
 //! That list has no volume. The player's volume is its own line in Windows'
@@ -220,6 +221,8 @@ impl Track {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Command {
     PlayPause,
+    /// Only ever stops: a player already paused stays paused.
+    Pause,
     Previous,
     Next,
     Shuffle(bool),
@@ -235,7 +238,7 @@ impl Command {
     pub fn allowed(self, track: &Track) -> bool {
         let can = track.controls;
         match self {
-            Command::PlayPause => can.play_pause,
+            Command::PlayPause | Command::Pause => can.play_pause,
             Command::Previous => can.previous,
             Command::Next => can.next,
             Command::Shuffle(_) => can.shuffle,
@@ -251,6 +254,7 @@ impl Command {
         let position = track.position(now);
         match self {
             Command::PlayPause => track.playing = !track.playing,
+            Command::Pause => track.playing = false,
             Command::Shuffle(on) => track.shuffle = on,
             Command::Repeat(mode) => track.repeat = mode,
             Command::Volume(level) => track.volume = Some(level.clamp(0.0, 1.0)),
@@ -605,6 +609,7 @@ mod look {
                 Command::Volume(level) => return mixer::set_volume(&self.app, level),
                 Command::Look => return,
                 Command::PlayPause => session.TryTogglePlayPauseAsync(),
+                Command::Pause => session.TryPauseAsync(),
                 Command::Previous => session.TrySkipPreviousAsync(),
                 Command::Next => session.TrySkipNextAsync(),
                 Command::Shuffle(on) => session.TryChangeShuffleActiveAsync(on),

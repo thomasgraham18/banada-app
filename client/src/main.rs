@@ -13,6 +13,7 @@ mod ui_testing;
 compile_error!("ui-testing is for debug builds only: it lets other programs drive the app");
 
 fn main() -> eframe::Result {
+    let started = std::time::Instant::now();
     // Before anything is read or written.
     #[cfg(feature = "ui-testing")]
     if let Err(why) = ui_testing::check() {
@@ -22,10 +23,24 @@ fn main() -> eframe::Result {
     let dirs = services::dirs::init();
     if let Some(dirs) = dirs {
         services::log::init(&dirs.logs());
+        services::telemetry::init(&dirs.logs());
     }
+    banada_core::trace::set_sink(|line| services::log::info(line));
+    // A crash goes into the log, so it is sent the next time Banada runs.
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        // What it says may quote what it was working on: only where it
+        // happened and Banada's own fixed words are sent.
+        services::log::error_local(format!("crash: {panic}"));
+        let at = panic.location().map(ToString::to_string).unwrap_or_default();
+        let words = panic.payload().downcast_ref::<&'static str>().copied().unwrap_or("");
+        services::log::info(format!("crash at {at} {words}"));
+        usual(panic);
+    }));
     services::log::info(format!(
-        "banada {} starting ({})",
+        "banada {} starting on {} ({})",
         env!("CARGO_PKG_VERSION"),
+        services::diagnostics::windows_version(),
         match dirs.map(|d| d.mode()) {
             Some(banada_core::appdirs::Mode::Portable) => "portable",
             Some(banada_core::appdirs::Mode::Installed) => "installed",
@@ -39,6 +54,7 @@ fn main() -> eframe::Result {
         return Ok(());
     };
     services::background::set_app_id();
+    services::telemetry::start();
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_inner_size([1280.0, 800.0])
@@ -62,7 +78,9 @@ fn main() -> eframe::Result {
         Box::new(|cc| {
             let show = services::background::ShowRequest::default();
             instance.watch(show.clone(), cc.egui_ctx.clone());
-            Ok(Box::new(shell::App::new(cc, show)))
+            let app = shell::App::new(cc, show);
+            services::log::info(format!("ready after {}", banada_core::trace::secs(started.elapsed())));
+            Ok(Box::new(app))
         }),
     );
     match &result {

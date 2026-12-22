@@ -97,6 +97,7 @@ impl SendFiles {
         let name = format!("Sending {} to {owner}", plural(items.len(), "file"));
         let task = cx.tasks.spawn(name, move |r| run(r, &items, &batch, &note, &owner, &tell));
         cx.tasks.counts_as(task, Deed::Tool(Tool::Send));
+        cx.tasks.keep_private(task);
         self.running = Some(task);
         self.note.clear();
     }
@@ -163,7 +164,11 @@ fn run(r: &Reporter, items: &[Item], batch: &str, note: &str, owner: &str, tell:
         }
         let stop = result.as_ref().is_err_and(SendError::stops_all);
         let result = result.map_err(|e| {
-            crate::services::log::error(format!("send files: {} ({} bytes): {e:?}", item.name, item.size));
+            crate::services::log::error_local(format!("send files: {} ({} bytes): {e:?}", item.name, item.size));
+            // For the log that is sent: what went wrong, not which file.
+            let kind = format!("{e:?}");
+            let kind = kind.split(['(', ' ']).next().unwrap_or_default();
+            crate::services::log::info(format!("send files: a file of {} bytes didn't go: {kind}", item.size));
             last_problem = e.message(owner);
             let stopped = matches!(e, SendError::Cancelled);
             Failure { why: (!stopped).then(|| last_problem.clone()), starts_over: e.starts_over() }

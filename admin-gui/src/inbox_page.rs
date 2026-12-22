@@ -27,6 +27,7 @@ use eframe::egui::{self, Margin, RichText};
 use crate::{
     app::{chrome, App, Screen},
     files_card::{self, FilesUi},
+    logs_card::{self, LogsUi},
     help,
     theme::*,
 };
@@ -58,12 +59,13 @@ fn past(dir: &std::path::Path) -> Vec<Past> {
 }
 
 /// What one background read of the folder brings.
-type Read = (Vec<Item>, files_card::Found, Vec<Past>);
+type Read = (Vec<Item>, files_card::Found, Vec<Past>, logs_card::Found);
 
 #[derive(Default)]
 pub struct InboxUi {
     items: Vec<Item>,
     pub files: FilesUi,
+    logs: LogsUi,
     past: Vec<Past>,
     /// Notes being written, by install id and session.
     drafts: BTreeMap<(String, String), String>,
@@ -98,7 +100,8 @@ pub fn tick(app: &mut App) {
     let inbox = &mut app.inbox;
     if let Some(rx) = &inbox.loading {
         match rx.try_recv() {
-            Ok((items, files, past)) => {
+            Ok((items, files, past, logs)) => {
+                inbox.logs.take(logs);
                 inbox.past = past;
                 inbox.items = items;
                 inbox.files.take(files);
@@ -118,7 +121,7 @@ pub fn tick(app: &mut App) {
     let (tx, rx) = mpsc::channel();
     let ctx = app.egui.clone();
     thread::spawn(move || {
-        let _ = tx.send((desk::items(&dir, usage::now_secs()), files_card::look(&dir), past(&dir)));
+        let _ = tx.send((desk::items(&dir, usage::now_secs()), files_card::look(&dir), past(&dir), logs_card::look(&dir)));
         ctx.request_repaint();
     });
     inbox.loading = Some(rx);
@@ -141,11 +144,13 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         files_card::seen(&mut app.inbox.files, usage::dir_for_site(&ws.site()));
     }
     let mut act = None;
+    let mut switch = None;
     let mut files_act = None;
     let mut helping = None;
     let now = usage::now_secs();
     // Taken out while the page borrows the rest of the app.
     let mut drafts = std::mem::take(&mut app.inbox.drafts);
+    let mut logs = std::mem::take(&mut app.inbox.logs);
     let name = |pack: &str| app.plan_for(pack).map_or_else(|| pack.to_owned(), |p| p.manifest.name.clone());
     let (open, finished): (Vec<&Item>, Vec<&Item>) = app.inbox.items.iter().partition(|i| i.state == State::Open);
     egui::CentralPanel::default()
@@ -185,10 +190,23 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                         });
                 }
                 draw_past(ui, &app.inbox.past, &mut drafts, &mut act);
+                if let Some(ws) = &app.ws {
+                    switch = logs_card::draw(&mut logs, ui, &usage::dir_for_site(&ws.site()), now);
+                }
             });
         });
 
     app.inbox.drafts = drafts;
+    app.inbox.logs = logs;
+    if let (Some(collect), Some(ws)) = (switch, &app.ws) {
+        match banada_admin::diag::set_collecting(&usage::dir_for_site(&ws.site()), collect) {
+            Ok(()) => {
+                app.inbox.loading = None;
+                app.inbox.look_again();
+            }
+            Err(e) => app.status = Some((format!("Couldn't save that: {e}"), true)),
+        }
+    }
     if let Some(todo) = helping {
         help::perform(app, ui.ctx(), todo);
     }

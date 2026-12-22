@@ -43,10 +43,11 @@ const MOST_DAYS: u32 = 3_650;
 const MOST_FRIENDS: usize = 60;
 const MOST_THINGS: u32 = 1_000_000;
 
-const PAGES: [Page; 11] = [
+const PAGES: [Page; 12] = [
     Page::Home,
     Page::Activity,
     Page::CheckPc,
+    Page::Space,
     Page::Settings,
     Page::Buddy,
     Page::SnowRun,
@@ -189,6 +190,7 @@ impl App {
                 let n: usize = number(first, MOST_FRIENDS)?;
                 self.need_buddy()?;
                 self.friends.make_up(n);
+                self.test_village_answer("ok")?;
                 self.test_state()
             }
             "skip-days" => {
@@ -291,8 +293,33 @@ impl App {
             // A first winter with something on every card: put into the buddy's
             // and the igloo's saves, from where the year's count copies it as
             // usual. The friends of the lineup were in today.
+            "hands" => {
+                self.need_buddy()?;
+                let states = crate::services::hands::fake::STATES.iter().copied().chain(["picked", "signed-out", "live"]).collect::<Vec<_>>();
+                let state = one_of(first, &states, str::to_owned, "state")?;
+                self.games.test_hands(state, &mut self.settings, &mut self.friends);
+                self.go(Page::Igloo21);
+                self.test_state()
+            }
+            "table" => {
+                self.need_buddy()?;
+                let states = crate::services::table::fake::STATES.iter().copied().chain(["live"]).collect::<Vec<_>>();
+                let state = one_of(first, &states, str::to_owned, "state")?;
+                self.games.test_table(state, &mut self.settings, &mut self.friends);
+                // So that Home says who sits there.
+                self.friends.test_at_table(!matches!(state, "empty" | "off" | "live"));
+                self.go(Page::Igloo21);
+                self.test_state()
+            }
+            // The crown of the hands of the day on the player and a friend.
+            "crown" => {
+                self.need_buddy()?;
+                self.friends.test_crown(first != Some("off"));
+                self.test_state()
+            }
             "winter" => {
                 self.need_buddy()?;
+                self.wrapped.shown = true;
                 self.settings.update(|s| {
                     let save = &mut s.buddy;
                     (save.days, save.since, save.played, save.best) = (3, "2026-12-19".to_owned(), 860, 620);
@@ -316,8 +343,23 @@ impl App {
                 self.year.record(&notes);
                 self.test_state()
             }
+            "decor" | "village" => {
+                self.need_buddy()?;
+                self.test_village(what, first, &mut words)?;
+                self.test_state()
+            }
+            "village-answer" => {
+                self.need_buddy()?;
+                self.test_village_answer(first.unwrap_or_default())?;
+                self.test_state()
+            }
+            "village-use" => {
+                self.need_buddy()?;
+                self.test_village_use(first, words.next())?;
+                self.test_state()
+            }
             "state" => self.test_state(),
-            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, month <yyyy-mm>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, winter, state.".into()),
+            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, month <yyyy-mm>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, hands <state>, table <state>, crown [off], winter, decor <key|all|none>, village built|empty|pot <project> <n>, village-use <once> [friend], village-answer <ok|already|no|full|old|off|unsure>, state.".into()),
         }
     }
 

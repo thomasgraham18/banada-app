@@ -19,7 +19,9 @@ use crate::{
         },
     },
     services::sound::{self, Player},
+    shell::buddy::lineup,
 };
+use banada_core::buddy::{Friend, NightBest};
 
 /// Seconds of quiet before a ride goes on after a pause or in practice.
 const COUNT_IN: f64 = 0.8;
@@ -168,7 +170,7 @@ impl Pulse {
         (self.ride, self.posed) = (Some(ride), true);
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk) -> Option<Nav> {
+    pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], rides: &[NightBest]) -> Option<Nav> {
         // Songs take a moment to make, so the picked one is made ahead.
         let chosen = self.pick(desk.igloo.get());
         if !desk.igloo.get().muted {
@@ -178,7 +180,7 @@ impl Pulse {
             self.ride_page(ui, desk);
             return None;
         }
-        self.list_page(ui, desk)
+        self.list_page(ui, desk, friends, rides)
     }
 
     /// The Night picked on the list: at first the newest one that is open.
@@ -465,7 +467,7 @@ impl Pulse {
 
     // ------------------------------------------------------------- List ---
 
-    fn list_page(&mut self, ui: &mut egui::Ui, desk: &mut Desk) -> Option<Nav> {
+    fn list_page(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], rides: &[NightBest]) -> Option<Nav> {
         let mut nav = None;
         let mut start = None;
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
@@ -501,6 +503,8 @@ impl Pulse {
                 };
                 ui.label(RichText::new(pays).font(text(14.0)).color(kit::pal::text()));
                 ui.add_space(space::XL);
+                friends_board(ui, chosen, desk, friends, rides);
+                ui.add_space(space::XL);
                 how_it_plays(ui);
             });
         });
@@ -509,6 +513,37 @@ impl Pulse {
             self.start(night, practice, desk);
         }
         nav
+    }
+}
+
+/// How the friends did on the picked Night, and the player among them.
+fn friends_board(ui: &mut egui::Ui, night: usize, desk: &Desk, friends: &[Friend], rides: &[NightBest]) {
+    kit::eyebrow(ui, &format!("Igloo board · {}", nights()[night].name));
+    // This PC's rides, and what the site has from the player's other PCs.
+    let mut mine = desk.igloo.get().pulse_bests();
+    NightBest::merge(&mut mine, rides);
+    let mine = mine.get(night).copied().unwrap_or_default();
+    for (name, buddy, best) in lineup::pulse_board(desk.dressed(), mine, night, friends) {
+        let width = ui.available_width().min(480.0);
+        let words = match best {
+            b if b.aurora => "Aurora clear".to_owned(),
+            b if b.percent >= 100 => "Cleared".to_owned(),
+            b if b.percent == 0 => "Not tried yet".to_owned(),
+            b => format!("{} %", b.percent),
+        };
+        let color = if best.percent >= 100 { kit::pal::mint() } else { kit::pal::warm_white() };
+        let (row, score) = lineup::board_row(ui, width, &name, &buddy, &words, color);
+        // Pearls only come home with a clear.
+        if best.percent >= 100 {
+            for n in 0..3u8 {
+                let at = pos2(row.right() - score - 52.0 + 18.0 * f32::from(n), row.center().y);
+                if n < best.pearls {
+                    igloo_art::paint_pearl(ui.painter(), at, 7.0, false);
+                } else {
+                    ui.painter().circle_stroke(at, 6.0, Stroke::new(1.0, kit::pal::muted().gamma_multiply(0.6)));
+                }
+            }
+        }
     }
 }
 
@@ -627,7 +662,7 @@ mod tests {
         }
 
         fn with<R>(&mut self, f: impl FnOnce(&mut Pulse, &mut Desk) -> R) -> R {
-            let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: true };
+            let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: true, village: &mut Default::default() };
             f(&mut self.pulse, &mut desk)
         }
 
@@ -641,7 +676,7 @@ mod tests {
             let ctx = self.ctx.clone();
             self.with(|pulse, desk| {
                 ctx.run_ui(input, |ui| {
-                    pulse.show(ui, desk);
+                    pulse.show(ui, desk, &[], &[]);
                 })
                 .textures_delta
                 .clear();
@@ -697,6 +732,12 @@ mod tests {
         assert_eq!((save.shells, save.jellies), (110, 1));
         let night = save.night(0);
         assert_eq!((night.best, night.attempts, night.cleared, night.aurora), (100, 2, true, true));
+        assert_eq!(save.pulse_bests(), [NightBest { aurora: true, percent: 100, pearls: night.pearls.iter().filter(|p| **p).count() as u8 }]);
+        // The first account signed in here keeps the rides.
+        let mut shared = save.clone();
+        assert_eq!(shared.claim_rides(""), save.pulse_bests());
+        assert_eq!(shared.claim_rides("sam"), save.pulse_bests());
+        assert!(shared.claim_rides("jo").is_empty());
         // The kept inputs really lead home.
         let again = crate::games::pulse::world::replay(&nights()[0], &night.run.unwrap()).unwrap();
         assert!(again.home && again.aurora(&nights()[0]));

@@ -41,6 +41,18 @@ pub fn feat(f: Feat) -> &'static str {
         Feat::NightWatch => LAMP,
         Feat::OpenDoor => CHEF_HAT,
         Feat::OutVisiting => EXPLORER_CAP,
+        // A flag in the wind over a mound of snow.
+        Feat::WeatherReport => r##"<path d="M15 34 V7 L31 12 L15 18 M33 21 H39 M27 26 H36 M5 38 Q15 29 27 38 Z"/>"##,
+        // The sun over an igloo.
+        Feat::ClearSkies => r##"<circle cx="22" cy="14" r="6"/><path d="M22 3 V5 M11 14 H8 M33 14 H36 M14 6 L16 8 M30 6 L28 8 M5 38 H39 M11 38 A11 11 0 0 1 33 38"/>"##,
+        // A snow shovel beside the drift.
+        Feat::DugOut => r##"<path d="M31 6 L18 25 M27 4 L35 9 M12 21 L24 29 L17 39 L5 31 Z M25 39 Q30 27 40 39 Z"/>"##,
+        // A spyglass on its tripod.
+        Feat::Lookout => r##"<path d="M8 21 L32 9 L36 17 L12 29 Z M17 17 L21 25 M22 24 L14 39 M22 24 L30 39 M22 24 V37"/>"##,
+        // A net with one patched mesh.
+        Feat::MendedNet => r##"<path d="M6 8 H38 M8 8 Q8 32 22 39 Q36 32 36 8 M12 8 L32 30 M22 8 L35 21 M32 8 L12 30 M22 8 L9 21"/><path d="M22 18 L28 24 L22 30 L16 24 Z M20 22 L24 26 M24 22 L20 26"/>"##,
+        // Three flakes under a crescent moon.
+        Feat::CalmWinter => r##"<path d="M27 6 A10 10 0 1 0 33 20 A8 8 0 0 1 27 6 Z M9 29 V37 M5 33 H13 M22 29 V37 M18 33 H26 M35 29 V37 M31 33 H39"/>"##,
         Feat::ParcelService => r##"<rect x="7" y="15" width="30" height="22"/><path d="M7 23 H37 M22 15 V37 M22 15 Q12 14 13 8 Q19 5 22 15 Q25 5 31 8 Q32 14 22 15"/>"##,
         Feat::Handy => r##"<path d="M34 9 L28 15 L29 19 L33 20 L38 14 Q40 24 31 26 Q28 26 26 25 L13 38 Q9 40 6 36 Q4 33 7 30 L20 18 Q18 7 28 6 Q32 6 34 9 Z"/>"##,
         Feat::Marathon => r##"<circle cx="22" cy="24" r="14"/><path d="M22 16 V24 L28 28 M18 5 H26 M22 5 V10"/>"##,

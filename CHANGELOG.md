@@ -7,9 +7,53 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- **Settings is in tabs** (General, Buddy, Friends, Updates and Help) with much less text, so there's far less
+  scrolling. The longer explanations show when you hold the mouse over a line.
+- A Minecraft pack with an update now just says which version you have and how big the download is. Hold the mouse
+  over it for the rest.
+- **Banada Wrapped** is put away for now. Your year is still being counted.
+- **The games are easier to reach.** Your buddy's page has a new Games tab: pick Polar Pulse, Igloo 21, Snow Run or
+  Brick by Brick and press Play. The Pantry and the Snow Market sit at the top right of that page, and the game pages
+  use the same switch to hop between games.
+- Your buddy no longer gets a box around it when you point at it in the folded sidebar.
+
 ### Added
+- **Banada sends its own activity log** to the person who runs it: what it did, what was slow and what broke, so
+  problems can be found without you reporting them. No paths, file names you send, messages or passwords. The
+  usage switch in Settings stops it. Needs the new site server.
+- **Zoom with the mouse wheel:** hold Ctrl and scroll to make everything bigger or smaller. The page stays where it
+  is while you do.
+- **The friends' table** in Igloo 21: pull up a chair with your friends, five seats against the Old Walrus, everyone
+  picking at the same time. Bet your own shells, or play for fun when the purse is empty. When the whole table beats
+  the Walrus, everyone gets 5 shells more. Your shells never go to anyone else, and if the server goes off, your bet
+  comes back. Friends at the table say so under their buddy on Home. Needs the new site server.
+- **Your buddy on your desktop.** A new switch in Settings (off until you turn it on) lets it stroll along the bottom
+  of your main screen while Banada is open or in the tray. It leaves for games, anything fullscreen, Do Not Disturb
+  and battery, and never takes your keyboard. Right-click sends it home.
+- **Hands of the day** in Igloo 21: the same ten hands for every friend, once a day, with play chips. See who did
+  best, what everyone did with each hand, and yesterday's board. Finishing is worth 15 shells, and the best of a day
+  wears a crown until the next one is handed out. Needs Discord sign-in and the new site server.
 - **Show friends your song:** switch it on and friends see what you're listening to under your buddy, such as
   "Sam is listening to Drake - One Dance" on their card. Off until you turn it on, under Settings, "What friends can see".
+- **Play in voice:** join a Discord voice channel and press it on the music player. Banada Bot plays your song
+  there, from where you were, and your own player pauses. Needs signing in.
+- Six new achievements for looking after your PC: run Check my PC, sort out what it finds, and use Repair on a pack.
+- **A Polar Pulse board:** under the Nights, see how far your friends got on the one you picked, who cleared it,
+  their pearls and their Aurora clears.
+- **Disk space**, a new page under Tools: how full your drives are, how big your games and folders are, and a
+  few things that are safe to clear (graphics shader cache, temporary files older than a week, crash reports,
+  the Recycle Bin). Nothing is ticked until you tick it, and each says what happens first. Check my PC's "See
+  what takes up space" now opens it.
+- Village things to buy with shells, in the Snow Market's new Village tab: a door flag, a stovepipe, a crescent moon, a boardwalk and more for the village under the bear on Home.
+- Friends now see the things you set out at your spot in the village, and you see theirs.
+- Fireworks, sky lanterns, sparklers and a round of cocoa in the Village tab: use one and your friends see it.
+- Village projects everyone chips shells into: a gate, a great spruce, a bell, a bandstand, a Snow Walrus and a wishing hole. When a pot is full it is built in every friend's village, for good. You see who chipped in, never how much.
+- Once the wishing hole is built, toss in 5 shells a day and get a wish back.
+- The village bandstand lights up while you, or a friend who is showing their song, has music playing.
+
+### Behind the scenes
+- The Download button on thomasg.ca works again: each release is now put on GitHub Releases, and the button gets the installer from there.
 
 ### Behind the scenes
 - With the whitelist switch on in Banada Admin, the Minecraft server folder also gets a list of friends' buddies, ready

@@ -10,6 +10,7 @@
 //!
 //! Buddy visits (`POST /visit`, and the wanders) are decided here, where it
 //! is known who is a friend; their limits and their file are in `visits`.
+//! The same goes for Igloo 21's hands of the day (`POST /hands`, `hands`).
 //!
 //! Kept as `buddies.json` in the usage folder (beside `site\`, never
 //! served). Who is here right now, and what their PC is busy with, is only
@@ -30,16 +31,19 @@ use std::{
 use banada_core::{
     account::{Keep, Outcome},
     aura::Aura,
-    buddy::{growth, or_default, Buddy, Species, Card, CardPost, Doing, Feat, Friend, Gift, Purse, Stage, Wipe, MAX_GOT, NAME_CHARS, Reroll},
+    buddy::{growth, or_default, Buddy, Species, Card, CardPost, Doing, Feat, Friend, Gift, Purse, Stage, Wipe, MAX_GOT, NAME_CHARS, NightBest, Reroll},
     identity::clean_name,
     visit::{is_back_id, Ask, Kind, Reply, Word, MAX_KEY},
+    hands::{self as daily, Answer},
     pc_card::{PackNews, PcCard},
+    village::clean_spot,
     song::Song,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::{
     accounts::People,
+    hands,
     inbox::Refused,
     night,
     visits::{self, Book, SEEN_SECS, WANDER_ONE_IN},
@@ -122,6 +126,11 @@ struct Kept {
     /// this was kept).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     shared_by: String,
+    /// What is out at their spot in the village, and the PC that said so.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    spot: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    spot_by: String,
     /// The newest wipe when this was first kept: from before a newer one, it
     /// is gone.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -164,6 +173,7 @@ struct State {
     /// When the bot was last told about each hatch.
     tried: HashMap<String, u64>,
     visits: Book,
+    hands: hands::Book,
 }
 
 /// The last word from one PC.
@@ -274,7 +284,7 @@ impl State {
 
 /// A random number for the surprises. Should the system have none, nothing
 /// happens by chance.
-fn random() -> u64 {
+pub(crate) fn random() -> u64 {
     let mut bytes = [0; 8];
     getrandom::fill(&mut bytes).map_or(1, |()| u64::from_le_bytes(bytes))
 }
@@ -283,8 +293,13 @@ fn random() -> u64 {
 pub struct Lineup {
     dir: PathBuf,
     state: Mutex<State>,
+    /// Who sits at the friends' table, as the server last said. Kept apart, so
+    /// the table's lock and this one are never held together.
+    at_table: Mutex<BTreeSet<String>>,
     /// Where chance comes from (tests bring their own).
     dice: fn() -> u64,
+    /// This PC's clock from seconds since 1970 (tests bring their own).
+    pub(crate) clock: fn(u64) -> u64,
 }
 
 /// Something about a buddy that Discord should hear.
@@ -439,7 +454,8 @@ impl Lineup {
             }
         }
         state.visits = Book::open(&dir);
-        Lineup { dir, state: Mutex::new(state), dice: random }
+        state.hands = hands::Book::open(&dir);
+        Lineup { dir, state: Mutex::new(state), at_table: Mutex::default(), dice: random, clock: hands::local_secs }
     }
 
     /// Take `id`'s card (`usage` = it may be shown) and answer with the
@@ -462,6 +478,7 @@ impl Lineup {
         // is how turning its switch off takes it away.
         let pc_card = post.pc.filter(|_| card.is_some()).map(PcCard::cleaned);
         let news = post.news.filter(|_| card.is_some() && !post.appear_offline).and_then(|n| n.cleaned(now));
+        let spot = clean_spot(post.spot);
         let song = post.song.filter(|_| card.is_some() && !post.appear_offline).and_then(|s| s.cleaned());
         let is_account = people.accounts.accounts.contains_key(id);
         let owners = live_gifts(&self.dir, id);
@@ -520,8 +537,18 @@ impl Lineup {
         } else if let Some(pcs) = state.seen.get_mut(id) {
             pcs.remove(pc);
         }
+        // Two PCs have two igloos: only the one that last set the spot says
+        // what it is, until it goes quiet and another has something out.
+        let spot_lately = state.kept.get(id).is_some_and(|k| {
+            state.seen.get(id).and_then(|pcs| pcs.get(&k.spot_by)).is_some_and(|s| now.saturating_sub(s.at) < HERE_FOR)
+        });
         let changed = match (state.kept.get_mut(id).filter(|_| !stale), card) {
-            (Some(kept), card) => {
+            (Some(kept), mut card) => {
+                // Each of an account's PCs knows its own Polar Pulse rides.
+                // Not from before a wipe: that one starts over.
+                if let (true, Some(card), Some(had)) = (is_account && kept.wipe >= wipe.number, &mut card, &kept.card) {
+                    NightBest::merge(&mut card.pulse, &had.pulse);
+                }
                 // A clock that runs ahead is cut back to now on every post:
                 // not a change worth writing down.
                 let told = |n: &Option<PackNews>| n.as_ref().map(|n| (n.pack.clone(), n.version.clone(), n.verb));
@@ -530,6 +557,15 @@ impl Lineup {
                 if card.is_some() {
                     kept.shared_by = pc.to_owned();
                 }
+                let before = kept.spot.clone();
+                if card.is_none() {
+                    kept.spot.clear();
+                } else if kept.spot_by == pc || (!spot.is_empty() && !spot_lately) {
+                    // Nothing out: the say is free for the other PC.
+                    let by = if spot.is_empty() { String::new() } else { pc.to_owned() };
+                    (kept.spot, kept.spot_by) = (spot.clone(), by);
+                }
+                let changed = changed || kept.spot != before;
                 kept.card = card;
                 kept.keep = keep.clone();
                 kept.purse = purse;
@@ -559,6 +595,8 @@ impl Lineup {
                     night: None,
                     night_gift: None,
                     shared_by: pc.to_owned(),
+                    spot_by: if spot.is_empty() { String::new() } else { pc.to_owned() },
+                    spot: spot.clone(),
                     wipe: wipe.number,
                 };
                 note_visitors(&mut kept, pc, visitors);
@@ -606,6 +644,13 @@ impl Lineup {
         if state.gather(people, now) {
             drop(self.save(&state));
         }
+        // A new day, and the old one's crown.
+        let before = state.hands.clone();
+        state.hands.tidy((self.clock)(now), |k| people.is_friend(k), self.dice);
+        if state.hands != before && state.hands.save(&self.dir).is_err() {
+            state.hands = before;
+        }
+        let crowned: BTreeSet<String> = state.hands.crowned().iter().filter(|k| people.is_friend(k)).cloned().collect();
         let visiting: Vec<_> = if hosting {
             let friends: BTreeSet<&String> = shown(&state, people).map(|(id, _)| id).collect();
             // One with a treat waits for a PC that can take it.
@@ -619,6 +664,7 @@ impl Lineup {
         } else {
             Vec::new()
         };
+        let seated = self.at_table.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let friends: Vec<Friend> = shown(&state, people)
             .map(|(id, card)| {
                 let (here, status) = state.sees(id, now);
@@ -627,9 +673,10 @@ impl Lineup {
                 // News would give away someone who appears offline.
                 let news = kept.and_then(|k| k.news.clone()).filter(|_| !state.hides(id, now)).and_then(|n| n.cleaned(now));
                 let card = Card { night: kept.and_then(|k| k.night), ..card.clone() };
+                let spot = kept.map(|k| clean_spot(k.spot.clone())).unwrap_or_default();
                 let song = state.hears(id, now);
                 let treats = kept.is_some_and(|k| k.replies && k.visitors != Some(false));
-                Friend { key: people.public_key(id), owner: people.name(id), card, here, treats, status, pc, news, song }
+                Friend { key: people.public_key(id), owner: people.name(id), card, here, treats, status, pc, news, song, spot, crown: crowned.contains(id), at_table: seated.contains(id) && !state.hides(id, now) }
             })
             .collect();
         // The owner's gifts it hasn't put in its igloo yet.
@@ -644,6 +691,9 @@ impl Lineup {
             .filter_map(Gift::cleaned)
             .collect();
         let mut answer = serde_json::json!({ "friends": friends });
+        if crowned.contains(id) {
+            answer["crown"] = true.into();
+        }
         if wipe.number > 0 {
             answer["wipe"] = serde_json::to_value(wipe).map_err(|_| Refused::Bad)?;
         }
@@ -682,6 +732,7 @@ impl Lineup {
             let card = usage && post.card.is_some();
             if !card {
                 changed |= kept.card.take().is_some() | kept.purse.take().is_some();
+                changed |= !std::mem::take(&mut kept.spot).is_empty();
             }
             if !card || post.pc.is_none() {
                 changed |= kept.pc.take().is_some();
@@ -760,6 +811,42 @@ impl Lineup {
         serde_json::to_string(&Reply { visit: word, treat }).map_err(|_| Refused::Bad)
     }
 
+    /// `POST /hands`: how `id`'s run of the hands of the day stands, after
+    /// the play the body asks for, if it may be made (`banada_core::hands`).
+    pub fn hands(&self, id: &str, body: &[u8], people: &People, now: u64) -> Result<String, Refused> {
+        let ask: daily::Ask = serde_json::from_slice(body).map_err(|_| Refused::Bad)?;
+        let local = (self.clock)(now);
+        let mut state = self.locked();
+        // Everyone who may be named: the lineup's friends.
+        let friends: BTreeMap<String, String> = shown(&state, people).map(|(k, _)| (k.clone(), people.public_key(k))).collect();
+        let answer = if friends.contains_key(id) {
+            let before = state.hands.clone();
+            state.hands.tidy(local, |k| people.is_friend(k), self.dice);
+            let day = state.hands.ask(id, &ask);
+            // The day may close with this very play.
+            state.hands.tidy(local, |k| people.is_friend(k), self.dice);
+            if state.hands != before && state.hands.save(&self.dir).is_err() {
+                state.hands = before;
+                return Err(Refused::Full);
+            }
+            state.hands.answer(id, day, local, &friends)
+        } else {
+            Answer { word: daily::Word::NoCard, ..Answer::default() }
+        };
+        serde_json::to_string(&answer).map_err(|_| Refused::Bad)
+    }
+
+    /// Who the friends' table says is sitting at it (`Friend::at_table`).
+    pub fn set_at_table(&self, keys: BTreeSet<String>) {
+        *self.at_table.lock().unwrap_or_else(|e| e.into_inner()) = keys;
+    }
+
+    /// Everyone who may sit at the friends' table: the lineup's friends.
+    pub fn table_friends(&self, people: &People) -> crate::table::Friends {
+        let state = self.locked();
+        shown(&state, people).map(|(k, _)| (k.clone(), people.public_key(k))).collect()
+    }
+
     /// A number for the visits and visit news waiting for `id`, like
     /// `waiting_gifts`. Also changes when `id` becomes Starborn, so an open
     /// app asks at once.
@@ -798,6 +885,9 @@ impl Lineup {
             if state.visits.rename(install_id, account) {
                 drop(state.visits.save(&self.dir));
             }
+            if state.hands.rename(install_id, account) {
+                drop(state.hands.save(&self.dir));
+            }
             return Ok(false);
         };
         state.seen.remove(install_id);
@@ -823,6 +913,9 @@ impl Lineup {
                 }
                 have.told_growth = have.told_growth.max(pc.told_growth);
                 have.night = have.night.or(pc.night);
+                if have.spot.is_empty() {
+                    (have.spot, have.spot_by) = (std::mem::take(&mut pc.spot), pc.spot_by.clone());
+                }
                 for feat in pc.told_feats {
                     if !have.told_feats.contains(&feat) {
                         have.told_feats.push(feat);
@@ -847,6 +940,9 @@ impl Lineup {
         // not fail the sign-in: it goes out with the next save.
         if state.visits.rename(install_id, account) {
             drop(state.visits.save(&self.dir));
+        }
+        if state.hands.rename(install_id, account) {
+            drop(state.hands.save(&self.dir));
         }
         Ok(older)
     }
@@ -896,6 +992,24 @@ impl Lineup {
             }
             let _ = self.save(&state);
         }
+    }
+
+    /// The friends with a card in the lineup, by their key here.
+    pub fn shown_keys(&self, people: &People) -> BTreeSet<String> {
+        shown(&self.locked(), people).map(|(id, _)| id.clone()).collect()
+    }
+
+    /// Who of those is here right now (and not appearing offline).
+    pub fn here_keys(&self, people: &People, now: u64) -> Vec<String> {
+        let state = self.locked();
+        shown(&state, people).map(|(id, _)| id).filter(|id| state.sees(id, now).0).cloned().collect()
+    }
+
+    /// Nothing of `id`'s goes out to friends: no card shown, or appearing
+    /// offline (also just before leaving), as for visits.
+    pub fn is_out_of_sight(&self, id: &str, people: &People, now: u64) -> bool {
+        let state = self.locked();
+        !shown(&state, people).any(|(k, _)| k == id) || state.stays_home(id, now)
     }
 
     /// What is kept, after any wipe since it was last looked at.
@@ -976,6 +1090,8 @@ pub struct Row {
     pub gifts: Vec<(Gift, bool)>,
     /// Buddy visits their igloo was sent so far.
     pub visits: u32,
+    /// What is out at their spot in the village (words).
+    pub spot: Vec<String>,
 }
 
 /// Every buddy the site knows, for the owner's Buddies page. Reads the files,
@@ -999,7 +1115,8 @@ pub fn rows(dir: &Path) -> Vec<Row> {
             };
             let reroll = k.keep.as_ref().and_then(|keep| keep.reroll);
             let card = k.card.map(|c| Card { night: k.night, ..c });
-            Row { card, purse: k.purse, pc: k.pc, hatched: k.hatched, last: k.last, gifts, hats, reroll, visits, key }
+            let spot = clean_spot(k.spot);
+            Row { card, purse: k.purse, pc: k.pc, hatched: k.hatched, last: k.last, gifts, hats, reroll, visits, spot, key }
         })
         .collect()
 }
@@ -1126,7 +1243,7 @@ mod tests {
 
     fn grown(name: &str, best: u32, days: u32, extra: u32, feats: &[&str]) -> Vec<u8> {
         let feats = feats.iter().map(|f| (*f).to_owned()).collect();
-        let card = Card { name: name.into(), buddy: Buddy::of(name), days, hat: None, best, extra, feats, grown: None, night: None };
+        let card = Card { name: name.into(), buddy: Buddy::of(name), days, hat: None, best, extra, feats, grown: None, night: None, pulse: vec![] };
         serde_json::to_vec(&CardPost { card: Some(card), keep: None, ..CardPost::default() }).unwrap()
     }
 
@@ -1166,6 +1283,56 @@ mod tests {
     }
 
     #[test]
+    fn two_pcs_dont_flip_the_spot() {
+        let (dir, people) = setup("spot");
+        let lineup = Lineup::open(&dir);
+        let post = |pc: &str, spot: &[&str], now| {
+            let CardPost { card, .. } = serde_json::from_slice(&body("Pixel", 1)).unwrap();
+            let spot = spot.iter().map(|s| (*s).to_owned()).collect();
+            let body = serde_json::to_vec(&CardPost { card, spot, ..CardPost::default() }).unwrap();
+            lineup.post(SAM, pc, true, &body, &people, now).unwrap();
+            rows(&dir).into_iter().find(|r| r.key == SAM).unwrap().spot
+        };
+        assert_eq!(post("desk", &["flag", "moon", "jetpack"], 1000), ["flag"], "only what can be");
+        // The other one, minute after minute, changes nothing.
+        assert_eq!(post("laptop", &["chair"], 1010), ["flag"]);
+        assert_eq!(post("laptop", &[], 1020), ["flag"]);
+        assert_eq!(post("desk", &["spruce", "fort"], 1060), ["spruce", "fort"]);
+        // The one that said it may take it all away, and then the other PC's
+        // spot shows, though the desk was just here.
+        assert!(post("desk", &[], 1070).is_empty());
+        assert_eq!(post("laptop", &["chair"], 1080), ["chair"]);
+        // Now the laptop has the say, until it goes quiet.
+        assert_eq!(post("desk", &["fort"], 1090), ["chair"]);
+        assert_eq!(post("desk", &["fort"], 1080 + HERE_FOR), ["fort"]);
+        assert_eq!(post("laptop", &["chair"], 1080 + HERE_FOR + HERE_FOR), ["chair"]);
+        let friends = parse_lineup(lineup.post(JO, JO, true, &body("Moose", 1), &people, 1300).unwrap().as_bytes()).unwrap();
+        assert_eq!(friends.iter().find(|f| f.owner == "Sam").unwrap().spot, ["chair"]);
+        // No card, no spot.
+        let no_card = serde_json::to_vec(&CardPost::default()).unwrap();
+        lineup.post(SAM, "laptop", true, &no_card, &people, 1400).unwrap();
+        assert!(rows(&dir).iter().find(|r| r.key == SAM).unwrap().spot.is_empty());
+        post("laptop", &["chair"], 1500);
+        lineup.clear(SAM, "laptop", false, &no_card).unwrap();
+        assert!(rows(&dir).iter().find(|r| r.key == SAM).unwrap().spot.is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn appearing_offline_is_out_of_sight_for_the_village() {
+        let (dir, people) = setup("village-sight");
+        let lineup = Lineup::open(&dir);
+        lineup.post(SAM, SAM, true, &body("Pixel", 1), &people, 1000).unwrap();
+        lineup.post(JO, JO, true, &busy("Moose", None, true), &people, 1000).unwrap();
+        assert!(!lineup.is_out_of_sight(SAM, &people, 1001));
+        assert!(lineup.is_out_of_sight(JO, &people, 1001) && lineup.is_out_of_sight(JO, &people, 9000));
+        assert!(lineup.is_out_of_sight("nobody", &people, 1001));
+        assert_eq!(lineup.here_keys(&people, 1001), [SAM]);
+        assert_eq!(lineup.shown_keys(&people).len(), 2);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn an_animal_from_a_newer_banada_doesnt_cost_the_whole_file() {
         let (dir, people) = setup("newer");
         let lineup = Lineup::open(&dir);
@@ -1198,6 +1365,7 @@ mod tests {
             feats: Feat::ALL.iter().map(|f| f.word().to_owned()).collect(),
             grown: None,
             night: None,
+            pulse: vec![NightBest { aurora: true, percent: 100, pearls: 3 }; banada_core::buddy::MAX_NIGHTS],
         };
         let body = serde_json::to_vec(&CardPost { card: Some(card), keep: None, ..CardPost::default() }).unwrap();
         assert!(body.len() <= MAX_BYTES, "{} bytes", body.len());
@@ -1299,6 +1467,29 @@ mod tests {
         // Switched off again: back at once.
         lineup.post(SAM, SAM, true, &body("Pixel", 1), &people, NOW + 4).unwrap();
         assert_eq!(sam_for_jo(&lineup, &people, NOW + 5), Some((true, None)));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn polar_pulse_rides_from_both_pcs_count() {
+        let (dir, people, lineup) = ann_and_ben("two-pcs-pulse");
+        let ride = |percent| NightBest { aurora: false, percent, pearls: 0 };
+        let from = |pc: &str, pulse: Vec<NightBest>, now| {
+            let mut post: CardPost = serde_json::from_slice(&body("Pixel", 1)).unwrap();
+            post.card.as_mut().unwrap().pulse = pulse;
+            let answer = lineup.post("1000001", pc, true, &serde_json::to_vec(&post).unwrap(), &people, now).unwrap();
+            parse_lineup(answer.as_bytes()).unwrap()[0].card.pulse.clone()
+        };
+        from("desk", vec![ride(80), ride(20)], NOW);
+        assert_eq!(from("laptop", vec![ride(30), ride(100)], NOW + 60), [ride(80), ride(100)]);
+        // An older Banada sends none: nothing is lost.
+        assert_eq!(from("desk", vec![], NOW + 120), [ride(80), ride(100)]);
+        // A wipe starts over.
+        wipe(&dir, true, NOW + 130).unwrap();
+        let mut post: CardPost = serde_json::from_slice(&body("Pixel", 1)).unwrap();
+        post.wipe = 1;
+        let answer = lineup.post("1000001", "desk", true, &serde_json::to_vec(&post).unwrap(), &people, NOW + 180).unwrap();
+        assert!(parse_lineup(answer.as_bytes()).unwrap()[0].card.pulse.is_empty());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1651,7 +1842,7 @@ mod tests {
     }
 
     fn posted(species: Species, change: impl FnOnce(&mut CardPost)) -> Vec<u8> {
-        let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
+        let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
         let keep = Keep { name: "Pixel".into(), days: 1, ..Keep::default() };
         let mut post = CardPost { card: Some(card), keep: Some(keep), edits: true, ..CardPost::default() };
         change(&mut post);
@@ -1738,7 +1929,7 @@ mod tests {
         let (dir, _) = setup("one-each");
         let lineup = Lineup::open(&dir);
         let card = |species: Species| {
-            let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
+            let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
             serde_json::to_vec(&CardPost { card: Some(card), ..CardPost::default() }).unwrap()
         };
         const CY: &str = "cccccccccccccccccccccccccccccccc";
@@ -1787,7 +1978,7 @@ mod tests {
     /// Check in as a buddy `past` points past Elder (below it if negative).
     fn check_in(lineup: &Lineup, people: &People, id: &str, past: i32, got: &[String], now: u64) -> String {
         let days = u32::try_from(250 + past.div_euclid(10)).unwrap();
-        let card = Card { name: id[..1].into(), buddy: Buddy::of(id), days, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
+        let card = Card { name: id[..1].into(), buddy: Buddy::of(id), days, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
         let post = CardPost { card: Some(card), got: got.to_vec(), visitors: Some(true), edits: true, ..CardPost::default() };
         lineup.post(id, id, true, &serde_json::to_vec(&post).unwrap(), people, now).unwrap()
     }
@@ -1929,7 +2120,7 @@ mod tests {
     #[test]
     fn an_app_cannot_say_it_but_the_owners_testing_switch_can() {
         let (dir, people, lineup) = four("night-switch");
-        let card = Card { name: "s".into(), buddy: Buddy::of("x"), days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: Some(9) };
+        let card = Card { name: "s".into(), buddy: Buddy::of("x"), days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: Some(9), pulse: vec![] };
         let cheat = serde_json::to_vec(&CardPost { card: Some(card), ..CardPost::default() }).unwrap();
         for now in [LATE, LATE + 1] {
             let answer = lineup.post(SAM, SAM, true, &cheat, &people, now).unwrap();
@@ -1969,6 +2160,78 @@ mod tests {
     fn send(lineup: &Lineup, people: &People, from: &str, to: &str, now: u64) -> Word {
         let body = serde_json::to_vec(&Ask { to: people.public_key(to), ..Ask::default() }).unwrap();
         banada_core::visit::parse_reply(lineup.visit(from, &body, people, now).unwrap().as_bytes()).unwrap().visit
+    }
+
+    /// Plays `id`'s day to its end, standing on every hand of `bet`.
+    fn all_hands(lineup: &Lineup, people: &People, id: &str, bet: u32, now: u64) -> Answer {
+        let mut ask = daily::Ask::default();
+        loop {
+            let body = serde_json::to_vec(&ask).unwrap();
+            let answer = daily::parse_answer(lineup.hands(id, &body, people, now).unwrap().as_bytes()).unwrap();
+            if answer.finished {
+                return answer;
+            }
+            let play = [daily::Play::Decline, daily::Play::Stand, daily::Play::Deal(bet)].into_iter().find(|p| answer.can(*p));
+            ask = daily::Ask { day: answer.day, step: answer.step, play, got: false };
+        }
+    }
+
+    #[test]
+    fn the_hands_of_the_day_and_their_crown_in_the_lineup() {
+        let (dir, mut people) = three("hands");
+        let mut lineup = quiet(&dir);
+        lineup.clock = |now| now;
+        let noon = NOW + 12 * 3600;
+        // No card yet: a word that says so, and nothing kept.
+        assert_eq!(lineup.hands(SAM, b"{}", &people, noon).unwrap(), r#"{"word":"no_card","day":0,"left":0,"step":0,"chips":0,"hand":0,"finished":false,"reward":false}"#);
+        assert!(lineup.hands(SAM, b"nonsense", &people, noon).is_err());
+        for id in [SAM, JO] {
+            hello(&lineup, &people, id, true, false, &[], noon);
+        }
+        let sam = all_hands(&lineup, &people, SAM, 10, noon);
+        assert_eq!((sam.board.len(), sam.played.len()), (1, 1));
+        let jo = all_hands(&lineup, &people, JO, 20, noon);
+        assert_eq!(jo.board.len(), 2);
+        let best = jo.board[0].chips;
+        let winners: Vec<String> = jo.board.iter().filter(|r| r.chips == best).map(|r| r.key.clone()).collect();
+        assert!(jo.crowned.is_empty(), "not before the day closes");
+
+        let crowns = |people: &People, id: &str| {
+            let answer = hello(&lineup, people, id, true, false, &[], noon + 86_400);
+            let top = serde_json::from_str::<serde_json::Value>(&answer).unwrap()["crown"].as_bool();
+            let friends = parse_lineup(answer.as_bytes()).unwrap();
+            (top, friends.into_iter().filter(|f| f.crown).map(|f| f.key).collect::<Vec<_>>())
+        };
+        for id in [SAM, JO] {
+            let (top, mut worn) = crowns(&people, id);
+            worn.sort();
+            let mut winners = winners.clone();
+            winners.sort();
+            assert_eq!(worn, winners);
+            assert_eq!(top, winners.contains(&people.public_key(id)).then_some(true));
+        }
+        // No longer a friend: no crown, and no board has them.
+        let lost = if winners.contains(&people.public_key(SAM)) { SAM } else { JO };
+        let other = if lost == SAM { JO } else { SAM };
+        people.access.set_approved(lost, false).unwrap();
+        assert!(!crowns(&people, other).1.contains(&people.public_key(lost)));
+        let tomorrow = daily::parse_answer(lineup.hands(other, b"{}", &people, noon + 86_400).unwrap().as_bytes()).unwrap();
+        assert_eq!(tomorrow.yesterday.iter().map(|r| r.key.clone()).collect::<Vec<_>>(), [people.public_key(other)]);
+        assert!(!tomorrow.crowned.contains(&people.public_key(lost)));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_run_moves_into_the_account_with_the_buddy() {
+        let (dir, people) = setup("hands-move");
+        let mut lineup = quiet(&dir);
+        lineup.clock = |now| now;
+        hello(&lineup, &people, SAM, true, false, &[], NOW);
+        let mine = all_hands(&lineup, &people, SAM, 10, NOW);
+        lineup.move_in(SAM, "1000001", NOW).unwrap();
+        let kept = fs::read_to_string(dir.join("hands-of-the-day.json")).unwrap();
+        assert!(kept.contains("1000001") && !kept.contains(SAM), "{}", mine.chips);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     fn visits_in(answer: &str) -> Vec<banada_core::visit::Visit> {

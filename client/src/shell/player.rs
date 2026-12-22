@@ -26,6 +26,8 @@ const KNOB: f32 = 44.0;
 const LEVEL: f32 = 40.0;
 /// The least the buttons and the progress line can do with.
 const LEAST: f32 = 230.0;
+/// "Play in voice", or just "Voice" where that is all there is room for.
+const VOICE: [f32; 2] = [108.0, 60.0];
 /// The widest the cover and the names get.
 const SIDE: f32 = 330.0;
 /// The knob turns over three quarters of a circle, from bottom left.
@@ -42,6 +44,19 @@ pub struct Player {
     dragged: Option<f32>,
     /// Where the volume knob is being turned to (0 to 1).
     turning: Option<f32>,
+    /// "Play in voice", if it is offered; the shell sets it before `show`.
+    pub voice: Option<VoiceButton>,
+    /// It was pressed; the shell takes it.
+    pub voice_pressed: bool,
+}
+
+/// How the "Play in voice" button stands.
+#[derive(Clone, Copy, Default)]
+pub struct VoiceButton {
+    /// Waiting for an answer.
+    pub busy: bool,
+    /// What happened, shown where the artist is.
+    pub note: Option<&'static str>,
 }
 
 /// Where everything in the strip goes.
@@ -55,9 +70,11 @@ struct Places {
     knob: Rect,
     /// The volume in figures, where there is room for it.
     level: Option<Rect>,
+    /// "Play in voice". It takes the figures' place if both don't fit.
+    voice: Option<Rect>,
 }
 
-fn places(strip: Rect) -> Places {
+fn places(strip: Rect, voice: bool) -> Places {
     let inside = strip.shrink2(vec2(space::L, 0.0));
     let art = Rect::from_min_size(pos2(inside.left(), inside.center().y - ART / 2.0), vec2(ART, ART));
     // As much room on the left (cover and names) as on the right (volume),
@@ -68,11 +85,24 @@ fn places(strip: Rect) -> Places {
     let x = inside.center().x - width / 2.0;
     let knob = Rect::from_min_size(pos2(inside.right() - KNOB, inside.center().y - KNOB / 2.0), vec2(KNOB, KNOB));
     let level = (side >= KNOB + space::S + LEVEL).then(|| Rect::from_min_size(pos2(knob.left() - space::S - LEVEL, knob.top()), vec2(LEVEL, KNOB)));
+    // Left of the figures, else left of the knob in their place.
+    let left = inside.right() - side;
+    let fit = |right: f32| {
+        VOICE.into_iter().find(|w| right - w >= left).map(|w| Rect::from_min_size(pos2(right - w, inside.center().y - BUTTON / 2.0), vec2(w, BUTTON)))
+    };
+    let beside = level.and_then(|l| fit(l.left() - space::S)).filter(|b| voice && b.width() >= VOICE[0]);
+    let (level, voice) = match beside {
+        Some(button) => (level, Some(button)),
+        None => match voice.then(|| fit(knob.left() - space::S)).flatten() {
+            Some(button) => (None, Some(button)),
+            None => (level, None),
+        },
+    };
     let row = 5.0 * BUTTON + 4.0 * GAP;
     let first = x + (width - row) / 2.0;
     let buttons = std::array::from_fn(|i| Rect::from_min_size(pos2(first + i as f32 * (BUTTON + GAP), strip.top() + 8.0), vec2(BUTTON, BUTTON)));
     let progress = Rect::from_min_size(pos2(x, strip.top() + 8.0 + BUTTON + 8.0), vec2(width, 18.0));
-    Places { art, words, buttons, progress, knob, level }
+    Places { art, words, buttons, progress, knob, level, voice }
 }
 
 /// "3:07", or "1:02:09".
@@ -127,6 +157,31 @@ fn button(ui: &mut egui::Ui, rect: Rect, icon: Icon, label: &str, enabled: bool,
     enabled && response.clicked()
 }
 
+/// The outlined "Play in voice".
+fn voice_button(ui: &mut egui::Ui, rect: Rect, busy: bool) -> bool {
+    let id = ui.scope_id().with("player-voice");
+    let response = ui.interact(rect, id, if busy { Sense::hover() } else { Sense::click() });
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !busy, "Play in voice"));
+    let color = if busy { kit::pal::muted().gamma_multiply(0.4) } else { kit::accent() };
+    let painter = ui.painter();
+    if response.hovered() && !busy {
+        painter.rect_filled(rect, rect.height() / 2.0, kit::look().hover);
+    }
+    painter.rect_stroke(rect, rect.height() / 2.0, Stroke::new(1.0, color), StrokeKind::Inside);
+    let words = if rect.width() >= VOICE[0] { "Play in voice" } else { "Voice" };
+    painter.text(rect.center(), Align2::CENTER_CENTER, words, kit::mono(11.0), color);
+    if response.has_focus() {
+        painter.rect_stroke(rect, 0, Stroke::new(1.0, kit::accent()), StrokeKind::Outside);
+    }
+    if busy {
+        return false;
+    }
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text("Banada Bot plays this in the Discord voice channel you're in, and your player pauses")
+        .clicked()
+}
+
 impl Player {
     /// The strip, along the bottom of what is left of the window. Says what
     /// was pressed.
@@ -142,7 +197,7 @@ impl Player {
     }
 
     fn strip(&mut self, ui: &mut egui::Ui, strip: Rect, track: &Track) -> Option<Command> {
-        let at = places(strip);
+        let at = places(strip, self.voice.is_some());
         self.picture(ui, at.art, track);
         self.names(ui, at.words, track);
         let mut pressed = None;
@@ -170,6 +225,9 @@ impl Player {
         };
         if button(ui, repeat, icon, label, can.repeat, track.repeat != Repeat::Off) {
             pressed = Some(Command::Repeat(track.repeat.next()));
+        }
+        if let (Some(rect), Some(voice)) = (at.voice, self.voice) {
+            self.voice_pressed |= voice_button(ui, rect, voice.busy);
         }
         let turned = self.volume(ui, at.knob, at.level, track);
         self.progress(ui, at.progress, track).or(turned).or(pressed)
@@ -276,17 +334,20 @@ impl Player {
 
     fn names(&self, ui: &mut egui::Ui, rect: Rect, track: &Track) {
         let painter = ui.painter();
-        let top = if track.artist.is_empty() { rect.center().y - 9.0 } else { rect.top() + 7.0 };
+        let note = self.voice.and_then(|v| v.note);
+        let under = note.unwrap_or(&track.artist);
+        let top = if under.is_empty() { rect.center().y - 9.0 } else { rect.top() + 7.0 };
         kit::paint::text_elided(painter, pos2(rect.left(), top), &track.title, kit::text_strong(14.0), kit::pal::text(), rect.width());
-        if !track.artist.is_empty() {
+        if !under.is_empty() {
             let below = pos2(rect.left(), rect.top() + 27.0);
-            kit::paint::text_elided(painter, below, &track.artist, kit::text(12.5), kit::pal::muted(), rect.width());
+            let color = if note.is_some() { kit::accent() } else { kit::pal::muted() };
+            kit::paint::text_elided(painter, below, under, kit::text(12.5), color, rect.width());
         }
         // Read out as one line, and in full when a name is cut off.
         let whole = if track.artist.is_empty() { track.title.clone() } else { format!("{} by {}", track.title, track.artist) };
         let response = ui.interact(rect, ui.scope_id().with("player-song"), Sense::hover());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &whole));
-        response.on_hover_text(whole);
+        response.on_hover_text(note.map_or(whole, str::to_owned));
     }
 
     /// The times and the line between them; pressing or dragging it seeks.
@@ -384,10 +445,11 @@ mod tests {
     /// narrower still (zoomed in): nothing leaves the strip or covers anything.
     #[test]
     fn everything_fits_the_strip() {
-        for width in [560.0, 700.0, 900.0, 1200.0, 2400.0] {
+        for (width, voice) in [560.0, 700.0, 900.0, 1200.0, 2400.0].into_iter().flat_map(|w| [(w, false), (w, true)]) {
             let strip = Rect::from_min_size(pos2(100.0, 500.0), vec2(width, HEIGHT));
-            let at = places(strip);
-            let all: Vec<Rect> = [at.art, at.words, at.progress, at.knob].into_iter().chain(at.level).chain(at.buttons).collect();
+            let at = places(strip, voice);
+            assert_eq!(at.voice.is_some(), voice, "{width}");
+            let all: Vec<Rect> = [at.art, at.words, at.progress, at.knob].into_iter().chain(at.level).chain(at.voice).chain(at.buttons).collect();
             for (i, a) in all.iter().enumerate() {
                 assert!(strip.contains_rect(*a), "{width}: {a:?} leaves the strip");
                 for b in &all[i + 1..] {
@@ -405,7 +467,7 @@ mod tests {
         kit::setup(&ctx);
         let mut player = Player::default();
         let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(700.0, 660.0));
-        let at = spot(&places(Rect::from_min_max(pos2(0.0, screen.bottom() - HEIGHT), screen.max)));
+        let at = spot(&places(Rect::from_min_max(pos2(0.0, screen.bottom() - HEIGHT), screen.max), false));
         let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
         let mut asked = None;
         // Drawn once, then the pointer comes, goes down and up again.
@@ -442,7 +504,7 @@ mod tests {
             kit::setup(&ctx);
             let mut player = Player::default();
             let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(900.0, 660.0));
-            let at = places(Rect::from_min_max(pos2(0.0, screen.bottom() - HEIGHT), screen.max)).knob.center();
+            let at = places(Rect::from_min_max(pos2(0.0, screen.bottom() - HEIGHT), screen.max), false).knob.center();
             let mut asked = None;
             for events in events(at) {
                 let input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };

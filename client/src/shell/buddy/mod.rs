@@ -24,6 +24,7 @@ mod quiz;
 mod smalltalk;
 pub mod talk;
 pub mod tricks;
+pub mod village_row;
 mod unhinged;
 mod unlocks;
 pub mod visit;
@@ -32,6 +33,7 @@ use std::time::{Duration, Instant};
 
 use banada_core::{
     aura::Aura,
+    pc::Checkup,
     buddy::{pick_key, Buddy, Card, CardPost, Doing, Feat, Friend, Glow, Made, Moment, Reroll, Species, Stage, Temper, Wipe},
 };
 use banada_ui::{
@@ -267,6 +269,7 @@ pub fn of(settings: &Settings) -> Dressed {
         // The hat may have been put on at another PC.
         wear: save.wear.filter(|item| !hat.is_some_and(|h| art::same_spot(h, *item))),
         night: save.night.is_some(),
+        crown: false,
     }
 }
 
@@ -330,6 +333,8 @@ pub fn card(settings: &Settings) -> Option<Card> {
         // Only so the player's own place in the lineup shows it: the site
         // ignores what an app says here.
         night: save.night,
+        // The rides are in the igloo's file: the shell adds them to the post.
+        pulse: Vec::new(),
     })
 }
 
@@ -370,6 +375,8 @@ pub struct BuddyUi {
     rerolling: bool,
     /// The part of its page shown.
     pub(super) tab: page::Tab,
+    /// The game chosen on that page's Games tab.
+    game: usize,
     up: Option<Up>,
     pub mood: Mood,
     /// Who came in last: they stand beside it while it waves.
@@ -470,6 +477,7 @@ impl Default for BuddyUi {
             how_we_met: false,
             rerolling: false,
             tab: Default::default(),
+            game: 0,
             up: None,
             mood: Mood::UpToDate,
             rink: false,
@@ -597,6 +605,13 @@ impl BuddyUi {
         }
         let points = growth::did(deed, settings, notes, &crate::services::local_date());
         self.gain(points);
+    }
+
+    /// Check my PC finished (`growth::checked`).
+    pub fn checked(&mut self, checkup: &Checkup, settings: &mut SettingsStore, notes: &mut Notifications) {
+        if has_buddy(settings.get()) {
+            growth::checked(checkup, settings, notes, &crate::services::local_date());
+        }
     }
 
     /// A slide in Snow Run ended.
@@ -1020,7 +1035,7 @@ impl BuddyUi {
     /// it (the speech tag, captions) stays its size. `waving`: how a wave at a
     /// visit stands.
     #[allow(clippy::too_many_arguments)]
-    pub fn home_scene(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, igloo: &IglooSave, owner: &str, awake: bool, k: f32, waving: &dyn Fn(&str) -> Option<Sent>) -> Option<Nav> {
+    pub fn home_scene(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, igloo: &IglooSave, owner: &str, awake: bool, k: f32, waving: &dyn Fn(&str) -> Option<Sent>, crowned: &dyn Fn(&str) -> bool) -> Option<Nav> {
         const SCENE: Vec2 = vec2(640.0, 250.0);
         let moves = self.moves();
         let mut nav = None;
@@ -1030,7 +1045,7 @@ impl BuddyUi {
             ui.add_space(space::M);
         }
         let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), SCENE.y * k), Sense::hover());
-        let dressed = of(settings.get());
+        let dressed = Dressed { crown: crowned(""), ..of(settings.get()) };
         let size = 92.0 * dressed.relative_size();
         let guest = igloo.guests.first().filter(|_| !settings.get().skip_visits).cloned();
         let company = company(self.mood, size, guest.as_ref().map(|g| Dressed::from_card(&g.card).relative_size() * visit::SIZE));
@@ -1152,7 +1167,7 @@ impl BuddyUi {
                 Some(_) => visit::Wave::Yes(waving(&guest.id)),
                 None => visit::Wave::No,
             };
-            if visit::paint(ui, guest, &dressed, self.mood, pos2(left, ground), company.guest * k, moves, self.jams(), k, &wave) {
+            if visit::paint(ui, guest, crowned(&guest.from), &dressed, self.mood, pos2(left, ground), company.guest * k, moves, self.jams(), k, &wave) {
                 nav = Some(Nav::Wave(guest.id.clone()));
             }
             // Room for the button, which hangs below the scene.
@@ -1461,7 +1476,8 @@ impl BuddyUi {
         let dressed = of(settings.get());
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::click());
         let painter = ui.painter();
-        if response.hovered() || open {
+        // Marked while its page is open. No box on hover: the buddy stands free.
+        if open {
             painter.rect_filled(rect, 0, kit::accent().gamma_multiply(0.07));
         }
         let asleep = self.asleep();
@@ -1890,7 +1906,7 @@ fn company(mood: Mood, size: f32, guest: Option<f32>) -> Company {
 fn arrived(visitor: Option<&Friend>) -> Dressed {
     // Before anyone came in (the moods list): the board's fox.
     let fox = || Dressed::plain(Buddy { species: Species::Fox, glow: Glow::Violet, accent: Glow::Amber, temper: Temper::Nosy, aura: None });
-    visitor.map_or_else(fox, |f| Dressed::from_card(&f.card))
+    visitor.map_or_else(fox, |f| Dressed { crown: f.crown, ..Dressed::from_card(&f.card) })
 }
 
 /// Where the drawing's bottom middle goes so the buddy stands on `ground`:

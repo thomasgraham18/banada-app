@@ -2,13 +2,16 @@
 
 use banada_core::{buddy::Glow, pc::days_since_1970};
 
-use super::*;
+use super::{village, *};
 use crate::games::market::{self as rules, about, just_in, on_the_stall, price, Tab};
 
 #[derive(Default)]
 pub struct Market {
     tab: Tab,
     looking_at: Option<Item>,
+    /// The fourth tab, which sells no `Item`s, and what is looked at there.
+    on_village: bool,
+    village: village::VillageTab,
     /// Debug builds: a month ("2027-03") the market takes it to be.
     #[cfg(debug_assertions)]
     month: Option<String>,
@@ -57,16 +60,25 @@ impl Market {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = space::S;
                     for tab in Tab::ALL {
-                        if tab_button(ui, tab.label(), self.tab == tab) {
-                            (self.tab, self.looking_at) = (tab, None);
+                        if tab_button(ui, tab.label(), self.tab == tab && !self.on_village) {
+                            (self.tab, self.looking_at, self.on_village) = (tab, None, false);
                         }
                     }
+                    if tab_button(ui, "Village", self.on_village) {
+                        (self.on_village, self.village) = (true, Default::default());
+                    }
                 });
-                if self.tab == Tab::Corner {
+                if self.tab == Tab::Corner && !self.on_village {
                     ui.add_space(space::S);
                     ui.label(RichText::new("Three things fit on the ground by the igloo. Set one out and the oldest goes inside.").font(text(13.0)).color(kit::pal::muted()));
                 }
                 ui.add_space(space::M);
+                if self.on_village {
+                    self.village.show(ui, desk, week);
+                    ui.add_space(space::L);
+                    weekly_note(ui, &today, "A few things for your spot, sky and path rest and others come back");
+                    return;
+                }
                 let width = ui.available_width();
                 let right = 300.0_f32.min(width * 0.42);
                 let items = self.tab.listed(desk.igloo.get(), &today);
@@ -93,18 +105,22 @@ impl Market {
                     });
                 });
                 ui.add_space(space::L);
-                // Weeks turn on Mondays; 1970 began on a Thursday.
-                let left = days_since_1970(&today).map_or(7, |d| 7 - (d + 3) % 7);
-                let when = if left == 1 { "tomorrow".to_owned() } else { format!("in {left} days") };
-                kit::dashed_note(
-                    ui,
-                    "Every Monday",
-                    &format!("A few things rest and others come back ({when}). Nothing is ever gone for good, and shells can't be bought with real money."),
-                );
+                weekly_note(ui, &today, "A few things rest and others come back");
             });
         });
         nav
     }
+}
+
+fn weekly_note(ui: &mut egui::Ui, today: &str, what: &str) {
+    // Weeks turn on Mondays; 1970 began on a Thursday.
+    let left = days_since_1970(today).map_or(7, |d| 7 - (d + 3) % 7);
+    let when = if left == 1 { "tomorrow".to_owned() } else { format!("in {left} days") };
+    kit::dashed_note(
+        ui,
+        "Every Monday",
+        &format!("{what} ({when}). Nothing is ever gone for good, and shells can't be bought with real money."),
+    );
 }
 
 /// About how tall `closer` is.

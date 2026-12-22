@@ -161,3 +161,21 @@ fn many_friends_stay_on_two_lines_without_a_count() {
     assert!(out.contains("and others"));
     assert!(!out.contains("Friend39"));
 }
+
+#[test]
+fn only_the_owners_pc_is_shown_wrapped() {
+    let dir = std::env::temp_dir().join(format!("banada-owner-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!has_admin(&dir));
+    std::fs::create_dir_all(dir.join("banada-admin")).unwrap();
+    std::fs::write(dir.join("banada-admin").join("config.json"), "{}").unwrap();
+    assert!(has_admin(&dir));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // Nothing of it for anyone else, a founding friend or not.
+    let settings = Settings::default();
+    let wrapped = Wrapped::default();
+    assert!(wrapped.parcel(&settings, "2026-12-22").is_none());
+    let shelf = wrapped.shelf(&settings);
+    assert!(!shelf.founding && !shelf.winter && shelf.running.is_none());
+}

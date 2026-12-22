@@ -441,6 +441,9 @@ fn run(cancel: &AtomicBool, finishing: &AtomicBool, ctx: &egui::Context) -> Resu
         log::error(format!("sign-in: port {}: {e}", account::PORT));
         "Another program is in the way of signing in. Close a second Banada if there is one, or restart this PC.".to_owned()
     })?;
+    let began = Instant::now();
+    let step = |what: &str| log::info(format!("sign-in: {what} ({})", banada_core::trace::secs(began.elapsed())));
+    step("opening Discord's page");
     if !open_browser(&authorize_url(&state, &verifier)) {
         return Err("Couldn't open your web browser.".into());
     }
@@ -451,6 +454,7 @@ fn run(cancel: &AtomicBool, finishing: &AtomicBool, ctx: &egui::Context) -> Resu
         None => return Err("Nothing came back from Discord's page. Try once more.".into()),
     };
     drop(listener);
+    step("back from the browser, asking the site");
     finishing.store(true, Ordering::Relaxed);
     ctx.request_repaint();
     let ask = SignIn { code, code_verifier: verifier, redirect_uri: account::REDIRECT.into() };
@@ -459,7 +463,7 @@ fn run(cancel: &AtomicBool, finishing: &AtomicBool, ctx: &egui::Context) -> Resu
     // another account may take over.
     let answer = social_server().and_then(|(s, _)| s.post_answer("/auth/discord", &body));
     match answer {
-        Ok((200, body)) => serde_json::from_slice(&body).map_err(|_| "The server's answer makes no sense. Is Banada up to date?".into()),
+        Ok((200, body)) => serde_json::from_slice(&body).inspect(|_| step("signed in")).map_err(|_| "The server's answer makes no sense. Is Banada up to date?".into()),
         Ok((status, _)) => {
             log::error(format!("sign-in: the site answered {status}"));
             Err(refused(status).into())

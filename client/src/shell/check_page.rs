@@ -11,17 +11,19 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use banada_core::pc::{Finding, Fix, Level};
+use banada_core::pc::{Checkup, Finding, Fix, Level};
 use banada_ui::{self as kit, plural, space};
 use eframe::egui::{self, RichText};
 
-use super::page_frame;
+use super::{page_frame, Nav, Page};
 use crate::services::pc;
 
 #[derive(Default)]
 pub struct PcCheck {
     found: Vec<Finding>,
-    checking: Option<Receiver<Vec<Finding>>>,
+    checking: Option<Receiver<(Vec<Finding>, Checkup)>>,
+    /// What the last check means for the achievements.
+    checkup: Checkup,
     /// Checked since this page was opened.
     fresh: bool,
     /// A check ended (`just_checked`).
@@ -34,6 +36,10 @@ impl PcCheck {
         std::mem::take(&mut self.ended)
     }
 
+    pub fn checkup(&self) -> &Checkup {
+        &self.checkup
+    }
+
     /// The page was left: check again next time.
     pub fn left(&mut self) {
         self.fresh = false;
@@ -44,7 +50,10 @@ impl PcCheck {
         let ctx = ctx.clone();
         thread::spawn(move || {
             let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-            let _ = tx.send(pc::gather().check(now, pc::needs_java()));
+            let info = pc::gather();
+            let found = info.check(now, pc::needs_java());
+            let checkup = info.checkup(&found);
+            let _ = tx.send((found, checkup));
             ctx.request_repaint();
         });
         self.checking = Some(rx);
@@ -61,16 +70,19 @@ fn fix_link(fix: Fix) -> (&'static str, &'static str) {
         Fix::WindowsUpdate => ("Open Windows Update", "ms-settings:windowsupdate"),
         Fix::Security => ("Open Windows Security", "windowsdefender:"),
         Fix::Display => ("Open display settings", "ms-settings:display-advanced"),
-        Fix::FreeSpace => ("See what takes up space", "ms-settings:storagesense"),
+        // Banada's own page (`show`), not a link.
+        Fix::FreeSpace => ("See what takes up space", ""),
     }
 }
 
 /// `report` draws the "Something wrong?" card, for when this didn't help.
-pub fn show(ui: &mut egui::Ui, check: &mut PcCheck, report: impl FnOnce(&mut egui::Ui)) {
+pub fn show(ui: &mut egui::Ui, check: &mut PcCheck, report: impl FnOnce(&mut egui::Ui)) -> Option<Nav> {
+    let mut nav = None;
     if let Some(rx) = &check.checking {
         match rx.try_recv() {
-            Ok(found) => {
+            Ok((found, checkup)) => {
                 check.found = found;
+                check.checkup = checkup;
                 check.ended = true;
                 check.checking = None;
             }
@@ -110,16 +122,20 @@ pub fn show(ui: &mut egui::Ui, check: &mut PcCheck, report: impl FnOnce(&mut egu
                         kit::divider(ui);
                         ui.add_space(space::S);
                     }
-                    draw_finding(ui, finding);
+                    if draw_finding(ui, finding) {
+                        nav = Some(Nav::Go(Page::Space));
+                    }
                 }
             });
             ui.add_space(space::M);
             report(ui);
         });
     });
+    nav
 }
 
-fn draw_finding(ui: &mut egui::Ui, finding: &Finding) {
+/// True when its button asks for the Disk space page.
+fn draw_finding(ui: &mut egui::Ui, finding: &Finding) -> bool {
     let color = match finding.level {
         Level::Fine => kit::pal::mint(),
         Level::Warning => kit::pal::amber(),
@@ -141,7 +157,11 @@ fn draw_finding(ui: &mut egui::Ui, finding: &Finding) {
         },
         |ui| fix.is_some_and(|(label, _)| kit::secondary_button(ui, label, true)),
     );
+    if finding.fix == Some(Fix::FreeSpace) {
+        return pressed;
+    }
     if let (true, Some((_, target))) = (pressed, fix) {
         crate::services::open_link(target);
     }
+    false
 }

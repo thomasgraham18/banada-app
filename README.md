@@ -197,7 +197,10 @@ the portable zip) to a new GitHub release tagged `v<version>`. The app looks for
 Prism Launcher, to GitHub for Prism's official installer). With each request it sends a random
 code made on your PC and the app's version. The code says nothing about you; the owner uses it
 to let your PC get packs, and to see which friends use Banada and whether installs worked.
-Settings has a switch that asks the site not to log what you download. Like any website, the site also notes the internet address each request comes
+Banada also sends the owner its activity log every couple of minutes: what it did, how long it
+took, what was slow and what broke (paths, the names of files you send, messages and passwords are
+left out). The owner can switch that off for everyone. Settings has a switch that stops it and asks
+the site not to log what you download. Like any website, the site also notes the internet address each request comes
 from and, through Cloudflare, its country. The **Send to** card in Settings sends a message and
 diagnostics only when you press it; paths outside Banada's own folders are left out. A report, a failed
 install and **Request help** also say what kind of PC it is and how it is doing: Windows
@@ -208,7 +211,7 @@ only the files you choose. All of this stays on the owner's PC, and there are no
 count of your year (days opened, time played and the like) on this PC only, and sends none of it.
 
 Some things are shared among the friends on the same site: your buddy and how far it has grown, your Snow Run
-score, the first name the owner gave you, and whether you have Banada open. If the owner linked their Discord
+and Polar Pulse scores, the first name the owner gave you, and whether you have Banada open. If the owner linked their Discord
 bot, it also tells their channel when a buddy hatches, grows up or earns an achievement. Turning off the usage
 switch in Settings stops all of that. While Discord is open on your PC, your own Discord profile can show the pack you're playing;
 that has its own switch.

@@ -117,12 +117,15 @@ pub struct Dressed {
     pub wear: Option<Item>,
     /// Starborn: drawn as its own constellation, an elder's size.
     pub night: bool,
+    /// The crown of the hands of the day. No hat: it can't be put on, and
+    /// only Home and the board show it.
+    pub crown: bool,
 }
 
 impl Dressed {
     /// Grown up, no hat: how it is shown on the drop.
     pub fn plain(buddy: Buddy) -> Self {
-        Dressed { buddy, stage: Stage::Grown, hat: None, wear: None, night: false }
+        Dressed { buddy, stage: Stage::Grown, hat: None, wear: None, night: false, crown: false }
     }
 
     /// A friend's, from the lineup.
@@ -130,7 +133,7 @@ impl Dressed {
         let stage = card.stage();
         // A hat from a newer Banada is left off.
         let hat = card.hat.as_deref().and_then(|h| Hat::ALL.into_iter().find(|hat| hat.word() == h));
-        Dressed { buddy: card.buddy, stage, hat: hat.filter(|_| stage > Stage::Hatchling), wear: None, night: card.night.is_some() }
+        Dressed { buddy: card.buddy, stage, hat: hat.filter(|_| stage > Stage::Hatchling), wear: None, night: card.night.is_some(), crown: false }
     }
 
     /// Its size next to a grown one (the "Growing up" board: 56, 84, 116, 132).
@@ -262,6 +265,44 @@ fn wear_place(species: Species, item: Item) -> ((f32, f32), (f32, f32), f32) {
     }
 }
 
+/// Where the crown's lowest line goes on the 120 x 120 buddy: above whatever
+/// is on its head (ears, antlers, a hat, earmuffs).
+fn crown_place(d: &Dressed) -> (f32, f32) {
+    use Species::*;
+    // The head's middle, and the top of the bare animal there.
+    let (x, bare) = match d.buddy.species {
+        Puffin => (61.0, 24.0),
+        Fox => (60.0, 20.0),
+        Seal => (74.0, 29.0),
+        Owl => (60.0, 22.0),
+        Narwhal => (62.0, 48.0),
+        Penguin => (60.0, 22.0),
+        Bear => (60.0, 20.0),
+        Hare => (60.0, 10.0),
+        Reindeer => (60.0, 12.0),
+        Lynx => (60.0, 14.0),
+        Otter => (60.0, 26.0),
+        Crab => (60.0, 30.0),
+    };
+    // How far the hat or earmuffs reach up from where they sit.
+    let above = |((_, hy), (_, y), s): ((f32, f32), (f32, f32), f32), top: f32| y - (hy - top) * s;
+    let hat = d.hat.and_then(|hat| {
+        let top = match hat {
+            Hat::Toque => 2.0,
+            Hat::ChefHat => 7.0,
+            Hat::ExplorerCap => 5.0,
+            Hat::Scarf | Hat::Goggles | Hat::Lantern => return None,
+        };
+        Some(above(hat_place(d.buddy.species, hat), top))
+    });
+    let muffs = (d.wear == Some(Item::Earmuffs)).then(|| above(wear_place(d.buddy.species, Item::Earmuffs), 4.0));
+    let top = [hat, muffs].into_iter().flatten().fold(bare, f32::min);
+    (x, top - 4.0)
+}
+
+/// The crown: its band's underside at 0, 0.
+const CROWN: &str = r##"<path d="M-12 -6 L-14 -20 L-6 -14 L0 -23 L6 -14 L14 -20 L12 -6 Z"/><path d="M-12 0 H12" fill="none"/>"##;
+
 /// Where its eyes are on the drawing (0 to 1), and how far they reach.
 pub fn eyes(d: &Dressed) -> (Vec2, f32) {
     let (_, (x, y), s) = hat_place(d.buddy.species, Hat::Goggles);
@@ -345,8 +386,17 @@ fn body(d: &Dressed, sw: f32) -> String {
             sw / s,
         ));
     }
+    if d.crown {
+        let (x, y) = crown_place(d);
+        out.push_str(&format!(
+            r##"<g transform="translate({x} {y}) scale({CROWN_SCALE})" fill="{GROUND_HEX}" stroke="{AM}" stroke-width="{:.2}" stroke-linecap="round" stroke-linejoin="round">{CROWN}</g>"##,
+            sw / CROWN_SCALE,
+        ));
+    }
     out
 }
+
+const CROWN_SCALE: f32 = 0.9;
 
 /// The buddy as SVG, `size` units square with its top left at (`x`, `y`), for a
 /// picture that egui doesn't paint (the postcard). Without its aura.
@@ -358,7 +408,7 @@ pub fn svg(d: &Dressed, x: f32, y: f32, size: f32) -> String {
 fn key(d: &Dressed) -> String {
     let b = &d.buddy;
     let one_colour = d.stage == Stage::Hatchling;
-    format!("{}/{}/{}/{one_colour}/{:?}/{:?}/{}", b.species.word(), b.glow.word(), b.accent.word(), d.hat, d.wear, d.night)
+    format!("{}/{}/{}/{one_colour}/{:?}/{:?}/{}/{}", b.species.word(), b.glow.word(), b.accent.word(), d.hat, d.wear, d.night, d.crown)
 }
 
 /// A little star: its middle, reach, and where its line goes.
@@ -565,7 +615,7 @@ fn little_igloo(door: &str, ground: &str) -> String {
 
 /// Each line with a glow of its own colour around it (one blur of the whole
 /// drawing, laid under it).
-fn neon(unit: f32, inner: &str) -> String {
+pub(crate) fn neon(unit: f32, inner: &str) -> String {
     if crate::look().glow <= 0.0 {
         return inner.to_owned();
     }
@@ -908,6 +958,31 @@ mod tests {
         svg.push_str(&crate::igloo_art::tests::sheet());
         let rgba = sprite::render([0.0, 0.0, 1300.0, 1500.0], &svg, [1300, 1500]).unwrap();
         let mut png = png::Encoder::new(std::fs::File::create(file).unwrap(), 1300, 1500);
+        png.set_color(png::ColorType::Rgba);
+        png.write_header().unwrap().write_image_data(&rgba).unwrap();
+    }
+
+    /// Every buddy with its crown: bare, in the toque, in earmuffs, and
+    /// Starborn. `BANADA_CROWN_SHEET=<file.png> cargo test -p banada-ui
+    /// crown_sheet -- --ignored`.
+    #[test]
+    #[ignore = "writes a picture"]
+    fn crown_sheet() {
+        let Ok(file) = std::env::var("BANADA_CROWN_SHEET") else { return };
+        let (w, h) = (1280.0, 170.0 * 12.0);
+        let mut out = format!(r#"<rect width="{w}" height="{h}" fill="{GROUND_HEX}"/>"#);
+        for (row, species) in Species::ALL.iter().enumerate() {
+            let mut d = Dressed::plain(Buddy::of("x"));
+            (d.buddy.species, d.crown) = (*species, true);
+            let looks = [d, Dressed { hat: Some(Hat::Toque), ..d }, Dressed { wear: Some(Item::Earmuffs), ..d }, Dressed { night: true, ..d }];
+            for (col, look) in looks.iter().enumerate() {
+                out.push_str(&svg(look, col as f32 * 260.0 + 20.0, row as f32 * 170.0 + 40.0, 120.0));
+            }
+            out.push_str(&svg(&d, 1100.0, row as f32 * 170.0 + 90.0, 56.0));
+        }
+        let size = [w as u32, h as u32];
+        let rgba = sprite::render([0.0, 0.0, w, h], &out, size).unwrap();
+        let mut png = png::Encoder::new(std::fs::File::create(file).unwrap(), size[0], size[1]);
         png.set_color(png::ColorType::Rgba);
         png.write_header().unwrap().write_image_data(&rgba).unwrap();
     }

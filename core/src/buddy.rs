@@ -133,6 +133,13 @@ traits! {
         Wardrobe = "wardrobe", "Full wardrobe";
         OpenDoor = "open_door", "Open door";
         OutVisiting = "out_visiting", "Out visiting";
+        // Looking after the PC.
+        WeatherReport = "weather_report", "Weather report";
+        ClearSkies = "clear_skies", "Clear skies";
+        DugOut = "dug_out", "Dug out";
+        Lookout = "lookout", "Lookout";
+        MendedNet = "mended_net", "Mended net";
+        CalmWinter = "calm_winter", "Calm winter";
     }
 }
 
@@ -154,6 +161,12 @@ impl Feat {
             Feat::Wardrobe => "Earned four hats",
             Feat::OpenDoor => "Had 5 different friends' buddies over",
             Feat::OutVisiting => "Sent your buddy to 5 different friends",
+            Feat::WeatherReport => "Ran Check my PC",
+            Feat::ClearSkies => "A check with nothing to sort out",
+            Feat::DugOut => "Sorted out something a check found",
+            Feat::Lookout => "Checked your PC in 4 different months",
+            Feat::MendedNet => "Ran Repair on a pack",
+            Feat::CalmWinter => "Clear skies in 3 different months",
         }
     }
 
@@ -328,6 +341,44 @@ pub struct Card {
     /// posted one is ignored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub night: Option<u64>,
+    /// How it did on each of Polar Pulse's Nights, the first one first.
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "Vec::is_empty")]
+    pub pulse: Vec<NightBest>,
+}
+
+/// The best on one of Polar Pulse's Nights, for the friends' board.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NightBest {
+    // In this order: it is the order they rank in.
+    /// Cleared with every hop on the beat.
+    pub aurora: bool,
+    /// How far the best ride came; 100 is home.
+    pub percent: u8,
+    /// Hidden pearls brought home.
+    pub pearls: u8,
+}
+
+/// More Nights than there are, so a made-up list can't grow without end.
+pub const MAX_NIGHTS: usize = 16;
+
+impl NightBest {
+    /// Cut down to what a ride can bring home.
+    fn honest(self) -> NightBest {
+        let percent = self.percent.min(100);
+        let home = percent == 100;
+        NightBest { aurora: self.aurora && home, percent, pearls: if home { self.pearls.min(3) } else { 0 } }
+    }
+
+    /// Put together what two of a player's PCs know, Night by Night.
+    pub fn merge(into: &mut Vec<NightBest>, from: &[NightBest]) {
+        into.resize(into.len().max(from.len()), NightBest::default());
+        for (have, new) in into.iter_mut().zip(from) {
+            have.aurora |= new.aurora;
+            have.percent = have.percent.max(new.percent);
+            have.pearls = have.pearls.max(new.pearls);
+        }
+    }
 }
 
 /// The day buddies came to Banada (2026-12-20, a day early for time zones),
@@ -360,6 +411,8 @@ impl Card {
             .filter(|f| self.days >= f.days() && self.feats.iter().any(|w| w == f.word()))
             .map(|f| f.word().to_owned())
             .collect();
+        self.pulse.truncate(MAX_NIGHTS);
+        self.pulse.iter_mut().for_each(|n| *n = n.honest());
         self
     }
 }
@@ -445,6 +498,15 @@ pub struct CardPost {
     /// The newest buddy wipe (`Wipe::number`) this app has been through.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub wipe: u32,
+    /// The village decorations out at this player's spot (their words).
+    #[serde(default, deserialize_with = "lenient_spot", skip_serializing_if = "Vec::is_empty")]
+    pub spot: Vec<String>,
+}
+
+/// Whatever isn't a spot that can be is nothing out (`village::clean_spot`).
+fn lenient_spot<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    let words: Vec<String> = serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default();
+    Ok(crate::village::clean_spot(words))
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -655,6 +717,15 @@ pub struct Friend {
     /// Only if they chose to share it, and no older than a week.
     #[serde(default, deserialize_with = "lenient_news", skip_serializing_if = "Option::is_none")]
     pub news: Option<PackNews>,
+    /// What is out at their spot in the village.
+    #[serde(default, deserialize_with = "lenient_spot", skip_serializing_if = "Vec::is_empty")]
+    pub spot: Vec<String>,
+    /// Wears the crown of the hands of the day (`hands`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub crown: bool,
+    /// Sits at the friends' table of Igloo 21 (`table`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub at_table: bool,
     /// Only for someone who is `here` and chose to share it.
     #[serde(default, deserialize_with = "lenient_song", skip_serializing_if = "Option::is_none")]
     pub song: Option<Song>,
@@ -936,6 +1007,25 @@ mod tests {
     }
 
     #[test]
+    fn polar_pulse_bests_are_cut_down_and_put_together() {
+        let ride = |aurora, percent, pearls| NightBest { aurora, percent, pearls };
+        let mut card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![ride(true, 40, 3), ride(true, 250, 9)] };
+        card.pulse.extend([NightBest::default(); 40]);
+        let card = card.honest(FIRST_DAY);
+        assert_eq!((card.pulse.len(), &card.pulse[..2]), (MAX_NIGHTS, &[ride(false, 40, 0), ride(true, 100, 3)][..]));
+
+        let mut mine = vec![ride(false, 62, 0)];
+        NightBest::merge(&mut mine, &[ride(false, 30, 0), ride(false, 100, 2)]);
+        assert_eq!(mine, [ride(false, 62, 0), ride(false, 100, 2)]);
+
+        // An Aurora clear ranks over a clear with every pearl, and that over nearly home.
+        assert!(ride(true, 100, 0) > ride(false, 100, 3) && ride(false, 100, 0) > ride(false, 99, 0));
+        // A list from a newer Banada that can't be read costs only itself.
+        let odd = r#"{"name":"Pixel","species":"fox","glow":"mint","accent":"amber","temper":"nosy","days":2,"pulse":"soon"}"#;
+        assert!(serde_json::from_str::<Card>(odd).unwrap().pulse.is_empty());
+    }
+
+    #[test]
     fn a_card_is_cut_down_to_what_is_possible() {
         let card = |days, extra| Card {
             name: "Pixel".into(),
@@ -947,6 +1037,7 @@ mod tests {
             feats: ["regular", "furniture", "handy", "handy", "made_up"].map(String::from).to_vec(),
             grown: None,
             night: None,
+            pulse: vec![],
         };
         let after = |days: u64| FIRST_DAY + days * 86_400;
         let forged = card(9999, u32::MAX).honest(after(10));
@@ -971,7 +1062,7 @@ mod tests {
     #[test]
     fn a_card_carries_its_aura_and_survives_one_it_cannot_read() {
         let buddy = Buddy { aura: Some(Aura::of("x")), ..Buddy::of("x") };
-        let card = Card { name: "Pixel".into(), buddy, days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
+        let card = Card { name: "Pixel".into(), buddy, days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
         let mut sent = serde_json::to_value(&card).unwrap();
         assert_eq!(serde_json::from_value::<Card>(sent.clone()).unwrap(), card);
         sent["aura"]["tilt"] = 120.into();
@@ -1002,8 +1093,8 @@ mod tests {
 
     #[test]
     fn a_lineup_skips_friends_it_cannot_read() {
-        let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![], grown: None, night: None };
-        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None };
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
+        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None, crown: false, spot: vec![], at_table: false };
         let mut yeti = serde_json::to_value(&friend).unwrap();
         yeti["species"] = "yeti".into();
         let answer = serde_json::json!({ "friends": [friend, yeti] }).to_string();
@@ -1065,5 +1156,25 @@ mod tests {
         assert_eq!(Species::free(Species::ALL).len(), Species::ALL.len());
         assert!(Species::all_taken(Species::ALL) && !Species::all_taken(&taken));
         assert_eq!(parse_taken(br#"{"taken":["fox","yeti","owl"]}"#), [Species::Fox, Species::Owl]);
+    }
+
+    /// A post and an answer from before the village, and ones with it, read
+    /// both ways.
+    #[test]
+    fn the_spot_is_read_by_old_and_new() {
+        let old: CardPost = serde_json::from_str(r#"{"card": null}"#).unwrap();
+        assert!(old.spot.is_empty() && !serde_json::to_string(&old).unwrap().contains("spot"));
+        let new: CardPost = serde_json::from_str(r#"{"spot": ["flag", "moon", "flag", "chair", "fort"], "later": 1}"#).unwrap();
+        assert_eq!(new.spot, ["flag", "chair"]);
+        for odd in [r#"{"spot": 4}"#, r#"{"spot": [1, 2]}"#, r#"{"spot": null}"#] {
+            assert!(serde_json::from_str::<CardPost>(odd).unwrap().spot.is_empty(), "{odd}");
+        }
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of("a"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
+        let friend = Friend { key: "k".into(), owner: "Sam".into(), card, here: true, status: None, pc: None, news: None, treats: false, at_table: false, song: None, spot: vec!["flag".into()], crown: false };
+        let mut answer = serde_json::to_value(&friend).unwrap();
+        let read = |v: serde_json::Value| parse_lineup(serde_json::json!({ "friends": [v] }).to_string().as_bytes()).unwrap().remove(0);
+        assert_eq!(read(answer.clone()), friend);
+        answer.as_object_mut().unwrap().remove("spot");
+        assert!(read(answer).spot.is_empty());
     }
 }

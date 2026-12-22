@@ -39,13 +39,14 @@ use std::{
 
 use banada_core::{
     account::{parse_me, Me},
-    buddy::{parse_gifts, parse_lineup, parse_lineup_keys, parse_taken, parse_wipe, CardPost, Friend, Gift, Species, Wipe, MAX_GOT},
+    buddy::{parse_gifts, parse_lineup, parse_lineup_keys, parse_taken, parse_wipe, CardPost, Friend, Gift, NightBest, Species, Wipe, MAX_GOT},
     visit::{parse_backs, parse_reply, parse_visits, Ask, Back, Treat, Visit, Word},
     pc_card::{PackNews, PcCard},
+    village::{parse_village, News},
     song::Song,
 };
 
-use super::{account, log, settings::Settings};
+use super::{account, log, settings::Settings, village::Site};
 
 const EVERY: Duration = Duration::from_secs(60);
 /// After no answer (or a site that doesn't know lineups yet).
@@ -96,6 +97,10 @@ struct Answer {
     waiting: bool,
     /// The owner's newest buddy wipe.
     wipe: Option<Wipe>,
+    /// The village block (`None`: a site from before the village).
+    village: Option<News>,
+    /// The player wears the crown of the hands of the day.
+    crown: bool,
     /// Which session it was for (`account::is_current`).
     turn: u64,
 }
@@ -158,6 +163,11 @@ fn read_visit(status: u16, answer: &[u8]) -> (Sent, bool) {
     (sent, false)
 }
 
+/// The player's own `"crown": true` in the lineup's answer.
+fn parse_crown(answer: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(answer).ok().and_then(|a| a.get("crown")?.as_bool()).unwrap_or(false)
+}
+
 type Send = Arc<dyn Fn(&CardPost) -> Result<Answer, String> + std::marker::Send + Sync>;
 
 /// Add what the player chose to share to a post with a card. `pc` is only
@@ -193,6 +203,8 @@ pub struct Friends {
     keys: Option<Vec<String>>,
     came: Option<(Friend, Instant)>,
     mine: Option<Mine>,
+    /// The player's own crown, as the last answer had it.
+    crown: bool,
     /// The owner's gifts from the last answer, for the shell.
     gifts: Vec<Gift>,
     /// Gift ids put in, for the next post.
@@ -209,6 +221,9 @@ pub struct Friends {
     backs: Vec<Back>,
     /// Since when the player's own buddy is Starborn, if the site said so.
     night: Option<u64>,
+    /// The player's own Polar Pulse rides as the site has them, all their
+    /// PCs together.
+    rides: Vec<NightBest>,
     visiting: Visiting,
     went_tx: Sender<Went>,
     went_rx: Receiver<Went>,
@@ -221,6 +236,11 @@ pub struct Friends {
     waves: HashMap<String, (Sent, Instant)>,
     /// Visits whose wave the site just took, for the shell.
     waved: Vec<String>,
+    /// The village as the site last had it.
+    site: Site,
+    /// The village a made-up lineup answers with.
+    #[cfg(any(debug_assertions, feature = "ui-testing"))]
+    fake: Arc<std::sync::Mutex<Option<News>>>,
 }
 
 impl Default for Friends {
@@ -233,7 +253,7 @@ impl Default for Friends {
             match status {
                 200 => {
                     let friends = parse_lineup(&answer).ok_or_else(|| "the answer isn't a lineup".to_owned())?;
-                    Ok(Answer { friends, keys: parse_lineup_keys(&answer), me: parse_me(&answer), gifts: parse_gifts(&answer), visits: parse_visits(&answer), backs: parse_backs(&answer), taken: parse_taken(&answer), wipe: parse_wipe(&answer), waiting: false, turn })
+                    Ok(Answer { friends, keys: parse_lineup_keys(&answer), me: parse_me(&answer), gifts: parse_gifts(&answer), visits: parse_visits(&answer), backs: parse_backs(&answer), taken: parse_taken(&answer), wipe: parse_wipe(&answer), crown: parse_crown(&answer), village: parse_village(&answer), waiting: false, turn })
                 }
                 403 => Ok(Answer { waiting: true, turn, ..Answer::default() }),
                 _ => Err(format!("the site answered {status}")),
@@ -259,6 +279,7 @@ impl Friends {
             keys: None,
             came: None,
             mine: None,
+            crown: false,
             gifts: Vec::new(),
             got: Vec::new(),
             taken: Vec::new(),
@@ -269,16 +290,34 @@ impl Friends {
             waves: HashMap::new(),
             waved: Vec::new(),
             night: None,
+            rides: Vec::new(),
             visiting: Arc::new(post_visit),
             went_tx,
             went_rx,
             outings: HashMap::new(),
             reached: Vec::new(),
+            site: Site::Unknown,
+            #[cfg(any(debug_assertions, feature = "ui-testing"))]
+            fake: Arc::new(std::sync::Mutex::new(Some(News::default()))),
         }
+    }
+
+    /// What is known of the village.
+    pub fn site(&self) -> &Site {
+        &self.site
+    }
+
+    /// A newer village than the last lineup's (the answer to a use).
+    pub fn heard_village(&mut self, news: News) {
+        self.site = Site::of(Some(news));
     }
 
     /// Since when the own buddy is Starborn, as the last answer had it. Read
     /// it before the gifts of the same answer, which may switch it off.
+    pub fn rides(&self) -> &[NightBest] {
+        &self.rides
+    }
+
     pub fn night(&mut self) -> Option<u64> {
         self.night.take()
     }
@@ -400,6 +439,16 @@ impl Friends {
         }
     }
 
+    /// Does the player wear the crown of the hands of the day?
+    pub fn crown(&self) -> bool {
+        self.crown
+    }
+
+    /// Does this friend? (By lineup key; empty is the player.)
+    pub fn crowned(&self, key: &str) -> bool {
+        if key.is_empty() { self.crown } else { self.list.iter().any(|f| f.key == key && f.crown) }
+    }
+
     /// The species other friends hold, as of the last answer: a new buddy
     /// rolls among the rest. Empty if the site hasn't said (then it is a
     /// plain roll; the site's own count still shows on the owner's page).
@@ -435,6 +484,11 @@ impl Friends {
         let visiting = self.visiting.clone();
         *self = Friends::with(self.send.clone());
         self.visiting = visiting;
+    }
+
+    /// When somebody last went from away to here.
+    pub fn came_at(&self) -> Option<Instant> {
+        self.came.as_ref().map(|(_, at)| *at)
     }
 
     /// Who opened Banada a moment ago.
@@ -511,10 +565,14 @@ impl Friends {
                     // Nobody to show, and no hurry to ask again.
                     self.failed = true;
                     self.list.clear();
+                    self.crown = false;
                     self.answered = None;
+                    self.site = Site::Unknown;
                     return;
                 }
+                self.site = Site::of(answer.village);
                 self.keys = answer.keys;
+                self.crown = is_current && answer.crown;
                 answer.friends
             }
             Err(why) => {
@@ -525,12 +583,15 @@ impl Friends {
                 // Nobody can tell who is here now.
                 self.list.iter_mut().for_each(|f| (f.here, f.status) = (false, None));
                 self.answered = None;
+                self.site = Site::Off;
                 return;
             }
         };
         self.failed = false;
         if is_current {
-            self.night = list.iter().find(|f| f.key == mine).and_then(|f| f.card.night);
+            let own = list.iter().find(|f| f.key == mine);
+            self.night = own.and_then(|f| f.card.night);
+            self.rides = own.map(|f| f.card.pulse.clone()).unwrap_or_default();
         }
         list.retain(|f| f.key != mine);
         // Those here first, each group by name, so nobody jumps around.
@@ -540,6 +601,9 @@ impl Friends {
             if let Some(new) = list.iter().find(|f| f.here && !was_here(&f.key)) {
                 self.came = Some((new.clone(), Instant::now()));
             }
+        }
+        if self.answered.is_none() {
+            log::info("friends' buddies: connected");
         }
         self.answered = Some(Instant::now());
         self.list = list;
@@ -553,7 +617,9 @@ impl Friends {
         let words = std::env::var("BANADA_BUDDY_PREVIEW").unwrap_or_default();
         let has = |word: &str| words.split_whitespace().any(|w| w == word);
         // Brick by Brick's pictures have friends in them.
-        if !["friends", "trio", "duo", "solo", "friend", "bricks", "bricks-away", "thaw", "globes"].into_iter().any(has) {
+        // The village only shows with friends.
+        let village = words.split_whitespace().any(crate::games::village::preview_word);
+        if !village && !["friends", "trio", "duo", "solo", "friend", "bricks", "bricks-away", "thaw", "globes"].into_iter().any(has) {
             return;
         }
         self.make_up(match () {
@@ -589,13 +655,17 @@ impl Friends {
                 feats: vec![],
                 grown: None,
                 night: None,
+                pulse: vec![],
             },
             here: status.is_some() || owner == "Kim",
             treats: true,
             status,
             pc: None,
             news: None,
+            crown: false,
+            at_table: false,
             song: None,
+            spot: Vec::new(),
         };
         let mut list = [
             friend("Sam", "Pixel", Species::Fox, Glow::Violet, Glow::Amber, 104, Some("toque"), 1980, Some(Doing::Updating)),
@@ -604,6 +674,11 @@ impl Friends {
             friend("Kim", "Comet", Species::Owl, Glow::Violet, Glow::Mint, 12, None, 0, None),
             friend("", "Waffle", Species::Seal, Glow::Mint, Glow::Violet, 2, None, 240, None),
         ];
+        // How far some of them got on Polar Pulse.
+        let ride = |aurora, percent, pearls| NightBest { aurora, percent, pearls };
+        list[0].card.pulse = vec![ride(true, 100, 3), ride(false, 100, 1), ride(false, 62, 0)];
+        list[2].card.pulse = vec![ride(false, 100, 2), ride(false, 47, 0)];
+        list[4].card.pulse = vec![ride(false, 81, 0)];
         // Sam shares both, Jo only the PC.
         let pc = |processor: &str, graphics: &str, memory_gb, storage| {
             Some(PcCard { processor: processor.into(), graphics: graphics.into(), memory_gb, storage })
@@ -612,6 +687,10 @@ impl Friends {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         list[0].news = Some(PackNews { pack: "Banada SMP".into(), version: "2.0.3".into(), verb: Verb::Updated, t: now });
         list[2].song = Some(Song { title: "One Dance".into(), artist: "Drake".into() });
+        // What is at their spots; Waffle is away, with something on its igloo.
+        for (i, spot) in [["chimney", "spruce"].as_slice(), &[], &["fishrack"], &["stones", "vane"], &["flag", "window"]].into_iter().enumerate() {
+            list[i].spot = spot.iter().map(|w| (*w).to_owned()).collect();
+        }
         list[2].pc = pc("11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz", "Intel(R) UHD Graphics", 8, Storage::HardDisk);
         let list: Vec<Friend> = (0..count)
             .map(|i| {
@@ -624,9 +703,34 @@ impl Friends {
             })
             .collect();
         let shown = list.clone();
-        self.send = Arc::new(move |_| Ok(Answer { friends: shown.clone(), ..Answer::default() }));
+        let fake = self.fake.clone();
+        let village = move || fake.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        self.site = Site::of(village());
+        self.send = Arc::new(move |_| Ok(Answer { friends: shown.clone(), village: village(), ..Answer::default() }));
         self.came = None;
         self.list = list;
+    }
+
+    /// The first two friends of a made-up lineup sit at Igloo 21, or nobody.
+    #[cfg(feature = "ui-testing")]
+    pub fn test_at_table(&mut self, on: bool) {
+        for (i, friend) in self.list.iter_mut().enumerate().take(2) {
+            (friend.at_table, friend.here) = (on, friend.here || on && i < 2);
+        }
+        let shown = self.list.clone();
+        self.send = Arc::new(move |_| Ok(Answer { friends: shown.clone(), ..Answer::default() }));
+    }
+
+    /// The player and the first friend of a made-up lineup wear the crown,
+    /// or nobody does.
+    #[cfg(any(debug_assertions, feature = "ui-testing"))]
+    pub fn test_crown(&mut self, on: bool) {
+        if let Some(first) = self.list.first_mut() {
+            first.crown = on;
+        }
+        self.crown = on;
+        let shown = self.list.clone();
+        self.send = Arc::new(move |_| Ok(Answer { friends: shown.clone(), crown: on, turn: u64::MAX, ..Answer::default() }));
     }
 
     /// As if the lineup's answer brought this visit: the shell puts it in the
@@ -634,6 +738,19 @@ impl Friends {
     #[cfg(feature = "ui-testing")]
     pub fn test_visit(&mut self, visit: Visit) {
         self.visits.push(visit);
+    }
+
+    /// The made-up lineup's village, to change what its answers hold. Call
+    /// `village_changed` after.
+    #[cfg(feature = "ui-testing")]
+    pub fn fake_village(&self) -> super::village::FakeSite {
+        self.fake.clone()
+    }
+
+    #[cfg(feature = "ui-testing")]
+    pub fn village_changed(&mut self) {
+        self.site = Site::of(self.fake.lock().unwrap_or_else(|e| e.into_inner()).clone());
+        self.ask_now();
     }
 
     /// As if the lineup's answer brought this news of an outing.
@@ -660,8 +777,8 @@ mod tests {
     }
 
     fn friend(name: &str, here: bool) -> Friend {
-        let card = Card { name: name.into(), buddy: Buddy::of(name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
-        Friend { key: name.into(), owner: name.into(), card, here, treats: false, status: None, pc: None, news: None, song: None }
+        let card = Card { name: name.into(), buddy: Buddy::of(name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
+        Friend { key: name.into(), owner: name.into(), card, here, treats: false, status: None, pc: None, news: None, song: None, crown: false, spot: vec![], at_table: false }
     }
 
     #[test]
