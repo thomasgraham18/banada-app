@@ -455,6 +455,8 @@ pub struct Face {
     #[serde(rename = "discordId")]
     pub discord_id: String,
     pub name: String,
+    /// Its species word ("kraken"): the bot has each one's voice.
+    pub species: &'static str,
     /// How it talks ("sleepy").
     pub temper: &'static str,
     /// Its picture in `assets/buddies/`, without ".png".
@@ -469,6 +471,7 @@ impl Face {
         Face {
             discord_id: discord_id.to_owned(),
             name: card.name.clone(),
+            species: b.species.word(),
             temper: b.temper.word(),
             picture: picture(b),
             legend: Species::ICE.contains(&b.species),
