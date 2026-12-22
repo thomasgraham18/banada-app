@@ -15,6 +15,7 @@ mod pictures;
 mod pulse;
 mod pulse_view;
 pub mod room;
+mod row;
 mod village;
 
 use banada_core::shells::Shells;

@@ -195,25 +195,28 @@ pub(crate) fn paint_villager(painter: &Painter, who: Villager, clip: &str, t: f6
 
 /// A buddy (or, with `None`, Mr. Walrus) standing on `foot` in a picture of
 /// `size` pixels, as large as `tall` and `wide` let it be, its edge in `rim`.
-pub(crate) fn fitted(d: Option<&Dressed>, size: [u32; 2], foot: [f32; 2], tall: f32, wide: f32, rim: Rgb) -> Option<Vec<u8>> {
+/// With `play` it is at that moment of the move, as large as it stands idle.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn fitted(d: Option<&Dressed>, size: [u32; 2], foot: [f32; 2], tall: f32, wide: f32, rim: Rgb, play: Option<(Play, f64)>) -> Option<Vec<u8>> {
     let f = match d {
         Some(d) => figure(d)?,
         None => model_files::villager(Villager::Walrus)?,
     };
-    let render = |px: [usize; 2], scale: f32, foot: [f32; 2]| match d {
+    let render = |at: (Play, u32), px: [usize; 2], scale: f32, foot: [f32; 2]| match d {
         Some(d) => {
             let paint = Paint { border: rim, ..paint_of(d.buddy.glow, d.buddy.accent) };
-            draw_in(&f, d, &paint, (Play::Idle, 0), px, scale, foot)
+            draw_in(&f, d, &paint, at, px, scale, foot)
         }
         None => {
-            let stance = Stance { clip: Some((&f.moves, "idle", 0.0)), ..Stance::default() };
+            // A move the Walrus doesn't have leaves him standing.
+            let stance = Stance { clip: Some((&f.moves, at.0.clip(), (f64::from(at.1) / FRAMES) as f32)), ..Stance::default() };
             f.model.render(&Paint { border: rim, ..paint_of(Glow::Violet, Glow::Amber) }, &stance, px, scale / f.model.size, foot)
         }
     };
     // Once small, to see how far it reaches from its foot.
     const SIDE: usize = 120;
     const AT: [f32; 2] = [60.0, 105.0];
-    let small = render([SIDE; 2], 3.0, AT);
+    let small = render((Play::Idle, 0), [SIDE; 2], 3.0, AT);
     let (mut up, mut out) = (1.0f32, 1.0f32);
     for (i, p) in small.as_chunks::<4>().0.iter().enumerate() {
         if p[3] > 127 {
@@ -222,7 +225,7 @@ pub(crate) fn fitted(d: Option<&Dressed>, size: [u32; 2], foot: [f32; 2], tall: 
         }
     }
     let scale = 3.0 * (tall / up).min(wide / 2.0 / out);
-    Some(render(size.map(|v| v as usize), scale, foot))
+    Some(render(step(&f, play), size.map(|v| v as usize), scale, foot))
 }
 
 /// How wide a `picture` is whose square is `square` pixels.
