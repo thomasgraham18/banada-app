@@ -8,6 +8,10 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- **New numbers:** the first time your shells reach a million, a billion and so on, the word fills the screen.
+- **Friends' villages:** a friend's card says what their Brick by Brick village has.
+- **Collect from Home:** when your crew has been busy while you were out, Home says so.
+- **The last upgrade:** Mr. Walrus has something for whoever buys every one of his upgrades.
 - **Bigger bets at Igloo 21:** against Mr. Walrus the top bet now grows with your village, up to one hour of its
   work, and the chips grow with it. With little or no village it stays 5 to 200 shells. Needs the new site server.
 - When a new game opens in the game room, Home tells you until you've been to look.

@@ -517,6 +517,11 @@ pub struct Standing {
     /// know is none.
     #[serde(deserialize_with = "or_default", skip_serializing_if = "Option::is_none")]
     pub envelope: Option<Envelope>,
+    /// What their village has: the Winter it is in, landmarks built over all of
+    /// them, and Mr. Walrus's upgrades bought. All 0 from an older Banada.
+    pub winter: u32,
+    pub landmarks: u32,
+    pub pages: u32,
 }
 
 impl Standing {
@@ -534,6 +539,9 @@ impl Standing {
             purse: self.purse.min(Shells::PURSE),
             things: self.things.min(Self::MOST_THINGS),
             envelope: self.envelope.filter(|_| self.prestige >= Self::PRESTIGES),
+            winter: self.winter.min(10_000),
+            landmarks: self.landmarks.min(100_000),
+            pages: self.pages.min(1_000),
         }
     }
 }
@@ -1163,7 +1171,7 @@ mod tests {
 
     #[test]
     fn standing_goes_both_ways_and_a_bad_one_costs_nothing() {
-        let standing = Standing { level: 23, prestige: 4, master: 0, purse: Shells::pow10(20), things: 12, envelope: None };
+        let standing = Standing { level: 23, prestige: 4, master: 0, purse: Shells::pow10(20), things: 12, envelope: None, ..Standing::default() };
         let post = CardPost { standing: Some(standing), ..CardPost::default() };
         let sent = serde_json::to_string(&post).unwrap();
         assert_eq!(serde_json::from_str::<CardPost>(&sent).unwrap(), post);
@@ -1177,7 +1185,7 @@ mod tests {
         assert_eq!(friend(""), None, "from an older site");
         assert_eq!(friend(r#","standing":{"level":"many"}"#), None, "still in the lineup");
         assert_eq!(friend(r#","standing":{"level":3,"purse":900,"later":true}"#), Some(Standing { level: 3, purse: 900u32.into(), ..Standing::default() }));
-        let wild = Standing { level: 999, prestige: 99, master: 5, purse: Shells::MAX, things: u32::MAX, envelope: Some(Envelope::Eagle) }.honest();
+        let wild = Standing { level: 999, prestige: 99, master: 5, purse: Shells::MAX, things: u32::MAX, envelope: Some(Envelope::Eagle), ..Standing::default() }.honest();
         assert_eq!((wild.level, wild.prestige, wild.master, wild.purse, wild.things, wild.envelope), (50, 10, 5, Shells::PURSE, 1_000, Some(Envelope::Eagle)));
         // An envelope is only a Master's.
         assert_eq!(Standing { prestige: 9, ..wild }.honest().envelope, None);
