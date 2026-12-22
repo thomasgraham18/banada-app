@@ -14,8 +14,6 @@ use crate::{
 const TURN: u32 = 25;
 /// How long the cups stay up before the next roll.
 pub const REVEAL_MS: u64 = 6000;
-/// The room's stand-in for a friend whose turn ran out.
-const STAND_IN: BotStyle = BotStyle { temper: Temper::Sleepy, skill: 1 };
 
 /// Dice each at the start.
 pub fn dice_each(seats: usize) -> usize {
@@ -98,8 +96,6 @@ pub enum Move {
         /// The bidder's buddy, which the rules are not told otherwise.
         #[serde(default)]
         temper: Option<Temper>,
-        #[serde(default)]
-        stand_in: bool,
     },
     Bluff,
 }
@@ -223,7 +219,7 @@ fn choose(view: &View, style: BotStyle, dice: &mut Dice) -> Move {
     if last.is_some() && !matches!(temper, Temper::Sleepy | Temper::Brave) && odds(view, count, face) < 0.12 {
         return Move::Bluff;
     }
-    Move::Bid { count, face, temper: Some(temper), stand_in: style == STAND_IN }
+    Move::Bid { count, face, temper: Some(temper) }
 }
 
 fn roll(left: &[usize], dice: &mut Dice) -> Vec<Vec<u8>> {
@@ -295,12 +291,8 @@ impl Rules for ColdBluff {
         }
         match m {
             Move::Bluff => self.call(seat, now),
-            Move::Bid { count, face, temper, stand_in } => {
+            Move::Bid { count, face, temper } => {
                 let waited = now.saturating_sub(self.since);
-                // Out of time facing a bid: Bluff is called for them.
-                if stand_in && !self.bids.is_empty() && waited >= u64::from(TURN) * 1000 {
-                    return self.call(seat, now);
-                }
                 let total = self.total();
                 if !legal(self.bids.last(), count, face, total as u8) {
                     return false;
@@ -358,6 +350,17 @@ impl Rules for ColdBluff {
         }
     }
 
+    /// Out of time: Bluff is called for them, or, to start a round, the
+    /// lowest true bid from their own dice is made.
+    fn timed_out(&mut self, seat: usize, now: u64, dice: &mut Dice) -> bool {
+        let m = match self.cups.get(seat).and_then(|c| c.iter().min()) {
+            _ if !self.bids.is_empty() => Move::Bluff,
+            Some(&face) => Move::Bid { count: 1, face, temper: None },
+            None => return false,
+        };
+        Rules::play(self, seat, m, now, dice)
+    }
+
     fn next_due(&self) -> Option<u64> {
         self.next
     }
@@ -393,7 +396,7 @@ mod tests {
     }
 
     fn bid(count: u8, face: u8) -> Move {
-        Move::Bid { count, face, temper: None, stand_in: false }
+        Move::Bid { count, face, temper: None }
     }
 
     fn play(g: &mut ColdBluff, seat: usize, m: Move) -> bool {
@@ -474,7 +477,7 @@ mod tests {
     fn a_stretch_may_show_and_an_honest_bid_of_most_does_not() {
         let tell = |temper, count, roll: u32| {
             let mut g = game(&[&[2, 2, 2, 2], &[1, 1, 1, 1], &[1, 1, 1, 1]]);
-            let m = Move::Bid { count, face: 2, temper: Some(temper), stand_in: false };
+            let m = Move::Bid { count, face: 2, temper: Some(temper) };
             assert!(Rules::play(&mut g, 0, m, 0, &mut |_| roll));
             g.view(None).bids[0].tell
         };
@@ -487,11 +490,12 @@ mod tests {
     }
 
     #[test]
-    fn a_friend_out_of_time_calls() {
-        let mut g = game(&[&[1, 2], &[3, 4]]);
-        assert!(play(&mut g, 0, bid(1, 2)));
-        let m = g.bot(1, STAND_IN, &mut |_| 0);
-        assert!(Rules::play(&mut g, 1, m, u64::from(TURN) * 1000, &mut |_| 0));
+    fn a_friend_out_of_time_bids_low_then_calls() {
+        let mut g = game(&[&[5, 2], &[3, 4]]);
+        assert!(!g.timed_out(1, 0, &mut |_| 0));
+        assert!(g.timed_out(0, 0, &mut |_| 0));
+        assert_eq!(g.view(None).bids.last().map(|b| (b.count, b.face, b.tell)), Some((1, 2, None)));
+        assert!(g.timed_out(1, 0, &mut |_| 0));
         assert_eq!(g.view(None).reveal.unwrap().caller, 1);
     }
 
