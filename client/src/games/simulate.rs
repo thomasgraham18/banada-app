@@ -13,11 +13,13 @@ use banada_core::{
     shells::Shells,
     village::Decor,
 };
-use banada_ui::Item;
+use banada_ui::{finish::MOST, Item};
 
 use super::{
     bricks::{self, Crew, Landmark, Memory, Ready, Tool},
-    economy, levels, market,
+    economy,
+    finishes::{self, Thing},
+    levels, market,
     save::IglooSave,
     village,
 };
@@ -136,6 +138,9 @@ struct Player {
     full: Option<u32>,
     nothing_left: Option<u32>,
     lines: Vec<Line>,
+    /// For each finish: the day the first and the last thing got it, and how
+    /// many have.
+    tiers: [Option<(u32, u32, u32)>; MOST as usize],
 }
 
 impl Player {
@@ -155,6 +160,7 @@ impl Player {
             full: None,
             nothing_left: None,
             lines: Vec::new(),
+            tiers: [None; MOST as usize],
         }
     }
 
@@ -232,6 +238,23 @@ impl Player {
             if village::buy(&mut self.save, thing, week) {
                 self.spent += Shells::from(village::price(thing));
             }
+        }
+    }
+
+    /// Finishes as soon as one costs no more than a tenth of the purse, the
+    /// cheapest first.
+    fn finishes(&mut self) {
+        loop {
+            let most = self.save.shells.part(1, 10);
+            let cheapest = Thing::all()
+                .filter_map(|t| finishes::next(&self.save, t).map(|(n, price)| (price, n, t)))
+                .min_by_key(|(price, ..)| *price)
+                .filter(|(price, ..)| *price <= most);
+            let Some((price, n, thing)) = cheapest else { break };
+            assert!(finishes::buy_finish(&mut self.save, thing));
+            self.spent += price;
+            let tier = &mut self.tiers[usize::from(n - 1)];
+            *tier = Some((tier.map_or(self.day, |t| t.0), self.day, tier.map_or(1, |t| t.2 + 1)));
         }
     }
 
@@ -323,6 +346,7 @@ impl Player {
         self.village();
         if self.kind == Kind::Buyer {
             self.market();
+            self.finishes();
         }
         self.tools();
         self.invest();
@@ -341,7 +365,8 @@ impl Player {
         let decor = Decor::ALL.iter().filter(|d| !s.village.owned.contains(d)).count();
         let pages = bricks::PAGES - s.bricks.pages;
         let levels = if s.rank.is_master() { 0 } else { u64::from(levels::PRESTIGES - s.rank.prestige()) * u64::from(levels::TOP - 1) + 1 - u64::from(s.rank.level()) };
-        (items + decor) as u64 + u64::from(pages) + levels
+        let finishes = Thing::all().map(|t| u64::from(MOST - finishes::best(&s.finishes, t))).sum::<u64>();
+        (items + decor) as u64 + u64::from(pages) + levels + finishes
     }
 
     fn day(&mut self) {
@@ -463,6 +488,15 @@ fn a_year_of_the_economy() {
     println!("Days of each new number name on the counter, of each prestige, of the first Thaw.");
     for p in &players {
         print!("{}", p.report());
+        if p.kind == Kind::Buyer {
+            for (i, tier) in p.tiers.iter().enumerate() {
+                let name = banada_ui::finish::name(i as u8 + 1);
+                match tier {
+                    Some((first, last, n)) => println!("  {name:<9} first day {first}, last day {last}, {n} of {}", Thing::all().count()),
+                    None => println!("  {name:<9} none"),
+                }
+            }
+        }
         if let Some(dir) = &out {
             let name = format!("{:?}-{:?}.csv", p.kind, p.rhythm).to_lowercase();
             std::fs::write(dir.join(name), p.csv()).expect("a CSV");
