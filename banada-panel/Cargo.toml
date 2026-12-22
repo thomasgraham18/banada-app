@@ -17,7 +17,7 @@ banada-ui = { path = "../ui" }
 # Only for the signed update feed (`banada_core::update`): no Banada site,
 # keys or accounts are used.
 banada-core = { path = "../core" }
-eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "clipboard"] }
+eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "clipboard", "links"] }
 dirs = "6"
 rfd = "0.18.0"
 serde.workspace = true

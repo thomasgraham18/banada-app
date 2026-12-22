@@ -70,6 +70,7 @@ Semantic Versioning.
 - Home has a slim **Play** bar right under the bear, above your friends' village.
 
 ### Fixed
+- Links such as "Its source code" and the WinUtil app pages now open in your browser.
 - In the smallest window, **Request help** no longer covers the sidebar's last lines.
 - The folded sidebar's last icon is no longer cut off in the smallest window.
 - Igloo Hold'em: your speech bubble and the result no longer cover your cards, and the small table's words have room.
