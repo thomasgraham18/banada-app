@@ -230,6 +230,10 @@ const VISITS_PER_IP_PER_HOUR: u32 = 60;
 const HANDS_PER_HOUR: u32 = 3000;
 const HANDS_PER_IP_PER_HOUR: u32 = 400;
 
+/// The activity logs: one every couple of minutes from each open Banada.
+const DIAG_PER_HOUR: u32 = 1500;
+const DIAG_PER_IP_PER_HOUR: u32 = 120;
+
 /// `POST /table` is a post per bet and pick, five friends an evening.
 const TABLE_PER_HOUR: u32 = 6000;
 const TABLE_PER_IP_PER_HOUR: u32 = 1500;
@@ -357,6 +361,7 @@ struct Shared {
     visit_posts: Mutex<Posts>,
     /// And for `/hands`.
     hands_posts: Mutex<Posts>,
+    diag_posts: Mutex<Posts>,
     /// And for `/table`.
     table_posts: Mutex<Posts>,
     /// Igloo 21's friends' table, when there is an inbox folder.
@@ -515,6 +520,7 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         buddy_posts: Mutex::default(),
         visit_posts: Mutex::default(),
         hands_posts: Mutex::default(),
+        diag_posts: Mutex::default(),
         auth_posts: Mutex::default(),
         discord_api: opts.discord_api,
         mojang_api: opts.mojang_api,
@@ -1702,6 +1708,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Some("/buddies") => Post::Buddies,
         Some("/visit") => Post::Visit,
         Some("/hands") => Post::Hands,
+        Some("/diag") => Post::Diag,
         Some("/table") => Post::Table,
         _ => return reply(request, 404, "not found\n"),
     };
@@ -1723,7 +1730,8 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     // Checked before counting, so refused posts don't use up the hour.
     let (mut key, mut pc) = (String::new(), String::new());
     match post {
-        Post::Report => {}
+        // Like a report: a PC that can't get in yet is one to hear from.
+        Post::Report | Post::Diag => {}
         Post::Event if allowed(shared, client.as_ref()) => {}
         Post::Event => return reply(request, 403, "not approved\n"),
         Post::Help | Post::Buddies | Post::Visit | Post::Hands | Post::Table => match friend(shared, &request) {
@@ -1742,6 +1750,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
             Post::Buddies => (&shared.buddy_posts, BUDDIES_PER_HOUR, BUDDIES_PER_IP_PER_HOUR),
             Post::Visit => (&shared.visit_posts, VISITS_PER_HOUR, VISITS_PER_IP_PER_HOUR),
             Post::Hands => (&shared.hands_posts, HANDS_PER_HOUR, HANDS_PER_IP_PER_HOUR),
+            Post::Diag => (&shared.diag_posts, DIAG_PER_HOUR, DIAG_PER_IP_PER_HOUR),
             Post::Table => (&shared.table_posts, TABLE_PER_HOUR, TABLE_PER_IP_PER_HOUR),
             Post::Event | Post::Report => (&shared.posts, POSTS_PER_HOUR, POSTS_PER_IP_PER_HOUR),
         };
@@ -1751,6 +1760,16 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     }
     let Some(body) = read_body(&mut request, len, BODY_WITHIN) else { return give_up(request, shared) };
     let Some(dir) = &shared.inbox else { return reply(request, 405, "method not allowed\n") };
+    if post == Post::Diag {
+        return match crate::diag::accept(dir, client.as_ref(), allowed(shared, client.as_ref()), &body, now) {
+            Ok(answer) => {
+                let headers = [("Content-Type", "application/json; charset=utf-8".to_owned()), ("Cache-Control", "no-store".to_owned())];
+                let bytes = send(request, 200, false, &headers, Body::Text(&answer), shared);
+                (200, bytes)
+            }
+            Err(refused) => reply(request, refused.status(), "refused\n"),
+        };
+    }
     if let (Post::Buddies | Post::Visit | Post::Hands | Post::Table, Some(client), Some(lineup), Some(access)) = (post, &client, &shared.lineup, &shared.access) {
         let people = people(shared, dir, access);
         if let (Post::Buddies, Some(table)) = (post, &shared.table) {

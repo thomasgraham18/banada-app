@@ -197,7 +197,10 @@ the portable zip) to a new GitHub release tagged `v<version>`. The app looks for
 Prism Launcher, to GitHub for Prism's official installer). With each request it sends a random
 code made on your PC and the app's version. The code says nothing about you; the owner uses it
 to let your PC get packs, and to see which friends use Banada and whether installs worked.
-Settings has a switch that asks the site not to log what you download. Like any website, the site also notes the internet address each request comes
+Banada also sends the owner its activity log every couple of minutes: what it did, how long it
+took, what was slow and what broke (paths, the names of files you send, messages and passwords are
+left out). The owner can switch that off for everyone. Settings has a switch that stops it and asks
+the site not to log what you download. Like any website, the site also notes the internet address each request comes
 from and, through Cloudflare, its country. The **Send to** card in Settings sends a message and
 diagnostics only when you press it; paths outside Banada's own folders are left out. A report, a failed
 install and **Request help** also say what kind of PC it is and how it is doing: Windows

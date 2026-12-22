@@ -12,7 +12,7 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use crate::{
@@ -71,6 +71,11 @@ pub const RETRIES: u32 = 2;
 /// the connection doesn't use up every retry at once.
 const RETRY_WAIT: Duration = if cfg!(test) { Duration::ZERO } else { Duration::from_secs(2) };
 
+/// Nothing arriving for this long, or a file taking this long, is worth a
+/// line in the log.
+const STALL: Duration = Duration::from_secs(10);
+const LONG: Duration = Duration::from_secs(60);
+
 /// The part file for `dest`: `<dest>.part`.
 pub fn part_path(dest: &Path) -> PathBuf {
     let mut name = dest.as_os_str().to_owned();
@@ -121,6 +126,12 @@ pub fn download_blob(
                     return Err(e);
                 }
                 tries += 1;
+                crate::trace::note(format!(
+                    "download {} broke off at {} of {} bytes, try {tries} of {RETRIES}: {e}",
+                    want.what,
+                    part_len(part).unwrap_or(0),
+                    want.size
+                ));
                 wait(RETRY_WAIT * tries, cancel)?;
             }
             Err(e) => return Err(e),
@@ -178,6 +189,9 @@ fn fetch_once(
         // Nothing yet, or more than the blob's size: begin again.
         (source.open(want.sha256)?, 0)
     };
+    if have > 0 && start == 0 {
+        crate::trace::note(format!("download {} starts again from zero (had {have} of {} bytes)", want.what, want.size));
+    }
     let mut out = if start > 0 {
         OpenOptions::new().append(true).open(part)
     } else {
@@ -187,6 +201,8 @@ fn fetch_once(
     let mut got = start;
     on_bytes(got);
     let mut buf = vec![0u8; 64 * 1024];
+    let began = Instant::now();
+    let mut last = began;
     loop {
         if cancel.load(Ordering::Relaxed) {
             return Err(Error::Cancelled);
@@ -195,6 +211,10 @@ fn fetch_once(
             url: want.what.to_owned(),
             message: e.to_string(),
         })?;
+        if last.elapsed() >= STALL {
+            crate::trace::note(format!("download {} stalled for {} at {got} of {} bytes", want.what, crate::trace::secs(last.elapsed()), want.size));
+        }
+        last = Instant::now();
         if n == 0 {
             break;
         }
@@ -219,6 +239,9 @@ fn fetch_once(
             url: want.what.to_owned(),
             message: format!("the download stopped after {got} of {} bytes", want.size),
         });
+    }
+    if began.elapsed() >= LONG {
+        crate::trace::note(format!("download {}: {} bytes took {}", want.what, got - start, crate::trace::secs(began.elapsed())));
     }
     Ok(start > 0)
 }

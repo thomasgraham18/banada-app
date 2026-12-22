@@ -1144,10 +1144,24 @@ fn nav_entry_height(ui: &egui::Ui, lines: usize, inside: usize) -> f32 {
     height.clamp(NAV_ENTRY_MIN, kit::NAV_ENTRY_HEIGHT)
 }
 
+/// Notes a frame that took so long the window didn't respond (a file dialog
+/// does this too: the line before it usually says).
+struct Stuck(std::time::Instant, &'static str);
+
+impl Drop for Stuck {
+    fn drop(&mut self) {
+        let took = self.0.elapsed();
+        if took >= std::time::Duration::from_secs(1) {
+            crate::services::log::info(format!("the window didn't respond for {} while {}", banada_core::trace::secs(took), self.1));
+        }
+    }
+}
+
 impl eframe::App for App {
     /// Runs before every frame, and also while the window is hidden in the
     /// tray: background work (checks, tasks, updates) and the tray's clicks.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let _watch = Stuck(std::time::Instant::now(), "working in the background");
         self.help.logic(ctx);
         #[cfg(feature = "ui-testing")]
         self.run_test_command(ctx);
@@ -1176,6 +1190,7 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let _watch = Stuck(std::time::Instant::now(), "drawing");
         let ctx = ui.ctx().clone();
         #[cfg(debug_assertions)]
         self.screenshot.poll(&ctx);

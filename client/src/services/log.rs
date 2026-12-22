@@ -52,16 +52,32 @@ pub fn info(message: impl AsRef<str>) {
 }
 
 pub fn error(message: impl AsRef<str>) {
+    remember(message.as_ref());
+    write("ERROR", message.as_ref());
+}
+
+/// An error that names the player's own files: kept in this PC's log (and in
+/// diagnostics they send themselves), never in what is sent by itself.
+pub fn error_local(message: impl AsRef<str>) {
+    remember(message.as_ref());
+    write_file("ERROR", message.as_ref());
+}
+
+fn remember(message: &str) {
     if let Ok(mut recent) = RECENT.lock() {
         if recent.len() == RECENT_MAX {
             recent.remove(0);
         }
-        recent.push(format!("{} {}", super::local_timestamp(), message.as_ref().replace(['\r', '\n'], " ")));
+        recent.push(format!("{} {}", super::local_timestamp(), message.replace(['\r', '\n'], " ")));
     }
-    write("ERROR", message.as_ref());
 }
 
 fn write(level: &str, message: &str) {
+    super::telemetry::record(level, message);
+    write_file(level, message);
+}
+
+fn write_file(level: &str, message: &str) {
     // In debug builds, also show it in the console.
     #[cfg(debug_assertions)]
     eprintln!("[{level}] {message}");

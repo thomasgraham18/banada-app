@@ -69,6 +69,7 @@ pub mod accounts;
 pub mod block;
 pub mod buddies;
 pub mod desk;
+pub mod diag;
 pub mod discord;
 pub mod discord_login;
 pub mod error;

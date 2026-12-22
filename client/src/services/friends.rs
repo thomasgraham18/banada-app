@@ -573,6 +573,9 @@ impl Friends {
                 self.came = Some((new.clone(), Instant::now()));
             }
         }
+        if self.answered.is_none() {
+            log::info("friends' buddies: connected");
+        }
         self.answered = Some(Instant::now());
         self.list = list;
     }

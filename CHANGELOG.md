@@ -8,6 +8,9 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- **Banada sends its own activity log** to the person who runs it: what it did, what was slow and what broke, so
+  problems can be found without you reporting them. No paths, file names you send, messages or passwords. The
+  usage switch in Settings stops it. Needs the new site server.
 - **The friends' table** in Igloo 21: pull up a chair with your friends, five seats against the Old Walrus, everyone
   picking at the same time. Bet your own shells, or play for fun when the purse is empty. When the whole table beats
   the Walrus, everyone gets 5 shells more. Your shells never go to anyone else, and if the server goes off, your bet

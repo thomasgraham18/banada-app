@@ -32,6 +32,7 @@ pub mod sound;
 pub mod space;
 pub mod table;
 pub mod tasks;
+pub mod telemetry;
 pub mod updates;
 pub mod voice;
 pub mod year;

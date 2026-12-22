@@ -30,6 +30,32 @@ fn build_client(base_url: &str, id: Option<&ClientId>) -> Result<reqwest::blocki
 
 /// An error and what caused it. On its own, reqwest's text only says that a
 /// request failed, not that (say) the connection was reset.
+/// Send a request, noting one that failed, was slow or was refused. The
+/// doorbell's long wait and the log's own upload don't come through here.
+fn traced(request: reqwest::blocking::RequestBuilder, url: &str) -> reqwest::Result<reqwest::blocking::Response> {
+    let started = std::time::Instant::now();
+    let result = request.send();
+    let took = started.elapsed();
+    let path = url.split_once("://").and_then(|(_, rest)| rest.find('/').map(|at| &rest[at..])).unwrap_or(url);
+    match &result {
+        Err(e) => crate::trace::note(format!("request {path} failed after {}: {}", crate::trace::secs(took), with_causes(e))),
+        Ok(r) if r.status().is_server_error() => crate::trace::note(format!("request {path}: status {} after {}", r.status().as_u16(), crate::trace::secs(took))),
+        Ok(_) if took >= crate::trace::SLOW => crate::trace::note(format!("request {path} was slow: answered after {}", crate::trace::secs(took))),
+        Ok(_) => {}
+    }
+    result
+}
+
+/// The same for a piece of an upload: only trouble is worth a line.
+fn traced_upload(request: reqwest::blocking::RequestBuilder, url: &str) -> reqwest::Result<reqwest::blocking::Response> {
+    let result = request.send();
+    if let Err(e) = &result {
+        let path = url.rsplit_once("/upload/").map_or("", |(_, rest)| rest);
+        crate::trace::note(format!("upload {path} failed: {}", with_causes(e)));
+    }
+    result
+}
+
 fn with_causes(e: &dyn std::error::Error) -> String {
     let mut text = e.to_string();
     let mut cause = e.source();
@@ -185,7 +211,7 @@ impl Server {
             url: url.to_owned(),
             message: with_causes(&e),
         };
-        let response = self.client.get(url).timeout(timeout).send().map_err(net)?;
+        let response = traced(self.client.get(url).timeout(timeout), url).map_err(net)?;
         // Access control on the site: this install isn't approved.
         if response.status() == reqwest::StatusCode::FORBIDDEN {
             return Err(Error::NotApproved);
@@ -220,14 +246,13 @@ impl Server {
     pub fn post_status(&self, path: &str, body: &serde_json::Value) -> Result<u16> {
         let url = format!("{}{path}", self.base_url);
         let net = |e: reqwest::Error| Error::Network { url: url.clone(), message: with_causes(&e) };
-        let response = self
+        let request = self
             .client
             .post(&url)
             .timeout(Duration::from_secs(20))
             .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(serde_json::to_vec(body).unwrap_or_default())
-            .send()
-            .map_err(net)?;
+            .body(serde_json::to_vec(body).unwrap_or_default());
+        let response = traced(request, &url).map_err(net)?;
         Ok(response.status().as_u16())
     }
 
@@ -236,13 +261,9 @@ impl Server {
     pub(crate) fn post_raw(&self, path: &str, body: reqwest::blocking::Body, timeout: Duration) -> Result<(u16, String)> {
         let url = format!("{}{path}", self.base_url);
         let net = |message: String| Error::Network { url: url.clone(), message };
-        let response = self
-            .client
-            .post(&url)
-            .timeout(timeout)
-            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
-            .body(body)
-            .send()
+        let request = self.client.post(&url).timeout(timeout).header(reqwest::header::CONTENT_TYPE, "application/octet-stream").body(body);
+        // Sending a piece of a file takes as long as the line needs.
+        let response = traced_upload(request, &url)
             .map_err(|e| net(with_causes(&e)))?;
         let status = response.status().as_u16();
         let mut text = Vec::new();
@@ -265,14 +286,14 @@ impl Server {
         const MAX: u64 = 1024 * 1024;
         let url = format!("{}{path}", self.base_url);
         let net = |message: String| Error::Network { url: url.clone(), message };
-        let response = self
+        let request = self
             .client
             .post(&url)
             .timeout(Duration::from_secs(20))
             .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(serde_json::to_vec(body).unwrap_or_default())
-            .send()
-            .map_err(|e| net(with_causes(&e)))?;
+            .body(serde_json::to_vec(body).unwrap_or_default());
+        // The log's own upload isn't noted: it would write about itself.
+        let response = if path == "/diag" { request.send() } else { traced(request, &url) }.map_err(|e| net(with_causes(&e)))?;
         let status = response.status().as_u16();
         let mut bytes = Vec::new();
         response.take(MAX + 1).read_to_end(&mut bytes).map_err(|e| net(e.to_string()))?;
@@ -287,7 +308,7 @@ impl Server {
     pub fn sign_in_ready(&self) -> Result<bool> {
         let url = format!("{}/auth/discord", self.base_url);
         let net = |message: String| Error::Network { url: url.clone(), message };
-        let response = self.client.get(&url).timeout(Duration::from_secs(20)).send().map_err(|e| net(with_causes(&e)))?;
+        let response = traced(self.client.get(&url).timeout(Duration::from_secs(20)), &url).map_err(|e| net(with_causes(&e)))?;
         match response.status().as_u16() {
             200 => {
                 let mut bytes = Vec::new();
@@ -405,13 +426,8 @@ impl BlobSource for Server {
             url: url.clone(),
             message: e.to_string(),
         };
-        let response = self
-            .client
-            .get(&url)
-            .timeout(BLOB_TIMEOUT)
-            .header(reqwest::header::RANGE, format!("bytes={offset}-"))
-            .send()
-            .map_err(net)?;
+        let request = self.client.get(&url).timeout(BLOB_TIMEOUT).header(reqwest::header::RANGE, format!("bytes={offset}-"));
+        let response = traced(request, &url).map_err(net)?;
         match response.status().as_u16() {
             200 => Ok((Box::new(response), 0)),
             206 if content_range_start(&response) == Some(offset) => Ok((Box::new(response), offset)),

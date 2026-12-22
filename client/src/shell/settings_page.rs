@@ -142,7 +142,8 @@ fn usage_card(ui: &mut egui::Ui, cx: &mut Cx) {
                  code is made on this PC and says nothing about you. The person who runs the server uses it \
                  to let this PC get packs, so if they ask, send them the code below. Like any website, the \
                  site also notes the internet address each request comes from. If an install fails, Banada adds \
-                 what Check my PC finds, so they can help. {accounts}Friends on the same server see your buddy, your first \
+                 what Check my PC finds, so they can help. Banada also sends them its activity log (what it did, what was slow \
+                 or broke), without paths, file names you send, messages or passwords. {accounts}Friends on the same server see your buddy, your first \
                  name, whether Banada is running, and whether you are installing or updating a pack, playing it or \
                  getting help. Turn off the switch below to stay out of that, or use Appear Offline under What friends can see.",
             ))
@@ -159,7 +160,7 @@ fn usage_card(ui: &mut egui::Ui, cx: &mut Cx) {
         });
         ui.add_space(space::S);
         let mut send = !cx.settings.get().skip_usage_id;
-        if ui.checkbox(&mut send, "Let the site log what I download, and whether installs worked").changed() {
+        if ui.checkbox(&mut send, "Let the site log what I download and whether installs worked, and send Banada's activity log").changed() {
             cx.settings.update(|s| s.skip_usage_id = !send);
             crate::services::apply_usage_setting(cx.settings);
         }
