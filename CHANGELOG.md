@@ -34,6 +34,7 @@ Semantic Versioning.
 - The Snow Run and Pantry pages are titled by their names, like the other pages.
 - Tabs are filled boxes everywhere, in the Snow Market and Banada Panel too.
 - Your buddy's page has a line of its own in the sidebar, right under Home.
+- Home has a slim **Play** bar right under the bear, above your friends' village.
 
 ### Fixed
 - In the smallest window, **Request help** no longer covers the sidebar's last lines.

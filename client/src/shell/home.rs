@@ -1,5 +1,6 @@
-//! Home: the Sleepy Bear igloo with the buddy beside it and a greeting, the owner's message, Play (or the
-//! first-run guide), a card per feature, updates, then recent activity.
+//! Home: the Sleepy Bear igloo with the buddy beside it, the bar to play from, a greeting, the owner's
+//! message, the other packs to play (or the first-run guide), a card per feature, updates, then recent
+//! activity.
 
 use banada_core::song::Song;
 use banada_ui::{self as kit, human_size, paint, space, text, text_strong, Icon, Tone};
@@ -45,6 +46,12 @@ pub fn show(
 ) -> Option<Nav> {
     let mut nav = None;
     let has_buddy = buddy::has_buddy(cx.settings.get());
+    #[allow(unused_mut)]
+    let mut playables: Vec<(usize, Playable)> = features
+        .iter()
+        .enumerate()
+        .flat_map(|(i, f)| f.playables().into_iter().map(move |p| (i, p)))
+        .collect();
     egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
         #[cfg(debug_assertions)]
         let parcel = parcel.filter(|_| !preview_word("no-parcel"));
@@ -56,6 +63,17 @@ pub fn show(
                 nav = buddy.home_scene(ui, cx.settings, igloo, content.owner().unwrap_or("the owner"), awake, k, &|visit| friends.waving(visit), &|key| friends.crowned(key));
             } else {
                 buddy::empty_scene(ui, k);
+            }
+            #[cfg(debug_assertions)]
+            playables.extend(preview_play(features));
+            // Play is right under the bear, in sight without scrolling.
+            let mut to_the_rest = false;
+            if let Some((i, play)) = playables.first() {
+                match play_bar(ui, play, playables.len() - 1, parcel.is_none(), short) {
+                    Some(Bar::Play) => nav = Some(Nav::Play(*i, play.entry_id.clone())),
+                    Some(Bar::More) => to_the_rest = true,
+                    None => {}
+                }
             }
             // A Jam doesn't wait: above the village.
             if has_buddy {
@@ -97,19 +115,18 @@ pub fn show(
             }
 
             // A returning player wants to start the game; a new one needs the way there.
-            #[allow(unused_mut)]
-            let mut playables: Vec<(usize, Playable)> = features
-                .iter()
-                .enumerate()
-                .flat_map(|(i, f)| f.playables().into_iter().map(move |p| (i, p)))
-                .collect();
-            #[cfg(debug_assertions)]
-            playables.extend(preview_play(features));
-            if !playables.is_empty() {
-                if let Some(go) = play_section(ui, &playables, parcel.is_none(), short) {
+            // One pack is all in the bar; more are listed here.
+            if playables.len() > 1 {
+                let section = ui.scope(|ui| play_section(ui, &playables, false, short));
+                if let Some(go) = section.inner {
                     nav = Some(go);
                 }
+                if to_the_rest {
+                    section.response.scroll_to_me(Some(egui::Align::Center));
+                }
                 ui.add_space(space::XXL);
+            } else if !playables.is_empty() {
+                // The bar is the whole of it.
             } else if let Some((i, steps)) = features.iter().enumerate().find_map(|(i, f)| f.guide().map(|g| (i, g))) {
                 if guide_section(ui, features[i].title(), &steps, parcel.is_none()) {
                     nav = Some(Nav::Go(Page::Feature(i)));
@@ -331,8 +348,62 @@ fn jams(ui: &mut egui::Ui, friends: &Friends, hosting: bool) -> Option<Nav> {
     nav
 }
 
-/// "Play": one row per installed pack that can start from here. The first
-/// row's button is the screen's one coral call to action.
+/// How tall the bar under the bear is.
+const BAR_HEIGHT: f32 = 50.0;
+
+/// What was pressed on the bar.
+enum Bar {
+    Play,
+    More,
+}
+
+/// What the bar says under a pack's name. True: something is wrong.
+fn state_line(play: &Playable) -> (String, bool) {
+    if let Some((line, problem)) = &play.status {
+        return (line.clone(), *problem);
+    }
+    let state = match () {
+        _ if !play.ready => "Not ready yet",
+        _ if play.update => "Update waiting",
+        _ => "Ready",
+    };
+    (format!("{state} · {}", play.detail), false)
+}
+
+/// The first pack that can start, in one low row; `more` others are listed
+/// further down. A problem is also written out in full under the row.
+fn play_bar(ui: &mut egui::Ui, play: &Playable, more: usize, coral: bool, short: bool) -> Option<Bar> {
+    let mut pressed = None;
+    ui.add_space(if short { space::XS } else { space::S });
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), BAR_HEIGHT), egui::Sense::hover());
+    paint::neon_rect(ui.painter(), rect, 1.0, kit::accent().gamma_multiply(0.6), 0.2);
+    let inside = rect.shrink2(egui::vec2(space::M, 4.0));
+    let mut right = ui.new_child(egui::UiBuilder::new().max_rect(inside).layout(egui::Layout::right_to_left(egui::Align::Center)));
+    let label = if play.update { "Update and play" } else { "Play" };
+    let start = if coral { kit::primary_button(&mut right, label, play.ready) } else { kit::secondary_button(&mut right, label, play.ready) };
+    if start {
+        pressed = Some(Bar::Play);
+    }
+    if more > 0 {
+        right.add_space(space::M);
+        if kit::link(&mut right, &format!("{more} more"), kit::pal::muted(), true) {
+            pressed = Some(Bar::More);
+        }
+    }
+    let width = right.min_rect().left() - space::M - inside.left();
+    let (line, problem) = state_line(play);
+    let color = if problem { kit::pal::error() } else { kit::pal::muted() };
+    paint::text_elided(ui.painter(), egui::pos2(inside.left(), rect.center().y - 10.0), &play.name, text_strong(16.0), kit::pal::text(), width);
+    paint::text_elided(ui.painter(), egui::pos2(inside.left(), rect.center().y + 11.0), &line, text(13.0), color, width);
+    if problem {
+        ui.label(RichText::new(line).color(color));
+    }
+    ui.add_space(if short { space::XS } else { space::S });
+    pressed
+}
+
+/// "Play": one row per installed pack that can start from here, when there
+/// are several (the first is also the bar under the bear).
 fn play_section(ui: &mut egui::Ui, playables: &[(usize, Playable)], coral: bool, short: bool) -> Option<Nav> {
     let mut nav = None;
     kit::section_label(ui, "Play");
@@ -570,6 +641,18 @@ mod tests {
         assert_eq!(scene_scale(2300.0), 1.0);
         assert!((0.6..0.65).contains(&scene_scale(660.0)));
         assert!(scene_scale(720.0) > scene_scale(660.0));
+    }
+
+    #[test]
+    fn the_play_bar_says_the_state_of_its_pack() {
+        let mut play = crate::features::Playable { entry_id: "a".into(), name: "SMP".into(), detail: "Fabric".into(), update: false, ready: true, status: None };
+        assert_eq!(super::state_line(&play), ("Ready · Fabric".to_owned(), false));
+        play.update = true;
+        assert_eq!(super::state_line(&play).0, "Update waiting · Fabric");
+        play.ready = false;
+        assert_eq!(super::state_line(&play).0, "Not ready yet · Fabric");
+        play.status = Some(("It didn't start.".into(), true));
+        assert_eq!(super::state_line(&play), ("It didn't start.".to_owned(), true));
     }
 
     #[test]
