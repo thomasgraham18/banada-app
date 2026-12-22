@@ -486,6 +486,14 @@ mod tests {
         thread,
     };
 
+    #[test]
+    fn no_connection_means_the_post_was_never_sent() {
+        // A port nobody listens on any more.
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let server = Server::new(&format!("http://127.0.0.1:{port}")).unwrap();
+        assert!(matches!(server.post_once("/village", &serde_json::json!({})), Posted::NotSent));
+    }
+
     /// A tiny one-shot HTTP server: answers each incoming request with the
     /// next (status line, body) pair, then stops. Returns its base URL and the
     /// request lines it saw (via the join handle).

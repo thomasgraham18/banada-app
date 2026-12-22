@@ -51,6 +51,7 @@ pub struct VillageSave {
     /// The wish last heard, a place in `WISHES`.
     pub last_wish: Option<u8>,
     /// Shells set aside while the site is asked: one asking at a time.
+    #[serde(deserialize_with = "known_pending")]
     pub pending: Option<Pending>,
 }
 
@@ -66,6 +67,25 @@ pub struct Pending {
     /// It went out to the site.
     #[serde(default)]
     pub asked: bool,
+}
+
+/// A pending asking this Banada understands; anything else is none (and its
+/// shells go back: `orphaned_hold`).
+fn known_pending<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Pending>, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value::<Pending>(value).ok().filter(|p| match p.act {
+        Act::Use => banada_core::village::once(&p.thing).is_some(),
+        Act::Chip => banada_core::village::project(&p.thing).is_some(),
+    }))
+}
+
+/// The shells held by a pending asking in `igloo.json` that was dropped.
+pub(super) fn orphaned_hold(save: &IglooSave, body: &[u8]) -> u32 {
+    if save.village.pending.is_some() {
+        return 0;
+    }
+    let file: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
+    file["village"]["pending"]["held"].as_u64().map_or(0, |h| u32::try_from(h).unwrap_or(u32::MAX))
 }
 
 /// How many of a use-once thing are left today: the lower of this PC's count

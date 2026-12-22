@@ -217,6 +217,9 @@ pub enum Word {
     Full,
     /// Voided: nothing was or will be taken.
     Void,
+    /// A word a newer site added: `taken` still counts.
+    #[serde(other)]
+    Unknown,
 }
 
 /// The site's answer to `POST /village`.
@@ -225,8 +228,13 @@ pub struct Reply {
     pub word: Word,
     #[serde(default)]
     pub taken: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "if_readable")]
     pub village: Option<News>,
+}
+
+/// A village block too new to be read is none: what was `taken` still settles.
+fn if_readable<'de, D: Deserializer<'de>>(d: D) -> Result<Option<News>, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).ok())
 }
 
 /// A project's pot: what is in it and who chipped in. Never who gave what.
@@ -280,6 +288,14 @@ pub fn parse_village(answer: &[u8]) -> Option<News> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_answer_with_a_readable_taken_always_reads() {
+        let reply: Reply = serde_json::from_str(r#"{"word":"ok","taken":5,"village":{"left":{"x":300}}}"#).unwrap();
+        assert_eq!((reply.word, reply.taken, reply.village), (Word::Ok, 5, None));
+        let reply: Reply = serde_json::from_str(r#"{"word":"later","taken":5}"#).unwrap();
+        assert_eq!((reply.word, reply.taken), (Word::Unknown, 5));
+    }
 
     #[test]
     fn there_are_twenty_seven_and_each_word_is_its_own() {

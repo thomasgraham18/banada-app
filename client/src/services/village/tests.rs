@@ -449,3 +449,20 @@ fn what_the_site_says_is_built_stays_and_the_wishing_hole_takes_a_toss() {
     assert_eq!(rig.save().village.built, [Project::Wish]);
     assert!(rig.asked().is_empty(), "the toss is this PC's own");
 }
+
+#[test]
+fn a_void_that_is_turned_away_says_to_sign_in_and_keeps_the_hold() {
+    let mut rig = Rig::new("shut-out");
+    rig.answers([Posted::Unsure, Posted::Answer(401, Vec::new()), Posted::NotSent, Posted::Answer(403, Vec::new()), said(Word::Void, 0)]);
+    assert!(rig.click(Once::Firework));
+    rig.run();
+    let says = |rig: &Rig| rig.village.status(&rig.save(), false).unwrap();
+    let shut = "Sign in again to settle this. Your 40 shells are set aside.";
+    assert!(says(&rig).starts_with("No answer yet."));
+    for secs in [5, 30, 60] {
+        rig.pass(secs);
+        assert_eq!((says(&rig).as_str(), rig.holds()), (shut, Some(40)));
+    }
+    rig.pass(300);
+    assert_eq!((rig.holds(), rig.save().shells, says(&rig).as_str()), (None, 100, Note::Back.words()));
+}

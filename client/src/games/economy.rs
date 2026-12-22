@@ -279,6 +279,15 @@ pub fn cleared(save: &mut IglooSave, night: usize, pearls: [bool; 3], aurora: bo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_walrus_counts_what_is_held() {
+        let mut s = IglooSave { shells: 14, ..Default::default() };
+        assert!(crate::games::village::hold_chip(&mut s, "p1".into(), banada_core::village::Project::Bell, 10));
+        assert!(walrus(&mut s));
+        // Topped up to `WALRUS_TO` counting the ten set aside, not on top of them.
+        assert_eq!((s.shells, s.total()), (WALRUS_TO - 10, WALRUS_TO));
+    }
     use crate::games::blackjack;
 
     #[test]

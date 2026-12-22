@@ -176,6 +176,8 @@ pub struct Village {
     /// When the next void goes, and how many went unanswered.
     next: Option<Instant>,
     tries: usize,
+    /// The last void was turned away (401, 403): only signing in helps.
+    shut_out: bool,
     /// How the last one ended, and what it was for.
     note: Option<(Act, String, Note)>,
     site: Site,
@@ -202,6 +204,7 @@ impl Village {
             flying: None,
             next: None,
             tries: 0,
+            shut_out: false,
             note: None,
             site: Site::Unknown,
             heard: BTreeMap::new(),
@@ -253,6 +256,7 @@ impl Village {
             return false;
         }
         (self.fresh, self.next, self.tries, self.note) = (Some(id), None, 0, None);
+        self.shut_out = false;
         true
     }
 
@@ -264,6 +268,9 @@ impl Village {
         } else {
             let shells = banada_ui::format::plural(pending.held as usize, "shell");
             let (are, they) = if pending.held == 1 { ("is", "it") } else { ("are", "they") };
+            if self.shut_out {
+                return format!("Sign in again to settle this. Your {shells} {are} set aside.");
+            }
             format!("No answer yet. Your {shells} {are} set aside until the site says whether {they} arrived.")
         }
     }
@@ -325,7 +332,7 @@ impl Village {
             self.answered(now, igloo, &id, first, posted, &mut polled);
         }
         let Some(pending) = igloo.get().village.pending.clone() else {
-            (self.fresh, self.next, self.tries) = (None, None, 0);
+            (self.fresh, self.next, self.tries, self.shut_out) = (None, None, 0, false);
             return polled;
         };
         if self.flying.is_some() {
@@ -387,9 +394,9 @@ impl Village {
                 Word::Void => Note::Back,
                 Word::Already => Note::Already,
                 Word::Full => Note::Full,
-                Word::Ok | Word::No => Note::No,
+                Word::Ok | Word::No | Word::Unknown => Note::No,
             });
-            (self.next, self.tries) = (None, 0);
+            (self.next, self.tries, self.shut_out) = (None, 0, false);
             (polled.settled, polled.news) = (true, reply.village);
             return;
         }
@@ -398,6 +405,11 @@ impl Village {
             igloo.update(|s| rules::settle(s, id, 0));
             self.note = ended(Note::Off);
             return;
+        }
+        match posted {
+            Posted::Answer(401 | 403, _) => self.shut_out = !first,
+            Posted::Answer(..) => self.shut_out = false,
+            Posted::NotSent | Posted::Unsure => {}
         }
         if first {
             log::info("village: no clear answer; asking what became of it");

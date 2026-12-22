@@ -1148,8 +1148,10 @@ fn ask_bot(dir: &Path, account: &str) -> Option<Heard> {
 
 /// An approved account's PC brings its own buddy into the account; the older
 /// of the two stays.
-fn move_buddy_in(dir: &Path, lineup: &Lineup, install_id: &str, account: &str) {
-    crate::village::rename(dir, install_id, account);
+fn move_buddy_in(dir: &Path, village: Option<&crate::village::Village>, lineup: &Lineup, install_id: &str, account: &str) {
+    if let Some(village) = village {
+        village.rename(install_id, account);
+    }
     if lineup.move_in(install_id, account, now_secs()).unwrap_or(false) {
         let _ = accounts::use_buddy_of(dir, account, install_id);
     }
@@ -1182,7 +1184,7 @@ fn friend(shared: &Shared, request: &tiny_http::Request) -> std::result::Result<
     }
     // Let in since they signed in: the buddy of this PC moves in now.
     if let (Ok(accounts::Friend { install_id, account: Some(account) }), Some(lineup)) = (&answer, &shared.lineup) {
-        move_buddy_in(dir, lineup, install_id, account);
+        move_buddy_in(dir, shared.village.as_ref(), lineup, install_id, account);
     }
     answer.map_err(|refusal| match refusal {
         Refusal::SignIn => (401, "sign in first\n"),
@@ -1361,7 +1363,7 @@ fn answer_auth(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     // The PC's own buddy moves in with the account's, once that is approved
     // (if that comes later, `friend` does it).
     if accounts::Accounts::read(dir).ok().and_then(|all| all.accounts.get(&profile.id).map(|a| a.approved)) == Some(true) {
-        move_buddy_in(dir, lineup, &client.id, &profile.id);
+        move_buddy_in(dir, shared.village.as_ref(), lineup, &client.id, &profile.id);
     }
     let me = accounts::Accounts::read(dir).ok().and_then(|all| all.me(&profile.id, lineup.keep_of(&profile.id)));
     let Some(me) = me else { return reply(request, 503, "try again later\n") };
@@ -1624,6 +1626,21 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_buddy_moving_in_takes_its_village_things_along() {
+        const PC: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let dir = std::env::temp_dir().join(format!("banada-move-village-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("village.json");
+        std::fs::write(&file, format!(r#"{{"pots":{{"bell":{{"in":50,"who":["{PC}"]}}}},"receipts":[]}}"#)).unwrap();
+        let village = crate::village::Village::open(&dir);
+        move_buddy_in(&dir, Some(&village), &Lineup::open(&dir), PC, "1000001");
+        let kept = std::fs::read_to_string(&file).unwrap();
+        assert!(kept.contains("1000001") && !kept.contains(PC), "{kept}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     const HASH: &str = "ab0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd";
 

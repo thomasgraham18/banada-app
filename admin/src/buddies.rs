@@ -519,7 +519,9 @@ impl Lineup {
                 if card.is_none() {
                     kept.spot.clear();
                 } else if kept.spot_by == pc || (!spot.is_empty() && !spot_lately) {
-                    (kept.spot, kept.spot_by) = (spot.clone(), pc.to_owned());
+                    // Nothing out: the say is free for the other PC.
+                    let by = if spot.is_empty() { String::new() } else { pc.to_owned() };
+                    (kept.spot, kept.spot_by) = (spot.clone(), by);
                 }
                 let changed = changed || kept.spot != before;
                 kept.card = card;
@@ -1111,11 +1113,14 @@ mod tests {
         assert_eq!(post("laptop", &["chair"], 1010), ["flag"]);
         assert_eq!(post("laptop", &[], 1020), ["flag"]);
         assert_eq!(post("desk", &["spruce", "fort"], 1060), ["spruce", "fort"]);
-        // The one that said it may take it all away.
+        // The one that said it may take it all away, and then the other PC's
+        // spot shows, though the desk was just here.
         assert!(post("desk", &[], 1070).is_empty());
-        assert!(post("laptop", &["chair"], 1080).is_empty(), "the desk was just here");
-        // Once it has gone quiet, another with something out has the say.
-        assert_eq!(post("laptop", &["chair"], 1070 + HERE_FOR), ["chair"]);
+        assert_eq!(post("laptop", &["chair"], 1080), ["chair"]);
+        // Now the laptop has the say, until it goes quiet.
+        assert_eq!(post("desk", &["fort"], 1090), ["chair"]);
+        assert_eq!(post("desk", &["fort"], 1080 + HERE_FOR), ["fort"]);
+        assert_eq!(post("laptop", &["chair"], 1080 + HERE_FOR + HERE_FOR), ["chair"]);
         let friends = parse_lineup(lineup.post(JO, JO, true, &body("Moose", 1), &people, 1300).unwrap().as_bytes()).unwrap();
         assert_eq!(friends.iter().find(|f| f.owner == "Sam").unwrap().spot, ["chair"]);
         // No card, no spot.

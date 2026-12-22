@@ -190,6 +190,7 @@ fn from_bytes(bytes: &[u8], install_id: &str) -> Option<IglooSave> {
     let (first, body) = (&bytes[..cut], &bytes[cut + 1..]);
     let mut save: IglooSave = serde_json::from_slice(body).ok()?;
     save.edited |= first != seal("banada-igloo", install_id, body).as_bytes();
+    save.shells = save.shells.saturating_add(super::village::orphaned_hold(&save, body));
     if !save.table.is_sound() {
         save.table = Table::default();
     }
@@ -369,6 +370,19 @@ fn spawn_saver(dir: PathBuf, done: Sender<(u64, bool)>) -> Option<(Saves, JoinHa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pending_from_a_newer_banada_gives_its_shells_back() {
+        for (act, thing, shells) in [("borrow", "cocoa", 140), ("use", "confetti", 140), ("chip", "moonbase", 140), ("use", "cocoa", 100)] {
+            let body = format!(r#"{{"shells":100,"village":{{"owned":["flag"],"pending":{{"id":"p1","act":"{act}","thing":"{thing}","held":40}}}}}}"#);
+            let mut bytes = seal("banada-igloo", "me", body.as_bytes()).into_bytes();
+            bytes.push(b'\n');
+            bytes.extend(body.as_bytes());
+            let save = from_bytes(&bytes, "me").expect("the rest of the file still reads");
+            assert_eq!((save.shells, save.total(), save.village.owned.len()), (shells, 140, 1), "{act} {thing}");
+            assert_eq!(save.village.pending.is_some(), shells == 100);
+        }
+    }
 
     const ID: &str = "0123456789abcdef0123456789abcdef";
 

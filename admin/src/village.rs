@@ -32,20 +32,26 @@ const FILE: &str = "village.json";
 /// Receipts are kept this long, and at most this many per friend.
 const RECEIPT_SECS: u64 = 60 * DAY;
 const RECEIPTS_EACH: usize = 500;
-/// New ids a friend may send in one UTC day.
+/// New ids a friend may send in one UTC day: purchases, and apart from them
+/// voids, so that a day's buying never stops a void. Both fit in
+/// `RECEIPTS_EACH`.
 const NEW_A_DAY: usize = 60;
+const VOIDS_A_DAY: usize = 300;
 const DAY: u64 = 24 * 60 * 60;
 /// How long a sparkler burns, and how long a firework is offered.
 const SPARKLER_SECS: u64 = 60 * 60;
 const FIREWORK_SECS: u64 = 120;
 
+/// `pots` and `receipts` have to be there: a file without them (`{}`) is
+/// damaged, not new.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
 struct Data {
     /// Rises with each use and each build: the doorbell's sign.
+    #[serde(default)]
     serial: u64,
     pots: BTreeMap<String, Kitty>,
     /// By the sender's lineup key on the site (`accounts::Friend::key`).
+    #[serde(default)]
     uses: BTreeMap<String, Vec<Used>>,
     /// Oldest first.
     receipts: Vec<Receipt>,
@@ -144,32 +150,13 @@ fn write(dir: &Path, data: &Data) -> io::Result<()> {
     fs::rename(&tmp, file(dir))
 }
 
-/// A PC's things move into its account with its buddy.
-pub fn rename(dir: &Path, old: &str, new: &str) {
-    if !file(dir).exists() {
-        return;
-    }
-    let Ok(_lock) = lock(dir) else { return };
-    let Ok(mut data) = read(dir) else { return };
-    let before = data.clone();
-    let swap = |key: &mut String| {
-        if key == old {
-            *key = new.to_owned();
-        }
-    };
-    if let Some(uses) = data.uses.remove(old) {
-        data.uses.entry(new.to_owned()).or_default().extend(uses);
-    }
-    data.uses.values_mut().flatten().flat_map(|u| u.to.iter_mut()).for_each(swap);
-    data.receipts.iter_mut().for_each(|r| swap(&mut r.who));
-    for kitty in data.pots.values_mut() {
-        kitty.who.iter_mut().for_each(swap);
-        let mut seen = BTreeSet::new();
-        kitty.who.retain(|k| seen.insert(k.clone()));
-    }
-    if data != before {
-        // Failing, they stay under the PC's id: nothing is lost.
-        drop(write(dir, &data));
+impl Data {
+    /// Is anything under this key?
+    fn knows(&self, key: &str) -> bool {
+        self.uses.contains_key(key)
+            || self.uses.values().flatten().any(|u| u.to.iter().any(|k| k == key))
+            || self.receipts.iter().any(|r| r.who == key)
+            || self.pots.values().any(|p| p.who.iter().any(|k| k == key))
     }
 }
 
@@ -315,6 +302,38 @@ impl Village {
         cached
     }
 
+    /// A PC's things move into its account with its buddy. Asked for at every
+    /// request of a signed-in friend: the file is locked only when the copy in
+    /// memory has something under the PC's id.
+    pub fn rename(&self, old: &str, new: &str) {
+        let there = self.look().data.as_ref().is_some_and(|d| d.knows(old));
+        if !there {
+            return;
+        }
+        let Ok(_lock) = lock(&self.dir) else { return };
+        let Ok(mut data) = read(&self.dir) else { return };
+        let before = data.clone();
+        let swap = |key: &mut String| {
+            if key == old {
+                *key = new.to_owned();
+            }
+        };
+        if let Some(uses) = data.uses.remove(old) {
+            data.uses.entry(new.to_owned()).or_default().extend(uses);
+        }
+        data.uses.values_mut().flatten().flat_map(|u| u.to.iter_mut()).for_each(swap);
+        data.receipts.iter_mut().for_each(|r| swap(&mut r.who));
+        for kitty in data.pots.values_mut() {
+            kitty.who.iter_mut().for_each(swap);
+            let mut seen = BTreeSet::new();
+            kitty.who.retain(|k| seen.insert(k.clone()));
+        }
+        if data != before {
+            // Failing, they stay under the PC's id: nothing is lost.
+            drop(write(&self.dir, &data));
+        }
+    }
+
     /// A number that changes with what everybody should see (0: nothing yet,
     /// or the file can't be read).
     pub fn serial(&self) -> u64 {
@@ -332,8 +351,9 @@ impl Village {
         let (word, taken) = match found {
             Some(found) => found,
             None => {
-                let today = data.receipts.iter().filter(|r| r.who == sender.who && r.at / DAY == now / DAY).count();
-                if today >= NEW_A_DAY {
+                // Voids and purchases are counted apart (`Word::Void` is a void's receipt).
+                let today = data.receipts.iter().filter(|r| r.who == sender.who && r.at / DAY == now / DAY && (r.word == Word::Void) == ask.void).count();
+                if today >= if ask.void { VOIDS_A_DAY } else { NEW_A_DAY } {
                     return Err(PostError::TooMany);
                 }
                 let (word, taken) = decide(&mut data, ask, sender, now);
@@ -567,7 +587,7 @@ mod tests {
         assert_eq!(got(&village, &void(3, Once::Sparkler), &desk, NOW), (Word::Ok, 20));
         assert_eq!(got(&village, &void(1, Once::Cocoa), &Sender { pc: "c", ..desk.clone() }, NOW), (Word::Ok, 80));
         // The PC's things move into the account.
-        rename(&dir.0, SAM, "1000001");
+        village.rename(SAM, "1000001");
         let data = read(&dir.0).unwrap();
         assert!(!data.uses.contains_key(SAM) && data.uses["1000001"].len() == 2);
         assert!(data.receipts.iter().all(|r| r.who == "1000001"));
@@ -579,11 +599,70 @@ mod tests {
         let (_dir, village) = village("sixty");
         let morning = NOW / DAY * DAY;
         for n in 0..NEW_A_DAY as u32 {
-            village.post(&void(n, Once::Cocoa), &sam(), morning).unwrap();
+            village.post(&ask(n, Once::Cocoa), &sam(), morning).unwrap();
         }
         assert_eq!(village.post(&ask(99, Once::Cocoa), &sam(), morning), Err(PostError::TooMany));
-        assert_eq!(got(&village, &void(5, Once::Cocoa), &sam(), morning).0, Word::Void, "an old one is still answered");
+        assert_eq!(got(&village, &ask(5, Once::Cocoa), &sam(), morning).0, Word::Already, "an old one is still answered");
         assert_eq!(got(&village, &ask(99, Once::Cocoa), &sam(), morning + DAY).0, Word::Ok);
+    }
+
+    #[test]
+    fn a_void_has_its_own_limit() {
+        let (_dir, village) = village("voids");
+        let morning = NOW / DAY * DAY;
+        for n in 0..NEW_A_DAY as u32 {
+            village.post(&ask(n, Once::Cocoa), &sam(), morning).unwrap();
+        }
+        // The day's purchases are used up, and voids still go through.
+        for n in 0..VOIDS_A_DAY as u32 {
+            assert_eq!(got(&village, &void(1000 + n, Once::Cocoa), &sam(), morning).0, Word::Void);
+        }
+        assert_eq!(village.post(&void(5000, Once::Cocoa), &sam(), morning), Err(PostError::TooMany));
+        // And voids don't use up purchases.
+        assert_eq!(got(&village, &ask(6000, Once::Sparkler), &sam(), morning + DAY).0, Word::Ok);
+    }
+
+    #[test]
+    fn five_hundred_receipts_are_kept_of_each_friend() {
+        let receipt = |n: u32, who: &str| Receipt { id: id(n), who: who.into(), pc: who.into(), act: Act::Use, thing: "cocoa".into(), taken: 0, word: Word::No, at: NOW };
+        let mut data = Data::default();
+        data.receipts.push(receipt(9000, JO));
+        data.receipts.extend((0..RECEIPTS_EACH as u32 + 3).map(|n| receipt(n, SAM)));
+        tidy(&mut data, NOW);
+        let of = |who| data.receipts.iter().filter(|r| r.who == who).map(|r| r.id.clone()).collect::<Vec<_>>();
+        assert_eq!((of(JO).len(), of(SAM).len()), (1, 500), "each their own");
+        assert_eq!((of(SAM)[0].clone(), of(SAM)[499].clone()), (id(3), id(502)), "the newest");
+    }
+
+    #[test]
+    fn a_file_without_its_pots_or_receipts_is_damaged() {
+        let (dir, village) = village("empty");
+        for damaged in ["{}", "[]", r#"{"pots": {}}"#, r#"{"receipts": []}"#] {
+            fs::write(file(&dir.0), damaged).unwrap();
+            assert_eq!(village.post(&ask(1, Once::Cocoa), &sam(), NOW), Err(PostError::Closed), "{damaged}");
+            assert!(news(&village, SAM, NOW).closed);
+            assert_eq!(fs::read_to_string(file(&dir.0)).unwrap(), damaged);
+        }
+        // No file is a new village, and what is written has both.
+        fs::remove_file(file(&dir.0)).unwrap();
+        assert_eq!(got(&village, &void(2, Once::Cocoa), &sam(), NOW).0, Word::Void);
+        let written: serde_json::Value = serde_json::from_slice(&fs::read(file(&dir.0)).unwrap()).unwrap();
+        assert!(written["pots"].is_object() && written["receipts"].is_array());
+    }
+
+    #[test]
+    fn a_rename_with_nothing_to_move_neither_writes_nor_locks() {
+        let (dir, village) = village("rename");
+        got(&village, &chip_in(1, Project::Bell, 50), &sam(), NOW);
+        let stamp = || (fs::read(file(&dir.0)).unwrap(), fs::metadata(file(&dir.0)).unwrap().modified().unwrap());
+        let before = stamp();
+        fs::remove_file(dir.0.join("village.lock")).unwrap();
+        village.rename(JO, "account");
+        assert!(stamp() == before && !dir.0.join("village.lock").exists());
+        village.rename(SAM, JO);
+        assert!(dir.0.join("village.lock").exists());
+        assert_eq!(pot(&village, Project::Bell).who, [JO]);
+        assert!(read(&dir.0).unwrap().receipts.iter().all(|r| r.who == JO));
     }
 
     #[test]
@@ -605,7 +684,7 @@ mod tests {
         fs::write(file(&dir.0), b"{\"pots\": {\"bell\": {\"in\": 90").unwrap();
         assert_eq!(village.post(&ask(1, Once::Cocoa), &sam(), NOW), Err(PostError::Closed));
         assert!(news(&village, SAM, NOW).closed);
-        rename(&dir.0, SAM, JO);
+        village.rename(SAM, JO);
         assert_eq!(fs::read(file(&dir.0)).unwrap(), b"{\"pots\": {\"bell\": {\"in\": 90");
         assert_eq!(village.serial(), 0);
     }
@@ -761,7 +840,7 @@ mod tests {
     #[test]
     fn pots_are_read_and_shown_without_amounts_per_friend() {
         let (dir, village) = village("pots");
-        fs::write(file(&dir.0), format!(r#"{{"pots": {{"bell": {{"in": 3000, "who": ["{SAM}", "gone"], "built_at": 5}}, "walrus": {{"in": 10}}}}}}"#)).unwrap();
+        fs::write(file(&dir.0), format!(r#"{{"pots": {{"bell": {{"in": 3000, "who": ["{SAM}", "gone"], "built_at": 5}}, "walrus": {{"in": 10}}}}, "receipts": []}}"#)).unwrap();
         let mut people = people();
         people.labels.insert(SAM.into(), "Sam".into());
         let news = village.news(JO, &[SAM.to_owned()].into(), &people, NOW);
