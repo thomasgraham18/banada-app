@@ -17,6 +17,7 @@ mod downloads_page;
 mod health_page;
 mod help;
 mod files_card;
+mod games_card;
 mod logs_card;
 mod inbox_page;
 mod layout;

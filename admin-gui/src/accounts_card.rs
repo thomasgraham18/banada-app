@@ -145,6 +145,16 @@ fn not_signed_in(all: &Accounts, access: &Access, labels: &BTreeMap<String, Stri
     access.ids.iter().filter(|id| all.of_device(id).is_none()).map(name).collect()
 }
 
+impl AccountsUi {
+    /// (key, name) of the friends who may be named as testers.
+    pub fn friends(&self) -> Vec<(String, String)> {
+        let mut all: Vec<(String, String)> =
+            self.all.accounts.iter().filter(|(_, a)| a.approved && !a.blocked).map(|(id, a)| (id.clone(), a.name().to_owned())).collect();
+        all.sort_by_key(|f| f.1.to_lowercase());
+        all
+    }
+}
+
 /// Who signed in, to pick from, and who hasn't yet.
 pub fn list(ui: &mut egui::Ui, state: &mut AccountsUi, access: &Access) {
     if let Some(why) = &state.error {

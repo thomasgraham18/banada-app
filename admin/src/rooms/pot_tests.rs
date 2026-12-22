@@ -132,6 +132,7 @@ impl Drop for Dir {
 }
 
 fn store(dir: &Dir) -> Store {
+    crate::open_games::open_all(&dir.0);
     let mut s = Store::open(dir.0.clone(), 1, kinds, || Some(0));
     s.friends = friends();
     s
