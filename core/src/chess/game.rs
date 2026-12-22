@@ -183,6 +183,11 @@ impl Game {
         Square::all().filter_map(|s| self.now.at(s)).map(|p| if p.side == side { p.kind.worth() } else { -p.kind.worth() }).sum()
     }
 
+    /// Restore an end that the moves alone do not make.
+    pub(super) fn set_end(&mut self, end: End) {
+        self.end.get_or_insert(end);
+    }
+
     pub fn resign(&mut self, side: Side) {
         self.end.get_or_insert(End::Won { by: side.other(), how: How::Resigned });
     }
@@ -223,7 +228,7 @@ impl Game {
 
 /// Neither side could ever mate: bare kings, one knight or bishop, or only
 /// bishops that all stand on one colour.
-fn too_few(p: &Position) -> bool {
+pub(super) fn too_few(p: &Position) -> bool {
     let (mut knights, mut light, mut dark) = (0, 0, 0);
     for sq in Square::all() {
         match p.at(sq).map(|p| p.kind) {

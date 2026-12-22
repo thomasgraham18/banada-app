@@ -3,16 +3,21 @@
 //! randomness of its own.
 
 mod board;
+mod engine;
 mod game;
 mod moves;
 mod notation;
 
 pub use board::{BadText, Kind, Move, Piece, Position, Side, Square};
+pub use engine::{takes_draw, think, warn, Style, Thought, Warning, WALRUS_LEVEL};
+#[cfg(test)]
+use engine::lines as engine_lines;
 pub use game::{Draw, End, Game, How, Played, Refused};
 pub use notation::{pgn, read_san, san};
 
 #[cfg(test)]
 mod tests {
+    mod engine;
     mod notation;
     mod rules;
 }

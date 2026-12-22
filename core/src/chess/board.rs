@@ -491,7 +491,7 @@ impl Position {
     /// Move the pieces only: the capture, the castling rook and the promotion.
     /// Returns what was taken and where.
     pub(super) fn shift(&mut self, m: Move) -> Option<(Square, Piece)> {
-        let Some(piece) = self.squares[m.from.index()] else { return None };
+        let piece = self.squares[m.from.index()]?;
         let mut taken = self.squares[m.to.index()].map(|p| (m.to, p));
         if piece.kind == Kind::Pawn && m.from.file() != m.to.file() && taken.is_none() {
             // En passant: the pawn beside.
@@ -545,6 +545,18 @@ impl Position {
             }
         }
         debug_assert_eq!(p.hash, p.full_hash(), "{m} from {self:?}");
+        p
+    }
+
+    /// The same position with the other side to move (the engine's null move).
+    pub(super) fn pass(&self) -> Position {
+        let mut p = *self;
+        if let Some(ep) = p.ep.take() {
+            p.hash ^= KEYS.ep[usize::from(ep.file())];
+        }
+        p.hash ^= KEYS.black;
+        p.turn = p.turn.other();
+        p.halfmove = p.halfmove.saturating_add(1);
         p
     }
 
