@@ -7,6 +7,8 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.51.0] - 2026-12-22
+
 ### Added
 - **Raise something together:** one building at a time, raised by the whole group with no deadline: Isla's
   lighthouse, the long table or the old harbour. A share costs a day of your own village's income, ten at most
