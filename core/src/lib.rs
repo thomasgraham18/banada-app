@@ -18,6 +18,7 @@ pub mod jam;
 pub mod loopback;
 pub mod manifest;
 pub mod minecraft;
+pub mod music;
 pub mod net;
 pub mod paths;
 pub mod pc;

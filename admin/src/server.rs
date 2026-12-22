@@ -29,6 +29,8 @@
 //! * nobody can hold the server up: sockets time out when they stall
 //!   (`STALL`), one address gets only part of the request threads, and the
 //!   thread that hands requests out never waits for a client;
+//! * Polar Pulse's music pack (`/music.json`, `.sig`, `/music/<sha256>`) goes
+//!   only to approved apps, and to nobody at all while access control is off;
 //! * a PC or address the owner blocked by hand (`block`) gets `403` for
 //!   everything, whether access control is on or off;
 //! * only these URL shapes, everything else is `404` with a tiny body:
@@ -814,9 +816,19 @@ enum Target {
     /// A release file in `app/`: `banada-<version>-setup.exe` or
     /// `banada-<version>-portable.zip`, the version a plain semantic version.
     AppFile(String),
+    /// `music.json` or `music.json.sig` (Polar Pulse's music pack).
+    Music(&'static str),
+    /// One of its files, `music/<sha256>`.
+    MusicFile(String),
 }
 
 impl Target {
+    /// The music pack is for approved friends only: it is not there at all
+    /// while access control is off (see `answer`).
+    fn friends_only(&self) -> bool {
+        matches!(self, Target::Music(_) | Target::MusicFile(_))
+    }
+
     /// Packs and their lists: only for approved apps when access control is
     /// on. The app-update feed, installers and the `games.json` stub (which
     /// only tells very old apps to update) stay open to all.
@@ -825,6 +837,7 @@ impl Target {
             Target::List(name) => *name == "catalog.json",
             Target::Manifest(_) | Target::CatalogSig | Target::ManifestSig(_) | Target::Blob(_) => true,
             Target::AppFeed(_) | Target::AppFile(_) => false,
+            Target::Music(_) | Target::MusicFile(_) => true,
         }
     }
 }
@@ -922,6 +935,9 @@ fn route(url: &str) -> Option<Target> {
             let ok = hash.len() == 64 && is_lower_hex(hash) && *prefix == &hash[..2];
             ok.then(|| Target::Blob((*hash).to_owned()))
         }
+        ["", "music.json"] => Some(Target::Music("music.json")),
+        ["", "music.json.sig"] => Some(Target::Music("music.json.sig")),
+        ["", "music", hash] => (hash.len() == 64 && is_lower_hex(hash)).then(|| Target::MusicFile((*hash).to_owned())),
         ["", "app", "latest.json"] => Some(Target::AppFeed("latest.json")),
         ["", "app", "latest.json.sig"] => Some(Target::AppFeed("latest.json.sig")),
         ["", "app", file] if is_release_file(file) => Some(Target::AppFile((*file).to_owned())),
@@ -989,6 +1005,12 @@ fn open_target(site: &Path, target: &Target) -> Option<(File, u64)> {
             let dir = site.join("app");
             plain_dir(&dir)?;
             dir.join(name)
+        }
+        Target::Music(name) => site.join(name),
+        Target::MusicFile(hash) => {
+            let dir = site.join("music");
+            plain_dir(&dir)?;
+            dir.join(hash)
         }
     };
     open_plain_file(&path)
@@ -1877,8 +1899,20 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     if shared.inbox.is_some() && (request.url() == "/table" || request.url().starts_with("/table?")) {
         return answer_table(request, shared, head);
     }
-    let target = route(request.url());
-    if target.as_ref().is_some_and(Target::needs_approval) && !allowed(shared, client_info(&request).as_ref()) {
+    let mut target = route(request.url());
+    // Never to everyone: without access control there is no music pack.
+    // One look at the list for both questions, so it can't change in between.
+    let music = target.as_ref().is_some_and(Target::friends_only);
+    let list = shared.access.as_ref().filter(|_| music).map(|a| a.get());
+    if music && !list.as_ref().is_some_and(|a| a.on) {
+        target = None;
+    }
+    let client = client_info(&request);
+    let let_in = match &list {
+        Some(list) => list.allows(client.as_ref().map(|c| c.id.as_str())),
+        None => allowed(shared, client.as_ref()),
+    };
+    if target.as_ref().is_some_and(Target::needs_approval) && !let_in {
         let text = "this PC isn't approved to get packs; ask the owner to approve it\n";
         let bytes = send(request, 403, head, &error_headers(), Body::Text(text), shared);
         return (403, bytes);
@@ -1901,6 +1935,8 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Target::AppFeed(_) => ("application/octet-stream", "no-cache"),
         // A version's files are never changed once released.
         Target::AppFile(_) => ("application/octet-stream", "public, max-age=31536000, immutable"),
+        // Friends only: no cache on the way may keep it for someone else.
+        Target::Music(_) | Target::MusicFile(_) => ("application/octet-stream", "private, no-store"),
     };
     let mut headers: Vec<(&str, String)> = vec![
         ("Content-Type", content_type.into()),
