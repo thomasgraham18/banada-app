@@ -2,10 +2,11 @@
 //! Banada opens), Home, and Settings. What it does is in `services::account`.
 
 use banada_ui::{self as kit, buddy as art, space, sprite::Pose, text, text_strong, Tone};
+use banada_core::account::MinecraftMe;
 use eframe::egui::{self, vec2, RichText, Sense};
 
 use crate::services::{
-    account::{Account, Step},
+    account::{Account, MinecraftField, Step},
     settings::{Settings, SettingsStore},
 };
 
@@ -162,10 +163,49 @@ pub fn settings_card(ui: &mut egui::Ui, account: &mut Account, settings: &mut Se
                     .color(kit::pal::text_body()),
             );
         }
+        if let Some(minecraft) = me.minecraft.as_ref().filter(|_| me.approved) {
+            ui.add_space(space::M);
+            minecraft_name(ui, &mut account.minecraft, minecraft);
+        }
         if out {
             account.sign_out(settings);
         }
     });
+}
+
+/// Shown while the owner whitelists friends on his Minecraft server.
+fn minecraft_name(ui: &mut egui::Ui, field: &mut MinecraftField, minecraft: &MinecraftMe) {
+    let linked = minecraft.name.clone().unwrap_or_default();
+    let label = ui.label(RichText::new("Your Minecraft name").font(text_strong(14.0)).color(kit::pal::text()));
+    let words = if minecraft.may_join {
+        "Save your Minecraft name to get on the owner's server by yourself."
+    } else {
+        "Save your Minecraft name, then ask the owner to approve you for the Minecraft server."
+    };
+    ui.label(RichText::new(format!("{words} The owner sees it, and the site checks it with Mojang.")).color(kit::pal::text_body()));
+    ui.add_space(space::S);
+    let mut typed = field.typed.clone().unwrap_or_else(|| linked.clone());
+    ui.horizontal_wrapped(|ui| {
+        let edit = ui.add(egui::TextEdit::singleline(&mut typed).char_limit(16).desired_width(200.0)).labelled_by(label.id);
+        if edit.changed() {
+            field.typed = Some(typed.clone());
+            field.note = None;
+        }
+        let name = typed.trim();
+        let new = !name.is_empty() && name != linked && !field.saving();
+        if kit::secondary_button(ui, "Save", new) {
+            field.save(Some(name.to_owned()), ui.ctx());
+        }
+        if !linked.is_empty() && kit::small_button(ui, "Remove", !field.saving()) {
+            field.save(None, ui.ctx());
+        }
+        if field.saving() {
+            ui.spinner();
+        }
+    });
+    if let Some((note, error)) = &field.note {
+        ui.label(RichText::new(note).color(if *error { kit::pal::coral() } else { kit::pal::mint() }));
+    }
 }
 
 #[cfg(test)]

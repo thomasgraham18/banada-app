@@ -106,20 +106,28 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         .show(ui, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 ui.set_max_width(ui.available_width().min(900.0));
+                // Too narrow for one row: the buttons go under the title.
+                let wide = ui.available_width() >= 600.0;
+                let mut buttons = |ui: &mut egui::Ui| {
+                    if app.minecraft.pending.is_some() || app.prism.picking() {
+                        return;
+                    }
+                    if primary_button(ui, "+ New from Prism…", !busy) {
+                        todo = Some(Do::Prism(PrismDo::Pick(None)));
+                    }
+                    if outline_button(ui, "Import a zip…", !busy) {
+                        todo = Some(Do::Pick(None));
+                    }
+                };
                 ui.horizontal(|ui| {
                     kit::heading(ui, "Minecraft");
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if app.minecraft.pending.is_some() || app.prism.picking() {
-                            return;
-                        }
-                        if primary_button(ui, "+ New from Prism…", !busy) {
-                            todo = Some(Do::Prism(PrismDo::Pick(None)));
-                        }
-                        if outline_button(ui, "Import a zip…", !busy) {
-                            todo = Some(Do::Pick(None));
-                        }
-                    });
+                    if wide {
+                        ui.with_layout(Layout::right_to_left(Align::Center), &mut buttons);
+                    }
                 });
+                if !wide {
+                    ui.horizontal_wrapped(&mut buttons);
+                }
                 ui.label(
                     RichText::new(
                         "Your Prism Launcher instances, for friends to install and play in one click. Change and test \

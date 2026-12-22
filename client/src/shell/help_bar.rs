@@ -67,7 +67,7 @@ impl HelpBar {
     /// At the bottom of the sidebar (a bottom-up layout: last line first).
     pub fn nav_button(&mut self, ui: &mut egui::Ui, owner: &str) {
         ui.label(
-            RichText::new(format!("{} can see and use this PC until you press Stop.", capital(owner)))
+            RichText::new(format!("If you ask, {owner} can see and use this PC until you press Stop."))
                 .size(12.0)
                 .color(kit::pal::muted()),
         );

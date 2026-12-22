@@ -115,12 +115,14 @@ pub struct Dressed {
     pub hat: Option<Hat>,
     /// Something bought at the Snow Market. Friends don't see it.
     pub wear: Option<Item>,
+    /// Starborn: drawn as its own constellation, an elder's size.
+    pub night: bool,
 }
 
 impl Dressed {
     /// Grown up, no hat: how it is shown on the drop.
     pub fn plain(buddy: Buddy) -> Self {
-        Dressed { buddy, stage: Stage::Grown, hat: None, wear: None }
+        Dressed { buddy, stage: Stage::Grown, hat: None, wear: None, night: false }
     }
 
     /// A friend's, from the lineup.
@@ -128,17 +130,27 @@ impl Dressed {
         let stage = card.stage();
         // A hat from a newer Banada is left off.
         let hat = card.hat.as_deref().and_then(|h| Hat::ALL.into_iter().find(|hat| hat.word() == h));
-        Dressed { buddy: card.buddy, stage, hat: hat.filter(|_| stage > Stage::Hatchling), wear: None }
+        Dressed { buddy: card.buddy, stage, hat: hat.filter(|_| stage > Stage::Hatchling), wear: None, night: card.night.is_some() }
     }
 
     /// Its size next to a grown one (the "Growing up" board: 56, 84, 116, 132).
     pub fn relative_size(&self) -> f32 {
-        match self.stage {
+        match if self.night { Stage::Elder } else { self.stage } {
             // A touch bigger than the board's 56, to stay readable on Home.
             Stage::Hatchling => 0.58,
             Stage::Fledgling => 84.0 / 116.0,
             Stage::Grown => 1.0,
             Stage::Elder => 132.0 / 116.0,
+        }
+    }
+
+    /// What people read for its age: "Grown fox", "Elder fox", "Starborn fox".
+    pub fn age_name(&self) -> String {
+        let species = self.buddy.species;
+        if self.night {
+            Stage::Elder.name(species).replacen("Elder", "Starborn", 1)
+        } else {
+            self.stage.name(species).to_owned()
         }
     }
 }
@@ -272,6 +284,36 @@ fn stroke_width(points: f32) -> f32 {
     (2.2 * 90.0 / points).clamp(2.2, 5.0)
 }
 
+/// The dotted look's colours, from the top left of the drawing to the bottom
+/// right.
+fn sky_colours() -> String {
+    let stops: String = [(0.0, crate::pal::cyan()), (0.34, crate::pal::warm_white()), (0.67, crate::pal::mint()), (1.0, crate::pal::violet())]
+        .map(|(at, c)| format!(r#"<stop offset="{at}" stop-color="{}"/>"#, hex(c)))
+        .concat();
+    format!(r#"<defs><linearGradient id="sky" gradientUnits="userSpaceOnUse" x1="22" y1="18" x2="100" y2="108">{stops}</linearGradient></defs>"#)
+}
+
+/// The same shapes with their lines as round dots. Still filled with the
+/// ground, so later shapes hide the dots behind them; eyes stay solid.
+fn dotted(species: Species, sw: f32) -> String {
+    // Dots 3 across and 5.2 apart at full size; bigger and closer when shown
+    // small, so the shape still reads.
+    let dot = 3.0 + (sw - 2.2) * 1.6;
+    let apart = 5.2 + (sw - 2.2) * 1.8;
+    let fine = format!(r#"stroke-width="{:.2}" stroke-dasharray="0.1 {:.2}""#, dot * 0.62, apart * 0.66);
+    let shapes = art::species(species)
+        .replace(r#"fill="currentColor""#, &format!(r#"fill="{}""#, hex(crate::pal::warm_white())))
+        .replace("currentColor", "url(#sky)")
+        .replace(r#""ACC""#, r#""url(#sky)""#)
+        .replace(r#"stroke-width="1.4""#, &fine)
+        .replace(r#"stroke-width="1.6""#, &fine)
+        .replace(r#" stroke-width="2.8""#, "");
+    format!(
+        r##"{}<g fill="{GROUND_HEX}" stroke="url(#sky)" stroke-width="{dot:.2}" stroke-dasharray="0.1 {apart:.2}" stroke-linecap="round" stroke-linejoin="round">{shapes}</g>"##,
+        sky_colours()
+    )
+}
+
 /// The buddy's shapes, coloured.
 fn body(d: &Dressed, sw: f32) -> String {
     let glow = hex(glow_color(d.buddy.glow));
@@ -279,12 +321,13 @@ fn body(d: &Dressed, sw: f32) -> String {
     // A hatchling has one colour only.
     let second = if d.stage == Stage::Hatchling { &glow } else { &accent };
     let shapes = art::species(d.buddy.species).replace("ACC", second);
-    let mut out = String::new();
     let line = &glow;
     let shapes = shapes.replace("currentColor", line);
-    out.push_str(&format!(
-        r##"<g fill="{GROUND_HEX}" stroke="{line}" stroke-width="{sw:.2}" stroke-linecap="round" stroke-linejoin="round">{shapes}</g>"##
-    ));
+    let mut out = if d.night {
+        dotted(d.buddy.species, sw)
+    } else {
+        format!(r##"<g fill="{GROUND_HEX}" stroke="{line}" stroke-width="{sw:.2}" stroke-linecap="round" stroke-linejoin="round">{shapes}</g>"##)
+    };
     if let Some(hat) = d.hat {
         let ((hx, hy), (x, y), s) = hat_place(d.buddy.species, hat);
         let fill = if hat == Hat::Goggles { "none" } else { GROUND_HEX };
@@ -308,24 +351,89 @@ fn body(d: &Dressed, sw: f32) -> String {
 /// The buddy as SVG, `size` units square with its top left at (`x`, `y`), for a
 /// picture that egui doesn't paint (the postcard). Without its aura.
 pub fn svg(d: &Dressed, x: f32, y: f32, size: f32) -> String {
-    format!(r#"<g transform="translate({x} {y}) scale({})">{}</g>"#, size / 120.0, body(d, stroke_width(size)))
+    let around = if d.night { format!("{}{}{}", ribbon(), stars(0), stars(1)) } else { String::new() };
+    format!(r#"<g transform="translate({x} {y}) scale({})">{around}{}</g>"#, size / 120.0, body(d, stroke_width(size)))
 }
 
 fn key(d: &Dressed) -> String {
     let b = &d.buddy;
     let one_colour = d.stage == Stage::Hatchling;
-    format!("{}/{}/{}/{one_colour}/{:?}/{:?}", b.species.word(), b.glow.word(), b.accent.word(), d.hat, d.wear)
+    format!("{}/{}/{}/{one_colour}/{:?}/{:?}/{}", b.species.word(), b.glow.word(), b.accent.word(), d.hat, d.wear, d.night)
+}
+
+/// A little star: its middle, reach, and where its line goes.
+type Star = (f32, f32, f32, Option<[f32; 4]>);
+
+/// Half of the little stars around a Starborn buddy (two halves, so they can
+/// twinkle in turn), each with its faint line towards it.
+fn stars(half: usize) -> String {
+    const STARS: [[Star; 3]; 2] = [
+        [(8.0, 34.0, 6.5, Some([16.0, 37.0, 32.0, 44.0])), (115.0, 72.0, 3.8, Some([108.0, 72.0, 94.0, 72.0])), (103.0, 110.0, 2.8, None)],
+        [(111.0, 26.0, 5.8, Some([104.0, 30.0, 90.0, 37.0])), (-1.0, 66.0, 3.8, Some([5.0, 67.0, 17.0, 68.0])), (17.0, 110.0, 2.0, None)],
+    ];
+    let light = hex(crate::pal::warm_white());
+    STARS[half]
+        .iter()
+        .map(|&(x, y, r, line)| {
+            let line = line.map_or_else(String::new, |[a, b, c, d]| {
+                format!(r#"<path d="M{a} {b} L{c} {d}" fill="none" stroke="{light}" stroke-width="0.9" stroke-linecap="round" opacity=".32"/>"#)
+            });
+            let (l, t, right, under) = (x - r, y - r, x + r, y + r);
+            format!(r#"{line}<path d="M{x} {t} Q{x} {y} {right} {y} Q{x} {y} {x} {under} Q{x} {y} {l} {y} Q{x} {y} {x} {t} Z" fill="{light}"/>"#)
+        })
+        .collect()
+}
+
+/// The one ribbon of northern light above its head.
+fn ribbon() -> String {
+    let line = |down: f32, color: Color32, opacity: f32| {
+        format!(
+            r#"<path transform="translate(0 {down})" d="M-4 6 C14 -10 34 -12 56 -2 S96 8 124 -16" fill="none" stroke="{}" stroke-width="1.8" stroke-linecap="round" opacity="{opacity}"/>"#,
+            hex(color)
+        )
+    };
+    format!("{}{}", line(0.0, crate::pal::mint(), 0.6), line(8.0, crate::pal::violet(), 0.45))
+}
+
+/// What goes around a Starborn buddy, behind it. `time` makes the stars
+/// twinkle, very slowly; `alpha` fades all of it, and `sweep` (0 to 1) is how
+/// far across the ribbon has come.
+fn paint_around(painter: &Painter, rect: Rect, pose: Pose, time: Option<f64>, alpha: f32, sweep: f32) {
+    let view = [0.0, 0.0, 120.0, 120.0];
+    let pad = rect.width() * 0.3;
+    let around = Pose { flip: false, alpha: pose.alpha * alpha, ..pose };
+    if sweep > 0.0 {
+        let outer = rect.expand(pad);
+        let shown = painter.with_clip_rect(outer.with_max_x(outer.left() + outer.width() * sweep.min(1.0)).intersect(painter.clip_rect()));
+        sprite::paint(&shown, "night-ribbon", view, pad, rect, around, |f| f.glow(3.0, crate::pal::mint(), &ribbon()));
+    }
+    for (half, key) in ["night-stars-0", "night-stars-1"].into_iter().enumerate() {
+        let light = time.map_or(1.0, |t| 0.78 + 0.22 * ((t * 0.9) as f32 + half as f32 * std::f32::consts::PI).sin());
+        let pose = Pose { alpha: around.alpha * light, ..around };
+        sprite::paint(painter, key, view, pad, rect, pose, |f| f.glow(3.0, crate::pal::warm_white(), &stars(half)));
+    }
 }
 
 /// Draw the buddy `size` points square, standing on `foot` (the middle of
 /// its bottom edge). Without its aura, and of its stage only the colours
 /// show: see `paint_stage`.
 pub fn paint_buddy(painter: &Painter, d: &Dressed, foot: Pos2, size: f32, pose: Pose) {
-    let rect = Rect::from_min_size(pos2(foot.x - size / 2.0, foot.y - size), Vec2::splat(size));
-    let color = glow_color(d.buddy.glow);
+    if d.night {
+        paint_around(painter, square(foot, size), pose, None, 1.0, 1.0);
+    }
+    paint_body(painter, d, foot, size, pose);
+}
+
+fn square(foot: Pos2, size: f32) -> Rect {
+    Rect::from_min_size(pos2(foot.x - size / 2.0, foot.y - size), Vec2::splat(size))
+}
+
+fn paint_body(painter: &Painter, d: &Dressed, foot: Pos2, size: f32, pose: Pose) {
+    let rect = square(foot, size);
+    let (color, blur) = if d.night { (crate::pal::warm_white(), 4.0) } else { (glow_color(d.buddy.glow), 6.0) };
     let sw = stroke_width(size);
     let view = [0.0, 0.0, 120.0, 120.0];
-    sprite::paint(painter, &key(d), view, PAD, rect, pose, |f| f.glow(6.0, color, &body(d, sw)));
+    sprite::paint(painter, &key(d), view, PAD, rect, pose, |f| f.glow(blur, color, &body(d, sw)));
 }
 
 /// How far above its drawing's bottom edge its feet are, for a buddy of
@@ -345,9 +453,32 @@ pub fn feet(d: &Dressed, size: f32) -> f32 {
 pub fn paint_stage(painter: &Painter, d: &Dressed, foot: Pos2, size: f32, pose: Pose, time: Option<f64>) {
     let own = size * d.relative_size();
     if let Some(aura) = &d.buddy.aura {
-        paint_aura(painter, aura, foot, own, pose.alpha, time, d.stage == Stage::Elder);
+        paint_aura(painter, aura, foot, own, pose.alpha, time, d.stage == Stage::Elder || d.night);
     }
-    paint_buddy(painter, d, foot, own, pose);
+    if d.night {
+        paint_around(painter, square(foot, own), pose, time, 1.0, 1.0);
+    }
+    paint_body(painter, d, foot, own, pose);
+}
+
+/// The change into a Starborn, `t` from 0 to 1: the solid line fades while
+/// the dots and stars come in, then the ribbon sweeps across once. `size` as
+/// for `paint_stage`.
+pub fn paint_reveal(painter: &Painter, d: &Dressed, foot: Pos2, size: f32, pose: Pose, time: Option<f64>, t: f32) {
+    let after = Dressed { night: true, ..*d };
+    let own = size * after.relative_size();
+    if let Some(aura) = &d.buddy.aura {
+        paint_aura(painter, aura, foot, own, pose.alpha, time, true);
+    }
+    let ease = |x: f32| {
+        let x = x.clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    };
+    let fade = ease((t - 0.08) / 0.5);
+    paint_around(painter, square(foot, own), pose, time, fade, ease((t - 0.45) / 0.45));
+    let before = Dressed { night: false, ..*d };
+    paint_body(painter, &before, foot, own, Pose { alpha: pose.alpha * (1.0 - fade), ..pose });
+    paint_body(painter, &after, foot, own, Pose { alpha: pose.alpha * fade, ..pose });
 }
 
 /// The hatch's ice block after `taps` taps (0 to 3): it cracks further and
@@ -602,7 +733,7 @@ pub fn tray_icon(d: &Dressed, holding: bool, size: u32) -> Option<Vec<u8>> {
     // Only what is worn on the head shows.
     let hat = d.hat.filter(|h| matches!(h, Hat::Toque | Hat::Goggles | Hat::ChefHat | Hat::ExplorerCap));
     let wear = d.wear.filter(|i| matches!(i, Item::Earmuffs | Item::SnowShades));
-    let mut svg = body(&Dressed { hat, wear, ..*d }, w / 12.0);
+    let mut svg = body(&Dressed { hat, wear, night: false, ..*d }, w / 12.0);
     if holding {
         svg.push_str(&format!(
             r##"<circle cx="{}" cy="{}" r="{}" fill="{AM}" stroke="{GROUND_HEX}" stroke-width="{}"/>"##,
@@ -777,6 +908,48 @@ mod tests {
         svg.push_str(&crate::igloo_art::tests::sheet());
         let rgba = sprite::render([0.0, 0.0, 1300.0, 1500.0], &svg, [1300, 1500]).unwrap();
         let mut png = png::Encoder::new(std::fs::File::create(file).unwrap(), 1300, 1500);
+        png.set_color(png::ColorType::Rgba);
+        png.write_header().unwrap().write_image_data(&rgba).unwrap();
+    }
+
+    #[test]
+    fn every_buddy_draws_dotted() {
+        for species in Species::ALL {
+            let mut d = Dressed::plain(Buddy::of("x"));
+            d.buddy.species = *species;
+            let draw = |d: &Dressed| sprite::render([-20.0, -20.0, 160.0, 160.0], &svg(d, 0.0, 0.0, 120.0), [160, 160]).expect("valid SVG");
+            let solid = draw(&d);
+            let night = draw(&Dressed { night: true, ..d });
+            assert_ne!(solid, night, "{species:?}");
+            assert!(night.chunks(4).filter(|p| p[3] > 0).count() > 800, "{species:?}");
+            assert_eq!(Dressed { night: true, ..d }.age_name(), Stage::Elder.name(*species).replace("Elder", "Starborn"));
+        }
+    }
+
+    /// Every buddy as an elder next to its dotted look, large and as small as
+    /// the sidebar draws it: `BANADA_NIGHT_SHEET=<file.png> cargo test -p
+    /// banada-ui night_sheet -- --ignored`.
+    #[test]
+    #[ignore = "writes a picture"]
+    fn night_sheet() {
+        let Ok(file) = std::env::var("BANADA_NIGHT_SHEET") else { return };
+        const CELL: (f32, f32) = (460.0, 200.0);
+        let (w, h) = (CELL.0 * 3.0, CELL.1 * 4.0);
+        let mut out = format!(r#"<rect width="{w}" height="{h}" fill="{GROUND_HEX}"/>"#);
+        for (i, species) in Species::ALL.iter().enumerate() {
+            let (x, y) = ((i % 3) as f32 * CELL.0, (i / 3) as f32 * CELL.1);
+            let mut d = Dressed::plain(Buddy::of("x"));
+            d.buddy.species = *species;
+            d.stage = Stage::Elder;
+            let night = Dressed { night: true, ..d };
+            out.push_str(&svg(&d, x + 6.0, y + 36.0, 150.0));
+            out.push_str(&svg(&night, x + 186.0, y + 36.0, 150.0));
+            out.push_str(&svg(&night, x + 370.0, y + 40.0, 56.0));
+            out.push_str(&svg(&Dressed { hat: Some(Hat::Toque), ..night }, x + 376.0, y + 120.0, 44.0));
+        }
+        let size = [w as u32, h as u32];
+        let rgba = sprite::render([0.0, 0.0, w, h], &out, size).unwrap();
+        let mut png = png::Encoder::new(std::fs::File::create(file).unwrap(), size[0], size[1]);
         png.set_color(png::ColorType::Rgba);
         png.write_header().unwrap().write_image_data(&rgba).unwrap();
     }

@@ -16,6 +16,7 @@
 
 mod backups;
 mod console;
+mod friends;
 pub mod log;
 mod live;
 mod mods;
@@ -224,6 +225,7 @@ pub struct McServerUi {
     mod_settings: modsettings::ModSettingsUi,
     backups: backups::BackupsUi,
     players: players::PlayersUi,
+    friends: friends::FriendsUi,
     live: live::LiveUi,
     /// When the current process was started (to find its crash report).
     started_at: Option<SystemTime>,
@@ -420,6 +422,8 @@ enum Do {
     OpenFile(PathBuf),
     SetAutoRestart(bool),
     Player(mccp_core::mcplayers::Action, String),
+    /// Undo "kept out" for a friend (by their key).
+    LetIn(String),
 }
 
 /// Runs every frame, whichever page is showing: notices the server ending
@@ -442,6 +446,9 @@ fn tick(page: &mut McServerUi, s: &mut Settings, extra: Option<&mut dyn ExtraTab
     }
     backups::tick(page, s);
     players::tick(page);
+    if let Some(folder) = &s.server {
+        friends::tick(page, folder);
+    }
     live::tick(page, s);
     let Some(state) = page.state() else { return };
     if state.is_alive() {
@@ -959,6 +966,10 @@ fn start(page: &mut McServerUi, s: &Settings) {
         }
     };
     let egui = page.egui.clone();
+    page.friends.reset();
+    if let Some(folder) = &s.server {
+        friends::before_start(page, folder);
+    }
     match ServerProcess::start(plan, Arc::new(move |_| egui.request_repaint())) {
         Ok(p) => {
             crate::log::info(format!("started the Minecraft server: {}", p.plan().display()));
@@ -1099,7 +1110,25 @@ fn perform(page: &mut McServerUi, s: &mut Settings, d: Do) {
         Do::OpenFile(path) => {
             let _ = std::process::Command::new("explorer").arg(&path).spawn();
         }
+        Do::LetIn(key) => {
+            let Some(folder) = s.server.clone() else { return };
+            match mccp_core::mcfriends::let_in(&folder, &key) {
+                Ok(()) => {
+                    page.friends.soon();
+                    page.players.reread();
+                }
+                Err(e) => page.message = Some((e, true)),
+            }
+        }
         Do::Player(action, name) => {
+            use mccp_core::mcplayers::Action;
+            if let Some(folder) = s.server.clone().filter(|_| page.alive()) {
+                match action {
+                    Action::WhitelistRemove if friends::remove(page, &folder, &name) => return,
+                    Action::WhitelistAdd => friends::claimed(page, &folder, &name),
+                    _ => {}
+                }
+            }
             let (Some(p), Some(command)) = (&page.process, mccp_core::mcplayers::command(action, &name)) else { return };
             match p.send(&command) {
                 Ok(()) => {
@@ -1128,6 +1157,10 @@ fn perform(page: &mut McServerUi, s: &mut Settings, d: Do) {
             }
         }
         Do::Send(command) => {
+            let mut words = command.trim().trim_start_matches('/').split_whitespace();
+            if let (Some("whitelist"), Some("add"), Some(name), Some(folder)) = (words.next(), words.next(), words.next(), s.server.clone()) {
+                friends::claimed(page, &folder, name);
+            }
             if let Some(p) = &page.process {
                 match p.send(&command) {
                     Ok(()) => {

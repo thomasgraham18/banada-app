@@ -1,0 +1,185 @@
+//! Friends on the owner's Minecraft whitelist. Banada only says who should be
+//! on it, in a file in the server folder (`mccp_core::mcfriends`); whichever
+//! app runs the server does the rest.
+//!
+//! Who: every account that `may_play` and has a Minecraft name. The owner's
+//! switch and server folder are `<workspace>\minecraft-friends.json`.
+
+use std::{
+    fs::{self, File},
+    path::{Path, PathBuf},
+};
+
+use banada_core::account::{public_key, Me, MinecraftMe};
+use mccp_core::{
+    mcfriends::{Friend, Wanted, WANTED},
+    mcprocess::write_replacing,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::{accounts::Accounts, usage};
+
+const FILE: &str = "minecraft-friends.json";
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McSettings {
+    #[serde(default)]
+    pub on: bool,
+    /// The Minecraft server's folder.
+    #[serde(default)]
+    pub server: Option<PathBuf>,
+}
+
+impl McSettings {
+    pub fn load(workspace: &Path) -> McSettings {
+        fs::read(workspace.join(FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    }
+
+    pub fn save(&self, workspace: &Path) -> std::io::Result<()> {
+        let bytes = serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?;
+        write_replacing(&workspace.join(FILE), &bytes).map_err(std::io::Error::other)
+    }
+}
+
+fn wanted(all: &Accounts) -> Vec<Friend> {
+    all.accounts
+        .iter()
+        .filter(|(_, a)| a.may_play())
+        .filter_map(|(id, a)| {
+            let link = a.minecraft.as_ref()?;
+            Some(Friend { key: public_key(id), who: a.name().to_owned(), uuid: link.uuid.clone()?, name: link.name.clone()? })
+        })
+        .collect()
+}
+
+/// Held while the switch or the list changes, so an export going on can't
+/// write the file again after it was taken away. Its own lock, not the
+/// accounts': a slow drive mustn't hold up sign-ins.
+fn lock(workspace: &Path) -> std::io::Result<File> {
+    let file = File::options().create(true).truncate(false).write(true).open(workspace.join("minecraft-friends.lock"))?;
+    file.lock()?;
+    Ok(file)
+}
+
+/// The owner flips the switch or picks another folder. The setting is saved
+/// first, then the folder that is left behind stops being asked for anything.
+pub fn change_settings(workspace: &Path, settings: &McSettings) -> std::io::Result<()> {
+    let _lock = lock(workspace)?;
+    let before = McSettings::load(workspace).server;
+    settings.save(workspace)?;
+    match before.filter(|old| !settings.on || Some(old) != settings.server.as_ref()) {
+        Some(old) => withdraw(&old),
+        None => Ok(()),
+    }
+}
+
+/// Bring the file in the server folder up to date. Nothing happens while the
+/// switch is off (`withdraw` takes the file away), before anyone has signed
+/// in, or when the accounts can't be read: a list is never emptied by trouble.
+pub fn export(workspace: &Path) -> Result<(), String> {
+    if !McSettings::load(workspace).on {
+        return Ok(());
+    }
+    let _lock = lock(workspace).map_err(|e| e.to_string())?;
+    // Read again, now that nobody can change it under us.
+    let settings = McSettings::load(workspace);
+    let Some(server) = settings.server.filter(|_| settings.on) else { return Ok(()) };
+    if !server.join("server.properties").is_file() {
+        return Err(format!("{} doesn't look like a Minecraft server folder.", server.display()));
+    }
+    let dir = usage::dir_for_site(&workspace.join("site"));
+    if !dir.join("accounts.json").is_file() {
+        return Ok(());
+    }
+    let friends = wanted(&Accounts::read(&dir)?);
+    let bytes = serde_json::to_vec_pretty(&Wanted::new(friends)).map_err(|e| e.to_string())?;
+    let file = server.join(WANTED);
+    if fs::read(&file).ok().as_deref() != Some(&bytes[..]) {
+        write_replacing(&file, &bytes).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Stop asking for anything in a server folder. Whoever is on its whitelist
+/// stays on it.
+fn withdraw(server: &Path) -> std::io::Result<()> {
+    match fs::remove_file(server.join(WANTED)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// What the player's own app is told. Nothing while the switch is off.
+pub fn fill(workspace: &Path, all: &Accounts, id: &str, me: &mut Me) {
+    let settings = McSettings::load(workspace);
+    me.minecraft = all.accounts.get(id).filter(|_| settings.on && settings.server.is_some()).map(|a| MinecraftMe {
+        name: a.minecraft.as_ref().and_then(|m| m.name.clone()),
+        may_join: a.may_play(),
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::accounts::{self, ApprovedBy, NotLinked, Profile};
+
+    #[test]
+    fn only_the_owners_or_the_roles_approval_gets_on() {
+        let workspace = std::env::temp_dir().join(format!("banada-mc-friends-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&workspace);
+        let server = workspace.join("mc");
+        fs::create_dir_all(&server).unwrap();
+        fs::write(server.join("server.properties"), "").unwrap();
+        let dir = usage::dir_for_site(&workspace.join("site"));
+        let listed = || mccp_core::mcfriends::wanted(&server).unwrap().map(|f| f.into_iter().map(|f| f.name).collect::<Vec<_>>());
+        McSettings { on: true, server: Some(server.clone()) }.save(&workspace).unwrap();
+        // Nobody has signed in: nothing is written.
+        export(&workspace).unwrap();
+        assert_eq!(listed(), None);
+
+        for (n, id) in ["1000001", "1000002"].into_iter().enumerate() {
+            let profile = Profile { id: id.into(), username: format!("friend{n}"), ..Default::default() };
+            accounts::sign_in(&dir, &n.to_string().repeat(32), &profile, None, None, 1).unwrap();
+        }
+        let (uuid, other) = ("1".repeat(32), "2".repeat(32));
+        assert_eq!(accounts::set_minecraft(&dir, "1000001", &uuid, "Steve", 10).unwrap(), Ok(true));
+        export(&workspace).unwrap();
+        assert_eq!(listed(), Some(vec![]), "not approved yet");
+        accounts::approve(&dir, "1000001").unwrap();
+        export(&workspace).unwrap();
+        assert_eq!(listed(), Some(vec!["Steve".into()]));
+        // An approval from the earlier rule isn't one for the server.
+        accounts::change(&dir, |all| {
+            all.accounts.get_mut("1000001").unwrap().approved_by = Some(ApprovedBy::Membership);
+            Ok(())
+        })
+        .unwrap();
+        export(&workspace).unwrap();
+        assert_eq!(listed(), Some(vec![]));
+        accounts::approve(&dir, "1000001").unwrap();
+
+        // One Minecraft account per friend, also against a blocked one.
+        accounts::set_blocked(&dir, "1000001", true).unwrap();
+        assert_eq!(accounts::set_minecraft(&dir, "1000002", &uuid, "Steve", 11).unwrap(), Err(NotLinked::Taken));
+        export(&workspace).unwrap();
+        assert_eq!(listed(), Some(vec![]), "blocked");
+        // Three changes a week; unlinking doesn't reset the count.
+        for (at, uuid) in [(20, "3".repeat(32)), (21, "4".repeat(32)), (22, "5".repeat(32))] {
+            assert_eq!(accounts::set_minecraft(&dir, "1000002", &uuid, "Alex", at).unwrap(), Ok(true));
+            accounts::clear_minecraft(&dir, "1000002").unwrap();
+        }
+        assert_eq!(accounts::set_minecraft(&dir, "1000002", &other, "Alex", 23).unwrap(), Err(NotLinked::TooOften));
+        assert_eq!(accounts::set_minecraft(&dir, "1000002", &other, "Alex", 23 + accounts::NAME_WINDOW).unwrap(), Ok(true));
+
+        // Damaged accounts never empty the list.
+        let before = fs::read(server.join(WANTED)).unwrap();
+        fs::write(dir.join("accounts.json"), "{").unwrap();
+        assert!(export(&workspace).is_err());
+        assert_eq!(fs::read(server.join(WANTED)).unwrap(), before);
+        let off = McSettings { on: false, server: Some(server.clone()) };
+        change_settings(&workspace, &off).unwrap();
+        change_settings(&workspace, &off).unwrap();
+        assert_eq!(listed(), None);
+        let _ = fs::remove_dir_all(&workspace);
+    }
+}

@@ -32,7 +32,7 @@ use banada_core::{
     aura::Aura,
     buddy::{growth, or_default, Buddy, Species, Card, CardPost, Doing, Feat, Friend, Gift, Purse, Stage, Wipe, MAX_GOT, NAME_CHARS, Reroll},
     identity::clean_name,
-    visit::{Ask, Kind, Reply, Word, MAX_KEY},
+    visit::{is_back_id, Ask, Kind, Reply, Word, MAX_KEY},
     pc_card::{PackNews, PcCard},
 };
 use serde::{Deserialize, Serialize};
@@ -40,6 +40,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     accounts::People,
     inbox::Refused,
+    night,
     visits::{self, Book, SEEN_SECS, WANDER_ONE_IN},
 };
 
@@ -96,6 +97,10 @@ struct Kept {
     /// visits).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     visitors: Option<bool>,
+    /// A PC of theirs can take treats and show what comes back from a visit
+    /// (`CardPost::replies`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    replies: bool,
     /// PCs with "Let buddies visit" off: any one of them keeps the account's
     /// visits off (`visitors`), whichever PC checked in last.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
@@ -106,6 +111,12 @@ struct Kept {
     pc: Option<PcCard>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     news: Option<PackNews>,
+    /// Starborn since then. Here, not in `card`: apps can't say it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    night: Option<u64>,
+    /// The owner's last gift that switched it, so it counts once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    night_gift: Option<String>,
     /// The PC whose post `pc`, `news` and `card` are from ("": from before
     /// this was kept).
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -193,6 +204,34 @@ impl State {
         self.hides(id, now) || self.last_seen(id).is_some_and(|s| s.offline)
     }
 
+    /// Mark whoever is due to be Starborn (`night`). True if anyone was.
+    fn gather(&mut self, people: &People, now: u64) -> bool {
+        let mut marked = false;
+        for host in self.visits.hosts() {
+            let ready: BTreeMap<&str, u32> = shown(self, people)
+                .filter_map(|(id, card)| Some((id.as_str(), night::brings(card, self.kept.get(id)?.night.is_some())?)))
+                .collect();
+            let Some(&own) = ready.get(host.as_str()) else { continue };
+            let (mut due, brought): (Vec<String>, Vec<u32>) = self
+                .visits
+                .arrived(&host, now)
+                .into_iter()
+                .filter_map(|from| Some((from.to_owned(), *ready.get(from)?)))
+                .unzip();
+            if !night::enough(own, &brought) {
+                continue;
+            }
+            due.push(host);
+            for id in due {
+                if let Some(kept) = self.kept.get_mut(&id).filter(|k| k.night.is_none()) {
+                    kept.night = Some(now);
+                    marked = true;
+                }
+            }
+        }
+        marked
+    }
+
     /// Maybe a friend's buddy wanders over to `host`, who just checked in:
     /// at most one a day per host and per buddy, only between friends whose
     /// apps let buddies visit, only one seen lately and not hiding.
@@ -217,7 +256,7 @@ impl State {
             return;
         }
         let from = &candidates[(dice() % candidates.len() as u64) as usize];
-        self.visits.add(from, host, Kind::Wander, dice(), now);
+        self.visits.add(from, host, Kind::Wander, None, dice(), now);
     }
 }
 
@@ -310,7 +349,7 @@ fn read_kept(dir: &Path) -> BTreeMap<String, Kept> {
 /// A gift that is about the old buddy (or, after a full wipe, the old igloo):
 /// it must not reach the new one.
 fn ended_by_wipe(gift: &Gift, wipe: Wipe) -> bool {
-    gift.made <= wipe.at && (wipe.everything == wipe.number || gift.edit.as_ref().is_some_and(|e| e.buddy.is_some() || e.set_stage || e.hats.is_some() || e.name.is_some()))
+    gift.made <= wipe.at && (wipe.everything == wipe.number || gift.edit.as_ref().is_some_and(|e| e.buddy.is_some() || e.set_stage || e.hats.is_some() || e.name.is_some() || e.night.is_some()))
 }
 
 /// The owner's gifts for one friend that still count.
@@ -368,6 +407,7 @@ fn tidy(card: Card, now: u64) -> Option<Card> {
     let mut card = card.honest(now);
     let name: String = clean_name(&card.name)?.chars().take(NAME_CHARS).collect();
     card.name = name.trim().to_owned();
+    card.night = None;
     card.best = card.best.min(MAX_METRES);
     card.buddy.aura = card.buddy.aura.map(Aura::tidy);
     card.hat = card.hat.filter(|h| h.len() <= 20 && h.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'));
@@ -396,8 +436,10 @@ impl Lineup {
     pub fn post(&self, id: &str, pc: &str, usage: bool, body: &[u8], people: &People, now: u64) -> Result<String, Refused> {
         let post: CardPost = serde_json::from_slice(body).map_err(|_| Refused::Bad)?;
         let got: Vec<String> = post.got.into_iter().filter(|id| id.len() <= 40).take(MAX_GOT).collect();
-        // Visits are forgotten once the app has them; gifts are remembered.
+        // Visits and their news are forgotten once the app has them; gifts are
+        // remembered.
         let (visits_got, got): (Vec<String>, Vec<String>) = got.into_iter().partition(|id| banada_core::visit::is_visit_id(id));
+        let (backs_got, got): (Vec<String>, Vec<String>) = got.into_iter().partition(|id| is_back_id(id));
         let visitors = post.visitors;
         let purse = post.purse.filter(|_| usage && post.card.is_some()).map(Purse::tidy);
         let mut card = match post.card.filter(|_| usage) {
@@ -419,6 +461,9 @@ impl Lineup {
             card = None;
         }
         let purse = purse.filter(|_| !stale);
+        // Only an accepted card that isn't hiding may tell a sender that their
+        // buddy got here.
+        let may_tell = card.is_some() && !post.appear_offline;
         // Does this post say that an edit of the buddy itself has arrived?
         let edited = {
             let had = state.kept.get(id).map(|k| k.got.as_slice()).unwrap_or_default();
@@ -471,6 +516,7 @@ impl Lineup {
                 kept.keep = keep.clone();
                 kept.purse = purse;
                 let mut changed = note_got(kept, &got) || changed;
+                changed |= post.replies && kept.card.is_some() && !std::mem::replace(&mut kept.replies, true);
                 changed |= note_visitors(kept, pc, visitors);
                 if is_account && (kept.claimed.is_none() || (moved && kept.card.is_some())) {
                     // Claimed by the first card; an older buddy keeps its species.
@@ -489,8 +535,11 @@ impl Lineup {
                     claimed: is_account.then(|| card.buddy.species.word().to_owned()),
                     card: Some(card), hatched: now, told: false, told_growth, told_feats, keep: keep.clone(), purse, got: Vec::new(), last: now,
                     visitors: None,
+                    replies: post.replies,
                     off_pcs: BTreeSet::new(),
                     pc: pc_card, news,
+                    night: None,
+                    night_gift: None,
                     shared_by: pc.to_owned(),
                     wipe: wipe.number,
                 };
@@ -501,6 +550,16 @@ impl Lineup {
             }
             (None, None) => false,
         };
+        let mut changed = changed;
+        // The owner's testing switch, newest first, once.
+        let switch = owners.iter().rev().find_map(|g| Some((&g.id, g.edit.as_ref()?.night?)));
+        if let (Some((gift, on)), Some(kept)) = (switch, state.kept.get_mut(id)) {
+            if kept.night_gift.as_ref() != Some(gift) {
+                kept.night = kept.night.filter(|_| on).or(on.then_some(now));
+                kept.night_gift = Some(gift.clone());
+                changed = true;
+            }
+        }
         if changed {
             self.save(&state).map_err(|_| Refused::Full)?;
         }
@@ -509,7 +568,15 @@ impl Lineup {
         // can't be saved must not cost the lineup: it is tried again later.
         let before = state.visits.clone();
         state.visits.tidy(now);
-        state.visits.got(id, &visits_got);
+        // The sender hears that their buddy is back, unless that would give
+        // away a host who appears offline.
+        let arrived = state.visits.got(id, &visits_got);
+        if may_tell && !state.stays_home(id, now) {
+            for visit in &arrived {
+                state.visits.came_home(id, visit, now);
+            }
+        }
+        state.visits.got_backs(id, &backs_got);
         let hosting = visitors == Some(true) && state.kept.get(id).is_some_and(|k| k.card.is_some() && k.visitors == Some(true)) && people.is_friend(id);
         if hosting {
             state.wander(id, people, now, self.dice);
@@ -517,9 +584,20 @@ impl Lineup {
         if state.visits != before && state.visits.save(&self.dir).is_err() {
             state.visits = before;
         }
+        // Kept in memory if it can't be written now: the next save has it.
+        if state.gather(people, now) {
+            drop(self.save(&state));
+        }
         let visiting: Vec<_> = if hosting {
             let friends: BTreeSet<&String> = shown(&state, people).map(|(id, _)| id).collect();
-            state.visits.waiting(id).iter().filter(|w| friends.contains(&w.from)).filter_map(|w| w.for_app(people.public_key(&w.from))).collect()
+            // One with a treat waits for a PC that can take it.
+            state.visits.waiting(id).iter().filter(|w| friends.contains(&w.from) && (post.replies || w.treat.is_none())).filter_map(|w| w.for_app(people.public_key(&w.from))).collect()
+        } else {
+            Vec::new()
+        };
+        let backs: Vec<_> = if post.replies && state.kept.get(id).is_some_and(|k| k.card.is_some()) && people.is_friend(id) {
+            let friends: BTreeSet<&String> = shown(&state, people).map(|(id, _)| id).collect();
+            state.visits.backs(id).iter().filter(|b| friends.contains(&b.host)).map(|b| b.for_app(people.public_key(&b.host))).collect()
         } else {
             Vec::new()
         };
@@ -530,7 +608,9 @@ impl Lineup {
                 let pc = kept.and_then(|k| k.pc.clone());
                 // News would give away someone who appears offline.
                 let news = kept.and_then(|k| k.news.clone()).filter(|_| !state.hides(id, now)).and_then(|n| n.cleaned(now));
-                Friend { key: people.public_key(id), owner: people.name(id), card: card.clone(), here, status, pc, news }
+                let card = Card { night: kept.and_then(|k| k.night), ..card.clone() };
+                let treats = kept.is_some_and(|k| k.replies && k.visitors != Some(false));
+                Friend { key: people.public_key(id), owner: people.name(id), card, here, treats, status, pc, news }
             })
             .collect();
         // The owner's gifts it hasn't put in its igloo yet.
@@ -551,7 +631,8 @@ impl Lineup {
         if !taken.is_empty() {
             answer["taken"] = serde_json::json!(taken.iter().map(|s| s.word()).collect::<Vec<_>>());
         }
-        if let Some(me) = people.accounts.me(id, keep) {
+        if let Some(mut me) = people.accounts.me(id, keep) {
+            crate::mc_friends::fill(self.dir.parent().unwrap_or(&self.dir), &people.accounts, id, &mut me);
             answer["me"] = serde_json::to_value(me).map_err(|_| Refused::Bad)?;
         }
         if !gifts.is_empty() {
@@ -559,6 +640,9 @@ impl Lineup {
         }
         if !visiting.is_empty() {
             answer["visits"] = serde_json::to_value(visiting).map_err(|_| Refused::Bad)?;
+        }
+        if !backs.is_empty() {
+            answer["backs"] = serde_json::to_value(backs).map_err(|_| Refused::Bad)?;
         }
         Ok(answer.to_string())
     }
@@ -594,9 +678,11 @@ impl Lineup {
     }
 
     /// `POST /visit`: `id` (a friend, as for `post`) sends their buddy to
-    /// the friend named in the body. Answers `{"visit": "ok" | "already" |
-    /// "no"}`. Every key that isn't another shown friend's gets the same
-    /// "no", so nothing can be found out by asking.
+    /// the friend named in the body, perhaps with a treat, or waves at a
+    /// visitor of their own. Answers `{"visit": "ok" | "already" | "no" |
+    /// "no_treat" | "enough", "treat": bool}`. Every key that isn't another
+    /// shown friend's gets the same "no", so nothing can be found out by
+    /// asking.
     pub fn visit(&self, id: &str, body: &[u8], people: &People, now: u64) -> Result<String, Refused> {
         let ask: Ask = serde_json::from_slice(body).map_err(|_| Refused::Bad)?;
         let mut state = self.locked();
@@ -606,6 +692,20 @@ impl Lineup {
             if !shown(&state, people).any(|(k, _)| k == id) || state.stays_home(id, now) || ask.to.len() > MAX_KEY {
                 break 'word Word::No;
             }
+            if !ask.wave.is_empty() {
+                // Only at a visitor who is still a friend.
+                let still = state.visits.waveable(id, &ask.wave).is_some_and(|from| shown(&state, people).any(|(k, _)| k == from));
+                if !still {
+                    break 'word Word::No;
+                }
+                let before = state.visits.clone();
+                state.visits.wave(id, &ask.wave, now);
+                if state.visits.save(&self.dir).is_err() {
+                    state.visits = before;
+                    return Err(Refused::Full);
+                }
+                break 'word Word::Ok;
+            }
             let host = shown(&state, people).map(|(k, _)| k).find(|k| k.as_str() != id && people.public_key(k) == ask.to).cloned();
             let Some(host) = host else { break 'word Word::No };
             if state.kept.get(&host).is_some_and(|k| k.visitors == Some(false)) {
@@ -614,21 +714,42 @@ impl Lineup {
             if !state.visits.may_send(id, &host) {
                 break 'word Word::Already;
             }
+            if ask.treat.is_some() {
+                if !state.kept.get(&host).is_some_and(|k| k.replies) {
+                    break 'word Word::NoTreat;
+                }
+                if !state.visits.may_treat(id) {
+                    break 'word Word::Enough;
+                }
+                // No room without dropping a treat somebody paid for.
+                if state.visits.waiting(&host).iter().filter(|w| w.treat.is_some()).count() >= visits::WAITING_PER_HOST {
+                    break 'word Word::No;
+                }
+            }
             let before = state.visits.clone();
-            state.visits.add(id, &host, Kind::Sent, (self.dice)(), now);
+            state.visits.add(id, &host, Kind::Sent, ask.treat, (self.dice)(), now);
             if state.visits.save(&self.dir).is_err() {
                 state.visits = before;
                 return Err(Refused::Full);
             }
+            if state.gather(people, now) {
+                drop(self.save(&state));
+            }
             Word::Ok
         };
-        serde_json::to_string(&Reply { visit: word }).map_err(|_| Refused::Bad)
+        let treat = word == Word::Ok && ask.wave.is_empty() && ask.treat.is_some();
+        serde_json::to_string(&Reply { visit: word, treat }).map_err(|_| Refused::Bad)
     }
 
-    /// A number for the visits waiting for `id`, like `waiting_gifts`.
+    /// A number for the visits and visit news waiting for `id`, like
+    /// `waiting_gifts`. Also changes when `id` becomes Starborn, so an open
+    /// app asks at once.
     pub fn waiting_visits(&self, id: &str) -> u64 {
         let state = self.locked();
-        fingerprint(state.visits.waiting(id).iter().map(|w| w.id.as_str()))
+        let night = state.kept.get(id).and_then(|k| k.night).map(|t| format!("n{t}"));
+        let waiting = state.visits.waiting(id).iter().map(|w| w.id.as_str());
+        let backs = state.visits.backs(id).iter().map(|b| b.id.as_str());
+        fingerprint(waiting.chain(backs).chain(night.as_deref()))
     }
 
     /// A number for the owner's gifts that `id`'s app hasn't got yet: it
@@ -653,7 +774,13 @@ impl Lineup {
     /// is the one that stays (`accounts::use_buddy_of`), with its name.
     pub fn move_in(&self, install_id: &str, account: &str, now: u64) -> std::io::Result<bool> {
         let mut state = self.locked();
-        let Some(mut pc) = state.kept.remove(install_id) else { return Ok(false) };
+        let Some(mut pc) = state.kept.remove(install_id) else {
+            // A wipe can leave the visits without a buddy: they move too.
+            if state.visits.rename(install_id, account) {
+                drop(state.visits.save(&self.dir));
+            }
+            return Ok(false);
+        };
         state.seen.remove(install_id);
         let mut from_pc = pc.card.as_ref().map(Keep::of_card);
         let older = match state.kept.get_mut(account) {
@@ -670,11 +797,13 @@ impl Lineup {
                 have.hatched = have.hatched.min(pc.hatched);
                 // Discord hears nothing twice.
                 have.told |= pc.told;
+                have.replies |= pc.replies;
                 have.off_pcs.extend(std::mem::take(&mut pc.off_pcs));
                 if !have.off_pcs.is_empty() {
                     have.visitors = Some(false);
                 }
                 have.told_growth = have.told_growth.max(pc.told_growth);
+                have.night = have.night.or(pc.night);
                 for feat in pc.told_feats {
                     if !have.told_feats.contains(&feat) {
                         have.told_feats.push(feat);
@@ -823,7 +952,8 @@ pub fn rows(dir: &Path) -> Vec<Row> {
                 None => k.card.iter().filter_map(|c| c.hat.clone()).collect(),
             };
             let reroll = k.keep.as_ref().and_then(|keep| keep.reroll);
-            Row { card: k.card, purse: k.purse, pc: k.pc, hatched: k.hatched, last: k.last, gifts, hats, reroll, visits, key }
+            let card = k.card.map(|c| Card { night: k.night, ..c });
+            Row { card, purse: k.purse, pc: k.pc, hatched: k.hatched, last: k.last, gifts, hats, reroll, visits, key }
         })
         .collect()
 }
@@ -917,6 +1047,7 @@ fn shown<'a>(state: &'a State, people: &'a People) -> impl Iterator<Item = (&'a 
 
 #[cfg(test)]
 mod tests {
+    use banada_core::visit::{Treat, WEEK_SECS};
     fn holder() -> crate::accounts::Heard {
         let role = crate::accounts::ChosenRole { id: "900".into(), name: "the boys".into() };
         crate::accounts::Heard { member: true, role: Some(role), has_role: Some(true) }
@@ -949,7 +1080,7 @@ mod tests {
 
     fn grown(name: &str, best: u32, days: u32, extra: u32, feats: &[&str]) -> Vec<u8> {
         let feats = feats.iter().map(|f| (*f).to_owned()).collect();
-        let card = Card { name: name.into(), buddy: Buddy::of(name), days, hat: None, best, extra, feats, grown: None };
+        let card = Card { name: name.into(), buddy: Buddy::of(name), days, hat: None, best, extra, feats, grown: None, night: None };
         serde_json::to_vec(&CardPost { card: Some(card), keep: None, ..CardPost::default() }).unwrap()
     }
 
@@ -1020,6 +1151,7 @@ mod tests {
             name: "\u{1F427}".repeat(NAME_CHARS), buddy, days: u32::MAX, hat: Some("goggles".into()), best: u32::MAX, extra: u32::MAX,
             feats: Feat::ALL.iter().map(|f| f.word().to_owned()).collect(),
             grown: None,
+            night: None,
         };
         let body = serde_json::to_vec(&CardPost { card: Some(card), keep: None, ..CardPost::default() }).unwrap();
         assert!(body.len() <= MAX_BYTES, "{} bytes", body.len());
@@ -1438,7 +1570,7 @@ mod tests {
     }
 
     fn posted(species: Species, change: impl FnOnce(&mut CardPost)) -> Vec<u8> {
-        let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None };
+        let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
         let keep = Keep { name: "Pixel".into(), days: 1, ..Keep::default() };
         let mut post = CardPost { card: Some(card), keep: Some(keep), edits: true, ..CardPost::default() };
         change(&mut post);
@@ -1525,7 +1657,7 @@ mod tests {
         let (dir, _) = setup("one-each");
         let lineup = Lineup::open(&dir);
         let card = |species: Species| {
-            let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None };
+            let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
             serde_json::to_vec(&CardPost { card: Some(card), ..CardPost::default() }).unwrap()
         };
         const CY: &str = "cccccccccccccccccccccccccccccccc";
@@ -1557,6 +1689,185 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    // -- Starborn: see `night`.
+
+    /// Well after the first buddies could be Elders.
+    const LATE: u64 = 1_797_724_800 + 500 * 86_400;
+    const DEE: &str = "dddddddddddddddddddddddddddddddd";
+    const FOUR: [&str; 4] = [SAM, JO, CY, DEE];
+
+    fn four(name: &str) -> (PathBuf, People, Lineup) {
+        let (dir, mut people) = three(name);
+        people.access.set_approved(DEE, true).unwrap();
+        let lineup = quiet(&dir);
+        (dir, people, lineup)
+    }
+
+    /// Check in as a buddy `past` points past Elder (below it if negative).
+    fn check_in(lineup: &Lineup, people: &People, id: &str, past: i32, got: &[String], now: u64) -> String {
+        let days = u32::try_from(250 + past.div_euclid(10)).unwrap();
+        let card = Card { name: id[..1].into(), buddy: Buddy::of(id), days, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
+        let post = CardPost { card: Some(card), got: got.to_vec(), visitors: Some(true), edits: true, ..CardPost::default() };
+        lineup.post(id, id, true, &serde_json::to_vec(&post).unwrap(), people, now).unwrap()
+    }
+
+    /// Since when each of the four is Starborn, as `SAM` is told.
+    fn nights(lineup: &Lineup, people: &People, past: i32, now: u64) -> Vec<Option<u64>> {
+        let friends = parse_lineup(check_in(lineup, people, SAM, past, &[], now).as_bytes()).unwrap();
+        FOUR.iter().map(|id| friends.iter().find(|f| f.key == people.public_key(id)).and_then(|f| f.card.night)).collect()
+    }
+
+    /// `FOUR` check in, then `visitors` of them send their buddy to Sam's.
+    fn evening(name: &str, pasts: [i32; 4], visitors: usize) -> Vec<Option<u64>> {
+        let (dir, people, lineup) = four(name);
+        for (id, past) in FOUR.into_iter().zip(pasts) {
+            check_in(&lineup, &people, id, past, &[], LATE);
+        }
+        for id in FOUR.into_iter().skip(1).take(visitors) {
+            assert_eq!(send(&lineup, &people, id, SAM, LATE + 60), Word::Ok);
+        }
+        let out = nights(&lineup, &people, pasts[0], LATE + 120);
+        let _ = fs::remove_dir_all(&dir);
+        out
+    }
+
+    #[test]
+    fn it_takes_three_visitors_who_are_all_ready_and_enough_together() {
+        let none = vec![None; 4];
+        let all = vec![Some(LATE + 60); 4];
+        assert_eq!(evening("night-all", [300; 4], 3), all);
+        assert_eq!(evening("night-two", [600; 4], 2), none);
+        // One below Elder, or only just one.
+        for (i, past) in [(0, -10i32), (2, -10), (0, 90), (3, 90)] {
+            let mut pasts = [600; 4];
+            pasts[i] = past;
+            assert_eq!(evening(&format!("night-young-{i}-{}", past.unsigned_abs()), pasts, 3), none, "{pasts:?}");
+        }
+        // One buddy counts for 600 at most: 100 + 100 + 100 + 600 is too little.
+        assert_eq!(evening("night-cap", [100, 100, 100, 900], 3), none);
+        assert_eq!(evening("night-mixed", [100, 100, 400, 600], 3), all);
+        assert_eq!(evening("night-short", [100, 100, 400, 590], 3), none);
+    }
+
+    #[test]
+    fn a_fourth_visitor_is_marked_too_and_the_best_three_count() {
+        assert!(night::enough(100, &[100, 400, 100, 600]));
+        assert!(!night::enough(100, &[100, 100, 100, 100]));
+        assert!(!night::enough(600, &[600, 600]));
+    }
+
+    #[test]
+    fn only_visits_of_one_evening_count_delivered_or_not() {
+        let (dir, people, lineup) = four("night-window");
+        for id in FOUR {
+            check_in(&lineup, &people, id, 300, &[], LATE);
+        }
+        send(&lineup, &people, JO, SAM, LATE);
+        let late = LATE + night::WINDOW_SECS + 1;
+        send(&lineup, &people, CY, SAM, late - 60);
+        send(&lineup, &people, DEE, SAM, late);
+        assert_eq!(nights(&lineup, &people, 300, late), vec![None; 4]);
+        // The next day: Sam's app takes each visit at once, and the server
+        // restarts in between. They still count.
+        let next = LATE + 86_400;
+        for (n, id) in [JO, CY].into_iter().enumerate() {
+            let at = next + n as u64 * 60;
+            send(&lineup, &people, id, SAM, at);
+            let ids: Vec<String> = visits_in(&check_in(&lineup, &people, SAM, 300, &[], at + 1)).into_iter().map(|v| v.id).collect();
+            check_in(&lineup, &people, SAM, 300, &ids, at + 2);
+        }
+        let lineup = quiet(&dir);
+        send(&lineup, &people, DEE, SAM, next + night::WINDOW_SECS);
+        assert_eq!(nights(&lineup, &people, 300, next + night::WINDOW_SECS), vec![Some(next + night::WINDOW_SECS); 4]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_wander_counts_and_so_does_getting_ready_later_that_evening() {
+        let (dir, people, mut lineup) = four("night-wander");
+        for id in FOUR {
+            check_in(&lineup, &people, id, if id == JO { 90 } else { 400 }, &[], LATE);
+        }
+        send(&lineup, &people, JO, SAM, LATE + 1);
+        send(&lineup, &people, CY, SAM, LATE + 2);
+        lineup.dice = || 0;
+        check_in(&lineup, &people, SAM, 400, &[], LATE + 3);
+        lineup.dice = || 7;
+        assert_eq!(nights(&lineup, &people, 400, LATE + 4), vec![None; 4]);
+        // Jo's buddy grows enough: the three visits are still this evening's.
+        check_in(&lineup, &people, JO, 100, &[], LATE + 5);
+        assert_eq!(nights(&lineup, &people, 400, LATE + 6), vec![Some(LATE + 5); 4]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn it_stays_once_and_helps_the_next_friends_quietly() {
+        let (dir, mut people, lineup) = four("night-stays");
+        const EVE: &str = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+        people.access.set_approved(EVE, true).unwrap();
+        for id in FOUR {
+            let answer = check_in(&lineup, &people, id, 300, &[], LATE);
+            assert!(!answer.contains("night"), "{answer}");
+            while let Some(news) = lineup.news(id, &people, LATE) {
+                lineup.told(&news);
+            }
+        }
+        let bell = lineup.waiting_visits(DEE);
+        for id in [JO, CY, DEE] {
+            send(&lineup, &people, id, SAM, LATE + 60);
+        }
+        assert_ne!(lineup.waiting_visits(DEE), bell, "an open app hears of it");
+        let marked = vec![Some(LATE + 60); 4];
+        assert_eq!(nights(&lineup, &people, 300, LATE + 70), marked);
+        assert!(FOUR.iter().all(|id| lineup.news(id, &people, LATE + RETRY_AFTER).is_none()));
+        // Later posts, another gathering and a restart change nothing.
+        let lineup = quiet(&dir);
+        for id in [JO, CY, DEE] {
+            check_in(&lineup, &people, id, 300, &[], LATE + 86_400);
+            send(&lineup, &people, id, SAM, LATE + 86_400);
+        }
+        assert_eq!(nights(&lineup, &people, 300, LATE + 86_401), marked);
+
+        // A Starborn visitor is ready whatever its points, and counts 600:
+        // with only 100 each, Eve's host and the other two need that.
+        let next = LATE + 2 * 86_400;
+        for id in [EVE, JO, CY, DEE] {
+            check_in(&lineup, &people, id, 0, &[], next);
+        }
+        for id in [JO, CY, DEE] {
+            send(&lineup, &people, id, EVE, next + 1);
+        }
+        check_in(&lineup, &people, EVE, 100, &[], next + 2);
+        let friends = parse_lineup(check_in(&lineup, &people, EVE, 100, &[], next + 3).as_bytes()).unwrap();
+        let eve = friends.iter().find(|f| f.key == people.public_key(EVE)).unwrap();
+        assert_eq!(eve.card.night, Some(next + 2));
+        assert_eq!(nights(&lineup, &people, 300, next + 4), marked, "the first four keep their own time");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_app_cannot_say_it_but_the_owners_testing_switch_can() {
+        let (dir, people, lineup) = four("night-switch");
+        let card = Card { name: "s".into(), buddy: Buddy::of("x"), days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: Some(9) };
+        let cheat = serde_json::to_vec(&CardPost { card: Some(card), ..CardPost::default() }).unwrap();
+        for now in [LATE, LATE + 1] {
+            let answer = lineup.post(SAM, SAM, true, &cheat, &people, now).unwrap();
+            assert!(!answer.contains("night"), "{answer}");
+        }
+        assert!(!fs::read_to_string(file(&dir)).unwrap().contains("night"));
+
+        let switch = |on| Gift { edit: Some(Edit { night: Some(on), ..Edit::default() }), ..Gift::default() };
+        let on = send_gift(&dir, SAM, switch(true), LATE).unwrap();
+        assert_eq!(nights(&lineup, &people, -100, LATE + 10)[0], Some(LATE + 10));
+        assert_eq!(rows(&dir)[0].card.as_ref().unwrap().night, Some(LATE + 10));
+        check_in(&lineup, &people, SAM, -100, std::slice::from_ref(&on), LATE + 20);
+        let off = send_gift(&dir, SAM, switch(false), LATE + 30).unwrap();
+        assert_eq!(nights(&lineup, &people, -100, LATE + 40)[0], None);
+        check_in(&lineup, &people, SAM, -100, std::slice::from_ref(&off), LATE + 50);
+        assert_eq!(nights(&lineup, &people, -100, LATE + 60)[0], None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     const CY: &str = "cccccccccccccccccccccccccccccccc";
 
     /// Friends Sam, Jo and Cy, and their keys in the lineup.
@@ -1575,8 +1886,8 @@ mod tests {
     }
 
     fn send(lineup: &Lineup, people: &People, from: &str, to: &str, now: u64) -> Word {
-        let body = serde_json::to_vec(&Ask { to: people.public_key(to) }).unwrap();
-        banada_core::visit::parse_reply(lineup.visit(from, &body, people, now).unwrap().as_bytes()).unwrap()
+        let body = serde_json::to_vec(&Ask { to: people.public_key(to), ..Ask::default() }).unwrap();
+        banada_core::visit::parse_reply(lineup.visit(from, &body, people, now).unwrap().as_bytes()).unwrap().visit
     }
 
     fn visits_in(answer: &str) -> Vec<banada_core::visit::Visit> {
@@ -1590,6 +1901,107 @@ mod tests {
         lineup
     }
 
+    /// A check-in from an app that takes treats and shows visit news.
+    fn modern(lineup: &Lineup, people: &People, id: &str, offline: bool, got: &[&str], now: u64) -> String {
+        let CardPost { card, .. } = serde_json::from_slice(&body("Pixel", 1)).unwrap();
+        let got = got.iter().map(|g| (*g).to_owned()).collect();
+        let post = CardPost { card, got, appear_offline: offline, visitors: Some(true), replies: true, ..CardPost::default() };
+        lineup.post(id, id, true, &serde_json::to_vec(&post).unwrap(), people, now).unwrap()
+    }
+
+    fn ask(lineup: &Lineup, people: &People, from: &str, ask: Ask, now: u64) -> Reply {
+        banada_core::visit::parse_reply(lineup.visit(from, &serde_json::to_vec(&ask).unwrap(), people, now).unwrap().as_bytes()).unwrap()
+    }
+
+    fn backs_in(answer: &str) -> Vec<banada_core::visit::Back> {
+        banada_core::visit::parse_backs(answer.as_bytes())
+    }
+
+    #[test]
+    fn the_sender_hears_the_buddy_is_back_and_gets_one_wave() {
+        let (dir, people) = three("visit-wave");
+        let lineup = quiet(&dir);
+        for id in [SAM, JO, CY] {
+            modern(&lineup, &people, id, false, &[], NOW);
+        }
+        assert_eq!(send(&lineup, &people, SAM, JO, NOW), Word::Ok);
+        assert!(backs_in(&modern(&lineup, &people, SAM, false, &[], NOW + 1)).is_empty(), "not there yet");
+        let visit = visits_in(&modern(&lineup, &people, JO, false, &[], NOW + 2)).remove(0);
+        let quiet_stamp = lineup.waiting_visits(SAM);
+        modern(&lineup, &people, JO, false, &[&visit.id], NOW + 3);
+        assert_ne!(lineup.waiting_visits(SAM), quiet_stamp, "the doorbell rings for the sender");
+        let answer = modern(&lineup, &people, SAM, false, &[], NOW + 4);
+        assert!(!answer.contains(JO));
+        let home = backs_in(&answer).remove(0);
+        assert_eq!((home.host.as_str(), home.waved), (people.public_key(JO).as_str(), false));
+        modern(&lineup, &people, SAM, false, &[&home.id], NOW + 5);
+        assert!(backs_in(&modern(&lineup, &people, SAM, false, &[], NOW + 6)).is_empty());
+
+        // Only the host waves, once, and it carries nothing.
+        let wave = Ask { wave: visit.id.clone(), ..Ask::default() };
+        assert_eq!(ask(&lineup, &people, CY, wave.clone(), NOW + 7).visit, Word::No);
+        assert_eq!(ask(&lineup, &people, SAM, wave.clone(), NOW + 7).visit, Word::No);
+        assert_eq!(ask(&lineup, &people, JO, wave.clone(), NOW + 7), Reply { visit: Word::Ok, treat: false });
+        assert_eq!(ask(&lineup, &people, JO, wave, NOW + 8).visit, Word::No);
+        let waved = backs_in(&modern(&lineup, &people, SAM, false, &[], NOW + 9)).remove(0);
+        assert!(waved.waved);
+        assert!(visits_in(&modern(&lineup, &people, SAM, false, &[], NOW + 10)).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_host_who_appears_offline_is_not_given_away() {
+        let (dir, people) = three("visit-wave-hidden");
+        let lineup = quiet(&dir);
+        for id in [SAM, JO] {
+            modern(&lineup, &people, id, false, &[], NOW);
+        }
+        assert_eq!(send(&lineup, &people, SAM, JO, NOW), Word::Ok);
+        let visit = visits_in(&modern(&lineup, &people, JO, true, &[], NOW + 2)).remove(0);
+        modern(&lineup, &people, JO, true, &[&visit.id], NOW + 3);
+        assert!(backs_in(&modern(&lineup, &people, SAM, false, &[], NOW + 4)).is_empty());
+        let wave = Ask { wave: visit.id, ..Ask::default() };
+        assert_eq!(ask(&lineup, &people, JO, wave, NOW + 5).visit, Word::No);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_treat_goes_three_times_a_week_to_apps_that_take_it() {
+        let (dir, mut people) = three("visit-treat");
+        for id in ["dddddddddddddddddddddddddddddddd", "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "ffffffffffffffffffffffffffffffff"] {
+            people.access.set_approved(id, true).unwrap();
+        }
+        let (dee, eve, fay) = ("dddddddddddddddddddddddddddddddd", "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "ffffffffffffffffffffffffffffffff");
+        let lineup = quiet(&dir);
+        for id in [SAM, CY, dee, eve] {
+            modern(&lineup, &people, id, false, &[], NOW);
+        }
+        hello(&lineup, &people, JO, true, false, &[], NOW);
+        hello(&lineup, &people, fay, true, false, &[], NOW);
+        let treat = |to: &str| Ask { to: people.public_key(to), treat: Some(Treat::Salmon), ..Ask::default() };
+        // An older app can't take it, and nothing goes.
+        assert_eq!(ask(&lineup, &people, SAM, treat(JO), NOW), Reply { visit: Word::NoTreat, treat: false });
+        assert!(visits_in(&hello(&lineup, &people, JO, true, false, &[], NOW)).is_empty());
+        for to in [CY, dee, eve] {
+            assert_eq!(ask(&lineup, &people, SAM, treat(to), NOW), Reply { visit: Word::Ok, treat: true });
+        }
+        modern(&lineup, &people, fay, false, &[], NOW);
+        assert_eq!(ask(&lineup, &people, SAM, treat(fay), NOW), Reply { visit: Word::Enough, treat: false });
+        assert_eq!(send(&lineup, &people, SAM, fay, NOW), Word::Ok, "without one it still goes");
+        // It waits for a PC that can take it.
+        assert!(visits_in(&hello(&lineup, &people, CY, true, false, &[], NOW + 1)).is_empty());
+        assert_eq!(visits_in(&modern(&lineup, &people, CY, false, &[], NOW + 2))[0].treat, Some(Treat::Salmon));
+        // The treat count survives a restart and frees up after a week.
+        let lineup = quiet(&dir);
+        let later = NOW + WEEK_SECS;
+        for id in [SAM, CY] {
+            modern(&lineup, &people, id, false, &[], later - 1);
+        }
+        assert_eq!(ask(&lineup, &people, SAM, treat(CY), later - 1).visit, Word::Enough);
+        assert_eq!(ask(&lineup, &people, SAM, treat(CY), later), Reply { visit: Word::Ok, treat: true });
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_visit_only_goes_between_friends() {
         let (dir, mut people) = three("visit-who");
@@ -1600,11 +2012,11 @@ mod tests {
         let no = |body: &[u8], from: &str| assert_eq!(lineup.visit(from, body, &people, NOW).unwrap(), r#"{"visit":"no"}"#);
         // Yourself, a made-up key, an install id, nobody, a friend without a card.
         for to in [people.public_key(SAM), "0".repeat(32), JO.to_owned(), String::new(), "x".repeat(MAX_KEY + 1), people.public_key(CY)] {
-            no(&serde_json::to_vec(&Ask { to }).unwrap(), SAM);
+            no(&serde_json::to_vec(&Ask { to, ..Ask::default() }).unwrap(), SAM);
         }
         no(b"{}", SAM);
         // A sender without a card: not in the lineup yet, or not a friend.
-        let to_jo = serde_json::to_vec(&Ask { to: people.public_key(JO) }).unwrap();
+        let to_jo = serde_json::to_vec(&Ask { to: people.public_key(JO), ..Ask::default() }).unwrap();
         no(&to_jo, CY);
         no(&to_jo, "dddddddddddddddddddddddddddddddd");
         assert!(lineup.visit(SAM, b"nonsense", &people, NOW).is_err());
@@ -1670,13 +2082,13 @@ mod tests {
         let words: Vec<Word> = (1..8).map(|to| send(&lineup, &people, &ids[0], &ids[to], NOW)).collect();
         assert_eq!(words, [Word::Ok, Word::Ok, Word::Ok, Word::Ok, Word::Ok, Word::Already, Word::Already]);
         // An unknown key is "no" all the same.
-        let body = serde_json::to_vec(&Ask { to: "f".repeat(32) }).unwrap();
+        let body = serde_json::to_vec(&Ask { to: "f".repeat(32), ..Ask::default() }).unwrap();
         assert_eq!(lineup.visit(&ids[0], &body, &people, NOW).unwrap(), r#"{"visit":"no"}"#);
         for from in &ids[1..] {
             send(&lineup, &people, from, &ids[0], NOW);
         }
         assert_eq!(visits_in(&hello(&lineup, &people, &ids[0], true, false, &[], NOW + 1)).len(), visits::WAITING_PER_HOST);
-        assert!(fs::metadata(dir.join("buddy-visits.json")).unwrap().len() < 16 * 1024);
+        assert!(fs::metadata(dir.join("buddy-visits.json")).unwrap().len() < 32 * 1024);
         // Old ones are dropped.
         assert!(visits_in(&hello(&lineup, &people, &ids[0], true, false, &[], NOW + visits::KEPT_SECS)).is_empty());
         let _ = fs::remove_dir_all(&dir);

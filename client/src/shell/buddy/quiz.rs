@@ -139,7 +139,13 @@ impl Quiz {
         self.header(ui, area, who);
 
         let title = ["Cat or dog?", "Rate a banana, 1 to 10", "When do you feel most like yourself?", "The ice cracks. Grab one thing."][self.at];
-        let titled = Rect::from_min_max(area.min + vec2(0.0, 76.0), area.right_bottom());
+        // A hello before the very first question.
+        let hello = self.at == 0 && matches!(who, For::Egg);
+        if hello {
+            let at = Rect::from_min_max(area.min + vec2(0.0, 64.0), area.right_bottom());
+            part(ui, at, Layout::top_down(Align::Min)).label(egui::RichText::new("Before anything else, somebody wants to meet you.").font(banada_ui::text(16.0)).color(kit::pal::text()));
+        }
+        let titled = Rect::from_min_max(area.min + vec2(0.0, if hello { 86.0 } else { 76.0 }), area.right_bottom());
         kit::script_title(&mut part(ui, titled, Layout::top_down(Align::Min)), title, 46.0);
 
         // From the bottom: the buttons under their line, then the reply.

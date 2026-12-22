@@ -27,7 +27,7 @@ impl Market {
         let week = rules::week_of(&today);
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             kit::page_scroll(ui, |ui| {
-                nav = header(ui, Page::SnowMarket, "Open all night", "Snow Market", desk.igloo.get());
+                nav = header(ui, Page::SnowMarket, "Open all night", "Snow Market", desk.igloo.get(), (Opened::of(&desk.settings.get().buddy), &desk.name()));
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = space::S;
                     for tab in Tab::ALL {
@@ -64,7 +64,7 @@ impl Market {
                 kit::dashed_note(
                     ui,
                     "Every Monday",
-                    &format!("Three things rest and three others come back ({when}). Nothing is ever gone for good, and shells can't be bought with real money."),
+                    &format!("A few things rest and others come back ({when}). Nothing is ever gone for good, and shells can't be bought with real money."),
                 );
             });
         });
@@ -215,9 +215,9 @@ fn try_on(painter: &Painter, rect: Rect, item: Item, desk: &Desk) {
             d.stage = d.stage.max(Stage::Fledgling);
             stand(&d, middle, 150.0 / d.relative_size());
         }
-        Item::StringLights => {
+        Item::StringLights | Item::LanternRow | Item::AuroraLights | Item::IcicleLights | Item::PathLamps => {
             let place = igloo(rect.left() + 14.0, rect.width() - 80.0);
-            igloo_art::paint_string_lights(painter, place);
+            igloo_art::paint_lights(painter, item, place);
             stand(&d, rect.right() - 40.0, 54.0);
         }
         Item::Sled | Item::Snowman | Item::FishingHole => {

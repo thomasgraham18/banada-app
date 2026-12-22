@@ -22,7 +22,7 @@ use banada_ui::{
 };
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, Painter, Pos2, Rect, Response, RichText, Sense, Stroke, Vec2};
 
-use super::{buddy, page_frame, Nav, Page};
+use super::{buddy, buddy::Opened, page_frame, Nav, Page};
 use crate::{
     games::{
         bricks::Landmark,
@@ -163,13 +163,14 @@ impl Games {
     pub fn preview_from_env(&mut self, settings: &mut SettingsStore) -> Option<Page> {
         let Ok(words) = std::env::var("BANADA_BUDDY_PREVIEW") else { return None };
         let words: Vec<&str> = words.split_whitespace().collect();
+        let slug = |i: &Item| i.label().to_lowercase().replace(' ', "-");
         for word in &words {
             match *word {
                 // A visitor by the igloo, and a few lines in the guestbook.
                 "guest" => self.igloo.update(|s| {
                     use banada_core::{buddy::{Buddy, Card}, visit::{Left, Visit}};
                     (s.guests, s.guestbook, s.visits) = Default::default();
-                    let card = Card { name: "Pixel".into(), buddy: Buddy::of("pixel"), days: 104, hat: Some("toque".into()), best: 0, extra: 0, feats: vec![], grown: None };
+                    let card = Card { name: "Pixel".into(), buddy: Buddy::of("pixel"), days: 104, hat: Some("toque".into()), best: 0, extra: 0, feats: vec![], grown: None, night: None };
                     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
                     for (i, shells) in [0, 5].into_iter().enumerate() {
                         let visit = Visit { id: format!("v{i}"), from: format!("sam{i}"), left: Left { shells, sardines: 0 }, made: now - 90_000 * (1 - i as u64), ..Visit::default() };
@@ -186,6 +187,19 @@ impl Games {
                         n.pearls = [i == 0, i < 2, false];
                     }
                 }),
+                // With item words: bought and set out, to see them at Home.
+                "lit" => {
+                    for item in words.iter().filter_map(|w| Item::ALL.iter().find(|i| slug(i) == *w)) {
+                        self.igloo.update(|s| {
+                            if !s.owned.contains(item) {
+                                s.owned.push(*item);
+                            }
+                            if !s.uses(*item) {
+                                crate::games::market::toggle(s, *item);
+                            }
+                        });
+                    }
+                }
                 "poor" => self.igloo.update(|s| (s.shells, s.sardines, s.salmon) = (10, 0, 0)),
                 "everything" => {
                     self.igloo.update(|s| {
@@ -195,7 +209,6 @@ impl Games {
                     });
                 }
                 _ => {
-                    let slug = |i: &Item| i.label().to_lowercase().replace(' ', "-");
                     if let Some(item) = Item::ALL.iter().find(|i| slug(i) == *word) {
                         self.market.look_at(*item);
                         if item.is_worn() && words.contains(&"everything") {
@@ -209,7 +222,8 @@ impl Games {
         self.cards.preview(&words, &mut self.igloo);
         self.pulse.preview(&words);
         let days = settings.get().buddy.days;
-        self.bricks.preview(&words, &mut self.igloo, days).then_some(Page::Bricks)
+        let bricks = self.bricks.preview(&words, &mut self.igloo, days).then_some(Page::Bricks);
+        bricks.or_else(|| words.contains(&"market").then_some(Page::SnowMarket))
     }
 }
 
@@ -314,12 +328,12 @@ pub const PLACES: [(Page, &str, &str); 6] = [
 ];
 
 /// Title, purse, and links to the other pages.
-fn header(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave) -> Option<Nav> {
-    header_with(ui, here, eyebrow, title, save, None)
+fn header(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave, who: (Opened, &str)) -> Option<Nav> {
+    header_with(ui, here, eyebrow, title, save, who, None)
 }
 
 /// The same, with what the purse just gained or lost beside it.
-fn header_with(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave, change: Option<&(String, Color32)>) -> Option<Nav> {
+fn header_with(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave, (opened, buddy): (Opened, &str), change: Option<&(String, Color32)>) -> Option<Nav> {
     let mut nav = None;
     kit::split_row(
         ui,
@@ -334,7 +348,7 @@ fn header_with(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: 
             });
         },
     );
-    if let Some(go) = games_row(ui, here) {
+    if let Some(go) = games_row(ui, here, opened, buddy) {
         nav = Some(go);
     }
     ui.add_space(space::M);
@@ -349,7 +363,7 @@ const SHOPS: [(Page, &str, Colour); 2] = [(Page::Pantry, "Pantry", kit::pal::amb
 
 /// The row under a game page's title: the games as links on the left, the
 /// shops as boxes on the right. Snow Run shows it too.
-pub fn games_row(ui: &mut egui::Ui, here: Page) -> Option<Nav> {
+pub fn games_row(ui: &mut egui::Ui, here: Page, opened: Opened, buddy: &str) -> Option<Nav> {
     let (games, shops) = kit::split_row(
         ui,
         |ui| {
@@ -357,7 +371,10 @@ pub fn games_row(ui: &mut egui::Ui, here: Page) -> Option<Nav> {
             let mut nav = None;
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 22.0;
-                for (page, name, _) in PLACES.iter().filter(|(p, ..)| !SHOPS.iter().any(|(s, ..)| s == p)) {
+                if kit::link(ui, buddy, kit::accent(), true) {
+                    nav = Some(Nav::Go(Page::Buddy));
+                }
+                for (page, name, _) in PLACES.iter().filter(|(p, ..)| opened.has(*p) && !SHOPS.iter().any(|(s, ..)| s == p)) {
                     if *page == here {
                         ui.label(RichText::new(*name).font(text(14.0)).color(kit::pal::muted()));
                     } else if kit::link(ui, name, kit::accent(), true) {
@@ -371,7 +388,7 @@ pub fn games_row(ui: &mut egui::Ui, here: Page) -> Option<Nav> {
             ui.spacing_mut().item_spacing.x = space::S;
             let mut nav = None;
             // Right to left: the last shop goes on first.
-            for (page, name, color) in SHOPS.iter().rev() {
+            for (page, name, color) in SHOPS.iter().rev().filter(|(p, ..)| opened.has(*p)) {
                 if shop_box(ui, name, color(), *page == here) {
                     nav = Some(Nav::Go(*page));
                 }
@@ -443,13 +460,22 @@ fn grid<T>(ui: &mut egui::Ui, items: &[T], min: f32, most: usize, height: f32, m
 }
 
 /// The six places as boxes, on the buddy's own page.
-pub fn places(ui: &mut egui::Ui, save: &IglooSave, dressed: &Dressed) -> Option<Nav> {
+pub fn places(ui: &mut egui::Ui, save: &IglooSave, dressed: &Dressed, opened: Opened, buddy: &str) -> Option<Nav> {
     let mut nav = None;
     grid(ui, &PLACES, 150.0, 3, 96.0, |ui, rect, _, (page, name, about)| {
-        if pick_box(ui, rect, name, name, false, true).clicked() {
+        let open = opened.has(*page);
+        let response = pick_box(ui, rect, name, name, false, open);
+        if response.clicked() {
             nav = Some(Nav::Go(*page));
         }
-        let painter = ui.painter();
+        // Not open yet: faded, with when it will be.
+        let mut painter = ui.painter().clone();
+        let later = Opened::when(*page, buddy);
+        let about = if open { (*about).to_owned() } else { later };
+        if !open {
+            painter.set_opacity(0.4);
+        }
+        let painter = &painter;
         let icon = Rect::from_center_size(pos2(rect.left() + 32.0, rect.top() + 30.0), Vec2::splat(36.0));
         match page {
             Page::PolarPulse => {
@@ -463,7 +489,7 @@ pub fn places(ui: &mut egui::Ui, save: &IglooSave, dressed: &Dressed) -> Option<
             _ => igloo_art::paint_shell(painter, icon.shrink(4.0)),
         }
         painter.text(pos2(rect.left() + 14.0, rect.bottom() - 34.0), Align2::LEFT_CENTER, name, text_strong(14.0), kit::pal::warm_white());
-        kit::paint::text_elided(painter, pos2(rect.left() + 14.0, rect.bottom() - 15.0), about, text(12.0), kit::pal::muted(), rect.width() - 24.0);
+        kit::paint::text_elided(painter, pos2(rect.left() + 14.0, rect.bottom() - 15.0), &about, text(12.0), kit::pal::muted(), rect.width() - 24.0);
     });
     nav
 }
@@ -498,12 +524,12 @@ mod tests {
         for _ in 0..3 {
             games.poll(settings.get(), &[], &mut notes);
         }
-        assert_eq!((games.igloo.get().shells, games.igloo.get().jellies), (20, 0));
+        assert_eq!((games.igloo.get().shells, games.igloo.get().jellies), (100, 0));
         settings.update(|s| s.buddy.days = 21);
         for _ in 0..3 {
             games.poll(settings.get(), &[], &mut notes);
         }
-        assert_eq!((games.igloo.get().shells, games.igloo.get().jellies), (20 + 20 + 250, 1));
+        assert_eq!((games.igloo.get().shells, games.igloo.get().jellies), (100 + 20 + 250, 1));
         assert_eq!(notes.newest_first().count(), 1);
     }
 

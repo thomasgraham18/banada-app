@@ -159,7 +159,7 @@ impl Landmark {
     pub fn label(self) -> &'static str {
         match self {
             Landmark::Igloo => "Your igloo",
-            Landmark::Lanterns => "Lantern row",
+            Landmark::Lanterns => "Lantern path",
             Landmark::Hut => "Fishing hut",
             Landmark::Guests => "Guest igloo",
             Landmark::Depot => "Sled depot",
@@ -233,7 +233,7 @@ impl Memory {
 
     pub fn about(self) -> &'static str {
         match self {
-            Memory::EarlyRisers => "Every Night starts with five snowmen.",
+            Memory::EarlyRisers => "Every Winter starts with five snowmen.",
             Memory::LongNights => "The crew keeps going two hours longer while you are away.",
             Memory::WarmMittens => "Your taps cut twice as much.",
         }

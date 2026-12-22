@@ -24,6 +24,9 @@ pub struct Config {
     /// 1970), from the Health page.
     #[serde(default)]
     pub keys_backed_up: Option<u64>,
+    /// How big everything is (Ctrl + and -).
+    #[serde(default)]
+    pub zoom: banada_ui::Zoom,
     /// The Server page's settings (folder, Java, memory, restarts), from the
     /// shared panel. Flattened, so they stay top-level `mc_…` keys in the file.
     #[serde(flatten)]
@@ -53,6 +56,7 @@ impl Default for Config {
             serve_port: default_serve_port(),
             auto_serve: true,
             keys_backed_up: None,
+            zoom: Default::default(),
             mc: mccp_panel::Settings::default(),
             mc_sync_pack: None,
         }

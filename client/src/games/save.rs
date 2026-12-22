@@ -113,6 +113,10 @@ pub struct IglooSave {
     pub gifts: Vec<String>,
     /// The visits already put in (`Visit::id`), newest last (`visits::apply`).
     pub visits: Vec<String>,
+    /// When the treats of the last seven days were sent along.
+    pub treats_sent: Vec<u64>,
+    /// What the buddy has to tell about its last outing, until it has.
+    pub home_line: Option<String>,
     /// Visitors by the igloo: the first stands there, the others wait.
     #[serde(deserialize_with = "known")]
     pub guests: Vec<Guest>,
@@ -133,7 +137,16 @@ pub struct IglooSave {
 
 impl IglooSave {
     pub fn uses(&self, item: Item) -> bool {
+        if item.is_dome_light() {
+            return self.dome_light() == Some(item);
+        }
         self.owned.contains(&item) && self.out.contains(&item)
+    }
+
+    /// The lights over the dome: the set put out last, should a file have
+    /// more than one out.
+    pub fn dome_light(&self) -> Option<Item> {
+        self.out.iter().rev().copied().find(|i| i.is_dome_light() && self.owned.contains(i))
     }
 
     pub fn night(&self, i: usize) -> NightSave {

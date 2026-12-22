@@ -4,7 +4,8 @@
 //! "One buddy, six moods" with the player's own buddy in them.
 
 use super::*;
-use crate::games::visits::FRIENDS_FOR_A_HAT;
+use crate::games::visits::{self, FRIENDS_FOR_A_HAT};
+use crate::services::friends::Sent;
 use crate::shell::wrapped::Shelf;
 use banada_core::{buddy::growth as all_points, visit::Left};
 use growth::{helps, progress, Help};
@@ -13,11 +14,39 @@ use kit::sealed::{self, Signal};
 /// A grown buddy's size on the timeline.
 const ON_LINE: f32 = 96.0;
 const GAP: f32 = 16.0;
+/// Under the last node, which only a Starborn buddy has.
+const STARBORN_BRINGS: &str = "Four Elders, one evening. The sky kept a copy.";
+
+/// The stops on the growth line.
+fn growth_nodes(d: &Dressed) -> usize {
+    Stage::ALL.len() + usize::from(d.night)
+}
 /// The ice around a stage nobody has seen yet, and how long it takes to
 /// break: it strains, then bursts.
 const ICE: f32 = 124.0;
 const STRAIN: f32 = 1.1;
 const BURST: f32 = 0.9;
+
+/// The parts of the page.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tab {
+    #[default]
+    Today,
+    Collection,
+    About,
+}
+
+impl Tab {
+    const ALL: [Tab; 3] = [Tab::Today, Tab::Collection, Tab::About];
+
+    fn label(self) -> &'static str {
+        match self {
+            Tab::Today => "Today",
+            Tab::Collection => "Collection",
+            Tab::About => "About",
+        }
+    }
+}
 
 /// The newest snow globes from Brick by Brick, if any Night has melted.
 fn globes(ui: &mut egui::Ui, igloo: &IglooSave) -> Option<Nav> {
@@ -36,7 +65,7 @@ fn globes(ui: &mut egui::Ui, igloo: &IglooSave) -> Option<Nav> {
             let (rect, response) = ui.allocate_exact_size(vec2(56.0, 64.0), Sense::click());
             kit::brick_art::paint_globe(ui.painter(), rect, kit::accent(), kit::pal::violet());
             let with = if globe.friends.is_empty() { String::new() } else { format!(", with {}", globe.friends.join(", ")) };
-            let words = format!("Night {}: {}{with}", globe.night, kit::plural(globe.landmarks as usize, "landmark"));
+            let words = format!("Winter {}: {}{with}", globe.night, kit::plural(globe.landmarks as usize, "landmark"));
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &words));
             if response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(words).clicked() {
                 nav = Some(Nav::Go(Page::Bricks));
@@ -49,12 +78,15 @@ fn globes(ui: &mut egui::Ui, igloo: &IglooSave) -> Option<Nav> {
 impl BuddyUi {
     /// The page was left: a name not yet chosen is forgotten.
     pub fn left_page(&mut self) {
+        self.tab = Tab::Today;
         self.rename = None;
         self.thaw = None;
         self.rerolling = false;
     }
 
     /// `taken`: the animals other friends hold, once the site has said.
+    /// `waving`: how a wave at a visit stands.
+    #[allow(clippy::too_many_arguments)]
     pub fn page(
         &mut self,
         ui: &mut egui::Ui,
@@ -63,6 +95,7 @@ impl BuddyUi {
         taken: Option<&[Species]>,
         igloo: &IglooSave,
         shelf: Shelf,
+        waving: &dyn Fn(&str) -> Option<Sent>,
     ) -> Option<Nav> {
         let mut nav = None;
         let dressed = of(settings.get());
@@ -73,38 +106,52 @@ impl BuddyUi {
                 if kit::page_header_with(ui, Some("Your buddy"), &save.name, Some(&subtitle), |ui| kit::secondary_button(ui, "Pantry", true)) {
                     nav = Some(Nav::Go(Page::Pantry));
                 }
-                self.who(ui, &dressed, settings);
-                self.reroll(ui, &dressed, settings, taken);
-                if let Some(go) = keepsakes(ui, shelf) {
-                    nav = Some(go);
+                let chosen = self.tab as usize;
+                if let Some(i) = kit::segmented(ui, Tab::ALL.map(Tab::label), chosen, [kit::accent(); 3], true) {
+                    self.tab = Tab::ALL[i];
+                    ui.ctx().request_repaint();
                 }
                 ui.add_space(space::XL);
-                kit::section_label(ui, "Things to do together");
-                ui.add_space(space::S);
-                nav = games::places(ui, igloo, &dressed).or(nav.take());
-                nav = globes(ui, igloo).or(nav.take());
-                ui.add_space(space::XXL);
-                self.growing_up(ui, &dressed, settings);
-                ui.add_space(space::XL);
-                today(ui, &save);
-                ui.add_space(space::XXL);
-                achievements(ui, &save, igloo);
-                ui.add_space(space::XXL);
-                guestbook(ui, &save.name, igloo);
-                ui.add_space(space::XXL);
-                self.moods(ui, &dressed);
-                ui.add_space(space::XXL);
-                hats(ui, &dressed, settings);
-                ui.add_space(space::XL);
-                let found = format!(
-                    "{0}'s head is Banada's icon by the clock, with an amber dot when it has a parcel for you. Windows \
-                     hides new icons behind the ^ arrow there: drag {0} out of it to keep it in sight.",
-                    save.name
-                );
-                kit::dashed_note(ui, "By the clock", &found);
-                if friends.is_empty() && settings.get().skip_usage_id {
-                    ui.add_space(space::M);
-                    ui.label(RichText::new("Friends don't see your buddy: usage is off in Settings.").color(kit::pal::muted()));
+                match self.tab {
+                    Tab::Today => {
+                        self.who(ui, &dressed, settings);
+                        self.reroll(ui, &dressed, settings, taken);
+                        ui.add_space(space::XL);
+                        kit::section_label(ui, "Things to do together");
+                        ui.add_space(space::S);
+                        let opened = Opened::of(&save);
+                        nav = games::places(ui, igloo, &dressed, opened, &save.name).or(nav.take());
+                        ui.add_space(space::XXL);
+                        self.growing_up(ui, &dressed, settings);
+                        ui.add_space(space::XL);
+                        today(ui, &save);
+                        ui.add_space(space::XXL);
+                        nav = guestbook(ui, &save.name, igloo, settings.get().appear_offline, waving).or(nav.take());
+                        if friends.is_empty() && settings.get().skip_usage_id {
+                            ui.add_space(space::M);
+                            ui.label(RichText::new("Friends don't see your buddy: usage is off in Settings.").color(kit::pal::muted()));
+                        }
+                    }
+                    Tab::Collection => {
+                        if let Some(go) = keepsakes(ui, shelf) {
+                            nav = Some(go);
+                            ui.add_space(space::XL);
+                        }
+                        hats(ui, &dressed, settings);
+                        ui.add_space(space::XXL);
+                        achievements(ui, &save, igloo);
+                        nav = globes(ui, igloo).or(nav.take());
+                    }
+                    Tab::About => {
+                        self.moods(ui, &dressed);
+                        ui.add_space(space::XXL);
+                        let found = format!(
+                            "{0}'s head is Banada's icon by the clock, with an amber dot when it has a parcel for you. Windows \
+                             hides new icons behind the ^ arrow there: drag {0} out of it to keep it in sight.",
+                            save.name
+                        );
+                        kit::dashed_note(ui, "By the clock", &found);
+                    }
                 }
             });
         });
@@ -239,7 +286,7 @@ impl BuddyUi {
             paint_prop(ui.painter(), self.mood, self.visitor.as_ref(), pos2(x, ground), size, 1.0, asleep);
             let (mood, color) = self.mood.on_the_board();
             centred(ui.painter(), pos2(rect.center().x, ground + 22.0), mood, 12.0, color, 0.18);
-            let age = format!("{} · day {}", d.stage.name(d.buddy.species), save.days.max(1));
+            let age = format!("{} · day {}", d.age_name(), save.days.max(1));
             centred(ui.painter(), pos2(rect.center().x, ground + 42.0), &age, 11.0, kit::pal::muted(), 0.14);
 
             ui.add_space(space::L);
@@ -281,6 +328,9 @@ impl BuddyUi {
         let save = &settings.get().buddy.clone();
         // A stage set by the owner's testing editor counts as reached.
         let points = all_points(save.days, save.extra).max(save.made.stage.map_or(0, Stage::from_points));
+        // A Starborn one has grown all the way, and has one node more.
+        let d = &Dressed { stage: if d.night { Stage::Elder } else { d.stage }, ..*d };
+        let nodes = growth_nodes(d);
         let next = d.stage.next();
         kit::section_label(ui, "Growing up");
         ui.add_space(space::XS);
@@ -298,14 +348,15 @@ impl BuddyUi {
         ui.add_space(space::S);
 
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 200.0), Sense::hover());
-        let column = rect.width() / 4.0;
+        let column = rect.width() / nodes as f32;
         let middle = |i: usize| rect.left() + column * (i as f32 + 0.5);
         let ground = rect.bottom() - 30.0;
         let line = rect.bottom() - 10.0;
         let painter = ui.painter();
         painter.hline(rect.x_range(), line, Stroke::new(2.0, kit::look().track));
         let here = Stage::ALL.iter().position(|s| *s == d.stage).unwrap_or(0);
-        let seen = usize::from(save.seen_stage).min(here);
+        // A Starborn one has no ice left.
+        let seen = if d.night { here } else { usize::from(save.seen_stage).min(here) };
         let moves = self.moves();
         if seen < here && self.thaw.is_none() && ui.is_rect_visible(rect.shrink2(vec2(0.0, 60.0))) {
             // Once only, and only when it can be seen.
@@ -368,7 +419,7 @@ impl BuddyUi {
                 Ice::Open => (true, 1.0),
             };
             if now {
-                let then = Dressed { stage, hat: hat.filter(|_| stage > Stage::Hatchling), ..*d };
+                let then = Dressed { stage, hat: hat.filter(|_| stage > Stage::Hatchling), night: false, ..*d };
                 let alpha = alpha * if i <= here { 1.0 } else { 0.75 };
                 let size = ON_LINE * then.relative_size();
                 let pose = Pose { alpha, ..Pose::default() };
@@ -377,12 +428,29 @@ impl BuddyUi {
             let color = if i <= here { kit::pal::mint() } else if i == here + 1 { kit::pal::amber() } else { kit::pal::muted() };
             painter.circle_filled(pos2(middle(i), line), 7.0, kit::look().ground);
             kit::paint::neon_circle(painter, pos2(middle(i), line), 7.0, 2.0, color);
-            if i == here {
+            if i == here && !d.night {
                 painter.circle_filled(pos2(middle(i), line), 3.5, color);
             }
         }
+        if d.night {
+            let at = pos2(middle(4), line);
+            let size = ON_LINE * d.relative_size();
+            let hatted = Dressed { hat: hat.or(d.hat), ..*d };
+            art::paint_stage(painter, &hatted, standing(&hatted, pos2(at.x, ground), size), ON_LINE, Pose::default(), None);
+            painter.circle_filled(at, 7.0, kit::look().ground);
+            kit::paint::neon_circle(painter, at, 7.0, 2.0, kit::pal::mint());
+            painter.circle_filled(at, 3.5, kit::pal::mint());
+        }
         ui.add_space(space::S);
-        ui.columns(4, |columns| {
+        ui.columns(nodes, |columns| {
+            if let Some(ui) = columns.get_mut(4) {
+                ui.vertical_centered(|ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    ui.label(RichText::new("Starborn").font(text_strong(17.0)).color(kit::pal::warm_white()));
+                    kit::mono_label(ui, "Now", 11.0, kit::pal::mint(), 0.18);
+                    ui.label(RichText::new(STARBORN_BRINGS).font(text(13.0)).color(kit::pal::text()));
+                });
+            }
             for (i, (ui, stage)) in columns.iter_mut().zip(Stage::ALL).enumerate() {
                 ui.vertical_centered(|ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
@@ -394,7 +462,7 @@ impl BuddyUi {
                         return;
                     }
                     ui.label(RichText::new(stage.name(d.buddy.species)).font(text_strong(17.0)).color(kit::pal::warm_white()));
-                    let (when, color) = if i < here {
+                    let (when, color) = if i < here || d.night {
                         ("Been there".to_owned(), kit::pal::mint())
                     } else if i == here {
                         ("Now".to_owned(), kit::pal::mint())
@@ -476,7 +544,6 @@ fn keepsakes(ui: &mut egui::Ui, shelf: Shelf) -> Option<Nav> {
         return None;
     }
     let mut nav = None;
-    ui.add_space(space::XL);
     kit::section_label(ui, "Keepsakes");
     ui.add_space(space::S);
     ui.horizontal(|ui| {
@@ -650,15 +717,16 @@ fn help_row(ui: &mut egui::Ui, help: &Help) {
 }
 
 /// Who came over, newest first.
-fn guestbook(ui: &mut egui::Ui, name: &str, igloo: &IglooSave) {
+fn guestbook(ui: &mut egui::Ui, name: &str, igloo: &IglooSave, hidden: bool, waving: &dyn Fn(&str) -> Option<Sent>) -> Option<Nav> {
     kit::section_label(ui, "Guestbook");
     ui.add_space(space::S);
     if igloo.guestbook.is_empty() {
         let words = format!("Nobody has been over yet. Click a friend's buddy on Home to send {name} to theirs.");
         ui.label(RichText::new(words).color(kit::pal::muted()));
-        return;
+        return None;
     }
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let mut nav = None;
+    let now = crate::shell::now_secs();
     kit::card(ui, |ui| {
         ui.set_width(ui.available_width());
         for entry in igloo.guestbook.iter().rev() {
@@ -669,11 +737,35 @@ fn guestbook(ui: &mut egui::Ui, name: &str, igloo: &IglooSave) {
             let width = when.size().x;
             painter.galley(pos2(row.right() - width, y - when.size().y / 2.0), when, kit::pal::muted());
             let how = if entry.wander { "wandered over" } else { "came over" };
-            let words = format!("{}'s {} {how} and left {left}", entry.who, entry.pal);
-            kit::paint::text_elided(painter, pos2(row.left(), y), &words, text(14.0), kit::pal::text(), row.width() - width - 16.0);
+            let words = match entry.treat {
+                Some(treat) => format!("{}'s {} {how} with {} and left {left}", entry.who, entry.pal, treat.words()),
+                None => format!("{}'s {} {how} and left {left}", entry.who, entry.pal),
+            };
+            // The wave, to the left of the day.
+            let wave = match () {
+                _ if entry.waved => visit::Wave::Yes(Some(Sent::Ok)),
+                _ if !visits::waveable(entry, now) => visit::Wave::No,
+                _ if hidden => visit::Wave::Hidden,
+                _ => visit::Wave::Yes(waving(&entry.id)),
+            };
+            let button = wave.button();
+            let room = row.width() - width - 16.0 - if button.is_some() { WAVE_ROOM } else { 0.0 };
+            kit::paint::text_elided(painter, pos2(row.left(), y), &words, text(14.0), kit::pal::text(), room);
+            if let Some((label, can)) = button {
+                let rect = Rect::from_min_max(pos2(row.right() - width - WAVE_ROOM, row.top()), pos2(row.right() - width - 12.0, row.bottom()));
+                let layout = egui::Layout::right_to_left(egui::Align::Center);
+                let pressed = ui.scope_builder(egui::UiBuilder::new().max_rect(rect).layout(layout), |ui| kit::link(ui, label, kit::accent(), can)).inner;
+                if pressed {
+                    nav = Some(Nav::Wave(entry.id.clone()));
+                }
+            }
         }
     });
+    nav
 }
+
+/// Room a guestbook line keeps for its wave.
+const WAVE_ROOM: f32 = 130.0;
 
 /// "Today", "Yesterday" or how many days ago.
 fn when(made: u64, now: u64) -> String {
@@ -741,6 +833,13 @@ fn hats(ui: &mut egui::Ui, d: &Dressed, settings: &mut SettingsStore) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_starborn_buddy_has_one_node_more() {
+        let d = Dressed::plain(Buddy::of("x"));
+        assert_eq!(growth_nodes(&d), 4);
+        assert_eq!(growth_nodes(&Dressed { night: true, ..d }), 5);
+    }
 
     #[test]
     fn only_the_next_stage_can_be_seen() {

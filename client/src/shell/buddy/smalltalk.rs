@@ -53,6 +53,8 @@ pub enum When {
     Wears(Hat),
     Only(Stage),
     AtLeast(Stage),
+    /// It is Starborn.
+    Starlit,
     Now(Part),
     /// Banada is mostly opened in this part of the day.
     Usually(Part),
@@ -144,10 +146,10 @@ pub const TOPICS: &[Topic] = &[
     topic(Hauled, 10, &[Is(Brave)], &["I guarded this pile all the way. Not one lost.", "The crew held the line. And stacked it.", "A mighty haul. Bring it in!", "The pile stands. So do I."]),
     topic(Hauled, 10, &[Is(Chatty)], &["The pile is huge! I've been waiting to show you!", "Guess what! No, look! Bricks!", "The crew says hi. In brick.", "So much happened! It was all stacking."]),
     topic(Hauled, 10, &[Is(Gremlin)], &["Big pile. I only took one brick. Two.", "The crew did it all. I'll take the credit.", "I rearranged the pile. It's art now.", "Fresh bricks. Barely chewed."]),
-    topic(Thawed, 10, &[Is(Sleepy)], &["Spring. The best season for napping in puddles.", "It all melted. I woke up floating.", "A new Night. More sleep in it.", "Soft, wet and new. Goodnight, old village."]),
-    topic(Thawed, 10, &[Is(Nosy)], &["Look what was under the snow! More snow.", "A new Night! What's different? Let me look.", "I kept notes on the old one. Very thorough ones.", "The lanterns changed colour. I noticed first."]),
-    topic(Thawed, 10, &[Is(Brave)], &["The ice went. We didn't. Build again!", "Spring tried its best. Here we stand.", "A new Night, and we're stronger for it.", "Frost stars! I'll wear them with honour."]),
-    topic(Thawed, 10, &[Is(Chatty)], &["It melted and it was so splashy and I have feelings!", "New Night! New village! New everything to say!", "Remember the old igloo? I'll tell you all about it.", "We got stars! And a globe! And a puddle!"]),
+    topic(Thawed, 10, &[Is(Sleepy)], &["Spring. The best season for napping in puddles.", "It all melted. I woke up floating.", "A new Winter. More sleep in it.", "Soft, wet and new. Goodnight, old village."]),
+    topic(Thawed, 10, &[Is(Nosy)], &["Look what was under the snow! More snow.", "A new Winter! What's different? Let me look.", "I kept notes on the old one. Very thorough ones.", "The lanterns changed colour. I noticed first."]),
+    topic(Thawed, 10, &[Is(Brave)], &["The ice went. We didn't. Build again!", "Spring tried its best. Here we stand.", "A new Winter, and we're stronger for it.", "Frost stars! I'll wear them with honour."]),
+    topic(Thawed, 10, &[Is(Chatty)], &["It melted and it was so splashy and I have feelings!", "New Winter! New village! New everything to say!", "Remember the old igloo? I'll tell you all about it.", "We got stars! And a globe! And a puddle!"]),
     topic(Thawed, 10, &[Is(Gremlin)], &["It melted. Wasn't me. Mostly the sun.", "Puddles! Watch this. Sorry about your feet.", "Fresh start. All my crimes are washed away.", "I saved an icicle. Don't ask where."]),
 
     // ------------------------------------------------------------ Hello ---
@@ -226,6 +228,7 @@ pub const TOPICS: &[Topic] = &[
     topic(Hello, 40, &[Dates((4, 1), (4, 1))], &["I sold the igloo. April Fools! I'd never.", "Your shoelace is a fish. April Fools!"]),
     topic(Hello, 16, &[Only(Stage::Hatchling)], &["You're so big!", "Hi! I grew a bit. Look. No, look closer.", "You came back! You do that every time!", "Is this still my ice cube? It feels smaller."]),
     topic(Hello, 10, &[AtLeast(Stage::Elder)], &["There you are, old friend.", "After all this time I still get up when you come in."]),
+    topic(Hello, 14, &[Starlit], &["There you are. I could see you coming from up there."]),
     topic(Hello, 14, &[Trait("NIGHT OWL"), Now(Part::Night)], &["I stayed up. I had a feeling about you.", "Our time of day. Finally."]),
     topic(Hello, 14, &[Trait("EARLY BIRD"), Now(Part::Morning)], &["Up with the sun, both of us. Look at that sky.", "Early birds! We get the good snow."]),
     topic(Hello, 14, &[Trait("EARLY BIRD"), Now(Part::Night)], &["It's way past our bedtime. Yawn. Hi."]),
@@ -369,6 +372,13 @@ pub const TOPICS: &[Topic] = &[
         "Old buddies know: the best things are small and come by often.",
         "If I could pick again, I'd hatch right here.",
         "I've forgotten many things. Never the first time you said my name.",
+    ]),
+
+    topic(Remark, 12, &[Starlit], &[
+        "I'm down here and up there. It's fine. Don't think about it.",
+        "Count my dots. I'll wait.",
+        "The others were there too. That's the part I like.",
+        "Still me. Just easier to find at night.",
     ]),
 
     // ---------------------------------------------- Remarks: what it is ---
@@ -569,6 +579,7 @@ pub const TOPICS: &[Topic] = &[
 
     // -------------------------------------------------------------- Pet ---
     topic(Pet, 8, &[], &["Oh! That's nice.", "A bit to the left. There.", "Again. Please.", "I'm not saying I needed that. But.", "Your hand is so warm!"]),
+    topic(Pet, 10, &[Starlit], &["Careful, you'll smudge a star. Kidding. Do it again."]),
     topic(Pet, 10, &[Is(Sleepy)], &["Mmm. Keep going. I'm nearly gone.", "This is the best nap I've had standing up.", "If I fall asleep, that's a compliment.", "Zzz. Still awake. Zzz."]),
     topic(Pet, 10, &[Is(Nosy)], &["Ooh, what's that for? Not that I mind.", "Were you eating crisps? Your hand smells like crisps.", "Do you pet other buddies too? Asking for me.", "Is this a pat or a stroke? I'm taking notes."]),
     topic(Pet, 10, &[Is(Brave)], &["Guards don't get petted. Okay. This one does.", "I allow it.", "Quick, before anybody sees.", "My courage is right behind the ears. Yes. There."]),
