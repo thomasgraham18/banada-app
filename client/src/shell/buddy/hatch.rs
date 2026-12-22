@@ -14,7 +14,7 @@ use banada_ui::{
     sprite::Pose,
     wheel::Wheel,
 };
-use eframe::egui::{self, pos2, vec2, Align, CursorIcon, Key, Layout, Rect, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, pos2, vec2, Align, Color32, CursorIcon, Key, Layout, Rect, RichText, Sense, Stroke, Vec2};
 
 use super::{
     lines,
@@ -276,11 +276,13 @@ impl Hatch {
                     let cracked = (progress * 3.0) as u8;
                     let shake = if moves && held { (time * 30.0).sin() as f32 * 0.04 * progress } else { 0.0 };
                     let painter = ui.painter();
-                    // A dim shape: enough to wonder about.
-                    let dim = Pose { alpha: 0.22 + 0.5 * progress, angle: shake, ..Pose::default() };
+                    // A dim shape: enough to wonder about. Laid over the block in
+                    // the ice's own shade, so that it shows as if inside.
+                    let dim = Pose { alpha: 0.3 + 0.5 * progress, angle: shake, ..Pose::default() };
                     let shape = Dressed { stage: Stage::Hatchling, ..Dressed::plain(Buddy { species, ..like }) };
-                    buddy3d::paint_shape(painter, &shape, Rect::from_center_size(rect.center() + vec2(0.0, side * 0.02), Vec2::splat(side * 0.5)), kit::pal::cyan(), dim);
                     art::paint_ice(painter, rect.shrink(side * 0.08), cracked.min(2), Pose { angle: shake, ..Pose::default() });
+                    let inside = Color32::from_rgb(0x1f, 0x4d, 0x8a);
+                    buddy3d::paint_shape(painter, &shape, Rect::from_center_size(rect.center() + vec2(0.0, side * 0.04), Vec2::splat(side * 0.46)), inside, dim);
                     ui.add_space(space::S);
                     ui.label(RichText::new(format!("\u{201c}{}\u{201d}", hint(species))).font(text(15.0)).color(kit::pal::text()));
                     kit::mono_label(ui, "Mr. Walrus", 11.0, kit::pal::muted(), 0.2);

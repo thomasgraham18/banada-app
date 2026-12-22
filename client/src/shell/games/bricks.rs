@@ -313,7 +313,7 @@ impl Bricks {
                 let height = brick_art::place_height(*place) * k.min(0.9);
                 let price = coming(*landmark);
                 let alpha = if price.is_some() { 0.4 } else { 1.0 };
-                brick_art::paint_place(ui.painter(), pos2(x, ground), height, *place, kit::accent(), alpha);
+                brick_art::paint_place(ui.painter(), pos2(x, ground), height, *place, alpha);
                 let slot = Rect::from_min_max(pos2(x - each / 2.0, rect.top()), pos2(x + each / 2.0, rect.bottom()));
                 if let Some(price) = price {
                     label(ui.painter(), pos2(x, rect.bottom() - 8.0), &fits(price), kit::pal::amber(), each * 1.4);
@@ -341,7 +341,7 @@ impl Bricks {
                 ui.painter().hline(cell.x_range(), ground, Stroke::new(1.0, kit::look().line));
                 let Some(guest) = save.guests.get(i) else {
                     let price = coming(Landmark::Guests).unwrap_or(Shells::ZERO);
-                    brick_art::paint_hut(ui.painter(), pos2(x, ground), 70.0, kit::pal::muted(), kit::pal::muted(), None, 0.6);
+                    brick_art::paint_hut(ui.painter(), pos2(x, ground), 70.0, None, 0.4);
                     label(ui.painter(), pos2(x, cell.bottom() - 8.0), &fits(price), kit::pal::amber(), each);
                     build |= build_spot(ui, cell, Landmark::Guests, price, can);
                     continue;
@@ -354,8 +354,7 @@ impl Bricks {
                     (name, _) => name.to_owned(),
                 };
                 let hut_x = if here { x - 14.0 } else { x };
-                let color = if here { kit::accent() } else { kit::pal::muted() };
-                brick_art::paint_hut(ui.painter(), pos2(hut_x, ground), 66.0, color, kit::pal::violet(), here.then_some(kit::pal::amber()), if here { 1.0 } else { 0.7 });
+                brick_art::paint_hut(ui.painter(), pos2(hut_x, ground), 66.0, here.then_some(kit::pal::amber()), if here { 1.0 } else { 0.6 });
                 if let Some(friend) = friend {
                     let dressed = Dressed::from_card(&friend.card);
                     let size = 40.0 * (0.5 + 0.5 * dressed.relative_size().min(1.0));
@@ -397,10 +396,10 @@ impl Bricks {
         let home = pos2(rect.left() + 82.0, ground);
         let home_slot = Rect::from_min_max(rect.min, pos2(rect.left() + 164.0, rect.bottom()));
         if save.has(Landmark::Igloo) {
-            brick_art::paint_hut(ui.painter(), home, 160.0, kit::accent(), kit::pal::violet(), Some(kit::pal::amber()), 1.0);
+            brick_art::paint_hut(ui.painter(), home, 160.0, Some(kit::pal::amber()), 1.0);
             label(ui.painter(), pos2(home.x, rect.bottom() - 7.0), "Your igloo", kit::accent(), 160.0);
         } else {
-            brick_art::paint_hut(ui.painter(), home, 160.0, kit::pal::muted(), kit::pal::muted(), None, 0.5);
+            brick_art::paint_hut(ui.painter(), home, 160.0, None, 0.4);
             let price = coming(Landmark::Igloo).unwrap_or_else(|| rules::price(&save, Landmark::Igloo));
             label(ui.painter(), pos2(home.x, rect.bottom() - 7.0), &format!("Your igloo · {}", fits(price)), kit::pal::amber(), 180.0);
             if coming(Landmark::Igloo).is_some() {
@@ -421,7 +420,7 @@ impl Bricks {
                 build |= build_spot(ui, slot, Landmark::Lanterns, price, can);
             }
         }
-        brick_art::paint_stack(ui.painter(), pos2(rect.right() - 46.0, ground), 50.0, kit::accent());
+        brick_art::paint_stack(ui.painter(), pos2(rect.right() - 46.0, ground), 50.0);
 
         self.foreman(ui, pos2(rect.right() - 126.0, ground), desk.moves);
 
@@ -446,7 +445,7 @@ impl Bricks {
         const BLINK: f64 = 2.5;
         const WALL: f32 = 30.0;
         const SCALE: f32 = 2.6;
-        brick_art::paint_half_wall(ui.painter(), foot, WALL, kit::accent());
+        brick_art::paint_half_wall(ui.painter(), foot, WALL);
         let moving = moves && kit::smooth::watched(ui.ctx());
         let since = self.nodded.map(|at| at.elapsed().as_secs_f64()).filter(|t| *t < BLINK);
         let (clip, t) = match since {
@@ -821,12 +820,12 @@ impl Bricks {
             }
             let height = brick_art::place_height(place).min(80.0);
             let (down, alpha) = sink(height);
-            brick_art::paint_place(&painter, pos2(rect.left() + each * (i as f32 + 0.5), ground - 74.0 + down), height, place, kit::accent(), alpha);
+            brick_art::paint_place(&painter, pos2(rect.left() + each * (i as f32 + 0.5), ground - 74.0 + down), height, place, alpha);
         }
         let (down, alpha) = sink(70.0);
-        brick_art::paint_hut(&painter, pos2(rect.center().x, ground + down), 180.0, kit::accent(), kit::pal::violet(), Some(kit::pal::amber()), alpha);
+        brick_art::paint_hut(&painter, pos2(rect.center().x, ground + down), 180.0, Some(kit::pal::amber()), alpha);
         for (i, x) in [-230.0, -160.0, 160.0, 230.0].into_iter().enumerate().take(save.guests.len()) {
-            brick_art::paint_hut(&painter, pos2(rect.center().x + x, ground + down * (0.7 + 0.1 * i as f32)), 66.0, kit::accent(), kit::pal::violet(), None, 1.0);
+            brick_art::paint_hut(&painter, pos2(rect.center().x + x, ground + down * (0.7 + 0.1 * i as f32)), 66.0, None, 1.0);
         }
         // The meltwater, and drops falling.
         for row in 0..3 {
@@ -897,7 +896,7 @@ impl Bricks {
         grid(ui, &newest, 160.0, 6, 176.0, |ui, rect, _, globe| {
             ui.painter().rect_stroke(rect, kit::radius::BUTTON, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
             let painter = ui.painter();
-            brick_art::paint_globe(painter, Rect::from_center_size(pos2(rect.center().x, rect.top() + 54.0), vec2(80.0, 90.0)), kit::accent(), kit::pal::violet());
+            brick_art::paint_globe(painter, Rect::from_center_size(pos2(rect.center().x, rect.top() + 54.0), vec2(80.0, 90.0)));
             painter.text(pos2(rect.center().x, rect.top() + 116.0), Align2::CENTER_CENTER, format!("Winter {}", globe.night), text_strong(15.0), kit::pal::warm_white());
             centred(painter, pos2(rect.center().x, rect.top() + 138.0), &format!("Day {} · {}", globe.day, kit::plural(globe.landmarks as usize, "landmark")), 9.5, kit::pal::muted(), 0.08);
             let friends = globe.friends.join(", ");

@@ -2,6 +2,7 @@
 //! moods' props, the hats, the igloo they live beside and the Snow Run scene.
 //! Everything is the approved boards' SVG (`buddy_art`, or the strings here).
 
+use crate::sticker::Sticker;
 use banada_core::buddy::{Buddy, Card, Feat, Glow, Stage};
 use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Vec2};
 use serde::{Deserialize, Serialize};
@@ -11,7 +12,6 @@ use crate::{
     buddy3d,
     buddy_art as art,
     sprite::{self, hex, Play, Pose},
-    tokens::*,
     Item,
 };
 
@@ -97,15 +97,15 @@ impl Hat {
         self.feat().how()
     }
 
-    fn art(self) -> &'static str {
+    fn sticker(self) -> Sticker {
         match self {
-            Hat::Toque => art::TOQUE,
-            Hat::Scarf => art::SCARF,
-            Hat::Goggles => art::GOGGLES,
-            Hat::Lantern => art::LAMP,
-            Hat::ChefHat => art::CHEF_HAT,
-            Hat::ExplorerCap => art::EXPLORER_CAP,
-            Hat::Visor => art::VISOR,
+            Hat::Toque => Sticker::HatToque,
+            Hat::Scarf => Sticker::HatScarf,
+            Hat::Goggles => Sticker::HatGoggles,
+            Hat::Lantern => Sticker::HatLantern,
+            Hat::ChefHat => Sticker::HatChef,
+            Hat::ExplorerCap => Sticker::HatExplorer,
+            Hat::Visor => Sticker::HatVisor,
         }
     }
 }
@@ -302,23 +302,26 @@ pub fn paint_reveal(painter: &Painter, d: &Dressed, foot: Pos2, size: f32, pose:
 }
 
 /// The hatch's ice block after `taps` taps (0 to 3): it cracks further and
-/// glows warmer each time.
+/// glows warmer each time. What is inside doesn't show: draw it with a `pose`
+/// that lets it through.
 pub fn paint_ice(painter: &Painter, rect: Rect, taps: u8, pose: Pose) {
     let taps = taps.min(3);
-    let pad = 30.0;
-    sprite::paint(painter, &format!("ice{taps}"), [0.0, 0.0, 100.0, 100.0], pad, rect, pose, |f| {
-        let color = crate::pal::cyan().lerp_to_gamma(crate::pal::amber(), f32::from(taps) * 0.25);
-        let cracks = match taps {
-            0 => "",
-            1 => r##"<path d="M50 14 L44 34 L56 46"/>"##,
-            2 => r##"<path d="M50 14 L44 34 L56 46 L48 62 L58 78"/><path d="M56 46 L72 52"/>"##,
-            _ => r##"<path d="M50 14 L44 34 L56 46 L48 62 L58 78"/><path d="M56 46 L72 52 L80 44 M44 34 L28 38 M48 62 L32 66 L26 58"/>"##,
-        };
-        let c = hex(color);
-        let ice = format!(
-            r##"<g fill="none" stroke="{c}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"><path d="M50 8 L86 28 V72 L50 92 L14 72 V28 Z"/><path d="M14 28 L50 48 L86 28 M50 48 V92" opacity=".5"/><g stroke="{AM}" stroke-width="2">{cracks}</g></g>"##
-        );
-        f.glow(6.0 + 1.5 * f32::from(taps), color, &ice)
+    let color = crate::pal::cyan().lerp_to_gamma(crate::pal::amber(), f32::from(taps) / 3.0);
+    paint_warmth(painter, rect.expand(rect.width() * 0.2), color, 0.28 + 0.14 * f32::from(taps), pose.alpha);
+    let what = [Sticker::IceBlock0, Sticker::IceBlock1, Sticker::IceBlock2][usize::from(taps.min(2))];
+    crate::sticker::paint_in(painter, crate::sticker::fitted(rect.shrink(rect.width() * 0.04), what, 0.5), what, pose);
+}
+
+/// A soft round glow filling `rect`, `strength` at its middle. None on a
+/// ground that shows no light.
+pub(crate) fn paint_warmth(painter: &Painter, rect: Rect, color: Color32, strength: f32, alpha: f32) {
+    if crate::look().glow <= 0.0 {
+        return;
+    }
+    let c = hex(color);
+    let strength = (strength * 100.0).round() / 100.0;
+    sprite::paint(painter, &format!("warmth{c}{strength}"), [0.0, 0.0, 100.0, 100.0], 2.0, rect, Pose { alpha, ..Pose::default() }, |_| {
+        format!(r##"<radialGradient id="g"><stop offset="0" stop-color="{c}" stop-opacity="{strength}"/><stop offset=".55" stop-color="{c}" stop-opacity="{}"/><stop offset="1" stop-color="{c}" stop-opacity="0"/></radialGradient><circle cx="50" cy="50" r="50" fill="url(#g)"/>"##, strength * 0.55)
     });
 }
 
@@ -337,21 +340,30 @@ pub fn paint_rays(painter: &Painter, rect: Rect, color: Color32, lit: f32) {
     });
 }
 
-/// The drawing's box, its ground, and the Sleepy Bear dome's middle and radius.
+/// The box of Home's Sleepy Bear (404 x 190, from -12) and its ground.
 const BEAR_VIEW: [f32; 4] = [-12.0, 0.0, 404.0, 190.0];
 pub(crate) const BEAR_CX: f32 = 190.0;
 pub(crate) const BEAR_GROUND: f32 = 183.0;
-pub(crate) const BEAR_R: f32 = 156.0;
 
 /// The player's igloo, a Sleepy Bear, on its violet ground line (404 x 190):
-/// round ears, a snow cap, and the door in the middle as its muzzle, the
-/// nose its one coral thing. Awake while a friend is here.
+/// round ears, a snow cap, and the door in the middle as its muzzle. Awake
+/// while a friend is here.
 pub fn paint_igloo(painter: &Painter, rect: Rect, awake: bool) {
-    // The dome is filled with the ground, which the themes don't share.
-    let ground = hex(look().ground);
-    sprite::paint(painter, &format!("bear-igloo{awake}{ground}"), BEAR_VIEW, 26.0, rect, Pose::default(), |f| {
-        neon(f.unit, &bear(awake, &ground))
-    });
+    let k = rect.width() / BEAR_VIEW[2];
+    let at = |x: f32, y: f32| rect.min + vec2(x - BEAR_VIEW[0], y) * k;
+    crate::paint::neon_line(painter, vec![at(-10.0, BEAR_GROUND), at(390.0, BEAR_GROUND)], 3.0 * k, crate::pal::violet());
+    // The drifts at its foot lie over the line. `igloo_art` hangs its lights
+    // on the outline this gives.
+    let what = if awake { Sticker::IglooAwake } else { Sticker::IglooAsleep };
+    let place = Rect::from_min_max(at(BEAR_CX - 154.0, BEAR_GROUND - 260.0), at(BEAR_CX + 154.0, BEAR_GROUND + 9.0));
+    crate::sticker::paint_in(painter, crate::sticker::fitted(place, what, 1.0), what, Pose::default());
+}
+
+/// The igloo at the end of a Night of Polar Pulse, in lines as everything
+/// there is (the box of `paint_igloo`).
+pub fn paint_run_igloo(painter: &Painter, rect: Rect) {
+    let ground = hex(crate::look().ground);
+    sprite::paint(painter, &format!("run-igloo{ground}"), BEAR_VIEW, 26.0, rect, Pose::default(), |f| neon(f.unit, &bear(&ground)));
 }
 
 /// The sleeping bear's "Z z", over its right ear. `rect` as for `paint_igloo`.
@@ -371,16 +383,26 @@ pub fn paint_aurora(painter: &Painter, rect: Rect) {
 /// A friend's little igloo (84 x 44, standing on the bottom edge), its door
 /// in their buddy's glow.
 pub fn paint_little_igloo(painter: &Painter, rect: Rect, door: Color32) {
-    let (door, ground) = (hex(door), hex(look().ground));
-    sprite::paint(painter, &format!("little-igloo{door}{ground}"), [0.0, 0.0, 84.0, 44.0], 12.0, rect, Pose::default(), |f| {
-        neon(f.unit, &little_igloo(&door, &ground))
-    });
+    let what = match Glow::ALL.iter().find(|g| glow_color(**g) == door) {
+        Some(Glow::Cyan) => Sticker::LittleCyan,
+        Some(Glow::Amber) => Sticker::LittleAmber,
+        Some(Glow::Violet) => Sticker::LittleViolet,
+        _ => Sticker::LittleMint,
+    };
+    let (foot, per_unit) = little_igloo_foot(rect);
+    crate::sticker::place(painter, foot, per_unit, what, Pose::default());
 }
 
-fn little_igloo(door: &str, ground: &str) -> String {
-    format!(
-        r##"<g stroke-linecap="round" stroke-linejoin="round"><path d="M2 44 A40 40 0 0 1 82 44" fill="{ground}" stroke="{CY}" stroke-width="2.2"/><path d="M9 23 H75 M42 5 V23 M22 23 V44 M62 23 V44" fill="none" stroke="{CY}" stroke-width="1.2" opacity=".45"/><path d="M31 44 V29 A11 11 0 0 1 53 29 V44" fill="{ground}" stroke="{door}" stroke-width="2.2"/></g>"##
-    )
+/// Where the little igloo over `rect` stands, and how long one of its model
+/// units is: what sits on it is placed by these.
+pub(crate) fn little_igloo_foot(rect: Rect) -> (Pos2, f32) {
+    let what = Sticker::LittleCyan;
+    let k = rect.height() / 44.0;
+    let per_unit = 82.0 * k / what.units().x;
+    // Its drifts lie a little over the ground.
+    let bottom = rect.bottom() + 3.0 * k;
+    let foot = pos2(rect.center().x, bottom) - vec2((0.5 - what.foot().x) * 82.0 * k, (1.0 - what.foot().y) * what.units().y * per_unit);
+    (foot, per_unit)
 }
 
 /// Each line with a glow of its own colour around it (one blur of the whole
@@ -395,10 +417,10 @@ pub(crate) fn neon(unit: f32, inner: &str) -> String {
     )
 }
 
-/// The big igloo's lines. Sizes are the approved drawing's, for a dome of
-/// radius 172, scaled.
-fn bear(awake: bool, ground: &str) -> String {
-    let (cx, g, r) = (BEAR_CX, BEAR_GROUND, BEAR_R);
+/// The bear igloo in lines, its eyes open. Sizes are the approved drawing's,
+/// for a dome of radius 172, scaled.
+fn bear(ground: &str) -> String {
+    let (cx, g, r) = (BEAR_CX, BEAR_GROUND, 156.0_f32);
     let k = r / 172.0;
     let x = |v: f32| cx + v * k;
     let y = |v: f32| g - v * k;
@@ -443,16 +465,8 @@ fn bear(awake: bool, ground: &str) -> String {
         format!("{command}{points}")
     })
     .collect();
-    let eyes = if awake {
-        [-68.0, 68.0].map(|a| format!(r##"<circle cx="{}" cy="{}" r="{}" fill="{WW}"/>"##, x(a), y(80.0), 7.0 * k)).concat()
-    } else {
-        format!(
-            r##"<path d="M{} {} Q{} {} {} {} M{} {} Q{} {} {} {}" fill="none" stroke="{WW}" stroke-width="3"/>"##,
-            x(-92.0), y(86.0), x(-68.0), y(68.0), x(-44.0), y(86.0), x(44.0), y(86.0), x(68.0), y(68.0), x(92.0), y(86.0)
-        )
-    };
+    let eyes = [-68.0, 68.0].map(|a| format!(r##"<circle cx="{}" cy="{}" r="{}" fill="{WW}"/>"##, x(a), y(80.0), 7.0 * k)).concat();
     let (left, right, spring, arch) = (x(-52.0), x(52.0), y(30.0), 52.0 * k);
-    let smile = if awake { 8.0 } else { 12.0 };
     format!(
         r##"<g stroke-linecap="round" stroke-linejoin="round"><path d="{ears}" fill="none" stroke="{CY}" stroke-width="3"/><path d="M{dl} {g} A{r} {r} 0 0 1 {dr} {g} Z" fill="{ground}"/><path d="{bricks}" fill="none" stroke="{CY}" stroke-width="1.4" opacity=".5"/><path d="M{dl} {g} A{r} {r} 0 0 1 {dr} {g}" fill="none" stroke="{CY}" stroke-width="3"/><path d="{cap}Z" fill="{WW}" fill-opacity=".12" stroke="{WW}" stroke-width="2.4"/>{eyes}<path d="M{left} {g} V{spring} A{arch} {arch} 0 0 1 {right} {spring} V{g}" fill="{ground}" stroke="{WW}" stroke-width="2.6"/><ellipse cx="{cx}" cy="{ny}" rx="{nx}" ry="{nh}" fill="{CO}"/><path d="M{cx} {m0} V{m1} M{s0} {s} Q{cx} {sq} {s1} {s}" fill="none" stroke="{WW}" stroke-width="2.2"/><path d="M-10 {line} H390" stroke="{VI}" stroke-width="3"/></g>"##,
         dl = cx - r,
@@ -465,7 +479,7 @@ fn bear(awake: bool, ground: &str) -> String {
         s0 = x(-14.0),
         s1 = x(14.0),
         s = y(22.0),
-        sq = y(smile),
+        sq = y(8.0),
         line = g,
     )
 }
@@ -515,12 +529,20 @@ pub fn paint_note(painter: &Painter, at: Pos2, tall: f32, pair: bool, color: Col
 
 /// A hat on its own, for the list of hats; dim until earned.
 pub fn paint_hat(painter: &Painter, rect: Rect, hat: Hat, earned: bool) {
-    paint_feat(painter, rect, hat.feat(), earned);
+    let what = hat.sticker();
+    let pose = Pose { alpha: if earned { 1.0 } else { 0.35 }, ..Pose::default() };
+    let rect = rect.shrink(rect.width() * 0.06);
+    crate::sticker::paint_in(painter, crate::sticker::fitted(rect, what, 0.5), what, pose);
 }
 
 /// An achievement's drawing (its hat, if it comes with one); dim until earned.
 pub fn paint_feat(painter: &Painter, rect: Rect, feat: Feat, earned: bool) {
-    let lines = Hat::of(feat).map_or_else(|| art::feat(feat), Hat::art);
+    let Some(lines) = art::feat(feat) else {
+        if let Some(hat) = Hat::of(feat) {
+            paint_hat(painter, rect, hat, earned);
+        }
+        return;
+    };
     let color = if earned { crate::pal::amber() } else { crate::pal::muted() };
     let pose = Pose { alpha: if earned { 1.0 } else { 0.5 }, ..Pose::default() };
     sprite::paint(painter, &format!("feat{feat:?}{earned}"), [0.0, 0.0, 44.0, 44.0], 16.0, rect, pose, |f| {
@@ -682,6 +704,7 @@ impl Scene<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tokens::GROUND;
     use banada_core::buddy::Species;
 
     #[test]
@@ -747,17 +770,12 @@ mod tests {
     }
 
     #[test]
-    fn the_bear_and_the_little_igloos_draw() {
-        let draw = |svg: String| sprite::render(BEAR_VIEW, &neon(1.0, &svg), [404, 190]).expect("valid SVG");
-        let [asleep, awake] = [false, true].map(|a| draw(bear(a, GROUND_HEX)));
-        assert_ne!(asleep, awake);
-        // The nose: coral, in the middle of the dome.
-        let at = ((BEAR_GROUND - 50.0 * BEAR_R / 172.0) as usize * 404 + (BEAR_CX - BEAR_VIEW[0]) as usize) * 4;
-        for picture in [&asleep, &awake] {
-            assert_eq!(&picture[at..at + 4], &[0xff, 0x8a, 0x7a, 0xff]);
+    fn the_run_igloo_draws_and_every_achievement_has_a_picture() {
+        let pixels = sprite::render(BEAR_VIEW, &neon(1.0, &bear(GROUND_HEX)), [404, 190]).expect("valid SVG");
+        assert!(pixels.chunks(4).filter(|p| p[3] > 0).count() > 4000);
+        for feat in Feat::ALL {
+            assert_ne!(art::feat(*feat).is_some(), Hat::of(*feat).is_some(), "{feat:?}");
         }
-        let little = sprite::render([0.0, 0.0, 84.0, 44.0], &neon(1.0, &little_igloo(MI, GROUND_HEX)), [84, 44]).expect("valid SVG");
-        assert!(little.chunks(4).filter(|p| p[3] > 0).count() > 400);
     }
 
     #[test]

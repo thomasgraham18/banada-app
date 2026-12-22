@@ -32,6 +32,7 @@ Semantic Versioning.
 ### Changed
 
 - **Brick by Brick is open from the first day** for a new buddy.
+- Things and places are now little 3D stickers: the igloos, your village, Brick by Brick, the Snow Market, food, trophies and the game pictures.
 - **Auras in 3D:** your buddy's aura is now solid like your buddy: fire with sparks, waves over the ground, lightning or a
   blizzard, going round behind it and in front of it. Everyone keeps the aura and colours they have.
 - **Mr. Walrus is Banada's icon now**, as a shiny 3D sticker: on the taskbar, the desktop shortcut and the installer.
