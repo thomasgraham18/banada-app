@@ -12,6 +12,7 @@
 //! * [`modrinth`]: update the server's mods from Modrinth and search for new ones.
 //! * [`mcbackup`]: the server's world backups (zip, list, restore) and crash reports.
 //! * [`mcfriends`]: keep friends another program asks for on the whitelist.
+//! * [`mchelper`]: a restart asked for from outside, and the answer to it.
 //! * [`mcping`]: ask any server whether it is up and how many are playing.
 //! * [`mcplayers`]: who is online, the whitelist, operators and bans, and their commands.
 //! * [`mcstats`]: the server process's memory and CPU, the local clock, the TPS command.
@@ -24,6 +25,7 @@ pub mod mcbackup;
 pub mod mccreate;
 pub mod mcupdate;
 pub mod mcfriends;
+pub mod mchelper;
 pub mod mcping;
 pub mod mcplayers;
 pub mod mcprocess;

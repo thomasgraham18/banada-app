@@ -7,6 +7,11 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **A helper in Discord:** someone the owner picks can let a waiting friend in and restart the Minecraft server,
+  nothing else. The restart is off until "Restart from Discord" is turned on on the Server page, and players get a
+  minute's warning.
+
 ### Behind the scenes
 
 - Banada Admin can open a pretend friend (Today > Only me): the installed Banada as somebody's very first start, with
