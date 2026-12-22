@@ -325,7 +325,7 @@ impl Bricks {
                     let foot = pos2(hut_x + if here { 40.0 } else { 26.0 }, ground + if here { 0.0 } else { 1.0 });
                     let full = size / dressed.relative_size();
                     let pose = Pose { alpha: if here { 1.0 } else { 0.35 }, ..Pose::default() };
-                    let aura = buddy::aura_time(ui, &dressed, desk.moves && here);
+                    let aura = buddy::alive(ui, &dressed, desk.moves && here);
                     art::paint_stage(ui.painter(), &dressed, buddy::standing(&dressed, foot, size), full, pose, aura);
                 }
                 let words = if here { format!("{name} · here") } else { name };
@@ -450,7 +450,7 @@ impl Bricks {
             foot.y -= 9.0 * lift;
             pose.scale = vec2(1.0 - 0.06 * lift, 1.0 + 0.08 * lift);
         }
-        let aura = buddy::aura_time(ui, &dressed, desk.moves);
+        let aura = buddy::alive(ui, &dressed, desk.moves);
         // Its aura stays off the village above.
         let own = ui.painter().with_clip_rect(area.expand2(vec2(32.0, 6.0)).intersect(ui.clip_rect()));
         art::paint_stage(&own, &dressed, buddy::standing(&dressed, foot, size), size / dressed.relative_size(), pose, aura);
@@ -657,7 +657,7 @@ impl Bricks {
                 line(ui, &|p, r| igloo_art::paint_food(p, r, Food::Sardine, true), "1 sardine from the fishing hut", kit::pal::mint());
             }
             for (name, pal) in &visiting {
-                line(ui, &|p, r| art::paint_buddy(p, pal, buddy::standing(pal, r.center_bottom(), 24.0), 24.0, Pose::default()), &format!("{name} is visiting"), kit::pal::mint());
+                line(ui, &|p, r| kit::buddy3d::paint_head(p, pal, Rect::from_center_size(r.center(), Vec2::splat(24.0)), 1.0), &format!("{name} is visiting"), kit::pal::mint());
             }
             ui.add_space(space::M);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {

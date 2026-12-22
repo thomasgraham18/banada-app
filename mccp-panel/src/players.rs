@@ -147,7 +147,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &Path) -> O
         ui.add_space(6.0);
         let name = players.name.trim().to_owned();
         let ok = mcplayers::valid_name(&name);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.allocate_ui(egui::vec2(260.0, 40.0), |ui| {
                 text_field_hint(ui, &mut players.name, true, "Minecraft name, e.g. Steve");
             });

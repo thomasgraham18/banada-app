@@ -34,7 +34,7 @@ impl Pantry {
         let had = desk.igloo.get().jar;
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             kit::page_scroll(ui, |ui| {
-                nav = header(ui, Page::Pantry, "The Pantry", "What's for dinner?", desk.igloo.get(), &Who::of(desk.settings.get()));
+                nav = header(ui, Page::Pantry, "What's for dinner?", "Pantry", desk.igloo.get(), &Who::of(desk.settings.get()));
                 let width = ui.available_width();
                 let left = 300.0_f32.min(width * 0.42);
                 ui.horizontal_top(|ui| {
@@ -119,7 +119,7 @@ impl Pantry {
             pose.scale.y = 1.0 + 0.015 * (time as f32 * 1.6).sin();
             ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
-        art::paint_stage(&painter, &dressed, buddy::standing(&dressed, place, size), full, pose, buddy::aura_time(ui, &dressed, desk.moves));
+        art::paint_stage(&painter, &dressed, buddy::standing(&dressed, place, size), full, pose, buddy::alive(ui, &dressed, desk.moves));
         if let Some((treat, at)) = treat_at {
             igloo_art::paint_food(&painter, Rect::from_center_size(at, Vec2::splat(38.0)), food(treat), true);
         }

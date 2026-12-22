@@ -104,6 +104,7 @@ impl Owes for Due {
     }
     /// A game counted: the feats it earned.
     fn counted(&self, save: &mut IglooSave) {
+        crate::games::stats::holdem_result(save, false, self.place == 1);
         let p = &mut save.poker;
         p.finished = true;
         p.shark |= self.place == 1 && self.real >= 3;

@@ -345,8 +345,11 @@ fn landmarks_go_up_in_order_and_cost_more_each_night() {
     s.bricks.night = 3;
     s.bricks.built = vec![Igloo, Lanterns, Hut, Depot, Cocoa, Rink, Lighthouse];
     assert_eq!(next(&s.bricks, &two), Some((HotSpring, sh(40_000_000_000_000))));
+    // From the dearest Night on it stays there.
+    s.bricks.night = DEAREST_NIGHT;
+    let dearest = price(&s.bricks, Tower);
     s.bricks.night = u32::MAX;
-    assert!(price(&s.bricks, Tower) > Shells::PURSE);
+    assert_eq!(price(&s.bricks, Tower), dearest);
 }
 
 #[test]
@@ -483,7 +486,7 @@ fn the_ledger_wants_work_and_shells_and_doubles() {
     assert_eq!(page_price(&s.bricks), sh(642_000_000));
     assert_eq!(page_ready(&s), Ready::No { hours_left: 6, ms_left: 11 * HOUR * 500 });
     s.bricks.pages = 100;
-    assert_eq!(page_ready(&s), Ready::No { hours_left: 36, ms_left: 36 * HOUR * 1_000 });
+    assert_eq!(page_ready(&s), Ready::No { hours_left: 40, ms_left: 40 * HOUR * 1_000 });
     // Away work counts.
     s.bricks.read_ms = 0;
     back(&mut s, NOW + 30 * HOUR);
@@ -547,8 +550,21 @@ fn edited_numbers_saturate() {
     to_next_doubling(&s.bricks, Crew::Kiln);
     sign_page(&mut s);
     thaw(&mut s, Memory::EarlyRisers, u32::MAX).unwrap();
-    assert_eq!((s.shells, s.bricks.night, s.bricks.stars), (Shells::MAX, u32::MAX, u32::MAX));
+    // The wages and the landmark are paid for, and nothing wraps round.
+    assert!(s.shells > Shells::PURSE);
+    assert_eq!((s.bricks.night, s.bricks.stars), (u32::MAX, u32::MAX));
     let mut f = Flurry::default();
     f.tap(u64::MAX);
     f.pass(u64::MAX);
+}
+
+#[test]
+fn the_tower_always_fits_in_a_purse() {
+    let mut s = BrickSave { night: 22, ..Default::default() };
+    let before = price(&s, Landmark::Tower);
+    s.night = 23;
+    let dearest = price(&s, Landmark::Tower);
+    assert_eq!((dearest, dearest < Shells::PURSE), (before.times(1_000), true));
+    s.night = 500;
+    assert_eq!(price(&s, Landmark::Tower), dearest);
 }

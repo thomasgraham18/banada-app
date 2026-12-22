@@ -503,7 +503,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         .collect();
     let version_hint = plan.as_ref().map(|p| p.manifest.version.clone()).unwrap_or_default();
     let pack_id = app.builder.pack.clone();
-    let back_label = if download { "← Downloads" } else { "← Mods" };
+    let back_label = if download { "← Downloads" } else { "← Mods & files" };
     egui::Panel::top("fields")
         .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 25, right: 25, top: 18, bottom: 14 }))
         .show(ui, |ui| {

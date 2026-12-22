@@ -43,7 +43,7 @@ use mccp_core::{
     mcserver::{self, Eula, Launch, Loader, ModInfo, ServerInfo},
 };
 use banada_ui as kit;
-use eframe::egui::{self, Align, Layout, Margin, RichText, Sense};
+use eframe::egui::{self, Align, Layout, Margin, RichText};
 
 use serde::{Deserialize, Serialize};
 
@@ -597,10 +597,10 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
     let mut todo: Option<Do> = None;
 
     egui::CentralPanel::default()
-        .frame(egui::Frame::new().fill(look().ground).inner_margin(Margin { left: 32, right: 32, top: 28, bottom: 16 }))
+        .frame(egui::Frame::new().fill(look().ground).inner_margin(Margin { left: 24, right: 24, top: 16, bottom: 12 }))
         .show(ui, |ui| {
-            ui.set_max_width(ui.available_width().min(900.0));
-            let pressed = kit::page_header_with(ui, header.kicker, header.title, header.subtitle, |ui| {
+            ui.set_max_width(ui.available_width().min(1400.0));
+            let actions = |ui: &mut egui::Ui| {
                 if page.create.is_some() {
                     None
                 } else if folder.is_none() {
@@ -625,7 +625,27 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
                         None
                     }
                 }
-            });
+            };
+            // Without a line above the title it is the tight header of a
+            // busy app: a smaller title, the actions beside it.
+            let pressed = if header.kicker.is_some() {
+                kit::page_header_with(ui, header.kicker, header.title, header.subtitle, actions)
+            } else {
+                let ((), pressed) = kit::split_row_or_stack(
+                    ui,
+                    "server-header",
+                    |ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        kit::script_title(ui, header.title, 40.0);
+                        if let Some(line) = header.subtitle {
+                            ui.label(RichText::new(line).color(kit::pal::muted()));
+                        }
+                    },
+                    actions,
+                );
+                ui.add_space(12.0);
+                pressed
+            };
             if pressed.is_some() {
                 todo = pressed;
             }
@@ -702,36 +722,21 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
     }
 }
 
-/// The row of tabs under the header: mono capitals, the chosen one cyan and underlined.
+/// The row of tabs under the header.
 fn tabs(ui: &mut egui::Ui, current: &mut Tab, extra: Option<&str>) {
-    // On a second line rather than off the edge of a small window (which took
-    // the page's right side along).
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-        for tab in Tab::ALL {
-            let label = match (tab, extra) {
-                (Tab::Extra, None) => continue,
-                (Tab::Extra, Some(label)) => label,
-                _ => tab.label(),
-            };
-            let chosen = *current == tab;
-            let color = if chosen { accent() } else { kit::pal::muted() };
-            let response = kit::mono_label(ui, label, 12.0, color, 0.2).interact(Sense::click());
-            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, label));
-            if chosen {
-                let r = response.rect;
-                ui.painter().hline(r.x_range(), r.bottom() + 4.0, egui::Stroke::new(1.5, accent()));
-            }
-            if response.hovered() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
-            if response.clicked() {
-                *current = tab;
-            }
-            ui.add_space(20.0);
-        }
-    });
+    let shown: Vec<(Tab, &str)> = Tab::ALL
+        .into_iter()
+        .filter_map(|tab| match (tab, extra) {
+            (Tab::Extra, None) => None,
+            (Tab::Extra, Some(label)) => Some((tab, label)),
+            _ => Some((tab, tab.label())),
+        })
+        .collect();
+    let labels: Vec<&str> = shown.iter().map(|t| t.1).collect();
+    let chosen = shown.iter().position(|t| t.0 == *current).unwrap_or(0);
+    if let Some(i) = kit::tabs(ui, &labels, chosen) {
+        *current = shown[i].0;
+    }
     ui.add_space(6.0);
     kit::divider(ui);
 }
@@ -748,7 +753,25 @@ fn status_badge(ui: &mut egui::Ui, state: Option<&State>) {
     kit::badge(ui, label, tone);
 }
 
+/// The overview: running it on one side, how it is set up on the other,
+/// one under the other where there isn't room for both.
+const TWO_COLUMNS: f32 = 940.0;
+
 fn overview(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> Option<Do> {
+    // Its two columns need more than a board's: the Java and restart rows are wide.
+    if ui.available_width() < TWO_COLUMNS {
+        let run = overview_run(ui, page, s);
+        return overview_setup(ui, page, s).or(run);
+    }
+    let mut todo = None;
+    ui.columns(2, |columns| {
+        let run = overview_run(&mut columns[0], page, s);
+        todo = overview_setup(&mut columns[1], page, s).or(run);
+    });
+    todo
+}
+
+fn overview_run(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> Option<Do> {
     let mut todo = None;
     let info = page.info().cloned();
     let state = page.state();
@@ -882,6 +905,13 @@ fn overview(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> Optio
         }
     }
 
+    todo
+}
+
+fn overview_setup(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -> Option<Do> {
+    let mut todo = None;
+    let info = page.info().cloned();
+    let alive = page.state().is_some_and(|s| s.is_alive());
     // Java and memory.
     kit::card(ui, |ui| {
         ui.label(RichText::new("Java and memory").font(bold(16.0)).color(kit::pal::text()));

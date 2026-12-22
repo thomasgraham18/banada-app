@@ -30,8 +30,8 @@ use banada_core::account::APPLICATION;
 /// The big picture. Discord fetches it itself, from the public repository.
 const PICTURE: &str = "https://raw.githubusercontent.com/thomasgraham18/banada-app/main/assets/icon/banada-256.png";
 
-/// Where the buddies' pictures are (`assets/buddies/`), likewise.
-pub const BUDDY_PICTURES: &str = "https://raw.githubusercontent.com/thomasgraham18/banada-app/main/assets/buddies/";
+/// Where the buddies' pictures are (`assets/buddies/3d/`), likewise.
+pub const BUDDY_PICTURES: &str = "https://raw.githubusercontent.com/thomasgraham18/banada-app/main/assets/buddies/3d/";
 
 /// Discord takes about 5 changes per 20 seconds.
 const BETWEEN: Duration = Duration::from_secs(5);

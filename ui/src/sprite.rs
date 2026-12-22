@@ -6,6 +6,7 @@
 use std::{
     collections::HashMap,
     sync::{Arc, LazyLock},
+    time::{Duration, Instant},
 };
 
 use eframe::egui::{
@@ -27,11 +28,46 @@ pub struct Pose {
     pub scale: Vec2,
     /// 0 = invisible, 1 = as drawn.
     pub alpha: f32,
+    /// For a buddy: what it does, and how many seconds into it. `None`: it
+    /// stands (and breathes, where its picture moves at all).
+    pub play: Option<(Play, f64)>,
+}
+
+/// A buddy's moves, as its model has them.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Play {
+    Idle,
+    Sleep,
+    Wake,
+    Walk,
+    Wave,
+    Happy,
+    Shiver,
+    /// The one only its species has.
+    Special,
+}
+
+impl Play {
+    pub const ALL: [Play; 8] = [Play::Idle, Play::Sleep, Play::Wake, Play::Walk, Play::Wave, Play::Happy, Play::Shiver, Play::Special];
+
+    /// Its name in the model.
+    pub fn clip(self) -> &'static str {
+        match self {
+            Play::Idle => "idle",
+            Play::Sleep => "sleep",
+            Play::Wake => "wake",
+            Play::Walk => "walk",
+            Play::Wave => "wave",
+            Play::Happy => "happy",
+            Play::Shiver => "shiver",
+            Play::Special => "special",
+        }
+    }
 }
 
 impl Default for Pose {
     fn default() -> Self {
-        Pose { flip: false, angle: 0.0, scale: Vec2::splat(1.0), alpha: 1.0 }
+        Pose { flip: false, angle: 0.0, scale: Vec2::splat(1.0), alpha: 1.0, play: None }
     }
 }
 
@@ -158,9 +194,10 @@ pub fn render(view: [f32; 4], body: &str, size: [u32; 2]) -> Option<Vec<u8>> {
 type Key = (String, [u32; 2]);
 type Cache = Arc<Mutex<HashMap<Key, Option<TextureHandle>>>>;
 
-/// Enough for every drawing on a screen many times over; a window dragged
-/// through many sizes starts again rather than keeping them all.
-const KEEP: usize = 160;
+/// Bytes of pictures kept: enough for every drawing on a screen many times
+/// over, a moving buddy's every pose included; a window dragged through many
+/// sizes starts again rather than keeping them all.
+const KEEP: usize = 128 << 20;
 
 fn texture(ctx: &Context, key: &str, size: [u32; 2], make: impl FnOnce() -> Option<Vec<u8>>) -> Option<TextureHandle> {
     let cache: Cache = ctx.data_mut(|d| d.get_temp_mut_or_default::<Cache>(Id::unique("banada-sprites")).clone());
@@ -173,7 +210,8 @@ fn texture(ctx: &Context, key: &str, size: [u32; 2], make: impl FnOnce() -> Opti
         ctx.load_texture(key, image, TextureOptions::LINEAR)
     });
     let mut cache = cache.lock();
-    if cache.len() >= KEEP {
+    let held: usize = cache.keys().map(|(_, [w, h])| *w as usize * *h as usize * 4).sum();
+    if held >= KEEP {
         cache.clear();
     }
     cache.insert(full_key, texture.clone());
@@ -193,21 +231,80 @@ pub fn paint(painter: &Painter, key: &str, view: [f32; 4], pad: f32, rect: Rect,
 /// `paint` for a drawing whose colours are its own and stay as written in
 /// every theme (chess pieces: a side must not change with the look).
 pub fn paint_fixed(painter: &Painter, key: &str, view: [f32; 4], pad: f32, rect: Rect, pose: Pose, body: impl FnOnce(&Frame) -> String) {
-    let outer = rect.expand(pad);
-    if pose.alpha <= 0.0 || rect.width() < 1.0 || rect.height() < 1.0 || !painter.clip_rect().intersects(outer) {
-        return;
-    }
-    let ppp = painter.ctx().pixels_per_point();
-    let size = [(outer.width() * ppp).round().max(1.0) as u32, (outer.height() * ppp).round().max(1.0) as u32];
-    let Some(texture) = texture(painter.ctx(), key, size, || {
+    paint_pixels(painter, key, pad, rect, pose, |size| {
         let unit = view[2] / rect.width();
         let p = pad * unit;
         let region = [view[0] - p, view[1] - p, view[2] + 2.0 * p, view[3] + 2.0 * p];
         let body = body(&Frame { unit, region });
         render(region, &body, size)
-    }) else {
+    });
+}
+
+/// The same for a picture that isn't SVG: `make` gets the size in pixels of
+/// `rect` with `pad` around it, and gives premultiplied RGBA.
+pub(crate) fn paint_pixels(painter: &Painter, key: &str, pad: f32, rect: Rect, pose: Pose, make: impl FnOnce([u32; 2]) -> Option<Vec<u8>>) {
+    let (outer, size) = area(painter, pad, rect);
+    if pose.alpha <= 0.0 || rect.width() < 1.0 || rect.height() < 1.0 || !painter.clip_rect().intersects(outer) {
+        return;
+    }
+    let Some(texture) = texture(painter.ctx(), key, size, || make(size)) else {
         return;
     };
+    place(painter, &texture, size, pad, rect, pose);
+}
+
+/// How long the new pictures of one frame may take before the rest of the
+/// moving ones wait for a later frame.
+const PER_FRAME: Duration = Duration::from_millis(12);
+
+/// `paint_pixels` for something that moves: `who` is it, `step` the moment it
+/// is at. When a frame has drawn enough new pictures it shows the one it
+/// showed last, so many of them starting at once don't make the app stutter.
+pub(crate) fn paint_moving(painter: &Painter, who: &str, step: &str, pad: f32, rect: Rect, pose: Pose, make: impl FnOnce([u32; 2]) -> Option<Vec<u8>>) {
+    type Last = Arc<Mutex<(u64, Duration, HashMap<Key, String>)>>;
+    let ctx = painter.ctx();
+    let last: Last = ctx.data_mut(|d| d.get_temp_mut_or_default::<Last>(Id::unique("banada-moving")).clone());
+    let (_, size) = area(painter, pad, rect);
+    let (key, frame) = ((who.to_owned(), size), ctx.cumulative_frame_nr());
+    let mut step = format!("{who}/{step}");
+    {
+        let mut last = last.lock();
+        if last.0 != frame {
+            (last.0, last.1) = (frame, Duration::ZERO);
+        }
+        if last.1 >= PER_FRAME && !has(ctx, &step, size) {
+            if let Some(shown) = last.2.get(&key).filter(|shown| has(ctx, shown, size)) {
+                step = shown.clone();
+                ctx.request_repaint_after(Duration::from_millis(30));
+            }
+        }
+        if last.2.len() > 500 {
+            last.2.clear();
+        }
+        last.2.insert(key, step.clone());
+    }
+    paint_pixels(painter, &step, pad, rect, pose, |size| {
+        let began = Instant::now();
+        let made = make(size);
+        last.lock().1 += began.elapsed();
+        made
+    });
+}
+
+/// `rect` with `pad` around it, and its size in pixels.
+fn area(painter: &Painter, pad: f32, rect: Rect) -> (Rect, [u32; 2]) {
+    let (outer, ppp) = (rect.expand(pad), painter.ctx().pixels_per_point());
+    (outer, [(outer.width() * ppp).round().max(1.0) as u32, (outer.height() * ppp).round().max(1.0) as u32])
+}
+
+fn has(ctx: &Context, key: &str, size: [u32; 2]) -> bool {
+    let cache: Cache = ctx.data_mut(|d| d.get_temp_mut_or_default::<Cache>(Id::unique("banada-sprites")).clone());
+    let has = cache.lock().contains_key(&(key.to_owned(), size));
+    has
+}
+
+fn place(painter: &Painter, texture: &TextureHandle, size: [u32; 2], pad: f32, rect: Rect, pose: Pose) {
+    let (outer, ppp) = (rect.expand(pad), painter.ctx().pixels_per_point());
     // Whole pixels when standing upright, so the lines stay crisp.
     let outer = if pose.angle == 0.0 && pose.scale == Vec2::splat(1.0) {
         let corner = pos2((outer.left() * ppp).round(), (outer.top() * ppp).round()) / ppp;

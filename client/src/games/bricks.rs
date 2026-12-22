@@ -47,7 +47,7 @@ pub const WAVE_MINUTES: u64 = 10;
 pub const GUESTS: usize = 10;
 const GUEST_SHELLS: u32 = 20;
 /// Pages in Mr. Walrus's ledger; each doubles what the village earns.
-pub const PAGES: u32 = 192;
+pub const PAGES: u32 = 191;
 #[cfg_attr(not(test), allow(dead_code))]
 /// Page `k` (from 0) costs `PAGE_BASE * (PAGE_UP / 100)^k`.
 const PAGE_BASE: u64 = 300_000_000;
@@ -60,7 +60,9 @@ const PAGE_FIRST_MS: u64 = 4 * HOUR * 1_000;
 #[cfg_attr(not(test), allow(dead_code))]
 const PAGE_ADDS_MS: u64 = HOUR * 1_500;
 #[cfg_attr(not(test), allow(dead_code))]
-const PAGE_MOST_MS: u64 = 36 * HOUR * 1_000;
+const PAGE_MOST_MS: u64 = 40 * HOUR * 1_000;
+/// From this Night on the landmarks cost the same.
+const DEAREST_NIGHT: u32 = 23;
 /// A tap is at least this part of a minute's work.
 const TAP_PART: u64 = 2_000;
 /// Snow globes kept.
@@ -779,8 +781,9 @@ pub fn price(save: &BrickSave, landmark: Landmark) -> Shells {
         Landmark::Guests => grown(landmark.base(), 160, save.guests.len().min(GUESTS) as u32, 0),
         _ => Shells::from(landmark.base()),
     };
-    // A Night's prices are a thousand times the last one's.
-    (1..save.night().min(64)).fold(base, |p, _| p.times(1_000))
+    // A Night's prices are a thousand times the last one's, up to where the
+    // tower still fits in a purse: the Thaw never stops.
+    (1..save.night().min(DEAREST_NIGHT)).fold(base, |p, _| p.times(1_000))
 }
 
 /// Build the next landmark, if there are shells for it. The shells only come

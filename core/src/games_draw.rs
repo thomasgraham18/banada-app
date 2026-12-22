@@ -66,7 +66,7 @@ pub fn push_point(p: &mut String, x: u16, y: u16) {
 
 /// The points of a line; what can't be read is left out.
 pub fn points(p: &str) -> impl Iterator<Item = (u16, u16)> + '_ {
-    p.as_bytes().chunks_exact(4).filter_map(|c| Some((digit(c[0])? * 64 + digit(c[1])?, digit(c[2])? * 64 + digit(c[3])?)))
+    p.as_bytes().as_chunks::<4>().0.iter().filter_map(|c| Some((digit(c[0])? * 64 + digit(c[1])?, digit(c[2])? * 64 + digit(c[3])?)))
 }
 
 fn sound(l: &Line) -> bool {
@@ -160,6 +160,8 @@ pub struct Feed {
     pub got: bool,
     /// Only ever set for the one who guessed.
     pub close: bool,
+    /// Holds or nears the word: no buddy may say it out loud.
+    pub hush: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -423,7 +425,7 @@ impl Rules for Draw {
             .said
             .iter()
             .filter(|s| !s.hidden || mine || ended || seat == Some(s.seat))
-            .map(|s| Feed { seat: s.seat, text: s.text.clone(), got: s.got, close: s.close && seat == Some(s.seat) })
+            .map(|s| Feed { seat: s.seat, text: s.text.clone(), got: s.got, close: s.close && seat == Some(s.seat), hush: s.hidden })
             .collect();
         feed.drain(..feed.len().saturating_sub(FEED));
         View {
@@ -525,7 +527,10 @@ impl Rules for Draw {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rooms::{parse_ask, Ask};
+    use crate::{
+        buddy::Temper,
+        rooms::{kind, parse_ask, Ask, Room},
+    };
 
     fn game(seats: usize) -> Draw {
         Draw::new(seats, &Value::Null, 0, &mut |_| 0)
@@ -557,7 +562,11 @@ mod tests {
 
     /// A guess in the first turn.
     fn guess(text: &str) -> Move {
-        Move::Guess { turn: 0, text: text.to_owned() }
+        guess_in(0, text)
+    }
+
+    fn guess_in(turn: u32, text: &str) -> Move {
+        Move::Guess { turn, text: text.to_owned() }
     }
 
     #[test]
@@ -691,5 +700,44 @@ mod tests {
         let next = g.drawer();
         g.quit(next);
         assert!(g.winners().is_some() && !g.counts());
+    }
+
+    #[test]
+    fn two_friends_play_a_room_to_the_end() {
+        let mut room = Room::open(1, kind(NightGame::Draw).unwrap(), "a", Vec::new(), Value::Null, 0);
+        assert!(room.sit("b", 0));
+        let pal = ("c".to_owned(), BotStyle { temper: Temper::Chatty, skill: 0 });
+        assert!(room.start("a", &[pal], 6, 0, &mut |_| 0));
+        assert_eq!(room.seats().len(), 2, "buddies never sit");
+        let see = |room: &Room, key: &str, now| serde_json::from_value::<View>(room.shown(key, now).view.unwrap()).unwrap();
+        let (mut now, mut turns) = (0, 0);
+        while !room.over() {
+            let v = see(&room, "a", now);
+            let (drawer, other) = if v.drawer == 0 { ("a", "b") } else { ("b", "a") };
+            assert_eq!(v.phase, Phase::Pick);
+            let choices = see(&room, drawer, now).choices;
+            assert_eq!((choices.len(), see(&room, other, now).choices.len()), (3, 0));
+            let send = |room: &mut Room, key, m: Move, now| room.play(key, &serde_json::to_value(m).unwrap(), now, &mut |_| 0);
+            let turn = v.turn;
+            assert!(send(&mut room, drawer, Move::Pick { turn, choice: 1 }, now));
+            // A turn has no limit of the room's: nobody is moved for.
+            assert_eq!(room.shown(other, now).left_ms, None);
+            assert!(send(&mut room, drawer, Move::Ink { turn, lines: vec![line(0, 3)] }, now + 1000));
+            let word = see(&room, drawer, now).word;
+            assert_eq!((&word, see(&room, other, now).word.as_str()), (&choices[1], ""));
+            assert!(send(&mut room, other, guess_in(turn, &format!("a {word}")), now + 2000));
+            assert!(see(&room, other, now).feed.last().unwrap().hush, "a guess holding the word");
+            assert!(send(&mut room, other, guess_in(turn, &word), now + 3000));
+            let end = see(&room, other, now);
+            assert_eq!((end.phase, &end.word), (Phase::Show, &word));
+            assert_eq!(end.got.iter().filter(|g| **g).count(), 1);
+            turns += 1;
+            now = room.next_due().unwrap();
+            assert!(room.tick(now, &mut |_| 0));
+        }
+        assert_eq!(turns, 6, "three rounds, each drawing once");
+        assert_eq!(room.shown("b", now).winners.len(), 2, "even scores share the place");
+        assert_eq!((room.won("a"), room.take_finished()), (None, None), "two play for fun");
+        assert_eq!(see(&room, "a", now).phase, Phase::Done);
     }
 }

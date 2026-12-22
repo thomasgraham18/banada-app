@@ -23,7 +23,7 @@ use banada_core::{
         MAX_FEED_BYTES,
     },
 };
-use ed25519_dalek::{Signer, SigningKey};
+use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 
 use crate::error::{AdminError, Result};
 
@@ -135,6 +135,37 @@ pub fn release(opts: &ReleaseOptions) -> Result<ReleaseReport> {
         release,
         public_key: to_hex(public.as_bytes()),
     })
+}
+
+/// Give everyone the private release (`private`): copy its installer, zip
+/// and signed feed, byte for byte, into the site's `app/`. The private copy
+/// goes once the public one is in place.
+pub fn promote(site: &Path, key: &VerifyingKey) -> Result<Release> {
+    let private = crate::private::dir_for_site(site);
+    let from = private.join("app");
+    let read = |name: &str| fs::read(from.join(name)).map_err(|e| AdminError::io(&from.join(name), e));
+    let (json, sig) = (read("latest.json")?, read("latest.json.sig")?);
+    let release = Release::verify(&json, &sig, key)?;
+    let app = site.join("app");
+    fs::create_dir_all(&app).map_err(|e| AdminError::io(&app, e))?;
+    let new = parse_version(&release.version)?;
+    if current_version(&app).is_some_and(|c| parse_version(&c).is_ok_and(|c| new <= c)) {
+        return Err(AdminError::Invalid(format!("{} isn't newer than what everyone already has", release.version)));
+    }
+    for file in [&release.installer, &release.portable] {
+        let placed = place(&from.join(&file.file), &app, &file.file)?;
+        if placed != *file {
+            return Err(AdminError::Invalid(format!("{} isn't the file that was signed", file.file)));
+        }
+    }
+    let (json_tmp, sig_tmp) = (app.join("latest.json.tmp"), app.join("latest.json.sig.tmp"));
+    write_synced(&json_tmp, &json)?;
+    write_synced(&sig_tmp, &sig)?;
+    rename(&json_tmp, &app.join("latest.json"))?;
+    rename(&sig_tmp, &app.join("latest.json.sig"))?;
+    // Left behind it does no harm: it is no longer newer than the public one.
+    let _ = fs::remove_dir_all(&private);
+    Ok(release)
 }
 
 /// The version in an existing `app/latest.json`, if any.
@@ -267,6 +298,35 @@ mod tests {
             ..opts
         };
         assert!(release(&bad).is_err());
+    }
+
+    #[test]
+    fn a_private_release_reaches_everyone_byte_for_byte() {
+        let d = dir("promote");
+        let key_path = d.0.join("key");
+        let public = parse_public_key(&keygen(&key_path).unwrap()).unwrap();
+        fs::write(d.0.join("setup.exe"), b"MZ setup").unwrap();
+        fs::write(d.0.join("portable.zip"), b"PK zip").unwrap();
+        let site = d.0.join("site");
+        let private = crate::private::dir_for_site(&site);
+        release(&ReleaseOptions {
+            app: banada_core::update::BANADA.into(),
+            site: private.clone(),
+            version: "0.33.0".into(),
+            notes: "Only me".into(),
+            installer: d.0.join("setup.exe"),
+            portable: d.0.join("portable.zip"),
+            key: read_key(&key_path).unwrap(),
+            force: false,
+        })
+        .unwrap();
+        assert!(!site.join("app").exists(), "nothing public yet");
+        let signed = fs::read(private.join("app").join("latest.json")).unwrap();
+        assert_eq!(promote(&site, &public).unwrap().version, "0.33.0");
+        assert_eq!(fs::read(site.join("app").join("latest.json")).unwrap(), signed);
+        assert!(site.join("app").join("banada-0.33.0-setup.exe").is_file());
+        assert!(!private.exists());
+        assert!(promote(&site, &public).is_err(), "nothing left to give");
     }
 
     #[test]

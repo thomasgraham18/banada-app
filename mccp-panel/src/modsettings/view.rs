@@ -88,32 +88,17 @@ pub(super) fn mod_list(ui: &mut egui::Ui, groups: &[Group], open: Option<&Config
     pick
 }
 
-/// One word in a row to pick from.
-fn choice(ui: &mut egui::Ui, label: &str, chosen: bool) -> bool {
-    let response = ui.add(
-        egui::Label::new(RichText::new(label).font(mono(12.0)).color(if chosen { accent() } else { kit::pal::muted() }))
-            .selectable(false)
-            .sense(Sense::click()),
-    );
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, label));
-    if chosen {
-        let r = response.rect;
-        ui.painter().hline(r.x_range(), r.bottom() + 2.0, egui::Stroke::new(1.0, accent()));
-    }
-    if response.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    ui.add_space(10.0);
-    response.clicked()
-}
-
 /// The mod's name and its files, when it has more than one.
 pub(super) fn files(ui: &mut egui::Ui, group: &Group, open: &ConfigFile, words: &[String]) -> Option<ConfigFile> {
     let mut pick = None;
     ui.label(RichText::new(&group.group.name).font(bold(18.0)).color(kit::pal::text()));
     if group.group.files.len() > 1 {
-        ui.horizontal_wrapped(|ui| {
-            for (f, index) in group.group.files.iter().zip(&group.index) {
+        let labels: Vec<String> = group
+            .group
+            .files
+            .iter()
+            .zip(&group.index)
+            .map(|(f, index)| {
                 let mut label = match f.place {
                     Place::Config => f.name().to_owned(),
                     place => format!("{} ({})", f.name(), place.label()),
@@ -122,11 +107,14 @@ pub(super) fn files(ui: &mut egui::Ui, group: &Group, open: &ConfigFile, words: 
                 if !words.is_empty() && hits > 0 {
                     label.push_str(&format!(" · {hits}"));
                 }
-                if choice(ui, &label, f.rel == open.rel) && f.rel != open.rel {
-                    pick = Some(f.clone());
-                }
-            }
-        });
+                label
+            })
+            .collect();
+        let names: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let chosen = group.group.files.iter().position(|f| f.rel == open.rel).unwrap_or(usize::MAX);
+        if let Some(i) = ui.push_id("mod-files", |ui| kit::name_tabs(ui, &names, chosen)).inner {
+            pick = group.group.files.get(i).filter(|f| f.rel != open.rel).cloned();
+        }
         ui.add_space(6.0);
     }
     pick
@@ -234,22 +222,21 @@ pub(super) fn file_view(
     }
     ui.add_space(8.0);
     let differing = open.differing();
-    ui.horizontal(|ui| {
-        let changes = if differing.is_empty() { "Changes".to_owned() } else { format!("Changes · {}", differing.len()) };
-        for (v, label) in [
-            (View::Form, "Form".to_owned()),
-            (View::Text, "Text".to_owned()),
-            (View::Changes, changes),
-            (View::Backups, format!("Backups · {}", open.backups.len())),
-        ] {
-            if v == View::Form && !open.file.format.has_form() {
-                continue;
-            }
-            if choice(ui, &label, *view == v) {
-                *view = v;
-            }
-        }
-    });
+    let changes = if differing.is_empty() { "Changes".to_owned() } else { format!("Changes · {}", differing.len()) };
+    let views: Vec<(View, String)> = [
+        (View::Form, "Form".to_owned()),
+        (View::Text, "Text".to_owned()),
+        (View::Changes, changes),
+        (View::Backups, format!("Backups · {}", open.backups.len())),
+    ]
+    .into_iter()
+    .filter(|(v, _)| *v != View::Form || open.file.format.has_form())
+    .collect();
+    let labels: Vec<&str> = views.iter().map(|v| v.1.as_str()).collect();
+    let chosen = views.iter().position(|v| v.0 == *view).unwrap_or(usize::MAX);
+    if let Some(i) = ui.push_id("mod-views", |ui| kit::tabs(ui, &labels, chosen)).inner {
+        *view = views[i].0;
+    }
     ui.add_space(8.0);
 
     egui::ScrollArea::vertical().id_salt(("mod-file", &open.file.rel, *view as u8)).auto_shrink([false, false]).show(ui, |ui| {

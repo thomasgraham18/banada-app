@@ -135,6 +135,11 @@ pub trait Rules: Serialize + DeserializeOwned + Send + Sized + 'static {
     /// `seat` gives up (`gives_up` games only): the game must end, or never
     /// wait on that seat again.
     fn quit(&mut self, _seat: usize) {}
+    /// A friend's turn ran out. Make the game's gentle default move, or
+    /// `false` to have a buddy move for them.
+    fn timed_out(&mut self, _seat: usize, _now: u64, _dice: &mut Dice) -> bool {
+        false
+    }
     /// The next time the game does something by itself.
     fn next_due(&self) -> Option<u64> {
         None
@@ -156,6 +161,7 @@ pub trait Board: Send {
     fn moment(&self) -> Option<Told>;
     fn bot_move(&mut self, seat: usize, style: BotStyle, now: u64, dice: &mut Dice) -> bool;
     fn quit(&mut self, seat: usize);
+    fn timed_out(&mut self, seat: usize, now: u64, dice: &mut Dice) -> bool;
     fn next_due(&self) -> Option<u64>;
     fn tick(&mut self, now: u64, dice: &mut Dice);
     fn save(&self) -> Value;
@@ -195,6 +201,9 @@ impl<R: Rules> Board for R {
     }
     fn quit(&mut self, seat: usize) {
         Rules::quit(self, seat)
+    }
+    fn timed_out(&mut self, seat: usize, now: u64, dice: &mut Dice) -> bool {
+        Rules::timed_out(self, seat, now, dice)
     }
     fn next_due(&self) -> Option<u64> {
         Rules::next_due(self)
@@ -293,6 +302,13 @@ impl Seat {
     /// A friend playing for themself.
     pub fn is(&self, key: &str) -> bool {
         self.buddy.is_none() && self.key == key
+    }
+}
+
+impl Saved {
+    /// What the host picked when opening.
+    pub fn options(&self) -> &Value {
+        &self.options
     }
 }
 
@@ -538,7 +554,15 @@ impl Room {
         }
         self.players = self.seats.iter().map(|s| s.key.clone()).collect();
         self.seats.extend(filled);
-        self.board = Some((self.kind.new)(self.seats.len(), &self.options, now, dice));
+        // The rules are told of a stake: a game for shells cannot turn slow.
+        let mut options = self.options.clone();
+        if self.stake.is_some() {
+            if !options.is_object() {
+                options = Value::Object(Default::default());
+            }
+            options["pot"] = true.into();
+        }
+        self.board = Some((self.kind.new)(self.seats.len(), &options, now, dice));
         (self.started, self.since, self.touched) = (now, now, now);
         self.heard = Some(now);
         true
@@ -653,7 +677,8 @@ impl Room {
         if own {
             board.tick(now, dice);
         } else if let Some((_, seat, style)) = due {
-            if !board.bot_move(seat, style, now, dice) {
+            let friend = self.seats[seat].buddy.is_none();
+            if !(friend && board.timed_out(seat, now, dice)) && !board.bot_move(seat, style, now, dice) {
                 // A buddy with a move the rules refuse: wait, don't spin.
                 self.since = now;
                 return false;
@@ -684,14 +709,15 @@ impl Room {
         if self.stake.is_some() {
             let mut still_in = (0..self.seats.len()).filter(|&s| !self.seats[s].out);
             if let (Some(seat), None) = (still_in.next(), still_in.next()) {
-                (self.last_in, self.ended) = (Some(seat), Some(now));
+                (self.last_in, self.ended, self.touched) = (Some(seat), Some(now), now);
                 return;
             }
         }
         if self.board.as_ref().and_then(|b| b.winners()).is_none() {
             return;
         }
-        self.ended = Some(now);
+        // It is kept from its end on, also one that ran out by itself.
+        (self.ended, self.touched) = (Some(now), now);
         if self.stake.is_none() {
             self.report = self.reported(now);
         }

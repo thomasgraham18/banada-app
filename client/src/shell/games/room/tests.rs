@@ -138,10 +138,16 @@ impl Rig {
         self.said.iter().filter(|(t, _)| t.to_lowercase().contains(&words.to_lowercase())).count()
     }
 
+    /// Click `game`'s tile, so that its card is the one shown.
+    fn pick(&mut self, game: &str) {
+        self.press(game, 0);
+    }
+
     /// Which one of everything reading exactly `label` belongs to `game` in
-    /// the list of games, for `press`.
+    /// the picked game's card, for `press`.
     fn under(&self, game: &str, label: &str) -> Option<usize> {
-        let from = self.said.iter().position(|(t, _)| t == game)?;
+        // The card's title comes after the tile.
+        let from = self.said.iter().rposition(|(t, _)| t == game)?;
         let more = self.said[from + 1..].iter().position(|(t, _)| kinds().any(|k| k.name == t)).map_or(self.said.len(), |n| from + 1 + n);
         let count = |to: usize| self.said[..to].iter().filter(|(t, _)| t.eq_ignore_ascii_case(label)).count();
         (count(more) > count(from)).then(|| count(from))
@@ -184,10 +190,11 @@ fn buy_of(ask: &Ask) -> Option<Buy> {
 
 #[test]
 fn each_game_offers_what_it_may_be_played_for() {
-    let rig = Rig::new("offers", 500, takes_buy_ins());
+    let mut rig = Rig::new("offers", 500, takes_buy_ins());
     // Snowballs may, Icicles only, Doodles never.
-    let has = |game, label| rig.under(game, label).is_some();
     for (game, fun, stakes) in [("Snowballs", true, true), ("Icicles", false, true), ("Doodles", false, false)] {
+        rig.pick(game);
+        let has = |game, label| rig.under(game, label).is_some();
         assert_eq!((has(game, "for fun"), has(game, "open a table, 25 shells")), (fun && stakes, !fun && stakes), "{game}: {:?}", rig.said);
         assert_eq!(has(game, "against buddies"), game != "Icicles", "{game}: {:?}", rig.said);
         assert!(["25", "50", "100"].iter().all(|b| has(game, b) == stakes), "{game}: {:?}", rig.said);
@@ -199,12 +206,14 @@ fn a_buy_in_is_on_disk_before_it_is_asked_for_and_a_fun_table_has_none() {
     let mut rig = Rig::new("sends", 500, takes_buy_ins());
     // Snowballs for fun, then Doodles: no stake, nothing held.
     for game in ["Snowballs", "Doodles"] {
+        rig.pick(game);
         rig.press("open a table", rig.under(game, "open a table").unwrap());
         let asked = rig.asked();
         assert!(matches!(&asked[..], [Ask::Open { pot: None, .. }]), "{asked:?}");
         assert_eq!(rig.money(), (500, 500));
     }
     // The pick stays, and the button says what it costs.
+    rig.pick("Snowballs");
     rig.press("50", rig.under("Snowballs", "50").unwrap());
     rig.press("open a table, 50 shells", rig.under("Snowballs", "open a table, 50 shells").unwrap());
     let asked = rig.asked();
@@ -251,6 +260,7 @@ fn what_cannot_be_paid_is_off_and_says_why() {
         let mut rig = Rig::new(name, shells, takes_buy_ins());
         rig.igloo.update(|s| s.helped = helped);
         rig.settle();
+        rig.pick("Snowballs");
         assert!(rig.says(why) > 0, "{why}: {:?}", rig.said);
         rig.press("50", 0);
         rig.press("open a table", 0);
@@ -259,6 +269,7 @@ fn what_cannot_be_paid_is_off_and_says_why() {
     }
     // A site that can't say takes no buy-in.
     let mut rig = Rig::new("shut", 500, Answer::default());
+    rig.pick("Icicles");
     assert!(rig.says("The server can't take buy-ins just now.") > 0, "{:?}", rig.said);
     rig.press("open a table, 25 shells", 0);
     assert_eq!((rig.asked(), rig.money()), (vec![], (500, 500)));
@@ -267,6 +278,7 @@ fn what_cannot_be_paid_is_off_and_says_why() {
 #[test]
 fn without_a_folder_to_save_in_nothing_is_paid() {
     let mut rig = Rig::new("", 500, takes_buy_ins());
+    rig.pick("Icicles");
     rig.press("open a table, 25 shells", 0);
     assert_eq!((rig.asked(), rig.money(), rig.igloo.get().poker.hold), (vec![], (500, 500), None));
     assert_eq!(rig.notes.newest_first().count(), 1);
@@ -321,6 +333,9 @@ fn the_end_is_counted_told_and_said_back() {
     assert_eq!((rig.says("you won 100 shells."), rig.says("a made-up board")), (1, 1), "{:?}", rig.said);
     assert_eq!(rig.notes.newest_first().count(), 0, "it was looked at");
     assert!(rig.asked().contains(&Ask::PotGot { ticket: 7 }));
+    // And for the counters, once.
+    let results = rig.igloo.get().stats.games["dice"].friends;
+    assert_eq!(results.won + results.drawn + results.lost, 1);
 }
 
 #[test]

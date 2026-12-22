@@ -23,6 +23,7 @@ use std::{
 use banada_core::{
     buddy::{Glow, NightBest},
     seal::seal,
+    stats::Stats,
     shells::Shells,
 };
 use banada_ui::Item;
@@ -34,6 +35,7 @@ use super::{
     holdem::PokerSave,
     levels::Rank,
     pulse::world::Run,
+    stats::Counted,
     village::VillageSave,
     visits::{Entry, Guest},
 };
@@ -187,6 +189,12 @@ pub struct IglooSave {
     /// The day each monthly Snow Market thing came.
     #[serde(deserialize_with = "known")]
     pub got_on: Vec<(Item, String)>,
+    /// What this PC has counted of the games played on it (`games::stats`).
+    /// One that can't be read starts over, and nothing else with it.
+    #[serde(deserialize_with = "lenient")]
+    pub stats: Stats,
+    #[serde(deserialize_with = "lenient")]
+    pub counted: Counted,
 }
 
 impl IglooSave {
@@ -260,6 +268,11 @@ impl IglooSave {
 /// A count, or 0 for something this version can't read.
 fn count<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
     Ok(serde_json::Value::deserialize(d)?.as_u64().map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX)))
+}
+
+/// The default for something this version can't read.
+fn lenient<'de, T: DeserializeOwned + Default, D: Deserializer<'de>>(d: D) -> Result<T, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default())
 }
 
 /// A list without the things a newer Banada added.
@@ -395,7 +408,7 @@ impl Igloo {
     pub fn wipe(&mut self, everything: bool) {
         let save = &self.save;
         // What was already put in stays known, so nothing counts twice.
-        let mut new = IglooSave { gifts: save.gifts.clone(), visits: save.visits.clone(), hands_paid: save.hands_paid, last_paid: save.last_paid, room_paid: save.room_paid.clone(), muted: save.muted, edited: save.edited, ..IglooSave::default() };
+        let mut new = IglooSave { gifts: save.gifts.clone(), visits: save.visits.clone(), hands_paid: save.hands_paid, last_paid: save.last_paid, room_paid: save.room_paid.clone(), stats: save.stats.clone(), counted: save.counted.clone(), muted: save.muted, edited: save.edited, ..IglooSave::default() };
         // What the village built is everybody's: it stays.
         new.village.built = save.village.built.clone();
         new.poker = save.poker.after_wipe(everything);
@@ -860,6 +873,20 @@ mod tests {
         igloo.update(|s| assert!(s.shells.pay(50u32)));
         igloo.hand_over_shells();
         assert_eq!(shells(igloo.take_notes()), [event(200, 50)]);
+    }
+
+    #[test]
+    fn counters_that_cant_be_read_never_lose_the_igloo() {
+        let none: IglooSave = serde_json::from_str(r#"{"shells": 7}"#).unwrap();
+        assert_eq!((none.shells, none.stats, none.counted), (Shells::from(7u32), Stats::default(), Counted::default()));
+        for bad in [r#""nonsense""#, "7", "null", r#"{"since": "noon", "dice": [1]}"#] {
+            let save: IglooSave = serde_json::from_str(&format!(r#"{{"shells": 7, "stats": {bad}, "counted": {bad}}}"#)).unwrap();
+            assert_eq!((save.shells, save.stats, save.counted), (Shells::from(7u32), Stats::default(), Counted::default()), "{bad}");
+        }
+        let mut igloo = Igloo::open(None, ID);
+        igloo.update(|s| (s.stats.since, s.counted.table) = (5, 9));
+        igloo.wipe(true);
+        assert_eq!((igloo.get().stats.since, igloo.get().counted.table), (5, 9), "a wipe keeps them");
     }
 
     #[test]

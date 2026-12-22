@@ -16,7 +16,7 @@ use banada_core::{
     rooms::{Answer, Ask, BotStyle, GameKind, Room, RoomView, Saved, KINDS},
 };
 use banada_ui::{self as kit, buddy::Dressed, space, text, text_strong};
-use eframe::egui::{self, RichText};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, Painter, Rect, RichText};
 use serde_json::Value;
 
 mod board;
@@ -27,6 +27,20 @@ mod night;
 mod pot;
 #[cfg(test)]
 mod random;
+#[cfg(test)]
+mod shelf_tests {
+    use super::*;
+
+    #[test]
+    fn every_game_with_a_screen_has_a_tile() {
+        let tiles = shelf();
+        for kind in kinds().filter(|k| screen(k.game).is_some()) {
+            assert!(tiles.iter().any(|t| t.0 == Choice::Table(kind.game)), "{}", kind.name);
+        }
+        assert_eq!(tiles[0].0, Choice::Page(Page::Igloo21));
+        assert_eq!(tiles[1].0, Choice::Page(Page::Holdem));
+    }
+}
 pub mod screens;
 pub mod shelf;
 pub mod talk;
@@ -37,9 +51,9 @@ mod tests;
 mod real;
 
 use self::screens::{screen, Look, Screen, SeatFace, Seated};
-use super::{header, page_frame, Desk, Page, Who};
+use super::{all_games_pressed, grid, header, page_frame, pick_box, pictures, place_color, Desk, Page, Who};
 use crate::{
-    games::{economy, save::Igloo},
+    games::{economy, save::Igloo, stats},
     services::{
         notify::{Level, Notifications},
         rooms::Service,
@@ -62,6 +76,28 @@ pub struct News {
     pub key: Option<String>,
     pub title: String,
     pub body: String,
+}
+
+/// A tile on the game room's shelf.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Choice {
+    /// A card table with a page of its own.
+    Page(Page),
+    /// A game at the shared table.
+    Table(NightGame),
+}
+
+/// A tile's line drawing.
+type Picture = fn(&Painter, Rect, Color32);
+
+/// What there is to play: the two card tables, then every game with a screen.
+fn shelf() -> Vec<(Choice, &'static str, Color32, Picture)> {
+    let tables: [(Page, &str, Picture); 2] = [(Page::Igloo21, "Igloo 21", pictures::igloo21), (Page::Holdem, "Igloo Hold'em", pictures::holdem)];
+    tables
+        .into_iter()
+        .map(|(page, name, picture)| (Choice::Page(page), name, place_color(page), picture))
+        .chain(kinds().filter_map(|k| look_of(k.game).map(|look| (Choice::Table(k.game), k.name, (look.color)(), look.picture))))
+        .collect()
 }
 
 /// The games there are (in tests, made-up ones stand in for some: `made_up`).
@@ -97,6 +133,8 @@ pub struct GameRoom {
     /// The night last told of: its hour, and whether its doors were.
     told_night: Option<(u64, bool)>,
     picking: night::Picking,
+    /// The game picked on the shelf.
+    chosen: Option<NightGame>,
     /// Where the night sends the player.
     go: Option<Page>,
     /// A made-up night, for looking at the screen.
@@ -157,6 +195,7 @@ impl GameRoom {
     /// an approved PC to ask with. Returns what to pop up.
     pub(super) fn poll(&mut self, ctx: &egui::Context, signed_in: bool, igloo: &mut Igloo, friends: &[Friend], notes: &mut Notifications) -> Vec<News> {
         self.pay_solo(igloo, notes);
+        self.count_solo(igloo);
         if !signed_in {
             self.give_up_pot(false, igloo, notes);
             return Vec::new();
@@ -172,6 +211,11 @@ impl GameRoom {
                 self.heard_night(&answer.night, friends);
                 self.settle_pots(&answer, sure, igloo, notes);
                 self.pay(&answer.night.dues, igloo, notes);
+                for room in &answer.rooms {
+                    if stats::room_due(igloo.get(), room) {
+                        igloo.update(|i| stats::room(i, room, false));
+                    }
+                }
             }
         }
         self.give_up_pot(true, igloo, notes);
@@ -193,8 +237,33 @@ impl GameRoom {
         for (id, won) in done {
             self.tell_owner(id, won);
             let shells = igloo.update(|i| economy::solo_game(i, id, won));
+            self.tell_away(id, won);
             if !shells.is_zero() {
                 notes.push(Level::Success, format!("Mr. Walrus paid you {} shells", shells.words()), "For your first game against the buddies today.");
+            }
+        }
+    }
+
+    /// The friend whose buddy was played against hears how it went.
+    fn tell_away(&self, id: u64, won: bool) {
+        // Chess says its own (`tell_owner`).
+        let Some(room) = self.solo.iter().find(|r| r.id == id && r.kind().game != NightGame::Chess) else { return };
+        let winners = room.shown(ME, now_ms()).winners;
+        let real = |i: usize| room.seats().get(i).filter(|s| s.buddy.is_some() && !s.key.starts_with("twin-"));
+        // The buddy that won; if the player did, the first one at the table.
+        let buddy = if won { (0..room.seats().len()).find_map(real) } else { winners.first().and_then(|&w| real(w)) };
+        if let (Some(buddy), Some(game)) = (buddy, serde_json::to_value(room.kind().game).ok().as_ref().and_then(Value::as_str)) {
+            crate::services::talk::post_away(game, &buddy.key, won);
+        }
+    }
+
+    /// The play counters of the games against buddies.
+    fn count_solo(&mut self, igloo: &mut Igloo) {
+        let now = now_ms();
+        for room in self.solo.iter().filter(|r| r.over() || r.kind().game == NightGame::Dice) {
+            let shown = room.shown(ME, now);
+            if stats::room_due(igloo.get(), &shown) {
+                igloo.update(|i| stats::room(i, &shown, true));
             }
         }
     }
@@ -323,7 +392,10 @@ impl GameRoom {
         }
         let now = now_ms();
         let id = SOLO + now;
-        let mut room = Room::open(id, kind, ME, Vec::new(), options, now);
+        // The rules are told it is solo; "Play again" asks the same again.
+        let mut told = options.as_object().cloned().unwrap_or_default();
+        told.insert("solo".to_owned(), Value::Bool(true));
+        let mut room = Room::open(id, kind, ME, Vec::new(), Value::Object(told), now);
         let mut pals: Vec<(String, BotStyle)> = friends.iter().map(|f| (f.key.clone(), style(&Dressed::from_card(&f.card)))).collect();
         // No friends yet: the player's own buddy's twin makes up the numbers.
         let own = style(&desk.dressed());
@@ -354,7 +426,10 @@ impl GameRoom {
         }
         kit::page_scroll(ui, |ui| {
             let who = Who::of(desk.settings.get());
-            nav = header(ui, Page::GameNight, "Play with the boys", "Game Night", desk.igloo.get(), &who);
+            nav = header(ui, Page::GameNight, "Play with the boys", "Mr. Walrus's game room", desk.igloo.get(), &who);
+            if all_games_pressed(ui.ctx()) {
+                self.at = None;
+            }
             match self.at.as_ref().map(|a| a.0) {
                 Some(id) if self.room(id).is_some() => self.table(ui, id, desk, friends),
                 _ if self.side.show(ui, desk, friends) => {}
@@ -362,7 +437,9 @@ impl GameRoom {
                     // A table asked for a moment ago, now there.
                     self.arrive();
                     self.night(ui, desk, friends);
-                    self.list(ui, desk, friends);
+                    if let Some(go) = self.list(ui, desk, friends) {
+                        nav = Some(go);
+                    }
                 }
             }
         })});
@@ -459,7 +536,7 @@ impl GameRoom {
     }
 
     /// The games to open, and the tables there are.
-    fn list(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend]) {
+    fn list(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend]) -> Option<Nav> {
         let here: Vec<RoomView> = self
             .solo
             .iter()
@@ -504,43 +581,63 @@ impl GameRoom {
             });
             ui.add_space(space::S);
         }
-        let mut any = false;
-        for kind in kinds() {
-            let Some((Look { about, color }, choices)) = screen(kind.game) else { continue };
-            any = true;
-            kit::card(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(kind.name).font(text_strong(18.0)).color(color()));
-                    ui.label(RichText::new(about).font(text(13.0)).color(kit::pal::muted()));
-                });
-                // The same screen each frame, so that its choices stay.
-                let screen = self.screens.entry(kind.game as u64).or_insert_with(|| choices);
-                let options = screen.options(ui);
-                let stake = self.buy_ins(ui, desk.igloo.get(), kind);
-                let slow = stake > 0 && kind.by_post(&options);
-                if slow {
-                    pot::note(ui, "A game over days is for fun only.");
-                }
-                ui.horizontal(|ui| {
-                    let label = if stake > 0 { format!("Open a table, {}", pot::amount(stake)) } else { "Open a table".to_owned() };
-                    let can = match stake {
-                        0 => self.service.is_some(),
-                        n => !slow && self.free() && self.off(desk.igloo.get(), n).is_none(),
-                    };
-                    if kit::primary_button(ui, &label, can) {
-                        self.open_table(desk.igloo, kind, stake, options.clone());
+        let mut nav = None;
+        let mut picked = false;
+        grid(ui, &shelf(), 130.0, 4, 112.0, |ui, rect, i, &(choice, name, color, picture)| {
+            let on = matches!(choice, Choice::Table(game) if self.chosen == Some(game));
+            let response = pick_box(ui, rect, ("shelf", i), name, on, true);
+            let art = Rect::from_min_max(rect.min + vec2(12.0, 14.0), pos2(rect.right() - 12.0, rect.bottom() - 36.0));
+            picture(ui.painter(), art, color);
+            ui.painter().text(pos2(rect.center().x, rect.bottom() - 18.0), Align2::CENTER_CENTER, name, text_strong(15.0), color);
+            if response.clicked() {
+                match choice {
+                    Choice::Page(page) => nav = Some(Nav::Go(page)),
+                    Choice::Table(game) => {
+                        self.chosen = Some(game);
+                        picked = true;
                         ui.ctx().request_repaint();
                     }
-                    if kind.pot != Pot::Only && kind.fill > 0 && kit::secondary_button(ui, "Against buddies", true) {
-                        self.open_solo(kind.game, options, desk, friends);
-                    }
-                });
+                }
+            }
+        });
+        ui.add_space(space::M);
+        let Some((kind, Look { about, color, .. }, choices)) = self.chosen.and_then(|g| Some((kind_of(g)?, screen(g)?))).map(|(k, (l, s))| (k, l, s)) else {
+            ui.label(RichText::new("Pick a game to open a table.").font(text(14.0)).color(kit::pal::muted()));
+            return nav;
+        };
+        let card = kit::card(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new(kind.name).font(text_strong(18.0)).color(color()));
+            ui.label(RichText::new(about).font(text(13.0)).color(kit::pal::muted()));
+            // The same screen each frame, so that its choices stay.
+            let screen = self.screens.entry(kind.game as u64).or_insert_with(|| choices);
+            let options = screen.options(ui);
+            let stake = self.buy_ins(ui, desk.igloo.get(), kind);
+            let slow = stake > 0 && kind.by_post(&options);
+            if slow {
+                pot::note(ui, "A game over days is for fun only.");
+            }
+            ui.horizontal(|ui| {
+                let label = if stake > 0 { format!("Open a table, {}", pot::amount(stake)) } else { "Open a table".to_owned() };
+                let can = match stake {
+                    0 => self.service.is_some(),
+                    n => !slow && self.free() && self.off(desk.igloo.get(), n).is_none(),
+                };
+                if kit::primary_button(ui, &label, can) {
+                    self.open_table(desk.igloo, kind, stake, options.clone());
+                    ui.ctx().request_repaint();
+                }
+                if kind.pot != Pot::Only && kind.fill > 0 && kit::secondary_button(ui, "Against buddies", true) {
+                    self.open_solo(kind.game, options, desk, friends);
+                }
             });
-            ui.add_space(space::S);
+        });
+        // Into view, where the window is low.
+        if picked {
+            let how = if desk.moves { egui::style::ScrollAnimation::default() } else { egui::style::ScrollAnimation::none() };
+            card.response.scroll_to_me_animation(None, how);
         }
-        if !any {
-            ui.label(RichText::new("More games are on the way.").font(text(14.0)).color(kit::pal::muted()));
-        }
+        nav
     }
 
     /// One table: waiting for the start, or the game.
@@ -609,6 +706,11 @@ impl GameRoom {
                     pot::note(ui, &why);
                 }
             }
+            return;
+        }
+        if room.over && id >= SOLO && kit::primary_button(ui, "Play again", true) {
+            let options = self.solo.iter().find(|r| r.id == id).map_or(Value::Null, |r| r.save().options().clone());
+            self.open_solo(room.game, options, desk, friends);
             return;
         }
         let Some(view) = &room.view else { return };

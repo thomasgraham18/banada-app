@@ -140,7 +140,7 @@ impl Felt {
             _ => Walrus::Calm,
         };
         let walrus = h * 0.235 * 1.15;
-        igloo_art::paint_walrus(&painter, pos2(cx, edge), walrus, face, Default::default());
+        igloo_art::paint_walrus(&painter, pos2(cx, edge), walrus, face, crate::shell::games::at_the_table(ui, scene.moves));
         let left = cx + walrus / 2.0 + 20.0;
         let galley = painter.layout(scene.walrus.to_owned(), text((13.0 * u).max(11.0)), kit::pal::text(), (rect.right() - left - 34.0).min(250.0));
         let middle = rect.top() + (edge - rect.top()) / 2.0;
