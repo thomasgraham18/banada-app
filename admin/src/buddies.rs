@@ -35,6 +35,7 @@ use banada_core::{
     identity::clean_name,
     visit::{is_back_id, Ask, Kind, Reply, Word, MAX_KEY},
     hands::{self as daily, Answer},
+    hatch,
     pc_card::{PackNews, PcCard},
     village::clean_spot,
     gamenight_result::NightGame,
@@ -82,6 +83,9 @@ struct Kept {
     /// How far along Discord thinks it is, in growth points.
     #[serde(default)]
     told_growth: u32,
+    /// The stage Discord knows. `None`: kept before this, by `told_growth`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    told_stage: Option<Stage>,
     /// The achievements Discord knows.
     #[serde(default)]
     told_feats: Vec<String>,
@@ -161,11 +165,17 @@ impl Kept {
         self.species().into_iter().chain(offer)
     }
 
+    /// The stage Discord knows. Kept from before it was written down, nobody
+    /// was past a Fledgling.
+    fn told(&self) -> Stage {
+        self.told_stage.unwrap_or_else(|| Stage::at(self.told_growth).min(Stage::Fledgling))
+    }
+
     /// What happened since Discord last heard, once it has welcomed it.
     fn grew(&self) -> Option<What> {
         let card = self.card.as_ref()?;
         // One set by hand (testing) is no news for Discord.
-        let stage = Some(card.natural_stage()).filter(|s| *s > Stage::at(self.told_growth));
+        let stage = Some(card.natural_stage()).filter(|s| *s > self.told());
         let feats: Vec<Feat> =
             card.feats.iter().filter(|w| !self.told_feats.contains(w)).filter_map(|w| Feat::of(w)).collect();
         (stage.is_some() || !feats.is_empty()).then_some(What::Grew { stage, feats })
@@ -181,6 +191,8 @@ struct State {
     tried: HashMap<String, u64>,
     visits: Book,
     hands: hands::Book,
+    /// The shapes each friend was just offered, and until when.
+    offers: HashMap<String, (Vec<Species>, u64)>,
 }
 
 /// The last word from one PC.
@@ -615,6 +627,7 @@ impl Lineup {
                 let (told_growth, told_feats) = (growth(card.days, card.extra), card.feats.clone());
                 let mut kept = Kept {
                     claimed: is_account.then(|| card.buddy.species.word().to_owned()),
+                    told_stage: Some(card.natural_stage()),
                     card: Some(card), hatched: now, told: false, told_growth, told_feats, keep: keep.clone(), purse, got: Vec::new(), last: now,
                     visitors: None,
                     replies: post.replies,
@@ -961,7 +974,10 @@ impl Lineup {
     /// What an account's buddy is so far.
     pub fn keep_of(&self, account: &str) -> Option<Keep> {
         let state = self.locked();
-        state.kept.get(account)?.keep.clone()
+        let wipe = last_wipe(&self.dir).number;
+        // One from before the newest reset is already gone (`read_kept`), but
+        // this server may have read it before the reset.
+        state.kept.get(account).filter(|k| k.wipe >= wipe)?.keep.clone().map(|keep| Keep { wipe, ..keep })
     }
 
     /// Someone signed in on a PC that may have had a buddy of its own: it
@@ -1002,6 +1018,7 @@ impl Lineup {
                     have.visitors = Some(false);
                 }
                 have.told_growth = have.told_growth.max(pc.told_growth);
+            have.told_stage = Some(have.told().max(pc.told()));
                 have.night = have.night.or(pc.night);
                 if have.spot.is_empty() {
                     (have.spot, have.spot_by) = (std::mem::take(&mut pc.spot), pc.spot_by.clone());
@@ -1073,6 +1090,7 @@ impl Lineup {
                 What::Hatched { .. } => kept.told = true,
                 What::Grew { .. } => {
                     kept.told_growth = kept.told_growth.max(growth(news.card.days, news.card.extra));
+                    kept.told_stage = kept.told_stage.max(Some(news.card.natural_stage()));
                     for feat in &news.card.feats {
                         if !kept.told_feats.contains(feat) {
                             kept.told_feats.push(feat.clone());
@@ -1284,6 +1302,25 @@ fn taken_by_others(state: &State, people: &People, except: &str) -> Vec<Species>
     taken
 }
 
+impl Lineup {
+    /// Three shapes for `key` out of the animals its app can draw (`hatch`).
+    /// The same three while they are held, and nobody else is offered them
+    /// meanwhile.
+    pub fn offer(&self, key: &str, can: &[Species], of_the_ice: bool, people: &People, now: u64) -> Vec<Species> {
+        let mut state = self.locked();
+        state.offers.retain(|_, (_, until)| *until > now);
+        let mut held = taken_by_others(&state, people, key);
+        held.extend(state.offers.iter().filter(|(k, _)| k.as_str() != key).flat_map(|(_, (s, _))| s.iter().copied()));
+        let before = state.offers.get(key).map(|(shapes, _)| shapes.clone()).unwrap_or_default();
+        // Asked again: what was offered stays, unless it is no longer theirs to have.
+        let ice = of_the_ice && can.iter().any(|s| Species::ICE.contains(s));
+        let still = !before.is_empty() && before.iter().all(|s| can.contains(s) && Species::ICE.contains(s) == ice);
+        let shapes = if still { before } else { hatch::pick(can, of_the_ice, &held) };
+        state.offers.insert(key.to_owned(), (shapes.clone(), now + hatch::HOLD_SECS));
+        shapes
+    }
+}
+
 /// How many species are claimed, and how many there are (for the owner's
 /// Buddies page: once all are claimed, new friends get a repeat).
 pub fn claimed(dir: &Path, accounts: &crate::accounts::Accounts) -> (usize, usize) {
@@ -1479,7 +1516,7 @@ mod tests {
             let got = got.iter().map(|g| (*g).to_owned()).collect();
             serde_json::to_vec(&CardPost { card, purse, got, ..CardPost::default() }).unwrap()
         };
-        let purse = Purse { shells: 120, sardines: 2, owned: vec!["bow_tie".into(), "Not A Word".into()], ..Purse::default() };
+        let purse = Purse { shells: 120u32.into(), sardines: 2, owned: vec!["bow_tie".into(), "Not A Word".into()], ..Purse::default() };
         let answer = lineup.post(SAM, SAM, true, &post(Some(purse.clone()), &[]), &people, NOW).unwrap();
         assert!(!answer.contains("shells") && !answer.contains("gifts"));
         let row = rows(&dir).into_iter().find(|r| r.key == SAM).unwrap();
@@ -1490,7 +1527,7 @@ mod tests {
 
         // The owner sends 50 shells and takes a sardine; a gift of nothing is refused.
         assert!(send_gift(&dir, SAM, Gift::default(), NOW).is_err());
-        let gift = Gift { shells: 50, sardines: -1, give: vec!["sled".into()], ..Gift::default() };
+        let gift = Gift { shells: 50.into(), sardines: -1, give: vec!["sled".into()], ..Gift::default() };
         let id = send_gift(&dir, SAM, gift, NOW + 1).unwrap();
         let other = send_gift(&dir, SAM, Gift { jellies: 1, ..Gift::default() }, NOW + 2).unwrap();
         assert_ne!(id, other);
@@ -1498,7 +1535,7 @@ mod tests {
         let answer = lineup.post(SAM, SAM, true, &post(Some(purse.clone()), &[]), &people, NOW + 60).unwrap();
         let gifts = banada_core::buddy::parse_gifts(answer.as_bytes());
         assert_eq!(gifts.len(), 1);
-        assert_eq!((gifts[0].id.as_str(), gifts[0].shells, gifts[0].sardines), (id.as_str(), 50, -1));
+        assert_eq!((gifts[0].id.as_str(), gifts[0].shells, gifts[0].sardines), (id.as_str(), 50.into(), -1));
         assert!(parse_lineup(answer.as_bytes()).is_some(), "still a lineup");
         // Still there until the app says it got it; then never again.
         assert_eq!(banada_core::buddy::parse_gifts(lineup.post(SAM, SAM, true, &post(None, &[]), &people, NOW + 61).unwrap().as_bytes()).len(), 1);
@@ -1798,7 +1835,7 @@ mod tests {
         let (dir, people) = setup("grew");
         let lineup = Lineup::open(&dir);
         // What it brought along is no news, its hatch is.
-        lineup.post(SAM, SAM, true, &grown("Pixel", 0, 9, 0, &["unpacked"]), &people, NOW).unwrap();
+        lineup.post(SAM, SAM, true, &grown("Pixel", 0, 4, 0, &["unpacked"]), &people, NOW).unwrap();
         let hatch = lineup.news(SAM, &people, NOW).unwrap();
         lineup.told(&hatch);
         assert!(!lineup.maybe_news(SAM));
@@ -1817,7 +1854,8 @@ mod tests {
         assert!(!lineup.maybe_news(SAM));
         // Nobody is an elder yet, whatever an app says.
         lineup.post(SAM, SAM, true, &grown("Pixel", 0, 5000, 90_000, &["handy"]), &people, NOW + 9120).unwrap();
-        assert_eq!(lineup.news(SAM, &people, NOW + 9120), None);
+        let news = lineup.news(SAM, &people, NOW + 9120).unwrap();
+        assert_eq!(news.what, What::Grew { stage: Some(Stage::Grown), feats: vec![] });
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1852,7 +1890,7 @@ mod tests {
         // A change to the old buddy that hasn't arrived, and shells.
         let edit = banada_core::buddy::Edit { name: Some("Waffles".into()), ..Default::default() };
         send_gift(&dir, &sam.id, Gift { edit: Some(edit), ..Gift::default() }, NOW + 1).unwrap();
-        send_gift(&dir, &sam.id, Gift { shells: 50, ..Gift::default() }, NOW + 2).unwrap();
+        send_gift(&dir, &sam.id, Gift { shells: 50.into(), ..Gift::default() }, NOW + 2).unwrap();
 
         assert_eq!(wipe(&dir, false, NOW + 10).unwrap(), 1);
         assert!(rows(&dir).is_empty() && dir.join("buddies-before-wipe-1.json").exists());
@@ -1862,7 +1900,7 @@ mod tests {
         assert_eq!(parse_wipe(answer.as_bytes()), Some(Wipe { number: 1, at: NOW + 10, everything: 0 }));
         assert!(parse_lineup(answer.as_bytes()).unwrap().is_empty() && rows(&dir).is_empty());
         let gifts = parse_gifts(answer.as_bytes());
-        assert_eq!((gifts.len(), gifts[0].shells), (1, 50), "the shells still come, the rename doesn't");
+        assert_eq!((gifts.len(), gifts[0].shells), (1, 50.into()), "the shells still come, the rename doesn't");
         // The new buddy is kept, and it is all that is.
         let answer = lineup.post(&sam.id, SAM, true, &send("Bolt", 1), &people, NOW + 30).unwrap();
         assert_eq!(parse_lineup(answer.as_bytes()).unwrap()[0].card.name, "Bolt");
@@ -2108,7 +2146,7 @@ mod tests {
 
     /// Check in as a buddy `past` points past Elder (below it if negative).
     fn check_in(lineup: &Lineup, people: &People, id: &str, past: i32, got: &[String], now: u64) -> String {
-        let days = u32::try_from(250 + past.div_euclid(10)).unwrap();
+        let days = u32::try_from(180 + past.div_euclid(10)).unwrap();
         let card = Card { name: id[..1].into(), buddy: Buddy::of(id), days, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
         let post = CardPost { card: Some(card), got: got.to_vec(), visitors: Some(true), edits: true, ..CardPost::default() };
         lineup.post(id, id, true, &serde_json::to_vec(&post).unwrap(), people, now).unwrap()

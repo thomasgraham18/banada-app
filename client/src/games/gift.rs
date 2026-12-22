@@ -3,7 +3,10 @@
 //! lineup (`services::friends`); each is put in once, by its id, and taking
 //! never goes below nothing.
 
-use banada_core::buddy::{Gift, Purse};
+use banada_core::{
+    buddy::{Gift, Purse},
+    shells::Shells,
+};
 use banada_ui::Item;
 
 use super::{market, save::IglooSave};
@@ -43,7 +46,9 @@ pub fn apply(save: &mut IglooSave, gift: &Gift) -> Option<String> {
     save.gifts.push(gift.id.clone());
     let over = save.gifts.len().saturating_sub(REMEMBERED);
     save.gifts.drain(..over);
-    add(&mut save.shells, gift.shells);
+    let before = save.shells;
+    gift.shells.apply(&mut save.shells);
+    let came = save.shells.saturating_sub(before);
     add(&mut save.sardines, gift.sardines);
     add(&mut save.salmon, gift.salmon);
     add(&mut save.jellies, gift.jellies);
@@ -53,10 +58,12 @@ pub fn apply(save: &mut IglooSave, gift: &Gift) -> Option<String> {
             given.push(if n == 1 { format!("1 {one}") } else { format!("{n} {many}") });
         }
     };
-    count(gift.shells, "shell", "shells");
     count(gift.sardines, "sardine", "sardines");
     count(gift.salmon, "salmon", "salmon");
     count(gift.jellies, "aurora jelly", "aurora jellies");
+    if !came.is_zero() {
+        given.insert(0, came.count());
+    }
     for thing in gift.give.iter().filter_map(|w| item(w)) {
         if !save.owned.contains(&thing) {
             save.owned.push(thing);
@@ -78,7 +85,7 @@ pub fn apply(save: &mut IglooSave, gift: &Gift) -> Option<String> {
             (exact.shells, exact.sardines, exact.salmon, exact.jellies, exact.jar);
         // What was set aside is part of those shells: nothing comes back.
         if let Some(pending) = &mut save.village.pending {
-            pending.held = 0;
+            pending.held = Shells::ZERO;
         }
         save.owned = exact.owned.iter().filter_map(|w| item(w)).collect();
         let owned = &save.owned;
@@ -97,13 +104,13 @@ mod tests {
 
     #[test]
     fn the_editor_sets_the_igloo_exactly() {
-        let mut save = IglooSave { shells: 900, jar: 3, owned: vec![Item::BowTie, Item::FloeColours], out: vec![Item::BowTie], ..IglooSave::default() };
+        let mut save = IglooSave { shells: 900u32.into(), jar: 3, owned: vec![Item::BowTie, Item::FloeColours], out: vec![Item::BowTie], ..IglooSave::default() };
         save.floe = Some(banada_core::buddy::Glow::Mint);
-        let purse = Purse { shells: 5, salmon: 2, jar: 40, owned: vec!["sled".into()], ..Purse::default() };
+        let purse = Purse { shells: 5u32.into(), salmon: 2, jar: 40, owned: vec!["sled".into()], ..Purse::default() };
         let edit = banada_core::buddy::Edit { purse: Some(purse), ..Default::default() };
         let gift = Gift { id: "e1".into(), edit: Some(edit), ..Gift::default() };
         assert_eq!(apply(&mut save, &gift).as_deref(), Some(""), "quietly");
-        assert_eq!((save.shells, save.salmon, save.jar), (5, 2, 40));
+        assert_eq!((save.shells, save.salmon, save.jar), (5u32.into(), 2, 40));
         assert_eq!(save.owned, [Item::Sled]);
         assert!(save.out.is_empty() && save.floe.is_none());
     }
@@ -130,11 +137,11 @@ mod tests {
 
     #[test]
     fn a_gift_counts_once_and_taking_stops_at_nothing() {
-        let mut save = IglooSave { shells: 30, sardines: 1, owned: vec![Item::BowTie, Item::FloeColours], out: vec![Item::BowTie], ..IglooSave::default() };
+        let mut save = IglooSave { shells: 30u32.into(), sardines: 1, owned: vec![Item::BowTie, Item::FloeColours], out: vec![Item::BowTie], ..IglooSave::default() };
         save.floe = Some(banada_core::buddy::Glow::Mint);
         let gift = Gift {
             id: "g1".into(),
-            shells: 50,
+            shells: 50.into(),
             sardines: -5,
             jellies: 1,
             give: vec!["sled".into(), "bow_tie".into(), "no_such_thing".into()],
@@ -142,12 +149,12 @@ mod tests {
             ..Gift::default()
         };
         assert_eq!(apply(&mut save, &gift).as_deref(), Some("50 shells, 1 aurora jelly, little sled"));
-        assert_eq!((save.shells, save.sardines, save.jellies), (80, 0, 1));
+        assert_eq!((save.shells, save.sardines, save.jellies), (80u32.into(), 0, 1));
         assert_eq!(save.owned, [Item::BowTie, Item::Sled]);
         assert_eq!(save.floe, None);
         assert_eq!(apply(&mut save, &gift), None, "only once");
         assert_eq!(save.shells, 80);
-        let take = Gift { id: "g2".into(), shells: -1000, take: vec!["bow_tie".into()], ..Gift::default() };
+        let take = Gift { id: "g2".into(), shells: (-1000).into(), take: vec!["bow_tie".into()], ..Gift::default() };
         assert_eq!(apply(&mut save, &take).as_deref(), Some(""));
         assert_eq!(save.shells, 0);
         assert!(save.out.is_empty() && save.owned == [Item::Sled]);

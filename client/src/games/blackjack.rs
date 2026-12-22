@@ -3,6 +3,8 @@
 
 pub use banada_core::blackjack::*;
 
+use banada_core::shells::Shells;
+
 use super::save::IglooSave;
 
 impl Bank for IglooSave {
@@ -24,7 +26,10 @@ impl Bank for IglooSave {
 
     fn take(&mut self, stake: Stake) {
         match stake {
-            Stake::Shells(n) => self.shells -= n,
+            Stake::Shells(n) => {
+                let paid = self.shells.pay(n);
+                debug_assert!(paid, "only after `affords`");
+            }
             Stake::Sardine => self.sardines -= 1,
             Stake::Salmon => self.salmon -= 1,
         }
@@ -32,7 +37,7 @@ impl Bank for IglooSave {
 
     fn give(&mut self, stake: Stake, times: u32) {
         match stake {
-            Stake::Shells(n) => self.shells = self.shells.saturating_add(n.saturating_mul(times)),
+            Stake::Shells(n) => self.shells += Shells::from(n).times(times.into()),
             Stake::Sardine => self.sardines += times,
             Stake::Salmon => self.salmon += times,
         }
@@ -45,7 +50,7 @@ mod tests {
 
     #[test]
     fn the_igloo_pays_from_its_own_purse() {
-        let mut s = IglooSave { shells: 100, sardines: 1, salmon: 1, jellies: 5, ..Default::default() };
+        let mut s = IglooSave { shells: 100u32.into(), sardines: 1, salmon: 1, jellies: 5, ..Default::default() };
         for stake in [Stake::Shells(100), Stake::Sardine, Stake::Salmon] {
             assert!(s.affords(stake));
             s.take(stake);
@@ -54,13 +59,13 @@ mod tests {
         s.give(Stake::Shells(25), 2);
         s.give(Stake::Sardine, 2);
         s.give(Stake::Salmon, 3);
-        assert_eq!((s.shells, s.sardines, s.salmon, s.jellies), (50, 2, 3, 5));
+        assert_eq!((s.shells, s.sardines, s.salmon, s.jellies), (50u32.into(), 2, 3, 5));
     }
 
     /// `igloo.json` keeps the table as it was before the rules moved to core.
     #[test]
     fn the_table_is_saved_as_before() {
-        let mut s = IglooSave { shells: 100, ..Default::default() };
+        let mut s = IglooSave { shells: 100u32.into(), ..Default::default() };
         set_up(&mut s, Stake::Shells(25), &[8, 24], &[&[9, 29]]);
         let text = serde_json::to_string(&s.table).unwrap();
         let hand = r#"{"cards":[9,29],"doubled":false,"done":false,"outcome":null}"#;

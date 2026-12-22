@@ -17,7 +17,7 @@ use banada_admin::{
 use banada_ui::{self as kit, portrait::Portraits, Tone};
 use eframe::egui::{self, vec2, Align, Layout, RichText};
 
-use crate::{app::App, help, theme::*};
+use crate::{app::App, help, layout, theme::*};
 
 #[derive(Default)]
 pub struct AccountsUi {
@@ -77,6 +77,11 @@ pub enum Action {
 }
 
 impl AccountsUi {
+    /// How many signed in.
+    pub fn people(&self) -> usize {
+        self.all.accounts.len()
+    }
+
     pub fn owner_of(&self, install_id: &str) -> Option<&str> {
         self.all.of_device(install_id).map(String::as_str)
     }
@@ -140,46 +145,49 @@ fn not_signed_in(all: &Accounts, access: &Access, labels: &BTreeMap<String, Stri
 
 pub fn draw(ui: &mut egui::Ui, state: &mut AccountsUi, access: &Access, friends: &[Friend]) -> Option<Action> {
     let mut action = None;
-    kit::card(ui, |ui| {
-        ui.label(RichText::new("People").font(bold(16.0)).color(kit::pal::text()));
-        if let Some(why) = &state.error {
-            ui.label(RichText::new(format!("Can't show who signed in: {why}. Until it is fixed, nobody can sign in.")).color(kit::pal::error()));
-            return;
-        }
-        ui.label(
-            RichText::new(
-                "Everyone who signed in with Discord. Whoever has the role you picked (Health page) is approved \
-                 without asking, for as long as they have it; approve anyone else here. \"Keep approved\" makes an \
-                 approval yours, whatever their roles. Approval you remove stays removed until you approve them \
-                 again. Approving or blocking someone counts for all their PCs.",
-            )
-            .color(kit::pal::text_body()),
+    if let Some(why) = &state.error {
+        ui.label(RichText::new(format!("Can't show who signed in: {why}. Until it is fixed, nobody can sign in.")).color(kit::pal::error()));
+        return None;
+    }
+    layout::card(ui, "Signing in", |_| (), |ui| {
+        ui.label(RichText::new("Approving or blocking someone counts for all their PCs.").color(kit::pal::muted())).on_hover_text(
+            "Everyone who signed in with Discord. Whoever has the role you picked (Setup page) is approved without \
+             asking, for as long as they have it; approve anyone else here. \"Keep approved\" makes an approval \
+             yours, whatever their roles. Approval you remove stays removed until you approve them again.",
         );
         if let Some(a) = minecraft_switch(ui, &state.minecraft, state.minecraft_problem.as_deref()) {
             action = Some(a);
         }
-        let now = usage::now_secs();
-        for (id, account) in &state.all.accounts {
-            ui.add_space(10.0);
-            kit::divider(ui);
-            ui.add_space(10.0);
-            let typed = state.names.entry(id.clone()).or_insert_with(|| account.label.clone().unwrap_or_default());
-            let asking = state.asking.as_ref() == Some(id);
-            let (minecraft, same_name) = (state.minecraft.on, state.alike.contains(id));
-            if let Some(a) = person(ui, id, account, &state.all, friends, now, asking, typed, &mut state.portraits, minecraft, &mut state.mc_names, same_name) {
-                action = Some(a);
-            }
-        }
-        let waiting = not_signed_in(&state.all, access, &state.labels);
-        if !waiting.is_empty() {
-            ui.add_space(10.0);
-            kit::divider(ui);
-            ui.add_space(10.0);
-            ui.label(RichText::new(format!("Not signed in yet ({})", waiting.len())).font(bold(14.0)).color(kit::pal::text()));
-            ui.label(RichText::new(waiting.join(", ")).color(kit::pal::text_body()));
-            ui.label(RichText::new("Their Banada still works as before, until signing in is needed (Health page).").color(kit::pal::muted()));
-        }
     });
+    ui.add_space(kit::BOARD_GAP);
+    let now = usage::now_secs();
+    let ids: Vec<&String> = state.all.accounts.keys().collect();
+    let cards = kit::alternating(0..ids.len());
+    let all = &state.all;
+    let (portraits, mc_names, names) = (&mut state.portraits, &mut state.mc_names, &mut state.names);
+    let (asking_for, minecraft, alike) = (&state.asking, state.minecraft.on, &state.alike);
+    kit::board(ui, 0.5, &cards, |ui, n| {
+        let id = ids[n];
+        let account = &all.accounts[id];
+        let typed = names.entry(id.clone()).or_insert_with(|| account.label.clone().unwrap_or_default());
+        let asking = asking_for.as_ref() == Some(id);
+        kit::card_frame().inner_margin(16).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.push_id(id, |ui| {
+                if let Some(a) = person(ui, id, account, all, friends, now, asking, typed, portraits, minecraft, mc_names, alike.contains(id)) {
+                    action = Some(a);
+                }
+            });
+        });
+    });
+    let waiting = not_signed_in(&state.all, access, &state.labels);
+    if !waiting.is_empty() {
+        layout::card(ui, &format!("Not signed in yet ({})", waiting.len()), |_| (), |ui| {
+            ui.label(RichText::new(waiting.join(", ")).color(kit::pal::text_body()));
+            ui.label(RichText::new("Their Banada still works as before, until signing in is needed (Setup page).").color(kit::pal::muted()));
+        });
+    }
     action
 }
 
@@ -370,14 +378,17 @@ fn person(
     }
     ui.add_space(4.0);
     ui.allocate_ui_with_layout(vec2(ui.available_width(), 40.0), Layout::right_to_left(Align::Center), |ui| {
+        if outline_button(ui, "Save name", true) {
+            action = Some(Action::Rename(who(), typed.clone()));
+        }
+        text_field_hint(ui, typed, true, "Your name for them (empty: their Discord name)");
+    });
+    ui.horizontal_wrapped(|ui| {
         if account.blocked {
             if outline_button(ui, "Unblock", true) {
                 action = Some(Action::Block(who(), false));
             }
         } else {
-            if outline_button(ui, "Block", !asking) {
-                action = Some(Action::AskBlock(who()));
-            }
             let theirs = account.approved && account.approved_by != Some(ApprovedBy::Owner);
             if (!account.approved && primary_button(ui, "Approve", true)) || (theirs && primary_button(ui, "Keep approved", true)) {
                 action = Some(Action::Approve(who()));
@@ -385,11 +396,10 @@ fn person(
             if account.approved && outline_button(ui, "Remove approval", true) {
                 action = Some(Action::Unapprove(who()));
             }
+            if outline_button(ui, "Block", !asking) {
+                action = Some(Action::AskBlock(who()));
+            }
         }
-        if outline_button(ui, "Save name", true) {
-            action = Some(Action::Rename(who(), typed.clone()));
-        }
-        text_field_hint(ui, typed, true, "Your name for them (empty: their Discord name)");
     });
     action
 }

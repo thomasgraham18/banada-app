@@ -1,8 +1,7 @@
-//! The Health page: the things that can really hurt, in one place. Are the
-//! signing keys on this PC, the ones Banada trusts, and backed up? Is the
-//! background server the same version as this tool? Can friends reach the
-//! site, and is it sound? Which app version does each friend run? And the
-//! card that releases Banada (`release_card`).
+//! The things that can really hurt: are the signing keys on this PC, the
+//! ones Banada trusts, and backed up? Is the background server the same
+//! version as this tool, and is the site sound? Which app version does each
+//! friend run? Shown on Today and Setup.
 
 use std::{
     path::PathBuf,
@@ -15,13 +14,9 @@ use banada_admin::{
     usage,
 };
 use banada_ui as kit;
-use eframe::egui::{self, Align, Layout, Margin, RichText};
+use eframe::egui::{self, RichText};
 
-use crate::{
-    app::{chrome, App, Screen},
-    mods_page::message_line,
-    theme::*,
-};
+use crate::{app::App, layout, theme::*};
 
 /// The keys Banada trusts, built in here too so the page can compare.
 const CONTENT_PUBLIC_KEY: &str = include_str!("../../client/content_pubkey.txt");
@@ -30,7 +25,7 @@ const RELEASE_PUBLIC_KEY: &str = include_str!("../../client/release_pubkey.txt")
 /// Ask again after this many days since the last key backup.
 const BACKUP_EVERY_DAYS: u64 = 90;
 
-/// What the page shows, read when it opens (and on Refresh).
+/// What is shown, read at first use (and after Refresh).
 pub struct Health {
     content_key: Option<KeyState>,
     release_key: Option<KeyState>,
@@ -124,171 +119,73 @@ pub fn needs_attention(app: &mut App) -> bool {
     !app.health.as_ref().is_some_and(Health::keys_ok) || !backed_up
 }
 
-pub fn draw(app: &mut App, ui: &mut egui::Ui) {
-    chrome(ui, app, Screen::Health);
-    if app.usage.is_none() {
-        if let Some(ws) = &app.ws {
-            let dir = usage::dir_for_site(&ws.site());
-            app.usage = Some(usage::summarize(&dir));
+/// The facts, read now if they haven't been.
+pub fn facts(app: &mut App) -> &mut Health {
+    if app.health.is_none() {
+        app.health = Some(Health::load(app));
+    }
+    app.health.as_mut().expect("just set")
+}
+
+/// When the keys were last confirmed as backed up, in words, and whether that
+/// is recent enough.
+fn backup_words(app: &App) -> (String, bool) {
+    let now = usage::now_secs();
+    match app.config.keys_backed_up {
+        None => ("Never confirmed as backed up.".to_owned(), false),
+        Some(t) => (format!("Backed up {}.", usage::format_ago(t, now)), health::days_between(t, now) < BACKUP_EVERY_DAYS),
+    }
+}
+
+/// What is wrong with the signing keys, if anything.
+pub fn key_trouble(app: &mut App) -> Option<&'static str> {
+    if !facts(app).keys_ok() {
+        Some("A signing key is missing or isn't the one Banada trusts.")
+    } else if !backup_words(app).1 {
+        Some("The signing keys haven't been backed up lately.")
+    } else {
+        None
+    }
+}
+
+/// What is wrong with the background server or the last site check.
+pub fn server_trouble(app: &mut App) -> Vec<String> {
+    let h = facts(app);
+    let mine = env!("CARGO_PKG_VERSION");
+    let mut trouble = Vec::new();
+    if let Some(Ok(problems)) = &*h.site_check.lock().unwrap_or_else(|e| e.into_inner()) {
+        if !problems.is_empty() {
+            trouble.push(format!("Site check: {}.", plural(problems.len(), "problem")));
         }
     }
-    let mut refresh = false;
-    let mut backed_up = false;
-    let mut open_keys = false;
-    let mut check_site = false;
-    let mut open_profile: Option<String> = None;
-    let now = usage::now_secs();
-
-    egui::CentralPanel::default()
-        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 32, right: 32, top: 16, bottom: 16 }))
-        .show(ui, |ui| {
-            egui::ScrollArea::vertical().id_salt("health").auto_shrink([false, false]).show(ui, |ui| {
-                ui.set_max_width(ui.available_width().min(900.0));
-                // Inside the scrolling area, so the sign's glow isn't cut off.
-                ui.add_space(12.0);
-                kit::page_header_with(
-                    ui,
-                    Some("Admin · keep it running"),
-                    "Health",
-                    Some("Publishing, keys, servers, friends' versions and releases."),
-                    |ui| {
-                        refresh = outline_button(ui, "Refresh", true);
-                        ui.add_space(12.0);
-                        // The neon sign: lit while the site is being served.
-                        kit::on_air_sign(ui, app.server.is_some() || app.server_elsewhere);
-                    },
-                );
-                message_line(ui, app);
-                crate::server_page::draw_cards(app, ui);
-                let Some(h) = app.health.as_ref() else { return };
-
-                // Keys.
-                kit::card(ui, |ui| {
-                    ui.label(RichText::new("Signing keys").font(bold(16.0)).color(kit::pal::text()));
-                    ui.label(
-                        RichText::new(
-                            "Losing the content key stops every friend's Banada from taking new packs until an app \
-                             update ships a new key; losing the release key means no more app updates. Keep a copy \
-                             off this PC (a USB stick or a password manager).",
-                        )
-                        .color(kit::pal::text_body()),
-                    );
-                    ui.add_space(8.0);
-                    key_line(ui, "Content key (packs)", h.content_key.as_ref());
-                    key_line(ui, "Release key (app updates)", h.release_key.as_ref());
-                    ui.add_space(8.0);
-                    let line = match app.config.keys_backed_up {
-                        None => ("Never confirmed as backed up.".to_owned(), kit::pal::amber()),
-                        Some(t) => {
-                            let days = health::days_between(t, now);
-                            let color = if days < BACKUP_EVERY_DAYS { kit::pal::mint() } else { kit::pal::amber() };
-                            (format!("Backed up {}.", usage::format_ago(t, now)), color)
-                        }
-                    };
-                    ui.horizontal(|ui| {
-                        kit::dot(ui, line.1, 8.0);
-                        ui.label(RichText::new(line.0).color(kit::pal::text()));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            backed_up = outline_button(ui, "I backed them up today", true);
-                            open_keys = outline_button(ui, "Open key folder", true);
-                        });
-                    });
-                });
-                ui.add_space(16.0);
-
-                // Servers.
-                kit::card(ui, |ui| {
-                    ui.label(RichText::new("Background server and site check").font(bold(16.0)).color(kit::pal::text()));
-                    ui.add_space(8.0);
-                    let mine = env!("CARGO_PKG_VERSION");
-                    let server = h.server_version.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                    ui.horizontal(|ui| {
-                        let (color, words) = match server.as_deref() {
-                            None => (kit::pal::muted(), "Background server: asking…".to_owned()),
-                            Some(v) if v == mine => (kit::pal::mint(), format!("Background server {v}, same as this tool")),
-                            Some(v) if v.starts_with(|c: char| c.is_ascii_digit()) => {
-                                (kit::pal::amber(), format!("Background server {v}, this tool is {mine}: run the release script to update it"))
-                            }
-                            Some(v) => (kit::pal::muted(), format!("Background server: {v}")),
-                        };
-                        kit::dot(ui, color, 8.0);
-                        ui.label(RichText::new(words).color(kit::pal::text()));
-                    });
-                    let check = h.site_check.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                    ui.horizontal(|ui| {
-                        let (color, words) = match &check {
-                            None if app.ws.is_none() => (kit::pal::muted(), "Site check: open a workspace first".to_owned()),
-                            None if h.checking => (kit::pal::muted(), "Site check: checking every file…".to_owned()),
-                            None => (kit::pal::muted(), "Site check: not run yet".to_owned()),
-                            Some(Ok(problems)) if problems.is_empty() => (kit::pal::mint(), "Site check: every file is there and signed".to_owned()),
-                            Some(Ok(problems)) => (kit::pal::error(), format!("Site check: {}", plural(problems.len(), "problem"))),
-                            Some(Err(e)) => (kit::pal::error(), format!("Site check failed: {e}")),
-                        };
-                        kit::dot(ui, color, 8.0);
-                        ui.label(RichText::new(words).color(kit::pal::text()));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let running = h.checking && check.is_none();
-                            check_site = outline_button(ui, "Check site", app.ws.is_some() && !running);
-                        });
-                    });
-                    if let Some(Ok(problems)) = &check {
-                        for p in problems.iter().take(5) {
-                            ui.label(RichText::new(p).color(kit::pal::error()));
-                        }
-                    }
-                });
-                ui.add_space(16.0);
-
-                crate::signin_card::draw(app, ui);
-                ui.add_space(16.0);
-                let Some(h) = app.health.as_ref() else { return };
-
-                // Friends' versions.
-                kit::card(ui, |ui| {
-                    ui.label(RichText::new("Friends' app versions").font(bold(16.0)).color(kit::pal::text()));
-                    let latest = h.latest.as_deref();
-                    ui.label(
-                        RichText::new(match latest {
-                            Some(v) => format!("Friends are offered {v}."),
-                            None => "No app release on the site yet.".to_owned(),
-                        })
-                        .color(kit::pal::text_body()),
-                    );
-                    ui.add_space(8.0);
-                    let friends = app.usage.as_deref().unwrap_or(&[]);
-                    let known: Vec<_> = friends.iter().filter(|f| f.id.is_some()).collect();
-                    if known.is_empty() {
-                        ui.label(RichText::new("Nobody has opened Banada with an ID yet.").color(kit::pal::muted()));
-                    }
-                    for f in known {
-                        let version = f.version.as_deref().unwrap_or("unknown");
-                        let behind = latest.is_some_and(|l| health::is_behind(version, l));
-                        ui.horizontal(|ui| {
-                            kit::dot(ui, if behind { kit::pal::amber() } else { kit::pal::mint() }, 8.0);
-                            // The name opens their profile on the Usage page.
-                            if kit::link(ui, &f.label(), kit::pal::text(), true) {
-                                open_profile = f.id.clone();
-                            }
-                            ui.label(
-                                RichText::new(format!("{version} · seen {}", usage::format_ago(f.last_seen, now)))
-                                    .color(if behind { kit::pal::amber() } else { kit::pal::text_body() }),
-                            );
-                        });
-                    }
-                });
-                ui.add_space(16.0);
-
-                crate::release_card::draw(app, ui);
-            });
-        });
-
-    if let Some(id) = open_profile {
-        app.go(Screen::Usage);
-        app.usage_focus = Some(id);
-        return;
+    if let Some(v) = &*h.server_version.lock().unwrap_or_else(|e| e.into_inner()) {
+        if v != mine && v.starts_with(|c: char| c.is_ascii_digit()) {
+            trouble.push(format!("The background server is {v}, this tool is {mine}."));
+        }
     }
+    trouble
+}
+
+/// The signing keys and whether they are kept somewhere else.
+pub fn keys_card(app: &mut App, ui: &mut egui::Ui) {
+    let (words, recent) = backup_words(app);
+    let h = facts(app);
+    let (mut backed_up, mut open_keys) = (false, false);
+    layout::card(ui, "Signing keys", |_| (), |ui| {
+        ui.label(RichText::new("Keep a copy of both off this PC.").color(kit::pal::muted())).on_hover_text(
+            "Losing the content key stops every friend's Banada from taking new packs until an app update ships a \
+             new key; losing the release key means no more app updates. A USB stick or a password manager will do.",
+        );
+        key_line(ui, "Content key (packs)", h.content_key.as_ref());
+        key_line(ui, "Release key (app updates)", h.release_key.as_ref());
+        let color = if recent { kit::pal::mint() } else { kit::pal::amber() };
+        layout::line_row(ui, color, &words, |ui| {
+            backed_up = kit::small_button(ui, "I backed them up today", true);
+            open_keys = kit::small_button(ui, "Open key folder", true);
+        });
+    });
     if backed_up {
-        app.config.keys_backed_up = Some(now);
+        app.config.keys_backed_up = Some(usage::now_secs());
         crate::config::save(&app.config);
     }
     if open_keys {
@@ -296,16 +193,103 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             let _ = std::process::Command::new("explorer.exe").arg(dir).spawn();
         }
     }
+}
+
+/// This PC's server, the public address, the background server and the site check.
+pub fn site_card(app: &mut App, ui: &mut egui::Ui) {
+    let has_workspace = app.ws.is_some();
+    let mut check_site = false;
+    layout::card(ui, "Site and background server", |_| (), |ui| {
+        crate::server_page::server_lines(app, ui);
+        kit::divider(ui);
+        let h = facts(app);
+        let mine = env!("CARGO_PKG_VERSION");
+        let server = h.server_version.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let (color, words) = match server.as_deref() {
+            None => (kit::pal::muted(), "Background server: asking…".to_owned()),
+            Some(v) if v == mine => (kit::pal::mint(), format!("Background server {v}, same as this tool")),
+            Some(v) if v.starts_with(|c: char| c.is_ascii_digit()) => {
+                (kit::pal::amber(), format!("Background server {v}, this tool is {mine}: run the release script to update it"))
+            }
+            Some(v) => (kit::pal::muted(), format!("Background server: {v}")),
+        };
+        layout::line_row(ui, color, &words, |_| ());
+        let check = h.site_check.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let (color, words) = match &check {
+            None if !has_workspace => (kit::pal::muted(), "Site check: open a workspace first".to_owned()),
+            None if h.checking => (kit::pal::muted(), "Site check: checking every file…".to_owned()),
+            None => (kit::pal::muted(), "Site check: not run yet".to_owned()),
+            Some(Ok(problems)) if problems.is_empty() => (kit::pal::mint(), "Site check: every file is there and signed".to_owned()),
+            Some(Ok(problems)) => (kit::pal::error(), format!("Site check: {}", plural(problems.len(), "problem"))),
+            Some(Err(e)) => (kit::pal::error(), format!("Site check failed: {e}")),
+        };
+        let running = h.checking && check.is_none();
+        layout::line_row(ui, color, &words, |ui| {
+            check_site = kit::small_button(ui, "Check site", has_workspace && !running);
+        });
+        if let Some(Ok(problems)) = &check {
+            for p in problems.iter().take(5) {
+                ui.label(RichText::new(p).color(kit::pal::error()));
+            }
+        }
+    });
     if check_site {
         if let Some(mut h) = app.health.take() {
             h.start_site_check(app);
             app.health = Some(h);
         }
     }
-    if refresh {
-        app.health = None;
-        app.usage = None;
-    }
+}
+
+/// Which app version each friend runs, a line each. Returns the friend whose
+/// name was clicked.
+pub fn versions_card(app: &mut App, ui: &mut egui::Ui) -> Option<String> {
+    let now = usage::now_secs();
+    let latest = facts(app).latest.clone();
+    let mut open = None;
+    let offered = match &latest {
+        Some(v) => format!("offered {v}"),
+        None => "no release yet".to_owned(),
+    };
+    let friends = app.usage.as_deref().unwrap_or(&[]);
+    layout::card(
+        ui,
+        "Friends' versions",
+        |ui| ui.label(RichText::new(offered).color(kit::pal::muted())),
+        |ui| {
+            let mut known = friends.iter().filter(|f| f.id.is_some()).peekable();
+            if known.peek().is_none() {
+                ui.label(RichText::new("Nobody has opened Banada with an ID yet.").color(kit::pal::muted()));
+            }
+            for f in known {
+                let version = f.version.as_deref().unwrap_or("unknown");
+                let behind = latest.as_deref().is_some_and(|l| health::is_behind(version, l));
+                ui.horizontal_wrapped(|ui| {
+                    kit::dot(ui, if behind { kit::pal::amber() } else { kit::pal::mint() }, 8.0);
+                    // The name opens their card on Friends.
+                    if kit::link(ui, &f.label(), kit::pal::text(), true) {
+                        open = f.id.clone();
+                    }
+                    ui.label(
+                        RichText::new(format!("{version} · seen {}", usage::format_ago(f.last_seen, now)))
+                            .color(if behind { kit::pal::amber() } else { kit::pal::text_body() }),
+                    );
+                });
+            }
+        },
+    );
+    open
+}
+
+/// How many PCs with an ID there are, and how many run an older app.
+pub fn versions_behind(app: &mut App) -> (usize, usize, Option<String>) {
+    let latest = facts(app).latest.clone();
+    let known: Vec<_> = app.usage.iter().flatten().filter(|f| f.id.is_some()).collect();
+    let behind = known
+        .iter()
+        .filter(|f| latest.as_deref().is_some_and(|l| health::is_behind(f.version.as_deref().unwrap_or("unknown"), l)))
+        .count();
+    (known.len(), behind, latest)
 }
 
 fn key_line(ui: &mut egui::Ui, label: &str, key: Option<&KeyState>) {

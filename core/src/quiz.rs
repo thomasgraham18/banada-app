@@ -223,6 +223,20 @@ impl Answers {
         }
     }
 
+    /// The animals of the north, the one these answers fit best first: rolled
+    /// one after another without putting back. The first is `buddy`'s.
+    pub fn ranked(&self, install_id: &str) -> Vec<Species> {
+        let mut weights = self.species_weights();
+        let mut order = Vec::with_capacity(weights.len());
+        for n in 0..weights.len() {
+            let salt = if n == 0 { "species".to_owned() } else { format!("species-{n}") };
+            let at = roll(&salt, install_id, &weights);
+            weights[at] = 0;
+            order.push(Species::BASIC[at]);
+        }
+        order
+    }
+
     /// The aura these answers and this install id make together.
     pub fn aura(&self, install_id: &str) -> Aura {
         let motion = match self.pull {

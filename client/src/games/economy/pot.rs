@@ -86,10 +86,9 @@ pub fn can_pay(save: &IglooSave, stake: u32) -> bool {
 /// Put the shells of a seat down. The site may only hear of it once this is
 /// on disk (`Igloo::on_disk`); if that fails, `undo`.
 pub fn buy(save: &mut IglooSave, whose: Whose, ticket: u64, game: u64, stake: u32, now: u64) -> bool {
-    if ticket == 0 || !can_pay(save, stake) {
+    if ticket == 0 || !can_pay(save, stake) || !save.shells.pay(stake) {
         return false;
     }
-    save.shells -= stake;
     save.poker.hold = Some(Hold { ticket, game, shells: stake, since: now, room: whose.is_room() });
     true
 }
@@ -97,7 +96,7 @@ pub fn buy(save: &mut IglooSave, whose: Whose, ticket: u64, game: u64, stake: u3
 /// The buy never left this PC.
 pub fn undo(save: &mut IglooSave, ticket: u64) {
     if let Some(hold) = save.poker.hold.take_if(|h| h.ticket == ticket) {
-        save.shells = save.shells.saturating_add(hold.shells);
+        save.shells += hold.shells;
     }
 }
 
@@ -114,7 +113,7 @@ fn keep<T>(list: &mut Vec<T>, entry: T, most: usize) {
 /// The hold comes back, and its ticket is remembered in case the site counted
 /// that game after all.
 fn give_back(save: &mut IglooSave, hold: Hold, now: u64) {
-    save.shells = save.shells.saturating_add(hold.shells);
+    save.shells += hold.shells;
     save.poker.hold = None;
     keep(&mut save.poker.returned, Returned { ticket: hold.ticket, shells: hold.shells, at: now, room: hold.room }, RETURNED_KEPT);
 }
@@ -143,13 +142,13 @@ pub fn settle<D: Owes>(save: &mut IglooSave, whose: Whose, game: u64, owed: &[D]
         if let Some(hold) = held(save, whose).filter(|h| h.ticket == ticket) {
             if due.possible(hold.shells) {
                 // The prize is earned; the buy-in just comes back into it.
-                save.shells = save.shells.saturating_add(hold.shells).saturating_sub(due.stake());
+                save.shells = (save.shells + hold.shells).saturating_sub(due.stake());
                 earn(save, due.pay());
                 due.counted(save);
                 heard.counted.push(ticket);
             } else {
                 crate::services::log::info(format!("{whose:?}: the server's sum for a game can't be right; the buy-in is back"));
-                save.shells = save.shells.saturating_add(hold.shells);
+                save.shells += hold.shells;
             }
             save.poker.hold = None;
             keep(&mut save.poker.done, ticket, DONE_KEPT);
@@ -160,7 +159,7 @@ pub fn settle<D: Owes>(save: &mut IglooSave, whose: Whose, game: u64, owed: &[D]
             // Given back, but the game counted: take the stake again.
             let paid = save.poker.returned.remove(at).shells;
             if due.possible(paid) {
-                save.shells = save.shells.saturating_add(due.pay()).saturating_sub(due.stake());
+                save.shells = (save.shells + due.pay()).saturating_sub(due.stake());
                 due.counted(save);
                 heard.counted.push(ticket);
             }
@@ -170,10 +169,9 @@ pub fn settle<D: Owes>(save: &mut IglooSave, whose: Whose, game: u64, owed: &[D]
     }
     // The site has a seat whose shells had come back: they go down again.
     if save.poker.hold.is_none() {
-        let seated = tickets.iter().find_map(|t| save.poker.returned.iter().position(|r| r.ticket == *t && r.room == room && r.shells <= save.shells));
-        if let Some(at) = seated {
+        let seated = tickets.iter().find_map(|t| save.poker.returned.iter().position(|r| r.ticket == *t && r.room == room && save.shells >= r.shells));
+        if let Some(at) = seated.filter(|at| save.shells.pay(save.poker.returned[*at].shells)) {
             let Returned { ticket, shells, .. } = save.poker.returned.remove(at);
-            save.shells -= shells;
             save.poker.hold = Some(Hold { ticket, game, shells, since: now, room });
         }
     }
