@@ -187,9 +187,14 @@ pub(crate) fn paint_villager(painter: &Painter, who: Villager, clip: &str, t: f6
     let rect = Rect::from_min_max(ground - vec2(wide / 2.0, high), ground + vec2(wide / 2.0, 2.0 * scale));
     sprite::paint_moving(painter, &format!("3d/{who:?}"), &format!("{clip}{step}"), 0.0, rect, pose, |[wide, high]| {
         let point = high as f32 / rect.height();
-        let stance = Stance { clip: Some((&f.moves, clip, (step as f64 / FRAMES) as f32)), ..Stance::default() };
+        // Ellie Mae is a four-legged cat: seen a little from the side, as her file says, and edged in cyan.
+        let (yaw, glow) = match who {
+            Villager::Ellie => (f.model.turn, Glow::Cyan),
+            _ => (Stance::default().yaw, Glow::Violet),
+        };
+        let stance = Stance { yaw, clip: Some((&f.moves, clip, (step as f64 / FRAMES) as f32)), ..Stance::default() };
         let feet = [wide as f32 / 2.0, (ground.y - rect.top()) * point];
-        Some(f.model.render(&paint_of(Glow::Violet, Glow::Amber), &stance, [wide as usize, high as usize], scale * point, feet))
+        Some(f.model.render(&paint_of(glow, Glow::Amber), &stance, [wide as usize, high as usize], scale * point, feet))
     });
 }
 

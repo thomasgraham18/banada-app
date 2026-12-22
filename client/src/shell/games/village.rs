@@ -169,7 +169,7 @@ fn decor_action(ui: &mut egui::Ui, thing: Decor, desk: &mut Desk, week: u64) {
     if !save.village.owned.contains(&thing) {
         let short = Shells::from(rules::price(thing)).saturating_sub(save.shells);
         if !rules::on_the_stall(thing, week) {
-            muted(ui, "Resting this week. Back on Monday.");
+            muted(ui, "Not for sale this week. Back Monday.");
         } else if kit::primary_button(ui, &format!("Buy · {} shells", Shells::from(rules::price(thing)).short()), short == 0) {
             desk.igloo.update(|s| rules::buy(s, thing, week));
         } else if short > 0 {
@@ -179,7 +179,7 @@ fn decor_action(ui: &mut egui::Ui, thing: Decor, desk: &mut Desk, week: u64) {
     }
     let on = save.village.uses(thing);
     let full = !on && thing.place() == Place::Spot && save.village.spot().len() >= banada_core::village::SPOT_MOST;
-    if kit::secondary_button(ui, if on { "Put it away" } else { "Set it out" }, !full) {
+    if kit::secondary_button(ui, if on { "Put it away" } else { "Put it out" }, !full) {
         desk.igloo.update(|s| rules::toggle(s, thing));
     }
     if full {

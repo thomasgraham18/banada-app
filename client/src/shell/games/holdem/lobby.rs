@@ -115,7 +115,7 @@ pub(super) fn show(side: &mut FriendsSide, ui: &mut egui::Ui, desk: &mut Desk, f
     ui.add_space(space::XS);
     let secs = side.service.left_ms().div_ceil(1000);
     let line = match () {
-        _ if answer.settling => Some("Writing the last game down.".to_owned()),
+        _ if answer.settling => Some("Saving the last game.".to_owned()),
         _ if secs > 0 && seated >= 2 => Some(format!("Deals in {secs} {}.", if secs == 1 { "second" } else { "seconds" })),
         _ if me.is_some() => Some("Waiting for one more friend.".to_owned()),
         _ if answer.chairs.iter().any(|c| c.you && c.reserved) => Some("A seat is kept for you, for a moment.".to_owned()),

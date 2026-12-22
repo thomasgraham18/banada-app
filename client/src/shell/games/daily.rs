@@ -316,7 +316,7 @@ impl Daily {
         kit::script_title(ui, "Hands of the day", 34.0);
         ui.add_space(space::S);
         words(ui, "Ten hands against Mr. Walrus, the same ones for every friend, with 1,000 play chips.", kit::pal::text());
-        words(ui, &format!("One try a day: most chips at the end does best, and finishing is worth {} shells.", economy::worth(desk.igloo.get(), economy::HANDS_MINUTES, REWARD_SHELLS).words()), kit::pal::text());
+        words(ui, &format!("One try a day. Most chips wins. Finish all ten to get {} shells.", economy::worth(desk.igloo.get(), economy::HANDS_MINUTES, REWARD_SHELLS).words()), kit::pal::text());
         ui.add_space(space::L);
         let faces: Vec<(Face, bool)> = answer
             .played
@@ -445,7 +445,7 @@ impl Daily {
                     self.play(ui, play);
                 }
             });
-            let line = if even { "Pays 1 to 1 now, whatever it has.".to_owned() } else { format!("Pays {} if the Walrus has a blackjack.", 2 * cost) };
+            let line = if even { "Win your bet now, even if the Walrus has blackjack.".to_owned() } else { format!("Pays {} if the Walrus has a blackjack.", 2 * cost) };
             ui.vertical_centered(|ui| words(ui, &line, kit::pal::text()));
             return;
         }
@@ -553,7 +553,7 @@ impl Daily {
         if !old {
             let crowned: Vec<String> = answer.crowned.iter().filter_map(|k| Some(face(k, &self.who, desk.settings.get(), friends)?.pal)).collect();
             let line = match crowned.len() {
-                0 => "The crown is handed out at midnight.".to_owned(),
+                0 => "Today's winner gets the crown at midnight.".to_owned(),
                 1 => format!("{} wears the crown. The next one is handed out at midnight.", crowned[0]),
                 _ => format!("{} wear the crown. The next one is handed out at midnight.", listed(&crowned)),
             };

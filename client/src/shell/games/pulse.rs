@@ -486,10 +486,10 @@ impl Pulse {
             leave |= kit::small_button(row, "Leave", true);
             if practice && !over {
                 let riding = ride.phase == Phase::Riding;
-                if (kit::small_button(row, "Lantern (C)", riding) || key(row, egui::Key::C)) && riding {
+                if (kit::small_button(row, "Checkpoint (C)", riding) || key(row, egui::Key::C)) && riding {
                     ride.lanterns.push(ride.world.clone());
                 }
-                if kit::small_button(row, "Take back (X)", !ride.lanterns.is_empty()) || key(row, egui::Key::X) {
+                if kit::small_button(row, "Remove (X)", !ride.lanterns.is_empty()) || key(row, egui::Key::X) {
                     ride.lanterns.pop();
                 }
             }
@@ -543,10 +543,10 @@ impl Pulse {
                 });
                 ui.add_space(space::S);
                 let pays = if desk.igloo.get().night(chosen).cleared {
-                    format!("Clearing it again brings {} shells, {REPLAYS_A_DAY} times a day. Pearls and the Aurora clear still count.", economy::worth(desk.igloo.get(), economy::REPLAY_MINUTES, REPLAY).words())
+                    format!("Finish it again: {} shells, {REPLAYS_A_DAY} times a day. Pearls and a perfect run still count.", economy::worth(desk.igloo.get(), economy::REPLAY_MINUTES, REPLAY).words())
                 } else {
                     let save = desk.igloo.get();
-                    format!("The first clear brings {} shells. Pearls are {} each.", economy::worth(save, economy::FIRST_CLEAR_MINUTES, FIRST_CLEAR[chosen]).words(), economy::worth(save, economy::PEARL_MINUTES, economy::PEARL).words())
+                    format!("First finish: {} shells. Each pearl: {}.", economy::worth(save, economy::FIRST_CLEAR_MINUTES, FIRST_CLEAR[chosen]).words(), economy::worth(save, economy::PEARL_MINUTES, economy::PEARL).words())
                 };
                 ui.label(RichText::new(pays).font(text(14.0)).color(kit::pal::text()));
                 ui.add_space(space::M);
@@ -613,13 +613,13 @@ fn how_it_plays(ui: &mut egui::Ui) {
             ),
             (
                 "On the beat",
-                "Everything stands on a beat, and the violet marks on the ice show where to press. Hit every single one and it's an Aurora \
-                 clear: an aurora jelly, and your floe leaves a trail on that Night.",
+                "The violet marks show where to press. Hit every one for an Aurora clear (a perfect run): you get an aurora jelly \
+                 and a trail on that Night.",
             ),
             (
                 "Pearls and practice",
-                "Three pearls hide off the safe way through each Night. They're yours if you get home with them. In practice you drop coral \
-                 lanterns and start again from there, but nothing counts.",
+                "Three pearls hide off the safe way through each Night. They're yours if you get home with them. In practice you can set checkpoints \
+                 and restart from them, but nothing counts.",
             ),
         ]) {
             kit::eyebrow(ui, title);
