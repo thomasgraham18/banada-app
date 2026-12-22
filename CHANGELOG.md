@@ -51,6 +51,8 @@ Semantic Versioning.
 - **Igloo 21:** the house rules are one short line each, not one long paragraph.
 - **Smooth buddies:** your graphics card draws the buddies, Mr. Walrus and Ellie Mae now, five times as smoothly or more.
   One move flows into the next, and a buddy that just stands there looks around, blinks and sways its tail.
+- **Mr. Walrus at his tables:** he deals the cards, counts the chips, groans when you beat him and tips his visor to a
+  blackjack.
 - **The icon by the clock:** its explanation says what the amber dot means and how to find the icon.
 - **Plainer words** around the app: the Pantry's treat jar, Polar Pulse's checkpoints, Settings, the Snow Market and more.
 

@@ -137,7 +137,7 @@ impl Felt {
         let won = |i: usize| ended.is_some_and(|e| e.won.get(i).is_some_and(|&n| n > 0));
         let face = match () {
             _ if me.is_some_and(won) => Walrus::Pleased,
-            _ if busy => Walrus::Thinking,
+            _ if busy => Walrus::Dealing,
             _ if ended.is_some() => Walrus::Winking,
             _ => Walrus::Calm,
         };
