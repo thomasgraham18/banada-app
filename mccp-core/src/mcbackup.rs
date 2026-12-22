@@ -235,22 +235,21 @@ pub fn restore(server: &Path, backup_file: &str, level_name: &str, stamp: &str) 
         return Err(Error::Invalid(format!("{backup_file} is empty")));
     }
 
-    // Move what's there now aside (all world folders, so nothing mixes).
-    let aside = server.join(BACKUPS_FOLDER).join(format!("replaced-{stamp}"));
-    for name in world_folders(server, level_name) {
-        fs::create_dir_all(&aside).map_err(|e| Error::io(&aside, e))?;
-        let from = server.join(&name);
-        let to = aside.join(&name);
-        if fs::symlink_metadata(&to).is_ok() {
-            return Err(Error::Invalid(format!("{} already exists; try again in a moment", to.display())));
-        }
-        fs::rename(&from, &to).map_err(|e| Error::io(&from, e))?;
-    }
+    // Unpack beside the world first: a full disk or a bad file then changes nothing.
+    let backups = server.join(BACKUPS_FOLDER);
+    let unpacked = backups.join(format!("restoring-{stamp}"));
+    fs::create_dir(&unpacked).map_err(|e| Error::io(&unpacked, e))?;
+    let result = unpack(&mut archive, backup_file, &unpacked).and_then(|()| swap_world(server, level_name, stamp, &tops, &unpacked));
+    // Only our own half-finished copy is in there.
+    let _ = fs::remove_dir_all(&unpacked);
+    result
+}
 
+fn unpack(archive: &mut zip::ZipArchive<File>, backup_file: &str, into: &Path) -> Result<()> {
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|e| Error::Invalid(format!("{backup_file} is damaged: {e}")))?;
         let Some(rel) = entry.enclosed_name() else { continue };
-        let out = server.join(&rel);
+        let out = into.join(&rel);
         if entry.is_dir() {
             fs::create_dir_all(&out).map_err(|e| Error::io(&out, e))?;
             continue;
@@ -262,6 +261,44 @@ pub fn restore(server: &Path, backup_file: &str, level_name: &str, stamp: &str) 
         io::copy(&mut entry, &mut f).map_err(|e| Error::io(&out, e))?;
     }
     Ok(())
+}
+
+/// Move the world folders aside and the unpacked ones in, or neither.
+fn swap_world(server: &Path, level_name: &str, stamp: &str, tops: &[String], unpacked: &Path) -> Result<()> {
+    let olds = world_folders(server, level_name);
+    for top in tops {
+        let there = server.join(top);
+        if fs::symlink_metadata(&there).is_ok() && !olds.contains(top) {
+            return Err(Error::Invalid(format!("{} is a link or a file, so nothing was restored", there.display())));
+        }
+    }
+    // Move what's there now aside (all world folders, so nothing mixes).
+    let aside = server.join(BACKUPS_FOLDER).join(format!("replaced-{stamp}"));
+    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut steps = || -> Result<()> {
+        for name in &olds {
+            fs::create_dir_all(&aside).map_err(|e| Error::io(&aside, e))?;
+            let (from, to) = (server.join(name), aside.join(name));
+            if fs::symlink_metadata(&to).is_ok() {
+                return Err(Error::Invalid(format!("{} already exists; try again in a moment", to.display())));
+            }
+            fs::rename(&from, &to).map_err(|e| Error::io(&from, e))?;
+            moved.push((from, to));
+        }
+        for top in tops {
+            let (from, to) = (unpacked.join(top), server.join(top));
+            fs::rename(&from, &to).map_err(|e| Error::io(&to, e))?;
+            moved.push((from, to));
+        }
+        Ok(())
+    };
+    let result = steps();
+    if result.is_err() {
+        for (from, to) in moved.iter().rev() {
+            let _ = fs::rename(to, from);
+        }
+    }
+    result
 }
 
 /// The newest crash report written since `since`: its path and first lines.

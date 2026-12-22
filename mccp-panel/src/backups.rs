@@ -53,6 +53,8 @@ pub(super) struct BackupsUi {
     resume_saving: bool,
     /// The backup being made is the schedule's.
     auto: bool,
+    /// The running server never said it had saved.
+    unconfirmed: bool,
     /// When the schedule's next backup is due (`None`: not worked out yet).
     next_auto: Option<Instant>,
     /// The setting "keep the last", for the backup being made.
@@ -310,6 +312,7 @@ pub(super) fn start(page: &mut McServerUi, s: &Settings, auto: bool) {
     }
     let egui = page.egui.clone();
     page.backups.auto = auto;
+    page.backups.unconfirmed = false;
     page.backups.keep = s.backup_keep;
     page.backups.played = !page.players.online.names.is_empty();
     match &page.process {
@@ -357,18 +360,23 @@ fn start_zip(page: &mut McServerUi, folder: &std::path::Path, egui: &egui::Conte
     let (tx, rx) = mpsc::channel();
     let egui = egui.clone();
     let keep = page.backups.keep;
+    let unconfirmed = page.backups.unconfirmed;
     std::thread::spawn(move || {
         let result = mcbackup::backup(&folder, &level, &file_stamp_now(), auto, &mut |_| {})
             .map(|path| {
                 // Only once the new one is safely there.
-                if auto {
+                if auto && !unconfirmed {
                     for old in mcbackup::prune(&folder, &level, keep as usize) {
                         crate::log::info(format!("removed the old automatic backup {old}"));
                     }
                 }
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 crate::log::info(format!("backed up the world to {name}"));
-                format!("Backed up the world to {name}.")
+                if unconfirmed {
+                    format!("Backed up the world to {name}, but the server never said it had saved. Older backups were all kept.")
+                } else {
+                    format!("Backed up the world to {name}.")
+                }
             })
             .map_err(|e| format!("Couldn't back up the world: {e}"));
         let _ = tx.send(result);
@@ -390,6 +398,7 @@ pub(super) fn tick(page: &mut McServerUi, s: &mut Settings) {
             });
             let gone = !page.alive();
             if saved || gone || started.elapsed() > SAVE_WAIT {
+                page.backups.unconfirmed = !saved && !gone;
                 start_zip(page, &folder, &egui);
             } else {
                 egui.request_repaint_after(Duration::from_millis(250));
@@ -425,6 +434,9 @@ pub(super) fn tick(page: &mut McServerUi, s: &mut Settings) {
             // The daily restart was waiting for this backup.
             if std::mem::take(&mut page.live.restart_after_backup) {
                 super::perform(page, s, Do::Restart);
+            }
+            if std::mem::take(&mut page.start_after_backup) {
+                super::start(page, s);
             }
         }
     }

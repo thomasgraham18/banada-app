@@ -63,6 +63,11 @@ Semantic Versioning.
 ### Behind the scenes
 - The Download button on thomasg.ca works again: each release is now put on GitHub Releases, and the button gets the installer from there.
 
+### Fixed
+- A world restore that fails part way (a full disk, say) now leaves your world as it was.
+- The Minecraft server's daily restart now happens while Banada Panel or Admin is minimized.
+- The server can no longer be started while a backup is being restored, and closing the app waits for that work.
+
 ## [0.30.0] - 2026-12-21
 
 <!-- release: big -->

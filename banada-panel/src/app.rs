@@ -19,6 +19,7 @@ pub struct App {
     /// The one on screen.
     shown: usize,
     updates: Updates,
+    closing_for_update: bool,
 }
 
 /// The app's icon (256 x 256 RGBA) for the window and taskbar.
@@ -49,14 +50,14 @@ impl App {
             style.text_styles.insert(egui::TextStyle::Button, kit::text(13.0));
         });
         let panels = config.servers().map(|_| panel()).collect();
-        App { config, panels, shown: 0, updates: Updates::new() }
+        App { config, panels, shown: 0, updates: Updates::new(), closing_for_update: false }
     }
 
     fn update_banner(&mut self, ui: &mut egui::Ui) {
         if !self.updates.show_banner() {
             return;
         }
-        let running = self.panels.iter().any(McServerUi::alive);
+        let running = self.panels.iter().any(|p| p.alive() || p.busy());
         let mut start = false;
         let mut later = false;
         egui::Panel::top("update-banner")
@@ -139,7 +140,8 @@ impl App {
     /// Add a blank entry, ready for a folder or a new server.
     fn add(&mut self) {
         // The blank first entry of a new install is used before adding another.
-        if let Some(i) = self.config.servers().position(|s| s.server.is_none()) {
+        let blank = self.config.servers().zip(&self.panels).position(|(s, p)| s.server.is_none() && !p.creating());
+        if let Some(i) = blank {
             self.shown = i;
             return;
         }
@@ -200,7 +202,7 @@ impl App {
                                         .color(kit::pal::amber()),
                                 );
                             }
-                            if entries.len() > 1 && !alive && kit::link(ui, "Remove from list", kit::pal::muted(), true) {
+                            if entries.len() > 1 && !alive && !self.panels[i].busy() && kit::link(ui, "Remove from list", kit::pal::muted(), true) {
                                 remove = Some(i);
                             }
                         }
@@ -223,7 +225,8 @@ impl App {
         }
         if add {
             if let Some(folder) = rfd::FileDialog::new().set_title("Choose your Minecraft server's folder").pick_folder() {
-                let listed = self.config.servers().position(|s| s.server.as_ref() == Some(&folder));
+                let listed =
+                    self.config.servers().position(|s| s.server.as_ref().is_some_and(|f| mccp_panel::same_folder(f, &folder)));
                 match listed {
                     Some(i) => self.shown = i,
                     None => {
@@ -238,24 +241,39 @@ impl App {
 }
 
 impl eframe::App for App {
+    /// Also runs while the window is minimized, unlike `ui`: backups and
+    /// restarts carry on there.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.tell_each_about_the_others();
+        let mut changed = false;
+        for (i, panel) in self.panels.iter_mut().enumerate() {
+            let settings = self.config.server_mut(i);
+            panel.tick(settings, ctx, None);
+            // A server that isn't on screen still needs its folder read (for its port).
+            if i != self.shown {
+                panel.prepare(settings, ctx);
+            }
+            changed |= panel.take_settings_changed();
+        }
+        if changed {
+            config::save(&self.config);
+        }
+        self.closing_for_update |= self.updates.tick(ctx);
+        let busy = self.panels.iter().any(McServerUi::busy);
+        if busy && ctx.input(|i| i.viewport().close_requested()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.panels.iter_mut().filter(|p| p.busy()).for_each(McServerUi::say_wait);
+        } else if !busy && std::mem::take(&mut self.closing_for_update) {
+            // The installer is running: close so it can replace the exe.
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         if let Some(zoom) = kit::zoom::update(&ctx, self.config.zoom, kit::zoom::ROOM) {
             self.config.zoom = zoom;
             config::save(&self.config);
-        }
-        self.tell_each_about_the_others();
-        for (i, panel) in self.panels.iter_mut().enumerate() {
-            let settings = self.config.server_mut(i);
-            panel.tick(settings, &ctx, None);
-            // A server that isn't on screen still needs its folder read (for its port).
-            if i != self.shown {
-                panel.prepare(settings, &ctx);
-            }
-        }
-        if self.updates.tick(&ctx) {
-            // The installer is running: close so it can replace the exe.
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         // The window has no Windows frame: this is its title bar.
         let mut switch = false;

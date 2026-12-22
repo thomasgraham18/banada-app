@@ -528,10 +528,17 @@ fn inside(rel: &str) -> Option<PathBuf> {
 /// Programs and scripts beside the server jar decide what gets run, so a pack
 /// may not put any there.
 fn starts_things(rel: &Path) -> bool {
+    let Some(first) = rel.components().next() else { return false };
+    let first = first.as_os_str().to_string_lossy().to_ascii_lowercase();
+    // The server software's folders, and the panel's own (its backups and undo records).
+    if ["libraries", "versions", ".fabric", "banada-backups"].contains(&first.as_str()) {
+        return true;
+    }
     rel.components().count() == 1
-        && rel.extension().is_some_and(|e| {
-            ["jar", "bat", "cmd", "ps1", "sh", "exe"].iter().any(|x| e.eq_ignore_ascii_case(x))
-        })
+        && (["user_jvm_args.txt", "fabric-server-launcher.properties"].contains(&first.as_str())
+            || rel.extension().is_some_and(|e| {
+                ["jar", "bat", "cmd", "ps1", "sh", "exe"].iter().any(|x| e.eq_ignore_ascii_case(x))
+            }))
 }
 
 impl Pack {
@@ -635,6 +642,9 @@ mod tests {
         }
         assert!(inside("mods/a.jar").is_some());
         assert!(starts_things(Path::new("run.bat")) && starts_things(Path::new("server.JAR")));
+        for no in ["user_jvm_args.txt", "libraries/a.jar", "Banada-Backups/x/update.json"] {
+            assert!(starts_things(Path::new(no)), "{no}");
+        }
         assert!(!starts_things(Path::new("mods/a.jar")) && !starts_things(Path::new("server.properties")));
     }
 

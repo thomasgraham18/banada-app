@@ -48,8 +48,10 @@ pub(super) struct UpdateUi {
     /// Files are being changed: what is happening.
     working: Option<String>,
     confirm_undo: bool,
-    /// The last update that can be taken back: (from, to).
-    last: Option<Option<(String, String)>>,
+    /// The last update that can be taken back: (from, finished).
+    last: Option<Option<(String, bool)>>,
+    /// The Java to choose once the update worked.
+    java_after: Option<PathBuf>,
 }
 
 pub(super) enum UpdateDo {
@@ -118,8 +120,13 @@ pub(super) fn tick(page: &mut McServerUi, s: &mut Settings) {
             if page.hold.as_deref() == Some(HOLD) {
                 page.hold = None;
             }
+            let java = page.update.java_after.take();
             page.message = Some(match result {
                 Ok(text) => {
+                    if java.is_some() {
+                        s.java = java;
+                        page.settings_changed = true;
+                    }
                     page.update.open = None;
                     crate::log::info(text.clone());
                     (text, false)
@@ -159,7 +166,7 @@ pub(super) fn perform(page: &mut McServerUi, s: &mut Settings, what: UpdateDo) {
         UpdateDo::AskUndo => page.update.confirm_undo = true,
         UpdateDo::CancelUndo => page.update.confirm_undo = false,
         UpdateDo::Apply => {
-            if page.alive() || busy || page.hold.is_some() || page.backups.busy() {
+            if page.alive() || busy || page.busy() {
                 return;
             }
             let Some(open) = &page.update.open else { return };
@@ -170,8 +177,7 @@ pub(super) fn perform(page: &mut McServerUi, s: &mut Settings, what: UpdateDo) {
                 let need = mcprocess::required_java(&target);
                 page.javas.iter().flatten().any(|j| &j.path == chosen && j.major.is_some_and(|m| m < need))
             }) {
-                s.java = Some(java.clone());
-                page.settings_changed = true;
+                page.update.java_after = Some(java.clone());
             }
             page.hold = Some(HOLD.to_owned());
             page.update.working = Some("Starting…".into());
@@ -181,7 +187,7 @@ pub(super) fn perform(page: &mut McServerUi, s: &mut Settings, what: UpdateDo) {
             }));
         }
         UpdateDo::Undo => {
-            if page.alive() || busy || page.hold.is_some() || page.backups.busy() {
+            if page.alive() || busy || page.busy() {
                 return;
             }
             page.update.confirm_undo = false;
@@ -223,7 +229,9 @@ fn run(
 /// The card on Overview.
 pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, info: &ServerInfo) -> Option<Do> {
     use mccp_core::mcserver::Loader;
-    if !mccreate::KINDS.contains(&info.loader) || info.minecraft_version.is_none() {
+    // A cut-off update can leave no version to read: Undo must still show.
+    let supported = mccreate::KINDS.contains(&info.loader) && info.minecraft_version.is_some();
+    if !supported && mcupdate::last_update(&info.folder).is_none() {
         return None;
     }
     let current = info.minecraft_version.clone().unwrap_or_default();
@@ -238,7 +246,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, info: &ServerInfo) 
     }
     let last = u
         .last
-        .get_or_insert_with(|| mcupdate::last_update(&info.folder).map(|(_, j)| (j.from, j.to)))
+        .get_or_insert_with(|| mcupdate::last_update(&info.folder).map(|(_, j)| (j.from, j.finished)))
         .clone();
     let mut todo = None;
     let mut check: Option<String> = None;
@@ -255,7 +263,8 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, info: &ServerInfo) 
         }
         let Some(open) = &mut u.open else {
             ui.horizontal(|ui| {
-                if outline_button(ui, "Update Minecraft…", !alive) {
+                let whole = last.as_ref().is_none_or(|(_, finished)| *finished);
+                if supported && whole && outline_button(ui, "Update Minecraft…", !alive) {
                     todo = Some(UpdateDo::Open);
                 }
                 if let Some((from, _)) = &last {
@@ -264,6 +273,12 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, info: &ServerInfo) 
                     }
                 }
             });
+            if matches!(last, Some((_, false))) {
+                ui.label(
+                    RichText::new("The last update was cut off part way. Don't start the server: use Undo update first.")
+                        .color(kit::pal::amber()),
+                );
+            }
             if u.confirm_undo {
                 ui.label(
                     RichText::new(

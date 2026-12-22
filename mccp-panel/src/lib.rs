@@ -266,9 +266,16 @@ pub struct McServerUi {
     pub others: Others,
     /// The app lists several servers and adds new ones itself.
     pub many: bool,
+    /// The server stopped during a backup: start it when that's done.
+    start_after_backup: bool,
     /// Set while the app itself is changing the server's mods (the words say
     /// what it is doing): the panel then starts, restarts and changes nothing.
     pub hold: Option<String>,
+}
+
+/// The same folder, however each path is spelled.
+pub fn same_folder(a: &std::path::Path, b: &std::path::Path) -> bool {
+    a == b || matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(x), Ok(y)) if x == y)
 }
 
 /// What the other servers in the app have taken.
@@ -279,9 +286,20 @@ pub struct Others {
 }
 
 impl McServerUi {
+    /// Files are being changed (an update, a sync, a backup or restore, mods,
+    /// a new server): closing or dropping the panel now could leave them half done.
+    pub fn busy(&self) -> bool {
+        self.hold.is_some() || self.backups.busy() || self.mr.working() || self.create.as_ref().is_some_and(|c| c.busy())
+    }
+
+    /// The app was asked to close while [`busy`](Self::busy).
+    pub fn say_wait(&mut self) {
+        self.message = Some(("Still working on the server's files. Close again when that's done.".into(), true));
+    }
+
     /// Open the "New server" form.
     pub fn new_server(&mut self) {
-        if !self.alive() && self.hold.is_none() {
+        if !self.alive() && !self.busy() {
             self.message = None;
             self.create = Some(create::CreateUi::default());
         }
@@ -535,9 +553,13 @@ fn tick(page: &mut McServerUi, s: &mut Settings, extra: Option<&mut dyn ExtraTab
             page.crash_times.pop();
         } else if s.auto_restart && page.crash_times.len() <= 3 {
             page.message = Some(("The server crashed, so it was started again.".into(), true));
-            start(page, s);
-            if let Some(p) = &page.process {
-                p.note("Started again after a crash.");
+            if page.backups.busy() {
+                page.start_after_backup = true;
+            } else {
+                start(page, s);
+                if let Some(p) = &page.process {
+                    p.note("Started again after a crash.");
+                }
             }
         } else {
             let more = if s.auto_restart { " It crashed 3 times in 10 minutes, so it wasn't started again." } else { "" };
@@ -545,7 +567,11 @@ fn tick(page: &mut McServerUi, s: &mut Settings, extra: Option<&mut dyn ExtraTab
         }
     } else if page.restart_after_stop {
         page.restart_after_stop = false;
-        start(page, s);
+        if page.backups.busy() {
+            page.start_after_backup = true;
+        } else {
+            start(page, s);
+        }
     }
 }
 
@@ -1026,6 +1052,10 @@ fn start(page: &mut McServerUi, s: &Settings) {
     if page.alive() {
         return;
     }
+    if page.backups.busy() {
+        page.message = Some(("The world is being backed up or restored. Start the server when that's done.".into(), true));
+        return;
+    }
     let Some(info) = page.info().cloned() else { return };
     if info.eula != Eula::Accepted {
         page.message = Some(("Accept Minecraft's EULA first (Overview).".into(), true));
@@ -1083,18 +1113,22 @@ fn perform(page: &mut McServerUi, s: &mut Settings, d: Do) {
     }
     match d {
         Do::NewServer => {
-            if !page.alive() {
+            if !page.alive() && !page.busy() {
                 page.message = None;
                 page.create = Some(create::CreateUi::default());
             }
         }
         Do::Choose => {
+            if page.busy() {
+                page.say_wait();
+                return;
+            }
             let mut dialog = rfd::FileDialog::new().set_title("Choose your Minecraft server's folder");
             if let Some(current) = &s.server {
                 dialog = dialog.set_directory(current);
             }
             if let Some(folder) = dialog.pick_folder() {
-                if page.others.folders.contains(&folder) {
+                if page.others.folders.iter().any(|other| same_folder(other, &folder)) {
                     page.message = Some(("That server is already in the list.".into(), true));
                     return;
                 }
@@ -1148,6 +1182,7 @@ fn perform(page: &mut McServerUi, s: &mut Settings, d: Do) {
         }
         Do::Stop => {
             page.restart_after_stop = false;
+            page.start_after_backup = false;
             if let Some(Err(e)) = page.process.as_ref().map(|p| p.stop()) {
                 page.message = Some((e.to_string(), true));
             }

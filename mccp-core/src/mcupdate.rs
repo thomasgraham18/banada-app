@@ -64,6 +64,9 @@ pub struct Journal {
     disabled: Vec<String>,
     #[serde(default)]
     undone: bool,
+    /// Every step of the swap was done. `false`: it was cut off part way.
+    #[serde(default)]
+    pub finished: bool,
 }
 
 /// What [`check`] found for each enabled mod, for `minecraft`.
@@ -151,9 +154,11 @@ fn write_journal(dir: &Path, journal: &Journal) -> Result<()> {
 /// The newest update that hasn't been undone: its folder and journal.
 pub fn last_update(server: &Path) -> Option<(PathBuf, Journal)> {
     let backups = server.join(BACKUPS_FOLDER);
-    let newest = names(&backups).ok()?.into_iter().rev().find(|n| n.starts_with(PREFIX))?;
-    let dir = backups.join(newest);
-    let journal: Journal = serde_json::from_slice(&fs::read(dir.join(JOURNAL)).ok()?).ok()?;
+    let (dir, journal) = names(&backups).ok()?.into_iter().rev().filter(|n| n.starts_with(PREFIX)).find_map(|n| {
+        let dir = backups.join(n);
+        let journal: Journal = serde_json::from_slice(&fs::read(dir.join(JOURNAL)).ok()?).ok()?;
+        Some((dir, journal))
+    })?;
     (!journal.undone).then_some((dir, journal))
 }
 
@@ -242,7 +247,31 @@ fn swap(
         to: minecraft.to_owned(),
         ..Journal::default()
     };
-    if !mcbackup::world_folders(server, &level).is_empty() {
+    let worlds = mcbackup::world_folders(server, &level);
+    for name in [level.clone(), format!("{level}_nether"), format!("{level}_the_end")] {
+        if exists(&server.join(&name)) && !worlds.contains(&name) {
+            return Err(Error::Invalid(format!(
+                "The world \"{name}\" can't be backed up (it is a link, or not a plain folder name), so nothing was updated."
+            )));
+        }
+    }
+    // Every name the swap needs must be free before anything moves.
+    let in_the_way = |name: &str| {
+        Error::Invalid(format!("mods/{name} is in the way. Keep one of the two and try again. Nothing was changed."))
+    };
+    for (i, (_, new)) in staged.mods.iter().enumerate() {
+        let taken = exists(&server.join(MODS_FOLDER).join(new)) && !staged.mods.iter().any(|(old, _)| old == new);
+        if taken || staged.mods[..i].iter().any(|(_, other)| other == new) {
+            return Err(in_the_way(new));
+        }
+    }
+    for m in fits.iter().filter(|m| m.fit == Fit::NotReady) {
+        let off = format!("{}{}", m.file, mcserver::DISABLED_SUFFIX);
+        if exists(&server.join(MODS_FOLDER).join(&off)) {
+            return Err(in_the_way(&off));
+        }
+    }
+    if !worlds.is_empty() {
         progress("Backing up the world…");
         // Not an automatic backup: the schedule never clears it away.
         let zip = mcbackup::backup(server, &level, stamp, false, &mut |_| {})?;
@@ -274,11 +303,14 @@ fn swap(
             write_journal(&keep, journal)?;
             rename(&software.join(&name), &server.join(&name))?;
         }
-        for (old, new) in &staged.mods {
+        // All the old jars first: a new one may take another's old name.
+        for (old, _) in &staged.mods {
             let old_rel = format!("{MODS_FOLDER}/{old}");
             journal.moved.push(old_rel.clone());
             write_journal(&keep, journal)?;
             rename(&server.join(&old_rel), &keep.join(&old_rel))?;
+        }
+        for (_, new) in &staged.mods {
             let new_rel = format!("{MODS_FOLDER}/{new}");
             journal.added.push(new_rel.clone());
             write_journal(&keep, journal)?;
@@ -291,8 +323,17 @@ fn swap(
         }
         Ok(())
     };
-    if let Err(e) = steps(&mut journal) {
-        return Err(match put_back(server, &keep, &journal, stamp) {
+    let done = steps(&mut journal).and_then(|()| {
+        journal.finished = true;
+        write_journal(&keep, &journal)
+    });
+    if let Err(e) = done {
+        let back = put_back(server, &keep, &journal, stamp);
+        if back.is_ok() {
+            // Nothing to undo any more.
+            let _ = fs::rename(keep.join(JOURNAL), keep.join("rolled-back.json"));
+        }
+        return Err(match back {
             Ok(()) => Error::Invalid(format!("The update stopped and everything was put back: {e}")),
             Err(undo) => Error::Invalid(format!(
                 "The update stopped ({e}) and couldn't put everything back ({undo}). The old files are in {}.",
@@ -334,6 +375,13 @@ fn put_back(server: &Path, keep: &Path, journal: &Journal, stamp: &str) -> Resul
 pub fn undo(server: &Path, level_name: &str, stamp: &str) -> Result<Journal> {
     let (keep, mut journal) =
         last_update(server).ok_or_else(|| Error::Invalid("There's no update to take back.".into()))?;
+    // The journal is a file in the server folder: trust no path in it that leaves it.
+    let plain = |rel: &String| {
+        !rel.contains(['\\', ':']) && Path::new(rel).components().all(|c| matches!(c, std::path::Component::Normal(_)))
+    };
+    if !journal.moved.iter().chain(&journal.added).all(plain) || !journal.disabled.iter().all(|f| plain(f) && !f.contains('/')) {
+        return Err(Error::Invalid(format!("{} names files outside the server, so it wasn't used.", keep.display())));
+    }
     // The world first: it is the step that can refuse, and it checks before
     // it moves anything.
     if let Some(world) = &journal.world {
@@ -453,6 +501,24 @@ mod tests {
         assert_eq!(fit_of(&old, Some(&new), "fabric", "26.4"), Fit::Update(new.clone()));
         assert_eq!(fit_of(&both, None, "fabric", "26.4"), Fit::Fine);
         assert_eq!(fit_of(&old, None, "fabric", "26.4"), Fit::NotReady);
+    }
+
+    #[test]
+    fn an_owners_jar_in_the_way_changes_nothing() {
+        let s = temp("clash");
+        write(&s, "server.jar", "old server");
+        write(&s, "mods/a.jar", "a");
+        write(&s, "mods/b.jar", "mine");
+        let staging = s.join("banada-backups/update-staging-x");
+        write(&staging, "software/server.jar", "new server");
+        write(&staging, "mods/b.jar", "new");
+        let info = mcserver::detect(&s).unwrap();
+        let staged = Staged { dir: staging, mods: vec![("a.jar".into(), "b.jar".into())] };
+        assert!(apply(&s, &info, "26.4", staged, &[], "2026-01-01_00-00-00", &mut |_| {}).is_err());
+        assert_eq!(read(&s, "mods/b.jar"), "mine");
+        assert_eq!(read(&s, "mods/a.jar"), "a");
+        assert_eq!(read(&s, "server.jar"), "old server");
+        assert!(last_update(&s).is_none());
     }
 
     /// A real server, updated and taken back, in a scratch folder:

@@ -211,8 +211,8 @@ fn begin(app: &mut App, pack: String) {
         }
     };
     if look.for_server() {
-        if app.mcserver.panel.backing_up() {
-            app.status = Some(("The world is being backed up. Sync when that's done.".into(), true));
+        if app.mcserver.panel.busy() {
+            app.status = Some(("The server's files are being worked on. Sync when that's done.".into(), true));
             return;
         }
         app.mcserver.panel.hold = Some("Banada is syncing the server's mods with Prism.".into());
