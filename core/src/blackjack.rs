@@ -255,6 +255,12 @@ impl Table {
             })
     }
 
+    /// Go on with the shoe where `from` has got to: how seats that share one
+    /// hand it to each other.
+    pub fn take_shoe(&mut self, from: &Table) {
+        (self.seed, self.gone) = (from.seed, from.gone);
+    }
+
     /// The shoe's next card.
     pub fn draw(&mut self) -> Card {
         let card = shoe(self.seed)[self.gone % CARDS];

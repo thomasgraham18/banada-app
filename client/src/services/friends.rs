@@ -629,6 +629,7 @@ impl Friends {
             pc: None,
             news: None,
             crown: false,
+            at_table: false,
             song: None,
         };
         let mut list = [
@@ -666,6 +667,16 @@ impl Friends {
         self.send = Arc::new(move |_| Ok(Answer { friends: shown.clone(), ..Answer::default() }));
         self.came = None;
         self.list = list;
+    }
+
+    /// The first two friends of a made-up lineup sit at Igloo 21, or nobody.
+    #[cfg(feature = "ui-testing")]
+    pub fn test_at_table(&mut self, on: bool) {
+        for (i, friend) in self.list.iter_mut().enumerate().take(2) {
+            (friend.at_table, friend.here) = (on, friend.here || on && i < 2);
+        }
+        let shown = self.list.clone();
+        self.send = Arc::new(move |_| Ok(Answer { friends: shown.clone(), ..Answer::default() }));
     }
 
     /// The player and the first friend of a made-up lineup wear the crown,
@@ -712,7 +723,7 @@ mod tests {
 
     fn friend(name: &str, here: bool) -> Friend {
         let card = Card { name: name.into(), buddy: Buddy::of(name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
-        Friend { key: name.into(), owner: name.into(), card, here, treats: false, status: None, pc: None, news: None, song: None, crown: false }
+        Friend { key: name.into(), owner: name.into(), card, here, treats: false, status: None, pc: None, news: None, song: None, crown: false, at_table: false }
     }
 
     #[test]

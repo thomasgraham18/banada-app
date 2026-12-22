@@ -14,6 +14,10 @@ Semantic Versioning.
 - Your buddy no longer gets a box around it when you point at it in the folded sidebar.
 
 ### Added
+- **The friends' table** in Igloo 21: pull up a chair with your friends, five seats against the Old Walrus, everyone
+  picking at the same time. Bet your own shells, or play for fun when the purse is empty. When the whole table beats
+  the Walrus, everyone gets 5 shells more. Your shells never go to anyone else, and if the server goes off, your bet
+  comes back. Friends at the table say so under their buddy on Home. Needs the new site server.
 - **Your buddy on your desktop.** A new switch in Settings (off until you turn it on) lets it stroll along the bottom
   of your main screen while Banada is open or in the tray. It leaves for games, anything fullscreen, Do Not Disturb
   and battery, and never takes your keyboard. Right-click sends it home.
@@ -31,6 +35,9 @@ Semantic Versioning.
   few things that are safe to clear (graphics shader cache, temporary files older than a week, crash reports,
   the Recycle Bin). Nothing is ticked until you tick it, and each says what happens first. Check my PC's "See
   what takes up space" now opens it.
+
+### Behind the scenes
+- The Download button on thomasg.ca works again: each release is now put on GitHub Releases, and the button gets the installer from there.
 
 ## [0.30.0] - 2026-12-21
 

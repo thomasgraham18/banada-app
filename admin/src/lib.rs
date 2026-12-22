@@ -52,6 +52,7 @@
 //! * [`site_settings`]: the owner's message and name (`mock/site.json`), written into the catalog.
 //! * [`mc_friends`]: which friends belong on the Minecraft server's whitelist.
 //! * [`mojang`]: whose Minecraft account a name is.
+//! * [`table`]: Igloo 21's friends' table.
 //! * [`inbox`]: install outcomes and reports friends' apps post to the server.
 //! * [`help`]: friends asking for remote help ("Request help") right now.
 //! * [`help_history`]: the help sessions that are over, and the owner's notes.
@@ -88,6 +89,7 @@ pub mod release;
 pub mod scan;
 pub mod server;
 pub mod site_settings;
+pub mod table;
 pub mod uploads;
 pub mod usage;
 pub mod visits;

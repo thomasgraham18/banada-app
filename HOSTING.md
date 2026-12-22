@@ -160,7 +160,9 @@ or in transit is refused. Never edit `latest.json` by hand: re-run the release i
 Friends' first install: send them `banada-<version>-setup.exe` from `site/app/` (or the URL
 `https://banadaapp.thomasg.ca/app/banada-<version>-setup.exe`). From then on it updates itself.
 
-Later the same files can move to a GitHub release (a public repository is needed so friends
+Each release is also put on GitHub Releases (`scripts\publish-github.ps1`), and the download
+page on thomasg.ca gets the installer from there. The app's own updates still come from the
+site; later they can move to the GitHub release too (a public repository is needed so friends
 don't need a login); building the client with
 `BANADA_UPDATE_URL=https://github.com/<owner>/<repo>/releases/latest/download` points it there.
 
