@@ -8,6 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use banada_core::buddy::Friend;
 use banada_ui::{
     brick_art::{self, Icon, Place},
+    buddy3d, igloo_art,
     sprite::Pose,
 };
 
@@ -107,6 +108,8 @@ pub struct Bricks {
     says: Option<String>,
     said_at: Option<f64>,
     dice: Dice,
+    /// When the foreman was last clicked.
+    nodded: Option<Instant>,
 }
 
 fn now_secs() -> u64 {
@@ -419,11 +422,13 @@ impl Bricks {
         }
         brick_art::paint_stack(ui.painter(), pos2(rect.right() - 46.0, ground), 50.0, kit::accent());
 
+        self.foreman(ui, pos2(rect.right() - 126.0, ground), desk.moves);
+
         // The buddy's words, in the sky over home.
         let time = ui.input(|i| i.time);
         match (&self.says, self.said_at) {
             (Some(says), Some(at)) if time - at < SPOKEN => {
-                let tag = Rect::from_min_max(pos2(rect.left() + 244.0, rect.top()), pos2((rect.left() + 500.0).min(rect.right() - 96.0), ground - 24.0));
+                let tag = Rect::from_min_max(pos2(rect.left() + 244.0, rect.top()), pos2((rect.left() + 500.0).min(rect.right() - 176.0), ground - 24.0));
                 buddy::speech_tag(ui, tag, pos2(tag.left() + 14.0, ground - 8.0), says, None, false);
             }
             _ => self.says = None,
@@ -431,6 +436,33 @@ impl Bricks {
 
         if build {
             self.build(desk, friends, time);
+        }
+    }
+
+    /// Hunter, the foreman: sits on the half-built wall and watches the work.
+    /// He says nothing; a click gets the slow blink.
+    fn foreman(&mut self, ui: &mut egui::Ui, foot: Pos2, moves: bool) {
+        const BLINK: f64 = 2.5;
+        const WALL: f32 = 30.0;
+        const SCALE: f32 = 2.6;
+        brick_art::paint_half_wall(ui.painter(), foot, WALL, kit::accent());
+        let moving = moves && ui.input(|i| i.focused);
+        let since = self.nodded.map(|at| at.elapsed().as_secs_f64()).filter(|t| *t < BLINK);
+        let (clip, t) = match since {
+            Some(t) if moving => ("blink", t),
+            _ => ("sit", if moving { ui.input(|i| i.time) } else { 0.0 }),
+        };
+        let seat = foot - vec2(0.0, brick_art::wall_seat(WALL));
+        igloo_art::paint_foreman(ui.painter(), clip, t, seat, SCALE);
+        if moving {
+            ui.ctx().request_repaint_after(Duration::from_secs_f64(1.0 / buddy3d::FRAMES));
+        }
+        let hit = Rect::from_min_max(seat - vec2(10.0, 22.0) * SCALE, foot + vec2(10.0 * SCALE, 0.0));
+        let response = ui.interact(hit, ui.scope_id().with("foreman"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Hunter"));
+        if response.on_hover_text("Hunter, the foreman").clicked() {
+            self.nodded = Some(Instant::now());
+            ui.ctx().request_repaint();
         }
     }
 

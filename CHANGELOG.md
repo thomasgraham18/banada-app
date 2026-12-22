@@ -20,6 +20,7 @@ Semantic Versioning.
 ### Added
 - **Music buttons on the taskbar:** point at Banada on the taskbar and its preview has Previous, Play or Pause
   and Next for what is playing. They go with the "Show the music player" switch in Settings.
+- **The foreman:** Hunter sits on the half-built wall at Brick by Brick, watching you work. He says nothing.
 - **A story:** your buddy has something to tell you. It comes out in five parts, about a week apart, said a few
   lines at a time on Home. What you have heard is kept on your buddy's page.
 - **Around the village:** Mr. Walrus drops a hint now and then at his tables, and Nana Moss in the Pantry and Pip
