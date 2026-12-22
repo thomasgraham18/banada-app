@@ -428,6 +428,7 @@ impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         crate::help::tick(self, ctx);
         crate::discord_card::tick(self, ctx);
+        crate::accounts_card::tick(self, ctx);
         crate::signin_card::tick(self);
         // Backups and restarts carry on while minimized.
         mcserver_page::tick(self);

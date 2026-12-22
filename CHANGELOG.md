@@ -10,6 +10,8 @@ Semantic Versioning.
 ### Added
 - **Release Banada from Banada Admin:** the Health page shows what is new, asks once, and releases with a progress bar.
   Banada Admin can be closed meanwhile, and a step that fails after publishing can be tried again by itself.
+- **Admin: Copy invite** (Health page) copies a ready-to-send message with the download link.
+- **Admin: set a friend's Minecraft name** yourself, under Usage > People.
 - **Movies & shows:** ask for something to watch from inside Banada, pick seasons, and see how far your requests
   are. Sign in with Plex (the account you watch with). The owner approves or declines on the same page.
 - **Banada Panel can look after several servers:** they're listed down the side with what's running and on
