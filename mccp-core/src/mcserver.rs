@@ -1260,7 +1260,7 @@ mod tests {
         // Let go again, so a server can start, and left as it was.
         let after = fs::OpenOptions::new().read(true).write(true).open(t.0.join("my world/session.lock")).unwrap();
         assert!(after.try_lock().is_ok());
-        // Windows refuses a read while it is locked.
+        // Windows lets nobody read a locked file.
         drop(after);
         assert_eq!(fs::read(t.0.join("my world/session.lock")).unwrap(), b"\xe2\x98\x83");
     }

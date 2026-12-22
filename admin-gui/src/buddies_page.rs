@@ -460,17 +460,16 @@ fn big_buddy(ui: &mut egui::Ui, row: &Row, name: &str, play: &mut Option<(Play, 
         if play.is_some_and(|(p, at)| p != Play::Sleep && time - at > 4.0) {
             *play = None;
         }
-        let height = (ui.available_width() * 0.85).clamp(260.0, 460.0);
+        // No taller than a small window shows whole.
+        let height = (ui.available_width() * 0.85).min(ui.ctx().content_rect().height() - 360.0).clamp(260.0, 460.0);
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Say hello"));
         if response.clicked() {
             *play = Some((Play::Wave, time));
         }
-        let mut dressed = Dressed::from_card(card);
-        // The auras are being redrawn: none until then.
-        dressed.buddy.aura = None;
+        let dressed = Dressed::from_card(card);
         let pose = Pose { play: play.map(|(p, at)| (p, time - at)), ..Pose::default() };
-        paint_stage(ui.painter(), &dressed, rect.center_bottom() - vec2(0.0, 14.0), height * 0.68, pose, Some(time));
+        paint_stage(ui.painter(), &dressed, rect.center_bottom() - vec2(0.0, 14.0), height * 0.62, pose, Some(time));
         response.on_hover_cursor(egui::CursorIcon::PointingHand);
         if banada_ui::smooth::watched(ui.ctx()) {
             banada_ui::smooth::next(ui.ctx());
