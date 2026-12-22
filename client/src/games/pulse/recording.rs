@@ -48,7 +48,7 @@ fn load(folder: &Path, index: usize, night: &Night) -> Option<Song> {
         // A broken file must not take the Night's music with it.
         let decoded = std::panic::catch_unwind(|| if kind == "ogg" { ogg(&bytes) } else { wav(&bytes) }).ok().flatten();
         let Some(mut song) =
-            decoded.filter(|s| (1..=2).contains(&s.channels) && (8_000..=96_000).contains(&s.rate))
+            decoded.filter(|s| usable(s.rate, s.channels))
         else {
             continue;
         };
@@ -86,12 +86,21 @@ fn add_bells(song: &mut Song, night: &Night, pitch: i32) {
 
 /// Ogg Vorbis: it says how long it is to the sample, so nothing is added at
 /// either end.
+/// The formats the player takes.
+fn usable(rate: u32, channels: u16) -> bool {
+    (1..=2).contains(&channels) && (8_000..=96_000).contains(&rate)
+}
+
 fn ogg(bytes: &[u8]) -> Option<Song> {
     let mut read = OggStreamReader::new(Cursor::new(bytes)).ok()?;
     let (rate, channels) = (
         read.ident_hdr.audio_sample_rate,
         u16::from(read.ident_hdr.audio_channels),
     );
+    // Before decoding: the size limit below is counted from these.
+    if !usable(rate, channels) {
+        return None;
+    }
     let mut pcm = vec![];
     while let Some(packet) = read.read_dec_packet_itl().ok()? {
         pcm.extend(packet);
