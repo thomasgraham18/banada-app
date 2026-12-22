@@ -40,7 +40,11 @@ param(
     # Without it the release is for the owner's PCs only: published beside the site, into
     # <workspace>\private, which the site server hands to no one else. A test build
     # (-ServerUrl) from release-now.ps1 goes the same way; one run by hand does not.
-    [switch] $Everyone
+    [switch] $Everyone,
+    # Said by release-now.ps1 for a private release. A caller with -Events that says neither
+    # is a release-now.ps1 from before private releases, still running its old text after it
+    # updated the checkout: it would go on to put the build on GitHub for everyone.
+    [switch] $OwnerOnly
 )
 $Private = -not $Everyone -and (-not $ServerUrl -or $ServerTask -eq "BanadaServerTest")
 
@@ -55,6 +59,12 @@ $script:EventsFile = $Events
 function Fail($message) {
     Write-Host "release failed: $message" -ForegroundColor Red
     exit 1
+}
+
+if ($Events -and -not $Everyone -and -not $OwnerOnly) {
+    Write-Host ""
+    Write-Host "The release script updated itself. Run Release Banada again: it finishes on your PCs only." -ForegroundColor Yellow
+    Fail "stopped before building, so nothing was published"
 }
 
 # 1. Version.

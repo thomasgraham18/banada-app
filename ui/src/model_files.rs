@@ -80,7 +80,8 @@ pub(crate) fn glb(name: &str, age: usize) -> Option<Vec<u8>> {
 
 /// Something to wear, by its file's name.
 pub(crate) fn thing(name: &'static str) -> Option<Arc<Model>> {
-    static READ: LazyLock<Mutex<HashMap<&'static str, Option<Arc<Model>>>>> = LazyLock::new(Mutex::default);
+    type Read = HashMap<&'static str, Option<Arc<Model>>>;
+    static READ: LazyLock<Mutex<Read>> = LazyLock::new(Mutex::default);
     let mut read = READ.lock().unwrap_or_else(|e| e.into_inner());
     read.entry(name)
         .or_insert_with(|| {

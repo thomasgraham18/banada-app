@@ -57,7 +57,7 @@ shutil.copytree(private / "app", site / "app", dirs_exist_ok=True)
 shutil.rmtree(private)
 """
 
-STUB_RELEASE = r'''param($Site, $Notes, $Events, $ServerUrl, [switch] $NoInstall, $ServerTask, [switch] $Everyone)
+STUB_RELEASE = r'''param($Site, $Notes, $Events, $ServerUrl, [switch] $NoInstall, $ServerTask, [switch] $Everyone, [switch] $OwnerOnly)
 $Private = -not $Everyone
 $script:EventsFile = $Events
 . (Join-Path $PSScriptRoot "release-steps.ps1")

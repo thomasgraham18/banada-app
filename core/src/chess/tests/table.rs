@@ -270,7 +270,7 @@ fn no_carrying_on_later_alone_by_post_or_for_shells() {
         assert!(!send(&mut room(options), "a", json!("offer_later"), 0));
     }
     let chess = kind(NightGame::Chess).unwrap();
-    let buy = |ticket| Some(Buy { stake: 25u32.into(), ticket });
+    let buy = |ticket| Some(Buy { stake: 25, ticket });
     let mut pot = Room::open_with(1, chess, "a", vec![], Value::Null, buy(1), 0).expect("a pot table");
     assert!(pot.sit_with("b", buy(2), 0));
     assert!(pot.start("a", &[], 0, 0, &mut dice()));
