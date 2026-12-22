@@ -2053,13 +2053,7 @@ impl App {
         ui.ctx().request_repaint();
         match press {
             tour::Press::Go(page) => Some(Nav::Go(page)),
-            tour::Press::Next => {
-                // He said it earns while you're away: the first helper is on him.
-                if tour.step == tour::Step::Bricks {
-                    self.games.igloo.update(|s| crate::games::bricks::welcome_snowman(s, now_secs()));
-                }
-                self.tour_to(tour.step.next()?)
-            }
+            tour::Press::Next => self.tour_to(tour.step.next()?),
             tour::Press::Skip => self.tour_to(tour::Step::Skipped),
             tour::Press::Close => {
                 self.settings.update(|s| s.buddy.tour = None);

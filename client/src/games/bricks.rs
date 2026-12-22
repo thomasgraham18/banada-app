@@ -489,15 +489,6 @@ pub fn crew_shows(save: &IglooSave, crew: Crew) -> bool {
     i == 0 || had[i] > 0 || had[i - 1] > 0 || save.shells >= crew_price(&save.bricks, Crew::ALL[i - 1])
 }
 
-/// The first Snowman free, for a village that has nobody yet (Mr. Walrus's
-/// tour), so that it does earn while the player is away.
-pub fn welcome_snowman(save: &mut IglooSave, now: u64) {
-    if !save.bricks.has_crew() {
-        save.bricks.last = now;
-        save.bricks.crew[Crew::Snowman as usize] = 1;
-    }
-}
-
 /// Hire `k` of a kind, all or none.
 pub fn hire(save: &mut IglooSave, crew: Crew, k: u32, now: u64) -> bool {
     if k == 0 || !crew_shows(save, crew) {
