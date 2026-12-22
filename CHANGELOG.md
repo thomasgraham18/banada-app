@@ -7,7 +7,30 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Behind the scenes
+
+- Banada Admin can open a pretend friend (Today > Only me): the installed Banada as somebody's very first start, with
+  the name, role and approval you pick, against a pretend site on your PC. It starts from zero every time.
+
+## [0.50.0] - 2026-12-22
+
+<!-- release: 0.50.0 -->
+
 ### Added
+
+- **Copy a result:** copy a Thaw & Order ruling, a game room result or a Hold'em result and paste it wherever you like.
+- **Tonight at Igloo 21:** the table says how many shells you're up or down today.
+- **Welcome back:** after two weeks or more away, Home sums up what came in, in one place.
+- **Brick by Brick head start:** the first time you open it, Mr. Walrus leaves you a snowman and a small pile of
+  shells.
+- **Brick by Brick goals:** a "Next" line at the top says what is coming and how long it takes, and after time away
+  you see what your haul can buy. Collect takes you to it.
+- Banada Admin: **open games one at a time.** Friends > People has a tick box for each game in Mr. Walrus's game
+  room, and names the testers who play the closed ones ahead. Needs the new site server.
+- **Credits:** Settings has a new Credits tab with the four who made Banada, and the font licences.
+- **Mr. Walrus's tour:** a new buddy's friend is shown round in four short steps: a treat, a few bricks, a hand
+  of Igloo 21, and where the Minecraft mods and help are. It can be skipped, carries on where it was left, pays
+  100 shells once, and is in Settings > General > Show me around for everyone else.
 - **Legend badges:** your level now has a badge of its own: a beast for every prestige, in a frame that goes from
   cracked ice to iron, steel and burning gold as you climb.
 - **Ranks:** buddies have military ranks, by the kind of animal and the level. Where there is room, a friend's
@@ -18,33 +41,10 @@ Semantic Versioning.
   sniff the snow, at every age.
 - **Mr. Walrus and the water buddies fidget too:** Mr. Walrus, Nana Moss, Pip, Isla, the seal, narwhal,
   megalodon, Loch Ness monster, snow crab, kraken and young sea otter.
+- **The two-legged buddies and birds fidget too:** the penguin, puffin, owl, phoenix, T. rex, yeti, alien,
+  minotaur, gremlin, Mothman, sloth, and the grown-up hare and sea otter.
 - **Server panel, players:** everyone is on one list, so no name is typed twice. One press brings them to you,
   saves, freezes, kicks or bans them, plus fun buttons and a search of every server command.
-
-### Behind the scenes
-
-- Banada Admin can open a pretend friend (Today > Only me): the installed Banada as somebody's very first start, with
-  the name, role and approval you pick, against a pretend site on your PC. It starts from zero every time.
-
-### Fixed
-- When Windows won't let Banada save your shells for a moment, it now tries again instead of waiting for the next change.
-- Names no longer print backwards when a Discord name carries a hidden mark, and emoji show in colour instead of empty boxes.
-- Banada Admin: test copies can be hidden from your lists (Friends > PCs), Today's list shows only friends, and the
-  Minecraft pack line no longer runs under its buttons.
-
-### Changed
-
-- **Auras in 3D:** your buddy's aura is now solid like your buddy: fire with sparks, waves over the ground, lightning or a
-  blizzard, going round behind it and in front of it. Everyone keeps the aura and colours they have.
-- **Mr. Walrus is Banada's icon now**, as a shiny 3D sticker: on the taskbar, the desktop shortcut and the installer.
-- **Banada Admin and Banada Panel have a new layout.** Open columns that fill a wide screen, a glowing outline only
-  on what matters most, bigger on big screens, and a Compact switch. Buddies shows your friend's buddy big and
-  moving, Mods & files opens a pack beside its list, and the Server page shows whether it runs on every tab.
-- The rest of Banada has the new look: pages use two columns on a wide screen, corners are softly rounded, and buttons have more room around them.
-- Your shell total rolls like a counter: it climbs as shells come in and rolls down when you spend.
-- Banada Admin: pages rise in as you open them, buttons hop when pressed, and finished jobs fade in.
-
-### Added
 - **Music buttons on the taskbar:** point at Banada on the taskbar and its preview has Previous, Play or Pause
   and Next for what is playing. They go with the "Show the music player" switch in Settings.
 - **The foreman:** Hunter sits on the half-built wall at Brick by Brick, watching you work. He says nothing.
@@ -63,9 +63,21 @@ Semantic Versioning.
 - Banada Admin and Banada Panel: the server isn't started (or changed by an update) while it is already running
   somewhere else, such as from start.bat.
 - **Graphics:** a new choice in Settings: Potato, Medium or High end. Medium is 60 frames a second, High end is
-  everything your screen can show.
+  everything your screen can show. Animations keep going when you click away, or tick the box to pause them.
 
 ### Changed
+
+- **Brick by Brick is open from the first day** for a new buddy.
+- Things and places are now little 3D stickers: the igloos, your village, Brick by Brick, the Snow Market, food, trophies and the game pictures.
+- **Auras in 3D:** your buddy's aura is now solid like your buddy: fire with sparks, waves over the ground, lightning or a
+  blizzard, going round behind it and in front of it. Everyone keeps the aura and colours they have.
+- **Mr. Walrus is Banada's icon now**, as a shiny 3D sticker: on the taskbar, the desktop shortcut and the installer.
+- **Banada Admin and Banada Panel have a new layout.** Open columns that fill a wide screen, a glowing outline only
+  on what matters most, bigger on big screens, and a Compact switch. Buddies shows your friend's buddy big and
+  moving, Mods & files opens a pack beside its list, and the Server page shows whether it runs on every tab.
+- The rest of Banada has the new look: pages use two columns on a wide screen, corners are softly rounded, and buttons have more room around them.
+- Your shell total rolls like a counter: it climbs as shells come in and rolls down when you spend.
+- Banada Admin: pages rise in as you open them, buttons hop when pressed, and finished jobs fade in.
 - Banada Admin: the Server page's **Pack sync** tab is gone. The pack moves in one place, the Minecraft page, and
   your server goes with the pack you linked with it.
 - Banada Admin: **Push to client pack** is now **Copy to Prism**. The file goes to friends with the next update.
@@ -81,23 +93,28 @@ Semantic Versioning.
   blackjack.
 - **The icon by the clock:** its explanation says what the amber dot means and how to find the icon.
 - **Plainer words** around the app: the Pantry's treat jar, Polar Pulse's checkpoints, Settings, the Snow Market and more.
-
-### Fixed
-- Updating no longer moves your desktop shortcuts, drops taskbar pins or brings back a shortcut you deleted.
-- Test copies no longer leave their own entry in Windows' taskbar settings.
-
-### Changed
 - **Buddy and games pages:** your level is now beside your buddy's traits, with a button to level up. Igloo 21,
   Hold'em, chess, Polar Pulse and Snow Run are at the top of Mr. Walrus's game room, and Brick by Brick's tile has
   Hunter as its foreman. The story has its own tab.
 - **Less scrolling:** Banada opens bigger where your screen allows, remembers the size you make it, and uses the
   room of a wide screen.
-
-### Changed
 - **Friends' cards** are full profiles now: a big buddy that waves, their level, what they're up to,
   trophies, achievements and best games. The PC is one line you can open.
 
+### Fixed
+
+- Igloo 21 no longer cheers a split or double that lost shells overall.
+- Thaw & Order leaves a friend alone for their first five games at a table.
+- The village boards list Richest igloo last.
+- When Windows won't let Banada save your shells for a moment, it now tries again instead of waiting for the next change.
+- Names no longer print backwards when a Discord name carries a hidden mark, and emoji show in colour instead of empty boxes.
+- Banada Admin: test copies can be hidden from your lists (Friends > PCs), Today's list shows only friends, and the
+  Minecraft pack line no longer runs under its buttons.
+- Updating no longer moves your desktop shortcuts, drops taskbar pins or brings back a shortcut you deleted.
+- Test copies no longer leave their own entry in Windows' taskbar settings.
+
 ### Behind the scenes
+
 - Banada Bot can answer a friend as their buddy when they mention it. Off until the owner turns it on in Discord.
 
 ## [0.45.0] - 2026-12-22
@@ -130,16 +147,10 @@ Semantic Versioning.
 - **Trophies and Thaw & Order:** a trophy shelf for every buddy (the newest one carried on Home), boards for every
   game, and Mr. Walrus's rulings on who did what to whom. News of friends who played your buddy while you were out,
   and a switch, "Friends hear about my games".
-- **Under the Ice:** hide the kraken, the megalodon and friends under a frozen lake, then drill for the other side's.
-- **Whiteout:** our own card game for two to six. Empty your hand before the storm hits.
-- **Cold Bluff:** hide your dice, bluff about them and call the liar, while your buddy struggles to keep a straight face.
-- **Snow Doodle:** draw in the snow while friends on a call guess the word.
-- **Icefall:** drop ice blocks and line up four, against a friend or a buddy. The winner's buddy dances on the pile.
-  Find it in Mr. Walrus's game room.
 - **Game Night:** pick an evening and the Banada bot posts it in Discord. Everyone's buddies gather round one table,
   you vote on Igloo Hold'em or Igloo 21, and the winner's buddy wears the Night Crown until the next one. Turning up
   and playing earns shells, and so does your first game against the buddies each day. Needs the new site server and bot.
-- **Play friends for shells:** a table of Cold Bluff or Whiteout can have a buy-in of 25, 50 or 100
+- **Play friends for shells:** some tables in the game room can have a buy-in of 25, 50 or 100
   shells and the winners take the pot. Needs the new site server.
 - **Igloo 21 for the pot:** ten rounds against Mr. Walrus with the same bet for everyone; whoever ends furthest
   ahead takes the shells the table put in. Find it in Mr. Walrus's game room, or from the friends' table.

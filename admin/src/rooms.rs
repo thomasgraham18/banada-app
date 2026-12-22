@@ -25,6 +25,7 @@ use std::{
 use banada_core::{
     buddy::Temper,
     gamenight_result::{Finished, NightGame},
+    gamenight::NightAsk,
     hands::Word,
     holdem::below,
     pot::{Buy, PotState},
@@ -36,6 +37,7 @@ use crate::{
     dues,
     gamenight::{Book, Post},
     holdem::Friends,
+    open_games::Gate,
     pot,
 };
 
@@ -88,6 +90,8 @@ struct Store {
     pay_after: u64,
     /// Tickets posted and not yet written as used, and when.
     new_tickets: BTreeMap<u64, u64>,
+    /// Which games are open, and to whom.
+    gate: Gate,
 }
 
 /// The rooms written down. A damaged file is set aside: its tickets are then
@@ -109,6 +113,7 @@ impl Store {
     fn open(dir: PathBuf, rev: u64, kinds: Kinds, words: Words) -> Store {
         let book = fs::read(dir.join(BOOK)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let mut store = Store {
+            gate: Gate::open(&dir),
             dir,
             rooms: Vec::new(),
             next: rev + 1,
@@ -163,7 +168,7 @@ impl Store {
         for mut room in paid {
             // Its result, if the restart came before it was told.
             room.paid(room.touched());
-            Self::tell(&mut self.book, &mut room);
+            Self::tell(&self.gate, &mut self.book, &mut room);
             self.unsaved = true;
         }
     }
@@ -173,9 +178,10 @@ impl Store {
         self.ledger.is_some() && !self.blind
     }
 
-    /// Hand a paid pot room's result to the book.
-    fn tell(book: &mut Book, room: &mut Room) {
-        if let Some(done) = room.take_finished() {
+    /// Hand a paid pot room's result to the book. A game still held back was
+    /// only being tried: no trophy, board, ruling or prize may point at it.
+    fn tell(gate: &Gate, book: &mut Book, room: &mut Room) {
+        if let Some(done) = room.take_finished().filter(|d| !gate.is_held(d.game)) {
             book.report_pot(room.id, &done, done.ended, local_day);
         }
     }
@@ -215,7 +221,7 @@ impl Store {
             }
             self.ledger = Some(next);
             self.rooms[i].paid(now);
-            Self::tell(&mut self.book, &mut self.rooms[i]);
+            Self::tell(&self.gate, &mut self.book, &mut self.rooms[i]);
             self.changed();
         }
     }
@@ -339,7 +345,8 @@ impl Store {
             room.hear(now);
             ended.extend(room.take_finished());
         }
-        for done in ended {
+        changed |= self.gate.changed();
+        for done in ended.into_iter().filter(|d| !self.gate.is_held(d.game)) {
             self.book.report(&done, true, now / 1000, local_day);
             changed = true;
         }
@@ -381,6 +388,7 @@ impl Store {
         let open = self.pot_open();
         // A pot room is left as it is while pots are closed.
         let at = |rooms: &[Room], id| rooms.iter().position(|r| r.id == id && (open || r.stake().is_none()));
+        let closed = self.gate.closed_to(key, pc).held;
         let done = match ask {
             Ask::Open { game, invite, options, pot } => {
                 // Only a game on the player's own PC is "solo": it may show more.
@@ -394,7 +402,7 @@ impl Store {
                 let lost = !invite.is_empty() && invited.is_empty();
                 let waiting = self.rooms.iter().any(|r| r.kind().game == game && !r.started() && r.host() == Some(key));
                 match (self.kinds)(game) {
-                    Some(kind) if paid && !lost && !waiting && self.rooms.len() < MOST_ROOMS && self.open_to(key) => {
+                    Some(kind) if paid && !closed.contains(&game) && !lost && !waiting && self.rooms.len() < MOST_ROOMS && self.open_to(key) => {
                         let invited = if invited.is_empty() { invited } else { invited.into_iter().chain([key.to_owned()]).collect() };
                         let room = Room::open_with(self.next, kind, key, invited, options, pot, now);
                         self.next += 1;
@@ -406,24 +414,29 @@ impl Store {
             Ask::Sit { room, pot } => {
                 let paid = pot.is_none_or(|buy| self.buy_in(key, pc, buy, now));
                 let free = self.open_to(key);
-                at(&self.rooms, room).is_some_and(|i| paid && free && self.rooms[i].sit_with(key, pot, now))
+                at(&self.rooms, room).is_some_and(|i| paid && free && !closed.contains(&self.rooms[i].kind().game) && self.rooms[i].sit_with(key, pot, now))
             }
             Ask::Leave { room } => at(&self.rooms, room).is_some_and(|i| self.rooms[i].leave(key, style, now)),
             Ask::Start { room, buddies } => {
                 let free: Vec<(String, BotStyle)> = self.friends.keys().map(|k| (k.clone(), self.style(k))).collect();
-                at(&self.rooms, room).is_some_and(|i| self.rooms[i].start(key, &free, usize::from(buddies), now, &mut dice))
+                at(&self.rooms, room).is_some_and(|i| !closed.contains(&self.rooms[i].kind().game) && self.rooms[i].start(key, &free, usize::from(buddies), now, &mut dice))
             }
             Ask::Play { room, m } => at(&self.rooms, room).is_some_and(|i| self.rooms[i].play(key, &m, now, &mut dice)),
             // The PC's too, should the account not have taken it over.
             Ask::PotGot { ticket } => open && self.write_ledger(|l| l.got(key, ticket) | (key != pc && l.got(pc, ticket))),
-            Ask::Night { ask } => {
+            Ask::Night { mut ask } => {
+                // The night is everyone's: only games open to all are voted on.
+                if let NightAsk::Vote { games } = &mut ask {
+                    games.retain(|&g| !self.gate.is_held(g));
+                }
                 let changed = self.book.ask(key, ask, now / 1000, local_day);
                 // A seat or a tick may close the vote.
                 changed | self.book.tick(now / 1000, fits, local_day, &mut dice)
             }
         };
         if done {
-            for ended in self.rooms.iter_mut().filter_map(Room::take_finished).collect::<Vec<_>>() {
+            let ended: Vec<Finished> = self.rooms.iter_mut().filter_map(Room::take_finished).collect();
+            for ended in ended.into_iter().filter(|d| !self.gate.is_held(d.game)) {
                 self.book.report(&ended, true, now / 1000, local_day);
             }
             self.changed();
@@ -452,12 +465,16 @@ impl Store {
             view
         };
         // Someone else's invitation is nothing to see until the game is on.
-        let rooms = self.rooms.iter().filter(|r| r.started() || r.asks(key)).map(shown).collect();
+        // A closed game isn't there to look at; a seat already taken stays.
+        let closed = self.gate.closed_to(key, pc);
+        let may = |r: &&Room| (r.started() || r.asks(key)) && (!closed.held.contains(&r.kind().game) || r.seat_of(key).is_some());
+        let rooms = self.rooms.iter().filter(may).map(shown).collect();
         let mut answer = Answer { rev: self.rev, rooms, ..Answer::default() };
         let friends = &self.friends;
         let public = |site: &str| friends.get(site).map_or_else(String::new, |p| p.key.clone());
         let (night, stamped) = self.book.state(key, pc, now / 1000, public);
         answer.night = night;
+        answer.closed = Some(closed);
         // Which PC is paid is written down before it is told.
         if stamped {
             self.unsaved = true;
@@ -595,9 +612,10 @@ impl Live {
     pub(crate) fn talk_view(&self) -> crate::talk::Snapshot {
         let store = self.locked();
         let mut view = store.book.talk_view();
+        view.hide(&store.gate.held());
         let mut live: Vec<&Room> = store.rooms.iter().filter(|r| !r.over() && !r.slow()).collect();
         live.sort_by_key(|r| r.id);
-        for room in live {
+        for room in live.into_iter().filter(|r| !store.gate.is_held(r.kind().game)) {
             for seat in room.seats().iter().filter(|s| s.buddy.is_none()) {
                 view.sitting.insert(seat.key.clone(), room.kind().game);
             }
@@ -698,6 +716,7 @@ mod tests {
     }
 
     fn store(dir: &Path) -> Store {
+        crate::open_games::open_all(dir);
         let mut s = Store::open(dir.to_owned(), 1, kinds, || Some(0));
         s.friends = friends();
         s
@@ -762,6 +781,41 @@ mod tests {
         s.act("site-a", open(&["zed"]), 0);
         assert!(s.rooms.is_empty());
     }
+
+    #[test]
+    fn a_held_game_is_neither_shown_nor_opened_to_a_friend() {
+        let dir = temp("held");
+        let mut s = store(&dir);
+        // A change is seen by the file's time, which Windows moves in steps:
+        // wait before each write, so that it differs from the last one's.
+        let later = || std::thread::sleep(std::time::Duration::from_millis(50));
+        // Back to the first choice: dice is held, chess is not.
+        later();
+        crate::open_games::Choice::default().save(&dir).unwrap();
+        s.tick(0);
+        let dice = || Ask::Open { game: NightGame::Dice, invite: Vec::new(), options: Value::Null, pot: None };
+        s.act("site-a", dice(), 0);
+        assert!(s.rooms.is_empty(), "a friend can't open it");
+        let answer = s.answer("site-a", "site-a", 0);
+        assert!(answer.closed.unwrap().held.contains(&NightGame::Dice));
+
+        // A tester can, and it stays between testers.
+        let mut choice = crate::open_games::Choice::default();
+        choice.testers.insert("site-a".into());
+        later();
+        choice.save(&dir).unwrap();
+        let rev = s.rev;
+        s.tick(0);
+        assert!(s.rev > rev, "waiting apps are woken");
+        s.act("site-a", dice(), 0);
+        let room = s.rooms[0].id;
+        let mine = s.answer("site-a", "site-a", 0);
+        assert!(mine.rooms.len() == 1 && mine.closed.unwrap().early.contains(&NightGame::Dice));
+        assert!(s.answer("site-b", "site-b", 0).rooms.is_empty());
+        s.act("site-b", Ask::Sit { room, pot: None }, 0);
+        assert!(s.rooms[0].seat_of("site-b").is_none(), "a friend can't join it");
+    }
+
 }
 
 #[cfg(test)]

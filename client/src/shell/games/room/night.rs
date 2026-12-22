@@ -2,6 +2,8 @@
 //! buddies sit round. What happens is the site's (`NightState`); this draws it
 //! and says what the player pressed.
 
+use std::collections::BTreeSet;
+
 use banada_core::{
     buddy::Friend,
     gamenight::{NightAsk, NightState, NightView, Phase, Rsvp, AHEAD_DAYS, NOTICE_SECS, ROUNDS},
@@ -94,13 +96,13 @@ fn stepper(ui: &mut egui::Ui, value: &mut u64, range: std::ops::RangeInclusive<u
 }
 
 /// The card at the top of the game room.
-pub fn show(ui: &mut egui::Ui, state: &NightState, picking: &mut Picking, desk: &Desk, friends: &[Friend]) -> Option<Press> {
+pub fn show(ui: &mut egui::Ui, state: &NightState, picking: &mut Picking, hidden: &BTreeSet<NightGame>, desk: &Desk, friends: &[Friend]) -> Option<Press> {
     let mut press = None;
     kit::card(ui, |ui| {
         ui.set_width(ui.available_width());
         match &state.night {
             None => call(ui, state, picking, &mut press),
-            Some(night) => table(ui, state, night, desk, friends, &mut press),
+            Some(night) => table(ui, state, night, hidden, desk, friends, &mut press),
         }
     });
     press
@@ -137,7 +139,7 @@ fn call(ui: &mut egui::Ui, state: &NightState, picking: &mut Picking, press: &mu
     }
 }
 
-fn table(ui: &mut egui::Ui, state: &NightState, night: &NightView, desk: &Desk, friends: &[Friend], press: &mut Option<Press>) {
+fn table(ui: &mut egui::Ui, state: &NightState, night: &NightView, hidden: &BTreeSet<NightGame>, desk: &Desk, friends: &[Friend], press: &mut Option<Press>) {
     let me = night.guest(&state.you);
     let title = match night.phase {
         Phase::Planned => format!("Game night, {}. In {}.", when(night.at, state.now), until(night.at.saturating_sub(state.now))),
@@ -158,7 +160,7 @@ fn table(ui: &mut egui::Ui, state: &NightState, night: &NightView, desk: &Desk, 
         let mine = me.map(|g| g.votes.clone()).unwrap_or_default();
         ui.label(RichText::new("What would you play? Tick all of them.").font(text(13.0)).color(kit::pal::muted()));
         ui.horizontal_wrapped(|ui| {
-            for game in votable() {
+            for game in votable().into_iter().filter(|g| !hidden.contains(g)) {
                 let count = night.guests.iter().filter(|g| g.votes.contains(&game)).count();
                 let on = mine.contains(&game);
                 let label = if count == 0 { name_of(game).to_owned() } else { format!("{}  {count}", name_of(game)) };

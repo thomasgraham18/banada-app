@@ -264,6 +264,19 @@ pub(super) fn result(side: &mut FriendsSide, ui: &mut egui::Ui, desk: &mut Desk,
             side.ending = None;
             ui.ctx().request_repaint();
         }
+        ui.add_space(space::XS);
+        if kit::secondary_button(ui, "Copy result", true) {
+            let mine = desk.settings.get().account.as_ref().map_or("A friend", |a| a.name.as_str());
+            let places: Vec<String> = end
+                .places
+                .iter()
+                .map(|p| {
+                    let name = if p.key == me { mine.to_owned() } else { name_of(&p.key, desk, friends).name };
+                    format!("{} {name}", ordinal(usize::from(p.place)))
+                })
+                .collect();
+            ui.ctx().copy_text(format!("Igloo Hold'em in Banada: {}.", places.join(", ")));
+        }
     });
     ui.add_space(space::S);
     let width = ui.available_width().min(420.0);

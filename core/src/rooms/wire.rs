@@ -7,6 +7,7 @@ use crate::{
     gamenight::{NightAsk, NightState},
     gamenight_result::NightGame,
     hands::Word,
+    open_games::Closed,
     pot::{Buy, PotState, Shells},
 };
 
@@ -99,6 +100,9 @@ pub struct Answer {
     pub later: bool,
     #[serde(default)]
     pub night: NightState,
+    /// The games closed to the asker. `None`: a site from before the choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed: Option<Closed>,
     /// The asker's own. `None`: the site can't say just now, so nothing may be
     /// settled by this answer.
     #[serde(default, deserialize_with = "maybe", skip_serializing_if = "Option::is_none")]

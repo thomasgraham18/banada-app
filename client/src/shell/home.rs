@@ -82,7 +82,11 @@ pub fn show(
                     nav = Some(go);
                 }
             }
-            if let Some(ruling) = buddy.talk.home.as_ref().filter(|_| has_buddy) {
+            if buddy.welcome && welcome_card(ui, &cx.settings.get().buddy.name, cx) {
+                buddy.welcome = false;
+            }
+            // One thing at a time: the summary first.
+            if let Some(ruling) = buddy.talk.home.as_ref().filter(|_| has_buddy && !buddy.welcome) {
                 if crate::shell::games::room::talk::home_line(ui, ruling) {
                     nav = Some(Nav::Rulings);
                 }
@@ -165,6 +169,24 @@ pub fn show(
         });
     });
     nav
+}
+
+/// What waited, in one place, for someone back after a long while. True: put
+/// it away. It says nothing about how long it was.
+fn welcome_card(ui: &mut egui::Ui, name: &str, cx: &Cx) -> bool {
+    let mut done = false;
+    kit::card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(RichText::new("Welcome back").font(text_strong(18.0)).color(kit::pal::amber()));
+        ui.label(RichText::new(format!("{name} is glad to see you.")).font(text(14.0)).color(kit::pal::text()));
+        for note in cx.notes.newest_first().take(RECENT) {
+            ui.label(RichText::new(format!("\u{2022} {}", note.title)).font(text(14.0)).color(kit::pal::text()));
+        }
+        ui.add_space(space::S);
+        done = kit::secondary_button(ui, "Okay", true);
+    });
+    ui.add_space(space::M);
+    done
 }
 
 /// The last few notifications. True: see them all.

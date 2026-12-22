@@ -79,7 +79,16 @@ pub fn solo21(save: &mut IglooSave, before: &Table) {
         return;
     }
     let Some(round) = save.table.round.clone().filter(|r| r.over() && !r.asks) else { return };
+    if before.round.as_ref() != Some(&round) && matches!(round.stake, Stake::Shells(_)) {
+        tonight(save, round.gain().shells);
+    }
     counting(save).twentyone.solo.count(&round, true);
+}
+
+/// Add a round of Igloo 21 to the evening's total.
+pub fn tonight(save: &mut IglooSave, net: i64) {
+    let total = save.today.table_net.get_or_insert(0);
+    *total = total.saturating_add(net);
 }
 
 /// Are there finished hands of the day not yet counted?

@@ -17,7 +17,7 @@
 use std::{
     path::Path,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc,
     },
 };
@@ -377,8 +377,30 @@ mod imp {
 
 pub use imp::*;
 
+/// Someone back after a long while gets one summary, not a pop-up for each
+/// thing that waited: until this moment `pop_up` only notes that it was asked.
+static HUSHED_UNTIL: AtomicU64 = AtomicU64::new(0);
+static HELD_BACK: AtomicBool = AtomicBool::new(false);
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+pub fn hush(secs: u64) {
+    HUSHED_UNTIL.store(now_secs() + secs, Ordering::Relaxed);
+}
+
+/// Were pop-ups held back, and is the hush over? True once.
+pub fn hush_over() -> bool {
+    now_secs() >= HUSHED_UNTIL.load(Ordering::Relaxed) && HELD_BACK.swap(false, Ordering::Relaxed)
+}
+
 /// A Windows pop-up, unless Do Not Disturb is on. Returns whether it went out.
 pub fn pop_up(settings: &super::settings::Settings, title: &str, body: &str, show: &ShowRequest, ctx: &egui::Context) -> bool {
+    if now_secs() < HUSHED_UNTIL.load(Ordering::Relaxed) {
+        HELD_BACK.store(true, Ordering::Relaxed);
+        return false;
+    }
     let may = settings.may_disturb();
     if may {
         toast(title, body, show, ctx);

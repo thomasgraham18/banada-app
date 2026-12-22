@@ -595,7 +595,7 @@ fn frame(name: &str, tier: u32, px: u32, (turn, shine): (f32, f32)) -> Option<Ve
         picture.fill_path(path, &paint_of(mix(*color, [255; 3], (0.35 * shine).clamp(0.0, 1.0)), 1.0), FillRule::EvenOdd, on, None);
     }
     let mut out = picture.take();
-    for (to, from) in out.chunks_exact_mut(4).zip(layers.foot.chunks_exact(4)) {
+    for (to, from) in out.as_chunks_mut::<4>().0.iter_mut().zip(layers.foot.as_chunks::<4>().0) {
         let rest = 255 - u16::from(from[3]);
         if rest < 255 {
             for (t, f) in to.iter_mut().zip(from) {
@@ -681,9 +681,9 @@ mod tests {
                     let draw = || render(name, tier, side, small).unwrap();
                     let pixels = draw();
                     assert_eq!(pixels.len(), (side * side * 4) as usize);
-                    let solid = pixels.chunks_exact(4).filter(|p| p[3] > 200).count();
+                    let solid = pixels.as_chunks::<4>().0.iter().filter(|p| p[3] > 200).count();
                     assert!(solid * 4 > (side * side) as usize, "{name} {tier} {side}: {solid}");
-                    assert!(pixels.chunks_exact(4).all(|p| p[..3].iter().all(|c| *c <= p[3])), "premultiplied");
+                    assert!(pixels.as_chunks::<4>().0.iter().all(|p| p[..3].iter().all(|c| *c <= p[3])), "premultiplied");
                     // The big one is inside its square: nothing is cut off at an edge.
                     if !small {
                         let last = side - 1;
@@ -737,7 +737,7 @@ mod tests {
         let high = cell * names.len();
         let mut sheet = vec![[7u8, 11, 31, 255]; wide * high];
         let mut put = |pixels: Vec<u8>, side: usize, left: usize, top: usize| {
-            for (i, p) in pixels.chunks_exact(4).enumerate() {
+            for (i, p) in pixels.as_chunks::<4>().0.iter().enumerate() {
                 let to = &mut sheet[(top + i / side) * wide + left + i % side];
                 for c in 0..3 {
                     to[c] = (u16::from(p[c]) + u16::from(to[c]) * u16::from(255 - p[3]) / 255).min(255) as u8;
@@ -756,7 +756,7 @@ mod tests {
             let pictures = [render("walrus", 50, 480, false), frame("walrus", 50, 480, moment(0)), frame("walrus", 50, 480, moment(12))];
             let mut strip = vec![[7u8, 11, 31, 255]; 1440 * 480];
             for (n, pixels) in pictures.into_iter().enumerate() {
-                for (i, p) in pixels.unwrap().chunks_exact(4).enumerate() {
+                for (i, p) in pixels.unwrap().as_chunks::<4>().0.iter().enumerate() {
                     let to = &mut strip[i / 480 * 1440 + n * 480 + i % 480];
                     for c in 0..3 {
                         to[c] = (u16::from(p[c]) + u16::from(to[c]) * u16::from(255 - p[3]) / 255).min(255) as u8;
