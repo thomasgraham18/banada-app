@@ -7,6 +7,7 @@
 //! so every feature looks like part of one app.
 
 pub mod aura;
+pub mod badge;
 pub mod brick_art;
 pub mod buddy;
 pub mod buddy3d;
