@@ -1,7 +1,9 @@
 //! The village decorations' drawings, the approved board's SVG word for word
 //! (`gen.py`, `art()` and `scene()`): a 96 x 96 box with the foot at y = 84,
 //! and for what sits on a little igloo that igloo's own 84 x 44. Every colour
-//! comes from `Inks`; nothing is coral and there are no stars.
+//! comes from `Inks`, which are the running theme's; nothing is coral and there
+//! are no stars. On a light ground nothing is lit: `neon` draws no glow, and
+//! what would shine has the soft fill.
 //!
 //! What moves (smoke, the vane's fish, the bell, the bandstand's notes, flakes)
 //! is a drawing of its own, placed by `Pose` and by where it is painted.
@@ -12,7 +14,7 @@ use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect};
 use crate::{
     buddy::neon,
     sprite::{self, hex, Pose},
-    tokens::*,
+    tokens::{look, Look},
 };
 
 /// The colours the drawings are made of. The one place they come from.
@@ -23,6 +25,8 @@ pub struct Inks {
     pub mint: Color32,
     pub amber: Color32,
     pub white: Color32,
+    /// A light ground: light doesn't show on it, so lit things are filled.
+    pub light: bool,
 }
 
 impl Inks {
@@ -31,7 +35,7 @@ impl Inks {
     }
 
     fn of(look: &Look) -> Inks {
-        Inks { accent: look.accent, violet: VIOLET, mint: MINT, amber: AMBER, white: WARM_WHITE }
+        Inks { accent: look.accent, violet: look.violet, mint: look.mint, amber: look.amber, white: look.warm_white, light: look.light }
     }
 
     fn key(&self) -> String {
@@ -186,7 +190,7 @@ fn notes(i: &Inks) -> String {
 
 /// The drawing's groups. `flag`: the door flag's pennant, its owner's glow.
 fn body(piece: Piece, i: &Inks, flag: Color32) -> String {
-    let Inks { accent: a, violet: v, mint: m, amber: y, white: w } = *i;
+    let Inks { accent: a, violet: v, mint: m, amber: y, white: w, light } = *i;
     match piece {
         Piece::Decor(d) => match d {
             Decor::Flag => {
@@ -295,7 +299,10 @@ fn body(piece: Piece, i: &Inks, flag: Color32) -> String {
                         format!(r#"<circle cx="{:.1}" cy="{:.1}" r="1.4" SOLID/>"#, 48.0 + 30.0 * c, 34.0 + 30.0 * s)
                     })
                     .collect();
-                g(y, 2.0, &rays(48.0, 34.0, 8.0, 24.0, 8, 0.0))
+                // The heart of it, where the dark themes have their glow.
+                let heart = if light { g(y, 1.5, r#"<circle cx="48" cy="34" r="6" FILL/>"#) } else { String::new() };
+                heart
+                    + &g(y, 2.0, &rays(48.0, 34.0, 8.0, 24.0, 8, 0.0))
                     + &g(m, 1.6, &rays(48.0, 34.0, 12.0, 19.0, 8, 22.5))
                     + &g(v, 2.0, &sparks)
                     + &g(w, 1.5, r#"<path d="M48 86 Q43 70 48 58" stroke-dasharray="2 5"/>"#)
@@ -384,9 +391,10 @@ pub fn paint_small(painter: &Painter, piece: Piece, at: Pos2, size: f32, pose: P
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tokens::{Theme, AMBER, CORAL, CORAL_GLOW, CYAN, MINT, VIOLET, WARM_WHITE};
 
     #[test]
-    fn all_twenty_seven_draw_in_both_themes_with_no_coral() {
+    fn all_twenty_seven_draw_in_every_theme_with_no_coral() {
         let pieces: Vec<Piece> = Decor::ALL
             .iter()
             .map(|d| Piece::Decor(*d))
@@ -396,13 +404,21 @@ mod tests {
         assert_eq!(pieces.len(), 27);
         let parts = [Piece::Tree, Piece::Gate, Piece::BellFrame, Piece::Bell, Piece::Stand, Piece::Notes, Piece::Pipe, Piece::Smoke,
             Piece::VanePost, Piece::Fish, Piece::Window { lit: true }, Piece::Window { lit: false }, Piece::Flake { violet: false }, Piece::Paw];
-        for theme in [Theme::Igloo, Theme::Dark] {
-            let inks = Inks::of(theme.look());
+        for theme in Theme::ALL {
+            let look = theme.look();
+            let inks = Inks::of(look);
             for piece in pieces.iter().chain(&parts) {
-                for flag in [CYAN, MINT, AMBER, VIOLET] {
+                // A flag is its owner's glow, as the theme has it.
+                for flag in [look.cyan, look.mint, look.amber, look.violet] {
                     let body = body(*piece, &inks, flag);
-                    for coral in [CORAL, CORAL_GLOW] {
-                        assert!(!body.contains(&hex(coral)), "{piece:?}");
+                    for coral in [CORAL, CORAL_GLOW, look.coral, look.coral_glow] {
+                        assert!(!body.contains(&hex(coral)), "{theme:?} {piece:?}");
+                    }
+                    if look.light {
+                        // Nothing keeps a colour made for the night.
+                        for night in [CYAN, MINT, AMBER, VIOLET, WARM_WHITE] {
+                            assert!(!body.contains(&hex(night)), "{theme:?} {piece:?} {night:?}");
+                        }
                     }
                     assert!(!body.contains("FILL") && !body.contains("SOLID"), "{piece:?}");
                 }
@@ -410,9 +426,11 @@ mod tests {
                 let [x, y, w, h] = view(*piece);
                 let region = [x - 48.0, y - 48.0, w + 96.0, h + 96.0];
                 let size = [region[2] as u32, region[3] as u32];
-                let pixels = sprite::render(region, &neon(1.0, &body(*piece, &inks, MINT)), size).unwrap_or_else(|| panic!("{piece:?} doesn't parse"));
+                // On this theme's ground, as `sprite::themed` puts it there.
+                let drawn = body(*piece, &inks, look.mint).replace("#070b1f", &hex(look.ground));
+                let pixels = sprite::render(region, &neon(1.0, &drawn), size).unwrap_or_else(|| panic!("{theme:?} {piece:?} doesn't parse"));
                 let painted = pixels.chunks(4).filter(|p| p[3] > 0).count();
-                assert!(painted > 40, "{piece:?}: {painted}");
+                assert!(painted > 40, "{theme:?} {piece:?}: {painted}");
             }
         }
     }
