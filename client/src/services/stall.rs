@@ -247,7 +247,7 @@ mod tests {
         fs::create_dir_all(&site).unwrap();
         let key = SigningKey::from_bytes(&[3; 32]);
         let public = key.verifying_key();
-        let words = site_stall::Words { name: "Moon".into(), about: String::new(), price: 5u32.into(), from: None };
+        let words = site_stall::Words { name: "Moon".into(), about: String::new(), price: 5u32.into(), from: None, movement: None };
         let thing = site_stall::add(&site, &words, Place::Sky, &png(200), &key).unwrap();
         let mut access = Access { on: true, ..Access::default() };
         access.set_approved(&"a".repeat(32), true).unwrap();

@@ -20,7 +20,15 @@ path = "src/main.rs"
 name = "banada-server"
 path = "src/bin_server.rs"
 
+[features]
+# Only for `scripts/ui_test.py`, through Banada Admin's feature of the same
+# name: lets the picture service be a stand-in on this PC.
+ui-testing = []
+
 [dependencies]
+base64 = "0.22"
+# Writes the drawn pictures at the stall's size (`pictures`).
+png = "0.18"
 banada-core = { path = "../core" }
 mccp-core = { path = "../mccp-core" }
 serde.workspace = true
@@ -38,6 +46,3 @@ zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_ProcessStatus", "Win32_System_Diagnostics_ToolHelp", "Win32_System_SystemInformation", "Win32_Security", "Win32_Security_Cryptography"] }
-
-[dev-dependencies]
-png = "0.18"

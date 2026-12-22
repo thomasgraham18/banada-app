@@ -19,7 +19,7 @@ getrandom = "0.3"
 banada-core = { path = "../core" }
 banada-ui = { path = "../ui" }
 mccp-core = { path = "../mccp-core" }
-eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "clipboard"] }
+eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "clipboard", "links"] }
 rfd = "0.18.0"
 dirs = "6"
 serde.workspace = true

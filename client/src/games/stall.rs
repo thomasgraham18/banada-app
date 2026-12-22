@@ -104,7 +104,7 @@ pub(crate) mod tests {
     const TODAY: &str = "2026-12-22";
 
     pub(crate) fn thing(id: &str, place: Place, price: u32) -> Thing {
-        Thing { id: id.into(), name: format!("The {id}"), about: "About it.".into(), price: price.into(), from: None, off: false, kind: place.word().into(), w: 8, h: 8, size: 9, sha256: Sha256::of_bytes(id.as_bytes()) }
+        Thing { id: id.into(), name: format!("The {id}"), about: "About it.".into(), price: price.into(), from: None, off: false, kind: place.word().into(), motion: None, pace: None, w: 8, h: 8, size: 9, sha256: Sha256::of_bytes(id.as_bytes()) }
     }
 
     fn stall() -> Vec<Thing> {
