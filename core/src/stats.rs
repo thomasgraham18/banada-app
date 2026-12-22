@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{
     blackjack::{natural, total, Outcome, Round, Stake},
@@ -24,6 +24,24 @@ pub struct Stats {
     pub dice: [u64; 6],
     /// Finished games by `talk::game_id`.
     pub games: BTreeMap<String, Record>,
+    /// Rounds at the friends' table checked against their seal (`fair`). One
+    /// that can't be read starts over, and nothing else with it.
+    #[serde(deserialize_with = "lenient")]
+    pub proven: Proven,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Proven {
+    pub rounds: u32,
+    /// Of those, the ones that didn't hold.
+    pub broken: u32,
+    /// Rounds played that couldn't be checked, and so aren't in `rounds`.
+    pub unchecked: u32,
+}
+
+fn lenient<'de, D: Deserializer<'de>>(d: D) -> Result<Proven, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default())
 }
 
 /// Igloo 21, by where it was played.
@@ -136,6 +154,9 @@ impl Stats {
         self.holdem.solo.add(&other.holdem.solo);
         self.holdem.friends.add(&other.holdem.friends);
         bump_all(&mut self.dice, &other.dice);
+        self.proven.rounds = self.proven.rounds.saturating_add(other.proven.rounds);
+        self.proven.broken = self.proven.broken.saturating_add(other.proven.broken);
+        self.proven.unchecked = self.proven.unchecked.saturating_add(other.proven.unchecked);
         for (game, theirs) in &other.games {
             let mine = self.games.entry(game.clone()).or_default();
             mine.solo.add(&theirs.solo);

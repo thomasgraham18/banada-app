@@ -22,6 +22,7 @@ use std::{
 
 use banada_core::{
     buddy::{Glow, NightBest},
+    fair::{Broken, Promise, Proof},
     seal::seal,
     stats::Stats,
     shells::Shells,
@@ -91,6 +92,19 @@ pub struct Today {
 pub struct Held {
     pub round: u64,
     pub shells: u32,
+}
+
+/// The checked proofs that are kept.
+pub const PROOFS: usize = 5;
+
+/// A checked round of the friends' table, so it can be looked at again.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Kept {
+    pub proof: Proof,
+    pub promise: Promise,
+    pub broken: Option<Broken>,
+    /// Seconds since 1970.
+    pub at: u64,
 }
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
@@ -195,6 +209,10 @@ pub struct IglooSave {
     pub stats: Stats,
     #[serde(deserialize_with = "lenient")]
     pub counted: Counted,
+    /// The last rounds checked at the friends' table, newest last. They stay
+    /// like `stats`.
+    #[serde(deserialize_with = "readable")]
+    pub proofs: Vec<Kept>,
 }
 
 impl IglooSave {
@@ -273,6 +291,12 @@ fn count<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
 /// The default for something this version can't read.
 fn lenient<'de, T: DeserializeOwned + Default, D: Deserializer<'de>>(d: D) -> Result<T, D::Error> {
     Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default())
+}
+
+/// The entries this version can read, of a list or of anything else.
+fn readable<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Kept>, D::Error> {
+    let all: Vec<serde_json::Value> = lenient(d)?;
+    Ok(all.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect())
 }
 
 /// A list without the things a newer Banada added.
@@ -408,7 +432,7 @@ impl Igloo {
     pub fn wipe(&mut self, everything: bool) {
         let save = &self.save;
         // What was already put in stays known, so nothing counts twice.
-        let mut new = IglooSave { gifts: save.gifts.clone(), visits: save.visits.clone(), hands_paid: save.hands_paid, last_paid: save.last_paid, room_paid: save.room_paid.clone(), stats: save.stats.clone(), counted: save.counted.clone(), muted: save.muted, edited: save.edited, ..IglooSave::default() };
+        let mut new = IglooSave { gifts: save.gifts.clone(), visits: save.visits.clone(), hands_paid: save.hands_paid, last_paid: save.last_paid, room_paid: save.room_paid.clone(), stats: save.stats.clone(), counted: save.counted.clone(), proofs: save.proofs.clone(), muted: save.muted, edited: save.edited, ..IglooSave::default() };
         // What the village built is everybody's: it stays.
         new.village.built = save.village.built.clone();
         new.poker = save.poker.after_wipe(everything);
@@ -887,6 +911,24 @@ mod tests {
         igloo.update(|s| (s.stats.since, s.counted.table) = (5, 9));
         igloo.wipe(true);
         assert_eq!((igloo.get().stats.since, igloo.get().counted.table), (5, 9), "a wipe keeps them");
+    }
+
+    #[test]
+    fn proofs_survive_a_wipe_and_what_cant_be_read_never_loses_the_igloo() {
+        let seal = "ab".repeat(32);
+        let kept = format!(r#"{{"proof":{{"round":1,"seal":"{seal}","secret":"00","seats":[],"plays":[]}},"promise":{{"round":1,"seal":"{seal}","seat":0,"bet":5,"salt":3}},"broken":null,"at":9}}"#);
+        for bad in [r#""nonsense""#, "7", "null", "{}"] {
+            let save: IglooSave = serde_json::from_str(&format!(r#"{{"shells": 7, "proofs": {bad}, "stats": {{"since": 4, "proven": {bad}}}}}"#)).unwrap();
+            assert_eq!((save.shells, save.proofs.len(), save.stats.since, save.stats.proven.rounds), (7u32.into(), 0, 4, 0), "{bad}");
+        }
+        let save: IglooSave = serde_json::from_str(&format!(r#"{{"shells": 7, "proofs": [3, {kept}, {{}}]}}"#)).unwrap();
+        assert_eq!(save.proofs.len(), 1);
+        for everything in [false, true] {
+            let mut igloo = Igloo::open(None, ID);
+            igloo.update(|s| (s.proofs, s.stats.proven.rounds) = (save.proofs.clone(), 1));
+            igloo.wipe(everything);
+            assert_eq!((&igloo.get().proofs, igloo.get().stats.proven.rounds), (&save.proofs, 1), "a wipe keeps them");
+        }
     }
 
     #[test]

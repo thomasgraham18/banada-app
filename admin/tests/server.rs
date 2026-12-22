@@ -1641,9 +1641,10 @@ fn whole_rounds_at_the_friends_table_over_http() {
             assert!(t.ask(i, Ask::Sit { seat: None }).0.me.is_some());
         }
         assert!(t.cards().iter().all(|f| f.at_table), "Home can say so");
-        let round = t.watch(0, None).round;
+        let before = t.watch(0, None);
+        let (round, seal) = (before.round, before.seal.expect("sealed before the bets"));
         for i in 0..n {
-            t.ask(i, Ask::Bet { round, amount: 10, fun: false });
+            t.ask(i, Ask::Bet { round, amount: 10, fun: false, salt: i as u64 });
         }
         let mut now = t.watch(0, None);
         assert_ne!((now.phase, now.over), (Phase::Betting, false), "all have bet");
@@ -1669,12 +1670,15 @@ fn whole_rounds_at_the_friends_table_over_http() {
             assert_eq!((mine.walrus.clone(), mine.owed.len() <= 1), (now.walrus.clone(), true));
             let owed = mine.owed[0];
             assert_eq!((owed.round, owed.staked, i64::from(owed.back) - 10), (round, 10, mine.mine().unwrap().gain.unwrap()));
+            // The round opens, and holds for this friend.
+            let promise = banada_core::fair::Promise { round, seal, seat: mine.me.unwrap() as u8, bet: 10, salt: i as u64 };
+            assert_eq!(banada_core::fair::check(&promise, mine.proof.as_ref().unwrap(), &mine), Ok(()));
         }
 
         // Restarted in the middle of a round: what was owed is there still and
         // paid once, and the new bet is neither owed nor on the table.
         let next = t.watch(0, None).round;
-        t.ask(0, Ask::Bet { round: next, amount: 25, fun: false });
+        t.ask(0, Ask::Bet { round: next, amount: 25, fun: false, salt: 0 });
         t.server.stop();
         t.server = serve_inbox(&dir, |_| {});
         t.cards();
@@ -1707,7 +1711,7 @@ fn held_questions_about_the_table_wake_at_once_and_at_the_deadline() {
     let bet = std::thread::scope(|s| {
         let held = s.spawn(|| t.watch(1, Some(had)));
         std::thread::sleep(Duration::from_millis(500));
-        t.ask(0, Ask::Bet { round, amount: 10, fun: false });
+        t.ask(0, Ask::Bet { round, amount: 10, fun: false, salt: 0 });
         held.join().unwrap()
     });
     assert!(bet.left_ms > 0 && started.elapsed() < Duration::from_secs(5));

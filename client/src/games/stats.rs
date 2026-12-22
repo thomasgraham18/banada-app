@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     holdem::ME,
-    save::{Held, IglooSave},
+    save::{Held, IglooSave, Kept, PROOFS},
 };
 
 fn now_secs() -> u64 {
@@ -49,6 +49,8 @@ pub struct Counted {
     pub poker_solo: (u64, u32),
     /// The friends' Hold'em: the game and the hand.
     pub poker_friends: (u64, u32),
+    /// The friends' table: the last round whose proof was checked.
+    pub proof: u64,
 }
 
 /// The counters, about to be added to: `since` is set by the first.
@@ -122,6 +124,32 @@ pub fn friends21(save: &mut IglooSave, answer: &Answer, held: Option<Held>) {
         }
         // A bet for the coming round says nothing of this one's `fun`.
         None => stats.count(&round, bet > 0 && !chair.fun && (!betting || chair.bet == 0)),
+    }
+}
+
+/// A round of the friends' table was played and couldn't be checked.
+pub fn unchecked(save: &mut IglooSave, round: u64) {
+    if std::mem::replace(&mut save.counted.proof, round) != round {
+        let count = &mut counting(save).proven;
+        count.unchecked = count.unchecked.saturating_add(1);
+    }
+}
+
+/// A round of the friends' table was checked against its seal: counted once,
+/// and kept among the last few. One that didn't hold is pushed out last.
+pub fn proven(save: &mut IglooSave, kept: Kept) {
+    if save.counted.proof == kept.proof.round {
+        return;
+    }
+    save.counted.proof = kept.proof.round;
+    let broken = u32::from(kept.broken.is_some());
+    let count = &mut counting(save).proven;
+    count.rounds = count.rounds.saturating_add(1);
+    count.broken = count.broken.saturating_add(broken);
+    save.proofs.push(kept);
+    while save.proofs.len() > PROOFS {
+        let oldest = save.proofs.iter().position(|k| k.broken.is_none()).unwrap_or(0);
+        save.proofs.remove(oldest);
     }
 }
 

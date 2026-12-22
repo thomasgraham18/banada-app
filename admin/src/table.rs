@@ -13,6 +13,10 @@
 //! The rules are `banada_core::blackjack`'s own. Every seat plays against its
 //! own copy of the Walrus's shoe, so all see the same cards; the seats' shoe
 //! is one, handed from seat to seat, seat 4 first.
+//!
+//! Each round's shoes are sealed before the bets and opened afterwards
+//! (`banada_core::fair`, which also deals and plays a seat). The secret stays
+//! in memory until then, and is never logged or written down.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -26,12 +30,14 @@ use std::{
 };
 
 use banada_core::{
-    blackjack::{self as rules, Bank, Card, Stake, Table},
-    hands::{allowed, Play, Seat, Word},
+    blackjack::{self as rules, Card, Table},
+    fair::{Played, Proof, Seated, Secret, Spot},
+    hands::{Play, Word},
     table::{
         Answer, Ask, Chair, Emote, Phase, Reaction, Settled, ASK_SECS, AWAY_SECS, BET_SECS, CARD_MS, HOLD_SECS, MAX_BET, MIN_BET,
         OWED_DAYS, OWED_KEPT, PICK_SECS, REACT_EVERY_MS, REACT_SHOW_MS, SEATS, SIT_OUT, WALRUS_MS,
     },
+    update::to_hex,
 };
 
 /// How often a held question looks whether the server is stopping.
@@ -42,82 +48,6 @@ pub type Owed = BTreeMap<String, Vec<Settled>>;
 
 /// Everyone who may sit: from their key on this site to the one apps know.
 pub type Friends = BTreeMap<String, String>;
-
-/// One seat's cards in a round, and what was put down and came back.
-#[derive(Debug, Clone, Default)]
-struct Spot {
-    table: Table,
-    walrus: Table,
-    staked: u32,
-    back: u32,
-    bet: u32,
-    fun: bool,
-}
-
-impl Spot {
-    fn playing(&self) -> bool {
-        self.table.playing()
-    }
-
-    fn cards(&self) -> usize {
-        self.table.round.as_ref().map_or(0, |r| r.hands.iter().map(|h| h.cards.len()).sum())
-    }
-
-    /// The total of the hand being played.
-    fn total(&self) -> u32 {
-        self.table.round.as_ref().and_then(|r| Some(r.hands[r.active()?].total())).unwrap_or(21)
-    }
-
-    /// May this pick be made? The app sees to the shells.
-    fn may(&self, play: Play) -> bool {
-        let seat = Seat { table: self.table.clone(), chips: u32::MAX, walrus: Table::default() };
-        !matches!(play, Play::Deal(_)) && allowed(&seat, play)
-    }
-
-    fn make(&mut self, play: Play) {
-        match play {
-            Play::Deal(_) => {}
-            Play::Hit => rules::hit(self),
-            Play::Stand => rules::stand(self),
-            Play::Double => rules::double(self),
-            Play::Split => rules::split(self),
-            Play::Insure => rules::insure(self),
-            Play::Decline => rules::decline(self),
-            Play::EvenMoney => rules::even_money(self),
-            Play::Surrender => rules::surrender(self),
-        }
-    }
-}
-
-impl Bank for Spot {
-    fn table(&self) -> &Table {
-        &self.table
-    }
-
-    fn table_mut(&mut self) -> &mut Table {
-        &mut self.table
-    }
-
-    fn affords(&self, _: Stake) -> bool {
-        true
-    }
-
-    fn take(&mut self, stake: Stake) {
-        if let Stake::Shells(n) = stake {
-            self.staked = self.staked.saturating_add(n);
-        }
-    }
-
-    fn give(&mut self, stake: Stake, times: u32) {
-        if let Stake::Shells(n) = stake {
-            self.back = self.back.saturating_add(n.saturating_mul(times));
-        }
-    }
-
-    fn dealer_card(&mut self) -> Card {
-        self.walrus.draw()
-    }
-}
 
 /// Who is in a seat.
 #[derive(Debug, Clone, Default)]
@@ -136,6 +66,8 @@ struct Sitter {
     misses: u8,
     /// On the coming round: how much, and for fun.
     bet: Option<(u32, bool)>,
+    /// What their app sent with it, for the shuffle.
+    salt: u64,
     pick: Option<Play>,
     /// What, its number, and when.
     reaction: Option<(Emote, u32, u64)>,
@@ -162,6 +94,15 @@ pub struct Game {
     places: [Place; SEATS],
     friends: Friends,
     dice: fn() -> u64,
+    /// Draws a round's secret; `None` if the system has no random numbers.
+    draw: fn() -> Option<[u8; 32]>,
+    /// This round's.
+    secret: Option<Secret>,
+    /// Who was dealt in, and what each did since.
+    seated: Vec<Seated>,
+    plays: Vec<Played>,
+    /// The last finished round, opened.
+    proof: Option<Proof>,
     rev: u64,
     phase: Phase,
     /// When the phase ends by itself.
@@ -186,12 +127,17 @@ pub struct Game {
 impl Game {
     /// An empty table. `rev`: where the revisions start (not where they
     /// started last time).
-    pub fn new(owed: Owed, rev: u64, dice: fn() -> u64) -> Game {
+    pub fn new(owed: Owed, rev: u64, dice: fn() -> u64, draw: fn() -> Option<[u8; 32]>) -> Game {
         Game {
             scored: Vec::new(),
             places: Default::default(),
             friends: Friends::new(),
             dice,
+            draw,
+            secret: draw().map(Secret::new),
+            seated: Vec::new(),
+            plays: Vec::new(),
+            proof: None,
             rev,
             phase: Phase::Betting,
             deadline: None,
@@ -349,24 +295,31 @@ impl Game {
             }
         }
         self.fill();
-        self.shoe = Table::shuffled((self.dice)());
-        let walrus = Table::shuffled((self.dice)());
-        let mut cards = 2;
-        for place in self.places.iter_mut().rev() {
+        // Who is dealt in, with what on it, seat 0 first.
+        let mut seated = Vec::new();
+        for (seat, place) in (0u8..).zip(&mut self.places) {
             let Some(who) = &mut place.who else { continue };
             who.pick = None;
             // A buddy there for show plays too, with nothing on it.
             let bet = if who.show { Some((MIN_BET, true)) } else { who.bet.take() };
             let Some((bet, fun)) = bet else { continue };
             who.misses = 0;
-            let mut spot = Spot { walrus: walrus.clone(), bet, fun, ..Spot::default() };
-            spot.table.take_shoe(&self.shoe);
-            // The shoe is shuffled already, so no seed is asked for; and the
-            // bet is within the limits.
-            if rules::deal(&mut spot, Stake::Shells(bet), || 1).is_ok() {
-                self.shoe.take_shoe(&spot.table);
+            seated.push((Seated { seat, bet, salt: (!who.show).then_some(who.salt) }, fun));
+        }
+        self.seated = seated.iter().map(|s| s.0).collect();
+        self.plays.clear();
+        let (seats_seed, walrus_seed) = match &self.secret {
+            Some(secret) => secret.seeds(self.round, &self.seated),
+            None => ((self.dice)(), (self.dice)()),
+        };
+        self.shoe = Table::shuffled(seats_seed);
+        let walrus = Table::shuffled(walrus_seed);
+        let mut cards = 2;
+        // Seat 4 first; the bets are within the limits.
+        for &(Seated { seat, bet, .. }, fun) in seated.iter().rev() {
+            if let Some(spot) = Spot::deal(bet, &mut self.shoe, &walrus) {
                 cards += 2;
-                place.spot = Some(spot);
+                self.places[usize::from(seat)].spot = Some(Spot { fun, ..spot });
             }
         }
         let up = self.places.iter().find_map(|p| p.spot.as_ref()?.table.round.as_ref()?.dealer.first().copied());
@@ -384,26 +337,33 @@ impl Game {
 
     /// Everyone's answer at once, so nothing shows before all are in.
     fn answer_the_ace(&mut self, at: u64) {
-        for place in self.places.iter_mut().rev() {
+        for (seat, place) in (0u8..SEATS as u8).zip(&mut self.places).rev() {
             let (Some(who), Some(spot)) = (&mut place.who, &mut place.spot) else { continue };
-            spot.make(who.pick.take().unwrap_or(Play::Decline));
+            let play = who.pick.take().unwrap_or(Play::Decline);
+            if spot.may(play) {
+                self.plays.push(Played { beat: 0, seat, play });
+                spot.play(&mut self.shoe, play);
+            }
         }
         self.next_beat(at);
     }
 
     /// Apply the picks, right to left, with the default for those without one.
     fn play_beat(&mut self, at: u64) {
-        for place in self.places.iter_mut().rev() {
+        for (seat, place) in (0u8..SEATS as u8).zip(&mut self.places).rev() {
             let (Some(who), Some(spot)) = (&mut place.who, &mut place.spot) else { continue };
             if !spot.playing() {
                 continue;
             }
-            let hits_below = if who.show { 17 } else { 12 };
-            let play = who.pick.take().unwrap_or(if spot.total() < hits_below { Play::Hit } else { Play::Stand });
+            let play = match who.pick.take() {
+                _ if who.show => spot.buddy_play(),
+                Some(pick) => pick,
+                None if spot.total() < 12 => Play::Hit,
+                None => Play::Stand,
+            };
             let had = spot.cards();
-            spot.table.take_shoe(&self.shoe);
-            spot.make(play);
-            self.shoe.take_shoe(&spot.table);
+            self.plays.push(Played { beat: self.beat, seat, play });
+            spot.play(&mut self.shoe, play);
             self.unseen += (spot.cards() - had) as u64;
         }
         self.next_beat(at);
@@ -468,6 +428,10 @@ impl Game {
         (self.over, self.bonus, self.unseen, self.beat) = (true, bonus, 0, 0);
         self.phase = Phase::Betting;
         self.deadline = None;
+        // Every hand is done: open this round, and seal the next.
+        let (seats, plays) = (std::mem::take(&mut self.seated), std::mem::take(&mut self.plays));
+        self.proof = self.secret.take().map(|secret| Proof { round, seal: secret.seal(round), secret: to_hex(&secret.open()), seats, plays });
+        self.secret = (self.draw)().map(Secret::new);
         self.round = (self.dice)().max(1);
         self.changed();
     }
@@ -523,7 +487,7 @@ impl Game {
                     }
                 }
             }
-            Ask::Bet { round, amount, fun } => {
+            Ask::Bet { round, amount, fun, salt } => {
                 if self.phase != Phase::Betting || round != self.round || !(MIN_BET..=MAX_BET).contains(&amount) {
                     return;
                 }
@@ -531,7 +495,7 @@ impl Game {
                 if who.bet.is_some() || who.gone {
                     return;
                 }
-                (who.bet, who.left, who.misses) = (Some((amount, fun)), false, 0);
+                (who.bet, who.salt, who.left, who.misses) = (Some((amount, fun)), salt, false, 0);
                 self.deadline.get_or_insert(now.max(self.laid) + BET_SECS * 1000);
                 self.changed();
             }
@@ -630,6 +594,8 @@ impl Game {
             over: self.over,
             bonus: self.bonus,
             owed,
+            seal: self.secret.as_ref().map(|s| s.seal(self.round)),
+            proof: self.proof.clone(),
         }
     }
 
@@ -695,6 +661,12 @@ fn save_owed(dir: &Path, owed: &Owed) -> std::io::Result<()> {
     fs::rename(&tmp, file(dir))
 }
 
+/// A round's secret, from the system's own random numbers.
+fn secret() -> Option<[u8; 32]> {
+    let mut bytes = [0; 32];
+    getrandom::fill(&mut bytes).ok().map(|()| bytes)
+}
+
 /// The server's table.
 pub struct Live {
     dir: PathBuf,
@@ -708,7 +680,7 @@ impl Live {
     pub fn open(dir: impl Into<PathBuf>, dice: fn() -> u64) -> Live {
         let dir = dir.into();
         let start = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
-        let game = Mutex::new(Game::new(read_owed(&dir), start, dice));
+        let game = Mutex::new(Game::new(read_owed(&dir), start, dice, secret));
         Live { dir, game, changed: Condvar::new(), since: (start, Instant::now()) }
     }
 
