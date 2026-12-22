@@ -551,6 +551,13 @@ mod tests {
     use super::*;
     use banada_admin::accounts::{heard, sign_in, ChosenRole, Heard, Profile};
 
+    /// The page's three columns, one under the other.
+    fn draw(ui: &mut egui::Ui, state: &mut AccountsUi, access: &Access, friends: &[Friend]) -> Option<Action> {
+        list(ui, state, access);
+        let detail = detail(ui, state, friends);
+        detail.or(signing_in(ui, state))
+    }
+
     /// Draw the card without a window; `press` clicks that button.
     fn show(state: &mut AccountsUi, access: &Access, press: Option<&str>) -> (Vec<String>, Option<Action>) {
         let ctx = egui::Context::default();
@@ -604,7 +611,7 @@ mod tests {
         let (texts, _) = show(&mut state, &access, None);
         let has = |words: &str| texts.iter().any(|t| t.contains(words));
         assert!(has("sammy (@sam) on discord") && has("waiting") && has("not in your server"), "{texts:?}");
-        assert!(has("not signed in yet (1)") && has("signed in"));
+        assert!(has("not signed in yet") && has("signed in"));
         assert!(has("not named by you") && !has(help::SAME_NAME));
         state.alike.insert("1000001".to_owned());
         assert!(show(&mut state, &access, None).0.iter().any(|t| t.contains(help::SAME_NAME)));

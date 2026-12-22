@@ -171,7 +171,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let parts = [neon::column(1.0, 0), neon::column(1.1, 0), neon::column(1.1, 1)];
     neon::columns(ui, &parts, |ui, part| match part {
         0 => draw_list(ui, state, &site, pack.as_ref(), busy, &mut act),
-        1 => draw_form(ui, state, &site, pack.as_ref(), &mut act),
+        1 => draw_form(ui, state, pack.as_ref(), &mut act),
         _ => preview(ui, state, &site, pack.as_ref()),
     });
     if std::mem::take(&mut state.publish) {
@@ -374,7 +374,7 @@ fn place(ui: &mut egui::Ui, sky: &mut bool) {
     });
 }
 
-fn draw_form(ui: &mut egui::Ui, state: &mut StallUi, site: &Path, pack: Option<&Pack>, act: &mut Option<Act>) {
+fn draw_form(ui: &mut egui::Ui, state: &mut StallUi, pack: Option<&Pack>, act: &mut Option<Act>) {
     let edited = state.editing.as_ref().and_then(|id| pack.and_then(|p| p.thing(id)));
     let title = if edited.is_some() { "Change a thing" } else { "Add a thing" };
     let (another, ()) = layout::card(ui, title, |ui| edited.is_some() && kit::small_button(ui, "Add a new one instead", true), |ui| {

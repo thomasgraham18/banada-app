@@ -336,8 +336,15 @@ pub fn segmented<const N: usize>(ui: &mut Ui, labels: [&str; N], chosen: usize, 
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, i == chosen, labels[i]));
         let painter = ui.painter();
         let text_color = if i == chosen {
-            painter.rect_filled(side, 0, if enabled { colors[i] } else { crate::pal::muted() });
-            crate::pal::on_fill()
+            let color = if enabled { colors[i] } else { crate::pal::muted() };
+            // No filled boxes in Admin and Panel: the chosen one is ringed.
+            if crate::neon::on() {
+                crate::neon::small_outline(painter, side.shrink(1.0), crate::neon::RADIUS, 1.5, color, 0.6);
+                color
+            } else {
+                painter.rect_filled(side, 0, color);
+                crate::pal::on_fill()
+            }
         } else {
             if enabled && response.hovered() {
                 painter.rect_filled(side, 0, colors[i].gamma_multiply(0.10));
@@ -352,7 +359,9 @@ pub fn segmented<const N: usize>(ui: &mut Ui, labels: [&str; N], chosen: usize, 
             clicked = Some(i);
         }
     }
-    ui.painter().rect_stroke(rect, 0, Stroke::new(1.0, crate::pal::muted().gamma_multiply(0.5)), StrokeKind::Inside);
+    if !crate::neon::on() {
+        ui.painter().rect_stroke(rect, 0, Stroke::new(1.0, crate::pal::muted().gamma_multiply(0.5)), StrokeKind::Inside);
+    }
     clicked
 }
 
