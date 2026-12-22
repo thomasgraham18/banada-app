@@ -42,6 +42,8 @@ pub enum Error {
     NoAccess,
     /// Already asked for.
     Already,
+    /// Someone already said yes or no to it.
+    Decided,
     /// Nothing left to ask for (every season is there or asked for).
     NothingLeft,
     /// Any other status.
@@ -58,6 +60,7 @@ impl Error {
             Error::NotAllowed => format!("The request server said no. You may have reached your limit: ask {owner}."),
             Error::NoAccess => format!("This Plex account isn't on {owner}'s Plex yet. Ask {owner} to share it with you."),
             Error::Already => "That has already been asked for.".into(),
+            Error::Decided => "That request was already answered.".into(),
             Error::NothingLeft => "There's nothing left to ask for: it's all there or asked for.".into(),
             Error::Status(s) => format!("The request server had a problem (error {s}). Try again later."),
             Error::Odd => "The request server's answer makes no sense. Is Banada up to date?".into(),
@@ -343,8 +346,14 @@ pub enum List {
 
 /// Only a page on Plex's own site may be opened.
 fn plex_link(media: &Value) -> Option<String> {
-    let url = media.get("mediaUrl")?.as_str()?;
-    url.starts_with("https://app.plex.tv/").then(|| url.to_owned())
+    let url = reqwest::Url::parse(media.get("mediaUrl")?.as_str()?).ok()?;
+    let plex = url.scheme() == "https"
+        && url.host_str() == Some("app.plex.tv")
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none();
+    // As parsed, so nothing odd reaches the browser's command line.
+    plex.then(|| url.to_string())
 }
 
 /// A TMDB picture path and nothing else ("/abc123.jpg").
@@ -653,8 +662,11 @@ impl Seerr {
 
     pub fn decide(&mut self, request: u64, approve: bool) -> Result<()> {
         let word = if approve { "approve" } else { "decline" };
-        self.ask(Method::POST, &format!("/request/{request}/{word}"), None)?;
-        Ok(())
+        match self.ask(Method::POST, &format!("/request/{request}/{word}"), None) {
+            // Here a 409 means it no longer waits.
+            Err(Error::Already) => Err(Error::Decided),
+            other => other.map(|_| ()),
+        }
     }
 
     pub fn quota(&mut self, me: u64) -> Result<Quota> {

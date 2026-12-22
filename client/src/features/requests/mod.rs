@@ -82,6 +82,9 @@ pub struct Requests {
     list: Option<List>,
     titles: Option<Vec<Title>>,
     open: Option<Box<Details>>,
+    /// The number of the list and of the title page asked for last.
+    list_no: u64,
+    view_no: u64,
     picked: BTreeSet<u32>,
     mine: Vec<Named>,
     waiting: Vec<Named>,
@@ -106,6 +109,8 @@ impl Requests {
             list: Some(List::Trending),
             titles: None,
             open: None,
+            list_no: 0,
+            view_no: 0,
             picked: BTreeSet::new(),
             mine: Vec::new(),
             waiting: Vec::new(),
@@ -141,6 +146,13 @@ impl Requests {
 
     fn signed_out(&mut self) {
         self.me = None;
+        self.query.clear();
+        self.list = Some(List::Trending);
+        self.list_no = 0;
+        self.view_no += 1;
+        self.picked.clear();
+        self.note = None;
+        self.page = None;
         self.titles = None;
         self.open = None;
         self.mine.clear();
@@ -163,8 +175,22 @@ impl Requests {
                 }
             }
             Event::Page(page) => self.page = Some(page),
-            Event::Titles(titles) => self.titles = Some(titles),
-            Event::Details(details) => {
+            Event::Titles { list, titles } => {
+                if list == self.list_no {
+                    self.titles = Some(titles);
+                }
+            }
+            Event::Name { kind, tmdb, name } => {
+                for named in self.mine.iter_mut().chain(&mut self.waiting) {
+                    if named.request.kind == kind && named.request.tmdb == tmdb {
+                        named.name = Some(name.clone());
+                    }
+                }
+            }
+            Event::Details { view, details } => {
+                if view != self.view_no {
+                    return;
+                }
                 // The one already open keeps its ticks.
                 let same = self.open.as_ref().is_some_and(|o| o.title.kind == details.title.kind && o.title.id == details.title.id);
                 if !same {
@@ -181,7 +207,8 @@ impl Requests {
             Event::Mine(mine) => self.mine = mine,
             Event::Waiting(waiting) => self.waiting = waiting,
             Event::Quota(quota) => self.quota = quota,
-            Event::Asked => self.note = Some(format!("Asked. It's with {} now.", self.owner())),
+            Event::Asked { view } if view != self.view_no => {}
+            Event::Asked { .. } => self.note = Some(format!("Asked. It's with {} now.", self.owner())),
             Event::Problem(problem) => {
                 self.signing_in = None;
                 self.problem = Some(problem);
@@ -203,6 +230,7 @@ impl Requests {
                     let id = banada_core::identity::new_install_id();
                     cx.settings.update(|s| s.plex_client_id = id);
                 }
+                self.page = None;
                 let cancel = Arc::new(AtomicBool::new(false));
                 self.signing_in = Some(cancel.clone());
                 self.send(Command::SignIn { client_id: cx.settings.get().plex_client_id.clone(), cancel });
@@ -220,34 +248,40 @@ impl Requests {
                 let query = self.query.trim().to_owned();
                 self.open = None;
                 self.titles = None;
+                self.list_no += 1;
+                let list = self.list_no;
                 if query.is_empty() {
                     self.list = Some(List::Trending);
-                    self.send(Command::Browse(List::Trending));
+                    self.send(Command::Browse { list, which: List::Trending });
                 } else {
                     self.list = None;
-                    self.send(Command::Search(query));
+                    self.send(Command::Search { list, query });
                 }
             }
             Action::Browse(which) => {
                 self.list = Some(which);
                 self.query.clear();
                 self.titles = None;
-                self.send(Command::Browse(which));
+                self.list_no += 1;
+                self.send(Command::Browse { list: self.list_no, which });
             }
             Action::Open(kind, id) => {
                 self.open = None;
-                self.send(Command::Open(kind, id));
+                self.note = None;
+                self.view_no += 1;
+                self.send(Command::Open { view: self.view_no, kind, id });
             }
             Action::Back => {
                 self.open = None;
                 self.note = None;
+                self.view_no += 1;
             }
             Action::Ask => {
                 if let Some(open) = &self.open {
                     let (kind, id) = (open.title.kind, open.title.id);
                     let seasons = self.picked.iter().copied().collect();
                     self.note = None;
-                    self.send(Command::Ask { kind, id, seasons });
+                    self.send(Command::Ask { view: self.view_no, kind, id, seasons });
                 }
             }
             Action::Decide(request, approve) => {
@@ -461,7 +495,7 @@ impl Requests {
             kit::split_row(
                 ui,
                 |ui| {
-                    ui.label(RichText::new(&named.name).font(text_medium(15.0)));
+                    ui.label(RichText::new(named.name.as_deref().unwrap_or("…")).font(text_medium(15.0)));
                     let mut line = format!("{} asked, {}", r.by, r.date);
                     if !r.seasons.is_empty() {
                         line = format!("{line} · {}", seasons(&r.seasons));
@@ -554,7 +588,7 @@ impl Requests {
                 ui,
                 |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(&named.name).font(text_medium(15.0)));
+                        ui.label(RichText::new(named.name.as_deref().unwrap_or("…")).font(text_medium(15.0)));
                         if !r.seasons.is_empty() {
                             ui.label(RichText::new(seasons(&r.seasons)).color(kit::pal::muted()));
                         }

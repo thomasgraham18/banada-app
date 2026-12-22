@@ -183,3 +183,19 @@ fn admin_or_manager_may_approve() {
     let may = |permissions| Me { permissions, ..Me::default() }.manages();
     assert!(may(2) && may(16) && may(48) && !may(32) && !may(0));
 }
+
+#[test]
+fn only_plex_pages_are_opened_and_as_parsed() {
+    let link = |url: &str| plex_link(&json!({ "mediaUrl": url }));
+    assert_eq!(link("https://app.plex.tv/desktop#!/x a\"b").as_deref(), Some("https://app.plex.tv/desktop#!/x%20a%22b"));
+    for bad in ["http://app.plex.tv/x", "https://app.plex.tv.evil.example/x", "https://u@app.plex.tv/x", "https://app.plex.tv:8443/x", "file:///c:/x"] {
+        assert_eq!(link(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn answering_an_answered_request_says_so() {
+    let (base, _) = fake(vec![(409, "", "{}")]);
+    let mut seerr = Seerr::new(&base, Some(signed_in(&base))).unwrap();
+    assert_eq!(seerr.decide(4, true), Err(Error::Decided));
+}

@@ -2,11 +2,11 @@
 //! that fetches posters. Every command ends with exactly one `Event::Done`.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, Receiver, Sender},
+        mpsc::{self, Receiver, Sender, TryRecvError},
         Arc,
     },
     thread,
@@ -20,6 +20,8 @@ use crate::services::account;
 
 /// The session, locked for this Windows user (as `signin.dat` is).
 const FILE: &str = "seerr.dat";
+/// Before a name or a poster that didn't come is asked for again.
+const RETRY: Duration = Duration::from_secs(60);
 /// How long the browser gets.
 const PATIENCE: Duration = Duration::from_secs(5 * 60);
 
@@ -28,18 +30,20 @@ pub enum Command {
     Start,
     SignIn { client_id: String, cancel: Arc<AtomicBool> },
     SignOut,
-    Browse(List),
-    Search(String),
-    Open(Kind, u64),
-    Ask { kind: Kind, id: u64, seasons: Vec<u32> },
+    /// `list` and `view` number what the page is waiting for, so an answer
+    /// that comes after the player moved on is dropped.
+    Browse { list: u64, which: List },
+    Search { list: u64, query: String },
+    Open { view: u64, kind: Kind, id: u64 },
+    Ask { view: u64, kind: Kind, id: u64, seasons: Vec<u32> },
     Decide { request: u64, approve: bool },
     Refresh,
 }
 
-/// A request with the name of what was asked for.
+/// A request, with the name of what was asked for once it is known.
 pub struct Named {
     pub request: Request,
-    pub name: String,
+    pub name: Option<String>,
 }
 
 pub enum Event {
@@ -47,13 +51,15 @@ pub enum Event {
     Me(Option<Me>),
     /// Plex's page for this sign-in (to open it again).
     Page(String),
-    Titles(Vec<Title>),
-    Details(Box<Details>),
+    Titles { list: u64, titles: Vec<Title> },
+    Details { view: u64, details: Box<Details> },
+    /// A name looked up after its request was listed.
+    Name { kind: Kind, tmdb: u64, name: String },
     Mine(Vec<Named>),
     Waiting(Vec<Named>),
     Quota(Quota),
     /// The request went in.
-    Asked,
+    Asked { view: u64 },
     Problem(String),
     Done,
 }
@@ -82,18 +88,36 @@ impl Worker {
                 sites,
                 file,
                 names: HashMap::new(),
+                failed: HashMap::new(),
+                wanted: VecDeque::new(),
                 me: None,
             });
-            for (command, owner) in inbox {
-                let send = |event| {
-                    let _ = tell.send(event);
-                    ctx.request_repaint();
+            let send = |event| {
+                let _ = tell.send(event);
+                ctx.request_repaint();
+            };
+            loop {
+                // Names are looked up one at a time, and only while nothing
+                // else is wanted: a slow one never holds up a press.
+                let next = match &mut state {
+                    Some(state) if !state.wanted.is_empty() => match inbox.try_recv() {
+                        Ok(next) => next,
+                        Err(TryRecvError::Empty) => {
+                            state.look_up(&send);
+                            continue;
+                        }
+                        Err(TryRecvError::Disconnected) => break,
+                    },
+                    _ => match inbox.recv() {
+                        Ok(next) => next,
+                        Err(_) => break,
+                    },
                 };
+                let (command, owner) = next;
                 if let Some(state) = &mut state {
                     if let Err(e) = state.run(command, &send) {
                         if e == Error::SignedOut {
-                            state.me = None;
-                            state.save();
+                            state.signed_out();
                             send(Event::Me(None));
                         }
                         send(Event::Problem(e.message(&owner)));
@@ -121,6 +145,10 @@ struct State {
     file: Option<PathBuf>,
     /// Requests only say a number, so the names are looked up once.
     names: HashMap<(Kind, u64), String>,
+    /// Ones that couldn't be looked up, and when, so they aren't tried on
+    /// every refresh.
+    failed: HashMap<(Kind, u64), Instant>,
+    wanted: VecDeque<(Kind, u64)>,
     me: Option<Me>,
 }
 
@@ -128,6 +156,30 @@ impl State {
     fn save(&self) {
         if let Some(file) = &self.file {
             store(file, self.seerr.session());
+        }
+    }
+
+    fn signed_out(&mut self) {
+        self.me = None;
+        self.wanted.clear();
+        self.save();
+    }
+
+    fn look_up(&mut self, send: &dyn Fn(Event)) {
+        let Some((kind, tmdb)) = self.wanted.pop_front() else { return };
+        match self.seerr.details(kind, tmdb) {
+            Ok(details) => {
+                let name = details.title.name;
+                self.names.insert((kind, tmdb), name.clone());
+                send(Event::Name { kind, tmdb, name });
+            }
+            Err(e) => {
+                self.failed.insert((kind, tmdb), Instant::now());
+                if e == Error::SignedOut {
+                    self.signed_out();
+                    send(Event::Me(None));
+                }
+            }
         }
     }
 
@@ -142,7 +194,7 @@ impl State {
                 self.save();
                 self.me = Some(me.clone());
                 send(Event::Me(Some(me)));
-                send(Event::Titles(self.seerr.list(List::Trending)?));
+                send(Event::Titles { list: 0, titles: self.seerr.list(List::Trending)? });
                 self.refresh(send)?;
             }
             Command::SignIn { client_id, cancel } => {
@@ -153,29 +205,32 @@ impl State {
                 self.save();
                 self.me = Some(me.clone());
                 send(Event::Me(Some(me)));
-                send(Event::Titles(self.seerr.list(List::Trending)?));
+                send(Event::Titles { list: 0, titles: self.seerr.list(List::Trending)? });
                 self.refresh(send)?;
             }
             Command::SignOut => {
                 self.seerr.sign_out();
-                self.me = None;
-                self.save();
+                self.signed_out();
                 send(Event::Me(None));
             }
-            Command::Browse(which) => send(Event::Titles(self.seerr.list(which)?)),
-            Command::Search(query) => send(Event::Titles(self.seerr.search(&query)?)),
-            Command::Open(kind, id) => send(Event::Details(Box::new(self.seerr.details(kind, id)?))),
-            Command::Ask { kind, id, seasons } => {
+            Command::Browse { list, which } => send(Event::Titles { list, titles: self.seerr.list(which)? }),
+            Command::Search { list, query } => send(Event::Titles { list, titles: self.seerr.search(&query)? }),
+            Command::Open { view, kind, id } => {
+                send(Event::Details { view, details: Box::new(self.seerr.details(kind, id)?) })
+            }
+            Command::Ask { view, kind, id, seasons } => {
                 self.seerr.request(kind, id, &seasons)?;
-                send(Event::Asked);
-                send(Event::Details(Box::new(self.seerr.details(kind, id)?)));
+                send(Event::Asked { view });
+                send(Event::Details { view, details: Box::new(self.seerr.details(kind, id)?) });
                 self.refresh(send)?;
             }
             Command::Decide { request, approve } => {
                 let decided = self.seerr.decide(request, approve);
-                // Whatever happened, show where things stand now.
-                self.refresh(send)?;
+                // Whatever happened, show where things stand now; what went
+                // wrong with the answer itself is the thing to say.
+                let refreshed = self.refresh(send);
                 decided?;
+                refreshed?;
             }
             Command::Refresh => self.refresh(send)?,
         }
@@ -185,6 +240,10 @@ impl State {
     /// `None`: the player stopped it, or never came back.
     fn sign_in(&mut self, client_id: &str, cancel: &AtomicBool, send: &dyn Fn(Event)) -> Result<Option<Me>, Error> {
         let pin = seerr::start_pin(self.sites.plex, client_id)?;
+        let stopped = || cancel.load(Ordering::Relaxed);
+        if stopped() {
+            return Ok(None);
+        }
         send(Event::Page(pin.page.clone()));
         if !account::open_browser(&pin.page) && !cfg!(feature = "ui-testing") {
             send(Event::Problem("Couldn't open your web browser.".into()));
@@ -194,13 +253,24 @@ impl State {
         let mut missed = 0;
         while Instant::now() < until {
             for _ in 0..20 {
-                if cancel.load(Ordering::Relaxed) {
+                if stopped() {
                     return Ok(None);
                 }
                 thread::sleep(Duration::from_millis(100));
             }
             match pin.check() {
-                Ok(Some(token)) => return self.seerr.sign_in(token).map(Some),
+                Ok(Some(token)) => {
+                    // Cancel may have been pressed while Plex was answering.
+                    if stopped() {
+                        return Ok(None);
+                    }
+                    let me = self.seerr.sign_in(token)?;
+                    if stopped() {
+                        self.seerr.sign_out();
+                        return Ok(None);
+                    }
+                    return Ok(Some(me));
+                }
                 Ok(None) => missed = 0,
                 // A blip while waiting is nothing; a run of them isn't.
                 Err(e) => {
@@ -231,17 +301,17 @@ impl State {
         Ok(())
     }
 
+    /// With the names already known; the others are queued for `look_up`.
     fn named(&mut self, requests: Vec<Request>) -> Vec<Named> {
         requests
             .into_iter()
             .map(|request| {
                 let key = (request.kind, request.tmdb);
-                if !self.names.contains_key(&key) {
-                    if let Ok(details) = self.seerr.details(key.0, key.1) {
-                        self.names.insert(key, details.title.name);
-                    }
+                let name = self.names.get(&key).cloned();
+                let lately = self.failed.get(&key).is_some_and(|at| at.elapsed() < RETRY);
+                if name.is_none() && !lately && !self.wanted.contains(&key) {
+                    self.wanted.push_back(key);
                 }
-                let name = self.names.get(&key).cloned().unwrap_or_else(|| "Something".into());
                 Named { request, name }
             })
             .collect()
@@ -275,7 +345,7 @@ const KEPT: usize = 120;
 enum Poster {
     Loading,
     Ready(egui::TextureHandle),
-    Missing,
+    Missing(Instant),
 }
 
 pub struct Posters {
@@ -302,9 +372,12 @@ impl Posters {
         while let Ok((path, image)) = self.got.try_recv() {
             let poster = match image {
                 Some(image) => Poster::Ready(ctx.load_texture(format!("poster{path}"), image, egui::TextureOptions::LINEAR)),
-                None => Poster::Missing,
+                None => Poster::Missing(Instant::now()),
             };
             self.kept.insert(path, poster);
+        }
+        if matches!(self.kept.get(path), Some(Poster::Missing(at)) if at.elapsed() >= RETRY) {
+            self.kept.remove(path);
         }
         match self.kept.get(path) {
             Some(Poster::Ready(texture)) => Some(texture.clone()),
