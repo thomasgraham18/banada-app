@@ -1,0 +1,337 @@
+//! "Snow Market things" on the Buddies page: the owner's own things on the
+//! friends' stall (`banada_admin::stall`). Pick a PNG, give it a name, a line
+//! and a price, see the card a friend gets, and publish. A thing is never
+//! deleted, only taken off.
+
+use std::path::Path;
+
+use banada_admin::{access::Access, stall, usage};
+use banada_core::{
+    manifest::Sha256,
+    pc::days_since_1970,
+    shells::Shells,
+    stall::{Pack, Picture, Place, Thing, MAX_ABOUT, MAX_NAME},
+};
+use banada_ui::{self as kit, Side};
+use eframe::egui::{self, pos2, vec2, Color32, RichText, Sense, TextureHandle, TextureOptions};
+
+use crate::{app::App, layout, theme::*};
+
+/// What the view keeps between frames.
+#[derive(Default)]
+pub struct StallUi {
+    form: Form,
+    /// The thing being edited; `None`: adding a new one.
+    editing: Option<String>,
+    /// "Publish" was pressed: the question is open.
+    asking: bool,
+    /// When the list was published before the last press, so the form can be
+    /// cleared once it has gone through.
+    sent: Option<u64>,
+}
+
+#[derive(Default)]
+struct Form {
+    picked: Option<Picked>,
+    /// Why the last file picked can't be used.
+    refused: Option<String>,
+    name: String,
+    about: String,
+    sky: bool,
+    number: String,
+    step: usize,
+    from: String,
+}
+
+struct Picked {
+    file: String,
+    bytes: Vec<u8>,
+    picture: Picture,
+}
+
+impl Form {
+    fn of(thing: &Thing) -> Form {
+        let (number, step) = thing.price.as_typed();
+        let sky = thing.place() == Some(Place::Sky);
+        Form { name: thing.name.clone(), about: thing.about.clone(), sky, number, step, from: thing.from.clone().unwrap_or_default(), ..Form::default() }
+    }
+
+    fn pick(&mut self, path: &Path) {
+        match stall::read_picture(path) {
+            Ok((bytes, picture)) => {
+                let file = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                (self.picked, self.refused) = (Some(Picked { file, bytes, picture }), None);
+            }
+            Err(e) => (self.picked, self.refused) = (None, Some(e.to_string())),
+        }
+    }
+
+    /// The words as they would be published, or what is still missing.
+    fn words(&self) -> Result<stall::Words, &'static str> {
+        if self.name.trim().is_empty() {
+            return Err("Give it a name.");
+        }
+        let price = Shells::typed(&self.number, self.step).filter(|p| !p.is_zero() && *p <= Shells::PURSE).ok_or("Type a price: a number, then pick its name.")?;
+        let from = self.from.trim();
+        if !from.is_empty() && days_since_1970(from).is_none() {
+            return Err("Write the date like 2027-03-01, or leave it empty.");
+        }
+        Ok(stall::Words { name: self.name.clone(), about: self.about.clone(), price, from: (!from.is_empty()).then(|| from.to_owned()) })
+    }
+}
+
+/// The picture as a texture, made once for each file.
+fn texture(ctx: &egui::Context, hash: &Sha256, picture: impl FnOnce() -> Option<Picture>) -> Option<TextureHandle> {
+    let id = egui::Id::unique(("stall-picture", hash.to_hex()));
+    if let Some(made) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
+        return Some(made);
+    }
+    // Trimmed and no larger, like the friend's app draws it.
+    let picture = picture()?.trimmed().shrunk(256);
+    let size = [picture.width as usize, picture.height as usize];
+    let made = ctx.load_texture(hash.to_hex(), egui::ColorImage::from_rgba_unmultiplied(size, &picture.rgba), TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(id, made.clone()));
+    Some(made)
+}
+
+/// The picture fitted into a box of `size`, or an empty box.
+fn show_picture(ui: &mut egui::Ui, made: Option<&TextureHandle>, size: egui::Vec2) {
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let Some(made) = made else {
+        kit::paint::neon_rect(ui.painter(), rect.shrink(4.0), 1.0, kit::pal::muted(), 0.0);
+        return;
+    };
+    let drawn = made.size_vec2();
+    let drawn = drawn * (size.x / drawn.x).min(size.y / drawn.y);
+    let whole = egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    ui.painter().image(made.id(), egui::Rect::from_center_size(rect.center(), drawn), whole, Color32::WHITE);
+}
+
+enum Act {
+    Edit(String),
+    New,
+    SetOff(String, bool),
+    Choose,
+    Publish,
+}
+
+pub fn draw(app: &mut App, ui: &mut egui::Ui) {
+    let Some(site) = app.ws.as_ref().map(|ws| ws.site()) else { return };
+    let pack = stall::published(&site);
+    let locked = Access::read(&usage::dir_for_site(&site)).is_ok_and(|a| a.on);
+    let busy = app.busy.is_some();
+    let state = &mut app.buddies_ui.stall;
+    // The last press went through: a fresh form.
+    if state.sent.is_some_and(|before| pack.as_ref().is_some_and(|p| p.issued != before)) {
+        (state.form, state.editing, state.sent) = (Form::default(), None, None);
+    }
+    if let Some(path) = ui.ctx().input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf())) {
+        if state.editing.is_none() {
+            state.form.pick(&path);
+        }
+    }
+    if !locked {
+        ui.label(RichText::new("Access control is off, so nobody gets these. Turn it on to share them with approved friends.").color(kit::pal::amber()));
+        ui.add_space(8.0);
+    }
+    let mut act = None;
+    let cards = [(false, Side::Left), (true, Side::Right)];
+    kit::board(ui, 0.5, &cards, |ui, form_card| {
+        if form_card {
+            draw_form(ui, state, &site, pack.as_ref(), busy, &mut act);
+        } else {
+            draw_list(ui, state, &site, pack.as_ref(), busy, &mut act);
+        }
+    });
+    match act {
+        Some(Act::New) => (state.form, state.editing, state.asking, state.sent) = (Form::default(), None, false, None),
+        Some(Act::Edit(id)) => {
+            if let Some(thing) = pack.as_ref().and_then(|p| p.thing(&id)) {
+                (state.form, state.editing, state.asking, state.sent) = (Form::of(thing), Some(id), false, None);
+            }
+        }
+        Some(Act::Choose) => {
+            let chosen = rfd::FileDialog::new().set_title("A PNG with a see-through background").add_filter("PNG picture", &["png"]).pick_file();
+            if let Some(path) = chosen {
+                state.form.pick(&path);
+            }
+        }
+        Some(Act::SetOff(id, off)) => {
+            // Not the press the form is waiting for.
+            state.sent = None;
+            app.job(if off { "taking it off the stall" } else { "putting it back" }, move |ctx| {
+                let thing = stall::set_off(&ctx.ws.site(), &id, off, &ctx.content_key()?)?;
+                Ok(if off { format!("{} is off the stall. Friends who have it keep it.", thing.name) } else { format!("{} is back on the stall.", thing.name) })
+            });
+        }
+        Some(Act::Publish) => {
+            let Ok(words) = state.form.words() else { return };
+            state.asking = false;
+            state.sent = Some(pack.as_ref().map_or(0, |p| p.issued));
+            if let Some(id) = state.editing.clone() {
+                app.job("publishing the change", move |ctx| {
+                    let thing = stall::edit(&ctx.ws.site(), &id, &words, &ctx.content_key()?)?;
+                    Ok(format!("{} is changed. Friends see it within the hour.", thing.name))
+                });
+            } else if let Some(bytes) = state.form.picked.as_ref().map(|p| p.bytes.clone()) {
+                let place = if state.form.sky { Place::Sky } else { Place::Ground };
+                app.job("publishing to the stall", move |ctx| {
+                    let thing = stall::add(&ctx.ws.site(), &words, place, &bytes, &ctx.content_key()?)?;
+                    Ok(format!("{} is on the stall. Friends see it within the hour.", thing.name))
+                });
+            }
+        }
+        None => {}
+    }
+}
+
+fn draw_list(ui: &mut egui::Ui, state: &StallUi, site: &Path, pack: Option<&Pack>, busy: bool, act: &mut Option<Act>) {
+    let things: &[Thing] = pack.map_or(&[], |p| &p.things);
+    layout::card(ui, "On the stall", |_| (), |ui| {
+        if things.is_empty() {
+            let none = if pack.is_none() && site.join("stall.json").exists() { "The list on your site can't be read." } else { "Nothing yet." };
+            ui.label(RichText::new(none).color(kit::pal::muted()));
+        }
+        for thing in things {
+            ui.push_id(&thing.id, |ui| {
+                ui.horizontal(|ui| {
+                    let made = texture(ui.ctx(), &thing.sha256, || stall::picture(site, thing));
+                    show_picture(ui, made.as_ref(), vec2(52.0, 52.0));
+                    ui.add_space(8.0);
+                    ui.vertical(|ui| {
+                        let name = if state.editing.as_ref() == Some(&thing.id) { ACCENT } else { kit::pal::text() };
+                        ui.label(RichText::new(&thing.name).font(bold(14.0)).color(name));
+                        let from = thing.from.as_ref().map_or_else(String::new, |d| format!(" · from {d}"));
+                        ui.label(RichText::new(format!("{}{from}", thing.price.count())).color(kit::pal::text_body()));
+                        ui.horizontal(|ui| {
+                            let (word, color) = if thing.off { ("OFF", kit::pal::muted()) } else { ("ON", kit::pal::mint()) };
+                            ui.label(RichText::new(word).font(mono(11.0)).color(color));
+                            if kit::small_button(ui, if thing.off { "Put back" } else { "Take off" }, !busy) {
+                                *act = Some(Act::SetOff(thing.id.clone(), !thing.off));
+                            }
+                            if kit::small_button(ui, "Edit", !busy) {
+                                *act = Some(Act::Edit(thing.id.clone()));
+                            }
+                        });
+                    });
+                });
+            });
+            ui.add_space(6.0);
+        }
+    });
+}
+
+fn draw_form(ui: &mut egui::Ui, state: &mut StallUi, site: &Path, pack: Option<&Pack>, busy: bool, act: &mut Option<Act>) {
+    let edited = state.editing.as_ref().and_then(|id| pack.and_then(|p| p.thing(id)));
+    let title = if edited.is_some() { "Change a thing" } else { "Add a thing" };
+    let (another, ()) = layout::card(ui, title, |ui| edited.is_some() && kit::small_button(ui, "Add a new one instead", true), |ui| {
+        let f = &mut state.form;
+        if edited.is_none() {
+            ui.horizontal_wrapped(|ui| {
+                if outline_button(ui, "Pick a picture…", true) {
+                    *act = Some(Act::Choose);
+                }
+                let line = f.picked.as_ref().map_or("or drop one here: PNG, see-through background, at most 512 by 512 and 512 KB.", |p| &p.file);
+                ui.label(RichText::new(line).color(kit::pal::muted()));
+            });
+            if let Some(why) = &f.refused {
+                ui.label(RichText::new(why).color(kit::pal::error()));
+            }
+            for warning in f.picked.iter().flat_map(|p| p.picture.warnings()) {
+                ui.label(RichText::new(warning).color(kit::pal::amber()));
+            }
+        }
+        let field = |ui: &mut egui::Ui, name: &str, text: &mut String, limit: usize, hint: &str| {
+            let label = ui.label(RichText::new(name).color(kit::pal::text_body()));
+            let edit = egui::TextEdit::singleline(text).char_limit(limit).hint_text(hint).desired_width(f32::INFINITY);
+            ui.add(edit).labelled_by(label.id);
+        };
+        field(ui, "Name", &mut f.name, MAX_NAME, "Paper moon");
+        field(ui, "A line about it", &mut f.about, MAX_ABOUT, "A second moon, for nights when one is not enough.");
+        if edited.is_none() {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("It").color(kit::pal::text_body()));
+                if let Some(i) = kit::segmented(ui, ["Stands on the ground", "Hangs in the sky"], usize::from(f.sky), [ACCENT, ACCENT], true) {
+                    f.sky = i == 1;
+                }
+            });
+        }
+        ui.horizontal_wrapped(|ui| {
+            let label = ui.label(RichText::new("Price").color(kit::pal::text_body()));
+            ui.add(egui::TextEdit::singleline(&mut f.number).hint_text("5").desired_width(90.0)).labelled_by(label.id);
+            let names: Vec<&str> = Shells::step_names().collect();
+            egui::ComboBox::from_id_salt("stall-price").selected_text(names.get(f.step).copied().unwrap_or("shells")).show_ui(ui, |ui| {
+                for (step, name) in names.iter().enumerate() {
+                    ui.selectable_value(&mut f.step, step, *name);
+                }
+            });
+        });
+        field(ui, "For sale from (optional)", &mut f.from, 10, "2027-03-01");
+
+        // The card as a friend gets it.
+        ui.add_space(8.0);
+        kit::mono_label(ui, "WHAT FRIENDS SEE", 11.0, kit::pal::muted(), 0.06);
+        let made = match edited {
+            Some(thing) => texture(ui.ctx(), &thing.sha256, || stall::picture(site, thing)),
+            None => f.picked.as_ref().and_then(|p| texture(ui.ctx(), &Sha256::of_bytes(&p.bytes), || Some(p.picture.clone()))),
+        };
+        egui::Frame::new().inner_margin(12).stroke(egui::Stroke::new(1.0, ACCENT.gamma_multiply(0.45))).show(ui, |ui| {
+            ui.set_width(220.0);
+            show_picture(ui, made.as_ref(), vec2(220.0, 82.0));
+            let name = if f.name.trim().is_empty() { "Its name" } else { f.name.trim() };
+            ui.label(RichText::new(name).font(bold(15.0)).color(kit::pal::warm_white()));
+            ui.label(RichText::new(f.about.trim()).font(regular(12.5)).color(kit::pal::text()));
+            let price = Shells::typed(&f.number, f.step).filter(|p| !p.is_zero());
+            let words = price.map_or_else(|| "Buy".to_owned(), |p| format!("Buy · {} {}", p.short(), if p == 1u32 { "shell" } else { "shells" }));
+            kit::secondary_button(ui, &words, true);
+        });
+        ui.add_space(8.0);
+
+        let missing = f.words().err().or_else(|| (edited.is_none() && f.picked.is_none()).then_some("Pick its picture."));
+        if let Some(missing) = missing {
+            state.asking = false;
+            ui.label(RichText::new(missing).color(kit::pal::muted()));
+        }
+        let ready = missing.is_none() && !busy;
+        if state.asking {
+            ui.label(RichText::new("Friends see this within the hour.").color(kit::pal::amber()));
+            ui.horizontal(|ui| {
+                if primary_button(ui, "Yes, publish", ready) {
+                    *act = Some(Act::Publish);
+                }
+                if kit::small_button(ui, "Cancel", true) {
+                    state.asking = false;
+                }
+            });
+        } else if primary_button(ui, if edited.is_some() { "Publish the change…" } else { "Publish…" }, ready) {
+            state.asking = true;
+        }
+    });    if another {
+        *act = Some(Act::New);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn the_form_says_what_is_missing_and_reads_the_price() {
+        let mut f = Form::default();
+        assert_eq!(f.words().err(), Some("Give it a name."));
+        f.name = "Moon".into();
+        assert!(f.words().is_err());
+        (f.number, f.step) = ("5".into(), 4);
+        let words = f.words().unwrap();
+        assert_eq!((words.price, words.from), (Shells::pow10(12).times(5), None));
+        f.from = "March".into();
+        assert!(f.words().is_err());
+        f.from = "2027-03-01".into();
+        assert_eq!(f.words().unwrap().from.as_deref(), Some("2027-03-01"));
+        (f.number, f.step) = ("0".into(), 0);
+        assert!(f.words().is_err());
+        f.pick(&PathBuf::from("/no/such/file.png"));
+        assert!(f.picked.is_none() && f.refused.is_some());
+    }
+}

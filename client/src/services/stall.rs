@@ -211,7 +211,11 @@ fn run(folder: &Path, first: bool, tell: impl Fn(Shelf)) {
             tell(load(folder, &key));
         }
         Err(e) => {
-            log::info(format!("the Snow Market's stall: {e}"));
+            // No stall, not let in or offline is the usual thing, every hour:
+            // only what is wrong with what arrived is worth a line.
+            if !matches!(e, Error::Network { .. } | Error::NotApproved) {
+                log::info(format!("the Snow Market's stall: {e}"));
+            }
             // Some of it may have arrived.
             tell(load(folder, &key));
         }
