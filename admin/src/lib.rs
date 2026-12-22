@@ -91,6 +91,7 @@ pub mod mojang;
 mod night;
 pub mod pack_details;
 pub mod prism_sync;
+pub mod private;
 pub mod publish;
 pub mod release;
 pub mod rooms;
