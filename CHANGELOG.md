@@ -7,13 +7,15 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
-## [0.23.0] - 2026-12-21
-
 ### Added
 - **Zoom:** Ctrl and + or - make everything bigger or smaller, as in Discord, and Ctrl and 0 puts it back. It is
   also under Settings, "Size", and is remembered. Banada Admin has the same keys. A window never zooms further
   than it has room for, and in a narrow one the sidebar folds down to its icons by itself. Banada Panel gets the
   keys with its next release.
+
+## [0.23.0] - 2026-12-21
+
+### Added
 - Four new buddies: reindeer, lynx, sea otter and snow crab. Buddies you already have stay as they are.
 - Banada Admin's Buddies page can start everyone's buddy over, with or without what is in their igloo.
 - **Music player:** while Spotify or another player is playing or paused on your PC, a small player at the bottom of
