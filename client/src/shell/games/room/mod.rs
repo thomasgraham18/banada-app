@@ -18,6 +18,8 @@ use banada_ui::{self as kit, buddy::Dressed, space, text, text_strong};
 use eframe::egui::{self, RichText};
 use serde_json::Value;
 
+mod board;
+mod lines;
 #[cfg(test)]
 mod made_up;
 mod night;
@@ -25,6 +27,9 @@ mod pot;
 #[cfg(test)]
 mod random;
 pub mod screens;
+pub mod shelf;
+pub mod talk;
+pub use lines::at_table;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -52,6 +57,8 @@ const SOLO_FILE: &str = "rooms.json";
 
 /// Something a friend did, for a pop-up.
 pub struct News {
+    /// The friend who opened a table (the pop-up limit is per friend).
+    pub key: Option<String>,
     pub title: String,
     pub body: String,
 }
@@ -97,6 +104,8 @@ pub struct GameRoom {
     /// A table just asked for: shown when it arrives.
     wanted: Option<NightGame>,
     on_screen: bool,
+    /// Boards and Thaw & Order.
+    pub side: board::Side,
     /// Playing for shells.
     pots: pot::Pots,
 }
@@ -195,7 +204,7 @@ impl GameRoom {
         if let Some(room) = playing.filter(|r| self.pots.started != Some(r.id)) {
             self.pots.started = Some(room.id);
             if let (false, Some(kind)) = (self.on_screen, kind_of(room.game)) {
-                self.news.push(News { title: "Your game has started".to_owned(), body: format!("{}, with your shells in the pot. Three missed turns and you're out.", kind.name) });
+                self.news.push(News { key: None, title: "Your game has started".to_owned(), body: format!("{}, with your shells in the pot. Three missed turns and you're out.", kind.name) });
             }
         }
         let asked: Vec<&RoomView> = answer.rooms.iter().filter(|r| !r.started && r.your.is_none()).collect();
@@ -204,7 +213,7 @@ impl GameRoom {
                 let friend = friends.iter().find(|f| Some(&f.key) == room.host.as_ref());
                 if let (Some(friend), Some(kind)) = (friend, kind_of(room.game)) {
                     let seat = room.stake.map_or_else(|| "Pull up a chair.".to_owned(), |n| format!("{} to sit down.", pot::amount(n)));
-                    self.news.push(News { title: format!("{} opened a table", lineup::owner(friend)), body: format!("{} in the game room. {seat}", kind.name) });
+                    self.news.push(News { key: Some(friend.key.clone()), title: format!("{} opened a table", lineup::owner(friend)), body: format!("{} in the game room. {seat}", kind.name) });
                 }
             }
         }
@@ -220,11 +229,11 @@ impl GameRoom {
         let caller = friends.iter().find(|f| f.key == night.caller);
         if told.is_none() && !open && night.caller != state.you {
             let who = caller.map_or("A buddy", |f| f.card.name.as_str());
-            self.news.push(News { title: format!("Game night {}", night::when(night.at, state.now)), body: format!("{who} saved you a chair.") });
+            self.news.push(News { key: None, title: format!("Game night {}", night::when(night.at, state.now)), body: format!("{who} saved you a chair.") });
         }
         let coming = night.guest(&state.you).is_some_and(|g| matches!(g.rsvp, Some(Rsvp::In | Rsvp::Maybe)) && !g.seated);
         if open && !told.is_some_and(|t| t.1) && coming {
-            self.news.push(News { title: "Game night is starting".to_owned(), body: "Your buddy is at the table. Take your seat.".to_owned() });
+            self.news.push(News { key: None, title: "Game night is starting".to_owned(), body: "Your buddy is at the table. Take your seat.".to_owned() });
         }
         self.told_night = Some((night.at, open));
     }
@@ -323,6 +332,7 @@ impl GameRoom {
             nav = header(ui, Page::GameNight, "Play with the boys", "Game Night", desk.igloo.get(), &who);
             match self.at.as_ref().map(|a| a.0) {
                 Some(id) if self.room(id).is_some() => self.table(ui, id, desk, friends),
+                _ if self.side.show(ui, desk, friends) => {}
                 _ => {
                     // A table asked for a moment ago, now there.
                     self.arrive();

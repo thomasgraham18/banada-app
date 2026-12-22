@@ -193,7 +193,10 @@ impl Games {
             Page::Igloo21 => self.cards.left(),
             Page::Bricks => self.bricks.left(),
             Page::Holdem => self.holdem.left(),
-            Page::GameNight => self.room.left(),
+            Page::GameNight => {
+                self.room.left();
+                self.room.side.close();
+            }
             _ => {}
         }
     }
