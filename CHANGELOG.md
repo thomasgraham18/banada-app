@@ -7,6 +7,13 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- The music player has a volume knob: drag it, scroll over it or use the arrow keys. It turns the player's volume
+  in Windows' volume mixer.
+
+### Fixed
+- The music player's buttons and progress line sit in the middle of the bar.
+
 ## [0.23.0] - 2026-12-21
 
 ### Added
