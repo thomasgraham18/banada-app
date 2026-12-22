@@ -98,6 +98,7 @@ pub mod publish;
 pub mod release;
 pub mod rooms;
 pub mod scan;
+mod secret;
 pub mod server;
 pub mod site_settings;
 pub mod stall;

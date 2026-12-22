@@ -12,7 +12,7 @@ mod picture;
 
 use serde::{Deserialize, Serialize};
 
-pub use picture::{decode, measure, Picture};
+pub use picture::{decode, decode_within, measure, Picture};
 
 use crate::{
     error::{Error, Result},
