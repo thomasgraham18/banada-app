@@ -6,16 +6,53 @@ use std::sync::atomic::AtomicBool;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{takes_draw, think, Draw, End, Game, How, Move, Side, Style};
+use super::{takes_draw, think, Draw, End, Game, How, Move, Side, Style, WALRUS_LEVEL};
 use crate::{
     gamenight_result::NightGame,
-    rooms::{BotStyle, Dice, Rules},
+    rooms::{BotStyle, Dice, Rules, Told},
 };
 
 /// A game cut short counts from this many half-moves: 10 moves each.
 const COUNTS_FROM: usize = 20;
 const MINUTE: u64 = 60_000;
 const DAY: u64 = 24 * 60 * MINUTE;
+/// A checkmate this early (the loser's moves) is worth telling.
+const QUICK_MATE: usize = 10;
+/// Mr. Walrus's node cap at the table: the engine runs on the app's UI thread,
+/// so he stays under about 0.7 s in a release build.
+const WALRUS_NODES: u64 = 220_000;
+/// A debug build's engine is some ten times slower: keep the window awake.
+const DEBUG_NODES: u64 = 15_000;
+
+/// How hard the buddies at the table try. The host picks it:
+/// `{"strength": "hard"}`. It never touches a friend's own moves.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Strength {
+    /// One step younger than the buddy is.
+    Easy,
+    /// As old as it is.
+    #[default]
+    Own,
+    /// One step older.
+    Hard,
+    /// Mr. Walrus sits in for it.
+    Walrus,
+}
+
+impl Strength {
+    /// The engine's style for a buddy's seat.
+    pub fn style(self, buddy: BotStyle) -> Style {
+        let skill = buddy.skill.min(3);
+        let level = match self {
+            Strength::Easy => skill.saturating_sub(1),
+            Strength::Own => skill,
+            Strength::Hard => (skill + 1).min(3),
+            Strength::Walrus => return Style { level: WALRUS_LEVEL, temper: None, nodes: Some(WALRUS_NODES) },
+        };
+        Style::new(level, Some(buddy.temper))
+    }
+}
 
 /// How fast the game is played. The host picks it: `{"pace": "day3"}`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
@@ -78,6 +115,11 @@ pub struct View {
     /// When the side to move runs out, ms since 1970 on the site's clock.
     pub deadline: u64,
     pub counts: bool,
+    #[serde(default)]
+    pub strength: Strength,
+    /// A game against a buddy on this PC: there is no clock.
+    #[serde(default)]
+    pub untimed: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -91,6 +133,10 @@ struct Saved {
     offered: [Option<usize>; 2],
     left: [u64; 2],
     since: u64,
+    #[serde(default)]
+    strength: Strength,
+    #[serde(default)]
+    untimed: bool,
 }
 
 /// The table's state.
@@ -104,6 +150,8 @@ pub struct Table {
     offered: [Option<usize>; 2],
     left: [u64; 2],
     since: u64,
+    strength: Strength,
+    untimed: bool,
 }
 
 impl TryFrom<Saved> for Table {
@@ -116,7 +164,7 @@ impl TryFrom<Saved> for Table {
         if let Some(end) = s.end {
             game.set_end(end);
         }
-        Ok(Table { game, pace: s.pace, white: s.white, offer: s.offer, offered: s.offered, left: s.left, since: s.since })
+        Ok(Table { game, pace: s.pace, white: s.white, offer: s.offer, offered: s.offered, left: s.left, since: s.since, strength: s.strength, untimed: s.untimed })
     }
 }
 
@@ -131,6 +179,8 @@ impl From<Table> for Saved {
             offered: t.offered,
             left: t.left,
             since: t.since,
+            strength: t.strength,
+            untimed: t.untimed,
         }
     }
 }
@@ -156,6 +206,9 @@ impl Table {
     }
 
     fn deadline(&self) -> u64 {
+        if self.untimed {
+            return u64::MAX;
+        }
         self.since.saturating_add(self.left[self.to_move()])
     }
 
@@ -180,8 +233,8 @@ impl Rules for Table {
     type Move = Play;
     type View = View;
 
-    /// `options`: `pace`, and `side` ("white" or "black") for the host; a
-    /// surprise without it.
+    /// `options`: `pace`, `strength` (for buddies), `solo` (no clock), and
+    /// `side` ("white" or "black") for the host; a surprise without it.
     fn new(_seats: usize, options: &Value, now: u64, dice: &mut Dice) -> Self {
         let pace = options.get("pace").and_then(|v| Pace::deserialize(v).ok()).unwrap_or_default();
         let white = match options.get("side").and_then(Value::as_str) {
@@ -189,7 +242,9 @@ impl Rules for Table {
             Some("black") => 1,
             _ => dice(2) as usize % 2,
         };
-        Table { game: Game::new(), pace, white, offer: None, offered: [None; 2], left: [pace.clock().0; 2], since: now }
+        let strength = options.get("strength").and_then(|v| Strength::deserialize(v).ok()).unwrap_or_default();
+        let untimed = options.get("solo").and_then(Value::as_bool).unwrap_or(false);
+        Table { game: Game::new(), pace, white, offer: None, offered: [None; 2], left: [pace.clock().0; 2], since: now, strength, untimed }
     }
 
     fn slow(&self) -> bool {
@@ -228,7 +283,7 @@ impl Rules for Table {
                     self.offer = None;
                 }
                 let (start, added) = self.pace.clock();
-                self.left[seat] = if self.pace.by_post() {
+                self.left[seat] = if self.pace.by_post() || self.untimed {
                     start
                 } else {
                     self.left[seat].saturating_sub(now.saturating_sub(self.since)) + added
@@ -270,6 +325,8 @@ impl Rules for Table {
             left_ms: self.left,
             deadline: self.deadline(),
             counts: Rules::counts(self),
+            strength: self.strength,
+            untimed: self.untimed,
         }
     }
 
@@ -290,11 +347,22 @@ impl Rules for Table {
         !cut_short || self.game.moves().len() >= COUNTS_FROM
     }
 
+    /// A mate early on is told of; it counts like any finish on the board.
+    fn moment(&self) -> Option<Told> {
+        let End::Won { by, how: How::Checkmate } = self.game.end()? else { return None };
+        let loser = self.seat(by.other());
+        let moves = self.made(loser);
+        (moves <= QUICK_MATE).then(|| Told { word: "quick_mate", about: loser, by: Some(self.seat(by)), n: moves as u32 })
+    }
+
     fn bot(&self, seat: usize, style: BotStyle, dice: &mut Dice) -> Play {
-        let engine = Style::new(style.skill.min(3), Some(style.temper));
+        let mut engine = self.strength.style(style);
+        if cfg!(debug_assertions) {
+            engine.nodes = Some(engine.nodes.map_or(DEBUG_NODES, |n| n.min(DEBUG_NODES)));
+        }
         let seed = u64::from(dice(u32::MAX)) << 32 | u64::from(dice(u32::MAX));
         match think(&self.game, &engine, seed, &AtomicBool::new(false)) {
-            Some(t) if self.offer == Some(1 - seat) && takes_draw(t.score, Some(style.temper), self.game.moves().len()) => {
+            Some(t) if self.offer == Some(1 - seat) && takes_draw(t.score, engine.temper, self.game.moves().len()) => {
                 Play::AcceptDraw
             }
             Some(t) => Play::Move(t.play),
@@ -310,11 +378,11 @@ impl Rules for Table {
     }
 
     fn next_due(&self) -> Option<u64> {
-        self.game.end().is_none().then(|| self.deadline())
+        (self.game.end().is_none() && !self.untimed).then(|| self.deadline())
     }
 
     fn tick(&mut self, now: u64, _: &mut Dice) {
-        if self.game.end().is_none() && now >= self.deadline() {
+        if self.game.end().is_none() && !self.untimed && now >= self.deadline() {
             self.left[self.to_move()] = 0;
             self.game.out_of_time(self.game.position().turn());
         }

@@ -250,6 +250,11 @@ impl GameRoom {
 
     fn open_solo(&mut self, game: NightGame, options: Value, desk: &Desk, friends: &[Friend]) {
         let Some(kind) = rooms::kind(game) else { return };
+        let mut options = options;
+        if let Value::Object(o) = &mut options {
+            // A game on this PC: chess has no clock then.
+            o.insert("solo".to_owned(), true.into());
+        }
         let now = now_ms();
         let id = SOLO + now;
         let mut room = Room::open(id, kind, ME, Vec::new(), options, now);
@@ -273,7 +278,15 @@ impl GameRoom {
         self.on_screen = true;
         self.tick_solo(ui.ctx());
         let mut nav = None;
-        egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| kit::page_scroll(ui, |ui| {
+        egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
+        if let Some(id) = self.roomy_table() {
+            // All the page is the game's; it scrolls only if zoomed very far.
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                egui::Frame::new().inner_margin(12).show(ui, |ui| self.table(ui, id, desk, friends));
+            });
+            return;
+        }
+        kit::page_scroll(ui, |ui| {
             let who = Who::of(desk.settings.get());
             nav = header(ui, Page::GameNight, "Play with the boys", "Game Night", desk.igloo.get(), &who);
             match self.at.as_ref().map(|a| a.0) {
@@ -285,8 +298,14 @@ impl GameRoom {
                     self.list(ui, desk, friends);
                 }
             }
-        }));
+        })});
         nav.or_else(|| self.go.take().map(Nav::Go))
+    }
+
+    /// The table on screen, if its game is on and wants the whole page.
+    fn roomy_table(&self) -> Option<u64> {
+        let room = self.room(self.at.as_ref()?.0)?;
+        (room.started && screen(room.game).is_some_and(|s| s.1.roomy())).then_some(room.id)
     }
 
     fn arrive(&mut self) {
@@ -339,6 +358,21 @@ impl GameRoom {
         });
         let crown = friends.get(1).map(|f| f.key.clone()).into_iter().collect();
         self.pretend = (state != "off").then(|| NightState { night, crown, won: 2, you: "me".to_owned(), now, ..Default::default() });
+    }
+
+    /// A made-up game against a buddy, for the screen tests: `saved` is a
+    /// room as written down, without its id and time.
+    #[cfg(feature = "ui-testing")]
+    pub(super) fn test_put(&mut self, mut saved: Value, screen: Box<dyn Screen>) -> bool {
+        let id = SOLO + now_ms();
+        saved["id"] = id.into();
+        saved["seats"][0]["key"] = ME.into();
+        saved["players"] = serde_json::json!([ME]);
+        let Some(room) = serde_json::from_value::<Saved>(saved).ok().and_then(|s| Room::load(s, rooms::kind)) else { return false };
+        self.solo.retain(|r| r.kind().game != room.kind().game);
+        self.solo.push(room);
+        self.at = Some((id, Some(screen)));
+        true
     }
 
     /// Game Night, once the site has been heard.

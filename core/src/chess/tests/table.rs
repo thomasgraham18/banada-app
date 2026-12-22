@@ -3,10 +3,10 @@ use serde_json::{json, Value};
 use crate::{
     buddy::Temper,
     chess::{
-        table::{Play, Table, View},
+        table::{Play, Strength, Table, View},
         Draw, End, Game, How, Side,
     },
-    gamenight_result::{Finished, NightGame},
+    gamenight_result::{Finished, Moment, NightGame},
     rooms::{kind, BotStyle, Room, Rules, BOT_MS},
 };
 
@@ -59,7 +59,14 @@ fn a_whole_game_to_checkmate_reported_once() {
     let done = room.take_finished().expect("a finish on the board always counts");
     assert_eq!(
         done,
-        Finished { game: NightGame::Chess, started: 0, ended: 1, players: vec!["a".into(), "b".into()], winners: vec!["a".into()], moment: None }
+        Finished {
+            game: NightGame::Chess,
+            started: 0,
+            ended: 1,
+            players: vec!["a".into(), "b".into()],
+            winners: vec!["a".into()],
+            moment: Some(Moment { word: "quick_mate".into(), about: "b".into(), by: Some("a".into()), n: 3 }),
+        }
     );
     assert!(room.take_finished().is_none());
     assert!(!send(&mut room, "b", json!({"move": "e8f7"}), 1000));
@@ -207,4 +214,27 @@ fn a_buddy_takes_a_draw_it_likes() {
     assert_eq!(state(json!(0)).bot(1, STYLE, &mut dice()), Play::AcceptDraw);
     assert!(matches!(state(Value::Null).bot(1, STYLE, &mut dice()), Play::Move(_)));
     assert!(serde_json::from_value::<Table>(json!({"moves": ["e2e5"]})).is_err());
+}
+
+#[test]
+fn a_game_on_this_pc_has_no_clock() {
+    let mut room = room(json!({"side": "white", "solo": true}));
+    assert!(view(&room).untimed);
+    assert_eq!(room.next_due(), None, "nothing runs out");
+    assert!(!room.tick(u64::MAX / 2, &mut dice()));
+    assert!(send(&mut room, "a", json!({"move": "e2e4"}), 90 * 24 * 3_600_000));
+}
+
+#[test]
+fn strength_moves_a_buddy_a_step_and_never_past_the_walrus() {
+    let young = BotStyle { temper: Temper::Brave, skill: 0 };
+    let old = BotStyle { temper: Temper::Brave, skill: 3 };
+    assert_eq!(Strength::Easy.style(young).level, 0);
+    assert_eq!(Strength::Easy.style(old).level, 2);
+    assert_eq!(Strength::Own.style(old).level, 3);
+    assert_eq!(Strength::Hard.style(young).level, 1);
+    assert_eq!(Strength::Hard.style(old).level, 3, "only the Walrus plays at 4");
+    let walrus = Strength::Walrus.style(young);
+    assert_eq!((walrus.level, walrus.temper), (4, None));
+    assert_eq!(view(&room(json!({"strength": "walrus"}))).strength, Strength::Walrus);
 }

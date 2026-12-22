@@ -2,9 +2,11 @@
 //! line in `screen`.
 
 use banada_core::gamenight_result::NightGame;
-use banada_ui::buddy::Dressed;
+use banada_ui::{self as kit, buddy::Dressed};
 use eframe::egui::{self, Color32};
 use serde_json::Value;
+
+use super::super::chess_screen::ChessScreen;
 
 /// Who is in a seat, as drawn.
 pub struct SeatFace {
@@ -17,6 +19,8 @@ pub struct SeatFace {
 }
 
 /// A game in progress, as one seat sees it.
+// Not every game's screen needs every field.
+#[allow(dead_code)]
 pub struct Seated<'a> {
     /// The rules' `View` for `your` seat (`None`: looking on).
     pub view: &'a Value,
@@ -41,6 +45,11 @@ pub trait Screen {
     fn options(&mut self, _ui: &mut egui::Ui) -> Value {
         Value::Null
     }
+
+    /// The started game takes the page: no title or menu above it.
+    fn roomy(&self) -> bool {
+        false
+    }
 }
 
 /// How a game looks in the list.
@@ -52,6 +61,7 @@ pub struct Look {
 /// `None`: this app has no screen for it, so it is not offered.
 pub fn screen(game: NightGame) -> Option<(Look, Box<dyn Screen>)> {
     match game {
+        NightGame::Chess => Some((Look { about: "Chess, with your buddy as king.", color: kit::accent }, Box::<ChessScreen>::default())),
         _ => None,
     }
 }

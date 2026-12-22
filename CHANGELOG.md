@@ -7,6 +7,11 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **Kings of the Ice:** chess with your buddy as your king, on the Game Night page. Play a friend, or play against the
+  buddies any time (go easy, their own game, try hard, or take on Mr. Walrus). Click a piece or drag it, watch each
+  one make its own move when it captures, and switch to plain chess pieces if you like them better.
+
 ### Fixed
 - The dealer is called **Mr. Walrus** everywhere; some pages still said "the Old Walrus".
 - Igloo 21 wrote "the walrus" in some places and "the Walrus" in others.
