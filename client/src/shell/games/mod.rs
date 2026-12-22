@@ -163,6 +163,7 @@ impl Games {
     pub fn preview_from_env(&mut self, settings: &mut SettingsStore) -> Option<Page> {
         let Ok(words) = std::env::var("BANADA_BUDDY_PREVIEW") else { return None };
         let words: Vec<&str> = words.split_whitespace().collect();
+        let slug = |i: &Item| i.label().to_lowercase().replace(' ', "-");
         for word in &words {
             match *word {
                 // A visitor by the igloo, and a few lines in the guestbook.
@@ -186,6 +187,19 @@ impl Games {
                         n.pearls = [i == 0, i < 2, false];
                     }
                 }),
+                // With item words: bought and set out, to see them at Home.
+                "lit" => {
+                    for item in words.iter().filter_map(|w| Item::ALL.iter().find(|i| slug(i) == *w)) {
+                        self.igloo.update(|s| {
+                            if !s.owned.contains(item) {
+                                s.owned.push(*item);
+                            }
+                            if !s.uses(*item) {
+                                crate::games::market::toggle(s, *item);
+                            }
+                        });
+                    }
+                }
                 "poor" => self.igloo.update(|s| (s.shells, s.sardines, s.salmon) = (10, 0, 0)),
                 "everything" => {
                     self.igloo.update(|s| {
@@ -195,7 +209,6 @@ impl Games {
                     });
                 }
                 _ => {
-                    let slug = |i: &Item| i.label().to_lowercase().replace(' ', "-");
                     if let Some(item) = Item::ALL.iter().find(|i| slug(i) == *word) {
                         self.market.look_at(*item);
                         if item.is_worn() && words.contains(&"everything") {
@@ -209,7 +222,8 @@ impl Games {
         self.cards.preview(&words, &mut self.igloo);
         self.pulse.preview(&words);
         let days = settings.get().buddy.days;
-        self.bricks.preview(&words, &mut self.igloo, days).then_some(Page::Bricks)
+        let bricks = self.bricks.preview(&words, &mut self.igloo, days).then_some(Page::Bricks);
+        bricks.or_else(|| words.contains(&"market").then_some(Page::SnowMarket))
     }
 }
 

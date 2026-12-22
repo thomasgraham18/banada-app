@@ -158,6 +158,9 @@ impl Pantry {
         let name = format!("{} · {have}", treat.label());
         kit::paint::text_elided(painter, pos2(rect.left() + 58.0, rect.center().y - 10.0), &name, text_strong(15.0), kit::WARM_WHITE, room);
         let about = match treat {
+            // Zoomed in as far as it goes.
+            Treat::Sardine if room < 120.0 => "+1 to jar.",
+            Treat::Salmon if room < 120.0 => "+3 to jar.",
             // In the smallest window.
             Treat::Sardine if room < 260.0 => "One for the jar.",
             Treat::Salmon if room < 260.0 => "Three for the jar.",
