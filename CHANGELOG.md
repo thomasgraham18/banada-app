@@ -7,6 +7,10 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Behind the scenes
+- Banada Admin: Friends > People lists everyone in your Discord server, with who is not on Banada, how often and how
+  recently the others use it, and a message you can copy to any one of them.
+
 ### Added
 - **Legend badges:** your level now has a badge of its own: a beast for every prestige, in a frame that goes from
   cracked ice to iron, steel and burning gold as you climb.

@@ -396,6 +396,12 @@ def seed_admin(workspace):
               "text": "Banada diagnostics (made up)"}
     (usage / "reports" / f"reports-{month}.jsonl").write_text(lines([report]))
     (usage / "labels.json").write_text(json.dumps(labels))
+    # The Discord server, as the bot last listed it: some made-up people who
+    # never joined, one with a PC named like them.
+    people = [("Jordan", "jordy"), ("Casey", "casey.k"), ("Morgan", "morgs"), ("Taylor Reed", "treed")]
+    members = [{"id": str(100000 + n), "username": user, "name": name, "joined": now - 86400 * 90}
+               for n, (name, user) in enumerate(people)]
+    (usage / "discord-members.json").write_text(json.dumps({"members": members, "fetched": now - 3600}))
     (usage / "approved.json").write_text(json.dumps({"on": True, "ids": [pc["Alex"], pc["Sam"], pc["Jordan"]]}))
     (usage / "blocked.json").write_text(json.dumps({"ids": [pc["Riley"]], "ips": ["198.51.100.7"]}))
     files = workspace / "uploads" / "Sam"
