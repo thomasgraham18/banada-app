@@ -14,6 +14,7 @@ Semantic Versioning.
   at the Snow Market have something to say when you walk in.
 - **The keeper:** meet Ellie Mae, on Home. She walks the lanterns in the evening and at night and sleeps by day.
   Give her a belly rub. Everybody has a different name for her.
+- **The foreman:** Brick by Brick has a foreman. He sits on the wall, says nothing, and everybody works harder.
 
 ### Changed
 - **Brick by Brick:** Mr. Walrus's ledger is now "Double your shells, forever", with the price in its own box and a Buy button.
