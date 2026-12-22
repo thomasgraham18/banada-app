@@ -12,7 +12,7 @@ path = "src/main.rs"
 [features]
 # For testing the screens (`scripts/ui_test.py`): lets another program on this
 # PC read and drive the window. Debug builds only; never in the released tool.
-ui-testing = ["eframe/inspection", "eframe/x11"]
+ui-testing = ["eframe/inspection", "eframe/x11", "banada-admin/ui-testing"]
 
 [dependencies]
 ed25519-dalek = "3"

@@ -1,6 +1,6 @@
 //! "Snow Market things" on the Buddies page: the owner's own things on the
-//! friends' stall (`banada_admin::stall`). Pick a PNG, give it a name, a line
-//! and a price, see the card a friend gets, and publish. A thing is never
+//! friends' stall (`banada_admin::stall`). Draw a picture from words
+//! (`pictures_view`) or pick a PNG, give it a name, a line and a price, see the card a friend gets, and publish. A thing is never
 //! deleted, only taken off.
 
 use std::path::Path;
@@ -15,7 +15,7 @@ use banada_core::{
 use banada_ui::{self as kit, Side};
 use eframe::egui::{self, pos2, vec2, Color32, RichText, Sense, TextureHandle, TextureOptions};
 
-use crate::{app::App, layout, theme::*};
+use crate::{app::App, config, layout, pictures_view::PicturesUi, theme::*};
 
 /// What the view keeps between frames.
 #[derive(Default)]
@@ -28,6 +28,9 @@ pub struct StallUi {
     /// When the list was published before the last press, so the form can be
     /// cleared once it has gone through.
     sent: Option<u64>,
+    /// "From a file" is open; "From words" comes first.
+    from_file: bool,
+    pictures: PicturesUi,
 }
 
 #[derive(Default)]
@@ -123,10 +126,14 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let state = &mut app.buddies_ui.stall;
     // The last press went through: a fresh form.
     if state.sent.is_some_and(|before| pack.as_ref().is_some_and(|p| p.issued != before)) {
+        if state.editing.is_none() {
+            state.pictures.clear();
+        }
         (state.form, state.editing, state.sent) = (Form::default(), None, None);
     }
     if let Some(path) = ui.ctx().input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf())) {
         if state.editing.is_none() {
+            state.from_file = true;
             state.form.pick(&path);
         }
     }
@@ -221,19 +228,47 @@ fn draw_list(ui: &mut egui::Ui, state: &StallUi, site: &Path, pack: Option<&Pack
     });
 }
 
+/// Whether it stands or hangs.
+fn place(ui: &mut egui::Ui, sky: &mut bool) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new("It").color(kit::pal::text_body()));
+        if let Some(i) = kit::segmented(ui, ["Stands on the ground", "Hangs in the sky"], usize::from(*sky), [ACCENT, ACCENT], true) {
+            *sky = i == 1;
+        }
+    });
+}
+
 fn draw_form(ui: &mut egui::Ui, state: &mut StallUi, site: &Path, pack: Option<&Pack>, busy: bool, act: &mut Option<Act>) {
     let edited = state.editing.as_ref().and_then(|id| pack.and_then(|p| p.thing(id)));
     let title = if edited.is_some() { "Change a thing" } else { "Add a thing" };
     let (another, ()) = layout::card(ui, title, |ui| edited.is_some() && kit::small_button(ui, "Add a new one instead", true), |ui| {
         let f = &mut state.form;
+        // With a key, where it goes is asked before drawing: it changes what is drawn.
+        let mut place_asked = false;
         if edited.is_none() {
-            ui.horizontal_wrapped(|ui| {
-                if outline_button(ui, "Pick a picture…", true) {
-                    *act = Some(Act::Choose);
+            if let Some(i) = kit::tabs(ui, &["From words", "From a file"], usize::from(state.from_file)) {
+                state.from_file = i == 1;
+            }
+            if state.from_file {
+                ui.horizontal_wrapped(|ui| {
+                    if outline_button(ui, "Pick a picture…", true) {
+                        *act = Some(Act::Choose);
+                    }
+                    let line = f.picked.as_ref().map_or("or drop one here: PNG, see-through background, at most 512 by 512 and 512 KB.", |p| &p.file);
+                    ui.label(RichText::new(line).color(kit::pal::muted()));
+                });
+            } else if let Some(dir) = config::dir() {
+                if state.pictures.has_key() {
+                    place(ui, &mut f.sky);
+                    place_asked = true;
                 }
-                let line = f.picked.as_ref().map_or("or drop one here: PNG, see-through background, at most 512 by 512 and 512 KB.", |p| &p.file);
-                ui.label(RichText::new(line).color(kit::pal::muted()));
-            });
+                let chosen = f.picked.as_ref().map(|p| Sha256::of_bytes(&p.bytes));
+                if let Some((bytes, picture)) = state.pictures.show(ui, &dir, f.sky, chosen) {
+                    (f.picked, f.refused) = (Some(Picked { file: "A drawn picture".to_owned(), bytes, picture }), None);
+                }
+            } else {
+                ui.label(RichText::new("Windows didn't say where to keep the key.").color(kit::pal::error()));
+            }
             if let Some(why) = &f.refused {
                 ui.label(RichText::new(why).color(kit::pal::error()));
             }
@@ -248,13 +283,8 @@ fn draw_form(ui: &mut egui::Ui, state: &mut StallUi, site: &Path, pack: Option<&
         };
         field(ui, "Name", &mut f.name, MAX_NAME, "Paper moon");
         field(ui, "A line about it", &mut f.about, MAX_ABOUT, "A second moon, for nights when one is not enough.");
-        if edited.is_none() {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("It").color(kit::pal::text_body()));
-                if let Some(i) = kit::segmented(ui, ["Stands on the ground", "Hangs in the sky"], usize::from(f.sky), [ACCENT, ACCENT], true) {
-                    f.sky = i == 1;
-                }
-            });
+        if edited.is_none() && !place_asked {
+            place(ui, &mut f.sky);
         }
         ui.horizontal_wrapped(|ui| {
             let label = ui.label(RichText::new("Price").color(kit::pal::text_body()));
@@ -287,7 +317,7 @@ fn draw_form(ui: &mut egui::Ui, state: &mut StallUi, site: &Path, pack: Option<&
         });
         ui.add_space(8.0);
 
-        let missing = f.words().err().or_else(|| (edited.is_none() && f.picked.is_none()).then_some("Pick its picture."));
+        let missing = f.words().err().or_else(|| (edited.is_none() && f.picked.is_none()).then_some("It needs a picture."));
         if let Some(missing) = missing {
             state.asking = false;
             ui.label(RichText::new(missing).color(kit::pal::muted()));
@@ -306,7 +336,8 @@ fn draw_form(ui: &mut egui::Ui, state: &mut StallUi, site: &Path, pack: Option<&
         } else if primary_button(ui, if edited.is_some() { "Publish the change…" } else { "Publish…" }, ready) {
             state.asking = true;
         }
-    });    if another {
+    });
+    if another {
         *act = Some(Act::New);
     }
 }
