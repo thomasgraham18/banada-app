@@ -362,3 +362,25 @@ fn a_change_adds_or_takes_and_stops_at_the_ends() {
     ShellChange::from(50).apply(&mut over);
     assert_eq!(over, Shells::PURSE + 9, "nothing given, nothing lost");
 }
+
+
+#[test]
+fn a_price_is_typed_as_a_number_and_its_name() {
+    let names: Vec<&str> = Shells::step_names().collect();
+    assert_eq!((names[0], names[2], names[4], names.len()), ("shells", "million", "trillion", 26));
+    assert_eq!(Shells::typed("5", 4), Some(Shells::pow10(12).times(5)));
+    assert_eq!(Shells::typed(" 2.5 ", 1), Some(Shells::from(2_500u32)));
+    assert_eq!(Shells::typed("4,000", 0), Some(Shells::from(4_000u32)));
+    for wrong in ["", "-1", "1.5", "a", "1.2.3", ".5"] {
+        assert_eq!(Shells::typed(wrong, 0), None, "{wrong}");
+    }
+    assert_eq!(Shells::typed("1.0001", 1), None);
+    assert_eq!(Shells::typed("999999", 25), None, "past what an amount holds");
+    for price in [1u64, 4_000, 999_999, 1_000_000, 2_500_000, 1_234_567, 5_000_000_000_000] {
+        let price = Shells::from(price);
+        let (number, step) = price.as_typed();
+        assert_eq!(Shells::typed(&number, step), Some(price), "{number} {step}");
+    }
+    assert_eq!(Shells::from(5_000_000_000_000u64).as_typed(), ("5".to_owned(), 4));
+    assert_eq!(Shells::PURSE.as_typed().0, "1");
+}

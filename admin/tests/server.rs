@@ -2725,3 +2725,100 @@ fn the_owner_alone_gets_a_private_release_and_stays_in_while_closed() {
     assert_eq!(ask("/manifests/alpha.json", ME).status, 200);
     assert_eq!(request(addr, "POST", "/buddies", &format!("{JOSH}Content-Length: 0\r\n")).status, 503);
 }
+
+#[test]
+fn the_stall_is_only_for_approved_friends_and_only_with_access_control() {
+    use banada_admin::{access::Access, block::Blocked, block::Who, stall, usage};
+    use banada_core::{fetch, identity::ClientId, stall::Place};
+    use ed25519_dalek::SigningKey;
+    let dir = Dir::new("stall");
+    fs::create_dir_all(dir.site()).unwrap();
+    let key = SigningKey::from_bytes(&[5; 32]);
+    let mut png_bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png_bytes, 16, 16);
+    encoder.set_color(png::ColorType::Rgba);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&[7; 16 * 16 * 4]).unwrap();
+    writer.finish().unwrap();
+    let words = stall::Words { name: "Paper moon".into(), about: "Round.".into(), price: 40u32.into(), from: None };
+    let thing = stall::add(&dir.site(), &words, Place::Sky, &png_bytes, &key).unwrap();
+    let file = format!("/stall/{}", thing.sha256);
+    let data = usage::dir_for_site(&dir.site());
+    let mut opts = ServerOptions::with_inbox(dir.site());
+    opts.addr = "127.0.0.1:0".parse().unwrap();
+    let server = start_server(opts, quiet()).unwrap();
+    let addr = server.local_addr();
+    let friend = "X-Banada-Id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n";
+    let stranger = "X-Banada-Id: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\r\n";
+    let paths = ["/stall.json", "/stall.json.sig", file.as_str()];
+
+    // Access control off: there is no stall, for anyone.
+    for path in paths {
+        for who in ["", friend, stranger] {
+            assert_eq!(request(addr, "GET", path, who).status, 404, "{path} {who}");
+            assert_eq!(request(addr, "HEAD", path, who).status, 404, "{path} {who}");
+        }
+    }
+
+    let mut access = Access { on: true, ..Access::default() };
+    access.set_approved("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", true).unwrap();
+    access.save(&data).unwrap();
+    for path in paths {
+        let got = request(addr, "GET", path, friend);
+        assert_eq!((got.status, got.header("Cache-Control")), (200, Some("private, no-store")), "{path}");
+        for who in ["", stranger] {
+            let got = request(addr, "GET", path, who);
+            assert_eq!(got.status, 403, "{path}");
+            assert!(got.body.len() < 100, "nothing of it: {path}");
+        }
+    }
+    // Only these shapes.
+    let upper = file.to_uppercase().replace("/STALL/", "/stall/");
+    let tricks = [
+        "/stall", "/stall/", "/stall/abc", "/stall/../approved.json", "/stall/%2e%2e%2fusage", "/stall/..%5capproved.json",
+        "/stall.json/..", "/stall/stall.json", "/blobs/stall.json", "/Stall.json", upper.as_str(),
+    ];
+    for path in tricks {
+        assert_eq!(request(addr, "GET", path, friend).status, 404, "{path}");
+    }
+
+    // The app's side: checked against the key, downloaded and verified.
+    let id = ClientId { install_id: "a".repeat(32), version: "1.0.0".into(), usage: false };
+    let client = |public| Server::new(&format!("http://{addr}")).unwrap().identified(&id).unwrap().verified(public);
+    let (pack, _, _) = client(key.verifying_key()).fetch_stall().unwrap();
+    assert_eq!(pack.things, std::slice::from_ref(&thing));
+    let want = fetch::Want { sha256: &thing.sha256, size: thing.size, what: "picture" };
+    let part = dir.path().join("picture.part");
+    let live = client(key.verifying_key());
+    fetch::download_blob(&live.stall_files(), want, &part, &AtomicBool::new(false), &mut |_| {}).unwrap();
+    assert_eq!(fs::read(&part).unwrap(), png_bytes);
+    // Signed by somebody else, or no key: refused.
+    assert!(client(SigningKey::from_bytes(&[6; 32]).verifying_key()).fetch_stall().is_err());
+    assert!(Server::new(&format!("http://{addr}")).unwrap().identified(&id).unwrap().fetch_stall().is_err());
+
+    // Links out of the site are not followed, neither the folder nor a file.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let folder = dir.site().join("stall");
+        let (picture, outside) = (folder.join(thing.sha256.to_hex()), dir.path().join("outside"));
+        fs::rename(&folder, &outside).unwrap();
+        symlink(&outside, &folder).unwrap();
+        assert_eq!(request(addr, "GET", &file, friend).status, 404);
+        assert!(stall::add(&dir.site(), &words, Place::Sky, &png_bytes, &key).is_err(), "nor written through");
+        fs::remove_file(&folder).unwrap();
+        fs::rename(&outside, &folder).unwrap();
+        let kept = dir.path().join("kept");
+        fs::rename(&picture, &kept).unwrap();
+        symlink(&kept, &picture).unwrap();
+        assert_eq!(request(addr, "GET", &file, friend).status, 404);
+    }
+
+    // A blocked friend gets nothing.
+    let mut blocked = Blocked::default();
+    blocked.set(&Who::Id("a".repeat(32)), true).unwrap();
+    blocked.save(&data).unwrap();
+    for path in paths {
+        assert_eq!(request(addr, "GET", path, friend).status, 403, "{path}");
+    }
+}

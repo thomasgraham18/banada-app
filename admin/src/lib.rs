@@ -100,6 +100,7 @@ pub mod rooms;
 pub mod scan;
 pub mod server;
 pub mod site_settings;
+pub mod stall;
 pub mod table;
 pub mod talk;
 pub mod uploads;

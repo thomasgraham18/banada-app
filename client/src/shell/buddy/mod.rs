@@ -1093,7 +1093,7 @@ impl BuddyUi {
     /// it (the speech tag, captions) stays its size. `waving`: how a wave at a
     /// visit stands.
     #[allow(clippy::too_many_arguments)]
-    pub fn home_scene(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, igloo: &IglooSave, owner: &str, awake: bool, k: f32, waving: &dyn Fn(&str) -> Option<Sent>, crowned: &dyn Fn(&str) -> bool) -> Option<Nav> {
+    pub fn home_scene(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, igloo: &IglooSave, owner: &str, awake: bool, k: f32, stall: &crate::services::stall::Shelf, waving: &dyn Fn(&str) -> Option<Sent>, crowned: &dyn Fn(&str) -> bool) -> Option<Nav> {
         const SCENE: Vec2 = vec2(640.0, 250.0);
         let moves = self.moves();
         let mut nav = None;
@@ -1130,6 +1130,18 @@ impl BuddyUi {
         }
         corner::paint(ui, igloo, place, left, ground, moves, k, lamps.is_some());
         residents(ui, &settings.get().buddy.residents, at(0.0, 0.0).x, ground, k, moves);
+        // And from the owner's stall, past everybody on the ground.
+        let free_from = if matches!(self.mood, Mood::Installing(_)) { 650.0 } else { company.line.max(578.0) + 10.0 };
+        let shown = ui.clip_rect();
+        let scene = crate::shell::games::StallScene {
+            ground: (ground - row.top()) / k,
+            free_from,
+            left_room: (shown.left() - left) / k,
+            right_room: (shown.right() - left) / k,
+            residents: !settings.get().buddy.residents.is_empty(),
+            line: (!matches!(self.mood, Mood::Installing(_))).then(|| company.line.max(LINE_END)),
+        };
+        crate::shell::games::paint_stall(ui, igloo, stall, pos2(left, row.top()), k, &scene);
         self.rink = igloo.uses(Item::IceRink);
 
         let time = ui.input(|i| i.time);

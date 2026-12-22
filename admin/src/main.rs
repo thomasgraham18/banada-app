@@ -69,6 +69,35 @@ enum Command {
         #[arg(long)]
         content_key: Option<PathBuf>,
     },
+    /// The owner's own Snow Market things, for approved friends: add one with
+    /// --picture, or take one off the stall (or put it back) with --off/--on.
+    /// With neither, lists them.
+    Stall {
+        #[arg(long)]
+        site: PathBuf,
+        /// A PNG with a see-through background, at most 512 by 512 and 512 KB.
+        #[arg(long, requires_all = ["name", "price"])]
+        picture: Option<PathBuf>,
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long, default_value = "")]
+        about: String,
+        /// In shells.
+        #[arg(long)]
+        price: Option<String>,
+        /// Hangs over the igloo instead of standing by it.
+        #[arg(long)]
+        sky: bool,
+        /// Not for sale before this day (2027-03-01).
+        #[arg(long)]
+        from: Option<String>,
+        #[arg(long, value_name = "ID", conflicts_with_all = ["picture", "on"])]
+        off: Option<String>,
+        #[arg(long, value_name = "ID", conflicts_with = "picture")]
+        on: Option<String>,
+        #[arg(long)]
+        content_key: Option<PathBuf>,
+    },
     /// List blobs no manifest uses; add --yes to delete them.
     Prune {
         #[arg(long)]
@@ -309,6 +338,30 @@ fn run(cli: Cli) -> banada_admin::Result<ExitCode> {
                 _ => {
                     banada_admin::music::remove_music(&site)?;
                     println!("Music pack taken off the site.");
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Stall { site, picture, name, about, price, sky, from, off, on, content_key } => {
+            use banada_admin::stall;
+            if let Some(path) = picture {
+                let price = price.unwrap_or_default().parse().map_err(|_| banada_admin::AdminError::Invalid("The price has to be a whole number of shells.".into()))?;
+                let words = stall::Words { name: name.unwrap_or_default(), about, price, from };
+                let (bytes, seen) = stall::read_picture(&path)?;
+                for warning in seen.warnings() {
+                    println!("Note: {warning}");
+                }
+                let place = if sky { banada_core::stall::Place::Sky } else { banada_core::stall::Place::Ground };
+                let thing = stall::add(&site, &words, place, &bytes, &content_key_for(content_key)?)?;
+                println!("On the stall as {}. Only approved PCs get it, and only while access control is on.", thing.id);
+            } else if off.is_some() || on.is_some() {
+                let is_off = off.is_some();
+                let id = off.or(on).unwrap_or_default();
+                stall::set_off(&site, &id, is_off, &content_key_for(content_key)?)?;
+                println!("{id} is {} the stall.", if is_off { "off" } else { "on" });
+            } else {
+                for t in stall::published(&site).map(|p| p.things).unwrap_or_default() {
+                    println!("{}  {}  {}{}", t.id, t.name, t.price.count(), if t.off { "  (off)" } else { "" });
                 }
             }
             Ok(ExitCode::SUCCESS)

@@ -162,6 +162,9 @@ pub struct IglooSave {
     /// The bought things standing by the igloo, or in use in a game.
     #[serde(deserialize_with = "known")]
     pub out: Vec<Item>,
+    /// What is theirs from the owner's own stall (`games::stall`).
+    #[serde(deserialize_with = "super::stall::readable")]
+    pub bought: Vec<super::stall::Bought>,
     /// The floe's colour, once those are bought.
     pub floe: Option<Glow>,
     pub nights: Vec<NightSave>,
@@ -452,6 +455,7 @@ impl Igloo {
                 fish: save.fish,
                 owned: save.owned.clone(),
                 out: save.out.clone(),
+                bought: save.bought.clone(),
                 got_on: save.got_on.clone(),
                 floe: save.floe,
                 nights: save.nights.clone(),
@@ -663,6 +667,7 @@ mod tests {
         igloo.update(|s| {
             (s.shells, s.jar, s.day, s.week, s.stages_paid) = (80u32.into(), 12, 40, 6, 3);
             s.owned = vec![Item::Sled];
+            s.bought = vec![crate::games::stall::Bought { id: "moon".into(), name: "Moon".into(), out: true }];
             s.gifts = vec!["g1".into()];
             s.hosted = vec!["jo".into()];
             s.night_mut(1).cleared = true;
@@ -671,9 +676,11 @@ mod tests {
         igloo.wipe(false);
         let s = igloo.get();
         assert_eq!((s.shells, s.jar, s.day, s.week, s.stages_paid), (80u32.into(), 0, 0, 0, 0));
+        assert_eq!(s.bought.len(), 1);
         assert!(s.owned == [Item::Sled] && s.night(1).cleared && s.hosted.is_empty() && s.gifts == ["g1"]);
         igloo.wipe(true);
         let s = igloo.get();
+        assert!(s.bought.is_empty());
         assert!(s.shells == 0 && s.owned.is_empty() && s.nights.is_empty() && s.gifts == ["g1"]);
         assert!(igloo.take_notes().is_empty(), "nothing for the year's count");
     }

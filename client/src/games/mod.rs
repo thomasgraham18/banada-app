@@ -20,6 +20,7 @@ pub mod pulse;
 pub mod save;
 #[cfg(test)]
 mod simulate;
+pub mod stall;
 pub mod stats;
 pub mod village;
 pub mod visits;

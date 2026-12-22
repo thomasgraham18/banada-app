@@ -8,7 +8,8 @@
 //! The content key is separate from the release key (`update`), so a leak
 //! of one doesn't let anyone fake the other.
 
-use ed25519_dalek::{Signature, VerifyingKey};
+use ed25519_dalek::Signature;
+pub use ed25519_dalek::VerifyingKey;
 
 use crate::{
     error::{Error, Result},

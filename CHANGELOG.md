@@ -11,6 +11,8 @@ Semantic Versioning.
 ### Added
 - **Finishes:** the things by your igloo and in your village can be made Frosted, Copper, Silver, Gold, Ember,
   Midnight, Aurora and Banadium, one after the other, each at a far bigger price. Each one counts for the Collector.
+- **New on the stall:** new things made for the group turn up in the Snow Market without an app update. Buy them
+  with shells and stand up to three by your igloo, one of them in the sky. Needs the new site server.
 - **Fair shoes:** at Igloo 21's friends' table the shuffle is sealed before anyone bets, and after the round
   your PC checks that the cards dealt are that shuffle's. Needs the new site server.
 - **Fair games:** a new page in Mr. Walrus's game room shows the real odds of Igloo 21 and Hold'em beside what

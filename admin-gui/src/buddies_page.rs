@@ -55,6 +55,9 @@ pub struct BuddiesUi {
     /// "Wipe all buddies" was pressed: the question is open, with its
     /// "clear the igloos too" tick.
     wiping: Option<bool>,
+    /// The "Snow Market things" view is open, and what it holds.
+    things: bool,
+    pub stall: crate::stall_card::StallUi,
 }
 
 impl BuddiesUi {
@@ -233,11 +236,18 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
 
     let status = (app.progress.clone(), app.status.clone(), app.busy.clone());
 
+    if ui_state.things {
+        draw_things(app, ui, &status);
+        return;
+    }
+    let mut to_things = false;
+
     layout::page(ui, "buddies", |ui| {
         refresh = layout::header(ui, "Buddies", "Everyone's buddy and igloo, and what you give them.", |ui| {
             outline_button(ui, "Refresh", true)
         });
         crate::mods_page::status_line(ui, &status.0, &status.1, &status.2);
+        to_things = views(ui, false);
         let (taken, all) = claimed;
         ui.horizontal_wrapped(|ui| {
             if all > 0 {
@@ -293,6 +303,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let Some(ws) = &app.ws else { return };
     let dir = usage::dir_for_site(&ws.site());
     let state = &mut app.buddies_ui;
+    state.things |= to_things;
     match action {
         Some(Action::Open(key)) => (state.form, state.editing) = (Some((key, GiftForm::new())), None),
         Some(Action::Edit(key)) => {
@@ -332,6 +343,27 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     if refresh {
         state.refresh();
     }
+}
+
+/// The page's two views. True: the other one was picked.
+fn views(ui: &mut egui::Ui, things: bool) -> bool {
+    let picked = kit::tabs(ui, &["Buddies", "Snow Market things"], usize::from(things));
+    ui.add_space(8.0);
+    picked.is_some_and(|i| i != usize::from(things))
+}
+
+type Status = (Option<String>, Option<(String, bool)>, Option<String>);
+
+/// The owner's own things on the friends' stall (`stall_card`).
+fn draw_things(app: &mut App, ui: &mut egui::Ui, status: &Status) {
+    let mut back = false;
+    layout::page(ui, "buddies-things", |ui| {
+        layout::header(ui, "Buddies", "Your own things for the friends' Snow Market, without a release.", |_| ());
+        crate::mods_page::status_line(ui, &status.0, &status.1, &status.2);
+        back = views(ui, true);
+        crate::stall_card::draw(app, ui);
+    });
+    app.buddies_ui.things &= !back;
 }
 
 fn buddy_card(

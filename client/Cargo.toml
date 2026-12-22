@@ -46,6 +46,7 @@ tauri-winrt-notification = "0.8"
 [dev-dependencies]
 # The site's real tables, for the tests of what the app does with their answers.
 banada-admin = { path = "../admin" }
+ed25519-dalek = "3"
 
 [build-dependencies]
 winresource = "0.1"

@@ -64,6 +64,41 @@ impl Shells {
         value
     }
 
+    /// The names a typed amount can be in: step 0 is shells themselves, then
+    /// "thousand", "million" and up.
+    pub fn step_names() -> impl Iterator<Item = &'static str> {
+        std::iter::once("shells").chain(LADDER.iter().map(|(name, _)| *name).filter(|name| !name.is_empty()))
+    }
+
+    /// `number` (as typed: "5", "2.5", "4,000") of `step_names`' `step`.
+    /// `None`: not a number, or finer than one shell, or too large.
+    pub fn typed(number: &str, step: usize) -> Option<Shells> {
+        let number = number.trim().replace(',', "");
+        let (whole, part) = number.split_once('.').unwrap_or((&number, ""));
+        let digits = |t: &str| t.bytes().all(|b| b.is_ascii_digit());
+        let places = 3 * step;
+        if whole.is_empty() || !digits(whole) || !digits(part) || part.len() > places || step > LADDER.len() {
+            return None;
+        }
+        let typed: Shells = format!("{whole}{part}{}", "0".repeat(places - part.len())).parse().ok()?;
+        // Parsing saturates: more than a purse holds is no price.
+        (typed <= Shells::PURSE).then_some(typed)
+    }
+
+    /// The number and step that `typed` reads back as exactly this.
+    pub fn as_typed(self) -> (String, usize) {
+        let digits = self.to_string();
+        let zeros = digits.len() - digits.trim_end_matches('0').len();
+        // The largest name that leaves at most three digits after the point.
+        let step = ((digits.len() - 1) / 3).min((zeros + 3) / 3);
+        if step == 0 || self < 1_000_000 {
+            return (digits, 0);
+        }
+        let (whole, part) = digits.split_at(digits.len() - 3 * step);
+        let part = part.trim_end_matches('0');
+        (if part.is_empty() { whole.to_owned() } else { format!("{whole}.{part}") }, step)
+    }
+
     /// `self * by`, stopping at `MAX`.
     pub const fn times(self, by: u64) -> Shells {
         let mut out = [0u64; 4];
