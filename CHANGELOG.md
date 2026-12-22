@@ -8,6 +8,9 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- **Game Night:** pick an evening and the Banada bot posts it in Discord. Everyone's buddies gather round one table,
+  you vote on Igloo Hold'em or Igloo 21, and the winner's buddy wears the Night Crown until the next one. Turning up
+  and playing earns shells. Needs the new site server and bot.
 - **Igloo Hold'em:** real Texas Hold'em, dealt by the Old Walrus. Play solo against the buddies, each with a temper
   and a tell of its own, or sit down with up to five friends at the friends' table.
 - **Chips games or shell games:** a chips game is free and the Walrus pays the winners. In a shell game everyone
