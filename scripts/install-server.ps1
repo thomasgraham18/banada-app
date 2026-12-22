@@ -46,10 +46,30 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $InstallDir) { $InstallDir = Join-Path $env:LOCALAPPDATA "BanadaServer" }
 $target = Join-Path $InstallDir "banada-server.exe"
+. (Join-Path $PSScriptRoot "release-steps.ps1")
+# Set once the old server is stopped: from then on a failure puts it back.
+$script:stopped = $false
 
 function Fail($message) {
     Write-Host "server install failed: $message" -ForegroundColor Red
+    if ($script:stopped) { Restore-Old }
     exit 1
+}
+
+# The site must not stay down because an update failed: put the old exe back and start it.
+function Restore-Old {
+    $script:stopped = $false
+    try {
+        if (Test-Path "$target.old") {
+            Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+            Get-Process -Name "banada-server" -ErrorAction SilentlyContinue |
+                Where-Object { $_.Path -and $_.Path -ieq $target } |
+                ForEach-Object { $_.Kill(); $_.WaitForExit(5000) | Out-Null }
+            Move-Item "$target.old" $target -Force
+        }
+        Start-ScheduledTask -TaskName $TaskName
+        Write-Host "  the server that was running before is started again." -ForegroundColor Yellow
+    } catch { Write-Host "  and the old server couldn't be started again: $_" -ForegroundColor Red }
 }
 
 # Stop only banada-server processes: the copy in the install folder (paths are
@@ -73,17 +93,15 @@ function Stop-Server([int] $OnPort) {
     }
 }
 
-# Put the new exe in as a fresh file instead of writing over the old one:
-# copy it beside, move the old one aside, move the new one in. (Updating it in
-# place once kept an old version starting, release after release.)
+# Put the new exe in as a fresh file instead of writing over the old one: it is copied
+# beside before the server is stopped, then the old one is moved aside (and kept until the
+# new one has answered) and the new one moved in. (Updating it in place once kept an old
+# version starting, release after release.)
 function Replace-Exe {
-    $incoming = "$target.new"
     $outgoing = "$target.old"
-    Copy-Item $Exe $incoming -Force
     if (Test-Path $outgoing) { Remove-Item $outgoing -Force -ErrorAction SilentlyContinue }
     if (Test-Path $target) { Move-Item $target $outgoing -Force }
-    Move-Item $incoming $target -Force
-    Remove-Item $outgoing -Force -ErrorAction SilentlyContinue
+    Move-Item "$target.new" $target -Force
 }
 
 # The version an exe says it is ("banada-server 0.8.0" -> "0.8.0").
@@ -122,8 +140,20 @@ if (-not $want) { Fail "$Exe didn't say its version (banada-server --version)" }
 $log = Join-Path $InstallDir "server.log"
 $logLinesBefore = if (Test-Path $log) { @(Get-Content $log).Count } else { 0 }
 
-Stop-Server $Port
 New-Item -ItemType Directory -Force $InstallDir | Out-Null
+Copy-Item $Exe "$target.new" -Force
+$redirected = Redirected-To "$target.new"
+if ($redirected) {
+    Fail "this was started from inside another app, so the new server landed in $redirected. The running one was left alone. Run this from a normal terminal."
+}
+# Any error from here on also puts the old server back.
+trap {
+    Write-Host "server install failed: $_" -ForegroundColor Red
+    if ($script:stopped) { Restore-Old }
+    exit 1
+}
+$script:stopped = [bool]$task
+Stop-Server $Port
 Replace-Exe
 
 $action = New-ScheduledTaskAction -Execute $target -WorkingDirectory $InstallDir `
@@ -183,5 +213,7 @@ if (-not $started) {
 if ($started -notmatch "banada-server $([regex]::Escape($want)) serving") {
     Fail "expected banada-server $want to start, but the log says: $started"
 }
+$script:stopped = $false
+Remove-Item "$target.old" -Force -ErrorAction SilentlyContinue
 Write-Host "Banada server $want is running: http://127.0.0.1:$Port serving $Site" -ForegroundColor Green
 Write-Host "  starts at every log-on; log: $InstallDir\server.log"
