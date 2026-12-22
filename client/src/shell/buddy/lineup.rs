@@ -128,9 +128,12 @@ fn rows(widths: &[f32], available: f32) -> Vec<Vec<(usize, f32)>> {
         .collect()
 }
 
-/// The words over the lineup: how many besides the player.
-fn inside(others: usize) -> String {
-    format!("{} inside", kit::plural(others, "friend"))
+/// The words over the lineup: how many besides the player are here.
+fn inside(others: &[Friend]) -> String {
+    match others.iter().filter(|f| f.here).count() {
+        0 => "Nobody else inside right now".to_owned(),
+        here => format!("{} inside", kit::plural(here, "friend")),
+    }
 }
 
 /// "Sam", or what a friend without a name is called.
@@ -385,7 +388,7 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
     let rows = rows(&widths, ui.available_width());
     // The count sits in the empty corner over the first row, or on a line of
     // its own when that row reaches that far.
-    let count = inside(others.len());
+    let count = inside(others);
     let job = kit::spaced_job(&count.to_uppercase(), kit::mono(12.0), kit::accent(), 0.2);
     let words_wide = ui.painter().layout_job(job).size().x;
     let beside = rows.first().and_then(|row| row.first()).is_some_and(|&(_, x)| x > words_wide + space::M);
@@ -852,16 +855,21 @@ fn ranked<S: Copy + Ord + Default>(mine: Dressed, best: S, others: &[Friend], sc
     rows
 }
 
+/// How much of a board's line is left for the name.
+fn name_room(width: f32, score: f32, left_of_score: f32) -> f32 {
+    width - 46.0 - score - 12.0 - left_of_score
+}
+
 /// One line of a board: the buddy, whose it is, and the score on the right.
+/// `left_of_score` is kept free for what a board draws there itself.
 /// Returns the line and how wide the score is.
-pub fn board_row(ui: &mut egui::Ui, width: f32, name: &str, buddy: &Dressed, score: &str, color: egui::Color32) -> (Rect, f32) {
+pub fn board_row(ui: &mut egui::Ui, width: f32, name: &str, buddy: &Dressed, score: &str, left_of_score: f32, color: egui::Color32) -> (Rect, f32) {
     let (row, _) = ui.allocate_exact_size(vec2(width, 50.0), Sense::hover());
     let painter = ui.painter();
     art::paint_buddy(painter, buddy, row.left_center() + vec2(17.0, 17.0), 34.0, Pose::default());
     let words = painter.layout_job(kit::spaced_job(&score.to_uppercase(), kit::mono(12.0), color, 0.14));
     let size = words.size();
-    // Room for what a board may put left of the score.
-    let room = row.width() - 46.0 - size.x - 12.0 - 64.0;
+    let room = name_room(row.width(), size.x, left_of_score);
     kit::paint::text_elided(painter, row.left_center() + vec2(46.0, 0.0), name, kit::text_medium(15.0), kit::pal::text(), room);
     painter.galley(row.right_center() - vec2(size.x, size.y / 2.0), words, color);
     painter.hline(row.x_range(), row.bottom() - 0.5, Stroke::new(1.0, kit::look().line));
@@ -884,6 +892,14 @@ mod tests {
         assert_eq!(told_apart("Sam"), "Sam");
         assert_eq!(told_apart("Sam (@mallory)"), "@mallory");
         assert_eq!(told_apart("Sam (@sam) (@eve)"), "@eve");
+    }
+
+    #[test]
+    fn a_narrow_board_still_has_room_for_names() {
+        // Snow Run's column in the smallest window.
+        assert!(name_room(177.0, 61.0, 0.0) >= 55.0);
+        // Polar Pulse keeps room for its pearls.
+        assert_eq!(name_room(480.0, 61.0, 64.0), 297.0);
     }
 
     #[test]
@@ -1049,9 +1065,12 @@ mod tests {
     }
 
     #[test]
-    fn the_count_leaves_the_player_out() {
-        assert_eq!(inside(1), "1 friend inside");
-        assert_eq!(inside(2), "2 friends inside");
+    fn the_count_has_those_here_but_not_the_player() {
+        let here = |owner: &str| Friend { here: true, ..friend(owner, 0) };
+        let away = friend("Jo", 0);
+        assert_eq!(inside(&[here("Sam"), away.clone()]), "1 friend inside");
+        assert_eq!(inside(&[here("Sam"), away.clone(), here("Kim")]), "2 friends inside");
+        assert_eq!(inside(&[away]), "Nobody else inside right now");
     }
 
     #[test]
@@ -1091,6 +1110,6 @@ mod tests {
         let f = friend("Sam", 1980);
         let d = Dressed::from_card(&f.card);
         let [young, grown] = [Stage::Fledgling, Stage::Grown].map(|s| s.name(d.buddy.species));
-        assert_eq!(facts(&f.card, &d), [&format!("{young} · day 31"), &format!("{grown} in 55 days or sooner"), &format!("1 of {} achievements", Feat::ALL.len()), "Wearing its toque", "Best Snow Run: 1 980 m"]);
+        assert_eq!(facts(&f.card, &d), [&format!("{young} · day 31"), &format!("{grown} in 55 days or sooner"), &format!("1 of {} achievements", Feat::ALL.len()), "Wearing its toque", "Best Snow Run: 1,980 m"]);
     }
 }

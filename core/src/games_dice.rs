@@ -8,6 +8,7 @@ use serde_json::Value;
 use crate::{
     buddy::Temper,
     gamenight_result::NightGame,
+    pot::Pot,
     rooms::{BotStyle, Dice, Rules, Told},
 };
 
@@ -70,6 +71,8 @@ pub struct ColdBluff {
     /// The odds hint is on for everyone.
     odds: bool,
     forfeit: Option<usize>,
+    /// Who ran out of dice, the first one first.
+    out: Vec<usize>,
 }
 
 /// One seat's picture of the table.
@@ -251,6 +254,9 @@ impl ColdBluff {
         let loser = if found >= bid.count { caller } else { bid.seat };
         self.reveal = Some(Reveal { dice: self.cups.clone(), bid, caller, found, loser });
         self.cups[loser].pop();
+        if self.cups[loser].is_empty() {
+            self.out.push(loser);
+        }
         self.rounds += 1;
         self.turn = self.from(loser);
         self.next = (self.alive() > 1).then(|| now + REVEAL_MS);
@@ -265,6 +271,7 @@ impl Rules for ColdBluff {
     const MAX_SEATS: usize = 6;
     const SOLO_BUDDIES: usize = 3;
     const TURN_SECS: Option<u32> = Some(TURN);
+    const POT: Pot = Pot::May;
 
     type Move = Move;
     type View = View;
@@ -273,7 +280,7 @@ impl Rules for ColdBluff {
         let cups = roll(&vec![dice_each(seats); seats], dice);
         let turn = dice(seats as u32) as usize % seats.max(1);
         let odds = options.get("odds").and_then(Value::as_bool).unwrap_or(false);
-        ColdBluff { cups, turn, bids: Vec::new(), rounds: 0, reveal: None, next: None, since: now, odds, forfeit: None }
+        ColdBluff { cups, turn, bids: Vec::new(), rounds: 0, reveal: None, next: None, since: now, odds, forfeit: None, out: Vec::new() }
     }
 
     /// With two, leaving loses; with more, the buddy plays on.
@@ -336,6 +343,12 @@ impl Rules for ColdBluff {
             return Some(vec![1 - gone.min(1)]);
         }
         (self.alive() <= 1).then(|| (0..self.cups.len()).filter(|&s| !self.cups[s].is_empty()).collect())
+    }
+
+    /// The longer a seat kept dice, the better.
+    fn places(&self, _: usize) -> Vec<Vec<usize>> {
+        let last: Vec<usize> = (0..self.cups.len()).filter(|s| !self.out.contains(s)).collect();
+        std::iter::once(last).chain(self.out.iter().rev().map(|&s| vec![s])).collect()
     }
 
     fn counts(&self) -> bool {
@@ -533,6 +546,9 @@ mod tests {
                 assert!(Rules::play(&mut g, seat, m, now, &mut dice), "{m:?}");
             }
             assert_eq!(g.winners().unwrap().len(), 1);
+            let places = g.places(seats);
+            assert_eq!((places.len(), &places[0]), (seats, &g.winners().unwrap()));
+            assert_eq!(places.last().unwrap(), &vec![g.out[0]]);
         }
     }
 }

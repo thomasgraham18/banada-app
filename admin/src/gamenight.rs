@@ -16,6 +16,7 @@ use crate::talk::{Snapshot, Talk};
 /// Dues not collected by then are dropped.
 const DUE_DAYS: u64 = 60;
 const DAY: u64 = 24 * 3600;
+const POTS_KEPT: usize = 500;
 
 /// Who may sit at each game.
 pub type Fits = fn(NightGame) -> Option<(usize, usize)>;
@@ -84,6 +85,9 @@ pub struct Book {
     held: Option<u64>,
     /// Trophies, table talk and away news.
     talk: Talk,
+    /// The latest pot rooms whose result is counted, so none counts twice.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pots: Vec<u64>,
     /// Nights called or moved by friend: the site's day and how many. Each
     /// one is a post in Discord.
     called: BTreeMap<String, (u64, u8)>,
@@ -226,12 +230,26 @@ impl Book {
         self.posts.push(Post::Won { game, winners, table: players.to_vec() });
     }
 
+    /// Room `id`'s pot game, counted once however often a restart tells it.
+    pub fn report_pot(&mut self, id: u64, done: &Finished, now: u64, day: fn(u64) -> u64) {
+        if self.pots.contains(&id) {
+            return;
+        }
+        self.pots.push(id);
+        self.pots.drain(..self.pots.len().saturating_sub(POTS_KEPT));
+        self.report(done, true, now, day);
+    }
+
     /// A finished friends' game. `room`: one of the shared table's, which pays
     /// by itself (Hold'em and Igloo 21 have their own prizes).
+    /// A pot game has paid already: no due, and it is no night's game.
     pub fn report(&mut self, done: &Finished, room: bool, now: u64, day: fn(u64) -> u64) {
         self.talk.report(done, &self.wins, now, day);
         for key in &done.winners {
             *self.wins.entry(key.clone()).or_default().entry(done.game).or_default() += 1;
+        }
+        if done.pot {
+            return;
         }
         if room {
             let today = day(now);
@@ -439,7 +457,7 @@ mod tests {
     }
 
     fn done(game: NightGame, winners: &[&str]) -> Finished {
-        Finished { game, started: AT + 10, ended: AT + 500, players: ["a", "b", "c"].map(String::from).to_vec(), winners: winners.iter().map(|w| (*w).to_owned()).collect(), moment: None }
+        Finished { game, started: AT + 10, ended: AT + 500, players: ["a", "b", "c"].map(String::from).to_vec(), winners: winners.iter().map(|w| (*w).to_owned()).collect(), moment: None, pot: false }
     }
 
     fn state(book: &mut Book, key: &str) -> NightState {

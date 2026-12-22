@@ -333,6 +333,7 @@ pub fn draw_cards(app: &mut App, ui: &mut egui::Ui) {
             }
         }
     });
+    ui.add_space(16.0);
 
     if copied_invite {
         app.status = Some(("Copied the invite. Paste it to a friend on Discord.".to_owned(), false));

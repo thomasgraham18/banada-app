@@ -18,7 +18,7 @@ fn day(secs: u64) -> u64 {
 
 fn game(game: NightGame, players: &[&str], winners: &[&str]) -> Finished {
     let keys = |all: &[&str]| all.iter().map(|k| (*k).to_owned()).collect();
-    Finished { game, started: NOW, ended: NOW, players: keys(players), winners: keys(winners), moment: None }
+    Finished { game, started: NOW, ended: NOW, players: keys(players), winners: keys(winners), moment: None, pot: false }
 }
 
 fn play(book: &mut Book, done: &Finished, now: u64) {
