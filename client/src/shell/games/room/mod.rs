@@ -252,7 +252,10 @@ impl GameRoom {
         let Some(kind) = rooms::kind(game) else { return };
         let now = now_ms();
         let id = SOLO + now;
-        let mut room = Room::open(id, kind, ME, Vec::new(), options, now);
+        // The rules are told it is solo; "Play again" asks the same again.
+        let mut told = options.as_object().cloned().unwrap_or_default();
+        told.insert("solo".to_owned(), Value::Bool(true));
+        let mut room = Room::open(id, kind, ME, Vec::new(), Value::Object(told), now);
         let mut pals: Vec<(String, BotStyle)> = friends.iter().map(|f| (f.key.clone(), style(&Dressed::from_card(&f.card)))).collect();
         // No friends yet: the player's own buddy's twin makes up the numbers.
         let own = style(&desk.dressed());
@@ -462,6 +465,11 @@ impl GameRoom {
             } else if room.your.is_none() && kit::primary_button(ui, "Join", true) {
                 self.send(Ask::Sit { room: id });
             }
+            return;
+        }
+        if room.over && id >= SOLO && kit::primary_button(ui, "Play again", true) {
+            let options = self.solo.iter().find(|r| r.id == id).map_or(Value::Null, |r| r.save().options().clone());
+            self.open_solo(room.game, options, desk, friends);
             return;
         }
         let Some(view) = &room.view else { return };

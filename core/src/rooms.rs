@@ -114,6 +114,11 @@ pub trait Rules: Serialize + DeserializeOwned + Send + Sized + 'static {
     /// `seat` gives up (`gives_up` games only): the game must end, or never
     /// wait on that seat again.
     fn quit(&mut self, _seat: usize) {}
+    /// A friend's turn ran out. Make the game's gentle default move, or
+    /// `false` to have a buddy move for them.
+    fn timed_out(&mut self, _seat: usize, _now: u64, _dice: &mut Dice) -> bool {
+        false
+    }
     /// The next time the game does something by itself.
     fn next_due(&self) -> Option<u64> {
         None
@@ -134,6 +139,7 @@ pub trait Board: Send {
     fn moment(&self) -> Option<Told>;
     fn bot_move(&mut self, seat: usize, style: BotStyle, now: u64, dice: &mut Dice) -> bool;
     fn quit(&mut self, seat: usize);
+    fn timed_out(&mut self, seat: usize, now: u64, dice: &mut Dice) -> bool;
     fn next_due(&self) -> Option<u64>;
     fn tick(&mut self, now: u64, dice: &mut Dice);
     fn save(&self) -> Value;
@@ -170,6 +176,9 @@ impl<R: Rules> Board for R {
     }
     fn quit(&mut self, seat: usize) {
         Rules::quit(self, seat)
+    }
+    fn timed_out(&mut self, seat: usize, now: u64, dice: &mut Dice) -> bool {
+        Rules::timed_out(self, seat, now, dice)
     }
     fn next_due(&self) -> Option<u64> {
         Rules::next_due(self)
@@ -239,6 +248,13 @@ impl Seat {
     /// A friend playing for themself.
     pub fn is(&self, key: &str) -> bool {
         self.buddy.is_none() && self.key == key
+    }
+}
+
+impl Saved {
+    /// What the host picked when opening.
+    pub fn options(&self) -> &Value {
+        &self.options
     }
 }
 
@@ -458,7 +474,8 @@ impl Room {
         if own {
             board.tick(now, dice);
         } else if let Some((_, seat, style)) = due {
-            if !board.bot_move(seat, style, now, dice) {
+            let friend = self.seats[seat].buddy.is_none();
+            if !(friend && board.timed_out(seat, now, dice)) && !board.bot_move(seat, style, now, dice) {
                 // A buddy with a move the rules refuse: wait, don't spin.
                 self.since = now;
                 return false;
