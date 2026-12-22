@@ -8,7 +8,9 @@
 
 mod cards;
 mod cheats;
+mod firstweek;
 mod group;
+mod headline;
 mod measures;
 mod players;
 mod report;
@@ -127,31 +129,47 @@ fn a_month_of_each_profile_adds_up_every_day() {
     std::thread::scope(|scope| {
         for habit in &PROFILES {
             scope.spawn(move || {
-                for scenario in [Scenario::AS_IS, Scenario::OPENING] {
-                    // A month of days played: some profiles start late or play rarely.
-                    let p = Player::run(habit, habit.taste, scenario, habit.start + 29);
-                    assert_eq!(p.wrong, None, "{}", habit.name);
-                    assert!(p.earned > Shells::ZERO, "{}", habit.name);
-                }
+                // A month of days played: some profiles start late or play rarely.
+                let p = Player::run(habit, habit.taste, Scenario::AS_IS, habit.start + 29);
+                assert_eq!(p.wrong, None, "{}", habit.name);
+                assert!(p.earned > Shells::ZERO, "{}", habit.name);
             });
         }
     });
 }
 
-/// Every part of the report, anything broken first.
-fn every_section() -> Vec<Section> {
-    let mut all = players::sections();
-    all.extend(rules::sections());
-    all.extend(group::sections());
+/// Every part of the report, anything broken first, then the new friend's
+/// week; and the run's key numbers.
+fn everything() -> (Vec<Section>, Vec<headline::Number>) {
+    // Side by side: each part's own dice keep it the same from run to run.
+    let (first, players, rules, group) = std::thread::scope(|scope| {
+        let first = scope.spawn(firstweek::section);
+        let rules = scope.spawn(rules::sections);
+        let group = scope.spawn(group::sections);
+        let players = players::sections();
+        (first.join().expect("the first week"), players, rules.join().expect("the rules"), group.join().expect("the group"))
+    });
+    let ((first_week, mut numbers), (players, of_players)) = (first, players);
+    let mut all = vec![first_week];
+    all.extend(players);
+    all.extend(rules);
+    numbers.extend(of_players);
+    numbers.extend(headline::of_sections(&group));
+    all.extend(group);
     all.sort_by_key(|s| s.findings.iter().map(|f| f.weight).min().unwrap_or(Weight::Fine) != Weight::Broken);
-    all
+    (all, numbers)
 }
 
 #[test]
 #[ignore = "a year of play: cargo economy"]
 fn the_economy_suite() {
     let started = std::time::Instant::now();
-    let sections = every_section();
+    // Read before the run writes, in case both are one folder.
+    let before = std::env::var_os("BANADA_SIM_BEFORE").map(|d| headline::read(&PathBuf::from(d)).expect("BANADA_SIM_BEFORE: its headline.csv"));
+    let (mut sections, numbers) = everything();
+    if let Some(before) = before {
+        sections.insert(0, headline::compare(&before, &numbers));
+    }
     // Cargo runs a test in its package's folder.
     let dir = std::env::var_os("BANADA_SIM_OUT").map_or_else(
         || {
@@ -161,6 +179,7 @@ fn the_economy_suite() {
         PathBuf::from,
     );
     report::write(&dir, &sections).expect("the report");
+    headline::write(&dir, &numbers).expect("the key numbers");
     print!("{}", report::summary(&sections));
     println!("Took {:.0} s. The report: {}", started.elapsed().as_secs_f64(), dir.join("report.html").display());
     let broken = sections.iter().flat_map(|s| &s.findings).filter(|f| f.weight == Weight::Broken).count();

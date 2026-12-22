@@ -12,7 +12,7 @@ use banada_core::{
 };
 use banada_ui::{finish::MOST, Item};
 
-use super::{date, midnight, weekday, Rng, Section, DAY};
+use super::{date, headline::Number, midnight, weekday, Rng, Section, DAY};
 use crate::{
     games::{
         blackjack as rules,
@@ -145,11 +145,11 @@ pub(super) enum Taste {
     Cards,
 }
 
-/// What has opened by when, on top of what the app itself keeps shut.
+/// What happens on top of the app's own `Opened`.
 #[derive(Clone, Copy)]
 pub(super) struct Scenario {
-    pub name: &'static str,
-    /// The later games stay shut until this day too (`None`: as the app has it).
+    /// Brick by Brick and the later games stay shut until this day too, to try
+    /// a slower opening (`None`: as the app has it).
     pub games_day: Option<u32>,
     /// Shells for the tour, once, on the first day.
     pub tour: u32,
@@ -158,10 +158,10 @@ pub(super) struct Scenario {
 }
 
 impl Scenario {
-    pub(super) const AS_IS: Scenario = Scenario { name: "As the code is", games_day: None, tour: 0, held: &[] };
-    pub(super) const OPENING: Scenario = Scenario {
-        name: "The opening plan",
-        games_day: Some(7),
+    /// The main plan: the app as it is, plus the two things still being built,
+    /// the 100 shell tour on day 1 and a held back game every two weeks.
+    pub(super) const AS_IS: Scenario = Scenario {
+        games_day: None,
         tour: 100,
         held: &[(10, "Cold Bluff"), (24, "Icefall and Under the Ice"), (38, "Whiteout"), (52, "Snow Doodle")],
     };
@@ -259,7 +259,7 @@ pub(super) struct Player {
     pub store: SettingsStore,
     notes: Notifications,
     pub save: IglooSave,
-    friends: Vec<Friend>,
+    pub(super) friends: Vec<Friend>,
     rng: Rng,
     /// Every shell that came in and went out, as the functions said.
     pub earned: Shells,
@@ -363,9 +363,17 @@ impl Player {
         Opened::of(&self.store.get().buddy)
     }
 
-    /// Polar Pulse, Brick by Brick, Levels and solo Hold'em.
+    fn not_held(&self) -> bool {
+        self.scenario.games_day.is_none_or(|d| self.days() >= d)
+    }
+
+    pub(super) fn bricks_open(&self) -> bool {
+        self.open().has(Page::Bricks) && self.not_held()
+    }
+
+    /// Levels, Polar Pulse and solo Hold'em.
     pub(super) fn games_open(&self) -> bool {
-        self.open().has(Page::Bricks) && self.scenario.games_day.is_none_or(|d| self.days() >= d)
+        self.open().has(Page::Levels) && self.not_held()
     }
 
     pub(super) fn market_open(&self) -> bool {
@@ -378,7 +386,7 @@ impl Player {
         self.by[source as usize] += shells;
     }
 
-    fn gain(&mut self, gain: bricks::Gain) {
+    pub(super) fn gain(&mut self, gain: bricks::Gain) {
         self.earn(Source::Village, gain.made + gain.bonus);
     }
 
@@ -414,8 +422,8 @@ impl Player {
     }
 
     /// Banada comes to the front on `today`: the buddy's day, the day's
-    /// shells, and what the crew did meanwhile.
-    pub(super) fn opening(&mut self, today: &str) {
+    /// shells, and what the crew did meanwhile (returned, when there is any).
+    pub(super) fn opening(&mut self, today: &str) -> Option<bricks::Away> {
         growth::another_day(&mut self.store, &mut self.notes, today);
         for doing in self.habit.doing {
             let deed = match doing {
@@ -437,13 +445,15 @@ impl Player {
         let hut = self.save.bricks.has(Landmark::Hut);
         economy::hut_sardine(&mut self.save, hut);
         self.grow();
-        if let Some(away) = bricks::back(&mut self.save, self.now) {
+        let back = bricks::back(&mut self.save, self.now);
+        if let Some(away) = back {
             if self.lines.last().is_some_and(|d| !d.played) && self.hauls.last().is_none_or(|h| h.0 != self.day) {
                 self.hauls.push((self.day, away.gain.made + away.gain.bonus, away.seconds as f64 / 3600.0));
             }
             self.gain(away.gain);
         }
         self.unlocks();
+        back
     }
 
     fn grow(&mut self) {
@@ -459,7 +469,7 @@ impl Player {
     fn unlocks(&mut self) {
         if self.games_open() && !self.opened.0 {
             self.opened.0 = true;
-            self.news("Brick by Brick, Levels, Polar Pulse and solo Hold'em open");
+            self.news("Levels, Polar Pulse and solo Hold'em open");
         }
         if self.market_open() && !self.opened.1 {
             self.opened.1 = true;
@@ -483,7 +493,7 @@ impl Player {
             let won = self.rng.below(2) == 0;
             let paid = economy::solo_game(&mut self.save, u64::from(day), won);
             self.earn(Source::GameRoom, paid);
-            if self.games_open() {
+            if self.games_open() && self.open().solo_holdem() {
                 let place = 1 + self.rng.below(4) as usize;
                 let paid = economy::holdem::solo_prize(&mut self.save, place).unwrap_or(Shells::ZERO);
                 self.earn(Source::Holdem, paid);
@@ -521,7 +531,7 @@ impl Player {
 
     /// One session: taps, hands of Igloo 21, playing and shopping, then left open.
     fn sit(&mut self, s: &Session) {
-        let building = self.habit.does.bricks && self.games_open();
+        let building = self.habit.does.bricks && self.bricks_open();
         if building {
             let stage = growth::stage(&self.store.get().buddy) as u32;
             for _ in 0..self.habit.taps {
@@ -816,7 +826,7 @@ impl Player {
     pub(super) fn shop(&mut self) {
         use Taste::*;
         let taste = self.taste;
-        let building = self.habit.does.bricks && self.games_open() && taste != Cards;
+        let building = self.habit.does.bricks && self.bricks_open() && taste != Cards;
         if building {
             self.build_village();
         }
@@ -854,8 +864,8 @@ impl Player {
         }
         let open = match (self.games_open(), self.market_open()) {
             _ if self.days() == 0 => "",
-            (false, false) => "Snow Run, Pantry, Igloo 21, game room",
-            (true, false) => "+ Bricks, Levels, Pulse, Hold'em",
+            (false, false) => "Bricks, Snow Run, Pantry, Igloo 21, game room",
+            (true, false) => "+ Levels, Pulse, solo Hold'em",
             (false, true) => "+ Snow Market",
             (true, true) => "everything",
         };
@@ -914,10 +924,8 @@ pub(super) const PAY_DAYS: &[u32] = &[10, 30, 100];
 
 /// Everyone, after `LONG` days.
 pub(super) struct Year {
-    /// Every profile as the code is, in `PROFILES`' order.
+    /// Every profile under `Scenario::AS_IS`, in `PROFILES`' order.
     pub now: Vec<Player>,
-    /// And under the opening plan.
-    pub plan: Vec<Player>,
     /// Each way of spending over each of `COMPARED`.
     pub tastes: Vec<Player>,
 }
@@ -945,23 +953,23 @@ impl Year {
         std::thread::scope(|scope| {
             let start = |habit, taste, scenario| scope.spawn(one(habit, taste, scenario));
             let now: Vec<_> = PROFILES.iter().map(|h| start(h, h.taste, Scenario::AS_IS)).collect();
-            let plan: Vec<_> = PROFILES.iter().map(|h| start(h, h.taste, Scenario::OPENING)).collect();
             let tastes: Vec<_> = COMPARED
                 .into_iter()
                 .flat_map(|h| [Taste::Hoarder, Taste::Burner, Taste::Buyer].map(|t| (h, t)))
                 .map(|(h, t)| start(h, t, Scenario::AS_IS))
                 .collect();
             let join = |all: Vec<std::thread::ScopedJoinHandle<'_, Player>>| all.into_iter().map(|t| t.join().expect("a player")).collect();
-            Year { now: join(now), plan: join(plan), tastes: join(tastes) }
+            Year { now: join(now), tastes: join(tastes) }
         })
     }
 }
 
-/// Everything about the players: the year, the cheating and Igloo 21.
-pub(super) fn sections() -> Vec<Section> {
+/// Everything about the players: the year, the cheating and Igloo 21, and the
+/// year's key numbers.
+pub(super) fn sections() -> (Vec<Section>, Vec<Number>) {
     let year = Year::play();
     let mut all = super::measures::sections(&year);
     all.push(super::cards::section(&year));
     all.push(super::cheats::section(&year));
-    all
+    (all, super::measures::numbers(&year))
 }

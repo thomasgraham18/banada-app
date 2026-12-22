@@ -6,18 +6,22 @@ use banada_core::{shells::Shells, village::Decor};
 use banada_ui::{finish::MOST, Item};
 
 use super::{
+    headline::Number,
     log10, percent, ratio,
-    players::{flat_amounts, Player, Scenario, Source, Year, PAY_DAYS, PROFILES},
+    players::{flat_amounts, Player, Source, Year, PAY_DAYS, PROFILES},
     report::{Chart, Finding, Section, Series, Shape, Table, Weight},
     DRY_EARLY, DRY_LATER, EARLY_DAYS, PAY_CLIMB, STEP_JUMP, YEAR,
 };
-use crate::games::{
-    bricks,
-    economy,
-    finishes::{self, Thing},
-    levels, market,
-    save::IglooSave,
-    village,
+use crate::{
+    games::{
+        bricks,
+        economy,
+        finishes::{self, Thing},
+        levels, market,
+        save::IglooSave,
+        village,
+    },
+    shell::buddy::unlocks::GAMES_DAY,
 };
 
 /// The players drawn together in one chart (at most eight).
@@ -52,11 +56,9 @@ fn main_series(year: &Year, of: impl Fn(&super::players::Day) -> f64 + Copy) -> 
 
 fn who(year: &Year) -> Section {
     let mut findings = Vec::new();
-    for (scenario, list) in [(Scenario::AS_IS, &year.now), (Scenario::OPENING, &year.plan)] {
-        for p in list.iter() {
-            if let Some(wrong) = &p.wrong {
-                findings.push(finding(Weight::Broken, format!("The books don't add up for \"{}\" ({}), {wrong}.", p.habit.name, scenario.name)));
-            }
+    for p in &year.now {
+        if let Some(wrong) = &p.wrong {
+            findings.push(finding(Weight::Broken, format!("The books don't add up for \"{}\", {wrong}.", p.habit.name)));
         }
     }
     findings.extend(year.tastes.iter().filter_map(|p| p.wrong.as_ref().map(|w| finding(Weight::Broken, format!("The books don't add up for \"{}\" spending as {:?}, {w}.", p.habit.name, p.taste)))));
@@ -75,15 +77,6 @@ fn who(year: &Year) -> Section {
     };
     let head = ["Player", "Days played", "Purse", "Earned", "Spent", "Levels", "Prestige", "Ledger pages", "First Thaw (day)"];
     let mut tables = vec![table("Where everyone is after a year", &head, year.now.iter().map(end).collect())];
-    let mut rows = Vec::new();
-    for id in MAIN {
-        let (a, b) = (year.player(id), &year.plan[Year::of(&year.plan, id)]);
-        for day in [7, 14, 30, 90, 365] {
-            let (x, y) = (a.at(day).cloned().unwrap_or_default(), b.at(day).cloned().unwrap_or_default());
-            rows.push(vec![a.habit.name.to_owned(), day.to_string(), x.purse.short(), y.purse.short(), x.levels.to_string(), y.levels.to_string()]);
-        }
-    }
-    tables.push(table("As the code is today, against the opening plan", &["Player", "Day", "Purse today", "Purse with plan", "Levels today", "Levels with plan"], rows));
     let names = year.now.iter().map(|p| {
         let mut row = vec![p.habit.name.to_owned()];
         row.extend((0..8).map(|i| day_or(p.names.get(i).copied())));
@@ -99,7 +92,7 @@ fn who(year: &Year) -> Section {
     Section {
         id: "players",
         title: "The players and their year".into(),
-        lead: format!("{} kinds of friend play a year, once as the app is today and once with the opening plan. The plan: Brick by Brick and Levels on day 7, a 100 shell tour reward, and a held back game every two weeks from day 10.", PROFILES.len()),
+        lead: format!("{} kinds of friend play a year as the app is: Brick by Brick from day 1, Levels, Polar Pulse and solo Hold'em from day {GAMES_DAY}. Added to that, two things still being built: a 100 shell tour on day 1, and a held back game every two weeks from day 10 (Cold Bluff first).", PROFILES.len()),
         findings,
         charts: vec![
             chart("Shells in the purse", "Each step up is ten times more.", Shape::Line, "Day", "Shells", true, main_series(year, |d| log10(d.purse))),
@@ -151,13 +144,9 @@ fn income(year: &Year) -> Section {
     tables.push(Table { title: "When a fixed price stops meaning anything (the day it is first under that share of the purse)".into(), head, rows: rows.collect() });
 
     let mut findings = Vec::new();
-    let faded: Vec<String> = flat_amounts()
-        .into_iter()
-        .zip(&year.player("regular").flat_1)
-        .filter_map(|((name, amount), day)| day.filter(|d| *d <= EARLY_DAYS).map(|d| format!("{name} ({amount} shells, day {d})")))
-        .collect();
-    if !faded.is_empty() {
-        findings.push(finding(Weight::Look, format!("Fixed amounts that are under 1% of a daily regular's purse within {EARLY_DAYS} days: {}.", faded.join("; "))));
+    let faded: Vec<u32> = year.player("regular").flat_1.iter().filter_map(|day| day.filter(|d| *d <= EARLY_DAYS)).collect();
+    if let Some(last) = faded.iter().max() {
+        findings.push(finding(Weight::Look, format!("{} of the {} fixed amounts (card stakes, smallest daily pay) are under 1% of a daily regular's purse by day {last}.", faded.len(), flat_amounts().len())));
     }
     let cards = year.player("cards");
     findings.push(finding(Weight::Fine, format!("{}: over {} days Igloo 21 came to {:+} shells net (winnings less losses).", cards.habit.name, super::LONG, cards.cards_net)));
@@ -207,22 +196,26 @@ fn affording(year: &Year) -> Section {
         row(format!("Ledger page {page}"), bricks::page_price(&save.bricks).short(), &|p| p.pages.get(page as usize - 1).copied())
     });
     let mut findings = Vec::new();
+    let (mut at_once, mut last_finish) = (Vec::new(), Vec::new());
     for p in &players {
         // The monthly things come later: these are there from the start.
         let there: Vec<Option<u32>> = Item::ALL.iter().zip(&p.items).filter(|(item, _)| item.arrives().is_none()).map(|(_, day)| *day).collect();
         let all: Option<Vec<u32>> = there.iter().copied().collect();
         let first = there.iter().flatten().min();
         if let Some((all, first)) = all.and_then(|a| a.into_iter().max()).zip(first) {
-            let words = if all == *first {
-                format!("{}: every Snow Market thing that is there from the start fits in the purse on day {all}, the same day as the first one.", p.habit.name)
-            } else {
-                format!("{}: every Snow Market thing that is there from the start has fit in the purse by day {all}, {} days after the first one did.", p.habit.name, all - first)
-            };
-            findings.push(finding(if all - first < DRY_LATER { Weight::Look } else { Weight::Fine }, words));
+            if all - first < DRY_LATER {
+                at_once.push(all);
+            }
         }
         if let Some(day) = p.tiers.last().copied().flatten() {
-            findings.push(finding(Weight::Look, format!("{}: even the last finish is affordable on day {day}.", p.habit.name)));
+            last_finish.push((day, p.habit.name));
         }
+    }
+    if let (Some(first), Some(last)) = (at_once.iter().min(), at_once.iter().max()) {
+        findings.push(finding(Weight::Look, format!("The whole Snow Market becomes affordable in one go (day {first} to {last}, depending on the player).")));
+    }
+    if let Some((day, name)) = last_finish.iter().min() {
+        findings.push(finding(Weight::Look, format!("Even the dearest finish is affordable within a year ({name}: day {day}).")));
     }
     Section {
         id: "affording",
@@ -268,12 +261,13 @@ fn climbing(year: &Year) -> Section {
     let mut after = Vec::new();
     let mut steep = Vec::new();
     let mut slow = Vec::new();
+    let mut finished = Vec::new();
     for (name, p) in &players {
         let mut row = vec![name.clone()];
         let mut from = p.climbed.first().map(|c| c.2).or_else(|| p.lines.iter().find(|d| d.levels > 0).map(|d| d.day));
         for n in 1..=levels::PRESTIGES {
             let at = reached(p, n, 1);
-            row.push(at.zip(from).map_or_else(|| "-".into(), |(at, from)| format!("day {at} ({} days)", at - from)));
+            row.push(at.zip(from).map_or_else(|| "-".into(), |(at, from)| format!("day {at} ({} {})", at - from, if at - from == 1 { "day" } else { "days" })));
             from = at;
             if let Some(at) = at {
                 let since = |level| reached(p, n, level).map_or_else(|| "-".into(), |d: u32| (d - at).to_string());
@@ -283,15 +277,18 @@ fn climbing(year: &Year) -> Section {
         prestiges.push(row);
         let jumps = jumps(p);
         if let Some(worst) = jumps.iter().max_by_key(|j| j.3) {
-            slow.push(format!("{name} (levels like that: {}; worst: prestige {}, level {}, {} days after one that took {})", jumps.len(), worst.0, worst.1, worst.3, worst.2));
+            slow.push((worst.3, worst.2));
         }
         steep.extend(jumps.iter().take(15).map(|j| vec![name.clone(), j.0.to_string(), j.1.to_string(), j.2.to_string(), j.3.to_string()]));
         if let Some(day) = reached(p, levels::PRESTIGES, 1).filter(|d| *d <= YEAR) {
-            findings.push(finding(Weight::Look, format!("{name}: the last prestige is done on day {day}; after that levels only count up.")));
+            finished.push((day, name.clone()));
         }
     }
-    if !slow.is_empty() {
-        findings.push(finding(Weight::Look, format!("Some levels take over {STEP_JUMP} times as long as the one before: {}.", slow.join("; "))));
+    if let Some((day, name)) = finished.iter().min() {
+        findings.push(finding(Weight::Look, format!("The last prestige can be done in under a year ({name}: day {day}); after that levels only count up.")));
+    }
+    if let Some((took, before)) = slow.iter().max() {
+        findings.push(finding(Weight::Look, format!("Some levels suddenly take much longer than the one before (worst: {took} days after one that took {before}).")));
     }
     let first: Vec<Series> = players
         .iter()
@@ -344,33 +341,35 @@ fn spells(p: &Player) -> Vec<Spell> {
     all
 }
 
+/// The longest quiet early and later, and the spells past the limits.
+fn dry(p: &Player) -> (u32, u32, usize) {
+    let spells = spells(p);
+    let longest = |early| spells.iter().filter(|s| s.early == early).map(|s| s.long).max().unwrap_or(0);
+    (longest(true), longest(false), spells.iter().filter(|s| s.long > if s.early { DRY_EARLY } else { DRY_LATER }).count())
+}
+
 fn something_new(year: &Year) -> Section {
     let mut findings = Vec::new();
     let mut rows = Vec::new();
     let mut listed = Vec::new();
     let mut quiet = Vec::new();
-    for (scenario, list) in [(Scenario::AS_IS, &year.now), (Scenario::OPENING, &year.plan)] {
-        for p in list.iter() {
-            let spells = spells(p);
-            let longest = |early| spells.iter().filter(|s| s.early == early).map(|s| s.long).max().unwrap_or(0);
-            let (early, later) = (longest(true), longest(false));
-            let over = spells.iter().filter(|s| s.long > if s.early { DRY_EARLY } else { DRY_LATER }).count();
-            let played: Vec<_> = p.lines.iter().take(YEAR as usize).filter(|d| d.played).collect();
-            let nothing = played.iter().filter(|d| d.big.is_empty() && d.small == 0).count();
-            let big = played.iter().filter(|d| !d.big.is_empty()).count();
-            rows.push(vec![p.habit.name.into(), scenario.name.into(), played.len().to_string(), big.to_string(), nothing.to_string(), early.to_string(), later.to_string(), over.to_string()]);
-            if scenario.games_day.is_none() && over > 0 {
-                quiet.push(format!("{} ({over} spells; longest {early} early, {later} later)", p.habit.name));
-            }
-            let mut worst: Vec<&Spell> = spells.iter().filter(|s| s.long > if s.early { DRY_EARLY } else { DRY_LATER }).collect();
-            worst.sort_by_key(|s| std::cmp::Reverse(s.long));
-            listed.extend(worst.iter().take(5).map(|s| vec![p.habit.name.into(), scenario.name.into(), s.from.to_string(), s.to.to_string(), s.long.to_string()]));
+    for p in &year.now {
+        let (early, later, over) = dry(p);
+        let spells = spells(p);
+        let played: Vec<_> = p.lines.iter().take(YEAR as usize).filter(|d| d.played).collect();
+        let nothing = played.iter().filter(|d| d.big.is_empty() && d.small == 0).count();
+        let big = played.iter().filter(|d| !d.big.is_empty()).count();
+        rows.push(vec![p.habit.name.into(), played.len().to_string(), big.to_string(), nothing.to_string(), early.to_string(), later.to_string(), over.to_string()]);
+        if over > 0 {
+            quiet.push((early.max(later), p.habit.name));
         }
+        let mut worst: Vec<&Spell> = spells.iter().filter(|s| s.long > if s.early { DRY_EARLY } else { DRY_LATER }).collect();
+        worst.sort_by_key(|s| std::cmp::Reverse(s.long));
+        listed.extend(worst.iter().take(5).map(|s| vec![p.habit.name.into(), s.from.to_string(), s.to.to_string(), s.long.to_string()]));
     }
-    if quiet.is_empty() {
-        findings.push(finding(Weight::Fine, "Nobody has a dry spell past the limits."));
-    } else {
-        findings.push(finding(Weight::Look, format!("Dry spells, in days played without big news: {}.", quiet.join("; "))));
+    match quiet.iter().max() {
+        None => findings.push(finding(Weight::Fine, "Nobody has a dry spell past the limits.")),
+        Some((long, name)) => findings.push(finding(Weight::Look, format!("Quiet stretches: {} of {} players go too long with nothing big and new; the worst is {long} days played ({name}).", quiet.len(), year.now.len()))),
     }
     let series = ["regular", "few-minutes", "grinder", "weekly"].iter().map(|id| {
         let p = year.player(id);
@@ -388,8 +387,8 @@ fn something_new(year: &Year) -> Section {
         findings,
         charts: vec![chart("Days played since the last big news", "High means a long quiet stretch.", Shape::Line, "Day", "Days played", false, series.collect())],
         tables: vec![
-            table("Big news over a year", &["Player", "Opening", "Days played", "Days with big news", "Days with nothing at all", "Longest quiet, early", "Longest quiet, later", "Dry spells"], rows),
-            table("Where the dry spells are (the five longest each)", &["Player", "Opening", "From day", "To day", "Days played"], listed),
+            table("Big news over a year", &["Player", "Days played", "Days with big news", "Days with nothing at all", "Longest quiet, early", "Longest quiet, later", "Dry spells"], rows),
+            table("Where the dry spells are (the five longest each)", &["Player", "From day", "To day", "Days played"], listed),
         ],
     }
 }
@@ -397,40 +396,38 @@ fn something_new(year: &Year) -> Section {
 fn first_weeks(year: &Year) -> Section {
     let mut tables = Vec::new();
     for id in NEW_FRIENDS {
-        for (scenario, list) in [(Scenario::AS_IS, &year.now), (Scenario::OPENING, &year.plan)] {
-            let p = &list[Year::of(list, id)];
-            let rows = (1..=14u32).filter_map(|day| {
-                let d = p.at(day)?;
-                let before = p.at(day - 1).map_or(Shells::ZERO, |b| b.earned);
-                let fits = |list: &[Option<u32>]| list.iter().filter(|a| a.is_some_and(|a| a <= day)).count();
-                Some(vec![day.to_string(), d.purse.short(), d.earned.saturating_sub(before).short(), d.open.into(), fits(&p.items).to_string(), fits(&p.decor).to_string(), d.levels.to_string(), d.big.join("; ")])
-            });
-            tables.push(table(format!("{}, {}", p.habit.name, scenario.name.to_lowercase()), &["Day", "Purse", "Earned that day", "Open", "Market things affordable", "Decorations affordable", "Levels", "New that day"], rows.collect()));
-        }
+        let p = year.player(id);
+        let rows = (1..=14u32).filter_map(|day| {
+            let d = p.at(day)?;
+            let before = p.at(day - 1).map_or(Shells::ZERO, |b| b.earned);
+            let fits = |list: &[Option<u32>]| list.iter().filter(|a| a.is_some_and(|a| a <= day)).count();
+            Some(vec![day.to_string(), d.purse.short(), d.earned.saturating_sub(before).short(), d.open.into(), fits(&p.items).to_string(), fits(&p.decor).to_string(), d.levels.to_string(), d.big.join("; ")])
+        });
+        tables.push(table(p.habit.name, &["Day", "Purse", "Earned that day", "Open", "Market things affordable", "Decorations affordable", "Levels", "New that day"], rows.collect()));
     }
-    let series = NEW_FRIENDS.iter().flat_map(|id| {
-        [(Scenario::AS_IS, &year.now), (Scenario::OPENING, &year.plan)].map(|(scenario, list)| {
-            let p = &list[Year::of(list, id)];
-            Series { name: format!("{}, {}", p.habit.name, scenario.name.to_lowercase()), points: p.lines.iter().take(14).map(|d| (f64::from(d.day), log10(d.purse))).collect() }
-        })
+    let series = NEW_FRIENDS.iter().map(|id| {
+        let p = year.player(id);
+        Series { name: p.habit.name.into(), points: p.lines.iter().take(14).map(|d| (f64::from(d.day), log10(d.purse))).collect() }
     });
     Section {
         id: "first-weeks",
-        title: "The first two weeks".into(),
-        lead: "What a new friend has, earns, can open and can afford, day by day, as the app is today and with the opening plan.".into(),
+        title: "The first two weeks, all games".into(),
+        lead: "What a new friend who plays everything has, earns, can open and can afford, day by day.".into(),
         findings: vec![],
-        charts: vec![chart("Purse in the first two weeks", "", Shape::Line, "Day", "Shells", true, series.collect())],
+        charts: vec![chart("Purse in the first two weeks", "Each step up is ten times more.", Shape::Line, "Day", "Shells", true, series.collect())],
         tables,
     }
 }
 
 /// What each ten minutes of an hour pays, starting from this save on a new
 /// day: the day's firsts, five replays, then the village working and tapped.
-/// No shopping, and no cards (they lose on average).
-fn an_hour(start: &IglooSave, taps: u32) -> [Shells; 6] {
+/// No shopping, and no cards (they lose on average). Also which ten minutes
+/// the day's order in Brick by Brick landed in.
+fn an_hour(start: &IglooSave, taps: u32) -> ([Shells; 6], Option<usize>) {
     let mut s = start.clone();
     let day = s.day + 1;
-    std::array::from_fn(|block| {
+    let mut order = None;
+    let pays = std::array::from_fn(|block| {
         let mut pay = Shells::ZERO;
         match block {
             0 => {
@@ -458,8 +455,12 @@ fn an_hour(start: &IglooSave, taps: u32) -> [Shells; 6] {
             let gain = bricks::work(&mut s, 60_000, 0, 0);
             pay += gain.made + gain.bonus;
         }
+        if s.today.brick_order && s.day == day {
+            order.get_or_insert(block);
+        }
         pay
-    })
+    });
+    (pays, order)
 }
 
 fn minutes(year: &Year) -> Section {
@@ -469,22 +470,26 @@ fn minutes(year: &Year) -> Section {
     let mut rows = Vec::new();
     let mut series = Vec::new();
     let mut late = Vec::new();
+    let mut meant = Vec::new();
     for day in PAY_DAYS {
         let Some((_, save)) = p.snapshots.iter().find(|s| s.0 == *day) else { continue };
-        let pay = an_hour(save, taps);
+        let (pay, order) = an_hour(save, taps);
         let mut row = vec![format!("Day {day}")];
         row.extend(pay.iter().map(|x| x.short()));
         rows.push(row);
         series.push(Series { name: format!("Day {day}"), points: pay.iter().enumerate().map(|(i, x)| ((i as f64 + 1.0) * 10.0, percent(*x, pay[0]))).collect() });
-        let climbs: Vec<String> = pay.windows(2).enumerate().filter(|(_, w)| ratio(w[1], w[0]) > PAY_CLIMB).map(|(i, w)| format!("minutes {} to {} pay {:.1} times the ten before", i * 10 + 11, i * 10 + 20, ratio(w[1], w[0]))).collect();
-        if !climbs.is_empty() {
-            late.push(format!("day {day}, {}", climbs.join(", ")));
+        for (i, w) in pay.windows(2).enumerate().filter(|(_, w)| ratio(w[1], w[0]) > PAY_CLIMB) {
+            let words = format!("day {day}, minutes {} to {}: {:.1} times the ten before", i * 10 + 11, i * 10 + 20, ratio(w[1], w[0]));
+            if order == Some(i + 1) { meant.push((*day, i * 10 + 11, ratio(w[1], w[0]))) } else { late.push(words) }
         }
     }
+    if let Some((day, minute, times)) = meant.first() {
+        findings.push(finding(Weight::Fine, format!("The day's order in Brick by Brick lands part way through the hour, as meant (on day {day}, minutes {minute} to {} pay {times:.1} times the ten before).", minute + 9)));
+    }
     findings.push(if late.is_empty() {
-        finding(Weight::Fine, "No later ten minutes pays much more than the ten before it.")
+        finding(Weight::Fine, "Otherwise no later ten minutes pays much more than the ten before it.")
     } else {
-        finding(Weight::Look, format!("Pay goes up late in the hour: {}. That is when the day's order in Brick by Brick is delivered.", late.join("; ")))
+        finding(Weight::Look, format!("Pay goes up late in the hour for no planned reason: {}.", late.join("; ")))
     });
     Section {
         id: "minutes",
@@ -501,6 +506,7 @@ fn coming_back(year: &Year) -> Section {
     let mut checks = Vec::new();
     let mut hauls = Vec::new();
     let mut findings = Vec::new();
+    let mut behind = Vec::new();
     for id in ["holiday", "quits", "joins-late"] {
         let p = year.player(id);
         for day in [60, 90, 180, YEAR] {
@@ -517,12 +523,13 @@ fn coming_back(year: &Year) -> Section {
         if let Some((_, haul, hours)) = p.hauls.iter().find(|h| h.0 == back) {
             hauls.push(vec![p.habit.name.into(), days.to_string(), format!("{hours:.0}"), haul.short(), format!("{:.1}%", percent(*haul, left.purse)), caught.map_or_else(|| "not in the year".into(), |c| c.to_string())]);
         }
-        let words = format!(
-            "{}: after {days} days away, it takes {} to reach what the one who stayed had on the day of the return.",
-            p.habit.name,
-            caught.map_or_else(|| "more than the year".into(), |c| format!("{c} days"))
-        );
-        findings.push(finding(if caught.is_none_or(|c| c > days) { Weight::Look } else { Weight::Fine }, words));
+        let words = format!("{days} days away take {} to make up", caught.map_or_else(|| "over a year".into(), |c| format!("{c} days")));
+        behind.push((caught.is_none_or(|c| c > days), words));
+    }
+    if !behind.is_empty() {
+        let weight = if behind.iter().any(|b| b.0) { Weight::Look } else { Weight::Fine };
+        let words: Vec<String> = behind.into_iter().map(|b| b.1).collect();
+        findings.push(finding(weight, format!("Coming back after a break: {}.", words.join("; "))));
     }
     let series = ["regular", "holiday", "quits", "joins-late"].iter().map(|id| {
         let p = year.player(id);
@@ -559,6 +566,34 @@ fn spending(year: &Year) -> Section {
         charts: vec![chart("What the village makes in a day, for a daily regular", "Each step up is ten times more.", Shape::Line, "Day", "Shells a day", true, regular)],
         tables: vec![table("A year, by how much they play and how they spend", &["Player", "Spends like", "Purse", "Village a day", "Levels", "Prestige", "Ledger pages", "First Thaw", "Purse full"], rows.collect())],
     }
+}
+
+/// The year's key numbers, for `headline.csv`.
+pub(super) fn numbers(year: &Year) -> Vec<Number> {
+    let mut all = Vec::new();
+    for id in MAIN {
+        let p = year.player(id);
+        let name = p.habit.name;
+        for (i, day) in (1..=8).zip(p.names.iter().map(Some).chain(std::iter::repeat(None))) {
+            let word = Shells::pow10(3 * i).words();
+            all.push(Number::day(format!("year.{id}.name{i}"), format!("{name}: day {} first shows", word.trim_start_matches("1 ")), day.copied()));
+        }
+        for n in 1..=levels::PRESTIGES {
+            all.push(Number::day(format!("year.{id}.prestige{n}"), format!("{name}: day of prestige {n}"), reached(p, n, 1)));
+        }
+        let (early, later, over) = dry(p);
+        all.push(Number::day(format!("year.{id}.dry-early"), format!("{name}: longest quiet in the first {EARLY_DAYS} days played"), Some(early)));
+        all.push(Number::day(format!("year.{id}.dry-later"), format!("{name}: longest quiet later"), Some(later)));
+        all.push(Number::amount(format!("year.{id}.dry-spells"), format!("{name}: dry spells"), over as f64, over.to_string()));
+        for day in [7, 30, 90, 180, YEAR] {
+            let d = p.at(day).cloned().unwrap_or_default();
+            all.push(Number::shells(format!("year.{id}.purse{day}"), format!("{name}: purse on day {day}"), d.purse));
+            all.push(Number::shells(format!("year.{id}.income{day}"), format!("{name}: village a day, on day {day}"), d.income));
+        }
+        let finish = p.lines.iter().find(|d| d.big.iter().any(|b| b.starts_with("First ") && b.ends_with(" finish"))).map(|d| d.day);
+        all.push(Number::day(format!("year.{id}.first-finish"), format!("{name}: day of the first finish bought"), finish));
+    }
+    all
 }
 
 pub(super) fn sections(year: &Year) -> Vec<Section> {

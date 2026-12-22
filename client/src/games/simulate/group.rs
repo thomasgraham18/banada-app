@@ -169,7 +169,7 @@ thread_local! {
     static PRICES: RefCell<HashMap<(usize, u32, u32), Shells>> = RefCell::default();
 }
 
-fn crew_price(save: &IglooSave, crew: Crew, k: u32) -> Shells {
+pub(super) fn crew_price(save: &IglooSave, crew: Crew, k: u32) -> Shells {
     let key = (crew as usize, save.bricks.count(crew), k);
     PRICES.with_borrow_mut(|known| *known.entry(key).or_insert_with(|| bricks::crew_price_for(&save.bricks, crew, k)))
 }
@@ -751,7 +751,9 @@ fn rich_section(runs: &[Run], days: u32) -> Section {
     let joins = FRIENDS[NEWCOMER].joins;
     // The middle try's purse of one friend on one day in one world.
     let power_of = |w: usize, day: u32, i: usize| middle(runs.iter().filter_map(|r| r.purses[day as usize - 1][w][i].map(power)).collect());
-    let ratios: Vec<Series> = (0..NEWCOMER)
+    // One of each kind of friend: more lines than colours can't be told apart.
+    let ratios: Vec<Series> = [0, 1, 4, 7, 9, 10]
+        .into_iter()
         .map(|i| Series { name: FRIENDS[i].name.into(), points: (joins..=days).map(|d| (f64::from(d), power_of(0, d, i) - power_of(0, d, NEWCOMER))).collect() })
         .collect();
     let of_group = |d: u32, pick: fn(&[Shells]) -> Shells| middle(runs.iter().map(|r| power(pick(&sorted(&r.purses[d as usize - 1][0])))).collect());
@@ -819,13 +821,17 @@ fn rich_section(runs: &[Run], days: u32) -> Section {
 fn boards_section(runs: &[Run]) -> Section {
     let mut table = Table { title: "The village boards".into(), head: ["Board", "Places passed a week (middle try)", "Longest one stayed on top, in days (middle try)"].map(String::from).to_vec(), rows: vec![] };
     let mut findings = Vec::new();
+    let mut held = Vec::new();
     for (b, board) in Village::ALL.into_iter().enumerate() {
         let swaps = middle(runs.iter().map(|r| r.swaps[b]).collect());
         let stuck = middle(runs.iter().map(|r| f64::from(r.stuck[b])).collect());
         table.rows.push(vec![board.name().into(), format!("{swaps:.1}"), format!("{stuck:.0}")]);
         if stuck > f64::from(LOOK_STUCK_DAYS) {
-            findings.push(Finding { weight: Weight::Look, words: format!("{}: the same friend stays on top for {stuck:.0} days.", board.name()) });
+            held.push(stuck);
         }
+    }
+    if let Some(most) = held.iter().copied().max_by(f64::total_cmp) {
+        findings.push(Finding { weight: Weight::Look, words: format!("On {} of the village boards the same friend stays on top for months (up to {most:.0} days).", held.len()) });
     }
     if findings.is_empty() {
         findings.push(Finding { weight: Weight::Fine, words: "Every board's top changes now and then.".into() });

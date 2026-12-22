@@ -230,7 +230,7 @@ fn overlap(friends: u32, minutes: u64, on: u32, seed: u64) -> [u32; 3] {
 fn overlap_section() -> Section {
     let mut table = Table { title: "Share of evenings with that many friends on at the same moment".into(), head: ["Friends", "Each stays", "Evening", "2 on together", "3 on together", "4 on together"].map(String::from).to_vec(), rows: vec![] };
     let mut series = Vec::new();
-    let mut findings = Vec::new();
+    let (mut findings, mut thin) = (Vec::new(), Vec::new());
     for minutes in [20u64, 45] {
         for (day, on) in [("weekday", ON_WEEKDAY), ("weekend", ON_WEEKEND)] {
             let mut points = Vec::new();
@@ -239,11 +239,14 @@ fn overlap_section() -> Section {
                 table.rows.push(vec![friends.to_string(), format!("{minutes} minutes"), day.into(), format!("{}%", odds[0]), format!("{}%", odds[1]), format!("{}%", odds[2])]);
                 points.push((f64::from(friends), f64::from(odds[0])));
                 if odds[0] < LOOK_PAIR_PERCENT {
-                    findings.push(Finding { weight: Weight::Look, words: format!("With {friends} friends staying {minutes} minutes on a {day} evening, two are on together only {}% of the time.", odds[0]) });
+                    thin.push((friends, odds[0]));
                 }
             }
             series.push(Series { name: format!("{minutes} minutes, {day}"), points });
         }
+    }
+    if let Some(&(friends, odds)) = thin.iter().min_by_key(|t| t.1) {
+        findings.push(Finding { weight: Weight::Look, words: format!("With few friends a table rarely fills: {friends} of them are two at once on as few as {odds}% of evenings.") });
     }
     if findings.is_empty() {
         findings.push(Finding { weight: Weight::Fine, words: "A table for two comes up on most evenings in every case tried.".into() });
