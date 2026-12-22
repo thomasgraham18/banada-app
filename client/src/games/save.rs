@@ -67,6 +67,17 @@ pub struct Today {
     pub used: BTreeMap<String, u8>,
     /// The wishing hole has had its toss.
     pub wished: bool,
+    /// Bonuses of the friends' table.
+    pub table_bonuses: u32,
+}
+
+/// The shells put down on one round of the friends' table, out of the purse
+/// until the site says how it ended. A bet for fun holds none.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Held {
+    pub round: u64,
+    pub shells: u32,
 }
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
@@ -109,6 +120,9 @@ pub struct IglooSave {
     pub stages_paid: u32,
     /// The newest day whose hands of the day paid their shells.
     pub hands_paid: u32,
+    pub held: Option<Held>,
+    /// The last round of the friends' table that was settled here.
+    pub last_paid: u64,
     #[serde(deserialize_with = "known")]
     pub owned: Vec<Item>,
     /// The bought things standing by the igloo, or in use in a game.
@@ -155,10 +169,13 @@ pub struct IglooSave {
 }
 
 impl IglooSave {
-    /// Every shell that is the player's: the purse, and what is set aside
-    /// while the site is asked (`VillageSave::pending`).
+    /// Every shell that is the player's: the purse, a bet at the friends'
+    /// table (`held`) and what is set aside for the village while the site is
+    /// asked (`VillageSave::pending`). Each hold is settled by its own answer.
     pub fn total(&self) -> u32 {
-        self.shells.saturating_add(self.village.pending.as_ref().map_or(0, |p| p.held))
+        self.shells
+            .saturating_add(self.held.map_or(0, |h| h.shells))
+            .saturating_add(self.village.pending.as_ref().map_or(0, |p| p.held))
     }
 
     pub fn uses(&self, item: Item) -> bool {
@@ -259,8 +276,8 @@ pub struct Igloo {
     saver: Option<(Saves, JoinHandle<()>)>,
     done: Receiver<(u64, bool)>,
     failed: bool,
-    /// The newest write that came back went through.
-    last_ok: bool,
+    /// The newest save that was tried didn't work.
+    unkept: bool,
     /// What changes meant for the year's count, until `App::poll` takes it.
     year: Vec<year::Note>,
 }
@@ -288,7 +305,7 @@ impl Igloo {
         }
         let (done_tx, done) = mpsc::channel();
         let saver = keep.and_then(|dir| spawn_saver(dir, done_tx));
-        Igloo { save, install_id: install_id.to_owned(), made: 0, written: 0, saver, done, failed: false, last_ok: true, year: Vec::new() }
+        Igloo { save, install_id: install_id.to_owned(), made: 0, written: 0, saver, done, failed: false, unkept: false, year: Vec::new() }
     }
 
     pub fn get(&self) -> &IglooSave {
@@ -315,7 +332,7 @@ impl Igloo {
     pub fn wipe(&mut self, everything: bool) {
         let save = &self.save;
         // What was already put in stays known, so nothing counts twice.
-        let mut new = IglooSave { gifts: save.gifts.clone(), visits: save.visits.clone(), hands_paid: save.hands_paid, muted: save.muted, edited: save.edited, ..IglooSave::default() };
+        let mut new = IglooSave { gifts: save.gifts.clone(), visits: save.visits.clone(), hands_paid: save.hands_paid, last_paid: save.last_paid, muted: save.muted, edited: save.edited, ..IglooSave::default() };
         // What the village built is everybody's: it stays.
         new.village.built = save.village.built.clone();
         if !everything {
@@ -333,6 +350,7 @@ impl Igloo {
                 nights: save.nights.clone(),
                 rides_of: save.rides_of.clone(),
                 table: save.table.clone(),
+                held: save.held,
                 bricks: save.bricks.clone(),
                 ..new
             };
@@ -364,17 +382,23 @@ impl Igloo {
         while let Ok((number, ok)) = self.done.try_recv() {
             self.written = number;
             self.failed |= !ok;
-            self.last_ok = ok;
+            self.unkept = !ok;
         }
         self.written >= self.made || self.saver.as_ref().is_some_and(|(_, thread)| thread.is_finished())
     }
 
     /// Is everything up to now really on disk? Unlike `settled`, a failed
     /// save doesn't count: nothing is asked of the site that this PC could
-    /// forget.
+    /// forget. Without a data folder the answer is no.
     pub fn on_disk(&mut self) -> bool {
         self.settled();
-        self.saver.is_some() && self.last_ok && self.written >= self.made
+        self.saver.is_some() && !self.unkept && self.written >= self.made
+    }
+
+    /// Everything up to now is on disk, for sure. (Without a data folder
+    /// there is nothing to wait for.)
+    pub fn kept(&mut self) -> bool {
+        self.settled() && !self.unkept && (self.written >= self.made)
     }
 
     /// True if a save failed since the last call.

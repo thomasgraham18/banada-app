@@ -301,6 +301,16 @@ impl App {
                 self.go(Page::Igloo21);
                 self.test_state()
             }
+            "table" => {
+                self.need_buddy()?;
+                let states = crate::services::table::fake::STATES.iter().copied().chain(["live"]).collect::<Vec<_>>();
+                let state = one_of(first, &states, str::to_owned, "state")?;
+                self.games.test_table(state, &mut self.settings, &mut self.friends);
+                // So that Home says who sits there.
+                self.friends.test_at_table(!matches!(state, "empty" | "off" | "live"));
+                self.go(Page::Igloo21);
+                self.test_state()
+            }
             // The crown of the hands of the day on the player and a friend.
             "crown" => {
                 self.need_buddy()?;
@@ -348,7 +358,7 @@ impl App {
                 self.test_state()
             }
             "state" => self.test_state(),
-            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, month <yyyy-mm>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, hands <state>, crown [off], winter, decor <key|all|none>, village built|empty|pot <project> <n>, village-use <once> [friend], village-answer <ok|already|no|full|old|off|unsure>, state.".into()),
+            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, month <yyyy-mm>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, hands <state>, table <state>, crown [off], winter, decor <key|all|none>, village built|empty|pot <project> <n>, village-use <once> [friend], village-answer <ok|already|no|full|old|off|unsure>, state.".into()),
         }
     }
 

@@ -220,6 +220,8 @@ struct Place<'a> {
     card: &'a Card,
     here: bool,
     status: Option<Doing>,
+    /// Sitting at Igloo 21's friends' table.
+    at_table: bool,
     pc: Option<&'a PcCard>,
     /// Only while it is fresh.
     news: Option<&'a PackNews>,
@@ -238,6 +240,11 @@ struct Place<'a> {
 }
 
 impl Place<'_> {
+    /// The line under its name.
+    fn doing(&self) -> Option<&'static str> {
+        if self.at_table { Some("At the Igloo 21 table") } else { self.status.map(Doing::label) }
+    }
+
     fn dressed(&self) -> Dressed {
         Dressed { crown: self.crown, ..Dressed::from_card(self.card) }
     }
@@ -307,13 +314,14 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
     if others.is_empty() {
         return None;
     }
-    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: village.save.spot(), lantern: false, sparkler: false, cocoa: Vec::new(), crown });
+    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, at_table: false, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: village.save.spot(), lantern: false, sparkler: false, cocoa: Vec::new(), crown });
     let theirs = others.iter().map(|f| Place {
         key: &f.key,
         owner: owner(f),
         card: &f.card,
         here: f.here,
         status: f.status,
+        at_table: f.at_table && f.here,
         pc: f.pc.as_ref(),
         news: f.news.as_ref().filter(|n| n.fresh(now)),
         song: f.song.as_ref().filter(|_| f.here),
@@ -385,7 +393,7 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
             _ => None,
         });
         let mut words = WORDS - UNDER + under;
-        if people().any(|p| p.status.is_some()) {
+        if people().any(|p| p.doing().is_some()) {
             words += STATUS;
         }
         if people().any(|p| p.song.is_some()) {
@@ -548,10 +556,10 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under):
     let who: String = told_apart(place.owner).chars().take(12).collect();
     let galley = painter.layout_job(kit::spaced_job(&who.to_uppercase(), kit::mono(10.0), color, 0.14));
     painter.galley(pos2(foot.x - galley.size().x / 2.0, foot.y + 24.0 + under), galley, color);
-    if let Some(doing) = place.status {
-        painter.text(foot + vec2(0.0, 46.0 + under), Align2::CENTER_CENTER, doing.label(), kit::text(12.0), kit::pal::muted());
+    if let Some(doing) = place.doing() {
+        painter.text(foot + vec2(0.0, 46.0 + under), Align2::CENTER_CENTER, doing, kit::text(12.0), kit::pal::muted());
     }
-    let mut top = if place.status.is_some() { 56.0 } else { 38.0 };
+    let mut top = if place.doing().is_some() { 56.0 } else { 38.0 };
     if let Some(song) = place.song {
         // One line: a long title is cut off, the card has it whole.
         let mut job = egui::text::LayoutJob::simple(song.title.clone(), kit::text(11.0), kit::pal::mint(), PLACE - NOTE - 8.0);
@@ -820,7 +828,7 @@ mod tests {
 
     fn friend(owner: &str, best: u32) -> Friend {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of(owner), days: 31, hat: Some("toque".into()), best, extra: 45, feats: vec!["unpacked".into()], grown: None, night: None, pulse: vec![] };
-        Friend { key: owner.into(), owner: owner.into(), card, here: false, treats: false, status: None, pc: None, news: None, song: None, spot: vec![], crown: false }
+        Friend { key: owner.into(), owner: owner.into(), card, here: false, treats: false, status: None, pc: None, news: None, song: None, crown: false, spot: vec![], at_table: false }
     }
 
     #[test]
@@ -871,7 +879,7 @@ mod tests {
         use banada_core::village::Out;
         use crate::services::village::Site;
         let card = friend("Sam", 0).card;
-        let place = |key: &'static str| Place { key, owner: "x", card: &card, here: true, status: None, pc: None, news: None, treats: false, song: None, spot: vec![], lantern: false, sparkler: false, cocoa: vec![], crown: false };
+        let place = |key: &'static str| Place { key, owner: "x", card: &card, here: true, status: None, at_table: false, pc: None, news: None, treats: false, song: None, spot: vec![], lantern: false, sparkler: false, cocoa: vec![], crown: false };
         let mut places = [place(""), place("sam"), place("jo")];
         let out = |thing, by: &str, left| Out { id: "p".into(), thing, by: by.into(), left };
         let news = banada_core::village::News {
@@ -897,7 +905,7 @@ mod tests {
         let card = friend("Sam", 0).card;
         for (i, a) in ground.iter().enumerate() {
             for b in &ground[i + 1..] {
-                let place = Place { key: "sam", owner: "x", card: &card, here: true, status: None, pc: None, news: None, treats: false, song: None, spot: vec![*a, *b], lantern: false, sparkler: false, cocoa: vec!["Moose".into()], crown: false };
+                let place = Place { key: "sam", owner: "x", card: &card, here: true, status: None, at_table: false, pc: None, news: None, treats: false, song: None, spot: vec![*a, *b], lantern: false, sparkler: false, cocoa: vec!["Moose".into()], crown: false };
                 let at = place.spots();
                 assert_eq!(at.things.len(), 3);
                 assert!(at.things.windows(2).all(|w| w[1] - w[0] >= THING), "{a:?} {b:?}");

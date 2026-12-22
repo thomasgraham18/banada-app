@@ -67,6 +67,7 @@ use std::{
 use banada_core::{
     doorbell::{self, Stamp},
     manifest::{is_safe_id, RelPath},
+    table::MAX_HELD,
     voice::VoicePlay,
 };
 use tiny_http::Method;
@@ -75,10 +76,11 @@ use crate::{
     access,
     accounts::{self, Heard, People, Refusal},
     block,
-    buddies::Lineup,
+    buddies::{self, Lineup},
     error::{AdminError, Result},
+    inbox,
     scan::is_link,
-    uploads,
+    table, uploads,
 };
 
 /// The port the Cloudflare Tunnel expects (`http://127.0.0.1:8787`).
@@ -233,6 +235,10 @@ const VISITS_PER_IP_PER_HOUR: u32 = 60;
 const HANDS_PER_HOUR: u32 = 3000;
 const HANDS_PER_IP_PER_HOUR: u32 = 400;
 
+/// `POST /table` is a post per bet and pick, five friends an evening.
+const TABLE_PER_HOUR: u32 = 6000;
+const TABLE_PER_IP_PER_HOUR: u32 = 1500;
+
 /// Signing in asks Discord a question each time, and a stranger may try.
 const AUTH_PER_HOUR: u32 = 200;
 const AUTH_PER_IP_PER_HOUR: u32 = 30;
@@ -359,6 +365,12 @@ struct Shared {
     visit_posts: Mutex<Posts>,
     /// And for `/hands`.
     hands_posts: Mutex<Posts>,
+    /// And for `/table`.
+    table_posts: Mutex<Posts>,
+    /// Igloo 21's friends' table, when there is an inbox folder.
+    table: Option<table::Live>,
+    /// `GET /table` questions held right now (`MAX_HELD`).
+    watching: AtomicUsize,
     /// And for `/auth/...`.
     auth_posts: Mutex<Posts>,
     discord_api: String,
@@ -503,6 +515,9 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         village: opts.inbox.as_ref().map(crate::village::Village::open),
         village_posts: Mutex::default(),
         blocked: opts.inbox.as_ref().map(block::Cached::new),
+        table: opts.inbox.as_ref().map(|dir| table::Live::open(dir, buddies::random)),
+        table_posts: Mutex::default(),
+        watching: AtomicUsize::new(0),
         inbox: opts.inbox,
         posts: Mutex::default(),
         help_posts: Mutex::default(),
@@ -1352,6 +1367,47 @@ fn answer_wait(request: tiny_http::Request, shared: &Shared, head: bool) -> (u16
     (200, bytes)
 }
 
+/// The friends as the lineup and the table know them. Someone blocked by hand
+/// is nobody's friend there either.
+fn people(shared: &Shared, dir: &Path, access: &access::Cached) -> People {
+    let mut access = access.get();
+    access.ids.retain(|id| !shared.blocked.as_ref().is_some_and(|b| b.refuses(Some(id), None)));
+    People::load(dir, access)
+}
+
+/// `GET /table?had=<rev>`: the friends' table, held until it changes. For
+/// friends, like `/wait`. Returns (status, body bytes).
+fn answer_table(request: tiny_http::Request, shared: &Shared, head: bool) -> (u16, u64) {
+    let refuse = |request: tiny_http::Request, status: u16, text: &str| {
+        let bytes = send(request, status, head, &error_headers(), Body::Text(text), shared);
+        (status, bytes)
+    };
+    let (key, pc) = match friend(shared, &request) {
+        Ok(friend) => (friend.key().to_owned(), friend.install_id),
+        Err((status, text)) => {
+            let status = unprompted(bearer(&request).is_some(), status);
+            return refuse(request, status, text);
+        }
+    };
+    let (Some(dir), Some(access), Some(lineup), Some(table)) = (&shared.inbox, &shared.access, &shared.lineup, &shared.table) else {
+        return refuse(request, 404, "not found\n");
+    };
+    let had = request.url().split_once("?had=").and_then(|(_, rev)| rev.parse().ok()).filter(|_| !head);
+    let friends = lineup.table_friends(&people(shared, dir, access));
+    let held = had.map(|_| {
+        let others = shared.watching.fetch_add(1, Ordering::SeqCst);
+        (Waiting(&shared.watching), others)
+    });
+    let later = held.as_ref().is_some_and(|(_, others)| *others >= MAX_HELD);
+    let mut answer = table.watch(&key, &pc, friends, had.filter(|_| !later), &shared.stopping);
+    drop(held);
+    answer.later = later;
+    let text = serde_json::to_string(&answer).unwrap_or_default();
+    let headers = [("Content-Type", "application/json; charset=utf-8".to_owned()), ("Cache-Control", "no-store".to_owned())];
+    let bytes = send(request, 200, head, &headers, Body::Text(&text), shared);
+    (200, bytes)
+}
+
 /// Count a post from `ip` (an IPv6 address with all of its /64); false when
 /// that was too many this hour.
 fn within_limits(counter: &Mutex<Posts>, per_hour: u32, per_ip: u32, ip: String, now: u64) -> bool {
@@ -1648,9 +1704,9 @@ fn answer_history(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     (200, bytes)
 }
 
-/// `POST /event`, `/report`, `/help`, `/buddies`, `/visit` or `/hands` into the inbox. Returns (status, body bytes).
+/// `POST /event`, `/report`, `/help`, `/buddies`, `/visit`, `/hands` or `/table` into the inbox. Returns (status, body bytes).
 fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
-    use crate::inbox::{self, Post};
+    use crate::inbox::Post;
     let reply = |request: tiny_http::Request, status: u16, text: &str| {
         let bytes = send(request, status, false, &error_headers(), Body::Text(text), shared);
         (status, bytes)
@@ -1662,6 +1718,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Some("/buddies") => Post::Buddies,
         Some("/visit") => Post::Visit,
         Some("/hands") => Post::Hands,
+        Some("/table") => Post::Table,
         _ => return reply(request, 404, "not found\n"),
     };
     // The length must be given, and small, before anything is read.
@@ -1685,7 +1742,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Post::Report => {}
         Post::Event if allowed(shared, client.as_ref()) => {}
         Post::Event => return reply(request, 403, "not approved\n"),
-        Post::Help | Post::Buddies | Post::Visit | Post::Hands => match friend(shared, &request) {
+        Post::Help | Post::Buddies | Post::Visit | Post::Hands | Post::Table => match friend(shared, &request) {
             Ok(friend) => (key, pc) = (friend.key().to_owned(), friend.install_id),
             Err((status, text)) => {
                 let status = if post == Post::Buddies { unprompted(bearer(&request).is_some(), status) } else { status };
@@ -1701,6 +1758,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
             Post::Buddies => (&shared.buddy_posts, BUDDIES_PER_HOUR, BUDDIES_PER_IP_PER_HOUR),
             Post::Visit => (&shared.visit_posts, VISITS_PER_HOUR, VISITS_PER_IP_PER_HOUR),
             Post::Hands => (&shared.hands_posts, HANDS_PER_HOUR, HANDS_PER_IP_PER_HOUR),
+            Post::Table => (&shared.table_posts, TABLE_PER_HOUR, TABLE_PER_IP_PER_HOUR),
             Post::Event | Post::Report => (&shared.posts, POSTS_PER_HOUR, POSTS_PER_IP_PER_HOUR),
         };
         if !within_limits(counter, per_hour, per_ip, ip, now) {
@@ -1709,14 +1767,15 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     }
     let Some(body) = read_body(&mut request, len, BODY_WITHIN) else { return give_up(request, shared) };
     let Some(dir) = &shared.inbox else { return reply(request, 405, "method not allowed\n") };
-    if let (Post::Buddies | Post::Visit | Post::Hands, Some(client), Some(lineup), Some(access)) = (post, &client, &shared.lineup, &shared.access) {
-        let mut access = access.get();
-        // Someone blocked by hand is nobody's friend here either.
-        access.ids.retain(|id| !shared.blocked.as_ref().is_some_and(|b| b.refuses(Some(id), None)));
-        let people = People::load(dir, access);
+    if let (Post::Buddies | Post::Visit | Post::Hands | Post::Table, Some(client), Some(lineup), Some(access)) = (post, &client, &shared.lineup, &shared.access) {
+        let people = people(shared, dir, access);
+        if let (Post::Buddies, Some(table)) = (post, &shared.table) {
+            lineup.set_at_table(table.sitting());
+        }
         let answered = match post {
             Post::Visit => lineup.visit(&key, &body, &people, now),
             Post::Hands => lineup.hands(&key, &body, &people, now),
+            Post::Table => table_post(shared, lineup, &key, &pc, &body, &people),
             _ => lineup.post(&key, &pc, client.usage, &body, &people, now).inspect(|_| crate::discord::welcome(dir, lineup, &key, &people, now)),
         };
         return match answered {
@@ -1737,6 +1796,14 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         }
         Err(refused) => reply(request, refused.status(), "refused\n"),
     }
+}
+
+/// `POST /table`: what `key` asks of the friends' table, and how it then stands.
+fn table_post(shared: &Shared, lineup: &Lineup, key: &str, pc: &str, body: &[u8], people: &People) -> std::result::Result<String, inbox::Refused> {
+    let ask = banada_core::table::parse_ask(body).ok_or(inbox::Refused::Bad)?;
+    let table = shared.table.as_ref().ok_or(inbox::Refused::Bad)?;
+    let answer = table.ask(key, pc, lineup.table_friends(people), ask);
+    serde_json::to_string(&answer).map_err(|_| inbox::Refused::Bad)
 }
 
 /// Work out and send the answer to one request. Returns (status, body bytes).
@@ -1774,6 +1841,9 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     }
     if request.url() == "/wait" || request.url().starts_with("/wait?") {
         return answer_wait(request, shared, head);
+    }
+    if shared.inbox.is_some() && (request.url() == "/table" || request.url().starts_with("/table?")) {
+        return answer_table(request, shared, head);
     }
     let target = route(request.url());
     if target.as_ref().is_some_and(Target::needs_approval) && !allowed(shared, client_info(&request).as_ref()) {

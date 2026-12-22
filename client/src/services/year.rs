@@ -111,7 +111,8 @@ pub fn igloo_events(before: &IglooSave, after: &IglooSave) -> Vec<Event> {
             events.push(Event::Hands { played: round.hands.len() as u32, lost: lost as u32 });
         }
     } else if before.gifts == after.gifts && before.total() != after.total() {
-        // With what is set aside: holding isn't spending, nor is getting it back earning.
+        // With what is set aside (at the friends' table, or for the village):
+        // holding isn't spending, nor is getting it back earning.
         events.push(Event::Shells { earned: after.total().saturating_sub(before.total()), spent: before.total().saturating_sub(after.total()) });
     }
     events

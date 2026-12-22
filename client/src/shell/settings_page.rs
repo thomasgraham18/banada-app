@@ -9,6 +9,7 @@ use crate::{
     services::{
         account::Account,
         content::ContentChecks,
+        desk_buddy,
         optins::{self, OptIn, Seen},
         settings::StartPage,
         updates::{self, Status, Updates},
@@ -165,7 +166,7 @@ fn usage_card(ui: &mut egui::Ui, cx: &mut Cx) {
     });
 }
 
-pub fn show(ui: &mut egui::Ui, cx: &mut Cx, updates: &mut Updates, content: &mut ContentChecks, report: &mut ReportForm, account: &mut Account) {
+pub fn show(ui: &mut egui::Ui, cx: &mut Cx, updates: &mut Updates, content: &mut ContentChecks, report: &mut ReportForm, account: &mut Account, desk_away: Option<desk_buddy::Reason>) {
     egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
         kit::page_scroll(ui, |ui| {
             kit::page_header(ui, "Settings", Some("How Banada starts, updates and where it keeps things."), |_| ());
@@ -209,7 +210,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx, updates: &mut Updates, content: &mut
             quiet_card(ui, cx);
             ui.add_space(space::M);
             if super::buddy::has_buddy(cx.settings.get()) {
-                buddy_card(ui, cx);
+                buddy_card(ui, cx, desk_away);
                 ui.add_space(space::M);
             }
 
@@ -495,8 +496,8 @@ fn player_card(ui: &mut egui::Ui, cx: &mut Cx) {
     });
 }
 
-/// The buddy dancing to what plays on this PC.
-fn buddy_card(ui: &mut egui::Ui, cx: &mut Cx) {
+/// The buddy's own switches: dancing, what it blurts, and the desktop.
+fn buddy_card(ui: &mut egui::Ui, cx: &mut Cx, desk_away: Option<desk_buddy::Reason>) {
     kit::card(ui, |ui| {
         let name = cx.settings.get().buddy.name.clone();
         ui.label(RichText::new("Your buddy").font(text_strong(15.0)).color(kit::pal::text()));
@@ -516,6 +517,26 @@ fn buddy_card(ui: &mut egui::Ui, cx: &mut Cx) {
         let mut unhinged = !cx.settings.get().skip_unhinged;
         if ui.checkbox(&mut unhinged, format!("Unhinged: {name} sometimes says rude, crude, out-of-line stuff")).changed() {
             cx.settings.update(|s| s.skip_unhinged = !unhinged);
+        }
+        ui.add_space(space::M);
+        ui.label(
+            RichText::new(format!(
+                "{name} can also stroll along the bottom of your main screen, while Banada is open or in the tray. It \
+                 leaves for games, anything fullscreen and battery. Click it to make it hop, double-click to open Banada, \
+                 right-click to send it home.",
+            ))
+            .color(kit::pal::text_body()),
+        );
+        ui.add_space(space::S);
+        let mut desk = cx.settings.get().desk_buddy;
+        if ui.checkbox(&mut desk, format!("Let {name} out on my desktop")).changed() {
+            cx.settings.update(|s| s.desk_buddy = desk);
+        }
+        if desk {
+            let staying = if cx.settings.get().may_disturb() { desk_away.map(|r| r.words()) } else { Some("Do Not Disturb is on") };
+            if let Some(why) = staying {
+                ui.label(RichText::new(format!("Staying in for now: {why}.")).color(kit::pal::muted()));
+            }
         }
     });
 }

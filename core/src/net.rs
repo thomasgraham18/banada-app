@@ -352,6 +352,24 @@ impl Server {
         Ok((status, bytes))
     }
 
+    /// `GET /table` (`table`), held by the site until the friends' table is
+    /// no longer at revision `had`. Gives the status and the answer.
+    pub fn wait_for_table(&self, had: Option<u64>) -> Result<(u16, Vec<u8>)> {
+        // Five seats and what is owed are a few KB.
+        const MAX: u64 = 64 * 1024;
+        let url = match had {
+            Some(had) => format!("{}/table?had={had}", self.base_url),
+            None => format!("{}/table", self.base_url),
+        };
+        let net = |message: String| Error::Network { url: url.clone(), message };
+        let timeout = Duration::from_secs(crate::table::ASK_TIMEOUT_SECS);
+        let response = self.client.get(&url).timeout(timeout).send().map_err(|e| net(with_causes(&e)))?;
+        let status = response.status().as_u16();
+        let mut bytes = Vec::new();
+        response.take(MAX).read_to_end(&mut bytes).map_err(|e| net(e.to_string()))?;
+        Ok((status, bytes))
+    }
+
     /// With a key set, a list from the server that is older than the saved
     /// one (or than `not_before`) is refused: signed once isn't current.
     pub fn fetch_catalog(&self) -> Result<Catalog> {

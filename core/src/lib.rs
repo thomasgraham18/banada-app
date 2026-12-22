@@ -29,6 +29,7 @@ pub mod seal;
 pub mod song;
 pub mod signed;
 pub mod space;
+pub mod table;
 pub mod uninstall;
 pub mod update;
 pub mod upload;
