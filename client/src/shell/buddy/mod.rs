@@ -348,18 +348,18 @@ fn met(seed: &str, done: quiz::Done, hatched: bool, taken: &[Species]) -> Met {
 /// next picture of it too. `None`: nothing should move. For the one or two a
 /// page is about; a list of them uses `aura_time`.
 pub fn alive(ui: &egui::Ui, d: &Dressed, moves: bool) -> Option<f64> {
-    if !moves || !ui.input(|i| i.focused) {
+    if !moves || !kit::smooth::watched(ui.ctx()) {
         return None;
     }
-    ui.ctx().request_repaint_after(Duration::from_secs_f64(1.0 / buddy3d::FRAMES));
+    kit::smooth::next(ui.ctx());
     aura_time(ui, d, moves).or_else(|| Some(ui.input(|i| i.time)))
 }
 
 /// The time that moves a buddy's aura; asks for the next picture of it too.
 /// `None`: it has none, or nothing should move.
 pub fn aura_time(ui: &egui::Ui, d: &Dressed, moves: bool) -> Option<f64> {
-    let aura = d.buddy.aura.as_ref().filter(|_| moves && ui.input(|i| i.focused))?;
-    ui.ctx().request_repaint_after(Duration::from_secs_f64(kit::aura::next_frame(aura)));
+    d.buddy.aura.as_ref().filter(|_| moves && kit::smooth::watched(ui.ctx()))?;
+    kit::smooth::next(ui.ctx());
     Some(ui.input(|i| i.time))
 }
 
@@ -1146,7 +1146,7 @@ impl BuddyUi {
         let lamps = igloo.uses(Item::PathLamps).then_some(Item::PathLamps);
         for item in igloo.dome_light().into_iter().chain(lamps) {
             let n = finishes::shown(&igloo.finishes, Thing::Item(item));
-            let time = ui.input(|i| (moves && i.focused).then_some(i.time));
+            let time = (moves && kit::smooth::watched(ui.ctx())).then(|| ui.input(|i| i.time));
             kit::finish::paint(ui.painter(), n, time, |p| igloo_art::paint_lights(p, item, place));
         }
         corner::paint(ui, igloo, place, left, ground, moves, k, lamps.is_some());

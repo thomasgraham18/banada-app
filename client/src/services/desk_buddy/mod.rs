@@ -122,14 +122,14 @@ pub struct Picture {
     pub under: i32,
 }
 
-/// The buddy `size` pixels high, looking right or (`left`) left, `t` seconds
-/// into a move. A grown one is `size`; younger ones come out smaller, as at
+/// The buddy `size` pixels high, looking right, `t` seconds into a move;
+/// `from`: still partly at another moment, by how much (1 to 0). A grown one is `size`; younger ones come out smaller, as at
 /// Home.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub fn picture(d: &buddy::Dressed, size: f32, left: bool, play: Play, t: f64) -> Option<Picture> {
+pub fn picture(d: &buddy::Dressed, size: f32, play: (Play, f64), from: Option<((Play, f64), f32)>) -> Option<Picture> {
     let size = (size * d.relative_size()).round();
     let side = buddy3d::side(d, size);
-    let (mut rgba, size) = buddy3d::picture(d, side, left, Some((play, t)))?;
+    let (mut rgba, size) = buddy3d::picture_from(d, side, false, play, from)?;
     let under = (side as f32 - size) / 2.0 + buddy::feet(size);
     // The faintest of its edge is dropped, so it doesn't swallow clicks.
     for pixel in rgba.as_chunks_mut::<4>().0 {
@@ -150,7 +150,7 @@ mod tests {
         let mut d = buddy::Dressed::plain(Buddy::of("x"));
         for stage in Stage::ALL {
             d.stage = stage;
-            let p = picture(&d, 128.0, true, Play::Walk, 0.3).unwrap();
+            let p = picture(&d, 128.0, (Play::Walk, 0.3), None).unwrap();
             assert_eq!(p.rgba.len(), (p.side * p.side * 4) as usize);
             assert!(p.under > 0 && (p.under as u32) < p.side / 2, "{stage:?}");
             assert!(p.rgba.as_chunks::<4>().0.iter().any(|px| px[3] == 255), "{stage:?}");

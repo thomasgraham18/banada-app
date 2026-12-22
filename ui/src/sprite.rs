@@ -17,6 +17,8 @@ use eframe::egui::{
 };
 use resvg::{tiny_skia, usvg};
 
+use crate::gpu;
+
 /// How a drawing is placed. The default is upright, as drawn, fully visible.
 #[derive(Clone, Copy, Debug)]
 pub struct Pose {
@@ -335,6 +337,46 @@ pub(crate) fn paint_moving(painter: &Painter, who: &str, step: &str, pad: f32, r
     });
 }
 
+/// `paint_pixels` for what the graphics card draws anew whenever it moves.
+/// `shot` gets the size in pixels, and how far the picture is off the whole
+/// pixels it is placed on, for the drawing to make up for: so a slow walk
+/// glides instead of going pixel by pixel.
+pub(crate) fn paint_live(painter: &Painter, key: &str, pad: f32, rect: Rect, pose: Pose, shot: impl FnOnce([u32; 2], [f32; 2]) -> gpu::Shot) {
+    /// Each with the pass it was last used in.
+    type Canvases = Arc<Mutex<HashMap<Key, (TextureHandle, u64)>>>;
+    let (outer, size) = area(painter, pad, rect);
+    if pose.alpha <= 0.0 || rect.width() < 1.0 || rect.height() < 1.0 || !painter.clip_rect().intersects(outer) {
+        return;
+    }
+    let (ctx, ppp) = (painter.ctx(), painter.ctx().pixels_per_point());
+    let canvases: Canvases = ctx.data_mut(|d| d.get_temp_mut_or_default::<Canvases>(Id::unique("banada-live")).clone());
+    let pass = ctx.cumulative_pass_nr();
+    let known = canvases.lock().get_mut(&(key.to_owned(), size)).map(|(t, used)| {
+        *used = pass;
+        t.clone()
+    });
+    let texture = known.unwrap_or_else(|| {
+        let empty = ColorImage::filled([size[0] as usize, size[1] as usize], Color32::TRANSPARENT);
+        let texture = ctx.load_texture(key, empty, TextureOptions::LINEAR);
+        let mut canvases = canvases.lock();
+        canvases.retain(|_, (_, used)| pass - *used < 120);
+        canvases.insert((key.to_owned(), size), (texture.clone(), pass));
+        texture
+    });
+    let off = if upright(pose) {
+        let off = |v: f32| v * ppp - (v * ppp).round();
+        [if pose.flip { -off(outer.left()) } else { off(outer.left()) }, off(outer.top())]
+    } else {
+        [0.0; 2]
+    };
+    painter.add(gpu::shape(outer, texture.id(), shot(size, off)));
+    place(painter, &texture, size, pad, rect, pose);
+}
+
+fn upright(pose: Pose) -> bool {
+    pose.angle == 0.0 && pose.scale == Vec2::splat(1.0)
+}
+
 /// `rect` with `pad` around it, and its size in pixels.
 fn area(painter: &Painter, pad: f32, rect: Rect) -> (Rect, [u32; 2]) {
     let (outer, ppp) = (rect.expand(pad), painter.ctx().pixels_per_point());
@@ -350,7 +392,7 @@ fn has(ctx: &Context, key: &str, size: [u32; 2]) -> bool {
 fn place(painter: &Painter, texture: &TextureHandle, size: [u32; 2], pad: f32, rect: Rect, pose: Pose) {
     let (outer, ppp) = (rect.expand(pad), painter.ctx().pixels_per_point());
     // Whole pixels when standing upright, so the lines stay crisp.
-    let outer = if pose.angle == 0.0 && pose.scale == Vec2::splat(1.0) {
+    let outer = if upright(pose) {
         let corner = pos2((outer.left() * ppp).round(), (outer.top() * ppp).round()) / ppp;
         Rect::from_min_size(corner, Vec2::new(size[0] as f32, size[1] as f32) / ppp)
     } else {

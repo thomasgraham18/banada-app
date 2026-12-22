@@ -39,6 +39,8 @@ Semantic Versioning.
 - Banada Admin: the Minecraft page lists the settings that are different on the server.
 - Banada Admin and Banada Panel: the server isn't started (or changed by an update) while it is already running
   somewhere else, such as from start.bat.
+- **Graphics:** a new choice in Settings: Potato, Medium or High end. Medium is 60 frames a second, High end is
+  everything your screen can show.
 
 ### Changed
 - Banada Admin: the Server page's **Pack sync** tab is gone. The pack moves in one place, the Minecraft page, and
@@ -50,6 +52,8 @@ Semantic Versioning.
 - **Brick by Brick:** Mr. Walrus's ledger is now "Double your shells, forever", with the price in its own box and a Buy button.
 - **Brick by Brick:** "Today's order" is now "Daily bonus" and says it fills itself. The Thaw says plainly what you lose and keep.
 - **Igloo 21:** the house rules are one short line each, not one long paragraph.
+- **Smooth buddies:** your graphics card draws the buddies, Mr. Walrus and Ellie Mae now, five times as smoothly or more.
+  One move flows into the next, and a buddy that just stands there looks around, blinks and sways its tail.
 - **The icon by the clock:** its explanation says what the amber dot means and how to find the icon.
 - **Plainer words** around the app: the Pantry's treat jar, Polar Pulse's checkpoints, Settings, the Snow Market and more.
 

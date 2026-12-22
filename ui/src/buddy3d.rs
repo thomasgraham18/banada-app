@@ -1,7 +1,9 @@
 //! The buddies as people see them: their 3D models (`model.rs`), in their own
 //! two colours, with what they wear, at the moment of the move they are in.
-//! Every picture is drawn once per size and kept, so a loop that goes round
-//! again costs nothing.
+//! In the window the graphics card draws them, as often as the Graphics
+//! setting says (`smooth`), going softly from one move into the next with
+//! little motions of their own on top (`living.rs`). Where it can't, and for
+//! pictures outside the window, the processor does.
 
 use std::{
     collections::HashMap,
@@ -13,14 +15,16 @@ use eframe::egui::{mutex::Mutex, vec2, Color32, Painter, Pos2, Rect};
 
 use crate::{
     buddy::{Dressed, Hat},
-    model::{Paint, Rgb, Stance},
+    gpu::{self, Shot},
+    living,
+    model::{Held, Model, Paint, Rgb, Stance},
     model_files::{self, Figure, Villager},
     sprite::{self, Play, Pose},
     Item,
 };
 
-/// Pictures a second. The moves are made for it, and it suits how they look.
-pub const FRAMES: f64 = 12.0;
+/// Pictures a second where the processor draws what moves in the window.
+const FRAMES: f64 = 12.0;
 /// In the square of a drawing (0 to 1): where the feet are, from its top.
 pub(crate) const FEET: f32 = 104.0 / 120.0;
 /// Room around that square, in squares: for a jump, a horn, spread wings, and
@@ -138,19 +142,37 @@ pub(crate) fn who(d: &Dressed) -> String {
     format!("3d/{}/{}/{}/{}/{:?}/{:?}/{}{}", b.species.word(), stage(d) as u8, b.glow.word(), b.accent.word(), d.hat, d.wear, d.crown, d.star)
 }
 
-/// It, looking to the left as its model does, `scale` pixels to a unit of a size 1 model, its feet at `foot`.
-fn draw(f: &Figure, d: &Dressed, at: (Play, u32), px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
-    // A little one has one colour only.
-    let accent = if stage(d) == Stage::Hatchling { d.buddy.glow } else { d.buddy.accent };
-    draw_in(f, d, &paint_of(d.buddy.glow, accent), at, px, scale, foot)
+/// What it does, and since how many seconds.
+type At = (Play, f64);
+
+/// The moment of a `step`.
+fn moment((play, step): (Play, u32)) -> At {
+    (play, f64::from(step) / FRAMES)
 }
 
-fn draw_in(f: &Figure, d: &Dressed, paint: &Paint, (play, step): (Play, u32), px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
+/// Its colours. A little one has one only.
+fn own_paint(d: &Dressed) -> Paint {
+    paint_of(d.buddy.glow, if stage(d) == Stage::Hatchling { d.buddy.glow } else { d.buddy.accent })
+}
+
+/// The files of what it wears, each with its place and how much higher.
+fn things(w: &Worn) -> Vec<(Arc<Model>, &'static str, f32)> {
+    w.on.iter().filter_map(|(file, place, higher)| Some((model_files::thing(file)?, *place, *higher))).collect()
+}
+
+/// It, looking to the left as its model does, `scale` pixels to a unit of a size 1 model, its feet at `foot`.
+fn draw(f: &Figure, d: &Dressed, at: At, px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
+    draw_in(f, d, &own_paint(d), at, None, px, scale, foot)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_in(f: &Figure, d: &Dressed, paint: &Paint, (play, t): At, from: Option<(Held, f32)>, px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
     let w = worn(d, f);
-    let things: Vec<_> = w.on.iter().filter_map(|(file, place, higher)| Some((model_files::thing(file)?, *place, *higher))).collect();
+    let things = things(&w);
     let stance = Stance {
         yaw: f.model.turn,
-        clip: Some((&f.moves, play.clip(), (f64::from(step) / FRAMES) as f32)),
+        clip: Some((&f.moves, play.clip(), t as f32)),
+        from,
         without: &w.without,
         worn: things.iter().map(|(m, place, higher)| (&**m, *place, *higher)).collect(),
         scarf: w.scarf,
@@ -159,78 +181,184 @@ fn draw_in(f: &Figure, d: &Dressed, paint: &Paint, (play, step): (Play, u32), px
     f.model.render(paint, &stance, px, scale / f.model.size, foot)
 }
 
+/// Can the graphics card draw it? Things in a finish are recoloured pixel by
+/// pixel, on the processor.
+fn live(painter: &Painter) -> bool {
+    gpu::works() && crate::finish::current(painter.ctx()).is_none()
+}
+
 /// Draw it in the square `rect`. False: it has no model.
 pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose) -> bool {
     let Some(f) = figure(d) else { return false };
-    let at = step(&f, pose.play);
     let pad = rect.width() * room(d);
     // Unless it's mirrored it looks to the right.
+    let play = pose.play;
     let pose = Pose { flip: !pose.flip, ..pose };
-    sprite::paint_moving(painter, &who(d), &format!("{:?}{}", at.0, at.1), pad, rect, pose, |[wide, high]| {
+    let who = who(d);
+    if live(painter) {
+        sprite::paint_live(painter, &who, pad, rect, pose, |px, off| {
+            let point = px[1] as f32 / (rect.height() + 2.0 * pad);
+            let foot = [px[0] as f32 / 2.0 + off[0], (pad + rect.height() * FEET) * point + off[1]];
+            let scale = rect.height() * point / SQUARE / f.model.size;
+            let held = living::hold(painter.ctx(), &who, px, &f, play.map(|(play, t)| (play.clip(), t)), (Play::Idle.clip(), 0.0));
+            let w = worn(d, &f);
+            let stance = Stance { yaw: f.model.turn, without: &w.without, scarf: w.scarf, ..Stance::default() };
+            let paint = own_paint(d);
+            let layers = f.model.layers(&paint, &stance, &held, &things(&w));
+            Shot { layers, px, scale, foot, border: paint.border, tint: ([0; 3], 0.0), fine: gpu::fineness(px, scale * f.model.size) }
+        });
+        return true;
+    }
+    let at = step(&f, play);
+    sprite::paint_moving(painter, &who, &format!("{:?}{}", at.0, at.1), pad, rect, pose, |[wide, high]| {
         let point = high as f32 / (rect.height() + 2.0 * pad);
         let foot = [wide as f32 / 2.0, (pad + rect.height() * FEET) * point];
-        Some(draw(&f, d, at, [wide as usize, high as usize], rect.height() * point / SQUARE, foot))
+        Some(draw(&f, d, moment(at), [wide as usize, high as usize], rect.height() * point / SQUARE, foot))
     });
     true
 }
 
 /// One of the villagers, `scale` points to a unit of its model (a buddy is
 /// about 17 high), looking straight ahead, its feet `under` units below `foot`,
-/// `t` seconds into its move `clip`.
+/// `t` seconds into its move `clip`. Unless `moves`, it stays at that moment.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn paint_villager(painter: &Painter, who: Villager, clip: &str, t: f64, foot: Pos2, scale: f32, under: f32, pose: Pose) {
+pub(crate) fn paint_villager(painter: &Painter, who: Villager, clip: &str, t: f64, moves: bool, foot: Pos2, scale: f32, under: f32, pose: Pose) {
     let Some(f) = model_files::villager(who) else { return };
-    let last = f.moves.length(clip).map_or(1, |l| (f64::from(l) * FRAMES).round().max(1.0) as u64);
-    let step = (t.max(0.0) * FRAMES) as u64 % last;
     let (wide, high) = (34.0 * scale, 27.0 * scale);
     let ground = foot + vec2(0.0, under * scale);
     let rect = Rect::from_min_max(ground - vec2(wide / 2.0, high), ground + vec2(wide / 2.0, 2.0 * scale));
-    sprite::paint_moving(painter, &format!("3d/{who:?}"), &format!("{clip}{step}"), 0.0, rect, pose, |[wide, high]| {
+    let key = format!("3d/{who:?}");
+    // The cats have four legs: seen a little from the side, as their files say, and edged in cyan.
+    let (yaw, glow) = match who {
+        Villager::Ellie | Villager::Hunter => (f.model.turn, Glow::Cyan),
+        _ => (Stance::default().yaw, Glow::Violet),
+    };
+    let paint = paint_of(glow, Glow::Amber);
+    if live(painter) {
+        sprite::paint_live(painter, &key, 0.0, rect, pose, |px, off| {
+            let point = px[1] as f32 / rect.height();
+            let foot = [px[0] as f32 / 2.0 + off[0], (ground.y - rect.top()) * point + off[1]];
+            let held = living::hold(painter.ctx(), &key, px, &f, moves.then_some((clip, t)), (clip, t));
+            let layers = f.model.layers(&paint, &Stance { yaw, ..Stance::default() }, &held, &[]);
+            Shot { layers, px, scale: scale * point, foot, border: paint.border, tint: ([0; 3], 0.0), fine: gpu::fineness(px, scale * point * f.model.size) }
+        });
+        return;
+    }
+    let last = f.moves.length(clip).map_or(1, |l| (f64::from(l) * FRAMES).round().max(1.0) as u64);
+    let step = (t.max(0.0) * FRAMES) as u64 % last;
+    sprite::paint_moving(painter, &key, &format!("{clip}{step}"), 0.0, rect, pose, |[wide, high]| {
         let point = high as f32 / rect.height();
-        // The cats have four legs: seen a little from the side, as their files say, and edged in cyan.
-        let (yaw, glow) = match who {
-            Villager::Ellie | Villager::Hunter => (f.model.turn, Glow::Cyan),
-            _ => (Stance::default().yaw, Glow::Violet),
-        };
         let stance = Stance { yaw, clip: Some((&f.moves, clip, (step as f64 / FRAMES) as f32)), ..Stance::default() };
         let feet = [wide as f32 / 2.0, (ground.y - rect.top()) * point];
-        Some(f.model.render(&paint_of(glow, Glow::Amber), &stance, [wide as usize, high as usize], scale * point, feet))
+        Some(f.model.render(&paint, &stance, [wide as usize, high as usize], scale * point, feet))
     });
 }
 
-/// A buddy (or, with `None`, Mr. Walrus) standing on `foot` in a picture of
-/// `size` pixels, as large as `tall` and `wide` let it be, its edge in `rim`.
-/// With `play` it is at that moment of the move, as large as it stands idle.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn fitted(d: Option<&Dressed>, size: [u32; 2], foot: [f32; 2], tall: f32, wide: f32, rim: Rgb, play: Option<(Play, f64)>) -> Option<Vec<u8>> {
-    let f = match d {
-        Some(d) => figure(d)?,
-        None => model_files::villager(Villager::Walrus)?,
-    };
-    let render = |at: (Play, u32), px: [usize; 2], scale: f32, foot: [f32; 2]| match d {
-        Some(d) => {
-            let paint = Paint { border: rim, ..paint_of(d.buddy.glow, d.buddy.accent) };
-            draw_in(&f, d, &paint, at, px, scale, foot)
+/// How a `fitted` one stands in its picture: `size` pixels, its foot, how high
+/// and wide it may be; the colour of its edge; and all of it drawn towards a
+/// colour, by how much.
+pub(crate) struct Fit {
+    pub size: [u32; 2],
+    pub foot: [f32; 2],
+    pub tall: f32,
+    pub wide: f32,
+    pub rim: Rgb,
+    pub tint: (Rgb, f32),
+}
+
+/// A move, and how much of standing still is mixed in: 1 at its start and
+/// end, so it comes out of standing and goes back into it.
+pub(crate) type Mixed = (Play, f64, f32);
+
+fn fitted_figure(d: Option<&Dressed>) -> Option<Arc<Figure>> {
+    match d {
+        Some(d) => figure(d),
+        None => model_files::villager(Villager::Walrus),
+    }
+}
+
+/// Its pose for `play`, a loop going round.
+fn mixed(f: &Figure, yaw: f32, play: Option<Mixed>) -> Held {
+    let still = f.model.hold(&Stance { yaw, clip: Some((&f.moves, Play::Idle.clip(), 0.0)), ..Stance::default() });
+    let Some((play, t, left)) = play else { return still };
+    let t = living::within(f, play.clip(), t);
+    f.model.hold(&Stance { yaw, clip: Some((&f.moves, play.clip(), t)), from: Some((still, left)), ..Stance::default() })
+}
+
+fn fitted_paint(d: Option<&Dressed>, rim: Rgb) -> Paint {
+    let own = d.map_or(paint_of(Glow::Violet, Glow::Amber), |d| paint_of(d.buddy.glow, d.buddy.accent));
+    Paint { border: rim, ..own }
+}
+
+/// Pixels to a unit of a size 1 model that make it as large as `fit` lets it be.
+fn fitted_scale(d: Option<&Dressed>, f: &Figure, fit: &Fit) -> f32 {
+    static KNOWN: LazyLock<Mutex<HashMap<String, (f32, f32)>>> = LazyLock::new(Default::default);
+    let who = d.map_or_else(|| "walrus".to_owned(), who);
+    let known = KNOWN.lock().get(&who).copied();
+    let (up, out) = known.unwrap_or_else(|| {
+        // Once small, to see how far it reaches from its foot.
+        const SIDE: usize = 120;
+        const AT: [f32; 2] = [60.0, 105.0];
+        let small = fitted_pixels(d, f, &fitted_paint(d, fit.rim), None, [SIDE; 2], 3.0, AT);
+        let (mut up, mut out) = (1.0f32, 1.0f32);
+        for (i, p) in small.as_chunks::<4>().0.iter().enumerate() {
+            if p[3] > 127 {
+                up = up.max(AT[1] - (i / SIDE) as f32);
+                out = out.max(((i % SIDE) as f32 + 0.5 - AT[0]).abs());
+            }
         }
-        None => {
-            // A move the Walrus doesn't have leaves him standing.
-            let stance = Stance { clip: Some((&f.moves, at.0.clip(), (f64::from(at.1) / FRAMES) as f32)), ..Stance::default() };
-            f.model.render(&Paint { border: rim, ..paint_of(Glow::Violet, Glow::Amber) }, &stance, px, scale / f.model.size, foot)
+        KNOWN.lock().insert(who, (up, out));
+        (up, out)
+    });
+    3.0 * (fit.tall / up).min(fit.wide / 2.0 / out)
+}
+
+fn fitted_pixels(d: Option<&Dressed>, f: &Figure, paint: &Paint, play: Option<Mixed>, px: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
+    let yaw = if d.is_some() { f.model.turn } else { 0.0 };
+    // The pose whole, as `from` with nothing else left.
+    let held = Some((mixed(f, yaw, play), 1.0));
+    match d {
+        Some(d) => draw_in(f, d, paint, (Play::Idle, 0.0), held, px, scale, foot),
+        None => f.model.render(paint, &Stance { from: held, ..Stance::default() }, px, scale / f.model.size, foot),
+    }
+}
+
+/// A buddy (or, with `None`, Mr. Walrus) standing in a picture as large as
+/// `fit` lets it be. With `play` it is at that moment of the move, as large as
+/// it stands idle.
+pub(crate) fn fitted(d: Option<&Dressed>, fit: &Fit, play: Option<Mixed>) -> Option<Vec<u8>> {
+    let f = fitted_figure(d)?;
+    let mut rgba = fitted_pixels(d, &f, &fitted_paint(d, fit.rim), play, fit.size.map(|v| v as usize), fitted_scale(d, &f, fit), fit.foot);
+    let (fill, mix) = fit.tint;
+    for p in rgba.as_chunks_mut::<4>().0 {
+        if p[3] == 255 && p[..3] == fit.rim {
+            continue;
         }
-    };
-    // Once small, to see how far it reaches from its foot.
-    const SIDE: usize = 120;
-    const AT: [f32; 2] = [60.0, 105.0];
-    let small = render((Play::Idle, 0), [SIDE; 2], 3.0, AT);
-    let (mut up, mut out) = (1.0f32, 1.0f32);
-    for (i, p) in small.as_chunks::<4>().0.iter().enumerate() {
-        if p[3] > 127 {
-            up = up.max(AT[1] - (i / SIDE) as f32);
-            out = out.max(((i % SIDE) as f32 + 0.5 - AT[0]).abs());
+        let a = f32::from(p[3]) / 255.0;
+        for (to, c) in p.iter_mut().zip(fill) {
+            *to = (f32::from(*to) * (1.0 - mix) + f32::from(c) * a * mix) as u8;
         }
     }
-    let scale = 3.0 * (tall / up).min(wide / 2.0 / out);
-    Some(render(step(&f, play), size.map(|v| v as usize), scale, foot))
+    Some(rgba)
+}
+
+/// `fitted`, drawn by the graphics card in `rect` with `pad` around it. False:
+/// it can't, or there is no model.
+pub(crate) fn paint_fitted(painter: &Painter, key: &str, d: Option<&Dressed>, pad: f32, rect: Rect, pose: Pose, play: Option<Mixed>, fit: impl FnOnce([u32; 2]) -> Fit) -> bool {
+    let Some(f) = fitted_figure(d).filter(|_| live(painter)) else { return false };
+    sprite::paint_live(painter, key, pad, rect, pose, |px, off| {
+        let fit = fit(px);
+        let scale = fitted_scale(d, &f, &fit) / f.model.size;
+        let paint = fitted_paint(d, fit.rim);
+        let yaw = if d.is_some() { f.model.turn } else { 0.0 };
+        let held = mixed(&f, yaw, play);
+        let w = d.map(|d| worn(d, &f)).unwrap_or_default();
+        let stance = Stance { yaw, without: &w.without, scarf: w.scarf, ..Stance::default() };
+        let layers = f.model.layers(&paint, &stance, &held, &things(&w));
+        let foot = [fit.foot[0] + off[0], fit.foot[1] + off[1]];
+        Shot { layers, px, scale, foot, border: fit.rim, tint: fit.tint, fine: gpu::fineness(px, scale * f.model.size) }
+    });
+    true
 }
 
 /// How wide a `picture` is whose square is `square` pixels.
@@ -243,10 +371,20 @@ pub fn side(d: &Dressed, square: f32) -> u32 {
 /// with `flip`, to the left. Premultiplied RGBA.
 /// Gives how many pixels of `side` that square is, too.
 pub fn picture(d: &Dressed, side: u32, flip: bool, play: Option<(Play, f64)>) -> Option<(Vec<u8>, f32)> {
+    picture_from(d, side, flip, play.unwrap_or((Play::Idle, 0.0)), None)
+}
+
+/// `picture`, still partly as it was at another moment, by how much (1 to 0).
+pub fn picture_from(d: &Dressed, side: u32, flip: bool, (play, t): (Play, f64), from: Option<((Play, f64), f32)>) -> Option<(Vec<u8>, f32)> {
     let f = figure(d)?;
+    let at = |play: Play, t: f64| (play, f64::from(living::within(&f, play.clip(), t)));
+    let from = from.map(|((play, t), left)| {
+        let clip = Some((&f.moves, play.clip(), at(play, t).1 as f32));
+        (f.model.hold(&Stance { clip, ..Stance::default() }), left)
+    });
     let square = side as f32 / (1.0 + 2.0 * room(d));
     let foot = [side as f32 / 2.0, square_foot(d, square)];
-    let mut pixels = draw(&f, d, step(&f, play), [side as usize; 2], square / SQUARE, foot);
+    let mut pixels = draw_in(&f, d, &own_paint(d), at(play, t), from, [side as usize; 2], square / SQUARE, foot);
     if !flip {
         for row in pixels.chunks_exact_mut(side as usize * 4) {
             row.as_chunks_mut::<4>().0.reverse();
@@ -328,7 +466,7 @@ fn head_in(d: &Dressed, side: u32, room: f32) -> Option<Vec<u8>> {
     let f = figure(d)?;
     let stance = Stance { yaw: f.model.turn, clip: Some((&f.moves, Play::Idle.clip(), 0.0)), ..Stance::default() };
     let (scale, foot) = head_place(&f, &stance, side, room)?;
-    Some(draw(&f, d, (Play::Idle, 0), [side as usize; 2], scale * f.model.size, foot))
+    Some(draw(&f, d, (Play::Idle, 0.0), [side as usize; 2], scale * f.model.size, foot))
 }
 
 /// Where the feet are in a `picture`, from its top.
