@@ -641,7 +641,9 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
             };
             // Without a line above the title it is the tight header of a
             // busy app: a smaller title, the actions beside it.
-            let pressed = if header.kicker.is_some() {
+            // A low window, or Compact, keeps the height for the tab.
+            let short = neon::compact() || ui.ctx().content_rect().height() < 700.0;
+            let pressed = if header.kicker.is_some() && !short {
                 kit::page_header_with(ui, header.kicker, header.title, header.subtitle, actions)
             } else {
                 let ((), pressed) = kit::split_row_or_stack(
@@ -650,7 +652,7 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
                     |ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
                         kit::script_title(ui, header.title, 40.0);
-                        if let Some(line) = header.subtitle {
+                        if let Some(line) = header.subtitle.filter(|_| !short) {
                             ui.label(RichText::new(line).color(kit::pal::muted()));
                         }
                     },
@@ -709,7 +711,10 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
             let d = match page.tab {
                 Tab::Overview => egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
-                    .show(ui, |ui| overview(ui, page, s))
+                    .show(ui, |ui| {
+                        // Clear of the scroll bar.
+                        egui::Frame::new().inner_margin(Margin { right: 12, ..Margin::ZERO }).show(ui, |ui| overview(ui, page, s)).inner
+                    })
                     .inner,
                 Tab::Console => {
                     let height = ui.available_height();
