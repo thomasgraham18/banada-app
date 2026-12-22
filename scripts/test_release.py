@@ -386,7 +386,7 @@ class Release(unittest.TestCase):
     def test_banada_admin_drives_the_script(self):
         home = Path.home()
         env = dict(self.env, BANADA_RELEASE_REPO=str(self.work), BANADA_RELEASE_SITE=str(self.site),
-                   BANADA_RELEASE_LIVE=self.live, CARGO_HOME=os.environ.get("CARGO_HOME", str(home / ".cargo")),
+                   BANADA_RELEASE_LIVE=self.live, BANADA_RELEASE_IN_JOB="1", CARGO_HOME=os.environ.get("CARGO_HOME", str(home / ".cargo")),
                    RUSTUP_HOME=os.environ.get("RUSTUP_HOME", str(home / ".rustup")))
         # The real cargo, not the stand-in; what Admin starts still finds the stand-in.
         done = subprocess.run([shutil.which("cargo"), "test", "-p", "banada-admin-gui", "drives_the_real_script",

@@ -2,6 +2,12 @@
 # file Banada Admin follows a release by, the one-release-at-a-time lock, and the check
 # that new files land where they are written. ASCII only (Windows PowerShell 5.1).
 
+# Started from a PowerShell 7 window (or anything it started), Windows PowerShell inherits
+# 7's module folders and can't load its own: Get-FileHash and others go missing.
+if ($PSVersionTable.PSEdition -ne "Core") {
+    $env:PSModulePath = (@($env:PSModulePath -split ';' | Where-Object { $_ -and $_ -notmatch '\\PowerShell\\(7[^\\]*\\)?Modules' }) -join ';')
+}
+
 # Set by the caller: where events go ("" = nowhere).
 if (-not (Test-Path variable:script:EventsFile)) { $script:EventsFile = "" }
 

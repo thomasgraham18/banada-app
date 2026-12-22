@@ -496,7 +496,9 @@ pub fn start(target: &Target, mode: Mode, run: &Path) -> Result<(), String> {
         // "Access denied": the group of processes this tool is in doesn't let one leave.
         #[cfg(windows)]
         Err(e) if e.raw_os_error() == Some(5) => {
-            if job_kills_its_processes() {
+            // A debug build's own tests run inside such a group on GitHub's machines.
+            let tests = cfg!(debug_assertions) && std::env::var_os("BANADA_RELEASE_IN_JOB").is_some();
+            if !tests && job_kills_its_processes() {
                 forget();
                 return Err("Banada Admin was opened from inside another app, which would end the release when it \
                             closes. Close Admin, open it from the Start menu, then release."
