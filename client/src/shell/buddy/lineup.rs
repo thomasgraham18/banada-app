@@ -387,7 +387,7 @@ fn card_top(ui: &mut egui::Ui, place: &Place, moves: bool) {
             ui.label(RichText::new(&place.card.name).font(text_strong(20.0)).color(kit::WARM_WHITE));
             kit::mono_label(ui, place.owner, 11.0, if place.here { kit::MINT } else { kit::MUTED }, 0.14);
             let b = dressed.buddy;
-            muted(ui, &format!("{} · {}", dressed.stage.name(b.species), b.species.label()));
+            muted(ui, &format!("{} · {}", dressed.age_name(), b.species.label()));
         });
     });
 }
@@ -443,8 +443,8 @@ pub fn days_until(next: Stage, points: u32) -> usize {
 }
 
 fn facts(card: &Card, d: &Dressed) -> Vec<String> {
-    let mut lines = vec![format!("{} · day {}", d.stage.name(d.buddy.species), card.days.max(1))];
-    if let Some(next) = d.stage.next() {
+    let mut lines = vec![format!("{} · day {}", d.age_name(), card.days.max(1))];
+    if let Some(next) = d.stage.next().filter(|_| !d.night) {
         lines.push(format!("{} in {} or sooner", next.name(d.buddy.species), kit::plural(days_until(next, growth(card.days, card.extra)), "day")));
     }
     if !card.feats.is_empty() {
@@ -485,7 +485,7 @@ mod tests {
     use banada_core::buddy::Buddy;
 
     fn friend(owner: &str, best: u32) -> Friend {
-        let card = Card { name: "Pixel".into(), buddy: Buddy::of(owner), days: 31, hat: Some("toque".into()), best, extra: 45, feats: vec!["unpacked".into()], grown: None };
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of(owner), days: 31, hat: Some("toque".into()), best, extra: 45, feats: vec!["unpacked".into()], grown: None, night: None };
         Friend { key: owner.into(), owner: owner.into(), card, here: false, status: None, pc: None, news: None }
     }
 

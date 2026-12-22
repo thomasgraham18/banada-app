@@ -36,7 +36,7 @@ use std::{
 
 use banada_core::{
     account::{parse_me, Me},
-    buddy::{parse_gifts, parse_lineup, parse_lineup_keys, parse_taken, CardPost, Friend, Gift, Species, MAX_GOT},
+    buddy::{parse_gifts, parse_lineup, parse_lineup_keys, parse_taken, parse_wipe, CardPost, Friend, Gift, Species, Wipe, MAX_GOT},
     visit::{parse_reply, parse_visits, Ask, Visit, Word},
     pc_card::{PackNews, PcCard},
 };
@@ -85,6 +85,8 @@ struct Answer {
     taken: Vec<Species>,
     /// Signed in, but not let in yet.
     waiting: bool,
+    /// The owner's newest buddy wipe.
+    wipe: Option<Wipe>,
     /// Which session it was for (`account::is_current`).
     turn: u64,
 }
@@ -168,10 +170,14 @@ pub struct Friends {
     got: Vec<String>,
     /// What the site last said other friends hold; empty until it did.
     taken: Vec<Species>,
+    /// The wipe from the last answer, for the shell.
+    wipe: Option<Wipe>,
     /// The doorbell rang for a gift while a post was out: post again after.
     again: bool,
     /// Buddy visits from the last answer, for the shell.
     visits: Vec<Visit>,
+    /// Since when the player's own buddy is Starborn, if the site said so.
+    night: Option<u64>,
     visiting: Visiting,
     went_tx: Sender<(String, Sent)>,
     went_rx: Receiver<(String, Sent)>,
@@ -191,7 +197,7 @@ impl Default for Friends {
             match status {
                 200 => {
                     let friends = parse_lineup(&answer).ok_or_else(|| "the answer isn't a lineup".to_owned())?;
-                    Ok(Answer { friends, keys: parse_lineup_keys(&answer), me: parse_me(&answer), gifts: parse_gifts(&answer), visits: parse_visits(&answer), taken: parse_taken(&answer), waiting: false, turn })
+                    Ok(Answer { friends, keys: parse_lineup_keys(&answer), me: parse_me(&answer), gifts: parse_gifts(&answer), visits: parse_visits(&answer), taken: parse_taken(&answer), wipe: parse_wipe(&answer), waiting: false, turn })
                 }
                 403 => Ok(Answer { waiting: true, turn, ..Answer::default() }),
                 _ => Err(format!("the site answered {status}")),
@@ -220,14 +226,22 @@ impl Friends {
             gifts: Vec::new(),
             got: Vec::new(),
             taken: Vec::new(),
+            wipe: None,
             again: false,
             visits: Vec::new(),
+            night: None,
             visiting: Arc::new(post_visit),
             went_tx,
             went_rx,
             outings: HashMap::new(),
             reached: Vec::new(),
         }
+    }
+
+    /// Since when the own buddy is Starborn, as the last answer had it. Read
+    /// it before the gifts of the same answer, which may switch it off.
+    pub fn night(&mut self) -> Option<u64> {
+        self.night.take()
     }
 
     /// Buddy visits that just came. Put them in, then call `got`.
@@ -282,6 +296,11 @@ impl Friends {
         } else {
             self.asked = None;
         }
+    }
+
+    /// The owner's newest buddy wipe, as the last answer had it.
+    pub fn wipe(&mut self) -> Option<Wipe> {
+        self.wipe.take()
     }
 
     /// The owner's gifts that just came. Put them in, then call `got`.
@@ -383,20 +402,22 @@ impl Friends {
 
     fn take(&mut self, me: &str, answer: Result<Answer, String>) {
         let mut mine = me.to_owned();
+        let is_current;
         let mut list = match answer {
             Ok(answer) => {
                 // An answer for an earlier session says nothing about this one.
-                let current = account::is_current(answer.turn);
+                is_current = account::is_current(answer.turn);
                 if let Some(me) = answer.me {
                     mine = me.key.clone();
-                    self.mine = current.then(|| Mine::Known(Box::new(me)));
-                } else if answer.waiting && current {
+                    self.mine = is_current.then(|| Mine::Known(Box::new(me)));
+                } else if answer.waiting && is_current {
                     self.mine = Some(Mine::Waiting);
                 }
                 if !answer.waiting {
                     // The site has read the `got` that went with this post.
                     self.got.retain(|id| !self.sent.got.contains(id));
                     self.gifts = answer.gifts;
+                    self.wipe = answer.wipe;
                     self.visits = answer.visits;
                     self.taken = answer.taken;
                 }
@@ -422,6 +443,9 @@ impl Friends {
             }
         };
         self.failed = false;
+        if is_current {
+            self.night = list.iter().find(|f| f.key == mine).and_then(|f| f.card.night);
+        }
         list.retain(|f| f.key != mine);
         // Those here first, each group by name, so nobody jumps around.
         list.sort_by_cached_key(|f| (!f.here, f.owner.to_lowercase(), f.key.clone()));
@@ -478,6 +502,7 @@ impl Friends {
                 extra: 0,
                 feats: vec![],
                 grown: None,
+                night: None,
             },
             here: status.is_some() || owner == "Kim",
             status,
@@ -540,7 +565,7 @@ mod tests {
     }
 
     fn friend(name: &str, here: bool) -> Friend {
-        let card = Card { name: name.into(), buddy: Buddy::of(name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None };
+        let card = Card { name: name.into(), buddy: Buddy::of(name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
         Friend { key: name.into(), owner: name.into(), card, here, status: None, pc: None, news: None }
     }
 
@@ -560,6 +585,24 @@ mod tests {
         assert!(friends.others().iter().all(|f| !f.here));
         friends.take("Me", list(vec![friend("Sam", true), friend("Jo", true)]));
         assert_eq!(came(&friends), None);
+    }
+
+    #[test]
+    fn the_own_place_in_the_lineup_says_whether_its_starborn() {
+        let mut friends = Friends::with(Arc::new(|_| Err("not used".into())));
+        let turn = (0..).find(|t| account::is_current(*t)).unwrap_or_default();
+        let answer = |night| {
+            let mut me = friend("Me", true);
+            me.card.night = night;
+            let mut sam = friend("Sam", true);
+            sam.card.night = Some(7);
+            Ok(Answer { friends: vec![me, sam], turn, ..Answer::default() })
+        };
+        friends.take("Me", answer(None));
+        assert_eq!(friends.night(), None, "a friend's is not the player's");
+        friends.take("Me", answer(Some(5)));
+        assert_eq!((friends.night(), friends.night()), (Some(5), None));
+        assert_eq!(friends.others()[0].card.night, Some(7));
     }
 
     #[test]

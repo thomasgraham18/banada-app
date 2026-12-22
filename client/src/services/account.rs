@@ -98,9 +98,12 @@ pub fn heard(status: u16, turn: u64) {
     if status != 401 || s.turn != turn {
         return;
     }
-    if s.token.take().is_some() {
-        log::info("sign-in: the site ended this session");
+    // Without a session there is nothing to end, and starting over would
+    // only ask again at once.
+    if s.token.take().is_none() {
+        return;
     }
+    log::info("sign-in: the site ended this session");
     s.turn += 1;
     drop(s);
     if let Some(file) = file() {
@@ -359,7 +362,9 @@ fn run(cancel: &AtomicBool, finishing: &AtomicBool, ctx: &egui::Context) -> Resu
     ctx.request_repaint();
     let ask = SignIn { code, code_verifier: verifier, redirect_uri: account::REDIRECT.into() };
     let body = serde_json::to_value(&ask).map_err(|e| odd(e.into()))?;
-    let answer = super::server().and_then(|s| s.post_answer("/auth/discord", &body));
+    // With the session, if this PC still has one: the site wants it before
+    // another account may take over.
+    let answer = social_server().and_then(|(s, _)| s.post_answer("/auth/discord", &body));
     match answer {
         Ok((200, body)) => serde_json::from_slice(&body).map_err(|_| "The server's answer makes no sense. Is Banada up to date?".into()),
         Ok((status, _)) => {
@@ -378,6 +383,7 @@ fn refused(status: u16) -> &'static str {
         400 => "Discord didn't accept that. Try once more.",
         403 => "This account or PC can't sign in. Ask the person who runs the server.",
         404 | 405 => "The server doesn't know about signing in yet. Tell the person who runs it.",
+        409 => "Another Discord account is signed in to Banada on this PC. Sign out of that one first, or ask Thomas.",
         429 => "That's a lot of tries. Wait a little and try again.",
         501 => "Signing in isn't set up on the server yet. Tell the person who runs it.",
         502 => "The server couldn't reach Discord. Try again in a few minutes.",
@@ -691,6 +697,10 @@ mod tests {
         assert!(is_current(now) && !is_current(old));
         // Not `heard(401, now)`: it would delete the file of a real copy.
         set_token(None);
+        // Signed out already: a 401 changes nothing, so nothing starts over.
+        let signed_out = session().turn;
+        heard(401, signed_out);
+        assert!(is_current(signed_out) && !REFUSED.load(Ordering::Relaxed));
     }
 
     #[test]

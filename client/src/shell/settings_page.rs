@@ -98,6 +98,22 @@ fn theme_card(ui: &mut egui::Ui, cx: &mut Cx) {
     });
 }
 
+/// How big everything is.
+fn zoom_card(ui: &mut egui::Ui, cx: &mut Cx) {
+    kit::card(ui, |ui| {
+        ui.label(RichText::new("Size").font(text_strong(15.0)).color(kit::TEXT));
+        ui.add_space(space::S);
+        ui.label(
+            RichText::new("Makes text and everything else bigger or smaller. Also Ctrl and + or -, and Ctrl and 0 to reset.")
+                .color(kit::TEXT_BODY),
+        );
+        ui.add_space(space::S);
+        if let Some(zoom) = kit::zoom::picker(ui, cx.settings.get().zoom) {
+            cx.settings.update(|s| s.zoom = zoom);
+        }
+    });
+}
+
 /// What Banada tells its own site, and the switch to stop it.
 fn usage_card(ui: &mut egui::Ui, cx: &mut Cx) {
     kit::card(ui, |ui| {
@@ -122,7 +138,8 @@ fn usage_card(ui: &mut egui::Ui, cx: &mut Cx) {
             .color(kit::TEXT_BODY),
         );
         ui.add_space(space::S);
-        let code = cx.settings.get().install_id.clone();
+        // Never the install id itself: that one stays on this PC.
+        let code = banada_core::identity::public_code(&cx.settings.get().install_id);
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(format!("This PC's code: {code}")).font(kit::fonts::mono(13.0)).color(kit::TEXT));
             if kit::small_button(ui, "Copy", true) {
@@ -164,6 +181,10 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx, updates: &mut Updates, content: &mut
             ui.add_space(space::M);
 
             theme_card(ui, cx);
+            ui.add_space(space::M);
+            zoom_card(ui, cx);
+            ui.add_space(space::M);
+            player_card(ui, cx);
             ui.add_space(space::M);
 
             updates_card(ui, cx, updates);
@@ -438,6 +459,26 @@ fn quiet_card(ui: &mut egui::Ui, cx: &mut Cx) {
         let mut visits = !cx.settings.get().skip_visits;
         if ui.checkbox(&mut visits, "Let buddies visit").changed() {
             cx.settings.update(|s| s.skip_visits = !visits);
+        }
+    });
+}
+
+/// The music player at the bottom of the window.
+fn player_card(ui: &mut egui::Ui, cx: &mut Cx) {
+    kit::card(ui, |ui| {
+        ui.label(RichText::new("Music player").font(text_strong(15.0)).color(kit::TEXT));
+        ui.add_space(space::S);
+        ui.label(
+            RichText::new(
+                "While Spotify or another player is playing or paused on this PC, a small player shows at the bottom of \
+                 Banada. It needs no sign-in, and what you listen to never leaves your PC.",
+            )
+            .color(kit::TEXT_BODY),
+        );
+        ui.add_space(space::S);
+        let mut show = !cx.settings.get().skip_player;
+        if ui.checkbox(&mut show, "Show the music player").changed() {
+            cx.settings.update(|s| s.skip_player = !show);
         }
     });
 }

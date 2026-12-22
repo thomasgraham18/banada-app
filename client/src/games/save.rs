@@ -247,12 +247,48 @@ impl Igloo {
                 let day = local_date();
                 self.year.extend(events.into_iter().map(|event| year::Note { day: day.clone(), event }));
             }
-            if let Some((tx, _)) = &self.saver {
-                self.made += 1;
-                let _ = tx.send((self.made, to_bytes(&self.save, &self.install_id)));
-            }
+            self.send();
         }
         result
+    }
+
+    /// The owner's buddy wipe: what belonged to the old buddy goes, and with
+    /// `everything` all the rest too. Not a change the year's count hears of.
+    pub fn wipe(&mut self, everything: bool) {
+        let save = &self.save;
+        // What was already put in stays known, so nothing counts twice.
+        let mut new = IglooSave { gifts: save.gifts.clone(), visits: save.visits.clone(), muted: save.muted, edited: save.edited, ..IglooSave::default() };
+        if !everything {
+            new = IglooSave {
+                shells: save.shells,
+                sardines: save.sardines,
+                salmon: save.salmon,
+                jellies: save.jellies,
+                fish: save.fish,
+                owned: save.owned.clone(),
+                out: save.out.clone(),
+                floe: save.floe,
+                nights: save.nights.clone(),
+                table: save.table.clone(),
+                bricks: save.bricks.clone(),
+                ..new
+            };
+        }
+        // Day and week counts start over with the new buddy's days.
+        self.save = new;
+        self.send();
+    }
+
+    /// What is there, as the file has it (for the copy kept before a wipe).
+    pub fn bytes(&self) -> Vec<u8> {
+        to_bytes(&self.save, &self.install_id)
+    }
+
+    fn send(&mut self) {
+        if let Some((tx, _)) = &self.saver {
+            self.made += 1;
+            let _ = tx.send((self.made, to_bytes(&self.save, &self.install_id)));
+        }
     }
 
     pub fn take_notes(&mut self) -> Vec<year::Note> {
@@ -328,6 +364,27 @@ mod tests {
         assert_eq!((again.get().shells, again.get().nights.len(), again.get().night(2).pearls[1]), (40, 3, true));
         assert!(!again.get().edited);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_wipe_keeps_the_belongings_unless_everything_goes() {
+        let mut igloo = Igloo::open(None, ID);
+        igloo.update(|s| {
+            (s.shells, s.jar, s.day, s.week, s.stages_paid) = (80, 12, 40, 6, 3);
+            s.owned = vec![Item::Sled];
+            s.gifts = vec!["g1".into()];
+            s.hosted = vec!["jo".into()];
+            s.night_mut(1).cleared = true;
+        });
+        igloo.take_notes();
+        igloo.wipe(false);
+        let s = igloo.get();
+        assert_eq!((s.shells, s.jar, s.day, s.week, s.stages_paid), (80, 0, 0, 0, 0));
+        assert!(s.owned == [Item::Sled] && s.night(1).cleared && s.hosted.is_empty() && s.gifts == ["g1"]);
+        igloo.wipe(true);
+        let s = igloo.get();
+        assert!(s.shells == 0 && s.owned.is_empty() && s.nights.is_empty() && s.gifts == ["g1"]);
+        assert!(igloo.take_notes().is_empty(), "nothing for the year's count");
     }
 
     #[test]

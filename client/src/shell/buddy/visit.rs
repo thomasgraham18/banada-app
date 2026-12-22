@@ -201,7 +201,7 @@ mod tests {
     #[test]
     fn the_hour_only_runs_while_the_window_is_open() {
         let mut igloo = Igloo::open(None, "test");
-        let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None };
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
         igloo.update(|i| visits::apply(i, &Visit { id: "v1".into(), from: "a".into(), ..Visit::default() }, Some(("Sam", &card))));
         let mut watch = Watch::default();
         let start = Instant::now();

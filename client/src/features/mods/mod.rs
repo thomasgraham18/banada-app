@@ -929,8 +929,10 @@ impl Feature for Mods {
             });
 
         // ---- games list
+        // In a narrow window (zoomed in) it gives the pack names its room.
+        let games_width = if ui.ctx().content_rect().width() < kit::zoom::NARROW { SIDEBAR_NARROW } else { SIDEBAR_WIDTH };
         egui::Panel::left("mods-sidebar")
-            .exact_size(SIDEBAR_WIDTH + kit::PAGE_MARGIN_X)
+            .exact_size(games_width + kit::PAGE_MARGIN_X)
             .resizable(false)
             .frame(bar_frame(Margin {
                 left: space::XL as i8,
@@ -959,7 +961,7 @@ impl Feature for Mods {
                         .id(id)
                         .hint_text(RichText::new("Type to filter  ( / )").color(MUTED))
                         .margin(Margin::symmetric(10, 8))
-                        .desired_width(SIDEBAR_WIDTH),
+                        .desired_width(games_width),
                 );
                 if std::mem::take(&mut self.focus_filter) {
                     ui.memory_mut(|m| m.request_focus(id));

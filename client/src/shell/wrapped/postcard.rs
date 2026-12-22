@@ -257,6 +257,7 @@ pub fn svg(data: &Data, lines: Lines) -> String {
     let animal = d.buddy.species.label();
     // "Grown snowy owl", but "Snowy owl \u{b7} Owlet" while the age has a word of its own.
     let mut foot = match d.stage {
+        _ if d.night => format!("Starborn {animal}"),
         Stage::Grown => format!("Grown {animal}"),
         Stage::Elder => format!("Elder {animal}"),
         young => format!("{animal} \u{b7} {}", young.name(d.buddy.species)),

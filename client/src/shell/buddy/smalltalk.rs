@@ -53,6 +53,8 @@ pub enum When {
     Wears(Hat),
     Only(Stage),
     AtLeast(Stage),
+    /// It is Starborn.
+    Starlit,
     Now(Part),
     /// Banada is mostly opened in this part of the day.
     Usually(Part),
@@ -226,6 +228,7 @@ pub const TOPICS: &[Topic] = &[
     topic(Hello, 40, &[Dates((4, 1), (4, 1))], &["I sold the igloo. April Fools! I'd never.", "Your shoelace is a fish. April Fools!"]),
     topic(Hello, 16, &[Only(Stage::Hatchling)], &["You're so big!", "Hi! I grew a bit. Look. No, look closer.", "You came back! You do that every time!", "Is this still my ice cube? It feels smaller."]),
     topic(Hello, 10, &[AtLeast(Stage::Elder)], &["There you are, old friend.", "After all this time I still get up when you come in."]),
+    topic(Hello, 14, &[Starlit], &["There you are. I could see you coming from up there."]),
     topic(Hello, 14, &[Trait("NIGHT OWL"), Now(Part::Night)], &["I stayed up. I had a feeling about you.", "Our time of day. Finally."]),
     topic(Hello, 14, &[Trait("EARLY BIRD"), Now(Part::Morning)], &["Up with the sun, both of us. Look at that sky.", "Early birds! We get the good snow."]),
     topic(Hello, 14, &[Trait("EARLY BIRD"), Now(Part::Night)], &["It's way past our bedtime. Yawn. Hi."]),
@@ -371,6 +374,13 @@ pub const TOPICS: &[Topic] = &[
         "I've forgotten many things. Never the first time you said my name.",
     ]),
 
+    topic(Remark, 12, &[Starlit], &[
+        "I'm down here and up there. It's fine. Don't think about it.",
+        "Count my dots. I'll wait.",
+        "The others were there too. That's the part I like.",
+        "Still me. Just easier to find at night.",
+    ]),
+
     // ---------------------------------------------- Remarks: what it is ---
     topic(Remark, 7, &[Kind(Species::Puffin)], &[
         "I can hold ten fish in my beak. I can't talk then, though.",
@@ -419,6 +429,30 @@ pub const TOPICS: &[Topic] = &[
         "I ran around the igloo nine times. I feel normal now.",
         "One ear is up, one ear is off duty.",
         "Carrots don't grow here. I've made my peace with it.",
+    ]),
+    topic(Remark, 7, &[Kind(Species::Reindeer)], &[
+        "I can hear snow coming. It's a hoof thing.",
+        "These antlers pick up three radio stations.",
+        "I pulled that download in myself. You're welcome.",
+        "Nobody asked me to fly. I checked. Still can't.",
+    ]),
+    topic(Remark, 7, &[Kind(Species::Lynx)], &[
+        "I wasn't staring. I was watching. Different.",
+        "My ears have their own little ears. Jealous?",
+        "I saw the update before it saw me.",
+        "I sit like the fox on purpose. It bothers him.",
+    ]),
+    topic(Remark, 7, &[Kind(Species::Otter)], &[
+        "This is my shell. There are many like it, but this one is mine.",
+        "I float better than I walk. Don't watch me walk.",
+        "I checked your shells. Twice. Still there.",
+        "Hold my paw if the server naps. It's an otter rule.",
+    ]),
+    topic(Remark, 7, &[Kind(Species::Crab)], &[
+        "I walked the update in sideways. It still counts.",
+        "Forwards is a suggestion.",
+        "Snip snip. That's it, that's the joke.",
+        "I have ten legs and no idea what any of them are doing.",
     ]),
     topic(Remark, 6, &[Wears(Hat::Toque)], &["Does this toque make my head look warm?", "I haven't taken this toque off once. We're one now.", "A toque is just a hug for your head."]),
     topic(Remark, 6, &[Wears(Hat::Scarf)], &["This scarf goes with everything. I checked with snow.", "I tied it myself. Please don't look at the knot."]),
@@ -545,6 +579,7 @@ pub const TOPICS: &[Topic] = &[
 
     // -------------------------------------------------------------- Pet ---
     topic(Pet, 8, &[], &["Oh! That's nice.", "A bit to the left. There.", "Again. Please.", "I'm not saying I needed that. But.", "Your hand is so warm!"]),
+    topic(Pet, 10, &[Starlit], &["Careful, you'll smudge a star. Kidding. Do it again."]),
     topic(Pet, 10, &[Is(Sleepy)], &["Mmm. Keep going. I'm nearly gone.", "This is the best nap I've had standing up.", "If I fall asleep, that's a compliment.", "Zzz. Still awake. Zzz."]),
     topic(Pet, 10, &[Is(Nosy)], &["Ooh, what's that for? Not that I mind.", "Were you eating crisps? Your hand smells like crisps.", "Do you pet other buddies too? Asking for me.", "Is this a pat or a stroke? I'm taking notes."]),
     topic(Pet, 10, &[Is(Brave)], &["Guards don't get petted. Okay. This one does.", "I allow it.", "Quick, before anybody sees.", "My courage is right behind the ears. Yes. There."]),
@@ -557,6 +592,10 @@ pub const TOPICS: &[Topic] = &[
     topic(Pet, 8, &[Kind(Species::Hare)], &["Ears! Careful! Okay, ears are good."]),
     topic(Pet, 8, &[Kind(Species::Bear)], &["Belly rub next? I'll just lie down here."]),
     topic(Pet, 8, &[Kind(Species::Narwhal)], &["Watch the tooth. It's pointy and I'm happy."]),
+    topic(Pet, 8, &[Kind(Species::Reindeer)], &["Mind the antlers. They're new and I'm proud of them."]),
+    topic(Pet, 8, &[Kind(Species::Lynx)], &["One more of those and I start purring. Tell no one."]),
+    topic(Pet, 8, &[Kind(Species::Otter)], &["Careful, I'm holding something important."]),
+    topic(Pet, 8, &[Kind(Species::Crab)], &["Gentle. I'm crunchy outside, soft inside."]),
     topic(Pet, 8, &[Now(Part::Night)], &["Night-time pats are the softest ones."]),
     topic(Pet, 9, &[Pets(25)], &["That's {pets} pats now. My head is getting smoother.", "You always know when I need one."]),
     topic(Pet, 9, &[Pets(100)], &["{pets} pats. I've started dreaming in pats."]),

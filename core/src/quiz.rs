@@ -138,6 +138,12 @@ impl Answers {
             0 => vec![],
             _ => vec![(Seal, far), (Owl, far / 2)],
         };
+        // Lynx for the cat people, otter for the dog people.
+        match self.pull {
+            1.. => extra.push((Otter, far / 2)),
+            0 => {}
+            _ => extra.push((Lynx, far)),
+        }
         let (most, some) = match self.hour {
             0 => (Puffin, Hare),
             1 => (Penguin, Puffin),
@@ -147,6 +153,22 @@ impl Answers {
             _ => (Owl, Narwhal),
         };
         extra.extend([(most, 4), (some, 2)]);
+        let also = match self.hour {
+            0 | 2 => Reindeer,
+            1 => Otter,
+            3 | 4 => Lynx,
+            _ => Crab,
+        };
+        extra.push((also, 3));
+        // The steady ones hold on, the playful ones reach out; grab nothing
+        // and a crab may turn up.
+        extra.extend_from_slice(match self.grab {
+            Grab::Hand => &[(Otter, 2), (Penguin, 2)],
+            Grab::Rod => &[(Bear, 2), (Penguin, 2)],
+            Grab::Compass => &[(Reindeer, 2), (Hare, 2)],
+            Grab::Cocoa => &[(Bear, 2), (Hare, 2)],
+            Grab::Nothing => &[(Crab, 4)],
+        });
         weights(Species::ALL, &extra)
     }
 
@@ -302,25 +324,25 @@ mod tests {
 
     #[test]
     fn the_boards_example() {
-        // 3 AM and mostly dogs: 29 / 18 / 18 / 12 / 6 % (puffin, fox, seal, owl, narwhal, penguin, bear, hare).
+        // 3 AM, mostly dogs and a friend's hand: the animals in `Species::ALL`'s order.
         let w = BOARD.species_weights();
-        assert_eq!(w, [1, 3, 1, 5, 3, 1, 1, 2]);
-        let percent: Vec<u32> = w.iter().map(|w| (w * 100 + 8) / 17).collect();
-        assert_eq!(percent, [6, 18, 6, 29, 18, 6, 6, 12]);
+        assert_eq!(w, [1, 3, 1, 5, 3, 3, 1, 2, 1, 1, 4, 4]);
+        let percent: Vec<u32> = w.iter().map(|w| (w * 100 + 14) / 29).collect();
+        assert_eq!(percent, [3, 10, 3, 17, 10, 10, 3, 7, 3, 3, 14, 14]);
         // And the roll follows them.
         let owls = ids(4000).filter(|id| BOARD.buddy(id).species == Species::Owl).count();
-        assert!((1060..=1290).contains(&owls), "{owls} of 4000");
+        assert!((600..=780).contains(&owls), "{owls} of 4000");
     }
 
     #[test]
     fn every_weight_is_as_agreed() {
         let a = |pull, hour, grab, grab_ms| Answers { pull, banana: 5, hour, grab, grab_ms };
         let species = |pull, hour| a(pull, hour, Grab::Rod, 2000).species_weights();
-        assert_eq!(species(0, 0), [5, 1, 1, 1, 1, 1, 1, 3]);
-        assert_eq!(species(0, 1), [3, 1, 1, 1, 1, 5, 1, 1]);
-        assert_eq!(species(0, 2), [1, 1, 5, 1, 1, 1, 3, 1]);
-        assert_eq!(species(3, 3), [1, 8, 1, 1, 1, 1, 3, 2]);
-        assert_eq!(species(-3, 4), [1, 1, 4, 4, 5, 1, 1, 1]);
+        assert_eq!(species(0, 0), [5, 1, 1, 1, 1, 3, 3, 3, 4, 1, 1, 1]);
+        assert_eq!(species(0, 1), [3, 1, 1, 1, 1, 7, 3, 1, 1, 1, 4, 1]);
+        assert_eq!(species(0, 2), [1, 1, 5, 1, 1, 3, 5, 1, 4, 1, 1, 1]);
+        assert_eq!(species(3, 3), [1, 8, 1, 1, 1, 3, 5, 2, 1, 4, 2, 1]);
+        assert_eq!(species(-3, 4), [1, 1, 4, 4, 5, 3, 3, 1, 1, 7, 1, 1]);
         // sleepy, nosy, brave, chatty, gremlin
         let temper = |pull, grab, ms| a(pull, 0, grab, ms).temper_weights();
         assert_eq!(temper(2, Grab::Hand, 2000), [1, 2, 1, 6, 1]);
@@ -334,6 +356,22 @@ mod tests {
         });
     }
 
+    /// Over all the answers no animal is much likelier than another.
+    #[test]
+    fn every_animal_has_about_the_same_chance() {
+        let mut share = [0.0_f64; 12];
+        let all = every_answer().count() as f64;
+        for answers in every_answer() {
+            let w = answers.species_weights();
+            let sum = f64::from(w.iter().sum::<u32>());
+            for (s, w) in share.iter_mut().zip(w) {
+                *s += f64::from(w) / sum / all;
+            }
+        }
+        assert_eq!(share.len(), Species::ALL.len());
+        assert!(share.iter().all(|s| (0.065..=0.105).contains(s)), "{share:?}");
+    }
+
     #[test]
     fn same_pc_and_answers_same_buddy() {
         for answers in every_answer() {
@@ -343,7 +381,7 @@ mod tests {
             assert_eq!(answers.aura(ID).tidy(), answers.aura(ID));
         }
         // Nothing is ruled out, whatever the answers.
-        assert_eq!(ids(4000).map(|id| BOARD.buddy(&id).species).collect::<HashSet<_>>().len(), 8);
+        assert_eq!(ids(4000).map(|id| BOARD.buddy(&id).species).collect::<HashSet<_>>().len(), Species::ALL.len());
         assert_eq!(ids(4000).map(|id| BOARD.buddy(&id).temper).collect::<HashSet<_>>().len(), 5);
         assert_eq!(ids(4000).map(|id| BOARD.buddy(&id).glow).collect::<HashSet<_>>().len(), 4);
     }
@@ -363,7 +401,7 @@ mod tests {
     #[test]
     fn nobody_gets_an_animal_somebody_holds() {
         assert_eq!(BOARD.buddy_among(ID, &[]), BOARD.buddy(ID), "nothing taken, nothing changes");
-        // Seven of eight taken: the one left is the only possible roll.
+        // All but one taken: the one left is the only possible roll.
         let left = Species::Seal;
         let taken: Vec<Species> = Species::ALL.iter().copied().filter(|s| *s != left).collect();
         assert!(ids(300).all(|id| BOARD.buddy_among(&id, &taken).species == left));

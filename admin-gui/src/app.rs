@@ -433,6 +433,10 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.drain_events();
+        if let Some(zoom) = kit::zoom::update(ui.ctx(), self.config.zoom, kit::zoom::ROOM) {
+            self.config.zoom = zoom;
+            config::save(&self.config);
+        }
         mcserver_page::tick(self);
         crate::prism_page::tick(self);
         inbox_page::tick(self);
@@ -501,6 +505,8 @@ fn last_request(log: &RequestLog) -> String {
     format!("{} {path} {}", log.method, log.status)
 }
 
+/// The navigation's width in a narrow window.
+const NAV_NARROW: f32 = 170.0;
 /// Room kept under the navigation for the version.
 const NAV_FOOTER: f32 = 28.0;
 
@@ -512,12 +518,15 @@ pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
     let pending = server_page::changes(app).len();
     let waiting = app.inbox.needs_a_look() || app.help.len() > 0;
     let health_dot = crate::health_page::needs_attention(app);
+    // In a narrow window (zoomed in) it gives the page its room.
+    let narrow = ui.ctx().content_rect().width() < kit::zoom::NARROW;
+    let (width, side, logo) = if narrow { (NAV_NARROW, 16, 28.0) } else { (kit::NAV_WIDTH, 30, 44.0) };
     let panel = egui::Panel::left("nav")
-        .exact_size(kit::NAV_WIDTH)
+        .exact_size(width)
         .resizable(false)
-        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 30, right: 30, top: 24, bottom: 24 }))
+        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: side, right: side, top: 24, bottom: 24 }))
         .show(ui, |ui| {
-            brand(ui, 44.0);
+            brand(ui, logo);
             ui.add_space(28.0);
             ui.spacing_mut().item_spacing.y = 6.0;
             let entries = [
@@ -541,7 +550,8 @@ pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
                 }
             }
             ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-                kit::mono_label(ui, concat!("Banada Admin ", env!("CARGO_PKG_VERSION")), 11.0, MUTED, 0.06);
+                let name = if narrow { concat!("v", env!("CARGO_PKG_VERSION")) } else { concat!("Banada Admin ", env!("CARGO_PKG_VERSION")) };
+                kit::mono_label(ui, name, 11.0, MUTED, 0.06);
             });
         });
     // The sidebar's edge: a faint violet line.

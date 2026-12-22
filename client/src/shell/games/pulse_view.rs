@@ -322,7 +322,7 @@ impl View<'_> {
             // The floe waits above; the buddy swims, nose where it is going.
             igloo_art::paint_floe(painter, pos2(feet.x, self.y(5.0)) + floe * 0.6, 78.0 * k, color, flat);
             let lean = (-w.v * 0.16).clamp(-0.45, 0.45);
-            pose.angle = lean + if matches!(d.buddy.species, Species::Narwhal | Species::Seal) { 0.0 } else { 0.9 };
+            pose.angle = lean + if matches!(d.buddy.species, Species::Narwhal | Species::Seal | Species::Crab) { 0.0 } else { 0.9 };
             // Turned around its middle, not its feet.
             let middle = vec2(0.0, -size * 0.45);
             foot = feet - vec2(0.0, World::TALL * 0.5 * k) - egui::emath::Rot2::from_angle(pose.angle) * middle;

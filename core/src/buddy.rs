@@ -53,10 +53,18 @@ traits! {
         Penguin = "penguin", "Penguin";
         Bear = "bear", "Polar bear";
         Hare = "hare", "Snow hare";
+        Reindeer = "reindeer", "Reindeer";
+        Lynx = "lynx", "Lynx";
+        Otter = "otter", "Sea otter";
+        Crab = "crab", "Snow crab";
     }
 }
 
 impl Species {
+    /// The eight there were at first: what `Buddy::of` picks from, so a buddy
+    /// that is worked out from an id stays the same animal. Never change it.
+    const FIRST: &'static [Species] = Species::ALL.split_at(8).0;
+
     /// The animal a reroll offers instead of `current`: one nobody has taken.
     /// Unlike a hatch it never repeats: `None` when there is no free other one.
     pub fn reroll(seed: &str, current: Species, taken: &[Species]) -> Option<Species> {
@@ -184,14 +192,15 @@ impl Buddy {
     /// The buddy that belongs to an install id: that of everybody who skipped
     /// the questions or hatched before there were any, still without its
     /// aura. Changing anything here swaps their buddies, so don't (the tests
-    /// hold it still).
+    /// hold it still). That is why it only knows `Species::FIRST`: a buddy
+    /// that hatches now rolls among all of them (`of_among`, the quiz).
     pub fn of(install_id: &str) -> Buddy {
         let d = digest("banada-buddy", install_id);
         // Two bytes per choice: the slight lean of `%` is then far too small to see.
         let pick = |i: usize, n: usize| usize::from(u16::from_be_bytes([d[2 * i], d[2 * i + 1]])) % n;
         let glow = Glow::ALL[pick(1, Glow::ALL.len())];
         Buddy {
-            species: Species::ALL[pick(0, Species::ALL.len())],
+            species: Species::FIRST[pick(0, Species::FIRST.len())],
             glow,
             accent: Buddy::accent_for(install_id, glow),
             temper: Temper::ALL[pick(3, Temper::ALL.len())],
@@ -199,18 +208,15 @@ impl Buddy {
         }
     }
 
-    /// Like `of`, but never a species in `taken` (one per person: see
-    /// `Species::free`). Whoever's own species is free keeps it, so with
-    /// nothing taken it is `of`.
+    /// The buddy a new hatch gets for skipping the questions: the colours and
+    /// temper of `of`, and an animal rolled among all that aren't in `taken`
+    /// (one per person: see `Species::free`). It is saved once it hatched, so
+    /// that more animals later swap nobody's.
     pub fn of_among(install_id: &str, taken: &[Species]) -> Buddy {
-        let own = Buddy::of(install_id);
         let free = Species::free(taken);
-        if free.contains(&own.species) {
-            return own;
-        }
-        let d = digest("banada-buddy-free", install_id);
+        let d = digest("banada-buddy-hatch", install_id);
         let at = usize::from(u16::from_be_bytes([d[0], d[1]])) % free.len();
-        Buddy { species: free[at], ..own }
+        Buddy { species: free[at], ..Buddy::of(install_id) }
     }
 
     /// The second colour next to this glow: one of the other three.
@@ -283,6 +289,12 @@ pub fn lenient_picks<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Picks, D:
     Ok(raw.into_iter().filter_map(|(k, v)| Some((k, serde_json::from_value(v).ok()?))).collect())
 }
 
+/// What this version can't read (an animal it doesn't know yet) counts as not
+/// there, instead of failing everything it came with.
+pub fn or_default<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned + Default>(d: D) -> Result<T, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default())
+}
+
 /// Longest buddy name, so it fits its button and the sidebar.
 pub const NAME_CHARS: usize = 14;
 
@@ -311,6 +323,10 @@ pub struct Card {
     /// one it can find among the owner's own edits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grown: Option<Stage>,
+    /// Starborn since then (seconds since 1970). Only the site sets it; a
+    /// posted one is ignored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub night: Option<u64>,
 }
 
 /// The day buddies came to Banada (2026-12-20, a day early for time zones),
@@ -417,6 +433,29 @@ pub struct CardPost {
     /// keeps them from one that can't, which would count them as arrived.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub edits: bool,
+    /// The newest buddy wipe (`Wipe::number`) this app has been through.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub wipe: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+/// The owner's buddy wipe (Banada Admin's Buddies page): everyone hatches
+/// again. The site sends the newest one with every lineup, and ignores the
+/// buddy of an app that hasn't been through it yet.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct Wipe {
+    /// Counts up from 1.
+    pub number: u32,
+    /// When (seconds since 1970). A buddy hatched since is already new.
+    #[serde(default)]
+    pub at: u64,
+    /// The newest wipe that also cleared the igloos (0: none did), so an app
+    /// that slept through it still clears its own.
+    #[serde(default)]
+    pub everything: u32,
 }
 
 /// What a friend's igloo holds: shells, treats and the Snow Market things
@@ -497,6 +536,9 @@ pub struct Edit {
     /// The igloo's contents from now on (exact numbers, not more or less).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub purse: Option<Purse>,
+    /// Starborn on or off, for testing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub night: Option<bool>,
 }
 
 impl Edit {
@@ -554,6 +596,15 @@ pub fn parse_gifts(bytes: &[u8]) -> Vec<Gift> {
     }
     let Ok(answer) = serde_json::from_slice::<Answer>(bytes) else { return Vec::new() };
     answer.gifts.into_iter().filter_map(|g| serde_json::from_value::<Gift>(g).ok()?.cleaned()).collect()
+}
+
+/// The newest buddy wipe, from the site's answer (`wipe`).
+pub fn parse_wipe(bytes: &[u8]) -> Option<Wipe> {
+    #[derive(Deserialize)]
+    struct Answer {
+        wipe: Option<Wipe>,
+    }
+    serde_json::from_slice::<Answer>(bytes).ok()?.wipe.filter(|w| w.number > 0)
 }
 
 /// The species the site says are taken by other friends (`taken` in its
@@ -688,6 +739,10 @@ impl Stage {
             Penguin => ["Chick", "Fledgling", "Grown penguin", "Elder penguin"],
             Bear => ["Cub", "Yearling", "Grown bear", "Elder bear"],
             Hare => ["Leveret", "Young hare", "Grown hare", "Elder hare"],
+            Reindeer => ["Fawn", "Young reindeer", "Grown reindeer", "Elder reindeer"],
+            Lynx => ["Kitten", "Young lynx", "Grown lynx", "Elder lynx"],
+            Otter => ["Otter pup", "Young otter", "Grown otter", "Elder otter"],
+            Crab => ["Crablet", "Young crab", "Grown crab", "Elder crab"],
         };
         match self {
             Stage::Hatchling => little,
@@ -786,7 +841,9 @@ mod tests {
     #[test]
     fn every_kind_turns_up() {
         let all: Vec<Buddy> = ids(4000).map(|id| Buddy::of(&id)).collect();
-        assert_eq!(all.iter().map(|b| b.species).collect::<HashSet<_>>().len(), 8);
+        // Worked out from an id alone: only the first eight, as before there were more.
+        assert_eq!(all.iter().map(|b| b.species).collect::<HashSet<_>>(), Species::FIRST.iter().copied().collect());
+        assert_eq!(Species::FIRST.last(), Some(&Species::Hare));
         assert_eq!(all.iter().map(|b| b.temper).collect::<HashSet<_>>().len(), 5);
         assert_eq!(all.iter().map(|b| (b.glow, b.accent)).collect::<HashSet<_>>().len(), 12);
         assert!(all.iter().all(|b| b.glow != b.accent));
@@ -814,6 +871,7 @@ mod tests {
             extra,
             feats: ["regular", "furniture", "handy", "handy", "made_up"].map(String::from).to_vec(),
             grown: None,
+            night: None,
         };
         let after = |days: u64| FIRST_DAY + days * 86_400;
         let forged = card(9999, u32::MAX).honest(after(10));
@@ -838,7 +896,7 @@ mod tests {
     #[test]
     fn a_card_carries_its_aura_and_survives_one_it_cannot_read() {
         let buddy = Buddy { aura: Some(Aura::of("x")), ..Buddy::of("x") };
-        let card = Card { name: "Pixel".into(), buddy, days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None };
+        let card = Card { name: "Pixel".into(), buddy, days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
         let mut sent = serde_json::to_value(&card).unwrap();
         assert_eq!(serde_json::from_value::<Card>(sent.clone()).unwrap(), card);
         sent["aura"]["tilt"] = 120.into();
@@ -869,7 +927,7 @@ mod tests {
 
     #[test]
     fn a_lineup_skips_friends_it_cannot_read() {
-        let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![], grown: None };
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![], grown: None, night: None };
         let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, status: None, pc: None, news: None };
         let mut yeti = serde_json::to_value(&friend).unwrap();
         yeti["species"] = "yeti".into();
@@ -920,14 +978,14 @@ mod tests {
     #[test]
     fn skippers_get_a_free_animal_too() {
         let ids = || (0..500).map(|i| format!("pc-{i}"));
-        assert!(ids().all(|id| Buddy::of_among(&id, &[]) == Buddy::of(&id)));
+        // A new hatch can be any of them.
+        assert_eq!(ids().map(|id| Buddy::of_among(&id, &[]).species).collect::<HashSet<_>>().len(), Species::ALL.len());
         let taken = [Species::Penguin, Species::Bear, Species::Owl];
         for id in ids() {
             let b = Buddy::of_among(&id, &taken);
             assert!(!taken.contains(&b.species));
-            // Only the animal changes, and only when it had to.
+            // Only the animal differs from the id's own.
             assert_eq!(Buddy { species: Buddy::of(&id).species, ..b }, Buddy::of(&id));
-            assert_eq!(b == Buddy::of(&id), !taken.contains(&Buddy::of(&id).species));
         }
         assert_eq!(Species::free(Species::ALL).len(), Species::ALL.len());
         assert!(Species::all_taken(Species::ALL) && !Species::all_taken(&taken));

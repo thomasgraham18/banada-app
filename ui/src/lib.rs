@@ -25,6 +25,7 @@ pub mod tokens;
 pub mod wheel;
 pub mod widgets;
 pub mod window;
+pub mod zoom;
 
 pub use fonts::{mono, mono_bold, script, text, text_medium, text_strong};
 pub use format::{human_size, plural};
@@ -32,12 +33,15 @@ pub use item::Item;
 pub use paint::Icon;
 pub use tokens::*;
 pub use widgets::*;
+pub use zoom::Zoom;
 
 use eframe::egui::{self, style::ScrollStyle, Color32, Shadow, Stroke, Vec2};
 
 /// Install the fonts and the style. Call once at startup.
 pub fn setup(ctx: &egui::Context) {
     fonts::install(ctx);
+    // Ctrl +, - and 0 are `zoom`'s: its sizes are kept and fit the window.
+    ctx.options_mut(|o| o.zoom_with_keyboard = false);
     ctx.all_styles_mut(|style| {
         use egui::TextStyle::*;
         style.text_styles = [

@@ -9,6 +9,7 @@ mod help_bar;
 mod check_page;
 mod home;
 mod optins_page;
+mod player;
 mod settings_page;
 mod sign_in;
 mod snow_run;
@@ -16,7 +17,7 @@ mod snow_run;
 mod test_control;
 mod wrapped;
 
-use banada_core::{buddy::{CardPost, Doing}, detect::running::Game, doorbell::Ring, pc_card::PackNews};
+use banada_core::{buddy::{CardPost, Doing, Wipe}, detect::running::Game, doorbell::Ring, pc_card::PackNews};
 use banada_ui::{self as kit, space, NAV_FOLDED_WIDTH, NAV_WIDTH, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
 use std::sync::Arc;
@@ -27,6 +28,7 @@ use crate::{
     services::{
         account::{self, Account},
         deeds::{Deed, Tool},
+        dirs, log,
         year::{self, Event},
         background::{self, ShowRequest, Tray, TrayAsk},
         notify::{Level, Notifications},
@@ -53,6 +55,10 @@ const NAV_BOTTOM_BUDDY: f32 = 250.0;
 const NAV_ENTRY_MIN: f32 = 28.0;
 /// How much lower an entry inside a section is than the lines around it.
 const NAV_SUB_LESS: f32 = 8.0;
+/// Below this height the folded sidebar packs its icons closer.
+const NAV_FOLDED_LOW: f32 = 560.0;
+/// The lowest an icon's line gets then.
+const NAV_ICON_MIN: f32 = 22.0;
 /// Size of the logo on top of it.
 const NAV_LOGO: f32 = 48.0;
 /// Seconds it takes to fold or unfold.
@@ -125,6 +131,8 @@ pub struct App {
     /// The ticks on the sharing choices screen.
     choices: optins_page::Choices,
     media: Media,
+    /// The strip for what plays.
+    player: player::Player,
     /// Signing in with Discord.
     account: Account,
     buddy: buddy::BuddyUi,
@@ -147,6 +155,8 @@ pub struct App {
     doorbell: Doorbell,
     /// What the tray icon shows now: who, holding a parcel or not, and its words.
     tray_shows: Option<(kit::buddy::Dressed, bool, String)>,
+    /// The sidebar was opened in a window too narrow for it (not saved).
+    opened_narrow: bool,
     /// The player tried to close the window while work was running.
     close_blocked: bool,
     /// "Close anyway" was pressed: tasks were asked to stop, and the window
@@ -217,6 +227,7 @@ impl App {
             game_watch: Default::default(),
             choices: Default::default(),
             media: Default::default(),
+            player: Default::default(),
             account,
             buddy: Default::default(),
             snow_run: Default::default(),
@@ -229,6 +240,7 @@ impl App {
             help_counted: false,
             doorbell: Default::default(),
             tray_shows: None,
+            opened_narrow: false,
             close_blocked: false,
             close_when_idle: false,
             tray: Tray::new(&cc.egui_ctx),
@@ -250,6 +262,10 @@ impl App {
             app.snow_run.preview_from_env();
             preview = app.games.preview_from_env(&mut app.settings);
             app.friends.preview_from_env();
+            // `music`: a made-up song; the PC isn't listened to.
+            if let Some(track) = std::env::var("BANADA_BUDDY_PREVIEW").ok().and_then(|words| player::sample(&words)) {
+                app.media.make_up(track);
+            }
             // `optins`: the sharing choices. With any other word they are
             // out of the way of what is being looked at.
             if let Ok(words) = std::env::var("BANADA_BUDDY_PREVIEW") {
@@ -294,6 +310,41 @@ impl App {
     }
 
     /// Who runs the server, by name if the site says.
+    /// The owner started the buddies over (Banada Admin). A copy of what was
+    /// here is kept in the data folder first.
+    fn wipe_buddy(&mut self, wipe: &Wipe, ctx: &egui::Context) {
+        let done = self.settings.get().buddy_wipe;
+        if wipe.number <= done {
+            return;
+        }
+        let had = !self.settings.get().buddy.name.is_empty();
+        if let (true, Ok(data)) = (had, dirs::data_dir()) {
+            let dir = data.join(format!("before-wipe-{}", wipe.number));
+            let buddy = serde_json::to_vec_pretty(&self.settings.get().buddy).unwrap_or_default();
+            let kept = std::fs::create_dir_all(&dir)
+                .and_then(|()| std::fs::write(dir.join("buddy.json"), buddy))
+                .and_then(|()| std::fs::write(dir.join("igloo.json"), self.games.igloo.bytes()));
+            if let Err(e) = kept {
+                log::error(format!("buddy wipe: no copy of the old one: {e}"));
+            }
+        }
+        let everything = wipe.everything > done;
+        let mut taken = false;
+        self.settings.update(|s| taken = buddy::wipe(s, wipe) == Some(true));
+        if !taken {
+            return;
+        }
+        self.games.wipe(everything);
+        self.buddy.start_over();
+        let owner = self.owner();
+        let title = "Time to hatch again";
+        let body = format!("The buddies were started over by {owner}.");
+        if self.hidden {
+            background::pop_up(self.settings.get(), title, &body, &self.show, ctx);
+        }
+        self.notes.push(Level::Info, title, body);
+    }
+
     fn owner(&self) -> String {
         self.content.owner().unwrap_or("the owner").to_owned()
     }
@@ -469,8 +520,18 @@ impl App {
             // taken, for the roll at the first meeting. No card goes with it.
             let repaint = ctx.clone();
             let settings = self.settings.get();
-            let wait = self.friends.poll(&buddy::key(settings), CardPost::default(), move || repaint.request_repaint());
+            let wait = self.friends.poll(&buddy::key(settings), CardPost { wipe: settings.buddy_wipe, ..CardPost::default() }, move || repaint.request_repaint());
             ctx.request_repaint_after(wait);
+        }
+        // Before gifts and the account's copy, which are the new buddy's.
+        if let Some(wipe) = self.friends.wipe() {
+            self.wipe_buddy(&wipe, ctx);
+        }
+        // Before the gifts: the owner's testing switch can turn it off again.
+        if let Some(since) = self.friends.night() {
+            if self.settings.get().buddy.night.is_none() {
+                self.settings.update(|s| s.buddy.night = Some(since));
+            }
         }
         let gifts = self.friends.gifts();
         if !gifts.is_empty() {
@@ -524,11 +585,12 @@ impl App {
         }
         let settings = self.settings.get();
         let dances = !self.hidden && buddy::has_buddy(settings) && !settings.skip_buddy_dance;
-        self.media.listen(dances, || {
+        let listens = !self.hidden && (dances || !settings.skip_player);
+        self.media.listen(listens, || {
             let ctx = ctx.clone();
             Box::new(move || ctx.request_repaint())
         });
-        if let Some(wait) = self.buddy.hear(self.media.playing()) {
+        if let Some(wait) = self.buddy.hear(self.media.playing().filter(|_| dances)) {
             ctx.request_repaint_after(wait);
         }
         // Whoever is signed in by now, before the buddy counts today.
@@ -699,9 +761,15 @@ impl App {
     /// Folding slides it, and halfway there the one look fades into the other.
     fn nav_panel(&mut self, ui: &mut egui::Ui) -> Option<Nav> {
         if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::B)) {
-            self.fold_sidebar();
+            self.fold_sidebar(ui.ctx());
         }
-        let folded = self.settings.get().sidebar_folded;
+        // In a narrow window (zoomed in) it folds by itself, unless the
+        // player opens it there. That doesn't touch their setting.
+        let narrow = narrow(ui.ctx());
+        if !narrow {
+            self.opened_narrow = false;
+        }
+        let folded = if narrow { !self.opened_narrow } else { self.settings.get().sidebar_folded };
         let time = if self.buddy.moves() { FOLDING } else { 0.0 };
         let open = ui.ctx().animate_bool_with_time_and_easing(
             egui::Id::unique("shell-nav-open"),
@@ -740,8 +808,12 @@ impl App {
         panel.inner
     }
 
-    fn fold_sidebar(&mut self) {
-        self.settings.update(|s| s.sidebar_folded = !s.sidebar_folded);
+    fn fold_sidebar(&mut self, ctx: &egui::Context) {
+        if narrow(ctx) {
+            self.opened_narrow = !self.opened_narrow;
+        } else {
+            self.settings.update(|s| s.sidebar_folded = !s.sidebar_folded);
+        }
     }
 
     /// The navigation from top to bottom, each section's entries together.
@@ -800,7 +872,7 @@ impl App {
         );
         let mut corner = ui.new_child(egui::UiBuilder::new().max_rect(corner));
         if kit::icon_button(&mut corner, kit::Icon::Sidebar, egui::Vec2::splat(32.0), "Fold the sidebar (Ctrl+B)").clicked() {
-            self.fold_sidebar();
+            self.fold_sidebar(ui.ctx());
         }
         ui.add_space(space::XL);
         let entries = self.nav_entries();
@@ -866,28 +938,51 @@ impl App {
     fn nav_folded(&mut self, ui: &mut egui::Ui) -> Option<Nav> {
         let mut nav = None;
         let logo = ui.painter().layout_no_wrap("Banada".to_owned(), kit::script(NAV_LOGO), kit::WARM_WHITE).size().y;
-        let size = egui::vec2(ui.available_width(), logo);
+        // A low window (zoomed in) has less above the icons.
+        let low = ui.available_height() < NAV_FOLDED_LOW;
+        let size = egui::vec2(ui.available_width(), if low { 32.0 } else { logo });
         if kit::icon_button(ui, kit::Icon::Sidebar, size, "Unfold the sidebar (Ctrl+B)").clicked() {
-            self.fold_sidebar();
+            self.fold_sidebar(ui.ctx());
         }
-        ui.add_space(space::XL);
+        ui.add_space(if low { space::S } else { space::XL });
         let entries = self.nav_entries();
-        let height = nav_entry_height(ui, entries.len(), 0);
-        // Icons take little room: all of them show, open section or not.
-        for Entry { icon, label, page, dot, .. } in entries {
-            if kit::nav_icon(ui, icon, &label, in_entry(self.page, page), dot, height).clicked() {
-                nav = Some(Nav::Go(page));
-            }
+        if low {
+            ui.spacing_mut().item_spacing.y = 2.0;
         }
+        let height = nav_entry_height(ui, entries.len(), 0);
         let owner = self.owner();
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
             if buddy::has_buddy(self.settings.get()) {
                 nav = self.buddy.small_footer(ui, &self.settings, self.page == Page::Buddy).or(nav.take());
             }
             self.help.nav_icon(ui, &owner);
+            // The icons get what is left, and scroll rather than run into
+            // the buddy. All of them show, their section open or not.
+            let height = if low {
+                let each = ui.available_height() / entries.len() as f32 - ui.spacing().item_spacing.y;
+                each.clamp(NAV_ICON_MIN, height)
+            } else {
+                height
+            };
+            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                egui::ScrollArea::vertical()
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                    .show(ui, |ui| {
+                        for Entry { icon, label, page, dot, .. } in entries {
+                            if kit::nav_icon(ui, icon, &label, in_entry(self.page, page), dot, height).clicked() {
+                                nav = Some(Nav::Go(page));
+                            }
+                        }
+                    });
+            });
         });
         nav
     }
+}
+
+/// Too narrow for the full sidebar beside a page.
+fn narrow(ctx: &egui::Context) -> bool {
+    ctx.content_rect().width() < kit::zoom::NARROW
 }
 
 /// One page in the sidebar.
@@ -994,6 +1089,14 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         #[cfg(debug_assertions)]
         self.screenshot.poll(&ctx);
+        // The first meeting and Wrapped don't scroll: zoom leaves them their room.
+        let fixed = self.buddy.door(self.settings.get()) == sign_in::Door::SignIn
+            || self.buddy.has_the_window(&self.settings)
+            || self.wrapped.is_open();
+        let room = if fixed { kit::zoom::WHOLE_WINDOW } else { kit::zoom::ROOM };
+        if let Some(zoom) = kit::zoom::update(&ctx, self.settings.get().zoom, room) {
+            self.settings.update(|s| s.zoom = zoom);
+        }
 
         // Closing mid-task would leave half-finished work behind (an install
         // can be recovered next launch, but it's kinder not to need that).
@@ -1104,6 +1207,17 @@ impl eframe::App for App {
         if !wrapping {
             if let Some(go) = self.update_banner(ui) {
                 nav = Some(go);
+            }
+        }
+
+        // The music player, under the page. Not under the games, which need the
+        // room and the player's whole attention.
+        if !wrapping && !self.settings.get().skip_player && !in_entry(self.page, Page::PolarPulse) {
+            if let Some(track) = self.media.track() {
+                if let Some(command) = self.player.show(ui, &track) {
+                    self.media.send(command);
+                    ctx.request_repaint();
+                }
             }
         }
 

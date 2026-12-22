@@ -158,7 +158,8 @@ pub fn settings_card(ui: &mut egui::Ui, account: &mut Account, settings: &mut Se
         if !me.approved {
             ui.add_space(space::S);
             ui.label(
-                RichText::new("Everyone in the owner's Discord server gets in by itself. If you aren't in it, ask the owner.").color(kit::TEXT_BODY),
+                RichText::new("The owner lets people in; some roles in the owner's Discord server get in by themselves. If nothing happens, ask the owner.")
+                    .color(kit::TEXT_BODY),
             );
         }
         if out {

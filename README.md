@@ -58,7 +58,7 @@ every day, it should be a nice place to be. That is why there is an igloo, and w
 ## Buddies
 
 The first time Banada opens, a block of ice waits at the door. Four odd questions and three taps, and your
-buddy hatches: one of eight arctic animals, with its own two colours, its own temper and an aura nobody
+buddy hatches: one of twelve arctic animals, with its own two colours, its own temper and an aura nobody
 else has. Your answers have a say in all of it. Its mood tells you how things are.
 It turns up with a parcel when there is an update, holds a lantern while the server sleeps, and sleeps
 itself when nothing needs you.
@@ -217,7 +217,7 @@ that has its own switch.
 and Send files. Banada asks Discord for your name, picture and account number, and nothing else: no e-mail,
 servers or messages. The owner's PC keeps those, which of your PCs are yours, and your buddy's progress. It never
 sees your password, and doesn't keep Discord's own token.
-If the owner linked their Discord bot, it also checks whether you are in their Discord server. **Sign out** is in Settings.
+If the owner linked their Discord bot, it also checks whether you are in their Discord server and which roles you have there. **Sign out** is in Settings.
 
 **Banada Panel** sends nothing about you to anyone. It talks to Modrinth when you check for or
 search mods, and to GitHub to check for its own updates.

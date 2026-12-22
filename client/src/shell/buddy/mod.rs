@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 
 use banada_core::{
     aura::Aura,
-    buddy::{pick_key, Buddy, Card, CardPost, Doing, Feat, Friend, Glow, Made, Reroll, Species, Stage, Temper},
+    buddy::{pick_key, Buddy, Card, CardPost, Doing, Feat, Friend, Glow, Made, Reroll, Species, Stage, Temper, Wipe},
 };
 use banada_ui::{
     self as kit,
@@ -56,7 +56,7 @@ use crate::{
         media::Playing,
         memories::{days_between, Memories},
         notify::Notifications,
-        settings::{Met, Settings, SettingsStore},
+        settings::{BuddySave, Met, Settings, SettingsStore},
         tasks::Tasks,
         year,
     },
@@ -77,6 +77,12 @@ const MILESTONES: [u32; 10] = [10, 25, 50, 150, 200, 300, 365, 500, 750, 1000];
 const NEW_WORDS: Duration = Duration::from_secs(40);
 /// Its little hops when it is petted.
 const PETTED: Duration = Duration::from_millis(900);
+
+/// The scene when it turns Starborn, and the gap after which it was left.
+const REVEAL: Duration = Duration::from_secs(6);
+const REVEAL_GAP: Duration = Duration::from_secs(1);
+/// What it says when the scene ends.
+const REVEAL_LINES: [&str; 3] = ["Oh. Look up. That's me now.", "We did that. All of us.", "I think the sky kept a copy of me."];
 
 /// How long the sidebar shows what it just gained.
 const GAIN_SHOWS: Duration = Duration::from_secs(6);
@@ -190,7 +196,41 @@ pub fn key(settings: &Settings) -> String {
 /// buddy comes from another one. Two players on one PC must not get the same.
 fn seed(settings: &Settings) -> String {
     let under = picked_under(settings);
-    if under == pick_key(&settings.install_id) { settings.install_id.clone() } else { under }
+    let seed = if under == pick_key(&settings.install_id) { settings.install_id.clone() } else { under };
+    // After a wipe the roll is a new one, or the same answers (and every
+    // skip) would bring back the same buddy.
+    match settings.buddy_wipe {
+        0 => seed,
+        n => format!("{seed}#{n}"),
+    }
+}
+
+/// The owner's buddy wipe: this PC's buddy goes, and it hatches again. With
+/// `everything` its best score and what it wore go too (the igloo's own part is
+/// `Games::wipe`). Returns whether there was a buddy to take; `None`: this PC
+/// has been through this wipe already.
+pub fn wipe(settings: &mut Settings, wipe: &Wipe) -> Option<bool> {
+    if wipe.number <= settings.buddy_wipe {
+        return None;
+    }
+    let everything = wipe.everything > settings.buddy_wipe;
+    settings.buddy_wipe = wipe.number;
+    let old = &settings.buddy;
+    // None yet, or one that hatched after the wipe while the site was off.
+    if old.name.is_empty() || old.hatched_at >= wipe.at {
+        return Some(false);
+    }
+    let mut memories = Memories::default();
+    memories.quiet = old.memories.quiet;
+    settings.buddy = BuddySave {
+        version: old.version.clone(),
+        pick: old.pick,
+        memories,
+        best: if everything { 0 } else { old.best },
+        wear: old.wear.filter(|_| !everything),
+        ..BuddySave::default()
+    };
+    Some(true)
 }
 
 /// The buddy of these settings: the owner's pick, else who hatched from the
@@ -212,6 +252,7 @@ pub fn of(settings: &Settings) -> Dressed {
         hat,
         // The hat may have been put on at another PC.
         wear: save.wear.filter(|item| !hat.is_some_and(|h| art::same_spot(h, *item))),
+        night: save.night.is_some(),
     }
 }
 
@@ -235,9 +276,9 @@ fn met(seed: &str, done: quiz::Done, hatched: bool, taken: &[Species]) -> Met {
         quiz::Done::Skipped => Met {
             answers: None,
             traits: Vec::new(),
-            // Whoever skips has the id's own buddy, unless somebody else holds
-            // that animal.
-            own: Some(Buddy::of_among(seed, taken)).filter(|b| !hatched && *b != Buddy::of(seed)),
+            // Whoever skips gets the id's own colours and temper, and an animal
+            // nobody holds. It is kept, so more animals later swap nobody's.
+            own: (!hatched).then(|| Buddy::of_among(seed, taken)),
             aura: Aura::of(seed),
         },
     }
@@ -271,6 +312,9 @@ pub fn card(settings: &Settings) -> Option<Card> {
         extra: save.extra,
         feats: save.feats.iter().map(|f| f.word().to_owned()).collect(),
         grown: save.made.stage,
+        // Only so the player's own place in the lineup shows it: the site
+        // ignores what an app says here.
+        night: save.night,
     })
 }
 
@@ -284,7 +328,7 @@ pub fn post(settings: &Settings, doing: Option<Doing>) -> CardPost {
     let status = doing.filter(|_| card.is_some() && !appear_offline);
     let visitors = card.is_some().then_some(!settings.skip_visits);
     let edits = card.is_some();
-    CardPost { card, keep, appear_offline, status, visitors, edits, ..CardPost::default() }
+    CardPost { card, keep, appear_offline, status, visitors, edits, wipe: settings.buddy_wipe, ..CardPost::default() }
 }
 
 /// Why the buddy is awake while everything is up to date.
@@ -341,6 +385,9 @@ pub struct BuddyUi {
     gained: Option<(u32, Instant)>,
     /// It was fed since Banada started: glad, and wide awake.
     happy: bool,
+    /// The scene for a new Starborn, while it plays: when it began and when
+    /// it was last drawn.
+    reveal: Option<(Instant, Instant)>,
     /// Treats in its jar: which tricks it knows.
     jar: u32,
     /// Its page shows the ice around newly unlocked stages break: which
@@ -392,6 +439,7 @@ impl Default for BuddyUi {
             sitting: Default::default(),
             gained: None,
             happy: false,
+            reveal: None,
             jar: 0,
             thaw: None,
             show_updates: false,
@@ -409,6 +457,15 @@ impl Default for BuddyUi {
 }
 
 impl BuddyUi {
+    /// The buddy was wiped: whatever was open about it is closed, and the
+    /// next one gets a fresh block of ice.
+    pub fn start_over(&mut self) {
+        let new = BuddyUi::default();
+        (self.hatch, self.quiz, self.found) = (new.hatch, new.quiz, new.found);
+        (self.how_we_met, self.rerolling, self.rename, self.thaw) = (false, false, None, None);
+        (self.happy, self.jar, self.gained, self.welcomed) = (false, 0, None, None);
+    }
+
     /// The ice is open, but the buddy has no name yet.
     pub fn just_met(&self, settings: &SettingsStore) -> bool {
         self.door(settings.get()) == Door::Hatch && self.hatch.out()
@@ -456,6 +513,8 @@ impl BuddyUi {
             settings.update(|s| {
                 s.buddy.style(|b| b.name = name);
                 s.buddy.since = crate::services::local_date();
+                // `style` has just put the time there.
+                s.buddy.hatched_at = s.buddy.styled;
             });
         }
     }
@@ -712,7 +771,7 @@ impl BuddyUi {
     /// Dozing: nothing to do, nothing to say, no treat to be glad about, and
     /// nothing keeps it up.
     fn asleep(&self) -> bool {
-        self.mood == Mood::UpToDate && self.up.is_none() && !self.happy && !self.jams() && !self.chatting && !self.voice.speaking()
+        self.mood == Mood::UpToDate && self.up.is_none() && !self.happy && !self.jams() && !self.chatting && !self.voice.speaking() && self.reveal.is_none()
     }
 
     /// Its small talk on Home right now, if any. `focused`: the player looks
@@ -803,7 +862,12 @@ impl BuddyUi {
         let pick = self.voice.words_for(self.mood);
         #[cfg(debug_assertions)]
         let focused = focused || self.preview_talk;
-        let small_talk = self.small_talk(ui.ctx(), focused, settings, owner, guest.as_ref());
+        let reveal = self.reveal_at(settings, focused, moves);
+        // Quiet while the scene plays.
+        let small_talk = match reveal {
+            Some(_) => None,
+            None => self.small_talk(ui.ctx(), focused, settings, owner, guest.as_ref()),
+        };
         let mut act = Act::default();
         if moves && focused {
             act = self.act(time, &dressed, size);
@@ -837,7 +901,12 @@ impl BuddyUi {
             scale: act.scale,
         };
         let foot = standing(&dressed, pos2(x, ground - act.lift * k), drawn);
-        art::paint_stage(ui.painter(), &dressed, foot, 92.0 * k, pose, aura_time(ui, &dressed, moves));
+        if let Some(t) = reveal {
+            art::paint_reveal(ui.painter(), &dressed, foot, 92.0 * k, pose, aura_time(ui, &dressed, moves), t);
+            ui.ctx().request_repaint();
+        } else {
+            art::paint_stage(ui.painter(), &dressed, foot, 92.0 * k, pose, aura_time(ui, &dressed, moves));
+        }
         // A parcel stays on the ground while its owner dances.
         let prop_x = if self.jams() { home_x } else { x };
         match company.arrival {
@@ -894,6 +963,8 @@ impl BuddyUi {
         if let Some(words) = small_talk {
             tagged = true;
             speech_tag(ui, tag, tip, &words, None, false);
+        } else if reveal.is_some() {
+            tagged = true;
         } else if self.up == Some(Up::Missing) && !matches!(self.mood, Mood::Installing(_) | Mood::Broke) {
             tagged = true;
             if speech_tag(ui, tag, tip, lines::MISSING, Some("Help it look"), true) {
@@ -925,6 +996,34 @@ impl BuddyUi {
             art::paint_snooze(ui.painter(), place);
         }
         nav
+    }
+
+    /// The moment it turns Starborn, once: how far the scene on Home is (0 to
+    /// 1), or `None` when there is nothing to play. It waits to be looked at;
+    /// left halfway, it starts over. Without animations there is only the
+    /// line.
+    fn reveal_at(&mut self, settings: &mut SettingsStore, focused: bool, moves: bool) -> Option<f32> {
+        let save = &settings.get().buddy;
+        if save.night.is_none() || save.night_played {
+            self.reveal = None;
+            return None;
+        }
+        let now = Instant::now();
+        let going = self.reveal.filter(|(_, seen)| now.duration_since(*seen) < REVEAL_GAP);
+        if going.is_none() && !focused {
+            return None;
+        }
+        let began = going.map_or(now, |(began, _)| began);
+        let t = now.duration_since(began).as_secs_f32() / REVEAL.as_secs_f32();
+        if moves && t < 1.0 {
+            self.reveal = Some((began, now));
+            return Some(t);
+        }
+        self.reveal = None;
+        let line = REVEAL_LINES[self.voice.dice.roll(REVEAL_LINES.len())];
+        self.voice.say(line.to_owned(), now);
+        settings.update(|s| s.buddy.night_played = true);
+        None
     }
 
     /// Where it is in its little act right now. Between tricks nothing
@@ -1092,7 +1191,11 @@ impl BuddyUi {
                     let save = settings.get().buddy.clone();
                     let b = dressed.buddy;
                     // "Penguin · nosy · grown", not "grown penguin" after "Penguin".
-                    let age = if dressed.stage < Stage::Grown { dressed.stage.name(b.species) } else { dressed.stage.label() };
+                    let age = match dressed.stage {
+                        _ if dressed.night => "starborn",
+                        s if s < Stage::Grown => s.name(b.species),
+                        s => s.label(),
+                    };
                     ui.label(RichText::new(&save.name).font(text_strong(17.0)).color(kit::WARM_WHITE));
                     ui.label(
                         RichText::new(format!("{} · {} · {}", b.species.label(), b.temper.label().to_lowercase(), age.to_lowercase()))
@@ -1281,6 +1384,7 @@ impl BuddyUi {
             hats: hat.map(|h| vec![h.word().to_owned()]),
             wearing: hat.map(|h| h.word().to_owned()),
             purse: None,
+            night: None,
         };
         settings.update(|s| {
             s.buddy.edit(&edit, now);
@@ -1567,6 +1671,27 @@ mod tests {
     }
 
     #[test]
+    fn a_wipe_takes_the_buddy_once_and_the_next_roll_is_new() {
+        let mut s = Settings { install_id: "0123456789abcdef0123456789abcdef".into(), ..Settings::default() };
+        s.buddy = BuddySave { name: "Pixel".into(), days: 40, best: 900, hats: vec![Hat::Toque], wear: Some(Item::BowTie), ..BuddySave::default() };
+        s.buddy.memories.quiet = true;
+        let before = seed(&s);
+        let first = Wipe { number: 1, at: 500, everything: 0 };
+        assert_eq!(wipe(&mut s, &first), Some(true));
+        assert_eq!((s.buddy.name.as_str(), s.buddy.days, s.buddy.best, s.buddy.wear), ("", 0, 900, Some(Item::BowTie)));
+        assert!(s.buddy.hats.is_empty() && s.buddy.memories.quiet);
+        assert_ne!(seed(&s), before);
+        s.buddy.name = "Bolt".into();
+        s.buddy.hatched_at = 600;
+        assert_eq!(wipe(&mut s, &first), None, "only once");
+        // It hatched after the second one, while the site was off.
+        assert_eq!(wipe(&mut s, &Wipe { number: 2, at: 550, everything: 0 }), Some(false));
+        // Slept through a full wipe and a plain one: still a full one.
+        assert_eq!(wipe(&mut s, &Wipe { number: 4, at: 700, everything: 3 }), Some(true));
+        assert_eq!((s.buddy.best, s.buddy.wear, s.buddy_wipe), (0, None, 4));
+    }
+
+    #[test]
     fn what_matters_most_shows() {
         let facts = |updates, working, server_asleep| Facts { updates, working, server_asleep, friend_in: false };
         assert_eq!(mood(false, &Facts { friend_in: true, ..facts(0, None, true) }), Mood::FriendIn);
@@ -1591,6 +1716,29 @@ mod tests {
                 assert!(with.arrival.is_none() && with.guest - 40.0 >= HOME_X + size / 2.0 && with.line > with.guest, "{mood:?}");
             }
         }
+    }
+
+    #[test]
+    fn the_scene_plays_once_and_only_while_looked_at() {
+        let mut settings = store();
+        let mut ui = BuddyUi::default();
+        assert_eq!(ui.reveal_at(&mut settings, true, true), None);
+        settings.update(|s| s.buddy.night = Some(5));
+        // Not looked at: it waits.
+        assert_eq!(ui.reveal_at(&mut settings, false, true), None);
+        assert!(!settings.get().buddy.night_played && !ui.voice.speaking());
+        let t = ui.reveal_at(&mut settings, true, true).unwrap();
+        assert!(t < 0.1 && !settings.get().buddy.night_played);
+        let began = Instant::now().checked_sub(REVEAL).unwrap();
+        ui.reveal = Some((began, Instant::now()));
+        assert_eq!(ui.reveal_at(&mut settings, true, true), None);
+        assert!(settings.get().buddy.night_played && ui.voice.speaking());
+        assert_eq!(ui.reveal_at(&mut settings, true, true), None, "once");
+        // Without animations: only the line.
+        let mut ui = BuddyUi::default();
+        settings.update(|s| s.buddy.night_played = false);
+        assert_eq!(ui.reveal_at(&mut settings, true, false), None);
+        assert!(settings.get().buddy.night_played && ui.voice.speaking());
     }
 
     #[test]
@@ -1711,7 +1859,7 @@ mod tests {
     }
 
     #[test]
-    fn whoever_skips_gets_the_ids_own_buddy() {
+    fn whoever_skips_gets_a_buddy_that_is_kept() {
         let ctx = egui::Context::default();
         kit::setup(&ctx);
         let mut settings = store();
@@ -1723,7 +1871,9 @@ mod tests {
         let mut pal = still();
         assert!(pal.has_the_window(&settings) && !needs_aura(settings.get()));
         click(&mut pal, &mut settings, &ctx, SKIP);
-        assert_eq!(of(settings.get()).buddy, Buddy { aura: Some(Aura::of(&id)), ..Buddy::of(&id) });
+        let hatched = Buddy::of_among(&id, &[]);
+        assert_eq!(settings.get().buddy.met.as_ref().and_then(|m| m.own), Some(hatched));
+        assert_eq!(of(settings.get()).buddy, Buddy { aura: Some(Aura::of(&id)), ..hatched });
         // On to the ice, also after a restart.
         assert!(pal.quiz.is_none() && pal.has_the_window(&settings));
         let mut again = still();
