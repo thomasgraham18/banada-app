@@ -211,14 +211,14 @@ fn board(ui: &mut egui::Ui, rect: Rect, view: &View, table: &Table, chosen: &mut
         let galley = painter.layout_job(job);
         painter.galley(top, galley, color);
     };
-    for space in 0..BOARD.len() {
+    for (space, &at) in BOARD.iter().enumerate() {
         let r = tile(space);
-        let spot = match BOARD[space] {
+        let spot = match at {
             Space::Spot(s) => Some(s),
             _ => None,
         };
         let owner = spot.and_then(|s| view.spots[s].owner);
-        let line = owner.map_or_else(|| kit::pal::muted().gamma_multiply(0.5), |o| colour(o));
+        let line = owner.map_or_else(|| kit::pal::muted().gamma_multiply(0.5), colour);
         kit::paint::neon_rect(&painter, r, if owner.is_some() { 1.6 } else { 1.0 }, line, if owner.is_some() { 0.5 } else { 0.0 });
         wrapped(&painter, pos2(r.center().x, r.top() + 2.0), label(space), if spot.is_some() { kit::pal::text() } else { kit::accent() });
         let Some(s) = spot else { continue };

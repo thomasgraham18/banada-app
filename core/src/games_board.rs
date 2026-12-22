@@ -408,7 +408,7 @@ impl Game {
     /// he is a pebble off. Returns what moved.
     fn bank(&mut self, seat: usize, what: For, right: i32, dice: &mut Dice) -> i32 {
         let p = &mut self.players[seat];
-        if p.payments % 4 == 0 {
+        if p.payments.is_multiple_of(4) {
             p.fiddle = dice(4);
         }
         // One in each block of four, unless it is small or the buddy is skint.
