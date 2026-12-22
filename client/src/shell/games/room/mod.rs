@@ -203,12 +203,12 @@ impl GameRoom {
                 match there {
                     Some(room) => {
                         if room.your.is_none() {
-                            self.send(Ask::Sit { room: room.id });
+                            self.send(Ask::Sit { room: room.id, pot: None });
                         }
                         self.at = Some((room.id, None));
                     }
                     None => {
-                        self.send(Ask::Open { game, invite: Vec::new(), options: Value::Null });
+                        self.send(Ask::Open { game, invite: Vec::new(), options: Value::Null, pot: None });
                         self.wanted = Some(game);
                     }
                 }
@@ -335,7 +335,7 @@ impl GameRoom {
                         let may = room.your.is_some() || !room.started || room.view.is_some();
                         if may && kit::secondary_button(ui, label, true) {
                             if room.your.is_none() && !room.started {
-                                self.send(Ask::Sit { room: room.id });
+                                self.send(Ask::Sit { room: room.id, pot: None });
                             }
                             self.at = Some((room.id, None));
                         }
@@ -358,7 +358,7 @@ impl GameRoom {
                 let options = screen.options(ui);
                 ui.horizontal(|ui| {
                     if kit::primary_button(ui, "Open a table", self.service.is_some()) {
-                        self.send(Ask::Open { game: kind.game, invite: Vec::new(), options: options.clone() });
+                        self.send(Ask::Open { game: kind.game, invite: Vec::new(), options: options.clone(), pot: None });
                         self.wanted = Some(kind.game);
                     }
                     if kit::secondary_button(ui, "Against buddies", true) {
@@ -413,7 +413,7 @@ impl GameRoom {
                     }
                 });
             } else if room.your.is_none() && kit::primary_button(ui, "Join", true) {
-                self.send(Ask::Sit { room: id });
+                self.send(Ask::Sit { room: id, pot: None });
             }
             return;
         }

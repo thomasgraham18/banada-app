@@ -166,7 +166,7 @@ impl Store {
         let style = self.style(key);
         let at = |rooms: &[Room], id| rooms.iter().position(|r| r.id == id);
         let done = match ask {
-            Ask::Open { game, invite, options } => {
+            Ask::Open { game, invite, options, pot: _ } => {
                 let invited: Vec<String> = invite.iter().filter_map(|p| self.site_key(p)).filter(|k| k != key).collect();
                 // Asking only people who aren't there is not asking everyone.
                 let lost = !invite.is_empty() && invited.is_empty();
@@ -181,7 +181,7 @@ impl Store {
                     _ => false,
                 }
             }
-            Ask::Sit { room } => {
+            Ask::Sit { room, pot: _ } => {
                 let free = self.open_to(key);
                 at(&self.rooms, room).is_some_and(|i| free && self.rooms[i].sit(key, now))
             }
@@ -191,6 +191,7 @@ impl Store {
                 at(&self.rooms, room).is_some_and(|i| self.rooms[i].start(key, &free, usize::from(buddies), now, &mut dice))
             }
             Ask::Play { room, m } => at(&self.rooms, room).is_some_and(|i| self.rooms[i].play(key, &m, now, &mut dice)),
+            Ask::PotGot { .. } => false,
             Ask::Night { ask } => {
                 let changed = self.book.ask(key, ask, now / 1000, local_day);
                 // A seat or a tick may close the vote.
@@ -440,7 +441,7 @@ mod tests {
     }
 
     fn open(invite: &[&str]) -> Ask {
-        Ask::Open { game: NightGame::Cards, invite: invite.iter().map(|s| (*s).to_owned()).collect(), options: Value::Null }
+        Ask::Open { game: NightGame::Cards, invite: invite.iter().map(|s| (*s).to_owned()).collect(), options: Value::Null, pot: None }
     }
 
     #[test]
@@ -453,7 +454,7 @@ mod tests {
         let seen = s.answer("site-b", "pc", 0);
         assert_eq!(seen.rooms[0].host.as_deref(), Some("a"));
         assert!(!serde_json::to_string(&seen).unwrap().contains("site-"));
-        s.act("site-b", Ask::Sit { room: id }, 0);
+        s.act("site-b", Ask::Sit { room: id, pot: None }, 0);
         s.act("site-a", Ask::Start { room: id, buddies: 0 }, 0);
         s.save();
         let mut back = store(&dir);

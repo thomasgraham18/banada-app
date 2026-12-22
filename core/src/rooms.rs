@@ -18,6 +18,7 @@ use serde_json::Value;
 
 use crate::{
     buddy::Temper,
+    pot::Pot,
     gamenight_result::{Finished, Moment, NightGame},
 };
 
@@ -69,6 +70,8 @@ pub trait Rules: Serialize + DeserializeOwned + Send + Sized + 'static {
     /// limit from the room (a day-long game, or one with its own clock). Nor
     /// is there one with a single friend at the table: nobody is kept waiting.
     const TURN_SECS: Option<u32>;
+    /// May friends play it for shells (`crate::pot`)?
+    const POT: Pot = Pot::Never;
     /// Friends without a seat are sent `view(None)` and may watch.
     const WATCHABLE: bool = false;
 
@@ -190,6 +193,7 @@ pub struct GameKind {
     pub fill: usize,
     pub turn_secs: Option<u32>,
     pub watchable: bool,
+    pub pot: Pot,
     new: fn(usize, &Value, u64, &mut Dice) -> Box<dyn Board>,
     load: fn(Value) -> Option<Box<dyn Board>>,
 }
@@ -211,6 +215,7 @@ impl GameKind {
             fill: R::FILL_SEATS,
             turn_secs: R::TURN_SECS,
             watchable: R::WATCHABLE,
+            pot: R::POT,
             new: new::<R>,
             load: load::<R>,
         }
@@ -509,6 +514,8 @@ impl Room {
             your,
             started: self.board.is_some(),
             over: self.ended.is_some(),
+            stake: None,
+            settling: false,
             winners: board.and_then(|b| b.winners()).unwrap_or_default(),
             turn,
             left_ms: left,
