@@ -631,7 +631,8 @@ impl Lineup {
         if !taken.is_empty() {
             answer["taken"] = serde_json::json!(taken.iter().map(|s| s.word()).collect::<Vec<_>>());
         }
-        if let Some(me) = people.accounts.me(id, keep) {
+        if let Some(mut me) = people.accounts.me(id, keep) {
+            crate::mc_friends::fill(self.dir.parent().unwrap_or(&self.dir), &people.accounts, id, &mut me);
             answer["me"] = serde_json::to_value(me).map_err(|_| Refused::Bad)?;
         }
         if !gifts.is_empty() {

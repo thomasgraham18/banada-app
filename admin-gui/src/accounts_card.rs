@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use banada_admin::{
     access::Access,
     accounts::{self, Account, Accounts, ApprovedBy},
+    mc_friends::{self, McSettings},
     usage::{self, Friend},
 };
 use banada_ui::{self as kit, portrait::Portraits, Tone};
@@ -25,6 +26,10 @@ pub struct AccountsUi {
     /// Names being typed.
     names: BTreeMap<String, String>,
     portraits: Portraits,
+    /// The switch for the Minecraft whitelist, and the server's folder.
+    minecraft: McSettings,
+    /// Why the list for the server couldn't be written.
+    minecraft_problem: Option<String>,
 }
 
 /// What was pressed. The first is always whose (their Discord id).
@@ -40,6 +45,11 @@ pub enum Action {
     SignOut(String, String),
     /// Give them the buddy of this PC.
     BuddyOf(String, String),
+    /// Whitelist friends on the Minecraft server, or stop.
+    Minecraft(bool),
+    ChooseServer,
+    /// Unlink someone's Minecraft name.
+    ClearName(String),
 }
 
 impl AccountsUi {
@@ -62,8 +72,18 @@ impl AccountsUi {
 pub fn load(app: &mut App) {
     let read = app.ws.as_ref().map_or(Ok(Accounts::default()), |ws| Accounts::read(&usage::dir_for_site(&ws.site())));
     let labels = app.ws.as_ref().map(|ws| usage::load_labels(&usage::dir_for_site(&ws.site()))).unwrap_or_default();
+    let (minecraft, problem) = match &app.ws {
+        Some(ws) => {
+            let mut minecraft = McSettings::load(&ws.root);
+            // Offered, not saved: the folder the Server page runs.
+            minecraft.server = minecraft.server.or_else(|| app.config.mc.server.clone());
+            (minecraft, mc_friends::export(&ws.root).err())
+        }
+        None => Default::default(),
+    };
     let ui = &mut app.accounts;
     ui.labels = labels;
+    (ui.minecraft, ui.minecraft_problem) = (minecraft, problem);
     (ui.all, ui.error) = match read {
         Ok(all) => (all, None),
         Err(e) => (Accounts::default(), Some(e)),
@@ -106,6 +126,9 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AccountsUi, access: &Access, friends:
             )
             .color(DESC),
         );
+        if let Some(a) = minecraft_switch(ui, &state.minecraft, state.minecraft_problem.as_deref()) {
+            action = Some(a);
+        }
         let now = usage::now_secs();
         for (id, account) in &state.all.accounts {
             ui.add_space(10.0);
@@ -113,7 +136,8 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AccountsUi, access: &Access, friends:
             ui.add_space(10.0);
             let typed = state.names.entry(id.clone()).or_insert_with(|| account.label.clone().unwrap_or_default());
             let asking = state.asking.as_ref() == Some(id);
-            if let Some(a) = person(ui, id, account, &state.all, friends, now, asking, typed, &mut state.portraits) {
+            let minecraft = state.minecraft.on;
+            if let Some(a) = person(ui, id, account, &state.all, friends, now, asking, typed, &mut state.portraits, minecraft) {
                 action = Some(a);
             }
         }
@@ -127,6 +151,36 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AccountsUi, access: &Access, friends:
             ui.label(RichText::new("Their Banada still works as before, until signing in is needed (Health page).").color(MUTED));
         }
     });
+    action
+}
+
+/// The switch, and which server it is about.
+fn minecraft_switch(ui: &mut egui::Ui, settings: &McSettings, problem: Option<&str>) -> Option<Action> {
+    let mut action = None;
+    ui.add_space(10.0);
+    let folder = settings.server.as_ref().map(|p| p.display().to_string());
+    ui.horizontal(|ui| {
+        let mut on = settings.on;
+        if ui.add_enabled(folder.is_some(), egui::Checkbox::new(&mut on, "Whitelist friends on my Minecraft server")).changed() {
+            action = Some(Action::Minecraft(on));
+        }
+        if outline_button(ui, "Choose server folder…", true) {
+            action = Some(Action::ChooseServer);
+        }
+    });
+    let words = match &folder {
+        Some(folder) => format!(
+            "{folder}. Friends with your chosen role, or whom you approve, are added once they save their Minecraft \
+             name. Names you added by hand are never removed. Nothing proves a saved name is \
+             theirs, so clear a wrong one. Turning this off leaves everyone on the whitelist. Keep Whitelist on in the \
+             server's settings, or anyone can join."
+        ),
+        None => "Choose the folder your Minecraft server runs from first.".to_owned(),
+    };
+    ui.label(RichText::new(words).color(MUTED));
+    if let Some(problem) = problem {
+        ui.label(RichText::new(problem).color(RED));
+    }
     action
 }
 
@@ -150,6 +204,7 @@ fn person(
     asking: bool,
     typed: &mut String,
     portraits: &mut Portraits,
+    minecraft: bool,
 ) -> Option<Action> {
     let mut action = None;
     let who = || id.to_owned();
@@ -183,6 +238,25 @@ fn person(
             ui.label(RichText::new(format!("{known_as} on Discord")).color(MUTED));
         });
     });
+    let linked = account.minecraft.as_ref().and_then(|m| m.name.as_deref());
+    if minecraft || linked.is_some() {
+        let ((), clear) = kit::split_row(
+            ui,
+            |ui| {
+                let words = match linked {
+                    Some(name) if account.may_play() => format!("Minecraft: {name}"),
+                    Some(name) if account.approved => format!("Minecraft: {name} · not whitelisted until you press Keep approved"),
+                    Some(name) => format!("Minecraft: {name} · not whitelisted"),
+                    None => "No Minecraft name yet".to_owned(),
+                };
+                ui.label(RichText::new(words).color(DESC));
+            },
+            |ui| linked.is_some() && kit::small_button(ui, "Clear name", true),
+        );
+        if clear {
+            action = Some(Action::ClearName(who()));
+        }
+    }
     for pc in &account.devices {
         let (signed_in, its_buddy) = (all.has_session(pc, now), account.buddy_seed == *pc);
         let ((), (out, buddy)) = kit::split_row(
@@ -262,7 +336,11 @@ pub fn apply(app: &mut App, action: Action) -> bool {
         }
         _ => {}
     }
+    let Some(root) = app.ws.as_ref().map(|ws| ws.root.clone()) else { return false };
     let Some(dir) = app.ws.as_ref().map(|ws| usage::dir_for_site(&ws.site())) else { return false };
+    if matches!(action, Action::Minecraft(_) | Action::ChooseServer) {
+        return change_minecraft(app, &root, &action);
+    }
     let (result, done) = match &action {
         Action::Approve(id) => (accounts::approve(&dir, id), "Approved, with all their PCs."),
         Action::Unapprove(id) => (accounts::unapprove(&dir, id), "Removed their approval, on all their PCs."),
@@ -272,7 +350,8 @@ pub fn apply(app: &mut App, action: Action) -> bool {
         Action::Rename(id, name) => (accounts::rename(&dir, id, name), "Saved the name."),
         Action::SignOut(_, pc) => (accounts::sign_out_device(&dir, pc), "Signed that PC out."),
         Action::BuddyOf(id, pc) => (accounts::use_buddy_of(&dir, id, pc), "They have that buddy now. Its name, days and hats stay."),
-        Action::AskBlock(_) | Action::CancelBlock => return false,
+        Action::ClearName(id) => (accounts::clear_minecraft(&dir, id), "Unlinked their Minecraft name."),
+        Action::AskBlock(_) | Action::CancelBlock | Action::Minecraft(_) | Action::ChooseServer => return false,
     };
     app.accounts.asking = None;
     if let Action::Rename(id, _) = &action {
@@ -284,6 +363,23 @@ pub fn apply(app: &mut App, action: Action) -> bool {
         Ok(()) => (done.to_owned(), false),
         Err(e) => (format!("That didn't work: {e}"), true),
     });
+    true
+}
+
+/// The switch or the folder.
+fn change_minecraft(app: &mut App, root: &std::path::Path, action: &Action) -> bool {
+    let mut settings = app.accounts.minecraft.clone();
+    match action {
+        Action::Minecraft(on) => settings.on = *on,
+        Action::ChooseServer => {
+            let Some(folder) = rfd::FileDialog::new().set_title("Choose your Minecraft server's folder").pick_folder() else { return false };
+            settings.server = Some(folder);
+        }
+        _ => return false,
+    }
+    if let Err(e) = mc_friends::change_settings(root, &settings) {
+        app.status = Some((format!("That didn't work: {e}"), true));
+    }
     true
 }
 

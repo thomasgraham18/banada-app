@@ -22,6 +22,7 @@ mod smalltalk;
 pub mod talk;
 pub mod tricks;
 mod unhinged;
+mod unlocks;
 pub mod visit;
 
 use std::time::{Duration, Instant};
@@ -295,6 +296,7 @@ pub fn aura_time(ui: &egui::Ui, d: &Dressed, moves: bool) -> Option<f64> {
 
 /// Enough treats this week: a bonus day.
 pub use growth::treated;
+pub use unlocks::Opened;
 
 /// What friends may see of it. `None`: not met yet, or the player turned
 /// usage off.
@@ -354,6 +356,8 @@ pub struct BuddyUi {
     how_we_met: bool,
     /// Its page asks "really?" before the one reroll.
     rerolling: bool,
+    /// The part of its page shown.
+    pub(super) tab: page::Tab,
     up: Option<Up>,
     pub mood: Mood,
     /// Who came in last: they stand beside it while it waves.
@@ -428,6 +432,7 @@ impl Default for BuddyUi {
             found: false,
             how_we_met: false,
             rerolling: false,
+            tab: Default::default(),
             up: None,
             mood: Mood::UpToDate,
             visitor: None,
@@ -526,6 +531,8 @@ impl BuddyUi {
                 s.buddy.since = crate::services::local_date();
                 // `style` has just put the time there.
                 s.buddy.hatched_at = s.buddy.styled;
+                s.buddy.gradual = Some(true);
+                s.buddy.told_open = 0;
             });
         }
     }
@@ -718,8 +725,13 @@ impl BuddyUi {
         if !has_buddy(settings.get()) {
             return;
         }
+        // A buddy that was already here keeps everything.
+        if settings.get().buddy.gradual.is_none() {
+            settings.update(|s| s.buddy.gradual = Some(false));
+        }
         if open {
             growth::another_day(settings, notes, &local_date());
+            self.announce_openings(settings, notes);
         }
         self.visits(open, settings);
         if settings.get().buddy.version != env!("CARGO_PKG_VERSION") {
@@ -746,6 +758,21 @@ impl BuddyUi {
         .filter_map(|(feat, now)| now.then_some(feat))
         .collect();
         growth::achieve(&seen, settings, notes);
+    }
+
+    /// Say so, once, when something new has opened.
+    fn announce_openings(&mut self, settings: &mut SettingsStore, notes: &mut Notifications) {
+        let save = &settings.get().buddy;
+        let Some((told, news)) = Opened::news(save) else { return };
+        let name = save.name.clone();
+        let quiet = save.memories.quiet;
+        for new in news {
+            notes.push(crate::services::notify::Level::Success, new.title(&name), new.words());
+            if !quiet {
+                self.voice.say(new.said().to_owned(), Instant::now());
+            }
+        }
+        settings.update(|s| s.buddy.told_open = told);
     }
 
     /// What plays on this PC. Returns how soon to call this again.
@@ -1282,7 +1309,8 @@ impl BuddyUi {
                     ui.add_space(space::XS);
                     ui.horizontal_wrapped(|ui| {
                         let about = format!("All about {}", save.name);
-                        let pages = games::PLACES.iter().map(|(page, name, _)| (*page, *name)).chain([(Page::Buddy, about.as_str())]);
+                        let opened = Opened::of(&save);
+                        let pages = games::PLACES.iter().filter(|(page, ..)| opened.has(*page)).map(|(page, name, _)| (*page, *name)).chain([(Page::Buddy, about.as_str())]);
                         for (page, name) in pages {
                             if kit::small_button(ui, name, true) {
                                 nav = Some(Nav::Go(page));

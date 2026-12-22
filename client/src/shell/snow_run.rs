@@ -276,7 +276,7 @@ impl SnowRun {
                         });
                     },
                 );
-                nav = super::games::games_row(ui, Page::SnowRun);
+                nav = super::games::games_row(ui, Page::SnowRun, buddy::Opened::of(&settings.get().buddy), &settings.get().buddy.name);
                 ui.add_space(space::M);
                 let width = ui.available_width().min(SCENE.x);
                 let (rect, response) = ui.allocate_exact_size(vec2(width, width * SCENE.y / SCENE.x), Sense::click_and_drag());
@@ -482,10 +482,17 @@ fn words(ui: &mut egui::Ui, settings: &SettingsStore, dressed: Dressed, friends:
                 "Space to hop the ice spikes, hold to belly-slide under icicles. Fish add to your score, and 25 of them \
                  are a sardine for the Pantry (3 a day). You pass an igloo door every 250 m, and the night gets faster.",
             ),
-            (
-                "Or Polar Pulse?",
-                "Snow Run goes on until you hit something, and friends' best slides are on the board. Polar Pulse has levels set to music.",
-            ),
+            if buddy::Opened::of(&settings.get().buddy).has(Page::PolarPulse) {
+                (
+                    "Or Polar Pulse?",
+                    "Snow Run goes on until you hit something, and friends' best slides are on the board. Polar Pulse has levels set to music.",
+                )
+            } else {
+                (
+                    "Later",
+                    "Snow Run goes on until you hit something, and friends' best slides are on the board. Polar Pulse, with levels set to music, thaws in a few days.",
+                )
+            },
         ]) {
             kit::eyebrow(ui, title);
             ui.add_space(space::XS);

@@ -27,7 +27,7 @@ impl Market {
         let week = rules::week_of(&today);
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             kit::page_scroll(ui, |ui| {
-                nav = header(ui, Page::SnowMarket, "Open all night", "Snow Market", desk.igloo.get());
+                nav = header(ui, Page::SnowMarket, "Open all night", "Snow Market", desk.igloo.get(), (Opened::of(&desk.settings.get().buddy), &desk.name()));
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = space::S;
                     for tab in Tab::ALL {

@@ -215,7 +215,7 @@ impl Bricks {
                 });
             },
         );
-        let nav = games_row(ui, Page::Bricks);
+        let nav = games_row(ui, Page::Bricks, Opened::of(&desk.settings.get().buddy), &desk.name());
         ui.add_space(space::M);
         nav
     }

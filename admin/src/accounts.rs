@@ -349,6 +349,8 @@ impl Accounts {
             pick_key: pick_key(&a.buddy_seed),
             suggested_name: Buddy::suggested_name(&a.buddy_seed).to_owned(),
             keep,
+            // Filled by `mc_friends::fill`, which knows the owner's switch.
+            minecraft: None,
         })
     }
 }
@@ -599,6 +601,52 @@ pub fn set_blocked(dir: &Path, id: &str, blocked: bool) -> std::io::Result<()> {
         a.blocked = blocked;
         if blocked {
             all.sessions.retain(|_, s| s.account != id);
+        }
+        Ok(())
+    })
+}
+
+/// A friend may change their Minecraft name this often in `NAME_WINDOW`.
+pub const NAME_CHANGES: usize = 3;
+pub const NAME_WINDOW: u64 = 7 * DAY;
+
+/// Why a Minecraft name wasn't linked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotLinked {
+    /// Linked to somebody else, also if they are blocked.
+    Taken,
+    TooOften,
+}
+
+/// Link a Minecraft account (already looked up) to theirs. `Ok(true)`: it is
+/// new. One Minecraft account goes with one friend.
+pub fn set_minecraft(dir: &Path, id: &str, uuid: &str, name: &str, now: u64) -> std::io::Result<Result<bool, NotLinked>> {
+    change(dir, |all| {
+        let theirs = |a: &Account| a.minecraft.as_ref().and_then(|m| m.uuid.as_deref()) == Some(uuid);
+        if all.accounts.iter().any(|(other, a)| other != id && theirs(a)) {
+            return Ok(Err(NotLinked::Taken));
+        }
+        let a = all.accounts.get_mut(id).ok_or_else(unknown)?;
+        let same = theirs(a);
+        let link = a.minecraft.get_or_insert_default();
+        link.changes.retain(|at| now.saturating_sub(*at) < NAME_WINDOW);
+        if !same {
+            if link.changes.len() >= NAME_CHANGES {
+                return Ok(Err(NotLinked::TooOften));
+            }
+            link.changes.push(now);
+        }
+        (link.uuid, link.name) = (Some(uuid.to_owned()), Some(name.to_owned()));
+        Ok(Ok(!same))
+    })
+}
+
+/// Unlink: by the friend or the owner. The count of changes stays.
+pub fn clear_minecraft(dir: &Path, id: &str) -> std::io::Result<()> {
+    change(dir, |all| {
+        let a = all.accounts.get_mut(id).ok_or_else(unknown)?;
+        if let Some(link) = &mut a.minecraft {
+            (link.uuid, link.name) = (None, None);
         }
         Ok(())
     })

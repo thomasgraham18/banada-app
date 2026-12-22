@@ -15,6 +15,9 @@ Semantic Versioning.
 - **Treats as gifts.** Send your buddy over with a sardine or a salmon for your friend, paid in shells, up to three a
   week. Shells themselves never move between friends.
 - Both need the new site server and the new Banada on both ends.
+- **A new buddy's things open as it grows.** It starts with Snow Run, the Pantry and Igloo 21. Polar Pulse and Brick
+  by Brick thaw after a few days together, and the Snow Market once it has grown up a stage. The buddy tells you when
+  something opens. Buddies that are already here keep everything.
 - Playing a Steam or Epic game you installed mods for through Banada now helps your buddy grow, like a Minecraft pack.
 - Your buddy now grows from playing with it: a few minutes in any of its games, or a visit sent or received.
 - A new buddy starts with 100 shells, and Igloo 21 says what the game is before your first hand.
@@ -29,6 +32,9 @@ Semantic Versioning.
   on the stall, how many things rest each Monday now varies.
 
 ### Changed
+- The buddy's page has three tabs: Today, Collection and About.
+- The "Mini-games" entry in the sidebar is now your buddy's name. It opens the buddy's page, with the games, the
+  Pantry and the Snow Market from there.
 - Home: your friends now stand right under the bear, as its village, before the Wrapped parcel and the greeting. In a
   low window the bear and the village are drawn smaller, and the parcel and greeting take one row each, so Play (or the
   cards) is in sight without scrolling.
@@ -75,6 +81,10 @@ Semantic Versioning.
   with enough memory now gets a fitting amount.
 
 ### Added
+- **Friends get onto your Minecraft server by themselves.** Turn it on in Banada Admin (Usage, People). A friend
+  with your chosen Discord role, or whom you approve, types their Minecraft name in Settings and is whitelisted.
+  Removing their approval or blocking them takes them off again; names you added by hand are never removed.
+  Needs the new site server, Banada Admin, Banada and Banada Panel.
 - **Banada Wrapped, "The First Winter":** until January 31 a wrapped parcel waits on Home. Up to four cards told
   by your buddy, then a postcard to copy or save as a picture. You choose what goes on it (friends' names are off
   unless you turn them on), and nothing leaves your PC.
@@ -110,6 +120,7 @@ Semantic Versioning.
 - Banada, Banada Admin and Banada Panel: screen readers can now read the buttons, links and other controls.
 
 ### Fixed
+- **Banada Panel:** the Players tab follows who is online again on Minecraft 26.4, which words its messages differently.
 - Banada Admin: in a low window, the version at the bottom of the side bar no longer sits on top of "Health".
 - Banada Admin: in a small window, the Mods page fits: its buttons and links no longer run off the right edge or
   over each other.
