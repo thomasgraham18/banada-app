@@ -103,11 +103,18 @@ class Rig:
         spans = {}
         for o, line in chains.items():   # each link's place in the world, and its parent
             names = [n for n, _ in line[:-1]]; ps = [o.matrix_world @ Vector(p) for _, p in line[:-1]] + [o.matrix_world @ Vector(line[-1])]
-            up = s._bone(o.parent, joints)
+            q = o.parent
+            while q and s._bone(q, joints) in names: q = q.parent      # inside its own last link, as a claw's arm is
+            up = s._bone(q, joints)
             for n, p in zip(names, ps):
                 s.bones[n] = (p, s.bones[n][1] if n in s.bones else up); up = n
             spans[o] = (names, ps)
         for n, (b, p) in spots.items(): s.bones['at_' + n] = (Vector(p), b)
+        for n in s.bones:
+            seen, k = [], n
+            while k != 'root':
+                if k in seen or k not in s.bones or not s.bones[k][1]: raise ValueError(f'bone {n} does not lead back to root: ' + ' < '.join(seen + [str(k)]))
+                seen.append(k); k = s.bones[k][1]
         arm = s.arm = bpy.data.objects.new('buddy', bpy.data.armatures.new('buddy')); bpy.context.scene.collection.objects.link(arm)
         bpy.context.view_layer.objects.active = arm; bpy.ops.object.mode_set(mode='EDIT')
         for n, (p, _) in s.bones.items(): e = arm.data.edit_bones.new(n); e.head = p; e.tail = p + Vector((0, 0, 1)); e.roll = 0
