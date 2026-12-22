@@ -3,8 +3,8 @@
 //! through the `Feature` trait and never looks at their ids' meaning.
 
 mod activity;
-mod buddy;
-mod games;
+pub(crate) mod buddy;
+pub(crate) mod games;
 mod help_bar;
 mod check_page;
 mod credits;

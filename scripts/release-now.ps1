@@ -448,13 +448,15 @@ function Since-Public {
         Where-Object { [version]$_ -gt [version]$publicVersion }
     (@("Unreleased") + @($names) | ForEach-Object { Changelog-Section $_ } | Where-Object { $_ }) -join "`r`n`r`n"
 }
+# The end of a sentence: not the full stop of "Mr. Walrus".
+$sentenceEnd = '(?<!\bMr)(?<!\bMrs)(?<!\bMs)(?<!\bDr)[.!?]'
 # The entries friends would notice: all but "Behind the scenes" and the owner-only tools.
 function Friend-Entries($section) {
     $section = $section -replace '(?ms)^### Behind the scenes[^\r\n]*(\r?\n.*?)?(?=^### |\z)', ''
     foreach ($m in [regex]::Matches($section, '(?ms)^- (.*?)(?=^- |^#|\z)')) {
         $text = ($m.Groups[1].Value -replace '\s+', ' ').Trim()
         # "**Buddies page in Banada Admin:** ..." is owner-only; a mention further on isn't.
-        $title = [regex]::Match($text, '^\*\*.*?\*\*|^.*?[.!?](?=\s|$)|^.*$').Value
+        $title = [regex]::Match($text, "^\*\*.*?\*\*|^.*?$sentenceEnd(?=\s|`$)|^.*`$").Value
         if ($title -notmatch 'Banada (Admin|Panel|Bot)') { @{ Text = $text; Title = $title } }
     }
 }
@@ -468,7 +470,7 @@ function Friend-Notes($section, $titles) {
         # A bold title that is a whole sentence says little alone: take the next one too.
         $count = if ($title -match '[.!?]\*\*$') { 2 } else { 1 }
         $text = $text -replace '\*\*|`', ''
-        $notes += "- " + [regex]::Match($text, "^(.*?[.!?](\s+|$)){1,$count}|^.*$").Value.Trim()
+        $notes += "- " + [regex]::Match($text, "^(.*?$sentenceEnd(\s+|$)){1,$count}|^.*$").Value.Trim()
     }
     if (-not $notes.Count) { $notes = @($titles | Select-Object -First 12 | ForEach-Object { "- $_" }) }
     $notes -join "`r`n"

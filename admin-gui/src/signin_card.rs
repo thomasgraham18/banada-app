@@ -47,6 +47,16 @@ fn list_roles(s: &mut SignInUi, ws: &Path, egui: egui::Context) {
     s.listing = Some(rx);
 }
 
+/// (id, name) of the server's roles, asking the bot the first time. Empty
+/// until it has answered, and if it can't.
+pub fn server_roles(s: &mut SignInUi, ws: &Path, egui: &egui::Context) -> Vec<(String, String)> {
+    if s.roles.is_none() && s.listing.is_none() {
+        list_roles(s, ws, egui.clone());
+    }
+    let listed = s.roles.as_ref().and_then(|r| r.as_ref().ok());
+    listed.into_iter().flatten().map(|r| (r.id.clone(), r.name.clone())).collect()
+}
+
 /// Who would lose a standing approval over choosing `new`, in words: those let
 /// in without the owner, unless they have that role.
 fn change_words(all: &Accounts, saved: Option<&ChosenRole>, new: Option<&ChosenRole>) -> Vec<String> {

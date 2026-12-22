@@ -23,7 +23,7 @@ use serde_json::Value;
 use super::levels;
 
 mod arrivals;
-mod board;
+pub(crate) mod board;
 mod lines;
 #[cfg(test)]
 mod made_up;

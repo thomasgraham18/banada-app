@@ -216,6 +216,10 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let mut rename: Option<(String, String)> = None;
     let people = &mut app.accounts;
     let mut person: Option<crate::accounts_card::Action> = None;
+    let roles = match &app.ws {
+        Some(ws) if app.usage_tab == Tab::People => crate::signin_card::server_roles(&mut app.signin, &ws.root, &app.egui),
+        _ => Vec::new(),
+    };
     let (games_now, own_pcs) = (&app.open_games, app.own_pcs);
     let mut games: Option<open_games::Choice> = None;
     let friends: &[Friend] = app.usage.as_deref().unwrap_or(&[]);
@@ -311,7 +315,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         }
         let parts = [neon::column(1.0, 0), neon::column(1.3, 1), neon::column(1.0, 0)];
         neon::columns(ui, &parts, |ui, column| match (column, *tab) {
-            (0, Tab::People) => crate::accounts_card::list(ui, people, access),
+            (0, Tab::People) => person = person.take().or_else(|| crate::accounts_card::list(ui, people, access, friends)),
             (1, Tab::People) => person = person.take().or_else(|| crate::accounts_card::detail(ui, people, friends)),
             (0, Tab::Blocked) => blocked_card(ui, blocked_error, friends, &mut blocking),
             (0, Tab::Pcs) => {
@@ -368,7 +372,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                     ui.add_space(neon::section_gap());
                     person = person.take().or_else(|| crate::accounts_card::signing_in(ui, people));
                     ui.add_space(neon::section_gap());
-                    games = games.take().or_else(|| crate::games_card::show(ui, games_now, &people.friends(), own_pcs));
+                    games = games.take().or_else(|| crate::games_card::show(ui, games_now, &people.friends(), &roles, own_pcs));
                 }
             }
             _ => {}
