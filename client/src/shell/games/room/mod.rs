@@ -22,6 +22,8 @@ use serde_json::Value;
 mod made_up;
 mod night;
 mod pot;
+#[cfg(test)]
+mod random;
 pub mod screens;
 #[cfg(test)]
 mod tests;

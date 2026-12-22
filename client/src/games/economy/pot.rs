@@ -18,8 +18,11 @@ pub const SILENT_SECS: u64 = 86_400;
 /// For this long after a seat's shells came back, the site may still owe on it
 /// (it keeps what it owes as long).
 pub const OWING_SECS: u64 = 60 * 86_400;
-/// Settled and given-back tickets kept.
-const KEPT: usize = 16;
+/// Settled tickets kept, for saying `got` again.
+const DONE_KEPT: usize = 16;
+/// Given-back tickets kept. Every refused or lapsed seat leaves one, and one
+/// forgotten is a seat whose game is never counted here.
+const RETURNED_KEPT: usize = 64;
 
 /// Whose answers settle a hold.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -103,9 +106,9 @@ pub fn held(save: &IglooSave, whose: Whose) -> Option<Hold> {
     save.poker.hold.filter(|h| h.room == whose.is_room())
 }
 
-fn keep<T>(list: &mut Vec<T>, entry: T) {
+fn keep<T>(list: &mut Vec<T>, entry: T, most: usize) {
     list.push(entry);
-    list.drain(..list.len().saturating_sub(KEPT));
+    list.drain(..list.len().saturating_sub(most));
 }
 
 /// The hold comes back, and its ticket is remembered in case the site counted
@@ -113,7 +116,7 @@ fn keep<T>(list: &mut Vec<T>, entry: T) {
 fn give_back(save: &mut IglooSave, hold: Hold, now: u64) {
     save.shells = save.shells.saturating_add(hold.shells);
     save.poker.hold = None;
-    keep(&mut save.poker.returned, Returned { ticket: hold.ticket, shells: hold.shells, at: now, room: hold.room });
+    keep(&mut save.poker.returned, Returned { ticket: hold.ticket, shells: hold.shells, at: now, room: hold.room }, RETURNED_KEPT);
 }
 
 /// May the site still owe on a seat of `whose` whose shells came back?
@@ -149,7 +152,7 @@ pub fn settle<D: Owes>(save: &mut IglooSave, whose: Whose, game: u64, owed: &[D]
                 save.shells = save.shells.saturating_add(hold.shells);
             }
             save.poker.hold = None;
-            keep(&mut save.poker.done, ticket);
+            keep(&mut save.poker.done, ticket, DONE_KEPT);
             heard.got.push(ticket);
         } else if save.poker.done.contains(&ticket) {
             heard.got.push(ticket);
@@ -161,7 +164,7 @@ pub fn settle<D: Owes>(save: &mut IglooSave, whose: Whose, game: u64, owed: &[D]
                 due.counted(save);
                 heard.counted.push(ticket);
             }
-            keep(&mut save.poker.done, ticket);
+            keep(&mut save.poker.done, ticket, DONE_KEPT);
             heard.got.push(ticket);
         }
     }
