@@ -469,7 +469,7 @@ fn colour(word: &str) -> Option<Rgb> {
     Some([(n >> 16) as u8, (n >> 8) as u8, n as u8])
 }
 
-/// A part made in code (`aura3d.rs`), hung on a joint of its own.
+/// A part made in code (`aura.rs`), hung on a joint of its own.
 pub(crate) struct Part {
     pub parent: Option<usize>,
     pub line: f32,
@@ -838,6 +838,20 @@ impl Model {
             }
         }
         out
+    }
+
+    /// A model that stands around another, as one more of its `layers`.
+    pub(crate) fn layer(self: &Arc<Self>, held: &Held, paint: &Paint) -> (Arc<Model>, Vec<[f32; 4]>) {
+        (self.clone(), self.numbers(paint, &Self::view(0.0), &self.placed(held), &Stance::default()))
+    }
+
+    /// Only a `built` one, to look at in tests.
+    #[cfg(test)]
+    pub(crate) fn alone(&self, held: &Held, [w, h]: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
+        let paint = Paint { border: [0; 3], glow: [0; 3], accent: [0; 3], accent_steps: [[0; 3]; 3] };
+        let mut canvas = Canvas { fine: 1, w, h, depth: vec![f32::MIN; w * h], colour: vec![[0; 4]; w * h], border: vec![false; w * h] };
+        self.draw(&mut canvas, &paint, &Screen { k: scale, foot, fat: 1.0 }, &Self::view(0.0), &self.placed(held), &Stance::default());
+        canvas.colour.concat()
     }
 
     /// A material's colours, on a part worn at `base`.

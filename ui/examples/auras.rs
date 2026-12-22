@@ -34,12 +34,13 @@ fn one(out: &str, line: &str) {
         ..Aura::of(w[9])
     }
     .tidy();
+    d.buddy.aura = Some(aura);
     let play = *Play::ALL.iter().find(|p| p.clip() == w[10]).expect("a move");
     let side: usize = w[11].parse().unwrap();
     let (frames, fps): (usize, f64) = (w[12].parse().unwrap(), w[13].parse().unwrap());
     let start: f64 = w.get(14).map_or(3.0, |v| v.parse().unwrap());
     for i in 0..frames {
-        let px = buddy3d::in_aura(&d, &aura, play, start + i as f64 / fps, [side; 2], side as f32 / 46.0, [side as f32 / 2.0, side as f32 * 0.83]).unwrap();
+        let px = buddy3d::in_aura(&d, play, start + i as f64 / fps, [side; 2], side as f32 / 46.0, [side as f32 / 2.0, side as f32 * 0.83]).unwrap();
         let name = if frames == 1 { format!("{out}/{}.png", w[0]) } else { format!("{out}/{}-{i:03}.png", w[0]) };
         let mut e = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(name).unwrap()), side as u32, side as u32);
         e.set_color(png::ColorType::Rgba);

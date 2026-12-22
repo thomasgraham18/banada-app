@@ -19,6 +19,8 @@ Semantic Versioning.
 
 ### Changed
 
+- **Auras in 3D:** your buddy's aura is now solid like your buddy: fire with sparks, waves over the ground, lightning or a
+  blizzard, going round behind it and in front of it. Everyone keeps the aura and colours they have.
 - The rest of Banada has the new look: pages use two columns on a wide screen, corners are softly rounded, and buttons have more room around them.
 - Your shell total rolls like a counter: it climbs as shells come in and rolls down when you spend.
 - Banada Admin: pages rise in as you open them, buttons hop when pressed, and finished jobs fade in.

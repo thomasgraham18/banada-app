@@ -10,7 +10,7 @@ use std::{
 
 use banada_core::buddy::{Species, Stage};
 
-use crate::model::{Model, Moves};
+use crate::model::{Model, Moves, Stance};
 
 macro_rules! files {
     ($($name:literal)+) => {
@@ -28,6 +28,18 @@ files! {
 pub struct Figure {
     pub model: Arc<Model>,
     pub moves: Moves,
+    girth: std::sync::OnceLock<[f32; 2]>,
+}
+
+impl Figure {
+    /// How far it stands out from its middle and how high it is, as if it were
+    /// a young one: what its aura is made to fit.
+    pub(crate) fn girth(&self) -> [f32; 2] {
+        *self.girth.get_or_init(|| {
+            let still = Stance { yaw: self.model.turn, clip: Some((&self.moves, "idle", 0.0)), ..Stance::default() };
+            self.model.girth(&still).map(|v| v / self.model.size)
+        })
+    }
 }
 
 /// Kept once read: a few milliseconds each.
@@ -38,7 +50,7 @@ fn figure(name: &'static str, age: usize) -> Option<Arc<Figure>> {
     read.entry((name, age))
         .or_insert_with(|| {
             let glb = glb(name, age)?;
-            Some(Arc::new(Figure { model: Arc::new(Model::read(&glb)?), moves: Moves::read(&glb)? }))
+            Some(Arc::new(Figure { model: Arc::new(Model::read(&glb)?), moves: Moves::read(&glb)?, girth: Default::default() }))
         })
         .clone()
 }
