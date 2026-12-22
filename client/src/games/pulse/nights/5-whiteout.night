@@ -2,9 +2,9 @@
 night Whiteout
 bpm 140
 key C phrygian
-kit lead=square lead2=square chords=funk bass=sawbass arp=pluck cue=organ
-echo 3 0.4
-reverb 0.16
+kit lead=cello lead2=choir chords=brass bass=reese arp=spicc cue=kalimba kick=rumble
+echo 3 0.35
+reverb 0.22
 gaps 122 134
 
 # "storm": acid techno. One chord, and a line that keeps opening its mouth.
@@ -17,6 +17,8 @@ drum ..h...h.
 open 0.1
 duck 0.35
 wind
+chd  x_______
+kit chords=horn
 
 tune acid
 chords Fm Cm Ab G
@@ -27,6 +29,9 @@ drum ..o...o.
 drum ....c.......c..c
 open 0.25
 duck 0.45
+chd  x_______
+kit chords=horn
+drum ..............TT
 
 tune drop
 chords Cm Cm Bbm Cm
@@ -36,10 +41,11 @@ bass .11..111.11..111
 drum k.k.k.k.
 drum ..o...o.
 drum ....c.......c..c
-drum hh.hhh.hhh.hhh.h
 open 0.45
 duck 0.6
 hit
+drum q.qqq.qqq.qqq.qq
+drum ......T.......T.
 
 tune break
 chords Cm Cm Cm Cm
@@ -49,6 +55,7 @@ drum k...k...
 open 0.2
 under
 wind
+kit chords=choir
 
 tune roll
 chords Cm Cm Db Cm
@@ -58,9 +65,11 @@ bass .111.111.111.111
 drum k.k.k.k.
 drum ..o...o.
 drum ....c.......c..c
-drum hhhhhhhhhhhhhhhh
 open 0.55
 duck 0.6
+drum qqqqqqqq
+kit pad=strings
+drum ......T.
 
 tune breaktwo
 chords Cm Db Cm Bbm
@@ -69,18 +78,20 @@ chd  x_______
 arp  1...5...8...5...
 sweep 0.15 0.75
 wind
+kit chords=strings
 
 tune build
 chords Fm Cm Ab G
 acid 1.8.1.8.|4.b.4.b.|6.d.6.d.|5_c.5_c.
 bass .111.111.111.111
 drum k.k.k.k.
-drum ..h...h.
 chd  x.......|x...x...|x.x.x.x.|xxxxxxxx
 open 0.7
 sweep 0.2 1
 duck 0.45
 rise
+drum ..q...q.
+cut
 
 tune under
 chords Cm Cm Db Db
@@ -91,6 +102,7 @@ drum ................|................|............c...|............c...
 open 0.3
 under
 wind
+kit chords=choir
 
 tune drop2
 chords Cm Cm Bbm Db
@@ -100,11 +112,12 @@ bass .11..111.11..111
 drum k.k.k.k.
 drum ..o...o.
 drum ....c.......c..c
-drum hhhhhhhhhhhhhhhh
-drum r.r.r.r.
 open 0.75
 duck 0.68
 hit
+drum qqqqqqqq
+kit pad=strings
+drum ......T.......TT
 
 tune drop3
 chords Fm Cm Ab G
@@ -115,9 +128,11 @@ bass .111.111.111.111
 drum k.k.k.k.
 drum ..o...o.
 drum ....c.......c..c
-drum hh.hhh.hhh.hhh.h
 open 0.85
 duck 0.68
+kit pad=strings
+drum q.qqq.qqq.qqq.qq
+drum ......T.
 
 tune drop4
 chords Cm Cm Db Cm
@@ -130,6 +145,7 @@ drum ..o...o.|..o...o.|..o...o.|........
 drum ....c.......c..c
 open 0.95
 duck 0.65
+kit pad=strings
 
 A:intro
 ice ........|.1.1.1..|.1.1.2..|.1.o.1..

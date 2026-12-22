@@ -2,10 +2,10 @@
 night Seal Cove
 bpm 120
 key E minor
-kit lead=pluck lead2=glass chords=pad bass=pluckbass arp=marimba cue=marimba
+kit lead=harp lead2=flute chords=choir bass=upright arp=marimba cue=marimba kick=thud
 swing 0.1
-echo 3 0.3
-reverb 0.24
+echo 3 0.28
+reverb 0.34
 gaps 126 130
 
 # "tide": deep house over a marimba that never stops, and two dives.
@@ -15,6 +15,8 @@ arp  1..5..8.3..5..8.
 drum b.b.b.b.
 drum q.q.q.q.
 duck 0.25
+kit chords=pad
+bass 1_______
 
 tune groove
 chords Em9 Cmaj7 G D/F#
@@ -25,16 +27,18 @@ drum k.k.k.k.
 drum ......m.
 drum qqqqqqqq
 duck 0.45
+kit pad=pad
 
 tune break
 chords Cmaj7 D Em Em
-kit lead=glass
-lead 8_..............|9_..............|c_..............|8_..............
 bass 1_______
 drum b..b............
 drum ................|................|................|........m.......
 duck 0.2
 under
+kit lead=cello
+lead 1_______........|2_______........|5_______........|3_______........
+arp  1.......5.......
 
 tune drop
 chords Em9 Cmaj7 G D/F#
@@ -44,9 +48,11 @@ bass 1..1..8.
 drum k.k.k.k.
 drum ..c...c.
 drum ..o...o.
-drum qqqqqqqq
 duck 0.6
 hit
+kit pad=strings kick=punch
+drum g..j..g.
+drum q.qqq.qq
 
 tune drop2
 chords Am7 Em9 Cmaj7 D
@@ -57,19 +63,21 @@ bass 1.11..5.
 drum k.k.k.k.
 drum ..c...c.
 drum ..o...o...o...o.
-drum h.hhh.hhh.hhh.hh
 duck 0.6
+kit pad=strings kick=punch
+drum g..j..g.
+drum qqqqqqqq
 
 tune breaktwo
 chords Am7 Bm7 Cmaj7 D
-kit lead=glass
 lead c_......8_......|b_......9_......|a_......8_......|9_..............
-lead2 ................|....5...........|................|....4...........
 bass 1_______
 arp  1.......5.......
 drum b..b....b..b....
 duck 0.2
 under
+kit lead=cello lead2=harp
+lead2 5.......8.......
 
 tune drop3
 chords Em9 Cmaj7 G D/F#
@@ -80,9 +88,11 @@ bass 1..1..8.
 drum k.k.k.k.
 drum ..c...c.
 drum ..o...o.
-drum hhhhhhhh
 duck 0.65
 hit
+kit pad=strings kick=punch
+drum g..j..g.
+drum qqqqqqqq
 
 tune drop4
 chords Cmaj7 D Em Em
@@ -91,9 +101,10 @@ arp  13581358|13581358|85318531|8.5.3.1.
 bass 1.1..15.
 drum k.k.k.k.
 drum ..c...c.
-drum h.ohh.oh
-drum r.r.r.r.
 duck 0.65
+kit pad=strings kick=punch
+drum g..j..g.
+drum qqqqqqqq
 
 tune outro
 chords Em9 Cmaj7 G Em9
@@ -102,6 +113,7 @@ lead 5.....3.........|................|7.....5.........|8_..............
 drum b.b.b.b.|b.b.b.b.|b.b.....|b.......
 drum q.q.q.q.|q.q.q.q.|q.......|........
 duck 0.2
+bass 1_______
 
 A:intro
 ice ........|.1.1....|.1.1.1..|...1....

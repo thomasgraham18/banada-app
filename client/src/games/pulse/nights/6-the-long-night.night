@@ -2,9 +2,10 @@
 night The Long Night
 bpm 150
 key F# minor
-kit lead=supersaw lead2=supersaw chords=supersaw bass=sub arp=pluck cue=bell
-echo 6 0.3
-reverb 0.24
+kit lead=piano lead2=strings chords=strings bass=sub arp=pizz cue=piano kick=punch
+echo 6 0.26
+reverb 0.3
+level 0.9
 gaps 118 130
 
 # "home before the sun": half time, breakbeat, the last quiet, the anthem.
@@ -16,6 +17,8 @@ bass 1_______
 drum k.......
 drum ....s...
 duck 0.5
+kit kick=long lead2=cello
+lead2 1_..............|................|7_..............|................
 
 tune drop
 chords F#m D A E
@@ -27,6 +30,7 @@ drum ....s...
 drum h.h.h.h.
 duck 0.7
 hit
+kit kick=long lead2=cello pad=choir
 
 tune drop2
 chords Bm F#m D C#m
@@ -38,6 +42,9 @@ drum k.........k.....
 drum ....s.......s...
 drum h.h.h.hhh.h.hh.h
 duck 0.45
+kit chords=strings
+chd  x.....x.
+drum ......k...k.....
 
 tune drop3
 chords D E C#m F#m
@@ -49,14 +56,15 @@ drum ..c...c.
 drum ..o...o.
 duck 0.68
 hit
+kit pad=choir
+drum P.......
 
 tune break
 chords D E F#m A
-kit lead=glass chords=pad
 lead 3_......6_......|4_......7_......|5_......8_......|7_..............
-bass 1_______
 drum b..b............
 under
+kit lead=felt chords=choir
 
 tune drop4
 chords D E F#m A
@@ -65,16 +73,18 @@ chd  x..x..x.x..x..x.
 bass 1.1..15.
 drum k.k.k.k.
 drum ..c...c.
-drum h.hhh.hhh.hhh.hh
 duck 0.68
+kit lead=strings pad=choir
+drum h.h.h.h.
+drum P.......
 
 tune breaktwo
 chords D E C#m F#m
-kit chords=softsaw
 lead 8_..............|9_......7_......|5_..............|8_......a_......
 chd  x_______
 arp  1...3...5...8...
 sweep 0.4 0.8
+kit lead=felt chords=strings
 
 tune drop5
 chords Bm F#m D C#m
@@ -86,6 +96,9 @@ drum k.........k..k..
 drum ....s.......s..s
 drum hhhhhhhhhhhhhhhh
 duck 0.45
+chd  x..x..x.
+kit bass=reese
+drum ..k...k...k..k..
 
 tune build
 chords F#m D A E
@@ -96,16 +109,18 @@ drum k.k.k.k.
 sweep 0.2 1
 duck 0.55
 rise
+kit pad=choir
+drum P.......
+cut
 
 tune breakthree
 chords D E F#m A
-kit chords=pad lead=glass
 lead a_..............|b_..............|c_..............|a_..............
 arp  1.5.8.5.
+kit chords=choir lead=felt
 
 tune breakfour
 chords Bm C#m D E
-kit chords=softsaw lead=glass
 lead 8_..............|9_..............|a_..............|b.......b.b.b.b.
 chd  x_______
 bass 1_______
@@ -113,6 +128,8 @@ drum b..b....b..b....
 sweep 0.2 1
 under
 rise
+kit chords=strings lead=felt
+cut
 
 tune drop6
 chords D E C#m F#m
@@ -124,24 +141,25 @@ drum k.k.k.k.
 drum ..s...s.
 drum ..c...c.
 drum ..o...o.
-drum h.hhh.hhh.hhh.hh
-drum r.r.r.r.
 duck 0.75
 hit
+kit lead=strings lead2=choir pad=brass
+drum P.......
+drum h.h.h.h.
 
 # The first Night's hook, come home: the same steps in this key are A major.
 tune home
 chords D E A A
-kit lead=bell lead2=supersaw
 lead 5..8..a.-...9.8.|9.....7.4..-....|5..8..a.-...9.8.|3_..............
 lead2 6_......8_......|7_......9_......|5_......7_......|a_..............
 chd  x_______
 bass 1_______|1_______|1_______|1_______
 arp  15381538|15381538|1.5.8.5.|........
 drum k.k.k.k.|k.k.k.k.|k.......|........
-drum ..c...c.|..c...c.|........|........
 duck 0.5
 hit
+kit lead=felt lead2=strings pad=choir
+drum ..c...c.|..c...c.|........|........
 
 A:intro
 ice ........|.1.1.1..|.2.1.2..|.1.o.1..
