@@ -12,6 +12,11 @@ Semantic Versioning.
 - Igloo 21 wrote "the walrus" in some places and "the Walrus" in others.
 - Brick by Brick's "Early risers" memory now says five more snowmen each time it is picked, which is what it does.
 
+### Behind the scenes
+- A full release no longer runs the tests again when they have already passed on GitHub for the same commit.
+- While Banada is in development, releases skip the tests and use faster build settings, so they take a fraction of the time. The download is a little bigger.
+- A release says before it starts if the website's download can't be updated because GitHub is signed out.
+
 ## [0.32.0] - 2026-12-22
 
 ### Added

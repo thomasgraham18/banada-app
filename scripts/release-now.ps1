@@ -43,8 +43,16 @@ param(
     [string] $RunDir = "",
     # For trying a whole release in a scratch clone: a test key, no GitHub, bot or Discord,
     # nothing installed. Needs a scratch -Site and a -Live on this PC.
-    [switch] $Scratch
+    [switch] $Scratch,
+    # A full release this once: tests, clippy and the fully optimised build.
+    [switch] $Full
 )
+
+# THE ONE SWITCH. $false (the owner, 2026-12-22, while Banada is in development): releases
+# leave out the tests and clippy and build without link-time optimisation, which is much
+# faster and a somewhat bigger download. $true brings the full release back. Signing, the
+# checks of the live download and the Discord post are the same either way.
+$FullReleases = $false
 
 # Not "Stop": git, cargo and docker write progress to stderr. $LASTEXITCODE is checked instead.
 $ErrorActionPreference = "Continue"
@@ -56,6 +64,11 @@ if ($Admin -and ($Unattended -or $Preview -or $MakeShortcut)) { Write-Host "-Adm
 if ($Admin -and -not (Test-Path $RunDir -PathType Container)) { Write-Host "-Admin needs the folder of its run (-RunDir)."; exit 1 }
 # release.ps1 looks for what it built in the repository's own target folder.
 Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue
+$fast = -not ($Full -or $FullReleases)
+# How release.ps1 builds. Unset, Cargo.toml's own release profile and two jobs apply.
+foreach ($name in "CARGO_PROFILE_RELEASE_LTO", "CARGO_PROFILE_RELEASE_CODEGEN_UNITS", "CARGO_PROFILE_RELEASE_INCREMENTAL", "BANADA_BUILD_JOBS") {
+    Remove-Item "Env:$name" -ErrorAction SilentlyContinue
+}
 . (Join-Path $PSScriptRoot "release-steps.ps1")
 if ($Admin) {
     $RunDir = (Resolve-Path $RunDir).Path
@@ -448,10 +461,26 @@ if (-not $Scratch -and (Test-Path (Join-Path $Bot "compose.yaml"))) {
     else { $botNew = $true; $botPlan = "Banada Bot: will be rebuilt and restarted ($botHead)" }
 }
 
+# Looked at now, not found out at the upload after everything is built. (Only the upload
+# needs gh signed in: Tested-On-GitHub reads public results without it.)
+$ghWarning = ""
+if (-not $Scratch -or $env:BANADA_CHECK_GH) {
+    $gh = (Get-Command gh -ErrorAction SilentlyContinue).Source
+    if (-not $gh) { $gh = "$env:ProgramFiles\GitHub CLI\gh.exe" }
+    $signedIn = $false
+    if (Test-Path $gh) { & $gh auth status *> $null; $signedIn = $LASTEXITCODE -eq 0 }
+    if (-not $signedIn) { $ghWarning = "GitHub's command line tool isn't signed in, so the website would keep downloading the version before. To fix it first, run: gh auth login" }
+}
+
 $what = @("New since $liveVersion, which is live now ($($commits.Count) commits):") +
     @($commits | ForEach-Object { "  - $_" }) +
     @("", "Also updated: the site server, Banada Admin (if it is open: its 'Restart to update')", $botPlan)
 if ($resume) { $what = @("$cargoVersion is tagged on GitHub but not live. This publishes it.", "Cancel if Claude is releasing it right now.", "") + $what }
+if ($fast) { $what = @("Development release: no tests or clippy.", "") + $what }
+if ($ghWarning) {
+    Write-Host "WARNING: $ghWarning" -ForegroundColor Yellow
+    $what = @("WARNING: $ghWarning", "") + $what
+}
 
 if ($Preview) {
     Write-Host ""
@@ -472,12 +501,8 @@ if ($Admin -eq "plan") {
     if (-not $Scratch) {
         $inno = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ }
         if (-not $inno) { Stop-Here "Inno Setup 6 isn't installed (winget install --id JRSoftware.InnoSetup -e --scope user)." "inno" }
-        $gh = (Get-Command gh -ErrorAction SilentlyContinue).Source
-        if (-not $gh) { $gh = "$env:ProgramFiles\GitHub CLI\gh.exe" }
-        $signedIn = $false
-        if (Test-Path $gh) { & $gh auth status *> $null; $signedIn = $LASTEXITCODE -eq 0 }
-        if (-not $signedIn) { $warnings += "GitHub's command line tool isn't signed in, so the website's download would stay on the version before." }
     }
+    if ($ghWarning) { $warnings += $ghWarning }
     $choices = @()
     for ($i = 0; $i -lt $versions.Count; $i++) { $choices += @{ version = [string]$versions[$i]; label = [string]$labels[$i] } }
     $plan = @{
@@ -585,6 +610,20 @@ if ((git rev-parse HEAD) -ne $head -or (git rev-parse origin/main) -ne $head) {
 }
 Write-Event "version" @{ version = [string]$version }
 
+# Whether .github\workflows\tests.yml passed on exactly this commit of main. Anything else
+# (still running, failed, GitHub not answering) means the tests run here.
+function Tested-On-GitHub([string] $commit) {
+    # A trial run has no GitHub: it may be given a stand-in.
+    if ($Scratch) { $api = $env:BANADA_CHECKS_API }
+    elseif ("$(git remote get-url origin)" -match 'github\.com[:/]([^/]+/[^/]+?)(\.git)?/?$') { $api = "https://api.github.com/repos/$($Matches[1])" }
+    if (-not $api) { return $false }
+    try {
+        $answer = Invoke-RestMethod -UseBasicParsing "$api/actions/workflows/tests.yml/runs?head_sha=$commit&branch=main&event=push&per_page=1" -Headers @{ "User-Agent" = "release-script" } -TimeoutSec 20
+        $run = @($answer.workflow_runs)[0]
+        return [bool]($run -and $run.head_sha -eq $commit -and $run.status -eq "completed" -and $run.conclusion -eq "success")
+    } catch { return $false }
+}
+
 # --- 3 and 4. Version, checks, commit, tag, push -----------------------------------------
 
 $temp = Join-Path $env:TEMP "banada-release-$version"
@@ -643,12 +682,20 @@ if (-not $resume) {
     Mark-Files
     $script:setting = $false
 
-    Step "Running every test (a few minutes)" "tests"
-    cargo test --workspace -j 2
-    if ($LASTEXITCODE -ne 0) { Undo-Version; Stop-Here "a test failed (see above). Nothing was released, and the files are back as they were." }
-    Step "Running clippy" "clippy"
-    cargo clippy --workspace --all-targets -j 2 -- -D warnings
-    if ($LASTEXITCODE -ne 0) { Undo-Version; Stop-Here "clippy has a warning or an error (see above). Nothing was released, and the files are back as they were." }
+    if ($fast) {
+        Write-Host ""
+        Write-Host "Development release: tests and clippy are left out."
+    } elseif (Tested-On-GitHub $head) {
+        Step "Tests already passed on GitHub for this commit, so they aren't run again" "tests"
+        Step "Clippy passed there too" "clippy"
+    } else {
+        Step "Running every test (a few minutes)" "tests"
+        cargo test --workspace -j 2
+        if ($LASTEXITCODE -ne 0) { Undo-Version; Stop-Here "a test failed (see above). Nothing was released, and the files are back as they were." }
+        Step "Running clippy" "clippy"
+        cargo clippy --workspace --all-targets -j 2 -- -D warnings
+        if ($LASTEXITCODE -ne 0) { Undo-Version; Stop-Here "clippy has a warning or an error (see above). Nothing was released, and the files are back as they were." }
+    }
 
     # Another thread may have edited the checkout during the tests; that must not ship.
     $others = @(git status --porcelain | Where-Object { $files -notcontains $_.Substring(3) })
@@ -680,7 +727,7 @@ if (-not $resume) {
 
 # --- 5. Build and publish ----------------------------------------------------------------
 
-Step "Building and publishing $version (about 6 minutes)"
+Step "Building and publishing $version"
 Check-Clean
 # release.ps1 reports its steps and problems into an events file, Admin's or one of our own.
 $events = $script:EventsFile
@@ -688,6 +735,18 @@ if (-not $events) { $events = Join-Path $temp "events.jsonl"; Remove-Item $event
 $release = @("-Site", $Site, "-Notes", $notesFile, "-Events", $events)
 if ($Scratch) {
     $release += @("-ServerUrl", $Live, "-NoInstall", "-ServerTask", "BanadaServerTest")
+}
+if ($fast) {
+    $env:CARGO_PROFILE_RELEASE_LTO = "off"
+    $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = "16"
+    $env:CARGO_PROFILE_RELEASE_INCREMENTAL = "true"
+    # One job for each thread, but no more than one for every 2 GB of memory.
+    $jobs = [Environment]::ProcessorCount
+    if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) {
+        $memory = (Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).TotalPhysicalMemory
+        if ($memory) { $jobs = [Math]::Min($jobs, [int][Math]::Floor($memory / 2GB)) }
+    }
+    $env:BANADA_BUILD_JOBS = [Math]::Max(2, $jobs)
 }
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "release.ps1") @release
 if ($LASTEXITCODE -ne 0) {
