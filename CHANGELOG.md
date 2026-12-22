@@ -10,6 +10,9 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- **Your buddy on your desktop.** A new switch in Settings (off until you turn it on) lets it stroll along the bottom
+  of your main screen while Banada is open or in the tray. It leaves for games, anything fullscreen, Do Not Disturb
+  and battery, and never takes your keyboard. Right-click sends it home.
 - Three new themes in Banada and Banada Panel: Hearth, Aurora and the light Daylight. Your current theme stays.
 - **Visits get an answer.** When your buddy has been to a friend's igloo, it comes home and tells you, and your friend
   can wave back with one click. While a friend's buddy is over, yours stays up for it.

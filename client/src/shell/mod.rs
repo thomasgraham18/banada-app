@@ -36,6 +36,7 @@ use crate::{
         content::{self, ContentChecks},
         discord::{self, Discord},
         help::history::History,
+        desk_buddy::{Asked, DeskBuddy},
         media::Media,
         games_running::GameWatch,
         optins,
@@ -134,6 +135,8 @@ pub struct App {
     /// The ticks on the sharing choices screen.
     choices: optins_page::Choices,
     media: Media,
+    /// The buddy on the desktop, when switched on.
+    desk_buddy: DeskBuddy,
     /// The strip for what plays.
     player: player::Player,
     /// Signing in with Discord.
@@ -230,6 +233,7 @@ impl App {
             game_watch: Default::default(),
             choices: Default::default(),
             media: Default::default(),
+            desk_buddy: Default::default(),
             player: Default::default(),
             account,
             buddy: Default::default(),
@@ -1128,6 +1132,7 @@ impl eframe::App for App {
                 TrayAsk::Quit => self.quit(ctx),
             }
         }
+        self.desk_buddy(ctx);
         if self.show.take() {
             self.show_window(ctx);
         }
@@ -1293,6 +1298,7 @@ impl eframe::App for App {
         let today = crate::services::local_date();
         let parcel = self.wrapped.parcel(self.settings.get(), &today);
         let shelf = self.wrapped.shelf(self.settings.get());
+        let desk_away = self.desk_buddy.away();
         let App {
             features,
             tasks,
@@ -1332,7 +1338,7 @@ impl eframe::App for App {
                 activity::show(ui, &mut cx, past_help.sessions(), content.owner().unwrap_or("the owner"));
             }
             Page::CheckPc => check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)),
-            Page::Settings => settings_page::show(ui, &mut cx, updates, content, report, account),
+            Page::Settings => settings_page::show(ui, &mut cx, updates, content, report, account, desk_away),
             Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others(), friends.taken_if_heard(), games.igloo.get(), shelf, &|visit| friends.waving(visit)).or(nav),
             Page::SnowRun => nav = snow_run.show(ui, cx.settings, server_asleep, friends.others(), games.igloo.get().uses(kit::Item::RunTrail)).or(nav),
             Page::PolarPulse | Page::Igloo21 | Page::Bricks | Page::Pantry | Page::SnowMarket => {
@@ -1547,6 +1553,22 @@ fn announce_updates(features: &[Box<dyn Feature>], cx: &mut Cx, toast: Option<(&
 impl App {
     /// Closing hides the window instead of quitting (the player's setting,
     /// and only when there is a tray icon to come back from).
+    /// The buddy on the desktop: out when switched on (never with Do Not
+    /// Disturb), and what was clicked on it.
+    fn desk_buddy(&mut self, ctx: &egui::Context) {
+        match self.desk_buddy.poll() {
+            Some(Asked::Home) => self.settings.update(|s| s.desk_buddy = false),
+            Some(Asked::Open) => self.show.raise(),
+            None => {}
+        }
+        let settings = self.settings.get();
+        let out = settings.desk_buddy && settings.may_disturb() && !self.quitting && buddy::has_buddy(settings);
+        self.desk_buddy.sync(out.then(|| buddy::of(settings)), || {
+            let ctx = ctx.clone();
+            Box::new(move || ctx.request_repaint())
+        });
+    }
+
     fn keeps_in_tray(&self) -> bool {
         self.tray.is_some() && !self.settings.get().quit_on_close
     }

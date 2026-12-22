@@ -190,12 +190,12 @@ fn up_days() -> u32 {
 }
 
 #[cfg(not(windows))]
-fn on_battery() -> bool {
+pub(crate) fn on_battery() -> bool {
     false
 }
 
 #[cfg(windows)]
-fn on_battery() -> bool {
+pub(crate) fn on_battery() -> bool {
     use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
     // SAFETY: the struct is plain data.
     unsafe {
