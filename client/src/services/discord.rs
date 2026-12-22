@@ -96,7 +96,7 @@ impl Discord {
     /// Show this (`None` = nothing). Cheap to call every frame.
     pub fn show(&mut self, activity: Option<Activity>) {
         // A test run stays off the profile of whoever runs it.
-        if cfg!(feature = "ui-testing") || activity == self.told {
+        if cfg!(feature = "ui-testing") || super::pretend::on() || activity == self.told {
             return;
         }
         let shown = &self.shown;

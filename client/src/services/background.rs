@@ -39,6 +39,7 @@ pub fn started_in_tray() -> bool {
 /// theirs close for real when the window is closed.
 pub fn has_tray() -> bool {
     !cfg!(any(debug_assertions, feature = "ui-testing"))
+        && !crate::services::pretend::on()
         && crate::services::dirs::get().is_some_and(|d| {
             std::env::current_exe().is_ok_and(|exe| stays_put(d.mode(), &exe, &std::env::temp_dir()))
         })
@@ -111,6 +112,10 @@ mod imp {
     /// The event a second start sets. Per user ("Local\"), and debug builds
     /// use their own so a test copy never steals the real one's window.
     fn event_name() -> Vec<u16> {
+        // Beside the real Banada, never instead of it.
+        if crate::services::pretend::on() {
+            return wide("Local\\Banada-show-pretend");
+        }
         if cfg!(feature = "ui-testing") {
             return wide("Local\\Banada-show-ui-test");
         }
@@ -253,6 +258,9 @@ mod imp {
     /// A Windows pop-up. Clicking it raises `show`.
     pub(super) fn toast(title: &str, body: &str, show: &ShowRequest, ctx: &egui::Context) {
         use tauri_winrt_notification::Toast;
+        if crate::services::pretend::on() {
+            return;
+        }
         let id = if crate::services::dirs::is_portable() { Toast::POWERSHELL_APP_ID } else { APP_ID };
         let (show, ctx) = (show.clone(), ctx.clone());
         let result = Toast::new(id)
@@ -281,6 +289,9 @@ mod imp {
 
     /// Does Banada start when the user signs in?
     pub fn starts_with_windows() -> bool {
+        if crate::services::pretend::on() {
+            return false;
+        }
         let Some(key) = open_run(KEY_QUERY_VALUE) else { return false };
         let name = wide(RUN_VALUE);
         // SAFETY: only asks whether the value exists.
@@ -297,6 +308,9 @@ mod imp {
         // Would put the test copy in the real start-up list.
         if cfg!(feature = "ui-testing") {
             return Err("Not in a UI-testing build.".into());
+        }
+        if crate::services::pretend::on() {
+            return Err("A pretend friend doesn't start with Windows.".into());
         }
         let key = open_run(KEY_SET_VALUE).ok_or("Couldn't open the Windows start-up list.")?;
         let name = wide(RUN_VALUE);

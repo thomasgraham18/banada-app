@@ -7,6 +7,11 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Behind the scenes
+
+- Banada Admin can open a pretend friend (Today > Only me): the installed Banada as somebody's very first start, with
+  the name, role and approval you pick, against a pretend site on your PC. It starts from zero every time.
+
 ### Fixed
 
 - Names no longer print backwards when a Discord name carries a hidden mark, and emoji show in colour instead of empty boxes.

@@ -1,4 +1,4 @@
-//! "Only me" on the Today page: which PCs are the owner's (only they get a
+//! "Only me" on the Today page: the pretend friend (`pretend_friend`), which PCs are the owner's (only they get a
 //! private release) and the "closed for work" switch that shuts Banada for
 //! everyone else (`banada_admin::private`).
 //!
@@ -25,6 +25,7 @@ pub struct OwnerUi {
     /// The message as typed.
     message: String,
     this_pc: Option<String>,
+    pretend: crate::pretend_friend::PretendUi,
 }
 
 enum Press {
@@ -112,6 +113,12 @@ fn act(app: &mut App, press: Press) {
     }
 }
 
+impl OwnerUi {
+    pub fn pretend(&mut self) -> &mut crate::pretend_friend::PretendUi {
+        &mut self.pretend
+    }
+}
+
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let Some(ws) = app.ws.as_ref() else { return };
     let (root, site) = (ws.root.clone(), ws.site());
@@ -130,6 +137,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         friends.iter().find(|f| f.id.as_deref() == Some(id)).map(|f| f.label())
     };
     let mut press = None;
+    let mut ask_pretend = false;
     let busy = app.busy.is_some();
     layout::card(ui, "Only me", |_| (), |ui| {
         let owner = match &state.owner {
@@ -204,7 +212,13 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             RichText::new("Closing keeps every approval, buddy, shell and save. Packs and online features pause; what is already on their PCs still opens.")
                 .color(kit::pal::muted()),
         );
+        ui.add_space(12.0);
+        ui.label(RichText::new("See what a new friend sees").color(kit::pal::text_body()));
+        if outline_button(ui, "Open a pretend friend…", true) {
+            ask_pretend = true;
+        }
     });
+    crate::pretend_friend::draw(app, ui.ctx(), ask_pretend);
     if let Some(press) = press {
         act(app, press);
     }

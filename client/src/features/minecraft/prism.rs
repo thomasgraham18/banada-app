@@ -8,12 +8,27 @@ use std::{
     time::{Duration, Instant},
 };
 
-use banada_core::{detect::prism::EXE, minecraft::is_server_address};
+use banada_core::{
+    detect::prism::{Prism, EXE},
+    minecraft::is_server_address,
+};
+
+use crate::services::pretend::on as pretending;
+
+/// A pretend friend's Prism: a folder of its own, once they "got" it. The
+/// real one is never looked for, asked, closed or started.
+pub fn pretend(folder: &Path) -> Option<Prism> {
+    let data_dir = folder.join("prism");
+    data_dir.is_dir().then(|| Prism { exe: data_dir.join(EXE), data_dir, version: None, portable: true })
+}
 
 /// Is any copy of Prism Launcher running right now? (Prism rewrites an
 /// instance's files while it is open, so installs wait until it's closed.)
 /// `None` when Windows wouldn't say.
 pub fn running() -> Option<bool> {
+    if pretending() {
+        return Some(false);
+    }
     crate::services::processes::running(EXE)
 }
 
@@ -36,6 +51,9 @@ pub fn close(wait: Duration) -> bool {
 
 #[cfg(windows)]
 fn request_close(exe: &str) {
+    if pretending() {
+        return;
+    }
     use std::os::windows::process::CommandExt;
     // `taskkill` without /F posts a normal close request to the program's
     // windows. Called by full path so nothing else can stand in for it.
@@ -64,6 +82,9 @@ pub fn launch_args(instance_folder: &str, server: Option<&str>) -> Vec<String> {
 /// downloading Minecraft itself); if it's open already, the running copy
 /// gets the request.
 pub fn launch(exe: &Path, instance_folder: &str, server: Option<&str>) -> std::io::Result<()> {
+    if pretending() {
+        return Ok(());
+    }
     let mut command = Command::new(exe);
     command.args(launch_args(instance_folder, server));
     if let Some(dir) = exe.parent() {

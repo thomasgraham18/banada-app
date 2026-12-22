@@ -800,6 +800,9 @@ impl Feature for Mods {
         else {
             return false;
         };
+        if crate::services::pretend::on() {
+            return false;
+        }
         // Steam is asked to start the game; Banada starts nothing itself.
         if let Err(e) = std::process::Command::new("explorer.exe").arg(format!("steam://rungameid/{app_id}")).spawn() {
             crate::services::log::error(format!("mods: starting Steam game {app_id}: {e}"));
