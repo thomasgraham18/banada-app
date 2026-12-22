@@ -28,6 +28,10 @@ items! {
     Sled = "Little sled";
     Snowman = "Tiny snowman";
     StringLights = "String lights";
+    LanternRow = "Paper lanterns";
+    AuroraLights = "Aurora lights";
+    IcicleLights = "Icicle lights";
+    PathLamps = "Path lamps";
     FishingHole = "Fishing hole";
     FloeColours = "Floe colours";
     CardBacks = "Card backs";
@@ -43,6 +47,11 @@ items! {
 }
 
 impl Item {
+    /// Lights over the igloo's dome: one set at a time.
+    pub fn is_dome_light(self) -> bool {
+        matches!(self, Item::StringLights | Item::LanternRow | Item::AuroraLights | Item::IcicleLights)
+    }
+
     /// Something the buddy wears.
     pub fn is_worn(self) -> bool {
         matches!(self, Item::AuroraScarf | Item::Earmuffs | Item::SnowShades | Item::BowTie)

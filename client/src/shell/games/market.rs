@@ -50,8 +50,10 @@ impl Market {
         let week = rules::week_of(&today);
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             kit::page_scroll(ui, |ui| {
-                nav = header(ui, Page::SnowMarket, "Open all night", "Snow Market", desk.igloo.get());
-                month_card(ui, week, &today, desk);
+                nav = header(ui, Page::SnowMarket, "Open all night", "Snow Market", desk.igloo.get(), (Opened::of(&desk.settings.get().buddy), &desk.name()));
+                if Opened::of(&desk.settings.get().buddy).has(Page::SnowMarket) {
+                    month_card(ui, week, &today, desk);
+                }
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = space::S;
                     for tab in Tab::ALL {
@@ -312,9 +314,9 @@ fn try_on(painter: &Painter, rect: Rect, item: Item, desk: &Desk) {
             d.stage = d.stage.max(Stage::Fledgling);
             stand(&d, middle, 150.0 / d.relative_size());
         }
-        Item::StringLights => {
+        Item::StringLights | Item::LanternRow | Item::AuroraLights | Item::IcicleLights | Item::PathLamps => {
             let place = igloo(rect.left() + 14.0, rect.width() - 80.0);
-            igloo_art::paint_string_lights(painter, place);
+            igloo_art::paint_lights(painter, item, place);
             stand(&d, rect.right() - 40.0, 54.0);
         }
         _ if item.on_the_ground() => {

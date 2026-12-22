@@ -25,6 +25,7 @@ mod smalltalk;
 pub mod talk;
 pub mod tricks;
 mod unhinged;
+mod unlocks;
 pub mod visit;
 
 use std::time::{Duration, Instant};
@@ -80,6 +81,12 @@ const MILESTONES: [u32; 10] = [10, 25, 50, 150, 200, 300, 365, 500, 750, 1000];
 const NEW_WORDS: Duration = Duration::from_secs(40);
 /// Its little hops when it is petted.
 const PETTED: Duration = Duration::from_millis(900);
+
+/// The scene when it turns Starborn, and the gap after which it was left.
+const REVEAL: Duration = Duration::from_secs(6);
+const REVEAL_GAP: Duration = Duration::from_secs(1);
+/// What it says when the scene ends.
+const REVEAL_LINES: [&str; 3] = ["Oh. Look up. That's me now.", "We did that. All of us.", "I think the sky kept a copy of me."];
 
 /// How long the sidebar shows what it just gained.
 const GAIN_SHOWS: Duration = Duration::from_secs(6);
@@ -258,6 +265,7 @@ pub fn of(settings: &Settings) -> Dressed {
         hat,
         // The hat may have been put on at another PC.
         wear: save.wear.filter(|item| !hat.is_some_and(|h| art::same_spot(h, *item))),
+        night: save.night.is_some(),
     }
 }
 
@@ -299,6 +307,7 @@ pub fn aura_time(ui: &egui::Ui, d: &Dressed, moves: bool) -> Option<f64> {
 
 /// Enough treats this week: a bonus day.
 pub use growth::treated;
+pub use unlocks::Opened;
 
 /// What friends may see of it. `None`: not met yet, or the player turned
 /// usage off.
@@ -317,6 +326,9 @@ pub fn card(settings: &Settings) -> Option<Card> {
         extra: save.extra,
         feats: save.feats.iter().map(|f| f.word().to_owned()).collect(),
         grown: save.made.stage,
+        // Only so the player's own place in the lineup shows it: the site
+        // ignores what an app says here.
+        night: save.night,
     })
 }
 
@@ -343,6 +355,8 @@ enum Up {
 }
 
 pub struct BuddyUi {
+    /// Time in its games: the day, when last seen playing, how long so far.
+    together: Option<(String, Instant, Duration)>,
     hatch: hatch::Hatch,
     /// The four questions, while they are asked.
     quiz: Option<quiz::Quiz>,
@@ -352,6 +366,8 @@ pub struct BuddyUi {
     how_we_met: bool,
     /// Its page asks "really?" before the one reroll.
     rerolling: bool,
+    /// The part of its page shown.
+    pub(super) tab: page::Tab,
     up: Option<Up>,
     pub mood: Mood,
     /// Who came in last: they stand beside it while it waves.
@@ -387,6 +403,9 @@ pub struct BuddyUi {
     gained: Option<(u32, Instant)>,
     /// It was fed since Banada started: glad, and wide awake.
     happy: bool,
+    /// The scene for a new Starborn, while it plays: when it began and when
+    /// it was last drawn.
+    reveal: Option<(Instant, Instant)>,
     /// Treats in its jar: which tricks it knows.
     jar: u32,
     /// The player's last input in the window, the time as of this frame, and
@@ -438,11 +457,13 @@ pub struct BuddyUi {
 impl Default for BuddyUi {
     fn default() -> Self {
         BuddyUi {
+            together: None,
             hatch: Default::default(),
             quiz: None,
             found: false,
             how_we_met: false,
             rerolling: false,
+            tab: Default::default(),
             up: None,
             mood: Mood::UpToDate,
             rink: false,
@@ -464,6 +485,7 @@ impl Default for BuddyUi {
             sitting: Default::default(),
             gained: None,
             happy: false,
+            reveal: None,
             jar: 0,
             last_input: Instant::now(),
             now: Instant::now(),
@@ -554,6 +576,8 @@ impl BuddyUi {
                 s.buddy.since = crate::services::local_date();
                 // `style` has just put the time there.
                 s.buddy.hatched_at = s.buddy.styled;
+                s.buddy.gradual = Some(true);
+                s.buddy.told_open = 0;
             });
         }
     }
@@ -578,6 +602,21 @@ impl BuddyUi {
         if points > 0 {
             self.gained = Some((points, Instant::now()));
         }
+    }
+
+    /// The player just did something on one of the buddy's games.
+    pub fn at_play(&mut self, settings: &mut SettingsStore, notes: &mut Notifications) {
+        /// A longer pause than this wasn't playing.
+        const PAUSE: Duration = Duration::from_secs(30);
+        let now = Instant::now();
+        let today = crate::services::local_date();
+        let (day, seen, spent) = self.together.take().unwrap_or_else(|| (today.clone(), now, Duration::ZERO));
+        let gap = now.duration_since(seen);
+        let spent = if day != today { Duration::ZERO } else if gap < PAUSE { spent + gap } else { spent };
+        if spent >= growth::TOGETHER {
+            self.did(&Deed::Together, settings, notes);
+        }
+        self.together = Some((today, now, spent));
     }
 
     /// Time the game, a minute at a time.
@@ -726,12 +765,17 @@ impl BuddyUi {
         if !has_buddy(settings.get()) {
             return;
         }
+        // A buddy that was already here keeps everything.
+        if settings.get().buddy.gradual.is_none() {
+            settings.update(|s| s.buddy.gradual = Some(false));
+        }
         if open {
             growth::another_day(settings, notes, &local_date());
             if let Some(moment) = growth::next_moment(settings, notes, &local_date()) {
                 // It does the new thing right away.
                 self.show_off = Some((potter::of(moment), None));
             }
+            self.announce_openings(settings, notes);
         }
         self.look_at(settings.get());
         self.visits(open, settings);
@@ -742,7 +786,7 @@ impl BuddyUi {
             }
             settings.update(|s| s.buddy.version = env!("CARGO_PKG_VERSION").into());
         }
-        let pack = features.iter().find_map(|f| f.playing()).map(|p| p.name);
+        let pack = features.iter().find_map(|f| f.played());
         let runs = pack.is_some();
         self.watch_the_game(pack.as_deref(), settings, notes);
         let players = features.iter().filter_map(|f| match f.game_server() {
@@ -833,6 +877,21 @@ impl BuddyUi {
         }
     }
 
+    /// Say so, once, when something new has opened.
+    fn announce_openings(&mut self, settings: &mut SettingsStore, notes: &mut Notifications) {
+        let save = &settings.get().buddy;
+        let Some((told, news)) = Opened::news(save) else { return };
+        let name = save.name.clone();
+        let quiet = save.memories.quiet;
+        for new in news {
+            notes.push(crate::services::notify::Level::Success, new.title(&name), new.words());
+            if !quiet {
+                self.voice.say(new.said().to_owned(), Instant::now());
+            }
+        }
+        settings.update(|s| s.buddy.told_open = told);
+    }
+
     /// What plays on this PC. Returns how soon to call this again.
     pub fn hear(&mut self, playing: Option<Playing>) -> Option<Duration> {
         #[cfg(debug_assertions)]
@@ -900,6 +959,7 @@ impl BuddyUi {
             && !self.chatting
             && !self.voice.speaking()
             && self.show_off.is_none()
+            && self.reveal.is_none()
             && (self.bedtime() || self.idle() >= self.doze_after())
     }
 
@@ -942,37 +1002,56 @@ impl BuddyUi {
 
     /// The top of Home: the Sleepy Bear igloo on its violet line with the buddy
     /// beside it. The board's scene is 640 x 250. `awake`: a friend is here.
-    pub fn home_scene(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, igloo: &IglooSave, owner: &str, awake: bool) -> Option<Nav> {
+    /// `k`: how large the scene is drawn (`scene_scale`). What is written in
+    /// it (the speech tag, captions) stays its size.
+    #[allow(clippy::too_many_arguments)]
+    pub fn home_scene(&mut self, ui: &mut egui::Ui, settings: &mut SettingsStore, igloo: &IglooSave, owner: &str, awake: bool, k: f32) -> Option<Nav> {
         const SCENE: Vec2 = vec2(640.0, 250.0);
         let moves = self.moves();
         let mut nav = None;
-        // Room for a long speech tag, which grows upwards.
-        ui.add_space(space::M);
-        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), SCENE.y), Sense::hover());
-        let left = row.center().x - SCENE.x / 2.0;
-        let at = |x: f32, y: f32| pos2(left + x, row.top() + y);
-        if awake {
-            art::paint_aurora(ui.painter(), Rect::from_min_size(at(0.0, 0.0), vec2(640.0, 70.0)));
+        // Room for a long speech tag, which grows upwards. A short window has
+        // none to spare: there it may reach into the page's margin.
+        if k >= 1.0 {
+            ui.add_space(space::M);
         }
-        let igloo_h = paint_igloo(ui.painter(), at(110.0, 40.0), awake);
-        let ground = at(0.0, 250.0 - (210.0 - igloo_h) / 2.0 - igloo_h * 7.0 / 190.0).y;
-        // Its corner: what came from the Snow Market.
-        let place = Rect::from_min_size(at(110.0, 40.0 + (210.0 - igloo_h) / 2.0), vec2(420.0, igloo_h));
-        if igloo.uses(Item::StringLights) {
-            igloo_art::paint_string_lights(ui.painter(), place);
-        }
-        corner::paint(ui, igloo, place, left, ground, moves);
-        self.rink = igloo.uses(Item::IceRink);
-
+        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), SCENE.y * k), Sense::hover());
         let dressed = of(settings.get());
         let size = 92.0 * dressed.relative_size();
+        let guest = igloo.guests.first().filter(|_| !settings.get().skip_visits).cloned();
+        let company = company(self.mood, size, guest.as_ref().map(|g| Dressed::from_card(&g.card).relative_size() * visit::SIZE));
+        // In a window too narrow for all of them, the whole scene moves left.
+        let left = (row.center().x - SCENE.x / 2.0 * k).min(row.right() - company.right * k);
+        // A place in the scene, on the screen.
+        let at = |x: f32, y: f32| pos2(left + x * k, row.top() + y * k);
+        if awake {
+            art::paint_aurora(ui.painter(), Rect::from_min_size(at(0.0, 0.0), vec2(640.0, 70.0) * k));
+        }
+        let igloo_h = paint_igloo(ui.painter(), at(110.0, 40.0), awake, k);
+        let ground = at(0.0, 250.0 - (210.0 - igloo_h) / 2.0 - igloo_h * 7.0 / 190.0).y;
+        // The igloo's line stops at the buddy: on to under whoever stands here.
+        if !matches!(self.mood, Mood::Installing(_)) && company.line > LINE_END {
+            kit::paint::neon_line(ui.painter(), vec![pos2(at(LINE_END, 0.0).x, ground), pos2(at(company.line, 0.0).x, ground)], 3.0, kit::VIOLET);
+        }
+        // Its corner: what came from the Snow Market.
+        let place = Rect::from_min_size(at(110.0, 40.0 + (210.0 - igloo_h) / 2.0), vec2(420.0, igloo_h) * k);
+        let lamps = igloo.uses(Item::PathLamps).then_some(Item::PathLamps);
+        for item in igloo.dome_light().into_iter().chain(lamps) {
+            igloo_art::paint_lights(ui.painter(), item, place);
+        }
+        corner::paint(ui, igloo, place, left, ground, moves, k, lamps.is_some());
+        self.rink = igloo.uses(Item::IceRink);
+
         let time = ui.input(|i| i.time);
         let focused = ui.input(|i| i.focused);
         let pick = self.voice.words_for(self.mood);
         #[cfg(debug_assertions)]
         let focused = focused || self.preview_talk || self.preview_habit.is_some();
-        let guest = igloo.guests.first().filter(|_| !settings.get().skip_visits).cloned();
-        let small_talk = self.small_talk(ui.ctx(), focused, settings, owner, guest.as_ref());
+        let reveal = self.reveal_at(settings, focused, moves);
+        // Quiet while the scene plays.
+        let small_talk = match reveal {
+            Some(_) => None,
+            None => self.small_talk(ui.ctx(), focused, settings, owner, guest.as_ref()),
+        };
         let mut act = Act::default();
         // Out of focus it waits; without movement there is nothing to show.
         if focused || !moves {
@@ -991,8 +1070,10 @@ impl BuddyUi {
             ui.ctx().request_repaint_after(Duration::from_secs_f64(act.next));
         }
 
-        let home_x = at(524.0, 0.0).x;
-        let x = home_x + act.x;
+        let home_x = at(HOME_X, 0.0).x;
+        let x = home_x + act.x * k;
+        // The buddy as drawn here.
+        let drawn = size * k;
         if let Mood::Installing(progress) = self.mood {
             // The line it paces, in place of the ground.
             let line = Rect::from_min_max(pos2(at(446.0, 0.0).x, ground - 1.5), pos2(at(640.0, 0.0).x, ground + 1.5));
@@ -1011,28 +1092,41 @@ impl BuddyUi {
             angle: act.angle,
             scale: act.scale,
         };
-        let foot = standing(&dressed, pos2(x, ground - act.lift), size);
+        let foot = standing(&dressed, pos2(x, ground - act.lift * k), drawn);
         // The angel it made lies under it; the rest is in front.
         let extra = |under: bool| {
             if let Some(extra) = act.extra.filter(|e| matches!(e, potter::Extra::Angel(_)) == under) {
-                potter::paint(ui.painter(), extra, pos2(home_x, ground), pos2(x, ground), size, act.turned);
+                potter::paint(ui.painter(), extra, pos2(home_x, ground), pos2(x, ground), drawn, act.turned);
             }
         };
         extra(true);
-        art::paint_stage(ui.painter(), &dressed, foot, 92.0, pose, aura_time(ui, &dressed, moves));
+        if let Some(t) = reveal {
+            art::paint_reveal(ui.painter(), &dressed, foot, 92.0 * k, pose, aura_time(ui, &dressed, moves), t);
+            ui.ctx().request_repaint();
+        } else {
+            art::paint_stage(ui.painter(), &dressed, foot, 92.0 * k, pose, aura_time(ui, &dressed, moves));
+        }
         extra(false);
         // A parcel stays on the ground while its owner dances.
         let prop_x = if self.jams() { home_x } else { x };
-        paint_prop(ui.painter(), self.mood, self.visitor.as_ref(), pos2(prop_x, ground), size, 1.0, asleep);
+        match company.arrival {
+            // Whoever just came in stands beside it, looking at it.
+            Some((x, own)) => {
+                let pal = arrived(self.visitor.as_ref());
+                let foot = standing(&pal, pos2(at(x, 0.0).x, ground), own * k);
+                art::paint_buddy(ui.painter(), &pal, foot, own * k, Pose { flip: true, ..Pose::default() });
+            }
+            None => paint_prop(ui.painter(), self.mood, self.visitor.as_ref(), pos2(prop_x, ground), drawn, k, asleep),
+        }
         if self.jams() {
-            jam::paint_notes(ui.painter(), &dressed, pos2(home_x, ground), size, (moves && focused).then_some(time));
+            jam::paint_notes(ui.painter(), &dressed, pos2(home_x, ground), drawn, (moves && focused).then_some(time));
         }
         if let Some(guest) = &guest {
-            visit::paint(ui, guest, &dressed, self.mood, pos2(left, ground), moves, self.jams());
+            visit::paint(ui, guest, &dressed, self.mood, pos2(left, ground), company.guest * k, moves, self.jams(), k);
         }
 
         // The buddy is a button: its menu.
-        let hit = Rect::from_min_max(pos2(x - size * 0.45, ground - size * 0.9), pos2(x + size * 0.45, ground + 4.0));
+        let hit = Rect::from_min_max(pos2(x - drawn * 0.45, ground - drawn * 0.9), pos2(x + drawn * 0.45, ground + 4.0));
         let response = ui.interact(hit, ui.scope_id().with("buddy"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &settings.get().buddy.name));
         #[cfg(debug_assertions)]
@@ -1058,11 +1152,19 @@ impl BuddyUi {
 
         // What it says. Asleep, it says nothing.
         let mut tagged = false;
-        let tag = Rect::from_min_max(at(430.0, -20.0), at(640.0, 76.0));
-        let tip = at(530.0, 100.0);
+        // Its pointer ends just over the speaker's head, wherever it is and
+        // however small; the box stands clear of the dome.
+        let head = ground - drawn * HEAD;
+        // As wide as ever, however small the scene.
+        let half = (TAG_RIGHT - TAG_LEFT) / 2.0;
+        let middle = at(TAG_LEFT + half, 0.0).x.min(row.right() - half);
+        let tag = Rect::from_min_max(pos2(middle - half, row.top()), pos2(middle + half, head - POINTER));
+        let tip = pos2(x.clamp(tag.left() + 12.0, tag.right() - 12.0), head);
         if let Some(words) = small_talk {
             tagged = true;
             speech_tag(ui, tag, tip, &words, None, false);
+        } else if reveal.is_some() {
+            tagged = true;
         } else if self.up == Some(Up::Missing) && !matches!(self.mood, Mood::Installing(_) | Mood::Broke) {
             tagged = true;
             if speech_tag(ui, tag, tip, lines::MISSING, Some("Help it look"), true) {
@@ -1134,8 +1236,8 @@ impl BuddyUi {
         if let Some((habit, at)) = self.preview_habit {
             return Act { next: 60.0, ..Self::habit(habit, at * potter::length(habit), size, 60.0) };
         }
-        // It listens while its menu is open.
-        if self.chatting {
+        // It listens while its menu is open, and holds still for a scene.
+        if self.chatting || self.reveal.is_some() {
             return Act::default();
         }
         if let Some((habit, Some(from))) = self.show_off {
@@ -1166,6 +1268,34 @@ impl BuddyUi {
             act.next = act.next.min(to_window(time).max(0.01));
         }
         act
+    }
+
+    /// The moment it turns Starborn, once: how far the scene on Home is (0 to
+    /// 1), or `None` when there is nothing to play. It waits to be looked at;
+    /// left halfway, it starts over. Without animations there is only the
+    /// line.
+    fn reveal_at(&mut self, settings: &mut SettingsStore, focused: bool, moves: bool) -> Option<f32> {
+        let save = &settings.get().buddy;
+        if save.night.is_none() || save.night_played {
+            self.reveal = None;
+            return None;
+        }
+        let now = Instant::now();
+        let going = self.reveal.filter(|(_, seen)| now.duration_since(*seen) < REVEAL_GAP);
+        if going.is_none() && !focused {
+            return None;
+        }
+        let began = going.map_or(now, |(began, _)| began);
+        let t = now.duration_since(began).as_secs_f32() / REVEAL.as_secs_f32();
+        if moves && t < 1.0 {
+            self.reveal = Some((began, now));
+            return Some(t);
+        }
+        self.reveal = None;
+        let line = REVEAL_LINES[self.voice.dice.roll(REVEAL_LINES.len())];
+        self.voice.say(line.to_owned(), now);
+        settings.update(|s| s.buddy.night_played = true);
+        None
     }
 
     /// Where it is in its little act right now. Between tricks nothing
@@ -1329,7 +1459,11 @@ impl BuddyUi {
                     let save = settings.get().buddy.clone();
                     let b = dressed.buddy;
                     // "Penguin · nosy · grown", not "grown penguin" after "Penguin".
-                    let age = if dressed.stage < Stage::Grown { dressed.stage.name(b.species) } else { dressed.stage.label() };
+                    let age = match dressed.stage {
+                        _ if dressed.night => "starborn",
+                        s if s < Stage::Grown => s.name(b.species),
+                        s => s.label(),
+                    };
                     ui.label(RichText::new(&save.name).font(text_strong(17.0)).color(kit::WARM_WHITE));
                     ui.label(
                         RichText::new(format!("{} · {} · {}", b.species.label(), b.temper.label().to_lowercase(), age.to_lowercase()))
@@ -1363,7 +1497,8 @@ impl BuddyUi {
                     ui.add_space(space::XS);
                     ui.horizontal_wrapped(|ui| {
                         let about = format!("All about {}", save.name);
-                        let pages = games::PLACES.iter().map(|(page, name, _)| (*page, *name)).chain([(Page::Buddy, about.as_str())]);
+                        let opened = Opened::of(&save);
+                        let pages = games::PLACES.iter().filter(|(page, ..)| opened.has(*page)).map(|(page, name, _)| (*page, *name)).chain([(Page::Buddy, about.as_str())]);
                         for (page, name) in pages {
                             if kit::small_button(ui, name, true) {
                                 nav = Some(Nav::Go(page));
@@ -1547,6 +1682,7 @@ impl BuddyUi {
             hats: hat.map(|h| vec![h.word().to_owned()]),
             wearing: hat.map(|h| h.word().to_owned()),
             purse: None,
+            night: None,
         };
         settings.update(|s| {
             s.buddy.edit(&edit, now);
@@ -1592,10 +1728,10 @@ fn found(ui: &mut egui::Ui, settings: &Settings, moves: bool) -> bool {
 }
 
 /// The igloo on Home, in the 420 x 210 the board gives it from `at`. Returns
-/// its height.
-fn paint_igloo(painter: &egui::Painter, at: Pos2, awake: bool) -> f32 {
+/// its height. Both are in the scene's own units, drawn `k` times as large.
+fn paint_igloo(painter: &egui::Painter, at: Pos2, awake: bool, k: f32) -> f32 {
     let height = 420.0 * 190.0 / 404.0;
-    art::paint_igloo(painter, Rect::from_min_size(at + vec2(0.0, (210.0 - height) / 2.0), vec2(420.0, height)), awake);
+    art::paint_igloo(painter, Rect::from_min_size(at + vec2(0.0, (210.0 - height) / 2.0) * k, vec2(420.0, height) * k), awake);
     height
 }
 
@@ -1611,13 +1747,21 @@ impl Act {
     }
 }
 
+/// How large Home's scene is drawn in a window this high: full size from the
+/// usual 800 up, down to 0.6 at the smallest, so what follows it is in sight.
+pub fn scene_scale(window_height: f32) -> f32 {
+    ((window_height - 440.0) / 360.0).clamp(0.6, 1.0)
+}
+
 /// The top of Home while nobody stands at the door.
-pub fn empty_scene(ui: &mut egui::Ui) {
-    ui.add_space(space::M);
-    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 250.0), Sense::hover());
-    let at = pos2(row.center().x - 210.0, row.top() + 40.0);
-    let height = paint_igloo(ui.painter(), at, false);
-    art::paint_snooze(ui.painter(), Rect::from_min_size(at + vec2(0.0, (210.0 - height) / 2.0), vec2(420.0, height)));
+pub fn empty_scene(ui: &mut egui::Ui, k: f32) {
+    if k >= 1.0 {
+        ui.add_space(space::M);
+    }
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 250.0 * k), Sense::hover());
+    let at = pos2(row.center().x - 210.0 * k, row.top() + 40.0 * k);
+    let height = paint_igloo(ui.painter(), at, false, k);
+    art::paint_snooze(ui.painter(), Rect::from_min_size(at + vec2(0.0, (210.0 - height) / 2.0) * k, vec2(420.0, height) * k));
 }
 
 /// One moment of the buddy's little act on Home.
@@ -1642,6 +1786,74 @@ impl Default for Act {
     }
 }
 
+/// Across Home's scene, from its left: where the buddy stands at home, and
+/// where the line under the igloo's own drawing ends.
+const HOME_X: f32 = 524.0;
+const LINE_END: f32 = 528.0;
+/// Between it and whoever stands beside it.
+const BESIDE: f32 = 4.0;
+/// How high its head is, and so where the speech tag points, for each point
+/// of its size; how long that pointer is; and the tag's sides.
+const HEAD: f32 = 0.82;
+const POINTER: f32 = 22.0;
+const TAG_LEFT: f32 = 476.0;
+const TAG_RIGHT: f32 = 668.0;
+
+/// Where those around the buddy stand in Home's scene.
+#[derive(Debug)]
+struct Company {
+    /// Whoever just came in: the middle and the size of their buddy.
+    arrival: Option<(f32, f32)>,
+    /// The middle of a visiting buddy.
+    guest: f32,
+    /// How far right the ground has to reach.
+    line: f32,
+    /// How far right the scene reaches.
+    right: f32,
+}
+
+/// `size`: the buddy at home, as drawn; `guest`: the visitor, if one is over.
+fn company(mood: Mood, size: f32, guest: Option<f32>) -> Company {
+    let arrival = (mood == Mood::FriendIn).then(|| {
+        let own = (size * 0.82).max(58.0);
+        (HOME_X + size / 2.0 + BESIDE + own / 2.0, own)
+    });
+    // What it holds beside itself, as far as that reaches (`paint_prop`).
+    let k = size / 100.0;
+    let held = match mood {
+        Mood::Update(_) => 33.0 * k + 40.0,
+        Mood::ServerAsleep => 33.0 * k + 34.0,
+        Mood::Broke => 40.0 * k + 26.0,
+        _ => 0.0,
+    };
+    let own = guest.unwrap_or(0.0);
+    let guest_x = match mood {
+        // On the other side: it paces, or somebody just took this one.
+        Mood::Installing(_) => 436.0,
+        Mood::FriendIn => 420.0,
+        _ => (HOME_X + held.max(size / 2.0) + BESIDE + own / 2.0).max(598.0),
+    };
+    // Feet are narrower than the drawing.
+    let mut line = HOME_X + size * 0.4;
+    if let Some((x, own)) = arrival {
+        line = x + own * 0.45;
+    } else if guest.is_some() && guest_x > HOME_X {
+        line = guest_x + own * 0.45;
+    }
+    let right = [Some(TAG_RIGHT), arrival.map(|(x, own)| x + own / 2.0), guest.map(|own| guest_x + own / 2.0)]
+        .into_iter()
+        .flatten()
+        .fold(0.0, f32::max);
+    Company { arrival, guest: guest_x, line, right }
+}
+
+/// The buddy of whoever just came in.
+fn arrived(visitor: Option<&Friend>) -> Dressed {
+    // Before anyone came in (the moods list): the board's fox.
+    let fox = || Dressed::plain(Buddy { species: Species::Fox, glow: Glow::Violet, accent: Glow::Amber, temper: Temper::Nosy, aura: None });
+    visitor.map_or_else(fox, |f| Dressed::from_card(&f.card))
+}
+
 /// Where the drawing's bottom middle goes so the buddy stands on `ground`:
 /// its feet are a little above its drawing's edge.
 pub fn standing(d: &Dressed, ground: Pos2, size: f32) -> Pos2 {
@@ -1664,9 +1876,7 @@ fn paint_prop(painter: &egui::Painter, mood: Mood, visitor: Option<&Friend>, gro
             art::paint_parcel(painter, Rect::from_min_size(pos2(x + 33.0 * k, ground - 32.0 * prop), Vec2::splat(40.0 * prop)));
         }
         Mood::FriendIn => {
-            // Before anyone came in (the moods list): the board's fox.
-            let fox = Dressed::plain(Buddy { species: Species::Fox, glow: Glow::Violet, accent: Glow::Amber, temper: Temper::Nosy, aura: None });
-            let pal = visitor.map_or(fox, |f| Dressed::from_card(&f.card));
+            let pal = arrived(visitor);
             let foot = standing(&pal, pos2(x + 48.0 * k, ground), 64.0 * k);
             art::paint_buddy(painter, &pal, foot, 64.0 * k, Pose::default());
         }
@@ -1803,6 +2013,44 @@ mod tests {
         assert_eq!(mood(false, &facts(2, None, true)), Mood::Update(2));
         assert_eq!(mood(true, &facts(2, None, true)), Mood::Broke);
         assert_eq!(mood(true, &facts(2, Some(Some(0.5)), true)), Mood::Installing(Some(0.5)));
+    }
+
+    #[test]
+    fn nobody_stands_in_anybody() {
+        for size in [92.0 * 0.58, 92.0 * 84.0 / 116.0, 92.0, 92.0 * 132.0 / 116.0] {
+            let with = company(Mood::FriendIn, size, Some(80.0));
+            let (x, own) = with.arrival.expect("someone came in");
+            assert!(x - own / 2.0 >= HOME_X + size / 2.0 + BESIDE - 0.1, "the arrival is beside it");
+            assert!(with.line >= x + own * 0.4 && with.right >= x + own / 2.0);
+            assert!(with.guest + 40.0 <= HOME_X - size / 2.0, "the visitor makes way");
+            for mood in [Mood::UpToDate, Mood::Update(1), Mood::ServerAsleep, Mood::Broke] {
+                let with = company(mood, size, Some(80.0));
+                assert!(with.arrival.is_none() && with.guest - 40.0 >= HOME_X + size / 2.0 && with.line > with.guest, "{mood:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_scene_plays_once_and_only_while_looked_at() {
+        let mut settings = store();
+        let mut ui = BuddyUi::default();
+        assert_eq!(ui.reveal_at(&mut settings, true, true), None);
+        settings.update(|s| s.buddy.night = Some(5));
+        // Not looked at: it waits.
+        assert_eq!(ui.reveal_at(&mut settings, false, true), None);
+        assert!(!settings.get().buddy.night_played && !ui.voice.speaking());
+        let t = ui.reveal_at(&mut settings, true, true).unwrap();
+        assert!(t < 0.1 && !settings.get().buddy.night_played);
+        let began = Instant::now().checked_sub(REVEAL).unwrap();
+        ui.reveal = Some((began, Instant::now()));
+        assert_eq!(ui.reveal_at(&mut settings, true, true), None);
+        assert!(settings.get().buddy.night_played && ui.voice.speaking());
+        assert_eq!(ui.reveal_at(&mut settings, true, true), None, "once");
+        // Without animations: only the line.
+        let mut ui = BuddyUi::default();
+        settings.update(|s| s.buddy.night_played = false);
+        assert_eq!(ui.reveal_at(&mut settings, true, false), None);
+        assert!(settings.get().buddy.night_played && ui.voice.speaking());
     }
 
     #[test]

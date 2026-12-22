@@ -140,6 +140,32 @@ pub fn running<'a>(programs: &[String], installed: &'a [Installed]) -> Vec<&'a s
     found
 }
 
+/// A mod pack Banada installed, as far as telling its game apart goes.
+pub struct Modded {
+    pub pack: String,
+    /// The game's name as the list has it.
+    pub game: String,
+    /// The folders its files went into.
+    pub folders: Vec<String>,
+}
+
+/// The installed games that have one of these packs: by the game's name, or
+/// because the pack's files sit inside its folder. Each carries the pack's
+/// name, so `running` says which pack is being played.
+pub fn modded(installed: &[Installed], packs: &[Modded]) -> Vec<Installed> {
+    installed
+        .iter()
+        .filter(|g| !NOT_GAMES.iter().any(|n| g.name.eq_ignore_ascii_case(n)))
+        .filter_map(|game| {
+            let home = format!("{}/", plain(&game.folder));
+            let pack = packs.iter().find(|p| {
+                p.game.eq_ignore_ascii_case(&game.name) || p.folders.iter().any(|f| format!("{}/", plain(f)).starts_with(&home))
+            })?;
+            Some(Installed { name: pack.pack.clone(), folder: game.folder.clone() })
+        })
+        .collect()
+}
+
 /// Which one to show: the one shown before while it still runs, so the time
 /// played keeps counting.
 pub fn pick(before: Option<&Game>, running: &[&str], now: u64) -> Option<Game> {
@@ -155,6 +181,25 @@ mod tests {
 
     fn game(name: &str, folder: &str) -> Installed {
         Installed { name: name.into(), folder: folder.into() }
+    }
+
+    #[test]
+    fn a_pack_counts_for_its_game_by_name_or_by_where_it_went() {
+        let installed = [
+            game("Stardew Valley", r"C:\Steam\common\Stardew Valley"),
+            game("Euro Truck Simulator 2", r"C:\Steam\common\ETS2"),
+            game("Portal", r"C:\Steam\common\Portal"),
+        ];
+        let pack = |pack: &str, game: &str, folder: &str| Modded { pack: pack.into(), game: game.into(), folders: vec![folder.into()] };
+        let packs = [
+            pack("Farm pack", "Stardew", r"c:\steam\common\stardew valley\Mods"),
+            pack("Truck pack", "euro truck simulator 2", r"C:\Users\a\Documents\ETS2\mod"),
+        ];
+        let games = modded(&installed, &packs);
+        let names: Vec<_> = games.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, ["Farm pack", "Truck pack"]);
+        let programs = paths(&[r"C:\Steam\common\ETS2\bin\eurotrucks2.exe", r"C:\Steam\common\Portal\hl2.exe"]);
+        assert_eq!(running(&programs, &games), ["Truck pack"]);
     }
 
     fn paths(all: &[&str]) -> Vec<String> {

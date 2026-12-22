@@ -11,6 +11,9 @@ pub struct Config {
     /// The window's colours.
     #[serde(default, deserialize_with = "theme_or_default")]
     pub theme: Theme,
+    /// How big everything is (Ctrl + and -).
+    #[serde(default)]
+    pub zoom: banada_ui::Zoom,
     /// The Server panel's settings (folder, Java, memory, restarts).
     #[serde(flatten)]
     pub mc: mccp_panel::Settings,

@@ -105,7 +105,7 @@ impl Hatch {
             let full = ui.available_width();
             let kept = self.naming(ui, settings, 3, moves, full);
             ui.add_space(space::S);
-            kit::mono_label(ui, "No swaps. This one picked you.", 11.0, kit::MUTED, 0.2);
+            kit::mono_label(ui, "This one picked you.", 11.0, kit::MUTED, 0.2);
             kept
         })
     }
@@ -280,7 +280,7 @@ impl Hatch {
         let mut named = None;
         centred_row(ui, "buddy-name", |ui| named = self.naming(ui, settings, if tall { 5 } else { 3 }, moves, 0.0));
         ui.add_space(space::S);
-        kit::mono_label(ui, "No swaps. This one picked you.", 11.0, kit::MUTED, 0.2);
+        kit::mono_label(ui, "This one picked you.", 11.0, kit::MUTED, 0.2);
         named
     }
 }

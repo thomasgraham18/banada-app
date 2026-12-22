@@ -75,6 +75,8 @@ pub struct Scene {
     pub stage: Stage,
     /// Growth points (`growth::total`).
     pub points: u32,
+    /// Starborn.
+    pub night: bool,
     pub hat: Option<Hat>,
     pub name: String,
     pub owner: String,
@@ -105,6 +107,7 @@ impl Scene {
             species: dressed.buddy.species,
             stage: dressed.stage,
             points: super::growth::total(save),
+            night: dressed.night,
             hat: dressed.hat,
             name: save.name.clone(),
             owner: owner.to_owned(),
@@ -133,6 +136,7 @@ impl Scene {
             When::Only(stage) => self.stage == stage,
             When::AtLeast(stage) => self.stage >= stage,
             When::Points(points) => self.points >= points,
+            When::Starlit => self.night,
             When::Now(p) => part == p,
             When::Usually(p) => m.usual_part() == Some(p),
             When::Unusual => m.usual_part().is_some_and(|p| p != part),
@@ -522,6 +526,7 @@ mod tests {
             species: Species::Puffin,
             stage: Stage::Fledgling,
             points: 300,
+            night: false,
             hat: None,
             name: "Biscuit".into(),
             owner: "Thomas".into(),
@@ -767,6 +772,23 @@ mod tests {
         let guest = Guest { who: "Sam".into(), pal: "Pixel".into(), days: 6 };
         let company = Scene { here: vec![guest], ..evening };
         assert!(all(&company, &m, For::Remark).contains("You and Sam, me and Pixel. That's a good four."));
+    }
+
+    #[test]
+    fn some_lines_are_only_for_the_starborn() {
+        let theirs: Vec<&str> =
+            TOPICS.iter().filter(|t| t.when.contains(&When::Starlit)).flat_map(|t| t.lines.iter().copied()).collect();
+        assert_eq!(theirs.len(), 6);
+        for (night, said) in [(false, false), (true, true)] {
+            let s = Scene { night, ..scene(Temper::Brave) };
+            let mut dice = Dice::new(5);
+            let mut heard = false;
+            for _ in 0..4000 {
+                let line = pick(For::Remark, &s, &mut Memories::default(), None, &mut dice);
+                heard |= line.is_some_and(|l| theirs.contains(&l.as_str()));
+            }
+            assert_eq!(heard, said);
+        }
     }
 
     #[test]

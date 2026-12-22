@@ -98,6 +98,22 @@ fn theme_card(ui: &mut egui::Ui, cx: &mut Cx) {
     });
 }
 
+/// How big everything is.
+fn zoom_card(ui: &mut egui::Ui, cx: &mut Cx) {
+    kit::card(ui, |ui| {
+        ui.label(RichText::new("Size").font(text_strong(15.0)).color(kit::TEXT));
+        ui.add_space(space::S);
+        ui.label(
+            RichText::new("Makes text and everything else bigger or smaller. Also Ctrl and + or -, and Ctrl and 0 to reset.")
+                .color(kit::TEXT_BODY),
+        );
+        ui.add_space(space::S);
+        if let Some(zoom) = kit::zoom::picker(ui, cx.settings.get().zoom) {
+            cx.settings.update(|s| s.zoom = zoom);
+        }
+    });
+}
+
 /// What Banada tells its own site, and the switch to stop it.
 fn usage_card(ui: &mut egui::Ui, cx: &mut Cx) {
     kit::card(ui, |ui| {
@@ -105,7 +121,7 @@ fn usage_card(ui: &mut egui::Ui, cx: &mut Cx) {
         ui.add_space(space::S);
         let accounts = if sign_in::offered(cx.settings.get()) {
             "If you sign in with Discord, the site keeps your Discord name, picture and number, which of your PCs are \
-             yours, and your buddy. "
+             yours, and your buddy, and your Minecraft name if you save one. "
         } else {
             ""
         };
@@ -165,6 +181,8 @@ pub fn show(ui: &mut egui::Ui, cx: &mut Cx, updates: &mut Updates, content: &mut
             ui.add_space(space::M);
 
             theme_card(ui, cx);
+            ui.add_space(space::M);
+            zoom_card(ui, cx);
             ui.add_space(space::M);
             player_card(ui, cx);
             ui.add_space(space::M);
@@ -376,6 +394,23 @@ fn sharing_card(ui: &mut egui::Ui, cx: &mut Cx) {
         ui.add_space(space::M);
         kit::divider(ui);
         ui.add_space(space::S);
+        ui.label(
+            RichText::new(
+                "Friends can send their buddy over to yours, and now and then one wanders over by itself. It leaves a \
+                 few shells, a sardine or just footprints. Your buddy never leaves home. Off, nobody visits and yours \
+                 never wanders.",
+            )
+            .color(kit::TEXT_BODY),
+        );
+        ui.add_space(space::S);
+        let mut visits = !cx.settings.get().skip_visits;
+        if ui.checkbox(&mut visits, "Let buddies visit").changed() {
+            cx.settings.update(|s| s.skip_visits = !visits);
+        }
+
+        ui.add_space(space::M);
+        kit::divider(ui);
+        ui.add_space(space::S);
         kit::section_label(ui, "On your Discord profile");
         ui.add_space(space::S);
         let mut show = !cx.settings.get().hide_from_discord;
@@ -409,7 +444,7 @@ fn optin_switch(ui: &mut egui::Ui, cx: &mut Cx, o: &OptIn) {
     }
 }
 
-/// Do Not Disturb and buddy visits: neither is about what friends see.
+/// Do Not Disturb.
 fn quiet_card(ui: &mut egui::Ui, cx: &mut Cx) {
     kit::card(ui, |ui| {
         ui.label(RichText::new("Peace and quiet").font(text_strong(15.0)).color(kit::TEXT));
@@ -425,22 +460,6 @@ fn quiet_card(ui: &mut egui::Ui, cx: &mut Cx) {
         let mut dnd = cx.settings.get().do_not_disturb;
         if ui.checkbox(&mut dnd, "Do Not Disturb").changed() {
             cx.settings.update(|s| s.do_not_disturb = dnd);
-        }
-        ui.add_space(space::M);
-        kit::divider(ui);
-        ui.add_space(space::S);
-        ui.label(
-            RichText::new(
-                "Friends can send their buddy over to yours, and now and then one wanders over by itself. It leaves a \
-                 few shells, a sardine or just footprints. Your buddy never leaves home. Off, nobody visits and yours \
-                 never wanders.",
-            )
-            .color(kit::TEXT_BODY),
-        );
-        ui.add_space(space::S);
-        let mut visits = !cx.settings.get().skip_visits;
-        if ui.checkbox(&mut visits, "Let buddies visit").changed() {
-            cx.settings.update(|s| s.skip_visits = !visits);
         }
     });
 }

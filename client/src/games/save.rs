@@ -136,7 +136,16 @@ pub struct IglooSave {
 
 impl IglooSave {
     pub fn uses(&self, item: Item) -> bool {
+        if item.is_dome_light() {
+            return self.dome_light() == Some(item);
+        }
         self.owned.contains(&item) && self.out.contains(&item)
+    }
+
+    /// The lights over the dome: the set put out last, should a file have
+    /// more than one out.
+    pub fn dome_light(&self) -> Option<Item> {
+        self.out.iter().rev().copied().find(|i| i.is_dome_light() && self.owned.contains(i))
     }
 
     pub fn night(&self, i: usize) -> NightSave {

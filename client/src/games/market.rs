@@ -40,7 +40,14 @@ impl Tab {
 pub fn tab(item: Item) -> Tab {
     match item {
         Item::AuroraScarf | Item::Earmuffs | Item::SnowShades | Item::BowTie => Tab::Wear,
-        Item::Sled | Item::Snowman | Item::StringLights | Item::FishingHole => Tab::Corner,
+        Item::Sled
+        | Item::Snowman
+        | Item::StringLights
+        | Item::LanternRow
+        | Item::AuroraLights
+        | Item::IcicleLights
+        | Item::PathLamps
+        | Item::FishingHole => Tab::Corner,
         Item::PaperStar | Item::IceRink | Item::Mailbox | Item::Kite | Item::Snowdrops | Item::Campfire => Tab::Corner,
         Item::FloeColours | Item::CardBacks | Item::RunTrail | Item::TagFrame => Tab::Games,
     }
@@ -55,6 +62,10 @@ pub fn price(item: Item) -> u32 {
         Item::Sled => 600,
         Item::Snowman => 350,
         Item::StringLights => 500,
+        Item::LanternRow => 600,
+        Item::AuroraLights => 700,
+        Item::IcicleLights => 550,
+        Item::PathLamps => 400,
         Item::FishingHole => 900,
         Item::FloeColours => 400,
         Item::CardBacks => 300,
@@ -78,6 +89,10 @@ pub fn about(item: Item) -> &'static str {
         Item::Sled => "Leans against the igloo, ready for a hill nobody has found yet.",
         Item::Snowman => "Smaller than your buddy, which is the point.",
         Item::StringLights => "A row of little lamps over the igloo.",
+        Item::LanternRow => "Fewer, bigger, warmer. Paper lanterns over the igloo.",
+        Item::AuroraLights => "A string that borrowed its colours from the sky.",
+        Item::IcicleLights => "Cold little drips of light along the roof.",
+        Item::PathLamps => "Two little lamps to find the door by.",
         Item::FishingHole => "A quiet spot by the igloo, with a rod and no hurry at all.",
         Item::FloeColours => "Your floe in Polar Pulse in any of the four glows.",
         Item::CardBacks => "Igloo 21 with aurora backs on the cards.",
@@ -171,10 +186,13 @@ pub fn note_got(save: &mut IglooSave, item: Item, today: &str) {
 /// The most things on the ground by the igloo at once.
 pub const ON_GROUND: usize = 3;
 
-/// Set it out. A fourth thing on the ground puts the one that has been out
-/// longest away.
+/// Set it out. A set of dome lights puts the others away, and a fourth thing
+/// on the ground the one that has been out longest.
 fn set_out(save: &mut IglooSave, item: Item) {
     save.out.retain(|i| *i != item);
+    if item.is_dome_light() {
+        save.out.retain(|i| !i.is_dome_light());
+    }
     if item.on_the_ground() {
         while save.out.iter().filter(|i| i.on_the_ground()).count() >= ON_GROUND {
             let Some(oldest) = save.out.iter().position(|i| i.on_the_ground()) else { break };
@@ -186,7 +204,7 @@ fn set_out(save: &mut IglooSave, item: Item) {
 
 /// Set a bought thing out, or put it away.
 pub fn toggle(save: &mut IglooSave, item: Item) {
-    if save.out.contains(&item) {
+    if save.uses(item) {
         save.out.retain(|i| *i != item);
     } else if save.owned.contains(&item) {
         set_out(save, item);
@@ -236,15 +254,22 @@ mod tests {
             let stall = |i: &Item| on_the_stall(*i, week, LATER);
             assert!(Item::ALL.iter().all(|i| stall(i) || on_the_stall(*i, week + 1, LATER)));
             for tab in Tab::ALL {
+                let count = |f: fn(Item, u64, &str) -> bool| tab.items().filter(|i| f(*i, week, LATER)).count();
+                assert!(count(just_in) >= 1, "something comes back on every tab");
+                assert!(count(on_the_stall) >= 3, "and most of it is there");
                 for (place, item) in tab.items().enumerate() {
                     assert_eq!(!stall(&item), place as u64 % 4 == week % 4, "{item:?}");
                     assert_eq!(just_in(item, week, LATER), place as u64 % 4 == (week - 1) % 4, "{item:?}");
                 }
             }
         }
-        // 4 worn, 10 for the corner, 4 for the games.
+        for item in Item::ALL {
+            let here = (100..104).filter(|w| on_the_stall(*item, *w, LATER)).count();
+            assert_eq!(here, 3, "{item:?}: three weeks on the stall, one away");
+        }
+        // 4 worn, 14 for the corner, 4 for the games.
         let resting = |week| Item::ALL.iter().filter(|i| !on_the_stall(**i, week, LATER)).count();
-        assert_eq!([resting(100), resting(101), resting(102), resting(103)], [5, 5, 4, 4]);
+        assert_eq!([resting(100), resting(101), resting(102), resting(103)], [6, 6, 5, 5]);
     }
 
     #[test]
@@ -266,13 +291,50 @@ mod tests {
                 }
             }
             let listed = Tab::Corner.listed(&IglooSave::default(), &today);
-            assert_eq!(listed.len(), 4 + n, "the earlier ones, not this month's");
+            assert_eq!(listed.len(), 8 + n, "the earlier ones, not this month's");
         }
         assert_eq!((this_month("2027-06-01"), next_month("2027-06-01")), (None, false));
-        assert_eq!(Tab::Corner.listed(&IglooSave::default(), "2027-06-01").len(), 10);
+        assert_eq!(Tab::Corner.listed(&IglooSave::default(), "2027-06-01").len(), 14);
         // Bought, or a gift from early: it is on its tab to set out.
         let mine = IglooSave { owned: vec![Item::Campfire], ..Default::default() };
         assert!(Tab::Corner.listed(&mine, "2026-12-22").contains(&Item::Campfire));
+    }
+
+    fn lit(save: &IglooSave) -> Vec<Item> {
+        Item::ALL.iter().copied().filter(|i| save.uses(*i)).collect()
+    }
+
+    #[test]
+    fn one_set_of_dome_lights_at_a_time() {
+        let mut s = IglooSave { shells: 5000, ..Default::default() };
+        let buy_it = |s: &mut IglooSave, item| {
+            let week = (0..4).find(|w| on_the_stall(item, *w, LATER)).unwrap();
+            assert!(buy(s, item, week, LATER));
+        };
+        buy_it(&mut s, Item::PathLamps);
+        for item in [Item::StringLights, Item::LanternRow, Item::AuroraLights, Item::IcicleLights] {
+            buy_it(&mut s, item);
+            assert_eq!(lit(&s), [item, Item::PathLamps], "buying one puts the others away");
+        }
+        toggle(&mut s, Item::LanternRow);
+        assert_eq!(lit(&s), [Item::LanternRow, Item::PathLamps]);
+        toggle(&mut s, Item::LanternRow);
+        assert_eq!(lit(&s), [Item::PathLamps]);
+        toggle(&mut s, Item::StringLights);
+        toggle(&mut s, Item::PathLamps);
+        assert_eq!(lit(&s), [Item::StringLights], "the path lamps are on their own");
+        toggle(&mut s, Item::PathLamps);
+        assert_eq!(lit(&s), [Item::StringLights, Item::PathLamps]);
+    }
+
+    #[test]
+    fn a_save_with_several_sets_out_shows_the_last_one() {
+        let owned = vec![Item::StringLights, Item::IcicleLights, Item::LanternRow];
+        let mut s = IglooSave { owned: owned.clone(), out: owned, ..Default::default() };
+        assert_eq!(lit(&s), [Item::LanternRow]);
+        // Setting out one that was hidden shows it, rather than putting it away.
+        toggle(&mut s, Item::StringLights);
+        assert_eq!((lit(&s), s.out.as_slice()), (vec![Item::StringLights], [Item::StringLights].as_slice()));
     }
 
     #[test]
