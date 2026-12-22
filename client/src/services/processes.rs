@@ -83,7 +83,7 @@ pub fn paths() -> Vec<String> {
 
 /// The ids of the running programs whose exe name is wanted.
 #[cfg(windows)]
-fn ids(wanted: impl Fn(&str) -> bool) -> Vec<u32> {
+pub(crate) fn ids(wanted: impl Fn(&str) -> bool) -> Vec<u32> {
     use windows_sys::Win32::{
         Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
         System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS},

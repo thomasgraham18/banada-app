@@ -11,6 +11,11 @@ MINOR for features or breaking changes and PATCH for fixes).
 - Playing a Steam or Epic game you installed mods for through Banada now helps your buddy grow, like a Minecraft pack.
 - Your buddy now grows from playing with it: a few minutes in any of its games, or a visit sent or received.
 - A new buddy starts with 100 shells, and Igloo 21 says what the game is before your first hand.
+- The music player has a volume knob: drag it, scroll over it or use the arrow keys. It turns the player's volume
+  in Windows' volume mixer.
+
+### Fixed
+- The music player's buttons and progress line sit in the middle of the bar.
 
 ### Changed
 - Asking for help and sending files no longer add growth points. They still count for the "three tools" achievement.
