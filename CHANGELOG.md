@@ -10,6 +10,7 @@ Semantic Versioning.
 ### Added
 - **Bigger bets at Igloo 21:** against Mr. Walrus the top bet now grows with your village, up to one hour of its
   work, and the chips grow with it. With little or no village it stays 5 to 200 shells. Needs the new site server.
+- When a new game opens in the game room, Home tells you until you've been to look.
 
 ### Fixed
 - Raising a building together: a share is now described as 24 hours of your village's work, not a day.

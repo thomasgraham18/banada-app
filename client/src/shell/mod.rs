@@ -1742,7 +1742,7 @@ impl eframe::App for App {
             Page::Home => {
                 let playing = buddy::village_row::anybody_playing(media, friends.others());
                 let burst = games.village.burst(cx.settings.get().may_disturb() && !friends.others().is_empty());
-                nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), &games.stall.shelf(), friends, self.media.song(), self.jam.link().is_some(), account, parcel, playing, burst).or(nav);
+                nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), &games.stall.shelf(), friends, self.media.song(), self.jam.link().is_some(), account, parcel, playing, burst, games.room.new_at_the_table()).or(nav);
             }
             Page::Activity => {
                 let repaint = ctx.clone();
