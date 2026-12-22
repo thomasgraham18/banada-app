@@ -195,9 +195,9 @@ fn each_game_offers_what_it_may_be_played_for() {
     for (game, fun, stakes) in [("Snowballs", true, true), ("Icicles", false, true), ("Doodles", false, false)] {
         rig.pick(game);
         let has = |game, label| rig.under(game, label).is_some();
-        assert_eq!((has(game, "for fun"), has(game, "open a table, 25 shells")), (fun && stakes, !fun && stakes), "{game}: {:?}", rig.said);
+        assert_eq!((has(game, "for fun"), has(game, "open a table, 25 shells, a coffee")), (fun && stakes, !fun && stakes), "{game}: {:?}", rig.said);
         assert_eq!(has(game, "against buddies"), game != "Icicles", "{game}: {:?}", rig.said);
-        assert!(["25", "50", "100"].iter().all(|b| has(game, b) == stakes), "{game}: {:?}", rig.said);
+        assert!(["25, a coffee", "50, an evening", "100, a day's work"].iter().all(|b| has(game, b) == stakes), "{game}: {:?}", rig.said);
     }
 }
 
@@ -214,14 +214,14 @@ fn a_buy_in_is_on_disk_before_it_is_asked_for_and_a_fun_table_has_none() {
     }
     // The pick stays, and the button says what it costs.
     rig.pick("Snowballs");
-    rig.press("50", rig.under("Snowballs", "50").unwrap());
-    rig.press("open a table, 50 shells", rig.under("Snowballs", "open a table, 50 shells").unwrap());
+    rig.press("50, an evening", rig.under("Snowballs", "50, an evening").unwrap());
+    rig.press("open a table, 50 shells, an evening", rig.under("Snowballs", "open a table, 50 shells, an evening").unwrap());
     let asked = rig.asked();
     let [Ask::Open { game: NightGame::Dice, pot: Some(buy), .. }] = &asked[..] else { panic!("{asked:?}") };
     assert!(buy.allowed() && buy.stake == 50);
     // The site shows no such ticket, so it comes straight back.
     assert_eq!((rig.money(), rig.igloo.get().poker.hold), ((500, 500), None));
-    assert!(rig.under("Snowballs", "open a table, 50 shells").is_some());
+    assert!(rig.under("Snowballs", "open a table, 50 shells, an evening").is_some());
 }
 
 #[test]
@@ -229,7 +229,7 @@ fn a_seat_the_site_shows_stays_held() {
     let mut rig = Rig::new("held", 200, takes_buy_ins());
     rig.answer.lock().unwrap().rooms = vec![view(3, NightGame::Dice, &["bo"], None, Some(50))];
     rig.settle();
-    assert_eq!(rig.says("50 shells each, 50 in the pot"), 1, "{:?}", rig.said);
+    assert_eq!(rig.says("your seat would be 50 shells, an evening. 1 in."), 1, "{:?}", rig.said);
     let (answer, asked) = (rig.answer.clone(), rig.asked.clone());
     // The site takes the seat as soon as it is asked.
     rig.room.service = Some(Service::fake(Arc::new(move |question| {
@@ -244,11 +244,11 @@ fn a_seat_the_site_shows_stays_held() {
         Ok(answer.lock().unwrap().clone())
     })));
     rig.settle();
-    rig.press("sit down, 50 shells", 0);
+    rig.press("sit down, 50 shells, an evening", 0);
     let asked = rig.asked();
     assert!(matches!(&asked[..], [Ask::Sit { room: 3, pot: Some(Buy { stake: 50, .. }) }]), "{asked:?}");
     assert_eq!(rig.money(), (150, 200));
-    assert_eq!((rig.says("50 shells each, 100 in the pot"), rig.says("winner takes all"), rig.says("start with buddies")), (1, 1, 0), "{:?}", rig.said);
+    assert_eq!((rig.says("you bet 50 shells, an evening. 2 in."), rig.says("winner takes all: your bet back, and as much again for each friend you beat. paid when the game ends."), rig.says("start with buddies")), (1, 1, 0), "{:?}", rig.said);
 }
 
 #[test]
@@ -262,7 +262,7 @@ fn what_cannot_be_paid_is_off_and_says_why() {
         rig.settle();
         rig.pick("Snowballs");
         assert!(rig.says(why) > 0, "{why}: {:?}", rig.said);
-        rig.press("50", 0);
+        rig.press("50, an evening", 0);
         rig.press("open a table", 0);
         assert!(rig.asked().iter().all(|a| buy_of(a).is_none()));
         assert_eq!(rig.money(), (shells, shells));
@@ -271,7 +271,7 @@ fn what_cannot_be_paid_is_off_and_says_why() {
     let mut rig = Rig::new("shut", 500, Answer::default());
     rig.pick("Icicles");
     assert!(rig.says("The server can't take buy-ins just now.") > 0, "{:?}", rig.said);
-    rig.press("open a table, 25 shells", 0);
+    rig.press("open a table, 25 shells, a coffee", 0);
     assert_eq!((rig.asked(), rig.money()), (vec![], (500, 500)));
 }
 
@@ -279,7 +279,7 @@ fn what_cannot_be_paid_is_off_and_says_why() {
 fn without_a_folder_to_save_in_nothing_is_paid() {
     let mut rig = Rig::new("", 500, takes_buy_ins());
     rig.pick("Icicles");
-    rig.press("open a table, 25 shells", 0);
+    rig.press("open a table, 25 shells, a coffee", 0);
     assert_eq!((rig.asked(), rig.money(), rig.igloo.get().poker.hold), (vec![], (500, 500), None));
     assert_eq!(rig.notes.newest_first().count(), 1);
 }
@@ -300,7 +300,7 @@ fn playing(name: &str) -> Rig {
 #[test]
 fn leaving_a_started_pot_game_is_asked_twice() {
     let mut rig = playing("leave");
-    assert_eq!((rig.says("150 in the pot"), rig.says("winner takes all: 150 shells"), rig.says("a made-up board")), (1, 1, 1), "{:?}", rig.said);
+    assert_eq!((rig.says("you bet 50 shells, an evening. 3 in."), rig.says("winner takes all: win and you get 150 shells back. paid when the game ends."), rig.says("a made-up board")), (1, 1, 1), "{:?}", rig.said);
     rig.press("give up my seat", 0);
     assert!(rig.asked().is_empty());
     rig.press("stay", 0);

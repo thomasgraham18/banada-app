@@ -189,9 +189,9 @@ pub fn opened(save: &mut IglooSave, days: u32) -> Shells {
 /// given, that part included.
 pub fn earn(save: &mut IglooSave, shells: impl Into<Shells>) -> Shells {
     let shells = shells.into();
-    let owed = shells.up_to_u32().min(save.poker.owes);
-    save.poker.owes -= owed;
-    Shells::from(owed) + top_up(save, shells.saturating_sub(owed))
+    let owed = shells.min(save.poker.owes);
+    save.poker.owes = save.poker.owes.saturating_sub(owed);
+    owed + top_up(save, shells.saturating_sub(owed))
 }
 
 /// Into the purse as far as it goes.
@@ -236,7 +236,11 @@ pub fn hands(save: &mut IglooSave, day: u32) -> Shells {
 /// chips) is one hour of the village's own work, and never under 200 shells.
 /// Two figures kept, rounded down.
 pub fn bet_unit(save: &IglooSave) -> Shells {
-    let mut unit = bricks::minutes_of_work(save, 60).div_rem(u64::from(MAX_BET)).0;
+    two_figures(bricks::minutes_of_work(save, 60).div_rem(u64::from(MAX_BET)).0)
+}
+
+/// Two figures kept, rounded down, and never under 1.
+fn two_figures(mut unit: Shells) -> Shells {
     let mut tens = 0;
     while unit >= 100u32 {
         unit = unit.div_rem(10).0;
@@ -246,6 +250,26 @@ pub fn bet_unit(save: &IglooSave) -> Shells {
         unit = unit.times(10);
     }
     unit.max(Shells::from(1u32))
+}
+
+/// Friends playing each other: the time a buy-in of `chips` is worth, as
+/// minutes of one's own village work and in words. The buy-ins stay 25, 50 and
+/// 100 to the site and the rules.
+pub fn stake_time(chips: u32) -> (u64, &'static str) {
+    match chips {
+        0..=25 => (10, "a coffee"),
+        26..=50 => (60, "an evening"),
+        _ => (240, "a day's work"),
+    }
+}
+
+/// Shells a chip of such a buy-in, from this village. 1 for a chips game, and
+/// for a little village, which so pays the flat 25, 50 or 100.
+pub fn pot_unit(save: &IglooSave, chips: u32) -> Shells {
+    if chips == 0 {
+        return Shells::from(1u32);
+    }
+    two_figures(bricks::minutes_of_work(save, stake_time(chips).0).div_rem(u64::from(chips)).0)
 }
 
 /// The friends' table: put a bet on `round`, out of the purse and into
@@ -419,7 +443,7 @@ pub fn fished(save: &mut IglooSave, fish: u32) -> u32 {
 pub fn walrus_would_help(save: &IglooSave) -> bool {
     save.total() < WALRUS_BELOW && !save.today.walrus && !save.table.playing()
         && save.held.is_none_or(|h| h.shells == 0)
-        && save.poker.hold.is_none_or(|h| h.shells == 0)
+        && save.poker.hold.is_none_or(|h| h.put().is_zero())
 }
 
 pub fn walrus(save: &mut IglooSave) -> bool {

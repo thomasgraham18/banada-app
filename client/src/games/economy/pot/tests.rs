@@ -6,7 +6,9 @@ use banada_core::{gamenight_result::NightGame, holdem as cards, hands::Word, pot
 
 use super::*;
 use crate::games::{
-    economy::{buy_treat, holdem as money, opened, table_bet, table_heard, walrus, Treat, WALRUS_TO},
+    holdem::{PokerSave, Returned},
+    bricks,
+    economy::{buy_treat, holdem as money, opened, pot_unit, table_bet, table_heard, walrus, Treat, WALRUS_TO},
     save::Igloo,
 };
 
@@ -27,6 +29,10 @@ fn due(ticket: u64, stake: u32, pay: u32) -> Due {
     Due { ticket, game: NightGame::Dice, room: 3, stake, pay, place: 1, of: 3, at: NOW }
 }
 
+fn sum(stake: u32, pay: u32) -> Sum {
+    Sum { ticket: 7, stake: stake.into(), pay: pay.into(), ..Sum::default() }
+}
+
 fn room(save: &mut IglooSave, owed: &[Due], tickets: &[u64], sure: bool) -> Heard {
     settle(save, Whose::Room, 0, owed, tickets, sure, NOW)
 }
@@ -39,14 +45,14 @@ fn a_rooms_hold_is_paid_or_given_back_once() {
     assert_eq!(room(&mut save, &[], &[7], true), Heard::default());
     assert_eq!(room(&mut save, &[], &[], false), Heard::default(), "not while a post is on its way");
     let end = [due(7, 50, 150)];
-    assert_eq!(room(&mut save, &end, &[], true), Heard { got: vec![7], counted: vec![7], back: 0 });
+    assert_eq!(room(&mut save, &end, &[], true), Heard { got: vec![7], counted: vec![7], sums: vec![sum(50, 150)], ..Heard::default() });
     assert_eq!((save.shells.up_to_u32(), save.total().up_to_u32(), save.poker.hold), (300, 300, None));
     assert_eq!(room(&mut save, &end, &[], true), Heard { got: vec![7], ..Heard::default() });
     assert_eq!(save.shells.up_to_u32(), 300);
 
     // Gone: back. Still there after all: down again. Then lost.
     let mut save = seated();
-    assert_eq!(room(&mut save, &[], &[], true).back, 50);
+    assert_eq!(room(&mut save, &[], &[], true).back.up_to_u32(), 50);
     assert_eq!((save.shells.up_to_u32(), save.poker.hold), (200, None));
     room(&mut save, &[], &[7], true);
     assert_eq!((save.shells.up_to_u32(), save.poker.hold.map(|h| (h.ticket, h.room))), (150, Some((7, true))));
@@ -68,15 +74,15 @@ fn holdems_answers_never_touch_a_rooms_hold_nor_the_other_way_round() {
     let mut save = seated();
     let before = save.clone();
     for answer in [&nothing, &owed] {
-        assert!(money::heard(&mut save, answer, true, NOW).is_empty());
+        assert!(money::heard(&mut save, answer, true, NOW).got.is_empty());
         assert_eq!(save, before);
     }
-    assert_eq!((money::give_up(&mut save, NOW + SILENT_SECS), &save), (0, &before));
+    assert_eq!((money::give_up(&mut save, NOW + SILENT_SECS).up_to_u32(), &save), (0, &before));
     // Given back by the room: Hold'em still leaves the entry alone, and isn't
     // asked about it.
-    assert_eq!(give_up(&mut save, Whose::Room, NOW + SILENT_SECS), 50);
+    assert_eq!(give_up(&mut save, Whose::Room, NOW + SILENT_SECS).up_to_u32(), 50);
     let before = save.clone();
-    assert!(money::heard(&mut save, &owed, true, NOW).is_empty());
+    assert!(money::heard(&mut save, &owed, true, NOW).got.is_empty());
     assert_eq!(save, before);
     assert!(!money::owing(&save, NOW + SILENT_SECS) && owing(&save, Whose::Room, NOW + SILENT_SECS));
 
@@ -85,13 +91,13 @@ fn holdems_answers_never_touch_a_rooms_hold_nor_the_other_way_round() {
     let before = save.clone();
     assert_eq!(room(&mut save, &[], &[], true), Heard::default());
     assert_eq!(room(&mut save, &[due(7, 50, 150)], &[7], true), Heard::default());
-    assert_eq!((give_up(&mut save, Whose::Room, NOW + SILENT_SECS), &save), (0, &before));
+    assert_eq!((give_up(&mut save, Whose::Room, NOW + SILENT_SECS).up_to_u32(), &save), (0, &before));
 }
 
 #[test]
 fn todays_files_read_the_same_and_a_new_field_never_damages_one() {
     let old: IglooSave = serde_json::from_str(r#"{"shells":9,"poker":{"hold":{"ticket":4,"game":2,"shells":25,"since":8},"returned":[[2,25],[3,50,900]]}}"#).unwrap();
-    assert_eq!(old.poker.hold.map(|h| (h.shells, h.room)), Some((25, false)));
+    assert_eq!(old.poker.hold.map(|h| (h.chips, h.room)), Some((25, false)));
     assert!(old.helped == 0 && old.poker.returned.iter().all(|r| !r.room));
     let written = serde_json::to_string(&old.poker).unwrap();
     assert!(!written.contains("room") && written.contains("[[2,25,0],[3,50,900]]"), "{written}");
@@ -180,4 +186,87 @@ fn a_bet_at_igloo_21_does_not_launder_it() {
     let save = igloo.get();
     assert_eq!(save.helped, save.total().up_to_u32().min(50));
     assert!(!can_pay(save, 25) || save.shells.up_to_u32() >= 75);
+}
+
+/// A village that makes shells by the million.
+fn rich() -> IglooSave {
+    let mut save = IglooSave::default();
+    save.bricks.crew = [100; 6];
+    save.shells = bricks::minutes_of_work(&save, 100 * 240);
+    save
+}
+
+#[test]
+fn a_buy_in_is_a_piece_of_ones_own_village() {
+    let poor = IglooSave::default();
+    for (chips, minutes) in [(25, 10), (50, 60), (100, 240)] {
+        assert_eq!(pot_unit(&poor, chips), 1u32);
+        let save = rich();
+        let (bet, work) = (price(&save, chips), bricks::minutes_of_work(&save, minutes));
+        assert!(bet <= work && bet.times(10) >= work.times(9), "{chips}: {bet:?} of {work:?}");
+    }
+    assert_eq!(pot_unit(&rich(), 0), 1u32);
+}
+
+#[test]
+fn a_big_seat_is_held_given_back_held_again_and_owed_at_its_own_unit() {
+    let start = rich();
+    let (unit, bet, had) = (pot_unit(&start, 100), price(&start, 100), start.shells);
+    let mut save = start.clone();
+    assert!(buy(&mut save, Whose::Room, 7, 3, 100, NOW));
+    assert_eq!((save.shells + bet, save.total()), (had, had));
+    // The village grows: the seat stays what it was.
+    save.bricks.crew = [200; 6];
+    assert_eq!(room(&mut save, &[], &[], true).back, bet);
+    assert_eq!((save.shells, save.poker.returned[0].unit), (had, unit));
+    // Read back from the file, the large unit and all.
+    let text = serde_json::to_string(&save.poker).unwrap();
+    assert_eq!(serde_json::from_str::<PokerSave>(&text).unwrap(), save.poker);
+    room(&mut save, &[], &[7], true);
+    assert_eq!((save.shells + bet, save.poker.hold.map(|h| h.unit)), (had, Some(unit)));
+    // Given back again, spent, then lost after all: owed in full.
+    room(&mut save, &[], &[], true);
+    save.shells = Shells::ZERO;
+    assert_eq!(room(&mut save, &[due(7, 100, 0)], &[], true).counted, [7]);
+    assert_eq!(save.poker.owes, bet);
+    let text = serde_json::to_string(&save.poker).unwrap();
+    assert_eq!(serde_json::from_str::<PokerSave>(&text).unwrap().owes, bet);
+    let huge = Returned { ticket: 1, chips: 100, unit: Shells::PURSE, at: 2, ..Returned::default() };
+    assert_eq!(serde_json::from_str::<Returned>(&serde_json::to_string(&huge).unwrap()).unwrap(), huge);
+}
+
+#[test]
+fn a_days_winnings_stop_at_the_limit_and_then_it_is_for_the_trophy() {
+    let mut save = purse(10_000);
+    assert_eq!(limit(&save), Shells::from(400u32));
+    // Three friends beaten at 100: 300 won. Losses free no room.
+    let win = |save: &mut IglooSave, ticket, pay| {
+        assert!(buy(save, Whose::Room, ticket, 3, 100, NOW));
+        room(save, &[Due { of: 6, ..due(ticket, 100, pay) }], &[], true).sums[0]
+    };
+    assert!(!win(&mut save, 1, 400).cut);
+    win(&mut save, 2, 0);
+    assert_eq!((save.shells.up_to_u32(), room_left(&save).up_to_u32()), (10_200, 100));
+    let cut = win(&mut save, 3, 400);
+    assert_eq!((cut.stake.up_to_u32(), cut.pay.up_to_u32(), cut.cut, save.shells.up_to_u32()), (100, 200, true, 10_300));
+    // Nothing is staked, and nothing is won.
+    assert!(price(&save, 100).is_zero() && buy(&mut save, Whose::Room, 4, 3, 100, NOW));
+    assert_eq!((save.shells.up_to_u32(), save.poker.hold.map(|h| (h.free, h.chips))), (10_300, Some((true, 100))));
+    let sum = room(&mut save, &[Due { of: 6, ..due(4, 100, 400) }], &[], true).sums[0];
+    assert!(sum.free && sum.pay.is_zero() && came_to(&sum).contains("trophy"));
+    assert_eq!(save.shells.up_to_u32(), 10_300);
+    // A big village's limit is four hours of its work.
+    assert_eq!(limit(&rich()), bricks::minutes_of_work(&rich(), 240));
+}
+
+#[test]
+fn a_seat_saved_before_units_is_a_flat_one() {
+    let old: PokerSave = serde_json::from_str(r#"{"hold":{"ticket":7,"game":3,"shells":50,"since":10,"room":true},"returned":[[8,25,9]],"owes":12}"#).unwrap();
+    assert_eq!((old.hold.map(|h| h.put().up_to_u32()), old.returned[0].put().up_to_u32(), old.owes.up_to_u32()), (Some(50), 25, 12));
+    let mut save = rich();
+    save.poker = old;
+    let had = save.shells;
+    room(&mut save, &[due(7, 50, 100)], &[], true);
+    // Fifty back, fifty won, less what was owed.
+    assert_eq!(save.shells.checked_sub(had), Some(88u32.into()));
 }

@@ -802,21 +802,28 @@ impl World {
                 let returned = self.save().poker.returned.iter().any(|r| r.ticket == ticket);
                 let rule = if says && returned { OWED_AFTER_GIVEN_BACK } else { LEDGER };
                 let mut counted = false;
+                // Today's limit on winnings, and how much was counted against it.
+                let mut limit = (Shells::ZERO, Shells::ZERO);
                 let what = format!("{whose:?} says ticket {ticket}: owed {says} (paid {}, gets {}), seated {shown}, sure {sure}", due.stake, due.pay);
                 self.act(what, rule, |s| {
                     let hold = economy::pot::held(s, whose).filter(|h| h.ticket == ticket);
-                    let back = s.poker.returned.iter().any(|r| r.ticket == ticket && r.room == (whose == Whose::Room));
-                    let base = hold.map(|h| (s.shells + h.shells).saturating_sub(due.stake));
+                    let back = s.poker.returned.iter().find(|r| r.ticket == ticket && r.room == (whose == Whose::Room)).copied();
+                    // What the seat cost in this player's shells, and at what unit.
+                    let seat = hold.map(|h| (h.unit, h.free, h.put())).or_else(|| back.map(|r| (r.unit, r.free, r.put())));
+                    let (room, won) = (economy::pot::room_left(s), s.today.pot_won);
+                    let base = hold.map(|h| (s.shells + h.put()).saturating_sub(h.put()));
                     let owed = if says { std::slice::from_ref(&due) } else { &[] };
                     let tickets = if shown { vec![ticket] } else { vec![] };
                     let heard = economy::pot::settle(s, whose, 1, owed, &tickets, sure, now);
                     counted = heard.counted.contains(&ticket);
-                    match base {
-                        Some(base) if counted => Moved { gave: Shells::from(due.pay).min(Shells::PURSE.saturating_sub(base)), took: due.stake.into(), earns: false },
-                        _ if says && back && counted => Moved { gave: due.pay.into(), took: due.stake.into(), earns: false },
-                        _ => none(),
-                    }
+                    limit = (room, s.today.pot_won.saturating_sub(won));
+                    let Some((unit, free, stake)) = seat.filter(|_| counted) else { return none() };
+                    let full = if free { Shells::ZERO } else { banada_core::blackjack::in_shells(due.pay.into(), unit) };
+                    let pay = if full > stake { stake + full.saturating_sub(stake).min(room) } else { full };
+                    let gave = base.map_or(pay, |base| pay.min(Shells::PURSE.saturating_sub(base)));
+                    Moved { gave, took: stake, earns: false }
                 });
+                self.check(LIMITS, limit.1 <= limit.0, || format!("{} more was won from pots with room for {}", limit.1, limit.0));
                 if counted {
                     self.once(ONCE_ID, "pot ticket", ticket);
                 }

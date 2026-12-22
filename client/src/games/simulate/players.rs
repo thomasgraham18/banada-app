@@ -233,9 +233,9 @@ pub(super) fn flat_amounts() -> [(&'static str, u32); 5] {
     [
         ("A game room win, at least", economy::SOLO_WON),
         ("Opening Banada, at least", economy::DAILY),
-        ("Hold'em buy-in (small)", BUY_INS[0]),
-        ("Hold'em buy-in (middle)", BUY_INS[1]),
-        ("Hold'em buy-in (big)", BUY_INS[2]),
+        ("Hold'em buy-in, little village (small)", BUY_INS[0]),
+        ("Hold'em buy-in, little village (middle)", BUY_INS[1]),
+        ("Hold'em buy-in, little village (big)", BUY_INS[2]),
     ]
 }
 

@@ -1,6 +1,7 @@
 //! "What should friends play for?" The group of `group` plays the same pots,
 //! with the same winners, and they are paid out under several rules. Only the
-//! first (25, 50 or 100 shells) is in the app: the others are ideas, to
+//! time stakes are in the app now (`economy::pot`), with a ceiling on winnings
+//! alone of 4 hours or 400 shells; the rules here are its own models, to
 //! compare. Then what each could be farmed for, a daily ceiling for the time
 //! stakes, and Igloo 21 with bigger bets.
 
@@ -562,7 +563,7 @@ fn ceiling_section(timed: &[&World]) -> Section {
     };
     Section {
         id: "ceiling",
-        title: "A daily ceiling for time stakes (idea, not in the app)".into(),
+        title: "A daily ceiling for time stakes (compared; the app's is 4 hours of winnings)".into(),
         lead: "A limit on what one friend can win from pots in a day, counted in hours of their own village's work. Winner takes all unless a column says otherwise.".into(),
         findings: vec![finding(Weight::Look, verdict), finding(Weight::Look, said)],
         charts: vec![farm_chart],
@@ -810,7 +811,7 @@ fn big_bets_section() -> Section {
 pub(super) fn sections() -> Vec<Section> {
     let rules: [(Rule, &str); 6] = [
         (Rule::NoPots, "No pots"),
-        (Rule::Flat, "In the app: 25, 50, 100"),
+        (Rule::Flat, "Before: flat 25, 50, 100"),
         (Rule::Share, "Idea: 1, 5, 20% of the poorest"),
         (WINNER, "Idea: time stakes, winner takes all"),
         (Rule::Time { split: true, ceiling: None }, "Idea: time stakes, 65/35 from four"),
