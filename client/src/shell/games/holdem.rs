@@ -64,7 +64,7 @@ impl Holdem {
         let mut nav = None;
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             kit::page_scroll(ui, |ui| {
-                nav = header(ui, Page::Holdem, "Poker with your buddies", "Igloo Hold'em", desk.igloo.get(), &Who::of(desk.settings.get()));
+                nav = header(ui, Page::Holdem, "Mr. Walrus's game room", "Igloo Hold'em", desk.igloo.get(), &Who::of(desk.settings.get()));
                 // Closer to the menu than the other pages: the table needs the room.
                 ui.add_space(-space::S);
                 ui.horizontal(|ui| {

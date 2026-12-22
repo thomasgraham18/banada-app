@@ -93,6 +93,24 @@ enum Command {
         #[arg(long)]
         site: PathBuf,
     },
+    /// Which PCs are the owner's: only they get a private release, and the
+    /// "closed for work" switch never shuts them out. Prints how many are
+    /// known; fails when there is none.
+    OwnerPc {
+        #[arg(long)]
+        site: PathBuf,
+        /// Add this PC, by the id of the Banada installed on it.
+        #[arg(long)]
+        this_pc: bool,
+    },
+    /// Give everyone the private release, the same files and signature.
+    Promote {
+        #[arg(long)]
+        site: PathBuf,
+        /// The public key built into the app.
+        #[arg(long)]
+        public_key_file: PathBuf,
+    },
     /// Make a signing key: the release key (app updates) or the content key
     /// (pack lists). Keep it outside the repo and back it up: without the
     /// release key installed copies can't be updated, without the content
@@ -376,6 +394,32 @@ fn run(cli: Cli) -> banada_admin::Result<ExitCode> {
                 println!("  {} ({}, sha256 {})", f.file, human(f.size), f.sha256);
             }
             println!("signed with public key {}", report.public_key);
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::OwnerPc { site, this_pc } => {
+            use banada_admin::{private, AdminError};
+            let dir = banada_admin::usage::dir_for_site(&site);
+            let mut owner = private::Owner::read(&dir).map_err(AdminError::Invalid)?;
+            if this_pc {
+                if let Some(id) = private::this_pcs_id() {
+                    if owner.pcs.insert(id) {
+                        owner.save(&dir).map_err(|e| AdminError::io(&dir, e))?;
+                    }
+                }
+            }
+            if owner.pcs.is_empty() {
+                return Err(AdminError::Invalid(
+                    "no PC is marked as yours: open Banada on this PC once, or add one in Banada Admin".into(),
+                ));
+            }
+            println!("{}", owner.pcs.len());
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Promote { site, public_key_file } => {
+            use banada_admin::AdminError;
+            let text = std::fs::read_to_string(&public_key_file).map_err(|e| AdminError::io(&public_key_file, e))?;
+            let release = banada_admin::release::promote(&site, &banada_core::update::parse_public_key(&text)?)?;
+            println!("everyone now gets {}", release.version);
             Ok(ExitCode::SUCCESS)
         }
         Command::Usage { site } => {

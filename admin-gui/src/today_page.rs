@@ -15,6 +15,7 @@ use crate::{
 enum Card {
     Publish,
     Release,
+    OnlyMe,
     Message,
     Versions,
 }
@@ -155,12 +156,14 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         let cards = [
             (Card::Publish, Side::Left),
             (Card::Release, Side::Left),
+            (Card::OnlyMe, Side::Left),
             (Card::Message, Side::Right),
             (Card::Versions, Side::Right),
         ];
         kit::board(ui, 0.58, &cards, |ui, card| match card {
             Card::Publish => server_page::publish_card(app, ui),
             Card::Release => crate::release_card::draw(app, ui),
+            Card::OnlyMe => crate::owner_card::draw(app, ui),
             Card::Message => server_page::message_card(app, ui),
             Card::Versions => open_profile = health_page::versions_card(app, ui).or(open_profile.take()),
         });

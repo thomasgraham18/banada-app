@@ -566,14 +566,19 @@ pub enum Walrus {
 
 const WALRUS: Vec2 = Vec2::new(240.0, 190.0);
 
-fn walrus(face: Walrus) -> Drawing {
-    let (key, eyes) = match face {
+fn walrus_eyes(face: Walrus) -> (&'static str, &'static str) {
+    match face {
         Walrus::Calm => ("walrus-calm", r##"<path d="M88 66 Q94 61 100 66 M140 66 Q146 61 152 66" fill="none"/><circle cx="94" cy="71" r="2.8" fill="#b49cff" stroke="none"/><circle cx="146" cy="71" r="2.8" fill="#b49cff" stroke="none"/>"##),
         Walrus::Pleased => ("walrus-pleased", r##"<path d="M86 73 Q94 64 102 73 M138 73 Q146 64 154 73" fill="none"/>"##),
         Walrus::Winking => ("walrus-winking", r##"<path d="M86 71 Q94 78 102 71 M138 58 Q147 51 156 59" fill="none"/><circle cx="147" cy="70" r="3.4" fill="#b49cff" stroke="none"/>"##),
         Walrus::Surprised => ("walrus-surprised", r##"<path d="M84 57 Q93 49 102 56 M138 56 Q147 49 156 57" fill="none"/><circle cx="94" cy="70" r="5.5"/><circle cx="146" cy="70" r="5.5"/><circle cx="94" cy="70" r="2.3" fill="#b49cff" stroke="none"/><circle cx="146" cy="70" r="2.3" fill="#b49cff" stroke="none"/>"##),
         Walrus::Thinking => ("walrus-thinking", r##"<path d="M86 65 H101 M138 59 Q146 54 154 60" fill="none"/><circle cx="96" cy="71" r="2.8" fill="#b49cff" stroke="none"/><circle cx="148" cy="70" r="2.8" fill="#b49cff" stroke="none"/>"##),
-    };
+    }
+}
+
+/// The head: its rolls, eyes, tusks, whisker pads, nose and whiskers, the
+/// whiskers `thin` wide. `tie` goes behind the tusks.
+fn walrus_head(eyes: &str, tie: &str, thin: f32) -> String {
     let whiskers: String = [(-1.0f32, 98.0f32), (1.0, 142.0)]
         .iter()
         .map(|(side, x)| {
@@ -581,7 +586,7 @@ fn walrus(face: Walrus) -> Drawing {
                 .iter()
                 .map(|(dy, len)| {
                     let (x, y) = (x + side * 19.0, 102.0 + dy);
-                    format!(r##"<path d="M{x} {y} q{} {} {} {}" fill="none" stroke-width="1.4"/>"##, side * len * 0.5, dy * 0.2 - 2.0, side * len, dy * 0.8 + 5.0)
+                    format!(r##"<path d="M{x} {y} q{} {} {} {}" fill="none" stroke-width="{thin}"/>"##, side * len * 0.5, dy * 0.2 - 2.0, side * len, dy * 0.8 + 5.0)
                 })
                 .collect();
             let dots: String = [(-9.0, -4.0), (0.0, -7.0), (-3.0, 4.0), (7.0, 1.0)]
@@ -591,12 +596,32 @@ fn walrus(face: Walrus) -> Drawing {
             bristles + &dots
         })
         .collect();
-    // Shoulders and waistcoat; the head and its rolls; the bow tie; tusks in
-    // front of it and behind the whisker pads; two flippers on the table.
+    format!(
+        r##"<path d="M66 86 Q56 24 120 20 Q184 24 174 86 Q184 118 160 130 Q120 142 80 130 Q56 118 66 86 Z"/><path d="M104 40 Q120 34 136 40 M110 48 Q120 44 130 48" fill="none" stroke-width="1.5" opacity=".7"/>{eyes}{tie}<path d="M96 114 Q93 146 103 166 Q111 146 111 116 Z" stroke="{WW}"/><path d="M144 114 Q147 146 137 166 Q129 146 129 116 Z" stroke="{WW}"/><ellipse cx="98" cy="102" rx="24" ry="19"/><ellipse cx="142" cy="102" rx="24" ry="19"/><path d="M108 82 Q120 76 132 82 Q130 93 120 94 Q110 93 108 82 Z"/>{whiskers}"##
+    )
+}
+
+fn walrus(face: Walrus) -> Drawing {
+    let (key, eyes) = walrus_eyes(face);
+    let tie = format!(r##"<path d="M120 154 L104 145 V164 Z M120 154 L136 145 V164 Z" stroke="{AM}"/><circle cx="120" cy="154" r="3.5" stroke="{AM}"/>"##);
+    let head = walrus_head(eyes, &tie, 1.4);
+    // Shoulders and waistcoat; the head and its bow tie; two flippers on the table.
     let svg = format!(
-        r##"<path d="M22 188 Q20 120 66 104 H174 Q220 120 218 188 Z"/><path d="M92 132 L76 188 M148 132 L164 188" fill="none" stroke-width="1.5" opacity=".6"/><path d="M66 86 Q56 24 120 20 Q184 24 174 86 Q184 118 160 130 Q120 142 80 130 Q56 118 66 86 Z"/><path d="M104 40 Q120 34 136 40 M110 48 Q120 44 130 48" fill="none" stroke-width="1.5" opacity=".7"/>{eyes}<path d="M120 154 L104 145 V164 Z M120 154 L136 145 V164 Z" stroke="{AM}"/><circle cx="120" cy="154" r="3.5" stroke="{AM}"/><path d="M96 114 Q93 146 103 166 Q111 146 111 116 Z" stroke="{WW}"/><path d="M144 114 Q147 146 137 166 Q129 146 129 116 Z" stroke="{WW}"/><ellipse cx="98" cy="102" rx="24" ry="19"/><ellipse cx="142" cy="102" rx="24" ry="19"/><path d="M108 82 Q120 76 132 82 Q130 93 120 94 Q110 93 108 82 Z"/>{whiskers}<path d="M8 188 Q10 164 40 162 Q66 164 70 188 M26 188 V178 M40 188 V176 M54 188 V178"/><path d="M232 188 Q230 164 200 162 Q174 164 170 188 M214 188 V178 M200 188 V176 M186 188 V178"/>"##
+        r##"<path d="M22 188 Q20 120 66 104 H174 Q220 120 218 188 Z"/><path d="M92 132 L76 188 M148 132 L164 188" fill="none" stroke-width="1.5" opacity=".6"/>{head}<path d="M8 188 Q10 164 40 162 Q66 164 70 188 M26 188 V178 M40 188 V176 M54 188 V178"/><path d="M232 188 Q230 164 200 162 Q174 164 170 188 M214 188 V178 M200 188 V176 M186 188 V178"/>"##
     );
     Drawing { line: 2.4, ..Drawing::new(key, WALRUS, crate::pal::violet(), svg) }
+}
+
+/// Its head alone, with thicker lines, for a small picture.
+fn walrus_face() -> Drawing {
+    let (_, eyes) = walrus_eyes(Walrus::Calm);
+    let svg = format!(r##"<g transform="translate(-38 -16)">{}</g>"##, walrus_head(eyes, "", 3.0));
+    Drawing { line: 4.5, ..Drawing::new("walrus-face", vec2(164.0, 156.0), crate::pal::violet(), svg) }
+}
+
+/// Mr. Walrus's face, as large as fits in `rect`.
+pub fn paint_walrus_face(painter: &Painter, rect: Rect, pose: Pose) {
+    walrus_face().paint(painter, rect, 5.0, pose);
 }
 
 /// The Lucky Tusk: one walrus tusk in line style, `height` tall, its point
@@ -745,6 +770,7 @@ pub(crate) mod tests {
         all.extend([card_back(false), card_back(true)]);
         all.extend([Walrus::Calm, Walrus::Pleased, Walrus::Winking, Walrus::Surprised, Walrus::Thinking].map(walrus));
         all.extend((0..4).map(suit));
+        all.push(walrus_face());
         all
     }
 
