@@ -503,3 +503,7 @@ fn a_year_of_the_economy() {
         }
     }
 }
+
+mod report;
+mod tables;
+mod group;

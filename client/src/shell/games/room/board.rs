@@ -21,16 +21,16 @@ const PICKS: [&str; 9] = ["", "chess", "board", "fourinarow", "fleet", "dice", "
 
 /// The village's boards: from the lineup in hand, nothing asked of the site.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Village {
+pub(crate) enum Village {
     Richest,
     Level,
     Collector,
 }
 
 impl Village {
-    const ALL: [Village; 3] = [Village::Richest, Village::Level, Village::Collector];
+    pub(crate) const ALL: [Village; 3] = [Village::Richest, Village::Level, Village::Collector];
 
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Village::Richest => "Richest igloo",
             Village::Level => "Highest level",
@@ -39,7 +39,7 @@ impl Village {
     }
 
     /// Whoever has the most is first.
-    fn score(self, s: &Standing) -> (banada_core::shells::Shells, [u32; 3]) {
+    pub(crate) fn score(self, s: &Standing) -> (banada_core::shells::Shells, [u32; 3]) {
         match self {
             Village::Richest => (s.purse, [0; 3]),
             // `master` only counts after the last prestige, where the level
