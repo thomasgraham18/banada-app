@@ -7,6 +7,7 @@ use crate::{
     gamenight::{NightAsk, NightState},
     gamenight_result::NightGame,
     hands::Word,
+    pot::{Buy, PotState, Shells},
 };
 
 /// A post is small; a drawing goes in pieces.
@@ -25,13 +26,23 @@ pub enum Ask {
         invite: Vec<String>,
         #[serde(default)]
         options: Value,
+        /// A table for the pot, and the host's own buy-in.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pot: Option<Buy>,
     },
-    Sit { room: u64 },
+    /// `pot`: the buy-in, at a table for the pot.
+    Sit {
+        room: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pot: Option<Buy>,
+    },
     Leave { room: u64 },
     /// `buddies`: how many to seat beside the friends.
     Start { room: u64, buddies: u8 },
     Play { room: u64, m: Value },
     Night { ask: NightAsk },
+    /// What that seat came to is in the igloo.
+    PotGot { ticket: u64 },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -59,6 +70,12 @@ pub struct RoomView {
     pub your: Option<usize>,
     pub started: bool,
     pub over: bool,
+    /// What each seat paid; none at a table for fun.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stake: Option<Shells>,
+    /// Played out, and the pot not yet written down.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub settling: bool,
     #[serde(default)]
     pub winners: Vec<usize>,
     /// Seats waited on.
@@ -82,6 +99,14 @@ pub struct Answer {
     pub later: bool,
     #[serde(default)]
     pub night: NightState,
+    /// The asker's own. `None`: the site can't say just now, so nothing may be
+    /// settled by this answer.
+    #[serde(default, deserialize_with = "maybe", skip_serializing_if = "Option::is_none")]
+    pub pot: Option<PotState>,
+}
+
+fn maybe<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<PotState>, D::Error> {
+    Ok(serde_json::from_value(Value::deserialize(d)?).ok())
 }
 
 /// The rooms that can be read.

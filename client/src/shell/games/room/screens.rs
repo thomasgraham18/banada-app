@@ -57,7 +57,15 @@ pub struct Look {
 
 /// `None`: this app has no screen for it, so it is not offered.
 pub fn screen(game: NightGame) -> Option<(Look, Box<dyn Screen>)> {
+    #[cfg(test)]
+    if let Some(made_up) = super::made_up::screen(game) {
+        return Some(made_up);
+    }
     match game {
+        NightGame::Igloo21 => Some((
+            Look { about: "Ten rounds, everyone gets the same bet. Most ahead of the Walrus takes the pot.", color: banada_ui::pal::cards },
+            Box::new(crate::shell::games::friends_table::PotTable::default()),
+        )),
         NightGame::FourInARow => Some((Look { about: "Drop ice blocks and line up four. Two players.", color: banada_ui::pal::cyan }, Box::new(four::Icefall::default()))),
         NightGame::Fleet => Some((Look { about: "Hide creatures under the ice and drill for the other side's. Two players.", color: banada_ui::pal::violet }, Box::new(fleet::Lake::default()))),
         NightGame::Cards => Some((Look { about: "Match colour or number, and empty your hand before the storm. Two to six players.", color: banada_ui::pal::violet }, Box::new(cards::Whiteout::default()))),
