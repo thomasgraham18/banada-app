@@ -86,6 +86,10 @@ pub trait Rules: Serialize + DeserializeOwned + Send + Sized + 'static {
     /// A move for a buddy in `seat`, which is in `turn()`. It may only look at
     /// what `view(Some(seat))` shows, and the move must be one `play` takes.
     fn bot(&self, seat: usize, style: BotStyle, dice: &mut Dice) -> Self::Move;
+    /// Asked once it is over. `false`: cut short too early to be reported.
+    fn counts(&self) -> bool {
+        true
+    }
     /// `seat` gives up (`gives_up` games only): the game must end.
     fn quit(&mut self, _seat: usize) {}
     /// The next time the game does something by itself.
@@ -104,6 +108,7 @@ pub trait Board: Send {
     fn play(&mut self, seat: usize, m: &Value, now: u64, dice: &mut Dice) -> bool;
     fn view(&self, seat: Option<usize>) -> Value;
     fn winners(&self) -> Option<Vec<usize>>;
+    fn counts(&self) -> bool;
     fn bot_move(&mut self, seat: usize, style: BotStyle, now: u64, dice: &mut Dice) -> bool;
     fn quit(&mut self, seat: usize);
     fn next_due(&self) -> Option<u64>;
@@ -129,6 +134,9 @@ impl<R: Rules> Board for R {
     }
     fn winners(&self) -> Option<Vec<usize>> {
         Rules::winners(self)
+    }
+    fn counts(&self) -> bool {
+        Rules::counts(self)
     }
     fn bot_move(&mut self, seat: usize, style: BotStyle, now: u64, dice: &mut Dice) -> bool {
         let m = self.bot(seat, style, dice);
@@ -434,6 +442,9 @@ impl Room {
         }
         let Some(winners) = self.board.as_ref().and_then(|b| b.winners()) else { return };
         self.ended = Some(now);
+        if !self.board.as_ref().is_some_and(|b| b.counts()) {
+            return;
+        }
         // A seat a friend began in is theirs to win, even if their buddy
         // finished it; a buddy's own seat wins for nobody.
         let winners = winners.iter().filter_map(|&s| self.seats.get(s)).filter(|s| self.players.contains(&s.key)).map(|s| s.key.clone()).collect();

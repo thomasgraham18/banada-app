@@ -4,7 +4,7 @@
 use super::GameKind;
 use crate::gamenight_result::NightGame;
 
-pub static KINDS: [GameKind; 0] = [];
+pub static KINDS: [GameKind; 1] = [GameKind::of::<crate::chess::table::Table>()];
 
 pub fn kind(game: NightGame) -> Option<&'static GameKind> {
     KINDS.iter().find(|k| k.game == game)

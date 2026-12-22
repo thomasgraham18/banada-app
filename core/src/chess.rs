@@ -7,6 +7,7 @@ mod engine;
 mod game;
 mod moves;
 mod notation;
+pub mod table;
 
 pub use board::{BadText, Kind, Move, Piece, Position, Side, Square};
 pub use engine::{takes_draw, think, warn, Style, Thought, Warning, WALRUS_LEVEL};
@@ -20,4 +21,5 @@ mod tests {
     mod engine;
     mod notation;
     mod rules;
+    mod table;
 }
