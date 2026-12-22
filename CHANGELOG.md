@@ -9,7 +9,7 @@ Semantic Versioning.
 
 ### Added
 - **The Walrus's Cut:** a property game round the frozen lake for 2 to 6, under Game Night. Claim spots, build igloos and
-  lodges, and shout HEY! when Mr. Walrus counts you short. Play it against buddies or with friends.
+  lodges, and shout HEY! when Mr. Walrus counts you short. Play it against buddies or with friends, for fun or for shells.
 - **Under the Ice:** hide the kraken, the megalodon and friends under a frozen lake, then drill for the other side's.
 - **Whiteout:** our own card game for two to six. Empty your hand before the storm hits.
 - **Cold Bluff:** hide your dice, bluff about them and call the liar, while your buddy struggles to keep a straight face.
