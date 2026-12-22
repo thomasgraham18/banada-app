@@ -9,6 +9,8 @@ Semantic Versioning.
 
 <!-- release: big -->
 ### Added
+- **Finishes:** the things by your igloo and in your village can be made Frosted, Copper, Silver, Gold, Ember,
+  Midnight, Aurora and Banadium, one after the other, each at a far bigger price. Each one counts for the Collector.
 - **Fair shoes:** at Igloo 21's friends' table the shuffle is sealed before anyone bets, and after the round
   your PC checks that the cards dealt are that shuffle's. Needs the new site server.
 - **Fair games:** a new page in Mr. Walrus's game room shows the real odds of Igloo 21 and Hold'em beside what
