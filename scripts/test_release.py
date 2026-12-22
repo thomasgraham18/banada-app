@@ -6,6 +6,10 @@ a stand-in release.ps1 and a stand-in cargo: nothing is built, signed or sent an
 Needs PowerShell 7 (`pwsh` on PATH, or PWSH=<path>) and git. Standard library only.
 
     python3 scripts/test_release.py [-k name]
+
+Also runs on Windows with PWSH=powershell (Windows PowerShell 5.1, what the release really
+runs on): .github/workflows/release-script.yml does. BANADA_ADMIN_E2E=1 adds the test that
+has Banada Admin's own code start the script.
 """
 
 import functools
@@ -15,6 +19,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -23,6 +28,25 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 PWSH = os.environ.get("PWSH") or shutil.which("pwsh")
+WINDOWS = os.name == "nt"
+
+# Stands in for cargo: every command works, unless told otherwise.
+STUB_CARGO = """import os, sys, time
+from pathlib import Path
+print("cargo", *sys.argv[1:], flush=True)
+command = sys.argv[1]
+if command == "test" and os.environ.get("STUB_APPEND"):
+    with open(os.environ["STUB_APPEND"], "a") as f:
+        f.write("mine\\n")
+if command == "test" and os.environ.get("STUB_HOLD"):
+    hold = os.environ["STUB_HOLD"]
+    Path(hold + ".in").touch()
+    for _ in range(600):
+        if Path(hold + ".go").exists():
+            break
+        time.sleep(0.1)
+sys.exit(1 if os.environ.get("STUB_CARGO") == command else 0)
+"""
 
 STUB_RELEASE = r'''param($Site, $Notes, $Events, $ServerUrl, [switch] $NoInstall, $ServerTask)
 $script:EventsFile = $Events
@@ -77,9 +101,12 @@ class Release(unittest.TestCase):
         for d in (self.work / "scripts", self.work / "client", self.site / "app", bin_dir, t / "profile", t / "local", t / "temp"):
             d.mkdir(parents=True)
         # Stand-ins on PATH.
-        self.tool(bin_dir / "cargo", '#!/bin/sh\necho "cargo $*"\n[ "$STUB_CARGO" = "$1" ] && exit 1\n'
-                  '[ "$1" = test ] && [ -n "$STUB_DURING_TESTS" ] && eval "$STUB_DURING_TESTS"\nexit 0\n')
-        self.tool(bin_dir / "powershell", f'#!/bin/sh\nexec "{PWSH}" "$@"\n')
+        if WINDOWS:
+            (bin_dir / "cargo.py").write_text(STUB_CARGO)
+            (bin_dir / "cargo.cmd").write_text(f'@"{sys.executable}" "%~dp0cargo.py" %*\n')
+        else:
+            self.tool(bin_dir / "cargo", f"#!{sys.executable}\n{STUB_CARGO}")
+            self.tool(bin_dir / "powershell", f'#!/bin/sh\nexec "{PWSH}" "$@"\n')
 
         for name in ("release-now.ps1", "release-steps.ps1", "announce-app.ps1"):
             shutil.copy(REPO / "scripts" / name, self.work / "scripts" / name)
@@ -94,7 +121,7 @@ class Release(unittest.TestCase):
             ".gitignore": "target/\n",
         }
         for name, text in files.items():
-            (self.work / name).write_text(text)
+            (self.work / name).write_text(text, encoding="utf-8", newline="\n")
         (self.site / "app" / "latest.json").write_text('{"version": "0.30.0"}')
         (self.site / "catalog.json").write_text('{"issued": 5}')
         # A token that must never reach a run's files.
@@ -126,7 +153,7 @@ class Release(unittest.TestCase):
 
     def git(self, *args, cwd=None):
         return subprocess.run(["git", *map(str, args)], cwd=cwd or self.work, env=self.env, check=True,
-                              capture_output=True, text=True).stdout.strip()
+                              capture_output=True, encoding="utf-8", errors="replace").stdout.strip()
 
     def commit_elsewhere(self, title):
         other = self.tmp / f"other-{time.monotonic_ns()}"
@@ -142,16 +169,39 @@ class Release(unittest.TestCase):
         d.mkdir(parents=True)
         return d
 
+    def command(self, *args):
+        return [PWSH, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+                str(self.work / "scripts" / "release-now.ps1"), *map(str, args)]
+
     def script(self, *args, **env):
-        command = [PWSH, "-NoProfile", "-NonInteractive", "-File", str(self.work / "scripts" / "release-now.ps1"),
-                   "-Site", str(self.site), "-Live", self.live, "-Scratch", *map(str, args)]
-        return subprocess.run(command, env=dict(self.env, **env), capture_output=True, text=True,
-                              timeout=120, stdin=subprocess.DEVNULL)
+        command = self.command("-Site", self.site, "-Live", self.live, "-Scratch", *args)
+        return subprocess.run(command, env=dict(self.env, **env), capture_output=True, encoding="utf-8",
+                              errors="replace", timeout=240, stdin=subprocess.DEVNULL)
+
+    def wait_for(self, path):
+        for _ in range(600):
+            if Path(path).exists():
+                return
+            time.sleep(0.1)
+        self.fail(f"never got to {path}")
+
+    def cut_off(self, run):
+        """Start the confirmed run, and end its process during the tests."""
+        hold = self.tmp / f"cut{self.runs}"
+        command = self.command("-Site", self.site, "-Live", self.live, "-Scratch", "-Admin", "run", "-RunDir", run)
+        process = subprocess.Popen(command, env=dict(self.env, STUB_HOLD=str(hold)), stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            self.wait_for(f"{hold}.in")
+        finally:
+            process.kill()
+            process.wait()
+            Path(f"{hold}.go").touch()
 
     def admin(self, mode, run, **env):
         done = self.script("-Admin", mode, "-RunDir", run, **env)
         events = run / "events.jsonl"
-        lines = [json.loads(x) for x in events.read_text().splitlines()] if events.exists() else []
+        lines = [json.loads(x) for x in events.read_text(encoding="utf-8").splitlines()] if events.exists() else []
         ends = [e for e in lines if e["event"] == "end"]
         self.assertTrue(ends, f"no end event\n{done.stdout}\n{done.stderr}")
         return ends[-1], lines, done
@@ -160,7 +210,7 @@ class Release(unittest.TestCase):
         run = self.run_dir()
         end, _, done = self.admin("plan", run)
         self.assertEqual(end["result"], "done", done.stdout + done.stderr)
-        return json.loads((run / "plan.json").read_text())
+        return json.loads((run / "plan.json").read_text(encoding="utf-8"))
 
     def confirm(self, plan, **changes):
         """What Admin writes when the owner presses Release."""
@@ -235,14 +285,10 @@ class Release(unittest.TestCase):
         plan = self.plan()
         hold = self.tmp / "hold"
         first = self.confirm(plan)
-        wait = f'touch {hold}.in; while [ ! -f {hold}.go ]; do sleep 0.2; done'
-        thread = threading.Thread(target=self.admin, args=("run", first), kwargs={"STUB_DURING_TESTS": wait})
+        thread = threading.Thread(target=self.admin, args=("run", first), kwargs={"STUB_HOLD": str(hold)})
         thread.start()
         try:
-            for _ in range(300):
-                if Path(f"{hold}.in").exists():
-                    break
-                time.sleep(0.1)
+            self.wait_for(f"{hold}.in")
             end, _, _ = self.admin("plan", self.run_dir())
             self.assertEqual(end["code"], "busy")
         finally:
@@ -263,8 +309,7 @@ class Release(unittest.TestCase):
 
     def test_cut_off_then_undone(self):
         run = self.confirm(self.plan())
-        # The release process is killed during its tests.
-        self.script("-Admin", "run", "-RunDir", run, STUB_DURING_TESTS="kill -9 $PPID")
+        self.cut_off(run)
         self.assertIn("0.31.0", (self.work / "Cargo.toml").read_text())
         end, _, done = self.admin("undo", run)
         self.assertEqual(end["result"], "done", done.stdout)
@@ -272,7 +317,7 @@ class Release(unittest.TestCase):
 
     def test_undo_leaves_other_peoples_edits(self):
         run = self.confirm(self.plan())
-        self.script("-Admin", "run", "-RunDir", run, STUB_DURING_TESTS="kill -9 $PPID")
+        self.cut_off(run)
         (self.work / "CHANGELOG.md").write_text("mine")
         end, _, _ = self.admin("undo", run)
         self.assertEqual(end["result"], "stopped")
@@ -316,9 +361,9 @@ class Release(unittest.TestCase):
             self.assertEqual(end["result"], "problems", done.stdout)
 
     def test_someone_edits_a_version_file_during_the_tests(self):
-        edit = f"echo mine >> {self.work}/CHANGELOG.md"
+        edit = str(self.work / "CHANGELOG.md")
         for cargo in ("", "clippy"):
-            end, _, done = self.admin("run", self.confirm(self.plan()), STUB_DURING_TESTS=edit, STUB_CARGO=cargo)
+            end, _, done = self.admin("run", self.confirm(self.plan()), STUB_APPEND=edit, STUB_CARGO=cargo)
             self.assertEqual(end["result"], "stopped", done.stdout)
             self.assertIn("mine", (self.work / "CHANGELOG.md").read_text())
             self.assertEqual(self.git("ls-remote", "--tags", "origin").count("refs/tags/v0.31.0"), 0)
@@ -337,10 +382,21 @@ class Release(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn("v0.31.0", self.git("ls-remote", "--tags", "origin"))
 
+    @unittest.skipUnless(os.environ.get("BANADA_ADMIN_E2E"), "set BANADA_ADMIN_E2E=1 (builds Banada Admin)")
+    def test_banada_admin_drives_the_script(self):
+        home = Path.home()
+        env = dict(self.env, BANADA_RELEASE_REPO=str(self.work), BANADA_RELEASE_SITE=str(self.site),
+                   BANADA_RELEASE_LIVE=self.live, CARGO_HOME=os.environ.get("CARGO_HOME", str(home / ".cargo")),
+                   RUSTUP_HOME=os.environ.get("RUSTUP_HOME", str(home / ".rustup")))
+        # The real cargo, not the stand-in; what Admin starts still finds the stand-in.
+        done = subprocess.run([shutil.which("cargo"), "test", "-p", "banada-admin-gui", "drives_the_real_script",
+                               "--", "--ignored", "--nocapture"], cwd=REPO, env=env, timeout=1800)
+        self.assertEqual(done.returncode, 0)
+        self.assertIn("v0.31.0", self.git("ls-remote", "--tags", "origin"))
+
     def test_scratch_refuses_the_live_site(self):
-        done = subprocess.run(
-            [PWSH, "-NoProfile", "-File", str(self.work / "scripts" / "release-now.ps1"), "-Site", str(self.site), "-Scratch"],
-            env=self.env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        done = subprocess.run(self.command("-Site", self.site, "-Scratch"), env=self.env, capture_output=True,
+                              stdin=subprocess.DEVNULL, timeout=120)
         self.assertNotEqual(done.returncode, 0)
         self.untouched()
 

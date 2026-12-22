@@ -674,6 +674,15 @@ mod tests {
             assert_eq!(status(&runs_dir, &repo, None).state, State::Elsewhere);
         }
         drop(lock);
+        #[cfg(windows)]
+        {
+            // As the script holds it: shared with nobody.
+            use std::os::windows::fs::OpenOptionsExt;
+            let held = std::fs::OpenOptions::new().read(true).write(true).share_mode(0).open(repo.join("target").join("release.lock")).unwrap();
+            std::fs::write(repo.join("target").join("release.owner"), "shortcut").unwrap();
+            assert_eq!(status(&runs_dir, &repo, None).state, State::Elsewhere);
+            drop(held);
+        }
         for _ in 0..KEEP_RUNS + 3 {
             let next = new_run(&runs_dir).unwrap();
             std::fs::write(next.join("mode"), "plan").unwrap();
@@ -681,6 +690,47 @@ mod tests {
         }
         assert!(runs(&runs_dir).len() <= KEEP_RUNS);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Started by `scripts/test_release.py` (BANADA_ADMIN_E2E=1), in its
+    /// scratch repository: this code starts the real script and follows it.
+    #[test]
+    #[ignore]
+    fn drives_the_real_script() {
+        let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("run through test_release.py: no {name}"));
+        let target = Target {
+            repo: var("BANADA_RELEASE_REPO").into(),
+            site: var("BANADA_RELEASE_SITE").into(),
+            scratch_live: Some(var("BANADA_RELEASE_LIVE")),
+        };
+        let runs_dir = target.repo.parent().unwrap().join("admin-runs");
+        let wait = |done: &dyn Fn(&State) -> bool| {
+            let mut seen = Vec::new();
+            for _ in 0..2400 {
+                let now = status(&runs_dir, &target.repo, None);
+                if done(&now.state) {
+                    return (now.state, seen);
+                }
+                if let State::Running { step, .. } = now.state {
+                    if seen.last() != Some(&step) {
+                        seen.push(step);
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            panic!("still waiting: {:?}", status(&runs_dir, &target.repo, None));
+        };
+
+        let dir = new_run(&runs_dir).unwrap();
+        start(&target, Mode::Plan, &dir).unwrap();
+        let (state, _) = wait(&|s| !matches!(s, State::Checking));
+        let State::Ready(plan) = state else { panic!("no plan: {state:?} {}", tail(&dir)) };
+
+        let dir = confirm(&runs_dir, &plan, &plan.versions[plan.picked].version, &plan.notes).unwrap();
+        start(&target, Mode::Run, &dir).unwrap();
+        let (state, steps) = wait(&|s| !matches!(s, State::Running { .. }));
+        assert!(matches!(state, State::Done(_)), "{state:?} {}", tail(&dir));
+        println!("steps seen: {steps:?}");
     }
 
     #[test]
