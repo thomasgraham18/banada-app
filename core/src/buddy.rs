@@ -16,6 +16,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     shells::{ShellChange, Shells},
     aura::Aura,
+    ranks::Envelope,
     pc_card::{lenient_news, lenient_pc, PackNews, PcCard},
     jam::{lenient_jam, JamLink},
     song::{lenient_song, Song},
@@ -512,6 +513,10 @@ pub struct Standing {
     /// Snow Market things and village decorations they have, and the finishes
     /// bought for them.
     pub things: u32,
+    /// The envelope they opened as a Master. A word this version doesn't
+    /// know is none.
+    #[serde(deserialize_with = "or_default", skip_serializing_if = "Option::is_none")]
+    pub envelope: Option<Envelope>,
 }
 
 impl Standing {
@@ -528,6 +533,7 @@ impl Standing {
             master: self.master,
             purse: self.purse.min(Shells::PURSE),
             things: self.things.min(Self::MOST_THINGS),
+            envelope: self.envelope.filter(|_| self.prestige >= Self::PRESTIGES),
         }
     }
 }
@@ -1157,7 +1163,7 @@ mod tests {
 
     #[test]
     fn standing_goes_both_ways_and_a_bad_one_costs_nothing() {
-        let standing = Standing { level: 23, prestige: 4, master: 0, purse: Shells::pow10(20), things: 12 };
+        let standing = Standing { level: 23, prestige: 4, master: 0, purse: Shells::pow10(20), things: 12, envelope: None };
         let post = CardPost { standing: Some(standing), ..CardPost::default() };
         let sent = serde_json::to_string(&post).unwrap();
         assert_eq!(serde_json::from_str::<CardPost>(&sent).unwrap(), post);
@@ -1171,8 +1177,22 @@ mod tests {
         assert_eq!(friend(""), None, "from an older site");
         assert_eq!(friend(r#","standing":{"level":"many"}"#), None, "still in the lineup");
         assert_eq!(friend(r#","standing":{"level":3,"purse":900,"later":true}"#), Some(Standing { level: 3, purse: 900u32.into(), ..Standing::default() }));
-        let wild = Standing { level: 999, prestige: 99, master: 5, purse: Shells::MAX, things: u32::MAX }.honest();
-        assert_eq!((wild.level, wild.prestige, wild.master, wild.purse, wild.things), (50, 10, 5, Shells::PURSE, 1_000));
+        let wild = Standing { level: 999, prestige: 99, master: 5, purse: Shells::MAX, things: u32::MAX, envelope: Some(Envelope::Eagle) }.honest();
+        assert_eq!((wild.level, wild.prestige, wild.master, wild.purse, wild.things, wild.envelope), (50, 10, 5, Shells::PURSE, 1_000, Some(Envelope::Eagle)));
+        // An envelope is only a Master's.
+        assert_eq!(Standing { prestige: 9, ..wild }.honest().envelope, None);
+        // An opened one goes both ways, one from a later version is none, and
+        // the card stays either way.
+        let opened = Standing { envelope: Some(Envelope::Maple), ..wild };
+        let sent = serde_json::to_string(&opened).unwrap();
+        assert!(sent.contains(r#""envelope":"maple""#), "{sent}");
+        assert_eq!(serde_json::from_str::<Standing>(&sent).unwrap(), opened);
+        assert!(!serde_json::to_string(&Standing::default()).unwrap().contains("envelope"));
+        for odd in [r#""narwhal""#, "7", "null"] {
+            let got = friend(&format!(r#","standing":{{"level":3,"envelope":{odd}}}"#)).unwrap();
+            assert_eq!((got.level, got.envelope), (3, None), "{odd}");
+        }
+        assert_eq!(friend(r#","standing":{"level":3,"envelope":"eagle"}"#).unwrap().envelope, Some(Envelope::Eagle));
     }
 
     #[test]
