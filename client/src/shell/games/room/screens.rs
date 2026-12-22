@@ -6,6 +6,8 @@ use banada_ui::buddy::Dressed;
 use eframe::egui::{self, Color32};
 use serde_json::Value;
 
+mod four;
+
 /// Who is in a seat, as drawn.
 pub struct SeatFace {
     /// The friend's name ("You" for the player), or a buddy's own.
@@ -52,6 +54,7 @@ pub struct Look {
 /// `None`: this app has no screen for it, so it is not offered.
 pub fn screen(game: NightGame) -> Option<(Look, Box<dyn Screen>)> {
     match game {
+        NightGame::FourInARow => Some((Look { about: "Drop ice blocks and line up four. Two players.", color: banada_ui::pal::cyan }, Box::new(four::Icefall::default()))),
         _ => None,
     }
 }
