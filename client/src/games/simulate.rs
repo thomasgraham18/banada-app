@@ -11,10 +11,12 @@ mod cheats;
 mod firstweek;
 mod group;
 mod headline;
+mod latecomers;
 mod measures;
 mod players;
 mod report;
 mod rules;
+mod stakes;
 mod tables;
 
 use std::path::PathBuf;
@@ -142,12 +144,13 @@ fn a_month_of_each_profile_adds_up_every_day() {
 /// week; and the run's key numbers.
 fn everything() -> (Vec<Section>, Vec<headline::Number>) {
     // Side by side: each part's own dice keep it the same from run to run.
-    let (first, players, rules, group) = std::thread::scope(|scope| {
+    let (first, players, rules, group, ideas) = std::thread::scope(|scope| {
         let first = scope.spawn(firstweek::section);
         let rules = scope.spawn(rules::sections);
         let group = scope.spawn(group::sections);
+        let ideas = scope.spawn(|| stakes::sections().into_iter().chain(latecomers::sections()).collect::<Vec<_>>());
         let players = players::sections();
-        (first.join().expect("the first week"), players, rules.join().expect("the rules"), group.join().expect("the group"))
+        (first.join().expect("the first week"), players, rules.join().expect("the rules"), group.join().expect("the group"), ideas.join().expect("the ideas"))
     });
     let ((first_week, mut numbers), (players, of_players)) = (first, players);
     let mut all = vec![first_week];
@@ -156,6 +159,7 @@ fn everything() -> (Vec<Section>, Vec<headline::Number>) {
     numbers.extend(of_players);
     numbers.extend(headline::of_sections(&group));
     all.extend(group);
+    all.extend(ideas);
     all.sort_by_key(|s| s.findings.iter().map(|f| f.weight).min().unwrap_or(Weight::Fine) != Weight::Broken);
     (all, numbers)
 }
