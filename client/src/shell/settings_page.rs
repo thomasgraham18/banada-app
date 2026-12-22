@@ -162,6 +162,10 @@ fn look_card(ui: &mut egui::Ui, cx: &mut Cx) {
             }
             ui.label(RichText::new(format!("Graphics. {}", graphics.about())).color(kit::pal::muted()));
         });
+        let mut rests = cx.settings.get().rest_when_away;
+        if ui.checkbox(&mut rests, "Pause animations when I click away").changed() {
+            cx.settings.update(|s| s.rest_when_away = rests);
+        }
         ui.add_space(space::S);
         ui.horizontal_wrapped(|ui| {
             if let Some(zoom) = kit::zoom::picker(ui, cx.settings.get().zoom) {
