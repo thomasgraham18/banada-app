@@ -312,6 +312,7 @@ Debug-only environment variables:
 - `BANADA_GAME_DIR`: stands in for the folder picker.
 - `BANADA_SLOW_MS`: slows progress so it can be watched.
 - `BANADA_ADMIN_CONFIG_DIR`: a scratch admin config.
+- `BANADA_3D=1`: a trial of the 3D buddies (`ui/src/buddy3d.rs`, four species, no hats). `ui/src/model.rs` draws a GLB on the processor, never the graphics card, so it also works for the desktop buddy, the tray and pictures. `scripts/export_buddy.py` makes the GLB in Blender; the example `buddy3d` of `banada-ui` draws and times one.
 - `BANADA_SCREENSHOT=<file.bmp>`: the client saves one picture of its window after 4 s, then
   closes (`services/screenshot.rs`). With the "last used page" setting it shows any page without
   taking over the screen.

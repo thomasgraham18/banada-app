@@ -9,12 +9,14 @@
 pub mod aura;
 pub mod brick_art;
 pub mod buddy;
+mod buddy3d;
 mod buddy_art;
 pub mod fonts;
 pub mod form;
 pub mod format;
 pub mod igloo_art;
 mod item;
+pub mod model;
 pub mod paint;
 pub mod notch;
 pub mod portrait;

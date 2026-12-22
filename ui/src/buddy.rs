@@ -480,6 +480,9 @@ fn square(foot: Pos2, size: f32) -> Rect {
 
 fn paint_body(painter: &Painter, d: &Dressed, foot: Pos2, size: f32, pose: Pose) {
     let rect = square(foot, size);
+    if crate::buddy3d::paint(painter, d, rect, pose) {
+        return;
+    }
     let (color, blur) = if d.night { (crate::pal::warm_white(), 4.0) } else { (glow_color(d.buddy.glow), 6.0) };
     let sw = stroke_width(size);
     let view = [0.0, 0.0, 120.0, 120.0];

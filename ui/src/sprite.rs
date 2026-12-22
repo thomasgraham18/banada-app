@@ -158,9 +158,10 @@ pub fn render(view: [f32; 4], body: &str, size: [u32; 2]) -> Option<Vec<u8>> {
 type Key = (String, [u32; 2]);
 type Cache = Arc<Mutex<HashMap<Key, Option<TextureHandle>>>>;
 
-/// Enough for every drawing on a screen many times over; a window dragged
-/// through many sizes starts again rather than keeping them all.
-const KEEP: usize = 160;
+/// Bytes of pictures kept: enough for every drawing on a screen many times
+/// over, a moving buddy's every pose included; a window dragged through many
+/// sizes starts again rather than keeping them all.
+const KEEP: usize = 128 << 20;
 
 fn texture(ctx: &Context, key: &str, size: [u32; 2], make: impl FnOnce() -> Option<Vec<u8>>) -> Option<TextureHandle> {
     let cache: Cache = ctx.data_mut(|d| d.get_temp_mut_or_default::<Cache>(Id::unique("banada-sprites")).clone());
@@ -173,7 +174,8 @@ fn texture(ctx: &Context, key: &str, size: [u32; 2], make: impl FnOnce() -> Opti
         ctx.load_texture(key, image, TextureOptions::LINEAR)
     });
     let mut cache = cache.lock();
-    if cache.len() >= KEEP {
+    let held: usize = cache.keys().map(|(_, [w, h])| *w as usize * *h as usize * 4).sum();
+    if held >= KEEP {
         cache.clear();
     }
     cache.insert(full_key, texture.clone());
@@ -184,16 +186,10 @@ fn texture(ctx: &Context, key: &str, size: [u32; 2], make: impl FnOnce() -> Opti
 /// `rect`. `pad` is the room around it for its glow, in points. `key` must
 /// name everything `body` depends on: `body` only runs the first time.
 pub fn paint(painter: &Painter, key: &str, view: [f32; 4], pad: f32, rect: Rect, pose: Pose, body: impl FnOnce(&Frame) -> String) {
-    let outer = rect.expand(pad);
-    if pose.alpha <= 0.0 || rect.width() < 1.0 || rect.height() < 1.0 || !painter.clip_rect().intersects(outer) {
-        return;
-    }
-    let ppp = painter.ctx().pixels_per_point();
-    let size = [(outer.width() * ppp).round().max(1.0) as u32, (outer.height() * ppp).round().max(1.0) as u32];
     // The theme's colours are part of the picture (see below), so its ground
     // is part of the key: the theme can change while the app runs.
     let ground = hex(crate::look().ground);
-    let Some(texture) = texture(painter.ctx(), &format!("{key}{ground}"), size, || {
+    paint_pixels(painter, &format!("{key}{ground}"), pad, rect, pose, |size| {
         let unit = view[2] / rect.width();
         let p = pad * unit;
         let region = [view[0] - p, view[1] - p, view[2] + 2.0 * p, view[3] + 2.0 * p];
@@ -201,7 +197,19 @@ pub fn paint(painter: &Painter, key: &str, view: [f32; 4], pad: f32, rect: Rect,
         // doesn't show through: the running app's ground, here.
         let body = themed(&body(&Frame { unit, region }));
         render(region, &body, size)
-    }) else {
+    });
+}
+
+/// The same for a picture that isn't SVG: `make` gets the size in pixels of
+/// `rect` with `pad` around it, and gives premultiplied RGBA.
+pub(crate) fn paint_pixels(painter: &Painter, key: &str, pad: f32, rect: Rect, pose: Pose, make: impl FnOnce([u32; 2]) -> Option<Vec<u8>>) {
+    let outer = rect.expand(pad);
+    if pose.alpha <= 0.0 || rect.width() < 1.0 || rect.height() < 1.0 || !painter.clip_rect().intersects(outer) {
+        return;
+    }
+    let ppp = painter.ctx().pixels_per_point();
+    let size = [(outer.width() * ppp).round().max(1.0) as u32, (outer.height() * ppp).round().max(1.0) as u32];
+    let Some(texture) = texture(painter.ctx(), key, size, || make(size)) else {
         return;
     };
     // Whole pixels when standing upright, so the lines stay crisp.
