@@ -38,7 +38,7 @@ const EDGE: f32 = 164.0;
 /// while a hand is played, the result after it.
 const STRIP: (f32, f32) = (262.0, 316.0);
 /// The page's top margin, and the gap and the row of buttons under the table.
-const UNDER: f32 = kit::PAGE_MARGIN_TOP + 104.0;
+const UNDER: f32 = kit::PAGE_MARGIN_TOP + 132.0;
 
 /// How many cards lie on the table so far.
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -669,7 +669,9 @@ impl Cards {
             let dressed = desk.dressed();
             let name = desk.name();
             let mut memories = desk.settings.get().buddy.memories.clone();
-            let lines = tale::sits_down(&mut memories, dressed.buddy.species, dressed.stage, &name, &crate::services::local_date());
+            let save = desk.igloo.get();
+            let enveloped = save.rank.is_master() && save.envelope.is_some();
+            let lines = tale::sits_down(&mut memories, dressed.buddy.species, dressed.stage, &name, enveloped, &crate::services::local_date());
             desk.settings.update(|s| s.buddy.memories = memories);
             Story { lines, at: 0, since: time }
         });

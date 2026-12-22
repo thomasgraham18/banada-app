@@ -120,6 +120,12 @@ pub struct App {
     /// Friends' buddies as their apps last sent them, by install id (read with `usage`).
     pub buddies: std::collections::BTreeMap<String, banada_core::buddy::Buddy>,
     pub usage_names: std::collections::BTreeMap<String, String>,
+    /// PCs the owner has named, let in or signed in: his friends, and his own.
+    pub known_pcs: std::collections::BTreeSet<String>,
+    /// The PCs left out of the lists (`banada_admin::hidden`).
+    pub hidden_pcs: std::collections::BTreeSet<String>,
+    /// "Hide them" was pressed and not yet confirmed.
+    pub hide_asking: bool,
     /// The buddy being picked for a friend, on the Usage page: (install id, buddy).
     pub buddy_pick: Option<(String, banada_core::buddy::Buddy)>,
     /// Which view the Friends page shows, and the PC picked there.
@@ -192,6 +198,9 @@ impl App {
             usage: None,
             buddies: Default::default(),
             usage_names: Default::default(),
+            known_pcs: Default::default(),
+            hidden_pcs: Default::default(),
+            hide_asking: false,
             signin: Default::default(),
             owner: Default::default(),
             accounts: Default::default(),
@@ -456,7 +465,9 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.drain_events();
-        if let Some(zoom) = kit::zoom::update(ui.ctx(), self.config.zoom, kit::zoom::ROOM) {
+        kit::neon::set_compact(ui.ctx(), self.config.compact);
+        let boost = kit::neon::boost(ui.ctx().content_rect().width() * ui.ctx().zoom_factor());
+        if let Some(zoom) = kit::zoom::update_scaled(ui.ctx(), self.config.zoom, kit::zoom::ROOM, boost) {
             self.config.zoom = zoom;
             config::save(&self.config);
         }
@@ -588,6 +599,13 @@ pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
             ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
                 let name = if narrow { concat!("v", env!("CARGO_PKG_VERSION")) } else { concat!("Banada Admin ", env!("CARGO_PKG_VERSION")) };
                 kit::mono_label(ui, name, 11.0, kit::pal::muted(), 0.06);
+                if !narrow {
+                    let words = if app.config.compact { "Compact: on" } else { "Compact: off" };
+                    if kit::link(ui, words, kit::pal::muted(), true) {
+                        app.config.compact = !app.config.compact;
+                        config::save(&app.config);
+                    }
+                }
             });
         });
     // The sidebar's edge: a faint line.

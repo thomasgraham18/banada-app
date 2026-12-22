@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use banada_ui::{buddy3d, igloo_art};
+use banada_ui::{igloo_art, smooth};
 use eframe::egui::{self, pos2, vec2, CursorIcon, Pos2, Rect, Sense};
 
 use super::story::keeper::SAYS;
@@ -59,7 +59,7 @@ impl Keeper {
     /// Draw her on the ground of Home's scene, `left` its left edge and `k`
     /// its size; `aside` moves her past whoever lives there.
     pub fn show(&mut self, ui: &mut egui::Ui, left: f32, ground: f32, k: f32, aside: f32, moves: bool) -> Option<Words> {
-        let moving = moves && ui.input(|i| i.focused);
+        let moving = moves && smooth::watched(ui.ctx());
         let time = if moving { ui.input(|i| i.time) } else { 0.0 };
         let (mut x, mut clip, mut t, mut heads_left) = if on_duty(crate::services::local_hour()) {
             rounds(time)
@@ -84,9 +84,9 @@ impl Keeper {
         }
         let scale = SCALE * k;
         let foot = pos2(left + (x + aside) * k, ground);
-        igloo_art::paint_keeper(ui.painter(), clip, t, foot, scale, !heads_left);
+        igloo_art::paint_keeper(ui.painter(), clip, t, moving, foot, scale, !heads_left);
         if moving {
-            ui.ctx().request_repaint_after(Duration::from_secs_f64(1.0 / buddy3d::FRAMES));
+            smooth::next(ui.ctx());
         }
         let hit = Rect::from_min_max(foot - vec2(11.0, 20.0) * scale, foot + vec2(11.0 * scale, 4.0));
         let response = ui.interact(hit, ui.scope_id().with("keeper"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);

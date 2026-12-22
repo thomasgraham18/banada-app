@@ -528,7 +528,7 @@ impl FriendsTable {
                 .map(|f| (f.card.buddy.species, f.card.name.clone()))
                 .collect();
             let mut memories = desk.settings.get().buddy.memories.clone();
-            let line = tale::about_friends(&mut memories, &seated)?;
+            let line = tale::about_friends(&mut memories, &seated, desk.igloo.get().rank.is_master() && desk.igloo.get().envelope.is_some())?;
             desk.settings.update(|s| s.buddy.memories = memories);
             Some(line)
         });

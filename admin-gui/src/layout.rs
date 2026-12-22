@@ -3,12 +3,10 @@
 //! columns are `kit::board`, views on a page `kit::tabs`.
 
 use banada_ui as kit;
-use eframe::egui::{self, vec2, Color32, CursorIcon, Margin, RichText, Sense, Stroke, StrokeKind};
+use eframe::egui::{self, vec2, Color32, CursorIcon, Margin, RichText, Sense};
 
 use crate::theme::*;
 
-/// A page is never wider than this.
-const MAX_WIDTH: f32 = 1400.0;
 /// Kept clear for the scroll bar at the window's edge.
 const BAR: f32 = 12.0;
 
@@ -18,7 +16,13 @@ pub fn page<R>(ui: &mut egui::Ui, id: &str, body: impl FnOnce(&mut egui::Ui) -> 
         .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 24, right: 0, top: 16, bottom: 0 }))
         .show(ui, |ui| {
             egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).show(ui, |ui| {
-                ui.set_max_width((ui.available_width() - BAR - 12.0).min(MAX_WIDTH));
+                ui.set_max_width(ui.available_width() - BAR - 12.0);
+                // A page rises into place and fades in when it is opened.
+                let here = arrival(ui, "page", id, 0.22);
+                if here < 1.0 {
+                    ui.multiply_opacity(here);
+                    ui.add_space((1.0 - here) * 14.0);
+                }
                 body(ui);
                 ui.add_space(16.0);
             });
@@ -45,13 +49,18 @@ pub fn header<A>(ui: &mut egui::Ui, title: &str, line: &str, actions: impl FnOnc
     out
 }
 
-/// A tight card: its title with `right` (a tag, a small button) on the same
-/// row, then `body`.
+/// A section of a page: its small cyan heading with `right` (a tag, a small
+/// action) on the same row, then `body`, open on the page's ground.
 pub fn card<A, R>(ui: &mut egui::Ui, title: &str, right: impl FnOnce(&mut egui::Ui) -> A, body: impl FnOnce(&mut egui::Ui) -> R) -> (A, R) {
-    framed(ui, kit::card_frame().stroke(Stroke::new(1.0, LINE)), title, right, body)
+    ui.scope(|ui| {
+        ui.set_width(ui.available_width());
+        let pressed = kit::neon::heading(ui, title, right);
+        (pressed, body(ui))
+    })
+    .inner
 }
 
-/// `card` with another outline (amber for what needs doing).
+/// `card` with a glowing outline, for the few things that matter most.
 pub fn card_lined<A, R>(
     ui: &mut egui::Ui,
     line: Color32,
@@ -59,31 +68,7 @@ pub fn card_lined<A, R>(
     right: impl FnOnce(&mut egui::Ui) -> A,
     body: impl FnOnce(&mut egui::Ui) -> R,
 ) -> (A, R) {
-    framed(ui, kit::card_frame().stroke(Stroke::new(1.0, line)), title, right, body)
-}
-
-fn framed<A, R>(
-    ui: &mut egui::Ui,
-    frame: egui::Frame,
-    title: &str,
-    right: impl FnOnce(&mut egui::Ui) -> A,
-    body: impl FnOnce(&mut egui::Ui) -> R,
-) -> (A, R) {
-    frame
-        .inner_margin(Margin::same(16))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = 6.0;
-            let (_, pressed) = kit::split_row(
-                ui,
-                |ui| {
-                    ui.label(RichText::new(title).font(bold(15.0)).color(kit::pal::text()));
-                },
-                right,
-            );
-            (pressed, body(ui))
-        })
-        .inner
+    kit::neon::panel(ui, line, |ui| card(ui, title, right, body))
 }
 
 /// One stat tile: what, how it is, and a line more.
@@ -115,19 +100,19 @@ pub fn tiles(ui: &mut egui::Ui, tiles: &[Tile]) -> Option<usize> {
         if response.hovered() {
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
         }
-        let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+        let painter = ui.painter().with_clip_rect(rect.expand(10.0).intersect(ui.clip_rect()));
         if hot {
-            painter.rect_filled(rect, 0, HOVER_BG);
+            painter.rect_filled(rect, kit::neon::PANEL_RADIUS, HOVER_BG);
         }
-        painter.rect_stroke(rect, 0, Stroke::new(1.0, if hot { ACCENT } else { LINE }), StrokeKind::Inside);
+        // Outlined in the colour of how it stands.
+        kit::neon::outline(&painter, rect.shrink(1.0), kit::neon::PANEL_RADIUS, if hot { ACCENT } else { tile.color });
         let left = rect.left() + 14.0;
-        painter.circle_filled(egui::pos2(rect.right() - 16.0, rect.top() + 18.0), 4.0, tile.color);
-        let text = |y: f32, words: &str, font: egui::FontId, color: Color32| {
+                let text = |y: f32, words: &str, font: egui::FontId, color: Color32| {
             let galley = painter.layout_no_wrap(words.to_owned(), font, color);
             painter.galley(egui::pos2(left, rect.top() + y), galley, color);
         };
         text(10.0, &tile.caption.to_uppercase(), mono(11.0), kit::pal::muted());
-        text(28.0, &tile.value, bold(19.0), kit::pal::text());
+        text(28.0, &tile.value, bold(19.0), tile.color);
         text(55.0, &tile.line, regular(12.0), kit::pal::muted());
         if response.clicked() {
             clicked = Some(i);
@@ -149,7 +134,6 @@ pub fn rail_row(ui: &mut egui::Ui, dot: Color32, title: &str, line: &str, tag: O
     }
     let painter = ui.painter();
     if selected {
-        painter.rect_filled(rect, 0, SEL_BG);
         painter.rect_filled(egui::Rect::from_min_size(rect.min, vec2(3.0, rect.height())), 0, ACCENT);
     } else if response.hovered() || response.has_focus() {
         painter.rect_filled(rect, 0, HOVER_BG);
@@ -167,7 +151,10 @@ pub fn rail_row(ui: &mut egui::Ui, dot: Color32, title: &str, line: &str, tag: O
         let galley = p.layout_no_wrap(words.to_owned(), font, color);
         p.galley(egui::pos2(rect.left() + 28.0, rect.top() + y), galley, color);
     };
-    text(&clipped, 7.0, title, bold(13.5), kit::pal::text());
+    // The name ends in "…" rather than running into the tag.
+    let mut job = egui::text::LayoutJob::simple_singleline(title.to_owned(), bold(13.5), kit::pal::text());
+    job.wrap = egui::text::TextWrapping::truncate_at_width((right - rect.left() - 28.0).max(0.0));
+    clipped.galley(egui::pos2(rect.left() + 28.0, rect.top() + 7.0), painter.layout_job(job), kit::pal::text());
     if !line.is_empty() {
         let under = ui.painter().with_clip_rect(rect.shrink2(vec2(8.0, 0.0)).intersect(ui.clip_rect()));
         text(&under, 26.0, line, regular(12.0), kit::pal::muted());
@@ -184,4 +171,25 @@ pub fn line_row<A>(ui: &mut egui::Ui, dot: Color32, words: &str, actions: impl F
         actions(ui)
     })
     .inner
+}
+
+/// How far along the arrival of `what` in `slot` is, 0 to 1: it starts over
+/// when another thing takes the slot, or this one has been away.
+pub fn arrival(ui: &egui::Ui, slot: &str, what: &str, seconds: f64) -> f32 {
+    let key = egui::Id::new(("arrival", slot));
+    let what = egui::Id::new(what);
+    let now = ui.input(|i| i.time);
+    let frame = ui.ctx().cumulative_frame_nr();
+    // (the thing, when it came, the last frame it was drawn)
+    let last: Option<(egui::Id, f64, u64)> = ui.data(|d| d.get_temp(key));
+    let since = match last {
+        Some((id, since, seen)) if id == what && frame.saturating_sub(seen) <= 1 => since,
+        _ => now,
+    };
+    ui.data_mut(|d| d.insert_temp(key, (what, since, frame)));
+    let t = ((now - since) / seconds).clamp(0.0, 1.0) as f32;
+    if t < 1.0 {
+        ui.ctx().request_repaint();
+    }
+    1.0 - (1.0 - t).powi(3)
 }

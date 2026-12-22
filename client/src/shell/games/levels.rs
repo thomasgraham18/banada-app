@@ -10,6 +10,8 @@ use banada_ui::badge;
 use eframe::egui::{FontId, Galley};
 use std::{sync::Arc, time::Duration};
 
+mod scene;
+
 use super::*;
 use crate::games::levels::{self as rules, Rank, PRESTIGES, TOP};
 
@@ -63,6 +65,12 @@ fn moving_emblem(painter: &Painter, rect: Rect, rank: &Rank, time: Option<f64>) 
         painter.galley(middle - galley.size() / 2.0, galley, color);
     }
 }
+
+/// The page's badge, in points, and in a small window.
+const BADGE: f32 = 240.0;
+const SMALL_BADGE: f32 = 160.0;
+/// From this height of the window there is room for the large one.
+const ROOMY: f32 = 760.0;
 
 /// The space between a rank and the name it stands before.
 const GAP: f32 = 5.0;
@@ -145,7 +153,7 @@ fn service(ui: &mut egui::Ui, standing: &Standing, species: Species) {
         ui.label(strong(branch.title(), kit::pal::amber()));
     }
     if let Some((name, at)) = branch.next(level).filter(|_| !rank.is_master()) {
-        ui.label(RichText::new(format!("Next: {name} at level {at}")).font(text(14.0)).color(kit::pal::muted()));
+        ui.label(RichText::new(format!("Next rank: {name} at level {at}")).font(text(14.0)).color(kit::pal::muted()));
     }
 }
 
@@ -165,18 +173,106 @@ pub(in crate::shell) fn rank_tag_width(painter: &Painter, size: f32, standing: &
     size + 3.0 + galley.size().x
 }
 
+/// What was pressed on the small card on the buddy's page.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Press {
+    /// Buy one level, right there.
+    Buy,
+    /// The whole Levels page.
+    Open,
+}
+
+/// How long the flash after a new level lasts, in seconds.
+const FLASH: f64 = 0.9;
+
+/// The level as a small card: the emblem with snow glinting around it, the
+/// way to the top, and a button for the next one. Tall beside the traits, or
+/// a low strip where the page is narrow. `moves`: things may move.
+pub fn card(ui: &mut egui::Ui, rect: Rect, save: &IglooSave, moves: bool) -> Option<Press> {
+    let rank = save.rank;
+    let tall = rect.height() > 160.0;
+    let id = ui.scope_id().with("level-card");
+    let moves = moves && ui.input(|i| i.focused);
+    let time = if moves { ui.input(|i| i.time) } else { 0.0 };
+    // A new level flashes, once.
+    let now = ui.input(|i| i.time);
+    let (was, since) = ui.data(|d| d.get_temp::<(Rank, f64)>(id)).unwrap_or((rank, -FLASH));
+    let since = if was == rank { since } else { now };
+    ui.data_mut(|d| d.insert_temp(id, (rank, since)));
+    let flash = if moves { (1.0 - (now - since) / FLASH).clamp(0.0, 1.0) as f32 } else { 0.0 };
+    if moves {
+        ui.ctx().request_repaint_after(Duration::from_secs_f64(if flash > 0.0 { 1.0 / 30.0 } else { 0.1 }));
+    }
+
+    let response = ui.interact(rect, id.with("open"), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "All about levels"));
+    let gold = kit::pal::amber();
+    let painter = ui.painter();
+    painter.rect_filled(rect, 0, gold.gamma_multiply(0.05 + 0.18 * flash));
+    let lit = if response.hovered() { 1.0 } else { 0.7 };
+    kit::paint::neon_rect(painter, rect, 1.0 + flash, gold.gamma_multiply(lit), 0.3 + 0.7 * flash);
+
+    let size = if tall { 72.0 } else { rect.height() - 16.0 };
+    let centre = if tall { pos2(rect.center().x, rect.top() + 18.0 + size / 2.0) } else { pos2(rect.left() + 16.0 + size / 2.0, rect.center().y) };
+    // Glints of snow around the emblem, turning slowly.
+    let turn = (time * 0.35) as f32;
+    for i in 0..6 {
+        let at = centre + Vec2::angled(turn + i as f32 * std::f32::consts::TAU / 6.0) * (size * (0.6 + 0.12 * flash));
+        let glint = 0.5 + 0.5 * ((time * 2.0) as f32 + i as f32 * 2.1).sin();
+        let long = (size * 0.035 + 2.5 * glint) * (1.0 + flash);
+        let stroke = Stroke::new(1.2, gold.gamma_multiply(0.35 + 0.65 * glint));
+        painter.line_segment([at - vec2(long, 0.0), at + vec2(long, 0.0)], stroke);
+        painter.line_segment([at - vec2(0.0, long), at + vec2(0.0, long)], stroke);
+    }
+    emblem(painter, Rect::from_center_size(centre, Vec2::splat(size * (1.0 + 0.08 * flash))), &rank);
+
+    let title = if rank.is_master() { "Prestige Master".to_owned() } else { format!("Level {}", rank.level()) };
+    // Where the words and the button go: under the emblem, or beside it.
+    let words = if tall {
+        Rect::from_min_max(pos2(rect.left() + 10.0, centre.y + size / 2.0 + 10.0), rect.max - vec2(10.0, 4.0))
+    } else {
+        Rect::from_min_max(pos2(centre.x + size / 2.0 + 24.0, rect.top() + 6.0), rect.max - vec2(12.0, 6.0))
+    };
+    let mut press = response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text("All about levels").clicked().then_some(Press::Open);
+    let layout = if tall { egui::Layout::top_down(egui::Align::Center) } else { egui::Layout::left_to_right(egui::Align::Center) };
+    ui.scope_builder(egui::UiBuilder::new().max_rect(words).layout(layout), |ui| {
+        ui.spacing_mut().item_spacing = vec2(space::M, 4.0);
+        ui.label(RichText::new(title).font(text_strong(22.0)).color(kit::pal::warm_white()));
+        if !rank.is_master() {
+            let (bar, _) = ui.allocate_exact_size(vec2(if tall { words.width() - 16.0 } else { 90.0 }, 6.0), Sense::hover());
+            ui.painter().line_segment([bar.left_center(), bar.right_center()], Stroke::new(3.0, kit::look().track));
+            let full = rank.level() as f32 / TOP as f32;
+            kit::paint::neon_line(ui.painter(), vec![bar.left_center(), bar.left_center() + vec2(bar.width() * full, 0.0)], 3.0, gold);
+        }
+        if rules::can_prestige(save) {
+            if kit::primary_button(ui, "Prestige ready", true) {
+                press = Some(Press::Open);
+            }
+            return;
+        }
+        let price = rules::next_price(save).unwrap_or(Shells::MAX);
+        let can = save.shells >= price;
+        if kit::secondary_button(ui, "Level up", can) {
+            press = Some(Press::Buy);
+        }
+        let cost = if can { format!("Costs {} shells", price.short()) } else { format!("Need {} shells", price.short()) };
+        ui.label(RichText::new(cost).font(text(13.0)).color(kit::pal::muted()));
+    });
+    press
+}
+
 #[derive(Default)]
 pub struct Levels {
     /// The page asks "really?" before a prestige.
     confirming: bool,
-    /// The envelope it asks "Open this one?" about.
-    opening: Option<Envelope>,
+    /// Mr. Walrus's two envelopes, while a Master is at them.
+    scene: scene::Envelopes,
 }
 
 impl Levels {
     pub fn left(&mut self) {
         self.confirming = false;
-        self.opening = None;
+        self.scene = Default::default();
     }
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk) -> Option<Nav> {
@@ -192,11 +288,10 @@ impl Levels {
                     ui.add_space(side);
                     ui.vertical(|ui| {
                         ui.set_width(width);
-                        let save = desk.igloo.get();
-                        if save.rank.is_master() && save.envelope.is_none() {
+                        if self.scene.plays(ui, desk) {
                             kit::card(ui, |ui| {
                                 ui.set_width(ui.available_width());
-                                ui.vertical_centered(|ui| self.envelopes(ui, desk));
+                                ui.vertical_centered(|ui| self.scene.show(ui, desk));
                             });
                             ui.add_space(space::M);
                         }
@@ -217,7 +312,9 @@ impl Levels {
         let muted = |ui: &mut egui::Ui, words: &str| {
             ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::muted()));
         };
-        let (rect, response) = ui.allocate_exact_size(Vec2::splat(160.0), Sense::hover());
+        // As large as the window has room for.
+        let size = if ui.ctx().content_rect().height() >= ROOMY { BADGE } else { SMALL_BADGE };
+        let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
         // The Master's head turns, where the page may move.
         let time = (rank.is_master() && desk.moves && ui.input(|i| i.focused)).then(|| ui.input(|i| i.time));
         if time.is_some() && ui.is_rect_visible(rect) {
@@ -268,38 +365,6 @@ impl Levels {
         muted(ui, "Levels are only for showing off.");
     }
 
-    /// A Master's two envelopes: pick one, then say it once more.
-    fn envelopes(&mut self, ui: &mut egui::Ui, desk: &mut Desk) {
-        let say = |ui: &mut egui::Ui, words: &str| {
-            ui.label(RichText::new(words).font(text(15.0)).color(kit::pal::text()));
-        };
-        let Some(pick) = self.opening else {
-            say(ui, "Two envelopes from Mr. Walrus. Open one.");
-            ui.add_space(space::S);
-            kit::centred_row(ui, "envelopes", |ui| {
-                for (envelope, label) in [(Envelope::Maple, "The maple leaf"), (Envelope::Eagle, "The eagle")] {
-                    if kit::secondary_button(ui, label, true) {
-                        self.opening = Some(envelope);
-                    }
-                }
-            });
-            return;
-        };
-        let which = if pick == Envelope::Maple { "The maple leaf" } else { "The eagle" };
-        ui.label(RichText::new(which).font(text_strong(16.0)).color(kit::pal::amber()));
-        say(ui, "Open this one? You can't swap it.");
-        ui.add_space(space::S);
-        kit::centred_row(ui, "open-envelope", |ui| {
-            if kit::primary_button(ui, "Yes, open it", true) {
-                desk.igloo.update(|s| rules::open_envelope(s, pick));
-                self.opening = None;
-            }
-            if kit::secondary_button(ui, "Not yet", true) {
-                self.opening = None;
-            }
-        });
-    }
-
     /// At the top of a climb: the button, then "really?" in its place.
     fn prestige(&mut self, ui: &mut egui::Ui, desk: &mut Desk) {
         let now = desk.igloo.get().rank.prestige();
@@ -338,7 +403,8 @@ impl Levels {
 #[cfg(debug_assertions)]
 impl Levels {
     /// `level-<n>`, `prestige-<n>`, `master-<n>`, `level-confirm` and, for a
-    /// Master, `envelope-ask`, `envelope-maple` or `envelope-eagle` in
+    /// Master, `envelopes` (past his words), `envelope-ask`, `envelope-maple`
+    /// or `envelope-eagle` in
     /// `BANADA_BUDDY_PREVIEW`: a rank for a picture, with shells to spend.
     pub fn preview(&mut self, words: &[&str], igloo: &mut Igloo) -> bool {
         let number = |key: &str| words.iter().find_map(|w| w.strip_prefix(key)?.parse::<u32>().ok());
@@ -352,7 +418,7 @@ impl Levels {
             s.shells = Shells::from(40_000u32).max(s.shells);
             s.envelope = [("envelope-maple", Envelope::Maple), ("envelope-eagle", Envelope::Eagle)].into_iter().find(|(word, _)| words.contains(word)).map(|(_, e)| e);
         });
-        self.opening = words.contains(&"envelope-ask").then_some(Envelope::Maple);
+        self.scene = scene::Envelopes::preview(words);
         self.confirming = confirm;
         true
     }
@@ -404,7 +470,7 @@ mod tests {
             }
         }
         let mut page = Levels::default();
-        for words in [vec!["level-1"], vec!["level-23", "prestige-4"], vec!["level-confirm", "prestige-9"], vec!["master-187"], vec!["master-3", "envelope-ask"], vec!["master-123456789", "envelope-eagle"]] {
+        for words in [vec!["level-1"], vec!["level-23", "prestige-4"], vec!["level-confirm", "prestige-9"], vec!["master-187"], vec!["master-3"], vec!["master-3", "envelopes"], vec!["master-3", "envelope-ask"], vec!["master-123456789", "envelope-eagle"]] {
             page.preview(&words, &mut igloo);
             for size in [vec2(700.0, 600.0), vec2(1280.0, 800.0)] {
                 let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };

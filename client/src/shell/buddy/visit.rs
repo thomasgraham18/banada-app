@@ -148,7 +148,7 @@ pub fn paint(ui: &mut egui::Ui, guest: &Guest, crown: bool, host: &Dressed, mood
     let x = ground.x + x;
     let pair = Pair::of(host.buddy.temper, dressed.buddy.temper);
     let time = ui.input(|i| i.time);
-    let moves = moves && ui.input(|i| i.focused);
+    let moves = moves && kit::smooth::watched(ui.ctx());
     let act = match () {
         _ if !moves => Act::default(),
         _ if jams => jam::act(time, &dressed, size),

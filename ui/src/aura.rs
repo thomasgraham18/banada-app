@@ -190,11 +190,6 @@ fn shift(aura: &Aura, i: usize, time: f64) -> (Vec2, f32) {
     }
 }
 
-/// How soon to draw again for its motion to look smooth, in seconds.
-pub fn next_frame(aura: &Aura) -> f64 {
-    if aura.motion == Motion::Bounce { 0.04 } else { 0.07 }
-}
-
 /// Paint the aura of a buddy `size` points square whose drawing stands on
 /// `foot`. `time` moves it (`None`: it keeps still). `bright`: an elder's.
 pub fn paint_aura(painter: &Painter, aura: &Aura, foot: Pos2, size: f32, alpha: f32, time: Option<f64>, bright: bool) {

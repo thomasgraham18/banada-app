@@ -24,7 +24,7 @@ mod ellie;
 mod potter;
 mod quiz;
 mod smalltalk;
-mod story;
+pub(in crate::shell) mod story;
 pub mod tale;
 pub mod talk;
 pub mod tricks;
@@ -348,18 +348,18 @@ fn met(seed: &str, done: quiz::Done, hatched: bool, taken: &[Species]) -> Met {
 /// next picture of it too. `None`: nothing should move. For the one or two a
 /// page is about; a list of them uses `aura_time`.
 pub fn alive(ui: &egui::Ui, d: &Dressed, moves: bool) -> Option<f64> {
-    if !moves || !ui.input(|i| i.focused) {
+    if !moves || !kit::smooth::watched(ui.ctx()) {
         return None;
     }
-    ui.ctx().request_repaint_after(Duration::from_secs_f64(1.0 / buddy3d::FRAMES));
+    kit::smooth::next(ui.ctx());
     aura_time(ui, d, moves).or_else(|| Some(ui.input(|i| i.time)))
 }
 
 /// The time that moves a buddy's aura; asks for the next picture of it too.
 /// `None`: it has none, or nothing should move.
 pub fn aura_time(ui: &egui::Ui, d: &Dressed, moves: bool) -> Option<f64> {
-    let aura = d.buddy.aura.as_ref().filter(|_| moves && ui.input(|i| i.focused))?;
-    ui.ctx().request_repaint_after(Duration::from_secs_f64(kit::aura::next_frame(aura)));
+    d.buddy.aura.as_ref().filter(|_| moves && kit::smooth::watched(ui.ctx()))?;
+    kit::smooth::next(ui.ctx());
     Some(ui.input(|i| i.time))
 }
 
@@ -431,6 +431,8 @@ pub struct BuddyUi {
     rerolling: bool,
     /// The part of its page shown.
     pub(super) tab: page::Tab,
+    /// The guestbook shows every line, not only the newest.
+    all_guests: bool,
     up: Option<Up>,
     pub mood: Mood,
     /// Who came in last: they stand beside it while it waves.
@@ -449,6 +451,8 @@ pub struct BuddyUi {
     told_home: bool,
     /// Friends who are here now and have a name.
     here: Vec<talk::Guest>,
+    /// It has opened a Master's envelope.
+    enveloped: bool,
     /// Can the player see the window, and since when can't they.
     open: bool,
     closed: Option<Instant>,
@@ -534,6 +538,7 @@ impl Default for BuddyUi {
             how_we_met: false,
             rerolling: false,
             tab: Default::default(),
+            all_guests: false,
             up: None,
             mood: Mood::UpToDate,
             rink: false,
@@ -546,6 +551,7 @@ impl Default for BuddyUi {
             told_home: false,
             welcomed: None,
             here: Vec::new(),
+            enveloped: false,
             open: false,
             closed: None,
             petted: None,
@@ -828,7 +834,7 @@ impl BuddyUi {
             let first = self.voice.dice.roll(here.len());
             here.rotate_left(first);
         }
-        let scene = talk::Scene::of(settings.get(), owner, here);
+        let scene = talk::Scene { enveloped: self.enveloped, ..talk::Scene::of(settings.get(), owner, here) };
         let mut memories = settings.get().buddy.memories.clone();
         let words = what(&scene, &mut memories, &mut self.voice.dice);
         let telling = memories.story.beat > 0;
@@ -1011,6 +1017,11 @@ impl BuddyUi {
         (self.happy, self.jar) = (happy, jar);
     }
 
+    /// From the Levels page: it has opened a Master's envelope.
+    pub fn enveloped(&mut self, open: bool) {
+        self.enveloped = open;
+    }
+
     /// Does Windows want things to move? (Settings, Accessibility, Animation effects.)
     pub fn moves(&mut self) -> bool {
         if self.motion.1.is_none_or(|at| at.elapsed() > Duration::from_secs(5)) {
@@ -1143,7 +1154,7 @@ impl BuddyUi {
         let lamps = igloo.uses(Item::PathLamps).then_some(Item::PathLamps);
         for item in igloo.dome_light().into_iter().chain(lamps) {
             let n = finishes::shown(&igloo.finishes, Thing::Item(item));
-            let time = ui.input(|i| (moves && i.focused).then_some(i.time));
+            let time = (moves && kit::smooth::watched(ui.ctx())).then(|| ui.input(|i| i.time));
             kit::finish::paint(ui.painter(), n, time, |p| igloo_art::paint_lights(p, item, place));
         }
         corner::paint(ui, igloo, place, left, ground, moves, k, lamps.is_some());

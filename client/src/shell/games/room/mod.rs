@@ -41,6 +41,9 @@ mod shelf_tests {
         }
         assert_eq!(tiles[0].0, Choice::Page(Page::Igloo21));
         assert_eq!(tiles[1].0, Choice::Page(Page::Holdem));
+        // Chess and the two ridden alone are up front with the card tables.
+        let front: Vec<Choice> = tiles.iter().take(FEATURED).map(|t| t.0).collect();
+        assert_eq!(front[2..], [Choice::Table(NightGame::Chess), Choice::Page(Page::PolarPulse), Choice::Page(Page::SnowRun)]);
     }
 }
 pub mod screens;
@@ -53,7 +56,7 @@ mod tests;
 mod real;
 
 use self::screens::{screen, Look, Screen, SeatFace, Seated};
-use super::{all_games_pressed, grid, header, page_frame, pick_box, pictures, place_color, Desk, Page, Who};
+use super::{all_games_pressed, grid, header, page_frame, pick_box, pictures, place_color, press_give, Desk, Page, Who};
 use crate::{
     games::{economy, save::Igloo, stats},
     services::{
@@ -61,7 +64,7 @@ use crate::{
         rooms::Service,
     },
     shell::{
-        buddy::{self, lineup},
+        buddy::{self, lineup, Opened},
         Nav,
     },
 };
@@ -92,14 +95,23 @@ enum Choice {
 /// A tile's line drawing.
 type Picture = fn(&Painter, Rect, Color32);
 
-/// What there is to play: the two card tables, then every game with a screen,
-/// and last and quietest the odds.
+/// Wider than this and the tables are a column beside the shelf.
+const WIDE_ROOM: f32 = 1100.0;
+
+/// How many of the shelf's tiles are up front, on a row of their own.
+const FEATURED: usize = 5;
+
+/// What there is to play. First the ones up front: the two card tables,
+/// chess, and the two games the player rides alone. Then every other game
+/// with a screen, and last and quietest the odds.
 fn shelf() -> Vec<(Choice, &'static str, Color32, Picture)> {
-    let tables: [(Page, &str, Picture); 2] = [(Page::Igloo21, "Igloo 21", pictures::igloo21), (Page::Holdem, "Igloo Hold'em", pictures::holdem)];
-    tables
+    let page = |page: Page, name: &'static str, picture: Picture| (Choice::Page(page), name, place_color(page), picture);
+    let table = |k: &GameKind| look_of(k.game).map(|look| (Choice::Table(k.game), k.name, (look.color)(), look.picture));
+    [page(Page::Igloo21, "Igloo 21", pictures::igloo21), page(Page::Holdem, "Igloo Hold'em", pictures::holdem)]
         .into_iter()
-        .map(|(page, name, picture)| (Choice::Page(page), name, place_color(page), picture))
-        .chain(kinds().filter_map(|k| look_of(k.game).map(|look| (Choice::Table(k.game), k.name, (look.color)(), look.picture))))
+        .chain(kinds().filter(|k| k.game == NightGame::Chess).filter_map(table))
+        .chain([page(Page::PolarPulse, "Polar Pulse", pictures::polar_pulse), page(Page::SnowRun, "Snow Run", pictures::snow_run)])
+        .chain(kinds().filter(|k| k.game != NightGame::Chess).filter_map(table))
         .chain([(Choice::Page(Page::Fair), "Fair games", kit::pal::muted(), pictures::fair as Picture)])
         .collect()
 }
@@ -139,6 +151,8 @@ pub struct GameRoom {
     picking: night::Picking,
     /// The game picked on the shelf.
     chosen: Option<NightGame>,
+    /// It was picked in this frame: bring its card into view.
+    just_picked: bool,
     /// Where the night sends the player.
     go: Option<Page>,
     /// A made-up night, for looking at the screen.
@@ -151,6 +165,18 @@ pub struct GameRoom {
     pub side: board::Side,
     /// Playing for shells.
     pots: pot::Pots,
+}
+
+/// `pick_box` without the box, until it is chosen or pointed at.
+fn quiet_box(ui: &mut egui::Ui, rect: Rect, id: (&'static str, usize), name: &str, on: bool) -> egui::Response {
+    let response = ui.interact(rect, ui.scope_id().with(id), egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
+    if on {
+        kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::accent(), 0.5);
+    } else if response.hovered() {
+        ui.painter().rect_filled(rect, 0, kit::accent().gamma_multiply(0.07));
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 fn now_ms() -> u64 {
@@ -440,9 +466,34 @@ impl GameRoom {
                 _ => {
                     // A table asked for a moment ago, now there.
                     self.arrive();
-                    self.night(ui, desk, friends);
-                    if let Some(go) = self.list(ui, desk, friends) {
-                        nav = Some(go);
+                    let width = ui.available_width();
+                    if width < WIDE_ROOM {
+                        self.night(ui, desk, friends);
+                        self.tables(ui, desk, friends);
+                        nav = self.list(ui, desk).or(nav.take());
+                        if let Some((card, picked)) = self.pick(ui, desk, friends) {
+                            // Into view, where the window is low.
+                            if picked {
+                                let how = if desk.moves { egui::style::ScrollAnimation::default() } else { egui::style::ScrollAnimation::none() };
+                                card.scroll_to_me_animation(None, how);
+                            }
+                        }
+                    } else {
+                        // The games on the left; what is going on, on the right.
+                        let right = (width * 0.3).clamp(340.0, 480.0);
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = space::XL;
+                            ui.vertical(|ui| {
+                                ui.set_width(width - right - space::XL);
+                                nav = self.list(ui, desk).or(nav.take());
+                            });
+                            ui.vertical(|ui| {
+                                ui.set_width(right);
+                                self.night(ui, desk, friends);
+                                self.tables(ui, desk, friends);
+                                self.pick(ui, desk, friends);
+                            });
+                        });
                     }
                 }
             }
@@ -539,8 +590,8 @@ impl GameRoom {
         ui.add_space(space::M);
     }
 
-    /// The games to open, and the tables there are.
-    fn list(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend]) -> Option<Nav> {
+    /// The tables there are.
+    fn tables(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend]) {
         let here: Vec<RoomView> = self
             .solo
             .iter()
@@ -585,15 +636,44 @@ impl GameRoom {
             });
             ui.add_space(space::S);
         }
+    }
+
+    /// The games to open.
+    fn list(&mut self, ui: &mut egui::Ui, desk: &Desk) -> Option<Nav> {
+        let who = Who::of(desk.settings.get());
         let mut nav = None;
         let mut picked = false;
-        grid(ui, &shelf(), 130.0, 4, 112.0, |ui, rect, i, &(choice, name, color, picture)| {
+        let opened = who.opened;
+        let tiles = shelf();
+        let (front, more) = tiles.split_at(FEATURED.min(tiles.len()));
+        let mut tile = |ui: &mut egui::Ui, rect: Rect, id: (&'static str, usize), &(choice, name, color, picture): &(Choice, &'static str, Color32, Picture), big: bool| {
             let on = matches!(choice, Choice::Table(game) if self.chosen == Some(game));
-            let response = pick_box(ui, rect, ("shelf", i), name, on, true);
-            let art = Rect::from_min_max(rect.min + vec2(12.0, 14.0), pos2(rect.right() - 12.0, rect.bottom() - 36.0));
-            picture(ui.painter(), art, color);
-            ui.painter().text(pos2(rect.center().x, rect.bottom() - 18.0), Align2::CENTER_CENTER, name, text_strong(15.0), color);
-            if response.clicked() {
+            let open = match choice {
+                Choice::Page(page) => opened.has(page),
+                Choice::Table(_) => true,
+            };
+            // The many smaller ones are boxed only when pointed at.
+            let response = if big { pick_box(ui, rect, id, name, on, open) } else { quiet_box(ui, rect, id, name, on) };
+            let give = press_give(ui, &response, open && desk.moves);
+            let rect = rect.shrink(give);
+            let color = if open { color } else { color.gamma_multiply(0.35) };
+            if big {
+                let art = Rect::from_min_max(rect.min + vec2(10.0, 12.0), pos2(rect.right() - 10.0, rect.bottom() - 34.0));
+                picture(ui.painter(), art, color);
+                ui.painter().text(pos2(rect.center().x, rect.bottom() - 17.0), Align2::CENTER_CENTER, name, text_strong(15.0), color);
+            } else {
+                // The drawing beside the name, on a low tile.
+                let art = Rect::from_min_size(rect.min + vec2(10.0, 10.0), vec2(48.0, rect.height() - 20.0));
+                picture(ui.painter(), art, color);
+                let room = rect.right() - art.right() - 18.0;
+                let words = ui.painter().layout(name.to_owned(), text_strong(14.0), color, room);
+                ui.painter().galley(pos2(art.right() + 10.0, rect.center().y - words.size().y / 2.0), words, color);
+            }
+            if !open {
+                if let Choice::Page(page) = choice {
+                    response.on_hover_text(Opened::when(page, &who.name));
+                }
+            } else if response.clicked() {
                 match choice {
                     Choice::Page(page) => nav = Some(Nav::Go(page)),
                     Choice::Table(game) => {
@@ -603,11 +683,28 @@ impl GameRoom {
                     }
                 }
             }
-        });
+        };
+        let width = ui.available_width();
+        let tall = if width > 900.0 { 136.0 } else { 108.0 };
+        grid(ui, front, 116.0, FEATURED, tall, |ui, rect, i, item| tile(ui, rect, ("shelf", i), item, true));
         ui.add_space(space::M);
+        kit::section_label(ui, "More games");
+        ui.add_space(space::S);
+        grid(ui, more, 160.0, if width > 1500.0 { 8 } else { 4 }, 60.0, |ui, rect, i, item| tile(ui, rect, ("more", i), item, false));
+        if picked {
+            self.just_picked = true;
+        }
+        nav
+    }
+
+    /// The game picked on the shelf: what it is, and opening a table. Returns
+    /// it, and whether it was picked a moment ago.
+    fn pick(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend]) -> Option<(egui::Response, bool)> {
+        ui.add_space(space::M);
+        let picked = std::mem::take(&mut self.just_picked);
         let Some((kind, Look { about, color, .. }, choices)) = self.chosen.and_then(|g| Some((kind_of(g)?, screen(g)?))).map(|(k, (l, s))| (k, l, s)) else {
             ui.label(RichText::new("Pick a game to open a table.").font(text(14.0)).color(kit::pal::muted()));
-            return nav;
+            return None;
         };
         let card = kit::card(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -621,7 +718,7 @@ impl GameRoom {
             if slow {
                 pot::note(ui, "A game over days is for fun only.");
             }
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let label = if stake > 0 { format!("Open a table, {}", pot::amount(stake)) } else { "Open a table".to_owned() };
                 let can = match stake {
                     0 => self.service.is_some(),
@@ -636,12 +733,7 @@ impl GameRoom {
                 }
             });
         });
-        // Into view, where the window is low.
-        if picked {
-            let how = if desk.moves { egui::style::ScrollAnimation::default() } else { egui::style::ScrollAnimation::none() };
-            card.response.scroll_to_me_animation(None, how);
-        }
-        nav
+        Some((card.response, picked))
     }
 
     /// One table: waiting for the start, or the game.

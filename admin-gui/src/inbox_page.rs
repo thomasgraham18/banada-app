@@ -136,7 +136,12 @@ pub fn tick(app: &mut App) {
     let (tx, rx) = mpsc::channel();
     let ctx = app.egui.clone();
     thread::spawn(move || {
-        let _ = tx.send((desk::items(&dir, usage::now_secs()), files_card::look(&dir), past(&dir), logs_card::look(&dir)));
+        let _ = tx.send(({
+            let hidden = banada_admin::hidden::load(&dir);
+            let mut items = desk::items(&dir, usage::now_secs());
+            items.retain(|i| i.id.as_ref().is_none_or(|id| !hidden.contains(id)));
+            items
+        }, files_card::look(&dir), past(&dir), logs_card::look(&dir)));
         ctx.request_repaint();
     });
     inbox.loading = Some(rx);

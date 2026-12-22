@@ -21,12 +21,12 @@ files! {
     "puffin" "fox" "seal" "owl" "narwhal" "penguin" "bear" "hare" "reindeer" "lynx" "otter" "crab"
     "dragon" "trex" "kraken" "yeti" "phoenix" "sabertooth" "mammoth" "fenrir" "cerberus" "megalodon"
     "minotaur" "griffin" "mothman" "gremlin" "nessie" "sloth"
-    "walrus" "muskox" "lemming" "tern" "ellie"
+    "walrus" "muskox" "lemming" "tern" "ellie" "hunter"
 }
 
 /// A model with its moves.
 pub struct Figure {
-    pub model: Model,
+    pub model: Arc<Model>,
     pub moves: Moves,
 }
 
@@ -38,7 +38,7 @@ fn figure(name: &'static str, age: usize) -> Option<Arc<Figure>> {
     read.entry((name, age))
         .or_insert_with(|| {
             let glb = glb(name, age)?;
-            Some(Arc::new(Figure { model: Model::read(&glb)?, moves: Moves::read(&glb)? }))
+            Some(Arc::new(Figure { model: Arc::new(Model::read(&glb)?), moves: Moves::read(&glb)? }))
         })
         .clone()
 }
@@ -56,6 +56,8 @@ pub enum Villager {
     Isla,
     /// Ellie Mae, the keeper of Banada: grown only.
     Ellie,
+    /// Hunter, the foreman of Brick by Brick. He says nothing.
+    Hunter,
 }
 
 pub fn villager(who: Villager) -> Option<Arc<Figure>> {
@@ -65,6 +67,7 @@ pub fn villager(who: Villager) -> Option<Arc<Figure>> {
         Villager::Pip => figure("lemming", 2),
         Villager::Isla => figure("tern", 2),
         Villager::Ellie => figure("ellie", 2),
+        Villager::Hunter => figure("hunter", 2),
     }
 }
 

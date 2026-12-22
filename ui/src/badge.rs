@@ -15,10 +15,8 @@ use eframe::egui::{vec2, Color32, Painter, Rect};
 
 use crate::sprite::{self, Pose};
 
-/// The beast of each prestige, from none to the last (the Master's). One that
-/// has no drawing yet shows as `STAND_IN`.
+/// The beast of each prestige, from none to the last (the Master's).
 pub const BEASTS: [&str; 11] = ["ice", "yeti", "mothman", "minotaur", "griffin", "cerberus", "kraken", "megalodon", "dragon", "fenrir", "walrus"];
-const STAND_IN: &str = "fenrir";
 
 /// Under this many points only the head is drawn, with a rim in the tier's
 /// colour.
@@ -447,7 +445,7 @@ fn moment(step: u64) -> (f32, f32) {
 /// it: it goes on top, in the foot.
 fn render(name: &str, tier: u32, px: u32, small: bool, (turn, shine): (f32, f32)) -> Option<Vec<u8>> {
     let art = &*ART;
-    let head = art.heads.get(name).or_else(|| art.heads.get(STAND_IN))?;
+    let head = art.heads.get(name)?;
     let (rim, foot) = art.feet.get(&tier)?;
     let px = px as usize;
     if small {
@@ -546,11 +544,9 @@ mod tests {
         for (name, head) in &ART.heads {
             assert!(!head.big.is_empty() && !head.tiny.is_empty() && TIERS.iter().all(|t| head.frames.contains_key(t)), "{name}");
         }
-        assert!(ART.heads.contains_key(STAND_IN));
     }
 
     #[test]
-    #[ignore = "until the file has every beast"]
     fn no_beast_is_missing_its_drawing() {
         let missing: Vec<_> = BEASTS.into_iter().filter(|b| !ART.heads.contains_key(b)).collect();
         assert!(missing.is_empty(), "no drawing yet: {missing:?}");
@@ -561,7 +557,7 @@ mod tests {
     #[ignore = "writes a picture"]
     fn badge_sheet() {
         let Ok(path) = std::env::var("BANADA_BADGE_SHEET") else { return };
-        let names: Vec<_> = BEASTS.into_iter().filter(|b| ART.heads.contains_key(b)).collect();
+        let names = BEASTS;
         let (cell, wide) = (320, 320 * 4 + 160);
         let high = cell * names.len();
         let mut sheet = vec![[7u8, 11, 31, 255]; wide * high];

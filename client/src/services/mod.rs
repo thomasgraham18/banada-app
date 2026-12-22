@@ -32,6 +32,7 @@ pub mod processes;
 pub mod pc;
 pub mod report;
 pub mod rooms;
+pub mod screen;
 #[cfg(debug_assertions)]
 pub mod screenshot;
 pub mod settings;
@@ -40,6 +41,7 @@ pub mod space;
 pub mod stall;
 pub mod table;
 pub mod talk;
+pub mod taskbar;
 pub mod tasks;
 pub mod telemetry;
 pub mod updates;
@@ -52,6 +54,8 @@ pub mod year;
 /// server, e.g. `http://localhost:8000`.
 pub const SERVER_URL: &str = match option_env!("BANADA_SERVER_URL") {
     Some(url) => url,
+    // A debug copy (a test run) must not turn up among the owner's friends.
+    None if cfg!(debug_assertions) => "http://127.0.0.1:9",
     None => "https://banadaapp.thomasg.ca",
 };
 

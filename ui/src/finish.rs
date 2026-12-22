@@ -5,7 +5,7 @@
 //! their pixels are made (`sprite` asks `current`); egui's own shapes are
 //! rewritten after they are added. Wrap the drawing in `paint`.
 
-use std::{f32::consts::TAU, time::Duration};
+use std::f32::consts::TAU;
 
 use eframe::egui::{
     self,
@@ -95,7 +95,7 @@ pub fn paint<R>(painter: &Painter, n: u8, time: Option<f64>, draw: impl FnOnce(&
         end
     });
     if n == BANADIUM && time.is_some() && end.0 > start.0 {
-        ctx.request_repaint_after(Duration::from_secs_f64(1.0 / 12.0));
+        crate::smooth::next(&ctx);
     }
     out
 }

@@ -57,6 +57,8 @@ pub enum When {
     Points(u32),
     /// It is Starborn.
     Starlit,
+    /// It has opened one of a Master's envelopes.
+    Enveloped,
     Now(Part),
     /// Banada is mostly opened in this part of the day.
     Usually(Part),
@@ -133,6 +135,8 @@ pub const TOPICS: &[Topic] = &[
     topic(Visitor, 8, &[Here(0), Is(Chatty)], &["{pal} is here! I have so much to tell it!"]),
     topic(Visitor, 8, &[Here(0), Is(Gremlin)], &["{pal} is here. We have plans. Don't ask."]),
     // ------------------------------------------------- Brick by Brick ---
+    // The foreman on the wall (`story::keeper`).
+    topic(Cutting, 5, &[], super::story::keeper::FOREMAN),
     topic(Cutting, 10, &[Is(Sleepy)], &["Brick. Brick. I could do this asleep. Maybe I am.", "You keep cutting. I'll keep count. One, two, zzz.", "That's a lot of bricks for a nap-time.", "Wake me when the pile is taller than me. Soon, then."]),
     topic(Cutting, 10, &[Is(Nosy)], &["Ooh, that brick is a slightly different shape. Keep going.", "I'm checking every brick. That one's perfect.", "What's it all for? Show me when it's built.", "You're quick today. What did you have for lunch?"]),
     topic(Cutting, 10, &[Is(Brave)], &["Cut on! I'll guard the pile.", "Look at that arm. Our arm. My supervising arm.", "No brick can stand against us.", "Onwards! Well, sideways. Bricks go sideways."]),
@@ -153,6 +157,9 @@ pub const TOPICS: &[Topic] = &[
     topic(Thawed, 10, &[Is(Brave)], &["The ice went. We didn't. Build again!", "Spring tried its best. Here we stand.", "A new Winter, and we're stronger for it.", "Frost stars! I'll wear them with honour."]),
     topic(Thawed, 10, &[Is(Chatty)], &["It melted and it was so splashy and I have feelings!", "New Winter! New village! New everything to say!", "Remember the old igloo? I'll tell you all about it.", "We got stars! And a globe! And a puddle!"]),
     topic(Thawed, 10, &[Is(Gremlin)], &["It melted. Wasn't me. Mostly the sun.", "Puddles! Watch this. Sorry about your feet.", "Fresh start. All my crimes are washed away.", "I saved an icicle. Don't ask where."]),
+
+    // ------------------------------------------------- After the envelope ---
+    topic(Remark, 3, &[Enveloped], &["I can't say where I was last night. I was here. That's classified too."]),
 
     // ------------------------------------------------------------ Hello ---
     topic(Hello, 6, &[], &["Oh good, it's you.", "There you are!", "Hi. I kept your spot warm.", "You're here! Best part of the day.", "Hey, you."]),
