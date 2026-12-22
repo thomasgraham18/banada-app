@@ -46,6 +46,8 @@ pub fn show(
     burst: Option<Burst>,
     // What Brick by Brick's crew brought in while the player was away.
     haul: Option<banada_core::shells::Shells>,
+    // Games newly opened in the game room.
+    new_games: Option<String>,
 ) -> Option<Nav> {
     let mut nav = None;
     let has_buddy = buddy::has_buddy(cx.settings.get());
@@ -90,6 +92,11 @@ pub fn show(
             if let Some(made) = haul.filter(|_| has_buddy && !buddy.welcome) {
                 if let Some(go) = haul_line(ui, made) {
                     nav = Some(go);
+                }
+            }
+            if let Some(words) = new_games.as_deref().filter(|_| has_buddy && !buddy.welcome) {
+                if new_line(ui, words) {
+                    nav = Some(Nav::Go(Page::GameNight));
                 }
             }
             // One thing at a time: the summary first.
@@ -184,6 +191,21 @@ pub fn show(
         });
     });
     nav
+}
+
+/// A game the owner has just opened. True: go and see.
+fn new_line(ui: &mut egui::Ui, words: &str) -> bool {
+    let frame = kit::card_frame().inner_margin(egui::Margin::symmetric(space::M as i8, space::S as i8));
+    let card = frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        kit::mono_label(ui, "New at the table", 10.0, kit::pal::amber(), 0.18);
+        ui.add(egui::Label::new(RichText::new(words).font(text(14.0)).color(kit::pal::text())).selectable(false).wrap());
+    });
+    let response = card.response.interact(egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("New at the table: {words}")));
+    let clicked = response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Open the game room").clicked();
+    ui.add_space(space::M);
+    clicked
 }
 
 /// What waited, in one place, for someone back after a long while. True: put

@@ -134,7 +134,7 @@ pub fn about_goal(goal: Goal) -> &'static str {
     }
 }
 
-/// A share costs a day of the player's own village income, so a newcomer's
+/// A share costs 24 hours of the player's own village income, so a newcomer's
 /// counts the same as a veteran's.
 pub const SHARE_MINUTES: u64 = 24 * 60;
 /// And never less than this.

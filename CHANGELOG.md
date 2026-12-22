@@ -12,6 +12,10 @@ Semantic Versioning.
 - **Friends' villages:** a friend's card says what their Brick by Brick village has.
 - **Collect from Home:** when your crew has been busy while you were out, Home says so.
 - **The last upgrade:** Mr. Walrus has something for whoever buys every one of his upgrades.
+- When a new game opens in the game room, Home tells you until you've been to look.
+
+### Fixed
+- Raising a building together: a share is now described as 24 hours of your village's work, not a day.
 
 ## [0.51.0] - 2026-12-22
 
