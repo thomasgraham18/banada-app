@@ -9,7 +9,6 @@ pub use kit::{human_size, link, plural, primary_button, accent, look};
 
 /// Body text in rows and descriptions.
 /// Lines between table rows.
-
 /// UI text.
 pub fn regular(size: f32) -> FontId {
     kit::text(size)

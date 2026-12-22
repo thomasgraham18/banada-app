@@ -111,7 +111,8 @@ fn apply_look(ctx: &egui::Context) {
         v.widgets.noninteractive.bg_fill = look.track;
         v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, crate::pal::text_body());
         v.widgets.inactive.bg_stroke = Stroke::new(1.0, look.accent.gamma_multiply(0.40));
-        v.widgets.inactive.bg_fill = look.track;
+        // A shade under the track, or an empty check box would look ticked.
+        v.widgets.inactive.bg_fill = look.ground.lerp_to_gamma(look.track, 0.45);
         v.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
         v.widgets.inactive.fg_stroke = Stroke::new(1.0, crate::pal::text());
         v.widgets.hovered.bg_fill = look.accent.gamma_multiply(0.45);

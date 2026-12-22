@@ -7,6 +7,13 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- Three new themes in Banada and Banada Panel: Hearth, Aurora and the light Daylight. Your current theme stays.
+
+### Changed
+- Refreshed Sleepy Bear and B logos and icons.
+- Outlines and progress lines in the Igloo and Dark themes are brighter, so they are easier to see.
+
 ## [0.23.0] - 2026-12-21
 
 ### Added

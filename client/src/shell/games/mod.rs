@@ -341,8 +341,11 @@ fn header_with(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: 
     nav
 }
 
+/// A colour of the running theme, asked for when drawn.
+type Colour = fn() -> Color32;
+
 /// The two shops, kept apart from the games on the right, each in its own colour.
-const SHOPS: [(Page, &str, fn() -> Color32); 2] = [(Page::Pantry, "Pantry", kit::pal::amber), (Page::SnowMarket, "Snow Market", kit::pal::mint)];
+const SHOPS: [(Page, &str, Colour); 2] = [(Page::Pantry, "Pantry", kit::pal::amber), (Page::SnowMarket, "Snow Market", kit::pal::mint)];
 
 /// The row under a game page's title: the games as links on the left, the
 /// shops as boxes on the right. Snow Run shows it too.
