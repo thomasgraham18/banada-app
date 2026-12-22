@@ -2,58 +2,139 @@
 night Northern Lights
 bpm 128
 key B minor
+kit lead=supersaw lead2=supersaw chords=supersaw bass=sawbass arp=pluck cue=glass
+echo 3 0.32
+reverb 0.3
 gaps 124 136
 
-tune A
-chords Bm G D A
-lead 5.5.3.1.|6.6.5.3.|5.8.7.5.|4...2...
-bass 1.11.15.
-drum k.hks.h.
-arp  1.3.5.3.
-
-tune L
-chords G A Bm D
-lead 6...8...|7...5...|8...5...|3.......
-bass 1...5...
-drum k.h.k.h.
-arp  15381538
-
-tune B
+# "aurora": the anthem. In the air the floor falls away, then it all arrives.
+tune intro
 chords Em Bm G A
-lead 8.8.6.4.|5.5.3.1.|6.8.6.5.|7...5...
-bass 1.1.1.1.
-drum k.hks.hh
-arp  15351535
+arp  1.5.8.5.3.5.8.5.
+drum k.k.k.k.
+drum ..h...h.
+duck 0.4
+sweep 0.2 0.55
 
-A
+tune verse
+chords Em Bm G A
+lead 4.....6.8...6...|5.....3.1.......|3.....6.8...a...|9.....7.4.......
+arp  15381538
+bass .1.1.1.1
+drum k.k.k.k.
+drum ..c...c.
+drum h.h.h.h.
+duck 0.5
+sweep 0.55 0.9
+
+tune break
+chords G A Bm D
+lead a_..............|9_......7.......|8_..............|a.......9...8...
+arp  1...5...8...5...
+sweep 0.35 0.9
+rise
+
+tune drop
+chords G A Bm D
+lead a..a..9.8...5.8.|9..9..8.7...-.57|8..8..a.c...a.9.|a.....9.8...-...
+arp  15381538|15381538|15381538|15381538
+bass .1.1.1.1
+drum k.k.k.k.
+drum ..s...s.
+drum ..c...c.
+drum ..o...o.
+duck 0.72
+hit
+
+tune drop2
+chords G A Bm D
+lead a..a..9.8...5.8.|9..9..8.7...9.b.|8..8..a.c...e.c.|d.....c.a...9.8.
+lead2 3.......1.......|2.......4.......|3.......5.......|5.......3.......
+arp  13581358|13581358|13581358|13581358
+bass .1.1.1.1
+drum k.k.k.k.
+drum ..s...s.
+drum ..c...c.
+drum ..o...o.
+drum r.r.r.r.
+duck 0.72
+
+tune breaktwo
+chords Em Bm G A
+lead 4_......6_......|5_..............|3_......6_......|7_..............
+arp  1.3.5.8.
+bass 1_______
+under
+
+tune lift
+chords Em Bm G A
+lead 8.8.-.6.8.-.4.6.|8.8.-.5.8.-.3.5.|a.a.-.8.a.-.6.8.|b.b.-.9.b.-.9.b.
+arp  15351535
+bass 1.1.1.1.
+drum k.k.k.k.
+drum ..c...c.
+drum hhhhhhhh
+duck 0.55
+
+tune build
+chords G A Bm D
+lead a..a..9.8_......|9..9..8.7_......|8..8..a.c_......|a.a.a.a.c.c.e.e.
+arp  1.5.8.5.
+chd  x.......|x...x...|x.x.x.x.|xxxxxxxx
+sweep 0.2 1
+rise
+
+tune drop3
+chords G A Bm D
+lead a..a..c.a...8.a.|9..9..b.9...7.9.|c..c..e.f...e.c.|e.....c.a_......
+lead2 3..3..5.3.......|2..2..4.2.......|5..5..8.a.......|a.......5.......
+arp  15381538|35853585|15381538|58358538
+bass .11..11..11..11.
+drum k.k.k.k.
+drum ..s...s.
+drum ..c...c.
+drum ..o...o.
+drum h.hhh.hhh.hhh.hh
+drum r.r.r.r.
+duck 0.75
+hit
+
+tune outro
+chords G A Bm Bm
+lead a..a..9.8...5.8.|9..9..8.7_......|8_..............|8_..............
+arp  1.5.8.5.|1.5.8.5.|1.5.8...|1.......
+drum k.k.k.k.|k.k.k.k.|k.......|........
+duck 0.5
+
+A:intro
 ice ........|.1.1.1..|.1.1.1..|...2....
-A
+A:verse
 ice .1.1.o..|.1.1.o..|........|........
 top ........|........|.1.1.1..|.1122222
-L
+L:break
 ice ....g...|g...g...|..g.....|........
 top ^^^^^^^^|^^^^^^^^|^^^^....|........
 tap x.x.x.xx|x.x.x.x.|x.x.....|........
 prl ........|..u.....|........|........
-B
+B:drop
 ice .1.1.1..|.2.1.2..|.1.1.1..|.2.1.2..
-B
+B:drop2
 ice .o.1.o..|.....o.1|........|........
 top ........|........|.1.1...1|1111....
 prl ........|........|........|...A....
-A
+A:breaktwo
 ice ........|..g.g...|g.g.g...|........
 top ....~~~~|~~~~~~~~|~~~~~~~~|~~......
 tap ......=.|.==..==.|.==..==.|........
-B
+B:lift
 ice .1.1.1.1|...2.2..|.o.1.1..|........
 top ........|........|........|.1122333
-L
+L:build
 ice ....g...|g..g..g.|....g...|........
 top ^^^^^^^^|^^^^^^^^|^^^^^^^^|........
 tap x.x.xx.x|x.x.x.x.|xx.x.x..|........
 prl ........|........|..d.....|........
-B
+B:drop3
 ice .1.2.1.2|...o.1..|.1.2.1.2|...o....
-A
+A:outro
 ice .1.1.2..|.1.1.2..|.1......|........
