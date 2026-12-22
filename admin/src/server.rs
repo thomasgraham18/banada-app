@@ -82,7 +82,7 @@ use crate::{
     error::{AdminError, Result},
     inbox,
     scan::is_link,
-    holdem, table, uploads,
+    holdem, rooms, table, uploads,
 };
 
 /// The port the Cloudflare Tunnel expects (`http://127.0.0.1:8787`).
@@ -250,6 +250,9 @@ const TABLE_PER_IP_PER_HOUR: u32 = 1500;
 /// `POST /holdem` is a post per move, six friends an evening.
 const HOLDEM_PER_HOUR: u32 = 6000;
 const HOLDEM_PER_IP_PER_HOUR: u32 = 1500;
+/// `POST /room` is a post per move (or piece of a drawing) of the shared table.
+const ROOM_PER_HOUR: u32 = 30000;
+const ROOM_PER_IP_PER_HOUR: u32 = 8000;
 
 /// Signing in asks Discord a question each time, and a stranger may try.
 const AUTH_PER_HOUR: u32 = 200;
@@ -389,6 +392,10 @@ struct Shared {
     holdem_posts: Mutex<Posts>,
     holdem: Option<holdem::Live>,
     holdem_watching: AtomicUsize,
+    /// And for `/room`, the other games' shared table.
+    room_posts: Mutex<Posts>,
+    rooms: Option<rooms::Live>,
+    room_watching: AtomicUsize,
     /// And for `/auth/...`.
     auth_posts: Mutex<Posts>,
     discord_api: String,
@@ -539,6 +546,9 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         holdem: opts.inbox.as_ref().map(holdem::Live::open),
         holdem_posts: Mutex::default(),
         holdem_watching: AtomicUsize::new(0),
+        rooms: opts.inbox.as_ref().map(rooms::Live::open),
+        room_posts: Mutex::default(),
+        room_watching: AtomicUsize::new(0),
         inbox: opts.inbox,
         posts: Mutex::default(),
         help_posts: Mutex::default(),
@@ -1498,6 +1508,18 @@ fn answer_holdem(request: tiny_http::Request, shared: &Shared, head: bool) -> (u
     })
 }
 
+/// `GET /room?had=<rev>`: the other games' rooms.
+fn answer_room(request: tiny_http::Request, shared: &Shared, head: bool) -> (u16, u64) {
+    const LATER: (u16, &str) = (503, "try again later\n");
+    answer_held(request, shared, head, (&shared.room_watching, banada_core::rooms::MAX_HELD), |key, _, dir, access, lineup, had, later| {
+        let friends = lineup.holdem_friends(&holdem_people(shared, dir, access).ok_or(LATER)?);
+        let rooms = shared.rooms.as_ref().ok_or((404, "not found\n"))?;
+        let mut answer = rooms.watch(key, friends, had, &shared.stopping);
+        answer.later = later;
+        Ok(serde_json::to_string(&answer).unwrap_or_default())
+    })
+}
+
 /// Count a post from `ip` (an IPv6 address with all of its /64); false when
 /// that was too many this hour.
 fn within_limits(counter: &Mutex<Posts>, per_hour: u32, per_ip: u32, ip: String, now: u64) -> bool {
@@ -1811,6 +1833,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Some("/diag") => Post::Diag,
         Some("/table") => Post::Table,
         Some("/holdem") => Post::Holdem,
+        Some("/room") => Post::Room,
         _ => return reply(request, 404, "not found\n"),
     };
     // The length must be given, and small, before anything is read.
@@ -1832,7 +1855,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     let (mut key, mut pc) = (String::new(), String::new());
     // Before who asks is looked up: a list that can't be read must not read
     // as "not approved" here.
-    if let (Post::Holdem, Some(dir), Some(access)) = (post, &shared.inbox, &shared.access) {
+    if let (Post::Holdem | Post::Room, Some(dir), Some(access)) = (post, &shared.inbox, &shared.access) {
         if holdem_people(shared, dir, access).is_none() {
             return reply(request, 503, "try again later\n");
         }
@@ -1849,7 +1872,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         }
         Post::Event if allowed(shared, client.as_ref()) => {}
         Post::Event => return reply(request, 403, "not approved\n"),
-        Post::Help | Post::Buddies | Post::Visit | Post::Hands | Post::Table | Post::Holdem => match friend(shared, &request) {
+        Post::Help | Post::Buddies | Post::Visit | Post::Hands | Post::Table | Post::Holdem | Post::Room => match friend(shared, &request) {
             Ok(friend) => (key, pc) = (friend.key().to_owned(), friend.install_id),
             Err((status, text)) => {
                 let status = if post == Post::Buddies { unprompted(bearer(&request).is_some(), status) } else { status };
@@ -1869,6 +1892,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
             Post::Diag => (&shared.stranger_diag_posts, STRANGER_DIAG_PER_HOUR, STRANGER_DIAG_PER_IP_PER_HOUR),
             Post::Table => (&shared.table_posts, TABLE_PER_HOUR, TABLE_PER_IP_PER_HOUR),
             Post::Holdem => (&shared.holdem_posts, HOLDEM_PER_HOUR, HOLDEM_PER_IP_PER_HOUR),
+            Post::Room => (&shared.room_posts, ROOM_PER_HOUR, ROOM_PER_IP_PER_HOUR),
             Post::Event | Post::Report => (&shared.posts, POSTS_PER_HOUR, POSTS_PER_IP_PER_HOUR),
         };
         if !within_limits(counter, per_hour, per_ip, ip, now) {
@@ -1887,9 +1911,9 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
             Err(refused) => reply(request, refused.status(), "refused\n"),
         };
     }
-    if let (Post::Buddies | Post::Visit | Post::Hands | Post::Table | Post::Holdem, Some(client), Some(lineup), Some(access)) = (post, &client, &shared.lineup, &shared.access) {
+    if let (Post::Buddies | Post::Visit | Post::Hands | Post::Table | Post::Holdem | Post::Room, Some(client), Some(lineup), Some(access)) = (post, &client, &shared.lineup, &shared.access) {
         let people = match post {
-            Post::Holdem => match holdem_people(shared, dir, access) {
+            Post::Holdem | Post::Room => match holdem_people(shared, dir, access) {
                 Some(people) => people,
                 None => return reply(request, 503, "try again later\n"),
             },
@@ -1907,6 +1931,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
             Post::Hands => lineup.hands(&key, &body, &people, now),
             Post::Table => table_post(shared, lineup, &key, &pc, &body, &people),
             Post::Holdem => holdem_post(shared, lineup, &key, &pc, &body, &people),
+            Post::Room => room_post(shared, lineup, &key, &body, &people),
             _ => lineup.post(&key, &pc, client.usage, &body, &people, now).inspect(|_| crate::discord::welcome(dir, lineup, &key, &people, now)),
         };
         return match answered {
@@ -1944,6 +1969,14 @@ fn holdem_post(shared: &Shared, lineup: &Lineup, key: &str, pc: &str, body: &[u8
     let friends = lineup.holdem_friends(people);
     let answer = holdem.ask(key, pc, friends, ask).ok_or(inbox::Refused::Full)?;
     serde_json::to_string(&answer).map_err(|_| inbox::Refused::Bad)
+}
+
+/// `POST /room`: what `key` asks of the shared table, and how it then stands.
+fn room_post(shared: &Shared, lineup: &Lineup, key: &str, body: &[u8], people: &People) -> std::result::Result<String, inbox::Refused> {
+    let ask = banada_core::rooms::parse_ask(body).ok_or(inbox::Refused::Bad)?;
+    let rooms = shared.rooms.as_ref().ok_or(inbox::Refused::Bad)?;
+    let friends = lineup.holdem_friends(people);
+    serde_json::to_string(&rooms.ask(key, friends, ask)).map_err(|_| inbox::Refused::Bad)
 }
 
 /// Work out and send the answer to one request. Returns (status, body bytes).
@@ -1987,6 +2020,9 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     }
     if shared.inbox.is_some() && (request.url() == "/holdem" || request.url().starts_with("/holdem?")) {
         return answer_holdem(request, shared, head);
+    }
+    if shared.inbox.is_some() && (request.url() == "/room" || request.url().starts_with("/room?")) {
+        return answer_room(request, shared, head);
     }
     let mut target = route(request.url());
     // Never to everyone: without access control there is no music pack.

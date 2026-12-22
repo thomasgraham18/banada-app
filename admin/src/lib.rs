@@ -92,6 +92,7 @@ pub mod pack_details;
 pub mod prism_sync;
 pub mod publish;
 pub mod release;
+pub mod rooms;
 pub mod scan;
 pub mod server;
 pub mod site_settings;

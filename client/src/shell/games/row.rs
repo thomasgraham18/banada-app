@@ -4,7 +4,26 @@
 use banada_core::games_board::{cost, kit_cost, Event, For, Move, Phase, Space, View, BOARD, CARDS, SLED_FARE, SPOT_LIST, SUPPER};
 use banada_ui::igloo_art::Walrus;
 
-use super::*;
+use serde::Deserialize;
+use serde_json::Value;
+
+use super::{
+    room::screens::{Screen, Seated},
+    *,
+};
+
+/// Igloo Row at the shared friends' table.
+pub struct Row;
+
+impl Screen for Row {
+    fn show(&mut self, ui: &mut egui::Ui, table: &Seated) -> Option<Value> {
+        let view = View::deserialize(table.view).ok()?;
+        let names: Vec<String> = table.seats.iter().map(|s| s.name.clone()).collect();
+        let looks: Vec<Option<Dressed>> = table.seats.iter().map(|s| s.dressed).collect();
+        let m = show(ui, &view, &Table { names: &names, looks: &looks, your: table.your })?;
+        serde_json::to_value(m).ok()
+    }
+}
 
 /// What the screen knows of the table besides the game.
 pub struct Table<'a> {

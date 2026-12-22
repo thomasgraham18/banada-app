@@ -12,6 +12,7 @@ mod market;
 mod pantry;
 mod pulse;
 mod pulse_view;
+pub mod room;
 mod row;
 mod village;
 
@@ -54,6 +55,8 @@ pub struct Games {
     pub village: crate::services::village::Village,
     /// The player's crown, for the friends' table.
     crown: bool,
+    /// The games at the shared table.
+    pub room: room::GameRoom,
 }
 
 /// What a page may use.
@@ -79,12 +82,13 @@ impl Desk<'_> {
 impl Games {
     pub fn new(data_dir: Option<std::path::PathBuf>, settings: &mut SettingsStore) -> Self {
         let pulse = pulse::Pulse::with_data(data_dir.as_deref());
+        let room = room::GameRoom::new(data_dir.clone());
         let igloo = Igloo::open(data_dir, &settings.get().install_id);
         // The settings came from another PC, or the igloo's file is gone.
         if settings.get().buddy.wear.is_some_and(|w| !igloo.get().owned.contains(&w)) {
             settings.update(|s| s.buddy.wear = None);
         }
-        Games { igloo, happy: false, pantry: Default::default(), market: Default::default(), cards: Default::default(), pulse, bricks: Default::default(), holdem: Default::default(), village: Default::default(), crown: false }
+        Games { igloo, happy: false, pantry: Default::default(), market: Default::default(), cards: Default::default(), pulse, bricks: Default::default(), holdem: Default::default(), village: Default::default(), crown: false, room }
     }
 
     /// The owner's buddy wipe (`Igloo::wipe`): the pages start afresh too.
@@ -180,6 +184,7 @@ impl Games {
             Page::Igloo21 => self.cards.left(),
             Page::Bricks => self.bricks.left(),
             Page::Holdem => self.holdem.left(),
+            Page::GameNight => self.room.left(),
             _ => {}
         }
     }
@@ -197,6 +202,7 @@ impl Games {
             Page::Igloo21 => self.cards.show(ui, &mut desk, friends, self.crown),
             Page::Bricks => self.bricks.show(ui, &mut desk, friends),
             Page::Holdem => self.holdem.show(ui, &mut desk, friends),
+            Page::GameNight => self.room.show(ui, &mut desk, friends),
             _ => self.pulse.show(ui, &mut desk, friends, rides),
         }
     }
@@ -417,7 +423,8 @@ pub use market::{name_frame, trail};
 
 /// The pages the buddy's things are on, in the order the menu lists them
 /// after the buddy itself.
-pub const PLACES: [(Page, &str, &str); 7] = [
+pub const PLACES: [(Page, &str, &str); 8] = [
+    (Page::GameNight, "Game Night", "Games with the boys"),
     (Page::PolarPulse, "Polar Pulse", "A music run over the ice"),
     (Page::Igloo21, "Igloo 21", "Cards with the Old Walrus"),
     (Page::Holdem, "Igloo Hold'em", "Poker with your buddies"),
@@ -487,6 +494,7 @@ fn place_color(page: Page) -> Color32 {
         Page::SnowRun => kit::pal::run(),
         Page::Bricks => kit::pal::bricks(),
         Page::Holdem => kit::pal::holdem(),
+        Page::GameNight => kit::pal::violet(),
         Page::Pantry => kit::pal::amber(),
         Page::SnowMarket => kit::pal::mint(),
         _ => kit::accent(),

@@ -29,6 +29,7 @@ pub mod optins;
 pub mod processes;
 pub mod pc;
 pub mod report;
+pub mod rooms;
 #[cfg(debug_assertions)]
 pub mod screenshot;
 pub mod settings;
