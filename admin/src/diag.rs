@@ -61,7 +61,7 @@ struct Body {
 }
 
 /// Store one batch. The answer tells the app whether to go on collecting.
-pub fn accept(usage: &Path, client: Option<&ClientInfo>, let_in: bool, body: &[u8], now: u64) -> Result<String, Refused> {
+pub fn accept(usage: &Path, client: Option<&ClientInfo>, let_in: bool, body: &[u8]) -> Result<String, Refused> {
     let client = client.ok_or(Refused::NoId)?;
     if !is_valid_install_id(&client.id) || body.len() > MAX_BYTES {
         return Err(Refused::Bad);
@@ -85,7 +85,7 @@ pub fn accept(usage: &Path, client: Option<&ClientInfo>, let_in: bool, body: &[u
         let _ = fs::rename(&path, path.with_extension("log.1"));
     }
     let version: String = client.version.as_deref().unwrap_or("?").chars().filter(|c| c.is_ascii_graphic()).take(32).collect();
-    let mut text = format!("--- received {now} from Banada {version}\n");
+    let mut text = format!("--- from Banada {version}\n");
     for line in body.lines.iter().take(MAX_LINES) {
         text.extend(line.chars().filter(|c| !c.is_control()).take(MAX_LINE));
         text.push('\n');
@@ -186,13 +186,13 @@ mod tests {
     fn a_batch_is_stored_cleaned_and_read_back() {
         let dir = scratch("store");
         let body = br#"{"lines":["10:00 INFO hello\u0007 there","10:01 ERROR no"]}"#;
-        assert_eq!(accept(&dir, Some(&client(1)), true, body, 7).unwrap(), r#"{"collect":true}"#);
+        assert_eq!(accept(&dir, Some(&client(1)), true, body).unwrap(), r#"{"collect":true}"#);
         let all = list(&dir);
         assert_eq!((all.len(), all[0].unknown), (1, false));
-        assert_eq!(tail(&dir, &all[0], 1000), "--- received 7 from Banada 0.31.0\n10:00 INFO hello there\n10:01 ERROR no\n");
+        assert_eq!(tail(&dir, &all[0], 1000), "--- from Banada 0.31.0\n10:00 INFO hello there\n10:01 ERROR no\n");
         assert_eq!(tail(&dir, &all[0], 20), "10:01 ERROR no\n");
-        assert_eq!(accept(&dir, Some(&client(1)), true, b"nonsense", 8), Err(Refused::Bad));
-        assert_eq!(accept(&dir, None, true, body, 8), Err(Refused::NoId));
+        assert_eq!(accept(&dir, Some(&client(1)), true, b"nonsense"), Err(Refused::Bad));
+        assert_eq!(accept(&dir, None, true, body), Err(Refused::NoId));
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -201,7 +201,7 @@ mod tests {
         let dir = scratch("off");
         set_collecting(&dir, false).unwrap();
         assert!(!collecting(&dir));
-        assert_eq!(accept(&dir, Some(&client(1)), true, br#"{"lines":["a"]}"#, 1).unwrap(), r#"{"collect":false}"#);
+        assert_eq!(accept(&dir, Some(&client(1)), true, br#"{"lines":["a"]}"#).unwrap(), r#"{"collect":false}"#);
         assert!(list(&dir).is_empty());
         set_collecting(&dir, true).unwrap();
         set_collecting(&dir, true).unwrap();
@@ -212,9 +212,9 @@ mod tests {
     #[test]
     fn strangers_cant_push_out_friends() {
         let dir = scratch("full");
-        accept(&dir, Some(&client(0)), true, br#"{"lines":["friend"]}"#, 1).unwrap();
+        accept(&dir, Some(&client(0)), true, br#"{"lines":["friend"]}"#).unwrap();
         for n in 1..MAX_STRANGERS + 5 {
-            accept(&dir, Some(&client(n)), false, br#"{"lines":["x"]}"#, 1).unwrap();
+            accept(&dir, Some(&client(n)), false, br#"{"lines":["x"]}"#).unwrap();
         }
         let all = list(&dir);
         assert_eq!(all.iter().filter(|p| p.unknown).count(), MAX_STRANGERS);

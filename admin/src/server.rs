@@ -1774,7 +1774,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     let Some(body) = read_body(&mut request, len, BODY_WITHIN) else { return give_up(request, shared) };
     let Some(dir) = &shared.inbox else { return reply(request, 405, "method not allowed\n") };
     if post == Post::Diag {
-        return match crate::diag::accept(dir, client.as_ref(), let_in, &body, now) {
+        return match crate::diag::accept(dir, client.as_ref(), let_in, &body) {
             Ok(answer) => {
                 let headers = [("Content-Type", "application/json; charset=utf-8".to_owned()), ("Cache-Control", "no-store".to_owned())];
                 let bytes = send(request, 200, false, &headers, Body::Text(&answer), shared);
