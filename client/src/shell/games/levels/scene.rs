@@ -109,7 +109,7 @@ impl Envelopes {
         let wide = ui.available_width();
         let (rect, response) = ui.allocate_exact_size(vec2(wide, 180.0), sense);
         let edge = rect.bottom() - 6.0;
-        let middle = rect.left() + (wide * 0.2).min(112.0);
+        let middle = rect.left() + (wide * 0.27).min(136.0);
         let pose = crate::shell::games::at_the_table(ui, desk.moves);
         let painter = ui.painter();
         igloo_art::paint_walrus(painter, pos2(middle, edge), 196.0, face, pose);

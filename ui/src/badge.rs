@@ -3,15 +3,23 @@
 //! other picture (`sprite::paint_pixels`). The shapes are `assets/badges.txt`,
 //! made by a script; their colours are their own in every theme.
 //!
+//! A badge that stands still is drawn finely, once (a few hundred
+//! milliseconds at 480 pixels). The one that moves keeps its frame and foot
+//! as two such layers and draws only the head anew, a few milliseconds a time.
+//!
 //! The file, in tenths of a unit (x right, y down, z toward you), the whole
 //! badge being 200 units across: `head <name> <glow> <scale> <dy>`,
 //! `tiny <name>`, `frame <name> <tier>` and `foot <tier> <rim>`, each followed
 //! by its polygons `L|F|G rrggbb x,y,z ...` (lit by its slope, flat, glowing),
 //! drawn in order.
 
-use std::{collections::HashMap, sync::LazyLock};
+use std::{
+    collections::HashMap,
+    sync::{Arc, LazyLock, Mutex, PoisonError},
+};
 
 use eframe::egui::{vec2, Color32, Painter, Rect};
+use resvg::tiny_skia::{self, FillRule, IntSize, LineJoin, PathBuilder, Pixmap, Transform};
 
 use crate::sprite::{self, Pose};
 
@@ -334,21 +342,15 @@ struct Place {
     /// An outline round the whole shape, this many pixels.
     line: f32,
     line_color: Rgb,
-    /// Turned left or right, in radians.
-    turn: f32,
-    /// How bright the glowing parts are: 1 as drawn.
-    shine: f32,
 }
 
 fn draw(faces: &[Face], side: usize, at: &Place) -> Image {
     let mut image = Image::new(side);
     let mut glow = Image::new(side);
-    let (sin, cos) = at.turn.sin_cos();
     let mut glowing = Vec::new();
     for face in faces {
-        let turned: Vec<[f32; 3]> = face.points.iter().map(|&[x, y, z]| if at.turn == 0.0 { [x, y, z] } else { [x * cos + z * sin, y, z * cos - x * sin] }).collect();
-        let flat: Vec<[f32; 2]> = turned.iter().map(|p| [at.middle[0] + p[0] * at.scale, at.middle[1] + p[1] * at.scale]).collect();
-        let color = if face.kind == Kind::Lit { shade(face.color, &turned) } else { face.color };
+        let flat: Vec<[f32; 2]> = face.points.iter().map(|p| [at.middle[0] + p[0] * at.scale, at.middle[1] + p[1] * at.scale]).collect();
+        let color = if face.kind == Kind::Lit { shade(face.color, &face.points) } else { face.color };
         image.fill(&flat, color);
         if face.kind == Kind::Glow {
             glow.fill(&flat, face.color);
@@ -375,11 +377,11 @@ fn draw(faces: &[Face], side: usize, at: &Place) -> Image {
             channels.iter_mut().for_each(|p| blur(p, quarter, &weights));
             let blurred = Image { side: quarter, px: (0..quarter * quarter).map(|i| std::array::from_fn(|c| channels[c][i].round() as u8)).collect() };
             let mut light = Image::from_planes(side, &blurred.planes().map(|p| grow(&p, quarter, side)));
-            light.px.iter_mut().for_each(|p| p[3] = (f32::from(p[3]) * strength * at.shine).min(255.0) as u8);
+            light.px.iter_mut().for_each(|p| p[3] = (f32::from(p[3]) * strength).min(255.0) as u8);
             image.over(&light, 0);
         }
         for (flat, color) in glowing {
-            image.fill(&flat, mix(color, [255; 3], (0.35 * at.shine).clamp(0.0, 1.0)));
+            image.fill(&flat, mix(color, [255; 3], 0.35));
         }
     }
     image
@@ -441,12 +443,12 @@ fn moment(step: u64) -> (f32, f32) {
 }
 
 /// The badge of the beast `name` in the frame of `tier`, `px` pixels square,
-/// premultiplied RGBA. `small`: the head alone, rimmed. The level is not in
-/// it: it goes on top, in the foot.
-fn render(name: &str, tier: u32, px: u32, small: bool, (turn, shine): (f32, f32)) -> Option<Vec<u8>> {
+/// premultiplied RGBA, standing still. `small`: the head alone, rimmed. The
+/// level is not in it: it goes on top, in the foot.
+fn render(name: &str, tier: u32, px: u32, small: bool) -> Option<Vec<u8>> {
     let art = &*ART;
     let head = art.heads.get(name)?;
-    let (rim, foot) = art.feet.get(&tier)?;
+    let (rim, _) = art.feet.get(&tier)?;
     let px = px as usize;
     if small {
         let side = px * (512 / px.max(1)).clamp(4, 16) / 4 * 4;
@@ -455,24 +457,148 @@ fn render(name: &str, tier: u32, px: u32, small: bool, (turn, shine): (f32, f32)
         let line = side as f32 / px as f32 * 1.1;
         let scale = (side as f32 - 2.0 * line) / (x1 - x0).max(y1 - y0).max(1.0);
         let middle = [side as f32 / 2.0 - (x0 + x1) / 2.0 * scale, side as f32 / 2.0 - (y0 + y1) / 2.0 * scale];
-        let at = Place { scale, middle, line: line * 1.2, line_color: *rim, turn: 0.0, shine: 1.0 };
+        let at = Place { scale, middle, line: line * 1.2, line_color: *rim };
         return Some(finish(&draw(&head.tiny, side, &at), px));
     }
+    let Parts { side, mut under, face, foot } = parts(name, tier, px)?;
+    under.over(&face, 0);
+    under.over(&foot, 0);
+    debug_assert_eq!(under.side, side);
+    Some(finish(&under, px))
+}
+
+/// The big badge's layers, drawn several times its size: the frame with the
+/// head's soft shadow on it, the head, and the foot.
+struct Parts {
+    side: usize,
+    under: Image,
+    face: Image,
+    foot: Image,
+}
+
+/// Where the big badge's shapes go on a picture `side` square: a unit's
+/// pixels, and the middle of the frame.
+fn layout(side: usize) -> (f32, [f32; 2]) {
+    (side as f32 / 200.0, [side as f32 / 2.0, side as f32 * 0.515])
+}
+
+/// And the head on it, a little off the frame's middle.
+fn head_place(head: &Head, side: usize) -> (f32, [f32; 2]) {
+    let (unit, [x, y]) = layout(side);
+    (unit * head.scale, [x, y + (head.dy - 4.0) * unit])
+}
+
+fn parts(name: &str, tier: u32, px: usize) -> Option<Parts> {
+    let art = &*ART;
+    let head = art.heads.get(name)?;
+    let (_, foot) = art.feet.get(&tier)?;
     let side = px * (1024 / px.max(1)).clamp(2, 4) / 4 * 4;
-    let unit = side as f32 / 200.0;
-    let (x, y) = (side as f32 / 2.0, side as f32 * 0.515);
-    let place = |scale, y, line: f32, turn, shine| Place { scale, middle: [x, y], line: side as f32 * line, line_color: INK, turn, shine };
-    let mut image = draw(head.frames.get(&tier)?, side, &place(unit, y, 0.012, 0.0, 1.0));
-    let face = draw(&head.big, side, &place(unit * head.scale, y + (head.dy - 4.0) * unit, 0.012, turn, shine));
+    let (unit, middle) = layout(side);
+    let place = |(scale, middle), line: f32| Place { scale, middle, line: side as f32 * line, line_color: INK };
+    let mut under = draw(head.frames.get(&tier)?, side, &place((unit, middle), 0.012));
+    let face = draw(&head.big, side, &place(head_place(head, side), 0.012));
     // Its soft shadow on the frame.
     let mut alpha = face.alpha();
     let reach = unit.round().max(1.0) as usize;
     blur(&mut alpha, side, &vec![1.0 / (2 * reach + 1) as f32; 2 * reach + 1]);
     let shadow = Image { side, px: alpha.into_iter().map(|a| [INK[0], INK[1], INK[2], (a * 0.6) as u8]).collect() };
-    image.over(&shadow, (unit * 3.0) as usize);
-    image.over(&face, 0);
-    image.over(&draw(foot, side, &place(unit, y, 0.008, 0.0, 1.0)), 0);
-    Some(finish(&image, px))
+    under.over(&shadow, (unit * 3.0) as usize);
+    let foot = draw(foot, side, &place((unit, middle), 0.008));
+    Some(Parts { side, under, face, foot })
+}
+
+// ----------------------------------------------------------- Moving ---
+
+/// What doesn't move under the Master's head and over it, at its final size.
+struct Still {
+    under: Vec<u8>,
+    foot: Vec<u8>,
+}
+
+/// The layers of the moving badge, made once and kept for the last one drawn.
+fn still(name: &str, tier: u32, px: u32) -> Option<Arc<Still>> {
+    type Kept = Option<((String, u32, u32), Arc<Still>)>;
+    static KEPT: Mutex<Kept> = Mutex::new(None);
+    let key = (name.to_owned(), tier, px);
+    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, layers)) = kept.as_ref().filter(|(k, _)| *k == key) {
+        return Some(layers.clone());
+    }
+    let parts = parts(name, tier, px as usize)?;
+    let layers = Arc::new(Still { under: finish(&parts.under, px as usize), foot: finish(&parts.foot, px as usize) });
+    *kept = Some((key, layers.clone()));
+    Some(layers)
+}
+
+fn paint_of(color: Rgb, alpha: f32) -> tiny_skia::Paint<'static> {
+    let mut paint = tiny_skia::Paint::default();
+    paint.set_color_rgba8(color[0], color[1], color[2], (alpha * 255.0).clamp(0.0, 255.0) as u8);
+    paint.anti_alias = true;
+    paint
+}
+
+/// One moment of the big badge turning: the kept layers, and between them the
+/// head drawn straight at its size.
+fn frame(name: &str, tier: u32, px: u32, (turn, shine): (f32, f32)) -> Option<Vec<u8>> {
+    let head = ART.heads.get(name)?;
+    let layers = still(name, tier, px)?;
+    let size = IntSize::from_wh(px, px)?;
+    let mut picture = Pixmap::from_vec(layers.under.clone(), size)?;
+    let side = px as usize;
+    let (scale, middle) = head_place(head, side);
+    let (sin, cos) = turn.sin_cos();
+    let faces: Vec<_> = head
+        .big
+        .iter()
+        .filter_map(|face| {
+            let turned: Vec<[f32; 3]> = face.points.iter().map(|&[x, y, z]| [x * cos + z * sin, y, z * cos - x * sin]).collect();
+            let mut path = PathBuilder::new();
+            for (i, p) in turned.iter().enumerate() {
+                let (x, y) = (middle[0] + p[0] * scale, middle[1] + p[1] * scale);
+                if i == 0 {
+                    path.move_to(x, y);
+                } else {
+                    path.line_to(x, y);
+                }
+            }
+            path.close();
+            let color = if face.kind == Kind::Lit { shade(face.color, &turned) } else { face.color };
+            Some((path.finish()?, color, face.kind == Kind::Glow))
+        })
+        .collect();
+    let stroke = |width: f32| tiny_skia::Stroke { width, line_join: LineJoin::Bevel, ..Default::default() };
+    let on = Transform::identity();
+    // The outline: every face's edge in ink, under all of them.
+    let ink = paint_of(INK, 1.0);
+    let line = stroke(px as f32 * 0.012 * 1.6);
+    let mut all = PathBuilder::new();
+    for (path, ..) in &faces {
+        all.push_path(path);
+    }
+    picture.stroke_path(&all.finish()?, &ink, &line, on, None);
+    // A hair of each face's own colour closes the seam to its neighbour.
+    let seam = stroke(0.8);
+    for (path, color, _) in &faces {
+        let paint = paint_of(*color, 1.0);
+        picture.fill_path(path, &paint, FillRule::EvenOdd, on, None);
+        picture.stroke_path(path, &paint, &seam, on, None);
+    }
+    for (path, color, _) in faces.iter().filter(|f| f.2) {
+        for (reach, strength) in [(0.05, 0.12), (0.028, 0.2), (0.012, 0.35)] {
+            picture.stroke_path(path, &paint_of(*color, strength * shine), &stroke(px as f32 * reach), on, None);
+        }
+        picture.fill_path(path, &paint_of(mix(*color, [255; 3], (0.35 * shine).clamp(0.0, 1.0)), 1.0), FillRule::EvenOdd, on, None);
+    }
+    let mut out = picture.take();
+    for (to, from) in out.chunks_exact_mut(4).zip(layers.foot.chunks_exact(4)) {
+        let rest = 255 - u16::from(from[3]);
+        if rest < 255 {
+            for (t, f) in to.iter_mut().zip(from) {
+                *t = (u16::from(*f) + (u16::from(*t) * rest + 127) / 255).min(255) as u8;
+            }
+        }
+    }
+    Some(out)
 }
 
 /// Paint the badge in the square `rect`. `time`: the big one's head turns and
@@ -485,9 +611,9 @@ pub fn paint(painter: &Painter, rect: Rect, name: &str, tier: u32, time: Option<
     match time.filter(|_| !small) {
         Some(time) => {
             let step = (time.max(0.0) * FRAMES) as u64 % LOOP;
-            sprite::paint_moving(painter, &key, &step.to_string(), 0.0, rect, Pose::default(), |[side, _]| render(name, tier, side, small, moment(step)));
+            sprite::paint_moving(painter, &key, &step.to_string(), 0.0, rect, Pose::default(), |[side, _]| frame(name, tier, side, moment(step)));
         }
-        None => sprite::paint_pixels(painter, &key, 0.0, rect, Pose::default(), |[side, _]| render(name, tier, side, small, (0.0, 1.0))),
+        None => sprite::paint_pixels(painter, &key, 0.0, rect, Pose::default(), |[side, _]| render(name, tier, side, small)),
     }
 }
 
@@ -503,7 +629,7 @@ mod tests {
             for tier in TIERS {
                 for side in [16u32, 20, 24, 160, 320] {
                     let small = (side as f32) < SMALL;
-                    let draw = || render(name, tier, side, small, (0.0, 1.0)).unwrap();
+                    let draw = || render(name, tier, side, small).unwrap();
                     let pixels = draw();
                     assert_eq!(pixels.len(), (side * side * 4) as usize);
                     let solid = pixels.chunks_exact(4).filter(|p| p[3] > 200).count();
@@ -525,13 +651,13 @@ mod tests {
                 }
             }
         }
-        assert!(render("fenrir", 50, 160, false, (0.0, 1.0)) == render("fenrir", 50, 160, false, (0.0, 1.0)));
+        assert!(render("fenrir", 50, 160, false) == render("fenrir", 50, 160, false));
     }
 
     #[test]
     fn the_head_turns_and_comes_round_again() {
-        let at = |step| render("fenrir", 50, 160, false, moment(step)).unwrap();
-        assert!(at(0) != at(12));
+        let at = |step| frame("walrus", 50, 160, moment(step)).unwrap();
+        assert!(at(0) != at(12) && at(12) == at(12));
         assert!(moment(LOOP).0.abs() < 1e-5 && moment(0).0 == 0.0);
     }
 
@@ -571,16 +697,55 @@ mod tests {
         };
         for (row, name) in names.iter().enumerate() {
             for (column, tier) in TIERS.into_iter().enumerate() {
-                put(render(name, tier, 320, false, (0.0, 1.0)).unwrap(), 320, column * cell, row * cell);
+                put(render(name, tier, 320, false).unwrap(), 320, column * cell, row * cell);
                 for (n, side) in [16u32, 20, 24].into_iter().enumerate() {
-                    put(render(name, tier, side, true, (0.0, 1.0)).unwrap(), side as usize, cell * 4 + 20 + n * 40, row * cell + 20 + column * 40);
+                    put(render(name, tier, side, true).unwrap(), side as usize, cell * 4 + 20 + n * 40, row * cell + 20 + column * 40);
                 }
             }
+        }
+        if let Ok(path) = std::env::var("BANADA_BADGE_TURN") {
+            let pictures = [render("walrus", 50, 480, false), frame("walrus", 50, 480, moment(0)), frame("walrus", 50, 480, moment(12))];
+            let mut strip = vec![[7u8, 11, 31, 255]; 1440 * 480];
+            for (n, pixels) in pictures.into_iter().enumerate() {
+                for (i, p) in pixels.unwrap().chunks_exact(4).enumerate() {
+                    let to = &mut strip[i / 480 * 1440 + n * 480 + i % 480];
+                    for c in 0..3 {
+                        to[c] = (u16::from(p[c]) + u16::from(to[c]) * u16::from(255 - p[3]) / 255).min(255) as u8;
+                    }
+                }
+            }
+            let file = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
+            let mut png = png::Encoder::new(file, 1440, 480);
+            png.set_color(png::ColorType::Rgba);
+            png.set_depth(png::BitDepth::Eight);
+            png.write_header().unwrap().write_image_data(strip.as_flattened()).unwrap();
         }
         let file = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
         let mut png = png::Encoder::new(file, wide as u32, high as u32);
         png.set_color(png::ColorType::Rgba);
         png.set_depth(png::BitDepth::Eight);
         png.write_header().unwrap().write_image_data(sheet.as_flattened()).unwrap();
+    }
+
+    /// How long a badge takes, in a release build:
+    /// `cargo test --release -p banada-ui badge_speed -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "a measurement"]
+    fn badge_speed() {
+        let time = |draw: &dyn Fn(u64)| {
+            let start = std::time::Instant::now();
+            (0..LOOP).for_each(draw);
+            start.elapsed().as_secs_f64() * 1000.0 / LOOP as f64
+        };
+        LazyLock::force(&ART);
+        for name in BEASTS {
+            let first = std::time::Instant::now();
+            assert!(render(name, 50, 480, false).is_some());
+            println!("{name}: first draw at 480 px {:.1} ms", first.elapsed().as_secs_f64() * 1000.0);
+        }
+        let first = std::time::Instant::now();
+        assert!(frame("walrus", 50, 480, moment(0)).is_some());
+        println!("the Master's first frame at 480 px, its still layers with it: {:.1} ms", first.elapsed().as_secs_f64() * 1000.0);
+        println!("a Master frame at 480 px: {:.2} ms", time(&|step| assert!(frame("walrus", 50, 480, moment(step)).is_some())));
     }
 }
