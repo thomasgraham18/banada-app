@@ -7,6 +7,10 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **A pop-up when a friend sits down at Igloo 21,** so you know when to pull up a chair. Switch it off in Settings,
+  under General. Do Not Disturb stops it too.
+
 ### Fixed
 - **Packs show up right after you sign in**, or once you're let in. Before, they could stay missing for a long time.
 - **Request help copes with slow internet:** the download carries on where it got to instead of starting again, gives
@@ -29,8 +33,6 @@ Semantic Versioning.
 - Your buddy no longer gets a box around it when you point at it in the folded sidebar.
 
 ### Added
-- **A pop-up when a friend sits down at Igloo 21,** so you know when to pull up a chair. Switch it off in Settings,
-  under General. Do Not Disturb stops it too.
 - **Banada sends its own activity log** to the person who runs it: what it did, what was slow and what broke, so
   problems can be found without you reporting them. No paths, file names you send, messages or passwords. The
   usage switch in Settings stops it. Needs the new site server.
