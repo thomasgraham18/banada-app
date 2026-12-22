@@ -138,6 +138,8 @@ pub fn add(site: &Path, words: &Words, place: Place, picture: &[u8], key: &Signi
         from: words.from.clone(),
         off: false,
         kind: place.word().to_owned(),
+        motion: None,
+        pace: None,
         // At most 512 each.
         w: decoded.width as u16,
         h: decoded.height as u16,

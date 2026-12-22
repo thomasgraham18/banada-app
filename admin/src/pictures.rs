@@ -1,5 +1,5 @@
 //! Stall pictures drawn from the owner's words, by OpenAI's image service with
-//! the owner's own API key. Every picture costs him money, so nothing here
+//! the owner's own API key. Every picture costs money, so nothing here
 //! asks twice by itself.
 //!
 //! **The key is money.** The rules it is kept by:

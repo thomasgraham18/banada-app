@@ -10,7 +10,7 @@
 
 mod picture;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 pub use picture::{decode, decode_within, measure, Picture};
 
@@ -56,6 +56,74 @@ impl Place {
     }
 }
 
+/// How a thing moves. The movement is done by code on the one picture
+/// (`banada_ui::motion`); the pack only says which.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Motion {
+    Sway,
+    Bob,
+    Spin,
+    Breathe,
+    Hop,
+    Flicker,
+    Glow,
+    Wiggle,
+    Drift,
+}
+
+impl Motion {
+    pub const ALL: [Motion; 9] = [Motion::Sway, Motion::Bob, Motion::Spin, Motion::Breathe, Motion::Hop, Motion::Flicker, Motion::Glow, Motion::Wiggle, Motion::Drift];
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Motion::Sway => "sway",
+            Motion::Bob => "bob",
+            Motion::Spin => "spin",
+            Motion::Breathe => "breathe",
+            Motion::Hop => "hop",
+            Motion::Flicker => "flicker",
+            Motion::Glow => "glow",
+            Motion::Wiggle => "wiggle",
+            Motion::Drift => "drift",
+        }
+    }
+
+    /// What Admin calls it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Motion::Sway => "Sway",
+            Motion::Bob => "Bob",
+            Motion::Spin => "Spin",
+            Motion::Breathe => "Breathe",
+            Motion::Hop => "Hop",
+            Motion::Flicker => "Flicker",
+            Motion::Glow => "Glow",
+            Motion::Wiggle => "Wiggle",
+            Motion::Drift => "Drift",
+        }
+    }
+
+    pub fn of_word(word: &str) -> Option<Motion> {
+        Motion::ALL.into_iter().find(|m| m.word() == word)
+    }
+}
+
+/// The paces: 1 slow, 2 normal, 3 quick.
+pub const PACES: std::ops::RangeInclusive<u8> = 1..=3;
+pub const NORMAL_PACE: u8 = 2;
+
+/// A motion that isn't a word is left out, so it never costs the whole thing.
+fn a_word<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<String>, D::Error> {
+    Ok(serde_json::Value::deserialize(d)?.as_str().map(str::to_owned))
+}
+
+/// Likewise for the pace; anything that isn't a small number is no pace at all
+/// (0), which stands still.
+fn a_pace<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<u8>, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok((!value.is_null()).then(|| value.as_u64().and_then(|n| u8::try_from(n).ok()).unwrap_or(0)))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Thing {
     /// Made once by Admin, never reused: what owners have it by.
@@ -72,6 +140,12 @@ pub struct Thing {
     pub off: bool,
     /// A `Place`'s word.
     pub kind: String,
+    /// A `Motion`'s word; nothing: still. Read through `movement`.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "a_word")]
+    pub motion: Option<String>,
+    /// How fast it moves (`PACES`).
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "a_pace")]
+    pub pace: Option<u8>,
     pub w: u16,
     pub h: u16,
     pub size: u64,
@@ -91,6 +165,14 @@ pub fn is_id(id: &str) -> bool {
 impl Thing {
     pub fn place(&self) -> Option<Place> {
         Place::ALL.into_iter().find(|p| p.word() == self.kind)
+    }
+
+    /// How it moves and how fast. `None`: still, also for a motion or a pace
+    /// this Banada doesn't know. No pace at all is the normal one.
+    pub fn movement(&self) -> Option<(Motion, u8)> {
+        let motion = Motion::of_word(self.motion.as_deref()?)?;
+        let pace = self.pace.unwrap_or(NORMAL_PACE);
+        PACES.contains(&pace).then_some((motion, pace))
     }
 
     /// Is it for sale on `today` ("YYYY-MM-DD")?
@@ -198,7 +280,7 @@ mod tests {
     use super::*;
 
     pub(crate) fn thing(id: &str) -> Thing {
-        Thing { id: id.to_owned(), name: "A thing".into(), about: "It is a thing.".into(), price: 500u32.into(), from: None, off: false, kind: "ground".into(), w: 64, h: 48, size: 100, sha256: Sha256::of_bytes(b"x") }
+        Thing { id: id.to_owned(), name: "A thing".into(), about: "It is a thing.".into(), price: 500u32.into(), from: None, off: false, kind: "ground".into(), motion: None, pace: None, w: 64, h: 48, size: 100, sha256: Sha256::of_bytes(b"x") }
     }
 
     fn pack(things: Vec<Thing>) -> Pack {
@@ -264,6 +346,33 @@ mod tests {
         ] {
             assert!(Pack::parse(wrong).is_err());
         }
+    }
+
+    #[test]
+    fn a_movement_is_optional_and_an_unknown_one_stands_still() {
+        let still = thing("abc");
+        let text = String::from_utf8(pack(vec![still.clone()]).to_bytes()).unwrap();
+        assert!(!text.contains("motion") && !text.contains("pace"), "left out when still");
+        assert_eq!(still.movement(), None);
+        for motion in Motion::ALL {
+            let mut moving = thing("abc");
+            (moving.motion, moving.pace) = (Some(motion.word().into()), Some(3));
+            let got = Pack::parse(&pack(vec![moving]).to_bytes()).unwrap();
+            assert_eq!(got.things[0].movement(), Some((motion, 3)));
+        }
+        let with = |extra: &str| {
+            let text = text.replacen("\"kind\": \"ground\"", &format!("\"kind\": \"ground\", {extra}"), 1);
+            let got = Pack::parse(text.as_bytes()).unwrap();
+            assert_eq!((got.things.len(), got.left_out), (1, 0), "{extra}: the thing stays");
+            got.things[0].movement()
+        };
+        assert_eq!(with(r#""motion": "bob""#), Some((Motion::Bob, NORMAL_PACE)));
+        for unknown in [r#""motion": "teleport""#, r#""motion": 7"#, r#""motion": "bob", "pace": 0"#, r#""motion": "bob", "pace": 4"#, r#""motion": "bob", "pace": 999"#, r#""motion": "bob", "pace": "quick""#, r#""pace": 2"#] {
+            assert_eq!(with(unknown), None, "{unknown}");
+        }
+        // Apps from before 0.40.0 read such a pack: they only ignore fields
+        // they don't know, so `Thing` must never deny them.
+        assert!(with(r#""something_new": [1]"#).is_none());
     }
 
     #[test]
