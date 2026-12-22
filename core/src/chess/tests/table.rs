@@ -7,6 +7,7 @@ use crate::{
         Draw, End, Game, How, Side,
     },
     gamenight_result::{Finished, Moment, NightGame},
+    pot::Buy,
     rooms::{kind, BotStyle, Room, Rules, BOT_MS},
 };
 
@@ -238,4 +239,65 @@ fn strength_moves_a_buddy_a_step_and_never_past_the_walrus() {
     let walrus = Strength::Walrus.style(young);
     assert_eq!((walrus.level, walrus.temper), (4, None));
     assert_eq!(view(&room(json!({"strength": "walrus"}))).strength, Strength::Walrus);
+}
+
+#[test]
+fn carrying_on_later_turns_a_live_game_slow() {
+    let mut room = friends();
+    assert!(send(&mut room, "a", json!("offer_later"), 1000));
+    assert!(!send(&mut room, "a", json!("accept_later"), 1000), "not one's own");
+    // A move by the other side turns it down.
+    play(&mut room, "e2e4 e7e5");
+    assert_eq!(view(&room).later, None);
+    assert!(!room.slow());
+    assert!(send(&mut room, "b", json!("offer_later"), 2000));
+    assert!(send(&mut room, "a", json!("accept_later"), 5000));
+    assert!(room.slow() && room.shown("a", 5000).slow);
+    const DAY: u64 = 86_400_000;
+    assert_eq!(view(&room).left_ms, [3 * DAY; 2]);
+    assert_eq!(room.next_due(), Some(5000 + 3 * DAY));
+    assert!(!send(&mut room, "a", json!("offer_later"), 6000), "already slow");
+    let chess = kind(NightGame::Chess).unwrap();
+    let text = serde_json::to_string(&room.save()).unwrap();
+    let back = Room::load(serde_json::from_str(&text).unwrap(), |_| Some(chess)).unwrap();
+    assert!(back.slow());
+    assert_eq!(view(&back), view(&room));
+}
+
+#[test]
+fn no_carrying_on_later_alone_by_post_or_for_shells() {
+    for options in [json!({"side": "white", "solo": true}), json!({"side": "white", "pace": "day1"})] {
+        assert!(!send(&mut room(options), "a", json!("offer_later"), 0));
+    }
+    let chess = kind(NightGame::Chess).unwrap();
+    let buy = |ticket| Some(Buy { stake: 25u32.into(), ticket });
+    let mut pot = Room::open_with(1, chess, "a", vec![], Value::Null, buy(1), 0).expect("a pot table");
+    assert!(pot.sit_with("b", buy(2), 0));
+    assert!(pot.start("a", &[], 0, 0, &mut dice()));
+    assert!(view(&pot).pot);
+    assert!(!send(&mut pot, "a", json!("offer_later"), 0) && !send(&mut pot, "b", json!("offer_later"), 0));
+}
+
+#[test]
+fn taking_back_and_hints_are_for_games_on_this_pc() {
+    let solo = || room(json!({"side": "white", "solo": true}));
+    let mut r = solo();
+    assert!(!send(&mut r, "a", json!("take_back"), 0), "nothing to take back");
+    // While the buddy is about to move: just the one move.
+    assert!(send(&mut r, "a", json!({"move": "e2e4"}), 0));
+    assert!(send(&mut r, "a", json!("take_back"), 0));
+    assert_eq!((view(&r).moves.len(), view(&r).backs_left), (0, 2));
+    // After its answer: both.
+    play(&mut r, "e2e4 e7e5");
+    assert!(send(&mut r, "a", json!("take_back"), 0));
+    assert!(view(&r).moves.is_empty());
+    assert!(send(&mut r, "a", json!("hint"), 0));
+    assert!(view(&r).hint.is_some());
+    assert!(!send(&mut r, "a", json!("hint"), 0), "one is showing");
+    play(&mut r, "e2e4 e7e5");
+    assert_eq!((view(&r).hint, view(&r).hints_left), (None, 2));
+    for mut r in [friends(), room(json!({"side": "white", "solo": true, "strength": "walrus"}))] {
+        play(&mut r, "e2e4 e7e5");
+        assert!(!send(&mut r, "a", json!("take_back"), 1000) && !send(&mut r, "a", json!("hint"), 1000));
+    }
 }

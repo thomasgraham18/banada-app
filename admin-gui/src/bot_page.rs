@@ -23,6 +23,7 @@ use eframe::egui::{self, Margin, RichText};
 use serde_json::Value;
 
 use crate::{
+    layout,
     app::{chrome, App, Screen},
     config,
     theme::*,
@@ -372,49 +373,41 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         egui.request_repaint_after(STATUS_EVERY);
     }
 
-    egui::CentralPanel::default()
-        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 32, right: 32, top: 24, bottom: 12 }))
-        .show(ui, |ui| {
-            header(app, ui);
-            egui::ScrollArea::vertical().id_salt("bot").auto_shrink([false, false]).show(ui, |ui| {
-                // Clear of the scroll bar.
-                ui.set_max_width((ui.available_width() - 12.0).min(1100.0));
-                body(app, ui);
-            });
-        });
+    layout::page(ui, "bot", |ui| {
+        header(app, ui);
+        body(app, ui);
+    });
 }
 
 /// The title, the three tabs and whether the bot is there.
 fn header(app: &mut App, ui: &mut egui::Ui) {
-    ui.horizontal_wrapped(|ui| {
-        kit::heading(ui, "Bot");
-        ui.add_space(16.0);
-        let bot = &mut app.bot;
-        if bot.panel.is_some() {
-            let chosen = bot.tab as usize;
-            if let Some(i) = kit::segmented(ui, ["Overview", "Role menus", "Settings"], chosen, [ACCENT; 3], true) {
-                bot.tab = [Tab::Overview, Tab::Roles, Tab::Settings][i];
-                bot.calls.failed.clear();
-                bot.confirm = None;
-                bot.said = None;
-            }
-            ui.add_space(16.0);
-            let (color, words) = match (&bot.down, &bot.status) {
-                (Some(_), _) => (kit::pal::amber(), "Not connected".to_owned()),
-                (None, Some(s)) if s["ready"] == true => {
-                    // The uptime is left out where it would wrap.
-                    let up = if ui.available_width() > 200.0 { format!(" · up {}", uptime(&s["uptimeMs"])) } else { String::new() };
-                    (kit::pal::mint(), format!("Online{up}"))
-                }
-                (None, Some(_)) => (kit::pal::amber(), "The bot is starting".to_owned()),
-                (None, None) => (kit::pal::muted(), "Asking the bot…".to_owned()),
-            };
-            kit::dot(ui, color, 8.0);
-            let tag = bot.status.as_ref().map(|s| text(&s["user"]["tag"])).unwrap_or_default();
-            ui.label(RichText::new(words).color(kit::pal::text_body())).on_hover_text(tag);
+    let bot = &mut app.bot;
+    let connected = bot.panel.is_some();
+    layout::header(ui, "Bot", "Banada Bot in your Discord server: music, posts, role menus and settings.", |ui| {
+        if !connected {
+            return;
         }
+        let (color, words) = match (&bot.down, &bot.status) {
+            (Some(_), _) => (kit::pal::amber(), "Not connected".to_owned()),
+            (None, Some(s)) if s["ready"] == true => (kit::pal::mint(), format!("Online · up {}", uptime(&s["uptimeMs"]))),
+            (None, Some(_)) => (kit::pal::amber(), "The bot is starting".to_owned()),
+            (None, None) => (kit::pal::muted(), "Asking the bot…".to_owned()),
+        };
+        let tag = bot.status.as_ref().map(|s| text(&s["user"]["tag"])).unwrap_or_default();
+        ui.horizontal(|ui| {
+            kit::dot(ui, color, 8.0);
+            ui.label(RichText::new(words).color(kit::pal::text_body())).on_hover_text(tag);
+        });
     });
-    ui.add_space(12.0);
+    if connected {
+        if let Some(i) = kit::tabs(ui, &["Overview", "Role menus", "Settings"], bot.tab as usize) {
+            bot.tab = [Tab::Overview, Tab::Roles, Tab::Settings][i];
+            bot.calls.failed.clear();
+            bot.confirm = None;
+            bot.said = None;
+        }
+        ui.add_space(kit::BOARD_GAP);
+    }
 }
 
 fn uptime(ms: &Value) -> String {

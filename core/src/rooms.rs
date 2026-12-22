@@ -554,7 +554,15 @@ impl Room {
         }
         self.players = self.seats.iter().map(|s| s.key.clone()).collect();
         self.seats.extend(filled);
-        self.board = Some((self.kind.new)(self.seats.len(), &self.options, now, dice));
+        // The rules are told of a stake: a game for shells cannot turn slow.
+        let mut options = self.options.clone();
+        if self.stake.is_some() {
+            if !options.is_object() {
+                options = Value::Object(Default::default());
+            }
+            options["pot"] = true.into();
+        }
+        self.board = Some((self.kind.new)(self.seats.len(), &options, now, dice));
         (self.started, self.since, self.touched) = (now, now, now);
         self.heard = Some(now);
         true
@@ -701,14 +709,15 @@ impl Room {
         if self.stake.is_some() {
             let mut still_in = (0..self.seats.len()).filter(|&s| !self.seats[s].out);
             if let (Some(seat), None) = (still_in.next(), still_in.next()) {
-                (self.last_in, self.ended) = (Some(seat), Some(now));
+                (self.last_in, self.ended, self.touched) = (Some(seat), Some(now), now);
                 return;
             }
         }
         if self.board.as_ref().and_then(|b| b.winners()).is_none() {
             return;
         }
-        self.ended = Some(now);
+        // It is kept from its end on, also one that ran out by itself.
+        (self.ended, self.touched) = (Some(now), now);
         if self.stake.is_none() {
             self.report = self.reported(now);
         }

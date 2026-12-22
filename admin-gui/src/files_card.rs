@@ -65,6 +65,11 @@ impl FilesUi {
     }
 
     /// The Inbox isn't showing (any more).
+    /// How many files friends have sent.
+    pub fn count(&self) -> usize {
+        self.batches.iter().map(|b| b.files.len()).sum()
+    }
+
     pub fn left(&mut self) {
         self.fresh.clear();
         self.confirm = None;
@@ -114,15 +119,6 @@ pub fn seen(files: &mut FilesUi, dir: PathBuf) {
 
 pub fn draw(files: &FilesUi, ui: &mut egui::Ui, now: u64) -> Option<Act> {
     let mut act = None;
-    if !files.batches.is_empty() {
-        ui.add_space(20.0);
-        kit::section_label(ui, "Files for you");
-        ui.add_space(8.0);
-    }
-    for batch in &files.batches {
-        kit::card(ui, |ui| draw_batch(files, ui, batch, now, &mut act));
-        ui.add_space(12.0);
-    }
     ui.horizontal_wrapped(|ui| {
         match &files.folder {
             Some(Ok(dir)) => {
@@ -143,6 +139,11 @@ pub fn draw(files: &FilesUi, ui: &mut egui::Ui, now: u64) -> Option<Act> {
         }
     });
     ui.add_space(20.0);
+    ui.add_space(kit::BOARD_GAP);
+    for batch in &files.batches {
+        kit::card(ui, |ui| draw_batch(files, ui, batch, now, &mut act));
+        ui.add_space(kit::BOARD_GAP);
+    }
     act
 }
 
