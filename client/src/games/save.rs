@@ -140,6 +140,12 @@ pub struct IglooSave {
 }
 
 impl IglooSave {
+    /// Every shell that is the player's: the purse, and what is set aside
+    /// while the site is asked (`VillageSave::pending`).
+    pub fn total(&self) -> u32 {
+        self.shells.saturating_add(self.village.pending.as_ref().map_or(0, |p| p.held))
+    }
+
     pub fn uses(&self, item: Item) -> bool {
         if item.is_dome_light() {
             return self.dome_light() == Some(item);
@@ -211,6 +217,8 @@ pub struct Igloo {
     saver: Option<(Saves, JoinHandle<()>)>,
     done: Receiver<(u64, bool)>,
     failed: bool,
+    /// The newest write that came back went through.
+    last_ok: bool,
     /// What changes meant for the year's count, until `App::poll` takes it.
     year: Vec<year::Note>,
 }
@@ -238,7 +246,7 @@ impl Igloo {
         }
         let (done_tx, done) = mpsc::channel();
         let saver = keep.and_then(|dir| spawn_saver(dir, done_tx));
-        Igloo { save, install_id: install_id.to_owned(), made: 0, written: 0, saver, done, failed: false, year: Vec::new() }
+        Igloo { save, install_id: install_id.to_owned(), made: 0, written: 0, saver, done, failed: false, last_ok: true, year: Vec::new() }
     }
 
     pub fn get(&self) -> &IglooSave {
@@ -312,8 +320,17 @@ impl Igloo {
         while let Ok((number, ok)) = self.done.try_recv() {
             self.written = number;
             self.failed |= !ok;
+            self.last_ok = ok;
         }
         self.written >= self.made || self.saver.as_ref().is_some_and(|(_, thread)| thread.is_finished())
+    }
+
+    /// Is everything up to now really on disk? Unlike `settled`, a failed
+    /// save doesn't count: nothing is asked of the site that this PC could
+    /// forget.
+    pub fn on_disk(&mut self) -> bool {
+        self.settled();
+        self.saver.is_some() && self.last_ok && self.written >= self.made
     }
 
     /// True if a save failed since the last call.
@@ -446,6 +463,31 @@ mod tests {
         assert_eq!(again.get().village.owned, [banada_core::village::Decor::Stones]);
         assert_eq!(IglooSave { village: Default::default(), ..again.get().clone() }, loaded);
         drop(again);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_save_is_settled_but_not_on_disk() {
+        let dir = folder("on-disk");
+        let mut igloo = Igloo::open(Some(dir.clone()), ID);
+        assert!(igloo.on_disk());
+        // Something in the way of the temp file.
+        fs::create_dir_all(dir.join(format!("{FILE}.tmp"))).unwrap();
+        igloo.update(|s| s.shells = 7);
+        let start = std::time::Instant::now();
+        while !igloo.settled() {
+            assert!(start.elapsed().as_secs() < 5);
+            thread::yield_now();
+        }
+        assert!(!igloo.on_disk());
+        fs::remove_dir(dir.join(format!("{FILE}.tmp"))).unwrap();
+        igloo.update(|s| s.shells = 8);
+        while !igloo.on_disk() {
+            assert!(start.elapsed().as_secs() < 5);
+            thread::yield_now();
+        }
+        assert!(!Igloo::open(None, ID).on_disk(), "kept nowhere");
+        drop(igloo);
         fs::remove_dir_all(dir).unwrap();
     }
 

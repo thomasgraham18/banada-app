@@ -18,6 +18,7 @@ use banada_admin::{
 use banada_core::{
     buddy::{Gift, Purse, Wipe},
     pc_card::{PcCard, Storage},
+    village::Decor,
 };
 use banada_ui::{
     self as kit,
@@ -154,6 +155,12 @@ fn pc_line(pc: &PcCard) -> String {
     let storage = if pc.storage == Storage::Unknown { "" } else { pc.storage.label() };
     let facts: Vec<&str> = [pc.processor.as_str(), pc.graphics.as_str(), &memory, storage].into_iter().filter(|s| !s.is_empty()).collect();
     format!("PC: {} · score {} ({})", facts.join(" · "), pc.score(), pc.tier())
+}
+
+/// "Out in the village: Door flag, Deck chair".
+fn spot_line(words: &[String]) -> String {
+    let names: Vec<&str> = words.iter().filter_map(|w| Decor::ALL.iter().find(|d| d.word() == w).map(|d| d.label())).collect();
+    format!("Out in the village: {}", names.join(", "))
 }
 
 fn load(app: &App) -> Vec<(Row, String)> {
@@ -365,6 +372,9 @@ fn buddy_card(
                         }
                         if row.visits > 0 {
                             ui.label(RichText::new(format!("Had {} over so far", kit::plural(row.visits as usize, "visiting buddy"))).color(DESC));
+                        }
+                        if !row.spot.is_empty() {
+                            ui.label(RichText::new(spot_line(&row.spot)).color(DESC));
                         }
                         // Only friends who switched it on have one.
                         if let Some(pc) = &row.pc {

@@ -1116,7 +1116,7 @@ mod tests {
                     page.side = side;
                     let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
                     let mut out = ctx.run_ui(input, |ui| {
-                        let mut desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: true };
+                        let mut desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: true, village: &mut Default::default() };
                         page.show(ui, &mut desk, &[]);
                     });
                     out.textures_delta.clear();

@@ -11,7 +11,7 @@
 use banada_core::{
     buddy::{growth, Card, Doing, Feat, Friend, Stage, DAY_POINTS},
     pc_card::{PackNews, PcCard},
-    village::{Decor, Project},
+    village::{clean_spot, Decor, Once, Project},
 };
 use banada_ui::{self as kit, buddy::{self as art, Dressed}, space, sprite::Pose, text_strong};
 use eframe::egui::{self, pos2, vec2, Align, Align2, Layout, Rect, RichText, Sense, Stroke};
@@ -25,6 +25,7 @@ use crate::{
 };
 
 use super::village_row::{self, Scene, THING};
+use crate::services::village::{Site, BURST_SECS};
 
 /// A grown buddy's size, as on the board.
 const SIZE: f32 = 72.0;
@@ -155,6 +156,8 @@ fn button(mine: &str, hidden: bool, how: Option<Sent>) -> (String, bool, Option<
 
 /// The player as friends get them.
 pub struct You {
+    /// Their key in the lineup.
+    key: String,
     card: Card,
     pc: Option<PcCard>,
     news: Option<PackNews>,
@@ -170,6 +173,7 @@ pub fn you(settings: &Settings, pc: impl FnOnce() -> Option<PcCard>, now: u64) -
     let mut post = super::post(settings, None);
     friends::share(&mut post, settings, pc, now);
     Some(You {
+        key: super::key(settings),
         card: post.card?,
         pc: post.pc,
         news: post.news,
@@ -191,13 +195,52 @@ struct Place<'a> {
     news: Option<&'a PackNews>,
     /// What is out at their spot.
     spot: Vec<Decor>,
+    /// Their sky lantern is up, or their buddy holds a sparkler.
+    lantern: bool,
+    sparkler: bool,
+    /// Whose cocoa is by their door, by buddy name.
+    cocoa: Vec<String>,
 }
 
 impl Place<'_> {
     fn spots(&self) -> Spots {
         let mounted = self.spot.iter().any(|d| d.on_igloo());
-        spots(!self.key.is_empty(), self.here, self.spot.iter().filter(|d| !d.on_igloo()).count(), mounted)
+        let ground = self.spot.iter().filter(|d| !d.on_igloo()).count() + usize::from(!self.cocoa.is_empty());
+        spots(!self.key.is_empty(), self.here, ground, mounted)
     }
+}
+
+/// The words of a spot as things, only what can be.
+fn things(words: &[String]) -> Vec<Decor> {
+    clean_spot(words.to_vec()).iter().filter_map(|w| Decor::ALL.iter().find(|d| d.word() == w).copied()).collect()
+}
+
+/// Who gets what of the use-once things out. `keys`: each place's lineup key,
+/// the player's own for "You"; `names`: the buddies' names. A round of cocoa
+/// is for everyone but its sender.
+fn hand_out(places: &mut [Place], keys: &[&str], names: &[&str], site: &Site) {
+    for out in site.out() {
+        let Some(from) = keys.iter().position(|k| *k == out.by) else { continue };
+        match out.thing {
+            Once::SkyLantern => places[from].lantern = true,
+            Once::Sparkler => places[from].sparkler = true,
+            Once::Cocoa => {
+                for (_, place) in places.iter_mut().enumerate().filter(|(i, _)| *i != from) {
+                    let name = names[from].to_owned();
+                    if !place.cocoa.contains(&name) {
+                        place.cocoa.push(name);
+                    }
+                }
+            }
+            Once::Firework => {}
+        }
+    }
+}
+
+/// "Cocoa from Biscuit", or from several.
+fn cocoa_line(from: &[String]) -> Option<String> {
+    let (last, rest) = from.split_last()?;
+    Some(if rest.is_empty() { format!("Cocoa from {last}") } else { format!("Cocoa from {} and {last}", rest.join(", ")) })
 }
 
 /// Who or what stands in a row.
@@ -225,7 +268,7 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
     if others.is_empty() {
         return None;
     }
-    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, pc: y.pc.as_ref(), news: y.news.as_ref(), spot: village.save.spot() });
+    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, pc: y.pc.as_ref(), news: y.news.as_ref(), spot: village.save.spot(), lantern: false, sparkler: false, cocoa: Vec::new() });
     let theirs = others.iter().map(|f| Place {
         key: &f.key,
         owner: owner(f),
@@ -234,10 +277,18 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
         status: f.status,
         pc: f.pc.as_ref(),
         news: f.news.as_ref().filter(|n| n.fresh(now)),
-        // Friends' spots come with the site's part.
-        spot: Vec::new(),
+        spot: things(&f.spot),
+        lantern: false,
+        sparkler: false,
+        cocoa: Vec::new(),
     });
-    let places: Vec<Place> = me.into_iter().chain(theirs).collect();
+    let mut places: Vec<Place> = me.into_iter().chain(theirs).collect();
+    let keys: Vec<&str> = mine.map(|y| y.key.as_str()).into_iter().chain(others.iter().map(|f| f.key.as_str())).collect();
+    let names: Vec<&str> = mine.map(|y| y.card.name.as_str()).into_iter().chain(others.iter().map(|f| f.card.name.as_str())).collect();
+    hand_out(&mut places, &keys, &names, village.site);
+    // Who sent the firework that is going off.
+    let burst = village.burst.as_ref().and_then(|b| Some((keys.iter().position(|k| *k == b.by).map(|i| names[i])?, b.since)));
+    let from = burst.map(|(name, _)| format!("FROM {}", name.to_uppercase()));
     // Whose card is open.
     let id = egui::Id::unique("friend-card");
     let mut open: Option<String> = ui.data(|d| d.get_temp(id));
@@ -262,8 +313,16 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
     let job = kit::spaced_job(&count.to_uppercase(), kit::mono(12.0), kit::accent(), 0.2);
     let words_wide = ui.painter().layout_job(job).size().x;
     let beside = rows.first().and_then(|row| row.first()).is_some_and(|&(_, x)| x > words_wide + space::M);
+    let from_line = |painter: &egui::Painter, at: egui::Pos2| {
+        if let Some(from) = &from {
+            let galley = painter.layout_job(kit::spaced_job(from, kit::mono(11.0), kit::AMBER, 0.14));
+            painter.galley(at, galley, kit::AMBER);
+        }
+    };
     if !beside {
+        let line = ui.cursor().min;
         kit::section_label(ui, &count);
+        from_line(ui.painter(), line + vec2(words_wide + space::L, 1.0));
         ui.add_space(space::S);
     }
     // Every row stands on ground as long as the widest row, so that a second
@@ -295,31 +354,34 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
             words = under + 10.0;
         }
         // A row with a tall building grows to hold it, and the first row for
-        // what is in the sky.
+        // what is in the sky; so does a row with a lantern over it.
         let head = row.iter().fold(head, |head, &(i, _)| match stands[i] {
             Stand::Gate => head.max(village_row::project_height(Project::Arch, size)),
             Stand::Project(p) => head.max(village_row::project_height(p, size)),
             Stand::Person(_) => head,
         });
-        let sky = if n == 0 { village_row::sky_room(village.save, short) } else { 0.0 };
+        let room = if short { 36.0 } else { 56.0 };
+        let lantern = people().any(|p| p.lantern) || (n == 0 && burst.is_some());
+        let sky = if lantern { room } else if n == 0 { village_row::sky_room(village.save, short) } else { 0.0 };
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), sky + head + words), Sense::hover());
         let ground = rect.top() + sky + head;
         let half = wide.min(rect.width()) / 2.0;
-        let (from, to) = (rect.center().x - half, rect.center().x + half);
+        let (from_x, to) = (rect.center().x - half, rect.center().x + half);
         let mut next = None;
         if sky > 0.0 {
             // Not over the count.
             let clear = if beside { rect.left() + words_wide + space::M } else { rect.left() };
-            let area = Rect::from_min_max(pos2(from.max(clear), rect.top()), pos2(to, rect.top() + sky));
+            let area = Rect::from_min_max(pos2(from_x.max(clear), rect.top()), pos2(to, rect.top() + sky));
             next = village_row::paint_sky(ui.painter(), area, village.save, time).filter(|_| ui.is_rect_visible(area));
         }
         if beside && n == 0 {
             let galley = ui.painter().layout_job(kit::spaced_job(&count.to_uppercase(), kit::mono(12.0), kit::accent(), 0.2));
             ui.painter().galley(rect.left_top() + vec2(0.0, space::S), galley, kit::accent());
+            from_line(ui.painter(), rect.left_top() + vec2(0.0, space::S + 20.0));
         }
         // The ground the village stands on, as long as the village is wide.
         let path = village.save.path();
-        village_row::paint_path(ui.painter(), path, from, to, ground + 1.0);
+        village_row::paint_path(ui.painter(), path, from_x, to, ground + 1.0);
         if path == Some(Decor::Bunting) {
             let igloos: Vec<Rect> = row
                 .iter()
@@ -337,8 +399,13 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
             let project = match stands[i] {
                 Stand::Person(p) => {
                     let place = &places[p];
-                    let (clicked, moved) = one(ui, slot, place, moves, (head, under), size, time);
-                    moving |= moved && ui.is_rect_visible(slot);
+                    let (clicked, mut moved) = one(ui, slot, place, moves, (head, under), size, time);
+                    if place.lantern {
+                        let x = slot.left() + place.spots().stands;
+                        village_row::paint_lantern(ui.painter(), x, rect.top(), sky, time);
+                        moved = true;
+                    }
+                    moving |= moved && ui.is_rect_visible(rect);
                     if clicked {
                         open = Some(place.key.to_owned());
                     }
@@ -352,6 +419,13 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
         }
         if moving && time.is_some() {
             next = Some(village_row::FRAME);
+        }
+        // A burst also plays while the window isn't focused; with movement
+        // off it stands still until its time is up.
+        if let (0, Some((_, since))) = (n, burst) {
+            let area = Rect::from_min_max(pos2(from_x, rect.top()), pos2(to, rect.top() + sky));
+            village_row::paint_burst(ui.painter(), area, since, moves.then(|| ui.input(|i| i.time)));
+            next = Some(if moves { village_row::FRAME } else { f64::from((BURST_SECS - since).max(0.1)) });
         }
         if let Some(secs) = next {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(secs));
@@ -396,8 +470,14 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under):
     // What is at their spot stays while they are away, dimmed like them.
     let mut dimmed = painter.clone();
     dimmed.multiply_opacity(alpha);
-    for (thing, x) in place.spot.iter().filter(|d| !d.on_igloo()).zip(&spots.things) {
+    let on_ground = place.spot.iter().filter(|d| !d.on_igloo());
+    let many = on_ground.clone().count();
+    for (thing, x) in on_ground.zip(&spots.things) {
         village_row::paint_thing(&dimmed, *thing, rect.left() + x, foot.y, size, glow);
+    }
+    // The mug is nearest the door.
+    if let Some(x) = spots.things.get(many).filter(|_| !place.cocoa.is_empty()) {
+        village_row::paint_mug(&dimmed, rect.left() + x, foot.y, size);
     }
     let mut moving = false;
     if let Some(x) = spots.igloo {
@@ -407,6 +487,10 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under):
     }
     let stand = super::standing(&dressed, foot, SIZE * size * dressed.relative_size());
     art::paint_stage(painter, &dressed, stand, SIZE * size, Pose { alpha, ..Pose::default() }, time);
+    if place.sparkler {
+        village_row::paint_sparkler(&dimmed, foot, size, village);
+        moving = true;
+    }
     let color = if place.here { kit::WARM_WHITE } else { kit::MUTED };
     painter.text(foot + vec2(0.0, 13.0 + under), Align2::CENTER_CENTER, &place.card.name, text_strong(14.0), color);
     let color = if place.here { kit::MINT } else { kit::MUTED };
@@ -451,6 +535,10 @@ fn friend_card(ctx: &egui::Context, place: &Place, you: Option<&You>, moves: boo
         egui::ScrollArea::vertical().max_height((screen.height() - below).max(160.0)).show(ui, |ui| {
             ui.set_width(width);
             card_top(ui, place, moves);
+            if let Some(line) = cocoa_line(&place.cocoa) {
+                ui.add_space(space::M);
+                ui.label(RichText::new(line).font(kit::text_medium(15.0)).color(kit::AMBER));
+            }
             if let Some(news) = place.news {
                 ui.add_space(space::M);
                 let line = if you.is_some() { news.line("You") } else { news.line(place.owner) };
@@ -610,7 +698,7 @@ mod tests {
 
     fn friend(owner: &str, best: u32) -> Friend {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of(owner), days: 31, hat: Some("toque".into()), best, extra: 45, feats: vec!["unpacked".into()], grown: None, night: None };
-        Friend { key: owner.into(), owner: owner.into(), card, here: false, status: None, pc: None, news: None }
+        Friend { key: owner.into(), owner: owner.into(), card, here: false, status: None, pc: None, news: None, spot: vec![] }
     }
 
     #[test]
@@ -631,6 +719,47 @@ mod tests {
         assert!(!anyone_here(&friends), "in the lineup, but away");
         friends[1].here = true;
         assert!(anyone_here(&friends));
+    }
+
+    #[test]
+    fn use_once_things_go_to_the_right_places() {
+        use banada_core::village::Out;
+        use crate::services::village::Site;
+        let card = friend("Sam", 0).card;
+        let place = |key: &'static str| Place { key, owner: "x", card: &card, here: true, status: None, pc: None, news: None, spot: vec![], lantern: false, sparkler: false, cocoa: vec![] };
+        let mut places = [place(""), place("sam"), place("jo")];
+        let out = |thing, by: &str, left| Out { id: "p".into(), thing, by: by.into(), left };
+        let news = banada_core::village::News {
+            out: vec![out(Once::SkyLantern, "me", 9), out(Once::Sparkler, "sam", 9), out(Once::Cocoa, "jo", 9), out(Once::Cocoa, "me", 9), out(Once::Sparkler, "jo", 0), out(Once::Cocoa, "nobody", 9)],
+            ..Default::default()
+        };
+        hand_out(&mut places, &["me", "sam", "jo"], &["Biscuit", "Pixel", "Moose"], &Site::of(Some(news)));
+        assert_eq!(places.each_ref().map(|p| (p.lantern, p.sparkler)), [(true, false), (false, true), (false, false)]);
+        assert_eq!(places.each_ref().map(|p| cocoa_line(&p.cocoa)), [
+            Some("Cocoa from Moose".into()),
+            Some("Cocoa from Moose and Biscuit".into()),
+            Some("Cocoa from Biscuit".into()),
+        ]);
+        // The mug takes a place on the ground.
+        assert_eq!(places[1].spots().things.len(), 1);
+    }
+
+    /// Every two things that stand on the ground, and a mug: none runs into
+    /// another or into the little igloo.
+    #[test]
+    fn two_things_and_a_mug_keep_apart() {
+        let ground: Vec<Decor> = Decor::ALL.iter().copied().filter(|d| d.place() == banada_core::village::Place::Spot && !d.on_igloo()).collect();
+        let card = friend("Sam", 0).card;
+        for (i, a) in ground.iter().enumerate() {
+            for b in &ground[i + 1..] {
+                let place = Place { key: "sam", owner: "x", card: &card, here: true, status: None, pc: None, news: None, spot: vec![*a, *b], lantern: false, sparkler: false, cocoa: vec!["Moose".into()] };
+                let at = place.spots();
+                assert_eq!(at.things.len(), 3);
+                assert!(at.things.windows(2).all(|w| w[1] - w[0] >= THING), "{a:?} {b:?}");
+                assert!(at.things[2] + THING / 2.0 <= at.igloo.unwrap() - IGLOO.x / 2.0, "{a:?} {b:?}");
+                assert!(at.stands + PLACE / 2.0 <= at.width);
+            }
+        }
     }
 
     #[test]
@@ -677,9 +806,9 @@ mod tests {
     fn nothing_is_drawn_without_friends() {
         let ctx = egui::Context::default();
         kit::setup(&ctx);
-        let save = crate::games::village::VillageSave { owned: Decor::ALL.to_vec(), out: Decor::ALL.to_vec(), built: Project::ALL.to_vec(), last_wish: None };
-        let scene = Scene { save: &save, playing: true, came: None };
-        let mine = You { card: friend("Me", 0).card, pc: None, news: None, shares_pc: false, shares_news: false, offline: false };
+        let save = crate::games::village::VillageSave { owned: Decor::ALL.to_vec(), out: Decor::ALL.to_vec(), built: Project::ALL.to_vec(), last_wish: None, pending: None };
+        let scene = Scene { save: &save, playing: true, came: None, site: &Site::Unknown, burst: None };
+        let mine = You { key: "me".into(), card: friend("Me", 0).card, pc: None, news: None, shares_pc: false, shares_news: false, offline: false };
         let outing = Outing { name: "Pixel", hidden: false, how: &|_| None };
         let drawn = |others: &[Friend]| {
             let mut used = 0.0;

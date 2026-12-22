@@ -8,7 +8,7 @@ use super::{activity::notification_row, buddy::{self, lineup, village_row, Buddy
 use crate::{
     features::{ContentUpdate, Cx, Feature, GuideStep, Playable},
     games::save::IglooSave,
-    services::{account::Account, content::ContentChecks, friends::Friends, pc},
+    services::{account::Account, content::ContentChecks, friends::Friends, pc, village::Burst},
 };
 
 /// Feature cards are at least this wide; as many fit in a row as can.
@@ -35,6 +35,8 @@ pub fn show(
     parcel: Option<usize>,
     // Somebody is playing music: the village's bandstand.
     playing: bool,
+    // A firework going off over the village.
+    burst: Option<Burst>,
 ) -> Option<Nav> {
     let mut nav = None;
     let has_buddy = buddy::has_buddy(cx.settings.get());
@@ -58,7 +60,7 @@ pub fn show(
                 let you = lineup::you(settings, || pc::card(move || wake.request_repaint()), now);
                 let how = |key: &str| friends.outing(key);
                 let outing = lineup::Outing { name: &settings.buddy.name, hidden: settings.appear_offline, how: &how };
-                let village = village_row::Scene { save: &igloo.village, playing, came: friends.came_at() };
+                let village = village_row::Scene { save: &igloo.village, playing, came: friends.came_at(), site: friends.site(), burst };
                 if let Some(key) = lineup::show(ui, you.as_ref(), friends.others(), &village, buddy.moves(), now, &outing, short) {
                     nav = Some(Nav::SendVisit(key));
                 }

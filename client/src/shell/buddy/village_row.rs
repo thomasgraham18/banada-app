@@ -7,7 +7,7 @@
 
 use std::{f32::consts::TAU, time::Instant};
 
-use banada_core::village::{Decor, Place, Project};
+use banada_core::village::{Decor, Once, Place, Project};
 use banada_ui::{
     self as kit,
     buddy::{self as art, Dressed},
@@ -16,7 +16,13 @@ use banada_ui::{
 };
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2};
 
-use crate::{games::village::VillageSave, services::media::Media};
+use crate::{
+    games::village::VillageSave,
+    services::{
+        media::Media,
+        village::{Burst, Site, BURST_SECS},
+    },
+};
 
 /// Room for one thing on the ground beside a little igloo.
 pub const THING: f32 = 44.0;
@@ -34,6 +40,10 @@ pub struct Scene<'a> {
     pub playing: bool,
     /// When a friend last went from away to here.
     pub came: Option<Instant>,
+    /// The village as the site has it: the use-once things out.
+    pub site: &'a Site,
+    /// A firework going off.
+    pub burst: Option<Burst>,
 }
 
 /// Is anybody playing music? The one question the bandstand asks: for now it
@@ -99,6 +109,49 @@ pub fn paint_mounted(painter: &Painter, spot: &[Decor], igloo: Rect, lit: bool, 
         }
     }
     moving
+}
+
+// -------------------------------------------------------------- Use once ---
+
+/// A mug of cocoa on the ground, its middle at `x`.
+pub fn paint_mug(painter: &Painter, x: f32, ground: f32, size: f32) {
+    let k = 0.5 * size;
+    village_art::paint_at(painter, Piece::Once(Once::Cocoa), pos2(x + k, ground), k, Color32::TRANSPARENT, Pose::default());
+}
+
+/// A sparkler held beside the buddy who stands at `foot`. It flickers.
+pub fn paint_sparkler(painter: &Painter, foot: Pos2, size: f32, time: Option<f64>) {
+    let k = 0.45 * size;
+    let alpha = time.map_or(1.0, |t| 0.75 + 0.25 * (t * 11.0).sin() as f32 * (t * 7.0).cos() as f32);
+    // The drawing's middle is at 52 of the box.
+    let at = foot + vec2(32.0 * size - 4.0 * k, -6.0 * size);
+    village_art::paint_at(painter, Piece::Once(Once::Sparkler), at, k, Color32::TRANSPARENT, Pose { alpha, ..Pose::default() });
+}
+
+/// A sky lantern in the `room` over the place whose buddy stands at `x`.
+pub fn paint_lantern(painter: &Painter, x: f32, top: f32, room: f32, time: Option<f64>) {
+    // The drawing runs from 14 to 80 of its box.
+    let k = room / 68.0;
+    let bob = time.map_or(0.0, |t| (t * 0.9 + f64::from(x) * 0.05).sin() as f32 * 1.5);
+    let foot = pos2(x, top + room - 1.0 + 4.0 * k + bob);
+    village_art::paint_at(painter, Piece::Once(Once::SkyLantern), foot, k, Color32::TRANSPARENT, Pose::default());
+}
+
+/// The firework over the middle of `area`: it opens, hangs and fades. Without
+/// `time` it is the still drawing.
+pub fn paint_burst(painter: &Painter, area: Rect, since: f32, time: Option<f64>) {
+    let (grow, alpha) = match time {
+        Some(_) => {
+            let open = (since / 0.8).clamp(0.0, 1.0);
+            let ease = 1.0 - (1.0 - open) * (1.0 - open);
+            (0.4 + 0.6 * ease, ((BURST_SECS - since) / 1.5).clamp(0.0, 1.0))
+        }
+        None => (1.0, 1.0),
+    };
+    let k = area.height() / 60.0 * grow;
+    // The rays' middle is at 34 of the box.
+    let middle = pos2(area.center().x, area.top() + area.height() * 0.5);
+    village_art::paint_at(painter, Piece::Once(Once::Firework), middle + vec2(0.0, 50.0 * k), k, Color32::TRANSPARENT, Pose { alpha, ..Pose::default() });
 }
 
 // ------------------------------------------------------------------- Sky ---
@@ -375,7 +428,7 @@ pub fn preview(painter: &Painter, rect: Rect, what: Piece, d: &Dressed) {
             line();
             let size = 1.3;
             let save = VillageSave { built: vec![project], ..Default::default() };
-            let scene = Scene { save: &save, playing: true, came: None };
+            let scene = Scene { save: &save, playing: true, came: None, site: &Site::Unknown, burst: None };
             paint_project(painter, project, pos2(middle - 40.0, ground), size, &[glow], &scene, None);
             buddy(rect.right() - 48.0, 68.0);
         }

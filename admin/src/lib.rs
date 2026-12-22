@@ -85,6 +85,7 @@ pub mod server;
 pub mod site_settings;
 pub mod uploads;
 pub mod usage;
+pub mod village;
 pub mod visits;
 pub mod workspace;
 

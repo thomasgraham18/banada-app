@@ -436,6 +436,15 @@ pub struct CardPost {
     /// The newest buddy wipe (`Wipe::number`) this app has been through.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub wipe: u32,
+    /// The village decorations out at this player's spot (their words).
+    #[serde(default, deserialize_with = "lenient_spot", skip_serializing_if = "Vec::is_empty")]
+    pub spot: Vec<String>,
+}
+
+/// Whatever isn't a spot that can be is nothing out (`village::clean_spot`).
+fn lenient_spot<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    let words: Vec<String> = serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default();
+    Ok(crate::village::clean_spot(words))
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -643,6 +652,9 @@ pub struct Friend {
     /// Only if they chose to share it, and no older than a week.
     #[serde(default, deserialize_with = "lenient_news", skip_serializing_if = "Option::is_none")]
     pub news: Option<PackNews>,
+    /// What is out at their spot in the village.
+    #[serde(default, deserialize_with = "lenient_spot", skip_serializing_if = "Vec::is_empty")]
+    pub spot: Vec<String>,
 }
 
 /// The site's answer to `POST /buddies`. A friend this version can't read
@@ -928,7 +940,7 @@ mod tests {
     #[test]
     fn a_lineup_skips_friends_it_cannot_read() {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![], grown: None, night: None };
-        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, status: None, pc: None, news: None };
+        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, status: None, pc: None, news: None, spot: vec![] };
         let mut yeti = serde_json::to_value(&friend).unwrap();
         yeti["species"] = "yeti".into();
         let answer = serde_json::json!({ "friends": [friend, yeti] }).to_string();
@@ -990,5 +1002,25 @@ mod tests {
         assert_eq!(Species::free(Species::ALL).len(), Species::ALL.len());
         assert!(Species::all_taken(Species::ALL) && !Species::all_taken(&taken));
         assert_eq!(parse_taken(br#"{"taken":["fox","yeti","owl"]}"#), [Species::Fox, Species::Owl]);
+    }
+
+    /// A post and an answer from before the village, and ones with it, read
+    /// both ways.
+    #[test]
+    fn the_spot_is_read_by_old_and_new() {
+        let old: CardPost = serde_json::from_str(r#"{"card": null}"#).unwrap();
+        assert!(old.spot.is_empty() && !serde_json::to_string(&old).unwrap().contains("spot"));
+        let new: CardPost = serde_json::from_str(r#"{"spot": ["flag", "moon", "flag", "chair", "fort"], "later": 1}"#).unwrap();
+        assert_eq!(new.spot, ["flag", "chair"]);
+        for odd in [r#"{"spot": 4}"#, r#"{"spot": [1, 2]}"#, r#"{"spot": null}"#] {
+            assert!(serde_json::from_str::<CardPost>(odd).unwrap().spot.is_empty(), "{odd}");
+        }
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of("a"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
+        let friend = Friend { key: "k".into(), owner: "Sam".into(), card, here: true, status: None, pc: None, news: None, spot: vec!["flag".into()] };
+        let mut answer = serde_json::to_value(&friend).unwrap();
+        let read = |v: serde_json::Value| parse_lineup(serde_json::json!({ "friends": [v] }).to_string().as_bytes()).unwrap().remove(0);
+        assert_eq!(read(answer.clone()), friend);
+        answer.as_object_mut().unwrap().remove("spot");
+        assert!(read(answer).spot.is_empty());
     }
 }

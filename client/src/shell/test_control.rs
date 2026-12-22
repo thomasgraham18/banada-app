@@ -182,6 +182,7 @@ impl App {
                 let n: usize = number(first, MOST_FRIENDS)?;
                 self.need_buddy()?;
                 self.friends.make_up(n);
+                self.test_village_answer("ok")?;
                 self.test_state()
             }
             "skip-days" => {
@@ -266,8 +267,18 @@ impl App {
                 self.test_village(what, first)?;
                 self.test_state()
             }
+            "village-answer" => {
+                self.need_buddy()?;
+                self.test_village_answer(first.unwrap_or_default())?;
+                self.test_state()
+            }
+            "village-use" => {
+                self.need_buddy()?;
+                self.test_village_use(first, words.next())?;
+                self.test_state()
+            }
             "state" => self.test_state(),
-            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, sharing, visit <friend> [shells|sardine|footprints] [wander] [days ago], visit-answer <word>, winter, decor <key|all|none>, village built|empty, state.".into()),
+            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, sharing, visit <friend> [shells|sardine|footprints] [wander] [days ago], visit-answer <word>, winter, decor <key|all|none>, village built|empty, village-use <once> [friend], village-answer <ok|already|no|full|old|off|unsure>, state.".into()),
         }
     }
 

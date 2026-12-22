@@ -554,7 +554,7 @@ impl Cards {
         }
 
         if walrus_would_help(save) {
-            let gift = WALRUS_TO.saturating_sub(save.shells);
+            let gift = WALRUS_TO.saturating_sub(save.total());
             ui.horizontal(|ui| {
                 ui.label(RichText::new("The Old Walrus noticed your empty purse.").font(text(14.0)).color(kit::TEXT));
                 if kit::small_button(ui, &format!("Take {gift} shells"), true) {
@@ -939,7 +939,7 @@ mod tests {
                     time: Some(self.time),
                     ..Default::default()
                 };
-                let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves };
+                let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves, village: &mut Default::default() };
                 let cards = &mut self.cards;
                 let mut out = self.ctx.run_ui(input, |ui| {
                     cards.show(ui, &mut desk);
@@ -952,7 +952,7 @@ mod tests {
         }
 
         fn with(&mut self, f: impl FnOnce(&mut Cards, &mut Desk, f64)) {
-            let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: true };
+            let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves: true, village: &mut Default::default() };
             f(&mut self.cards, &mut desk, self.time);
         }
     }

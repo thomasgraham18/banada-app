@@ -188,14 +188,14 @@ pub fn fished(save: &mut IglooSave, fish: u32) -> u32 {
 /// The Old Walrus slides over some shells: once a day, to somebody who is
 /// out of them and has nothing on the table.
 pub fn walrus_would_help(save: &IglooSave) -> bool {
-    save.shells < WALRUS_BELOW && !save.today.walrus && !save.table.playing()
+    save.total() < WALRUS_BELOW && !save.today.walrus && !save.table.playing()
 }
 
 pub fn walrus(save: &mut IglooSave) -> bool {
     let helps = walrus_would_help(save);
     if helps {
         save.today.walrus = true;
-        earn(save, WALRUS_TO.saturating_sub(save.shells));
+        earn(save, WALRUS_TO.saturating_sub(save.total()));
     }
     helps
 }

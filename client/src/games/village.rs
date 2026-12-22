@@ -2,7 +2,7 @@
 //! for buying, setting out and the wishing hole. No drawing here. Kept apart
 //! from the Snow Market's `Item`s, which change month by month.
 
-use banada_core::village::{Decor, Once, Place, Project, SPOT_MOST};
+use banada_core::village::{Act, Decor, Once, Place, Project, SPOT_MOST};
 use serde::{Deserialize, Serialize};
 
 use super::save::{known, IglooSave};
@@ -50,6 +50,55 @@ pub struct VillageSave {
     pub built: Vec<Project>,
     /// The wish last heard, a place in `WISHES`.
     pub last_wish: Option<u8>,
+    /// Shells set aside while the site is asked: one asking at a time.
+    pub pending: Option<Pending>,
+}
+
+/// An asking that isn't settled (`services::village`). The shells are out of
+/// the purse, and neither spent nor back until the site has said.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Pending {
+    pub id: String,
+    pub act: Act,
+    /// The word of the thing or project.
+    pub thing: String,
+    pub held: u32,
+    /// It went out to the site.
+    #[serde(default)]
+    pub asked: bool,
+}
+
+/// How many of a use-once thing are left today: the lower of this PC's count
+/// and what the site says (`None`: it didn't).
+pub fn left_today(save: &IglooSave, once: Once, site: Option<u8>) -> u8 {
+    let here = once.a_day().saturating_sub(save.today.used.get(once.word()).copied().unwrap_or(0));
+    site.map_or(here, |s| here.min(s))
+}
+
+/// Set the price of `once` aside under `id`. False if something is already
+/// set aside, or there aren't the shells.
+pub fn hold(save: &mut IglooSave, id: String, once: Once) -> bool {
+    if save.village.pending.is_some() || save.shells < once.price() {
+        return false;
+    }
+    save.shells -= once.price();
+    save.village.pending = Some(Pending { id, act: Act::Use, thing: once.word().to_owned(), held: once.price(), asked: false });
+    true
+}
+
+/// The site has said what it `took` for `id`: that much of the hold is spent
+/// and the rest comes back. False for an id that isn't the one set aside.
+pub fn settle(save: &mut IglooSave, id: &str, took: u32) -> bool {
+    if save.village.pending.as_ref().is_none_or(|p| p.id != id) {
+        return false;
+    }
+    let Some(pending) = save.village.pending.take() else { return false };
+    save.shells = save.shells.saturating_add(pending.held - took.min(pending.held));
+    if took > 0 && pending.act == Act::Use {
+        let used = save.today.used.entry(pending.thing).or_default();
+        *used = used.saturating_add(1);
+    }
+    true
 }
 
 impl VillageSave {
@@ -290,6 +339,23 @@ mod tests {
             assert!(buy(&mut s, *t, week_for(&[*t])), "{t:?}");
         }
         s
+    }
+
+    #[test]
+    fn a_hold_is_neither_spent_nor_back_until_settled() {
+        let mut s = IglooSave { shells: 100, ..Default::default() };
+        assert!(hold(&mut s, "p1".into(), Once::Cocoa));
+        assert!(!hold(&mut s, "p2".into(), Once::Sparkler), "one at a time");
+        assert_eq!((s.shells, s.total()), (20, 100));
+        assert!(crate::services::year::igloo_events(&IglooSave { shells: 100, ..Default::default() }, &s).is_empty(), "holding isn't spending");
+        assert!(!crate::games::economy::walrus_would_help(&s), "held shells are still theirs");
+        assert_eq!(crate::games::gift::purse(&s).shells, 100);
+        assert!(!settle(&mut s, "p2", 0), "not that one");
+        // It took less than was held: the rest comes back.
+        assert!(settle(&mut s, "p1", 30));
+        assert_eq!((s.shells, s.today.used["cocoa"]), (70, 1));
+        assert!(!settle(&mut s, "p1", 30), "once");
+        assert_eq!(left_today(&s, Once::Cocoa, None), 0);
     }
 
     #[test]

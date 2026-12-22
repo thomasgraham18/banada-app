@@ -284,6 +284,7 @@ mod tests {
             hats: vec!["toque".into()],
             reroll: None,
             visits: 0,
+            spot: Vec::new(),
             last: 0,
             gifts: vec![],
         };

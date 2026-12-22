@@ -1,0 +1,558 @@
+//! The village as the site keeps it (`usage\village.json`): what friends have
+//! used today, and one receipt for every asking (`POST /village`), so that
+//! nothing is ever taken twice and a voided id is never taken at all. The
+//! format has room for the projects' pots, which nothing fills yet.
+//!
+//! Friends will have paid into this file: a damaged or unreadable one is left
+//! exactly as it is, and the village is closed until somebody looks. Only a
+//! missing file is a new village.
+//!
+//! Every change is read, made and written under `village.lock` (temp file,
+//! `sync_all`, rename) before the answer goes out. Never held together with
+//! `accounts::lock` or the lineup's lock: `server::village_route` takes what
+//! it needs from the lineup first.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+    sync::{Mutex, MutexGuard},
+    time::SystemTime,
+};
+
+use banada_core::village::{self as wire, Act, Ask, News, Once, Out, Pot, Project, Reply, Word, MOST_ENDS_IN};
+use serde::{Deserialize, Serialize};
+
+use crate::accounts::People;
+
+const FILE: &str = "village.json";
+/// Receipts are kept this long, and at most this many per friend.
+const RECEIPT_SECS: u64 = 60 * DAY;
+const RECEIPTS_EACH: usize = 500;
+/// New ids a friend may send in one UTC day.
+const NEW_A_DAY: usize = 60;
+const DAY: u64 = 24 * 60 * 60;
+/// How long a sparkler burns, and how long a firework is offered.
+const SPARKLER_SECS: u64 = 60 * 60;
+const FIREWORK_SECS: u64 = 120;
+
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Data {
+    /// Rises with each use and each build: the doorbell's sign.
+    serial: u64,
+    pots: BTreeMap<String, Kitty>,
+    /// By the sender's lineup key on the site (`accounts::Friend::key`).
+    uses: BTreeMap<String, Vec<Used>>,
+    /// Oldest first.
+    receipts: Vec<Receipt>,
+}
+
+/// One project's pot. No amounts per friend are kept.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Kitty {
+    #[serde(rename = "in")]
+    put: u32,
+    /// Who chipped in, first first.
+    who: Vec<String>,
+    built_at: Option<u64>,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+struct Used {
+    id: String,
+    thing: String,
+    at: u64,
+    /// The sender's next midnight, as their app had it.
+    day_ends: u64,
+    /// Seen until then.
+    until: u64,
+    /// A firework: only those who were here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    to: Vec<String>,
+}
+
+/// What an id got. It gets the same every time it comes again.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+struct Receipt {
+    id: String,
+    who: String,
+    pc: String,
+    act: Act,
+    thing: String,
+    taken: u32,
+    word: Word,
+    at: u64,
+}
+
+/// What the lineup knows about who is asking (`server::village_route`).
+#[derive(Clone, Debug, Default)]
+pub struct Sender<'a> {
+    /// Their key on the site, and the PC they ask from.
+    pub who: &'a str,
+    pub pc: &'a str,
+    /// No card to show, or appearing offline: nothing of theirs goes out.
+    pub out_of_sight: bool,
+    /// Who is here right now (their own key among them).
+    pub here: Vec<String>,
+}
+
+#[derive(Default)]
+struct Cached {
+    /// The file as last read; `None`: it can't be.
+    data: Option<Data>,
+    /// What it was then: its time and length.
+    stamp: Option<(Option<SystemTime>, u64)>,
+}
+
+/// The server's village.
+pub struct Village {
+    dir: PathBuf,
+    cached: Mutex<Cached>,
+}
+
+fn file(dir: &Path) -> PathBuf {
+    dir.join(FILE)
+}
+
+/// `Err`: the file is there and can't be understood or read.
+fn read(dir: &Path) -> Result<Data, ()> {
+    match fs::read(file(dir)) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| ()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Data::default()),
+        Err(_) => Err(()),
+    }
+}
+
+fn lock(dir: &Path) -> io::Result<fs::File> {
+    fs::create_dir_all(dir)?;
+    let file = fs::File::options().create(true).truncate(false).write(true).open(dir.join("village.lock"))?;
+    file.lock()?;
+    Ok(file)
+}
+
+fn write(dir: &Path, data: &Data) -> io::Result<()> {
+    let tmp = dir.join("village.tmp");
+    let mut out = fs::File::create(&tmp)?;
+    out.write_all(&serde_json::to_vec(data).map_err(io::Error::other)?)?;
+    out.sync_all()?;
+    drop(out);
+    fs::rename(&tmp, file(dir))
+}
+
+/// A PC's things move into its account with its buddy.
+pub fn rename(dir: &Path, old: &str, new: &str) {
+    if !file(dir).exists() {
+        return;
+    }
+    let Ok(_lock) = lock(dir) else { return };
+    let Ok(mut data) = read(dir) else { return };
+    let before = data.clone();
+    let swap = |key: &mut String| {
+        if key == old {
+            *key = new.to_owned();
+        }
+    };
+    if let Some(uses) = data.uses.remove(old) {
+        data.uses.entry(new.to_owned()).or_default().extend(uses);
+    }
+    data.uses.values_mut().flatten().flat_map(|u| u.to.iter_mut()).for_each(swap);
+    data.receipts.iter_mut().for_each(|r| swap(&mut r.who));
+    for kitty in data.pots.values_mut() {
+        kitty.who.iter_mut().for_each(swap);
+        let mut seen = BTreeSet::new();
+        kitty.who.retain(|k| seen.insert(k.clone()));
+    }
+    if data != before {
+        // Failing, they stay under the PC's id: nothing is lost.
+        drop(write(dir, &data));
+    }
+}
+
+/// Today's uses of `once`, and those of the last 24 hours.
+fn counted(uses: &[Used], once: Once, now: u64) -> (usize, usize) {
+    let of = || uses.iter().filter(move |u| u.thing == once.word());
+    (of().filter(|u| u.day_ends > now).count(), of().filter(|u| now.saturating_sub(u.at) < DAY).count())
+}
+
+/// The limit a day, by the sender's own midnight; and however that was said,
+/// at most twice as many in any 24 hours.
+fn left(uses: &[Used], once: Once, now: u64) -> u8 {
+    let (today, lately) = counted(uses, once, now);
+    let a_day = usize::from(once.a_day());
+    u8::try_from(a_day.saturating_sub(today).min((2 * a_day).saturating_sub(lately))).unwrap_or(0)
+}
+
+/// What a new id gets, and what it puts in the village.
+fn decide(data: &mut Data, ask: &Ask, sender: &Sender, now: u64) -> (Word, u32) {
+    if ask.void {
+        return (Word::Void, 0);
+    }
+    // Chipping in comes with the projects.
+    let (Act::Use, Some(once)) = (ask.act, wire::once(&ask.thing)) else { return (Word::No, 0) };
+    if sender.out_of_sight || ask.shells < once.price() {
+        return (Word::No, 0);
+    }
+    let uses = data.uses.entry(sender.who.to_owned()).or_default();
+    if left(uses, once, now) == 0 {
+        return (Word::Already, 0);
+    }
+    let day_ends = now + u64::from(ask.ends_in.clamp(1, MOST_ENDS_IN));
+    let (until, to) = match once {
+        Once::SkyLantern | Once::Cocoa => (day_ends, Vec::new()),
+        Once::Sparkler => (now + SPARKLER_SECS, Vec::new()),
+        Once::Firework => {
+            let mut to = sender.here.clone();
+            if !to.iter().any(|k| k == sender.who) {
+                to.push(sender.who.to_owned());
+            }
+            (now + FIREWORK_SECS, to)
+        }
+    };
+    uses.push(Used { id: ask.id.clone(), thing: once.word().to_owned(), at: now, day_ends, until, to });
+    data.serial += 1;
+    (Word::Ok, once.price())
+}
+
+/// Forget what no limit and no screen needs any more.
+fn tidy(data: &mut Data, now: u64) {
+    for uses in data.uses.values_mut() {
+        uses.retain(|u| u.day_ends > now || u.until > now || now.saturating_sub(u.at) < DAY);
+    }
+    data.uses.retain(|_, uses| !uses.is_empty());
+    data.receipts.retain(|r| now.saturating_sub(r.at) < RECEIPT_SECS);
+    // The newest of each friend.
+    let mut many: BTreeMap<String, usize> = BTreeMap::new();
+    let mut keep: Vec<bool> = data.receipts.iter().rev().map(|r| {
+        let n = many.entry(r.who.clone()).or_default();
+        *n += 1;
+        *n <= RECEIPTS_EACH
+    }).collect();
+    keep.reverse();
+    let mut keep = keep.into_iter();
+    data.receipts.retain(|_| keep.next().unwrap_or(true));
+}
+
+impl Village {
+    pub fn open(dir: impl Into<PathBuf>) -> Village {
+        Village { dir: dir.into(), cached: Mutex::default() }
+    }
+
+    /// The file as it is now, read again only when it changed.
+    fn look(&self) -> MutexGuard<'_, Cached> {
+        let mut cached = self.cached.lock().unwrap_or_else(|e| e.into_inner());
+        let stamp = fs::metadata(file(&self.dir)).ok().map(|m| (m.modified().ok(), m.len()));
+        if cached.data.is_none() || cached.stamp != stamp {
+            cached.data = read(&self.dir).ok();
+            cached.stamp = stamp;
+        }
+        cached
+    }
+
+    /// A number that changes with what everybody should see (0: nothing yet,
+    /// or the file can't be read).
+    pub fn serial(&self) -> u64 {
+        self.look().data.as_ref().map_or(0, |d| d.serial)
+    }
+
+    /// `POST /village`. Refused: `Full` (nothing was changed; ask again
+    /// later) for a file that can't be read or written, and for too many ids.
+    pub fn post(&self, ask: &Ask, sender: &Sender, now: u64) -> Result<Reply, PostError> {
+        let _lock = lock(&self.dir).map_err(|_| PostError::Closed)?;
+        // Always the file itself: another server may have written it.
+        let mut data = read(&self.dir).map_err(|()| PostError::Closed)?;
+        let mine = |r: &&Receipt| r.id == ask.id && (r.who == sender.who || r.pc == sender.pc);
+        let found = data.receipts.iter().find(mine).map(|r| (r.word, r.taken));
+        let (word, taken) = match found {
+            Some(found) => found,
+            None => {
+                let today = data.receipts.iter().filter(|r| r.who == sender.who && r.at / DAY == now / DAY).count();
+                if today >= NEW_A_DAY {
+                    return Err(PostError::TooMany);
+                }
+                let (word, taken) = decide(&mut data, ask, sender, now);
+                data.receipts.push(Receipt {
+                    id: ask.id.clone(),
+                    who: sender.who.to_owned(),
+                    pc: sender.pc.to_owned(),
+                    act: ask.act,
+                    thing: ask.thing.chars().take(20).collect(),
+                    taken,
+                    word,
+                    at: now,
+                });
+                tidy(&mut data, now);
+                write(&self.dir, &data).map_err(|_| PostError::Closed)?;
+                (word, taken)
+            }
+        };
+        Ok(Reply { word, taken, village: None })
+    }
+
+    /// The village as `asker` sees it. `shown`: the friends with a card in
+    /// the lineup; `people` gives their names and public keys.
+    pub fn news(&self, asker: &str, shown: &BTreeSet<String>, people: &People, now: u64) -> News {
+        let cached = self.look();
+        let Some(data) = &cached.data else { return News { closed: true, ..News::default() } };
+        let mut news = News::default();
+        for (word, kitty) in &data.pots {
+            let names = kitty.who.iter().filter(|k| shown.contains(*k)).map(|k| people.name(k)).filter(|n| !n.is_empty()).collect();
+            news.pots.insert(word.clone(), Pot { put: kitty.put, names });
+        }
+        news.built = Project::ALL.iter().copied().filter(|p| data.pots.get(p.word()).is_some_and(|k| k.built_at.is_some())).collect();
+        for (who, uses) in data.uses.iter().filter(|(who, _)| shown.contains(*who)) {
+            for u in uses.iter().filter(|u| u.until > now) {
+                let Some(thing) = wire::once(&u.thing) else { continue };
+                if thing == Once::Firework && !u.to.iter().any(|k| k == asker) {
+                    continue;
+                }
+                let secs = u32::try_from(u.until - now).unwrap_or(u32::MAX);
+                news.out.push(Out { id: u.id.clone(), thing, by: people.public_key(who), left: secs });
+            }
+        }
+        let mine = data.uses.get(asker).map(Vec::as_slice).unwrap_or_default();
+        news.left = Once::ALL.iter().map(|o| (o.word().to_owned(), left(mine, *o, now))).collect();
+        news
+    }
+}
+
+/// Why `POST /village` got no receipt. Nothing was changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PostError {
+    /// The file can't be read or written.
+    Closed,
+    /// Too many new ids from one friend today.
+    TooMany,
+}
+
+impl PostError {
+    pub fn status(self) -> u16 {
+        match self {
+            PostError::Closed => 503,
+            PostError::TooMany => 429,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::access::Access;
+
+    const NOW: u64 = 1_800_000_000;
+    const SAM: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const JO: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    struct Dir(PathBuf);
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn village(name: &str) -> (Dir, Village) {
+        let dir = std::env::temp_dir().join(format!("banada-village-site-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        (Dir(dir.clone()), Village::open(dir))
+    }
+
+    fn id(n: u32) -> String {
+        format!("p{n:032x}")
+    }
+
+    fn ask(n: u32, once: Once) -> Ask {
+        Ask { id: id(n), act: Act::Use, thing: once.word().into(), shells: once.price(), ends_in: 3600, void: false }
+    }
+
+    fn void(n: u32, once: Once) -> Ask {
+        Ask { void: true, ..ask(n, once) }
+    }
+
+    fn sam() -> Sender<'static> {
+        Sender { who: SAM, pc: SAM, out_of_sight: false, here: vec![SAM.into()] }
+    }
+
+    fn got(village: &Village, ask: &Ask, sender: &Sender, now: u64) -> (Word, u32) {
+        let reply = village.post(ask, sender, now).unwrap();
+        (reply.word, reply.taken)
+    }
+
+    fn people() -> People {
+        let mut access = Access::default();
+        access.set_approved(SAM, true).unwrap();
+        access.set_approved(JO, true).unwrap();
+        People { access, ..People::default() }
+    }
+
+    fn news(village: &Village, asker: &str, now: u64) -> News {
+        village.news(asker, &[SAM.to_owned(), JO.to_owned()].into(), &people(), now)
+    }
+
+    #[test]
+    fn the_limit_is_by_the_senders_own_midnight() {
+        let (_dir, village) = village("midnight");
+        // An hour to midnight: one lantern today.
+        assert_eq!(got(&village, &ask(1, Once::SkyLantern), &sam(), NOW), (Word::Ok, 60));
+        assert_eq!(got(&village, &ask(2, Once::SkyLantern), &sam(), NOW + 3599), (Word::Already, 0));
+        assert_eq!(news(&village, JO, NOW + 10).left["skylantern"], 1, "Jo's own");
+        assert_eq!(news(&village, SAM, NOW + 10).left["skylantern"], 0);
+        // It is gone at their midnight, and the next day begins there.
+        assert!(news(&village, JO, NOW + 3600).out.is_empty());
+        assert_eq!(got(&village, &ask(3, Once::SkyLantern), &sam(), NOW + 3600), (Word::Ok, 60));
+        // Three fireworks a day.
+        for n in 10..13 {
+            assert_eq!(got(&village, &ask(n, Once::Firework), &sam(), NOW), (Word::Ok, 40));
+        }
+        assert_eq!(got(&village, &ask(13, Once::Firework), &sam(), NOW), (Word::Already, 0));
+    }
+
+    #[test]
+    fn a_false_midnight_gains_at_most_twice_in_a_day() {
+        let (_dir, village) = village("backstop");
+        let soon = |n| Ask { ends_in: 1, ..ask(n, Once::Cocoa) };
+        assert_eq!(got(&village, &soon(1), &sam(), NOW).0, Word::Ok);
+        assert_eq!(got(&village, &soon(2), &sam(), NOW + 2).0, Word::Ok);
+        assert_eq!(got(&village, &soon(3), &sam(), NOW + 4).0, Word::Already);
+        assert_eq!(news(&village, SAM, NOW + 4).left["cocoa"], 0);
+        assert_eq!(got(&village, &soon(4), &sam(), NOW + DAY + 1).0, Word::Ok);
+        // And a midnight far away is cut back.
+        assert_eq!(got(&village, &Ask { ends_in: u32::MAX, ..ask(5, Once::SkyLantern) }, &sam(), NOW).0, Word::Ok);
+        let lantern = news(&village, SAM, NOW).out.into_iter().find(|o| o.thing == Once::SkyLantern).unwrap();
+        assert_eq!(lantern.left, MOST_ENDS_IN);
+    }
+
+    #[test]
+    fn who_is_out_of_sight_or_short_gets_nothing_out() {
+        let (_dir, village) = village("sight");
+        let hidden = Sender { out_of_sight: true, ..sam() };
+        assert_eq!(got(&village, &ask(1, Once::Firework), &hidden, NOW), (Word::No, 0));
+        assert_eq!(got(&village, &Ask { shells: 39, ..ask(2, Once::Firework) }, &sam(), NOW), (Word::No, 0));
+        assert_eq!(got(&village, &Ask { thing: "confetti".into(), ..ask(3, Once::Firework) }, &sam(), NOW), (Word::No, 0));
+        assert_eq!(got(&village, &Ask { act: Act::Chip, thing: "bell".into(), shells: 10, ..ask(4, Once::Firework) }, &sam(), NOW), (Word::No, 0));
+        assert!(news(&village, SAM, NOW).out.is_empty());
+        // The refusal is the id's answer from now on.
+        assert_eq!(got(&village, &ask(1, Once::Firework), &sam(), NOW), (Word::No, 0));
+        assert_eq!(village.serial(), 0);
+    }
+
+    #[test]
+    fn a_firework_is_for_those_who_were_here_and_the_rest_for_everyone() {
+        let (_dir, village) = village("who");
+        assert_eq!(got(&village, &ask(1, Once::Firework), &sam(), NOW).0, Word::Ok);
+        assert_eq!(got(&village, &ask(2, Once::Sparkler), &sam(), NOW).0, Word::Ok);
+        assert_eq!(village.serial(), 2);
+        let things = |asker, now| news(&village, asker, now).out.into_iter().map(|o| (o.thing, o.left)).collect::<Vec<_>>();
+        assert_eq!(things(SAM, NOW + 20), [(Once::Firework, 100), (Once::Sparkler, 3580)]);
+        assert_eq!(things(JO, NOW + 20), [(Once::Sparkler, 3580)], "Jo was away");
+        assert_eq!(things(SAM, NOW + 120), [(Once::Sparkler, 3480)]);
+        assert!(things(SAM, NOW + 3600).is_empty());
+        // By public key, and only of a friend with a card.
+        let out = &news(&village, JO, NOW).out[0];
+        assert!(out.by == people().public_key(SAM) && !out.by.contains(SAM));
+        assert!(village.news(JO, &[JO.to_owned()].into(), &people(), NOW).out.is_empty());
+    }
+
+    #[test]
+    fn an_id_is_taken_for_once() {
+        let (dir, village) = village("once");
+        for _ in 0..3 {
+            assert_eq!(got(&village, &ask(1, Once::Firework), &sam(), NOW), (Word::Ok, 40));
+        }
+        assert_eq!(got(&village, &void(1, Once::Firework), &sam(), NOW + 5), (Word::Ok, 40), "a void is told what was taken");
+        assert_eq!(news(&village, SAM, NOW).out.len(), 1);
+        // The receipt and what it bought are in the file, also for a new server.
+        let again = Village::open(&dir.0);
+        assert_eq!(got(&again, &ask(1, Once::Firework), &sam(), NOW + 9), (Word::Ok, 40));
+        let data = read(&dir.0).unwrap();
+        assert_eq!((data.receipts.len(), data.uses[SAM].len()), (1, 1));
+    }
+
+    #[test]
+    fn a_voided_id_is_never_taken_for() {
+        let (_dir, village) = village("void");
+        assert_eq!(got(&village, &void(1, Once::Cocoa), &sam(), NOW), (Word::Void, 0));
+        // The original turns up late.
+        assert_eq!(got(&village, &ask(1, Once::Cocoa), &sam(), NOW + 1), (Word::Void, 0));
+        assert!(news(&village, SAM, NOW).out.is_empty());
+        assert_eq!(news(&village, SAM, NOW).left["cocoa"], 1);
+    }
+
+    #[test]
+    fn a_receipt_long_gone_voids_and_takes_nothing() {
+        let (_dir, village) = village("trimmed");
+        assert_eq!(got(&village, &ask(1, Once::Cocoa), &sam(), NOW).1, 80);
+        let later = NOW + RECEIPT_SECS + 1;
+        // Another asking tidies it away.
+        got(&village, &ask(2, Once::Sparkler), &sam(), later);
+        assert_eq!(got(&village, &void(1, Once::Cocoa), &sam(), later), (Word::Void, 0));
+    }
+
+    #[test]
+    fn one_account_shares_its_limits_and_a_sign_in_keeps_the_receipt() {
+        let (dir, village) = village("account");
+        let desk = Sender { who: "1000001", pc: SAM, out_of_sight: false, here: vec![] };
+        let laptop = Sender { pc: JO, ..desk.clone() };
+        assert_eq!(got(&village, &ask(1, Once::Cocoa), &desk, NOW).0, Word::Ok);
+        assert_eq!(got(&village, &ask(2, Once::Cocoa), &laptop, NOW).0, Word::Already);
+        // Asked signed out, voided signed in (same PC), and the other way round.
+        assert_eq!(got(&village, &ask(3, Once::Sparkler), &sam(), NOW).1, 20);
+        assert_eq!(got(&village, &void(3, Once::Sparkler), &desk, NOW), (Word::Ok, 20));
+        assert_eq!(got(&village, &void(1, Once::Cocoa), &Sender { pc: "c", ..desk.clone() }, NOW), (Word::Ok, 80));
+        // The PC's things move into the account.
+        rename(&dir.0, SAM, "1000001");
+        let data = read(&dir.0).unwrap();
+        assert!(!data.uses.contains_key(SAM) && data.uses["1000001"].len() == 2);
+        assert!(data.receipts.iter().all(|r| r.who == "1000001"));
+        assert_eq!(got(&village, &void(3, Once::Sparkler), &Sender { pc: "c", ..desk.clone() }, NOW), (Word::Ok, 20));
+    }
+
+    #[test]
+    fn sixty_new_ids_a_day_from_one_friend() {
+        let (_dir, village) = village("sixty");
+        let morning = NOW / DAY * DAY;
+        for n in 0..NEW_A_DAY as u32 {
+            village.post(&void(n, Once::Cocoa), &sam(), morning).unwrap();
+        }
+        assert_eq!(village.post(&ask(99, Once::Cocoa), &sam(), morning), Err(PostError::TooMany));
+        assert_eq!(got(&village, &void(5, Once::Cocoa), &sam(), morning).0, Word::Void, "an old one is still answered");
+        assert_eq!(got(&village, &ask(99, Once::Cocoa), &sam(), morning + DAY).0, Word::Ok);
+    }
+
+    #[test]
+    fn a_write_that_fails_changes_nothing() {
+        let (dir, village) = village("write");
+        got(&village, &ask(1, Once::Sparkler), &sam(), NOW);
+        let before = fs::read(file(&dir.0)).unwrap();
+        fs::create_dir_all(dir.0.join("village.tmp")).unwrap();
+        assert_eq!(village.post(&ask(2, Once::Cocoa), &sam(), NOW), Err(PostError::Closed));
+        assert_eq!(fs::read(file(&dir.0)).unwrap(), before);
+        assert_eq!((news(&village, SAM, NOW).out.len(), village.serial()), (1, 1));
+        fs::remove_dir(dir.0.join("village.tmp")).unwrap();
+        assert_eq!(got(&village, &ask(2, Once::Cocoa), &sam(), NOW).0, Word::Ok);
+    }
+
+    #[test]
+    fn a_damaged_file_is_left_alone_and_the_village_is_closed() {
+        let (dir, village) = village("damaged");
+        fs::write(file(&dir.0), b"{\"pots\": {\"bell\": {\"in\": 90").unwrap();
+        assert_eq!(village.post(&ask(1, Once::Cocoa), &sam(), NOW), Err(PostError::Closed));
+        assert!(news(&village, SAM, NOW).closed);
+        rename(&dir.0, SAM, JO);
+        assert_eq!(fs::read(file(&dir.0)).unwrap(), b"{\"pots\": {\"bell\": {\"in\": 90");
+        assert_eq!(village.serial(), 0);
+    }
+
+    #[test]
+    fn pots_are_read_and_shown_without_amounts_per_friend() {
+        let (dir, village) = village("pots");
+        fs::write(file(&dir.0), format!(r#"{{"pots": {{"bell": {{"in": 3000, "who": ["{SAM}", "gone"], "built_at": 5}}, "walrus": {{"in": 10}}}}}}"#)).unwrap();
+        let mut people = people();
+        people.labels.insert(SAM.into(), "Sam".into());
+        let news = village.news(JO, &[SAM.to_owned()].into(), &people, NOW);
+        assert_eq!((news.built.as_slice(), news.pots["bell"].put, news.pots["bell"].names.clone()), ([Project::Bell].as_slice(), 3000, vec!["Sam".to_owned()]));
+        assert_eq!(news.pots["walrus"].put, 10);
+    }
+}

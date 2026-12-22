@@ -514,6 +514,8 @@ impl App {
             if post.card.is_some() {
                 // For the owner's Buddies page only (`games::gift`).
                 post.purse = Some(gift::purse(self.games.igloo.get()));
+                // Friends see what is out at the spot.
+                post.spot = self.games.igloo.get().village.spot().iter().map(|d| d.word().to_owned()).collect();
             }
             let wait = self.friends.poll(&buddy::key(settings), post, move || repaint.request_repaint());
             ctx.request_repaint_after(wait);
@@ -523,6 +525,18 @@ impl App {
             let repaint = ctx.clone();
             let settings = self.settings.get();
             let wait = self.friends.poll(&buddy::key(settings), CardPost { wipe: settings.buddy_wipe, ..CardPost::default() }, move || repaint.request_repaint());
+            ctx.request_repaint_after(wait);
+        }
+        // Shells set aside for the village: also from the tray, and at start.
+        let repaint = ctx.clone();
+        let village = self.games.village.poll(&mut self.games.igloo, self.friends.site(), move || repaint.request_repaint());
+        if let Some(news) = village.news {
+            self.friends.heard_village(news);
+        }
+        if village.settled {
+            self.friends.ask_now();
+        }
+        if let Some(wait) = village.wait {
             ctx.request_repaint_after(wait);
         }
         // Before gifts and the account's copy, which are the new buddy's.
@@ -1273,7 +1287,8 @@ impl eframe::App for App {
             }
             Page::Home => {
                 let playing = buddy::village_row::anybody_playing(media);
-                nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), friends, account, parcel, playing).or(nav);
+                let burst = games.village.burst(cx.settings.get().may_disturb() && !friends.others().is_empty());
+                nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), friends, account, parcel, playing, burst).or(nav);
             }
             Page::Activity => {
                 let repaint = ctx.clone();

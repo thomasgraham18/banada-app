@@ -34,6 +34,7 @@ use banada_core::{
     identity::clean_name,
     visit::{Ask, Kind, Reply, Word, MAX_KEY},
     pc_card::{PackNews, PcCard},
+    village::clean_spot,
 };
 use serde::{Deserialize, Serialize};
 
@@ -117,6 +118,11 @@ struct Kept {
     /// this was kept).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     shared_by: String,
+    /// What is out at their spot in the village, and the PC that said so.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    spot: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    spot_by: String,
     /// The newest wipe when this was first kept: from before a newer one, it
     /// is gone.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -444,6 +450,7 @@ impl Lineup {
         // is how turning its switch off takes it away.
         let pc_card = post.pc.filter(|_| card.is_some()).map(PcCard::cleaned);
         let news = post.news.filter(|_| card.is_some() && !post.appear_offline).and_then(|n| n.cleaned(now));
+        let spot = clean_spot(post.spot);
         let is_account = people.accounts.accounts.contains_key(id);
         let owners = live_gifts(&self.dir, id);
         let mut state = self.locked();
@@ -493,6 +500,11 @@ impl Lineup {
         } else if let Some(pcs) = state.seen.get_mut(id) {
             pcs.remove(pc);
         }
+        // Two PCs have two igloos: only the one that last set the spot says
+        // what it is, until it goes quiet and another has something out.
+        let spot_lately = state.kept.get(id).is_some_and(|k| {
+            state.seen.get(id).and_then(|pcs| pcs.get(&k.spot_by)).is_some_and(|s| now.saturating_sub(s.at) < HERE_FOR)
+        });
         let changed = match (state.kept.get_mut(id).filter(|_| !stale), card) {
             (Some(kept), card) => {
                 // A clock that runs ahead is cut back to now on every post:
@@ -503,6 +515,13 @@ impl Lineup {
                 if card.is_some() {
                     kept.shared_by = pc.to_owned();
                 }
+                let before = kept.spot.clone();
+                if card.is_none() {
+                    kept.spot.clear();
+                } else if kept.spot_by == pc || (!spot.is_empty() && !spot_lately) {
+                    (kept.spot, kept.spot_by) = (spot.clone(), pc.to_owned());
+                }
+                let changed = changed || kept.spot != before;
                 kept.card = card;
                 kept.keep = keep.clone();
                 kept.purse = purse;
@@ -530,6 +549,8 @@ impl Lineup {
                     night: None,
                     night_gift: None,
                     shared_by: pc.to_owned(),
+                    spot_by: if spot.is_empty() { String::new() } else { pc.to_owned() },
+                    spot: spot.clone(),
                     wipe: wipe.number,
                 };
                 note_visitors(&mut kept, pc, visitors);
@@ -583,7 +604,8 @@ impl Lineup {
                 // News would give away someone who appears offline.
                 let news = kept.and_then(|k| k.news.clone()).filter(|_| !state.hides(id, now)).and_then(|n| n.cleaned(now));
                 let card = Card { night: kept.and_then(|k| k.night), ..card.clone() };
-                Friend { key: people.public_key(id), owner: people.name(id), card, here, status, pc, news }
+                let spot = kept.map(|k| clean_spot(k.spot.clone())).unwrap_or_default();
+                Friend { key: people.public_key(id), owner: people.name(id), card, here, status, pc, news, spot }
             })
             .collect();
         // The owner's gifts it hasn't put in its igloo yet.
@@ -632,6 +654,7 @@ impl Lineup {
             let card = usage && post.card.is_some();
             if !card {
                 changed |= kept.card.take().is_some() | kept.purse.take().is_some();
+                changed |= !std::mem::take(&mut kept.spot).is_empty();
             }
             if !card || post.pc.is_none() {
                 changed |= kept.pc.take().is_some();
@@ -734,6 +757,9 @@ impl Lineup {
                 }
                 have.told_growth = have.told_growth.max(pc.told_growth);
                 have.night = have.night.or(pc.night);
+                if have.spot.is_empty() {
+                    (have.spot, have.spot_by) = (std::mem::take(&mut pc.spot), pc.spot_by.clone());
+                }
                 for feat in pc.told_feats {
                     if !have.told_feats.contains(&feat) {
                         have.told_feats.push(feat);
@@ -809,6 +835,24 @@ impl Lineup {
         }
     }
 
+    /// The friends with a card in the lineup, by their key here.
+    pub fn shown_keys(&self, people: &People) -> BTreeSet<String> {
+        shown(&self.locked(), people).map(|(id, _)| id.clone()).collect()
+    }
+
+    /// Who of those is here right now (and not appearing offline).
+    pub fn here_keys(&self, people: &People, now: u64) -> Vec<String> {
+        let state = self.locked();
+        shown(&state, people).map(|(id, _)| id).filter(|id| state.sees(id, now).0).cloned().collect()
+    }
+
+    /// Nothing of `id`'s goes out to friends: no card shown, or appearing
+    /// offline (also just before leaving), as for visits.
+    pub fn is_out_of_sight(&self, id: &str, people: &People, now: u64) -> bool {
+        let state = self.locked();
+        !shown(&state, people).any(|(k, _)| k == id) || state.stays_home(id, now)
+    }
+
     /// What is kept, after any wipe since it was last looked at.
     fn locked(&self) -> MutexGuard<'_, State> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -860,6 +904,8 @@ pub struct Row {
     pub gifts: Vec<(Gift, bool)>,
     /// Buddy visits their igloo was sent so far.
     pub visits: u32,
+    /// What is out at their spot in the village (words).
+    pub spot: Vec<String>,
 }
 
 /// Every buddy the site knows, for the owner's Buddies page. Reads the files,
@@ -883,7 +929,8 @@ pub fn rows(dir: &Path) -> Vec<Row> {
             };
             let reroll = k.keep.as_ref().and_then(|keep| keep.reroll);
             let card = k.card.map(|c| Card { night: k.night, ..c });
-            Row { card, purse: k.purse, pc: k.pc, hatched: k.hatched, last: k.last, gifts, hats, reroll, visits, key }
+            let spot = clean_spot(k.spot);
+            Row { card, purse: k.purse, pc: k.pc, hatched: k.hatched, last: k.last, gifts, hats, reroll, visits, spot, key }
         })
         .collect()
 }
@@ -1045,6 +1092,53 @@ mod tests {
         people.access.set_approved(SAM, false).unwrap();
         let friends = parse_lineup(lineup.post(JO, JO, true, &body("Moose", 5), &people, 2001).unwrap().as_bytes()).unwrap();
         assert_eq!(friends.len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn two_pcs_dont_flip_the_spot() {
+        let (dir, people) = setup("spot");
+        let lineup = Lineup::open(&dir);
+        let post = |pc: &str, spot: &[&str], now| {
+            let CardPost { card, .. } = serde_json::from_slice(&body("Pixel", 1)).unwrap();
+            let spot = spot.iter().map(|s| (*s).to_owned()).collect();
+            let body = serde_json::to_vec(&CardPost { card, spot, ..CardPost::default() }).unwrap();
+            lineup.post(SAM, pc, true, &body, &people, now).unwrap();
+            rows(&dir).into_iter().find(|r| r.key == SAM).unwrap().spot
+        };
+        assert_eq!(post("desk", &["flag", "moon", "jetpack"], 1000), ["flag"], "only what can be");
+        // The other one, minute after minute, changes nothing.
+        assert_eq!(post("laptop", &["chair"], 1010), ["flag"]);
+        assert_eq!(post("laptop", &[], 1020), ["flag"]);
+        assert_eq!(post("desk", &["spruce", "fort"], 1060), ["spruce", "fort"]);
+        // The one that said it may take it all away.
+        assert!(post("desk", &[], 1070).is_empty());
+        assert!(post("laptop", &["chair"], 1080).is_empty(), "the desk was just here");
+        // Once it has gone quiet, another with something out has the say.
+        assert_eq!(post("laptop", &["chair"], 1070 + HERE_FOR), ["chair"]);
+        let friends = parse_lineup(lineup.post(JO, JO, true, &body("Moose", 1), &people, 1300).unwrap().as_bytes()).unwrap();
+        assert_eq!(friends.iter().find(|f| f.owner == "Sam").unwrap().spot, ["chair"]);
+        // No card, no spot.
+        let no_card = serde_json::to_vec(&CardPost::default()).unwrap();
+        lineup.post(SAM, "laptop", true, &no_card, &people, 1400).unwrap();
+        assert!(rows(&dir).iter().find(|r| r.key == SAM).unwrap().spot.is_empty());
+        post("laptop", &["chair"], 1500);
+        lineup.clear(SAM, "laptop", false, &no_card).unwrap();
+        assert!(rows(&dir).iter().find(|r| r.key == SAM).unwrap().spot.is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn appearing_offline_is_out_of_sight_for_the_village() {
+        let (dir, people) = setup("village-sight");
+        let lineup = Lineup::open(&dir);
+        lineup.post(SAM, SAM, true, &body("Pixel", 1), &people, 1000).unwrap();
+        lineup.post(JO, JO, true, &busy("Moose", None, true), &people, 1000).unwrap();
+        assert!(!lineup.is_out_of_sight(SAM, &people, 1001));
+        assert!(lineup.is_out_of_sight(JO, &people, 1001) && lineup.is_out_of_sight(JO, &people, 9000));
+        assert!(lineup.is_out_of_sight("nobody", &people, 1001));
+        assert_eq!(lineup.here_keys(&people, 1001), [SAM]);
+        assert_eq!(lineup.shown_keys(&people).len(), 2);
         let _ = fs::remove_dir_all(&dir);
     }
 

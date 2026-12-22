@@ -1,7 +1,8 @@
 //! The Snow Market's Village tab: the decorations for the village on Home.
-//! Your spot, sky and path are bought and set out here. The village's projects
-//! and the use-once things need the site's part, which isn't there yet: they
-//! are shown, and take no shells. Only a built wishing hole takes a toss.
+//! Your spot, sky and path are bought and set out here, and the use-once
+//! things used (`services::village` asks the site). The village's projects
+//! need the site's part, which isn't there yet: they are shown, and take no
+//! shells. Only a built wishing hole takes a toss.
 
 use banada_core::village::{Decor, Once, Place, Project};
 use banada_ui::village_art::{self, Piece};
@@ -9,11 +10,9 @@ use banada_ui::village_art::{self, Piece};
 use super::*;
 use crate::{
     games::village::{self as rules, WISHES, WISH_PRICE},
+    services::village::{Note, OLD_SITE},
     shell::buddy::village_row,
 };
-
-/// What the site's part is missing for.
-const OLD_SITE: &str = "The village needs the site to catch up. Nothing is spent.";
 
 pub struct VillageTab {
     looking_at: Piece,
@@ -79,8 +78,7 @@ impl VillageTab {
         ui.add_space(space::XL - space::M);
 
         section(ui, "Use once");
-        ui.label(RichText::new(OLD_SITE).color(kit::MUTED));
-        ui.add_space(space::S);
+        status_line(ui, desk);
         grid(ui, Once::ALL, 150.0, 2, 214.0, |ui, rect, _, once| {
             if once_card(ui, rect, *once, self.looking_at == Piece::Once(*once), desk) {
                 self.looking_at = Piece::Once(*once);
@@ -107,10 +105,7 @@ impl VillageTab {
         match self.looking_at {
             Piece::Decor(thing) => decor_action(ui, thing, desk, week),
             Piece::Project(project) => project_action(ui, project, desk),
-            Piece::Once(once) => {
-                outlined(ui, &format!("Use · {}", once.price()), &format!("Use {}, {} shells", once.label(), once.price()), false);
-                muted(ui, OLD_SITE);
-            }
+            Piece::Once(once) => once_action(ui, once, desk),
             _ => {}
         }
     }
@@ -118,6 +113,40 @@ impl VillageTab {
 
 fn muted(ui: &mut egui::Ui, words: &str) {
     ui.label(RichText::new(words).color(kit::MUTED));
+}
+
+/// Where a use-once asking stands, or why none can be made.
+fn status_line(ui: &mut egui::Ui, desk: &Desk) {
+    let offline = desk.settings.get().appear_offline;
+    if let Some(words) = desk.village.status(desk.igloo.get(), offline) {
+        let color = if words == Note::Done.words() { kit::MINT } else { kit::MUTED };
+        ui.label(RichText::new(words).color(color));
+        ui.add_space(space::S);
+    }
+}
+
+/// The USE button for `once`: pressed, its price is set aside and the site
+/// asked.
+fn use_button(ui: &mut egui::Ui, once: Once, desk: &mut Desk) -> bool {
+    let offline = desk.settings.get().appear_offline;
+    let can = desk.village.can_use(desk.igloo.get(), once, offline);
+    let used = outlined(ui, &format!("Use · {}", once.price()), &format!("Use {}, {} shells", once.label(), once.price()), can);
+    if used && desk.village.use_it(desk.igloo, once, offline) {
+        ui.ctx().request_repaint();
+    }
+    used
+}
+
+fn once_action(ui: &mut egui::Ui, once: Once, desk: &mut Desk) {
+    use_button(ui, once, desk);
+    let save = desk.igloo.get();
+    let left = desk.village.left_today(save, once);
+    let short = once.price().saturating_sub(save.shells);
+    muted(ui, &format!("{left} left today"));
+    status_line(ui, desk);
+    if short > 0 && left > 0 && desk.igloo.get().village.pending.is_none() {
+        muted(ui, &format!("{} more to go.", kit::plural(short as usize, "shell")));
+    }
 }
 
 /// The art's flag flies in the buddy's own glow.
@@ -250,41 +279,46 @@ fn stall(ui: &mut egui::Ui, rect: Rect, thing: Decor, on: bool, week: u64, desk:
     clicked
 }
 
-/// A project as a card across the list. True when clicked.
+/// A project as a card across the list: its name, its words and its pot.
+/// True when clicked.
 fn project_card(ui: &mut egui::Ui, project: Project, on: bool, desk: &Desk) -> bool {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 104.0), Sense::hover());
+    let width = ui.available_width();
+    let words = ui.painter().layout(rules::about_project(project).to_owned(), text(13.0), kit::TEXT_BODY, (width - 126.0).max(80.0));
+    let tall = (words.size().y + 88.0).max(104.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, tall), Sense::hover());
     let clicked = pick_box(ui, rect, project.word(), project.label(), on, true).clicked();
     let built = desk.igloo.get().village.built(project);
     let painter = ui.painter();
     village_art::paint_fit(painter, Piece::Project(project), Rect::from_center_size(pos2(rect.left() + 56.0, rect.center().y), vec2(88.0, 88.0)), glow(desk));
     let left = rect.left() + 112.0;
     let wide = rect.right() - left - 14.0;
-    kit::paint::text_elided(painter, pos2(left, rect.top() + 28.0), project.label(), text_strong(15.0), kit::WARM_WHITE, wide);
+    kit::paint::text_elided(painter, pos2(left, rect.top() + 24.0), project.label(), text_strong(15.0), kit::WARM_WHITE, wide);
+    painter.galley(pos2(left, rect.top() + 38.0), words.clone(), kit::TEXT_BODY);
+    let under = rect.top() + 38.0 + words.size().y;
     if built {
-        small_caps(painter, pos2(left, rect.top() + 56.0), "Built", kit::MINT);
+        small_caps(painter, pos2(left, under + 20.0), "Built", kit::MINT);
     } else {
-        small_caps(painter, pos2(left, rect.top() + 56.0), &format!("0 / {}", thousands(project.pot())), kit::TEXT);
+        small_caps(painter, pos2(left, under + 18.0), &format!("0 / {}", thousands(project.pot())), kit::TEXT);
         // The pot's line, as `kit::progress_bar` draws an empty one.
-        painter.rect_filled(Rect::from_min_size(pos2(left, rect.top() + 72.0), vec2(wide.min(260.0), 3.0)), 0, kit::look().track);
+        painter.rect_filled(Rect::from_min_size(pos2(left, under + 32.0), vec2(wide.min(260.0), 3.0)), 0, kit::look().track);
     }
     clicked
 }
 
 /// A use-once thing: its price on the button, and how many are left today.
 /// True when clicked.
-fn once_card(ui: &mut egui::Ui, rect: Rect, once: Once, on: bool, desk: &Desk) -> bool {
-    let clicked = pick_box(ui, rect, once.word(), once.label(), on, true).clicked();
-    let save = desk.igloo.get();
-    let left_today = once.a_day().saturating_sub(save.today.used.get(once.word()).copied().unwrap_or(0));
+fn once_card(ui: &mut egui::Ui, rect: Rect, once: Once, on: bool, desk: &mut Desk) -> bool {
+    let mut clicked = pick_box(ui, rect, once.word(), once.label(), on, true).clicked();
+    let left_today = desk.village.left_today(desk.igloo.get(), once);
     let painter = ui.painter();
     village_art::paint_fit(painter, Piece::Once(once), Rect::from_center_size(pos2(rect.center().x, rect.top() + 60.0), vec2(92.0, 92.0)), glow(desk));
     let left = rect.left() + 14.0;
     kit::paint::text_elided(painter, pos2(left, rect.top() + 122.0), once.label(), text_strong(15.0), kit::WARM_WHITE, rect.width() - 24.0);
     small_caps(painter, pos2(left, rect.top() + 146.0), &format!("{left_today} left today"), kit::MUTED);
     let place = Rect::from_min_max(pos2(left, rect.bottom() - 44.0), rect.max - vec2(14.0, 14.0));
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(place));
+    let mut child = ui.new_child(egui::UiBuilder::new().id_salt(once.word()).max_rect(place));
     // Its name is not the card's, so both can be found.
-    outlined(&mut child, &format!("Use · {}", once.price()), &format!("Use {}, {} shells", once.label(), once.price()), false);
+    clicked |= use_button(&mut child, once, desk);
     clicked
 }
 
@@ -322,7 +356,7 @@ mod tests {
                     tab.looking_at = *look;
                     let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
                     let mut out = ctx.run_ui(input, |ui| {
-                        let mut desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: true };
+                        let mut desk = Desk { igloo: &mut igloo, settings: &mut settings, notes: &mut notes, moves: true, village: &mut Default::default() };
                         tab.show(ui, &mut desk, 1);
                     });
                     out.textures_delta.clear();
