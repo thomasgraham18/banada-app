@@ -19,6 +19,8 @@ Semantic Versioning.
 - Your buddy no longer gets a box around it when you point at it in the folded sidebar.
 
 ### Added
+- **Banada Panel can look after several servers:** they're listed down the side with what's running and on
+  which port, and it warns you if two would use the same one. Removing one from the list leaves its files alone.
 - **Update a server's Minecraft version safely** (Panel and Admin): see which mods are ready first; the world, mods
   and settings are saved, and **Undo update** puts them all back.
 - **Make a new Minecraft server from Banada Panel or Admin:** pick Vanilla, Fabric, NeoForge or Paper and a

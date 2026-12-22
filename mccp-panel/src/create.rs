@@ -73,6 +73,14 @@ fn folder_name(name: &str) -> String {
     if out.is_empty() || reserved { "minecraft-server".to_owned() } else { out }
 }
 
+/// A port for a new server: none to set unless another one has the usual 25565.
+fn free_port(taken: &[u16]) -> Option<u16> {
+    if !taken.contains(&25565) {
+        return None;
+    }
+    (25566..25666).find(|p| !taken.contains(p))
+}
+
 /// Take what the threads have said. When a server is ready it becomes the
 /// panel's server.
 pub(super) fn tick(page: &mut McServerUi, s: &mut Settings) {
@@ -132,13 +140,14 @@ pub(super) fn tick(page: &mut McServerUi, s: &mut Settings) {
 pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, s: &Settings) {
     let egui = page.egui.clone();
     let javas = page.javas.clone();
+    let taken = page.others.ports.clone();
     let mut look_again = false;
     let mut cancel = false;
     let Some(c) = &mut page.create else { return };
     let busy = c.busy();
     if c.parent.is_none() {
         // Beside the server already chosen.
-        c.parent = s.server.as_ref().and_then(|f| f.parent()).map(PathBuf::from);
+        c.parent = s.server.as_ref().or(page.others.folders.first()).and_then(|f| f.parent()).map(PathBuf::from);
     }
 
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -180,31 +189,31 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, s: &Settings) {
                     });
                     c.asking = Some((key, rx));
                 }
-                ui.horizontal(|ui| {
-                    kit::mono_label(ui, "Minecraft", 11.0, kit::pal::muted(), 0.12);
-                    ui.add_space(12.0);
-                    match c.versions.get(key) {
-                        None => {
-                            ui.spinner();
+                match c.versions.get(key) {
+                    None => {
+                        ui.spinner();
+                    }
+                    Some(Err(e)) => {
+                        ui.add(egui::Label::new(RichText::new(e).color(kit::pal::error())).wrap());
+                        if outline_button(ui, "Try again", !busy) {
+                            c.versions.remove(key);
                         }
-                        Some(Err(e)) => {
-                            ui.add(egui::Label::new(RichText::new(e).color(kit::pal::error())).wrap());
-                            if outline_button(ui, "Try again", !busy) {
-                                c.versions.remove(key);
-                            }
+                    }
+                    Some(Ok(list)) => {
+                        if c.version.is_empty() {
+                            c.version = list.first().cloned().unwrap_or_default();
                         }
-                        Some(Ok(list)) => {
-                            if c.version.is_empty() {
-                                c.version = list.first().cloned().unwrap_or_default();
-                            }
-                            let choices: Vec<(String, String)> = list.iter().map(|v| (v.clone(), v.clone())).collect();
+                        let choices: Vec<(String, String)> = list.iter().map(|v| (v.clone(), v.clone())).collect();
+                        ui.horizontal(|ui| {
+                            kit::mono_label(ui, "Minecraft", 11.0, kit::pal::muted(), 0.12);
+                            ui.add_space(12.0);
                             let label = c.version.clone();
                             ui.add_enabled_ui(!busy, |ui| {
                                 dropdown(ui, "mc-new-version", &label, &choices, &mut c.version);
                             });
-                        }
+                        });
                     }
-                });
+                }
             }
             ui.horizontal(|ui| {
                 if c.pack.is_some() {
@@ -300,6 +309,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, s: &Settings) {
                         name: c.name.trim().to_owned(),
                         eula: c.eula,
                         pack: c.pack.as_ref().map(|p| p.0.clone()),
+                        port: free_port(&taken),
                     };
                     c.java = Some(java.clone());
                     c.error = None;
@@ -339,5 +349,12 @@ mod tests {
         assert_eq!(folder_name("  ../.. "), "minecraft-server");
         assert_eq!(folder_name("CON"), "minecraft-server");
         assert_eq!(folder_name("com1"), "minecraft-server");
+    }
+
+    #[test]
+    fn a_second_server_gets_its_own_port() {
+        assert_eq!(free_port(&[]), None);
+        assert_eq!(free_port(&[25570]), None);
+        assert_eq!(free_port(&[25565, 25566]), Some(25567));
     }
 }

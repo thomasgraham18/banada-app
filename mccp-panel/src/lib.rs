@@ -262,12 +262,42 @@ pub struct McServerUi {
     egui: egui::Context,
     /// The settings changed: the app should save them.
     settings_changed: bool,
+    /// The app's other servers, if it has several: their folders and ports.
+    pub others: Others,
+    /// The app lists several servers and adds new ones itself.
+    pub many: bool,
     /// Set while the app itself is changing the server's mods (the words say
     /// what it is doing): the panel then starts, restarts and changes nothing.
     pub hold: Option<String>,
 }
 
+/// What the other servers in the app have taken.
+#[derive(Default)]
+pub struct Others {
+    pub folders: Vec<PathBuf>,
+    pub ports: Vec<u16>,
+}
+
 impl McServerUi {
+    /// Open the "New server" form.
+    pub fn new_server(&mut self) {
+        if !self.alive() && self.hold.is_none() {
+            self.message = None;
+            self.create = Some(create::CreateUi::default());
+        }
+    }
+
+    /// Is the "New server" form open (or a server being made)?
+    pub fn creating(&self) -> bool {
+        self.create.is_some()
+    }
+
+    /// The port in this server's settings (once its folder has been read).
+    pub fn port(&self) -> Option<u16> {
+        let properties = self.info()?.properties.as_ref()?;
+        Some(properties.port())
+    }
+
     /// The settings changed since the last call: save them.
     pub fn take_settings_changed(&mut self) -> bool {
         std::mem::take(&mut self.settings_changed)
@@ -558,7 +588,7 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
                 } else {
                     let refresh = outline_button(ui, "Refresh", !loading);
                     let choose = outline_button(ui, "Change folder…", !alive);
-                    let new = outline_button(ui, "New server…", !alive);
+                    let new = !page.many && outline_button(ui, "New server…", !alive);
                     if new {
                         Some(Do::NewServer)
                     } else if choose {
@@ -1064,6 +1094,10 @@ fn perform(page: &mut McServerUi, s: &mut Settings, d: Do) {
                 dialog = dialog.set_directory(current);
             }
             if let Some(folder) = dialog.pick_folder() {
+                if page.others.folders.contains(&folder) {
+                    page.message = Some(("That server is already in the list.".into(), true));
+                    return;
+                }
                 crate::log::info(format!("Minecraft server folder: {}", folder.display()));
                 s.server = Some(folder.clone());
                 page.settings_changed = true;

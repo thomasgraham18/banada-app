@@ -14,7 +14,10 @@ use crate::{
 
 pub struct App {
     config: Config,
-    panel: McServerUi,
+    /// One for each server in the list, in its order.
+    panels: Vec<McServerUi>,
+    /// The one on screen.
+    shown: usize,
     updates: Updates,
 }
 
@@ -45,14 +48,15 @@ impl App {
             style.text_styles.insert(egui::TextStyle::Body, kit::text(13.0));
             style.text_styles.insert(egui::TextStyle::Button, kit::text(13.0));
         });
-        App { config, panel: McServerUi::default(), updates: Updates::new() }
+        let panels = config.servers().map(|_| panel()).collect();
+        App { config, panels, shown: 0, updates: Updates::new() }
     }
 
     fn update_banner(&mut self, ui: &mut egui::Ui) {
         if !self.updates.show_banner() {
             return;
         }
-        let running = self.panel.alive();
+        let running = self.panels.iter().any(McServerUi::alive);
         let mut start = false;
         let mut later = false;
         egui::Panel::top("update-banner")
@@ -104,6 +108,135 @@ impl App {
     }
 }
 
+/// A server's page, as this app sets it up.
+fn panel() -> McServerUi {
+    let mut panel = McServerUi::default();
+    panel.many = true;
+    panel
+}
+
+/// What a server is called in the list: its folder's name.
+fn name_of(folder: Option<&std::path::Path>) -> String {
+    folder.and_then(|f| f.file_name()).map_or_else(|| "New server".to_owned(), |n| n.to_string_lossy().into_owned())
+}
+
+/// Another running server on the same port as server `i`.
+fn clash(panels: &[(bool, Option<u16>)], i: usize) -> Option<usize> {
+    let port = panels[i].1?;
+    panels.iter().enumerate().position(|(j, (alive, p))| j != i && *alive && *p == Some(port))
+}
+
+impl App {
+    fn tell_each_about_the_others(&mut self) {
+        let folders: Vec<_> = self.config.servers().map(|s| s.server.clone()).collect();
+        let ports: Vec<_> = self.panels.iter().map(McServerUi::port).collect();
+        for (i, panel) in self.panels.iter_mut().enumerate() {
+            panel.others.folders = folders.iter().enumerate().filter(|(j, _)| *j != i).filter_map(|(_, f)| f.clone()).collect();
+            panel.others.ports = ports.iter().enumerate().filter(|(j, _)| *j != i).filter_map(|(_, p)| *p).collect();
+        }
+    }
+
+    /// Add a blank entry, ready for a folder or a new server.
+    fn add(&mut self) {
+        // The blank first entry of a new install is used before adding another.
+        if let Some(i) = self.config.servers().position(|s| s.server.is_none()) {
+            self.shown = i;
+            return;
+        }
+        // Start from the Java and memory already chosen, not another server's folder.
+        let like = &self.config.mc;
+        let new = mccp_panel::Settings {
+            java: like.java.clone(),
+            memory_min_mb: like.memory_min_mb,
+            memory_max_mb: like.memory_max_mb,
+            ..Default::default()
+        };
+        self.config.more.push(new);
+        self.panels.push(panel());
+        self.shown = self.panels.len() - 1;
+    }
+
+    fn remove(&mut self, i: usize) {
+        self.config.remove(i);
+        if self.panels.len() > 1 {
+            self.panels.remove(i);
+        } else {
+            self.panels[0] = panel();
+        }
+        self.shown = self.shown.min(self.panels.len() - 1);
+        config::save(&self.config);
+    }
+
+    /// The servers down the left side.
+    fn server_list(&mut self, ui: &mut egui::Ui) {
+        let entries: Vec<(String, bool, Option<u16>)> = self
+            .config
+            .servers()
+            .zip(&self.panels)
+            .map(|(s, p)| (name_of(s.server.as_deref()), p.alive(), p.port()))
+            .collect();
+        let states: Vec<(bool, Option<u16>)> = entries.iter().map(|e| (e.1, e.2)).collect();
+        let (mut show, mut add, mut create, mut remove) = (None, false, false, None);
+        egui::Panel::left("server-list")
+            .exact_size(200.0)
+            .resizable(false)
+            .frame(egui::Frame::new().fill(kit::look().ground).inner_margin(egui::Margin::symmetric(14, 20)))
+            .show(ui, |ui| {
+                kit::mono_label(ui, "Your servers", 11.0, kit::pal::muted(), 0.14);
+                ui.add_space(8.0);
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    for (i, (name, alive, port)) in entries.iter().enumerate() {
+                        if kit::nav_entry(ui, None, name, i == self.shown, *alive).clicked() {
+                            show = Some(i);
+                        }
+                        if i == self.shown {
+                            let state = if *alive { "Running" } else { "Stopped" };
+                            let port = port.map_or_else(String::new, |p| format!(" · port {p}"));
+                            ui.label(RichText::new(format!("{state}{port}")).font(mono(11.0)).color(kit::pal::muted()));
+                            if let Some(j) = clash(&states, i) {
+                                let other = &entries[j].0;
+                                ui.label(
+                                    RichText::new(format!("{other} is running on the same port. Change one under Settings."))
+                                        .color(kit::pal::amber()),
+                                );
+                            }
+                            if entries.len() > 1 && !alive && kit::link(ui, "Remove from list", kit::pal::muted(), true) {
+                                remove = Some(i);
+                            }
+                        }
+                    }
+                    ui.add_space(12.0);
+                    create = kit::secondary_button(ui, "New server…", true);
+                    ui.add_space(6.0);
+                    add = kit::secondary_button(ui, "Add a folder…", true);
+                });
+            });
+        if let Some(i) = show {
+            self.shown = i;
+        }
+        if let Some(i) = remove {
+            self.remove(i);
+        }
+        if create {
+            self.add();
+            self.panels[self.shown].new_server();
+        }
+        if add {
+            if let Some(folder) = rfd::FileDialog::new().set_title("Choose your Minecraft server's folder").pick_folder() {
+                let listed = self.config.servers().position(|s| s.server.as_ref() == Some(&folder));
+                match listed {
+                    Some(i) => self.shown = i,
+                    None => {
+                        self.add();
+                        self.config.server_mut(self.shown).server = Some(folder);
+                        config::save(&self.config);
+                    }
+                }
+            }
+        }
+    }
+}
+
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
@@ -111,7 +244,15 @@ impl eframe::App for App {
             self.config.zoom = zoom;
             config::save(&self.config);
         }
-        self.panel.tick(&mut self.config.mc, &ctx, None);
+        self.tell_each_about_the_others();
+        for (i, panel) in self.panels.iter_mut().enumerate() {
+            let settings = self.config.server_mut(i);
+            panel.tick(settings, &ctx, None);
+            // A server that isn't on screen still needs its folder read (for its port).
+            if i != self.shown {
+                panel.prepare(settings, &ctx);
+            }
+        }
         if self.updates.tick(&ctx) {
             // The installer is running: close so it can replace the exe.
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -136,13 +277,18 @@ impl eframe::App for App {
             kit::switch_theme(&ctx, self.config.theme);
         }
         self.update_banner(ui);
+        self.server_list(ui);
         let header = Header {
             kicker: Some("Your Minecraft server"),
             title: "Server",
             subtitle: Some("Run your Minecraft server, watch it, and look after its mods, players and backups."),
         };
-        self.panel.draw(ui, &mut self.config.mc, &header, None);
-        if self.panel.take_settings_changed() {
+        self.panels[self.shown].draw(ui, self.config.server_mut(self.shown), &header, None);
+        let mut changed = false;
+        for panel in &mut self.panels {
+            changed |= panel.take_settings_changed();
+        }
+        if changed {
             config::save(&self.config);
         }
         // Last, so the window's edges sit on top of everything.
@@ -151,7 +297,23 @@ impl eframe::App for App {
 
     /// Closing the window stops the server properly (it saves the world).
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.panel.shut_down();
+        for panel in &self.panels {
+            panel.shut_down();
+        }
         log::info("closed");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_running_server_holds_its_port() {
+        let list = [(false, Some(25565)), (true, Some(25565)), (false, Some(25566)), (false, None)];
+        assert_eq!(clash(&list, 0), Some(1));
+        assert_eq!(clash(&list, 1), None);
+        assert_eq!(clash(&list, 2), None);
+        assert_eq!(clash(&list, 3), None);
     }
 }

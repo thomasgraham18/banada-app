@@ -55,6 +55,8 @@ pub struct NewServer {
     pub eula: bool,
     /// A `.mrpack` to put on top.
     pub pack: Option<PathBuf>,
+    /// `server-port`, when another server here already has 25565.
+    pub port: Option<u16>,
 }
 
 /// The newest releases first.
@@ -476,6 +478,10 @@ fn build(new: &NewServer, dir: &Path, java: &Path, progress: &mut dyn FnMut(&str
         let motd: String = new.name.chars().filter(|c| !c.is_control() && *c != '\\').collect();
         fs::write(&properties, format!("motd={motd}\n")).map_err(|e| Error::io(&properties, e))?;
     }
+    if let Some(port) = new.port {
+        // A pack's server.properties keeps everything else.
+        crate::mcserver::save_properties(dir, &[("server-port".to_owned(), port.to_string())])?;
+    }
     crate::mcprocess::accept_eula(dir)
 }
 
@@ -644,6 +650,7 @@ mod tests {
             name: "x".into(),
             eula: true,
             pack: None,
+            port: None,
         };
         assert!(create(&new, Path::new("java"), &mut |_| {}).is_err());
         assert!(create(&NewServer { eula: false, folder: dir.join("new"), ..new }, Path::new("java"), &mut |_| {}).is_err());
@@ -670,6 +677,7 @@ mod tests {
                 name: "Scratch".into(),
                 eula: true,
                 pack: None,
+            port: None,
             };
             create(&new, &java, &mut |s| println!("{s}")).unwrap();
             let info = crate::mcserver::detect(&folder).unwrap();

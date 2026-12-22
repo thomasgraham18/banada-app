@@ -472,6 +472,7 @@ mod tests {
                 name: "Scratch".into(),
                 eula: true,
                 pack: None,
+                port: None,
             };
             create(&new, &java, &mut |_| {}).unwrap();
             write(&folder, "world/level.dat", "old world");
