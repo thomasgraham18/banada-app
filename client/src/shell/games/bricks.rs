@@ -206,7 +206,7 @@ impl Bricks {
             kit::mono_label(ui, &words, 11.0, kit::accent(), 0.1);
             purse(ui, save, None);
         });
-        let nav = menu(ui, Page::Bricks, Opened::of(&desk.settings.get().buddy), &desk.name());
+        let nav = menu(ui, Page::Bricks, &Who::of(desk.settings.get()));
         ui.add_space(space::L);
         nav
     }

@@ -53,7 +53,7 @@ impl Market {
         let week = rules::week_of(&today);
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             kit::page_scroll(ui, |ui| {
-                nav = header(ui, Page::SnowMarket, "Open all night", "Snow Market", desk.igloo.get(), (Opened::of(&desk.settings.get().buddy), &desk.name()));
+                nav = header(ui, Page::SnowMarket, "Open all night", "Snow Market", desk.igloo.get(), &Who::of(desk.settings.get()));
                 if Opened::of(&desk.settings.get().buddy).has(Page::SnowMarket) {
                     month_card(ui, week, &today, desk);
                 }

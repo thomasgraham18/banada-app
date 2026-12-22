@@ -525,7 +525,7 @@ impl Pulse {
         let mut start = None;
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             kit::page_scroll(ui, |ui| {
-                nav = header(ui, Page::PolarPulse, "A music run over the ice", "Polar Pulse", desk.igloo.get(), (Opened::of(&desk.settings.get().buddy), &desk.name()));
+                nav = header(ui, Page::PolarPulse, "A music run over the ice", "Polar Pulse", desk.igloo.get(), &Who::of(desk.settings.get()));
                 let chosen = self.pick(desk.igloo.get());
                 let all: Vec<usize> = (0..nights().len()).collect();
                 grid(ui, &all, 220.0, 3, 150.0, |ui, rect, _, i| {

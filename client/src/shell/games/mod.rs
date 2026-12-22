@@ -406,46 +406,72 @@ pub fn title_row(ui: &mut egui::Ui, eyebrow: &str, title: &str, right: impl FnOn
 }
 
 /// Title, purse, and the menu of the buddy's places.
-fn header(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave, who: (Opened, &str)) -> Option<Nav> {
+fn header(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave, who: &Who) -> Option<Nav> {
     header_with(ui, here, eyebrow, title, save, who, None)
 }
 
 /// The same, with what the purse just gained or lost beside it.
-pub(in crate::shell) fn header_with(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave, (opened, buddy): (Opened, &str), change: Option<&(String, Color32)>) -> Option<Nav> {
+pub(in crate::shell) fn header_with(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave, who: &Who, change: Option<&(String, Color32)>) -> Option<Nav> {
     title_row(ui, eyebrow, title, |ui| {
         ui.add_space(space::M);
         purse(ui, save, change);
     });
-    let nav = menu(ui, here, opened, buddy);
+    let nav = menu(ui, here, who);
     ui.add_space(space::L);
     nav
 }
 
+/// Who the menu is for.
+pub(in crate::shell) struct Who {
+    pub opened: Opened,
+    pub name: String,
+    /// The buddy's own glow.
+    pub color: Color32,
+}
+
+impl Who {
+    pub fn of(settings: &Settings) -> Who {
+        Who { opened: Opened::of(&settings.buddy), name: settings.buddy.name.clone(), color: art::glow_color(buddy::of(settings).buddy.glow) }
+    }
+}
+
+/// The colour a place has in the menu: each game its own, and the shops theirs.
+fn place_color(page: Page) -> Color32 {
+    match page {
+        // The line colour, as it has always been lit.
+        Page::PolarPulse => kit::accent(),
+        Page::Igloo21 => kit::pal::cards(),
+        Page::SnowRun => kit::pal::run(),
+        Page::Bricks => kit::pal::bricks(),
+        Page::Pantry => kit::pal::amber(),
+        Page::SnowMarket => kit::pal::mint(),
+        _ => kit::accent(),
+    }
+}
+
 /// The buddy and its places in one menu, the same on each of them: a click
-/// swaps what is under it. The buddy goes by its name; the shops keep their
-/// own colours, and the Snow Market is only listed once it is open.
-pub fn menu(ui: &mut egui::Ui, here: Page, opened: Opened, buddy: &str) -> Option<Nav> {
-    let places: Vec<(Page, &str)> = std::iter::once((Page::Buddy, buddy))
+/// swaps what is under it. The buddy goes by its name, in its own colour; the
+/// shops are a group apart on the right, and the Snow Market is only listed
+/// once it is open.
+pub(in crate::shell) fn menu(ui: &mut egui::Ui, here: Page, who: &Who) -> Option<Nav> {
+    let places: Vec<(Page, &str)> = std::iter::once((Page::Buddy, who.name.as_str()))
         .chain(PLACES.iter().map(|(page, name, _)| (*page, *name)))
-        .filter(|(page, _)| *page != Page::SnowMarket || opened.has(*page))
+        .filter(|(page, _)| *page != Page::SnowMarket || who.opened.has(*page))
         .collect();
     let items: Vec<kit::MenuItem> = places
         .iter()
         .map(|&(page, label)| {
-            let color = match page {
-                Page::Pantry => kit::pal::amber(),
-                Page::SnowMarket => kit::pal::mint(),
-                _ => kit::accent(),
-            };
-            let enabled = opened.has(page);
+            let color = if page == Page::Buddy { who.color } else { place_color(page) };
+            let enabled = who.opened.has(page);
             // What each one is, or when it will open.
             let about = PLACES.iter().find(|(p, ..)| *p == page).map(|(_, _, about)| (*about).to_owned());
-            let hint = if enabled { about } else { Some(Opened::when(page, buddy)) };
+            let hint = if enabled { about } else { Some(Opened::when(page, &who.name)) };
             kit::MenuItem { label, color, enabled, hint }
         })
         .collect();
     let chosen = places.iter().position(|(page, _)| *page == here).unwrap_or(0);
-    kit::menu(ui, &items, chosen).map(|i| Nav::Go(places[i].0))
+    let shops = places.iter().filter(|(page, _)| matches!(page, Page::Pantry | Page::SnowMarket)).count();
+    kit::menu(ui, &items, chosen, shops).map(|i| Nav::Go(places[i].0))
 }
 
 /// Small mono capitals around a point.
