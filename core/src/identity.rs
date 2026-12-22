@@ -12,8 +12,12 @@
 //! It works like a password made on the friend's PC: 128 random bits, sent
 //! only over HTTPS to Banada's own site. So it is always sent there, and the
 //! player's switch only asks the server not to log what they fetch.
+//!
+//! Because of that the id is never shown. What a friend reads out to the
+//! owner is the PC's `public_code`, which is made from it and lets nobody in.
 
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+use sha2::{Digest, Sha256};
 
 pub const ID_HEADER: &str = "x-banada-id";
 pub const VERSION_HEADER: &str = "x-banada-version";
@@ -50,6 +54,27 @@ pub fn new_install_id() -> String {
 /// Is `id` the shape `new_install_id` makes? (Anything else is ignored.)
 pub fn is_valid_install_id(id: &str) -> bool {
     id.len() == ID_LEN && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// How many hex digits `public_code` has.
+const CODE_DIGITS: usize = 12;
+
+fn grouped(digits: &str) -> String {
+    format!("{}-{}-{}", &digits[..4], &digits[4..8], &digits[8..])
+}
+
+/// The short code of a PC, as `ab12-cd34-ef56`: safe to show and to send.
+pub fn public_code(install_id: &str) -> String {
+    let hash = Sha256::digest(format!("banada-pc-code:{install_id}").as_bytes());
+    let digits: String = hash.iter().take(CODE_DIGITS / 2).map(|b| format!("{b:02x}")).collect();
+    grouped(&digits)
+}
+
+/// A typed or pasted `public_code` (any case, with or without the dashes), in
+/// its usual shape. `None`: it isn't one.
+pub fn read_code(text: &str) -> Option<String> {
+    let digits: String = text.chars().filter(|c| *c != '-' && !c.is_whitespace()).map(|c| c.to_ascii_lowercase()).collect();
+    (digits.len() == CODE_DIGITS && digits.bytes().all(|b| b.is_ascii_hexdigit())).then(|| grouped(&digits))
 }
 
 /// Tidy a label the owner typed: trim, drop control characters, cut to the limit.
@@ -91,6 +116,26 @@ mod tests {
         assert!(is_valid_install_id(&a));
         assert_ne!(a, b);
         assert!(!is_valid_install_id("nope"));
+    }
+
+    #[test]
+    fn the_short_code_is_fixed_and_is_not_part_of_the_id() {
+        let id = "0123456789abcdef0123456789abcdef";
+        let code = public_code(id);
+        assert_eq!(code, public_code(id));
+        assert_eq!(code.len(), CODE_DIGITS + 2);
+        assert_eq!(read_code(&code).as_deref(), Some(code.as_str()));
+        assert!(!id.contains(&code.replace('-', "")), "made from the id, not cut out of it");
+        assert_ne!(code, public_code(&"a".repeat(32)));
+    }
+
+    #[test]
+    fn a_typed_code_is_tidied() {
+        assert_eq!(read_code(" AB12 cd34-EF56 ").as_deref(), Some("ab12-cd34-ef56"));
+        assert_eq!(read_code("ab12cd34ef56").as_deref(), Some("ab12-cd34-ef56"));
+        for bad in ["", "ab12-cd34-ef5", "ab12-cd34-ef567", "ab12-cd34-efgh", &"a".repeat(32)] {
+            assert_eq!(read_code(bad), None, "{bad}");
+        }
     }
 
     #[test]

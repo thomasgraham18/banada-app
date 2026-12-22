@@ -57,7 +57,7 @@ pub struct Me {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar: Option<String>,
-    /// Let in by the owner, or by being in his Discord server.
+    /// Let in by the owner, or by having the role he chose in his Discord server.
     #[serde(default)]
     pub approved: bool,
     /// The buddy that belongs to the account, whichever PC it is on.

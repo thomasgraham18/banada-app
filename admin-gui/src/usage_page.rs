@@ -4,7 +4,7 @@
 
 use banada_admin::{
     access::Access,
-    accounts,
+    accounts::{self, Account},
     block::{address_key, Blocked, Who},
     buddies,
     usage::{self, Friend},
@@ -12,6 +12,7 @@ use banada_admin::{
 use banada_core::{
     aura::{Aura, Charm, Colours, Motion, Shape},
     buddy::{pick_key, Buddy, Glow, Picks, Species, Temper},
+    identity::{public_code, read_code},
 };
 use banada_ui::{
     self as kit,
@@ -178,7 +179,8 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                             }
                         }
                     };
-                    if let Some(r) = friend_card(ui, f, friends, names, focused, &mut copy_id, access, &mut approve, &mut blocking, buddy) {
+                    let account = f.id.as_deref().and_then(|id| people.account_of(id));
+                    if let Some(r) = friend_card(ui, f, account, friends, names, focused, &mut copy_id, access, &mut approve, &mut blocking, buddy) {
                         rename = Some(r);
                     }
                     ui.add_space(12.0);
@@ -219,41 +221,40 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     if turn_on.is_some() || approve.is_some() {
         if let Some(ws) = &app.ws {
             let dir = usage::dir_for_site(&ws.site());
-            // Start from the file, so a change made elsewhere isn't lost, and
-            // never write over a file that couldn't be read: that would lose
-            // the approved list.
-            let result = accounts::lock(&dir).and_then(|_lock| Access::read(&dir).map_err(std::io::Error::other).and_then(|mut access| {
-                if let Some(on) = turn_on {
-                    access.on = on;
-                }
-                if let Some((id, yes)) = &approve {
-                    access.set_approved(id, *yes)?;
-                }
-                access.save(&dir)
-            }));
-            // Someone signed in on it: that lets in the person, not only the PC.
-            let person = approve.as_ref().filter(|(_, yes)| *yes).and_then(|(id, _)| app.accounts.owner_of(id));
-            let result = result.and_then(|()| person.map_or(Ok(()), |who| accounts::approve(&dir, who, None)));
-            if result.is_ok() && approve.as_ref().is_some_and(|(id, _)| *id == app.approve_code.trim().to_ascii_lowercase()) {
-                app.approve_code.clear();
-            }
-            match result {
-                Ok(()) => {
-                    app.status = Some((
-                        match (turn_on, &approve) {
-                            (Some(true), _) => "Access control is on: only approved PCs get packs now.".to_owned(),
-                            (Some(false), _) => "Access control is off: anyone with the address can get packs.".to_owned(),
-                            (None, Some((id, true))) if app.blocked.as_ref().is_ok_and(|b| b.ids.contains(id)) => {
-                                "Approved, but that PC is still blocked: unblock it to let it in.".to_owned()
-                            }
-                            (None, Some((_, true))) => "Approved. That PC gets packs from its next check.".to_owned(),
-                            (None, _) => "Approval removed.".to_owned(),
-                        },
-                        false,
-                    ));
-                    refresh = true;
-                }
-                Err(e) => app.status = Some((format!("Couldn't save who may get packs: {e}"), true)),
+            // A code from the field, or the id behind a card's button.
+            let typed = approve.as_ref().is_some_and(|(text, _)| *text == app.approve_code.trim());
+            let found = approve.take().map(|(text, yes)| {
+                let mut known: Vec<String> = app.usage.iter().flatten().filter_map(|f| f.id.clone()).collect();
+                known.extend(app.access.iter().flat_map(|a| a.ids.iter().cloned()));
+                known.extend(app.blocked.iter().flat_map(|b| b.ids.iter().cloned()));
+                known.extend(accounts::Accounts::read(&dir).into_iter().flat_map(|a| a.accounts.into_values()).flat_map(|a| a.devices));
+                resolve_pc(&text, &known).map(|id| (id, yes))
+            });
+            match found.transpose() {
+                Err(why) => app.status = Some((why, true)),
+                Ok(approve) => match apply_access(&dir, turn_on, approve.as_ref()) {
+                    Ok(whole_account) => {
+                        if typed {
+                            app.approve_code.clear();
+                        }
+                        app.status = Some((
+                            match (turn_on, &approve) {
+                                (Some(true), _) => "Access control is on: only approved PCs get packs now.".to_owned(),
+                                (Some(false), _) => "Access control is off: anyone with the address can get packs.".to_owned(),
+                                (None, Some((id, true))) if app.blocked.as_ref().is_ok_and(|b| b.ids.contains(id)) => {
+                                    "Approved, but that PC is still blocked: unblock it to let it in.".to_owned()
+                                }
+                                (None, Some((_, true))) if whole_account => "Approved, with all their PCs.".to_owned(),
+                                (None, Some((_, true))) => "Approved. That PC gets packs from its next check.".to_owned(),
+                                (None, _) if whole_account => "Removed their approval, on all their PCs.".to_owned(),
+                                (None, _) => "Approval removed.".to_owned(),
+                            },
+                            false,
+                        ));
+                        refresh = true;
+                    }
+                    Err(e) => app.status = Some((format!("Couldn't save who may get packs: {e}"), true)),
+                },
             }
         }
     }
@@ -278,11 +279,62 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     }
     if let Some(id) = copy_id {
         ui.ctx().copy_text(id);
-        app.status = Some(("Copied the ID.".to_owned(), false));
+        app.status = Some(("Copied the code.".to_owned(), false));
     }
     if refresh {
         app.usage = None;
     }
+}
+
+/// The PC that `text` means: a whole install id (an app up to 0.21.0 shows
+/// it), or the short code of one of the PCs in `known`. `Err`: what to tell
+/// the owner.
+fn resolve_pc(text: &str, known: &[String]) -> Result<String, String> {
+    let text = text.trim().to_ascii_lowercase();
+    if banada_core::identity::is_valid_install_id(&text) {
+        return Ok(text);
+    }
+    let Some(code) = read_code(&text) else { return Err("That isn't a PC's code.".to_owned()) };
+    let mut found: Vec<&String> = known.iter().filter(|id| public_code(id) == code).collect();
+    found.sort();
+    found.dedup();
+    match found.as_slice() {
+        [one] => Ok((*one).clone()),
+        [] => Err(format!(
+            "No PC the site has seen has the code {code}. Ask them to open Banada with \"Let the site log what I \
+             download\" switched on in Settings, then try again."
+        )),
+        _ => Err(format!("More than one PC has the code {code}, so nothing was approved. Use the button on the right one's card below.")),
+    }
+}
+
+/// Save access control and one approval. A PC somebody signed in on stands for
+/// the person: their whole account is approved, or not (true then).
+fn apply_access(dir: &std::path::Path, turn_on: Option<bool>, approve: Option<&(String, bool)>) -> std::io::Result<bool> {
+    let owner = match approve {
+        Some((id, _)) => accounts::Accounts::read(dir).map_err(std::io::Error::other)?.of_device(id).cloned(),
+        None => None,
+    };
+    {
+        // Start from the file, so a change made elsewhere isn't lost, and never
+        // write over a file that couldn't be read: that would lose the
+        // approved list.
+        let _lock = accounts::lock(dir)?;
+        let mut access = Access::read(dir).map_err(std::io::Error::other)?;
+        if let Some(on) = turn_on {
+            access.on = on;
+        }
+        if let (None, Some((id, yes))) = (&owner, approve) {
+            access.set_approved(id, *yes)?;
+        }
+        access.save(dir)?;
+    }
+    match (&owner, approve) {
+        (Some(who), Some((_, true))) => accounts::approve(dir, who)?,
+        (Some(who), Some((_, false))) => accounts::unapprove(dir, who)?,
+        _ => {}
+    }
+    Ok(owner.is_some())
 }
 
 /// Access control: on or off, and what it means, plus a field to approve a
@@ -339,12 +391,13 @@ fn access_card(
         }
         ui.add_space(8.0);
         // A friend's code from their Settings ("This PC's code").
+        // The install id behind it works as well (older apps show that).
         let row = egui::vec2(ui.available_width(), 38.0);
         ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
-            let id = code.trim().to_ascii_lowercase();
-            let valid = banada_core::identity::is_valid_install_id(&id);
+            let text = code.trim();
+            let valid = read_code(text).is_some() || banada_core::identity::is_valid_install_id(&text.to_ascii_lowercase());
             if outline_button(ui, "Approve code", valid) {
-                *approve = Some((id, true));
+                *approve = Some((text.to_owned(), true));
             }
             text_field_hint(ui, code, true, "Paste a PC's code from a friend's Settings");
         });
@@ -539,12 +592,13 @@ fn choice<T: Copy + PartialEq>(ui: &mut egui::Ui, salt: (&str, &str), value: &mu
     });
 }
 
-/// A friend's profile: who (name, the full install id), what they did (visit
+/// A friend's profile: who (name, the PC's code), what they did (visit
 /// by visit), and, folded away, the addresses they came from.
 #[allow(clippy::too_many_arguments)]
 fn friend_card(
     ui: &mut egui::Ui,
     f: &Friend,
+    account: Option<&Account>,
     friends: &[Friend],
     names: &mut std::collections::BTreeMap<String, String>,
     focus: bool,
@@ -578,13 +632,13 @@ fn friend_card(
                     }
                 });
                 if let Some(id) = &f.id {
-                    ui.label(RichText::new(format!("ID {id}")).font(mono(12.0)).color(MUTED));
+                    ui.label(RichText::new(format!("Code {}", public_code(id))).font(mono(12.0)).color(MUTED));
                 }
             },
-            |ui| f.id.is_some() && kit::small_button(ui, "Copy ID", true),
+            |ui| f.id.is_some() && kit::small_button(ui, "Copy code", true),
         );
         if copy_id {
-            *copy = f.id.clone();
+            *copy = f.id.as_deref().map(public_code);
         }
         if let Some(t) = f.refused.filter(|_| id_blocked) {
             ui.label(RichText::new(format!("Blocked. Last tried to get in {}.", usage::format_ago(t, now))).color(AMBER));
@@ -689,6 +743,16 @@ fn friend_card(
                 }
             });
         }
+        if let Some(a) = account.filter(|a| a.approved && !id_blocked) {
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(format!(
+                    "Signed in as {}: \"Remove approval\" removes it for their whole account, on all their PCs.",
+                    a.name()
+                ))
+                .color(MUTED),
+            );
+        }
         // Only apps that sent an id can be named.
         if let Some(id) = &f.id {
             ui.add_space(8.0);
@@ -696,7 +760,7 @@ fn friend_card(
             // Its height is given, or the row takes all that is left of a tall window.
             ui.allocate_ui_with_layout(vec2(ui.available_width(), 40.0), Layout::right_to_left(Align::Center), |ui| {
                 let text = names.entry(id.clone()).or_insert_with(|| f.name.clone().unwrap_or_default());
-                let approved = access.is_approved(id);
+                let approved = access.is_approved(id) || account.is_some_and(|a| a.approved);
                 // Approving a blocked PC would change nothing, so only one of
                 // the two is offered.
                 let who = Who::Id(id.clone());
@@ -746,6 +810,11 @@ fn visit_line(v: &usage::Visit, now: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    fn holder() -> banada_admin::accounts::Heard {
+        let role = banada_admin::accounts::ChosenRole { id: "900".into(), name: "the boys".into() };
+        banada_admin::accounts::Heard { member: true, role: Some(role), has_role: Some(true) }
+    }
+
     use super::*;
     use banada_admin::usage::Place;
 
@@ -831,6 +900,34 @@ mod tests {
     }
 
     #[test]
+    fn a_short_code_finds_the_one_pc_it_belongs_to() {
+        let (a, b) = ("a".repeat(32), "b".repeat(32));
+        let known = [a.clone(), b.clone(), a.clone()];
+        assert_eq!(resolve_pc(&public_code(&b).to_uppercase(), &known), Ok(b.clone()));
+        assert_eq!(resolve_pc(&public_code(&a).replace('-', ""), &known), Ok(a));
+        assert_eq!(resolve_pc(&format!(" {b} "), &[]), Ok(b), "an older app's whole id");
+        assert!(resolve_pc("0000-0000-0000", &known).unwrap_err().starts_with("No PC"));
+        assert!(resolve_pc("hello", &known).is_err());
+    }
+
+    #[test]
+    fn removing_a_signed_in_pcs_approval_removes_the_accounts() {
+        let dir = std::env::temp_dir().join(format!("banada-usage-page-remove-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (desk, laptop) = ("a".repeat(32), "b".repeat(32));
+        let sam = accounts::Profile { id: "1000001".into(), username: "sam".into(), ..Default::default() };
+        for pc in [&desk, &laptop] {
+            accounts::sign_in(&dir, pc, &sam, Some(&holder()), None, usage::now_secs()).unwrap();
+        }
+        assert!(apply_access(&dir, None, Some(&(desk.clone(), false))).unwrap());
+        assert!(accounts::Accounts::read(&dir).unwrap().accounts["1000001"].denied);
+        assert!(Access::read(&dir).unwrap().ids.is_empty());
+        assert!(apply_access(&dir, None, Some(&(laptop, true))).unwrap());
+        assert_eq!(Access::read(&dir).unwrap().ids.len(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_block_is_saved_and_a_damaged_list_is_left_alone() {
         let dir = std::env::temp_dir().join(format!("banada-usage-page-block-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -871,7 +968,7 @@ mod tests {
             let mut out = self.ctx.run_ui(input, |ui| {
                 let mut blocking = Blocking { list: &self.list, asking: self.asking.as_ref(), action: None };
                 let access = Access::default();
-                friend_card(ui, &self.friends[0], &self.friends, &mut Default::default(), false, &mut None, &access, &mut None, &mut blocking, |_| ());
+                friend_card(ui, &self.friends[0], None, &self.friends, &mut Default::default(), false, &mut None, &access, &mut None, &mut blocking, |_| ());
                 action = action.take().or(blocking.action);
             });
             out.textures_delta.clear();

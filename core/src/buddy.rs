@@ -429,6 +429,29 @@ pub struct CardPost {
     /// keeps them from one that can't, which would count them as arrived.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub edits: bool,
+    /// The newest buddy wipe (`Wipe::number`) this app has been through.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub wipe: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+/// The owner's buddy wipe (Banada Admin's Buddies page): everyone hatches
+/// again. The site sends the newest one with every lineup, and ignores the
+/// buddy of an app that hasn't been through it yet.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct Wipe {
+    /// Counts up from 1.
+    pub number: u32,
+    /// When (seconds since 1970). A buddy hatched since is already new.
+    #[serde(default)]
+    pub at: u64,
+    /// The newest wipe that also cleared the igloos (0: none did), so an app
+    /// that slept through it still clears its own.
+    #[serde(default)]
+    pub everything: u32,
 }
 
 /// What a friend's igloo holds: shells, treats and the Snow Market things
@@ -566,6 +589,15 @@ pub fn parse_gifts(bytes: &[u8]) -> Vec<Gift> {
     }
     let Ok(answer) = serde_json::from_slice::<Answer>(bytes) else { return Vec::new() };
     answer.gifts.into_iter().filter_map(|g| serde_json::from_value::<Gift>(g).ok()?.cleaned()).collect()
+}
+
+/// The newest buddy wipe, from the site's answer (`wipe`).
+pub fn parse_wipe(bytes: &[u8]) -> Option<Wipe> {
+    #[derive(Deserialize)]
+    struct Answer {
+        wipe: Option<Wipe>,
+    }
+    serde_json::from_slice::<Answer>(bytes).ok()?.wipe.filter(|w| w.number > 0)
 }
 
 /// The species the site says are taken by other friends (`taken` in its

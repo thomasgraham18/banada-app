@@ -41,14 +41,18 @@ const PAST_SHOWN: usize = 50;
 struct Past {
     id: String,
     who: String,
+    /// Signed in, and never named by the owner.
+    unnamed: bool,
     session: HelpSession,
 }
 
 fn past(dir: &std::path::Path) -> Vec<Past> {
     let labels = usage::load_labels(dir);
+    let accounts = banada_admin::accounts::Accounts::read(dir).unwrap_or_default();
     let named = |(id, session): (String, HelpSession)| {
-        let who = labels.get(&id).cloned().unwrap_or_else(|| usage::unnamed(&id));
-        Past { id, who, session }
+        let (discord, unnamed) = help::signed_in_as(&accounts, &id);
+        let who = format!("{}{discord}", labels.get(&id).cloned().unwrap_or_else(|| usage::unnamed(&id)));
+        Past { id, who, unnamed, session }
     };
     help_history::all(dir).into_iter().map(named).collect()
 }
@@ -250,6 +254,9 @@ fn draw_past(ui: &mut egui::Ui, past: &[Past], drafts: &mut BTreeMap<(String, St
                     let who = ui
                         .horizontal_wrapped(|ui| {
                             let who = ui.label(RichText::new(&p.who).font(bold(14.0)).color(TEXT));
+                            if p.unnamed {
+                                ui.label(RichText::new("not named by you").size(12.0).color(MUTED));
+                            }
                             let when = mccp_core::time::local_words(p.session.asked);
                             ui.label(RichText::new(format!("{when} · {}", p.session.length_words())).color(DESC));
                             who.id

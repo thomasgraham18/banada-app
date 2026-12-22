@@ -138,7 +138,8 @@ fn usage_card(ui: &mut egui::Ui, cx: &mut Cx) {
             .color(kit::TEXT_BODY),
         );
         ui.add_space(space::S);
-        let code = cx.settings.get().install_id.clone();
+        // Never the install id itself: that one stays on this PC.
+        let code = banada_core::identity::public_code(&cx.settings.get().install_id);
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(format!("This PC's code: {code}")).font(kit::fonts::mono(13.0)).color(kit::TEXT));
             if kit::small_button(ui, "Copy", true) {

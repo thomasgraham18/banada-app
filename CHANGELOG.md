@@ -7,16 +7,33 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-21
+
 ### Added
 - **Zoom:** Ctrl and + or - make everything bigger or smaller, as in Discord, and Ctrl and 0 puts it back. It is
   also under Settings, "Size", and is remembered. Banada Admin has the same keys. A window never zooms further
   than it has room for, and in a narrow one the sidebar folds down to its icons by itself. Banada Panel gets the
   keys with its next release.
 - Four new buddies: reindeer, lynx, sea otter and snow crab. Buddies you already have stay as they are.
+- Banada Admin's Buddies page can start everyone's buddy over, with or without what is in their igloo.
 - **Music player:** while Spotify or another player is playing or paused on your PC, a small player at the bottom of
   Banada shows the cover, title and artist, how far the song is, and buttons for shuffle, previous, play/pause, next
   and repeat. Click the progress line to jump in the song. No sign-in, and what you listen to never leaves your PC.
   Buttons your player doesn't support are greyed out. Turn it off in Settings.
+
+### Changed
+- **Signing in with Discord now protects your PC's code.** Settings shows a short code for your PC, the one to send
+  Thomas if he asks. Once you have signed in on a PC, your friends list, help requests and sent files there need you
+  to stay signed in. Packs and updates work as before. Needs the new site server.
+- One Discord account at a time on a PC: sign out before somebody else signs in there.
+- **Being in the Discord server no longer lets you in by itself.** People with the role Thomas chose there get in
+  without asking, for as long as they have it; everyone else waits until Thomas approves them. Whoever was already
+  let in as a server member stays in until a role is chosen. Needs the new site server and an updated Banada Bot.
+- Banada Admin: pick that role on the Health page. **People** says how each person is approved, with "Keep approved"
+  for those you didn't approve yourself.
+- The site copes better with slow or dropped connections.
+- Banada Admin: "Remove approval" for a person, approving a PC by its short code, and the Discord name of whoever
+  is asking for help.
 
 ## [0.22.0] - 2026-12-21
 
