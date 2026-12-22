@@ -1125,9 +1125,9 @@ impl Lineup {
 
     /// Who of those has written something since `since` (their app writes at
     /// least on each new day it is opened).
-    pub fn active_keys(&self, people: &People, since: u64) -> Vec<String> {
+    pub fn active_keys(&self, people: &People, since: u64) -> Vec<(String, u64)> {
         let state = self.locked();
-        shown(&state, people).map(|(id, _)| id).filter(|id| state.kept.get(*id).is_some_and(|k| k.last >= since)).cloned().collect()
+        shown(&state, people).filter_map(|(id, _)| state.kept.get(id).filter(|k| k.last >= since).map(|k| (id.clone(), k.last))).collect()
     }
 
     /// Who of those is here right now (and not appearing offline).

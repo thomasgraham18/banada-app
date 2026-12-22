@@ -11,7 +11,7 @@ use crate::{layout, theme::*};
 
 /// What the group raises together: how far it is and who gave (never how
 /// much), and the buttons to pick the next. Returns the one picked.
-pub fn draw_goal(ui: &mut egui::Ui, line: &Result<GoalLine, Unreadable>, needed: u32) -> Option<Goal> {
+pub fn draw_goal(ui: &mut egui::Ui, line: &Result<GoalLine, Unreadable>) -> Option<Goal> {
     let mut pick = None;
     layout::card(ui, "Raising together", |_| (), |ui| {
         let Ok(line) = line else {
@@ -19,7 +19,8 @@ pub fn draw_goal(ui: &mut egui::Ui, line: &Result<GoalLine, Unreadable>, needed:
             return;
         };
         let mut started = false;
-        if let Some((goal, given, names)) = &line.raising {
+        if let Some((goal, given, needed, names)) = &line.raising {
+            let needed = *needed;
             started = *given > 0;
             ui.label(RichText::new(goal.label()).font(bold(13.5)).color(kit::pal::text()));
             ui.label(RichText::new(format!("{given} of {needed} shares")).font(mono(12.0)).color(kit::pal::muted()));

@@ -18,9 +18,8 @@ pub(super) fn add(shared: &Shared, key: &str, people: &People, now: u64, answer:
     let (Some(village), Some(lineup)) = (&shared.village, &shared.lineup) else { return answer };
     let shown = lineup.shown_keys(people);
     let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&answer) else { return answer };
-    let size = goal_size(lineup, people, now);
-    village.settle_goal(size, now);
-    let Ok(news) = serde_json::to_value(village.news(key, &shown, people, size, now)) else { return answer };
+    village.settle_goal(&active(lineup, people, now), now);
+    let Ok(news) = serde_json::to_value(village.news(key, &shown, people, now)) else { return answer };
     let Some(map) = value.as_object_mut() else { return answer };
     // A village that can't be read says only that.
     let news = if news.get("closed").is_some() { serde_json::json!({ "closed": true }) } else { news };
@@ -28,9 +27,9 @@ pub(super) fn add(shared: &Shared, key: &str, people: &People, now: u64, answer:
     value.to_string()
 }
 
-/// The shares a goal takes now: by who has opened Banada lately.
-fn goal_size(lineup: &Lineup, people: &People, now: u64) -> u32 {
-    wire::goal_size(lineup.active_keys(people, now.saturating_sub(wire::ACTIVE_SECS)).len())
+/// Who has opened Banada lately, and when: what a goal's size goes by.
+fn active(lineup: &Lineup, people: &People, now: u64) -> Vec<(String, u64)> {
+    lineup.active_keys(people, now.saturating_sub(wire::ACTIVE_SECS))
 }
 
 /// Returns (status, body bytes).
@@ -70,11 +69,11 @@ pub(super) fn answer(mut request: tiny_http::Request, shared: &Shared) -> (u16, 
         pc: &friend.install_id,
         out_of_sight: lineup.is_out_of_sight(key, &people, now),
         here: lineup.here_keys(&people, now),
-        goal_size: goal_size(lineup, &people, now),
     };
+    village.settle_goal(&active(lineup, &people, now), now);
     match village.post(&ask, &sender, now) {
         Ok(mut got) => {
-            got.village = Some(village.news(key, &lineup.shown_keys(&people), &people, sender.goal_size, now));
+            got.village = Some(village.news(key, &lineup.shown_keys(&people), &people, now));
             let answer = serde_json::to_string(&got).unwrap_or_default();
             let headers = [("Content-Type", "application/json; charset=utf-8".to_owned()), ("Cache-Control", "no-store".to_owned())];
             let bytes = send(request, 200, false, &headers, Body::Text(&answer), shared);

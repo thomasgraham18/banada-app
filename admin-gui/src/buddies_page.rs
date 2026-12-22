@@ -19,7 +19,7 @@ use banada_admin::{
 use banada_core::{
     buddy::{Gift, Purse, Wipe},
     pc_card::{PcCard, Storage},
-    village::{goal_size, Decor, Goal, ACTIVE_SECS},
+    village::{Decor, Goal, ACTIVE_SECS},
 };
 use banada_ui::{
     self as kit,
@@ -45,8 +45,8 @@ pub struct BuddiesUi {
     rows: Option<Vec<(Row, String)>>,
     /// The village's pots, read with them.
     pots: Option<Result<Vec<PotLine>, Unreadable>>,
-    /// The goal being raised, and the shares it takes now.
-    goal: Option<(Result<GoalLine, Unreadable>, u32)>,
+    /// The goal being raised.
+    goal: Option<Result<GoalLine, Unreadable>>,
     /// Species claimed by signed-in friends, and how many there are.
     claimed: (usize, usize),
     /// The friend picked in the list: the one shown big.
@@ -204,13 +204,18 @@ fn pots(app: &App) -> Option<Result<Vec<PotLine>, Unreadable>> {
     Some(village::board(&dir, &people))
 }
 
-fn goal(app: &App) -> Option<(Result<GoalLine, Unreadable>, u32)> {
+fn goal(app: &App) -> Option<Result<GoalLine, Unreadable>> {
     let dir = usage::dir_for_site(&app.ws.as_ref()?.site());
     let people = People::load(&dir, Access::read(&dir).unwrap_or_default());
-    // As the site counts it: every friend whose Banada wrote lately.
+    Some(village::goals(&dir, &people, now()))
+}
+
+/// Who has opened Banada lately, for the size of a newly picked goal.
+fn active(dir: &std::path::Path) -> Vec<(String, u64)> {
+    let people = People::load(dir, Access::read(dir).unwrap_or_default());
     let since = now().saturating_sub(ACTIVE_SECS);
-    let active = buddies::rows(&dir).iter().filter(|r| r.card.is_some() && r.last >= since && people.is_friend(&r.key)).count();
-    Some((village::goals(&dir, &people), goal_size(active)))
+    let rows = buddies::rows(dir).into_iter().filter(|r| r.card.is_some() && r.last >= since && people.is_friend(&r.key));
+    rows.map(|r| (r.key, r.last)).collect()
 }
 
 fn claimed(app: &App) -> (usize, usize) {
@@ -316,9 +321,9 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                         }
                     }
                 });
-                if let Some((line, needed)) = goal {
+                if let Some(line) = goal {
                     ui.add_space(neon::section_gap());
-                    if let Some(pick) = village_card::draw_goal(ui, line, *needed) {
+                    if let Some(pick) = village_card::draw_goal(ui, line) {
                         action = Some(Action::Raise(pick));
                     }
                 }
@@ -408,7 +413,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             refresh = true;
         }
         Some(Action::Raise(pick)) => {
-            state.said = Some(match village::pick_goal(&dir, pick) {
+            state.said = Some(match village::pick_goal(&dir, pick, &active(&dir)) {
                 Ok(true) => (true, format!("{} is being raised. Friends see it within a minute.", pick.label())),
                 Ok(false) => (false, "Shares are already in the one being raised, or that one stands already.".to_owned()),
                 Err(e) => (false, format!("Couldn't pick it: {e}")),
