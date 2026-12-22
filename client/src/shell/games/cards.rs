@@ -824,7 +824,8 @@ fn stake(painter: &Painter, at: Pos2, k: f32, stake: Stake, stakes: u32) {
         _ => {
             for i in 0..stakes {
                 let rect = Rect::from_min_size(at + vec2(4.0 + 14.0 * i as f32, -6.0 * i as f32) * k, Vec2::splat(46.0 * k));
-                igloo_art::paint_food(painter, rect, stake.treat().map_or(Food::Sardine, food), true);
+                let treat = if stake == Stake::Salmon { Food::Salmon } else { Food::Sardine };
+                igloo_art::paint_food(painter, rect, treat, true);
             }
             kit::plural(stakes as usize, if stake == Stake::Salmon { "salmon bet" } else { "sardine bet" })
         }

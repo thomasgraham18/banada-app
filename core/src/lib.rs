@@ -4,6 +4,7 @@
 pub mod account;
 pub mod appdirs;
 pub mod aura;
+pub mod blackjack;
 pub mod buddy;
 pub mod catalog;
 pub mod detect;
