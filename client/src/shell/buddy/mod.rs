@@ -863,9 +863,9 @@ impl BuddyUi {
         let reveal = self.reveal_at(settings, focused, moves);
         self.guest_over = guest.is_some();
         // Back from an outing: it says so, once, when it is looked at.
-        if let Some(line) = igloo.home_line.as_ref().filter(|_| focused && reveal.is_none() && !self.voice.greets() && !self.voice.speaking()) {
+        if let Some(line) = igloo.home_line.as_ref().filter(|_| focused && reveal.is_none() && !self.voice.speaking()) {
             if settings.get().buddy_may_chat() {
-                self.voice.say(line.clone(), Instant::now());
+                self.voice.tell(line.clone(), Instant::now());
             }
             self.told_home = true;
         }

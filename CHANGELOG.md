@@ -7,6 +7,13 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- **Visits get an answer.** When your buddy has been to a friend's igloo, it comes home and tells you, and your friend
+  can wave back with one click. While a friend's buddy is over, yours stays up for it.
+- **Treats as gifts.** Send your buddy over with a sardine or a salmon for your friend, paid in shells, up to three a
+  week. Shells themselves never move between friends.
+- Both need the new site server and the new Banada on both ends.
+
 ## [0.23.0] - 2026-12-21
 
 ### Added
