@@ -588,6 +588,14 @@ impl Cards {
         self.table.preview(state, igloo, settings, friends);
     }
 
+    pub(super) fn solo(&mut self) {
+        if self.mode != Mode::Solo {
+            self.mode = Mode::Solo;
+            self.daily.left();
+            self.table.left();
+        }
+    }
+
     pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], crown: bool) -> Option<Nav> {
         // Until signing in is set up, only solo shows.
         let offered = crate::shell::sign_in::offered(desk.settings.get());

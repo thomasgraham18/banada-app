@@ -14,6 +14,7 @@ mod player;
 mod settings_page;
 mod sign_in;
 mod snow_run;
+pub mod tour;
 mod window_size;
 mod space_page;
 #[cfg(feature = "ui-testing")]
@@ -228,6 +229,7 @@ pub struct App {
     /// Commands from `scripts/ui_test.py`.
     #[cfg(feature = "ui-testing")]
     control: test_control::Control,
+    tour: tour::TourUi,
 }
 
 impl App {
@@ -265,6 +267,7 @@ impl App {
         let let_in = access(settings.get());
         let mut app = App {
             features,
+            tour: Default::default(),
             page: Page::Home,
             tasks,
             notes,
@@ -1114,6 +1117,10 @@ impl App {
         entries
     }
 
+    fn is_minecraft(&self, page: Page) -> bool {
+        matches!(page, Page::Feature(i) if self.features[i].id() == "minecraft")
+    }
+
     fn group_open(&self, group: Group) -> bool {
         self.settings.get().sidebar_groups.get(group.id()).copied().unwrap_or(group.open_at_first())
     }
@@ -1176,7 +1183,10 @@ impl App {
                 nav = self.buddy.footer(ui, &self.settings, self.games.igloo.get(), self.page == Page::Buddy).or(nav.take());
                 ui.add_space(space::M);
             }
-            self.help.nav_button(ui, &owner);
+            let help = ui.scope(|ui| self.help.nav_button(ui, &owner)).response.rect;
+            if self.pointing() {
+                tour::point_at(ui, help);
+            }
             ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                 // When tight the empty space under the logo goes first, and
                 // then the lines close up. Zoomed in, they scroll.
@@ -1216,6 +1226,9 @@ impl App {
                                         };
                                         kit::nav_entry_sized(ui, Some(number), &label, here, e.dot, height)
                                     };
+                                    if self.pointing() && self.is_minecraft(e.page) {
+                                        tour::point_at(ui, response.rect);
+                                    }
                                     if response.clicked() {
                                         nav = Some(Nav::Go(e.page));
                                     }
@@ -1249,7 +1262,10 @@ impl App {
             if buddy::has_buddy(self.settings.get()) {
                 nav = self.buddy.small_footer(ui, &self.settings, self.page == Page::Buddy).or(nav.take());
             }
-            self.help.nav_icon(ui, &owner);
+            let help = ui.scope(|ui| self.help.nav_icon(ui, &owner)).response.rect;
+            if self.pointing() {
+                tour::point_at(ui, help);
+            }
             // The icons get what is left, close up to fit in it, and scroll
             // rather than run into the buddy. All of them show, their section
             // open or not.
@@ -1263,7 +1279,11 @@ impl App {
                     .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                     .show(ui, |ui| {
                         for Entry { icon, label, page, dot, .. } in entries {
-                            if kit::nav_icon(ui, icon, &label, in_entry(self.page, page), dot, height).clicked() {
+                            let response = kit::nav_icon(ui, icon, &label, in_entry(self.page, page), dot, height);
+                            if self.pointing() && self.is_minecraft(page) {
+                                tour::point_at(ui, response.rect);
+                            }
+                            if response.clicked() {
                                 nav = Some(Nav::Go(page));
                             }
                         }
@@ -1647,6 +1667,13 @@ impl eframe::App for App {
             }
         }
 
+        // Mr. Walrus showing a new friend round, over the player.
+        if !wrapping {
+            if let Some(go) = self.walrus_tour(ui) {
+                nav = Some(go);
+            }
+        }
+
         // The ground behind every page (pages draw on a transparent frame).
         ui.painter().rect_filled(ui.available_rect_before_wrap(), 0, kit::look().ground);
 
@@ -1996,6 +2023,81 @@ impl App {
 
     /// Closing hides the window instead of quitting (the player's setting,
     /// and only when there is a tray icon to come back from).
+    /// The tour's bar, while one is on.
+    fn walrus_tour(&mut self, ui: &mut egui::Ui) -> Option<Nav> {
+        let tour = self.settings.get().buddy.tour?;
+        if !buddy::has_buddy(self.settings.get()) {
+            return None;
+        }
+        if tour::owes_a_treat(tour, &self.settings.get().buddy, self.games.igloo.get()) {
+            self.settings.update(|s| s.buddy.tour_treat = true);
+            self.games.igloo.update(|s| s.sardines += 1);
+        }
+        let done = tour::done(tour, &self.settings.get().buddy, self.games.igloo.get());
+        let done = self.tour.settled(ui.ctx(), tour.step, done);
+        let owner = self.owner();
+        let moves = self.buddy.moves();
+        let save = &self.settings.get().buddy;
+        let scene = tour::Scene {
+            tour,
+            done,
+            page: self.page,
+            name: &save.name,
+            owner: &owner,
+            paid_before: tour.step == tour::Step::End && !tour.gift,
+            laid: tour::laid(tour, self.games.igloo.get()),
+            moves,
+        };
+        let press = self.tour.bar(ui, &scene)?;
+        ui.ctx().request_repaint();
+        match press {
+            tour::Press::Go(page) => Some(Nav::Go(page)),
+            tour::Press::Next => {
+                // He said it earns while you're away: the first helper is on him.
+                if tour.step == tour::Step::Bricks {
+                    self.games.igloo.update(|s| crate::games::bricks::welcome_snowman(s, now_secs()));
+                }
+                self.tour_to(tour.step.next()?)
+            }
+            tour::Press::Skip => self.tour_to(tour::Step::Skipped),
+            tour::Press::Close => {
+                self.settings.update(|s| s.buddy.tour = None);
+                None
+            }
+        }
+    }
+
+    /// On to a step, and to where it is done.
+    fn tour_to(&mut self, step: tour::Step) -> Option<Nav> {
+        let mut next = tour::begin(step, self.games.igloo.get());
+        match step {
+            tour::Step::Cards => self.games.solo_table(),
+            tour::Step::End if !self.settings.get().buddy.toured => {
+                next.gift = true;
+                // Marked first: rather never than twice.
+                self.settings.update(|s| s.buddy.toured = true);
+                self.games.igloo.update(|s| crate::games::economy::earn(s, tour::GIFT));
+            }
+            // What he points at must be in sight.
+            tour::Step::Useful => {
+                if let Some(i) = self.features.iter().position(|f| f.id() == "minecraft") {
+                    self.open_group_of(Page::Feature(i));
+                }
+            }
+            _ => {}
+        }
+        self.settings.update(|s| s.buddy.tour = Some(next));
+        match step {
+            tour::Step::Useful => Some(Nav::Go(Page::Home)),
+            _ => step.page().map(Nav::Go),
+        }
+    }
+
+    /// Is the tour pointing at the sidebar?
+    fn pointing(&self) -> bool {
+        self.settings.get().buddy.tour.is_some_and(|t| t.step == tour::Step::Useful)
+    }
+
     fn keeps_in_tray(&self) -> bool {
         self.tray.is_some() && !self.settings.get().quit_on_close
     }

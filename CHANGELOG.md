@@ -9,6 +9,9 @@ Semantic Versioning.
 
 ### Added
 - **Credits:** Settings has a new Credits tab with the four who made Banada, and the font licences.
+- **Mr. Walrus's tour:** a new buddy's friend is shown round in four short steps: a treat, a few bricks, a hand
+  of Igloo 21, and where the Minecraft mods and help are. It can be skipped, carries on where it was left, pays
+  100 shells once, and is in Settings > General > Show me around for everyone else.
 - **Legend badges:** your level now has a badge of its own: a beast for every prestige, in a frame that goes from
   cracked ice to iron, steel and burning gold as you climb.
 - **Ranks:** buddies have military ranks, by the kind of animal and the level. Where there is room, a friend's

@@ -668,6 +668,8 @@ impl BuddyUi {
                 s.buddy.hatched_at = s.buddy.styled;
                 s.buddy.gradual = Some(true);
                 s.buddy.told_open = 0;
+                // Mr. Walrus shows a new buddy's friend round.
+                s.buddy.tour = Some(Default::default());
             }),
             None => {}
         }

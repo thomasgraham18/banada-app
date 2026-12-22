@@ -282,6 +282,8 @@ pub struct Globe {
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BrickSave {
+    /// Bricks laid by hand, ever.
+    pub laid: u64,
     /// The bricks of a save from when they were their own money. Read once
     /// (`from_bricks`), never written again.
     #[serde(rename = "bricks", skip_serializing)]
@@ -482,6 +484,15 @@ pub fn crew_shows(save: &IglooSave, crew: Crew) -> bool {
     i == 0 || had[i] > 0 || had[i - 1] > 0 || save.shells >= crew_price(&save.bricks, Crew::ALL[i - 1])
 }
 
+/// The first Snowman free, for a village that has nobody yet (Mr. Walrus's
+/// tour), so that it does earn while the player is away.
+pub fn welcome_snowman(save: &mut IglooSave, now: u64) {
+    if !save.bricks.has_crew() {
+        save.bricks.last = now;
+        save.bricks.crew[Crew::Snowman as usize] = 1;
+    }
+}
+
 /// Hire `k` of a kind, all or none.
 pub fn hire(save: &mut IglooSave, crew: Crew, k: u32, now: u64) -> bool {
     if k == 0 || !crew_shows(save, crew) {
@@ -650,6 +661,7 @@ pub fn seen(save: &mut BrickSave, now: u64) {
 /// A tap that counted.
 pub fn tap(save: &mut IglooSave, stage: u32) -> Gain {
     let day = economy::brick_day(save);
+    save.bricks.laid = save.bricks.laid.saturating_add(1);
     let mut gain = add(save, tap_power(save, stage));
     gain.bonus += day;
     gain
