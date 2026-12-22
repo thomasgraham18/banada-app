@@ -21,7 +21,7 @@ files! {
     "puffin" "fox" "seal" "owl" "narwhal" "penguin" "bear" "hare" "reindeer" "lynx" "otter" "crab"
     "dragon" "trex" "kraken" "yeti" "phoenix" "sabertooth" "mammoth" "fenrir" "cerberus" "megalodon"
     "minotaur" "griffin" "mothman" "gremlin" "nessie" "sloth"
-    "walrus" "muskox" "lemming" "tern"
+    "walrus" "muskox" "lemming" "tern" "ellie"
 }
 
 /// A model with its moves.
@@ -54,6 +54,8 @@ pub enum Villager {
     NanaMoss,
     Pip,
     Isla,
+    /// Ellie Mae, the keeper of Banada: grown only.
+    Ellie,
 }
 
 pub fn villager(who: Villager) -> Option<Arc<Figure>> {
@@ -62,6 +64,7 @@ pub fn villager(who: Villager) -> Option<Arc<Figure>> {
         Villager::NanaMoss => figure("muskox", 2),
         Villager::Pip => figure("lemming", 2),
         Villager::Isla => figure("tern", 2),
+        Villager::Ellie => figure("ellie", 2),
     }
 }
 

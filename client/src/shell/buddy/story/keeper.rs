@@ -42,8 +42,7 @@ pub const WALRUS: &[&str] = &[
     "Ellie Mae Speckles Graham. Off the table. ...She's not moving. Deal around her.",
 ];
 
-/// What she says herself. Nothing shows these yet: they wait for her model.
-#[allow(dead_code)]
+/// What she says herself, when she is clicked on Home.
 pub const SAYS: &[&str] = &[
     "Speckles was my first name. You may use it if you have Churu.",
     "Belly. Now. It's the best thing in the world and you know it.",
