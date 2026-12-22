@@ -261,8 +261,13 @@ impl App {
                 self.year.record(&notes);
                 self.test_state()
             }
+            "decor" | "village" => {
+                self.need_buddy()?;
+                self.test_village(what, first)?;
+                self.test_state()
+            }
             "state" => self.test_state(),
-            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, sharing, visit <friend> [shells|sardine|footprints] [wander] [days ago], visit-answer <word>, winter, state.".into()),
+            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, sharing, visit <friend> [shells|sardine|footprints] [wander] [days ago], visit-answer <word>, winter, decor <key|all|none>, village built|empty, state.".into()),
         }
     }
 

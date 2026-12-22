@@ -9,6 +9,7 @@ mod market;
 mod pantry;
 mod pulse;
 mod pulse_view;
+mod village;
 
 use std::time::Duration;
 
@@ -217,6 +218,9 @@ impl Games {
                     }
                 }
             }
+        }
+        if words.iter().any(|w| crate::games::village::preview_word(w)) {
+            self.igloo.update(|s| crate::games::village::preview(&words, &mut s.village));
         }
         self.happy = words.contains(&"happy");
         self.cards.preview(&words, &mut self.igloo);

@@ -10,6 +10,7 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- Village things to buy with shells, in the Snow Market's new Village tab: a door flag, a stovepipe, a crescent moon, a boardwalk and more for the village under the bear on Home.
 - Playing a Steam or Epic game you installed mods for through Banada now helps your buddy grow, like a Minecraft pack.
 - Your buddy now grows from playing with it: a few minutes in any of its games, or a visit sent or received.
 - A new buddy starts with 100 shells, and Igloo 21 says what the game is before your first hand.

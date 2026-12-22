@@ -11,6 +11,7 @@
 //! before that, so quitting never undoes a hand.
 
 use std::{
+    collections::BTreeMap,
     fs,
     io::{ErrorKind, Write},
     path::{Path, PathBuf},
@@ -26,6 +27,7 @@ use super::{
     blackjack::Table,
     bricks::BrickSave,
     pulse::world::Run,
+    village::VillageSave,
     visits::{Entry, Guest},
 };
 use crate::services::{local_date, year};
@@ -58,6 +60,10 @@ pub struct Today {
     pub load_made: u64,
     /// A visitor was waved at.
     pub waved: bool,
+    /// Use-once village things used, by their word.
+    pub used: BTreeMap<String, u8>,
+    /// The wishing hole has had its toss.
+    pub wished: bool,
 }
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
@@ -125,6 +131,8 @@ pub struct IglooSave {
     pub visited: Vec<String>,
     /// Brick by Brick.
     pub bricks: BrickSave,
+    /// The village decorations on Home.
+    pub village: VillageSave,
     /// Sardines from the fishing hut in `week`.
     pub hut_sardines: u32,
     /// The file was changed outside Banada at some point.
@@ -158,7 +166,7 @@ impl IglooSave {
 }
 
 /// A list without the things a newer Banada added.
-fn known<'de, T: DeserializeOwned, D: Deserializer<'de>>(d: D) -> Result<Vec<T>, D::Error> {
+pub(super) fn known<'de, T: DeserializeOwned, D: Deserializer<'de>>(d: D) -> Result<Vec<T>, D::Error> {
     Ok(Vec::<serde_json::Value>::deserialize(d)?.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect())
 }
 
@@ -258,8 +266,11 @@ impl Igloo {
         let save = &self.save;
         // What was already put in stays known, so nothing counts twice.
         let mut new = IglooSave { gifts: save.gifts.clone(), visits: save.visits.clone(), muted: save.muted, edited: save.edited, ..IglooSave::default() };
+        // What the village built is everybody's: it stays.
+        new.village.built = save.village.built.clone();
         if !everything {
             new = IglooSave {
+                village: save.village.clone(),
                 shells: save.shells,
                 sardines: save.sardines,
                 salmon: save.salmon,
@@ -385,6 +396,57 @@ mod tests {
         let s = igloo.get();
         assert!(s.shells == 0 && s.owned.is_empty() && s.nights.is_empty() && s.gifts == ["g1"]);
         assert!(igloo.take_notes().is_empty(), "nothing for the year's count");
+    }
+
+    #[test]
+    fn a_wipe_and_the_village() {
+        use banada_core::village::{Decor, Project};
+        let mut igloo = Igloo::open(None, ID);
+        igloo.update(|s| {
+            s.village.owned = vec![Decor::Flag, Decor::Moon];
+            s.village.out = vec![Decor::Flag];
+            s.village.built = vec![Project::Bell];
+        });
+        let before = igloo.get().village.clone();
+        igloo.wipe(false);
+        assert_eq!(igloo.get().village, before);
+        igloo.wipe(true);
+        assert_eq!(igloo.get().village, VillageSave { built: vec![Project::Bell], ..Default::default() });
+    }
+
+    /// An `igloo.json` as 0.30 wrote it, before there was a village.
+    #[test]
+    fn a_save_from_before_the_village_loads_and_keeps_its_seal() {
+        let dir = folder("pre-village");
+        let body = br#"{
+  "shells": 1285,
+  "sardines": 2,
+  "day": 14,
+  "today": { "opened": true, "walrus": true, "waved": true },
+  "jar": 30,
+  "owned": ["sled", "bow_tie"],
+  "out": ["sled"],
+  "gifts": ["g1"],
+  "muted": true,
+  "edited": false
+}"#;
+        let mut bytes = seal("banada-igloo", ID, body).into_bytes();
+        bytes.push(b'\n');
+        bytes.extend_from_slice(body);
+        fs::write(dir.join(FILE), bytes).unwrap();
+        let mut igloo = Igloo::open(Some(dir.clone()), ID);
+        assert_eq!((igloo.get().shells, igloo.get().day, igloo.get().edited), (1285, 14, false));
+        assert_eq!(igloo.get().village, VillageSave::default());
+        assert!(!igloo.get().today.wished && igloo.get().today.used.is_empty());
+        let loaded = igloo.get().clone();
+        igloo.update(|s| s.village.owned.push(banada_core::village::Decor::Stones));
+        drop(igloo);
+        let again = Igloo::open(Some(dir.clone()), ID);
+        assert!(!again.get().edited, "the seal holds");
+        assert_eq!(again.get().village.owned, [banada_core::village::Decor::Stones]);
+        assert_eq!(IglooSave { village: Default::default(), ..again.get().clone() }, loaded);
+        drop(again);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

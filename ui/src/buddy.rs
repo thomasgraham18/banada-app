@@ -565,7 +565,7 @@ fn little_igloo(door: &str, ground: &str) -> String {
 
 /// Each line with a glow of its own colour around it (one blur of the whole
 /// drawing, laid under it).
-fn neon(unit: f32, inner: &str) -> String {
+pub(crate) fn neon(unit: f32, inner: &str) -> String {
     format!(
         r##"<filter id="neon" filterUnits="userSpaceOnUse" x="-60" y="-60" width="760" height="320" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="{}" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter><g filter="url(#neon)">{inner}</g>"##,
         3.5 * unit

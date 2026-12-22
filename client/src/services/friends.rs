@@ -354,6 +354,11 @@ impl Friends {
         self.visiting = visiting;
     }
 
+    /// When somebody last went from away to here.
+    pub fn came_at(&self) -> Option<Instant> {
+        self.came.as_ref().map(|(_, at)| *at)
+    }
+
     /// Who opened Banada a moment ago.
     pub fn just_came(&self) -> Option<&Friend> {
         self.came.as_ref().filter(|(_, at)| at.elapsed() < JUST_CAME).map(|(f, _)| f)
@@ -467,7 +472,9 @@ impl Friends {
         let words = std::env::var("BANADA_BUDDY_PREVIEW").unwrap_or_default();
         let has = |word: &str| words.split_whitespace().any(|w| w == word);
         // Brick by Brick's pictures have friends in them.
-        if !["friends", "trio", "duo", "solo", "friend", "bricks", "bricks-away", "thaw", "globes"].into_iter().any(has) {
+        // The village only shows with friends.
+        let village = words.split_whitespace().any(crate::games::village::preview_word);
+        if !village && !["friends", "trio", "duo", "solo", "friend", "bricks", "bricks-away", "thaw", "globes"].into_iter().any(has) {
             return;
         }
         self.make_up(match () {

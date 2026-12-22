@@ -15,6 +15,8 @@ mod sign_in;
 mod snow_run;
 #[cfg(feature = "ui-testing")]
 mod test_control;
+#[cfg(feature = "ui-testing")]
+mod test_village;
 mod wrapped;
 
 use banada_core::{buddy::{CardPost, Doing, Wipe}, detect::running::Game, doorbell::Ring, pc_card::PackNews};
@@ -1252,6 +1254,7 @@ impl eframe::App for App {
             account,
             wrapped,
             past_help,
+            media,
             ..
         } = self;
         let server_asleep = buddy::server_asleep(content.offline(), features);
@@ -1268,7 +1271,10 @@ impl eframe::App for App {
                     .frame(egui::Frame::new())
                     .show(ui, |ui| features[i].ui(ui, &mut cx));
             }
-            Page::Home => nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), friends, account, parcel).or(nav),
+            Page::Home => {
+                let playing = buddy::village_row::anybody_playing(media);
+                nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), friends, account, parcel, playing).or(nav);
+            }
             Page::Activity => {
                 let repaint = ctx.clone();
                 past_help.look(move || repaint.request_repaint());

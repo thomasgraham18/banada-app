@@ -590,6 +590,17 @@ def states(mcp, look):
     look("winter-postcard")
     escape()
     look("keepsakes", page("buddy", "Keepsakes"))
+    do("decor all")
+    do("village built")
+    look("village-home", page("home"))
+    do("village empty")
+
+    def village_tab():
+        page(next(p for p in do("pages") if "market" in p))()
+        press(reach(mcp, "Village"))
+
+    look("village-market", village_tab)
+    do("decor none")
 
 
 def tour(folder, pages):
