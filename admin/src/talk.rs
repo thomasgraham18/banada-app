@@ -332,6 +332,24 @@ impl Snapshot {
     }
 }
 
+impl Snapshot {
+    /// Nothing of a game that is held back: no trophy, board, line or news.
+    pub(crate) fn hide(&mut self, held: &BTreeSet<NightGame>) {
+        let hidden: BTreeSet<String> = held.iter().map(|&g| game_id(g)).collect();
+        self.talk.holders.retain(|g, _| !held.contains(g));
+        for month in self.talk.months.values_mut() {
+            month.retain(|g, _| !held.contains(g));
+        }
+        self.talk.lines.retain(|l| !hidden.contains(&l.game));
+        for list in self.talk.away.values_mut() {
+            list.retain(|n| !held.contains(&n.game));
+        }
+        for wins in self.wins.values_mut() {
+            wins.retain(|g, _| !held.contains(g));
+        }
+    }
+}
+
 /// `POST /talk`: a board, or a friend's solo game against someone's buddy.
 /// The sender is `key`, who the request is signed in as.
 pub(crate) fn post(

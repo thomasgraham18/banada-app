@@ -1,6 +1,6 @@
 //! What of the buddy's things is open yet. A new buddy starts with Snow Run,
-//! the Pantry and Igloo 21; Polar Pulse and Brick by Brick thaw a few days
-//! later, and the Snow Market once it has grown up a stage. A buddy that was
+//! the Pantry, Igloo 21 and Brick by Brick; Polar Pulse and the levels thaw a
+//! few days later, and the Snow Market once it has grown up a stage. A buddy that was
 //! here before this keeps everything (`BuddySave::gradual`).
 
 use banada_core::buddy::Stage;
@@ -16,7 +16,7 @@ const MARKET_STAGE: Stage = Stage::Fledgling;
 /// Which of the later things are open.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Opened {
-    /// Polar Pulse, Brick by Brick and solo Igloo Hold'em.
+    /// Polar Pulse, the levels and solo Igloo Hold'em.
     games: bool,
     market: bool,
 }
@@ -45,7 +45,7 @@ impl News {
 
     pub fn words(self) -> &'static str {
         match self {
-            News::Games => "Polar Pulse, Brick by Brick and solo Igloo Hold'em have thawed.",
+            News::Games => "Polar Pulse, levels and solo Igloo Hold'em have thawed.",
             News::Market => "It is open now: things to spend your shells on.",
         }
     }
@@ -77,7 +77,7 @@ impl Opened {
     /// Can this page be gone to?
     pub fn has(self, page: Page) -> bool {
         match page {
-            Page::PolarPulse | Page::Bricks | Page::Levels => self.games,
+            Page::PolarPulse | Page::Levels => self.games,
             Page::SnowMarket => self.market,
             _ => true,
         }
@@ -124,8 +124,10 @@ mod tests {
 
     #[test]
     fn a_new_buddy_opens_as_it_grows() {
-        assert_eq!(open_pages(&new_buddy(1)), [Page::SnowRun, Page::Pantry, Page::Igloo21, Page::Holdem]);
-        assert_eq!(open_pages(&new_buddy(GAMES_DAY - 1)).len(), 4);
+        assert_eq!(open_pages(&new_buddy(1)), [Page::SnowRun, Page::Pantry, Page::Igloo21, Page::Holdem, Page::Bricks]);
+        assert_eq!(open_pages(&new_buddy(GAMES_DAY - 1)).len(), 5);
+        assert!(!Opened::of(&new_buddy(GAMES_DAY - 1)).has(Page::Levels));
+        assert!(Opened::of(&new_buddy(GAMES_DAY)).has(Page::Levels));
         assert_eq!(open_pages(&new_buddy(GAMES_DAY)).len(), 6);
         assert_eq!(open_pages(&new_buddy(Stage::Fledgling.from_day())).len(), 7);
     }
