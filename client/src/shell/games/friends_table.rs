@@ -1376,7 +1376,7 @@ mod tests {
             let promise = rig.table.promise.expect("kept");
             assert_eq!((promise.round, promise.seat, promise.bet), (7, 2, 30));
             let said = rig.settle();
-            let (yes, no) = ("Checked: the shuffle was locked in before you bet", "This round's cards don't match the seal");
+            let (yes, no) = ("Checked: these cards match the seal", "This round's cards don't match the seal");
             assert_eq!((said.contains(yes), said.contains(no)), (!rigged, rigged), "{said}");
             assert!(said.contains("Cards sealed "), "the next round's: {said}");
             rig.settle();
