@@ -387,7 +387,14 @@ impl Grown {
         if exp < DECIMALS {
             return wide(self.x.div_ceil(10u128.pow(DECIMALS - exp)));
         }
-        (DECIMALS..exp.min(DECIMALS + 80)).fold(wide(self.x), |n, _| n.times(10))
+        // Nineteen tens at a time: as many as a `u64` holds.
+        let (mut n, mut left) = (wide(self.x), (exp - DECIMALS).min(80));
+        while left > 0 {
+            let now = left.min(19);
+            n = n.times(10u64.pow(now));
+            left -= now;
+        }
+        n
     }
 }
 
@@ -547,10 +554,13 @@ pub fn crew_rate(save: &BrickSave, crew: Crew) -> Shells {
 }
 
 fn doubled(n: Shells, times: u32) -> Shells {
-    if n.is_zero() {
-        return n;
+    let (mut n, mut left) = (n, times.min(256));
+    while left > 0 && !n.is_zero() {
+        let now = left.min(63);
+        n = n.times(1 << now);
+        left -= now;
     }
-    (0..times.min(256)).fold(n, |n, _| n.times(2))
+    n
 }
 
 /// Shells a minute, in thousandths: the crew, doubled by each page, then a

@@ -17,5 +17,7 @@ pub mod levels;
 pub mod market;
 pub mod pulse;
 pub mod save;
+#[cfg(test)]
+mod simulate;
 pub mod village;
 pub mod visits;
