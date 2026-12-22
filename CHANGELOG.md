@@ -7,6 +7,16 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Fixed
+
+- Names no longer print backwards when a Discord name carries a hidden mark, and emoji show in colour instead of empty boxes.
+- Banada Admin: test copies can be hidden from your lists (Friends > PCs), Today's list shows only friends, and the
+  Minecraft pack line no longer runs under its buttons.
+
+### Changed
+
+- Banada Admin: pages rise in as you open them, buttons hop when pressed, and finished jobs fade in.
+
 ### Added
 - **A story:** your buddy has something to tell you. It comes out in five parts, about a week apart, said a few
   lines at a time on Home. What you have heard is kept on your buddy's page.
