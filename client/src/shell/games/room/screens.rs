@@ -11,6 +11,7 @@ use super::super::pictures;
 
 mod fleet;
 mod cards;
+mod chatter;
 mod dice;
 mod draw;
 mod four;

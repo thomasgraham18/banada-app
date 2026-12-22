@@ -237,9 +237,23 @@ impl GameRoom {
         for (id, won) in done {
             self.tell_owner(id, won);
             let shells = igloo.update(|i| economy::solo_game(i, id, won));
+            self.tell_away(id, won);
             if shells > 0 {
                 notes.push(Level::Success, format!("Mr. Walrus paid you {} shells", Shells::from(shells).words()), "For your first game against the buddies today.");
             }
+        }
+    }
+
+    /// The friend whose buddy was played against hears how it went.
+    fn tell_away(&self, id: u64, won: bool) {
+        // Chess says its own (`tell_owner`).
+        let Some(room) = self.solo.iter().find(|r| r.id == id && r.kind().game != NightGame::Chess) else { return };
+        let winners = room.shown(ME, now_ms()).winners;
+        let real = |i: usize| room.seats().get(i).filter(|s| s.buddy.is_some() && !s.key.starts_with("twin-"));
+        // The buddy that won; if the player did, the first one at the table.
+        let buddy = if won { (0..room.seats().len()).find_map(real) } else { winners.first().and_then(|&w| real(w)) };
+        if let (Some(buddy), Some(game)) = (buddy, serde_json::to_value(room.kind().game).ok().as_ref().and_then(Value::as_str)) {
+            crate::services::talk::post_away(game, &buddy.key, won);
         }
     }
 
@@ -378,7 +392,10 @@ impl GameRoom {
         }
         let now = now_ms();
         let id = SOLO + now;
-        let mut room = Room::open(id, kind, ME, Vec::new(), options, now);
+        // The rules are told it is solo; "Play again" asks the same again.
+        let mut told = options.as_object().cloned().unwrap_or_default();
+        told.insert("solo".to_owned(), Value::Bool(true));
+        let mut room = Room::open(id, kind, ME, Vec::new(), Value::Object(told), now);
         let mut pals: Vec<(String, BotStyle)> = friends.iter().map(|f| (f.key.clone(), style(&Dressed::from_card(&f.card)))).collect();
         // No friends yet: the player's own buddy's twin makes up the numbers.
         let own = style(&desk.dressed());
@@ -689,6 +706,11 @@ impl GameRoom {
                     pot::note(ui, &why);
                 }
             }
+            return;
+        }
+        if room.over && id >= SOLO && kit::primary_button(ui, "Play again", true) {
+            let options = self.solo.iter().find(|r| r.id == id).map_or(Value::Null, |r| r.save().options().clone());
+            self.open_solo(room.game, options, desk, friends);
             return;
         }
         let Some(view) = &room.view else { return };

@@ -8,9 +8,12 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- **The small games talk back:** buddy chatter and tells at every table, **Play again**, and Mr. Walrus rules on the worst moments.
 - **Kings of the Ice:** chess with your buddy as your king, on the Game Night page. Play a friend, or play against the
   buddies any time (go easy, their own game, try hard, or take on Mr. Walrus). Click a piece or drag it, watch each
   one make its own move when it captures, and switch to plain chess pieces if you like them better. A live game between friends can be played for shells.
+- **Chess helpers:** against the buddies (not Mr. Walrus) you can be warned before giving a piece away, take moves back,
+  ask what your buddy would move and see how the pieces go; live games with friends can be carried on later, by post.
 - **Three shapes in the ice:** a new buddy is picked by pressing and holding one until it thaws.
 - After a buddy reset, your old buddy lives on in your village.
 - **Trophies and Thaw & Order:** a trophy shelf for every buddy (the newest one carried on Home), boards for every

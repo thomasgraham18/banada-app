@@ -1,19 +1,27 @@
 //! Whiteout: the pile in the middle, the others round the top, your hand below.
 
-use banada_core::games_cards::{Card, Face, Move, View, COLOURS, STORM_END};
-use banada_ui::{self as kit, buddy as art, text, text_strong};
+use banada_core::{
+    buddy::Temper,
+    games_cards::{Card, Face, Move, View, COLOURS, STORM_END},
+};
+use banada_ui::{self as kit, buddy as art, sprite::Pose, text, text_strong};
 use eframe::egui::{
     self, pos2, vec2, Align2, Color32, Painter, Pos2, Rect, RichText, Sense, Shape, Stroke,
     StrokeKind,
 };
 use serde_json::Value;
 
-use super::{Screen, SeatFace, Seated};
+use super::{
+    chatter::{bubble, pick},
+    Screen, SeatFace, Seated,
+};
 use crate::shell::buddy;
 
 const CARD: egui::Vec2 = egui::vec2(62.0, 92.0);
 /// How far a card that may be played stands above the rest.
 const RAISE: f32 = 14.0;
+/// Room over the others' heads for what they say.
+const HEAD: f32 = 34.0;
 
 #[derive(Default)]
 pub struct Whiteout {
@@ -196,6 +204,120 @@ fn seat_name(face: &SeatFace) -> String {
     }
 }
 
+/// Something that changes when the moment does, and not between frames.
+fn moment(view: &View, seat: usize) -> u64 {
+    let last = view
+        .last
+        .map_or(0, |l| l.seat + 1 + 7 * usize::from(l.card.is_some()));
+    let held = view.counts.iter().fold(0, |a, &n| a * 31 + n);
+    let top = view.top.map_or(0, |c| usize::from(rank(c.face)));
+    [view.pile, last, held, top, seat]
+        .iter()
+        .fold(0u64, |a, &n| a.wrapping_mul(131).wrapping_add(n as u64))
+}
+
+/// What the buddy in `seat` has to say just now; often nothing.
+fn chat(table: &Seated, view: &View, seat: usize, temper: Temper) -> &'static str {
+    let seed = moment(view, seat);
+    // Its own dice for "whether", apart from the one for "which line".
+    let often = |one_in: u64| (seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 40).is_multiple_of(one_in);
+    let held = view.counts.get(seat).copied().unwrap_or(0);
+    if table.over {
+        return if table.winners.contains(&seat) {
+            pick(
+                &[
+                    "Empty paws! Out of the storm.",
+                    "Not a card on me. Search me.",
+                    "Hot cocoa is on the Walrus.",
+                ],
+                seed,
+            )
+        } else {
+            ""
+        };
+    }
+    if held == 1 {
+        return pick(&["BRRR!", "Brrr. Quietly. Brrr."], seat as u64);
+    }
+    match view.last {
+        None => {
+            // One of them opens.
+            let first = (0..table.seats.len()).find(|&s| table.seats[s].buddy && Some(s) != table.your);
+            if first == Some(seat) {
+                return pick(
+                    &[
+                        "Seven cards. Storm's coming.",
+                        "I shuffled. Don't check.",
+                        "Whoever throws the first Snowball is not my friend.",
+                    ],
+                    seed,
+                );
+            }
+        }
+        Some(last) => {
+            let n = table.seats.len().max(1);
+            // Who the last card landed on: they were passed over.
+            let back = if view.backwards { 1 } else { n - 1 };
+            let hit = (view.turn + back) % n == seat && last.seat != seat;
+            let face = last.card.map(|c| c.face);
+            if hit && face == Some(Face::Blizzard) {
+                return "Four more? In THIS weather?";
+            }
+            if last.seat == seat && !often(3) {
+                match face {
+                    Some(Face::Snowball) => return "Snowball! Right in the hat.",
+                    Some(Face::Windshift) => return "Windshift. Back you go.",
+                    Some(Face::SledSwap) => return "Sled Swap. Thanks for the good cards.",
+                    _ => {}
+                }
+            }
+        }
+    }
+    if held >= 10 && often(3) {
+        return if held == 11 {
+            "Why do we have eleven cards."
+        } else {
+            "I can't see over this hand."
+        };
+    }
+    // The tells that are spoken (solo games only).
+    let Some(tell) = view.tells.get(seat) else {
+        return "";
+    };
+    match temper {
+        Temper::Chatty if often(3) => match tell.wants {
+            Some(0) => "Come on, Glacier.",
+            Some(1) => "Come on, Aurora.",
+            Some(2) => "Come on, Lantern.",
+            Some(3) => "Come on, Dusk.",
+            _ => "",
+        },
+        Temper::Gremlin if tell.grin => "Heh heh.",
+        _ => "",
+    }
+}
+
+/// How a buddy's body gives it away (solo games only).
+fn pose(view: &View, seat: usize, temper: Temper, seats: usize) -> Pose {
+    let mut pose = Pose::default();
+    let Some(tell) = view.tells.get(seat) else {
+        return pose;
+    };
+    let n = seats.max(1);
+    let way = if view.backwards { -1.0 } else { 1.0 };
+    let after = (view.turn + if view.backwards { n - 1 } else { 1 }) % n;
+    match temper {
+        Temper::Sleepy if tell.bare => pose.angle = 0.3,
+        // Already leaning while the player before it is still choosing.
+        Temper::Nosy if tell.aim && (seat == view.turn || seat == after) => {
+            pose.angle = 0.25 * way;
+        }
+        Temper::Brave if tell.ready => pose.scale = vec2(1.18, 1.12),
+        _ => {}
+    }
+    pose
+}
+
 /// What the line in the middle says.
 fn told(table: &Seated, view: &View) -> String {
     let name_of = |s: usize| table.seats.get(s).map_or("Someone", |f| f.name.as_str());
@@ -256,8 +378,11 @@ impl Whiteout {
             .collect();
         let width = ui.available_width();
         let each = (width / order.len().max(1) as f32).min(170.0);
-        let (area, _) = ui.allocate_exact_size(vec2(width, 130.0), Sense::hover());
-        let painter = ui.painter_at(area);
+        let (whole, _) = ui.allocate_exact_size(vec2(width, 130.0 + HEAD), Sense::hover());
+        let painter = ui.painter_at(whole);
+        let area = Rect::from_min_max(whole.min + vec2(0.0, HEAD), whole.max);
+        // Drawn last, over everything.
+        let mut said = Vec::new();
         let choosing = self.colour.is_some();
         let mut picked = None;
         let left = area.center().x - each * order.len() as f32 / 2.0;
@@ -302,7 +427,13 @@ impl Whiteout {
             if let Some(d) = &face.dressed {
                 let size = 46.0;
                 let foot = buddy::standing(d, pos2(column.center().x, column.top() + 54.0), size);
-                art::paint_buddy(&painter, d, foot, size, Default::default());
+                let pose = pose(view, seat, d.buddy.temper, n);
+                art::paint_buddy(&painter, d, foot, size, pose);
+                if face.buddy {
+                    let say = chat(table, view, seat, d.buddy.temper);
+                    let mouth = pos2(column.center().x + 14.0, column.top() + 8.0);
+                    said.push((mouth, say));
+                }
             }
             painter.text(
                 pos2(column.center().x, column.top() + 66.0),
@@ -338,7 +469,8 @@ impl Whiteout {
                 text(12.0),
                 kit::pal::muted(),
             );
-            if held == 1 {
+            // A buddy shouts it in its own bubble.
+            if held == 1 && !(face.buddy && face.dressed.is_some()) {
                 let at = pos2(column.center().x + 36.0, column.top() + 16.0);
                 painter.text(
                     at,
@@ -349,26 +481,22 @@ impl Whiteout {
                 );
             }
         }
+        for (mouth, say) in said {
+            bubble(&painter, mouth, say, kit::pal::cyan());
+        }
         picked
     }
 
     /// The draw pile, the top card and the storm. `true`: the pile was clicked.
     fn middle(&self, ui: &mut egui::Ui, table: &Seated, view: &View, may_draw: bool) -> bool {
         let width = ui.available_width();
-        let (area, _) = ui.allocate_exact_size(vec2(width, 150.0), Sense::hover());
+        let (area, _) = ui.allocate_exact_size(vec2(width, 164.0), Sense::hover());
         let painter = ui.painter_at(area);
         let mid = area.center().x;
         let colour = hue(view.colour);
 
-        let pile = Rect::from_center_size(pos2(mid - 50.0, area.top() + 52.0), CARD);
+        let pile = Rect::from_center_size(pos2(mid - 50.0, area.top() + 58.0), CARD);
         paint_back(&painter, pile);
-        painter.text(
-            pile.center_bottom() + vec2(0.0, 10.0),
-            Align2::CENTER_CENTER,
-            format!("{} left", view.pile),
-            text(11.0),
-            kit::pal::muted(),
-        );
         let mut drew = false;
         if may_draw {
             let response = ui.interact(pile, ui.scope_id().with("pile"), Sense::click());
@@ -376,12 +504,20 @@ impl Whiteout {
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .clicked();
         }
-        let top = Rect::from_center_size(pos2(mid + 50.0, area.top() + 52.0), CARD);
+        let top = Rect::from_center_size(pos2(mid + 50.0, area.top() + 58.0), CARD);
         if let Some(card) = view.top {
             paint_card(&painter, top, card, 1.0, false);
         }
         let ring = pile.union(top).expand(9.0);
         painter.rect_stroke(ring, 14.0, Stroke::new(2.0, colour), StrokeKind::Outside);
+        // Under the ring, clear of its line.
+        painter.text(
+            pos2(pile.center().x, ring.bottom() + 11.0),
+            Align2::CENTER_CENTER,
+            format!("{} left", view.pile),
+            text(11.0),
+            kit::pal::muted(),
+        );
         mark(
             &painter,
             pos2(ring.right() + 26.0, ring.center().y - 12.0),

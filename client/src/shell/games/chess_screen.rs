@@ -11,11 +11,11 @@ mod tests;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use banada_core::{
-    buddy::Buddy,
+    buddy::{Buddy, Temper},
     chess::{
         san,
         table::{Pace, Play, Strength, View},
-        Draw, End, Game, How, Kind, Move, Piece, Refused, Side, Square,
+        warn, Draw, End, Game, How, Kind, Move, Piece, Refused, Side, Square, Warning,
     },
 };
 use banada_ui::{
@@ -56,6 +56,49 @@ struct Choices {
     pace: usize,
 }
 
+/// "How they move": a line a piece.
+const HOW: [&str; 6] = [
+    "Pawn: ahead; takes slantwise.",
+    "Knight: an L, and it jumps.",
+    "Bishop: any way slantwise.",
+    "Rook: any way straight.",
+    "Queen: straight or slantwise.",
+    "King: one step. Keep it safe!",
+];
+
+/// What "Look out for me" asks before `m`.
+fn worry(game: &Game, m: Move, warning: Warning) -> String {
+    match warning {
+        Warning::MateNext => "That lets them checkmate you next move. Play it anyway?".to_owned(),
+        Warning::Loose(at) => {
+            let kind = game.position().after(m).at(at).map_or("piece", |p| kind_name(p.kind));
+            format!("Your {kind} on {at} can be taken there. Play it anyway?")
+        }
+    }
+}
+
+/// The buddy points at a piece, never at where it should go.
+fn pointing(temper: Option<Temper>, kind: &str) -> String {
+    match temper {
+        Some(Temper::Sleepy) => format!("\"Mm... the {kind}, maybe.\""),
+        Some(Temper::Brave) => format!("\"Send in that {kind}!\""),
+        Some(Temper::Chatty) => format!("\"Ooh, ooh! Look at your {kind}!\""),
+        Some(Temper::Gremlin) => format!("\"Poke them with the {kind}. Hehe.\""),
+        _ => format!("\"I've been peeking. Try your {kind}.\""),
+    }
+}
+
+/// A game on this PC against a buddy that isn't Mr. Walrus: help is allowed.
+fn helped(view: &View, table: &Seated) -> bool {
+    let other = table.your.and_then(|s| table.seats.get(1 - s.min(1)));
+    view.untimed && view.strength != Strength::Walrus && other.is_some_and(|f| f.buddy)
+}
+
+/// "Look out for me": on for Go easy until switched.
+fn lookout(ui: &egui::Ui, view: &View) -> bool {
+    ui.data(|d| d.get_temp::<bool>(egui::Id::unique("chess-lookout"))).unwrap_or(view.strength == Strength::Easy)
+}
+
 const STRENGTHS: [Strength; 4] = [Strength::Easy, Strength::Own, Strength::Hard, Strength::Walrus];
 const PACES: [Pace; 6] = [Pace::Standard, Pace::Quick, Pace::Long, Pace::Day1, Pace::Day3, Pace::Day7];
 
@@ -85,6 +128,12 @@ pub struct ChessScreen {
     asking_resign: bool,
     /// The number of moves when the player last offered a draw.
     offered: Option<usize>,
+    /// The same for carrying on later.
+    asked_later: Option<usize>,
+    /// A move "Look out for me" is asking about.
+    pending: Option<(Move, Warning)>,
+    /// "How they move" is open in place of the move list.
+    how: bool,
     check: f32,
     end: f32,
 }
@@ -109,6 +158,9 @@ impl Default for ChessScreen {
             refused: None,
             asking_resign: false,
             offered: None,
+            asked_later: None,
+            pending: None,
+            how: false,
             check: 1.0,
             end: 0.0,
         }
@@ -268,12 +320,13 @@ impl ChessScreen {
         }
         self.refused = None;
         self.asking_resign = false;
+        self.pending = None;
         self.dragging = false;
         if !goes_on {
             // Just opened: show it as it stands.
             self.shown = view.moves.len() - usize::from(self.held).min(view.moves.len());
             self.captured.clear();
-            self.offered = None;
+            (self.offered, self.asked_later) = (None, None);
             self.check = 1.0;
             self.end = if view.end.is_some() { 1.0 } else { 0.0 };
             self.takes = 0.0;
@@ -371,6 +424,7 @@ impl ChessScreen {
 
     /// A square pressed or a piece dropped on it.
     fn act(&mut self, at: Square) -> Option<Play> {
+        self.pending = None;
         match board::tap(&self.game, self.selected, at) {
             Tap::Select(s) => {
                 (self.selected, self.refused) = (Some(s), None);
@@ -454,6 +508,7 @@ impl ChessScreen {
             geo,
             moving,
             selected: self.selected.filter(|_| mine),
+            hint: view.hint.filter(|_| mine),
             drag,
             check: self.check,
             end: view.end.map(|e| (e, self.end)),
@@ -550,7 +605,17 @@ impl ChessScreen {
         }
         let other = name_of(view, table.seats, 1 - seat.min(1));
         let mut play = None;
-        if view.offer == Some(1 - seat.min(1)) {
+        if let Some((m, warning)) = self.pending {
+            ui.add(egui::Label::new(RichText::new(worry(&self.game, m, warning)).font(text_strong(14.0)).color(kit::pal::amber())).wrap());
+            ui.horizontal_wrapped(|ui| {
+                if kit::small_button(ui, "Play it", true) {
+                    (play, self.pending, self.selected) = (Some(Play::Move(m)), None, None);
+                }
+                if kit::small_button(ui, "Think again", true) {
+                    (self.pending, self.selected) = (None, None);
+                }
+            });
+        } else if view.offer == Some(1 - seat.min(1)) {
             ui.label(RichText::new(format!("{other} offers a draw.")).font(text_strong(14.0)).color(kit::pal::amber()));
             ui.horizontal_wrapped(|ui| {
                 if kit::small_button(ui, "Accept", true) {
@@ -558,6 +623,17 @@ impl ChessScreen {
                 }
                 if kit::small_button(ui, "Play on", true) {
                     play = Some(Play::DeclineDraw);
+                }
+            });
+        } else if view.later == Some(1 - seat.min(1)) {
+            let words = format!("{other} asks to carry on later: by post, 3 days a move.");
+            ui.add(egui::Label::new(RichText::new(words).font(text_strong(14.0)).color(kit::pal::amber())).wrap());
+            ui.horizontal_wrapped(|ui| {
+                if kit::small_button(ui, "Carry on later", true) {
+                    play = Some(Play::AcceptLater);
+                }
+                if kit::small_button(ui, "Play on", true) {
+                    play = Some(Play::DeclineLater);
                 }
             });
         } else if self.asking_resign {
@@ -575,7 +651,11 @@ impl ChessScreen {
             // both. The "no" stays up until the move after that.
             let since = self.offered.map(|at| self.game.moves().len().saturating_sub(at));
             let asked = since.is_some_and(|n| n < 2);
+            // Between friends playing live, for fun.
+            let can_wait = !view.untimed && !view.pot && !view.pace.by_post() && table.seats.get(1 - seat.min(1)).is_some_and(|f| !f.buddy);
+            let waited = self.asked_later.is_some_and(|at| self.game.moves().len().saturating_sub(at) < 2);
             let said = match () {
+                _ if view.later == Some(seat) => "You asked to carry on later.".to_owned(),
                 _ if view.offer == Some(seat) => "You offered a draw.".to_owned(),
                 _ if since.is_some_and(|n| n <= 2) => format!("{other} wants to play on."),
                 _ => String::new(),
@@ -588,8 +668,38 @@ impl ChessScreen {
                 if kit::small_button(ui, "Offer a draw", view.offer.is_none() && !asked) {
                     (play, self.offered) = (Some(Play::OfferDraw), Some(self.game.moves().len()));
                 }
+                if can_wait && kit::small_button(ui, "Carry on later", view.later.is_none() && !waited) {
+                    (play, self.asked_later) = (Some(Play::OfferLater), Some(self.game.moves().len()));
+                }
             });
         }
+        play
+    }
+
+    /// Take back, the buddy's hint, and the two switches.
+    fn helpers(&mut self, ui: &mut egui::Ui, table: &Seated, view: &View) -> Option<Play> {
+        let seat = table.your?;
+        let mut play = None;
+        if view.end.is_none() {
+            let moved = self.game.moves().len() > usize::from(side_of(view, seat) == Side::Black);
+            ui.horizontal_wrapped(|ui| {
+                if kit::small_button(ui, &format!("Take back ({})", view.backs_left), view.backs_left > 0 && moved) {
+                    play = Some(Play::TakeBack);
+                }
+                let may = view.hints_left > 0 && view.hint.is_none() && self.my_turn(view, table.your);
+                if kit::small_button(ui, &format!("What would you do? ({})", view.hints_left), may) {
+                    play = Some(Play::Hint);
+                }
+            });
+        }
+        ui.horizontal_wrapped(|ui| {
+            let mut on = lookout(ui, view);
+            if ui.checkbox(&mut on, "Look out for me").changed() {
+                ui.data_mut(|d| d.insert_temp(egui::Id::unique("chess-lookout"), on));
+                self.pending = None;
+            }
+            ui.checkbox(&mut self.how, "How they move");
+        });
         play
     }
 
@@ -620,17 +730,38 @@ impl ChessScreen {
         if let Some(note) = note {
             ui.add(egui::Label::new(RichText::new(note).font(text(13.0)).color(kit::pal::amber())).wrap());
         }
+        if let Some(piece) = view.hint.filter(|_| self.my_turn(view, table.your)).and_then(|at| self.game.position().at(at)) {
+            let temper = table.your.and_then(|s| table.seats.get(s)).and_then(|f| f.dressed.as_ref()).map(|d| d.buddy.temper);
+            ui.add(egui::Label::new(RichText::new(pointing(temper, kind_name(piece.kind))).font(text_strong(13.0)).color(kit::pal::amber())).wrap());
+        }
         ui.add_space(space::S);
 
         // The list takes what the rest leaves over.
-        let below = if view.untimed { 148.0 } else { 172.0 };
+        let help = helped(view, table);
+        let below = match () {
+            _ if help => 208.0,
+            _ if view.untimed => 148.0,
+            _ => 196.0,
+        };
         let list = (height - (ui.cursor().top() - top_of_panel) - below).max(40.0);
-        self.move_list(ui, list);
+        if help && self.how {
+            egui::ScrollArea::vertical().id_salt("chess-how").max_height(list).min_scrolled_height(list).auto_shrink([false, false]).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                for line in HOW {
+                    ui.add(egui::Label::new(RichText::new(line).font(text(13.0))).wrap());
+                }
+            });
+        } else {
+            self.move_list(ui, list);
+        }
 
         kit::divider(ui);
         self.plate(ui, table, view, bottom);
         ui.add_space(space::S);
-        let play = self.buttons(ui, table, view);
+        let mut play = self.buttons(ui, table, view);
+        if help {
+            play = self.helpers(ui, table, view).or(play);
+        }
         ui.add_space(space::S);
         let classic = egui::Id::unique("chess-classic");
         let now = ui.data(|d| d.get_temp::<bool>(classic)).unwrap_or(false);
@@ -684,6 +815,13 @@ impl Screen for ChessScreen {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             play = self.board(ui, table, &view, set);
+            if let Some(Play::Move(m)) = play {
+                let warning = (helped(&view, table) && lookout(ui, &view)).then(|| warn(&self.game, m)).flatten();
+                if let Some(warning) = warning {
+                    (play, self.dropped) = (None, None);
+                    (self.pending, self.selected) = (Some((m, warning)), Some(m.from));
+                }
+            }
             ui.add_space(GAP);
             let height = square * 8.0;
             ui.allocate_ui_with_layout(vec2(panel, height), egui::Layout::top_down(egui::Align::Min), |ui| {
