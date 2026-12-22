@@ -3,26 +3,33 @@
 //! is still on, so it ends by itself: after some hours, or a while after the
 //! music it heard stopped.
 
-use std::time::{Duration, Instant};
+use std::{
+    sync::mpsc::{self, Receiver, TryRecvError},
+    thread,
+    time::{Duration, Instant},
+};
 
-use banada_core::jam::JamLink;
+use banada_core::jam::{self, Copied, JamLink};
 
 /// The longest a shared link stays up.
 const LONGEST: Duration = Duration::from_secs(4 * 60 * 60);
 /// This long with no music, after there was some.
 const QUIET: Duration = Duration::from_secs(20 * 60);
 /// How long the clipboard has to answer.
-const PASTE: Duration = Duration::from_secs(1);
+const PASTE: Duration = Duration::from_secs(3);
 /// How long a note stays.
 const NOTE: Duration = Duration::from_secs(8);
 
 const COPY_FIRST: &str = "Copy the Jam link first";
+const NOT_A_JAM: &str = "That link isn't a Jam";
 
 #[derive(Default)]
 pub struct Jam {
     hosting: Option<Hosting>,
     /// Asked for the clipboard at.
     asked: Option<Instant>,
+    /// A short link being followed, on a thread of its own.
+    following: Option<Receiver<Option<JamLink>>>,
     note: Option<(&'static str, Instant)>,
 }
 
@@ -49,13 +56,26 @@ impl Jam {
         if self.asked.take().is_none() {
             return;
         }
-        match JamLink::find(copied) {
-            Some(link) => {
-                self.hosting = Some(Hosting { link, since: now, music: None });
-                self.note = Some(("Your Jam is shared", now));
+        match Copied::find(copied) {
+            Some(Copied::Jam(link)) => self.host(link, now),
+            Some(Copied::Short(short)) => {
+                let (tell, told) = mpsc::channel();
+                thread::spawn(move || tell.send(jam::follow(&short, jam::location)));
+                self.following = Some(told);
+                self.note = Some(("Checking the link...", now));
             }
             None => self.note = Some((COPY_FIRST, now)),
         }
+    }
+
+    fn host(&mut self, link: JamLink, now: Instant) {
+        self.hosting = Some(Hosting { link, since: now, music: None });
+        self.note = Some(("Your Jam is shared", now));
+    }
+
+    /// A short link is being followed.
+    pub fn busy(&self) -> bool {
+        self.following.is_some()
     }
 
     /// `music`: something plays on this PC. `may`: sharing is still allowed
@@ -65,6 +85,19 @@ impl Jam {
         if self.asked.is_some_and(|at| now.saturating_duration_since(at) >= PASTE) {
             self.asked = None;
             self.note = Some((COPY_FIRST, now));
+        }
+        if let Some(told) = &self.following {
+            let answer = told.try_recv();
+            if answer != Err(TryRecvError::Empty) {
+                self.following = None;
+                match answer.ok().flatten() {
+                    Some(link) => self.host(link, now),
+                    None => self.note = Some((NOT_A_JAM, now)),
+                }
+            }
+        }
+        if !may {
+            self.following = None;
         }
         self.note = self.note.filter(|(_, at)| now.saturating_duration_since(*at) < NOTE);
         if let Some(h) = &mut self.hosting {
@@ -80,6 +113,7 @@ impl Jam {
 
     pub fn stop(&mut self) {
         self.hosting = None;
+        self.following = None;
         self.note = None;
     }
 
@@ -96,10 +130,12 @@ impl Jam {
 mod tests {
     use super::*;
 
+    const LINK: &str = "https://open.spotify.com/socialsession/abc";
+
     fn hosting(start: Instant) -> Jam {
         let mut jam = Jam::default();
         jam.ask(start);
-        jam.pasted("https://spotify.link/abc", start);
+        jam.pasted(LINK, start);
         jam
     }
 
@@ -107,7 +143,7 @@ mod tests {
     fn only_a_jam_link_asked_for_is_shared() {
         let now = Instant::now();
         let mut jam = Jam::default();
-        jam.pasted("https://spotify.link/abc", now);
+        jam.pasted(LINK, now);
         assert!(jam.link().is_none(), "nobody asked");
         jam.ask(now);
         jam.pasted("my password", now);

@@ -158,8 +158,8 @@ pub struct App {
     voice: Voice,
     /// The Spotify Jam this PC shares with friends.
     jam: Jam,
-    /// Friends' Jams already told of.
-    jams_told: std::collections::HashSet<(String, String)>,
+    /// Per friend: the Jam last told of, and when.
+    jams_told: std::collections::HashMap<String, (banada_core::jam::JamLink, Instant)>,
     /// Signing in with Discord.
     account: Account,
     buddy: buddy::BuddyUi,
@@ -556,9 +556,12 @@ impl App {
             self.account.poll_ready(&mut self.settings, ctx);
         }
         // A shared Jam ends by itself; it needs friends to share with.
-        let may_host = buddy::has_buddy(self.settings.get()) && !self.settings.get().appear_offline && !self.friends.others().is_empty();
+        let may_host = may_host(self.settings.get(), self.friends.others());
         let music = self.media.playing().is_some();
         self.jam.tick(music, may_host, Instant::now());
+        if self.jam.busy() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        }
         // Also from the tray: friends see who has Banada running.
         if buddy::has_buddy(self.settings.get()) {
             let settings = self.settings.get();
@@ -781,15 +784,17 @@ impl App {
         self.notes.push(Level::Info, title, body);
     }
 
-    /// A friend started hosting a Jam. Told once for each.
+    /// A friend started hosting a Jam. Told once for each, and not again soon
+    /// for the same friend.
     fn jam_news(&mut self, ctx: &egui::Context) {
         if !buddy::has_buddy(self.settings.get()) {
             return;
         }
         for (key, who, link) in hosts(self.friends.others()) {
-            if !self.jams_told.insert((key, link.url().to_owned())) {
+            if self.jams_told.get(&key).is_some_and(|(told, at)| *told == link || at.elapsed() < JAM_AGAIN) {
                 continue;
             }
+            self.jams_told.insert(key, (link, Instant::now()));
             let (title, body) = (format!("{who} is hosting a Jam"), "Do you want to join? Open Banada's Home.".to_owned());
             if self.hidden || !ctx.input(|i| i.viewport().focused.unwrap_or(true)) {
                 // Silent with Do Not Disturb (`pop_up` sees to that).
@@ -1293,7 +1298,14 @@ impl eframe::App for App {
         #[cfg(debug_assertions)]
         self.screenshot.poll(&ctx);
         if self.jam.asking() {
-            let copied = ctx.input(|i| i.events.iter().find_map(|e| if let egui::Event::Paste(text) = e { Some(text.clone()) } else { None }));
+            // Taken out, so no text field gets it too.
+            let copied = ctx.input_mut(|i| {
+                let at = i.events.iter().position(|e| matches!(e, egui::Event::Paste(_)))?;
+                match i.events.remove(at) {
+                    egui::Event::Paste(text) => Some(text),
+                    _ => None,
+                }
+            });
             if let Some(copied) = copied {
                 self.jam.pasted(&copied, Instant::now());
                 ctx.request_repaint();
@@ -1436,8 +1448,7 @@ impl eframe::App for App {
         if !wrapping && !self.settings.get().skip_player && !is_game(self.page) {
             if let Some(track) = self.media.track() {
                 // Only with friends to share it with, and not while hiding.
-                let shares_jam = !self.settings.get().appear_offline && !self.friends.others().is_empty();
-                self.player.jam = shares_jam.then(|| self.jam.link().is_some());
+                self.player.jam = may_host(self.settings.get(), self.friends.others()).then(|| self.jam.link().is_some());
                 self.player.jam_note = self.jam.note();
                 // Only for a signed-in friend: that is how the bot knows
                 // whose voice channel to join.
@@ -1454,7 +1465,7 @@ impl eframe::App for App {
                         // Only the press reads the clipboard; it arrives as a paste.
                         self.jam.ask(Instant::now());
                         ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
-                        ctx.request_repaint_after(std::time::Duration::from_millis(1100));
+                        ctx.request_repaint_after(std::time::Duration::from_millis(3100));
                     }
                     ctx.request_repaint();
                 }
@@ -1693,8 +1704,12 @@ fn discord_activity(
 /// Is there any point in listening for friends while the window is hidden, or
 /// in sending what plays? Not when the site wouldn't show it.
 fn shares_song(settings: &crate::services::settings::Settings) -> bool {
-    settings.share_song
-        && !settings.appear_offline
+    settings.share_song && may_tell(settings)
+}
+
+/// Does what friends share go out from this PC at all?
+fn may_tell(settings: &crate::services::settings::Settings) -> bool {
+    !settings.appear_offline
         && !settings.skip_usage_id
         && !settings.sign_in_needed
         && settings.account.as_ref().is_none_or(|a| a.approved)
@@ -1717,6 +1732,15 @@ fn doing(help: bool, tasks: &Tasks, playing: bool) -> Option<Doing> {
     let help = help.then_some(Doing::GettingHelp);
     let playing = playing.then_some(Doing::Playing);
     tasks.running().filter_map(|t| t.doing).chain(help).chain(playing).min()
+}
+
+/// A friend's next Jam is no news for this long.
+const JAM_AGAIN: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+/// May this PC share a Jam? Its card has to go out, to friends who may see it,
+/// and not while hiding.
+fn may_host(settings: &crate::services::settings::Settings, friends: &[banada_core::buddy::Friend]) -> bool {
+    may_tell(settings) && !friends.is_empty()
 }
 
 /// The friends hosting a Jam: key, name and link.

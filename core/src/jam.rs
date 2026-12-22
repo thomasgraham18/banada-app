@@ -12,41 +12,60 @@ use serde::{Deserialize, Deserializer, Serialize};
 const MAX_LINK: usize = 300;
 /// The longest session id or short code.
 const MAX_ID: usize = 64;
+/// The most a short link is followed.
+const HOPS: usize = 6;
+/// The only places a short link may lead through.
+const WAY: [&str; 3] = ["https://spotify.link/", "https://spotify.app.link/", "https://open.spotify.com/"];
 
+/// A Jam's own `https://open.spotify.com/socialsession/…` link.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
 #[serde(transparent)]
 pub struct JamLink(String);
 
+/// What was copied: a Jam's link, or the `spotify.link` short one Spotify also
+/// shares, which may lead anywhere in Spotify until it has been followed
+/// ([`follow`]).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Copied {
+    Jam(JamLink),
+    Short(ShortLink),
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ShortLink(String);
+
+fn id(s: &str) -> Option<&str> {
+    (!s.is_empty() && s.len() <= MAX_ID && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')).then_some(s)
+}
+
+/// The path's parts and the query of an https address.
+fn split(text: &str) -> Option<(Vec<&str>, &str)> {
+    if text.len() > MAX_LINK {
+        return None;
+    }
+    let rest = text.strip_prefix("https://")?.split('#').next().unwrap_or_default();
+    let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let mut parts: Vec<&str> = path.split('/').collect();
+    if parts.last() == Some(&"") {
+        parts.pop();
+    }
+    Some((parts, query))
+}
+
 impl JamLink {
-    /// A Spotify Jam invite over https and nothing else: the long
-    /// `open.spotify.com/socialsession/…` link (also as `spotify:…`), or the
-    /// `spotify.link/…` short one Spotify's phones share. A short link can't
-    /// be told from one to a song without asking Spotify, but it only ever
-    /// goes to Spotify's own site.
+    /// A Spotify Jam invite over https (or as `spotify:…`) and nothing else.
     pub fn parse(text: &str) -> Option<JamLink> {
-        if text.len() > MAX_LINK {
-            return None;
-        }
-        let id = |s: &str| (!s.is_empty() && s.len() <= MAX_ID && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')).then(|| s.to_owned());
         if let Some(session) = text.strip_prefix("spotify:socialsession:") {
             return id(session).map(|s| JamLink(format!("https://open.spotify.com/socialsession/{s}")));
         }
-        let rest = text.strip_prefix("https://")?;
-        let rest = rest.split('#').next().unwrap_or_default();
-        let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
-        let mut parts: Vec<&str> = path.split('/').collect();
-        if parts.last() == Some(&"") {
-            parts.pop();
-        }
-        let link = match parts.as_slice() {
-            ["spotify.link", code] => format!("https://spotify.link/{}", id(code)?),
-            ["open.spotify.com", "socialsession", session] => format!("https://open.spotify.com/socialsession/{}", id(session)?),
+        let (parts, query) = split(text)?;
+        let session = match parts.as_slice() {
+            ["open.spotify.com", "socialsession", session] => session,
             // "intl-de" and the like.
-            ["open.spotify.com", lang, "socialsession", session] if lang.starts_with("intl-") && id(lang).is_some() => {
-                format!("https://open.spotify.com/socialsession/{}", id(session)?)
-            }
+            ["open.spotify.com", lang, "socialsession", session] if lang.starts_with("intl-") && id(lang).is_some() => session,
             _ => return None,
         };
+        let link = format!("https://open.spotify.com/socialsession/{}", id(session)?);
         // Spotify's own parameters (`si` lets a friend in) are kept; anything
         // unusual is dropped.
         let plain = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
@@ -55,15 +74,58 @@ impl JamLink {
         (link.len() <= MAX_LINK).then_some(JamLink(link))
     }
 
-    /// The first Jam link in what was copied: a phone's share may say more
-    /// than the link.
-    pub fn find(copied: &str) -> Option<JamLink> {
-        copied.split_whitespace().take(40).find_map(JamLink::parse)
-    }
-
     pub fn url(&self) -> &str {
         &self.0
     }
+}
+
+impl Copied {
+    /// The first Jam or short link in what was copied: a phone's share may say
+    /// more than the link.
+    pub fn find(copied: &str) -> Option<Copied> {
+        copied.split_whitespace().take(40).find_map(|word| {
+            if let Some(link) = JamLink::parse(word) {
+                return Some(Copied::Jam(link));
+            }
+            let (parts, _) = split(word)?;
+            match parts.as_slice() {
+                ["spotify.link", code] => Some(Copied::Short(ShortLink(format!("https://spotify.link/{}", id(code)?)))),
+                _ => None,
+            }
+        })
+    }
+}
+
+/// Where a short link leads, if that is a Jam. `next` asks for one address and
+/// says where it sends on to; only Spotify's own are ever asked.
+pub fn follow(short: &ShortLink, next: impl Fn(&str) -> Option<String>) -> Option<JamLink> {
+    let mut at = short.0.clone();
+    for _ in 0..HOPS {
+        let to = next(&at)?;
+        if let Some(link) = JamLink::parse(&to) {
+            return Some(link);
+        }
+        if !WAY.iter().any(|w| to.starts_with(w)) {
+            return None;
+        }
+        at = to;
+    }
+    None
+}
+
+/// Where Spotify sends on from `url`: no Banada headers, no redirect followed,
+/// no page read.
+pub fn location(url: &str) -> Option<String> {
+    let client = reqwest::blocking::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(5))
+        .timeout(std::time::Duration::from_secs(8))
+        .redirect(reqwest::redirect::Policy::none())
+        // Without a browser's name the short link answers with a page.
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36")
+        .build()
+        .ok()?;
+    let answer = client.get(url).send().ok()?;
+    answer.headers().get(reqwest::header::LOCATION)?.to_str().ok().map(str::to_owned)
 }
 
 impl<'de> Deserialize<'de> for JamLink {
@@ -92,10 +154,10 @@ mod tests {
         assert_eq!(url(long).as_deref(), Some(long));
         assert_eq!(url("https://open.spotify.com/intl-de/socialsession/abc/#x").as_deref(), Some("https://open.spotify.com/socialsession/abc"));
         assert_eq!(url("spotify:socialsession:abc").as_deref(), Some("https://open.spotify.com/socialsession/abc"));
-        assert_eq!(url("https://spotify.link/AbC123").as_deref(), Some("https://spotify.link/AbC123"));
         // Anything odd in the parameters is left behind.
-        assert_eq!(url("https://spotify.link/a?si=1&x=%26calc&y=\"&z").as_deref(), Some("https://spotify.link/a?si=1"));
-        assert_eq!(JamLink::find("Join my Jam:\n https://spotify.link/AbC ok").unwrap().url(), "https://spotify.link/AbC");
+        assert_eq!(url("https://open.spotify.com/socialsession/a?si=1&x=%26calc&y=\"&z").as_deref(), Some("https://open.spotify.com/socialsession/a?si=1"));
+        let found = Copied::find("Join my Jam:\n https://spotify.link/AbC?x=1 ok");
+        assert_eq!(found, Some(Copied::Short(ShortLink("https://spotify.link/AbC".into()))));
     }
 
     #[test]
@@ -111,21 +173,41 @@ mod tests {
             "https://open.spotify.com/socialsession/a\"&calc",
             "https://open.spotify.com.evil.com/socialsession/abc",
             "https://evil.com/open.spotify.com/socialsession/abc",
-            "https://evil.com?https://spotify.link/abc",
             "https://open.spotify.com@evil.com/socialsession/abc",
-            "https://user@spotify.link/abc",
-            "https://spotify.link:8080/abc",
-            "https://spotify.link\\@evil.com/abc",
-            "https://SPOTIFY.LINK/abc",
+            "https://spotify.link/abc",
             "file:///c:/windows/system32/calc.exe",
             "spotify:track:abc",
             "spotify:socialsession:a:b",
-            " https://spotify.link/abc",
+            " https://open.spotify.com/socialsession/abc",
         ] {
             assert_eq!(url(bad), None, "{bad}");
         }
-        assert_eq!(url(&format!("https://spotify.link/{}", "a".repeat(MAX_ID + 1))), None);
-        assert_eq!(url(&format!("https://spotify.link/a?si={}", "a".repeat(MAX_LINK))), None);
-        assert!(serde_json::from_str::<JamLink>(r#""https://evil.com""#).is_err());
+        for bad in ["https://spotify.link:8080/abc", "https://user@spotify.link/abc", "https://evil.com?https://spotify.link/abc", "https://spotify.link\\@evil.com/abc", "https://SPOTIFY.LINK/abc"] {
+            assert_eq!(Copied::find(bad), None, "{bad}");
+        }
+        assert_eq!(url(&format!("https://open.spotify.com/socialsession/{}", "a".repeat(MAX_ID + 1))), None);
+        assert_eq!(url(&format!("https://open.spotify.com/socialsession/a?si={}", "a".repeat(MAX_LINK))), None);
+        assert!(serde_json::from_str::<JamLink>(r#""https://spotify.link/abc""#).is_err());
+    }
+
+    #[test]
+    fn a_short_link_is_only_a_jam_if_it_leads_to_one() {
+        let short = ShortLink("https://spotify.link/abc".into());
+        let asked = std::cell::RefCell::new(Vec::new());
+        let lead = |hops: &[&str]| {
+            asked.borrow_mut().clear();
+            follow(&short, |url| {
+                asked.borrow_mut().push(url.to_owned());
+                hops.get(asked.borrow().len() - 1).map(|h| (*h).to_owned())
+            })
+        };
+        let jam = "https://open.spotify.com/socialsession/xyz?si=1";
+        assert_eq!(lead(&["https://spotify.app.link/abc", jam]).unwrap().url(), jam);
+        assert_eq!(lead(&["https://open.spotify.com/track/abc"]), None);
+        // Never asked of anyone but Spotify.
+        assert_eq!(lead(&["https://evil.com/x", jam]), None);
+        assert_eq!(asked.borrow().len(), 1);
+        assert_eq!(lead(&["https://spotify.link/abc"; 20]), None);
+        assert_eq!(asked.borrow().len(), HOPS);
     }
 }
