@@ -262,8 +262,8 @@ impl SnowRun {
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             kit::page_scroll(ui, |ui| {
                 let best = settings.get().buddy.best;
-                let title = if server_asleep { "Server's napping. Go for a slide?" } else { "Go for a slide?" };
-                super::games::title_row(ui, "Snow Run · quick and endless", title, |ui| {
+                let small = if server_asleep { "Server's napping. Go for a slide?" } else { "Go for a slide?" };
+                super::games::title_row(ui, small, "Snow Run", |ui| {
                     ui.add_space(space::M);
                     kit::mono_label(ui, &match self.world.metres() { m @ 0..1000 => format!("{m:04} m"), m => metres(m) }, 22.0, kit::pal::warm_white(), 0.14);
                     kit::mono_label(ui, &format!("Fish {:02} · best {}", self.world.fish, metres(best)), 12.0, kit::pal::muted(), 0.14);

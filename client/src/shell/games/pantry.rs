@@ -33,7 +33,7 @@ impl Pantry {
         let had = desk.igloo.get().jar;
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             kit::page_scroll(ui, |ui| {
-                nav = header(ui, Page::Pantry, "The Pantry", "What's for dinner?", desk.igloo.get(), &Who::of(desk.settings.get()));
+                nav = header(ui, Page::Pantry, "What's for dinner?", "Pantry", desk.igloo.get(), &Who::of(desk.settings.get()));
                 let width = ui.available_width();
                 let left = 300.0_f32.min(width * 0.42);
                 ui.horizontal_top(|ui| {

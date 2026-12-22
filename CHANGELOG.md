@@ -31,6 +31,7 @@ Semantic Versioning.
 ### Changed
 - The games menu is a row of picture tiles. Igloo 21, Igloo Hold'em and the table games are in Mr. Walrus's game room.
 - Polar Pulse: **Ride** and **Practice** are over the Night cards, in sight without scrolling.
+- The Snow Run and Pantry pages are titled by their names, like the other pages.
 
 ### Fixed
 - In the smallest window, **Request help** no longer covers the sidebar's last lines.
