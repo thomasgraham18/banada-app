@@ -239,7 +239,7 @@ impl Server {
         Ok((status, String::from_utf8_lossy(&text).into_owned()))
     }
 
-    /// `post_status` with the answer's body (JSON of at most 256 KB). It isn't
+    /// `post_status` with the answer's body (JSON of at most 1 MB). It isn't
     /// signed, so it may only ever be shown.
     pub fn post_for_answer(&self, path: &str, body: &serde_json::Value) -> Result<Vec<u8>> {
         match self.post_answer(path, body)? {
@@ -250,7 +250,8 @@ impl Server {
 
     /// The same with the status, for callers that tell refusals apart.
     pub fn post_answer(&self, path: &str, body: &serde_json::Value) -> Result<(u16, Vec<u8>)> {
-        const MAX: u64 = 256 * 1024;
+        // The biggest is `/hands`, with two days' boards.
+        const MAX: u64 = 1024 * 1024;
         let url = format!("{}{path}", self.base_url);
         let net = |message: String| Error::Network { url: url.clone(), message };
         let response = self
