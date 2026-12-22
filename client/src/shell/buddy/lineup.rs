@@ -64,6 +64,8 @@ const NEWS: f32 = 32.0;
 const BOARD: usize = 5;
 /// The emblem beside a name.
 const EMBLEM: f32 = 20.0;
+/// The widest a rank and name may make a place; past it the rank stays away.
+const NAMED: f32 = 240.0;
 
 /// Is a friend here right now? The Home igloo wakes up for one.
 pub fn anyone_here(others: &[Friend]) -> bool {
@@ -80,6 +82,21 @@ struct Spots {
     igloo: Option<f32>,
     /// The middles of what stands on the ground beside it.
     things: Vec<f32>,
+}
+
+impl Spots {
+    /// Wide enough for `words` centred under the buddy: a rank and name must
+    /// not run into the neighbour's.
+    fn with_words(mut self, words: f32) -> Spots {
+        let half = words / 2.0 + 5.0;
+        let left = (half - self.stands).max(0.0).ceil();
+        let right = (half - (self.width - self.stands)).max(0.0).ceil();
+        self.width += left + right;
+        self.stands += left;
+        self.igloo = self.igloo.map(|x| x + left);
+        self.things.iter_mut().for_each(|x| *x += left);
+        self
+    }
 }
 
 /// A friend who is here has a little igloo and stands to the right of it; the
@@ -207,6 +224,8 @@ pub(super) struct Place<'a> {
     pub(super) at_holdem: bool,
     /// Their level, beside the name. Friends only.
     pub(super) standing: Option<Standing>,
+    /// How wide the emblem, rank and name are; 0 until they are measured.
+    pub(super) words: f32,
     /// Holds Hold'em's Lucky Tusk.
     pub(super) tusk: bool,
     /// The line for the table they sit at (`at`, any game).
@@ -252,7 +271,7 @@ impl Place<'_> {
     fn spots(&self) -> Spots {
         let mounted = self.spot.iter().any(|d| d.on_igloo());
         let ground = self.spot.iter().filter(|d| !d.on_igloo()).count() + usize::from(!self.cocoa.is_empty());
-        spots(!self.key.is_empty(), self.here, ground, mounted)
+        spots(!self.key.is_empty(), self.here, ground, mounted).with_words(self.words)
     }
 }
 
@@ -312,6 +331,7 @@ pub(super) fn of_friend(f: &Friend, court: bool, now: u64) -> Place<'_> {
         key: &f.key,
         owner: owner(f),
         card: &f.card,
+        words: 0.0,
         here: f.here,
         status: f.status,
         at_table: f.at_table && f.here,
@@ -342,12 +362,15 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
     if others.is_empty() {
         return None;
     }
-    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, at_table: false, at_holdem: false, standing: Some(y.standing), tusk, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: village.save.spot(), lantern: false, sparkler: false, cocoa: Vec::new(), crown: crown || star, star, at: None, holds: &talk.holds, court: talk.court.iter().any(String::is_empty) });
+    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, at_table: false, at_holdem: false, standing: Some(y.standing), words: 0.0, tusk, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: village.save.spot(), lantern: false, sparkler: false, cocoa: Vec::new(), crown: crown || star, star, at: None, holds: &talk.holds, court: talk.court.iter().any(String::is_empty) });
     let theirs = others.iter().map(|f| of_friend(f, talk.court.contains(&f.key), now));
     let mut places: Vec<Place> = me.into_iter().chain(theirs).collect();
     let keys: Vec<&str> = mine.map(|y| y.key.as_str()).into_iter().chain(others.iter().map(|f| f.key.as_str())).collect();
     let names: Vec<&str> = mine.map(|y| y.card.name.as_str()).into_iter().chain(others.iter().map(|f| f.card.name.as_str())).collect();
     hand_out(&mut places, &keys, &names, village.site);
+    for place in &mut places {
+        place.words = named(ui.painter(), place, egui::Color32::WHITE).map_or(0.0, |n| n.width);
+    }
     // Who sent the firework that is going off.
     let burst = village.burst.as_ref().and_then(|b| Some((keys.iter().position(|k| *k == b.by).map(|i| names[i])?, b.since)));
     let from = burst.map(|(name, _)| format!("FROM {}", name.to_uppercase()));
@@ -540,6 +563,26 @@ fn told_apart(owner: &str) -> String {
     owner.rsplit_once(" (@").map_or_else(|| owner.to_owned(), |(_, user)| format!("@{}", user.trim_end_matches(')')))
 }
 
+/// The words under a buddy: the emblem and level, the rank, the name.
+struct Named {
+    width: f32,
+    tag: f32,
+    mark: Option<levels::RankMark>,
+    name: std::sync::Arc<egui::Galley>,
+}
+
+/// None for someone whose level isn't known. A rank that would make the place
+/// wider than `NAMED` is left out.
+fn named(painter: &egui::Painter, place: &Place, color: egui::Color32) -> Option<Named> {
+    let standing = place.standing.as_ref()?;
+    let name = painter.layout_no_wrap(place.card.name.clone(), text_strong(14.0), color);
+    let tag = levels::rank_tag_width(painter, EMBLEM, standing);
+    let mark = levels::rank_mark(painter, place.card.buddy.species, standing, text_strong(14.0), color);
+    let plain = tag + 5.0 + name.size().x;
+    let mark = Some(mark).filter(|m| plain + m.width() <= NAMED);
+    Some(Named { width: plain + mark.as_ref().map_or(0.0, levels::RankMark::width), tag, mark, name })
+}
+
 /// One buddy outside, its ground `head` under the top of its place, its words
 /// `under` their usual line and itself `size` times as large as on the board,
 /// with what is out at its spot. Returns whether it was clicked, and whether
@@ -586,14 +629,15 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under):
         moving = true;
     }
     let color = if place.here { kit::pal::warm_white() } else { kit::pal::muted() };
-    match &place.standing {
-        Some(standing) => {
-            // The emblem and level, then the name, centred together.
-            let name = painter.layout_no_wrap(place.card.name.clone(), text_strong(14.0), color);
-            let tag = levels::rank_tag_width(painter, EMBLEM, standing);
-            let left = foot + vec2(-(tag + 5.0 + name.size().x) / 2.0, 13.0 + under);
+    let mut bar = None;
+    match place.standing.as_ref().zip(named(painter, place, color)) {
+        Some((standing, named)) => {
+            let Named { width, tag, mark, name } = named;
+            let before = mark.as_ref().map_or(0.0, levels::RankMark::width);
+            let left = foot + vec2(-width / 2.0, 13.0 + under);
             levels::rank_tag(painter, left, EMBLEM, standing);
-            painter.galley(left + vec2(tag + 5.0, -name.size().y / 2.0), name, color);
+            bar = mark.and_then(|m| m.paint(painter, left + vec2(tag + 5.0, 0.0)));
+            painter.galley(left + vec2(tag + 5.0 + before, -name.size().y / 2.0), name, color);
         }
         None => {
             painter.text(foot + vec2(0.0, 13.0 + under), Align2::CENTER_CENTER, &place.card.name, text_strong(14.0), color);
@@ -636,6 +680,7 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under):
         }
         ui.label(RichText::new("Click for the whole card").color(kit::accent()));
     });
+    levels::classified_hover(ui, bar);
     (clicked, moving)
 }
 
@@ -820,7 +865,7 @@ mod tests {
         use banada_core::village::Out;
         use crate::services::village::Site;
         let card = friend("Sam", 0).card;
-        let place = |key: &'static str| Place { key, owner: "x", card: &card, here: true, status: None, at_table: false, at_holdem: false, standing: None, tusk: false, at: None, holds: &[], court: false, pc: None, news: None, treats: false, song: None, spot: vec![], lantern: false, sparkler: false, cocoa: vec![], crown: false, star: false };
+        let place = |key: &'static str| Place { key, owner: "x", card: &card, here: true, status: None, at_table: false, at_holdem: false, standing: None, words: 0.0, tusk: false, at: None, holds: &[], court: false, pc: None, news: None, treats: false, song: None, spot: vec![], lantern: false, sparkler: false, cocoa: vec![], crown: false, star: false };
         let mut places = [place(""), place("sam"), place("jo")];
         let out = |thing, by: &str, left| Out { id: "p".into(), thing, by: by.into(), left };
         let news = banada_core::village::News {
@@ -846,7 +891,7 @@ mod tests {
         let card = friend("Sam", 0).card;
         for (i, a) in ground.iter().enumerate() {
             for b in &ground[i + 1..] {
-                let place = Place { key: "sam", owner: "x", card: &card, here: true, status: None, at_table: false, at_holdem: false, standing: None, tusk: false, at: None, holds: &[], court: false, pc: None, news: None, treats: false, song: None, spot: vec![*a, *b], lantern: false, sparkler: false, cocoa: vec!["Moose".into()], crown: false, star: false };
+                let place = Place { key: "sam", owner: "x", card: &card, here: true, status: None, at_table: false, at_holdem: false, standing: None, words: 0.0, tusk: false, at: None, holds: &[], court: false, pc: None, news: None, treats: false, song: None, spot: vec![*a, *b], lantern: false, sparkler: false, cocoa: vec!["Moose".into()], crown: false, star: false };
                 let at = place.spots();
                 assert_eq!(at.things.len(), 3);
                 assert!(at.things.windows(2).all(|w| w[1] - w[0] >= THING), "{a:?} {b:?}");
@@ -884,6 +929,20 @@ mod tests {
             // what stands on the other side.
             assert!(at.stands + (PLACE - 8.0) / 2.0 <= at.width);
         }
+    }
+
+    /// A long rank widens the place on both sides and moves all of it along.
+    #[test]
+    fn a_rank_and_name_fit_their_place() {
+        for (friend, here, things) in [(false, true, 0), (true, true, 0), (true, true, 2), (true, false, 1)] {
+            for words in [0.0, 60.0, 128.0, 190.0, NAMED] {
+                let (plain, at) = (spots(friend, here, things, false), spots(friend, here, things, false).with_words(words));
+                assert!(at.stands - words / 2.0 >= 0.0 && at.stands + words / 2.0 <= at.width, "{words}: {at:?}");
+                assert_eq!(at.igloo.map(|x| at.stands - x), plain.igloo.map(|x| plain.stands - x));
+                assert!(at.width >= plain.width);
+            }
+        }
+        assert_eq!(spots(true, true, 1, false).with_words(100.0), spots(true, true, 1, false));
     }
 
     #[test]

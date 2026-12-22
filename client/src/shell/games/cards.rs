@@ -674,7 +674,9 @@ impl Cards {
             let dressed = desk.dressed();
             let name = desk.name();
             let mut memories = desk.settings.get().buddy.memories.clone();
-            let lines = tale::sits_down(&mut memories, dressed.buddy.species, dressed.stage, &name, &crate::services::local_date());
+            let save = desk.igloo.get();
+            let enveloped = save.rank.is_master() && save.envelope.is_some();
+            let lines = tale::sits_down(&mut memories, dressed.buddy.species, dressed.stage, &name, enveloped, &crate::services::local_date());
             desk.settings.update(|s| s.buddy.memories = memories);
             Story { lines, at: 0, since: time }
         });

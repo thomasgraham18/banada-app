@@ -8,6 +8,11 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- **Legend badges:** your level now has a badge of its own: a beast for every prestige, in a frame that goes from
+  cracked ice to iron, steel and burning gold as you climb.
+- **Ranks:** buddies have military ranks, by the kind of animal and the level. Where there is room, a friend's
+  buddy wears it before its name, and the Levels page shows yours and the next one.
+- **After the last prestige:** something waits after the last prestige.
 - **Buddies fidget:** the fox, hare, lynx, polar bear, reindeer, sabertooth, mammoth, frost dragon, Fenrir,
   Cerberus and griffin now and then look around, stretch and yawn, scratch or groom, shift their weight and
   sniff the snow, at every age.

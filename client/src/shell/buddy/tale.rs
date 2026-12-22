@@ -120,7 +120,7 @@ fn walrus_picks(m: &mut Memories, lines: &[(&'static str, &str)]) -> Option<Stri
 /// What Mr. Walrus says instead of his greeting when the player sits down on
 /// their own: his name, once ever, to an Elder's player (three lines, see
 /// `named`); else on one visit a day a hint or a word of lore.
-pub fn sits_down(m: &mut Memories, species: Species, stage: Stage, name: &str, today: &str) -> Vec<String> {
+pub fn sits_down(m: &mut Memories, species: Species, stage: Stage, name: &str, enveloped: bool, today: &str) -> Vec<String> {
     if stage >= Stage::Elder && !m.walrus.named {
         m.walrus.day = today.to_owned();
         return walrus::NAME.iter().map(|l| (*l).to_owned()).collect();
@@ -131,7 +131,7 @@ pub fn sits_down(m: &mut Memories, species: Species, stage: Stage, name: &str, t
     m.walrus.day = today.to_owned();
     // A hint about their own buddy among every few words of lore.
     let hints = walrus::hints(species);
-    let lore: Vec<&str> = walrus::LORE.iter().chain(keeper::WALRUS).chain(keeper::WALRUS_ON_HUNTER).chain(if m.walrus.named { walrus::NAMED } else { &[] }).copied().collect();
+    let lore: Vec<&str> = walrus::LORE.iter().chain(keeper::WALRUS).chain(keeper::WALRUS_ON_HUNTER).chain(if m.walrus.named { walrus::NAMED } else { &[] }).chain(envelope_after(enveloped)).copied().collect();
     let mut lines = Vec::new();
     for (i, few) in lore.chunks(2).enumerate() {
         lines.extend(hints.get(i).map(|l| (*l, name)));
@@ -140,9 +140,17 @@ pub fn sits_down(m: &mut Memories, species: Species, stage: Stage, name: &str, t
     walrus_picks(m, &lines).into_iter().collect()
 }
 
+/// His word about the envelope, once the player's buddy has opened one.
+fn envelope_after(enveloped: bool) -> &'static [&'static str] {
+    if enveloped { walrus::ENVELOPE_AFTER } else { &[] }
+}
+
 /// A hint about one of the buddies at a friends' table.
-pub fn about_friends(m: &mut Memories, seated: &[(Species, String)]) -> Option<String> {
-    let lines: Vec<(&str, &str)> = seated.iter().flat_map(|(species, name)| walrus::hints(*species).iter().map(move |l| (*l, name.as_str()))).collect();
+pub fn about_friends(m: &mut Memories, seated: &[(Species, String)], enveloped: bool) -> Option<String> {
+    let mut lines: Vec<(&str, &str)> = seated.iter().flat_map(|(species, name)| walrus::hints(*species).iter().map(move |l| (*l, name.as_str()))).collect();
+    if !lines.is_empty() {
+        lines.extend(envelope_after(enveloped).iter().map(|l| (*l, "")));
+    }
     walrus_picks(m, &lines)
 }
 
@@ -187,6 +195,7 @@ pub fn pip(name: &str, dice: &mut Dice) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use banada_core::ranks::Branch;
     use crate::{services::settings::Settings, shell::buddy::talk};
     use banada_core::buddy::Temper;
 
@@ -231,7 +240,8 @@ mod tests {
             lines.extend(story.elder.iter().chain(walrus::hints(species)).copied());
             lines.push(villagers::nana_on(species));
         }
-        lines.extend([walrus::LORE, walrus::NAME, walrus::NAMED, villagers::NANA, villagers::PIP, keeper::ABOUT, keeper::NANA, keeper::PIP, keeper::WALRUS, keeper::SAYS, keeper::FOREMAN, keeper::WALRUS_ON_HUNTER, keeper::NANA_ON_HUNTER].into_iter().flatten().copied());
+        lines.extend([Branch::Army, Branch::Marines, Branch::Navy, Branch::AirForce].into_iter().flat_map(walrus::eagle).copied());
+        lines.extend([walrus::ENVELOPES, walrus::MAPLE, walrus::CLOSE, walrus::ENVELOPE_AFTER, walrus::LORE, walrus::NAME, walrus::NAMED, villagers::NANA, villagers::PIP, keeper::ABOUT, keeper::NANA, keeper::PIP, keeper::WALRUS, keeper::SAYS, keeper::FOREMAN, keeper::WALRUS_ON_HUNTER, keeper::NANA_ON_HUNTER].into_iter().flatten().copied());
         let bad: Vec<(usize, &str)> = lines
             .iter()
             .filter_map(|line| {
@@ -311,7 +321,7 @@ mod tests {
     #[test]
     fn mr_walrus_gives_his_name_once() {
         let mut m = Memories::default();
-        let at = |m: &mut Memories, stage, day: &str| sits_down(m, Species::Dragon, stage, "Biscuit", day);
+        let at = |m: &mut Memories, stage, day: &str| sits_down(m, Species::Dragon, stage, "Biscuit", false, day);
         let first = at(&mut m, Stage::Grown, "2027-01-01");
         assert!(first.len() == 1 && first[0].contains("Biscuit"), "{first:?}");
         assert!(at(&mut m, Stage::Grown, "2027-01-01").is_empty(), "one visit a day");
@@ -326,5 +336,18 @@ mod tests {
         }
         assert!(!lines.iter().any(|l| l == walrus::NAME[2]));
         assert!(walrus::NAMED.iter().all(|l| lines.iter().any(|said| said == l)));
+    }
+
+    #[test]
+    fn what_envelope() {
+        let said = |enveloped: bool| {
+            let mut m = Memories::default();
+            (1..60).flat_map(|d| sits_down(&mut m, Species::Dragon, Stage::Fledgling, "Biscuit", enveloped, &format!("day {d}"))).any(|l| l == walrus::ENVELOPE_AFTER[0])
+        };
+        assert!(said(true) && !said(false));
+        let mut m = Memories::default();
+        let seated = [(Species::Yeti, "Momo".to_owned())];
+        assert!((0..9).any(|_| about_friends(&mut m, &seated, true).is_some_and(|l| l == walrus::ENVELOPE_AFTER[0])));
+        assert!((0..9).all(|_| about_friends(&mut m, &seated, false).is_some_and(|l| l != walrus::ENVELOPE_AFTER[0])));
     }
 }

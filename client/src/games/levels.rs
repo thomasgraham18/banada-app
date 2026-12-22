@@ -3,7 +3,7 @@
 //! the last of a climb; after the tenth prestige every level costs the same
 //! and `master` counts them.
 
-use banada_core::{buddy::Standing, shells::Shells};
+use banada_core::{buddy::Standing, ranks::Envelope, shells::Shells};
 use serde::{Deserialize, Serialize};
 
 use super::{bricks, finishes, save::IglooSave};
@@ -64,7 +64,17 @@ pub fn things(save: &IglooSave) -> u32 {
 /// What friends are told: the card's post carries it.
 pub fn standing(save: &IglooSave) -> Standing {
     let r = &save.rank;
-    Standing { level: r.level(), prestige: r.prestige(), master: r.master, purse: save.shown(), things: things(save) }
+    Standing { level: r.level(), prestige: r.prestige(), master: r.master, purse: save.shown(), things: things(save), envelope: save.envelope.filter(|_| r.is_master()) }
+}
+
+/// A Master opens one of the two envelopes, once: it is never swapped. All of
+/// that moment goes through here, so that a scene can be hung on it.
+pub fn open_envelope(save: &mut IglooSave, pick: Envelope) -> bool {
+    if !save.rank.is_master() || save.envelope.is_some() {
+        return false;
+    }
+    save.envelope = Some(pick);
+    true
 }
 
 /// What level `l` of a climb costs to leave.
@@ -188,6 +198,16 @@ mod tests {
         assert!(!buy(&mut s, 2) && buy(&mut s, 1) && !buy(&mut s, 1));
         (s.shells, s.rank.master) = (Shells::MAX, u32::MAX - 3);
         assert_eq!(most(&s), 3);
+    }
+
+    #[test]
+    fn an_envelope_is_a_masters_and_is_opened_once() {
+        let mut s = rich(Shells::ZERO, 50, 9);
+        assert!(!open_envelope(&mut s, Envelope::Eagle) && standing(&s).envelope.is_none());
+        s.rank.prestige = PRESTIGES;
+        assert!(open_envelope(&mut s, Envelope::Maple));
+        assert!(!open_envelope(&mut s, Envelope::Eagle));
+        assert_eq!(standing(&s).envelope, Some(Envelope::Maple));
     }
 
     #[test]
