@@ -8,6 +8,8 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- **Optional music for Polar Pulse:** the owner can share recorded tracks for the Nights with approved friends.
+  Banada fetches them by itself; without them the Nights play as before.
 - **Spotify Jam invites:** start a Jam in Spotify, copy its invite link and press **Share Jam** on the music
   player. Friends on Banada are asked if they want to join, with a **Join** button on Home.
 - **Release Banada from Banada Admin:** the Health page shows what is new, asks once, and releases with a progress bar.
