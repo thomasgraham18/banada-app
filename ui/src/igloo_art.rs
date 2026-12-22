@@ -185,8 +185,81 @@ fn corner(item: Item) -> Option<Drawing> {
             ),
         ),
         Item::StringLights => string_lights(),
+        Item::PaperStar => Drawing::new(
+            "paper-star",
+            vec2(32.0, 40.0),
+            AMBER,
+            format!(
+                r##"<path d="M16 21 V39" fill="none"/><path d="M16 2 L19.3 10.5 L28.4 11 L21.3 16.7 L23.6 25.5 L16 20.6 L8.4 25.5 L10.7 16.7 L3.6 11 L12.7 10.5 Z"/><path d="M16 2 L19.3 10.5 L28.4 11 L21.3 16.7 L23.6 25.5 L16 20.6 L8.4 25.5 L10.7 16.7 L3.6 11 L12.7 10.5 Z" fill="{AM}" fill-opacity=".35" stroke="none"/><path d="M16 2 V20.6" fill="none" stroke-width="1"/>"##
+            ),
+        ),
+        Item::IceRink => Drawing::new(
+            "ice-rink",
+            vec2(96.0, 24.0),
+            ICE,
+            format!(
+                r##"<ellipse cx="48" cy="12" rx="46" ry="10"/><ellipse cx="48" cy="12" rx="46" ry="10" fill="{CY}" fill-opacity=".12" stroke="none"/><path d="M20 14 Q34 3 58 9 M36 18 Q62 20 76 10" fill="none" stroke="{WW}" stroke-width="1.3"/>"##
+            ),
+        ),
+        Item::Mailbox => Drawing::new(
+            "mailbox",
+            vec2(46.0, 58.0),
+            VIOLET,
+            format!(
+                r##"<path d="M17 36 V56 M23 36 V56 M10 56 H31" fill="none"/><path d="M5 36 V20 Q5 8 20 8 Q35 8 35 20 V36 Z"/><path d="M12 20 H28" fill="none"/><path d="M35 28 H40 V6" fill="none" stroke="{AM}"/><path d="M40 6 H29 V14 H40" stroke="{AM}"/>"##
+            ),
+        ),
+        Item::Kite => Drawing::new(
+            "kite",
+            vec2(44.0, 62.0),
+            MINT,
+            format!(
+                r##"<path d="M22 3 L37 20 L22 42 L7 20 Z"/><path d="M22 3 V42 M7 20 H37" fill="none" stroke-width="1.2"/><g fill="none" stroke="{VI}" stroke-width="1.6"><path d="M22 42 Q14 48 22 52 T24 61"/><path d="M14 43 L20 48 V43 L14 48 Z M22 49 L28 55 V49 L22 55 Z M17 55 L23 61 V55 L17 61 Z"/></g>"##
+            ),
+        ),
+        Item::Snowdrops => Drawing::new(
+            "snowdrops",
+            vec2(48.0, 40.0),
+            MINT,
+            format!(
+                r##"<path d="M14 36 Q11 13 17 10 Q21 9 21 14 M24 36 Q22 6 31 5 Q36 4 36 10 M33 36 Q35 20 40 19 Q44 18 44 22" fill="none"/><path d="M24 34 Q20 26 17 25 M27 34 Q30 26 33 24" fill="none" stroke-width="1.5"/><g fill="{WW}" stroke="{WW}" stroke-width="1"><path d="M21 13 Q15 17 16 25 Q19 24 19 21 Q21 27 23 21 Q23 24 26 25 Q27 17 21 13 Z"/><path d="M36 9 Q30 13 31 21 Q34 20 34 17 Q36 23 38 17 Q38 20 41 21 Q42 13 36 9 Z"/><path d="M44 21 Q39 24 40 31 Q42 30 42 28 Q44 33 46 28 Q46 30 48 31 Q49 24 44 21 Z"/></g><path d="M2 39 Q11 31 24 35 Q37 31 46 39" fill="none" stroke="{CY}"/>"##
+            ),
+        ),
+        Item::Campfire => campfire(false),
         _ => return None,
     })
+}
+
+/// Three crossed logs and a flame of two curves; `other`: the flame's second
+/// shape, for a flicker.
+fn campfire(other: bool) -> Drawing {
+    let (key, outer, inner) = if other {
+        ("campfire-b", "M28 36 C16 33 17 22 22 15 C23 21 26 22 28 22 C26 14 31 8 33 5 C33 16 42 20 40 28 C39 34 34 36 28 36 Z", "M28 36 C22 33 23 28 27 23 C28 27 34 28 33 32 C32 35 30 36 28 36 Z")
+    } else {
+        ("campfire", "M28 36 C16 34 15 24 21 19 C22 23 24 24 25 24 C22 15 27 8 29 3 C31 13 41 17 41 27 C41 33 35 36 28 36 Z", "M28 36 C22 35 23 29 29 21 C29 27 35 29 33 33 C32 35 30 36 28 36 Z")
+    };
+    Drawing::new(
+        key,
+        vec2(56.0, 50.0),
+        AMBER,
+        format!(
+            r##"<path d="{outer}"/><path d="{inner}" stroke="{VI}"/><g stroke="{VI}"><rect x="7" y="37" width="42" height="6" rx="3" transform="rotate(13 28 40)"/><rect x="7" y="37" width="42" height="6" rx="3" transform="rotate(-13 28 40)"/><rect x="14" y="43" width="28" height="6" rx="3"/></g>"##
+        ),
+    )
+}
+
+/// The kite in the sky over Home, with its line down to a peg at the bottom
+/// middle, so that it sways about the peg. Scene units: the peg is at 75 of
+/// its 150, the kite 52 to the right of it.
+fn kite_flying() -> Drawing {
+    Drawing::new(
+        "kite-flying",
+        vec2(150.0, 228.0),
+        MINT,
+        format!(
+            r##"<path d="M127 40 Q112 150 75 224" fill="none" stroke="{WW}" stroke-width="1"/><path d="M75 227 L77 217 M71 219 L83 222" fill="none" stroke="{VI}"/><path d="M127 4 L142 21 L127 44 L112 21 Z"/><path d="M127 4 V44 M112 21 H142" fill="none" stroke-width="1.2"/><g fill="none" stroke="{VI}" stroke-width="1.6"><path d="M127 44 Q139 52 132 60 T140 82"/><path d="M132 47 L138 55 L139 49 L131 53 Z M128 59 L136 63 V57 L128 65 Z M132 71 L140 77 L141 71 L132 77 Z"/></g>"##
+        ),
+    )
 }
 
 /// Over the dome of `buddy::paint_igloo` (404 x 190, from -12, which the
@@ -217,6 +290,28 @@ fn string_lights() -> Drawing {
 /// on `foot`; `k` = how big a unit of the scene is.
 pub fn paint_corner(painter: &Painter, item: Item, foot: Pos2, k: f32) {
     let Some(drawing) = corner(item) else { return };
+    let size = drawing.size * k;
+    drawing.paint(painter, Rect::from_min_size(foot - vec2(size.x / 2.0, size.y), size), 5.0, Pose::default());
+}
+
+/// The paper star on top of the dome of the igloo that `buddy::paint_igloo`
+/// drew in this rect; `k` = how big a unit of the scene is.
+pub fn paint_paper_star(painter: &Painter, igloo: Rect, k: f32) {
+    let top = igloo.min + vec2((BEAR_CX + 12.0) / 404.0 * igloo.width(), (BEAR_GROUND - BEAR_R) / 190.0 * igloo.height());
+    paint_corner(painter, Item::PaperStar, top + vec2(0.0, 2.0 * k), k);
+}
+
+/// The kite on its line, flown from the peg at `peg`, leaning by `angle`.
+pub fn paint_kite(painter: &Painter, peg: Pos2, k: f32, angle: f32) {
+    let drawing = kite_flying();
+    let size = drawing.size * k;
+    let rect = Rect::from_min_size(peg - vec2(size.x / 2.0, size.y), size);
+    drawing.paint(painter, rect, 4.0, Pose { angle, ..Pose::default() });
+}
+
+/// The campfire, with its flame in one of its two shapes.
+pub fn paint_campfire(painter: &Painter, foot: Pos2, k: f32, other: bool) {
+    let drawing = campfire(other);
     let size = drawing.size * k;
     drawing.paint(painter, Rect::from_min_size(foot - vec2(size.x / 2.0, size.y), size), 5.0, Pose::default());
 }
@@ -492,6 +587,7 @@ pub(crate) mod tests {
         all.extend(Moment::ALL.map(|m| keepsake(m, Glow::Mint)));
         all.extend(Item::ALL.iter().map(|i| picture(*i)));
         all.push(string_lights());
+        all.extend([campfire(true), kite_flying()]);
         all.extend([card_back(false), card_back(true)]);
         all.extend([Walrus::Calm, Walrus::Pleased, Walrus::Winking, Walrus::Surprised, Walrus::Thinking].map(walrus));
         all.extend((0..4).map(suit));

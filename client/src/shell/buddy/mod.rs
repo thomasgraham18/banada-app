@@ -17,6 +17,8 @@ mod lines;
 mod met;
 mod names;
 pub mod page;
+pub(in crate::shell) use page::day_words;
+mod corner;
 mod potter;
 mod quiz;
 mod smalltalk;
@@ -402,6 +404,8 @@ pub struct BuddyUi {
     moments: Vec<(Moment, bool)>,
     /// The habit of a moment just told, and since when it shows it.
     show_off: Option<(u8, Option<f64>)>,
+    /// The little ice rink is out: its short walk is a glide towards it.
+    rink: bool,
     /// It was just woken from a doze: it stretches.
     woke: Option<Instant>,
     /// Its page shows the ice around newly unlocked stages break: which
@@ -441,6 +445,7 @@ impl Default for BuddyUi {
             rerolling: false,
             up: None,
             mood: Mood::UpToDate,
+            rink: false,
             visitor: None,
             broke: false,
             chatting: false,
@@ -956,11 +961,8 @@ impl BuddyUi {
         if igloo.uses(Item::StringLights) {
             igloo_art::paint_string_lights(ui.painter(), place);
         }
-        for (item, x, down) in [(Item::FishingHole, 46.0, 10.0), (Item::Snowman, 128.0, 1.0), (Item::Sled, 214.0, 1.0)] {
-            if igloo.uses(item) {
-                igloo_art::paint_corner(ui.painter(), item, pos2(left + x, ground + down), 1.0);
-            }
-        }
+        corner::paint(ui, igloo, place, left, ground, moves);
+        self.rink = igloo.uses(Item::IceRink);
 
         let dressed = of(settings.get());
         let size = 92.0 * dressed.relative_size();
@@ -1152,6 +1154,9 @@ impl BuddyUi {
         let clash = tricks && (start < length || start > 21.0 - trick);
         let rest = every - at;
         let mut act = if clash { Act { next: rest, ..Act::default() } } else { Self::habit(habit, at as f32, size, rest) };
+        if self.rink && habit == potter::SHUFFLE {
+            act = act.glide(at as f32 / potter::length(habit));
+        }
         if tricks {
             if to_window(time) > 21.0 - trick {
                 // What the habit before it left stays.
@@ -1592,6 +1597,18 @@ fn paint_igloo(painter: &egui::Painter, at: Pos2, awake: bool) -> f32 {
     let height = 420.0 * 190.0 / 404.0;
     art::paint_igloo(painter, Rect::from_min_size(at + vec2(0.0, (210.0 - height) / 2.0), vec2(420.0, height)), awake);
     height
+}
+
+impl Act {
+    /// The short walk the other way, towards the rink, without the waddle.
+    /// `t`: how far through it.
+    fn glide(mut self, t: f32) -> Act {
+        if t < 1.0 {
+            // It faces where it goes: there first, then back.
+            (self.x, self.angle, self.turned) = (-self.x, 0.0, t > 0.5);
+        }
+        self
+    }
 }
 
 /// The top of Home while nobody stands at the door.

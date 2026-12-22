@@ -21,6 +21,9 @@ const ANGEL_STAYS: f32 = 6.0;
 /// Pixels below are those of a buddy of this size.
 const GROWN: f32 = 92.0;
 
+/// The short walk away and back.
+pub const SHUFFLE: u8 = 4;
+
 /// The habit a moment brings.
 pub fn of(moment: Moment) -> u8 {
     BASE + 1 + moment as u8

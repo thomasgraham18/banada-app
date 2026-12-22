@@ -202,6 +202,14 @@ impl App {
                 });
                 self.test_state()
             }
+            // The Snow Market only: what has arrived and what rests.
+            "month" => {
+                let month = first.ok_or("Which month? As 2027-03.")?;
+                if !self.games.pretend_month(month) {
+                    return Err(format!("Want a month as 2027-03, not {month}."));
+                }
+                Ok(json!(month))
+            }
             "sharing" => {
                 self.need_buddy()?;
                 self.settings.update(|s| s.optins_seen.clear());
@@ -274,7 +282,7 @@ impl App {
                 self.test_state()
             }
             "state" => self.test_state(),
-            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, sharing, visit <friend> [shells|sardine|footprints] [wander] [days ago], visit-answer <word>, winter, state.".into()),
+            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, month <yyyy-mm>, sharing, visit <friend> [shells|sardine|footprints] [wander] [days ago], visit-answer <word>, winter, state.".into()),
         }
     }
 

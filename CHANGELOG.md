@@ -10,6 +10,9 @@ MINOR for features or breaking changes and PATCH for fixes).
 ### Added
 - **Your buddy picks things up as it grows.** Between its stages come four little moments: a new habit, a few new things to
   say, a keepsake on its page and a mark on its growing-up line.
+- **A new Snow Market thing every month.** From December: a paper star for the top of the igloo, a little ice rink, a snow
+  mailbox, a kite, snowdrops and a campfire. This month's has its own card at the top of the market. Three things fit on
+  the ground by the igloo at once; setting out a fourth brings the oldest inside.
 
 ### Changed
 - **Your buddy is awake when everything is up to date.** It potters about by the igloo (looks around, pokes the snow, hops,

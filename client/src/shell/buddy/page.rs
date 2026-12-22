@@ -510,7 +510,7 @@ fn moment_marks(ui: &egui::Ui, points: u32, line: f32, middle: impl Fn(usize) ->
 }
 
 /// "22 Dec 2026", from "2026-12-22".
-fn day_words(day: &str) -> Option<String> {
+pub(in crate::shell) fn day_words(day: &str) -> Option<String> {
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     let mut parts = day.split('-');
     let (year, month, day) = (parts.next()?, parts.next()?.parse::<usize>().ok()?, parts.next()?.parse::<u32>().ok()?);
