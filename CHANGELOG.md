@@ -29,6 +29,9 @@ Semantic Versioning.
 
 ### Changed
 
+- **Auras in 3D:** your buddy's aura is now solid like your buddy: fire with sparks, waves over the ground, lightning or a
+  blizzard, going round behind it and in front of it. Everyone keeps the aura and colours they have.
+- **Mr. Walrus is Banada's icon now**, as a shiny 3D sticker: on the taskbar, the desktop shortcut and the installer.
 - **Banada Admin and Banada Panel have a new layout.** Open columns that fill a wide screen, a glowing outline only
   on what matters most, bigger on big screens, and a Compact switch. Buddies shows your friend's buddy big and
   moving, Mods & files opens a pack beside its list, and the Server page shows whether it runs on every tab.
@@ -69,6 +72,8 @@ Semantic Versioning.
 - **Igloo 21:** the house rules are one short line each, not one long paragraph.
 - **Smooth buddies:** your graphics card draws the buddies, Mr. Walrus and Ellie Mae now, five times as smoothly or more.
   One move flows into the next, and a buddy that just stands there looks around, blinks and sways its tail.
+- **Mr. Walrus at his tables:** he deals the cards, counts the chips, groans when you beat him and tips his visor to a
+  blackjack.
 - **The icon by the clock:** its explanation says what the amber dot means and how to find the icon.
 - **Plainer words** around the app: the Pantry's treat jar, Polar Pulse's checkpoints, Settings, the Snow Market and more.
 

@@ -263,6 +263,7 @@ impl Screen for PotTable {
             Some(1..) => Walrus::Pleased,
             Some(..=-1) => Walrus::Winking,
             _ if busy && self.cloth.open => Walrus::Thinking,
+            _ if busy => Walrus::Dealing,
             _ => Walrus::Calm,
         };
         let baize = Baize { cloth: &self.cloth, reactions: &self.reactions, moves: table.moves, aurora: false, time };
