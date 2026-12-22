@@ -204,7 +204,7 @@ fn habits_card(ui: &mut egui::Ui, cx: &mut Cx) {
         if sign_in::offered(cx.settings.get()) && super::buddy::has_buddy(cx.settings.get()) {
             let mut table = !cx.settings.get().skip_table_news;
             let news = ui
-                .checkbox(&mut table, "Tell me when a friend sits down at Igloo 21")
+                .checkbox(&mut table, "Tell me when a friend sits down at a card table")
                 .on_hover_text("A Windows pop-up, at most every half hour for each friend. Do Not Disturb stops it too.");
             if news.changed() {
                 cx.settings.update(|s| s.skip_table_news = !table);

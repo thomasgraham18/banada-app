@@ -103,6 +103,7 @@ impl Games {
     pub fn hidden(&mut self) {
         self.bricks.hidden();
         self.cards.table.left();
+        self.holdem.hidden();
     }
 
     /// The friends' table is on screen.
@@ -117,6 +118,16 @@ impl Games {
         self.crown = crown;
         self.cards.table.poll(ctx, &mut self.igloo, notes);
         self.cards.table.stranger(friends)
+    }
+
+    /// Hold'em's friends' table is on screen.
+    pub fn at_holdem_table(&self) -> bool {
+        self.holdem.at_friends_table()
+    }
+
+    /// The same as `poll_table`, for Igloo Hold'em's table.
+    pub fn poll_holdem(&mut self, ctx: &egui::Context, friends: &[Friend], notes: &mut Notifications) -> bool {
+        self.holdem.poll(ctx, friends, &mut self.igloo, notes)
     }
 
     /// Every frame: the day's shells, what growing up brings, and Brick by
@@ -282,6 +293,10 @@ impl Games {
             self.holdem.preview(state, &mut self.igloo, settings, friends);
             poker = Some(Page::Holdem);
         }
+        for state in words.iter().filter_map(|w| w.strip_prefix("holdem-")) {
+            self.holdem.preview_friends(state, &mut self.igloo, settings, friends);
+            poker = Some(Page::Holdem);
+        }
         bricks.or(hands).or(poker).or_else(|| words.contains(&"market").then_some(Page::SnowMarket))
     }
 
@@ -294,6 +309,12 @@ impl Games {
     /// The states `do poker` knows.
     #[cfg(feature = "ui-testing")]
     pub const HOLDEM_STATES: [&'static str; 6] = holdem::STATES;
+
+    /// UI testing: `do holdem <state>` (`Holdem::preview_friends`).
+    #[cfg(feature = "ui-testing")]
+    pub fn test_holdem_friends(&mut self, state: &str, settings: &mut SettingsStore, friends: &mut crate::services::friends::Friends) {
+        self.holdem.preview_friends(state, &mut self.igloo, settings, friends);
+    }
 
     /// UI testing: `do table <state>` (`Cards::show_table`).
     #[cfg(feature = "ui-testing")]

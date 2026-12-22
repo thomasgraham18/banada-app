@@ -222,6 +222,10 @@ struct Place<'a> {
     status: Option<Doing>,
     /// Sitting at Igloo 21's friends' table.
     at_table: bool,
+    /// Sitting at Hold'em's.
+    at_holdem: bool,
+    /// Holds Hold'em's Lucky Tusk.
+    tusk: bool,
     pc: Option<&'a PcCard>,
     /// Only while it is fresh.
     news: Option<&'a PackNews>,
@@ -242,7 +246,11 @@ struct Place<'a> {
 impl Place<'_> {
     /// The line under its name.
     fn doing(&self) -> Option<&'static str> {
-        if self.at_table { Some("At the Igloo 21 table") } else { self.status.map(Doing::label) }
+        match () {
+            _ if self.at_table => Some("At the Igloo 21 table"),
+            _ if self.at_holdem => Some("At the Hold'em table"),
+            _ => self.status.map(Doing::label),
+        }
     }
 
     fn dressed(&self) -> Dressed {
@@ -310,11 +318,11 @@ fn stands(people: usize, built: &[Project]) -> Vec<Stand> {
 /// of the friend the player sends their buddy to, and the treat to go with it.
 /// `short`: the window is low, so the village is drawn smaller.
 #[allow(clippy::too_many_arguments)]
-pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &Scene, moves: bool, now: u64, outing: &Outing, short: bool, crown: bool) -> Option<(String, Option<Treat>)> {
+pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &Scene, moves: bool, now: u64, outing: &Outing, short: bool, (crown, tusk): (bool, bool)) -> Option<(String, Option<Treat>)> {
     if others.is_empty() {
         return None;
     }
-    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, at_table: false, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: village.save.spot(), lantern: false, sparkler: false, cocoa: Vec::new(), crown });
+    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, at_table: false, at_holdem: false, tusk, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: village.save.spot(), lantern: false, sparkler: false, cocoa: Vec::new(), crown });
     let theirs = others.iter().map(|f| Place {
         key: &f.key,
         owner: owner(f),
@@ -322,6 +330,8 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
         here: f.here,
         status: f.status,
         at_table: f.at_table && f.here,
+        at_holdem: f.at_holdem && f.here,
+        tusk: f.tusk,
         pc: f.pc.as_ref(),
         news: f.news.as_ref().filter(|n| n.fresh(now)),
         song: f.song.as_ref().filter(|_| f.here),
@@ -546,6 +556,10 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under):
     }
     let stand = super::standing(&dressed, foot, SIZE * size * dressed.relative_size());
     art::paint_stage(painter, &dressed, stand, SIZE * size, Pose { alpha, ..Pose::default() }, time);
+    // The Lucky Tusk stands beside whoever holds it.
+    if place.tusk {
+        banada_ui::igloo_art::paint_tusk(&dimmed, foot + vec2(SIZE * size * 0.46, 0.0), 30.0 * size);
+    }
     if place.sparkler {
         village_row::paint_sparkler(&dimmed, foot, size, village);
         moving = true;
@@ -879,7 +893,7 @@ mod tests {
         use banada_core::village::Out;
         use crate::services::village::Site;
         let card = friend("Sam", 0).card;
-        let place = |key: &'static str| Place { key, owner: "x", card: &card, here: true, status: None, at_table: false, pc: None, news: None, treats: false, song: None, spot: vec![], lantern: false, sparkler: false, cocoa: vec![], crown: false };
+        let place = |key: &'static str| Place { key, owner: "x", card: &card, here: true, status: None, at_table: false, at_holdem: false, tusk: false, pc: None, news: None, treats: false, song: None, spot: vec![], lantern: false, sparkler: false, cocoa: vec![], crown: false };
         let mut places = [place(""), place("sam"), place("jo")];
         let out = |thing, by: &str, left| Out { id: "p".into(), thing, by: by.into(), left };
         let news = banada_core::village::News {
@@ -905,7 +919,7 @@ mod tests {
         let card = friend("Sam", 0).card;
         for (i, a) in ground.iter().enumerate() {
             for b in &ground[i + 1..] {
-                let place = Place { key: "sam", owner: "x", card: &card, here: true, status: None, at_table: false, pc: None, news: None, treats: false, song: None, spot: vec![*a, *b], lantern: false, sparkler: false, cocoa: vec!["Moose".into()], crown: false };
+                let place = Place { key: "sam", owner: "x", card: &card, here: true, status: None, at_table: false, at_holdem: false, tusk: false, pc: None, news: None, treats: false, song: None, spot: vec![*a, *b], lantern: false, sparkler: false, cocoa: vec!["Moose".into()], crown: false };
                 let at = place.spots();
                 assert_eq!(at.things.len(), 3);
                 assert!(at.things.windows(2).all(|w| w[1] - w[0] >= THING), "{a:?} {b:?}");
@@ -968,7 +982,7 @@ mod tests {
             for short in [false, true] {
                 let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(700.0, 900.0))), ..Default::default() }, |ui| {
                     let top = ui.cursor().top();
-                    assert_eq!(show(ui, Some(&mine), others, &scene, true, 100, &outing, short, false), None);
+                    assert_eq!(show(ui, Some(&mine), others, &scene, true, 100, &outing, short, (false, false)), None);
                     used = ui.cursor().top() - top;
                 });
                 out.textures_delta.clear();

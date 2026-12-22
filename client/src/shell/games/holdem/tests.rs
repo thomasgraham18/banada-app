@@ -76,10 +76,11 @@ fn every_state_says_what_it_should() {
 fn the_page_is_open_from_the_start_and_solo_from_day_four() {
     let mut rig = Rig::new("new");
     rig.settings.update(|s| (s.buddy.gradual, s.buddy.days) = (Some(true), 1));
+    rig.settings.update(|s| s.sign_in_ready = true);
     // Before day four the friends' table is what it opens on.
     rig.page = Holdem::default();
     let said = rig.frames(3);
-    assert!(said.contains("The friends' table opens here soon."), "{said}");
+    assert!(said.contains("Sign in with Discord to sit at the friends' table."), "{said}");
     rig.page.side = Some(Side::Solo);
     let said = rig.frames(3);
     assert!(said.contains("Solo opens in a few days.") && !said.to_lowercase().contains("who's playing?"), "{said}");

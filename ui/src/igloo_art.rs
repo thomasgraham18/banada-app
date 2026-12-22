@@ -3,7 +3,7 @@
 //! pieces. All original; line colours are the tokens'.
 
 use banada_core::buddy::{Glow, Moment};
-use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Vec2};
+use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Stroke, Vec2};
 
 use crate::{
     buddy::{feet, paint_buddy, Dressed, BEAR_CX, BEAR_GROUND, BEAR_R},
@@ -597,6 +597,17 @@ fn walrus(face: Walrus) -> Drawing {
         r##"<path d="M22 188 Q20 120 66 104 H174 Q220 120 218 188 Z"/><path d="M92 132 L76 188 M148 132 L164 188" fill="none" stroke-width="1.5" opacity=".6"/><path d="M66 86 Q56 24 120 20 Q184 24 174 86 Q184 118 160 130 Q120 142 80 130 Q56 118 66 86 Z"/><path d="M104 40 Q120 34 136 40 M110 48 Q120 44 130 48" fill="none" stroke-width="1.5" opacity=".7"/>{eyes}<path d="M120 154 L104 145 V164 Z M120 154 L136 145 V164 Z" stroke="{AM}"/><circle cx="120" cy="154" r="3.5" stroke="{AM}"/><path d="M96 114 Q93 146 103 166 Q111 146 111 116 Z" stroke="{WW}"/><path d="M144 114 Q147 146 137 166 Q129 146 129 116 Z" stroke="{WW}"/><ellipse cx="98" cy="102" rx="24" ry="19"/><ellipse cx="142" cy="102" rx="24" ry="19"/><path d="M108 82 Q120 76 132 82 Q130 93 120 94 Q110 93 108 82 Z"/>{whiskers}<path d="M8 188 Q10 164 40 162 Q66 164 70 188 M26 188 V178 M40 188 V176 M54 188 V178"/><path d="M232 188 Q230 164 200 162 Q174 164 170 188 M214 188 V178 M200 188 V176 M186 188 V178"/>"##
     );
     Drawing { line: 2.4, ..Drawing::new(key, WALRUS, crate::pal::violet(), svg) }
+}
+
+/// The Lucky Tusk: one walrus tusk in line style, `height` tall, its point
+/// down and its middle above `foot`. The band at the root says it is a prize.
+pub fn paint_tusk(painter: &Painter, foot: Pos2, height: f32) {
+    let at = |x: f32, y: f32| foot + vec2((x - 0.36) * height * 0.9, (y - 1.0) * height);
+    // Down the outer side to the point, and back up the inner one.
+    let outline = [(0.08, 0.0), (0.05, 0.3), (0.13, 0.6), (0.32, 0.85), (0.72, 1.0), (0.55, 0.72), (0.48, 0.45), (0.50, 0.2), (0.52, 0.0), (0.08, 0.0)];
+    let line = (height / 14.0).clamp(1.0, 2.0);
+    crate::paint::neon_line(painter, outline.iter().map(|&(x, y)| at(x, y)).collect(), line, crate::pal::warm_white());
+    painter.line_segment([at(0.06, 0.2), at(0.50, 0.2)], Stroke::new(line, crate::pal::amber()));
 }
 
 /// The Old Walrus behind its table, whose edge is `foot`'s height.

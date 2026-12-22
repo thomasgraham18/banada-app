@@ -46,7 +46,7 @@ use crate::{
         games_running::GameWatch,
         optins,
         doorbell::Doorbell,
-        friends::{self, Friends, Mine},
+        friends::{self, CardTable, Friends, Mine},
         pc,
         tasks::{Ended, Tasks},
         updates::Updates,
@@ -769,12 +769,16 @@ impl App {
         }
     }
 
-    /// A friend sat down at Igloo 21's friends' table. Not for someone who is
-    /// looking at that table, or who switched it off.
+    /// A friend sat down at a card table. Not for someone who is looking at
+    /// that table, or who switched it off.
     fn table_news(&mut self, ctx: &egui::Context) {
-        let sat = self.friends.sat_down();
+        let mut sat = self.friends.sat_down();
         let settings = self.settings.get();
-        if sat.is_empty() || settings.skip_table_news || !buddy::has_buddy(settings) || self.games.at_friends_table() {
+        sat.retain(|(_, table)| !match table {
+            CardTable::Igloo21 => self.games.at_friends_table(),
+            CardTable::Holdem => self.games.at_holdem_table(),
+        });
+        if sat.is_empty() || settings.skip_table_news || !buddy::has_buddy(settings) {
             return;
         }
         let (title, body) = sat_down_news(&sat);
@@ -916,7 +920,9 @@ impl App {
             }
         }
         // After `hidden`: the seat it gives up is said at once.
-        if self.games.poll_table(ctx, self.friends.others(), self.friends.crown(), &mut self.notes) {
+        let cards = self.games.poll_table(ctx, self.friends.others(), self.friends.crown(), &mut self.notes);
+        let holdem = self.games.poll_holdem(ctx, self.friends.others(), &mut self.notes);
+        if cards || holdem {
             self.friends.ask_now();
         }
         self.table_news(ctx);
@@ -1750,14 +1756,20 @@ pub fn hosts(friends: &[banada_core::buddy::Friend]) -> Vec<(String, String, ban
     friends.iter().filter(|f| f.here).filter_map(|f| Some((f.key.clone(), buddy::lineup::owner(f).to_owned(), f.jam.clone()?))).collect()
 }
 
-/// Who sat down at the friends' table, in a title and a line.
-fn sat_down_news(sat: &[banada_core::buddy::Friend]) -> (String, String) {
+/// Who sat down at a card table, in a title and a line.
+fn sat_down_news(sat: &[(banada_core::buddy::Friend, CardTable)]) -> (String, String) {
     let who = match sat {
-        [one] => format!("{} is", buddy::lineup::owner(one)),
-        [one, two] => format!("{} and {} are", buddy::lineup::owner(one), buddy::lineup::owner(two)),
+        [(one, _)] => format!("{} is", buddy::lineup::owner(one)),
+        [(one, _), (two, _)] => format!("{} and {} are", buddy::lineup::owner(one), buddy::lineup::owner(two)),
         _ => format!("{} friends are", sat.len()),
     };
-    (format!("{who} at the Igloo 21 table"), "Pull up a chair and play a round.".into())
+    let first = sat.first().map(|s| s.1);
+    let (table, line) = match first.filter(|t| sat.iter().all(|s| s.1 == *t)) {
+        Some(CardTable::Igloo21) => ("the Igloo 21 table", "Pull up a chair and play a round."),
+        Some(CardTable::Holdem) => ("the Hold'em table", "There's a seat at Igloo Hold'em."),
+        None => ("the card tables", "Pull up a chair."),
+    };
+    (format!("{who} at {table}"), line.into())
 }
 
 /// One notification per pack per new version, remembered in settings so

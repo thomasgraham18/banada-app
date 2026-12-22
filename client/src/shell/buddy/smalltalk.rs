@@ -508,6 +508,11 @@ pub const TOPICS: &[Topic] = &[
     topic(Remark, 6, &[Best(3000)], &["{best} metres. There should be a statue. Of us. Lying down."]),
     topic(Remark, 7, &[Pets(10)], &["You've patted me {pets} times. Not that I'm counting. {pets}.", "My head has a favourite hand. It's yours."]),
 
+    // ------------------------------------- Remarks: cards with friends ---
+    topic(Remark, 4, &[Days(4)], &["I've been practising my blank face for poker. Is it working?", "A hand of Hold'em later? I'll sit next to you and breathe quietly."]),
+    topic(Remark, 4, &[Days(4), Is(Brave)], &["All in! Sorry. I've been wanting to say that all day."]),
+    topic(Remark, 4, &[Days(4), Is(Nosy)], &["At cards, everyone's face says something. I write it all down."]),
+
     // ------------------------------------- Remarks: old jokes come back ---
     topic(Remark, 5, &[Heard("fish")], &["Sometimes I still smell that fish. Good times.", "I'm looking for a new fish spot. You didn't hear that."]),
     topic(Remark, 5, &[Heard("brick")], &["Brick forty-two says hi."]),

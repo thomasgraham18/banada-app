@@ -32,6 +32,10 @@ pub struct Seat {
     pub said: Option<(String, f64)>,
     /// How much of its time to act is left, 0 to 1.
     pub clock: Option<f32>,
+    /// A small word over the seat: a buddy playing for its owner, or away.
+    pub note: Option<&'static str>,
+    /// It holds the Lucky Tusk.
+    pub tusk: bool,
 }
 
 pub struct Scene<'a> {
@@ -269,7 +273,7 @@ impl Felt {
         let fade = |c: Color32| if dim { c.gamma_multiply(0.5) } else { c };
         let turn = view.turn == Some(seat) && !busy;
         let (buddy, text_wide) = (44.0 * u, 82.0 * u);
-        let block = Rect::from_min_max(pos2(foot.x - (buddy + 6.0 + text_wide) / 2.0, foot.y - 48.0 * u), pos2(foot.x + (buddy + 6.0 + text_wide) / 2.0, foot.y - 2.0));
+        let block = Rect::from_min_max(pos2(foot.x - (buddy + 6.0 + text_wide) / 2.0, foot.y - 51.0 * u), pos2(foot.x + (buddy + 6.0 + text_wide) / 2.0, foot.y - 2.0));
         if turn || winner {
             painter.rect_filled(block, 0, kit::look().ground);
             kit::paint::neon_rect(painter, block, 1.5, if winner { kit::pal::mint() } else { kit::accent() }, 0.6);
@@ -277,7 +281,8 @@ impl Felt {
             painter.rect_filled(block, 0, kit::look().ground.gamma_multiply(0.9));
         }
         if let Some(part) = info.clock {
-            let y = block.bottom() - 2.0;
+            // Just under the block, clear of its last line.
+            let y = block.bottom() + 1.5;
             painter.hline(block.left()..=block.right(), y, Stroke::new(3.0, kit::look().track));
             kit::paint::neon_line(painter, vec![pos2(block.left(), y), pos2(block.left() + block.width() * part.clamp(0.0, 1.0), y)], 3.0, kit::accent());
         }
@@ -319,6 +324,14 @@ impl Felt {
             painter.text(c, Align2::CENTER_CENTER, "D", mono((10.0 * u).max(9.0)), kit::pal::warm_white());
         }
 
+        // Over the cards, out of the way of everything else.
+        if let Some(note) = info.note {
+            let galley = painter.layout_no_wrap(note.to_uppercase(), mono((9.0 * u).max(8.5)), kit::pal::muted());
+            let p = pos2((foot.x - galley.size().x / 2.0).clamp(rect.left() + 3.0, rect.right() - galley.size().x - 3.0), cards_bottom - size.y - galley.size().y - 1.0);
+            painter.rect_filled(Rect::from_min_size(p, galley.size()).expand2(vec2(3.0, 0.0)), 0, kit::look().ground);
+            painter.galley(p, galley, kit::pal::muted());
+        }
+
         // The buddy, and its tell.
         if let Some(d) = &info.look {
             let grown = buddy * (0.65 + 0.35 * d.relative_size().min(1.0));
@@ -358,7 +371,13 @@ impl Felt {
         let x = block.left() + buddy + 7.0;
         let small = (11.0 * u).max(10.0);
         let name_color = if mine.is_some() { kit::accent() } else { kit::pal::warm_white() };
-        kit::paint::text_elided(painter, pos2(x, block.top() + 10.0 * u), &info.name, text_strong((12.5 * u).max(11.0)), fade(name_color), block.right() - x - 2.0);
+        let tusk = if info.tusk { 12.0 * u } else { 0.0 };
+        let room = block.right() - x - 2.0 - tusk;
+        kit::paint::text_elided(painter, pos2(x, block.top() + 10.0 * u), &info.name, text_strong((12.5 * u).max(11.0)), fade(name_color), room);
+        if info.tusk {
+            let wide = painter.layout_no_wrap(info.name.clone(), text_strong((12.5 * u).max(11.0)), name_color).size().x.min(room);
+            igloo_art::paint_tusk(painter, pos2(x + wide + 7.0 * u, block.top() + 17.0 * u), 15.0 * u);
+        }
         let chips = if gone { "Out".to_owned() } else { thousands(spot.stack) };
         painter.text(pos2(x, block.top() + 19.0 * u), Align2::LEFT_TOP, chips, mono(small), fade(kit::pal::text()));
         let doing = match spot.last {
@@ -374,7 +393,7 @@ impl Felt {
             None => String::new(),
         };
         let color = if spot.all_in { kit::pal::amber() } else { kit::pal::muted() };
-        painter.text(pos2(x, block.top() + 32.0 * u), Align2::LEFT_TOP, doing.to_uppercase(), mono((9.5 * u).max(9.0)), color);
+        painter.text(pos2(x, block.top() + 31.0 * u), Align2::LEFT_TOP, doing.to_uppercase(), mono((9.5 * u).max(9.0)), color);
     }
 }
 
@@ -384,7 +403,7 @@ pub fn place(ui: &mut egui::Ui, under: f32) -> Rect {
     let used = ui.next_widget_position().y - ui.min_rect().top() + kit::PAGE_MARGIN_TOP;
     let room = ui.clip_rect().height() - used - under;
     let width = ui.available_width().min(1100.0);
-    let height = room.clamp(270.0, (width * 0.52).max(270.0));
+    let height = room.clamp(248.0, (width * 0.52).max(248.0));
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     Rect::from_min_size(pos2(row.center().x - width / 2.0, row.top()), vec2(width, height))
 }

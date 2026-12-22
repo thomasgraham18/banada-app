@@ -103,6 +103,8 @@ struct Answer {
     village: Option<News>,
     /// The player wears the crown of the hands of the day.
     crown: bool,
+    /// The player holds Hold'em's Lucky Tusk.
+    tusk: bool,
     /// Which session it was for (`account::is_current`).
     turn: u64,
 }
@@ -165,6 +167,27 @@ fn read_visit(status: u16, answer: &[u8]) -> (Sent, bool) {
     (sent, false)
 }
 
+/// The two tables a friend can be at.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CardTable {
+    Igloo21,
+    Holdem,
+}
+
+impl CardTable {
+    fn seats(self, friend: &Friend) -> bool {
+        match self {
+            CardTable::Igloo21 => friend.at_table,
+            CardTable::Holdem => friend.at_holdem,
+        }
+    }
+}
+
+/// The player's own `"tusk": true` in the lineup's answer.
+fn parse_tusk(answer: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(answer).ok().and_then(|a| a.get("tusk")?.as_bool()).unwrap_or(false)
+}
+
 /// The player's own `"crown": true` in the lineup's answer.
 fn parse_crown(answer: &[u8]) -> bool {
     serde_json::from_slice::<serde_json::Value>(answer).ok().and_then(|a| a.get("crown")?.as_bool()).unwrap_or(false)
@@ -207,6 +230,8 @@ pub struct Friends {
     mine: Option<Mine>,
     /// The player's own crown, as the last answer had it.
     crown: bool,
+    /// And whether the Lucky Tusk is theirs.
+    tusk: bool,
     /// The owner's gifts from the last answer, for the shell.
     gifts: Vec<Gift>,
     /// Gift ids put in, for the next post.
@@ -227,7 +252,7 @@ pub struct Friends {
     /// PCs together.
     rides: Vec<NightBest>,
     /// Who just sat down at Igloo 21's friends' table, for the shell.
-    sat: Vec<Friend>,
+    sat: Vec<(Friend, CardTable)>,
     /// When that was last told, by their key.
     sat_told: HashMap<String, Instant>,
     visiting: Visiting,
@@ -259,7 +284,7 @@ impl Default for Friends {
             match status {
                 200 => {
                     let friends = parse_lineup(&answer).ok_or_else(|| "the answer isn't a lineup".to_owned())?;
-                    Ok(Answer { friends, keys: parse_lineup_keys(&answer), me: parse_me(&answer), gifts: parse_gifts(&answer), visits: parse_visits(&answer), backs: parse_backs(&answer), taken: parse_taken(&answer), wipe: parse_wipe(&answer), crown: parse_crown(&answer), village: parse_village(&answer), waiting: false, turn })
+                    Ok(Answer { friends, keys: parse_lineup_keys(&answer), me: parse_me(&answer), gifts: parse_gifts(&answer), visits: parse_visits(&answer), backs: parse_backs(&answer), taken: parse_taken(&answer), wipe: parse_wipe(&answer), crown: parse_crown(&answer), tusk: parse_tusk(&answer), village: parse_village(&answer), waiting: false, turn })
                 }
                 403 => Ok(Answer { waiting: true, turn, ..Answer::default() }),
                 _ => Err(format!("the site answered {status}")),
@@ -286,6 +311,7 @@ impl Friends {
             came: None,
             mine: None,
             crown: false,
+            tusk: false,
             gifts: Vec::new(),
             got: Vec::new(),
             taken: Vec::new(),
@@ -452,6 +478,11 @@ impl Friends {
         self.crown
     }
 
+    /// Is the Lucky Tusk the player's?
+    pub fn tusk(&self) -> bool {
+        self.tusk
+    }
+
     /// Does this friend? (By lineup key; empty is the player.)
     pub fn crowned(&self, key: &str) -> bool {
         if key.is_empty() { self.crown } else { self.list.iter().any(|f| f.key == key && f.crown) }
@@ -504,9 +535,10 @@ impl Friends {
         self.came.as_ref().filter(|(_, at)| at.elapsed() < JUST_CAME).map(|(f, _)| f)
     }
 
-    /// Who sat down at Igloo 21's friends' table since the last look: not who
-    /// was there already when Banada started, nor again within half an hour.
-    pub fn sat_down(&mut self) -> Vec<Friend> {
+    /// Who sat down at a card table since the last look: not who was there
+    /// already when Banada started, nor again within half an hour (one clock
+    /// for both tables).
+    pub fn sat_down(&mut self) -> Vec<(Friend, CardTable)> {
         std::mem::take(&mut self.sat)
     }
 
@@ -581,7 +613,7 @@ impl Friends {
                     // Nobody to show, and no hurry to ask again.
                     self.failed = true;
                     self.list.clear();
-                    self.crown = false;
+                    (self.crown, self.tusk) = (false, false);
                     self.answered = None;
                     self.site = Site::Unknown;
                     return;
@@ -589,6 +621,7 @@ impl Friends {
                 self.site = Site::of(answer.village);
                 self.keys = answer.keys;
                 self.crown = is_current && answer.crown;
+                self.tusk = is_current && answer.tusk;
                 answer.friends
             }
             Err(why) => {
@@ -617,11 +650,13 @@ impl Friends {
             if let Some(new) = list.iter().find(|f| f.here && !was_here(&f.key)) {
                 self.came = Some((new.clone(), Instant::now()));
             }
-            let sat = |key: &str| self.list.iter().any(|f| f.key == key && f.at_table);
-            for new in list.iter().filter(|f| f.here && f.at_table && !sat(&f.key)) {
-                if self.sat_told.get(&new.key).is_none_or(|at| at.elapsed() >= SAT_AGAIN) {
-                    self.sat_told.insert(new.key.clone(), Instant::now());
-                    self.sat.push(new.clone());
+            for table in [CardTable::Igloo21, CardTable::Holdem] {
+                let sat = |key: &str| self.list.iter().any(|f| f.key == key && table.seats(f));
+                for new in list.iter().filter(|f| f.here && table.seats(f) && !sat(&f.key)) {
+                    if self.sat_told.get(&new.key).is_none_or(|at| at.elapsed() >= SAT_AGAIN) {
+                        self.sat_told.insert(new.key.clone(), Instant::now());
+                        self.sat.push((new.clone(), table));
+                    }
                 }
             }
         }
@@ -746,6 +781,17 @@ impl Friends {
         self.send = Arc::new(move |_| Ok(Answer { friends: shown.clone(), ..Answer::default() }));
     }
 
+    /// The first friend of a made-up lineup sits at Hold'em with the second,
+    /// and holds the Lucky Tusk; or nobody does.
+    #[cfg(feature = "ui-testing")]
+    pub fn test_at_holdem(&mut self, on: bool) {
+        for (i, friend) in self.list.iter_mut().enumerate().take(2) {
+            (friend.at_holdem, friend.tusk, friend.here) = (on, on && i == 0, friend.here || on);
+        }
+        let shown = self.list.clone();
+        self.send = Arc::new(move |_| Ok(Answer { friends: shown.clone(), ..Answer::default() }));
+    }
+
     /// The player and the first friend of a made-up lineup wear the crown,
     /// or nobody does.
     #[cfg(any(debug_assertions, feature = "ui-testing"))]
@@ -854,7 +900,7 @@ mod tests {
     fn sitting_down_at_the_table_is_told_once() {
         let mut friends = Friends::with(Arc::new(|_| Err("not used".into())));
         let at = |name: &str, here, at_table| Friend { at_table, ..friend(name, here) };
-        let told = |f: &mut Friends| f.sat_down().into_iter().map(|f| f.owner).collect::<Vec<_>>();
+        let told = |f: &mut Friends| f.sat_down().into_iter().map(|(f, _)| f.owner).collect::<Vec<_>>();
         friends.take("Me", list(vec![at("Sam", true, true), at("Jo", true, false)]));
         assert!(told(&mut friends).is_empty(), "sat there before Banada looked");
         friends.take("Me", list(vec![at("Me", true, true), at("Sam", true, true), at("Jo", true, true), at("Kim", false, true)]));
@@ -873,6 +919,14 @@ mod tests {
         friends.take("Me", Err("off".into()));
         friends.take("Me", list(vec![at("Lee", true, true)]));
         assert!(told(&mut friends).is_empty());
+        // Hold'em's table tells too, on the same clock for each friend.
+        let holds = |name: &str| Friend { at_holdem: true, ..friend(name, true) };
+        friends.sat_told.clear();
+        friends.take("Me", list(vec![at("Ann", true, false), friend("Bo", true)]));
+        friends.take("Me", list(vec![at("Ann", true, true), holds("Bo")]));
+        assert_eq!(friends.sat_down().into_iter().map(|(f, t)| (f.owner, t)).collect::<Vec<_>>(), [("Ann".to_owned(), CardTable::Igloo21), ("Bo".to_owned(), CardTable::Holdem)]);
+        friends.take("Me", list(vec![holds("Ann"), holds("Bo")]));
+        assert!(told(&mut friends).is_empty(), "Ann was told of a moment ago");
     }
 
     #[test]
