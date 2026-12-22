@@ -19,6 +19,7 @@ use std::{
 use banada_core::{
     buddy::Temper,
     gamenight_result::{Finished, NightGame},
+    hands::Word,
     holdem::below,
     rooms::{self, Answer, Ask, BotStyle, GameKind, Room, RoomView, Saved, HOLD_SECS},
     table::AWAY_SECS,
@@ -279,6 +280,10 @@ impl Live {
 
     /// `POST /room`.
     pub fn ask(&self, key: &str, pc: &str, friends: Friends, ask: Ask) -> Answer {
+        // The other tables' rule: nobody without a buddy card sits down.
+        if !friends.contains_key(key) {
+            return Answer { word: Word::NoCard, ..Answer::default() };
+        }
         let mut store = self.locked();
         let rev = store.rev;
         let now = self.arrive(&mut store, key, pc, friends);
@@ -292,6 +297,9 @@ impl Live {
     /// `GET /room`: once the revision is no longer `had`, or after
     /// `HOLD_SECS`, or at once without `had`.
     pub fn watch(&self, key: &str, pc: &str, friends: Friends, had: Option<u64>, stopping: &AtomicBool) -> Answer {
+        if !friends.contains_key(key) {
+            return Answer { word: Word::NoCard, ..Answer::default() };
+        }
         let mut store = self.locked();
         let rev = store.rev;
         let now = self.arrive(&mut store, key, pc, friends);
@@ -334,9 +342,7 @@ impl Live {
             for done in &finished {
                 book.report(done, false, now, local_day);
             }
-            for (round, key, halves) in &rounds {
-                book.round(*round, key, *halves, now);
-            }
+            book.rounds(&rounds, now);
             book.decide_rounds(now);
         });
     }

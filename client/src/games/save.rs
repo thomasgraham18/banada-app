@@ -347,7 +347,7 @@ impl Igloo {
     pub fn wipe(&mut self, everything: bool) {
         let save = &self.save;
         // What was already put in stays known, so nothing counts twice.
-        let mut new = IglooSave { gifts: save.gifts.clone(), visits: save.visits.clone(), hands_paid: save.hands_paid, last_paid: save.last_paid, muted: save.muted, edited: save.edited, ..IglooSave::default() };
+        let mut new = IglooSave { gifts: save.gifts.clone(), visits: save.visits.clone(), hands_paid: save.hands_paid, last_paid: save.last_paid, room_paid: save.room_paid.clone(), muted: save.muted, edited: save.edited, ..IglooSave::default() };
         // What the village built is everybody's: it stays.
         new.village.built = save.village.built.clone();
         new.poker = save.poker.after_wipe(everything);
