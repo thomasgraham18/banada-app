@@ -8,6 +8,7 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- **Credits:** Settings has a new Credits tab with the four who made Banada, and the font licences.
 - **Buddies fidget:** the fox, hare, lynx, polar bear, reindeer, sabertooth, mammoth, frost dragon, Fenrir,
   Cerberus and griffin now and then look around, stretch and yawn, scratch or groom, shift their weight and
   sniff the snow, at every age.

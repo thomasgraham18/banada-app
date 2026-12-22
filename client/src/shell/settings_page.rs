@@ -26,6 +26,7 @@ pub enum Tab {
     Friends,
     Updates,
     Help,
+    Credits,
 }
 
 /// Below this width the two columns of a tab go under one another.
@@ -306,9 +307,9 @@ pub fn show(
                 *tab = Tab::General;
             }
             let picked = if buddy {
-                pick(ui, *tab, [Tab::General, Tab::Buddy, Tab::Friends, Tab::Updates, Tab::Help])
+                pick(ui, *tab, [Tab::General, Tab::Buddy, Tab::Friends, Tab::Updates, Tab::Help, Tab::Credits])
             } else {
-                pick(ui, *tab, [Tab::General, Tab::Friends, Tab::Updates, Tab::Help])
+                pick(ui, *tab, [Tab::General, Tab::Friends, Tab::Updates, Tab::Help, Tab::Credits])
             };
             if let Some(picked) = picked {
                 *tab = picked;
@@ -332,6 +333,7 @@ pub fn show(
                     },
                 ),
                 Tab::Updates => columns(ui, cx, |ui, cx| updates_card(ui, cx, updates), |ui, cx| content_card(ui, cx, content)),
+                Tab::Credits => super::credits::show(ui),
                 Tab::Help => columns(
                     ui,
                     cx,
@@ -356,6 +358,7 @@ fn pick<const N: usize>(ui: &mut egui::Ui, tab: Tab, tabs: [Tab; N]) -> Option<T
         Tab::Friends => "Friends",
         Tab::Updates => "Updates",
         Tab::Help => "Help",
+        Tab::Credits => "Credits",
     });
     kit::segmented(ui, labels, chosen, [kit::accent(); N], true).map(|i| tabs[i])
 }
