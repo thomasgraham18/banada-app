@@ -78,7 +78,7 @@ pub fn price(save: &IglooSave, chips: u32) -> Shells {
 }
 
 /// Said once today's limit is won.
-pub const TROPHY: &str = "You've won today's limit. This one is for the trophy.";
+pub const TROPHY: &str = "Too little of today's winnings limit is left. This one is for the trophy.";
 
 /// What a seat puts down, for people: "1.2 million shells, an evening".
 pub fn bet_words(chips: u32, unit: Shells, free: bool) -> String {

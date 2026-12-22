@@ -69,10 +69,9 @@ pub(super) fn quote(save: &IglooSave, stake: u32) -> String {
     money::bet_words(stake, unit, free)
 }
 
-/// The button that sits down.
-pub(super) fn sit_label(save: &IglooSave, stake: u32) -> String {
-    format!("Sit down, {}", quote(save, stake))
-}
+/// The button that sits down. What it costs is written beside it: a village's
+/// shells are too long a word for a button.
+pub(super) const SIT: &str = "Sit down";
 
 /// The player's own bet, and how many are in. `None`: seated, but the bet is
 /// no longer (or never was) this PC's to show.
