@@ -7,11 +7,14 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Fixed
+- Raising a building together: a share is now described as 24 hours of your village's work, not a day.
+
 ## [0.51.0] - 2026-12-22
 
 ### Added
 - **Raise something together:** one building at a time, raised by the whole group with no deadline: Isla's
-  lighthouse, the long table or the old harbour. A share costs 24 hours of your own village's work, ten at most
+  lighthouse, the long table or the old harbour. A share costs a day of your own village's income, ten at most
   each. Home shows how far it is and who gave. It then stands in everyone's village, and givers keep a keepsake.
 - Banada Admin: **let people or a Discord role into a closed game.** "Sync everyone" takes all of that back again.
   Needs the new site server.
