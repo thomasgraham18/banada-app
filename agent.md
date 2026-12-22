@@ -179,6 +179,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
 - `installer/banada.iss`: Inno Setup, per user. Its `AppId` must never change.
 - `installer/banada-admin.iss`: Banada Admin's own installer (owner only, never on the site): per user into `%LOCALAPPDATA%\Programs\Banada Admin`, Start menu + desktop shortcut, `repo.txt` beside the exe names the repository (`health::repo_for_exe`). Its own `AppId`, never to change. `release.ps1` builds it into `target\admin-gui\<v>\` and runs it silently unless the installed copy is open; an open installed copy's "Restart to update" runs it with `/LAUNCH=1`.
 - `scripts/release.ps1`: builds a release.
+- `scripts/publish-github.ps1 -Version x.y.z`: uploads a built release to GitHub Releases, which thomasg.ca/banada downloads from (`releases/latest/download/banada-setup.exe`). `release-now.ps1` runs it; needs `gh` signed in on the owner's PC.
 - `scripts/release-now.ps1`: the owner's desktop shortcut "Release Banada" (`-MakeShortcut` makes it). Shows what origin/main would ship, asks once, then does all of "Releasing x.y.z" below and rebuilds Banada Bot if its main moved, then has the bot post the release in Discord (`scripts/announce-app.ps1`: address and token from `<workspace>\discord.json`, the bot's `announce` route with `kind: "app"`; a failure only warns; `-Preview` and `-Unattended` never post). It needs this checkout clean and on main. `-Preview` only prints. After rebuilding the bot by hand, tag its image `banadabot:git-<7-digit commit>`, so it knows.
 - `example-mock/` → `example-server/`: test data for publishing and serving.
 
@@ -224,6 +225,7 @@ crates (`[workspace.package]` in the root `Cargo.toml`), except the standalone s
   2. Set the root `Cargo.toml` version, write the site's `catalog.json` `issued` (if it has one) into `client/content_floor.txt`, run tests and clippy.
   3. Commit `Release x.y.z`, make an annotated tag `vx.y.z`, push.
   4. Run `.\scripts\release.ps1 -Site <site> -Notes notes.txt`. It builds into `target\release-artifacts\<v>\` and runs `banada-admin release`, which writes the signed feed into `<site>\app\`. Then it rebuilds the admin GUI (owner only, never published: `target\release\banada-admin-gui.exe`, copy in `target\admin-gui\<v>\`), renaming a running copy aside first, and builds Banada Admin's installer there, which it runs silently unless the installed copy is open.
+  Then `.\scripts\publish-github.ps1 -Version x.y.z`, or the website keeps handing out the version before.
   5. To publish already-built files: `banada-admin release --site … --version … --notes … --installer … --portable … --key … --public-key-file client\release_pubkey.txt`.
 - **Feed rules:**
   - The feed's `schema_version` never changes in place; a new format goes in a new file.
