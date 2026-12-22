@@ -79,6 +79,7 @@ pub mod hands;
 pub mod health;
 pub mod help;
 pub mod help_history;
+pub mod holdem;
 pub mod inbox;
 pub mod mc_buddies;
 pub mod mc_friends;

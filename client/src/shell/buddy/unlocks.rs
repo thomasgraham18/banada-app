@@ -8,7 +8,7 @@ use banada_core::buddy::Stage;
 use super::growth;
 use crate::{services::settings::BuddySave, shell::Page};
 
-/// The day together on which the two later games open.
+/// The day together on which the later games open.
 pub const GAMES_DAY: u32 = 4;
 /// The stage the Snow Market opens at.
 const MARKET_STAGE: Stage = Stage::Fledgling;
@@ -16,7 +16,7 @@ const MARKET_STAGE: Stage = Stage::Fledgling;
 /// Which of the later things are open.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Opened {
-    /// Polar Pulse and Brick by Brick.
+    /// Polar Pulse, Brick by Brick and solo Igloo Hold'em.
     games: bool,
     market: bool,
 }
@@ -38,14 +38,14 @@ impl News {
 
     pub fn title(self, buddy: &str) -> String {
         match self {
-            News::Games => format!("{buddy} dug up two new games"),
+            News::Games => format!("{buddy} dug up more games"),
             News::Market => format!("{buddy} is big enough for the Snow Market"),
         }
     }
 
     pub fn words(self) -> &'static str {
         match self {
-            News::Games => "Polar Pulse and Brick by Brick have thawed.",
+            News::Games => "Polar Pulse, Brick by Brick and solo Igloo Hold'em have thawed.",
             News::Market => "It is open now: things to spend your shells on.",
         }
     }
@@ -53,7 +53,7 @@ impl News {
     /// What the buddy says about it.
     pub fn said(self) -> &'static str {
         match self {
-            News::Games => "Look what I dug up. Two more games!",
+            News::Games => "Look what I dug up. More games!",
             News::Market => "I'm big enough to go shopping now. Snow Market?",
         }
     }
@@ -66,6 +66,12 @@ impl Opened {
         }
         let grown = growth::stage(save) >= MARKET_STAGE;
         Opened { games: grown || save.days >= GAMES_DAY, market: grown }
+    }
+
+    /// Igloo Hold'em's page is open from the start; its solo side thaws with
+    /// the later games.
+    pub fn solo_holdem(self) -> bool {
+        self.games
     }
 
     /// Can this page be gone to?
@@ -112,25 +118,32 @@ mod tests {
     }
 
     fn open_pages(save: &BuddySave) -> Vec<Page> {
-        let all = [Page::SnowRun, Page::Pantry, Page::Igloo21, Page::PolarPulse, Page::Bricks, Page::SnowMarket];
+        let all = [Page::SnowRun, Page::Pantry, Page::Igloo21, Page::Holdem, Page::PolarPulse, Page::Bricks, Page::SnowMarket];
         all.into_iter().filter(|p| Opened::of(save).has(*p)).collect()
     }
 
     #[test]
     fn a_new_buddy_opens_as_it_grows() {
-        assert_eq!(open_pages(&new_buddy(1)), [Page::SnowRun, Page::Pantry, Page::Igloo21]);
-        assert_eq!(open_pages(&new_buddy(GAMES_DAY - 1)).len(), 3);
-        assert_eq!(open_pages(&new_buddy(GAMES_DAY)).len(), 5);
-        assert_eq!(open_pages(&new_buddy(Stage::Fledgling.from_day())).len(), 6);
+        assert_eq!(open_pages(&new_buddy(1)), [Page::SnowRun, Page::Pantry, Page::Igloo21, Page::Holdem]);
+        assert_eq!(open_pages(&new_buddy(GAMES_DAY - 1)).len(), 4);
+        assert_eq!(open_pages(&new_buddy(GAMES_DAY)).len(), 6);
+        assert_eq!(open_pages(&new_buddy(Stage::Fledgling.from_day())).len(), 7);
     }
 
     #[test]
     fn a_buddy_from_before_keeps_everything() {
         for gradual in [None, Some(false)] {
             let save = BuddySave { gradual, ..new_buddy(1) };
-            assert_eq!(open_pages(&save).len(), 6);
+            assert_eq!(open_pages(&save).len(), 7);
+            assert!(Opened::of(&save).solo_holdem());
             assert_eq!(Opened::news(&save), None);
         }
+    }
+
+    #[test]
+    fn solo_holdem_thaws_on_day_four() {
+        assert!(!Opened::of(&new_buddy(GAMES_DAY - 1)).solo_holdem());
+        assert!(Opened::of(&new_buddy(GAMES_DAY)).solo_holdem());
     }
 
     #[test]

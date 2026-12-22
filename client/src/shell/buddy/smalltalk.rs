@@ -508,6 +508,11 @@ pub const TOPICS: &[Topic] = &[
     topic(Remark, 6, &[Best(3000)], &["{best} metres. There should be a statue. Of us. Lying down."]),
     topic(Remark, 7, &[Pets(10)], &["You've patted me {pets} times. Not that I'm counting. {pets}.", "My head has a favourite hand. It's yours."]),
 
+    // ------------------------------------- Remarks: cards with friends ---
+    topic(Remark, 4, &[Days(4)], &["I've been practising my blank face for poker. Is it working?", "A hand of Hold'em later? I'll sit next to you and breathe quietly."]),
+    topic(Remark, 4, &[Days(4), Is(Brave)], &["All in! Sorry. I've been wanting to say that all day."]),
+    topic(Remark, 4, &[Days(4), Is(Nosy)], &["At cards, everyone's face says something. I write it all down."]),
+
     // ------------------------------------- Remarks: old jokes come back ---
     topic(Remark, 5, &[Heard("fish")], &["Sometimes I still smell that fish. Good times.", "I'm looking for a new fish spot. You didn't hear that."]),
     topic(Remark, 5, &[Heard("brick")], &["Brick forty-two says hi."]),
@@ -567,6 +572,10 @@ pub const TOPICS: &[Topic] = &[
     topic(News, 10, &[About("feat", "lookout")], &["Four months of looking out! Nothing gets past us."]),
     topic(News, 10, &[About("feat", "mended_net")], &["Pack repaired. Good as new. I held the thread."]),
     topic(News, 10, &[About("feat", "calm_winter")], &["Three months of clear skies. This is a very tidy igloo."]),
+    topic(News, 10, &[About("feat", "dealt_in")], &["We're dealt in! I kept my face very still. Mostly."]),
+    topic(News, 10, &[About("feat", "card_shark")], &["You beat the whole table! I got a visor out of it!"]),
+    topic(News, 10, &[About("feat", "stone_face")], &["You had nothing and they all folded! I nearly sneezed."]),
+    topic(News, 10, &[About("feat", "northern_lights")], &["A straight flush! The sky has lights and now so do you."]),
     topic(News, 10, &[About("stage", "Fledgling")], &["Look at me! I have a second colour! And I can wear hats!", "I grew! Look, my feet are further away!"]),
     topic(News, 10, &[About("stage", "Grown")], &["I'm all grown up. Don't worry, I'm still me.", "I'm Grown now! I hit my head on the door. Totally worth it."]),
     topic(News, 10, &[About("stage", "Elder")], &["I'm an Elder now. Thank you for every single one of those days."]),

@@ -377,13 +377,22 @@ impl Server {
     /// no longer at revision `had`. Gives the status and the answer.
     pub fn wait_for_table(&self, had: Option<u64>) -> Result<(u16, Vec<u8>)> {
         // Five seats and what is owed are a few KB.
+        self.wait_for("/table", had, Duration::from_secs(crate::table::ASK_TIMEOUT_SECS))
+    }
+
+    /// `GET /holdem` (`holdem`), the same for Igloo Hold'em's table.
+    pub fn wait_for_holdem(&self, had: Option<u64>) -> Result<(u16, Vec<u8>)> {
+        // At most 200 dues of one friend's: well under the limit.
+        self.wait_for("/holdem", had, Duration::from_secs(crate::holdem::ASK_TIMEOUT_SECS))
+    }
+
+    fn wait_for(&self, path: &str, had: Option<u64>, timeout: Duration) -> Result<(u16, Vec<u8>)> {
         const MAX: u64 = 64 * 1024;
         let url = match had {
-            Some(had) => format!("{}/table?had={had}", self.base_url),
-            None => format!("{}/table", self.base_url),
+            Some(had) => format!("{}{path}?had={had}", self.base_url),
+            None => format!("{}{path}", self.base_url),
         };
         let net = |message: String| Error::Network { url: url.clone(), message };
-        let timeout = Duration::from_secs(crate::table::ASK_TIMEOUT_SECS);
         let response = self.client.get(&url).timeout(timeout).send().map_err(|e| net(with_causes(&e)))?;
         let status = response.status().as_u16();
         let mut bytes = Vec::new();

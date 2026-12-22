@@ -827,7 +827,16 @@ pub struct People {
 
 impl People {
     pub fn load(dir: &Path, access: Access) -> People {
-        let (accounts, labels) = (Accounts::read(dir).unwrap_or_default(), usage::load_labels(dir));
+        People::of(dir, access, Accounts::read(dir).unwrap_or_default())
+    }
+
+    /// `load`, but accounts that can't be read are an error, not "none".
+    pub fn try_load(dir: &Path, access: Access) -> Result<People, String> {
+        Ok(People::of(dir, access, Accounts::read(dir)?))
+    }
+
+    fn of(dir: &Path, access: Access, accounts: Accounts) -> People {
+        let labels = usage::load_labels(dir);
         let same_name = same_names(dir, &accounts, &labels);
         People { access, accounts, labels, same_name }
     }

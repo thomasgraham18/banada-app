@@ -460,7 +460,7 @@ mod tests {
         let friend = |here: bool, song: bool| {
             let card = Card { name: "Moose".into(), buddy: Buddy::of("jo"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
             let song = song.then(|| Song { title: "One Dance".into(), artist: "Drake".into() });
-            Friend { key: "jo".into(), owner: "Jo".into(), card, here, treats: false, status: None, at_table: false, pc: None, news: None, song, jam: None, spot: vec![], crown: false }
+            Friend { key: "jo".into(), owner: "Jo".into(), card, here, treats: false, status: None, at_table: false, pc: None, news: None, song, jam: None, spot: vec![], crown: false, at_holdem: false, tusk: false }
         };
         let own = |playing: bool| {
             let mut media = Media::default();
