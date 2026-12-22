@@ -628,7 +628,7 @@ impl Lineup {
                 let news = kept.and_then(|k| k.news.clone()).filter(|_| !state.hides(id, now)).and_then(|n| n.cleaned(now));
                 let card = Card { night: kept.and_then(|k| k.night), ..card.clone() };
                 let treats = kept.is_some_and(|k| k.replies && k.visitors != Some(false));
-                Friend { key: people.public_key(id), owner: people.name(id), card, here, treats, status, pc, news, crown: crowned.contains(id), at_table: seated.contains(id) }
+                Friend { key: people.public_key(id), owner: people.name(id), card, here, treats, status, pc, news, crown: crowned.contains(id), at_table: seated.contains(id) && !state.hides(id, now) }
             })
             .collect();
         // The owner's gifts it hasn't put in its igloo yet.
