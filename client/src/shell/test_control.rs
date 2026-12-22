@@ -308,6 +308,7 @@ impl App {
             }
             "winter" => {
                 self.need_buddy()?;
+                self.wrapped.shown = true;
                 self.settings.update(|s| {
                     let save = &mut s.buddy;
                     (save.days, save.since, save.played, save.best) = (3, "2026-12-19".to_owned(), 860, 620);

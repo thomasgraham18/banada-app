@@ -7,6 +7,13 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- **Settings is in tabs** (General, Buddy, Friends, Updates and Help) with much less text, so there's far less
+  scrolling. The longer explanations show when you hold the mouse over a line.
+- A Minecraft pack with an update now just says which version you have and how big the download is. Hold the mouse
+  over it for the rest.
+- **Banada Wrapped** is put away for now. Your year is still being counted.
+
 ### Added
 - **Your buddy on your desktop.** A new switch in Settings (off until you turn it on) lets it stroll along the bottom
   of your main screen while Banada is open or in the tray. It leaves for games, anything fullscreen, Do Not Disturb

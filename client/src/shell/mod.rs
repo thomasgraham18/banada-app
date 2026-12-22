@@ -126,6 +126,8 @@ pub struct App {
     content: ContentChecks,
     /// Settings' "Send to Thomas" form.
     report: settings_page::ReportForm,
+    /// Which of Settings' tabs is showing.
+    settings_tab: settings_page::Tab,
     /// "Request help": the owner sees and controls this PC for a while.
     help: help_bar::HelpBar,
     /// The Check my PC page.
@@ -234,6 +236,7 @@ impl App {
             updates: Updates::default(),
             content: ContentChecks::default(),
             report: Default::default(),
+            settings_tab: Default::default(),
             help: Default::default(),
             pc_check: Default::default(),
             disk_space: Default::default(),
@@ -419,6 +422,14 @@ impl App {
         }
         if self.page == Page::SnowRun {
             self.snow_run.left();
+        }
+        // Arriving at Settings for something: open the tab it is on.
+        if page == Page::Settings {
+            if self.updates.available().is_some() {
+                self.settings_tab = settings_page::Tab::Updates;
+            } else if self.page == Page::Igloo21 {
+                self.settings_tab = settings_page::Tab::Friends;
+            }
         }
         self.wrapped.close();
         self.games.left(self.page);
@@ -1343,6 +1354,7 @@ impl eframe::App for App {
             updates,
             content,
             report,
+            settings_tab,
             pc_check,
             disk_space,
             buddy,
@@ -1376,7 +1388,7 @@ impl eframe::App for App {
             }
             Page::CheckPc => nav = check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)).or(nav),
             Page::Space => space_page::show(ui, disk_space, cx.settings.get().prism_exe.clone()),
-            Page::Settings => settings_page::show(ui, &mut cx, updates, content, report, account, desk_away),
+            Page::Settings => settings_page::show(ui, &mut cx, settings_tab, updates, content, report, account, desk_away),
             Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others(), friends.taken_if_heard(), games.igloo.get(), shelf, &|visit| friends.waving(visit)).or(nav),
             Page::SnowRun => nav = snow_run.show(ui, cx.settings, server_asleep, friends.others(), games.igloo.get().uses(kit::Item::RunTrail)).or(nav),
             Page::PolarPulse | Page::Igloo21 | Page::Bricks | Page::Pantry | Page::SnowMarket => {
@@ -1703,6 +1715,7 @@ impl App {
                     },
                 );
                 if whats_new {
+                    self.settings_tab = settings_page::Tab::Updates;
                     nav = Some(Nav::Go(Page::Settings));
                 }
                 if later {

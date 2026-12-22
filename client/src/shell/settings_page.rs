@@ -16,6 +16,52 @@ use crate::{
     },
 };
 
+/// The page's tabs.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum Tab {
+    #[default]
+    General,
+    /// Only with a buddy showing.
+    Buddy,
+    Friends,
+    Updates,
+    Help,
+}
+
+/// Below this width the two columns of a tab go under one another.
+const TWO_COLUMNS: f32 = 540.0;
+
+/// Two columns of cards side by side, or one after the other when narrow.
+fn columns(
+    ui: &mut egui::Ui,
+    cx: &mut Cx,
+    left: impl FnOnce(&mut egui::Ui, &mut Cx),
+    right: impl FnOnce(&mut egui::Ui, &mut Cx),
+) {
+    if ui.available_width() < TWO_COLUMNS {
+        left(ui, cx);
+        ui.add_space(space::M);
+        right(ui, cx);
+        return;
+    }
+    ui.spacing_mut().item_spacing.x = space::M;
+    ui.columns(2, |sides| {
+        // Not `columns`' own layout: that one justifies every line of text.
+        let down = egui::Layout::top_down(egui::Align::Min);
+        sides[0].with_layout(down, |ui| left(ui, cx));
+        sides[1].with_layout(down, |ui| right(ui, cx));
+    });
+}
+
+/// One line of explanation; the rest of it is its tip.
+fn blurb(ui: &mut egui::Ui, short: impl Into<String>, more: impl Into<String>) {
+    let more = more.into();
+    let response = ui.label(RichText::new(short.into()).color(kit::pal::text_body()));
+    if !more.is_empty() {
+        response.on_hover_text(more);
+    }
+}
+
 /// "Send to Thomas": the player's note, and the send in progress or its result.
 #[derive(Default)]
 pub struct ReportForm {
@@ -46,13 +92,11 @@ pub fn report_card(ui: &mut egui::Ui, form: &mut ReportForm, updates: &Updates, 
     kit::card(ui, |ui| {
         ui.label(RichText::new("Something wrong?").font(text_strong(15.0)).color(kit::pal::text()));
         ui.add_space(space::S);
-        ui.label(
-            RichText::new(format!(
-                "Send {owner} what went wrong. Banada adds its diagnostics (versions, folders, recent errors; \
-                 paths to your own files are left out) and what Check my PC finds (Windows and its \
-                 updates, hardware, temperatures, crashes, antivirus, Java)."
-            ))
-            .color(kit::pal::text_body()),
+        blurb(
+            ui,
+            format!("Send {owner} a note, with details of this PC."),
+            "Banada adds its diagnostics (versions, folders, recent errors; paths to your own files are left out) \
+             and what Check my PC finds (Windows and its updates, hardware, temperatures, crashes, antivirus, Java).",
         );
         ui.add_space(space::S);
         let sending = form.sending.is_some();
@@ -94,33 +138,76 @@ fn describe(theme: Theme) -> &'static str {
     }
 }
 
-/// Banada's colours.
-fn theme_card(ui: &mut egui::Ui, cx: &mut Cx) {
+/// Banada's colours, and how big everything is.
+fn look_card(ui: &mut egui::Ui, cx: &mut Cx) {
     kit::card(ui, |ui| {
-        ui.label(RichText::new("Theme").font(text_strong(15.0)).color(kit::pal::text()));
+        ui.label(RichText::new("Look").font(text_strong(15.0)).color(kit::pal::text()));
         ui.add_space(space::S);
-        ui.label(RichText::new(describe(cx.settings.get().theme)).color(kit::pal::text_body()));
+        let theme = cx.settings.get().theme;
+        let chosen = Theme::ALL.iter().position(|t| *t == theme).unwrap_or(0);
+        ui.horizontal_wrapped(|ui| {
+            if let Some(side) = kit::segmented(ui, Theme::ALL.map(Theme::label), chosen, [kit::accent(); 5], true) {
+                cx.settings.update(|s| s.theme = Theme::ALL[side]);
+                kit::switch_theme(ui.ctx(), Theme::ALL[side]);
+            }
+            ui.label(RichText::new(describe(theme)).color(kit::pal::muted()));
+        });
         ui.add_space(space::S);
-        let chosen = Theme::ALL.iter().position(|t| *t == cx.settings.get().theme).unwrap_or(0);
-        if let Some(side) = kit::segmented(ui, Theme::ALL.map(Theme::label), chosen, [kit::accent(); 5], true) {
-            cx.settings.update(|s| s.theme = Theme::ALL[side]);
-            kit::switch_theme(ui.ctx(), Theme::ALL[side]);
-        }
+        ui.horizontal_wrapped(|ui| {
+            if let Some(zoom) = kit::zoom::picker(ui, cx.settings.get().zoom) {
+                cx.settings.update(|s| s.zoom = zoom);
+            }
+            ui.label(RichText::new("Size. Also Ctrl and + or -.").color(kit::pal::muted()));
+        });
     });
 }
 
-/// How big everything is.
-fn zoom_card(ui: &mut egui::Ui, cx: &mut Cx) {
+/// Opening, closing and keeping quiet.
+fn habits_card(ui: &mut egui::Ui, cx: &mut Cx) {
     kit::card(ui, |ui| {
-        ui.label(RichText::new("Size").font(text_strong(15.0)).color(kit::pal::text()));
+        ui.label(RichText::new("Opening and closing").font(text_strong(15.0)).color(kit::pal::text()));
         ui.add_space(space::S);
-        ui.label(
-            RichText::new("Makes text and everything else bigger or smaller. Also Ctrl and + or -, and Ctrl and 0 to reset.")
-                .color(kit::pal::text_body()),
+        // The Line Igloo two-sided switch, not egui's round radio buttons.
+        let chosen = match cx.settings.get().start_page {
+            StartPage::Home => 0,
+            StartPage::LastUsed => 1,
+        };
+        if let Some(side) = kit::segmented(ui, ["Show Home", "The page I had open"], chosen, [kit::accent(), kit::accent()], true) {
+            let start = if side == 0 { StartPage::Home } else { StartPage::LastUsed };
+            cx.settings.update(|s| s.start_page = start);
+        }
+        ui.add_space(space::S);
+        let mut tray = !cx.settings.get().quit_on_close;
+        let keep = ui
+            .checkbox(&mut tray, "Keep Banada in the tray when I close the window")
+            .on_hover_text("From there it can tell you when a pack has a new version. Right-click its icon to quit.");
+        if keep.changed() {
+            cx.settings.update(|s| s.quit_on_close = !tray);
+        }
+        if cfg!(windows) {
+            let mut start = crate::services::background::starts_with_windows();
+            if ui.checkbox(&mut start, "Start Banada in the tray when I sign in to Windows").changed() {
+                if let Err(why) = crate::services::background::set_start_with_windows(start) {
+                    cx.notes.push(crate::services::notify::Level::Error, "Couldn't change the start-up setting", why);
+                }
+            }
+        }
+        let mut dnd = cx.settings.get().do_not_disturb;
+        let quiet = ui.checkbox(&mut dnd, "Do Not Disturb").on_hover_text(
+            "Stops Banada's Windows pop-ups, and your buddy's chatter and waving when a friend comes in. New versions \
+             still show on Home and in Activity.",
         );
-        ui.add_space(space::S);
-        if let Some(zoom) = kit::zoom::picker(ui, cx.settings.get().zoom) {
-            cx.settings.update(|s| s.zoom = zoom);
+        if quiet.changed() {
+            cx.settings.update(|s| s.do_not_disturb = dnd);
+        }
+        let mut player = !cx.settings.get().skip_player;
+        let shown = ui.checkbox(&mut player, "Show the music player").on_hover_text(
+            "While Spotify or another player is playing or paused on this PC, a small player shows at the bottom of Banada. \
+             It needs no sign-in, and what you listen to stays on your PC unless you press Play in voice, which sends that \
+             song to Banada Bot.",
+        );
+        if shown.changed() {
+            cx.settings.update(|s| s.skip_player = !player);
         }
     });
 }
@@ -136,6 +223,17 @@ fn usage_card(ui: &mut egui::Ui, cx: &mut Cx) {
         } else {
             ""
         };
+        let all = ui.make_persistent_id("usage-all");
+        let mut open: bool = ui.data(|d| d.get_temp(all).unwrap_or(false));
+        ui.label(
+            RichText::new("Banada tells its own site a random code for this PC and its version. Friends on the same server see your buddy and first name.")
+                .color(kit::pal::text_body()),
+        );
+        if kit::link(ui, if open { "Show less" } else { "Everything that's sent" }, kit::accent(), true) {
+            open = !open;
+            ui.data_mut(|d| d.insert_temp(all, open));
+        }
+        if open {
         ui.label(
             RichText::new(format!(
                 "Banada sends a random code with each request to its own site, along with its version. The \
@@ -148,6 +246,7 @@ fn usage_card(ui: &mut egui::Ui, cx: &mut Cx) {
             ))
             .color(kit::pal::text_body()),
         );
+        }
         ui.add_space(space::S);
         // Never the install id itself: that one stays on this PC.
         let code = banada_core::identity::public_code(&cx.settings.get().install_id);
@@ -166,127 +265,144 @@ fn usage_card(ui: &mut egui::Ui, cx: &mut Cx) {
     });
 }
 
-pub fn show(ui: &mut egui::Ui, cx: &mut Cx, updates: &mut Updates, content: &mut ContentChecks, report: &mut ReportForm, account: &mut Account, desk_away: Option<desk_buddy::Reason>) {
+#[allow(clippy::too_many_arguments)]
+pub fn show(
+    ui: &mut egui::Ui,
+    cx: &mut Cx,
+    tab: &mut Tab,
+    updates: &mut Updates,
+    content: &mut ContentChecks,
+    report: &mut ReportForm,
+    account: &mut Account,
+    desk_away: Option<desk_buddy::Reason>,
+) {
     egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
         kit::page_scroll(ui, |ui| {
-            kit::page_header(ui, "Settings", Some("How Banada starts, updates and where it keeps things."), |_| ());
+            kit::page_header(ui, "Settings", None, |_| ());
 
-            if sign_in::offered(cx.settings.get()) {
-                sign_in::settings_card(ui, account, cx.settings);
-                ui.add_space(space::M);
+            let buddy = super::buddy::has_buddy(cx.settings.get());
+            if *tab == Tab::Buddy && !buddy {
+                *tab = Tab::General;
             }
+            let picked = if buddy {
+                pick(ui, *tab, [Tab::General, Tab::Buddy, Tab::Friends, Tab::Updates, Tab::Help])
+            } else {
+                pick(ui, *tab, [Tab::General, Tab::Friends, Tab::Updates, Tab::Help])
+            };
+            if let Some(picked) = picked {
+                *tab = picked;
+                ui.ctx().request_repaint();
+            }
+            ui.add_space(space::L);
 
-            kit::card(ui, |ui| {
-                ui.label(RichText::new("When Banada opens").font(text_strong(15.0)).color(kit::pal::text()));
-                ui.add_space(space::S);
-                // The Line Igloo two-sided switch, not egui's round radio buttons.
-                let chosen = match cx.settings.get().start_page {
-                    StartPage::Home => 0,
-                    StartPage::LastUsed => 1,
-                };
-                if let Some(side) = kit::segmented(ui, ["Show Home", "The page I had open"], chosen, [kit::accent(), kit::accent()], true) {
-                    let start = if side == 0 { StartPage::Home } else { StartPage::LastUsed };
-                    cx.settings.update(|s| s.start_page = start);
+            match *tab {
+                Tab::General => {
+                    look_card(ui, cx);
+                    ui.add_space(space::M);
+                    habits_card(ui, cx);
                 }
-            });
-            ui.add_space(space::M);
-
-            theme_card(ui, cx);
-            ui.add_space(space::M);
-            zoom_card(ui, cx);
-            ui.add_space(space::M);
-            player_card(ui, cx);
-            ui.add_space(space::M);
-
-            updates_card(ui, cx, updates);
-            ui.add_space(space::M);
-
-            content_card(ui, cx, content);
-            ui.add_space(space::M);
-            background_card(ui, cx);
-            ui.add_space(space::M);
-            sharing_card(ui, cx);
-            ui.add_space(space::M);
-            quiet_card(ui, cx);
-            ui.add_space(space::M);
-            if super::buddy::has_buddy(cx.settings.get()) {
-                buddy_card(ui, cx, desk_away);
-                ui.add_space(space::M);
-            }
-
-            report_card(ui, report, updates, content);
-            ui.add_space(space::M);
-
-            usage_card(ui, cx);
-            ui.add_space(space::M);
-
-            kit::card(ui, |ui| {
-                ui.label(RichText::new("About").font(text_strong(15.0)).color(kit::pal::text()));
-                ui.add_space(space::S);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Version").color(kit::pal::muted()));
-                    ui.label(
-                        RichText::new(env!("CARGO_PKG_VERSION"))
-                            .font(kit::mono(13.0))
-                            .color(kit::pal::text()),
-                    );
-                });
-                let dirs = crate::services::dirs::get();
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Copy").color(kit::pal::muted()));
-                    let kind = if crate::services::dirs::is_portable() {
-                        "Portable"
-                    } else if crate::services::dirs::is_loose() {
-                        "Not installed"
-                    } else {
-                        "Installed"
-                    };
-                    ui.label(RichText::new(kind).color(kit::pal::text()));
-                });
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Your files and settings").color(kit::pal::muted()));
-                    let folder = dirs.map_or_else(|| "not available".to_owned(), |d| d.data().display().to_string());
-                    ui.label(RichText::new(folder).font(kit::mono(13.0)).color(kit::pal::text()));
-                });
-                ui.add_space(space::S);
-                ui.horizontal_wrapped(|ui| {
-                    if let Some(dirs) = dirs {
-                        if kit::secondary_button(ui, "Open log folder", true) {
-                            let logs = dirs.logs();
-                            // It may not exist yet if nothing could be logged.
-                            let _ = std::fs::create_dir_all(&logs);
-                            crate::services::open_folder(&logs);
+                Tab::Buddy => columns(ui, cx, |ui, cx| buddy_card(ui, cx, desk_away), visits_card),
+                Tab::Friends => columns(
+                    ui,
+                    cx,
+                    sharing_card,
+                    |ui, cx| {
+                        if sign_in::offered(cx.settings.get()) {
+                            sign_in::settings_card(ui, account, cx.settings);
+                            ui.add_space(space::M);
                         }
-                    }
-                    let id = egui::Id::unique("diagnostics-copied");
-                    if kit::secondary_button(ui, "Copy diagnostics", true) {
-                        ui.ctx().copy_text(diagnostics_text(updates, content));
-                        let now = ui.input(|i| i.time);
-                        ui.ctx().data_mut(|d| d.insert_temp(id, now));
-                    }
-                    let copied_at: Option<f64> = ui.ctx().data(|d| d.get_temp(id));
-                    if copied_at.is_some_and(|t| ui.input(|i| i.time) - t < 4.0) {
-                        let to = content.owner().unwrap_or("the person who runs the server");
-                        ui.label(RichText::new(format!("Copied. Paste it to {to}.")).color(kit::pal::mint()));
-                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
-                    }
-                });
-                ui.label(
-                    RichText::new(
-                        "Copies the app version, Windows version, Banada's folders, the last server \
-                         check and recent errors. Paths to your own files are left out.",
-                    )
-                    .color(kit::pal::muted()),
-                );
-                ui.add_space(space::S);
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(
-                        RichText::new("Request help uses RustDesk, a separate free program (AGPL-3.0 licence).").color(kit::pal::muted()),
-                    );
-                    ui.hyperlink_to("Its source code", banada_core::remote_help::SOURCE_URL);
-                });
-            });
+                        discord_card(ui, cx);
+                    },
+                ),
+                Tab::Updates => columns(ui, cx, |ui, cx| updates_card(ui, cx, updates), |ui, cx| content_card(ui, cx, content)),
+                Tab::Help => columns(
+                    ui,
+                    cx,
+                    |ui, cx| {
+                        report_card(ui, report, updates, content);
+                        ui.add_space(space::M);
+                        usage_card(ui, cx);
+                    },
+                    |ui, _| about_card(ui, updates, content),
+                ),
+            }
         });
+    });
+}
+
+/// The tab switch. The one just clicked, if any.
+fn pick<const N: usize>(ui: &mut egui::Ui, tab: Tab, tabs: [Tab; N]) -> Option<Tab> {
+    let chosen = tabs.iter().position(|t| *t == tab).unwrap_or(0);
+    let labels = tabs.map(|t| match t {
+        Tab::General => "General",
+        Tab::Buddy => "Buddy",
+        Tab::Friends => "Friends",
+        Tab::Updates => "Updates",
+        Tab::Help => "Help",
+    });
+    kit::segmented(ui, labels, chosen, [kit::accent(); N], true).map(|i| tabs[i])
+}
+
+fn about_card(ui: &mut egui::Ui, updates: &Updates, content: &ContentChecks) {
+    kit::card(ui, |ui| {
+        ui.label(RichText::new("About").font(text_strong(15.0)).color(kit::pal::text()));
+        ui.add_space(space::S);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Version").color(kit::pal::muted()));
+            ui.label(
+                RichText::new(env!("CARGO_PKG_VERSION"))
+                    .font(kit::mono(13.0))
+                    .color(kit::pal::text()),
+            );
+        });
+        let dirs = crate::services::dirs::get();
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Copy").color(kit::pal::muted()));
+            let kind = if crate::services::dirs::is_portable() {
+                "Portable"
+            } else if crate::services::dirs::is_loose() {
+                "Not installed"
+            } else {
+                "Installed"
+            };
+            ui.label(RichText::new(kind).color(kit::pal::text()));
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Your files and settings").color(kit::pal::muted()));
+            let folder = dirs.map_or_else(|| "not available".to_owned(), |d| d.data().display().to_string());
+            ui.label(RichText::new(folder).font(kit::mono(13.0)).color(kit::pal::text()));
+        });
+        ui.add_space(space::S);
+        ui.horizontal_wrapped(|ui| {
+            if let Some(dirs) = dirs {
+                if kit::secondary_button(ui, "Open log folder", true) {
+                    let logs = dirs.logs();
+                    // It may not exist yet if nothing could be logged.
+                    let _ = std::fs::create_dir_all(&logs);
+                    crate::services::open_folder(&logs);
+                }
+            }
+            let id = egui::Id::unique("diagnostics-copied");
+            if kit::secondary_button(ui, "Copy diagnostics", true) {
+                ui.ctx().copy_text(diagnostics_text(updates, content));
+                let now = ui.input(|i| i.time);
+                ui.ctx().data_mut(|d| d.insert_temp(id, now));
+            }
+            let copied_at: Option<f64> = ui.ctx().data(|d| d.get_temp(id));
+            if copied_at.is_some_and(|t| ui.input(|i| i.time) - t < 4.0) {
+                let to = content.owner().unwrap_or("the person who runs the server");
+                ui.label(RichText::new(format!("Copied. Paste it to {to}.")).color(kit::pal::mint()));
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+            }
+        });
+        ui.add_space(space::S);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new("Request help uses RustDesk, a separate free program (AGPL-3.0 licence).").color(kit::pal::muted()),
+            );
+            ui.hyperlink_to("Its source code", banada_core::remote_help::SOURCE_URL);
+        });
+        ui.label(RichText::new("Copied diagnostics leave out paths to your own files.").color(kit::pal::muted()));
     });
 }
 
@@ -322,13 +438,7 @@ fn content_card(ui: &mut egui::Ui, cx: &mut Cx, content: &mut ContentChecks) {
     kit::card(ui, |ui| {
         ui.label(RichText::new("New mods and files").font(text_strong(15.0)).color(kit::pal::text()));
         ui.add_space(space::S);
-        ui.label(
-            RichText::new(
-                "Banada looks for new versions of the packs you installed or downloaded. \
-                 It never updates anything without you pressing the button.",
-            )
-            .color(kit::pal::text_body()),
-        );
+        blurb(ui, "Nothing updates until you press the button.", "Banada looks for new versions of the packs you installed or downloaded.");
         ui.label(RichText::new(content.line()).color(kit::pal::muted()));
         ui.add_space(space::S);
         ui.horizontal_wrapped(|ui| {
@@ -344,97 +454,70 @@ fn content_card(ui: &mut egui::Ui, cx: &mut Cx, content: &mut ContentChecks) {
     });
 }
 
-/// Closing keeps Banada in the tray; starting with Windows.
-fn background_card(ui: &mut egui::Ui, cx: &mut Cx) {
-    kit::card(ui, |ui| {
-        ui.label(RichText::new("When the window is closed").font(text_strong(15.0)).color(kit::pal::text()));
-        ui.add_space(space::S);
-        ui.label(
-            RichText::new(
-                "Banada can stay in the tray by the clock, so it can tell you when a pack has a new \
-                 version. Right-click its icon there to quit.",
-            )
-            .color(kit::pal::text_body()),
-        );
-        ui.add_space(space::S);
-        let mut tray = !cx.settings.get().quit_on_close;
-        if ui.checkbox(&mut tray, "Keep Banada in the tray when I close the window").changed() {
-            cx.settings.update(|s| s.quit_on_close = !tray);
-        }
-        if cfg!(windows) {
-            let mut start = crate::services::background::starts_with_windows();
-            if ui.checkbox(&mut start, "Start Banada in the tray when I sign in to Windows").changed() {
-                if let Err(why) = crate::services::background::set_start_with_windows(start) {
-                    cx.notes.push(crate::services::notify::Level::Error, "Couldn't change the start-up setting", why);
-                }
-            }
-        }
-    });
-}
-
 /// Every switch that decides what others see of the player, in one place.
 fn sharing_card(ui: &mut egui::Ui, cx: &mut Cx) {
     kit::card(ui, |ui| {
         ui.label(RichText::new("What friends can see").font(text_strong(15.0)).color(kit::pal::text()));
         ui.add_space(space::S);
-        ui.label(
-            RichText::new(
-                "While Banada runs, also in the tray, friends see your buddy lit up on their Home, with a line under \
-                 it while you install or update a pack, play it or get help.",
-            )
-            .color(kit::pal::text_body()),
+        blurb(
+            ui,
+            "Friends see your buddy and what Banada is busy with.",
+            "While Banada runs, also in the tray, friends see your buddy lit up on their Home, with a line under it while you \
+             install or update a pack, play it or get help.",
         );
         let settings = cx.settings.get();
         if !super::buddy::has_buddy(settings) {
             ui.label(RichText::new("You have no buddy showing yet, so friends see nothing of you for now.").color(kit::pal::muted()));
         } else if settings.skip_usage_id {
             ui.label(
-                RichText::new("The switch under Who uses Banada is off, so friends see nothing of you in Banada.").color(kit::pal::muted()),
+                RichText::new("The switch under Help, Who uses Banada, is off, so friends see nothing of you in Banada.").color(kit::pal::muted()),
             );
         }
         ui.add_space(space::S);
         let mut offline = cx.settings.get().appear_offline;
-        if ui.checkbox(&mut offline, "Appear Offline").changed() {
+        let box_ = ui.checkbox(&mut offline, "Appear Offline").on_hover_text("Your buddy stays in their lineup, but looks like you're away.");
+        if box_.changed() {
             cx.settings.update(|s| s.appear_offline = offline);
         }
-        ui.label(RichText::new("Your buddy stays in their lineup, but looks like you're away.").color(kit::pal::muted()));
         for o in optins::ALL.iter().filter(|o| o.seen == Seen::InBanada) {
             optin_switch(ui, cx, o);
         }
 
-        ui.add_space(space::M);
-        kit::divider(ui);
+    });
+}
+
+/// Buddies calling on each other.
+fn visits_card(ui: &mut egui::Ui, cx: &mut Cx) {
+    kit::card(ui, |ui| {
+        ui.label(RichText::new("Visits").font(text_strong(15.0)).color(kit::pal::text()));
         ui.add_space(space::S);
-        ui.label(
-            RichText::new(
-                "Friends can send their buddy over to yours, and now and then one wanders over by itself. It leaves a \
-                 few shells, a sardine or just footprints. Your buddy never leaves home. Off, nobody visits and yours \
-                 never wanders.",
-            )
-            .color(kit::pal::text_body()),
+        blurb(
+            ui,
+            "Friends' buddies drop by, and yours may wander over.",
+            "Friends can send their buddy over to yours, and now and then one wanders over by itself. It leaves a few shells, \
+             a sardine or just footprints. Your buddy never leaves home. Off, nobody visits and yours never wanders.",
         );
         ui.add_space(space::S);
         let mut visits = !cx.settings.get().skip_visits;
         if ui.checkbox(&mut visits, "Let buddies visit").changed() {
             cx.settings.update(|s| s.skip_visits = !visits);
         }
+    });
+}
 
-        ui.add_space(space::M);
-        kit::divider(ui);
-        ui.add_space(space::S);
-        kit::section_label(ui, "On your Discord profile");
+/// What the player's Discord profile says.
+fn discord_card(ui: &mut egui::Ui, cx: &mut Cx) {
+    kit::card(ui, |ui| {
+        ui.label(RichText::new("On your Discord profile").font(text_strong(15.0)).color(kit::pal::text()));
         ui.add_space(space::S);
         let mut show = !cx.settings.get().hide_from_discord;
-        if ui.checkbox(&mut show, "Show Banada on my Discord profile").changed() {
+        let box_ = ui.checkbox(&mut show, "Show Banada on my Discord profile").on_hover_text(
+            "While Discord is open on this PC, your profile can show that you're in Banada, or which of its Minecraft packs \
+             you're playing and for how long.",
+        );
+        if box_.changed() {
             cx.settings.update(|s| s.hide_from_discord = !show);
         }
-        ui.label(
-            RichText::new(
-                "While Discord is open on this PC, your profile can show that you're in Banada, or which of its \
-                 Minecraft packs you're playing and for how long.",
-            )
-            .color(kit::pal::muted()),
-        );
         for o in optins::ALL.iter().filter(|o| o.seen == Seen::OnDiscord) {
             optin_switch(ui, cx, o);
         }
@@ -446,54 +529,17 @@ fn optin_switch(ui: &mut egui::Ui, cx: &mut Cx, o: &OptIn) {
     ui.add_space(space::S);
     let blocked = (o.blocked)(cx.settings.get());
     let mut on = (o.get)(cx.settings.get());
-    if ui.add_enabled(blocked.is_none(), egui::Checkbox::new(&mut on, o.title)).changed() {
+    // What others will see is its tip; the first ask shows it all (`optins_page`).
+    let box_ = ui
+        .add_enabled(blocked.is_none(), egui::Checkbox::new(&mut on, o.title))
+        .on_hover_text(o.words)
+        .on_disabled_hover_text(o.words);
+    if box_.changed() {
         cx.settings.update(|s| (o.set)(s, on));
     }
-    ui.label(RichText::new(o.words).color(kit::pal::muted()));
     if let Some(why) = blocked {
         ui.label(RichText::new(why).color(kit::pal::amber()));
     }
-}
-
-/// Do Not Disturb.
-fn quiet_card(ui: &mut egui::Ui, cx: &mut Cx) {
-    kit::card(ui, |ui| {
-        ui.label(RichText::new("Peace and quiet").font(text_strong(15.0)).color(kit::pal::text()));
-        ui.add_space(space::S);
-        ui.label(
-            RichText::new(
-                "Do Not Disturb stops Banada's Windows pop-ups, and your buddy's chatter and waving when a friend \
-                 comes in. New versions still show on Home and in Activity.",
-            )
-            .color(kit::pal::text_body()),
-        );
-        ui.add_space(space::S);
-        let mut dnd = cx.settings.get().do_not_disturb;
-        if ui.checkbox(&mut dnd, "Do Not Disturb").changed() {
-            cx.settings.update(|s| s.do_not_disturb = dnd);
-        }
-    });
-}
-
-/// The music player at the bottom of the window.
-fn player_card(ui: &mut egui::Ui, cx: &mut Cx) {
-    kit::card(ui, |ui| {
-        ui.label(RichText::new("Music player").font(text_strong(15.0)).color(kit::pal::text()));
-        ui.add_space(space::S);
-        ui.label(
-            RichText::new(
-                "While Spotify or another player is playing or paused on this PC, a small player shows at the bottom of \
-                 Banada. It needs no sign-in, and what you listen to stays on your PC unless you press Play in voice, \
-                 which sends that song to Banada Bot.",
-            )
-            .color(kit::pal::text_body()),
-        );
-        ui.add_space(space::S);
-        let mut show = !cx.settings.get().skip_player;
-        if ui.checkbox(&mut show, "Show the music player").changed() {
-            cx.settings.update(|s| s.skip_player = !show);
-        }
-    });
 }
 
 /// The buddy's own switches: dancing, what it blurts, and the desktop.
@@ -502,16 +548,12 @@ fn buddy_card(ui: &mut egui::Ui, cx: &mut Cx, desk_away: Option<desk_buddy::Reas
         let name = cx.settings.get().buddy.name.clone();
         ui.label(RichText::new("Your buddy").font(text_strong(15.0)).color(kit::pal::text()));
         ui.add_space(space::S);
-        ui.label(
-            RichText::new(format!(
-                "When music or a video plays on this PC, {name} dances along and may say something about the song. What \
-                 your buddy hears never leaves your PC.",
-            ))
-            .color(kit::pal::text_body()),
-        );
-        ui.add_space(space::S);
         let mut dance = !cx.settings.get().skip_buddy_dance;
-        if ui.checkbox(&mut dance, "Buddy dances to my music").changed() {
+        let box_ = ui.checkbox(&mut dance, "Buddy dances to my music").on_hover_text(format!(
+            "When music or a video plays on this PC, {name} dances along and may say something about the song. What your \
+             buddy hears never leaves your PC."
+        ));
+        if box_.changed() {
             cx.settings.update(|s| s.skip_buddy_dance = !dance);
         }
         let mut unhinged = !cx.settings.get().skip_unhinged;
@@ -519,17 +561,12 @@ fn buddy_card(ui: &mut egui::Ui, cx: &mut Cx, desk_away: Option<desk_buddy::Reas
             cx.settings.update(|s| s.skip_unhinged = !unhinged);
         }
         ui.add_space(space::M);
-        ui.label(
-            RichText::new(format!(
-                "{name} can also stroll along the bottom of your main screen, while Banada is open or in the tray. It \
-                 leaves for games, anything fullscreen and battery. Click it to make it hop, double-click to open Banada, \
-                 right-click to send it home.",
-            ))
-            .color(kit::pal::text_body()),
-        );
-        ui.add_space(space::S);
         let mut desk = cx.settings.get().desk_buddy;
-        if ui.checkbox(&mut desk, format!("Let {name} out on my desktop")).changed() {
+        let box_ = ui.checkbox(&mut desk, format!("Let {name} out on my desktop")).on_hover_text(format!(
+            "{name} strolls along the bottom of your main screen, while Banada is open or in the tray. It leaves for games, \
+             anything fullscreen and battery. Click it to make it hop, double-click to open Banada, right-click to send it home."
+        ));
+        if box_.changed() {
             cx.settings.update(|s| s.desk_buddy = desk);
         }
         if desk {
