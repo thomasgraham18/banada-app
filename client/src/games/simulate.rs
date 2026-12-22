@@ -408,7 +408,7 @@ impl Player {
 
     fn report(&self) -> String {
         let day = |d: Option<u32>| d.map_or_else(|| "-".to_owned(), |d| d.to_string());
-        let names: Vec<String> = self.names.iter().enumerate().map(|(i, d)| format!("{}:{d}", Shells::pow10(3 * (i as u32 + 1)).short().trim_start_matches('1'))).collect();
+        let names: Vec<String> = self.names.iter().enumerate().map(|(i, d)| format!("{}:{d}", Shells::pow10(3 * (i as u32 + 1)).short().trim_start_matches('1').replace(",000", "K"))).collect();
         let prestiges: Vec<String> = self.prestiges.iter().map(u32::to_string).collect();
         let last = self.lines.last();
         let end = last.map_or_else(String::new, |l| {
