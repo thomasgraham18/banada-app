@@ -7,6 +7,12 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+- **The games are easier to reach.** Your buddy's page has a new Games tab: pick Polar Pulse, Igloo 21, Snow Run or
+  Brick by Brick and press Play. The Pantry and the Snow Market sit at the top right of that page, and the game pages
+  use the same switch to hop between games.
+- Your buddy no longer gets a box around it when you point at it in the folded sidebar.
+
 ### Added
 - **Your buddy on your desktop.** A new switch in Settings (off until you turn it on) lets it stroll along the bottom
   of your main screen while Banada is open or in the tray. It leaves for games, anything fullscreen, Do Not Disturb
