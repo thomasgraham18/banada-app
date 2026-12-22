@@ -76,7 +76,7 @@ pub fn screen(game: NightGame) -> Option<(Look, Box<dyn Screen>)> {
         return Some(made_up);
     }
     match game {
-        NightGame::Board => Some((Look { about: "Claim the village, build igloos, catch the Walrus short-changing you. 2 to 6.", color: kit::accent }, Box::new(super::super::row::Row))),
+        NightGame::Board => Some((Look { about: "Claim the village, build igloos, catch the Walrus short-changing you. 2 to 6.", color: kit::accent, picture: pictures::walrus_cut }, Box::new(super::super::row::Row))),
         NightGame::Igloo21 => Some((
             Look { about: "Ten rounds, everyone gets the same bet. Most ahead of the Walrus takes the pot.", color: banada_ui::pal::cards, picture: pictures::igloo21_pot },
             Box::new(crate::shell::games::friends_table::PotTable::default()),
