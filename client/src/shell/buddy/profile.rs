@@ -29,7 +29,7 @@ use crate::{
 /// The card, at its widest.
 const WIDTH: f32 = 880.0;
 /// From this width the buddy has a column of its own.
-const TWO_COLUMNS: f32 = 700.0;
+const TWO_COLUMNS: f32 = 860.0;
 /// The buddy's column.
 const LEFT: f32 = 372.0;
 /// The card's rounded corners.
