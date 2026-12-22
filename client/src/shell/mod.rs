@@ -1303,6 +1303,11 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let _watch = Stuck(std::time::Instant::now(), "drawing");
         let ctx = ui.ctx().clone();
+        // Only a window that can be seen is drawn. eframe shows one that was
+        // started in the tray (`--tray`) at its first frame, whatever we asked.
+        if self.hidden {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        }
         #[cfg(debug_assertions)]
         self.screenshot.poll(&ctx);
         if self.jam.asking() {
