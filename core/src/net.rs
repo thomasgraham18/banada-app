@@ -243,6 +243,25 @@ impl Server {
         Ok(bytes)
     }
 
+    /// The owner's message if the site is closed to this PC for work
+    /// (`GET /status`); `None`: open.
+    pub fn closed_message(&self) -> Result<Option<String>> {
+        let url = format!("{}/status", self.base_url);
+        let mut bytes = Vec::new();
+        self.get(&url, Duration::from_secs(20))?
+            .take(4 * 1024)
+            .read_to_end(&mut bytes)
+            .map_err(|e| Error::Network { url: url.clone(), message: e.to_string() })?;
+        #[derive(serde::Deserialize)]
+        struct Status {
+            closed: bool,
+            #[serde(default)]
+            message: String,
+        }
+        let status: Status = serde_json::from_slice(&bytes).map_err(|source| Error::Parse { what: "the site's status", source })?;
+        Ok(status.closed.then_some(status.message))
+    }
+
     /// Send a small JSON body to `path` on the site (`/event`, `/report`).
     /// Short timeout: this is never worth waiting long for.
     pub fn post_json(&self, path: &str, body: &serde_json::Value) -> Result<()> {

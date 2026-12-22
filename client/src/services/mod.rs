@@ -4,6 +4,7 @@
 
 pub mod account;
 pub mod background;
+pub mod closed;
 pub mod content;
 pub mod deeds;
 pub mod desk_buddy;
