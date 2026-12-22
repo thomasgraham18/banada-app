@@ -2,54 +2,132 @@
 night Seal Cove
 bpm 120
 key E minor
+kit lead=pluck lead2=glass chords=pad bass=pluckbass arp=marimba cue=marimba
+swing 0.1
+echo 3 0.3
+reverb 0.24
 gaps 126 130
 
-tune A
-chords Em C G D
-lead 1...5...|3.2.1...|5...3...|2.......
-bass 1..1..5.
-drum k.h.s.h.
-arp  1.3.5.8.
+# "tide": deep house over a marimba that never stops, and two dives.
+tune intro
+chords Em9 Cmaj7 G D/F#
+arp  1..5..8.3..5..8.
+drum b.b.b.b.
+drum q.q.q.q.
+duck 0.25
 
-tune W
-chords C D Em Em
-lead 3.......|4.......|5...7...|8.......
-bass 1.......
-drum k.......
-arp  13581358
+tune groove
+chords Em9 Cmaj7 G D/F#
+arp  1.35.8.53.1.5.8.
+bass 1..1..1.|1..1..5.|1..1..1.|1..1.58.
+lead 5.....3.........|................|7.....5.........|........4.5.....
+drum k.k.k.k.
+drum ......m.
+drum qqqqqqqq
+duck 0.45
 
-tune B
-chords Am Em C D
-lead 4.6.8.6.|5.3.5.8.|6.5.3.1.|2...4...
-bass 1.1.1.5.
-drum k.hks.h.
-arp  1.5.3.5.
+tune break
+chords Cmaj7 D Em Em
+kit lead=glass
+lead 8_..............|9_..............|c_..............|8_..............
+bass 1_______
+drum b..b............
+drum ................|................|................|........m.......
+duck 0.2
+under
 
-A
+tune drop
+chords Em9 Cmaj7 G D/F#
+lead 5..5..3.5.-.7.8.|7..7..5.3.-.....|5..5..3.5.-.7.9.|8.....7.5.......
+arp  15.81.35.15.8.5.
+bass 1..1..8.
+drum k.k.k.k.
+drum ..c...c.
+drum ..o...o.
+drum qqqqqqqq
+duck 0.6
+hit
+
+tune drop2
+chords Am7 Em9 Cmaj7 D
+lead 8..6..4.6.-.8.a.|9..7..5.3.-.....|8..6..3.6.-.8.a.|9.....7.9.......
+lead2 ......4.......6.|......5.......3.|......6.......3.|......4.......2.
+arp  1.5.8.5.3.5.8.3.
+bass 1.11..5.
+drum k.k.k.k.
+drum ..c...c.
+drum ..o...o...o...o.
+drum h.hhh.hhh.hhh.hh
+duck 0.6
+
+tune breaktwo
+chords Am7 Bm7 Cmaj7 D
+kit lead=glass
+lead c_......8_......|b_......9_......|a_......8_......|9_..............
+lead2 ................|....5...........|................|....4...........
+bass 1_______
+arp  1.......5.......
+drum b..b....b..b....
+duck 0.2
+under
+
+tune drop3
+chords Em9 Cmaj7 G D/F#
+lead 5..5..3.5.-.7.8.|a..a..8.7.-.5.3.|5..5..3.5.-.7.9.|b.....9.8...7.5.
+lead2 c.......a.......|a.......c.......|c.......e.......|d.......b.......
+arp  1358.531|3185.813|1358.531|5813.185
+bass 1..1..8.
+drum k.k.k.k.
+drum ..c...c.
+drum ..o...o.
+drum hhhhhhhh
+duck 0.65
+hit
+
+tune drop4
+chords Cmaj7 D Em Em
+lead 8.8.-.5.8.-.a.c.|9.9.-.6.9.-.b.d.|c..a..8.c..a..8.|c_......-.......
+arp  13581358|13581358|85318531|8.5.3.1.
+bass 1.1..15.
+drum k.k.k.k.
+drum ..c...c.
+drum h.ohh.oh
+drum r.r.r.r.
+duck 0.65
+
+tune outro
+chords Em9 Cmaj7 G Em9
+arp  1..5..8.3..5..8.|1..5..8.3..5..8.|1..5..8.|1_______
+lead 5.....3.........|................|7.....5.........|8_..............
+drum b.b.b.b.|b.b.b.b.|b.b.....|b.......
+drum q.q.q.q.|q.q.q.q.|q.......|........
+duck 0.2
+
+A:intro
 ice ........|.1.1....|.1.1.1..|...1....
-A
+A:groove
 ice .1.1.o..|.1.1.o..|........|.1.1....
 top ........|........|.111.111|........
-W
+W:break
 ice ........|......g.|....g...|g.......
 top ........|~~~~~~~~|~~~~~~~~|~~~~....
 tap ........|..=..==.|.==..==.|........
 prl ........|........|....d...|........
-B
+B:drop
 ice .1.1.1..|.1.1.2..|.1.1.1..|.o.2....
-A
+A:drop2
 ice ........|........|.1.2.1..|........
 top .1122222|2.......|........|.111....
 prl ........|........|.......a|........
-W
+W:breaktwo
 ice ........|..g.g...|..g...g.|g.......
 top ....~~~~|~~~~~~~~|~~~~~~~~|~~~~~~..
 tap ......=.|.==..==.|.==..==.|.==.....
 prl ........|...d....|........|........
-B
+B:drop3
 ice .1.1.1.1|...2.2..|.1.1.1.1|...2.2..
-B
+B:drop4
 ice .1.o.1..|...o.1..|........|........
 top ........|........|.1.1.1.1|1222....
-A
+A:outro
 ice .1.1.2..|.1.1.2..|.1......|........
