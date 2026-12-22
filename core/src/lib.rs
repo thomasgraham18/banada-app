@@ -48,6 +48,7 @@ pub mod shells;
 pub mod song;
 pub mod signed;
 pub mod space;
+pub mod stall;
 pub mod stats;
 pub mod trace;
 pub mod table;

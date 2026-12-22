@@ -442,6 +442,22 @@ impl Server {
         Ok(())
     }
 
+    /// The owner's own Snow Market things (see `stall`), signed: the pack,
+    /// and the bytes and signature to keep. Never from a saved copy, and
+    /// never without a key.
+    pub fn fetch_stall(&self) -> Result<(crate::stall::Pack, Vec<u8>, Vec<u8>)> {
+        let url = format!("{}/stall.json", self.base_url);
+        let (bytes, Some(sig)) = self.get_signed_live("the stall", &url)? else {
+            return Err(Error::ContentRejected("the stall needs the content key".into()));
+        };
+        Ok((crate::stall::Pack::parse(&bytes)?, bytes, sig))
+    }
+
+    /// Where the stall's pictures are downloaded from.
+    pub fn stall_files(&self) -> FilesIn<'_> {
+        FilesIn(self, "stall")
+    }
+
     /// Polar Pulse's music pack (see `music`), signed. Never from a saved
     /// copy, and never without a key.
     pub fn fetch_music(&self) -> Result<crate::music::Pack> {
@@ -454,8 +470,8 @@ impl Server {
     }
 
     /// Where the music pack's files are downloaded from.
-    pub fn music_files(&self) -> MusicFiles<'_> {
-        MusicFiles(self)
+    pub fn music_files(&self) -> FilesIn<'_> {
+        FilesIn(self, "music")
     }
 
     /// Returns the manifest plus the hash of the exact bytes received
@@ -537,16 +553,17 @@ impl BlobSource for Server {
     }
 }
 
-/// The music pack's files (`/music/<sha256>`).
-pub struct MusicFiles<'a>(&'a Server);
+/// The files of the music pack or the stall (`/music/<sha256>`,
+/// `/stall/<sha256>`).
+pub struct FilesIn<'a>(&'a Server, &'static str);
 
-impl BlobSource for MusicFiles<'_> {
+impl BlobSource for FilesIn<'_> {
     fn open(&self, sha256: &Sha256) -> Result<Box<dyn Read + '_>> {
         Ok(self.open_from(sha256, 0)?.0)
     }
 
     fn open_from(&self, sha256: &Sha256, offset: u64) -> Result<(Box<dyn Read + '_>, u64)> {
-        self.0.open_file(format!("{}/music/{sha256}", self.0.base_url), offset)
+        self.0.open_file(format!("{}/{}/{sha256}", self.0.base_url, self.1), offset)
     }
 }
 

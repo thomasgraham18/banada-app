@@ -157,7 +157,7 @@ pub fn clean_file_name(name: &str) -> Option<String> {
     Some(name.trim_end_matches(['.', ' ']).to_owned()).filter(|n| !n.is_empty())
 }
 
-fn is_invisible(c: char) -> bool {
+pub(crate) fn is_invisible(c: char) -> bool {
     matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}' | '\u{061C}')
 }
 
