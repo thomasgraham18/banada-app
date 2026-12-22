@@ -958,6 +958,7 @@ fn ledger(ui: &mut egui::Ui, desk: &mut Desk) {
             return;
         }
         ui.label(RichText::new("Double your shells, forever").font(text_strong(18.0)).color(kit::pal::warm_white()));
+        words(ui, "Your village earns twice as much.", kit::pal::text());
         match ready {
             rules::Ready::No { .. } if !save.bricks.has_crew() => words(ui, "Hire crew to start unlocking it.", kit::pal::text()),
             rules::Ready::No { hours_left, .. } => {
