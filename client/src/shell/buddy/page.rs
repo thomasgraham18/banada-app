@@ -154,6 +154,10 @@ impl BuddyUi {
     /// Gone for good once chosen.
     fn reroll(&mut self, ui: &mut egui::Ui, d: &Dressed, settings: &mut SettingsStore, taken: Option<&[Species]>) {
         let save = &settings.get().buddy;
+        // Somebody who picked from three shapes has had their say.
+        if save.chosen {
+            return;
+        }
         let name = save.name.clone();
         match save.reroll {
             Some(Reroll { done: true, .. }) => {}
@@ -337,12 +341,18 @@ impl BuddyUi {
         kit::section_label(ui, "Growing up");
         ui.add_space(space::XS);
         let words = match next {
+            // The last stage is days alone: nothing makes it come sooner.
+            Some(next) if next == Stage::Elder => format!(
+                "{} is growing into it: {} to go. This one only takes time.",
+                next.name(d.buddy.species),
+                kit::plural(lineup::days_until(next, save.days, points), "day")
+            ),
             Some(next) => format!(
                 "{} of {} points to {}. That takes {} at most, less if you do things together.",
                 points,
-                next.from_points(),
+                next.from_points().max(points),
                 next.name(d.buddy.species),
-                kit::plural(lineup::days_until(next, points), "day")
+                kit::plural(lineup::days_until(next, save.days, points), "day")
             ),
             None => format!("{points} points, and as grown up as a buddy gets."),
         };
@@ -390,13 +400,21 @@ impl BuddyUi {
         let lit = match next {
             Some(next) => {
                 let (from, to) = (d.stage.from_points(), next.from_points());
-                let along = points.saturating_sub(from) as f32 / (to - from) as f32;
+                // As far as whichever is further behind: the points or the days.
+                let by_points = points.saturating_sub(from) as f32 / (to - from) as f32;
+                let (from_day, to_day) = (d.stage.least_days(), next.least_days());
+                let by_days = if to_day > from_day {
+                    save.days.saturating_sub(from_day) as f32 / (to_day - from_day) as f32
+                } else {
+                    1.0
+                };
+                let along = by_points.min(by_days).clamp(0.0, 1.0);
                 egui::lerp(middle(here)..=middle(here + 1), along)
             }
             None => rect.right(),
         };
         kit::paint::neon_line(painter, vec![pos2(rect.left(), line), pos2(lit, line)], 2.0, kit::accent());
-        moment_marks(ui, points, line, middle);
+        moment_marks(ui, save.days, points, line, middle);
         // The hat it will wear once it can.
         let hat = save.wearing.filter(|h| save.hats.contains(h));
         for (i, stage) in Stage::ALL.into_iter().enumerate() {
@@ -544,7 +562,7 @@ impl Mood {
 /// A small diamond on the growing-up line for each moment: filled once
 /// reached (its name on hover), else a "?" that tells nothing. `middle`:
 /// where a stage is.
-fn moment_marks(ui: &egui::Ui, points: u32, line: f32, middle: impl Fn(usize) -> f32) {
+fn moment_marks(ui: &egui::Ui, days: u32, points: u32, line: f32, middle: impl Fn(usize) -> f32) {
     let painter = ui.painter();
     for (n, moment) in Moment::ALL.into_iter().enumerate() {
         let at = moment.from_points();
@@ -553,7 +571,7 @@ fn moment_marks(ui: &egui::Ui, points: u32, line: f32, middle: impl Fn(usize) ->
         let along = (at - stage.from_points()) as f32 / (next.from_points() - stage.from_points()) as f32;
         let i = Stage::ALL.iter().position(|s| *s == stage).unwrap_or(0);
         let at = pos2(egui::lerp(middle(i)..=middle(i + 1), along), line);
-        let reached = points >= moment.from_points();
+        let reached = moment.is_reached(days, points);
         let r = if reached { 6.0 } else { 9.0 };
         let corners = vec![at - vec2(r, 0.0), at - vec2(0.0, r), at + vec2(r, 0.0), at + vec2(0.0, r)];
         if reached {
@@ -599,7 +617,7 @@ fn moment_keepsakes(ui: &mut egui::Ui, d: &Dressed, save: &crate::services::sett
 /// The "Founding friend" stamp, a tile for each year kept, and what its
 /// moments left it.
 fn keepsakes(ui: &mut egui::Ui, shelf: Shelf, d: &Dressed, save: &crate::services::settings::BuddySave) -> Option<Nav> {
-    let reached: Vec<Moment> = Moment::reached(growth::total(save)).collect();
+    let reached: Vec<Moment> = Moment::reached(save.days, growth::total(save)).collect();
     let years = shelf.founding || shelf.winter || shelf.running.is_some();
     if !years && reached.is_empty() {
         return None;

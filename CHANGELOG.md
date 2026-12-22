@@ -12,6 +12,19 @@ Semantic Versioning.
 - Igloo 21 wrote "the walrus" in some places and "the Walrus" in others.
 - Brick by Brick's "Early risers" memory now says five more snowmen each time it is picked, which is what it does.
 
+### Added
+
+- A new buddy is picked from three shapes in the ice: press and hold one until it thaws.
+- After a buddy reset, your old buddy lives on in your village.
+
+### Changed
+
+- Buddies grow up sooner: Fledgling in the first week, Grown in about a month (three weeks if you do a lot), Elder after half a year of days.
+
+### Behind the scenes
+
+- Banada Admin can choose the Discord role that hatches the Out of the Ice buddies, and the buddy reset is now a big red button.
+
 ## [0.32.0] - 2026-12-22
 
 ### Added

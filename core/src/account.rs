@@ -257,6 +257,33 @@ pub struct Keep {
     /// was here before that and keeps everything. `None`: not known.
     #[serde(deserialize_with = "or_default", skip_serializing_if = "Option::is_none")]
     pub gradual: Option<bool>,
+    /// It was picked from the three shapes in the ice.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub chosen: bool,
+    /// Buddies from before a reset: they live in the village now.
+    #[serde(deserialize_with = "or_default", skip_serializing_if = "Vec::is_empty")]
+    pub residents: Vec<Resident>,
+}
+
+/// A buddy from before a reset.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Resident {
+    pub name: String,
+    pub buddy: Buddy,
+}
+
+/// The most that are kept; the oldest goes.
+pub const MAX_RESIDENTS: usize = 6;
+
+/// Put `theirs` after `mine`, each once.
+pub fn move_in(mine: &mut Vec<Resident>, theirs: &[Resident]) {
+    for new in theirs {
+        if !mine.iter().any(|r| r.name == new.name && r.buddy.species == new.buddy.species) {
+            mine.push(new.clone());
+        }
+    }
+    let over = mine.len().saturating_sub(MAX_RESIDENTS);
+    mine.drain(..over);
 }
 
 /// What came of the four questions before the hatch. The answers themselves
@@ -332,6 +359,8 @@ impl Keep {
             (Some(false), _) | (_, Some(false)) => Some(false),
             (mine, theirs) => mine.or(theirs),
         };
+        self.chosen |= other.chosen;
+        move_in(&mut self.residents, &other.residents);
         join(&mut self.feats, &other.feats);
         join(&mut self.tools, &other.tools);
         for (mine, theirs) in [
@@ -385,6 +414,12 @@ impl Keep {
         self.made.at = self.made.at.min(now);
         self.made.buddy = self.made.buddy.map(|b| Buddy { aura: b.aura.map(Aura::tidy), ..b });
         self.hats_set = self.hats_set.min(now);
+        self.residents.truncate(MAX_RESIDENTS);
+        self.residents.retain_mut(|r| {
+            r.name = clean_name(&r.name).map_or_else(String::new, |n| n.chars().take(NAME_CHARS).collect::<String>().trim().to_owned());
+            r.buddy.aura = r.buddy.aura.map(Aura::tidy);
+            !r.name.is_empty()
+        });
         Some(self)
     }
 }

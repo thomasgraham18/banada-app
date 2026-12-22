@@ -452,18 +452,25 @@ fn buddy_card(
     action
 }
 
+/// Big and red on purpose: it starts everyone over.
+fn red_button(ui: &mut egui::Ui, label: &str) -> bool {
+    let text = RichText::new(label).font(bold(18.0)).color(kit::pal::warm_white());
+    let button = egui::Button::new(text).fill(kit::tokens::ERROR.gamma_multiply(0.55)).stroke(egui::Stroke::new(2.0, kit::tokens::ERROR));
+    ui.add(button.min_size(vec2(320.0, 56.0))).clicked()
+}
+
 /// Start everyone over. It asks once more, since there is no undo.
 fn wipe_card(ui: &mut egui::Ui, wiping: &mut Option<bool>, last: Wipe, now: u64) -> Option<Action> {
     let mut action = None;
     kit::card(ui, |ui| {
-        ui.label(RichText::new("Buddy wipe").font(bold(16.0)).color(kit::pal::text()));
+        ui.label(RichText::new("Reset all buddies").font(bold(16.0)).color(kit::pal::text()));
         ui.label(RichText::new("Everyone's buddy goes and they hatch again: new animal, name, aura, age and hats.").color(kit::pal::text_body()));
         if last.number > 0 {
-            ui.label(RichText::new(format!("Last wipe {}", usage::format_ago(last.at, now))).color(kit::pal::muted()));
+            ui.label(RichText::new(format!("Last reset {}", usage::format_ago(last.at, now))).color(kit::pal::muted()));
         }
         ui.add_space(6.0);
         let Some(mut everything) = *wiping else {
-            if kit::small_button(ui, "Wipe all buddies\u{2026}", true) {
+            if red_button(ui, "RESET ALL BUDDIES") {
                 *wiping = Some(false);
             }
             return;
@@ -484,7 +491,7 @@ fn wipe_card(ui: &mut egui::Ui, wiping: &mut Option<bool>, last: Wipe, now: u64)
             .color(kit::pal::amber()),
         );
         ui.horizontal(|ui| {
-            if primary_button(ui, "Yes, wipe everyone's buddy", true) {
+            if red_button(ui, "Yes, reset everyone's buddy") {
                 action = Some(Action::Wipe(everything));
             }
             if kit::small_button(ui, "Cancel", true) {
