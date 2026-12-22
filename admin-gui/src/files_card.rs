@@ -3,20 +3,21 @@
 //! Explorer, moved or deleted from here, never opened.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::mpsc::{self, Receiver, TryRecvError},
     thread,
 };
 
 use banada_admin::{
+    accounts::{self, Accounts},
     uploads::{self, Batch},
     usage,
 };
 use banada_ui as kit;
 use eframe::egui::{self, RichText};
 
-use crate::{app::App, theme::*};
+use crate::{app::App, help, theme::*};
 
 /// Files listed on a card before "And N more".
 const SHOWN: usize = 8;
@@ -24,6 +25,8 @@ const SHOWN: usize = 8;
 #[derive(Default)]
 pub struct FilesUi {
     batches: Vec<Batch>,
+    /// What to say beside a sender's name, by install id.
+    signed: BTreeMap<String, help::SignedIn>,
     /// Where new files go, or why that can't be read.
     folder: Option<Result<PathBuf, String>>,
     /// New since the owner last left the Inbox.
@@ -37,16 +40,22 @@ pub struct FilesUi {
 /// What a look at the folders found.
 pub struct Found {
     batches: Vec<Batch>,
+    signed: BTreeMap<String, help::SignedIn>,
     folder: Result<PathBuf, String>,
 }
 
 pub fn look(dir: &Path) -> Found {
-    Found { batches: uploads::batches(dir), folder: uploads::folder(dir).map_err(|e| e.to_string()) }
+    let batches = uploads::batches(dir);
+    let accounts = Accounts::read(dir).unwrap_or_default();
+    let alike = accounts::same_names(dir, &accounts, &usage::load_labels(dir));
+    let signed = batches.iter().map(|b| (b.id.clone(), help::signed_in_as(&accounts, &alike, &b.id))).collect();
+    Found { batches, signed, folder: uploads::folder(dir).map_err(|e| e.to_string()) }
 }
 
 impl FilesUi {
     pub fn take(&mut self, found: Found) {
         self.batches = found.batches;
+        self.signed = found.signed;
         self.folder = Some(found.folder);
     }
 
@@ -144,7 +153,9 @@ fn draw_batch(files: &FilesUi, ui: &mut egui::Ui, batch: &Batch, now: u64, act: 
         ui,
         |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(&batch.who).font(bold(14.0)).color(TEXT));
+                let signed = files.signed.get(&batch.id).cloned().unwrap_or_default();
+                ui.label(RichText::new(format!("{}{}", batch.who, signed.discord)).font(bold(14.0)).color(TEXT));
+                help::name_notes(ui, &signed);
                 if all.iter().any(|u| files.fresh.contains(u)) {
                     kit::badge(ui, "new", kit::Tone::Ok);
                 }

@@ -23,8 +23,8 @@ const GUESTS: usize = 3;
 pub const FRIENDS_FOR_A_HAT: usize = 5;
 /// No more friends than this are counted.
 const COUNTED: usize = 50;
-/// Longest name kept of a friend.
-const NAME: usize = 24;
+/// Longest name kept of a friend: room for "Name (@username)".
+const NAME: usize = 68;
 
 /// A visitor by the igloo.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]

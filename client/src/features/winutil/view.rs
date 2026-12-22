@@ -77,11 +77,11 @@ impl WinUtil {
         }
         ui.horizontal_wrapped(|ui| {
             if let Some(saved) = &self.saved {
-                kit::mono_label(ui, &format!("Release {}", saved.version), 11.0, kit::MUTED, 0.12);
+                kit::mono_label(ui, &format!("Release {}, checked for Banada", saved.version), 11.0, kit::MUTED, 0.12);
             }
             if self.loader.is_some() {
                 ui.spinner();
-                ui.label(RichText::new("Checking GitHub for the newest version…").color(kit::MUTED));
+                ui.label(RichText::new("Getting WinUtil…").color(kit::MUTED));
             }
             ui.hyperlink_to("Made by Chris Titus Tech (MIT licence)", PROJECT_URL);
         });

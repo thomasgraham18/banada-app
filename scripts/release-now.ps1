@@ -256,13 +256,13 @@ if ((git rev-parse HEAD) -ne $head -or (git rev-parse origin/main) -ne $head) {
 
 # --- 3 and 4. Version, checks, commit, tag, push -----------------------------------------
 
-$files = "CHANGELOG.md", "Cargo.toml", "Cargo.lock", "agent.md", "progress.md"
+$files = "CHANGELOG.md", "Cargo.toml", "Cargo.lock", "agent.md", "progress.md", "client/content_floor.txt"
 $temp = Join-Path $env:TEMP "banada-release-$version"
 New-Item -ItemType Directory -Force $temp | Out-Null
 $notesFile = Join-Path $temp "notes.txt"
 [System.IO.File]::WriteAllText($notesFile, $answer.Notes, $utf8)
 
-# Only ever puts back these five files, which were clean before.
+# Only ever puts back these files, which were clean before.
 function Undo-Version { git restore --staged --worktree -- $files }
 
 if (-not $resume) {
@@ -281,6 +281,12 @@ if (-not $resume) {
     Swap "agent.md" 'Released: Banada \*\*[^*]+\*\* \([^)]*\)' { "Released: Banada **$version** ($today)" }
     Swap "progress.md" '(?m)^- \*\*Banada (\d[^*]*)\*\* is released \(([^)]*)\):' {
         param($m) "- **Banada $version** is released ($today): $headline.`r`n- $($m.Groups[1].Value) ($($m.Groups[2].Value)):"
+    }
+    # The new app takes no pack list older than the one on the site now.
+    $catalog = Join-Path $Site "catalog.json"
+    if (Test-Path $catalog) {
+        $issued = (Get-Content $catalog -Raw -Encoding UTF8 | ConvertFrom-Json).issued
+        if ($issued -gt 0) { Swap "client/content_floor.txt" '\d+' { "$issued" } }
     }
 
     Step "Running every test (a few minutes)"

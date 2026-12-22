@@ -186,6 +186,12 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: boo
     send
 }
 
+/// Whose, where there is little room. A friend who goes by someone else's
+/// name comes as "Name (@username)": the username tells them apart.
+fn told_apart(owner: &str) -> String {
+    owner.rsplit_once(" (@").map_or_else(|| owner.to_owned(), |(_, user)| format!("@{}", user.trim_end_matches(')')))
+}
+
 /// One buddy outside. True when it was clicked.
 fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool) -> bool {
     let dressed = Dressed::from_card(place.card);
@@ -204,7 +210,7 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool) -> bool {
     let color = if place.here { kit::WARM_WHITE } else { kit::MUTED };
     painter.text(foot + vec2(0.0, 13.0), Align2::CENTER_CENTER, &place.card.name, text_strong(14.0), color);
     let color = if place.here { kit::MINT } else { kit::MUTED };
-    let who: String = place.owner.chars().take(12).collect();
+    let who: String = told_apart(place.owner).chars().take(12).collect();
     let galley = painter.layout_job(kit::spaced_job(&who.to_uppercase(), kit::mono(10.0), color, 0.14));
     painter.galley(pos2(foot.x - galley.size().x / 2.0, foot.y + 24.0), galley, color);
     if let Some(doing) = place.status {
@@ -383,7 +389,7 @@ pub fn board(mine: Dressed, best: u32, others: &[Friend]) -> Vec<(String, Dresse
     let mut rows: Vec<_> = others
         .iter()
         .filter(|f| f.card.best > 0)
-        .map(|f| (owner(f).to_owned(), Dressed::from_card(&f.card), f.card.best))
+        .map(|f| (told_apart(owner(f)), Dressed::from_card(&f.card), f.card.best))
         .collect();
     rows.sort_by_key(|r| std::cmp::Reverse(r.2));
     // Ahead of whoever has the same.
@@ -405,6 +411,13 @@ mod tests {
     fn friend(owner: &str, best: u32) -> Friend {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of(owner), days: 31, hat: Some("toque".into()), best, extra: 45, feats: vec!["unpacked".into()], grown: None, night: None };
         Friend { key: owner.into(), owner: owner.into(), card, here: false, status: None, pc: None, news: None }
+    }
+
+    #[test]
+    fn a_shared_name_is_told_apart_under_the_buddy() {
+        assert_eq!(told_apart("Sam"), "Sam");
+        assert_eq!(told_apart("Sam (@mallory)"), "@mallory");
+        assert_eq!(told_apart("Sam (@sam) (@eve)"), "@eve");
     }
 
     #[test]

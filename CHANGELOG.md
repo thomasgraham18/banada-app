@@ -10,6 +10,11 @@ MINOR for features or breaking changes and PATCH for fixes).
 ### Added
 - The music player has a volume knob: drag it, scroll over it or use the arrow keys. It turns the player's volume
   in Windows' volume mixer.
+- Banada Admin marks friends who have the same name as another friend.
+
+### Changed
+- WinUtil now uses a version that has been checked for Banada. Newer versions arrive with a Banada update.
+- Banada keeps to the newest pack list it has seen.
 
 ### Fixed
 - The music player's buttons and progress line sit in the middle of the bar.
