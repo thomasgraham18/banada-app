@@ -2,10 +2,12 @@
 
 All notable changes to this project are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
-follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (while the version is 0.y,
-MINOR for features or breaking changes and PATCH for fixes).
+numbers releases by how big they are (see "Version numbers" in `agent.md`), not strictly by
+Semantic Versioning.
 
 ## [Unreleased]
+
+<!-- release: big -->
 
 ### Added
 - **Zoom:** Ctrl and + or - make everything bigger or smaller, as in Discord, and Ctrl and 0 puts it back. It is
