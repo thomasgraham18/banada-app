@@ -1,10 +1,14 @@
 //! The game room's side pages: the boards, and Thaw & Order's list.
 
-use std::{collections::BTreeMap, sync::mpsc::Receiver};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::mpsc::Receiver,
+};
 
 use banada_core::{
     buddy::{Friend, Standing},
-    talk::{Tally, TalkAnswer},
+    gamenight_result::NightGame,
+    talk::{night_game, Tally, TalkAnswer},
 };
 use banada_ui::{self as kit, space, text, text_strong};
 use eframe::egui::{self, pos2, vec2, Align2, RichText, Sense};
@@ -90,6 +94,8 @@ enum Open {
 #[derive(Default)]
 pub struct Side {
     open: Open,
+    /// Games held back from this player: they have no board to pick.
+    pub held: BTreeSet<NightGame>,
     pick: &'static str,
     /// A village board is shown instead of a game's.
     village: Option<Village>,
@@ -153,7 +159,11 @@ impl Side {
         kit::section_label(ui, "Boards");
         ui.add_space(space::S);
         ui.horizontal_wrapped(|ui| {
-            for id in PICKS {
+            let held: Vec<&str> = PICKS.into_iter().filter(|id| night_game(id).is_some_and(|g| self.held.contains(&g))).collect();
+            if held.contains(&self.pick) {
+                self.pick = "";
+            }
+            for id in PICKS.into_iter().filter(|id| !held.contains(id)) {
                 let name = if id.is_empty() { "All games" } else { lines::title(id).unwrap_or(id) };
                 let galley = ui.painter().layout_no_wrap(name.to_owned(), text_strong(13.0), kit::pal::text());
                 let (rect, _) = ui.allocate_exact_size(vec2(galley.size().x + 24.0, 30.0), Sense::hover());
@@ -326,7 +336,7 @@ mod tests {
             let text = format!(r#"{{"friends":[{{"key":"{key}","name":"Pixel","species":"fox","glow":"mint","accent":"amber","temper":"nosy","days":2}}]}}"#);
             Friend { standing, ..banada_core::buddy::parse_lineup(text.as_bytes()).unwrap().remove(0) }
         };
-        let of = |level, prestige, master, purse: u32, things| Standing { level, prestige, master, purse: purse.into(), things };
+        let of = |level, prestige, master, purse: u32, things| Standing { level, prestige, master, purse: purse.into(), things, envelope: None };
         let friends = [
             friend("a", Some(of(50, 3, 0, 900, 4))),
             friend("b", None),

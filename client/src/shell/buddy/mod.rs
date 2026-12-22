@@ -26,7 +26,7 @@ mod potter;
 mod profile;
 mod quiz;
 mod smalltalk;
-mod story;
+pub(in crate::shell) mod story;
 pub mod tale;
 pub mod talk;
 pub mod tricks;
@@ -453,6 +453,8 @@ pub struct BuddyUi {
     told_home: bool,
     /// Friends who are here now and have a name.
     here: Vec<talk::Guest>,
+    /// It has opened a Master's envelope.
+    enveloped: bool,
     /// Can the player see the window, and since when can't they.
     open: bool,
     closed: Option<Instant>,
@@ -551,6 +553,7 @@ impl Default for BuddyUi {
             told_home: false,
             welcomed: None,
             here: Vec::new(),
+            enveloped: false,
             open: false,
             closed: None,
             petted: None,
@@ -833,7 +836,7 @@ impl BuddyUi {
             let first = self.voice.dice.roll(here.len());
             here.rotate_left(first);
         }
-        let scene = talk::Scene::of(settings.get(), owner, here);
+        let scene = talk::Scene { enveloped: self.enveloped, ..talk::Scene::of(settings.get(), owner, here) };
         let mut memories = settings.get().buddy.memories.clone();
         let words = what(&scene, &mut memories, &mut self.voice.dice);
         let telling = memories.story.beat > 0;
@@ -1014,6 +1017,11 @@ impl BuddyUi {
     /// From the Pantry: fed today, and how full the jar is.
     pub fn treats(&mut self, happy: bool, jar: u32) {
         (self.happy, self.jar) = (happy, jar);
+    }
+
+    /// From the Levels page: it has opened a Master's envelope.
+    pub fn enveloped(&mut self, open: bool) {
+        self.enveloped = open;
     }
 
     /// Does Windows want things to move? (Settings, Accessibility, Animation effects.)

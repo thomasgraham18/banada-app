@@ -266,16 +266,21 @@ impl Felt {
         // The walrus and the edge it leans on.
         let face = if outcomes.contains(&Outcome::Blackjack) {
             Walrus::Surprised
-        } else if won || view.helped {
+        } else if won {
+            Walrus::Groaning
+        } else if view.helped {
             Walrus::Pleased
         } else if outcomes.iter().any(|o| matches!(o, Outcome::Lose | Outcome::Bust)) {
             Walrus::Winking
         } else if busy && self.laid.open {
             Walrus::Thinking
+        } else if busy {
+            Walrus::Dealing
         } else {
             Walrus::Calm
         };
-        igloo_art::paint_walrus(&painter, at(450.0, EDGE), 196.0 * k, face, super::at_the_table(ui, view.moves));
+        // Stretching, he is taller than the table's picture.
+        igloo_art::paint_walrus(ui.painter(), at(450.0, EDGE), 196.0 * k, face, super::at_the_table(ui, view.moves));
         painter.rect_filled(Rect::from_min_max(at(0.0, EDGE), rect.max).shrink2(vec2(2.0, 0.0)).with_max_y(rect.bottom() - 2.0), 0, kit::look().ground);
         kit::paint::neon_line(&painter, vec![at(24.0, EDGE), at(876.0, EDGE)], 3.0, kit::pal::violet());
         let line = view.aside.or(view.greeting.filter(|_| round.is_none())).map_or_else(|| self.walrus_says(round, &outcomes, view.helped, busy), str::to_owned);
@@ -669,7 +674,9 @@ impl Cards {
             let dressed = desk.dressed();
             let name = desk.name();
             let mut memories = desk.settings.get().buddy.memories.clone();
-            let lines = tale::sits_down(&mut memories, dressed.buddy.species, dressed.stage, &name, &crate::services::local_date());
+            let save = desk.igloo.get();
+            let enveloped = save.rank.is_master() && save.envelope.is_some();
+            let lines = tale::sits_down(&mut memories, dressed.buddy.species, dressed.stage, &name, enveloped, &crate::services::local_date());
             desk.settings.update(|s| s.buddy.memories = memories);
             Story { lines, at: 0, since: time }
         });

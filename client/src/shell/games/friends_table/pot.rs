@@ -244,7 +244,7 @@ impl Screen for PotTable {
             .seats
             .iter()
             .zip(table.seats)
-            .map(|(seat, face)| Some(Face { buddy: face.dressed, pal: face.name.clone(), owner: format!("TOTAL {}", points(seat.score)), standing: face.standing }))
+            .map(|(seat, face)| Some(Face { buddy: face.dressed, pal: face.name.clone(), owner: format!("TOTAL {}", points(seat.score)), standing: face.standing, named: face.buddy }))
             .collect();
         if faces.len() != answer.seats.len() {
             return None;
@@ -263,6 +263,7 @@ impl Screen for PotTable {
             Some(1..) => Walrus::Pleased,
             Some(..=-1) => Walrus::Winking,
             _ if busy && self.cloth.open => Walrus::Thinking,
+            _ if busy => Walrus::Dealing,
             _ => Walrus::Calm,
         };
         let baize = Baize { cloth: &self.cloth, reactions: &self.reactions, moves: table.moves, aurora: false, time };

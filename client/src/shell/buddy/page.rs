@@ -79,7 +79,7 @@ fn globes(ui: &mut egui::Ui, igloo: &IglooSave) -> Option<Nav> {
         ui.spacing_mut().item_spacing.x = 8.0;
         for globe in globes.iter().rev().take(fits) {
             let (rect, response) = ui.allocate_exact_size(vec2(56.0, 64.0), Sense::click());
-            kit::brick_art::paint_globe(ui.painter(), rect, kit::accent(), kit::pal::violet());
+            kit::brick_art::paint_globe(ui.painter(), rect);
             let with = if globe.friends.is_empty() { String::new() } else { format!(", with {}", globe.friends.join(", ")) };
             let words = format!("Winter {}: {}{with}", globe.night, kit::plural(globe.landmarks as usize, "landmark"));
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &words));

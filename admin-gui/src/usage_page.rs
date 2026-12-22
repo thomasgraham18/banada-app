@@ -6,6 +6,7 @@ use banada_admin::{
     access::Access,
     accounts::{self, Account},
     hidden,
+    open_games,
     private,
     block::{address_key, Blocked, Who},
     buddies,
@@ -80,6 +81,9 @@ pub fn load(app: &mut App) {
     app.access = access;
     app.blocked = blocked;
     crate::accounts_card::load(app);
+    let dir = app.ws.as_ref().map(|ws| usage::dir_for_site(&ws.site()));
+    app.open_games = dir.as_ref().map_or_else(|| Ok(Default::default()), |dir| open_games::Choice::read(dir));
+    app.own_pcs = dir.and_then(|dir| private::Owner::read(&dir).ok()).is_some_and(|o| !o.pcs.is_empty());
     sort_out(app);
 }
 
@@ -212,6 +216,8 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let mut rename: Option<(String, String)> = None;
     let people = &mut app.accounts;
     let mut person: Option<crate::accounts_card::Action> = None;
+    let (games_now, own_pcs) = (&app.open_games, app.own_pcs);
+    let mut games: Option<open_games::Choice> = None;
     let friends: &[Friend] = app.usage.as_deref().unwrap_or(&[]);
     let theirs = &app.buddies;
     let names = &mut app.usage_names;
@@ -361,6 +367,8 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                 if *tab == Tab::People {
                     ui.add_space(neon::section_gap());
                     person = person.take().or_else(|| crate::accounts_card::signing_in(ui, people));
+                    ui.add_space(neon::section_gap());
+                    games = games.take().or_else(|| crate::games_card::show(ui, games_now, &people.friends(), own_pcs));
                 }
             }
             _ => {}
@@ -390,6 +398,12 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         }
         Some(Hide::ShowAll) => set_hidden(app, BTreeSet::clear),
         None => {}
+    }
+    if let (Some(choice), Some(ws)) = (games, &app.ws) {
+        match choice.save(&usage::dir_for_site(&ws.site())) {
+            Ok(()) => app.open_games = Ok(choice),
+            Err(e) => app.status = Some((format!("Couldn't save the games: {e}"), true)),
+        }
     }
     if let Some(action) = person {
         refresh |= crate::accounts_card::apply(app, action);

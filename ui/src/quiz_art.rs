@@ -1,12 +1,15 @@
-//! The drawings of the four questions before a buddy hatches, path for path
-//! from the approved boards ("Buddy personality quiz").
+//! The pictures of the four questions before a buddy hatches: the things to
+//! choose as 3D stickers, the rest path for path from the approved boards
+//! ("Buddy personality quiz").
 
 use banada_core::quiz::Grab;
 use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Vec2};
 
 use crate::{
+    buddy::paint_warmth,
     paint,
     sprite::{self, hex, Pose},
+    sticker::{self, Sticker},
 };
 
 /// The boards' ground: `sprite::paint` puts the theme's in its place.
@@ -35,34 +38,20 @@ impl Thing {
         })
     }
 
-    fn art(self) -> &'static str {
+    fn sticker(self) -> Sticker {
         match self {
-            Thing::Cat => r##"<path d="M30 52 L33 18 L52 38 Q60 35 68 38 L87 18 L90 52 Q92 92 60 96 Q28 92 30 52 Z"/><circle cx="48" cy="60" r="2.3" fill="currentColor" stroke="none"/><circle cx="72" cy="60" r="2.3" fill="currentColor" stroke="none"/><path d="M57 70 L60 74 L63 70 Z" stroke="ACC"/><path d="M48 76 L26 72 M48 80 L26 86 M72 76 L94 72 M72 80 L94 86" stroke-width="1.4" fill="none"/>"##,
-            Thing::Dog => r##"<path d="M40 34 Q16 34 20 72 Q28 76 38 62 Z"/><path d="M80 34 Q104 34 100 72 Q92 76 82 62 Z"/><path d="M36 42 Q60 22 84 42 Q90 82 60 96 Q30 82 36 42 Z"/><ellipse cx="60" cy="78" rx="13" ry="10" stroke-width="1.6"/><ellipse cx="60" cy="72" rx="4.5" ry="3.2" fill="ACC" stroke="ACC"/><circle cx="49" cy="56" r="2.3" fill="currentColor" stroke="none"/><circle cx="71" cy="56" r="2.3" fill="currentColor" stroke="none"/><path d="M56 87 Q60 95 64 87" stroke="#ff8a7a" stroke-width="1.6" fill="none"/>"##,
-            Thing::Mitten => r##"<path d="M42 66 Q26 62 28 50 Q32 40 44 50"/><path d="M44 96 V50 Q44 30 62 30 Q80 30 80 50 V96 Z"/><path d="M40 96 H84 V106 H40 Z" stroke="ACC"/><path d="M52 58 h20 M52 68 h20" stroke-width="1.4" opacity=".6"/>"##,
-            Thing::Rod => r##"<path d="M22 102 L90 18" fill="none"/><path d="M90 18 Q104 40 98 74" fill="none" stroke-width="1.4"/><path d="M98 74 q-5 6 -1 11 q5 -1 3 -6" stroke="ACC" fill="none"/><circle cx="36" cy="84" r="7"/><path d="M36 84 l4 -3" fill="none"/>"##,
-            Thing::Compass => r##"<circle cx="60" cy="62" r="32"/><circle cx="60" cy="62" r="25" stroke-width="1.2" opacity=".5"/><path d="M60 40 L67 62 L53 62 Z" stroke="ACC"/><path d="M53 62 L60 84 L67 62"/><path d="M60 24 v6 M60 94 v6 M22 62 h6 M92 62 h6" fill="none"/><circle cx="60" cy="22" r="4"/>"##,
-            Thing::Cocoa => r##"<path d="M32 48 H80 V88 Q80 100 68 100 H44 Q32 100 32 88 Z"/><path d="M80 58 Q96 58 96 70 Q96 82 80 82" fill="none"/><path d="M46 40 Q40 32 48 24 M58 40 Q52 32 60 24 M70 40 Q64 32 72 24" stroke="ACC" fill="none"/><path d="M40 62 h32" stroke-width="1.4" opacity=".6"/>"##,
-        }
-    }
-
-    /// Its line colour and its second one.
-    fn colours(self) -> (Color32, Color32) {
-        match self {
-            Thing::Cat => (crate::pal::violet(), crate::pal::amber()),
-            Thing::Dog => (crate::pal::amber(), crate::pal::cyan()),
-            _ => (crate::pal::cyan(), crate::pal::amber()),
+            Thing::Cat => Sticker::QuizCat,
+            Thing::Dog => Sticker::QuizDog,
+            Thing::Mitten => Sticker::QuizMitten,
+            Thing::Rod => Sticker::QuizRod,
+            Thing::Compass => Sticker::QuizCompass,
+            Thing::Cocoa => Sticker::QuizCocoa,
         }
     }
 
     pub fn paint(self, painter: &Painter, rect: Rect, pose: Pose) {
-        let (color, second) = self.colours();
-        let width = (2.2 * 90.0 / rect.width()).clamp(2.2, 5.0);
-        sprite::paint(painter, &format!("thing{self:?}"), [0.0, 0.0, 120.0, 120.0], 20.0, rect, pose, |f| {
-            let line = hex(color);
-            let shapes = self.art().replace("ACC", &hex(second)).replace("currentColor", &line);
-            f.glow(6.0, color, &format!(r##"<g fill="{GROUND_HEX}" stroke="{line}" stroke-width="{width:.1}" stroke-linecap="round" stroke-linejoin="round">{shapes}</g>"##))
-        });
+        let what = self.sticker();
+        sticker::paint_in(painter, sticker::fitted(rect.shrink(rect.width() * 0.04), what, 1.0), what, pose);
     }
 }
 
@@ -141,19 +130,13 @@ pub fn paint_sky(painter: &Painter, rect: Rect, at: f32, night: f32) {
     });
 }
 
-/// The ice block in the corner, with a crack for each answer (0 to 4).
+/// The ice block in the corner, more cracked with each answer (0 to 4).
 pub fn paint_answered_ice(painter: &Painter, rect: Rect, answered: usize) {
-    const CRACKS: [&str; 4] = ["M50 14 L44 34 L56 46", "M56 46 L48 62 L58 78", "M56 46 L72 52 L80 44", "M48 62 L30 66 L24 58"];
-    let n = answered.min(4);
-    let color = if n == 4 { crate::pal::amber() } else { crate::pal::cyan() };
-    sprite::paint(painter, &format!("quiz-ice{n}"), [0.0, 0.0, 100.0, 100.0], 38.0, rect, Pose::default(), |f| {
-        let cracks: String = CRACKS[..n].iter().map(|d| format!(r#"<path d="{d}" stroke="{}" stroke-width="2"/>"#, hex(crate::pal::amber()))).collect();
-        let art = format!(
-            r#"<g fill="none" stroke="{}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"><path d="M50 8 L86 28 V72 L50 92 L14 72 V28 Z"/><path d="M14 28 L50 48 L86 28 M50 48 V92" opacity=".5"/>{cracks}</g>"#,
-            hex(crate::pal::cyan())
-        );
-        f.glow(4.0 + 2.0 * n as f32, color, &art)
-    });
+    if answered >= 4 {
+        paint_warmth(painter, rect.expand(rect.width() * 0.25), crate::pal::amber(), 0.7, 1.0);
+    }
+    let what = [Sticker::IceBlock0, Sticker::IceBlock1, Sticker::IceBlock2][answered.div_ceil(2).min(2)];
+    sticker::paint(painter, rect, what);
 }
 
 /// The floe's size on the board.
@@ -173,16 +156,6 @@ pub fn paint_floe(painter: &Painter, rect: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn everything_to_choose_draws() {
-        for thing in [Thing::Cat, Thing::Dog, Thing::Mitten, Thing::Rod, Thing::Compass, Thing::Cocoa] {
-            let art = thing.art().replace("ACC", "#fff").replace("currentColor", "#fff");
-            let svg = format!(r##"<g fill="none" stroke="#fff" stroke-width="2">{art}</g>"##);
-            let rgba = sprite::render([0.0, 0.0, 120.0, 120.0], &svg, [60, 60]).expect("valid SVG");
-            assert!(rgba.chunks(4).filter(|p| p[3] > 0).count() > 150, "{thing:?}");
-        }
-    }
 
     #[test]
     fn the_dial_is_the_boards() {

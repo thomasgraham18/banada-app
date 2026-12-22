@@ -7,6 +7,7 @@ pub(crate) mod buddy;
 pub(crate) mod games;
 mod help_bar;
 mod check_page;
+mod credits;
 mod home;
 mod optins_page;
 mod player;
@@ -996,6 +997,8 @@ impl App {
         self.room_news(ctx);
         self.jam_news(ctx);
         self.buddy.treats(self.games.happy, self.games.igloo.get().jar);
+        let save = self.games.igloo.get();
+        self.buddy.enveloped(save.rank.is_master() && save.envelope.is_some());
         let Some(tray) = &self.tray else { return };
         if !buddy::has_buddy(self.settings.get()) {
             if self.tray_shows.take().is_some() {

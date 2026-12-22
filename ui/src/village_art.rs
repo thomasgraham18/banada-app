@@ -1,19 +1,20 @@
-//! The village decorations' drawings, the approved board's SVG word for word
-//! (`gen.py`, `art()` and `scene()`): a 96 x 96 box with the foot at y = 84,
-//! and for what sits on a little igloo that igloo's own 84 x 44. Every colour
-//! comes from `Inks`, which are the running theme's; nothing is coral and there
-//! are no stars. On a light ground nothing is lit: `neon` draws no glow, and
-//! what would shine has the soft fill.
+//! The village decorations. A thing is a 3D sticker (`sticker`); what is made
+//! of light (the moon, flakes, paws, bunting, fireworks, sparks, notes, smoke)
+//! is the approved board's SVG, drawn in the running theme's `Inks`: nothing
+//! coral and no stars, and on a light ground no glow. Both are placed in the
+//! board's box: 96 x 96 with the foot at y = 84, and for what sits on a little
+//! igloo that igloo's own 84 x 44.
 //!
 //! What moves (smoke, the vane's fish, the bell, the bandstand's notes, flakes)
-//! is a drawing of its own, placed by `Pose` and by where it is painted.
+//! is a piece of its own, placed by `Pose` and by where it is painted.
 
 use banada_core::village::{Decor, Once, Project};
 use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect};
 
 use crate::{
-    buddy::neon,
+    buddy::{little_igloo_foot, neon},
     sprite::{self, hex, Pose},
+    sticker::{self, Sticker},
     tokens::{look, Look},
 };
 
@@ -73,8 +74,8 @@ pub enum Piece {
 }
 
 /// The dots of the great spruce in the art, then five more: where friends'
-/// baubles hang, in the 96 box.
-pub const BAUBLES: [(f32, f32); 12] = [
+/// baubles hang, in the board's own box.
+const BAUBLES: [(f32, f32); 12] = [
     (48.0, 28.0),
     (40.0, 44.0),
     (56.0, 46.0),
@@ -89,8 +90,113 @@ pub const BAUBLES: [(f32, f32); 12] = [
     (57.0, 73.0),
 ];
 
-/// The middle of the gate's board, in the 96 box.
-pub const GATE_BOARD: (f32, f32) = (48.0, 46.5);
+/// Box units to a unit of each project's model (a quarter unit of the board is
+/// how the spruce and the gate were modelled, made a little smaller here so
+/// that each keeps about the room it had).
+const SPRUCE_UNIT: f32 = 3.6;
+const GATE_UNIT: f32 = 3.7;
+const BELL_UNIT: f32 = 3.5;
+
+/// One sticker of a piece: its foot in the 96 box, and the box units to one of
+/// its model's units.
+struct Part {
+    what: Sticker,
+    foot: (f32, f32),
+    unit: f32,
+}
+
+impl Part {
+    /// With its picture's bottom at `bottom` and its middle at `middle`.
+    fn standing(what: Sticker, middle: f32, bottom: f32, unit: f32) -> Part {
+        let (size, from) = (what.units() * unit, what.from_foot() * unit);
+        Part { what, foot: (middle - size.x / 2.0 + from.x, bottom - size.y + from.y), unit }
+    }
+
+    /// Joined `right` and `up` model units from another's foot.
+    fn joined(&self, what: Sticker, right: f32, up: f32) -> Part {
+        Part { what, foot: (self.foot.0 + right * self.unit, self.foot.1 - up * self.unit), unit: self.unit }
+    }
+
+    /// Where its picture is in the box.
+    fn rect(&self) -> Rect {
+        self.what.placed(pos2(self.foot.0, self.foot.1), self.unit)
+    }
+}
+
+/// The stickers a piece is made of, back to front; none for what is drawn.
+/// `flag`: the door flag's pennant, its owner's glow.
+fn parts(piece: Piece, flag: Color32) -> Vec<Part> {
+    // Its snow lies just over the line it stands on.
+    let stands = |what, unit| Part::standing(what, 48.0, 86.0, unit);
+    let decor = |d| match d {
+        Decor::Flag => {
+            let glows = [(look().cyan, Sticker::FlagCyan), (look().mint, Sticker::FlagMint), (look().violet, Sticker::FlagViolet)];
+            let what = glows.iter().find(|g| g.0 == flag).map_or(Sticker::FlagAmber, |g| g.1);
+            vec![stands(what, 3.9)]
+        }
+        Decor::Spruce => vec![stands(Sticker::Spruce, 4.0)],
+        Decor::SnowLantern => vec![stands(Sticker::SnowLantern, 3.8)],
+        Decor::Chimney => vec![stands(Sticker::Stovepipe, 14.0)],
+        Decor::Vane => {
+            let post = stands(Sticker::VanePost, 11.0);
+            let fish = post.joined(Sticker::VaneFish, 0.0, 2.6);
+            vec![post, fish]
+        }
+        Decor::Stones => vec![stands(Sticker::StoneStack, 3.6)],
+        Decor::Chair => vec![stands(Sticker::DeckChair, 3.6)],
+        Decor::FishRack => vec![stands(Sticker::FishRack, 3.3)],
+        Decor::Window => vec![Part::standing(Sticker::IceWindow, 48.0, 82.0, 17.0)],
+        Decor::Fort => vec![stands(Sticker::SnowFort, 3.2)],
+        Decor::Balloon => vec![Part::standing(Sticker::Balloon, 48.0, 84.0, 3.8)],
+        Decor::Terns => [(18.0, 58.0), (34.0, 46.0), (52.0, 38.0), (70.0, 44.0), (84.0, 56.0)]
+            .map(|(x, y)| Part::standing(Sticker::Tern, x, y + 4.0, 0.8))
+            .into(),
+        Decor::Boardwalk => [-6.0, 6.0].map(|x| Part { what: Sticker::Boardwalk, foot: (48.0 + x * 3.6, 68.0), unit: 3.6 }).into(),
+        Decor::Moon | Decor::Snowfall | Decor::Paws | Decor::Bunting => vec![],
+    };
+    let project = |p| match p {
+        Project::Arch => vec![stands(Sticker::Gate, GATE_UNIT)],
+        Project::GreatSpruce => vec![stands(Sticker::GreatSpruce, SPRUCE_UNIT)],
+        Project::Bell => {
+            let frame = stands(Sticker::BellFrame, BELL_UNIT);
+            let bell = frame.joined(Sticker::Bell, 0.0, 12.0);
+            vec![frame, bell]
+        }
+        Project::Bandstand => vec![stands(Sticker::Bandstand, 3.4)],
+        Project::Walrus => vec![stands(Sticker::SnowWalrus, 3.0)],
+        Project::Wish => vec![stands(Sticker::WishingHole, 3.3)],
+    };
+    match piece {
+        Piece::Decor(d) => decor(d),
+        Piece::Project(p) => project(p),
+        Piece::Once(Once::SkyLantern) => vec![Part::standing(Sticker::SkyLantern, 48.0, 80.0, 3.75)],
+        Piece::Once(Once::Cocoa) => vec![stands(Sticker::Cocoa, 3.4)],
+        Piece::Tree => project(Project::GreatSpruce),
+        Piece::Gate => project(Project::Arch),
+        Piece::Stand => project(Project::Bandstand),
+        Piece::BellFrame => project(Project::Bell).into_iter().take(1).collect(),
+        Piece::Bell => project(Project::Bell).into_iter().skip(1).collect(),
+        _ => vec![],
+    }
+}
+
+/// How much of the box a piece of stickers takes up.
+pub fn extent(piece: Piece) -> Rect {
+    parts(piece, Color32::TRANSPARENT).iter().fold(Rect::NOTHING, |all, p| all.union(p.rect()))
+}
+
+/// Where the middle of the gate's board is in the box, for what is written there.
+pub fn gate_board() -> (f32, f32) {
+    let gate = &parts(Piece::Gate, Color32::TRANSPARENT)[0];
+    (gate.foot.0 + 0.19 * gate.unit, gate.foot.1 - 9.01 * gate.unit)
+}
+
+/// Where each friend's bauble hangs on the great spruce, in the box.
+pub fn baubles() -> [(f32, f32); 12] {
+    let tree = &parts(Piece::Tree, Color32::TRANSPARENT)[0];
+    // The model counts from the box's own foot, a quarter unit to each of its.
+    BAUBLES.map(|(x, y)| (tree.foot.0 + (x - 48.0) / 4.0 * tree.unit, tree.foot.1 - (84.0 - y) / 4.0 * tree.unit))
+}
 
 /// The little igloo's view with the room its pipe and smoke need above it.
 const MOUNTED: [f32; 4] = [0.0, -48.0, 84.0, 92.0];
@@ -98,9 +204,7 @@ const MOUNTED: [f32; 4] = [0.0, -48.0, 84.0, 92.0];
 /// The part of its own units a drawing is placed by.
 fn view(piece: Piece) -> [f32; 4] {
     match piece {
-        // Its bottom edge's middle is where the bell hangs, which it swings from.
-        Piece::Bell => [24.0, 0.0, 48.0, 36.0],
-        Piece::Pipe | Piece::Smoke | Piece::VanePost | Piece::Fish | Piece::Window { .. } => MOUNTED,
+        Piece::Smoke => MOUNTED,
         Piece::Flake { .. } | Piece::Paw => [0.0, 0.0, 24.0, 24.0],
         _ => [0.0, 0.0, 96.0, 96.0],
     }
@@ -157,141 +261,26 @@ fn bunting(i: &Inks, (x0, y0): (f32, f32), (cx, cy): (f32, f32), (x1, y1): (f32,
     s
 }
 
-const TREE: &str = "M48 12 L34 34 H42 L28 54 H40 L22 76 H74 L56 54 H68 L54 34 H62 Z";
-
-fn tree(i: &Inks) -> String {
-    g(i.mint, 2.0, &format!(r#"<path d="{TREE}"/>"#)) + &g(i.violet, 2.0, r#"<path d="M48 76 V84"/>"#)
-}
-
-fn gate(i: &Inks) -> String {
-    g(i.accent, 2.0, r#"<path d="M18 84 V32 M78 84 V32 M12 32 Q48 4 84 32 M18 38 Q48 16 78 38"/>"#)
-        + &g(i.white, 1.5, r#"<path d="M38 27 V40 M58 27 V40"/><rect x="30" y="40" width="36" height="13"/>"#)
-}
-
-fn bell_frame(i: &Inks) -> String {
-    g(i.white, 2.0, r#"<path d="M22 84 V26 M74 84 V26 M16 26 H80 M48 26 V36"/>"#) + &g(i.accent, 2.0, r#"<path d="M12 26 L48 9 L84 26"/>"#)
-}
-
-fn bell(i: &Inks) -> String {
-    g(i.amber, 2.0, r#"<path d="M36 62 C36 44 40 36 48 36 C56 36 60 44 60 62 Z" FILL/><path d="M32 62 H64"/><circle cx="48" cy="68" r="3" SOLID/>"#)
-}
-
-fn bandstand(i: &Inks) -> String {
-    g(i.violet, 2.0, r#"<path d="M12 84 H84 M18 76 H78 M18 76 V84 M78 76 V84"/>"#)
-        + &g(i.white, 2.0, r#"<path d="M22 76 V44 M48 76 V44 M74 76 V44"/>"#)
-        + &g(i.accent, 2.0, r#"<path d="M12 44 L48 22 L84 44 Z"/>"#)
-        + &g(i.amber, 1.6, r#"<circle cx="48" cy="17" r="3" FILL/>"#)
-}
-
 fn notes(i: &Inks) -> String {
     g(i.mint, 1.6, r#"<path d="M32 68 V56 L40 54 V66"/><circle cx="29.500" cy="68" r="2.5" SOLID/><circle cx="37.5" cy="66" r="2.5" SOLID/>"#)
         + &g(i.mint, 1.6, r#"<path d="M62 66 V55"/><circle cx="59.5" cy="66" r="2.5" SOLID/>"#)
 }
 
-/// The drawing's groups. `flag`: the door flag's pennant, its owner's glow.
-fn body(piece: Piece, i: &Inks, flag: Color32) -> String {
+/// The groups of what is drawn; nothing for a sticker.
+fn body(piece: Piece, i: &Inks) -> String {
     let Inks { accent: a, violet: v, mint: m, amber: y, white: w, light } = *i;
     match piece {
-        Piece::Decor(d) => match d {
-            Decor::Flag => {
-                g(w, 2.0, r#"<path d="M30 84 V20 M24 84 H36"/>"#)
-                    + &g(flag, 2.0, r#"<path d="M30 22 L68 31 L30 42 Z" FILL/>"#)
-                    + &g(y, 2.0, r#"<circle cx="30" cy="17" r="2.5" SOLID/>"#)
-            }
-            Decor::Spruce => tree(i),
-            Decor::SnowLantern => {
-                let rows: [(u32, &[u32]); 5] = [(77, &[20, 34, 48, 62, 76]), (64, &[27, 41, 55, 69]), (51, &[34, 62]), (38, &[41, 55]), (25, &[48])];
-                let balls: String = rows.iter().flat_map(|(cy, xs)| xs.iter().map(move |cx| format!(r#"<circle cx="{cx}" cy="{cy}" r="6.5"/>"#))).collect();
-                g(a, 2.0, &balls) + &g(y, 2.0, r#"<circle cx="48" cy="51" r="6.5" FILL/><circle cx="48" cy="51" r="2.2" SOLID/>"#)
-            }
-            Decor::Chimney => {
-                g(a, 2.0, r#"<path d="M14 84 A34 34 0 0 1 82 84"/>"#)
-                    + &g(v, 2.0, r#"<path d="M40 84 V72 A8 8 0 0 1 56 72 V84"/>"#)
-                    + &g(w, 2.0, r#"<path d="M60 52 V38 H70 V58 M57 38 H73"/>"#)
-                    + &g(v, 1.6, r#"<path d="M65 31 C60 26 70 22 65 16 C62 12 68 9 66 4"/>"#)
-            }
-            Decor::Vane => {
-                format!(r#"<g opacity="0.55">{}</g>"#, g(a, 2.0, r#"<path d="M20 84 A28 28 0 0 1 76 84"/>"#))
-                    + &g(w, 2.0, r#"<path d="M48 56 V32 M40 46 H56"/>"#)
-                    + &g(y, 2.0, r#"<path d="M40 24 C46 16 60 16 68 24 C60 32 46 32 40 24 Z" FILL/><path d="M40 24 L30 17 V31 Z"/><circle cx="60" cy="22" r="1.4" SOLID/>"#)
-            }
-            Decor::Stones => {
-                g(v, 2.0, r#"<ellipse cx="48" cy="76" rx="22" ry="8"/><ellipse cx="50" cy="51" rx="11" ry="5"/><ellipse cx="48" cy="35" rx="4.5" ry="3"/>"#)
-                    + &g(w, 2.0, r#"<ellipse cx="47" cy="63" rx="16" ry="6"/><ellipse cx="47" cy="42" rx="7.5" ry="4"/>"#)
-            }
-            Decor::Chair => {
-                g(a, 2.0, r#"<path d="M24 84 L60 34 M68 84 L36 50 M20 84 H28 M64 84 H72"/>"#) + &g(y, 3.0, r#"<path d="M60 34 C52 50 46 66 31 75"/>"#)
-            }
-            Decor::FishRack => {
-                let fish: String = [34, 48, 62]
-                    .map(|x| format!(r#"<path d="M{x} 38 V44"/><ellipse cx="{x}" cy="55" rx="5" ry="11"/><path d="M{x} 66 L{} 74 H{} Z"/>"#, x - 5, x + 5))
-                    .concat();
-                g(w, 2.0, r#"<path d="M22 84 V32 M74 84 V32 M16 38 H80"/>"#) + &g(a, 1.8, &fish)
-            }
-            Decor::Window => {
-                g(a, 2.0, r#"<path d="M14 84 A34 34 0 0 1 82 84"/>"#)
-                    + &g(v, 2.0, r#"<path d="M32 84 V72 A8 8 0 0 1 48 72 V84"/>"#)
-                    + &g(y, 1.6, r#"<circle cx="64" cy="70" r="7" FILL/><path d="M57 70 H71 M64 63 V77"/>"#)
-            }
-            Decor::Fort => {
-                g(a, 2.0, r#"<path d="M12 84 V56 H24 V62 H36 V56 H48 V62 H60 V56 H72 V62 H84 V84"/>"#)
-                    + &format!(
-                        r#"<g opacity="0.5">{}</g>"#,
-                        g(a, 1.2, r#"<path d="M12 73 H84 M30 73 V84 M54 73 V84 M72 73 V84 M42 62 V73 M66 62 V73 M18 62 V73"/>"#)
-                    )
-                    + &g(y, 1.6, r#"<path d="M42 56 V38 L54 42 L42 47" FILL/>"#)
-            }
-            Decor::Moon => g(w, 2.0, r#"<path d="M58 18 A28 28 0 1 0 78 62 A22 22 0 1 1 58 18 Z" FILL/>"#),
-            Decor::Snowfall => {
-                g(a, 1.6, &(flake(22.0, 22.0, 7.0) + &flake(70.0, 34.0, 6.0) + &flake(44.0, 62.0, 7.0)))
-                    + &g(v, 1.6, &(flake(50.0, 18.0, 4.5) + &flake(20.0, 54.0, 5.0) + &flake(76.0, 68.0, 5.0)))
-                    + &g(w, 2.0, r#"<circle cx="34" cy="40" r="1.3" SOLID/><circle cx="62" cy="52" r="1.3" SOLID/><circle cx="84" cy="16" r="1.3" SOLID/><circle cx="14" cy="78" r="1.3" SOLID/>"#)
-            }
-            Decor::Balloon => {
-                g(a, 2.0, r#"<path d="M48 10 C28 10 22 28 26 41 C29 51 40 57 44 64 H52 C56 57 67 51 70 41 C74 28 68 10 48 10 Z"/>"#)
-                    + &g(v, 1.4, r#"<path d="M48 10 C40 24 40 50 46 64 M48 10 C56 24 56 50 50 64"/>"#)
-                    + &g(w, 1.2, r#"<path d="M44 64 V73 M52 64 V73"/>"#)
-                    + &g(y, 2.0, r#"<rect x="42" y="73" width="12" height="9" FILL/>"#)
-            }
-            Decor::Terns => {
-                let birds: String = [(18, 58), (34, 46), (52, 38), (70, 44), (84, 56)]
-                    .map(|(x, y): (i32, i32)| format!(r#"<path d="M{} {} Q{} {} {x} {y} Q{} {} {} {}"/>"#, x - 8, y - 2, x - 3, y - 7, x + 3, y - 7, x + 8, y - 2))
-                    .concat();
-                g(w, 1.8, &birds)
-            }
-            Decor::Boardwalk => {
-                let ties: String = (12..92).step_by(12).map(|x| format!(r#"<path d="M{x} 68 V77"/>"#)).collect();
-                g(v, 2.0, &format!(r#"<path d="M4 68 H92 M4 77 H92"/>{ties}"#)) + &g(w, 1.6, r#"<path d="M18 77 V86 M48 77 V86 M78 77 V86"/>"#)
-            }
-            Decor::Paws => {
-                g(v, 2.0, r#"<path d="M4 84 H92"/>"#) + &g(a, 1.6, &(paw(16.0, 76.0) + &paw(38.0, 62.0) + &paw(60.0, 76.0) + &paw(82.0, 62.0)))
-            }
-            Decor::Bunting => g(w, 2.0, r#"<path d="M10 84 V26 M86 84 V26"/>"#) + &bunting(i, (10.0, 28.0), (48.0, 62.0), (86.0, 28.0), 5, 7.0),
-        },
-        Piece::Project(p) => match p {
-            Project::Arch => gate(i) + &g(y, 2.4, r#"<path d="M36 46.5 H60"/>"#),
-            Project::GreatSpruce => {
-                let inks = [y, a, v, w, y, a, v];
-                let dots: String = inks.iter().zip(BAUBLES).map(|(c, (x, at))| g(*c, 2.0, &format!(r#"<circle cx="{x}" cy="{at}" r="2.6" SOLID/>"#))).collect();
-                tree(i) + &dots + &g(y, 1.6, r#"<circle cx="48" cy="8" r="3" FILL/>"#)
-            }
-            Project::Bell => bell_frame(i) + &bell(i),
-            Project::Bandstand => bandstand(i) + &notes(i),
-            Project::Walrus => {
-                g(v, 2.0, r#"<rect x="24" y="72" width="48" height="12"/>"#)
-                    + &g(w, 2.0, r#"<path d="M30 72 C28 50 36 32 48 32 C60 32 68 50 66 72 Z"/><circle cx="43.5" cy="55" r="5"/><circle cx="52.5" cy="55" r="5"/>"#)
-                    + &g(w, 2.0, r#"<circle cx="42" cy="44" r="1.5" SOLID/><circle cx="54" cy="44" r="1.5" SOLID/>"#)
-                    + &g(y, 2.4, r#"<path d="M43.5 60 V70 M52.5 60 V70"/>"#)
-            }
-            Project::Wish => {
-                g(a, 2.0, r#"<ellipse cx="50" cy="74" rx="32" ry="8"/>"#)
-                    + &g(v, 2.0, r#"<ellipse cx="50" cy="74" rx="20" ry="4.5"/>"#)
-                    + &g(w, 1.5, r#"<path d="M30 36 Q46 30 50 66" stroke-dasharray="2 5"/>"#)
-                    + &g(w, 1.5, r#"<path d="M12 36 A9 9 0 0 1 30 36 L21 44 Z M21 44 L16 31 M21 44 V27.500 M21 44 L26 31"/>"#)
-            }
-        },
-        Piece::Once(o) => match o {
-            Once::Firework => {
+        Piece::Decor(Decor::Moon) => g(w, 2.0, r#"<path d="M58 18 A28 28 0 1 0 78 62 A22 22 0 1 1 58 18 Z" FILL/>"#),
+        Piece::Decor(Decor::Snowfall) => {
+            g(a, 1.6, &(flake(22.0, 22.0, 7.0) + &flake(70.0, 34.0, 6.0) + &flake(44.0, 62.0, 7.0)))
+                + &g(v, 1.6, &(flake(50.0, 18.0, 4.5) + &flake(20.0, 54.0, 5.0) + &flake(76.0, 68.0, 5.0)))
+                + &g(w, 2.0, r#"<circle cx="34" cy="40" r="1.3" SOLID/><circle cx="62" cy="52" r="1.3" SOLID/><circle cx="84" cy="16" r="1.3" SOLID/><circle cx="14" cy="78" r="1.3" SOLID/>"#)
+        }
+        Piece::Decor(Decor::Paws) => {
+            g(v, 2.0, r#"<path d="M4 84 H92"/>"#) + &g(a, 1.6, &(paw(16.0, 76.0) + &paw(38.0, 62.0) + &paw(60.0, 76.0) + &paw(82.0, 62.0)))
+        }
+        Piece::Decor(Decor::Bunting) => g(w, 2.0, r#"<path d="M10 84 V26 M86 84 V26"/>"#) + &bunting(i, (10.0, 28.0), (48.0, 62.0), (86.0, 28.0), 5, 7.0),
+        Piece::Once(Once::Firework) => {
                 let sparks: String = (0..360)
                     .step_by(45)
                     .map(|deg| {
@@ -306,86 +295,121 @@ fn body(piece: Piece, i: &Inks, flag: Color32) -> String {
                     + &g(m, 1.6, &rays(48.0, 34.0, 12.0, 19.0, 8, 22.5))
                     + &g(v, 2.0, &sparks)
                     + &g(w, 1.5, r#"<path d="M48 86 Q43 70 48 58" stroke-dasharray="2 5"/>"#)
-            }
-            Once::SkyLantern => {
-                g(y, 2.0, r#"<path d="M36 20 Q48 14 60 20 L64 52 Q48 58 32 52 Z" FILL/>"#)
-                    + &g(w, 1.5, r#"<path d="M48 48 C44 44 48 41 48 36 C51 41 52 44 48 48 Z" FILL/>"#)
-                    + &g(v, 1.5, r#"<path d="M48 64 V70 M48 76 V80 M34 62 V66 M62 62 V66"/>"#)
-            }
-            Once::Sparkler => {
-                g(w, 2.0, r#"<path d="M28 86 L52 44"/>"#)
-                    + &g(y, 2.0, &rays(54.0, 38.0, 5.0, 15.0, 8, 10.0))
-                    + &g(y, 1.4, &rays(54.0, 38.0, 18.0, 22.0, 8, 32.5))
-                    + &g(m, 2.0, r#"<circle cx="76" cy="22" r="1.4" SOLID/><circle cx="34" cy="24" r="1.4" SOLID/><circle cx="78" cy="52" r="1.4" SOLID/>"#)
-            }
-            Once::Cocoa => {
-                g(w, 2.0, r#"<path d="M30 46 H62 V70 A8 8 0 0 1 54 78 H38 A8 8 0 0 1 30 70 Z M62 52 H67 A7 7 0 0 1 67 66 H62"/>"#)
-                    + &g(y, 1.6, r#"<path d="M40 38 C36 32 44 28 40 22 M52 38 C48 32 56 28 52 22"/>"#)
-                    + &g(v, 2.0, r#"<path d="M22 84 H72"/>"#)
-            }
-        },
-        Piece::Tree => tree(i) + &g(y, 1.6, r#"<circle cx="48" cy="8" r="3" FILL/>"#),
-        Piece::Gate => gate(i),
-        Piece::BellFrame => bell_frame(i),
-        Piece::Bell => bell(i),
-        Piece::Stand => bandstand(i),
-        Piece::Notes => notes(i),
-        Piece::Pipe => g(w, 2.0, r#"<path d="M56 6 V-10 H68 V11 M53 -10 H71"/>"#),
-        Piece::Smoke => g(v, 1.6, r#"<path d="M62 -18 C57 -23 67 -27 62 -33 C59 -37 65 -40 63 -44"/>"#),
-        Piece::VanePost => g(w, 1.6, r#"<path d="M42 4 V-14 M35 -4 H49"/>"#),
-        Piece::Fish => g(y, 1.6, r#"<path d="M34 -22 C39 -29 50 -29 56 -22 C50 -15 39 -15 34 -22 Z" FILL/><path d="M34 -22 L26 -28 V-16 Z"/>"#),
-        Piece::Window { lit } => {
-            // The ground first (`sprite` puts the theme's in), over the igloo's bricks.
-            let fill = if lit { "FILL" } else { "" };
-            r##"<circle cx="20" cy="28" r="6" fill="#070b1f"/>"##.to_owned() + &g(y, 1.5, &format!(r#"<circle cx="20" cy="28" r="6" {fill}/><path d="M14 28 H26 M20 22 V34"/>"#))
         }
+        Piece::Once(Once::Sparkler) => {
+            g(w, 2.0, r#"<path d="M28 86 L52 44"/>"#)
+                + &g(y, 2.0, &rays(54.0, 38.0, 5.0, 15.0, 8, 10.0))
+                + &g(y, 1.4, &rays(54.0, 38.0, 18.0, 22.0, 8, 32.5))
+                + &g(m, 2.0, r#"<circle cx="76" cy="22" r="1.4" SOLID/><circle cx="34" cy="24" r="1.4" SOLID/><circle cx="78" cy="52" r="1.4" SOLID/>"#)
+        }
+        Piece::Notes => notes(i),
+        Piece::Smoke => g(v, 1.6, r#"<path d="M62 -18 C57 -23 67 -27 62 -33 C59 -37 65 -40 63 -44"/>"#),
         Piece::Flake { violet } => g(if violet { v } else { a }, 1.6, &flake(12.0, 12.0, 7.0)),
         Piece::Paw => g(a, 1.6, &paw(12.0, 15.0)),
+        _ => String::new(),
     }
 }
 
-/// Room around a drawing for what reaches out of its view, and its glow.
-fn pad(piece: Piece, k: f32) -> f32 {
-    match piece {
-        // The bell hangs under its view.
-        Piece::Bell => 40.0 * k + 8.0,
-        _ => 10.0,
-    }
-}
-
-fn paint_view(painter: &Painter, piece: Piece, rect: Rect, flag: Color32, pose: Pose) {
+/// A drawn piece, its view over `rect`.
+fn paint_view(painter: &Painter, piece: Piece, rect: Rect, pose: Pose) {
     let inks = Inks::now();
     let view = view(piece);
-    let key = format!("village {piece:?}{}{}", inks.key(), hex(flag));
-    let k = rect.width() / view[2];
-    sprite::paint(painter, &key, view, pad(piece, k), rect, pose, |f| neon(f.unit, &body(piece, &inks, flag)));
+    let key = format!("village {piece:?}{}", inks.key());
+    sprite::paint(painter, &key, view, 10.0, rect, pose, |f| neon(f.unit, &body(piece, &inks)));
+}
+
+/// A sticker piece in the box whose (48, 84) is on `foot`, `k` points to its unit.
+fn paint_parts(painter: &Painter, parts: &[Part], foot: Pos2, k: f32, pose: Pose) {
+    for part in parts {
+        let at = foot + vec2(part.foot.0 - 48.0, part.foot.1 - 84.0) * k;
+        sticker::place(painter, at, part.unit * k, part.what, pose);
+    }
 }
 
 /// Draw a piece of the 96 box `k` points to the unit, with its foot (48, 84)
-/// on `foot`. The bell goes where it hangs in that box.
+/// on `foot`. The bell goes where it hangs in that box, and turns about there.
 pub fn paint_at(painter: &Painter, piece: Piece, foot: Pos2, k: f32, flag: Color32, pose: Pose) {
-    let [x, y, w, h] = view(piece);
-    let rect = Rect::from_min_size(foot + vec2(x - 48.0, y - 84.0) * k, vec2(w, h) * k);
-    paint_view(painter, piece, rect, flag, pose);
+    let parts = parts(piece, flag);
+    if parts.is_empty() {
+        let [x, y, w, h] = view(piece);
+        let rect = Rect::from_min_size(foot + vec2(x - 48.0, y - 84.0) * k, vec2(w, h) * k);
+        paint_view(painter, piece, rect, pose);
+    } else {
+        paint_parts(painter, &parts, foot, k, pose);
+    }
 }
 
-/// The whole drawing as large as fits in `rect`, in its middle.
+/// The whole of it as large as fits in `rect`, in its middle.
 pub fn paint_fit(painter: &Painter, piece: Piece, rect: Rect, flag: Color32) {
     let side = rect.width().min(rect.height());
-    paint_view(painter, piece, Rect::from_center_size(rect.center(), vec2(side, side)), flag, Pose::default());
+    let parts = parts(piece, flag);
+    if parts.is_empty() {
+        paint_view(painter, piece, Rect::from_center_size(rect.center(), vec2(side, side)), Pose::default());
+        return;
+    }
+    let mut all = extent(piece);
+    // The pipe's smoke needs room in the box too.
+    if piece == Piece::Decor(Decor::Chimney) {
+        all.min.y -= 28.0;
+    }
+    // As much of the box as the board's lines filled.
+    let k = (side * 0.84 / all.width().max(all.height())).min(side / 72.0);
+    let foot = rect.center() - (all.center() - pos2(48.0, 84.0)) * k;
+    paint_parts(painter, &parts, foot, k, Pose::default());
+    match piece {
+        Piece::Project(Project::GreatSpruce) => {
+            let inks = Inks::now();
+            let colors = [inks.amber, inks.accent, inks.violet, inks.white, inks.amber, inks.accent, inks.violet];
+            for (color, (x, y)) in colors.into_iter().zip(baubles()) {
+                painter.circle_filled(foot + vec2(x - 48.0, y - 84.0) * k, 2.6 * k, color);
+            }
+        }
+        // A line stands for the village's name.
+        Piece::Project(Project::Arch) => {
+            let (x, y) = gate_board();
+            let at = foot + vec2(x - 48.0, y - 84.0) * k;
+            painter.hline(at.x - 11.0 * k..=at.x + 11.0 * k, at.y, eframe::egui::Stroke::new(2.4 * k, Inks::now().amber));
+        }
+        // It smokes here too.
+        Piece::Decor(Decor::Chimney) => {
+            let pipe = &parts[0];
+            let top = foot + vec2(pipe.foot.0 - 48.0, pipe.rect().top() - 84.0) * k;
+            paint_smoke(painter, top, k, Pose::default());
+        }
+        _ => {}
+    }
+}
+
+/// The smoke rising from a pipe whose top is at `top`, `k` points to a unit of
+/// the little igloo's view.
+fn paint_smoke(painter: &Painter, top: Pos2, k: f32, pose: Pose) {
+    let [x, y, w, h] = MOUNTED;
+    // Its lower end, at (62, -18), starts just over the pipe.
+    let rect = Rect::from_min_size(top + vec2(x - 62.0, y + 18.0) * k - vec2(0.0, k), vec2(w, h) * k);
+    paint_view(painter, Piece::Smoke, rect, pose);
 }
 
 /// Draw one of the pieces that sit on a little igloo, over `igloo` (as given to
 /// `buddy::paint_little_igloo`).
 pub fn paint_mounted(painter: &Painter, piece: Piece, igloo: Rect, pose: Pose) {
-    let k = igloo.width() / 84.0;
-    let rect = Rect::from_min_size(pos2(igloo.left(), igloo.bottom() - 92.0 * k), vec2(84.0, 92.0) * k);
-    paint_view(painter, piece, rect, Color32::TRANSPARENT, pose);
+    let (foot, unit) = little_igloo_foot(igloo);
+    let put = |what, right, up| sticker::place(painter, sticker::join(foot, unit, right, up), unit, what, pose);
+    match piece {
+        Piece::Pipe => put(Sticker::Stovepipe, 2.93, 6.07),
+        Piece::Smoke => {
+            let top = sticker::join(foot, unit, 2.93, 6.07 + Sticker::Stovepipe.from_foot().y);
+            paint_smoke(painter, top, igloo.width() / 84.0, pose);
+        }
+        Piece::VanePost => put(Sticker::VanePost, 0.0, 6.71),
+        Piece::Fish => put(Sticker::VaneFish, 0.0, 6.71 + 2.6),
+        Piece::Window { lit } => put(if lit { Sticker::IceWindow } else { Sticker::IceWindowDark }, -2.65, 1.49),
+        _ => {}
+    }
 }
 
 /// A snowflake or a paw print, `size` points square around `at`.
 pub fn paint_small(painter: &Painter, piece: Piece, at: Pos2, size: f32, pose: Pose) {
-    paint_view(painter, piece, Rect::from_center_size(at, vec2(size, size)), Color32::TRANSPARENT, pose);
+    paint_view(painter, piece, Rect::from_center_size(at, vec2(size, size)), pose);
 }
 
 #[cfg(test)]
@@ -394,7 +418,7 @@ mod tests {
     use crate::tokens::{Theme, AMBER, CORAL, CORAL_GLOW, CYAN, MINT, VIOLET, WARM_WHITE};
 
     #[test]
-    fn all_twenty_seven_draw_in_every_theme_with_no_coral() {
+    fn all_twenty_seven_are_a_sticker_or_draw_in_every_theme_with_no_coral() {
         let pieces: Vec<Piece> = Decor::ALL
             .iter()
             .map(|d| Piece::Decor(*d))
@@ -402,36 +426,44 @@ mod tests {
             .chain(Once::ALL.iter().map(|o| Piece::Once(*o)))
             .collect();
         assert_eq!(pieces.len(), 27);
-        let parts = [Piece::Tree, Piece::Gate, Piece::BellFrame, Piece::Bell, Piece::Stand, Piece::Notes, Piece::Pipe, Piece::Smoke,
-            Piece::VanePost, Piece::Fish, Piece::Window { lit: true }, Piece::Window { lit: false }, Piece::Flake { violet: false }, Piece::Paw];
+        let parted = [Piece::Tree, Piece::Gate, Piece::BellFrame, Piece::Bell, Piece::Stand, Piece::Notes, Piece::Smoke,
+            Piece::Flake { violet: false }, Piece::Paw];
         for theme in Theme::ALL {
             let look = theme.look();
             let inks = Inks::of(look);
-            for piece in pieces.iter().chain(&parts) {
-                // A flag is its owner's glow, as the theme has it.
-                for flag in [look.cyan, look.mint, look.amber, look.violet] {
-                    let body = body(*piece, &inks, flag);
-                    for coral in [CORAL, CORAL_GLOW, look.coral, look.coral_glow] {
-                        assert!(!body.contains(&hex(coral)), "{theme:?} {piece:?}");
-                    }
-                    if look.light {
-                        // Nothing keeps a colour made for the night.
-                        for night in [CYAN, MINT, AMBER, VIOLET, WARM_WHITE] {
-                            assert!(!body.contains(&hex(night)), "{theme:?} {piece:?} {night:?}");
-                        }
-                    }
-                    assert!(!body.contains("FILL") && !body.contains("SOLID"), "{piece:?}");
+            for piece in pieces.iter().chain(&parted) {
+                let body = body(*piece, &inks);
+                assert_ne!(body.is_empty(), parts(*piece, look.mint).is_empty(), "{piece:?}");
+                if body.is_empty() {
+                    continue;
                 }
+                for coral in [CORAL, CORAL_GLOW, look.coral, look.coral_glow] {
+                    assert!(!body.contains(&hex(coral)), "{theme:?} {piece:?}");
+                }
+                if look.light {
+                    // Nothing keeps a colour made for the night.
+                    for night in [CYAN, MINT, AMBER, VIOLET, WARM_WHITE] {
+                        assert!(!body.contains(&hex(night)), "{theme:?} {piece:?} {night:?}");
+                    }
+                }
+                assert!(!body.contains("FILL") && !body.contains("SOLID"), "{piece:?}");
                 // With room around it, for what is drawn outside its view.
                 let [x, y, w, h] = view(*piece);
                 let region = [x - 48.0, y - 48.0, w + 96.0, h + 96.0];
                 let size = [region[2] as u32, region[3] as u32];
-                // On this theme's ground, as `sprite::themed` puts it there.
-                let drawn = body(*piece, &inks, look.mint).replace("#070b1f", &hex(look.ground));
-                let pixels = sprite::render(region, &neon(1.0, &drawn), size).unwrap_or_else(|| panic!("{theme:?} {piece:?} doesn't parse"));
+                let pixels = sprite::render(region, &neon(1.0, &body), size).unwrap_or_else(|| panic!("{theme:?} {piece:?} doesn't parse"));
                 let painted = pixels.chunks(4).filter(|p| p[3] > 0).count();
                 assert!(painted > 40, "{theme:?} {piece:?}: {painted}");
             }
         }
+    }
+
+    #[test]
+    fn what_hangs_on_a_project_is_on_it() {
+        let gate = extent(Piece::Gate);
+        let (x, y) = gate_board();
+        assert!(gate.contains(pos2(x, y)));
+        let tree = extent(Piece::Tree);
+        assert!(baubles().iter().all(|(x, y)| tree.contains(pos2(*x, *y))));
     }
 }

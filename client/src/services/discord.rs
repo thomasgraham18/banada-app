@@ -28,7 +28,8 @@ use serde_json::{json, Value};
 use banada_core::account::APPLICATION;
 
 /// The big picture. Discord fetches it itself, from the public repository.
-const PICTURE: &str = "https://raw.githubusercontent.com/thomasgraham18/banada-app/main/assets/icon/banada-256.png";
+/// (`banada-256.png` beside it is the old bear, which older versions still ask for.)
+const PICTURE: &str = "https://raw.githubusercontent.com/thomasgraham18/banada-app/main/assets/icon/banada-walrus-256.png";
 
 /// Where the buddies' pictures are (`assets/buddies/3d/`), likewise.
 pub const BUDDY_PICTURES: &str = "https://raw.githubusercontent.com/thomasgraham18/banada-app/main/assets/buddies/3d/";

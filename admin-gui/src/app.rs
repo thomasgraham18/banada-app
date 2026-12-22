@@ -120,6 +120,10 @@ pub struct App {
     /// Friends' buddies as their apps last sent them, by install id (read with `usage`).
     pub buddies: std::collections::BTreeMap<String, banada_core::buddy::Buddy>,
     pub usage_names: std::collections::BTreeMap<String, String>,
+    /// Which games are open, and whether a PC is picked as the owner's (read
+    /// with `usage`).
+    pub open_games: Result<banada_admin::open_games::Choice, String>,
+    pub own_pcs: bool,
     /// PCs the owner has named, let in or signed in: his friends, and his own.
     pub known_pcs: std::collections::BTreeSet<String>,
     /// The PCs left out of the lists (`banada_admin::hidden`).
@@ -199,6 +203,8 @@ impl App {
             buddies: Default::default(),
             usage_names: Default::default(),
             known_pcs: Default::default(),
+            open_games: Ok(Default::default()),
+            own_pcs: false,
             hidden_pcs: Default::default(),
             hide_asking: false,
             signin: Default::default(),
@@ -710,7 +716,7 @@ impl App {
         if screen == Screen::Buddies {
             self.buddies_ui.refresh();
         }
-        if screen == Screen::Minecraft {
+        if matches!(screen, Screen::Minecraft | Screen::McServer) {
             self.prism.look_again();
         }
         self.new_pack = None;

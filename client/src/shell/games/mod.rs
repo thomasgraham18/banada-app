@@ -48,6 +48,9 @@ use crate::{
     },
 };
 
+/// A save that failed is tried again after this.
+const SAVE_AGAIN: Duration = Duration::from_secs(5);
+
 pub struct Games {
     pub igloo: Igloo,
     /// It was fed since Banada started.
@@ -154,6 +157,7 @@ impl Games {
 
     /// The game room and Game Night, on every page. Returns what to pop up.
     pub fn poll_room(&mut self, ctx: &egui::Context, signed_in: bool, friends: &[Friend], notes: &mut Notifications) -> Vec<room::News> {
+        self.igloo.save_again(SAVE_AGAIN);
         self.room.poll(ctx, signed_in, &mut self.igloo, friends, notes)
     }
 

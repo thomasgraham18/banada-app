@@ -8,22 +8,37 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- Banada Admin: **open games one at a time.** Friends > People has a tick box for each game in Mr. Walrus's game
+  room, and names the testers who play the closed ones ahead. Needs the new site server.
+- **Credits:** Settings has a new Credits tab with the four who made Banada, and the font licences.
+- **Legend badges:** your level now has a badge of its own: a beast for every prestige, in a frame that goes from
+  cracked ice to iron, steel and burning gold as you climb.
+- **Ranks:** buddies have military ranks, by the kind of animal and the level. Where there is room, a friend's
+  buddy wears it before its name, and the Levels page shows yours and the next one.
+- **After the last prestige:** something waits after the last prestige.
 - **Buddies fidget:** the fox, hare, lynx, polar bear, reindeer, sabertooth, mammoth, frost dragon, Fenrir,
   Cerberus and griffin now and then look around, stretch and yawn, scratch or groom, shift their weight and
   sniff the snow, at every age.
 - **Mr. Walrus and the water buddies fidget too:** Mr. Walrus, Nana Moss, Pip, Isla, the seal, narwhal,
   megalodon, Loch Ness monster, snow crab, kraken and young sea otter.
+- **The two-legged buddies and birds fidget too:** the penguin, puffin, owl, phoenix, T. rex, yeti, alien,
+  minotaur, gremlin, Mothman, sloth, and the grown-up hare and sea otter.
 - **Server panel, players:** everyone is on one list, so no name is typed twice. One press brings them to you,
   saves, freezes, kicks or bans them, plus fun buttons and a search of every server command.
 
 ### Fixed
-
+- When Windows won't let Banada save your shells for a moment, it now tries again instead of waiting for the next change.
 - Names no longer print backwards when a Discord name carries a hidden mark, and emoji show in colour instead of empty boxes.
 - Banada Admin: test copies can be hidden from your lists (Friends > PCs), Today's list shows only friends, and the
   Minecraft pack line no longer runs under its buttons.
 
 ### Changed
 
+- **Brick by Brick is open from the first day** for a new buddy.
+- Things and places are now little 3D stickers: the igloos, your village, Brick by Brick, the Snow Market, food, trophies and the game pictures.
+- **Auras in 3D:** your buddy's aura is now solid like your buddy: fire with sparks, waves over the ground, lightning or a
+  blizzard, going round behind it and in front of it. Everyone keeps the aura and colours they have.
+- **Mr. Walrus is Banada's icon now**, as a shiny 3D sticker: on the taskbar, the desktop shortcut and the installer.
 - **Banada Admin and Banada Panel have a new layout.** Open columns that fill a wide screen, a glowing outline only
   on what matters most, bigger on big screens, and a Compact switch. Buddies shows your friend's buddy big and
   moving, Mods & files opens a pack beside its list, and the Server page shows whether it runs on every tab.
@@ -42,15 +57,30 @@ Semantic Versioning.
 - **The keeper:** meet Ellie Mae, on Home. She walks the lanterns in the evening and at night and sleeps by day.
   Give her a belly rub. Everybody has a different name for her.
 - **The foreman:** Brick by Brick has a foreman. He sits on the wall, says nothing, and everybody works harder.
+- Banada Admin: **Update everyone.** The Minecraft page shows Prism, your server and your friends side by side, and
+  one button brings them up to what is in Prism.
+- Banada Admin: before an update takes mods off the server, the world is backed up.
+- Banada Admin: Start and Restart on the Server page ask first when friends don't have the mods the server has.
+- Banada Admin: the Minecraft page lists the settings that are different on the server.
+- Banada Admin and Banada Panel: the server isn't started (or changed by an update) while it is already running
+  somewhere else, such as from start.bat.
 - **Graphics:** a new choice in Settings: Potato, Medium or High end. Medium is 60 frames a second, High end is
   everything your screen can show.
 
 ### Changed
+- Banada Admin: the Server page's **Pack sync** tab is gone. The pack moves in one place, the Minecraft page, and
+  your server goes with the pack you linked with it.
+- Banada Admin: **Push to client pack** is now **Copy to Prism**. The file goes to friends with the next update.
+- Banada Admin: "Leave alone" is now "Only me", and mods that only work in players' games are no longer offered
+  for the server.
+- Banada Admin: packs linked to Prism no longer offer "Import a zip…".
 - **Brick by Brick:** Mr. Walrus's ledger is now "Double your shells, forever", with the price in its own box and a Buy button.
 - **Brick by Brick:** "Today's order" is now "Daily bonus" and says it fills itself. The Thaw says plainly what you lose and keep.
 - **Igloo 21:** the house rules are one short line each, not one long paragraph.
 - **Smooth buddies:** your graphics card draws the buddies, Mr. Walrus and Ellie Mae now, five times as smoothly or more.
   One move flows into the next, and a buddy that just stands there looks around, blinks and sways its tail.
+- **Mr. Walrus at his tables:** he deals the cards, counts the chips, groans when you beat him and tips his visor to a
+  blackjack.
 - **The icon by the clock:** its explanation says what the amber dot means and how to find the icon.
 - **Plainer words** around the app: the Pantry's treat jar, Polar Pulse's checkpoints, Settings, the Snow Market and more.
 
@@ -102,16 +132,10 @@ Semantic Versioning.
 - **Trophies and Thaw & Order:** a trophy shelf for every buddy (the newest one carried on Home), boards for every
   game, and Mr. Walrus's rulings on who did what to whom. News of friends who played your buddy while you were out,
   and a switch, "Friends hear about my games".
-- **Under the Ice:** hide the kraken, the megalodon and friends under a frozen lake, then drill for the other side's.
-- **Whiteout:** our own card game for two to six. Empty your hand before the storm hits.
-- **Cold Bluff:** hide your dice, bluff about them and call the liar, while your buddy struggles to keep a straight face.
-- **Snow Doodle:** draw in the snow while friends on a call guess the word.
-- **Icefall:** drop ice blocks and line up four, against a friend or a buddy. The winner's buddy dances on the pile.
-  Find it in Mr. Walrus's game room.
 - **Game Night:** pick an evening and the Banada bot posts it in Discord. Everyone's buddies gather round one table,
   you vote on Igloo Hold'em or Igloo 21, and the winner's buddy wears the Night Crown until the next one. Turning up
   and playing earns shells, and so does your first game against the buddies each day. Needs the new site server and bot.
-- **Play friends for shells:** a table of Cold Bluff or Whiteout can have a buy-in of 25, 50 or 100
+- **Play friends for shells:** some tables in the game room can have a buy-in of 25, 50 or 100
   shells and the winners take the pot. Needs the new site server.
 - **Igloo 21 for the pot:** ten rounds against Mr. Walrus with the same bet for everyone; whoever ends furthest
   ahead takes the shells the table put in. Find it in Mr. Walrus's game room, or from the friends' table.

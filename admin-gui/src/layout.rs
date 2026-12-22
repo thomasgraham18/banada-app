@@ -7,26 +7,37 @@ use eframe::egui::{self, vec2, Color32, CursorIcon, Margin, RichText, Sense};
 
 use crate::theme::*;
 
-/// Kept clear for the scroll bar at the window's edge.
-const BAR: f32 = 12.0;
+/// A page's margin at each side. The right one has the scroll bar in it.
+const PAGE_MARGIN: i8 = 28;
 
-/// A page: everything scrolls, the scroll bar at the window's edge.
+/// A page that fills the window however wide it is. The margins are inside what scrolls, so that a
+/// panel's glow at the edge isn't cut off.
 pub fn page<R>(ui: &mut egui::Ui, id: &str, body: impl FnOnce(&mut egui::Ui) -> R) {
-    egui::CentralPanel::default()
-        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 24, right: 0, top: 16, bottom: 0 }))
-        .show(ui, |ui| {
-            egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).show(ui, |ui| {
-                ui.set_max_width(ui.available_width() - BAR - 12.0);
-                // A page rises into place and fades in when it is opened.
+    egui::CentralPanel::default().frame(egui::Frame::new().fill(BG)).show(ui, |ui| {
+        // The scroll bar takes its room only while there is something to
+        // scroll, and counts as part of the right margin: the same on both
+        // sides either way.
+        let key = egui::Id::unique(("page-scrolls", id));
+        let scrolls: bool = ui.data(|d| d.get_temp(key)).unwrap_or(false);
+        let bar = if scrolls { ui.spacing().scroll.allocated_width() as i8 } else { 0 };
+        let out = egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).show(ui, |ui| {
+            let margin = Margin { left: PAGE_MARGIN, right: (PAGE_MARGIN - bar).max(8), top: 16, bottom: 16 };
+            egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                ui.set_width(ui.available_width());
                 let here = arrival(ui, "page", id, 0.22);
                 if here < 1.0 {
                     ui.multiply_opacity(here);
                     ui.add_space((1.0 - here) * 14.0);
                 }
                 body(ui);
-                ui.add_space(16.0);
             });
         });
+        let now = out.content_size.y > out.inner_rect.height() + 0.5;
+        if now != scrolls {
+            ui.data_mut(|d| d.insert_temp(key, now));
+            ui.ctx().request_repaint();
+        }
+    });
 }
 
 /// The page's title, one quiet line under it and the actions at the right
