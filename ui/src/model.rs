@@ -55,6 +55,9 @@ pub struct Stance<'a> {
     pub clip: Option<(&'a Moves, &'a str, f32)>,
     /// On top of the clip.
     pub moves: Vec<(&'static str, Move)>,
+    /// The model's own accessories left out, by where they sit ("neck",
+    /// "hand", "head", "eyes"): something else is worn there.
+    pub without: &'a [&'a str],
 }
 
 /// Columns, as in glTF.
@@ -302,6 +305,8 @@ struct Node {
     /// Its dark line's width; 0 for none.
     line: f32,
     border: bool,
+    /// The place it is worn, if it is an accessory of the model's own.
+    base: Option<String>,
     /// The joints its parts bend with, and the way back from each one's rest.
     skin: Vec<(usize, Mat)>,
 }
@@ -408,6 +413,7 @@ impl Model {
                 meshes,
                 line: number("line"),
                 border: number("border") > 0.0,
+                base: e.get("base").and_then(|v| v.as_str()).map(str::to_owned),
             });
             todo.extend(node.children().map(|c| (c, Some(own))));
         }
@@ -498,6 +504,9 @@ impl Model {
         let mut facings: Vec<V3> = Vec::new();
         let mut shades: Vec<f32> = Vec::new();
         for (i, node) in self.nodes.iter().enumerate() {
+            if node.base.as_deref().is_some_and(|b| stance.without.contains(&b)) {
+                continue;
+            }
             let pulled = self.pulled(i, &places, &view);
             let facing = |m: &Mat, v: V3| {
                 let n = normals(m);
@@ -765,6 +774,15 @@ mod tests {
         let on_bear = |clip| draw(&Stance { clip: Some((&moves, clip, mid)), ..Stance::default() }, 96);
         assert_ne!(on_bear("wave"), still);
         assert_eq!(on_bear("no such move"), still);
+    }
+
+    #[test]
+    fn its_own_accessory_makes_room_for_a_worn_one() {
+        let m = Model::read(OTTER).unwrap();
+        let with = |without| m.render(&PAINT, &Stance { without, ..Stance::default() }, [96, 96], 3.2, [48.0, 88.0]);
+        assert_ne!(with(&[]), with(&["hand"]));
+        assert_ne!(with(&["hand"]), with(&["hand", "neck"]));
+        assert_eq!(with(&[]), with(&["eyes"]));
     }
 
     #[test]

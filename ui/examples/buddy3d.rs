@@ -29,6 +29,7 @@ fn wave(t: f32) -> Stance<'static> {
     let breath = 0.02 * (2.0 * a).sin();
     Stance {
         yaw: -0.2 + 0.25 * a.sin(),
+        without: &[],
         clip: None,
         moves: vec![
             ("body", Move { stretch: [1.0 - breath / 2.0, 1.0 + breath, 1.0 - breath / 2.0], ..Move::default() }),
@@ -51,7 +52,7 @@ fn main() {
         let model = Model::read(&glb).expect("a buddy");
         println!("{name}: read in {:.1} ms, {} triangles", start.elapsed().as_secs_f64() * 1e3, model.triangles());
         let draw = |stance: &Stance, size: usize| {
-            let scale = size as f32 / 26.0;
+            let scale = size as f32 / 34.0;
             model.render(&paint, stance, [size, size], scale, [size as f32 * 0.5, size as f32 * 0.93])
         };
         for size in [32, 48, 64, 96, 160, 256, 512] {

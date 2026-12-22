@@ -58,3 +58,5 @@ def deer(P):
         return add(breathe(t), fold('arm_l', .55 * u + .45 * k, .5 * u + .3 * max(0, k), .2 * u), {'body': dict(turn=(.13 * u, 0, 0)), 'head': dict(turn=(.5 * u - .15 * g, .05 * k, -.1 * u), move=(0, -.8 * u, -2.2 * u)), 'arm_r': dict(turn=(-.13 * u, 0, 0)), 'leg_l': dict(turn=(-.13 * u, 0, 0)), 'leg_r': dict(turn=(-.13 * u, 0, 0)), 'eye_l': dict(stretch=(1, 1, 1 - .5 * g)), 'eye_r': dict(stretch=(1, 1, 1 - .5 * g)), 'tail': dict(turn=(0, .4 * S(TAU * 6 * t) * g, 0))})
     for n, s, f in (('idle', 4, idle), ('wave', 2, wave), ('happy', 1, happy), ('walk', 1, walk), ('special', 3, special)): R.clip(n, s, f)
     return R
+
+RIGS['reindeer-grown'] = lambda: (deer(deer_model('deer')), -.85)

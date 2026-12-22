@@ -16,7 +16,7 @@ def child(o, name): return [k for k in o.children if plain(k) == name]
 
 def otter(P):
     a, b, h = P['all'], P['body'], P['head']; r, l = P['arm']; r.rotation_euler = P['hold']; tail = child(P['wag'], 'tail')[0]; W = lambda o, p: tuple((a.matrix_world.inverted() @ o.matrix_world) @ Vector(p))
-    bpy.context.view_layer.update(); joints = {b: 'body', h: 'head', P['tail']: 'scarf_tail', next(k for k in b.children if plain(k) == 'shell'): 'shell'}
+    bpy.context.view_layer.update(); joints = {b: 'body', h: 'head', P['tail']: 'scarf_tail', next(k for k in b.children if plain(k) == 'base_hand'): 'shell'}
     eyes = {s: [k for n in ('eye', 'glint') for k in child(h, n) if (k.location.x > 0) == (s == 'l')] for s in 'lr'}
     for s, os_ in eyes.items(): joints.update({k: 'eye_' + s for k in os_})
     for s, e in zip('rl', sorted(child(h, 'ear'), key=lambda o: o.location.x)): joints[e] = 'ear_' + s
@@ -83,3 +83,8 @@ def crab(P):
         return add(out, stalks(t * 2 % 1), {'head': dict(turn=(.06 * d, .05 * d * S(TAU * 4 * t / .66), 0)), 'root': dict(move=(0, 0, .9 * g))})
     for n, s, f in (('idle', 4, idle), ('wave', 2, wave), ('happy', 1, happy), ('walk', .6, walk), ('special', 2.8, special)): R.clip(n, s, f)
     return R
+
+def young(kind, rig, glow_='cyan', accent='amber'):
+    for _ in animal(kind, kind, 0, glow_, accent, 0): pass
+    return rig(BEARS[kind]), None
+RIGS.update({'otter': lambda: young('otter', otter), 'crab': lambda: young('crab', crab)})

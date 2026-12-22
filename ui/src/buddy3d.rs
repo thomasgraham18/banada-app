@@ -59,13 +59,13 @@ fn standing(step: u32, stage: Stage) -> Stance<'static> {
     let head = if stage == Stage::Hatchling { 1.14 } else { 1.0 };
     Stance {
         yaw: -0.2,
-        clip: None,
         moves: vec![
             ("body", Move { stretch: [1.0 - breath / 2.0, 1.0 + breath, 1.0 - breath / 2.0], ..Move::default() }),
             ("head", Move { stretch: [head; 3], lift: 7.4 * breath, ..turn(0.03 * (2.0 * a).sin(), 0.22 * a.sin(), 0.03 * a.sin()) }),
             ("scarf_tail", turn(0.05 * (2.0 * a).sin(), 0.0, 0.07 * a.sin())),
             ("tail", turn(0.0, 0.1 * (4.0 * a).sin(), 0.05 * (2.0 * a).sin())),
         ],
+        ..Stance::default()
     }
 }
 
@@ -108,7 +108,7 @@ pub(crate) fn paint(painter: &Painter, d: &Dressed, rect: Rect, pose: Pose) -> b
         let scale = rect.height() * point * 0.86 / 18.5;
         let foot = [wide as f32 / 2.0, (pad + rect.height() * 104.0 / 120.0) * point];
         let stance = match show {
-            Some((clip, step)) => Stance { yaw: model.turn, clip: Some((moves, clip, step as f32 / FRAMES as f32)), moves: vec![] },
+            Some((clip, step)) => Stance { yaw: model.turn, clip: Some((moves, clip, step as f32 / FRAMES as f32)), ..Stance::default() },
             None => standing(step, d.stage),
         };
         Some(model.render(&paint_of(b), &stance, [wide as usize, high as usize], scale, foot))

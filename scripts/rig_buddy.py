@@ -137,6 +137,9 @@ class Rig:
         while me.uv_layers: me.uv_layers.remove(me.uv_layers[0])
         c = bpy.data.objects.new(plain(o), me); bpy.context.scene.collection.objects.link(c); s.new.append(c)
         if line: c['line'] = round(line, 3); c['border'] = 1
+        up = o
+        while up and not plain(up).startswith('base_'): up = up.parent
+        if up: c['base'] = plain(up)[5:]      # its own accessory: the app leaves it out when a friend wears something there
         hung = o.parent if o.parent in spans else None      # a paw pad bends with its arm
         if o in spans or hung: s._bend(c, *spans[o if o in spans else hung])
         else: c.vertex_groups.new(name=s._bone(o, joints)).add(range(len(me.vertices)), 1, 'REPLACE')
