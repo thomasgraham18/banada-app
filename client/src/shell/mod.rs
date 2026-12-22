@@ -41,6 +41,7 @@ use crate::{
         help::history::History,
         desk_buddy::{Asked, DeskBuddy},
         media::{Command, Media},
+        taskbar::{Buttons, Taskbar},
         voice::Voice,
         jam::Jam,
         games_running::GameWatch,
@@ -206,6 +207,8 @@ pub struct App {
     close_when_idle: bool,
     /// The tray icon (`None` if Windows wouldn't make one: then closing quits).
     tray: Option<Tray>,
+    /// The music buttons on the taskbar's preview (`None` off Windows).
+    taskbar: Option<Taskbar>,
     /// Raised by a second Banada start, a pop-up click or the tray.
     show: ShowRequest,
     /// The window is hidden: Banada runs in the tray.
@@ -294,6 +297,7 @@ impl App {
             close_blocked: false,
             close_when_idle: false,
             tray: Tray::new(&cc.egui_ctx),
+            taskbar: window_number(cc).and_then(|window| Taskbar::new(window, &cc.egui_ctx)),
             show,
             hidden: background::started_in_tray(),
             quitting: false,
@@ -1368,6 +1372,33 @@ impl Drop for Stuck {
     }
 }
 
+/// The window as Windows knows it (its `HWND`).
+fn window_number(cc: &eframe::CreationContext<'_>) -> Option<isize> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match cc.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(window) => Some(window.hwnd.get()),
+        _ => None,
+    }
+}
+
+impl App {
+    /// Previous, play or pause and next on the taskbar's preview, for what the
+    /// music player shows (also on the games' pages, and while minimized). The
+    /// same switch turns both off.
+    fn taskbar_music(&mut self, ctx: &egui::Context) {
+        let Some(taskbar) = &mut self.taskbar else { return };
+        let on = !self.settings.get().skip_player;
+        for command in taskbar.pressed() {
+            if on {
+                self.media.send(command);
+                ctx.request_repaint();
+            }
+        }
+        let track = if on { self.media.track() } else { None };
+        taskbar.show(track.as_ref().map(Buttons::of));
+    }
+}
+
 impl eframe::App for App {
     /// Runs before every frame, and also while the window is hidden in the
     /// tray: background work (checks, tasks, updates) and the tray's clicks.
@@ -1388,6 +1419,7 @@ impl eframe::App for App {
                 TrayAsk::Quit => self.quit(ctx),
             }
         }
+        self.taskbar_music(ctx);
         self.desk_buddy(ctx);
         if self.show.take() {
             self.show_window(ctx);

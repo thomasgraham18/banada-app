@@ -212,7 +212,8 @@ fn habits_card(ui: &mut egui::Ui, cx: &mut Cx) {
         }
         let mut player = !cx.settings.get().skip_player;
         let shown = ui.checkbox(&mut player, "Show the music player").on_hover_text(
-            "While Spotify or another player is playing or paused on this PC, a small player shows at the bottom of Banada. \
+            "While Spotify or another player is playing or paused on this PC, a small player shows at the bottom of Banada, and \
+             Banada's preview on the taskbar gets Previous, Play or Pause and Next. \
              It needs no sign-in, and what you listen to stays on your PC unless you press Play in voice, which sends that \
              song to Banada Bot.",
         );

@@ -40,6 +40,7 @@ pub mod space;
 pub mod stall;
 pub mod table;
 pub mod talk;
+pub mod taskbar;
 pub mod tasks;
 pub mod telemetry;
 pub mod updates;
