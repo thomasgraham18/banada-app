@@ -307,12 +307,11 @@ impl BuddyUi {
         ui.label(RichText::new(words).font(text(15.0)).color(kit::TEXT));
         ui.add_space(space::S);
 
-        // Under the line: the names of its moments.
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 232.0), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 200.0), Sense::hover());
         let column = rect.width() / 4.0;
         let middle = |i: usize| rect.left() + column * (i as f32 + 0.5);
-        let ground = rect.bottom() - 62.0;
-        let line = rect.bottom() - 42.0;
+        let ground = rect.bottom() - 30.0;
+        let line = rect.bottom() - 10.0;
         let painter = ui.painter();
         painter.hline(rect.x_range(), line, Stroke::new(2.0, kit::look().track));
         let here = Stage::ALL.iter().position(|s| *s == d.stage).unwrap_or(0);
@@ -354,7 +353,7 @@ impl BuddyUi {
             None => rect.right(),
         };
         kit::paint::neon_line(painter, vec![pos2(rect.left(), line), pos2(lit, line)], 2.0, kit::accent());
-        moment_marks(painter, points, line, middle);
+        moment_marks(ui, points, line, middle);
         // The hat it will wear once it can.
         let hat = save.wearing.filter(|h| save.hats.contains(h));
         for (i, stage) in Stage::ALL.into_iter().enumerate() {
@@ -482,9 +481,11 @@ impl Mood {
     }
 }
 
-/// A small diamond on the growing-up line for each moment: filled and named
-/// once reached, else a "?" that tells nothing. `middle`: where a stage is.
-fn moment_marks(painter: &egui::Painter, points: u32, line: f32, middle: impl Fn(usize) -> f32) {
+/// A small diamond on the growing-up line for each moment: filled once
+/// reached (its name on hover), else a "?" that tells nothing. `middle`:
+/// where a stage is.
+fn moment_marks(ui: &egui::Ui, points: u32, line: f32, middle: impl Fn(usize) -> f32) {
+    let painter = ui.painter();
     for (n, moment) in Moment::ALL.into_iter().enumerate() {
         let at = moment.from_points();
         let stage = Stage::at(at);
@@ -497,13 +498,14 @@ fn moment_marks(painter: &egui::Painter, points: u32, line: f32, middle: impl Fn
         let corners = vec![at - vec2(r, 0.0), at - vec2(0.0, r), at + vec2(r, 0.0), at + vec2(0.0, r)];
         if reached {
             painter.add(egui::Shape::convex_polygon(corners, kit::accent(), Stroke::NONE));
-            // Every other one lower, so neighbours don't run into each other.
-            let under = at + vec2(0.0, 17.0 + 15.0 * (n % 2) as f32);
-            painter.text(under, Align2::CENTER_CENTER, moment.label(), text(12.0), kit::TEXT);
         } else {
             painter.add(egui::Shape::convex_polygon(corners, kit::look().ground, Stroke::new(1.0, kit::MUTED)));
             painter.text(at, Align2::CENTER_CENTER, "?", kit::mono(10.0), kit::MUTED);
         }
+        let words = if reached { moment.label() } else { "Something small, later." };
+        let response = ui.interact(Rect::from_center_size(at, Vec2::splat(20.0)), ui.scope_id().with(("moment", n)), Sense::hover());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
+        response.on_hover_text(words);
     }
 }
 
