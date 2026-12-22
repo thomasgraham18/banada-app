@@ -1,13 +1,14 @@
-//! What belongs to the buddy games, drawn like the buddies: treats, the
-//! Snow Market's things, Mr. Walrus, the cards' suits and Polar Pulse's
+//! What belongs to the buddy games: treats and the Snow Market's things (3D
+//! stickers), its lights (lines, like all that is made of light), Mr. Walrus, the cards' suits and Polar Pulse's
 //! pieces. All original; line colours are the tokens'.
 
 use banada_core::buddy::{Glow, Moment};
 use eframe::egui::{pos2, vec2, Color32, Id, Painter, Pos2, Rect, Stroke, Vec2};
 
 use crate::{
-    buddy::{feet, paint_buddy, Dressed, BEAR_CX, BEAR_GROUND, BEAR_R},
+    buddy::{feet, paint_buddy, Dressed, BEAR_CX, BEAR_GROUND},
     sprite::{self, hex, Pose},
+    sticker::{self, Sticker},
     Item,
 };
 
@@ -65,165 +66,62 @@ pub enum Food {
     Jelly,
 }
 
-fn food(food: Food) -> Drawing {
-    let size = vec2(48.0, 48.0);
-    match food {
-        Food::Sardine => Drawing::new(
-            "sardine",
-            size,
-            crate::pal::mint(),
-            r##"<path d="M6 25 Q18 13 34 24 L43 17 V32 L34 26 Q18 36 6 25 Z"/><path d="M15 20 Q18 25 15 30" fill="none"/><path d="M21 23 H29 M23 27 H28" fill="none" stroke-width="1.4"/><circle cx="11" cy="23.5" r="1.3" fill="#5ef2c2" stroke="none"/>"##,
-        ),
-        Food::Salmon => Drawing::new(
-            "salmon",
-            size,
-            crate::pal::amber(),
-            r##"<path d="M3 26 Q8 14 22 12 L26 7 L30 13 Q36 16 38 21 L46 12 V37 L38 28 Q32 38 18 38 Q7 36 3 26 Z"/><path d="M14 17 Q19 26 14 34" fill="none"/><path d="M21 20 Q25 25 21 31 M28 19 Q32 25 28 31" fill="none" stroke-width="1.5"/><circle cx="9" cy="23" r="1.6" fill="#ffb36b" stroke="none"/>"##,
-        ),
-        Food::Jelly => Drawing::new(
-            "jelly",
-            size,
-            crate::pal::violet(),
-            format!(
-                r##"<g fill="none"><path d="M14 27 Q10 34 14 38 T12 46" stroke="{MI}"/><path d="M20 28 Q24 34 20 39 T21 47"/><path d="M28 28 Q24 34 28 39 T27 47" stroke="{MI}"/><path d="M34 27 Q38 34 34 38 T36 46"/></g><path d="M8 25 Q8 4 24 4 Q40 4 40 25 Q36 30 32 25 Q28 30 24 25 Q20 30 16 25 Q12 30 8 25 Z"/><path d="M14 18 Q16 10 23 9" fill="none" stroke="{MI}" stroke-width="1.6"/>"##
-            ),
-        ),
-    }
-}
-
 /// `have`: lit, else as something there is none of.
 pub fn paint_food(painter: &Painter, rect: Rect, what: Food, have: bool) {
-    let pose = Pose { alpha: if have { 1.0 } else { 0.35 }, ..Pose::default() };
-    food(what).paint(painter, rect, if have { 5.0 } else { 0.0 }, pose);
+    let what = match what {
+        Food::Sardine => Sticker::Sardine,
+        Food::Salmon => Sticker::Salmon,
+        Food::Jelly => Sticker::Jelly,
+    };
+    paint_still(painter, rect, what, if have { 1.0 } else { 0.35 });
 }
 
-fn shell() -> Drawing {
-    Drawing::new(
-        "scallop",
-        vec2(28.0, 28.0),
-        crate::pal::warm_white(),
-        r##"<path d="M10 21 L3 14 Q2 4 14 3 Q26 4 25 14 L18 21 L20 25 H8 Z"/><path d="M14 21 V6 M12 21 L7 8 M16 21 L21 8" fill="none" stroke-width="1.5"/>"##,
-    )
+/// As large as fits in the middle of `rect`, `alpha` there.
+fn paint_still(painter: &Painter, rect: Rect, what: Sticker, alpha: f32) {
+    sticker::paint_in(painter, sticker::fitted(rect, what, 0.5), what, Pose { alpha, ..Pose::default() });
 }
 
 /// The money: a scallop.
 pub fn paint_shell(painter: &Painter, rect: Rect) {
-    shell().paint(painter, rect, 0.0, Pose::default());
+    sticker::paint(painter, rect, Sticker::Shell);
 }
 
 // ------------------------------------------------------- The Snow Market ---
 
-/// What a thing to wear looks like, 44 x 44 like the hats.
-fn worn(item: Item) -> Option<Drawing> {
-    let size = vec2(44.0, 44.0);
+/// A thing to wear.
+fn worn(item: Item) -> Option<Sticker> {
     Some(match item {
-        Item::AuroraScarf => Drawing::new(
-            "aurora-scarf",
-            size,
-            crate::pal::mint(),
-            format!(
-                r##"<linearGradient id="scarf" gradientUnits="userSpaceOnUse" x1="4" y1="12" x2="40" y2="42"><stop offset="0" stop-color="{MI}"/><stop offset=".55" stop-color="{CY}"/><stop offset="1" stop-color="{VI}"/></linearGradient><g stroke="url(#scarf)"><path d="M6 13 Q22 21 38 13 V22 Q22 30 6 22 Z"/><path d="M27 25 V42 H36 V22"/><path d="M27 36 H36 M12 17 V24" fill="none"/></g>"##
-            ),
-        ),
-        Item::Earmuffs => Drawing::new(
-            "earmuffs",
-            size,
-            crate::pal::violet(),
-            r##"<path d="M7 28 Q7 6 22 6 Q37 6 37 28" fill="none"/><circle cx="7" cy="31" r="6.5"/><circle cx="37" cy="31" r="6.5"/>"##,
-        ),
-        Item::SnowShades => Drawing::new(
-            "snow-shades",
-            size,
-            crate::pal::cyan(),
-            r##"<path d="M4 16 H20 V22 Q18 29 12 29 Q5 29 4 21 Z"/><path d="M24 16 H40 V21 Q39 29 32 29 Q26 29 24 22 Z"/><path d="M20 18 H24 M4 17 L1 16 M40 17 L43 16" fill="none"/><path d="M8 25 L14 19 M28 25 L34 19" fill="none" stroke-width="1.4"/>"##,
-        ),
-        Item::BowTie => Drawing::new(
-            "bow-tie",
-            size,
-            crate::pal::mint(),
-            r##"<path d="M20 22 L6 13 Q3 22 6 31 Z"/><path d="M24 22 L38 13 Q41 22 38 31 Z"/><rect x="18" y="18" width="8" height="8"/>"##,
-        ),
+        Item::AuroraScarf => Sticker::AuroraScarf,
+        Item::Earmuffs => Sticker::Earmuffs,
+        Item::SnowShades => Sticker::SnowShades,
+        Item::BowTie => Sticker::BowTie,
         _ => return None,
     })
 }
 
-/// The things that stand by the igloo, in Home's 640 x 250 scene units.
-fn corner(item: Item) -> Option<Drawing> {
+/// A thing that stands by the igloo, and the box it has there, in Home's
+/// 640 x 250 scene units.
+fn corner(item: Item) -> Option<(Sticker, Vec2)> {
     Some(match item {
-        Item::Sled => Drawing::new(
-            "sled",
-            vec2(92.0, 44.0),
-            crate::pal::amber(),
-            format!(
-                r##"<path d="M6 40 H70 Q88 40 86 24 Q85 16 78 18" fill="none"/><path d="M18 40 V24 M44 40 V24 M66 40 L70 24" fill="none"/><path d="M8 18 H76 V24 H8 Z"/><path d="M78 18 Q88 8 74 4" fill="none" stroke="{VI}" stroke-width="1.5"/>"##
-            ),
-        ),
-        Item::Snowman => Drawing::new(
-            "snowman",
-            vec2(56.0, 66.0),
-            crate::pal::cyan(),
-            format!(
-                r##"<circle cx="28" cy="48" r="15"/><circle cx="28" cy="25" r="10.5"/><path d="M42 44 L54 34 M50 37 L52 30 M14 44 L3 36" fill="none" stroke="{VI}"/><path d="M18 17 H38 M21 17 V5 H35 V17 Z" stroke="{VI}"/><path d="M28 26 L38 28 L28 29.5 Z" stroke="{AM}" stroke-width="1.6"/><g fill="{CY}" stroke="none"><circle cx="24.5" cy="22.5" r="1.5"/><circle cx="31.5" cy="22.5" r="1.5"/><circle cx="28" cy="43" r="1.5"/><circle cx="28" cy="50" r="1.5"/></g>"##
-            ),
-        ),
-        Item::FishingHole => Drawing::new(
-            "fishing-hole",
-            vec2(96.0, 74.0),
-            crate::pal::cyan(),
-            format!(
-                r##"<ellipse cx="34" cy="64" rx="30" ry="7"/><path d="M18 64 Q26 60 34 64 T50 64" fill="none" stroke-width="1.4"/><path d="M34 62 V12" fill="none" stroke="{WW}" stroke-width="1"/><path d="M34 12 L82 60" fill="none" stroke="{AM}" stroke-width="2.4"/><path d="M76 72 L82 58 L92 72" fill="none" stroke="{AM}"/><circle cx="34" cy="56" r="3" stroke="{MI}"/><circle cx="73" cy="51" r="4" stroke="{AM}"/>"##
-            ),
-        ),
-        Item::PaperStar => Drawing::new(
-            "paper-star",
-            vec2(32.0, 40.0),
-            crate::pal::amber(),
-            format!(
-                r##"<path d="M16 21 V39" fill="none"/><path d="M16 2 L19.3 10.5 L28.4 11 L21.3 16.7 L23.6 25.5 L16 20.6 L8.4 25.5 L10.7 16.7 L3.6 11 L12.7 10.5 Z"/><path d="M16 2 L19.3 10.5 L28.4 11 L21.3 16.7 L23.6 25.5 L16 20.6 L8.4 25.5 L10.7 16.7 L3.6 11 L12.7 10.5 Z" fill="{AM}" fill-opacity=".35" stroke="none"/><path d="M16 2 V20.6" fill="none" stroke-width="1"/>"##
-            ),
-        ),
-        Item::IceRink => Drawing::new(
-            "ice-rink",
-            vec2(96.0, 24.0),
-            crate::pal::cyan(),
-            format!(
-                r##"<ellipse cx="48" cy="12" rx="46" ry="10"/><ellipse cx="48" cy="12" rx="46" ry="10" fill="{CY}" fill-opacity=".12" stroke="none"/><path d="M20 14 Q34 3 58 9 M36 18 Q62 20 76 10" fill="none" stroke="{WW}" stroke-width="1.3"/>"##
-            ),
-        ),
-        Item::Mailbox => Drawing::new(
-            "mailbox",
-            vec2(46.0, 58.0),
-            crate::pal::violet(),
-            format!(
-                r##"<path d="M17 36 V56 M23 36 V56 M10 56 H31" fill="none"/><path d="M5 36 V20 Q5 8 20 8 Q35 8 35 20 V36 Z"/><path d="M12 20 H28" fill="none"/><path d="M35 28 H40 V6" fill="none" stroke="{AM}"/><path d="M40 6 H29 V14 H40" stroke="{AM}"/>"##
-            ),
-        ),
-        Item::Kite => Drawing::new(
-            "kite",
-            vec2(44.0, 62.0),
-            crate::pal::mint(),
-            format!(
-                r##"<path d="M22 3 L37 20 L22 42 L7 20 Z"/><path d="M22 3 V42 M7 20 H37" fill="none" stroke-width="1.2"/><g fill="none" stroke="{VI}" stroke-width="1.6"><path d="M22 42 Q14 48 22 52 T24 61"/><path d="M14 43 L20 48 V43 L14 48 Z M22 49 L28 55 V49 L22 55 Z M17 55 L23 61 V55 L17 61 Z"/></g>"##
-            ),
-        ),
-        Item::Snowdrops => snowdrops(),
-        Item::Campfire => campfire(false),
-        _ => return lights(item),
+        Item::Sled => (Sticker::Sled, vec2(98.0, 50.0)),
+        Item::Snowman => (Sticker::Snowman, vec2(64.0, 72.0)),
+        Item::FishingHole => (Sticker::FishingHole, vec2(96.0, 74.0)),
+        Item::PaperStar => (Sticker::PaperStar, vec2(34.0, 44.0)),
+        Item::IceRink => (Sticker::IceRink, vec2(100.0, 32.0)),
+        Item::Mailbox => (Sticker::Mailbox, vec2(52.0, 64.0)),
+        Item::Kite => (Sticker::Kite, vec2(44.0, 66.0)),
+        Item::Snowdrops => (Sticker::Snowdrops, vec2(54.0, 44.0)),
+        Item::Campfire => (Sticker::CampfireA, vec2(62.0, 56.0)),
+        _ => return None,
     })
 }
 
-/// Snowdrops. On a light ground white would be inked like any line, so there
-/// the heads are filled with a white that isn't, inside an inked edge.
-fn snowdrops() -> Drawing {
-    let head = if crate::look().light { "#ffffff" } else { WW };
-    Drawing::new(
-        "snowdrops",
-        vec2(48.0, 40.0),
-        crate::pal::mint(),
-        format!(
-            r##"<path d="M14 36 Q11 13 17 10 Q21 9 21 14 M24 36 Q22 6 31 5 Q36 4 36 10 M33 36 Q35 20 40 19 Q44 18 44 22" fill="none"/><path d="M24 34 Q20 26 17 25 M27 34 Q30 26 33 24" fill="none" stroke-width="1.5"/><g fill="{head}" stroke="{WW}" stroke-width="1"><path d="M21 13 Q15 17 16 25 Q19 24 19 21 Q21 27 23 21 Q23 24 26 25 Q27 17 21 13 Z"/><path d="M36 9 Q30 13 31 21 Q34 20 34 17 Q36 23 38 17 Q38 20 41 21 Q42 13 36 9 Z"/><path d="M44 21 Q39 24 40 31 Q42 30 42 28 Q44 33 46 28 Q46 30 48 31 Q49 24 44 21 Z"/></g><path d="M2 39 Q11 31 24 35 Q37 31 46 39" fill="none" stroke="{CY}"/>"##
-        ),
-    )
+/// What the Snow Market sells as a sticker. The rest is drawn (`picture`).
+fn sticker_of(item: Item) -> Option<Sticker> {
+    match item {
+        Item::IceChips => Some(Sticker::IceChips),
+        _ => worn(item).or_else(|| corner(item).map(|(what, _)| what)),
+    }
 }
 
 /// A set of lights for the igloo, in the box of `buddy::paint_igloo`
@@ -239,46 +137,35 @@ fn lights(item: Item) -> Option<Drawing> {
     })
 }
 
-/// Three crossed logs and a flame of two curves; `other`: the flame's second
-/// shape, for a flicker.
-fn campfire(other: bool) -> Drawing {
-    let (key, outer, inner) = if other {
-        ("campfire-b", "M28 36 C16 33 17 22 22 15 C23 21 26 22 28 22 C26 14 31 8 33 5 C33 16 42 20 40 28 C39 34 34 36 28 36 Z", "M28 36 C22 33 23 28 27 23 C28 27 34 28 33 32 C32 35 30 36 28 36 Z")
-    } else {
-        ("campfire", "M28 36 C16 34 15 24 21 19 C22 23 24 24 25 24 C22 15 27 8 29 3 C31 13 41 17 41 27 C41 33 35 36 28 36 Z", "M28 36 C22 35 23 29 29 21 C29 27 35 29 33 33 C32 35 30 36 28 36 Z")
-    };
+/// The flying kite's line, down to a peg at the bottom middle, so that it
+/// sways about the peg. Scene units: the peg is at 75 of its 150, the kite's
+/// lower corner at `KITE_END`.
+fn kite_line() -> Drawing {
     Drawing::new(
-        key,
-        vec2(56.0, 50.0),
-        crate::pal::amber(),
-        format!(
-            r##"<path d="{outer}"/><path d="{inner}" stroke="{VI}"/><g stroke="{VI}"><rect x="7" y="37" width="42" height="6" rx="3" transform="rotate(13 28 40)"/><rect x="7" y="37" width="42" height="6" rx="3" transform="rotate(-13 28 40)"/><rect x="14" y="43" width="28" height="6" rx="3"/></g>"##
-        ),
-    )
-}
-
-/// The kite in the sky over Home, with its line down to a peg at the bottom
-/// middle, so that it sways about the peg. Scene units: the peg is at 75 of
-/// its 150, the kite 52 to the right of it.
-fn kite_flying() -> Drawing {
-    Drawing::new(
-        "kite-flying",
+        "kite-line",
         vec2(150.0, 228.0),
         crate::pal::mint(),
         format!(
-            r##"<path d="M127 40 Q112 150 75 224" fill="none" stroke="{WW}" stroke-width="1"/><path d="M75 227 L77 217 M71 219 L83 222" fill="none" stroke="{VI}"/><path d="M127 4 L142 21 L127 44 L112 21 Z"/><path d="M127 4 V44 M112 21 H142" fill="none" stroke-width="1.2"/><g fill="none" stroke="{VI}" stroke-width="1.6"><path d="M127 44 Q139 52 132 60 T140 82"/><path d="M132 47 L138 55 L139 49 L131 53 Z M128 59 L136 63 V57 L128 65 Z M132 71 L140 77 L141 71 L132 77 Z"/></g>"##
+            r##"<path d="M{} {} Q112 150 75 224" fill="none" stroke="{WW}" stroke-width="1"/><path d="M75 227 L77 217 M71 219 L83 222" fill="none" stroke="{VI}"/>"##,
+            KITE_END.0, KITE_END.1
         ),
     )
 }
 
+const KITE_END: (f32, f32) = (127.0, 44.0);
+
 const LIGHTS: Vec2 = Vec2::new(404.0, 190.0);
 
+/// The dome of the bear igloo's sticker, as the lights hang on it: an ellipse's
+/// middle and its two radii.
+const DOME: (f32, f32, f32, f32) = (BEAR_CX + 5.0, 161.0, 134.0, 152.0);
+
 /// A place on the dome: `along` goes 0 to 1 from its left foot over the top
-/// to its right one, `inside` is how far in from the outer line.
+/// to its right one, `inside` is how far in from the outline.
 fn on_dome(along: f32, inside: f32) -> (f32, f32) {
+    let (x, y, wide, high) = DOME;
     let (s, c) = (std::f32::consts::PI * (1.0 - along)).sin_cos();
-    let r = BEAR_R - inside;
-    (BEAR_CX + 12.0 + r * c, BEAR_GROUND - r * s)
+    (x + (wide - inside) * c, y - (high - inside) * s)
 }
 
 /// A string along the dome in `parts` sagging pieces, and where they meet.
@@ -362,39 +249,50 @@ fn lamp_post(x: f32, y: f32) -> String {
 
 /// One each side of the door, inside the dome's feet.
 fn path_lamps() -> Drawing {
-    let middle = BEAR_CX + 12.0;
-    let both = [-66.0, 66.0].map(|x| lamp_post(middle + x, BEAR_GROUND - 1.5)).concat();
+    let door = BEAR_CX + 30.0;
+    let both = [-66.0, 66.0].map(|x| lamp_post(door + x, BEAR_GROUND - 1.5)).concat();
     Drawing::new("path-lamps", LIGHTS, crate::pal::amber(), both)
 }
 
 /// Something bought for the igloo's corner, standing with its bottom middle
 /// on `foot`; `k` = how big a unit of the scene is.
 pub fn paint_corner(painter: &Painter, item: Item, foot: Pos2, k: f32) {
-    let Some(drawing) = corner(item) else { return };
-    let size = drawing.size * k;
-    drawing.paint(painter, Rect::from_min_size(foot - vec2(size.x / 2.0, size.y), size), 5.0, Pose::default());
+    let Some((what, room)) = corner(item) else { return };
+    let size = room * k;
+    // Its snow lies over the line it stands on.
+    let rect = Rect::from_min_size(foot - vec2(size.x / 2.0, size.y - 2.0 * k), size);
+    sticker::paint_in(painter, sticker::fitted(rect, what, 1.0), what, Pose::default());
 }
 
 /// The paper star on top of the dome of the igloo that `buddy::paint_igloo`
 /// drew in this rect; `k` = how big a unit of the scene is.
 pub fn paint_paper_star(painter: &Painter, igloo: Rect, k: f32) {
-    let top = igloo.min + vec2((BEAR_CX + 12.0) / 404.0 * igloo.width(), (BEAR_GROUND - BEAR_R) / 190.0 * igloo.height());
-    paint_corner(painter, Item::PaperStar, top + vec2(0.0, 2.0 * k), k);
+    let (x, y, _, high) = DOME;
+    let top = igloo.min + vec2((x + 12.0) / 404.0 * igloo.width(), (y - high) / 190.0 * igloo.height());
+    paint_corner(painter, Item::PaperStar, top + vec2(0.0, 3.0 * k), k);
 }
 
 /// The kite on its line, flown from the peg at `peg`, leaning by `angle`.
 pub fn paint_kite(painter: &Painter, peg: Pos2, k: f32, angle: f32) {
-    let drawing = kite_flying();
-    let size = drawing.size * k;
+    let line = kite_line();
+    let size = line.size * k;
     let rect = Rect::from_min_size(peg - vec2(size.x / 2.0, size.y), size);
-    drawing.paint(painter, rect, 4.0, Pose { angle, ..Pose::default() });
+    line.paint(painter, rect, 4.0, Pose { angle, ..Pose::default() });
+    // The line ends under the kite, which leans with it.
+    let end = vec2(KITE_END.0 - line.size.x / 2.0, KITE_END.1 - line.size.y) * k;
+    let at = peg + eframe::egui::emath::Rot2::from_angle(angle) * end;
+    let what = Sticker::Kite;
+    sticker::place(painter, at, 44.0 * k / what.from_foot().y, what, Pose { angle, ..Pose::default() });
 }
 
 /// The campfire, with its flame in one of its two shapes.
 pub fn paint_campfire(painter: &Painter, foot: Pos2, k: f32, other: bool) {
-    let drawing = campfire(other);
-    let size = drawing.size * k;
-    drawing.paint(painter, Rect::from_min_size(foot - vec2(size.x / 2.0, size.y), size), 5.0, Pose::default());
+    let (what, room) = (Sticker::CampfireA, vec2(62.0, 56.0) * k);
+    let rect = sticker::fitted(Rect::from_min_size(foot - vec2(room.x / 2.0, room.y - 2.0 * k), room), what, 1.0);
+    // Both flames over the same logs.
+    let per_unit = rect.width() / what.units().x;
+    let logs = rect.min + what.foot() * rect.size();
+    sticker::place(painter, logs, per_unit, if other { Sticker::CampfireB } else { what }, Pose::default());
 }
 
 /// A set of lights on the igloo that `buddy::paint_igloo` drew in this rect.
@@ -405,10 +303,10 @@ pub fn paint_lights(painter: &Painter, item: Item, igloo: Rect) {
     }
 }
 
-/// The market's picture of a thing.
-fn picture(item: Item) -> Drawing {
+/// The market's picture of what is drawn in lines. `None`: a sticker.
+fn picture(item: Item) -> Option<Drawing> {
     let size = vec2(60.0, 44.0);
-    match item {
+    Some(match item {
         // A bit of them: whole they are an arch.
         Item::StringLights | Item::AuroraLights => {
             let (key, color, colors) = if item == Item::StringLights {
@@ -464,82 +362,57 @@ fn picture(item: Item) -> Drawing {
             crate::pal::violet(),
             format!(r##"<rect x="4" y="9" width="52" height="26"/><rect x="8" y="13" width="44" height="18" stroke="{MI}" stroke-width="1.3"/><path d="M15 22 H36 M41 22 H45" fill="none" stroke="{WW}"/>"##),
         ),
-        Item::IceChips => {
-            // One chip of a stack, `y` its top face.
-            let chip = |x: f32, y: f32, c: &str| {
-                format!(
-                    r##"<g stroke="{c}"><path d="M{l} {y} v5 a13 4.5 0 0 0 26 0 v-5"/><ellipse cx="{x}" cy="{y}" rx="13" ry="4.5"/><path d="M{a} {b} v4 M{x} {d} v4 M{e} {b} v4" fill="none" stroke="{WW}" stroke-width="1.4"/></g>"##,
-                    l = x - 13.0,
-                    a = x - 7.0,
-                    b = y + 4.0,
-                    d = y + 5.0,
-                    e = x + 7.0,
-                )
-            };
-            // Each stack from the bottom up, so a chip covers the one below.
-            let stacks: String = [(17.0, 34.0, CY), (17.0, 27.0, MI), (17.0, 20.0, CY), (17.0, 13.0, VI), (44.0, 34.0, VI), (44.0, 27.0, CY)]
-                .map(|(x, y, c)| chip(x, y, c))
-                .concat();
-            let top = format!(r##"<g fill="none" stroke="{WW}" stroke-width="1.2"><ellipse cx="17" cy="13" rx="6" ry="1.8"/><ellipse cx="44" cy="27" rx="6" ry="1.8"/></g>"##);
-            Drawing::new("ice-chips", size, crate::pal::cyan(), stacks + &top)
-        }
-        _ => worn(item).or_else(|| corner(item)).unwrap_or_else(shell),
-    }
+        _ => return None,
+    })
 }
 
 pub fn paint_item(painter: &Painter, rect: Rect, item: Item) {
-    picture(item).paint(painter, rect, 5.0, Pose::default());
+    match sticker_of(item) {
+        Some(what) => paint_still(painter, rect.shrink(rect.height() * 0.04), what, 1.0),
+        None => {
+            if let Some(drawing) = picture(item) {
+                drawing.paint(painter, rect, 5.0, Pose::default());
+            }
+        }
+    }
 }
 
 // ------------------------------------------------------- Moment keepsakes ---
 
-/// What the buddy keeps of a moment, 60 x 44. `glow`: its own, for the flag.
-fn keepsake(moment: Moment, glow: Glow) -> Drawing {
-    let size = vec2(60.0, 44.0);
+/// What the buddy keeps of a moment. `glow`: its own, for the flag.
+fn keepsake(moment: Moment, glow: Glow) -> Sticker {
     match moment {
-        Moment::Snowball => Drawing::new(
-            "snowballs",
-            size,
-            crate::pal::cyan(),
-            r##"<circle cx="21" cy="32" r="9"/><circle cx="39" cy="32" r="9"/><circle cx="30" cy="18.8" r="7"/><path d="M6 41 H54" fill="none"/>"##,
-        ),
-        Moment::Stargazer => Drawing::new(
-            "spyglass",
-            size,
-            crate::pal::amber(),
-            format!(
-                r##"<path d="M28 26 L16 42 M28 26 V42 M28 26 L40 42" fill="none"/><g transform="rotate(-30 28 22)"><rect x="11" y="19.5" width="16" height="6"/><rect x="27" y="17.5" width="17" height="10"/><circle cx="47" cy="22.5" r="3" stroke="{MI}"/></g>"##
-            ),
-        ),
-        Moment::SnowAngel => {
-            let color = crate::buddy::glow_color(glow);
-            let key = match glow {
-                Glow::Cyan => "pennant-cyan",
-                Glow::Mint => "pennant-mint",
-                Glow::Amber => "pennant-amber",
-                Glow::Violet => "pennant-violet",
-            };
-            // The look's main line colour: its card outlines are too faint.
-            let pole = hex(crate::look().accent);
-            Drawing::new(key, size, color, format!(r##"<path d="M18 42 V2 M10 42 H30" fill="none" stroke="{pole}"/><path d="M19 4 L47 11 L19 19 Z"/>"##))
-        }
+        Moment::Snowball => Sticker::Snowballs,
+        Moment::Stargazer => Sticker::Spyglass,
+        Moment::SnowAngel => match glow {
+            Glow::Cyan => Sticker::PennantCyan,
+            Glow::Mint => Sticker::PennantMint,
+            Glow::Amber => Sticker::PennantAmber,
+            Glow::Violet => Sticker::PennantViolet,
+        },
         // The buddy on it is painted on top (`paint_moment`).
-        Moment::Sculptor => Drawing::new("plinth", size, crate::pal::cyan(), r##"<rect x="15" y="34" width="30" height="8"/>"##),
+        Moment::Sculptor => Sticker::Plinth,
     }
 }
 
 /// A moment's keepsake in `rect` (60 x 44). The ice statue is of `d` itself.
 pub fn paint_moment(painter: &Painter, rect: Rect, moment: Moment, d: &Dressed) {
-    keepsake(moment, d.buddy.glow).paint(painter, rect, 4.0, Pose::default());
-    if moment == Moment::Sculptor {
-        let statue = Dressed { hat: None, wear: None, ..*d };
-        let k = rect.height() / 44.0;
-        let size = 34.0 * k;
-        let foot = pos2(rect.center().x, rect.top() + 34.0 * k + feet(size));
-        // Ice: seen through, but less so where ink on snow is faint already.
-        let alpha = if crate::look().light { 0.8 } else { 0.55 };
-        paint_buddy(painter, &statue, foot, size, Pose { alpha, ..Pose::default() });
+    let what = keepsake(moment, d.buddy.glow);
+    if moment != Moment::Sculptor {
+        paint_still(painter, rect, what, 1.0);
+        return;
     }
+    let k = rect.height() / 44.0;
+    let foot = pos2(rect.center().x, rect.bottom() - 6.0 * k);
+    let per_unit = 38.0 * k / what.units().x;
+    sticker::place(painter, foot, per_unit, what, Pose::default());
+    let statue = Dressed { hat: None, wear: None, ..*d };
+    let size = 31.0 * k;
+    // Its top is 8 units up.
+    let top = sticker::join(foot, per_unit, 0.0, 8.0);
+    // Ice: seen through, but less so where ink on snow is faint already.
+    let alpha = if crate::look().light { 0.8 } else { 0.6 };
+    paint_buddy(painter, &statue, top + vec2(0.0, feet(size)), size, Pose { alpha, ..Pose::default() });
 }
 
 // -------------------------------------------------------- Mr. Walrus ---
@@ -727,19 +600,17 @@ pub fn paint_paws(painter: &Painter, eyes: Pos2, width: f32, color: Color32) {
     });
 }
 
-/// The treat jar, `full` 0 to 1. 72 x 96.
+/// The treat jar, `full` 0 to 1: the fuller, the more of its treats show.
 pub fn paint_jar(painter: &Painter, rect: Rect, full: f32) {
-    // In steps, so it isn't drawn anew for every treat of a hundred.
-    let step = (full.clamp(0.0, 1.0) * 24.0).ceil();
-    let top = 88.0 - 62.0 * step / 24.0;
-    let fill = if step > 0.0 {
-        format!(r##"<path d="M13 {top} Q24 {} 36 {top} T59 {top} V84 Q59 90 53 90 H19 Q13 90 13 84 Z" fill="{MI}" fill-opacity=".16" stroke="{MI}" stroke-width="1.6"/>"##, top - 4.0)
-    } else {
-        String::new()
-    };
-    sprite::paint(painter, &format!("jar{step}"), [0.0, 0.0, 72.0, 96.0], 18.0, rect, Pose::default(), |f| {
-        f.glow(5.0, crate::pal::cyan(), &format!(r##"<g fill="none" stroke="{CY}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><path d="M18 6 H54 V14 H18 Z"/><path d="M20 14 Q8 18 8 30 V82 Q8 94 20 94 H52 Q64 94 64 82 V30 Q64 18 52 14"/><path d="M15 32 V50" stroke-width="1.6" opacity=".6"/></g>{fill}"##))
-    });
+    let rect = sticker::fitted(rect, Sticker::TreatJar, 0.5);
+    sticker::paint_in(painter, rect, Sticker::TreatJar, Pose::default());
+    let full = full.clamp(0.0, 1.0);
+    if full > 0.0 {
+        // The treats lie in the lower part of the full one.
+        let top = rect.top() + rect.height() * (0.83 - 0.36 * full);
+        let shown = painter.with_clip_rect(painter.clip_rect().intersect(rect.with_min_y(top)));
+        sticker::paint_in(&shown, rect, Sticker::TreatJarFull, Pose::default());
+    }
 }
 
 #[cfg(test)]
@@ -747,12 +618,9 @@ pub(crate) mod tests {
     use super::*;
 
     fn all() -> Vec<Drawing> {
-        let mut all: Vec<_> = [Food::Sardine, Food::Salmon, Food::Jelly].map(food).into();
-        all.push(shell());
-        all.extend(Moment::ALL.map(|m| keepsake(m, Glow::Mint)));
-        all.extend(Item::ALL.iter().map(|i| picture(*i)));
+        let mut all: Vec<_> = Item::ALL.iter().filter_map(|i| picture(*i)).collect();
         all.extend(Item::ALL.iter().filter_map(|i| lights(*i)));
-        all.extend([campfire(true), kite_flying()]);
+        all.push(kite_line());
         all.extend([card_back(false), card_back(true)]);
         all.extend((0..4).map(suit));
         all
@@ -766,8 +634,8 @@ pub(crate) mod tests {
             let size = [d.size.x as u32, d.size.y as u32];
             let rgba = sprite::render([0.0, 0.0, d.size.x, d.size.y], &d.lines(), size).unwrap_or_else(|| panic!("{}: bad SVG", d.key));
             let lit = rgba.chunks(4).filter(|p| p[3] > 0).count();
-            // Lights are a few small things over a whole igloo.
-            let share = if d.size == LIGHTS { 200 } else { 60 };
+            // Lights are a few small things over a whole igloo, the kite one thin line.
+            let share = if d.size == LIGHTS || d.key == "kite-line" { 200 } else { 60 };
             assert!(lit * share > rgba.len() / 4, "{}: {lit} pixels", d.key);
         }
     }
@@ -776,6 +644,7 @@ pub(crate) mod tests {
     fn worn_things_are_the_ones_with_a_place() {
         for item in Item::ALL {
             assert_eq!(item.is_worn(), worn(*item).is_some(), "{item:?}");
+            assert_ne!(sticker_of(*item).is_some(), picture(*item).is_some(), "{item:?}");
         }
     }
 }

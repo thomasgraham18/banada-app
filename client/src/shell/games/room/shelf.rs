@@ -2,72 +2,14 @@
 //! is `Friend::holds`, newest first (`banada_core::talk`); a word this build
 //! doesn't know is left out.
 //!
-//! A game gives its trophy a drawing of its own in `drawing`; until then it
-//! is a cup in the game's colour.
+//! Each game has a trophy of its own in `sticker`, in gold, silver or bronze;
+//! until it has one it is a cup.
 
 use banada_core::talk::{self, EVERY_FRIEND, EVERY_GAME, NIGHT_CROWN, THREE_NIGHTS, TUSK};
-use banada_ui::{self as kit, igloo_art::paint_tusk, paint::neon_line, space};
-use eframe::egui::{self, pos2, Color32, Painter, Pos2, Rect, Sense, Vec2};
+use banada_ui::{self as kit, igloo_art::paint_tusk, space, sprite::Pose, sticker::Sticker};
+use eframe::egui::{self, Painter, Pos2, Rect, Sense, Vec2};
 
-use super::{super::{place_color, Page}, lines, screens};
-
-/// A game's own trophy, drawn inside the rectangle in the given colour.
-pub type Drawing = fn(&Painter, Rect, Color32);
-
-/// A game adds its line here: `"chess" => Some(chess::trophy),`.
-fn drawing(game: &str) -> Option<Drawing> {
-    match game {
-        // Four blocks climbing.
-        "fourinarow" => Some(|p, r, c| sketch(p, r, c, &[&[(0.08,0.72),(0.28,0.72),(0.28,0.92),(0.08,0.92),(0.08,0.72)], &[(0.29,0.51),(0.49,0.51),(0.49,0.71),(0.29,0.71),(0.29,0.51)], &[(0.5,0.3),(0.7,0.3),(0.7,0.5),(0.5,0.5),(0.5,0.3)], &[(0.71,0.09),(0.91,0.09),(0.91,0.29),(0.71,0.29),(0.71,0.09)]])),
-        // A tail coming up out of a drill hole.
-        "fleet" => Some(|p, r, c| sketch(p, r, c, &[&[(0.12,0.82),(0.3,0.72),(0.7,0.72),(0.88,0.82),(0.7,0.92),(0.3,0.92),(0.12,0.82)], &[(0.44,0.74),(0.48,0.45),(0.22,0.2),(0.42,0.22),(0.52,0.34),(0.62,0.12),(0.82,0.1),(0.6,0.46),(0.58,0.74)]])),
-        // A card with a snowflake.
-        "cards" => Some(|p, r, c| sketch(p, r, c, &[&[(0.24,0.08),(0.76,0.08),(0.76,0.92),(0.24,0.92),(0.24,0.08)], &[(0.5,0.3),(0.5,0.7)], &[(0.33,0.4),(0.67,0.6)], &[(0.33,0.6),(0.67,0.4)]])),
-        // A die under a tipped cup.
-        "dice" => Some(|p, r, c| sketch(p, r, c, &[&[(0.2,0.55),(0.3,0.08),(0.78,0.18),(0.82,0.66),(0.2,0.55)], &[(0.12,0.66),(0.38,0.66),(0.38,0.92),(0.12,0.92),(0.12,0.66)], &[(0.23,0.79),(0.27,0.79)]])),
-        // A star drawn in one line, and the stick that drew it.
-        "draw" => Some(|p, r, c| sketch(p, r, c, &[&[(0.42,0.1),(0.55,0.62),(0.1,0.3),(0.7,0.28),(0.22,0.66),(0.42,0.1)], &[(0.58,0.92),(0.9,0.55)]])),
-        // An igloo with a flag on it.
-        "board" => Some(|p, r, c| sketch(p, r, c, &[&[(0.08,0.92),(0.12,0.68),(0.26,0.5),(0.5,0.42),(0.74,0.5),(0.88,0.68),(0.92,0.92),(0.08,0.92)], &[(0.38,0.92),(0.38,0.74),(0.5,0.68),(0.62,0.74),(0.62,0.92)], &[(0.5,0.42),(0.5,0.08),(0.74,0.16),(0.5,0.26)]])),
-        "chess" => Some(crate::shell::games::chess_screen::trophy),
-        _ => None,
-    }
-}
-
-fn sketch(painter: &Painter, rect: Rect, color: Color32, paths: &[&[(f32, f32)]]) {
-    let at = |x: f32, y: f32| pos2(rect.left() + x * rect.width(), rect.top() + y * rect.height());
-    let line = (rect.height() / 22.0).clamp(1.0, 2.0);
-    for path in paths {
-        neon_line(painter, path.iter().map(|&(x, y)| at(x, y)).collect(), line, color);
-    }
-}
-
-fn cup(painter: &Painter, rect: Rect, color: Color32) {
-    let at = |x: f32, y: f32| pos2(rect.left() + x * rect.width(), rect.top() + y * rect.height());
-    let line = (rect.height() / 22.0).clamp(1.0, 2.0);
-    let paths: [&[(f32, f32)]; 5] = [
-        &[(0.24, 0.1), (0.76, 0.1), (0.72, 0.42), (0.58, 0.58), (0.42, 0.58), (0.28, 0.42), (0.24, 0.1)],
-        &[(0.25, 0.18), (0.1, 0.2), (0.13, 0.37), (0.3, 0.45)],
-        &[(0.75, 0.18), (0.9, 0.2), (0.87, 0.37), (0.7, 0.45)],
-        &[(0.5, 0.58), (0.5, 0.78)],
-        &[(0.3, 0.92), (0.36, 0.78), (0.64, 0.78), (0.7, 0.92), (0.3, 0.92)],
-    ];
-    for path in paths {
-        neon_line(painter, path.iter().map(|&(x, y)| at(x, y)).collect(), line, color);
-    }
-}
-
-/// The game's colour in the menu.
-fn game_color(game: &str) -> Color32 {
-    let own = talk::night_game(game).and_then(screens::screen).map(|s| (s.0.color)());
-    own.unwrap_or_else(|| {
-        place_color(match game {
-            "holdem" => Page::Holdem,
-            "igloo21" => Page::Igloo21,
-            _ => Page::GameNight,
-        })
-    })
-}
+use super::lines;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Metal {
@@ -76,13 +18,24 @@ enum Metal {
     Gold,
 }
 
-impl Metal {
-    fn ink(self) -> Color32 {
-        match self {
-            Metal::Bronze => kit::pal::amber().lerp_to_gamma(kit::pal::error(), 0.45),
-            Metal::Silver => kit::pal::text_body(),
-            Metal::Gold => kit::pal::amber(),
-        }
+/// A game's trophy in this metal.
+fn sticker(game: &str, metal: Metal) -> Sticker {
+    use Metal::{Bronze, Gold, Silver};
+    use Sticker as S;
+    let [bronze, silver, gold] = match game {
+        "fourinarow" => [S::TrophyFourinarowBronze, S::TrophyFourinarowSilver, S::TrophyFourinarowGold],
+        "fleet" => [S::TrophyFleetBronze, S::TrophyFleetSilver, S::TrophyFleetGold],
+        "cards" => [S::TrophyCardsBronze, S::TrophyCardsSilver, S::TrophyCardsGold],
+        "dice" => [S::TrophyDiceBronze, S::TrophyDiceSilver, S::TrophyDiceGold],
+        "draw" => [S::TrophyDrawBronze, S::TrophyDrawSilver, S::TrophyDrawGold],
+        "board" => [S::TrophyBoardBronze, S::TrophyBoardSilver, S::TrophyBoardGold],
+        "chess" => [S::TrophyChessBronze, S::TrophyChessSilver, S::TrophyChessGold],
+        _ => [S::TrophyCupBronze, S::TrophyCupSilver, S::TrophyCupGold],
+    };
+    match metal {
+        Bronze => bronze,
+        Silver => silver,
+        Gold => gold,
     }
 }
 
@@ -90,7 +43,7 @@ impl Metal {
 struct Trophy {
     /// What it is and how it was earned.
     words: String,
-    /// Whose drawing and colour; empty: none of a game's.
+    /// Whose trophy; empty: none of a game's.
     game: String,
     metal: Option<Metal>,
 }
@@ -129,10 +82,12 @@ pub fn in_hand(holds: &[String], tusk: bool) -> Option<&str> {
 pub fn paint_in_hand(painter: &Painter, foot: Pos2, height: f32, holds: &[String], tusk: bool) {
     match in_hand(holds, tusk) {
         Some(TUSK) => paint_tusk(painter, foot, height),
+        // The one that moves on is the golden one.
         Some(game) => {
-            let size = Vec2::splat(height * 0.85);
+            let what = sticker(game, Metal::Gold);
+            let size = Vec2::splat(height * 0.95);
             let rect = Rect::from_min_size(foot - egui::vec2(size.x / 2.0, size.y), size);
-            drawing(game).unwrap_or(cup)(painter, rect, game_color(game));
+            kit::sticker::paint_in(painter, kit::sticker::fitted(rect, what, 1.0), what, Pose::default());
         }
         None => {}
     }
@@ -154,11 +109,10 @@ pub fn row(ui: &mut egui::Ui, holds: &[String]) {
         for one in shown {
             let (rect, response) = ui.allocate_exact_size(Vec2::splat(TROPHY), Sense::hover());
             let painter = ui.painter();
-            let ink = one.metal.map_or_else(|| if one.game.is_empty() { kit::accent() } else { game_color(&one.game) }, Metal::ink);
             if one.game == "holdem" && one.metal.is_none() {
                 paint_tusk(painter, rect.center_bottom() - egui::vec2(0.0, 4.0), TROPHY - 8.0);
             } else {
-                drawing(&one.game).unwrap_or(cup)(painter, rect.shrink(2.0), ink);
+                kit::sticker::paint(painter, rect.shrink(1.0), sticker(&one.game, one.metal.unwrap_or(Metal::Gold)));
             }
             painter.hline(rect.x_range().expand(ui.spacing().item_spacing.x / 2.0), rect.bottom(), egui::Stroke::new(1.0, kit::look().line));
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &one.words));

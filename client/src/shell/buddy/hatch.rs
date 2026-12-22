@@ -280,7 +280,8 @@ impl Hatch {
                     let dim = Pose { alpha: 0.22 + 0.5 * progress, angle: shake, ..Pose::default() };
                     let shape = Dressed { stage: Stage::Hatchling, ..Dressed::plain(Buddy { species, ..like }) };
                     buddy3d::paint_shape(painter, &shape, Rect::from_center_size(rect.center() + vec2(0.0, side * 0.02), Vec2::splat(side * 0.5)), kit::pal::cyan(), dim);
-                    art::paint_ice(painter, rect.shrink(side * 0.08), cracked.min(2), Pose { angle: shake, ..Pose::default() });
+                    // Over the shape, and seen through: it shows as if inside.
+                    art::paint_ice(painter, rect.shrink(side * 0.08), cracked.min(2), Pose { angle: shake, alpha: 0.42, ..Pose::default() });
                     ui.add_space(space::S);
                     ui.label(RichText::new(format!("\u{201c}{}\u{201d}", hint(species))).font(text(15.0)).color(kit::pal::text()));
                     kit::mono_label(ui, "Mr. Walrus", 11.0, kit::pal::muted(), 0.2);

@@ -2,14 +2,20 @@
 //! border (`files.rs`, written by scripts/pack_places.py). A picture is opened
 //! once, kept as a texture and then placed, turned, squashed or faded for free.
 //! What is made of light (glows, smoke, notes, sparks) stays drawn: `neon`.
+//! A thing bought in a finish gets a texture of its own for that finish, made
+//! from the same picture (`finish::recolor_sticker`).
 
 mod files;
 
-use eframe::egui::{emath::Rot2, pos2, vec2, Color32, ColorImage, Id, Mesh, Painter, Pos2, Rect, Shape, TextureFilter, TextureHandle, TextureOptions, Vec2};
+use eframe::egui::{
+    emath::Rot2,
+    epaint::{Mesh, Vertex},
+    pos2, vec2, Color32, ColorImage, Context, Id, Painter, Pos2, Rect, Shape, TextureFilter, TextureHandle, TextureOptions, Vec2,
+};
 
 pub use files::Sticker;
 
-use crate::sprite::Pose;
+use crate::{finish, sprite::Pose};
 
 /// A sticker's file. `size` and `foot` (where the thing's own middle touches
 /// the ground, or where it turns or hangs) are in the picture's pixels.
@@ -31,23 +37,41 @@ impl Sticker {
         Vec2::from(self.made().foot) / self.size()
     }
 
-    /// How tall it is, in the units it was modelled in: things keep their sizes to each other with it.
-    pub fn units_tall(self) -> f32 {
-        let made = self.made();
-        made.size[1] / made.unit
+    /// Width and height in the units it was modelled in: parts of one thing
+    /// keep their sizes to each other with them.
+    pub fn units(self) -> Vec2 {
+        self.size() / self.made().unit
+    }
+
+    /// How far its picture reaches left of, and above, its foot, in units.
+    pub fn from_foot(self) -> Vec2 {
+        Vec2::from(self.made().foot) / self.made().unit
+    }
+
+    /// Where it goes with its foot at `foot` and a unit `per_unit` points long.
+    pub fn placed(self, foot: Pos2, per_unit: f32) -> Rect {
+        Rect::from_min_size(foot - self.from_foot() * per_unit, self.units() * per_unit)
     }
 }
 
-fn texture(painter: &Painter, what: Sticker) -> TextureHandle {
-    let id = Id::unique(("sticker", what));
-    if let Some(texture) = painter.ctx().data(|d| d.get_temp::<TextureHandle>(id)) {
+/// The point `right` and `up` units from a thing's `foot`: where another part joins it.
+pub fn join(foot: Pos2, per_unit: f32, right: f32, up: f32) -> Pos2 {
+    foot + vec2(right, -up) * per_unit
+}
+
+fn texture(ctx: &Context, what: Sticker, coat: u8) -> TextureHandle {
+    let id = Id::unique(("sticker", what, coat));
+    if let Some(texture) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
         return texture;
     }
-    let picture = eframe::icon_data::from_png_bytes(what.made().png).expect("a sticker is a PNG");
+    let mut picture = eframe::icon_data::from_png_bytes(what.made().png).expect("a sticker is a PNG");
+    if coat > 0 {
+        finish::recolor_sticker(&mut picture.rgba, picture.width, coat);
+    }
     let image = ColorImage::from_rgba_unmultiplied([picture.width as usize, picture.height as usize], &picture.rgba);
     let options = TextureOptions { mipmap_mode: Some(TextureFilter::Linear), ..TextureOptions::LINEAR };
-    let texture = painter.ctx().load_texture(format!("sticker-{what:?}"), image, options);
-    painter.ctx().data_mut(|d| d.insert_temp(id, texture.clone()));
+    let texture = ctx.load_texture(format!("sticker-{what:?}-{coat}"), image, options);
+    ctx.data_mut(|d| d.insert_temp(id, texture.clone()));
     texture
 }
 
@@ -64,21 +88,58 @@ pub fn paint(painter: &Painter, rect: Rect, what: Sticker) {
     paint_in(painter, fitted(rect, what, 0.5), what, Pose::default());
 }
 
-/// Standing with its foot at `foot`, `height` tall.
-pub fn stand(painter: &Painter, foot: Pos2, height: f32, what: Sticker, pose: Pose) {
+/// Standing with its foot at `foot`, a unit `per_unit` points long.
+pub fn place(painter: &Painter, foot: Pos2, per_unit: f32, what: Sticker, pose: Pose) {
+    paint_in(painter, what.placed(foot, per_unit), what, pose);
+}
+
+/// Standing with the bottom middle of its picture at `at`, `height` tall.
+pub fn stand(painter: &Painter, at: Pos2, height: f32, what: Sticker, pose: Pose) {
     let size = what.size() * (height / what.size().y);
-    paint_in(painter, Rect::from_min_size(foot - what.foot() * size, size), what, pose);
+    paint_in(painter, Rect::from_min_size(at - vec2(size.x / 2.0, size.y), size), what, pose);
 }
 
 /// Exactly over `rect`. The pose turns and squashes it about its foot.
 pub fn paint_in(painter: &Painter, rect: Rect, what: Sticker, pose: Pose) {
+    if pose.alpha <= 0.0 || !rect.is_positive() || !painter.clip_rect().intersects(rect.expand(rect.width().max(rect.height()) * 0.5)) {
+        return;
+    }
+    let coat = finish::current(painter.ctx());
+    let texture = texture(painter.ctx(), what, coat.map_or(0, |c| c.n));
     let foot = rect.min + what.foot() * rect.size();
     let turn = Rot2::from_angle(pose.angle);
-    let mut mesh = Mesh::with_texture(texture(painter, what).id());
-    mesh.add_rect_with_uv(rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE.gamma_multiply(pose.alpha));
+    let place = |p: Pos2| {
+        let from = p - foot;
+        foot + turn * vec2(from.x * pose.scale.x * if pose.flip { -1.0 } else { 1.0 }, from.y * pose.scale.y)
+    };
+    let mut mesh = Mesh::with_texture(texture.id());
+    mesh.add_rect_with_uv(rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE.gamma_multiply(pose.alpha.min(1.0)));
     for v in &mut mesh.vertices {
-        let from = v.pos - foot;
-        v.pos = foot + turn * vec2(from.x * pose.scale.x * if pose.flip { -1.0 } else { 1.0 }, from.y * pose.scale.y);
+        v.pos = place(v.pos);
+    }
+    painter.add(Shape::mesh(mesh));
+    if let Some(time) = coat.filter(|c| c.n == finish::MOST).and_then(|c| c.time) {
+        glint(painter, &texture, rect, pose.alpha, time, place);
+    }
+}
+
+/// Banadium's passing light, as sprites have it: the picture added to itself
+/// where the light is (a vertex colour with no alpha adds).
+fn glint(painter: &Painter, texture: &TextureHandle, rect: Rect, alpha: f32, time: f64, place: impl Fn(Pos2) -> Pos2) {
+    const PARTS: u32 = 10;
+    let mut mesh = Mesh::with_texture(texture.id());
+    for i in 0..=PARTS {
+        let u = i as f32 / PARTS as f32;
+        let k = (140.0 * finish::shimmer(u, time) * alpha.clamp(0.0, 1.0)) as u8;
+        let color = Color32::from_rgba_premultiplied(k, k, k, 0);
+        let x = rect.left() + rect.width() * u;
+        for (y, v) in [(rect.top(), 0.0), (rect.bottom(), 1.0)] {
+            mesh.vertices.push(Vertex { pos: place(pos2(x, y)), uv: pos2(u, v), color });
+        }
+    }
+    for i in 0..PARTS {
+        let a = 2 * i;
+        mesh.indices.extend([a, a + 1, a + 2, a + 2, a + 1, a + 3]);
     }
     painter.add(Shape::mesh(mesh));
 }
