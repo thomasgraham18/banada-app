@@ -9,7 +9,7 @@ use std::{
 };
 
 use banada_core::buddy::{Glow, Species, Stage};
-use eframe::egui::{mutex::Mutex, vec2, Painter, Pos2, Rect};
+use eframe::egui::{mutex::Mutex, vec2, Color32, Painter, Pos2, Rect};
 
 use crate::{
     buddy::{Dressed, Hat},
@@ -209,6 +209,20 @@ pub fn picture(d: &Dressed, side: u32, flip: bool, play: Option<(Play, f64)>) ->
         }
     }
     Some((pixels, square))
+}
+
+/// Only its shape in the square `rect`, all in one colour: who it is stays a
+/// guess.
+pub fn paint_shape(painter: &Painter, d: &Dressed, rect: Rect, color: Color32, pose: Pose) {
+    let key = format!("{}/shape/{}", who(d), sprite::hex(color));
+    sprite::paint_pixels(painter, &key, rect.width() * room(d), rect, pose, |[side, _]| {
+        let (mut rgba, _) = picture(d, side, false, None)?;
+        for p in rgba.as_chunks_mut::<4>().0 {
+            let a = u16::from(p[3]);
+            *p = [color.r(), color.g(), color.b(), 255].map(|c| (u16::from(c) * a / 255) as u8);
+        }
+        Some(rgba)
+    });
 }
 
 /// Its head in the square `rect`: where there is no room for all of it.

@@ -23,7 +23,7 @@ use std::{
 };
 
 use banada_core::{
-    account::{Keep, Me, Outcome},
+    account::{Keep, Me, Outcome, Resident},
     aura::Aura,
     buddy::{Buddy, Edit, Feat, Made, Reroll},
     pc_card::PackNews,
@@ -181,6 +181,12 @@ pub struct BuddySave {
     /// everything open. `None`: not looked at yet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gradual: Option<bool>,
+    /// Picked from the three shapes in the ice: no reroll after that.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub chosen: bool,
+    /// Buddies from before a reset (`shell::buddy::wipe`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub residents: Vec<Resident>,
     /// The openings this PC has announced (`shell::buddy::Opened::news`).
     pub told_open: u8,
 }
@@ -248,7 +254,10 @@ impl BuddySave {
     /// The part that goes with the account.
     pub fn keep(&self) -> Keep {
         Keep {
+            wipe: 0,
             gradual: self.gradual,
+            chosen: self.chosen,
+            residents: self.residents.clone(),
             name: self.name.clone(),
             wearing: self.wearing.map(|h| h.word().to_owned()),
             styled: self.styled,
@@ -304,6 +313,8 @@ impl BuddySave {
         self.hats_set = keep.hats_set;
         self.reroll = keep.reroll;
         self.gradual = keep.gradual.or(self.gradual);
+        self.chosen |= keep.chosen;
+        banada_core::account::move_in(&mut self.residents, &keep.residents);
         // What another PC knows without the answers: those never leave it.
         if let Some(o) = keep.met.filter(|o| self.met.as_ref().map(Met::outcome) != Some(*o)) {
             self.met = Some(Met { answers: None, traits: Vec::new(), own: o.own, aura: o.aura });
@@ -593,6 +604,8 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
         reroll: read(take("reroll")),
         hatched_at: read(take("hatched_at")),
         gradual: read(take("gradual")),
+        chosen: read(take("chosen")),
+        residents: known(take("residents")),
         told_open: read(take("told_open")),
     }
 }
