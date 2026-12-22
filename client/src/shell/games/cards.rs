@@ -10,6 +10,7 @@ use super::*;
 use crate::games::{
     blackjack::{self as rules, Gain, Outcome, Round, Stake, MAX_BET, MIN_BET},
     economy::{walrus, walrus_would_help, WALRUS_TO},
+    stats,
 };
 use igloo_art::Walrus;
 
@@ -668,7 +669,11 @@ impl Cards {
         if let Some(stake) = stake.filter(|s| s.affordable(&before)) {
             stake.take(&mut before);
         }
-        desk.igloo.update(change);
+        desk.igloo.update(|s| {
+            let table = s.table.clone();
+            change(s);
+            stats::solo21(s, &table);
+        });
         self.purse = Some(before);
         (self.helped, self.played) = (false, true);
     }

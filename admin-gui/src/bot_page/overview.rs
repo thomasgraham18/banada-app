@@ -2,7 +2,7 @@
 //! site server uses (the card that used to be on Health).
 
 use banada_admin::botpanel;
-use banada_ui as kit;
+use banada_ui::{self as kit, Side};
 use eframe::egui::{self, RichText};
 use serde_json::{json, Value};
 
@@ -31,21 +31,20 @@ pub(super) fn answered(bot: &mut BotUi, tag: Tag, answer: Value) {
 }
 
 pub(super) fn draw(app: &mut App, ui: &mut egui::Ui) {
-    let wide = ui.available_width() >= 760.0;
-    if wide {
-        ui.columns(2, |c| {
-            music(&mut app.bot, &mut c[0]);
-            posts(&mut app.bot, &mut c[1]);
-        });
-    } else {
-        music(&mut app.bot, ui);
-        ui.add_space(12.0);
-        posts(&mut app.bot, ui);
+    #[derive(Clone, Copy)]
+    enum Card {
+        Music,
+        Posts,
+        Discord,
+        Footer,
     }
-    ui.add_space(12.0);
-    crate::discord_card::draw(app, ui);
-    ui.add_space(12.0);
-    footer(&mut app.bot, ui);
+    let cards = [(Card::Music, Side::Left), (Card::Posts, Side::Right), (Card::Discord, Side::Left), (Card::Footer, Side::Right)];
+    kit::board(ui, 0.5, &cards, |ui, card| match card {
+        Card::Music => music(&mut app.bot, ui),
+        Card::Posts => posts(&mut app.bot, ui),
+        Card::Discord => crate::discord_card::draw(app, ui),
+        Card::Footer => footer(&mut app.bot, ui),
+    });
 }
 
 fn music(bot: &mut BotUi, ui: &mut egui::Ui) {
