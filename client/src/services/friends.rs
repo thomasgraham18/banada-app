@@ -500,6 +500,7 @@ impl Friends {
                 night: None,
             },
             here: status.is_some() || owner == "Kim",
+            treats: true,
             status,
             pc: None,
             news: None,
@@ -561,7 +562,7 @@ mod tests {
 
     fn friend(name: &str, here: bool) -> Friend {
         let card = Card { name: name.into(), buddy: Buddy::of(name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
-        Friend { key: name.into(), owner: name.into(), card, here, status: None, pc: None, news: None }
+        Friend { key: name.into(), owner: name.into(), card, here, treats: false, status: None, pc: None, news: None }
     }
 
     #[test]

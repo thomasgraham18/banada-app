@@ -404,7 +404,7 @@ mod tests {
 
     fn friend(owner: &str, best: u32) -> Friend {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of(owner), days: 31, hat: Some("toque".into()), best, extra: 45, feats: vec!["unpacked".into()], grown: None, night: None };
-        Friend { key: owner.into(), owner: owner.into(), card, here: false, status: None, pc: None, news: None }
+        Friend { key: owner.into(), owner: owner.into(), card, here: false, treats: false, status: None, pc: None, news: None }
     }
 
     #[test]

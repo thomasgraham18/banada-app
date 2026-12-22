@@ -5,6 +5,11 @@
 //! behind; the app only asks, and gets the visit with the friends' lineup
 //! until it says it `got` it (like the owner's gifts). Nothing is ever taken
 //! from the visitor, and nothing in a visit is free text.
+//!
+//! Two things answer a visit. The sender hears that their buddy is back once
+//! the host's app has it, and the host can wave back, once (`Back`). And the
+//! visitor can bring a treat the sender paid for (`Treat`): a few a week, the
+//! site counts them. Shells never move between friends.
 
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -13,6 +18,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 pub const MIN_SHELLS: u32 = 3;
 pub const MAX_SHELLS: u32 = 8;
 pub const MAX_SARDINES: u32 = 1;
+/// Treats one friend can send along in seven days.
+pub const TREATS_A_WEEK: usize = 3;
+pub const WEEK_SECS: u64 = 7 * 24 * 60 * 60;
 /// The longest `/visit` body taken.
 pub const MAX_ASK_BYTES: usize = 256;
 /// The longest lineup key (`Friend::key` is shorter).
@@ -31,6 +39,30 @@ pub enum Kind {
 
 /// One from a newer version counts as sent: the visit still arrives.
 fn known_kind<'de, D: Deserializer<'de>>(d: D) -> Result<Kind, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default())
+}
+
+/// A treat the sender's buddy brings along. Never aurora jelly, which can
+/// only be found, and never shells.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Treat {
+    Sardine,
+    Salmon,
+}
+
+impl Treat {
+    /// "a sardine".
+    pub fn words(self) -> &'static str {
+        match self {
+            Treat::Sardine => "a sardine",
+            Treat::Salmon => "a salmon",
+        }
+    }
+}
+
+/// One from a newer version is no treat: the visit still arrives.
+fn known_treat<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Treat>, D::Error> {
     Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default())
 }
 
@@ -85,13 +117,57 @@ pub struct Visit {
     #[serde(deserialize_with = "known_kind")]
     pub kind: Kind,
     pub left: Left,
+    /// What the sender sent along for the host.
+    #[serde(deserialize_with = "known_treat", skip_serializing_if = "Option::is_none")]
+    pub treat: Option<Treat>,
     /// When (seconds since 1970).
     pub made: u64,
 }
 
+/// News for the sender, as the site sends it (`backs` in the lineup answer)
+/// until the app returns the id in `got`.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Back {
+    /// Starts with `h`.
+    pub id: String,
+    /// The host's `Friend::key`.
+    pub host: String,
+    #[serde(deserialize_with = "known_kind")]
+    pub kind: Kind,
+    /// False: the buddy got there and is back. True: the host waved.
+    pub waved: bool,
+    pub made: u64,
+}
+
+fn is_id(id: &str, first: char) -> bool {
+    id.len() <= 40 && id.len() > 1 && id.starts_with(first) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+/// The id of a `Back`.
+pub fn is_back_id(id: &str) -> bool {
+    is_id(id, 'h')
+}
+
+/// The news in the site's answer to `POST /buddies`.
+pub fn parse_backs(bytes: &[u8]) -> Vec<Back> {
+    #[derive(Deserialize)]
+    struct Answer {
+        #[serde(default)]
+        backs: Vec<serde_json::Value>,
+    }
+    let Ok(answer) = serde_json::from_slice::<Answer>(bytes) else { return Vec::new() };
+    answer
+        .backs
+        .into_iter()
+        .filter_map(|v| serde_json::from_value::<Back>(v).ok())
+        .filter(|b| is_back_id(&b.id) && b.host.len() <= MAX_KEY)
+        .collect()
+}
+
 /// A visit's id, as opposed to a gift's.
 pub fn is_visit_id(id: &str) -> bool {
-    id.len() <= 40 && id.starts_with('v') && id.len() > 1 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    is_id(id, 'v')
 }
 
 impl Visit {
@@ -117,12 +193,19 @@ pub fn parse_visits(bytes: &[u8]) -> Vec<Visit> {
     answer.visits.into_iter().filter_map(|v| serde_json::from_value::<Visit>(v).ok()?.cleaned()).collect()
 }
 
-/// The `POST /visit` body.
+/// The `POST /visit` body: send the buddy over (`to`), or wave back at a
+/// visitor (`wave`).
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Ask {
     /// The host's `Friend::key`.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub to: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub treat: Option<Treat>,
+    /// The `Visit::id` waved at.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub wave: String,
 }
 
 /// The site's answer to it.
@@ -134,16 +217,24 @@ pub enum Word {
     Already,
     /// Not possible right now. (Also every unknown key.)
     No,
+    /// The host's Banada can't take treats yet. Nothing was sent.
+    NoTreat,
+    /// This week's treats are used up. Nothing was sent.
+    Enough,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Reply {
     pub visit: Word,
+    /// The treat went along. Only then does the app take the shells (a site
+    /// from before treats sends the visit and drops the treat).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub treat: bool,
 }
 
 /// The reply's word; `None` for anything this version doesn't know.
-pub fn parse_reply(bytes: &[u8]) -> Option<Word> {
-    serde_json::from_slice::<Reply>(bytes).ok().map(|r| r.visit)
+pub fn parse_reply(bytes: &[u8]) -> Option<Reply> {
+    serde_json::from_slice(bytes).ok()
 }
 
 #[cfg(test)]
@@ -168,11 +259,22 @@ mod tests {
             {"id":"v1-1","from":"abc","kind":"parachute","left":{"shells":4000000,"sardines":9,"gold":1},"made":5,"note":"hi"},
             {"id":"g1-1","from":"abc"}, {"id":"v 2","from":"abc"}, 7, {"id":"v3","from":"abc","left":{"shells":-1}}]}"#;
         let visits = parse_visits(answer);
-        assert_eq!(visits, [Visit { id: "v1-1".into(), from: "abc".into(), kind: Kind::Sent, left: Left { shells: 8, sardines: 1 }, made: 5 }]);
+        assert_eq!(visits, [Visit { id: "v1-1".into(), from: "abc".into(), kind: Kind::Sent, left: Left { shells: 8, sardines: 1 }, treat: None, made: 5 }]);
         assert!(parse_visits(br#"{"friends":[]}"#).is_empty());
-        assert_eq!(parse_reply(br#"{"visit":"already"}"#), Some(Word::Already));
+        assert_eq!(parse_reply(br#"{"visit":"already"}"#), Some(Reply { visit: Word::Already, treat: false }));
         assert_eq!(parse_reply(b"ok"), None);
         assert_eq!(Left { shells: 5, sardines: 1 }.words().as_deref(), Some("5 shells and a sardine"));
         assert_eq!(Left::default().words(), None);
+    }
+
+    #[test]
+    fn a_treat_is_one_of_two_and_news_is_checked() {
+        let answer = br#"{"visits":[{"id":"v1","from":"a","treat":"salmon"},{"id":"v2","from":"a","treat":"jelly"}],
+            "backs":[{"id":"h1","host":"a","waved":true,"made":4},{"id":"v3","host":"a"},{"id":"h 2"},7]}"#;
+        assert_eq!(parse_visits(answer).iter().map(|v| v.treat).collect::<Vec<_>>(), [Some(Treat::Salmon), None]);
+        assert_eq!(parse_backs(answer), [Back { id: "h1".into(), host: "a".into(), kind: Kind::Sent, waved: true, made: 4 }]);
+        assert!(parse_backs(br#"{"friends":[]}"#).is_empty());
+        let ask = serde_json::to_string(&Ask { to: "a".into(), ..Ask::default() }).unwrap();
+        assert_eq!(ask, r#"{"to":"a"}"#);
     }
 }

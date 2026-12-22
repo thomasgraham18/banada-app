@@ -1418,8 +1418,8 @@ fn a_visit_is_for_friends_and_rings_the_doorbell() {
     assert_eq!(site(&sam).post_status("/visit", &serde_json::json!({ "to": "x".repeat(400) })).unwrap(), 413);
     assert_eq!(site(&sam).post_status("/visit", &serde_json::json!([1])).unwrap(), 400);
     let (status, body) = site(&sam).post_answer("/visit", &to_jo).unwrap();
-    assert_eq!((status, parse_reply(&body)), (200, Some(Word::Ok)));
-    assert_eq!(parse_reply(&site(&sam).post_answer("/visit", &to_jo).unwrap().1), Some(Word::Already));
+    assert_eq!((status, parse_reply(&body).map(|r| r.visit)), (200, Some(Word::Ok)));
+    assert_eq!(parse_reply(&site(&sam).post_answer("/visit", &to_jo).unwrap().1).map(|r| r.visit), Some(Word::Already));
 
     let rang = ring(Some(&had));
     assert_eq!(rang.ring, [Ring::Visits]);

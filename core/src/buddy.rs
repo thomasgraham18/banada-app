@@ -433,6 +433,10 @@ pub struct CardPost {
     /// keeps them from one that can't, which would count them as arrived.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub edits: bool,
+    /// This app takes treats and shows what comes back from a visit
+    /// (`visit::Back`). The site keeps both from one that can't.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub replies: bool,
     /// The newest buddy wipe (`Wipe::number`) this app has been through.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub wipe: u32,
@@ -634,6 +638,9 @@ pub struct Friend {
     /// friends see it.
     #[serde(default)]
     pub here: bool,
+    /// Their Banada can take a treat (`visit::Treat`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub treats: bool,
     /// Only for someone who is `here`.
     #[serde(default, deserialize_with = "known_doing", skip_serializing_if = "Option::is_none")]
     pub status: Option<Doing>,
@@ -928,7 +935,7 @@ mod tests {
     #[test]
     fn a_lineup_skips_friends_it_cannot_read() {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![], grown: None, night: None };
-        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, status: None, pc: None, news: None };
+        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None };
         let mut yeti = serde_json::to_value(&friend).unwrap();
         yeti["species"] = "yeti".into();
         let answer = serde_json::json!({ "friends": [friend, yeti] }).to_string();
