@@ -16,30 +16,33 @@ use crate::sprite::Pose;
 /// A species' capture move.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Act {
-    /// The owl flies high and drops on it.
+    /// The phoenix (and the owl) flies high and drops on it.
     Swoop,
-    /// The bear lowers itself and shoves it off the board.
+    /// The mammoth (and the bear) lowers itself and shoves it off the board.
     Shove,
     /// The penguin belly-slides through.
     Slide,
-    /// The reindeer leaps and pounces.
+    /// Fenrir (and the reindeer) leaps and pounces.
     Pounce,
-    /// The seal flops on top and naps; the other wriggles out.
+    /// The sloth (and the seal) slumps on it and naps.
     Flop,
+    /// The kraken drags it under.
+    Drag,
     /// Everybody else: one hop, and the other spins off.
     Hop,
 }
 
 impl Act {
-    pub const ALL: [Act; 6] = [Act::Swoop, Act::Shove, Act::Slide, Act::Pounce, Act::Flop, Act::Hop];
+    pub const ALL: [Act; 7] = [Act::Swoop, Act::Shove, Act::Slide, Act::Pounce, Act::Flop, Act::Drag, Act::Hop];
 
     pub fn of(species: Species) -> Act {
         match species {
-            Species::Owl => Act::Swoop,
-            Species::Bear => Act::Shove,
+            Species::Phoenix | Species::Owl => Act::Swoop,
+            Species::Mammoth | Species::Bear => Act::Shove,
             Species::Penguin => Act::Slide,
-            Species::Reindeer => Act::Pounce,
-            Species::Seal => Act::Flop,
+            Species::Fenrir | Species::Reindeer => Act::Pounce,
+            Species::Sloth | Species::Seal => Act::Flop,
+            Species::Kraken => Act::Drag,
             _ => Act::Hop,
         }
     }
@@ -52,6 +55,7 @@ impl Act {
             Act::Slide => "slide",
             Act::Pounce => "pounce",
             Act::Flop => "flop",
+            Act::Drag => "drag",
             Act::Hop => "hop",
         }
     }
@@ -198,6 +202,21 @@ pub fn frame(act: Act, t: f32) -> Frame {
             f.taken.pose.angle = 0.3 * (out * 5.0 * PI).sin() * bump(out);
             f.taken.pose.alpha = 1.0 - ease(span(out, 0.5, 1.0));
         }
+        Act::Drag => {
+            // Up beside it, both go down, and only the kraken comes back, onto
+            // the square. It stops short so the sinking one stays in sight.
+            let go = span(t, 0.05, 0.38);
+            f.taker.along = 0.55 * ease(go) + 0.45 * ease(span(t, 0.8, 0.97));
+            f.taker.lift = 0.45 * bump(go) - 0.35 * bump(span(t, 0.45, 0.95));
+            f.taker.pose.scale = squash(0.2 * bump(span(t, 0.36, 0.52)));
+            let down = ease(span(t, 0.45, 0.82));
+            f.taken.lift = -1.0 * down;
+            f.taken.side = 0.3 * ease(span(t, 0.36, 0.5));
+            f.taken.pose.angle = 0.25 * (span(t, 0.38, 0.8) * 4.0 * PI).sin();
+            f.taken.pose.scale = Vec2::splat(1.0 - 0.25 * down);
+            f.taken.pose.alpha = 1.0 - ease(span(t, 0.7, 0.85));
+            f.puff = during(t, 0.6, 0.95);
+        }
         Act::Hop => {
             let go = span(t, 0.0, 0.6);
             f.taker.along = ease(go);
@@ -270,8 +289,8 @@ mod tests {
 
     #[test]
     fn the_army_has_five_different_acts() {
-        let army = [Species::Owl, Species::Bear, Species::Penguin, Species::Reindeer, Species::Seal].map(Act::of);
-        assert_eq!(army, [Act::Swoop, Act::Shove, Act::Slide, Act::Pounce, Act::Flop]);
+        let army = [Species::Kraken, Species::Mammoth, Species::Phoenix, Species::Fenrir, Species::Sloth].map(Act::of);
+        assert_eq!(army, [Act::Drag, Act::Shove, Act::Swoop, Act::Pounce, Act::Flop]);
         assert_eq!(Act::of(Species::Fox), Act::Hop);
     }
 }

@@ -65,7 +65,7 @@ fn every_piece_draws() {
             for kind in KINDS {
                 for side in [Side::White, Side::Black] {
                     let piece = Piece { side, kind };
-                    let rgba = picture(&set, piece, [64, 64], 3.0).expect("a picture");
+                    let rgba = picture(&set, piece, [64, 64], 3.0, None).expect("a picture");
                     assert!(rgba.chunks(4).filter(|p| p[3] > 0).count() > 300, "{piece:?}");
                 }
             }
