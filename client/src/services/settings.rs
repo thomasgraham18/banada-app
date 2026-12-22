@@ -331,6 +331,10 @@ pub struct Settings {
     pub graphics: Graphics,
     /// How big everything is (Ctrl + and -).
     pub zoom: Zoom,
+    /// The window's size as the player left it, at 100 % zoom. `None`: never
+    /// changed, so it opens as big as the screen allows (`shell::window_size`).
+    pub window: Option<(f32, f32)>,
+    pub window_maximized: bool,
     pub start_page: StartPage,
     /// The sidebar shows only its icons.
     pub sidebar_folded: bool,
@@ -515,6 +519,8 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         graphics: take(&mut fields, "graphics"),
         zoom: take(&mut fields, "zoom"),
         start_page: take(&mut fields, "start_page"),
+        window: take(&mut fields, "window"),
+        window_maximized: take(&mut fields, "window_maximized"),
         sidebar_folded: take(&mut fields, "sidebar_folded"),
         sidebar_groups: take(&mut fields, "sidebar_groups"),
         last_page: take(&mut fields, "last_page"),

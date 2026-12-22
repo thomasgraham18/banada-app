@@ -38,7 +38,7 @@ const EDGE: f32 = 164.0;
 /// while a hand is played, the result after it.
 const STRIP: (f32, f32) = (262.0, 316.0);
 /// The page's top margin, and the gap and the row of buttons under the table.
-const UNDER: f32 = kit::PAGE_MARGIN_TOP + 104.0;
+const UNDER: f32 = kit::PAGE_MARGIN_TOP + 132.0;
 
 /// How many cards lie on the table so far.
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -653,15 +653,7 @@ impl Cards {
                 ui.add_space(space::M);
                 self.controls(ui, desk, busy, time);
                 ui.add_space(space::L);
-                kit::dashed_note(
-                    ui,
-                    "House rules",
-                    "Get closer to 21 than the Walrus without going over. Eight decks. The Walrus draws to 16 and stands on every 17. A blackjack (an ace and \
-                     a ten with your first two cards) pays 3 to 2, in whole shells. Double on the first two cards of any hand for one more card. Split two cards \
-                     of the same value, up to four hands; split aces get one card each. When the walrus shows an ace, insurance costs half your bet and pays 2 to 1 \
-                     if it has a blackjack. Surrender instead of your first move gives half your bet back. Insurance and surrender are for shells only. A won treat brings another one; a blackjack turns a sardine into a salmon. Play shells only: they can't be \
-                     bought or cashed in.",
-                );
+                house_rules(ui);
             });
         });
         nav
@@ -811,7 +803,7 @@ impl Cards {
             }
         });
         let words = if even {
-            "Pays 1 to 1 now, whatever it has.".to_owned()
+            "Win your bet now, even if the Walrus has blackjack.".to_owned()
         } else {
             format!("Pays {} if the Walrus has a blackjack.", 2 * cost)
         };
@@ -885,7 +877,7 @@ impl Cards {
                 ui.ctx().request_repaint();
             }
             let words = match (self.treat, self.bet) {
-                (Some(t), _) => format!("Betting one {}. A win brings another.", t.label().to_lowercase()),
+                (Some(t), _) => format!("Betting one {}. Win and you get another.", t.label().to_lowercase()),
                 (None, 0) => format!("Put {} to {} shells on the table, or a treat.", Shells::from(MIN_BET).words(), Shells::from(MAX_BET).words()),
                 (None, n) => format!("Betting {} shells.", Shells::from(n).words()),
             };
@@ -910,8 +902,8 @@ const FIRST_HAND: &str = "Get closer to 21 than the Walrus without going over";
 
 /// What is printed on the table.
 const TABLE_RULES: [&str; 2] = [
-    "8 decks · Walrus stands on soft 17 · blackjack pays 3 to 2",
-    "Insurance pays 2 to 1 · split up to 4 hands · late surrender",
+    "8 decks · Walrus stops at 17 · blackjack pays 3 to 2",
+    "Insurance pays 2 to 1 · split up to 4 hands · surrender gets half back",
 ];
 
 /// The player went home with more.
@@ -1092,6 +1084,38 @@ pub(super) fn chip_button(ui: &mut egui::Ui, chip: u32, unit: &str, enabled: boo
     }
     painter.text(c, Align2::CENTER_CENTER, chip, mono(13.0), if enabled { kit::pal::warm_white() } else { kit::pal::muted() });
     response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(format!("Add {chip} {unit} to the bet")).clicked() && enabled
+}
+
+/// Igloo 21's rules, one short line each.
+fn house_rules(ui: &mut egui::Ui) {
+    let words = |ui: &mut egui::Ui, words: &str, color: Color32| {
+        ui.add(egui::Label::new(RichText::new(words).font(text(14.0)).color(color)).wrap());
+    };
+    kit::card(ui, |ui| {
+        kit::mono_label(ui, "House rules", 12.0, kit::pal::coral(), 0.15);
+        words(ui, "Get closer to 21 than the Walrus without going over.", kit::pal::warm_white());
+        ui.horizontal_wrapped(|ui| {
+            for tag in ["Blackjack pays 3 to 2", "Walrus stops at 17", "8 decks"] {
+                kit::tag(ui, tag, kit::pal::mint());
+            }
+        });
+        ui.add_space(space::XS);
+        for (name, what) in [
+            ("Blackjack", "An ace and a ten as your first two cards. Paid in whole shells."),
+            ("Double", "On your first two cards: double your bet and get one more card."),
+            ("Split", "Two cards of the same value make two hands, up to 4. Split aces get one card each."),
+            ("Insurance", "Walrus shows an ace: costs half your bet, pays 2 to 1 if it has blackjack. Shells only."),
+            ("Surrender", "Instead of your first move: give up and get half your bet back. Shells only."),
+            ("Treats", "Win a treat bet and you get another. A blackjack turns a sardine into a salmon."),
+        ] {
+            ui.horizontal_top(|ui| {
+                let (rect, _) = ui.allocate_exact_size(vec2(86.0, 18.0), Sense::hover());
+                ui.painter().text(rect.left_center(), egui::Align2::LEFT_CENTER, name, text_strong(14.0), kit::pal::warm_white());
+                words(ui, what, kit::pal::text());
+            });
+        }
+        words(ui, "Shells here are play money: they can't be bought or cashed in.", kit::pal::muted());
+    });
 }
 
 fn treat_button(ui: &mut egui::Ui, treat: Treat, on: bool, have: bool) -> bool {

@@ -188,14 +188,14 @@ fn habits_card(ui: &mut egui::Ui, cx: &mut Cx) {
         ui.add_space(space::S);
         let mut tray = !cx.settings.get().quit_on_close;
         let keep = ui
-            .checkbox(&mut tray, "Keep Banada in the tray when I close the window")
+            .checkbox(&mut tray, "Keep Banada running by the clock when I close it")
             .on_hover_text("From there it can tell you when a pack has a new version. Right-click its icon to quit.");
         if keep.changed() {
             cx.settings.update(|s| s.quit_on_close = !tray);
         }
         if cfg!(windows) {
             let mut start = crate::services::background::starts_with_windows();
-            if ui.checkbox(&mut start, "Start Banada in the tray when I sign in to Windows").changed() {
+            if ui.checkbox(&mut start, "Start Banada by the clock when I sign in to Windows").changed() {
                 if let Err(why) = crate::services::background::set_start_with_windows(start) {
                     cx.notes.push(crate::services::notify::Level::Error, "Couldn't change the start-up setting", why);
                 }
@@ -495,7 +495,7 @@ fn sharing_card(ui: &mut egui::Ui, cx: &mut Cx) {
         }
         ui.add_space(space::S);
         let mut offline = cx.settings.get().appear_offline;
-        let box_ = ui.checkbox(&mut offline, "Appear Offline").on_hover_text("Your buddy stays in their lineup, but looks like you're away.");
+        let box_ = ui.checkbox(&mut offline, "Appear Offline").on_hover_text("Friends still see your buddy, but you look offline.");
         if box_.changed() {
             cx.settings.update(|s| s.appear_offline = offline);
         }
@@ -504,7 +504,7 @@ fn sharing_card(ui: &mut egui::Ui, cx: &mut Cx) {
         }
         let mut heard = !cx.settings.get().skip_games_talk;
         let games = ui.checkbox(&mut heard, "Friends hear about my games").on_hover_text(
-            "Thaw & Order: rulings about wins and losses against friends, for everyone in the lineup. Off, none are about you.",
+            "Thaw & Order: Mr. Walrus jokes about who beat who, and friends see it. Off, none mention you.",
         );
         if games.changed() {
             cx.settings.update(|s| s.skip_games_talk = !heard);

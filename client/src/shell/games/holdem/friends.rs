@@ -498,7 +498,7 @@ impl FriendsSide {
         if chair.away && !self.left {
             kit::centred_row(ui, "holdem-back", |ui| {
                 ui.spacing_mut().item_spacing.x = space::M;
-                words(ui, "Your seat is playing itself.", kit::pal::text());
+                words(ui, "You're away, so your seat plays by itself.", kit::pal::text());
                 if kit::primary_button(ui, "I'm back", self.free()) {
                     self.send(ui, Ask::Back);
                 }
@@ -532,7 +532,7 @@ impl FriendsSide {
             }
         } else {
             let line = match () {
-                _ if answer.settling => "The game is over. Writing it down.".to_owned(),
+                _ if answer.settling => "Game over. Saving the result.".to_owned(),
                 _ if out => "You're out. Watch on: the places come at the end.".to_owned(),
                 _ if mine.is_none() => "You're in from the next hand.".to_owned(),
                 _ if busy => String::new(),

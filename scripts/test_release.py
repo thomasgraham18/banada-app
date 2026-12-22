@@ -324,6 +324,10 @@ class Release(unittest.TestCase):
             self.assertEqual(end["result"], "stopped", changes)
             self.untouched()
 
+    def test_a_lock_file_cargo_rewrote_does_not_stop_a_release(self):
+        (self.work / "Cargo.lock").write_text("# lock, rewritten by a build\n")
+        self.assertTrue(self.plan()["versions"])
+
     def test_dirty_checkout(self):
         (self.work / "note.txt").write_text("someone is working")
         end, _, _ = self.admin("plan", self.run_dir())

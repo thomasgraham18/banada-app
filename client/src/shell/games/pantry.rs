@@ -162,15 +162,15 @@ impl Pantry {
         kit::paint::text_elided(painter, pos2(rect.left() + 58.0, rect.center().y - 10.0), &name, text_strong(15.0), kit::pal::warm_white(), room);
         let about = match treat {
             // Zoomed in as far as it goes.
-            Treat::Sardine if room < 120.0 => "+1 to jar.",
-            Treat::Salmon if room < 120.0 => "+3 to jar.",
+            Treat::Sardine if room < 120.0 => "+1 in the jar.",
+            Treat::Salmon if room < 120.0 => "+3 in the jar.",
             // In the smallest window.
-            Treat::Sardine if room < 260.0 => "One for the jar.",
-            Treat::Salmon if room < 260.0 => "Three for the jar.",
-            Treat::Jelly if room < 330.0 => "Five. Never for sale.",
-            Treat::Sardine => "One for the jar. 25 fish in Snow Run come to one.",
-            Treat::Salmon => "Counts as three in the jar.",
-            Treat::Jelly => "Counts as five. Never for sale: found by growing up and in Aurora clears.",
+            Treat::Sardine if room < 260.0 => "+1 in the treat jar.",
+            Treat::Salmon if room < 260.0 => "+3 in the treat jar.",
+            Treat::Jelly if room < 330.0 => "+5. Never for sale.",
+            Treat::Sardine => "+1 in the jar. Catch 25 fish in Snow Run to get one.",
+            Treat::Salmon => "+3 in the treat jar.",
+            Treat::Jelly => "+5 in the jar. Not sold: grow up or clear Polar Pulse perfectly.",
         };
         kit::paint::text_elided(painter, pos2(rect.left() + 58.0, rect.center().y + 10.0), about, text(12.5), kit::pal::muted(), room);
 
@@ -214,7 +214,7 @@ impl Pantry {
     /// The treat jar and what it teaches.
     fn jar(&mut self, ui: &mut egui::Ui, desk: &Desk) {
         let jar = desk.igloo.get().jar;
-        kit::section_label(ui, "The treat jar");
+        kit::section_label(ui, "Treat jar · fill it to teach tricks");
         ui.add_space(space::S);
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 128.0), Sense::hover());
         let most = Trick::ALL[2].at();
@@ -277,7 +277,7 @@ fn week(ui: &mut egui::Ui, desk: &Desk) {
     let (words, color) = if save.bonus {
         ("That was a bonus day of growing. The next one is next week.".to_owned(), kit::pal::mint())
     } else {
-        (format!("{fed} of {TREATS_A_WEEK}. Five in one week make {} a day older.", desk.name()), kit::pal::muted())
+        (format!("{fed} of {TREATS_A_WEEK} fed. Feed 5 in a week and {} grows one extra day.", desk.name()), kit::pal::muted())
     };
     kit::paint::text_elided(painter, pos2(rect.left(), rect.top() + 48.0), &words, text(13.0), color, rect.width());
 }

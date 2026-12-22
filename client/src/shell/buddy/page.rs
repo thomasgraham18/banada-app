@@ -12,7 +12,21 @@ use growth::{helps, progress, Help};
 use kit::sealed::{self, Signal};
 
 /// A grown buddy's size on the timeline.
-const ON_LINE: f32 = 96.0;
+const ON_LINE: f32 = 76.0;
+/// The portrait at the top of the page, and the level beside the traits.
+const PORTRAIT: f32 = 224.0;
+const LEVEL_WIDE: f32 = 196.0;
+const TRAITS_WIDE: f32 = 540.0;
+/// The level as a strip, where there is no room beside the traits.
+const LEVEL_LOW: f32 = 84.0;
+/// Narrower than this and the level goes under, and what was side by side
+/// is one under another.
+const NARROW_PAGE: f32 = 760.0;
+/// Wider than this (a big or ultrawide window) and the day and the guestbook
+/// are a column of their own on the right.
+const WIDE_PAGE: f32 = 1100.0;
+/// How many of the guestbook's lines are out until the rest are asked for.
+const GUESTS_SHOWN: usize = 3;
 const GAP: f32 = 16.0;
 /// Under the last node, which only a Starborn buddy has.
 const STARBORN_BRINGS: &str = "Four Elders, one evening. The sky kept a copy.";
@@ -23,7 +37,7 @@ fn growth_nodes(d: &Dressed) -> usize {
 }
 /// The ice around a stage nobody has seen yet, and how long it takes to
 /// break: it strains, then bursts.
-const ICE: f32 = 124.0;
+const ICE: f32 = 100.0;
 const STRAIN: f32 = 1.1;
 const BURST: f32 = 0.9;
 
@@ -32,16 +46,18 @@ const BURST: f32 = 0.9;
 pub enum Tab {
     #[default]
     Today,
+    Story,
     Collection,
     About,
 }
 
 impl Tab {
-    const ALL: [Tab; 3] = [Tab::Today, Tab::Collection, Tab::About];
+    const ALL: [Tab; 4] = [Tab::Today, Tab::Story, Tab::Collection, Tab::About];
 
     fn label(self) -> &'static str {
         match self {
             Tab::Today => "Today",
+            Tab::Story => "Story",
             Tab::Collection => "Collection",
             Tab::About => "About",
         }
@@ -78,6 +94,7 @@ fn globes(ui: &mut egui::Ui, igloo: &IglooSave) -> Option<Nav> {
 impl BuddyUi {
     /// The page was left: a name not yet chosen is forgotten.
     pub fn left_page(&mut self) {
+        self.all_guests = false;
         self.tab = Tab::Today;
         self.rename = None;
         self.thaw = None;
@@ -104,31 +121,67 @@ impl BuddyUi {
                 let save = settings.get().buddy.clone();
                 let subtitle = format!("{} {}", lines::nature(&dressed.buddy), together(save.days));
                 nav = games::header_with(ui, Page::Buddy, "Your buddy", &save.name, igloo, &games::Who::of(settings.get()), None);
-                ui.label(RichText::new(subtitle).font(text(15.0)).color(kit::pal::text_body()));
+                ui.horizontal_wrapped(|ui| {
+                    let chosen = self.tab as usize;
+                    if let Some(i) = kit::segmented(ui, Tab::ALL.map(Tab::label), chosen, [kit::accent(); 4], true) {
+                        self.tab = Tab::ALL[i];
+                        ui.ctx().request_repaint();
+                    }
+                    ui.add_space(space::M);
+                    // Whole on a line of its own rather than broken across two.
+                    ui.add(egui::Label::new(RichText::new(subtitle).font(text(15.0)).color(kit::pal::text_body())).wrap_mode(egui::TextWrapMode::Extend));
+                });
                 ui.add_space(space::M);
-                let chosen = self.tab as usize;
-                if let Some(i) = kit::segmented(ui, Tab::ALL.map(Tab::label), chosen, [kit::accent(); 3], true) {
-                    self.tab = Tab::ALL[i];
-                    ui.ctx().request_repaint();
-                }
-                ui.add_space(space::XL);
                 match self.tab {
                     Tab::Today => {
-                        self.who(ui, &dressed, settings);
-                        self.reroll(ui, &dressed, settings, taken);
-                        ui.add_space(space::XXL);
-                        self.growing_up(ui, &dressed, settings);
-                        ui.add_space(space::XL);
-                        today(ui, &save);
-                        ui.add_space(space::XXL);
-                        its_story(ui, &save.name, dressed.buddy.species, &save.memories);
-                        ui.add_space(space::XXL);
-                        nav = guestbook(ui, &save.name, igloo, settings.get().appear_offline, waving).or(nav.take());
-                        if friends.is_empty() && settings.get().skip_usage_id {
+                        let hidden = settings.get().appear_offline;
+                        let alone = friends.is_empty() && settings.get().skip_usage_id;
+                        let mut all = self.all_guests;
+                        let mut visitors = |ui: &mut egui::Ui| {
+                            let wave = guestbook(ui, &save.name, igloo, hidden, waving, &mut all);
+                            if alone {
+                                ui.add_space(space::M);
+                                ui.label(RichText::new("Friends can't see your buddy. To change that, turn on \"Who uses Banada\" in Settings.").color(kit::pal::muted()));
+                            }
+                            wave
+                        };
+                        let width = ui.available_width();
+                        if width >= WIDE_PAGE {
+                            let right = (width * 0.3).clamp(340.0, 520.0);
+                            ui.horizontal_top(|ui| {
+                                ui.spacing_mut().item_spacing.x = space::XL;
+                                ui.vertical(|ui| {
+                                    ui.set_width(width - right - space::XL);
+                                    nav = self.who(ui, &dressed, settings, igloo, taken).or(nav.take());
+                                    ui.add_space(space::M);
+                                    self.growing_up(ui, &dressed, settings);
+                                });
+                                ui.vertical(|ui| {
+                                    ui.set_width(right);
+                                    today(ui, &save);
+                                    ui.add_space(space::L);
+                                    nav = visitors(ui).or(nav.take());
+                                });
+                            });
+                        } else {
+                            nav = self.who(ui, &dressed, settings, igloo, taken).or(nav.take());
                             ui.add_space(space::M);
-                            ui.label(RichText::new("Friends don't see your buddy: usage is off in Settings.").color(kit::pal::muted()));
+                            self.growing_up(ui, &dressed, settings);
+                            ui.add_space(space::M);
+                            if width < NARROW_PAGE {
+                                today(ui, &save);
+                                ui.add_space(space::L);
+                                nav = visitors(ui).or(nav.take());
+                            } else {
+                                ui.columns(2, |columns| {
+                                    today(&mut columns[0], &save);
+                                    nav = visitors(&mut columns[1]).or(nav.take());
+                                });
+                            }
                         }
+                        self.all_guests = all;
                     }
+                    Tab::Story => its_story(ui, &save.name, dressed.buddy.species, &save.memories),
                     Tab::Collection => {
                         crate::shell::games::room::shelf::row(ui, &self.talk.holds);
                         nav = keepsakes(ui, shelf, &dressed, &settings.get().buddy).or(nav.take());
@@ -141,11 +194,11 @@ impl BuddyUi {
                         self.moods(ui, &dressed);
                         ui.add_space(space::XXL);
                         let found = format!(
-                            "{0}'s head is Banada's icon by the clock, with an amber dot when it has a parcel for you. Windows \
-                             hides new icons behind the ^ arrow there: drag {0} out of it to keep it in sight.",
+                            "{0}'s face is by the Windows clock. An amber dot on it means an update is waiting.\n\
+                             Can't see it? Click the ^ arrow by the clock, then drag {0} out.",
                             save.name
                         );
-                        kit::dashed_note(ui, "By the clock", &found);
+                        kit::dashed_note(ui, "Icon by the clock", &found);
                     }
                 }
             });
@@ -173,7 +226,7 @@ impl BuddyUi {
                 ui.add_space(space::S);
                 let new = Dressed { buddy: Buddy { species: offer, ..d.buddy }, ..*d };
                 let mut choice = None;
-                ui.horizontal_top(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     for (who, is_new) in [(d, false), (&new, true)] {
                         ui.vertical(|ui| {
                             ui.set_width(200.0);
@@ -238,17 +291,23 @@ impl BuddyUi {
     }
 
     /// Its portrait, as it feels now, beside its traits and numbers.
-    fn who(&mut self, ui: &mut egui::Ui, d: &Dressed, settings: &mut SettingsStore) {
+    fn who(&mut self, ui: &mut egui::Ui, d: &Dressed, settings: &mut SettingsStore, igloo: &IglooSave, taken: Option<&[Species]>) -> Option<Nav> {
         let save = settings.get().buddy.clone();
         let width = ui.available_width();
-        let left = 280.0_f32.min(width * 0.4);
+        let left = 250.0_f32.min(width * 0.4);
+        // The level is beside the traits, or under them where that is tight.
+        let beside = width >= NARROW_PAGE;
+        let level = games::Who::of(settings.get()).opened.has(Page::Levels);
+        // Never so wide that the level strays from the traits it stands beside.
+        let middle = (width - left - space::L - if beside && level { LEVEL_WIDE + space::L } else { 0.0 }).min(TRAITS_WIDE);
+        let moves = self.moves();
+        let mut press = None;
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
-            let (rect, _) = ui.allocate_exact_size(vec2(left, 300.0), Sense::hover());
-            kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::accent().gamma_multiply(0.5), 0.2);
-            let ground = rect.bottom() - 62.0;
+            let (rect, _) = ui.allocate_exact_size(vec2(left, PORTRAIT), Sense::hover());
+            let ground = rect.bottom() - 52.0;
             // Smaller while young, but never lost in its frame.
-            let size = 150.0 * (0.4 + 0.6 * d.relative_size().min(1.0));
+            let size = 126.0 * (0.4 + 0.6 * d.relative_size().min(1.0));
             let full = size / d.relative_size();
             let asleep = self.asleep();
             let line = [pos2(rect.left() + 20.0, ground + 1.5), pos2(rect.right() - 20.0, ground + 1.5)];
@@ -295,13 +354,13 @@ impl BuddyUi {
             }
             paint_prop(ui.painter(), self.mood, self.visitor.as_ref(), pos2(x, ground), size, 1.0, asleep);
             let (mood, color) = self.mood.on_the_board();
-            centred(ui.painter(), pos2(rect.center().x, ground + 22.0), mood, 12.0, color, 0.18);
+            centred(ui.painter(), pos2(rect.center().x, ground + 19.0), mood, 12.0, color, 0.18);
             let age = format!("{} · day {}", d.age_name(), save.days.max(1));
-            centred(ui.painter(), pos2(rect.center().x, ground + 42.0), &age, 11.0, kit::pal::muted(), 0.14);
+            centred(ui.painter(), pos2(rect.center().x, ground + 37.0), &age, 11.0, kit::pal::muted(), 0.14);
 
             ui.add_space(space::L);
             ui.vertical(|ui| {
-                ui.set_width(width - left - space::L);
+                ui.set_width(middle);
                 kit::section_label(ui, "Traits");
                 ui.add_space(space::XS);
                 ui.horizontal_wrapped(|ui| {
@@ -321,15 +380,26 @@ impl BuddyUi {
                     }
                 });
                 ui.add_space(space::M);
-                kit::section_label(ui, "Name");
-                ui.add_space(space::XS);
                 self.name_picker(ui, settings, 5);
-                ui.add_space(space::L);
-                kit::section_label(ui, "So far");
-                ui.add_space(space::S);
+                self.reroll(ui, d, settings, taken);
+                ui.add_space(space::M);
                 numbers(ui, &save);
             });
+            if beside && level {
+                ui.add_space(space::L);
+                let (rect, _) = ui.allocate_exact_size(vec2(LEVEL_WIDE, PORTRAIT), Sense::hover());
+                press = games::level_card(ui, rect, igloo, moves);
+            }
         });
+        if !beside && level {
+            ui.add_space(space::M);
+            let (rect, _) = ui.allocate_exact_size(vec2(width, LEVEL_LOW), Sense::hover());
+            press = games::level_card(ui, rect, igloo, moves);
+        }
+        press.map(|press| match press {
+            games::LevelPress::Buy => Nav::LevelUp,
+            games::LevelPress::Open => Nav::Go(Page::Levels),
+        })
     }
 
     /// The "Growing up" board: its four stages on a line, lit as far as it
@@ -341,8 +411,6 @@ impl BuddyUi {
         let d = &Dressed { stage: if d.night { Stage::Elder } else { d.stage }, ..*d };
         let nodes = growth_nodes(d);
         let next = d.stage.next();
-        kit::section_label(ui, "Growing up");
-        ui.add_space(space::XS);
         let words = match next {
             // The last stage is days alone: nothing makes it come sooner.
             Some(next) if next == Stage::Elder => format!(
@@ -359,10 +427,14 @@ impl BuddyUi {
             ),
             None => format!("{} points, and as grown up as a buddy gets.", thousands(points)),
         };
-        ui.label(RichText::new(words).font(text(15.0)).color(kit::pal::text()));
-        ui.add_space(space::S);
+        ui.horizontal_wrapped(|ui| {
+            kit::section_label(ui, "Growing up");
+            ui.add_space(space::M);
+            ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::text()));
+        });
+        ui.add_space(space::XS);
 
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 200.0), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 134.0), Sense::hover());
         let column = rect.width() / nodes as f32;
         let middle = |i: usize| rect.left() + column * (i as f32 + 0.5);
         let ground = rect.bottom() - 30.0;
@@ -551,7 +623,7 @@ impl Mood {
             Mood::UpToDate => ("All up to date", kit::pal::mint()),
             Mood::Update(_) => ("Update waiting", kit::pal::amber()),
             Mood::Installing(_) => ("Installing", kit::pal::cyan()),
-            Mood::ServerAsleep => ("Server asleep", kit::pal::amber()),
+            Mood::ServerAsleep => ("Server is off", kit::pal::amber()),
             Mood::FriendIn => ("Friend came in", kit::pal::violet()),
             Mood::Broke => ("Something broke", kit::pal::amber()),
         }
@@ -733,10 +805,15 @@ fn numbers(ui: &mut egui::Ui, save: &crate::services::settings::BuddySave) {
         (thousands(save.fish), "Fish caught"),
         (thousands(save.slides), "Slides"),
     ];
-    tiles(ui, &all, 120.0, 46.0, |ui, rect, (value, what)| {
-        let painter = ui.painter();
-        painter.text(rect.left_top(), Align2::LEFT_TOP, value, text_strong(20.0), kit::pal::warm_white());
-        painter.text(rect.left_top() + vec2(0.0, 27.0), Align2::LEFT_TOP, what, text(13.0), kit::pal::muted());
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(space::L, space::XS);
+        for (value, what) in all {
+            // One piece, so that a number is never parted from its words.
+            let mut job = egui::text::LayoutJob::default();
+            job.append(&value, 0.0, egui::TextFormat::simple(text_strong(17.0), kit::pal::warm_white()));
+            job.append(what, 6.0, egui::TextFormat::simple(text(13.0), kit::pal::muted()));
+            ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend));
+        }
     });
 }
 
@@ -771,7 +848,7 @@ fn ice(i: usize, here: usize, seen: usize, since: f32) -> Ice {
 /// What helps it grow today, and what already did.
 fn today(ui: &mut egui::Ui, save: &crate::services::settings::BuddySave) {
     use banada_core::buddy::{DAY_POINTS, EXTRA_A_DAY};
-    kit::card(ui, |ui| {
+    ui.vertical(|ui| {
         let got = DAY_POINTS + save.today_extra;
         kit::progress_line(
             ui,
@@ -814,6 +891,9 @@ fn help_row(ui: &mut egui::Ui, help: &Help) {
     kit::paint::text_elided(painter, pos2(rect.left() + 44.0, y), help.words, text(14.0), color, rect.width() - 60.0 - width);
 }
 
+/// The least width of a column of the story.
+const STORY_COLUMN: f32 = 440.0;
+
 /// The chapters of its story heard so far. The next one is only a closed row,
 /// and nothing unheard is on the page.
 fn its_story(ui: &mut egui::Ui, name: &str, species: Species, memories: &Memories) {
@@ -821,24 +901,26 @@ fn its_story(ui: &mut egui::Ui, name: &str, species: Species, memories: &Memorie
     ui.add_space(space::S);
     let Some(story) = story::of(species) else { return };
     let heard = tale::heard(memories, species).min(story.chapters.len());
-    kit::card(ui, |ui| {
-        ui.set_width(ui.available_width());
-        for chapter in &story.chapters[..heard] {
+    // Side by side, so that no line runs the width of a big screen.
+    let columns = ((ui.available_width() / STORY_COLUMN) as usize).clamp(1, heard.max(1));
+    ui.columns(columns, |sides| {
+        for (i, chapter) in story.chapters[..heard].iter().enumerate() {
+            let ui = &mut sides[i % columns];
             ui.label(RichText::new(chapter.title).font(text_strong(15.0)).color(kit::pal::warm_white()));
             for beat in chapter.beats {
                 ui.label(RichText::new(beat.replace("{name}", name)).font(text(14.0)).color(kit::pal::text()));
             }
             ui.add_space(space::M);
         }
-        if heard < story.chapters.len() {
-            let words = if heard == 0 { format!("{name} hasn't told it yet.") } else { "The next part isn't told yet.".to_owned() };
-            ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::muted()));
-        }
     });
+    if heard < story.chapters.len() {
+        let words = if heard == 0 { format!("{name} hasn't told it yet.") } else { "The next part isn't told yet.".to_owned() };
+        ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::muted()));
+    }
 }
 
 /// Who came over, newest first.
-fn guestbook(ui: &mut egui::Ui, name: &str, igloo: &IglooSave, hidden: bool, waving: &dyn Fn(&str) -> Option<Sent>) -> Option<Nav> {
+fn guestbook(ui: &mut egui::Ui, name: &str, igloo: &IglooSave, hidden: bool, waving: &dyn Fn(&str) -> Option<Sent>, all: &mut bool) -> Option<Nav> {
     kit::section_label(ui, "Guestbook");
     ui.add_space(space::S);
     if igloo.guestbook.is_empty() {
@@ -848,9 +930,9 @@ fn guestbook(ui: &mut egui::Ui, name: &str, igloo: &IglooSave, hidden: bool, wav
     }
     let mut nav = None;
     let now = crate::shell::now_secs();
-    kit::card(ui, |ui| {
+    ui.vertical(|ui| {
         ui.set_width(ui.available_width());
-        for entry in igloo.guestbook.iter().rev() {
+        for entry in igloo.guestbook.iter().rev().take(if *all { usize::MAX } else { GUESTS_SHOWN }) {
             let left = visits::left_words(entry).unwrap_or_else(|| "footprints".to_owned());
             let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
             let (painter, y) = (ui.painter(), row.center().y);
@@ -879,6 +961,13 @@ fn guestbook(ui: &mut egui::Ui, name: &str, igloo: &IglooSave, hidden: bool, wav
                 if pressed {
                     nav = Some(Nav::Wave(entry.id.clone()));
                 }
+            }
+        }
+        let more = igloo.guestbook.len().saturating_sub(GUESTS_SHOWN);
+        if more > 0 {
+            let words = if *all { "Show fewer".to_owned() } else { format!("Show {more} more") };
+            if kit::link(ui, &words, kit::accent(), true) {
+                *all = !*all;
             }
         }
     });

@@ -1012,7 +1012,7 @@ mod tests {
         for (name, _) in crate::model_files::FILES {
             for age in 0..4 {
                 let Some(file) = glb(name, age) else {
-                    assert!(["walrus", "muskox", "lemming", "tern"].contains(name), "{name} {age}");
+                    assert!(["walrus", "muskox", "lemming", "tern", "ellie"].contains(name), "{name} {age}");
                     continue;
                 };
                 let (m, moves) = (Model::read(&file).unwrap(), Moves::read(&file).unwrap());

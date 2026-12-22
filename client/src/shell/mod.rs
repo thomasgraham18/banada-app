@@ -13,6 +13,7 @@ mod player;
 mod settings_page;
 mod sign_in;
 mod snow_run;
+mod window_size;
 mod space_page;
 #[cfg(feature = "ui-testing")]
 mod test_control;
@@ -129,6 +130,8 @@ pub enum Nav {
     StopJam,
     /// Home's Thaw & Order line: the whole list, in the game room.
     Rulings,
+    /// "Level up" on the buddy's page: buy the next level.
+    LevelUp,
 }
 
 pub struct App {
@@ -210,6 +213,8 @@ pub struct App {
     show: ShowRequest,
     /// The window is hidden: Banada runs in the tray.
     hidden: bool,
+    /// How big the window opens, and keeping what the player makes it.
+    window_size: window_size::WindowSize,
     /// Quit for real (the tray's Quit, an update, "Close anyway").
     quitting: bool,
     screen: crate::services::screen::Screen,
@@ -299,6 +304,7 @@ impl App {
             hidden: background::started_in_tray(),
             quitting: false,
             screen: Default::default(),
+            window_size: Default::default(),
             #[cfg(debug_assertions)]
             screenshot: crate::services::screenshot::Screenshot::from_env(),
             #[cfg(feature = "ui-testing")]
@@ -1435,6 +1441,9 @@ impl eframe::App for App {
             || self.buddy.has_the_window(&self.settings)
             || self.wrapped.is_open();
         let room = if fixed { kit::zoom::WHOLE_WINDOW } else { kit::zoom::ROOM };
+        if !self.hidden {
+            self.window_size.update(&ctx, &mut self.settings);
+        }
         if let Some(zoom) = kit::zoom::update(&ctx, self.settings.get().zoom, room) {
             self.settings.update(|s| s.zoom = zoom);
         }
@@ -1757,6 +1766,10 @@ impl eframe::App for App {
             Some(Nav::Rulings) => {
                 self.games.room.side.open_rulings();
                 self.go(Page::GameNight);
+            }
+            Some(Nav::LevelUp) => {
+                self.games.igloo.update(|s| crate::games::levels::buy(s, 1));
+                ctx.request_repaint();
             }
             Some(Nav::Wave(visit)) => {
                 let ctx = ui.ctx().clone();

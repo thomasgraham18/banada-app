@@ -228,13 +228,18 @@ pub(crate) fn paint_villager(painter: &Painter, who: Villager, clip: &str, t: f6
     let ground = foot + vec2(0.0, under * scale);
     let rect = Rect::from_min_max(ground - vec2(wide / 2.0, high), ground + vec2(wide / 2.0, 2.0 * scale));
     let key = format!("3d/{who:?}");
-    let paint = paint_of(Glow::Violet, Glow::Amber);
+    // Ellie Mae is a four-legged cat: seen a little from the side, as her file says, and edged in cyan.
+    let (yaw, glow) = match who {
+        Villager::Ellie => (f.model.turn, Glow::Cyan),
+        _ => (Stance::default().yaw, Glow::Violet),
+    };
+    let paint = paint_of(glow, Glow::Amber);
     if live(painter) {
         sprite::paint_live(painter, &key, 0.0, rect, pose, |px, off| {
             let point = px[1] as f32 / rect.height();
             let foot = [px[0] as f32 / 2.0 + off[0], (ground.y - rect.top()) * point + off[1]];
             let held = living::hold(painter.ctx(), &key, px, &f, moves.then_some((clip, t)), (clip, t));
-            let layers = f.model.layers(&paint, &Stance::default(), &held, &[]);
+            let layers = f.model.layers(&paint, &Stance { yaw, ..Stance::default() }, &held, &[]);
             Shot { layers, px, scale: scale * point, foot, border: paint.border, tint: ([0; 3], 0.0), fine: gpu::fineness(px, scale * point * f.model.size) }
         });
         return;
@@ -243,7 +248,7 @@ pub(crate) fn paint_villager(painter: &Painter, who: Villager, clip: &str, t: f6
     let step = (t.max(0.0) * FRAMES) as u64 % last;
     sprite::paint_moving(painter, &key, &format!("{clip}{step}"), 0.0, rect, pose, |[wide, high]| {
         let point = high as f32 / rect.height();
-        let stance = Stance { clip: Some((&f.moves, clip, (step as f64 / FRAMES) as f32)), ..Stance::default() };
+        let stance = Stance { yaw, clip: Some((&f.moves, clip, (step as f64 / FRAMES) as f32)), ..Stance::default() };
         let feet = [wide as f32 / 2.0, (ground.y - rect.top()) * point];
         Some(f.model.render(&paint, &stance, [wide as usize, high as usize], scale * point, feet))
     });
