@@ -7,6 +7,10 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **Server panel, players:** everyone is on one list, so no name is typed twice. One press brings them to you,
+  saves, freezes, kicks or bans them, plus fun buttons and a search of every server command.
+
 ### Fixed
 
 - Names no longer print backwards when a Discord name carries a hidden mark, and emoji show in colour instead of empty boxes.
