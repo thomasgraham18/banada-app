@@ -68,6 +68,9 @@ pub struct GameRoom {
     picking: night::Picking,
     /// Where the night sends the player.
     go: Option<Page>,
+    /// A made-up night, for looking at the screen.
+    #[cfg(feature = "ui-testing")]
+    pretend: Option<NightState>,
     /// A table just asked for: shown when it arrives.
     wanted: Option<NightGame>,
     on_screen: bool,
@@ -297,9 +300,41 @@ impl GameRoom {
         }
     }
 
+    /// `night <state>` of the screen tests: what the site might say, with
+    /// the lineup's friends at the table.
+    #[cfg(feature = "ui-testing")]
+    pub(super) fn test_night(&mut self, state: &str, friends: &[Friend]) {
+        use banada_core::gamenight::{Guest, NightView};
+        let now = now_ms() / 1000;
+        let phase = match state {
+            "planned" => Some(Phase::Planned),
+            "doors" => Some(Phase::Doors),
+            "playing" => Some(Phase::Playing),
+            _ => None,
+        };
+        let guest = |key: &str, i: usize| {
+            let votes = if i % 2 == 0 { vec![NightGame::Holdem] } else { vec![NightGame::Igloo21, NightGame::Holdem] };
+            let rsvp = Some(if i == 3 { Rsvp::Maybe } else { Rsvp::In });
+            Guest { key: key.to_owned(), rsvp, votes, seated: phase != Some(Phase::Planned) && i < 3, ..Default::default() }
+        };
+        let night = phase.map(|phase| NightView {
+            at: if phase == Phase::Planned { now + 7 * 3600 } else { now },
+            caller: friends.first().map_or_else(String::new, |f| f.key.clone()),
+            phase,
+            guests: std::iter::once("me").chain(friends.iter().map(|f| f.key.as_str())).enumerate().map(|(i, k)| guest(k, i)).collect(),
+            game: (phase == Phase::Playing).then(|| "igloo21".to_owned()),
+            round: 4,
+        });
+        let crown = friends.get(1).map(|f| f.key.clone()).into_iter().collect();
+        self.pretend = (state != "off").then(|| NightState { night, crown, won: 2, you: "me".to_owned(), now, ..Default::default() });
+    }
+
     /// Game Night, once the site has been heard.
     fn night(&mut self, ui: &mut egui::Ui, desk: &Desk, friends: &[Friend]) {
-        let Some(state) = self.service.as_ref().and_then(Service::answer).map(|a| a.night.clone()) else { return };
+        let heard = self.service.as_ref().and_then(Service::answer).map(|a| a.night.clone());
+        #[cfg(feature = "ui-testing")]
+        let heard = self.pretend.clone().or(heard);
+        let Some(state) = heard else { return };
         match night::show(ui, &state, &mut self.picking, desk, friends) {
             Some(night::Press::Ask(ask)) => self.send(Ask::Night { ask }),
             Some(night::Press::Play(game)) => self.play_night(game),

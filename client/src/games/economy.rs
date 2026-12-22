@@ -265,8 +265,6 @@ pub fn table_give_up(save: &mut IglooSave) -> u32 {
     held.shells
 }
 
-/// Pay for growing up, once per stage: shells and an aurora jelly each.
-/// Returns the shells.
 /// Pay a due of Game Night or the game room, once. Returns the shells paid;
 /// a sum the Walrus never pays is not.
 pub fn room_due(save: &mut IglooSave, due: &Due) -> u32 {
@@ -280,6 +278,8 @@ pub fn room_due(save: &mut IglooSave, due: &Due) -> u32 {
     earn(save, due.pay)
 }
 
+/// Pay for growing up, once per stage: shells and an aurora jelly each.
+/// Returns the shells.
 pub fn grew_up(save: &mut IglooSave, stage: Stage) -> u32 {
     let mut paid = 0;
     for (i, shells) in [250, 1000, 2500].into_iter().enumerate() {
