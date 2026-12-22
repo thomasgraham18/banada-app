@@ -66,7 +66,7 @@ fn remark(view: &View, over: bool, winners: &[usize], seat: u8, temper: Temper) 
         if temper == Temper::Gremlin {
             // A grin for a double threat, and one in five is put on.
             let double = chances(&view.cells, seat).len() >= 2;
-            let fake = !double && made && seed % 5 == 0;
+            let fake = !double && made && seed.is_multiple_of(5);
             if double || fake {
                 return Some("*grins*");
             }
