@@ -15,6 +15,12 @@ Semantic Versioning.
   nothing else. The restart is off until "Restart from Discord" is turned on on the Server page, and players get a
   minute's warning.
 
+### Changed
+
+- **Levels:** the first levels of every climb cost much less, so a prestige is no longer followed by a long wait. The
+  last ones cost more.
+- **Brick by Brick:** the crew works 12 hours after you leave, up from 8. Long nights still adds two more each.
+
 ### Fixed
 
 - Playing for shells: a buy-in that was handed back while the site was away, and then turned out to be lost, is now
