@@ -9,6 +9,8 @@ Semantic Versioning.
 
 <!-- release: big -->
 ### Added
+- **Fair games:** a new page in Mr. Walrus's game room shows the real odds of Igloo 21 and Hold'em beside what
+  20 million simulated hands gave and what you got yourself, and lets your own PC deal up to a million hands.
 - **The Walrus's Cut:** a property game round the frozen lake for 2 to 6, under Game Night. Claim spots, build igloos and
   lodges, and shout HEY! when Mr. Walrus counts you short. Play it against buddies or with friends, for fun or for shells.
 - **Your buddy in 3D:** every buddy is a real character now, with its own shape at every age and moves of its own.

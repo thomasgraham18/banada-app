@@ -44,7 +44,7 @@ const MOST_DAYS: u32 = 3_650;
 const MOST_FRIENDS: usize = 60;
 const MOST_THINGS: u32 = 1_000_000;
 
-const PAGES: [Page; 14] = [
+const PAGES: [Page; 15] = [
     Page::Home,
     Page::Activity,
     Page::CheckPc,
@@ -56,6 +56,7 @@ const PAGES: [Page; 14] = [
     Page::Igloo21,
     Page::Holdem,
     Page::GameNight,
+    Page::Fair,
     Page::Bricks,
     Page::Pantry,
     Page::SnowMarket,
@@ -156,7 +157,7 @@ impl App {
                 if self.covered() {
                     return Err("The first meeting covers every page. Make a buddy first: buddy <species> <stage> [hat].".into());
                 }
-                if matches!(page, Page::GameNight | Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Pantry | Page::SnowMarket) {
+                if matches!(page, Page::GameNight | Page::Fair | Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Pantry | Page::SnowMarket) {
                     self.need_buddy()?;
                 }
                 self.go(page);
