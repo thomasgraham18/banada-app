@@ -25,7 +25,10 @@ use serde_json::{json, Value};
 
 use super::{buddy, App, Page};
 use crate::{
-    games::gift,
+    games::{
+        finishes::{Finished, Thing},
+        gift,
+    },
     services::{friends::Sent, local_date, optins, year},
 };
 
@@ -44,7 +47,7 @@ const MOST_DAYS: u32 = 3_650;
 const MOST_FRIENDS: usize = 60;
 const MOST_THINGS: u32 = 1_000_000;
 
-const PAGES: [Page; 15] = [
+const PAGES: [Page; 16] = [
     Page::Home,
     Page::Activity,
     Page::CheckPc,
@@ -192,6 +195,17 @@ impl App {
                     (change.sardines, change.salmon, change.jellies) = (to(save.sardines), to(save.salmon), to(save.jellies));
                 }
                 self.games.igloo.update(|i| gift::apply(i, &change));
+                self.test_state()
+            }
+            "finish" => {
+                let n = number(first, u32::from(banada_ui::finish::MOST))? as u8;
+                self.need_buddy()?;
+                self.games.igloo.update(|i| {
+                    let owned: Vec<Thing> = Thing::all().filter(|t| t.owned(i)).collect();
+                    for thing in owned {
+                        i.finishes.insert(thing.key(), Finished { best: n, shown: n });
+                    }
+                });
                 self.test_state()
             }
             "talk" => {
