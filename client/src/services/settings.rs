@@ -143,6 +143,13 @@ pub struct BuddySave {
     /// When it was named at its hatch (seconds since 1970; 0: before this was
     /// kept). A wipe from before then leaves it be.
     pub hatched_at: u64,
+    /// `Some(true)`: hatched with its games and shop opening as it grows
+    /// (`shell::buddy::Opened`). `Some(false)`: here from before that, with
+    /// everything open. `None`: not looked at yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gradual: Option<bool>,
+    /// The openings this PC has announced (`shell::buddy::Opened::news`).
+    pub told_open: u8,
 }
 
 /// How the player and the buddy met. The answers and traits are never sent
@@ -202,6 +209,7 @@ impl BuddySave {
     /// The part that goes with the account.
     pub fn keep(&self) -> Keep {
         Keep {
+            gradual: self.gradual,
             name: self.name.clone(),
             wearing: self.wearing.map(|h| h.word().to_owned()),
             styled: self.styled,
@@ -256,6 +264,7 @@ impl BuddySave {
         self.made = keep.made;
         self.hats_set = keep.hats_set;
         self.reroll = keep.reroll;
+        self.gradual = keep.gradual.or(self.gradual);
         // What another PC knows without the answers: those never leave it.
         if let Some(o) = keep.met.filter(|o| self.met.as_ref().map(Met::outcome) != Some(*o)) {
             self.met = Some(Met { answers: None, traits: Vec::new(), own: o.own, aura: o.aura });
@@ -512,6 +521,8 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
         hats_set: read(take("hats_set")),
         reroll: read(take("reroll")),
         hatched_at: read(take("hatched_at")),
+        gradual: read(take("gradual")),
+        told_open: read(take("told_open")),
     }
 }
 

@@ -230,13 +230,13 @@ pub fn link(ui: &mut Ui, label: &str, color: Color32, enabled: bool) -> bool {
 /// A two-sided outline switch ("KEEP MINE | REPLACE"). The chosen side is
 /// filled with its colour (`colors`) and dark text. Returns the side that
 /// was clicked this frame, if any (0 = left, 1 = right).
-pub fn segmented(ui: &mut Ui, labels: [&str; 2], chosen: usize, colors: [Color32; 2], enabled: bool) -> Option<usize> {
+pub fn segmented<const N: usize>(ui: &mut Ui, labels: [&str; N], chosen: usize, colors: [Color32; N], enabled: bool) -> Option<usize> {
     let enabled = enabled && ui.is_enabled();
     let font = mono_bold(12.0);
     let galleys = labels.map(|l| ui.painter().layout_job(spaced_job(&l.to_uppercase(), font.clone(), TEXT, 0.08)));
-    let widths = [galleys[0].size().x + 24.0, galleys[1].size().x + 24.0];
+    let widths: [f32; N] = std::array::from_fn(|i| galleys[i].size().x + 24.0);
     let height = 30.0;
-    let (rect, _) = ui.allocate_exact_size(vec2(widths[0] + widths[1], height), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(widths.iter().sum(), height), Sense::hover());
     let mut clicked = None;
     let mut x = rect.left();
     for (i, galley) in galleys.into_iter().enumerate() {

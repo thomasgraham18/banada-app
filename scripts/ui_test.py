@@ -587,7 +587,21 @@ def states(mcp, look):
         settle()
     look("winter-postcard")
     escape()
-    look("keepsakes", page("buddy", "Keepsakes"))
+    def tab(name, to=None):
+        def go():
+            page("buddy")()
+            press(reach(mcp, name))
+            reach(mcp, to) if to else top(mcp)
+        return go
+
+    look("keepsakes", tab("Collection", "Keepsakes"))
+    look("buddy-about", tab("About"))
+    # A buddy hatched today: what is still frozen.
+    for command in ["buddy fox hatchling", "as-new"]:
+        do(command)
+    settle()
+    look("buddy-new", page("buddy", "Things to do together"))
+    look("igloo-21-new", page("igloo-21"))
 
 
 def tour(folder, pages):

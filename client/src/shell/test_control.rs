@@ -195,6 +195,12 @@ impl App {
                 self.settings.update(|s| s.optins_seen.clear());
                 self.test_state()
             }
+            "as-new" => {
+                // As a buddy hatched today: games and shop open as it grows.
+                self.need_buddy()?;
+                self.settings.update(|s| (s.buddy.gradual, s.buddy.told_open) = (Some(true), 0));
+                self.test_state()
+            }
             "visit" => {
                 self.need_buddy()?;
                 let friends: Vec<(String, String)> = self.friends.others().iter().map(|f| (f.card.name.clone(), f.key.clone())).collect();
@@ -262,7 +268,7 @@ impl App {
                 self.test_state()
             }
             "state" => self.test_state(),
-            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, sharing, visit <friend> [shells|sardine|footprints] [wander] [days ago], visit-answer <word>, winter, state.".into()),
+            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [days ago], visit-answer <word>, winter, state.".into()),
         }
     }
 

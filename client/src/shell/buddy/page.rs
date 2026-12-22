@@ -19,6 +19,27 @@ const ICE: f32 = 124.0;
 const STRAIN: f32 = 1.1;
 const BURST: f32 = 0.9;
 
+/// The parts of the page.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tab {
+    #[default]
+    Today,
+    Collection,
+    About,
+}
+
+impl Tab {
+    const ALL: [Tab; 3] = [Tab::Today, Tab::Collection, Tab::About];
+
+    fn label(self) -> &'static str {
+        match self {
+            Tab::Today => "Today",
+            Tab::Collection => "Collection",
+            Tab::About => "About",
+        }
+    }
+}
+
 /// The newest snow globes from Brick by Brick, if any Night has melted.
 fn globes(ui: &mut egui::Ui, igloo: &IglooSave) -> Option<Nav> {
     let globes = &igloo.bricks.globes;
@@ -49,6 +70,7 @@ fn globes(ui: &mut egui::Ui, igloo: &IglooSave) -> Option<Nav> {
 impl BuddyUi {
     /// The page was left: a name not yet chosen is forgotten.
     pub fn left_page(&mut self) {
+        self.tab = Tab::Today;
         self.rename = None;
         self.thaw = None;
         self.rerolling = false;
@@ -73,38 +95,52 @@ impl BuddyUi {
                 if kit::page_header_with(ui, Some("Your buddy"), &save.name, Some(&subtitle), |ui| kit::secondary_button(ui, "Pantry", true)) {
                     nav = Some(Nav::Go(Page::Pantry));
                 }
-                self.who(ui, &dressed, settings);
-                self.reroll(ui, &dressed, settings, taken);
-                if let Some(go) = keepsakes(ui, shelf) {
-                    nav = Some(go);
+                let chosen = self.tab as usize;
+                if let Some(i) = kit::segmented(ui, Tab::ALL.map(Tab::label), chosen, [kit::accent(); 3], true) {
+                    self.tab = Tab::ALL[i];
+                    ui.ctx().request_repaint();
                 }
                 ui.add_space(space::XL);
-                kit::section_label(ui, "Things to do together");
-                ui.add_space(space::S);
-                nav = games::places(ui, igloo, &dressed).or(nav.take());
-                nav = globes(ui, igloo).or(nav.take());
-                ui.add_space(space::XXL);
-                self.growing_up(ui, &dressed, settings);
-                ui.add_space(space::XL);
-                today(ui, &save);
-                ui.add_space(space::XXL);
-                achievements(ui, &save, igloo);
-                ui.add_space(space::XXL);
-                guestbook(ui, &save.name, igloo);
-                ui.add_space(space::XXL);
-                self.moods(ui, &dressed);
-                ui.add_space(space::XXL);
-                hats(ui, &dressed, settings);
-                ui.add_space(space::XL);
-                let found = format!(
-                    "{0}'s head is Banada's icon by the clock, with an amber dot when it has a parcel for you. Windows \
-                     hides new icons behind the ^ arrow there: drag {0} out of it to keep it in sight.",
-                    save.name
-                );
-                kit::dashed_note(ui, "By the clock", &found);
-                if friends.is_empty() && settings.get().skip_usage_id {
-                    ui.add_space(space::M);
-                    ui.label(RichText::new("Friends don't see your buddy: usage is off in Settings.").color(kit::MUTED));
+                match self.tab {
+                    Tab::Today => {
+                        self.who(ui, &dressed, settings);
+                        self.reroll(ui, &dressed, settings, taken);
+                        ui.add_space(space::XL);
+                        kit::section_label(ui, "Things to do together");
+                        ui.add_space(space::S);
+                        let opened = Opened::of(&save);
+                        nav = games::places(ui, igloo, &dressed, opened, &save.name).or(nav.take());
+                        ui.add_space(space::XXL);
+                        self.growing_up(ui, &dressed, settings);
+                        ui.add_space(space::XL);
+                        today(ui, &save);
+                        ui.add_space(space::XXL);
+                        guestbook(ui, &save.name, igloo);
+                        if friends.is_empty() && settings.get().skip_usage_id {
+                            ui.add_space(space::M);
+                            ui.label(RichText::new("Friends don't see your buddy: usage is off in Settings.").color(kit::MUTED));
+                        }
+                    }
+                    Tab::Collection => {
+                        if let Some(go) = keepsakes(ui, shelf) {
+                            nav = Some(go);
+                            ui.add_space(space::XL);
+                        }
+                        hats(ui, &dressed, settings);
+                        ui.add_space(space::XXL);
+                        achievements(ui, &save, igloo);
+                        nav = globes(ui, igloo).or(nav.take());
+                    }
+                    Tab::About => {
+                        self.moods(ui, &dressed);
+                        ui.add_space(space::XXL);
+                        let found = format!(
+                            "{0}'s head is Banada's icon by the clock, with an amber dot when it has a parcel for you. Windows \
+                             hides new icons behind the ^ arrow there: drag {0} out of it to keep it in sight.",
+                            save.name
+                        );
+                        kit::dashed_note(ui, "By the clock", &found);
+                    }
                 }
             });
         });
@@ -476,7 +512,6 @@ fn keepsakes(ui: &mut egui::Ui, shelf: Shelf) -> Option<Nav> {
         return None;
     }
     let mut nav = None;
-    ui.add_space(space::XL);
     kit::section_label(ui, "Keepsakes");
     ui.add_space(space::S);
     ui.horizontal(|ui| {

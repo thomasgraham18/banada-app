@@ -276,7 +276,7 @@ impl SnowRun {
                         });
                     },
                 );
-                nav = super::games::games_row(ui, Page::SnowRun);
+                nav = super::games::games_row(ui, Page::SnowRun, buddy::Opened::of(&settings.get().buddy), &settings.get().buddy.name);
                 ui.add_space(space::M);
                 let width = ui.available_width().min(SCENE.x);
                 let (rect, response) = ui.allocate_exact_size(vec2(width, width * SCENE.y / SCENE.x), Sense::click_and_drag());

@@ -807,7 +807,8 @@ impl App {
             .map(|(i, f)| entry(f.icon(), f.title(), Page::Feature(i), false, f.group()))
             .collect();
         if buddy::has_buddy(self.settings.get()) {
-            grouped.push(entry(kit::Icon::Games, "Mini-games", Page::PolarPulse, false, Some(Group::Play)));
+            // Under the buddy's own name: its page, its games and its things.
+            grouped.push(entry(kit::Icon::Games, &self.settings.get().buddy.name, Page::Buddy, false, Some(Group::Play)));
         }
         grouped.push(entry(kit::Icon::Monitor, "Check my PC", Page::CheckPc, false, Some(Group::Tools)));
         // A stable sort: within a section the order above stays. A feature
@@ -987,13 +988,15 @@ fn nav_rows(entries: &[Entry], open: impl Fn(Group) -> bool, current: Page) -> V
     rows
 }
 
-/// Is `current` the page of this sidebar entry? The Mini-games entry (which
-/// opens Polar Pulse) stays lit on every page of the games and shops.
+/// A page of the buddy's games and shops.
+fn is_game(page: Page) -> bool {
+    matches!(page, Page::PolarPulse | Page::Igloo21 | Page::SnowRun | Page::Bricks | Page::Pantry | Page::SnowMarket)
+}
+
+/// Is `current` the page of this sidebar entry? The buddy's entry stays lit on
+/// every page of its games and shops.
 fn in_entry(current: Page, entry: Page) -> bool {
-    match entry {
-        Page::PolarPulse => matches!(current, Page::PolarPulse | Page::Igloo21 | Page::SnowRun | Page::Bricks | Page::Pantry | Page::SnowMarket),
-        _ => current == entry,
-    }
+    current == entry || (entry == Page::Buddy && is_game(current))
 }
 
 /// In a low window the entries move closer together, clear of the bottom. The
@@ -1096,6 +1099,10 @@ impl eframe::App for App {
         if matches!(self.page, Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Bricks | Page::Pantry | Page::SnowMarket) && !buddy::has_buddy(self.settings.get()) {
             self.go(Page::Home);
         }
+        // A game or shop that has not opened yet (the page open last time).
+        if !buddy::Opened::of(&self.settings.get().buddy).has(self.page) {
+            self.go(Page::Buddy);
+        }
 
         self.wrapped.refresh(self.settings.get());
         // The parcel may be waiting for the file to be written.
@@ -1158,7 +1165,7 @@ impl eframe::App for App {
 
         // The music player, under the page. Not under the games, which need the
         // room and the player's whole attention.
-        if !wrapping && !self.settings.get().skip_player && !in_entry(self.page, Page::PolarPulse) {
+        if !wrapping && !self.settings.get().skip_player && !is_game(self.page) {
             if let Some(track) = self.media.track() {
                 if let Some(command) = self.player.show(ui, &track) {
                     self.media.send(command);
@@ -1579,7 +1586,7 @@ mod tests {
         let entries = [
             entry(Page::Home, false, None),
             entry(Page::Feature(0), false, Some(Group::Play)),
-            entry(Page::PolarPulse, false, Some(Group::Play)),
+            entry(Page::Buddy, false, Some(Group::Play)),
             entry(Page::Feature(1), true, Some(Group::Tools)),
             entry(Page::Settings, false, None),
         ];
@@ -1599,7 +1606,7 @@ mod tests {
             ]
         );
         // Closed: the head carries the dot, and is lit over the page shown,
-        // also from a game reached through Mini-games.
+        // also from a game reached through the buddy.
         assert_eq!(
             nav_rows(&entries, |_| false, Page::SnowRun),
             [Row::Entry(0), head(Group::Play, false, true, false), head(Group::Tools, false, false, true), Row::Entry(4)]

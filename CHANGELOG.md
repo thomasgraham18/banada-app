@@ -7,6 +7,16 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- **A new buddy's things open as it grows.** It starts with Snow Run, the Pantry and Igloo 21. Polar Pulse and Brick
+  by Brick thaw after a few days together, and the Snow Market once it has grown up a stage. The buddy tells you when
+  something opens. Buddies that are already here keep everything.
+
+### Changed
+- The buddy's page has three tabs: Today, Collection and About.
+- The "Mini-games" entry in the sidebar is now your buddy's name. It opens the buddy's page, with the games, the
+  Pantry and the Snow Market from there.
+
 ## [0.23.0] - 2026-12-21
 
 ### Added
