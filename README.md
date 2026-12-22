@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/brand/sleepy-bear/sleepy-bear-full-tile-512.png" alt="Banada's sleeping bear" width="160">
+  <img src="assets/brand/mr-walrus/mr-walrus-512.png" alt="Mr. Walrus, Banada's icon" width="160">
 </p>
 
 <p align="center">

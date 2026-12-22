@@ -586,7 +586,9 @@ pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
             ];
             // In a low window the entries move closer together, clear of the
             // version under them.
-            let each = (ui.available_height() - NAV_FOOTER - 2.0 * NAV_GAP) / entries.len() as f32 - ui.spacing().item_spacing.y;
+            // The "Compact" line sits above the version.
+            let footer = NAV_FOOTER + if narrow { 0.0 } else { 16.0 };
+            let each = (ui.available_height() - footer - 2.0 * NAV_GAP) / entries.len() as f32 - ui.spacing().item_spacing.y;
             let height = each.min(kit::NAV_ENTRY_HEIGHT);
             for (n, (screen, label, lit, dot, gap)) in entries.into_iter().enumerate() {
                 if kit::nav_entry_sized(ui, Some(n + 1), label, lit, dot, height).clicked() && app.screen != screen {
@@ -708,7 +710,7 @@ impl App {
         if screen == Screen::Buddies {
             self.buddies_ui.refresh();
         }
-        if screen == Screen::Minecraft {
+        if matches!(screen, Screen::Minecraft | Screen::McServer) {
             self.prism.look_again();
         }
         self.new_pack = None;

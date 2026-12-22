@@ -13,7 +13,7 @@ use mccp_core::{
     modrinth::{self, Hit, UpdateReport, Version},
     time::file_stamp_now,
 };
-use banada_ui as kit;
+use banada_ui::{self as kit, neon};
 use eframe::egui::{self, RichText};
 
 use super::{loader_of, mods_heading, Do, McServerUi};
@@ -127,7 +127,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, loading: bool) -> O
     }
 
     let mods = match &scan.mods {
-        Ok(mods) => mods,
+        Ok(mods) => mods.clone(),
         Err(e) => {
             ui.label(RichText::new(format!("Couldn't read the mods folder: {e}")).color(kit::pal::error()));
             return None;
@@ -145,7 +145,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, loading: bool) -> O
         ui.add_space(8.0);
         ui.label(RichText::new(text).color(kit::pal::muted()));
     } else {
-        let heading = mods_heading(mods);
+        let heading = mods_heading(&mods);
         let updates: Vec<String> =
             page.mr.report.as_ref().map(|r| r.updates().map(|u| u.file.clone()).collect()).unwrap_or_default();
         let filter = &mut page.filter;
@@ -178,16 +178,32 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, loading: bool) -> O
         };
         ui.label(RichText::new(note).color(kit::pal::muted()));
         ui.add_space(8.0);
-        let needle = filter.trim().to_lowercase();
-        let shown = mods.iter().filter(|m| {
+    }
+
+    let needle = page.filter.trim().to_lowercase();
+    let shown: Vec<&ModInfo> = mods
+        .iter()
+        .filter(|m| {
             needle.is_empty()
                 || m.name.to_lowercase().contains(&needle)
                 || m.file.to_lowercase().contains(&needle)
                 || m.id.as_deref().is_some_and(|id| id.to_lowercase().contains(&needle))
-        });
-        for m in shown {
-            kit::divider(ui);
-            ui.add_space(8.0);
+        })
+        .collect();
+    ui.add_space(8.0);
+    // The installed jars in two lists, and Modrinth beside them.
+    let half = shown.len().div_ceil(2);
+    let add = modrinth::loader_name(loader).is_some();
+    let mut parts = vec![neon::column(1.0, 0), neon::column(1.0, 0)];
+    if add {
+        parts.push(neon::column(1.0, 1));
+    }
+    neon::columns(ui, &parts, |ui, part| {
+        if part == 2 {
+            add_mods(ui, page, can_change, &mut todo);
+            return;
+        }
+        for m in shown.iter().skip(part * half).take(half) {
             let newer = page
                 .mr
                 .report
@@ -198,27 +214,29 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, loading: bool) -> O
             if let Some(d) = ui.push_id(&m.file, |ui| mod_row(ui, m, loader, newer, can_change)).inner {
                 todo = Some(d);
             }
-            ui.add_space(8.0);
+            neon::rule(ui);
         }
-        kit::divider(ui);
-        if let Some(report) = &page.mr.report {
-            if !report.unknown.is_empty() {
-                ui.add_space(6.0);
-                ui.label(
-                    RichText::new(format!(
-                        "Modrinth doesn't know {} (not downloaded from Modrinth), so they're not checked.",
-                        plural(report.unknown.len(), "jar")
-                    ))
-                    .color(kit::pal::muted()),
-                );
-            }
+    });
+    if let Some(report) = &page.mr.report {
+        if !report.unknown.is_empty() {
+            ui.add_space(6.0);
+            neon::note(
+                ui,
+                &format!(
+                    "Modrinth doesn't know {} (not downloaded from Modrinth), so they're not checked.",
+                    plural(report.unknown.len(), "jar")
+                ),
+            );
         }
     }
+    todo
+}
 
-    // Add mods from Modrinth.
-    if modrinth::loader_name(loader).is_some() {
-        ui.add_space(24.0);
-        kit::section_label(ui, "Add a mod from Modrinth");
+/// Search Modrinth and add what it finds.
+fn add_mods(ui: &mut egui::Ui, page: &mut McServerUi, can_change: bool, todo: &mut Option<Do>) {
+    let mr_busy = page.mr.busy.clone();
+    {
+        neon::heading(ui, "Add a mod from Modrinth", |_| ());
         ui.add_space(8.0);
         let mut search = false;
         ui.horizontal(|ui| {
@@ -231,7 +249,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, loading: bool) -> O
             });
         });
         if search && !page.mr.query.trim().is_empty() {
-            todo = Some(Do::Modrinth(MrDo::Search));
+            *todo = Some(Do::Modrinth(MrDo::Search));
         }
         if let Some(hits) = &page.mr.hits {
             ui.add_space(8.0);
@@ -265,13 +283,12 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, loading: bool) -> O
                     },
                 );
                 if add {
-                    todo = Some(Do::Modrinth(MrDo::Add { project_id: hit.project_id.clone(), title: hit.title.clone() }));
+                    *todo = Some(Do::Modrinth(MrDo::Add { project_id: hit.project_id.clone(), title: hit.title.clone() }));
                 }
                 ui.add_space(6.0);
             }
         }
     }
-    todo
 }
 
 /// 1234567 -> "1.2M".

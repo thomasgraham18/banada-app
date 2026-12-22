@@ -43,7 +43,7 @@
 //! * [`minecraft`]: import the owner's Prism instance export as a Minecraft pack.
 //! * [`pack_details`]: a pack's version and author, the same in Banada and Prism.
 //! * [`prism_sync`]: keep a pack and the server's mods in step with the owner's Prism instance.
-//! * [`mcsync`]: compare the server's mods with a Minecraft pack's and copy them across.
+//! * [`mcsync`]: does the pack's Minecraft and loader suit the server?
 //! * The Minecraft server itself (`mcserver`, `mcprocess`, `modrinth`, `mcbackup`,
 //!   `mcplayers`, `mcstats`, `motd`) lives in the `mccp-core` crate, shared with the
 //!   standalone server app; it is re-exported here under the same names.

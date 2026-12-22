@@ -22,7 +22,7 @@ use mccp_core::{
     modconfig::{self, parse, Backup, ConfigFile, ConfigGroup, Defaults, Format, Parsed, Setting, Value},
 };
 
-use super::{Do, ExtraTab, McServerUi, PushResult};
+use super::{ConfigTarget, CopyResult, Do, McServerUi};
 use crate::theme::*;
 use banada_ui as kit;
 
@@ -278,7 +278,7 @@ fn poll(page: &mut McServerUi, folder: &Path) {
     }
 }
 
-pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &Path, mut extra: Option<&mut dyn ExtraTab>) -> Option<Do> {
+pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &Path, mut there: Option<&mut dyn ConfigTarget>) -> Option<Do> {
     poll(page, folder);
     let mut todo = None;
     let state = page.state();
@@ -339,7 +339,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &Path, mut 
                 answer = view::question(ui, ask, open);
                 ui.add_space(10.0);
             }
-            let target = extra.as_ref().and_then(|e| e.push_target());
+            let target = there.as_ref().map(|t| t.name());
             act = view::file_view(ui, open, &mut ms.view, &words, target.as_ref());
         });
     });
@@ -408,8 +408,8 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &Path, mut 
             let secret = page.mod_settings.open.as_ref().and_then(Open::secret).filter(|_| !secrets_ok);
             if let Some(key) = secret {
                 page.mod_settings.ask = Some(Ask::PushSecret(key));
-            } else if let (Some(extra), Some(rel)) = (extra.as_mut(), page.mod_settings.open.as_ref().map(|o| o.file.rel.clone())) {
-                push(page, *extra, folder, &rel, replace);
+            } else if let (Some(there), Some(rel)) = (there.as_mut(), page.mod_settings.open.as_ref().map(|o| o.file.rel.clone())) {
+                push(page, *there, folder, &rel, replace);
             }
         }
         None => {}
@@ -511,16 +511,16 @@ fn reset_file(page: &mut McServerUi, folder: &Path, alive: bool) {
     }
 }
 
-fn push(page: &mut McServerUi, extra: &mut dyn ExtraTab, folder: &Path, rel: &str, replace: bool) {
-    let pack = extra.push_target().and_then(Result::ok).unwrap_or_default();
-    match extra.push_config(folder, rel, replace) {
-        Ok(PushResult::Copied) => {
-            crate::log::info(format!("copied mod config {rel} into the pack {pack}"));
-            page.message = Some((format!("Copied {rel} into {pack}. Friends get it once you publish the pack."), false));
+fn push(page: &mut McServerUi, there: &mut dyn ConfigTarget, folder: &Path, rel: &str, replace: bool) {
+    let pack = there.name().unwrap_or_default();
+    match there.copy(folder, rel, replace) {
+        Ok(CopyResult::Copied) => {
+            crate::log::info(format!("copied mod config {rel} into Prism ({pack})"));
+            page.message = Some((format!("Copied {rel} into Prism. Friends get it with the next update."), false));
         }
-        Ok(PushResult::Same) => page.message = Some((format!("{pack} already has this {rel}."), false)),
-        Ok(PushResult::WouldReplace) => page.mod_settings.ask = Some(Ask::ReplaceInPack),
-        Err(e) => page.message = Some((format!("Couldn't copy {rel} into the pack: {e}"), true)),
+        Ok(CopyResult::Same) => page.message = Some((format!("Prism already has this {rel}."), false)),
+        Ok(CopyResult::WouldReplace) => page.mod_settings.ask = Some(Ask::ReplaceInPack),
+        Err(e) => page.message = Some((format!("Couldn't copy {rel} to Prism: {e}"), true)),
     }
 }
 

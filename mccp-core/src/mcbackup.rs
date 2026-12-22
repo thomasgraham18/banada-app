@@ -130,6 +130,59 @@ fn zip_name(rel: &Path) -> String {
     rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/")
 }
 
+/// Room kept free on top of the world's own size.
+const SPARE: u64 = 256 * 1024 * 1024;
+
+/// The size of the world's files. A backup is at most about this big.
+pub fn world_size(server: &Path, level_name: &str) -> u64 {
+    fn size(dir: &Path) -> u64 {
+        let Ok(entries) = fs::read_dir(dir) else { return 0 };
+        entries
+            .flatten()
+            .map(|e| match e.file_type() {
+                Ok(t) if t.is_dir() => size(&e.path()),
+                Ok(t) if t.is_file() => e.metadata().map_or(0, |m| m.len()),
+                _ => 0,
+            })
+            .sum()
+    }
+    world_folders(server, level_name).iter().map(|w| size(&server.join(w))).sum()
+}
+
+/// Is there room for a backup of this world, with `free` bytes left on the
+/// drive? (`None`: not known, so it is tried.)
+pub fn check_room(server: &Path, level_name: &str, free: Option<u64>) -> Result<()> {
+    let need = world_size(server, level_name).saturating_add(SPARE);
+    match free {
+        Some(free) if free < need => {
+            let gb = |b: u64| format!("{:.1} GB", b as f64 / (1024.0 * 1024.0 * 1024.0));
+            Err(Error::Invalid(format!(
+                "There isn't enough free disk space to back up the world: it needs about {}, and {} is free.",
+                gb(need),
+                gb(free)
+            )))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Free space on the drive the folder is on, if Windows says.
+#[cfg(windows)]
+pub fn free_space(folder: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let wide: Vec<u16> = folder.as_os_str().encode_wide().chain([0]).collect();
+    let mut free = 0u64;
+    // SAFETY: a zero-terminated path and one valid out pointer; the rest may be null.
+    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) };
+    (ok != 0).then_some(free)
+}
+
+#[cfg(not(windows))]
+pub fn free_space(_folder: &Path) -> Option<u64> {
+    None
+}
+
 /// (stamp, number) of a backup of this world that the schedule made, from its
 /// name alone: `<level>-YYYY-MM-DD_HH-MM-SS-auto[-n].zip`.
 fn auto_stamp<'a>(file: &'a str, level_name: &str) -> Option<(&'a str, u32)> {
@@ -399,6 +452,19 @@ mod tests {
         assert!(!s.join(BACKUPS_FOLDER).join("replaced-t").exists());
         assert!(backup(&s, "nope", "t", false, &mut |_| {}).is_err());
         assert!(backup(&s, "../world", "t", false, &mut |_| {}).is_err());
+        let _ = fs::remove_dir_all(s);
+    }
+
+    #[test]
+    fn a_backup_needs_room() {
+        let s = temp("room");
+        write(&s, "world/level.dat", "12345");
+        write(&s, "world_nether/DIM-1/r.mca", "123");
+        write(&s, "mods/a.jar", "not the world");
+        assert_eq!(world_size(&s, "world"), 8);
+        assert!(check_room(&s, "world", None).is_ok());
+        assert!(check_room(&s, "world", Some(u64::MAX)).is_ok());
+        assert!(check_room(&s, "world", Some(1000)).unwrap_err().to_string().contains("enough free disk space"));
         let _ = fs::remove_dir_all(s);
     }
 
