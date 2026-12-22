@@ -163,6 +163,9 @@ pub struct BuddySave {
     /// The scene for it on Home has played.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub night_played: bool,
+    /// When it was named at its hatch (seconds since 1970; 0: before this was
+    /// kept). A wipe from before then leaves it be.
+    pub hatched_at: u64,
 }
 
 /// How the player and the buddy met. The answers and traits are never sent
@@ -378,6 +381,9 @@ pub struct Settings {
     pub account: Option<Me>,
     /// The account (`Me::key`) `buddy` belongs to. Empty: nobody's yet.
     pub buddy_of: String,
+    /// The newest of the owner's buddy wipes (`Wipe::number`) this PC has
+    /// been through.
+    pub buddy_wipe: u32,
     /// The site said friends can sign in (the last thing heard). Until then
     /// Banada shows nothing of it, and buddies go by the install id.
     pub sign_in_ready: bool,
@@ -485,6 +491,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         buddy: fields.remove("buddy").map(lenient_buddy).unwrap_or_default(),
         account: take(&mut fields, "account"),
         buddy_of: take(&mut fields, "buddy_of"),
+        buddy_wipe: take(&mut fields, "buddy_wipe"),
         sign_in_ready: take(&mut fields, "sign_in_ready"),
         sign_in_needed: take(&mut fields, "sign_in_needed"),
         door_later: take(&mut fields, "door_later"),
@@ -535,6 +542,7 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
         made: read(take("made")),
         hats_set: read(take("hats_set")),
         reroll: read(take("reroll")),
+        hatched_at: read(take("hatched_at")),
     }
 }
 

@@ -7,8 +7,8 @@
 //!   (`buddies`; also sent by the site server).
 //! * **Help alerts:** "Request help", a "Send to Thomas" report or a failed install makes the
 //!   bot DM the owner (sent by the site server, `banada-server`, as it stores them).
-//! * **Signing in:** the site server asks whether someone is in the owner's Discord server,
-//!   which lets them in without waiting (`accounts`).
+//! * **Signing in:** the site server asks whether someone is in the owner's Discord server
+//!   and which roles they have: the role he chose lets them in without waiting (`accounts`).
 //! * **Server status:** the admin tells the bot whether the Minecraft server
 //!   is up and who's on, for the bot's `/server` command.
 //!
@@ -174,11 +174,23 @@ impl BotLink {
         Ok(format!("Posted a test in #{}.", answer["channel"].as_str().unwrap_or("the updates channel")))
     }
 
-    /// Is this Discord user in the owner's server? `Err`: the bot is off, or
-    /// can't tell.
-    pub fn is_member(&self, discord_id: &str) -> Result<bool, String> {
+    /// Is this Discord user in the owner's server, and with which roles?
+    /// `Err`: the bot is off, or can't tell.
+    pub fn member(&self, discord_id: &str) -> Result<Member, String> {
         let answer = self.call(reqwest::Method::GET, &format!("member/{discord_id}"), None)?;
-        answer["member"].as_bool().ok_or_else(|| "The Discord bot's answer makes no sense.".into())
+        serde_json::from_value(answer).map_err(|_| "The Discord bot's answer makes no sense.".into())
+    }
+
+    /// The roles of the owner's server, highest first.
+    pub fn roles(&self) -> Result<Vec<GuildRole>, String> {
+        let answer = self.call(reqwest::Method::GET, "roles", None).map_err(|why| {
+            if why.contains("doesn't know Banada yet") {
+                "The Discord bot can't list roles yet. Update and restart the bot.".to_owned()
+            } else {
+                why
+            }
+        })?;
+        serde_json::from_value(answer).map_err(|_| "The Discord bot's answer makes no sense.".into())
     }
 
     pub fn announce(&self, a: &Announcement) -> Result<(), String> {
@@ -205,6 +217,29 @@ impl BotLink {
         self.call(reqwest::Method::PUT, "status", Some(&serde_json::to_value(s).map_err(|e| e.to_string())?))
             .map(|_| ())
     }
+}
+
+/// What the bot knows about one Discord user.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Member {
+    pub member: bool,
+    /// The ids of their roles. `None`: they aren't a member, or the bot is too
+    /// old to say, which is never the same as having none.
+    #[serde(default)]
+    pub roles: Option<Vec<String>>,
+}
+
+/// A role of the owner's server.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct GuildRole {
+    pub id: String,
+    pub name: String,
+    /// "#rrggbb".
+    #[serde(default)]
+    pub color: String,
+    /// Members can get it by themselves through the bot.
+    #[serde(default, rename = "selfAssign")]
+    pub self_assign: bool,
 }
 
 // ---------------------------------------------------------------- pack updates

@@ -11,7 +11,10 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use banada_admin::help::{self, Request};
+use banada_admin::{
+    accounts::Accounts,
+    help::{self, Request},
+};
 use banada_core::remote_help;
 use banada_ui as kit;
 use eframe::egui::{self, Margin, RichText, UserAttentionType, ViewportCommand};
@@ -24,7 +27,9 @@ const LOOK_EVERY: Duration = Duration::from_secs(3);
 #[derive(Default)]
 pub struct HelpDesk {
     looked: Option<Instant>,
-    waiting: Vec<(Request, String)>,
+    /// (The request, who it is, true if they signed in and the owner never
+    /// named them.)
+    waiting: Vec<(Request, String, bool)>,
     /// Sessions already announced by flashing the taskbar.
     announced: BTreeSet<String>,
     /// Passwords of sessions connected to, by session: only here, never on
@@ -72,6 +77,7 @@ pub fn tick(app: &mut App, ctx: &egui::Context) {
         return;
     }
     let labels = help::names(&dir);
+    let accounts = Accounts::read(&dir).unwrap_or_default();
     for request in &requests {
         if request.password.is_some() && desk.announced.insert(request.session.clone()) {
             crate::log::info(format!("{} wants help", help::name(&labels, request)));
@@ -79,10 +85,20 @@ pub fn tick(app: &mut App, ctx: &egui::Context) {
         }
     }
     let named = |r: Request| {
-        let name = help::name(&labels, &r);
-        (r, name)
+        let (discord, unnamed) = signed_in_as(&accounts, &r.id);
+        let name = format!("{}{discord}", help::name(&labels, &r));
+        (r, name, unnamed)
     };
     desk.waiting = requests.into_iter().map(named).collect();
+}
+
+/// For whoever is signed in on this PC: " (@username)" to put after their
+/// name, and whether the owner never named them (the name is then their own
+/// choice, from Discord).
+pub fn signed_in_as(accounts: &Accounts, install_id: &str) -> (String, bool) {
+    let Some(account) = accounts.of_device(install_id).map(|id| &accounts.accounts[id]) else { return (String::new(), false) };
+    let discord = if account.username.is_empty() { String::new() } else { format!(" (@{})", account.username) };
+    (discord, account.label.is_none())
 }
 
 fn ago(asked: u64) -> String {
@@ -122,8 +138,8 @@ pub fn banner(app: &mut App, ui: &mut egui::Ui) {
                 .inner_margin(Margin::symmetric(24, 8)),
         )
         .show(ui, |ui| {
-            for (request, name) in &desk.waiting {
-                row(ui, desk, request, name, &mut todo);
+            for (request, name, unnamed) in &desk.waiting {
+                row(ui, desk, request, name, *unnamed, &mut todo);
             }
         });
     if let Some(todo) = todo {
@@ -134,9 +150,9 @@ pub fn banner(app: &mut App, ui: &mut egui::Ui) {
 /// The same friends as cards, with what their PC looks like (`about`).
 pub fn cards(desk: &HelpDesk, ui: &mut egui::Ui, about: impl Fn(&mut egui::Ui, &Request)) -> Option<Do> {
     let mut todo = None;
-    for (request, name) in &desk.waiting {
+    for (request, name, unnamed) in &desk.waiting {
         kit::card(ui, |ui| {
-            row(ui, desk, request, name, &mut todo);
+            row(ui, desk, request, name, *unnamed, &mut todo);
             about(ui, request);
         });
         ui.add_space(12.0);
@@ -145,7 +161,7 @@ pub fn cards(desk: &HelpDesk, ui: &mut egui::Ui, about: impl Fn(&mut egui::Ui, &
 }
 
 /// One friend: what they want or how it goes, and the buttons.
-fn row(ui: &mut egui::Ui, desk: &HelpDesk, request: &Request, name: &str, todo: &mut Option<Do>) {
+fn row(ui: &mut egui::Ui, desk: &HelpDesk, request: &Request, name: &str, unnamed: bool, todo: &mut Option<Do>) {
     let connecting = desk.connecting.as_ref().is_some_and(|(s, _)| *s == request.session);
     let error = desk.error.as_ref().filter(|(s, _)| *s == request.session).map(|(_, why)| why);
     let new = request.password.is_some();
@@ -162,6 +178,9 @@ fn row(ui: &mut egui::Ui, desk: &HelpDesk, request: &Request, name: &str, todo: 
                 (None, false) => format!("Helping {name}. Close the RustDesk window when you're done."),
             };
             ui.label(RichText::new(words).color(if error.is_some() { kit::ERROR } else { kit::TEXT }));
+            if unnamed {
+                ui.label(RichText::new("not named by you").size(12.0).color(kit::MUTED));
+            }
         },
         |ui| {
             // Right to left: the first button added is the rightmost.

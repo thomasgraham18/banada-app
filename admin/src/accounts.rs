@@ -1,7 +1,10 @@
 //! Who a friend really is: their Discord account (`banada_core::account`).
 //!
-//! An account is approved once, by the owner or by being in his Discord
-//! server, and every PC they sign in from follows. Only what friends share
+//! An account is approved once, by the owner or by having the role he chose in
+//! his Discord server, and every PC they sign in from follows. An approval that
+//! came from the role ends when they lose it or leave (the site server looks
+//! about daily); one the owner removes stays removed until he approves again.
+//! Only the bot's definite answer changes anything. Only what friends share
 //! asks for it (the lineup, Request help, Send files); packs still go by
 //! install id (`access`), so a PC that joins an approved account is added
 //! there too.
@@ -40,6 +43,8 @@ const SETTINGS: &str = "discord-signin.json";
 const DAY: u64 = 86_400;
 /// A session ends this long after it was last used.
 pub const SESSION_FOR: u64 = 90 * DAY;
+/// How long an automatic approval goes on before the bot is asked again.
+pub const CHECK_EVERY: u64 = DAY;
 
 /// The owner's settings for signing in: `<workspace>\discord-signin.json`,
 /// apart from the site and never served.
@@ -53,12 +58,49 @@ pub struct SignInSettings {
     // grace in `authorize` once every friend has signed in.
     #[serde(default)]
     pub required: bool,
+    /// Who has this role in the owner's Discord server is approved without
+    /// asking him. `None`: he approves everyone himself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<ChosenRole>,
+}
+
+/// A role of the owner's Discord server, as he picked it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChosenRole {
+    /// What it is matched by, always.
+    pub id: String,
+    /// What it was called when picked: only ever shown.
+    pub name: String,
+}
+
+/// What the bot said about someone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Heard {
+    /// In the owner's Discord server.
+    pub member: bool,
+    /// The chosen role it was asked about.
+    pub role: Option<ChosenRole>,
+    /// Whether they have it. `None`: the bot can't tell (an older bot, or the
+    /// role is gone from the server), or no role is chosen.
+    pub has_role: Option<bool>,
+}
+
+impl Heard {
+    /// Enough to go by? A member whose role can't be told is not.
+    pub fn is_definite(&self) -> bool {
+        !self.member || self.role.is_none() || self.has_role.is_some()
+    }
+
+    /// Definitely nothing that approves anyone by itself any more.
+    fn refuses(&self) -> bool {
+        !self.member || self.has_role == Some(false)
+    }
 }
 
 /// Never the secret, wherever this gets printed.
 impl std::fmt::Debug for SignInSettings {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "SignInSettings {{ set_up: {}, required: {} }}", self.is_set_up(), self.required)
+        write!(f, "SignInSettings {{ set_up: {}, required: {}, role: {:?} }}", self.is_set_up(), self.required, self.role)
     }
 }
 
@@ -103,6 +145,19 @@ impl Profile {
     }
 }
 
+/// Why an account is approved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ApprovedBy {
+    /// Has the chosen role: it ends when they lose it or leave the server.
+    Role,
+    /// Approved under the earlier rule, for being in the server. Never given
+    /// any more; it ends when they leave, or lack a role chosen since.
+    Membership,
+    /// The owner said so: it ends only when he says so.
+    Owner,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Account {
     /// The name on Discord, and the unique one below it.
@@ -116,6 +171,24 @@ pub struct Account {
     pub label: Option<String>,
     #[serde(default)]
     pub approved: bool,
+    /// Set by `Accounts::read` for a file from before it was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved_by: Option<ApprovedBy>,
+    /// The owner removed their approval: only he can give it back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub denied: bool,
+    /// When the bot last gave a definite answer about them (0: never).
+    #[serde(default)]
+    pub checked: u64,
+    /// The id of the role chosen then: another one now means they are due again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_role: Option<String>,
+    /// The name of the role that approved them (`ApprovedBy::Role`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved_role: Option<String>,
+    /// Their Minecraft account, once they link one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minecraft: Option<MinecraftLink>,
     #[serde(default)]
     pub blocked: bool,
     /// In the owner's Discord server, as of the last time the bot could say.
@@ -134,6 +207,52 @@ impl Account {
     pub fn name(&self) -> &str {
         self.label.as_deref().unwrap_or(&self.discord_name)
     }
+
+    /// May they play on the owner's Minecraft server? Only with his own
+    /// approval or the chosen role.
+    pub fn may_play(&self) -> bool {
+        self.approved && !self.blocked && matches!(self.approved_by, Some(ApprovedBy::Role | ApprovedBy::Owner))
+    }
+
+    /// Was the approval (held or ended) given without the owner saying so?
+    fn automatic(&self) -> bool {
+        matches!(self.approved_by, Some(ApprovedBy::Role | ApprovedBy::Membership))
+    }
+
+    /// The bot said something about them. An answer that isn't definite
+    /// changes no approval. True if the approval was just given or taken.
+    fn heard_from_bot(&mut self, heard: &Heard, now: u64) -> bool {
+        self.member = Some(heard.member);
+        if !heard.is_definite() {
+            return false;
+        }
+        self.checked = now;
+        self.checked_role = heard.role.as_ref().map(|r| r.id.clone());
+        let was = self.approved;
+        if heard.refuses() {
+            if self.automatic() {
+                self.approved = false;
+            }
+        } else if let (Some(true), Some(role)) = (heard.has_role, &heard.role) {
+            // The owner's own approval stays his.
+            if !self.denied && !(self.approved && self.approved_by == Some(ApprovedBy::Owner)) {
+                (self.approved, self.approved_by) = (true, Some(ApprovedBy::Role));
+                self.approved_role = Some(role.name.clone());
+            }
+        }
+        was != self.approved
+    }
+}
+
+/// A friend's Minecraft account, kept with theirs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MinecraftLink {
+    #[serde(default)]
+    pub uuid: Option<String>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub changes: Vec<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -194,7 +313,15 @@ impl Accounts {
     /// an error, so nothing is written over a file that couldn't be read.
     pub fn read(dir: &Path) -> Result<Accounts, String> {
         match fs::read(path(dir)) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("accounts.json is damaged ({e})")),
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map(|mut all: Accounts| {
+                    for a in all.accounts.values_mut() {
+                        let by = if a.member == Some(true) { ApprovedBy::Membership } else { ApprovedBy::Owner };
+                        a.approved_by.get_or_insert(by);
+                    }
+                    all
+                })
+                .map_err(|e| format!("accounts.json is damaged ({e})")),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Accounts::default()),
             Err(e) => Err(format!("accounts.json couldn't be read ({e})")),
         }
@@ -250,6 +377,40 @@ fn approve_devices(dir: &Path, devices: &[String]) -> std::io::Result<()> {
     access.save(dir)
 }
 
+/// The PCs of an account that lost its approval get no more packs. Needs the
+/// lock.
+fn revoke_devices(dir: &Path, devices: &[String]) -> std::io::Result<()> {
+    let mut access = Access::read(dir).map_err(std::io::Error::other)?;
+    if !devices.iter().any(|d| access.is_approved(d)) {
+        return Ok(());
+    }
+    for device in devices {
+        access.set_approved(device, false)?;
+    }
+    access.save(dir)
+}
+
+/// Somebody just let in gets the name the owner had given one of `devices`,
+/// if he hasn't named the account itself. `old_name`: what they were called on
+/// Discord, which is no name of his.
+fn take_name(account: &mut Account, devices: &[String], old_name: &str, labels: &BTreeMap<String, String>) {
+    if account.label.is_none() {
+        let his = |l: &&String| **l != account.discord_name && **l != old_name;
+        account.label = devices.iter().filter_map(|d| labels.get(d)).find(his).cloned();
+    }
+}
+
+/// Everything else in Banada Admin names a PC by its label.
+fn label_devices(dir: &Path, account: &Account) -> std::io::Result<()> {
+    let labels = usage::load_labels(dir);
+    for device in &account.devices {
+        if labels.get(device).map(String::as_str) != Some(account.name()) {
+            usage::set_label(dir, device, account.name())?;
+        }
+    }
+    Ok(())
+}
+
 fn unknown() -> std::io::Error {
     std::io::Error::other("nobody with that Discord account has signed in")
 }
@@ -258,21 +419,42 @@ fn unknown() -> std::io::Error {
 #[derive(Debug)]
 pub enum NoEntry {
     Blocked,
+    /// Somebody else is signed in on this PC, and it didn't sign out.
+    OtherAccount,
     File(std::io::Error),
 }
 
-/// `profile` signed in on the PC `install_id`. `member`: in the owner's
-/// Discord server, if the bot could say. Returns the new session's token.
-pub fn sign_in(dir: &Path, install_id: &str, profile: &Profile, member: Option<bool>, now: u64) -> Result<String, NoEntry> {
+/// `profile` signed in on the PC `install_id`. `heard`: what the bot said
+/// about them, if it could. `holding`: the session the PC already
+/// had, if it sent one. Returns the new session's token.
+///
+/// Knowing an install id is not enough to get anything: it moves no approval
+/// to an account, and it can't push out somebody who is signed in there.
+pub fn sign_in(
+    dir: &Path,
+    install_id: &str,
+    profile: &Profile,
+    heard: Option<&Heard>,
+    holding: Option<&str>,
+    now: u64,
+) -> Result<String, NoEntry> {
     let done = change(dir, |all| {
         if all.accounts.get(&profile.id).is_some_and(|a| a.blocked) {
-            return Ok(None);
+            return Ok(Err(NoEntry::Blocked));
         }
         let before = all.of_device(install_id).cloned();
-        // A PC brings its name and approval along the first time only: one
-        // that was somebody else's says nothing about who signs in now.
-        let first_time = before.is_none();
-        if before.as_ref().is_some_and(|b| *b != profile.id) {
+        let moved = before.as_ref().is_some_and(|b| *b != profile.id);
+        if moved {
+            let theirs: Vec<&String> = all
+                .sessions
+                .iter()
+                .filter(|(_, s)| s.device == install_id && Some(&s.account) == before.as_ref() && !s.over(now))
+                .map(|(key, _)| key)
+                .collect();
+            let held = holding.map(hash);
+            if !theirs.is_empty() && !held.is_some_and(|h| theirs.contains(&&h)) {
+                return Ok(Err(NoEntry::OtherAccount));
+            }
             for a in all.accounts.values_mut() {
                 a.devices.retain(|d| d != install_id);
             }
@@ -287,42 +469,47 @@ pub fn sign_in(dir: &Path, install_id: &str, profile: &Profile, member: Option<b
             avatar: None,
             label: None,
             approved: false,
+            approved_by: Some(ApprovedBy::Owner),
+            denied: false,
+            checked: 0,
+            checked_role: None,
+            approved_role: None,
+            minecraft: None,
             blocked: false,
             member: None,
             devices: Vec::new(),
             buddy_seed: if seed_taken { new_install_id() } else { install_id.to_owned() },
             created: now,
         });
-        account.discord_name = profile.global_name.clone().unwrap_or_else(|| profile.username.clone());
+        let old_name = std::mem::replace(&mut account.discord_name, profile.global_name.clone().unwrap_or_else(|| profile.username.clone()));
         account.username = profile.username.clone();
         account.avatar = profile.avatar.clone();
-        account.member = member.or(account.member);
-        account.approved |= member == Some(true);
-        let labels = usage::load_labels(dir);
-        if first_time {
-            account.approved |= Access::read(dir).is_ok_and(|a| a.is_approved(install_id));
-            account.label = account.label.take().or_else(|| labels.get(install_id).cloned());
+        if let Some(heard) = heard {
+            account.heard_from_bot(heard, now);
         }
         if !account.devices.iter().any(|d| d == install_id) {
             account.devices.push(install_id.to_owned());
         }
-        // Everything else in Banada Admin names a PC by its label.
-        if labels.get(install_id).map(String::as_str) != Some(account.name()) {
+        let labels = usage::load_labels(dir);
+        // A PC that was somebody else's has their name on it.
+        if account.approved && !moved {
+            take_name(account, &[install_id.to_owned()], &old_name, &labels);
+        }
+        // Somebody who isn't let in yet doesn't rename a PC the owner named.
+        if account.approved || moved || !labels.contains_key(install_id) {
             usage::set_label(dir, install_id, account.name())?;
         }
         if account.approved {
             approve_devices(dir, &account.devices)?;
+        } else if account.denied || (account.automatic() && heard.is_some_and(Heard::refuses)) {
+            revoke_devices(dir, &account.devices)?;
         }
         let token = random_secret()?;
         let session = Session { account: profile.id.clone(), device: install_id.to_owned(), created: now, used: now };
         all.sessions.insert(hash(&token), session);
-        Ok(Some(token))
+        Ok(Ok(token))
     });
-    match done {
-        Ok(Some(token)) => Ok(token),
-        Ok(None) => Err(NoEntry::Blocked),
-        Err(e) => Err(NoEntry::File(e)),
-    }
+    done.map_err(NoEntry::File)?
 }
 
 /// The app's "Sign out": its session ends. The PC stays theirs.
@@ -341,14 +528,63 @@ pub fn sign_out_device(dir: &Path, install_id: &str) -> std::io::Result<()> {
     })
 }
 
-/// Let someone in: the account and all its PCs.
-pub fn approve(dir: &Path, id: &str, member: Option<bool>) -> std::io::Result<()> {
+/// The owner lets someone in: the account and all its PCs, until he says
+/// otherwise.
+pub fn approve(dir: &Path, id: &str) -> std::io::Result<()> {
     change(dir, |all| {
         let a = all.accounts.get_mut(id).ok_or_else(unknown)?;
-        a.member = member.or(a.member);
-        a.approved = true;
+        (a.approved, a.approved_by, a.denied) = (true, Some(ApprovedBy::Owner), false);
+        let name = a.discord_name.clone();
+        take_name(a, &a.devices.clone(), &name, &usage::load_labels(dir));
+        label_devices(dir, a)?;
         approve_devices(dir, &a.devices)
     })
+}
+
+/// The owner takes an approval back. It stays gone, also for someone with the
+/// chosen role, until he approves them again.
+pub fn unapprove(dir: &Path, id: &str) -> std::io::Result<()> {
+    change(dir, |all| {
+        let a = all.accounts.get_mut(id).ok_or_else(unknown)?;
+        (a.approved, a.denied) = (false, true);
+        revoke_devices(dir, &a.devices)
+    })
+}
+
+/// The bot answered about someone: with the chosen role they are let in
+/// (unless the owner said no), and whoever was let in without him and
+/// definitely lacks it, or left the server, is not any more.
+pub fn heard(dir: &Path, id: &str, heard: &Heard, now: u64) -> std::io::Result<()> {
+    change(dir, |all| {
+        let a = all.accounts.get_mut(id).ok_or_else(unknown)?;
+        let changed = a.heard_from_bot(heard, now);
+        if changed && a.approved {
+            let name = a.discord_name.clone();
+            take_name(a, &a.devices.clone(), &name, &usage::load_labels(dir));
+            label_devices(dir, a)?;
+            approve_devices(dir, &a.devices)
+        } else if changed {
+            revoke_devices(dir, &a.devices)
+        } else {
+            Ok(())
+        }
+    })
+}
+
+/// Those approved without the owner whom to ask the bot about: not for a day,
+/// or not since another role was chosen (`role`, its id). The latter come
+/// first and are marked `true`; then the longest ago first.
+pub fn due_for_check(dir: &Path, now: u64, role: Option<&str>) -> Vec<(String, bool)> {
+    let Ok(all) = Accounts::read(dir) else { return Vec::new() };
+    let mut due: Vec<(bool, u64, String)> = all
+        .accounts
+        .into_iter()
+        .filter(|(_, a)| a.approved && !a.blocked && a.automatic())
+        .map(|(id, a)| (role.is_some() && a.checked_role.as_deref() != role, a.checked, id))
+        .filter(|(changed, checked, _)| *changed || now.saturating_sub(*checked) >= CHECK_EVERY)
+        .collect();
+    due.sort_by(|a, b| (!a.0, a.1, &a.2).cmp(&(!b.0, b.1, &b.2)));
+    due.into_iter().map(|(changed, _, id)| (id, changed)).collect()
 }
 
 /// Block or unblock someone: the account and all its PCs (`block`).
@@ -429,16 +665,15 @@ pub fn authorize(
     let id = install_id.filter(|id| is_valid_install_id(id));
     let all = Accounts::read(dir).map_err(|_| Refusal::Trouble)?;
     let Some(token) = token else {
+        // A PC somebody signed in on is theirs: from then on only their
+        // session counts, not the install id.
+        if let Some(account) = id.and_then(|id| all.of_device(id)) {
+            return Err(if all.accounts[account].blocked { Refusal::No } else { Refusal::SignIn });
+        }
         // The grace of this first release: an approved PC is a friend too.
         return match id {
             _ if required => Err(Refusal::SignIn),
-            Some(id) if access.is_approved(id) => {
-                let account = all.of_device(id).cloned();
-                if account.as_ref().is_some_and(|a| all.accounts[a].blocked) {
-                    return Err(Refusal::No);
-                }
-                Ok(Friend { install_id: id.to_owned(), account })
-            }
+            Some(id) if access.is_approved(id) => Ok(Friend { install_id: id.to_owned(), account: None }),
             _ => Err(Refusal::No),
         };
     };
@@ -519,6 +754,42 @@ mod tests {
         Profile { id: "1000002".into(), username: "jo".into(), ..Profile::default() }
     }
 
+    fn role(id: &str) -> ChosenRole {
+        ChosenRole { id: id.into(), name: "the boys".into() }
+    }
+
+    /// A member, asked about the role "900": has it, hasn't, or can't tell.
+    fn member(has_role: Option<bool>) -> Heard {
+        Heard { member: true, role: Some(role("900")), has_role }
+    }
+
+    fn holder() -> Heard {
+        member(Some(true))
+    }
+
+    fn gone() -> Heard {
+        Heard { member: false, role: Some(role("900")), has_role: None }
+    }
+
+    /// No role is chosen.
+    fn no_role(member: bool) -> Heard {
+        Heard { member, role: None, has_role: None }
+    }
+
+    fn get(dir: &Path) -> Account {
+        Accounts::read(dir).unwrap().accounts["1000001"].clone()
+    }
+
+    /// As the earlier rule left it: approved for being in the server.
+    fn approved_as_member(dir: &Path) {
+        change(dir, |all| {
+            let a = all.accounts.get_mut("1000001").unwrap();
+            (a.approved, a.approved_by, a.member) = (true, Some(ApprovedBy::Membership), Some(true));
+            approve_devices(dir, &a.devices)
+        })
+        .unwrap();
+    }
+
     fn approve_pc(dir: &Path, id: &str) {
         let mut access = Access::read(dir).unwrap();
         access.set_approved(id, true).unwrap();
@@ -532,7 +803,7 @@ mod tests {
     #[test]
     fn a_session_is_one_pcs_and_only_its_hash_is_kept() {
         let dir = tmp("session");
-        let token = sign_in(&dir, DESK, &sam(), Some(true), NOW).unwrap();
+        let token = sign_in(&dir, DESK, &sam(), Some(&holder()), None, NOW).unwrap();
         let file = fs::read_to_string(path(&dir)).unwrap();
         assert!(!file.contains(&token) && file.contains(&hash(&token)));
         let friend = asks(&dir, DESK, Some(&token), NOW).unwrap();
@@ -545,24 +816,23 @@ mod tests {
         assert!(asks(&dir, DESK, Some(&token), later + SESSION_FOR).is_ok());
         assert_eq!(asks(&dir, DESK, Some(&token), later + 3 * SESSION_FOR), Err(Refusal::SignIn));
         // Signing in again replaces it, signing out ends it.
-        let second = sign_in(&dir, DESK, &sam(), None, NOW).unwrap();
+        let second = sign_in(&dir, DESK, &sam(), None, None, NOW).unwrap();
         assert_eq!(asks(&dir, DESK, Some(&token), NOW), Err(Refusal::SignIn));
         sign_out(&dir, &second).unwrap();
         assert_eq!(asks(&dir, DESK, Some(&second), NOW), Err(Refusal::SignIn));
-        let third = sign_in(&dir, DESK, &sam(), None, NOW).unwrap();
+        let third = sign_in(&dir, DESK, &sam(), None, None, NOW).unwrap();
         sign_out_device(&dir, DESK).unwrap();
         assert_eq!(asks(&dir, DESK, Some(&third), NOW), Err(Refusal::SignIn));
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn a_known_pc_brings_its_name_approval_and_buddy() {
+    fn a_members_pc_brings_its_name_and_buddy() {
         let dir = tmp("link");
         approve_pc(&dir, DESK);
         usage::set_label(&dir, DESK, "Sam").unwrap();
-        // The bot was off: nobody said whether they're a member.
-        sign_in(&dir, DESK, &sam(), None, NOW).unwrap();
-        let token = sign_in(&dir, LAPTOP, &sam(), None, NOW + 5).unwrap();
+        sign_in(&dir, DESK, &sam(), Some(&holder()), None, NOW).unwrap();
+        let token = sign_in(&dir, LAPTOP, &sam(), None, None, NOW + 5).unwrap();
         assert!(asks(&dir, LAPTOP, Some(&token), NOW).is_ok(), "approved once, every PC follows");
         assert!(Access::read(&dir).unwrap().is_approved(LAPTOP), "for packs too");
         assert_eq!(usage::load_labels(&dir).get(LAPTOP).map(String::as_str), Some("Sam"));
@@ -583,16 +853,194 @@ mod tests {
         let dir = tmp("other");
         approve_pc(&dir, DESK);
         usage::set_label(&dir, DESK, "Sam").unwrap();
-        let sams = sign_in(&dir, DESK, &sam(), None, NOW).unwrap();
-        let jos = sign_in(&dir, DESK, &jo(), None, NOW).unwrap();
+        let sams = sign_in(&dir, DESK, &sam(), Some(&holder()), None, NOW).unwrap();
+        // While Sam is signed in there, only with Sam's session.
+        assert!(matches!(sign_in(&dir, DESK, &jo(), Some(&holder()), None, NOW), Err(NoEntry::OtherAccount)));
+        assert!(matches!(sign_in(&dir, DESK, &jo(), Some(&holder()), Some("made-up"), NOW), Err(NoEntry::OtherAccount)));
+        assert!(asks(&dir, DESK, Some(&sams), NOW).is_ok(), "Sam's session goes on");
+        assert!(!Accounts::read(&dir).unwrap().accounts.contains_key("1000002"));
+        let jos = sign_in(&dir, DESK, &jo(), None, Some(&sams), NOW).unwrap();
         assert_eq!(asks(&dir, DESK, Some(&sams), NOW), Err(Refusal::SignIn));
         assert_eq!(asks(&dir, DESK, Some(&jos), NOW), Err(Refusal::Waiting("1000002".into())), "Sam's approval isn't Jo's");
         let all = Accounts::read(&dir).unwrap();
         assert_eq!(all.accounts["1000002"].name(), "jo");
         assert_ne!(all.accounts["1000002"].buddy_seed, DESK, "nor is Sam's buddy");
         assert_eq!(all.of_device(DESK).map(String::as_str), Some("1000002"));
-        approve(&dir, "1000002", None).unwrap();
+        approve(&dir, "1000002").unwrap();
         assert!(asks(&dir, DESK, Some(&jos), NOW).is_ok());
+        // Signed out (or run out), the PC can move on.
+        sign_out(&dir, &jos).unwrap();
+        assert!(sign_in(&dir, DESK, &sam(), None, None, NOW).is_ok());
+        assert!(sign_in(&dir, DESK, &jo(), None, None, NOW + SESSION_FOR + DAY).is_ok());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_approved_pc_does_not_let_its_first_account_in() {
+        let dir = tmp("claim");
+        approve_pc(&dir, DESK);
+        usage::set_label(&dir, DESK, "Sam").unwrap();
+        for said in [None, Some(gone()), Some(member(Some(false))), Some(member(None)), Some(no_role(true))] {
+            let token = sign_in(&dir, DESK, &jo(), said.as_ref(), None, NOW).unwrap();
+            assert_eq!(asks(&dir, DESK, Some(&token), NOW), Err(Refusal::Waiting("1000002".into())));
+            assert_eq!(usage::load_labels(&dir)[DESK], "Sam", "the owner's name stays");
+            assert_eq!(Accounts::read(&dir).unwrap().accounts["1000002"].label, None);
+        }
+        // Once the owner says yes, the name goes with the account.
+        approve(&dir, "1000002").unwrap();
+        assert_eq!(Accounts::read(&dir).unwrap().accounts["1000002"].name(), "Sam");
+        assert_eq!(usage::load_labels(&dir)[DESK], "Sam");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_roles_approval_ends_with_the_role_and_comes_back_with_it() {
+        let dir = tmp("role");
+        let token = sign_in(&dir, DESK, &sam(), Some(&holder()), None, NOW).unwrap();
+        let friend = |dir: &Path| asks(dir, DESK, Some(&token), NOW);
+        let a = get(&dir);
+        assert_eq!((a.approved_by, a.approved_role.as_deref(), a.checked_role.as_deref()), (Some(ApprovedBy::Role), Some("the boys"), Some("900")));
+        assert!(a.may_play() && friend(&dir).is_ok() && Access::read(&dir).unwrap().is_approved(DESK));
+        let due = |now| due_for_check(&dir, now, Some("900"));
+        assert_eq!(due(NOW + CHECK_EVERY - 1), []);
+        assert_eq!(due(NOW + CHECK_EVERY), [("1000001".to_owned(), false)]);
+        heard(&dir, "1000001", &holder(), NOW + CHECK_EVERY).unwrap();
+        assert!(friend(&dir).is_ok() && due(NOW + CHECK_EVERY + 1).is_empty());
+
+        // Can't tell changes nothing, and they stay due.
+        heard(&dir, "1000001", &member(None), NOW + 2 * CHECK_EVERY).unwrap();
+        assert!(friend(&dir).is_ok() && get(&dir).checked == NOW + CHECK_EVERY);
+        // Without the role, or out of the server: out, and no packs either.
+        for (n, said) in [member(Some(false)), gone()].iter().enumerate() {
+            let now = NOW + (3 + n as u64) * CHECK_EVERY;
+            heard(&dir, "1000001", said, now).unwrap();
+            assert_eq!(friend(&dir), Err(Refusal::Waiting("1000001".into())));
+            assert!(!Access::read(&dir).unwrap().is_approved(DESK));
+            let a = get(&dir);
+            assert_eq!((a.denied, a.member, a.checked, a.may_play()), (false, Some(said.member), now, false));
+            // Waiting ones aren't looked up by themselves.
+            assert!(due(now + 9 * CHECK_EVERY).is_empty());
+            heard(&dir, "1000001", &holder(), now).unwrap();
+            assert!(friend(&dir).is_ok() && Access::read(&dir).unwrap().is_approved(DESK));
+        }
+        // Signing in without the role ends it too.
+        let token = sign_in(&dir, DESK, &sam(), Some(&member(Some(false))), None, NOW).unwrap();
+        assert_eq!(asks(&dir, DESK, Some(&token), NOW), Err(Refusal::Waiting("1000001".into())));
+        assert!(!Access::read(&dir).unwrap().is_approved(DESK));
+        // The owner's own yes doesn't depend on the server, and is never turned back.
+        approve(&dir, "1000001").unwrap();
+        for said in [holder(), member(Some(false)), gone()] {
+            heard(&dir, "1000001", &said, NOW + 9 * CHECK_EVERY).unwrap();
+            let a = get(&dir);
+            assert_eq!((a.approved, a.approved_by, a.may_play()), (true, Some(ApprovedBy::Owner), true));
+        }
+        assert!(asks(&dir, DESK, Some(&token), NOW).is_ok());
+        assert!(due(NOW + 20 * CHECK_EVERY).is_empty() && due_for_check(&dir, NOW, Some("901")).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn another_role_makes_everyone_due_at_once() {
+        let dir = tmp("changed");
+        sign_in(&dir, DESK, &sam(), Some(&holder()), None, NOW).unwrap();
+        sign_in(&dir, LAPTOP, &jo(), Some(&holder()), None, NOW + 1).unwrap();
+        let other = |has_role| Heard { member: true, role: Some(role("901")), has_role };
+        assert_eq!(due_for_check(&dir, NOW + 2, Some("901")), [("1000001".to_owned(), true), ("1000002".to_owned(), true)]);
+        heard(&dir, "1000001", &other(Some(false)), NOW + 3).unwrap();
+        heard(&dir, "1000002", &other(Some(true)), NOW + 3).unwrap();
+        assert!(!get(&dir).approved && Accounts::read(&dir).unwrap().accounts["1000002"].approved);
+        assert!(due_for_check(&dir, NOW + 4, Some("901")).is_empty());
+        // With no role chosen, nothing is due early.
+        assert!(due_for_check(&dir, NOW + 4, None).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_server_member_from_the_earlier_rule_stays_until_a_role_says_otherwise() {
+        let dir = tmp("earlier");
+        sign_in(&dir, DESK, &sam(), Some(&no_role(true)), None, NOW).unwrap();
+        assert!(!get(&dir).approved, "being a member lets nobody in any more");
+        approved_as_member(&dir);
+        assert!(!get(&dir).may_play());
+        assert_eq!(due_for_check(&dir, NOW + CHECK_EVERY, None), [("1000001".to_owned(), false)]);
+        heard(&dir, "1000001", &no_role(true), NOW + 1).unwrap();
+        sign_in(&dir, DESK, &sam(), Some(&no_role(true)), None, NOW + 2).unwrap();
+        assert_eq!((get(&dir).approved, get(&dir).approved_by), (true, Some(ApprovedBy::Membership)));
+        // Can't tell: still in.
+        heard(&dir, "1000001", &member(None), NOW + 3).unwrap();
+        assert!(get(&dir).approved);
+        // With the role it becomes the role's.
+        heard(&dir, "1000001", &holder(), NOW + 4).unwrap();
+        assert_eq!((get(&dir).approved_by, get(&dir).may_play()), (Some(ApprovedBy::Role), true));
+        // Without it, or gone, it ends.
+        for said in [member(Some(false)), gone(), no_role(false)] {
+            approved_as_member(&dir);
+            heard(&dir, "1000001", &said, NOW + 5).unwrap();
+            assert_eq!((get(&dir).approved, get(&dir).denied), (false, false), "{said:?}");
+            assert!(!Access::read(&dir).unwrap().is_approved(DESK));
+        }
+        // The owner keeps one for good.
+        approved_as_member(&dir);
+        approve(&dir, "1000001").unwrap();
+        heard(&dir, "1000001", &gone(), NOW + 6).unwrap();
+        assert_eq!((get(&dir).approved, get(&dir).approved_by), (true, Some(ApprovedBy::Owner)));
+        set_blocked(&dir, "1000001", true).unwrap();
+        assert!(!get(&dir).may_play());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_removed_approval_stays_removed() {
+        let dir = tmp("removed");
+        let token = sign_in(&dir, DESK, &sam(), Some(&holder()), None, NOW).unwrap();
+        sign_in(&dir, LAPTOP, &sam(), Some(&holder()), None, NOW).unwrap();
+        unapprove(&dir, "1000001").unwrap();
+        assert!(!Access::read(&dir).unwrap().is_approved(DESK) && !Access::read(&dir).unwrap().is_approved(LAPTOP));
+        assert_eq!(asks(&dir, DESK, Some(&token), NOW), Err(Refusal::Waiting("1000001".into())));
+        // Neither the role nor signing in again brings it back.
+        heard(&dir, "1000001", &holder(), NOW + CHECK_EVERY).unwrap();
+        // A PC approved by itself follows the account it joins.
+        let third = "c".repeat(32);
+        approve_pc(&dir, &third);
+        let again = sign_in(&dir, &third, &sam(), Some(&holder()), None, NOW).unwrap();
+        assert_eq!(asks(&dir, &third, Some(&again), NOW), Err(Refusal::Waiting("1000001".into())));
+        assert!(Access::read(&dir).unwrap().ids.is_empty());
+        approve(&dir, "1000001").unwrap();
+        let a = Accounts::read(&dir).unwrap().accounts["1000001"].clone();
+        assert_eq!((a.approved, a.denied, a.approved_by), (true, false, Some(ApprovedBy::Owner)));
+        assert!(asks(&dir, &third, Some(&again), NOW).is_ok());
+        assert_eq!(Access::read(&dir).unwrap().ids.len(), 3);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_accounts_file_from_before_still_opens() {
+        let dir = tmp("old");
+        let account = |member: &str| {
+            format!(r#"{{"discord_name":"S","approved":true,{member}"devices":["{DESK}"],"buddy_seed":"{DESK}","created":1}}"#)
+        };
+        let file = format!(r#"{{"accounts":{{"1000001":{},"1000002":{}}}}}"#, account(r#""member":true,"#), account(""));
+        fs::write(path(&dir), file).unwrap();
+        let all = Accounts::read(&dir).unwrap();
+        let of = |id: &str| (all.accounts[id].approved, all.accounts[id].approved_by, all.accounts[id].denied, all.accounts[id].checked);
+        assert_eq!(of("1000001"), (true, Some(ApprovedBy::Membership), false, 0));
+        assert_eq!(of("1000002"), (true, Some(ApprovedBy::Owner), false, 0));
+        unapprove(&dir, "1000002").unwrap();
+        let all = Accounts::read(&dir).unwrap();
+        assert!(all.accounts["1000002"].denied && !all.accounts["1000002"].approved);
+        assert_eq!(all.accounts["1000001"].approved_by, Some(ApprovedBy::Membership), "written down now");
+        let one = &all.accounts["1000001"];
+        assert_eq!((&one.minecraft, &one.checked_role, &one.approved_role), (&None, &None, &None));
+        assert!(!fs::read_to_string(path(&dir)).unwrap().contains("minecraft"));
+        // A link with nothing in it yet reads too.
+        let link: MinecraftLink = serde_json::from_str("{}").unwrap();
+        assert_eq!(link, MinecraftLink::default());
+        // So does the sign-in settings file from before roles.
+        fs::write(dir.join(SETTINGS), r#"{"client_secret":"hush","required":true}"#).unwrap();
+        let old = SignInSettings::load(&dir);
+        assert!(old.must_sign_in() && old.role.is_none());
+        SignInSettings { role: Some(role("900")), ..old }.save(&dir).unwrap();
+        assert_eq!(SignInSettings::load(&dir).role, Some(role("900")));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -601,6 +1049,12 @@ mod tests {
         let dir = tmp("grace");
         approve_pc(&dir, DESK);
         assert_eq!(asks(&dir, DESK, None, NOW), Ok(Friend { install_id: DESK.into(), account: None }));
+        assert_eq!(asks(&dir, LAPTOP, None, NOW), Err(Refusal::No));
+        // Somebody's PC has no grace: only their session counts.
+        approve_pc(&dir, LAPTOP);
+        sign_in(&dir, LAPTOP, &sam(), Some(&holder()), None, NOW).unwrap();
+        assert_eq!(asks(&dir, LAPTOP, None, NOW), Err(Refusal::SignIn));
+        set_blocked(&dir, "1000001", true).unwrap();
         assert_eq!(asks(&dir, LAPTOP, None, NOW), Err(Refusal::No));
         let access = Access::read(&dir).unwrap();
         assert_eq!(authorize(&dir, Some(DESK), None, &access, true, NOW), Err(Refusal::SignIn), "after the grace");
@@ -611,17 +1065,17 @@ mod tests {
     #[test]
     fn a_blocked_account_is_out_on_every_pc() {
         let dir = tmp("blocked");
-        let a = sign_in(&dir, DESK, &sam(), Some(true), NOW).unwrap();
-        sign_in(&dir, LAPTOP, &sam(), Some(true), NOW).unwrap();
+        let a = sign_in(&dir, DESK, &sam(), Some(&holder()), None, NOW).unwrap();
+        sign_in(&dir, LAPTOP, &sam(), Some(&holder()), None, NOW).unwrap();
         set_blocked(&dir, "1000001", true).unwrap();
         let list = Blocked::read(&dir).unwrap();
         assert!(list.refuses(Some(DESK), None) && list.refuses(Some(LAPTOP), None));
         assert!(asks(&dir, DESK, Some(&a), NOW).is_err() && asks(&dir, DESK, None, NOW).is_err());
         let third = "c".repeat(32);
-        assert!(matches!(sign_in(&dir, &third, &sam(), Some(true), NOW), Err(NoEntry::Blocked)), "nor on a new one");
+        assert!(matches!(sign_in(&dir, &third, &sam(), Some(&holder()), None, NOW), Err(NoEntry::Blocked)), "nor on a new one");
         set_blocked(&dir, "1000001", false).unwrap();
         assert!(Blocked::read(&dir).unwrap().is_empty());
-        assert!(sign_in(&dir, DESK, &sam(), None, NOW).is_ok());
+        assert!(sign_in(&dir, DESK, &sam(), None, None, NOW).is_ok());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -630,7 +1084,7 @@ mod tests {
         let dir = tmp("damaged");
         fs::write(path(&dir), b"{ not json").unwrap();
         assert_eq!(asks(&dir, DESK, Some("x"), NOW), Err(Refusal::Trouble));
-        assert!(matches!(sign_in(&dir, DESK, &sam(), None, NOW), Err(NoEntry::File(_))));
+        assert!(matches!(sign_in(&dir, DESK, &sam(), None, None, NOW), Err(NoEntry::File(_))));
         assert_eq!(fs::read(path(&dir)).unwrap(), b"{ not json");
         let _ = fs::remove_dir_all(&dir);
     }
@@ -643,7 +1097,7 @@ mod tests {
                 let dir = &dir;
                 s.spawn(move || {
                     let who = Profile { id: format!("200000{n}"), username: format!("p{n}"), ..Profile::default() };
-                    sign_in(dir, &n.to_string().repeat(32), &who, Some(true), NOW).unwrap();
+                    sign_in(dir, &n.to_string().repeat(32), &who, Some(&holder()), None, NOW).unwrap();
                 });
             }
         });
@@ -654,7 +1108,7 @@ mod tests {
 
     #[test]
     fn the_secret_is_never_printed_and_odd_profiles_are_refused() {
-        let s = SignInSettings { client_secret: "hush".into(), required: false };
+        let s = SignInSettings { client_secret: "hush".into(), ..SignInSettings::default() };
         assert!(!format!("{s:?}").contains("hush"));
         let odd = |id: &str| Profile { id: id.into(), ..sam() }.checked();
         assert!(odd("../../x").is_none() && odd("").is_none() && odd("1000001").is_some());

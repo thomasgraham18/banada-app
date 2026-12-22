@@ -75,6 +75,17 @@ impl Games {
         Games { igloo, happy: false, pantry: Default::default(), market: Default::default(), cards: Default::default(), pulse: Default::default(), bricks: Default::default() }
     }
 
+    /// The owner's buddy wipe (`Igloo::wipe`): the pages start afresh too.
+    pub fn wipe(&mut self, everything: bool) {
+        self.igloo.wipe(everything);
+        self.happy = false;
+        self.pantry = Default::default();
+        self.market = Default::default();
+        self.cards = Default::default();
+        self.pulse = Default::default();
+        self.bricks = Default::default();
+    }
+
     /// Banada went to the tray: Brick by Brick's crew is on its own.
     pub fn hidden(&mut self) {
         self.bricks.hidden();
