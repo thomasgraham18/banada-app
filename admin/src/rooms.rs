@@ -168,7 +168,7 @@ impl Store {
         for mut room in paid {
             // Its result, if the restart came before it was told.
             room.paid(room.touched());
-            Self::tell(&self.gate, &mut self.book, &mut room);
+            Self::tell(&mut self.book, &mut room);
             self.unsaved = true;
         }
     }
@@ -178,10 +178,9 @@ impl Store {
         self.ledger.is_some() && !self.blind
     }
 
-    /// Hand a paid pot room's result to the book. A game still held back was
-    /// only being tried: no trophy, board, ruling or prize may point at it.
-    fn tell(gate: &Gate, book: &mut Book, room: &mut Room) {
-        if let Some(done) = room.take_finished().filter(|d| !gate.is_held(d.game)) {
+    /// Hand a paid pot room's result to the book.
+    fn tell(book: &mut Book, room: &mut Room) {
+        if let Some(done) = room.take_finished() {
             book.report_pot(room.id, &done, done.ended, local_day);
         }
     }
@@ -221,7 +220,7 @@ impl Store {
             }
             self.ledger = Some(next);
             self.rooms[i].paid(now);
-            Self::tell(&self.gate, &mut self.book, &mut self.rooms[i]);
+            Self::tell(&mut self.book, &mut self.rooms[i]);
             self.changed();
         }
     }
@@ -346,7 +345,9 @@ impl Store {
             ended.extend(room.take_finished());
         }
         changed |= self.gate.changed();
-        for done in ended.into_iter().filter(|d| !self.gate.is_held(d.game)) {
+        // A held game's results are kept too: whoever tried it keeps what they
+        // won, and `talk_view` hides it until the game is open.
+        for done in ended {
             self.book.report(&done, true, now / 1000, local_day);
             changed = true;
         }
@@ -435,8 +436,7 @@ impl Store {
             }
         };
         if done {
-            let ended: Vec<Finished> = self.rooms.iter_mut().filter_map(Room::take_finished).collect();
-            for ended in ended.into_iter().filter(|d| !self.gate.is_held(d.game)) {
+            for ended in self.rooms.iter_mut().filter_map(Room::take_finished).collect::<Vec<_>>() {
                 self.book.report(&ended, true, now / 1000, local_day);
             }
             self.changed();
