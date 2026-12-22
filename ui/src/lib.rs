@@ -12,6 +12,7 @@ pub mod buddy;
 pub mod buddy3d;
 mod buddy_art;
 pub mod chess_art;
+pub mod finish;
 pub mod fonts;
 pub mod form;
 pub mod format;

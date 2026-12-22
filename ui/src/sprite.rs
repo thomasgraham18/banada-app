@@ -247,10 +247,54 @@ pub(crate) fn paint_pixels(painter: &Painter, key: &str, pad: f32, rect: Rect, p
     if pose.alpha <= 0.0 || rect.width() < 1.0 || rect.height() < 1.0 || !painter.clip_rect().intersects(outer) {
         return;
     }
-    let Some(texture) = texture(painter.ctx(), key, size, || make(size)) else {
+    let coat = crate::finish::current(painter.ctx());
+    let finished;
+    let key = match coat {
+        Some(coat) => {
+            finished = format!("{key}~{}", coat.n);
+            &finished
+        }
+        None => key,
+    };
+    let make = || {
+        let mut rgba = make(size)?;
+        if let Some(coat) = coat {
+            crate::finish::recolor_pixels(&mut rgba, size[0], coat.n);
+        }
+        Some(rgba)
+    };
+    let Some(texture) = texture(painter.ctx(), key, size, make) else {
         return;
     };
     place(painter, &texture, size, pad, rect, pose);
+    if let Some(time) = coat.filter(|c| c.n == crate::finish::MOST).and_then(|c| c.time) {
+        glint(painter, &texture, pad, rect, pose, time);
+    }
+}
+
+/// Banadium's passing light: the picture added to itself where the light is
+/// (a vertex colour with no alpha adds).
+fn glint(painter: &Painter, texture: &TextureHandle, pad: f32, rect: Rect, pose: Pose, time: f64) {
+    const PARTS: u32 = 10;
+    let outer = rect.expand(pad);
+    let foot = rect.center_bottom();
+    let turn = egui::emath::Rot2::from_angle(pose.angle);
+    let place = |p: egui::Pos2| foot + turn * ((p - foot) * pose.scale);
+    let mut mesh = Mesh::with_texture(texture.id());
+    for i in 0..=PARTS {
+        let u = i as f32 / PARTS as f32;
+        let k = (200.0 * crate::finish::shimmer(u, time) * pose.alpha.clamp(0.0, 1.0)) as u8;
+        let color = Color32::from_rgba_premultiplied(k, k, k, 0);
+        let x = outer.left() + outer.width() * u;
+        let tex = if pose.flip { 1.0 - u } else { u };
+        mesh.vertices.push(Vertex { pos: place(pos2(x, outer.top())), uv: pos2(tex, 0.0), color });
+        mesh.vertices.push(Vertex { pos: place(pos2(x, outer.bottom())), uv: pos2(tex, 1.0), color });
+    }
+    for i in 0..PARTS {
+        let a = 2 * i;
+        mesh.indices.extend([a, a + 1, a + 2, a + 2, a + 1, a + 3]);
+    }
+    painter.add(Shape::mesh(mesh));
 }
 
 /// How long the new pictures of one frame may take before the rest of the
