@@ -556,7 +556,7 @@ fn buddy_row(
     let (_, b) = picking.as_mut().filter(|_| open)?;
     ui.add_space(6.0);
     ui.horizontal_wrapped(|ui| {
-        choice(ui, (id, "species"), &mut b.species, Species::ALL, Species::label);
+        choice(ui, (id, "species"), &mut b.species, Species::BASIC, Species::label);
         choice(ui, (id, "glow"), &mut b.glow, Glow::ALL, |g| g.label());
         choice(ui, (id, "accent"), &mut b.accent, Glow::ALL, |g| g.label());
         choice(ui, (id, "temper"), &mut b.temper, Temper::ALL, Temper::label);

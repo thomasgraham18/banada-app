@@ -11,7 +11,10 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use banada_core::holdem::{Answer, Ask, HOLD_SECS};
+use banada_core::{
+    gamenight_result::Finished,
+    holdem::{Answer, Ask, HOLD_SECS},
+};
 
 use super::{Friends, Room};
 
@@ -113,6 +116,11 @@ impl Live {
             self.with(&mut room, |room| room.tick(self.now()));
         }
         Some(room.answer(key, self.now()))
+    }
+
+    /// The chips games that ended since last asked.
+    pub fn take_finished(&self) -> Vec<Finished> {
+        self.locked().map(|mut room| room.take_finished()).unwrap_or_default()
     }
 
     /// The friends at the table, and who holds the tusk (for the lineup).

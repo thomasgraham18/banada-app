@@ -125,12 +125,14 @@ pub struct Dressed {
     /// The crown of the hands of the day. No hat: it can't be put on, and
     /// only Home and the board show it.
     pub crown: bool,
+    /// With `crown`: it is Game Night's, with a star on top.
+    pub star: bool,
 }
 
 impl Dressed {
     /// Grown up, no hat: how it is shown on the drop.
     pub fn plain(buddy: Buddy) -> Self {
-        Dressed { buddy, stage: Stage::Grown, hat: None, wear: None, night: false, crown: false }
+        Dressed { buddy, stage: Stage::Grown, hat: None, wear: None, night: false, crown: false, star: false }
     }
 
     /// A friend's, from the lineup.
@@ -138,7 +140,7 @@ impl Dressed {
         let stage = card.stage();
         // A hat from a newer Banada is left off.
         let hat = card.hat.as_deref().and_then(|h| Hat::ALL.into_iter().find(|hat| hat.word() == h));
-        Dressed { buddy: card.buddy, stage, hat: hat.filter(|_| stage > Stage::Hatchling), wear: None, night: card.night.is_some(), crown: false }
+        Dressed { buddy: card.buddy, stage, hat: hat.filter(|_| stage > Stage::Hatchling), wear: None, night: card.night.is_some(), crown: false, star: false }
     }
 
     /// Its size next to a grown one (the "Growing up" board: 56, 84, 116, 132).
@@ -183,6 +185,8 @@ fn hat_place(species: Species, hat: Hat) -> ((f32, f32), (f32, f32), f32) {
                 Lynx => (60.0, 42.0, 0.66),
                 Otter => (60.0, 31.0, 0.74),
                 Crab => (60.0, 37.0, 0.66),
+                // Out of the Ice: on the block it is still in.
+                _ => (60.0, 30.0, 0.90),
             };
             // The cap's brim is a little higher in its drawing.
             ((22.0, if hat == Hat::ExplorerCap { 31.0 } else { 33.0 }), (x, y), s)
@@ -202,6 +206,7 @@ fn hat_place(species: Species, hat: Hat) -> ((f32, f32), (f32, f32), f32) {
                 Lynx => (60.0, 80.0, 0.84),
                 Otter => (60.0, 64.0, 0.86),
                 Crab => (60.0, 88.0, 1.20),
+                _ => (60.0, 78.0, 1.40),
             };
             ((22.0, 21.0), (x, y), s)
         }
@@ -220,6 +225,7 @@ fn hat_place(species: Species, hat: Hat) -> ((f32, f32), (f32, f32), f32) {
                 Lynx => (60.0, 52.0, 1.05),
                 Otter => (60.0, 41.0, 0.90),
                 Crab => (60.0, 41.0, 0.90),
+                _ => (60.0, 58.0, 1.00),
             };
             ((22.0, 22.0), (x, y), s)
         }
@@ -239,6 +245,7 @@ fn hat_place(species: Species, hat: Hat) -> ((f32, f32), (f32, f32), f32) {
                 Lynx => (60.0, 37.0, 0.82),
                 Otter => (60.0, 27.0, 0.74),
                 Crab => (60.0, 26.0, 0.80),
+                _ => (60.0, 26.0, 0.90),
             };
             ((22.0, 22.0), (x, y), s)
         }
@@ -283,6 +290,7 @@ fn wear_place(species: Species, item: Item) -> ((f32, f32), (f32, f32), f32) {
                 Lynx => (60.0, 34.0, 1.30),
                 Otter => (60.0, 23.0, 1.20),
                 Crab => (60.0, 33.0, 1.10),
+                _ => (60.0, 24.0, 1.40),
             };
             ((22.0, 6.0), (x, y), s)
         }
@@ -307,6 +315,7 @@ fn crown_place(d: &Dressed) -> (f32, f32) {
         Lynx => (60.0, 14.0),
         Otter => (60.0, 26.0),
         Crab => (60.0, 30.0),
+        _ => (60.0, 22.0),
     };
     // How far the hat or earmuffs reach up from where they sit.
     let above = |((_, hy), (_, y), s): ((f32, f32), (f32, f32), f32), top: f32| y - (hy - top) * s;
@@ -420,6 +429,12 @@ fn body(d: &Dressed, sw: f32) -> String {
             r##"<g transform="translate({x} {y}) scale({CROWN_SCALE})" fill="{GROUND_HEX}" stroke="{AM}" stroke-width="{:.2}" stroke-linecap="round" stroke-linejoin="round">{CROWN}</g>"##,
             sw / CROWN_SCALE,
         ));
+        if d.star {
+            out.push_str(&format!(
+                r##"<g transform="translate({x} {y}) scale({CROWN_SCALE})" fill="{AM}" stroke="{AM}" stroke-width="{:.2}" stroke-linejoin="round"><path d="M0 -38 L2.4 -32 L8.5 -31.5 L3.8 -27.6 L5.3 -21.8 L0 -25 L-5.3 -21.8 L-3.8 -27.6 L-8.5 -31.5 L-2.4 -32 Z"/></g>"##,
+                sw / CROWN_SCALE / 2.0,
+            ));
+        }
     }
     out
 }
@@ -436,7 +451,7 @@ pub fn svg(d: &Dressed, x: f32, y: f32, size: f32) -> String {
 fn key(d: &Dressed) -> String {
     let b = &d.buddy;
     let one_colour = d.stage == Stage::Hatchling;
-    format!("{}/{}/{}/{one_colour}/{:?}/{:?}/{}/{}", b.species.word(), b.glow.word(), b.accent.word(), d.hat, d.wear, d.night, d.crown)
+    format!("{}/{}/{}/{one_colour}/{:?}/{:?}/{}/{}{}", b.species.word(), b.glow.word(), b.accent.word(), d.hat, d.wear, d.night, d.crown, d.star)
 }
 
 /// A little star: its middle, reach, and where its line goes.
@@ -807,6 +822,7 @@ pub fn tray_icon(d: &Dressed, holding: bool, size: u32) -> Option<Vec<u8>> {
         Species::Lynx => (25.0, 9.0, 70.0),
         Species::Otter => (30.0, 16.0, 60.0),
         Species::Crab => (14.0, 14.0, 92.0),
+        _ => (22.0, 18.0, 76.0),
     };
     // Only what is worn on the head shows.
     let hat = d.hat.filter(|h| matches!(h, Hat::Toque | Hat::Goggles | Hat::ChefHat | Hat::ExplorerCap | Hat::Visor));
@@ -1107,7 +1123,7 @@ mod tests {
         const HEAD: usize = 88;
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/buddies");
         std::fs::create_dir_all(&dir).unwrap();
-        for &species in Species::ALL {
+        for &species in Species::BASIC {
             for &glow in Glow::ALL {
                 for &accent in Glow::ALL {
                     let buddy = Buddy { species, glow, accent, ..Buddy::of("x") };

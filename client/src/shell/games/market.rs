@@ -154,7 +154,7 @@ fn month_card(ui: &mut egui::Ui, week: u64, today: &str, desk: &mut Desk) {
         ui.add_space(space::S);
     }
     if rules::next_month(today) {
-        ui.label(RichText::new("Next month: the Old Walrus is carving something.").font(text(13.0)).color(kit::pal::muted()));
+        ui.label(RichText::new("Next month: Mr. Walrus is carving something.").font(text(13.0)).color(kit::pal::muted()));
         ui.add_space(space::S);
     }
     if here.is_some() || rules::next_month(today) {

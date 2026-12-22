@@ -43,7 +43,7 @@ const MOST_DAYS: u32 = 3_650;
 const MOST_FRIENDS: usize = 60;
 const MOST_THINGS: u32 = 1_000_000;
 
-const PAGES: [Page; 13] = [
+const PAGES: [Page; 14] = [
     Page::Home,
     Page::Activity,
     Page::CheckPc,
@@ -54,6 +54,7 @@ const PAGES: [Page; 13] = [
     Page::PolarPulse,
     Page::Igloo21,
     Page::Holdem,
+    Page::GameNight,
     Page::Bricks,
     Page::Pantry,
     Page::SnowMarket,
@@ -154,7 +155,7 @@ impl App {
                 if self.covered() {
                     return Err("The first meeting covers every page. Make a buddy first: buddy <species> <stage> [hat].".into());
                 }
-                if matches!(page, Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Pantry | Page::SnowMarket) {
+                if matches!(page, Page::GameNight | Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Pantry | Page::SnowMarket) {
                     self.need_buddy()?;
                 }
                 self.go(page);
@@ -310,6 +311,14 @@ impl App {
                 // So that Home says who sits there.
                 self.friends.test_at_table(!matches!(state, "empty" | "off" | "live"));
                 self.go(Page::Igloo21);
+                self.test_state()
+            }
+            "night" => {
+                self.need_buddy()?;
+                let states = ["none", "planned", "doors", "playing", "off"];
+                let state = one_of(first, &states, str::to_owned, "state")?;
+                self.games.test_night(state, self.friends.others());
+                self.go(Page::GameNight);
                 self.test_state()
             }
             "holdem" => {

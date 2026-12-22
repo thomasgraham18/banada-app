@@ -1,7 +1,7 @@
 //! Igloo 21's friends' table, shared by the site and the app (`POST /table`,
 //! `GET /table`).
 //!
-//! One table, five seats, everyone against the Old Walrus. The **site** deals
+//! One table, five seats, everyone against Mr. Walrus. The **site** deals
 //! and keeps the clock: the app says what the player wants (`Ask`) and draws
 //! the `Answer`. No answer holds a seed, a card not yet drawn, the Walrus's
 //! hidden card before every seat is done, or what someone else picked before

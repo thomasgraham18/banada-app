@@ -49,12 +49,14 @@ pub struct Today {
     pub replays: u32,
     /// Sardines from Snow Run.
     pub sardines: u32,
-    /// The Old Walrus's treat.
+    /// Mr. Walrus's treat.
     pub walrus: bool,
     /// Brick by Brick: the first haul or tap was paid.
     pub brick_first: bool,
     /// The day's order was paid.
     pub brick_order: bool,
+    /// A game against buddies was paid.
+    pub solo_game: bool,
     /// The fishing hut was asked for its sardine.
     pub brick_hut: bool,
     /// Seconds of away work paid.
@@ -126,6 +128,8 @@ pub struct IglooSave {
     pub held: Option<Held>,
     /// The last round of the friends' table that was settled here.
     pub last_paid: u64,
+    /// Game Night's and the game room's dues paid here, the newest last.
+    pub room_paid: Vec<u64>,
     #[serde(deserialize_with = "known")]
     pub owned: Vec<Item>,
     /// The bought things standing by the igloo, or in use in a game.
@@ -345,7 +349,7 @@ impl Igloo {
     pub fn wipe(&mut self, everything: bool) {
         let save = &self.save;
         // What was already put in stays known, so nothing counts twice.
-        let mut new = IglooSave { gifts: save.gifts.clone(), visits: save.visits.clone(), hands_paid: save.hands_paid, last_paid: save.last_paid, muted: save.muted, edited: save.edited, ..IglooSave::default() };
+        let mut new = IglooSave { gifts: save.gifts.clone(), visits: save.visits.clone(), hands_paid: save.hands_paid, last_paid: save.last_paid, room_paid: save.room_paid.clone(), muted: save.muted, edited: save.edited, ..IglooSave::default() };
         // What the village built is everybody's: it stays.
         new.village.built = save.village.built.clone();
         new.poker = save.poker.after_wipe(everything);
