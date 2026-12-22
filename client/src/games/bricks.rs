@@ -554,11 +554,11 @@ fn doubled(n: Shells, times: u32) -> Shells {
 }
 
 /// Shells a minute, in thousandths: the crew, doubled by each page, then a
-/// percentage for stars and visitors.
+/// percentage for stars and visitors, then a tenth more for each prestige.
 fn thousandths(save: &IglooSave, visitors: usize) -> Shells {
     let b = &save.bricks;
     let percent = 100 + STAR_PERCENT * u64::from(b.stars) + VISITOR_PERCENT * visitors.min(GUESTS) as u64;
-    doubled(crew_sum(b), b.pages.min(PAGES)).times(percent).times(10)
+    doubled(crew_sum(b), b.pages.min(PAGES)).times(percent).times(10 + u64::from(save.rank.prestige()))
 }
 
 // ----------------------------------------------------------------- Shells ---

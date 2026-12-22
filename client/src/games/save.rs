@@ -32,6 +32,7 @@ use super::{
     blackjack::Table,
     bricks::BrickSave,
     holdem::PokerSave,
+    levels::Rank,
     pulse::world::Run,
     village::VillageSave,
     visits::{Entry, Guest},
@@ -170,6 +171,8 @@ pub struct IglooSave {
     pub visited: Vec<String>,
     /// Brick by Brick.
     pub bricks: BrickSave,
+    /// Level and prestige.
+    pub rank: Rank,
     /// Igloo Hold'em.
     pub poker: PokerSave,
     /// The village decorations on Home.
@@ -411,6 +414,7 @@ impl Igloo {
                 table: save.table.clone(),
                 held: save.held,
                 bricks: save.bricks.clone(),
+                rank: save.rank,
                 ..new
             };
         }
@@ -627,6 +631,18 @@ mod tests {
         let s = igloo.get();
         assert!(s.shells == 0 && s.owned.is_empty() && s.nights.is_empty() && s.gifts == ["g1"]);
         assert!(igloo.take_notes().is_empty(), "nothing for the year's count");
+    }
+
+    #[test]
+    fn levels_and_the_ledger_stay_unless_everything_goes() {
+        let mut igloo = Igloo::open(None, ID);
+        igloo.update(|s| (s.rank, s.bricks.pages) = (Rank { level: 12, prestige: 2, master: 0 }, 9));
+        igloo.wipe(false);
+        assert_eq!((igloo.get().rank, igloo.get().bricks.pages), (Rank { level: 12, prestige: 2, master: 0 }, 9));
+        igloo.wipe(true);
+        assert_eq!((igloo.get().rank, igloo.get().bricks.pages), (Rank::default(), 0));
+        // A save from before levels starts at the first.
+        assert_eq!(from_bytes(&sealed(r#"{"shells":1}"#), ID).unwrap().rank, Rank { level: 1, prestige: 0, master: 0 });
     }
 
     #[test]

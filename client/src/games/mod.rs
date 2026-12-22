@@ -13,6 +13,7 @@ pub mod bricks;
 pub mod economy;
 pub mod gift;
 pub mod holdem;
+pub mod levels;
 pub mod market;
 pub mod pulse;
 pub mod save;
