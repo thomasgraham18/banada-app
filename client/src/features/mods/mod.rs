@@ -23,6 +23,7 @@ use crate::{
     features::{Card, ContentUpdate, Cx, Feature, Playable},
     services::{
         deeds::{Deed, Tool},
+        games_running::GameWatch,
         tasks::{Ended, TaskId},
     },
 };
@@ -96,6 +97,8 @@ enum Tab {
 
 pub struct Mods {
     worker: Handle,
+    /// Is a game with one of the installed packs running?
+    watch: GameWatch,
     /// The install page, shown instead of the library while it's set.
     page: Option<InstallPage>,
     games: GameList,
@@ -167,6 +170,7 @@ impl Mods {
         let _ = worker.commands.send(Command::Refresh { quiet: false });
         Mods {
             worker,
+            watch: GameWatch::default(),
             page: None,
             games: GameList::Loading,
             // The first load is an operation like any other (keeps Refresh off).
@@ -874,6 +878,24 @@ impl Feature for Mods {
         }
         self.drain_events(cx);
         self.fix_selection();
+        let packs = match &self.games {
+            GameList::Loaded(rows) => rows
+                .iter()
+                .map(|r| &r.view)
+                .filter(|v| v.installed.is_some())
+                .map(|v| {
+                    let e = &v.entry;
+                    (e.id.clone(), e.name.clone(), e.game_name.clone().unwrap_or_else(|| e.name.clone()))
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let ctx = cx.egui.clone();
+        self.watch.watch_packs(packs, || Box::new(move || ctx.request_repaint()));
+    }
+
+    fn played(&self) -> Option<String> {
+        self.watch.game().map(|g| g.name)
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {

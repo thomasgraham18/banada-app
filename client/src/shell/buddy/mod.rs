@@ -716,7 +716,7 @@ impl BuddyUi {
             }
             settings.update(|s| s.buddy.version = env!("CARGO_PKG_VERSION").into());
         }
-        let pack = features.iter().find_map(|f| f.playing()).map(|p| p.name);
+        let pack = features.iter().find_map(|f| f.played());
         let runs = pack.is_some();
         self.watch_the_game(pack.as_deref(), settings, notes);
         let players = features.iter().filter_map(|f| match f.game_server() {
