@@ -8,6 +8,11 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Changed
+- **Settings is in tabs** (General, Buddy, Friends, Updates and Help) with much less text, so there's far less
+  scrolling. The longer explanations show when you hold the mouse over a line.
+- A Minecraft pack with an update now just says which version you have and how big the download is. Hold the mouse
+  over it for the rest.
+- **Banada Wrapped** is put away for now. Your year is still being counted.
 - **The games are easier to reach.** Your buddy's page has a new Games tab: pick Polar Pulse, Igloo 21, Snow Run or
   Brick by Brick and press Play. The Pantry and the Snow Market sit at the top right of that page, and the game pages
   use the same switch to hop between games.

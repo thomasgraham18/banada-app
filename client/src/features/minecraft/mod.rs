@@ -1647,14 +1647,12 @@ impl Minecraft {
             }
             match &pack.installed {
                 Installed::Yes { version, .. } if pack.update_available() => {
-                    let what = pack.changes.as_ref().map(|c| format!(" ({}, {})", c.summary(), human_size(c.bytes))).unwrap_or_default();
-                    ui.label(
-                        RichText::new(format!(
-                            "You have {version}; {} is out{what}. Your worlds and anything you added stay; files from the pack you changed are backed up and replaced.",
-                            pack.version
-                        ))
-                        .color(kit::accent()),
-                    );
+                    // The rest is its tip: nobody reads a paragraph here.
+                    let size = pack.changes.as_ref().map(|c| format!(" \u{b7} {} download", human_size(c.bytes))).unwrap_or_default();
+                    let files = pack.changes.as_ref().map(|c| format!("{}. ", c.summary())).unwrap_or_default();
+                    ui.label(RichText::new(format!("You have {version}{size}")).color(kit::accent())).on_hover_text(format!(
+                        "{files}Your worlds and anything you added stay; files from the pack you changed are backed up and replaced."
+                    ));
                     if let Some(notes) = &pack.entry.notes {
                         ui.label(RichText::new(format!("What's new: {notes}")).color(kit::pal::text()));
                     }
