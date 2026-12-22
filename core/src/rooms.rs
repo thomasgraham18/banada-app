@@ -83,6 +83,11 @@ pub trait Rules: Serialize + DeserializeOwned + Send + Sized + 'static {
     fn view(&self, seat: Option<usize>) -> Self::View;
     /// `Some` once it is over: the winning seats, empty for a draw.
     fn winners(&self) -> Option<Vec<usize>>;
+    /// Does the finished game count? `false` for one cut short (a resignation
+    /// or a leave) before the game's own point: no prizes, no report.
+    fn counts(&self) -> bool {
+        true
+    }
     /// A move for a buddy in `seat`, which is in `turn()`. It may only look at
     /// what `view(Some(seat))` shows, and the move must be one `play` takes.
     fn bot(&self, seat: usize, style: BotStyle, dice: &mut Dice) -> Self::Move;
@@ -104,6 +109,7 @@ pub trait Board: Send {
     fn play(&mut self, seat: usize, m: &Value, now: u64, dice: &mut Dice) -> bool;
     fn view(&self, seat: Option<usize>) -> Value;
     fn winners(&self) -> Option<Vec<usize>>;
+    fn counts(&self) -> bool;
     fn bot_move(&mut self, seat: usize, style: BotStyle, now: u64, dice: &mut Dice) -> bool;
     fn quit(&mut self, seat: usize);
     fn next_due(&self) -> Option<u64>;
@@ -129,6 +135,9 @@ impl<R: Rules> Board for R {
     }
     fn winners(&self) -> Option<Vec<usize>> {
         Rules::winners(self)
+    }
+    fn counts(&self) -> bool {
+        Rules::counts(self)
     }
     fn bot_move(&mut self, seat: usize, style: BotStyle, now: u64, dice: &mut Dice) -> bool {
         let m = self.bot(seat, style, dice);
@@ -434,6 +443,10 @@ impl Room {
         }
         let Some(winners) = self.board.as_ref().and_then(|b| b.winners()) else { return };
         self.ended = Some(now);
+        // A game with one friend is practice.
+        if self.players.len() < 2 || !self.board.as_ref().is_some_and(|b| b.counts()) {
+            return;
+        }
         // A seat a friend began in is theirs to win, even if their buddy
         // finished it; a buddy's own seat wins for nobody.
         let winners = winners.iter().filter_map(|&s| self.seats.get(s)).filter(|s| self.players.contains(&s.key)).map(|s| s.key.clone()).collect();

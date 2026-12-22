@@ -90,7 +90,8 @@ fn a_buddy_fills_the_table_and_its_win_is_nobodys() {
     assert!(!room.tick(BOT_MS - 1, &mut dice()));
     assert!(room.tick(BOT_MS, &mut dice()));
     assert!(room.play("a", &json!(1), 3000, &mut dice()));
-    assert_eq!(room.take_finished().unwrap().winners, vec!["a".to_owned()]);
+    assert!(room.over());
+    assert!(room.take_finished().is_none(), "one friend alone is practice");
 }
 
 #[test]

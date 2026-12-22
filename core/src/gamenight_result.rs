@@ -9,7 +9,6 @@ pub enum NightGame {
     Holdem,
     Chess,
     Board,
-    #[serde(rename = "four")]
     FourInARow,
     Fleet,
     Dice,
