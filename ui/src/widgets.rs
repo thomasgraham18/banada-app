@@ -72,7 +72,7 @@ pub fn mono_label(ui: &mut Ui, text: &str, size: f32, color: Color32, spacing: f
 // ------------------------------------------------------------------ Cards ---
 
 /// The frame of a card: a 1 px outline on the ground, no fill, no shadow,
-/// square corners.
+/// rounded corners.
 pub fn card_frame() -> Frame {
     // Admin and Panel have open columns, not boxes (see `neon`).
     if crate::neon::on() {
@@ -81,7 +81,29 @@ pub fn card_frame() -> Frame {
     Frame::new()
         .stroke(Stroke::new(1.0, look().line))
         .corner_radius(radius::CARD)
-        .inner_margin(Margin::same(space::L as i8))
+        .inner_margin(Margin::symmetric(20, space::M as i8))
+}
+
+/// Two columns where the page is at least `from` wide, the left one `share`
+/// of it, else one under the other. `draw` is called for each side in turn.
+pub fn split_wide(ui: &mut Ui, from: f32, share: f32, mut draw: impl FnMut(&mut Ui, Side)) {
+    let width = ui.available_width();
+    if width < from {
+        draw(ui, Side::Left);
+        ui.add_space(space::L);
+        draw(ui, Side::Right);
+        return;
+    }
+    let left = ((width - space::XL) * share).floor();
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = space::XL;
+        for (side, wide) in [(Side::Left, left), (Side::Right, width - space::XL - left)] {
+            ui.vertical(|ui| {
+                ui.set_width(wide);
+                draw(ui, side);
+            });
+        }
+    });
 }
 
 /// The gap between lines inside a card.
@@ -106,16 +128,18 @@ pub fn card<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> InnerRes
 pub fn clickable_card(ui: &mut Ui, size: Vec2, add_contents: impl FnOnce(&mut Ui, f32)) -> Response {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let t = ui.ctx().animate_bool_with_time(response.id, response.contains_pointer(), FADE * 1.5);
+    // It lifts under the pointer and gives when pressed.
+    let face = rect.translate(vec2(0.0, bounce(ui, &response) - 2.0 * t));
     let painter = ui.painter();
     if t > 0.0 {
-        painter.rect_filled(rect, 0, accent().gamma_multiply(0.03 * t));
+        painter.rect_filled(face, radius::CARD, accent().gamma_multiply(0.03 * t));
     }
-    paint::neon_rect(painter, rect, 1.0, look().line.lerp_to_gamma(accent().gamma_multiply(0.8), t), 0.6 * t);
+    paint::neon_rect(painter, face, 1.0, look().line.lerp_to_gamma(accent().gamma_multiply(0.8), t), 0.6 * t);
     if response.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
     if response.has_focus() {
-        painter.rect_stroke(rect.expand(3.0), 0, Stroke::new(1.0, accent()), StrokeKind::Outside);
+        painter.rect_stroke(rect.expand(3.0), radius::BUTTON + 3, Stroke::new(1.0, accent()), StrokeKind::Outside);
     }
     let inner = rect.shrink(space::L);
     // A child Ui that takes no space of its own: the card already
@@ -342,12 +366,12 @@ pub fn segmented<const N: usize>(ui: &mut Ui, labels: [&str; N], chosen: usize, 
                 crate::neon::small_outline(painter, side.shrink(1.0), crate::neon::RADIUS, 1.5, color, 0.6);
                 color
             } else {
-                painter.rect_filled(side, 0, color);
+                painter.rect_filled(side, radius::BUTTON, color);
                 crate::pal::on_fill()
             }
         } else {
             if enabled && response.hovered() {
-                painter.rect_filled(side, 0, colors[i].gamma_multiply(0.10));
+                painter.rect_filled(side, radius::BUTTON, colors[i].gamma_multiply(0.10));
             }
             crate::pal::muted()
         };
@@ -360,7 +384,7 @@ pub fn segmented<const N: usize>(ui: &mut Ui, labels: [&str; N], chosen: usize, 
         }
     }
     if !crate::neon::on() {
-        ui.painter().rect_stroke(rect, 0, Stroke::new(1.0, crate::pal::muted().gamma_multiply(0.5)), StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, radius::BUTTON, Stroke::new(1.0, crate::pal::muted().gamma_multiply(0.5)), StrokeKind::Inside);
     }
     clicked
 }
@@ -490,13 +514,13 @@ fn strip(ui: &mut Ui, items: &[MenuItem], chosen: usize, apart: usize, words_are
                 }
             }
         } else if i == chosen {
-            painter.rect_filled(side, 0, item.color);
+            painter.rect_filled(side, radius::BUTTON, item.color);
             crate::pal::on_fill()
         } else if !enabled {
             crate::pal::muted().gamma_multiply(0.45)
         } else {
             if response.hovered() {
-                painter.rect_filled(side, 0, item.color.gamma_multiply(0.10));
+                painter.rect_filled(side, radius::BUTTON, item.color.gamma_multiply(0.10));
                 ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
             }
             if words_are == Words::Places { item.color } else { crate::pal::muted() }
@@ -513,7 +537,7 @@ fn strip(ui: &mut Ui, items: &[MenuItem], chosen: usize, apart: usize, words_are
         return clicked;
     }
     for (_, rect) in strips {
-        ui.painter().rect_stroke(rect, 0, Stroke::new(1.0, crate::pal::muted().gamma_multiply(0.5)), StrokeKind::Inside);
+        ui.painter().rect_stroke(rect, radius::BUTTON, Stroke::new(1.0, crate::pal::muted().gamma_multiply(0.5)), StrokeKind::Inside);
     }
     clicked
 }
@@ -677,7 +701,7 @@ pub fn page_header_with<A>(
         },
         actions,
     );
-    ui.add_space(space::L);
+    ui.add_space(space::M);
     pressed
 }
 
@@ -933,7 +957,7 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, size: Vec2, hint: &str) -> Response 
 /// next one).
 pub fn beside(response: Response, label: &str) -> Response {
     if response.has_focus() {
-        let ring = egui::Shape::rect_stroke(response.rect, 0, Stroke::new(1.0, accent()), StrokeKind::Outside);
+        let ring = egui::Shape::rect_stroke(response.rect, radius::BUTTON, Stroke::new(1.0, accent()), StrokeKind::Outside);
         response.ctx.layer_painter(response.layer_id).add(ring);
     }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
@@ -1003,7 +1027,7 @@ fn nav_row(ui: &mut Ui, text: &str, label: &str, indent: f32, selected: bool, do
     }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
     if response.has_focus() {
-        painter.rect_stroke(rect.expand(2.0), 0, Stroke::new(1.0, accent()), StrokeKind::Outside);
+        painter.rect_stroke(rect.expand(2.0), radius::BUTTON, Stroke::new(1.0, accent()), StrokeKind::Outside);
     }
     if response.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);

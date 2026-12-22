@@ -185,8 +185,8 @@ pub fn line_row<A>(ui: &mut egui::Ui, dot: Color32, words: &str, actions: impl F
 /// How far along the arrival of `what` in `slot` is, 0 to 1: it starts over
 /// when another thing takes the slot, or this one has been away.
 pub fn arrival(ui: &egui::Ui, slot: &str, what: &str, seconds: f64) -> f32 {
-    let key = egui::Id::new(("arrival", slot));
-    let what = egui::Id::new(what);
+    let key = egui::Id::unique(("arrival", slot));
+    let what = egui::Id::unique(what);
     let now = ui.input(|i| i.time);
     let frame = ui.ctx().cumulative_frame_nr();
     // (the thing, when it came, the last frame it was drawn)

@@ -56,14 +56,18 @@ The older names stay as aliases so screens build unchanged; new code should use 
 names. Status colours only for status, never decoration.
 
 ### Shape, glow, spacing
-- **Everything is outline:** 1 to 2 px borders, square corners (`radius::*` are all 0), no
-  filled cards, no drop shadows (menus keep a dark shadow only to lift off the page).
+- **Everything is outline:** 1 to 2 px neon borders, softly rounded corners (`radius::CARD`
+  14, `radius::BUTTON` 10), no filled or see-through cards, no drop shadows (menus keep a dark
+  shadow only to lift off the page). Less boxy means fewer boxes inside boxes and more open
+  space, never a fill. Compact, not cramped: a card's margin is 16 up and down,
+  20 sideways.
 - **Glow** (`ui/src/paint.rs`): egui can't blur, so a glow is the same line drawn again,
   wider and fainter: `neon_line`, `neon_closed`, `neon_circle`, and `neon_rect` (glow outside
   and inside, like CSS `box-shadow: 0 0 14px c, inset 0 0 14px c`). Text glow is `glow_text` /
   `glow_galley` (faint copies in a ring behind the letters).
 - Spacing: 8-point grid, `space::{XS 4, S 8, M 16, L 24, XL 32, XXL 48}`. Page margins
-  `PAGE_MARGIN_X` 40 and `PAGE_MARGIN_TOP` 28.
+  `PAGE_MARGIN_X` 40 and `PAGE_MARGIN_TOP` 20.
+- Wide screens: pages reflow into two columns (`kit::split_wide`, from about 1100 points).
 
 ### Type (`ui/src/fonts.rs`, all embedded from `ui/assets/fonts/`)
 - **Yellowtail** (Apache 2.0) via `script`: the logo and page titles **only**. Warm white with

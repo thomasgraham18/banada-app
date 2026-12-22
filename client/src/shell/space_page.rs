@@ -130,14 +130,18 @@ pub fn show(ui: &mut egui::Ui, page: &mut SpacePage, prism_exe: Option<std::path
                 page.look(ui.ctx(), prism_exe.clone());
             }
             drives(ui, &page.drives);
-            ui.add_space(space::L);
-            kit::section_label(ui, "THINGS YOU CAN CLEAR");
-            ui.add_space(space::S);
-            cleaner(ui, page);
-            ui.add_space(space::L);
-            kit::section_label(ui, "WHERE YOUR SPACE GOES");
-            ui.add_space(space::S);
-            places(ui, page);
+            ui.add_space(space::M);
+            kit::split_wide(ui, 1100.0, 0.55, |ui, side| {
+                if side == kit::Side::Left {
+                    kit::section_label(ui, "THINGS YOU CAN CLEAR");
+                    ui.add_space(space::S);
+                    cleaner(ui, page);
+                } else {
+                    kit::section_label(ui, "WHERE YOUR SPACE GOES");
+                    ui.add_space(space::S);
+                    places(ui, page);
+                }
+            });
         });
     });
 }

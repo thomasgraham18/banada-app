@@ -140,12 +140,14 @@ pub fn neon_closed(painter: &Painter, points: Vec<Pos2>, width: f32, color: Colo
 /// (0 = a plain line, 1 = full glow).
 pub fn neon_rect(painter: &Painter, rect: Rect, width: f32, color: Color32, strength: f32) {
     let strength = strength * crate::look().glow;
+    // Small things keep a corner in proportion.
+    let corner = f32::from(crate::radius::CARD).min(rect.width().min(rect.height()) / 4.0).max(0.0);
     if strength > 0.0 {
         // Outside: rings that fade outwards.
         for i in 1..=6 {
             let d = i as f32 * 1.6;
             let alpha = 0.16 * strength * (1.0 - i as f32 / 7.0);
-            painter.rect_stroke(rect.expand(d), 0, Stroke::new(1.6, color.gamma_multiply(alpha)), egui::StrokeKind::Middle);
+            painter.rect_stroke(rect.expand(d), corner + d, Stroke::new(1.6, color.gamma_multiply(alpha)), egui::StrokeKind::Middle);
         }
         // Inside: the same, fainter.
         for i in 1..=5 {
@@ -154,10 +156,10 @@ pub fn neon_rect(painter: &Painter, rect: Rect, width: f32, color: Color32, stre
                 break;
             }
             let alpha = 0.09 * strength * (1.0 - i as f32 / 6.0);
-            painter.rect_stroke(rect.shrink(d), 0, Stroke::new(1.6, color.gamma_multiply(alpha)), egui::StrokeKind::Middle);
+            painter.rect_stroke(rect.shrink(d), (corner - d).max(0.0), Stroke::new(1.6, color.gamma_multiply(alpha)), egui::StrokeKind::Middle);
         }
     }
-    painter.rect_stroke(rect, 0, Stroke::new(width, color), egui::StrokeKind::Inside);
+    painter.rect_stroke(rect, corner, Stroke::new(width, color), egui::StrokeKind::Inside);
 }
 
 /// A circle outline with a neon glow (the changelog's timeline nodes).

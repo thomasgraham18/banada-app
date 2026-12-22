@@ -114,21 +114,28 @@ pub fn show(ui: &mut egui::Ui, check: &mut PcCheck, report: impl FnOnce(&mut egu
                 ui.label(RichText::new(format!("{} to look at.", plural(wrong, "thing"))).font(kit::text_strong(18.0)).color(kit::pal::amber()));
             }
             ui.add_space(space::M);
-            kit::card(ui, |ui| {
-                ui.set_width(ui.available_width());
-                for (n, finding) in check.found.iter().enumerate() {
-                    if n > 0 {
-                        ui.add_space(space::S);
-                        kit::divider(ui);
-                        ui.add_space(space::S);
+            let mut report = Some(report);
+            kit::split_wide(ui, 1100.0, 0.6, |ui, side| {
+                if side == kit::Side::Right {
+                    if let Some(report) = report.take() {
+                        report(ui);
                     }
-                    if draw_finding(ui, finding) {
-                        nav = Some(Nav::Go(Page::Space));
-                    }
+                    return;
                 }
+                kit::card(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    for (n, finding) in check.found.iter().enumerate() {
+                        if n > 0 {
+                            ui.add_space(space::S);
+                            kit::divider(ui);
+                            ui.add_space(space::S);
+                        }
+                        if draw_finding(ui, finding) {
+                            nav = Some(Nav::Go(Page::Space));
+                        }
+                    }
+                });
             });
-            ui.add_space(space::M);
-            report(ui);
         });
     });
     nav
