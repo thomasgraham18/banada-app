@@ -142,6 +142,9 @@ fn short_sounds_ring_out() {
 fn write_tunes() {
     let Some(dir) = std::env::var_os("BANADA_TUNES").map(std::path::PathBuf::from) else { return };
     for (i, n) in nights().iter().enumerate() {
-        std::fs::write(dir.join(format!("night-{}.wav", i + 1)), crate::services::sound::wav(&render(n))).unwrap();
+        let start = std::time::Instant::now();
+        let pcm = render(n);
+        println!("{}: made in {:.2} s", n.name, start.elapsed().as_secs_f64());
+        std::fs::write(dir.join(format!("night-{}.wav", i + 1)), crate::services::sound::wav(&pcm)).unwrap();
     }
 }

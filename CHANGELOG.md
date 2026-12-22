@@ -36,6 +36,9 @@ Semantic Versioning.
 - **A new Snow Market thing every month.** From December: a paper star for the top of the igloo, a little ice rink, a snow
   mailbox, a kite, snowdrops and a campfire. This month's has its own card at the top of the market. Three things fit on
   the ground by the igloo at once; setting out a fourth brings the oldest inside.
+- **Polar Pulse has new music.** Each of the six Nights now has its own style, from a gentle first light to an acid
+  storm and a last ride home, with build-ups, drops and quiet parts. The levels themselves are the same, and your
+  best rides still count.
 
 ### Changed
 - Refreshed Sleepy Bear and B logos and icons.
