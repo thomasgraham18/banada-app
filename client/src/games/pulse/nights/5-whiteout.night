@@ -1,68 +1,167 @@
 # Night 5. Everything so far, closer together, and some hops off the beat.
 night Whiteout
 bpm 140
-key C minor
+key C phrygian
+kit lead=square lead2=square chords=funk bass=sawbass arp=pluck cue=organ
+echo 3 0.4
+reverb 0.16
 gaps 122 134
 
-tune A
-chords Cm Ab Eb Bb
-lead 1.1.3.5.|6.5.3.1.|5.5.8.7.|5.4.2...
-bass 1.1.11.5
-drum k.hks.h.
-arp  1.5.3.5.
+# "storm": acid techno. One chord, and a line that keeps opening its mouth.
+tune intro
+chords Cm Cm Db Cm
+acid 1..1..1...1..1..
+bass .111.111.111.111
+drum k.k.k.k.
+drum ..h...h.
+open 0.1
+duck 0.35
+wind
 
-tune S
+tune acid
 chords Fm Cm Ab G
-lead 8..8..6.|5..5..3.|6..6..8.|7...5...
-bass 1..1..5.
-drum k..ks.h.
-arp  15381538
+acid 1.1_8.1..1.3_2.1
+bass .111.111.111.111
+drum k.k.k.k.
+drum ..o...o.
+drum ....c.......c..c
+open 0.25
+duck 0.45
 
-tune W
-chords Ab Bb Cm Gm
-lead 6.......|7.......|8...5...|5.......
-bass 1...1...
-drum k...s...
-arp  13581358
+tune drop
+chords Cm Cm Bbm Cm
+acid 1.1_8.11_5.1.2_1|1.1_8.11_5.3_2.1|7.7_e.77_b.7.9_7|1.1_8.11_5.8_9.8
+chd  ......x.......x.
+bass .11..111.11..111
+drum k.k.k.k.
+drum ..o...o.
+drum ....c.......c..c
+drum hh.hhh.hhh.hhh.h
+open 0.45
+duck 0.6
+hit
 
-tune B
-chords Fm Ab Bb Cm
-lead 8.6.4.6.|8.6.5.3.|7.7.8.7.|5.3.1...
-bass 1.1.1.1.
-drum k.hks.hh
-arp  15351535
+tune break
+chords Cm Cm Cm Cm
+acid 1_..............|................|2_..............|1_......8_......
+bass 1_______
+drum k...k...
+open 0.2
+under
+wind
 
-A
+tune roll
+chords Cm Cm Db Cm
+acid 11.8_1.51.8_3.2.
+chd  ..x.......x.....
+bass .111.111.111.111
+drum k.k.k.k.
+drum ..o...o.
+drum ....c.......c..c
+drum hhhhhhhhhhhhhhhh
+open 0.55
+duck 0.6
+
+tune breaktwo
+chords Cm Db Cm Bbm
+acid 1_......8_......|2_......9_......|1_......5_......|7_..............
+chd  x_______
+arp  1...5...8...5...
+sweep 0.15 0.75
+wind
+
+tune build
+chords Fm Cm Ab G
+acid 1.8.1.8.|4.b.4.b.|6.d.6.d.|5_c.5_c.
+bass .111.111.111.111
+drum k.k.k.k.
+drum ..h...h.
+chd  x.......|x...x...|x.x.x.x.|xxxxxxxx
+open 0.7
+sweep 0.2 1
+duck 0.45
+rise
+
+tune under
+chords Cm Cm Db Db
+acid ................|1..1............|................|2..2............
+bass 1_______
+drum k...k...
+drum ................|................|............c...|............c...
+open 0.3
+under
+wind
+
+tune drop2
+chords Cm Cm Bbm Db
+acid 1.8.1_8.3.1.2_1.|1.8.1_8.5.1.4_3.|7.e.7_e.9.7.8_7.|2.9.2_9.4.2.3_2.
+chd  x.....x...x.....
+bass .11..111.11..111
+drum k.k.k.k.
+drum ..o...o.
+drum ....c.......c..c
+drum hhhhhhhhhhhhhhhh
+drum r.r.r.r.
+open 0.75
+duck 0.68
+hit
+
+tune drop3
+chords Fm Cm Ab G
+lead 8..8..6.-.......|5..5..3.-.......|6..6..8.-...a...|9.......7.......
+acid 1.1_8.11_5.1.2_1|5.5_c.55_9.5.6_5|6.6_d.66_a.6.7_6|5.5_c.55_9.c_b.9
+chd  ..x..x....x.....
+bass .111.111.111.111
+drum k.k.k.k.
+drum ..o...o.
+drum ....c.......c..c
+drum hh.hhh.hhh.hhh.h
+open 0.85
+duck 0.68
+
+tune drop4
+chords Cm Cm Db Cm
+lead 8_......9_......|8.....5.-.......|9_......a_......|8_..............
+lead2 1_......2_......|1.......-.......|2_......3_......|1_..............
+acid 1.8.1_8.11.8_3.2
+bass .111.111.111.111
+drum k.k.k.k.|k.k.k.k.|k.k.k.k.|k.......
+drum ..o...o.|..o...o.|..o...o.|........
+drum ....c.......c..c
+open 0.95
+duck 0.65
+
+A:intro
 ice ........|.1.1.1..|.1.1.2..|.1.o.1..
-S
+S:acid
 ice .1..1..1|....1...|.1..1..1|....2...
-B
+B:drop
 ice .1.2.1..|.1.2.1..|........|........
 top ........|........|.1.1.1.1|12222...
 prl ........|........|........|....A...
-W
+W:break
 ice ........|......g.|g.g.g...|..g.....
 top ........|~~~~~~~~|~~~~~~~~|~~~~~~..
 tap ........|..=..==.|.==..=.=|..==....
 prl ........|........|....d...|........
-A
+A:roll
 ice .1.1.o.1|...1.o..|.1.2.1.2|........
 top ........|........|........|.1122333
-B
+B:breaktwo
 ice ....g...|g...g...|g.....g.|........
 top ^^^^^^^^|^^^^^^^^|^^^^^^^^|........
 tap x.x.x.xx|x.x.x.xx|x.x...x.|........
-S
+S:build
 ice .1..o..1|....1..o|...1..1.|........
 prl ........|........|........|...a....
-W
+W:under
 ice ........|......g.|.g..g.g.|g.......
 top ........|~~~~~~~~|~~~~~~~~|~~~~....
 tap ........|..=.==..|==.=..==|........
-B
+B:drop2
 ice .1.1.1.1|.2...2..|.o.1.o.1|...2....
-S
+S:drop3
 ice ........|........|.1..1..1|....2...
 top .1..1..1|1122....|........|........
-A
+A:drop4
 ice .1.1.2.1|...1.2..|.1......|........
