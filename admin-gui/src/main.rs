@@ -55,6 +55,19 @@ fn window_icon() -> eframe::egui::IconData {
     }
 }
 
+/// The graphics drivers look for these two in a program (`build.rs` makes them
+/// seen): on a PC with two graphics cards, run on the fast one.
+#[cfg(all(windows, target_env = "msvc"))]
+#[allow(non_upper_case_globals)]
+mod fast_card {
+    #[no_mangle]
+    #[used]
+    pub static NvOptimusEnablement: u32 = 1;
+    #[no_mangle]
+    #[used]
+    pub static AmdPowerXpressRequestHighPerformance: u32 = 1;
+}
+
 fn main() -> eframe::Result {
     // `--version`: say which build this is and quit (the update notice asks
     // a newer build this before offering to restart into it).

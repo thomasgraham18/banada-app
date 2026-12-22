@@ -1,6 +1,6 @@
 //! Settings: what the app opens on, and where it keeps its files.
 
-use banada_ui::{self as kit, space, text_strong, Theme};
+use banada_ui::{self as kit, smooth::Graphics, space, text_strong, Theme};
 use eframe::egui::{self, Margin, RichText};
 
 use super::{page_frame, sign_in};
@@ -151,6 +151,15 @@ fn look_card(ui: &mut egui::Ui, cx: &mut Cx) {
                 kit::switch_theme(ui.ctx(), Theme::ALL[side]);
             }
             ui.label(RichText::new(describe(theme)).color(kit::pal::muted()));
+        });
+        ui.add_space(space::S);
+        let graphics = cx.settings.get().graphics;
+        let chosen = Graphics::ALL.iter().position(|g| *g == graphics).unwrap_or(1);
+        ui.horizontal_wrapped(|ui| {
+            if let Some(side) = kit::segmented(ui, Graphics::ALL.map(Graphics::label), chosen, [kit::accent(); 3], true) {
+                cx.settings.update(|s| s.graphics = Graphics::ALL[side]);
+            }
+            ui.label(RichText::new(format!("Graphics. {}", graphics.about())).color(kit::pal::muted()));
         });
         ui.add_space(space::S);
         ui.horizontal_wrapped(|ui| {

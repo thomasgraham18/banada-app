@@ -26,7 +26,7 @@ files! {
 
 /// A model with its moves.
 pub struct Figure {
-    pub model: Model,
+    pub model: Arc<Model>,
     pub moves: Moves,
 }
 
@@ -38,7 +38,7 @@ fn figure(name: &'static str, age: usize) -> Option<Arc<Figure>> {
     read.entry((name, age))
         .or_insert_with(|| {
             let glb = glb(name, age)?;
-            Some(Arc::new(Figure { model: Model::read(&glb)?, moves: Moves::read(&glb)? }))
+            Some(Arc::new(Figure { model: Arc::new(Model::read(&glb)?), moves: Moves::read(&glb)? }))
         })
         .clone()
 }

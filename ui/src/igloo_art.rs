@@ -618,7 +618,7 @@ pub fn paint_walrus(painter: &Painter, foot: Pos2, width: f32, face: Walrus, pos
         }
     };
     let painter = painter.with_clip_rect(painter.clip_rect().with_max_y(foot.y));
-    crate::buddy3d::paint_villager(&painter, crate::model_files::Villager::Walrus, clip, t, foot, width * 0.045, 4.5, pose);
+    crate::buddy3d::paint_villager(&painter, crate::model_files::Villager::Walrus, clip, t, pose.play.is_some(), foot, width * 0.045, 4.5, pose);
 }
 
 // ----------------------------------------------------------------- Cards ---

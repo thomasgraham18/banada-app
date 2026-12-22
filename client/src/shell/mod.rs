@@ -212,6 +212,7 @@ pub struct App {
     hidden: bool,
     /// Quit for real (the tray's Quit, an update, "Close anyway").
     quitting: bool,
+    screen: crate::services::screen::Screen,
     /// Debug builds: `BANADA_SCREENSHOT` (see `services::screenshot`).
     #[cfg(debug_assertions)]
     screenshot: crate::services::screenshot::Screenshot,
@@ -297,6 +298,7 @@ impl App {
             show,
             hidden: background::started_in_tray(),
             quitting: false,
+            screen: Default::default(),
             #[cfg(debug_assertions)]
             screenshot: crate::services::screenshot::Screenshot::from_env(),
             #[cfg(feature = "ui-testing")]
@@ -1409,6 +1411,8 @@ impl eframe::App for App {
         if self.hidden {
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         }
+        self.screen.look(ctx.input(|i| i.focused));
+        kit::smooth::set(self.settings.get().graphics);
         #[cfg(debug_assertions)]
         self.screenshot.poll(&ctx);
         if self.jam.asking() {

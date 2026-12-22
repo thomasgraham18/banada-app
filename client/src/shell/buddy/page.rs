@@ -264,7 +264,7 @@ impl BuddyUi {
             let x = rect.center().x - 12.0;
             let mut pose = Pose { alpha: if asleep { 0.85 } else { 1.0 }, ..Pose::default() };
             let time = ui.input(|i| i.time);
-            let moves = self.moves() && ui.input(|i| i.focused);
+            let moves = self.moves() && kit::smooth::watched(ui.ctx());
             #[cfg(debug_assertions)]
             let moves = moves || self.preview_jam || self.preview_habit.is_some();
             let mut act = Act::default();
@@ -390,7 +390,7 @@ impl BuddyUi {
         let from = if moves { from } else { here };
         let ices: [Ice; 4] = std::array::from_fn(|i| ice(i, here, from, since));
         let time = ui.input(|i| i.time);
-        let alive = moves && ui.input(|i| i.focused);
+        let alive = moves && kit::smooth::watched(ui.ctx());
         let signals: [Signal; 4] = std::array::from_fn(|i| if alive { Signal::at(i as u32, time) } else { Signal::still(i as u32) });
         if ui.is_rect_visible(rect) {
             if ices.iter().any(|i| matches!(i, Ice::Burst(_)) || matches!(i, Ice::Sealed(s) if *s > 0.0)) {

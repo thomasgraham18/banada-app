@@ -63,7 +63,7 @@ pub fn anybody_playing(media: &Media, friends: &[Friend]) -> bool {
 
 /// The time for what moves; `None` draws it still.
 pub fn clock(ui: &egui::Ui, moves: bool) -> Option<f64> {
-    (moves && ui.input(|i| i.focused)).then(|| ui.input(|i| i.time))
+    (moves && kit::smooth::watched(ui.ctx())).then(|| ui.input(|i| i.time))
 }
 
 // -------------------------------------------------------------- Finishes ---

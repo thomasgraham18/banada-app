@@ -29,7 +29,6 @@ use banada_core::buddy::{Friend, NightBest, Stage};
 use banada_ui::{
     self as kit,
     buddy::{self as art, same_spot, Dressed, Hat},
-    buddy3d,
     igloo_art::{self, Food},
     mono, space, sprite, text, text_strong, Item,
 };
@@ -738,7 +737,7 @@ fn pick_box(ui: &mut egui::Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::
 
 /// The time for Banadium's shimmer on a page: `None` while it stands still.
 fn shimmer(ui: &egui::Ui, desk: &Desk) -> Option<f64> {
-    ui.input(|i| (desk.moves && i.focused).then_some(i.time))
+    (desk.moves && kit::smooth::watched(ui.ctx())).then(|| ui.input(|i| i.time))
 }
 
 /// Draw `thing` as it is in the player's igloo: in the finish that is on it.
@@ -808,9 +807,9 @@ fn floe_color(save: &IglooSave, dressed: &Dressed) -> Color32 {
 
 /// How Mr. Walrus stands behind a table: moving, where things may move.
 fn at_the_table(ui: &egui::Ui, moves: bool) -> sprite::Pose {
-    let moves = moves && ui.input(|i| i.focused);
+    let moves = moves && kit::smooth::watched(ui.ctx());
     if moves {
-        ui.ctx().request_repaint_after(Duration::from_secs_f64(1.0 / buddy3d::FRAMES));
+        kit::smooth::next(ui.ctx());
     }
     sprite::Pose { play: moves.then(|| (sprite::Play::Idle, ui.input(|i| i.time))), ..sprite::Pose::default() }
 }
