@@ -38,6 +38,10 @@ Semantic Versioning.
   shells and the winners take the pot. Needs the new site server.
 - **Igloo 21 for the pot:** ten rounds against Mr. Walrus with the same bet for everyone; whoever ends furthest
   ahead takes the shells the table put in. Find it in Mr. Walrus's game room, or from the friends' table.
+- **Levels:** a new page where shells buy levels, with prestige and an emblem that grows with it. It's for showing off.
+- Friends' levels show beside their names, and Boards has three new ones: richest igloo, highest level and collector.
+- Brick by Brick: **Mr. Walrus's ledger** doubles what the village earns, page by page, and you can hire 10, up to the
+  next doubling or as many as you can pay for at once.
 
 ### Changed
 - **Brick by Brick earns shells;** your bricks became shells one for one. The crew doubles its work as it grows, and
