@@ -11,6 +11,10 @@ Semantic Versioning.
 - **Show friends your song:** switch it on and friends see what you're listening to under your buddy, such as
   "Sam is listening to Drake - One Dance" on their card. Off until you turn it on, under Settings, "What friends can see".
 
+### Behind the scenes
+- With the whitelist switch on in Banada Admin, the Minecraft server folder also gets a list of friends' buddies, ready
+  for a mod to show them.
+
 ## [0.30.0] - 2026-12-21
 
 <!-- release: big -->
