@@ -8,6 +8,10 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- **The friends' table** in Igloo 21: pull up a chair with your friends, five seats against the Old Walrus, everyone
+  picking at the same time. Bet your own shells, or play for fun when the purse is empty. When the whole table beats
+  the Walrus, everyone gets 5 shells more. Your shells never go to anyone else, and if the server goes off, your bet
+  comes back. Friends at the table say so under their buddy on Home. Needs the new site server.
 - **Hands of the day** in Igloo 21: the same ten hands for every friend, once a day, with play chips. See who did
   best, what everyone did with each hand, and yesterday's board. Finishing is worth 15 shells, and the best of a day
   wears a crown until the next one is handed out. Needs Discord sign-in and the new site server.
