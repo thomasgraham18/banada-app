@@ -423,7 +423,7 @@ mod tests {
             std::fs::write(dir.join("igloo.json"), format!("x\n{body}")).unwrap();
             let igloo = Igloo::open(Some(dir.clone()), "me");
             let save = igloo.get();
-            assert_eq!((save.shells, save.poker.hold.map(|h| h.shells), &save.poker.done, &save.poker.returned), (77, Some(50), &vec![1], &vec![Returned { ticket: 2, shells: 25, at: 0, room: false }]), "{solo}");
+            assert_eq!((save.shells, save.poker.hold.map(|h| h.shells), &save.poker.done, &save.poker.returned), (77u32.into(), Some(50), &vec![1], &vec![Returned { ticket: 2, shells: 25, at: 0, room: false }]), "{solo}");
             assert!(save.poker.solo.is_none() && save.poker.pals.is_empty() && save.poker.explained);
         }
         let _ = std::fs::remove_dir_all(&dir);
@@ -450,7 +450,7 @@ mod tests {
         save.poker.solo = Some(Solo::start(2, seats(4)));
         give_up(&mut save);
         let solo = save.poker.solo.as_ref().unwrap();
-        assert_eq!((solo.place(), solo.paid, save.today.poker_solo, save.shells), (Some(5), Some(0), true, 0));
+        assert_eq!((solo.place(), solo.paid, save.today.poker_solo, save.shells), (Some(5), Some(0), true, 0u32.into()));
         assert!(feats(&save).is_empty());
     }
 

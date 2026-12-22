@@ -1,6 +1,7 @@
 //! The game room: the games at the shared table (`banada_core::rooms`), with
 //! friends over the site or against their buddies on this PC.
 
+use banada_core::shells::Shells;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::PathBuf,
@@ -192,7 +193,7 @@ impl GameRoom {
         for (id, won) in done {
             let shells = igloo.update(|i| economy::solo_game(i, id, won));
             if shells > 0 {
-                notes.push(Level::Success, format!("Mr. Walrus paid you {shells} shells"), "For your first game against the buddies today.");
+                notes.push(Level::Success, format!("Mr. Walrus paid you {} shells", Shells::from(shells).words()), "For your first game against the buddies today.");
             }
         }
     }
@@ -247,7 +248,7 @@ impl GameRoom {
         if shells > 0 {
             let night = dues.iter().any(|d| d.night);
             let why = if night { "For game night." } else { "For playing with the boys." };
-            notes.push(Level::Success, format!("Mr. Walrus paid you {shells} shells"), why);
+            notes.push(Level::Success, format!("Mr. Walrus paid you {} shells", Shells::from(shells).words()), why);
         }
         if igloo.on_disk() {
             self.send(Ask::Night { ask: NightAsk::Got { dues: dues.iter().map(|d| d.id).collect() } });

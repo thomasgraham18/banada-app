@@ -30,6 +30,7 @@ Semantic Versioning.
 ### Changed
 - Buddies grow up sooner: Fledgling in the first week, Grown in about a month (three weeks if you do a lot), Elder
   after half a year of days.
+- Banada can now count shells far past four billion.
 - **Mr. Walrus's help can't buy a seat** among friends, on any day, until those shells are spent.
 
 ### Fixed
@@ -55,6 +56,8 @@ Semantic Versioning.
 ### Behind the scenes
 - **Banada Admin, "Only me":** a release reaches only the owner's PCs until he gives it to everyone, so he can try it first.
 - **Banada Admin, closed for work:** one switch shuts Banada for everyone else with a message of his choosing, and keeps approvals, buddies, shells and saves.
+- **Banada Admin redone:** it looks like Banada, opens on Today (status, what needs you, release, the message),
+  has a Setup page for set-once things, and Friends in tabs with filled boxes.
 - Banada Admin can choose the Discord role that hatches the Out of the Ice buddies, and the buddy reset is now a big
   red button.
 - A full release no longer runs the tests again when they have already passed on GitHub for the same commit.

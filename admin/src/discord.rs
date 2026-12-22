@@ -564,7 +564,7 @@ pub fn alert_for(post: Post, body: &[u8], friend: Option<&str>) -> Option<Alert>
             let note = words("note", 500);
             Some(Alert {
                 title: format!("{who} sent you a report"),
-                text: if note.is_empty() { "No note. The details are on the Usage page.".into() } else { format!("\u{201c}{note}\u{201d}") },
+                text: if note.is_empty() { "No note. The details are on the Friends page.".into() } else { format!("\u{201c}{note}\u{201d}") },
                 friend: friend.unwrap_or("").to_owned(),
             })
         }
@@ -584,7 +584,7 @@ pub fn alert_for(post: Post, body: &[u8], friend: Option<&str>) -> Option<Alert>
             let error = words("error", 300);
             Some(Alert {
                 title: format!("{who}'s {action} of {pack} failed"),
-                text: if error.is_empty() { "No details. See the Usage page.".into() } else { error },
+                text: if error.is_empty() { "No details. See the Friends page.".into() } else { error },
                 friend: friend.unwrap_or("").to_owned(),
             })
         }

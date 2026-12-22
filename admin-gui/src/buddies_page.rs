@@ -89,7 +89,7 @@ impl GiftForm {
     fn gift(&self) -> Gift {
         let words = |want: Thing| self.things.iter().filter(|(_, t)| *t == want).filter_map(|(i, _)| word(*i)).collect();
         Gift {
-            shells: self.shells,
+            shells: self.shells.into(),
             sardines: self.sardines,
             salmon: self.salmon,
             jellies: self.jellies,
@@ -119,8 +119,10 @@ fn now() -> u64 {
 /// What a gift does, in a few words: "+50 shells, −1 sardine, gives Little sled".
 fn describe(g: &Gift) -> String {
     let mut parts = Vec::new();
+    if !g.shells.is_zero() {
+        parts.push(format!("{}{}", if g.shells.less { "\u{2212}" } else { "+" }, g.shells.by.count()));
+    }
     for (n, one, many) in [
-        (g.shells, "shell", "shells"),
         (g.sardines, "sardine", "sardines"),
         (g.salmon, "salmon", "salmon"),
         (g.jellies, "aurora jelly", "aurora jellies"),
@@ -145,7 +147,7 @@ fn describe(g: &Gift) -> String {
 fn purse_line(p: &Purse) -> String {
     format!(
         "{} · {} · {} · {} · treat jar {}",
-        kit::plural(p.shells as usize, "shell"),
+        p.shells.count(),
         kit::plural(p.sardines as usize, "sardine"),
         format_args!("{} salmon", p.salmon),
         if p.jellies == 1 { "1 aurora jelly".to_owned() } else { format!("{} aurora jellies", p.jellies) },
@@ -576,7 +578,7 @@ mod tests {
 
     #[test]
     fn a_gift_reads_like_a_sentence() {
-        let g = Gift { shells: 50, sardines: -1, jellies: 2, give: vec!["bow_tie".into()], take: vec!["sled".into()], ..Gift::default() };
+        let g = Gift { shells: 50.into(), sardines: -1, jellies: 2, give: vec!["bow_tie".into()], take: vec!["sled".into()], ..Gift::default() };
         assert_eq!(describe(&g), "+50 shells, \u{2212}1 sardine, +2 aurora jellies, gives Bow tie, takes Little sled");
         let mut f = GiftForm::new();
         assert!(f.gift().is_empty());

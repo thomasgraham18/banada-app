@@ -1516,7 +1516,7 @@ mod tests {
             let got = got.iter().map(|g| (*g).to_owned()).collect();
             serde_json::to_vec(&CardPost { card, purse, got, ..CardPost::default() }).unwrap()
         };
-        let purse = Purse { shells: 120, sardines: 2, owned: vec!["bow_tie".into(), "Not A Word".into()], ..Purse::default() };
+        let purse = Purse { shells: 120u32.into(), sardines: 2, owned: vec!["bow_tie".into(), "Not A Word".into()], ..Purse::default() };
         let answer = lineup.post(SAM, SAM, true, &post(Some(purse.clone()), &[]), &people, NOW).unwrap();
         assert!(!answer.contains("shells") && !answer.contains("gifts"));
         let row = rows(&dir).into_iter().find(|r| r.key == SAM).unwrap();
@@ -1527,7 +1527,7 @@ mod tests {
 
         // The owner sends 50 shells and takes a sardine; a gift of nothing is refused.
         assert!(send_gift(&dir, SAM, Gift::default(), NOW).is_err());
-        let gift = Gift { shells: 50, sardines: -1, give: vec!["sled".into()], ..Gift::default() };
+        let gift = Gift { shells: 50.into(), sardines: -1, give: vec!["sled".into()], ..Gift::default() };
         let id = send_gift(&dir, SAM, gift, NOW + 1).unwrap();
         let other = send_gift(&dir, SAM, Gift { jellies: 1, ..Gift::default() }, NOW + 2).unwrap();
         assert_ne!(id, other);
@@ -1535,7 +1535,7 @@ mod tests {
         let answer = lineup.post(SAM, SAM, true, &post(Some(purse.clone()), &[]), &people, NOW + 60).unwrap();
         let gifts = banada_core::buddy::parse_gifts(answer.as_bytes());
         assert_eq!(gifts.len(), 1);
-        assert_eq!((gifts[0].id.as_str(), gifts[0].shells, gifts[0].sardines), (id.as_str(), 50, -1));
+        assert_eq!((gifts[0].id.as_str(), gifts[0].shells, gifts[0].sardines), (id.as_str(), 50.into(), -1));
         assert!(parse_lineup(answer.as_bytes()).is_some(), "still a lineup");
         // Still there until the app says it got it; then never again.
         assert_eq!(banada_core::buddy::parse_gifts(lineup.post(SAM, SAM, true, &post(None, &[]), &people, NOW + 61).unwrap().as_bytes()).len(), 1);
@@ -1890,7 +1890,7 @@ mod tests {
         // A change to the old buddy that hasn't arrived, and shells.
         let edit = banada_core::buddy::Edit { name: Some("Waffles".into()), ..Default::default() };
         send_gift(&dir, &sam.id, Gift { edit: Some(edit), ..Gift::default() }, NOW + 1).unwrap();
-        send_gift(&dir, &sam.id, Gift { shells: 50, ..Gift::default() }, NOW + 2).unwrap();
+        send_gift(&dir, &sam.id, Gift { shells: 50.into(), ..Gift::default() }, NOW + 2).unwrap();
 
         assert_eq!(wipe(&dir, false, NOW + 10).unwrap(), 1);
         assert!(rows(&dir).is_empty() && dir.join("buddies-before-wipe-1.json").exists());
@@ -1900,7 +1900,7 @@ mod tests {
         assert_eq!(parse_wipe(answer.as_bytes()), Some(Wipe { number: 1, at: NOW + 10, everything: 0 }));
         assert!(parse_lineup(answer.as_bytes()).unwrap().is_empty() && rows(&dir).is_empty());
         let gifts = parse_gifts(answer.as_bytes());
-        assert_eq!((gifts.len(), gifts[0].shells), (1, 50), "the shells still come, the rename doesn't");
+        assert_eq!((gifts.len(), gifts[0].shells), (1, 50.into()), "the shells still come, the rename doesn't");
         // The new buddy is kept, and it is all that is.
         let answer = lineup.post(&sam.id, SAM, true, &send("Bolt", 1), &people, NOW + 30).unwrap();
         assert_eq!(parse_lineup(answer.as_bytes()).unwrap()[0].card.name, "Bolt");

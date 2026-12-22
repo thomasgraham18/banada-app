@@ -32,7 +32,10 @@ use crate::{
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
-    Setup,
+    /// Choosing the workspace folder, the first time.
+    FirstRun,
+    /// What needs doing, releasing and the message to friends.
+    Today,
     Mods,
     Downloads,
     Minecraft,
@@ -45,7 +48,8 @@ pub enum Screen {
     Buddies,
     /// Banada Bot's panel.
     Bot,
-    Health,
+    /// The set-once things: server, keys, sign-in, music.
+    Settings,
     Builder,
 }
 
@@ -118,6 +122,9 @@ pub struct App {
     pub usage_names: std::collections::BTreeMap<String, String>,
     /// The buddy being picked for a friend, on the Usage page: (install id, buddy).
     pub buddy_pick: Option<(String, banada_core::buddy::Buddy)>,
+    /// Which view the Friends page shows, and the PC picked there.
+    pub usage_tab: usage_page::Tab,
+    pub usage_selected: Option<String>,
     /// The install id to open on the Usage page (picked on Health).
     pub usage_focus: Option<String>,
     /// "Banada Admin X is ready" (see `self_update`).
@@ -161,7 +168,7 @@ impl App {
             config: config.clone(),
             ws: None,
             handle: None,
-            screen: Screen::Setup,
+            screen: Screen::FirstRun,
             games: Vec::new(),
             plans: Vec::new(),
             selected_game: String::new(),
@@ -192,6 +199,8 @@ impl App {
             bot: Default::default(),
             buddy_pick: None,
             usage_focus: None,
+            usage_tab: Default::default(),
+            usage_selected: None,
             self_update: Default::default(),
             release: Default::default(),
             help: Default::default(),
@@ -228,7 +237,7 @@ impl App {
         config::save(&self.config);
         self.handle = Some(worker::spawn(ws.clone(), self.config.base_url.clone(), self.egui.clone()));
         self.ws = Some(ws);
-        self.screen = Screen::Mods;
+        self.screen = Screen::Today;
         if self.config.auto_serve {
             self.start_server();
         }
@@ -469,7 +478,8 @@ impl eframe::App for App {
         self.update_banner(ui);
         crate::release_card::strip(self, ui);
         match self.screen {
-            Screen::Setup => draw_setup(self, ui),
+            Screen::FirstRun => draw_setup(self, ui),
+            Screen::Today => crate::today_page::draw(self, ui),
             Screen::Mods => mods_page::draw(self, ui),
             Screen::Downloads => downloads_page::draw(self, ui),
             Screen::Minecraft => minecraft_page::draw(self, ui),
@@ -478,7 +488,7 @@ impl eframe::App for App {
             Screen::Usage => usage_page::draw(self, ui),
             Screen::Buddies => crate::buddies_page::draw(self, ui),
             Screen::Bot => crate::bot_page::draw(self, ui),
-            Screen::Health => crate::health_page::draw(self, ui),
+            Screen::Settings => crate::setup_page::draw(self, ui),
             Screen::Builder => builder::draw(self, ui),
         }
         // Last, so the window's edges sit on top of everything.
@@ -521,10 +531,13 @@ fn last_request(log: &RequestLog) -> String {
     format!("{} {path} {}", log.method, log.status)
 }
 
-/// The navigation's width in a narrow window.
+/// The navigation's width, and in a narrow window.
+const NAV_WIDE: f32 = 208.0;
 const NAV_NARROW: f32 = 170.0;
 /// Room kept under the navigation for the version.
 const NAV_FOOTER: f32 = 28.0;
+/// Between the groups: people, content, setting up.
+const NAV_GAP: f32 = 10.0;
 
 /// The left navigation and the status bar, shared by every page except
 /// setup. `current` is the page to highlight.
@@ -533,37 +546,43 @@ pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
     let mut go = None;
     let pending = server_page::changes(app).len();
     let waiting = app.inbox.needs_a_look() || app.help.len() > 0;
-    let health_dot = crate::health_page::needs_attention(app);
+    let refused = usage_page::waiting_pcs(app) > 0;
+    let setup_dot = crate::health_page::needs_attention(app);
+    let crashed = app.mcserver.crashed();
     // In a narrow window (zoomed in) it gives the page its room.
     let narrow = ui.ctx().content_rect().width() < kit::zoom::NARROW;
-    let (width, side, logo) = if narrow { (NAV_NARROW, 16, 28.0) } else { (kit::NAV_WIDTH, 30, 44.0) };
+    let (width, side, logo) = if narrow { (NAV_NARROW, 16, 28.0) } else { (NAV_WIDE, 20, 36.0) };
     let panel = egui::Panel::left("nav")
         .exact_size(width)
         .resizable(false)
-        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: side, right: side, top: 24, bottom: 24 }))
+        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: side, right: side, top: 20, bottom: 16 }))
         .show(ui, |ui| {
             brand(ui, logo);
-            ui.add_space(28.0);
-            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.add_space(20.0);
+            ui.spacing_mut().item_spacing.y = 4.0;
+            // (where it goes, its name, lit while there, its dot, a gap after)
+            let on = |screen: Screen| current == screen;
             let entries = [
-                (Screen::Mods, "Mods", false),
-                (Screen::Downloads, "Downloads", false),
-                (Screen::Minecraft, "Minecraft", false),
-                (Screen::McServer, "Server", false),
-                (Screen::Inbox, "Inbox", waiting),
-                (Screen::Usage, "Usage", false),
-                (Screen::Buddies, "Buddies", false),
-                (Screen::Bot, "Bot", false),
-                // Publishing lives on Health now: its dot also means "waiting to publish".
-                (Screen::Health, "Health", health_dot || pending > 0),
+                (Screen::Today, "Today", on(Screen::Today), pending > 0, false),
+                (Screen::Inbox, "Inbox", on(Screen::Inbox), waiting, false),
+                (Screen::Usage, "Friends", on(Screen::Usage), refused, false),
+                (Screen::Buddies, "Buddies", on(Screen::Buddies), false, true),
+                (Screen::Mods, "Mods & files", on(Screen::Mods) || on(Screen::Downloads), false, false),
+                (Screen::Minecraft, "Minecraft", on(Screen::Minecraft), false, false),
+                (Screen::McServer, "Server", on(Screen::McServer), crashed, true),
+                (Screen::Bot, "Bot", on(Screen::Bot), false, false),
+                (Screen::Settings, "Setup", on(Screen::Settings), setup_dot, false),
             ];
             // In a low window the entries move closer together, clear of the
             // version under them.
-            let each = (ui.available_height() - NAV_FOOTER) / entries.len() as f32 - ui.spacing().item_spacing.y;
+            let each = (ui.available_height() - NAV_FOOTER - 2.0 * NAV_GAP) / entries.len() as f32 - ui.spacing().item_spacing.y;
             let height = each.min(kit::NAV_ENTRY_HEIGHT);
-            for (n, (screen, label, dot)) in entries.into_iter().enumerate() {
-                if kit::nav_entry_sized(ui, Some(n + 1), label, current == screen, dot, height).clicked() && app.screen != screen {
+            for (n, (screen, label, lit, dot, gap)) in entries.into_iter().enumerate() {
+                if kit::nav_entry_sized(ui, Some(n + 1), label, lit, dot, height).clicked() && app.screen != screen {
                     go = Some(screen);
+                }
+                if gap {
+                    ui.add_space(NAV_GAP);
                 }
             }
             ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
@@ -571,7 +590,7 @@ pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
                 kit::mono_label(ui, name, 11.0, kit::pal::muted(), 0.06);
             });
         });
-    // The sidebar's edge: a faint violet line.
+    // The sidebar's edge: a faint line.
     let edge = panel.response.rect;
     ui.painter()
         .vline(edge.right(), edge.y_range(), egui::Stroke::new(1.0, ACCENT.gamma_multiply(0.2)));
@@ -664,6 +683,10 @@ impl App {
             builder::leave(self);
         }
         self.screen = screen;
+        // Today is read afresh each time it opens.
+        if screen == Screen::Today {
+            self.usage = None;
+        }
         if screen == Screen::Buddies {
             self.buddies_ui.refresh();
         }

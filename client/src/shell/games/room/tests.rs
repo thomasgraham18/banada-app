@@ -71,7 +71,7 @@ impl Rig {
             fs::create_dir_all(dir).unwrap();
         }
         let mut igloo = Igloo::open(dir.clone(), "me");
-        igloo.update(|s| s.shells = shells);
+        igloo.update(|s| s.shells = shells.into());
         let ctx = egui::Context::default();
         kit::setup(&ctx);
         let (answer, asked) = (Arc::new(Mutex::new(answer)), Arc::new(Mutex::new(Vec::new())));
@@ -163,7 +163,7 @@ impl Rig {
     }
 
     fn money(&self) -> (u32, u32) {
-        (self.igloo.get().shells, self.igloo.get().total())
+        (self.igloo.get().shells.up_to_u32(), self.igloo.get().total().up_to_u32())
     }
 }
 
@@ -341,7 +341,7 @@ fn signed_out_for_a_day_the_buy_in_comes_back() {
     for (age, after) in [(0, (150, 200)), (SILENT_SECS, (200, 200))] {
         rig.igloo.update(|s| {
             s.poker.hold = None;
-            s.shells = 200;
+            s.shells = 200u32.into();
             assert!(money::buy(s, money::Whose::Room, 7, 3, 50, since - age));
         });
         rig.room.poll(&rig.ctx.clone(), false, &mut rig.igloo, &[], &mut rig.notes);

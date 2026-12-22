@@ -42,7 +42,7 @@ impl World {
                     })
                 }));
                 let mut igloo = Igloo::open(Some(dir.join(format!("pc-{i}"))), "me");
-                igloo.update(|s| s.shells = 200);
+                igloo.update(|s| s.shells = 200u32.into());
                 Pc { room: GameRoom { service: Some(service), on_screen: true, ..GameRoom::default() }, igloo, notes: Notifications::default() }
             })
             .collect();
@@ -70,7 +70,7 @@ impl World {
     }
 
     fn shells(&self) -> Vec<(u32, u32)> {
-        self.pcs.iter().map(|p| (p.igloo.get().shells, p.igloo.get().total())).collect()
+        self.pcs.iter().map(|p| (p.igloo.get().shells.up_to_u32(), p.igloo.get().total().up_to_u32())).collect()
     }
 
     /// PC 0 opens Igloo 21 for 50 shells, the others sit down, and it starts.
@@ -104,7 +104,7 @@ fn whoever_stays_takes_the_pot() {
     let mut w = World::new("leave", 3);
     let room = w.begin();
     w.pcs[1].room.send(Ask::Leave { room });
-    w.until("one is out", 5, |w| w.table(0).is_some_and(|r| r.seats[1].buddy));
+    w.until("one is out", 5, |w| w.table(0).is_some_and(|r| r.seats.iter().any(|s| s.buddy)));
     assert_eq!(w.shells(), [(150, 200); 3], "nothing is paid before the end");
     w.pcs[0].room.send(Ask::Leave { room });
     w.until("the pot is paid", 10, World::settled);

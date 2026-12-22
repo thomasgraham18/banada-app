@@ -15,6 +15,7 @@ use banada_ui as kit;
 use eframe::egui::{self, Margin, RichText};
 
 use crate::{
+    layout,
     app::{App, Screen},
     config,
     release_run::{self as run, Audience, Left, Mode, Plan, State, Status, Target},
@@ -124,6 +125,7 @@ pub fn tick(app: &mut App, egui: &egui::Context) {
     if app.release.was_releasing && !releasing {
         // The site may offer a new version now, with an admin build beside it.
         app.health = None;
+        app.usage = None;
         app.self_update.look_again();
     }
     app.release.was_releasing = releasing;
@@ -131,7 +133,7 @@ pub fn tick(app: &mut App, egui: &egui::Context) {
 
 /// The strip under the title bar on every other page while a release runs.
 pub fn strip(app: &mut App, ui: &mut egui::Ui) {
-    if app.screen == Screen::Health {
+    if app.screen == Screen::Today {
         return;
     }
     let State::Running { step, version, .. } = app.release.status().state else { return };
@@ -149,7 +151,7 @@ pub fn strip(app: &mut App, ui: &mut egui::Ui) {
             });
         });
     if show {
-        app.go(Screen::Health);
+        app.go(Screen::Today);
     }
 }
 
@@ -157,9 +159,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let status = app.release.status();
     let has_workspace = app.ws.is_some();
     let mut press = None;
-    kit::card(ui, |ui| {
-        ui.set_min_width(ui.available_width());
-        ui.label(RichText::new("Release Banada").font(bold(16.0)).color(kit::pal::text()));
+    layout::card(ui, "Release Banada", |_| (), |ui| {
         if app.release.repo.as_ref().is_none_or(Option::is_none) {
             let why = if cfg!(debug_assertions) {
                 "A debug build only tries releases out: set BANADA_RELEASE_REPO to a scratch clone."
@@ -176,7 +176,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             ui.label(RichText::new(text).color(kit::pal::text_body()));
         };
         let check = |ui: &mut egui::Ui, label: &str, press: &mut Option<Press>| {
-            if primary_button(ui, label, has_workspace) {
+            if outline_button(ui, label, has_workspace) {
                 *press = Some(Press::Check);
             }
             if !has_workspace {

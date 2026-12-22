@@ -1,4 +1,4 @@
-//! "Only me" on the Health page: which PCs are the owner's (only they get a
+//! "Only me" on the Today page: which PCs are the owner's (only they get a
 //! private release) and the "closed for work" switch that shuts Banada for
 //! everyone else (`banada_admin::private`).
 //!
@@ -15,7 +15,7 @@ use banada_admin::{
 use banada_ui as kit;
 use eframe::egui::{self, RichText};
 
-use crate::{app::App, server_page::publish_list, theme::*};
+use crate::{app::App, layout, server_page::publish_list, theme::*};
 
 #[derive(Default)]
 pub struct OwnerUi {
@@ -131,9 +131,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     };
     let mut press = None;
     let busy = app.busy.is_some();
-    kit::card(ui, |ui| {
-        ui.set_min_width(ui.available_width());
-        ui.label(RichText::new("Only me").font(bold(16.0)).color(kit::pal::text()));
+    layout::card(ui, "Only me", |_| (), |ui| {
         let owner = match &state.owner {
             Some(Ok(owner)) => owner,
             Some(Err(e)) => {

@@ -23,6 +23,11 @@ pub struct McServerUi {
 }
 
 impl McServerUi {
+    /// Did the server end without being asked to?
+    pub fn crashed(&self) -> bool {
+        matches!(self.panel.state(), Some(mccp_core::mcprocess::State::Stopped { crashed: true, .. }))
+    }
+
     /// Is the server process alive (starting, running or stopping)?
     pub fn alive(&self) -> bool {
         self.panel.alive()
