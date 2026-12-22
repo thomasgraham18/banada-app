@@ -20,6 +20,7 @@ pub mod igloo_art;
 mod item;
 pub mod model;
 pub mod model_files;
+pub mod motion;
 pub mod paint;
 pub mod notch;
 pub mod portrait;
