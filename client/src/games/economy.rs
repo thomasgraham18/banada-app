@@ -159,13 +159,13 @@ pub fn earn_small(save: &mut IglooSave, shells: u32) -> u32 {
 }
 
 /// Brick by Brick's first away haul or tap of the day. Returns the shells.
-pub fn brick_day(save: &mut IglooSave) -> u32 {
-    if std::mem::replace(&mut save.today.brick_first, true) { 0 } else { earn_small(save, BRICKS_DAY) }
+pub fn brick_day(save: &mut IglooSave) -> Shells {
+    if std::mem::replace(&mut save.today.brick_first, true) { Shells::ZERO } else { earn(save, BRICKS_DAY) }
 }
 
 /// Today's order is delivered.
-pub fn brick_order(save: &mut IglooSave) -> u32 {
-    if std::mem::replace(&mut save.today.brick_order, true) { 0 } else { earn_small(save, BRICKS_ORDER) }
+pub fn brick_order(save: &mut IglooSave) -> Shells {
+    if std::mem::replace(&mut save.today.brick_order, true) { Shells::ZERO } else { earn(save, BRICKS_ORDER) }
 }
 
 /// The fishing hut, asked once on each day's first opening: a sardine, a few

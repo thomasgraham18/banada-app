@@ -1350,6 +1350,7 @@ impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         // Nobody stays connected to a PC where Banada isn't open.
         self.help.help.shut_down();
+        self.games.igloo.hand_over_shells();
         self.record_year();
     }
 

@@ -17,6 +17,7 @@ use std::{
     path::{Path, PathBuf},
     sync::mpsc::{self, Receiver, Sender},
     thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
 
 use banada_core::{
@@ -64,7 +65,7 @@ pub struct Today {
     pub away: u64,
     /// Loads of the day's order delivered, and bricks towards the next.
     pub loads: u32,
-    pub load_made: u64,
+    pub load_made: Shells,
     /// A visitor was waved at.
     pub waved: bool,
     /// Use-once village things used, by their word.
@@ -275,6 +276,7 @@ fn from_bytes(bytes: &[u8], install_id: &str) -> Option<IglooSave> {
     let mut save: IglooSave = serde_json::from_slice(body).ok()?;
     save.edited |= first != seal("banada-igloo", install_id, body).as_bytes();
     save.shells += super::village::orphaned_hold(&save, body);
+    super::bricks::from_bricks(&mut save);
     if !save.table.is_sound() {
         save.table = Table::default();
     }
@@ -306,7 +308,15 @@ pub struct Igloo {
     unkept: bool,
     /// What changes meant for the year's count, until `App::poll` takes it.
     year: Vec<year::Note>,
+    /// The day's shells not handed over yet: the village earns every second,
+    /// and the year's file isn't written that often.
+    shells_due: Option<year::Note>,
+    /// When shells were last handed over.
+    shells_told: Option<Instant>,
 }
+
+/// How often the village's earnings go to the year's count.
+const TELL_SHELLS: Duration = Duration::from_secs(60);
 
 impl Igloo {
     /// Load it from the data folder (`None`: nothing is kept).
@@ -331,7 +341,7 @@ impl Igloo {
         }
         let (done_tx, done) = mpsc::channel();
         let saver = keep.and_then(|dir| spawn_saver(dir, done_tx));
-        Igloo { save, install_id: install_id.to_owned(), made: 0, written: 0, saver, done, failed: false, unkept: false, year: Vec::new() }
+        Igloo { save, install_id: install_id.to_owned(), made: 0, written: 0, saver, done, failed: false, unkept: false, year: Vec::new(), shells_due: None, shells_told: None }
     }
 
     pub fn get(&self) -> &IglooSave {
@@ -351,11 +361,27 @@ impl Igloo {
             let events = year::igloo_events(&before, &self.save);
             if !events.is_empty() {
                 let day = local_date();
-                self.year.extend(events.into_iter().map(|event| year::Note { day: day.clone(), event }));
+                for event in events {
+                    self.note(&day, event);
+                }
             }
             self.send();
         }
         result
+    }
+
+    fn note(&mut self, day: &str, event: year::Event) {
+        let year::Event::Shells { earned, spent } = event else {
+            self.year.push(year::Note { day: day.to_owned(), event });
+            return;
+        };
+        match &mut self.shells_due {
+            Some(year::Note { day: of, event: year::Event::Shells { earned: e, spent: s } }) if of == day => {
+                *e += earned;
+                *s += spent;
+            }
+            due => self.year.extend(due.replace(year::Note { day: day.to_owned(), event })),
+        }
     }
 
     /// The owner's buddy wipe: what belonged to the old buddy goes, and with
@@ -406,7 +432,18 @@ impl Igloo {
     }
 
     pub fn take_notes(&mut self) -> Vec<year::Note> {
+        if self.shells_told.is_none_or(|at| at.elapsed() >= TELL_SHELLS) {
+            self.hand_over_shells();
+        }
         std::mem::take(&mut self.year)
+    }
+
+    /// The next `take_notes` has the shells too (before Banada closes).
+    pub fn hand_over_shells(&mut self) {
+        if let Some(note) = self.shells_due.take() {
+            self.shells_told = Some(Instant::now());
+            self.year.push(note);
+        }
     }
 
     /// Is everything up to now on disk? A save that failed counts too (the
@@ -726,6 +763,83 @@ mod tests {
         assert!(igloo.get().owned.is_empty() && !igloo.get().uses(Item::IceChips));
         drop(igloo);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// An `igloo.json` as main wrote it, when bricks were their own money.
+    const WITH_BRICKS: &str = r#"{
+  "shells": 1285,
+  "day": 40,
+  "today": { "opened": true, "replays": 30, "loads": 1, "load_made": 700 },
+  "owned": ["sled"],
+  "bricks": {
+    "bricks": 184500000,
+    "carry": 5999999,
+    "crew": [31, 24, 18, 12, 7, 3],
+    "tools": [2, 1],
+    "built": ["igloo", "lanterns"],
+    "guests": [{ "key": "k", "name": "Sam" }],
+    "paid": ["igloo", "lanterns"],
+    "guests_paid": 1,
+    "night": 1,
+    "stars": 0,
+    "early_risers": 0,
+    "long_nights": 0,
+    "warm_mittens": false,
+    "globes": [],
+    "thaw_paid": false,
+    "last": 1800000000
+  },
+  "edited": false
+}"#;
+
+    #[test]
+    fn bricks_become_shells_once() {
+        let dir = folder("bricks");
+        fs::write(dir.join(FILE), sealed(WITH_BRICKS)).unwrap();
+        let mut igloo = Igloo::open(Some(dir.clone()), ID);
+        let s = igloo.get();
+        assert_eq!((s.shells, s.edited), (Shells::from(1285u32 + 184_500_000), false));
+        assert_eq!((s.bricks.crew, s.bricks.tools, s.bricks.built.len(), s.bricks.guests.len()), ([31, 24, 18, 12, 7, 3], [2, 1], 2, 1));
+        assert_eq!((s.bricks.carry, s.today.replays, s.today.loads, s.today.load_made), (59_999_990, 3, 1, Shells::from(700u32)));
+        assert!(s.bricks.bricks_before.is_none() && s.bricks.pages == 0);
+        assert!(igloo.take_notes().is_empty(), "nothing earned by loading");
+        let loaded = igloo.get().clone();
+        // Saved, and loaded again: nothing is added.
+        igloo.update(|s| s.muted = true);
+        drop(igloo);
+        let text = fs::read_to_string(dir.join(FILE)).unwrap();
+        assert!(!text.contains("\"bricks\": 184500000"), "{text}");
+        for _ in 0..2 {
+            let mut again = Igloo::open(Some(dir.clone()), ID);
+            assert_eq!((again.get().shells, again.get().today.replays, again.get().bricks.carry), (loaded.shells, 3, 59_999_990));
+            again.update(|s| s.muted = !s.muted);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_save_without_bricks_loads_and_the_most_bricks_all_count() {
+        let save = from_bytes(&sealed(r#"{"shells":7,"bricks":{"crew":[1,0,0,0,0,0],"carry":50000000}}"#), ID).unwrap();
+        assert_eq!((save.shells, save.bricks.carry), (7u32.into(), 50_000_000));
+        let save = from_bytes(&sealed(r#"{"shells":"18446744073709551615","bricks":{"bricks":18446744073709551615}}"#), ID).unwrap();
+        assert_eq!(save.shells, Shells::from(u64::MAX) + Shells::from(u64::MAX));
+    }
+
+    #[test]
+    fn the_years_shells_are_handed_over_now_and_then() {
+        use crate::services::year::Event;
+        let shells = |notes: Vec<year::Note>| notes.into_iter().map(|n| n.event).collect::<Vec<_>>();
+        let event = |earned: u32, spent: u32| Event::Shells { earned: earned.into(), spent: spent.into() };
+        let mut igloo = Igloo::open(None, ID);
+        igloo.update(|s| s.shells += 5);
+        assert_eq!(shells(igloo.take_notes()), [event(5, 0)]);
+        for _ in 0..100 {
+            igloo.update(|s| s.shells += 2);
+            assert!(igloo.take_notes().is_empty(), "not every second");
+        }
+        igloo.update(|s| assert!(s.shells.pay(50u32)));
+        igloo.hand_over_shells();
+        assert_eq!(shells(igloo.take_notes()), [event(200, 50)]);
     }
 
     #[test]

@@ -22,62 +22,154 @@ fn with_crew(crew: Crew, n: u32) -> IglooSave {
 
 const NOW: u64 = 1_800_000_000;
 
-/// Build everything there is this Night.
-fn build_all(s: &mut IglooSave, friends: &[Friend]) -> u32 {
-    let mut shells = 0;
+fn sh(n: u64) -> Shells {
+    Shells::from(n)
+}
+
+/// Build everything there is this Night, for free: the purse ends as it was
+/// plus what the landmarks paid, which is returned.
+fn build_all(s: &mut IglooSave, friends: &[Friend]) -> Shells {
+    let mut paid = Shells::ZERO;
     while let Some((_, price)) = next(&s.bricks, friends) {
-        s.bricks.bricks = price;
-        shells += build(s, friends).unwrap().1.shells;
+        s.shells += price;
+        paid += build(s, friends).unwrap().1.bonus;
     }
-    shells
+    paid
+}
+
+/// The prices as main worked them out, in bricks.
+fn old_grown(base: u64, up: u128, n: u32) -> u64 {
+    const SCALE: u128 = 1_000_000_000_000_000;
+    let top = u128::from(u64::MAX) * SCALE;
+    let mut x = u128::from(base) * SCALE;
+    for _ in 0..n {
+        x = x * up / 100;
+        if x >= top {
+            return u64::MAX;
+        }
+    }
+    u64::try_from(x.div_ceil(SCALE)).unwrap_or(u64::MAX)
 }
 
 #[test]
 fn prices_rise_by_fifteen_in_a_hundred_rounded_up() {
     let mut s = BrickSave::default();
-    let prices: Vec<u64> = (0..5)
+    let prices: Vec<Shells> = (0..5)
         .map(|n| {
             s.crew[0] = n;
             crew_price(&s, Crew::Snowman)
         })
         .collect();
-    assert_eq!(prices, [15, 18, 20, 23, 27]);
+    assert_eq!(prices, [15, 18, 20, 23, 27].map(sh));
     s.crew = [0, 1, 0, 0, 0, 0];
-    assert_eq!(crew_price(&s, Crew::Lemmings), 138, "exactly, not a brick more");
+    assert_eq!(crew_price(&s, Crew::Lemmings), sh(138), "exactly, not a shell more");
     s.crew = [u32::MAX; 6];
-    assert_eq!(crew_price(&s, Crew::Kiln), u64::MAX);
+    assert_eq!(crew_price(&s, Crew::Kiln), Shells::MAX);
+}
+
+#[test]
+fn prices_are_the_old_ones_and_go_on_past_them() {
+    let ladders = Crew::ALL.iter().map(|c| (c.base(), 115)).chain([(Landmark::Guests.base(), 160)]);
+    for (base, up) in ladders {
+        let mut last = Shells::ZERO;
+        let mut compared = 0;
+        for n in 0..3_000 {
+            let price = grown(base, up, n, 0);
+            assert!(price >= last, "{base} {up} {n}");
+            let old = old_grown(base, u128::from(up), n);
+            if old < u64::MAX {
+                assert_eq!(price, sh(old), "{base} {up} {n}");
+                compared += 1;
+            }
+            last = price;
+        }
+        assert!(compared > 50 && last == Shells::MAX);
+    }
+    // Past the old top it is still 1.15 a step, to fifteen digits.
+    let (a, b) = (grown(15, 115, 900, 0), grown(15, 115, 901, 0));
+    assert_eq!(b.part(10_000, 1).div_rem(10_000).0, b);
+    assert!(a.part(114_999, 100_000) < b && b < a.part(115_001, 100_000));
+    assert_eq!(grown(1_000, 132, 0, 70), Shells::pow10(73));
+}
+
+#[test]
+fn crews_double_at_25_50_100_and_every_hundred_more() {
+    let got = [0, 24, 25, 49, 50, 99, 100, 199, 200, 299, 300, 1_000].map(doublings);
+    assert_eq!(got, [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 12]);
+    let mut s = with_crew(Crew::Snowman, 24);
+    assert_eq!((base_rate(&s), to_next_doubling(&s.bricks, Crew::Snowman)), (sh(144), 1));
+    s.bricks.crew[0] = 25;
+    assert_eq!((base_rate(&s), to_next_doubling(&s.bricks, Crew::Snowman)), (sh(300), 25));
+    s.bricks.crew[0] = 100;
+    assert_eq!((base_rate(&s), to_next_doubling(&s.bricks, Crew::Snowman)), (sh(4_800), 100));
+    s.bricks.crew[0] = 230;
+    assert_eq!(to_next_doubling(&s.bricks, Crew::Snowman), 70);
+}
+
+#[test]
+fn many_cost_what_they_cost_one_by_one() {
+    let mut s = with_crew(Crew::Sled, 3);
+    let k = 40;
+    let price = crew_price_for(&s.bricks, Crew::Sled, k);
+    let mut one = s.bricks.clone();
+    let summed: Shells = (0..k)
+        .map(|_| {
+            let p = crew_price(&one, Crew::Sled);
+            one.crew[2] += 1;
+            p
+        })
+        .sum();
+    assert_eq!(price, summed);
+    s.shells = price.checked_sub(1u32).unwrap();
+    assert_eq!(most(&s, Crew::Sled), k - 1);
+    assert!(!hire(&mut s, Crew::Sled, k, NOW), "all or none");
+    s.shells += 1;
+    assert_eq!(most(&s, Crew::Sled), k);
+    assert!(hire(&mut s, Crew::Sled, k, NOW));
+    assert_eq!((s.shells, s.bricks.count(Crew::Sled)), (Shells::ZERO, 43));
+    // However full the purse, a price past counting is never paid.
+    s.shells = Shells::MAX;
+    let n = most(&s, Crew::Sled);
+    assert!((500..3_000).contains(&n), "{n}");
+    assert_eq!(crew_price_for(&s.bricks, Crew::Sled, u32::MAX), Shells::MAX);
+    assert!(!hire(&mut s, Crew::Sled, u32::MAX, NOW) && !hire(&mut s, Crew::Sled, 0, NOW));
 }
 
 #[test]
 fn a_kind_of_crew_shows_once_the_one_before_is_in_reach() {
-    let mut s = BrickSave::default();
+    let mut s = IglooSave::default();
     assert!(crew_shows(&s, Crew::Snowman) && !crew_shows(&s, Crew::Lemmings));
-    s.bricks = 14;
+    s.shells = 14u32.into();
     assert!(!crew_shows(&s, Crew::Lemmings));
-    s.bricks = 15;
+    assert_eq!(most(&s, Crew::Lemmings), 0);
+    s.shells = 15u32.into();
     assert!(crew_shows(&s, Crew::Lemmings) && !crew_shows(&s, Crew::Sled));
-    assert!(!hire(&mut s, Crew::Lemmings, NOW), "shown, not affordable");
-    assert!(hire(&mut s, Crew::Snowman, NOW));
-    assert_eq!((s.bricks, s.count(Crew::Snowman), s.last), (0, 1, NOW));
+    assert!(!hire(&mut s, Crew::Lemmings, 1, NOW), "shown, not affordable");
+    assert!(hire(&mut s, Crew::Snowman, 1, NOW));
+    assert_eq!((s.shells, s.bricks.count(Crew::Snowman), s.bricks.last), (Shells::ZERO, 1, NOW));
     assert!(crew_shows(&s, Crew::Lemmings));
 }
 
 #[test]
-fn taps_grow_with_age_and_tools() {
-    let mut s = BrickSave { bricks: 1_000_000, ..Default::default() };
-    assert_eq!([tap_power(&s, 0), tap_power(&s, 3), tap_power(&s, 99)], [1, 4, 4]);
+fn taps_grow_with_age_tools_and_the_village() {
+    let mut s = IglooSave { shells: 1_000_000u32.into(), ..Default::default() };
+    assert_eq!([0, 3, 99].map(|stage| tap_power(&s, stage)), [1, 4, 4].map(sh));
     for _ in 0..3 {
         assert!(buy_tool(&mut s, Tool::Mittens));
     }
     assert!(!buy_tool(&mut s, Tool::Mittens), "three levels");
-    assert_eq!(s.bricks, 1_000_000 - 5_550);
-    assert_eq!(tap_power(&s, 0), 15);
+    assert_eq!(s.shells, sh(1_000_000 - 5_550));
+    assert_eq!(tap_power(&s, 0), sh(15));
     assert!(buy_tool(&mut s, Tool::IcePick));
-    assert_eq!(tap_power(&s, 1), 17);
-    s.warm_mittens = true;
-    assert_eq!(tap_power(&s, 1), 34);
-    s.tools = [u32::MAX; 2];
-    assert_eq!(tap_power(&s, 3), (4 + 28) * 2);
+    assert_eq!(tap_power(&s, 1), sh(17));
+    s.bricks.warm_mittens = true;
+    assert_eq!(tap_power(&s, 1), sh(34));
+    // A big village: a two-thousandth of a minute's work, mittens on top.
+    s.bricks.crew[Crew::Kiln as usize] = 10;
+    assert_eq!(tap_power(&s, 1), sh(200_000 / 2_000 * 2));
+    s.bricks.tools = [u32::MAX; 2];
+    s.bricks.crew = [0; 6];
+    assert_eq!(tap_power(&s, 3), sh((4 + 28) * 2));
 }
 
 #[test]
@@ -112,28 +204,80 @@ fn the_flurry_fills_drains_and_runs_out() {
 }
 
 #[test]
-fn the_crew_works_with_stars_visitors_and_flurries() {
+fn the_crew_works_with_stars_visitors_pages_and_flurries() {
     let mut s = with_crew(Crew::Snowman, 10);
-    assert_eq!(rate(&s.bricks, 0, false), 60);
+    assert_eq!(rate(&s, 0, false), sh(60));
     s.bricks.stars = 2;
-    assert_eq!((base_rate(&s.bricks), rate(&s.bricks, 2, false), rate(&s.bricks, 2, true)), (72, 78, 156));
-    s.bricks.stars = 0;
-    // A second at a brick a second, in pieces: nothing is lost.
+    assert_eq!((base_rate(&s), rate(&s, 2, false), rate(&s, 2, true)), (sh(72), sh(78), sh(156)));
+    s.bricks.pages = 3;
+    assert_eq!(base_rate(&s), sh(72 * 8));
+    (s.bricks.stars, s.bricks.pages) = (0, 0);
+    // A second at a shell a second, in pieces: nothing is lost.
     for _ in 0..1000 {
         work(&mut s, 1, 0, 0);
     }
-    assert_eq!(s.bricks.bricks, 1);
-    s.bricks.bricks = 0;
-    assert_eq!(work(&mut s, 60_000, 30_000, 0).bricks, 90);
-    assert_eq!(work(&mut s, 60_000, 0, 2).bricks, 66);
+    assert_eq!(s.shells, sh(1));
+    assert_eq!(work(&mut s, 60_000, 30_000, 0).made, sh(90));
+    assert_eq!(work(&mut s, 60_000, 0, 2).made, sh(66));
+}
+
+#[test]
+fn how_often_it_ticks_changes_nothing() {
+    const EIGHT_HOURS: u64 = 8 * HOUR * 1_000;
+    let mut start = with_crew(Crew::Snowman, 27);
+    start.bricks.crew[2] = 3;
+    (start.bricks.stars, start.bricks.pages, start.bricks.carry) = (7, 2, 1_234_567);
+    let run = |steps: &mut dyn FnMut() -> u64| {
+        let mut s = start.clone();
+        let mut left = EIGHT_HOURS;
+        while left > 0 {
+            let ms = steps().clamp(1, left);
+            work(&mut s, ms, 0, 3);
+            left -= ms;
+        }
+        (s.shells, s.bricks.carry, s.bricks.read_ms, s.today.loads, s.today.load_made)
+    };
+    let one = run(&mut || EIGHT_HOURS);
+    assert!(one.0 > Shells::from(1_000_000u32) && one.1 > 0);
+    assert_eq!(run(&mut || 1_000), one);
+    let mut x = 0x9e37_79b9_7f4a_7c15u64;
+    for most in [3, 997, 40_000, 3_000_000] {
+        let mut random = || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            1 + x % most
+        };
+        // The smallest pieces would take 14 million steps: enough are a run
+        // of them and the rest at once.
+        let mut steps = 0u32;
+        assert_eq!(run(&mut || { steps += 1; if steps > 200_000 { EIGHT_HOURS } else { random() } }), one, "{most}");
+    }
+}
+
+#[test]
+fn a_day_of_work_at_the_top_does_not_overflow() {
+    let mut s = with_crew(Crew::Kiln, 1_000);
+    (s.bricks.pages, s.bricks.stars) = (PAGES, 100_000);
+    s.today.loads = LOADS;
+    s.today.brick_order = true;
+    let day = minutes_of_work(&s, 24 * 60);
+    assert!(day > Shells::pow10(75) && day < Shells::pow10(77), "{day}");
+    assert_eq!(work(&mut s, 24 * HOUR * 1_000, 0, 0).made, Shells::PURSE, "a purse stops there");
+    // A little below, the day is exact.
+    (s.bricks.stars, s.shells) = (10_000, Shells::ZERO);
+    let day = minutes_of_work(&s, 24 * 60);
+    assert!(day > Shells::pow10(74) && day < Shells::PURSE, "{day}");
+    assert_eq!(work(&mut s, 24 * HOUR * 1_000, 0, 0).made, day);
+    assert_eq!(s.bricks.carry, 0);
 }
 
 #[test]
 fn away_is_capped_and_a_day_holds_only_a_day() {
     let mut s = with_crew(Crew::Snowman, 1);
     let away = back(&mut s, NOW + 30 * HOUR).unwrap();
-    assert_eq!((away.seconds, away.gain.bricks), (8 * HOUR, 6 * 60 * 8));
-    assert!(away.gain.shells >= economy::BRICKS_DAY);
+    assert_eq!((away.seconds, away.gain.made), (8 * HOUR, sh(6 * 60 * 8)));
+    assert!(away.gain.bonus >= sh(u64::from(economy::BRICKS_DAY)));
     // Looking often loses nothing.
     let mut now = NOW + 30 * HOUR;
     for _ in 0..10 {
@@ -149,14 +293,14 @@ fn away_is_capped_and_a_day_holds_only_a_day() {
     assert_eq!(back(&mut s, now), None);
     // The next day pays again.
     economy::opened(&mut s, 2);
-    assert_eq!(back(&mut s, now + 600).unwrap().gain.bricks, 60);
+    assert_eq!(back(&mut s, now + 600).unwrap().gain.made, sh(60));
 }
 
 #[test]
 fn a_short_gap_is_only_work() {
     let mut s = with_crew(Crew::Snowman, 10);
     assert_eq!(back(&mut s, NOW + 59), None);
-    assert_eq!((s.bricks.bricks, s.today.away), (59, 0));
+    assert_eq!((s.shells, s.today.away), (sh(59), 0));
 }
 
 #[test]
@@ -182,26 +326,27 @@ fn landmarks_go_up_in_order_and_cost_more_each_night() {
     let mut order = Vec::new();
     while let Some((l, price)) = next(&s.bricks, &two) {
         assert_eq!(build(&mut s, &two), None, "not for free");
-        s.bricks.bricks = price;
+        s.shells = price;
         build(&mut s, &two).unwrap();
         order.push((l, price));
+        s.shells = Shells::ZERO;
     }
     use Landmark::*;
     assert_eq!(
         order,
-        [(Igloo, 200), (Lanterns, 2_000), (Hut, 15_000), (Guests, 25_000), (Guests, 40_000), (Depot, 250_000), (Cocoa, 1_500_000), (Lighthouse, 10_000_000), (Tower, 100_000_000)]
+        [(Igloo, 200), (Lanterns, 2_000), (Hut, 15_000), (Guests, 25_000), (Guests, 40_000), (Depot, 250_000), (Cocoa, 1_500_000), (Lighthouse, 10_000_000), (Tower, 100_000_000)].map(|(l, p)| (l, sh(p)))
     );
     s.bricks.night = 2;
     s.bricks.built.clear();
-    assert_eq!(price(&s.bricks, Igloo), 1_000);
-    assert_eq!(price(&s.bricks, Guests), 320_000);
+    assert_eq!(price(&s.bricks, Igloo), sh(200_000));
+    assert_eq!(price(&s.bricks, Guests), sh(64_000_000));
     s.bricks.built = vec![Igloo, Lanterns, Hut, Depot, Cocoa];
-    assert_eq!(next(&s.bricks, &two), Some((Rink, 20_000_000)));
+    assert_eq!(next(&s.bricks, &two), Some((Rink, sh(4_000_000_000))));
     s.bricks.night = 3;
     s.bricks.built = vec![Igloo, Lanterns, Hut, Depot, Cocoa, Rink, Lighthouse];
-    assert_eq!(next(&s.bricks, &two), Some((HotSpring, 1_000_000_000)));
+    assert_eq!(next(&s.bricks, &two), Some((HotSpring, sh(40_000_000_000_000))));
     s.bricks.night = u32::MAX;
-    assert_eq!(price(&s.bricks, Tower), u64::MAX);
+    assert!(price(&s.bricks, Tower) > Shells::PURSE);
 }
 
 #[test]
@@ -212,7 +357,7 @@ fn guest_igloos_are_for_up_to_ten_friends_and_never_block() {
     let shells = s.shells;
     // Friends who turn up later still get theirs.
     let many = friends(13);
-    assert_eq!(build_all(&mut s, &many), 10 * 20);
+    assert_eq!(build_all(&mut s, &many), sh(10 * 20));
     assert_eq!((s.bricks.guests.len(), s.shells), (10, shells + 200));
     assert_eq!(s.bricks.guests[0], Guest { key: "key-F0".into(), name: "F0".into() });
     // Who signed in since keeps the same igloo.
@@ -235,20 +380,20 @@ fn friends_with_an_igloo_who_are_in_are_visiting() {
     assert_eq!(visitors(&s, &list).iter().map(|f| f.owner.as_str()).collect::<Vec<_>>(), ["Sam", "Jo"]);
     s.guests.clear();
     assert_eq!(wave(&mut IglooSave::default()), None, "no crew yet: the wave is kept");
-    assert_eq!(wave(&mut s).unwrap().bricks, 600);
+    assert_eq!(wave(&mut s).unwrap().made, sh(600));
     assert_eq!(wave(&mut s), None, "once a day");
     economy::opened(&mut s, 2);
     assert!(wave(&mut s).is_some());
 }
 
 #[test]
-fn shells_are_paid_once_even_after_a_thaw() {
+fn landmark_shells_are_paid_once_even_after_a_thaw() {
     let mut s = IglooSave::default();
     let ten = friends(10);
-    assert_eq!(build_all(&mut s, &ten), 25 + 50 + 75 + 200 + 100 + 150 + 250 + 400);
-    assert_eq!(thaw(&mut s, Memory::WarmMittens, 30).unwrap().shells, economy::FIRST_THAW);
-    assert_eq!(build_all(&mut s, &ten), 0, "the ice rink pays nothing either");
-    assert_eq!(thaw(&mut s, Memory::LongNights, 60).unwrap().shells, 0);
+    assert_eq!(build_all(&mut s, &ten), sh(25 + 50 + 75 + 200 + 100 + 150 + 250 + 400));
+    assert_eq!(thaw(&mut s, Memory::WarmMittens, 30).unwrap().bonus, sh(u64::from(economy::FIRST_THAW)));
+    assert_eq!(build_all(&mut s, &ten), Shells::ZERO, "the ice rink pays nothing either");
+    assert_eq!(thaw(&mut s, Memory::LongNights, 60).unwrap().bonus, Shells::ZERO);
 }
 
 #[test]
@@ -256,23 +401,23 @@ fn a_day_pays_fifteen_and_twenty_five_once() {
     let mut s = IglooSave::default();
     economy::opened(&mut s, 1);
     s.shells = 0u32.into();
-    assert_eq!(tap(&mut s, 0), Gain { bricks: 1, shells: 15 });
-    assert_eq!(tap(&mut s, 0).shells, 0);
-    // With no crew a load is sixty bricks: three of them by tapping.
-    let paid: u32 = (0..200).map(|_| tap(&mut s, 0).shells).sum();
-    assert_eq!((paid, s.today.loads), (25, 3));
+    assert_eq!(tap(&mut s, 0), Gain { made: sh(1), bonus: sh(15) });
+    assert_eq!(tap(&mut s, 0).bonus, Shells::ZERO);
+    // With no crew a load is sixty shells: three of them by tapping.
+    let paid: Shells = (0..200).map(|_| tap(&mut s, 0).bonus).sum();
+    assert_eq!((paid, s.today.loads), (sh(25), 3));
     assert_eq!(order(&s), (3, 1.0));
     economy::opened(&mut s, 2);
-    assert_eq!((s.today.loads, tap(&mut s, 0).shells), (0, 15));
+    assert_eq!((s.today.loads, tap(&mut s, 0).bonus), (0, sh(15)));
 }
 
 #[test]
 fn a_load_is_twenty_minutes_of_the_crew() {
     let mut s = with_crew(Crew::Lemmings, 2);
-    assert_eq!(load(&s.bricks), 1_200);
+    assert_eq!(load(&s), sh(1_200));
     work(&mut s, 30 * 60_000, 0, 0);
-    assert_eq!((s.today.loads, s.today.load_made), (1, 600));
-    assert_eq!(work(&mut s, 30 * 60_000, 0, 0).shells, economy::BRICKS_ORDER);
+    assert_eq!((s.today.loads, s.today.load_made), (1, sh(600)));
+    assert_eq!(work(&mut s, 30 * 60_000, 0, 0).bonus, sh(u64::from(economy::BRICKS_ORDER)));
 }
 
 #[test]
@@ -299,18 +444,57 @@ fn a_thaw_keeps_and_loses_the_right_things() {
     assert_eq!(thaw(&mut s, Memory::EarlyRisers, 1), None, "not before the tower");
     let two = friends(2);
     build_all(&mut s, &two);
-    (s.bricks.bricks, s.bricks.tools, s.bricks.crew) = (999, [2, 1], [7, 3, 0, 0, 0, 0]);
-    let shells = s.shells;
+    (s.shells, s.bricks.tools, s.bricks.crew) = (999u32.into(), [2, 1], [7, 3, 0, 0, 0, 0]);
+    (s.bricks.pages, s.bricks.read_ms) = (5, 1234);
     thaw(&mut s, Memory::EarlyRisers, 40).unwrap();
     let b = &s.bricks;
     // Seven landmarks and the two guest igloos as one.
-    assert_eq!((b.stars, b.night, b.bricks, b.tools, b.crew), (8, 2, 0, [0, 0], [5, 0, 0, 0, 0, 0]));
+    assert_eq!((b.stars, b.night, b.tools, b.crew), (8, 2, [0, 0], [5, 0, 0, 0, 0, 0]));
+    assert_eq!((b.pages, b.read_ms), (5, 1234), "the ledger stays");
     assert!(b.built.is_empty() && b.guests.len() == 2);
     assert_eq!(b.globes, [Globe { night: 1, day: 40, landmarks: 8, friends: vec!["F0".into(), "F1".into()] }]);
-    assert_eq!(s.shells, shells + 200);
+    assert_eq!(s.shells, sh(999 + u64::from(economy::FIRST_THAW)), "the purse stays");
     build_all(&mut s, &two);
     thaw(&mut s, Memory::EarlyRisers, 70).unwrap();
     assert_eq!((s.bricks.count(Crew::Snowman), s.bricks.stars), (10, 17), "they stack; the rink counts");
+}
+
+#[test]
+fn the_ledger_wants_work_and_shells_and_doubles() {
+    let mut s = with_crew(Crew::Snowman, 10);
+    s.today.brick_order = true;
+    let hours = |s: &mut IglooSave, h| work(s, h * HOUR * 1_000, 0, 0);
+    assert_eq!(page_ready(&s), Ready::No { hours_left: 4, ms_left: 4 * HOUR * 1_000 });
+    hours(&mut s, 3);
+    // A flurry doesn't count double.
+    work(&mut s, HOUR * 1_000 - 1, HOUR * 1_000, 0);
+    assert_eq!(page_ready(&s), Ready::No { hours_left: 1, ms_left: 1 });
+    work(&mut s, 1, 0, 0);
+    assert_eq!(page_price(&s.bricks), sh(300_000_000));
+    assert_eq!(page_ready(&s), Ready::Short(sh(300_000_000).checked_sub(s.shells).unwrap()));
+    assert!(!sign_page(&mut s));
+    s.shells = 300_000_001u32.into();
+    assert!(page_ready(&s) == Ready::Yes && sign_page(&mut s));
+    assert_eq!((s.shells, s.bricks.pages, s.bricks.read_ms, base_rate(&s)), (sh(1), 1, 0, sh(120)));
+    assert_eq!(page_price(&s.bricks), sh(642_000_000));
+    assert_eq!(page_ready(&s), Ready::No { hours_left: 6, ms_left: 11 * HOUR * 500 });
+    s.bricks.pages = 100;
+    assert_eq!(page_ready(&s), Ready::No { hours_left: 36, ms_left: 36 * HOUR * 1_000 });
+    // Away work counts.
+    s.bricks.read_ms = 0;
+    back(&mut s, NOW + 30 * HOUR);
+    assert_eq!(s.bricks.read_ms, 8 * HOUR * 1_000);
+    s.bricks.pages = PAGES - 1;
+    let last = page_price(&s.bricks);
+    assert!(last > Shells::pow10(70) && last < Shells::PURSE, "{last}");
+    (s.bricks.read_ms, s.shells) = (u64::MAX, last);
+    assert!(sign_page(&mut s));
+    (s.bricks.read_ms, s.shells) = (u64::MAX, Shells::MAX);
+    assert!(page_ready(&s) == Ready::Full && !sign_page(&mut s));
+    // No crew, no village: nothing is read.
+    let mut idle = IglooSave::default();
+    work(&mut idle, HOUR * 1_000, 0, 0);
+    assert_eq!(idle.bricks.read_ms, 0);
 }
 
 #[test]
@@ -342,11 +526,11 @@ fn only_the_last_twenty_four_globes_stay() {
 fn edited_numbers_saturate() {
     let mut s = IglooSave::default();
     let b = &mut s.bricks;
-    (b.bricks, b.carry, b.stars, b.night, b.last) = (u64::MAX, u64::MAX, u32::MAX, u32::MAX, 1);
+    (b.carry, b.stars, b.night, b.last, b.pages, b.read_ms) = (u64::MAX, u32::MAX, u32::MAX, 1, u32::MAX, u64::MAX);
     (b.crew, b.tools, b.early_risers, b.long_nights, b.guests_paid) = ([u32::MAX; 6], [u32::MAX; 2], u32::MAX, u32::MAX, u32::MAX);
     b.built = vec![Landmark::Tower];
-    (s.shells, s.today.load_made, s.today.loads, s.today.away) = (u32::MAX.into(), u64::MAX, u32::MAX, 0);
-    assert!(rate(&s.bricks, usize::MAX, true) > 0);
+    (s.shells, s.today.load_made, s.today.loads, s.today.away) = (Shells::MAX, Shells::MAX, u32::MAX, 0);
+    assert!(!rate(&s, usize::MAX, true).is_zero());
     work(&mut s, u64::MAX, u64::MAX, usize::MAX);
     tap(&mut s, u32::MAX);
     back(&mut s, 100_000);
@@ -354,9 +538,12 @@ fn edited_numbers_saturate() {
     order(&s);
     next(&s.bricks, &friends(1));
     build(&mut s, &friends(1));
-    hire(&mut s.bricks, Crew::Kiln, 5);
+    hire(&mut s, Crew::Kiln, u32::MAX, 5);
+    most(&s, Crew::Kiln);
+    to_next_doubling(&s.bricks, Crew::Kiln);
+    sign_page(&mut s);
     thaw(&mut s, Memory::EarlyRisers, u32::MAX).unwrap();
-    assert_eq!((s.shells.up_to_u32(), s.bricks.night, s.bricks.stars), (u32::MAX, u32::MAX, u32::MAX));
+    assert_eq!((s.shells, s.bricks.night, s.bricks.stars), (Shells::MAX, u32::MAX, u32::MAX));
     let mut f = Flurry::default();
     f.tap(u64::MAX);
     f.pass(u64::MAX);
