@@ -188,6 +188,19 @@ pub fn render(night: &Night) -> Vec<i16> {
     to_samples(&dry)
 }
 
+/// Only the bells on the hops, all on one note: laid over a recording, which
+/// has none of its own.
+pub fn cue_bells(night: &Night, pitch: i32) -> Vec<f32> {
+    let total = ((f64::from(night.len()) / night.ticks_a_second() + f64::from(TAIL)) * f64::from(RATE)) as usize;
+    let mut out = vec![0.0f32; total];
+    let mut noise = 0x1234_5678;
+    for cue in &night.cues {
+        let from = (f64::from(*cue) / night.ticks_a_second() * f64::from(RATE)) as usize;
+        play(&mut out, from, 0.5, &Note { voice: Voice::Bell, at: 0.0, len: 2.0, pitch }, &mut noise);
+    }
+    out
+}
+
 /// Short sounds for what happens in a run.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Sound {

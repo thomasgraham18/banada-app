@@ -4,6 +4,7 @@
 
 use std::{
     collections::{HashMap, VecDeque},
+    path::PathBuf,
     sync::{Arc, OnceLock},
     time::Instant,
 };
@@ -14,7 +15,8 @@ use crate::{
         economy::{self, Haul, FIRST_CLEAR, REPLAY},
         pulse::{
             level::{nights, Ground, Night},
-            synth::{self, Sound, RATE},
+            recording,
+            synth::Sound,
             world::{World, BLOCK, CELL},
         },
     },
@@ -32,7 +34,7 @@ const HITCH: f64 = 0.25;
 /// How far behind the buddy the trail reaches, in ticks.
 const TRAIL: usize = 46;
 
-type Song = Arc<OnceLock<Arc<Vec<i16>>>>;
+type Song = Arc<OnceLock<Arc<sound::Song>>>;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Phase {
@@ -104,6 +106,8 @@ pub struct Pulse {
     silent: bool,
     /// Debug builds: this ride was only set up for a picture.
     posed: bool,
+    /// Where the music pack would be.
+    pack: Option<PathBuf>,
 }
 
 /// The height the camera looks at, for the ground the buddy is on.
@@ -127,10 +131,20 @@ fn open(save: &IglooSave, night: usize) -> bool {
 }
 
 impl Pulse {
+    /// A page that looks for recordings in Banada's data folder.
+    pub fn with_data(data: Option<&std::path::Path>) -> Pulse {
+        Pulse { pack: recording::folder(data), ..Pulse::default() }
+    }
+
+    /// As new, but still knowing where the pack is.
+    pub fn fresh(&mut self) {
+        *self = Pulse { pack: self.pack.take(), ..Pulse::default() };
+    }
+
     pub fn left(&mut self, igloo: &mut Igloo) {
         self.keep_best(igloo);
         // The songs stay: they take a moment to make.
-        *self = Pulse { songs: std::mem::take(&mut self.songs), chosen: self.chosen, ..Pulse::default() };
+        *self = Pulse { songs: std::mem::take(&mut self.songs), chosen: self.chosen, pack: self.pack.take(), ..Pulse::default() };
     }
 
     /// Debug builds: `ride` shows a run on its way, `swim` and `glide` further
@@ -192,11 +206,12 @@ impl Pulse {
 
     /// Make a Night's song in the background, the first time it is needed.
     fn make_song(&mut self, night: usize, ctx: &egui::Context) {
+        let pack = self.pack.clone();
         self.songs.entry(night).or_insert_with(|| {
             let song = Song::default();
             let (made, ctx) = (song.clone(), ctx.clone());
             let started = std::thread::Builder::new().name("polar-pulse-band".into()).spawn(move || {
-                let _ = made.set(Arc::new(synth::render(&nights()[night])));
+                let _ = made.set(Arc::new(recording::song(pack.as_deref(), night, &nights()[night])));
                 ctx.request_repaint();
             });
             if started.is_err() {
@@ -224,7 +239,7 @@ impl Pulse {
         }
         let song = self.songs.get(&ride.night).and_then(|s| s.get());
         if let (Some(player), Some(song)) = (&mut self.player, song) {
-            player.play(song, (ride.clock * f64::from(RATE)) as usize);
+            player.play(song, ride.clock);
         }
     }
 
@@ -326,7 +341,7 @@ impl Pulse {
                 // The music says how late it really is. Follow it gently, so
                 // the ice doesn't jerk; wait for one that hasn't begun.
                 if let Some(heard) = self.player.as_ref().and_then(Player::position) {
-                    let off = heard as f64 / f64::from(RATE) - ride.clock;
+                    let off = heard - ride.clock;
                     ride.clock += if off < -0.12 { -passed } else { (off * 0.12).clamp(-0.6 * passed, 0.6 * passed) };
                 }
                 self.steps(night, desk);

@@ -75,12 +75,13 @@ impl Desk<'_> {
 
 impl Games {
     pub fn new(data_dir: Option<std::path::PathBuf>, settings: &mut SettingsStore) -> Self {
+        let pulse = pulse::Pulse::with_data(data_dir.as_deref());
         let igloo = Igloo::open(data_dir, &settings.get().install_id);
         // The settings came from another PC, or the igloo's file is gone.
         if settings.get().buddy.wear.is_some_and(|w| !igloo.get().owned.contains(&w)) {
             settings.update(|s| s.buddy.wear = None);
         }
-        Games { igloo, happy: false, pantry: Default::default(), market: Default::default(), cards: Default::default(), pulse: Default::default(), bricks: Default::default(), village: Default::default(), crown: false }
+        Games { igloo, happy: false, pantry: Default::default(), market: Default::default(), cards: Default::default(), pulse, bricks: Default::default(), village: Default::default(), crown: false }
     }
 
     /// The owner's buddy wipe (`Igloo::wipe`): the pages start afresh too.
@@ -90,7 +91,7 @@ impl Games {
         self.pantry = Default::default();
         self.market = Default::default();
         self.cards = Default::default();
-        self.pulse = Default::default();
+        self.pulse.fresh();
         self.bricks = Default::default();
     }
 
