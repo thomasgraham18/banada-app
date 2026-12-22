@@ -146,9 +146,8 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let mut save = false;
     let mut check = false;
     let mut test = false;
-    kit::card(ui, |ui| {
+    crate::layout::card(ui, "What the bot is told", |_| (), |ui| {
         let d = &mut app.discord;
-        ui.label(RichText::new("What the bot is told").font(bold(16.0)).color(kit::pal::text()));
         ui.label(
             RichText::new(
                 "Banada Bot posts pack updates and new buddies in your updates channel, answers /server, and DMs you when a \

@@ -2,6 +2,8 @@
 """Open Banada or Banada Admin here and drive it: for looking at the screens.
 
     ui_test.py start client|admin [--fresh]   build, set up, launch
+    ui_test.py start admin --pack             with a made-up Prism instance,
+                                              linked pack and pretend server
     ui_test.py tree                           what is on screen, by name
     ui_test.py click <text> [--nth N]         exact names win over partial ones
     ui_test.py type <field> <text> [--replace]
@@ -31,6 +33,9 @@ import sys
 import time
 import urllib.request
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fake_pack  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 BASE = REPO / "target" / "ui-test"
@@ -399,7 +404,7 @@ def seed_admin(workspace):
     (files / "screenshot.png").write_bytes(b"made up")
 
 
-def start(app, fresh):
+def start(app, fresh, pack=False):
     if sys.platform != "linux":
         fail("this script is for Linux")
     stop()
@@ -443,9 +448,20 @@ def start(app, fresh):
         config.mkdir(exist_ok=True)
         publish(workspace / "mock", workspace / "site", url, key_folder / "content-key")
         seed_admin(workspace)
-        if not (config / "config.json").exists():
+        settings_file = config / "config.json"
+        if not settings_file.exists():
             settings = {"workspace": str(workspace), "base_url": url, "serve_port": ADMIN_PORT}
-            (config / "config.json").write_text(json.dumps(settings, indent=1))
+            settings_file.write_text(json.dumps(settings, indent=1))
+        if pack:
+            # Made up afresh each time: a published version, a Prism instance
+            # that moved on, and a server with a pretend Java (fake_java.py).
+            fake_pack.publish_old(workspace)
+            publish(workspace / "mock", workspace / "site", url, key_folder / "content-key")
+            server_folder = fake_pack.seed(scratch, workspace)
+            settings = json.loads(settings_file.read_text())
+            settings.update(mc_server=str(server_folder), mc_java=str(REPO / "scripts/fake_java.py"))
+            settings_file.write_text(json.dumps(settings, indent=1))
+            env["PRISMLAUNCHER_DATA_DIR"] = str(scratch / "prism")
         env.update(BANADA_ADMIN_CONFIG_DIR=str(config), BANADA_CONTENT_KEY=str(key_folder / "content-key"))
         binary = REPO / "target/debug/banada-admin-gui"
 
@@ -617,7 +633,14 @@ def states(mcp, look):
     settle()
     press(reach(mcp, "Pixel, Sam"))
     look("friend-card")
+    press(reach(mcp, "PC, "))
+    look("friend-card-pc")
     escape()
+    # One who shares little, and the player's own.
+    for name, who in [("friend-card-bare", "Comet, Kim"), ("own-card", ", You")]:
+        press(reach(mcp, who))
+        look(name)
+        escape()
     do("visit Bolt")
     do("visit Pixel sardine 3")
     do("visit Moose footprints wander 1")
@@ -749,6 +772,7 @@ def main():
     s = sub.add_parser("start")
     s.add_argument("app", choices=["client", "admin"])
     s.add_argument("--fresh", action="store_true", help="forget what earlier runs left")
+    s.add_argument("--pack", action="store_true", help="admin: a made-up Prism instance, linked pack and pretend server")
     sub.add_parser("stop")
     sub.add_parser("tree")
     c = sub.add_parser("click")
@@ -779,7 +803,7 @@ def main():
 
     BASE.mkdir(parents=True, exist_ok=True)
     if args.command == "start":
-        return start(args.app, args.fresh)
+        return start(args.app, args.fresh, args.pack)
     if args.command == "stop":
         return stop()
     if args.command == "do":

@@ -8,6 +8,7 @@
 //! going on, else `talk` (when it speaks and what about) with the words in
 //! `smalltalk` and the running jokes in `jokes`. While music plays it dances:
 //! `jam`. A friend's buddy over for a visit: `visit`.
+//! The row of friends on Home: `lineup`; the card it opens: `profile`.
 
 mod growth;
 mod hatch;
@@ -22,6 +23,7 @@ pub(in crate::shell) use page::day_words;
 mod corner;
 mod ellie;
 mod potter;
+mod profile;
 mod quiz;
 mod smalltalk;
 pub(in crate::shell) mod story;
@@ -1563,7 +1565,7 @@ impl BuddyUi {
         let painter = ui.painter();
         // Marked while its page is open. No box on hover: the buddy stands free.
         if open {
-            painter.rect_filled(rect, 0, kit::accent().gamma_multiply(0.07));
+            painter.rect_filled(rect, kit::radius::BUTTON, kit::accent().gamma_multiply(0.07));
         }
         let asleep = self.asleep();
         // A little left of the middle: what it holds is on its right.
@@ -2062,7 +2064,7 @@ pub fn speech_tag(ui: &mut egui::Ui, area: Rect, tip: Pos2, words: &str, link: O
         }
         clicked = response.clicked();
     }
-    painter.rect_filled(rect, 0, kit::look().ground);
+    painter.rect_filled(rect, kit::radius::BUTTON, kit::look().ground);
     kit::paint::neon_rect(&painter, rect, 1.0, line, 0.5);
     let top = pos2(tip.x, rect.bottom());
     painter.add(egui::Shape::line(vec![top - vec2(8.0, 0.0), tip, top + vec2(8.0, 0.0)], Stroke::new(1.0, line)));
@@ -2087,7 +2089,7 @@ fn hat_row(ui: &mut egui::Ui, hat: Hat, earned: bool, worn: bool, stage: Stage) 
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), sense);
     let painter = ui.painter();
     if wearable && response.hovered() {
-        painter.rect_filled(rect, 0, kit::accent().gamma_multiply(0.05));
+        painter.rect_filled(rect, kit::radius::BUTTON, kit::accent().gamma_multiply(0.05));
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
     painter.hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, kit::look().line_soft));

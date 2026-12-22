@@ -587,7 +587,7 @@ impl BuddyUi {
             if now {
                 kit::paint::neon_rect(painter, rect, 1.0, color, 0.4);
             } else {
-                painter.rect_stroke(rect, 0, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
+                painter.rect_stroke(rect, kit::radius::BUTTON, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
             }
             let ground = rect.top() + 112.0;
             let x = rect.left() + rect.width() * 0.42;
@@ -756,7 +756,7 @@ fn tile(ui: &mut egui::Ui, width: f32, year: &str, words: &str, open: bool) -> b
     if open {
         kit::paint::neon_rect(painter, rect, 1.0, color.gamma_multiply(if lit { 1.0 } else { 0.6 }), 0.3);
     } else {
-        painter.rect_stroke(rect, 0, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
+        painter.rect_stroke(rect, kit::radius::BUTTON, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
     }
     let at = rect.min + vec2(14.0, 14.0);
     let galley = painter.layout_job(kit::spaced_job(year, kit::mono(11.0), color, 0.2));
@@ -1004,7 +1004,7 @@ fn achievements(ui: &mut egui::Ui, save: &crate::services::settings::BuddySave, 
         if earned {
             kit::paint::neon_rect(painter, rect, 1.0, kit::pal::amber().gamma_multiply(0.7), 0.2);
         } else {
-            painter.rect_stroke(rect, 0, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
+            painter.rect_stroke(rect, kit::radius::BUTTON, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
         }
         let icon = Rect::from_center_size(pos2(rect.left() + 34.0, rect.center().y), Vec2::splat(40.0));
         art::paint_feat(painter, icon, *feat, earned);

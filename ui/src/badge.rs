@@ -515,18 +515,23 @@ struct Still {
     foot: Vec<u8>,
 }
 
+type Kept = Option<((String, u32, u32), Arc<Still>)>;
+static KEPT: Mutex<Kept> = Mutex::new(None);
+
+fn still_kept(name: &str, tier: u32, px: u32) -> bool {
+    let kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    kept.as_ref().is_some_and(|(k, _)| (k.0.as_str(), k.1, k.2) == (name, tier, px))
+}
+
 /// The layers of the moving badge, made once and kept for the last one drawn.
 fn still(name: &str, tier: u32, px: u32) -> Option<Arc<Still>> {
-    type Kept = Option<((String, u32, u32), Arc<Still>)>;
-    static KEPT: Mutex<Kept> = Mutex::new(None);
     let key = (name.to_owned(), tier, px);
-    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((_, layers)) = kept.as_ref().filter(|(k, _)| *k == key) {
+    if let Some((_, layers)) = KEPT.lock().unwrap_or_else(PoisonError::into_inner).as_ref().filter(|(k, _)| *k == key) {
         return Some(layers.clone());
     }
     let parts = parts(name, tier, px as usize)?;
     let layers = Arc::new(Still { under: finish(&parts.under, px as usize), foot: finish(&parts.foot, px as usize) });
-    *kept = Some((key, layers.clone()));
+    *KEPT.lock().unwrap_or_else(PoisonError::into_inner) = Some((key, layers.clone()));
     Some(layers)
 }
 
@@ -601,19 +606,63 @@ fn frame(name: &str, tier: u32, px: u32, (turn, shine): (f32, f32)) -> Option<Ve
     Some(out)
 }
 
-/// Paint the badge in the square `rect`. `time`: the big one's head turns and
-/// its eyes glow up and down (only the Master's should).
-pub fn paint(painter: &Painter, rect: Rect, name: &str, tier: u32, time: Option<f64>) {
+/// What a badge's first drawing came to, by what and how large. `None`: a
+/// thread is at it. Taken out once it is a texture.
+type Ahead = HashMap<(String, u32), Option<Vec<u8>>>;
+static AHEAD: LazyLock<Mutex<Ahead>> = LazyLock::new(Mutex::default);
+
+/// Do `make` on a thread of its own, once, and draw again when it is there: a
+/// large badge takes a few hundred ms, too long to hold up a frame.
+fn ahead(ctx: &eframe::egui::Context, key: &str, side: u32, make: impl FnOnce() -> Option<Vec<u8>> + Send + 'static) -> Option<Vec<u8>> {
+    let id = (key.to_owned(), side);
+    let mut all = AHEAD.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(known) = all.get_mut(&id) {
+        known.as_ref()?;
+        return all.remove(&id).flatten();
+    }
+    all.insert(id.clone(), None);
+    drop(all);
+    let ctx = ctx.clone();
+    std::thread::spawn(move || {
+        let made = make().unwrap_or_default();
+        AHEAD.lock().unwrap_or_else(PoisonError::into_inner).insert(id, Some(made));
+        ctx.request_repaint();
+    });
+    None
+}
+
+/// Paint the badge in the square `rect`; nothing for the moment its first
+/// drawing takes. `time`: the big one's head turns and its eyes glow up and
+/// down (only the Master's should).
+pub fn paint(painter: &Painter, rect: Rect, name: &'static str, tier: u32, time: Option<f64>) {
     let size = rect.width().min(rect.height());
     let rect = Rect::from_center_size(rect.center(), vec2(size, size));
+    if size < 1.0 || !painter.clip_rect().intersects(rect) {
+        return;
+    }
     let small = size < SMALL;
     let key = format!("badge/{name}/{tier}/{small}");
+    let ctx = painter.ctx();
+    let side = sprite::pixels(painter, rect)[0];
     match time.filter(|_| !small) {
         Some(time) => {
+            if !still_kept(name, tier, side) {
+                ahead(ctx, &format!("{key}/still"), side, move || still(name, tier, side).map(|_| Vec::new()));
+                return;
+            }
             let step = (time.max(0.0) * FRAMES) as u64 % LOOP;
             sprite::paint_moving(painter, &key, &step.to_string(), 0.0, rect, Pose::default(), |[side, _]| frame(name, tier, side, moment(step)));
         }
-        None => sprite::paint_pixels(painter, &key, 0.0, rect, Pose::default(), |[side, _]| render(name, tier, side, small)),
+        None => {
+            let mut made = None;
+            if !sprite::has(ctx, &key, [side, side]) {
+                made = ahead(ctx, &key, side, move || render(name, tier, side, small));
+                if made.is_none() {
+                    return;
+                }
+            }
+            sprite::paint_pixels(painter, &key, 0.0, rect, Pose::default(), |[side, _]| made.or_else(|| render(name, tier, side, small)));
+        }
     }
 }
 

@@ -21,7 +21,7 @@ use banada_core::{
     pc::{Level, PcInfo},
     remote_help::{clean_note, HelpSession, NOTE_CHARS},
 };
-use banada_ui as kit;
+use banada_ui::{self as kit, neon};
 use eframe::egui::{self, RichText};
 
 use crate::{
@@ -75,7 +75,9 @@ enum Tab {
 pub struct InboxUi {
     /// `None`: not picked since the page was opened.
     tab: Option<Tab>,
-    items: Vec<Item>,
+    pub(crate) items: Vec<Item>,
+    /// The item opened beside the list.
+    selected: Option<String>,
     pub files: FilesUi,
     logs: LogsUi,
     past: Vec<Past>,
@@ -178,12 +180,15 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let mut helping = None;
     let now = usage::now_secs();
     // Taken out while the page borrows the rest of the app.
+    let selected_was = app.inbox.selected.take();
     let mut drafts = std::mem::take(&mut app.inbox.drafts);
     let mut logs = std::mem::take(&mut app.inbox.logs);
     let name = |pack: &str| app.plan_for(pack).map_or_else(|| pack.to_owned(), |p| p.manifest.name.clone());
     let (open, finished): (Vec<&Item>, Vec<&Item>) = app.inbox.items.iter().partition(|i| i.state == State::Open);
     let status = (app.progress.clone(), app.status.clone(), app.busy.clone());
     let mut picked = None;
+    let mut selected = selected_was;
+    let mut logs_switch = None;
     layout::page(ui, "inbox", |ui| {
         layout::header(ui, "Inbox", "Help requests, reports, failed installs and files from friends.", |_| ());
         crate::mods_page::status_line(ui, &status.0, &status.1, &status.2);
@@ -205,11 +210,56 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         }
         match tab {
             Tab::Needs => {
-                if app.inbox.looked && open.is_empty() && app.help.len() == 0 {
-                    ui.label(RichText::new("Nobody needs help right now.").color(kit::pal::muted()));
+                if !open.iter().any(|i| Some(&i.key) == selected.as_ref()) {
+                    selected = open.first().map(|i| i.key.clone());
                 }
-                helping = help::cards(&app.help, ui, |ui, request| draw_pc(ui, request.pc.as_ref(), request.t));
-                kit::board(ui, 0.5, &kit::alternating(0..open.len()), |ui, i| draw_item(ui, open[i], &name, now, &mut act));
+                let parts = [neon::column(1.0, 0), neon::column(1.3, 1), neon::column(1.0, 0)];
+                neon::columns(ui, &parts, |ui, column| match column {
+                    0 => {
+                        layout::card(ui, "Waiting", |_| (), |ui| {
+                            if app.inbox.looked && open.is_empty() {
+                                neon::note(ui, "Nothing waiting.");
+                            }
+                            for item in &open {
+                                let (dot, kind) = match &item.what {
+                                    What::Report { .. } => (kit::pal::amber(), "report"),
+                                    What::Failed { .. } => (kit::pal::error(), "failed"),
+                                };
+                                let line = usage::format_ago(item.t, now);
+                                let chosen = selected.as_ref() == Some(&item.key);
+                                if layout::rail_row(ui, dot, &item.who, &line, Some((kind, dot)), chosen).clicked() {
+                                    selected = Some(item.key.clone());
+                                }
+                                neon::rule(ui);
+                            }
+                        });
+                        if !app.inbox.past.is_empty() {
+                            ui.add_space(neon::section_gap());
+                            let count = app.inbox.past.len().to_string();
+                            neon::fold(ui, "past-help", "Past help", &count, false, |ui| draw_past(ui, &app.inbox.past, &mut drafts, &mut act));
+                        }
+                    }
+                    1 => {
+                        if app.inbox.looked && open.is_empty() && app.help.len() == 0 {
+                            neon::note(ui, "Nobody needs help right now.");
+                        }
+                        helping = help::cards(&app.help, ui, |ui, request| draw_pc(ui, request.pc.as_ref(), request.t));
+                        if let Some(item) = open.iter().find(|i| Some(&i.key) == selected.as_ref()) {
+                            let color = match &item.what {
+                                What::Report { .. } => kit::pal::amber(),
+                                What::Failed { .. } => kit::pal::error(),
+                            };
+                            neon::panel(ui, color, |ui| draw_item(ui, item, &name, now, &mut act));
+                        }
+                    }
+                    _ => {
+                        layout::card(ui, "Files from friends", |_| (), |ui| files_act = files_card::draw(&app.inbox.files, ui, now));
+                        if let Some(ws) = &app.ws {
+                            ui.add_space(neon::section_gap());
+                            logs_switch = logs_card::draw(&mut logs, ui, &usage::dir_for_site(&ws.site()), now);
+                        }
+                    }
+                });
             }
             Tab::Files => files_act = files_card::draw(&app.inbox.files, ui, now),
             Tab::Finished => {
@@ -230,6 +280,8 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     if picked.is_some() {
         app.inbox.tab = picked;
     }
+    app.inbox.selected = selected;
+    let switch = switch.or(logs_switch);
 
     app.inbox.drafts = drafts;
     app.inbox.logs = logs;

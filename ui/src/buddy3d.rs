@@ -344,6 +344,7 @@ pub(crate) fn fitted(d: Option<&Dressed>, fit: &Fit, play: Option<Mixed>) -> Opt
 
 /// `fitted`, drawn by the graphics card in `rect` with `pad` around it. False:
 /// it can't, or there is no model.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn paint_fitted(painter: &Painter, key: &str, d: Option<&Dressed>, pad: f32, rect: Rect, pose: Pose, play: Option<Mixed>, fit: impl FnOnce([u32; 2]) -> Fit) -> bool {
     let Some(f) = fitted_figure(d).filter(|_| live(painter)) else { return false };
     sprite::paint_live(painter, key, pad, rect, pose, |px, off| {

@@ -42,7 +42,7 @@ use super::{
     village::VillageSave,
     visits::{Entry, Guest},
 };
-use crate::services::{local_date, year};
+use crate::services::{account::patiently, local_date, year};
 
 const FILE: &str = "igloo.json";
 
@@ -340,11 +340,11 @@ fn from_bytes(bytes: &[u8], install_id: &str) -> Option<IglooSave> {
 fn write(dir: &Path, bytes: &[u8]) -> std::io::Result<()> {
     fs::create_dir_all(dir)?;
     let tmp = dir.join(format!("{FILE}.tmp"));
-    let mut file = fs::File::create(&tmp)?;
+    let mut file = patiently(|| fs::File::create(&tmp))?;
     file.write_all(bytes)?;
     file.sync_all()?;
     drop(file);
-    fs::rename(&tmp, dir.join(FILE))
+    patiently(|| fs::rename(&tmp, dir.join(FILE)))
 }
 
 type Saves = Sender<(u64, Vec<u8>)>;
@@ -360,6 +360,8 @@ pub struct Igloo {
     failed: bool,
     /// The newest save that was tried didn't work.
     unkept: bool,
+    /// When that was.
+    failed_at: Instant,
     /// What changes meant for the year's count, until `App::poll` takes it.
     year: Vec<year::Note>,
     /// The day's shells not handed over yet: the village earns every second,
@@ -395,7 +397,7 @@ impl Igloo {
         }
         let (done_tx, done) = mpsc::channel();
         let saver = keep.and_then(|dir| spawn_saver(dir, done_tx));
-        Igloo { save, install_id: install_id.to_owned(), made: 0, written: 0, saver, done, failed: false, unkept: false, year: Vec::new(), shells_due: None, shells_told: None }
+        Igloo { save, install_id: install_id.to_owned(), made: 0, written: 0, saver, done, failed: false, unkept: false, failed_at: Instant::now(), year: Vec::new(), shells_due: None, shells_told: None }
     }
 
     pub fn get(&self) -> &IglooSave {
@@ -509,8 +511,12 @@ impl Igloo {
     pub fn settled(&mut self) -> bool {
         while let Ok((number, ok)) = self.done.try_recv() {
             self.written = number;
-            self.failed |= !ok;
+            // Told once, however often it is tried again.
+            self.failed |= !ok && !self.unkept;
             self.unkept = !ok;
+            if !ok {
+                self.failed_at = Instant::now();
+            }
         }
         self.written >= self.made || self.saver.as_ref().is_some_and(|(_, thread)| thread.is_finished())
     }
@@ -527,6 +533,14 @@ impl Igloo {
     /// there is nothing to wait for.)
     pub fn kept(&mut self) -> bool {
         self.settled() && !self.unkept && (self.written >= self.made)
+    }
+
+    /// Every frame: a save that failed `pause` ago is tried again, even if
+    /// nothing changes any more. Else what waits for it (`kept`) waits for good.
+    pub fn save_again(&mut self, pause: Duration) {
+        if self.settled() && self.unkept && self.failed_at.elapsed() >= pause {
+            self.send();
+        }
     }
 
     /// True if a save failed since the last call.
@@ -799,8 +813,18 @@ mod tests {
             thread::yield_now();
         }
         assert!(!igloo.on_disk());
+        assert!(igloo.save_failed());
+        // Not before the pause, and it isn't told twice.
+        igloo.save_again(Duration::from_secs(60));
+        assert!(igloo.settled());
+        igloo.save_again(Duration::ZERO);
+        while !igloo.settled() {
+            thread::yield_now();
+        }
+        assert!(!igloo.on_disk() && !igloo.save_failed());
         fs::remove_dir(dir.join(format!("{FILE}.tmp"))).unwrap();
-        igloo.update(|s| s.shells = 8u32.into());
+        // Nothing changes any more, and it is saved all the same.
+        igloo.save_again(Duration::ZERO);
         while !igloo.on_disk() {
             assert!(start.elapsed().as_secs() < 5);
             thread::yield_now();

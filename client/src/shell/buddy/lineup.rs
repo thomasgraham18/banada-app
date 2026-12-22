@@ -1,14 +1,14 @@
 //! The friends' lineup on Home: everyone's buddy outside the igloo, the ones
 //! whose owners have Banada running lit up, with what their PC is busy with
 //! in a line under them. Pointing at one shows how far along
-//! it is. Also the Snow Run board, from the same cards.
+//! it is. Also the Snow Run board, from the same cards. The whole card that
+//! opens on a click is `super::profile`.
 //!
 //! Who opted in has more: a line under the buddy about the pack they just
-//! installed or updated, and their PC in the card that opens on a click
-//! (`friend_card`). "You" shows exactly what friends get. A friend's card also
-//! sends the player's buddy over, with a treat if wanted.
+//! installed or updated, and their PC in the card that opens on a click.
+//! "You" shows exactly what friends get. A friend's card also sends the
+//! player's buddy over, with a treat if wanted.
 
-use banada_core::shells::Shells;
 use banada_core::{
     buddy::{growth, Card, Doing, Feat, Friend, NightBest, Stage, Standing, DAY_POINTS},
     pc_card::{PackNews, PcCard},
@@ -17,10 +17,10 @@ use banada_core::{
     visit::Treat,
 };
 use banada_ui::{self as kit, buddy3d, buddy::{self as art, Dressed}, space, sprite::Pose, text_strong};
-use eframe::egui::{self, pos2, vec2, Align, Align2, Layout, Rect, RichText, Sense, Stroke};
+use eframe::egui::{self, pos2, vec2, Align, Align2, Rect, RichText, Sense, Stroke};
 
 use crate::{
-    games::visits,
+    games::save::IglooSave,
     services::{
         friends::{self, Sent},
         settings::Settings,
@@ -31,7 +31,7 @@ use crate::{
     },
 };
 
-use super::village_row::{self, Scene, THING};
+use super::{profile, village_row::{self, Scene, THING}};
 use crate::shell::games::levels;
 use crate::games::finishes::Finishes;
 use crate::services::village::{Site, BURST_SECS};
@@ -47,8 +47,6 @@ const PAIR: f32 = 192.0;
 const UNDER: f32 = 10.0;
 /// A little igloo, for a friend who is here.
 const IGLOO: egui::Vec2 = egui::Vec2::new(84.0, 44.0);
-/// How high an aura reaches over the ground.
-const TALL: f32 = 122.0;
 /// On Home the row keeps less than that over its ground, to stand close under
 /// the bear: only the tips of an aura reach higher.
 const HEAD_ROOM: f32 = 90.0;
@@ -62,8 +60,6 @@ const SONG: f32 = 18.0;
 const NOTE: f32 = 13.0;
 /// Room for two more lines: a friend's pack news.
 const NEWS: f32 = 32.0;
-/// The friend's card that opens on a click.
-const CARD_WIDTH: f32 = 420.0;
 /// How many the Snow Run board shows.
 const BOARD: usize = 5;
 /// The emblem beside a name.
@@ -159,61 +155,35 @@ pub struct Outing<'a> {
     pub treats_left: usize,
 }
 
-/// The button's words, whether it can be pressed, and the line under it.
-fn button(mine: &str, hidden: bool, how: Option<Sent>) -> (String, bool, Option<&'static str>) {
-    let send = format!("Send {mine} over");
-    if hidden {
-        return (send, false, Some("Not while you appear offline."));
-    }
-    match how {
-        None => (send, true, None),
-        Some(Sent::Sending) => ("On the way…".to_owned(), false, None),
-        Some(Sent::Ok) => ("Sent".to_owned(), false, Some("It will turn up at their door.")),
-        Some(Sent::Already) => (send, false, Some("Not again until tomorrow.")),
-        Some(Sent::No) => (send, false, Some("Not possible right now.")),
-        Some(Sent::Unsupported) => (send, false, Some("The server can't do visits yet.")),
-        Some(Sent::Failed) => (send, true, Some("The server didn't answer. Try again?")),
-        Some(Sent::NoTreat) => (send, true, Some("Their Banada can't take treats yet.")),
-        Some(Sent::Enough) => (send, true, Some("No more treats this week.")),
-    }
-}
-
-/// The buttons that send the buddy over with a treat: the words, and whether
-/// there are shells and treats left for it. `None` when a visit can't go now,
-/// or their Banada can't take one.
-fn treat_buttons(mine: &Outing, takes: bool, can_send: bool) -> Option<[(Treat, String, bool); 2]> {
-    (takes && can_send).then(|| {
-        [Treat::Sardine, Treat::Salmon].map(|treat| {
-            let price = visits::price(treat);
-            let words = format!("With {} · {}", treat.words(), Shells::from(price).short());
-            (treat, words, mine.treats_left > 0 && mine.shells >= price)
-        })
-    })
-}
-
 /// The player as friends get them.
 pub struct You {
     /// Their key in the lineup.
     key: String,
     card: Card,
-    pc: Option<PcCard>,
+    standing: Standing,
+    pub(super) pc: Option<PcCard>,
     news: Option<PackNews>,
     song: Option<Song>,
     /// What is switched on (`pc` is `None` for a moment after starting).
-    shares_pc: bool,
-    shares_news: bool,
-    shares_song: bool,
-    offline: bool,
+    pub(super) shares_pc: bool,
+    pub(super) shares_news: bool,
+    pub(super) shares_song: bool,
+    pub(super) offline: bool,
 }
 
 /// What goes out about the player, worked out the way it is sent. `None`
-/// while friends get no card at all.
-pub fn you(settings: &Settings, pc: impl FnOnce() -> Option<PcCard>, song: Option<Song>, now: u64) -> Option<You> {
+/// while friends get no card at all. `rides`: what the site has of Polar
+/// Pulse from the player's other PCs.
+pub fn you(settings: &Settings, igloo: &IglooSave, rides: &[NightBest], pc: impl FnOnce() -> Option<PcCard>, song: Option<Song>, now: u64) -> Option<You> {
     let mut post = super::post(settings, None);
     friends::share(&mut post, settings, pc, song, now);
+    let mut card = post.card?;
+    card.pulse = igloo.pulse_bests();
+    NightBest::merge(&mut card.pulse, rides);
     Some(You {
         key: super::key(settings),
-        card: post.card?,
+        card,
+        standing: crate::games::levels::standing(igloo),
         pc: post.pc,
         news: post.news,
         song: post.song,
@@ -224,49 +194,49 @@ pub fn you(settings: &Settings, pc: impl FnOnce() -> Option<PcCard>, song: Optio
     })
 }
 
-struct Place<'a> {
+pub(super) struct Place<'a> {
     /// The friend's key; empty for the player.
-    key: &'a str,
-    owner: &'a str,
-    card: &'a Card,
-    here: bool,
-    status: Option<Doing>,
+    pub(super) key: &'a str,
+    pub(super) owner: &'a str,
+    pub(super) card: &'a Card,
+    pub(super) here: bool,
+    pub(super) status: Option<Doing>,
     /// Sitting at Igloo 21's friends' table.
-    at_table: bool,
+    pub(super) at_table: bool,
     /// Sitting at Hold'em's.
-    at_holdem: bool,
+    pub(super) at_holdem: bool,
     /// Their level, beside the name. Friends only.
-    standing: Option<Standing>,
+    pub(super) standing: Option<Standing>,
     /// Holds Hold'em's Lucky Tusk.
-    tusk: bool,
+    pub(super) tusk: bool,
     /// The line for the table they sit at (`at`, any game).
-    at: Option<&'static str>,
+    pub(super) at: Option<&'static str>,
     /// Their trophies, newest first.
-    holds: &'a [String],
+    pub(super) holds: &'a [String],
     /// A ruling of Thaw & Order is about them today.
-    court: bool,
-    pc: Option<&'a PcCard>,
+    pub(super) court: bool,
+    pub(super) pc: Option<&'a PcCard>,
     /// Only while it is fresh.
-    news: Option<&'a PackNews>,
-    song: Option<&'a Song>,
+    pub(super) news: Option<&'a PackNews>,
+    pub(super) song: Option<&'a Song>,
     /// Their Banada can take a treat.
-    treats: bool,
+    pub(super) treats: bool,
     /// Best at yesterday's hands of the day.
-    crown: bool,
+    pub(super) crown: bool,
     /// With `crown`: Game Night's.
-    star: bool,
+    pub(super) star: bool,
     /// What is out at their spot.
-    spot: Vec<Decor>,
+    pub(super) spot: Vec<Decor>,
     /// Their sky lantern is up, or their buddy holds a sparkler.
-    lantern: bool,
-    sparkler: bool,
+    pub(super) lantern: bool,
+    pub(super) sparkler: bool,
     /// Whose cocoa is by their door, by buddy name.
-    cocoa: Vec<String>,
+    pub(super) cocoa: Vec<String>,
 }
 
 impl Place<'_> {
     /// The line under its name.
-    fn doing(&self) -> Option<&'static str> {
+    pub(super) fn doing(&self) -> Option<&'static str> {
         match () {
             _ if self.at.is_some() => self.at,
             _ if self.at_table => Some("At the Igloo 21 table"),
@@ -275,7 +245,7 @@ impl Place<'_> {
         }
     }
 
-    fn dressed(&self) -> Dressed {
+    pub(super) fn dressed(&self) -> Dressed {
         Dressed { crown: self.crown, star: self.star, ..Dressed::from_card(self.card) }
     }
 
@@ -314,7 +284,7 @@ fn hand_out(places: &mut [Place], keys: &[&str], names: &[&str], site: &Site) {
 }
 
 /// "Cocoa from Biscuit", or from several.
-fn cocoa_line(from: &[String]) -> Option<String> {
+pub(super) fn cocoa_line(from: &[String]) -> Option<String> {
     let (last, rest) = from.split_last()?;
     Some(if rest.is_empty() { format!("Cocoa from {last}") } else { format!("Cocoa from {} and {last}", rest.join(", ")) })
 }
@@ -336,16 +306,9 @@ fn stands(people: usize, built: &[Project]) -> Vec<Stand> {
     gate.into_iter().chain((0..people).map(Stand::Person)).chain(after).collect()
 }
 
-/// Nothing at all until there is someone besides the player. Returns the key
-/// of the friend the player sends their buddy to, and the treat to go with it.
-/// `short`: the window is low, so the village is drawn smaller.
-#[allow(clippy::too_many_arguments)]
-pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &Scene, moves: bool, now: u64, outing: &Outing, short: bool, (crown, tusk, star): (bool, bool, bool), talk: &'_ Shown) -> Option<(String, Option<Treat>)> {
-    if others.is_empty() {
-        return None;
-    }
-    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, at_table: false, at_holdem: false, standing: None, tusk, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: village.save.spot(), lantern: false, sparkler: false, cocoa: Vec::new(), crown: crown || star, star, at: None, holds: &talk.holds, court: talk.court.iter().any(String::is_empty) });
-    let theirs = others.iter().map(|f| Place {
+/// A friend's place. `court`: a ruling is about them today.
+pub(super) fn of_friend(f: &Friend, court: bool, now: u64) -> Place<'_> {
+    Place {
         key: &f.key,
         owner: owner(f),
         card: &f.card,
@@ -357,7 +320,7 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
         standing: f.standing,
         at: f.at.as_deref().filter(|_| f.here).map(at_table),
         holds: &f.holds,
-        court: talk.court.contains(&f.key),
+        court,
         pc: f.pc.as_ref(),
         news: f.news.as_ref().filter(|n| n.fresh(now)),
         song: f.song.as_ref().filter(|_| f.here),
@@ -368,7 +331,19 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
         cocoa: Vec::new(),
         crown: f.crown || f.night_crown,
         star: f.night_crown,
-    });
+    }
+}
+
+/// Nothing at all until there is someone besides the player. Returns the key
+/// of the friend the player sends their buddy to, and the treat to go with it.
+/// `short`: the window is low, so the village is drawn smaller.
+#[allow(clippy::too_many_arguments)]
+pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &Scene, moves: bool, now: u64, outing: &Outing, short: bool, (crown, tusk, star): (bool, bool, bool), talk: &'_ Shown) -> Option<(String, Option<Treat>)> {
+    if others.is_empty() {
+        return None;
+    }
+    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, at_table: false, at_holdem: false, standing: Some(y.standing), tusk, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: village.save.spot(), lantern: false, sparkler: false, cocoa: Vec::new(), crown: crown || star, star, at: None, holds: &talk.holds, court: talk.court.iter().any(String::is_empty) });
+    let theirs = others.iter().map(|f| of_friend(f, talk.court.contains(&f.key), now));
     let mut places: Vec<Place> = me.into_iter().chain(theirs).collect();
     let keys: Vec<&str> = mine.map(|y| y.key.as_str()).into_iter().chain(others.iter().map(|f| f.key.as_str())).collect();
     let names: Vec<&str> = mine.map(|y| y.card.name.as_str()).into_iter().chain(others.iter().map(|f| f.card.name.as_str())).collect();
@@ -532,10 +507,16 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
     }
     let shown = open.as_deref().and_then(|key| places.iter().find(|p| p.key == key));
     let keep = shown.is_some_and(|place| {
-        let (keep, sent) = friend_card(ui.ctx(), place, mine.filter(|_| place.key.is_empty()), moves, outing);
+        let people: Vec<(Option<Standing>, u32)> = places.iter().map(|p| (p.standing, p.card.best)).collect();
+        let me = places.iter().position(|p| p.key == place.key).unwrap_or_default();
+        let tags = profile::best_in_group(&people, me);
+        let (keep, sent) = profile::card(ui.ctx(), place, mine.filter(|_| place.key.is_empty()), &tags, moves, outing);
         send = sent.map(|treat| (place.key.to_owned(), treat));
         keep
     });
+    if !keep {
+        profile::forget(ui.ctx());
+    }
     ui.data_mut(|d| match open.filter(|_| keep) {
         Some(key) => {
             d.insert_temp(id, key);
@@ -679,171 +660,13 @@ fn gavel(painter: &egui::Painter, foot: egui::Pos2, height: f32) {
 }
 
 /// A music note around `middle`, drawn: the fonts have none.
-fn note(painter: &egui::Painter, middle: egui::Pos2, color: egui::Color32) {
+pub(super) fn note(painter: &egui::Painter, middle: egui::Pos2, color: egui::Color32) {
     let head = middle + vec2(-1.0, 3.5);
     let top = head + vec2(2.5, -9.0);
     let line = Stroke::new(1.4, color);
     painter.circle_filled(head, 2.7, color);
     painter.line_segment([head + vec2(2.0, 0.0), top], line);
     painter.line_segment([top, top + vec2(3.5, 2.5)], line);
-}
-
-/// A friend's card over the page: their buddy, their news and their PC, as
-/// far as they share them, and for a friend the button that sends the player's
-/// buddy over, with or without a treat. `you`: it is the player's own. Returns
-/// whether it stays open, and what was pressed to send.
-fn friend_card(ctx: &egui::Context, place: &Place, you: Option<&You>, moves: bool, outing: &Outing) -> (bool, Option<Option<Treat>>) {
-    let visit = (!place.key.is_empty()).then(|| button(outing.name, outing.hidden, (outing.how)(place.key)));
-    let treats = visit.as_ref().and_then(|v| treat_buttons(outing, place.treats, v.1));
-    let screen = ctx.content_rect();
-    let width = CARD_WIDTH.min(screen.width() - 80.0);
-    let frame = egui::Frame::new().fill(kit::look().ground).stroke(Stroke::new(1.0, kit::look().line)).inner_margin(24);
-    let modal = egui::Modal::new(egui::Id::unique("friend-card-window")).frame(frame).show(ctx, |ui| {
-        ui.set_width(width);
-        // A short window scrolls; the buttons stay in sight.
-        let below = match () {
-            _ if treats.is_some() => 270.0,
-            _ if visit.is_some() => 200.0,
-            _ => 170.0,
-        };
-        egui::ScrollArea::vertical().max_height((screen.height() - below).max(160.0)).show(ui, |ui| {
-            ui.set_width(width);
-            card_top(ui, place, moves);
-            shelf::row(ui, place.holds);
-            if let Some(line) = cocoa_line(&place.cocoa) {
-                ui.add_space(space::M);
-                ui.label(RichText::new(line).font(kit::text_medium(15.0)).color(kit::pal::amber()));
-            }
-            if let Some(song) = place.song {
-                ui.add_space(space::M);
-                let line = if you.is_some() { song.line("You") } else { song.line(place.owner) };
-                ui.label(RichText::new(line).font(kit::text_medium(15.0)).color(kit::pal::mint()));
-            }
-            if let Some(news) = place.news {
-                ui.add_space(space::M);
-                let line = if you.is_some() { news.line("You") } else { news.line(place.owner) };
-                ui.label(RichText::new(line).font(kit::text_medium(15.0)).color(kit::accent()));
-            }
-            ui.add_space(space::M);
-            kit::divider(ui);
-            ui.add_space(space::M);
-            kit::section_label(ui, "PC");
-            ui.add_space(space::S);
-            match (place.pc, you) {
-                (Some(pc), _) => pc_facts(ui, pc),
-                (None, Some(you)) if you.shares_pc => muted(ui, "Having a look at your PC. It shows up in a moment."),
-                (None, Some(_)) => muted(ui, "Friends don't see your PC. You can turn that on in Settings > What friends can see."),
-                (None, None) => muted(ui, "Not shared."),
-            }
-            if let Some(you) = you {
-                ui.add_space(space::M);
-                if !you.shares_news {
-                    muted(ui, "Friends don't see what you install or update. You can turn that on in Settings > What friends can see.");
-                } else if you.offline {
-                    muted(ui, "While you appear offline, friends don't see what you installed or updated.");
-                }
-                if !you.shares_song {
-                    muted(ui, "Friends don't see what you listen to. You can turn that on in Settings > What friends can see.");
-                }
-                muted(ui, "This is what friends see of you.");
-            }
-        });
-        ui.add_space(space::M);
-        let (close, mut send) = ui
-            .horizontal_wrapped(|ui| {
-                let send = visit.as_ref().is_some_and(|(label, can, _)| kit::small_button(ui, label, *can));
-                (kit::small_button(ui, "Close", true), send.then_some(None))
-            })
-            .inner;
-        if let Some(treats) = &treats {
-            ui.add_space(space::S);
-            muted(ui, &format!("Or send a treat along, paid in shells. {} left this week.", outing.treats_left));
-            ui.horizontal_wrapped(|ui| {
-                for (treat, label, can) in treats {
-                    if kit::small_button(ui, label, *can) {
-                        send = Some(Some(*treat));
-                    }
-                }
-            });
-        }
-        if let Some(note) = visit.as_ref().and_then(|v| v.2) {
-            muted(ui, note);
-        }
-        (close, send)
-    });
-    let (close, send) = modal.inner;
-    (!(close || modal.should_close()), send)
-}
-
-fn muted(ui: &mut egui::Ui, words: &str) {
-    ui.label(RichText::new(words).color(kit::pal::muted()));
-}
-
-/// The buddy with its name and whose it is.
-fn card_top(ui: &mut egui::Ui, place: &Place, moves: bool) {
-    let dressed = place.dressed();
-    let time = super::alive(ui, &dressed, moves && place.here);
-    ui.horizontal(|ui| {
-        let (rect, _) = ui.allocate_exact_size(vec2(PLACE, TALL), Sense::hover());
-        let foot = pos2(rect.center().x, rect.bottom() - 4.0);
-        art::paint_stage(ui.painter(), &dressed, super::standing(&dressed, foot, SIZE * dressed.relative_size()), SIZE, Pose::default(), time);
-        ui.add_space(space::S);
-        ui.vertical(|ui| {
-            ui.add_space(space::XL);
-            ui.horizontal(|ui| {
-                if let Some(standing) = &place.standing {
-                    let color = kit::pal::warm_white();
-                    let mark = levels::rank_mark(ui.painter(), dressed.buddy.species, standing, text_strong(20.0), color);
-                    let name = ui.painter().layout_no_wrap(place.card.name.clone(), text_strong(20.0), color).size().x;
-                    if mark.width() + name + levels::rank_tag_width(ui.painter(), EMBLEM, standing) + 2.0 * ui.spacing().item_spacing.x <= ui.available_width() {
-                        let (rect, _) = ui.allocate_exact_size(vec2(mark.width() - ui.spacing().item_spacing.x, 28.0), Sense::hover());
-                        let bar = mark.paint(ui.painter(), rect.left_center());
-                        levels::classified_hover(ui, bar);
-                    }
-                }
-                ui.label(RichText::new(&place.card.name).font(text_strong(20.0)).color(kit::pal::warm_white()));
-                if let Some(standing) = &place.standing {
-                    let wide = levels::rank_tag_width(ui.painter(), EMBLEM, standing);
-                    let (rect, response) = ui.allocate_exact_size(vec2(wide, EMBLEM), Sense::hover());
-                    levels::rank_tag(ui.painter(), rect.left_center(), EMBLEM, standing);
-                    response.on_hover_text(levels::words(standing));
-                }
-            });
-            kit::mono_label(ui, place.owner, 11.0, if place.here { kit::pal::mint() } else { kit::pal::muted() }, 0.14);
-            let b = dressed.buddy;
-            muted(ui, &format!("{} · {}", dressed.age_name(), b.species.label()));
-        });
-    });
-}
-
-/// The four facts, then the score they make.
-fn pc_facts(ui: &mut egui::Ui, pc: &PcCard) {
-    for (what, value) in pc_rows(pc) {
-        ui.horizontal_top(|ui| {
-            ui.allocate_ui_with_layout(vec2(92.0, 18.0), Layout::left_to_right(Align::Min), |ui| {
-                ui.set_min_width(92.0);
-                muted(ui, what);
-            });
-            ui.add(egui::Label::new(RichText::new(value).color(kit::pal::text())).wrap());
-        });
-    }
-    ui.add_space(space::M);
-    let score = pc.score();
-    ui.horizontal(|ui| {
-        let (rect, _) = ui.allocate_exact_size(vec2(108.0, 50.0), Sense::hover());
-        kit::paint::glow_text(ui.painter(), rect.left_center(), Align2::LEFT_CENTER, &score.to_string(), kit::mono_bold(44.0), kit::accent(), kit::accent());
-        muted(ui, "of 1000");
-        kit::tag(ui, pc.tier(), kit::pal::mint());
-    });
-    kit::progress_bar(ui, score as f32 / 1000.0, ui.available_width());
-    muted(ui, "Worked out from these parts. The graphics card counts most.");
-}
-
-/// What is known of a PC, in the order shown.
-fn pc_rows(pc: &PcCard) -> Vec<(&'static str, String)> {
-    let known = |text: &str| if text.is_empty() { "Unknown".to_owned() } else { text.to_owned() };
-    let memory = if pc.memory_gb == 0 { "Unknown".to_owned() } else { format!("{} GB", pc.memory_gb) };
-    vec![("Processor", known(&pc.processor)), ("Graphics", known(&pc.graphics)), ("Memory", memory), ("Windows on", pc.storage.label().to_owned())]
 }
 
 /// How far along a buddy is.
@@ -939,6 +762,9 @@ pub fn board_row(ui: &mut egui::Ui, width: f32, name: &str, buddy: &Dressed, sco
 mod tests {
     use super::*;
     use banada_core::buddy::Buddy;
+
+    /// How high an aura reaches over the ground.
+    const TALL: f32 = 122.0;
 
     fn friend(owner: &str, best: u32) -> Friend {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of(owner), days: 31, hat: Some("toque".into()), best, extra: 45, feats: vec!["unpacked".into()], grown: None, night: None, pulse: vec![] };
@@ -1084,7 +910,7 @@ mod tests {
         let save = crate::games::village::VillageSave { owned: Decor::ALL.to_vec(), out: Decor::ALL.to_vec(), built: Project::ALL.to_vec(), last_wish: None, pending: None };
         let finishes = Finishes::new();
         let scene = Scene { save: &save, finishes: &finishes, playing: true, came: None, site: &Site::Unknown, burst: None };
-        let mine = You { key: "me".into(), card: friend("Me", 0).card, pc: None, news: None, shares_pc: false, shares_news: false, shares_song: false, song: None, offline: false };
+        let mine = You { key: "me".into(), card: friend("Me", 0).card, standing: Standing::default(), pc: None, news: None, shares_pc: false, shares_news: false, shares_song: false, song: None, offline: false };
         let outing = Outing { name: "Pixel", hidden: false, how: &|_| None, shells: 0, treats_left: 0 };
         let drawn = |others: &[Friend]| {
             let mut used = 0.0;
@@ -1133,35 +959,21 @@ mod tests {
     }
 
     #[test]
-    fn the_send_button_says_how_it_went() {
-        assert_eq!(button("Biscuit", false, None), ("Send Biscuit over".into(), true, None));
-        assert!(!button("Biscuit", true, None).1, "appearing offline keeps it home");
-        for how in [Sent::Sending, Sent::Ok, Sent::Already, Sent::No, Sent::Unsupported] {
-            assert!(!button("Biscuit", false, Some(how)).1, "{how:?}");
-        }
-        assert!(button("Biscuit", false, Some(Sent::Failed)).1);
-    }
-
-    #[test]
     fn you_are_shown_as_friends_get_you() {
         let mut settings = Settings { install_id: "0".repeat(32), ..Settings::default() };
         settings.buddy.name = "Pixel".into();
         settings.pack_news = Some(PackNews { pack: "SMP".into(), version: "2".into(), verb: banada_core::pc_card::Verb::Updated, t: 100 });
         let pc = || Some(PcCard::default());
-        let off = you(&settings, pc, None, 200).expect("a buddy");
+        let igloo = IglooSave::default();
+        let off = you(&settings, &igloo, &[], pc, None, 200).expect("a buddy");
         assert_eq!((off.pc, off.news, off.shares_pc, off.shares_news), (None, None, false, false));
         (settings.share_pc_card, settings.share_pack_activity) = (true, true);
-        let on = you(&settings, pc, None, 200).expect("a buddy");
+        let rides = [NightBest { aurora: false, percent: 40, pearls: 0 }];
+        let on = you(&settings, &igloo, &rides, pc, None, 200).expect("a buddy");
         assert_eq!((on.pc, on.news), (pc(), settings.pack_news.clone()));
+        assert_eq!((on.standing.level, on.card.pulse[0].percent), (1, 40));
         settings.skip_usage_id = true;
-        assert!(you(&settings, pc, None, 200).is_none());
-    }
-
-    #[test]
-    fn a_pc_in_plain_words() {
-        let rows = pc_rows(&PcCard { processor: "Ryzen".into(), memory_gb: 16, ..PcCard::default() });
-        let words: Vec<&str> = rows.iter().map(|r| r.1.as_str()).collect();
-        assert_eq!(words, ["Ryzen", "Unknown", "16 GB", "Unknown"]);
+        assert!(you(&settings, &igloo, &[], pc, None, 200).is_none());
     }
 
     #[test]

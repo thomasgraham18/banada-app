@@ -174,7 +174,7 @@ fn quiet_box(ui: &mut egui::Ui, rect: Rect, id: (&'static str, usize), name: &st
     if on {
         kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::accent(), 0.5);
     } else if response.hovered() {
-        ui.painter().rect_filled(rect, 0, kit::accent().gamma_multiply(0.07));
+        ui.painter().rect_filled(rect, kit::radius::BUTTON, kit::accent().gamma_multiply(0.07));
     }
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

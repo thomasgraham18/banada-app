@@ -788,6 +788,11 @@ impl Friends {
         list[0].card.pulse = vec![ride(true, 100, 3), ride(false, 100, 1), ride(false, 62, 0)];
         list[2].card.pulse = vec![ride(false, 100, 2), ride(false, 47, 0)];
         list[4].card.pulse = vec![ride(false, 81, 0)];
+        // Sam has things to show; Jo a few.
+        let words = |list: &[&str]| list.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
+        list[0].card.feats = words(&["unpacked", "full_igloo", "ice_legs", "night_watch", "parcel_service", "handy", "marathon", "gone_fishing", "regular", "furniture", "wardrobe", "open_door", "dealt_in", "card_shark"]);
+        list[0].holds = words(&["chess", "night_crown", "chess_gold", "fleet_silver"]);
+        list[2].card.feats = words(&["unpacked", "ice_legs", "weather_report"]);
         // Kim's Banada is from before standings.
         let standing = |level, prestige, master, shells: u64, things| Some(banada_core::buddy::Standing { level, prestige, master, purse: Shells::from(shells), things, envelope: None });
         list[0].standing = standing(23, 4, 0, 70_200_000_000, 31);
