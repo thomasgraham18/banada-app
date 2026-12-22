@@ -7,6 +7,14 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Fixed
+- **Packs show up right after you sign in**, or once you're let in. Before, they could stay missing for a long time.
+- **Request help copes with slow internet:** the download carries on where it got to instead of starting again, gives
+  up with a clear message if nothing arrives, and its bar no longer fills long before it's done. If it doesn't get
+  through, the person who runs Banada is told (needs the new site server and Banada Admin).
+
+## [0.31.0] - 2026-12-22
+
 ### Changed
 - **WinUtil's app list is much shorter:** the apps sit side by side in columns. Hold the mouse over one to read what
   it is, and press its arrow for the website.

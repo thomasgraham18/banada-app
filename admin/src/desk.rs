@@ -231,6 +231,25 @@ mod tests {
     }
 
     #[test]
+    fn a_request_for_help_that_fails_shows_until_one_gets_through() {
+        let t = tmp("help");
+        let dir = &t.0;
+        // As the app sends it: no version.
+        let post = |ok: bool, now: u64| {
+            let who = ClientInfo { id: A.into(), version: None, usage: true };
+            let body = serde_json::json!({
+                "action": "help", "pack": "remote-help", "version": "", "ok": ok,
+                "error": (!ok).then_some("The download kept stopping."),
+            });
+            accept(dir, Post::Event, Some(&who), body.to_string().as_bytes(), now).unwrap();
+        };
+        post(false, T);
+        assert_eq!(items(dir, T)[0].state, State::Open);
+        post(true, T + 60);
+        assert_eq!(items(dir, T + 60)[0].state, State::Sorted(T + 60));
+    }
+
+    #[test]
     fn done_stays_done_until_it_happens_again() {
         let t = tmp("done");
         let dir = &t.0;

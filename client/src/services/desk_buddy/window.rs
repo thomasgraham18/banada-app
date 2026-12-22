@@ -344,8 +344,8 @@ fn draw(window: HWND, picture: &Picture, x: i32, y: i32, alpha: u8) -> bool {
         let mut drawn = false;
         if !bitmap.is_null() {
             let out = std::slice::from_raw_parts_mut(bits.cast::<u8>(), picture.rgba.len());
-            for (to, from) in out.chunks_exact_mut(4).zip(picture.rgba.chunks_exact(4)) {
-                to.copy_from_slice(&[from[2], from[1], from[0], from[3]]);
+            for (to, from) in out.as_chunks_mut::<4>().0.iter_mut().zip(picture.rgba.as_chunks::<4>().0) {
+                *to = [from[2], from[1], from[0], from[3]];
             }
             let old = SelectObject(memory, bitmap);
             let (at, from, size) = (POINT { x, y }, POINT { x: 0, y: 0 }, SIZE { cx: side, cy: side });

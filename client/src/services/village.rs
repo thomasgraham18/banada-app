@@ -340,8 +340,10 @@ impl Village {
         }
         let first = self.fresh.as_ref() == Some(&pending.id);
         if first {
+            // Asked first: a save that finishes between the two isn't a failed one.
+            let settled = igloo.settled();
             if !igloo.on_disk() {
-                if igloo.settled() {
+                if settled {
                     // The save failed: nothing is asked that could be forgotten.
                     igloo.update(|s| rules::settle(s, &pending.id, 0));
                     (self.fresh, self.note) = (None, Some((pending.act, pending.thing.clone(), Note::CantSave)));
