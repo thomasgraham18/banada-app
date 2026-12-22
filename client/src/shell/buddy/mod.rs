@@ -1240,7 +1240,10 @@ impl BuddyUi {
         let Some((habit, from)) = self.show_off else { return };
         match from {
             _ if !moves => self.show_off = None,
-            None if self.mood == Mood::UpToDate && !self.jams() => self.show_off = Some((habit, Some(time))),
+            // A habit that needs room waits for the visitor to leave.
+            None if self.mood == Mood::UpToDate && !self.jams() && potter::with_room(habit, self.guest_over, 0) == habit => {
+                self.show_off = Some((habit, Some(time)));
+            }
             Some(from) if time - from >= potter::EVERY => self.show_off = None,
             _ => {}
         }
@@ -1283,7 +1286,7 @@ impl BuddyUi {
         let tricks = self.jar >= Trick::ALL[0].at();
         let every = if self.first_day() { potter::EVERY_AT_FIRST } else { potter::EVERY };
         let (slot, at) = ((time / every) as u64, time % every);
-        let habit = potter::pick(&self.moments, slot, self.habit_seed);
+        let habit = potter::with_room(potter::pick(&self.moments, slot, self.habit_seed), self.guest_over, slot);
         // A trick has 1.5 of every 21 seconds, from the 14th. A habit that
         // would run into one is left out.
         let to_window = |from: f64| (14.0 - from).rem_euclid(21.0);

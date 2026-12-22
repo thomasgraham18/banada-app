@@ -7,7 +7,7 @@ use super::*;
 use crate::games::market;
 
 /// The kite is around here, and its peg here on the ground (scene units).
-const KITE_PEG: f32 = 18.0;
+const KITE_PEG: f32 = 10.0;
 /// The third place on the ground, while the path lamps are out.
 const BY_THE_LAMP: f32 = 196.0;
 /// The kite leans this far to each side, over this many seconds.

@@ -52,7 +52,7 @@ Semantic Versioning.
 - "Let buddies visit" moved to What friends can see in Settings.
 - Clearer words on Snow Run's page, under Request help, at the hatch and before the first question.
 - **Your buddy is awake when everything is up to date.** It potters about by the igloo (looks around, pokes the snow, hops,
-  wanders off and back, looks up), and sleeps only late at night or when you have been away from the window a while.
+  wanders off and back, looks up), and sleeps only late at night or when you have been away from the window a while. With a friend's buddy visiting it stays up and keeps to its own spot.
 
 ### Fixed
 - Home with a friend around: a friend who just came in stands beside your buddy instead of behind it, the speech tag

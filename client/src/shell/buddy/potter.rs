@@ -24,6 +24,15 @@ const GROWN: f32 = 92.0;
 /// The short walk away and back.
 pub const SHUFFLE: u8 = 4;
 
+/// The habits that stay where it stands, for when a visitor is beside it.
+const IN_PLACE: [u8; 5] = [1, 2, 3, 5, 7];
+
+/// `habit`, or with `company` one that stays put if it would walk or lie into
+/// the visitor.
+pub fn with_room(habit: u8, company: bool, slot: u64) -> u8 {
+    if company && !IN_PLACE.contains(&habit) { IN_PLACE[(slot % IN_PLACE.len() as u64) as usize] } else { habit }
+}
+
 /// The habit a moment brings.
 pub fn of(moment: Moment) -> u8 {
     BASE + 1 + moment as u8
@@ -308,6 +317,16 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn beside_a_visitor_it_stays_put() {
+        for habit in HABITS {
+            assert_eq!(with_room(habit, false, 3), habit);
+            let beside = with_room(habit, true, u64::from(habit));
+            assert!((0..=100).all(|i| at(beside, i as f32 / 100.0).0.x == 0.0), "{habit}: {beside}");
+            assert!(!matches!(at(beside, 0.5).2, Some(Extra::Snowball { .. } | Extra::Angel(_) | Extra::Block { .. })));
         }
     }
 

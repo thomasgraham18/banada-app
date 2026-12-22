@@ -218,9 +218,10 @@ fn corner(item: Item) -> Option<Drawing> {
     })
 }
 
-/// Snowdrops, with white heads.
+/// Snowdrops. On a light ground white would be inked like any line, so there
+/// the heads are filled with a white that isn't, inside an inked edge.
 fn snowdrops() -> Drawing {
-    let head = WW;
+    let head = if crate::look().light { "#ffffff" } else { WW };
     Drawing::new(
         "snowdrops",
         vec2(48.0, 40.0),
@@ -522,7 +523,9 @@ pub fn paint_moment(painter: &Painter, rect: Rect, moment: Moment, d: &Dressed) 
         let k = rect.height() / 44.0;
         let size = 34.0 * k;
         let foot = pos2(rect.center().x, rect.top() + 34.0 * k + feet(&statue, size));
-        paint_buddy(painter, &statue, foot, size, Pose { alpha: 0.55, ..Pose::default() });
+        // Ice: seen through, but less so where ink on snow is faint already.
+        let alpha = if crate::look().light { 0.8 } else { 0.55 };
+        paint_buddy(painter, &statue, foot, size, Pose { alpha, ..Pose::default() });
     }
 }
 
