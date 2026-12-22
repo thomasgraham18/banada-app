@@ -20,6 +20,7 @@ pub mod help;
 pub mod jam;
 pub mod log;
 pub mod media;
+pub mod music;
 pub mod memories;
 pub mod notify;
 pub mod optins;

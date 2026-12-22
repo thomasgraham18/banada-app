@@ -2353,3 +2353,69 @@ fn play_in_voice_goes_to_the_bot_as_whoever_is_signed_in() {
     assert_eq!(play(&jos, Some(&jo), "Night Drive").0, 200);
     server.stop();
 }
+
+#[test]
+fn the_music_pack_is_only_for_approved_friends_and_only_with_access_control() {
+    use banada_admin::{access::Access, block::Blocked, block::Who, music, usage};
+    use banada_core::{fetch, identity::ClientId};
+    use ed25519_dalek::SigningKey;
+    let dir = Dir::new("music");
+    fs::create_dir_all(dir.site()).unwrap();
+    let key = SigningKey::from_bytes(&[5; 32]);
+    let from = dir.path().join("from");
+    let track = [b"OggS".as_slice(), &big_file()].concat();
+    write(&from.join("night-3.ogg"), &track);
+    let pack = music::publish_music(&dir.site(), &from, &key).unwrap();
+    let file = format!("/music/{}", pack.tracks[0].sha256);
+    let data = usage::dir_for_site(&dir.site());
+    let mut opts = ServerOptions::with_inbox(dir.site());
+    opts.addr = "127.0.0.1:0".parse().unwrap();
+    let server = start_server(opts, quiet()).unwrap();
+    let addr = server.local_addr();
+    let friend = "X-Banada-Id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n";
+    let stranger = "X-Banada-Id: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\r\n";
+    let paths = ["/music.json", "/music.json.sig", file.as_str()];
+
+    // Access control off: there is no pack, for anyone.
+    for path in paths {
+        for who in ["", friend, stranger] {
+            assert_eq!(request(addr, "GET", path, who).status, 404, "{path} {who}");
+        }
+    }
+
+    let mut access = Access { on: true, ..Access::default() };
+    access.set_approved("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", true).unwrap();
+    access.save(&data).unwrap();
+    for path in paths {
+        let got = request(addr, "GET", path, friend);
+        assert_eq!((got.status, got.header("Cache-Control")), (200, Some("private, no-store")), "{path}");
+        assert_eq!(request(addr, "GET", path, stranger).status, 403, "{path}");
+        assert_eq!(request(addr, "GET", path, "").status, 403, "{path}");
+    }
+    // Only these shapes.
+    for path in ["/music", "/music/", "/music/../approved.json", "/music/abc", "/blobs/music.json"] {
+        assert_eq!(request(addr, "GET", path, friend).status, 404, "{path}");
+    }
+
+    // The app's side: checked against the key, downloaded and verified.
+    let id = ClientId { install_id: "a".repeat(32), version: "1.0.0".into(), usage: false };
+    let client = |public| Server::new(&format!("http://{addr}")).unwrap().identified(&id).unwrap().verified(public);
+    let got = client(key.verifying_key()).fetch_music().unwrap();
+    assert_eq!(got, pack);
+    let want = fetch::Want { sha256: &got.tracks[0].sha256, size: got.tracks[0].size, what: "night-3.ogg" };
+    let part = dir.path().join("night-3.ogg.part");
+    let live = client(key.verifying_key());
+    fetch::download_blob(&live.music_files(), want, &part, &AtomicBool::new(false), &mut |_| {}).unwrap();
+    assert_eq!(fs::read(&part).unwrap(), track);
+    // Signed by somebody else, or no key: refused.
+    assert!(client(SigningKey::from_bytes(&[6; 32]).verifying_key()).fetch_music().is_err());
+    assert!(Server::new(&format!("http://{addr}")).unwrap().identified(&id).unwrap().fetch_music().is_err());
+
+    // A blocked friend gets nothing.
+    let mut blocked = Blocked::default();
+    blocked.set(&Who::Id("a".repeat(32)), true).unwrap();
+    blocked.save(&data).unwrap();
+    for path in paths {
+        assert_eq!(request(addr, "GET", path, friend).status, 403, "{path}");
+    }
+}

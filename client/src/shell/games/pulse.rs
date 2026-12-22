@@ -5,8 +5,9 @@
 use std::{
     collections::{HashMap, VecDeque},
     path::PathBuf,
+    sync::atomic::{AtomicBool, Ordering},
     sync::{Arc, OnceLock},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use super::{pulse_view as view, *};
@@ -20,7 +21,10 @@ use crate::{
             world::{World, BLOCK, CELL},
         },
     },
-    services::sound::{self, Player},
+    services::{
+        self, log,
+        sound::{self, Player},
+    },
     shell::buddy::lineup,
 };
 use banada_core::buddy::{Friend, NightBest};
@@ -35,6 +39,8 @@ const HITCH: f64 = 0.25;
 const TRAIL: usize = 46;
 
 type Song = Arc<OnceLock<Arc<sound::Song>>>;
+/// How long until the music pack is looked at again.
+const PACK_AGAIN: Duration = Duration::from_secs(60 * 60);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Phase {
@@ -108,6 +114,10 @@ pub struct Pulse {
     posed: bool,
     /// Where the music pack would be.
     pack: Option<PathBuf>,
+    /// When the site was last asked for it.
+    asked: Option<Instant>,
+    /// It changed: the songs made so far are old.
+    new_music: Arc<AtomicBool>,
 }
 
 /// The height the camera looks at, for the ground the buddy is on.
@@ -185,6 +195,12 @@ impl Pulse {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], rides: &[NightBest]) -> Option<Nav> {
+        if !desk.igloo.get().muted {
+            self.get_pack(ui.ctx());
+        }
+        if self.ride.is_none() && self.new_music.swap(false, Ordering::Relaxed) {
+            self.songs.clear();
+        }
         // Songs take a moment to make, so the picked one is made ahead.
         let chosen = self.pick(desk.igloo.get());
         if !desk.igloo.get().muted {
@@ -203,6 +219,28 @@ impl Pulse {
     }
 
     // ------------------------------------------------------------ Music ---
+
+    /// Bring the music pack up to date, in the background and without a word
+    /// about it: with none, the synth plays.
+    fn get_pack(&mut self, ctx: &egui::Context) {
+        if cfg!(test) || self.asked.is_some_and(|at| at.elapsed() < PACK_AGAIN) {
+            return;
+        }
+        let Some(folder) = self.pack.clone() else { return };
+        self.asked = Some(Instant::now());
+        let (new_music, ctx) = (self.new_music.clone(), ctx.clone());
+        let _ = std::thread::Builder::new().name("polar-pulse-pack".into()).spawn(move || {
+            match services::server().and_then(|server| services::music::sync(&server, &folder)) {
+                Ok(true) => {
+                    log::info("Polar Pulse: the music pack is up to date");
+                    new_music.store(true, Ordering::Relaxed);
+                    ctx.request_repaint();
+                }
+                Ok(false) => {}
+                Err(e) => log::info(format!("Polar Pulse: no music pack: {e}")),
+            }
+        });
+    }
 
     /// Make a Night's song in the background, the first time it is needed.
     fn make_song(&mut self, night: usize, ctx: &egui::Context) {
