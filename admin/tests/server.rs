@@ -1743,6 +1743,243 @@ fn one_address_has_only_so_many_table_posts_an_hour() {
     t.server.stop();
 }
 
+// --------------------------------------------- Igloo Hold'em's table ---
+
+const HOLDEM_KEYS: &str = "word rev later phase left_ms game kind shells late chairs key you real away reaction what n tell reserved \
+    table hand step street button blinds level board pots bet turn seats stack folded all_in out cards last raise to end returned \
+    amount winners won words five mine seat legal check call ticket settling queued places place pay tusk owed stake of knockouts \
+    marks at";
+
+/// Only known keys; and while somebody is to move with betting still open,
+/// nobody else's cards.
+fn holdem_answer(body: Vec<u8>) -> banada_core::holdem::Answer {
+    fn keys(value: &serde_json::Value, text: &str) {
+        match value {
+            serde_json::Value::Object(map) => {
+                for (key, value) in map {
+                    assert!(HOLDEM_KEYS.split_whitespace().any(|k| k == key), "{key}: {text}");
+                    keys(value, text);
+                }
+            }
+            serde_json::Value::Array(list) => list.iter().for_each(|v| keys(v, text)),
+            _ => {}
+        }
+    }
+    let text = String::from_utf8_lossy(&body);
+    keys(&serde_json::from_slice(&body).unwrap(), &text);
+    let answer = banada_core::holdem::parse_answer(&body).unwrap();
+    if let (banada_core::holdem::Phase::Acting, Some(table)) = (answer.phase, &answer.table) {
+        let able = table.seats.iter().filter(|s| !s.out && !s.folded && !s.all_in).count();
+        assert!(able <= 1 || table.seats.iter().all(|s| s.cards.is_empty()), "{text}");
+    }
+    answer
+}
+
+impl Tablers {
+    fn holdem(&self, i: usize, ask: banada_core::holdem::Ask) -> banada_core::holdem::Answer {
+        let (status, body) = self.app(&self.ids[i]).post_answer("/holdem", &serde_json::to_value(ask).unwrap()).unwrap();
+        assert_eq!(status, 200);
+        holdem_answer(body)
+    }
+
+    fn holdem_watch(&self, i: usize, had: Option<u64>) -> banada_core::holdem::Answer {
+        let (status, body) = self.app(&self.ids[i]).wait_for_holdem(had).unwrap();
+        assert_eq!(status, 200);
+        holdem_answer(body)
+    }
+
+    /// The first `n` sit and the first deals. Friend `i`'s ticket is `100 + i`.
+    fn begin_holdem(&self, n: usize, kind: banada_core::holdem::Kind) -> banada_core::holdem::Answer {
+        use banada_core::holdem::Ask;
+        let game = self.holdem_watch(0, None).game;
+        for i in 0..n {
+            let sat = self.holdem(i, Ask::Sit { game, ticket: 100 + i as u64, kind, seat: None });
+            assert_eq!(sat.ticket, Some(100 + i as u64));
+        }
+        self.holdem(0, Ask::Deal { game })
+    }
+
+    /// The first `n` shove whenever it's their turn, until the game is written
+    /// down.
+    fn play_holdem(&self, n: usize) {
+        use banada_core::holdem::{Ask, Move, Phase};
+        let started = Instant::now();
+        let mut rev = None;
+        loop {
+            let now = self.holdem_watch(0, rev);
+            rev = Some(now.rev);
+            if now.phase == Phase::Lobby {
+                return;
+            }
+            for i in 0..n {
+                let mine = self.holdem_watch(i, None);
+                assert!(mine.settling || mine.phase == Phase::Lobby || mine.ticket == Some(100 + i as u64));
+                let Some(table) = &mine.table else { continue };
+                if mine.phase == Phase::Choosing {
+                    self.holdem(i, Ask::Show { game: mine.game, hand: table.hand, cards: 0 });
+                } else if let Some(legal) = mine.mine.as_ref().and_then(|m| m.legal) {
+                    let play = match (legal.raise, legal.check) {
+                        (Some((_, all)), _) => Move::Raise { to: all },
+                        (None, true) => Move::Check,
+                        (None, false) => Move::Call,
+                    };
+                    self.holdem(i, Ask::Move { game: mine.game, hand: table.hand, step: table.step, play });
+                }
+            }
+            assert!(started.elapsed() < Duration::from_secs(600), "a game that doesn't end");
+        }
+    }
+}
+
+#[test]
+fn whole_games_of_holdem_over_http() {
+    use banada_core::{
+        hands::Word,
+        holdem::{Ask, Kind, Phase},
+    };
+    let play = |n: usize, kind: Kind| {
+        let dir = Dir::new(&format!("holdem-{n}-{}", matches!(kind, Kind::Chips)));
+        let mut t = Tablers::new(&dir, 6);
+        let stake = match kind {
+            Kind::Chips => 0,
+            Kind::Shells(s) => s,
+        };
+        // Restarted in the lobby: the seats and tickets are gone, nothing owed.
+        let game = t.holdem_watch(0, None).game;
+        t.holdem(0, Ask::Sit { game, ticket: 1, kind, seat: None });
+        assert!(t.cards().iter().any(|f| f.at_holdem), "Home can say so");
+        t.server.stop();
+        t.server = serve_inbox(&dir, |_| {});
+        t.cards();
+        let after = t.holdem_watch(0, None);
+        assert_eq!((after.phase, after.ticket, after.kind, after.owed.len()), (Phase::Lobby, None, None, 0));
+        assert_ne!(after.game, game);
+
+        // Restarted mid-game: the same.
+        let dealt = t.begin_holdem(n, kind);
+        assert_eq!(dealt.phase, Phase::Acting);
+        t.server.stop();
+        t.server = serve_inbox(&dir, |_| {});
+        t.cards();
+        let after = t.holdem_watch(0, None);
+        assert_eq!((after.phase, after.ticket, after.table.is_none(), after.owed.len()), (Phase::Lobby, None, true, 0));
+
+        // A whole game.
+        let dealt = t.begin_holdem(n, kind);
+        let seats = dealt.chairs.iter().filter(|c| !c.key.is_empty()).count();
+        let filled = if kind == Kind::Chips { n.max(4) } else { n };
+        assert_eq!(seats, filled);
+        t.play_holdem(n);
+        let done = t.holdem_watch(0, None);
+        let last = done.last.clone().unwrap();
+        assert_eq!((last.places.len(), last.kind), (filled, Some(kind)));
+        let pot: u32 = last.places.iter().map(|p| p.pay).sum();
+        if kind != Kind::Chips {
+            assert_eq!(pot, stake * n as u32);
+        }
+        let dues: Vec<_> = (0..n).map(|i| t.holdem_watch(i, None).owed).collect();
+        for (i, owed) in dues.iter().enumerate() {
+            assert_eq!(owed.len(), 1);
+            assert_eq!((owed[0].ticket, owed[0].stake, owed[0].real, owed[0].of), (100 + i as u64, stake, n as u8, filled as u8));
+        }
+        // Three or more, won by a friend: the tusk, at the table and on Home.
+        let winner = &last.places[0];
+        let tusk = (n >= 3 && winner.real).then(|| winner.key.clone());
+        assert_eq!(done.tusk, tusk);
+        let holders: Vec<String> = t.cards().into_iter().filter(|f| f.tusk).map(|f| f.key).collect();
+        assert_eq!(holders, tusk.into_iter().collect::<Vec<_>>());
+
+        // Restarted with dues: there still, until each is got, once.
+        t.server.stop();
+        t.server = serve_inbox(&dir, |_| {});
+        t.cards();
+        for (i, owed) in dues.iter().enumerate() {
+            assert_eq!(&t.holdem_watch(i, None).owed, owed);
+            assert!(t.holdem(i, Ask::Got { ticket: 100 + i as u64 }).owed.is_empty());
+        }
+        t.server.stop();
+        t.server = serve_inbox(&dir, |_| {});
+        t.cards();
+        assert!((0..n).all(|i| t.holdem_watch(i, None).owed.is_empty()));
+        // A friend without a buddy to show is told so.
+        fs::remove_file(banada_admin::usage::dir_for_site(&dir.site()).join("buddies.json")).unwrap();
+        t.server.stop();
+        t.server = serve_inbox(&dir, |_| {});
+        assert_eq!(t.holdem_watch(0, None).word, Word::NoCard);
+        t.server.stop();
+    };
+    std::thread::scope(|s| {
+        for (n, kind) in [(2, Kind::Chips), (6, Kind::Chips), (2, Kind::Shells(25)), (6, Kind::Shells(100))] {
+            s.spawn(move || play(n, kind));
+        }
+    });
+}
+
+#[test]
+fn holdem_is_for_friends_with_small_posts() {
+    use banada_core::identity::ClientId;
+    let dir = Dir::new("holdem-refused");
+    let t = Tablers::new(&dir, 1);
+    let site = t.app(&t.ids[0]);
+    let stranger = t.app(&"9".repeat(32));
+    let look = serde_json::json!({});
+    assert_eq!(stranger.post_status("/holdem", &look).unwrap(), 403);
+    assert_eq!(stranger.wait_for_holdem(None).unwrap().0, 403);
+    let id = ClientId { install_id: t.ids[0].clone(), usage: true, version: "0.32.0".into() };
+    let url = format!("http://{}", t.server.local_addr());
+    let signed = Server::new(&url).unwrap().signed_in(&id, "made-up").unwrap();
+    assert_eq!(signed.post_status("/holdem", &look).unwrap(), 401);
+    assert_eq!(signed.wait_for_holdem(None).unwrap().0, 401);
+    assert_eq!(site.post_status("/holdem", &serde_json::json!({ "x": "y".repeat(300) })).unwrap(), 413);
+    assert_eq!(site.post_status("/holdem", &serde_json::json!({ "peek": 1 })).unwrap(), 400);
+    // So many an hour from one address (those two counted).
+    assert!((0..1499).all(|_| site.post_status("/holdem", &look).unwrap() == 200));
+    assert_eq!(site.post_status("/holdem", &look).unwrap(), 429);
+    // Its own count: the other table is still open.
+    assert_eq!(site.post_status("/table", &look).unwrap(), 200);
+    t.server.stop();
+}
+
+#[test]
+fn held_questions_about_holdem_wake_on_a_move_and_at_the_deadline() {
+    use banada_core::holdem::{Ask, Kind, Move, Phase, MAX_HELD};
+    let dir = Dir::new("holdem-held");
+    let t = Tablers::new(&dir, 2);
+    let dealt = t.begin_holdem(2, Kind::Shells(25));
+    let turn = dealt.table.as_ref().unwrap().turn.unwrap();
+    let mover = usize::from(t.holdem_watch(1, None).mine.unwrap().seat == turn);
+    let had = t.holdem_watch(1 - mover, None).rev;
+    // A move wakes them.
+    let started = Instant::now();
+    let woken = std::thread::scope(|s| {
+        let held = s.spawn(|| t.holdem_watch(1 - mover, Some(had)));
+        std::thread::sleep(Duration::from_millis(500));
+        let table = t.holdem_watch(mover, None).table.unwrap();
+        t.holdem(mover, Ask::Move { game: dealt.game, hand: table.hand, step: table.step, play: Move::Fold });
+        held.join().unwrap()
+    });
+    assert_eq!(woken.phase, Phase::Choosing);
+    assert!(started.elapsed() < Duration::from_secs(4));
+    // So does the clock: the winner doesn't choose.
+    let started = Instant::now();
+    let shown = t.holdem_watch(mover, Some(woken.rev));
+    assert_eq!(shown.phase, Phase::Shown);
+    let waited = started.elapsed();
+    assert!(waited > Duration::from_millis(3500) && waited < Duration::from_secs(8), "{waited:?}");
+    // Only so many are held; more are told to come back.
+    let rev = t.holdem_watch(0, None).rev;
+    let ask = |i: usize| format!("GET /holdem?had={rev} HTTP/1.1\r\nHost: x\r\nCF-Connecting-IP: 10.0.0.{i}\r\nX-Banada-Id: {}\r\n\r\n", t.ids[0]);
+    let held: Vec<TcpStream> = (0..MAX_HELD).map(|i| send_only(t.server.local_addr(), ask(i).as_bytes())).collect();
+    std::thread::sleep(Duration::from_millis(300));
+    let started = Instant::now();
+    let more = t.holdem_watch(0, Some(rev));
+    assert!(more.later && started.elapsed() < Duration::from_secs(2), "{more:?}");
+    drop(held);
+    let stopping = Instant::now();
+    t.server.stop();
+    assert!(stopping.elapsed() < Duration::from_secs(5));
+}
+
 // ----------------------------------------------------- Stalled clients ---
 
 /// A server with an inbox, with its limits set by `f`.
