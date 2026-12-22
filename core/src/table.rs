@@ -128,6 +128,9 @@ pub struct Reaction {
 pub struct Chair {
     /// `Friend::key`.
     pub key: String,
+    /// The asker's own buddy, seated or there for show.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub you: bool,
     /// A buddy there for show: no bet, and it makes way.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub show: bool,

@@ -98,10 +98,12 @@ impl Games {
     }
 
     /// Every frame, on any page and in the tray: what the friends' table has
-    /// to say about the shells held there. `crown`: the player wears it.
-    pub fn poll_table(&mut self, ctx: &egui::Context, crown: bool, notes: &mut Notifications) {
+    /// to say about the shells held there. `crown`: the player wears it. True:
+    /// someone sits there whom `friends` doesn't have yet.
+    pub fn poll_table(&mut self, ctx: &egui::Context, friends: &[Friend], crown: bool, notes: &mut Notifications) -> bool {
         self.crown = crown;
         self.cards.table.poll(ctx, &mut self.igloo, notes);
+        self.cards.table.stranger(friends)
     }
 
     /// Every frame: the day's shells, what growing up brings, and Brick by

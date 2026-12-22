@@ -798,7 +798,9 @@ impl App {
             }
         }
         // After `hidden`: the seat it gives up is said at once.
-        self.games.poll_table(ctx, self.friends.crown(), &mut self.notes);
+        if self.games.poll_table(ctx, self.friends.others(), self.friends.crown(), &mut self.notes) {
+            self.friends.ask_now();
+        }
         self.buddy.treats(self.games.happy, self.games.igloo.get().jar);
         let Some(tray) = &self.tray else { return };
         if !buddy::has_buddy(self.settings.get()) {

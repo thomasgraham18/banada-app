@@ -3,7 +3,10 @@
 //! down is held, and saved, before the site hears of it. `poll` runs on every
 //! page; `show` lays the cards one by one, seat 4 first, the Walrus last.
 
-use std::time::{Duration, Instant};
+use std::{
+    collections::BTreeSet,
+    time::{Duration, Instant},
+};
 
 use banada_core::{
     blackjack::{self as rules, Card, Round, Stake, MAX_HANDS},
@@ -206,6 +209,8 @@ pub struct FriendsTable {
     said: bool,
     cloth: Cloth,
     bet: u32,
+    /// Those not in the lineup that it was already asked about.
+    met: BTreeSet<String>,
     /// The purse shown until the cards lie there: no peeking.
     purse: Option<u32>,
     /// The newest reaction seen in each seat, and since when.
@@ -226,6 +231,7 @@ impl Default for FriendsTable {
             said: false,
             cloth: Cloth::default(),
             bet: 25,
+            met: BTreeSet::new(),
             purse: None,
             reactions: [(0, f64::MIN); SEATS],
             reacted: f64::MIN,
@@ -256,6 +262,21 @@ fn round_of(chair: &Chair, answer: &Answer) -> Round {
 }
 
 impl FriendsTable {
+    /// Someone at the table whom the lineup doesn't have yet: said once each.
+    pub fn stranger(&mut self, friends: &[Friend]) -> bool {
+        let Some(answer) = self.service.answer().filter(|_| self.open) else { return false };
+        let new: Vec<String> = answer
+            .seats
+            .iter()
+            .enumerate()
+            .filter(|(i, c)| !c.key.is_empty() && !c.you && answer.me != Some(*i))
+            .map(|(_, c)| c.key.clone())
+            .filter(|key| !self.met.contains(key) && friends.iter().all(|f| f.key != *key))
+            .collect();
+        self.met.extend(new.iter().cloned());
+        !new.is_empty()
+    }
+
     /// Every frame, whatever page is open: hear the site, settle what it says,
     /// and send what waits for the save.
     pub fn poll(&mut self, ctx: &egui::Context, igloo: &mut Igloo, notes: &mut Notifications) {
@@ -414,7 +435,7 @@ impl FriendsTable {
     }
 
     fn face(&self, seat: usize, chair: &Chair, answer: &Answer, desk: &Desk, friends: &[Friend], crown: bool) -> Option<Face> {
-        if answer.me == Some(seat) {
+        if answer.me == Some(seat) || chair.you {
             return Some(Face { buddy: Some(Dressed { crown, ..desk.dressed() }), pal: desk.name(), owner: "You".into() });
         }
         if chair.key.is_empty() {
@@ -1079,6 +1100,15 @@ mod tests {
             egui::Shape::Vec(all) => all.iter().for_each(|s| read(s, words)),
             _ => {}
         }
+    }
+
+    #[test]
+    fn someone_new_at_the_table_is_asked_about_once() {
+        let mut rig = Rig::new("picking");
+        rig.settle();
+        assert!(!rig.table.stranger(rig.friends.others()));
+        assert!(rig.table.stranger(&[]));
+        assert!(!rig.table.stranger(&[]));
     }
 
     #[test]

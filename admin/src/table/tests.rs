@@ -452,6 +452,7 @@ fn buddies_there_for_show_play_to_seventeen_and_make_way() {
     let mut night = Night::of(&["a", "b", "c", "d", "e", "f"]);
     let watching = night.look("a");
     assert!(watching.me.is_none() && watching.seats.iter().all(|c| c.show && c.bet == 0));
+    assert!(watching.seats.iter().all(|c| c.you == (c.key == "key-a")));
     // Their own buddy's seat is theirs.
     let own = watching.seats.iter().position(|c| c.key == "key-a").unwrap_or(0);
     let sat = night.ask("a", Ask::Sit { seat: None });

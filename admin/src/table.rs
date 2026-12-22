@@ -599,7 +599,7 @@ impl Game {
         if !self.friends.contains_key(key) {
             return Answer { word: Word::NoCard, ..Answer::default() };
         }
-        let seats = self.places.iter().map(|p| self.chair(p, now)).collect();
+        let seats = self.places.iter().map(|p| self.chair(p, key, now)).collect();
         let owed = self.owed.get(key).into_iter().flatten().filter(|s| (now / 1000).saturating_sub(s.at) < OWED_DAYS * 86_400).copied().collect();
         Answer {
             word: Word::Ok,
@@ -618,10 +618,11 @@ impl Game {
         }
     }
 
-    fn chair(&self, place: &Place, now: u64) -> Chair {
+    fn chair(&self, place: &Place, asker: &str, now: u64) -> Chair {
         let Some(who) = &place.who else { return Chair::default() };
         let mut chair = Chair {
             key: self.friends.get(&who.key).cloned().unwrap_or_default(),
+            you: who.key == asker,
             show: who.show,
             gone: who.gone,
             away: !who.show && who.absent(),
