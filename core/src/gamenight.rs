@@ -27,6 +27,8 @@ pub const PAY_WON: u32 = 25;
 /// the first `PAID_GAMES` a day.
 pub const PAY_PLAYED: u32 = 5;
 pub const PAY_GAME_WON: u32 = 10;
+/// Nights one friend may call or move in a day.
+pub const CALLS_A_DAY: u8 = 4;
 pub const PAID_GAMES: u8 = 2;
 /// More than this in one due is refused by the app.
 pub const MOST_GAME_DUE: u32 = PAY_PLAYED + PAY_GAME_WON;

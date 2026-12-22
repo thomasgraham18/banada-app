@@ -490,6 +490,12 @@ impl Room {
         self.report = Some(Finished { game: self.kind.game, started: self.started / 1000, ended: now / 1000, players: self.players.clone(), winners, moment });
     }
 
+    /// Once a game that counts is over: did `key` win it?
+    pub fn won(&self, key: &str) -> Option<bool> {
+        let board = self.board.as_ref().filter(|b| self.ended.is_some() && b.counts())?;
+        Some(board.winners()?.contains(&self.seat_of(key)?))
+    }
+
     /// The report of a game that just ended, once.
     pub fn take_finished(&mut self) -> Option<Finished> {
         self.report.take()
