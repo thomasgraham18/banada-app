@@ -552,6 +552,8 @@ pub struct ModChoice {
     pub key: String,
     pub name: String,
     pub dest: Dest,
+    /// Prism's version of it.
+    pub version: Option<String>,
     /// Where it can go.
     pub options: &'static [Dest],
 }
@@ -570,6 +572,8 @@ pub struct Look {
     pub mods: Vec<ModChange>,
     pub drift: Vec<Drift>,
     pub choices: Vec<ModChoice>,
+    /// How many mods are turned on in the server's folder.
+    pub server_mods: usize,
     /// Other files that change for friends: settings, resource packs, shaders...
     pub added: Vec<String>,
     pub changed: Vec<String>,
@@ -798,7 +802,7 @@ pub fn look(ws: &Workspace, pack_id: &str, server: Option<&ServerInfo>, cache: &
             dest = Dest::of(false, dest.server());
         }
         let options = Dest::choices(&jar.info);
-        choices.push(ModChoice { key: key.clone(), name: jar.info.name.clone(), dest, options });
+        choices.push(ModChoice { key: key.clone(), name: jar.info.name.clone(), dest, version: jar.info.version.clone(), options });
         if !dest.friends() {
             ship.remove(&rel);
             staying.insert(plain_name(&jar.info.file));
@@ -963,6 +967,7 @@ pub fn look(ws: &Workspace, pack_id: &str, server: Option<&ServerInfo>, cache: &
         mods,
         drift,
         choices,
+        server_mods: server_jars.values().filter(|j| j.info.enabled).count(),
         added,
         changed,
         removed,

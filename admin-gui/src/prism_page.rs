@@ -9,6 +9,8 @@
 //! only then publish to friends. If the server won't start with the new mods,
 //! the old ones go back and friends get nothing.
 //!
+//! What the page shows of it is in `view`.
+//!
 //! The Server page runs the same looks, to ask before a Start when friends
 //! don't have what the server has ([`friends_warning`]).
 
@@ -27,20 +29,17 @@ use banada_admin::{
     mcprocess::State,
     mcserver::{self, ServerInfo},
     pack_details::{self, check_version, Chosen},
-    prism_sync::{self, Change, Dest, Instance, Look, ModChange, Staged, Swapped},
+    prism_sync::{self, Dest, Instance, Look, Staged, Swapped},
     usage::file_stamp_now,
     workspace::{PackDoc, Workspace},
     AdminError, HashCache,
 };
-use banada_ui as kit;
-use eframe::egui::{self, RichText};
 use mccp_panel::StartWarning;
 
 use crate::{
     app::App,
     mods_page::free_id,
     server_page::publish_one,
-    theme::*,
     worker::Ctx,
 };
 
@@ -86,13 +85,13 @@ pub struct PrismUi {
     waiting: Vec<(String, Option<First>)>,
     stale: bool,
     picker: Option<Picker>,
-    /// The pack whose changes are open.
-    open: Option<String>,
+    /// The pack the Minecraft page shows, once one was chosen.
+    shown: Option<String>,
+    /// The pack `typed`, `notes` and `filter` are about.
+    typed_for: Option<String>,
     /// The server's pack, and the server folder that was worked out for.
     server_pack: Option<String>,
     server_pack_for: Option<Option<PathBuf>>,
-    /// The list of where every mod goes is open.
-    all_mods: bool,
     filter: String,
     notes: String,
     /// The next update's version and author, once typed over what was offered.
@@ -137,6 +136,24 @@ impl PrismUi {
         self.server_pack.as_deref()
     }
 
+    /// The pack the Minecraft page shows: the one chosen, else the server's,
+    /// else the first linked, else the first.
+    pub fn shown(&self, packs: &[PackDoc]) -> Option<String> {
+        let has = |id: &String| packs.iter().any(|p| &p.id == id);
+        let linked = || packs.iter().find(|p| matches!(self.seen.get(&p.id), Some(Seen::Linked(_)))).map(|p| p.id.clone());
+        self.shown
+            .clone()
+            .filter(|id| has(id))
+            .or_else(|| self.server_pack.clone().filter(|id| has(id)))
+            .or_else(linked)
+            .or_else(|| packs.first().map(|p| p.id.clone()))
+    }
+
+    /// An update of this pack is running.
+    pub fn updating(&self, pack: &str) -> bool {
+        self.run.as_ref().is_some_and(|r| r.pack == pack)
+    }
+
     pub fn picking(&self) -> bool {
         self.picker.is_some()
     }
@@ -149,8 +166,12 @@ pub enum PrismDo {
     Link,
     Unlink(String),
     Look(String),
-    Open(String),
-    Close,
+    /// Show this pack's page.
+    Show(String),
+    /// From the picker: a zip instead of an instance.
+    ImportZip,
+    /// Ask before deleting this pack.
+    Delete(String),
     Dest(String, String, Dest),
     Keep(String, Vec<String>),
     UsePrisms(String, String),
@@ -276,6 +297,7 @@ fn begin(app: &mut App, pack: String) {
             })
         })
     };
+    app.prism.shown = Some(pack.clone());
     app.prism.run = Some(Run { pack, look, staged: None, swapped: None, was_running: false, notes, chosen, step: Step::Staging(rx) });
 }
 
@@ -289,7 +311,6 @@ fn end(app: &mut App, run: Run, text: String, is_error: bool) {
         crate::log::error(format!("update from Prism: {text}"));
     } else {
         crate::log::info(format!("update from Prism: {text}"));
-        app.prism.open = None;
         app.prism.notes.clear();
         app.prism.typed = Typed::default();
     }
@@ -654,20 +675,20 @@ pub fn perform(app: &mut App, todo: PrismDo) {
     match todo {
         PrismDo::Pick(pack) => {
             let instances = prism_sync::instances();
-            if instances.is_empty() {
+            // A new pack can still come from a zip, which the picker offers.
+            if instances.is_empty() && pack.is_some() {
                 app.status = Some(("No Prism Launcher instances were found on this PC.".into(), true));
                 return;
             }
             // Linking again: start from the instance it has now.
             let now = pack.as_ref().zip(app.ws.as_ref()).and_then(|(id, ws)| prism_sync::load_link(ws, id).ok().flatten());
             let chosen = now.and_then(|l| instances.iter().position(|i| i.folder == l.instance)).unwrap_or(0);
-            let name = instances[chosen].name.clone();
+            let name = instances.get(chosen).map(|i| i.name.clone()).unwrap_or_default();
             app.prism.picker = Some(Picker { pack, instances, chosen, name });
         }
         PrismDo::CancelPick => app.prism.picker = None,
         PrismDo::Link => link(app),
         PrismDo::Unlink(pack) => {
-            app.prism.open = None;
             look_after(app, &pack.clone(), move |ws, _, _| prism_sync::unlink(ws, &pack));
         }
         PrismDo::Look(pack) => {
@@ -678,13 +699,9 @@ pub fn perform(app: &mut App, todo: PrismDo) {
             }
             look_after(app, &pack, |_, _, _| Ok(()));
         }
-        PrismDo::Open(pack) => {
-            app.prism.all_mods = false;
-            app.prism.filter.clear();
-            app.prism.typed = Typed::default();
-            app.prism.open = Some(pack);
-        }
-        PrismDo::Close => app.prism.open = None,
+        PrismDo::Show(pack) => app.prism.shown = Some(pack),
+        // The Minecraft page does these.
+        PrismDo::ImportZip | PrismDo::Delete(_) => {}
         PrismDo::Dest(pack, key, dest) => {
             look_after(app, &pack.clone(), move |ws, _, _| prism_sync::set_dest(ws, &pack, &key, dest));
         }
@@ -727,193 +744,9 @@ fn link(app: &mut App) {
             prism_sync::link(ws, &id, &folder, server, cache).map(|_| ())
         }
     });
-    app.prism.open = Some(id);
+    app.prism.shown = Some(id);
     if new {
         app.reload();
-    }
-}
-
-// ----------------------------------------------------------------- Drawing ---
-
-/// The card for choosing an instance.
-pub fn draw_picker(ui: &mut egui::Ui, app: &mut App, busy: bool) -> Option<PrismDo> {
-    let mut todo = None;
-    let picker = app.prism.picker.as_mut()?;
-    kit::card(ui, |ui| {
-        let title = match &picker.pack {
-            Some(id) => format!("Link {id} to a Prism instance"),
-            None => "New pack from a Prism instance".to_owned(),
-        };
-        ui.label(RichText::new(title).font(bold(16.0)).color(kit::pal::text()));
-        ui.label(
-            RichText::new("Prism stays the place where you change and test mods. Linking copies nothing yet: you see what would change first.")
-                .color(kit::pal::muted()),
-        );
-        ui.add_space(8.0);
-        let choices: Vec<(String, String)> =
-            picker.instances.iter().enumerate().map(|(n, i)| (n.to_string(), format!("{} · {}", i.name, i.summary))).collect();
-        let mut current = picker.chosen.to_string();
-        if dropdown(ui, "prism-instance", &choices[picker.chosen].1, &choices, &mut current) {
-            picker.chosen = current.parse().unwrap_or(0);
-            picker.name = picker.instances[picker.chosen].name.clone();
-        }
-        ui.add_space(8.0);
-        if picker.pack.is_none() {
-            field_label(ui, "Name friends see");
-            text_field(ui, &mut picker.name, !busy);
-            ui.add_space(8.0);
-        }
-        ui.horizontal(|ui| {
-            if primary_button(ui, "Link", !busy && !picker.name.trim().is_empty()) {
-                todo = Some(PrismDo::Link);
-            }
-            if link_button(ui, "Cancel") {
-                todo = Some(PrismDo::CancelPick);
-            }
-        });
-    });
-    todo
-}
-
-fn link_button(ui: &mut egui::Ui, text: &str) -> bool {
-    kit::link(ui, text, kit::pal::muted(), true)
-}
-
-/// The Prism part of a pack's card.
-pub fn draw(ui: &mut egui::Ui, app: &mut App, pack: &str, busy: bool) -> Option<PrismDo> {
-    let mut todo = None;
-    let looking = app.prism.looking.as_ref().is_some_and(|l| l.pack == pack) || app.prism.waiting.iter().any(|(w, _)| w == pack);
-    let running = app.prism.run.as_ref().is_some_and(|r| r.pack == pack);
-    let has_server = server_for(app, pack);
-    let server_words = app.mcserver.panel.info().map(|i| i.summary());
-    // Why this pack's update leaves the server out, when it does.
-    let friends_only = (!has_server).then(|| match app.prism.server_pack() {
-        Some(other) => {
-            let name = crate::minecraft_page::packs(app).into_iter().find(|p| p.id == other).and_then(|p| p.config.name);
-            let name = name.filter(|n| !n.is_empty()).unwrap_or_else(|| other.to_owned());
-            format!("Friends only. Your server goes with {name}. To move it here, unlink that pack, then press Link again.")
-        }
-        None => "Friends only. To include your server, press Link again.".to_owned(),
-    });
-    let online = app.mcserver.panel.online();
-    let server_alive = app.mcserver.panel.alive();
-    let progress = app.progress.clone().or_else(|| app.busy.clone());
-    let id = pack.to_owned();
-    ui.add_space(8.0);
-    kit::divider(ui);
-    ui.add_space(8.0);
-    let PrismUi { seen, open, all_mods, filter, notes, typed, picker, .. } = &mut app.prism;
-    let enabled = !busy && !looking && !running;
-    match seen.get(pack) {
-        _ if running => {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                let words = app.prism.run.as_ref().map_or("Updating", |r| updating_words(&r.look));
-                ui.label(RichText::new(words).font(bold(14.0)).color(ACCENT));
-            });
-            ui.label(RichText::new(progress.unwrap_or_default()).color(kit::pal::text_body()));
-        }
-        None => {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label(RichText::new("Comparing with Prism…").color(kit::pal::text_body()));
-            });
-        }
-        Some(Seen::NotLinked) => {
-            let ((), pressed) = kit::split_row(
-                ui,
-                |ui| {
-                    ui.label(RichText::new("Link this pack to your Prism instance to update it from there, without exporting a zip.").color(kit::pal::text_body()));
-                },
-                |ui| kit::small_button(ui, "Link to Prism…", enabled && picker.is_none()),
-            );
-            if pressed {
-                todo = Some(PrismDo::Pick(Some(id)));
-            }
-        }
-        Some(Seen::Failed(why)) => {
-            ui.add(egui::Label::new(RichText::new(why).color(kit::pal::error())).wrap());
-            ui.horizontal(|ui| {
-                if kit::small_button(ui, "Check again", enabled) {
-                    todo = Some(PrismDo::Look(id.clone()));
-                }
-                if kit::small_button(ui, "Link again…", enabled && picker.is_none()) {
-                    todo = Some(PrismDo::Pick(Some(id)));
-                }
-            });
-        }
-        Some(Seen::Linked(look)) => {
-            let is_open = open.as_deref() == Some(pack);
-            status_blocks(ui, look, has_server, server_words.as_deref());
-            ui.add_space(8.0);
-            let ((), pressed) = kit::split_row(
-                ui,
-                |ui| {
-                    let tone = if look.in_step() { kit::pal::mint() } else { ACCENT };
-                    ui.add(egui::Label::new(RichText::new(look.summary()).font(bold(14.0)).color(tone)).wrap());
-                    if looking {
-                        ui.label(RichText::new("Checking…").font(mono(11.0)).color(kit::pal::muted()));
-                    }
-                    if let Some(note) = &look.details.note {
-                        ui.add(egui::Label::new(RichText::new(note).color(kit::pal::amber())).wrap());
-                    }
-                    if look.details.prism_behind() {
-                        let what = match (&look.details.tell_version, &look.details.tell_author) {
-                            (Some(v), None) => format!("version {v}"),
-                            (Some(v), Some(_)) => format!("version {v} and the author"),
-                            _ => "the author".to_owned(),
-                        };
-                        ui.label(RichText::new(format!("Prism gets {what} once it's closed.")).color(kit::pal::muted()));
-                    }
-                },
-                |ui| {
-                    let mut d = None;
-                    if is_open {
-                        if kit::small_button(ui, "Close", !running) {
-                            d = Some(PrismDo::Close);
-                        }
-                    } else if look.in_step() {
-                        if kit::small_button(ui, "Mods", enabled) {
-                            d = Some(PrismDo::Open(id.clone()));
-                        }
-                    } else if primary_button(ui, open_words(look), enabled) {
-                        d = Some(PrismDo::Open(id.clone()));
-                    }
-                    if kit::small_button(ui, "Check again", enabled) {
-                        d = Some(PrismDo::Look(id.clone()));
-                    }
-                    d
-                },
-            );
-            todo = pressed;
-            if is_open {
-                ui.add_space(10.0);
-                let friends_only = friends_only.as_deref();
-                let review = Review { id: &id, look, enabled, friends_only, online: &online, server_alive };
-                if let Some(d) = review.draw(ui, all_mods, filter, notes, typed) {
-                    todo = Some(d);
-                }
-            }
-        }
-    }
-    todo
-}
-
-/// The button that opens the changes, by who gets them.
-fn open_words(look: &Look) -> &'static str {
-    match (look.for_friends(), look.for_server()) {
-        (true, true) => "Update everyone…",
-        (false, true) => "Update the server",
-        _ => "Update friends",
-    }
-}
-
-/// The button that sends them.
-fn send_words(look: &Look) -> &'static str {
-    match (look.for_friends(), look.for_server()) {
-        (true, true) => "Update now",
-        (false, true) => "Update the server",
-        _ => "Update friends",
     }
 }
 
@@ -925,378 +758,5 @@ fn updating_words(look: &Look) -> &'static str {
     }
 }
 
-/// Prism, the server and friends, side by side: each up to date or not.
-fn status_blocks(ui: &mut egui::Ui, look: &Look, has_server: bool, server_words: Option<&str>) {
-    // (title, how it is, up to date, a line more)
-    let prism = {
-        let (words, ok) = if look.in_step() { ("Nothing new", true) } else { ("Has changes to send", false) };
-        ("Prism", words.to_owned(), ok, format!("{} · {}", look.instance_name, look.info.summary()))
-    };
-    let server = {
-        let changing = look.mods.iter().filter(|m| m.server).count();
-        let (words, ok) = if !has_server {
-            ("Not part of this pack".to_owned(), true)
-        } else if look.server_blocked.is_some() {
-            ("Can't be updated".to_owned(), false)
-        } else if look.for_server() {
-            (format!("{} to change", plural(changing, "mod")), false)
-        } else if !look.drift.is_empty() {
-            (format!("{} changed on the server itself", plural(look.drift.len(), "mod")), false)
-        } else {
-            ("Up to date".to_owned(), true)
-        };
-        ("Server", words, ok, server_words.filter(|_| has_server).unwrap_or_default().to_owned())
-    };
-    let friends = {
-        let mods = look.mods.iter().filter(|m| m.friends).count();
-        let mut what = Vec::new();
-        if mods > 0 {
-            what.push(plural(mods, "mod"));
-        }
-        if look.other_files() > 0 {
-            what.push(plural(look.other_files(), "file"));
-        }
-        let version = look.details.published.as_deref();
-        let (words, ok) = if version.is_none() {
-            ("Nothing published yet".to_owned(), false)
-        } else if !what.is_empty() {
-            (format!("{} to change", what.join(" and ")), false)
-        } else if look.for_friends() {
-            ("New version or author to send".to_owned(), false)
-        } else {
-            ("Up to date".to_owned(), true)
-        };
-        let mut line = version.map(|v| format!("Version {v}")).unwrap_or_default();
-        if !look.behind.is_empty() {
-            line.push_str(" · doesn't match the server");
-        }
-        ("Friends", words, ok && look.behind.is_empty(), line)
-    };
-    let block = |ui: &mut egui::Ui, (title, words, ok, line): &(&str, String, bool, String)| {
-        kit::card(ui, |ui| {
-            kit::mono_label(ui, title, 11.0, kit::pal::muted(), 0.12);
-            let tone = if *ok { kit::pal::mint() } else { kit::pal::amber() };
-            ui.add(egui::Label::new(RichText::new(words).font(bold(14.0)).color(tone)).wrap());
-            if !line.is_empty() {
-                ui.add(egui::Label::new(RichText::new(line).font(mono(11.0)).color(kit::pal::muted())).wrap());
-            }
-        });
-    };
-    let all = [prism, server, friends];
-    if ui.available_width() >= THREE_ACROSS {
-        ui.columns(3, |columns| {
-            for (column, status) in columns.iter_mut().zip(&all) {
-                block(column, status);
-            }
-        });
-    } else {
-        for status in &all {
-            block(ui, status);
-            ui.add_space(6.0);
-        }
-    }
-}
-
-/// Narrower than this, the three status blocks go under each other.
-const THREE_ACROSS: f32 = 640.0;
-
-/// The open list of changes, and the button that sends them.
-struct Review<'a> {
-    id: &'a str,
-    look: &'a Look,
-    enabled: bool,
-    /// Why the server is left out, when this isn't its pack.
-    friends_only: Option<&'a str>,
-    online: &'a [String],
-    server_alive: bool,
-}
-
-impl Review<'_> {
-    fn draw(
-        &self,
-        ui: &mut egui::Ui,
-        all_mods: &mut bool,
-        filter: &mut String,
-        notes: &mut String,
-        typed: &mut Typed,
-    ) -> Option<PrismDo> {
-        let mut todo = None;
-        let look = self.look;
-        if let Some(why) = &look.server_blocked {
-            ui.add(egui::Label::new(RichText::new(why).color(kit::pal::amber())).wrap());
-            ui.add_space(6.0);
-        } else if let Some(why) = self.friends_only {
-            ui.add(egui::Label::new(RichText::new(why).color(kit::pal::muted())).wrap());
-            ui.add_space(6.0);
-        }
-        if look.game_open {
-            ui.label(RichText::new("Minecraft is open. Settings it saves when it closes come along with the next update.").color(kit::pal::muted()));
-            ui.add_space(6.0);
-        }
-        if !look.mods.is_empty() {
-            kit::section_label(ui, "Mods");
-            for m in &look.mods {
-                if let Some(d) = self.mod_row(ui, m) {
-                    todo = Some(d);
-                }
-            }
-            kit::divider(ui);
-            ui.add_space(12.0);
-        }
-        self.other_files(ui);
-        self.settings_differ(ui);
-        if let Some(d) = self.stops(ui) {
-            todo = Some(d);
-        }
-        if !look.drift.is_empty() {
-            kit::section_label(ui, "Changed on the server itself");
-            ui.label(RichText::new("These stay as they are unless you choose Prism's.").color(kit::pal::muted()));
-            for d in &look.drift {
-                kit::divider(ui);
-                let ((), pressed) = kit::split_row(
-                    ui,
-                    |ui| {
-                        ui.label(RichText::new(&d.name).font(kit::text_medium(14.0)).color(kit::pal::text()));
-                        let server = d.server.as_deref().unwrap_or("not there");
-                        ui.label(RichText::new(format!("Prism {} · server {server}", d.prism)).font(mono(11.0)).color(kit::pal::muted()));
-                    },
-                    |ui| kit::small_button(ui, "Use Prism's", self.enabled),
-                );
-                if pressed {
-                    todo = Some(PrismDo::UsePrisms(self.id.to_owned(), d.key.clone()));
-                }
-            }
-            kit::divider(ui);
-            ui.add_space(12.0);
-        }
-        if !look.in_step() {
-            if let Some(d) = self.send(ui, notes, typed) {
-                todo = Some(d);
-            }
-            ui.add_space(12.0);
-        }
-        if let Some(d) = self.all_mods(ui, all_mods, filter) {
-            todo = Some(d);
-        }
-        todo
-    }
-
-    fn mod_row(&self, ui: &mut egui::Ui, m: &ModChange) -> Option<PrismDo> {
-        kit::divider(ui);
-        let ((), picked) = kit::split_row(
-            ui,
-            |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(&m.name).font(kit::text_medium(14.0)).color(kit::pal::text()));
-                    let (word, tone) = match m.change {
-                        Change::Added => ("New", kit::Tone::Ok),
-                        Change::Updated => ("Update", kit::Tone::Accent),
-                        Change::Removed => ("Removed", kit::Tone::Warn),
-                        Change::TurnedOn => ("Turned on", kit::Tone::Ok),
-                        Change::TurnedOff => ("Turned off", kit::Tone::Warn),
-                    };
-                    kit::badge(ui, word, tone);
-                });
-                let versions = match (&m.old, &m.new) {
-                    (Some(a), Some(b)) if a == b && m.change == Change::Updated => format!("{a} (built again)"),
-                    (Some(a), Some(b)) if a != b => format!("{a} → {b}"),
-                    (a, b) => b.as_ref().or(a.as_ref()).cloned().unwrap_or_default(),
-                };
-                let who = match (m.friends, m.server) {
-                    (true, true) => "friends and the server",
-                    (false, true) => "the server",
-                    _ => "friends",
-                };
-                ui.label(RichText::new(format!("{versions} · changes for {who}")).font(mono(11.0)).color(kit::pal::muted()));
-            },
-            // One that is gone from Prism has nowhere left to go.
-            |ui| if m.new.is_none() && m.change == Change::Removed { None } else { self.dest_menu(ui, "change", &m.key, m.dest, m.options) },
-        );
-        picked
-    }
-
-    fn dest_menu(&self, ui: &mut egui::Ui, salt: &str, key: &str, dest: Dest, options: &[Dest]) -> Option<PrismDo> {
-        let mut picked = dest;
-        ui.add_enabled_ui(self.enabled, |ui| {
-            egui::ComboBox::from_id_salt((salt, self.id, key)).width(170.0).selected_text(dest.label()).show_ui(ui, |ui| {
-                for &d in options {
-                    ui.selectable_value(&mut picked, d, d.label());
-                }
-            });
-        });
-        (picked != dest).then(|| PrismDo::Dest(self.id.to_owned(), key.to_owned(), picked))
-    }
-
-    fn other_files(&self, ui: &mut egui::Ui) {
-        let look = self.look;
-        let lists = [("New", &look.added), ("Changed", &look.changed), ("Removed", &look.removed)];
-        if lists.iter().all(|(_, l)| l.is_empty()) {
-            return;
-        }
-        kit::section_label(ui, "Settings and other files, for friends");
-        for (word, list) in lists.into_iter().filter(|(_, l)| !l.is_empty()) {
-            egui::CollapsingHeader::new(RichText::new(format!("{word} · {}", plural(list.len(), "file"))).color(kit::pal::text_body()))
-                .id_salt(("prism-files", word, self.id))
-                .show(ui, |ui| file_list(ui, list));
-        }
-        ui.add_space(12.0);
-    }
-
-    fn settings_differ(&self, ui: &mut egui::Ui) {
-        let differ = &self.look.settings_differ;
-        if differ.is_empty() {
-            return;
-        }
-        egui::CollapsingHeader::new(RichText::new(format!("Settings that differ on the server ({})", differ.len())).color(kit::pal::text_body()))
-            .id_salt(("prism-settings", self.id))
-            .show(ui, |ui| {
-                ui.label(RichText::new("The server's settings count when you play there. Nothing is copied.").color(kit::pal::muted()));
-                file_list(ui, differ);
-            });
-        ui.add_space(12.0);
-    }
-
-    fn stops(&self, ui: &mut egui::Ui) -> Option<PrismDo> {
-        let stops = &self.look.stops;
-        if stops.is_empty() {
-            return None;
-        }
-        let mut todo = None;
-        kit::section_label(ui, "Will stop shipping");
-        ui.label(RichText::new("Friends have these now, but you unticked them in Prism's export list (.packignore).").color(kit::pal::muted()));
-        for file in stops.iter().take(30) {
-            let ((), pressed) = kit::split_row(
-                ui,
-                |ui| {
-                    ui.add(egui::Label::new(RichText::new(file).font(mono(11.0)).color(kit::pal::text_body())).truncate());
-                },
-                |ui| kit::small_button(ui, "Keep shipping", self.enabled),
-            );
-            if pressed {
-                todo = Some(PrismDo::Keep(self.id.to_owned(), vec![file.clone()]));
-            }
-        }
-        if stops.len() > 30 {
-            ui.label(RichText::new(format!("and {} more", stops.len() - 30)).color(kit::pal::muted()));
-        }
-        ui.add_space(12.0);
-        todo
-    }
-
-    /// The next update's version and author. Prism gets them too.
-    fn details(&self, ui: &mut egui::Ui, typed: &mut Typed) {
-        let d = &self.look.details;
-        kit::section_label(ui, "This update");
-        ui.columns(2, |cols| {
-            let now = d.published.as_ref().map(|v| format!(" (friends have {v})")).unwrap_or_default();
-            let one = |ui: &mut egui::Ui, label: String, typed: &mut Option<String>, offered: &str, clash: &Option<(String, String)>| {
-                field_label(ui, &label);
-                let mut text = typed.clone().unwrap_or_else(|| offered.to_owned());
-                if text_field(ui, &mut text, self.enabled).changed() {
-                    *typed = Some(text);
-                }
-                let Some((prisms, ours)) = clash else { return };
-                ui.label(RichText::new("Changed in both places. Which one?").color(kit::pal::amber()));
-                for (whose, value) in [("Prism's", prisms), ("Banada's", ours)] {
-                    let value_words = if value.is_empty() { "(empty)" } else { value };
-                    if kit::link(ui, &format!("{whose}: {value_words}"), ACCENT, self.enabled) {
-                        *typed = Some(value.clone());
-                    }
-                }
-            };
-            one(&mut cols[0], format!("Version{now}"), &mut typed.version, &d.version, &d.version_clash);
-            one(&mut cols[1], "Author".into(), &mut typed.author, &d.author, &d.author_clash);
-        });
-        if let Err(why) = typed.chosen(self.look) {
-            ui.label(RichText::new(why).color(kit::pal::error()));
-        }
-        ui.add_space(8.0);
-    }
-
-    /// What happens, then the button.
-    fn send(&self, ui: &mut egui::Ui, notes: &mut String, typed: &mut Typed) -> Option<PrismDo> {
-        let look = self.look;
-        let mut ready = self.enabled;
-        if look.for_friends() {
-            self.details(ui, typed);
-            ready &= typed.chosen(look).is_ok();
-            field_label(ui, "What's new (optional): friends see this with the update");
-            text_field_hint(ui, notes, self.enabled, "e.g. Added Create, fixed the crash at spawn");
-            ui.add_space(8.0);
-        }
-        if look.for_server() {
-            let words = match (self.server_alive, self.online) {
-                (false, _) => "The server is off. It's started once to check the new mods, then stopped again.".to_owned(),
-                (true, []) => "The server restarts with its new mods. Nobody is online.".to_owned(),
-                (true, names) => format!("The server restarts with its new mods. Online now: {}.", names.join(", ")),
-            };
-            ui.add(egui::Label::new(RichText::new(words).color(kit::pal::amber())).wrap());
-            let leaving: Vec<&str> = look.leaves_server().map(|m| m.name.as_str()).collect();
-            if !leaving.is_empty() {
-                let text = format!(
-                    "Without {}, any of its blocks and items disappear from the world for good. The world is backed up first; a big world takes a while.",
-                    leaving.join(", ")
-                );
-                ui.add(egui::Label::new(RichText::new(text).color(kit::pal::error())).wrap());
-            }
-            let after = if look.for_friends() {
-                "Friends get the update once the server is running. If it won't start, its old mods go back and friends get nothing."
-            } else {
-                "If it won't start, its old mods go back."
-            };
-            ui.add(egui::Label::new(RichText::new(after).color(kit::pal::muted())).wrap());
-            ui.add_space(6.0);
-        }
-        primary_button(ui, send_words(look), ready).then(|| PrismDo::Sync(self.id.to_owned()))
-    }
-
-    /// Where every mod goes, and the link itself.
-    fn all_mods(&self, ui: &mut egui::Ui, shown: &mut bool, filter: &mut String) -> Option<PrismDo> {
-        let mut todo = None;
-        ui.horizontal(|ui| {
-            let words = if *shown { "Hide the full list" } else { "Where each mod goes" };
-            if kit::link(ui, words, ACCENT, true) {
-                *shown = !*shown;
-            }
-            ui.add_space(16.0);
-            if kit::link(ui, "Link again…", kit::pal::muted(), self.enabled) {
-                todo = Some(PrismDo::Pick(Some(self.id.to_owned())));
-            }
-            ui.add_space(16.0);
-            if kit::link(ui, "Unlink", kit::pal::muted(), self.enabled) {
-                todo = Some(PrismDo::Unlink(self.id.to_owned()));
-            }
-        });
-        if !*shown {
-            return todo;
-        }
-        ui.add_space(6.0);
-        ui.label(RichText::new("Taking the server off a mod leaves the server's own copy where it is.").color(kit::pal::muted()));
-        text_field_hint(ui, filter, true, "Find a mod");
-        let find = filter.trim().to_lowercase();
-        for m in self.look.choices.iter().filter(|m| m.name.to_lowercase().contains(&find)) {
-            kit::divider(ui);
-            let ((), picked) = kit::split_row(
-                ui,
-                |ui| {
-                    ui.label(RichText::new(&m.name).color(kit::pal::text()));
-                },
-                |ui| self.dest_menu(ui, "all", &m.key, m.dest, m.options),
-            );
-            if picked.is_some() {
-                todo = picked;
-            }
-        }
-        todo
-    }
-}
-
-fn file_list(ui: &mut egui::Ui, files: &[String]) {
-    const MOST: usize = 60;
-    for file in files.iter().take(MOST) {
-        ui.add(egui::Label::new(RichText::new(file).font(mono(11.0)).color(kit::pal::text_body())).truncate());
-    }
-    if files.len() > MOST {
-        ui.label(RichText::new(format!("and {} more", files.len() - MOST)).color(kit::pal::muted()));
-    }
-}
+mod view;
+pub use view::{draw, draw_picker, head};

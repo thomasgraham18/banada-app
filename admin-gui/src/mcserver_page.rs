@@ -52,7 +52,7 @@ fn after_panel(app: &mut App) {
     if app.mcserver.panel.take_fix_asked() {
         if let Some(pack) = app.prism.server_pack().map(str::to_owned) {
             app.go(Screen::Minecraft);
-            prism_page::perform(app, PrismDo::Open(pack));
+            prism_page::perform(app, PrismDo::Show(pack));
         }
     }
 }

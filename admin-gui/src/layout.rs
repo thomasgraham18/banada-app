@@ -31,6 +31,40 @@ pub fn page<R>(ui: &mut egui::Ui, id: &str, body: impl FnOnce(&mut egui::Ui) -> 
         });
 }
 
+/// The wide page's margin at each side. The right one has the scroll bar in it.
+const WIDE_MARGIN: i8 = 28;
+
+/// A page that fills the window however wide it is (the Admin style of
+/// `banada_ui::neon`). The margins are inside what scrolls, so that a
+/// panel's glow at the edge isn't cut off.
+pub fn wide_page<R>(ui: &mut egui::Ui, id: &str, body: impl FnOnce(&mut egui::Ui) -> R) {
+    egui::CentralPanel::default().frame(egui::Frame::new().fill(BG)).show(ui, |ui| {
+        // The scroll bar takes its room only while there is something to
+        // scroll, and counts as part of the right margin: the same on both
+        // sides either way.
+        let key = egui::Id::unique(("wide-page-scrolls", id));
+        let scrolls: bool = ui.data(|d| d.get_temp(key)).unwrap_or(false);
+        let bar = if scrolls { ui.spacing().scroll.allocated_width() as i8 } else { 0 };
+        let out = egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).show(ui, |ui| {
+            let margin = Margin { left: WIDE_MARGIN, right: (WIDE_MARGIN - bar).max(8), top: 16, bottom: 16 };
+            egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                let here = arrival(ui, "page", id, 0.22);
+                if here < 1.0 {
+                    ui.multiply_opacity(here);
+                    ui.add_space((1.0 - here) * 14.0);
+                }
+                body(ui);
+            });
+        });
+        let now = out.content_size.y > out.inner_rect.height() + 0.5;
+        if now != scrolls {
+            ui.data_mut(|d| d.insert_temp(key, now));
+            ui.ctx().request_repaint();
+        }
+    });
+}
+
 /// The page's title, one quiet line under it and the actions at the right
 /// (added from the most to the least important one).
 pub fn header<A>(ui: &mut egui::Ui, title: &str, line: &str, actions: impl FnOnce(&mut egui::Ui) -> A) -> A {
