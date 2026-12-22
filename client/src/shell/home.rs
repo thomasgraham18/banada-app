@@ -1,6 +1,7 @@
 //! Home: the Sleepy Bear igloo with the buddy beside it and a greeting, the owner's message, Play (or the
 //! first-run guide), a card per feature, updates, then recent activity.
 
+use banada_core::song::Song;
 use banada_ui::{self as kit, human_size, paint, space, text, text_strong, Icon, Tone};
 use eframe::egui::{self, RichText, Vec2};
 
@@ -29,6 +30,8 @@ pub fn show(
     buddy: &mut BuddyUi,
     igloo: &IglooSave,
     friends: &Friends,
+    // What plays here, for the player's own card in the village.
+    song: Option<Song>,
     account: &mut Account,
     // Banada Wrapped is waiting, with this many cards. Its button is then the
     // screen's one coral thing.
@@ -53,7 +56,7 @@ pub fn show(
                 let now = super::now_secs();
                 let wake = ui.ctx().clone();
                 let settings = cx.settings.get();
-                let you = lineup::you(settings, || pc::card(move || wake.request_repaint()), now);
+                let you = lineup::you(settings, || pc::card(move || wake.request_repaint()), song, now);
                 let how = |key: &str| friends.outing(key);
                 let outing = lineup::Outing { name: &settings.buddy.name, hidden: settings.appear_offline, how: &how, shells: igloo.shells, treats_left: visits::treats_left(igloo, now) };
                 if let Some((key, treat)) = lineup::show(ui, you.as_ref(), friends.others(), buddy.moves(), now, &outing, short, friends.crown()) {

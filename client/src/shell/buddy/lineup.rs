@@ -9,8 +9,9 @@
 //! sends the player's buddy over, with a treat if wanted.
 
 use banada_core::{
-    buddy::{growth, Card, Doing, Feat, Friend, Stage, DAY_POINTS},
+    buddy::{growth, Card, Doing, Feat, Friend, NightBest, Stage, DAY_POINTS},
     pc_card::{PackNews, PcCard},
+    song::Song,
     visit::Treat,
 };
 use banada_ui::{self as kit, buddy::{self as art, Dressed}, space, sprite::Pose, text_strong};
@@ -45,6 +46,10 @@ const HEAD_ROOM: f32 = 90.0;
 const WORDS: f32 = 40.0 + UNDER;
 /// Room for one more: what someone's PC is busy with.
 const STATUS: f32 = 22.0;
+/// Room for one more: the song they are listening to.
+const SONG: f32 = 18.0;
+/// The note before its title.
+const NOTE: f32 = 13.0;
 /// Room for two more lines: a friend's pack news.
 const NEWS: f32 = 32.0;
 /// The friend's card that opens on a click.
@@ -161,23 +166,27 @@ pub struct You {
     card: Card,
     pc: Option<PcCard>,
     news: Option<PackNews>,
+    song: Option<Song>,
     /// What is switched on (`pc` is `None` for a moment after starting).
     shares_pc: bool,
     shares_news: bool,
+    shares_song: bool,
     offline: bool,
 }
 
 /// What goes out about the player, worked out the way it is sent. `None`
 /// while friends get no card at all.
-pub fn you(settings: &Settings, pc: impl FnOnce() -> Option<PcCard>, now: u64) -> Option<You> {
+pub fn you(settings: &Settings, pc: impl FnOnce() -> Option<PcCard>, song: Option<Song>, now: u64) -> Option<You> {
     let mut post = super::post(settings, None);
-    friends::share(&mut post, settings, pc, now);
+    friends::share(&mut post, settings, pc, song, now);
     Some(You {
         card: post.card?,
         pc: post.pc,
         news: post.news,
+        song: post.song,
         shares_pc: settings.share_pc_card,
         shares_news: settings.share_pack_activity,
+        shares_song: settings.share_song,
         offline: post.appear_offline,
     })
 }
@@ -192,6 +201,7 @@ struct Place<'a> {
     pc: Option<&'a PcCard>,
     /// Only while it is fresh.
     news: Option<&'a PackNews>,
+    song: Option<&'a Song>,
     /// Their Banada can take a treat.
     treats: bool,
     /// Best at yesterday's hands of the day.
@@ -212,7 +222,7 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: boo
     if others.is_empty() {
         return None;
     }
-    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, crown });
+    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), crown });
     let theirs = others.iter().map(|f| Place {
         key: &f.key,
         owner: owner(f),
@@ -221,6 +231,7 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: boo
         status: f.status,
         pc: f.pc.as_ref(),
         news: f.news.as_ref().filter(|n| n.fresh(now)),
+        song: f.song.as_ref().filter(|_| f.here),
         treats: f.treats,
         crown: f.crown,
     });
@@ -258,6 +269,9 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: boo
         let mut words = WORDS - UNDER + under;
         if row.iter().any(|&(i, _)| places[i].status.is_some()) {
             words += STATUS;
+        }
+        if row.iter().any(|&(i, _)| places[i].song.is_some()) {
+            words += SONG;
         }
         if row.iter().any(|&(i, _)| places[i].news.is_some()) {
             words += NEWS;
@@ -331,11 +345,22 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under):
     if let Some(doing) = place.status {
         painter.text(foot + vec2(0.0, 46.0 + under), Align2::CENTER_CENTER, doing.label(), kit::text(12.0), kit::pal::muted());
     }
+    let mut top = if place.status.is_some() { 56.0 } else { 38.0 };
+    if let Some(song) = place.song {
+        // One line: a long title is cut off, the card has it whole.
+        let mut job = egui::text::LayoutJob::simple(song.title.clone(), kit::text(11.0), kit::pal::mint(), PLACE - NOTE - 8.0);
+        job.wrap.max_rows = 1;
+        job.wrap.break_anywhere = true;
+        let galley = painter.layout_job(job);
+        let left = pos2(foot.x - (NOTE + galley.size().x) / 2.0, foot.y + top + under);
+        note(painter, left + vec2(3.0, galley.size().y / 2.0), kit::pal::mint());
+        painter.galley(left + vec2(NOTE, 0.0), galley, kit::pal::mint());
+        top += SONG;
+    }
     if let Some(news) = place.news {
         let mut job = egui::text::LayoutJob::simple(news.words(), kit::text(11.0), kit::accent(), PLACE - 8.0);
         job.wrap.max_rows = 2;
         job.halign = Align::Center;
-        let top = if place.status.is_some() { 56.0 } else { 38.0 };
         painter.galley(foot + vec2(0.0, top + under), painter.layout_job(job), kit::accent());
     }
 
@@ -348,6 +373,16 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under):
         ui.label(RichText::new("Click for the whole card").color(kit::accent()));
     });
     clicked
+}
+
+/// A music note around `middle`, drawn: the fonts have none.
+fn note(painter: &egui::Painter, middle: egui::Pos2, color: egui::Color32) {
+    let head = middle + vec2(-1.0, 3.5);
+    let top = head + vec2(2.5, -9.0);
+    let line = Stroke::new(1.4, color);
+    painter.circle_filled(head, 2.7, color);
+    painter.line_segment([head + vec2(2.0, 0.0), top], line);
+    painter.line_segment([top, top + vec2(3.5, 2.5)], line);
 }
 
 /// A friend's card over the page: their buddy, their news and their PC, as
@@ -371,6 +406,11 @@ fn friend_card(ctx: &egui::Context, place: &Place, you: Option<&You>, moves: boo
         egui::ScrollArea::vertical().max_height((screen.height() - below).max(160.0)).show(ui, |ui| {
             ui.set_width(width);
             card_top(ui, place, moves);
+            if let Some(song) = place.song {
+                ui.add_space(space::M);
+                let line = if you.is_some() { song.line("You") } else { song.line(place.owner) };
+                ui.label(RichText::new(line).font(kit::text_medium(15.0)).color(kit::pal::mint()));
+            }
             if let Some(news) = place.news {
                 ui.add_space(space::M);
                 let line = if you.is_some() { news.line("You") } else { news.line(place.owner) };
@@ -393,6 +433,9 @@ fn friend_card(ctx: &egui::Context, place: &Place, you: Option<&You>, moves: boo
                     muted(ui, "Friends don't see what you install or update. You can turn that on in Settings > What friends can see.");
                 } else if you.offline {
                     muted(ui, "While you appear offline, friends don't see what you installed or updated.");
+                }
+                if !you.shares_song {
+                    muted(ui, "Friends don't see what you listen to. You can turn that on in Settings > What friends can see.");
                 }
                 muted(ui, "This is what friends see of you.");
             }
@@ -517,10 +560,20 @@ fn facts(card: &Card, d: &Dressed) -> Vec<String> {
 /// The Snow Run board: the best few, and the player whatever their place.
 /// Each: whose, their buddy, metres.
 pub fn board(mine: Dressed, best: u32, others: &[Friend]) -> Vec<(String, Dressed, u32)> {
+    ranked(mine, best, others, |f| f.card.best)
+}
+
+/// Polar Pulse's board for one Night, the same way.
+pub fn pulse_board(mine: Dressed, best: NightBest, night: usize, others: &[Friend]) -> Vec<(String, Dressed, NightBest)> {
+    ranked(mine, best, others, |f| f.card.pulse.get(night).copied().unwrap_or_default())
+}
+
+/// The best few of those who have a score, and always the player.
+fn ranked<S: Copy + Ord + Default>(mine: Dressed, best: S, others: &[Friend], score: impl Fn(&Friend) -> S) -> Vec<(String, Dressed, S)> {
     let mut rows: Vec<_> = others
         .iter()
-        .filter(|f| f.card.best > 0)
-        .map(|f| (told_apart(owner(f)), Dressed::from_card(&f.card), f.card.best))
+        .filter(|f| score(f) > S::default())
+        .map(|f| (told_apart(owner(f)), Dressed::from_card(&f.card), score(f)))
         .collect();
     rows.sort_by_key(|r| std::cmp::Reverse(r.2));
     // Ahead of whoever has the same.
@@ -533,6 +586,22 @@ pub fn board(mine: Dressed, best: u32, others: &[Friend]) -> Vec<(String, Dresse
     rows
 }
 
+/// One line of a board: the buddy, whose it is, and the score on the right.
+/// Returns the line and how wide the score is.
+pub fn board_row(ui: &mut egui::Ui, width: f32, name: &str, buddy: &Dressed, score: &str, color: egui::Color32) -> (Rect, f32) {
+    let (row, _) = ui.allocate_exact_size(vec2(width, 50.0), Sense::hover());
+    let painter = ui.painter();
+    art::paint_buddy(painter, buddy, row.left_center() + vec2(17.0, 17.0), 34.0, Pose::default());
+    let words = painter.layout_job(kit::spaced_job(&score.to_uppercase(), kit::mono(12.0), color, 0.14));
+    let size = words.size();
+    // Room for what a board may put left of the score.
+    let room = row.width() - 46.0 - size.x - 12.0 - 64.0;
+    kit::paint::text_elided(painter, row.left_center() + vec2(46.0, 0.0), name, kit::text_medium(15.0), kit::pal::text(), room);
+    painter.galley(row.right_center() - vec2(size.x, size.y / 2.0), words, color);
+    painter.hline(row.x_range(), row.bottom() - 0.5, Stroke::new(1.0, kit::look().line));
+    (row, size.x)
+}
+
 
 #[cfg(test)]
 mod tests {
@@ -540,8 +609,8 @@ mod tests {
     use banada_core::buddy::Buddy;
 
     fn friend(owner: &str, best: u32) -> Friend {
-        let card = Card { name: "Pixel".into(), buddy: Buddy::of(owner), days: 31, hat: Some("toque".into()), best, extra: 45, feats: vec!["unpacked".into()], grown: None, night: None };
-        Friend { key: owner.into(), owner: owner.into(), card, here: false, treats: false, status: None, pc: None, news: None, crown: false, at_table: false }
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of(owner), days: 31, hat: Some("toque".into()), best, extra: 45, feats: vec!["unpacked".into()], grown: None, night: None, pulse: vec![] };
+        Friend { key: owner.into(), owner: owner.into(), card, here: false, treats: false, status: None, pc: None, news: None, song: None, crown: false, at_table: false }
     }
 
     #[test]
@@ -549,6 +618,22 @@ mod tests {
         assert_eq!(told_apart("Sam"), "Sam");
         assert_eq!(told_apart("Sam (@mallory)"), "@mallory");
         assert_eq!(told_apart("Sam (@sam) (@eve)"), "@eve");
+    }
+
+    #[test]
+    fn the_pulse_board_is_per_night() {
+        let ride = |percent| NightBest { aurora: false, percent, pearls: 0 };
+        let mut sam = friend("Sam", 0);
+        sam.card.pulse = vec![ride(100), ride(40)];
+        let mut jo = friend("Jo", 0);
+        jo.card.pulse = vec![ride(60)];
+        let names = |night, mine| {
+            pulse_board(Dressed::plain(Buddy::of("me")), ride(mine), night, &[jo.clone(), sam.clone()]).into_iter().map(|r| r.0).collect::<Vec<_>>()
+        };
+        assert_eq!(names(0, 80), ["Sam", "You", "Jo"]);
+        // Only those who rode that Night, and the player even without a try.
+        assert_eq!(names(1, 0), ["Sam", "You"]);
+        assert_eq!(names(2, 0), ["You"]);
     }
 
     #[test]
@@ -631,13 +716,13 @@ mod tests {
         settings.buddy.name = "Pixel".into();
         settings.pack_news = Some(PackNews { pack: "SMP".into(), version: "2".into(), verb: banada_core::pc_card::Verb::Updated, t: 100 });
         let pc = || Some(PcCard::default());
-        let off = you(&settings, pc, 200).expect("a buddy");
+        let off = you(&settings, pc, None, 200).expect("a buddy");
         assert_eq!((off.pc, off.news, off.shares_pc, off.shares_news), (None, None, false, false));
         (settings.share_pc_card, settings.share_pack_activity) = (true, true);
-        let on = you(&settings, pc, 200).expect("a buddy");
+        let on = you(&settings, pc, None, 200).expect("a buddy");
         assert_eq!((on.pc, on.news), (pc(), settings.pack_news.clone()));
         settings.skip_usage_id = true;
-        assert!(you(&settings, pc, 200).is_none());
+        assert!(you(&settings, pc, None, 200).is_none());
     }
 
     #[test]
@@ -652,6 +737,6 @@ mod tests {
         let f = friend("Sam", 1980);
         let d = Dressed::from_card(&f.card);
         let [young, grown] = [Stage::Fledgling, Stage::Grown].map(|s| s.name(d.buddy.species));
-        assert_eq!(facts(&f.card, &d), [&format!("{young} · day 31"), &format!("{grown} in 55 days or sooner"), "1 of 14 achievements", "Wearing its toque", "Best Snow Run: 1 980 m"]);
+        assert_eq!(facts(&f.card, &d), [&format!("{young} · day 31"), &format!("{grown} in 55 days or sooner"), &format!("1 of {} achievements", Feat::ALL.len()), "Wearing its toque", "Best Snow Run: 1 980 m"]);
     }
 }

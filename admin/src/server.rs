@@ -68,6 +68,7 @@ use banada_core::{
     doorbell::{self, Stamp},
     manifest::{is_safe_id, RelPath},
     table::MAX_HELD,
+    voice::VoicePlay,
 };
 use tiny_http::Method;
 
@@ -204,6 +205,11 @@ const NAMES_PER_IP_PER_HOUR: u32 = 20;
 /// Questions to Mojang per friend per hour.
 const LOOKUPS_PER_HOUR: usize = 10;
 const MAX_NAME_BYTES: usize = 256;
+/// `/voice` is a button press: the bot searches and joins for each one.
+const PLAYS_PER_HOUR: u32 = 600;
+const PLAYS_PER_IP_PER_HOUR: u32 = 90;
+const PLAYS_PER_FRIEND_PER_MINUTE: usize = 6;
+const MAX_PLAY_BYTES: usize = 2048;
 /// How often the list for the Minecraft server is brought up to date.
 const FRIENDS_EVERY: Duration = Duration::from_secs(3);
 
@@ -365,6 +371,9 @@ struct Shared {
     name_posts: Mutex<Posts>,
     /// When each account's recent Mojang questions were asked.
     lookups: Mutex<HashMap<String, Vec<Instant>>>,
+    /// The same, for `/voice`.
+    voice_posts: Mutex<Posts>,
+    voice_plays: Mutex<HashMap<String, Vec<Instant>>>,
     /// When the bot was last asked about each waiting account.
     asked_bot: Mutex<HashMap<String, Instant>>,
     /// Doorbells held right now (`MAX_WAITING`).
@@ -511,6 +520,8 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         mojang_api: opts.mojang_api,
         name_posts: Mutex::default(),
         lookups: Mutex::default(),
+        voice_posts: Mutex::default(),
+        voice_plays: Mutex::default(),
         asked_bot: Mutex::default(),
         waiting: AtomicUsize::new(0),
     });
@@ -1463,6 +1474,58 @@ fn answer_auth(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     (200, bytes)
 }
 
+/// `POST /voice` ("Play in voice"): a signed-in friend's song, passed to the
+/// bot as theirs. Nothing of it is logged or kept.
+fn answer_voice(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
+    let reply = |request: tiny_http::Request, status: u16, text: &str| {
+        let bytes = send(request, status, false, &error_headers(), Body::Text(text), shared);
+        (status, bytes)
+    };
+    let Some(dir) = &shared.inbox else { return reply(request, 404, "not found\n") };
+    let workspace = dir.parent().unwrap_or(dir);
+    let len = match request.body_length() {
+        Some(n) if n <= MAX_PLAY_BYTES => n,
+        _ => return reply(request, 413, "too large\n"),
+    };
+    // Only a session says who they are, and so whose voice channel it is.
+    if bearer(&request).is_none() {
+        return reply(request, 401, "sign in first\n");
+    }
+    let account = match friend(shared, &request) {
+        Ok(accounts::Friend { account: Some(account), .. }) => account,
+        Ok(_) => return reply(request, 401, "sign in first\n"),
+        Err((status, text)) => return reply(request, status, text),
+    };
+    let ip = origin(&request).ip.unwrap_or_default();
+    let allowed = within_limits(&shared.voice_posts, PLAYS_PER_HOUR, PLAYS_PER_IP_PER_HOUR, ip, now_secs()) && {
+        let mut plays = lock(&shared.voice_plays);
+        let theirs = plays.entry(account.clone()).or_default();
+        theirs.retain(|at| at.elapsed() < Duration::from_secs(60));
+        let allowed = theirs.len() < PLAYS_PER_FRIEND_PER_MINUTE;
+        if allowed {
+            theirs.push(Instant::now());
+        }
+        allowed
+    };
+    if !allowed {
+        return reply(request, 429, "too many, try again later\n");
+    }
+    let bot = crate::discord::load(workspace);
+    if !bot.is_set_up() {
+        return reply(request, 404, "not found\n");
+    }
+    let Some(body) = read_body(&mut request, len, BODY_WITHIN) else { return give_up(request, shared) };
+    let Some(song) = serde_json::from_slice::<VoicePlay>(&body).ok().and_then(|song| song.cleaned()) else {
+        return reply(request, 400, "bad request\n");
+    };
+    // What they listen to is passed on and forgotten: not logged, not kept.
+    let Ok(answer) = bot.play(&account, &song) else { return reply(request, 502, "the bot doesn't answer\n") };
+    let answer = serde_json::to_string(&answer).unwrap_or_default();
+    let headers = [("Content-Type", "application/json; charset=utf-8".to_owned()), ("Cache-Control", "no-store".to_owned())];
+    let bytes = send(request, 200, false, &headers, Body::Text(&answer), shared);
+    (200, bytes)
+}
+
 /// `POST /account/minecraft`, `{"name": "Steve"}` or `{"name": null}`: a
 /// signed-in friend links their Minecraft account. Returns (status, body bytes).
 fn answer_minecraft(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
@@ -1741,6 +1804,7 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Method::Post if shared.inbox.is_some() && request.url().starts_with("/auth/") => return answer_auth(request, shared),
         Method::Post if shared.inbox.is_some() && request.url() == "/help/history" => return answer_history(request, shared),
         Method::Post if shared.inbox.is_some() && request.url() == "/account/minecraft" => return answer_minecraft(request, shared),
+        Method::Post if shared.inbox.is_some() && request.url() == "/voice" => return answer_voice(request, shared),
         Method::Post if shared.inbox.is_some() => return answer_post(request, shared),
         _ => {
             let mut headers = error_headers();

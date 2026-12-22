@@ -30,6 +30,7 @@ pub mod settings;
 pub mod sound;
 pub mod tasks;
 pub mod updates;
+pub mod voice;
 pub mod year;
 
 /// Where the Banada site lives (content, and for now the app's own update

@@ -32,6 +32,7 @@ use std::time::{Duration, Instant};
 
 use banada_core::{
     aura::Aura,
+    pc::Checkup,
     buddy::{pick_key, Buddy, Card, CardPost, Doing, Feat, Friend, Glow, Made, Moment, Reroll, Species, Stage, Temper, Wipe},
 };
 use banada_ui::{
@@ -331,6 +332,8 @@ pub fn card(settings: &Settings) -> Option<Card> {
         // Only so the player's own place in the lineup shows it: the site
         // ignores what an app says here.
         night: save.night,
+        // The rides are in the igloo's file: the shell adds them to the post.
+        pulse: Vec::new(),
     })
 }
 
@@ -598,6 +601,13 @@ impl BuddyUi {
         }
         let points = growth::did(deed, settings, notes, &crate::services::local_date());
         self.gain(points);
+    }
+
+    /// Check my PC finished (`growth::checked`).
+    pub fn checked(&mut self, checkup: &Checkup, settings: &mut SettingsStore, notes: &mut Notifications) {
+        if has_buddy(settings.get()) {
+            growth::checked(checkup, settings, notes, &crate::services::local_date());
+        }
     }
 
     /// A slide in Snow Run ended.
@@ -909,7 +919,7 @@ impl BuddyUi {
     /// What plays on this PC. Returns how soon to call this again.
     pub fn hear(&mut self, playing: Option<Playing>) -> Option<Duration> {
         #[cfg(debug_assertions)]
-        let playing = playing.or(self.preview_jam.then(|| Playing { title: "Night Drive".into(), artist: "The Floes".into() }));
+        let playing = playing.or(self.preview_jam.then(|| Playing { title: "Night Drive".into(), artist: "The Floes".into(), tellable: false }));
         self.jam.hear(Instant::now(), playing.as_ref())
     }
 
@@ -2408,7 +2418,7 @@ mod tests {
     fn trouble_comes_before_dancing() {
         let mut pal = still();
         pal.hour = 23;
-        let song = || Some(Playing { title: "Night Drive".into(), artist: "The Floes".into() });
+        let song = || Some(Playing { title: "Night Drive".into(), artist: "The Floes".into(), tellable: false });
         assert!(pal.asleep());
         pal.hear(song());
         assert!(pal.jams() && !pal.asleep());

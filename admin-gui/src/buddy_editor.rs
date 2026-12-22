@@ -275,6 +275,7 @@ mod tests {
             feats: vec![],
             grown: None,
             night: None,
+            pulse: Vec::new(),
         };
         let row = Row {
             key: "k".into(),

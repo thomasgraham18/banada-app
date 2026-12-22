@@ -11,6 +11,13 @@ Semantic Versioning.
 - **Hands of the day** in Igloo 21: the same ten hands for every friend, once a day, with play chips. See who did
   best, what everyone did with each hand, and yesterday's board. Finishing is worth 15 shells, and the best of a day
   wears a crown until the next one is handed out. Needs Discord sign-in and the new site server.
+- **Show friends your song:** switch it on and friends see what you're listening to under your buddy, such as
+  "Sam is listening to Drake - One Dance" on their card. Off until you turn it on, under Settings, "What friends can see".
+- **Play in voice:** join a Discord voice channel and press it on the music player. Banada Bot plays your song
+  there, from where you were, and your own player pauses. Needs signing in.
+- Six new achievements for looking after your PC: run Check my PC, sort out what it finds, and use Repair on a pack.
+- **A Polar Pulse board:** under the Nights, see how far your friends got on the one you picked, who cleared it,
+  their pearls and their Aurora clears.
 
 ## [0.30.0] - 2026-12-21
 

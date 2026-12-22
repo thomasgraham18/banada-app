@@ -20,7 +20,7 @@ mod wrapped;
 use banada_core::{buddy::{CardPost, Doing, Wipe}, detect::running::Game, doorbell::Ring, pc_card::PackNews, visit::Treat};
 use banada_ui::{self as kit, space, NAV_FOLDED_WIDTH, NAV_WIDTH, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
-use std::sync::Arc;
+use std::{sync::Arc, time::Instant};
 
 use crate::{
     features::{self, Cx, Feature, Group},
@@ -36,7 +36,8 @@ use crate::{
         content::{self, ContentChecks},
         discord::{self, Discord},
         help::history::History,
-        media::Media,
+        media::{Command, Media},
+        voice::Voice,
         games_running::GameWatch,
         optins,
         doorbell::Doorbell,
@@ -136,6 +137,8 @@ pub struct App {
     media: Media,
     /// The strip for what plays.
     player: player::Player,
+    /// "Play in voice" on the music player.
+    voice: Voice,
     /// Signing in with Discord.
     account: Account,
     buddy: buddy::BuddyUi,
@@ -231,6 +234,7 @@ impl App {
             choices: Default::default(),
             media: Default::default(),
             player: Default::default(),
+            voice: Default::default(),
             account,
             buddy: Default::default(),
             snow_run: Default::default(),
@@ -512,8 +516,10 @@ impl App {
             let playing = self.features.iter().any(|f| f.playing().is_some());
             let mut post = buddy::post(settings, doing(self.help.help.active(), &self.tasks, playing));
             let wake = ctx.clone();
-            friends::share(&mut post, settings, || pc::card(move || wake.request_repaint()), now_secs());
-            if post.card.is_some() {
+            friends::share(&mut post, settings, || pc::card(move || wake.request_repaint()), self.media.song().filter(|_| shares_song(settings)), now_secs());
+            if let Some(card) = &mut post.card {
+                // For the friends' board on Polar Pulse's page.
+                card.pulse = self.games.igloo.update(|i| i.claim_rides(&settings.buddy_of));
                 // For the owner's Buddies page only (`games::gift`).
                 post.purse = Some(gift::purse(self.games.igloo.get()));
             }
@@ -575,6 +581,7 @@ impl App {
             // A dropped connection within one request is still one.
             if tool == Tool::CheckPc {
                 self.settings.note(Event::CheckPc);
+                self.buddy.checked(self.pc_check.checkup(), &mut self.settings, &mut self.notes);
             } else if !std::mem::replace(&mut self.help_counted, true) {
                 self.settings.note(Event::Help);
             }
@@ -587,10 +594,17 @@ impl App {
             self.settings.note(Event::Slide { metres, fish });
             self.snow_run.brought(self.games.igloo.update(|i| fished(i, fish)));
         }
+        // The bot has the song: this PC's player stops, so it isn't heard twice.
+        if let Some(song) = self.voice.poll(ctx) {
+            if self.media.track().is_some_and(|t| t.playing && t.title == song.title) {
+                self.media.send(Command::Pause);
+            }
+        }
         let settings = self.settings.get();
         let dances = !self.hidden && buddy::has_buddy(settings) && !settings.skip_buddy_dance;
-        let listens = !self.hidden && (dances || !settings.skip_player);
-        self.media.listen(listens, || {
+        let shares = shares_song(settings);
+        let listens = shares || (!self.hidden && (dances || !settings.skip_player));
+        self.media.listen(listens, self.hidden, || {
             let ctx = ctx.clone();
             Box::new(move || ctx.request_repaint())
         });
@@ -669,7 +683,7 @@ impl App {
         }
         self.buddy.visited(&visits::feats(self.games.igloo.get()), &mut self.settings, &mut self.notes);
         let open = !self.hidden && !self.settings.get().skip_visits && !ctx.input(|i| i.viewport().minimized.unwrap_or(false));
-        if let Some(wait) = self.visitor_time.tick(std::time::Instant::now(), open, &mut self.games.igloo) {
+        if let Some(wait) = self.visitor_time.tick(Instant::now(), open, &mut self.games.igloo) {
             ctx.request_repaint_after(wait);
         }
     }
@@ -1280,8 +1294,17 @@ impl eframe::App for App {
         // room and the player's whole attention.
         if !wrapping && !self.settings.get().skip_player && !is_game(self.page) {
             if let Some(track) = self.media.track() {
+                // Only for a signed-in friend: that is how the bot knows
+                // whose voice channel to join.
+                let signed_in = self.settings.get().account.as_ref().is_some_and(|a| a.approved);
+                self.player.voice = signed_in.then(|| player::VoiceButton { busy: self.voice.busy(), note: self.voice.note() });
                 if let Some(command) = self.player.show(ui, &track) {
                     self.media.send(command);
+                    ctx.request_repaint();
+                }
+                if std::mem::take(&mut self.player.voice_pressed) {
+                    let position = track.position(Instant::now()).map_or(0, |at| at.as_secs());
+                    self.voice.ask(banada_core::voice::VoicePlay { title: track.title.clone(), artist: track.artist.clone(), position }, &ctx);
                     ctx.request_repaint();
                 }
             }
@@ -1326,7 +1349,7 @@ impl eframe::App for App {
                     .frame(egui::Frame::new())
                     .show(ui, |ui| features[i].ui(ui, &mut cx));
             }
-            Page::Home => nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), friends, account, parcel).or(nav),
+            Page::Home => nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), friends, self.media.song(), account, parcel).or(nav),
             Page::Activity => {
                 let repaint = ctx.clone();
                 past_help.look(move || repaint.request_repaint());
@@ -1338,7 +1361,7 @@ impl eframe::App for App {
             Page::SnowRun => nav = snow_run.show(ui, cx.settings, server_asleep, friends.others(), games.igloo.get().uses(kit::Item::RunTrail)).or(nav),
             Page::PolarPulse | Page::Igloo21 | Page::Bricks | Page::Pantry | Page::SnowMarket => {
                 let moves = buddy.moves();
-                nav = games.show(page, ui, cx.settings, friends.others(), cx.notes, moves).or(nav);
+                nav = games.show(page, ui, cx.settings, friends.others(), friends.rides(), cx.notes, moves).or(nav);
             }
         }
 
@@ -1495,6 +1518,17 @@ fn discord_activity(
             None => open.then(|| discord::Activity { details: "In the app".into(), state: String::new(), since: None, buddy }),
         },
     }
+}
+
+/// Is there any point in listening for friends while the window is hidden, or
+/// in sending what plays? Not when the site wouldn't show it.
+fn shares_song(settings: &crate::services::settings::Settings) -> bool {
+    settings.share_song
+        && !settings.appear_offline
+        && !settings.skip_usage_id
+        && !settings.sign_in_needed
+        && settings.account.as_ref().is_none_or(|a| a.approved)
+        && buddy::has_buddy(settings)
 }
 
 /// Seconds since 1970.

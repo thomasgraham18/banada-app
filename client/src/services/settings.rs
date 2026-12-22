@@ -139,6 +139,12 @@ pub struct BuddySave {
     /// ice around a stage breaks once, while the player looks.
     pub seen_stage: u8,
     pub tools: Vec<String>,
+    /// For the tech achievements, of this PC only: what the last check left
+    /// to sort out (`Checkup::open`), and the months ("YYYY-MM") with a
+    /// check, and with one that found nothing.
+    pub pc_open: Vec<String>,
+    pub checked_months: Vec<String>,
+    pub clear_months: Vec<String>,
     /// The Banada it last ran in, to notice an update.
     pub version: String,
     /// The owner picked this one by hand (from the pack list).
@@ -374,6 +380,8 @@ pub struct Settings {
     /// Opt-in: friends see what this PC last installed or updated
     /// ("Sam updated to 2.0.3"). Off until the player turns it on.
     pub share_pack_activity: bool,
+    /// Opt-in: friends see the song playing on this PC (`services::optins`).
+    pub share_song: bool,
     /// The newest pack installed or updated here: its name and version only.
     /// Sent to friends only while `share_pack_activity` is on.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -500,6 +508,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         do_not_disturb: take(&mut fields, "do_not_disturb"),
         share_pc_card: take(&mut fields, "share_pc_card"),
         share_pack_activity: take(&mut fields, "share_pack_activity"),
+        share_song: take(&mut fields, "share_song"),
         pack_news: take(&mut fields, "pack_news"),
         discord_show_game: take(&mut fields, "discord_show_game"),
         optins_seen: take(&mut fields, "optins_seen"),
@@ -553,6 +562,9 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
         slides: read(take("slides")),
         seen_stage: read(take("seen_stage")),
         tools: read(take("tools")),
+        pc_open: read(take("pc_open")),
+        checked_months: read(take("checked_months")),
+        clear_months: read(take("clear_months")),
         version: read(take("version")),
         pick: read(take("pick")),
         met: read(take("met")),
