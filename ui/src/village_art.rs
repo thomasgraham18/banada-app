@@ -347,7 +347,11 @@ pub fn paint_fit(painter: &Painter, piece: Piece, rect: Rect, flag: Color32) {
         paint_view(painter, piece, Rect::from_center_size(rect.center(), vec2(side, side)), Pose::default());
         return;
     }
-    let all = extent(piece);
+    let mut all = extent(piece);
+    // The pipe's smoke needs room in the box too.
+    if piece == Piece::Decor(Decor::Chimney) {
+        all.min.y -= 28.0;
+    }
     // As much of the box as the board's lines filled.
     let k = (side * 0.84 / all.width().max(all.height())).min(side / 72.0);
     let foot = rect.center() - (all.center() - pos2(48.0, 84.0)) * k;

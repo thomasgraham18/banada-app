@@ -156,6 +156,10 @@ const KITE_END: (f32, f32) = (127.0, 44.0);
 
 const LIGHTS: Vec2 = Vec2::new(404.0, 190.0);
 
+/// What lines the lights and their string, so that they show on the dome's
+/// snow: the navy around every sticker.
+const INK: &str = "#1f2b6e";
+
 /// The dome of the bear igloo's sticker, as the lights hang on it: an ellipse's
 /// middle and its two radii.
 const DOME: (f32, f32, f32, f32) = (BEAR_CX + 5.0, 161.0, 134.0, 152.0);
@@ -176,7 +180,7 @@ fn strung(parts: usize, inside: f32, sag: f32) -> (String, Vec<(f32, f32)>) {
         .map(|two| {
             let ((ax, ay), (bx, by)) = (two[0], two[1]);
             let (x, y) = ((ax + bx) / 2.0, (ay + by) / 2.0 + sag);
-            format!(r##"<path d="M{ax:.1} {ay:.1} Q{x:.1} {y:.1} {bx:.1} {by:.1}" fill="none" stroke="{WW}" stroke-width="1" opacity=".6"/>"##)
+            format!(r##"<path d="M{ax:.1} {ay:.1} Q{x:.1} {y:.1} {bx:.1} {by:.1}" fill="none" stroke="{INK}" stroke-width="1.4" opacity=".65"/>"##)
         })
         .collect();
     (wire, at)
@@ -192,7 +196,7 @@ fn string_of_lamps(lamps: usize, color: impl Fn(usize) -> String) -> String {
             let ((ax, ay), (bx, by)) = (two[0], two[1]);
             let (x, y) = ((ax + bx) / 2.0, (ay + by) / 2.0 + 9.0);
             let color = color(i);
-            format!(r##"<circle cx="{x:.1}" cy="{y:.1}" r="3.6" fill="{color}" fill-opacity=".45" stroke="{color}" stroke-width="1.6"/>"##)
+            format!(r##"<circle cx="{x:.1}" cy="{y:.1}" r="4.9" fill="{INK}" stroke="none"/><circle cx="{x:.1}" cy="{y:.1}" r="3.4" fill="{color}" stroke="none"/><circle cx="{:.1}" cy="{:.1}" r="1" fill="{WW}" stroke="none"/>"##, x - 1.0, y - 1.0)
         })
         .collect();
     wire + &hung
@@ -215,7 +219,7 @@ fn aurora_lights() -> Drawing {
 /// A paper lantern hanging from (x, y).
 fn lantern(x: f32, y: f32) -> String {
     format!(
-        r##"<g transform="translate({x:.1} {y:.1})" stroke="{AM}" stroke-width="1.6"><path d="M0 0 V3 M-4 3.5 H4 M-4 18.5 H4 M0 19 V22" fill="none"/><path d="M-4 3.5 Q-11 11 -4 18.5 H4 Q11 11 4 3.5 Z" fill="{AM}" fill-opacity=".4"/><path d="M0 4 V18" fill="none" stroke="{WW}" stroke-width="1" opacity=".7"/></g>"##
+        r##"<g transform="translate({x:.1} {y:.1})" stroke="{AM}" stroke-width="1.6"><path d="M0 0 V3 M-4 3.5 H4 M-4 18.5 H4 M0 19 V22" fill="none"/><path d="M-4 3.5 Q-11 11 -4 18.5 H4 Q11 11 4 3.5 Z" fill="{AM}" stroke="{INK}" stroke-width="3.4"/><path d="M-4 3.5 Q-11 11 -4 18.5 H4 Q11 11 4 3.5 Z" fill="{AM}"/><path d="M0 4 V18" fill="none" stroke="{WW}" stroke-width="1" opacity=".7"/></g>"##
     )
 }
 
@@ -233,7 +237,7 @@ fn icicle_lights() -> Drawing {
             let (long, color) = if i % 2 == 0 { (19.0, CY) } else { (10.0, WW) };
             let end = y + long;
             format!(
-                r##"<path d="M{x:.1} {y:.1} V{end:.1}" fill="none" stroke="{color}" stroke-width="1.5" opacity=".75"/><circle cx="{x:.1}" cy="{end:.1}" r="2.1" fill="{WW}" stroke="{color}" stroke-width="1.2"/>"##
+                r##"<path d="M{x:.1} {y:.1} V{end:.1}" fill="none" stroke="{INK}" stroke-width="3.6"/><path d="M{x:.1} {y:.1} V{end:.1}" fill="none" stroke="{color}" stroke-width="1.6"/><circle cx="{x:.1}" cy="{end:.1}" r="3.4" fill="{INK}" stroke="none"/><circle cx="{x:.1}" cy="{end:.1}" r="2.1" fill="{WW}" stroke="{color}" stroke-width="1.2"/>"##
             )
         })
         .collect();

@@ -19,6 +19,7 @@ Semantic Versioning.
 
 ### Changed
 
+- Things and places are now little 3D stickers: the igloos, your village, Brick by Brick, the Snow Market, food, trophies and the game pictures.
 - The rest of Banada has the new look: pages use two columns on a wide screen, corners are softly rounded, and buttons have more room around them.
 - Your shell total rolls like a counter: it climbs as shells come in and rolls down when you spend.
 - Banada Admin: pages rise in as you open them, buttons hop when pressed, and finished jobs fade in.
