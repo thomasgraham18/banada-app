@@ -233,7 +233,7 @@ impl GameRoom {
         }
     }
 
-    fn open_solo(&mut self, game: NightGame, options: Value, buddies: usize, desk: &Desk, friends: &[Friend]) {
+    fn open_solo(&mut self, game: NightGame, options: Value, desk: &Desk, friends: &[Friend]) {
         let Some(kind) = rooms::kind(game) else { return };
         let now = now_ms();
         let id = SOLO + now;
@@ -241,7 +241,8 @@ impl GameRoom {
         let mut pals: Vec<(String, BotStyle)> = friends.iter().map(|f| (f.key.clone(), style(&Dressed::from_card(&f.card)))).collect();
         // No friends yet: the player's own buddy's twin makes up the numbers.
         let own = style(&desk.dressed());
-        for i in pals.len()..kind.min.max(2) - 1 {
+        let buddies = kind.solo_buddies.max(kind.min.saturating_sub(1)).max(1);
+        for i in pals.len()..buddies {
             pals.push((format!("twin-{i}"), BotStyle { temper: if own.temper == Temper::Chatty { Temper::Nosy } else { Temper::Chatty }, skill: Stage::Fledgling as u8 }));
         }
         if room.start(ME, &pals, buddies, now, &mut dice) {
@@ -361,8 +362,7 @@ impl GameRoom {
                         self.wanted = Some(kind.game);
                     }
                     if kit::secondary_button(ui, "Against buddies", true) {
-                        let buddies = kind.min.max(2) - 1;
-                        self.open_solo(kind.game, options, buddies, desk, friends);
+                        self.open_solo(kind.game, options, desk, friends);
                     }
                 });
             });
@@ -403,7 +403,7 @@ impl GameRoom {
             waiting(ui, &room, &faces);
             let host = room.your == Some(0);
             if host {
-                let free = kind.max - room.seats.len();
+                let free = kind.fill.saturating_sub(room.seats.len());
                 ui.horizontal(|ui| {
                     if kit::primary_button(ui, "Start", room.seats.len() >= kind.min) {
                         self.send(Ask::Start { room: id, buddies: 0 });
