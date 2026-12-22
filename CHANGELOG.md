@@ -12,6 +12,11 @@ MINOR for features or breaking changes and PATCH for fixes).
   also under Settings, "Size", and is remembered. Banada Admin has the same keys. A window never zooms further
   than it has room for, and in a narrow one the sidebar folds down to its icons by itself. Banada Panel gets the
   keys with its next release.
+- The music player has a volume knob: drag it, scroll over it or use the arrow keys. It turns the player's volume
+  in Windows' volume mixer.
+
+### Fixed
+- The music player's buttons and progress line sit in the middle of the bar.
 
 ## [0.23.0] - 2026-12-21
 

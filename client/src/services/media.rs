@@ -7,6 +7,9 @@
 //! thread of its own, and only while the window is open and a switch allows it
 //! (`Settings::skip_buddy_dance`, `Settings::skip_player`). Nothing of it is
 //! saved, logged or sent anywhere. If Windows won't tell, nothing is playing.
+//!
+//! That list has no volume. The player's volume is its own line in Windows'
+//! volume mixer (`mixer`), found by the programs that run under its name.
 
 use std::{
     sync::{
@@ -152,6 +155,8 @@ pub struct Track {
     pub controls: Controls,
     pub shuffle: bool,
     pub repeat: Repeat,
+    /// The player's volume in Windows' mixer (0 to 1). `None`: not found.
+    pub volume: Option<f32>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -185,6 +190,7 @@ impl Track {
             && self.shuffle == other.shuffle
             && self.repeat == other.repeat
             && self.controls == other.controls
+            && self.volume.map(percent) == other.volume.map(percent)
             && self.art.as_ref().map(|a| a.id) == other.art.as_ref().map(|a| a.id)
             && self.time.map(|t| t.length) == other.time.map(|t| t.length)
     }
@@ -199,10 +205,13 @@ pub enum Command {
     Shuffle(bool),
     Repeat(Repeat),
     Seek(Duration),
+    /// 0 to 1.
+    Volume(f32),
 }
 
 impl Command {
-    pub fn allowed(self, can: Controls) -> bool {
+    pub fn allowed(self, track: &Track) -> bool {
+        let can = track.controls;
         match self {
             Command::PlayPause => can.play_pause,
             Command::Previous => can.previous,
@@ -210,6 +219,7 @@ impl Command {
             Command::Shuffle(_) => can.shuffle,
             Command::Repeat(_) => can.repeat,
             Command::Seek(_) => can.seek,
+            Command::Volume(_) => track.volume.is_some(),
         }
     }
 
@@ -220,6 +230,7 @@ impl Command {
             Command::PlayPause => track.playing = !track.playing,
             Command::Shuffle(on) => track.shuffle = on,
             Command::Repeat(mode) => track.repeat = mode,
+            Command::Volume(level) => track.volume = Some(level.clamp(0.0, 1.0)),
             Command::Previous | Command::Next | Command::Seek(_) => {}
         }
         if let Some(time) = &mut track.time {
@@ -229,6 +240,28 @@ impl Command {
             };
             time.at = now;
         }
+    }
+}
+
+/// A volume as the knob says it.
+pub fn percent(level: f32) -> u8 {
+    (level.clamp(0.0, 1.0) * 100.0).round() as u8
+}
+
+/// Is the program `exe` one that plays for `app`, as Windows calls a player?
+#[cfg_attr(not(windows), allow(dead_code))] // only Windows uses it
+fn plays_for(app: &str, exe: &str) -> bool {
+    let (app, exe) = (app.to_lowercase(), exe.to_lowercase());
+    let Some(name) = exe.strip_suffix(".exe").filter(|name| !name.is_empty()) else { return false };
+    match app.split_once('!') {
+        // From the Store: "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify".
+        Some((package, entry)) => {
+            let package = package.split('_').next().unwrap_or_default();
+            name == entry || (name.len() >= 5 && package.contains(name)) || (name == "applemusic" && package.contains("applemusic"))
+        }
+        // The number is Firefox's.
+        None if app == "308046b0af4a39cb" => name == "firefox",
+        None => name == app.strip_suffix(".exe").unwrap_or(&app),
     }
 }
 
@@ -292,7 +325,7 @@ impl Media {
     pub fn send(&mut self, command: Command) {
         let now = Instant::now();
         if let Some(track) = &mut self.made_up {
-            if command.allowed(track.controls) {
+            if command.allowed(track) {
                 command.expect(track, now);
             }
             return;
@@ -301,7 +334,7 @@ impl Media {
         {
             let mut heard = ears.heard.lock().unwrap_or_else(PoisonError::into_inner);
             let Some(track) = &mut heard.found.track else { return };
-            if !command.allowed(track.controls) {
+            if !command.allowed(track) {
                 return;
             }
             command.expect(track, now);
@@ -346,7 +379,15 @@ fn run(asked: &Receiver<Command>, heard: &Mutex<Heard>, wake: &dyn Fn()) {
             wake();
         }
         match asked.recv_timeout(wait) {
-            Ok(command) => {
+            Ok(mut command) => {
+                // A knob being turned asks many times over: only where it got
+                // to counts.
+                while let Ok(more) = asked.try_recv() {
+                    if !matches!((command, more), (Command::Volume(_), Command::Volume(_))) {
+                        look.press(command);
+                    }
+                    command = more;
+                }
                 look.press(command);
                 wait = AFTER_A_PRESS;
             }
@@ -376,7 +417,7 @@ mod look {
         Storage::Streams::DataReader,
     };
 
-    use super::{one_line, Art, Command, Controls, Found, Playing, Repeat, Timeline, Track, ART_BYTES};
+    use super::{mixer, one_line, Art, Command, Controls, Found, Playing, Repeat, Timeline, Track, ART_BYTES};
 
     /// A player may name a new song a little before it has its cover, so the
     /// cover is read again this often, and for longer while there is none.
@@ -390,6 +431,8 @@ mod look {
         manager: Option<Manager>,
         /// The one the music player shows, and so the one its buttons are for.
         shown: Option<Session>,
+        /// What Windows calls its player, for the mixer.
+        app: String,
         /// Where its song starts, for seeking.
         start: i64,
         /// The song the cover is of, how often it was read, and the cover.
@@ -433,11 +476,14 @@ mod look {
                 Some(about) if !title.is_empty() => {
                     let artist = one_line(if artist.trim().is_empty() { &album_artist } else { &artist });
                     let art = self.art(format!("{app}\n{title}\n{artist}\n{album}"), about);
-                    Some(self.track(&session, title, artist, art, dances)?)
+                    let mut track = self.track(&session, title, artist, art, dances)?;
+                    track.volume = mixer::volume(&app);
+                    Some(track)
                 }
                 _ => None,
             };
             self.shown = track.is_some().then_some(session);
+            self.app = app;
             Ok(Found { playing, track })
         }
 
@@ -462,7 +508,7 @@ mod look {
                 Some(Mode::List) => Repeat::All,
                 _ => Repeat::Off,
             };
-            Ok(Track { title, artist, art, playing, time, controls, shuffle: shuffle.unwrap_or(false), repeat })
+            Ok(Track { title, artist, art, playing, time, controls, shuffle: shuffle.unwrap_or(false), repeat, volume: None })
         }
 
         fn timeline(&mut self, session: &Session, playing: bool, speed: f64) -> Option<Timeline> {
@@ -503,6 +549,7 @@ mod look {
             // A player that says no, or is gone, is simply left as it is: the
             // next look shows what really happened.
             let asked = match command {
+                Command::Volume(level) => return mixer::set_volume(&self.app, level),
                 Command::PlayPause => session.TryTogglePlayPauseAsync(),
                 Command::Previous => session.TrySkipPreviousAsync(),
                 Command::Next => session.TrySkipNextAsync(),
@@ -545,6 +592,77 @@ mod look {
     /// Stopped for now: also between two songs.
     fn paused(session: &Session) -> bool {
         matches!(status(session), Some(Status::Paused | Status::Changing | Status::Opened))
+    }
+}
+
+/// The player's line in Windows' volume mixer, on whichever speakers it uses.
+#[cfg(windows)]
+mod mixer {
+    use windows::{
+        core::{Interface, Result},
+        Win32::{
+            Media::Audio::{
+                eRender, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator,
+                DEVICE_STATE_ACTIVE,
+            },
+            System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED},
+        },
+    };
+
+    use crate::services::processes;
+
+    /// The loudest of its lines; a muted one is silent.
+    pub fn volume(app: &str) -> Option<f32> {
+        let mut loudest: Option<f32> = None;
+        lines(app, |line| {
+            // SAFETY: a live interface, asked for two plain values.
+            let (level, muted) = unsafe { (line.GetMasterVolume()?, line.GetMute()?.as_bool()) };
+            let level = if muted { 0.0 } else { level };
+            loudest = Some(loudest.map_or(level, |other| other.max(level)));
+            Ok(())
+        })
+        .ok()?;
+        loudest
+    }
+
+    pub fn set_volume(app: &str, level: f32) {
+        let level = level.clamp(0.0, 1.0);
+        let _ = lines(app, |line| {
+            // SAFETY: a live interface; no event context is passed.
+            unsafe {
+                if level > 0.0 {
+                    line.SetMute(false, std::ptr::null())?;
+                }
+                line.SetMasterVolume(level, std::ptr::null())
+            }
+        });
+    }
+
+    fn lines(app: &str, mut each: impl FnMut(&ISimpleAudioVolume) -> Result<()>) -> Result<()> {
+        let pids = processes::ids(|exe| super::plays_for(app, exe));
+        if pids.is_empty() {
+            return Ok(());
+        }
+        // SAFETY: COM is set up on this thread first (saying so twice is
+        // harmless), and every interface is used on this thread only.
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+            let devices = enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
+            for i in 0..devices.GetCount()? {
+                let manager: IAudioSessionManager2 = devices.Item(i)?.Activate(CLSCTX_ALL, None)?;
+                let sessions = manager.GetSessionEnumerator()?;
+                for j in 0..sessions.GetCount()? {
+                    let session = sessions.GetSession(j)?;
+                    // Windows' own sounds have no one program: they fail here.
+                    let Ok(pid) = session.cast::<IAudioSessionControl2>()?.GetProcessId() else { continue };
+                    if pids.contains(&pid) {
+                        each(&session.cast::<ISimpleAudioVolume>()?)?;
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -606,6 +724,7 @@ mod tests {
             controls: Controls { play_pause: true, next: true, seek: true, ..Controls::default() },
             shuffle: false,
             repeat: Repeat::Off,
+            volume: Some(0.5),
         }
     }
 
@@ -648,6 +767,35 @@ mod tests {
     }
 
     #[test]
+    fn a_players_programs_are_told_by_its_name() {
+        let yes = [
+            ("Spotify.exe", "Spotify.exe"),
+            ("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "Spotify.exe"),
+            ("AppleInc.AppleMusicWin_nzyj5cx40ttqa!App", "AppleMusic.exe"),
+            ("Chrome", "chrome.exe"),
+            ("MSEdge", "msedge.exe"),
+            ("308046B0AF4A39CB", "firefox.exe"),
+        ];
+        for (app, exe) in yes {
+            assert!(plays_for(app, exe), "{app} {exe}");
+        }
+        for (app, exe) in [("Spotify.exe", "chrome.exe"), ("Chrome", "chromedriver.exe"), ("", ".exe"), ("A.B_c!App", "b.exe")] {
+            assert!(!plays_for(app, exe), "{app} {exe}");
+        }
+    }
+
+    #[test]
+    fn the_volume_changes_only_where_there_is_one() {
+        let mut media = Media::default();
+        media.make_up(track(true, Instant::now()));
+        media.send(Command::Volume(1.7));
+        assert_eq!(media.track().unwrap().volume, Some(1.0));
+        media.make_up(Track { volume: None, ..track(true, Instant::now()) });
+        media.send(Command::Volume(0.2));
+        assert_eq!(media.track().unwrap().volume, None);
+    }
+
+    #[test]
     fn covers_are_shrunk_and_nonsense_is_not_one() {
         let mut png = Vec::new();
         image::RgbaImage::from_pixel(600, 300, image::Rgba([1, 2, 3, 255]))
@@ -667,5 +815,24 @@ mod tests {
         let mut look = look::Look::default();
         let found = look.now();
         println!("{:?}\n{:#?}", found.playing, found.track);
+    }
+
+    /// Turns what this PC plays down by one step and back:
+    /// `cargo test -p client -- --ignored --nocapture the_volume_is_the_mixers`.
+    #[test]
+    #[ignore = "needs a player with sound on this PC"]
+    fn the_volume_is_the_mixers() {
+        #[allow(clippy::default_constructed_unit_structs)]
+        let mut look = look::Look::default();
+        let mut level = || look.now().track.and_then(|t| t.volume).map(|v| (percent(v), v));
+        let (was, exact) = level().expect("no player with a line in the mixer");
+        let to = if was > 0 { exact - 0.01 } else { 0.01 };
+        look.press(Command::Volume(to));
+        let got = look.now().track.and_then(|t| t.volume);
+        look.press(Command::Volume(exact));
+        let back = look.now().track.and_then(|t| t.volume);
+        println!("volume {was}% -> {got:?} -> {back:?}");
+        assert_eq!(got.map(percent), Some(percent(to)));
+        assert_eq!(back.map(percent), Some(was));
     }
 }
