@@ -168,7 +168,7 @@ pub fn list(ui: &mut egui::Ui, state: &mut AccountsUi, access: &Access) {
             None => "no Minecraft name yet".to_owned(),
         };
         let chosen = state.selected.as_ref() == Some(id);
-        if layout::rail_row(ui, color, &account.name(), &line, Some(tag), chosen).clicked() {
+        if layout::rail_row(ui, color, account.name(), &line, Some(tag), chosen).clicked() {
             state.selected = Some(id.clone());
         }
         neon::rule(ui);
