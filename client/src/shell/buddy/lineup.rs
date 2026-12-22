@@ -272,7 +272,7 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: boo
             let half = wide.min(rect.width()) / 2.0;
             let (from, to) = (rect.center().x - half, rect.center().x + half);
             let y = rect.top() + head + 1.0;
-            kit::paint::neon_line(ui.painter(), vec![pos2(from, y), pos2(to, y)], 3.0, kit::VIOLET);
+            kit::paint::neon_line(ui.painter(), vec![pos2(from, y), pos2(to, y)], 3.0, kit::pal::violet());
         }
         for (i, x) in row {
             let place = &places[i];
@@ -299,6 +299,12 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: boo
     send
 }
 
+/// Whose, where there is little room. A friend who goes by someone else's
+/// name comes as "Name (@username)": the username tells them apart.
+fn told_apart(owner: &str) -> String {
+    owner.rsplit_once(" (@").map_or_else(|| owner.to_owned(), |(_, user)| format!("@{}", user.trim_end_matches(')')))
+}
+
 /// One buddy outside, its ground `head` under the top of its place, its words
 /// `under` their usual line and itself `size` times as large as on the board. True when it was clicked.
 fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under): (f32, f32), size: f32) -> bool {
@@ -316,14 +322,14 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under):
     }
     let stand = super::standing(&dressed, foot, SIZE * size * dressed.relative_size());
     art::paint_stage(painter, &dressed, stand, SIZE * size, Pose { alpha, ..Pose::default() }, time);
-    let color = if place.here { kit::WARM_WHITE } else { kit::MUTED };
+    let color = if place.here { kit::pal::warm_white() } else { kit::pal::muted() };
     painter.text(foot + vec2(0.0, 13.0 + under), Align2::CENTER_CENTER, &place.card.name, text_strong(14.0), color);
-    let color = if place.here { kit::MINT } else { kit::MUTED };
-    let who: String = place.owner.chars().take(12).collect();
+    let color = if place.here { kit::pal::mint() } else { kit::pal::muted() };
+    let who: String = told_apart(place.owner).chars().take(12).collect();
     let galley = painter.layout_job(kit::spaced_job(&who.to_uppercase(), kit::mono(10.0), color, 0.14));
     painter.galley(pos2(foot.x - galley.size().x / 2.0, foot.y + 24.0 + under), galley, color);
     if let Some(doing) = place.status {
-        painter.text(foot + vec2(0.0, 46.0 + under), Align2::CENTER_CENTER, doing.label(), kit::text(12.0), kit::MUTED);
+        painter.text(foot + vec2(0.0, 46.0 + under), Align2::CENTER_CENTER, doing.label(), kit::text(12.0), kit::pal::muted());
     }
     if let Some(news) = place.news {
         let mut job = egui::text::LayoutJob::simple(news.words(), kit::text(11.0), kit::accent(), PLACE - 8.0);
@@ -419,7 +425,7 @@ fn friend_card(ctx: &egui::Context, place: &Place, you: Option<&You>, moves: boo
 }
 
 fn muted(ui: &mut egui::Ui, words: &str) {
-    ui.label(RichText::new(words).color(kit::MUTED));
+    ui.label(RichText::new(words).color(kit::pal::muted()));
 }
 
 /// The buddy with its name and whose it is.
@@ -433,8 +439,8 @@ fn card_top(ui: &mut egui::Ui, place: &Place, moves: bool) {
         ui.add_space(space::S);
         ui.vertical(|ui| {
             ui.add_space(space::XL);
-            ui.label(RichText::new(&place.card.name).font(text_strong(20.0)).color(kit::WARM_WHITE));
-            kit::mono_label(ui, place.owner, 11.0, if place.here { kit::MINT } else { kit::MUTED }, 0.14);
+            ui.label(RichText::new(&place.card.name).font(text_strong(20.0)).color(kit::pal::warm_white()));
+            kit::mono_label(ui, place.owner, 11.0, if place.here { kit::pal::mint() } else { kit::pal::muted() }, 0.14);
             let b = dressed.buddy;
             muted(ui, &format!("{} · {}", dressed.age_name(), b.species.label()));
         });
@@ -449,7 +455,7 @@ fn pc_facts(ui: &mut egui::Ui, pc: &PcCard) {
                 ui.set_min_width(92.0);
                 muted(ui, what);
             });
-            ui.add(egui::Label::new(RichText::new(value).color(kit::TEXT)).wrap());
+            ui.add(egui::Label::new(RichText::new(value).color(kit::pal::text())).wrap());
         });
     }
     ui.add_space(space::M);
@@ -458,7 +464,7 @@ fn pc_facts(ui: &mut egui::Ui, pc: &PcCard) {
         let (rect, _) = ui.allocate_exact_size(vec2(108.0, 50.0), Sense::hover());
         kit::paint::glow_text(ui.painter(), rect.left_center(), Align2::LEFT_CENTER, &score.to_string(), kit::mono_bold(44.0), kit::accent(), kit::accent());
         muted(ui, "of 1000");
-        kit::tag(ui, pc.tier(), kit::MINT);
+        kit::tag(ui, pc.tier(), kit::pal::mint());
     });
     kit::progress_bar(ui, score as f32 / 1000.0, ui.available_width());
     muted(ui, "Worked out from these parts. The graphics card counts most.");
@@ -475,13 +481,13 @@ fn pc_rows(pc: &PcCard) -> Vec<(&'static str, String)> {
 fn progress(ui: &mut egui::Ui, place: &Place, d: &Dressed) {
     ui.set_max_width(260.0);
     let b = d.buddy;
-    ui.label(RichText::new(&place.card.name).font(text_strong(15.0)).color(kit::WARM_WHITE));
-    ui.label(RichText::new(format!("{} · {}", b.species.label(), b.temper.label().to_lowercase())).color(kit::MUTED));
+    ui.label(RichText::new(&place.card.name).font(text_strong(15.0)).color(kit::pal::warm_white()));
+    ui.label(RichText::new(format!("{} · {}", b.species.label(), b.temper.label().to_lowercase())).color(kit::pal::muted()));
     for line in facts(place.card, d) {
-        ui.label(RichText::new(line).color(kit::TEXT));
+        ui.label(RichText::new(line).color(kit::pal::text()));
     }
     if place.owner != "You" {
-        let (words, color) = if place.here { ("Online right now", kit::MINT) } else { ("Not online right now", kit::MUTED) };
+        let (words, color) = if place.here { ("Online right now", kit::pal::mint()) } else { ("Not online right now", kit::pal::muted()) };
         ui.label(RichText::new(words).color(color));
     }
 }
@@ -514,7 +520,7 @@ pub fn board(mine: Dressed, best: u32, others: &[Friend]) -> Vec<(String, Dresse
     let mut rows: Vec<_> = others
         .iter()
         .filter(|f| f.card.best > 0)
-        .map(|f| (owner(f).to_owned(), Dressed::from_card(&f.card), f.card.best))
+        .map(|f| (told_apart(owner(f)), Dressed::from_card(&f.card), f.card.best))
         .collect();
     rows.sort_by_key(|r| std::cmp::Reverse(r.2));
     // Ahead of whoever has the same.
@@ -536,6 +542,13 @@ mod tests {
     fn friend(owner: &str, best: u32) -> Friend {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of(owner), days: 31, hat: Some("toque".into()), best, extra: 45, feats: vec!["unpacked".into()], grown: None, night: None };
         Friend { key: owner.into(), owner: owner.into(), card, here: false, treats: false, status: None, pc: None, news: None, crown: false }
+    }
+
+    #[test]
+    fn a_shared_name_is_told_apart_under_the_buddy() {
+        assert_eq!(told_apart("Sam"), "Sam");
+        assert_eq!(told_apart("Sam (@mallory)"), "@mallory");
+        assert_eq!(told_apart("Sam (@sam) (@eve)"), "@eve");
     }
 
     #[test]

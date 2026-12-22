@@ -127,7 +127,7 @@ pub fn show(
             ui.add_space(space::S);
             if cx.notes.is_empty() {
                 ui.label(
-                    RichText::new("Nothing yet. Installs and other work will show up here.").color(kit::MUTED),
+                    RichText::new("Nothing yet. Installs and other work will show up here.").color(kit::pal::muted()),
                 );
             } else {
                 kit::card(ui, |ui| {
@@ -193,7 +193,7 @@ fn wrapped_card(ui: &mut egui::Ui, buddy: &str, cards: usize, short: bool) -> bo
                 ui.add_space(space::S);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    kit::mono_label(ui, "Banada Wrapped \u{b7} until January 31", 10.0, kit::AMBER, 0.18);
+                    kit::mono_label(ui, "Banada Wrapped \u{b7} until January 31", 10.0, kit::pal::amber(), 0.18);
                     kit::script_title(ui, "Something came for you", 24.0).on_hover_text(&words);
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -209,14 +209,14 @@ fn wrapped_card(ui: &mut egui::Ui, buddy: &str, cards: usize, short: bool) -> bo
             kit::buddy::paint_gift(ui.painter(), rect.shrink(4.0));
             ui.add_space(space::M);
             ui.vertical(|ui| {
-                kit::mono_label(ui, "Banada Wrapped \u{b7} 2026", 12.0, kit::AMBER, 0.25);
+                kit::mono_label(ui, "Banada Wrapped \u{b7} 2026", 12.0, kit::pal::amber(), 0.25);
                 kit::script_title(ui, "Something came for you", 34.0);
-                ui.label(RichText::new(words).font(text(15.0)).color(kit::TEXT));
+                ui.label(RichText::new(words).font(text(15.0)).color(kit::pal::text()));
                 ui.add_space(space::S);
                 ui.horizontal(|ui| {
                     open = kit::primary_button(ui, "Unwrap \u{2192}", true);
                     ui.add_space(space::M);
-                    kit::mono_label(ui, "Here until January 31", 11.0, kit::MUTED, 0.14);
+                    kit::mono_label(ui, "Here until January 31", 11.0, kit::pal::muted(), 0.14);
                 });
             });
         });
@@ -240,8 +240,8 @@ fn hero(ui: &mut egui::Ui, short: bool) {
     if short {
         ui.add_space(space::XS);
         let hello = greeting(crate::services::local_hour());
-        let wide = |font| ui.painter().layout_no_wrap(hello.to_owned(), font, kit::TEXT).size().x;
-        let line = ui.painter().layout_no_wrap(TAGLINE.to_owned(), text(15.0), kit::TEXT).size().x;
+        let wide = |font| ui.painter().layout_no_wrap(hello.to_owned(), font, kit::pal::text()).size().x;
+        let line = ui.painter().layout_no_wrap(TAGLINE.to_owned(), text(15.0), kit::pal::text()).size().x;
         let both = wide(kit::script(30.0)) + 30.0 * 0.2 + space::M + line;
         let before = ((ui.available_width() - both) / 2.0).max(0.0).floor();
         ui.horizontal(|ui| {
@@ -249,7 +249,7 @@ fn hero(ui: &mut egui::Ui, short: bool) {
             ui.add_space(before);
             kit::script_title(ui, hello, 30.0);
             ui.add_space(space::M);
-            ui.label(RichText::new(TAGLINE).font(text(15.0)).color(kit::TEXT));
+            ui.label(RichText::new(TAGLINE).font(text(15.0)).color(kit::pal::text()));
         });
         return;
     }
@@ -258,7 +258,7 @@ fn hero(ui: &mut egui::Ui, short: bool) {
         ui.spacing_mut().item_spacing.y = 0.0;
         kit::script_title(ui, greeting(crate::services::local_hour()), 46.0);
         ui.add_space(space::XS);
-        ui.label(RichText::new(TAGLINE).font(text(15.0)).color(kit::TEXT));
+        ui.label(RichText::new(TAGLINE).font(text(15.0)).color(kit::pal::text()));
     });
 }
 
@@ -273,7 +273,7 @@ fn owner_message(ui: &mut egui::Ui, message: &str, owner: Option<&str>) {
         ui.set_width(ui.available_width());
         kit::mono_label(ui, &label, 12.0, kit::accent(), 0.15);
         ui.add_space(space::XS);
-        ui.label(RichText::new(message).font(text(15.0)).color(kit::TEXT));
+        ui.label(RichText::new(message).font(text(15.0)).color(kit::pal::text()));
     });
 }
 
@@ -298,11 +298,11 @@ fn play_section(ui: &mut egui::Ui, playables: &[(usize, Playable)], coral: bool,
             let ((), pressed) = kit::split_row(
                 ui,
                 |ui| {
-                    ui.label(RichText::new(&play.name).font(text_strong(18.0)).color(kit::TEXT));
+                    ui.label(RichText::new(&play.name).font(text_strong(18.0)).color(kit::pal::text()));
                     ui.add_space(space::XS);
-                    ui.label(RichText::new(&play.detail).color(kit::MUTED));
+                    ui.label(RichText::new(&play.detail).color(kit::pal::muted()));
                     if let Some((line, problem)) = &play.status {
-                        let color = if *problem { kit::ERROR } else { kit::TEXT_BODY };
+                        let color = if *problem { kit::pal::error() } else { kit::pal::text_body() };
                         ui.label(RichText::new(line).color(color));
                     }
                 },
@@ -336,12 +336,12 @@ fn guide_section(ui: &mut egui::Ui, feature: &str, steps: &[GuideStep], coral: b
                 ui.add_space(space::M);
             }
             ui.horizontal(|ui| {
-                let (mark, color) = if step.done { ("DONE".to_owned(), kit::MINT) } else { (format!("{:02}", n + 1), kit::accent()) };
+                let (mark, color) = if step.done { ("DONE".to_owned(), kit::pal::mint()) } else { (format!("{:02}", n + 1), kit::accent()) };
                 ui.add_sized([48.0, 18.0], egui::Label::new(RichText::new(mark).font(kit::mono(12.0)).color(color)));
                 ui.vertical(|ui| {
-                    let title_color = if step.done { kit::MUTED } else { kit::TEXT };
+                    let title_color = if step.done { kit::pal::muted() } else { kit::pal::text() };
                     ui.label(RichText::new(&step.title).font(kit::text_medium(16.0)).color(title_color));
-                    ui.label(RichText::new(&step.detail).color(kit::TEXT_BODY));
+                    ui.label(RichText::new(&step.detail).color(kit::pal::text_body()));
                 });
             });
         }
@@ -388,7 +388,7 @@ fn feature_cards(ui: &mut egui::Ui, features: &[Box<dyn Feature>]) -> Option<Nav
                     pressed = action;
                     ui.add_space(space::M);
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(&card.title).font(text_strong(18.0)).color(kit::TEXT));
+                        ui.label(RichText::new(&card.title).font(text_strong(18.0)).color(kit::pal::text()));
                         if let Some((badge, tone)) = &card.badge {
                             kit::badge(ui, badge, *tone);
                         }
@@ -398,7 +398,7 @@ fn feature_cards(ui: &mut egui::Ui, features: &[Box<dyn Feature>]) -> Option<Nav
                     let mut status = egui::text::LayoutJob::simple(
                         card.status.clone(),
                         egui::TextStyle::Body.resolve(ui.style()),
-                        kit::TEXT_BODY,
+                        kit::pal::text_body(),
                         ui.available_width(),
                     );
                     status.wrap.max_rows = 2;
@@ -439,7 +439,7 @@ fn updates_section(ui: &mut egui::Ui, features: &[Box<dyn Feature>], content: &C
         },
         |ui| {
             let check = kit::link(ui, "Check now", kit::accent(), !content.checking());
-            ui.label(RichText::new(content.line()).color(kit::MUTED));
+            ui.label(RichText::new(content.line()).color(kit::pal::muted()));
             check
         },
     );
@@ -448,7 +448,7 @@ fn updates_section(ui: &mut egui::Ui, features: &[Box<dyn Feature>], content: &C
     }
     ui.add_space(space::S);
     if updates.is_empty() {
-        ui.label(RichText::new("Everything you have is up to date.").color(kit::MUTED));
+        ui.label(RichText::new("Everything you have is up to date.").color(kit::pal::muted()));
         return nav;
     }
     kit::card(ui, |ui| {
@@ -462,13 +462,13 @@ fn updates_section(ui: &mut egui::Ui, features: &[Box<dyn Feature>], content: &C
                 ui,
                 |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(&update.name).font(kit::text_medium(16.0)).color(kit::TEXT));
+                        ui.label(RichText::new(&update.name).font(kit::text_medium(16.0)).color(kit::pal::text()));
                         let versions = if update.installed_version.is_empty() {
                             update.available_version.clone()
                         } else {
                             format!("{} → {}", update.installed_version, update.available_version)
                         };
-                        ui.label(RichText::new(versions).font(kit::mono(12.0)).color(kit::MUTED));
+                        ui.label(RichText::new(versions).font(kit::mono(12.0)).color(kit::pal::muted()));
                     });
                     let mut line = update.summary.clone();
                     if let Some(bytes) = update.download_bytes {
@@ -478,18 +478,18 @@ fn updates_section(ui: &mut egui::Ui, features: &[Box<dyn Feature>], content: &C
                         line.push_str(&format!("{} to download", human_size(bytes)));
                     }
                     if !line.is_empty() {
-                        ui.label(RichText::new(line).color(kit::TEXT_BODY));
+                        ui.label(RichText::new(line).color(kit::pal::text_body()));
                     }
                     if let Some(notes) = &update.notes {
-                        ui.label(RichText::new(format!("What's new: {notes}")).color(kit::TEXT));
+                        ui.label(RichText::new(format!("What's new: {notes}")).color(kit::pal::text()));
                     }
                     if let Some(problem) = &update.problem {
-                        ui.label(RichText::new(problem).color(kit::ERROR));
+                        ui.label(RichText::new(problem).color(kit::pal::error()));
                     }
                 },
                 |ui| match &update.busy {
                     Some(busy) => {
-                        ui.label(RichText::new(busy).color(kit::MUTED));
+                        ui.label(RichText::new(busy).color(kit::pal::muted()));
                         false
                     }
                     None => {

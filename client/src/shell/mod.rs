@@ -774,6 +774,7 @@ impl App {
         if !self.hidden && buddy::has_buddy(self.settings.get()) {
             self.buddy.meet(self.friends.others(), &mut self.settings);
         }
+        self.buddy.clock(std::time::Instant::now(), self.hidden);
         self.buddy.poll(&facts, &self.features, &mut self.settings, &mut self.notes, !self.hidden);
         if self.hidden {
             self.games.hidden();
@@ -972,9 +973,9 @@ impl App {
             ui.spacing_mut().item_spacing.y = 4.0;
             // Bottom-up: the last line first.
             for line in footer.iter().rev() {
-                kit::mono_label(ui, line, 11.0, kit::MUTED, 0.06);
+                kit::mono_label(ui, line, 11.0, kit::pal::muted(), 0.06);
             }
-            kit::mono_label(ui, concat!("Banada ", env!("CARGO_PKG_VERSION")), 11.0, kit::MUTED, 0.06);
+            kit::mono_label(ui, concat!("Banada ", env!("CARGO_PKG_VERSION")), 11.0, kit::pal::muted(), 0.06);
             ui.add_space(space::M);
             // The buddy is on top of these, if there is room.
             if ui.available_height() > 170.0 && buddy::has_buddy(self.settings.get()) {
@@ -989,7 +990,7 @@ impl App {
     /// Only icons, each at the height it has in the full one.
     fn nav_folded(&mut self, ui: &mut egui::Ui) -> Option<Nav> {
         let mut nav = None;
-        let logo = ui.painter().layout_no_wrap("Banada".to_owned(), kit::script(NAV_LOGO), kit::WARM_WHITE).size().y;
+        let logo = ui.painter().layout_no_wrap("Banada".to_owned(), kit::script(NAV_LOGO), kit::pal::warm_white()).size().y;
         // A low window (zoomed in) has less above the icons.
         let low = ui.available_height() < NAV_FOLDED_LOW;
         let size = egui::vec2(ui.available_width(), if low { 32.0 } else { logo });
@@ -1143,6 +1144,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         #[cfg(debug_assertions)]
         self.screenshot.poll(&ctx);
+        self.buddy.watch_input(&ctx);
         // The first meeting and Wrapped don't scroll: zoom leaves them their room.
         let fixed = self.buddy.door(self.settings.get()) == sign_in::Door::SignIn
             || self.buddy.has_the_window(&self.settings)
@@ -1229,8 +1231,8 @@ impl eframe::App for App {
             egui::Panel::top("shell-close-blocked")
                 .frame(
                     egui::Frame::new()
-                        .fill(kit::WARN.gamma_multiply(0.06))
-                        .stroke(egui::Stroke::new(1.0, kit::WARN.gamma_multiply(0.5)))
+                        .fill(kit::pal::amber().gamma_multiply(0.06))
+                        .stroke(egui::Stroke::new(1.0, kit::pal::amber().gamma_multiply(0.5)))
                         .inner_margin(Margin::symmetric(space::L as i8, space::S as i8)),
                 )
                 .show(ui, |ui| {
@@ -1239,7 +1241,7 @@ impl eframe::App for App {
                             ui.spinner();
                             ui.label(
                                 RichText::new("Stopping safely… Banada closes as soon as it can.")
-                                    .color(kit::WARN),
+                                    .color(kit::pal::amber()),
                             );
                         });
                         return;
@@ -1249,7 +1251,7 @@ impl eframe::App for App {
                         |ui| {
                             ui.label(
                                 RichText::new("Wait for the current task to finish, then close the app.")
-                                    .color(kit::WARN),
+                                    .color(kit::pal::amber()),
                             );
                         },
                         |ui| kit::secondary_button(ui, "Close anyway", true),
@@ -1607,7 +1609,7 @@ impl App {
                         RichText::new(format!(
                             "Banada {version} is ready. It will restart to update when the current task finishes."
                         ))
-                        .color(kit::TEXT),
+                        .color(kit::pal::text()),
                     );
                     return;
                 }
@@ -1618,7 +1620,7 @@ impl App {
                     ui,
                     |ui| {
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new(format!("Banada {version} is available.")).color(kit::TEXT));
+                            ui.label(RichText::new(format!("Banada {version} is available.")).color(kit::pal::text()));
                             kit::link(ui, "What's new", kit::accent(), true)
                         })
                         .inner

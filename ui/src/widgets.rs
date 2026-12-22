@@ -31,12 +31,12 @@ pub enum Tone {
 impl Tone {
     pub fn color(self) -> Color32 {
         match self {
-            Tone::Neutral => MUTED,
+            Tone::Neutral => crate::pal::muted(),
             Tone::Accent => accent(),
-            Tone::Ok => MINT,
-            Tone::Warn => AMBER,
-            Tone::Error => ERROR,
-            Tone::New => CORAL,
+            Tone::Ok => crate::pal::mint(),
+            Tone::Warn => crate::pal::amber(),
+            Tone::Error => crate::pal::error(),
+            Tone::New => crate::pal::coral(),
         }
     }
 }
@@ -147,11 +147,11 @@ enum ButtonKind {
 fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind) -> bool {
     let enabled = enabled && ui.is_enabled();
     let (font, spacing, height, pad, min_width, color, line) = match kind {
-        ButtonKind::Primary => (mono_bold(14.0), 0.25, 42.0, 24.0, 120.0, CORAL, 1.5),
+        ButtonKind::Primary => (mono_bold(14.0), 0.25, 42.0, 24.0, 120.0, crate::pal::coral(), 1.5),
         ButtonKind::Secondary => (mono_bold(13.0), 0.15, 38.0, 18.0, 0.0, accent(), 1.0),
         ButtonKind::Small => (mono_bold(12.0), 0.12, 30.0, 12.0, 0.0, accent(), 1.0),
     };
-    let color = if enabled { color } else { MUTED.gamma_multiply(0.7) };
+    let color = if enabled { color } else { crate::pal::muted().gamma_multiply(0.7) };
     let job = spaced_job(&label.to_uppercase(), font, color, spacing);
     let galley = ui.painter().layout_job(job);
     // Letter spacing also follows the last letter; leave it out when centring.
@@ -182,7 +182,7 @@ fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind) -> bool {
         }
         let pos = egui::pos2(rect.center().x - text_width / 2.0, rect.center().y - galley.size().y / 2.0);
         if enabled && kind == ButtonKind::Primary {
-            paint::glow_galley(painter, pos, &galley, CORAL_GLOW);
+            paint::glow_galley(painter, pos, &galley, crate::pal::coral_glow());
         }
         painter.galley(pos, galley, color);
     }
@@ -212,7 +212,7 @@ pub fn small_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
 
 /// Text that acts like a link: underlined on hover, dimmed when disabled.
 pub fn link(ui: &mut Ui, label: &str, color: Color32, enabled: bool) -> bool {
-    let color = if enabled { color } else { MUTED.gamma_multiply(0.5) };
+    let color = if enabled { color } else { crate::pal::muted().gamma_multiply(0.5) };
     let response = ui.add(
         egui::Label::new(RichText::new(label).color(color))
             .selectable(false)
@@ -233,7 +233,7 @@ pub fn link(ui: &mut Ui, label: &str, color: Color32, enabled: bool) -> bool {
 pub fn segmented<const N: usize>(ui: &mut Ui, labels: [&str; N], chosen: usize, colors: [Color32; N], enabled: bool) -> Option<usize> {
     let enabled = enabled && ui.is_enabled();
     let font = mono_bold(12.0);
-    let galleys = labels.map(|l| ui.painter().layout_job(spaced_job(&l.to_uppercase(), font.clone(), TEXT, 0.08)));
+    let galleys = labels.map(|l| ui.painter().layout_job(spaced_job(&l.to_uppercase(), font.clone(), crate::pal::text(), 0.08)));
     let widths: [f32; N] = std::array::from_fn(|i| galleys[i].size().x + 24.0);
     let height = 30.0;
     let (rect, _) = ui.allocate_exact_size(vec2(widths.iter().sum(), height), Sense::hover());
@@ -246,13 +246,13 @@ pub fn segmented<const N: usize>(ui: &mut Ui, labels: [&str; N], chosen: usize, 
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, i == chosen, labels[i]));
         let painter = ui.painter();
         let text_color = if i == chosen {
-            painter.rect_filled(side, 0, if enabled { colors[i] } else { MUTED });
-            ON_ACCENT
+            painter.rect_filled(side, 0, if enabled { colors[i] } else { crate::pal::muted() });
+            crate::pal::on_fill()
         } else {
             if enabled && response.hovered() {
                 painter.rect_filled(side, 0, colors[i].gamma_multiply(0.10));
             }
-            MUTED
+            crate::pal::muted()
         };
         painter.galley_with_override_text_color(side.center() - galley.size() / 2.0, galley, text_color);
         if enabled && response.hovered() {
@@ -262,7 +262,7 @@ pub fn segmented<const N: usize>(ui: &mut Ui, labels: [&str; N], chosen: usize, 
             clicked = Some(i);
         }
     }
-    ui.painter().rect_stroke(rect, 0, Stroke::new(1.0, MUTED.gamma_multiply(0.5)), StrokeKind::Inside);
+    ui.painter().rect_stroke(rect, 0, Stroke::new(1.0, crate::pal::muted().gamma_multiply(0.5)), StrokeKind::Inside);
     clicked
 }
 
@@ -369,13 +369,13 @@ pub fn logo(ui: &mut Ui, size: f32) -> Response {
 /// Words in the neon script, warm white with a coral glow: the logo and
 /// page titles only.
 pub fn script_title(ui: &mut Ui, title: &str, size: f32) -> Response {
-    let galley = ui.painter().layout_no_wrap(title.to_owned(), script(size), WARM_WHITE);
+    let galley = ui.painter().layout_no_wrap(title.to_owned(), script(size), crate::pal::warm_white());
     // The script's letters reach out of their box a little; leave room so
     // the glow isn't clipped.
     let (rect, response) = ui.allocate_exact_size(galley.size() + vec2(size * 0.2, 0.0), Sense::hover());
     let pos = rect.min + vec2(size * 0.05, 0.0);
-    paint::glow_galley(ui.painter(), pos, &galley, CORAL_GLOW);
-    ui.painter().galley(pos, galley, WARM_WHITE);
+    paint::glow_galley(ui.painter(), pos, &galley, crate::pal::coral_glow());
+    ui.painter().galley(pos, galley, crate::pal::warm_white());
     response
 }
 
@@ -415,7 +415,7 @@ pub fn page_header_with<A>(
             heading(ui, title);
             if let Some(subtitle) = subtitle {
                 ui.add_space(2.0);
-                ui.label(RichText::new(subtitle).font(text(15.0)).color(TEXT_BODY));
+                ui.label(RichText::new(subtitle).font(text(15.0)).color(crate::pal::text_body()));
             }
         },
         actions,
@@ -488,21 +488,21 @@ pub fn dashed_note(ui: &mut Ui, label: &str, body: &str) -> Response {
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 4.0;
-            mono_label(ui, label, 12.0, CORAL, 0.15);
-            ui.label(RichText::new(body).font(text(14.0)).color(MUTED));
+            mono_label(ui, label, 12.0, crate::pal::coral(), 0.15);
+            ui.label(RichText::new(body).font(text(14.0)).color(crate::pal::muted()));
         })
         .response;
     let r = response.rect;
     let points = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
     ui.painter()
-        .extend(egui::Shape::dashed_line(&points, Stroke::new(1.0, MUTED.gamma_multiply(0.5)), 4.0, 4.0));
+        .extend(egui::Shape::dashed_line(&points, Stroke::new(1.0, crate::pal::muted().gamma_multiply(0.5)), 4.0, 4.0));
     response
 }
 
 /// The admin's "ON AIR" neon sign: coral and glowing while `on`, a dim
 /// outline reading "OFF AIR" otherwise.
 pub fn on_air_sign(ui: &mut Ui, on: bool) -> Response {
-    let (label, color) = if on { ("ON AIR", CORAL) } else { ("OFF AIR", MUTED) };
+    let (label, color) = if on { ("ON AIR", crate::pal::coral()) } else { ("OFF AIR", crate::pal::muted()) };
     let galley = ui.painter().layout_job(spaced_job(label, mono_bold(15.0), color, 0.3));
     let shift = galley.job.sections[0].format.extra_letter_spacing;
     let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x - shift + 36.0, 44.0), Sense::hover());
@@ -510,7 +510,7 @@ pub fn on_air_sign(ui: &mut Ui, on: bool) -> Response {
     paint::neon_rect(painter, rect, if on { 2.0 } else { 1.0 }, if on { color } else { look().line }, if on { 1.0 } else { 0.0 });
     let pos = rect.center() - galley.size() / 2.0 + vec2(shift / 2.0, 0.0);
     if on {
-        paint::glow_galley(painter, pos, &galley, CORAL_GLOW);
+        paint::glow_galley(painter, pos, &galley, crate::pal::coral_glow());
     }
     painter.galley(pos, galley, color);
     response
@@ -545,7 +545,7 @@ pub fn nav_icon(ui: &mut Ui, icon: Icon, label: &str, selected: bool, dot: bool,
     let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered(), FADE);
     let chosen = ui.ctx().animate_bool_with_time(response.id.with("selected"), selected, FADE * 1.5);
     let painter = ui.painter();
-    let color = MUTED.lerp_to_gamma(TEXT, hover * (1.0 - chosen)).lerp_to_gamma(accent(), chosen);
+    let color = crate::pal::muted().lerp_to_gamma(crate::pal::text(), hover * (1.0 - chosen)).lerp_to_gamma(accent(), chosen);
     let y = rect.bottom() - 0.5;
     painter.hline(rect.x_range(), y, Stroke::new(1.0, look().line));
     if chosen > 0.0 {
@@ -567,7 +567,7 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, size: Vec2, hint: &str) -> Response 
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered(), FADE);
     let at = Rect::from_center_size(rect.center(), Vec2::splat(20.0));
-    paint::icon(ui.painter(), at, icon, MUTED.lerp_to_gamma(accent(), hover));
+    paint::icon(ui.painter(), at, icon, crate::pal::muted().lerp_to_gamma(accent(), hover));
     beside(response, hint)
 }
 
@@ -608,7 +608,7 @@ pub fn nav_sub_entry(ui: &mut Ui, label: &str, selected: bool, dot: bool, height
 pub fn nav_group(ui: &mut Ui, number: usize, label: &str, open: bool, selected: bool, dot: bool, height: f32) -> Response {
     let response = nav_row(ui, &format!("{number:02}  {label}"), label, 0.0, selected, dot, height);
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, label));
-    let color = if selected { accent() } else if response.hovered() { TEXT } else { MUTED };
+    let color = if selected { accent() } else if response.hovered() { crate::pal::text() } else { crate::pal::muted() };
     let c = egui::pos2(response.rect.right() - 8.0, response.rect.center().y);
     let points = if open {
         vec![c + vec2(-4.0, -2.0), c + vec2(0.0, 2.0), c + vec2(4.0, -2.0)]
@@ -624,7 +624,7 @@ fn nav_row(ui: &mut Ui, text: &str, label: &str, indent: f32, selected: bool, do
     let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered(), FADE);
     let chosen = ui.ctx().animate_bool_with_time(response.id.with("selected"), selected, FADE * 1.5);
     let painter = ui.painter();
-    let color = MUTED.lerp_to_gamma(TEXT, hover * (1.0 - chosen)).lerp_to_gamma(accent(), chosen);
+    let color = crate::pal::muted().lerp_to_gamma(crate::pal::text(), hover * (1.0 - chosen)).lerp_to_gamma(accent(), chosen);
     // The divider under every entry; the chosen one's is cyan and glows.
     let y = rect.bottom() - 0.5;
     let line = vec![egui::pos2(rect.left() + indent, y), egui::pos2(rect.right(), y)];

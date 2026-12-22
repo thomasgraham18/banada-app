@@ -121,7 +121,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &Path) -> O
             |ui| {
                 kit::section_label(ui, &format!("Online · {}", players.online.names.len()));
                 let note = if alive { "Followed from the console as friends join and leave." } else { "The server isn't running." };
-                ui.label(RichText::new(note).color(MUTED));
+                ui.label(RichText::new(note).color(kit::pal::muted()));
             },
             |ui| outline_button(ui, "Ask the server", alive),
         );
@@ -130,7 +130,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &Path) -> O
         }
         ui.add_space(6.0);
         if players.online.names.is_empty() {
-            ui.label(RichText::new("Nobody online.").color(MUTED));
+            ui.label(RichText::new("Nobody online.").color(kit::pal::muted()));
         }
         for name in players.online.names.clone() {
             kit::divider(ui);
@@ -158,10 +158,10 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &Path) -> O
             }
         });
         if !name.is_empty() && !ok {
-            ui.label(RichText::new("A Minecraft name is 1 to 16 letters, digits or underscores.").color(AMBER));
+            ui.label(RichText::new("A Minecraft name is 1 to 16 letters, digits or underscores.").color(kit::pal::amber()));
         }
         if !alive {
-            ui.label(RichText::new("Start the server to change these: the changes go through its own commands.").color(MUTED));
+            ui.label(RichText::new("Start the server to change these: the changes go through its own commands.").color(kit::pal::muted()));
         }
 
         let lists: [(&str, &Vec<String>, Action, &str); 3] = [
@@ -173,18 +173,18 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &Path) -> O
             ui.add_space(20.0);
             kit::section_label(ui, &format!("{title} · {}", names.len()));
             if !note.is_empty() {
-                ui.label(RichText::new(note).color(MUTED));
+                ui.label(RichText::new(note).color(kit::pal::muted()));
             }
             let whitelist = remove == Action::WhitelistRemove;
             if whitelist && asked {
                 let words = "Friends you approve in Banada are added here. Anyone you add yourself is never removed.";
-                ui.add(egui::Label::new(RichText::new(words).color(MUTED)).wrap());
+                ui.add(egui::Label::new(RichText::new(words).color(kit::pal::muted())).wrap());
                 if !online_mode {
                     let words = "Nobody is added while Online mode is off: anyone could use their name.";
-                    ui.add(egui::Label::new(RichText::new(words).color(AMBER)).wrap());
+                    ui.add(egui::Label::new(RichText::new(words).color(kit::pal::amber())).wrap());
                 }
                 if let Some(problem) = &problem {
-                    ui.add(egui::Label::new(RichText::new(problem).color(RED)).wrap());
+                    ui.add(egui::Label::new(RichText::new(problem).color(kit::pal::error())).wrap());
                 }
             }
             ui.add_space(4.0);
@@ -201,12 +201,12 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &Path) -> O
             }
             if whitelist && !friends.kept_out.is_empty() {
                 ui.add_space(8.0);
-                ui.label(RichText::new("Kept off by you:").color(MUTED));
+                ui.label(RichText::new("Kept off by you:").color(kit::pal::muted()));
                 for f in &friends.kept_out {
                     let ((), pressed) = kit::split_row(
                         ui,
                         |ui| {
-                            ui.label(RichText::new(format!("{} ({})", f.name, f.who)).color(DESC));
+                            ui.label(RichText::new(format!("{} ({})", f.name, f.who)).color(kit::pal::text_body()));
                         },
                         |ui| ui.push_id(&f.key, |ui| kit::small_button(ui, "Let in again", true)).inner,
                     );
@@ -229,9 +229,9 @@ fn person(ui: &mut egui::Ui, name: &str, tag: Option<&str>, actions: &[Action], 
         ui,
         |ui| {
             ui.add_space(4.0);
-            ui.label(RichText::new(name).font(kit::text_medium(15.0)).color(TEXT));
+            ui.label(RichText::new(name).font(kit::text_medium(15.0)).color(kit::pal::text()));
             if let Some(tag) = tag {
-                ui.label(RichText::new(tag).font(mono(11.0)).color(MUTED));
+                ui.label(RichText::new(tag).font(mono(11.0)).color(kit::pal::muted()));
             }
         },
         |ui| {

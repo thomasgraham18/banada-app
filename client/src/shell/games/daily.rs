@@ -149,13 +149,13 @@ fn square(painter: &Painter, at: Pos2, size: f32, gain: i64) {
     let rect = Rect::from_center_size(at, Vec2::splat(size));
     match gain {
         1.. => {
-            painter.rect_filled(rect, 0, kit::MINT);
+            painter.rect_filled(rect, 0, kit::pal::mint());
         }
         0 => {
-            painter.rect_stroke(rect, 0, Stroke::new(1.5, kit::WARM_WHITE), egui::StrokeKind::Inside);
+            painter.rect_stroke(rect, 0, Stroke::new(1.5, kit::pal::warm_white()), egui::StrokeKind::Inside);
         }
         _ => {
-            painter.rect_stroke(rect, 0, Stroke::new(1.0, kit::MUTED.gamma_multiply(0.6)), egui::StrokeKind::Inside);
+            painter.rect_stroke(rect, 0, Stroke::new(1.0, kit::pal::muted().gamma_multiply(0.6)), egui::StrokeKind::Inside);
         }
     }
 }
@@ -254,7 +254,7 @@ impl Daily {
                 None => {
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        words(ui, "Asking the server for today's hands.", kit::TEXT_BODY);
+                        words(ui, "Asking the server for today's hands.", kit::pal::text_body());
                     });
                     None
                 }
@@ -294,8 +294,8 @@ impl Daily {
             Problem::TooMany => "Too many tries just now. Give it a minute.",
             Problem::Trouble => "Something went wrong at the server.",
         };
-        words(ui, line, kit::TEXT);
-        words(ui, "Solo works as always.", kit::MUTED);
+        words(ui, line, kit::pal::text());
+        words(ui, "Solo works as always.", kit::pal::muted());
         ui.add_space(space::S);
         if matches!(problem, Problem::SignedOut | Problem::NoCard) && kit::secondary_button(ui, "Open Settings", true) {
             return Some(Nav::Go(Page::Settings));
@@ -311,8 +311,8 @@ impl Daily {
     fn intro(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], answer: &Answer) {
         kit::script_title(ui, "Hands of the day", 34.0);
         ui.add_space(space::S);
-        words(ui, "Ten hands against the Old Walrus, the same ones for every friend, with 1,000 play chips.", kit::TEXT);
-        words(ui, &format!("One try a day: most chips at the end does best, and finishing is worth {REWARD_SHELLS} shells."), kit::TEXT);
+        words(ui, "Ten hands against the Old Walrus, the same ones for every friend, with 1,000 play chips.", kit::pal::text());
+        words(ui, &format!("One try a day: most chips at the end does best, and finishing is worth {REWARD_SHELLS} shells."), kit::pal::text());
         ui.add_space(space::L);
         let faces: Vec<(Face, bool)> = answer
             .played
@@ -335,7 +335,7 @@ impl Daily {
                     let size = 56.0 * d.relative_size().min(1.0);
                     let foot = buddy::standing(&d, pos2(rect.center().x, rect.bottom() - 18.0), size);
                     art::paint_buddy(ui.painter(), &d, foot, size, Default::default());
-                    ui.painter().text(pos2(rect.center().x, rect.bottom() - 8.0), Align2::CENTER_CENTER, &face.pal, text(13.0), kit::TEXT_BODY);
+                    ui.painter().text(pos2(rect.center().x, rect.bottom() - 8.0), Align2::CENTER_CENTER, &face.pal, text(13.0), kit::pal::text_body());
                 }
             });
         }
@@ -366,7 +366,7 @@ impl Daily {
         ui.horizontal(|ui| {
             kit::mono_label(ui, &format!("Hand {number} of {HANDS}"), 13.0, kit::accent(), 0.2);
             ui.add_space(space::L);
-            kit::mono_label(ui, &format!("{} chips", thousands(chips)), 15.0, kit::WARM_WHITE, 0.1);
+            kit::mono_label(ui, &format!("{} chips", thousands(chips)), 15.0, kit::pal::warm_white(), 0.1);
             ui.add_space(space::L);
             let (rect, response) = ui.allocate_exact_size(vec2(HANDS as f32 * 18.0, 16.0), Sense::hover());
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{} of {HANDS} hands played", done.len())));
@@ -375,7 +375,7 @@ impl Daily {
                 match done.get(i) {
                     Some(played) => square(ui.painter(), at, 12.0, played.gain),
                     None => {
-                        ui.painter().circle_filled(at, 1.5, kit::MUTED.gamma_multiply(0.6));
+                        ui.painter().circle_filled(at, 1.5, kit::pal::muted().gamma_multiply(0.6));
                     }
                 }
             }
@@ -440,7 +440,7 @@ impl Daily {
                     self.play(ui, play);
                 }
                 let line = if even { "Pays 1 to 1 now, whatever it has.".to_owned() } else { format!("Pays {} if the walrus has a blackjack.", 2 * cost) };
-                words(ui, &line, kit::TEXT);
+                words(ui, &line, kit::pal::text());
             });
             return;
         }
@@ -484,7 +484,7 @@ impl Daily {
                 0 => format!("Bet {MIN_BET} to {MAX_BET} chips."),
                 n => format!("Betting {n} chips."),
             };
-            words(ui, &line, kit::TEXT);
+            words(ui, &line, kit::pal::text());
         });
     }
 
@@ -501,7 +501,7 @@ impl Daily {
             |ui| {
                 ui.add_space(space::M);
                 if !old {
-                    kit::mono_label(ui, "New hands at midnight", 11.0, kit::MUTED, 0.14);
+                    kit::mono_label(ui, "New hands at midnight", 11.0, kit::pal::muted(), 0.14);
                 }
             },
         );
@@ -575,13 +575,13 @@ impl Daily {
             let rect = Rect::from_center_size(pos2(x(head.left(), i), head.center().y), vec2(cell, 22.0));
             let response = ui.interact(rect, ui.scope_id().with(("hand", i)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
             response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, i == picked, format!("Hand {}", i + 1)));
-            let color = if i == picked { kit::accent() } else if response.hovered() { kit::TEXT } else { kit::MUTED };
+            let color = if i == picked { kit::accent() } else if response.hovered() { kit::pal::text() } else { kit::pal::muted() };
             ui.painter().text(rect.center(), Align2::CENTER_CENTER, i + 1, mono(11.0), color);
             if response.clicked() {
                 pick = Some(i);
             }
         }
-        ui.painter().text(head.right_center() - vec2(4.0, 0.0), Align2::RIGHT_CENTER, "CHIPS", mono(11.0), kit::MUTED);
+        ui.painter().text(head.right_center() - vec2(4.0, 0.0), Align2::RIGHT_CENTER, "CHIPS", mono(11.0), kit::pal::muted());
 
         for (n, (row, face)) in rows.iter().enumerate() {
             let (rect, _) = ui.allocate_exact_size(vec2(width, ROW), Sense::hover());
@@ -589,16 +589,16 @@ impl Daily {
             let middle = rect.center().y + 4.0;
             // The same chips, the same place.
             let place = rows.iter().take_while(|r| r.0.chips > row.chips).count() + 1;
-            let first = if place == 1 { kit::AMBER } else { kit::MUTED };
+            let first = if place == 1 { kit::pal::amber() } else { kit::pal::muted() };
             painter.text(pos2(rect.left() + 4.0, middle), Align2::LEFT_CENTER, place, mono(15.0), first);
             let d = Dressed { crown: answer.crowned.contains(&row.key), ..face.buddy };
             let size = 46.0 * d.relative_size().min(1.0);
             art::paint_buddy(&painter, &d, buddy::standing(&d, pos2(rect.left() + 52.0, rect.bottom() - 8.0), size), size, Default::default());
             let left = rect.left() + 90.0;
-            kit::paint::text_elided(&painter, pos2(left, middle - 9.0), &face.pal, text_strong(15.0), kit::WARM_WHITE, names - 4.0);
+            kit::paint::text_elided(&painter, pos2(left, middle - 9.0), &face.pal, text_strong(15.0), kit::pal::warm_white(), names - 4.0);
             let mine = row.key == self.who;
             let owner: String = face.owner.chars().take(12).collect();
-            let color = if mine { kit::accent() } else { kit::MUTED };
+            let color = if mine { kit::accent() } else { kit::pal::muted() };
             let galley = painter.layout_job(kit::spaced_job(&owner.to_uppercase(), mono(10.0), color, 0.14));
             painter.galley(pos2(left, middle + 5.0), galley, color);
             for i in 0..HANDS {
@@ -608,7 +608,7 @@ impl Daily {
                     painter.rect_stroke(Rect::from_center_size(at, Vec2::splat(cell - 2.0)), 0, Stroke::new(1.0, line), egui::StrokeKind::Inside);
                 }
                 let Some(played) = row.hands.get(i) else {
-                    painter.circle_filled(at, 1.5, kit::MUTED.gamma_multiply(0.6));
+                    painter.circle_filled(at, 1.5, kit::pal::muted().gamma_multiply(0.6));
                     continue;
                 };
                 square(&painter, at, cell - 9.0, played.gain);
@@ -618,7 +618,7 @@ impl Daily {
                     pick = Some(i);
                 }
             }
-            painter.text(pos2(rect.right() - 4.0, middle), Align2::RIGHT_CENTER, thousands(row.chips), kit::mono_bold(16.0), kit::WARM_WHITE);
+            painter.text(pos2(rect.right() - 4.0, middle), Align2::RIGHT_CENTER, thousands(row.chips), kit::mono_bold(16.0), kit::pal::warm_white());
             painter.hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, kit::look().line_soft));
         }
         if let Some(i) = pick {
@@ -669,7 +669,7 @@ fn both_hands(ui: &mut egui::Ui, start: &[Card], walrus: &[Card]) {
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("Everyone got {mine}, the walrus had {theirs}")));
     let painter = ui.painter();
     let label = |at: Pos2, align: Align2, line: String| {
-        painter.text(at, align, line, mono(11.0), kit::MUTED);
+        painter.text(at, align, line, mono(11.0), kit::pal::muted());
     };
     label(rect.left_top(), Align2::LEFT_TOP, format!("EVERYONE GOT {mine}"));
     label(rect.right_top(), Align2::RIGHT_TOP, format!("WALRUS HAD {theirs}"));
@@ -690,14 +690,14 @@ fn both_hands(ui: &mut egui::Ui, start: &[Card], walrus: &[Card]) {
 fn entry(ui: &mut egui::Ui, owner: &str, line: &str, gain: Option<i64>) {
     let width = ui.available_width();
     let (name, number) = (74.0, 46.0);
-    let galley = ui.painter().layout(line.to_owned(), text(13.0), kit::TEXT, width - name - number - 8.0);
+    let galley = ui.painter().layout(line.to_owned(), text(13.0), kit::pal::text(), width - name - number - 8.0);
     let (rect, response) = ui.allocate_exact_size(vec2(width, galley.size().y + 8.0), Sense::hover());
-    let gain = gain.map(|g| (if g > 0 { format!("+{g}") } else { g.to_string() }, if g > 0 { kit::MINT } else if g < 0 { kit::AMBER } else { kit::TEXT }));
+    let gain = gain.map(|g| (if g > 0 { format!("+{g}") } else { g.to_string() }, if g > 0 { kit::pal::mint() } else if g < 0 { kit::pal::amber() } else { kit::pal::text() }));
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("{owner}: {line} {}", gain.as_ref().map_or("", |g| &g.0))));
     let painter = ui.painter();
     let top = rect.top() + 4.0;
-    kit::paint::text_elided(painter, pos2(rect.left(), top + 8.0), owner, text_strong(13.0), kit::WARM_WHITE, name - 8.0);
-    painter.galley(pos2(rect.left() + name, top), galley, kit::TEXT);
+    kit::paint::text_elided(painter, pos2(rect.left(), top + 8.0), owner, text_strong(13.0), kit::pal::warm_white(), name - 8.0);
+    painter.galley(pos2(rect.left() + name, top), galley, kit::pal::text());
     if let Some((number, color)) = gain {
         painter.text(pos2(rect.right(), top + 1.0), Align2::RIGHT_TOP, number, mono(13.0), color);
     }
@@ -709,13 +709,13 @@ fn legend(ui: &mut egui::Ui, waiting: Option<&str>) {
         for (gain, label) in [(1, "Won"), (-1, "Lost"), (0, "Even")] {
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
             square(ui.painter(), rect.center(), 14.0, gain);
-            kit::mono_label(ui, label, 11.0, kit::MUTED, 0.14);
+            kit::mono_label(ui, label, 11.0, kit::pal::muted(), 0.14);
             ui.add_space(space::M);
         }
     });
     if let Some(waiting) = waiting {
         ui.add_space(space::XS);
-        kit::mono_label(ui, waiting, 11.0, kit::MUTED, 0.14);
+        kit::mono_label(ui, waiting, 11.0, kit::pal::muted(), 0.14);
     }
 }
 
@@ -727,14 +727,14 @@ fn reward(ui: &mut egui::Ui, crown: &str) {
             ui.set_width(ui.available_width());
             ui.horizontal_top(|ui| {
                 let (rect, _) = ui.allocate_exact_size(vec2(58.0, 20.0), Sense::hover());
-                amount(ui.painter(), rect.left_center(), 18.0, igloo_art::paint_shell, &format!("+{REWARD_SHELLS}"), kit::AMBER);
-                ui.add(egui::Label::new(RichText::new(format!("For playing today, the same for everyone. {crown}")).font(text(14.0)).color(kit::TEXT)).wrap());
+                amount(ui.painter(), rect.left_center(), 18.0, igloo_art::paint_shell, &format!("+{REWARD_SHELLS}"), kit::pal::amber());
+                ui.add(egui::Label::new(RichText::new(format!("For playing today, the same for everyone. {crown}")).font(text(14.0)).color(kit::pal::text())).wrap());
             });
         })
         .response;
     let r = response.rect;
     let points = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
-    ui.painter().extend(egui::Shape::dashed_line(&points, Stroke::new(1.0, kit::MUTED.gamma_multiply(0.5)), 4.0, 4.0));
+    ui.painter().extend(egui::Shape::dashed_line(&points, Stroke::new(1.0, kit::pal::muted().gamma_multiply(0.5)), 4.0, 4.0));
 }
 
 impl Daily {

@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 /// What a player is told when the server's content isn't validly signed.
 /// (Kept as one text so the app can tell this apart from "offline".)
 pub const CONTENT_REJECTED: &str = "The mod list from the server isn't signed by the person who \
-     runs it (or was changed on the way), so Banada didn't use it and nothing was changed. \
-     Please tell the person who runs the server.";
+     runs it, was changed on the way, or is older than one this PC already had, so Banada didn't \
+     use it and nothing was changed. Please tell the person who runs the server.";
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -124,7 +124,7 @@ pub enum Error {
     #[error("Prism Launcher setup: {0}")]
     PrismSetup(String),
 
-    /// WinUtil's newest release couldn't be found, checked or read.
+    /// WinUtil's script couldn't be fetched, checked or read.
     #[error("WinUtil: {0}")]
     WinUtil(String),
 
@@ -206,7 +206,7 @@ impl Error {
                  download page, so nothing was run. You can install it yourself from \
                  prismlauncher.org, then press Refresh."
                 .into(),
-            Error::WinUtil(_) => "Couldn't use the newest WinUtil from its GitHub page, so nothing \
+            Error::WinUtil(_) => "Couldn't use WinUtil from its GitHub page, so nothing \
                  was run. Please try again later."
                 .into(),
             Error::Receipt(_) => "Banada's record of this install is damaged. Please tell \

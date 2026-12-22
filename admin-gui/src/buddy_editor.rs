@@ -108,19 +108,19 @@ fn combo<T: Copy + PartialEq>(ui: &mut egui::Ui, id: &str, all: &[T], now: &mut 
 }
 
 fn name_of(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).color(TEXT));
+    ui.label(RichText::new(text).color(kit::pal::text()));
 }
 
 /// Draw it. Returns the gift to send when "Send changes" was pressed.
 pub fn draw(ui: &mut egui::Ui, key: &str, f: &mut EditForm) -> Option<Gift> {
     ui.add_space(10.0);
-    kit::mono_label(ui, "TESTING TOOL (MAY BE REMOVED LATER)", 11.0, AMBER, 0.06);
+    kit::mono_label(ui, "TESTING TOOL (MAY BE REMOVED LATER)", 11.0, kit::pal::amber(), 0.06);
     ui.label(
         RichText::new(
             "Change anything and send. Only what you changed is sent. It arrives while their Banada is open, \
              and needs a Banada new enough to take it (until then it waits). A hatchling shows no hat.",
         )
-        .color(DESC),
+        .color(kit::pal::text_body()),
     );
     ui.add_space(6.0);
 
@@ -224,7 +224,7 @@ pub fn draw(ui: &mut egui::Ui, key: &str, f: &mut EditForm) -> Option<Gift> {
                 ("Aurora jellies", &mut purse.jellies),
                 ("Treat jar", &mut purse.jar),
             ] {
-                ui.label(RichText::new(label).color(DESC));
+                ui.label(RichText::new(label).color(kit::pal::text_body()));
                 ui.add(egui::DragValue::new(n).range(0..=u32::try_from(MAX_GIFT).unwrap_or(u32::MAX)).speed(1.0));
             }
         });
@@ -252,7 +252,7 @@ pub fn draw(ui: &mut egui::Ui, key: &str, f: &mut EditForm) -> Option<Gift> {
             send = Some(Gift { edit: Some(edit.clone()), ..Gift::default() });
         }
         if ready {
-            ui.label(RichText::new(describe(&edit)).color(DESC));
+            ui.label(RichText::new(describe(&edit)).color(kit::pal::text_body()));
         }
     });
     send

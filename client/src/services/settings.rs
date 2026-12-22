@@ -149,6 +149,10 @@ pub struct BuddySave {
     pub met: Option<Met>,
     /// What it remembers of the player, for its small talk.
     pub memories: Memories,
+    /// The moments it has announced (`Moment::word`), and how many days
+    /// Banada had been opened at each.
+    pub moments_told: Vec<String>,
+    pub moment_days: Vec<u32>,
     /// What it was changed to since (the reroll, or the owner's editor).
     #[serde(skip_serializing_if = "Made::is_unset")]
     pub made: Made,
@@ -537,6 +541,8 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
         extra: read(take("extra")),
         bonus_week: read(take("bonus_week")),
         bonus_days: read(take("bonus_days")),
+        moments_told: read(take("moments_told")),
+        moment_days: read(take("moment_days")),
         today: read(take("today")),
         today_extra: read(take("today_extra")),
         today_played: read(take("today_played")),
@@ -736,7 +742,7 @@ mod tests {
         assert_eq!(load(&tmp.0), Loaded::Ok(s));
         // One from a newer version, or not a theme at all: only the theme
         // falls back.
-        for theme in [r#""aurora""#, "7", "null"] {
+        for theme in [r#""plaid""#, "7", "null"] {
             fs::write(tmp.0.join(FILE), format!(r#"{{"theme": {theme}, "last_page": "mods"}}"#)).unwrap();
             assert_eq!(load(&tmp.0), Loaded::Ok(Settings { last_page: "mods".into(), ..Settings::default() }));
         }

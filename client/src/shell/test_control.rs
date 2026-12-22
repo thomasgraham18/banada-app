@@ -118,7 +118,7 @@ fn one_of<T: Copy>(word: Option<&str>, all: &[T], name: impl Fn(T) -> String, wh
 impl App {
     pub(super) fn run_test_command(&mut self, ctx: &egui::Context) {
         let Ok(Command { id, command }) = self.control.commands.try_recv() else { return };
-        let result = self.test_command(&command);
+        let result = self.test_command(ctx, &command);
         ctx.request_repaint();
         reply(&self.control.folder, &id, result);
     }
@@ -140,7 +140,7 @@ impl App {
         }
     }
 
-    fn test_command(&mut self, command: &str) -> Result<Value, String> {
+    fn test_command(&mut self, ctx: &egui::Context, command: &str) -> Result<Value, String> {
         let mut words = command.split_whitespace();
         let what = words.next().unwrap_or_default();
         let first = words.next();
@@ -195,6 +195,32 @@ impl App {
                 let n: u32 = number(first, MOST_DAYS)?;
                 self.need_buddy()?;
                 buddy::BuddyUi::test_skip_days(&mut self.settings, &mut self.notes, n);
+                self.test_state()
+            }
+            // Growth points, by the days' extra: no stage set by hand stays.
+            "points" => {
+                let n: u32 = number(first, MOST_THINGS)?;
+                self.need_buddy()?;
+                self.settings.update(|s| {
+                    let save = &mut s.buddy;
+                    save.made.stage = None;
+                    save.days = save.days.min(n / banada_core::buddy::DAY_POINTS);
+                    save.extra = n - save.days * banada_core::buddy::DAY_POINTS;
+                });
+                self.test_state()
+            }
+            // The Snow Market only: what has arrived and what rests.
+            "month" => {
+                let month = first.ok_or("Which month? As 2027-03.")?;
+                if !self.games.pretend_month(month) {
+                    return Err(format!("Want a month as 2027-03, not {month}."));
+                }
+                Ok(json!(month))
+            }
+            "theme" => {
+                let theme = one_of(first, &banada_ui::Theme::ALL, |t| t.label().to_lowercase(), "theme")?;
+                self.settings.update(|s| s.theme = theme);
+                banada_ui::switch_theme(ctx, theme);
                 self.test_state()
             }
             "sharing" => {
@@ -305,7 +331,7 @@ impl App {
                 self.test_state()
             }
             "state" => self.test_state(),
-            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, hands <state>, crown [off], winter, state.".into()),
+            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, month <yyyy-mm>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, hands <state>, crown [off], winter, state.".into()),
         }
     }
 

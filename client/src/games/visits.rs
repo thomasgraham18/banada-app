@@ -27,8 +27,8 @@ pub const FRIENDS_FOR_A_HAT: usize = 5;
 const COUNTED: usize = 50;
 /// A visit can be waved at this long (the site's limit too).
 pub const WAVE_SECS: u64 = 7 * 24 * 60 * 60;
-/// Longest name kept of a friend.
-const NAME: usize = 24;
+/// Longest name kept of a friend: room for "Name (@username)".
+const NAME: usize = 68;
 
 /// A visitor by the igloo.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
