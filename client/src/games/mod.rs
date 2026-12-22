@@ -11,6 +11,7 @@
 pub mod blackjack;
 pub mod bricks;
 pub mod economy;
+pub mod finishes;
 pub mod gift;
 pub mod holdem;
 pub mod levels;

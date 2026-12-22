@@ -509,7 +509,8 @@ pub struct Standing {
     pub master: u32,
     /// What their purse shows.
     pub purse: Shells,
-    /// Snow Market things and village decorations they have.
+    /// Snow Market things and village decorations they have, and the finishes
+    /// bought for them.
     pub things: u32,
 }
 

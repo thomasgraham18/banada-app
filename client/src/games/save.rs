@@ -34,6 +34,7 @@ use super::{
     blackjack::Table,
     bricks::BrickSave,
     holdem::PokerSave,
+    finishes::{self, Finishes},
     levels::Rank,
     pulse::world::Run,
     stats::Counted,
@@ -196,6 +197,9 @@ pub struct IglooSave {
     pub poker: PokerSave,
     /// The village decorations on Home.
     pub village: VillageSave,
+    /// The finishes bought for things by the igloo and in the village.
+    #[serde(deserialize_with = "finishes::lenient", skip_serializing_if = "Finishes::is_empty")]
+    pub finishes: Finishes,
     /// Sardines from the fishing hut in `week`.
     pub hut_sardines: u32,
     /// The file was changed outside Banada at some point.
@@ -439,6 +443,7 @@ impl Igloo {
         if !everything {
             new = IglooSave {
                 village: save.village.clone(),
+                finishes: save.finishes.clone(),
                 shells: save.shells,
                 helped: save.helped,
                 sardines: save.sardines,

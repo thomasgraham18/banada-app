@@ -6,7 +6,7 @@
 use banada_core::{buddy::Standing, shells::Shells};
 use serde::{Deserialize, Serialize};
 
-use super::{bricks, save::IglooSave};
+use super::{bricks, finishes, save::IglooSave};
 
 /// The last level of a climb.
 pub const TOP: u32 = Standing::TOP;
@@ -51,13 +51,13 @@ impl Rank {
 }
 
 /// The kinds of Snow Market things owned and village decorations built,
-/// each once. What is used up by using it is never kept, so never counts.
+/// each once, and every finish bought for one. What is used up by using it is never kept, so never counts.
 pub fn things(save: &IglooSave) -> u32 {
     fn kinds<T: PartialEq>(of: &[T]) -> usize {
         of.iter().enumerate().filter(|(i, t)| !of[..*i].contains(t)).count()
     }
     let village = &save.village;
-    u32::try_from(kinds(&save.owned) + kinds(&village.owned) + kinds(&village.built)).unwrap_or(u32::MAX)
+    u32::try_from(kinds(&save.owned) + kinds(&village.owned) + kinds(&village.built)).unwrap_or(u32::MAX).saturating_add(finishes::bought(save))
 }
 
 /// What friends are told: the card's post carries it.
