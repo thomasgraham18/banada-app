@@ -479,7 +479,7 @@ impl FriendsTable {
             Walrus::Calm
         };
         let walrus_wide = h * 0.23 * 1.15;
-        igloo_art::paint_walrus(&painter, pos2(middle, edge), walrus_wide, face, Default::default());
+        igloo_art::paint_walrus(&painter, pos2(middle, edge), walrus_wide, face, super::at_the_table(ui, desk.moves));
         kit::paint::neon_line(&painter, vec![pos2(rect.left() + 20.0, edge), pos2(rect.right() - 20.0, edge)], 3.0, kit::pal::violet());
         let left = middle + walrus_wide / 2.0 + 24.0;
         let galley = painter.layout(walrus_says(answer, busy), text(13.0), kit::pal::text(), (rect.right() - left - 36.0).min(260.0));

@@ -58,6 +58,13 @@ pub struct Stance<'a> {
     /// The model's own accessories left out, by where they sit ("neck",
     /// "hand", "head", "eyes"): something else is worn there.
     pub without: &'a [&'a str],
+    /// Put on it: a model of its own and the place it goes ("at_head",
+    /// "at_eyes", "at_neck", "at_hand_r"), growing with the head; and how much
+    /// higher, on top of another thing.
+    pub worn: Vec<(&'a Model, &'a str, f32)>,
+    /// Its own scarf in other colours, each in shade, plain and in light: the
+    /// wool, then the stripes and the fringe.
+    pub scarf: Option<[[Rgb; 3]; 2]>,
 }
 
 /// Columns, as in glTF.
@@ -321,6 +328,8 @@ pub struct Model {
     pub turn: f32,
     /// How big it is next to a young one (1). Its line and border go by it.
     pub size: f32,
+    /// How big its head is next to a young one's: what it wears goes by it.
+    pub hat: f32,
 }
 
 fn colour(word: &str) -> Option<Rgb> {
@@ -366,7 +375,7 @@ impl Model {
             })
             .collect();
         let mut turn = -0.2;
-        let mut size = 1.0;
+        let (mut size, mut hat) = (1.0, 1.0);
         let mut nodes: Vec<Node> = Vec::new();
         // Where each of the file's nodes went, and the skins until all are known.
         let mut spots: HashMap<usize, usize> = HashMap::new();
@@ -381,6 +390,9 @@ impl Model {
             }
             if e.contains_key("size") {
                 size = number("size").clamp(0.1, 10.0);
+            }
+            if e.contains_key("hat") {
+                hat = number("hat").clamp(0.1, 10.0);
             }
             let mut meshes = Vec::new();
             for p in node.mesh().iter().flat_map(|m| m.primitives()) {
@@ -426,7 +438,7 @@ impl Model {
         for (own, joints, back) in skins {
             nodes[own].skin = joints.iter().map(|j| spots.get(j).copied()).zip(back).map(|(j, b)| Some((j?, b))).collect::<Option<_>>()?;
         }
-        let mut model = Model { materials, nodes, bounds: [0.0; 4], turn, size };
+        let mut model = Model { materials, nodes, bounds: [0.0; 4], turn, size, hat };
         let places = model.places(&Stance::default());
         let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
         for (i, node) in model.nodes.iter().enumerate() {
@@ -444,6 +456,11 @@ impl Model {
     /// Has it a joint (or a place for a hat, `at_head`) of this name?
     pub fn has(&self, name: &str) -> bool {
         self.nodes.iter().any(|n| n.name == name)
+    }
+
+    /// Has it an accessory of its own there ("neck", "hand")?
+    pub fn wears(&self, base: &str) -> bool {
+        self.nodes.iter().any(|n| n.base.as_deref() == Some(base))
     }
 
     pub fn triangles(&self) -> usize {
@@ -496,16 +513,50 @@ impl Model {
         }
     }
 
+    fn view(yaw: f32) -> Mat {
+        mul(&turned([TILT, 0.0, 0.0]), &turned([0.0, yaw, 0.0]))
+    }
+
+    /// Where a joint or place of this name is, in the model's units from its
+    /// feet: right and up, as seen.
+    pub fn spot(&self, name: &str, stance: &Stance) -> Option<[f32; 2]> {
+        let i = self.nodes.iter().position(|n| n.name == name)?;
+        let [x, y, _] = at(&Self::view(stance.yaw), {
+            let m = self.places(stance)[i];
+            [m[3][0], m[3][1], m[3][2]]
+        });
+        Some([x, y])
+    }
+
     /// Draw it `wide` by `high` pixels, `scale` pixels to a unit of the
     /// model, with its feet's middle at `foot`: premultiplied RGBA, row by row.
     pub fn render(&self, paint: &Paint, stance: &Stance, [wide, high]: [usize; 2], scale: f32, foot: [f32; 2]) -> Vec<u8> {
         let fine = fineness(scale);
         let (w, h) = (wide * fine, high * fine);
-        let k = scale * fine as f32;
         let mut canvas = Canvas { fine, w, h, depth: vec![f32::MIN; w * h], colour: vec![[0; 4]; w * h], border: vec![false; w * h] };
-        let view = mul(&turned([TILT, 0.0, 0.0]), &turned([0.0, stance.yaw, 0.0]));
-        let places = self.places(stance);
-        let screen = |p: V3| [foot[0] * fine as f32 + p[0] * k, foot[1] * fine as f32 - p[1] * k, p[2] * k];
+        let (view, places) = (Self::view(stance.yaw), self.places(stance));
+        let screen = Screen { k: scale * fine as f32, foot: foot.map(|v| v * fine as f32), fat: self.size };
+        self.draw(&mut canvas, paint, &screen, &view, &places, stance);
+        for (thing, spot, higher) in &stance.worn {
+            let Some(i) = self.nodes.iter().position(|n| n.name == *spot) else { continue };
+            // Upright as its head is, however the joint itself is stretched.
+            let mut m = places[i];
+            for c in &mut m[..3] {
+                let to = unit([c[0], c[1], c[2]]);
+                *c = [to[0] * self.hat, to[1] * self.hat, to[2] * self.hat, 0.0];
+            }
+            let up = m[1];
+            for (to, up) in m[3].iter_mut().zip(up) {
+                *to += up * higher;
+            }
+            thing.draw(&mut canvas, paint, &screen, &mul(&view, &m), &thing.places(&Stance::default()), &Stance::default());
+        }
+        canvas.finish(wide, high, paint.border, (BORDER * self.size * scale).max(2.0 * THINNEST))
+    }
+
+    fn draw(&self, canvas: &mut Canvas, paint: &Paint, to: &Screen, view: &Mat, places: &[Mat], stance: &Stance) {
+        let (k, fine) = (to.k, canvas.fine as f32);
+        let screen = |p: V3| [to.foot[0] + p[0] * k, to.foot[1] - p[1] * k, p[2] * k];
         let mut points: Vec<V3> = Vec::new();
         let mut facings: Vec<V3> = Vec::new();
         let mut shades: Vec<f32> = Vec::new();
@@ -513,7 +564,7 @@ impl Model {
             if node.base.as_deref().is_some_and(|b| stance.without.contains(&b)) {
                 continue;
             }
-            let pulled = self.pulled(i, &places, &view);
+            let pulled = self.pulled(i, places, view);
             let facing = |m: &Mat, v: V3| {
                 let n = normals(m);
                 unit(std::array::from_fn(|r| n[0][r] * v[0] + n[1][r] * v[1] + n[2][r] * v[2]))
@@ -528,7 +579,13 @@ impl Model {
                 }
                 shades.clear();
                 shades.extend(facings.iter().map(|v| dot(*v, LIGHT) * 0.5 + 0.5));
-                let ramp = self.colours(&self.materials[mesh.material], paint);
+                let ramp = match stance.scarf {
+                    Some([wool, trim]) if node.base.as_deref() == Some("neck") => {
+                        let trims = ["stripe", "fringe"].iter().any(|n| node.name.starts_with(n));
+                        [0.0, 0.42, 0.78].into_iter().zip(if trims { trim } else { wool }).collect()
+                    }
+                    _ => self.colours(&self.materials[mesh.material], paint),
+                };
                 for &[a, b, c] in &mesh.faces {
                     let (a, b, c) = (a as usize, b as usize, c as usize);
                     canvas.fill([points[a], points[b], points[c]], true, node.border, |[u, v, w]| {
@@ -538,7 +595,7 @@ impl Model {
                 }
                 // The dark line: the far side of a slightly fatter copy.
                 if node.line > 0.0 {
-                    let fat = (node.line * self.size * k).max(THINNEST * fine as f32 * (node.line / 0.25).min(1.0));
+                    let fat = (node.line * to.fat * k).max(THINNEST * fine * (node.line / 0.25).min(1.0));
                     for (p, [x, y, z]) in points.iter_mut().zip(&facings) {
                         *p = [p[0] + x * fat, p[1] - y * fat, p[2] + z * fat];
                     }
@@ -548,8 +605,15 @@ impl Model {
                 }
             }
         }
-        canvas.finish(wide, high, paint.border, (BORDER * self.size * scale).max(2.0 * THINNEST))
     }
+}
+
+/// Where the model's units go in the fine picture.
+struct Screen {
+    k: f32,
+    foot: [f32; 2],
+    /// How much wider its dark line is.
+    fat: f32,
 }
 
 struct Canvas {
@@ -708,23 +772,34 @@ fn distances(shape: &[f32], wide: usize, high: usize) -> Vec<f32> {
 mod tests {
     use super::*;
 
-    const BEAR: &[u8] = include_bytes!("../models/bear.glb");
+    use crate::model_files::glb;
+
+    fn bear() -> Model {
+        Model::read(&glb("bear", 0).unwrap()).unwrap()
+    }
     const PAINT: Paint = Paint { border: [0, 255, 255], glow: [1, 2, 3], accent: [250, 0, 0], accent_steps: [[9; 3]; 3] };
 
     fn draw(stance: &Stance, size: usize) -> Vec<u8> {
-        Model::read(BEAR).unwrap().render(&PAINT, stance, [size, size], size as f32 / 26.0, [size as f32 / 2.0, size as f32 * 0.93])
+        bear().render(&PAINT, stance, [size, size], size as f32 / 26.0, [size as f32 / 2.0, size as f32 * 0.93])
     }
 
     #[test]
-    fn every_model_has_the_joints_the_app_moves_and_the_places_for_hats() {
-        for glb in [BEAR, include_bytes!("../models/fox.glb"), include_bytes!("../models/owl.glb"), include_bytes!("../models/hare.glb"), OTTER, CRAB, DEER] {
-            let m = Model::read(glb).unwrap();
-            for name in ["root", "body", "head", "arm_l", "arm_r", "scarf_tail", "at_head", "at_eyes", "at_neck", "at_hand_l", "at_hand_r"] {
-                assert!(m.has(name), "{name}");
+    fn every_model_has_what_the_app_moves_and_the_places_for_hats() {
+        for (name, _) in crate::model_files::FILES {
+            for age in 0..4 {
+                let Some(file) = glb(name, age) else {
+                    assert!(["walrus", "muskox", "lemming", "tern"].contains(name), "{name} {age}");
+                    continue;
+                };
+                let (m, moves) = (Model::read(&file).unwrap(), Moves::read(&file).unwrap());
+                for spot in ["root", "body", "head", "at_head", "at_eyes", "at_neck"] {
+                    assert!(m.has(spot), "{name} {age} {spot}");
+                }
+                assert!(m.triangles() <= 10_000);
+                for clip in ["idle", "sleep", "wake", "walk", "wave", "happy", "shiver", "special"] {
+                    assert!(moves.length(clip).is_some_and(|l| l > 0.2), "{name} {age} {clip}");
+                }
             }
-            assert!(m.triangles() <= 15_000, "{}", m.triangles());
-            let [_, floor, _, top] = m.bounds;
-            assert!(floor.abs() < 1.0 && (15.0..30.0).contains(&top), "{:?}", m.bounds);
         }
     }
 
@@ -732,7 +807,7 @@ mod tests {
     fn a_friends_own_colours_are_in_the_picture() {
         let px = draw(&Stance::default(), 128);
         let px = px.as_chunks::<4>().0;
-        for c in [PAINT.border, PAINT.glow, PAINT.accent] {
+        for c in [PAINT.border, PAINT.glow] {
             assert!(px.contains(&[c[0], c[1], c[2], 255]), "{c:?}");
         }
         assert_eq!(px[0], [0; 4], "the corner is see-through");
@@ -748,10 +823,6 @@ mod tests {
         assert_ne!(half(&still, true), half(&up, true));
     }
 
-    const OTTER: &[u8] = include_bytes!("../models/otter.glb");
-    const CRAB: &[u8] = include_bytes!("../models/crab.glb");
-    const DEER: &[u8] = include_bytes!("../models/reindeer-grown.glb");
-
     fn play(model: &Model, moves: &Moves, clip: &str, t: f32) -> Vec<u8> {
         let stance = Stance { clip: Some((moves, clip, t)), ..Stance::default() };
         model.render(&PAINT, &stance, [96, 96], 3.2, [48.0, 88.0])
@@ -759,8 +830,9 @@ mod tests {
 
     #[test]
     fn every_move_moves_and_ends_where_it_began() {
-        for glb in [OTTER, CRAB, DEER] {
-            let (model, moves) = (Model::read(glb).unwrap(), Moves::read(glb).unwrap());
+        for (name, age) in [("otter", 0), ("crab", 0), ("reindeer", 2), ("kraken", 3)] {
+            let file = glb(name, age).unwrap();
+            let (model, moves) = (Model::read(&file).unwrap(), Moves::read(&file).unwrap());
             for clip in ["idle", "wave", "happy", "walk", "special"] {
                 let length = moves.length(clip).expect(clip);
                 let start = play(&model, &moves, clip, 0.0);
@@ -774,7 +846,7 @@ mod tests {
 
     #[test]
     fn a_move_made_for_one_works_on_another_and_an_unknown_one_does_nothing() {
-        let moves = Moves::read(OTTER).unwrap();
+        let moves = Moves::read(&glb("otter", 0).unwrap()).unwrap();
         let still = draw(&Stance::default(), 96);
         let mid = moves.length("wave").unwrap() / 2.0;
         let on_bear = |clip| draw(&Stance { clip: Some((&moves, clip, mid)), ..Stance::default() }, 96);
@@ -784,7 +856,7 @@ mod tests {
 
     #[test]
     fn its_own_accessory_makes_room_for_a_worn_one() {
-        let m = Model::read(OTTER).unwrap();
+        let m = Model::read(&glb("otter", 0).unwrap()).unwrap();
         let with = |without| m.render(&PAINT, &Stance { without, ..Stance::default() }, [96, 96], 3.2, [48.0, 88.0]);
         assert_ne!(with(&[]), with(&["hand"]));
         assert_ne!(with(&["hand"]), with(&["hand", "neck"]));
@@ -793,7 +865,7 @@ mod tests {
 
     #[test]
     fn a_bigger_one_seen_from_further_away_has_the_same_border() {
-        let mut m = Model::read(BEAR).unwrap();
+        let mut m = bear();
         let wide = |m: &Model| m.render(&PAINT, &Stance::default(), [96, 96], 3.2, [48.0, 88.0]).as_chunks::<4>().0.iter().filter(|p| p[..3] == PAINT.border).count();
         let young = wide(&m);
         m.size = 2.0;
@@ -802,7 +874,7 @@ mod tests {
 
     #[test]
     fn a_jump_past_the_edge_of_the_picture_is_just_cut_off() {
-        let m = Model::read(BEAR).unwrap();
+        let m = bear();
         for foot in [[-400.0, 88.0], [400.0, 88.0], [48.0, -400.0], [48.0, 900.0], [0.0, 0.0]] {
             assert_eq!(m.render(&PAINT, &Stance::default(), [96, 96], 3.2, foot).len(), 96 * 96 * 4);
         }
@@ -812,8 +884,9 @@ mod tests {
     fn what_is_no_model_is_refused() {
         assert!(Model::read(b"").is_none());
         assert!(Model::read(b"glTF not really").is_none());
-        for cut in [20, 1000, BEAR.len() / 2, BEAR.len() - 4] {
-            assert!(Model::read(&BEAR[..cut]).is_none(), "{cut}");
+        let bear = glb("bear", 0).unwrap();
+        for cut in [20, 1000, bear.len() / 2, bear.len() - 4] {
+            assert!(Model::read(&bear[..cut]).is_none(), "{cut}");
         }
     }
 

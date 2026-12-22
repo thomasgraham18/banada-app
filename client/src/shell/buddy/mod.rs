@@ -41,7 +41,8 @@ use banada_ui::{
     buddy::{self as art, Dressed, Hat},
     igloo_art, Item,
     space, text, text_strong,
-    sprite::Pose,
+    buddy3d,
+    sprite::{Play, Pose},
     wheel::Wheel,
 };
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, Pos2, Rect, Response, RichText, Sense, Stroke, Vec2};
@@ -83,7 +84,7 @@ const MILESTONES: [u32; 10] = [10, 25, 50, 150, 200, 300, 365, 500, 750, 1000];
 /// While something is installed, its words change this often.
 const NEW_WORDS: Duration = Duration::from_secs(40);
 /// Its little hops when it is petted.
-const PETTED: Duration = Duration::from_millis(900);
+const PETTED: Duration = Duration::from_millis(1000);
 
 /// The scene when it turns Starborn, and the gap after which it was left.
 const REVEAL: Duration = Duration::from_secs(6);
@@ -104,8 +105,6 @@ const DOZE_AFTER: Duration = Duration::from_secs(10 * 60);
 const SLEEPY_DOZES_AFTER: Duration = Duration::from_secs(4 * 60);
 /// On its first day it takes much longer.
 const FIRST_DAY_DOZES_AFTER: Duration = Duration::from_secs(20 * 60);
-/// Its stretch after a doze, in seconds.
-const STRETCH: f32 = 0.6;
 
 /// How the buddy feels: a friendlier status light.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -300,6 +299,17 @@ fn met(seed: &str, done: quiz::Done, hatched: bool, taken: &[Species]) -> Met {
             aura: Aura::of(seed),
         },
     }
+}
+
+/// The time that moves a buddy: it breathes, and its aura drifts. Asks for the
+/// next picture of it too. `None`: nothing should move. For the one or two a
+/// page is about; a list of them uses `aura_time`.
+pub fn alive(ui: &egui::Ui, d: &Dressed, moves: bool) -> Option<f64> {
+    if !moves || !ui.input(|i| i.focused) {
+        return None;
+    }
+    ui.ctx().request_repaint_after(Duration::from_secs_f64(1.0 / buddy3d::FRAMES));
+    aura_time(ui, d, moves).or_else(|| Some(ui.input(|i| i.time)))
 }
 
 /// The time that moves a buddy's aura; asks for the next picture of it too.
@@ -1096,12 +1106,10 @@ impl BuddyUi {
         if moves && focused {
             act = self.act(time, &dressed, size);
             if let Some(t) = self.petted.map(|at| at.elapsed().as_secs_f32() / PETTED.as_secs_f32()).filter(|t| *t < 1.0) {
-                let lift = 9.0 * ((t * 3.0).fract() * std::f32::consts::PI).sin();
-                act = Act { lift, next: 1.0 / 30.0, ..Act::default() };
+                act = Act { play: Some((Play::Happy, f64::from(t * PETTED.as_secs_f32()))), ..Act::default() };
             }
-            if let Some(t) = self.woke.map(|at| at.elapsed().as_secs_f32() / STRETCH).filter(|t| *t < 1.0) {
-                act.scale.y *= 1.0 + 0.12 * (t * std::f32::consts::PI).sin();
-                act.next = 1.0 / 30.0;
+            if let Some(since) = self.woke.map(|at| at.elapsed().as_secs_f64()).filter(|t| *t < buddy3d::length(&dressed, Play::Wake)) {
+                act = Act { play: Some((Play::Wake, since)), ..Act::default() };
             }
             ui.ctx().request_repaint_after(Duration::from_secs_f64(act.next));
         }
@@ -1124,9 +1132,10 @@ impl BuddyUi {
         let pose = Pose {
             // It faces the igloo.
             flip: act.away == act.turned,
-            alpha: if asleep { 0.55 } else { 1.0 },
+            alpha: if asleep { 0.85 } else { 1.0 },
             angle: act.angle,
             scale: act.scale,
+            play: act.play,
         };
         let foot = standing(&dressed, pos2(x, ground - act.lift * k), drawn);
         // The angel it made lies under it; the rest is in front.
@@ -1137,10 +1146,10 @@ impl BuddyUi {
         };
         extra(true);
         if let Some(t) = reveal {
-            art::paint_reveal(ui.painter(), &dressed, foot, 92.0 * k, pose, aura_time(ui, &dressed, moves), t);
+            art::paint_reveal(ui.painter(), &dressed, foot, 92.0 * k, pose, alive(ui, &dressed, moves), t);
             ui.ctx().request_repaint();
         } else {
-            art::paint_stage(ui.painter(), &dressed, foot, 92.0 * k, pose, aura_time(ui, &dressed, moves));
+            art::paint_stage(ui.painter(), &dressed, foot, 92.0 * k, pose, alive(ui, &dressed, moves));
         }
         extra(false);
         // A parcel stays on the ground while its owner dances.
@@ -1283,7 +1292,7 @@ impl BuddyUi {
 
     /// Up to date and awake: a habit now and then, and every third 7 seconds
     /// a trick, if the treat jar taught it one.
-    fn potter(&self, time: f64, size: f32) -> Act {
+    fn potter(&self, time: f64, d: &Dressed, size: f32) -> Act {
         #[cfg(debug_assertions)]
         if let Some((habit, at)) = self.preview_habit {
             return Act { next: 60.0, ..Self::habit(habit, at * potter::length(habit), size, 60.0) };
@@ -1310,6 +1319,12 @@ impl BuddyUi {
         let mut act = if clash { Act { next: rest, ..Act::default() } } else { Self::habit(habit, at as f32, size, rest) };
         if self.rink && habit == potter::SHUFFLE {
             act = act.glide(at as f32 / potter::length(habit));
+        }
+        // What only its species does, now and then between the habits.
+        let since = time % 21.0 - 4.0;
+        let special = buddy3d::length(d, Play::Special);
+        if act.extra.is_none() && (0.0..special).contains(&since) && at - since >= length && at - since + special <= every {
+            act.play = Some((Play::Special, since));
         }
         if tricks {
             if to_window(time) > 21.0 - trick {
@@ -1364,66 +1379,35 @@ impl BuddyUi {
             let at = time % every;
             if at < len { Ok((at / len) as f32) } else { Err(every - at) }
         };
-        let bump = |t: f32| (t * std::f32::consts::PI).sin();
+        // A move, once every `every` seconds.
+        let once = |play: Play, every: f64| Some((play, time % every)).filter(|(_, at)| *at < buddy3d::length(d, play));
         match self.mood {
             Mood::Installing(_) => {
-                // Back and forth along the line, with a waddle.
+                // Back and forth along the line.
                 let t = (time / 9.0).fract() as f32;
                 let there = if t < 0.5 { t * 2.0 } else { 2.0 - t * 2.0 };
                 act.x = -40.0 + 110.0 * there;
                 act.away = t < 0.5;
-                act.angle = (time as f32 * 9.0).sin() * 0.06;
+                act.play = Some((Play::Walk, time));
                 act.next = FRAME;
             }
             Mood::UpToDate if self.asleep() => {
-                // Breathing, slowly: a few frames a second are plenty.
-                act.scale.y = 1.0 + 0.02 * (time as f32 * 1.4).sin();
+                act.play = Some((Play::Sleep, time));
                 act.next = 0.1;
             }
             Mood::FriendIn => {
                 // Turned to the visitor, waving.
                 act.away = true;
-                match beat(3.0, 1.2) {
-                    Ok(t) => {
-                        act.angle = 0.14 * (t * 3.0 * std::f32::consts::TAU).sin() * bump(t);
-                        act.next = FRAME;
-                    }
-                    Err(wait) => act.next = wait,
-                }
+                act.play = once(Play::Wave, 4.0);
             }
-            Mood::Broke => match beat(5.0, 0.5) {
-                Ok(t) => {
-                    act.x = (t * 40.0).sin() * 2.0 * (1.0 - t);
-                    act.next = FRAME;
-                }
-                Err(wait) => act.next = wait,
-            },
-            Mood::UpToDate => return self.potter(time, size),
+            Mood::Broke => act.play = (time % 5.0 < 1.5).then_some((Play::Shiver, time)),
+            Mood::UpToDate => return self.potter(time, d, size),
             // Every third time a trick from the treat jar, if it knows one.
             _ if self.jar >= Trick::ALL[0].at() && (time / 7.0) as u64 % 3 == 2 => match beat(7.0, f64::from(tricks::LENGTH)) {
                 Ok(t) => act = self.trick(time, t, size),
                 Err(wait) => act.next = wait,
             },
-            _ => match beat(7.0, 0.7) {
-                Ok(t) => {
-                    // Older ones know more tricks.
-                    let tricks = match d.stage {
-                        Stage::Hatchling => 1,
-                        Stage::Fledgling => 2,
-                        Stage::Grown => 4,
-                        Stage::Elder => 5,
-                    };
-                    match (time / 7.0) as u64 % tricks {
-                        0 => act.lift = 12.0 * bump(t),
-                        1 => act.angle = 0.16 * (t * std::f32::consts::TAU).sin(),
-                        2 => act.away = t < 0.8,
-                        3 => act.scale = vec2(1.0 + 0.10 * bump(t), 1.0 - 0.14 * bump(t)),
-                        _ => act.lift = 14.0 * bump((t * 2.0).fract()),
-                    }
-                    act.next = FRAME;
-                }
-                Err(wait) => act.next = wait,
-            },
+            _ => act.play = once(if (time / 7.0) as u64 % 2 == 0 { Play::Happy } else { Play::Special }, 7.0),
         }
         act
     }
@@ -1439,9 +1423,8 @@ impl BuddyUi {
         painter.hline(rect.x_range(), rect.top() + 0.5, Stroke::new(1.0, kit::look().line));
         // 44 whatever its age, or a hatchling would be a dot.
         let asleep = self.asleep();
-        let pose = Pose { alpha: if asleep { 0.6 } else { 1.0 }, ..Pose::default() };
         let foot = pos2(rect.left() + 20.0, rect.bottom());
-        art::paint_buddy(painter, &dressed, foot, 44.0, pose);
+        buddy3d::paint_head(painter, &dressed, Rect::from_center_size(foot - vec2(0.0, 28.0), Vec2::splat(40.0)), if asleep { 0.75 } else { 1.0 });
         paint_prop(painter, self.mood, self.visitor.as_ref(), foot - vec2(0.0, 6.0), 44.0, 0.45, asleep);
         let save = &settings.get().buddy;
         let x = rect.left() + 60.0;
@@ -1479,12 +1462,11 @@ impl BuddyUi {
             painter.rect_filled(rect, 0, kit::accent().gamma_multiply(0.07));
         }
         let asleep = self.asleep();
-        let pose = Pose { alpha: if asleep { 0.6 } else { 1.0 }, ..Pose::default() };
         // A little left of the middle: what it holds is on its right.
         // Centred when nothing is beside it.
         let beside = asleep || matches!(self.mood, Mood::Update(_) | Mood::FriendIn | Mood::ServerAsleep | Mood::Broke);
         let foot = rect.center_bottom() - vec2(if beside { 8.0 } else { 0.0 }, 2.0);
-        art::paint_buddy(painter, &dressed, foot, 44.0, pose);
+        buddy3d::paint_head(painter, &dressed, Rect::from_center_size(foot - vec2(0.0, 28.0), Vec2::splat(40.0)), if asleep { 0.75 } else { 1.0 });
         paint_prop(painter, self.mood, self.visitor.as_ref(), foot - vec2(0.0, 6.0), 44.0, 0.45, asleep);
         let save = &settings.get().buddy;
         let mut words = format!("{} · {} · day {}", save.name, self.doing().to_lowercase(), save.days.max(1));
@@ -1768,7 +1750,7 @@ fn found(ui: &mut egui::Ui, settings: &Settings, moves: bool) -> bool {
         answers: &answers,
         words: "\"That's it! That's what I was missing.\"",
         grown: 1.0,
-        time: aura_time(ui, &dressed, moves),
+        time: alive(ui, &dressed, moves),
         foot: 72.0,
     };
     met::screen(ui, &scene, |ui| {
@@ -1827,6 +1809,8 @@ struct Act {
     away: bool,
     /// Turned around by a trick.
     turned: bool,
+    /// The move it makes, and how far into it. `None`: it just stands.
+    play: Option<(Play, f64)>,
     /// What a habit brought out.
     extra: Option<potter::Extra>,
     /// Seconds until it moves again.
@@ -1835,7 +1819,7 @@ struct Act {
 
 impl Default for Act {
     fn default() -> Self {
-        Act { x: 0.0, lift: 0.0, angle: 0.0, scale: Vec2::splat(1.0), away: false, turned: false, extra: None, next: 60.0 }
+        Act { x: 0.0, lift: 0.0, angle: 0.0, scale: Vec2::splat(1.0), away: false, turned: false, play: None, extra: None, next: 60.0 }
     }
 }
 
@@ -1909,8 +1893,8 @@ fn arrived(visitor: Option<&Friend>) -> Dressed {
 
 /// Where the drawing's bottom middle goes so the buddy stands on `ground`:
 /// its feet are a little above its drawing's edge.
-pub fn standing(d: &Dressed, ground: Pos2, size: f32) -> Pos2 {
-    ground + vec2(0.0, art::feet(d, size))
+pub fn standing(_: &Dressed, ground: Pos2, size: f32) -> Pos2 {
+    ground + vec2(0.0, art::feet(size))
 }
 
 /// What it holds or shows beside itself, placed as on the moods board

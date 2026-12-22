@@ -3,7 +3,6 @@
 //! The player's own buddy never leaves home.
 
 use std::{
-    f32::consts::{PI, TAU},
     time::{Duration, Instant},
 };
 
@@ -11,11 +10,12 @@ use banada_core::buddy::Temper;
 use banada_ui::{
     self as kit,
     buddy::{self as art, Dressed},
-    sprite::Pose,
+    buddy3d,
+    sprite::{Play, Pose},
 };
 use eframe::egui::{self, pos2, Align2, Rect, Sense};
 
-use super::{aura_time, jam, standing, Act, Mood};
+use super::{alive, jam, standing, Act, Mood};
 use crate::services::friends::Sent;
 use crate::games::{
     save::{Igloo, IglooSave},
@@ -77,31 +77,18 @@ impl Pair {
         }
     }
 
-    /// What the visitor does at this time. `size`: how large it is drawn.
-    fn act(self, time: f64, size: f32) -> Act {
-        const FRAME: f64 = 1.0 / 30.0;
-        let mut act = Act { next: FRAME, ..Act::default() };
-        // `len` seconds of movement, once every `every`.
-        let beat = |every: f64, len: f64| -> Result<f32, f64> {
-            let at = time % every;
-            if at < len { Ok((at / len) as f32) } else { Err(every - at) }
+    /// What the visitor does at this time.
+    fn act(self, time: f64, d: &Dressed) -> Act {
+        // A move, once every `every` seconds.
+        let once = |play: Play, every: f64| Some((play, time % every)).filter(|(_, at)| *at < buddy3d::length(d, play));
+        let play = match self {
+            Pair::Nap => Some((Play::Sleep, time)),
+            Pair::Watch | Pair::QuietSit | Pair::Staring => None,
+            Pair::DoubleTrouble | Pair::Mischief => once(Play::Happy, 5.0),
+            Pair::Talkers | Pair::Stories => once(Play::Wave, 5.0),
+            Pair::Inspecting | Pair::Snowballs => once(Play::Special, 8.0),
         };
-        let moving = match self {
-            Pair::Nap | Pair::Watch | Pair::QuietSit => {
-                // Breathing.
-                act.scale.y = 1.0 + 0.02 * (time as f32 * 1.4 + 2.0).sin();
-                act.next = 0.1;
-                return act;
-            }
-            Pair::Staring => return Act::default(),
-            Pair::DoubleTrouble | Pair::Mischief => beat(5.0, 0.8).map(|t| act.lift = 0.13 * size * (t * 2.0 * PI).sin().abs()),
-            Pair::Talkers | Pair::Stories => beat(3.5, 1.0).map(|t| act.angle = 0.09 * (t * 2.0 * TAU).sin() * (t * PI).sin()),
-            Pair::Inspecting | Pair::Snowballs => beat(6.0, 1.2).map(|t| act.angle = -0.14 * (t * PI).sin()),
-        };
-        if let Err(wait) = moving {
-            act.next = wait;
-        }
-        act
+        Act { play, ..Act::default() }
     }
 
     /// What they did, told afterwards.
@@ -165,19 +152,20 @@ pub fn paint(ui: &mut egui::Ui, guest: &Guest, crown: bool, host: &Dressed, mood
     let act = match () {
         _ if !moves => Act::default(),
         _ if jams => jam::act(time, &dressed, size),
-        _ => pair.act(time, size),
+        _ => pair.act(time, &dressed),
     };
     if moves {
         ui.ctx().request_repaint_after(Duration::from_secs_f64(act.next));
     }
     let pose = Pose {
         flip: faces_left != act.away,
-        alpha: if pair.asleep() && !jams { 0.7 } else { 1.0 },
+        alpha: if pair.asleep() && !jams { 0.85 } else { 1.0 },
         angle: act.angle,
         scale: act.scale,
+        play: act.play,
     };
     let foot = standing(&dressed, pos2(x + act.x * k, ground.y - act.lift * k), size);
-    art::paint_stage(ui.painter(), &dressed, foot, SIZE * k, pose, aura_time(ui, &dressed, moves));
+    art::paint_stage(ui.painter(), &dressed, foot, SIZE * k, pose, alive(ui, &dressed, moves));
     if jams {
         jam::paint_notes(ui.painter(), &dressed, pos2(x, ground.y), size, moves.then_some(time));
     }

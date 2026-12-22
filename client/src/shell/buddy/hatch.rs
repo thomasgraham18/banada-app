@@ -98,7 +98,7 @@ impl Hatch {
             answers,
             words: &lines::first_words(&dressed.buddy, answers),
             grown: self.stepping_out(ui, moves),
-            time: super::aura_time(ui, dressed, moves),
+            time: super::alive(ui, dressed, moves),
             foot: 172.0,
         };
         met::screen(ui, &scene, |ui| {
@@ -256,7 +256,7 @@ impl Hatch {
         // Its aura reaches one and a half times its height.
         let foot = rect.center() + vec2(0.0, 82.0 * k);
         let pose = Pose { scale: Vec2::splat(grown.max(0.05)), alpha: grown.max(0.2), ..Pose::default() };
-        art::paint_stage(ui.painter(), dressed, foot, 150.0 * k, pose, super::aura_time(ui, dressed, moves));
+        art::paint_stage(ui.painter(), dressed, foot, 150.0 * k, pose, super::alive(ui, dressed, moves));
 
         ui.add_space(space::S);
         let mut tags = vec![

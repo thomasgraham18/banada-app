@@ -12,6 +12,8 @@ serde.workspace = true
 serde_json.workspace = true
 # The 3D buddies' files (GLB, from Blender). Only the reader: no pictures, no downloads.
 gltf = { version = "1.4.1", default-features = false, features = ["utils", "names", "extras"] }
+# Their packing.
+miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-alloc"] }
 resvg = { version = "0.51.0", default-features = false, features = ["fontdb"] }
 
 [dev-dependencies]

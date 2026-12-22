@@ -383,7 +383,9 @@ fn try_on(painter: &Painter, rect: Rect, item: Item, desk: &Desk) {
         }
         _ => {
             let ground = ground - 14.0;
-            art::paint_stage(painter, &d, buddy::standing(&d, pos2(middle, ground), 100.0 * d.relative_size()), 100.0, Default::default(), None);
+            // Antlers under a tall hat still stay in the frame.
+            let full = ((ground - rect.top() - 10.0) / (kit::buddy3d::tall(&d) * d.relative_size())).min(100.0);
+            art::paint_stage(painter, &d, buddy::standing(&d, pos2(middle, ground), full * d.relative_size()), full, Default::default(), None);
             let galley = painter.layout_no_wrap(desk.name(), text_strong(16.0), kit::pal::warm_white());
             let at = pos2(middle - galley.size().x / 2.0, ground + 8.0);
             name_frame(painter, Rect::from_min_size(at, galley.size()));
