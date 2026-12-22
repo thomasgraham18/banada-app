@@ -67,6 +67,7 @@ use std::{
 use banada_core::{
     doorbell::{self, Stamp},
     manifest::{is_safe_id, RelPath},
+    voice::VoicePlay,
 };
 use tiny_http::Method;
 
@@ -202,6 +203,11 @@ const NAMES_PER_IP_PER_HOUR: u32 = 20;
 /// Questions to Mojang per friend per hour.
 const LOOKUPS_PER_HOUR: usize = 10;
 const MAX_NAME_BYTES: usize = 256;
+/// `/voice` is a button press: the bot searches and joins for each one.
+const PLAYS_PER_HOUR: u32 = 600;
+const PLAYS_PER_IP_PER_HOUR: u32 = 90;
+const PLAYS_PER_FRIEND_PER_MINUTE: usize = 6;
+const MAX_PLAY_BYTES: usize = 2048;
 /// How often the list for the Minecraft server is brought up to date.
 const FRIENDS_EVERY: Duration = Duration::from_secs(3);
 
@@ -217,6 +223,10 @@ const BUDDIES_PER_IP_PER_HOUR: u32 = 600;
 /// `/visit` is a button press, at most a few a day per friend.
 const VISITS_PER_HOUR: u32 = 600;
 const VISITS_PER_IP_PER_HOUR: u32 = 60;
+
+/// `/hands` is a post per play, a few dozen in a run.
+const HANDS_PER_HOUR: u32 = 3000;
+const HANDS_PER_IP_PER_HOUR: u32 = 400;
 
 /// Signing in asks Discord a question each time, and a stranger may try.
 const AUTH_PER_HOUR: u32 = 200;
@@ -339,6 +349,8 @@ struct Shared {
     lineup: Option<Arc<Lineup>>,
     /// And for `/visit`.
     visit_posts: Mutex<Posts>,
+    /// And for `/hands`.
+    hands_posts: Mutex<Posts>,
     /// And for `/auth/...`.
     auth_posts: Mutex<Posts>,
     discord_api: String,
@@ -347,6 +359,9 @@ struct Shared {
     name_posts: Mutex<Posts>,
     /// When each account's recent Mojang questions were asked.
     lookups: Mutex<HashMap<String, Vec<Instant>>>,
+    /// The same, for `/voice`.
+    voice_posts: Mutex<Posts>,
+    voice_plays: Mutex<HashMap<String, Vec<Instant>>>,
     /// When the bot was last asked about each waiting account.
     asked_bot: Mutex<HashMap<String, Instant>>,
     /// Doorbells held right now (`MAX_WAITING`).
@@ -484,11 +499,14 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         history_posts: Mutex::default(),
         buddy_posts: Mutex::default(),
         visit_posts: Mutex::default(),
+        hands_posts: Mutex::default(),
         auth_posts: Mutex::default(),
         discord_api: opts.discord_api,
         mojang_api: opts.mojang_api,
         name_posts: Mutex::default(),
         lookups: Mutex::default(),
+        voice_posts: Mutex::default(),
+        voice_plays: Mutex::default(),
         asked_bot: Mutex::default(),
         waiting: AtomicUsize::new(0),
     });
@@ -1400,6 +1418,58 @@ fn answer_auth(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     (200, bytes)
 }
 
+/// `POST /voice` ("Play in voice"): a signed-in friend's song, passed to the
+/// bot as theirs. Nothing of it is logged or kept.
+fn answer_voice(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
+    let reply = |request: tiny_http::Request, status: u16, text: &str| {
+        let bytes = send(request, status, false, &error_headers(), Body::Text(text), shared);
+        (status, bytes)
+    };
+    let Some(dir) = &shared.inbox else { return reply(request, 404, "not found\n") };
+    let workspace = dir.parent().unwrap_or(dir);
+    let len = match request.body_length() {
+        Some(n) if n <= MAX_PLAY_BYTES => n,
+        _ => return reply(request, 413, "too large\n"),
+    };
+    // Only a session says who they are, and so whose voice channel it is.
+    if bearer(&request).is_none() {
+        return reply(request, 401, "sign in first\n");
+    }
+    let account = match friend(shared, &request) {
+        Ok(accounts::Friend { account: Some(account), .. }) => account,
+        Ok(_) => return reply(request, 401, "sign in first\n"),
+        Err((status, text)) => return reply(request, status, text),
+    };
+    let ip = origin(&request).ip.unwrap_or_default();
+    let allowed = within_limits(&shared.voice_posts, PLAYS_PER_HOUR, PLAYS_PER_IP_PER_HOUR, ip, now_secs()) && {
+        let mut plays = lock(&shared.voice_plays);
+        let theirs = plays.entry(account.clone()).or_default();
+        theirs.retain(|at| at.elapsed() < Duration::from_secs(60));
+        let allowed = theirs.len() < PLAYS_PER_FRIEND_PER_MINUTE;
+        if allowed {
+            theirs.push(Instant::now());
+        }
+        allowed
+    };
+    if !allowed {
+        return reply(request, 429, "too many, try again later\n");
+    }
+    let bot = crate::discord::load(workspace);
+    if !bot.is_set_up() {
+        return reply(request, 404, "not found\n");
+    }
+    let Some(body) = read_body(&mut request, len, BODY_WITHIN) else { return give_up(request, shared) };
+    let Some(song) = serde_json::from_slice::<VoicePlay>(&body).ok().and_then(|song| song.cleaned()) else {
+        return reply(request, 400, "bad request\n");
+    };
+    // What they listen to is passed on and forgotten: not logged, not kept.
+    let Ok(answer) = bot.play(&account, &song) else { return reply(request, 502, "the bot doesn't answer\n") };
+    let answer = serde_json::to_string(&answer).unwrap_or_default();
+    let headers = [("Content-Type", "application/json; charset=utf-8".to_owned()), ("Cache-Control", "no-store".to_owned())];
+    let bytes = send(request, 200, false, &headers, Body::Text(&answer), shared);
+    (200, bytes)
+}
+
 /// `POST /account/minecraft`, `{"name": "Steve"}` or `{"name": null}`: a
 /// signed-in friend links their Minecraft account. Returns (status, body bytes).
 fn answer_minecraft(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
@@ -1562,7 +1632,7 @@ fn answer_history(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     (200, bytes)
 }
 
-/// `POST /event`, `/report`, `/help`, `/buddies` or `/visit` into the inbox. Returns (status, body bytes).
+/// `POST /event`, `/report`, `/help`, `/buddies`, `/visit` or `/hands` into the inbox. Returns (status, body bytes).
 fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     use crate::inbox::{self, Post};
     let reply = |request: tiny_http::Request, status: u16, text: &str| {
@@ -1575,6 +1645,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Some("/help") => Post::Help,
         Some("/buddies") => Post::Buddies,
         Some("/visit") => Post::Visit,
+        Some("/hands") => Post::Hands,
         _ => return reply(request, 404, "not found\n"),
     };
     // The length must be given, and small, before anything is read.
@@ -1598,7 +1669,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Post::Report => {}
         Post::Event if allowed(shared, client.as_ref()) => {}
         Post::Event => return reply(request, 403, "not approved\n"),
-        Post::Help | Post::Buddies | Post::Visit => match friend(shared, &request) {
+        Post::Help | Post::Buddies | Post::Visit | Post::Hands => match friend(shared, &request) {
             Ok(friend) => (key, pc) = (friend.key().to_owned(), friend.install_id),
             Err((status, text)) => {
                 let status = if post == Post::Buddies { unprompted(bearer(&request).is_some(), status) } else { status };
@@ -1613,6 +1684,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
             Post::Help => (&shared.help_posts, HELP_PER_HOUR, HELP_PER_IP_PER_HOUR),
             Post::Buddies => (&shared.buddy_posts, BUDDIES_PER_HOUR, BUDDIES_PER_IP_PER_HOUR),
             Post::Visit => (&shared.visit_posts, VISITS_PER_HOUR, VISITS_PER_IP_PER_HOUR),
+            Post::Hands => (&shared.hands_posts, HANDS_PER_HOUR, HANDS_PER_IP_PER_HOUR),
             Post::Event | Post::Report => (&shared.posts, POSTS_PER_HOUR, POSTS_PER_IP_PER_HOUR),
         };
         if !within_limits(counter, per_hour, per_ip, ip, now) {
@@ -1621,13 +1693,14 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     }
     let Some(body) = read_body(&mut request, len, BODY_WITHIN) else { return give_up(request, shared) };
     let Some(dir) = &shared.inbox else { return reply(request, 405, "method not allowed\n") };
-    if let (Post::Buddies | Post::Visit, Some(client), Some(lineup), Some(access)) = (post, &client, &shared.lineup, &shared.access) {
+    if let (Post::Buddies | Post::Visit | Post::Hands, Some(client), Some(lineup), Some(access)) = (post, &client, &shared.lineup, &shared.access) {
         let mut access = access.get();
         // Someone blocked by hand is nobody's friend here either.
         access.ids.retain(|id| !shared.blocked.as_ref().is_some_and(|b| b.refuses(Some(id), None)));
         let people = People::load(dir, access);
         let answered = match post {
             Post::Visit => lineup.visit(&key, &body, &people, now),
+            Post::Hands => lineup.hands(&key, &body, &people, now),
             _ => lineup.post(&key, &pc, client.usage, &body, &people, now).inspect(|_| crate::discord::welcome(dir, lineup, &key, &people, now)),
         };
         return match answered {
@@ -1664,6 +1737,7 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Method::Post if shared.inbox.is_some() && request.url().starts_with("/auth/") => return answer_auth(request, shared),
         Method::Post if shared.inbox.is_some() && request.url() == "/help/history" => return answer_history(request, shared),
         Method::Post if shared.inbox.is_some() && request.url() == "/account/minecraft" => return answer_minecraft(request, shared),
+        Method::Post if shared.inbox.is_some() && request.url() == "/voice" => return answer_voice(request, shared),
         Method::Post if shared.inbox.is_some() => return answer_post(request, shared),
         _ => {
             let mut headers = error_headers();

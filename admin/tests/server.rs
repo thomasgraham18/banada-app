@@ -605,7 +605,7 @@ fn the_buddy_lineup_is_for_approved_apps() {
     opts.addr = "127.0.0.1:0".parse().unwrap();
     let server = start_server(opts, quiet()).unwrap();
     let base = format!("http://{}", server.local_addr());
-    let card = Card { name: "Pixel".into(), buddy: Buddy::of(&sam), days: 1, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![], grown: None, night: None };
+    let card = Card { name: "Pixel".into(), buddy: Buddy::of(&sam), days: 1, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
     let post = serde_json::to_value(CardPost { card: Some(card.clone()), keep: None, ..CardPost::default() }).unwrap();
     let as_friend = |id: &str, usage: bool| {
         let id = ClientId { install_id: id.into(), usage, version: "0.14.0".into() };
@@ -1225,6 +1225,15 @@ fn fake_discord(bot: Arc<Mutex<FakeBot>>) -> String {
                     };
                     (200, format!(r##"[{boys}{{"id":"901","name":"visitor","color":"#000000","selfAssign":true}}]"##))
                 }
+                "/api/banada/play" if auth == "Bearer bot-token" => {
+                    let asked: serde_json::Value = serde_json::from_str(&body).unwrap();
+                    // Sam is in a voice channel, Jo isn't.
+                    let result = match asked["discordId"].as_str() {
+                        Some("1000001") if asked["title"] == "Night Drive" && asked["position"] == 61 => "playing",
+                        _ => "not_in_voice",
+                    };
+                    (200, format!(r#"{{"result":"{result}","channel":"Lounge"}}"#))
+                }
                 // Mojang's: whose account is a name?
                 url if url.starts_with("/users/profiles/minecraft/") => match url.rsplit('/').next().unwrap().to_ascii_lowercase().as_str() {
                     "steve" => (200, format!(r#"{{"id":"{}","name":"Steve"}}"#, "1".repeat(32))),
@@ -1290,7 +1299,7 @@ fn signing_in_with_discord() {
         (status, serde_json::from_slice::<SignedIn>(&body).ok())
     };
     let post = |id: &str, name: &str| {
-        let card = Card { name: name.into(), buddy: Buddy::of(id), days: 1, hat: None, best: 5, extra: 0, feats: vec![], grown: None, night: None };
+        let card = Card { name: name.into(), buddy: Buddy::of(id), days: 1, hat: None, best: 5, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
         serde_json::to_value(CardPost { card: Some(card), keep: None, ..CardPost::default() }).unwrap()
     };
     let buddies = |id: &str, name: &str, token: Option<&str>| site(id, token).post_answer("/buddies", &post(id, name)).unwrap();
@@ -1403,7 +1412,7 @@ fn a_visit_is_for_friends_and_rings_the_doorbell() {
         Server::new(&format!("http://{addr}")).unwrap().identified(&id).unwrap()
     };
     let check_in = |id: &str| {
-        let card = Card { name: "Pixel".into(), buddy: Buddy::of(id), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of(id), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
         let post = serde_json::to_value(CardPost { card: Some(card), visitors: Some(true), ..CardPost::default() }).unwrap();
         site(id).post_answer("/buddies", &post).unwrap().1
     };
@@ -1434,6 +1443,117 @@ fn a_visit_is_for_friends_and_rings_the_doorbell() {
     // A stamp of three numbers, from before visits, is still understood.
     let three = rang.stamp.rsplit_once('-').unwrap().0;
     assert_eq!(ring(Some(three)).ring, [Ring::Visits]);
+    server.stop();
+}
+
+#[test]
+fn a_whole_run_of_the_hands_of_the_day() {
+    use banada_admin::{access::Access, usage};
+    use banada_core::{
+        blackjack::Table,
+        buddy::{Buddy, Card, CardPost},
+        hands::{parse_answer, Answer, Ask, Play, Word},
+        identity::ClientId,
+    };
+    let dir = Dir::new("hands");
+    publish_site(&dir, "http://localhost");
+    let folder = usage::dir_for_site(&dir.site());
+    let (sam, stranger) = ("a".repeat(32), "b".repeat(32));
+    let mut access = Access { on: false, ..Access::default() };
+    access.set_approved(&sam, true).unwrap();
+    access.save(&folder).unwrap();
+    let start = || serve_inbox(&dir, |_| {});
+    let mut server = start();
+    let site = |server: &ServerHandle, id: &str| {
+        let id = ClientId { install_id: id.into(), usage: true, version: "0.31.0".into() };
+        Server::new(&format!("http://{}", server.local_addr())).unwrap().identified(&id).unwrap()
+    };
+    // The answer and its raw text.
+    let ask = |server: &ServerHandle, ask: &Ask| -> (Answer, String) {
+        let (status, body) = site(server, &sam).post_answer("/hands", &serde_json::to_value(ask).unwrap()).unwrap();
+        assert_eq!(status, 200);
+        (parse_answer(&body).unwrap(), String::from_utf8(body).unwrap())
+    };
+
+    // Friends only, small bodies only, and nothing but a post.
+    assert_eq!(site(&server, &stranger).post_status("/hands", &serde_json::json!({})).unwrap(), 403);
+    assert_eq!(request(server.local_addr(), "GET", "/hands", "").status, 404);
+    assert_eq!(site(&server, &sam).post_status("/hands", &serde_json::json!({ "x": "y".repeat(300) })).unwrap(), 413);
+    assert_eq!(site(&server, &sam).post_status("/hands", &serde_json::json!({ "play": "peek" })).unwrap(), 400);
+    // A friend without a buddy to show is told so.
+    assert_eq!(ask(&server, &Ask::default()).0.word, Word::NoCard);
+    let card = Card { name: "Pixel".into(), buddy: Buddy::of(&sam), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
+    let post = serde_json::to_value(CardPost { card: Some(card), ..CardPost::default() }).unwrap();
+    site(&server, &sam).post_answer("/buddies", &post).unwrap();
+
+    let (mut answer, _) = ask(&server, &Ask::default());
+    assert_eq!((answer.word, answer.chips, answer.step), (Word::Ok, 1000, 0));
+    let book = || fs::read_to_string(folder.join("hands-of-the-day.json")).unwrap();
+    let kept: serde_json::Value = serde_json::from_str(&book()).unwrap();
+    let shoes: Vec<(u64, u64)> = kept["today"]["shoes"].as_array().unwrap().iter().map(|s| (s["player"].as_u64().unwrap(), s["walrus"].as_u64().unwrap())).collect();
+    assert_eq!(shoes.len(), 10);
+    let mut restarted = false;
+    while !answer.finished {
+        let play = [Play::Decline, Play::Stand, Play::Deal(10)].into_iter().find(|p| answer.can(*p)).unwrap();
+        let next = Ask { day: answer.day, step: answer.step, play: Some(play), got: false };
+        let (now, text) = ask(&server, &next);
+        assert_eq!(now.step, answer.step + 1);
+        // No seed, ever; no hidden card while the round goes on; no board yet.
+        for (player, walrus) in &shoes {
+            assert!(!text.contains(&player.to_string()) && !text.contains(&walrus.to_string()));
+        }
+        let round = now.round.as_ref().unwrap();
+        if !round.over() {
+            let raw: serde_json::Value = serde_json::from_str(&text).unwrap();
+            let mut walrus = Table::shuffled(shoes[now.hand as usize - 1].1);
+            assert_eq!(raw["round"]["dealer"], serde_json::json!([walrus.draw().0]));
+            assert_eq!(raw["past"].as_array().map_or(0, Vec::len), now.hand as usize - 1);
+        }
+        assert_eq!(now.board.is_empty(), !now.finished);
+        // The same again changes nothing.
+        assert_eq!(ask(&server, &next).0.step, now.step);
+        // Stopped in the middle of a hand, the site carries on there.
+        if !restarted && !round.over() {
+            server.stop();
+            server = start();
+            site(&server, &sam).post_answer("/buddies", &post).unwrap();
+            assert_eq!(ask(&server, &Ask::default()).0, ask(&server, &Ask::default()).0);
+            assert_eq!(ask(&server, &Ask::default()).0.round, now.round);
+            restarted = true;
+        }
+        answer = now;
+    }
+    assert_eq!((answer.hand, answer.past.len(), answer.board.len(), answer.reward), (10, 10, 1, true));
+    assert_eq!(answer.board[0].chips, answer.chips);
+    assert!(!ask(&server, &Ask { day: answer.day, step: answer.step, play: None, got: true }).0.reward);
+    server.stop();
+
+    // A damaged book is set aside, and the day starts over.
+    fs::write(folder.join("hands-of-the-day.json"), b"{nonsense").unwrap();
+    let server = start();
+    site(&server, &sam).post_answer("/buddies", &post).unwrap();
+    assert_eq!(ask(&server, &Ask::default()).0.step, 0);
+    assert!(folder.join("hands-of-the-day.damaged.json").exists());
+    server.stop();
+}
+
+#[test]
+fn one_address_has_only_so_many_hands_posts_an_hour() {
+    use banada_admin::{access::Access, usage};
+    use banada_core::identity::ClientId;
+    let dir = Dir::new("hands-limit");
+    publish_site(&dir, "http://localhost");
+    let folder = usage::dir_for_site(&dir.site());
+    let sam = "a".repeat(32);
+    let mut access = Access { on: false, ..Access::default() };
+    access.set_approved(&sam, true).unwrap();
+    access.save(&folder).unwrap();
+    let server = serve_inbox(&dir, |_| {});
+    let id = ClientId { install_id: sam, usage: true, version: "0.31.0".into() };
+    let site = Server::new(&format!("http://{}", server.local_addr())).unwrap().identified(&id).unwrap();
+    let post = || site.post_status("/hands", &serde_json::json!({})).unwrap();
+    assert!((0..400).all(|_| post() == 200));
+    assert_eq!(post(), 429);
     server.stop();
 }
 
@@ -1658,7 +1778,7 @@ fn an_install_id_alone_does_not_act_for_an_account() {
     };
     assert_eq!((help(None), help(Some("made-up")), help(Some(&token))), (401, 401, 200));
 
-    let card = Card { name: "Pixel".into(), buddy: Buddy::of(&desk), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
+    let card = Card { name: "Pixel".into(), buddy: Buddy::of(&desk), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
     let pc = PcCard { processor: "Fast One".into(), ..PcCard::default() };
     let lineup = |token, pc: Option<PcCard>| {
         let body = CardPost { card: Some(card.clone()), pc, ..CardPost::default() };
@@ -1814,7 +1934,7 @@ fn a_buddy_moves_in_once_the_account_is_approved() {
         raw(server.local_addr(), format!("{head}{body}").as_bytes())
     };
     let buddies = |id: &str, name: &str, token: Option<&str>| {
-        let card = Card { name: name.into(), buddy: Buddy::of(id), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
+        let card = Card { name: name.into(), buddy: Buddy::of(id), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
         let body = CardPost { card: Some(card), ..CardPost::default() };
         post("/buddies", id, token, serde_json::to_string(&body).unwrap()).status
     };
@@ -1905,5 +2025,53 @@ fn a_signed_in_friend_links_their_minecraft_name() {
     assert!(listed().contains("Alex"));
     assert_eq!(save(&jos, Some(&jo), serde_json::Value::Null), (200, r#"{"name":null}"#.to_owned()));
     assert!(!listed().contains("Alex"));
+    server.stop();
+}
+
+#[test]
+fn play_in_voice_goes_to_the_bot_as_whoever_is_signed_in() {
+    use banada_admin::{accounts, accounts::SignInSettings, discord::BotLink, usage};
+    use banada_core::identity::ClientId;
+    let dir = Dir::new("voice");
+    publish_site(&dir, "http://localhost");
+    let folder = usage::dir_for_site(&dir.site());
+    let workspace = folder.parent().unwrap().to_owned();
+    let (sams, jos) = ("a".repeat(32), "c".repeat(32));
+    let now = unix_now();
+    let sam = accounts::sign_in(&folder, &sams, &person("1000001", "sam"), Some(&holder()), None, now).unwrap();
+    let jo = accounts::sign_in(&folder, &jos, &person("1000002", "jo"), Some(&holder()), None, now).unwrap();
+    SignInSettings { client_secret: "hush".into(), role: boys(), ..Default::default() }.save(&workspace).unwrap();
+    let server = serve_inbox(&dir, |_| {});
+    let addr = server.local_addr();
+    let play = |pc: &str, token: Option<&str>, title: &str| {
+        let id = ClientId { install_id: pc.into(), usage: true, version: "0.31.0".into() };
+        let site = Server::new(&format!("http://{addr}")).unwrap();
+        let site = match token {
+            Some(token) => site.signed_in(&id, token).unwrap(),
+            None => site.identified(&id).unwrap(),
+        };
+        // Who is asking is the site's to say, whatever the app sends.
+        let body = serde_json::json!({ "title": title, "artist": "The Floes", "position": 61, "discordId": "1000001" });
+        let (status, answer) = site.post_answer("/voice", &body).unwrap();
+        (status, String::from_utf8_lossy(&answer).into_owned())
+    };
+
+    // No bot set up: nothing to ask.
+    assert_eq!(play(&sams, Some(&sam), "Night Drive").0, 404);
+    let fake = fake_discord(Arc::new(Mutex::new(FakeBot::default())));
+    let link: BotLink = serde_json::from_value(serde_json::json!({ "url": fake, "token": "bot-token" })).unwrap();
+    banada_admin::discord::save(&workspace, &link).unwrap();
+    // An approved PC without a session never counts.
+    assert_eq!(play(&sams, None, "Night Drive").0, 401);
+    assert_eq!(play(&sams, Some("made-up"), "Night Drive").0, 401);
+    assert_eq!(play(&sams, Some(&sam), "  ").0, 400);
+    assert_eq!(play(&sams, Some(&sam), "Night Drive"), (200, r#"{"result":"playing"}"#.to_owned()));
+    assert_eq!(play(&jos, Some(&jo), "Night Drive"), (200, r#"{"result":"not_in_voice"}"#.to_owned()));
+    // Six a minute each: three are spent (no bot, no title, the one that played).
+    for _ in 0..3 {
+        assert_eq!(play(&sams, Some(&sam), "Night Drive").0, 200);
+    }
+    assert_eq!(play(&sams, Some(&sam), "Night Drive").0, 429);
+    assert_eq!(play(&jos, Some(&jo), "Night Drive").0, 200);
     server.stop();
 }

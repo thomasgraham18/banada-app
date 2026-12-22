@@ -19,7 +19,7 @@
 //! through `change`, one at a time (`lock`).
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     path::{Path, PathBuf},
 };
@@ -35,6 +35,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     access::Access,
     block::{Blocked, Who as BlockWho},
+    site_settings::SiteSettings,
     usage,
 };
 
@@ -746,17 +747,76 @@ pub fn authorize(
     Ok(Friend { install_id: session.device.clone(), account: Some(session.account.clone()) })
 }
 
+/// A name as the eye takes it: small letters and digits only, with the usual
+/// look-alikes made one, so "Sam", "sam " and "S.a.m" are the same.
+pub fn plain(name: &str) -> String {
+    let look = |c: char| {
+        // Capitals that look Latin while their small letters don't.
+        let c = match c {
+            'В' => 'b',
+            'Н' => 'h',
+            'К' => 'k',
+            'М' => 'm',
+            'Т' => 't',
+            c => c,
+        };
+        let c = c.to_lowercase().next()?;
+        c.is_alphanumeric().then_some(match c {
+            '1' | 'i' | 'і' | 'ι' => 'l',
+            '0' | 'о' | 'ο' => 'o',
+            'а' | 'α' => 'a',
+            'с' => 'c',
+            'е' | 'ε' => 'e',
+            'ј' => 'j',
+            'κ' => 'k',
+            'р' | 'ρ' => 'p',
+            'ѕ' => 's',
+            'τ' => 't',
+            'υ' => 'u',
+            'ν' => 'v',
+            'х' | 'χ' => 'x',
+            'у' => 'y',
+            c => c,
+        })
+    };
+    name.chars().filter_map(look).collect()
+}
+
+/// The accounts (by id) that go by their own choice of name (the owner gave
+/// them none) and look like someone else: another account, a PC that isn't
+/// theirs as the owner named it, or the owner (`dir`: the usage folder).
+pub fn same_names(dir: &Path, all: &Accounts, labels: &BTreeMap<String, String>) -> BTreeSet<String> {
+    let owner = dir.parent().and_then(|ws| SiteSettings::load(&ws.join("mock")).ok()).and_then(|s| s.owner);
+    let owner = owner.as_deref().map(plain);
+    let accounts: Vec<(&String, [String; 2])> =
+        all.accounts.iter().map(|(id, a)| (id, [plain(&a.discord_name), a.label.as_deref().map(plain).unwrap_or_default()])).collect();
+    let pcs: Vec<(&String, String)> = labels.iter().map(|(pc, name)| (pc, plain(name))).collect();
+    let alike = |(id, a): &(&String, &Account)| {
+        let mine = plain(&a.discord_name);
+        a.label.is_none()
+            && !mine.is_empty()
+            && (owner.as_ref() == Some(&mine)
+                || accounts.iter().any(|(other, names)| other != id && names.contains(&mine))
+                || pcs.iter().any(|(pc, name)| *name == mine && !a.devices.contains(pc)))
+    };
+    all.accounts.iter().filter(alike).map(|(id, _)| id.clone()).collect()
+}
+
 /// Everyone the lineup may show, and what they are called there.
 #[derive(Debug, Clone, Default)]
 pub struct People {
     pub access: Access,
     pub accounts: Accounts,
     pub labels: BTreeMap<String, String>,
+    /// Who needs their username beside their name (`same_names`).
+    pub same_name: BTreeSet<String>,
 }
 
 impl People {
     pub fn load(dir: &Path, access: Access) -> People {
-        People { access, accounts: Accounts::read(dir).unwrap_or_default(), labels: usage::load_labels(dir) }
+        let (accounts, labels) = (Accounts::read(dir).unwrap_or_default(), usage::load_labels(dir));
+        let same_name = same_names(dir, &accounts, &labels);
+        People { access, accounts, labels, same_name }
     }
 
     /// `key` is a Discord id, or the install id of a PC nobody signed in on.
@@ -767,8 +827,13 @@ impl People {
         }
     }
 
+    /// What other friends see. A name its holder chose that looks like
+    /// someone else's (or like it has a username already) gets theirs.
     pub fn name(&self, key: &str) -> String {
         match self.accounts.accounts.get(key) {
+            Some(a) if !a.username.is_empty() && (self.same_name.contains(key) || (a.label.is_none() && a.discord_name.contains("(@"))) => {
+                format!("{} (@{})", a.name(), a.username)
+            }
             Some(a) => a.name().to_owned(),
             None => self.labels.get(key).cloned().unwrap_or_default(),
         }
@@ -800,6 +865,66 @@ mod tests {
 
     fn jo() -> Profile {
         Profile { id: "1000002".into(), username: "jo".into(), ..Profile::default() }
+    }
+
+    #[test]
+    fn names_that_look_the_same() {
+        for same in ["Sam", "sam ", "S.a.m", "SAM!", "\u{0405}\u{0430}m", "S\u{200b}am"] {
+            assert_eq!(plain(same), plain("sam"), "{same:?}");
+        }
+        assert_eq!(plain("Bill 01"), plain("BiII Ol"));
+        assert_ne!(plain("Sam"), plain("Pam"));
+        assert_eq!(plain(" .-_ "), "");
+    }
+
+    #[test]
+    fn a_friend_who_takes_anothers_name_is_shown_with_their_username() {
+        let ws = tmp("same-name");
+        let dir = ws.join("usage");
+        let account = |name: &str, username: &str, label: Option<&str>, pc: &str| Account {
+            discord_name: name.into(),
+            username: username.into(),
+            avatar: None,
+            label: label.map(str::to_owned),
+            approved: true,
+            approved_by: Some(ApprovedBy::Owner),
+            denied: false,
+            checked: 0,
+            checked_role: None,
+            approved_role: None,
+            minecraft: None,
+            blocked: false,
+            member: None,
+            devices: vec![pc.repeat(32)],
+            buddy_seed: pc.repeat(32),
+            created: NOW,
+        };
+        let mut all = Accounts::default();
+        for (id, a) in [
+            ("1", account("Sammy", "sam", Some("Sam"), "1")),
+            ("2", account("s.a.m", "mallory", None, "2")),
+            ("3", account("Thomas", "not.thomas", None, "3")),
+            ("4", account("Kim", "kim", None, "4")),
+            ("5", account("Jo", "jojo", None, "5")),
+            ("6", account("Sam (@sam)", "eve", None, "6")),
+            ("7", account("...", "dots", None, "7")),
+            ("8", account("!!", "bangs", None, "8")),
+        ] {
+            all.accounts.insert(id.into(), a);
+        }
+        write(&path(&dir), &all).unwrap();
+        // A PC nobody signed in on, and Kim's own.
+        usage::set_label(&dir, &"9".repeat(32), "Jo").unwrap();
+        usage::set_label(&dir, &"4".repeat(32), "Kim").unwrap();
+        SiteSettings { owner: Some("Thomas".into()), ..SiteSettings::default() }.save(&ws.join("mock")).unwrap();
+        let people = People::load(&dir, Access::default());
+        let names: Vec<String> = ["1", "2", "3", "4", "5", "6", "7", "8"].iter().map(|id| people.name(id)).collect();
+        assert_eq!(
+            names,
+            ["Sam", "s.a.m (@mallory)", "Thomas (@not.thomas)", "Kim", "Jo (@jojo)", "Sam (@sam) (@eve)", "...", "!!"]
+        );
+        assert_eq!(people.name(&"9".repeat(32)), "Jo");
+        let _ = fs::remove_dir_all(&ws);
     }
 
     fn role(id: &str) -> ChosenRole {

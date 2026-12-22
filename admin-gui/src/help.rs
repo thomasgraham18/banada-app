@@ -12,8 +12,9 @@ use std::{
 };
 
 use banada_admin::{
-    accounts::Accounts,
+    accounts::{same_names, Accounts},
     help::{self, Request},
+    usage,
 };
 use banada_core::remote_help;
 use banada_ui as kit;
@@ -27,9 +28,8 @@ const LOOK_EVERY: Duration = Duration::from_secs(3);
 #[derive(Default)]
 pub struct HelpDesk {
     looked: Option<Instant>,
-    /// (The request, who it is, true if they signed in and the owner never
-    /// named them.)
-    waiting: Vec<(Request, String, bool)>,
+    /// The request, who it is, and what their sign-in says about the name.
+    waiting: Vec<(Request, String, SignedIn)>,
     /// Sessions already announced by flashing the taskbar.
     announced: BTreeSet<String>,
     /// Passwords of sessions connected to, by session: only here, never on
@@ -41,7 +41,7 @@ pub struct HelpDesk {
 }
 
 fn folder(app: &App) -> Option<PathBuf> {
-    app.ws.as_ref().map(|ws| banada_admin::usage::dir_for_site(&ws.site()))
+    app.ws.as_ref().map(|ws| usage::dir_for_site(&ws.site()))
 }
 
 /// Every frame, also while the window is minimized: look for requests, and
@@ -84,22 +84,44 @@ pub fn tick(app: &mut App, ctx: &egui::Context) {
             ctx.send_viewport_cmd(ViewportCommand::RequestUserAttention(UserAttentionType::Informational));
         }
     }
+    let alike = same_names(&dir, &accounts, &usage::load_labels(&dir));
     let named = |r: Request| {
-        let (discord, unnamed) = signed_in_as(&accounts, &r.id);
-        let name = format!("{}{discord}", help::name(&labels, &r));
-        (r, name, unnamed)
+        let signed = signed_in_as(&accounts, &alike, &r.id);
+        let name = format!("{}{}", help::name(&labels, &r), signed.discord);
+        (r, name, signed)
     };
     desk.waiting = requests.into_iter().map(named).collect();
 }
 
-/// For whoever is signed in on this PC: " (@username)" to put after their
-/// name, and whether the owner never named them (the name is then their own
-/// choice, from Discord).
-pub fn signed_in_as(accounts: &Accounts, install_id: &str) -> (String, bool) {
-    let Some(account) = accounts.of_device(install_id).map(|id| &accounts.accounts[id]) else { return (String::new(), false) };
-    let discord = if account.username.is_empty() { String::new() } else { format!(" (@{})", account.username) };
-    (discord, account.label.is_none())
+/// What to say beside the name of whoever is signed in on a PC.
+#[derive(Clone, Default)]
+pub struct SignedIn {
+    /// " (@username)", to put after the name.
+    pub discord: String,
+    /// The owner never named them: the name is their own choice, from Discord.
+    pub unnamed: bool,
+    /// And it looks like someone else's (`accounts::same_names`, in `alike`).
+    pub same_name: bool,
 }
+
+pub fn signed_in_as(accounts: &Accounts, alike: &BTreeSet<String>, install_id: &str) -> SignedIn {
+    let Some(id) = accounts.of_device(install_id) else { return SignedIn::default() };
+    let account = &accounts.accounts[id];
+    let discord = if account.username.is_empty() { String::new() } else { format!(" (@{})", account.username) };
+    SignedIn { discord, unnamed: account.label.is_none(), same_name: alike.contains(id) }
+}
+
+/// The notes under or beside a name.
+pub fn name_notes(ui: &mut egui::Ui, signed: &SignedIn) {
+    if signed.unnamed {
+        ui.label(RichText::new("not named by you").size(12.0).color(kit::pal::muted()));
+    }
+    if signed.same_name {
+        kit::badge(ui, SAME_NAME, kit::Tone::Warn);
+    }
+}
+
+pub const SAME_NAME: &str = "same name as another friend";
 
 fn ago(asked: u64) -> String {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(asked, |d| d.as_secs());
@@ -138,8 +160,8 @@ pub fn banner(app: &mut App, ui: &mut egui::Ui) {
                 .inner_margin(Margin::symmetric(24, 8)),
         )
         .show(ui, |ui| {
-            for (request, name, unnamed) in &desk.waiting {
-                row(ui, desk, request, name, *unnamed, &mut todo);
+            for (request, name, signed) in &desk.waiting {
+                row(ui, desk, request, name, signed, &mut todo);
             }
         });
     if let Some(todo) = todo {
@@ -150,9 +172,9 @@ pub fn banner(app: &mut App, ui: &mut egui::Ui) {
 /// The same friends as cards, with what their PC looks like (`about`).
 pub fn cards(desk: &HelpDesk, ui: &mut egui::Ui, about: impl Fn(&mut egui::Ui, &Request)) -> Option<Do> {
     let mut todo = None;
-    for (request, name, unnamed) in &desk.waiting {
+    for (request, name, signed) in &desk.waiting {
         kit::card(ui, |ui| {
-            row(ui, desk, request, name, *unnamed, &mut todo);
+            row(ui, desk, request, name, signed, &mut todo);
             about(ui, request);
         });
         ui.add_space(12.0);
@@ -161,7 +183,7 @@ pub fn cards(desk: &HelpDesk, ui: &mut egui::Ui, about: impl Fn(&mut egui::Ui, &
 }
 
 /// One friend: what they want or how it goes, and the buttons.
-fn row(ui: &mut egui::Ui, desk: &HelpDesk, request: &Request, name: &str, unnamed: bool, todo: &mut Option<Do>) {
+fn row(ui: &mut egui::Ui, desk: &HelpDesk, request: &Request, name: &str, signed: &SignedIn, todo: &mut Option<Do>) {
     let connecting = desk.connecting.as_ref().is_some_and(|(s, _)| *s == request.session);
     let error = desk.error.as_ref().filter(|(s, _)| *s == request.session).map(|(_, why)| why);
     let new = request.password.is_some();
@@ -178,9 +200,7 @@ fn row(ui: &mut egui::Ui, desk: &HelpDesk, request: &Request, name: &str, unname
                 (None, false) => format!("Helping {name}. Close the RustDesk window when you're done."),
             };
             ui.label(RichText::new(words).color(if error.is_some() { kit::pal::error() } else { kit::pal::text() }));
-            if unnamed {
-                ui.label(RichText::new("not named by you").size(12.0).color(kit::pal::muted()));
-            }
+            name_notes(ui, signed);
         },
         |ui| {
             // Right to left: the first button added is the rightmost.

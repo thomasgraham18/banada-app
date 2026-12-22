@@ -43,10 +43,11 @@ const MOST_DAYS: u32 = 3_650;
 const MOST_FRIENDS: usize = 60;
 const MOST_THINGS: u32 = 1_000_000;
 
-const PAGES: [Page; 11] = [
+const PAGES: [Page; 12] = [
     Page::Home,
     Page::Activity,
     Page::CheckPc,
+    Page::Space,
     Page::Settings,
     Page::Buddy,
     Page::SnowRun,
@@ -291,6 +292,20 @@ impl App {
             // A first winter with something on every card: put into the buddy's
             // and the igloo's saves, from where the year's count copies it as
             // usual. The friends of the lineup were in today.
+            "hands" => {
+                self.need_buddy()?;
+                let states = crate::services::hands::fake::STATES.iter().copied().chain(["picked", "signed-out", "live"]).collect::<Vec<_>>();
+                let state = one_of(first, &states, str::to_owned, "state")?;
+                self.games.test_hands(state, &mut self.settings, &mut self.friends);
+                self.go(Page::Igloo21);
+                self.test_state()
+            }
+            // The crown of the hands of the day on the player and a friend.
+            "crown" => {
+                self.need_buddy()?;
+                self.friends.test_crown(first != Some("off"));
+                self.test_state()
+            }
             "winter" => {
                 self.need_buddy()?;
                 self.settings.update(|s| {
@@ -317,7 +332,7 @@ impl App {
                 self.test_state()
             }
             "state" => self.test_state(),
-            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, month <yyyy-mm>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, winter, state.".into()),
+            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, month <yyyy-mm>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, hands <state>, crown [off], winter, state.".into()),
         }
     }
 

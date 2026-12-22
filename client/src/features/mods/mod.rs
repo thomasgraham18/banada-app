@@ -36,11 +36,11 @@ use view::*;
 
 // ------------------------------------------------------------------ State ---
 
-/// The Home badge for a list that failed to load: a refused (unsigned)
-/// list isn't the server being offline.
+/// The Home badge for a list that failed to load: a refused (unsigned or
+/// old) list isn't the server being offline.
 pub(crate) fn failure_badge(message: &str) -> &'static str {
     if message == banada_core::error::CONTENT_REJECTED {
-        "Not signed"
+        "Refused"
     } else {
         "Offline"
     }
@@ -1050,7 +1050,7 @@ impl Feature for Mods {
 mod badge_tests {
     #[test]
     fn a_refused_list_is_not_called_offline() {
-        assert_eq!(super::failure_badge(banada_core::error::CONTENT_REJECTED), "Not signed");
+        assert_eq!(super::failure_badge(banada_core::error::CONTENT_REJECTED), "Refused");
         assert_eq!(super::failure_badge("Couldn't reach the server."), "Offline");
     }
 }

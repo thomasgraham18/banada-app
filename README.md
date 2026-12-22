@@ -40,7 +40,7 @@ every day, it should be a nice place to be. That is why there is an igloo, and w
   [RustDesk](https://github.com/rustdesk/rustdesk), a separate AGPL-3.0 program that Banada downloads
   when it is first needed.
 - **WinUtil built in.** [Chris Titus Tech's Windows Utility](https://github.com/ChrisTitusTech/winutil) (MIT)
-  with Banada's own page: install apps, tweak and fix Windows. Always his newest release, and nothing runs
+  with Banada's own page: install apps, tweak and fix Windows. A release of his that was checked for Banada, and nothing runs
   before the player has seen the whole list.
 - **Tools and file packs too.** Plain downloads go straight to a folder they choose.
 
@@ -208,7 +208,7 @@ only the files you choose. All of this stays on the owner's PC, and there are no
 count of your year (days opened, time played and the like) on this PC only, and sends none of it.
 
 Some things are shared among the friends on the same site: your buddy and how far it has grown, your Snow Run
-score, the first name the owner gave you, and whether you have Banada open. If the owner linked their Discord
+and Polar Pulse scores, the first name the owner gave you, and whether you have Banada open. If the owner linked their Discord
 bot, it also tells their channel when a buddy hatches, grows up or earns an achievement. Turning off the usage
 switch in Settings stops all of that. While Discord is open on your PC, your own Discord profile can show the pack you're playing;
 that has its own switch.

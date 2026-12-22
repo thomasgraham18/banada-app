@@ -7,12 +7,30 @@ Semantic Versioning.
 
 ## [Unreleased]
 
-<!-- release: big -->
-
 ### Added
 - **Your buddy on your desktop.** A new switch in Settings (off until you turn it on) lets it stroll along the bottom
   of your main screen while Banada is open or in the tray. It leaves for games, anything fullscreen, Do Not Disturb
   and battery, and never takes your keyboard. Right-click sends it home.
+- **Hands of the day** in Igloo 21: the same ten hands for every friend, once a day, with play chips. See who did
+  best, what everyone did with each hand, and yesterday's board. Finishing is worth 15 shells, and the best of a day
+  wears a crown until the next one is handed out. Needs Discord sign-in and the new site server.
+- **Show friends your song:** switch it on and friends see what you're listening to under your buddy, such as
+  "Sam is listening to Drake - One Dance" on their card. Off until you turn it on, under Settings, "What friends can see".
+- **Play in voice:** join a Discord voice channel and press it on the music player. Banada Bot plays your song
+  there, from where you were, and your own player pauses. Needs signing in.
+- Six new achievements for looking after your PC: run Check my PC, sort out what it finds, and use Repair on a pack.
+- **A Polar Pulse board:** under the Nights, see how far your friends got on the one you picked, who cleared it,
+  their pearls and their Aurora clears.
+- **Disk space**, a new page under Tools: how full your drives are, how big your games and folders are, and a
+  few things that are safe to clear (graphics shader cache, temporary files older than a week, crash reports,
+  the Recycle Bin). Nothing is ticked until you tick it, and each says what happens first. Check my PC's "See
+  what takes up space" now opens it.
+
+## [0.30.0] - 2026-12-21
+
+<!-- release: big -->
+
+### Added
 - Three new themes in Banada and Banada Panel: Hearth, Aurora and the light Daylight. Your current theme stays.
 - **Visits get an answer.** When your buddy has been to a friend's igloo, it comes home and tells you, and your friend
   can wave back with one click. While a friend's buddy is over, yours stays up for it.
@@ -31,6 +49,7 @@ Semantic Versioning.
   keys with its next release.
 - The music player has a volume knob: drag it, scroll over it or use the arrow keys. It turns the player's volume
   in Windows' volume mixer.
+- Banada Admin marks friends who have the same name as another friend.
 - **More lights for your igloo** in the Snow Market: paper lanterns, aurora lights and icicle lights for the dome
   (one set out at a time, String lights included), and path lamps by the door, which go with any of them. With more
   on the stall, how many things rest each Monday now varies.
@@ -54,6 +73,8 @@ Semantic Versioning.
 - Brick by Brick's rounds are now called Winters, and Lantern row is now Lantern path.
 - "Let buddies visit" moved to What friends can see in Settings.
 - Clearer words on Snow Run's page, under Request help, at the hatch and before the first question.
+- WinUtil now uses a version that has been checked for Banada. Newer versions arrive with a Banada update.
+- Banada keeps to the newest pack list it has seen.
 - **Your buddy is awake when everything is up to date.** It potters about by the igloo (looks around, pokes the snow, hops,
   wanders off and back, looks up), and sleeps only late at night or when you have been away from the window a while. With a friend's buddy visiting it stays up and keeps to its own spot.
 

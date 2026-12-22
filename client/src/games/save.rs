@@ -18,7 +18,10 @@ use std::{
     thread::{self, JoinHandle},
 };
 
-use banada_core::{buddy::Glow, seal::seal};
+use banada_core::{
+    buddy::{Glow, NightBest},
+    seal::seal,
+};
 use banada_ui::Item;
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 
@@ -98,6 +101,8 @@ pub struct IglooSave {
     pub favourite_known: bool,
     /// Growing up paid out for this many stages.
     pub stages_paid: u32,
+    /// The newest day whose hands of the day paid their shells.
+    pub hands_paid: u32,
     #[serde(deserialize_with = "known")]
     pub owned: Vec<Item>,
     /// The bought things standing by the igloo, or in use in a game.
@@ -106,6 +111,9 @@ pub struct IglooSave {
     /// The floe's colour, once those are bought.
     pub floe: Option<Glow>,
     pub nights: Vec<NightSave>,
+    /// The account whose rides these are (`Settings::buddy_of`), once one has
+    /// been signed in: another player on this PC doesn't show them as theirs.
+    pub rides_of: String,
     pub muted: bool,
     pub table: Table,
     /// The owner's gifts already put in (`Gift::id`), newest last, so none
@@ -150,6 +158,32 @@ impl IglooSave {
     /// more than one out.
     pub fn dome_light(&self) -> Option<Item> {
         self.out.iter().rev().copied().find(|i| i.is_dome_light() && self.owned.contains(i))
+    }
+
+    /// The rides `account` may show as its own: the first account signed in
+    /// on this PC claims them. Nobody signed in: they go with the PC.
+    pub fn claim_rides(&mut self, account: &str) -> Vec<NightBest> {
+        if self.rides_of.is_empty() {
+            account.clone_into(&mut self.rides_of);
+        }
+        if self.rides_of == account { self.pulse_bests() } else { Vec::new() }
+    }
+
+    /// What this PC knows of Polar Pulse, as friends see it (`Card::pulse`).
+    pub fn pulse_bests(&self) -> Vec<NightBest> {
+        let mut bests: Vec<NightBest> = self
+            .nights
+            .iter()
+            .map(|n| NightBest {
+                aurora: n.aurora,
+                percent: if n.cleared { 100 } else { n.best.min(100) as u8 },
+                pearls: n.pearls.iter().filter(|p| **p).count() as u8,
+            })
+            .collect();
+        while bests.last() == Some(&NightBest::default()) {
+            bests.pop();
+        }
+        bests
     }
 
     pub fn night(&self, i: usize) -> NightSave {
@@ -264,7 +298,7 @@ impl Igloo {
     pub fn wipe(&mut self, everything: bool) {
         let save = &self.save;
         // What was already put in stays known, so nothing counts twice.
-        let mut new = IglooSave { gifts: save.gifts.clone(), visits: save.visits.clone(), muted: save.muted, edited: save.edited, ..IglooSave::default() };
+        let mut new = IglooSave { gifts: save.gifts.clone(), visits: save.visits.clone(), hands_paid: save.hands_paid, muted: save.muted, edited: save.edited, ..IglooSave::default() };
         if !everything {
             new = IglooSave {
                 shells: save.shells,
@@ -277,6 +311,7 @@ impl Igloo {
                 got_on: save.got_on.clone(),
                 floe: save.floe,
                 nights: save.nights.clone(),
+                rides_of: save.rides_of.clone(),
                 table: save.table.clone(),
                 bricks: save.bricks.clone(),
                 ..new
