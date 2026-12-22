@@ -310,6 +310,8 @@ pub struct Lineup {
     at_table: Mutex<BTreeSet<String>>,
     /// The same for Igloo Hold'em's table: who sits, and who holds the tusk.
     at_holdem: Mutex<(BTreeSet<String>, Option<String>)>,
+    /// Who wears Game Night's crown (`set_night_crown`).
+    night_crown: Mutex<BTreeSet<String>>,
     /// Where chance comes from (tests bring their own).
     dice: fn() -> u64,
     /// This PC's clock from seconds since 1970 (tests bring their own).
@@ -469,7 +471,7 @@ impl Lineup {
         }
         state.visits = Book::open(&dir);
         state.hands = hands::Book::open(&dir);
-        Lineup { dir, state: Mutex::new(state), at_table: Mutex::default(), at_holdem: Mutex::default(), dice: random, clock: hands::local_secs }
+        Lineup { dir, state: Mutex::new(state), at_table: Mutex::default(), at_holdem: Mutex::default(), night_crown: Mutex::default(), dice: random, clock: hands::local_secs }
     }
 
     /// Take `id`'s card (`usage` = it may be shown) and answer with the
@@ -694,7 +696,7 @@ impl Lineup {
                 let song = state.hears(id, now);
                 let jam = state.hosts(id, now);
                 let treats = kept.is_some_and(|k| k.replies && k.visitors != Some(false));
-                Friend { key: people.public_key(id), owner: people.name(id), card, here, treats, status, pc, news, song, jam, spot, crown: crowned.contains(id), at_table: seated.contains(id) && !state.hides(id, now), at_holdem: holdem.contains(id) && !state.hides(id, now), tusk: tusk.as_ref() == Some(id) }
+                Friend { key: people.public_key(id), owner: people.name(id), card, here, treats, status, pc, news, song, jam, spot, crown: crowned.contains(id), at_table: seated.contains(id) && !state.hides(id, now), at_holdem: holdem.contains(id) && !state.hides(id, now), tusk: tusk.as_ref() == Some(id), night_crown: self.night_crown.lock().unwrap_or_else(|e| e.into_inner()).contains(id) }
             })
             .collect();
         // The owner's gifts it hasn't put in its igloo yet.
@@ -714,6 +716,9 @@ impl Lineup {
         }
         if tusk.as_deref() == Some(id) {
             answer["tusk"] = true.into();
+        }
+        if self.night_crown.lock().unwrap_or_else(|e| e.into_inner()).contains(id) {
+            answer["night_crown"] = true.into();
         }
         if wipe.number > 0 {
             answer["wipe"] = serde_json::to_value(wipe).map_err(|_| Refused::Bad)?;
@@ -868,6 +873,11 @@ impl Lineup {
         shown(&state, people).map(|(k, _)| (k.clone(), people.public_key(k))).collect()
     }
 
+    /// Who wears Game Night's crown, for the lineup (`Friend::night_crown`).
+    pub fn set_night_crown(&self, keys: BTreeSet<String>) {
+        *self.night_crown.lock().unwrap_or_else(|e| e.into_inner()) = keys;
+    }
+
     /// Who Hold'em's table says is sitting at it, and holds the Lucky Tusk
     /// (`Friend::at_holdem`, `Friend::tusk`).
     pub fn set_holdem(&self, sitting: BTreeSet<String>, tusk: Option<String>) {
@@ -879,6 +889,12 @@ impl Lineup {
         let state = self.locked();
         let pal = |id: &str, card: &Card| crate::holdem::Pal { key: people.public_key(id), temper: card.buddy.temper, skill: card.stage() as u8 };
         shown(&state, people).map(|(id, card)| (id.clone(), pal(id, card))).collect()
+    }
+
+    /// Each friend's buddy's name and their own, by the site's key.
+    pub fn night_names(&self, people: &People) -> BTreeMap<String, (String, String)> {
+        let state = self.locked();
+        shown(&state, people).map(|(id, card)| (id.clone(), (card.name.clone(), people.name(id)))).collect()
     }
 
     /// A number for the visits and visit news waiting for `id`, like

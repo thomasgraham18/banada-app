@@ -234,6 +234,8 @@ struct Place<'a> {
     treats: bool,
     /// Best at yesterday's hands of the day.
     crown: bool,
+    /// With `crown`: Game Night's.
+    star: bool,
     /// What is out at their spot.
     spot: Vec<Decor>,
     /// Their sky lantern is up, or their buddy holds a sparkler.
@@ -254,7 +256,7 @@ impl Place<'_> {
     }
 
     fn dressed(&self) -> Dressed {
-        Dressed { crown: self.crown, ..Dressed::from_card(self.card) }
+        Dressed { crown: self.crown, star: self.star, ..Dressed::from_card(self.card) }
     }
 
     fn spots(&self) -> Spots {
@@ -318,11 +320,11 @@ fn stands(people: usize, built: &[Project]) -> Vec<Stand> {
 /// of the friend the player sends their buddy to, and the treat to go with it.
 /// `short`: the window is low, so the village is drawn smaller.
 #[allow(clippy::too_many_arguments)]
-pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &Scene, moves: bool, now: u64, outing: &Outing, short: bool, (crown, tusk): (bool, bool)) -> Option<(String, Option<Treat>)> {
+pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &Scene, moves: bool, now: u64, outing: &Outing, short: bool, (crown, tusk, star): (bool, bool, bool)) -> Option<(String, Option<Treat>)> {
     if others.is_empty() {
         return None;
     }
-    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, at_table: false, at_holdem: false, tusk, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: village.save.spot(), lantern: false, sparkler: false, cocoa: Vec::new(), crown });
+    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, at_table: false, at_holdem: false, tusk, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: village.save.spot(), lantern: false, sparkler: false, cocoa: Vec::new(), crown: crown || star, star });
     let theirs = others.iter().map(|f| Place {
         key: &f.key,
         owner: owner(f),
@@ -340,7 +342,8 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
         lantern: false,
         sparkler: false,
         cocoa: Vec::new(),
-        crown: f.crown,
+        crown: f.crown || f.night_crown,
+        star: f.night_crown,
     });
     let mut places: Vec<Place> = me.into_iter().chain(theirs).collect();
     let keys: Vec<&str> = mine.map(|y| y.key.as_str()).into_iter().chain(others.iter().map(|f| f.key.as_str())).collect();
@@ -842,7 +845,7 @@ mod tests {
 
     fn friend(owner: &str, best: u32) -> Friend {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of(owner), days: 31, hat: Some("toque".into()), best, extra: 45, feats: vec!["unpacked".into()], grown: None, night: None, pulse: vec![] };
-        Friend { key: owner.into(), owner: owner.into(), card, here: false, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false }
+        Friend { key: owner.into(), owner: owner.into(), card, here: false, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false }
     }
 
     #[test]
@@ -893,7 +896,7 @@ mod tests {
         use banada_core::village::Out;
         use crate::services::village::Site;
         let card = friend("Sam", 0).card;
-        let place = |key: &'static str| Place { key, owner: "x", card: &card, here: true, status: None, at_table: false, at_holdem: false, tusk: false, pc: None, news: None, treats: false, song: None, spot: vec![], lantern: false, sparkler: false, cocoa: vec![], crown: false };
+        let place = |key: &'static str| Place { key, owner: "x", card: &card, here: true, status: None, at_table: false, at_holdem: false, tusk: false, pc: None, news: None, treats: false, song: None, spot: vec![], lantern: false, sparkler: false, cocoa: vec![], crown: false, star: false };
         let mut places = [place(""), place("sam"), place("jo")];
         let out = |thing, by: &str, left| Out { id: "p".into(), thing, by: by.into(), left };
         let news = banada_core::village::News {
@@ -919,7 +922,7 @@ mod tests {
         let card = friend("Sam", 0).card;
         for (i, a) in ground.iter().enumerate() {
             for b in &ground[i + 1..] {
-                let place = Place { key: "sam", owner: "x", card: &card, here: true, status: None, at_table: false, at_holdem: false, tusk: false, pc: None, news: None, treats: false, song: None, spot: vec![*a, *b], lantern: false, sparkler: false, cocoa: vec!["Moose".into()], crown: false };
+                let place = Place { key: "sam", owner: "x", card: &card, here: true, status: None, at_table: false, at_holdem: false, tusk: false, pc: None, news: None, treats: false, song: None, spot: vec![*a, *b], lantern: false, sparkler: false, cocoa: vec!["Moose".into()], crown: false, star: false };
                 let at = place.spots();
                 assert_eq!(at.things.len(), 3);
                 assert!(at.things.windows(2).all(|w| w[1] - w[0] >= THING), "{a:?} {b:?}");
@@ -982,7 +985,7 @@ mod tests {
             for short in [false, true] {
                 let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(700.0, 900.0))), ..Default::default() }, |ui| {
                     let top = ui.cursor().top();
-                    assert_eq!(show(ui, Some(&mine), others, &scene, true, 100, &outing, short, (false, false)), None);
+                    assert_eq!(show(ui, Some(&mine), others, &scene, true, 100, &outing, short, (false, false, false)), None);
                     used = ui.cursor().top() - top;
                 });
                 out.textures_delta.clear();

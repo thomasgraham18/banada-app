@@ -18,7 +18,7 @@ use serde_json::Value;
 
 use crate::{
     buddy::Temper,
-    gamenight_result::{Finished, NightGame},
+    gamenight_result::{Finished, Moment, NightGame},
 };
 
 mod games;
@@ -45,6 +45,15 @@ pub struct BotStyle {
     pub skill: u8,
 }
 
+/// A game's standout moment, by seat (`Moment` says it by key).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Told {
+    pub word: &'static str,
+    pub about: usize,
+    pub by: Option<usize>,
+    pub n: u32,
+}
+
 /// One game's rules. `Self` is the whole state, secrets included.
 pub trait Rules: Serialize + DeserializeOwned + Send + Sized + 'static {
     const GAME: NightGame;
@@ -52,8 +61,13 @@ pub trait Rules: Serialize + DeserializeOwned + Send + Sized + 'static {
     const NAME: &'static str;
     const MIN_SEATS: usize;
     const MAX_SEATS: usize;
+    /// The buddies "Against buddies" sits down beside the player.
+    const SOLO_BUDDIES: usize = 1;
+    /// The most seats buddies fill a table up to.
+    const FILL_SEATS: usize = Self::MAX_SEATS;
     /// A turn's time, after which the seat's buddy moves for it. `None`: no
-    /// limit from the room (a day-long game, or one with its own clock).
+    /// limit from the room (a day-long game, or one with its own clock). Nor
+    /// is there one with a single friend at the table: nobody is kept waiting.
     const TURN_SECS: Option<u32>;
     /// Friends without a seat are sent `view(None)` and may watch.
     const WATCHABLE: bool = false;
@@ -83,13 +97,19 @@ pub trait Rules: Serialize + DeserializeOwned + Send + Sized + 'static {
     fn view(&self, seat: Option<usize>) -> Self::View;
     /// `Some` once it is over: the winning seats, empty for a draw.
     fn winners(&self) -> Option<Vec<usize>>;
-    /// A move for a buddy in `seat`, which is in `turn()`. It may only look at
-    /// what `view(Some(seat))` shows, and the move must be one `play` takes.
-    fn bot(&self, seat: usize, style: BotStyle, dice: &mut Dice) -> Self::Move;
-    /// Asked once it is over. `false`: cut short too early to be reported.
+    /// Does the finished game count? `false` for one cut short (a resignation
+    /// or a leave) before the game's own point: no prizes, no report.
     fn counts(&self) -> bool {
         true
     }
+    /// Asked once the game is over and counts: the one thing to tell the
+    /// others about it.
+    fn moment(&self) -> Option<Told> {
+        None
+    }
+    /// A move for a buddy in `seat`, which is in `turn()`. It may only look at
+    /// what `view(Some(seat))` shows, and the move must be one `play` takes.
+    fn bot(&self, seat: usize, style: BotStyle, dice: &mut Dice) -> Self::Move;
     /// `seat` gives up (`gives_up` games only): the game must end.
     fn quit(&mut self, _seat: usize) {}
     /// The next time the game does something by itself.
@@ -109,6 +129,7 @@ pub trait Board: Send {
     fn view(&self, seat: Option<usize>) -> Value;
     fn winners(&self) -> Option<Vec<usize>>;
     fn counts(&self) -> bool;
+    fn moment(&self) -> Option<Told>;
     fn bot_move(&mut self, seat: usize, style: BotStyle, now: u64, dice: &mut Dice) -> bool;
     fn quit(&mut self, seat: usize);
     fn next_due(&self) -> Option<u64>;
@@ -138,6 +159,9 @@ impl<R: Rules> Board for R {
     fn counts(&self) -> bool {
         Rules::counts(self)
     }
+    fn moment(&self) -> Option<Told> {
+        Rules::moment(self)
+    }
     fn bot_move(&mut self, seat: usize, style: BotStyle, now: u64, dice: &mut Dice) -> bool {
         let m = self.bot(seat, style, dice);
         Rules::play(self, seat, m, now, dice)
@@ -162,6 +186,8 @@ pub struct GameKind {
     pub name: &'static str,
     pub min: usize,
     pub max: usize,
+    pub solo_buddies: usize,
+    pub fill: usize,
     pub turn_secs: Option<u32>,
     pub watchable: bool,
     new: fn(usize, &Value, u64, &mut Dice) -> Box<dyn Board>,
@@ -181,6 +207,8 @@ impl GameKind {
             name: R::NAME,
             min: R::MIN_SEATS,
             max: R::MAX_SEATS,
+            solo_buddies: R::SOLO_BUDDIES,
+            fill: R::FILL_SEATS,
             turn_secs: R::TURN_SECS,
             watchable: R::WATCHABLE,
             new: new::<R>,
@@ -336,7 +364,7 @@ impl Room {
             return false;
         }
         let friends = self.seats.len();
-        let seats = (friends + wanted).clamp(self.kind.min, self.kind.max).max(friends);
+        let seats = (friends + wanted).min(self.kind.fill).clamp(self.kind.min, self.kind.max).max(friends);
         let mut free: Vec<&(String, BotStyle)> = buddies.iter().filter(|(k, _)| self.seat_of(k).is_none()).collect();
         let mut filled = Vec::new();
         while friends + filled.len() < seats && !free.is_empty() {
@@ -392,11 +420,17 @@ impl Room {
             Some(style) => Some((self.since + BOT_MS, style)),
             None if self.slow() => None,
             None => {
-                let full = self.kind.turn_secs.map(|s| self.since + u64::from(s) * 1000);
-                let short = (at.away && self.kind.turn_secs.is_some()).then_some(self.since + AWAY_MS);
+                let limit = self.turn_limit();
+                let full = limit.map(|s| self.since + u64::from(s) * 1000);
+                let short = (at.away && limit.is_some()).then_some(self.since + AWAY_MS);
                 full.into_iter().chain(short).min().map(|t| (t, plain))
             }
         }
+    }
+
+    /// A turn's time here, if anyone is kept waiting by a slow one.
+    fn turn_limit(&self) -> Option<u32> {
+        self.kind.turn_secs.filter(|_| self.seats.iter().filter(|s| s.buddy.is_none()).count() > 1)
     }
 
     /// The next time anything happens by itself.
@@ -442,13 +476,24 @@ impl Room {
         }
         let Some(winners) = self.board.as_ref().and_then(|b| b.winners()) else { return };
         self.ended = Some(now);
-        if !self.board.as_ref().is_some_and(|b| b.counts()) {
+        // A game with one friend is practice.
+        if self.players.len() < 2 || !self.board.as_ref().is_some_and(|b| b.counts()) {
             return;
         }
         // A seat a friend began in is theirs to win, even if their buddy
         // finished it; a buddy's own seat wins for nobody.
-        let winners = winners.iter().filter_map(|&s| self.seats.get(s)).filter(|s| self.players.contains(&s.key)).map(|s| s.key.clone()).collect();
-        self.report = Some(Finished { game: self.kind.game, started: self.started / 1000, ended: now / 1000, players: self.players.clone(), winners });
+        let friend = |s: usize| self.seats.get(s).filter(|s| self.players.contains(&s.key)).map(|s| s.key.clone());
+        let winners = winners.into_iter().filter_map(friend).collect();
+        // Nothing is said about a buddy's own seat.
+        let told = self.board.as_ref().and_then(|b| b.moment());
+        let moment = told.and_then(|t| Some(Moment { word: t.word.to_owned(), about: friend(t.about)?, by: t.by.and_then(friend), n: t.n }));
+        self.report = Some(Finished { game: self.kind.game, started: self.started / 1000, ended: now / 1000, players: self.players.clone(), winners, moment });
+    }
+
+    /// Once a game that counts is over: did `key` win it?
+    pub fn won(&self, key: &str) -> Option<bool> {
+        let board = self.board.as_ref().filter(|b| self.ended.is_some() && b.counts())?;
+        Some(board.winners()?.contains(&self.seat_of(key)?))
     }
 
     /// The report of a game that just ended, once.

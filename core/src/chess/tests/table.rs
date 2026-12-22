@@ -59,7 +59,7 @@ fn a_whole_game_to_checkmate_reported_once() {
     let done = room.take_finished().expect("a finish on the board always counts");
     assert_eq!(
         done,
-        Finished { game: NightGame::Chess, started: 0, ended: 1, players: vec!["a".into(), "b".into()], winners: vec!["a".into()] }
+        Finished { game: NightGame::Chess, started: 0, ended: 1, players: vec!["a".into(), "b".into()], winners: vec!["a".into()], moment: None }
     );
     assert!(room.take_finished().is_none());
     assert!(!send(&mut room, "b", json!({"move": "e8f7"}), 1000));

@@ -159,7 +159,7 @@ pub(super) fn face(chair: &Chair, desk: &Desk, friends: &[Friend]) -> Face {
         return Face { name: desk.name(), look: Some(desk.dressed()), stands_in: false };
     }
     if let Some(f) = friends.iter().find(|f| f.key == chair.key) {
-        let look = Some(Dressed { crown: f.crown, ..Dressed::from_card(&f.card) });
+        let look = Some(Dressed { crown: f.crown || f.night_crown, star: f.night_crown, ..Dressed::from_card(&f.card) });
         // A friend goes by their own name; their buddy alone by its own.
         let name = if chair.real { lineup::owner(f).to_owned() } else { f.card.name.clone() };
         return Face { name, look, stands_in: !chair.real };

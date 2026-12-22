@@ -125,12 +125,14 @@ pub struct Dressed {
     /// The crown of the hands of the day. No hat: it can't be put on, and
     /// only Home and the board show it.
     pub crown: bool,
+    /// With `crown`: it is Game Night's, with a star on top.
+    pub star: bool,
 }
 
 impl Dressed {
     /// Grown up, no hat: how it is shown on the drop.
     pub fn plain(buddy: Buddy) -> Self {
-        Dressed { buddy, stage: Stage::Grown, hat: None, wear: None, night: false, crown: false }
+        Dressed { buddy, stage: Stage::Grown, hat: None, wear: None, night: false, crown: false, star: false }
     }
 
     /// A friend's, from the lineup.
@@ -138,7 +140,7 @@ impl Dressed {
         let stage = card.stage();
         // A hat from a newer Banada is left off.
         let hat = card.hat.as_deref().and_then(|h| Hat::ALL.into_iter().find(|hat| hat.word() == h));
-        Dressed { buddy: card.buddy, stage, hat: hat.filter(|_| stage > Stage::Hatchling), wear: None, night: card.night.is_some(), crown: false }
+        Dressed { buddy: card.buddy, stage, hat: hat.filter(|_| stage > Stage::Hatchling), wear: None, night: card.night.is_some(), crown: false, star: false }
     }
 
     /// Its size next to a grown one (the "Growing up" board: 56, 84, 116, 132).
@@ -420,6 +422,12 @@ fn body(d: &Dressed, sw: f32) -> String {
             r##"<g transform="translate({x} {y}) scale({CROWN_SCALE})" fill="{GROUND_HEX}" stroke="{AM}" stroke-width="{:.2}" stroke-linecap="round" stroke-linejoin="round">{CROWN}</g>"##,
             sw / CROWN_SCALE,
         ));
+        if d.star {
+            out.push_str(&format!(
+                r##"<g transform="translate({x} {y}) scale({CROWN_SCALE})" fill="{AM}" stroke="{AM}" stroke-width="{:.2}" stroke-linejoin="round"><path d="M0 -38 L2.4 -32 L8.5 -31.5 L3.8 -27.6 L5.3 -21.8 L0 -25 L-5.3 -21.8 L-3.8 -27.6 L-8.5 -31.5 L-2.4 -32 Z"/></g>"##,
+                sw / CROWN_SCALE / 2.0,
+            ));
+        }
     }
     out
 }
@@ -436,7 +444,7 @@ pub fn svg(d: &Dressed, x: f32, y: f32, size: f32) -> String {
 pub(crate) fn key(d: &Dressed) -> String {
     let b = &d.buddy;
     let one_colour = d.stage == Stage::Hatchling;
-    format!("{}/{}/{}/{one_colour}/{:?}/{:?}/{}/{}", b.species.word(), b.glow.word(), b.accent.word(), d.hat, d.wear, d.night, d.crown)
+    format!("{}/{}/{}/{one_colour}/{:?}/{:?}/{}/{}{}", b.species.word(), b.glow.word(), b.accent.word(), d.hat, d.wear, d.night, d.crown, d.star)
 }
 
 /// A little star: its middle, reach, and where its line goes.

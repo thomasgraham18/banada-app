@@ -15,6 +15,7 @@ path = "src/main.rs"
 ui-testing = ["eframe/inspection", "eframe/x11"]
 
 [dependencies]
+getrandom = "0.3"
 banada-core = { path = "../core" }
 banada-ui = { path = "../ui" }
 mccp-core = { path = "../mccp-core" }

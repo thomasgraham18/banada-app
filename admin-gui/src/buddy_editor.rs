@@ -127,6 +127,7 @@ pub fn draw(ui: &mut egui::Ui, key: &str, f: &mut EditForm) -> Option<Gift> {
     ui.horizontal_top(|ui| {
         // How it will look.
         let dressed = Dressed {
+            star: false,
             buddy: f.now.buddy,
             stage: f.now.stage.unwrap_or(f.natural),
             hat: f.now.wearing.filter(|_| f.now.stage.unwrap_or(f.natural) > Stage::Hatchling),

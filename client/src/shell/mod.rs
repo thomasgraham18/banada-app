@@ -90,6 +90,8 @@ pub enum Page {
     Igloo21,
     Holdem,
     Bricks,
+    /// The game room: chess, the board game and the small games.
+    GameNight,
     Pantry,
     SnowMarket,
 }
@@ -401,6 +403,7 @@ impl App {
             Page::Igloo21 => "igloo-21",
             Page::Bricks => "brick-by-brick",
             Page::Holdem => "igloo-holdem",
+            Page::GameNight => "game-night",
             Page::Pantry => "pantry",
             Page::SnowMarket => "snow-market",
             Page::Feature(i) => self.features[i].id(),
@@ -420,6 +423,7 @@ impl App {
             "igloo-21" => Some(Page::Igloo21),
             "brick-by-brick" => Some(Page::Bricks),
             "igloo-holdem" => Some(Page::Holdem),
+            "game-night" => Some(Page::GameNight),
             "pantry" => Some(Page::Pantry),
             "snow-market" => Some(Page::SnowMarket),
             _ => self.features.iter().position(|f| f.id() == id).map(Page::Feature),
@@ -769,6 +773,22 @@ impl App {
         }
     }
 
+    /// The game room and Game Night, on every page.
+    fn room_news(&mut self, ctx: &egui::Context) {
+        let signed_in = buddy::has_buddy(self.settings.get());
+        let news = self.games.poll_room(ctx, signed_in, self.friends.others(), &mut self.notes);
+        if self.settings.get().skip_table_news || (self.page == Page::GameNight && !self.hidden) {
+            return;
+        }
+        for one in news {
+            if self.hidden || !ctx.input(|i| i.viewport().focused.unwrap_or(true)) {
+                // Silent with Do Not Disturb (`pop_up` sees to that).
+                background::pop_up(self.settings.get(), &one.title, &one.body, &self.show, ctx);
+            }
+            self.notes.push(Level::Info, one.title, one.body);
+        }
+    }
+
     /// A friend sat down at a card table. Not for someone who is looking at
     /// that table, or who switched it off.
     fn table_news(&mut self, ctx: &egui::Context) {
@@ -926,6 +946,7 @@ impl App {
             self.friends.ask_now();
         }
         self.table_news(ctx);
+        self.room_news(ctx);
         self.jam_news(ctx);
         self.buddy.treats(self.games.happy, self.games.igloo.get().jar);
         let Some(tray) = &self.tray else { return };
@@ -1233,7 +1254,7 @@ fn nav_rows(entries: &[Entry], open: impl Fn(Group) -> bool, current: Page) -> V
 
 /// A page of the buddy's games and shops.
 fn is_game(page: Page) -> bool {
-    matches!(page, Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::SnowRun | Page::Bricks | Page::Pantry | Page::SnowMarket)
+    matches!(page, Page::GameNight | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::SnowRun | Page::Bricks | Page::Pantry | Page::SnowMarket)
 }
 
 /// Is `current` the page of this sidebar entry? The buddy's entry stays lit on
@@ -1303,6 +1324,11 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let _watch = Stuck(std::time::Instant::now(), "drawing");
         let ctx = ui.ctx().clone();
+        // Only a window that can be seen is drawn. eframe shows one that was
+        // started in the tray (`--tray`) at its first frame, whatever we asked.
+        if self.hidden {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        }
         #[cfg(debug_assertions)]
         self.screenshot.poll(&ctx);
         if self.jam.asking() {
@@ -1379,12 +1405,12 @@ impl eframe::App for App {
             return;
         }
         // Keys, clicks or the mouse moving on a game is playing with the buddy.
-        if matches!(self.page, Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks)
+        if matches!(self.page, Page::GameNight | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks)
             && ui.input(|i| i.focused && !i.events.is_empty())
         {
             self.buddy.at_play(&mut self.settings, &mut self.notes);
         }
-        if matches!(self.page, Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Pantry | Page::SnowMarket) && !buddy::has_buddy(self.settings.get()) {
+        if matches!(self.page, Page::GameNight | Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Pantry | Page::SnowMarket) && !buddy::has_buddy(self.settings.get()) {
             self.go(Page::Home);
         }
         // A game or shop that has not opened yet (the page open last time).
@@ -1543,7 +1569,7 @@ impl eframe::App for App {
             Page::Settings => settings_page::show(ui, &mut cx, settings_tab, updates, content, report, account, desk_away),
             Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others(), friends.taken_if_heard(), games.igloo.get(), shelf, &|visit| friends.waving(visit)).or(nav),
             Page::SnowRun => nav = snow_run.show(ui, cx.settings, server_asleep, friends.others(), games.igloo.get().uses(kit::Item::RunTrail)).or(nav),
-            Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Pantry | Page::SnowMarket => {
+            Page::GameNight | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Pantry | Page::SnowMarket => {
                 let moves = buddy.moves();
                 nav = games.show(page, ui, cx.settings, friends.others(), friends.rides(), cx.notes, moves).or(nav);
             }
