@@ -8,6 +8,9 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+
+- Banada Admin: **let people or a Discord role into a closed game.** "Sync everyone" takes all of that back again.
+  Needs the new site server.
 - **A helper in Discord:** someone the owner picks can let a waiting friend in and restart the Minecraft server,
   nothing else. The restart is off until "Restart from Discord" is turned on on the Server page, and players get a
   minute's warning.
@@ -18,8 +21,10 @@ Semantic Versioning.
   paid from the next shells you earn. Before, spending it first made it free.
 
 ### Behind the scenes
+
 - Banada Admin: Friends > People lists everyone in your Discord server, with who is not on Banada, how often and how
   recently the others use it, and a message you can copy to any one of them.
+- Release notes are no longer cut off at "Mr.".
 
 ## [0.50.0] - 2026-12-22
 
