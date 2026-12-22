@@ -20,6 +20,11 @@ fn seated() -> IglooSave {
     save
 }
 
+/// The tickets to say `got` for.
+fn heard(save: &mut IglooSave, answer: &Answer, sure: bool, now: u64) -> Vec<u64> {
+    super::heard(save, answer, sure, now).got
+}
+
 fn answer() -> Answer {
     Answer { word: Word::Ok, game: 1, ..Answer::default() }
 }
@@ -37,7 +42,7 @@ fn with_ticket(ticket: u64) -> Answer {
 }
 
 fn back(ticket: u64, shells: u32) -> Returned {
-    Returned { ticket, shells, at: NOW, room: false }
+    Returned { ticket, chips: shells, at: NOW, ..Returned::default() }
 }
 
 /// What the purse holds and what is the player's.
@@ -68,7 +73,7 @@ fn a_seat_leaves_the_purse_but_stays_the_players() {
     // A chips game costs nothing and still has its ticket.
     let mut save = purse(0);
     assert!(buy(&mut save, 3, 1, Kind::Chips, NOW));
-    assert_eq!((money(&save), save.poker.hold.map(|h| h.shells)), ((0, 0), Some(0)));
+    assert_eq!((money(&save), save.poker.hold.map(|h| h.chips)), ((0, 0), Some(0)));
 }
 
 #[test]
@@ -123,7 +128,7 @@ fn a_lost_post_comes_back_and_a_late_one_is_still_counted() {
         // It arrived after all: the shells go down again, and the game is played.
         let playing = with_ticket(7);
         heard(&mut save, &playing, true, NOW);
-        assert_eq!((money(&save), save.poker.hold.map(|h| (h.ticket, h.shells)), save.poker.returned.len()), ((150, 200), Some((7, 50)), 0));
+        assert_eq!((money(&save), save.poker.hold.map(|h| (h.ticket, h.chips)), save.poker.returned.len()), ((150, 200), Some((7, 50)), 0));
         again(&mut save, &playing);
         let end = owed(due(7, SHELLS, pay));
         assert_eq!(heard(&mut save, &end, true, NOW), [7]);
@@ -140,13 +145,13 @@ fn a_lost_post_comes_back_and_a_late_one_is_still_counted() {
     heard(&mut save, &answer(), true, NOW);
     save.shells = 10u32.into();
     heard(&mut save, &owed(due(7, SHELLS, 0)), true, NOW);
-    assert_eq!((money(&save), save.poker.owes), ((0, 0), 40));
+    assert_eq!((money(&save), save.poker.owes.up_to_u32()), ((0, 0), 40));
     // What is still to pay comes out of the next shells earned, not of the
     // Walrus's help.
     assert!(crate::games::economy::walrus(&mut save));
-    assert_eq!((save.shells, save.poker.owes), (WALRUS_TO.into(), 40));
-    assert_eq!((crate::games::economy::earn(&mut save, 30u32), save.shells, save.poker.owes), (30u32.into(), WALRUS_TO.into(), 10));
-    assert_eq!((crate::games::economy::earn(&mut save, 60u32), save.shells, save.poker.owes), (60u32.into(), (WALRUS_TO + 50).into(), 0));
+    assert_eq!((save.shells, save.poker.owes.up_to_u32()), (WALRUS_TO.into(), 40));
+    assert_eq!((crate::games::economy::earn(&mut save, 30u32), save.shells, save.poker.owes.up_to_u32()), (30u32.into(), WALRUS_TO.into(), 10));
+    assert_eq!((crate::games::economy::earn(&mut save, 60u32), save.shells, save.poker.owes.up_to_u32()), (60u32.into(), (WALRUS_TO + 50).into(), 0));
 }
 
 #[test]
@@ -206,12 +211,12 @@ fn a_full_disk_on_the_site_keeps_the_hold() {
 #[test]
 fn a_day_of_silence_gives_it_back_and_the_game_is_still_counted() {
     let mut save = seated();
-    assert_eq!(give_up(&mut save, NOW + SILENT_SECS - 1), 0);
+    assert_eq!(give_up(&mut save, NOW + SILENT_SECS - 1).up_to_u32(), 0);
     // Being heard from moves the day on.
     heard(&mut save, &with_ticket(7), true, NOW + 7200);
-    assert_eq!(give_up(&mut save, NOW + SILENT_SECS), 0);
-    assert_eq!(give_up(&mut save, NOW + 7200 + SILENT_SECS), 50);
-    assert_eq!((money(&save), give_up(&mut save, NOW + 10 * SILENT_SECS)), ((200, 200), 0));
+    assert_eq!(give_up(&mut save, NOW + SILENT_SECS).up_to_u32(), 0);
+    assert_eq!(give_up(&mut save, NOW + 7200 + SILENT_SECS).up_to_u32(), 50);
+    assert_eq!((money(&save), give_up(&mut save, NOW + 10 * SILENT_SECS).up_to_u32()), ((200, 200), 0));
     assert_eq!(heard(&mut save, &owed(due(7, SHELLS, 100)), true, NOW), [7]);
     assert_eq!(money(&save), (250, 250));
     again(&mut save, &owed(due(7, SHELLS, 100)));
@@ -272,7 +277,7 @@ fn the_walrus_is_no_way_to_buy_in() {
 #[test]
 fn a_returned_entry_is_read_with_or_without_its_time() {
     let mut save: IglooSave = serde_json::from_str(r#"{"poker":{"returned":[[2,25],[3,50,900]]}}"#).unwrap();
-    assert_eq!(save.poker.returned, [Returned { ticket: 2, shells: 25, at: 0, room: false }, Returned { ticket: 3, shells: 50, at: 900, room: false }]);
+    assert_eq!(save.poker.returned, [Returned { ticket: 2, chips: 25, at: 0, ..Returned::default() }, Returned { ticket: 3, chips: 50, at: 900, ..Returned::default() }]);
     assert!(!owing(&save, 900 + OWING_SECS));
     date_returned(&mut save, NOW);
     assert_eq!((save.poker.returned[0].at, save.poker.returned[1].at), (NOW, 900));

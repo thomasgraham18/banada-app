@@ -280,11 +280,11 @@ fn late_sections() -> Late {
         title: "Could a second account on double shifts feed a veteran? (idea)".into(),
         lead: format!("The second account works three times as hard and loses it all to the grinder, {SPARE_AFTER} days after it was made. The most in one day, counted in the grinder's own village work, supposing the shifts still run."),
         findings: vec![
-            finding(if most < 60.0 { Weight::Fine } else { Weight::Look }, format!("At today's flat stakes or shares of a purse it can hand over at most {} of the grinder's work a day.", stakes::span(most))),
+            finding(if most < 60.0 { Weight::Fine } else { Weight::Look }, format!("At the old flat stakes or shares of a purse it can hand over at most {} of the grinder's work a day.", stakes::span(most))),
             finding(Weight::Look, format!("With time stakes it is worth up to {ceiling} hours a day (the ceiling), because a stake is paid in the loser's own minutes and counted in the winner's.")),
         ],
         charts: vec![],
-        tables: vec![table("The most one day can move", &["The second account's habit", "Its day of shells on 3x", "25, 50, 100 (the app)", "1, 5, 20% of its purse (idea)", "Time stakes with the ceiling (idea)"], rows)],
+        tables: vec![table("The most one day can move", &["The second account's habit", "Its day of shells on 3x", "Flat 25, 50, 100 (before)", "1, 5, 20% of its purse (idea)", "Time stakes with the ceiling (idea)"], rows)],
     };
     Late { section, second }
 }

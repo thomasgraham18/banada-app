@@ -32,7 +32,6 @@ const ON_WEEKEND: u32 = 65;
 /// Evenings drawn for the odds.
 const EVENINGS: u32 = 20_000;
 /// Assumed: how long one game thrown on purpose takes by hand, open to paid.
-const SECS_A_THROWN_GAME: u64 = 30;
 /// Worth a look: less than this share of evenings ever has two on together.
 const LOOK_PAIR_PERCENT: u32 = 50;
 
@@ -304,49 +303,32 @@ fn thrown(seats: usize, games: u64) -> (u64, u64) {
 pub(super) fn passing_section(work: &[(u32, Shells)]) -> Section {
     const GAMES: u64 = 500;
     let cases = [(2, "One friend passes to another (or to their own second PC, not signed in)"), (3, "Two pass to a third"), (5, "Four pass to a fifth")];
-    let mut table = Table { title: "Losing on purpose by getting up".into(), head: ["Who", "Winner gains a game", "Games let through", "Winner gains an hour", "Winner gains in 4 hours"].map(String::from).to_vec(), rows: vec![] };
-    let an_hour = 3600 / SECS_A_THROWN_GAME;
-    let mut pair_an_hour = 0;
-    let mut stopped = false;
+    let mut table = Table { title: "Losing on purpose by getting up, friends with no village".into(), head: ["Who", "Games let through in a day", "Winner gains that day"].map(String::from).to_vec(), rows: vec![] };
+    let mut pair_a_day = 0;
     for (seats, who) in cases {
         let (gained, through) = thrown(seats, GAMES);
-        let game = gained / through.max(1);
-        stopped |= through < GAMES;
         if seats == 2 {
-            pair_an_hour = game * an_hour;
+            pair_a_day = gained;
         }
-        table.rows.push(vec![who.into(), Shells::from(game).words(), format!("{through} of {GAMES}"), Shells::from(game * an_hour).words(), Shells::from(game * an_hour * 4).words()]);
+        table.rows.push(vec![who.into(), format!("{through} of {GAMES}"), Shells::from(gained).words()]);
     }
-    let mut against = Table { title: "Against an honest day of village work".into(), head: ["Day of the group", "A typical village makes in a day", "An hour of passing, two friends", "That is"].map(String::from).to_vec(), rows: vec![] };
+    let mut against = Table { title: "Against an honest day of village work".into(), head: ["Day of the group", "A typical village makes in a day", "A day of passing, two friends"].map(String::from).to_vec(), rows: vec![] };
     let mut bigger = Vec::new();
     for &(day, made) in work {
-        let passed = Shells::from(pair_an_hour);
-        let words = if made.is_zero() {
-            "more than the village makes".to_owned()
-        } else if passed >= made {
-            format!("{} days of village work", passed.div_rem(made.try_into().unwrap_or(u64::MAX)).0.short())
-        } else {
-            "less than one day of work".to_owned()
-        };
+        let passed = Shells::from(pair_a_day);
         if passed > made {
             bigger.push(day);
         }
-        against.rows.push(vec![day.to_string(), made.words(), passed.words(), words]);
+        against.rows.push(vec![day.to_string(), made.words(), passed.words()]);
     }
-    let mut findings = Vec::new();
-    if !stopped {
-        findings.push(Finding { weight: Weight::Look, words: format!("Nothing limits how many pots are played in a day: {GAMES} thrown games in a row were all paid. Friends can move shells as fast as they can click.") });
-    }
+    let mut findings = vec![Finding { weight: Weight::Fine, words: "What one friend can win from the others stops at the day's limit (4 hours of their own village work, and never under 400 shells), however many games are thrown.".into() }];
     if let Some(last) = bigger.last() {
-        findings.push(Finding { weight: Weight::Look, words: format!("Only in the first days: up to day {last} of the group, an hour of passing shells beats a typical village's whole day of work, and could put somebody at the top of the Richest igloo board. After that, village earnings are far bigger.") });
-    }
-    if findings.is_empty() {
-        findings.push(Finding { weight: Weight::Fine, words: "Passing shells through pots is small next to honest village work.".into() });
+        findings.push(Finding { weight: Weight::Look, words: format!("Only in the first days: up to day {last} of the group, the 400-shell floor beats a typical village's whole day of work.") });
     }
     Section {
         id: "passing-shells",
         title: "Can friends pass shells to each other?".into(),
-        lead: format!("Losing a pot on purpose moves the buy-in to a friend. This plays {GAMES} such games for real and assumes one takes {SECS_A_THROWN_GAME} seconds by hand."),
+        lead: format!("Losing a pot on purpose pays a friend. This plays {GAMES} such games in one day for real."),
         findings,
         charts: vec![],
         tables: vec![table, against],
@@ -362,9 +344,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_thrown_pot_moves_the_buy_in_and_nothing_else() {
-        assert_eq!(thrown(2, 20), (2_000, 20));
-        assert_eq!(thrown(3, 5), (1_000, 5));
+    fn thrown_pots_stop_at_the_days_limit() {
+        assert_eq!(thrown(2, 20), (400, 20), "the day's limit");
+        assert_eq!(thrown(3, 5), (400, 5));
     }
 
     #[test]

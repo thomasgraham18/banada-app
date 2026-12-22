@@ -93,6 +93,9 @@ pub struct Today {
     pub table_played: bool,
     pub table_won: Shells,
     pub table_lost: Shells,
+    /// Shells won from friends' pots, over the stakes. A loss takes nothing off
+    /// (`economy::pot::room_left`).
+    pub pot_won: Shells,
 }
 
 /// The shells put down on one round of the friends' table, out of the purse
@@ -245,7 +248,7 @@ impl IglooSave {
     /// asked (`VillageSave::pending`). Each hold is settled by its own answer.
     pub fn total(&self) -> Shells {
         let held = self.held.map_or(Shells::ZERO, |h| banada_core::blackjack::in_shells(h.shells.into(), h.unit));
-        let seat = self.poker.hold.map_or(0, |h| h.shells);
+        let seat = self.poker.hold.map_or(Shells::ZERO, |h| h.put());
         self.shown() + held + seat
     }
 
@@ -650,7 +653,7 @@ mod tests {
         let body = r#"{"shells":4294967295,"held":{"round":7,"shells":25},"village":{"pending":{"id":"p1","act":"use","thing":"cocoa","held":80,"asked":true}},"poker":{"hold":{"ticket":5,"shells":50}}}"#;
         let save = from_bytes(&sealed(body), ID).unwrap();
         assert!(!save.edited, "the seal holds");
-        assert_eq!((save.shells, save.held.map(|h| h.shells), save.poker.hold.map(|h| h.shells)), (u32::MAX.into(), Some(25), Some(50)));
+        assert_eq!((save.shells, save.held.map(|h| h.shells), save.poker.hold.map(|h| h.chips)), (u32::MAX.into(), Some(25), Some(50)));
         assert_eq!(save.village.pending.as_ref().map(|p| p.held), Some(80u32.into()));
         assert_eq!(save.total(), Shells::from(u64::from(u32::MAX) + 25 + 80 + 50));
         let written = to_bytes(&IglooSave { shells: 1285u32.into(), ..save }, ID);

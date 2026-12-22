@@ -6,6 +6,7 @@
 //! Every change goes into the save before the page may draw it.
 
 use banada_core::{
+    blackjack::in_shells,
     buddy::{Buddy, Feat, Stage},
     holdem::{best, mine, Category, Deck, Game, Hand, Move, Rng, Who, SEATS, START},
     shells::Shells,
@@ -62,10 +63,35 @@ pub fn skill(stage: Stage) -> u8 {
 pub struct Hold {
     pub ticket: u64,
     pub game: u64,
-    pub shells: u32,
+    /// The buy-in as the site counts it. 0: a chips game.
+    #[serde(rename = "shells")]
+    pub chips: u32,
+    /// Shells of this player's own a chip (`economy::pot_unit`), fixed when the
+    /// seat was bought. 0, as in a save from before, reads as 1.
+    #[serde(skip_serializing_if = "none")]
+    pub unit: Shells,
+    /// Bought after today's limit on winnings: nothing was put down and nothing
+    /// is won. It is played for the trophy.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub free: bool,
     pub since: u64,
     #[serde(deserialize_with = "other", skip_serializing_if = "std::ops::Not::not")]
     pub room: bool,
+}
+
+fn none(n: &Shells) -> bool {
+    n.is_zero()
+}
+
+/// The shells a seat of `chips` chips at `unit` puts down.
+pub fn put(chips: u32, unit: Shells, free: bool) -> Shells {
+    if free { Shells::ZERO } else { in_shells(chips.into(), unit) }
+}
+
+impl Hold {
+    pub fn put(&self) -> Shells {
+        put(self.chips, self.unit, self.free)
+    }
 }
 
 /// Not Hold'em's: anything there but `false`, so that something a newer
@@ -75,30 +101,48 @@ fn other<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
 }
 
 /// A seat's shells given back: kept by its ticket, in case the site counted
-/// that game after all. `at` is when; 0 if not known yet. `room`: a game
-/// room's, written as a fourth number only then.
+/// that game after all. `at` is when; 0 if not known yet. Written as a list:
+/// ticket, chips, when, then only if needed `room` (1 a game room's), `unit`
+/// (digits in a string when large) and `free` (1).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
-#[serde(from = "Vec<serde_json::Value>", into = "Vec<u64>")]
+#[serde(from = "Vec<serde_json::Value>", into = "Vec<serde_json::Value>")]
 pub struct Returned {
     pub ticket: u64,
-    pub shells: u32,
+    pub chips: u32,
+    pub unit: Shells,
+    pub free: bool,
     pub at: u64,
     pub room: bool,
+}
+
+impl Returned {
+    pub fn put(&self) -> Shells {
+        put(self.chips, self.unit, self.free)
+    }
 }
 
 impl From<Vec<serde_json::Value>> for Returned {
     fn from(n: Vec<serde_json::Value>) -> Returned {
         let at = |i: usize| n.get(i).and_then(serde_json::Value::as_u64).unwrap_or(0);
-        let room = n.get(3).is_some_and(|v| v.as_u64() != Some(0u32.into()));
-        Returned { ticket: at(0), shells: u32::try_from(at(1)).unwrap_or(u32::MAX), at: at(2), room }
+        let flag = |i: usize| n.get(i).is_some_and(|v| v.as_u64() != Some(0u32.into()));
+        let unit = n.get(4).and_then(|v| Shells::deserialize(v).ok()).unwrap_or_default();
+        Returned { ticket: at(0), chips: u32::try_from(at(1)).unwrap_or(u32::MAX), at: at(2), room: flag(3), unit, free: flag(5) }
     }
 }
 
-impl From<Returned> for Vec<u64> {
-    fn from(r: Returned) -> Vec<u64> {
-        let mut n = vec![r.ticket, u64::from(r.shells), r.at];
-        if r.room {
-            n.push(1);
+impl From<Returned> for Vec<serde_json::Value> {
+    fn from(r: Returned) -> Vec<serde_json::Value> {
+        use serde_json::{json, Value};
+        let mut n: Vec<Value> = vec![r.ticket.into(), r.chips.into(), r.at.into()];
+        let own = r.free || r.unit > 1u32;
+        if r.room || own {
+            n.push(u8::from(r.room).into());
+        }
+        if own {
+            n.push(json!(r.unit));
+        }
+        if r.free {
+            n.push(1.into());
         }
         n
     }
@@ -138,8 +182,11 @@ pub struct PokerSave {
     pub done: Vec<u64>,
     pub returned: Vec<Returned>,
     /// Shells of a seat that came back, were spent, and turned out to be lost:
-    /// the next shells earned pay for it (`economy::earn`).
-    pub owes: u32,
+    /// the next shells earned pay for it (`economy::earn`). A new name in the
+    /// file: an older Banada reads `owes` as a small number and would set the
+    /// whole file aside over a large one.
+    #[serde(rename = "owes_shells", alias = "owes")]
+    pub owes: Shells,
     /// One that can't be read is dropped, and nothing else with it.
     #[serde(deserialize_with = "readable", skip_serializing_if = "Option::is_none")]
     pub solo: Option<Solo>,
@@ -431,7 +478,7 @@ mod tests {
             std::fs::write(dir.join("igloo.json"), format!("x\n{body}")).unwrap();
             let igloo = Igloo::open(Some(dir.clone()), "me");
             let save = igloo.get();
-            assert_eq!((save.shells, save.poker.hold.map(|h| h.shells), &save.poker.done, &save.poker.returned), (77u32.into(), Some(50), &vec![1], &vec![Returned { ticket: 2, shells: 25, at: 0, room: false }]), "{solo}");
+            assert_eq!((save.shells, save.poker.hold.map(|h| h.chips), &save.poker.done, &save.poker.returned), (77u32.into(), Some(50), &vec![1], &vec![Returned { ticket: 2, chips: 25, at: 0, ..Returned::default() }]), "{solo}");
             assert!(save.poker.solo.is_none() && save.poker.pals.is_empty() && save.poker.explained);
         }
         let _ = std::fs::remove_dir_all(&dir);

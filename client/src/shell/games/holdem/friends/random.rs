@@ -114,7 +114,7 @@ fn set_full(dir: &Path, full: bool) {
 
 /// What is the player's, less what a lost seat still costs.
 fn net(save: &IglooSave) -> i64 {
-    i64::from(save.total().up_to_u32()) - i64::from(save.poker.owes)
+    i64::from(save.total().up_to_u32()) - i64::from(save.poker.owes.up_to_u32())
 }
 
 impl World {

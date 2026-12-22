@@ -11,7 +11,11 @@ use super::{
     friends::{face, mine_of, name_of, words, Face, FriendsSide},
 };
 use crate::{
-    games::economy::holdem as money,
+    games::economy::{
+        holdem as money,
+        pot::{self, Sum},
+        stake_time,
+    },
     shell::buddy::{self, lineup},
 };
 
@@ -22,10 +26,19 @@ pub(super) fn ordinal(n: usize) -> &'static str {
     ["1st", "2nd", "3rd", "4th", "5th", "6th"].get(n.wrapping_sub(1)).copied().unwrap_or("last")
 }
 
-fn kind_line(kind: Kind) -> String {
+/// The player's own terms for a seat of `chips`: those of the seat this PC
+/// holds, else what one bought now would have.
+fn terms(save: &IglooSave, chips: u32) -> (Shells, bool) {
+    money::held(save).filter(|h| h.chips == chips).map_or_else(|| pot::terms(save, chips), |h| (h.unit, h.free))
+}
+
+fn kind_line(save: &IglooSave, kind: Kind) -> String {
     match kind {
         Kind::Chips => "Chips game: free, the Walrus pays".to_owned(),
-        Kind::Shells(n) => format!("Shell game: {} shells each, winners take the pot", Shells::from(n).words()),
+        Kind::Shells(n) => {
+            let (unit, free) = terms(save, n);
+            format!("Shell game: you bet {}", if free { "nothing, it's for the trophy".to_owned() } else { pot::bet_words(n, unit, free) })
+        }
     }
 }
 
@@ -37,10 +50,10 @@ fn why_not(save: &IglooSave, kind: Kind) -> Option<String> {
     }
     Some(if save.poker.hold.is_some() {
         "A buy-in of yours is in a game in the game room. One at a time.".to_owned()
-    } else if save.shells < stake {
-        format!("A seat is {} shells.", Shells::from(stake).words())
+    } else if save.shells < pot::price(save, stake) {
+        format!("A seat is {} shells.", pot::price(save, stake).words())
     } else {
-        format!("The Walrus's help can't buy a seat: you'd need {}.", (Shells::from(stake) + save.helped).words())
+        format!("The Walrus's help can't buy a seat: you'd need {}.", (pot::price(save, stake) + save.helped).words())
     })
 }
 
@@ -76,7 +89,9 @@ pub(super) fn show(side: &mut FriendsSide, ui: &mut egui::Ui, desk: &mut Desk, f
             }
             for n in money::BUY_INS {
                 let kind = Kind::Shells(n);
-                if choice(ui, &format!("{} shells", Shells::from(n).short()), side.choice == kind, money::can_buy(save, kind)) {
+                let time = stake_time(n).1;
+                let label = if pot::terms(save, n).1 { time.to_owned() } else { format!("{}, {time}", pot::price(save, n).short()) };
+                if choice(ui, &label, side.choice == kind, money::can_buy(save, kind)) {
                     side.choice = kind;
                     ui.ctx().request_repaint();
                 }
@@ -89,7 +104,13 @@ pub(super) fn show(side: &mut FriendsSide, ui: &mut egui::Ui, desk: &mut Desk, f
     }
     let kind = answer.kind.unwrap_or(side.choice);
     ui.vertical_centered(|ui| {
-        ui.label(RichText::new(kind_line(kind)).font(text_strong(16.0)).color(kit::pal::warm_white()));
+        ui.label(RichText::new(kind_line(desk.igloo.get(), kind)).font(text_strong(16.0)).color(kit::pal::warm_white()));
+        if let Kind::Shells(n) = kind {
+            let (unit, free) = terms(desk.igloo.get(), n);
+            // Counting the player's own seat.
+            let paid = (seated + usize::from(me.is_none())).min(SEATS);
+            words(ui, &pot::win_words(desk.igloo.get(), n, unit, free, paid, paid == SEATS), kit::pal::text());
+        }
     });
     ui.add_space(space::S);
     kit::centred_row(ui, "holdem-lobby", |ui| {
@@ -204,7 +225,7 @@ fn tusk_line(ui: &mut egui::Ui, line: &str) {
 }
 
 /// What the end of a game came to for the player.
-fn outcome(end: &GameEnd, me: &str) -> (String, String) {
+fn outcome(end: &GameEnd, me: &str, sum: Option<Sum>) -> (String, String) {
     let mine = end.places.iter().find(|p| p.key == me);
     let title = match mine {
         Some(p) if p.place == 1 => "You win!".to_owned(),
@@ -212,13 +233,8 @@ fn outcome(end: &GameEnd, me: &str) -> (String, String) {
         None => "Game over".to_owned(),
     };
     let line = match (end.kind, mine) {
-        (Some(Kind::Shells(n)), mine) => {
-            let pot = n * end.places.len() as u32;
-            match mine {
-                Some(p) if p.pay > 0 => format!("The pot was {} shells. You take {}.", Shells::from(pot).words(), Shells::from(p.pay).words()),
-                _ => format!("The pot was {} shells.", Shells::from(pot).words()),
-            }
-        }
+        // In the player's own shells: the site's sums are in chips.
+        (Some(Kind::Shells(_)), _) => sum.map_or_else(|| "Well played, all.".to_owned(), |s| pot::came_to(&s)),
         (_, Some(p)) if p.pay > 0 => format!("The Walrus slides you {} shells.", Shells::from(p.pay).words()),
         (_, Some(_)) => "No shells from the Walrus this time.".to_owned(),
         _ => "Well played, all.".to_owned(),
@@ -230,7 +246,7 @@ fn outcome(end: &GameEnd, me: &str) -> (String, String) {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn result(side: &mut FriendsSide, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], answer: &Answer, end: &GameEnd, since: f64, time: f64) {
     let me = buddy::key(desk.settings.get());
-    let (title, line) = outcome(end, &me);
+    let (title, line) = outcome(end, &me, side.paid.filter(|p| p.0 == end.game).map(|p| p.1));
     ui.vertical_centered(|ui| {
         kit::script_title(ui, &title, 38.0);
         ui.label(RichText::new(line).font(text(15.0)).color(kit::pal::mint()));
@@ -286,7 +302,8 @@ pub(super) fn result(side: &mut FriendsSide, ui: &mut egui::Ui, desk: &mut Desk,
             for place in &end.places {
                 let Face { name, look, .. } = name_of(&place.key, desk, friends);
                 let look = look.unwrap_or_else(|| Dressed::plain(banada_core::buddy::Buddy::of(&place.key)));
-                let pay = if place.pay > 0 { format!(" · +{}", place.pay) } else { String::new() };
+                // Only a chips game's pay is in shells.
+                let pay = if place.pay > 0 && end.kind == Some(Kind::Chips) { format!(" · +{}", place.pay) } else { String::new() };
                 let color = if place.key == me { kit::accent() } else { kit::pal::amber() };
                 lineup::board_row(ui, width, &name, &look, &format!("{}{pay}", ordinal(usize::from(place.place))), 0.0, color);
             }

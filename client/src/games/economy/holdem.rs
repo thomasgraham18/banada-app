@@ -54,7 +54,7 @@ pub fn solo_worth(save: &IglooSave, place: usize) -> Shells {
     }
 }
 
-/// The shells a seat costs.
+/// A seat's buy-in as the site counts it; 0 for chips.
 pub fn stake(kind: Kind) -> u32 {
     match kind {
         Kind::Chips => 0,
@@ -114,18 +114,18 @@ impl Owes for Due {
 }
 
 /// The site has answered. `sure`: a seat the answer doesn't show isn't there.
-/// Returns the tickets to say `got` for, once all this is on disk. A due for a
+/// Its `got` tickets are to be said once all this is on disk. A due for a
 /// ticket this PC doesn't know is another PC's, and left alone.
-pub fn heard(save: &mut IglooSave, answer: &Answer, sure: bool, now: u64) -> Vec<u64> {
+pub fn heard(save: &mut IglooSave, answer: &Answer, sure: bool, now: u64) -> pot::Heard {
     if answer.word != Word::Ok || answer.phase == Phase::Unknown {
-        return Vec::new();
+        return pot::Heard::default();
     }
-    pot::settle(save, Whose::Holdem, answer.game, &answer.owed, answer.ticket.as_slice(), sure, now).got
+    pot::settle(save, Whose::Holdem, answer.game, &answer.owed, answer.ticket.as_slice(), sure, now)
 }
 
 /// Nothing from the site for a day: what is held comes back. Returns the
 /// shells. The caller has tried the site a few times first.
-pub fn give_up(save: &mut IglooSave, now: u64) -> u32 {
+pub fn give_up(save: &mut IglooSave, now: u64) -> Shells {
     pot::give_up(save, Whose::Holdem, now)
 }
 

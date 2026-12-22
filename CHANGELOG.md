@@ -12,6 +12,7 @@ Semantic Versioning.
 - **Friends' villages:** a friend's card says what their Brick by Brick village has.
 - **Collect from Home:** when your crew has been busy while you were out, Home says so.
 - **The last upgrade:** Mr. Walrus has something for whoever buys every one of his upgrades.
+- **Play friends for your own time:** a buy-in at Hold'em or in the game room is now a coffee (10 minutes), an evening (1 hour) or a day's work (4 hours) of your own village, winnings stop at a daily limit, and after that it is for the trophy.
 - **Bigger bets at Igloo 21:** against Mr. Walrus the top bet now grows with your village, up to one hour of its
   work, and the chips grow with it. With little or no village it stays 5 to 200 shells. Needs the new site server.
 - When a new game opens in the game room, Home tells you until you've been to look.

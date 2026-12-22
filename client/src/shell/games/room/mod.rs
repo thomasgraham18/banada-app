@@ -60,7 +60,11 @@ mod real;
 use self::screens::{screen, Look, Screen, SeatFace, Seated};
 use super::{all_games_pressed, grid, header, page_frame, pick_box, pictures, place_color, press_give, Desk, Page, Who};
 use crate::{
-    games::{economy, save::Igloo, stats},
+    games::{
+        economy,
+        save::{Igloo, IglooSave},
+        stats,
+    },
     services::{
         notify::{Level, Notifications},
         rooms::Service,
@@ -294,7 +298,7 @@ impl GameRoom {
                 if let Some(closed) = &answer.closed {
                     self.heard_closed(closed);
                 }
-                self.heard_rooms(&answer, friends);
+                self.heard_rooms(&answer, igloo.get(), friends);
                 self.heard_night(&answer.night, friends);
                 self.settle_pots(&answer, sure, igloo, notes);
                 self.pay(&answer.night.dues, igloo, notes);
@@ -368,14 +372,14 @@ impl GameRoom {
         }
     }
 
-    fn heard_rooms(&mut self, answer: &Answer, friends: &[Friend]) {
+    fn heard_rooms(&mut self, answer: &Answer, save: &IglooSave, friends: &[Friend]) {
         let mine = answer.rooms.iter().filter(|r| r.your.is_some()).map(|r| r.id);
         // Shells are being played for: say so to one who is elsewhere.
         let playing = answer.rooms.iter().find(|r| r.stake.is_some() && r.your.is_some() && r.started && !r.over && !r.settling);
         if let Some(room) = playing.filter(|r| self.pots.started != Some(r.id)) {
             self.pots.started = Some(room.id);
             if let (false, Some(kind)) = (self.on_screen, kind_of(room.game)) {
-                self.news.push(News { key: None, title: "Your game has started".to_owned(), body: format!("{}, with your shells in the pot. Three missed turns and you're out.", kind.name) });
+                self.news.push(News { key: None, title: "Your game has started".to_owned(), body: format!("{}, for the pot. Three missed turns and you're out.", kind.name) });
             }
         }
         let asked: Vec<&RoomView> = answer.rooms.iter().filter(|r| !r.started && r.your.is_none()).collect();
@@ -383,7 +387,7 @@ impl GameRoom {
             for room in asked.iter().filter(|r| !known.contains(&r.id)) {
                 let friend = friends.iter().find(|f| Some(&f.key) == room.host.as_ref());
                 if let (Some(friend), Some(kind)) = (friend, kind_of(room.game)) {
-                    let seat = room.stake.map_or_else(|| "Pull up a chair.".to_owned(), |n| format!("{} to sit down.", pot::amount(n)));
+                    let seat = room.stake.map_or_else(|| "Pull up a chair.".to_owned(), |n| format!("Your seat: {}.", pot::quote(save, n)));
                     self.news.push(News { key: Some(friend.key.clone()), title: format!("{} opened a table", lineup::owner(friend)), body: format!("{} in the game room. {seat}", kind.name) });
                 }
             }
@@ -676,7 +680,7 @@ impl GameRoom {
                         let label = match () {
                             _ if room.your.is_some() && room.your.is_some_and(|s| room.turn.contains(&s)) => "Your move".to_owned(),
                             _ if room.your.is_some() => "Open".to_owned(),
-                            _ if !room.started => buy.map_or_else(|| "Join".to_owned(), |n| format!("Sit down, {}", pot::amount(n))),
+                            _ if !room.started => buy.map_or_else(|| "Join".to_owned(), |n| pot::sit_label(desk.igloo.get(), n)),
                             _ => "Watch".to_owned(),
                         };
                         let may = room.your.is_some() || !room.started || room.view.is_some();
@@ -692,7 +696,9 @@ impl GameRoom {
                 if room.settling {
                     pot::note(ui, "Counting the pot.");
                 } else if let Some(stake) = room.stake {
-                    pot::note(ui, &pot::pot_line(room, stake));
+                    if let Some(line) = pot::pot_line(desk.igloo.get(), room, stake) {
+                        pot::note(ui, &line);
+                    }
                     if let Some(why) = &why {
                         pot::note(ui, why);
                     }
@@ -786,7 +792,7 @@ impl GameRoom {
                 pot::note(ui, "A game over days is for fun only.");
             }
             ui.horizontal_wrapped(|ui| {
-                let label = if stake > 0 { format!("Open a table, {}", pot::amount(stake)) } else { "Open a table".to_owned() };
+                let label = if stake > 0 { format!("Open a table, {}", pot::quote(desk.igloo.get(), stake)) } else { "Open a table".to_owned() };
                 let can = match stake {
                     0 => self.service.is_some(),
                     n => !slow && self.free() && self.off(desk.igloo.get(), n).is_none(),
@@ -815,7 +821,7 @@ impl GameRoom {
             }
             if room.your.is_some() && !room.over && !room.settling {
                 leave = match room.stake {
-                    Some(stake) if room.started => self.leave_pot(ui, id, stake),
+                    Some(stake) if room.started => self.leave_pot(ui, desk.igloo.get(), id, stake),
                     _ => kit::secondary_button(ui, if room.started { "Give up my seat" } else { "Leave" }, true),
                 };
             }
@@ -836,7 +842,7 @@ impl GameRoom {
             return;
         }
         if let Some(stake) = room.stake {
-            self.pot_header(ui, &room, kind, stake);
+            self.pot_header(ui, desk.igloo.get(), &room, kind, stake);
         }
         if !room.started {
             waiting(ui, &room, &faces);
@@ -860,7 +866,7 @@ impl GameRoom {
                 }
             } else if room.your.is_none() {
                 let why = room.stake.and_then(|n| self.off(desk.igloo.get(), n));
-                let label = room.stake.map_or_else(|| "Join".to_owned(), |n| format!("Sit down, {}", pot::amount(n)));
+                let label = room.stake.map_or_else(|| "Join".to_owned(), |n| pot::sit_label(desk.igloo.get(), n));
                 if kit::primary_button(ui, &label, room.stake.is_none() || (why.is_none() && self.free())) {
                     self.sit(desk.igloo, &room);
                     ui.ctx().request_repaint();

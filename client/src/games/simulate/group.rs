@@ -389,21 +389,30 @@ fn play(run: &mut Run, seats: &[usize], holdem: bool, stake: u32, id: u64, now: 
     let mut chosen: Vec<(usize, &mut Person)> = run.people.iter_mut().enumerate().filter(|(i, _)| seats.contains(i)).collect();
     chosen.sort_by_key(|(i, _)| seats.iter().position(|s| s == i));
     let mut saves: Vec<&mut IglooSave> = chosen.iter_mut().map(|(_, p)| &mut p.saves[0]).collect();
+    // Each friend's own bet and room under today's limit, as they sit down.
+    let own: Vec<(Shells, Shells, Shells)> = saves.iter().map(|s| (economy::pot::price(s, stake), economy::pot::terms(s, stake).0, economy::pot::room_left(s))).collect();
     let (pays, places) = tables::pot_game(holdem, &sitters, &mut saves, stake, id, now, rng);
     drop(chosen);
     if let Some(seen) = run.seen.last_mut() {
         seen.tables.push(Sat { seats: seats.to_vec(), stake, places: places.clone() });
     }
 
-    // No shell made or lost.
+    // The site's chips come out even, and each friend's purse moves by their
+    // own bet and winnings, inside the day's limit.
     let n = seats.len();
     if pays.iter().sum::<u32>() != stake * n as u32 {
         run.broken.push(format!("game {id}: {n} paid {stake} each and got {pays:?} back"));
     }
     let after: Vec<Shells> = seats.iter().map(|&i| run.people[i].saves[0].total()).collect();
-    let sum = |v: &[Shells]| v.iter().copied().sum::<Shells>();
-    if sum(&before) != sum(&after) {
-        run.broken.push(format!("game {id}: the friends had {} together before and {} after", sum(&before), sum(&after)));
+    let mut back = Vec::with_capacity(n);
+    for (seat, &(bet, unit, room)) in own.iter().enumerate() {
+        let full = if bet.is_zero() { Shells::ZERO } else { banada_core::blackjack::in_shells(pays[seat].into(), unit) };
+        let paid = if full > bet { bet + full.saturating_sub(bet).min(room) } else { full };
+        let want = (before[seat] + paid).checked_sub(bet);
+        if want != Some(after[seat]) {
+            run.broken.push(format!("game {id}: a friend who had {} bet {bet}, was due {paid} and has {}", before[seat], after[seat]));
+        }
+        back.push((bet.roughly(), paid.roughly()));
     }
     run.pots[usize::from(holdem)] += 1;
 
@@ -417,9 +426,10 @@ fn play(run: &mut Run, seats: &[usize], holdem: bool, stake: u32, id: u64, now: 
     };
     for (seat, &i) in seats.iter().enumerate() {
         let p = &mut run.people[i];
-        note(p, 0, f64::from(stake), f64::from(pays[seat]));
+        let (bet, paid) = back[seat];
+        note(p, 0, bet, paid);
         p.pots += 1;
-        let net = f64::from(pays[seat]) - f64::from(stake);
+        let net = paid - bet;
         if net > 0.0 {
             p.won += net;
         } else {
@@ -719,7 +729,7 @@ fn money_section(runs: &[Run]) -> Section {
     let broken: Vec<String> = runs.iter().enumerate().flat_map(|(s, r)| r.broken.iter().map(move |b| format!("Try {}, {b}.", s + 1))).collect();
     let games: u32 = runs.iter().map(|r| r.pots[0] + r.pots[1]).sum();
     let findings = if broken.is_empty() {
-        vec![Finding { weight: Weight::Fine, words: format!("In all {games} pot games the shells paid out matched the shells paid in, and the group had exactly as many afterwards.") }]
+        vec![Finding { weight: Weight::Fine, words: format!("In all {games} pot games every friend's purse moved by exactly their own bet and winnings, inside the day's limit. The group's shells no longer come out even: each bets a piece of their own income.") }]
     } else {
         broken.into_iter().take(5).map(|words| Finding { weight: Weight::Broken, words }).collect()
     };
@@ -914,7 +924,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ten_days_of_friends_neither_makes_nor_loses_a_shell() {
+    fn ten_days_of_friends_pay_and_win_their_own_bets() {
         let run = simulate(7, 10);
         assert_eq!(run.broken, Vec::<String>::new());
         assert!(run.pots[0] + run.pots[1] > 0 && run.dues > 0, "they played");

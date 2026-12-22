@@ -79,14 +79,14 @@ fn every_state_says_what_it_should() {
     for (state, wants) in [
         ("empty", &["Take a seat", "The first to sit picks", "Chips game: free, the Walrus pays", "This month's wins"][..]),
         ("seated", &["Deal", "Deals in 2", "Leave seat", "Chips game: free, the Walrus pays"]),
-        ("shells", &["Shell game: 50 shells each, winners take the pot", "Deals in 2"]),
+        ("shells", &["Shell game: you bet 50 shells, an evening", "Deals in 2"]),
         ("turn", &["Call", "Fold", "Raise", "Nervous sweat", "Plays for its owner"]),
         ("raise", &["Call", "Half pot"]),
         ("waiting", &["Waiting for "]),
         ("runout", &["Nothing left to bet", "No more betting"]),
         ("choosing", &["Show both", "Keep them"]),
         ("showdown", &[" on its way", " win"]),
-        ("over", &["You win!", "You take 130", "The Lucky Tusk comes to you", "Next game"]),
+        ("over", &["You win!", "The Lucky Tusk comes to you", "Next game"]),
         ("late", &["Take a seat", "Next game", "It's early enough to join"]),
         ("full", &["All six seats are taken. You can watch.", "Next game"]),
         ("away", &["I'm back", "Away"]),
@@ -113,7 +113,7 @@ fn a_seat_is_saved_before_it_is_asked_for_and_leaving_the_lobby_gives_it_back() 
     assert!(!rig.table.free() && rig.table.service.answer().and_then(mine_of).is_none(), "not sent before it is saved");
     let said = rig.settle();
     assert!(rig.table.service.answer().and_then(mine_of).is_some(), "{said}");
-    assert_eq!((rig.igloo.get().shells, rig.igloo.get().total(), rig.igloo.get().poker.hold.map(|h| h.shells)), (150u32.into(), 200u32.into(), Some(50)));
+    assert_eq!((rig.igloo.get().shells, rig.igloo.get().total(), rig.igloo.get().poker.hold.map(|h| h.chips)), (150u32.into(), 200u32.into(), Some(50)));
     rig.table.service.send(Ask::Leave);
     rig.settle();
     assert_eq!((rig.igloo.get().shells, rig.igloo.get().poker.hold), (200u32.into(), None));
@@ -141,6 +141,7 @@ fn a_finished_game_is_paid_once_and_told() {
     // 1140, plus the 130 the pot owes; 50 were already held.
     assert_eq!((rig.igloo.get().shells, rig.igloo.get().poker.hold), (1270u32.into(), None));
     assert!(rig.table.service.answer().is_some_and(|a| a.owed.is_empty()), "the site was told");
+    assert!(rig.settle().contains("You won 80 shells."), "in shells of one's own");
     rig.settle();
     assert_eq!(rig.igloo.get().shells, 1270);
     assert!(rig.igloo.get().poker.finished);
@@ -162,7 +163,7 @@ fn a_day_without_the_site_gives_the_buy_in_back() {
     let mut rig = Rig::new("off", "silent");
     rig.igloo.update(|s| {
         s.shells = 100u32.into();
-        s.poker.hold = Some(crate::games::holdem::Hold { ticket: 9, game: 1, shells: 50, since: now_secs() - money::SILENT_SECS, room: false });
+        s.poker.hold = Some(crate::games::holdem::Hold { ticket: 9, game: 1, chips: 50, since: now_secs() - money::SILENT_SECS, ..Default::default() });
     });
     // A PC just woken tries a few times before it gives up.
     rig.settle();
@@ -217,7 +218,7 @@ fn what_is_owed_on_returned_shells_is_asked_for_with_the_page_closed() {
     rig.igloo.update(|s| {
         s.shells = 100u32.into();
         s.poker.hold = None;
-        s.poker.returned = vec![Returned { ticket: TICKET, shells: 50, at: now_secs(), room: false }];
+        s.poker.returned = vec![Returned { ticket: TICKET, chips: 50, at: now_secs(), ..Default::default() }];
     });
     for _ in 0..200 {
         rig.table.poll(&rig.ctx.clone(), &mut rig.igloo, &mut rig.notes);
@@ -234,7 +235,7 @@ fn a_site_that_is_off_is_asked_hourly_while_something_may_be_owed() {
     let day = 86_400;
     for (age, asks) in [(Some(0), true), (Some(59 * day), true), (Some(61 * day), false), (None, false)] {
         let mut rig = Rig::new("off", &format!("seldom-{}", age.map_or(99, |a| a / day)));
-        rig.igloo.update(|s| s.poker.returned = age.map(|a| Returned { ticket: 9, shells: 50, at: now_secs() - a, room: false }).into_iter().collect());
+        rig.igloo.update(|s| s.poker.returned = age.map(|a| Returned { ticket: 9, chips: 50, at: now_secs() - a, ..Default::default() }).into_iter().collect());
         for _ in 0..100 {
             rig.table.poll(&rig.ctx.clone(), &mut rig.igloo, &mut rig.notes);
             std::thread::sleep(Duration::from_millis(3));
