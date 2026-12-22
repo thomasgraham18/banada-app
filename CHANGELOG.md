@@ -12,7 +12,8 @@ Semantic Versioning.
 - **Finishes:** the things by your igloo and in your village can be made Frosted, Copper, Silver, Gold, Ember,
   Midnight, Aurora and Banadium, one after the other, each at a far bigger price. Each one counts for the Collector.
 - **New on the stall:** new things made for the group turn up in the Snow Market without an app update. Buy them
-  with shells and stand up to three by your igloo, one of them in the sky. Needs the new site server.
+  with shells and stand up to three by your igloo, one of them in the sky. Some of them sway, hop, spin, flicker or
+  drift. Needs the new site server.
 - **Fair shoes:** at Igloo 21's friends' table the shuffle is sealed before anyone bets, and after the round
   your PC checks that the cards dealt are that shuffle's. Needs the new site server.
 - **Fair games:** a new page in Mr. Walrus's game room shows the real odds of Igloo 21 and Hold'em beside what
@@ -100,6 +101,7 @@ Semantic Versioning.
 - While Banada is in development, releases skip the tests and use faster build settings, so they take a fraction of the time. The download is a little bigger.
 - A release says before it starts if the website's download can't be updated because GitHub is signed out.
 - Banada Admin can draw stall pictures from your words, with your own OpenAI key.
+- Banada Admin: pick how a stall thing moves and how fast, and see it move as your friends will.
 
 ## [0.32.0] - 2026-12-22
 

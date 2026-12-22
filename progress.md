@@ -63,6 +63,9 @@ Last updated: 2026-12-22. Read `agent.md` first for conventions and rules.
   Admin's "Snow Market things" was never tried. Not built: stakes of 1/5/20 %, community goals.
 - **Pictures from words** (2026-12-22, branch `claude/shop-pictures`): Admin draws stall pictures with the owner's OpenAI key.
   Tried only against a stand-in: never a real call, and not seen on Windows (the saved key, the browser links).
+- **Moving stall things** (2026-12-22, same branch): Admin picks one of nine movements and a pace; friends see it on
+  Home and in the Snow Market. Seen on Linux only; not judged on a real Windows screen (how smooth 20 frames a second
+  looks, and Windows' animation switch). Admin's preview moves whatever that switch says.
 - **3D buddies and Mr. Walrus** (2026-12-22): replace the drawings everywhere, all models in the installer (9 MB). Left for
   later: Admin's live 3D editor, the bot's posts using `assets/buddies/3d/` for the first twelve species, the villagers
   (`model_files::Villager`) on the pages, more moves for games.
