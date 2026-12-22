@@ -5,6 +5,7 @@
 
 mod bricks;
 mod cards;
+mod daily;
 mod market;
 mod pantry;
 mod pulse;
@@ -150,7 +151,7 @@ impl Games {
                 nav
             }
             Page::SnowMarket => self.market.show(ui, &mut desk),
-            Page::Igloo21 => self.cards.show(ui, &mut desk),
+            Page::Igloo21 => self.cards.show(ui, &mut desk, friends),
             Page::Bricks => self.bricks.show(ui, &mut desk, friends),
             _ => self.pulse.show(ui, &mut desk),
         }
@@ -160,7 +161,7 @@ impl Games {
     /// picture. They change the data of the copy they run in. Returns the page
     /// to open, if a word asks for one.
     #[cfg(debug_assertions)]
-    pub fn preview_from_env(&mut self, settings: &mut SettingsStore) -> Option<Page> {
+    pub fn preview_from_env(&mut self, settings: &mut SettingsStore, friends: &mut crate::services::friends::Friends) -> Option<Page> {
         let Ok(words) = std::env::var("BANADA_BUDDY_PREVIEW") else { return None };
         let words: Vec<&str> = words.split_whitespace().collect();
         let slug = |i: &Item| i.label().to_lowercase().replace(' ', "-");
@@ -218,12 +219,22 @@ impl Games {
                 }
             }
         }
+        if words.contains(&"crown") {
+            friends.test_crown(true);
+        }
         self.happy = words.contains(&"happy");
-        self.cards.preview(&words, &mut self.igloo);
+        self.cards.preview(&words, &mut self.igloo, settings, friends);
         self.pulse.preview(&words);
         let days = settings.get().buddy.days;
         let bricks = self.bricks.preview(&words, &mut self.igloo, days).then_some(Page::Bricks);
-        bricks.or_else(|| words.contains(&"market").then_some(Page::SnowMarket))
+        let hands = words.iter().any(|w| w.starts_with("hands-")).then_some(Page::Igloo21);
+        bricks.or(hands).or_else(|| words.contains(&"market").then_some(Page::SnowMarket))
+    }
+
+    /// UI testing: `do hands <state>` (`Cards::show_hands`).
+    #[cfg(feature = "ui-testing")]
+    pub fn test_hands(&mut self, state: &str, settings: &mut SettingsStore, friends: &mut crate::services::friends::Friends) {
+        self.cards.show_hands(state, settings, friends);
     }
 }
 

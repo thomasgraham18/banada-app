@@ -15,6 +15,9 @@ Semantic Versioning.
 - **Treats as gifts.** Send your buddy over with a sardine or a salmon for your friend, paid in shells, up to three a
   week. Shells themselves never move between friends.
 - Both need the new site server and the new Banada on both ends.
+- **Hands of the day** in Igloo 21: the same ten hands for every friend, once a day, with play chips. See who did
+  best, what everyone did with each hand, and yesterday's board. Finishing is worth 15 shells, and the best of a day
+  wears a crown until the next one is handed out. Needs Discord sign-in and the new site server.
 - **A new buddy's things open as it grows.** It starts with Snow Run, the Pantry and Igloo 21. Polar Pulse and Brick
   by Brick thaw after a few days together, and the Snow Market once it has grown up a stage. The buddy tells you when
   something opens. Buddies that are already here keep everything.

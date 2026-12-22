@@ -14,6 +14,7 @@ pub mod doorbell;
 mod health;
 pub mod friends;
 pub mod games_running;
+pub mod hands;
 pub mod help;
 pub mod log;
 pub mod media;

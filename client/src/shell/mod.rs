@@ -263,8 +263,9 @@ impl App {
             app.help.preview_from_env();
             app.buddy.preview_from_env(&mut app.settings);
             app.snow_run.preview_from_env();
-            preview = app.games.preview_from_env(&mut app.settings);
+            // Before the games: the hands of the day need the friends' keys.
             app.friends.preview_from_env();
+            preview = app.games.preview_from_env(&mut app.settings, &mut app.friends);
             // `music`: a made-up song; the PC isn't listened to.
             if let Some(track) = std::env::var("BANADA_BUDDY_PREVIEW").ok().and_then(|words| player::sample(&words)) {
                 app.media.make_up(track);

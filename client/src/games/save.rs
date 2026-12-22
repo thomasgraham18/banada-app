@@ -98,6 +98,8 @@ pub struct IglooSave {
     pub favourite_known: bool,
     /// Growing up paid out for this many stages.
     pub stages_paid: u32,
+    /// The newest day whose hands of the day paid their shells.
+    pub hands_paid: u32,
     #[serde(deserialize_with = "known")]
     pub owned: Vec<Item>,
     /// The bought things standing by the igloo, or in use in a game.
@@ -261,7 +263,7 @@ impl Igloo {
     pub fn wipe(&mut self, everything: bool) {
         let save = &self.save;
         // What was already put in stays known, so nothing counts twice.
-        let mut new = IglooSave { gifts: save.gifts.clone(), visits: save.visits.clone(), muted: save.muted, edited: save.edited, ..IglooSave::default() };
+        let mut new = IglooSave { gifts: save.gifts.clone(), visits: save.visits.clone(), hands_paid: save.hands_paid, muted: save.muted, edited: save.edited, ..IglooSave::default() };
         if !everything {
             new = IglooSave {
                 shells: save.shells,
