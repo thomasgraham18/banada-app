@@ -183,16 +183,16 @@ if ($resume) {
     }
     $v = [version]$cargoVersion
     $size = Release-Size
-    # A small release goes up by one for each change friends would notice, and by one more
-    # for all the others together.
-    $seen = @(Friend-Entries $unreleased).Count
-    $others = [regex]::Matches($unreleased, '(?m)^- ').Count -gt $seen
-    $count = [Math]::Max(1, $seen + [int]$others)
-    $changes = "$seen noticeable" + $(if ($others) { ", plus 1 for the rest" })
+    # A small release goes up by one for each entry, noticeable or not.
+    $count = [Math]::Max(1, [regex]::Matches($unreleased, '(?m)^- ').Count)
+    $changes = if ($count -eq 1) { "1 change" } else { "$count changes" }
+    # A big one goes to the next ten. From 0.39 that would look like a medium one, so 0.50.
+    $big = [int][Math]::Floor($v.Minor / 10) * 10 + 10
+    if ($big -eq $v.Minor + 1) { $big += 10 }
     $versions = @(
         "$($v.Major).$($v.Minor).$($v.Build + $count)",
         "$($v.Major).$($v.Minor + 1).0",
-        "$($v.Major).$([int][Math]::Floor($v.Minor / 10) * 10 + 10).0")
+        "$($v.Major).$big.0")
     $labels = @(
         "$($versions[0])   small: fixes and tweaks ($changes)",
         "$($versions[1])   medium: new features",
