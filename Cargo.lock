@@ -513,6 +513,7 @@ version = "0.45.0"
 dependencies = [
  "banada-core",
  "eframe",
+ "epaint",
  "gltf",
  "miniz_oxide 0.9.1",
  "png",
@@ -1747,6 +1748,7 @@ dependencies = [
  "hashbrown",
  "log",
  "peniko",
+ "png",
  "skrifa 0.44.0",
  "smallvec",
  "vello_common",
@@ -4568,6 +4570,7 @@ dependencies = [
  "guillotiere",
  "log",
  "peniko",
+ "png",
  "smallvec",
  "thiserror 2.0.21",
 ]
@@ -4581,6 +4584,7 @@ dependencies = [
  "bytemuck",
  "glifo",
  "hashbrown",
+ "png",
  "vello_common",
 ]
 

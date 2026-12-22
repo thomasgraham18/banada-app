@@ -7,6 +7,16 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Fixed
+
+- Names no longer print backwards when a Discord name carries a hidden mark, and emoji show in colour instead of empty boxes.
+- Banada Admin: test copies can be hidden from your lists (Friends > PCs), Today's list shows only friends, and the
+  Minecraft pack line no longer runs under its buttons.
+
+### Changed
+
+- Banada Admin: pages rise in as you open them, buttons hop when pressed, and finished jobs fade in.
+
 ### Added
 - **Music buttons on the taskbar:** point at Banada on the taskbar and its preview has Previous, Play or Pause
   and Next for what is playing. They go with the "Show the music player" switch in Settings.

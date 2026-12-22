@@ -252,14 +252,18 @@ pub fn versions_card(app: &mut App, ui: &mut egui::Ui) -> Option<String> {
         None => "no release yet".to_owned(),
     };
     let friends = app.usage.as_deref().unwrap_or(&[]);
+    let known_pcs = &app.known_pcs;
+    let friend = |f: &&usage::Friend| f.id.as_ref().is_some_and(|id| known_pcs.contains(id));
+    let others = friends.iter().filter(|f| f.id.is_some()).count() - friends.iter().filter(friend).count();
+    let mut see_others = false;
     layout::card(
         ui,
         "Friends' versions",
         |ui| ui.label(RichText::new(offered).color(kit::pal::muted())),
         |ui| {
-            let mut known = friends.iter().filter(|f| f.id.is_some()).peekable();
+            let mut known = friends.iter().filter(friend).peekable();
             if known.peek().is_none() {
-                ui.label(RichText::new("Nobody has opened Banada with an ID yet.").color(kit::pal::muted()));
+                ui.label(RichText::new("No friend has opened Banada yet.").color(kit::pal::muted()));
             }
             for f in known {
                 let version = f.version.as_deref().unwrap_or("unknown");
@@ -276,15 +280,28 @@ pub fn versions_card(app: &mut App, ui: &mut egui::Ui) -> Option<String> {
                     );
                 });
             }
+            if others > 0 {
+                let words = format!("{others} more you haven't named or let in");
+                see_others = kit::link(ui, &words, kit::pal::muted(), true);
+            }
         },
     );
+    if see_others {
+        app.usage_tab = crate::usage_page::Tab::Pcs;
+        app.screen = crate::app::Screen::Usage;
+    }
     open
 }
 
 /// How many PCs with an ID there are, and how many run an older app.
 pub fn versions_behind(app: &mut App) -> (usize, usize, Option<String>) {
     let latest = facts(app).latest.clone();
-    let known: Vec<_> = app.usage.iter().flatten().filter(|f| f.id.is_some()).collect();
+    let known: Vec<_> = app
+        .usage
+        .iter()
+        .flatten()
+        .filter(|f| f.id.as_ref().is_some_and(|id| app.known_pcs.contains(id)))
+        .collect();
     let behind = known
         .iter()
         .filter(|f| latest.as_deref().is_some_and(|l| health::is_behind(f.version.as_deref().unwrap_or("unknown"), l)))
