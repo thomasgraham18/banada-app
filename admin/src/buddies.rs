@@ -499,6 +499,11 @@ impl Lineup {
         // A new animal by the owner's edit or the reroll: the claim moves along,
         // and the other one is free again.
         let moved = edited || (was_undecided && !undecided(keep.as_ref()));
+        // A song isn't held for anyone who has gone quiet. (The rest of what
+        // was seen stays: visits go by it.)
+        for seen in state.seen.values_mut().flat_map(HashMap::values_mut).filter(|s| now.saturating_sub(s.at) >= HERE_FOR) {
+            seen.song = None;
+        }
         if card.is_some() {
             let pcs = state.seen.entry(id.to_owned()).or_default();
             pcs.retain(|_, s| now.saturating_sub(s.at) < HERE_FOR);

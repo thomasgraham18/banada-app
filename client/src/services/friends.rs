@@ -8,8 +8,8 @@
 //! Three things go along only if the player opted in (all off until then,
 //! `share`): the PC's card (processor, graphics, memory, SSD or hard disk),
 //! the newest pack installed or updated, and the song playing right now. A post
-//! without them takes them off the site; switching the first two on or off goes
-//! out at once, and a song goes out like any other change of the card.
+//! without them takes them off the site. Switching the first two on or off, and
+//! a song stopping, go out at once; a new song goes like any change of the card.
 //!
 //! A player who is signed in also gets `me`: their account, and their buddy as
 //! all their PCs together know it.
@@ -379,7 +379,9 @@ impl Friends {
         // Friends shouldn't read "Playing" a minute after the game closed, and
         // hiding (or no longer sharing) must not wait. Also after a failure:
         // each change tries once.
-        let urgent = (post.appear_offline, post.status, &post.pc, &post.news) != (self.sent.appear_offline, self.sent.status, &self.sent.pc, &self.sent.news);
+        let urgent = (post.appear_offline, post.status, &post.pc, &post.news) != (self.sent.appear_offline, self.sent.status, &self.sent.pc, &self.sent.news)
+            // A song that stopped, or was switched off, must not linger.
+            || (post.song.is_none() && self.sent.song.is_some());
         let wait = if urgent {
             Duration::ZERO
         } else if self.failed {

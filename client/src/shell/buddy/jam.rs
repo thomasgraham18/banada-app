@@ -172,7 +172,7 @@ mod tests {
     use eframe::egui::Vec2;
 
     fn song(title: &str, artist: &str) -> Playing {
-        Playing { title: title.into(), artist: artist.into() }
+        Playing { title: title.into(), artist: artist.into(), tellable: true }
     }
 
     struct Clock(Instant);

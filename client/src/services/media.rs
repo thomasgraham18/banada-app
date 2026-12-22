@@ -41,6 +41,9 @@ const STALE: Duration = Duration::from_secs(20);
 pub struct Playing {
     pub title: String,
     pub artist: String,
+    /// Surely music, so friends may be told (`Media::song`): stricter than
+    /// what is good enough to dance to.
+    pub tellable: bool,
 }
 
 impl Playing {
@@ -51,12 +54,23 @@ impl Playing {
         // A browser says the same of any video, with the channel as the
         // artist. Only music sites also name an album.
         let song = !title.is_empty() && !artist.is_empty() && (!is_browser(app) || !album.trim().is_empty());
-        if song { Playing { title, artist } } else { Playing::default() }
+        // Chat apps, video players and browsers missing from the list can name
+        // a title and an artist too: an album or a known music player tells.
+        let tellable = !album.trim().is_empty() || is_music_app(app);
+        if song { Playing { title, artist, tellable } } else { Playing::default() }
     }
 
     pub fn is_song(&self) -> bool {
         !self.title.is_empty()
     }
+}
+
+#[cfg_attr(not(windows), allow(dead_code))] // only Windows uses it
+fn is_music_app(app: &str) -> bool {
+    let app = app.to_lowercase();
+    ["spotify", "applemusic", "itunes", "tidal", "deezer", "foobar2000", "musicbee", "aimp", "winamp", "mediamonkey", "amazon music", "amazonmusic", "youtube music"]
+        .iter()
+        .any(|m| app.contains(m))
 }
 
 #[cfg_attr(not(windows), allow(dead_code))] // only Windows uses it
@@ -213,6 +227,8 @@ pub enum Command {
     Seek(Duration),
     /// 0 to 1.
     Volume(f32),
+    /// Only look again, at once.
+    Look,
 }
 
 impl Command {
@@ -226,6 +242,7 @@ impl Command {
             Command::Repeat(_) => can.repeat,
             Command::Seek(_) => can.seek,
             Command::Volume(_) => track.volume.is_some(),
+            Command::Look => false,
         }
     }
 
@@ -237,7 +254,7 @@ impl Command {
             Command::Shuffle(on) => track.shuffle = on,
             Command::Repeat(mode) => track.repeat = mode,
             Command::Volume(level) => track.volume = Some(level.clamp(0.0, 1.0)),
-            Command::Previous | Command::Next | Command::Seek(_) => {}
+            Command::Previous | Command::Next | Command::Seek(_) | Command::Look => {}
         }
         if let Some(time) = &mut track.time {
             time.position = match self {
@@ -318,7 +335,10 @@ impl Media {
             self.ears = Some(Ears { ask, heard, quiet: hush });
         }
         if let Some(ears) = &self.ears {
-            ears.quiet.store(quiet, Ordering::Relaxed);
+            if ears.quiet.swap(quiet, Ordering::Relaxed) && !quiet {
+                // The music player is wanted again: look now.
+                let _ = ears.ask.send(Command::Look);
+            }
         }
     }
 
@@ -332,7 +352,7 @@ impl Media {
     pub fn song(&self) -> Option<Song> {
         let (title, artist) = match &self.made_up {
             Some(track) => track.playing.then(|| (track.title.clone(), track.artist.clone()))?,
-            None => self.playing().filter(Playing::is_song).map(|p| (p.title, p.artist))?,
+            None => self.playing().filter(|p| p.is_song() && p.tellable).map(|p| (p.title, p.artist))?,
         };
         Some(Song { title, artist })
     }
@@ -392,9 +412,10 @@ fn run(asked: &Receiver<Command>, heard: &Mutex<Heard>, quiet: &AtomicBool, wake
                 found.track = heard.found.track.clone();
             }
             // Nor does it stop the dancing, or take the song from friends.
-            if found.playing.is_some() {
+            let song = |p: &Option<Playing>| p.as_ref().is_some_and(Playing::is_song);
+            if song(&found.playing) {
                 silent = false;
-            } else if heard.found.playing.is_some() && !std::mem::replace(&mut silent, true) {
+            } else if song(&heard.found.playing) && !std::mem::replace(&mut silent, true) {
                 found.playing = heard.found.playing.clone();
             }
             let now = Instant::now();
@@ -443,7 +464,7 @@ mod look {
                 GlobalSystemMediaTransportControlsSessionMediaProperties as About,
                 GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
             },
-            MediaPlaybackAutoRepeatMode as Mode,
+            MediaPlaybackAutoRepeatMode as Mode, MediaPlaybackType as Kind,
         },
         Storage::Streams::DataReader,
     };
@@ -500,7 +521,8 @@ mod look {
                 None => Default::default(),
             };
             let app = words(session.SourceAppUserModelId());
-            let playing = dances.then(|| Playing::new(&app, &title, &artist, &album));
+            let video = session.GetPlaybackInfo().and_then(|i| i.PlaybackType()).and_then(|k| k.Value()).is_ok_and(|k| k == Kind::Video);
+            let playing = dances.then(|| Playing::new(&app, &title, &artist, &album)).map(|p| Playing { tellable: p.tellable && !video, ..p });
             let title = one_line(&title);
             let track = match &about {
                 // Without a title there is nothing to show.
@@ -581,6 +603,7 @@ mod look {
             // next look shows what really happened.
             let asked = match command {
                 Command::Volume(level) => return mixer::set_volume(&self.app, level),
+                Command::Look => return,
                 Command::PlayPause => session.TryTogglePlayPauseAsync(),
                 Command::Previous => session.TrySkipPreviousAsync(),
                 Command::Next => session.TrySkipNextAsync(),
@@ -724,6 +747,14 @@ mod tests {
         assert!(!song("Chrome", "") && !song("MSEdge", " ") && !song("308046B0AF4A39CB", ""));
         assert!(!Playing::new("vlc.exe", "holiday.2019.mkv", "", "").is_song());
         assert_eq!(Playing::new("Spotify.exe", "", "The Floes", ""), Playing::default());
+    }
+
+    #[test]
+    fn only_music_is_told_to_friends() {
+        let told = |app, album| Playing::new(app, "Night Drive", "The Floes", album).tellable;
+        assert!(told("Spotify.exe", "") && told("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", ""));
+        assert!(told("Chrome", "Long Roads"));
+        assert!(!told("Discord.exe", "") && !told("Arc.exe", "") && !told("zen.exe", "") && !told("vlc.exe", ""));
     }
 
     #[test]

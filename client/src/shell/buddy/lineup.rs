@@ -46,6 +46,8 @@ const WORDS: f32 = 40.0 + UNDER;
 const STATUS: f32 = 22.0;
 /// Room for one more: the song they are listening to.
 const SONG: f32 = 18.0;
+/// The note before its title.
+const NOTE: f32 = 13.0;
 /// Room for two more lines: a friend's pack news.
 const NEWS: f32 = 32.0;
 /// The friend's card that opens on a click.
@@ -307,11 +309,13 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under):
     let mut top = if place.status.is_some() { 56.0 } else { 38.0 };
     if let Some(song) = place.song {
         // One line: a long title is cut off, the card has it whole.
-        let mut job = egui::text::LayoutJob::simple(format!("♫ {}", song.title), kit::text(11.0), kit::MINT, PLACE - 8.0);
+        let mut job = egui::text::LayoutJob::simple(song.title.clone(), kit::text(11.0), kit::MINT, PLACE - NOTE - 8.0);
         job.wrap.max_rows = 1;
         job.wrap.break_anywhere = true;
-        job.halign = Align::Center;
-        painter.galley(foot + vec2(0.0, top + under), painter.layout_job(job), kit::MINT);
+        let galley = painter.layout_job(job);
+        let left = pos2(foot.x - (NOTE + galley.size().x) / 2.0, foot.y + top + under);
+        note(painter, left + vec2(3.0, galley.size().y / 2.0), kit::MINT);
+        painter.galley(left + vec2(NOTE, 0.0), galley, kit::MINT);
         top += SONG;
     }
     if let Some(news) = place.news {
@@ -330,6 +334,16 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under):
         ui.label(RichText::new("Click for the whole card").color(kit::accent()));
     });
     clicked
+}
+
+/// A music note around `middle`, drawn: the fonts have none.
+fn note(painter: &egui::Painter, middle: egui::Pos2, color: egui::Color32) {
+    let head = middle + vec2(-1.0, 3.5);
+    let top = head + vec2(2.5, -9.0);
+    let line = Stroke::new(1.4, color);
+    painter.circle_filled(head, 2.7, color);
+    painter.line_segment([head + vec2(2.0, 0.0), top], line);
+    painter.line_segment([top, top + vec2(3.5, 2.5)], line);
 }
 
 /// A friend's card over the page: their buddy, their news and their PC, as

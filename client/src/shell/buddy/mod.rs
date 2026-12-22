@@ -738,7 +738,7 @@ impl BuddyUi {
     /// What plays on this PC. Returns how soon to call this again.
     pub fn hear(&mut self, playing: Option<Playing>) -> Option<Duration> {
         #[cfg(debug_assertions)]
-        let playing = playing.or(self.preview_jam.then(|| Playing { title: "Night Drive".into(), artist: "The Floes".into() }));
+        let playing = playing.or(self.preview_jam.then(|| Playing { title: "Night Drive".into(), artist: "The Floes".into(), tellable: false }));
         self.jam.hear(Instant::now(), playing.as_ref())
     }
 
@@ -1957,7 +1957,7 @@ mod tests {
     #[test]
     fn trouble_comes_before_dancing() {
         let mut pal = still();
-        let song = || Some(Playing { title: "Night Drive".into(), artist: "The Floes".into() });
+        let song = || Some(Playing { title: "Night Drive".into(), artist: "The Floes".into(), tellable: false });
         assert!(pal.asleep());
         pal.hear(song());
         assert!(pal.jams() && !pal.asleep());

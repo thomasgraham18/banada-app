@@ -52,7 +52,7 @@ pub const ALL: &[OptIn] = &[
         id: "song",
         title: "Show the song I'm listening to",
         words: "Friends on Banada see the title and artist of the song playing on this PC, also while Banada waits in \
-                the tray. Videos in a browser don't count. It is never saved, and goes away when the music stops.",
+                the tray. Only music players and music sites count, not videos. It is never saved, and goes away when the music stops.",
         seen: Seen::InBanada,
         get: |s| s.share_song,
         set: |s, on| s.share_song = on,
