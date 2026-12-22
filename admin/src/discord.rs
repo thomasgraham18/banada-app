@@ -5,6 +5,8 @@
 //!   posted in the bot's updates channel, with its "what's new" note.
 //! * **New buddies:** when a friend's buddy hatches, the bot welcomes it there too
 //!   (`buddies`; also sent by the site server).
+//! * **Buddy replies:** the site server tells the bot whose buddy is whose (`faces`), so it
+//!   can answer a friend as their buddy (off until the owner turns it on in Discord).
 //! * **Help alerts:** "Request help", a "Send to Thomas" report or a failed install makes the
 //!   bot DM the owner (sent by the site server, `banada-server`, as it stores them).
 //! * **Signing in:** the site server asks whether someone is in the owner's Discord server
@@ -26,12 +28,13 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         mpsc::{sync_channel, SyncSender},
-        Arc, OnceLock,
+        Arc, Mutex, OnceLock,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use banada_core::{
+    buddy::{Buddy, Card, Species},
     catalog::{Catalog, Experience},
     gamenight_result::NightGame,
     voice::{VoiceAnswer, VoicePlay},
@@ -246,6 +249,10 @@ impl BotLink {
         Ok(answer["messageId"].as_str().unwrap_or_default().to_owned())
     }
 
+    pub fn faces(&self, faces: &[Face]) -> Result<(), String> {
+        self.call(reqwest::Method::PUT, "faces", Some(&json!({ "faces": faces }))).map(|_| ())
+    }
+
     pub fn alert(&self, a: &Alert) -> Result<(), String> {
         self.call(reqwest::Method::POST, "alert", Some(&serde_json::to_value(a).map_err(|e| e.to_string())?))
             .map(|_| ())
@@ -395,11 +402,15 @@ pub struct Earned {
     pub how: &'static str,
 }
 
+fn picture(b: &Buddy) -> String {
+    format!("{}-{}-{}", b.species.word(), b.glow.word(), b.accent.word())
+}
+
 fn tell(link: &BotLink, news: &News) -> Result<(), String> {
     let b = &news.card.buddy;
     let (friend, buddy) = (news.owner.clone(), news.card.name.clone());
     let (species, color) = (b.species.in_words(), b.glow.label().to_lowercase());
-    let picture = format!("{}-{}-{}", b.species.word(), b.glow.word(), b.accent.word());
+    let picture = picture(b);
     match &news.what {
         What::Hatched { count } => {
             link.hatch(&HatchPost { friend, buddy, species, color, aura: b.aura.map(|a| a.shape.label()), count: *count, picture })
@@ -432,6 +443,76 @@ pub fn welcome(usage: &Path, lineup: &Arc<Lineup>, key: &str, people: &People, n
     std::thread::spawn(move || {
         if tell(&link, &news).is_ok() {
             lineup.told(&news);
+        }
+    });
+}
+
+// ---------------------------------------------------------------- buddy replies
+
+/// One friend's buddy, as the bot needs it to answer them as it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Face {
+    #[serde(rename = "discordId")]
+    pub discord_id: String,
+    pub name: String,
+    /// How it talks ("sleepy").
+    pub temper: &'static str,
+    /// Its picture in `assets/buddies/`, without ".png".
+    pub picture: String,
+    /// One of the friends' series (Out of the Ice).
+    pub legend: bool,
+}
+
+impl Face {
+    pub fn of(discord_id: &str, card: &Card) -> Face {
+        let b = &card.buddy;
+        Face {
+            discord_id: discord_id.to_owned(),
+            name: card.name.clone(),
+            temper: b.temper.word(),
+            picture: picture(b),
+            legend: Species::ICE.contains(&b.species),
+        }
+    }
+}
+
+/// A list the bot didn't take is offered again after this long.
+const FACES_AGAIN: Duration = Duration::from_secs(300);
+
+/// What was last sent to a bot, per usage folder: the list, when, and whether
+/// it arrived (or is still on its way).
+type SentFaces = Mutex<BTreeMap<PathBuf, (Vec<Face>, Instant, bool)>>;
+
+fn sent_faces() -> &'static SentFaces {
+    static SENT: OnceLock<SentFaces> = OnceLock::new();
+    SENT.get_or_init(SentFaces::default)
+}
+
+/// Called by the site server after a buddy card: if anyone's buddy, name or
+/// picture changed, the bot gets the whole list, on a thread of its own. What
+/// it does with it (nothing, until the owner turns replies on) is its own.
+pub fn faces(usage: &Path, lineup: &Arc<Lineup>, people: &People) {
+    let link = load(usage.parent().unwrap_or(usage));
+    if !link.is_set_up() {
+        return;
+    }
+    let faces = lineup.faces(people);
+    {
+        let mut sent = sent_faces().lock().unwrap_or_else(|e| e.into_inner());
+        if sent.get(usage).is_some_and(|(was, at, ok)| *was == faces && (*ok || at.elapsed() < FACES_AGAIN)) {
+            return;
+        }
+        sent.insert(usage.to_owned(), (faces.clone(), Instant::now(), true));
+    }
+    let usage = usage.to_owned();
+    std::thread::spawn(move || {
+        if link.faces(&faces).is_err() {
+            let mut sent = sent_faces().lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((was, at, ok)) = sent.get_mut(&usage) {
+                if *was == faces {
+                    (*at, *ok) = (Instant::now(), false);
+                }
+            }
         }
     });
 }
