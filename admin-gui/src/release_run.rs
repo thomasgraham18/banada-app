@@ -762,7 +762,8 @@ mod tests {
 
         let dir = confirm(&runs_dir, &plan, &plan.versions[plan.picked].version, &plan.notes, Audience::Everyone).unwrap();
         start(&target, Mode::Run, &dir).unwrap();
-        let (state, steps) = wait(&|s| !matches!(s, State::Running { .. }));
+        // Ready until the started script has said something.
+        let (state, steps) = wait(&|s| !matches!(s, State::Running { .. } | State::Ready(_)));
         assert!(matches!(state, State::Done(_)), "{state:?} {}", tail(&dir));
         println!("steps seen: {steps:?}");
     }

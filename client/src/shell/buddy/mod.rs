@@ -20,6 +20,7 @@ mod names;
 pub mod page;
 pub(in crate::shell) use page::day_words;
 mod corner;
+mod ellie;
 mod potter;
 mod quiz;
 mod smalltalk;
@@ -452,6 +453,8 @@ pub struct BuddyUi {
     open: bool,
     closed: Option<Instant>,
     petted: Option<Instant>,
+    /// Ellie Mae, on Home.
+    keeper: ellie::Keeper,
     /// The names to pick another from, while the player does.
     rename: Option<Wheel>,
     /// When the running work began.
@@ -546,6 +549,7 @@ impl Default for BuddyUi {
             open: false,
             closed: None,
             petted: None,
+            keeper: Default::default(),
             rename: None,
             working_since: None,
             server_told: None,
@@ -1262,6 +1266,10 @@ impl BuddyUi {
             }
         }
 
+        // Ellie Mae, on the other side of the igloo from the buddy.
+        let aside = if settings.get().buddy.residents.is_empty() { 0.0 } else { 90.0 };
+        let keeper = self.keeper.show(ui, left, ground, k, aside, moves);
+
         // The buddy is a button: its menu.
         let hit = Rect::from_min_max(pos2(x - drawn * 0.45, ground - drawn * 0.9), pos2(x + drawn * 0.45, ground + 4.0));
         let response = ui.interact(hit, ui.scope_id().with("buddy"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
@@ -1297,7 +1305,13 @@ impl BuddyUi {
         let middle = at(TAG_LEFT + half, 0.0).x.min(row.right() - half);
         let tag = Rect::from_min_max(pos2(middle - half, row.top()), pos2(middle + half, head - POINTER));
         let tip = pos2(x.clamp(tag.left() + 12.0, tag.right() - 12.0), head);
-        if let Some(words) = small_talk {
+        if let Some(said) = keeper {
+            // She keeps the place: while she speaks, the buddy waits.
+            tagged = true;
+            let middle = said.head.x.max(row.left() + half);
+            let area = Rect::from_min_max(pos2(middle - half, row.top()), pos2(middle + half, said.head.y - POINTER));
+            speech_tag(ui, area, said.head, said.line, None, false);
+        } else if let Some(words) = small_talk {
             tagged = true;
             speech_tag(ui, tag, tip, &words, None, false);
         } else if reveal.is_some() {
