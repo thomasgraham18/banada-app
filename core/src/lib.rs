@@ -29,6 +29,7 @@ pub mod prism_setup;
 pub mod quiz;
 pub mod receipt;
 pub mod remote_help;
+pub mod rooms;
 pub mod seal;
 pub mod seerr;
 pub mod song;
