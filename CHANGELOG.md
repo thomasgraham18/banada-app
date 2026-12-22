@@ -48,6 +48,9 @@ Semantic Versioning.
 - Igloo 21 wrote "the walrus" in some places and "the Walrus" in others.
 - Brick by Brick's "Early risers" memory now says five more snowmen each time it is picked, which is what it does.
 
+### Behind the scenes
+- Banada counts how your games go (hands, rolls, wins), kept on this PC only and sent nowhere.
+
 ## [0.32.0] - 2026-12-22
 
 ### Added
