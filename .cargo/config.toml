@@ -1,3 +1,7 @@
 # Statically link the MSVC C runtime so friends don't need the VC++ redistributable.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# `cargo economy`: simulated friends play a year; see agent.md section 7.
+[alias]
+economy = "test -p client --bin banada the_economy_suite -- --ignored --nocapture"
