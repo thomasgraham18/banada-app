@@ -1059,10 +1059,6 @@ impl App {
             .enumerate()
             .map(|(i, f)| entry(f.icon(), f.title(), Page::Feature(i), false, f.group()))
             .collect();
-        if buddy::has_buddy(self.settings.get()) {
-            // Under the buddy's own name: its page, its games and its things.
-            grouped.push(entry(kit::Icon::Games, &self.settings.get().buddy.name, Page::Buddy, false, Some(Group::Play)));
-        }
         grouped.push(entry(kit::Icon::Monitor, "Check my PC", Page::CheckPc, false, Some(Group::Tools)));
         grouped.push(entry(kit::Icon::Drive, "Disk space", Page::Space, false, Some(Group::Tools)));
         // A stable sort: within a section the order above stays. A feature
@@ -1070,6 +1066,11 @@ impl App {
         grouped.sort_by_key(|e| e.group);
 
         let mut entries = vec![entry(kit::Icon::Home, "Home", Page::Home, false, None)];
+        if buddy::has_buddy(self.settings.get()) {
+            // The buddy's own line, right under Home: its page, its games and
+            // its things.
+            entries.push(entry(kit::Icon::Games, &games_label(&self.settings.get().buddy.name), Page::Buddy, false, None));
+        }
         entries.append(&mut grouped);
         entries.push(entry(kit::Icon::Pulse, "Activity", Page::Activity, activity_dot, None));
         entries.push(entry(kit::Icon::Sliders, "Settings", Page::Settings, update_dot, None));
@@ -1172,7 +1173,11 @@ impl App {
                                         kit::nav_sub_entry(ui, &e.label, here, e.dot, height - NAV_SUB_LESS)
                                     } else {
                                         number += 1;
-                                        kit::nav_entry_sized(ui, Some(number), &e.label, here, e.dot, height)
+                                        let label = match e.page {
+                                            Page::Buddy => fit_games_label(ui, number, &self.settings.get().buddy.name),
+                                            _ => e.label.clone(),
+                                        };
+                                        kit::nav_entry_sized(ui, Some(number), &label, here, e.dot, height)
                                     };
                                     if response.clicked() {
                                         nav = Some(Nav::Go(e.page));
@@ -1283,6 +1288,26 @@ fn nav_rows(entries: &[Entry], open: impl Fn(Group) -> bool, current: Page) -> V
         }
     }
     rows
+}
+
+/// The sidebar's line for the buddy and its games.
+fn games_label(name: &str) -> String {
+    format!("{name} & games")
+}
+
+/// `games_label` with the buddy's name cut short where the line, numbered
+/// `number`, is too narrow for all of it.
+fn fit_games_label(ui: &egui::Ui, number: usize, name: &str) -> String {
+    let room = ui.available_width();
+    let wide = |label: &str| ui.painter().layout_no_wrap(format!("{number:02}  {label}"), kit::mono(14.0), kit::pal::text()).size().x;
+    let mut label = games_label(name);
+    let mut kept = name.chars().count();
+    while wide(&label) > room && kept > 1 {
+        kept -= 1;
+        let short: String = name.chars().take(kept).collect();
+        label = games_label(&format!("{}…", short.trim_end()));
+    }
+    label
 }
 
 /// A page of the buddy's games and shops.
@@ -2043,8 +2068,8 @@ mod tests {
         let entry = |page, dot, group| Entry { icon: kit::Icon::Home, label: String::new(), page, dot, group };
         let entries = [
             entry(Page::Home, false, None),
+            entry(Page::Buddy, false, None),
             entry(Page::Feature(0), false, Some(Group::Play)),
-            entry(Page::Buddy, false, Some(Group::Play)),
             entry(Page::Feature(1), true, Some(Group::Tools)),
             entry(Page::Settings, false, None),
         ];
@@ -2055,20 +2080,21 @@ mod tests {
             nav_rows(&entries, |_| true, Page::Feature(1)),
             [
                 Row::Entry(0),
-                head(Group::Play, true, false, false),
                 Row::Entry(1),
+                head(Group::Play, true, false, false),
                 Row::Entry(2),
                 head(Group::Tools, true, false, false),
                 Row::Entry(3),
                 Row::Entry(4),
             ]
         );
-        // Closed: the head carries the dot, and is lit over the page shown,
-        // also from a game reached through the buddy.
+        // Closed: the head carries the dot, and is lit over the page shown.
         assert_eq!(
-            nav_rows(&entries, |_| false, Page::SnowRun),
-            [Row::Entry(0), head(Group::Play, false, true, false), head(Group::Tools, false, false, true), Row::Entry(4)]
+            nav_rows(&entries, |_| false, Page::Feature(0)),
+            [Row::Entry(0), Row::Entry(1), head(Group::Play, false, true, false), head(Group::Tools, false, false, true), Row::Entry(4)]
         );
+        // The buddy's line is lit from its games, in no section.
+        assert!(in_entry(Page::SnowRun, Page::Buddy) && !in_entry(Page::SnowRun, Page::Home));
     }
 
     #[test]

@@ -33,6 +33,7 @@ Semantic Versioning.
 - Polar Pulse: **Ride** and **Practice** are over the Night cards, in sight without scrolling.
 - The Snow Run and Pantry pages are titled by their names, like the other pages.
 - Tabs are filled boxes everywhere, in the Snow Market and Banada Panel too.
+- Your buddy's page has a line of its own in the sidebar, right under Home.
 
 ### Fixed
 - In the smallest window, **Request help** no longer covers the sidebar's last lines.
