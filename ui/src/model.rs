@@ -55,6 +55,11 @@ impl Default for Move {
 pub struct Held(Vec<Place>);
 
 impl Held {
+    /// Each joint moved, turned (radians, as `Move::turn`) and stretched: for a `built` model.
+    pub(crate) fn of(places: impl IntoIterator<Item = [V3; 3]>) -> Held {
+        Held(places.into_iter().map(|[at, turn, stretch]| Place { at, turn: turn_of(turn), stretch }).collect())
+    }
+
     /// The most any joint is turned against another pose.
     #[cfg(test)]
     pub(crate) fn apart(&self, other: &Held) -> f32 {
@@ -85,6 +90,9 @@ pub struct Stance<'a> {
     /// Its own scarf in other colours, each in shade, plain and in light: the
     /// wool, then the stripes and the fringe.
     pub scarf: Option<[[Rgb; 3]; 2]>,
+    /// What is around it, and where its joints are: in the same scene, but it
+    /// stays put when the buddy turns.
+    pub around: Option<(&'a Model, &'a Held)>,
 }
 
 /// Columns, as in glTF.
@@ -461,6 +469,26 @@ fn colour(word: &str) -> Option<Rgb> {
     Some([(n >> 16) as u8, (n >> 8) as u8, n as u8])
 }
 
+/// A part made in code (`aura3d.rs`), hung on a joint of its own.
+pub(crate) struct Part {
+    pub parent: Option<usize>,
+    pub line: f32,
+    pub solids: Vec<Solid>,
+    /// The joints its corners' `pulls` count, and how high each rests above this one.
+    pub bends: Vec<(usize, f32)>,
+}
+
+/// One closed shape in one of the model's colours.
+#[derive(Clone, Default)]
+pub(crate) struct Solid {
+    pub coat: usize,
+    pub points: Vec<V3>,
+    pub normals: Vec<V3>,
+    pub faces: Vec<[u32; 3]>,
+    /// Which of the joints it bends with each corner follows, and how much; the rest goes with the first.
+    pub pulls: Vec<(u16, f32)>,
+}
+
 type Extras = HashMap<String, serde_json::Value>;
 
 fn extras(raw: &gltf::json::Extras) -> Extras {
@@ -593,6 +621,40 @@ impl Model {
         self.nodes.iter().any(|n| n.base.as_deref() == Some(base))
     }
 
+    /// A model from parts made in code, in colours of its own. Parents come first.
+    pub(crate) fn built(ramps: Vec<Vec<(f32, Rgb)>>, parts: Vec<Part>) -> Model {
+        let nodes = parts.into_iter().map(|part| Node {
+            name: String::new(),
+            parent: part.parent,
+            rest: Place { at: [0.0; 3], turn: [0.0, 0.0, 0.0, 1.0], stretch: [1.0; 3] },
+            line: part.line,
+            // Never in the coloured border: that stays around the buddy.
+            border: false,
+            base: None,
+            skin: part.bends.iter().map(|(joint, up)| (*joint, [ONE[0], ONE[1], ONE[2], [0.0, -up, 0.0, 1.0]])).collect(),
+            meshes: part.solids.into_iter().map(|s| Mesh { material: s.coat, points: s.points, normals: s.normals, faces: s.faces, pulls: s.pulls.iter().map(|(j, w)| ([0, *j, 0, 0], [1.0 - w, *w, 0.0, 0.0])).collect() }).collect(),
+        });
+        let nodes = nodes.collect();
+        let materials = ramps.into_iter().map(|ramp| Material { slot: Slot::Own, ramp }).collect();
+        Model { materials, nodes, bounds: [0.0; 4], turn: 0.0, size: 1.0, hat: 1.0, baked: OnceLock::new() }
+    }
+
+    /// How far it stands out from its middle, and how high it is: most of it, in its own units.
+    pub(crate) fn girth(&self, stance: &Stance) -> [f32; 2] {
+        let (view, places) = (turned([0.0, stance.yaw, 0.0]), self.places(stance));
+        let (mut out, mut high) = (Vec::new(), 0.0f32);
+        for (i, node) in self.nodes.iter().enumerate() {
+            let pulled = self.pulled(i, &places, &view);
+            for (mesh, n) in node.meshes.iter().flat_map(|m| (0..m.points.len()).map(move |n| (m, n))) {
+                let [x, y, z] = at(&mesh.pull(n, &pulled), mesh.points[n]);
+                out.push(x.hypot(z));
+                high = high.max(y);
+            }
+        }
+        out.sort_by(f32::total_cmp);
+        [out.get(out.len() * 9 / 10).copied().unwrap_or(1.0), high]
+    }
+
     pub fn triangles(&self) -> usize {
         self.nodes.iter().flat_map(|n| &n.meshes).map(|m| m.faces.len()).sum()
     }
@@ -685,6 +747,9 @@ impl Model {
         for (thing, spot, higher) in &stance.worn {
             let Some(m) = self.wearing(&places, spot, *higher) else { continue };
             thing.draw(&mut canvas, paint, &screen, &mul(&view, &m), &thing.places(&Stance::default()), &Stance::default());
+        }
+        if let Some((aura, held)) = stance.around {
+            aura.draw(&mut canvas, paint, &screen, &Self::view(0.0), &aura.placed(held), &Stance::default());
         }
         canvas.finish(wide, high, paint.border, (BORDER * self.size * scale).max(2.0 * THINNEST))
     }

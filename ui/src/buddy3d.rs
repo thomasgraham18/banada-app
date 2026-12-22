@@ -498,3 +498,17 @@ pub(crate) fn spot(d: &Dressed, name: &str) -> Option<[f32; 2]> {
     let k = 1.0 / (SQUARE * f.model.size);
     Some([0.5 - x * k, FEET - y * k])
 }
+
+/// It in its aura (`aura3d.rs`), `time` seconds in, in a picture of `px`
+/// pixels, `scale` pixels to a unit of a young one, its feet at `foot`.
+pub fn in_aura(d: &Dressed, aura: &banada_core::aura::Aura, play: Play, time: f64, px: [usize; 2], scale: f32, foot: [f32; 2]) -> Option<Vec<u8>> {
+    let f = figure(d)?;
+    let still = Stance { yaw: f.model.turn, clip: Some((&f.moves, Play::Idle.clip(), 0.0)), ..Stance::default() };
+    let girth = f.model.girth(&still).map(|v| v / f.model.size);
+    let around = crate::aura3d::Around::of(aura, crate::aura3d::steps(aura), girth, f.model.size);
+    let held = around.at(time);
+    let w = worn(d, &f);
+    let length = f.moves.length(play.clip()).map_or(1.0, f64::from);
+    let stance = Stance { yaw: f.model.turn, clip: Some((&f.moves, play.clip(), (time % length) as f32)), without: &w.without, scarf: w.scarf, around: Some((&around.model, &held)), ..Stance::default() };
+    Some(f.model.render(&own_paint(d), &stance, px, scale / f.model.size, foot))
+}
