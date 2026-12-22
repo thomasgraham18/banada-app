@@ -125,6 +125,8 @@ pub struct Scene<'a> {
     /// is otherwise as after all moves.
     pub moving: Option<(usize, f32)>,
     pub selected: Option<Square>,
+    /// The piece the buddy points at.
+    pub hint: Option<Square>,
     /// A piece in the hand, at the pointer.
     pub drag: Option<(Square, Pos2)>,
     /// How far the king in check has shivered.
@@ -152,6 +154,11 @@ pub fn paint(painter: &Painter, scene: &Scene) {
         let r = geo.rect_of(sq);
         painter.rect_filled(r, 0.0, kit::accent().gamma_multiply(0.45));
         painter.rect_stroke(r, 0.0, Stroke::new(3.0, kit::accent()), StrokeKind::Inside);
+    }
+    if let Some(sq) = scene.hint {
+        let r = geo.rect_of(sq);
+        painter.rect_filled(r, 0.0, kit::pal::amber().gamma_multiply(0.45));
+        painter.rect_stroke(r, 0.0, Stroke::new(4.0, kit::pal::amber()), StrokeKind::Inside);
     }
     let position = match scene.moving {
         Some((ply, _)) => scene.game.at_ply(ply),

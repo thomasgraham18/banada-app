@@ -723,6 +723,33 @@ mod tests {
         assert!(back.rooms.is_empty());
     }
 
+    /// "Carry on later": kept over days from then on, through a restart.
+    #[test]
+    fn a_live_game_that_turns_slow_is_kept() {
+        let dir = temp("later");
+        let chess = |s: &mut Store| s.kinds = rooms::kind;
+        let mut s = store(&dir);
+        chess(&mut s);
+        s.act("site-a", Ask::Open { game: NightGame::Chess, invite: Vec::new(), options: json!({"side": "white"}), pot: None }, 0);
+        let id = s.answer("site-a", "pc", 0).rooms[0].id;
+        s.act("site-b", Ask::Sit { room: id, pot: None }, 0);
+        s.act("site-a", Ask::Start { room: id, buddies: 0 }, 0);
+        s.act("site-a", Ask::Play { room: id, m: json!("offer_later") }, 1000);
+        s.act("site-b", Ask::Play { room: id, m: json!("accept_later") }, 2000);
+        s.save();
+        let mut back = Store::open(dir.clone(), 1, rooms::kind, || Some(0));
+        back.friends = friends();
+        back.tick(2 * DAY);
+        let room = &back.rooms[0];
+        assert!(room.slow() && !room.over());
+        assert_eq!(room.next_due(), Some(2000 + 3 * DAY));
+        back.tick(2000 + 3 * DAY);
+        assert!(back.rooms[0].over(), "out of time");
+        back.tick(2000 + 4 * DAY);
+        assert_eq!(back.rooms.len(), 1, "a finished one is shown for days");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn asking_only_strangers_opens_nothing() {
         let dir = temp("strangers");
