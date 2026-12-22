@@ -12,14 +12,24 @@ use super::{
     *,
 };
 
+const REGULARS: [&str; 6] = ["Pip", "Moose", "Tuva", "Bo", "Juniper", "Ziggy"];
+
 /// Igloo Row at the shared friends' table.
 pub struct Row;
 
 impl Screen for Row {
     fn show(&mut self, ui: &mut egui::Ui, table: &Seated) -> Option<Value> {
         let view = View::deserialize(table.view).ok()?;
-        let names: Vec<String> = table.seats.iter().map(|s| s.name.clone()).collect();
-        let looks: Vec<Option<Dressed>> = table.seats.iter().map(|s| s.dressed).collect();
+        let mut names: Vec<String> = table.seats.iter().map(|s| s.name.clone()).collect();
+        let mut looks: Vec<Option<Dressed>> = table.seats.iter().map(|s| s.dressed).collect();
+        // With no friends to stand in, the buddies filling seats have no name
+        // of their own: give each a regular's, and a look to tell it by.
+        for (seat, face) in table.seats.iter().enumerate() {
+            if face.name == "A buddy" {
+                names[seat] = REGULARS[seat % REGULARS.len()].to_owned();
+                looks[seat] = Some(Dressed::plain(banada_core::buddy::Buddy::of(&format!("row-regular-{seat}"))));
+            }
+        }
         let m = show(ui, &view, &Table { names: &names, looks: &looks, your: table.your })?;
         serde_json::to_value(m).ok()
     }

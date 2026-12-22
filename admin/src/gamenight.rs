@@ -72,6 +72,8 @@ pub struct Book {
     night: Option<Night>,
     crown: Vec<String>,
     won: BTreeMap<String, u32>,
+    /// Games won by friend, for all time: what trophies and boards count from.
+    wins: BTreeMap<String, BTreeMap<NightGame, u32>>,
     owed: Vec<Owed>,
     next: u64,
     /// Paid games by friend: the site's day and how many.
@@ -201,6 +203,9 @@ impl Book {
     /// A finished friends' game. `room`: one of the shared table's, which pays
     /// by itself (Hold'em and Igloo 21 have their own prizes).
     pub fn report(&mut self, done: &Finished, room: bool, now: u64, day: fn(u64) -> u64) {
+        for key in &done.winners {
+            *self.wins.entry(key.clone()).or_default().entry(done.game).or_default() += 1;
+        }
         if room {
             let today = day(now);
             let share = PAY_GAME_WON / done.winners.len().max(1) as u32;
@@ -276,6 +281,9 @@ impl Book {
         };
         self.crown.iter_mut().for_each(swap);
         self.owed.iter_mut().for_each(|o| swap(&mut o.key));
+        for (game, n) in self.wins.remove(from).unwrap_or_default() {
+            *self.wins.entry(to.to_owned()).or_default().entry(game).or_default() += n;
+        }
         if let Some(n) = self.won.remove(from) {
             *self.won.entry(to.to_owned()).or_default() += n;
         }
@@ -367,7 +375,7 @@ mod tests {
     }
 
     fn done(game: NightGame, winners: &[&str]) -> Finished {
-        Finished { game, started: AT + 10, ended: AT + 500, players: ["a", "b", "c"].map(String::from).to_vec(), winners: winners.iter().map(|w| (*w).to_owned()).collect() }
+        Finished { game, started: AT + 10, ended: AT + 500, players: ["a", "b", "c"].map(String::from).to_vec(), winners: winners.iter().map(|w| (*w).to_owned()).collect(), moment: None }
     }
 
     fn state(book: &mut Book, key: &str) -> NightState {

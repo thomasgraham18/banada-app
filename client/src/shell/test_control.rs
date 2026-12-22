@@ -313,6 +313,14 @@ impl App {
                 self.go(Page::Igloo21);
                 self.test_state()
             }
+            "night" => {
+                self.need_buddy()?;
+                let states = ["none", "planned", "doors", "playing", "off"];
+                let state = one_of(first, &states, str::to_owned, "state")?;
+                self.games.test_night(state, self.friends.others());
+                self.go(Page::GameNight);
+                self.test_state()
+            }
             "holdem" => {
                 self.need_buddy()?;
                 let states = crate::services::holdem::fake::STATES.iter().copied().chain(["live"]).collect::<Vec<_>>();

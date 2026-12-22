@@ -135,6 +135,11 @@ impl Games {
         self.holdem.poll(ctx, friends, &mut self.igloo, notes)
     }
 
+    #[cfg(feature = "ui-testing")]
+    pub fn test_night(&mut self, state: &str, friends: &[Friend]) {
+        self.room.test_night(state, friends);
+    }
+
     /// The game room and Game Night, on every page. Returns what to pop up.
     pub fn poll_room(&mut self, ctx: &egui::Context, signed_in: bool, friends: &[Friend], notes: &mut Notifications) -> Vec<room::News> {
         self.room.poll(ctx, signed_in, &mut self.igloo, friends, notes)

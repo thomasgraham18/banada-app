@@ -18,7 +18,7 @@ use serde_json::Value;
 
 use crate::{
     buddy::Temper,
-    gamenight_result::{Finished, NightGame},
+    gamenight_result::{Finished, Moment, NightGame},
 };
 
 mod games;
@@ -43,6 +43,15 @@ pub struct BotStyle {
     pub temper: Temper,
     /// 0 to 3, by the buddy's age.
     pub skill: u8,
+}
+
+/// A game's standout moment, by seat (`Moment` says it by key).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Told {
+    pub word: &'static str,
+    pub about: usize,
+    pub by: Option<usize>,
+    pub n: u32,
 }
 
 /// One game's rules. `Self` is the whole state, secrets included.
@@ -93,6 +102,11 @@ pub trait Rules: Serialize + DeserializeOwned + Send + Sized + 'static {
     fn counts(&self) -> bool {
         true
     }
+    /// Asked once the game is over and counts: the one thing to tell the
+    /// others about it.
+    fn moment(&self) -> Option<Told> {
+        None
+    }
     /// A move for a buddy in `seat`, which is in `turn()`. It may only look at
     /// what `view(Some(seat))` shows, and the move must be one `play` takes.
     fn bot(&self, seat: usize, style: BotStyle, dice: &mut Dice) -> Self::Move;
@@ -115,6 +129,7 @@ pub trait Board: Send {
     fn view(&self, seat: Option<usize>) -> Value;
     fn winners(&self) -> Option<Vec<usize>>;
     fn counts(&self) -> bool;
+    fn moment(&self) -> Option<Told>;
     fn bot_move(&mut self, seat: usize, style: BotStyle, now: u64, dice: &mut Dice) -> bool;
     fn quit(&mut self, seat: usize);
     fn next_due(&self) -> Option<u64>;
@@ -143,6 +158,9 @@ impl<R: Rules> Board for R {
     }
     fn counts(&self) -> bool {
         Rules::counts(self)
+    }
+    fn moment(&self) -> Option<Told> {
+        Rules::moment(self)
     }
     fn bot_move(&mut self, seat: usize, style: BotStyle, now: u64, dice: &mut Dice) -> bool {
         let m = self.bot(seat, style, dice);
@@ -464,8 +482,12 @@ impl Room {
         }
         // A seat a friend began in is theirs to win, even if their buddy
         // finished it; a buddy's own seat wins for nobody.
-        let winners = winners.iter().filter_map(|&s| self.seats.get(s)).filter(|s| self.players.contains(&s.key)).map(|s| s.key.clone()).collect();
-        self.report = Some(Finished { game: self.kind.game, started: self.started / 1000, ended: now / 1000, players: self.players.clone(), winners });
+        let friend = |s: usize| self.seats.get(s).filter(|s| self.players.contains(&s.key)).map(|s| s.key.clone());
+        let winners = winners.into_iter().filter_map(friend).collect();
+        // Nothing is said about a buddy's own seat.
+        let told = self.board.as_ref().and_then(|b| b.moment());
+        let moment = told.and_then(|t| Some(Moment { word: t.word.to_owned(), about: friend(t.about)?, by: t.by.and_then(friend), n: t.n }));
+        self.report = Some(Finished { game: self.kind.game, started: self.started / 1000, ended: now / 1000, players: self.players.clone(), winners, moment });
     }
 
     /// The report of a game that just ended, once.
