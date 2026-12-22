@@ -547,11 +547,13 @@ impl FriendsTable {
         let face = if ended && answer.bonus {
             Walrus::Surprised
         } else if my_gain.is_some_and(|g| g > 0) {
-            Walrus::Pleased
+            Walrus::Groaning
         } else if my_gain.is_some_and(|g| g < 0) {
             Walrus::Winking
         } else if busy && self.cloth.open {
             Walrus::Thinking
+        } else if busy {
+            Walrus::Dealing
         } else {
             Walrus::Calm
         };
