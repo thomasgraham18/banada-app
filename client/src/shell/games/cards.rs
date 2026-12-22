@@ -591,7 +591,7 @@ impl Cards {
                 }
                 let over = shown.table.round.as_ref().filter(|r| r.over() && !busy && mode == Mode::Solo);
                 let change = over.map(result).filter(|r| !r.change.is_empty()).map(|r| (r.change, r.color));
-                nav = header_with(ui, Page::Igloo21, "Cards with the Old Walrus", "Igloo 21", &shown, (Opened::of(&desk.settings.get().buddy), &desk.name()), change.as_ref());
+                nav = header_with(ui, Page::Igloo21, "Cards with the Old Walrus", "Igloo 21", &shown, &Who::of(desk.settings.get()), change.as_ref());
                 if offered {
                     let modes = [Mode::Solo, Mode::Friends, Mode::Today];
                     let chosen = modes.iter().position(|m| *m == mode).unwrap_or(0);

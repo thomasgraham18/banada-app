@@ -85,6 +85,7 @@ pub mod mc_buddies;
 pub mod mc_friends;
 pub mod mcsync;
 pub mod minecraft;
+pub mod music;
 pub mod mojang;
 mod night;
 pub mod pack_details;

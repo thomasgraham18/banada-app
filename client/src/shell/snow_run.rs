@@ -268,7 +268,7 @@ impl SnowRun {
                     kit::mono_label(ui, &format!("{:04} m", self.world.metres()), 22.0, kit::pal::warm_white(), 0.14);
                     kit::mono_label(ui, &format!("Fish {:02} · best {}", self.world.fish, metres(best)), 12.0, kit::pal::muted(), 0.14);
                 });
-                nav = super::games::menu(ui, Page::SnowRun, buddy::Opened::of(&settings.get().buddy), &settings.get().buddy.name);
+                nav = super::games::menu(ui, Page::SnowRun, &super::games::Who::of(settings.get()));
                 ui.add_space(space::L);
                 let width = ui.available_width().min(SCENE.x);
                 let (rect, response) = ui.allocate_exact_size(vec2(width, width * SCENE.y / SCENE.x), Sense::click_and_drag());
