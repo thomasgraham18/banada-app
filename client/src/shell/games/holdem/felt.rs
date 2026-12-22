@@ -157,7 +157,14 @@ impl Felt {
         // The five in the middle.
         let card = vec2(40.0, 56.0) * u;
         let gap = 5.0 * u;
-        let row = rect.top() + h * 0.42;
+        // In a small table they move up, so that the line under them stays
+        // clear of the player's large cards.
+        let mut row = rect.top() + h * 0.42;
+        if scene.mine.is_some() {
+            let line = painter.layout_no_wrap("You".to_owned(), kit::mono_bold((12.0 * u).max(10.0)), kit::pal::text()).size().y;
+            let cards_top = rect.top() + (h * 0.995).min(h - 7.0) - block_tall(u) - (18.0 + 64.0) * u;
+            row = row.min(cards_top - 5.0 - line - 13.0 * u - card.y / 2.0).max(edge + card.y / 2.0 + 3.0);
+        }
         let x0 = cx - (5.0 * card.x + 4.0 * gap) / 2.0;
         let slid = if scene.moves { 1.0 - (1.0 - (((scene.time - self.at) as f32) / SLIDE).clamp(0.0, 1.0)).powi(3) } else { 1.0 };
         let shoe = pos2(cx - card.x / 2.0, edge - card.y / 2.0);
@@ -182,6 +189,8 @@ impl Felt {
             Some(s) => s.name.clone(),
             None => "A buddy".to_owned(),
         };
+        // The player's cards stay under this.
+        let mut ceiling = rect.top();
         if let Some(end) = ended {
             let lines: Vec<String> = end
                 .pots
@@ -205,6 +214,7 @@ impl Felt {
             painter.rect_filled(frame, 0, kit::look().ground);
             painter.rect_stroke(frame, 0, Stroke::new(1.0, color), egui::StrokeKind::Inside);
             painter.galley(frame.min + vec2(8.0, 3.0), galley, color);
+            ceiling = frame.bottom() + 4.0;
         } else {
             let words = match view.pots.as_slice() {
                 [] => String::new(),
@@ -232,7 +242,7 @@ impl Felt {
             let mine = scene.mine.filter(|m| m.seat == seat);
             // Clear of the panel's bottom line, with the clock bar under it.
             let foot = pos2(at(x, y).x, at(x, y).y.min(rect.bottom() - 7.0));
-            self.seat(ui, &painter, rect, scene, seat, info, mine, foot, u, shoe, slid);
+            self.seat(ui, &painter, rect, scene, seat, info, mine, foot, u, shoe, slid, ceiling);
             let bet = view.seats.get(seat).map_or(0, |s| s.bet);
             if bet > 0 && ended.is_none() {
                 let words = painter.layout_no_wrap(thousands(bet), mono((12.0 * u).max(10.0)), kit::pal::amber());
@@ -249,11 +259,18 @@ impl Felt {
             ui.ctx().request_repaint_after(Duration::from_secs_f64((SAID - (scene.time - since)).max(0.01)));
             let slot = (seat + SEATS - turn) % SEATS;
             let ((x, y), _) = PLACES[slot];
-            let tall = if me == Some(seat) { 128.0 } else { 100.0 } * u;
             let galley = painter.layout_no_wrap(words.clone(), text((12.0 * u).max(10.5)), kit::pal::warm_white());
             let size = galley.size() + vec2(12.0, 5.0);
             let foot = at(x, y);
-            let min = pos2((foot.x - size.x / 2.0).clamp(rect.left() + 4.0, rect.right() - size.x - 4.0), (foot.y - tall - size.y).max(rect.top() + 4.0));
+            let (left, top) = if me == Some(seat) {
+                // Beside the player's cards, level with their top: over them
+                // it would hide their ranks.
+                let foot = foot.y.min(rect.bottom() - 7.0);
+                (at(x, y).x - 48.0 * u - 8.0 - size.x, foot - block_tall(u) - (18.0 + 64.0) * u)
+            } else {
+                (foot.x - size.x / 2.0, foot.y - 100.0 * u - size.y)
+            };
+            let min = pos2(left.clamp(rect.left() + 4.0, rect.right() - size.x - 4.0), top.max(rect.top() + 4.0));
             let bubble = Rect::from_min_size(min, size);
             painter.rect_filled(bubble, 0, kit::look().ground);
             painter.rect_stroke(bubble, 0, Stroke::new(1.0, kit::accent()), egui::StrokeKind::Inside);
@@ -264,7 +281,7 @@ impl Felt {
     /// One seat: the cards, under the player's own the hand held, and the
     /// buddy beside its name and chips. `foot`: the block's bottom middle.
     #[allow(clippy::too_many_arguments)]
-    fn seat(&self, ui: &egui::Ui, painter: &Painter, rect: Rect, scene: &Scene, seat: usize, info: &Seat, mine: Option<&Mine>, foot: Pos2, u: f32, shoe: Pos2, slid: f32) {
+    fn seat(&self, ui: &egui::Ui, painter: &Painter, rect: Rect, scene: &Scene, seat: usize, info: &Seat, mine: Option<&Mine>, foot: Pos2, u: f32, shoe: Pos2, slid: f32, ceiling: f32) {
         let view = scene.view;
         let Some(spot) = view.seats.get(seat) else { return };
         let busy = self.holes < 2 * order(view).len() || self.board < view.board.len();
@@ -275,7 +292,7 @@ impl Felt {
         let fade = |c: Color32| if dim { c.gamma_multiply(0.5) } else { c };
         let turn = view.turn == Some(seat) && !busy;
         let (buddy, text_wide) = (44.0 * u, 82.0 * u);
-        let block = Rect::from_min_max(pos2(foot.x - (buddy + 6.0 + text_wide) / 2.0, foot.y - 51.0 * u), pos2(foot.x + (buddy + 6.0 + text_wide) / 2.0, foot.y - 2.0));
+        let block = Rect::from_min_max(pos2(foot.x - (buddy + 6.0 + text_wide) / 2.0, foot.y - block_tall(u)), pos2(foot.x + (buddy + 6.0 + text_wide) / 2.0, foot.y - 2.0));
         if turn || winner {
             painter.rect_filled(block, 0, kit::look().ground);
             kit::paint::neon_rect(painter, block, 1.5, if winner { kit::pal::mint() } else { kit::accent() }, 0.6);
@@ -290,9 +307,13 @@ impl Felt {
         }
 
         // The cards, above; the player's are larger, with the words between.
-        let size = if mine.is_some() { vec2(46.0, 64.0) } else { vec2(30.0, 42.0) } * u;
         let words = mine.map(|m| m.words.as_str()).filter(|s| !s.is_empty() && !busy);
         let cards_bottom = block.top() - if mine.is_some() { 18.0 * u } else { 3.0 };
+        let mut size = if mine.is_some() { vec2(46.0, 64.0) } else { vec2(30.0, 42.0) } * u;
+        if mine.is_some() {
+            // A two-line result leaves less room.
+            size *= ((cards_bottom - ceiling) / size.y).min(1.0);
+        }
         if let Some(words) = words {
             let galley = painter.layout_no_wrap(words.to_owned(), text_strong((12.5 * u).max(11.0)), fade(kit::pal::warm_white()));
             let p = pos2(foot.x - galley.size().x / 2.0, block.top() - 9.0 * u - galley.size().y / 2.0);
@@ -381,7 +402,8 @@ impl Felt {
             igloo_art::paint_tusk(painter, pos2(x + wide + 7.0 * u, block.top() + 17.0 * u), 15.0 * u);
         }
         let chips = if gone { "Out".to_owned() } else { thousands(spot.stack) };
-        painter.text(pos2(x, block.top() + 19.0 * u), Align2::LEFT_TOP, chips, mono(small), fade(kit::pal::text()));
+        // In the smallest table the letters stop shrinking, so the lines do too.
+        painter.text(pos2(x, block.top() + (19.0 * u).max(14.5)), Align2::LEFT_TOP, chips, mono(small), fade(kit::pal::text()));
         let doing = match spot.last {
             _ if gone => String::new(),
             _ if spot.all_in => "All in".to_owned(),
@@ -395,8 +417,13 @@ impl Felt {
             None => String::new(),
         };
         let color = if spot.all_in { kit::pal::amber() } else { kit::pal::muted() };
-        painter.text(pos2(x, block.top() + 31.0 * u), Align2::LEFT_TOP, doing.to_uppercase(), mono((9.5 * u).max(9.0)), color);
+        painter.text(pos2(x, block.top() + (31.0 * u).max(27.0)), Align2::LEFT_TOP, doing.to_uppercase(), mono((9.5 * u).max(9.0)), color);
     }
+}
+
+/// How tall a seat's name and chips are.
+fn block_tall(u: f32) -> f32 {
+    (51.0 * u).max(41.0)
 }
 
 /// A place for the table: as wide as the page, and as tall as leaves what

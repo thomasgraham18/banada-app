@@ -168,7 +168,7 @@ fn month_buy(ui: &mut egui::Ui, item: Item, week: u64, today: &str, desk: &mut D
     if !save.owned.contains(&item) {
         let short = price(item).saturating_sub(save.shells);
         ui.horizontal(|ui| {
-            if kit::secondary_button(ui, &format!("Buy · {} shells", price(item)), short == 0) {
+            if kit::secondary_button(ui, &format!("Buy · {} shells", banada_ui::format::thousands(price(item))), short == 0) {
                 desk.igloo.update(|s| rules::buy(s, item, week, today));
             }
             if short > 0 {
@@ -261,7 +261,7 @@ fn closer(ui: &mut egui::Ui, item: Item, week: u64, today: &str, desk: &mut Desk
         let short = price(item).saturating_sub(save.shells);
         if !on_the_stall(item, week, today) {
             ui.label(RichText::new("Resting this week. Back on Monday.").color(kit::pal::muted()));
-        } else if kit::primary_button(ui, &format!("Buy · {} shells", price(item)), short == 0) {
+        } else if kit::primary_button(ui, &format!("Buy · {} shells", banada_ui::format::thousands(price(item))), short == 0) {
             if desk.igloo.update(|s| rules::buy(s, item, week, today)) && item.is_worn() {
                 put_on(desk.settings, item);
             }
@@ -328,7 +328,9 @@ fn try_on(painter: &Painter, rect: Rect, item: Item, desk: &Desk) {
             d.hat = d.hat.filter(|h| !same_spot(*h, item));
             // Close up, whatever its age.
             d.stage = d.stage.max(Stage::Fledgling);
-            stand(&d, middle, 150.0 / d.relative_size());
+            // An aura reaches far over its buddy: smaller, so all of it fits.
+            let close = if d.buddy.aura.is_some() { 118.0 } else { 150.0 };
+            stand(&d, middle, close / d.relative_size());
         }
         Item::StringLights | Item::LanternRow | Item::AuroraLights | Item::IcicleLights | Item::PathLamps => {
             let place = igloo(rect.left() + 14.0, rect.width() - 80.0);

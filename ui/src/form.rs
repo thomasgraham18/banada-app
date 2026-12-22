@@ -45,6 +45,7 @@ pub fn dropdown(
     let width = ui.available_width();
     egui::ComboBox::from_id_salt(id)
         .width(width - 2.0)
+        .truncate()
         .selected_text(selected_label.to_owned())
         .show_ui(ui, |ui| {
             for (value, label) in choices {

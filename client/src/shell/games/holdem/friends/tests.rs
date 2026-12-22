@@ -151,7 +151,7 @@ fn a_day_without_the_site_gives_the_buy_in_back() {
     let mut rig = Rig::new("off", "silent");
     rig.igloo.update(|s| {
         s.shells = 100;
-        s.poker.hold = Some(crate::games::holdem::Hold { ticket: 9, game: 1, shells: 50, since: now_secs() - money::SILENT_SECS });
+        s.poker.hold = Some(crate::games::holdem::Hold { ticket: 9, game: 1, shells: 50, since: now_secs() - money::SILENT_SECS, room: false });
     });
     // A PC just woken tries a few times before it gives up.
     rig.settle();
@@ -206,7 +206,7 @@ fn what_is_owed_on_returned_shells_is_asked_for_with_the_page_closed() {
     rig.igloo.update(|s| {
         s.shells = 100;
         s.poker.hold = None;
-        s.poker.returned = vec![Returned { ticket: TICKET, shells: 50, at: now_secs() }];
+        s.poker.returned = vec![Returned { ticket: TICKET, shells: 50, at: now_secs(), room: false }];
     });
     for _ in 0..200 {
         rig.table.poll(&rig.ctx.clone(), &mut rig.igloo, &mut rig.notes);
@@ -223,7 +223,7 @@ fn a_site_that_is_off_is_asked_hourly_while_something_may_be_owed() {
     let day = 86_400;
     for (age, asks) in [(Some(0), true), (Some(59 * day), true), (Some(61 * day), false), (None, false)] {
         let mut rig = Rig::new("off", &format!("seldom-{}", age.map_or(99, |a| a / day)));
-        rig.igloo.update(|s| s.poker.returned = age.map(|a| Returned { ticket: 9, shells: 50, at: now_secs() - a }).into_iter().collect());
+        rig.igloo.update(|s| s.poker.returned = age.map(|a| Returned { ticket: 9, shells: 50, at: now_secs() - a, room: false }).into_iter().collect());
         for _ in 0..100 {
             rig.table.poll(&rig.ctx.clone(), &mut rig.igloo, &mut rig.notes);
             std::thread::sleep(Duration::from_millis(3));

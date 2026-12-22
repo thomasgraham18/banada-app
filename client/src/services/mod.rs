@@ -36,6 +36,7 @@ pub mod settings;
 pub mod sound;
 pub mod space;
 pub mod table;
+pub mod talk;
 pub mod tasks;
 pub mod telemetry;
 pub mod updates;

@@ -19,6 +19,9 @@ use super::{
     cards::{self, BEAT, REST, SLIDE, WALRUS_BEAT},
     *,
 };
+mod pot;
+pub(super) use pot::PotTable;
+
 use crate::{
     games::economy,
     services::table::{Problem, Service},
@@ -399,12 +402,13 @@ impl FriendsTable {
         let used = ui.next_widget_position().y - ui.min_rect().top();
         let width = ui.available_width().min(1100.0);
         // The page's top margin, the buttons and the reactions under them.
-        let under = kit::PAGE_MARGIN_TOP + 124.0;
+        // Looking on, there is the way to the pot under the buttons.
+        let under = kit::PAGE_MARGIN_TOP + 124.0 + if answer.me.is_none() { 40.0 } else { 0.0 };
         let height = (ui.clip_rect().height() - used - under).min(500.0).min(width * 0.56).max(270.0);
         let (row, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         self.table(ui, row, desk, &answer, &faces, time);
         ui.add_space(space::S);
-        self.controls(ui, desk, &answer, &faces, time);
+        nav = self.controls(ui, desk, &answer, &faces, time).or(nav);
         if answer.left_ms > 0 {
             ui.ctx().request_repaint_after(Duration::from_millis(200));
         }
@@ -455,16 +459,7 @@ impl FriendsTable {
     // ------------------------------------------------------------ Table ---
 
     fn table(&self, ui: &egui::Ui, rect: Rect, desk: &Desk, answer: &Answer, faces: &[Option<Face>], time: f64) {
-        let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-        kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::accent().gamma_multiply(0.4), 0.3);
-        let (w, h) = (rect.width(), rect.height());
-        let y = |f: f32| rect.top() + h * f;
-        let middle = rect.center().x;
         let busy = self.cloth.busy(answer);
-        let aurora = desk.igloo.get().uses(Item::CardBacks);
-
-        // The Walrus and the edge it leans on.
-        let edge = y(0.23);
         let ended = answer.over && !busy;
         let my_gain = answer.mine().filter(|_| ended).and_then(|c| c.gain);
         let face = if ended && answer.bonus {
@@ -478,75 +473,12 @@ impl FriendsTable {
         } else {
             Walrus::Calm
         };
-        let walrus_wide = h * 0.23 * 1.15;
-        igloo_art::paint_walrus(&painter, pos2(middle, edge), walrus_wide, face, super::at_the_table(ui, desk.moves));
-        kit::paint::neon_line(&painter, vec![pos2(rect.left() + 20.0, edge), pos2(rect.right() - 20.0, edge)], 3.0, kit::pal::violet());
-        let left = middle + walrus_wide / 2.0 + 24.0;
-        let galley = painter.layout(walrus_says(answer, busy), text(13.0), kit::pal::text(), (rect.right() - left - 36.0).min(260.0));
-        let bubble = Rect::from_min_size(pos2(left, edge / 2.0 + rect.top() / 2.0 - galley.size().y / 2.0 - 7.0), galley.size() + vec2(20.0, 14.0));
-        painter.rect_stroke(bubble, 0, Stroke::new(1.0, kit::pal::violet().gamma_multiply(0.7)), egui::StrokeKind::Inside);
-        painter.galley(bubble.min + vec2(10.0, 7.0), galley, kit::pal::text());
-
-        // Its cards, a back where one is hidden.
-        let wc = card_size(h * 0.17);
-        let shown = self.cloth.walrus;
-        let step = (wc.x + 6.0).min(200.0 / shown.max(1) as f32);
-        let from = middle - (step * shown.saturating_sub(1) as f32 + wc.x) / 2.0;
-        let slid = self.slid(desk.moves, time);
-        let shoe = pos2(rect.right() - 60.0, edge + 8.0);
-        let top = edge + 7.0;
-        for i in 0..shown {
-            let to = pos2(from + step * i as f32, top);
-            let at = if self.cloth.newest == Some((None, i)) { shoe.lerp(to, slid) } else { to };
-            let known = answer.walrus.get(i).filter(|_| i != 1 || self.cloth.open);
-            paint_card(&painter, Rect::from_min_size(at, wc), known.copied(), aurora, false);
-        }
-        let seen: Vec<Card> = answer.walrus.iter().copied().take(if self.cloth.open { shown } else { shown.min(1) }).collect();
-        if !seen.is_empty() {
-            total_box(&painter, pos2(from - 22.0, top + wc.y / 2.0), &cards::total_words(&seen), kit::pal::violet());
-        }
-
-        // The clock on the left, the way the cards come on the right.
-        self.clock(&painter, pos2(rect.left() + 20.0, edge + h * 0.045), (w * 0.22).min(210.0), answer);
-        let right = rect.right() - 20.0;
-        let label = painter.layout_job(kit::spaced_job("CARDS COME OUT RIGHT TO LEFT", mono(10.0), kit::pal::muted(), 0.1));
-        let line_y = edge + h * 0.045 + 18.0;
-        painter.galley(pos2(right - label.size().x, edge + h * 0.045 - 6.0), label.clone(), kit::pal::muted());
-        let tip = pos2(right - label.size().x * 0.7, line_y);
-        let stroke = Stroke::new(1.5, kit::pal::muted());
-        painter.line_segment([pos2(right, line_y), tip], stroke);
-        painter.line_segment([tip, tip + vec2(7.0, -5.0)], stroke);
-        painter.line_segment([tip, tip + vec2(7.0, 5.0)], stroke);
-
-        // The seats: a split one gets more room.
-        let weights: Vec<f32> = answer.seats.iter().map(|c| 1.0 + 0.7 * c.hands.len().saturating_sub(1) as f32).collect();
-        let unit = (w - 16.0) / weights.iter().sum::<f32>();
-        let mut x = rect.left() + 8.0;
-        for (i, chair) in answer.seats.iter().enumerate() {
-            let column = Rect::from_min_max(pos2(x, rect.top()), pos2(x + unit * weights[i], rect.bottom()));
-            x = column.right();
-            match &faces[i] {
-                Some(face) => self.seat(&painter, column, i, chair, face, answer, desk, shoe, time, ui),
-                None => {
-                    let place = Rect::from_center_size(pos2(column.center().x, y(0.60)), card_size(h * 0.19));
-                    let points = [place.left_top(), place.right_top(), place.right_bottom(), place.left_bottom(), place.left_top()];
-                    painter.extend(egui::Shape::dashed_line(&points, Stroke::new(1.0, kit::pal::muted().gamma_multiply(0.45)), 4.0, 4.0));
-                    centred(&painter, pos2(column.center().x, y(0.82)), "Free seat", 10.0, kit::pal::muted(), 0.14);
-                }
-            }
-        }
-
+        let baize = Baize { cloth: &self.cloth, reactions: &self.reactions, moves: desk.moves, aurora: desk.igloo.get().uses(Item::CardBacks), time };
+        let clock = |painter: &Painter, at: Pos2, width: f32| self.clock(painter, at, width, answer);
+        let corner = baize.felt(ui, rect, answer, faces, face, walrus_says(answer, busy), clock, &|chair, gain| stakes(answer, chair, gain));
         if ended {
-            self.result(&painter, Rect::from_min_max(rect.min + vec2(12.0, 6.0), pos2(middle - walrus_wide / 2.0 - 10.0, edge - 5.0)), desk, answer);
+            self.result(&ui.painter().with_clip_rect(rect.intersect(ui.clip_rect())), corner, desk, answer);
         }
-    }
-
-    /// How far the newest card has slid in, 0 to 1.
-    fn slid(&self, moves: bool, time: f64) -> f32 {
-        if !moves {
-            return 1.0;
-        }
-        1.0 - (1.0 - (((time - self.cloth.at) as f32) / SLIDE).clamp(0.0, 1.0)).powi(3)
     }
 
     fn clock(&self, painter: &Painter, at: Pos2, width: f32, answer: &Answer) {
@@ -571,161 +503,6 @@ impl FriendsTable {
         kit::paint::neon_line(painter, vec![pos2(at.x, y), pos2(at.x + width * part, y)], 3.0, kit::accent());
         let secs = left.div_ceil(1000).min(all);
         label(pos2(at.x, y + 8.0), &format!("{secs} {} left", if secs == 1 { "second" } else { "seconds" }), 10.0, kit::pal::muted());
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn seat(&self, painter: &Painter, column: Rect, i: usize, chair: &Chair, face: &Face, answer: &Answer, desk: &Desk, shoe: Pos2, time: f64, ui: &egui::Ui) {
-        let h = column.height();
-        let y = |f: f32| column.top() + h * f;
-        let middle = column.center().x;
-        let mine = answer.me == Some(i);
-        let aurora = desk.igloo.get().uses(Item::CardBacks);
-        let dim = chair.show || chair.gone;
-        let fade = |c: Color32| if dim { c.gamma_multiply(0.55) } else { c };
-        let lies = self.cloth.lies(answer, i);
-        let dealt = matches!(answer.phase, Phase::Asking | Phase::Picking);
-
-        // Ready or still picking.
-        let tag = match () {
-            _ if chair.gone => None,
-            _ if chair.away => Some(("Away", kit::pal::muted())),
-            _ if dealt && chair.ready => Some(("Ready", kit::pal::mint())),
-            _ if dealt && lies && (chair.asks || answer.phase == Phase::Picking && chair.active().is_some()) => {
-                Some(("Picking", if mine { kit::accent() } else { kit::pal::muted() }))
-            }
-            _ if answer.phase == Phase::Betting && chair.bet > 0 => Some(("Ready", kit::pal::mint())),
-            _ => None,
-        };
-        if let Some((words, color)) = tag {
-            let at = pos2(middle, y(0.455));
-            let galley = painter.layout_job(kit::spaced_job(&words.to_uppercase(), mono(10.0), fade(color), 0.14));
-            let frame = Rect::from_center_size(at, galley.size() + vec2(14.0, 6.0));
-            painter.rect_stroke(frame, 0, Stroke::new(1.0, fade(color).gamma_multiply(0.8)), egui::StrokeKind::Inside);
-            painter.galley(at - galley.size() / 2.0 + vec2(0.7, 0.0), galley, fade(color));
-        }
-
-        // The cards, hand by hand. Split ones are narrow enough that every
-        // card's rank still shows.
-        let hands = chair.hands.len().clamp(1, MAX_HANDS);
-        let room = (column.width() - 6.0) / hands as f32;
-        let tall = card_size(h * 0.205);
-        let most = chair.hands.iter().map(|hand| hand.cards.len()).max().unwrap_or(2);
-        let wide = card_width(room - 4.0, most, if hands == 1 { tall.x.min(room / 1.8) } else { tall.x });
-        let card = vec2(wide, (wide / cards::CARD_SHAPE).max(tall.y.min(wide * 1.7)));
-        let top = y(0.50);
-        let slid = self.slid(desk.moves, time);
-        for (n, hand) in chair.hands.iter().enumerate() {
-            let laid = self.cloth.hands[i].get(n).map_or(&[][..], Vec::as_slice);
-            let centre = column.left() + 3.0 + room * (n as f32 + 0.5);
-            let free = room - 4.0 - card.x;
-            let step = (card.x + 4.0).min(free / laid.len().saturating_sub(1).max(1) as f32);
-            let from = centre - (step * laid.len().saturating_sub(1) as f32 + card.x) / 2.0;
-            let active = dealt && lies && chair.active() == Some(n);
-            let faded = dim || hands > 1 && !active && !answer.over;
-            for (k, c) in laid.iter().enumerate() {
-                let to = pos2(from + step * k as f32, top);
-                let at = if self.cloth.newest == Some((Some((i, n)), k)) { shoe.lerp(to, slid) } else { to };
-                paint_card(painter, Rect::from_min_size(at, card), Some(*c), aurora, faded);
-            }
-            if hands > 1 && !laid.is_empty() {
-                let color = if active { kit::accent() } else { kit::pal::muted() };
-                let done = hand.outcome.filter(|_| lies && rules::total(laid).0 > 21);
-                let words = if done.is_some() { format!("{} over", cards::total_words(laid)) } else { cards::total_words(laid) };
-                total_box(painter, pos2(centre, top + card.y + 12.0), &words, color);
-            }
-        }
-
-        // What is on it, under the cards.
-        let line = y(if hands > 1 { 0.785 } else { 0.755 });
-        let bet = if chair.bet > 0 { chair.bet } else { chair.past_bet };
-        let doubles: u32 = chair.hands.iter().map(|hand| 1 + u32::from(hand.doubled)).sum::<u32>().max(1);
-        let staked = bet * doubles + chair.insured;
-        let laid = self.cloth.hands[i].first().filter(|c| hands == 1 && !c.is_empty());
-        let total = laid.map(|c| cards::total_words(c));
-        let gain = chair.gain.filter(|_| answer.over && lies && !self.cloth.busy(answer));
-        let mut parts: Vec<(String, Color32, bool)> = Vec::new();
-        if bet > 0 && !chair.show {
-            let (words, shell) = if chair.fun { (format!("{staked} for fun"), false) } else { (staked.to_string(), true) };
-            parts.push((words, kit::pal::amber(), shell));
-        } else if dealt && !chair.show && chair.hands.is_empty() {
-            parts.push(("NO BET".into(), kit::pal::muted(), false));
-        }
-        if let Some(gain) = gain.filter(|_| !chair.fun) {
-            let color = if gain > 0 { kit::pal::mint() } else if gain < 0 { kit::pal::muted() } else { kit::pal::text_body() };
-            parts.push((if gain > 0 { format!("+{gain}") } else { gain.to_string() }, color, false));
-        }
-        let lay = |words: &str, color: Color32| painter.layout_no_wrap(words.to_owned(), mono(12.0), fade(color));
-        let boxed = total.as_ref().map(|t| painter.layout_no_wrap(t.clone(), mono(13.0), kit::pal::warm_white()).size().x + 10.0);
-        let mut wide = boxed.map_or(0.0, |b| b + 8.0);
-        for (words, color, shell) in &parts {
-            wide += lay(words, *color).size().x + if *shell { 16.0 } else { 0.0 } + 8.0;
-        }
-        let mut x = middle - (wide - 8.0) / 2.0;
-        if let (Some(total), Some(width)) = (&total, boxed) {
-            let color = if mine && !dim { kit::accent() } else { fade(kit::pal::muted()) };
-            total_box(painter, pos2(x + width / 2.0, line), total, color);
-            x += width + 8.0;
-        }
-        for (words, color, shell) in parts {
-            if shell {
-                igloo_art::paint_shell(painter, Rect::from_center_size(pos2(x + 6.0, line), Vec2::splat(13.0)));
-                x += 16.0;
-            }
-            let galley = lay(&words, color);
-            painter.galley(pos2(x, line - galley.size().y / 2.0), galley.clone(), fade(color));
-            x += galley.size().x + 8.0;
-        }
-
-        // The buddy, and what it is up to.
-        let foot = pos2(middle, y(0.908));
-        if let Some(d) = &face.buddy {
-            let size = (h * 0.125).min(column.width() * 0.5) * (0.6 + 0.4 * d.relative_size().min(1.0));
-            let reaction = chair.reaction.filter(|_| time - self.reactions[i].1 < REACT_SHOW_MS as f64 / 1000.0);
-            let won = gain.is_some_and(|g| g > 0);
-            let since = (time - self.reactions[i].1) as f32;
-            let mut stands = buddy::standing(d, foot, size);
-            let mut pose = kit::sprite::Pose { alpha: if dim { 0.45 } else { 1.0 }, ..Default::default() };
-            if desk.moves && (reaction.is_some() || won) {
-                match reaction.map(|r| r.what) {
-                    Some(Emote::Gasp) => pose.scale = vec2(0.94, 1.1),
-                    Some(Emote::Facepalm) => pose.scale = vec2(1.05, 0.9),
-                    Some(Emote::Laugh) => stands.x += (since * 30.0).sin() * 2.0,
-                    _ if time - self.cloth.at < 3.0 || reaction.is_some() => stands.y -= size * 0.2 * (time as f32 * 7.0).sin().abs(),
-                    _ => {}
-                }
-                ui.ctx().request_repaint_after(Duration::from_millis(33));
-            }
-            art::paint_buddy(painter, d, stands, size, pose);
-            if let Some(what) = reaction.map(|r| r.what) {
-                if what == Emote::Facepalm {
-                    let (eyes, reach) = art::eyes(d);
-                    let at = pos2(stands.x + (eyes.x - 0.5) * size, stands.y - (1.0 - eyes.y) * size);
-                    igloo_art::paint_paws(painter, at, reach * size * 1.15, art::glow_color(d.buddy.glow));
-                }
-                let words = match what {
-                    Emote::Cheer => "Hooray!",
-                    Emote::Gasp => "Oh!",
-                    Emote::Laugh => "Ha ha",
-                    Emote::Facepalm => "Oh no",
-                };
-                let galley = painter.layout_no_wrap(words.to_owned(), text(12.0), kit::pal::warm_white());
-                let size_of = galley.size() + vec2(10.0, 4.0);
-                let at = pos2((foot.x + size * 0.45).min(column.right() - size_of.x), foot.y - size * 0.95);
-                let bubble = Rect::from_min_size(at, size_of);
-                painter.rect_filled(bubble, 0, kit::look().ground);
-                painter.rect_stroke(bubble, 0, Stroke::new(1.0, kit::accent()), egui::StrokeKind::Inside);
-                painter.galley(bubble.min + vec2(5.0, 2.0), galley, kit::pal::warm_white());
-            }
-        }
-        let name = painter.layout_job(egui::text::LayoutJob::simple_singleline(face.pal.clone(), text_strong(13.0), fade(kit::pal::warm_white())));
-        let half = (column.width() - 6.0).min(name.size().x) / 2.0;
-        kit::paint::text_elided(painter, pos2(middle - half, y(0.933)), &face.pal, text_strong(13.0), fade(kit::pal::warm_white()), column.width() - 6.0);
-        let (under, color) = if chair.show {
-            (if column.width() < 140.0 { "For show".to_owned() } else { "Plays for show".to_owned() }, kit::pal::muted())
-        } else {
-            (face.owner.chars().take(12).collect(), if mine { kit::accent() } else { kit::pal::muted() })
-        };
-        centred(painter, pos2(middle, y(0.978)), &under, 10.0, color, 0.14);
     }
 
     /// How it ended for the player, in the corner beside the Walrus.
@@ -755,27 +532,14 @@ impl FriendsTable {
         } else {
             format!("Walrus had {}.", rules::total(&answer.walrus).0)
         };
-        let wide = (room.width() - 16.0).min(300.0);
-        let lay = |size: f32| painter.layout_job(kit::spaced_job(&title.to_uppercase(), kit::mono_bold(size), color, 0.04));
-        let title = lay(15.0 * (wide / lay(15.0).size().x).min(1.0));
-        let line = painter.layout(line, text(11.0), kit::pal::text(), wide);
-        let size = vec2(title.size().x.max(line.size().x) + 16.0, title.size().y + line.size().y + 8.0);
-        let frame = Rect::from_min_size(room.min, size);
-        painter.rect_filled(frame, 0, kit::look().ground);
-        painter.rect_filled(frame, 0, color.gamma_multiply(0.1));
-        kit::paint::neon_rect(painter, frame, 1.5, color, 0.6);
-        let at = frame.min + vec2(8.0, 4.0);
-        let under = at + vec2(0.0, title.size().y);
-        painter.galley(at, title, color);
-        painter.galley(under, line, kit::pal::text());
+        result_box(painter, room, &title, color, line);
     }
 
     // --------------------------------------------------------- Controls ---
 
-    fn controls(&mut self, ui: &mut egui::Ui, desk: &mut Desk, answer: &Answer, faces: &[Option<Face>], time: f64) {
+    fn controls(&mut self, ui: &mut egui::Ui, desk: &mut Desk, answer: &Answer, faces: &[Option<Face>], time: f64) -> Option<Nav> {
         let Some((seat, chair)) = answer.me.zip(answer.mine()) else {
-            self.watching(ui, answer, faces);
-            return;
+            return self.watching(ui, answer, faces);
         };
         let waiting = self.pending.is_some() || self.service.posting();
         let rested = time - self.cloth.mine_at >= REST;
@@ -808,6 +572,7 @@ impl FriendsTable {
             _ => self.line(ui, ""),
         }
         self.reactions(ui, desk, time);
+        None
     }
 
     /// Words where the buttons are, as tall as they are.
@@ -817,7 +582,7 @@ impl FriendsTable {
         });
     }
 
-    fn watching(&mut self, ui: &mut egui::Ui, answer: &Answer, faces: &[Option<Face>]) {
+    fn watching(&mut self, ui: &mut egui::Ui, answer: &Answer, faces: &[Option<Face>]) -> Option<Nav> {
         let there: Vec<String> = answer.seats.iter().zip(faces).filter(|(c, _)| !c.show && !c.gone).filter_map(|(_, f)| Some(f.as_ref()?.owner.clone())).collect();
         let who = match there.len() {
             0 => "Nobody is at the table yet.".to_owned(),
@@ -825,18 +590,25 @@ impl FriendsTable {
             _ => format!("{} are at the table.", listed(&there)),
         };
         let free = answer.seats.iter().any(|c| c.key.is_empty() || c.show || c.gone);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = space::M;
-            if free {
+        if free {
+            kit::centred_row(ui, "seat", |ui| {
                 if kit::primary_button(ui, "Take a seat", !self.service.posting()) {
                     self.service.send(Ask::Sit { seat: None });
                     ui.ctx().request_repaint();
                 }
-                words(ui, &who, kit::pal::text());
-            } else {
-                words(ui, &format!("All five seats are taken. You can watch. {who}"), kit::pal::text());
+            });
+        }
+        let line = if free { who } else { format!("All five seats are taken. You can watch. {who}") };
+        ui.vertical_centered(|ui| words(ui, &line, kit::pal::text()));
+        ui.add_space(space::S);
+        let mut nav = None;
+        kit::centred_row(ui, "pot", |ui| {
+            if kit::secondary_button(ui, "Play for the pot", true) {
+                nav = Some(Nav::Go(Page::GameNight));
             }
         });
+        ui.vertical_centered(|ui| words(ui, "Ten rounds against each other, for shells.", kit::pal::muted()));
+        nav
     }
 
     fn bets(&mut self, ui: &mut egui::Ui, desk: &mut Desk, answer: &Answer, time: f64) {
@@ -890,36 +662,9 @@ impl FriendsTable {
         let shells = if save.held.is_some_and(|h| h.round == answer.round && h.shells > 0) { save.shells } else { 0 };
         let can = |play| ready && answer.can(play, shells);
         let round = round_of(chair, answer);
-        let mut play = None;
-        let wide = kit::move_width(ui, 5);
-        kit::centred_row(ui, "moves", |ui| {
-            ui.spacing_mut().item_spacing = vec2(space::S, space::S);
-            if answer.phase == Phase::Asking {
-                let even = round.even_money();
-                let cost = round.insurance().unwrap_or(0);
-                if kit::primary_button(ui, "No thanks", can(Play::Decline)) {
-                    play = Some(Play::Decline);
-                }
-                if even && kit::secondary_button(ui, "Even money", can(Play::EvenMoney)) {
-                    play = Some(Play::EvenMoney);
-                }
-                if !even && kit::secondary_button(ui, &format!("Insurance · {cost}"), can(Play::Insure)) {
-                    play = Some(Play::Insure);
-                }
-                return;
-            }
-            // The same order as at the solo table.
-            for (label, p) in [("Double", Play::Double), ("Hit", Play::Hit), ("Stand", Play::Stand), ("Split", Play::Split), ("Surrender", Play::Surrender)] {
-                if kit::move_button(ui, label, can(p), p == Play::Stand, wide) {
-                    play = Some(p);
-                }
-            }
-        });
-        if answer.phase == Phase::Asking {
-            let cost = round.insurance().unwrap_or(0);
-            let line = if round.even_money() { "Pays 1 to 1 now, whatever it has.".to_owned() } else { format!("Pays {} if the Walrus has a blackjack.", 2 * cost) };
-            ui.vertical_centered(|ui| words(ui, &line, kit::pal::text()));
-        }
+        let cost = round.insurance().unwrap_or(0);
+        let insurance = (format!("Insurance · {cost}"), format!("Pays {} if the Walrus has a blackjack.", 2 * cost));
+        let play = move_row(ui, &round, answer.phase == Phase::Asking, insurance, can);
         let Some(play) = play else { return };
         let ask = Ask::Pick { round: answer.round, beat: answer.beat, play };
         let more = match play {
@@ -940,6 +685,8 @@ impl FriendsTable {
         if wait > 0.0 {
             ui.ctx().request_repaint_after(Duration::from_secs_f64(wait));
         }
+        // As tall as the buttons from the start, so the words sit level.
+        ui.spacing_mut().interact_size.y = 30.0;
         kit::centred_row(ui, "reactions", |ui| {
             ui.spacing_mut().item_spacing = vec2(space::S, space::S);
             kit::mono_label(ui, &format!("{} can", desk.name()), 11.0, kit::pal::muted(), 0.14);
@@ -968,6 +715,330 @@ fn walrus_says(answer: &Answer, busy: bool) -> String {
         _ if answer.me.is_none() => "Pull up a chair. There's room.".into(),
         _ => "Evening, all. Place your bets.".into(),
     }
+}
+
+// ---------------------------------------------------------------- The felt ---
+
+/// A thing written under a seat's cards: words, their colour, and whether a
+/// shell stands before them.
+type Part = (String, Color32, bool);
+/// What stands under a seat's cards, told what the round brought it once
+/// its cards lie there.
+type OnIt<'a> = dyn Fn(&Chair, Option<i64>) -> Vec<Part> + 'a;
+
+/// What the felt is drawn with, here and at the pot's table (`pot`).
+struct Baize<'a> {
+    cloth: &'a Cloth,
+    reactions: &'a [(u32, f64); SEATS],
+    moves: bool,
+    /// The aurora card backs.
+    aurora: bool,
+    time: f64,
+}
+
+impl Baize<'_> {
+    /// The Walrus, its cards and every seat. `clock` draws at the left under
+    /// the edge. Returns the free corner beside the Walrus.
+    #[allow(clippy::too_many_arguments)]
+    fn felt(&self, ui: &egui::Ui, rect: Rect, answer: &Answer, faces: &[Option<Face>], face: Walrus, says: String, clock: impl FnOnce(&Painter, Pos2, f32), on_it: &OnIt) -> Rect {
+        let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+        kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::accent().gamma_multiply(0.4), 0.3);
+        let (w, h) = (rect.width(), rect.height());
+        let y = |f: f32| rect.top() + h * f;
+        let middle = rect.center().x;
+        let aurora = self.aurora;
+
+        // The Walrus and the edge it leans on.
+        let edge = y(0.23);
+        let walrus_wide = h * 0.23 * 1.15;
+        igloo_art::paint_walrus(&painter, pos2(middle, edge), walrus_wide, face, super::at_the_table(ui, self.moves));
+        kit::paint::neon_line(&painter, vec![pos2(rect.left() + 20.0, edge), pos2(rect.right() - 20.0, edge)], 3.0, kit::pal::violet());
+        let left = middle + walrus_wide / 2.0 + 24.0;
+        let galley = painter.layout(says, text(13.0), kit::pal::text(), (rect.right() - left - 36.0).min(260.0));
+        let bubble = Rect::from_min_size(pos2(left, edge / 2.0 + rect.top() / 2.0 - galley.size().y / 2.0 - 7.0), galley.size() + vec2(20.0, 14.0));
+        painter.rect_stroke(bubble, 0, Stroke::new(1.0, kit::pal::violet().gamma_multiply(0.7)), egui::StrokeKind::Inside);
+        painter.galley(bubble.min + vec2(10.0, 7.0), galley, kit::pal::text());
+
+        // Its cards, a back where one is hidden. In a small table they shrink,
+        // to stay clear of the tags over the seats.
+        let wc = card_size((h * 0.17).min(h * 0.455 - 9.5 - 3.0 - (h * 0.23 + 7.0)));
+        let shown = self.cloth.walrus;
+        let step = (wc.x + 6.0).min(200.0 / shown.max(1) as f32);
+        let from = middle - (step * shown.saturating_sub(1) as f32 + wc.x) / 2.0;
+        let slid = self.slid();
+        let shoe = pos2(rect.right() - 60.0, edge + 8.0);
+        let top = edge + 7.0;
+        for i in 0..shown {
+            let to = pos2(from + step * i as f32, top);
+            let at = if self.cloth.newest == Some((None, i)) { shoe.lerp(to, slid) } else { to };
+            let known = answer.walrus.get(i).filter(|_| i != 1 || self.cloth.open);
+            paint_card(&painter, Rect::from_min_size(at, wc), known.copied(), aurora, false);
+        }
+        let seen: Vec<Card> = answer.walrus.iter().copied().take(if self.cloth.open { shown } else { shown.min(1) }).collect();
+        if !seen.is_empty() {
+            total_box(&painter, pos2(from - 22.0, top + wc.y / 2.0), &cards::total_words(&seen), kit::pal::violet());
+        }
+
+        // The clock on the left, the way the cards come on the right.
+        clock(&painter, pos2(rect.left() + 20.0, edge + h * 0.045), (w * 0.22).min(210.0));
+        let right = rect.right() - 20.0;
+        let label = painter.layout_job(kit::spaced_job("CARDS COME OUT RIGHT TO LEFT", mono(10.0), kit::pal::muted(), 0.1));
+        let line_y = edge + h * 0.045 + 18.0;
+        painter.galley(pos2(right - label.size().x, edge + h * 0.045 - 6.0), label.clone(), kit::pal::muted());
+        let tip = pos2(right - label.size().x * 0.7, line_y);
+        let stroke = Stroke::new(1.5, kit::pal::muted());
+        painter.line_segment([pos2(right, line_y), tip], stroke);
+        painter.line_segment([tip, tip + vec2(7.0, -5.0)], stroke);
+        painter.line_segment([tip, tip + vec2(7.0, 5.0)], stroke);
+
+        // The seats: a split one gets more room.
+        let weights: Vec<f32> = answer.seats.iter().map(|c| 1.0 + 0.7 * c.hands.len().saturating_sub(1) as f32).collect();
+        let unit = (w - 16.0) / weights.iter().sum::<f32>();
+        let mut x = rect.left() + 8.0;
+        for (i, chair) in answer.seats.iter().enumerate() {
+            let column = Rect::from_min_max(pos2(x, rect.top()), pos2(x + unit * weights[i], rect.bottom()));
+            x = column.right();
+            match &faces[i] {
+                Some(face) => self.seat(&painter, column, i, chair, face, answer, shoe, ui, on_it),
+                None => {
+                    let place = Rect::from_center_size(pos2(column.center().x, y(0.60)), card_size(h * 0.19));
+                    let points = [place.left_top(), place.right_top(), place.right_bottom(), place.left_bottom(), place.left_top()];
+                    painter.extend(egui::Shape::dashed_line(&points, Stroke::new(1.0, kit::pal::muted().gamma_multiply(0.45)), 4.0, 4.0));
+                    centred(&painter, pos2(column.center().x, y(0.82)), "Free seat", 10.0, kit::pal::muted(), 0.14);
+                }
+            }
+        }
+
+        Rect::from_min_max(rect.min + vec2(12.0, 6.0), pos2(middle - walrus_wide / 2.0 - 10.0, edge - 5.0))
+    }
+
+    /// How far the newest card has slid in, 0 to 1.
+    fn slid(&self) -> f32 {
+        if !self.moves {
+            return 1.0;
+        }
+        1.0 - (1.0 - (((self.time - self.cloth.at) as f32) / SLIDE).clamp(0.0, 1.0)).powi(3)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn seat(&self, painter: &Painter, column: Rect, i: usize, chair: &Chair, face: &Face, answer: &Answer, shoe: Pos2, ui: &egui::Ui, on_it: &OnIt) {
+        let h = column.height();
+        let y = |f: f32| column.top() + h * f;
+        let middle = column.center().x;
+        let mine = answer.me == Some(i);
+        let (aurora, time) = (self.aurora, self.time);
+        let dim = chair.show || chair.gone;
+        let fade = |c: Color32| if dim { c.gamma_multiply(0.55) } else { c };
+        let lies = self.cloth.lies(answer, i);
+        let dealt = matches!(answer.phase, Phase::Asking | Phase::Picking);
+
+        // Ready or still picking.
+        let tag = match () {
+            _ if chair.gone => None,
+            _ if chair.away => Some(("Away", kit::pal::muted())),
+            _ if dealt && chair.ready => Some(("Ready", kit::pal::mint())),
+            _ if dealt && lies && (chair.asks || answer.phase == Phase::Picking && chair.active().is_some()) => {
+                Some(("Picking", if mine { kit::accent() } else { kit::pal::muted() }))
+            }
+            _ if answer.phase == Phase::Betting && chair.bet > 0 => Some(("Ready", kit::pal::mint())),
+            _ => None,
+        };
+        if let Some((words, color)) = tag {
+            let at = pos2(middle, y(0.455));
+            let galley = painter.layout_job(kit::spaced_job(&words.to_uppercase(), mono(10.0), fade(color), 0.14));
+            let frame = Rect::from_center_size(at, galley.size() + vec2(14.0, 6.0));
+            painter.rect_stroke(frame, 0, Stroke::new(1.0, fade(color).gamma_multiply(0.8)), egui::StrokeKind::Inside);
+            painter.galley(at - galley.size() / 2.0 + vec2(0.7, 0.0), galley, fade(color));
+        }
+
+        // The cards, hand by hand. Split ones are narrow enough that every
+        // card's rank still shows.
+        let hands = chair.hands.len().clamp(1, MAX_HANDS);
+        let room = (column.width() - 6.0) / hands as f32;
+        let tall = card_size(h * 0.205);
+        let most = chair.hands.iter().map(|hand| hand.cards.len()).max().unwrap_or(2);
+        let wide = card_width(room - 4.0, most, if hands == 1 { tall.x.min(room / 1.8) } else { tall.x });
+        let card = vec2(wide, (wide / cards::CARD_SHAPE).max(tall.y.min(wide * 1.7)));
+        let top = y(0.50);
+        let slid = self.slid();
+        for (n, hand) in chair.hands.iter().enumerate() {
+            let laid = self.cloth.hands[i].get(n).map_or(&[][..], Vec::as_slice);
+            let centre = column.left() + 3.0 + room * (n as f32 + 0.5);
+            let free = room - 4.0 - card.x;
+            let step = (card.x + 4.0).min(free / laid.len().saturating_sub(1).max(1) as f32);
+            let from = centre - (step * laid.len().saturating_sub(1) as f32 + card.x) / 2.0;
+            let active = dealt && lies && chair.active() == Some(n);
+            let faded = dim || hands > 1 && !active && !answer.over;
+            for (k, c) in laid.iter().enumerate() {
+                let to = pos2(from + step * k as f32, top);
+                let at = if self.cloth.newest == Some((Some((i, n)), k)) { shoe.lerp(to, slid) } else { to };
+                paint_card(painter, Rect::from_min_size(at, card), Some(*c), aurora, faded);
+            }
+            if hands > 1 && !laid.is_empty() {
+                let color = if active { kit::accent() } else { kit::pal::muted() };
+                let done = hand.outcome.filter(|_| lies && rules::total(laid).0 > 21);
+                let words = if done.is_some() { format!("{} over", cards::total_words(laid)) } else { cards::total_words(laid) };
+                total_box(painter, pos2(centre, top + card.y + 12.0), &words, color);
+            }
+        }
+
+        // What is on it, under the cards.
+        let line = y(if hands > 1 { 0.775 } else { 0.755 });
+        let laid = self.cloth.hands[i].first().filter(|c| hands == 1 && !c.is_empty());
+        let total = laid.map(|c| cards::total_words(c));
+        let gain = chair.gain.filter(|_| answer.over && lies && !self.cloth.busy(answer));
+        let parts = on_it(chair, gain);
+        let lay = |words: &str, color: Color32| painter.layout_no_wrap(words.to_owned(), mono(12.0), fade(color));
+        let boxed = total.as_ref().map(|t| painter.layout_no_wrap(t.clone(), mono(13.0), kit::pal::warm_white()).size().x + 10.0);
+        let mut wide = boxed.map_or(0.0, |b| b + 8.0);
+        for (words, color, shell) in &parts {
+            wide += lay(words, *color).size().x + if *shell { 16.0 } else { 0.0 } + 8.0;
+        }
+        let mut x = middle - (wide - 8.0) / 2.0;
+        if let (Some(total), Some(width)) = (&total, boxed) {
+            let color = if mine && !dim { kit::accent() } else { fade(kit::pal::muted()) };
+            total_box(painter, pos2(x + width / 2.0, line), total, color);
+            x += width + 8.0;
+        }
+        for (words, color, shell) in parts {
+            if shell {
+                igloo_art::paint_shell(painter, Rect::from_center_size(pos2(x + 6.0, line), Vec2::splat(13.0)));
+                x += 16.0;
+            }
+            let galley = lay(&words, color);
+            painter.galley(pos2(x, line - galley.size().y / 2.0), galley.clone(), fade(color));
+            x += galley.size().x + 8.0;
+        }
+
+        // The buddy, and what it is up to. In a small table the lines under it
+        // move up, to stay off the frame.
+        let owner_line = y(0.978).min(column.bottom() - 9.0);
+        let name_line = y(0.933).min(owner_line - 13.0);
+        let foot = pos2(middle, y(0.908).min(name_line - 8.0));
+        if let Some(d) = &face.buddy {
+            // No taller than the room under what is bet.
+            let size = (h * 0.125).min(column.width() * 0.5).min(foot.y - line - 6.0) * (0.6 + 0.4 * d.relative_size().min(1.0));
+            let reaction = chair.reaction.filter(|_| time - self.reactions[i].1 < REACT_SHOW_MS as f64 / 1000.0);
+            let won = gain.is_some_and(|g| g > 0);
+            let since = (time - self.reactions[i].1) as f32;
+            let mut stands = buddy::standing(d, foot, size);
+            let mut pose = kit::sprite::Pose { alpha: if dim { 0.45 } else { 1.0 }, ..Default::default() };
+            if self.moves && (reaction.is_some() || won) {
+                match reaction.map(|r| r.what) {
+                    Some(Emote::Gasp) => pose.scale = vec2(0.94, 1.1),
+                    Some(Emote::Facepalm) => pose.scale = vec2(1.05, 0.9),
+                    Some(Emote::Laugh) => stands.x += (since * 30.0).sin() * 2.0,
+                    _ if time - self.cloth.at < 3.0 || reaction.is_some() => stands.y -= size * 0.2 * (time as f32 * 7.0).sin().abs(),
+                    _ => {}
+                }
+                ui.ctx().request_repaint_after(Duration::from_millis(33));
+            }
+            art::paint_buddy(painter, d, stands, size, pose);
+            if let Some(what) = reaction.map(|r| r.what) {
+                if what == Emote::Facepalm {
+                    let (eyes, reach) = art::eyes(d);
+                    let at = pos2(stands.x + (eyes.x - 0.5) * size, stands.y - (1.0 - eyes.y) * size);
+                    igloo_art::paint_paws(painter, at, reach * size * 1.15, art::glow_color(d.buddy.glow));
+                }
+                let words = match what {
+                    Emote::Cheer => "Hooray!",
+                    Emote::Gasp => "Oh!",
+                    Emote::Laugh => "Ha ha",
+                    Emote::Facepalm => "Oh no",
+                };
+                let galley = painter.layout_no_wrap(words.to_owned(), text(12.0), kit::pal::warm_white());
+                let size_of = galley.size() + vec2(10.0, 4.0);
+                let at = pos2((foot.x + size * 0.45).min(column.right() - size_of.x), foot.y - size * 0.95);
+                let bubble = Rect::from_min_size(at, size_of);
+                painter.rect_filled(bubble, 0, kit::look().ground);
+                painter.rect_stroke(bubble, 0, Stroke::new(1.0, kit::accent()), egui::StrokeKind::Inside);
+                painter.galley(bubble.min + vec2(5.0, 2.0), galley, kit::pal::warm_white());
+            }
+        }
+        let name = painter.layout_job(egui::text::LayoutJob::simple_singleline(face.pal.clone(), text_strong(13.0), fade(kit::pal::warm_white())));
+        let half = (column.width() - 6.0).min(name.size().x) / 2.0;
+        kit::paint::text_elided(painter, pos2(middle - half, name_line), &face.pal, text_strong(13.0), fade(kit::pal::warm_white()), column.width() - 6.0);
+        let (under, color) = if chair.show {
+            (if column.width() < 140.0 { "For show".to_owned() } else { "Plays for show".to_owned() }, kit::pal::muted())
+        } else {
+            (face.owner.chars().take(12).collect(), if mine { kit::accent() } else { kit::pal::muted() })
+        };
+        centred(painter, pos2(middle, owner_line), &under, 10.0, color, 0.14);
+    }
+}
+
+/// The bet, and what the round brought, at the ordinary table.
+fn stakes(answer: &Answer, chair: &Chair, gain: Option<i64>) -> Vec<Part> {
+    let dealt = matches!(answer.phase, Phase::Asking | Phase::Picking);
+    let bet = if chair.bet > 0 { chair.bet } else { chair.past_bet };
+    let doubles: u32 = chair.hands.iter().map(|hand| 1 + u32::from(hand.doubled)).sum::<u32>().max(1);
+    let staked = bet * doubles + chair.insured;
+    let mut parts = Vec::new();
+    if bet > 0 && !chair.show {
+        let (words, shell) = if chair.fun { (format!("{staked} for fun"), false) } else { (staked.to_string(), true) };
+        parts.push((words, kit::pal::amber(), shell));
+    } else if dealt && !chair.show && chair.hands.is_empty() {
+        parts.push(("NO BET".into(), kit::pal::muted(), false));
+    }
+    if let Some(gain) = gain.filter(|_| !chair.fun) {
+        parts.push((if gain > 0 { format!("+{gain}") } else { gain.to_string() }, gain_color(gain), false));
+    }
+    parts
+}
+
+fn gain_color(gain: i64) -> Color32 {
+    if gain > 0 { kit::pal::mint() } else if gain < 0 { kit::pal::muted() } else { kit::pal::text_body() }
+}
+
+/// How a round ended, framed in the felt's corner: a headline over a line.
+fn result_box(painter: &Painter, room: Rect, title: &str, color: Color32, line: String) {
+    let wide = (room.width() - 16.0).min(300.0);
+    let lay = |size: f32| painter.layout_job(kit::spaced_job(&title.to_uppercase(), kit::mono_bold(size), color, 0.04));
+    let title = lay(15.0 * (wide / lay(15.0).size().x).min(1.0));
+    let line = painter.layout(line, text(11.0), kit::pal::text(), wide);
+    let size = vec2(title.size().x.max(line.size().x) + 16.0, title.size().y + line.size().y + 8.0);
+    let frame = Rect::from_min_size(room.min, size);
+    painter.rect_filled(frame, 0, kit::look().ground);
+    painter.rect_filled(frame, 0, color.gamma_multiply(0.1));
+    kit::paint::neon_rect(painter, frame, 1.5, color, 0.6);
+    let at = frame.min + vec2(8.0, 4.0);
+    let under = at + vec2(0.0, title.size().y);
+    painter.galley(at, title, color);
+    painter.galley(under, line, kit::pal::text());
+}
+
+/// The row of moves (insurance or even money first), the same at both
+/// tables. `insurance`: its button and the line under it.
+fn move_row(ui: &mut egui::Ui, round: &Round, asking: bool, insurance: (String, String), can: impl Fn(Play) -> bool) -> Option<Play> {
+    let mut play = None;
+    let wide = kit::move_width(ui, 5);
+    kit::centred_row(ui, "moves", |ui| {
+        ui.spacing_mut().item_spacing = vec2(space::S, space::S);
+        if asking {
+            let even = round.even_money();
+            if kit::primary_button(ui, "No thanks", can(Play::Decline)) {
+                play = Some(Play::Decline);
+            }
+            if even && kit::secondary_button(ui, "Even money", can(Play::EvenMoney)) {
+                play = Some(Play::EvenMoney);
+            }
+            if !even && kit::secondary_button(ui, &insurance.0, can(Play::Insure)) {
+                play = Some(Play::Insure);
+            }
+            return;
+        }
+        // The same order as at the solo table.
+        for (label, p) in [("Double", Play::Double), ("Hit", Play::Hit), ("Stand", Play::Stand), ("Split", Play::Split), ("Surrender", Play::Surrender)] {
+            if kit::move_button(ui, label, can(p), p == Play::Stand, wide) {
+                play = Some(p);
+            }
+        }
+    });
+    if asking {
+        let line = if round.even_money() { "Pays 1 to 1 now, whatever it has.".to_owned() } else { insurance.1 };
+        ui.vertical_centered(|ui| words(ui, &line, kit::pal::text()));
+    }
+    play
 }
 
 /// The widest card, no wider than `most`, at which `n` in `room` still each
@@ -1122,6 +1193,7 @@ mod tests {
     fn every_state_says_what_it_should() {
         for (state, want) in [
             ("empty", "TAKE A SEAT"),
+            ("empty", "PLAY FOR THE POT"),
             ("seated", "PLAY FOR FUN"),
             ("betting", "BETS ARE OPEN"),
             ("asking", "NO THANKS"),
