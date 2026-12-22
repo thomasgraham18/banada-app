@@ -669,6 +669,16 @@ impl Friends {
         self.list = list;
     }
 
+    /// The first two friends of a made-up lineup sit at Igloo 21, or nobody.
+    #[cfg(feature = "ui-testing")]
+    pub fn test_at_table(&mut self, on: bool) {
+        for (i, friend) in self.list.iter_mut().enumerate().take(2) {
+            (friend.at_table, friend.here) = (on, friend.here || on && i < 2);
+        }
+        let shown = self.list.clone();
+        self.send = Arc::new(move |_| Ok(Answer { friends: shown.clone(), ..Answer::default() }));
+    }
+
     /// The player and the first friend of a made-up lineup wear the crown,
     /// or nobody does.
     #[cfg(any(debug_assertions, feature = "ui-testing"))]

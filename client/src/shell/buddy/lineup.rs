@@ -198,6 +198,8 @@ struct Place<'a> {
     card: &'a Card,
     here: bool,
     status: Option<Doing>,
+    /// Sitting at Igloo 21's friends' table.
+    at_table: bool,
     pc: Option<&'a PcCard>,
     /// Only while it is fresh.
     news: Option<&'a PackNews>,
@@ -209,6 +211,11 @@ struct Place<'a> {
 }
 
 impl Place<'_> {
+    /// The line under its name.
+    fn doing(&self) -> Option<&'static str> {
+        if self.at_table { Some("At the Igloo 21 table") } else { self.status.map(Doing::label) }
+    }
+
     fn dressed(&self) -> Dressed {
         Dressed { crown: self.crown, ..Dressed::from_card(self.card) }
     }
@@ -222,13 +229,14 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: boo
     if others.is_empty() {
         return None;
     }
-    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), crown });
+    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, at_table: false, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), crown });
     let theirs = others.iter().map(|f| Place {
         key: &f.key,
         owner: owner(f),
         card: &f.card,
         here: f.here,
         status: f.status,
+        at_table: f.at_table && f.here,
         pc: f.pc.as_ref(),
         news: f.news.as_ref().filter(|n| n.fresh(now)),
         song: f.song.as_ref().filter(|_| f.here),
@@ -267,7 +275,7 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: boo
             ui.add_space(space::M);
         }
         let mut words = WORDS - UNDER + under;
-        if row.iter().any(|&(i, _)| places[i].status.is_some()) {
+        if row.iter().any(|&(i, _)| places[i].doing().is_some()) {
             words += STATUS;
         }
         if row.iter().any(|&(i, _)| places[i].song.is_some()) {
@@ -342,10 +350,10 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under):
     let who: String = told_apart(place.owner).chars().take(12).collect();
     let galley = painter.layout_job(kit::spaced_job(&who.to_uppercase(), kit::mono(10.0), color, 0.14));
     painter.galley(pos2(foot.x - galley.size().x / 2.0, foot.y + 24.0 + under), galley, color);
-    if let Some(doing) = place.status {
-        painter.text(foot + vec2(0.0, 46.0 + under), Align2::CENTER_CENTER, doing.label(), kit::text(12.0), kit::pal::muted());
+    if let Some(doing) = place.doing() {
+        painter.text(foot + vec2(0.0, 46.0 + under), Align2::CENTER_CENTER, doing, kit::text(12.0), kit::pal::muted());
     }
-    let mut top = if place.status.is_some() { 56.0 } else { 38.0 };
+    let mut top = if place.doing().is_some() { 56.0 } else { 38.0 };
     if let Some(song) = place.song {
         // One line: a long title is cut off, the card has it whole.
         let mut job = egui::text::LayoutJob::simple(song.title.clone(), kit::text(11.0), kit::pal::mint(), PLACE - NOTE - 8.0);

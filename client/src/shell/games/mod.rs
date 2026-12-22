@@ -6,6 +6,7 @@
 mod bricks;
 mod cards;
 mod daily;
+mod friends_table;
 mod market;
 mod pantry;
 mod pulse;
@@ -45,6 +46,8 @@ pub struct Games {
     cards: cards::Cards,
     pulse: pulse::Pulse,
     bricks: bricks::Bricks,
+    /// The player's crown, for the friends' table.
+    crown: bool,
 }
 
 /// What a page may use.
@@ -73,7 +76,7 @@ impl Games {
         if settings.get().buddy.wear.is_some_and(|w| !igloo.get().owned.contains(&w)) {
             settings.update(|s| s.buddy.wear = None);
         }
-        Games { igloo, happy: false, pantry: Default::default(), market: Default::default(), cards: Default::default(), pulse: Default::default(), bricks: Default::default() }
+        Games { igloo, happy: false, pantry: Default::default(), market: Default::default(), cards: Default::default(), pulse: Default::default(), bricks: Default::default(), crown: false }
     }
 
     /// The owner's buddy wipe (`Igloo::wipe`): the pages start afresh too.
@@ -87,9 +90,18 @@ impl Games {
         self.bricks = Default::default();
     }
 
-    /// Banada went to the tray: Brick by Brick's crew is on its own.
+    /// Banada went to the tray: Brick by Brick's crew is on its own, and
+    /// the seat at the friends' table plays itself.
     pub fn hidden(&mut self) {
         self.bricks.hidden();
+        self.cards.table.left();
+    }
+
+    /// Every frame, on any page and in the tray: what the friends' table has
+    /// to say about the shells held there. `crown`: the player wears it.
+    pub fn poll_table(&mut self, ctx: &egui::Context, crown: bool, notes: &mut Notifications) {
+        self.crown = crown;
+        self.cards.table.poll(ctx, &mut self.igloo, notes);
     }
 
     /// Every frame: the day's shells, what growing up brings, and Brick by
@@ -151,7 +163,7 @@ impl Games {
                 nav
             }
             Page::SnowMarket => self.market.show(ui, &mut desk),
-            Page::Igloo21 => self.cards.show(ui, &mut desk, friends),
+            Page::Igloo21 => self.cards.show(ui, &mut desk, friends, self.crown),
             Page::Bricks => self.bricks.show(ui, &mut desk, friends),
             _ => self.pulse.show(ui, &mut desk, friends, rides),
         }
@@ -241,8 +253,14 @@ impl Games {
         self.pulse.preview(&words);
         let days = settings.get().buddy.days;
         let bricks = self.bricks.preview(&words, &mut self.igloo, days).then_some(Page::Bricks);
-        let hands = words.iter().any(|w| w.starts_with("hands-")).then_some(Page::Igloo21);
+        let hands = words.iter().any(|w| w.starts_with("hands-") || w.starts_with("table-")).then_some(Page::Igloo21);
         bricks.or(hands).or_else(|| words.contains(&"market").then_some(Page::SnowMarket))
+    }
+
+    /// UI testing: `do table <state>` (`Cards::show_table`).
+    #[cfg(feature = "ui-testing")]
+    pub fn test_table(&mut self, state: &str, settings: &mut SettingsStore, friends: &mut crate::services::friends::Friends) {
+        self.cards.show_table(state, &mut self.igloo, settings, friends);
     }
 
     /// UI testing: `do hands <state>` (`Cards::show_hands`).
