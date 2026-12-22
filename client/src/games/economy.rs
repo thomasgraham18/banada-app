@@ -327,7 +327,9 @@ pub fn table_heard(save: &mut IglooSave, answer: &Answer, sure: bool) -> Vec<u64
         && answer.mine().is_some_and(|c| {
             // Before the deal what is held is exactly the bet: anything else
             // is another PC's, which the site took first.
-            c.bet > 0 && (answer.phase != Phase::Betting || held.shells == if c.fun { 0 } else { c.bet })
+            c.bet > 0
+                && (answer.phase != Phase::Betting
+                    || held.shells == if c.fun { 0 } else { c.bet } && (c.unit.is_zero() || c.unit == held.unit.max(Shells::from(1u32))))
         });
     if !on_table {
         save.shells += in_shells(held.shells.into(), held.unit);

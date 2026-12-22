@@ -5,10 +5,15 @@ pub use banada_core::blackjack::*;
 
 /// `deal` as the app does it: what a chip is worth is settled for the hand.
 pub fn deal_at_home(save: &mut IglooSave, stake: Stake, seed: impl FnOnce() -> u64) -> Result<(), &'static str> {
+    let had = save.table_unit;
     if !save.table.playing() {
         save.table_unit = super::economy::bet_unit(save);
     }
-    deal(save, stake, seed)
+    let dealt = deal(save, stake, seed);
+    if dealt.is_err() {
+        save.table_unit = had;
+    }
+    dealt
 }
 
 use super::save::IglooSave;

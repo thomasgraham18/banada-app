@@ -635,7 +635,7 @@ impl FriendsTable {
                 let what = match gain {
                     _ if chair.fun => "for fun".to_owned(),
                     0 => "bet returned".to_owned(),
-                    n => cards::signed_shells(n, chair.unit),
+                    n => cards::signed_shells(n, round_unit(answer, chair)),
                 };
                 let how = if round.hands.len() == 1 && rules::natural(&round.hands[0].cards) && gain > 0 { "Blackjack!" } else { how };
                 (format!("{how} · {what}"), color)
@@ -1112,21 +1112,26 @@ impl Baize<'_> {
 /// The bet, and what the round brought, at the ordinary table.
 fn stakes(answer: &Answer, chair: &Chair, gain: Option<i64>) -> Vec<Part> {
     let dealt = matches!(answer.phase, Phase::Asking | Phase::Picking);
-    let bet = if chair.bet > 0 { chair.bet } else { chair.past_bet };
+    let (bet, unit) = if chair.bet > 0 { (chair.bet, chair.unit) } else { (chair.past_bet, chair.past_unit) };
     let doubles: u32 = chair.hands.iter().map(|hand| 1 + u32::from(hand.doubled)).sum::<u32>().max(1);
     let staked = bet * doubles + chair.insured;
     let mut parts = Vec::new();
     if bet > 0 && !chair.show {
-        let (words, shell) = if chair.fun { (format!("{staked} for fun"), false) } else { (rules::in_shells(staked.into(), chair.unit).short(), true) };
+        let (words, shell) = if chair.fun { (format!("{staked} for fun"), false) } else { (rules::in_shells(staked.into(), unit).short(), true) };
         parts.push((words, kit::pal::amber(), shell));
     } else if dealt && !chair.show && chair.hands.is_empty() {
         parts.push(("NO BET".into(), kit::pal::muted(), false));
     }
     if let Some(gain) = gain.filter(|_| !chair.fun) {
         let sign = if gain > 0 { "+" } else if gain < 0 { "-" } else { "" };
-        parts.push((format!("{sign}{}", if gain == 0 { "0".to_owned() } else { rules::in_shells(gain.unsigned_abs(), chair.unit).short() }), gain_color(gain), false));
+        parts.push((format!("{sign}{}", if gain == 0 { "0".to_owned() } else { rules::in_shells(gain.unsigned_abs(), round_unit(answer, chair)).short() }), gain_color(gain), false));
     }
     parts
+}
+
+/// Shells a chip of the round on the felt: while betting, that is the last one.
+fn round_unit(answer: &Answer, chair: &Chair) -> Shells {
+    if answer.phase == Phase::Betting { chair.past_unit } else { chair.unit }
 }
 
 fn gain_color(gain: i64) -> Color32 {

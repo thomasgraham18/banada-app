@@ -166,6 +166,9 @@ pub struct Chair {
     /// Shells a chip of the bet shown, as their app said; 0 reads as 1.
     #[serde(skip_serializing_if = "no_shells")]
     pub unit: Shells,
+    /// The same for `past_bet`, and for `gain` while betting.
+    #[serde(skip_serializing_if = "no_shells")]
+    pub past_unit: Shells,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hands: Vec<Hand>,
     /// Still to answer the Walrus's ace.

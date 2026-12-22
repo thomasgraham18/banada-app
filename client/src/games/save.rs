@@ -480,6 +480,7 @@ impl Igloo {
                 nights: save.nights.clone(),
                 rides_of: save.rides_of.clone(),
                 table: save.table.clone(),
+                table_unit: save.table_unit,
                 held: save.held,
                 bricks: save.bricks.clone(),
                 rank: save.rank,
@@ -716,6 +717,14 @@ mod tests {
         assert_eq!((again.get().shells, again.get().nights.len(), again.get().night(2).pearls[1]), (40u32.into(), 3, true));
         assert!(!again.get().edited);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_buddy_wipe_keeps_what_the_hand_on_the_table_is_worth() {
+        let mut igloo = Igloo::open(None, ID);
+        igloo.update(|s| s.table_unit = 1_000u32.into());
+        igloo.wipe(false);
+        assert_eq!(igloo.get().table_unit, 1_000u32);
     }
 
     #[test]

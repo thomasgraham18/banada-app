@@ -795,7 +795,7 @@ fn big_bets_section() -> Section {
     Section {
         id: "big-bets",
         title: "Igloo 21 with bigger top bets (idea, not in the app)".into(),
-        lead: format!("The real table and basic strategy: {POOL_HANDS} hands dealt, then {WALKS} friends for each line. A day of income is a daily regular's {day:.1} hours of village work. The app's top bet is 200 shells."),
+        lead: format!("The real table and basic strategy: {POOL_HANDS} hands dealt, then {WALKS} friends for each line. A day of income is a daily regular's {day:.1} hours of village work. The app's top bet is an hour of village work, at least 200 shells."),
         findings: vec![
             finding(Weight::Fine, format!("The house keeps {:.2}% of every shell staked (the app's own exact figure), and {:.2}% of the first bet in the hands dealt here.", (1.0 - twentyone_math().back) * 100.0, -edge)),
             finding(Weight::Look, format!("Betting 10% of the purse every hand loses {:.2}% of it a hand in the long-run sense, so the middle player has {:.0}% left after 100 hands.", -growth, half_at_100 * 100.0)),

@@ -631,7 +631,7 @@ impl Game {
                 if !who.show {
                     chair.gain = self.over.then(|| round.gain().shells);
                     if self.phase == Phase::Betting {
-                        chair.past_bet = spot.bet;
+                        (chair.past_bet, chair.past_unit) = (spot.bet, place.unit);
                     } else {
                         chair.bet = spot.bet;
                     }
