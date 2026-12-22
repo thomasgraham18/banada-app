@@ -11,6 +11,7 @@ use banada_core::{
 use super::save::{Held, IglooSave, Today};
 
 pub mod holdem;
+pub mod pot;
 
 pub const DAILY: u32 = 20;
 /// Instead of `DAILY` on a new buddy's first day.
@@ -316,7 +317,9 @@ pub fn walrus(save: &mut IglooSave) -> bool {
     let helps = walrus_would_help(save);
     if helps {
         save.today.walrus = true;
-        earn(save, WALRUS_TO.saturating_sub(save.total()));
+        // His shells are no way to buy in until they are spent (`helped`).
+        let given = earn(save, WALRUS_TO.saturating_sub(save.total()));
+        save.helped = save.helped.saturating_add(given);
     }
     helps
 }

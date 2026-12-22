@@ -102,6 +102,10 @@ pub struct NightSave {
 #[serde(default)]
 pub struct IglooSave {
     pub shells: u32,
+    /// The Old Walrus's shells still in the purse: they can't buy a seat
+    /// among friends (`economy::pot::can_pay`). Spending takes them along.
+    #[serde(deserialize_with = "count")]
+    pub helped: u32,
     pub sardines: u32,
     pub salmon: u32,
     pub jellies: u32,
@@ -244,6 +248,11 @@ impl IglooSave {
     }
 }
 
+/// A count, or 0 for something this version can't read.
+fn count<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    Ok(serde_json::Value::deserialize(d)?.as_u64().map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX)))
+}
+
 /// A list without the things a newer Banada added.
 pub(super) fn known<'de, T: DeserializeOwned, D: Deserializer<'de>>(d: D) -> Result<Vec<T>, D::Error> {
     Ok(Vec::<serde_json::Value>::deserialize(d)?.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect())
@@ -331,6 +340,11 @@ impl Igloo {
     pub fn update<R>(&mut self, change: impl FnOnce(&mut IglooSave) -> R) -> R {
         let before = self.save.clone();
         let result = change(&mut self.save);
+        // Shells spent take the Walrus's help with them. Not during a solo
+        // hand, whose bet is out of the purse only until it ends.
+        if !self.save.table.playing() {
+            self.save.helped = self.save.helped.min(self.save.total());
+        }
         if self.save != before {
             let events = year::igloo_events(&before, &self.save);
             if !events.is_empty() {
@@ -355,6 +369,7 @@ impl Igloo {
             new = IglooSave {
                 village: save.village.clone(),
                 shells: save.shells,
+                helped: save.helped,
                 sardines: save.sardines,
                 salmon: save.salmon,
                 jellies: save.jellies,

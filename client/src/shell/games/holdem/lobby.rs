@@ -10,7 +10,7 @@ use super::{
     friends::{face, mine_of, name_of, words, Face, FriendsSide},
 };
 use crate::{
-    games::economy::{holdem as money, WALRUS_TO},
+    games::economy::holdem as money,
     shell::buddy::{self, lineup},
 };
 
@@ -31,13 +31,15 @@ fn kind_line(kind: Kind) -> String {
 /// Why a seat at this game can't be bought right now.
 fn why_not(save: &IglooSave, kind: Kind) -> Option<String> {
     let stake = money::stake(kind);
-    if money::can_buy(save, kind) || save.poker.hold.is_some() {
+    if money::can_buy(save, kind) || money::held(save).is_some() {
         return None;
     }
-    Some(if save.shells < stake {
+    Some(if save.poker.hold.is_some() {
+        "A buy-in of yours is in a game in the game room. One at a time.".to_owned()
+    } else if save.shells < stake {
         format!("A seat is {stake} shells.")
     } else {
-        format!("The Walrus's help can't buy a seat: you'd need {}.", WALRUS_TO + stake)
+        format!("The Walrus's help can't buy a seat: you'd need {}.", stake.saturating_add(save.helped))
     })
 }
 
