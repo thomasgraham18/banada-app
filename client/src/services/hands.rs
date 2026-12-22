@@ -31,8 +31,21 @@ pub enum Problem {
 
 impl Problem {
     /// Nothing heard before still holds for this player.
-    fn ends_it(self) -> bool {
+    pub(super) fn ends_it(self) -> bool {
         matches!(self, Problem::SignedOut | Problem::NotLetIn | Problem::NoCard)
+    }
+}
+
+/// What a status other than 200 means, at the friends' table too.
+pub(super) fn problem(status: u16) -> Problem {
+    match status {
+        401 => Problem::SignedOut,
+        403 => Problem::NotLetIn,
+        404 | 405 => Problem::TooOld,
+        429 => Problem::TooMany,
+        // What Cloudflare says while the owner's PC is off.
+        502..=504 | 520..=530 => Problem::SiteOff,
+        _ => Problem::Trouble,
     }
 }
 
@@ -43,13 +56,7 @@ pub fn read_answer(status: u16, body: &[u8]) -> Result<Answer, Problem> {
             Some(answer) if answer.word == Word::NoCard => Err(Problem::NoCard),
             _ => Err(Problem::Trouble),
         },
-        401 => Err(Problem::SignedOut),
-        403 => Err(Problem::NotLetIn),
-        404 | 405 => Err(Problem::TooOld),
-        429 => Err(Problem::TooMany),
-        // What Cloudflare says while the owner's PC is off.
-        502..=504 | 520..=530 => Err(Problem::SiteOff),
-        _ => Err(Problem::Trouble),
+        _ => Err(problem(status)),
     }
 }
 
