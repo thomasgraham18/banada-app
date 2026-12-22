@@ -37,13 +37,16 @@ STATE = BASE / "state.json"
 INSPECT = ("127.0.0.1", 5719)
 # Neither may be 8787: the real site's tunnel points there.
 CLIENT_PORT = 8791
+# The made-up Seerr, Plex and picture server (scripts/fake_seerr.py).
+SEERR_PORT = 8792
+SEERR = f"http://127.0.0.1:{SEERR_PORT}"
 ADMIN_PORT = 8790
 EGUI_MCP_VERSION = "0.3.0"
 # (usual size, smallest the window can have), as in each main.rs.
 SIZES = {"client": ((1280, 800), (960, 660)), "admin": ((1280, 800), (960, 600))}
 # Ctrl + presses that reach the largest zoom.
 ZOOM_PRESSES = 6
-ADMIN_PAGES = ["Mods", "Downloads", "Minecraft", "Server", "Inbox", "Usage", "Buddies", "Health"]
+ADMIN_PAGES = ["Mods", "Downloads", "Minecraft", "Server", "Inbox", "Usage", "Buddies", "Bot", "Health"]
 
 
 def fail(why):
@@ -93,7 +96,7 @@ def stop():
     """End what `start` started, and nothing else."""
     processes = state().get("processes", {})
     # The app before the display it draws on.
-    for name in ["app", "server", "xvfb"]:
+    for name in ["app", "server", "seerr", "xvfb"]:
         entry = processes.get(name)
         if not alive(entry):
             continue
@@ -316,7 +319,7 @@ def on_screen():
 def find(text, nth, fields_only=False):
     widgets = on_screen()
     if fields_only:
-        widgets = [w for w in widgets if w.role in ("textInput", "multilineTextInput", "spinButton")]
+        widgets = [w for w in widgets if w.role in ("textInput", "multilineTextInput", "spinButton", "passwordInput")]
     wanted = text.casefold()
     names = lambda w: [n.casefold() for n in (w.name, w.value, w.placeholder) if n]
     found = [w for w in widgets if wanted in names(w)] or [w for w in widgets if any(wanted in n for n in names(w))]
@@ -365,7 +368,7 @@ def start(app, fresh):
         shutil.rmtree(scratch)
     home = scratch / "home"
     home.mkdir(parents=True, exist_ok=True)
-    for port in [INSPECT[1], CLIENT_PORT if app == "client" else ADMIN_PORT]:
+    for port in [INSPECT[1]] + ([CLIENT_PORT, SEERR_PORT] if app == "client" else [ADMIN_PORT]):
         # One just stopped takes a moment to let go.
         for _ in range(100):
             if port_free(port):
@@ -386,7 +389,8 @@ def start(app, fresh):
         url = f"http://127.0.0.1:{CLIENT_PORT}"
         # Compiled into the client, so they are set for the build.
         build_env = dict(os.environ, BANADA_SERVER_URL=url, BANADA_UPDATE_URL=f"{url}/app",
-                         BANADA_TEST_CONTENT_PUBKEY=public["content"], BANADA_TEST_PUBKEY=public["release"])
+                         BANADA_TEST_CONTENT_PUBKEY=public["content"], BANADA_TEST_PUBKEY=public["release"],
+                         BANADA_SEERR_URL=SEERR, BANADA_PLEX_URL=SEERR, BANADA_PICTURES_URL=SEERR)
         run(["cargo", "build", "-p", "client", "--features", "client/ui-testing"], env=build_env)
         publish(scratch / "mock", scratch / "site", url, key_folder / "content-key")
         env["BANADA_UI_TEST_DIR"] = str(scratch / "data")
@@ -426,6 +430,7 @@ def start(app, fresh):
         server = spawn(saved, "server", [REPO / "target/debug/banada-admin", "serve", "--site", scratch / "site",
                                          "--port", CLIENT_PORT], env, scratch / "server.log")
         running.append(server)
+        running.append(spawn(saved, "seerr", [sys.executable, REPO / "scripts/fake_seerr.py", SEERR_PORT], env, scratch / "seerr.log"))
         wait_until("the test site", lambda: urllib.request.urlopen(f"{url}/catalog.json", timeout=2).status == 200,
                    running, scratch / "server.log")
     running.append(spawn(saved, "app", [binary], env, log, cwd=scratch))
@@ -596,7 +601,6 @@ def states(mcp, look):
             reach(mcp, to) if to else top(mcp)
         return go
 
-    look("buddy-games", tab("Games", "Play Polar Pulse"))
     look("keepsakes", tab("Collection", "Keepsakes"))
     look("buddy-about", tab("About"))
     do("decor all")
@@ -618,7 +622,6 @@ def states(mcp, look):
         do(command)
     settle()
     look("buddy-new", tab("Today"))
-    look("buddy-games-new", tab("Games", "Play Polar Pulse"))
     look("igloo-21-new", page("igloo-21"))
 
 

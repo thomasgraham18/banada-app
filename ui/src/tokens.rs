@@ -107,6 +107,12 @@ pub struct Look {
     pub cyan: Color32,
     pub violet: Color32,
     pub on_fill: Color32,
+    /// The games' own colours in the buddy's menu: Igloo 21, Snow Run, Brick
+    /// by Brick and Hold'em. Polar Pulse has the accent.
+    pub cards: Color32,
+    pub run: Color32,
+    pub bricks: Color32,
+    pub holdem: Color32,
     /// How strong the neon glow is: 0 draws none (ink on snow).
     pub glow: f32,
     /// A light ground: drawings are inked instead of lit.
@@ -138,6 +144,10 @@ pub const ARCTIC: Look = Look {
     cyan: Color32::from_rgb(0x7f, 0xf0, 0xff),
     violet: Color32::from_rgb(0xb4, 0x9c, 0xff),
     on_fill: Color32::from_rgb(0x07, 0x0b, 0x1f),
+    cards: Color32::from_rgb(0xff, 0x7e, 0xc4),
+    run: Color32::from_rgb(0x6f, 0xa4, 0xff),
+    bricks: Color32::from_rgb(0xf2, 0xe6, 0x5a),
+    holdem: Color32::from_rgb(0x9b, 0xe1, 0x5d),
     glow: 1.0,
     light: false,
 };
@@ -167,6 +177,10 @@ pub const BLACK: Look = Look {
     cyan: Color32::from_rgb(0x7f, 0xf0, 0xff),
     violet: Color32::from_rgb(0xb4, 0x9c, 0xff),
     on_fill: Color32::from_rgb(0x07, 0x0b, 0x1f),
+    cards: Color32::from_rgb(0xff, 0x7e, 0xc4),
+    run: Color32::from_rgb(0x6f, 0xa4, 0xff),
+    bricks: Color32::from_rgb(0xf2, 0xe6, 0x5a),
+    holdem: Color32::from_rgb(0x9b, 0xe1, 0x5d),
     glow: 1.0,
     light: false,
 };
@@ -195,6 +209,10 @@ pub const HEARTH: Look = Look {
     cyan: Color32::from_rgb(0x7f, 0xf0, 0xff),
     violet: Color32::from_rgb(0xb4, 0x9c, 0xff),
     on_fill: Color32::from_rgb(0x14, 0x0d, 0x0a),
+    cards: Color32::from_rgb(0xff, 0x7e, 0xc4),
+    run: Color32::from_rgb(0x6f, 0xa4, 0xff),
+    bricks: Color32::from_rgb(0xf2, 0xe6, 0x5a),
+    holdem: Color32::from_rgb(0x9b, 0xe1, 0x5d),
     glow: 0.9,
     light: false,
 };
@@ -223,6 +241,10 @@ pub const AURORA: Look = Look {
     cyan: Color32::from_rgb(0x7f, 0xf0, 0xff),
     violet: Color32::from_rgb(0xb4, 0x9c, 0xff),
     on_fill: Color32::from_rgb(0x04, 0x16, 0x1a),
+    cards: Color32::from_rgb(0xff, 0x7a, 0xa8),
+    run: Color32::from_rgb(0x6f, 0xa4, 0xff),
+    bricks: Color32::from_rgb(0xf2, 0xe6, 0x5a),
+    holdem: Color32::from_rgb(0x9b, 0xe1, 0x5d),
     glow: 1.0,
     light: false,
 };
@@ -251,6 +273,10 @@ pub const DAYLIGHT: Look = Look {
     cyan: Color32::from_rgb(0x00, 0x7a, 0x94),
     violet: Color32::from_rgb(0x6a, 0x4f, 0xd0),
     on_fill: Color32::from_rgb(0xff, 0xff, 0xff),
+    cards: Color32::from_rgb(0xa3, 0x19, 0x5b),
+    run: Color32::from_rgb(0x2b, 0x4f, 0xc0),
+    bricks: Color32::from_rgb(0x9a, 0x42, 0x00),
+    holdem: Color32::from_rgb(0x7a, 0x2a, 0x94),
     glow: 0.0,
     light: true,
 };
@@ -371,6 +397,22 @@ pub mod pal {
     pub fn cyan() -> Color32 {
         look().cyan
     }
+    /// Igloo 21 in the buddy's menu.
+    pub fn cards() -> Color32 {
+        look().cards
+    }
+    /// Snow Run there.
+    pub fn run() -> Color32 {
+        look().run
+    }
+    /// Brick by Brick there.
+    pub fn bricks() -> Color32 {
+        look().bricks
+    }
+    /// Hold'em there.
+    pub fn holdem() -> Color32 {
+        look().holdem
+    }
     /// Text on a filled status colour.
     pub fn on_fill() -> Color32 {
         look().on_fill
@@ -411,6 +453,27 @@ pub const PAGE_MARGIN_TOP: f32 = 28.0;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The games' names in the buddy's menu are small text: 4.5:1 on the
+    /// ground, chosen or not.
+    #[test]
+    fn game_colours_read() {
+        fn light(c: Color32) -> f32 {
+            let part = |v: u8| {
+                let v = f32::from(v) / 255.0;
+                if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * part(c.r()) + 0.7152 * part(c.g()) + 0.0722 * part(c.b())
+        }
+        for theme in Theme::ALL {
+            let look = theme.look();
+            for colour in [look.cards, look.run, look.bricks, look.holdem] {
+                let (a, b) = (light(colour), light(look.ground));
+                let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                assert!(ratio >= 4.5, "{theme:?} {colour:?}: {ratio}");
+            }
+        }
+    }
 
     /// A screen that names one of the Igloo colours keeps it in the dark
     /// theme, where it looks out of place: it should ask `look()` or

@@ -53,7 +53,7 @@ impl Market {
         let week = rules::week_of(&today);
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             kit::page_scroll(ui, |ui| {
-                nav = header(ui, Page::SnowMarket, "Open all night", "Snow Market", desk.igloo.get(), (Opened::of(&desk.settings.get().buddy), &desk.name()));
+                nav = header(ui, Page::SnowMarket, "Open all night", "Snow Market", desk.igloo.get(), &Who::of(desk.settings.get()));
                 if Opened::of(&desk.settings.get().buddy).has(Page::SnowMarket) {
                     month_card(ui, week, &today, desk);
                 }
@@ -368,6 +368,12 @@ fn try_on(painter: &Painter, rect: Rect, item: Item, desk: &Desk) {
                 let pose = kit::sprite::Pose { angle: (i as f32 - 1.0) * 0.16, ..Default::default() };
                 igloo_art::paint_card_back(painter, card, true, pose);
             }
+        }
+        Item::IceChips => {
+            line(kit::pal::violet());
+            let chips = Rect::from_min_max(pos2(middle - 105.0, ground - 88.0), pos2(middle + 15.0, ground));
+            igloo_art::paint_item(painter, chips, item);
+            stand(&d, middle + 74.0, 84.0);
         }
         Item::RunTrail => {
             line(kit::pal::violet());

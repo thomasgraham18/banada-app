@@ -113,9 +113,17 @@ pub(super) fn tick(page: &mut McServerUi, s: &mut Settings) {
     p.note("Scheduled restart.");
     crate::log::info("scheduled restart of the Minecraft server");
     let _ = p.send(&mcplayers::say("Restarting now. Back in a minute!"));
-    if backup_first && !page.backups.busy() {
+    if page.backups.busy() {
+        // Never stop the server under a zip: restart when it's done.
         page.live.restart_after_backup = true;
-        backups::perform(page, s, backups::BackupDo::Now);
+    } else if backup_first {
+        page.live.restart_after_backup = true;
+        backups::start(page, s, true);
+        if !page.backups.busy() {
+            // The backup couldn't start: restart anyway.
+            page.live.restart_after_backup = false;
+            super::perform(page, s, Do::Restart);
+        }
     } else {
         super::perform(page, s, Do::Restart);
     }

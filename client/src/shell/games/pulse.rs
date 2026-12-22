@@ -4,8 +4,10 @@
 
 use std::{
     collections::{HashMap, VecDeque},
+    path::PathBuf,
+    sync::atomic::{AtomicBool, Ordering},
     sync::{Arc, OnceLock},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use super::{pulse_view as view, *};
@@ -14,11 +16,15 @@ use crate::{
         economy::{self, Haul, FIRST_CLEAR, REPLAY},
         pulse::{
             level::{nights, Ground, Night},
-            synth::{self, Sound, RATE},
+            recording,
+            synth::Sound,
             world::{World, BLOCK, CELL},
         },
     },
-    services::sound::{self, Player},
+    services::{
+        self, log,
+        sound::{self, Player},
+    },
     shell::buddy::lineup,
 };
 use banada_core::buddy::{Friend, NightBest};
@@ -32,7 +38,9 @@ const HITCH: f64 = 0.25;
 /// How far behind the buddy the trail reaches, in ticks.
 const TRAIL: usize = 46;
 
-type Song = Arc<OnceLock<Arc<Vec<i16>>>>;
+type Song = Arc<OnceLock<Arc<sound::Song>>>;
+/// How long until the music pack is looked at again.
+const PACK_AGAIN: Duration = Duration::from_secs(60 * 60);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Phase {
@@ -104,6 +112,12 @@ pub struct Pulse {
     silent: bool,
     /// Debug builds: this ride was only set up for a picture.
     posed: bool,
+    /// Where the music pack would be.
+    pack: Option<PathBuf>,
+    /// When the site was last asked for it.
+    asked: Option<Instant>,
+    /// It changed: the songs made so far are old.
+    new_music: Arc<AtomicBool>,
 }
 
 /// The height the camera looks at, for the ground the buddy is on.
@@ -127,10 +141,20 @@ fn open(save: &IglooSave, night: usize) -> bool {
 }
 
 impl Pulse {
+    /// A page that looks for recordings in Banada's data folder.
+    pub fn with_data(data: Option<&std::path::Path>) -> Pulse {
+        Pulse { pack: recording::folder(data), ..Pulse::default() }
+    }
+
+    /// As new, but still knowing where the pack is.
+    pub fn fresh(&mut self) {
+        *self = Pulse { pack: self.pack.take(), asked: self.asked, new_music: self.new_music.clone(), ..Pulse::default() };
+    }
+
     pub fn left(&mut self, igloo: &mut Igloo) {
         self.keep_best(igloo);
         // The songs stay: they take a moment to make.
-        *self = Pulse { songs: std::mem::take(&mut self.songs), chosen: self.chosen, ..Pulse::default() };
+        *self = Pulse { songs: std::mem::take(&mut self.songs), chosen: self.chosen, pack: self.pack.take(), asked: self.asked, new_music: self.new_music.clone(), ..Pulse::default() };
     }
 
     /// Debug builds: `ride` shows a run on its way, `swim` and `glide` further
@@ -171,6 +195,12 @@ impl Pulse {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], rides: &[NightBest]) -> Option<Nav> {
+        if !desk.igloo.get().muted {
+            self.get_pack(ui.ctx());
+        }
+        if self.ride.is_none() && self.new_music.swap(false, Ordering::Relaxed) {
+            self.songs.clear();
+        }
         // Songs take a moment to make, so the picked one is made ahead.
         let chosen = self.pick(desk.igloo.get());
         if !desk.igloo.get().muted {
@@ -190,13 +220,36 @@ impl Pulse {
 
     // ------------------------------------------------------------ Music ---
 
+    /// Bring the music pack up to date, in the background and without a word
+    /// about it: with none, the synth plays.
+    fn get_pack(&mut self, ctx: &egui::Context) {
+        if cfg!(test) || self.asked.is_some_and(|at| at.elapsed() < PACK_AGAIN) {
+            return;
+        }
+        let Some(folder) = self.pack.clone() else { return };
+        self.asked = Some(Instant::now());
+        let (new_music, ctx) = (self.new_music.clone(), ctx.clone());
+        let _ = std::thread::Builder::new().name("polar-pulse-pack".into()).spawn(move || {
+            match services::server().and_then(|server| services::music::sync(&server, &folder)) {
+                Ok(true) => {
+                    log::info("Polar Pulse: the music pack is up to date");
+                    new_music.store(true, Ordering::Relaxed);
+                    ctx.request_repaint();
+                }
+                Ok(false) => {}
+                Err(e) => log::info(format!("Polar Pulse: no music pack: {e}")),
+            }
+        });
+    }
+
     /// Make a Night's song in the background, the first time it is needed.
     fn make_song(&mut self, night: usize, ctx: &egui::Context) {
+        let pack = self.pack.clone();
         self.songs.entry(night).or_insert_with(|| {
             let song = Song::default();
             let (made, ctx) = (song.clone(), ctx.clone());
             let started = std::thread::Builder::new().name("polar-pulse-band".into()).spawn(move || {
-                let _ = made.set(Arc::new(synth::render(&nights()[night])));
+                let _ = made.set(Arc::new(recording::song(pack.as_deref(), night, &nights()[night])));
                 ctx.request_repaint();
             });
             if started.is_err() {
@@ -224,7 +277,7 @@ impl Pulse {
         }
         let song = self.songs.get(&ride.night).and_then(|s| s.get());
         if let (Some(player), Some(song)) = (&mut self.player, song) {
-            player.play(song, (ride.clock * f64::from(RATE)) as usize);
+            player.play(song, ride.clock);
         }
     }
 
@@ -326,7 +379,7 @@ impl Pulse {
                 // The music says how late it really is. Follow it gently, so
                 // the ice doesn't jerk; wait for one that hasn't begun.
                 if let Some(heard) = self.player.as_ref().and_then(Player::position) {
-                    let off = heard as f64 / f64::from(RATE) - ride.clock;
+                    let off = heard - ride.clock;
                     ride.clock += if off < -0.12 { -passed } else { (off * 0.12).clamp(-0.6 * passed, 0.6 * passed) };
                 }
                 self.steps(night, desk);
@@ -472,7 +525,7 @@ impl Pulse {
         let mut start = None;
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             kit::page_scroll(ui, |ui| {
-                nav = header(ui, Page::PolarPulse, "A music run over the ice", "Polar Pulse", desk.igloo.get(), (Opened::of(&desk.settings.get().buddy), &desk.name()));
+                nav = header(ui, Page::PolarPulse, "A music run over the ice", "Polar Pulse", desk.igloo.get(), &Who::of(desk.settings.get()));
                 let chosen = self.pick(desk.igloo.get());
                 let all: Vec<usize> = (0..nights().len()).collect();
                 grid(ui, &all, 220.0, 3, 150.0, |ui, rect, _, i| {

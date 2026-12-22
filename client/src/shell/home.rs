@@ -32,6 +32,8 @@ pub fn show(
     friends: &Friends,
     // What plays here, for the player's own card in the village.
     song: Option<Song>,
+    // This PC is sharing a Jam.
+    hosting: bool,
     account: &mut Account,
     // Banada Wrapped is waiting, with this many cards. Its button is then the
     // screen's one coral thing.
@@ -55,6 +57,12 @@ pub fn show(
             } else {
                 buddy::empty_scene(ui, k);
             }
+            // A Jam doesn't wait: above the village.
+            if has_buddy {
+                if let Some(go) = jams(ui, friends, hosting) {
+                    nav = Some(go);
+                }
+            }
             // The village, right under the bear.
             if has_buddy && !friends.others().is_empty() {
                 let now = super::now_secs();
@@ -64,7 +72,7 @@ pub fn show(
                 let how = |key: &str| friends.outing(key);
                 let outing = lineup::Outing { name: &settings.buddy.name, hidden: settings.appear_offline, how: &how, shells: igloo.shells, treats_left: visits::treats_left(igloo, now) };
                 let village = village_row::Scene { save: &igloo.village, playing, came: friends.came_at(), site: friends.site(), burst };
-                if let Some((key, treat)) = lineup::show(ui, you.as_ref(), friends.others(), &village, buddy.moves(), now, &outing, short, friends.crown()) {
+                if let Some((key, treat)) = lineup::show(ui, you.as_ref(), friends.others(), &village, buddy.moves(), now, &outing, short, (friends.crown(), friends.tusk())) {
                     nav = Some(Nav::SendVisit(key, treat));
                 }
                 ui.add_space(if short { 0.0 } else { space::S });
@@ -283,6 +291,38 @@ fn owner_message(ui: &mut egui::Ui, message: &str, owner: Option<&str>) {
         ui.add_space(space::XS);
         ui.label(RichText::new(message).font(text(15.0)).color(kit::pal::text()));
     });
+}
+
+/// The Spotify Jams going on: a friend's with "Join", and our own with "Stop".
+fn jams(ui: &mut egui::Ui, friends: &Friends, hosting: bool) -> Option<Nav> {
+    let hosts = super::hosts(friends.others());
+    if hosts.is_empty() && !hosting {
+        return None;
+    }
+    let mut nav = None;
+    kit::card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        let row = |ui: &mut egui::Ui, words: String, button: &str| {
+            let ((), pressed) = kit::split_row(
+                ui,
+                |ui| {
+                    ui.label(RichText::new(words).font(text(15.0)).color(kit::pal::text()));
+                },
+                |ui| kit::small_button(ui, button, true),
+            );
+            pressed
+        };
+        if hosting && row(ui, "Friends can join your Spotify Jam.".into(), "Stop sharing") {
+            nav = Some(Nav::StopJam);
+        }
+        for (_, who, link) in hosts {
+            if row(ui, format!("{who} is hosting a Spotify Jam. Do you want to join?"), "Join") {
+                nav = Some(Nav::JoinJam(link));
+            }
+        }
+    });
+    ui.add_space(space::M);
+    nav
 }
 
 /// "Play": one row per installed pack that can start from here. The first

@@ -262,22 +262,14 @@ impl SnowRun {
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             kit::page_scroll(ui, |ui| {
                 let best = settings.get().buddy.best;
-                kit::split_row(
-                    ui,
-                    |ui| {
-                        kit::eyebrow(ui, "Snow Run · quick and endless");
-                        kit::script_title(ui, if server_asleep { "Server's napping. Go for a slide?" } else { "Go for a slide?" }, 46.0);
-                    },
-                    |ui| {
-                        ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
-                            ui.add_space(space::M);
-                            kit::mono_label(ui, &format!("{:04} m", self.world.metres()), 22.0, kit::pal::warm_white(), 0.14);
-                            kit::mono_label(ui, &format!("Fish {:02} · best {}", self.world.fish, metres(best)), 12.0, kit::pal::muted(), 0.14);
-                        });
-                    },
-                );
-                nav = super::games::games_row(ui, Page::SnowRun, buddy::Opened::of(&settings.get().buddy), &settings.get().buddy.name);
-                ui.add_space(space::M);
+                let title = if server_asleep { "Server's napping. Go for a slide?" } else { "Go for a slide?" };
+                super::games::title_row(ui, "Snow Run · quick and endless", title, |ui| {
+                    ui.add_space(space::M);
+                    kit::mono_label(ui, &format!("{:04} m", self.world.metres()), 22.0, kit::pal::warm_white(), 0.14);
+                    kit::mono_label(ui, &format!("Fish {:02} · best {}", self.world.fish, metres(best)), 12.0, kit::pal::muted(), 0.14);
+                });
+                nav = super::games::menu(ui, Page::SnowRun, &super::games::Who::of(settings.get()));
+                ui.add_space(space::L);
                 let width = ui.available_width().min(SCENE.x);
                 let (rect, response) = ui.allocate_exact_size(vec2(width, width * SCENE.y / SCENE.x), Sense::click_and_drag());
                 response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Snow Run: jump"));

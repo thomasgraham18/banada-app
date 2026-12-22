@@ -35,6 +35,13 @@ pub fn check() -> Result<(), String> {
     let folder = loopback::scratch_folder(DIR_VAR, std::env::var_os(DIR_VAR), real.as_deref());
     let inspection = std::env::var_os("EGUI_INSPECTION").map(|v| v.to_string_lossy().into_owned());
     let folder = judge(folder, crate::services::SERVER_URL, &crate::services::updates::feed_url(), inspection.as_deref())?;
+    // Movies & shows: a test run never reaches the owner's Seerr, Plex or TMDB.
+    use crate::features::requests::{PICTURES_URL, PLEX_URL, SEERR_URL};
+    for (url, var) in [(SEERR_URL, "BANADA_SEERR_URL"), (PLEX_URL, "BANADA_PLEX_URL"), (PICTURES_URL, "BANADA_PICTURES_URL")] {
+        if !loopback::is_loopback_url(url) {
+            return Err(format!("{url} is not this PC. Build with {var}=http://127.0.0.1:<port>."));
+        }
+    }
     std::fs::create_dir_all(&folder).map_err(|e| format!("Couldn't make {}: {e}", folder.display()))?;
     let _ = DIR.set(folder);
     Ok(())

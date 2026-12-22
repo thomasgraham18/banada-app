@@ -7,6 +7,56 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **Igloo Hold'em:** real Texas Hold'em, dealt by the Old Walrus. Play solo against the buddies, each with a temper
+  and a tell of its own, or sit down with up to five friends at the friends' table.
+- **Chips games or shell games:** a chips game is free and the Walrus pays the winners. In a shell game everyone
+  puts in 25, 50 or 100 shells and the winners take the pot.
+- **The Lucky Tusk** goes to whoever won last, and Home shows who is at the Hold'em table. The friends' table needs
+  the new site server.
+- **Optional music for Polar Pulse:** the owner can share recorded tracks for the Nights with approved friends.
+  Banada fetches them by itself; without them the Nights play as before.
+- **Spotify Jam invites:** start a Jam in Spotify, copy its invite link and press **Share Jam** on the music
+  player. Friends on Banada are asked if they want to join, with a **Join** button on Home.
+- **Release Banada from Banada Admin:** the Health page shows what is new, asks once, and releases with a progress bar.
+  Banada Admin can be closed meanwhile, and a step that fails after publishing can be tried again by itself.
+- **Admin: Copy invite** (Health page) copies a ready-to-send message with the download link.
+- **Admin: set a friend's Minecraft name** yourself, under Usage > People.
+- **A Bot page in Banada Admin** (owner only): the music that's playing, where the bot posts, role menus and the
+  bot's settings, without opening the web panel. The Discord bot card moved there from Health.
+- **Movies & shows:** ask for something to watch from inside Banada, pick seasons, and see how far your requests
+  are. Sign in with Plex (the account you watch with). The owner approves or declines on the same page.
+- **Banada Panel can look after several servers:** they're listed down the side with what's running and on
+  which port, and it warns you if two would use the same one. Removing one from the list leaves its files alone.
+- **Update a server's Minecraft version safely** (Panel and Admin): see which mods are ready first; the world, mods
+  and settings are saved, and **Undo update** puts them all back.
+- **Make a new Minecraft server from Banada Panel or Admin:** pick Vanilla, Fabric, NeoForge or Paper and a
+  version, or start from a Modrinth pack, and it is downloaded and set up in its own folder.
+- **Banada Panel and Admin can back up your world by themselves:** every few hours while the server runs, keeping the
+  latest ones and one a day for a week. Off until you turn it on, under Backups. Backups you make are never deleted.
+- **A pop-up when a friend sits down at Igloo 21,** so you know when to pull up a chair. Switch it off in Settings,
+  under General. Do Not Disturb stops it too.
+
+### Changed
+- **Your buddy and its games are on one screen:** one menu holds your buddy, Polar Pulse, Igloo 21, Snow Run and
+  Brick by Brick, with the Pantry and the Snow Market as a pair on the right, and a click swaps what's under it.
+  Each game has its own colour and your buddy's name is in its glow. The Games tab and its Play button are gone.
+- **Igloo 21's buttons sit in the middle of the table:** Double, Hit, Stand, Split and Surrender, all one size,
+  at your own table, the friends' table and the hands of the day.
+
+### Fixed
+- **The Old Walrus's tusks are in front of its bow tie,** not behind it.
+- **The site server stays up when its update fails:** the one that was running is put back.
+- A world restore that fails part way (a full disk, say) now leaves your world as it was.
+- The Minecraft server's daily restart now happens while Banada Panel or Admin is minimized.
+- The server can no longer be started while a backup is being restored, and closing the app waits for that work.
+- **Packs show up right after you sign in**, or once you're let in. Before, they could stay missing for a long time.
+- **Request help copes with slow internet:** the download carries on where it got to instead of starting again, gives
+  up with a clear message if nothing arrives, and its bar no longer fills long before it's done. If it doesn't get
+  through, the person who runs Banada is told (needs the new site server and Banada Admin).
+
+## [0.31.0] - 2026-12-22
+
 ### Changed
 - **WinUtil's app list is much shorter:** the apps sit side by side in columns. Hold the mouse over one to read what
   it is, and press its arrow for the website.

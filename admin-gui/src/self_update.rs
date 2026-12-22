@@ -18,7 +18,10 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     time::{Duration, Instant},
 };
 
@@ -43,6 +46,7 @@ pub struct SelfUpdate {
     found: Arc<Mutex<Option<Found>>>,
     site: Arc<Mutex<Option<PathBuf>>>,
     started: bool,
+    again: Arc<AtomicBool>,
     /// "Later" was pressed for this version.
     dismissed: Option<String>,
 }
@@ -55,7 +59,7 @@ impl SelfUpdate {
             return;
         }
         self.started = true;
-        let (found, site, egui) = (self.found.clone(), self.site.clone(), egui.clone());
+        let (found, site, again, egui) = (self.found.clone(), self.site.clone(), self.again.clone(), egui.clone());
         std::thread::spawn(move || loop {
             let at = site.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let now = at.as_deref().and_then(look);
@@ -65,8 +69,18 @@ impl SelfUpdate {
                 egui.request_repaint();
             }
             drop(slot);
-            std::thread::sleep(Duration::from_secs(60));
+            for _ in 0..600 {
+                if again.swap(false, Ordering::Relaxed) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
         });
+    }
+
+    /// Look now rather than at the next minute (a release just ended).
+    pub fn look_again(&self) {
+        self.again.store(true, Ordering::Relaxed);
     }
 
     /// What to show, unless "Later" was pressed for it.

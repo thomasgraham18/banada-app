@@ -396,6 +396,12 @@ fn draw_pc(ui: &mut egui::Ui, pc: Option<&PcInfo>, t: u64) {
 /// "Installing Our SMP 1.0.4 failed 3 times".
 fn failed_line(item: &Item, name: &dyn Fn(&str) -> String) -> String {
     let What::Failed { pack, outcome, times } = &item.what else { return String::new() };
+    if outcome.action == "help" {
+        return match *times {
+            1 => "Request help didn't get through".into(),
+            n => format!("Request help didn't get through {n} times"),
+        };
+    }
     let verb = match outcome.action.as_str() {
         "update" => "Updating",
         "repair" => "Repairing",

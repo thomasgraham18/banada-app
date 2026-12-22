@@ -9,6 +9,8 @@ use banada_core::{
 
 use super::save::{Held, IglooSave, Today};
 
+pub mod holdem;
+
 pub const DAILY: u32 = 20;
 /// Instead of `DAILY` on a new buddy's first day.
 pub const WELCOME: u32 = 100;
@@ -291,7 +293,9 @@ pub fn fished(save: &mut IglooSave, fish: u32) -> u32 {
 /// The Old Walrus slides over some shells: once a day, to somebody who is
 /// out of them and has nothing on the table.
 pub fn walrus_would_help(save: &IglooSave) -> bool {
-    save.total() < WALRUS_BELOW && !save.today.walrus && !save.table.playing() && save.held.is_none_or(|h| h.shells == 0)
+    save.total() < WALRUS_BELOW && !save.today.walrus && !save.table.playing()
+        && save.held.is_none_or(|h| h.shells == 0)
+        && save.poker.hold.is_none_or(|h| h.shells == 0)
 }
 
 pub fn walrus(save: &mut IglooSave) -> bool {

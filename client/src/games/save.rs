@@ -29,6 +29,7 @@ use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 use super::{
     blackjack::Table,
     bricks::BrickSave,
+    holdem::PokerSave,
     pulse::world::Run,
     village::VillageSave,
     visits::{Entry, Guest},
@@ -69,6 +70,8 @@ pub struct Today {
     pub wished: bool,
     /// Bonuses of the friends' table.
     pub table_bonuses: u32,
+    /// Today's first solo game of Igloo Hold'em was counted.
+    pub poker_solo: bool,
 }
 
 /// The shells put down on one round of the friends' table, out of the purse
@@ -157,6 +160,8 @@ pub struct IglooSave {
     pub visited: Vec<String>,
     /// Brick by Brick.
     pub bricks: BrickSave,
+    /// Igloo Hold'em.
+    pub poker: PokerSave,
     /// The village decorations on Home.
     pub village: VillageSave,
     /// Sardines from the fishing hut in `week`.
@@ -170,12 +175,13 @@ pub struct IglooSave {
 
 impl IglooSave {
     /// Every shell that is the player's: the purse, a bet at the friends'
-    /// table (`held`) and what is set aside for the village while the site is
+    /// table (`held`), a seat at Hold'em's (`PokerSave::hold`) and what is set aside for the village while the site is
     /// asked (`VillageSave::pending`). Each hold is settled by its own answer.
     pub fn total(&self) -> u32 {
         self.shells
             .saturating_add(self.held.map_or(0, |h| h.shells))
             .saturating_add(self.village.pending.as_ref().map_or(0, |p| p.held))
+            .saturating_add(self.poker.hold.map_or(0, |h| h.shells))
     }
 
     /// What the purse shows, here and to the owner: the shells, with what is
@@ -342,6 +348,7 @@ impl Igloo {
         let mut new = IglooSave { gifts: save.gifts.clone(), visits: save.visits.clone(), hands_paid: save.hands_paid, last_paid: save.last_paid, muted: save.muted, edited: save.edited, ..IglooSave::default() };
         // What the village built is everybody's: it stays.
         new.village.built = save.village.built.clone();
+        new.poker = save.poker.after_wipe(everything);
         if !everything {
             new = IglooSave {
                 village: save.village.clone(),
@@ -633,6 +640,8 @@ mod tests {
         let igloo = Igloo::open(Some(dir.clone()), ID);
         assert_eq!((igloo.get().shells, &igloo.get().bricks, igloo.get().edited), (7, &BrickSave::default(), false));
         assert!(igloo.get().today.opened && !igloo.get().today.brick_first);
+        // Nor had it any ice chips.
+        assert!(igloo.get().owned.is_empty() && !igloo.get().uses(Item::IceChips));
         drop(igloo);
         fs::remove_dir_all(dir).unwrap();
     }
@@ -643,5 +652,7 @@ mod tests {
         let save: IglooSave = serde_json::from_str(text).unwrap();
         assert_eq!((save.shells, &save.owned, &save.out), (3, &vec![Item::Sled], &vec![Item::Sled]));
         assert_eq!(save.got_on, [(Item::Kite, "2027-03-02".to_owned())]);
+        let save: IglooSave = serde_json::from_str(r#"{"owned": ["ice_chips"]}"#).unwrap();
+        assert_eq!(save.owned, [Item::IceChips]);
     }
 }

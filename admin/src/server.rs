@@ -29,6 +29,8 @@
 //! * nobody can hold the server up: sockets time out when they stall
 //!   (`STALL`), one address gets only part of the request threads, and the
 //!   thread that hands requests out never waits for a client;
+//! * Polar Pulse's music pack (`/music.json`, `.sig`, `/music/<sha256>`) goes
+//!   only to approved apps, and to nobody at all while access control is off;
 //! * a PC or address the owner blocked by hand (`block`) gets `403` for
 //!   everything, whether access control is on or off;
 //! * only these URL shapes, everything else is `404` with a tiny body:
@@ -80,7 +82,7 @@ use crate::{
     error::{AdminError, Result},
     inbox,
     scan::is_link,
-    table, uploads,
+    holdem, table, uploads,
 };
 
 /// The port the Cloudflare Tunnel expects (`http://127.0.0.1:8787`).
@@ -245,6 +247,9 @@ const STRANGER_DIAG_PER_IP_PER_HOUR: u32 = 30;
 /// `POST /table` is a post per bet and pick, five friends an evening.
 const TABLE_PER_HOUR: u32 = 6000;
 const TABLE_PER_IP_PER_HOUR: u32 = 1500;
+/// `POST /holdem` is a post per move, six friends an evening.
+const HOLDEM_PER_HOUR: u32 = 6000;
+const HOLDEM_PER_IP_PER_HOUR: u32 = 1500;
 
 /// Signing in asks Discord a question each time, and a stranger may try.
 const AUTH_PER_HOUR: u32 = 200;
@@ -380,6 +385,10 @@ struct Shared {
     table: Option<table::Live>,
     /// `GET /table` questions held right now (`MAX_HELD`).
     watching: AtomicUsize,
+    /// The same three for `/holdem`, Igloo Hold'em's friends' table.
+    holdem_posts: Mutex<Posts>,
+    holdem: Option<holdem::Live>,
+    holdem_watching: AtomicUsize,
     /// And for `/auth/...`.
     auth_posts: Mutex<Posts>,
     discord_api: String,
@@ -527,6 +536,9 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         table: opts.inbox.as_ref().map(|dir| table::Live::open(dir, buddies::random)),
         table_posts: Mutex::default(),
         watching: AtomicUsize::new(0),
+        holdem: opts.inbox.as_ref().map(holdem::Live::open),
+        holdem_posts: Mutex::default(),
+        holdem_watching: AtomicUsize::new(0),
         inbox: opts.inbox,
         posts: Mutex::default(),
         help_posts: Mutex::default(),
@@ -814,9 +826,19 @@ enum Target {
     /// A release file in `app/`: `banada-<version>-setup.exe` or
     /// `banada-<version>-portable.zip`, the version a plain semantic version.
     AppFile(String),
+    /// `music.json` or `music.json.sig` (Polar Pulse's music pack).
+    Music(&'static str),
+    /// One of its files, `music/<sha256>`.
+    MusicFile(String),
 }
 
 impl Target {
+    /// The music pack is for approved friends only: it is not there at all
+    /// while access control is off (see `answer`).
+    fn friends_only(&self) -> bool {
+        matches!(self, Target::Music(_) | Target::MusicFile(_))
+    }
+
     /// Packs and their lists: only for approved apps when access control is
     /// on. The app-update feed, installers and the `games.json` stub (which
     /// only tells very old apps to update) stay open to all.
@@ -825,6 +847,7 @@ impl Target {
             Target::List(name) => *name == "catalog.json",
             Target::Manifest(_) | Target::CatalogSig | Target::ManifestSig(_) | Target::Blob(_) => true,
             Target::AppFeed(_) | Target::AppFile(_) => false,
+            Target::Music(_) | Target::MusicFile(_) => true,
         }
     }
 }
@@ -922,6 +945,9 @@ fn route(url: &str) -> Option<Target> {
             let ok = hash.len() == 64 && is_lower_hex(hash) && *prefix == &hash[..2];
             ok.then(|| Target::Blob((*hash).to_owned()))
         }
+        ["", "music.json"] => Some(Target::Music("music.json")),
+        ["", "music.json.sig"] => Some(Target::Music("music.json.sig")),
+        ["", "music", hash] => (hash.len() == 64 && is_lower_hex(hash)).then(|| Target::MusicFile((*hash).to_owned())),
         ["", "app", "latest.json"] => Some(Target::AppFeed("latest.json")),
         ["", "app", "latest.json.sig"] => Some(Target::AppFeed("latest.json.sig")),
         ["", "app", file] if is_release_file(file) => Some(Target::AppFile((*file).to_owned())),
@@ -989,6 +1015,12 @@ fn open_target(site: &Path, target: &Target) -> Option<(File, u64)> {
             let dir = site.join("app");
             plain_dir(&dir)?;
             dir.join(name)
+        }
+        Target::Music(name) => site.join(name),
+        Target::MusicFile(hash) => {
+            let dir = site.join("music");
+            plain_dir(&dir)?;
+            dir.join(hash)
         }
     };
     open_plain_file(&path)
@@ -1386,9 +1418,27 @@ fn people(shared: &Shared, dir: &Path, access: &access::Cached) -> People {
     People::load(dir, access)
 }
 
-/// `GET /table?had=<rev>`: the friends' table, held until it changes. For
-/// friends, like `/wait`. Returns (status, body bytes).
-fn answer_table(request: tiny_http::Request, shared: &Shared, head: bool) -> (u16, u64) {
+/// `people` for Hold'em: `None` while the accounts or the list of PCs can't
+/// be read. Its table is left alone then, rather than told there is nobody.
+fn holdem_people(shared: &Shared, dir: &Path, access: &access::Cached) -> Option<People> {
+    let mut list = access.try_get()?;
+    list.ids.retain(|id| !shared.blocked.as_ref().is_some_and(|b| b.refuses(Some(id), None)));
+    People::try_load(dir, list).ok()
+}
+
+/// `GET /table?had=<rev>` and `GET /holdem?had=<rev>`: a friends' table, held
+/// until it changes. For friends, like `/wait`. `watch` gets who asks (their
+/// key and their PC) and the revision to wait on, and answers in JSON;
+/// `most` are held at once, counted in `held`, and the rest are answered
+/// straight away with `later` (`watch`'s last word). Returns (status, body
+/// bytes).
+fn answer_held(
+    request: tiny_http::Request,
+    shared: &Shared,
+    head: bool,
+    held: (&AtomicUsize, usize),
+    watch: impl FnOnce(&str, &str, &Path, &access::Cached, &Lineup, Option<u64>, bool) -> std::result::Result<String, (u16, &'static str)>,
+) -> (u16, u64) {
     let refuse = |request: tiny_http::Request, status: u16, text: &str| {
         let bytes = send(request, status, head, &error_headers(), Body::Text(text), shared);
         (status, bytes)
@@ -1400,23 +1450,52 @@ fn answer_table(request: tiny_http::Request, shared: &Shared, head: bool) -> (u1
             return refuse(request, status, text);
         }
     };
-    let (Some(dir), Some(access), Some(lineup), Some(table)) = (&shared.inbox, &shared.access, &shared.lineup, &shared.table) else {
+    let (Some(dir), Some(access), Some(lineup)) = (&shared.inbox, &shared.access, &shared.lineup) else {
         return refuse(request, 404, "not found\n");
     };
     let had = request.url().split_once("?had=").and_then(|(_, rev)| rev.parse().ok()).filter(|_| !head);
-    let friends = lineup.table_friends(&people(shared, dir, access));
-    let held = had.map(|_| {
-        let others = shared.watching.fetch_add(1, Ordering::SeqCst);
-        (Waiting(&shared.watching), others)
+    let (count, most) = held;
+    let holding = had.map(|_| {
+        let others = count.fetch_add(1, Ordering::SeqCst);
+        (Waiting(count), others)
     });
-    let later = held.as_ref().is_some_and(|(_, others)| *others >= MAX_HELD);
-    let mut answer = table.watch(&key, &pc, friends, had.filter(|_| !later), &shared.stopping);
-    drop(held);
-    answer.later = later;
-    let text = serde_json::to_string(&answer).unwrap_or_default();
+    let later = holding.as_ref().is_some_and(|(_, others)| *others >= most);
+    let text = watch(&key, &pc, dir, access, lineup, had.filter(|_| !later), later);
+    drop(holding);
+    let text = match text {
+        Ok(text) => text,
+        Err((status, text)) => return refuse(request, status, text),
+    };
     let headers = [("Content-Type", "application/json; charset=utf-8".to_owned()), ("Cache-Control", "no-store".to_owned())];
     let bytes = send(request, 200, head, &headers, Body::Text(&text), shared);
     (200, bytes)
+}
+
+fn answer_table(request: tiny_http::Request, shared: &Shared, head: bool) -> (u16, u64) {
+    answer_held(request, shared, head, (&shared.watching, MAX_HELD), |key, pc, dir, access, lineup, had, later| {
+        let friends = lineup.table_friends(&people(shared, dir, access));
+        let mut answer = shared.table.as_ref().ok_or((404, "not found\n"))?.watch(key, pc, friends, had, &shared.stopping);
+        answer.later = later;
+        Ok(serde_json::to_string(&answer).unwrap_or_default())
+    })
+}
+
+fn answer_holdem(request: tiny_http::Request, shared: &Shared, head: bool) -> (u16, u64) {
+    const LATER: (u16, &str) = (503, "try again later\n");
+    if let (Some(dir), Some(access)) = (&shared.inbox, &shared.access) {
+        if holdem_people(shared, dir, access).is_none() {
+            let bytes = send(request, LATER.0, head, &error_headers(), Body::Text(LATER.1), shared);
+            return (LATER.0, bytes);
+        }
+    }
+    answer_held(request, shared, head, (&shared.holdem_watching, banada_core::holdem::MAX_HELD), |key, pc, dir, access, lineup, had, later| {
+        // The lineup's lock is let go before the table's is taken.
+        let friends = lineup.holdem_friends(&holdem_people(shared, dir, access).ok_or(LATER)?);
+        let holdem = shared.holdem.as_ref().ok_or((404, "not found\n"))?;
+        let mut answer = holdem.watch(key, pc, friends, had, &shared.stopping).ok_or(LATER)?;
+        answer.later = later;
+        Ok(serde_json::to_string(&answer).unwrap_or_default())
+    })
 }
 
 /// Count a post from `ip` (an IPv6 address with all of its /64); false when
@@ -1715,7 +1794,7 @@ fn answer_history(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     (200, bytes)
 }
 
-/// `POST /event`, `/report`, `/help`, `/buddies`, `/visit`, `/hands` or `/table` into the inbox. Returns (status, body bytes).
+/// `POST /event`, `/report`, `/help`, `/buddies`, `/visit`, `/hands`, `/table` or `/holdem` into the inbox. Returns (status, body bytes).
 fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     use crate::inbox::Post;
     let reply = |request: tiny_http::Request, status: u16, text: &str| {
@@ -1731,6 +1810,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Some("/hands") => Post::Hands,
         Some("/diag") => Post::Diag,
         Some("/table") => Post::Table,
+        Some("/holdem") => Post::Holdem,
         _ => return reply(request, 404, "not found\n"),
     };
     // The length must be given, and small, before anything is read.
@@ -1750,6 +1830,13 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     // stranger must not reach the owner's screen, or see the friends' names.
     // Checked before counting, so refused posts don't use up the hour.
     let (mut key, mut pc) = (String::new(), String::new());
+    // Before who asks is looked up: a list that can't be read must not read
+    // as "not approved" here.
+    if let (Post::Holdem, Some(dir), Some(access)) = (post, &shared.inbox, &shared.access) {
+        if holdem_people(shared, dir, access).is_none() {
+            return reply(request, 503, "try again later\n");
+        }
+    }
     // Whose log: a friend's (approved or signed in, also with access control
     // off) or a stranger's.
     let mut let_in = false;
@@ -1762,7 +1849,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         }
         Post::Event if allowed(shared, client.as_ref()) => {}
         Post::Event => return reply(request, 403, "not approved\n"),
-        Post::Help | Post::Buddies | Post::Visit | Post::Hands | Post::Table => match friend(shared, &request) {
+        Post::Help | Post::Buddies | Post::Visit | Post::Hands | Post::Table | Post::Holdem => match friend(shared, &request) {
             Ok(friend) => (key, pc) = (friend.key().to_owned(), friend.install_id),
             Err((status, text)) => {
                 let status = if post == Post::Buddies { unprompted(bearer(&request).is_some(), status) } else { status };
@@ -1781,6 +1868,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
             Post::Diag if let_in => (&shared.diag_posts, DIAG_PER_HOUR, DIAG_PER_IP_PER_HOUR),
             Post::Diag => (&shared.stranger_diag_posts, STRANGER_DIAG_PER_HOUR, STRANGER_DIAG_PER_IP_PER_HOUR),
             Post::Table => (&shared.table_posts, TABLE_PER_HOUR, TABLE_PER_IP_PER_HOUR),
+            Post::Holdem => (&shared.holdem_posts, HOLDEM_PER_HOUR, HOLDEM_PER_IP_PER_HOUR),
             Post::Event | Post::Report => (&shared.posts, POSTS_PER_HOUR, POSTS_PER_IP_PER_HOUR),
         };
         if !within_limits(counter, per_hour, per_ip, ip, now) {
@@ -1799,15 +1887,26 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
             Err(refused) => reply(request, refused.status(), "refused\n"),
         };
     }
-    if let (Post::Buddies | Post::Visit | Post::Hands | Post::Table, Some(client), Some(lineup), Some(access)) = (post, &client, &shared.lineup, &shared.access) {
-        let people = people(shared, dir, access);
+    if let (Post::Buddies | Post::Visit | Post::Hands | Post::Table | Post::Holdem, Some(client), Some(lineup), Some(access)) = (post, &client, &shared.lineup, &shared.access) {
+        let people = match post {
+            Post::Holdem => match holdem_people(shared, dir, access) {
+                Some(people) => people,
+                None => return reply(request, 503, "try again later\n"),
+            },
+            _ => people(shared, dir, access),
+        };
         if let (Post::Buddies, Some(table)) = (post, &shared.table) {
             lineup.set_at_table(table.sitting());
+        }
+        if let (Post::Buddies, Some(holdem)) = (post, &shared.holdem) {
+            let (sitting, tusk) = holdem.lineup();
+            lineup.set_holdem(sitting, tusk);
         }
         let answered = match post {
             Post::Visit => lineup.visit(&key, &body, &people, now),
             Post::Hands => lineup.hands(&key, &body, &people, now),
             Post::Table => table_post(shared, lineup, &key, &pc, &body, &people),
+            Post::Holdem => holdem_post(shared, lineup, &key, &pc, &body, &people),
             _ => lineup.post(&key, &pc, client.usage, &body, &people, now).inspect(|_| crate::discord::welcome(dir, lineup, &key, &people, now)),
         };
         return match answered {
@@ -1835,6 +1934,15 @@ fn table_post(shared: &Shared, lineup: &Lineup, key: &str, pc: &str, body: &[u8]
     let ask = banada_core::table::parse_ask(body).ok_or(inbox::Refused::Bad)?;
     let table = shared.table.as_ref().ok_or(inbox::Refused::Bad)?;
     let answer = table.ask(key, pc, lineup.table_friends(people), ask);
+    serde_json::to_string(&answer).map_err(|_| inbox::Refused::Bad)
+}
+
+/// `POST /holdem`: what `key` asks of Hold'em's table, and how it then stands.
+fn holdem_post(shared: &Shared, lineup: &Lineup, key: &str, pc: &str, body: &[u8], people: &People) -> std::result::Result<String, inbox::Refused> {
+    let ask = banada_core::holdem::parse_ask(body).ok_or(inbox::Refused::Bad)?;
+    let holdem = shared.holdem.as_ref().ok_or(inbox::Refused::Bad)?;
+    let friends = lineup.holdem_friends(people);
+    let answer = holdem.ask(key, pc, friends, ask).ok_or(inbox::Refused::Full)?;
     serde_json::to_string(&answer).map_err(|_| inbox::Refused::Bad)
 }
 
@@ -1877,8 +1985,23 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     if shared.inbox.is_some() && (request.url() == "/table" || request.url().starts_with("/table?")) {
         return answer_table(request, shared, head);
     }
-    let target = route(request.url());
-    if target.as_ref().is_some_and(Target::needs_approval) && !allowed(shared, client_info(&request).as_ref()) {
+    if shared.inbox.is_some() && (request.url() == "/holdem" || request.url().starts_with("/holdem?")) {
+        return answer_holdem(request, shared, head);
+    }
+    let mut target = route(request.url());
+    // Never to everyone: without access control there is no music pack.
+    // One look at the list for both questions, so it can't change in between.
+    let music = target.as_ref().is_some_and(Target::friends_only);
+    let list = shared.access.as_ref().filter(|_| music).map(|a| a.get());
+    if music && !list.as_ref().is_some_and(|a| a.on) {
+        target = None;
+    }
+    let client = client_info(&request);
+    let let_in = match &list {
+        Some(list) => list.allows(client.as_ref().map(|c| c.id.as_str())),
+        None => allowed(shared, client.as_ref()),
+    };
+    if target.as_ref().is_some_and(Target::needs_approval) && !let_in {
         let text = "this PC isn't approved to get packs; ask the owner to approve it\n";
         let bytes = send(request, 403, head, &error_headers(), Body::Text(text), shared);
         return (403, bytes);
@@ -1901,6 +2024,8 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         Target::AppFeed(_) => ("application/octet-stream", "no-cache"),
         // A version's files are never changed once released.
         Target::AppFile(_) => ("application/octet-stream", "public, max-age=31536000, immutable"),
+        // Friends only: no cache on the way may keep it for someone else.
+        Target::Music(_) | Target::MusicFile(_) => ("application/octet-stream", "private, no-store"),
     };
     let mut headers: Vec<(&str, String)> = vec![
         ("Content-Type", content_type.into()),
@@ -1932,6 +2057,17 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accounts_that_cant_be_read_are_not_nobody_to_holdem() {
+        let dir = std::env::temp_dir().join(format!("banada-holdem-people-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("accounts.json"), "{ nonsense").unwrap();
+        assert!(People::try_load(&dir, Default::default()).is_err());
+        std::fs::remove_file(dir.join("accounts.json")).unwrap();
+        assert!(People::try_load(&dir, Default::default()).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_buddy_moving_in_takes_its_village_things_along() {

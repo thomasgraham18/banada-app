@@ -43,7 +43,7 @@ const MOST_DAYS: u32 = 3_650;
 const MOST_FRIENDS: usize = 60;
 const MOST_THINGS: u32 = 1_000_000;
 
-const PAGES: [Page; 12] = [
+const PAGES: [Page; 13] = [
     Page::Home,
     Page::Activity,
     Page::CheckPc,
@@ -53,6 +53,7 @@ const PAGES: [Page; 12] = [
     Page::SnowRun,
     Page::PolarPulse,
     Page::Igloo21,
+    Page::Holdem,
     Page::Bricks,
     Page::Pantry,
     Page::SnowMarket,
@@ -153,7 +154,7 @@ impl App {
                 if self.covered() {
                     return Err("The first meeting covers every page. Make a buddy first: buddy <species> <stage> [hat].".into());
                 }
-                if matches!(page, Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Bricks | Page::Pantry | Page::SnowMarket) {
+                if matches!(page, Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Pantry | Page::SnowMarket) {
                     self.need_buddy()?;
                 }
                 self.go(page);
@@ -311,10 +312,45 @@ impl App {
                 self.go(Page::Igloo21);
                 self.test_state()
             }
+            "holdem" => {
+                self.need_buddy()?;
+                let states = crate::services::holdem::fake::STATES.iter().copied().chain(["live"]).collect::<Vec<_>>();
+                let state = one_of(first, &states, str::to_owned, "state")?;
+                self.games.test_holdem_friends(state, &mut self.settings, &mut self.friends);
+                // So that Home says who sits there, and shows the tusk.
+                self.friends.test_at_holdem(!matches!(state, "empty" | "off" | "live"));
+                self.go(Page::Holdem);
+                self.test_state()
+            }
+            "poker" => {
+                self.need_buddy()?;
+                let state = one_of(first, &crate::shell::games::Games::HOLDEM_STATES, |s| s.to_string(), "state")?;
+                self.games.test_holdem(state, &mut self.settings, &mut self.friends);
+                self.go(Page::Holdem);
+                self.test_state()
+            }
             // The crown of the hands of the day on the player and a friend.
             "crown" => {
                 self.need_buddy()?;
                 self.friends.test_crown(first != Some("off"));
+                self.test_state()
+            }
+            "jam" => {
+                self.need_buddy()?;
+                let link = "https://open.spotify.com/socialsession/uiTest";
+                match first {
+                    // Pasted as if the Share Jam button had been pressed.
+                    Some("host") => {
+                        self.jam.ask(std::time::Instant::now());
+                        self.jam.pasted(link, std::time::Instant::now());
+                    }
+                    Some("friend") => self.friends.test_jam(banada_core::jam::JamLink::parse(link))?,
+                    Some("off") => {
+                        self.jam.stop();
+                        self.friends.test_jam(None)?;
+                    }
+                    _ => return Err("jam <host|friend|off>, after friends <n>".into()),
+                }
                 self.test_state()
             }
             "winter" => {

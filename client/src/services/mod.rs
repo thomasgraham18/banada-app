@@ -17,8 +17,12 @@ pub mod friends;
 pub mod games_running;
 pub mod hands;
 pub mod help;
+pub mod holdem;
+pub mod jam;
+mod live;
 pub mod log;
 pub mod media;
+pub mod music;
 pub mod memories;
 pub mod notify;
 pub mod optins;
@@ -134,6 +138,14 @@ pub fn open_folder(dir: &std::path::Path) {
 pub fn open_link(target: &'static str) {
     if let Err(e) = std::process::Command::new("explorer.exe").arg(target).spawn() {
         log::error(format!("couldn't open {target}: {e}"));
+    }
+}
+
+/// Join a friend's Spotify Jam. A `JamLink` can only be a Jam's own https
+/// link. Not through Explorer, which mishandles an address with a `?`.
+pub fn open_jam(link: &banada_core::jam::JamLink) {
+    if let Err(e) = std::process::Command::new("rundll32.exe").arg("url.dll,FileProtocolHandler").arg(link.url()).spawn() {
+        log::error(format!("couldn't open the Jam link: {e}"));
     }
 }
 

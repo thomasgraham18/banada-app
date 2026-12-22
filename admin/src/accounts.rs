@@ -622,6 +622,17 @@ pub enum NotLinked {
 /// Link a Minecraft account (already looked up) to theirs. `Ok(true)`: it is
 /// new. One Minecraft account goes with one friend.
 pub fn set_minecraft(dir: &Path, id: &str, uuid: &str, name: &str, now: u64) -> std::io::Result<Result<bool, NotLinked>> {
+    link_minecraft(dir, id, uuid, name, Some(now))
+}
+
+/// The same from Banada Admin: the owner isn't held to the friend's limit, and
+/// it doesn't use up any of the friend's changes.
+pub fn set_minecraft_by_owner(dir: &Path, id: &str, uuid: &str, name: &str) -> std::io::Result<Result<bool, NotLinked>> {
+    link_minecraft(dir, id, uuid, name, None)
+}
+
+/// `counted`: when the friend changed it (`None`: the owner did).
+fn link_minecraft(dir: &Path, id: &str, uuid: &str, name: &str, counted: Option<u64>) -> std::io::Result<Result<bool, NotLinked>> {
     change(dir, |all| {
         let theirs = |a: &Account| a.minecraft.as_ref().and_then(|m| m.uuid.as_deref()) == Some(uuid);
         if all.accounts.iter().any(|(other, a)| other != id && theirs(a)) {
@@ -630,12 +641,14 @@ pub fn set_minecraft(dir: &Path, id: &str, uuid: &str, name: &str, now: u64) -> 
         let a = all.accounts.get_mut(id).ok_or_else(unknown)?;
         let same = theirs(a);
         let link = a.minecraft.get_or_insert_default();
-        link.changes.retain(|at| now.saturating_sub(*at) < NAME_WINDOW);
-        if !same {
-            if link.changes.len() >= NAME_CHANGES {
-                return Ok(Err(NotLinked::TooOften));
+        if let Some(now) = counted {
+            link.changes.retain(|at| now.saturating_sub(*at) < NAME_WINDOW);
+            if !same {
+                if link.changes.len() >= NAME_CHANGES {
+                    return Ok(Err(NotLinked::TooOften));
+                }
+                link.changes.push(now);
             }
-            link.changes.push(now);
         }
         (link.uuid, link.name) = (Some(uuid.to_owned()), Some(name.to_owned()));
         Ok(Ok(!same))
@@ -814,7 +827,16 @@ pub struct People {
 
 impl People {
     pub fn load(dir: &Path, access: Access) -> People {
-        let (accounts, labels) = (Accounts::read(dir).unwrap_or_default(), usage::load_labels(dir));
+        People::of(dir, access, Accounts::read(dir).unwrap_or_default())
+    }
+
+    /// `load`, but accounts that can't be read are an error, not "none".
+    pub fn try_load(dir: &Path, access: Access) -> Result<People, String> {
+        Ok(People::of(dir, access, Accounts::read(dir)?))
+    }
+
+    fn of(dir: &Path, access: Access, accounts: Accounts) -> People {
+        let labels = usage::load_labels(dir);
         let same_name = same_names(dir, &accounts, &labels);
         People { access, accounts, labels, same_name }
     }

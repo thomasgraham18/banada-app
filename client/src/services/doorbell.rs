@@ -45,6 +45,9 @@ pub struct Doorbell {
     started: bool,
     tx: Sender<Vec<Ring>>,
     rx: Receiver<Vec<Ring>>,
+    /// Ends a wait between two questions.
+    poke: Sender<()>,
+    poked: Option<Receiver<()>>,
     /// When the site last answered (seconds since start, 0 = never).
     last_answer: Arc<AtomicU64>,
     since: Instant,
@@ -76,7 +79,8 @@ impl Default for Doorbell {
 impl Doorbell {
     fn with(ask: Ask) -> Self {
         let (tx, rx) = mpsc::channel();
-        Doorbell { ask, started: false, tx, rx, last_answer: Arc::new(AtomicU64::new(0)), since: Instant::now() }
+        let (poke, poked) = mpsc::channel();
+        Doorbell { ask, started: false, tx, rx, poke, poked: Some(poked), last_answer: Arc::new(AtomicU64::new(0)), since: Instant::now() }
     }
 
     /// Start listening (once). `wake` is called when it rang.
@@ -84,11 +88,18 @@ impl Doorbell {
         if std::mem::replace(&mut self.started, true) {
             return;
         }
+        let Some(poked) = self.poked.take() else { return };
         let (ask, tx, last, since) = (self.ask.clone(), self.tx.clone(), self.last_answer.clone(), self.since);
-        let spawned = thread::Builder::new().name("doorbell".into()).spawn(move || listen(&ask, &tx, &last, since, &wake));
+        let spawned = thread::Builder::new().name("doorbell".into()).spawn(move || listen(&ask, &tx, &poked, &last, since, &wake));
         if let Err(e) = spawned {
             log::error(format!("doorbell: couldn't start: {e}"));
         }
+    }
+
+    /// Ask again now: this PC was just let in, and the site may have told us
+    /// to stay away for a while before that.
+    pub fn ask_again(&self) {
+        let _ = self.poke.send(());
     }
 
     /// What rang since the last call.
@@ -112,7 +123,7 @@ impl Doorbell {
     }
 }
 
-fn listen(ask: &Ask, tx: &Sender<Vec<Ring>>, last: &AtomicU64, since: Instant, wake: &dyn Fn()) {
+fn listen(ask: &Ask, tx: &Sender<Vec<Ring>>, poked: &Receiver<()>, last: &AtomicU64, since: Instant, wake: &dyn Fn()) {
     let mut had: Option<String> = None;
     let mut failures = 0usize;
     loop {
@@ -147,7 +158,14 @@ fn listen(ask: &Ask, tx: &Sender<Vec<Ring>>, last: &AtomicU64, since: Instant, w
                 pause
             }
         };
-        thread::sleep(pause.max(AT_MOST_EVERY.saturating_sub(asked.elapsed())));
+        thread::sleep(AT_MOST_EVERY.saturating_sub(asked.elapsed()));
+        let rest = pause;
+        match poked.recv_timeout(rest) {
+            // Several at once are one.
+            Ok(()) => while poked.try_recv().is_ok() {},
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => thread::sleep(rest),
+        }
     }
 }
 
@@ -155,6 +173,19 @@ fn listen(ask: &Ask, tx: &Sender<Vec<Ring>>, last: &AtomicU64, since: Instant, w
 mod tests {
     use super::*;
     use std::sync::Mutex;
+
+    #[test]
+    fn being_let_in_ends_a_long_wait() {
+        let (tx, rx) = mpsc::channel();
+        let mut bell = Doorbell::with(Arc::new(move |_: Option<&str>| {
+            let _ = tx.send(());
+            Heard::NoBell
+        }));
+        bell.start(|| {});
+        rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        bell.ask_again();
+        rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    }
 
     #[test]
     fn it_passes_on_what_rang_and_keeps_the_stamp() {

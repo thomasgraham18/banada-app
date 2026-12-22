@@ -350,6 +350,9 @@ pub struct Settings {
     /// The player turned off sending that id (stored this way round so a
     /// missing field means "send").
     pub skip_usage_id: bool,
+    /// A random id Plex knows this PC by, made at the first Plex sign-in (not
+    /// the install id, which works like a password).
+    pub plex_client_id: String,
     /// Closing the window quits Banada instead of keeping it in the tray
     /// (stored this way round so a missing field means "keep in the tray").
     pub quit_on_close: bool,
@@ -375,6 +378,9 @@ pub struct Settings {
     /// "Let buddies visit" is off (stored this way round so a missing field
     /// means "let them"): no visitors, and the buddy doesn't wander off.
     pub skip_visits: bool,
+    /// No word when a friend sits down at Igloo 21's friends' table (stored
+    /// this way round so a missing field means "say so").
+    pub skip_table_news: bool,
     /// No Windows pop-ups, no chat from the buddy. Ask `may_disturb`.
     pub do_not_disturb: bool,
     /// Opt-in: friends see this PC's card (processor, graphics, memory,
@@ -500,6 +506,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         prism_exe: take(&mut fields, "prism_exe"),
         install_id: take(&mut fields, "install_id"),
         skip_usage_id: take(&mut fields, "skip_usage_id"),
+        plex_client_id: take(&mut fields, "plex_client_id"),
         quit_on_close: take(&mut fields, "quit_on_close"),
         tray_hint_shown: take(&mut fields, "tray_hint_shown"),
         hide_from_discord: take(&mut fields, "hide_from_discord"),
@@ -509,6 +516,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         desk_buddy: take(&mut fields, "desk_buddy"),
         appear_offline: take(&mut fields, "appear_offline"),
         skip_visits: take(&mut fields, "skip_visits"),
+        skip_table_news: take(&mut fields, "skip_table_news"),
         do_not_disturb: take(&mut fields, "do_not_disturb"),
         share_pc_card: take(&mut fields, "share_pc_card"),
         share_pack_activity: take(&mut fields, "share_pack_activity"),
@@ -769,7 +777,7 @@ mod tests {
         let tmp = TempDir::new("presence");
         let s = Settings::default();
         assert!(!s.appear_offline && !s.do_not_disturb && s.may_disturb() && s.buddy_may_chat());
-        let s = Settings { appear_offline: true, do_not_disturb: true, ..s };
+        let s = Settings { appear_offline: true, do_not_disturb: true, skip_table_news: true, ..s };
         assert!(!s.may_disturb() && !s.buddy_may_chat());
         save(&tmp.0, &s).unwrap();
         assert_eq!(load(&tmp.0), Loaded::Ok(s));
@@ -841,6 +849,20 @@ mod tests {
         assert_eq!(s.buddy.feats, [Feat::Unpacked]);
         // It hatched before there were questions.
         assert_eq!(s.buddy.met, None);
+        save(&tmp.0, &s).unwrap();
+        assert_eq!(load(&tmp.0), Loaded::Ok(s));
+    }
+
+    /// A file from before Igloo Hold'em loads, and takes its hat and feats.
+    #[test]
+    fn a_buddy_from_before_holdem_still_loads() {
+        let tmp = TempDir::new("holdem");
+        fs::write(tmp.0.join(FILE), r#"{"buddy": {"name": "Biscuit", "hats": ["toque"], "wearing": "toque", "feats": ["unpacked"]}}"#).unwrap();
+        let Loaded::Ok(mut s) = load(&tmp.0) else { panic!("should load") };
+        assert_eq!((s.buddy.hats.as_slice(), s.buddy.feats.as_slice()), (&[Hat::Toque][..], &[Feat::Unpacked][..]));
+        s.buddy.hats.push(Hat::Visor);
+        s.buddy.wearing = Some(Hat::Visor);
+        s.buddy.feats.extend([Feat::DealtIn, Feat::CardShark, Feat::StoneFace, Feat::NorthernLights]);
         save(&tmp.0, &s).unwrap();
         assert_eq!(load(&tmp.0), Loaded::Ok(s));
     }

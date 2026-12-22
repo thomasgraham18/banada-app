@@ -196,27 +196,18 @@ impl Bricks {
         if visitors > 0 && rate > 0 {
             words.push_str(&format!(" · crew + {}", kit::plural(visitors, "visitor")));
         }
-        kit::split_row(
-            ui,
-            |ui| {
-                kit::eyebrow(ui, "Mini-games · idle");
-                kit::script_title(ui, "Brick by Brick", 46.0);
-            },
-            |ui| {
-                ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
-                    let galley = ui.painter().layout_job(kit::spaced_job(&count(save.bricks.bricks), mono(32.0), kit::pal::warm_white(), 0.04));
-                    let (rect, _) = ui.allocate_exact_size(vec2(galley.size().x + 40.0, galley.size().y), Sense::hover());
-                    let icon = Rect::from_center_size(pos2(rect.left() + 15.0, rect.center().y), Vec2::splat(30.0));
-                    brick_art::paint_icon(ui.painter(), icon, Icon::Brick, kit::accent());
-                    ui.painter().galley(pos2(rect.left() + 40.0, rect.top()), galley, kit::pal::warm_white());
-                    kit::mono_label(ui, &words, 11.0, kit::accent(), 0.1);
-                    purse(ui, save, None);
-                });
-            },
-        );
-        let nav = games_row(ui, Page::Bricks, Opened::of(&desk.settings.get().buddy), &desk.name());
-        ui.add_space(space::M);
+        title_row(ui, "Mini-games · idle", "Brick by Brick", |ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            let galley = ui.painter().layout_job(kit::spaced_job(&count(save.bricks.bricks), mono(32.0), kit::pal::warm_white(), 0.04));
+            let (rect, _) = ui.allocate_exact_size(vec2(galley.size().x + 40.0, galley.size().y), Sense::hover());
+            let icon = Rect::from_center_size(pos2(rect.left() + 15.0, rect.center().y), Vec2::splat(30.0));
+            brick_art::paint_icon(ui.painter(), icon, Icon::Brick, kit::accent());
+            ui.painter().galley(pos2(rect.left() + 40.0, rect.top()), galley, kit::pal::warm_white());
+            kit::mono_label(ui, &words, 11.0, kit::accent(), 0.1);
+            purse(ui, save, None);
+        });
+        let nav = menu(ui, Page::Bricks, &Who::of(desk.settings.get()));
+        ui.add_space(space::L);
         nav
     }
 

@@ -22,10 +22,15 @@ banada-ui = { path = "../ui" }
 mccp-core = { path = "../mccp-core" }
 mccp-panel = { path = "../mccp-panel" }
 eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "clipboard"] }
+# Role menus are written with emoji; egui only draws them with this.
+egui = { version = "0.37.0", default-features = false, features = ["monochrome_emoji_fonts"] }
 rfd = "0.18.0"
 dirs = "6"
 serde.workspace = true
 serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_JobObjects"] }
 
 [build-dependencies]
 winresource = "0.1"

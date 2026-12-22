@@ -33,7 +33,7 @@ const EDGE: f32 = 164.0;
 /// while a hand is played, the result after it.
 const STRIP: (f32, f32) = (262.0, 316.0);
 /// The page's top margin, and the gap and the row of buttons under the table.
-const UNDER: f32 = kit::PAGE_MARGIN_TOP + 80.0;
+const UNDER: f32 = kit::PAGE_MARGIN_TOP + 104.0;
 
 /// How many cards lie on the table so far.
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -591,7 +591,7 @@ impl Cards {
                 }
                 let over = shown.table.round.as_ref().filter(|r| r.over() && !busy && mode == Mode::Solo);
                 let change = over.map(result).filter(|r| !r.change.is_empty()).map(|r| (r.change, r.color));
-                nav = header_with(ui, Page::Igloo21, "Cards with the Old Walrus", "Igloo 21", &shown, (Opened::of(&desk.settings.get().buddy), &desk.name()), change.as_ref());
+                nav = header_with(ui, Page::Igloo21, "Cards with the Old Walrus", "Igloo 21", &shown, &Who::of(desk.settings.get()), change.as_ref());
                 if offered {
                     let modes = [Mode::Solo, Mode::Friends, Mode::Today];
                     let chosen = modes.iter().position(|m| *m == mode).unwrap_or(0);
@@ -692,22 +692,24 @@ impl Cards {
             let active = round.active().unwrap_or(0);
             let give_up = ready && rules::can_surrender(save);
             let (double, split) = (ready && rules::can_double(save), ready && rules::can_split(save));
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = space::M;
-                if kit::primary_button(ui, "Stand", ready) {
-                    self.act(desk, None, rules::stand);
-                }
-                if kit::secondary_button(ui, "Hit", ready) {
-                    self.act(desk, None, rules::hit);
-                }
-                if kit::secondary_button(ui, "Double", double) {
+            let wide = kit::move_width(ui, 5);
+            kit::centred_row(ui, "moves", |ui| {
+                ui.spacing_mut().item_spacing.x = space::S;
+                // Stand in the middle, where the eye already is.
+                if kit::move_button(ui, "Double", double, false, wide) {
                     self.act(desk, Some(stake), rules::double);
                 }
-                if kit::secondary_button(ui, "Split", split) {
+                if kit::move_button(ui, "Hit", ready, false, wide) {
+                    self.act(desk, None, rules::hit);
+                }
+                if kit::move_button(ui, "Stand", ready, true, wide) {
+                    self.act(desk, None, rules::stand);
+                }
+                if kit::move_button(ui, "Split", split, false, wide) {
                     self.act(desk, Some(stake), rules::split);
                     self.felt.split(active);
                 }
-                if kit::secondary_button(ui, "Surrender", give_up) {
+                if kit::move_button(ui, "Surrender", give_up, false, wide) {
                     self.act(desk, None, rules::surrender);
                 }
                 if self.purse.is_some() && ready {
@@ -719,7 +721,7 @@ impl Cards {
 
         if walrus_would_help(save) {
             let gift = WALRUS_TO.saturating_sub(save.total());
-            ui.horizontal(|ui| {
+            kit::centred_row(ui, "gift", |ui| {
                 ui.label(RichText::new("The Old Walrus noticed your empty purse.").font(text(14.0)).color(kit::pal::text()));
                 if kit::small_button(ui, &format!("Take {gift} shells"), true) {
                     self.helped = desk.igloo.update(walrus);
@@ -732,7 +734,7 @@ impl Cards {
 
     /// The walrus shows an ace: insurance, or even money for a blackjack.
     fn question(&mut self, ui: &mut egui::Ui, desk: &mut Desk, even: bool, cost: u32, time: f64) {
-        ui.horizontal_wrapped(|ui| {
+        kit::centred_row(ui, "question", |ui| {
             ui.spacing_mut().item_spacing.x = space::M;
             let mut answered = true;
             if kit::primary_button(ui, "No thanks", true) {
@@ -748,13 +750,13 @@ impl Cards {
                 self.answered = time;
                 ui.ctx().request_repaint();
             }
-            let words = if even {
-                "Pays 1 to 1 now, whatever it has.".to_owned()
-            } else {
-                format!("Pays {} if the walrus has a blackjack.", 2 * cost)
-            };
-            ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::text()));
         });
+        let words = if even {
+            "Pays 1 to 1 now, whatever it has.".to_owned()
+        } else {
+            format!("Pays {} if the walrus has a blackjack.", 2 * cost)
+        };
+        ui.vertical_centered(|ui| ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::text())));
     }
 
     fn bets(&mut self, ui: &mut egui::Ui, desk: &mut Desk, time: f64) {
@@ -778,7 +780,7 @@ impl Cards {
     fn chips(&mut self, ui: &mut egui::Ui, desk: &Desk) {
         let save = desk.igloo.get();
         let mut changed = false;
-        ui.horizontal_wrapped(|ui| {
+        kit::centred_row(ui, "chips", |ui| {
             ui.spacing_mut().item_spacing = vec2(space::S, space::S);
             for chip in [5u32, 25, 100] {
                 let enabled = self.treat.is_some() || self.bet + chip <= MAX_BET.min(save.shells);
@@ -817,13 +819,12 @@ impl Cards {
         if !rested {
             ui.ctx().request_repaint_after(Duration::from_secs_f64((REST - (time - self.felt.at)).max(0.0)));
         }
-        ui.horizontal(|ui| {
+        ui.vertical_centered(|ui| {
             // Coral: STAND is gone, so this is the one thing to do now.
             if kit::primary_button(ui, label, fine && rested) {
                 self.deal(desk, stake, rules::fresh_seed, time);
                 ui.ctx().request_repaint();
             }
-            ui.add_space(space::S);
             let words = match (self.treat, self.bet) {
                 (Some(t), _) => format!("Betting one {}. A win brings another.", t.label().to_lowercase()),
                 (None, 0) => format!("Put {MIN_BET} to {MAX_BET} shells on the table, or a treat."),

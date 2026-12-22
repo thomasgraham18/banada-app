@@ -52,6 +52,8 @@ pub enum Post {
     Hands,
     /// Igloo 21's friends' table: handled by `table`.
     Table,
+    /// `POST /holdem`: Igloo Hold'em's friends' table.
+    Holdem,
     /// The activity log: handled by `diag`.
     Diag,
 }
@@ -66,6 +68,7 @@ impl Post {
             Post::Visit => banada_core::visit::MAX_ASK_BYTES,
             Post::Hands => banada_core::hands::MAX_ASK_BYTES,
             Post::Table => banada_core::table::MAX_ASK_BYTES,
+            Post::Holdem => banada_core::holdem::MAX_ASK_BYTES,
             Post::Diag => crate::diag::MAX_BYTES,
         }
     }
@@ -74,7 +77,7 @@ impl Post {
 /// What an app did with a pack, and how it went.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Outcome {
-    /// "install", "update", "repair", "remove" or "download".
+    /// "install", "update", "repair", "remove", "download" or "help".
     pub action: String,
     /// The pack's version (after an install or update).
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -159,7 +162,8 @@ impl Refused {
     }
 }
 
-const ACTIONS: [&str; 5] = ["install", "update", "repair", "remove", "download"];
+/// "help" is a Request help that did or didn't get through.
+const ACTIONS: [&str; 6] = ["install", "update", "repair", "remove", "download", "help"];
 
 /// Check and store one post. `client` is who sent it (from the headers).
 pub fn accept(dir: &Path, post: Post, client: Option<&ClientInfo>, body: &[u8], now: u64) -> Result<(), Refused> {
@@ -209,7 +213,7 @@ pub fn accept(dir: &Path, post: Post, client: Option<&ClientInfo>, body: &[u8], 
         }
         Post::Help => crate::help::accept(dir, client, body, now),
         // The server answers these itself, with the lineup.
-        Post::Buddies | Post::Visit | Post::Hands | Post::Table | Post::Diag => Err(Refused::Bad),
+        Post::Buddies | Post::Visit | Post::Hands | Post::Table | Post::Holdem | Post::Diag => Err(Refused::Bad),
     }
 }
 

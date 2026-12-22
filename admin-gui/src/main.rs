@@ -5,6 +5,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod bot_page;
 mod buddies_page;
 mod buddy_editor;
 mod builder;
@@ -22,7 +23,10 @@ mod log;
 mod mcserver_page;
 mod minecraft_page;
 mod prism_page;
+mod release_card;
+mod release_run;
 mod mods_page;
+mod music_card;
 mod self_update;
 mod server_page;
 mod theme;
