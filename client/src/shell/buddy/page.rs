@@ -32,18 +32,16 @@ const BURST: f32 = 0.9;
 pub enum Tab {
     #[default]
     Today,
-    Games,
     Collection,
     About,
 }
 
 impl Tab {
-    const ALL: [Tab; 4] = [Tab::Today, Tab::Games, Tab::Collection, Tab::About];
+    const ALL: [Tab; 3] = [Tab::Today, Tab::Collection, Tab::About];
 
     fn label(self) -> &'static str {
         match self {
             Tab::Today => "Today",
-            Tab::Games => "Games",
             Tab::Collection => "Collection",
             Tab::About => "About",
         }
@@ -86,13 +84,6 @@ impl BuddyUi {
         self.rerolling = false;
     }
 
-    /// Back from a game: the page opens on Games, with that one chosen.
-    pub fn back_from(&mut self, game: Page) {
-        if let Some(i) = games::game_index(game) {
-            (self.tab, self.game) = (Tab::Games, i);
-        }
-    }
-
     /// `taken`: the animals other friends hold, once the site has said.
     /// `waving`: how a wave at a visit stands.
     #[allow(clippy::too_many_arguments)]
@@ -113,9 +104,11 @@ impl BuddyUi {
                 let save = settings.get().buddy.clone();
                 let subtitle = format!("{} {}", lines::nature(&dressed.buddy), together(save.days));
                 let opened = Opened::of(&save);
-                nav = kit::page_header_with(ui, Some("Your buddy"), &save.name, Some(&subtitle), |ui| games::shops(ui, Page::Buddy, opened));
+                nav = games::header_with(ui, Page::Buddy, "Your buddy", &save.name, igloo, (opened, &save.name), None);
+                ui.label(RichText::new(subtitle).font(text(15.0)).color(kit::pal::text_body()));
+                ui.add_space(space::M);
                 let chosen = self.tab as usize;
-                if let Some(i) = kit::segmented(ui, Tab::ALL.map(Tab::label), chosen, [kit::accent(); 4], true) {
+                if let Some(i) = kit::segmented(ui, Tab::ALL.map(Tab::label), chosen, [kit::accent(); 3], true) {
                     self.tab = Tab::ALL[i];
                     ui.ctx().request_repaint();
                 }
@@ -134,9 +127,6 @@ impl BuddyUi {
                             ui.add_space(space::M);
                             ui.label(RichText::new("Friends don't see your buddy: usage is off in Settings.").color(kit::pal::muted()));
                         }
-                    }
-                    Tab::Games => {
-                        nav = games::games_tab(ui, igloo, &dressed, opened, &save.name, &mut self.game).or(nav.take());
                     }
                     Tab::Collection => {
                         nav = keepsakes(ui, shelf, &dressed, &settings.get().buddy).or(nav.take());

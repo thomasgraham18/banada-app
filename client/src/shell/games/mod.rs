@@ -1,7 +1,7 @@
 //! The pages of the buddy's games: the Pantry, the Snow Market, Igloo 21 and
 //! Polar Pulse. Their rules are in `crate::games`; here is what is on screen
-//! and what they share: the purse at the top, and the way from one to the
-//! other.
+//! and what they share: the purse at the top, and the menu under it that the
+//! buddy's own page has too.
 
 mod bricks;
 mod cards;
@@ -19,7 +19,6 @@ use banada_ui::format::thousands;
 use banada_core::buddy::{Friend, NightBest, Stage};
 use banada_ui::{
     self as kit,
-    brick_art,
     buddy::{self as art, same_spot, Dressed, Hat},
     igloo_art::{self, Food},
     mono, space, text, text_strong, Item,
@@ -373,7 +372,8 @@ pub fn shells(ui: &mut egui::Ui, save: &IglooSave) {
 
 pub use market::{name_frame, trail};
 
-/// The pages the buddy's things are on, in the order they are listed.
+/// The pages the buddy's things are on, in the order the menu lists them
+/// after the buddy itself.
 pub const PLACES: [(Page, &str, &str); 6] = [
     (Page::PolarPulse, "Polar Pulse", "A music run over the ice"),
     (Page::Igloo21, "Igloo 21", "Cards with the Old Walrus"),
@@ -383,29 +383,13 @@ pub const PLACES: [(Page, &str, &str); 6] = [
     (Page::SnowMarket, "Snow Market", "Things for shells"),
 ];
 
-/// The first of `PLACES` are the games; the rest are the shops.
-const GAMES: usize = 4;
+/// How tall every title row is, so that the menu under it stays where it is
+/// from one place to the next.
+const TITLE_HEIGHT: f32 = 96.0;
 
-/// Where `page` is in the games' switch, if it is a game.
-pub fn game_index(page: Page) -> Option<usize> {
-    PLACES[..GAMES].iter().position(|(p, ..)| *p == page)
-}
-
-/// The four games as one switch, like the parts of the buddy's page. `chosen`
-/// is lit (none when it is no game's index). Returns the one clicked.
-fn game_switch(ui: &mut egui::Ui, chosen: usize) -> Option<usize> {
-    let names: [&str; GAMES] = std::array::from_fn(|i| PLACES[i].1);
-    kit::segmented(ui, names, chosen, [kit::accent(); GAMES], true)
-}
-
-/// Title, purse, and links to the other pages.
-fn header(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave, who: (Opened, &str)) -> Option<Nav> {
-    header_with(ui, here, eyebrow, title, save, who, None)
-}
-
-/// The same, with what the purse just gained or lost beside it.
-fn header_with(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave, (opened, buddy): (Opened, &str), change: Option<&(String, Color32)>) -> Option<Nav> {
-    let mut nav = None;
+/// A place's small line and its name, with `right` at the far end.
+pub fn title_row(ui: &mut egui::Ui, eyebrow: &str, title: &str, right: impl FnOnce(&mut egui::Ui)) {
+    let top = ui.cursor().top();
     kit::split_row(
         ui,
         |ui| {
@@ -413,83 +397,54 @@ fn header_with(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: 
             kit::script_title(ui, title, 46.0);
         },
         |ui| {
-            ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
-                ui.add_space(space::M);
-                purse(ui, save, change);
-            });
+            ui.with_layout(egui::Layout::top_down(egui::Align::Max), right);
         },
     );
-    if let Some(go) = games_row(ui, here, opened, buddy) {
-        nav = Some(go);
-    }
-    ui.add_space(space::M);
+    let used = ui.cursor().top() - top;
+    ui.add_space((TITLE_HEIGHT - used).max(0.0));
+}
+
+/// Title, purse, and the menu of the buddy's places.
+fn header(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave, who: (Opened, &str)) -> Option<Nav> {
+    header_with(ui, here, eyebrow, title, save, who, None)
+}
+
+/// The same, with what the purse just gained or lost beside it.
+pub(in crate::shell) fn header_with(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave, (opened, buddy): (Opened, &str), change: Option<&(String, Color32)>) -> Option<Nav> {
+    title_row(ui, eyebrow, title, |ui| {
+        ui.add_space(space::M);
+        purse(ui, save, change);
+    });
+    let nav = menu(ui, here, opened, buddy);
+    ui.add_space(space::L);
     nav
 }
 
-/// A colour of the running theme, asked for when drawn.
-type Colour = fn() -> Color32;
-
-/// The two shops, kept apart from the games on the right, each in its own colour.
-const SHOPS: [(Page, &str, Colour); 2] = [(Page::Pantry, "Pantry", kit::pal::amber), (Page::SnowMarket, "Snow Market", kit::pal::mint)];
-
-/// The row under a game page's title: the way back to the buddy and the games'
-/// switch on the left, the shops as boxes on the right. Snow Run shows it too.
-pub fn games_row(ui: &mut egui::Ui, here: Page, opened: Opened, buddy: &str) -> Option<Nav> {
-    let (games, shop) = kit::split_row(
-        ui,
-        |ui| {
-            let mut nav = None;
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(space::L, space::S);
-                ui.set_row_height(30.0);
-                if kit::link(ui, buddy, kit::accent(), true) {
-                    nav = Some(Nav::Go(Page::Buddy));
-                }
-                // A game not open yet leads to the buddy's page, which says when.
-                if let Some(i) = game_switch(ui, game_index(here).unwrap_or(GAMES)) {
-                    nav = Some(Nav::Go(PLACES[i].0));
-                }
-            });
-            nav
-        },
-        |ui| shops(ui, here, opened),
-    );
-    games.or(shop)
-}
-
-/// The shops' boxes, for the right end of a row.
-pub fn shops(ui: &mut egui::Ui, here: Page, opened: Opened) -> Option<Nav> {
-    // A right-to-left row: the last shop goes on first.
-    ui.spacing_mut().item_spacing.x = space::S;
-    let mut nav = None;
-    for (page, name, color) in SHOPS.iter().rev().filter(|(p, ..)| opened.has(*p)) {
-        if shop_box(ui, name, color(), *page == here) {
-            nav = Some(Nav::Go(*page));
-        }
-    }
-    nav
-}
-
-/// A square outlined box in the shop's colour, lit while you are in it.
-fn shop_box(ui: &mut egui::Ui, label: &str, color: Color32, here: bool) -> bool {
-    let galley = ui.painter().layout_job(kit::spaced_job(&label.to_uppercase(), kit::mono_bold(12.0), color, 0.12));
-    let text_width = galley.size().x - galley.job.sections[0].format.extra_letter_spacing;
-    let (rect, response) = ui.allocate_exact_size(vec2(text_width + 28.0, 32.0), if here { Sense::hover() } else { Sense::click() });
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, here, label));
-    let hover = ui.ctx().animate_bool_with_time(response.id, !here && response.hovered(), 0.12);
-    if ui.is_rect_visible(rect) {
-        let painter = ui.painter();
-        let fill = if here { 0.12 } else { 0.05 + 0.07 * hover };
-        painter.rect_filled(rect, 0, color.gamma_multiply(fill));
-        let (line, glow) = if here { (color, 0.8) } else { (color.gamma_multiply(0.7 + 0.3 * hover), 0.25 + 0.6 * hover) };
-        kit::paint::neon_rect(painter, rect, 1.5, line, glow);
-        painter.galley(rect.center() - vec2(text_width, galley.size().y) / 2.0, galley, color);
-    }
-    if here {
-        false
-    } else {
-        response.on_hover_cursor(CursorIcon::PointingHand).clicked()
-    }
+/// The buddy and its places in one menu, the same on each of them: a click
+/// swaps what is under it. The buddy goes by its name; the shops keep their
+/// own colours, and the Snow Market is only listed once it is open.
+pub fn menu(ui: &mut egui::Ui, here: Page, opened: Opened, buddy: &str) -> Option<Nav> {
+    let places: Vec<(Page, &str)> = std::iter::once((Page::Buddy, buddy))
+        .chain(PLACES.iter().map(|(page, name, _)| (*page, *name)))
+        .filter(|(page, _)| *page != Page::SnowMarket || opened.has(*page))
+        .collect();
+    let items: Vec<kit::MenuItem> = places
+        .iter()
+        .map(|&(page, label)| {
+            let color = match page {
+                Page::Pantry => kit::pal::amber(),
+                Page::SnowMarket => kit::pal::mint(),
+                _ => kit::accent(),
+            };
+            let enabled = opened.has(page);
+            // What each one is, or when it will open.
+            let about = PLACES.iter().find(|(p, ..)| *p == page).map(|(_, _, about)| (*about).to_owned());
+            let hint = if enabled { about } else { Some(Opened::when(page, buddy)) };
+            kit::MenuItem { label, color, enabled, hint }
+        })
+        .collect();
+    let chosen = places.iter().position(|(page, _)| *page == here).unwrap_or(0);
+    kit::menu(ui, &items, chosen).map(|i| Nav::Go(places[i].0))
 }
 
 /// Small mono capitals around a point.
@@ -528,48 +483,6 @@ fn grid<T>(ui: &mut egui::Ui, items: &[T], min: f32, most: usize, height: f32, m
         let at = all.min + vec2((i % per_row) as f32 * (each + space::M), (i / per_row) as f32 * (height + space::M));
         draw(ui, Rect::from_min_size(at, vec2(each, height)), i, item);
     }
-}
-
-/// The Games part of the buddy's page: a switch between the games, and the
-/// chosen one with its Play button.
-pub fn games_tab(ui: &mut egui::Ui, save: &IglooSave, dressed: &Dressed, opened: Opened, buddy: &str, chosen: &mut usize) -> Option<Nav> {
-    if let Some(i) = game_switch(ui, *chosen) {
-        *chosen = i;
-        ui.ctx().request_repaint();
-    }
-    ui.add_space(space::M);
-    let (page, name, about) = PLACES[(*chosen).min(GAMES - 1)];
-    let open = opened.has(page);
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 168.0), Sense::hover());
-    kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::accent().gamma_multiply(0.5), 0.2);
-    // Not open yet: faded, with when it will be.
-    let mut painter = ui.painter().clone();
-    if !open {
-        painter.set_opacity(0.4);
-    }
-    let painter = &painter;
-    let icon = Rect::from_center_size(pos2(rect.left() + 84.0, rect.center().y), Vec2::splat(104.0));
-    match page {
-        Page::PolarPulse => {
-            let color = floe_color(save, dressed);
-            igloo_art::paint_floe(painter, icon.center() + vec2(0.0, 6.0), 120.0, color, Default::default());
-        }
-        Page::Igloo21 => igloo_art::paint_item(painter, icon, Item::CardBacks),
-        Page::SnowRun => igloo_art::paint_item(painter, icon, Item::RunTrail),
-        _ => brick_art::paint_icon(painter, icon.shrink(10.0), brick_art::Icon::Brick, kit::accent()),
-    }
-    let left = rect.left() + 168.0;
-    painter.text(pos2(left, rect.top() + 38.0), Align2::LEFT_CENTER, name, text_strong(22.0), kit::pal::warm_white());
-    let about = if open { about.to_owned() } else { Opened::when(page, buddy) };
-    kit::paint::text_elided(painter, pos2(left, rect.top() + 68.0), &about, text(15.0), kit::pal::muted(), rect.right() - left - space::M);
-    let mut nav = None;
-    let button = Rect::from_min_max(pos2(left, rect.top() + 100.0), rect.max - Vec2::splat(space::M));
-    ui.scope_builder(egui::UiBuilder::new().max_rect(button), |ui| {
-        if kit::primary_button(ui, &format!("Play {name}"), open) {
-            nav = Some(Nav::Go(page));
-        }
-    });
-    nav
 }
 
 /// The floe has the buddy's own glow until other colours are bought.

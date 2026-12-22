@@ -29,7 +29,15 @@ Semantic Versioning.
 - **A pop-up when a friend sits down at Igloo 21,** so you know when to pull up a chair. Switch it off in Settings,
   under General. Do Not Disturb stops it too.
 
+### Changed
+- **Your buddy and its games are on one screen:** one menu holds your buddy, Polar Pulse, Igloo 21, Snow Run,
+  Brick by Brick, the Pantry and the Snow Market, and a click swaps what's under it. The Games tab and its Play
+  button are gone.
+- **Igloo 21's buttons sit in the middle of the table:** Double, Hit, Stand, Split and Surrender, all one size,
+  at your own table, the friends' table and the hands of the day.
+
 ### Fixed
+- **The Old Walrus's tusks are in front of its bow tie,** not behind it.
 - **The site server stays up when its update fails:** the one that was running is put back.
 - A world restore that fails part way (a full disk, say) now leaves your world as it was.
 - The Minecraft server's daily restart now happens while Banada Panel or Admin is minimized.

@@ -144,7 +144,7 @@ enum ButtonKind {
 /// The three buttons share one drawing: an outline, a mono label in
 /// capitals with wide letter spacing, a glow that grows on hover, and a
 /// focus ring for the keyboard. None of them is filled.
-fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind) -> bool {
+fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind, wide: Option<f32>) -> bool {
     let enabled = enabled && ui.is_enabled();
     let (font, spacing, height, pad, min_width, color, line) = match kind {
         ButtonKind::Primary => (mono_bold(14.0), 0.25, 42.0, 24.0, 120.0, crate::pal::coral(), 1.5),
@@ -156,7 +156,11 @@ fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind) -> bool {
     let galley = ui.painter().layout_job(job);
     // Letter spacing also follows the last letter; leave it out when centring.
     let text_width = galley.size().x - galley.job.sections[0].format.extra_letter_spacing;
-    let size = vec2((text_width + 2.0 * pad).max(min_width), height);
+    let size = match wide {
+        // One of a row of equals: all one height, whichever is coral.
+        Some(width) => vec2(width.max(text_width + 16.0), 42.0),
+        None => vec2((text_width + 2.0 * pad).max(min_width), height),
+    };
     let (rect, response) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
     // The words are painted, so they are named here: as written, not in capitals.
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
@@ -197,17 +201,51 @@ fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind) -> bool {
 /// coral, glowing. At most one per screen; use `secondary_button` or
 /// `small_button` for the rest.
 pub fn primary_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
-    button(ui, label, enabled, ButtonKind::Primary)
+    button(ui, label, enabled, ButtonKind::Primary, None)
 }
 
 /// Any other action: outlined in cyan, glowing under the mouse.
 pub fn secondary_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
-    button(ui, label, enabled, ButtonKind::Secondary)
+    button(ui, label, enabled, ButtonKind::Secondary, None)
 }
 
 /// A compact action inside a row or a banner.
 pub fn small_button(ui: &mut Ui, label: &str, enabled: bool) -> bool {
-    button(ui, label, enabled, ButtonKind::Small)
+    button(ui, label, enabled, ButtonKind::Small, None)
+}
+
+/// A move at the card table: every one as wide as the next, so a row of
+/// them sits evenly under the cards. `primary`: coral.
+pub fn move_button(ui: &mut Ui, label: &str, enabled: bool, primary: bool, width: f32) -> bool {
+    let kind = if primary { ButtonKind::Primary } else { ButtonKind::Secondary };
+    button(ui, label, enabled, kind, Some(width))
+}
+
+/// How wide each of `moves` buttons is, so that they fit in one row.
+pub fn move_width(ui: &Ui, moves: usize) -> f32 {
+    let gaps = space::S * moves.saturating_sub(1) as f32;
+    ((ui.available_width() - gaps) / moves.max(1) as f32).floor().min(116.0)
+}
+
+/// A row in the middle of the space there is. Its width is only known once it
+/// is laid out, so a row that changed is drawn over before it is shown.
+pub fn centred_row<R>(ui: &mut Ui, salt: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let id = ui.scope_id().with(("centred", salt));
+    let last: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
+    let pad = ((ui.available_width() - last) / 2.0).max(0.0);
+    let (inner, width) = ui
+        .horizontal(|ui| {
+            ui.add_space(pad);
+            let row = ui.scope(add);
+            (row.inner, row.response.rect.width())
+        })
+        .inner;
+    if (width - last).abs() > 0.5 {
+        ui.data_mut(|d| d.insert_temp(id, width));
+        ui.ctx().request_discard("a centred row changed width");
+        ui.ctx().request_repaint();
+    }
+    inner
 }
 
 /// Text that acts like a link: underlined on hover, dimmed when disabled.
@@ -263,6 +301,97 @@ pub fn segmented<const N: usize>(ui: &mut Ui, labels: [&str; N], chosen: usize, 
         }
     }
     ui.painter().rect_stroke(rect, 0, Stroke::new(1.0, crate::pal::muted().gamma_multiply(0.5)), StrokeKind::Inside);
+    clicked
+}
+
+/// One place in a `menu`.
+pub struct MenuItem<'a> {
+    pub label: &'a str,
+    /// Its fill when chosen.
+    pub color: Color32,
+    /// Not open yet: dimmed, and `hint` says when.
+    pub enabled: bool,
+    pub hint: Option<String>,
+}
+
+/// The same switch for a whole menu of places: one strip, the chosen one
+/// filled. The words close up before it breaks onto a second row. Returns the
+/// one clicked.
+pub fn menu(ui: &mut Ui, items: &[MenuItem], chosen: usize) -> Option<usize> {
+    let room = ui.available_width();
+    // The largest lettering that fits on one row: (size, spacing, least room
+    // beside a word).
+    let mut fitted = None;
+    for (size, spacing, least) in [(12.0, 0.08, 12.0), (11.0, 0.03, 10.0), (10.5, 0.0, 8.0)] {
+        let galleys: Vec<_> = items
+            .iter()
+            .map(|i| ui.painter().layout_job(spaced_job(&i.label.to_uppercase(), mono_bold(size), crate::pal::text(), spacing)))
+            .collect();
+        let words: f32 = galleys.iter().map(|g| g.size().x).sum();
+        let pad = ((room - words) / items.len().max(1) as f32).floor();
+        let fits = pad >= least;
+        // Too many even for the smallest: rows of the usual size.
+        if fitted.is_none() || fits {
+            fitted = Some((galleys, pad.clamp(least, 24.0)));
+        }
+        if fits {
+            break;
+        }
+    }
+    let (galleys, pad) = fitted?;
+    // Rows, as (first, past the last).
+    let mut rows = vec![(0, 0)];
+    let mut x = 0.0;
+    for (i, galley) in galleys.iter().enumerate() {
+        let width = galley.size().x + pad;
+        if x + width > room && x > 0.0 {
+            rows.push((i, i));
+            x = 0.0;
+        }
+        x += width;
+        if let Some(row) = rows.last_mut() {
+            row.1 = i + 1;
+        }
+    }
+    let height = 32.0;
+    let gap = 6.0;
+    let (all, _) = ui.allocate_exact_size(vec2(room, rows.len() as f32 * (height + gap) - gap), Sense::hover());
+    let mut clicked = None;
+    for (r, &(first, end)) in rows.iter().enumerate() {
+        let top = all.top() + r as f32 * (height + gap);
+        let mut x = all.left();
+        for i in first..end {
+            let item = &items[i];
+            let enabled = item.enabled && ui.is_enabled();
+            let side = Rect::from_min_size(egui::pos2(x, top), vec2(galleys[i].size().x + pad, height));
+            x += side.width();
+            let response = ui.interact(side, ui.scope_id().with(("menu", i)), if enabled { Sense::click() } else { Sense::hover() });
+            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, i == chosen, item.label));
+            let painter = ui.painter();
+            let text_color = if i == chosen {
+                painter.rect_filled(side, 0, item.color);
+                crate::pal::on_fill()
+            } else if !enabled {
+                crate::pal::muted().gamma_multiply(0.45)
+            } else {
+                if response.hovered() {
+                    painter.rect_filled(side, 0, item.color.gamma_multiply(0.10));
+                    ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+                }
+                // A place with a colour of its own shows it before it is chosen.
+                if item.color == accent() { crate::pal::muted() } else { item.color }
+            };
+            painter.galley_with_override_text_color(side.center() - galleys[i].size() / 2.0, galleys[i].clone(), text_color);
+            if enabled && response.clicked() && i != chosen {
+                clicked = Some(i);
+            }
+            if let Some(hint) = &item.hint {
+                response.on_hover_text(hint);
+            }
+        }
+        let strip = Rect::from_min_max(egui::pos2(all.left(), top), egui::pos2(x, top + height));
+        ui.painter().rect_stroke(strip, 0, Stroke::new(1.0, crate::pal::muted().gamma_multiply(0.5)), StrokeKind::Inside);
+    }
     clicked
 }
 

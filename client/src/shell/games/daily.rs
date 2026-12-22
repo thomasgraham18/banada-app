@@ -423,7 +423,7 @@ impl Daily {
         let free = !busy && !self.hands.busy();
         if round.asks && !busy {
             let (even, cost) = (round.even_money(), round.insurance().unwrap_or(0));
-            ui.horizontal_wrapped(|ui| {
+            kit::centred_row(ui, "question", |ui| {
                 ui.spacing_mut().item_spacing.x = space::M;
                 let mut play = None;
                 if kit::primary_button(ui, "No thanks", free) {
@@ -439,19 +439,24 @@ impl Daily {
                     self.answered = time;
                     self.play(ui, play);
                 }
-                let line = if even { "Pays 1 to 1 now, whatever it has.".to_owned() } else { format!("Pays {} if the walrus has a blackjack.", 2 * cost) };
-                words(ui, &line, kit::pal::text());
             });
+            let line = if even { "Pays 1 to 1 now, whatever it has.".to_owned() } else { format!("Pays {} if the walrus has a blackjack.", 2 * cost) };
+            ui.vertical_centered(|ui| words(ui, &line, kit::pal::text()));
             return;
         }
         let ready = free && !round.over() && rested;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = space::M;
-            if kit::primary_button(ui, "Stand", ready) {
-                self.play(ui, Play::Stand);
-            }
-            for (label, play) in [("Hit", Play::Hit), ("Double", Play::Double), ("Split", Play::Split), ("Surrender", Play::Surrender)] {
-                if kit::secondary_button(ui, label, ready && answer.can(play)) {
+        let wide = kit::move_width(ui, 5);
+        kit::centred_row(ui, "moves", |ui| {
+            ui.spacing_mut().item_spacing.x = space::S;
+            let can = |play| ready && answer.can(play);
+            for (label, play, on) in [
+                ("Double", Play::Double, can(Play::Double)),
+                ("Hit", Play::Hit, can(Play::Hit)),
+                ("Stand", Play::Stand, ready),
+                ("Split", Play::Split, can(Play::Split)),
+                ("Surrender", Play::Surrender, can(Play::Surrender)),
+            ] {
+                if kit::move_button(ui, label, on, play == Play::Stand, wide) {
                     self.play(ui, play);
                 }
             }
@@ -462,7 +467,7 @@ impl Daily {
         let most = answer.chips.min(MAX_BET) / MIN_BET * MIN_BET;
         self.bet = self.bet.min(most);
         // In one row, so that Deal is in sight where STAND was.
-        ui.horizontal_wrapped(|ui| {
+        kit::centred_row(ui, "chips", |ui| {
             ui.spacing_mut().item_spacing = vec2(space::S, space::S);
             for chip in CHIPS {
                 if cards::chip_button(ui, chip, "chips", self.bet + chip <= most) {
