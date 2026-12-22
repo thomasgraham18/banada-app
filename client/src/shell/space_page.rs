@@ -38,6 +38,8 @@ pub struct SpacePage {
     ticked: [bool; 4],
     /// Asking "are you sure?".
     asking: bool,
+    /// Measuring the ticked things again, before asking.
+    checking: Option<Receiver<Vec<(Junk, Measure)>>>,
     cleaning: Option<Receiver<Cleared>>,
     cleared: Option<Cleared>,
 }
@@ -48,6 +50,7 @@ impl SpacePage {
         if self.cleaning.is_none() {
             self.ticked = Default::default();
             self.asking = false;
+            self.checking = None;
             self.cleared = None;
         }
     }
@@ -56,6 +59,8 @@ impl SpacePage {
         self.cancel.store(true, Ordering::Relaxed);
         self.cancel = Arc::default();
         self.junk = Default::default();
+        self.asking = false;
+        self.checking = None;
         self.places.clear();
         self.looking = Some(services::space::look(ctx, prism_exe, self.cancel.clone()));
         self.looked = true;
@@ -88,6 +93,19 @@ fn picked(page: &SpacePage) -> (Vec<Junk>, u64) {
 
 pub fn show(ui: &mut egui::Ui, page: &mut SpacePage, prism_exe: Option<std::path::PathBuf>) {
     page.hear();
+    if let Some(rx) = &page.checking {
+        match rx.try_recv() {
+            Ok(sizes) => {
+                for (junk, size) in sizes {
+                    page.junk[junk as usize] = Some(size);
+                }
+                page.checking = None;
+                page.asking = true;
+            }
+            Err(TryRecvError::Empty) => {}
+            Err(TryRecvError::Disconnected) => page.checking = None,
+        }
+    }
     if let Some(rx) = &page.cleaning {
         match rx.try_recv() {
             Ok(done) => {
@@ -105,15 +123,15 @@ pub fn show(ui: &mut egui::Ui, page: &mut SpacePage, prism_exe: Option<std::path
     }
     egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
         kit::page_scroll(ui, |ui| {
-            let subtitle = "What's filling your drives, and what you can safely clear. Nothing is deleted unless you tick it.";
-            let free = page.looking.is_none() && page.cleaning.is_none();
+            let subtitle = "What's filling your drives, and what you can clear. Nothing is deleted unless you tick it.";
+            let free = page.looking.is_none() && page.cleaning.is_none() && page.checking.is_none();
             if kit::page_header(ui, "Disk space", Some(subtitle), |ui| kit::secondary_button(ui, "Look again", free)) {
                 page.cleared = None;
                 page.look(ui.ctx(), prism_exe.clone());
             }
             drives(ui, &page.drives);
             ui.add_space(space::L);
-            kit::section_label(ui, "SAFE TO CLEAR");
+            kit::section_label(ui, "THINGS YOU CAN CLEAR");
             ui.add_space(space::S);
             cleaner(ui, page);
             ui.add_space(space::L);
@@ -144,7 +162,7 @@ fn drives(ui: &mut egui::Ui, drives: &[Disk]) {
 }
 
 fn cleaner(ui: &mut egui::Ui, page: &mut SpacePage) {
-    let busy = page.cleaning.is_some();
+    let busy = page.cleaning.is_some() || page.checking.is_some();
     kit::card(ui, |ui| {
         ui.set_width(ui.available_width());
         for junk in Junk::ALL {
@@ -179,11 +197,12 @@ fn cleaner(ui: &mut egui::Ui, page: &mut SpacePage) {
         if busy {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(RichText::new("Clearing…").color(kit::MUTED));
+                ui.label(RichText::new(if page.cleaning.is_some() { "Clearing…" } else { "Checking the sizes again…" }).color(kit::MUTED));
             });
         } else if page.asking && !ticked.is_empty() {
             let names: Vec<_> = ticked.iter().map(|j| j.title().to_lowercase()).collect();
-            let question = format!("Delete {} ({})? This can't be undone.", names.join(", "), human_size(bytes));
+            let files = ticked.iter().filter_map(|j| page.junk[*j as usize]).map(|m| m.files).sum::<u64>();
+            let question = format!("Delete {} ({}, {})? This can't be undone.", names.join(", "), human_size(bytes), plural(files as usize, "file"));
             ui.label(RichText::new(question).font(text_medium(16.0)).color(kit::WARN));
             ui.add_space(space::S);
             ui.horizontal(|ui| {
@@ -201,7 +220,7 @@ fn cleaner(ui: &mut egui::Ui, page: &mut SpacePage) {
             let label = if ticked.is_empty() { "Clear ticked".to_owned() } else { format!("Clear {}…", human_size(bytes)) };
             // Not while sizes are still coming in: the question must be right.
             if kit::primary_button(ui, &label, !ticked.is_empty() && page.looking.is_none()) {
-                page.asking = true;
+                page.checking = Some(services::space::recheck(ui.ctx(), ticked));
             }
         }
         if let Some(done) = page.cleared {
@@ -209,7 +228,7 @@ fn cleaner(ui: &mut egui::Ui, page: &mut SpacePage) {
             let mut words = format!("Freed {}.", human_size(done.freed.bytes));
             if done.left > 0 {
                 let was = if done.left == 1 { "was" } else { "were" };
-                words.push_str(&format!(" {} {was} in use and stayed.", plural(done.left as usize, "file")));
+                words.push_str(&format!(" {} couldn't be deleted and {was} left, usually because something is using it.", plural(done.left as usize, "file")));
             }
             ui.label(RichText::new(words).color(kit::OK));
         }

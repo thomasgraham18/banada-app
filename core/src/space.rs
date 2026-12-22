@@ -121,7 +121,9 @@ impl CleanDir {
                 return None;
             }
         }
-        Some(dir)
+        // The exact form of the path: on Windows the usual one drops a dot or
+        // space at the end of a name, which could mean a different file.
+        fs::canonicalize(dir).ok()
     }
 }
 
@@ -185,24 +187,33 @@ pub fn clear(target: &CleanDir, age: Option<Duration>, now: SystemTime) -> Clear
     let mut done = Cleared::default();
     let Some(dir) = target.resolve() else { return done };
     let due: Vec<_> = due(&dir, age, now).collect();
-    for (path, meta) in due {
-        remove(&path, &meta, &mut done);
+    for (path, _) in due {
+        // Looked at again: it may have come into use since the list was made.
+        let Ok(meta) = fs::symlink_metadata(&path) else { continue };
+        if !is_redirect(&meta) && age.is_none_or(|age| untouched(&path, &meta, age, now)) {
+            remove(&path, &meta, age.map(|age| (age, now)), &mut done);
+        }
     }
     done
 }
 
-fn remove(path: &Path, meta: &Metadata, done: &mut Cleared) {
+fn remove(path: &Path, meta: &Metadata, keep_new: Option<(Duration, SystemTime)>, done: &mut Cleared) {
     if meta.is_dir() {
         // Looked at again right before going in, in case it was swapped.
         if fs::symlink_metadata(path).map_or(true, |m| is_redirect(&m) || !m.is_dir()) {
             return;
         }
         for (inside, meta) in entries(path) {
-            remove(&inside, &meta, done);
+            remove(&inside, &meta, keep_new, done);
         }
         // Only goes once it is empty.
         let _ = fs::remove_dir(path);
     } else {
+        // Written to while the rest was being cleared: it stays.
+        if keep_new.is_some_and(|(age, now)| fs::symlink_metadata(path).map_or(true, |m| !untouched(path, &m, age, now))) {
+            done.left += 1;
+            return;
+        }
         let bytes = on_disk(meta);
         match fs::remove_file(path) {
             Ok(()) => done.freed.add(Measure { bytes, files: 1 }),
@@ -317,6 +328,19 @@ mod tests {
         let root = tmp.0.ancestors().last().unwrap().to_path_buf();
         assert_eq!(CleanDir { base: root, sub: "tmp" }.resolve(), None);
         assert_eq!(CleanDir { base: PathBuf::from("relative"), sub: "cache" }.resolve(), None);
+    }
+
+    /// Windows reads `x.` as `x` unless the path is in its exact form.
+    #[cfg(windows)]
+    #[test]
+    fn a_name_ending_in_a_dot_is_not_its_neighbour() {
+        let tmp = Tmp::new("dot");
+        let plain = tmp.file("app/cache/x", 1);
+        let exact = fs::canonicalize(tmp.0.join("app/cache")).unwrap();
+        fs::write(exact.join("x."), [0; 2]).unwrap();
+        let done = clear(&tmp.cache(), None, SystemTime::now());
+        assert_eq!(done, Cleared { freed: Measure { bytes: 3, files: 2 }, left: 0 });
+        assert!(!plain.exists());
     }
 
     #[test]

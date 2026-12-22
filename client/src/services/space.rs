@@ -26,6 +26,17 @@ const TEMP_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// How many of a place's biggest things are listed.
 const BIGGEST: usize = 8;
 
+/// How long ago Windows started (with fast startup, the last full restart).
+fn uptime() -> Duration {
+    #[cfg(windows)]
+    {
+        // SAFETY: takes nothing and only returns a number.
+        Duration::from_millis(unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() })
+    }
+    #[cfg(not(windows))]
+    Duration::ZERO
+}
+
 /// Something that can be cleared.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Junk {
@@ -51,14 +62,17 @@ impl Junk {
     pub fn consequence(self) -> &'static str {
         match self {
             Junk::Shaders => "Games start slower and may stutter for a while as they rebuild it, and it fills up again as you play. Close your games first.",
-            Junk::Temp => "Only things untouched for a week. An installer you paused long ago might have to download again.",
+            Junk::Temp => "Only things untouched for a week, from before the PC last started. A file you opened straight from a zip and saved changes to may be in here, and an installer you paused might download again.",
             Junk::Crashes => "If a game or app has been crashing, this is the record of it. Those crashes can't be looked into afterwards.",
             Junk::RecycleBin => "Everything in it, from every drive, is gone for good.",
         }
     }
 
+    /// How long something must have been left alone to be taken. Temporary
+    /// files must also be from before the PC started: a program that has been
+    /// running for weeks may still be using what it unpacked back then.
     fn age(self) -> Option<Duration> {
-        (self == Junk::Temp).then_some(TEMP_AGE)
+        (self == Junk::Temp).then(|| TEMP_AGE.max(uptime()))
     }
 
     /// Its folders, given the player's `AppData\Local`.
@@ -245,6 +259,21 @@ pub fn look(ctx: &egui::Context, prism_exe: Option<PathBuf>, cancel: Arc<AtomicB
     rx
 }
 
+/// Measure these again, right before asking about them: what is in them may
+/// have changed since the page was first looked at.
+pub fn recheck(ctx: &egui::Context, ticked: Vec<Junk>) -> Receiver<Vec<(Junk, Measure)>> {
+    let (tx, rx) = mpsc::channel();
+    let ctx = ctx.clone();
+    thread::spawn(move || {
+        let local = local_data();
+        let cancel = AtomicBool::new(false);
+        let sizes = ticked.into_iter().map(|j| (j, measure_junk(j, local.as_deref(), &cancel))).collect();
+        let _ = tx.send(sizes);
+        ctx.request_repaint();
+    });
+    rx
+}
+
 /// Clear what the player ticked. Sends one total when done.
 pub fn clean(ctx: &egui::Context, ticked: Vec<Junk>) -> Receiver<Cleared> {
     let (tx, rx) = mpsc::channel();
@@ -333,6 +362,6 @@ mod tests {
             }
         }
         assert_eq!(all.len(), 14);
-        assert_eq!(Junk::Temp.age(), Some(TEMP_AGE));
+        assert!(Junk::Temp.age().is_some_and(|a| a >= TEMP_AGE));
     }
 }
