@@ -1,10 +1,13 @@
 //! One screen per game at the shared table. A new game: a `Screen`, and its
-//! line in `screen`.
+//! line in `screen` with a `Look` and its picture. The game room's tiles and
+//! the vote come from that line; nothing else needs changing.
 
 use banada_core::gamenight_result::NightGame;
 use banada_ui::buddy::Dressed;
-use eframe::egui::{self, Color32};
+use eframe::egui::{self, Color32, Painter, Rect};
 use serde_json::Value;
+
+use super::super::pictures;
 
 mod fleet;
 mod cards;
@@ -53,16 +56,18 @@ pub trait Screen {
 pub struct Look {
     pub about: &'static str,
     pub color: fn() -> Color32,
+    /// A simple line drawing for its tile, fitted into the rect.
+    pub picture: fn(&Painter, Rect, Color32),
 }
 
 /// `None`: this app has no screen for it, so it is not offered.
 pub fn screen(game: NightGame) -> Option<(Look, Box<dyn Screen>)> {
     match game {
-        NightGame::FourInARow => Some((Look { about: "Drop ice blocks and line up four. Two players.", color: banada_ui::pal::cyan }, Box::new(four::Icefall::default()))),
-        NightGame::Fleet => Some((Look { about: "Hide creatures under the ice and drill for the other side's. Two players.", color: banada_ui::pal::violet }, Box::new(fleet::Lake::default()))),
-        NightGame::Cards => Some((Look { about: "Match colour or number, and empty your hand before the storm. Two to six players.", color: banada_ui::pal::violet }, Box::new(cards::Whiteout::default()))),
-        NightGame::Dice => Some((Look { about: "Hide your dice, lie about them, call the liar. Two to six players.", color: banada_ui::pal::violet }, Box::new(dice::ColdBluff::default()))),
-        NightGame::Draw => Some((Look { about: "Draw in the snow while friends guess. Made for a call.", color: banada_ui::pal::amber }, Box::new(draw::Doodle::default()))),
+        NightGame::FourInARow => Some((Look { about: "Drop ice blocks and line up four. Two players.", color: banada_ui::pal::cyan, picture: pictures::four_in_a_row }, Box::new(four::Icefall::default()))),
+        NightGame::Fleet => Some((Look { about: "Hide creatures under the ice and drill for the other side's. Two players.", color: banada_ui::pal::violet, picture: pictures::fleet }, Box::new(fleet::Lake::default()))),
+        NightGame::Cards => Some((Look { about: "Match colour or number, and empty your hand before the storm. Two to six players.", color: banada_ui::pal::violet, picture: pictures::whiteout }, Box::new(cards::Whiteout::default()))),
+        NightGame::Dice => Some((Look { about: "Hide your dice, lie about them, call the liar. Two to six players.", color: banada_ui::pal::violet, picture: pictures::cold_bluff }, Box::new(dice::ColdBluff::default()))),
+        NightGame::Draw => Some((Look { about: "Draw in the snow while friends guess. Made for a call.", color: banada_ui::pal::amber, picture: pictures::doodle }, Box::new(draw::Doodle::default()))),
         _ => None,
     }
 }

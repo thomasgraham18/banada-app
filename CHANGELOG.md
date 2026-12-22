@@ -13,10 +13,13 @@ Semantic Versioning.
 - **Cold Bluff:** hide your dice, bluff about them and call the liar, while your buddy struggles to keep a straight face.
 - **Snow Doodle:** draw in the snow while friends on a call guess the word.
 - **Icefall:** drop ice blocks and line up four, against a friend or a buddy. The winner's buddy dances on the pile.
-  Find it under Game Night.
+  Find it in Mr. Walrus's game room.
 - **Game Night:** pick an evening and the Banada bot posts it in Discord. Everyone's buddies gather round one table,
   you vote on Igloo Hold'em or Igloo 21, and the winner's buddy wears the Night Crown until the next one. Turning up
   and playing earns shells, and so does your first game against the buddies each day. Needs the new site server and bot.
+
+### Changed
+- The games menu is a row of picture tiles. Igloo 21, Igloo Hold'em and the table games are in Mr. Walrus's game room.
 
 ### Fixed
 - In the smallest window, **Request help** no longer covers the sidebar's last lines.

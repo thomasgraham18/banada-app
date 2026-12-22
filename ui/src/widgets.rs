@@ -327,7 +327,7 @@ const MENU_APART: f32 = 24.0;
 /// The same switch for a whole menu of places: one strip, the chosen one
 /// filled, and the last `apart` items as a strip of their own at the right
 /// end. The words close up before anything breaks onto a second row. Returns
-/// the one clicked.
+/// the one clicked, the chosen one too.
 pub fn menu(ui: &mut Ui, items: &[MenuItem], chosen: usize, apart: usize) -> Option<usize> {
     let room = ui.available_width();
     // The largest lettering that fits on one row: (size, spacing, least room
@@ -404,7 +404,7 @@ pub fn menu(ui: &mut Ui, items: &[MenuItem], chosen: usize, apart: usize) -> Opt
             item.color
         };
         painter.galley_with_override_text_color(side.center() - galleys[i].size() / 2.0, galleys[i].clone(), text_color);
-        if enabled && response.clicked() && i != chosen {
+        if enabled && response.clicked() {
             clicked = Some(i);
         }
         if let Some(hint) = &item.hint {
