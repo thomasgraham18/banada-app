@@ -31,6 +31,8 @@
 //!   thread that hands requests out never waits for a client;
 //! * Polar Pulse's music pack (`/music.json`, `.sig`, `/music/<sha256>`) goes
 //!   only to approved apps, and to nobody at all while access control is off;
+//!   the owner's Snow Market things (`/stall.json`, `.sig`, `/stall/<sha256>`)
+//!   the same;
 //! * a PC or address the owner blocked by hand (`block`) gets `403` for
 //!   everything, whether access control is on or off;
 //! * only these URL shapes, everything else is `404` with a tiny body:
@@ -851,13 +853,17 @@ enum Target {
     Music(&'static str),
     /// One of its files, `music/<sha256>`.
     MusicFile(String),
+    /// `stall.json` or `stall.json.sig` (the owner's own Snow Market things).
+    Stall(&'static str),
+    /// One of their pictures, `stall/<sha256>`.
+    StallFile(String),
 }
 
 impl Target {
-    /// The music pack is for approved friends only: it is not there at all
-    /// while access control is off (see `answer`).
+    /// The music pack and the stall are for approved friends only: they are
+    /// not there at all while access control is off (see `answer`).
     fn friends_only(&self) -> bool {
-        matches!(self, Target::Music(_) | Target::MusicFile(_))
+        matches!(self, Target::Music(_) | Target::MusicFile(_) | Target::Stall(_) | Target::StallFile(_))
     }
 
     /// Packs and their lists: only for approved apps when access control is
@@ -868,7 +874,7 @@ impl Target {
             Target::List(name) => *name == "catalog.json",
             Target::Manifest(_) | Target::CatalogSig | Target::ManifestSig(_) | Target::Blob(_) => true,
             Target::AppFeed(_) | Target::AppFile(_) => false,
-            Target::Music(_) | Target::MusicFile(_) => true,
+            Target::Music(_) | Target::MusicFile(_) | Target::Stall(_) | Target::StallFile(_) => true,
         }
     }
 }
@@ -969,6 +975,9 @@ fn route(url: &str) -> Option<Target> {
         ["", "music.json"] => Some(Target::Music("music.json")),
         ["", "music.json.sig"] => Some(Target::Music("music.json.sig")),
         ["", "music", hash] => (hash.len() == 64 && is_lower_hex(hash)).then(|| Target::MusicFile((*hash).to_owned())),
+        ["", "stall.json"] => Some(Target::Stall("stall.json")),
+        ["", "stall.json.sig"] => Some(Target::Stall("stall.json.sig")),
+        ["", "stall", hash] => (hash.len() == 64 && is_lower_hex(hash)).then(|| Target::StallFile((*hash).to_owned())),
         ["", "app", "latest.json"] => Some(Target::AppFeed("latest.json")),
         ["", "app", "latest.json.sig"] => Some(Target::AppFeed("latest.json.sig")),
         ["", "app", file] if is_release_file(file) => Some(Target::AppFile((*file).to_owned())),
@@ -1040,6 +1049,12 @@ fn open_target(site: &Path, target: &Target) -> Option<(File, u64)> {
         Target::Music(name) => site.join(name),
         Target::MusicFile(hash) => {
             let dir = site.join("music");
+            plain_dir(&dir)?;
+            dir.join(hash)
+        }
+        Target::Stall(name) => site.join(name),
+        Target::StallFile(hash) => {
+            let dir = site.join("stall");
             plain_dir(&dir)?;
             dir.join(hash)
         }
@@ -2124,11 +2139,12 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         return answer_room(request, shared, head);
     }
     let mut target = route(request.url());
-    // Never to everyone: without access control there is no music pack.
-    // One look at the list for both questions, so it can't change in between.
-    let music = target.as_ref().is_some_and(Target::friends_only);
-    let list = shared.access.as_ref().filter(|_| music).map(|a| a.get());
-    if music && !list.as_ref().is_some_and(|a| a.on) {
+    // Never to everyone: without access control there is no music pack and no
+    // stall. One look at the list for both questions, so it can't change in
+    // between.
+    let private_things = target.as_ref().is_some_and(Target::friends_only);
+    let list = shared.access.as_ref().filter(|_| private_things).map(|a| a.get());
+    if private_things && !list.as_ref().is_some_and(|a| a.on) {
         target = None;
     }
     let client = client_info(&request);
@@ -2171,7 +2187,7 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         // A version's files are never changed once released.
         Target::AppFile(_) => ("application/octet-stream", "public, max-age=31536000, immutable"),
         // Friends only: no cache on the way may keep it for someone else.
-        Target::Music(_) | Target::MusicFile(_) => ("application/octet-stream", "private, no-store"),
+        Target::Music(_) | Target::MusicFile(_) | Target::Stall(_) | Target::StallFile(_) => ("application/octet-stream", "private, no-store"),
     };
     // Cloudflare caches .exe and .zip by itself: a private build kept there
     // would be handed to anyone who guesses its name.
