@@ -63,6 +63,10 @@ pub struct SignInSettings {
     /// asking him. `None`: he approves everyone himself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<ChosenRole>,
+    /// Who has this role hatches from the friends' series (`server::hatch_route`
+    /// asks at that moment). It approves nobody.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub friends_role: Option<ChosenRole>,
 }
 
 /// A role of the owner's Discord server, as he picked it.
@@ -101,7 +105,8 @@ impl Heard {
 /// Never the secret, wherever this gets printed.
 impl std::fmt::Debug for SignInSettings {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "SignInSettings {{ set_up: {}, required: {}, role: {:?} }}", self.is_set_up(), self.required, self.role)
+        let (set_up, required) = (self.is_set_up(), self.required);
+        write!(f, "SignInSettings {{ set_up: {set_up}, required: {required}, role: {:?}, friends_role: {:?} }}", self.role, self.friends_role)
     }
 }
 

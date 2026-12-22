@@ -10,6 +10,8 @@ Semantic Versioning.
 ### Added
 - **The Walrus's Cut:** a property game round the frozen lake for 2 to 6, under Game Night. Claim spots, build igloos and
   lodges, and shout HEY! when Mr. Walrus counts you short. Play it against buddies or with friends, for fun or for shells.
+- **Three shapes in the ice:** a new buddy is picked by pressing and holding one until it thaws.
+- After a buddy reset, your old buddy lives on in your village.
 - **Trophies and Thaw & Order:** a trophy shelf for every buddy (the newest one carried on Home), boards for every
   game, and Mr. Walrus's rulings on who did what to whom. News of friends who played your buddy while you were out,
   and a switch, "Friends hear about my games".
@@ -28,6 +30,8 @@ Semantic Versioning.
   ahead takes the shells the table put in. Find it under Game Night, or from the friends' table.
 
 ### Changed
+- Buddies grow up sooner: Fledgling in the first week, Grown in about a month (three weeks if you do a lot), Elder
+  after half a year of days.
 - **Mr. Walrus's help can't buy a seat** among friends, on any day, until those shells are spent.
 
 ### Fixed
@@ -49,6 +53,13 @@ Semantic Versioning.
 - The dealer is called **Mr. Walrus** everywhere; some pages still said "the Old Walrus".
 - Igloo 21 wrote "the walrus" in some places and "the Walrus" in others.
 - Brick by Brick's "Early risers" memory now says five more snowmen each time it is picked, which is what it does.
+
+### Behind the scenes
+- Banada Admin can choose the Discord role that hatches the Out of the Ice buddies, and the buddy reset is now a big
+  red button.
+- A full release no longer runs the tests again when they have already passed on GitHub for the same commit.
+- While Banada is in development, releases skip the tests and use faster build settings, so they take a fraction of the time. The download is a little bigger.
+- A release says before it starts if the website's download can't be updated because GitHub is signed out.
 
 ## [0.32.0] - 2026-12-22
 

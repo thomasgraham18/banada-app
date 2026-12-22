@@ -20,6 +20,7 @@ pub mod games_dice;
 pub mod games_draw;
 pub mod games_four;
 pub mod hands;
+pub mod hatch;
 pub mod holdem;
 pub mod identity;
 pub mod install;
