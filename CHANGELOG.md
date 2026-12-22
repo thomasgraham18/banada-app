@@ -17,6 +17,8 @@ Semantic Versioning.
 
 ### Behind the scenes
 
+- Banada Admin: Friends > People lists everyone in your Discord server, with who is not on Banada, how often and how
+  recently the others use it, and a message you can copy to any one of them.
 - Release notes are no longer cut off at "Mr.".
 
 ## [0.50.0] - 2026-12-22

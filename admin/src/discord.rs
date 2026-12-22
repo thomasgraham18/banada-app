@@ -216,6 +216,18 @@ impl BotLink {
         serde_json::from_value(answer).map_err(|_| "The Discord bot's answer makes no sense.".into())
     }
 
+    /// Everyone in the owner's server, bots left out.
+    pub fn members(&self) -> Result<Vec<crate::community::Member>, String> {
+        let answer = self.call(reqwest::Method::GET, "members", None).map_err(|why| {
+            if why.contains("doesn't know Banada yet") {
+                "The Discord bot can't list members yet. Update and restart the bot.".to_owned()
+            } else {
+                why
+            }
+        })?;
+        serde_json::from_value(answer).map_err(|_| "The Discord bot's answer makes no sense.".into())
+    }
+
     /// The roles of the owner's server, highest first.
     pub fn roles(&self) -> Result<Vec<GuildRole>, String> {
         let answer = self.call(reqwest::Method::GET, "roles", None).map_err(|why| {

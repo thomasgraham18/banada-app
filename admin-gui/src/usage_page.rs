@@ -315,7 +315,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         }
         let parts = [neon::column(1.0, 0), neon::column(1.3, 1), neon::column(1.0, 0)];
         neon::columns(ui, &parts, |ui, column| match (column, *tab) {
-            (0, Tab::People) => crate::accounts_card::list(ui, people, access),
+            (0, Tab::People) => person = person.take().or_else(|| crate::accounts_card::list(ui, people, access, friends)),
             (1, Tab::People) => person = person.take().or_else(|| crate::accounts_card::detail(ui, people, friends)),
             (0, Tab::Blocked) => blocked_card(ui, blocked_error, friends, &mut blocking),
             (0, Tab::Pcs) => {
