@@ -474,32 +474,42 @@ pub fn render(night: &Night) -> Vec<i16> {
     let cell = f64::from(CELL) / night.ticks_a_second();
     let total = ((f64::from(night.len()) / night.ticks_a_second() + f64::from(TAIL)) * f64::from(RATE)) as usize;
     let all = notes(night);
-    let empty = || vec![0.0f32; total];
-    let mut buses = Buses { kick: empty(), drums: empty(), bass: empty(), music: [empty(), empty()], lead: empty(), cue: empty(), fx: empty() };
-    let mut hiss = Hiss(0x1234_5678);
-    let mut voice = 0usize;
-    for note in &all {
-        let from = (f64::from(note.at) * cell * f64::from(RATE)) as usize;
-        let bus = match note.part {
-            Part::Drum if matches!(note.by, Sounds::Kick(_) | Sounds::Heart) => &mut buses.kick,
-            Part::Drum => &mut buses.drums,
-            Part::Bass => &mut buses.bass,
-            Part::Lead | Part::Lead2 => &mut buses.lead,
-            Part::Cue => &mut buses.cue,
-            Part::Fx => &mut buses.fx,
-            Part::Acid => {
-                // The middle: half to each side.
-                play(&mut buses.lead, from, note.len * cell as f32, note, &mut hiss);
-                continue;
-            }
+    // Which bus each note goes to; chords and arp take turns left and right.
+    let mut turn = 0usize;
+    let buses: Vec<usize> = all
+        .iter()
+        .map(|note| match note.part {
+            Part::Drum if matches!(note.by, Sounds::Kick(_) | Sounds::Heart) => 0,
+            Part::Drum => 1,
+            Part::Bass => 2,
             Part::Chord | Part::Arp => {
-                // One note left, the next right.
-                voice += 1;
-                &mut buses.music[voice % 2]
+                turn += 1;
+                3 + turn % 2
             }
-        };
-        play(bus, from, note.len * cell as f32, note, &mut hiss);
-    }
+            // The acid line sits in the middle with the tunes.
+            Part::Lead | Part::Lead2 | Part::Acid => 5,
+            Part::Cue => 6,
+            Part::Fx => 7,
+        })
+        .collect();
+    // A bus to a thread: the voices are most of the work.
+    let [kick, drums, bass, left, right, lead, cue, fx] = std::thread::scope(|s| {
+        let (all, buses) = (&all, &buses);
+        let threads: [_; 8] = std::array::from_fn(|bus| {
+            s.spawn(move || {
+                let mut out = vec![0.0f32; total];
+                for (i, note) in all.iter().enumerate().filter(|(i, _)| buses[*i] == bus) {
+                    // Each note its own noise, so the order doesn't matter.
+                    let mut hiss = Hiss((i as u32 + 1).wrapping_mul(0x9E37_79B9));
+                    let from = (f64::from(note.at) * cell * f64::from(RATE)) as usize;
+                    play(&mut out, from, note.len * cell as f32, note, &mut hiss);
+                }
+                out
+            })
+        });
+        threads.map(|t| t.join().unwrap_or_else(|_| vec![0.0; total]))
+    });
+    let buses = Buses { kick, drums, bass, music: [left, right], lead, cue, fx };
     let mixed = mix(night, buses, &all, cell, total);
     to_samples(&mixed)
 }
