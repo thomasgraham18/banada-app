@@ -18,9 +18,11 @@ use super::{
     earn,
     pot::{self, Owes, Whose},
 };
-pub use super::pot::{date_returned, undo, OWING_SECS, SILENT_SECS};
+pub use super::pot::{date_returned, undo};
 use crate::games::{holdem::Hold, save::IglooSave};
-// What `tests` looks at.
+// What the tests look at.
+#[cfg(test)]
+pub use super::pot::{OWING_SECS, SILENT_SECS};
 #[cfg(test)]
 use {super::WALRUS_TO, crate::games::holdem::Returned};
 

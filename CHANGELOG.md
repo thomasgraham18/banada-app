@@ -7,6 +7,13 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **Play friends for shells:** in the games where betting makes sense, a table can have a buy-in of 25, 50 or 100
+  shells and the winners take the pot. Needs the new site server.
+
+### Changed
+- **The Old Walrus's help can't buy a seat** among friends, on any day, until those shells are spent.
+
 ## [0.32.0] - 2026-12-22
 
 ### Added

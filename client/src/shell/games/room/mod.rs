@@ -12,7 +12,7 @@ use banada_core::{
     gamenight::{Due, NightAsk, NightState, Phase, Rsvp},
     gamenight_result::NightGame,
     pot::{Pot, MOST_SEATS},
-    rooms::{self, Answer, Ask, BotStyle, GameKind, Room, RoomView, Saved, KINDS},
+    rooms::{Answer, Ask, BotStyle, GameKind, Room, RoomView, Saved, KINDS},
 };
 use banada_ui::{self as kit, buddy::Dressed, space, text, text_strong};
 use eframe::egui::{self, RichText};
@@ -137,7 +137,7 @@ impl GameRoom {
 
     /// The player went to another page.
     pub fn left(&mut self) {
-        self.on_screen = false;
+        (self.on_screen, self.pots.leaving) = (false, None);
     }
 
     /// Every frame, on any page and in the tray: hear the site, settle the
@@ -406,7 +406,7 @@ impl GameRoom {
                         let can = buy.is_none() || (why.is_none() && self.free());
                         if may && kit::secondary_button(ui, &label, can) {
                             if room.your.is_none() && !room.started {
-                                self.sit(&mut desk.igloo, room);
+                                self.sit(desk.igloo, room);
                             }
                             self.at = Some((room.id, None));
                         }
@@ -443,7 +443,7 @@ impl GameRoom {
                         n => self.free() && self.off(desk.igloo.get(), n).is_none(),
                     };
                     if kit::primary_button(ui, &label, can) {
-                        self.open_table(&mut desk.igloo, kind, stake, options.clone());
+                        self.open_table(desk.igloo, kind, stake, options.clone());
                         ui.ctx().request_repaint();
                     }
                     if kind.pot != Pot::Only && kit::secondary_button(ui, "Against buddies", true) {
@@ -466,7 +466,7 @@ impl GameRoom {
         let mut leave = false;
         ui.horizontal(|ui| {
             if kit::secondary_button(ui, "All tables", true) {
-                self.at = None;
+                (self.at, self.pots.leaving) = (None, None);
             }
             if room.your.is_some() && !room.over && !room.settling {
                 leave = match room.stake {
@@ -513,7 +513,7 @@ impl GameRoom {
                 let why = room.stake.and_then(|n| self.off(desk.igloo.get(), n));
                 let label = room.stake.map_or_else(|| "Join".to_owned(), |n| format!("Sit down, {}", pot::amount(n)));
                 if kit::primary_button(ui, &label, room.stake.is_none() || (why.is_none() && self.free())) {
-                    self.sit(&mut desk.igloo, &room);
+                    self.sit(desk.igloo, &room);
                     ui.ctx().request_repaint();
                 }
                 if let Some(why) = why {

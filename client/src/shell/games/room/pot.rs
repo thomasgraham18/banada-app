@@ -36,7 +36,7 @@ pub(super) struct Pots {
     /// The buy-in picked for each game's next table; 0 for fun.
     picked: BTreeMap<u64, Shells>,
     /// The started pot table whose leaving was asked about.
-    leaving: Option<u64>,
+    pub(super) leaving: Option<u64>,
     /// What the pot games counted here came to, by room.
     ends: BTreeMap<u64, Due>,
 }
