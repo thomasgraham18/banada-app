@@ -92,9 +92,9 @@ fn not_signed_in(all: &Accounts, access: &Access, labels: &BTreeMap<String, Stri
 pub fn draw(ui: &mut egui::Ui, state: &mut AccountsUi, access: &Access, friends: &[Friend]) -> Option<Action> {
     let mut action = None;
     kit::card(ui, |ui| {
-        ui.label(RichText::new("People").font(bold(16.0)).color(TEXT));
+        ui.label(RichText::new("People").font(bold(16.0)).color(kit::pal::text()));
         if let Some(why) = &state.error {
-            ui.label(RichText::new(format!("Can't show who signed in: {why}. Until it is fixed, nobody can sign in.")).color(RED));
+            ui.label(RichText::new(format!("Can't show who signed in: {why}. Until it is fixed, nobody can sign in.")).color(kit::pal::error()));
             return;
         }
         ui.label(
@@ -104,7 +104,7 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AccountsUi, access: &Access, friends:
                  approval yours, whatever their roles. Approval you remove stays removed until you approve them \
                  again. Approving or blocking someone counts for all their PCs.",
             )
-            .color(DESC),
+            .color(kit::pal::text_body()),
         );
         let now = usage::now_secs();
         for (id, account) in &state.all.accounts {
@@ -122,9 +122,9 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AccountsUi, access: &Access, friends:
             ui.add_space(10.0);
             kit::divider(ui);
             ui.add_space(10.0);
-            ui.label(RichText::new(format!("Not signed in yet ({})", waiting.len())).font(bold(14.0)).color(TEXT));
-            ui.label(RichText::new(waiting.join(", ")).color(DESC));
-            ui.label(RichText::new("Their Banada still works as before, until signing in is needed (Health page).").color(MUTED));
+            ui.label(RichText::new(format!("Not signed in yet ({})", waiting.len())).font(bold(14.0)).color(kit::pal::text()));
+            ui.label(RichText::new(waiting.join(", ")).color(kit::pal::text_body()));
+            ui.label(RichText::new("Their Banada still works as before, until signing in is needed (Health page).").color(kit::pal::muted()));
         }
     });
     action
@@ -159,7 +159,7 @@ fn person(
         ui.add_space(8.0);
         ui.vertical(|ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(account.name()).font(bold(17.0)).color(TEXT));
+                ui.label(RichText::new(account.name()).font(bold(17.0)).color(kit::pal::text()));
                 if account.blocked {
                     kit::badge(ui, "blocked", Tone::Error);
                 } else if account.approved {
@@ -180,7 +180,7 @@ fn person(
             } else {
                 format!("{} (@{})", account.discord_name, account.username)
             };
-            ui.label(RichText::new(format!("{known_as} on Discord")).color(MUTED));
+            ui.label(RichText::new(format!("{known_as} on Discord")).color(kit::pal::muted()));
         });
     });
     for pc in &account.devices {
@@ -190,14 +190,14 @@ fn person(
             |ui| {
                 let mut words = pc_words(pc, friends, now);
                 words.push_str(if signed_in { " · signed in" } else { " · signed out" });
-                ui.label(RichText::new(words).color(DESC));
+                ui.label(RichText::new(words).color(kit::pal::text_body()));
             },
             |ui| {
                 let out = signed_in && kit::small_button(ui, "Sign out", true);
                 let more = account.devices.len() > 1;
                 let buddy = more && !its_buddy && kit::small_button(ui, "Use this PC's buddy", true);
                 if more && its_buddy {
-                    ui.label(RichText::new("their buddy").color(MUTED));
+                    ui.label(RichText::new("their buddy").color(kit::pal::muted()));
                 }
                 (out, buddy)
             },
@@ -210,9 +210,9 @@ fn person(
         }
     }
     if asking {
-        ui.label(RichText::new(format!("Block {}?", account.name())).font(bold(16.0)).color(RED));
+        ui.label(RichText::new(format!("Block {}?", account.name())).font(bold(16.0)).color(kit::pal::error()));
         ui.label(
-            RichText::new("The site refuses all their PCs everything, and they can't sign in on another one with this Discord account.").color(DESC),
+            RichText::new("The site refuses all their PCs everything, and they can't sign in on another one with this Discord account.").color(kit::pal::text_body()),
         );
         ui.horizontal(|ui| {
             if outline_button(ui, "Block them", true) {

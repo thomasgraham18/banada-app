@@ -69,7 +69,7 @@ impl HelpBar {
         ui.label(
             RichText::new(format!("{} can see and use this PC until you press Stop.", capital(owner)))
                 .size(12.0)
-                .color(kit::MUTED),
+                .color(kit::pal::muted()),
         );
         ui.add_space(space::XS);
         if kit::secondary_button(ui, "Request help", self.help.ready()) {
@@ -111,8 +111,8 @@ impl HelpBar {
         }
         let color = match &state {
             State::Idle => return,
-            State::Connected => kit::WARN,
-            State::Over(Over::Failed(_)) => kit::ERROR,
+            State::Connected => kit::pal::amber(),
+            State::Over(Over::Failed(_)) => kit::pal::error(),
             _ => kit::accent(),
         };
         egui::Panel::top("shell-help")
@@ -127,7 +127,7 @@ impl HelpBar {
 
     fn bar(&mut self, ui: &mut egui::Ui, state: &State, owner: &str) {
         let stopping = self.help.stopping();
-        let say = |ui: &mut egui::Ui, text: String| ui.label(RichText::new(text).color(kit::TEXT));
+        let say = |ui: &mut egui::Ui, text: String| ui.label(RichText::new(text).color(kit::pal::text()));
         if let State::Over(over) = state {
             let (text, problem) = over_text(over, owner);
             let again = problem || matches!(over, Over::NoAnswer | Over::Declined);
@@ -136,7 +136,7 @@ impl HelpBar {
                 ui,
                 |ui| {
                     level(ui);
-                    ui.label(RichText::new(text).color(if problem { kit::ERROR } else { kit::TEXT }))
+                    ui.label(RichText::new(text).color(if problem { kit::pal::error() } else { kit::pal::text() }))
                 },
                 |ui| (kit::small_button(ui, "OK", true), again && kit::small_button(ui, "Try again", ready)),
             );
@@ -168,7 +168,7 @@ impl HelpBar {
                         say(ui, "Getting ready… If Windows asks about RustDesk, press Allow.".into());
                     }
                     State::Connected => {
-                        kit::dot(ui, kit::WARN, 8.0);
+                        kit::dot(ui, kit::pal::amber(), 8.0);
                         say(ui, format!("{} is connected and can see and use this PC.", capital(owner)));
                     }
                     _ => {
@@ -210,7 +210,7 @@ impl HelpBar {
             let rect = ui.max_rect();
             ui.painter().rect_filled(rect, 0.0, kit::look().surface);
             ui.painter()
-                .rect_stroke(rect, 0.0, egui::Stroke::new(2.0, kit::WARN), egui::StrokeKind::Inside);
+                .rect_stroke(rect, 0.0, egui::Stroke::new(2.0, kit::pal::amber()), egui::StrokeKind::Inside);
             let drag = ui.interact(rect, ui.scope_id().with("drag"), egui::Sense::drag());
             if drag.drag_started() {
                 ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
@@ -222,7 +222,7 @@ impl HelpBar {
                     |ui| {
                         level(ui);
                         ui.horizontal(|ui| {
-                            kit::dot(ui, kit::WARN, 8.0);
+                            kit::dot(ui, kit::pal::amber(), 8.0);
                             let text = if stopping { "Stopping…".into() } else { format!("{owner} is connected") };
                             ui.add(egui::Label::new(RichText::new(text).color(Color32::WHITE)).selectable(false).truncate());
                         });

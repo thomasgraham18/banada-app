@@ -852,7 +852,7 @@ impl BuddyUi {
             painter.rect_filled(line, 0, kit::look().track);
             let lit = line.width() * progress.unwrap_or(0.0).clamp(0.0, 1.0);
             if lit > 0.0 {
-                kit::paint::neon_line(painter, vec![line.left_center(), line.left_center() + vec2(lit, 0.0)], 3.0, kit::CYAN);
+                kit::paint::neon_line(painter, vec![line.left_center(), line.left_center() + vec2(lit, 0.0)], 3.0, kit::pal::cyan());
             }
         }
         let asleep = self.asleep();
@@ -1039,7 +1039,7 @@ impl BuddyUi {
         paint_prop(painter, self.mood, self.visitor.as_ref(), foot - vec2(0.0, 6.0), 44.0, 0.45, asleep);
         let save = &settings.get().buddy;
         let x = rect.left() + 60.0;
-        let color = if response.hovered() || open { kit::accent() } else { kit::WARM_WHITE };
+        let color = if response.hovered() || open { kit::accent() } else { kit::pal::warm_white() };
         let framed = igloo.uses(Item::TagFrame);
         let name = painter.layout_no_wrap(save.name.clone(), text_strong(14.0), color);
         // The frame needs room, so the name moves into it.
@@ -1052,9 +1052,9 @@ impl BuddyUi {
         let (line, color) = match gained {
             Some((points, at)) => {
                 ui.ctx().request_repaint_after(GAIN_SHOWS.saturating_sub(at.elapsed()));
-                (format!("Grew +{points}"), kit::MINT)
+                (format!("Grew +{points}"), kit::pal::mint())
             }
-            None => (format!("{} · day {}", self.doing(), save.days.max(1)), kit::MUTED),
+            None => (format!("{} · day {}", self.doing(), save.days.max(1)), kit::pal::muted()),
         };
         let galley = painter.layout_job(kit::spaced_job(&line.to_uppercase(), kit::mono(10.0), color, 0.14));
         painter.galley(pos2(x, rect.top() + 44.0), galley, color);
@@ -1084,7 +1084,7 @@ impl BuddyUi {
         if let Some((points, at)) = self.gained.filter(|(_, at)| at.elapsed() < GAIN_SHOWS) {
             ui.ctx().request_repaint_after(GAIN_SHOWS.saturating_sub(at.elapsed()));
             words = format!("{} grew +{points}", save.name);
-            painter.text(rect.left_top() + vec2(2.0, 2.0), Align2::LEFT_TOP, format!("+{points}"), kit::mono(10.0), kit::MINT);
+            painter.text(rect.left_top() + vec2(2.0, 2.0), Align2::LEFT_TOP, format!("+{points}"), kit::mono(10.0), kit::pal::mint());
         }
         kit::beside(response, &words).clicked().then_some(Nav::Go(Page::Buddy))
     }
@@ -1106,10 +1106,10 @@ impl BuddyUi {
                     let b = dressed.buddy;
                     // "Penguin · nosy · grown", not "grown penguin" after "Penguin".
                     let age = if dressed.stage < Stage::Grown { dressed.stage.name(b.species) } else { dressed.stage.label() };
-                    ui.label(RichText::new(&save.name).font(text_strong(17.0)).color(kit::WARM_WHITE));
+                    ui.label(RichText::new(&save.name).font(text_strong(17.0)).color(kit::pal::warm_white()));
                     ui.label(
                         RichText::new(format!("{} · {} · {}", b.species.label(), b.temper.label().to_lowercase(), age.to_lowercase()))
-                            .color(kit::MUTED),
+                            .color(kit::pal::muted()),
                     );
                     ui.add_space(space::S);
                     ui.horizontal(|ui| {
@@ -1331,7 +1331,7 @@ fn found(ui: &mut egui::Ui, settings: &Settings, moves: bool) -> bool {
     };
     met::screen(ui, &scene, |ui| {
         ui.horizontal(|ui| {
-            kit::mono_label(ui, "One of a kind, like everyone's.", 11.0, kit::MUTED, 0.2);
+            kit::mono_label(ui, "One of a kind, like everyone's.", 11.0, kit::pal::muted(), 0.2);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| kit::primary_button(ui, "Back to Banada →", true)).inner
         })
         .inner
@@ -1389,9 +1389,9 @@ fn paint_prop(painter: &egui::Painter, mood: Mood, visitor: Option<&Friend>, gro
     let (x, ground) = (ground.x, ground.y);
     match mood {
         Mood::UpToDate if asleep => {
-            let job = kit::spaced_job("Z Z Z", kit::mono((16.0 * prop).max(8.0)), kit::MUTED, 0.3);
+            let job = kit::spaced_job("Z Z Z", kit::mono((16.0 * prop).max(8.0)), kit::pal::muted(), 0.3);
             let galley = painter.layout_job(job);
-            painter.galley(pos2(x + 2.0 * k, ground - 88.0 * k - galley.size().y), galley, kit::MUTED);
+            painter.galley(pos2(x + 2.0 * k, ground - 88.0 * k - galley.size().y), galley, kit::pal::muted());
         }
         Mood::Update(_) => {
             art::paint_parcel(painter, Rect::from_min_size(pos2(x + 33.0 * k, ground - 32.0 * prop), Vec2::splat(40.0 * prop)));
@@ -1407,10 +1407,10 @@ fn paint_prop(painter: &egui::Painter, mood: Mood, visitor: Option<&Friend>, gro
             art::paint_lantern(painter, Rect::from_min_size(pos2(x + 33.0 * k, ground - 39.0 * prop), vec2(34.0, 48.0) * prop));
         }
         Mood::Broke => {
-            let galley = painter.layout_no_wrap("!".to_owned(), kit::mono((11.0 * prop).max(9.0)), kit::AMBER);
+            let galley = painter.layout_no_wrap("!".to_owned(), kit::mono((11.0 * prop).max(9.0)), kit::pal::amber());
             let rect = Rect::from_min_size(pos2(x + 40.0 * k, ground - 87.0 * k), vec2(26.0, 22.0) * prop.max(0.55));
-            kit::paint::neon_rect(painter, rect, 1.0, kit::AMBER, 0.35);
-            painter.galley(rect.center() - galley.size() / 2.0, galley, kit::AMBER);
+            kit::paint::neon_rect(painter, rect, 1.0, kit::pal::amber(), 0.35);
+            painter.galley(rect.center() - galley.size() / 2.0, galley, kit::pal::amber());
         }
         Mood::UpToDate | Mood::Installing(_) => {}
     }
@@ -1427,12 +1427,12 @@ fn send_to(owner: &str) -> String {
 pub fn speech_tag(ui: &mut egui::Ui, area: Rect, tip: Pos2, words: &str, link: Option<&str>, whole: bool) -> bool {
     let inner = area.width() - 24.0;
     let painter = ui.painter().clone();
-    let galley = painter.layout(words.to_owned(), text(14.0), kit::TEXT, inner);
+    let galley = painter.layout(words.to_owned(), text(14.0), kit::pal::text(), inner);
     let link_h = if link.is_some() { 24.0 } else { 0.0 };
     let height = galley.size().y + link_h + 20.0;
     let rect = Rect::from_min_max(pos2(area.left(), area.bottom() - height), area.right_bottom());
     let mut clicked = false;
-    let mut line = kit::MINT;
+    let mut line = kit::pal::mint();
     if whole {
         let response = ui
             .interact(rect, ui.scope_id().with("buddy-says"), Sense::click())
@@ -1450,7 +1450,7 @@ pub fn speech_tag(ui: &mut egui::Ui, area: Rect, tip: Pos2, words: &str, link: O
     painter.add(egui::Shape::line(vec![top - vec2(8.0, 0.0), tip, top + vec2(8.0, 0.0)], Stroke::new(1.0, line)));
     let at = rect.min + vec2(12.0, 10.0);
     let words_h = galley.size().y;
-    painter.galley(at, galley, kit::TEXT);
+    painter.galley(at, galley, kit::pal::text());
     if let Some(link) = link {
         let row = Rect::from_min_size(at + vec2(0.0, words_h + 4.0), vec2(inner, 20.0));
         let mut row_ui = ui.new_child(egui::UiBuilder::new().max_rect(row));
@@ -1476,14 +1476,14 @@ fn hat_row(ui: &mut egui::Ui, hat: Hat, earned: bool, worn: bool, stage: Stage) 
     let icon = Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(28.0));
     art::paint_hat(painter, icon, hat, earned);
     let (name, note): (Color32, String) = match (earned, wearable, worn) {
-        (_, _, true) => (kit::WARM_WHITE, "Wearing it".into()),
-        (true, true, _) => (kit::WARM_WHITE, "Put it on".into()),
-        (true, false, _) => (kit::WARM_WHITE, "Earned · fits once it's grown".into()),
-        (false, ..) => (kit::MUTED, hat.how().into()),
+        (_, _, true) => (kit::pal::warm_white(), "Wearing it".into()),
+        (true, true, _) => (kit::pal::warm_white(), "Put it on".into()),
+        (true, false, _) => (kit::pal::warm_white(), "Earned · fits once it's grown".into()),
+        (false, ..) => (kit::pal::muted(), hat.how().into()),
     };
     painter.text(pos2(rect.left() + 42.0, rect.center().y), Align2::LEFT_CENTER, hat.label(), text_strong(14.0), name);
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, wearable, worn, format!("{}: {note}", hat.label())));
-    let color = if worn { kit::MINT } else { kit::MUTED };
+    let color = if worn { kit::pal::mint() } else { kit::pal::muted() };
     // Past the longest name, on a second line where the row is narrow.
     let room = rect.width() - NOTE_AT;
     let note = painter.layout(note.clone(), text(13.0), color, room);

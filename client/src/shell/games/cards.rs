@@ -289,14 +289,14 @@ impl Cards {
         };
         igloo_art::paint_walrus(&painter, at(450.0, EDGE), 196.0 * k, face, Default::default());
         painter.rect_filled(Rect::from_min_max(at(0.0, EDGE), rect.max).shrink2(vec2(2.0, 0.0)).with_max_y(rect.bottom() - 2.0), 0, kit::look().ground);
-        kit::paint::neon_line(&painter, vec![at(24.0, EDGE), at(876.0, EDGE)], 3.0, kit::VIOLET);
+        kit::paint::neon_line(&painter, vec![at(24.0, EDGE), at(876.0, EDGE)], 3.0, kit::pal::violet());
         let line = self.walrus_says(round, &outcomes, busy);
-        let galley = painter.layout(line, text(14.0), kit::TEXT, 230.0 * k);
+        let galley = painter.layout(line, text(14.0), kit::pal::text(), 230.0 * k);
         let bubble = Rect::from_min_size(at(604.0, 40.0), galley.size() + vec2(24.0, 18.0));
-        painter.rect_stroke(bubble, 0, Stroke::new(1.0, kit::VIOLET.gamma_multiply(0.7)), egui::StrokeKind::Inside);
+        painter.rect_stroke(bubble, 0, Stroke::new(1.0, kit::pal::violet().gamma_multiply(0.7)), egui::StrokeKind::Inside);
         let tip = [bubble.left_center() + vec2(0.0, -7.0), at(568.0, 78.0), bubble.left_center() + vec2(0.0, 7.0)];
-        painter.add(egui::Shape::line(tip.to_vec(), Stroke::new(1.0, kit::VIOLET.gamma_multiply(0.7))));
-        painter.galley(bubble.min + vec2(12.0, 9.0), galley, kit::TEXT);
+        painter.add(egui::Shape::line(tip.to_vec(), Stroke::new(1.0, kit::pal::violet().gamma_multiply(0.7))));
+        painter.galley(bubble.min + vec2(12.0, 9.0), galley, kit::pal::text());
 
         let aurora = desk.igloo.get().uses(Item::CardBacks);
         // The shoe the cards come from.
@@ -345,7 +345,7 @@ impl Cards {
             }
             if shown >= 2 {
                 let sees: Vec<_> = if self.laid.open { round.dealer[..shown].to_vec() } else { vec![round.dealer[0]] };
-                count(&painter, at(x - 34.0, 213.0), &sees, kit::VIOLET);
+                count(&painter, at(x - 34.0, 213.0), &sees, kit::pal::violet());
             }
 
             let hands = round.hands.len();
@@ -376,7 +376,7 @@ impl Cards {
                 }
                 let cards = &hand.cards[..laid];
                 if !crowded {
-                    count(&painter, at(x - 34.0, 369.0), cards, if active { kit::accent() } else { kit::MUTED });
+                    count(&painter, at(x - 34.0, 369.0), cards, if active { kit::accent() } else { kit::pal::muted() });
                 }
                 if hands == 1 || active {
                     mine = rules::total(cards).0;
@@ -385,15 +385,15 @@ impl Cards {
                 // One hand's result is the round's: the banner says it.
                 let ending = hand.outcome.filter(|_| !busy).map(|outcome| match outcome {
                     // Split hands know no blackjack, even money or surrender.
-                    Outcome::Win | Outcome::Blackjack | Outcome::EvenMoney => ("You win", kit::MINT),
-                    Outcome::Push => ("Push", kit::TEXT_BODY),
-                    Outcome::Lose | Outcome::Surrender => (if crowded { "Lost" } else { "Walrus wins" }, kit::MUTED),
-                    Outcome::Bust => (if crowded { "Over" } else { "Over 21" }, kit::MUTED),
+                    Outcome::Win | Outcome::Blackjack | Outcome::EvenMoney => ("You win", kit::pal::mint()),
+                    Outcome::Push => ("Push", kit::pal::text_body()),
+                    Outcome::Lose | Outcome::Surrender => (if crowded { "Lost" } else { "Walrus wins" }, kit::pal::muted()),
+                    Outcome::Bust => (if crowded { "Over" } else { "Over 21" }, kit::pal::muted()),
                 });
                 let label = ending.or(active.then_some(("This hand", kit::accent())));
                 if crowded {
                     // No room beside the cards: the total goes underneath.
-                    let (words, color) = label.unwrap_or(("", kit::TEXT_BODY));
+                    let (words, color) = label.unwrap_or(("", kit::pal::text_body()));
                     let dot = if words.is_empty() { "" } else { " · " };
                     let size = if k < 0.85 { 9.0 } else { 11.0 };
                     centred(&painter, at(middle, y), &format!("{}{dot}{words}", total_words(cards)), size, color, 0.06);
@@ -413,7 +413,7 @@ impl Cards {
         } else {
             let size = (10.0 * k).clamp(8.5, 10.0);
             for (y, line) in [(-9.0, TABLE_RULES[0]), (9.0, TABLE_RULES[1])] {
-                centred(&painter, strip.center() + vec2(0.0, y * k), line, size, kit::MUTED, 0.08);
+                centred(&painter, strip.center() + vec2(0.0, y * k), line, size, kit::pal::muted(), 0.08);
             }
         }
         self.player(ui, &painter, at(92.0, 412.0), k, desk, time, mine, &outcomes, busy);
@@ -465,7 +465,7 @@ impl Cards {
             _ if nervous => "Hmm...",
             _ => return,
         };
-        centred(painter, pos2(foot.x, foot.y - size * 0.86 - 12.0 * k), word, 11.0, kit::TEXT_BODY, 0.12);
+        centred(painter, pos2(foot.x, foot.y - size * 0.86 - 12.0 * k), word, 11.0, kit::pal::text_body(), 0.12);
     }
 
     fn walrus_says(&self, round: Option<&Round>, outcomes: &[Outcome], busy: bool) -> String {
@@ -551,7 +551,7 @@ impl Cards {
 
         if walrus_would_help(save) {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("The Old Walrus noticed your empty purse.").font(text(14.0)).color(kit::TEXT));
+                ui.label(RichText::new("The Old Walrus noticed your empty purse.").font(text(14.0)).color(kit::pal::text()));
                 if kit::small_button(ui, &format!("Take {WALRUS} shells"), true) {
                     self.helped = desk.igloo.update(walrus);
                 }
@@ -584,7 +584,7 @@ impl Cards {
             } else {
                 format!("Pays {} if the walrus has a blackjack.", 2 * cost)
             };
-            ui.label(RichText::new(words).font(text(14.0)).color(kit::TEXT));
+            ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::text()));
         });
     }
 
@@ -661,7 +661,7 @@ impl Cards {
                 (None, n) => format!("Betting {n} shells."),
             };
             let words = self.problem.unwrap_or(&words);
-            ui.label(RichText::new(words).font(text(14.0)).color(kit::TEXT));
+            ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::text()));
         });
     }
 
@@ -705,16 +705,16 @@ fn result(round: &Round) -> Ending {
     let dealer = rules::total(&round.dealer).0;
     let only = if round.hands.len() == 1 { round.hands[0].outcome } else { None };
     let (title, color) = match only {
-        Some(Outcome::Blackjack) => ("Blackjack!", kit::MINT),
-        Some(Outcome::Bust) => ("Over 21, walrus wins", kit::AMBER),
-        Some(Outcome::Lose) if rules::natural(&round.dealer) => ("Walrus has blackjack", if round.insured > 0 { kit::WARM_WHITE } else { kit::AMBER }),
-        Some(Outcome::EvenMoney) => ("Even money", kit::MINT),
-        Some(Outcome::Surrender) => ("Surrendered", kit::WARM_WHITE),
-        Some(Outcome::Win) if dealer > 21 => ("Walrus is over, you win", kit::MINT),
-        Some(Outcome::Push) => ("Push", kit::WARM_WHITE),
-        _ if total > 0 => ("You win", kit::MINT),
-        _ if total < 0 => ("Walrus wins", kit::AMBER),
-        _ => ("Even", kit::WARM_WHITE),
+        Some(Outcome::Blackjack) => ("Blackjack!", kit::pal::mint()),
+        Some(Outcome::Bust) => ("Over 21, walrus wins", kit::pal::amber()),
+        Some(Outcome::Lose) if rules::natural(&round.dealer) => ("Walrus has blackjack", if round.insured > 0 { kit::pal::warm_white() } else { kit::pal::amber() }),
+        Some(Outcome::EvenMoney) => ("Even money", kit::pal::mint()),
+        Some(Outcome::Surrender) => ("Surrendered", kit::pal::warm_white()),
+        Some(Outcome::Win) if dealer > 21 => ("Walrus is over, you win", kit::pal::mint()),
+        Some(Outcome::Push) => ("Push", kit::pal::warm_white()),
+        _ if total > 0 => ("You win", kit::pal::mint()),
+        _ if total < 0 => ("Walrus wins", kit::pal::amber()),
+        _ => ("Even", kit::pal::warm_white()),
     };
     let mine: Vec<String> = round.hands.iter().map(|h| h.total().to_string()).collect();
     let mine = match mine.split_last() {
@@ -755,7 +755,7 @@ fn banner(painter: &Painter, rect: Rect, k: f32, ending: &Ending, shown: f32) {
     let wide = lay(size).size().x;
     let title = lay(size * ((rect.width() - 24.0 * k) / wide).min(1.0));
     painter.galley(rect.center() - vec2(0.0, 9.0 * k) - title.size() / 2.0, title, color);
-    centred(painter, rect.center() + vec2(0.0, 15.0 * k), &ending.totals, (12.0 * k).max(10.0), kit::TEXT.gamma_multiply(ease), 0.12);
+    centred(painter, rect.center() + vec2(0.0, 15.0 * k), &ending.totals, (12.0 * k).max(10.0), kit::pal::text().gamma_multiply(ease), 0.12);
 }
 
 /// A card's front: its rank and suit in the corner, the suit large.
@@ -765,8 +765,8 @@ fn face_up(painter: &Painter, rect: Rect, card: rules::Card, dim: bool) {
     painter.rect_filled(rect, 0, kit::look().ground);
     kit::paint::neon_rect(painter, rect, 1.5, line, if dim { 0.0 } else { 0.35 });
     let k = rect.width() / igloo_art::CARD.x;
-    let rank = painter.layout_no_wrap(card.face().to_owned(), text_strong(24.0 * k), if dim { kit::MUTED } else { kit::WARM_WHITE });
-    painter.galley(rect.min + vec2(9.0, 5.0) * k, rank, kit::WARM_WHITE);
+    let rank = painter.layout_no_wrap(card.face().to_owned(), text_strong(24.0 * k), if dim { kit::pal::muted() } else { kit::pal::warm_white() });
+    painter.galley(rect.min + vec2(9.0, 5.0) * k, rank, kit::pal::warm_white());
     let small = Rect::from_min_size(rect.min + vec2(9.0, 36.0) * k, Vec2::splat(15.0 * k));
     igloo_art::paint_suit(painter, small, card.suit());
     let large = Rect::from_center_size(rect.center() + vec2(9.0, 16.0) * k, Vec2::splat(42.0 * k));
@@ -781,19 +781,19 @@ fn total_words(cards: &[rules::Card]) -> String {
 
 /// A total in a small box.
 fn count(painter: &Painter, at: Pos2, cards: &[rules::Card], color: Color32) {
-    let galley = painter.layout_no_wrap(total_words(cards), mono(14.0), kit::WARM_WHITE);
+    let galley = painter.layout_no_wrap(total_words(cards), mono(14.0), kit::pal::warm_white());
     let rect = Rect::from_center_size(at, galley.size() + vec2(12.0, 8.0));
     let rect = rect.translate(vec2(-(rect.width() - 30.0).max(0.0) / 2.0, 0.0));
     painter.rect_filled(rect, 0, kit::look().ground);
     painter.rect_stroke(rect, 0, Stroke::new(1.0, color), egui::StrokeKind::Inside);
-    painter.galley(rect.center() - galley.size() / 2.0, galley, kit::WARM_WHITE);
+    painter.galley(rect.center() - galley.size() / 2.0, galley, kit::pal::warm_white());
 }
 
 fn chip_color(chip: u32) -> Color32 {
     match chip {
-        5 => kit::MINT,
-        25 => kit::AMBER,
-        _ => kit::VIOLET,
+        5 => kit::pal::mint(),
+        25 => kit::pal::amber(),
+        _ => kit::pal::violet(),
     }
 }
 
@@ -822,13 +822,13 @@ fn stake(painter: &Painter, at: Pos2, k: f32, stake: Stake, stakes: u32) {
             kit::plural(stakes as usize, if stake == Stake::Salmon { "salmon bet" } else { "sardine bet" })
         }
     };
-    centred(painter, at + vec2(28.0, 58.0) * k, &words, 11.0, kit::TEXT_BODY, 0.1);
+    centred(painter, at + vec2(28.0, 58.0) * k, &words, 11.0, kit::pal::text_body(), 0.1);
 }
 
 fn chip_button(ui: &mut egui::Ui, chip: u32, enabled: bool) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(48.0), if enabled { Sense::click() } else { Sense::hover() });
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, format!("Add {chip} shells to the bet")));
-    let color = if enabled { chip_color(chip) } else { kit::MUTED.gamma_multiply(0.5) };
+    let color = if enabled { chip_color(chip) } else { kit::pal::muted().gamma_multiply(0.5) };
     let painter = ui.painter();
     let c = rect.center();
     if enabled && response.hovered() {
@@ -839,7 +839,7 @@ fn chip_button(ui: &mut egui::Ui, chip: u32, enabled: bool) -> bool {
         let dir = Vec2::angled(i as f32 * std::f32::consts::TAU / 8.0);
         painter.line_segment([c + dir * 16.5, c + dir * 20.0], Stroke::new(1.6, color));
     }
-    painter.text(c, Align2::CENTER_CENTER, chip, mono(13.0), if enabled { kit::WARM_WHITE } else { kit::MUTED });
+    painter.text(c, Align2::CENTER_CENTER, chip, mono(13.0), if enabled { kit::pal::warm_white() } else { kit::pal::muted() });
     response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(format!("Add {chip} shells to the bet")).clicked() && enabled
 }
 

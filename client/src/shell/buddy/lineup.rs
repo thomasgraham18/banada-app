@@ -167,7 +167,7 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], moves: boo
             }
         }
         let y = rect.bottom() - 1.5;
-        kit::paint::neon_line(ui.painter(), vec![pos2(rect.left(), y), pos2(rect.right(), y)], 3.0, kit::VIOLET);
+        kit::paint::neon_line(ui.painter(), vec![pos2(rect.left(), y), pos2(rect.right(), y)], 3.0, kit::pal::violet());
     }
     let shown = open.as_deref().and_then(|key| places.iter().find(|p| p.key == key));
     let keep = shown.is_some_and(|place| {
@@ -201,14 +201,14 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool) -> bool {
     }
     let beside = pos2(rect.left() + stands, foot.y);
     art::paint_stage(painter, &dressed, super::standing(&dressed, beside, SIZE * dressed.relative_size()), SIZE, Pose { alpha, ..Pose::default() }, time);
-    let color = if place.here { kit::WARM_WHITE } else { kit::MUTED };
+    let color = if place.here { kit::pal::warm_white() } else { kit::pal::muted() };
     painter.text(foot + vec2(0.0, 13.0), Align2::CENTER_CENTER, &place.card.name, text_strong(14.0), color);
-    let color = if place.here { kit::MINT } else { kit::MUTED };
+    let color = if place.here { kit::pal::mint() } else { kit::pal::muted() };
     let who: String = place.owner.chars().take(12).collect();
     let galley = painter.layout_job(kit::spaced_job(&who.to_uppercase(), kit::mono(10.0), color, 0.14));
     painter.galley(pos2(foot.x - galley.size().x / 2.0, foot.y + 24.0), galley, color);
     if let Some(doing) = place.status {
-        painter.text(foot + vec2(0.0, 46.0), Align2::CENTER_CENTER, doing.label(), kit::text(12.0), kit::MUTED);
+        painter.text(foot + vec2(0.0, 46.0), Align2::CENTER_CENTER, doing.label(), kit::text(12.0), kit::pal::muted());
     }
     if let Some(news) = place.news {
         let mut job = egui::text::LayoutJob::simple(news.words(), kit::text(11.0), kit::accent(), PLACE - 8.0);
@@ -288,7 +288,7 @@ fn friend_card(ctx: &egui::Context, place: &Place, you: Option<&You>, moves: boo
 }
 
 fn muted(ui: &mut egui::Ui, words: &str) {
-    ui.label(RichText::new(words).color(kit::MUTED));
+    ui.label(RichText::new(words).color(kit::pal::muted()));
 }
 
 /// The buddy with its name and whose it is.
@@ -302,8 +302,8 @@ fn card_top(ui: &mut egui::Ui, place: &Place, moves: bool) {
         ui.add_space(space::S);
         ui.vertical(|ui| {
             ui.add_space(space::XL);
-            ui.label(RichText::new(&place.card.name).font(text_strong(20.0)).color(kit::WARM_WHITE));
-            kit::mono_label(ui, place.owner, 11.0, if place.here { kit::MINT } else { kit::MUTED }, 0.14);
+            ui.label(RichText::new(&place.card.name).font(text_strong(20.0)).color(kit::pal::warm_white()));
+            kit::mono_label(ui, place.owner, 11.0, if place.here { kit::pal::mint() } else { kit::pal::muted() }, 0.14);
             let b = dressed.buddy;
             muted(ui, &format!("{} · {}", dressed.stage.name(b.species), b.species.label()));
         });
@@ -318,7 +318,7 @@ fn pc_facts(ui: &mut egui::Ui, pc: &PcCard) {
                 ui.set_min_width(92.0);
                 muted(ui, what);
             });
-            ui.add(egui::Label::new(RichText::new(value).color(kit::TEXT)).wrap());
+            ui.add(egui::Label::new(RichText::new(value).color(kit::pal::text())).wrap());
         });
     }
     ui.add_space(space::M);
@@ -327,7 +327,7 @@ fn pc_facts(ui: &mut egui::Ui, pc: &PcCard) {
         let (rect, _) = ui.allocate_exact_size(vec2(108.0, 50.0), Sense::hover());
         kit::paint::glow_text(ui.painter(), rect.left_center(), Align2::LEFT_CENTER, &score.to_string(), kit::mono_bold(44.0), kit::accent(), kit::accent());
         muted(ui, "of 1000");
-        kit::tag(ui, pc.tier(), kit::MINT);
+        kit::tag(ui, pc.tier(), kit::pal::mint());
     });
     kit::progress_bar(ui, score as f32 / 1000.0, ui.available_width());
     muted(ui, "Worked out from these parts. The graphics card counts most.");
@@ -344,13 +344,13 @@ fn pc_rows(pc: &PcCard) -> Vec<(&'static str, String)> {
 fn progress(ui: &mut egui::Ui, place: &Place, d: &Dressed) {
     ui.set_max_width(260.0);
     let b = d.buddy;
-    ui.label(RichText::new(&place.card.name).font(text_strong(15.0)).color(kit::WARM_WHITE));
-    ui.label(RichText::new(format!("{} · {}", b.species.label(), b.temper.label().to_lowercase())).color(kit::MUTED));
+    ui.label(RichText::new(&place.card.name).font(text_strong(15.0)).color(kit::pal::warm_white()));
+    ui.label(RichText::new(format!("{} · {}", b.species.label(), b.temper.label().to_lowercase())).color(kit::pal::muted()));
     for line in facts(place.card, d) {
-        ui.label(RichText::new(line).color(kit::TEXT));
+        ui.label(RichText::new(line).color(kit::pal::text()));
     }
     if place.owner != "You" {
-        let (words, color) = if place.here { ("Online right now", kit::MINT) } else { ("Not online right now", kit::MUTED) };
+        let (words, color) = if place.here { ("Online right now", kit::pal::mint()) } else { ("Not online right now", kit::pal::muted()) };
         ui.label(RichText::new(words).color(color));
     }
 }

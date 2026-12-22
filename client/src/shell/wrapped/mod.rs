@@ -110,7 +110,7 @@ pub fn cards(winter: &FirstWinter, name: &str) -> Vec<Card> {
             (days, 0) => (count(days, "day", "days"), "at the igloo".to_owned()),
             (days, played) => (count(days, "day", "days"), format!("at the igloo \u{b7} {} played", time_played(played))),
         };
-        cards.push(Card { eyebrow: "So far", big, label, says: "A short winter. A good one.", color: kit::MINT });
+        cards.push(Card { eyebrow: "So far", big, label, says: "A short winter. A good one.", color: kit::pal::mint() });
     }
     if winter.best > 0 || winter.nights_cleared > 0 {
         let nights = count(winter.nights_cleared, "Night", "Nights");
@@ -119,7 +119,7 @@ pub fn cards(winter: &FirstWinter, name: &str) -> Vec<Card> {
             (best, 0) => (metres(best), "best slide".to_owned()),
             (best, _) => (metres(best), format!("best slide \u{b7} {nights} cleared")),
         };
-        cards.push(Card { eyebrow: "On the ice", big, label, says: "We are only warming up.", color: kit::VIOLET });
+        cards.push(Card { eyebrow: "On the ice", big, label, says: "We are only warming up.", color: kit::pal::violet() });
     }
     let mut us = Vec::new();
     if let Some(date) = short_date(since).filter(|_| since_known) {
@@ -134,7 +134,7 @@ pub fn cards(winter: &FirstWinter, name: &str) -> Vec<Card> {
             big: name.to_owned(),
             label: us.join(" \u{b7} "),
             says: "Same time next year?",
-            color: kit::AMBER,
+            color: kit::pal::amber(),
         });
     }
     cards

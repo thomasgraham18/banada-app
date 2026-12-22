@@ -49,7 +49,7 @@ pub fn button(ui: &mut egui::Ui, account: &mut Account) {
         Step::InBrowser => {
             ui.horizontal_wrapped(|ui| {
                 ui.spinner();
-                ui.label(RichText::new("Go on in your web browser…").color(kit::TEXT));
+                ui.label(RichText::new("Go on in your web browser…").color(kit::pal::text()));
                 if kit::small_button(ui, "Cancel", true) {
                     account.cancel();
                 }
@@ -58,12 +58,12 @@ pub fn button(ui: &mut egui::Ui, account: &mut Account) {
         Step::Finishing => {
             ui.horizontal_wrapped(|ui| {
                 ui.spinner();
-                ui.label(RichText::new("Signing in…").color(kit::TEXT));
+                ui.label(RichText::new("Signing in…").color(kit::pal::text()));
             });
         }
     }
     if let Some(why) = account.problem() {
-        ui.label(RichText::new(why).color(kit::ERROR));
+        ui.label(RichText::new(why).color(kit::pal::error()));
     }
 }
 
@@ -82,12 +82,12 @@ pub fn door_page(ui: &mut egui::Ui, account: &mut Account, settings: &mut Settin
                 let (rect, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
                 art::paint_ice(ui.painter(), rect, 0, Pose::default());
                 ui.add_space(space::M);
-                ui.label(RichText::new("Sign in with Discord to meet your buddy.").font(text(18.0)).color(kit::WARM_WHITE));
-                ui.label(RichText::new(ASKS_FOR).color(kit::MUTED));
+                ui.label(RichText::new("Sign in with Discord to meet your buddy.").font(text(18.0)).color(kit::pal::warm_white()));
+                ui.label(RichText::new(ASKS_FOR).color(kit::pal::muted()));
                 ui.add_space(space::L);
                 button(ui, account);
                 ui.add_space(space::M);
-                if account.step() == Step::Idle && kit::link(ui, "Not now, just the packs", kit::MUTED, true) {
+                if account.step() == Step::Idle && kit::link(ui, "Not now, just the packs", kit::pal::muted(), true) {
                     settings.update(|s| s.door_later = true);
                 }
             });
@@ -99,11 +99,11 @@ pub fn door_page(ui: &mut egui::Ui, account: &mut Account, settings: &mut Settin
 pub fn home_card(ui: &mut egui::Ui, account: &mut Account) {
     kit::card(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.label(RichText::new("Sign in with Discord to meet your buddy").font(text_strong(15.0)).color(kit::TEXT));
+        ui.label(RichText::new("Sign in with Discord to meet your buddy").font(text_strong(15.0)).color(kit::pal::text()));
         ui.add_space(space::XS);
         ui.label(
             RichText::new(format!("It also shows your friends' buddies, and lets you ask for help and send files. Packs and updates work without it. {ASKS_FOR}"))
-                .color(kit::TEXT_BODY),
+                .color(kit::pal::text_body()),
         );
         ui.add_space(space::S);
         button(ui, account);
@@ -115,11 +115,11 @@ pub fn home_card(ui: &mut egui::Ui, account: &mut Account) {
 pub fn nudge(ui: &mut egui::Ui, account: &mut Account, buddy: &str) {
     kit::card(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.label(RichText::new(format!("Keep {buddy} yours")).font(text_strong(15.0)).color(kit::TEXT));
+        ui.label(RichText::new(format!("Keep {buddy} yours")).font(text_strong(15.0)).color(kit::pal::text()));
         ui.add_space(space::XS);
         ui.label(
             RichText::new(format!("Sign in with Discord and {buddy} is with you on every PC. Soon friends' buddies, Request help and Send files will need it."))
-                .color(kit::TEXT_BODY),
+                .color(kit::pal::text_body()),
         );
         ui.add_space(space::S);
         button(ui, account);
@@ -129,12 +129,12 @@ pub fn nudge(ui: &mut egui::Ui, account: &mut Account, buddy: &str) {
 /// The account in Settings.
 pub fn settings_card(ui: &mut egui::Ui, account: &mut Account, settings: &mut SettingsStore) {
     kit::card(ui, |ui| {
-        ui.label(RichText::new("Your account").font(text_strong(15.0)).color(kit::TEXT));
+        ui.label(RichText::new("Your account").font(text_strong(15.0)).color(kit::pal::text()));
         ui.add_space(space::S);
         let Some(me) = settings.get().account.clone() else {
             ui.label(
                 RichText::new(format!("Your buddy, your friends' buddies, Request help and Send files go with your Discord account. Packs and updates work without it. {ASKS_FOR}"))
-                    .color(kit::TEXT_BODY),
+                    .color(kit::pal::text_body()),
             );
             ui.add_space(space::S);
             button(ui, account);
@@ -147,7 +147,7 @@ pub fn settings_card(ui: &mut egui::Ui, account: &mut Account, settings: &mut Se
                     account.portraits.show(ui, me.avatar.as_deref(), &me.name, 44.0);
                     ui.add_space(space::S);
                     ui.vertical(|ui| {
-                        ui.label(RichText::new(&me.name).font(text_strong(17.0)).color(kit::WARM_WHITE));
+                        ui.label(RichText::new(&me.name).font(text_strong(17.0)).color(kit::pal::warm_white()));
                         let (words, tone) = if me.approved { ("Signed in", Tone::Ok) } else { ("Waiting to be let in", Tone::Warn) };
                         kit::badge(ui, words, tone);
                     });
@@ -159,7 +159,7 @@ pub fn settings_card(ui: &mut egui::Ui, account: &mut Account, settings: &mut Se
             ui.add_space(space::S);
             ui.label(
                 RichText::new("The owner lets people in; some roles in the owner's Discord server get in by themselves. If nothing happens, ask the owner.")
-                    .color(kit::TEXT_BODY),
+                    .color(kit::pal::text_body()),
             );
         }
         if out {

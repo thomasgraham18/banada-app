@@ -105,7 +105,7 @@ impl Hatch {
             let full = ui.available_width();
             let kept = self.naming(ui, settings, 3, moves, full);
             ui.add_space(space::S);
-            kit::mono_label(ui, "No swaps. This one picked you.", 11.0, kit::MUTED, 0.2);
+            kit::mono_label(ui, "No swaps. This one picked you.", 11.0, kit::pal::muted(), 0.2);
             kept
         })
     }
@@ -142,7 +142,7 @@ impl Hatch {
             let on_wheel = ui
                 .vertical(|ui| {
                     ui.set_width(WHEEL);
-                    kit::mono_label(ui, "Name your buddy", 11.0, kit::MUTED, 0.2);
+                    kit::mono_label(ui, "Name your buddy", 11.0, kit::pal::muted(), 0.2);
                     wheel.show(ui, WHEEL, rows, moves)
                 })
                 .inner;
@@ -172,7 +172,7 @@ impl Hatch {
     fn steps(&self, ui: &mut egui::Ui, dressed: &Dressed) {
         kit::eyebrow(ui, "First run · the drop");
         ui.add_space(space::XS);
-        ui.label(RichText::new("It happens once, the first time Banada opens.").color(kit::MUTED));
+        ui.label(RichText::new("It happens once, the first time Banada opens.").color(kit::pal::muted()));
         ui.add_space(space::M);
         let steps = [
             ("A parcel at the door", "A block of ice is waiting."),
@@ -190,14 +190,14 @@ impl Hatch {
                 // Not given away before it is out.
                 _ if self.out() => art::paint_buddy(painter, dressed, picture.center_bottom(), 96.0, Pose::default()),
                 _ => {
-                    painter.text(picture.center(), egui::Align2::CENTER_CENTER, "?", kit::mono(40.0), kit::MUTED.gamma_multiply(0.6));
+                    painter.text(picture.center(), egui::Align2::CENTER_CENTER, "?", kit::mono(40.0), kit::pal::muted().gamma_multiply(0.6));
                 }
             }
             let words = Rect::from_min_max(pos2(picture.right() + 18.0, row.top() + 34.0), row.right_bottom());
             let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(words).layout(Layout::top_down(Align::Min)));
             ui.spacing_mut().item_spacing.y = 6.0;
-            kit::mono_label(&mut ui, &format!("{:02} · {title}", i + 1), 12.0, if now { kit::MINT } else { kit::MUTED }, 0.12);
-            ui.label(RichText::new(body).font(text(14.0)).color(kit::TEXT));
+            kit::mono_label(&mut ui, &format!("{:02} · {title}", i + 1), 12.0, if now { kit::pal::mint() } else { kit::pal::muted() }, 0.12);
+            ui.label(RichText::new(body).font(text(14.0)).color(kit::pal::text()));
             ui.painter().hline(row.x_range(), row.bottom() - 0.5, Stroke::new(1.0, kit::look().line));
         }
     }
@@ -233,7 +233,7 @@ impl Hatch {
                 0.0
             };
             let block = Rect::from_center_size(rect.center(), Vec2::splat(190.0 * k));
-            art::paint_rays(ui.painter(), rect, kit::AMBER, f32::from(self.taps) * 0.33);
+            art::paint_rays(ui.painter(), rect, kit::pal::amber(), f32::from(self.taps) * 0.33);
             art::paint_ice(ui.painter(), block, self.taps, Pose { angle: shake, ..Pose::default() });
             let key = ui.input(|i| i.key_pressed(Key::Space) || i.key_pressed(Key::Enter));
             if response.on_hover_cursor(CursorIcon::PointingHand).clicked() || key {
@@ -247,7 +247,7 @@ impl Hatch {
                 2 => "It's getting warmer. Two more.",
                 _ => "One more.",
             };
-            ui.label(RichText::new(line).font(text(16.0)).color(kit::TEXT));
+            ui.label(RichText::new(line).font(text(16.0)).color(kit::pal::text()));
             return None;
         }
 
@@ -260,12 +260,12 @@ impl Hatch {
 
         ui.add_space(space::S);
         let mut tags = vec![
-            (b.species.label().to_owned(), kit::CYAN),
+            (b.species.label().to_owned(), kit::pal::cyan()),
             (format!("{} glow", b.glow.label()), glow_color(b.glow)),
-            (b.temper.label().to_owned(), kit::AMBER),
+            (b.temper.label().to_owned(), kit::pal::amber()),
         ];
         if let Some(aura) = &b.aura {
-            tags.push((format!("Aura · {}", aura.shape.label()), kit::MINT));
+            tags.push((format!("Aura · {}", aura.shape.label()), kit::pal::mint()));
         }
         centred_row(ui, "buddy-tags", |ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
@@ -274,13 +274,13 @@ impl Hatch {
             }
         });
         ui.add_space(space::S);
-        ui.label(RichText::new(lines::first_impression(b)).font(text(16.0)).color(kit::TEXT));
+        ui.label(RichText::new(lines::first_impression(b)).font(text(16.0)).color(kit::pal::text()));
         ui.add_space(space::M);
 
         let mut named = None;
         centred_row(ui, "buddy-name", |ui| named = self.naming(ui, settings, if tall { 5 } else { 3 }, moves, 0.0));
         ui.add_space(space::S);
-        kit::mono_label(ui, "No swaps. This one picked you.", 11.0, kit::MUTED, 0.2);
+        kit::mono_label(ui, "No swaps. This one picked you.", 11.0, kit::pal::muted(), 0.2);
         named
     }
 }

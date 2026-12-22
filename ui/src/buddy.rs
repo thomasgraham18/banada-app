@@ -28,10 +28,10 @@ const PAD: f32 = 20.0;
 
 pub fn glow_color(glow: Glow) -> Color32 {
     match glow {
-        Glow::Cyan => CYAN,
-        Glow::Mint => MINT,
-        Glow::Amber => AMBER,
-        Glow::Violet => VIOLET,
+        Glow::Cyan => crate::pal::cyan(),
+        Glow::Mint => crate::pal::mint(),
+        Glow::Amber => crate::pal::amber(),
+        Glow::Violet => crate::pal::violet(),
     }
 }
 
@@ -356,7 +356,7 @@ pub fn paint_ice(painter: &Painter, rect: Rect, taps: u8, pose: Pose) {
     let taps = taps.min(3);
     let pad = 30.0;
     sprite::paint(painter, &format!("ice{taps}"), [0.0, 0.0, 100.0, 100.0], pad, rect, pose, |f| {
-        let color = CYAN.lerp_to_gamma(AMBER, f32::from(taps) * 0.25);
+        let color = crate::pal::cyan().lerp_to_gamma(crate::pal::amber(), f32::from(taps) * 0.25);
         let cracks = match taps {
             0 => "",
             1 => r##"<path d="M50 14 L44 34 L56 46"/>"##,
@@ -519,28 +519,28 @@ fn bear(awake: bool, ground: &str) -> String {
 /// The parcel it carries while an update waits (40 x 40).
 pub fn paint_parcel(painter: &Painter, rect: Rect) {
     sprite::paint(painter, "parcel", [0.0, 0.0, 40.0, 40.0], 16.0, rect, Pose::default(), |f| {
-        f.glow(5.0, AMBER, &format!(r##"<g fill="{GROUND_HEX}" stroke="{AM}" stroke-width="2" stroke-linejoin="round"><rect x="6" y="12" width="28" height="22"/><path d="M6 20 H34 M20 12 V34"/></g>"##))
+        f.glow(5.0, crate::pal::amber(), &format!(r##"<g fill="{GROUND_HEX}" stroke="{AM}" stroke-width="2" stroke-linejoin="round"><rect x="6" y="12" width="28" height="22"/><path d="M6 20 H34 M20 12 V34"/></g>"##))
     });
 }
 
 /// The wrapped parcel by the door on Home, for Banada Wrapped.
 pub fn paint_gift(painter: &Painter, rect: Rect) {
     sprite::paint(painter, "gift", [0.0, 0.0, 60.0, 60.0], 20.0, rect, Pose::default(), |f| {
-        f.glow(5.0, CORAL, &format!(r##"<g fill="{GROUND_HEX}" stroke="{CO}" stroke-width="2.2" stroke-linejoin="round"><rect x="7" y="20" width="46" height="36"/><path d="M30 20 V56 M7 36 H53"/><path d="M30 20 Q17 2 11 14 Q15 22 30 20 Q45 22 49 14 Q43 2 30 20"/></g>"##))
+        f.glow(5.0, crate::pal::coral(), &format!(r##"<g fill="{GROUND_HEX}" stroke="{CO}" stroke-width="2.2" stroke-linejoin="round"><rect x="7" y="20" width="46" height="36"/><path d="M30 20 V56 M7 36 H53"/><path d="M30 20 Q17 2 11 14 Q15 22 30 20 Q45 22 49 14 Q43 2 30 20"/></g>"##))
     });
 }
 
 /// The round "Founding friend, winter 2026" stamp, the same for everyone.
 pub fn paint_stamp(painter: &Painter, rect: Rect) {
     sprite::paint(painter, "founding", [0.0, 0.0, 170.0, 170.0], 14.0, rect, Pose::default(), |f| {
-        f.glow(4.0, AMBER, &format!(r##"<g fill="none" stroke="{AM}" stroke-width="2"><circle cx="85" cy="85" r="78"/><circle cx="85" cy="85" r="49" stroke-dasharray="3 5"/><path d="M61 101 Q61 62 85 62 Q109 62 109 101 Z M78 101 V91 Q78 84 85 84 Q92 84 92 91 V101 M55 101 H115"/></g><path id="top" d="M22 85 A63 63 0 0 1 148 85" fill="none"/><path id="bottom" d="M13 85 A72 72 0 0 0 157 85" fill="none"/><g font-family="DM Mono" font-size="12" letter-spacing="2.5" fill="{AM}" text-anchor="middle"><text><textPath href="#top" startOffset="50%">FOUNDING FRIEND</textPath></text><text><textPath href="#bottom" startOffset="50%">WINTER 2026</textPath></text></g>"##))
+        f.glow(4.0, crate::pal::amber(), &format!(r##"<g fill="none" stroke="{AM}" stroke-width="2"><circle cx="85" cy="85" r="78"/><circle cx="85" cy="85" r="49" stroke-dasharray="3 5"/><path d="M61 101 Q61 62 85 62 Q109 62 109 101 Z M78 101 V91 Q78 84 85 84 Q92 84 92 91 V101 M55 101 H115"/></g><path id="top" d="M22 85 A63 63 0 0 1 148 85" fill="none"/><path id="bottom" d="M13 85 A72 72 0 0 0 157 85" fill="none"/><g font-family="DM Mono" font-size="12" letter-spacing="2.5" fill="{AM}" text-anchor="middle"><text><textPath href="#top" startOffset="50%">FOUNDING FRIEND</textPath></text><text><textPath href="#bottom" startOffset="50%">WINTER 2026</textPath></text></g>"##))
     });
 }
 
 /// The lantern it holds while the server sleeps (34 x 48).
 pub fn paint_lantern(painter: &Painter, rect: Rect) {
     sprite::paint(painter, "lantern", [0.0, 0.0, 34.0, 48.0], 24.0, rect, Pose::default(), |f| {
-        f.glow(8.0, AMBER, &format!(r##"<g fill="none" stroke="{AM}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 Q17 0 25 14"/><rect x="7" y="14" width="20" height="26"/><path d="M17 22 Q12 30 17 34 Q22 30 17 22"/><path d="M5 40 H29"/></g>"##))
+        f.glow(8.0, crate::pal::amber(), &format!(r##"<g fill="none" stroke="{AM}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 Q17 0 25 14"/><rect x="7" y="14" width="20" height="26"/><path d="M17 22 Q12 30 17 34 Q22 30 17 22"/><path d="M5 40 H29"/></g>"##))
     });
 }
 
@@ -567,7 +567,7 @@ pub fn paint_hat(painter: &Painter, rect: Rect, hat: Hat, earned: bool) {
 /// An achievement's drawing (its hat, if it comes with one); dim until earned.
 pub fn paint_feat(painter: &Painter, rect: Rect, feat: Feat, earned: bool) {
     let lines = Hat::of(feat).map_or_else(|| art::feat(feat), Hat::art);
-    let color = if earned { AMBER } else { MUTED };
+    let color = if earned { crate::pal::amber() } else { crate::pal::muted() };
     let pose = Pose { alpha: if earned { 1.0 } else { 0.5 }, ..Pose::default() };
     sprite::paint(painter, &format!("feat{feat:?}{earned}"), [0.0, 0.0, 44.0, 44.0], 16.0, rect, pose, |f| {
         let lines = format!(
@@ -682,7 +682,7 @@ impl Scene<'_> {
     /// `n` ice spikes from `x`, 18 wide each, 38 and 50 high in turn.
     pub fn spikes(&self, x: f32, n: usize) {
         let w = 18.0 * n as f32;
-        self.piece(&format!("run-spikes{n}"), [x, ICE_Y - 60.0, w, 60.0], Some((5.0, CYAN)), || {
+        self.piece(&format!("run-spikes{n}"), [x, ICE_Y - 60.0, w, 60.0], Some((5.0, crate::pal::cyan())), || {
             (0..n)
                 .map(|i| {
                     let (x, top) = (18 * i, if i % 2 == 1 { 10 } else { 22 });
@@ -698,7 +698,7 @@ impl Scene<'_> {
 
     /// Three icicles from `x`; the longest hangs to `reach` (56 on the board).
     pub fn icicles(&self, x: f32, reach: f32) {
-        self.piece(&format!("run-icicles{reach}"), [x, 0.0, 62.0, reach], Some((5.0, CYAN)), || {
+        self.piece(&format!("run-icicles{reach}"), [x, 0.0, 62.0, reach], Some((5.0, crate::pal::cyan())), || {
             let k = reach / 56.0;
             format!(
                 r##"<path d="M0 0 L8 {} L16 0 M24 0 L30 {} L36 0 M44 0 L53 {reach} L62 0" fill="none" stroke="{CY}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>"##,
@@ -710,7 +710,7 @@ impl Scene<'_> {
 
     /// A fish with its nose at `x`, `y`.
     pub fn fish(&self, x: f32, y: f32) {
-        self.piece("run-fish", [x, y - 9.0, 30.0, 18.0], Some((5.0, MINT)), || {
+        self.piece("run-fish", [x, y - 9.0, 30.0, 18.0], Some((5.0, crate::pal::mint())), || {
             format!(r##"<path d="M0 9 Q10 0 22 9 Q10 18 0 9 Z M22 9 L30 3 V15 Z" fill="none" stroke="{MI}" stroke-width="2" stroke-linejoin="round"/>"##)
         });
     }
@@ -724,7 +724,7 @@ impl Scene<'_> {
 
     /// The violet ice.
     pub fn ice(&self) {
-        self.piece("run-ice", [0.0, ICE_Y - 1.0, SCENE.x, 4.0], Some((6.0, VIOLET)), || {
+        self.piece("run-ice", [0.0, ICE_Y - 1.0, SCENE.x, 4.0], Some((6.0, crate::pal::violet())), || {
             format!(r##"<path d="M0 2 H1184" stroke="{VI}" stroke-width="3"/>"##)
         });
     }

@@ -110,7 +110,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &Path) -> O
             |ui| {
                 kit::section_label(ui, &format!("Online · {}", players.online.names.len()));
                 let note = if alive { "Followed from the console as friends join and leave." } else { "The server isn't running." };
-                ui.label(RichText::new(note).color(MUTED));
+                ui.label(RichText::new(note).color(kit::pal::muted()));
             },
             |ui| outline_button(ui, "Ask the server", alive),
         );
@@ -119,7 +119,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &Path) -> O
         }
         ui.add_space(6.0);
         if players.online.names.is_empty() {
-            ui.label(RichText::new("Nobody online.").color(MUTED));
+            ui.label(RichText::new("Nobody online.").color(kit::pal::muted()));
         }
         for name in players.online.names.clone() {
             kit::divider(ui);
@@ -147,10 +147,10 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &Path) -> O
             }
         });
         if !name.is_empty() && !ok {
-            ui.label(RichText::new("A Minecraft name is 1 to 16 letters, digits or underscores.").color(AMBER));
+            ui.label(RichText::new("A Minecraft name is 1 to 16 letters, digits or underscores.").color(kit::pal::amber()));
         }
         if !alive {
-            ui.label(RichText::new("Start the server to change these: the changes go through its own commands.").color(MUTED));
+            ui.label(RichText::new("Start the server to change these: the changes go through its own commands.").color(kit::pal::muted()));
         }
 
         let lists: [(&str, &Vec<String>, Action, &str); 3] = [
@@ -162,7 +162,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &Path) -> O
             ui.add_space(20.0);
             kit::section_label(ui, &format!("{title} · {}", names.len()));
             if !note.is_empty() {
-                ui.label(RichText::new(note).color(MUTED));
+                ui.label(RichText::new(note).color(kit::pal::muted()));
             }
             ui.add_space(4.0);
             for name in names {
@@ -188,7 +188,7 @@ fn person(ui: &mut egui::Ui, name: &str, actions: &[Action], enabled: bool) -> O
         ui,
         |ui| {
             ui.add_space(4.0);
-            ui.label(RichText::new(name).font(kit::text_medium(15.0)).color(TEXT));
+            ui.label(RichText::new(name).font(kit::text_medium(15.0)).color(kit::pal::text()));
         },
         |ui| {
             let mut chosen = None;

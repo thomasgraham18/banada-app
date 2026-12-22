@@ -77,15 +77,15 @@ fn button(ui: &mut egui::Ui, rect: Rect, icon: Icon, label: &str, enabled: bool,
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     let play = matches!(icon, Icon::Play | Icon::Pause);
     let color = if !enabled {
-        kit::MUTED.gamma_multiply(0.4)
+        kit::pal::muted().gamma_multiply(0.4)
     } else if on {
         kit::accent()
     } else if response.hovered() {
-        kit::TEXT
+        kit::pal::text()
     } else if play {
         kit::accent()
     } else {
-        kit::MUTED
+        kit::pal::muted()
     };
     let painter = ui.painter();
     // Play is the one that matters here: a ring round it.
@@ -184,10 +184,10 @@ impl Player {
     fn names(&self, ui: &mut egui::Ui, rect: Rect, track: &Track) {
         let painter = ui.painter();
         let top = if track.artist.is_empty() { rect.center().y - 9.0 } else { rect.top() + 7.0 };
-        kit::paint::text_elided(painter, pos2(rect.left(), top), &track.title, kit::text_strong(14.0), kit::TEXT, rect.width());
+        kit::paint::text_elided(painter, pos2(rect.left(), top), &track.title, kit::text_strong(14.0), kit::pal::text(), rect.width());
         if !track.artist.is_empty() {
             let below = pos2(rect.left(), rect.top() + 27.0);
-            kit::paint::text_elided(painter, below, &track.artist, kit::text(12.5), kit::MUTED, rect.width());
+            kit::paint::text_elided(painter, below, &track.artist, kit::text(12.5), kit::pal::muted(), rect.width());
         }
         // Read out as one line, and in full when a name is cut off.
         let whole = if track.artist.is_empty() { track.title.clone() } else { format!("{} by {}", track.title, track.artist) };
@@ -240,8 +240,8 @@ impl Player {
             }
             response.on_hover_cursor(egui::CursorIcon::PointingHand);
         }
-        painter.text(pos2(line.left() - space::S, y), Align2::RIGHT_CENTER, clock(at), kit::mono(11.0), kit::MUTED);
-        painter.text(pos2(line.right() + space::S, y), Align2::LEFT_CENTER, clock(time.length), kit::mono(11.0), kit::MUTED);
+        painter.text(pos2(line.left() - space::S, y), Align2::RIGHT_CENTER, clock(at), kit::mono(11.0), kit::pal::muted());
+        painter.text(pos2(line.right() + space::S, y), Align2::LEFT_CENTER, clock(time.length), kit::mono(11.0), kit::pal::muted());
         pressed
     }
 }

@@ -145,11 +145,11 @@ pub fn paint(ui: &mut egui::Ui, guest: &Guest, host: &Dressed, mood: Mood, groun
     }
     let words = format!("{}'s {}", guest.who, guest.card.name);
     let caption = if jams { "Dancing together" } else { pair.words() };
-    ui.painter().text(pos2(x - 30.0, ground.y + 20.0), Align2::CENTER_CENTER, caption, kit::text(12.0), kit::MUTED);
+    ui.painter().text(pos2(x - 30.0, ground.y + 20.0), Align2::CENTER_CENTER, caption, kit::text(12.0), kit::pal::muted());
     let hit = Rect::from_min_max(pos2(x - size * 0.45, ground.y - size * 0.9), pos2(x + size * 0.45, ground.y));
     ui.interact(hit, ui.scope_id().with("visitor"), Sense::hover()).on_hover_ui(|ui| {
-        ui.label(egui::RichText::new(words).font(kit::text_strong(14.0)).color(kit::WARM_WHITE));
-        ui.label(egui::RichText::new(format!("Visiting for about {} more", kit::plural(guest.minutes_left as usize, "minute"))).color(kit::MUTED));
+        ui.label(egui::RichText::new(words).font(kit::text_strong(14.0)).color(kit::pal::warm_white()));
+        ui.label(egui::RichText::new(format!("Visiting for about {} more", kit::plural(guest.minutes_left as usize, "minute"))).color(kit::pal::muted()));
     });
 }
 
