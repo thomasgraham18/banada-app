@@ -6,7 +6,9 @@
 //! pause, skip and so on when a button of its music player is pressed, from a
 //! thread of its own, and only while the window is open and a switch allows it
 //! (`Settings::skip_buddy_dance`, `Settings::skip_player`). Nothing of it is
-//! saved, logged or sent anywhere. If Windows won't tell, nothing is playing.
+//! saved, logged or sent anywhere, but for one thing: pressing "Play in voice"
+//! sends that song to Banada Bot (`services::voice`). If Windows won't tell,
+//! nothing is playing.
 //!
 //! That list has no volume. The player's volume is its own line in Windows'
 //! volume mixer (`mixer`), found by the programs that run under its name.

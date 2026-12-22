@@ -10,6 +10,8 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- **Play in voice:** join a Discord voice channel and press it on the music player. Banada Bot plays your song
+  there, from where you were, and your own player pauses. Needs signing in.
 - **A new buddy's things open as it grows.** It starts with Snow Run, the Pantry and Igloo 21. Polar Pulse and Brick
   by Brick thaw after a few days together, and the Snow Market once it has grown up a stage. The buddy tells you when
   something opens. Buddies that are already here keep everything.

@@ -20,7 +20,7 @@ mod wrapped;
 use banada_core::{buddy::{CardPost, Doing, Wipe}, detect::running::Game, doorbell::Ring, pc_card::PackNews};
 use banada_ui::{self as kit, space, NAV_FOLDED_WIDTH, NAV_WIDTH, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
-use std::sync::Arc;
+use std::{sync::Arc, time::Instant};
 
 use crate::{
     features::{self, Cx, Feature, Group},
@@ -36,7 +36,8 @@ use crate::{
         content::{self, ContentChecks},
         discord::{self, Discord},
         help::history::History,
-        media::Media,
+        media::{Command, Media},
+        voice::Voice,
         games_running::GameWatch,
         optins,
         doorbell::Doorbell,
@@ -133,6 +134,8 @@ pub struct App {
     media: Media,
     /// The strip for what plays.
     player: player::Player,
+    /// "Play in voice" on the music player.
+    voice: Voice,
     /// Signing in with Discord.
     account: Account,
     buddy: buddy::BuddyUi,
@@ -228,6 +231,7 @@ impl App {
             choices: Default::default(),
             media: Default::default(),
             player: Default::default(),
+            voice: Default::default(),
             account,
             buddy: Default::default(),
             snow_run: Default::default(),
@@ -583,6 +587,12 @@ impl App {
             self.settings.note(Event::Slide { metres, fish });
             self.snow_run.brought(self.games.igloo.update(|i| fished(i, fish)));
         }
+        // The bot has the song: this PC's player stops, so it isn't heard twice.
+        if let Some(song) = self.voice.poll(ctx) {
+            if self.media.track().is_some_and(|t| t.playing && t.title == song.title) {
+                self.media.send(Command::PlayPause);
+            }
+        }
         let settings = self.settings.get();
         let dances = !self.hidden && buddy::has_buddy(settings) && !settings.skip_buddy_dance;
         let listens = !self.hidden && (dances || !settings.skip_player);
@@ -652,7 +662,7 @@ impl App {
         }
         self.buddy.visited(&visits::feats(self.games.igloo.get()), &mut self.settings, &mut self.notes);
         let open = !self.hidden && !self.settings.get().skip_visits && !ctx.input(|i| i.viewport().minimized.unwrap_or(false));
-        if let Some(wait) = self.visitor_time.tick(std::time::Instant::now(), open, &mut self.games.igloo) {
+        if let Some(wait) = self.visitor_time.tick(Instant::now(), open, &mut self.games.igloo) {
             ctx.request_repaint_after(wait);
         }
     }
@@ -1229,8 +1239,17 @@ impl eframe::App for App {
         // room and the player's whole attention.
         if !wrapping && !self.settings.get().skip_player && !is_game(self.page) {
             if let Some(track) = self.media.track() {
+                // Only for a signed-in friend: that is how the bot knows
+                // whose voice channel to join.
+                let signed_in = self.settings.get().account.as_ref().is_some_and(|a| a.approved);
+                self.player.voice = signed_in.then(|| player::VoiceButton { busy: self.voice.busy(), note: self.voice.note() });
                 if let Some(command) = self.player.show(ui, &track) {
                     self.media.send(command);
+                    ctx.request_repaint();
+                }
+                if std::mem::take(&mut self.player.voice_pressed) {
+                    let position = track.position(Instant::now()).map_or(0, |at| at.as_secs());
+                    self.voice.ask(banada_core::voice::VoicePlay { title: track.title.clone(), artist: track.artist.clone(), position }, &ctx);
                     ctx.request_repaint();
                 }
             }
