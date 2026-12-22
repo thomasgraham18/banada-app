@@ -225,7 +225,7 @@ impl Whiteout {
             count[usize::from(c)] += 1;
         }
         // The same from frame to frame: now and then a grin means nothing.
-        let fake = (self.turns as usize * 7 + seat * 5) % 12 == 0;
+        let fake = (self.turns as usize * 7 + seat * 5).is_multiple_of(12);
         Tell {
             bare: !hand.iter().any(|c| c.colour == Some(self.colour)),
             aim: self.hands[next].len() <= 3
