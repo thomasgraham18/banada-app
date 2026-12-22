@@ -19,6 +19,8 @@ Semantic Versioning.
   sniff the snow, at every age.
 - **Mr. Walrus and the water buddies fidget too:** Mr. Walrus, Nana Moss, Pip, Isla, the seal, narwhal,
   megalodon, Loch Ness monster, snow crab, kraken and young sea otter.
+- **The two-legged buddies and birds fidget too:** the penguin, puffin, owl, phoenix, T. rex, yeti, alien,
+  minotaur, gremlin, Mothman, sloth, and the grown-up hare and sea otter.
 - **Server panel, players:** everyone is on one list, so no name is typed twice. One press brings them to you,
   saves, freezes, kicks or bans them, plus fun buttons and a search of every server command.
 
