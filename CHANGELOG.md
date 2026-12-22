@@ -31,6 +31,10 @@ Semantic Versioning.
   ahead takes the shells the table put in. Find it under Game Night, or from the friends' table.
 
 ### Changed
+- **Brick by Brick earns shells;** your bricks became shells one for one. The crew doubles its work as it grows, and
+  Night by Night the landmarks cost much more.
+- **Bigger payouts:** what Mr. Walrus pays for the day, the games and growing up now grows with your village, and is
+  never less than before. Clearing a Night again in Polar Pulse pays five times a day.
 - Buddies grow up sooner: Fledgling in the first week, Grown in about a month (three weeks if you do a lot), Elder
   after half a year of days.
 - Banada can now count shells far past four billion.

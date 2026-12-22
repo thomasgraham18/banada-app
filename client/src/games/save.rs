@@ -66,6 +66,9 @@ pub struct Today {
     pub away: u64,
     /// Loads of the day's order delivered, and bricks towards the next.
     pub loads: u32,
+    /// A new name in the file: an older Banada reads `load_made` as a small
+    /// number and would set the whole file aside over a large one.
+    #[serde(rename = "order_made", alias = "load_made")]
     pub load_made: Shells,
     /// A visitor was waved at.
     pub waved: bool,
@@ -824,10 +827,11 @@ mod tests {
         igloo.update(|s| s.muted = true);
         drop(igloo);
         let text = fs::read_to_string(dir.join(FILE)).unwrap();
-        assert!(!text.contains("\"bricks\": 184500000"), "{text}");
+        assert!(!text.contains("\"bricks\": 184500000") && !text.contains("load_made"), "{text}");
         for _ in 0..2 {
             let mut again = Igloo::open(Some(dir.clone()), ID);
             assert_eq!((again.get().shells, again.get().today.replays, again.get().bricks.carry), (loaded.shells, 3, 59_999_990));
+            assert_eq!(again.get().today.load_made, loaded.today.load_made);
             again.update(|s| s.muted = !s.muted);
         }
         fs::remove_dir_all(dir).unwrap();
