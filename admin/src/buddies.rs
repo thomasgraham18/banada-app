@@ -940,7 +940,12 @@ pub(crate) fn looks(dir: &Path) -> Result<Option<Looks>, String> {
         Err(e) => return Err(format!("Can't read the buddies: {e}")),
     };
     let kept: BTreeMap<String, Kept> = serde_json::from_slice(&bytes).map_err(|e| format!("The buddies file is damaged: {e}"))?;
-    let number = last_wipe(dir).number;
+    // An unreadable wipe must not bring the wiped buddies back.
+    let number = match fs::read(wipe_file(dir)) {
+        Ok(bytes) => serde_json::from_slice::<Wipe>(&bytes).map_err(|e| format!("The buddy wipe file is damaged: {e}"))?.number,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
+        Err(e) => return Err(format!("Can't read the buddy wipe: {e}")),
+    };
     let looks = kept.into_iter().filter(|(_, k)| k.wipe >= number).filter_map(|(key, k)| {
         let card = k.card?;
         let stage = if k.night.is_some() { Stage::Elder } else { card.stage() };

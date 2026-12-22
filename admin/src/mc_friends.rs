@@ -78,13 +78,18 @@ pub fn change_settings(workspace: &Path, settings: &McSettings) -> std::io::Resu
 /// switch is off (`withdraw` takes the file away), before anyone has signed
 /// in, or when the accounts can't be read: a list is never emptied by trouble.
 pub fn export(workspace: &Path) -> Result<(), String> {
-    if !McSettings::load(workspace).on {
+    let settings = McSettings::load(workspace);
+    if !settings.on && settings.server.is_none() {
         return Ok(());
     }
     let _lock = lock(workspace).map_err(|e| e.to_string())?;
     // Read again, now that nobody can change it under us.
     let settings = McSettings::load(workspace);
-    let Some(server) = settings.server.filter(|_| settings.on) else { return Ok(()) };
+    let Some(server) = settings.server else { return Ok(()) };
+    // A file that couldn't be deleted when the switch went off goes now.
+    if !settings.on {
+        return withdraw(&server).map_err(|e| e.to_string());
+    }
     if !server.join("server.properties").is_file() {
         return Err(format!("{} doesn't look like a Minecraft server folder.", server.display()));
     }

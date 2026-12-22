@@ -43,7 +43,7 @@ struct Look {
 impl Look {
     fn of(card: &Card, stage: Stage) -> Look {
         // As the app draws it: no hat on a hatchling, and none it doesn't know.
-        let hat = card.hat.clone().filter(|h| stage > Stage::Hatchling && HATS.contains(&h.as_str()));
+        let hat = card.hat.clone().filter(|h| card.stage() > Stage::Hatchling && HATS.contains(&h.as_str()));
         Look { species: card.buddy.species, glow: card.buddy.glow, accent: card.buddy.accent, hat, stage }
     }
 }
@@ -150,6 +150,10 @@ mod tests {
         assert_eq!(listed(), grown);
 
         change_settings(&workspace, &McSettings { on: false, server: Some(server.clone()) }).unwrap();
+        assert_eq!(listed(), None);
+        // Left behind by a delete that failed: the next pass takes it.
+        fs::write(&file, "{}").unwrap();
+        export(&workspace).unwrap();
         assert_eq!(listed(), None);
         let _ = fs::remove_dir_all(&workspace);
     }
