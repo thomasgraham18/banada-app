@@ -503,6 +503,7 @@ impl Friends {
                 feats: vec![],
                 grown: None,
                 night: None,
+                pulse: vec![],
             },
             here: status.is_some() || owner == "Kim",
             status,
@@ -516,6 +517,11 @@ impl Friends {
             friend("Kim", "Comet", Species::Owl, Glow::Violet, Glow::Mint, 12, None, 0, None),
             friend("", "Waffle", Species::Seal, Glow::Mint, Glow::Violet, 2, None, 240, None),
         ];
+        // How far some of them got on Polar Pulse.
+        let ride = |aurora, percent, pearls| banada_core::buddy::NightBest { aurora, percent, pearls };
+        list[0].card.pulse = vec![ride(true, 100, 3), ride(false, 100, 1), ride(false, 62, 0)];
+        list[2].card.pulse = vec![ride(false, 100, 2), ride(false, 47, 0)];
+        list[4].card.pulse = vec![ride(false, 81, 0)];
         // Sam shares both, Jo only the PC.
         let pc = |processor: &str, graphics: &str, memory_gb, storage| {
             Some(PcCard { processor: processor.into(), graphics: graphics.into(), memory_gb, storage })
@@ -565,7 +571,7 @@ mod tests {
     }
 
     fn friend(name: &str, here: bool) -> Friend {
-        let card = Card { name: name.into(), buddy: Buddy::of(name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
+        let card = Card { name: name.into(), buddy: Buddy::of(name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
         Friend { key: name.into(), owner: name.into(), card, here, status: None, pc: None, news: None }
     }
 

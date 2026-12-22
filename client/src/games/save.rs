@@ -18,7 +18,10 @@ use std::{
     thread::{self, JoinHandle},
 };
 
-use banada_core::{buddy::Glow, seal::seal};
+use banada_core::{
+    buddy::{Glow, NightBest},
+    seal::seal,
+};
 use banada_ui::Item;
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 
@@ -143,6 +146,23 @@ impl IglooSave {
     /// more than one out.
     pub fn dome_light(&self) -> Option<Item> {
         self.out.iter().rev().copied().find(|i| i.is_dome_light() && self.owned.contains(i))
+    }
+
+    /// What friends see of Polar Pulse (`Card::pulse`).
+    pub fn pulse_bests(&self) -> Vec<NightBest> {
+        let mut bests: Vec<NightBest> = self
+            .nights
+            .iter()
+            .map(|n| NightBest {
+                aurora: n.aurora,
+                percent: if n.cleared { 100 } else { n.best.min(100) as u8 },
+                pearls: n.pearls.iter().filter(|p| **p).count() as u8,
+            })
+            .collect();
+        while bests.last() == Some(&NightBest::default()) {
+            bests.pop();
+        }
+        bests
     }
 
     pub fn night(&self, i: usize) -> NightSave {

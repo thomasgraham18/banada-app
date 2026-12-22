@@ -9,7 +9,7 @@
 //! sends the player's buddy over.
 
 use banada_core::{
-    buddy::{growth, Card, Doing, Feat, Friend, Stage, DAY_POINTS},
+    buddy::{growth, Card, Doing, Feat, Friend, NightBest, Stage, DAY_POINTS},
     pc_card::{PackNews, PcCard},
 };
 use banada_ui::{self as kit, buddy::{self as art, Dressed}, space, sprite::Pose, text_strong};
@@ -462,10 +462,20 @@ fn facts(card: &Card, d: &Dressed) -> Vec<String> {
 /// The Snow Run board: the best few, and the player whatever their place.
 /// Each: whose, their buddy, metres.
 pub fn board(mine: Dressed, best: u32, others: &[Friend]) -> Vec<(String, Dressed, u32)> {
+    ranked(mine, best, others, |f| f.card.best)
+}
+
+/// Polar Pulse's board for one Night, the same way.
+pub fn pulse_board(mine: Dressed, best: NightBest, night: usize, others: &[Friend]) -> Vec<(String, Dressed, NightBest)> {
+    ranked(mine, best, others, |f| f.card.pulse.get(night).copied().unwrap_or_default())
+}
+
+/// The best few of those who have a score, and always the player.
+fn ranked<S: Copy + Ord + Default>(mine: Dressed, best: S, others: &[Friend], score: impl Fn(&Friend) -> S) -> Vec<(String, Dressed, S)> {
     let mut rows: Vec<_> = others
         .iter()
-        .filter(|f| f.card.best > 0)
-        .map(|f| (owner(f).to_owned(), Dressed::from_card(&f.card), f.card.best))
+        .filter(|f| score(f) > S::default())
+        .map(|f| (owner(f).to_owned(), Dressed::from_card(&f.card), score(f)))
         .collect();
     rows.sort_by_key(|r| std::cmp::Reverse(r.2));
     // Ahead of whoever has the same.
@@ -478,6 +488,22 @@ pub fn board(mine: Dressed, best: u32, others: &[Friend]) -> Vec<(String, Dresse
     rows
 }
 
+/// One line of a board: the buddy, whose it is, and the score on the right.
+/// Returns the line and how wide the score is.
+pub fn board_row(ui: &mut egui::Ui, width: f32, name: &str, buddy: &Dressed, score: &str, color: egui::Color32) -> (Rect, f32) {
+    let (row, _) = ui.allocate_exact_size(vec2(width, 50.0), Sense::hover());
+    let painter = ui.painter();
+    art::paint_buddy(painter, buddy, row.left_center() + vec2(17.0, 17.0), 34.0, Pose::default());
+    let words = painter.layout_job(kit::spaced_job(&score.to_uppercase(), kit::mono(12.0), color, 0.14));
+    let size = words.size();
+    // Room for what a board may put left of the score.
+    let room = row.width() - 46.0 - size.x - 12.0 - 64.0;
+    kit::paint::text_elided(painter, row.left_center() + vec2(46.0, 0.0), name, kit::text_medium(15.0), kit::TEXT, room);
+    painter.galley(row.right_center() - vec2(size.x, size.y / 2.0), words, color);
+    painter.hline(row.x_range(), row.bottom() - 0.5, Stroke::new(1.0, kit::look().line));
+    (row, size.x)
+}
+
 
 #[cfg(test)]
 mod tests {
@@ -485,8 +511,24 @@ mod tests {
     use banada_core::buddy::Buddy;
 
     fn friend(owner: &str, best: u32) -> Friend {
-        let card = Card { name: "Pixel".into(), buddy: Buddy::of(owner), days: 31, hat: Some("toque".into()), best, extra: 45, feats: vec!["unpacked".into()], grown: None, night: None };
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of(owner), days: 31, hat: Some("toque".into()), best, extra: 45, feats: vec!["unpacked".into()], grown: None, night: None, pulse: vec![] };
         Friend { key: owner.into(), owner: owner.into(), card, here: false, status: None, pc: None, news: None }
+    }
+
+    #[test]
+    fn the_pulse_board_is_per_night() {
+        let ride = |percent| NightBest { aurora: false, percent, pearls: 0 };
+        let mut sam = friend("Sam", 0);
+        sam.card.pulse = vec![ride(100), ride(40)];
+        let mut jo = friend("Jo", 0);
+        jo.card.pulse = vec![ride(60)];
+        let names = |night, mine| {
+            pulse_board(Dressed::plain(Buddy::of("me")), ride(mine), night, &[jo.clone(), sam.clone()]).into_iter().map(|r| r.0).collect::<Vec<_>>()
+        };
+        assert_eq!(names(0, 80), ["Sam", "You", "Jo"]);
+        // Only those who rode that Night, and the player even without a try.
+        assert_eq!(names(1, 0), ["Sam", "You"]);
+        assert_eq!(names(2, 0), ["You"]);
     }
 
     #[test]

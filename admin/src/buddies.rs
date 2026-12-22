@@ -30,7 +30,7 @@ use std::{
 use banada_core::{
     account::{Keep, Outcome},
     aura::Aura,
-    buddy::{growth, or_default, Buddy, Species, Card, CardPost, Doing, Feat, Friend, Gift, Purse, Stage, Wipe, MAX_GOT, NAME_CHARS, Reroll},
+    buddy::{growth, or_default, Buddy, Species, Card, CardPost, Doing, Feat, Friend, Gift, Purse, Stage, Wipe, MAX_GOT, NAME_CHARS, NightBest, Reroll},
     identity::clean_name,
     visit::{Ask, Kind, Reply, Word, MAX_KEY},
     pc_card::{PackNews, PcCard},
@@ -494,7 +494,12 @@ impl Lineup {
             pcs.remove(pc);
         }
         let changed = match (state.kept.get_mut(id).filter(|_| !stale), card) {
-            (Some(kept), card) => {
+            (Some(kept), mut card) => {
+                // Each of an account's PCs knows its own Polar Pulse rides.
+                // Not from before a wipe: that one starts over.
+                if let (true, Some(card), Some(had)) = (is_account && kept.wipe >= wipe.number, &mut card, &kept.card) {
+                    NightBest::merge(&mut card.pulse, &had.pulse);
+                }
                 // A clock that runs ahead is cut back to now on every post:
                 // not a change worth writing down.
                 let told = |n: &Option<PackNews>| n.as_ref().map(|n| (n.pack.clone(), n.version.clone(), n.verb));
@@ -1009,7 +1014,7 @@ mod tests {
 
     fn grown(name: &str, best: u32, days: u32, extra: u32, feats: &[&str]) -> Vec<u8> {
         let feats = feats.iter().map(|f| (*f).to_owned()).collect();
-        let card = Card { name: name.into(), buddy: Buddy::of(name), days, hat: None, best, extra, feats, grown: None, night: None };
+        let card = Card { name: name.into(), buddy: Buddy::of(name), days, hat: None, best, extra, feats, grown: None, night: None, pulse: vec![] };
         serde_json::to_vec(&CardPost { card: Some(card), keep: None, ..CardPost::default() }).unwrap()
     }
 
@@ -1081,6 +1086,7 @@ mod tests {
             feats: Feat::ALL.iter().map(|f| f.word().to_owned()).collect(),
             grown: None,
             night: None,
+            pulse: vec![NightBest { aurora: true, percent: 100, pearls: 3 }; banada_core::buddy::MAX_NIGHTS],
         };
         let body = serde_json::to_vec(&CardPost { card: Some(card), keep: None, ..CardPost::default() }).unwrap();
         assert!(body.len() <= MAX_BYTES, "{} bytes", body.len());
@@ -1182,6 +1188,29 @@ mod tests {
         // Switched off again: back at once.
         lineup.post(SAM, SAM, true, &body("Pixel", 1), &people, NOW + 4).unwrap();
         assert_eq!(sam_for_jo(&lineup, &people, NOW + 5), Some((true, None)));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn polar_pulse_rides_from_both_pcs_count() {
+        let (dir, people, lineup) = ann_and_ben("two-pcs-pulse");
+        let ride = |percent| NightBest { aurora: false, percent, pearls: 0 };
+        let from = |pc: &str, pulse: Vec<NightBest>, now| {
+            let mut post: CardPost = serde_json::from_slice(&body("Pixel", 1)).unwrap();
+            post.card.as_mut().unwrap().pulse = pulse;
+            let answer = lineup.post("1000001", pc, true, &serde_json::to_vec(&post).unwrap(), &people, now).unwrap();
+            parse_lineup(answer.as_bytes()).unwrap()[0].card.pulse.clone()
+        };
+        from("desk", vec![ride(80), ride(20)], NOW);
+        assert_eq!(from("laptop", vec![ride(30), ride(100)], NOW + 60), [ride(80), ride(100)]);
+        // An older Banada sends none: nothing is lost.
+        assert_eq!(from("desk", vec![], NOW + 120), [ride(80), ride(100)]);
+        // A wipe starts over.
+        wipe(&dir, true, NOW + 130).unwrap();
+        let mut post: CardPost = serde_json::from_slice(&body("Pixel", 1)).unwrap();
+        post.wipe = 1;
+        let answer = lineup.post("1000001", "desk", true, &serde_json::to_vec(&post).unwrap(), &people, NOW + 180).unwrap();
+        assert!(parse_lineup(answer.as_bytes()).unwrap()[0].card.pulse.is_empty());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1499,7 +1528,7 @@ mod tests {
     }
 
     fn posted(species: Species, change: impl FnOnce(&mut CardPost)) -> Vec<u8> {
-        let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
+        let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
         let keep = Keep { name: "Pixel".into(), days: 1, ..Keep::default() };
         let mut post = CardPost { card: Some(card), keep: Some(keep), edits: true, ..CardPost::default() };
         change(&mut post);
@@ -1586,7 +1615,7 @@ mod tests {
         let (dir, _) = setup("one-each");
         let lineup = Lineup::open(&dir);
         let card = |species: Species| {
-            let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
+            let card = Card { name: "Pixel".into(), buddy: Buddy { species, ..Buddy::of("x") }, days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
             serde_json::to_vec(&CardPost { card: Some(card), ..CardPost::default() }).unwrap()
         };
         const CY: &str = "cccccccccccccccccccccccccccccccc";
@@ -1635,7 +1664,7 @@ mod tests {
     /// Check in as a buddy `past` points past Elder (below it if negative).
     fn check_in(lineup: &Lineup, people: &People, id: &str, past: i32, got: &[String], now: u64) -> String {
         let days = u32::try_from(250 + past.div_euclid(10)).unwrap();
-        let card = Card { name: id[..1].into(), buddy: Buddy::of(id), days, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
+        let card = Card { name: id[..1].into(), buddy: Buddy::of(id), days, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
         let post = CardPost { card: Some(card), got: got.to_vec(), visitors: Some(true), edits: true, ..CardPost::default() };
         lineup.post(id, id, true, &serde_json::to_vec(&post).unwrap(), people, now).unwrap()
     }
@@ -1777,7 +1806,7 @@ mod tests {
     #[test]
     fn an_app_cannot_say_it_but_the_owners_testing_switch_can() {
         let (dir, people, lineup) = four("night-switch");
-        let card = Card { name: "s".into(), buddy: Buddy::of("x"), days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: Some(9) };
+        let card = Card { name: "s".into(), buddy: Buddy::of("x"), days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: Some(9), pulse: vec![] };
         let cheat = serde_json::to_vec(&CardPost { card: Some(card), ..CardPost::default() }).unwrap();
         for now in [LATE, LATE + 1] {
             let answer = lineup.post(SAM, SAM, true, &cheat, &people, now).unwrap();

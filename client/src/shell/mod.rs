@@ -509,7 +509,9 @@ impl App {
             let mut post = buddy::post(settings, doing(self.help.help.active(), &self.tasks, playing));
             let wake = ctx.clone();
             friends::share(&mut post, settings, || pc::card(move || wake.request_repaint()), now_secs());
-            if post.card.is_some() {
+            if let Some(card) = &mut post.card {
+                // For the friends' board on Polar Pulse's page.
+                card.pulse = self.games.igloo.get().pulse_bests();
                 // For the owner's Buddies page only (`games::gift`).
                 post.purse = Some(gift::purse(self.games.igloo.get()));
             }

@@ -315,6 +315,8 @@ pub fn card(settings: &Settings) -> Option<Card> {
         // Only so the player's own place in the lineup shows it: the site
         // ignores what an app says here.
         night: save.night,
+        // The rides are in the igloo's file: the shell adds them to the post.
+        pulse: Vec::new(),
     })
 }
 

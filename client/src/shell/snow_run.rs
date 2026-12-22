@@ -10,7 +10,7 @@ use std::time::Duration;
 use banada_ui::{
     self as kit,
     buddy::{self as art, glow_color, Dressed, Scene, ICE_Y, SCENE},
-    space, text, text_medium,
+    space, text,
     sprite::Pose,
 };
 use banada_core::buddy::{Friend, Species};
@@ -484,7 +484,7 @@ fn words(ui: &mut egui::Ui, settings: &SettingsStore, dressed: Dressed, friends:
             ),
             (
                 "Or Polar Pulse?",
-                "Snow Run goes on until you hit something, and friends' best slides are on the board. Polar Pulse has levels set to music.",
+                "Snow Run goes on until you hit something. Polar Pulse has levels set to music, with a friends' board for each Night.",
             ),
         ]) {
             kit::eyebrow(ui, title);
@@ -498,14 +498,8 @@ fn words(ui: &mut egui::Ui, settings: &SettingsStore, dressed: Dressed, friends:
         kit::eyebrow(ui, "Igloo board");
         ui.spacing_mut().item_spacing.y = 0.0;
         for (name, buddy, best) in buddy::lineup::board(dressed, settings.get().buddy.best, friends) {
-            let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 50.0), Sense::hover());
-            let painter = ui.painter();
-            art::paint_buddy(painter, &buddy, row.left_center() + vec2(17.0, 17.0), 34.0, Pose::default());
-            let score = painter.layout_job(kit::spaced_job(&metres(best).to_uppercase(), kit::mono(12.0), kit::WARM_WHITE, 0.14));
-            let room = row.width() - 46.0 - score.size().x - 12.0;
-            kit::paint::text_elided(painter, row.left_center() + vec2(46.0, 0.0), &name, text_medium(15.0), kit::TEXT, room);
-            painter.galley(row.right_center() - vec2(score.size().x, score.size().y / 2.0), score, kit::WARM_WHITE);
-            painter.hline(row.x_range(), row.bottom() - 0.5, Stroke::new(1.0, kit::look().line));
+            let width = ui.available_width();
+            buddy::lineup::board_row(ui, width, &name, &buddy, &metres(best), kit::WARM_WHITE);
         }
     });
 }
