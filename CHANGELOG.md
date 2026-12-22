@@ -7,6 +7,12 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **New numbers:** the first time your shells reach a million, a billion and so on, the word fills the screen.
+- **Friends' villages:** a friend's card says what their Brick by Brick village has.
+- **Collect from Home:** when your crew has been busy while you were out, Home says so.
+- **The last upgrade:** Mr. Walrus has something for whoever buys every one of his upgrades.
+
 ## [0.51.0] - 2026-12-22
 
 ### Added
@@ -18,10 +24,6 @@ Semantic Versioning.
 - **A helper in Discord:** someone the owner picks can let a waiting friend in and restart the Minecraft server,
   nothing else. The restart is off until "Restart from Discord" is turned on on the Server page, and players get a
   minute's warning.
-- **New numbers:** the first time your shells reach a million, a billion and so on, the word fills the screen.
-- **Friends' villages:** a friend's card says what their Brick by Brick village has.
-- **Collect from Home:** when your crew has been busy while you were out, Home says so.
-- **The last upgrade:** Mr. Walrus has something for whoever buys every one of his upgrades.
 
 ### Changed
 
