@@ -171,6 +171,8 @@ pub struct App {
     help_counted: bool,
     /// The site's doorbell: it rings when there is something new.
     doorbell: Doorbell,
+    /// `access`, as of the last frame.
+    access: Option<bool>,
     /// What the tray icon shows now: who, holding a parcel or not, and its words.
     tray_shows: Option<(kit::buddy::Dressed, bool, String)>,
     /// The sidebar was opened in a window too narrow for it (not saved).
@@ -229,6 +231,7 @@ impl App {
             };
             features::all(&mut cx)
         };
+        let let_in = access(settings.get());
         let mut app = App {
             features,
             page: Page::Home,
@@ -261,6 +264,7 @@ impl App {
             wrapped: Default::default(),
             help_counted: false,
             doorbell: Default::default(),
+            access: let_in,
             tray_shows: None,
             opened_narrow: false,
             close_blocked: false,
@@ -620,6 +624,13 @@ impl App {
             Some(Mine::Waiting) => self.settings.update(|s| s.account.iter_mut().for_each(|a| a.approved = false)),
             None => {}
         }
+        // Signed in, or let in since: the site may have refused the pack list
+        // and the doorbell until now, so ask both again.
+        let access = access(self.settings.get());
+        if std::mem::replace(&mut self.access, access) != access {
+            self.content.check_again();
+            self.doorbell.ask_again();
+        }
         let used = [(self.pc_check.just_checked(), Tool::CheckPc), (self.help.connected(), Tool::Help)];
         for (_, tool) in used.into_iter().filter(|(now, _)| *now) {
             self.buddy.did(&Deed::Tool(tool), &mut self.settings, &mut self.notes);
@@ -731,6 +742,23 @@ impl App {
         if let Some(wait) = self.visitor_time.tick(Instant::now(), open, &mut self.games.igloo) {
             ctx.request_repaint_after(wait);
         }
+    }
+
+    /// A friend sat down at Igloo 21's friends' table. Not for someone who is
+    /// looking at that table, or who switched it off.
+    fn table_news(&mut self, ctx: &egui::Context) {
+        let sat = self.friends.sat_down();
+        let settings = self.settings.get();
+        if sat.is_empty() || settings.skip_table_news || !buddy::has_buddy(settings) || self.games.at_friends_table() {
+            return;
+        }
+        let (title, body) = sat_down_news(&sat);
+        // Also while the window is open somewhere behind a game.
+        if self.hidden || !ctx.input(|i| i.viewport().focused.unwrap_or(true)) {
+            // Silent with Do Not Disturb (`pop_up` sees to that).
+            background::pop_up(settings, &title, &body, &self.show, ctx);
+        }
+        self.notes.push(Level::Info, title, body);
     }
 
     /// News of the buddy's own outings: it is back from a friend's, or the
@@ -846,6 +874,7 @@ impl App {
         if self.games.poll_table(ctx, self.friends.others(), self.friends.crown(), &mut self.notes) {
             self.friends.ask_now();
         }
+        self.table_news(ctx);
         self.buddy.treats(self.games.happy, self.games.igloo.get().jar);
         let Some(tray) = &self.tray else { return };
         if !buddy::has_buddy(self.settings.get()) {
@@ -1606,6 +1635,11 @@ fn shares_song(settings: &crate::services::settings::Settings) -> bool {
         && buddy::has_buddy(settings)
 }
 
+/// Who this PC is to the site: nobody, or a player who is in or still waiting.
+fn access(settings: &crate::services::settings::Settings) -> Option<bool> {
+    settings.account.as_ref().map(|a| a.approved)
+}
+
 /// Seconds since 1970.
 pub fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
@@ -1617,6 +1651,16 @@ fn doing(help: bool, tasks: &Tasks, playing: bool) -> Option<Doing> {
     let help = help.then_some(Doing::GettingHelp);
     let playing = playing.then_some(Doing::Playing);
     tasks.running().filter_map(|t| t.doing).chain(help).chain(playing).min()
+}
+
+/// Who sat down at the friends' table, in a title and a line.
+fn sat_down_news(sat: &[banada_core::buddy::Friend]) -> (String, String) {
+    let who = match sat {
+        [one] => format!("{} is", buddy::lineup::owner(one)),
+        [one, two] => format!("{} and {} are", buddy::lineup::owner(one), buddy::lineup::owner(two)),
+        _ => format!("{} friends are", sat.len()),
+    };
+    (format!("{who} at the Igloo 21 table"), "Pull up a chair and play a round.".into())
 }
 
 /// One notification per pack per new version, remembered in settings so

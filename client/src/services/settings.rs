@@ -378,6 +378,9 @@ pub struct Settings {
     /// "Let buddies visit" is off (stored this way round so a missing field
     /// means "let them"): no visitors, and the buddy doesn't wander off.
     pub skip_visits: bool,
+    /// No word when a friend sits down at Igloo 21's friends' table (stored
+    /// this way round so a missing field means "say so").
+    pub skip_table_news: bool,
     /// No Windows pop-ups, no chat from the buddy. Ask `may_disturb`.
     pub do_not_disturb: bool,
     /// Opt-in: friends see this PC's card (processor, graphics, memory,
@@ -513,6 +516,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         desk_buddy: take(&mut fields, "desk_buddy"),
         appear_offline: take(&mut fields, "appear_offline"),
         skip_visits: take(&mut fields, "skip_visits"),
+        skip_table_news: take(&mut fields, "skip_table_news"),
         do_not_disturb: take(&mut fields, "do_not_disturb"),
         share_pc_card: take(&mut fields, "share_pc_card"),
         share_pack_activity: take(&mut fields, "share_pack_activity"),
@@ -773,7 +777,7 @@ mod tests {
         let tmp = TempDir::new("presence");
         let s = Settings::default();
         assert!(!s.appear_offline && !s.do_not_disturb && s.may_disturb() && s.buddy_may_chat());
-        let s = Settings { appear_offline: true, do_not_disturb: true, ..s };
+        let s = Settings { appear_offline: true, do_not_disturb: true, skip_table_news: true, ..s };
         assert!(!s.may_disturb() && !s.buddy_may_chat());
         save(&tmp.0, &s).unwrap();
         assert_eq!(load(&tmp.0), Loaded::Ok(s));

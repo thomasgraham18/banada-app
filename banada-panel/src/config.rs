@@ -14,9 +14,38 @@ pub struct Config {
     /// How big everything is (Ctrl + and -).
     #[serde(default)]
     pub zoom: banada_ui::Zoom,
-    /// The Server panel's settings (folder, Java, memory, restarts).
+    /// The first server's settings (folder, Java, memory, restarts). Flat, as
+    /// when the panel had only the one.
     #[serde(flatten)]
     pub mc: mccp_panel::Settings,
+    /// Every further server's.
+    #[serde(default, rename = "more_servers", skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<mccp_panel::Settings>,
+}
+
+impl Config {
+    /// The settings of server `i` in the list.
+    pub fn server_mut(&mut self, i: usize) -> &mut mccp_panel::Settings {
+        match i {
+            0 => &mut self.mc,
+            _ => &mut self.more[i - 1],
+        }
+    }
+
+    pub fn servers(&self) -> impl Iterator<Item = &mccp_panel::Settings> {
+        std::iter::once(&self.mc).chain(&self.more)
+    }
+
+    /// Take server `i` off the list. Its folder is not touched.
+    pub fn remove(&mut self, i: usize) {
+        match i {
+            0 if !self.more.is_empty() => self.mc = self.more.remove(0),
+            0 => self.mc = Default::default(),
+            _ => {
+                self.more.remove(i - 1);
+            }
+        }
+    }
 }
 
 /// A theme this version doesn't know must not cost the other settings.
@@ -93,6 +122,20 @@ mod tests {
             assert_eq!(config.theme, Theme::Igloo);
             assert_eq!(config.mc.server, Some(PathBuf::from("C:\\mc")));
         }
+    }
+
+    #[test]
+    fn several_servers_keep_the_first_where_older_versions_look() {
+        let mut config = Config::default();
+        config.mc.server = Some(PathBuf::from("C:\\a"));
+        config.more.push(mccp_panel::Settings { server: Some(PathBuf::from("C:\\b")), ..Default::default() });
+        let json: serde_json::Value = serde_json::to_value(&config).unwrap();
+        assert_eq!(json["mc_server"], "C:\\a");
+        let mut back: Config = serde_json::from_value(json).unwrap();
+        assert_eq!(back.servers().count(), 2);
+        back.remove(0);
+        assert_eq!(back.mc.server, Some(PathBuf::from("C:\\b")));
+        assert!(back.more.is_empty());
     }
 
     #[test]

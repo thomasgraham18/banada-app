@@ -200,6 +200,16 @@ fn habits_card(ui: &mut egui::Ui, cx: &mut Cx) {
         if quiet.changed() {
             cx.settings.update(|s| s.do_not_disturb = dnd);
         }
+        // Only friends who are signed in have a table to sit at.
+        if sign_in::offered(cx.settings.get()) && super::buddy::has_buddy(cx.settings.get()) {
+            let mut table = !cx.settings.get().skip_table_news;
+            let news = ui
+                .checkbox(&mut table, "Tell me when a friend sits down at Igloo 21")
+                .on_hover_text("A Windows pop-up, at most every half hour for each friend. Do Not Disturb stops it too.");
+            if news.changed() {
+                cx.settings.update(|s| s.skip_table_news = !table);
+            }
+        }
         let mut player = !cx.settings.get().skip_player;
         let shown = ui.checkbox(&mut player, "Show the music player").on_hover_text(
             "While Spotify or another player is playing or paused on this PC, a small player shows at the bottom of Banada. \

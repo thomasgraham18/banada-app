@@ -6,6 +6,9 @@
 //! complete, so a half-written backup never looks finished. Restoring moves
 //! the current world folders aside into `banada-backups/replaced-<time>/`
 //! first: nothing is deleted or overwritten.
+//!
+//! Backups made by the schedule end in `-auto` and are the only ones [`prune`]
+//! ever deletes. A backup made by hand is kept until the owner removes it.
 
 use std::{
     fs::{self, File},
@@ -20,6 +23,10 @@ use crate::{Error, Result};
 pub const BACKUPS_FOLDER: &str = "banada-backups";
 /// Minecraft holds this open while it runs; it is never needed in a backup.
 const SKIP: &[&str] = &["session.lock"];
+/// Ends the name of a backup the schedule made.
+const AUTO: &str = "-auto";
+/// [`prune`] keeps the newest automatic backup of this many days.
+pub const KEEP_DAYS: usize = 7;
 
 /// One backup zip.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,9 +52,9 @@ fn plain_name(name: &str) -> bool {
         && !name.chars().any(|c| matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control())
 }
 
-/// Zip the world into `banada-backups/<level>-<stamp>.zip`. `progress` hears
-/// each file's path. Returns the backup's path.
-pub fn backup(server: &Path, level_name: &str, stamp: &str, progress: &mut dyn FnMut(&str)) -> Result<PathBuf> {
+/// Zip the world into `banada-backups/<level>-<stamp>.zip` (`-auto.zip` when
+/// `auto`). `progress` hears each file's path. Returns the backup's path.
+pub fn backup(server: &Path, level_name: &str, stamp: &str, auto: bool, progress: &mut dyn FnMut(&str)) -> Result<PathBuf> {
     if !plain_name(level_name) {
         return Err(Error::Invalid(format!("The world name \"{level_name}\" isn't a plain folder name")));
     }
@@ -57,10 +64,11 @@ pub fn backup(server: &Path, level_name: &str, stamp: &str, progress: &mut dyn F
     }
     let dir = server.join(BACKUPS_FOLDER);
     fs::create_dir_all(&dir).map_err(|e| Error::io(&dir, e))?;
-    let mut name = format!("{level_name}-{stamp}.zip");
+    let tag = if auto { AUTO } else { "" };
+    let mut name = format!("{level_name}-{stamp}{tag}.zip");
     let mut n = 1;
     while fs::symlink_metadata(dir.join(&name)).is_ok() {
-        name = format!("{level_name}-{stamp}-{n}.zip");
+        name = format!("{level_name}-{stamp}{tag}-{n}.zip");
         n += 1;
     }
     let target = dir.join(&name);
@@ -122,6 +130,53 @@ fn zip_name(rel: &Path) -> String {
     rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/")
 }
 
+/// (stamp, number) of a backup of this world that the schedule made, from its
+/// name alone: `<level>-YYYY-MM-DD_HH-MM-SS-auto[-n].zip`.
+fn auto_stamp<'a>(file: &'a str, level_name: &str) -> Option<(&'a str, u32)> {
+    let rest = file.strip_prefix(level_name)?.strip_prefix('-')?.strip_suffix(".zip")?;
+    let stamp = rest.get(..19)?;
+    let shaped = stamp.bytes().enumerate().all(|(i, b)| match i {
+        4 | 7 | 13 | 16 => b == b'-',
+        10 => b == b'_',
+        _ => b.is_ascii_digit(),
+    });
+    let tail = rest.get(19..)?.strip_prefix(AUTO)?;
+    let n = if tail.is_empty() { 0 } else { tail.strip_prefix('-')?.parse().ok()? };
+    shaped.then_some((stamp, n))
+}
+
+/// Was this backup of this world made by the schedule?
+pub fn is_auto(file: &str, level_name: &str) -> bool {
+    auto_stamp(file, level_name).is_some()
+}
+
+/// Delete old automatic backups of this world. Kept: the newest `latest`
+/// (at least one), and the newest of each of the last [`KEEP_DAYS`] days that
+/// have one. Nothing else in the folder is touched. Returns what was deleted.
+pub fn prune(server: &Path, level_name: &str, latest: usize) -> Vec<String> {
+    let dir = server.join(BACKUPS_FOLDER);
+    let files: Vec<String> = list_backups(server).into_iter().map(|b| b.file).collect();
+    let mut auto: Vec<(&str, u32, &String)> =
+        files.iter().filter_map(|f| auto_stamp(f, level_name).map(|(stamp, n)| (stamp, n, f))).collect();
+    auto.sort_by(|a, b| (b.0, b.1).cmp(&(a.0, a.1)));
+    let mut days: Vec<&str> = Vec::new();
+    let mut deleted = Vec::new();
+    for (i, (stamp, _, file)) in auto.into_iter().enumerate() {
+        let day = &stamp[..10];
+        let newest_of_day = !days.contains(&day) && days.len() < KEEP_DAYS;
+        if newest_of_day {
+            days.push(day);
+        }
+        if i < latest.max(1) || newest_of_day {
+            continue;
+        }
+        if fs::remove_file(dir.join(file)).is_ok() {
+            deleted.push(file.clone());
+        }
+    }
+    deleted
+}
+
 /// Every finished backup, newest first.
 pub fn list_backups(server: &Path) -> Vec<Backup> {
     let Ok(entries) = fs::read_dir(server.join(BACKUPS_FOLDER)) else { return Vec::new() };
@@ -180,22 +235,21 @@ pub fn restore(server: &Path, backup_file: &str, level_name: &str, stamp: &str) 
         return Err(Error::Invalid(format!("{backup_file} is empty")));
     }
 
-    // Move what's there now aside (all world folders, so nothing mixes).
-    let aside = server.join(BACKUPS_FOLDER).join(format!("replaced-{stamp}"));
-    for name in world_folders(server, level_name) {
-        fs::create_dir_all(&aside).map_err(|e| Error::io(&aside, e))?;
-        let from = server.join(&name);
-        let to = aside.join(&name);
-        if fs::symlink_metadata(&to).is_ok() {
-            return Err(Error::Invalid(format!("{} already exists; try again in a moment", to.display())));
-        }
-        fs::rename(&from, &to).map_err(|e| Error::io(&from, e))?;
-    }
+    // Unpack beside the world first: a full disk or a bad file then changes nothing.
+    let backups = server.join(BACKUPS_FOLDER);
+    let unpacked = backups.join(format!("restoring-{stamp}"));
+    fs::create_dir(&unpacked).map_err(|e| Error::io(&unpacked, e))?;
+    let result = unpack(&mut archive, backup_file, &unpacked).and_then(|()| swap_world(server, level_name, stamp, &tops, &unpacked));
+    // Only our own half-finished copy is in there.
+    let _ = fs::remove_dir_all(&unpacked);
+    result
+}
 
+fn unpack(archive: &mut zip::ZipArchive<File>, backup_file: &str, into: &Path) -> Result<()> {
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|e| Error::Invalid(format!("{backup_file} is damaged: {e}")))?;
         let Some(rel) = entry.enclosed_name() else { continue };
-        let out = server.join(&rel);
+        let out = into.join(&rel);
         if entry.is_dir() {
             fs::create_dir_all(&out).map_err(|e| Error::io(&out, e))?;
             continue;
@@ -207,6 +261,44 @@ pub fn restore(server: &Path, backup_file: &str, level_name: &str, stamp: &str) 
         io::copy(&mut entry, &mut f).map_err(|e| Error::io(&out, e))?;
     }
     Ok(())
+}
+
+/// Move the world folders aside and the unpacked ones in, or neither.
+fn swap_world(server: &Path, level_name: &str, stamp: &str, tops: &[String], unpacked: &Path) -> Result<()> {
+    let olds = world_folders(server, level_name);
+    for top in tops {
+        let there = server.join(top);
+        if fs::symlink_metadata(&there).is_ok() && !olds.contains(top) {
+            return Err(Error::Invalid(format!("{} is a link or a file, so nothing was restored", there.display())));
+        }
+    }
+    // Move what's there now aside (all world folders, so nothing mixes).
+    let aside = server.join(BACKUPS_FOLDER).join(format!("replaced-{stamp}"));
+    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut steps = || -> Result<()> {
+        for name in &olds {
+            fs::create_dir_all(&aside).map_err(|e| Error::io(&aside, e))?;
+            let (from, to) = (server.join(name), aside.join(name));
+            if fs::symlink_metadata(&to).is_ok() {
+                return Err(Error::Invalid(format!("{} already exists; try again in a moment", to.display())));
+            }
+            fs::rename(&from, &to).map_err(|e| Error::io(&from, e))?;
+            moved.push((from, to));
+        }
+        for top in tops {
+            let (from, to) = (unpacked.join(top), server.join(top));
+            fs::rename(&from, &to).map_err(|e| Error::io(&to, e))?;
+            moved.push((from, to));
+        }
+        Ok(())
+    };
+    let result = steps();
+    if result.is_err() {
+        for (from, to) in moved.iter().rev() {
+            let _ = fs::rename(to, from);
+        }
+    }
+    result
 }
 
 /// The newest crash report written since `since`: its path and first lines.
@@ -261,13 +353,13 @@ mod tests {
         write(&s, "igloo_nether/DIM-1/region/r.mca", "N1");
         write(&s, "other/keep.txt", "not the world");
         let mut seen = Vec::new();
-        let zip = backup(&s, "igloo", "2026-12-20_10-00-00", &mut |p| seen.push(p.to_owned())).unwrap();
+        let zip = backup(&s, "igloo", "2026-12-20_10-00-00", false, &mut |p| seen.push(p.to_owned())).unwrap();
         assert_eq!(zip, s.join("banada-backups/igloo-2026-12-20_10-00-00.zip"));
         assert!(seen.contains(&"igloo/region/r.0.0.mca".to_owned()));
         assert!(!seen.iter().any(|p| p.ends_with("session.lock")));
         assert!(!s.join("banada-backups/igloo-2026-12-20_10-00-00.zip.part").exists());
         // Same stamp again: a new name, never replacing.
-        let second = backup(&s, "igloo", "2026-12-20_10-00-00", &mut |_| {}).unwrap();
+        let second = backup(&s, "igloo", "2026-12-20_10-00-00", false, &mut |_| {}).unwrap();
         assert!(second.ends_with("igloo-2026-12-20_10-00-00-1.zip"));
         assert_eq!(list_backups(&s).len(), 2);
 
@@ -305,8 +397,8 @@ mod tests {
         // Nothing was moved.
         assert_eq!(fs::read_to_string(s.join("world/level.dat")).unwrap(), "W");
         assert!(!s.join(BACKUPS_FOLDER).join("replaced-t").exists());
-        assert!(backup(&s, "nope", "t", &mut |_| {}).is_err());
-        assert!(backup(&s, "../world", "t", &mut |_| {}).is_err());
+        assert!(backup(&s, "nope", "t", false, &mut |_| {}).is_err());
+        assert!(backup(&s, "../world", "t", false, &mut |_| {}).is_err());
         let _ = fs::remove_dir_all(s);
     }
 
@@ -326,4 +418,41 @@ mod tests {
         assert!(crash_report_since(&s, SystemTime::now() + std::time::Duration::from_secs(60)).is_none());
         let _ = fs::remove_dir_all(s);
     }
+
+    #[test]
+    fn prune_deletes_only_old_automatic_backups() {
+        let s = temp("prune");
+        let dir = s.join(BACKUPS_FOLDER);
+        fs::create_dir_all(&dir).unwrap();
+        let mut names = vec![
+            "world-2026-01-01_10-00-00.zip".to_owned(),
+            "world-2026-01-01_10-00-00-mine.zip".to_owned(),
+            "other-2026-01-01_10-00-00-auto.zip".to_owned(),
+            "world-auto.zip".to_owned(),
+        ];
+        // Three a day for ten days.
+        for day in 1..=10 {
+            for hour in [8, 12, 16] {
+                names.push(format!("world-2026-02-{day:02}_{hour:02}-00-00-auto.zip"));
+            }
+        }
+        for n in &names {
+            fs::write(dir.join(n), "x").unwrap();
+        }
+        let deleted = prune(&s, "world", 4);
+        let left = |n: &str| dir.join(n).exists();
+        for n in &names[..4] {
+            assert!(left(n), "{n}");
+        }
+        // The last four, then one a day back to seven days.
+        for n in ["10_16", "10_12", "10_08", "09_16", "08_16", "04_16"] {
+            assert!(left(&format!("world-2026-02-{n}-00-00-auto.zip")), "{n}");
+        }
+        assert!(!left("world-2026-02-09_12-00-00-auto.zip"));
+        assert!(!left("world-2026-02-03_16-00-00-auto.zip"));
+        assert_eq!(deleted.len(), 30 - 9);
+        assert!(is_auto("world-2026-02-10_16-00-00-auto-2.zip", "world"));
+        assert!(!is_auto("world-2026-02-10_16-00-00.zip", "world"));
+    }
+
 }

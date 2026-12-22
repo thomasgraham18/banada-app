@@ -262,6 +262,11 @@ fn round_of(chair: &Chair, answer: &Answer) -> Round {
 }
 
 impl FriendsTable {
+    /// Is the table on screen?
+    pub fn on_screen(&self) -> bool {
+        self.open
+    }
+
     /// Someone at the table whom the lineup doesn't have yet: said once each.
     pub fn stranger(&mut self, friends: &[Friend]) -> bool {
         let Some(answer) = self.service.answer().filter(|_| self.open) else { return false };

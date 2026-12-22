@@ -7,6 +7,29 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **Banada Panel can look after several servers:** they're listed down the side with what's running and on
+  which port, and it warns you if two would use the same one. Removing one from the list leaves its files alone.
+- **Update a server's Minecraft version safely** (Panel and Admin): see which mods are ready first; the world, mods
+  and settings are saved, and **Undo update** puts them all back.
+- **Make a new Minecraft server from Banada Panel or Admin:** pick Vanilla, Fabric, NeoForge or Paper and a
+  version, or start from a Modrinth pack, and it is downloaded and set up in its own folder.
+- **Banada Panel and Admin can back up your world by themselves:** every few hours while the server runs, keeping the
+  latest ones and one a day for a week. Off until you turn it on, under Backups. Backups you make are never deleted.
+- **A pop-up when a friend sits down at Igloo 21,** so you know when to pull up a chair. Switch it off in Settings,
+  under General. Do Not Disturb stops it too.
+
+### Fixed
+- A world restore that fails part way (a full disk, say) now leaves your world as it was.
+- The Minecraft server's daily restart now happens while Banada Panel or Admin is minimized.
+- The server can no longer be started while a backup is being restored, and closing the app waits for that work.
+- **Packs show up right after you sign in**, or once you're let in. Before, they could stay missing for a long time.
+- **Request help copes with slow internet:** the download carries on where it got to instead of starting again, gives
+  up with a clear message if nothing arrives, and its bar no longer fills long before it's done. If it doesn't get
+  through, the person who runs Banada is told (needs the new site server and Banada Admin).
+
+## [0.31.0] - 2026-12-22
+
 ### Changed
 - **WinUtil's app list is much shorter:** the apps sit side by side in columns. Hold the mouse over one to read what
   it is, and press its arrow for the website.

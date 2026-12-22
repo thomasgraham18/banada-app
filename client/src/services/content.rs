@@ -102,6 +102,8 @@ pub struct ContentChecks {
     every: Duration,
     /// The doorbell rang: check as soon as no check runs.
     due: bool,
+    /// What this PC may see changed: the same, also with checks turned off.
+    must: bool,
 }
 
 impl Default for ContentChecks {
@@ -132,6 +134,7 @@ impl ContentChecks {
             picks: None,
             every: CHECK_EVERY,
             due: false,
+            must: false,
         }
     }
 
@@ -217,13 +220,22 @@ impl ContentChecks {
         self.due = true;
     }
 
+    /// This PC was just let in (or out): the list it got before no longer
+    /// holds. Like `check_soon`, but also with automatic checks off, since the
+    /// player did something to ask for it.
+    pub fn check_again(&mut self) {
+        self.must = true;
+    }
+
     /// Every frame: start a scheduled check, take in a result. Returns a
     /// newly fetched catalog (for the features), and how long until the
     /// next scheduled check (`None` when checks are turned off).
     pub fn poll(&mut self, auto: bool, repaint: impl Fn() + Send + 'static) -> (Option<Catalog>, Option<Duration>) {
         let next = time_to_next(self.started.elapsed(), self.last_check.map(|t| t.elapsed()), self.every);
-        if auto && (next.is_zero() || (self.due && !self.checking)) {
+        if (auto && (next.is_zero() || (self.due && !self.checking))) || (self.must && !self.checking) {
             self.due = false;
+            // One already running may have asked too early: then this waits.
+            self.must &= self.checking;
             self.check_now(repaint);
         }
         self.due &= auto;
