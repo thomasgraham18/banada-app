@@ -7,7 +7,10 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+<!-- release: 0.50.0 -->
+
 ### Added
+
 - **Copy a result:** copy a Thaw & Order ruling, a game room result or a Hold'em result and paste it wherever you like.
 - **Tonight at Igloo 21:** the table says how many shells you're up or down today.
 - **Welcome back:** after two weeks or more away, Home sums up what came in, in one place.
@@ -35,31 +38,6 @@ Semantic Versioning.
   minotaur, gremlin, Mothman, sloth, and the grown-up hare and sea otter.
 - **Server panel, players:** everyone is on one list, so no name is typed twice. One press brings them to you,
   saves, freezes, kicks or bans them, plus fun buttons and a search of every server command.
-
-### Fixed
-- Igloo 21 no longer cheers a split or double that lost shells overall.
-- Thaw & Order leaves a friend alone for their first five games at a table.
-- The village boards list Richest igloo last.
-- When Windows won't let Banada save your shells for a moment, it now tries again instead of waiting for the next change.
-- Names no longer print backwards when a Discord name carries a hidden mark, and emoji show in colour instead of empty boxes.
-- Banada Admin: test copies can be hidden from your lists (Friends > PCs), Today's list shows only friends, and the
-  Minecraft pack line no longer runs under its buttons.
-
-### Changed
-
-- **Brick by Brick is open from the first day** for a new buddy.
-- Things and places are now little 3D stickers: the igloos, your village, Brick by Brick, the Snow Market, food, trophies and the game pictures.
-- **Auras in 3D:** your buddy's aura is now solid like your buddy: fire with sparks, waves over the ground, lightning or a
-  blizzard, going round behind it and in front of it. Everyone keeps the aura and colours they have.
-- **Mr. Walrus is Banada's icon now**, as a shiny 3D sticker: on the taskbar, the desktop shortcut and the installer.
-- **Banada Admin and Banada Panel have a new layout.** Open columns that fill a wide screen, a glowing outline only
-  on what matters most, bigger on big screens, and a Compact switch. Buddies shows your friend's buddy big and
-  moving, Mods & files opens a pack beside its list, and the Server page shows whether it runs on every tab.
-- The rest of Banada has the new look: pages use two columns on a wide screen, corners are softly rounded, and buttons have more room around them.
-- Your shell total rolls like a counter: it climbs as shells come in and rolls down when you spend.
-- Banada Admin: pages rise in as you open them, buttons hop when pressed, and finished jobs fade in.
-
-### Added
 - **Music buttons on the taskbar:** point at Banada on the taskbar and its preview has Previous, Play or Pause
   and Next for what is playing. They go with the "Show the music player" switch in Settings.
 - **The foreman:** Hunter sits on the half-built wall at Brick by Brick, watching you work. He says nothing.
@@ -81,6 +59,18 @@ Semantic Versioning.
   everything your screen can show. Animations keep going when you click away, or tick the box to pause them.
 
 ### Changed
+
+- **Brick by Brick is open from the first day** for a new buddy.
+- Things and places are now little 3D stickers: the igloos, your village, Brick by Brick, the Snow Market, food, trophies and the game pictures.
+- **Auras in 3D:** your buddy's aura is now solid like your buddy: fire with sparks, waves over the ground, lightning or a
+  blizzard, going round behind it and in front of it. Everyone keeps the aura and colours they have.
+- **Mr. Walrus is Banada's icon now**, as a shiny 3D sticker: on the taskbar, the desktop shortcut and the installer.
+- **Banada Admin and Banada Panel have a new layout.** Open columns that fill a wide screen, a glowing outline only
+  on what matters most, bigger on big screens, and a Compact switch. Buddies shows your friend's buddy big and
+  moving, Mods & files opens a pack beside its list, and the Server page shows whether it runs on every tab.
+- The rest of Banada has the new look: pages use two columns on a wide screen, corners are softly rounded, and buttons have more room around them.
+- Your shell total rolls like a counter: it climbs as shells come in and rolls down when you spend.
+- Banada Admin: pages rise in as you open them, buttons hop when pressed, and finished jobs fade in.
 - Banada Admin: the Server page's **Pack sync** tab is gone. The pack moves in one place, the Minecraft page, and
   your server goes with the pack you linked with it.
 - Banada Admin: **Push to client pack** is now **Copy to Prism**. The file goes to friends with the next update.
@@ -96,23 +86,28 @@ Semantic Versioning.
   blackjack.
 - **The icon by the clock:** its explanation says what the amber dot means and how to find the icon.
 - **Plainer words** around the app: the Pantry's treat jar, Polar Pulse's checkpoints, Settings, the Snow Market and more.
-
-### Fixed
-- Updating no longer moves your desktop shortcuts, drops taskbar pins or brings back a shortcut you deleted.
-- Test copies no longer leave their own entry in Windows' taskbar settings.
-
-### Changed
 - **Buddy and games pages:** your level is now beside your buddy's traits, with a button to level up. Igloo 21,
   Hold'em, chess, Polar Pulse and Snow Run are at the top of Mr. Walrus's game room, and Brick by Brick's tile has
   Hunter as its foreman. The story has its own tab.
 - **Less scrolling:** Banada opens bigger where your screen allows, remembers the size you make it, and uses the
   room of a wide screen.
-
-### Changed
 - **Friends' cards** are full profiles now: a big buddy that waves, their level, what they're up to,
   trophies, achievements and best games. The PC is one line you can open.
 
+### Fixed
+
+- Igloo 21 no longer cheers a split or double that lost shells overall.
+- Thaw & Order leaves a friend alone for their first five games at a table.
+- The village boards list Richest igloo last.
+- When Windows won't let Banada save your shells for a moment, it now tries again instead of waiting for the next change.
+- Names no longer print backwards when a Discord name carries a hidden mark, and emoji show in colour instead of empty boxes.
+- Banada Admin: test copies can be hidden from your lists (Friends > PCs), Today's list shows only friends, and the
+  Minecraft pack line no longer runs under its buttons.
+- Updating no longer moves your desktop shortcuts, drops taskbar pins or brings back a shortcut you deleted.
+- Test copies no longer leave their own entry in Windows' taskbar settings.
+
 ### Behind the scenes
+
 - Banada Bot can answer a friend as their buddy when they mention it. Off until the owner turns it on in Discord.
 
 ## [0.45.0] - 2026-12-22
