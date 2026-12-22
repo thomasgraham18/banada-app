@@ -75,6 +75,7 @@ pub mod help_history;
 pub mod inbox;
 pub mod mcsync;
 pub mod minecraft;
+mod night;
 pub mod pack_details;
 pub mod prism_sync;
 pub mod publish;
