@@ -46,7 +46,7 @@ use banada_core::{
     song::Song,
 };
 
-use super::{account, log, settings::Settings, village::Site};
+use super::{account, log, settings::Settings, talk, village::Site};
 
 const EVERY: Duration = Duration::from_secs(60);
 /// After no answer (or a site that doesn't know lineups yet).
@@ -58,8 +58,6 @@ const AFTER_CHANGE: Duration = Duration::from_secs(10);
 const JUST_CAME: Duration = Duration::from_secs(2 * 60);
 /// After a longer gap (the PC slept) nobody "just came in".
 const GAP: Duration = Duration::from_secs(3 * 60);
-/// The same friend sitting down at Igloo 21 again is no news for this long.
-const SAT_AGAIN: Duration = Duration::from_secs(30 * 60);
 
 /// "Not possible" and the like can be tried again after this long.
 const TRY_AGAIN: Duration = Duration::from_secs(10 * 60);
@@ -106,6 +104,8 @@ struct Answer {
     /// The player holds Hold'em's Lucky Tusk.
     tusk: bool,
     night_crown: bool,
+    /// Table talk and "while you were away".
+    talk: talk::News,
     /// Which session it was for (`account::is_current`).
     turn: u64,
 }
@@ -208,6 +208,7 @@ pub fn share(post: &mut CardPost, settings: &Settings, pc: impl FnOnce() -> Opti
     if post.card.is_none() {
         return;
     }
+    post.quiet_games = settings.skip_games_talk;
     if settings.share_pc_card {
         post.pc = pc();
     }
@@ -260,8 +261,12 @@ pub struct Friends {
     rides: Vec<NightBest>,
     /// Who just sat down at Igloo 21's friends' table, for the shell.
     sat: Vec<(Friend, CardTable)>,
-    /// When that was last told, by their key.
-    sat_told: HashMap<String, Instant>,
+    /// The one limit on "a friend opened a table", for every game.
+    pub tables: talk::TableLimit,
+    /// The table talk of the last answer.
+    talk: talk::News,
+    /// The player's own trophies, as the last answer had them.
+    holds: Vec<String>,
     visiting: Visiting,
     went_tx: Sender<Went>,
     went_rx: Receiver<Went>,
@@ -291,7 +296,7 @@ impl Default for Friends {
             match status {
                 200 => {
                     let friends = parse_lineup(&answer).ok_or_else(|| "the answer isn't a lineup".to_owned())?;
-                    Ok(Answer { friends, keys: parse_lineup_keys(&answer), me: parse_me(&answer), gifts: parse_gifts(&answer), visits: parse_visits(&answer), backs: parse_backs(&answer), taken: parse_taken(&answer), wipe: parse_wipe(&answer), crown: parse_crown(&answer), tusk: parse_tusk(&answer), night_crown: parse_night_crown(&answer), village: parse_village(&answer), waiting: false, turn })
+                    Ok(Answer { friends, keys: parse_lineup_keys(&answer), me: parse_me(&answer), gifts: parse_gifts(&answer), visits: parse_visits(&answer), backs: parse_backs(&answer), taken: parse_taken(&answer), wipe: parse_wipe(&answer), crown: parse_crown(&answer), tusk: parse_tusk(&answer), night_crown: parse_night_crown(&answer), village: parse_village(&answer), talk: talk::News::parse(&answer), waiting: false, turn })
                 }
                 403 => Ok(Answer { waiting: true, turn, ..Answer::default() }),
                 _ => Err(format!("the site answered {status}")),
@@ -332,7 +337,9 @@ impl Friends {
             night: None,
             rides: Vec::new(),
             sat: Vec::new(),
-            sat_told: HashMap::new(),
+            tables: Default::default(),
+            talk: Default::default(),
+            holds: Vec::new(),
             visiting: Arc::new(post_visit),
             went_tx,
             went_rx,
@@ -514,6 +521,16 @@ impl Friends {
         self.answered.map(|_| self.taken.as_slice())
     }
 
+    /// Thaw & Order and "while you were away", as the last answer had them.
+    pub fn talk(&self) -> &talk::News {
+        &self.talk
+    }
+
+    /// The player's own trophies.
+    pub fn holds(&self) -> &[String] {
+        &self.holds
+    }
+
     /// Everyone but the player.
     pub fn others(&self) -> &[Friend] {
         &self.list
@@ -549,8 +566,7 @@ impl Friends {
     }
 
     /// Who sat down at a card table since the last look: not who was there
-    /// already when Banada started, nor again within half an hour (one clock
-    /// for both tables).
+    /// already when Banada started. Ask `tables` before telling of it.
     pub fn sat_down(&mut self) -> Vec<(Friend, CardTable)> {
         std::mem::take(&mut self.sat)
     }
@@ -626,12 +642,14 @@ impl Friends {
                     // Nobody to show, and no hurry to ask again.
                     self.failed = true;
                     self.list.clear();
+                    (self.talk, self.holds) = Default::default();
                     (self.crown, self.tusk, self.night_crown) = (false, false, false);
                     self.answered = None;
                     self.site = Site::Unknown;
                     return;
                 }
                 self.site = Site::of(answer.village);
+                self.talk = if is_current { answer.talk } else { Default::default() };
                 self.keys = answer.keys;
                 self.crown = is_current && answer.crown;
                 self.tusk = is_current && answer.tusk;
@@ -655,6 +673,7 @@ impl Friends {
             let own = list.iter().find(|f| f.key == mine);
             self.night = own.and_then(|f| f.card.night);
             self.rides = own.map(|f| f.card.pulse.clone()).unwrap_or_default();
+            self.holds = own.map(|f| f.holds.clone()).unwrap_or_default();
         }
         list.retain(|f| f.key != mine);
         // Those here first, each group by name, so nobody jumps around.
@@ -667,10 +686,7 @@ impl Friends {
             for table in [CardTable::Igloo21, CardTable::Holdem] {
                 let sat = |key: &str| self.list.iter().any(|f| f.key == key && table.seats(f));
                 for new in list.iter().filter(|f| f.here && table.seats(f) && !sat(&f.key)) {
-                    if self.sat_told.get(&new.key).is_none_or(|at| at.elapsed() >= SAT_AGAIN) {
-                        self.sat_told.insert(new.key.clone(), Instant::now());
-                        self.sat.push((new.clone(), table));
-                    }
+                    self.sat.push((new.clone(), table));
                 }
             }
         }
@@ -841,6 +857,28 @@ impl Friends {
         self.ask_now();
     }
 
+    /// A made-up lineup's table talk and trophies (the player's, then each
+    /// friend's in order).
+    #[cfg(feature = "ui-testing")]
+    pub fn test_talk(&mut self, me: &str, talk: talk::News, own: Vec<String>, theirs: Vec<Vec<String>>) {
+        for (friend, holds) in self.list.iter_mut().zip(theirs) {
+            friend.tusk = holds.iter().any(|w| w == "tusk");
+            friend.holds = holds;
+        }
+        if let Some(first) = self.list.first_mut() {
+            (first.at, first.here) = (Some("chess".into()), true);
+        }
+        let mut shown = self.list.clone();
+        // The player's own place, which is where their trophies come from.
+        if let Some(first) = self.list.first() {
+            shown.push(Friend { key: me.to_owned(), holds: own.clone(), ..first.clone() });
+        }
+        (self.talk, self.holds) = (talk.clone(), own);
+        self.send = Arc::new(move |_| {
+            Ok(Answer { friends: shown.clone(), talk: talk.clone(), turn: u64::MAX, ..Answer::default() })
+        });
+    }
+
     /// The first friend hosts a Spotify Jam, or none does.
     #[cfg(feature = "ui-testing")]
     pub fn test_jam(&mut self, link: Option<banada_core::jam::JamLink>) -> Result<(), String> {
@@ -923,27 +961,19 @@ mod tests {
         friends.take("Me", list(vec![at("Me", true, true), at("Sam", true, true), at("Jo", true, true), at("Kim", false, true)]));
         assert_eq!(told(&mut friends), ["Jo"], "not the player, nor someone who isn't here");
         assert!(told(&mut friends).is_empty());
-        // Up and down again soon after is no news; much later it is.
-        for later in [false, true] {
-            friends.take("Me", list(vec![at("Jo", true, false)]));
-            if later {
-                friends.sat_told.clear();
-            }
-            friends.take("Me", list(vec![at("Jo", true, true)]));
-            assert_eq!(told(&mut friends).len(), usize::from(later));
-        }
+        // Up and down again is told again; how often is `tables`' business.
+        friends.take("Me", list(vec![at("Jo", true, false)]));
+        friends.take("Me", list(vec![at("Jo", true, true)]));
+        assert_eq!(told(&mut friends), ["Jo"]);
         // After the site was off nobody knows who is new.
         friends.take("Me", Err("off".into()));
         friends.take("Me", list(vec![at("Lee", true, true)]));
         assert!(told(&mut friends).is_empty());
-        // Hold'em's table tells too, on the same clock for each friend.
+        // Hold'em's table tells too.
         let holds = |name: &str| Friend { at_holdem: true, ..friend(name, true) };
-        friends.sat_told.clear();
         friends.take("Me", list(vec![at("Ann", true, false), friend("Bo", true)]));
         friends.take("Me", list(vec![at("Ann", true, true), holds("Bo")]));
         assert_eq!(friends.sat_down().into_iter().map(|(f, t)| (f.owner, t)).collect::<Vec<_>>(), [("Ann".to_owned(), CardTable::Igloo21), ("Bo".to_owned(), CardTable::Holdem)]);
-        friends.take("Me", list(vec![holds("Ann"), holds("Bo")]));
-        assert!(told(&mut friends).is_empty(), "Ann was told of a moment ago");
     }
 
     #[test]

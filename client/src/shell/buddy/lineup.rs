@@ -24,7 +24,10 @@ use crate::{
         friends::{self, Sent},
         settings::Settings,
     },
-    shell::snow_run::metres,
+    shell::{
+        games::room::{at_table, shelf, talk::Shown},
+        snow_run::metres,
+    },
 };
 
 use super::village_row::{self, Scene, THING};
@@ -226,6 +229,12 @@ struct Place<'a> {
     at_holdem: bool,
     /// Holds Hold'em's Lucky Tusk.
     tusk: bool,
+    /// The line for the table they sit at (`at`, any game).
+    at: Option<&'static str>,
+    /// Their trophies, newest first.
+    holds: &'a [String],
+    /// A ruling of Thaw & Order is about them today.
+    court: bool,
     pc: Option<&'a PcCard>,
     /// Only while it is fresh.
     news: Option<&'a PackNews>,
@@ -249,6 +258,7 @@ impl Place<'_> {
     /// The line under its name.
     fn doing(&self) -> Option<&'static str> {
         match () {
+            _ if self.at.is_some() => self.at,
             _ if self.at_table => Some("At the Igloo 21 table"),
             _ if self.at_holdem => Some("At the Hold'em table"),
             _ => self.status.map(Doing::label),
@@ -320,11 +330,11 @@ fn stands(people: usize, built: &[Project]) -> Vec<Stand> {
 /// of the friend the player sends their buddy to, and the treat to go with it.
 /// `short`: the window is low, so the village is drawn smaller.
 #[allow(clippy::too_many_arguments)]
-pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &Scene, moves: bool, now: u64, outing: &Outing, short: bool, (crown, tusk, star): (bool, bool, bool)) -> Option<(String, Option<Treat>)> {
+pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &Scene, moves: bool, now: u64, outing: &Outing, short: bool, (crown, tusk, star): (bool, bool, bool), talk: &'_ Shown) -> Option<(String, Option<Treat>)> {
     if others.is_empty() {
         return None;
     }
-    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, at_table: false, at_holdem: false, tusk, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: village.save.spot(), lantern: false, sparkler: false, cocoa: Vec::new(), crown: crown || star, star });
+    let me = mine.map(|y| Place { key: "", owner: "You", card: &y.card, here: true, status: None, at_table: false, at_holdem: false, tusk, pc: y.pc.as_ref(), news: y.news.as_ref(), treats: false, song: y.song.as_ref(), spot: village.save.spot(), lantern: false, sparkler: false, cocoa: Vec::new(), crown: crown || star, star, at: None, holds: &talk.holds, court: talk.court.iter().any(String::is_empty) });
     let theirs = others.iter().map(|f| Place {
         key: &f.key,
         owner: owner(f),
@@ -334,6 +344,9 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
         at_table: f.at_table && f.here,
         at_holdem: f.at_holdem && f.here,
         tusk: f.tusk,
+        at: f.at.as_deref().filter(|_| f.here).map(at_table),
+        holds: &f.holds,
+        court: talk.court.contains(&f.key),
         pc: f.pc.as_ref(),
         news: f.news.as_ref().filter(|n| n.fresh(now)),
         song: f.song.as_ref().filter(|_| f.here),
@@ -559,9 +572,10 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under):
     }
     let stand = super::standing(&dressed, foot, SIZE * size * dressed.relative_size());
     art::paint_stage(painter, &dressed, stand, SIZE * size, Pose { alpha, ..Pose::default() }, time);
-    // The Lucky Tusk stands beside whoever holds it.
-    if place.tusk {
-        banada_ui::igloo_art::paint_tusk(&dimmed, foot + vec2(SIZE * size * 0.46, 0.0), 30.0 * size);
+    // The newest trophy that moves stands beside whoever holds it.
+    shelf::paint_in_hand(&dimmed, foot + vec2(SIZE * size * 0.46, 0.0), 30.0 * size, place.holds, place.tusk);
+    if place.court {
+        gavel(&dimmed, foot - vec2(SIZE * size * 0.46, 0.0), 24.0 * size);
     }
     if place.sparkler {
         village_row::paint_sparkler(&dimmed, foot, size, village);
@@ -601,9 +615,25 @@ fn one(ui: &mut egui::Ui, rect: Rect, place: &Place, moves: bool, (head, under):
     let clicked = response.clicked();
     response.on_hover_ui(|ui| {
         progress(ui, place, &dressed);
+        if place.court {
+            ui.label(RichText::new("In court today. See Thaw & Order.").color(kit::pal::amber()));
+        }
         ui.label(RichText::new("Click for the whole card").color(kit::accent()));
     });
     (clicked, moving)
+}
+
+/// The small "in court" mark: a judge's gavel on its block.
+fn gavel(painter: &egui::Painter, foot: egui::Pos2, height: f32) {
+    let at = |x: f32, y: f32| foot + vec2((x - 0.5) * height, (y - 1.0) * height);
+    let color = kit::pal::amber();
+    for path in [
+        [(0.15, 0.3), (0.45, 0.05), (0.7, 0.35), (0.4, 0.6), (0.15, 0.3)].as_slice(),
+        &[(0.55, 0.48), (0.95, 0.85)],
+        &[(0.05, 1.0), (0.55, 1.0), (0.55, 0.85), (0.05, 0.85), (0.05, 1.0)],
+    ] {
+        kit::paint::neon_line(painter, path.iter().map(|&(x, y)| at(x, y)).collect(), 1.2, color);
+    }
 }
 
 /// A music note around `middle`, drawn: the fonts have none.
@@ -637,6 +667,7 @@ fn friend_card(ctx: &egui::Context, place: &Place, you: Option<&You>, moves: boo
         egui::ScrollArea::vertical().max_height((screen.height() - below).max(160.0)).show(ui, |ui| {
             ui.set_width(width);
             card_top(ui, place, moves);
+            shelf::row(ui, place.holds);
             if let Some(line) = cocoa_line(&place.cocoa) {
                 ui.add_space(space::M);
                 ui.label(RichText::new(line).font(kit::text_medium(15.0)).color(kit::pal::amber()));
@@ -896,7 +927,7 @@ mod tests {
         use banada_core::village::Out;
         use crate::services::village::Site;
         let card = friend("Sam", 0).card;
-        let place = |key: &'static str| Place { key, owner: "x", card: &card, here: true, status: None, at_table: false, at_holdem: false, tusk: false, pc: None, news: None, treats: false, song: None, spot: vec![], lantern: false, sparkler: false, cocoa: vec![], crown: false, star: false };
+        let place = |key: &'static str| Place { key, owner: "x", card: &card, here: true, status: None, at_table: false, at_holdem: false, tusk: false, at: None, holds: &[], court: false, pc: None, news: None, treats: false, song: None, spot: vec![], lantern: false, sparkler: false, cocoa: vec![], crown: false, star: false };
         let mut places = [place(""), place("sam"), place("jo")];
         let out = |thing, by: &str, left| Out { id: "p".into(), thing, by: by.into(), left };
         let news = banada_core::village::News {
@@ -922,7 +953,7 @@ mod tests {
         let card = friend("Sam", 0).card;
         for (i, a) in ground.iter().enumerate() {
             for b in &ground[i + 1..] {
-                let place = Place { key: "sam", owner: "x", card: &card, here: true, status: None, at_table: false, at_holdem: false, tusk: false, pc: None, news: None, treats: false, song: None, spot: vec![*a, *b], lantern: false, sparkler: false, cocoa: vec!["Moose".into()], crown: false, star: false };
+                let place = Place { key: "sam", owner: "x", card: &card, here: true, status: None, at_table: false, at_holdem: false, tusk: false, at: None, holds: &[], court: false, pc: None, news: None, treats: false, song: None, spot: vec![*a, *b], lantern: false, sparkler: false, cocoa: vec!["Moose".into()], crown: false, star: false };
                 let at = place.spots();
                 assert_eq!(at.things.len(), 3);
                 assert!(at.things.windows(2).all(|w| w[1] - w[0] >= THING), "{a:?} {b:?}");
@@ -985,7 +1016,7 @@ mod tests {
             for short in [false, true] {
                 let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(700.0, 900.0))), ..Default::default() }, |ui| {
                     let top = ui.cursor().top();
-                    assert_eq!(show(ui, Some(&mine), others, &scene, true, 100, &outing, short, (false, false, false)), None);
+                    assert_eq!(show(ui, Some(&mine), others, &scene, true, 100, &outing, short, (false, false, false), &Default::default()), None);
                     used = ui.cursor().top() - top;
                 });
                 out.textures_delta.clear();

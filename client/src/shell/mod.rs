@@ -47,6 +47,7 @@ use crate::{
         optins,
         doorbell::Doorbell,
         friends::{self, CardTable, Friends, Mine},
+        talk::Tell,
         pc,
         tasks::{Ended, Tasks},
         updates::Updates,
@@ -122,6 +123,8 @@ pub enum Nav {
     JoinJam(banada_core::jam::JamLink),
     /// Stop sharing our own.
     StopJam,
+    /// Home's Thaw & Order line: the whole list, in the game room.
+    Rulings,
 }
 
 pub struct App {
@@ -781,6 +784,10 @@ impl App {
             return;
         }
         for one in news {
+            let told = one.key.as_ref().map(|key| self.friends.tables.table_opened(key, self.settings.get(), Instant::now()));
+            if told == Some(Tell::No) {
+                continue;
+            }
             if self.hidden || !ctx.input(|i| i.viewport().focused.unwrap_or(true)) {
                 // Silent with Do Not Disturb (`pop_up` sees to that).
                 background::pop_up(self.settings.get(), &one.title, &one.body, &self.show, ctx);
@@ -798,7 +805,12 @@ impl App {
             CardTable::Igloo21 => self.games.at_friends_table(),
             CardTable::Holdem => self.games.at_holdem_table(),
         });
-        if sat.is_empty() || settings.skip_table_news || !buddy::has_buddy(settings) {
+        if !buddy::has_buddy(settings) {
+            return;
+        }
+        let tables = &mut self.friends.tables;
+        sat.retain(|(friend, _)| tables.table_opened(&friend.key, settings, Instant::now()) != Tell::No);
+        if sat.is_empty() {
             return;
         }
         let (title, body) = sat_down_news(&sat);
@@ -945,6 +957,7 @@ impl App {
         if cards || holdem {
             self.friends.ask_now();
         }
+        self.talk_news();
         self.table_news(ctx);
         self.room_news(ctx);
         self.jam_news(ctx);
@@ -1656,6 +1669,10 @@ impl eframe::App for App {
             Some(Nav::CheckContent) => {
                 let repaint = ctx.clone();
                 self.content.check_now(move || repaint.request_repaint());
+            }
+            Some(Nav::Rulings) => {
+                self.games.room.side.open_rulings();
+                self.go(Page::GameNight);
             }
             Some(Nav::Wave(visit)) => {
                 let ctx = ui.ctx().clone();
