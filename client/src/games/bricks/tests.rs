@@ -4,7 +4,7 @@ use super::*;
 
 fn friend(name: &str, here: bool) -> Friend {
     let card = Card { name: "Pip".into(), buddy: Buddy::of(name), days: 3, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
-    Friend { key: format!("key-{name}"), owner: name.into(), card, here, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false }
+    Friend { key: format!("key-{name}"), owner: name.into(), card, here, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false }
 }
 
 fn friends(n: usize) -> Vec<Friend> {
