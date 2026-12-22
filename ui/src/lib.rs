@@ -23,6 +23,7 @@ mod living;
 pub mod model;
 pub mod model_files;
 pub mod motion;
+pub mod neon;
 pub mod paint;
 pub mod notch;
 pub mod portrait;
