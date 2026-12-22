@@ -270,3 +270,19 @@ fn a_seat_saved_before_units_is_a_flat_one() {
     // Fifty back, fifty won, less what was owed.
     assert_eq!(save.shells.checked_sub(had), Some(88u32.into()));
 }
+
+/// A day's work is not risked for a few minutes' worth of what is left.
+#[test]
+fn a_seat_with_little_left_to_win_is_for_the_trophy() {
+    let mut save = IglooSave::default();
+    save.bricks.crew = [100; 6];
+    let (unit, free) = super::terms(&save, 100);
+    assert!(!free);
+    save.today.pot_won = super::limit(&save).saturating_sub(unit.times(10));
+    assert!(super::terms(&save, 100).1);
+    // A seat already down keeps what it was bought against, Thaw or not.
+    save.today.pot_won = Default::default();
+    let bought = super::room_for(&save, 100, unit);
+    save.bricks.crew = [0; 6];
+    assert!(super::room_for(&save, 100, unit) >= unit.times(100) && bought >= unit.times(100));
+}

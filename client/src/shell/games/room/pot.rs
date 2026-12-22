@@ -275,10 +275,13 @@ impl GameRoom {
         if let Some(why) = why.iter().flatten().next() {
             note(ui, why);
         }
-        if money::room_left(save).is_zero() {
-            note(ui, money::TROPHY);
+        let now = clicked.map_or(picked, |i| choices[i]);
+        // What is bet and what can be won, before a table is opened.
+        if now != 0 {
+            let (unit, free) = money::terms(save, now);
+            note(ui, &money::win_words(save, now, unit, free, 2, false));
         }
-        clicked.map_or(picked, |i| choices[i])
+        now
     }
 
     /// The top row of a pot table: leaving a game that began costs the

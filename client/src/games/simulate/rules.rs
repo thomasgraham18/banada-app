@@ -810,7 +810,8 @@ impl World {
                     let back = s.poker.returned.iter().find(|r| r.ticket == ticket && r.room == (whose == Whose::Room)).copied();
                     // What the seat cost in this player's shells, and at what unit.
                     let seat = hold.map(|h| (h.unit, h.free, h.put())).or_else(|| back.map(|r| (r.unit, r.free, r.put())));
-                    let (room, won) = (economy::pot::room_left(s), s.today.pot_won);
+                    let room = seat.map_or(Shells::ZERO, |(unit, ..)| economy::pot::room_for(s, due.stake, unit));
+                    let (won, owes) = (s.today.pot_won, s.poker.owes);
                     let base = hold.map(|h| (s.shells + h.put()).saturating_sub(h.put()));
                     let owed = if says { std::slice::from_ref(&due) } else { &[] };
                     let tickets = if shown { vec![ticket] } else { vec![] };
@@ -820,7 +821,11 @@ impl World {
                     let Some((unit, free, stake)) = seat.filter(|_| counted) else { return none() };
                     let full = if free { Shells::ZERO } else { banada_core::blackjack::in_shells(due.pay.into(), unit) };
                     let pay = if full > stake { stake + full.saturating_sub(stake).min(room) } else { full };
-                    let gave = base.map_or(pay, |base| pay.min(Shells::PURSE.saturating_sub(base)));
+                    // The player's own stake goes back even into a full purse.
+                    let gave = base.map_or(pay, |base| {
+                        let own = if owes.is_zero() { pay.min(stake) } else { Shells::ZERO };
+                        own + pay.saturating_sub(own).min(Shells::PURSE.saturating_sub(base + own))
+                    });
                     Moved { gave, took: stake, earns: false }
                 });
                 self.check(LIMITS, limit.1 <= limit.0, || format!("{} more was won from pots with room for {}", limit.1, limit.0));

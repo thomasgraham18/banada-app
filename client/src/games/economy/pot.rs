@@ -42,10 +42,33 @@ pub fn room_left(save: &IglooSave) -> Shells {
     limit(save).saturating_sub(save.today.pot_won)
 }
 
+/// What may still be won from a seat already down: by today's village or by
+/// the one it was bought in, whichever allows more.
+pub fn room_for(save: &IglooSave, chips: u32, unit: Shells) -> Shells {
+    limit(save).max(limit_when_bought(chips, unit)).saturating_sub(save.today.pot_won)
+}
+
 /// What a seat of `chips` bought now would be: the shells a chip, and whether
-/// it is only for the trophy.
+/// it is only for the trophy. Also when less than half the bet could still be
+/// won: a day's work is not risked for a few minutes' worth.
 pub fn terms(save: &IglooSave, chips: u32) -> (Shells, bool) {
-    (pot_unit(save, chips), chips > 0 && room_left(save).is_zero())
+    let unit = pot_unit(save, chips);
+    (unit, chips > 0 && room_left(save).times(2) < in_shells(chips.into(), unit))
+}
+
+/// The four hours a seat was bought against, read back from what it put down
+/// (rounded down, as the unit is), so that a Thaw while it is out doesn't take
+/// the win away.
+fn limit_when_bought(chips: u32, unit: Shells) -> Shells {
+    if unit <= 1u32 {
+        return Shells::ZERO;
+    }
+    let times = match chips {
+        25 => 24,
+        50 => 4,
+        _ => 1,
+    };
+    in_shells(u64::from(chips) * times, unit)
 }
 
 /// The shells a seat of `chips` bought now would put down.
@@ -71,7 +94,8 @@ pub fn win_words(save: &IglooSave, chips: u32, unit: Shells, free: bool, paid: u
     if free {
         return TROPHY.to_owned();
     }
-    let (bet, room) = (put(chips, unit, free), room_left(save));
+    let bet = put(chips, unit, free);
+    let room = room_for(save, chips, unit);
     let shares = shares(chips, paid.clamp(2, MOST_SEATS));
     // My own shells back for a share of `chips`, as `come_to` will pay it.
     let back = |share: u32| {
@@ -79,12 +103,14 @@ pub fn win_words(save: &IglooSave, chips: u32, unit: Shells, free: bool, paid: u
         if share <= chips { full } else { bet + full.saturating_sub(bet).min(room) }
     };
     let words = match (paid >= 4, all_in) {
-        (false, false) => "Winner takes all: your bet back, and as much again for each friend you beat.".to_owned(),
+        (false, false) => "Winner takes all: your bet back, and as much again for each friend you beat. With four or more, first gets 65% and second 35%.".to_owned(),
         (false, true) => format!("Winner takes all: win and you get {} shells back.", back(shares[0]).words()),
         (true, false) => "First gets 65% of the pot, second 35%.".to_owned(),
         (true, true) => format!("Come first and you get {} shells back, second {}.", back(shares[0]).words(), back(shares[1]).words()),
     };
-    let short = in_shells(shares[0].into(), unit).saturating_sub(bet) > room;
+    // While others can still sit down, look at a full table.
+    let most = if all_in { shares[0] } else { self::shares(chips, MOST_SEATS)[0] };
+    let short = in_shells(most.into(), unit).saturating_sub(bet) > room;
     let limit = if short { format!(" Today's limit: at most {} shells more than your bet.", room.words()) } else { String::new() };
     format!("{words} Paid when the game ends.{limit}")
 }
@@ -94,7 +120,7 @@ pub fn came_to(sum: &Sum) -> String {
     let won = sum.pay.saturating_sub(sum.stake);
     match () {
         _ if sum.free => "Played for the trophy.".to_owned(),
-        _ if sum.cut && won.is_zero() => TROPHY.to_owned(),
+        _ if sum.cut && won.is_zero() => format!("You've won today's limit. Your {} shells are back.", sum.stake.words()),
         _ if sum.cut => format!("You won {} shells. That's today's limit.", won.words()),
         _ if sum.pay > sum.stake => format!("You won {} shells.", won.words()),
         _ if sum.pay < sum.stake => format!("You lost {} shells.", sum.stake.saturating_sub(sum.pay).words()),
@@ -128,7 +154,7 @@ fn come_to(save: &mut IglooSave, ticket: u64, chips: u32, unit: Shells, free: bo
         return Sum { ticket, stake, pay: full, ..Sum::default() };
     }
     let won = full.saturating_sub(stake);
-    let gain = won.min(room_left(save));
+    let gain = won.min(room_for(save, chips, unit));
     save.today.pot_won += gain;
     Sum { ticket, stake, pay: stake + gain, cut: gain < won, free }
 }
@@ -260,7 +286,10 @@ pub fn settle<D: Owes>(save: &mut IglooSave, whose: Whose, game: u64, owed: &[D]
                 // The prize is earned; the buy-in just comes back into it.
                 let sum = come_to(save, ticket, due.stake(), hold.unit, hold.free, due.pay());
                 save.shells = (save.shells + hold.put()).saturating_sub(sum.stake);
-                earn(save, sum.pay);
+                // The player's own shells go back even into a full purse.
+                let own = if save.poker.owes.is_zero() { sum.pay.min(sum.stake) } else { Shells::ZERO };
+                save.shells += own;
+                earn(save, sum.pay.saturating_sub(own));
                 heard.sums.push(sum);
                 due.counted(save);
                 heard.counted.push(ticket);

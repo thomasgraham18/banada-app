@@ -248,7 +248,7 @@ fn a_seat_the_site_shows_stays_held() {
     let asked = rig.asked();
     assert!(matches!(&asked[..], [Ask::Sit { room: 3, pot: Some(Buy { stake: 50, .. }) }]), "{asked:?}");
     assert_eq!(rig.money(), (150, 200));
-    assert_eq!((rig.says("you bet 50 shells, an evening. 2 in."), rig.says("winner takes all: your bet back, and as much again for each friend you beat. paid when the game ends."), rig.says("start with buddies")), (1, 1, 0), "{:?}", rig.said);
+    assert_eq!((rig.says("you bet 50 shells, an evening. 2 in."), rig.says("winner takes all: your bet back, and as much again for each friend you beat. with four or more, first gets 65% and second 35%. paid when the game ends."), rig.says("start with buddies")), (1, 1, 0), "{:?}", rig.said);
 }
 
 #[test]
