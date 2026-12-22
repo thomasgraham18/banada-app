@@ -1,7 +1,12 @@
-//! The drop: the first time Banada opens, a block of ice waits at the door.
-//! Three taps crack it, the buddy steps out, and the player names it. Once.
+//! The drop: the first time Banada opens, three shapes wait in the ice. The
+//! player presses and holds one until it thaws, and names who steps out. One
+//! the owner picked by hand has a single block instead, cracked in three taps.
 
-use banada_core::{buddy::Buddy, quiz::Answers};
+use banada_core::{
+    buddy::{Buddy, Species},
+    hatch::{pick, SHAPES},
+    quiz::Answers,
+};
 use banada_ui::{
     self as kit,
     buddy::{self as art, glow_color, Dressed},
@@ -16,7 +21,7 @@ use super::{
     met::{self, centred_row},
     names,
 };
-use crate::services::settings::Settings;
+use crate::services::{hatch::Asking, settings::Settings};
 
 /// Taps it takes to get through the ice.
 const TAPS: u8 = 3;
@@ -25,6 +30,71 @@ const WOBBLE: f64 = 0.35;
 const STEP_OUT: f64 = 0.6;
 /// The column with the three steps.
 const STEPS_WIDTH: f32 = 420.0;
+/// Seconds a block is held before it thaws.
+const HOLD: f64 = 1.2;
+
+/// What the player just did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Step {
+    /// Held one of the three until it thawed: that is who they have.
+    Thawed(Species),
+    Named(String),
+}
+
+/// Can this Banada draw it? The friends' series waits for its models.
+fn drawable(species: Species) -> bool {
+    Species::BASIC.contains(&species)
+}
+
+/// Every animal this Banada can draw, the best match for the player first:
+/// the answers' order in the north, an order of the roll's own elsewhere.
+fn ranked(settings: &Settings, roll: &str) -> Vec<Species> {
+    let shuffled = |mut all: Vec<Species>| {
+        all.sort_by_key(|s| Species::reroll(&format!("{roll}:{}", s.word()), Species::Puffin, &[]).map(|r| (r.word(), s.word())));
+        all
+    };
+    let north = match settings.buddy.met.as_ref().and_then(|m| m.answers) {
+        Some(answers) => answers.ranked(roll),
+        None => shuffled(Species::BASIC.to_vec()),
+    };
+    let ice = shuffled(Species::ICE.iter().copied().filter(|s| drawable(*s)).collect());
+    north.into_iter().chain(ice).collect()
+}
+
+/// What Mr. Walrus says about a block. No names.
+fn hint(species: Species) -> &'static str {
+    match species.word() {
+        "puffin" => "This one has been rehearsing a speech.",
+        "fox" => "I turned my back and it moved. I'm sure of it.",
+        "seal" => "It has not lifted a flipper all week.",
+        "owl" => "This one saw you coming an hour ago.",
+        "narwhal" => "Mind the pointy end.",
+        "penguin" => "Very well dressed for somewhere this cold.",
+        "bear" => "Big feet. Bigger naps.",
+        "hare" => "It can't sit still, even frozen.",
+        "reindeer" => "I hear bells. You didn't hear it from me.",
+        "lynx" => "It pretends not to care which one you pick.",
+        "otter" => "It's holding a pebble and won't say why.",
+        "crab" => "This one only goes sideways about things.",
+        "dragon" => "Stand back a little when it yawns.",
+        "trex" => "Small arms. Enormous opinions.",
+        "kraken" => "I counted the arms twice and got two answers.",
+        "yeti" => "People keep saying this one isn't real.",
+        "phoenix" => "Odd. The ice around it keeps melting.",
+        "sabertooth" => "That smile is mostly teeth.",
+        "mammoth" => "Remembers everything. Be polite.",
+        "fenrir" => "A good boy, whatever the old stories say.",
+        "cerberus" => "This one has been arguing with itself all morning.",
+        "megalodon" => "It hasn't blinked. I don't think it can.",
+        "minotaur" => "Lost, but too proud to ask the way.",
+        "griffin" => "Couldn't decide what to be, so it's both.",
+        "mothman" => "It keeps staring at my lamp.",
+        "gremlin" => "Whatever you do, hide your tools.",
+        "nessie" => "I have three blurry photographs of this one.",
+        "sloth" => "It started waving at you on Tuesday.",
+        _ => "I don't remember this one at all.",
+    }
+}
 
 #[derive(Default)]
 pub struct Hatch {
@@ -33,6 +103,13 @@ pub struct Hatch {
     tapped: f64,
     /// The names to pick from; `None` until it is out.
     name: Option<Wheel>,
+    /// The three in the ice, once known, and the question while it is out.
+    shapes: Option<Vec<Species>>,
+    asking: Option<Asking>,
+    /// The site didn't say who is in them.
+    failed: bool,
+    /// The block being held, and since when.
+    held: Option<(usize, f64)>,
 }
 
 impl Hatch {
@@ -64,13 +141,22 @@ impl Hatch {
         self.tapped = -10.0;
     }
 
-    /// Draw it. Returns the name once "Keep" is pressed.
-    pub fn show(&mut self, ui: &mut egui::Ui, settings: &Settings, moves: bool) -> Option<String> {
+    /// Draw it. `roll` and `taken` (the animals other friends hold) say who is
+    /// offered when the site isn't asked.
+    pub fn show(&mut self, ui: &mut egui::Ui, settings: &Settings, roll: &str, taken: &[Species], moves: bool) -> Option<Step> {
+        // The owner's pick is who it is: nothing to choose.
+        let choose = settings.buddy.pick.is_none() && settings.buddy.made.buddy.is_none();
+        if settings.buddy.chosen {
+            // Also after a restart between thawing and naming.
+            self.taps = TAPS;
+        } else if choose && !self.out() {
+            return self.three(ui, settings, roll, taken, moves);
+        }
         let dressed = Dressed::plain(super::of(settings).buddy);
         // Who answered the questions comes from a whole screen, and gets one.
         let answers = settings.buddy.met.as_ref().and_then(|m| m.answers);
         if let (Some(answers), true) = (answers, self.out()) {
-            return self.out_it_comes(ui, settings, &dressed, &answers, moves);
+            return self.out_it_comes(ui, settings, &dressed, &answers, moves).map(Step::Named);
         }
         // The steps are company for a wide window; a narrow one does without.
         if answers.is_none() && ui.available_width() >= 1040.0 {
@@ -78,7 +164,7 @@ impl Hatch {
                 .exact_size(STEPS_WIDTH)
                 .resizable(false)
                 .frame(egui::Frame::new().fill(kit::look().ground).inner_margin(egui::Margin { left: 40, right: 40, top: 24, bottom: 0 }))
-                .show(ui, |ui| self.steps(ui, &dressed));
+                .show(ui, |ui| self.steps(ui, &dressed, settings.buddy.chosen));
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(kit::look().ground))
@@ -87,6 +173,127 @@ impl Hatch {
                 kit::page_scroll(ui, |ui| ui.vertical_centered(|ui| self.stage(ui, settings, &dressed, room, moves)).inner)
             })
             .inner
+            .map(Step::Named)
+    }
+
+    /// Who is in the ice: the site's three, or this PC's own when nobody is
+    /// signed in or the player won't wait.
+    fn find_shapes(&mut self, ui: &egui::Ui, settings: &Settings, roll: &str, taken: &[Species]) {
+        if self.shapes.is_some() || self.failed {
+            return;
+        }
+        let local = || pick(&ranked(settings, roll), false, taken);
+        if settings.skip_usage_id {
+            self.shapes = Some(local());
+            return;
+        }
+        match &self.asking {
+            None => {
+                let ctx = ui.ctx().clone();
+                self.asking = Some(Asking::start(&ranked(settings, roll), move || ctx.request_repaint()));
+            }
+            Some(asking) => match asking.poll() {
+                Some(Some(shapes)) => (self.shapes, self.asking) = (Some(shapes), None),
+                // Signed in, a guess could give a friend of the series the
+                // wrong animals for good: say so instead.
+                Some(None) if settings.account.is_some() => (self.failed, self.asking) = (true, None),
+                Some(None) => (self.shapes, self.asking) = (Some(local()), None),
+                None => {}
+            },
+        }
+    }
+
+    /// The three blocks. Holding one long enough thaws it.
+    fn three(&mut self, ui: &mut egui::Ui, settings: &Settings, roll: &str, taken: &[Species], moves: bool) -> Option<Step> {
+        self.find_shapes(ui, settings, roll, taken);
+        let glow = super::of(settings).buddy;
+        let thawed = egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(kit::look().ground))
+            .show(ui, |ui| {
+                kit::page_scroll(ui, |ui| {
+                    ui.vertical_centered(|ui| {
+                        kit::eyebrow(ui, "Out of the ice");
+                        ui.add_space(space::S);
+                        kit::script_title(ui, "Three shapes in the ice", 54.0);
+                        ui.add_space(space::S);
+                        let Some(shapes) = self.shapes.clone() else {
+                            if self.failed {
+                                ui.label(RichText::new("Can't reach the village right now.").font(text(16.0)).color(kit::pal::text()));
+                                ui.add_space(space::S);
+                                if kit::primary_button(ui, "Try again", true) {
+                                    self.failed = false;
+                                }
+                                ui.add_space(space::XS);
+                                if kit::small_button(ui, "Choose from the northern animals", true) {
+                                    self.shapes = Some(pick(&ranked(settings, roll), false, taken));
+                                }
+                            } else {
+                                ui.label(RichText::new("Looking through the ice\u{2026}").font(text(16.0)).color(kit::pal::muted()));
+                            }
+                            return None;
+                        };
+                        ui.label(RichText::new("Press and hold one until it thaws. The others will wait for somebody else.").font(text(16.0)).color(kit::pal::text()));
+                        ui.add_space(space::M);
+                        self.blocks(ui, &shapes, glow, moves)
+                    })
+                    .inner
+                })
+            })
+            .inner;
+        let species = thawed?;
+        (self.taps, self.tapped) = (TAPS, ui.input(|i| i.time));
+        ui.ctx().request_repaint();
+        Some(Step::Thawed(species))
+    }
+
+    fn blocks(&mut self, ui: &mut egui::Ui, shapes: &[Species], like: Buddy, moves: bool) -> Option<Species> {
+        const GAP: f32 = 32.0;
+        let time = ui.input(|i| i.time);
+        let key = ui.input(|i| i.key_down(Key::Space) || i.key_down(Key::Enter));
+        let width = ui.available_width();
+        let side = ((width - GAP * (SHAPES as f32 - 1.0)) / SHAPES as f32).clamp(150.0, 260.0);
+        let mut thawed = None;
+        let mut holding = None;
+        centred_row(ui, "hatch-shapes", |ui| {
+            ui.spacing_mut().item_spacing.x = GAP;
+            for (i, &species) in shapes.iter().enumerate() {
+                ui.vertical(|ui| {
+                    ui.set_width(side);
+                    let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
+                    let label = format!("Thaw block {}", i + 1);
+                    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+                    if i == 0 && ui.memory(|m| m.focused().is_none()) {
+                        response.request_focus();
+                    }
+                    let held = response.is_pointer_button_down_on() || (response.has_focus() && key);
+                    let since = match self.held {
+                        Some((block, since)) if block == i => since,
+                        _ => time,
+                    };
+                    let progress = if held { ((time - since) / HOLD).min(1.0) as f32 } else { 0.0 };
+                    if held {
+                        holding = Some((i, since));
+                        ui.ctx().request_repaint();
+                        if progress >= 1.0 {
+                            thawed = Some(species);
+                        }
+                    }
+                    let cracked = (progress * 3.0) as u8;
+                    let shake = if moves && held { (time * 30.0).sin() as f32 * 0.04 * progress } else { 0.0 };
+                    let painter = ui.painter();
+                    // A dim shape: enough to wonder about.
+                    let dim = Pose { alpha: 0.22 + 0.5 * progress, angle: shake, ..Pose::default() };
+                    let shape = Dressed::plain(Buddy { species, ..like });
+                    art::paint_buddy(painter, &shape, rect.center_bottom() - vec2(0.0, side * 0.2), side * 0.6, dim);
+                    art::paint_ice(painter, rect.shrink(side * 0.08), cracked.min(2), Pose { angle: shake, ..Pose::default() });
+                    ui.add_space(space::S);
+                    ui.label(RichText::new(format!("\u{201c}{}\u{201d}", hint(species))).font(text(15.0)).color(kit::pal::text()));
+                    kit::mono_label(ui, "Mr. Walrus", 11.0, kit::pal::muted(), 0.2);
+                });
+            }
+        });
+        self.held = holding;
+        thawed
     }
 
     /// It steps out in its aura, beside the answers it came from.
@@ -150,7 +357,9 @@ impl Hatch {
                 on_wheel.request_focus();
             }
             // Not right away: somebody tapping the ice with Enter would name it unseen.
-            kept |= on_wheel.has_focus() && since > STEP_OUT * 2.0 && ui.input(|i| i.key_pressed(Key::Enter));
+            // A fresh press: the one still held from thawing doesn't count.
+            let entered = |e: &egui::Event| matches!(e, egui::Event::Key { key: Key::Enter, pressed: true, repeat: false, .. });
+            kept |= on_wheel.has_focus() && since > STEP_OUT * 2.0 && ui.input(|i| i.events.iter().any(entered));
             ui.add_space((width - WHEEL - BUTTONS - 2.0 * GAP).max(0.0));
             // Against the right edge when there is a whole width to fill.
             let side = if width > 0.0 { Align::Max } else { Align::Min };
@@ -169,14 +378,19 @@ impl Hatch {
     }
 
     /// The left column: what happens, step by step.
-    fn steps(&self, ui: &mut egui::Ui, dressed: &Dressed) {
+    fn steps(&self, ui: &mut egui::Ui, dressed: &Dressed, chosen: bool) {
         kit::eyebrow(ui, "First run · the drop");
         ui.add_space(space::XS);
         ui.label(RichText::new("It happens once, the first time Banada opens.").color(kit::pal::muted()));
         ui.add_space(space::M);
+        // Picked from the three shapes, or the one block that was tapped.
+        let (waiting, opening) = match chosen {
+            true => (("A parcel at the door", "Three shapes were waiting."), ("Hold one to thaw it", "You picked. The others wait for somebody else.")),
+            false => (("A parcel at the door", "A block of ice is waiting."), ("Tap to crack it", "Three taps. It glows warmer each time.")),
+        };
         let steps = [
-            ("A parcel at the door", "A block of ice is waiting."),
-            ("Tap to crack it", "Three taps. It glows warmer each time."),
+            waiting,
+            opening,
             ("Out it comes", "Your buddy steps out and looks around."),
         ];
         for (i, (title, body)) in steps.into_iter().enumerate() {
@@ -294,7 +508,8 @@ mod tests {
     fn it_can_be_met_and_named() {
         let ctx = egui::Context::default();
         kit::setup(&ctx);
-        let settings = Settings { install_id: "0123456789abcdef0123456789abcdef".into(), ..Settings::default() };
+        let mut settings = Settings { install_id: "0123456789abcdef0123456789abcdef".into(), ..Settings::default() };
+        settings.buddy.pick = Some(Buddy::of(&settings.install_id));
         let mut hatch = Hatch::default();
         let mut time = 0.0;
         let mut frame = |hatch: &mut Hatch, events: Vec<egui::Event>| {
@@ -306,7 +521,14 @@ mod tests {
                 ..Default::default()
             };
             let mut kept = None;
-            ctx.run_ui(input, |ui| kept = hatch.show(ui, &settings, true)).textures_delta.clear();
+            ctx.run_ui(input, |ui| {
+                kept = match hatch.show(ui, &settings, "roll", &[], true) {
+                    Some(Step::Named(name)) => Some(name),
+                    _ => None,
+                }
+            })
+            .textures_delta
+            .clear();
             kept
         };
         let press = |key| {
@@ -330,6 +552,49 @@ mod tests {
         let next = hatch.name.as_ref().unwrap().chosen().to_owned();
         assert_ne!(next, suggested);
         assert_eq!(frame(&mut hatch, press(Key::Enter)), Some(next));
+    }
+
+    #[test]
+    fn holding_a_block_thaws_one_of_the_three() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        // Usage off: the site isn't asked.
+        let settings = Settings { install_id: "0123456789abcdef0123456789abcdef".into(), skip_usage_id: true, ..Settings::default() };
+        let mut hatch = Hatch::default();
+        let mut time = 0.0;
+        let mut frame = |hatch: &mut Hatch, events: Vec<egui::Event>| {
+            time += 0.5;
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Default::default(), vec2(1280.0, 764.0))),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let mut step = None;
+            ctx.run_ui(input, |ui| step = hatch.show(ui, &settings, "roll", &[], true)).textures_delta.clear();
+            step
+        };
+        let down = egui::Event::Key { key: Key::Space, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+        assert_eq!(frame(&mut hatch, vec![]), None);
+        frame(&mut hatch, vec![]);
+        let shapes = hatch.shapes.clone().unwrap();
+        assert_eq!(shapes.len(), SHAPES);
+        assert_eq!(frame(&mut hatch, vec![down]), None, "a tap is not enough");
+        let thawed = (0..4).find_map(|_| frame(&mut hatch, vec![]));
+        assert_eq!(thawed, Some(Step::Thawed(shapes[0])));
+        assert!(hatch.out());
+    }
+
+    #[test]
+    fn everybody_in_the_north_is_ranked_once() {
+        let all = ranked(&Settings::default(), "roll");
+        assert_eq!(all.len(), Species::BASIC.len());
+        assert!(Species::BASIC.iter().all(|s| all.contains(s)));
+        assert!(Species::BASIC.iter().chain(Species::ICE).all(|s| hint(*s) != hint_unknown()));
+    }
+
+    fn hint_unknown() -> &'static str {
+        "I don't remember this one at all."
     }
 
     #[test]

@@ -1317,13 +1317,13 @@ fn signing_in_with_discord() {
     // Not set up yet: said so, and nothing else changes, not even when
     // signing in is said to be needed.
     for required in [false, true] {
-        SignInSettings { client_secret: "  ".into(), required, role: boys() }.save(&workspace).unwrap();
+        SignInSettings { client_secret: "  ".into(), required, role: boys(), friends_role: None }.save(&workspace).unwrap();
         assert!(!site(&jos, None).sign_in_ready().unwrap());
         assert_eq!(sign_in(&desk, "sam", "v").0, 501);
         assert_eq!(buddies(&desk, "Pixel", None).0, 200);
         assert_eq!(buddies(&jos, "Bolt", None).0, 403);
     }
-    SignInSettings { client_secret: "hush-hush".into(), required: false, role: boys() }.save(&workspace).unwrap();
+    SignInSettings { client_secret: "hush-hush".into(), required: false, role: boys(), friends_role: None }.save(&workspace).unwrap();
     // Now it is, for everyone, let in or not. The secret stays here.
     let answer = request(addr, "GET", "/auth/discord", &format!("X-Banada-Id: {jos}\r\n"));
     assert_eq!((answer.status, answer.body.as_slice()), (200, &br#"{"signin":true}"#[..]));
@@ -1364,7 +1364,7 @@ fn signing_in_with_discord() {
         assert_eq!(site(&desk, Some("made-up")).post_status(path, &post(&desk, "Pixel")).unwrap(), 401, "{path}");
     }
     // Once signing in is required, an approved PC alone isn't enough; packs still are.
-    SignInSettings { client_secret: "hush-hush".into(), required: true, role: boys() }.save(&workspace).unwrap();
+    SignInSettings { client_secret: "hush-hush".into(), required: true, role: boys(), friends_role: None }.save(&workspace).unwrap();
     // (`/buddies` says 403: an app repeats it, and starts over on a 401.)
     for (path, status) in [("/buddies", 403), ("/help", 401), ("/upload/start", 401)] {
         assert_eq!(site(&desk, None).post_status(path, &post(&desk, "Pixel")).unwrap(), status, "{path}");
@@ -2367,7 +2367,7 @@ fn a_buddy_moves_in_once_the_account_is_approved() {
     let fake = fake_discord(bot.clone());
     let link: BotLink = serde_json::from_value(serde_json::json!({ "url": fake, "token": "bot-token" })).unwrap();
     banada_admin::discord::save(&workspace, &link).unwrap();
-    SignInSettings { client_secret: "hush".into(), required: false, role: boys() }.save(&workspace).unwrap();
+    SignInSettings { client_secret: "hush".into(), required: false, role: boys(), friends_role: None }.save(&workspace).unwrap();
     let server = serve_inbox(&dir, |o| o.discord_api = fake);
     let post = |path: &str, id: &str, token: Option<&str>, body: String| {
         let auth = token.map_or_else(String::new, |t| format!("Authorization: Bearer {t}\r\n"));
