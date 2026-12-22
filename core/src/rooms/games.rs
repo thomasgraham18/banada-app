@@ -11,7 +11,6 @@ pub static KINDS: [GameKind; 5] = [
     GameKind::of::<crate::games_dice::ColdBluff>(),
     GameKind::of::<crate::games_draw::Draw>(),
 ];
-];
 
 pub fn kind(game: NightGame) -> Option<&'static GameKind> {
     KINDS.iter().find(|k| k.game == game)
