@@ -331,6 +331,8 @@ enum Up {
 }
 
 pub struct BuddyUi {
+    /// Time in its games: the day, when last seen playing, how long so far.
+    together: Option<(String, Instant, Duration)>,
     hatch: hatch::Hatch,
     /// The four questions, while they are asked.
     quiz: Option<quiz::Quiz>,
@@ -401,6 +403,7 @@ pub struct BuddyUi {
 impl Default for BuddyUi {
     fn default() -> Self {
         BuddyUi {
+            together: None,
             hatch: Default::default(),
             quiz: None,
             found: false,
@@ -525,6 +528,21 @@ impl BuddyUi {
         if points > 0 {
             self.gained = Some((points, Instant::now()));
         }
+    }
+
+    /// The player just did something on one of the buddy's games.
+    pub fn at_play(&mut self, settings: &mut SettingsStore, notes: &mut Notifications) {
+        /// A longer pause than this wasn't playing.
+        const PAUSE: Duration = Duration::from_secs(30);
+        let now = Instant::now();
+        let today = crate::services::local_date();
+        let (day, seen, spent) = self.together.take().unwrap_or_else(|| (today.clone(), now, Duration::ZERO));
+        let gap = now.duration_since(seen);
+        let spent = if day != today { Duration::ZERO } else if gap < PAUSE { spent + gap } else { spent };
+        if spent >= growth::TOGETHER {
+            self.did(&Deed::Together, settings, notes);
+        }
+        self.together = Some((today, now, spent));
     }
 
     /// Time the game, a minute at a time.

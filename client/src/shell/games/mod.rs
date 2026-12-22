@@ -495,12 +495,12 @@ mod tests {
         for _ in 0..3 {
             games.poll(settings.get(), &[], &mut notes);
         }
-        assert_eq!((games.igloo.get().shells, games.igloo.get().jellies), (20, 0));
+        assert_eq!((games.igloo.get().shells, games.igloo.get().jellies), (100, 0));
         settings.update(|s| s.buddy.days = 21);
         for _ in 0..3 {
             games.poll(settings.get(), &[], &mut notes);
         }
-        assert_eq!((games.igloo.get().shells, games.igloo.get().jellies), (20 + 20 + 250, 1));
+        assert_eq!((games.igloo.get().shells, games.igloo.get().jellies), (100 + 20 + 250, 1));
         assert_eq!(notes.newest_first().count(), 1);
     }
 

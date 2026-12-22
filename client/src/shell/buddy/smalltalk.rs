@@ -144,10 +144,10 @@ pub const TOPICS: &[Topic] = &[
     topic(Hauled, 10, &[Is(Brave)], &["I guarded this pile all the way. Not one lost.", "The crew held the line. And stacked it.", "A mighty haul. Bring it in!", "The pile stands. So do I."]),
     topic(Hauled, 10, &[Is(Chatty)], &["The pile is huge! I've been waiting to show you!", "Guess what! No, look! Bricks!", "The crew says hi. In brick.", "So much happened! It was all stacking."]),
     topic(Hauled, 10, &[Is(Gremlin)], &["Big pile. I only took one brick. Two.", "The crew did it all. I'll take the credit.", "I rearranged the pile. It's art now.", "Fresh bricks. Barely chewed."]),
-    topic(Thawed, 10, &[Is(Sleepy)], &["Spring. The best season for napping in puddles.", "It all melted. I woke up floating.", "A new Night. More sleep in it.", "Soft, wet and new. Goodnight, old village."]),
-    topic(Thawed, 10, &[Is(Nosy)], &["Look what was under the snow! More snow.", "A new Night! What's different? Let me look.", "I kept notes on the old one. Very thorough ones.", "The lanterns changed colour. I noticed first."]),
-    topic(Thawed, 10, &[Is(Brave)], &["The ice went. We didn't. Build again!", "Spring tried its best. Here we stand.", "A new Night, and we're stronger for it.", "Frost stars! I'll wear them with honour."]),
-    topic(Thawed, 10, &[Is(Chatty)], &["It melted and it was so splashy and I have feelings!", "New Night! New village! New everything to say!", "Remember the old igloo? I'll tell you all about it.", "We got stars! And a globe! And a puddle!"]),
+    topic(Thawed, 10, &[Is(Sleepy)], &["Spring. The best season for napping in puddles.", "It all melted. I woke up floating.", "A new Winter. More sleep in it.", "Soft, wet and new. Goodnight, old village."]),
+    topic(Thawed, 10, &[Is(Nosy)], &["Look what was under the snow! More snow.", "A new Winter! What's different? Let me look.", "I kept notes on the old one. Very thorough ones.", "The lanterns changed colour. I noticed first."]),
+    topic(Thawed, 10, &[Is(Brave)], &["The ice went. We didn't. Build again!", "Spring tried its best. Here we stand.", "A new Winter, and we're stronger for it.", "Frost stars! I'll wear them with honour."]),
+    topic(Thawed, 10, &[Is(Chatty)], &["It melted and it was so splashy and I have feelings!", "New Winter! New village! New everything to say!", "Remember the old igloo? I'll tell you all about it.", "We got stars! And a globe! And a puddle!"]),
     topic(Thawed, 10, &[Is(Gremlin)], &["It melted. Wasn't me. Mostly the sun.", "Puddles! Watch this. Sorry about your feet.", "Fresh start. All my crimes are washed away.", "I saved an icicle. Don't ask where."]),
 
     // ------------------------------------------------------------ Hello ---

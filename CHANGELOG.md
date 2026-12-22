@@ -7,6 +7,16 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+### Added
+- Your buddy now grows from playing with it: a few minutes in any of its games, or a visit sent or received.
+- A new buddy starts with 100 shells, and Igloo 21 says what the game is before your first hand.
+
+### Changed
+- Asking for help and sending files no longer add growth points. They still count for the "three tools" achievement.
+- The Old Walrus now tops an empty purse up to 50 shells instead of handing over 100.
+- Brick by Brick's rounds are now called Winters, and Lantern row is now Lantern path.
+- Clearer words on Snow Run's page, under Request help, at the hatch and before the first question.
+
 ## [0.23.0] - 2026-12-21
 
 ### Added

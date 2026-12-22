@@ -622,6 +622,7 @@ impl App {
                 let friend = self.friends.others().iter().find(|f| f.key == visit.from);
                 let friend = friend.map(|f| (buddy::lineup::owner(f), &f.card));
                 let Some(entry) = self.games.igloo.update(|i| visits::apply(i, visit, friend)) else { continue };
+                self.buddy.did(&Deed::Visit, &mut self.settings, &mut self.notes);
                 // Made well before Banada started: it was closed then.
                 let (title, body) = visits::news(&entry, visit.made.saturating_add(120) < self.started);
                 if self.hidden {
@@ -634,6 +635,7 @@ impl App {
         }
         for key in self.friends.reached() {
             self.games.igloo.update(|i| visits::went(i, &key));
+            self.buddy.did(&Deed::Visit, &mut self.settings, &mut self.notes);
         }
         self.buddy.visited(&visits::feats(self.games.igloo.get()), &mut self.settings, &mut self.notes);
         let open = !self.hidden && !self.settings.get().skip_visits && !ctx.input(|i| i.viewport().minimized.unwrap_or(false));
@@ -1092,6 +1094,12 @@ impl eframe::App for App {
             self.choices.show(ui, &mut self.settings, &unasked);
             kit::window::resize_edges(ui);
             return;
+        }
+        // Keys, clicks or the mouse moving on a game is playing with the buddy.
+        if matches!(self.page, Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Bricks)
+            && ui.input(|i| i.focused && !i.events.is_empty())
+        {
+            self.buddy.at_play(&mut self.settings, &mut self.notes);
         }
         if matches!(self.page, Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Bricks | Page::Pantry | Page::SnowMarket) && !buddy::has_buddy(self.settings.get()) {
             self.go(Page::Home);
