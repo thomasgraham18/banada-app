@@ -250,6 +250,8 @@ class Release(unittest.TestCase):
         self.assertEqual(plan["picked"], 1)
         self.assertIn("A new thing", plan["notes"])
         self.assertEqual(plan["commits"], ["Something new"])
+        # Words, never null: Banada Admin reads these as text.
+        self.assertEqual((plan["private_version"], plan["private_notes"]), ("", ""))
         self.untouched()
 
     def test_a_missing_github_sign_in_is_said_at_the_start(self):

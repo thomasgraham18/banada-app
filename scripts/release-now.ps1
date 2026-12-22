@@ -598,7 +598,7 @@ if ($Admin -eq "plan") {
     for ($i = 0; $i -lt $versions.Count; $i++) { $choices += @{ version = [string]$versions[$i]; label = [string]$labels[$i] } }
     $plan = @{
         protocol = 1; head = [string]$head; live_version = [string]$liveVersion; cargo_version = [string]$cargoVersion
-        public_version = [string]$publicVersion; private_version = [string]$pending; private_notes = [string]$pendingNotes; new_commits = [int]$commits.Count
+        public_version = "$publicVersion"; private_version = "$pending"; private_notes = "$pendingNotes"; new_commits = [int]$commits.Count
         resume = [bool]$resume; versions = @($choices); picked = [int]$picked; notes = [string]$notes
         commits = @($commits | ForEach-Object { [string]$_ }); bot_plan = [string]$botPlan; warnings = @($warnings)
     }
