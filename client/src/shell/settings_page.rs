@@ -157,7 +157,7 @@ fn look_card(ui: &mut egui::Ui, cx: &mut Cx) {
             if let Some(zoom) = kit::zoom::picker(ui, cx.settings.get().zoom) {
                 cx.settings.update(|s| s.zoom = zoom);
             }
-            ui.label(RichText::new("Size. Also Ctrl and + or -.").color(kit::pal::muted()));
+            ui.label(RichText::new("Size. Also Ctrl and + or -, or Ctrl and the scroll wheel.").color(kit::pal::muted()));
         });
     });
 }

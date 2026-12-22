@@ -1,12 +1,12 @@
 //! Zoom, as in Discord or a browser: Ctrl and + or - make everything bigger or
-//! smaller, Ctrl and 0 puts it back. Each app keeps the chosen [`Zoom`] in its
+//! smaller (so does Ctrl and the scroll wheel), Ctrl and 0 puts it back. Each app keeps the chosen [`Zoom`] in its
 //! settings and calls [`update`] at the start of every frame.
 //!
 //! A window only has room for so much: the zoom in use never leaves less than
 //! [`ROOM`] to lay a page out in. The choice is kept, so the same window made
 //! bigger shows it in full.
 
-use eframe::egui::{self, vec2, Align2, Key, Modifiers, RichText, Vec2};
+use eframe::egui::{self, vec2, Align2, Event, Key, Modifiers, MouseWheelUnit, RichText, Vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::{card_frame, look, mono_bold, TITLE_BAR_HEIGHT};
@@ -22,6 +22,8 @@ pub const WHOLE_WINDOW: Vec2 = vec2(960.0, 660.0);
 /// Narrower than this (in points), a sidebar folds down to its icons by
 /// itself. The smallest window at 100 % is wider.
 pub const NARROW: f32 = 900.0;
+/// How far a touchpad scrolls for one size, in points.
+const NOTCH: f32 = 50.0;
 /// How long the new size is shown after it changes, in seconds.
 const SHOWN: f64 = 1.5;
 
@@ -98,10 +100,39 @@ fn pressed(ctx: &egui::Context) -> Option<Change> {
     })
 }
 
+/// Ctrl and the scroll wheel: one size for each notch. The events are taken
+/// out, so nothing under the mouse turns with them (egui itself already keeps
+/// the page from scrolling while Ctrl is held).
+fn scrolled(ctx: &egui::Context) -> Option<Change> {
+    let mut turned = 0.0;
+    ctx.input_mut(|i| {
+        i.events.retain(|event| match event {
+            Event::MouseWheel { unit, delta, modifiers, .. } if modifiers.command => {
+                turned += match unit {
+                    MouseWheelUnit::Point => delta.y / NOTCH,
+                    MouseWheelUnit::Line | MouseWheelUnit::Page => delta.y,
+                };
+                false
+            }
+            _ => true,
+        });
+    });
+    if turned == 0.0 {
+        return None;
+    }
+    // A touchpad's small steps add up to a notch. Turning back starts afresh.
+    let id = egui::Id::unique("zoom-scrolled");
+    let kept: f32 = ctx.data(|d| d.get_temp(id)).unwrap_or(0.0);
+    let total = if kept * turned < 0.0 { turned } else { kept + turned };
+    let change = (total.abs() >= 1.0).then_some(if total > 0.0 { Change::Bigger } else { Change::Smaller });
+    ctx.data_mut(|d| d.insert_temp(id, if change.is_some() { 0.0 } else { total }));
+    change
+}
+
 /// Call at the start of each frame with the size kept in the settings: takes
-/// the keys, sizes the window's contents and shows the new size for a moment.
+/// the keys and the wheel, sizes the window's contents and shows the new size for a moment.
 /// `room` is what the page needs: [`ROOM`] unless it is a fixed one.
-/// Returns the new choice when a key changed it, to be saved.
+/// Returns the new choice when one of them changed it, to be saved.
 pub fn update(ctx: &egui::Context, chosen: Zoom, room: Vec2) -> Option<Zoom> {
     let now = ctx.zoom_factor();
     let size = ctx.content_rect().size() * now;
@@ -109,7 +140,7 @@ pub fn update(ctx: &egui::Context, chosen: Zoom, room: Vec2) -> Option<Zoom> {
     if size.x < 100.0 || size.y < 100.0 {
         return None;
     }
-    let key = pressed(ctx);
+    let key = pressed(ctx).or_else(|| scrolled(ctx));
     let new = key.map_or(chosen, |change| changed(chosen, change, chosen.fit(size, room)));
     let factor = new.fit(size, room);
     if (factor - now).abs() > 0.005 {
@@ -118,7 +149,7 @@ pub fn update(ctx: &egui::Context, chosen: Zoom, room: Vec2) -> Option<Zoom> {
 
     let note = egui::Id::unique("zoom-note");
     let time = ctx.input(|i| i.time);
-    // Also when the same size is chosen again, from the settings or a key.
+    // Also when the same size is chosen again, from the settings, a key or the wheel.
     let last: Option<(Zoom, f64)> = ctx.data(|d| d.get_temp(note));
     let at = match last {
         _ if key.is_some() => time,
@@ -200,6 +231,63 @@ mod tests {
         assert_eq!(Zoom(u16::MAX).fit(vec2(9000.0, 9000.0), ROOM), 1.75);
         // A fixed page hardly zooms in the smallest window.
         assert_eq!(Zoom(150).fit(vec2(960.0, 660.0), WHOLE_WINDOW), 1.0);
+    }
+
+    /// One frame of a window with a long page, the wheel turned by `notches`.
+    fn frame(ctx: &egui::Context, chosen: &mut Zoom, unit: MouseWheelUnit, notches: f32, modifiers: Modifiers) -> f32 {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(1280.0, 800.0) / ctx.zoom_factor());
+        let mut events = vec![Event::PointerMoved(screen.center())];
+        if notches != 0.0 {
+            events.push(Event::MouseWheel { unit, delta: vec2(0.0, notches), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers });
+        }
+        let input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
+        let mut offset = 0.0;
+        let mut seen = 0;
+        let mut out = ctx.run_ui(input, |ui| {
+            if let Some(new) = update(ui.ctx(), *chosen, ROOM) {
+                *chosen = new;
+            }
+            seen = ui.input(|i| i.events.iter().filter(|e| matches!(e, Event::MouseWheel { .. })).count());
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show_viewport(ui, |ui, view| {
+                offset = view.min.y;
+                ui.set_height(5000.0);
+            });
+        });
+        out.textures_delta.clear();
+        assert!(!modifiers.command || seen == 0, "nothing else gets the wheel");
+        offset
+    }
+
+    #[test]
+    fn ctrl_and_the_wheel_zoom_without_scrolling() {
+        let ctx = egui::Context::default();
+        ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        let mut chosen = Zoom::default();
+        let ctrl = Modifiers::COMMAND;
+        let line = MouseWheelUnit::Line;
+        frame(&ctx, &mut chosen, line, 0.0, Modifiers::NONE);
+        frame(&ctx, &mut chosen, line, 1.0, ctrl);
+        assert_eq!(chosen, Zoom(110));
+        frame(&ctx, &mut chosen, line, -1.0, ctrl);
+        frame(&ctx, &mut chosen, line, -1.0, ctrl);
+        assert_eq!(chosen, Zoom(90));
+        // A touchpad: small steps add up to one notch.
+        for _ in 0..4 {
+            frame(&ctx, &mut chosen, MouseWheelUnit::Point, NOTCH / 4.0, ctrl);
+        }
+        assert_eq!(chosen, Zoom(100));
+        // Downwards the page would have scrolled: it hasn't, even some frames on.
+        for _ in 0..30 {
+            assert_eq!(frame(&ctx, &mut chosen, line, 0.0, ctrl), 0.0);
+        }
+        // Without Ctrl it scrolls as ever and the size stays.
+        frame(&ctx, &mut chosen, line, -3.0, Modifiers::NONE);
+        let mut offset = 0.0;
+        for _ in 0..30 {
+            offset = frame(&ctx, &mut chosen, line, 0.0, Modifiers::NONE);
+        }
+        assert!(offset > 0.0);
+        assert_eq!(chosen, Zoom(100));
     }
 
     #[test]
