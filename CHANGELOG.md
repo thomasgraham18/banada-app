@@ -26,6 +26,7 @@ Semantic Versioning.
 
 - **Auras in 3D:** your buddy's aura is now solid like your buddy: fire with sparks, waves over the ground, lightning or a
   blizzard, going round behind it and in front of it. Everyone keeps the aura and colours they have.
+- **Mr. Walrus is Banada's icon now**, as a shiny 3D sticker: on the taskbar, the desktop shortcut and the installer.
 - **Banada Admin and Banada Panel have a new layout.** Open columns that fill a wide screen, a glowing outline only
   on what matters most, bigger on big screens, and a Compact switch. Buddies shows your friend's buddy big and
   moving, Mods & files opens a pack beside its list, and the Server page shows whether it runs on every tab.
