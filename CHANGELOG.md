@@ -8,10 +8,21 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- **Banada Panel can look after several servers:** they're listed down the side with what's running and on
+  which port, and it warns you if two would use the same one. Removing one from the list leaves its files alone.
+- **Update a server's Minecraft version safely** (Panel and Admin): see which mods are ready first; the world, mods
+  and settings are saved, and **Undo update** puts them all back.
+- **Make a new Minecraft server from Banada Panel or Admin:** pick Vanilla, Fabric, NeoForge or Paper and a
+  version, or start from a Modrinth pack, and it is downloaded and set up in its own folder.
+- **Banada Panel and Admin can back up your world by themselves:** every few hours while the server runs, keeping the
+  latest ones and one a day for a week. Off until you turn it on, under Backups. Backups you make are never deleted.
 - **A pop-up when a friend sits down at Igloo 21,** so you know when to pull up a chair. Switch it off in Settings,
   under General. Do Not Disturb stops it too.
 
 ### Fixed
+- A world restore that fails part way (a full disk, say) now leaves your world as it was.
+- The Minecraft server's daily restart now happens while Banada Panel or Admin is minimized.
+- The server can no longer be started while a backup is being restored, and closing the app waits for that work.
 - **Packs show up right after you sign in**, or once you're let in. Before, they could stay missing for a long time.
 - **Request help copes with slow internet:** the download carries on where it got to instead of starting again, gives
   up with a clear message if nothing arrives, and its bar no longer fills long before it's done. If it doesn't get
@@ -33,14 +44,6 @@ Semantic Versioning.
 - Your buddy no longer gets a box around it when you point at it in the folded sidebar.
 
 ### Added
-- **Banada Panel can look after several servers:** they're listed down the side with what's running and on
-  which port, and it warns you if two would use the same one. Removing one from the list leaves its files alone.
-- **Update a server's Minecraft version safely** (Panel and Admin): see which mods are ready first; the world, mods
-  and settings are saved, and **Undo update** puts them all back.
-- **Make a new Minecraft server from Banada Panel or Admin:** pick Vanilla, Fabric, NeoForge or Paper and a
-  version, or start from a Modrinth pack, and it is downloaded and set up in its own folder.
-- **Banada Panel and Admin can back up your world by themselves:** every few hours while the server runs, keeping the
-  latest ones and one a day for a week. Off until you turn it on, under Backups. Backups you make are never deleted.
 - **Banada sends its own activity log** to the person who runs it: what it did, what was slow and what broke, so
   problems can be found without you reporting them. No paths, file names you send, messages or passwords. The
   usage switch in Settings stops it. Needs the new site server.
@@ -78,11 +81,6 @@ Semantic Versioning.
 - The Download button on thomasg.ca works again: each release is now put on GitHub Releases, and the button gets the installer from there.
 - With the whitelist switch on in Banada Admin, the Minecraft server folder also gets a list of friends' buddies, ready
   for a mod to show them.
-
-### Fixed
-- A world restore that fails part way (a full disk, say) now leaves your world as it was.
-- The Minecraft server's daily restart now happens while Banada Panel or Admin is minimized.
-- The server can no longer be started while a backup is being restored, and closing the app waits for that work.
 
 ## [0.30.0] - 2026-12-21
 

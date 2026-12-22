@@ -3,6 +3,8 @@
 Last updated: 2026-12-21. Read `agent.md` first for conventions and rules.
 
 ## Where things stand
+- **Bigger Banada Panel** is on main, unreleased (Admin shares it, apart from the server list): automatic world backups,
+  New server, Update Minecraft with undo, several servers. Not tried on real Windows; a Fabric server made by it was never started.
 - **Buddy visits** is built on branch `buddy-visits`, not merged or released. It needs the new site server and a
   new Banada. The site part has had its Opus review. Not yet seen on a real Windows screen: the guestbook, the new
   hats on a buddy, the Settings checkbox, the tray pop-up.
