@@ -6,7 +6,7 @@ use std::{fs, path::PathBuf};
 use eframe::egui::{self, Event, Modifiers, PointerButton, Pos2, Rect};
 
 use super::*;
-use crate::{Header, Settings, Tab, TabCx};
+use crate::{Header, Settings, Tab};
 
 const TOML: &str = "#General\r\n[general]\r\n\t#How often mobs spawn.\r\n\t#Range: 0 ~ 100\r\n\t#Default: 10\r\n\tspawnRate = 25\r\n\tenabled = true\r\n";
 
@@ -14,17 +14,13 @@ struct Pack {
     pushed: Vec<(String, bool)>,
 }
 
-impl ExtraTab for Pack {
-    fn label(&self) -> &str {
-        "Pack sync"
+impl ConfigTarget for Pack {
+    fn name(&self) -> Result<String, String> {
+        Ok("Igloo".into())
     }
-    fn draw(&mut self, _: &mut egui::Ui, _: &mut TabCx) {}
-    fn push_target(&self) -> Option<Result<String, String>> {
-        Some(Ok("Igloo".into()))
-    }
-    fn push_config(&mut self, _: &Path, rel: &str, replace: bool) -> Result<PushResult, String> {
+    fn copy(&mut self, _: &Path, rel: &str, replace: bool) -> Result<CopyResult, String> {
         self.pushed.push((rel.to_owned(), replace));
-        Ok(if replace { PushResult::Copied } else { PushResult::WouldReplace })
+        Ok(if replace { CopyResult::Copied } else { CopyResult::WouldReplace })
     }
 }
 
@@ -69,7 +65,7 @@ impl Rig {
         let header = Header { kicker: None, title: "Server", subtitle: None };
         let (page, settings, pack) = (&mut self.page, &mut self.settings, &mut self.pack);
         let mut out = self.ctx.run_ui(input, |ui| {
-            page.draw(ui, settings, &header, pack.as_mut().map(|p| p as &mut dyn ExtraTab));
+            page.draw(ui, settings, &header, pack.as_mut().map(|p| p as &mut dyn ConfigTarget));
         });
         out.textures_delta.clear();
         self.texts.clear();
@@ -137,7 +133,7 @@ fn edit_save_and_restore() {
     let mut rig = Rig::new("edit", false);
     open_first(&mut rig);
     assert!(rig.shows("Default: 10"));
-    assert!(!rig.shows("Push to client pack"));
+    assert!(!rig.shows("Copy to Prism"));
     // Out of range: shown, and not saved.
     rig.retype("25", "500");
     assert!(rig.shows("must be 0 to 100"));
@@ -204,11 +200,11 @@ fn starting_over_deletes_after_a_backup() {
 fn pushing_asks_before_replacing() {
     let mut rig = Rig::new("push", true);
     open_first(&mut rig);
-    rig.click("Push to client pack");
-    assert!(rig.shows("Replace the pack's copy?"));
+    rig.click("Copy to Prism");
+    assert!(rig.shows("Replace Prism's copy?"));
     rig.click("Yes, replace it");
     assert_eq!(rig.pack.as_ref().unwrap().pushed, [("config/alpha.toml".to_owned(), false), ("config/alpha.toml".to_owned(), true)]);
-    assert!(rig.shows("Copied config/alpha.toml into Igloo."));
+    assert!(rig.shows("Copied config/alpha.toml into Prism."));
 }
 
 #[test]
@@ -216,11 +212,63 @@ fn pushing_a_password_is_asked_about_first() {
     let mut rig = Rig::new("secret", true);
     fs::write(rig.dir.join("config/alpha.toml"), "botToken = \"abc\"\nspawnRate = 1\n").unwrap();
     open_first(&mut rig);
-    rig.click("Push to client pack");
+    rig.click("Copy to Prism");
     assert!(rig.shows("botToken"));
     assert!(rig.pack.as_ref().unwrap().pushed.is_empty());
     rig.click("Copy it anyway");
     assert_eq!(rig.pack.as_ref().unwrap().pushed.len(), 1);
+}
+
+/// A server that could be started, on Overview.
+fn overview(name: &str) -> Rig {
+    let mut rig = Rig::new(name, false);
+    fs::write(rig.dir.join("server.jar"), "not really").unwrap();
+    fs::write(rig.dir.join("eula.txt"), "eula=true\n").unwrap();
+    let info = mccp_core::mcserver::detect(&rig.dir).map_err(|e| e.to_string());
+    rig.page.scan.as_mut().unwrap().info = info;
+    rig.page.tab = Tab::Overview;
+    rig.frame(Vec::new());
+    rig.frame(Vec::new());
+    rig
+}
+
+#[test]
+fn start_asks_first_while_the_app_has_a_warning() {
+    let mut rig = overview("warning");
+    rig.page.start_warning = Some(crate::StartWarning {
+        line: "Friends are behind.".into(),
+        question: "Friends are behind, so they may not be able to join.".into(),
+        fix: "Update friends".into(),
+    });
+    rig.frame(Vec::new());
+    assert!(rig.shows("Friends are behind."));
+    rig.click("Start server");
+    assert!(rig.shows("may not be able to join"));
+    assert!(rig.page.process.is_none());
+    rig.click("Cancel");
+    assert!(!rig.shows("may not be able to join"));
+    assert!(!rig.page.take_fix_asked());
+    rig.click("Update friends");
+    assert!(rig.page.take_fix_asked());
+    // The app's own starts don't ask.
+    fs::create_dir_all(rig.dir.join("world")).unwrap();
+    fs::write(rig.dir.join("world/session.lock"), "x").unwrap();
+    let held = fs::OpenOptions::new().read(true).write(true).open(rig.dir.join("world/session.lock")).unwrap();
+    held.lock().unwrap();
+    let why = rig.page.start_server(&rig.settings).unwrap_err();
+    assert_eq!(why, mccp_core::mcserver::RUNNING_ELSEWHERE);
+}
+
+#[test]
+fn start_is_refused_while_the_server_runs_elsewhere() {
+    let mut rig = overview("elsewhere");
+    fs::create_dir_all(rig.dir.join("world")).unwrap();
+    fs::write(rig.dir.join("world/session.lock"), "x").unwrap();
+    let held = fs::OpenOptions::new().read(true).write(true).open(rig.dir.join("world/session.lock")).unwrap();
+    held.lock().unwrap();
+    rig.click("Start server");
+    assert!(rig.shows("already running somewhere else"));
+    assert!(rig.page.process.is_none());
 }
 
 #[test]
