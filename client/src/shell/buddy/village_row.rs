@@ -15,6 +15,7 @@ use banada_ui::{
     self as kit,
     buddy::{self as art, Dressed},
     sprite::Pose,
+    sticker::Sticker,
     village_art::{self, Inks, Piece},
 };
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2};
@@ -75,24 +76,20 @@ pub fn finished<R>(painter: &Painter, finishes: &Finishes, thing: Decor, time: O
 
 // ----------------------------------------------------------------- Spots ---
 
-/// How large a thing is drawn beside the dome of radius 40, and where its
-/// middle is across the 96 box.
-fn thing_size(thing: Decor) -> (f32, f32) {
+/// How large a thing is drawn beside the dome of radius 40.
+fn thing_size(thing: Decor) -> f32 {
     match thing {
-        Decor::Flag => (0.8, 46.0),
-        Decor::Spruce => (0.8, 48.0),
-        Decor::SnowLantern | Decor::Stones => (0.5, 48.0),
-        Decor::Chair => (0.72, 46.0),
-        Decor::FishRack => (0.66, 48.0),
-        _ => (0.58, 48.0),
+        Decor::Flag | Decor::Spruce => 0.8,
+        Decor::SnowLantern | Decor::Stones => 0.5,
+        Decor::Chair => 0.72,
+        Decor::FishRack => 0.66,
+        _ => 0.58,
     }
 }
 
 /// A thing on the ground, its middle at `x`.
 pub fn paint_thing(painter: &Painter, thing: Decor, x: f32, ground: f32, size: f32, glow: Color32) {
-    let (k, middle) = thing_size(thing);
-    let k = k * size;
-    village_art::paint_at(painter, Piece::Decor(thing), pos2(x + (48.0 - middle) * k, ground), k, glow, Pose::default());
+    village_art::paint_at(painter, Piece::Decor(thing), pos2(x, ground), thing_size(thing) * size, glow, Pose::default());
 }
 
 /// What of a spot is drawn on the little igloo, over `igloo`. `lit`: its owner
@@ -265,12 +262,16 @@ pub fn paint_path(painter: &Painter, path: Option<Decor>, from: f32, to: f32, y:
     let line = |y: f32, width: f32| kit::paint::neon_line(painter, vec![pos2(from, y), pos2(to, y)], width, inks.violet);
     match path {
         Some(Decor::Boardwalk) => {
-            line(y, 2.0);
-            line(y + 6.0, 2.0);
-            let mut x = from + 7.0;
+            // Its planks, a tile every 12 units; only the tops of its posts
+            // show, over what is written under the ground.
+            const UNIT: f32 = 2.8;
+            let tiles = painter.with_clip_rect(painter.clip_rect().intersect(Rect::from_x_y_ranges(from..=to, y - 14.0..=y + 9.0)));
+            let what = Sticker::Boardwalk;
+            let mut x = from;
             while x < to {
-                painter.line_segment([pos2(x, y), pos2(x, y + 6.0)], Stroke::new(1.5, inks.violet));
-                x += 14.0;
+                let rect = Rect::from_min_size(pos2(x, y - 3.0), what.units() * UNIT);
+                kit::sticker::paint_in(&tiles, rect, what, Pose::default());
+                x += 12.0 * UNIT;
             }
         }
         path => {
@@ -325,7 +326,7 @@ pub const AFTER: [Project; 5] = [Project::GreatSpruce, Project::Bell, Project::B
 /// Points to the unit of the 96 box, where the village is `size` large.
 fn project_k(project: Project, size: f32) -> f32 {
     match project {
-        Project::GreatSpruce => 1.3 * size,
+        Project::GreatSpruce => 1.2 * size,
         // Its board still has to hold the village's name.
         Project::Arch => size.max(0.85),
         _ => size,
@@ -334,43 +335,29 @@ fn project_k(project: Project, size: f32) -> f32 {
 
 /// The room it takes in a row.
 pub fn project_width(project: Project, size: f32) -> f32 {
-    let units = match project {
-        Project::Arch => 90.0,
-        Project::GreatSpruce => 68.0,
-        Project::Walrus => 68.0,
-        _ => 84.0,
-    };
-    units * project_k(project, size)
+    (village_art::extent(Piece::Project(project)).width() + 4.0) * project_k(project, size)
 }
 
 /// How high it stands over the ground, with a little air.
 pub fn project_height(project: Project, size: f32) -> f32 {
-    let units = match project {
-        Project::Arch => 68.0,
-        Project::GreatSpruce => 79.0,
-        Project::Bell => 75.0,
-        Project::Bandstand => 70.0,
-        Project::Walrus => 52.0,
-        Project::Wish => 57.0,
-    };
-    units * project_k(project, size) + 6.0
+    (84.0 - village_art::extent(Piece::Project(project)).top()) * project_k(project, size) + 6.0
 }
 
 /// The room a raised goal takes in a row, and how high it stands: in units
 /// of its 96 box, which `size` points are one of.
 pub fn goal_width(goal: Goal, size: f32) -> f32 {
     size * match goal {
-        Goal::Lighthouse => 76.0,
-        Goal::LongTable => 100.0,
-        Goal::Harbour => 100.0,
+        Goal::Lighthouse => 62.0,
+        Goal::LongTable => 94.0,
+        Goal::Harbour => 94.0,
     }
 }
 
 pub fn goal_height(goal: Goal, size: f32) -> f32 {
     6.0 + size * match goal {
-        Goal::Lighthouse => 76.0,
-        Goal::LongTable => 44.0,
-        Goal::Harbour => 52.0,
+        Goal::Lighthouse => 84.0,
+        Goal::LongTable => 46.0,
+        Goal::Harbour => 62.0,
     }
 }
 
@@ -395,12 +382,12 @@ pub fn paint_project(painter: &Painter, project: Project, foot: Pos2, size: f32,
     match project {
         Project::Arch => {
             draw(Piece::Gate, foot, Pose::default());
-            let (x, y) = village_art::GATE_BOARD;
-            painter.text(at(x, y), Align2::CENTER_CENTER, "Banada", kit::mono(8.6 * k), Inks::now().amber);
+            let (x, y) = village_art::gate_board();
+            painter.text(at(x, y), Align2::CENTER_CENTER, "Banada", kit::mono(8.2 * k), Inks::now().amber);
         }
         Project::GreatSpruce => {
             draw(Piece::Tree, foot, Pose::default());
-            for ((x, y), glow) in village_art::BAUBLES.into_iter().zip(glows) {
+            for ((x, y), glow) in village_art::baubles().into_iter().zip(glows) {
                 painter.circle_filled(at(x, y), 4.6 * k, glow.gamma_multiply(0.25));
                 painter.circle_filled(at(x, y), 2.6 * k, *glow);
             }
@@ -554,18 +541,9 @@ mod tests {
     /// Ground things stay in their slot of `THING`.
     #[test]
     fn ground_things_keep_to_their_slots() {
-        let extent = |d: Decor| match d {
-            Decor::Flag => (24.0, 68.0),
-            Decor::Spruce => (22.0, 74.0),
-            Decor::SnowLantern => (14.0, 82.0),
-            Decor::Stones => (26.0, 70.0),
-            Decor::Chair => (20.0, 72.0),
-            Decor::FishRack => (16.0, 80.0),
-            _ => (12.0, 84.0),
-        };
         for d in Decor::ALL.iter().filter(|d| d.place() == Place::Spot && !d.on_igloo()) {
-            let ((k, middle), (from, to)) = (thing_size(*d), extent(*d));
-            assert!((middle - from) * k <= THING / 2.0 && (to - middle) * k <= THING / 2.0, "{d:?}");
+            let wide = village_art::extent(Piece::Decor(*d)).width() * thing_size(*d);
+            assert!(wide <= THING + 1.0, "{d:?}: {wide}");
         }
     }
 }

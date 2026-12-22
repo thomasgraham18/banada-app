@@ -1,31 +1,13 @@
-//! The achievements' and hats' drawings, for their lists: 44 x 44, from the
-//! approved boards. The buddies themselves are models (`buddy3d.rs`).
+//! The achievements' drawings, for their list: 44 x 44, from the approved
+//! boards. The ones that come with a hat show the hat's sticker instead, and
+//! the buddies themselves are models (`buddy3d.rs`).
 
 use banada_core::buddy::Feat;
 
-/// The hats, 44 x 44.
-pub const TOQUE: &str = r##"<path d="M8 30 Q8 10 22 10 Q36 10 36 30 Z"/><path d="M6 30 H38 V36 H6 Z"/><circle cx="22" cy="6" r="4"/>"##;
-pub const SCARF: &str = r##"<path d="M6 14 Q22 22 38 14 V22 Q22 30 6 22 Z"/><path d="M28 24 V40 H36 V22"/>"##;
-pub const GOGGLES: &str = r##"<circle cx="13" cy="22" r="8"/><circle cx="31" cy="22" r="8"/><path d="M21 22 H23 M5 22 H2 M39 22 H42"/>"##;
-pub const LAMP: &str = r##"<path d="M14 12 Q22 0 30 12"/><rect x="12" y="12" width="20" height="24"/><path d="M22 18 Q17 26 22 30 Q27 26 22 18"/>"##;
-
-/// The two hats for visits (not on the boards), drawn like the others.
-pub const CHEF_HAT: &str = r##"<path d="M12 30 Q3 28 6 19 Q9 13 15 16 Q16 7 22 7 Q28 7 29 16 Q35 13 38 19 Q41 28 32 30 Z"/><path d="M12 30 H32 V36 H12 Z"/>"##;
-pub const EXPLORER_CAP: &str = r##"<path d="M9 30 Q9 15 22 15 Q35 15 35 30 Z"/><path d="M5 30 H39 Q37 35 29 34"/><path d="M22 15 V5 L32 8.5 L22 12"/>"##;
-
-/// Card shark's hat, a dealer's eyeshade: a thin strap and, open above it,
-/// the wide brim.
-pub const VISOR: &str = r##"<path d="M8 24 V20 Q22 11 36 20 V24"/><path d="M8 24 Q22 16 36 24 L43 29 Q39 37 22 37 Q5 37 1 29 Z"/><path d="M7 30 Q22 34 37 30" fill="none"/>"##;
-
-/// The achievements' own drawings, 44 x 44 like the hats (not on the boards).
-pub fn feat(f: Feat) -> &'static str {
-    match f {
-        Feat::Unpacked => TOQUE,
-        Feat::FullIgloo => SCARF,
-        Feat::IceLegs => GOGGLES,
-        Feat::NightWatch => LAMP,
-        Feat::OpenDoor => CHEF_HAT,
-        Feat::OutVisiting => EXPLORER_CAP,
+/// An achievement's own drawing, 44 x 44 (not on the boards). `None`: it
+/// comes with a hat.
+pub fn feat(f: Feat) -> Option<&'static str> {
+    Some(match f {
         // A flag in the wind over a mound of snow.
         Feat::WeatherReport => r##"<path d="M15 34 V7 L31 12 L15 18 M33 21 H39 M27 26 H36 M5 38 Q15 29 27 38 Z"/>"##,
         // The sun over an igloo.
@@ -40,7 +22,6 @@ pub fn feat(f: Feat) -> &'static str {
         Feat::CalmWinter => r##"<path d="M27 6 A10 10 0 1 0 33 20 A8 8 0 0 1 27 6 Z M9 29 V37 M5 33 H13 M22 29 V37 M18 33 H26 M35 29 V37 M31 33 H39"/>"##,
         // Two cards, one behind the other.
         Feat::DealtIn => r##"<path d="M6 14 L21 10 L27 34 L12 38 Z M22 10 L23 6 L38 10 L32 34 L27 33 M16.5 19 L19 24 L16.5 29 L14 24 Z"/>"##,
-        Feat::CardShark => VISOR,
         // A face of stone that gives nothing away.
         Feat::StoneFace => r##"<path d="M12 38 L10 16 Q11 6 22 6 Q33 6 34 16 L32 38 Z M14 18 H20 M24 18 H30 M22 18 V27 H19 M16 32 H28"/>"##,
         // Three curtains of light over the snow.
@@ -53,5 +34,6 @@ pub fn feat(f: Feat) -> &'static str {
         Feat::Regular => r##"<rect x="7" y="10" width="30" height="27"/><path d="M7 18 H37 M15 6 V13 M29 6 V13 M16 27 L20 31 L28 23"/>"##,
         Feat::Furniture => r##"<path d="M5 36 A17 17 0 0 1 39 36 Z"/><path d="M17 36 V32 A5 5 0 0 1 27 32 V36 M22 19 V26 M9 29 H15 M29 29 H35"/>"##,
         Feat::Wardrobe => r##"<path d="M22 6 L27 17 L38 18 L30 26 L32 37 L22 31 L12 37 L14 26 L6 18 L17 17 Z"/>"##,
-    }
+        Feat::Unpacked | Feat::FullIgloo | Feat::IceLegs | Feat::NightWatch | Feat::OpenDoor | Feat::OutVisiting | Feat::CardShark => return None,
+    })
 }
