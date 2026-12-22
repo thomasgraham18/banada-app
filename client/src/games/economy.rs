@@ -470,7 +470,7 @@ mod tests {
         let mut s = start.clone();
         assert!(table_bet(&mut s, 7, 20, false));
         assert!(village::hold_chip(&mut s, "p1".into(), banada_core::village::Project::Bell, 15));
-        assert_eq!((s.shells, s.total(), gift::purse(&s).shells), (5, 40, 40));
+        assert_eq!((s.shells, s.total(), gift::purse(&s).shells), (5, 40, 20));
         assert!(igloo_events(&start, &s).is_empty(), "holding isn't spending");
         // Out of shells to spend, but not out of shells.
         assert!(!walrus_would_help(&s));
@@ -503,7 +503,8 @@ mod tests {
             assert_eq!((s.shells, s.total()), (40, 40));
         }
 
-        // The owner's editor saves the purse it was shown: nothing counts twice.
+        // The owner's editor saves the purse it was shown (without the table's
+        // bet, as before the village): nothing counts twice.
         let mut s = both.clone();
         let edit = banada_core::buddy::Edit { purse: Some(gift::purse(&s)), ..Default::default() };
         gift::apply(&mut s, &banada_core::buddy::Gift { id: "e".into(), edit: Some(edit), ..Default::default() });

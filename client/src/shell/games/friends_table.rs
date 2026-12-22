@@ -355,7 +355,7 @@ impl FriendsTable {
         let Some(answer) = self.service.answer() else { return };
         self.cloth.lay(ui, answer, desk.moves, time);
         if !self.cloth.busy(answer) || self.purse.is_none() {
-            self.purse = Some(desk.igloo.get().total());
+            self.purse = Some(desk.igloo.get().shells);
         }
     }
 

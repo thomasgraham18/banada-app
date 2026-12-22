@@ -178,6 +178,13 @@ impl IglooSave {
             .saturating_add(self.village.pending.as_ref().map_or(0, |p| p.held))
     }
 
+    /// What the purse shows, here and to the owner: the shells, with what is
+    /// set aside for the village (not spent until the site says so). A bet at
+    /// the friends' table has left the purse, as on main.
+    pub fn shown(&self) -> u32 {
+        self.shells.saturating_add(self.village.pending.as_ref().map_or(0, |p| p.held))
+    }
+
     pub fn uses(&self, item: Item) -> bool {
         if item.is_dome_light() {
             return self.dome_light() == Some(item);

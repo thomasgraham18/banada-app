@@ -587,8 +587,7 @@ impl Cards {
             kit::page_scroll(ui, |ui| {
                 let mut shown = self.purse.as_ref().unwrap_or(desk.igloo.get()).clone();
                 if let Some(shells) = self.table.purse().filter(|_| mode == Mode::Friends) {
-                    // Already everything the player has: no hold on top.
-                    (shown.shells, shown.held, shown.village.pending) = (shells, None, None);
+                    shown.shells = shells;
                 }
                 let over = shown.table.round.as_ref().filter(|r| r.over() && !busy && mode == Mode::Solo);
                 let change = over.map(result).filter(|r| !r.change.is_empty()).map(|r| (r.change, r.color));

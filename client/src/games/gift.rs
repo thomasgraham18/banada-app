@@ -14,7 +14,7 @@ const REMEMBERED: usize = 200;
 /// What the owner sees of this igloo.
 pub fn purse(save: &IglooSave) -> Purse {
     let owned = save.owned.iter().filter_map(|i| word(*i)).collect();
-    Purse { shells: save.total(), sardines: save.sardines, salmon: save.salmon, jellies: save.jellies, jar: save.jar, owned }
+    Purse { shells: save.shown(), sardines: save.sardines, salmon: save.salmon, jellies: save.jellies, jar: save.jar, owned }
 }
 
 fn word(item: Item) -> Option<String> {
@@ -76,9 +76,6 @@ pub fn apply(save: &mut IglooSave, gift: &Gift) -> Option<String> {
     if let Some(exact) = gift.edit.as_ref().and_then(|e| e.purse.as_ref()) {
         (save.shells, save.sardines, save.salmon, save.jellies, save.jar) =
             (exact.shells, exact.sardines, exact.salmon, exact.jellies, exact.jar);
-        // What the owner saw (`purse`) counts a bet at the friends' table,
-        // which stays held until that round is settled.
-        save.shells = save.shells.saturating_sub(save.held.map_or(0, |h| h.shells));
         // What was set aside is part of those shells: nothing comes back.
         if let Some(pending) = &mut save.village.pending {
             pending.held = 0;

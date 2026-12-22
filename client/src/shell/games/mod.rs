@@ -339,7 +339,7 @@ fn amount(painter: &Painter, left_middle: Pos2, height: f32, picture: impl FnOnc
 /// `change`: what has just been won or lost, in front of them.
 fn purse(ui: &mut egui::Ui, save: &IglooSave, change: Option<&(String, Color32)>) {
     let counts = Treat::ALL.map(|t| (t, t.count(save)));
-    let shells = thousands(save.total());
+    let shells = thousands(save.shown());
     // As wide as what is in it (`amount`'s measures), so it ends at the edge.
     let wide = |n: &str, height: f32| height + 6.0 + ui.painter().layout_job(kit::spaced_job(n, mono(height * 0.62), kit::pal::text(), 0.06)).size().x;
     let width = wide(&shells, 24.0) + 18.0 + counts.iter().map(|(_, n)| wide(&n.to_string(), 22.0) + 12.0).sum::<f32>() - 12.0;
@@ -363,7 +363,7 @@ fn purse(ui: &mut egui::Ui, save: &IglooSave, change: Option<&(String, Color32)>
 /// The shells alone, for the buddy's menu.
 pub fn shells(ui: &mut egui::Ui, save: &IglooSave) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
-    amount(ui.painter(), rect.left_center(), 22.0, igloo_art::paint_shell, &format!("{} shells", thousands(save.total())), kit::pal::warm_white());
+    amount(ui.painter(), rect.left_center(), 22.0, igloo_art::paint_shell, &format!("{} shells", thousands(save.shown())), kit::pal::warm_white());
 }
 
 pub use market::{name_frame, trail};
