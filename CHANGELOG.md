@@ -48,6 +48,10 @@ Semantic Versioning.
 - Igloo 21 wrote "the walrus" in some places and "the Walrus" in others.
 - Brick by Brick's "Early risers" memory now says five more snowmen each time it is picked, which is what it does.
 
+### Behind the scenes
+- **Banada Admin redone:** it looks like Banada, opens on Today (status, what needs you, release, the message),
+  has a Setup page for set-once things, and Friends in tabs with filled boxes.
+
 ## [0.32.0] - 2026-12-22
 
 ### Added

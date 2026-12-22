@@ -8,16 +8,17 @@ use eframe::egui::{self, Align2, Color32, FontId, Painter, Rect, Shape, Stroke};
 
 pub use kit::{human_size, link, plural, primary_button};
 
-/// Admin's own look: violet lines on black. Screens here use these constants,
-/// never `kit::CYAN` or `kit::BG`, which are the Banada app's colours.
-pub const ACCENT: Color32 = kit::BLACK.accent;
-pub const BG: Color32 = kit::BLACK.ground;
-pub const LINE: Color32 = kit::BLACK.line;
+/// Admin looks like Banada (Line Igloo); the violet ADMIN tag, the window's
+/// name and its icon tell the two apart. Screens use these constants, so the
+/// look is set in one place.
+pub const ACCENT: Color32 = kit::ARCTIC.accent;
+pub const BG: Color32 = kit::ARCTIC.ground;
+pub const LINE: Color32 = kit::ARCTIC.line;
 
 /// Lines between table rows.
-pub const ROW_LINE: Color32 = kit::BLACK.line_soft;
-pub const SEL_BG: Color32 = kit::BLACK.selected;
-pub const HOVER_BG: Color32 = kit::BLACK.hover;
+pub const ROW_LINE: Color32 = kit::ARCTIC.line_soft;
+pub const SEL_BG: Color32 = kit::ARCTIC.selected;
+pub const HOVER_BG: Color32 = kit::ARCTIC.hover;
 
 /// UI text.
 pub fn regular(size: f32) -> FontId {
@@ -40,7 +41,7 @@ pub fn mono_bold(size: f32) -> FontId {
 
 /// Banada's fonts and dark style, plus the editor's taller controls.
 pub fn setup(ctx: &egui::Context) {
-    kit::set_theme(kit::Theme::Dark);
+    kit::set_theme(kit::Theme::Igloo);
     kit::setup(ctx);
     ctx.all_styles_mut(|style| {
         style.spacing.interact_size.y = 36.0;
@@ -94,11 +95,10 @@ pub fn paint_text(
 
 #[cfg(test)]
 mod tests {
-    /// Admin is black and violet; the Banada app's own ground, lines and
-    /// cyan would look out of place on it. `kit::NAME` for one of those in a
-    /// screen here should be this file's `BG`, `LINE`, `ACCENT`, ...
+    /// Admin's colours are set in this file: a `kit::NAME` for a ground,
+    /// line or accent in a screen here should be `BG`, `LINE`, `ACCENT`, ...
     #[test]
-    fn screens_use_the_admin_look() {
+    fn screens_take_their_colours_from_the_theme() {
         const APP_ONLY: [&str; 13] = [
             "GROUND", "BG", "NAV_BG", "FIELD_BG", "SURFACE", "SURFACE_HOVER", "SELECTED_BG", "LINE", "LINE_SOFT",
             "TRACK", "CYAN", "ACCENT", "ACCENT_HOVER",
