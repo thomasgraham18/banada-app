@@ -14,6 +14,7 @@ use banada_admin::{
     accounts::People,
     buddies::{self, Row},
     usage,
+    village::{self, PotLine, Unreadable},
 };
 use banada_core::{
     buddy::{Gift, Purse, Wipe},
@@ -32,6 +33,7 @@ use crate::{
     app::{chrome, App, Screen},
     buddy_editor::{self, EditForm},
     theme::*,
+    village_card,
 };
 
 /// What the page keeps between frames.
@@ -39,6 +41,8 @@ use crate::{
 pub struct BuddiesUi {
     /// Read when the page opens and on Refresh.
     rows: Option<Vec<(Row, String)>>,
+    /// The village's pots, read with them.
+    pots: Option<Result<Vec<PotLine>, Unreadable>>,
     /// Species claimed by signed-in friends, and how many there are.
     claimed: (usize, usize),
     /// The friend whose give-or-take form is open, and what is in it.
@@ -179,6 +183,12 @@ fn load(app: &App) -> Vec<(Row, String)> {
     rows
 }
 
+fn pots(app: &App) -> Option<Result<Vec<PotLine>, Unreadable>> {
+    let dir = usage::dir_for_site(&app.ws.as_ref()?.site());
+    let people = People::load(&dir, Access::read(&dir).unwrap_or_default());
+    Some(village::board(&dir, &people))
+}
+
 fn claimed(app: &App) -> (usize, usize) {
     let Some(ws) = &app.ws else { return (0, 0) };
     let dir = usage::dir_for_site(&ws.site());
@@ -203,6 +213,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         let rows = load(app);
         app.buddies_ui.rows = Some(rows);
         app.buddies_ui.claimed = claimed(app);
+        app.buddies_ui.pots = pots(app);
     }
     let mut refresh = false;
     let mut action: Option<Action> = None;
@@ -214,6 +225,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let wiping = &mut ui_state.wiping;
     let now = now();
     let claimed = ui_state.claimed;
+    let pots = ui_state.pots.as_ref();
     let last = app.ws.as_ref().map(|ws| buddies::last_wipe(&usage::dir_for_site(&ws.site()))).unwrap_or_default();
 
     egui::CentralPanel::default()
@@ -250,6 +262,10 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                     ui.label(RichText::new(text).color(if *ok { GREEN } else { RED }));
                 }
                 ui.add_space(12.0);
+                if let Some(pots) = pots {
+                    village_card::draw(ui, pots);
+                    ui.add_space(10.0);
+                }
                 if rows.is_empty() {
                     kit::card(ui, |ui| {
                         ui.label(

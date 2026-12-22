@@ -264,7 +264,7 @@ impl App {
             }
             "decor" | "village" => {
                 self.need_buddy()?;
-                self.test_village(what, first)?;
+                self.test_village(what, first, &mut words)?;
                 self.test_state()
             }
             "village-answer" => {
@@ -278,7 +278,7 @@ impl App {
                 self.test_state()
             }
             "state" => self.test_state(),
-            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, sharing, visit <friend> [shells|sardine|footprints] [wander] [days ago], visit-answer <word>, winter, decor <key|all|none>, village built|empty, village-use <once> [friend], village-answer <ok|already|no|full|old|off|unsure>, state.".into()),
+            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, sharing, visit <friend> [shells|sardine|footprints] [wander] [days ago], visit-answer <word>, winter, decor <key|all|none>, village built|empty|pot <project> <n>, village-use <once> [friend], village-answer <ok|already|no|full|old|off|unsure>, state.".into()),
         }
     }
 

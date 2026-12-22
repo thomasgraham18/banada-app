@@ -13,6 +13,7 @@ mod village;
 
 use std::time::Duration;
 
+use banada_ui::format::thousands;
 use banada_core::buddy::{Friend, Stage};
 use banada_ui::{
     self as kit,
@@ -277,11 +278,6 @@ fn food(treat: Treat) -> Food {
         Treat::Salmon => Food::Salmon,
         Treat::Jelly => Food::Jelly,
     }
-}
-
-/// "1,285".
-fn thousands(n: u32) -> String {
-    if n < 1000 { n.to_string() } else { format!("{},{:03}", n / 1000, n % 1000) }
 }
 
 /// "Twelve shells" as a drawing and a number, left to right. Returns its width.

@@ -1,7 +1,9 @@
-//! The village as the site keeps it (`usage\village.json`): what friends have
-//! used today, and one receipt for every asking (`POST /village`), so that
-//! nothing is ever taken twice and a voided id is never taken at all. The
-//! format has room for the projects' pots, which nothing fills yet.
+//! The village as the site keeps it (`usage\village.json`): the projects' pots,
+//! what friends have used today, and one receipt for every asking
+//! (`POST /village`), so that nothing is ever taken twice and a voided id is
+//! never taken at all. A pot and the receipt that filled it are written
+//! together, before the answer. Receipts are never served: no screen may say
+//! who gave how much.
 //!
 //! Friends will have paid into this file: a damaged or unreadable one is left
 //! exactly as it is, and the village is closed until somebody looks. Only a
@@ -21,7 +23,7 @@ use std::{
     time::SystemTime,
 };
 
-use banada_core::village::{self as wire, Act, Ask, News, Once, Out, Pot, Project, Reply, Word, MOST_ENDS_IN};
+use banada_core::village::{self as wire, Act, Ask, News, Once, Out, Pot, Project, Reply, Word, CHIP_LEAST, MOST_ENDS_IN};
 use serde::{Deserialize, Serialize};
 
 use crate::accounts::People;
@@ -190,8 +192,40 @@ fn decide(data: &mut Data, ask: &Ask, sender: &Sender, now: u64) -> (Word, u32) 
     if ask.void {
         return (Word::Void, 0);
     }
-    // Chipping in comes with the projects.
-    let (Act::Use, Some(once)) = (ask.act, wire::once(&ask.thing)) else { return (Word::No, 0) };
+    match ask.act {
+        Act::Use => use_once(data, ask, sender, now),
+        Act::Chip => chip(data, ask, sender, now),
+    }
+}
+
+/// Shells into a project's pot: never more than it still needs, and at least
+/// `CHIP_LEAST` unless that is less. A full pot is built, for good.
+fn chip(data: &mut Data, ask: &Ask, sender: &Sender, now: u64) -> (Word, u32) {
+    let Some(project) = wire::project(&ask.thing) else { return (Word::No, 0) };
+    let kitty = data.pots.get(project.word());
+    let (put, built) = kitty.map_or((0, false), |k| (k.put, k.built_at.is_some()));
+    let remaining = project.pot().saturating_sub(put);
+    if built || remaining == 0 {
+        return (Word::Full, 0);
+    }
+    if ask.shells < CHIP_LEAST.min(remaining) {
+        return (Word::No, 0);
+    }
+    let taken = ask.shells.min(remaining);
+    let kitty = data.pots.entry(project.word().to_owned()).or_default();
+    kitty.put = put + taken;
+    if !kitty.who.iter().any(|k| k == sender.who) {
+        kitty.who.push(sender.who.to_owned());
+    }
+    if taken == remaining {
+        kitty.built_at = Some(now);
+        data.serial += 1;
+    }
+    (Word::Ok, taken)
+}
+
+fn use_once(data: &mut Data, ask: &Ask, sender: &Sender, now: u64) -> (Word, u32) {
+    let Some(once) = wire::once(&ask.thing) else { return (Word::No, 0) };
     if sender.out_of_sight || ask.shells < once.price() {
         return (Word::No, 0);
     }
@@ -214,6 +248,36 @@ fn decide(data: &mut Data, ask: &Ask, sender: &Sender, now: u64) -> (Word, u32) 
     uses.push(Used { id: ask.id.clone(), thing: once.word().to_owned(), at: now, day_ends, until, to });
     data.serial += 1;
     (Word::Ok, once.price())
+}
+
+/// What a friend is called under a pot: the first word of their name.
+fn first_name(name: &str) -> String {
+    name.split_whitespace().next().unwrap_or_default().to_owned()
+}
+
+/// One pot as Banada Admin shows it.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct PotLine {
+    pub project: Project,
+    pub put: u32,
+    /// First names, in the order they first chipped in.
+    pub names: Vec<String>,
+    pub built: bool,
+}
+
+/// The village file is there and can't be read or understood.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Unreadable;
+
+/// The six pots, for the owner. Reads only.
+pub fn board(dir: &Path, people: &People) -> Result<Vec<PotLine>, Unreadable> {
+    let data = read(dir).map_err(|()| Unreadable)?;
+    let line = |project: &Project| {
+        let kitty = data.pots.get(project.word()).cloned().unwrap_or_default();
+        let names = kitty.who.iter().map(|k| first_name(&people.name(k))).filter(|n| !n.is_empty()).collect();
+        PotLine { project: *project, put: kitty.put, names, built: kitty.built_at.is_some() }
+    };
+    Ok(Project::ALL.iter().map(line).collect())
 }
 
 /// Forget what no limit and no screen needs any more.
@@ -298,7 +362,7 @@ impl Village {
         let Some(data) = &cached.data else { return News { closed: true, ..News::default() } };
         let mut news = News::default();
         for (word, kitty) in &data.pots {
-            let names = kitty.who.iter().filter(|k| shown.contains(*k)).map(|k| people.name(k)).filter(|n| !n.is_empty()).collect();
+            let names = kitty.who.iter().filter(|k| shown.contains(*k)).map(|k| first_name(&people.name(k))).filter(|n| !n.is_empty()).collect();
             news.pots.insert(word.clone(), Pot { put: kitty.put, names });
         }
         news.built = Project::ALL.iter().copied().filter(|p| data.pots.get(p.word()).is_some_and(|k| k.built_at.is_some())).collect();
@@ -431,7 +495,8 @@ mod tests {
         assert_eq!(got(&village, &ask(1, Once::Firework), &hidden, NOW), (Word::No, 0));
         assert_eq!(got(&village, &Ask { shells: 39, ..ask(2, Once::Firework) }, &sam(), NOW), (Word::No, 0));
         assert_eq!(got(&village, &Ask { thing: "confetti".into(), ..ask(3, Once::Firework) }, &sam(), NOW), (Word::No, 0));
-        assert_eq!(got(&village, &Ask { act: Act::Chip, thing: "bell".into(), shells: 10, ..ask(4, Once::Firework) }, &sam(), NOW), (Word::No, 0));
+        // A chip is not a thing to use.
+        assert_eq!(got(&village, &Ask { act: Act::Chip, shells: 40, ..ask(4, Once::Firework) }, &sam(), NOW), (Word::No, 0));
         assert!(news(&village, SAM, NOW).out.is_empty());
         // The refusal is the id's answer from now on.
         assert_eq!(got(&village, &ask(1, Once::Firework), &sam(), NOW), (Word::No, 0));
@@ -543,6 +608,154 @@ mod tests {
         rename(&dir.0, SAM, JO);
         assert_eq!(fs::read(file(&dir.0)).unwrap(), b"{\"pots\": {\"bell\": {\"in\": 90");
         assert_eq!(village.serial(), 0);
+    }
+
+    fn chip_in(n: u32, project: Project, shells: u32) -> Ask {
+        Ask { id: id(n), act: Act::Chip, thing: project.word().into(), shells, ends_in: 0, void: false }
+    }
+
+    fn named() -> People {
+        let mut people = people();
+        people.labels.insert(SAM.into(), "Sam Smith".into());
+        people.labels.insert(JO.into(), "Jo".into());
+        people
+    }
+
+    fn pot(village: &Village, project: Project) -> Kitty {
+        read(&village.dir).unwrap().pots.get(project.word()).cloned().unwrap_or_default()
+    }
+
+    #[test]
+    fn a_chip_is_ten_or_more_and_never_more_than_the_pot_needs() {
+        let (_dir, village) = village("chip");
+        let jo = Sender { who: JO, pc: JO, ..sam() };
+        assert_eq!(got(&village, &chip_in(1, Project::Wish, 9), &sam(), NOW), (Word::No, 0));
+        assert_eq!(got(&village, &chip_in(2, Project::Wish, 0), &sam(), NOW), (Word::No, 0));
+        assert_eq!(got(&village, &Ask { thing: "moat".into(), ..chip_in(3, Project::Wish, 50) }, &sam(), NOW), (Word::No, 0));
+        assert_eq!(got(&village, &chip_in(4, Project::Wish, 1494), &jo, NOW), (Word::Ok, 1494));
+        assert_eq!(village.serial(), 0, "a chip rings nobody");
+        // Six left: less than six is short, more takes six.
+        assert_eq!(got(&village, &chip_in(5, Project::Wish, 5), &sam(), NOW), (Word::No, 0));
+        assert_eq!(got(&village, &chip_in(6, Project::Wish, 100), &sam(), NOW + 1), (Word::Ok, 6));
+        assert_eq!(village.serial(), 1, "a build does");
+        let wish = pot(&village, Project::Wish);
+        assert_eq!((wish.put, wish.who.as_slice(), wish.built_at), (1500, [JO.to_owned(), SAM.to_owned()].as_slice(), Some(NOW + 1)));
+        // Built and full take nothing, and the day it was built stays.
+        assert_eq!(got(&village, &chip_in(7, Project::Wish, 10), &sam(), NOW + 9), (Word::Full, 0));
+        assert_eq!(pot(&village, Project::Wish), wish);
+        assert_eq!(news(&village, SAM, NOW).built, [Project::Wish]);
+    }
+
+    #[test]
+    fn many_at_once_fill_a_pot_exactly() {
+        let (dir, village) = village("race");
+        // Two servers on the same folder, many friends at each.
+        let other = Village::open(&dir.0);
+        let taken: u32 = std::thread::scope(|s| {
+            let threads: Vec<_> = (0..24u32)
+                .map(|t| {
+                    let village = if t % 2 == 0 { &village } else { &other };
+                    s.spawn(move || {
+                        let who = format!("{t:032x}");
+                        let sender = Sender { who: &who, pc: &who, out_of_sight: false, here: vec![] };
+                        (0..4).map(|n| got(village, &chip_in(t * 10 + n, Project::Wish, 37), &sender, NOW).1).sum::<u32>()
+                    })
+                })
+                .collect();
+            threads.into_iter().map(|t| t.join().unwrap()).sum()
+        });
+        let wish = pot(&village, Project::Wish);
+        assert_eq!((taken, wish.put, wish.built_at), (1500, 1500, Some(NOW)));
+        let data = read(&dir.0).unwrap();
+        assert_eq!(data.receipts.iter().map(|r| r.taken).sum::<u32>(), 1500);
+        assert_eq!(village.serial(), 1);
+    }
+
+    #[test]
+    fn the_same_chip_twice_pays_once() {
+        let (dir, village) = village("chip-once");
+        for _ in 0..3 {
+            assert_eq!(got(&village, &chip_in(1, Project::Bell, 100), &sam(), NOW), (Word::Ok, 100));
+        }
+        let again = Village::open(&dir.0);
+        assert_eq!(got(&again, &Ask { void: true, ..chip_in(1, Project::Bell, 100) }, &sam(), NOW + 5), (Word::Ok, 100), "a void is told what was taken");
+        assert_eq!(pot(&village, Project::Bell).put, 100);
+        // Voided first: the late original takes nothing.
+        assert_eq!(got(&village, &Ask { void: true, ..chip_in(2, Project::Bell, 50) }, &sam(), NOW), (Word::Void, 0));
+        assert_eq!(got(&village, &chip_in(2, Project::Bell, 50), &sam(), NOW + 1), (Word::Void, 0));
+        assert_eq!(pot(&village, Project::Bell).put, 100);
+    }
+
+    #[test]
+    fn a_damaged_file_takes_no_chip_and_stays_as_it_is() {
+        let (dir, village) = village("chip-damaged");
+        for damaged in [b"{\"pots\": {\"bell\": {\"in\": 90".as_slice(), b"", b"{\"pots\": {\"bell\": {\"in\": -4}}}"] {
+            fs::write(file(&dir.0), damaged).unwrap();
+            assert_eq!(village.post(&chip_in(1, Project::Bell, 100), &sam(), NOW), Err(PostError::Closed));
+            assert!(news(&village, SAM, NOW).closed);
+            assert_eq!(board(&dir.0, &named()), Err(Unreadable));
+            assert_eq!(fs::read(file(&dir.0)).unwrap(), damaged);
+        }
+    }
+
+    /// Every number and every field name anywhere in `value`.
+    fn walk(value: &serde_json::Value, numbers: &mut Vec<u64>, fields: &mut BTreeSet<String>) {
+        match value {
+            serde_json::Value::Number(n) => numbers.extend(n.as_u64()),
+            serde_json::Value::Array(items) => items.iter().for_each(|v| walk(v, numbers, fields)),
+            serde_json::Value::Object(map) => map.iter().for_each(|(k, v)| {
+                fields.insert(k.clone());
+                walk(v, numbers, fields);
+            }),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn no_answer_says_who_gave_how_much() {
+        let (dir, village) = village("amounts");
+        got(&village, &chip_in(1, Project::Bell, 1111), &sam(), NOW);
+        let jo = Sender { who: JO, pc: JO, ..sam() };
+        let reply = village.post(&chip_in(2, Project::Bell, 777), &jo, NOW).unwrap();
+        let reply = Reply { village: Some(village.news(JO, &[SAM.to_owned(), JO.to_owned()].into(), &named(), NOW)), ..reply };
+        let lineup = serde_json::to_value(news(&village, SAM, NOW)).unwrap();
+        for value in [serde_json::to_value(&reply).unwrap(), lineup.clone()] {
+            let pot = &value.pointer("/village/pots/bell").or_else(|| value.pointer("/pots/bell")).unwrap().as_object().unwrap();
+            assert_eq!(pot.keys().collect::<Vec<_>>(), ["in", "names"]);
+            assert_eq!(pot["in"], 1888);
+            let (mut numbers, mut fields) = (Vec::new(), BTreeSet::new());
+            walk(&value, &mut numbers, &mut fields);
+            assert!(!numbers.contains(&1111), "{value}");
+            assert!(["receipts", "who", "pc"].iter().all(|f| !fields.contains(*f)), "{value}");
+            let text = value.to_string();
+            assert!(!text.contains(SAM) && !text.contains(JO), "{text}");
+        }
+        // The asker is told what was taken from them, and only that.
+        assert_eq!(serde_json::to_value(&reply).unwrap()["taken"], 777);
+        assert!(!lineup.to_string().contains("777") && !lineup.to_string().contains("taken"));
+        // First names, those with a card only, in the order of first chip.
+        let names = |shown: &[&str]| village.news(JO, &shown.iter().map(|s| (*s).to_owned()).collect(), &named(), NOW).pots["bell"].names.clone();
+        assert_eq!(names(&[JO, SAM]), ["Sam", "Jo"]);
+        assert_eq!(names(&[JO]), ["Jo"]);
+        // The pot keeps no amounts either.
+        let kept: serde_json::Value = serde_json::from_slice(&fs::read(file(&dir.0)).unwrap()).unwrap();
+        assert_eq!(kept["pots"]["bell"].as_object().unwrap().keys().collect::<Vec<_>>(), ["built_at", "in", "who"]);
+        let line = board(&dir.0, &named()).unwrap().into_iter().find(|l| l.project == Project::Bell).unwrap();
+        assert_eq!(line, PotLine { project: Project::Bell, put: 1888, names: vec!["Sam".into(), "Jo".into()], built: false });
+    }
+
+    #[test]
+    fn a_buddy_wipe_keeps_the_pots() {
+        let (dir, village) = village("chip-wipe");
+        got(&village, &chip_in(1, Project::Wish, 1500), &sam(), NOW);
+        got(&village, &chip_in(2, Project::Bell, 40), &sam(), NOW);
+        let before = fs::read(file(&dir.0)).unwrap();
+        for everything in [false, true] {
+            crate::buddies::wipe(&dir.0, everything, NOW).unwrap();
+        }
+        assert_eq!(fs::read(file(&dir.0)).unwrap(), before);
+        let news = news(&village, JO, NOW);
+        assert_eq!((news.built.as_slice(), news.pots["bell"].put), ([Project::Wish].as_slice(), 40));
     }
 
     #[test]

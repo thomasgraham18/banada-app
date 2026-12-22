@@ -162,6 +162,14 @@ pub const MAX_BYTES: usize = 1024;
 /// The longest there can be until a sender's midnight (`Ask::ends_in`).
 pub const MOST_ENDS_IN: u32 = 90_000;
 
+/// The least a chip is, unless the pot needs less.
+pub const CHIP_LEAST: u32 = 10;
+
+/// The project of this word.
+pub fn project(word: &str) -> Option<Project> {
+    Project::ALL.iter().copied().find(|p| p.word() == word)
+}
+
 /// The thing of this word.
 pub fn once(word: &str) -> Option<Once> {
     Once::ALL.iter().copied().find(|o| o.word() == word)

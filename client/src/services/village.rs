@@ -1,6 +1,7 @@
-//! The village's use-once things, on this PC: hold the shells, ask the site,
-//! settle with what it says (`POST /village`). The rules of the hold are in
-//! `games::village`; the drawing is the shell's.
+//! The village's use-once things and pots, on this PC: hold the shells, ask the
+//! site, settle with what it says (`POST /village`). The rules of the hold are
+//! in `games::village`; the drawing is the shell's. What the site says is built
+//! is also kept here (`add_built`).
 //!
 //! 1. A click sets the price aside in the igloo's file.
 //! 2. It is sent only once that save is on disk (else the shells come back).
@@ -27,7 +28,7 @@ use std::{
 use banada_core::{
     identity::new_install_id,
     net::Posted,
-    village::{Ask, News, Once, Out, Reply, Word},
+    village::{Act, Ask, News, Once, Out, Pot, Project, Reply, Word},
 };
 
 use super::{account, log};
@@ -45,6 +46,7 @@ pub const BURST_SECS: f32 = 6.0;
 pub const OLD_SITE: &str = "The village needs the site to catch up. Nothing is spent.";
 const SITE_OFF: &str = "The site isn't answering. Nothing was spent.";
 const APPEARING_OFFLINE: &str = "Not while you appear offline.";
+const ONE_AT_A_TIME: &str = "One at a time: your last asking isn't answered yet.";
 
 /// What is known of the village's site.
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -81,6 +83,14 @@ impl Site {
         out.iter().filter(move |o| u64::from(o.left) > gone)
     }
 
+    /// The pot of `project`; `None`: nothing is known of the pots.
+    fn pot(&self, project: Project) -> Option<Pot> {
+        match self {
+            Site::Open { news, .. } => Some(news.pots.get(project.word()).cloned().unwrap_or_default()),
+            _ => None,
+        }
+    }
+
     fn left(&self, once: Once) -> Option<u8> {
         match self {
             Site::Open { news, .. } => news.left.get(once.word()).copied(),
@@ -101,6 +111,12 @@ pub enum Note {
     Back,
     /// It couldn't be saved, so it was never sent.
     CantSave,
+    /// A chip went in whole.
+    Chipped,
+    /// The pot needed less than that: the rest came back.
+    Topped,
+    /// The pot needed nothing more.
+    Full,
 }
 
 impl Note {
@@ -112,6 +128,9 @@ impl Note {
             Note::Off => SITE_OFF,
             Note::Back => "It never arrived. Your shells are back.",
             Note::CantSave => "Couldn't save, so nothing was spent. Is the disk full?",
+            Note::Chipped => "Your shells are in the pot.",
+            Note::Topped => "The pot needed less. The rest is back in your purse.",
+            Note::Full => "That pot is full. Nothing was spent.",
         }
     }
 }
@@ -157,7 +176,8 @@ pub struct Village {
     /// When the next void goes, and how many went unanswered.
     next: Option<Instant>,
     tries: usize,
-    note: Option<Note>,
+    /// How the last one ended, and what it was for.
+    note: Option<(Act, String, Note)>,
     site: Site,
     /// When each firework was first heard of, those played, and the one on.
     heard: BTreeMap<String, Instant>,
@@ -205,37 +225,85 @@ impl Village {
 
     /// The click: set the price aside. It goes out from `poll`.
     pub fn use_it(&mut self, igloo: &mut Igloo, once: Once, offline: bool) -> bool {
-        if !self.can_use(igloo.get(), once, offline) {
-            return false;
-        }
+        self.can_use(igloo.get(), once, offline) && self.begin(igloo, |s, id| rules::hold(s, id, once))
+    }
+
+    /// The pot of `project` as the site has it (`None`: not known).
+    pub fn pot(&self, project: Project) -> Option<Pot> {
+        self.site.pot(project)
+    }
+
+    /// May `shells` go into `project`'s pot? Also while appearing offline.
+    pub fn can_chip(&self, save: &IglooSave, project: Project, shells: u32) -> bool {
+        self.pot(project).is_some_and(|pot| pot.put < project.pot())
+            && !save.village.built(project)
+            && save.village.pending.is_none()
+            && shells > 0
+            && save.shells >= shells
+    }
+
+    /// The click: set the shells aside. They go out from `poll`.
+    pub fn chip(&mut self, igloo: &mut Igloo, project: Project, shells: u32) -> bool {
+        self.can_chip(igloo.get(), project, shells) && self.begin(igloo, |s, id| rules::hold_chip(s, id, project, shells))
+    }
+
+    fn begin(&mut self, igloo: &mut Igloo, hold: impl FnOnce(&mut IglooSave, String) -> bool) -> bool {
         let id = format!("p{}", new_install_id());
-        if !igloo.update(|s| rules::hold(s, id.clone(), once)) {
+        if !igloo.update(|s| hold(s, id.clone())) {
             return false;
         }
         (self.fresh, self.next, self.tries, self.note) = (Some(id), None, 0, None);
         true
     }
 
+    /// Where the shells set aside are.
+    fn waiting(&self, pending: &rules::Pending) -> String {
+        let first = self.fresh.as_ref() == Some(&pending.id) || self.flying.as_ref().is_some_and(|(id, first)| *first && *id == pending.id);
+        if first {
+            "On the way…".to_owned()
+        } else {
+            let shells = banada_ui::format::plural(pending.held as usize, "shell");
+            let (are, they) = if pending.held == 1 { ("is", "it") } else { ("are", "they") };
+            format!("No answer yet. Your {shells} {are} set aside until the site says whether {they} arrived.")
+        }
+    }
+
+    /// Why nothing at all can be bought from the site.
+    pub fn closed_words(&self) -> Option<&'static str> {
+        match self.site {
+            Site::Old => Some(OLD_SITE),
+            Site::Off | Site::Closed => Some(SITE_OFF),
+            Site::Unknown => Some("Waiting for the site."),
+            Site::Open { .. } => None,
+        }
+    }
+
     /// What to say under the use-once things.
     pub fn status(&self, save: &IglooSave, offline: bool) -> Option<String> {
         if let Some(pending) = &save.village.pending {
-            let first = self.fresh.as_ref() == Some(&pending.id) || self.flying.as_ref().is_some_and(|(id, first)| *first && *id == pending.id);
-            return Some(if first {
-                "On the way…".to_owned()
-            } else {
-                let shells = banada_ui::format::plural(pending.held as usize, "shell");
-                let (are, they) = if pending.held == 1 { ("is", "it") } else { ("are", "they") };
-                format!("No answer yet. Your {shells} {are} set aside until the site says whether {they} arrived.")
-            });
+            return Some(self.waiting(pending));
         }
-        let words = match self.site {
-            Site::Old => OLD_SITE,
-            Site::Off | Site::Closed => SITE_OFF,
-            Site::Unknown => "Waiting for the site.",
-            Site::Open { .. } if offline => APPEARING_OFFLINE,
-            Site::Open { .. } => self.note?.words(),
-        };
-        Some(words.to_owned())
+        if let Some(words) = self.closed_words() {
+            return Some(words.to_owned());
+        }
+        if offline {
+            return Some(APPEARING_OFFLINE.to_owned());
+        }
+        self.note.as_ref().filter(|(act, ..)| *act == Act::Use).map(|(.., note)| note.words().to_owned())
+    }
+
+    /// What to say on `project`'s card, under its buttons.
+    pub fn chip_status(&self, save: &IglooSave, project: Project) -> Option<String> {
+        let word = project.word();
+        if let Some(pending) = &save.village.pending {
+            let mine = pending.act == Act::Chip && pending.thing == word;
+            // A built one has no buttons to explain.
+            return match mine {
+                true => Some(self.waiting(pending)),
+                false => (!save.village.built(project)).then(|| ONE_AT_A_TIME.to_owned()),
+            };
+        }
+        self.note.as_ref().filter(|(act, thing, _)| *act == Act::Chip && thing == word).map(|(.., note)| note.words().to_owned())
     }
 
     /// The player left the market: the last result has been read.
@@ -250,6 +318,7 @@ impl Village {
 
     fn poll_at(&mut self, now: Instant, igloo: &mut Igloo, site: &Site, repaint: impl Fn() + std::marker::Send + 'static) -> Polled {
         self.hear(site, now);
+        self.keep_built(igloo);
         let mut polled = Polled::default();
         while let Ok((id, first, posted)) = self.rx.try_recv() {
             self.flying = None;
@@ -268,7 +337,7 @@ impl Village {
                 if igloo.settled() {
                     // The save failed: nothing is asked that could be forgotten.
                     igloo.update(|s| rules::settle(s, &pending.id, 0));
-                    (self.fresh, self.note) = (None, Some(Note::CantSave));
+                    (self.fresh, self.note) = (None, Some((pending.act, pending.thing.clone(), Note::CantSave)));
                 } else {
                     polled.wait = Some(Duration::from_millis(50));
                 }
@@ -303,20 +372,22 @@ impl Village {
 
     fn answered(&mut self, now: Instant, igloo: &mut Igloo, id: &str, first: bool, posted: Posted, polled: &mut Polled) {
         // Gone (a wipe of everything): a late answer changes nothing.
-        if igloo.get().village.pending.as_ref().is_none_or(|p| p.id != id) {
-            return;
-        }
+        let Some(pending) = igloo.get().village.pending.clone().filter(|p| p.id == id) else { return };
+        let ended = |note| Some((pending.act, pending.thing.clone(), note));
         let reply = match &posted {
             Posted::Answer(200, bytes) => serde_json::from_slice::<Reply>(bytes).ok(),
             _ => None,
         };
         if let Some(reply) = reply {
             igloo.update(|s| rules::settle(s, id, reply.taken));
-            self.note = Some(match reply.word {
-                _ if reply.taken > 0 => Note::Done,
+            self.note = ended(match reply.word {
+                _ if reply.taken > 0 && pending.act == Act::Use => Note::Done,
+                _ if reply.taken >= pending.held && reply.taken > 0 => Note::Chipped,
+                _ if reply.taken > 0 => Note::Topped,
                 Word::Void => Note::Back,
                 Word::Already => Note::Already,
-                Word::Ok | Word::No | Word::Full => Note::No,
+                Word::Full => Note::Full,
+                Word::Ok | Word::No => Note::No,
             });
             (self.next, self.tries) = (None, 0);
             (polled.settled, polled.news) = (true, reply.village);
@@ -325,7 +396,7 @@ impl Village {
         let never_seen = matches!(posted, Posted::NotSent | Posted::Answer(400..=499 | 530, _));
         if first && never_seen {
             igloo.update(|s| rules::settle(s, id, 0));
-            self.note = Some(Note::Off);
+            self.note = ended(Note::Off);
             return;
         }
         if first {
@@ -335,6 +406,14 @@ impl Village {
             self.tries += 1;
         }
         self.next = Some(now + Duration::from_secs(AGAIN[self.tries.min(AGAIN.len() - 1)]));
+    }
+
+    /// What the site says is built stays known here, also without it.
+    fn keep_built(&self, igloo: &mut Igloo) {
+        let Site::Open { news, .. } = &self.site else { return };
+        if news.built.iter().any(|p| !igloo.get().village.built(*p)) {
+            igloo.update(|s| rules::add_built(&mut s.village, &news.built));
+        }
     }
 
     fn hear(&mut self, site: &Site, now: Instant) {
@@ -393,6 +472,22 @@ pub fn fake_use(news: &mut News, once: Once, by: &str) {
     news.out.push(Out { id: format!("p{}", new_install_id()), thing: once, by: by.to_owned(), left });
 }
 
+/// Put `shells` into a made-up pot under `name`, as the site would. Returns
+/// what it took.
+#[cfg(feature = "ui-testing")]
+pub fn fake_chip(news: &mut News, project: Project, shells: u32, name: &str) -> u32 {
+    let pot = news.pots.entry(project.word().to_owned()).or_default();
+    let taken = shells.min(project.pot().saturating_sub(pot.put));
+    pot.put += taken;
+    if taken > 0 && !pot.names.iter().any(|n| n == name) {
+        pot.names.push(name.to_owned());
+    }
+    if pot.put >= project.pot() && !news.built.contains(&project) {
+        news.built.push(project);
+    }
+    taken
+}
+
 #[cfg(feature = "ui-testing")]
 impl Village {
     /// What the made-up site says from now on. `me`: the player's lineup key.
@@ -411,6 +506,13 @@ impl Village {
                 "no" => reply(Word::No, 0, site.clone()),
                 "full" => reply(Word::Full, 0, site.clone()),
                 _ if ask.void => reply(Word::Void, 0, site.clone()),
+                _ if ask.act == Act::Chip => {
+                    let taken = match (site.as_mut(), banada_core::village::project(&ask.thing)) {
+                        (Some(news), Some(project)) => fake_chip(news, project, ask.shells, "You"),
+                        _ => 0,
+                    };
+                    reply(if taken > 0 { Word::Ok } else { Word::Full }, taken, site.clone())
+                }
                 _ => {
                     if let (Some(news), Some(once)) = (site.as_mut(), banada_core::village::once(&ask.thing)) {
                         fake_use(news, once, &me);

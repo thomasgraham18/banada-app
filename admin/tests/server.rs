@@ -1912,6 +1912,12 @@ fn the_village_is_for_friends_and_rings_the_doorbell() {
     let friends = parse_lineup(&answer).unwrap();
     let pixel = friends.iter().find(|f| f.card.name == "Pixel").unwrap();
     assert_eq!((pixel.spot.as_slice(), &pixel.key), (["flag".to_owned()].as_slice(), &village.out[0].by));
+    // A chip fills a pot; friends see the sum and a first name.
+    let chip = serde_json::to_value(Ask { id: format!("p{:032x}", 9), act: Act::Chip, thing: "bell".into(), shells: 50, ends_in: 0, void: false }).unwrap();
+    let (status, reply) = post(&sam, &chip);
+    assert_eq!((status, reply.map(|r| (r.word, r.taken))), (200, Some((Word::Ok, 50))));
+    let pot = parse_village(&lineup(&jo, "Moose")).unwrap().pots["bell"].clone();
+    assert_eq!(pot.put, 50);
     // A damaged village is left as it is: closed, and 503.
     fs::write(folder.join("village.json"), b"{oops").unwrap();
     assert_eq!(post(&sam, &ask(4)).0, 503);

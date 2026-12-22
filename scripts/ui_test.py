@@ -594,6 +594,9 @@ def states(mcp, look):
     do("village built")
     look("village-home", page("home"))
     do("village empty")
+    # A pot part full and one built, with names.
+    do("village pot arch 1240")
+    do("village pot walrus 2500")
 
     def village_tab():
         page(next(p for p in do("pages") if "market" in p))()

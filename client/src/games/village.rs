@@ -86,6 +86,27 @@ pub fn hold(save: &mut IglooSave, id: String, once: Once) -> bool {
     true
 }
 
+/// Set `shells` aside for `project`'s pot under `id`. False if something is
+/// already set aside, it is built, or there aren't the shells.
+pub fn hold_chip(save: &mut IglooSave, id: String, project: Project, shells: u32) -> bool {
+    if save.village.pending.is_some() || save.village.built(project) || shells == 0 || save.shells < shells {
+        return false;
+    }
+    save.shells -= shells;
+    save.village.pending = Some(Pending { id, act: Act::Chip, thing: project.word().to_owned(), held: shells, asked: false });
+    true
+}
+
+/// What the site says is built joins what this PC knows of. Nothing is ever
+/// taken out.
+pub fn add_built(village: &mut VillageSave, built: &[Project]) {
+    for project in built {
+        if !village.built(*project) {
+            village.built.push(*project);
+        }
+    }
+}
+
 /// The site has said what it `took` for `id`: that much of the hold is spent
 /// and the rest comes back. False for an id that isn't the one set aside.
 pub fn settle(save: &mut IglooSave, id: &str, took: u32) -> bool {
@@ -356,6 +377,29 @@ mod tests {
         assert_eq!((s.shells, s.today.used["cocoa"]), (70, 1));
         assert!(!settle(&mut s, "p1", 30), "once");
         assert_eq!(left_today(&s, Once::Cocoa, None), 0);
+    }
+
+    #[test]
+    fn a_chip_holds_and_an_overshoot_comes_back() {
+        let mut s = IglooSave { shells: 120, ..Default::default() };
+        assert!(!hold_chip(&mut s, "p0".into(), Project::Bell, 121));
+        assert!(!hold_chip(&mut s, "p0".into(), Project::Bell, 0));
+        assert!(hold_chip(&mut s, "p1".into(), Project::Bell, 100));
+        assert!(!hold_chip(&mut s, "p2".into(), Project::Bell, 10) && !hold(&mut s, "p3".into(), Once::Sparkler), "one at a time");
+        assert_eq!((s.shells, s.total()), (20, 120));
+        // The pot needed 30: seventy come back.
+        assert!(settle(&mut s, "p1", 30));
+        assert_eq!((s.shells, s.total()), (90, 90));
+        assert!(s.today.used.is_empty(), "a chip is not a use");
+        // And never more than was held, whatever the site says.
+        assert!(hold_chip(&mut s, "p4".into(), Project::Bell, 50));
+        assert!(settle(&mut s, "p4", 5000));
+        assert_eq!(s.shells, 40);
+        add_built(&mut s.village, &[Project::Bell, Project::Wish]);
+        add_built(&mut s.village, &[Project::Wish]);
+        add_built(&mut s.village, &[]);
+        assert_eq!(s.village.built, [Project::Bell, Project::Wish]);
+        assert!(!hold_chip(&mut s, "p5".into(), Project::Bell, 10), "built");
     }
 
     #[test]

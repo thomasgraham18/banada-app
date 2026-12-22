@@ -335,3 +335,117 @@ fn each_firework_plays_once_while_it_is_fresh() {
     village.hear(&Site::of(Some(News { out: vec![out("c")], ..News::default() })), start);
     assert_eq!(village.burst_at(start + Duration::from_secs(61), true), None, "a minute old");
 }
+
+fn pots(word: &str, put: u32, built: &[Project]) -> Site {
+    let pots = [(word.to_owned(), Pot { put, names: vec!["Sam".into()] })].into();
+    Site::of(Some(News { pots, built: built.to_vec(), ..News::default() }))
+}
+
+impl Rig {
+    fn chip(&mut self, project: Project, shells: u32) -> bool {
+        let igloo = self.igloo.as_mut().unwrap();
+        self.village.chip(igloo, project, shells)
+    }
+
+    fn says(&self, project: Project) -> Option<String> {
+        self.village.chip_status(&self.save(), project)
+    }
+}
+
+#[test]
+fn a_chip_is_held_sent_and_spent() {
+    let mut rig = Rig::new("chip");
+    rig.answers([said(Word::Ok, 50)]);
+    assert!(rig.chip(Project::Bell, 50));
+    assert_eq!((rig.save().shells, rig.save().total(), rig.holds()), (50, 100, Some(50)));
+    assert_eq!(rig.says(Project::Bell).unwrap(), "On the way…");
+    assert_eq!(rig.says(Project::Walrus).unwrap(), ONE_AT_A_TIME);
+    assert!(!rig.chip(Project::Walrus, 10) && !rig.click(Once::Sparkler), "one at a time");
+    rig.run();
+    let asked = rig.asked();
+    assert_eq!((asked.len(), asked[0].act, asked[0].thing.as_str(), asked[0].shells, asked[0].void), (1, Act::Chip, "bell", 50, false));
+    assert_eq!((rig.save().shells, rig.save().total(), rig.holds()), (50, 50, None));
+    assert!(rig.save().today.used.is_empty());
+    assert_eq!(rig.says(Project::Bell).unwrap(), Note::Chipped.words());
+    assert_eq!((rig.says(Project::Walrus), rig.village.status(&rig.save(), false)), (None, None), "it is said on its card only");
+}
+
+#[test]
+fn what_the_pot_had_no_room_for_comes_back() {
+    for (word, taken, shells, note) in [(Word::Ok, 30, 70, Note::Topped), (Word::Full, 0, 100, Note::Full), (Word::No, 0, 100, Note::No)] {
+        let mut rig = Rig::new("chip-over");
+        rig.answers([said(word, taken)]);
+        assert!(rig.chip(Project::Bell, 100));
+        rig.run();
+        assert_eq!((rig.save().shells, rig.save().total(), rig.holds()), (shells, shells, None));
+        assert_eq!(rig.says(Project::Bell).unwrap(), note.words());
+    }
+}
+
+#[test]
+fn an_unsure_chip_is_voided_and_returns_or_settles() {
+    for (answer, shells, note) in [(said(Word::Void, 0), 100, Note::Back), (said(Word::Ok, 50), 50, Note::Chipped), (said(Word::Ok, 20), 80, Note::Topped)] {
+        let mut rig = Rig::new("chip-unsure");
+        rig.answers([Posted::Unsure, answer]);
+        assert!(rig.chip(Project::Bell, 50));
+        rig.run();
+        assert_eq!(rig.says(Project::Bell).unwrap(), "No answer yet. Your 50 shells are set aside until the site says whether they arrived.");
+        rig.pass(5);
+        let asked = rig.asked();
+        assert!(asked.len() == 2 && asked[1].void && asked[1].id == asked[0].id && asked[1].act == Act::Chip);
+        assert_eq!((rig.save().shells, rig.holds()), (shells, None));
+        assert_eq!(rig.says(Project::Bell).unwrap(), note.words());
+    }
+}
+
+#[test]
+fn a_crash_after_a_yes_to_a_chip_still_pays_once() {
+    let mut rig = Rig::new("chip-crash");
+    assert!(rig.chip(Project::Bell, 50));
+    // The site said yes, and Banada was gone before it could save that.
+    rig.restart();
+    assert_eq!(rig.holds(), Some(50));
+    rig.answers([said(Word::Ok, 50)]);
+    rig.run();
+    rig.pass(5);
+    let asked = rig.asked();
+    assert!(asked.len() == 1 && asked[0].void && asked[0].act == Act::Chip);
+    assert_eq!((rig.save().shells, rig.save().total(), rig.holds()), (50, 50, None));
+}
+
+#[test]
+fn only_a_pot_that_can_take_it_can_be_chipped_into() {
+    let mut rig = Rig::new("chip-can");
+    let save = rig.save();
+    for site in [Site::Old, Site::Off, Site::Closed, Site::Unknown] {
+        rig.village.site = site;
+        assert!(!rig.village.can_chip(&save, Project::Bell, 10) && rig.village.pot(Project::Bell).is_none());
+        assert!(rig.village.closed_words().is_some());
+    }
+    rig.village.site = open();
+    assert!(rig.village.can_chip(&save, Project::Bell, 100) && !rig.village.can_chip(&save, Project::Bell, 101));
+    rig.village.site = pots("bell", 3000, &[]);
+    assert!(!rig.village.can_chip(&save, Project::Bell, 10), "full");
+}
+
+#[test]
+fn what_the_site_says_is_built_stays_and_the_wishing_hole_takes_a_toss() {
+    let mut rig = Rig::new("built");
+    assert_eq!(rig.igloo().update(|s| rules::wish(s, 1)), None, "not built");
+    rig.village.site = pots("wish", 1500, &[Project::Wish]);
+    rig.run();
+    assert_eq!(rig.save().village.built, [Project::Wish]);
+    // A site that is off, or forgot, takes nothing away.
+    rig.village.site = Site::Off;
+    rig.run();
+    rig.village.site = open();
+    rig.run();
+    assert_eq!(rig.save().village.built, [Project::Wish]);
+    assert!(rig.igloo().update(|s| rules::wish(s, 1)).is_some());
+    assert_eq!(rig.igloo().update(|s| rules::wish(s, 2)), None, "once a day");
+    assert_eq!(rig.save().shells, 95);
+    // A wipe of everything keeps what was built.
+    rig.igloo().wipe(true);
+    assert_eq!(rig.save().village.built, [Project::Wish]);
+    assert!(rig.asked().is_empty(), "the toss is this PC's own");
+}

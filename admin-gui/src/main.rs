@@ -29,6 +29,7 @@ mod theme;
 #[cfg_attr(not(feature = "ui-testing"), allow(dead_code))] // only its tests run then
 mod ui_testing;
 mod usage_page;
+mod village_card;
 mod worker;
 
 #[cfg(all(feature = "ui-testing", not(debug_assertions)))]
