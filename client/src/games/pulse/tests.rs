@@ -216,3 +216,32 @@ fn a_broken_night_says_where() {
     assert!(says("ice .1......|........|........|........").contains("pearls"));
     assert!(says("ice g.......|...g....|........|........").contains("doesn't belong at bar 2, cell 4"));
 }
+
+/// What is played, exactly as it was before the music was redone. A change
+/// to a lane, a tempo or the way through shows up here.
+#[test]
+fn the_music_never_changes_what_is_played() {
+    let hashes: Vec<u64> = nights()
+        .iter()
+        .map(|n| {
+            let played = format!("{:?}", (n.bpm, &n.ground, &n.things, &n.cues, &n.pearls, &n.way, &n.path));
+            played.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+        })
+        .collect();
+    let as_before = [0x5382_5d5b_5e76_1e91, 0x6b08_4d21_9dfb_4834, 0x4cb3_2c73_e9d2_8d6a, 0x5168_6f60_8ed3_8887, 0x8c30_2884_9dd6_7f5c, 0x8eda_8f78_9c85_a638];
+    assert_eq!(hashes, as_before, "{hashes:#x?}");
+    // So the runs stored before still play back.
+    let versions: Vec<u32> = nights().iter().map(|n| n.version).collect();
+    assert_eq!(versions, [0x42b0_2499, 0x47f0_8e56, 0xbcbf_cea9, 0x133c_a6fd, 0x9e6c_a440, 0xa019_a9e2]);
+}
+
+#[test]
+fn a_version_is_about_what_is_played() {
+    let night = |music: &str, group: &str, lane: &str| {
+        let text = format!("night X\nbpm 100\nkey A minor\ntune A\n{music}\n{group}\nice {lane}\nprl ...a....|...a....|...a....|........\n");
+        Night::parse(&text).unwrap().version
+    };
+    let plain = night("chords Am F C G", "A", ".1......|........|........|........");
+    assert_eq!(plain, night("chords F G Am Am", "A", ".1......|........|........|........"));
+    assert_ne!(plain, night("chords Am F C G", "A", "..1.....|........|........|........"));
+}

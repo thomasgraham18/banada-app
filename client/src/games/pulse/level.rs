@@ -100,6 +100,40 @@ pub fn nights() -> &'static [Night] {
     })
 }
 
+/// FNV-1a: only to tell two things apart.
+fn fnv(bytes: impl IntoIterator<Item = u8>) -> u32 {
+    bytes.into_iter().fold(0x811c_9dc5, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193))
+}
+
+/// A hash of the lines that are played: tempo, gaps, the order of the groups
+/// and their lanes. The music can change without stored runs going stale.
+fn played(text: &str) -> u32 {
+    let lines = text.lines().map(str::trim).filter_map(|line| match line.split_once(' ') {
+        Some(("bpm" | "gaps" | "ice" | "top" | "tap" | "prl", _)) => Some(line),
+        Some(_) => None,
+        // A group. What it plays after a `:` is only music.
+        None => line.split(':').next().filter(|l| !l.is_empty() && !l.starts_with('#')),
+    });
+    fnv(lines.flat_map(|l| l.bytes().chain([b'\n'])))
+}
+
+/// The six Nights as first released: (their lanes, the version their runs were
+/// stored with, which was a hash of the whole file).
+const FIRST_VERSIONS: [(u32, u32); 6] = [
+    (0x63a6_17d4, 0x42b0_2499),
+    (0x7067_40e7, 0x47f0_8e56),
+    (0xcb4f_995b, 0xbcbf_cea9),
+    (0xaea0_9b0a, 0x133c_a6fd),
+    (0x1d1f_a7ca, 0x9e6c_a440),
+    (0x7cb9_dcfe, 0xa019_a9e2),
+];
+
+/// Which version of a Night a run belongs to.
+fn version(text: &str) -> u32 {
+    let lanes = played(text);
+    FIRST_VERSIONS.iter().find(|v| v.0 == lanes).map_or(lanes, |v| v.1)
+}
+
 /// Semitones of a scale's steps.
 pub fn scale(minor: bool) -> [i32; 7] {
     if minor { [0, 2, 3, 5, 7, 8, 10] } else { [0, 2, 4, 5, 7, 9, 11] }
@@ -164,8 +198,7 @@ impl Night {
             song: vec![],
             way: vec![],
             path: vec![],
-            // FNV-1a: only to tell two versions apart. Line endings don't count.
-            version: text.bytes().filter(|b| *b != b'\r').fold(0x811c_9dc5, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193)),
+            version: version(text),
         };
         let mut gaps = [130.0, 140.0];
         let mut all = Lanes::default();
