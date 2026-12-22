@@ -1,34 +1,23 @@
 //! Igloo 21's friends' table, asked of the site (`POST /table` and the held
-//! `GET /table`, `banada_core::table`). Never the UI's thread: at most one
-//! `GET` and one post are out at a time. What the shells make of an answer is
-//! `games::economy`'s; what is drawn is `shell::games::friends_table`'s.
+//! `GET /table`, `banada_core::table`), by the rules of `live`. What the
+//! shells make of an answer is `games::economy`'s; what is drawn is
+//! `shell::games::friends_table`'s.
 
-use std::{
-    collections::VecDeque,
-    sync::{
-        mpsc::{self, Receiver},
-        Arc,
-    },
-    thread,
-    time::{Duration, Instant},
-};
+use std::sync::Arc;
+
+#[cfg(any(test, debug_assertions, feature = "ui-testing"))]
+use std::{thread, time::Duration};
+#[cfg(test)]
+use std::time::Instant;
 
 use banada_core::{
     hands::Word,
     table::{parse_answer, Answer, Ask},
 };
 
-use super::{account, hands, log};
+use super::{account, hands, live, log};
 
 pub use super::hands::Problem;
-
-/// Between two held questions, at the least.
-const PACE: Duration = Duration::from_millis(250);
-/// The site holds too many questions already.
-const LATER: Duration = Duration::from_secs(2);
-/// While something is held and the table isn't on screen.
-const KEEP: Duration = Duration::from_secs(60);
-const BACK_OFF: [u64; 3] = [2, 5, 15];
 
 pub fn read_answer(status: u16, body: &[u8]) -> Result<Answer, Problem> {
     match status {
@@ -41,9 +30,7 @@ pub fn read_answer(status: u16, body: &[u8]) -> Result<Answer, Problem> {
     }
 }
 
-/// `Ok(had)`: the held question. `Err(ask)`: a post.
-type Question = Result<Option<u64>, Ask>;
-type Site = Arc<dyn Fn(Question) -> Result<Answer, Problem> + Send + Sync>;
+type Question = live::Question<Ask>;
 
 fn site(question: Question) -> Result<Answer, Problem> {
     let (server, turn) = account::social_server().map_err(|_| Problem::SiteOff)?;
@@ -63,190 +50,35 @@ fn site(question: Question) -> Result<Answer, Problem> {
     }
 }
 
-struct Out {
-    answer: Receiver<Result<Answer, Problem>>,
-    /// Which question this was, counted from 1.
-    number: u64,
-}
+impl live::Table for Answer {
+    type Ask = Ask;
 
-pub struct Service {
-    site: Site,
-    getting: Option<Out>,
-    posting: Option<(Out, Ask)>,
-    queue: VecDeque<Ask>,
-    /// The newest heard, which question brought it, and when.
-    answer: Option<(Answer, u64, Instant)>,
-    asked: u64,
-    /// A bet may or may not have arrived: only a question after this one says.
-    doubt: u64,
-    /// An answer not yet taken, and whether it can say that a bet is missing.
-    fresh: Option<bool>,
-    problem: Option<Problem>,
-    failures: usize,
-    next: Instant,
-    watching: bool,
-}
+    fn rev(&self) -> u64 {
+        self.rev
+    }
 
-impl Default for Service {
-    fn default() -> Self {
-        Self::with(Arc::new(site))
+    fn later(&self) -> bool {
+        self.later
+    }
+
+    fn left_ms(&self) -> u64 {
+        self.left_ms
+    }
+
+    fn holds(ask: &Ask) -> bool {
+        matches!(ask, Ask::Bet { .. })
+    }
+
+    fn quiet(ask: &Ask) -> bool {
+        matches!(ask, Ask::Got { .. } | Ask::React { .. })
+    }
+
+    fn site() -> live::Site<Self> {
+        Arc::new(site)
     }
 }
 
-impl Service {
-    fn with(site: Site) -> Self {
-        Service { site, getting: None, posting: None, queue: VecDeque::new(), answer: None, asked: 0, doubt: 0, fresh: None, problem: None, failures: 0, next: Instant::now(), watching: false }
-    }
-
-    /// Asking a made-up site instead.
-    #[cfg(any(debug_assertions, feature = "ui-testing"))]
-    pub fn fake(site: fake::Site) -> Self {
-        Self::with(site)
-    }
-
-    pub fn answer(&self) -> Option<&Answer> {
-        self.answer.as_ref().map(|a| &a.0)
-    }
-
-    /// Left on the clock now.
-    pub fn left_ms(&self) -> u64 {
-        self.answer.as_ref().map_or(0, |(a, _, at)| a.left_ms.saturating_sub(at.elapsed().as_millis() as u64))
-    }
-
-    pub fn problem(&self) -> Option<Problem> {
-        self.problem
-    }
-
-    /// A post is waiting or on its way (`got` doesn't count).
-    pub fn posting(&self) -> bool {
-        let waits = |a: &Ask| !matches!(a, Ask::Got { .. } | Ask::React { .. });
-        self.posting.as_ref().is_some_and(|(_, a)| waits(a)) || self.queue.iter().any(waits)
-    }
-
-    /// Send this, after what is waiting. The same thing twice goes once.
-    pub fn send(&mut self, ask: Ask) {
-        if !self.queue.contains(&ask) && self.posting.as_ref().is_none_or(|(_, a)| *a != ask) {
-            self.queue.push_back(ask);
-        }
-    }
-
-    /// Questions in a row that went unanswered.
-    pub fn failures(&self) -> usize {
-        self.failures
-    }
-
-    /// Try again now rather than after the pause.
-    pub fn retry(&mut self) {
-        self.next = Instant::now();
-    }
-
-    /// The answer just heard, once: `true` if a bet it doesn't show is surely
-    /// not on the table.
-    pub fn take_fresh(&mut self) -> Option<bool> {
-        self.fresh.take()
-    }
-
-    fn accept(&mut self, answer: Answer, number: u64) {
-        // The newest revision wins; a question asked after what is known
-        // wins too (the site may have started over).
-        if self.answer.as_ref().is_some_and(|(a, n, _)| answer.rev < a.rev && number < *n) {
-            return;
-        }
-        self.fresh = Some(number > self.doubt);
-        self.answer = Some((answer, number, Instant::now()));
-        self.problem = None;
-        self.failures = 0;
-    }
-
-    fn fail(&mut self, problem: Problem) {
-        if problem.ends_it() {
-            self.answer = None;
-        }
-        self.problem = Some(problem);
-        let secs = BACK_OFF[self.failures.min(BACK_OFF.len() - 1)];
-        self.failures += 1;
-        self.next = Instant::now() + Duration::from_secs(secs);
-    }
-
-    fn ask(&mut self, question: Question, repaint: &(impl Fn() + Clone + Send + 'static)) -> Out {
-        self.asked += 1;
-        let (tx, rx) = mpsc::channel();
-        let (site, repaint) = (self.site.clone(), repaint.clone());
-        thread::spawn(move || {
-            let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| site(question))).unwrap_or(Err(Problem::Trouble));
-            let _ = tx.send(answer);
-            repaint();
-        });
-        Out { answer: rx, number: self.asked }
-    }
-
-    /// Take what came back.
-    pub fn hear(&mut self) {
-        let done = |out: &Out| match out.answer.try_recv() {
-            Ok(done) => Some(done),
-            Err(mpsc::TryRecvError::Empty) => None,
-            Err(mpsc::TryRecvError::Disconnected) => Some(Err(Problem::Trouble)),
-        };
-        if let Some(heard) = self.posting.as_ref().and_then(|(out, _)| done(out)) {
-            let Some((out, ask)) = self.posting.take() else { return };
-            match heard {
-                Ok(answer) => self.accept(answer, out.number),
-                Err(problem) => {
-                    if matches!(ask, Ask::Bet { .. }) {
-                        self.doubt = self.asked;
-                    }
-                    self.fail(problem);
-                }
-            }
-        }
-        if let Some(heard) = self.getting.as_ref().and_then(done) {
-            let Some(out) = self.getting.take() else { return };
-            match heard {
-                Ok(answer) => {
-                    if answer.later {
-                        self.next = self.next.max(Instant::now() + LATER);
-                    }
-                    self.accept(answer, out.number);
-                }
-                Err(problem) => self.fail(problem),
-            }
-        }
-    }
-
-    /// Send what is waiting, and ask for the table: held while it is on screen
-    /// (`watch`), once a minute while only `held` shells are about it. Returns
-    /// when to be called again.
-    pub fn go(&mut self, watch: bool, held: bool, repaint: impl Fn() + Clone + Send + 'static) -> Option<Duration> {
-        let now = Instant::now();
-        // Just opened: look at once.
-        if std::mem::replace(&mut self.watching, watch) != watch && watch {
-            self.next = now;
-        }
-        if self.posting.is_none() {
-            if let Some(ask) = self.queue.pop_front() {
-                let out = self.ask(Err(ask), &repaint);
-                self.posting = Some((out, ask));
-            }
-        }
-        if !watch && !held {
-            return None;
-        }
-        if self.getting.is_none() && now >= self.next {
-            // Without `had` the answer comes at once.
-            let had = self.answer.as_ref().filter(|_| watch && self.problem.is_none()).map(|(a, ..)| a.rev);
-            self.next = now + if watch { PACE } else { KEEP };
-            let out = self.ask(Ok(had), &repaint);
-            self.getting = Some(out);
-        }
-        Some(self.next.saturating_duration_since(now).max(PACE))
-    }
-
-    /// Nothing is out or waiting (for tests).
-    #[cfg(test)]
-    pub fn idle(&self) -> bool {
-        self.posting.is_none() && self.queue.is_empty() && self.getting.is_none()
-    }
-}
+pub type Service = live::Service<Answer>;
 
 /// A made-up site for pictures and for trying the page out. The table is set
 /// up as wanted and takes what the player says; no rules are played.
@@ -266,7 +98,7 @@ pub mod fake {
     pub const STATES: [&str; 11] = ["empty", "seated", "betting", "asking", "picking", "ready", "split", "over", "bonus", "full", "off"];
 
     /// What `Service::fake` asks.
-    pub type Site = super::Site;
+    pub type Site = live::Site<Answer>;
 
     /// The round on the table, or about to be.
     pub const ROUND: u64 = 100;

@@ -175,12 +175,13 @@ pub struct IglooSave {
 
 impl IglooSave {
     /// Every shell that is the player's: the purse, a bet at the friends'
-    /// table (`held`) and what is set aside for the village while the site is
+    /// table (`held`), a seat at Hold'em's (`PokerSave::hold`) and what is set aside for the village while the site is
     /// asked (`VillageSave::pending`). Each hold is settled by its own answer.
     pub fn total(&self) -> u32 {
         self.shells
             .saturating_add(self.held.map_or(0, |h| h.shells))
             .saturating_add(self.village.pending.as_ref().map_or(0, |p| p.held))
+            .saturating_add(self.poker.hold.map_or(0, |h| h.shells))
     }
 
     /// What the purse shows, here and to the owner: the shells, with what is
