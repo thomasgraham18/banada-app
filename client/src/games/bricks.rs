@@ -11,6 +11,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{economy, save::IglooSave};
 
+/// The small pile Mr. Walrus leaves a village that hasn't started: enough for
+/// the first landmark, beside one snowman.
+pub const HEAD_START: u32 = 200;
 /// Taps counted in any one second.
 pub const TAPS_A_SECOND: usize = 8;
 /// Counted taps that fill the flurry meter.
@@ -317,6 +320,8 @@ pub struct BrickSave {
     pub read_ms: u64,
     /// When the crew was last seen at work, in seconds since 1970.
     pub last: u64,
+    /// Mr. Walrus's head start was given. Once, ever.
+    pub head_start: bool,
 }
 
 impl BrickSave {
@@ -719,6 +724,135 @@ impl Flurry {
         }
         true
     }
+}
+
+// ----------------------------------------------------------------- Start ---
+
+/// A village nobody has started yet.
+fn untouched(save: &BrickSave) -> bool {
+    !save.has_crew()
+        && save.tools == [0; 2]
+        && save.built.is_empty()
+        && save.paid.is_empty()
+        && save.guests.is_empty()
+        && save.guests_paid == 0
+        && save.globes.is_empty()
+        && save.night() == 1
+        && save.pages == 0
+}
+
+pub fn head_start_due(save: &BrickSave) -> bool {
+    !save.head_start && untouched(save)
+}
+
+/// The first time the page opens: one snowman and `HEAD_START` shells.
+/// Nothing for a village that already has anything.
+pub fn head_start(save: &mut IglooSave, now: u64) -> Option<Shells> {
+    if !head_start_due(&save.bricks) {
+        return None;
+    }
+    save.bricks.head_start = true;
+    save.bricks.crew[Crew::Snowman as usize] = 1;
+    save.bricks.last = now;
+    Some(economy::earn(save, HEAD_START))
+}
+
+// ----------------------------------------------------------------- Goals ---
+
+/// Something the village can buy.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Aim {
+    Crew(Crew),
+    Tool(Tool),
+    Landmark(Landmark),
+    /// The next page of the ledger.
+    Page,
+}
+
+/// What the purse buys now, or how near it is to the nearest thing.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Buys {
+    Enough { aim: Aim, count: u32 },
+    Toward { aim: Aim, percent: u32 },
+}
+
+/// The next of everything there is to buy, one of each, and its price. The
+/// ledger's page is in only while it can't be signed yet or once it can.
+fn on_sale(save: &IglooSave, friends: &[Friend]) -> Vec<(Aim, Shells)> {
+    let mut all: Vec<(Aim, Shells)> = Crew::ALL.into_iter().filter(|c| crew_shows(save, *c)).map(|c| (Aim::Crew(c), crew_price(&save.bricks, c))).collect();
+    all.extend(Tool::ALL.into_iter().filter_map(|t| tool_price(&save.bricks, t).map(|p| (Aim::Tool(t), Shells::from(p)))));
+    all.extend(next(&save.bricks, friends).map(|(l, p)| (Aim::Landmark(l), p)));
+    if save.bricks.pages < PAGES && save.bricks.has_crew() {
+        all.push((Aim::Page, page_price(&save.bricks)));
+    }
+    all.retain(|(_, price)| *price < Shells::MAX);
+    all
+}
+
+/// The one thing to say the purse is good for: a page that can be signed, then
+/// the next landmark, then the best crew it can hire, then a tool; with none
+/// of those, how far it is to the cheapest thing.
+pub fn buys(save: &IglooSave, friends: &[Friend]) -> Option<Buys> {
+    let enough = |aim, count| Some(Buys::Enough { aim, count });
+    if page_ready(save) == Ready::Yes {
+        return enough(Aim::Page, 1);
+    }
+    if let Some((landmark, _)) = next(&save.bricks, friends).filter(|(_, price)| save.shells >= *price && *price < Shells::MAX) {
+        return enough(Aim::Landmark(landmark), 1);
+    }
+    if let Some((crew, count)) = Crew::ALL.into_iter().rev().map(|c| (c, most(save, c))).find(|(_, n)| *n > 0) {
+        return enough(Aim::Crew(crew), count);
+    }
+    if let Some(tool) = Tool::ALL.into_iter().find(|t| tool_price(&save.bricks, *t).is_some_and(|p| save.shells >= Shells::from(p))) {
+        return enough(Aim::Tool(tool), 1);
+    }
+    let (aim, price) = on_sale(save, friends).into_iter().filter(|(aim, price)| *aim != Aim::Page && *price > save.shells).min_by_key(|(_, price)| *price)?;
+    Some(Buys::Toward { aim, percent: (save.shells.ratio(price) * 100.0) as u32 })
+}
+
+/// The nearest thing not yet to be had.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Coming {
+    pub aim: Aim,
+    pub price: Shells,
+    /// How long the village takes to get there by itself. `None`: it earns
+    /// nothing yet.
+    pub minutes: Option<u64>,
+}
+
+/// Whole minutes, rounded up, to earn `short` at `rate` a minute.
+fn minutes_to(short: Shells, rate: Shells) -> Option<u64> {
+    if short.is_zero() {
+        return Some(0);
+    }
+    if rate.is_zero() {
+        return None;
+    }
+    if short <= rate {
+        return Some(1);
+    }
+    let part = f64::from(rate.ratio(short));
+    // A hair off, so a whole number of minutes isn't rounded up to the next.
+    Some(if part > 0.0 { (1.0 / part - 1e-4).ceil() as u64 } else { u64::MAX })
+}
+
+/// What comes next and how long it takes: the shortest wait, and with no crew
+/// the cheapest. `None`: everything on sale can be had now.
+pub fn coming(save: &IglooSave, friends: &[Friend], visitors: usize) -> Option<Coming> {
+    let rate = rate(save, visitors, false);
+    on_sale(save, friends)
+        .into_iter()
+        .filter_map(|(aim, price)| {
+            let short = price.saturating_sub(save.shells);
+            let mut minutes = minutes_to(short, rate);
+            match page_ready(save) {
+                Ready::No { ms_left, .. } if aim == Aim::Page => minutes = minutes.map(|m| m.max(ms_left.div_ceil(60_000))),
+                _ if short.is_zero() => return None,
+                _ => {}
+            }
+            Some(Coming { aim, price, minutes })
+        })
+        .min_by_key(|c| (c.minutes.unwrap_or(u64::MAX), c.price))
 }
 
 // ------------------------------------------------------------------ Away ---
