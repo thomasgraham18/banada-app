@@ -570,6 +570,12 @@ pub fn paint_nana_face(painter: &Painter, rect: Rect) {
     crate::buddy3d::paint_villager_head(painter, crate::model_files::Villager::NanaMoss, Rect::from_center_size(rect.center(), Vec2::splat(side)), Pose::default());
 }
 
+/// Ellie Mae, the keeper of Banada, standing on `foot` (about 24 units high,
+/// `scale` points to a unit), `t` seconds into her move `clip`.
+pub fn paint_keeper(painter: &Painter, clip: &str, t: f64, foot: Pos2, scale: f32, flip: bool) {
+    crate::buddy3d::paint_villager(painter, crate::model_files::Villager::Ellie, clip, t, foot, scale, 0.0, Pose { flip, ..Pose::default() });
+}
+
 /// And Pip's.
 pub fn paint_pip_face(painter: &Painter, rect: Rect) {
     let side = rect.width().min(rect.height());

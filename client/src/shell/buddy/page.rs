@@ -141,7 +141,7 @@ impl BuddyUi {
                             let wave = guestbook(ui, &save.name, igloo, hidden, waving, &mut all);
                             if alone {
                                 ui.add_space(space::M);
-                                ui.label(RichText::new("Friends don't see your buddy: usage is off in Settings.").color(kit::pal::muted()));
+                                ui.label(RichText::new("Friends can't see your buddy. To change that, turn on \"Who uses Banada\" in Settings.").color(kit::pal::muted()));
                             }
                             wave
                         };
@@ -194,11 +194,11 @@ impl BuddyUi {
                         self.moods(ui, &dressed);
                         ui.add_space(space::XXL);
                         let found = format!(
-                            "{0}'s head is Banada's icon by the clock, with an amber dot when it has a parcel for you. Windows \
-                             hides new icons behind the ^ arrow there: drag {0} out of it to keep it in sight.",
+                            "{0}'s face is by the Windows clock. An amber dot on it means an update is waiting.\n\
+                             Can't see it? Click the ^ arrow by the clock, then drag {0} out.",
                             save.name
                         );
-                        kit::dashed_note(ui, "By the clock", &found);
+                        kit::dashed_note(ui, "Icon by the clock", &found);
                     }
                 }
             });
@@ -623,7 +623,7 @@ impl Mood {
             Mood::UpToDate => ("All up to date", kit::pal::mint()),
             Mood::Update(_) => ("Update waiting", kit::pal::amber()),
             Mood::Installing(_) => ("Installing", kit::pal::cyan()),
-            Mood::ServerAsleep => ("Server asleep", kit::pal::amber()),
+            Mood::ServerAsleep => ("Server is off", kit::pal::amber()),
             Mood::FriendIn => ("Friend came in", kit::pal::violet()),
             Mood::Broke => ("Something broke", kit::pal::amber()),
         }

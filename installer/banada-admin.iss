@@ -65,8 +65,8 @@ Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "banada-admin-gui.exe"; Flag
 Source: "{#RepoFile}"; DestDir: "{app}"; DestName: "repo.txt"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Banada Admin"; Filename: "{app}\banada-admin-gui.exe"
-Name: "{autodesktop}\Banada Admin"; Filename: "{app}\banada-admin-gui.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Banada Admin"; Filename: "{app}\banada-admin-gui.exe"; Check: NewShortcut('{autoprograms}\Banada Admin.lnk')
+Name: "{autodesktop}\Banada Admin"; Filename: "{app}\banada-admin-gui.exe"; Tasks: desktopicon; Check: NewShortcut('{autodesktop}\Banada Admin.lnk')
 
 [Run]
 ; Normal install: offer to start it on the last page.
@@ -79,3 +79,5 @@ function LaunchAfter: Boolean;
 begin
   Result := WizardSilent and (ExpandConstant('{param:LAUNCH|0}') = '1');
 end;
+
+#include "shortcuts.iss"
