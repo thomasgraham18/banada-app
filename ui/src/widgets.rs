@@ -327,20 +327,36 @@ const MENU_APART: f32 = 24.0;
 /// The same switch for a whole menu of places: one strip, the chosen one
 /// filled, and the last `apart` items as a strip of their own at the right
 /// end. The words close up before anything breaks onto a second row. Returns
-/// the one clicked.
+/// the one clicked, the chosen one too.
 pub fn menu(ui: &mut Ui, items: &[MenuItem], chosen: usize, apart: usize) -> Option<usize> {
-    strip(ui, items, chosen, apart, false)
+    strip(ui, items, chosen, apart, Words::Places)
 }
 
-/// `menu` for switching views on one page, with any number of them: filled
-/// boxes, the idle words quiet. Returns the one clicked.
+/// The tabs over a page: the boxes of `segmented`, which shrink and then wrap
+/// as a `menu` does. Returns the one clicked, the chosen one too.
 pub fn tabs(ui: &mut Ui, labels: &[&str], chosen: usize) -> Option<usize> {
-    let color = accent();
-    let items: Vec<MenuItem> = labels.iter().map(|&label| MenuItem { label, color, enabled: true, hint: None }).collect();
-    strip(ui, &items, chosen, 0, true)
+    strip(ui, &tab_items(labels), chosen, 0, Words::Tabs)
 }
 
-fn strip(ui: &mut Ui, items: &[MenuItem], chosen: usize, apart: usize, quiet: bool) -> Option<usize> {
+/// `tabs` for names that are written as they are, such as files'.
+pub fn name_tabs(ui: &mut Ui, names: &[&str], chosen: usize) -> Option<usize> {
+    strip(ui, &tab_items(names), chosen, 0, Words::Names)
+}
+
+fn tab_items<'a>(labels: &[&'a str]) -> Vec<MenuItem<'a>> {
+    labels.iter().map(|&label| MenuItem { label, color: accent(), enabled: true, hint: None }).collect()
+}
+
+/// What a strip's boxes hold: a menu's words are in each one's colour, tabs'
+/// are quiet until chosen.
+#[derive(Clone, Copy, PartialEq)]
+enum Words {
+    Places,
+    Tabs,
+    Names,
+}
+
+fn strip(ui: &mut Ui, items: &[MenuItem], chosen: usize, apart: usize, words_are: Words) -> Option<usize> {
     let room = ui.available_width();
     // The largest lettering that fits on one row: (size, spacing, least room
     // beside a word).
@@ -348,7 +364,10 @@ fn strip(ui: &mut Ui, items: &[MenuItem], chosen: usize, apart: usize, quiet: bo
     for (size, spacing, least) in [(12.0, 0.08, 12.0), (11.0, 0.03, 10.0), (10.5, 0.0, 8.0)] {
         let galleys: Vec<_> = items
             .iter()
-            .map(|i| ui.painter().layout_job(spaced_job(&i.label.to_uppercase(), mono_bold(size), crate::pal::text(), spacing)))
+            .map(|i| {
+                let label = if words_are == Words::Names { i.label.to_owned() } else { i.label.to_uppercase() };
+                ui.painter().layout_job(spaced_job(&label, mono_bold(size), crate::pal::text(), spacing))
+            })
             .collect();
         let words: f32 = galleys.iter().map(|g| g.size().x).sum();
         let split = if apart > 0 { MENU_APART } else { 0.0 };
@@ -413,10 +432,10 @@ fn strip(ui: &mut Ui, items: &[MenuItem], chosen: usize, apart: usize, quiet: bo
                 painter.rect_filled(side, 0, item.color.gamma_multiply(0.10));
                 ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
             }
-            if quiet { crate::pal::muted() } else { item.color }
+            if words_are == Words::Places { item.color } else { crate::pal::muted() }
         };
         painter.galley_with_override_text_color(side.center() - galleys[i].size() / 2.0, galleys[i].clone(), text_color);
-        if enabled && response.clicked() && i != chosen {
+        if enabled && response.clicked() {
             clicked = Some(i);
         }
         if let Some(hint) = &item.hint {

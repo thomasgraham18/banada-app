@@ -2,11 +2,12 @@
 //! sealed in frosted ice. Drawn so that nothing of the real stage (its size,
 //! its extras, its name) can be read from it, not even while it flickers.
 
-use banada_core::buddy::Species;
+use banada_core::buddy::{Buddy, Stage};
 use eframe::egui::{pos2, vec2, Align2, Color32, Painter, Pos2, Rect, Stroke, Vec2};
 
 use crate::{
-    buddy_art as art,
+    buddy::Dressed,
+    buddy3d,
     fonts::mono_bold,
     look,
     sprite::{self, hex, Pose},
@@ -80,19 +81,26 @@ pub fn paint_name(painter: &Painter, middle: Pos2, size: f32, signal: Signal) {
     }
 }
 
-/// One colour of the signal: the species' lines only, in one colour.
-fn ghost(painter: &Painter, species: Species, color: Color32, rect: Rect, alpha: f32) {
-    let c = hex(color);
-    let key = format!("ghost/{}/{c}", species.word());
-    sprite::paint(painter, &key, [0.0, 0.0, 120.0, 120.0], 12.0, rect, Pose { alpha, ..Pose::default() }, |f| {
-        let shapes = art::species(species).replace("ACC", &c).replace("currentColor", &c);
-        f.glow(4.0, color, &format!(r##"<g fill="none" stroke="{c}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">{shapes}</g>"##))
+/// One colour of the signal: the shape of the little one it was, in one colour.
+fn ghost(painter: &Painter, buddy: Buddy, color: Color32, rect: Rect, alpha: f32) {
+    let key = format!("ghost/{}/{}", buddy.species.word(), hex(color));
+    let pose = Pose { alpha, ..Pose::default() };
+    sprite::paint_pixels(painter, &key, rect.width() * 0.4, rect, pose, |[side, _]| {
+        let young = Dressed { stage: Stage::Hatchling, ..Dressed::plain(buddy) };
+        let (mut rgba, _) = buddy3d::picture(&young, side, false, None)?;
+        for p in rgba.as_chunks_mut::<4>().0 {
+            // Its own light and dark, faintly.
+            let light = 0.45 + 0.55 * f32::from(p[0].max(p[1]).max(p[2])) / 255.0;
+            let a = f32::from(p[3]) / 255.0;
+            *p = [color.r(), color.g(), color.b(), 255].map(|c| (f32::from(c) * light * a) as u8);
+        }
+        Some(rgba)
     });
 }
 
 /// A frozen stage in `rect` (square). `crack`: how much the player's pointer
 /// has cracked the ice, 0 to 1. `strain`: 0, or up to 1 just before it bursts.
-pub fn paint_frozen(painter: &Painter, species: Species, rect: Rect, signal: Signal, crack: f32, strain: f32) {
+pub fn paint_frozen(painter: &Painter, buddy: Buddy, rect: Rect, signal: Signal, crack: f32, strain: f32) {
     let k = rect.width() / 100.0;
     let shake = if strain > 0.0 { (noise(signal.seed, signal.tick, 50) - 0.5) * 7.0 * strain } else { 0.0 };
     let rect = rect.translate(vec2(shake, 0.0));
@@ -114,7 +122,7 @@ pub fn paint_frozen(painter: &Painter, species: Species, rect: Rect, signal: Sig
         let slip = (noise(signal.seed, signal.tick, 20 + i) - 0.5) * 20.0 * k * wild;
         let split = (1.6 + 2.4 * noise(signal.seed, signal.tick, 40 + i)) * k * wild;
         for (x, color, a) in [(-split, crate::pal::error(), 1.0), (split, crate::pal::cyan(), 1.0), (0.0, crate::pal::violet(), 0.7)] {
-            ghost(&painter, species, color, inner.translate(vec2(slip + x, 0.0)), alpha.min(1.0) * a);
+            ghost(&painter, buddy, color, inner.translate(vec2(slip + x, 0.0)), alpha.min(1.0) * a);
         }
     }
     // Scanlines, in the ground's colour.

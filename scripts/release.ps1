@@ -36,8 +36,13 @@ param(
     [string] $Events = "",
     # For trial runs: don't install Banada Admin, and restart a test server, not the real one.
     [switch] $NoInstall,
-    [string] $ServerTask = "BanadaServer"
+    [string] $ServerTask = "BanadaServer",
+    # Without it the release is for the owner's PCs only: published beside the site, into
+    # <workspace>\private, which the site server hands to no one else. A test build
+    # (-ServerUrl) from release-now.ps1 goes the same way; one run by hand does not.
+    [switch] $Everyone
 )
+$Private = -not $Everyone -and (-not $ServerUrl -or $ServerTask -eq "BanadaServerTest")
 
 # Not "Stop": cargo writes progress to stderr, which Windows PowerShell 5.1
 # would treat as an error. Every step checks $LASTEXITCODE instead.
@@ -140,14 +145,21 @@ Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $portable -Force
 Remove-Item -Recurse -Force $stage
 
 Write-Step "publish"
+$publishTo = $Site
+if ($Private) {
+    & $admin owner-pc --site $Site --this-pc
+    if ($LASTEXITCODE -ne 0) { Fail "no PC is marked as yours, so nothing was published" }
+    $publishTo = Join-Path (Split-Path -Parent ([System.IO.Path]::GetFullPath($Site))) "private"
+}
 # 5. Publish into the site (signed latest.json). Refuses a key that doesn't
 #    match the public key built into the app.
-& $admin release --site $Site --version $Version --notes $Notes --installer $installer --portable $portable `
+& $admin release --site $publishTo --version $Version --notes $Notes --installer $installer --portable $portable `
     --key $Key --public-key-file $pubkeyFile
 if ($LASTEXITCODE -ne 0) { Fail "banada-admin release failed" }
-Write-Mark "published" @{ version = $Version }
+$audience = if ($Private) { "me" } else { "everyone" }
+Write-Mark "published" @{ version = $Version; audience = $audience }
 
-Copy-Item (Join-Path $Site "app\latest.json"), (Join-Path $Site "app\latest.json.sig") $out
+Copy-Item (Join-Path $publishTo "app\latest.json"), (Join-Path $publishTo "app\latest.json.sig") $out
 
 # 6. The admin GUI, for the owner only (never in release-artifacts or the site).
 #    It is usually open while releasing (it serves the site), and Windows won't

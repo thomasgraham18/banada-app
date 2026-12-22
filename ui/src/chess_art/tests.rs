@@ -1,9 +1,5 @@
 use std::collections::HashMap;
 
-use banada_core::{
-    buddy::{Buddy, Glow},
-    chess::{Kind, Piece, Side},
-};
 use eframe::egui::{self, epaint::Primitive, pos2, vec2, Color32, Rect, TextureId};
 
 use super::*;
@@ -69,18 +65,12 @@ fn every_piece_draws() {
             for kind in KINDS {
                 for side in [Side::White, Side::Black] {
                     let piece = Piece { side, kind };
-                    let rgba = sprite::render([0.0, 0.0, 100.0, 100.0], &drawing(&set, piece), [64, 64]).expect("valid SVG");
+                    let rgba = picture(&set, piece, [64, 64], 3.0).expect("a picture");
                     assert!(rgba.chunks(4).filter(|p| p[3] > 0).count() > 300, "{piece:?}");
                 }
             }
         }
     }
-}
-
-#[test]
-fn bare_shapes_keep_open_lines_open() {
-    let shapes = r##"<path d="M0 0" fill="none" stroke="ACC" stroke-width="2"/><circle r="1" fill="currentColor" stroke="none"/>"##;
-    assert_eq!(bare(shapes), r#"<path d="M0 0" fill="none"/><circle r="1"/>"#);
 }
 
 #[test]
@@ -208,7 +198,7 @@ fn chess_pictures() {
         let s = size as f32;
         // Six kinds and a gap; four rows a theme; grey beside colour; then
         // every animal as king, the Walrus and Classic.
-        let (width, block) = (size * 13, size * 4 + 16);
+        let (width, block) = (size * 29, size * 4 + 16);
         let height = block * 2 + size * 8 + 32;
         let mut all = vec![[60.0; 3]; width * height];
         for (n, theme) in [Theme::Igloo, Theme::Daylight].into_iter().enumerate() {
@@ -239,7 +229,7 @@ fn chess_pictures() {
             let shot = canvas.shoot(width, size * 4, |p| {
                 for side in [Side::White, Side::Black] {
                     let row = usize::from(side == Side::Black) as f32;
-                    for i in 0..13 {
+                    for i in 0..29 {
                         let king = others.get(i).map_or(King::Walrus, King::Buddy);
                         let set = Set { kings: [king, king], classic: false, square: s };
                         let foot = square(p, i as f32 * s, row * s, s, (i + row as usize) % 2 == 1);

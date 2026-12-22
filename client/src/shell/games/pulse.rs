@@ -528,14 +528,7 @@ impl Pulse {
             kit::page_scroll(ui, |ui| {
                 nav = header(ui, Page::PolarPulse, "A music run over the ice", "Polar Pulse", desk.igloo.get(), &Who::of(desk.settings.get()));
                 let chosen = self.pick(desk.igloo.get());
-                let all: Vec<usize> = (0..nights().len()).collect();
-                grid(ui, &all, 220.0, 3, 150.0, |ui, rect, _, i| {
-                    if night_box(ui, rect, *i, *i == chosen, desk.igloo.get()) {
-                        self.chosen = Some(*i);
-                    }
-                });
-                ui.add_space(space::L);
-                let chosen = self.pick(desk.igloo.get());
+                // Over the Nights, so that they are in sight in the smallest window.
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = space::M;
                     if kit::primary_button(ui, &format!("Ride {}", nights()[chosen].name), true) {
@@ -556,6 +549,14 @@ impl Pulse {
                     format!("The first clear brings {} shells. Pearls are 25 each.", Shells::from(FIRST_CLEAR[chosen]).words())
                 };
                 ui.label(RichText::new(pays).font(text(14.0)).color(kit::pal::text()));
+                ui.add_space(space::M);
+                let all: Vec<usize> = (0..nights().len()).collect();
+                grid(ui, &all, 220.0, 3, 150.0, |ui, rect, _, i| {
+                    if night_box(ui, rect, *i, *i == chosen, desk.igloo.get()) {
+                        self.chosen = Some(*i);
+                        ui.ctx().request_repaint();
+                    }
+                });
                 ui.add_space(space::XL);
                 friends_board(ui, chosen, desk, friends, rides);
                 ui.add_space(space::XL);

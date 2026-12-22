@@ -7,7 +7,11 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+<!-- release: big -->
 ### Added
+- **Your buddy in 3D:** every buddy is a real character now, with its own shape at every age and moves of its own.
+  It breathes, sleeps, waves, shivers and does the one thing only its kind does. Hats, scarves and crowns are 3D too,
+  and Mr. Walrus has a face for every hand. The chess pieces are the buddies as well. Your buddy looks the same on the desktop, in the tray and on your postcard.
 - **The small games talk back:** buddy chatter and tells at every table, **Play again**, and Mr. Walrus rules on the worst moments.
 - **Kings of the Ice:** chess with your buddy as your king, on the Game Night page. Play a friend, or play against the
   buddies any time (go easy, their own game, try hard, or take on Mr. Walrus). Click a piece or drag it, watch each
@@ -24,23 +28,30 @@ Semantic Versioning.
 - **Cold Bluff:** hide your dice, bluff about them and call the liar, while your buddy struggles to keep a straight face.
 - **Snow Doodle:** draw in the snow while friends on a call guess the word.
 - **Icefall:** drop ice blocks and line up four, against a friend or a buddy. The winner's buddy dances on the pile.
-  Find it under Game Night.
+  Find it in Mr. Walrus's game room.
 - **Game Night:** pick an evening and the Banada bot posts it in Discord. Everyone's buddies gather round one table,
   you vote on Igloo Hold'em or Igloo 21, and the winner's buddy wears the Night Crown until the next one. Turning up
   and playing earns shells, and so does your first game against the buddies each day. Needs the new site server and bot.
 - **Play friends for shells:** a table of Cold Bluff or Whiteout can have a buy-in of 25, 50 or 100
   shells and the winners take the pot. Needs the new site server.
 - **Igloo 21 for the pot:** ten rounds against Mr. Walrus with the same bet for everyone; whoever ends furthest
-  ahead takes the shells the table put in. Find it under Game Night, or from the friends' table.
+  ahead takes the shells the table put in. Find it in Mr. Walrus's game room, or from the friends' table.
 
 ### Changed
 - Buddies grow up sooner: Fledgling in the first week, Grown in about a month (three weeks if you do a lot), Elder
   after half a year of days.
 - Banada can now count shells far past four billion.
 - **Mr. Walrus's help can't buy a seat** among friends, on any day, until those shells are spent.
+- The games menu is a row of picture tiles. Igloo 21, Igloo Hold'em and the table games are in Mr. Walrus's game room.
+- Polar Pulse: **Ride** and **Practice** are over the Night cards, in sight without scrolling.
+- The Snow Run and Pantry pages are titled by their names, like the other pages.
+- Tabs are filled boxes everywhere, in the Snow Market and Banada Panel too.
+- Your buddy's page has a line of its own in the sidebar, right under Home.
+- Home has a slim **Play** bar right under the bear, above your friends' village.
 
 ### Fixed
 - In the smallest window, **Request help** no longer covers the sidebar's last lines.
+- The folded sidebar's last icon is no longer cut off in the smallest window.
 - Igloo Hold'em: your speech bubble and the result no longer cover your cards, and the small table's words have room.
 - Snow Run's Igloo board shows names in the smallest window.
 - Igloo 21: tags, buddies and names at the friends' table no longer overlap in the smallest window.
@@ -60,6 +71,8 @@ Semantic Versioning.
 - Brick by Brick's "Early risers" memory now says five more snowmen each time it is picked, which is what it does.
 
 ### Behind the scenes
+- **Banada Admin, "Only me":** a release reaches only the owner's PCs until he gives it to everyone, so he can try it first.
+- **Banada Admin, closed for work:** one switch shuts Banada for everyone else with a message of his choosing, and keeps approvals, buddies, shells and saves.
 - Banada counts how your games go (hands, rolls, wins), kept on this PC only and sent nowhere.
 - **Banada Admin redone:** it looks like Banada, opens on Today (status, what needs you, release, the message),
   has a Setup page for set-once things, and Friends in tabs with filled boxes.

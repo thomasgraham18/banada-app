@@ -82,7 +82,7 @@ use crate::{
     error::{AdminError, Result},
     inbox,
     scan::is_link,
-    holdem, rooms, table, uploads,
+    holdem, private, rooms, table, uploads,
 };
 
 /// The port the Cloudflare Tunnel expects (`http://127.0.0.1:8787`).
@@ -361,6 +361,9 @@ struct Shared {
     inbox: Option<PathBuf>,
     /// The approved ids, when there is an inbox (usage) folder to read them from.
     access: Option<access::Cached>,
+    /// The owner's PCs and the "closed for work" switch (`private`), from the
+    /// same folder.
+    owner: Option<private::Cached>,
     /// Who the owner blocked, from the same folder.
     blocked: Option<block::Cached>,
     /// (hour since 1970, posts taken in it, per address), for
@@ -547,6 +550,7 @@ pub fn start(opts: ServerOptions, on_request: OnRequest) -> Result<ServerHandle>
         village_posts: Mutex::default(),
         hatch_posts: Mutex::default(),
         blocked: opts.inbox.as_ref().map(block::Cached::new),
+        owner: opts.inbox.as_ref().map(private::Cached::new),
         table: opts.inbox.as_ref().map(|dir| table::Live::open(dir, buddies::random)),
         table_posts: Mutex::default(),
         watching: AtomicUsize::new(0),
@@ -1043,6 +1047,44 @@ fn open_target(site: &Path, target: &Target) -> Option<(File, u64)> {
     open_plain_file(&path)
 }
 
+/// The same file from the private release, for the owner's PCs: its feed
+/// while it is newer than the public one, and any release file it holds.
+fn open_private(site: &Path, target: &Target) -> Option<(File, u64)> {
+    match target {
+        Target::AppFeed(_) => private::pending(site)?,
+        Target::AppFile(_) => return open_target(&private::dir_for_site(site), target),
+        _ => return None,
+    };
+    open_target(&private::dir_for_site(site), target)
+}
+
+/// Is this PC shut out by "closed for work"?
+fn shut_out(shared: &Shared, request: &tiny_http::Request) -> bool {
+    shared.owner.as_ref().is_some_and(|o| o.get().shuts_out(client_info(request).as_ref().map(|c| c.id.as_str())))
+}
+
+/// What still answers while closed: the pack list (it carries the message
+/// every version shows on Home), app updates, the doorbell, and what a PC
+/// tells the owner about trouble. Packs and what friends share do not.
+fn open_while_closed(method: &Method, url: &str) -> bool {
+    if *method == Method::Post {
+        return matches!(url, "/event" | "/report" | "/diag" | "/auth/signout");
+    }
+    // The shared tables can still be read, so a round already played is paid;
+    // nothing can be bet or joined (those are posts).
+    let table = url.split('?').next().is_some_and(|path| matches!(path, "/table" | "/holdem" | "/room"));
+    table
+        || url == "/status"
+        || url == "/wait"
+        || url.starts_with("/wait?")
+        || matches!(route(url), Some(Target::List(_) | Target::CatalogSig | Target::AppFeed(_) | Target::AppFile(_)))
+}
+
+/// Posts to Discord that would show others what only the owner has so far.
+fn hushed(site: &Path, owner: Option<&private::Cached>) -> bool {
+    owner.is_some_and(|o| o.get().closed) || private::pending(site).is_some()
+}
+
 // --------------------------------------------------------------- Ranges ---
 
 #[derive(Debug, PartialEq, Eq)]
@@ -1375,7 +1417,8 @@ fn stamp(shared: &Shared, key: &str) -> Stamp {
     };
     Stamp {
         catalog: changed(shared.site.join("catalog.json")),
-        app: changed(shared.site.join("app").join("latest.json")),
+        // A private release rings for everyone; only the owner's apps find it.
+        app: changed(shared.site.join("app").join("latest.json")) ^ changed(private::dir_for_site(&shared.site).join("app").join("latest.json")).rotate_left(17),
         gifts: shared.lineup.as_ref().map_or(0, |l| l.waiting_gifts(key)),
         // With the village's number: something used or built rings for everyone.
         visits: shared.lineup.as_ref().map_or(0, |l| l.waiting_visits(key)) ^ shared.village.as_ref().map_or(0, |v| v.serial().wrapping_mul(0x9e37_79b9_7f4a_7c15)),
@@ -1542,6 +1585,9 @@ fn night_news(shared: &Shared) {
     let (Some(dir), Some(access), Some(lineup)) = (&shared.inbox, &shared.access, &shared.lineup) else { return };
     let names = lineup.night_names(&people(shared, dir, access));
     let told = rooms.clone();
+    if hushed(&shared.site, shared.owner.as_ref()) {
+        return;
+    }
     crate::discord::night(dir, posts, names, move |at, message| told.announced(at, message));
 }
 
@@ -1964,7 +2010,11 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
             Post::Holdem => holdem_post(shared, lineup, &key, &pc, &body, &people),
             Post::Room => room_post(shared, lineup, &key, &pc, &body, &people),
             Post::Talk => crate::talk::post(shared.rooms.as_deref(), lineup, &key, &pc, &body, &people, now),
-            _ => lineup.post(&key, &pc, client.usage, &body, &people, now).inspect(|_| crate::discord::welcome(dir, lineup, &key, &people, now)),
+            _ => lineup.post(&key, &pc, client.usage, &body, &people, now).inspect(|_| {
+                if !hushed(&shared.site, shared.owner.as_ref()) {
+                    crate::discord::welcome(dir, lineup, &key, &people, now)
+                }
+            }),
         };
         night_news(shared);
         return match answered {
@@ -2020,6 +2070,12 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         let bytes = send(request, 403, head, &error_headers(), Body::Text("not allowed\n"), shared);
         return (403, bytes);
     }
+    // Closed for work: everyone but the owner's PCs.
+    if shut_out(shared, &request) && !open_while_closed(request.method(), request.url()) {
+        let head = *request.method() == Method::Head;
+        let bytes = send(request, 503, head, &error_headers(), Body::Text("closed for now\n"), shared);
+        return (503, bytes);
+    }
     let head = match request.method() {
         Method::Get => false,
         Method::Head => true,
@@ -2038,6 +2094,15 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
             return (405, bytes);
         }
     };
+    // What the app says while the site is closed to it.
+    if request.url() == "/status" {
+        let owner = shared.owner.as_ref().map(private::Cached::get).unwrap_or_default();
+        let closed = shut_out(shared, &request);
+        let text = serde_json::json!({ "closed": closed, "message": if closed { owner.closed_message() } else { "" } }).to_string();
+        let headers = [("Content-Type", "application/json; charset=utf-8".to_owned()), ("Cache-Control", "no-store".to_owned())];
+        let bytes = send(request, 200, head, &headers, Body::Text(&text), shared);
+        return (200, bytes);
+    }
     // Is there a way to sign in at all? The apps show nothing of it before.
     if let (Some(dir), "/auth/discord") = (&shared.inbox, request.url()) {
         let ready = accounts::SignInSettings::load(dir.parent().unwrap_or(dir)).is_set_up();
@@ -2076,7 +2141,18 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         let bytes = send(request, 403, head, &error_headers(), Body::Text(text), shared);
         return (403, bytes);
     }
-    let found = target.and_then(|t| open_target(&shared.site, &t).map(|f| (t, f)));
+    // The owner's PCs get a private release where there is one.
+    let owners = shared.owner.as_ref().is_some_and(|o| o.get().is_owner(client.as_ref().map(|c| c.id.as_str())));
+    let mut private_file = false;
+    let found = target.and_then(|t| {
+        if owners {
+            if let Some(f) = open_private(&shared.site, &t) {
+                private_file = true;
+                return Some((t, f));
+            }
+        }
+        open_target(&shared.site, &t).map(|f| (t, f))
+    });
     let Some((target, (file, size))) = found else {
         let bytes = send(request, 404, head, &error_headers(), Body::Text("not found\n"), shared);
         return (404, bytes);
@@ -2097,6 +2173,9 @@ fn answer(request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
         // Friends only: no cache on the way may keep it for someone else.
         Target::Music(_) | Target::MusicFile(_) => ("application/octet-stream", "private, no-store"),
     };
+    // Cloudflare caches .exe and .zip by itself: a private build kept there
+    // would be handed to anyone who guesses its name.
+    let cache = if private_file { "private, no-store" } else { cache };
     let mut headers: Vec<(&str, String)> = vec![
         ("Content-Type", content_type.into()),
         ("Cache-Control", cache.into()),

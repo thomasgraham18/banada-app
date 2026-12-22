@@ -56,6 +56,9 @@ Last updated: 2026-12-21. Read `agent.md` first for conventions and rules.
   (`scripts/icons.py`). The data folder stays `BanadaMods` (renaming it would orphan installs).
 
 ## Built, not released
+- **3D buddies and Mr. Walrus** (2026-12-22): replace the drawings everywhere, all models in the installer (9 MB). Left for
+  later: Admin's live 3D editor, the bot's posts using `assets/buddies/3d/` for the first twelve species, the villagers
+  (`model_files::Villager`) on the pages, more moves for games.
 - **Brick by Brick** (the idle game, 2026-12-21): all of the approved spec, client only. Built and tested on Linux
   only (with stand-ins for the Windows calls, not committed): try it on Windows before a release. Left out as
   the spec says: Snow Market things for the village, a desktop overlay. The away card can't say who dropped by

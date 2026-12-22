@@ -93,6 +93,7 @@ mod night;
 pub mod pack_details;
 mod pot;
 pub mod prism_sync;
+pub mod private;
 pub mod publish;
 pub mod release;
 pub mod rooms;

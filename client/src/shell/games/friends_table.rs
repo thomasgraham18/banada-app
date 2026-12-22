@@ -757,7 +757,7 @@ impl Baize<'_> {
         // The Walrus and the edge it leans on.
         let edge = y(0.23);
         let walrus_wide = h * 0.23 * 1.15;
-        igloo_art::paint_walrus(&painter, pos2(middle, edge), walrus_wide, face, Default::default());
+        igloo_art::paint_walrus(&painter, pos2(middle, edge), walrus_wide, face, super::at_the_table(ui, self.moves));
         kit::paint::neon_line(&painter, vec![pos2(rect.left() + 20.0, edge), pos2(rect.right() - 20.0, edge)], 3.0, kit::pal::violet());
         let left = middle + walrus_wide / 2.0 + 24.0;
         let galley = painter.layout(says, text(13.0), kit::pal::text(), (rect.right() - left - 36.0).min(260.0));

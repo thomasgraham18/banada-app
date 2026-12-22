@@ -16,7 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use banada_ui::{buddy, sprite};
+use banada_ui::{buddy, buddy3d, sprite::Play};
 
 pub mod safety;
 pub use safety::Reason;
@@ -122,33 +122,22 @@ pub struct Picture {
     pub under: i32,
 }
 
-/// The buddy `size` pixels high, mirrored or not, tipped `angle` degrees and
-/// squashed to `tall` (1 = as drawn), around its feet. A grown one is `size`;
-/// younger ones come out smaller, as at Home.
+/// The buddy `size` pixels high, looking right or (`left`) left, `t` seconds
+/// into a move. A grown one is `size`; younger ones come out smaller, as at
+/// Home.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub fn picture(d: &buddy::Dressed, size: f32, flip: bool, angle: f32, tall: f32) -> Option<Picture> {
+pub fn picture(d: &buddy::Dressed, size: f32, left: bool, play: Play, t: f64) -> Option<Picture> {
     let size = (size * d.relative_size()).round();
-    let pad = (size * 0.2).round();
-    let side = size + 2.0 * pad;
-    let feet = buddy::feet(d, size);
-    let (x, y) = (size / 2.0, size - feet);
-    let wide = (2.0 - tall) * if flip { -1.0 } else { 1.0 };
-    let body = format!(
-        r#"<filter id="glow" filterUnits="userSpaceOnUse" x="{edge}" y="{edge}" width="{side}" height="{side}" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="0" stdDeviation="{blur}" flood-color="{glow}"/></filter><g filter="url(#glow)"><g transform="translate({x} {y}) rotate({angle}) scale({wide} {tall}) translate(-{x} -{y})">{art}</g></g>"#,
-        edge = -pad,
-        blur = 4.0 * size / 96.0,
-        glow = sprite::hex(buddy::glow_color(d.buddy.glow)),
-        art = buddy::svg(d, 0.0, 0.0, size),
-    );
-    let side = side as u32;
-    let mut rgba = sprite::render([-pad, -pad, side as f32, side as f32], &body, [side, side])?;
-    // The faintest of the glow is dropped, so it doesn't swallow clicks.
+    let side = buddy3d::side(d, size);
+    let (mut rgba, size) = buddy3d::picture(d, side, left, Some((play, t)))?;
+    let under = (side as f32 - size) / 2.0 + buddy::feet(size);
+    // The faintest of its edge is dropped, so it doesn't swallow clicks.
     for pixel in rgba.as_chunks_mut::<4>().0 {
         if pixel[3] < 24 {
             pixel.fill(0);
         }
     }
-    Some(Picture { side, rgba, under: (pad + feet).round() as i32 })
+    Some(Picture { side, rgba, under: under.round() as i32 })
 }
 
 #[cfg(test)]
@@ -161,7 +150,7 @@ mod tests {
         let mut d = buddy::Dressed::plain(Buddy::of("x"));
         for stage in Stage::ALL {
             d.stage = stage;
-            let p = picture(&d, 128.0, true, 6.0, 0.9).unwrap();
+            let p = picture(&d, 128.0, true, Play::Walk, 0.3).unwrap();
             assert_eq!(p.rgba.len(), (p.side * p.side * 4) as usize);
             assert!(p.under > 0 && (p.under as u32) < p.side / 2, "{stage:?}");
             assert!(p.rgba.as_chunks::<4>().0.iter().any(|px| px[3] == 255), "{stage:?}");
