@@ -38,6 +38,7 @@ Semantic Versioning.
 
 ### Fixed
 - In the smallest window, **Request help** no longer covers the sidebar's last lines.
+- The folded sidebar's last icon is no longer cut off in the smallest window.
 - Igloo Hold'em: your speech bubble and the result no longer cover your cards, and the small table's words have room.
 - Snow Run's Igloo board shows names in the smallest window.
 - Igloo 21: tags, buddies and names at the friends' table no longer overlap in the smallest window.

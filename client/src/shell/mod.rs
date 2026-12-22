@@ -1213,14 +1213,14 @@ impl App {
                 nav = self.buddy.small_footer(ui, &self.settings, self.page == Page::Buddy).or(nav.take());
             }
             self.help.nav_icon(ui, &owner);
-            // The icons get what is left, and scroll rather than run into
-            // the buddy. All of them show, their section open or not.
-            let height = if low {
-                let each = ui.available_height() / entries.len() as f32 - ui.spacing().item_spacing.y;
-                each.clamp(NAV_ICON_MIN, height)
-            } else {
-                height
-            };
+            // The icons get what is left, close up to fit in it, and scroll
+            // rather than run into the buddy. All of them show, their section
+            // open or not.
+            let room = ui.available_height() / entries.len() as f32;
+            if room < height + ui.spacing().item_spacing.y {
+                ui.spacing_mut().item_spacing.y = 2.0;
+            }
+            let height = (room - ui.spacing().item_spacing.y).floor().clamp(NAV_ICON_MIN, height);
             ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                 egui::ScrollArea::vertical()
                     .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
@@ -2095,6 +2095,20 @@ mod tests {
         );
         // The buddy's line is lit from its games, in no section.
         assert!(in_entry(Page::SnowRun, Page::Buddy) && !in_entry(Page::SnowRun, Page::Home));
+    }
+
+    #[test]
+    fn a_long_buddy_name_is_cut_and_keeps_the_games() {
+        let ctx = egui::Context::default();
+        kit::setup(&ctx);
+        ctx.run_ui(Default::default(), |ui| {
+            ui.set_width(200.0);
+            assert_eq!(fit_games_label(ui, 2, "Biscuit"), "Biscuit & games");
+            let cut = fit_games_label(ui, 2, "Sir Biscuit of the Northern Ice");
+            assert!(cut.starts_with("Sir") && cut.ends_with("… & games"), "{cut}");
+        })
+        .textures_delta
+        .clear();
     }
 
     #[test]
