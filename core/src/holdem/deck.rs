@@ -95,7 +95,7 @@ impl Deck {
     }
 
     /// The next card. A full deck is far more than one hand needs.
-    pub(super) fn draw(&mut self) -> Option<Card> {
+    pub(crate) fn draw(&mut self) -> Option<Card> {
         self.cards.reveal_mut().pop()
     }
 }

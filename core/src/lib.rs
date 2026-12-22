@@ -31,6 +31,7 @@ pub mod manifest;
 pub mod minecraft;
 pub mod music;
 pub mod net;
+pub mod odds;
 pub mod paths;
 pub mod pc;
 pub mod pc_card;
