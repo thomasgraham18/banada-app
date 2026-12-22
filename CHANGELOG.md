@@ -8,6 +8,10 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- **Brick by Brick head start:** the first time you open it, Mr. Walrus leaves you a snowman and a small pile of
+  shells.
+- **Brick by Brick goals:** a "Next" line at the top says what is coming and how long it takes, and after time away
+  you see what your haul can buy. Collect takes you to it.
 - **Legend badges:** your level now has a badge of its own: a beast for every prestige, in a frame that goes from
   cracked ice to iron, steel and burning gold as you climb.
 - **Ranks:** buddies have military ranks, by the kind of animal and the level. Where there is room, a friend's
