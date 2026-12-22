@@ -55,7 +55,8 @@ fn votable() -> Vec<NightGame> {
 /// Local midnight today, for `now`.
 fn midnight(now: u64) -> u64 {
     let (.., hour, minute) = mccp_core::time::local(now);
-    now - (hour * 3600 + minute * 60 + now % 60)
+    // A test clock starts near 0, where this time zone's hour is more than has passed.
+    now.saturating_sub(hour * 3600 + minute * 60 + now % 60)
 }
 
 /// "Today 20:00", "Fri 3 Jan 20:00".
