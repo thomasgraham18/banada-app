@@ -12,7 +12,7 @@ use mccp_core::{
     mcprocess::{format_duration, State},
     mcstats::{self, Sample},
 };
-use banada_ui as kit;
+use banada_ui::{self as kit, neon};
 use eframe::egui::{self, RichText, Sense};
 
 use super::{backups, Do, McServerUi};
@@ -134,25 +134,25 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -
     let mut todo = None;
     let alive = page.alive();
     let loader = super::loader_of(page);
-    kit::card(ui, |ui| {
-        let ((), tps) = kit::split_row(
-            ui,
-            |ui| {
-                ui.label(RichText::new("Performance").font(bold(16.0)).color(kit::pal::text()));
-                match page.live.history.back() {
-                    Some((cpu, mem)) if alive => {
-                        ui.label(RichText::new(format!("CPU {cpu:.0} % · memory {}", human_size(*mem))).font(mono(13.0)).color(kit::pal::text()));
+    ui.scope(|ui| {
+        let running = page.state() == Some(State::Running);
+        let tps = neon::heading(ui, "Live", |ui| outline_button(ui, "Check TPS", running));
+        match page.live.history.back() {
+            Some((cpu, mem)) if alive => {
+                let players = page.players.online.names.len();
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 24.0;
+                    for (name, value) in [("CPU", format!("{cpu:.0} %")), ("Memory", human_size(*mem)), ("Players", players.to_string())] {
+                        ui.vertical(|ui| {
+                            kit::mono_label(ui, name, 11.0, kit::pal::muted(), 0.12);
+                            ui.label(RichText::new(value).font(bold(24.0)).color(kit::pal::text()));
+                        });
                     }
-                    _ if alive => {
-                        ui.label(RichText::new("Measuring…").color(kit::pal::muted()));
-                    }
-                    _ => {
-                        ui.label(RichText::new("Shown while the server runs.").color(kit::pal::muted()));
-                    }
-                }
-            },
-            |ui| outline_button(ui, "Check TPS", page.state() == Some(State::Running)),
-        );
+                });
+            }
+            _ if alive => neon::note(ui, "Measuring…"),
+            _ => neon::note(ui, "Shown while the server runs."),
+        }
         if tps {
             let cmd = mcstats::tps_command(loader);
             if let Some(p) = &page.process {
@@ -185,9 +185,14 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -
                 ui.label(RichText::new("20 ticks per second is full speed.").color(kit::pal::muted()));
             }
         }
+    });
+    todo
+}
 
-        // The daily restart.
-        ui.add_space(12.0);
+/// The daily restart.
+pub(super) fn schedule(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) {
+    let alive = page.alive();
+    ui.scope(|ui| {
         ui.horizontal(|ui| {
             kit::mono_label(ui, "Restart daily at", 11.0, kit::pal::muted(), 0.12);
             ui.add_space(12.0);
@@ -224,28 +229,20 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -
             ui.label(RichText::new(when).color(kit::pal::muted()));
         }
     });
-    todo
 }
 
-/// CPU (cyan) and memory (violet, against the memory limit) over the last few minutes.
+/// CPU and memory (against the memory limit) over the last few minutes.
 fn sparkline(ui: &mut egui::Ui, history: &VecDeque<(f32, u64)>, max_mb: u32) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 48.0), Sense::hover());
-    let painter = ui.painter();
-    painter.hline(rect.x_range(), rect.bottom(), egui::Stroke::new(1.0, look().line_soft));
     let n = history.len().max(2);
-    let x = |i: usize| rect.left() + rect.width() * i as f32 / (HISTORY.max(n) - 1) as f32;
     let mem_max = if max_mb > 0 { max_mb as f32 * 1024.0 * 1024.0 } else { history.iter().map(|h| h.1).max().unwrap_or(1) as f32 };
-    let cpu: Vec<egui::Pos2> = history.iter().enumerate().map(|(i, h)| egui::pos2(x(i), rect.bottom() - rect.height() * h.0 / 100.0)).collect();
-    let mem: Vec<egui::Pos2> = history
-        .iter()
-        .enumerate()
-        .map(|(i, h)| egui::pos2(x(i), rect.bottom() - rect.height() * (h.1 as f32 / mem_max).min(1.0)))
-        .collect();
-    painter.add(egui::Shape::line(mem, egui::Stroke::new(1.5, kit::pal::violet())));
-    painter.add(egui::Shape::line(cpu, egui::Stroke::new(1.5, kit::pal::cyan())));
-    ui.horizontal(|ui| {
-        kit::mono_label(ui, "CPU", 10.0, kit::pal::cyan(), 0.12);
-        ui.add_space(8.0);
-        kit::mono_label(ui, "Memory", 10.0, kit::pal::violet(), 0.12);
-    });
+    let cpu: Vec<f32> = history.iter().map(|h| h.0 / 100.0).collect();
+    let mem: Vec<f32> = history.iter().map(|h| h.1 as f32 / mem_max).collect();
+    for (name, values, color) in [("CPU, last 5 minutes", cpu, kit::pal::mint()), ("Memory, last 5 minutes", mem, kit::pal::cyan())] {
+        neon::note(ui, name);
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 48.0), Sense::hover());
+        let x = |i: usize| rect.left() + rect.width() * i as f32 / (HISTORY.max(n) - 1) as f32;
+        let line: Vec<egui::Pos2> = values.iter().enumerate().map(|(i, v)| egui::pos2(x(i), rect.bottom() - rect.height() * v.clamp(0.0, 1.0))).collect();
+        ui.painter().hline(rect.x_range(), rect.bottom(), egui::Stroke::new(1.0, look().line_soft));
+        ui.painter().add(egui::Shape::line(line, egui::Stroke::new(1.5, color)));
+    }
 }

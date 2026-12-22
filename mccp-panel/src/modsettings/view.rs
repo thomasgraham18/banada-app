@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use banada_ui as kit;
+use banada_ui::{self as kit, neon};
 use eframe::egui::{self, Align, Layout, RichText, Sense};
 use mccp_core::modconfig::{ConfigFile, Place, Setting, Value};
 
@@ -284,28 +284,42 @@ fn form(ui: &mut egui::Ui, open: &mut Open, words: &[String]) -> Option<Act> {
         return None;
     }
     let mut act = None;
-    let mut section: Option<String> = None;
+    // The settings by section, each section whole in one column.
+    let mut sections: Vec<(String, Vec<&Setting>)> = Vec::new();
     for s in shown.iter().take(MAX_ROWS) {
         let here = s.section();
-        if section.as_ref() != Some(&here) {
-            if section.is_some() {
-                ui.add_space(14.0);
-            }
-            if !here.is_empty() {
-                kit::section_label(ui, &here);
-                if let Some((_, help)) = parsed.sections.iter().find(|(name, _)| *name == here) {
+        match sections.last_mut() {
+            Some((name, list)) if *name == here => list.push(s),
+            _ => sections.push((here, vec![s])),
+        }
+    }
+    let gap = neon::column_gap();
+    let across = (((ui.available_width() + gap) / (460.0 + gap)) as usize).clamp(1, 3).min(sections.len().max(1));
+    let parts: Vec<_> = (0..across).map(|i| neon::column(1.0, i % 2)).collect();
+    neon::columns(ui, &parts, |ui, column| {
+        for (here, list) in sections.iter().skip(column).step_by(across) {
+            let mut rows = |ui: &mut egui::Ui| {
+                if let Some((_, help)) = parsed.sections.iter().find(|(name, _)| name == here) {
                     small(ui, help, kit::pal::muted());
                 }
+                for s in list {
+                    ui.push_id(&s.path, |ui| {
+                        if let Some(a) = setting_row(ui, open, s) {
+                            act = Some(a);
+                        }
+                    });
+                    neon::rule(ui);
+                }
+            };
+            if here.is_empty() {
+                rows(ui);
+            } else {
+                let count = list.len().to_string();
+                neon::fold(ui, here, here, &count, true, rows);
             }
-            section = Some(here);
+            ui.add_space(14.0);
         }
-        ui.push_id(&s.path, |ui| {
-            if let Some(a) = setting_row(ui, open, s) {
-                act = Some(a);
-            }
-        });
-        kit::divider(ui);
-    }
+    });
     if shown.len() > MAX_ROWS {
         ui.add_space(8.0);
         note(ui, format!("{} more: search to find them, or use the text view.", shown.len() - MAX_ROWS), kit::pal::muted());

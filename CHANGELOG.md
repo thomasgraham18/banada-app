@@ -8,6 +8,9 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- **Buddies fidget:** the fox, hare, lynx, polar bear, reindeer, sabertooth, mammoth, frost dragon, Fenrir,
+  Cerberus and griffin now and then look around, stretch and yawn, scratch or groom, shift their weight and
+  sniff the snow, at every age.
 - **Server panel, players:** everyone is on one list, so no name is typed twice. One press brings them to you,
   saves, freezes, kicks or bans them, plus fun buttons and a search of every server command.
 
@@ -19,6 +22,9 @@ Semantic Versioning.
 
 ### Changed
 
+- **Banada Admin and Banada Panel have a new layout.** Open columns that fill a wide screen, a glowing outline only
+  on what matters most, bigger on big screens, and a Compact switch. Buddies shows your friend's buddy big and
+  moving, Mods & files opens a pack beside its list, and the Server page shows whether it runs on every tab.
 - The rest of Banada has the new look: pages use two columns on a wide screen, corners are softly rounded, and buttons have more room around them.
 - Your shell total rolls like a counter: it climbs as shells come in and rolls down when you spend.
 - Banada Admin: pages rise in as you open them, buttons hop when pressed, and finished jobs fade in.

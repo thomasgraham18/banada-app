@@ -18,7 +18,7 @@ use mccp_core::{
     mcprocess::State,
     time::{file_stamp_now, format_utc},
 };
-use banada_ui as kit;
+use banada_ui::{self as kit, neon};
 use eframe::egui::{self, RichText};
 
 use super::{Do, McServerUi};
@@ -113,9 +113,8 @@ fn hours_label(hours: u32) -> String {
 
 /// The "Back up by itself" card.
 fn schedule_card(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) {
-    kit::card(ui, |ui| {
-        ui.label(RichText::new("Back up by itself").font(bold(16.0)).color(kit::pal::text()));
-        ui.add_space(6.0);
+    ui.scope(|ui| {
+        neon::heading(ui, "Back up by itself", |_| ());
         ui.horizontal(|ui| {
             kit::mono_label(ui, "How often", 11.0, kit::pal::muted(), 0.12);
             ui.add_space(12.0);
@@ -130,7 +129,7 @@ fn schedule_card(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) {
         if s.backup_hours == 0 {
             return;
         }
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             kit::mono_label(ui, "Keep the last", 11.0, kit::pal::muted(), 0.12);
             ui.add_space(12.0);
             if ui.add(egui::DragValue::new(&mut s.backup_keep).range(1..=200).speed(0.1)).changed() {
@@ -161,111 +160,115 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings, f
     if page.backups.list.is_none() {
         page.backups.list = Some(mcbackup::list_backups(folder));
     }
-    let b = &page.backups;
-    let busy = b.busy();
-
-    let ((), pressed) = kit::split_row(
-        ui,
-        |ui| {
-            kit::section_label(ui, "World backups");
-            ui.label(
-                RichText::new(format!(
-                    "Zips of the world \"{level}\" in {BACKUPS_FOLDER}. Safe while the server runs: it pauses saving for the moment it takes."
-                ))
-                .color(kit::pal::muted()),
-            );
-        },
-        |ui| {
-            let mut d = None;
-            if outline_button(ui, "Open folder", true) {
-                d = Some(BackupDo::OpenFolder);
-            }
-            if outline_button(ui, "Back up now", !busy) {
-                d = Some(BackupDo::Now);
-            }
-            d
-        },
-    );
-    if let Some(d) = pressed {
-        todo = Some(Do::Backup(d));
-    }
-    match &b.stage {
-        Stage::Saving { .. } => {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label(RichText::new("Waiting for the server to save the world…").color(kit::pal::text_body()));
-            });
-        }
-        Stage::Working => {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label(RichText::new("Working on the backup…").color(kit::pal::text_body()));
-            });
-        }
-        Stage::Idle => {}
-    }
-    ui.add_space(12.0);
-    schedule_card(ui, page, s);
-    ui.add_space(12.0);
-    let b = &page.backups;
-
-    if let Some(name) = &b.confirm_restore {
-        kit::card(ui, |ui| {
-            ui.label(RichText::new(format!("Put {name} back?")).font(bold(16.0)).color(kit::pal::text()));
-            ui.label(
-                RichText::new(format!(
-                    "The world as it is now moves to {BACKUPS_FOLDER}\\replaced-<time> (nothing is deleted), \
-                     and the backup takes its place."
-                ))
-                .color(kit::pal::text_body()),
-            );
-            ui.horizontal(|ui| {
-                if outline_button(ui, "Yes, restore", !alive && !busy) {
-                    todo = Some(Do::Backup(BackupDo::Restore(name.clone())));
-                }
-                if outline_button(ui, "Cancel", true) {
-                    todo = Some(Do::Backup(BackupDo::CancelRestore));
-                }
-            });
-            if alive {
-                ui.label(RichText::new("Stop the server first.").color(kit::pal::amber()));
-            }
-        });
-        ui.add_space(12.0);
-    }
+    let busy = page.backups.busy();
 
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        let list = b.list.as_deref().unwrap_or(&[]);
-        if list.is_empty() {
-            ui.label(RichText::new("No backups yet.").color(kit::pal::muted()));
-        }
-        for backup in list {
-            kit::divider(ui);
-            ui.add_space(6.0);
-            let when = backup
-                .modified
-                .and_then(|m| m.duration_since(UNIX_EPOCH).ok())
-                .map(|d| format_utc(d.as_secs()))
-                .unwrap_or_default();
-            let ((), restore) = kit::split_row(
-                ui,
-                |ui| {
-                    ui.label(RichText::new(&backup.file).font(kit::text_medium(14.0)).color(kit::pal::text()));
-                    let by = if mcbackup::is_auto(&backup.file, &level) { " · automatic" } else { "" };
-                    ui.label(RichText::new(format!("{when} · {}{by}", human_size(backup.size))).font(mono(11.0)).color(kit::pal::muted()));
-                },
-                |ui| kit::small_button(ui, "Restore", !alive && !busy),
-            );
-            if restore {
-                todo = Some(Do::Backup(BackupDo::ConfirmRestore(backup.file.clone())));
+        let parts = [neon::column(1.0, 0), neon::column(1.2, 1), neon::column(1.2, 1)];
+        neon::columns(ui, &parts, |ui, part| {
+            if part == 0 {
+                schedule_card(ui, page, s);
+                return;
             }
-            ui.add_space(6.0);
-        }
-        if !list.is_empty() {
-            kit::divider(ui);
-        }
+            let b = &page.backups;
+            let list = b.list.as_deref().unwrap_or(&[]);
+            if part == 2 {
+                neon::heading(ui, "Older", |_| ());
+                if list.len() <= NEWEST {
+                    neon::note(ui, "Nothing older.");
+                }
+                for backup in list.iter().skip(NEWEST) {
+                    row(ui, backup, &level, !alive && !busy, &mut todo);
+                }
+                return;
+            }
+            let (open, now) = neon::heading(ui, "World backups", |ui| {
+                // Right to left.
+                let now = outline_button(ui, "Back up now", !busy);
+                (outline_button(ui, "Open folder", true), now)
+            });
+            if open {
+                todo = Some(Do::Backup(BackupDo::OpenFolder));
+            }
+            if now {
+                todo = Some(Do::Backup(BackupDo::Now));
+            }
+            neon::note(
+                ui,
+                &format!("Zips of the world \"{level}\" in {BACKUPS_FOLDER}. Safe while the server runs: it pauses saving for the moment it takes."),
+            );
+            match &b.stage {
+                Stage::Saving { .. } => {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(RichText::new("Waiting for the server to save the world…").color(kit::pal::text_body()));
+                    });
+                }
+                Stage::Working => {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(RichText::new("Working on the backup…").color(kit::pal::text_body()));
+                    });
+                }
+                Stage::Idle => {}
+            }
+            if let Some(name) = &b.confirm_restore {
+                neon::panel(ui, kit::pal::amber(), |ui| {
+                    ui.label(RichText::new(format!("Put {name} back?")).font(bold(16.0)).color(kit::pal::text()));
+                    ui.label(
+                        RichText::new(format!(
+                            "The world as it is now moves to {BACKUPS_FOLDER}\\replaced-<time> (nothing is deleted), \
+                             and the backup takes its place."
+                        ))
+                        .color(kit::pal::text_body()),
+                    );
+                    ui.horizontal(|ui| {
+                        if outline_button(ui, "Yes, restore", !alive && !busy) {
+                            todo = Some(Do::Backup(BackupDo::Restore(name.clone())));
+                        }
+                        if outline_button(ui, "Cancel", true) {
+                            todo = Some(Do::Backup(BackupDo::CancelRestore));
+                        }
+                    });
+                    if alive {
+                        ui.label(RichText::new("Stop the server first.").color(kit::pal::amber()));
+                    }
+                });
+            }
+            if list.is_empty() {
+                neon::note(ui, "No backups yet.");
+            }
+            for backup in list.iter().take(NEWEST) {
+                row(ui, backup, &level, !alive && !busy, &mut todo);
+            }
+        });
     });
     todo
+}
+
+/// The newest backups sit in the middle column, the rest beside them.
+const NEWEST: usize = 8;
+
+fn row(ui: &mut egui::Ui, backup: &mccp_core::mcbackup::Backup, level: &str, can: bool, todo: &mut Option<Do>) {
+    let when = backup
+        .modified
+        .and_then(|m| m.duration_since(UNIX_EPOCH).ok())
+        .map(|d| format_utc(d.as_secs()))
+        .unwrap_or_default();
+    let ((), restore) = kit::split_row(
+        ui,
+        |ui| {
+            ui.vertical(|ui| {
+                ui.label(RichText::new(&backup.file).font(kit::text_medium(14.0)).color(kit::pal::text()));
+                let by = if mcbackup::is_auto(&backup.file, level) { " · automatic" } else { "" };
+                ui.label(RichText::new(format!("{when} · {}{by}", human_size(backup.size))).font(mono(11.0)).color(kit::pal::muted()));
+            });
+        },
+        |ui| kit::small_button(ui, "Restore", can),
+    );
+    if restore {
+        *todo = Some(Do::Backup(BackupDo::ConfirmRestore(backup.file.clone())));
+    }
+    neon::rule(ui);
 }
 
 pub(super) fn perform(page: &mut McServerUi, s: &Settings, what: BackupDo) {

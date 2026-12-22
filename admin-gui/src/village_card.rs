@@ -21,7 +21,11 @@ pub fn draw(ui: &mut egui::Ui, pots: &Result<Vec<PotLine>, Unreadable>) {
             );
             return;
         };
-        let across = if ui.available_width() >= 640.0 { 3 } else { 2 };
+        let across = match ui.available_width() {
+            w if w >= 640.0 => 3,
+            w if w >= 360.0 => 2,
+            _ => 1,
+        };
         for row in pots.chunks(across) {
             ui.columns(across, |columns| {
                 for (ui, line) in columns.iter_mut().zip(row) {
