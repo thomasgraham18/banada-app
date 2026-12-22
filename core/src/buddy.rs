@@ -16,6 +16,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     aura::Aura,
     pc_card::{lenient_news, lenient_pc, PackNews, PcCard},
+    jam::{lenient_jam, JamLink},
     song::{lenient_song, Song},
 };
 
@@ -487,6 +488,10 @@ pub struct CardPost {
     /// with `appear_offline`.
     #[serde(default, deserialize_with = "lenient_song", skip_serializing_if = "Option::is_none")]
     pub song: Option<Song>,
+    /// The Spotify Jam this player is hosting, shared with a press. Never
+    /// sent together with `appear_offline`.
+    #[serde(default, deserialize_with = "lenient_jam", skip_serializing_if = "Option::is_none")]
+    pub jam: Option<JamLink>,
     /// This app can take the owner's buddy edits (`Gift::edit`). The site
     /// keeps them from one that can't, which would count them as arrived.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -729,6 +734,9 @@ pub struct Friend {
     /// Only for someone who is `here` and chose to share it.
     #[serde(default, deserialize_with = "lenient_song", skip_serializing_if = "Option::is_none")]
     pub song: Option<Song>,
+    /// Only for someone who is `here` and hosting.
+    #[serde(default, deserialize_with = "lenient_jam", skip_serializing_if = "Option::is_none")]
+    pub jam: Option<JamLink>,
 }
 
 /// The site's answer to `POST /buddies`. A friend this version can't read
@@ -1094,7 +1102,7 @@ mod tests {
     #[test]
     fn a_lineup_skips_friends_it_cannot_read() {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
-        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None, crown: false, spot: vec![], at_table: false };
+        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false };
         let mut yeti = serde_json::to_value(&friend).unwrap();
         yeti["species"] = "yeti".into();
         let answer = serde_json::json!({ "friends": [friend, yeti] }).to_string();
@@ -1170,7 +1178,7 @@ mod tests {
             assert!(serde_json::from_str::<CardPost>(odd).unwrap().spot.is_empty(), "{odd}");
         }
         let card = Card { name: "Pixel".into(), buddy: Buddy::of("a"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
-        let friend = Friend { key: "k".into(), owner: "Sam".into(), card, here: true, status: None, pc: None, news: None, treats: false, at_table: false, song: None, spot: vec!["flag".into()], crown: false };
+        let friend = Friend { key: "k".into(), owner: "Sam".into(), card, here: true, status: None, pc: None, news: None, treats: false, at_table: false, song: None, jam: None, spot: vec!["flag".into()], crown: false };
         let mut answer = serde_json::to_value(&friend).unwrap();
         let read = |v: serde_json::Value| parse_lineup(serde_json::json!({ "friends": [v] }).to_string().as_bytes()).unwrap().remove(0);
         assert_eq!(read(answer.clone()), friend);

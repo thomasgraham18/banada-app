@@ -11,3 +11,4 @@ content-key*
 *.key
 # Local update-feed tests (scripts/release.ps1 into the example server).
 example-server/app/
+__pycache__/

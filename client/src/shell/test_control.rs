@@ -317,6 +317,24 @@ impl App {
                 self.friends.test_crown(first != Some("off"));
                 self.test_state()
             }
+            "jam" => {
+                self.need_buddy()?;
+                let link = "https://open.spotify.com/socialsession/uiTest";
+                match first {
+                    // Pasted as if the Share Jam button had been pressed.
+                    Some("host") => {
+                        self.jam.ask(std::time::Instant::now());
+                        self.jam.pasted(link, std::time::Instant::now());
+                    }
+                    Some("friend") => self.friends.test_jam(banada_core::jam::JamLink::parse(link))?,
+                    Some("off") => {
+                        self.jam.stop();
+                        self.friends.test_jam(None)?;
+                    }
+                    _ => return Err("jam <host|friend|off>, after friends <n>".into()),
+                }
+                self.test_state()
+            }
             "winter" => {
                 self.need_buddy()?;
                 self.wrapped.shown = true;

@@ -31,7 +31,12 @@ param(
     [Parameter(Mandatory = $true)] [string] $Notes,
     [string] $Key = "",
     [string] $Version = "",
-    [string] $ServerUrl = ""
+    [string] $ServerUrl = "",
+    # Where the steps and problems are written for release-now.ps1 and Banada Admin.
+    [string] $Events = "",
+    # For trial runs: don't install Banada Admin, and restart a test server, not the real one.
+    [switch] $NoInstall,
+    [string] $ServerTask = "BanadaServer"
 )
 
 # Not "Stop": cargo writes progress to stderr, which Windows PowerShell 5.1
@@ -39,6 +44,8 @@ param(
 $ErrorActionPreference = "Continue"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
+$script:EventsFile = $Events
+. (Join-Path $PSScriptRoot "release-steps.ps1")
 
 function Fail($message) {
     Write-Host "release failed: $message" -ForegroundColor Red
@@ -69,6 +76,7 @@ if ($ServerUrl) {
 if (-not (Test-Path $Notes)) { Fail "no release notes file at $Notes" }
 Write-Host "Releasing Banada $Version" -ForegroundColor Cyan
 
+Write-Step "build_app"
 # 2. Build. BANADA_SERVER_URL, BANADA_TEST_PUBKEY and BANADA_TEST_CONTENT_PUBKEY
 # are read at compile time.
 Remove-Item Env:BANADA_TEST_PUBKEY -ErrorAction SilentlyContinue
@@ -104,6 +112,7 @@ if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 New-Item -ItemType Directory -Force $out | Out-Null
 
 # 3. Installer.
+Write-Step "package"
 $iscc = @(
     (Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 6\ISCC.exe"),
     (Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"),
@@ -128,11 +137,13 @@ $portable = Join-Path $out "banada-$Version-portable.zip"
 Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $portable -Force
 Remove-Item -Recurse -Force $stage
 
+Write-Step "publish"
 # 5. Publish into the site (signed latest.json). Refuses a key that doesn't
 #    match the public key built into the app.
 & $admin release --site $Site --version $Version --notes $Notes --installer $installer --portable $portable `
     --key $Key --public-key-file $pubkeyFile
 if ($LASTEXITCODE -ne 0) { Fail "banada-admin release failed" }
+Write-Mark "published" @{ version = $Version }
 
 Copy-Item (Join-Path $Site "app\latest.json"), (Join-Path $Site "app\latest.json.sig") $out
 
@@ -141,6 +152,7 @@ Copy-Item (Join-Path $Site "app\latest.json"), (Join-Path $Site "app\latest.json
 #    overwrite a running exe but will rename it: move it aside first. The GUI
 #    keeps running from the old file until it is restarted. A failure here
 #    doesn't undo the release, which is already published.
+Write-Step "build_admin"
 $guiExe = Join-Path $root "target\release\banada-admin-gui.exe"
 $guiOld = Join-Path $root "target\release\banada-admin-gui.old.exe"
 if (Test-Path $guiExe) {
@@ -164,6 +176,7 @@ if ($LASTEXITCODE -eq 0) {
     $guiSetup = Join-Path $guiOut "banada-admin-$Version-setup.exe"
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $guiSetup)) {
         Write-Host "The release is published, but Banada Admin's installer didn't build." -ForegroundColor Yellow
+        Write-Problem "admin_build" "The release is out, but Banada Admin's installer didn't build."
     } else {
         # Update the installed Banada Admin now, unless it is open (it may be
         # running the Minecraft server, or this release): then its own
@@ -171,10 +184,12 @@ if ($LASTEXITCODE -eq 0) {
         $installed = Join-Path $env:LOCALAPPDATA "Programs\Banada Admin\banada-admin-gui.exe"
         $open = Get-Process banada-admin-gui -ErrorAction SilentlyContinue |
             Where-Object { $_.Path -and ($_.Path -ieq $installed) }
-        if ($open) {
+        if ($NoInstall) {
+            Write-Host "Banada Admin was not installed (a trial run)." -ForegroundColor Green
+        } elseif ($open) {
             Write-Host "Banada Admin is open: use its 'Restart to update' to move to $Version." -ForegroundColor Green
         } else {
-            $p = Start-Process $guiSetup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
+            $p = Start-Process $guiSetup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/NOCLOSEAPPLICATIONS" -Wait -PassThru
             if ($p.ExitCode -eq 0) {
                 Write-Host "Banada Admin $Version is installed (Start menu and desktop)." -ForegroundColor Green
             } else {
@@ -184,16 +199,21 @@ if ($LASTEXITCODE -eq 0) {
     }
 } else {
     Write-Host "The release is published, but the admin GUI didn't build. Run: cargo build --release -p banada-admin-gui" -ForegroundColor Yellow
+    Write-Problem "admin_build" "The release is out, but Banada Admin didn't build. Run: cargo build --release -p banada-admin-gui"
 }
 
 # 7. The standalone server (banada-server.exe), if it is installed on this PC:
 #    swap in the freshly built exe and restart it. A failure here doesn't undo
 #    the release. First-time setup: .\scripts\install-server.ps1 -Site <site>
 $serverExe = Join-Path $root "target\release\banada-server.exe"
-if ((Get-ScheduledTask -TaskName "BanadaServer" -ErrorAction SilentlyContinue) -and (Test-Path $serverExe)) {
-    try { & (Join-Path $PSScriptRoot "install-server.ps1") -Exe $serverExe } catch { Write-Host $_ -ForegroundColor Red; $global:LASTEXITCODE = 1 }
+if ((Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) -and (Get-ScheduledTask -TaskName $ServerTask -ErrorAction SilentlyContinue) -and (Test-Path $serverExe)) {
+    Write-Step "server"
+    try { & (Join-Path $PSScriptRoot "install-server.ps1") -Exe $serverExe -TaskName $ServerTask } catch { Write-Host $_ -ForegroundColor Red; $global:LASTEXITCODE = 1 }
     if ($LASTEXITCODE -ne 0) {
         Write-Host "The release is published, but the server didn't restart. Run .\scripts\install-server.ps1" -ForegroundColor Yellow
+        Write-Problem "server" "The release is out, but the site server didn't restart. Run scripts\install-server.ps1."
+    } else {
+        Write-Mark "server_ok"
     }
 }
 

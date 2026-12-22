@@ -19,6 +19,13 @@
   If it stops after the tag but before publishing, running it again offers to finish
   that same version.
 
+  Banada Admin's Release card runs this same script, without a window, one -Admin step at a
+  time. Each run has a folder (-RunDir): "plan" writes plan.json there (what would ship and
+  the versions offered), the owner confirms in Admin, Admin writes request.json, "run" reads
+  it and releases exactly that, or stops if anything changed. events.jsonl says how it is
+  going. "undo" puts the files back after a run that was cut off before it committed, and
+  "finish" redoes what is left after publishing.
+
 .EXAMPLE
   .\scripts\release-now.ps1 -Preview     # only print what would ship and be posted; changes nothing
 .EXAMPLE
@@ -31,7 +38,12 @@ param(
     [switch] $Preview,
     [switch] $MakeShortcut,
     # For trying the script in a scratch clone: no window, no "press Enter", no Discord post.
-    [switch] $Unattended
+    [switch] $Unattended,
+    [ValidateSet("", "plan", "run", "undo", "finish")] [string] $Admin = "",
+    [string] $RunDir = "",
+    # For trying a whole release in a scratch clone: a test key, no GitHub, bot or Discord,
+    # nothing installed. Needs a scratch -Site and a -Live on this PC.
+    [switch] $Scratch
 )
 
 # Not "Stop": git, cargo and docker write progress to stderr. $LASTEXITCODE is checked instead.
@@ -40,19 +52,45 @@ $ErrorActionPreference = "Continue"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 if ($Unattended -and -not $PSBoundParameters.ContainsKey("Site")) { Write-Host "-Unattended needs a scratch -Site."; exit 1 }
+if ($Admin -and ($Unattended -or $Preview -or $MakeShortcut)) { Write-Host "-Admin goes by itself."; exit 1 }
+if ($Admin -and -not (Test-Path $RunDir -PathType Container)) { Write-Host "-Admin needs the folder of its run (-RunDir)."; exit 1 }
+# release.ps1 looks for what it built in the repository's own target folder.
+Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue
+. (Join-Path $PSScriptRoot "release-steps.ps1")
+if ($Admin) {
+    $RunDir = (Resolve-Path $RunDir).Path
+    $script:EventsFile = Join-Path $RunDir "events.jsonl"
+    # No window to ask in: anything that would prompt fails instead.
+    $env:GIT_TERMINAL_PROMPT = "0"
+    $env:GCM_INTERACTIVE = "never"
+    $env:GH_PROMPT_DISABLED = "1"
+}
 $utf8 = New-Object System.Text.UTF8Encoding $false
 $today = Get-Date -Format "yyyy-MM-dd"
 
 function Finish([int] $code) {
-    if (-not ($Unattended -or $Preview)) { Write-Host ""; Read-Host "Press Enter to close" | Out-Null }
+    if (-not ($Unattended -or $Preview -or $Admin)) { Write-Host ""; Read-Host "Press Enter to close" | Out-Null }
     exit $code
 }
-function Stop-Here($message) {
+function End-Run([string] $result, [string] $code, [string] $text) {
+    if ($Admin) { Write-Event "end" @{ result = $result; code = $code; text = $text } }
+}
+function Stop-Here($message, [string] $code = "") {
     Write-Host ""
     Write-Host "Stopped: $message" -ForegroundColor Red
+    End-Run "stopped" $code $message
     Finish 1
 }
-function Step($text) { Write-Host ""; Write-Host "== $text" -ForegroundColor Cyan }
+function Step($text, [string] $id = "") { Write-Host ""; Write-Host "== $text" -ForegroundColor Cyan; if ($id) { Write-Step $id } }
+# Admin must always hear how a run ended, also when the script itself breaks.
+# Set while the version files are being edited.
+$script:setting = $false
+trap {
+    Write-Host $_ -ForegroundColor Red
+    if ($script:setting) { Undo-Version }
+    End-Run "stopped" "script" "The release script broke: $($_.Exception.Message)"
+    Finish 1
+}
 function Read-Text($file) { [System.IO.File]::ReadAllText((Join-Path $root $file)) }
 function Write-Text($file, $text) { [System.IO.File]::WriteAllText((Join-Path $root $file), $text, $utf8) }
 
@@ -69,11 +107,196 @@ if ($MakeShortcut) {
     exit 0
 }
 
+if ($Scratch) {
+    if (-not $PSBoundParameters.ContainsKey("Site") -or -not $PSBoundParameters.ContainsKey("Live")) { Stop-Here "-Scratch needs its own -Site and -Live." }
+    if ($Live -notmatch '^http://(127\.0\.0\.1|localhost)(:\d+)?$') { Stop-Here "-Scratch needs a -Live on this PC (http://127.0.0.1:<port>)." }
+    foreach ($url in @(git remote get-url origin) + @(git remote get-url --push --all origin)) {
+        if (-not (Test-Path "$url")) { Stop-Here "-Scratch wants a clone whose origin is a folder on this PC." }
+    }
+    if ($Live -match ':8787$') { Stop-Here "-Scratch refuses port 8787, the real site's server." }
+    if (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) {
+        $served = (Get-ScheduledTask -TaskName "BanadaServer" -ErrorAction SilentlyContinue).Actions.Arguments
+        if ("$served" -match '--site "([^"]+)"' -and [System.IO.Path]::GetFullPath($Site).TrimEnd('\') -ieq [System.IO.Path]::GetFullPath($Matches[1]).TrimEnd('\')) {
+            Stop-Here "-Scratch refuses the folder the real site server serves."
+        }
+    }
+    $real = Join-Path $env:USERPROFILE "Documents\banada-workspace"
+    if ([System.IO.Path]::GetFullPath($Site).StartsWith([System.IO.Path]::GetFullPath($real), [StringComparison]::OrdinalIgnoreCase)) {
+        Stop-Here "-Scratch refuses the real workspace."
+    }
+}
+# A run's events are written once: a request is never used twice.
+if ($Admin -eq "run") {
+    try { [System.IO.File]::Open($script:EventsFile, "CreateNew").Close() }
+    catch { Write-Host "This run was already started."; exit 1 }
+}
+function Start-Event { if ($Admin) { Write-Event "start" @{ run = (Split-Path -Leaf $RunDir); mode = $Admin } } }
+
+# One release at a time on this PC, however it was started. Held until this process ends.
+if (-not $Preview) {
+    $owner = if ($Admin) { Split-Path -Leaf $RunDir } else { "shortcut" }
+    $releaseLock = Lock-Release $root $owner
+    if (-not $releaseLock) {
+        # An undo or finish shares its file with the run that may be holding the lock.
+        if ($Admin -eq "undo" -or $Admin -eq "finish") { Write-Host "Another release is running."; exit 1 }
+        Start-Event
+        Stop-Here "another release is running on this PC. Wait for it to finish, then try again." "busy"
+    }
+}
+Start-Event
+
+# --- undo and finish: what a cut-off run left behind -------------------------------------
+
+$files = "CHANGELOG.md", "Cargo.toml", "Cargo.lock", "agent.md", "progress.md", "client/content_floor.txt"
+
+function Read-Events {
+    if (-not (Test-Path $script:EventsFile)) { return }
+    foreach ($line in [System.IO.File]::ReadAllLines($script:EventsFile)) {
+        try { ConvertFrom-Json $line } catch { }
+    }
+}
+
+if ($Admin -eq "undo") {
+    $mark = @(Read-Events | Where-Object { $_.event -eq "mark" -and $_.id -eq "files_set" })[-1]
+    if (-not $mark) { End-Run "done" "" "That release hadn't changed any files."; exit 0 }
+    $started = "$($mark.data.head)"
+    if ((git rev-parse HEAD) -ne $started) {
+        Stop-Here "$root has commits made after that release started (perhaps its own `"Release`" commit, not pushed). Nothing was changed: look at it with git log."
+    }
+    $dirty = @(git status --porcelain | ForEach-Object { $_.Substring(3) })
+    $others = @($dirty | Where-Object { $files -notcontains $_ })
+    # Cargo rewrites Cargo.lock by itself.
+    $edited = @($dirty | Where-Object { $files -contains $_ -and $_ -ne "Cargo.lock" } | Where-Object {
+        $was = $mark.data.hashes.$_
+        -not $was -or (Get-FileHash (Join-Path $root $_) -Algorithm SHA256).Hash -ne $was
+    })
+    # Cargo only rewrites it along with a version change.
+    if ($dirty -contains "Cargo.lock" -and $dirty -notcontains "Cargo.toml") { $edited += "Cargo.lock" }
+    if ($others.Count -or $edited.Count) {
+        Stop-Here "these files were changed by someone else since, so nothing was put back: $(($others + $edited) -join ', ')"
+    }
+    git restore --staged --worktree -- $files
+    if ($LASTEXITCODE -ne 0) { Stop-Here "git couldn't put the files back." }
+    Write-Mark "files_back"
+    End-Run "done" "" "The files are back as they were. Nothing was released."
+    exit 0
+}
+
+$problems = @()
+function Add-Problem([string] $id, [string] $text) {
+    $script:problems += $text
+    Write-Problem $id $text
+}
+
+# The live download check, and the website's copy on GitHub.
+function Check-Live($version, $temp) {
+    Step "Checking the live downloads" "live"
+    try {
+        $feed = Invoke-RestMethod -UseBasicParsing "$Live/app/latest.json" -Headers @{ "Cache-Control" = "no-cache" } -TimeoutSec 30
+        if ($feed.version -ne $version) { throw "the site says $($feed.version)" }
+        $ProgressPreference = "SilentlyContinue"
+        foreach ($part in $feed.installer, $feed.portable) {
+            $copy = Join-Path $temp $part.file
+            Invoke-WebRequest -UseBasicParsing "$Live/app/$($part.file)" -OutFile $copy -TimeoutSec 300
+            if ((Get-FileHash $copy -Algorithm SHA256).Hash -ne $part.sha256) { throw "$($part.file) isn't the file that was signed" }
+            Write-Host "  $($part.file) matches"
+            Remove-Item $copy
+        }
+        Write-Mark "live_ok"
+        return $true
+    } catch {
+        Add-Problem "live" "The live download check failed: $($_.Exception.Message)"
+        return $false
+    }
+}
+# The website's Download button gets the installer from GitHub.
+function Publish-GitHub($version) {
+    Step "Putting $version on GitHub" "github"
+    if ($Unattended -or $Scratch) { Write-Host "  skipped (a trial run)"; return }
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "publish-github.ps1") -Version $version | Tee-Object -Variable said | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+        $why = @($said | ForEach-Object { "$_" } | Where-Object { $_ -match '^GitHub upload failed: ' })[-1] -replace '^GitHub upload failed: ', ''
+        if ($why) { $why = " ($why)" }
+        Add-Problem "github" "The GitHub upload failed$why, so the website still downloads the version before."
+        Write-Host "  To try it by hand: scripts\publish-github.ps1 -Version $version"
+    } else { Write-Mark "github_done" }
+}
+
+function Tell-Discord($version, $notesFile) {
+    Step "Telling Discord" "discord"
+    & (Join-Path $PSScriptRoot "announce-app.ps1") -Site $Site -Version $version -NotesFile $notesFile -Preview:($Unattended -or $Scratch)
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  The release itself is fine; post it by hand if you like." -ForegroundColor Yellow
+        if ($Admin) { Write-Problem "discord" "Banada Bot didn't post the release in Discord. Post it by hand if you like." }
+    } else { Write-Mark "discord_done" }
+}
+
+if ($Admin -eq "finish") {
+    $start = @(Read-Events | Where-Object { $_.event -eq "mark" -and $_.id -eq "published" })[-1]
+    if (-not $start) { Stop-Here "that release never got as far as publishing. Check what's new and release again." }
+    $version = "$($start.data.version)"
+    $liveVersion = (Get-Content (Join-Path $Site "app\latest.json") -Raw -Encoding UTF8 | ConvertFrom-Json).version
+    if ($liveVersion -ne $version) { Stop-Here "the site is at $liveVersion now, not $version. Nothing was changed." "moved_on" }
+    $temp = Join-Path $env:TEMP "banada-release-$version"
+    New-Item -ItemType Directory -Force $temp | Out-Null
+
+    # What all the attempts so far left undone: a later one never forgets a failure.
+    $events = @(Read-Events)
+    $reached = @($events | Where-Object { $_.event -eq "step" } | ForEach-Object { $_.id })
+    function Has-Mark([string] $id) { @($events | Where-Object { $_.event -eq "mark" -and $_.id -eq $id }).Count -gt 0 }
+    function Problem-Of([string] $id) { @($events | Where-Object { $_.event -eq "problem" -and $_.id -eq $id })[-1] }
+    # Cut off inside release.ps1: nothing after publishing is known to have happened.
+    $cutShort = -not ($reached -contains "live")
+
+    $serverPending = $cutShort
+    foreach ($event in $events) {
+        if ($event.event -eq "problem" -and $event.id -eq "server") { $serverPending = $true }
+        if ($event.event -eq "mark" -and $event.id -eq "server_ok") { $serverPending = $false }
+    }
+    $serverExe = Join-Path $root "target\release\banada-server.exe"
+    $task = if ($Scratch) { "BanadaServerTest" } else { "BanadaServer" }
+    if ($serverPending -and (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) -and
+        (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) -and (Test-Path $serverExe)) {
+        Step "Updating the site server" "server"
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "install-server.ps1") -Exe $serverExe -TaskName $task | Out-Host
+        if ($LASTEXITCODE -ne 0) { Add-Problem "server" "The site server didn't restart." } else { Write-Mark "server_ok" }
+    }
+    $live_ok = $true
+    if (-not (Has-Mark "live_ok")) { $live_ok = Check-Live $version $temp }
+    if (-not (Has-Mark "github_done")) { Publish-GitHub $version }
+
+    # These can't be redone from here (or could post twice), so they stay said.
+    foreach ($id in "admin_build", "bot", "discord") {
+        $was = Problem-Of $id
+        if ($was) { Add-Problem $id "$($was.text)" }
+    }
+    if ($cutShort -and -not (Problem-Of "admin_build")) { Add-Problem "admin_build" "Banada Admin may not have been built. Run: cargo build --release -p banada-admin-gui" }
+    if ($reached -contains "bot" -and -not (Has-Mark "bot_done") -and -not (Problem-Of "bot")) { Add-Problem "bot" "Banada Bot may not have been updated." }
+
+    # Friends weren't told yet because the download didn't check out then.
+    if ($live_ok -and $reached -contains "discord" -and -not (Has-Mark "discord_done") -and -not (Problem-Of "discord")) {
+        Add-Problem "discord" "The release may not have been posted in Discord. Have a look there."
+    }
+    if ($live_ok -and -not ($reached -contains "discord")) {
+        $request = Join-Path $RunDir "request.json"
+        if (Test-Path $request) {
+            $notesFile = Join-Path $temp "notes.txt"
+            [System.IO.File]::WriteAllText($notesFile, "$(([System.IO.File]::ReadAllText($request, $utf8) | ConvertFrom-Json).notes)", $utf8)
+            Tell-Discord $version $notesFile
+        }
+    }
+    if ($problems.Count) { End-Run "problems" "" "Banada $version is out, but not everything worked." }
+    else { End-Run "done" "" "Banada $version is out." }
+    exit 0
+}
+
 # --- 1. Is it safe to start? -------------------------------------------------------------
 
 Write-Host "Checking what is ready to release..." -ForegroundColor Cyan
 
 function Other-Release {
+    # Not there on Linux, where scripts/test_release.py runs this.
+    if (-not (Get-Command Get-CimInstance -ErrorAction SilentlyContinue)) { return }
     Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
         $_.ProcessId -ne $PID -and (
             $_.Name -eq "ISCC.exe" -or
@@ -85,12 +308,17 @@ function Check-Clean {
     if ($LASTEXITCODE -ne 0) { Stop-Here "git can't read $root." }
     if ($dirty.Count) {
         Write-Host ($dirty -join "`n")
-        Stop-Here "the files above in $root have changes that aren't committed. Someone may still be working on them. Nothing was changed."
+        Stop-Here "these files in $root have changes that aren't committed: $(($dirty | ForEach-Object { $_.Substring(3) }) -join ', '). Someone may still be working on them. Nothing was changed." "dirty"
     }
 }
 
+if ($Admin) {
+    Write-Step "check"
+    $redirected = Folder-Redirected-To $env:LOCALAPPDATA
+    if ($redirected) { Stop-Here "Banada Admin was opened from inside another app, so new files would land in that app's private folder. Close it, open it from the Start menu, then release." "redirected" }
+}
 if (-not (Test-Path (Join-Path $Site "app\latest.json"))) { Stop-Here "no site at $Site." }
-if (Other-Release) { Stop-Here "another release is running on this PC. Wait for it to finish, then try again." }
+if (Other-Release) { Stop-Here "another release is running on this PC. Wait for it to finish, then try again." "busy" }
 Check-Clean
 if ((git branch --show-current) -ne "main") { Stop-Here "$root is on another branch than main, so someone is working in it. Nothing was changed." }
 git fetch --quiet --tags origin main
@@ -180,6 +408,7 @@ if ($resume) {
 } else {
     if (-not $commits.Count) {
         Write-Host "Nothing new: $liveVersion is live and main has no commits since." -ForegroundColor Green
+        End-Run "nothing" "" "Nothing new. $liveVersion is live."
         Finish 0
     }
     $v = [version]$cargoVersion
@@ -209,7 +438,7 @@ if ($resume) {
 # Banada Bot: a build is tagged banadabot:git-<commit>, so the running one says what it is.
 $botPlan = "Banada Bot: not found, left alone"
 $botNew = $false
-if (Test-Path (Join-Path $Bot "compose.yaml")) {
+if (-not $Scratch -and (Test-Path (Join-Path $Bot "compose.yaml"))) {
     git -C $Bot fetch --quiet origin main
     $botHead = git -C $Bot rev-parse --short=7 origin/main
     $running = docker inspect banadabot --format "{{.Image}}" 2>$null
@@ -233,6 +462,32 @@ if ($Preview) {
     Write-Host ""
     & (Join-Path $PSScriptRoot "announce-app.ps1") -Site $Site -Version $versions[$picked] -Notes $notes -Preview
     Finish 0
+}
+
+if ($Admin -eq "plan") {
+    $warnings = @()
+    # Better to find these out now than half way through.
+    git push --dry-run --quiet origin HEAD:refs/heads/main
+    if ($LASTEXITCODE -ne 0) { Stop-Here "git can't push to GitHub from here (is it signed in?). Nothing was changed." "push" }
+    if (-not $Scratch) {
+        $inno = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ }
+        if (-not $inno) { Stop-Here "Inno Setup 6 isn't installed (winget install --id JRSoftware.InnoSetup -e --scope user)." "inno" }
+        $gh = (Get-Command gh -ErrorAction SilentlyContinue).Source
+        if (-not $gh) { $gh = "$env:ProgramFiles\GitHub CLI\gh.exe" }
+        $signedIn = $false
+        if (Test-Path $gh) { & $gh auth status *> $null; $signedIn = $LASTEXITCODE -eq 0 }
+        if (-not $signedIn) { $warnings += "GitHub's command line tool isn't signed in, so the website's download would stay on the version before." }
+    }
+    $choices = @()
+    for ($i = 0; $i -lt $versions.Count; $i++) { $choices += @{ version = [string]$versions[$i]; label = [string]$labels[$i] } }
+    $plan = @{
+        protocol = 1; head = [string]$head; live_version = [string]$liveVersion; cargo_version = [string]$cargoVersion
+        resume = [bool]$resume; versions = @($choices); picked = [int]$picked; notes = [string]$notes
+        commits = @($commits | ForEach-Object { [string]$_ }); bot_plan = [string]$botPlan; warnings = @($warnings)
+    }
+    [System.IO.File]::WriteAllText((Join-Path $RunDir "plan.json"), (ConvertTo-Json $plan -Depth 5), $utf8)
+    End-Run "done" "" ""
+    exit 0
 }
 
 # --- The one question --------------------------------------------------------------------
@@ -300,7 +555,23 @@ function Ask {
     @{ Version = Typed-Version $pick.Text; Notes = $notesBox.Text.Trim() }
 }
 
-if ($Unattended) { $answer = @{ Version = $versions[$picked]; Notes = $notes } } else { $answer = Ask }
+# What the owner confirmed in Banada Admin, checked against what is there now.
+function Confirmed {
+    $file = Join-Path $RunDir "request.json"
+    if (-not (Test-Path $file)) { Stop-Here "nothing was confirmed. Nothing was changed." }
+    $request = [System.IO.File]::ReadAllText($file, $utf8) | ConvertFrom-Json
+    $age = (Now-Seconds) - [int64]$request.confirmed_at
+    if ($request.protocol -ne 1 -or $age -gt 600 -or $age -lt -60) { Stop-Here "that confirmation is too old. Check again. Nothing was changed." "changed" }
+    if ($request.head -ne $head -or $request.live_version -ne $liveVersion -or [bool]$request.resume -ne [bool]$resume) {
+        Stop-Here "something new was added to main, or another release happened. Nothing was released." "changed"
+    }
+    $typed = Typed-Version "$($request.version)"
+    if (-not $typed -or $typed -ne "$($request.version)") { Stop-Here "$($request.version) can't be released from here. Nothing was changed." "version" }
+    @{ Version = $typed; Notes = ("$($request.notes)" -replace "`r`n", "`n" -replace "`n", "`r`n").Trim() }
+}
+
+if ($Admin -eq "run") { $answer = Confirmed }
+elseif ($Unattended) { $answer = @{ Version = $versions[$picked]; Notes = $notes } } else { $answer = Ask }
 if (-not $answer) { Write-Host "Cancelled. Nothing was changed."; exit 0 }
 if (-not $answer.Notes) { Stop-Here "the notes are empty. Nothing was changed." }
 $version = $answer.Version
@@ -310,22 +581,33 @@ if (Other-Release) { Stop-Here "another release started meanwhile. Nothing was c
 Check-Clean
 git fetch --quiet origin main
 if ((git rev-parse HEAD) -ne $head -or (git rev-parse origin/main) -ne $head) {
-    Stop-Here "main changed while the window was open. Start again to see what is new. Nothing was changed."
+    Stop-Here "main changed while the window was open. Start again to see what is new. Nothing was changed." "changed"
 }
+Write-Event "version" @{ version = [string]$version }
 
 # --- 3 and 4. Version, checks, commit, tag, push -----------------------------------------
 
-$files = "CHANGELOG.md", "Cargo.toml", "Cargo.lock", "agent.md", "progress.md", "client/content_floor.txt"
 $temp = Join-Path $env:TEMP "banada-release-$version"
 New-Item -ItemType Directory -Force $temp | Out-Null
 $notesFile = Join-Path $temp "notes.txt"
 [System.IO.File]::WriteAllText($notesFile, $answer.Notes, $utf8)
 
-# Only ever puts back these files, which were clean before.
-function Undo-Version { git restore --staged --worktree -- $files }
+# Only ever puts back these files, which were clean before, and leaves one that somebody
+# else has edited since this script wrote it.
+$script:written = @{}
+function Edited-Since {
+    @($script:written.Keys | Where-Object { $_ -ne "Cargo.lock" -and (Get-FileHash (Join-Path $root $_) -Algorithm SHA256).Hash -ne $script:written[$_] })
+}
+function Undo-Version {
+    $theirs = @(Edited-Since)
+    git restore --staged --worktree -- @($files | Where-Object { $theirs -notcontains $_ })
+    if ($theirs.Count) { Write-Host "Left as somebody else has it now: $($theirs -join ', ')" -ForegroundColor Yellow }
+    else { Write-Mark "files_back" }
+    $script:setting = $false
+}
 
 if (-not $resume) {
-    Step "Setting the version to $version"
+    Step "Setting the version to $version" "version"
     $headline = (($answer.Notes -split "\r?\n" | ForEach-Object { ($_ -replace '^\s*-\s*', '').Trim().TrimEnd('.') } | Where-Object { $_ }) -join "; ")
     # Literal replacements: the text may hold a "$".
     function Swap($file, $pattern, [scriptblock] $with) {
@@ -334,6 +616,7 @@ if (-not $resume) {
         if (-not $m.Success) { Undo-Version; Stop-Here "$file doesn't look as expected, so the version couldn't be set. Nothing was released." }
         Write-Text $file ($text.Substring(0, $m.Index) + (& $with $m) + $text.Substring($m.Index + $m.Length))
     }
+    $script:setting = $true
     $entry = if ($unreleased) { "" } else { "### Changed`r`n" + (($commits | ForEach-Object { "- $_" }) -join "`r`n") + "`r`n`r`n" }
     Swap "Cargo.toml" '(?m)^version\s*=\s*"[^"]+"' { "version = `"$version`"" }
     Swap "CHANGELOG.md" '(?m)^## \[Unreleased\][^\r\n]*\r?\n(\r?\n)*' { "## [Unreleased]`r`n`r`n## [$version] - $today`r`n`r`n$entry" }
@@ -348,22 +631,36 @@ if (-not $resume) {
         if ($issued -gt 0) { Swap "client/content_floor.txt" '\d+' { "$issued" } }
     }
 
-    Step "Running every test (a few minutes)"
+    function Mark-Files {
+        $hashes = @{}
+        foreach ($file in $files) {
+            $path = Join-Path $root $file
+            if (Test-Path $path) { $hashes[$file] = (Get-FileHash $path -Algorithm SHA256).Hash }
+        }
+        $script:written = $hashes
+        Write-Mark "files_set" @{ head = [string]$head; hashes = $hashes }
+    }
+    Mark-Files
+    $script:setting = $false
+
+    Step "Running every test (a few minutes)" "tests"
     cargo test --workspace -j 2
     if ($LASTEXITCODE -ne 0) { Undo-Version; Stop-Here "a test failed (see above). Nothing was released, and the files are back as they were." }
-    Step "Running clippy"
+    Step "Running clippy" "clippy"
     cargo clippy --workspace --all-targets -j 2 -- -D warnings
     if ($LASTEXITCODE -ne 0) { Undo-Version; Stop-Here "clippy has a warning or an error (see above). Nothing was released, and the files are back as they were." }
 
     # Another thread may have edited the checkout during the tests; that must not ship.
     $others = @(git status --porcelain | Where-Object { $files -notcontains $_.Substring(3) })
+    $theirs = @(Edited-Since)
+    if ($theirs.Count) { $others += $theirs }
     if ($others.Count -or (git rev-parse HEAD) -ne $head) {
         Write-Host ($others -join "`n")
         Undo-Version
         Stop-Here "someone changed the checkout during the tests. Nothing was released."
     }
 
-    Step "Committing, tagging and pushing $version"
+    Step "Committing, tagging and pushing $version" "push"
     $message = Join-Path $temp "commit.txt"
     [System.IO.File]::WriteAllText($message, "Release $version`n`n$headline.`n", $utf8)
     git add -- $files
@@ -378,46 +675,38 @@ if (-not $resume) {
         Undo-Version
         Stop-Here "the push to GitHub failed (see above). Nothing was released, and the files are back as they were."
     }
+    Write-Mark "pushed"
 }
 
 # --- 5. Build and publish ----------------------------------------------------------------
 
 Step "Building and publishing $version (about 6 minutes)"
 Check-Clean
-& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "release.ps1") -Site $Site -Notes $notesFile
+# release.ps1 reports its steps and problems into an events file, Admin's or one of our own.
+$events = $script:EventsFile
+if (-not $events) { $events = Join-Path $temp "events.jsonl"; Remove-Item $events -ErrorAction SilentlyContinue }
+$release = @("-Site", $Site, "-Notes", $notesFile, "-Events", $events)
+if ($Scratch) {
+    $release += @("-ServerUrl", $Live, "-NoInstall", "-ServerTask", "BanadaServerTest")
+}
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "release.ps1") @release
 if ($LASTEXITCODE -ne 0) {
-    Stop-Here "$version is tagged on GitHub but NOT published (see above). Friends still get $liveVersion. Click the shortcut again to finish it."
+    Stop-Here "$version is tagged on GitHub but NOT published (see above). Friends still get $liveVersion. Release it again to finish it."
+}
+if (Test-Path $events) {
+    foreach ($line in [System.IO.File]::ReadAllLines($events)) {
+        try { $event = ConvertFrom-Json $line } catch { continue }
+        if ($event.event -eq "problem") { $problems += [string]$event.text }
+    }
 }
 
 # --- 6. Live check and Banada Bot --------------------------------------------------------
 
-$problems = @()
-$live_ok = $false
-Step "Checking the live downloads"
-try {
-    $feed = Invoke-RestMethod -UseBasicParsing "$Live/app/latest.json" -Headers @{ "Cache-Control" = "no-cache" } -TimeoutSec 30
-    if ($feed.version -ne $version) { throw "the site says $($feed.version)" }
-    $ProgressPreference = "SilentlyContinue"
-    foreach ($part in $feed.installer, $feed.portable) {
-        $copy = Join-Path $temp $part.file
-        Invoke-WebRequest -UseBasicParsing "$Live/app/$($part.file)" -OutFile $copy -TimeoutSec 300
-        if ((Get-FileHash $copy -Algorithm SHA256).Hash -ne $part.sha256) { throw "$($part.file) isn't the file that was signed" }
-        Write-Host "  $($part.file) matches"
-        Remove-Item $copy
-    }
-    $live_ok = $true
-} catch { $problems += "The live download check failed: $($_.Exception.Message)" }
-
-# The website's Download button gets the installer from GitHub.
-Step "Putting $version on GitHub"
-if ($Unattended) { Write-Host "  skipped (-Unattended)" }
-else {
-    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "publish-github.ps1") -Version $version
-    if ($LASTEXITCODE -ne 0) { $problems += "The GitHub upload failed (see above), so the website still downloads the version before. Run scripts\publish-github.ps1 -Version $version." }
-}
+$live_ok = Check-Live $version $temp
+Publish-GitHub $version
 
 if ($botNew) {
-    Step "Updating Banada Bot"
+    Step "Updating Banada Bot" "bot"
     git -C $Bot merge --quiet --ff-only origin/main
     $ok = $LASTEXITCODE -eq 0 -and (git -C $Bot rev-parse --short=7 HEAD) -eq $botHead
     if ($ok) {
@@ -433,22 +722,21 @@ if ($botNew) {
     if ($ok) {
         docker tag banadabot:latest "banadabot:git-$botHead"
         Write-Host "  Banada Bot $botHead is running"
-    } else { $problems += "Banada Bot wasn't updated properly (see above). The old one is kept as banadabot:before-$version." }
+        Write-Mark "bot_done"
+    } else { Add-Problem "bot" "Banada Bot wasn't updated properly (see above). The old one is kept as banadabot:before-$version." }
 }
 
 # Last, so the bot is the new one. Friends are only told about a download that works, and a
 # post that fails is no reason to call the release failed.
-if ($live_ok) {
-    Step "Telling Discord"
-    & (Join-Path $PSScriptRoot "announce-app.ps1") -Site $Site -Version $version -NotesFile $notesFile -Preview:$Unattended
-    if ($LASTEXITCODE -ne 0) { Write-Host "  The release itself is fine; post it by hand if you like." -ForegroundColor Yellow }
-}
+if ($live_ok) { Tell-Discord $version $notesFile }
 
 Write-Host ""
 if ($problems.Count) {
     Write-Host "Banada $version is published, but:" -ForegroundColor Yellow
     $problems | ForEach-Object { Write-Host "  $_" -ForegroundColor Yellow }
+    End-Run "problems" "" "Banada $version is out, but not everything worked."
     Finish 1
 }
 Write-Host "Banada $version is out." -ForegroundColor Green
+End-Run "done" "" "Banada $version is out."
 Finish 0
