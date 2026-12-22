@@ -21,7 +21,7 @@ pub const REPLAYS_A_DAY: u32 = 50;
 pub const FIRST_CLEAR: [u32; 6] = [100, 150, 200, 250, 325, 400];
 pub const FISH_A_SARDINE: u32 = 25;
 pub const SARDINES_A_DAY: u32 = 3;
-/// The Old Walrus helps out below this, once a day.
+/// Mr. Walrus helps out below this, once a day.
 pub const WALRUS_BELOW: u32 = 25;
 /// And tops the purse up to this.
 pub const WALRUS_TO: u32 = 50;
@@ -290,7 +290,7 @@ pub fn fished(save: &mut IglooSave, fish: u32) -> u32 {
     got
 }
 
-/// The Old Walrus slides over some shells: once a day, to somebody who is
+/// Mr. Walrus slides over some shells: once a day, to somebody who is
 /// out of them and has nothing on the table.
 pub fn walrus_would_help(save: &IglooSave) -> bool {
     save.total() < WALRUS_BELOW && !save.today.walrus && !save.table.playing()
