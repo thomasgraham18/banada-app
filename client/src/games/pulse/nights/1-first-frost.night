@@ -2,47 +2,100 @@
 night First Frost
 bpm 100
 key A minor
+kit lead=bell lead2=glass chords=softsaw bass=sub arp=glass cue=bell
+swing 0.18
+echo 6 0.38
+reverb 0.28
 
-tune A
-chords Am F C G
-lead 5...3...|6...5.3.|5...3...|2.......
-bass 1...1.5.
-drum k...s...
-arp  1.3.5.3.
+# "first light": the hook alone, then the band arrives a piece at a time.
+tune intro
+chords Fmaj7 G Am7 Em7
+lead 5..8..a.-...9.8.|9.....7.4..-....|5..8..a.-...b.a.|9.......7...-...
+drum k...k...
+drum ......m.
 
-tune B
-chords F G Am Am
-lead 6.5.3.1.|2.3.5...|8.7.5.3.|5.......
-bass 1...1.5.
-drum k.h.s.h.
-arp  1.3.5.3.
+tune verse
+chords Fmaj7 G Am7 Em7
+lead 5..8..a.-...9.8.|9.....7.4..-..57|8.....5.3.-...5.|7.......-.......
+bass 1__.....|..1_..5_|1__.....|..1_5_8_
+drum k...k...
+drum ..n...n.
+drum ...h...h
 
-tune C
-chords Dm Am F G
-lead 4...6...|5...3...|6.5.3.5.|7.......
-bass 1.5.1.5.
-drum k.h.s.hh
-arp  1353.535
+tune drop
+chords Fmaj7 G Am7 Em7
+lead 5..8..a.-...9.8.|9.....7.4..-....|5..8..a.-...b.a.|9.......7...9.b.
+bass 1__...1_..5_1_..
+drum k...k...
+drum ..n...n.
+drum h.h.h.hh
+duck 0.55
 
-A
+tune break
+chords Dm7 Em7 Fmaj7 G
+lead 4.......6...8...|5.......-.......|6.......8...a...|9...........-...
+arp  1.......3...5...
+
+tune build
+chords Dm7 Em7 Fmaj7 G
+lead 4..4..6.8...-...|5..5..7.9...-...|6..6..8.a...-...|9..9..9.b.b.b.b.
+bass 1___1___
+drum k...k...
+drum ..m...mm
+drum h.h.h.h.
+duck 0.35
+sweep 0.25 1
+rise
+
+tune drop2
+chords Dm7 Em7 Fmaj7 G
+lead 8..6..4.-.4.6.8.|9..7..5.-.5.7.9.|a..8..6.-.6.8.a.|b.....9.7..9..b.
+lead2 -...............|................|5..3..1.-.......|7.....5.4.......
+bass 1_.1_.8_..1_.5_.
+arp  1.5.3.8.5.3.1.5.
+drum k...k...
+drum ..n...n.
+drum hhohhhoh
+duck 0.62
+hit
+
+tune drop3
+chords Fmaj7 G Am7 Em7
+lead 5..8..a.c...b.a.|9.....7.9..b....|5..8..a.c...a.8.|9.......b...9.7.
+lead2 3.......5.......|4.......7.......|3.......5.......|2.......4.......
+bass 1_.1_.8_..1_.5_.
+arp  13581358|35873587|58315831|13578531
+drum k...k..k
+drum ..n...n.
+drum h.ohh.oh
+drum ....r...
+duck 0.68
+hit
+
+tune outro
+chords Fmaj7 G Am7 Fmaj7
+lead 5..8..a.-...9.8.|9.....7.4..-....|5..8..a.-.......|8...............
+drum k...k...|k...k...|k.......|b.......
+
+A:intro
 ice ........|.....1..|.1......|.....1..
-A
+A:verse
 ice .1...1..|........|.1...1..|.....1..
 prl ........|...a....|........|........
-B
+B:drop
 ice .1.1....|.1.1....|.....1..|.1.1....
-A
+A:break
 ice .....1..|........|........|........
 top ........|.111....|.1111111|1.......
 prl ........|........|.......A|........
-B
+B:build
 ice .1...2..|.1...2..|.1.1....|.1...2..
-C
+C:drop2
 ice .1.1.1..|.....2..|........|.....1..
 top ........|........|.111.111|........
-C
+C:drop3
 ice .1.1.2..|........|.1.1....|.1.2....
 top ........|.1122222|........|........
 prl ........|........|.......a|........
-A
+A:outro
 ice .1...1..|.2...1..|.1......|........
