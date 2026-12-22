@@ -60,7 +60,9 @@ Last updated: 2026-12-22. Read `agent.md` first for conventions and rules.
   Mr. Walrus's ledger, levels and prestige, three boards, finishes, the Fair games page and shop things from Admin.
   Prices come from the simulated year (`games/simulate.rs`). A real 0.32.0 save is a test fixture. Needs the new site
   server for ranks beside names, the boards and the stall. Linux only so far: not seen on Windows, and picking a file in
-  Admin's "Snow Market things" was never tried. Not built: stakes of 1/5/20 %, community goals, making pictures in Admin.
+  Admin's "Snow Market things" was never tried. Not built: stakes of 1/5/20 %, community goals.
+- **Pictures from words** (2026-12-22, branch `claude/shop-pictures`): Admin draws stall pictures with the owner's OpenAI key.
+  Tried only against a stand-in: never a real call, and not seen on Windows (the saved key, the browser links).
 - **3D buddies and Mr. Walrus** (2026-12-22): replace the drawings everywhere, all models in the installer (9 MB). Left for
   later: Admin's live 3D editor, the bot's posts using `assets/buddies/3d/` for the first twelve species, the villagers
   (`model_files::Villager`) on the pages, more moves for games.
