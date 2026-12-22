@@ -1941,6 +1941,24 @@ fn holdem_is_for_friends_with_small_posts() {
 }
 
 #[test]
+fn holdem_waits_while_the_list_of_pcs_cant_be_read() {
+    use banada_core::holdem::{Ask, Kind};
+    let dir = Dir::new("holdem-unread");
+    let t = Tablers::new(&dir, 2);
+    let game = t.holdem_watch(0, None).game;
+    t.holdem(0, Ask::Sit { game, ticket: 100, kind: Kind::Chips, seat: None });
+    let list = banada_admin::usage::dir_for_site(&dir.site()).join("approved.json");
+    let good = fs::read(&list).unwrap();
+    fs::write(&list, "{ nonsense").unwrap();
+    let site = t.app(&t.ids[0]);
+    assert_eq!(site.post_status("/holdem", &serde_json::json!({})).unwrap(), 503);
+    assert_eq!(site.wait_for_holdem(None).unwrap().0, 503);
+    fs::write(&list, good).unwrap();
+    assert_eq!(t.holdem_watch(0, None).ticket, Some(100), "still in the seat");
+    t.server.stop();
+}
+
+#[test]
 fn held_questions_about_holdem_wake_on_a_move_and_at_the_deadline() {
     use banada_core::holdem::{Ask, Kind, Move, Phase, MAX_HELD};
     let dir = Dir::new("holdem-held");

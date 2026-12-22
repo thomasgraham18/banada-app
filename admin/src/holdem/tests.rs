@@ -155,7 +155,7 @@ impl Night {
         BROKEN.set(false);
         RIGGED.with(|r| r.borrow_mut().clear());
         let dir = Dir::new(name);
-        let mut room = Room::new(&dir.0, T, dice, utc);
+        let mut room = Room::new(&dir.0, T, dice, utc).unwrap();
         room.set_friends(friends(keys));
         Night { room, now: T, dir }
     }
@@ -515,10 +515,32 @@ fn all_in_turns_the_cards_up_before_the_board_comes() {
     assert!(night.ask("a", Ask::Got { ticket: ticket("a") }).owed.is_empty());
     assert_eq!(night.look("a").rev, rev);
     // It is on disk, and a damaged file is set aside.
-    assert_eq!(Ledger::open(&night.dir.0).dues.keys().collect::<Vec<_>>(), ["b"]);
+    assert_eq!(Ledger::open(&night.dir.0).unwrap().dues.keys().collect::<Vec<_>>(), ["b"]);
     fs::write(night.dir.0.join("holdem.json"), "{ nonsense").unwrap();
-    assert_eq!(Ledger::open(&night.dir.0), Ledger::default());
-    assert!(night.dir.0.join("holdem.damaged.json").exists());
+    assert_eq!(Ledger::open(&night.dir.0).unwrap(), Ledger::default());
+    // A second damaged one doesn't take the first one's place.
+    fs::write(night.dir.0.join("holdem.json"), "{ more nonsense").unwrap();
+    assert_eq!(Ledger::open(&night.dir.0).unwrap(), Ledger::default());
+    let aside = fs::read_dir(&night.dir.0).unwrap().filter(|f| f.as_ref().unwrap().file_name().to_string_lossy().starts_with("holdem.damaged-"));
+    let mut kept: Vec<String> = aside.map(|f| fs::read_to_string(f.unwrap().path()).unwrap()).collect();
+    kept.sort();
+    assert_eq!(kept, ["{ more nonsense", "{ nonsense"]);
+}
+
+#[test]
+fn a_ledger_that_cannot_be_read_keeps_the_table_closed_and_is_left_alone() {
+    let dir = Dir::new("locked");
+    // Stands for a file another program holds: there, and not readable.
+    let path = dir.0.join("holdem.json");
+    fs::create_dir(&path).unwrap();
+    let live = Live::open(&dir.0);
+    let look = || live.ask("a", "a", friends(&["a"]), Ask::Look);
+    assert!(look().is_none() && live.lineup() == Default::default());
+    assert!(path.is_dir(), "not set aside");
+    // Readable again: the next request opens the table.
+    fs::remove_dir(&path).unwrap();
+    fs::write(&path, r#"{"tusk":"a"}"#).unwrap();
+    assert_eq!(look().and_then(|a| a.tusk), Some("key-a".to_owned()));
 }
 
 #[test]
@@ -985,4 +1007,95 @@ fn nor_in_a_game_with_buddies() {
             assert!(k < 20_000);
         }
     }
+}
+
+/// A chips game of two friends, buddies in the other two seats, from its
+/// start: `steps` things done, each hand dealt from `decks`.
+fn with_buddies(decks: &[Vec<u8>], steps: usize) -> Night {
+    let mut night = Night::new("leak-buddies", &FOUR);
+    RIGGED.with(|r| *r.borrow_mut() = shuffle_to(&decks[0]));
+    night.begin(&["a", "b"], CHIPS);
+    let mut dealt = 1;
+    for k in 0..steps {
+        if night.room.play.is_none() {
+            break;
+        }
+        if matches!(night.room.stage, Stage::Shown { .. }) {
+            RIGGED.with(|r| *r.borrow_mut() = shuffle_to(&decks[dealt]));
+        }
+        match night.turn() {
+            Some(key) => {
+                let a = night.look(&key);
+                night.mv(&key, scripted(&a, k));
+            }
+            None => night.next(&["a", "b"]),
+        }
+        dealt = night.room.play.as_ref().map_or(dealt, |p| p.game.hand_no() as usize);
+    }
+    night
+}
+
+fn answers(night: &Night) -> Vec<String> {
+    FOUR.iter().map(|viewer| serde_json::to_string(&night.room.answer(viewer, night.now)).unwrap()).collect()
+}
+
+/// `deck` with the cards at `places` moved one place around among themselves.
+fn turned(deck: &[u8], places: &[usize]) -> Vec<u8> {
+    let mut other = deck.to_vec();
+    for (i, &at) in places.iter().enumerate() {
+        other[at] = deck[places[(i + 1) % places.len()]];
+    }
+    other
+}
+
+#[test]
+fn with_buddies_no_answer_depends_on_an_undealt_card() {
+    for seed in 0..4u64 {
+        let decks: Vec<Vec<u8>> = (0..40).map(|i| deck_of(seed * 100 + i)).collect();
+        let mut swapped_board = 0;
+        for k in 0..400 {
+            let night = with_buddies(&decks, k);
+            let Some((number, hand)) = night.room.play.as_ref().and_then(|p| Some((p.game.hand_no() as usize, p.game.hand()?))) else { break };
+            if number > 3 {
+                break;
+            }
+            let taken = (0..SEATS).filter(|&i| hand.seat(i).is_some_and(|s| s.in_hand)).count();
+            // Past the hole cards: what is not on the board yet.
+            let places: Vec<usize> = (2 * taken + hand.board().len()..52).collect();
+            swapped_board += usize::from(hand.board().len() < 5);
+            let mut other = decks.clone();
+            other[number - 1] = turned(&decks[number - 1], &places);
+            assert_eq!(answers(&with_buddies(&other, k)), answers(&night), "seed {seed}, step {k}");
+        }
+        assert!(swapped_board > 0);
+    }
+}
+
+#[test]
+fn until_a_buddy_moves_no_answer_depends_on_its_cards() {
+    let (mut checked, mut thinking) = (0, 0);
+    for seed in 0..24u64 {
+        let decks: Vec<Vec<u8>> = vec![deck_of(seed + 500)];
+        for k in 0..200 {
+            let night = with_buddies(&decks, k);
+            let Some(play) = night.room.play.as_ref().filter(|p| p.game.hand_no() == 1) else { break };
+            let hand = play.game.hand().unwrap();
+            // Two rounds from the left of the button.
+            let button = play.game.button();
+            let dealt: Vec<usize> = (1..=SEATS).map(|d| (button + d) % SEATS).filter(|&i| hand.seat(i).is_some_and(|s| s.in_hand)).collect();
+            let places: Vec<usize> = (0..2 * dealt.len()).filter(|&p| night.room.seats[dealt[p % dealt.len()]].is_none()).collect();
+            assert_eq!(places.len(), 4);
+            let other = vec![turned(&decks[0], &places)];
+            assert_eq!(answers(&with_buddies(&other, k)), answers(&night), "seed {seed}, step {k}");
+            checked += 1;
+            // Its turn now: the answers above held its thinking time. The
+            // next thing done is its move.
+            if hand.turn().is_some_and(|seat| night.room.seats[seat].is_none()) && matches!(night.room.stage, Stage::Acting { .. }) {
+                assert!(night.room.answer("a", night.now).left_ms > 0);
+                thinking += 1;
+                break;
+            }
+        }
+    }
+    assert!(checked > 24 && thinking > 12, "{checked} {thinking}");
 }

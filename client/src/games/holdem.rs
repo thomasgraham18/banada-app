@@ -63,6 +63,29 @@ pub struct Hold {
     pub since: u64,
 }
 
+/// A seat's shells given back: kept by its ticket, in case the site counted
+/// that game after all. `at` is when; 0 if not known yet.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(from = "Vec<u64>", into = "Vec<u64>")]
+pub struct Returned {
+    pub ticket: u64,
+    pub shells: u32,
+    pub at: u64,
+}
+
+impl From<Vec<u64>> for Returned {
+    fn from(n: Vec<u64>) -> Returned {
+        let at = |i: usize| n.get(i).copied().unwrap_or(0);
+        Returned { ticket: at(0), shells: u32::try_from(at(1)).unwrap_or(u32::MAX), at: at(2) }
+    }
+}
+
+impl From<Returned> for Vec<u64> {
+    fn from(r: Returned) -> Vec<u64> {
+        vec![r.ticket, u64::from(r.shells), r.at]
+    }
+}
+
 /// A solo game: the hand in play (or the last one) as it started, and what
 /// was done in it since.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
@@ -95,7 +118,7 @@ pub struct Solo {
 pub struct PokerSave {
     pub hold: Option<Hold>,
     pub done: Vec<u64>,
-    pub returned: Vec<(u64, u32)>,
+    pub returned: Vec<Returned>,
     /// One that can't be read is dropped, and nothing else with it.
     #[serde(deserialize_with = "readable", skip_serializing_if = "Option::is_none")]
     pub solo: Option<Solo>,
@@ -384,7 +407,7 @@ mod tests {
             std::fs::write(dir.join("igloo.json"), format!("x\n{body}")).unwrap();
             let igloo = Igloo::open(Some(dir.clone()), "me");
             let save = igloo.get();
-            assert_eq!((save.shells, save.poker.hold.map(|h| h.shells), &save.poker.done, &save.poker.returned), (77, Some(50), &vec![1], &vec![(2, 25)]), "{solo}");
+            assert_eq!((save.shells, save.poker.hold.map(|h| h.shells), &save.poker.done, &save.poker.returned), (77, Some(50), &vec![1], &vec![Returned { ticket: 2, shells: 25, at: 0 }]), "{solo}");
             assert!(save.poker.solo.is_none() && save.poker.pals.is_empty() && save.poker.explained);
         }
         let _ = std::fs::remove_dir_all(&dir);

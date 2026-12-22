@@ -197,3 +197,89 @@ fn signed_out_says_so_and_asks_nothing() {
     assert!(said.contains("Sign in with Discord") && said.contains("Solo works as always."), "{said}");
     assert!(rig.table.service.answer().is_none() && !rig.table.on_screen());
 }
+
+#[test]
+fn what_is_owed_on_returned_shells_is_asked_for_with_the_page_closed() {
+    use crate::games::holdem::Returned;
+    use crate::services::holdem::fake::TICKET;
+    let mut rig = Rig::new("over", "dues");
+    rig.igloo.update(|s| {
+        s.shells = 100;
+        s.poker.hold = None;
+        s.poker.returned = vec![Returned { ticket: TICKET, shells: 50, at: now_secs() }];
+    });
+    for _ in 0..200 {
+        rig.table.poll(&rig.ctx.clone(), &mut rig.igloo, &mut rig.notes);
+        std::thread::sleep(Duration::from_millis(3));
+    }
+    // The pot's 130 less the 50 that had come back.
+    assert_eq!((rig.igloo.get().shells, rig.igloo.get().poker.returned.len()), (180, 0));
+    assert!(!rig.table.on_screen());
+}
+
+#[test]
+fn a_site_that_is_off_is_asked_hourly_while_something_may_be_owed() {
+    use crate::games::holdem::Returned;
+    let day = 86_400;
+    for (age, asks) in [(Some(0), true), (Some(59 * day), true), (Some(61 * day), false), (None, false)] {
+        let mut rig = Rig::new("off", &format!("seldom-{}", age.map_or(99, |a| a / day)));
+        rig.igloo.update(|s| s.poker.returned = age.map(|a| Returned { ticket: 9, shells: 50, at: now_secs() - a }).into_iter().collect());
+        for _ in 0..100 {
+            rig.table.poll(&rig.ctx.clone(), &mut rig.igloo, &mut rig.notes);
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        assert_eq!(rig.table.service.sent(), u64::from(asks), "{age:?}");
+        if asks {
+            assert!(rig.table.service.due_in() > Duration::from_secs(3500), "{age:?}");
+        }
+    }
+}
+
+#[test]
+fn another_pcs_seat_is_not_given_up() {
+    let mut rig = Rig::new("turn", "other-pc");
+    rig.settle();
+    rig.igloo.update(|s| s.poker.hold = None);
+    rig.settle();
+    rig.table.left();
+    for _ in 0..50 {
+        rig.table.poll(&rig.ctx.clone(), &mut rig.igloo, &mut rig.notes);
+        std::thread::sleep(Duration::from_millis(3));
+    }
+    assert!(rig.table.service.answer().and_then(mine_of).is_some_and(|(_, c)| !c.away));
+    assert_eq!(rig.notes.newest_first().count(), 0);
+}
+
+#[test]
+fn a_leave_that_is_lost_is_sent_again() {
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+    use crate::services::holdem::{fake, Problem};
+    let mut rig = Rig::new("turn", "lost-leave");
+    let keys: Vec<String> = rig.friends.others().iter().map(|f| f.key.clone()).collect();
+    let site = fake::new("turn", &keys, &buddy::key(rig.settings.get()));
+    let leaves = Arc::new(AtomicUsize::new(0));
+    let count = leaves.clone();
+    rig.table.service = Service::fake(Arc::new(move |question| match question {
+        Err(Ask::Leave) if count.fetch_add(1, Ordering::SeqCst) == 0 => Err(Problem::SiteOff),
+        other => site(other),
+    }));
+    rig.settle();
+    rig.table.left();
+    let run = |rig: &mut Rig| {
+        for _ in 0..200 {
+            rig.table.service.retry();
+            rig.table.poll(&rig.ctx.clone(), &mut rig.igloo, &mut rig.notes);
+            std::thread::sleep(Duration::from_millis(3));
+        }
+    };
+    run(&mut rig);
+    // Sent again, and not on and on once the seat shows it.
+    let sent = leaves.load(Ordering::SeqCst);
+    assert!(sent >= 2, "{sent}");
+    run(&mut rig);
+    assert_eq!(leaves.load(Ordering::SeqCst), sent);
+    assert!(rig.table.service.answer().and_then(mine_of).is_some_and(|(_, c)| c.away));
+}

@@ -88,6 +88,8 @@ pub struct FriendsSide {
     open: bool,
     /// Left in the middle of a game, so the seat has to be taken back.
     left: bool,
+    /// The ticket of the seat this PC bought, as `poll` last saw it held.
+    ticket: Option<u64>,
     /// Say once that the seat plays itself.
     say: bool,
     said: bool,
@@ -119,6 +121,7 @@ impl Default for FriendsSide {
             tell: Vec::new(),
             open: false,
             left: false,
+            ticket: None,
             say: false,
             said: false,
             felt: Felt::default(),
@@ -210,7 +213,8 @@ impl FriendsSide {
             notes.push(Level::Info, "Your seat at Hold'em plays itself", "You left in the middle of a game. It checks when it can, else folds, until you're back.");
         }
         self.service.hear();
-        if let Some(sure) = self.service.take_fresh() {
+        let fresh = self.service.take_fresh();
+        if let Some(sure) = fresh {
             let sure = sure && self.pending.is_none() && !self.service.posting();
             if let Some(answer) = self.service.answer() {
                 let got = igloo.update(|i| money::heard(i, answer, sure, now_secs()));
@@ -242,6 +246,11 @@ impl FriendsSide {
                 self.service.send(Ask::Got { ticket });
             }
         }
+        self.ticket = igloo.get().poker.hold.map(|h| h.ticket);
+        // A newer answer, and the seat still doesn't know: tell it again.
+        if fresh.is_some() && self.left && !self.open && !self.service.posting() && self.playing_seat() {
+            self.service.send(Ask::Leave);
+        }
         // Seated, and the game started while the player was elsewhere.
         if !self.open && self.leave_game() {
             self.say = !std::mem::replace(&mut self.said, true);
@@ -251,27 +260,36 @@ impl FriendsSide {
         // A seat in the lobby is kept by asking; else once a minute while
         // shells are about it.
         let waiting = hold.is_some() && self.service.answer().is_some_and(|a| a.table.is_none() && mine_of(a).is_some());
-        if let Some(wait) = self.service.go(self.open || waiting, hold.is_some(), repaint(ctx)) {
-            if self.open || hold.is_some() {
+        // Shells given back may still be owed on: asked at start, then hourly.
+        if igloo.get().poker.returned.iter().any(|r| r.at == 0) {
+            igloo.update(|i| money::date_returned(i, now_secs()));
+        }
+        let owing = money::owing(igloo.get(), now_secs());
+        self.service.seldom(hold.is_none() && owing);
+        let keep = hold.is_some() || owing;
+        if let Some(wait) = self.service.go(self.open || waiting, keep, repaint(ctx)) {
+            if self.open || keep {
                 ctx.request_repaint_after(wait);
             }
         }
     }
 
-    /// Tell the site the seat plays itself, if a game is on and it is mine.
-    fn leave_game(&mut self) -> bool {
-        if self.left {
-            return false;
-        }
-        let playing = self.service.answer().is_some_and(|a| {
+    /// A game is on, and the seat this PC bought is still being played for.
+    fn playing_seat(&self) -> bool {
+        self.service.answer().is_some_and(|a| {
             let chips = |i: usize| a.table.as_ref().and_then(|t| t.seats.get(i)).is_some_and(|s| s.stack > 0 || s.all_in);
-            mine_of(a).is_some_and(|(i, c)| !c.away && chips(i))
-        });
-        if playing {
+            a.ticket.is_some() && a.ticket == self.ticket && mine_of(a).is_some_and(|(i, c)| !c.away && chips(i))
+        })
+    }
+
+    /// Tell the site the seat plays itself, if this PC's game is on.
+    fn leave_game(&mut self) -> bool {
+        let leaving = !self.left && self.playing_seat();
+        if leaving {
             self.service.send(Ask::Leave);
             self.left = true;
         }
-        playing
+        leaving
     }
 
     /// The page or the side was left, or the window went to the tray.
@@ -611,5 +629,7 @@ impl FriendsSide {
     }
 }
 
+#[cfg(test)]
+mod random;
 #[cfg(test)]
 mod tests;

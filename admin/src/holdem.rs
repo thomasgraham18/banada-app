@@ -163,11 +163,12 @@ pub struct Room {
 
 impl Room {
     /// An empty table. `dir`: where the ledger is. `rev`: where the revisions
-    /// and game numbers start (not where they started last time).
-    pub fn new(dir: impl Into<PathBuf>, rev: u64, dice: Dice, clock: fn(u64) -> u64) -> Room {
+    /// and game numbers start (not where they started last time). An error
+    /// while the ledger can't be read: no table then.
+    pub fn new(dir: impl Into<PathBuf>, rev: u64, dice: Dice, clock: fn(u64) -> u64) -> std::io::Result<Room> {
         let dir = dir.into();
-        Room {
-            ledger: Ledger::open(&dir),
+        Ok(Room {
+            ledger: Ledger::open(&dir)?,
             dir,
             friends: Friends::new(),
             dice,
@@ -185,7 +186,7 @@ impl Room {
             last: None,
             reactions: 0,
             unsaved: false,
-        }
+        })
     }
 
     pub fn rev(&self) -> u64 {

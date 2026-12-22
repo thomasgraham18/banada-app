@@ -217,17 +217,19 @@ impl Ledger {
     }
 
     /// What was kept. A damaged file is set aside: its tickets are then
-    /// unknown, so the buy-ins come back.
-    pub fn open(dir: &Path) -> Ledger {
+    /// unknown, so the buy-ins come back. One that can't be read (locked by a
+    /// backup, say) is an error and stays where it is.
+    pub fn open(dir: &Path) -> io::Result<Ledger> {
         let bytes = match fs::read(file(dir)) {
             Ok(bytes) => bytes,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ledger::default(),
-            Err(_) => Vec::new(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Ledger::default()),
+            Err(e) => return Err(e),
         };
-        serde_json::from_slice(&bytes).unwrap_or_else(|_| {
-            drop(fs::rename(file(dir), dir.join("holdem.damaged.json")));
-            Ledger::default()
-        })
+        if let Ok(ledger) = serde_json::from_slice(&bytes) {
+            return Ok(ledger);
+        }
+        set_aside(dir)?;
+        Ok(Ledger::default())
     }
 
     pub fn save(&self, dir: &Path) -> io::Result<()> {
@@ -239,6 +241,14 @@ impl Ledger {
         drop(out);
         fs::rename(&tmp, file(dir))
     }
+}
+
+/// Keep a damaged file under a name of its own, by the time.
+fn set_aside(dir: &Path) -> io::Result<()> {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let name = |n: u32| dir.join(format!("holdem.damaged-{now}-{n}.json"));
+    let free = (0..1000).map(name).find(|p| !p.exists()).ok_or_else(|| io::Error::other("no name left"))?;
+    fs::rename(file(dir), free)
 }
 
 fn file(dir: &Path) -> PathBuf {

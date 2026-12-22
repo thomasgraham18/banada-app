@@ -230,7 +230,9 @@ impl Felt {
             let slot = (seat + SEATS - turn) % SEATS;
             let ((x, y), (bx, by)) = PLACES[slot];
             let mine = scene.mine.filter(|m| m.seat == seat);
-            self.seat(ui, &painter, rect, scene, seat, info, mine, at(x, y), u, shoe, slid);
+            // Clear of the panel's bottom line, with the clock bar under it.
+            let foot = pos2(at(x, y).x, at(x, y).y.min(rect.bottom() - 7.0));
+            self.seat(ui, &painter, rect, scene, seat, info, mine, foot, u, shoe, slid);
             let bet = view.seats.get(seat).map_or(0, |s| s.bet);
             if bet > 0 && ended.is_none() {
                 let words = painter.layout_no_wrap(thousands(bet), mono((12.0 * u).max(10.0)), kit::pal::amber());

@@ -43,6 +43,8 @@ const PACE: Duration = Duration::from_millis(250);
 const LATER: Duration = Duration::from_secs(2);
 /// While something is held and the table isn't on screen.
 const KEEP: Duration = Duration::from_secs(60);
+/// While nothing is held and only dues may still come.
+const SELDOM: Duration = Duration::from_secs(3600);
 const BACK_OFF: [u64; 3] = [2, 5, 15];
 
 struct Out<A> {
@@ -67,6 +69,8 @@ pub struct Service<A: Table> {
     failures: usize,
     pub(super) next: Instant,
     watching: bool,
+    /// Off screen, ask hourly rather than by the minute.
+    seldom: bool,
 }
 
 impl<A: Table> Default for Service<A> {
@@ -77,7 +81,7 @@ impl<A: Table> Default for Service<A> {
 
 impl<A: Table> Service<A> {
     pub(super) fn with(site: Site<A>) -> Self {
-        Service { site, getting: None, posting: None, queue: VecDeque::new(), answer: None, asked: 0, doubt: 0, fresh: None, problem: None, failures: 0, next: Instant::now(), watching: false }
+        Service { site, getting: None, posting: None, queue: VecDeque::new(), answer: None, asked: 0, doubt: 0, fresh: None, problem: None, failures: 0, next: Instant::now(), watching: false, seldom: false }
     }
 
     /// Asking a made-up site instead.
@@ -122,6 +126,12 @@ impl<A: Table> Service<A> {
         self.next = Instant::now();
     }
 
+    /// Off screen, ask hourly (also after a question in vain) rather than by
+    /// the minute.
+    pub fn seldom(&mut self, yes: bool) {
+        self.seldom = yes;
+    }
+
     /// The answer just heard, once: `true` if a bet it doesn't show is surely
     /// not on the table.
     pub fn take_fresh(&mut self) -> Option<bool> {
@@ -147,7 +157,8 @@ impl<A: Table> Service<A> {
         self.problem = Some(problem);
         let secs = BACK_OFF[self.failures.min(BACK_OFF.len() - 1)];
         self.failures += 1;
-        self.next = Instant::now() + Duration::from_secs(secs);
+        let pause = if self.seldom && !self.watching { SELDOM } else { Duration::from_secs(secs) };
+        self.next = Instant::now() + pause;
     }
 
     fn ask(&mut self, question: Question<A::Ask>, repaint: &(impl Fn() + Clone + Send + 'static)) -> Out<A> {
@@ -172,7 +183,14 @@ impl<A: Table> Service<A> {
         if let Some(heard) = self.posting.as_ref().and_then(|(out, _)| done(out)) {
             let Some((out, ask)) = self.posting.take() else { return };
             match heard {
-                Ok(answer) => self.accept(answer, out.number),
+                Ok(answer) => {
+                    self.accept(answer, out.number);
+                    // A question sent beside this one may have been answered
+                    // before it arrived: only a later one says it isn't there.
+                    if A::holds(&ask) {
+                        self.doubt = self.asked;
+                    }
+                }
                 Err(problem) => {
                     if A::holds(&ask) {
                         self.doubt = self.asked;
@@ -216,16 +234,74 @@ impl<A: Table> Service<A> {
         if self.getting.is_none() && now >= self.next {
             // Without `had` the answer comes at once.
             let had = self.answer.as_ref().filter(|_| watch && self.problem.is_none()).map(|(a, ..)| a.rev());
-            self.next = now + if watch { PACE } else { KEEP };
+            self.next = now + match () {
+                _ if watch => PACE,
+                _ if self.seldom => SELDOM,
+                _ => KEEP,
+            };
             let out = self.ask(Ok(had), &repaint);
             self.getting = Some(out);
         }
         Some(self.next.saturating_duration_since(now).max(PACE))
     }
 
+    /// How many questions have been sent (for tests).
+    #[cfg(test)]
+    pub fn sent(&self) -> u64 {
+        self.asked
+    }
+
+    /// Is question `number` (from 1) still out? (For tests.)
+    #[cfg(test)]
+    pub fn waiting_on(&self, number: u64) -> bool {
+        self.posting.as_ref().is_some_and(|(out, _)| out.number == number) || self.getting.as_ref().is_some_and(|out| out.number == number)
+    }
+
+    /// How long until the next question (for tests).
+    #[cfg(test)]
+    pub fn due_in(&self) -> Duration {
+        self.next.saturating_duration_since(Instant::now())
+    }
+
     /// Nothing is out or waiting (for tests).
     #[cfg(test)]
     pub fn idle(&self) -> bool {
         self.posting.is_none() && self.queue.is_empty() && self.getting.is_none()
+    }
+}
+
+#[cfg(test)]
+mod order_tests {
+    use std::sync::Mutex;
+
+    use banada_core::holdem::{Answer, Ask, Kind};
+
+    use super::*;
+
+    #[test]
+    fn an_answer_from_before_a_seat_arrived_cannot_say_it_is_missing() {
+        let (go, wait) = mpsc::channel::<()>();
+        let wait = Mutex::new(wait);
+        let site: Site<Answer> = Arc::new(move |question| match question {
+            Err(_) => Ok(Answer { rev: 100, ticket: Some(7), ..Answer::default() }),
+            Ok(_) => {
+                let _ = wait.lock().unwrap().recv();
+                Ok(Answer { rev: 99, ..Answer::default() })
+            }
+        });
+        let mut service = Service::with(site);
+        service.send(Ask::Sit { game: 1, ticket: 7, kind: Kind::Chips, seat: None });
+        // The post and the question leave in one frame.
+        service.go(true, true, || {});
+        let heard = |service: &mut Service<Answer>| loop {
+            service.hear();
+            if let Some(sure) = service.take_fresh() {
+                break (service.answer().map(|a| a.rev), sure);
+            }
+            thread::sleep(Duration::from_millis(1));
+        };
+        assert_eq!(heard(&mut service), (Some(100), true));
+        go.send(()).unwrap();
+        assert_eq!(heard(&mut service), (Some(99), false));
     }
 }
