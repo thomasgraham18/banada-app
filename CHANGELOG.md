@@ -9,6 +9,7 @@ Semantic Versioning.
 
 ### Behind the scenes
 - A release no longer runs the tests again when they have already passed on GitHub for the same commit.
+- A release says before it starts if the website's download can't be updated because GitHub is signed out.
 
 ## [0.32.0] - 2026-12-22
 

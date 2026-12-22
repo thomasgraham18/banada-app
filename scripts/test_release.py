@@ -104,8 +104,10 @@ class Release(unittest.TestCase):
         if WINDOWS:
             (bin_dir / "cargo.py").write_text(STUB_CARGO)
             (bin_dir / "cargo.cmd").write_text(f'@"{sys.executable}" "%~dp0cargo.py" %*\n')
+            (bin_dir / "gh.cmd").write_text("@if defined STUB_GH exit /b %STUB_GH%\n@exit /b 0\n")
         else:
             self.tool(bin_dir / "cargo", f"#!{sys.executable}\n{STUB_CARGO}")
+            self.tool(bin_dir / "gh", "#!/bin/sh\nexit ${STUB_GH:-0}\n")
             self.tool(bin_dir / "powershell", f'#!/bin/sh\nexec "{PWSH}" "$@"\n')
 
         for name in ("release-now.ps1", "release-steps.ps1", "announce-app.ps1"):
@@ -234,6 +236,14 @@ class Release(unittest.TestCase):
         self.assertIn("A new thing", plan["notes"])
         self.assertEqual(plan["commits"], ["Something new"])
         self.untouched()
+
+    def test_a_missing_github_sign_in_is_said_at_the_start(self):
+        for code, warned in (("1", True), ("0", False)):
+            run = self.run_dir()
+            end, _, done = self.admin("plan", run, BANADA_CHECK_GH="1", STUB_GH=code)
+            self.assertEqual(end["result"], "done", done.stdout + done.stderr)
+            warnings = json.loads((run / "plan.json").read_text(encoding="utf-8"))["warnings"]
+            self.assertEqual(any("gh auth login" in w for w in warnings), warned, warnings)
 
     def test_release_as_confirmed(self):
         notes = "- Café notes with \"quotes\" and $5 and $(x)."

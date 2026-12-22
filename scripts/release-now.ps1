@@ -448,10 +448,25 @@ if (-not $Scratch -and (Test-Path (Join-Path $Bot "compose.yaml"))) {
     else { $botNew = $true; $botPlan = "Banada Bot: will be rebuilt and restarted ($botHead)" }
 }
 
+# Looked at now, not found out at the upload after everything is built. (Only the upload
+# needs gh signed in: Tested-On-GitHub reads public results without it.)
+$ghWarning = ""
+if (-not $Scratch -or $env:BANADA_CHECK_GH) {
+    $gh = (Get-Command gh -ErrorAction SilentlyContinue).Source
+    if (-not $gh) { $gh = "$env:ProgramFiles\GitHub CLI\gh.exe" }
+    $signedIn = $false
+    if (Test-Path $gh) { & $gh auth status *> $null; $signedIn = $LASTEXITCODE -eq 0 }
+    if (-not $signedIn) { $ghWarning = "GitHub's command line tool isn't signed in, so the website would keep downloading the version before. To fix it first, run: gh auth login" }
+}
+
 $what = @("New since $liveVersion, which is live now ($($commits.Count) commits):") +
     @($commits | ForEach-Object { "  - $_" }) +
     @("", "Also updated: the site server, Banada Admin (if it is open: its 'Restart to update')", $botPlan)
 if ($resume) { $what = @("$cargoVersion is tagged on GitHub but not live. This publishes it.", "Cancel if Claude is releasing it right now.", "") + $what }
+if ($ghWarning) {
+    Write-Host "WARNING: $ghWarning" -ForegroundColor Yellow
+    $what = @("WARNING: $ghWarning", "") + $what
+}
 
 if ($Preview) {
     Write-Host ""
@@ -472,12 +487,8 @@ if ($Admin -eq "plan") {
     if (-not $Scratch) {
         $inno = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ }
         if (-not $inno) { Stop-Here "Inno Setup 6 isn't installed (winget install --id JRSoftware.InnoSetup -e --scope user)." "inno" }
-        $gh = (Get-Command gh -ErrorAction SilentlyContinue).Source
-        if (-not $gh) { $gh = "$env:ProgramFiles\GitHub CLI\gh.exe" }
-        $signedIn = $false
-        if (Test-Path $gh) { & $gh auth status *> $null; $signedIn = $LASTEXITCODE -eq 0 }
-        if (-not $signedIn) { $warnings += "GitHub's command line tool isn't signed in, so the website's download would stay on the version before." }
     }
+    if ($ghWarning) { $warnings += $ghWarning }
     $choices = @()
     for ($i = 0; $i -lt $versions.Count; $i++) { $choices += @{ version = [string]$versions[$i]; label = [string]$labels[$i] } }
     $plan = @{
