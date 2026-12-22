@@ -430,6 +430,8 @@ pub struct BuddyUi {
     rerolling: bool,
     /// The part of its page shown.
     pub(super) tab: page::Tab,
+    /// The guestbook shows every line, not only the newest.
+    all_guests: bool,
     up: Option<Up>,
     pub mood: Mood,
     /// Who came in last: they stand beside it while it waves.
@@ -531,6 +533,7 @@ impl Default for BuddyUi {
             how_we_met: false,
             rerolling: false,
             tab: Default::default(),
+            all_guests: false,
             up: None,
             mood: Mood::UpToDate,
             rink: false,

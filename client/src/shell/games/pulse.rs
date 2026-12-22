@@ -550,17 +550,38 @@ impl Pulse {
                 };
                 ui.label(RichText::new(pays).font(text(14.0)).color(kit::pal::text()));
                 ui.add_space(space::M);
-                let all: Vec<usize> = (0..nights().len()).collect();
-                grid(ui, &all, 220.0, 3, 150.0, |ui, rect, _, i| {
-                    if night_box(ui, rect, *i, *i == chosen, desk.igloo.get()) {
-                        self.chosen = Some(*i);
-                        ui.ctx().request_repaint();
-                    }
-                });
-                ui.add_space(space::XL);
-                friends_board(ui, chosen, desk, friends, rides);
-                ui.add_space(space::XL);
-                how_it_plays(ui);
+                // In a big window the friends' board stands beside the Nights.
+                let width = ui.available_width();
+                let wide = width >= 1100.0;
+                let mut nights_and_how = |ui: &mut egui::Ui, then: &mut dyn FnMut(&mut egui::Ui)| {
+                    let all: Vec<usize> = (0..nights().len()).collect();
+                    grid(ui, &all, 220.0, 3, 150.0, |ui, rect, _, i| {
+                        if night_box(ui, rect, *i, *i == chosen, desk.igloo.get()) {
+                            self.chosen = Some(*i);
+                            ui.ctx().request_repaint();
+                        }
+                    });
+                    ui.add_space(space::L);
+                    then(ui);
+                };
+                if wide {
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = space::XL;
+                        ui.vertical(|ui| {
+                            ui.set_width(width - BOARD_WIDE - space::XL);
+                            nights_and_how(ui, &mut |ui| how_it_plays(ui));
+                        });
+                        ui.vertical(|ui| {
+                            ui.set_width(BOARD_WIDE);
+                            friends_board(ui, chosen, desk, friends, rides);
+                        });
+                    });
+                } else {
+                    nights_and_how(ui, &mut |_| {});
+                    friends_board(ui, chosen, desk, friends, rides);
+                    ui.add_space(space::XL);
+                    how_it_plays(ui);
+                }
             });
         });
         if let Some(practice) = start {
@@ -570,6 +591,9 @@ impl Pulse {
         nav
     }
 }
+
+/// The board's width where it has a column of its own.
+const BOARD_WIDE: f32 = 360.0;
 
 /// How the friends did on the picked Night, and the player among them.
 fn friends_board(ui: &mut egui::Ui, night: usize, desk: &Desk, friends: &[Friend], rides: &[NightBest]) {

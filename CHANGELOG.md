@@ -14,6 +14,13 @@ Semantic Versioning.
   at the Snow Market have something to say when you walk in.
 - **The keeper:** the village has a keeper who walks the lanterns every night. Everybody has a different name for her.
 
+### Changed
+- **Buddy and games pages:** your level is now beside your buddy's traits, with a button to level up. Igloo 21,
+  Hold'em, chess, Polar Pulse and Snow Run are at the top of Mr. Walrus's game room, and Brick by Brick's tile has
+  Hunter as its foreman. The story has its own tab.
+- **Less scrolling:** Banada opens bigger where your screen allows, remembers the size you make it, and uses the
+  room of a wide screen.
+
 ### Behind the scenes
 - Banada Bot can answer a friend as their buddy when they mention it. Off until the owner turns it on in Discord.
 

@@ -99,7 +99,9 @@ impl Market {
                     let mut tall = 0.0;
                     ui.vertical(|ui| {
                         ui.set_width(width - right - space::L);
-                        grid(ui, &items, 150.0, 2, 178.0, |ui, rect, _, i| {
+                        // A big window has room for four abreast, and so for fewer rows.
+                        let most = if ui.available_width() > 800.0 { 4 } else { 2 };
+                        grid(ui, &items, 150.0, most, 160.0, |ui, rect, _, i| {
                             if stall(ui, rect, *i, *i == item, week, &today, desk) {
                                 self.looking_at = Some(*i);
                             }
