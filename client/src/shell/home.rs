@@ -357,10 +357,13 @@ enum Bar {
     More,
 }
 
-/// What the bar says under a pack's name. True: something is wrong.
+/// What the bar says under a pack's name. True: something is wrong, and the
+/// status is written out under the bar.
 fn state_line(play: &Playable) -> (String, bool) {
-    if let Some((line, problem)) = &play.status {
-        return (line.clone(), *problem);
+    match &play.status {
+        Some((_, true)) => return ("There's a problem".to_owned(), true),
+        Some((line, false)) => return (line.clone(), false),
+        None => {}
     }
     let state = match () {
         _ if !play.ready => "Not ready yet",
@@ -395,8 +398,8 @@ fn play_bar(ui: &mut egui::Ui, play: &Playable, more: usize, coral: bool, short:
     let color = if problem { kit::pal::error() } else { kit::pal::muted() };
     paint::text_elided(ui.painter(), egui::pos2(inside.left(), rect.center().y - 10.0), &play.name, text_strong(16.0), kit::pal::text(), width);
     paint::text_elided(ui.painter(), egui::pos2(inside.left(), rect.center().y + 11.0), &line, text(13.0), color, width);
-    if problem {
-        ui.label(RichText::new(line).color(color));
+    if let Some((words, true)) = &play.status {
+        ui.label(RichText::new(words).color(color));
     }
     ui.add_space(if short { space::XS } else { space::S });
     pressed
@@ -652,7 +655,7 @@ mod tests {
         play.ready = false;
         assert_eq!(super::state_line(&play).0, "Not ready yet · Fabric");
         play.status = Some(("It didn't start.".into(), true));
-        assert_eq!(super::state_line(&play), ("It didn't start.".to_owned(), true));
+        assert_eq!(super::state_line(&play), ("There's a problem".to_owned(), true));
     }
 
     #[test]
