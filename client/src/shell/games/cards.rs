@@ -261,10 +261,10 @@ impl Felt {
         // How it ended, once everybody can see it.
         let ended = round.filter(|r| r.over() && !busy);
         let outcomes: Vec<Outcome> = ended.iter().flat_map(|r| &r.hands).filter_map(|h| h.outcome).collect();
-        let won = outcomes.iter().any(|o| good(*o));
+        let won = ended.is_some_and(|r| came_out_ahead(r.gain()));
 
         // The walrus and the edge it leans on.
-        let face = if outcomes.contains(&Outcome::Blackjack) {
+        let face = if won && outcomes.contains(&Outcome::Blackjack) {
             Walrus::Surprised
         } else if won {
             Walrus::Groaning
@@ -380,9 +380,11 @@ impl Felt {
                 }
                 let y = 427.0;
                 // One hand's result is the round's: the banner says it.
+                // A won hand isn't lit up in a round that lost.
+                let mint = if came_out_ahead(round.gain()) { kit::pal::mint() } else { kit::pal::text_body() };
                 let ending = hand.outcome.filter(|_| !busy).map(|outcome| match outcome {
                     // Split hands know no blackjack, even money or surrender.
-                    Outcome::Win | Outcome::Blackjack | Outcome::EvenMoney => ("You win", kit::pal::mint()),
+                    Outcome::Win | Outcome::Blackjack | Outcome::EvenMoney => ("You win", mint),
                     Outcome::Push => ("Push", kit::pal::text_body()),
                     Outcome::Lose | Outcome::Surrender => (if crowded { "Lost" } else { "Walrus wins" }, kit::pal::muted()),
                     Outcome::Bust => (if crowded { "Over" } else { "Over 21" }, kit::pal::muted()),
@@ -429,7 +431,8 @@ impl Felt {
         let t = time as f32;
         let mut foot = foot;
         let mut pose = kit::sprite::Pose::default();
-        let cheers = outcomes.iter().any(|o| good(*o));
+        // Only for going home with more: a split can win a hand and lose shells.
+        let cheers = !busy && view.round.is_some_and(|r| r.over() && came_out_ahead(r.gain()));
         let bust = !busy && !outcomes.is_empty() && outcomes.iter().all(|o| *o == Outcome::Bust) || busy && mine > 21;
         let playing = view.round.is_some_and(|r| !r.over());
         let lost = !cheers && !bust && outcomes.iter().any(|o| matches!(o, Outcome::Lose | Outcome::Bust));
@@ -492,6 +495,9 @@ impl Felt {
             };
         }
         let dealer = rules::total(&round.dealer).0;
+        if outcomes.len() > 1 && !came_out_ahead(round.gain()) {
+            return format!("{dealer} for me. Another one?");
+        }
         match outcomes.first() {
             Some(Outcome::Lose) if rules::natural(&round.dealer) => "An ace and a ten. Sorry about that.".into(),
             Some(Outcome::Blackjack) => "Well, I'll be. A blackjack!".into(),
@@ -630,6 +636,7 @@ impl Cards {
                     if let Some(go) = self.table.show(ui, desk, friends, crown, time) {
                         nav = Some(go);
                     }
+                    tonight_line(ui, desk.igloo.get());
                     return;
                 }
                 if today {
@@ -657,6 +664,9 @@ impl Cards {
                 self.felt.table(ui, rect, &view, time, busy);
                 ui.add_space(space::M);
                 self.controls(ui, desk, busy, time);
+                if !busy {
+                    tonight_line(ui, desk.igloo.get());
+                }
                 ui.add_space(space::L);
                 house_rules(ui);
             });
@@ -913,9 +923,24 @@ const TABLE_RULES: [&str; 2] = [
     "Insurance pays 2 to 1 · split up to 4 hands · surrender gets half back",
 ];
 
-/// The player went home with more.
-fn good(outcome: Outcome) -> bool {
-    matches!(outcome, Outcome::Win | Outcome::Blackjack | Outcome::EvenMoney)
+/// The round as a whole left the player with more than before it. A sardine
+/// for a salmon is more.
+fn came_out_ahead(gain: Gain) -> bool {
+    gain.shells > 0 || gain.salmon > 0 || (gain.shells == 0 && gain.sardines > 0)
+}
+
+/// "Tonight: up 50 shells", for whoever has played for shells today.
+fn tonight_line(ui: &mut egui::Ui, save: &IglooSave) {
+    let Some(net) = save.today.table_net else { return };
+    let amount = Shells::from(net.unsigned_abs()).count();
+    let words = match net.signum() {
+        1 => format!("Tonight: up {amount}"),
+        -1 => format!("Tonight: down {amount}"),
+        _ => "Tonight: even".to_owned(),
+    };
+    ui.vertical_centered(|ui| {
+        ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::muted()));
+    });
 }
 
 /// How a round ended, in words.

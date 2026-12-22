@@ -24,6 +24,8 @@ pub struct Ruling {
     /// The game's title.
     pub game: &'static str,
     pub words: String,
+    /// The same to paste somewhere else: the player by name.
+    pub copy: String,
     /// Who it is about: a lineup key, empty for the player.
     pub about: String,
     /// Seconds since 1970.
@@ -43,8 +45,8 @@ pub struct Shown {
 
 /// The rulings this PC can read out, oldest first. A game or word it doesn't
 /// know, or a friend who isn't in the lineup, leaves the ruling out.
-/// `me`: the player's lineup key.
-pub fn rulings(moments: &[Line], friends: &[Friend], me: &str) -> Vec<Ruling> {
+/// `me`: the player's lineup key; `name`: what others call them.
+pub fn rulings(moments: &[Line], friends: &[Friend], me: &str, name: &str) -> Vec<Ruling> {
     // `Some(None)`: the reader.
     let who = |key: &str| match key == me {
         true => Some(None),
@@ -58,9 +60,13 @@ pub fn rulings(moments: &[Line], friends: &[Friend], me: &str) -> Vec<Ruling> {
                 Some(key) => Some(who(key)?),
                 None => None,
             };
-            let words = lines::fill(lines::ruling(&line.game, &line.word)?, line.id, about, by, line.n)?;
+            let ruling = lines::ruling(&line.game, &line.word)?;
+            let words = lines::fill(ruling, line.id, about, by, line.n)?;
+            let game = lines::title(&line.game)?;
+            let named = lines::fill(ruling, line.id, about.or(Some(name)), by.map(|by| by.or(Some(name))), line.n)?;
+            let copy = format!("Thaw & Order, {game}: {named}");
             let about = if line.about == me { String::new() } else { line.about.clone() };
-            Some(Ruling { id: line.id, game: lines::title(&line.game)?, words, about, at: line.at })
+            Some(Ruling { id: line.id, game, words, copy, about, at: line.at })
         })
         .collect()
 }
@@ -116,6 +122,9 @@ pub(super) fn list(ui: &mut egui::Ui, rulings: &[Ruling], now: u64) {
                 ui.label(RichText::new(ago(now.saturating_sub(ruling.at))).font(text(12.0)).color(kit::pal::muted()));
             });
             ui.label(RichText::new(&ruling.words).font(text(15.0)).color(kit::pal::text()));
+            if kit::link(ui, "Copy", kit::accent(), true) {
+                ui.ctx().copy_text(ruling.copy.clone());
+            }
         });
         ui.add_space(space::S);
     }
@@ -137,7 +146,8 @@ impl App {
         let settings = self.settings.get();
         let now = now_secs();
         let News { moments, away } = self.friends.talk();
-        let all = rulings(moments, self.friends.others(), &buddy::key(settings));
+        let name = settings.account.as_ref().map_or("A friend", |a| a.name.as_str());
+        let all = rulings(moments, self.friends.others(), &buddy::key(settings), name);
         let ids: Vec<u64> = all.iter().map(|r| r.id).collect();
         let mut seen = settings.talk.clone();
         // Nothing comes up where nobody is looking.
@@ -224,14 +234,14 @@ mod tests {
             line(7, "dethroned", "me", Some("z")),
             Line { game: "chutes".into(), ..line(8, "streak", "v", Some("z")) },
         ];
-        let got = rulings(&moments, &friends, "me");
+        let got = rulings(&moments, &friends, "me", "Ash");
         assert_eq!(got.iter().map(|r| r.id).collect::<Vec<_>>(), [3, 7]);
         assert_eq!(got[0].words, "Zach beat Vince 3 times running. The court calls it a habit.");
         assert_eq!(got[1].words, "Let the record show that your trophy now lives with Zach.");
         assert_eq!((got[0].about.as_str(), got[1].about.as_str()), ("v", ""));
         // The same id reads the same, and "you" starts a sentence with a capital.
-        assert_eq!(rulings(&moments, &friends, "me"), got);
-        let mine = rulings(&[line(3, "streak", "v", Some("me"))], &friends, "me");
+        assert_eq!(rulings(&moments, &friends, "me", "Ash"), got);
+        let mine = rulings(&[line(3, "streak", "v", Some("me"))], &friends, "me", "Ash");
         assert_eq!(mine[0].words, "You beat Vince 3 times running. The court calls it a habit.");
         assert_eq!(court(&got, 1000 + IN_COURT - 1), ["v", ""]);
         assert!(court(&got, 1000 + IN_COURT).is_empty());

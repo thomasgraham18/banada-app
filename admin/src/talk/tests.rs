@@ -21,6 +21,31 @@ fn game(game: NightGame, players: &[&str], winners: &[&str]) -> Finished {
     Finished { game, started: NOW, ended: NOW, players: keys(players), winners: keys(winners), moment: None, pot: false }
 }
 
+/// A book whose friends aren't new any more.
+fn known(keys: &[&str]) -> Book {
+    let mut book = Book::default();
+    let played = keys.iter().map(|k| ((*k).to_owned(), QUIET_GAMES));
+    book.talk_mut().played.extend(played);
+    book
+}
+
+#[test]
+fn nobody_new_is_ruled_on() {
+    let mut book = known(&["a"]);
+    let chess = game(NightGame::Chess, &["a", "new"], &["new"]);
+    for _ in 0..QUIET_GAMES {
+        play(&mut book, &chess, NOW);
+    }
+    assert!(words(&book, NOW).is_empty(), "{:?}", words(&book, NOW));
+    play(&mut book, &chess, NOW);
+    assert!(words(&book, NOW).is_empty(), "the streak was at three");
+    play(&mut book, &game(NightGame::Chess, &["a", "new"], &["a"]), NOW);
+    for _ in 0..3 {
+        play(&mut book, &chess, NOW);
+    }
+    assert!(words(&book, NOW).contains(&STREAK.to_owned()));
+}
+
 fn play(book: &mut Book, done: &Finished, now: u64) {
     book.report(done, false, now, day);
 }
@@ -52,7 +77,7 @@ fn a_month_is_the_calendars() {
 #[test]
 fn a_trophy_moves_to_one_winner_among_enough_friends() {
     use NightGame::{Chess, Dice, Holdem, Igloo21};
-    let mut book = Book::default();
+    let mut book = known(&["a", "b", "c"]);
     play(&mut book, &game(Dice, &["a", "b"], &["a"]), NOW);
     assert_eq!(holder(&book, Dice), None, "two aren't enough");
     play(&mut book, &game(Dice, &["a", "b", "c"], &["a"]), NOW);
@@ -113,7 +138,7 @@ fn trophies_across_games() {
 #[test]
 fn a_streak_and_a_first_win() {
     use NightGame::FourInARow;
-    let mut book = Book::default();
+    let mut book = known(&["a", "b"]);
     let win = |book: &mut Book, who: &str| play(book, &game(FourInARow, &["a", "b"], &[who]), NOW);
     let streaks = |book: &Book| words(book, NOW).iter().filter(|w| *w == STREAK).count();
     win(&mut book, "a");
@@ -133,7 +158,7 @@ fn a_streak_and_a_first_win() {
 
 #[test]
 fn table_talk_is_short_and_recent() {
-    let mut book = Book::default();
+    let mut book = known(&["a", "b"]);
     let mut done = game(NightGame::Chess, &["a", "b"], &[]);
     let moment = |about: &str, by: Option<&str>| Some(Moment { word: "quick_mate".into(), about: about.into(), by: by.map(str::to_owned), n: 4 });
     for wrong in [moment("z", None), moment("a", Some("z"))] {
@@ -183,7 +208,7 @@ fn away_news_is_taken_once_a_day_from_and_about_friends() {
 
 #[test]
 fn a_rename_takes_everything_along() {
-    let mut book = Book::default();
+    let mut book = known(&["pc", "b"]);
     for _ in 0..2 {
         play(&mut book, &game(NightGame::Chess, &["pc", "b"], &["pc"]), NOW);
     }
@@ -235,7 +260,7 @@ fn the_lineup_shows_trophies_and_keeps_quiet_friends_out_of_the_talk() {
         lineup.post(id, id, true, &serde_json::to_vec(&post).unwrap(), &people, NOW).unwrap()
     };
     post(JO, false);
-    let mut book = Book::default();
+    let mut book = known(&[SAM, JO]);
     play(&mut book, &game(NightGame::Chess, &[SAM, JO], &[SAM]), NOW);
     let mut view = book.talk_view();
     view.sitting.insert(SAM.into(), NightGame::Chess);

@@ -229,6 +229,15 @@ pub struct App {
     control: test_control::Control,
 }
 
+/// This long away and coming back gets one calm summary.
+const AWAY_DAYS: u64 = 14;
+/// For this long after that start, pop-ups wait to be one.
+const HUSH_SECS: u64 = 60;
+
+fn back_after_a_while(last_day: &str, today: &str) -> bool {
+    crate::services::memories::days_between(last_day, today) >= AWAY_DAYS
+}
+
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, show: ShowRequest) -> Self {
         let ctx = cc.egui_ctx.clone();
@@ -246,6 +255,11 @@ impl App {
             );
         }
         crate::services::apply_usage_setting(&mut settings);
+        // Before today is counted.
+        let welcome = buddy::has_buddy(settings.get()) && back_after_a_while(&settings.get().buddy.last_day, &crate::services::local_date());
+        if welcome {
+            background::hush(HUSH_SECS);
+        }
         let year = year::Recorder::new(data_dir.clone());
         // After that: the install id is what its file is sealed with.
         let games = games::Games::new(data_dir, &mut settings);
@@ -369,6 +383,7 @@ impl App {
             }
         }
         app.open_group_of(app.page);
+        app.buddy.welcome = welcome;
         app
     }
 
@@ -990,6 +1005,10 @@ impl App {
         let holdem = self.games.poll_holdem(ctx, self.friends.others(), &mut self.notes);
         if cards || holdem {
             self.friends.ask_now();
+        }
+        if background::hush_over() && self.hidden {
+            let body = "A few things came in while you were away. They're in Activity.";
+            background::pop_up(self.settings.get(), "Welcome back", body, &self.show, ctx);
         }
         self.talk_news();
         self.table_news(ctx);
