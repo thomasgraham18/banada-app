@@ -2,10 +2,11 @@
 //! screen (board, drag, snowbank, promotion picker, how-they-move card), so
 //! what is inside can change and nothing else.
 //!
-//! A piece is, back to front: its creature (the buddies' 3D models), a plinth, and on the plinth the
-//! chess figurine that says which piece it is. The side shows in the coat (a
-//! white piece is pale with dark lines, a black one dark with pale lines) and
-//! in the plinth. These colours are the pieces' own and are the same in every
+//! A piece is, back to front: its creature (the buddies' 3D models), a low base, and on the base the
+//! chess figurine that says which piece it is. The side shows in the base and
+//! in the creature's outline: White is ivory with navy lines, Black is berry
+//! red with a coral outline, so that neither sinks into the board. The plain
+//! figurines (Classic) stay black and white. These colours are the pieces' own and are the same in every
 //! theme, so they live here alone and are never `themed`. Kind and side never
 //! depend on the creature: the figurine and the plinth carry them.
 
@@ -109,20 +110,32 @@ struct Coat {
     fill: Color32,
     /// The lines on the fill.
     line: Color32,
-    /// The ring round the whole silhouette.
+    /// The ring round the base.
     rim: Color32,
+    /// The ring round the creature.
+    edge: Color32,
 }
 
 const WHITE: Coat = Coat {
     fill: Color32::from_rgb(0xff, 0xfa, 0xf0),
     line: Color32::from_rgb(0x12, 0x17, 0x30),
     rim: Color32::from_rgb(0x12, 0x17, 0x30),
+    edge: Color32::from_rgb(0x12, 0x17, 0x30),
 };
 
 const BLACK: Coat = Coat {
+    fill: Color32::from_rgb(0x9e, 0x0f, 0x37),
+    line: Color32::from_rgb(0xff, 0xff, 0xff),
+    rim: Color32::from_rgb(0xff, 0xf0, 0xf3),
+    edge: Color32::from_rgb(0xff, 0x45, 0x66),
+};
+
+/// Black's plain figurine.
+const PLAIN_BLACK: Coat = Coat {
     fill: Color32::from_rgb(0x17, 0x1c, 0x36),
     line: Color32::from_rgb(0xdc, 0xe6, 0xff),
     rim: Color32::from_rgb(0xdc, 0xe6, 0xff),
+    edge: Color32::from_rgb(0xdc, 0xe6, 0xff),
 };
 
 fn coat(side: Side) -> &'static Coat {
@@ -135,28 +148,28 @@ fn coat(side: Side) -> &'static Coat {
 // A piece is drawn on a square 100 units wide; its foot is the middle of the
 // bottom edge.
 
-/// The plinth's top.
-const PLINTH_TOP: f32 = 63.0;
-const PLINTH_BOTTOM: f32 = 97.5;
-/// The figurine's height: 19 points on a 64 point square.
-const MARK: f32 = 30.0;
+/// The base's top. It is low, so that the creature gets the square.
+const PLINTH_TOP: f32 = 76.0;
+const PLINTH_BOTTOM: f32 = 98.0;
+/// The figurine's height. It stands a little out of its base.
+const MARK: f32 = 26.0;
 /// How high up the square a piece reaches: its top, in units from the top.
 fn top_of(kind: Kind) -> f32 {
     match kind {
-        Kind::Pawn => 24.0,
-        Kind::Knight | Kind::Bishop => 8.0,
-        Kind::Rook => 5.0,
-        Kind::Queen => 1.0,
-        Kind::King => 5.0,
+        Kind::Pawn => 16.0,
+        Kind::Knight | Kind::Bishop => 3.0,
+        Kind::Rook => 1.0,
+        Kind::Queen => 0.0,
+        Kind::King => 0.0,
     }
 }
 
 /// The plinth's half width.
 fn plinth_half(kind: Kind) -> f32 {
     match kind {
-        Kind::Pawn => 21.0,
-        Kind::King => 28.0,
-        _ => 24.0,
+        Kind::Pawn => 27.0,
+        Kind::King => 36.0,
+        _ => 31.0,
     }
 }
 
@@ -195,26 +208,26 @@ fn plinth(piece: Piece) -> String {
     let c = coat(piece.side);
     let w = plinth_half(piece.kind);
     let (l, r, t, b) = (50.0 - w, 50.0 + w, PLINTH_TOP, PLINTH_BOTTOM);
-    let shape = format!("M{l} {} Q{l} {t} {} {t} H{} Q{r} {t} {r} {} V{} Q{r} {b} {} {b} H{} Q{l} {b} {l} {} Z", t + 10.0, l + 10.0, r - 10.0, t + 10.0, b - 6.0, r - 6.0, l + 6.0, b - 6.0);
+    let shape = format!("M{l} {} Q{l} {t} {} {t} H{} Q{r} {t} {r} {} V{} Q{r} {b} {} {b} H{} Q{l} {b} {l} {} Z", t + 9.0, l + 9.0, r - 9.0, t + 9.0, b - 6.0, r - 6.0, l + 6.0, b - 6.0);
     // A king's plinth has a second line, in gold.
     let crest = if piece.kind == Kind::King {
         format!(r##"<path d="M{} {t} H{}" fill="none" stroke="#ffb36b" stroke-width="3.2" stroke-linecap="round"/>"##, l + 9.0, r - 9.0)
     } else {
         String::new()
     };
-    let y = (PLINTH_TOP + PLINTH_BOTTOM) / 2.0 + 0.2;
+    let y = (PLINTH_TOP + PLINTH_BOTTOM) / 2.0 - 1.5;
     format!(
         r##"<path d="{shape}" fill="{}" stroke="{}" stroke-width="2.6" stroke-linejoin="round"/>{crest}{}"##,
         hex(c.fill),
         hex(c.rim),
-        mark(piece.kind, 50.0, y, MARK, c.line, None, c.fill)
+        mark(piece.kind, 50.0, y, MARK, c.line, Some((c.fill, 2.5)), c.fill)
     )
 }
 
 /// Where a king's foot goes on the square: down behind the plinth.
-const SUNK: f32 = 84.0;
-/// The army's stand higher: they are small, and more of them shows.
-const STOOD: f32 = 71.0;
+const SUNK: f32 = 86.0;
+/// The army's stand a little higher: they are small, and more of them shows.
+const STOOD: f32 = 82.0;
 
 /// The creature on a `size` pixel picture of a square with `pad` units around
 /// it: its 3D model, its own colours drawn towards its side's coat.
@@ -239,16 +252,16 @@ fn creature(set: &Set, piece: Piece, size: [u32; 2], pad: f32, play: Option<(Pla
             Some(&army)
         }
     };
-    let mut rgba = buddy3d::fitted(who, size, foot, tall, wide, [c.rim.r(), c.rim.g(), c.rim.b()], play)?;
+    let mut rgba = buddy3d::fitted(who, size, foot, tall, wide, [c.edge.r(), c.edge.g(), c.edge.b()], play)?;
     // A king keeps more of himself: he is somebody.
     let mix = match (piece.side, piece.kind) {
         (Side::White, Kind::King) => 0.1,
         (Side::White, _) => 0.18,
-        (Side::Black, Kind::King) => 0.22,
-        (Side::Black, _) => 0.3,
+        (Side::Black, Kind::King) => 0.2,
+        (Side::Black, _) => 0.32,
     };
     let fill = [c.fill.r(), c.fill.g(), c.fill.b()];
-    let rim = [c.rim.r(), c.rim.g(), c.rim.b()];
+    let rim = [c.edge.r(), c.edge.g(), c.edge.b()];
     for p in rgba.as_chunks_mut::<4>().0 {
         if p[3] == 255 && p[..3] == rim {
             continue;
@@ -293,7 +306,7 @@ fn pennant(set: &Set, side: Side) -> String {
 /// 100 unit square.
 fn drawing(set: &Set, piece: Piece) -> String {
     if set.classic {
-        let c = coat(piece.side);
+        let c = if piece.side == Side::White { &WHITE } else { &PLAIN_BLACK };
         let tall = match piece.kind {
             Kind::Pawn => 58.0,
             Kind::Knight | Kind::Bishop | Kind::Rook => 70.0,
@@ -339,8 +352,7 @@ const SHOWN: f64 = 1.5;
 fn best_from(set: &Set, piece: Piece) -> f64 {
     match (piece.kind, set.king(piece.side)) {
         (Kind::Pawn, _) => 1.4,
-        (Kind::Knight, _) => 0.6,
-        (Kind::Bishop, _) => 1.2,
+        (Kind::Knight | Kind::Bishop, _) => 0.6,
         (Kind::Rook, _) => 1.1,
         (Kind::Queen, _) => 1.4,
         // A king is anybody: the middle of his.
@@ -354,6 +366,8 @@ fn play_of(set: &Set, piece: Piece, moment: Moment) -> Option<(Play, f64)> {
     let king = piece.kind == Kind::King;
     let t = |t: f32| f64::from(t.clamp(0.0, 1.0));
     match moment {
+        // The phoenix's Special burns it down to its ash, so it flaps instead.
+        Moment::Act(_, at) if at < 1.0 && piece.kind == Kind::Bishop => Some((Play::Happy, t(at) * SHOWN)),
         Moment::Act(_, at) if at < 1.0 => Some((Play::Special, best_from(set, piece) + t(at) * SHOWN)),
         Moment::Taken(_, at) if at < 0.6 => Some((Play::Shiver, t(at) * SHOWN)),
         // The army only hops: sixteen moving models would be slow.
@@ -440,15 +454,31 @@ pub fn paint_capture(painter: &Painter, set: &Set, taker: Piece, taken: Piece, f
     let f: Frame = signature::frame(act, t);
     let middle = to - vec2(0.0, 0.4 * s);
     let taken_at = placed_foot(from, to, &f.taken, s);
-    // What is dragged under is gone below its square's edge.
-    let under = if act == Act::Drag {
+    // What is dragged under goes down a fishing hole and is gone below its
+    // middle.
+    let hole = to - vec2(0.0, 0.14 * s);
+    let open = if act == Act::Drag { (t / 0.3).min((1.0 - t) / 0.12).clamp(0.0, 1.0) } else { 0.0 };
+    if open > 0.0 {
+        let size = vec2(0.47, 0.17) * s * open;
+        painter.add(Shape::ellipse_filled(hole, size, Color32::from_rgb(0x06, 0x14, 0x2e)));
+        painter.add(Shape::ellipse_stroke(hole, size, Stroke::new(s * 0.045, WHITE.fill)));
+    }
+    let under = if act == Act::Drag && t > 0.4 {
         let mut clip = painter.clip_rect();
-        clip.max.y = clip.max.y.min(to.y);
+        clip.max.y = clip.max.y.min(hole.y);
         painter.with_clip_rect(clip)
     } else {
         painter.clone()
     };
     paint_piece(&under, set, taken, taken_at, Moment::Taken(act, t));
+    // The near lip of the hole, and rings on the water.
+    if open > 0.0 && t > 0.4 {
+        let lip: Vec<Pos2> = (0..=16).map(|i| hole + vec2(0.47, 0.17) * s * open * Vec2::angled(std::f32::consts::PI * i as f32 / 16.0)).collect();
+        painter.add(Shape::line(lip, Stroke::new(s * 0.07, WHITE.fill)));
+        let ring = ((t - 0.4) * 3.0).fract();
+        let size = vec2(0.47, 0.17) * s * open * (0.4 + 0.5 * ring);
+        painter.add(Shape::ellipse_stroke(hole, size, Stroke::new(s * 0.02, WHITE.fill.gamma_multiply(1.0 - ring))));
+    }
     let taker_at = placed_foot(from, to, &f.taker, s);
     if let Some(t) = f.streak {
         paint_streak(painter, taker_at - vec2(0.0, 0.35 * s), (to - from).normalized(), s, t);
