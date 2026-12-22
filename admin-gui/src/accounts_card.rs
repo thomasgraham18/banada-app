@@ -10,6 +10,7 @@ use std::{
 use banada_admin::{
     access::Access,
     accounts::{self, Account, Accounts, ApprovedBy},
+    community::Member,
     mc_friends::{self, McSettings},
     mojang,
     usage::{self, Friend},
@@ -17,7 +18,12 @@ use banada_admin::{
 use banada_ui::{self as kit, neon, portrait::Portraits, Tone};
 use eframe::egui::{self, vec2, Align, Layout, RichText};
 
-use crate::{app::App, help, layout, theme::*};
+use crate::{
+    app::App,
+    community_card::{self, CommunityUi, Filter, Standing},
+    help, layout,
+    theme::*,
+};
 
 #[derive(Default)]
 pub struct AccountsUi {
@@ -40,6 +46,8 @@ pub struct AccountsUi {
     /// Why the list for the server couldn't be written.
     minecraft_problem: Option<String>,
     mc_names: McNames,
+    /// Everyone in the Discord server.
+    pub community: CommunityUi,
 }
 
 /// Setting someone's Minecraft name by hand.
@@ -76,12 +84,20 @@ pub enum Action {
     CancelName,
     /// Link the Minecraft name typed for them.
     SetName(String, String),
+    /// About someone in the Discord server.
+    Community(community_card::Action),
 }
 
 impl AccountsUi {
-    /// How many signed in.
+    /// How many are listed: who signed in, and who else is in the server.
     pub fn people(&self) -> usize {
-        self.all.accounts.len()
+        self.all.accounts.len() + self.others().count()
+    }
+
+    /// In the server, never signed in, and not left out.
+    fn others(&self) -> impl Iterator<Item = &Member> {
+        let community = &self.community.data;
+        community.members.iter().filter(|m| !self.all.accounts.contains_key(&m.id) && !community.left_out.contains(&m.id))
     }
 
     pub fn owner_of(&self, install_id: &str) -> Option<&str> {
@@ -124,6 +140,7 @@ pub fn load(app: &mut App) {
         Ok(all) => (all, None),
         Err(e) => (Accounts::default(), Some(e)),
     };
+    community_card::load(app);
 }
 
 /// A PC in words: its code, and when it was seen.
@@ -155,31 +172,95 @@ impl AccountsUi {
     }
 }
 
-/// Who signed in, to pick from, and who hasn't yet.
-pub fn list(ui: &mut egui::Ui, state: &mut AccountsUi, access: &Access) {
+/// One line of the list.
+struct Row {
+    id: String,
+    name: String,
+    line: String,
+    tag: Option<(&'static str, egui::Color32)>,
+    dot: egui::Color32,
+    standing: Standing,
+    /// Smaller comes first.
+    order: (u8, u64, String),
+}
+
+/// Everyone, those waiting first, then by when they were last seen, then who
+/// isn't on Banada by name.
+fn rows(state: &AccountsUi, friends: &[Friend], now: u64) -> Vec<Row> {
+    let community = &state.community.data;
+    let standing = |id: &str| community_card::standing(id, &state.all, community, friends, now);
+    let mut rows: Vec<Row> = Vec::new();
+    for (id, account) in &state.all.accounts {
+        let (standing, seen) = standing(id);
+        let waiting = !account.approved && !account.blocked && !account.denied;
+        let (dot, tag) = if account.blocked {
+            (kit::pal::error(), Some(("blocked", kit::pal::error())))
+        } else if !account.approved {
+            (kit::pal::amber(), Some(("waiting", kit::pal::amber())))
+        } else if standing == Standing::Quiet {
+            (kit::pal::amber(), Some(("quiet", kit::pal::amber())))
+        } else {
+            (kit::pal::mint(), Some(("let in", kit::pal::mint())))
+        };
+        let name = account.name().to_owned();
+        let order = (if waiting { 0 } else { 1 }, u64::MAX - seen.last.unwrap_or(0), name.to_lowercase());
+        rows.push(Row { id: id.clone(), line: seen.words(now), name, tag, dot, standing, order });
+    }
+    for m in state.others() {
+        let (standing, seen) = standing(&m.id);
+        let (dot, tag, rank) = match standing {
+            Standing::NotOn => (kit::pal::muted(), Some(("not on Banada", kit::pal::muted())), 2),
+            Standing::Quiet => (kit::pal::amber(), Some(("quiet", kit::pal::amber())), 1),
+            _ => (kit::pal::mint(), Some(("not signed in", kit::pal::mint())), 1),
+        };
+        let maybe = community_card::maybe_theirs(m, &state.all, community, friends);
+        let line = match (standing, community.messaged.get(&m.id)) {
+            (Standing::NotOn, _) if !maybe.is_empty() => format!("is the PC \"{}\" theirs?", maybe[0].1),
+            (Standing::NotOn, Some(t)) => format!("message copied {}", usage::format_ago(*t, now)),
+            (Standing::NotOn, None) => format!("@{}", m.username),
+            _ => seen.words(now),
+        };
+        let order = (rank, u64::MAX - seen.last.unwrap_or(0), m.name.to_lowercase());
+        rows.push(Row { id: m.id.clone(), name: m.name.clone(), line, tag, dot, standing, order });
+    }
+    rows.sort_by(|a, b| a.order.cmp(&b.order));
+    rows
+}
+
+/// Who is on Banada and who isn't, to pick from.
+pub fn list(ui: &mut egui::Ui, state: &mut AccountsUi, access: &Access, friends: &[Friend]) -> Option<Action> {
     if let Some(why) = &state.error {
         ui.label(RichText::new(format!("Can't show who signed in: {why}. Until it is fixed, nobody can sign in.")).color(kit::pal::error()));
-        return;
+        return None;
     }
-    let accounts = &state.all.accounts;
-    if !state.selected.as_ref().is_some_and(|id| accounts.contains_key(id)) {
-        state.selected = accounts.keys().next().cloned();
+    community_card::heading(ui, &state.community);
+    let mut rows = rows(state, friends, usage::now_secs());
+    if !state.community.data.members.is_empty() {
+        let count = |s: Standing| rows.iter().filter(|r| r.standing == s).count();
+        let not_on = count(Standing::NotOn);
+        ui.label(
+            RichText::new(format!("{} on Banada ({} gone quiet) · {not_on} not on it", rows.len() - not_on, count(Standing::Quiet)))
+                .color(kit::pal::text_body()),
+        );
+        let all = [Filter::Everyone, Filter::NotOn, Filter::Quiet];
+        let chosen = all.iter().position(|f| *f == state.community.filter).unwrap_or(0);
+        if let Some(i) = kit::segmented(ui, ["Everyone", "Not on it", "Gone quiet"], chosen, [ACCENT; 3], true) {
+            state.community.filter = all[i];
+        }
+        ui.add_space(6.0);
+        rows.retain(|r| match state.community.filter {
+            Filter::Everyone => true,
+            Filter::NotOn => r.standing == Standing::NotOn,
+            Filter::Quiet => r.standing == Standing::Quiet,
+        });
     }
-    for (id, account) in accounts {
-        let (color, tag) = if account.blocked {
-            (kit::pal::error(), ("blocked", kit::pal::error()))
-        } else if account.approved {
-            (kit::pal::mint(), ("let in", kit::pal::mint()))
-        } else {
-            (kit::pal::amber(), ("waiting", kit::pal::amber()))
-        };
-        let line = match account.minecraft.as_ref().and_then(|m| m.name.as_deref()) {
-            Some(name) => format!("{name} in Minecraft"),
-            None => "no Minecraft name yet".to_owned(),
-        };
-        let chosen = state.selected.as_ref() == Some(id);
-        if layout::rail_row(ui, color, account.name(), &line, Some(tag), chosen).clicked() {
-            state.selected = Some(id.clone());
+    if !state.selected.as_ref().is_some_and(|id| rows.iter().any(|r| &r.id == id)) {
+        state.selected = rows.first().map(|r| r.id.clone());
+    }
+    for row in &rows {
+        let chosen = state.selected.as_ref() == Some(&row.id);
+        if layout::rail_row(ui, row.dot, &row.name, &row.line, row.tag, chosen).clicked() {
+            state.selected = Some(row.id.clone());
         }
         neon::rule(ui);
     }
@@ -190,6 +271,7 @@ pub fn list(ui: &mut egui::Ui, state: &mut AccountsUi, access: &Access) {
             neon::note(ui, "Their Banada still works as before, until signing in is needed (Setup page).");
         });
     }
+    community_card::left_out(ui, &state.community).map(Action::Community)
 }
 
 /// Everything about the person picked in the list.
@@ -199,16 +281,30 @@ pub fn detail(ui: &mut egui::Ui, state: &mut AccountsUi, friends: &[Friend]) -> 
     }
     let mut action = None;
     let now = usage::now_secs();
+    let id = state.selected.clone()?;
+    ui.spacing_mut().item_spacing.y = 8.0;
+    let Some(account) = state.all.accounts.get(&id) else {
+        let community = &mut state.community;
+        let all = &state.all;
+        return ui.push_id(&id, |ui| community_card::member_detail(ui, community, &id, all, friends)).inner.map(Action::Community);
+    };
+    let (standing, seen) = community_card::standing(&id, &state.all, &state.community.data, friends, now);
     let all = &state.all;
     let (portraits, mc_names, names) = (&mut state.portraits, &mut state.mc_names, &mut state.names);
     let (asking_for, minecraft, alike) = (&state.asking, state.minecraft.on, &state.alike);
-    let (id, account) = state.selected.as_ref().and_then(|id| all.accounts.get_key_value(id))?;
+    let community = &mut state.community;
     let typed = names.entry(id.clone()).or_insert_with(|| account.label.clone().unwrap_or_default());
-    let asking = asking_for.as_ref() == Some(id);
-    ui.spacing_mut().item_spacing.y = 8.0;
-    ui.push_id(id, |ui| {
-        if let Some(a) = person(ui, id, account, all, friends, now, asking, typed, portraits, minecraft, mc_names, alike.contains(id)) {
+    let asking = asking_for.as_ref() == Some(&id);
+    ui.push_id(&id, |ui| {
+        community_card::usage_line(ui, standing, &seen);
+        if let Some(a) = person(ui, &id, account, all, friends, now, asking, typed, portraits, minecraft, mc_names, alike.contains(&id)) {
             action = Some(a);
+        }
+        // Only someone who is in the server and has gone quiet (or silent).
+        if !account.blocked && matches!(standing, Standing::Quiet | Standing::Silent) {
+            if let Some(a) = community_card::message(ui, community, &id, account.name(), standing, false) {
+                action = Some(Action::Community(a));
+            }
         }
     });
     action
@@ -455,6 +551,7 @@ pub fn apply(app: &mut App, action: Action) -> bool {
             app.accounts.asking = None;
             return false;
         }
+        Action::Community(a) => return community_card::apply(app, a),
         Action::TypeName(id) => {
             let linked = app.accounts.all.accounts.get(id).and_then(|a| a.minecraft.as_ref()).and_then(|m| m.name.clone());
             app.accounts.mc_names.typing = Some((id.clone(), linked.unwrap_or_default()));
@@ -488,7 +585,7 @@ pub fn apply(app: &mut App, action: Action) -> bool {
         Action::BuddyOf(id, pc) => (accounts::use_buddy_of(&dir, id, pc), "They have that buddy now. Its name, days and hats stay."),
         Action::ClearName(id) => (accounts::clear_minecraft(&dir, id), "Unlinked their Minecraft name."),
         Action::AskBlock(_) | Action::CancelBlock | Action::Minecraft(_) | Action::ChooseServer => return false,
-        Action::TypeName(_) | Action::CancelName | Action::SetName(..) => return false,
+        Action::TypeName(_) | Action::CancelName | Action::SetName(..) | Action::Community(_) => return false,
     };
     app.accounts.asking = None;
     if let Action::Rename(id, _) = &action {
@@ -518,6 +615,7 @@ fn set_name(app: &mut App, root: std::path::PathBuf, id: String, name: String) {
 
 /// Runs every frame: take Mojang's answer when it is there.
 pub fn tick(app: &mut App, ctx: &egui::Context) {
+    community_card::tick(app, ctx);
     let Some((id, rx)) = &app.accounts.mc_names.asking else { return };
     let answer = match rx.try_recv() {
         Ok(answer) => answer,
@@ -563,9 +661,9 @@ mod tests {
 
     /// The page's three columns, one under the other.
     fn draw(ui: &mut egui::Ui, state: &mut AccountsUi, access: &Access, friends: &[Friend]) -> Option<Action> {
-        list(ui, state, access);
+        let listed = list(ui, state, access, friends);
         let detail = detail(ui, state, friends);
-        detail.or(signing_in(ui, state))
+        listed.or(detail).or(signing_in(ui, state))
     }
 
     /// Draw the card without a window; `press` clicks that button.
@@ -661,5 +759,23 @@ mod tests {
         state.mc_names.failed = Some((sam, "No Minecraft account is called Steve.".to_owned()));
         assert!(show(&mut state, &access, None).0.iter().any(|t| t.contains("no minecraft account is called")));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_server_is_listed_with_who_is_not_on_banada() {
+        let mut state = AccountsUi::default();
+        state.community.data.members = vec![Member { id: "100007".into(), username: "robin".into(), name: "Robin".into(), joined: 1_766_210_160 }];
+        let access = Access::default();
+        let (texts, _) = show(&mut state, &access, None);
+        let has = |words: &str| texts.iter().any(|t| t.contains(words));
+        assert!(has("0 on banada") && has("1 not on it") && has("robin") && has("@robin on discord"), "{texts:?}");
+        assert!(has("in your server since december 2025"), "{texts:?}");
+        let id = "100007".to_owned();
+        assert_eq!(state.people(), 1);
+        let sent = show(&mut state, &access, Some("Copy and open Discord")).1;
+        assert_eq!(sent, Some(Action::Community(community_card::Action::Messaged(id.clone()))));
+        assert_eq!(show(&mut state, &access, Some("Leave them out of this list")).1, Some(Action::Community(community_card::Action::LeaveOut(id.clone(), true))));
+        state.community.data.left_out.insert(id);
+        assert_eq!(state.people(), 0);
     }
 }

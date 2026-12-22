@@ -229,6 +229,10 @@ pub struct Friend {
     pub visits: Vec<Visit>,
     /// When the site last refused them the pack list (not approved, or blocked).
     pub refused: Option<u64>,
+    /// How many visits there ever were (`visits` keeps the newest).
+    pub sittings: u64,
+    /// The days (since 1970, UTC) they were seen on.
+    pub days: std::collections::BTreeSet<u64>,
 }
 
 /// How many outcomes are kept per friend in the summary.
@@ -395,6 +399,7 @@ pub fn summarize_events(events: &[Event]) -> Vec<Friend> {
             f.version = e.version.clone();
         }
         f.bytes += e.bytes;
+        f.days.insert(e.t / 86_400);
         match e.kind {
             Kind::Catalog => f.checks += 1,
             Kind::Pack => {
@@ -425,6 +430,7 @@ pub fn summarize_events(events: &[Event]) -> Vec<Friend> {
         add_to_visits(&mut f.visits, e);
     }
     for f in by_key.values_mut() {
+        f.sittings = f.visits.len() as u64;
         f.outcomes.reverse();
         f.outcomes.truncate(MAX_OUTCOMES);
         f.places.sort_by_key(|p| std::cmp::Reverse(p.last_seen));

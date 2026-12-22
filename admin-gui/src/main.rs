@@ -8,6 +8,7 @@ mod app;
 mod bot_page;
 mod buddies_page;
 mod buddy_editor;
+mod community_card;
 mod builder;
 mod config;
 mod accounts_card;
