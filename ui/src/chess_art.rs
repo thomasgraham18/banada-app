@@ -242,10 +242,10 @@ fn creature(set: &Set, piece: Piece, size: [u32; 2], pad: f32, play: Option<(Pla
     let mut rgba = buddy3d::fitted(who, size, foot, tall, wide, [c.rim.r(), c.rim.g(), c.rim.b()], play)?;
     // A king keeps more of himself: he is somebody.
     let mix = match (piece.side, piece.kind) {
-        (Side::White, Kind::King) => 0.35,
-        (Side::White, _) => 0.6,
-        (Side::Black, Kind::King) => 0.4,
-        (Side::Black, _) => 0.6,
+        (Side::White, Kind::King) => 0.1,
+        (Side::White, _) => 0.18,
+        (Side::Black, Kind::King) => 0.22,
+        (Side::Black, _) => 0.3,
     };
     let fill = [c.fill.r(), c.fill.g(), c.fill.b()];
     let rim = [c.rim.r(), c.rim.g(), c.rim.b()];
