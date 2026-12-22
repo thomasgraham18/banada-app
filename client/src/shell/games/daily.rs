@@ -394,6 +394,7 @@ impl Daily {
             helped: false,
             untouched: answer.hand == 0,
             chips: true,
+            unit: Shells::from(1u32),
             greeting: (answer.hand > 0).then_some("Next one. How much?"),
             aside: None,
         };
@@ -475,7 +476,7 @@ impl Daily {
         kit::centred_row(ui, "chips", |ui| {
             ui.spacing_mut().item_spacing = vec2(space::S, space::S);
             for chip in CHIPS {
-                if cards::chip_button(ui, chip, "chips", self.bet + chip <= most) {
+                if cards::chip_button(ui, chip, Shells::from(chip), "chips", self.bet + chip <= most) {
                     self.bet += chip;
                     ui.ctx().request_repaint();
                 }

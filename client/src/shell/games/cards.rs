@@ -127,6 +127,8 @@ pub(super) struct View<'a> {
     pub untouched: bool,
     /// The bet is play chips, not shells or a treat.
     pub chips: bool,
+    /// Shells a chip of `round`.
+    pub unit: Shells,
     /// What the walrus says while the table is empty, if not its greeting.
     pub greeting: Option<&'static str>,
     /// Something of the story, said in place of any of those.
@@ -403,12 +405,12 @@ impl Felt {
             // The stake, beside the cards.
             let stakes: u32 = round.hands.iter().map(|h| 1 + u32::from(h.doubled)).sum();
             if goal.hands.len() == self.laid.hands.len() {
-                stake(&painter, at(792.0, 340.0), k, round.stake, stakes, view.chips);
+                stake(&painter, at(792.0, 340.0), k, round.stake, stakes, view.chips, view.unit);
             }
         }
         let strip = Rect::from_min_max(at(220.0, STRIP.0), at(680.0, STRIP.1));
         if let Some(round) = ended {
-            let ending = if view.chips { result_in_chips(round) } else { result(round) };
+            let ending = if view.chips { result_in_chips(round) } else { result(round, view.unit) };
             banner(&painter, strip, k, &ending, self.result_shown(time, view.moves));
         } else {
             let size = (10.0 * k).clamp(8.5, 10.0);
@@ -626,7 +628,7 @@ impl Cards {
                     shown.shells = shells;
                 }
                 let over = shown.table.round.as_ref().filter(|r| r.over() && !busy && mode == Mode::Solo);
-                let change = over.map(result).filter(|r| !r.change.is_empty()).map(|r| (r.change, r.color));
+                let change = over.map(|r| result(r, shown.table_unit)).filter(|r| !r.change.is_empty()).map(|r| (r.change, r.color));
                 nav = header_with(ui, Page::Igloo21, "Mr. Walrus's game room", "Igloo 21", &shown, &Who::of(desk.settings.get()), change.as_ref());
                 if offered {
                     let modes = [Mode::Solo, Mode::Friends, Mode::Today];
@@ -666,6 +668,7 @@ impl Cards {
                     helped: self.helped,
                     untouched: save.table.untouched(),
                     chips: false,
+                    unit: save.table_unit,
                     greeting: None,
                     aside: aside.as_deref(),
                 };
@@ -735,6 +738,9 @@ impl Cards {
     /// comes of it. `stake`: this costs another stake.
     fn act(&mut self, desk: &mut Desk, stake: Option<Stake>, change: impl FnOnce(&mut IglooSave)) {
         let mut before = desk.igloo.get().clone();
+        if !before.table.playing() {
+            before.table_unit = economy::bet_unit(&before);
+        }
         if let Some(stake) = stake.filter(|s| s.affordable(&before)) {
             stake.take(&mut before);
         }
@@ -810,6 +816,7 @@ impl Cards {
 
     /// The walrus shows an ace: insurance, or even money for a blackjack.
     fn question(&mut self, ui: &mut egui::Ui, desk: &mut Desk, even: bool, cost: u32, time: f64) {
+        let unit = desk.igloo.get().table_unit;
         kit::centred_row(ui, "question", |ui| {
             ui.spacing_mut().item_spacing.x = space::M;
             let mut answered = true;
@@ -817,7 +824,7 @@ impl Cards {
                 self.act(desk, None, rules::decline);
             } else if even && kit::secondary_button(ui, "Even money", true) {
                 self.act(desk, None, rules::even_money);
-            } else if !even && kit::secondary_button(ui, &format!("Insurance · {}", Shells::from(cost).short()), rules::can_insure(desk.igloo.get())) {
+            } else if !even && kit::secondary_button(ui, &format!("Insurance · {}", rules::in_shells(cost.into(), unit).short()), rules::can_insure(desk.igloo.get())) {
                 self.act(desk, Some(Stake::Shells(cost)), rules::insure);
             } else {
                 answered = false;
@@ -830,7 +837,7 @@ impl Cards {
         let words = if even {
             "Win your bet now, even if the Walrus has blackjack.".to_owned()
         } else {
-            format!("Pays {} if the Walrus has a blackjack.", 2 * cost)
+            format!("Pays {} if the Walrus has a blackjack.", rules::in_shells((2 * cost).into(), unit).short())
         };
         ui.vertical_centered(|ui| ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::text())));
     }
@@ -838,7 +845,7 @@ impl Cards {
     fn bets(&mut self, ui: &mut egui::Ui, desk: &mut Desk, time: f64) {
         let save = desk.igloo.get();
         // A bet from last time may be more than there is now.
-        self.bet = self.bet.min(save.shells.up_to_u32()).min(MAX_BET);
+        self.bet = self.bet.min(rules::chips_in(save.shells, economy::bet_unit(save))).min(MAX_BET);
         self.treat = self.treat.filter(|t| t.count(save) > 0);
         // After a hand the next one is one click away; the chips are below.
         let again = save.table.round.is_some();
@@ -856,11 +863,13 @@ impl Cards {
     fn chips(&mut self, ui: &mut egui::Ui, desk: &Desk) {
         let save = desk.igloo.get();
         let mut changed = false;
+        let unit = economy::bet_unit(save);
+        let most = MAX_BET.min(rules::chips_in(save.shells, unit));
         kit::centred_row(ui, "chips", |ui| {
             ui.spacing_mut().item_spacing = vec2(space::S, space::S);
             for chip in [5u32, 25, 100] {
-                let enabled = self.treat.is_some() || self.bet + chip <= MAX_BET.min(save.shells.up_to_u32());
-                if chip_button(ui, chip, "shells", enabled) {
+                let enabled = self.treat.is_some() || self.bet + chip <= most;
+                if chip_button(ui, chip, rules::in_shells(chip.into(), unit), "shells", enabled) {
                     self.bet = if self.treat.take().is_some() { chip } else { self.bet + chip };
                     changed = true;
                 }
@@ -892,6 +901,7 @@ impl Cards {
         };
         let fine = self.treat.is_some() || (MIN_BET..=MAX_BET).contains(&self.bet);
         let rested = !self.played || time - self.felt.at >= REST;
+        let unit = economy::bet_unit(desk.igloo.get());
         if !rested {
             ui.ctx().request_repaint_after(Duration::from_secs_f64((REST - (time - self.felt.at)).max(0.0)));
         }
@@ -903,8 +913,8 @@ impl Cards {
             }
             let words = match (self.treat, self.bet) {
                 (Some(t), _) => format!("Betting one {}. Win and you get another.", t.label().to_lowercase()),
-                (None, 0) => format!("Put {} to {} shells on the table, or a treat.", Shells::from(MIN_BET).words(), Shells::from(MAX_BET).words()),
-                (None, n) => format!("Betting {} shells.", Shells::from(n).words()),
+                (None, 0) => format!("Put {} to {} shells on the table, or a treat.", rules::in_shells(MIN_BET.into(), unit).words(), rules::in_shells(MAX_BET.into(), unit).words()),
+                (None, n) => format!("Betting {} shells.", rules::in_shells(n.into(), unit).words()),
             };
             let words = self.problem.unwrap_or(&words);
             ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::text()));
@@ -913,7 +923,7 @@ impl Cards {
 
     fn deal(&mut self, desk: &mut Desk, stake: Stake, seed: impl FnOnce() -> u64, time: f64) {
         let mut problem = None;
-        self.act(desk, Some(stake), |s| problem = rules::deal(s, stake, seed).err());
+        self.act(desk, Some(stake), |s| problem = rules::deal_at_home(s, stake, seed).err());
         self.problem = problem;
         if problem.is_none() {
             self.felt.clear(time);
@@ -939,12 +949,20 @@ fn came_out_ahead(gain: Gain) -> bool {
 
 /// "Tonight: up 50 shells", for whoever has played for shells today.
 fn tonight_line(ui: &mut egui::Ui, save: &IglooSave) {
-    let Some(net) = save.today.table_net else { return };
-    let amount = Shells::from(net.unsigned_abs()).count();
-    let words = match net.signum() {
-        1 => format!("Tonight: up {amount}"),
-        -1 => format!("Tonight: down {amount}"),
-        _ => "Tonight: even".to_owned(),
+    let today = &save.today;
+    // `table_net`: an evening from before the update, with no hand since.
+    let (won, lost) = match today.table_net {
+        Some(n) if n < 0 => (Shells::ZERO, Shells::from(n.unsigned_abs())),
+        Some(n) => (Shells::from(n.unsigned_abs()), Shells::ZERO),
+        None if today.table_played => (today.table_won, today.table_lost),
+        None => return,
+    };
+    let words = if won > lost {
+        format!("Tonight: up {}", won.saturating_sub(lost).count())
+    } else if lost > won {
+        format!("Tonight: down {}", lost.saturating_sub(won).count())
+    } else {
+        "Tonight: even".to_owned()
     };
     ui.vertical_centered(|ui| {
         ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::muted()));
@@ -962,18 +980,18 @@ struct Ending {
     color: Color32,
 }
 
-fn result(round: &Round) -> Ending {
-    ending(round, change(round.gain()))
+fn result(round: &Round, unit: Shells) -> Ending {
+    ending(round, change(round.gain(), unit), unit)
 }
 
 /// The same for a hand of the day, which is played for chips.
 fn result_in_chips(round: &Round) -> Ending {
     let n = round.gain().shells;
     let words = if n == 0 { String::new() } else { format!("{n:+} {}", if n.abs() == 1 { "chip" } else { "chips" }) };
-    ending(round, words)
+    ending(round, words, Shells::from(1u32))
 }
 
-fn ending(round: &Round, change: String) -> Ending {
+fn ending(round: &Round, change: String, unit: Shells) -> Ending {
     let gain = round.gain();
     let total = gain.shells + gain.sardines + gain.salmon;
     let dealer = rules::total(&round.dealer).0;
@@ -997,24 +1015,24 @@ fn ending(round: &Round, change: String) -> Ending {
     };
     let insurance = match round.insured {
         0 => String::new(),
-        n if rules::natural(&round.dealer) => format!(" · insurance paid {}", 2 * n),
-        n => format!(" · insurance lost {n}"),
+        n if rules::natural(&round.dealer) => format!(" · insurance paid {}", rules::in_shells((2 * n).into(), unit).short()),
+        n => format!(" · insurance lost {}", rules::in_shells(n.into(), unit).short()),
     };
     let even = if round.insured > 0 { "insurance covers it" } else { "bet returned" };
     Ending { title, even, change, totals: format!("You {mine} · Walrus {dealer}{insurance}"), color }
 }
 
-fn change(gain: Gain) -> String {
+fn change(gain: Gain, unit: Shells) -> String {
     let part = |n: i64, one: &str, many: &str| (n != 0).then(|| format!("{n:+} {}", if n.abs() == 1 { one } else { many }));
-    let shells = (gain.shells != 0).then(|| signed_shells(gain.shells));
+    let shells = (gain.shells != 0).then(|| signed_shells(gain.shells, unit));
     let parts = [shells, part(gain.sardines, "sardine", "sardines"), part(gain.salmon, "salmon", "salmon")];
     parts.into_iter().flatten().collect::<Vec<_>>().join(", ")
 }
 
-/// "+25 shells", "-1 shell".
-pub(super) fn signed_shells(n: i64) -> String {
+/// "+25 shells", "-1 shell": `n` chips of `unit` shells.
+pub(super) fn signed_shells(n: i64, unit: Shells) -> String {
     let sign = if n < 0 { "-" } else { "+" };
-    format!("{sign}{}", Shells::from(n.unsigned_abs()).count())
+    format!("{sign}{}", rules::in_shells(n.unsigned_abs(), unit).count())
 }
 
 /// The result, in the middle of the table until the next deal.
@@ -1079,7 +1097,7 @@ fn chip_color(chip: u32) -> Color32 {
 }
 
 /// What is on the table: chips, or the treat itself.
-fn stake(painter: &Painter, at: Pos2, k: f32, stake: Stake, stakes: u32, chips: bool) {
+fn stake(painter: &Painter, at: Pos2, k: f32, stake: Stake, stakes: u32, chips: bool, unit: Shells) {
     let words = match stake {
         Stake::Shells(n) => {
             let mut left = n * stakes;
@@ -1093,7 +1111,7 @@ fn stake(painter: &Painter, at: Pos2, k: f32, stake: Stake, stakes: u32, chips: 
                     y += 7.0;
                 }
             }
-            if chips { format!("{} chips", n * stakes) } else { format!("{} shells", Shells::from(n * stakes).words()) }
+            if chips { format!("{} chips", n * stakes) } else { format!("{} shells", rules::in_shells((n * stakes).into(), unit).words()) }
         }
         _ => {
             for i in 0..stakes {
@@ -1107,10 +1125,11 @@ fn stake(painter: &Painter, at: Pos2, k: f32, stake: Stake, stakes: u32, chips: 
     centred(painter, at + vec2(28.0, 58.0) * k, &words, 11.0, kit::pal::text_body(), 0.1);
 }
 
-/// `unit`: "shells" or "chips".
-pub(super) fn chip_button(ui: &mut egui::Ui, chip: u32, unit: &str, enabled: bool) -> bool {
+/// `worth`: what the chip says. `unit`: "shells" or "chips".
+pub(super) fn chip_button(ui: &mut egui::Ui, chip: u32, worth: Shells, unit: &str, enabled: bool) -> bool {
+    let label = worth.short();
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(48.0), if enabled { Sense::click() } else { Sense::hover() });
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, format!("Add {chip} {unit} to the bet")));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, format!("Add {label} {unit} to the bet")));
     let color = if enabled { chip_color(chip) } else { kit::pal::muted().gamma_multiply(0.5) };
     let painter = ui.painter();
     let c = rect.center();
@@ -1122,8 +1141,8 @@ pub(super) fn chip_button(ui: &mut egui::Ui, chip: u32, unit: &str, enabled: boo
         let dir = Vec2::angled(i as f32 * std::f32::consts::TAU / 8.0);
         painter.line_segment([c + dir * 16.5, c + dir * 20.0], Stroke::new(1.6, color));
     }
-    painter.text(c, Align2::CENTER_CENTER, chip, mono(13.0), if enabled { kit::pal::warm_white() } else { kit::pal::muted() });
-    response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(format!("Add {chip} {unit} to the bet")).clicked() && enabled
+    painter.text(c, Align2::CENTER_CENTER, &label, mono(if label.len() > 4 { 10.0 } else { 13.0 }), if enabled { kit::pal::warm_white() } else { kit::pal::muted() });
+    response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(format!("Add {label} {unit} to the bet")).clicked() && enabled
 }
 
 /// Igloo 21's rules, one short line each.
@@ -1362,7 +1381,7 @@ mod tests {
             rules::set_up(&mut s, Stake::Shells(bet), dealer, &[&[9, 32]]);
             s.table.round.as_mut().unwrap().insured = insured;
             end(&mut s);
-            let e = result(s.table.round.as_ref().unwrap());
+            let e = result(s.table.round.as_ref().unwrap(), Shells::ZERO);
             (e.title, e.change, e.even, e.totals)
         };
         let said = ending(&[0, 25], 50, 100, rules::stand);
@@ -1393,7 +1412,7 @@ mod tests {
             let hands: Vec<&[u8]> = hands.iter().map(Vec::as_slice).collect();
             rules::set_up(&mut s, stake, &dealer, &hands);
             hands.iter().for_each(|_| rules::stand(&mut s));
-            let ending = result(s.table.round.as_ref().unwrap());
+            let ending = result(s.table.round.as_ref().unwrap(), Shells::ZERO);
             assert_eq!((ending.title, ending.change.as_str()), (title, change));
         }
     }

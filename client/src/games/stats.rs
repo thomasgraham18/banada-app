@@ -6,6 +6,9 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use banada_core::{
+    blackjack::in_shells,
+    shells::Shells,
+    stats::Twentyone,
     blackjack::{Round, Stake, Table},
     games_dice,
     hands,
@@ -80,15 +83,42 @@ pub fn solo21(save: &mut IglooSave, before: &Table) {
     }
     let Some(round) = save.table.round.clone().filter(|r| r.over() && !r.asks) else { return };
     if before.round.as_ref() != Some(&round) && matches!(round.stake, Stake::Shells(_)) {
-        tonight(save, round.gain().shells);
+        tonight(save, round.gain().shells, save.table_unit);
     }
-    counting(save).twentyone.solo.count(&round, true);
+    let unit = save.table_unit;
+    let stats = &mut counting(save).twentyone.solo;
+    stats.count(&round, false);
+    if before.round.as_ref() != Some(&round) {
+        pay(stats, &round, unit);
+    }
 }
 
-/// Add a round of Igloo 21 to the evening's total.
-pub fn tonight(save: &mut IglooSave, net: i64) {
-    let total = save.today.table_net.get_or_insert(0);
-    *total = total.saturating_add(net);
+/// What a round for shells put down and brought back, in shells.
+fn pay(stats: &mut Twentyone, round: &Round, unit: Shells) {
+    if let Stake::Shells(n) = round.stake {
+        let stakes: u64 = round.hands.iter().map(|h| 1 + u64::from(h.doubled)).sum();
+        let put = u64::from(n) * stakes + u64::from(round.insured);
+        let back = (put as i64 + round.gain().shells).max(0) as u64;
+        stats.pay(in_shells(put, unit), in_shells(back, unit));
+    }
+}
+
+/// Add a round of Igloo 21 (`net` chips of `unit` shells) to the evening's total.
+pub fn tonight(save: &mut IglooSave, net: i64, unit: Shells) {
+    let amount = in_shells(net.unsigned_abs(), unit);
+    let today = &mut save.today;
+    // An evening begun before the update.
+    let old = today.table_net.take();
+    if let Some(old) = old {
+        let side = if old < 0 { &mut today.table_lost } else { &mut today.table_won };
+        *side += Shells::from(old.unsigned_abs());
+    }
+    if net < 0 {
+        today.table_lost += amount;
+    } else {
+        today.table_won += amount;
+    }
+    today.table_played = true;
 }
 
 /// Are there finished hands of the day not yet counted?
@@ -129,10 +159,15 @@ pub fn friends21(save: &mut IglooSave, answer: &Answer, held: Option<Held>) {
     match settled {
         Some(s) => {
             stats.count(&round, false);
-            stats.pay(s.staked.into(), s.back.into());
+            stats.pay(in_shells(s.staked.into(), held.unit), in_shells(s.back.into(), held.unit));
         }
         // A bet for the coming round says nothing of this one's `fun`.
-        None => stats.count(&round, bet > 0 && !chair.fun && (!betting || chair.bet == 0)),
+        None => {
+            stats.count(&round, false);
+            if bet > 0 && !chair.fun && (!betting || chair.bet == 0) {
+                pay(stats, &round, held.unit);
+            }
+        }
     }
 }
 

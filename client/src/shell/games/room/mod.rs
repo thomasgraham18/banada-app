@@ -22,6 +22,7 @@ use serde_json::Value;
 
 use super::levels;
 
+mod arrivals;
 pub(crate) mod board;
 mod lines;
 #[cfg(test)]
@@ -159,6 +160,8 @@ pub struct GameRoom {
     /// The games held back from this player, and those they have ahead of
     /// friends. Kept, so that it holds while the site can't be reached.
     closed: Closed,
+    /// Games newly opened, for Home's line.
+    arrivals: arrivals::Arrivals,
     /// The table on screen, and its game's screen.
     at: Option<(u64, Option<Box<dyn Screen>>)>,
     screens: BTreeMap<u64, Box<dyn Screen>>,
@@ -225,10 +228,20 @@ impl GameRoom {
             .and_then(|d| std::fs::read(d.join(CLOSED_FILE)).ok())
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_else(Closed::at_first);
-        GameRoom { solo, solo_dir: data_dir, closed, ..Default::default() }
+        let arrivals = arrivals::Arrivals::load(data_dir.as_deref());
+        GameRoom { solo, solo_dir: data_dir, closed, arrivals, ..Default::default() }
+    }
+
+    /// Home's line about newly opened games, until the room has been seen.
+    pub fn new_at_the_table(&self) -> Option<String> {
+        let names: Vec<&str> = kinds().filter(|k| self.arrivals.fresh.contains(&k.game)).map(|k| k.name).collect();
+        arrivals::words(&names)
     }
 
     fn heard_closed(&mut self, closed: &Closed) {
+        if self.arrivals.heard(&closed.held) {
+            self.arrivals.save(self.solo_dir.as_deref());
+        }
         if *closed == self.closed {
             return;
         }
@@ -488,6 +501,10 @@ impl GameRoom {
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend]) -> Option<Nav> {
         self.on_screen = true;
+        if !self.arrivals.fresh.is_empty() {
+            self.arrivals.fresh.clear();
+            self.arrivals.save(self.solo_dir.as_deref());
+        }
         self.tick_solo(ui.ctx());
         let mut nav = None;
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {

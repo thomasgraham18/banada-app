@@ -30,6 +30,7 @@ use std::{
 };
 
 use banada_core::{
+    shells::Shells,
     blackjack::{self as rules, Card, Table},
     fair::{Played, Proof, Seated, Secret, Spot},
     hands::{Play, Word},
@@ -66,6 +67,8 @@ struct Sitter {
     misses: u8,
     /// On the coming round: how much, and for fun.
     bet: Option<(u32, bool)>,
+    /// Shells a chip of it, to show the others.
+    unit: Shells,
     /// What their app sent with it, for the shuffle.
     salt: u64,
     pick: Option<Play>,
@@ -87,6 +90,8 @@ impl Sitter {
 struct Place {
     who: Option<Sitter>,
     spot: Option<Spot>,
+    /// Shells a chip on `spot`.
+    unit: Shells,
 }
 
 pub struct Game {
@@ -278,7 +283,7 @@ impl Game {
                 break;
             }
             let key = free[((self.dice)() % free.len() as u64) as usize].clone();
-            self.places[i] = Place { who: Some(Sitter { key, show: true, ..Sitter::default() }), spot: None };
+            self.places[i] = Place { who: Some(Sitter { key, show: true, ..Sitter::default() }), spot: None, unit: Shells::ZERO };
             self.changed();
         }
     }
@@ -286,6 +291,7 @@ impl Game {
     fn deal(&mut self, at: u64) {
         for place in &mut self.places {
             place.spot = None;
+            place.unit = place.who.as_ref().filter(|w| w.bet.is_some()).map_or(Shells::ZERO, |w| w.unit);
             let Some(who) = &mut place.who else { continue };
             if !who.show && who.bet.is_none() {
                 who.misses += 1;
@@ -487,7 +493,7 @@ impl Game {
                     }
                 }
             }
-            Ask::Bet { round, amount, fun, salt } => {
+            Ask::Bet { round, amount, fun, salt, unit } => {
                 if self.phase != Phase::Betting || round != self.round || !(MIN_BET..=MAX_BET).contains(&amount) {
                     return;
                 }
@@ -496,6 +502,7 @@ impl Game {
                     return;
                 }
                 (who.bet, who.salt, who.left, who.misses) = (Some((amount, fun)), salt, false, 0);
+                who.unit = unit;
                 self.deadline.get_or_insert(now.max(self.laid) + BET_SECS * 1000);
                 self.changed();
             }
@@ -563,7 +570,7 @@ impl Game {
             }
         }
         let who = Sitter { key: key.to_owned(), seen: now, ..Sitter::default() };
-        self.places[chosen] = Place { who: Some(who), spot: None };
+        self.places[chosen] = Place { who: Some(who), spot: None, unit: Shells::ZERO };
         self.changed();
     }
 
@@ -624,7 +631,7 @@ impl Game {
                 if !who.show {
                     chair.gain = self.over.then(|| round.gain().shells);
                     if self.phase == Phase::Betting {
-                        chair.past_bet = spot.bet;
+                        (chair.past_bet, chair.past_unit) = (spot.bet, place.unit);
                     } else {
                         chair.bet = spot.bet;
                     }
@@ -632,9 +639,10 @@ impl Game {
                 }
             }
         }
+        chair.unit = place.unit;
         if self.phase == Phase::Betting {
             if let Some((bet, fun)) = who.bet {
-                (chair.bet, chair.fun) = (bet, fun);
+                (chair.bet, chair.fun, chair.unit) = (bet, fun, who.unit);
             }
         }
         chair

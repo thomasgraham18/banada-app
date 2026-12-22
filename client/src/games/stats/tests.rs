@@ -66,11 +66,11 @@ fn each_hand_of_the_day_once() {
 fn the_friends_table_counts_my_chair_once_a_round() {
     let chair = Chair { key: "a".into(), you: true, past_bet: 10, hands: round([9, 7]).hands, ..Chair::default() };
     let mut answer = Answer { over: true, round: 500, me: Some(0), seats: vec![chair], walrus: vec![Card(9), Card(6)], ..Answer::default() };
-    let held = Some(Held { round: 7, shells: 10 });
+    let held = Some(Held { round: 7, shells: 10, unit: Default::default() });
     let mut save = IglooSave::default();
     // Not bet from this PC, or the bet is on the coming round.
     friends21(&mut save, &answer, None);
-    friends21(&mut save, &answer, Some(Held { round: 500, shells: 10 }));
+    friends21(&mut save, &answer, Some(Held { round: 500, shells: 10, unit: Default::default() }));
     assert_eq!(save.stats, Stats::default());
     friends21(&mut save, &answer, held);
     friends21(&mut save, &answer, held);
@@ -86,7 +86,7 @@ fn the_friends_table_counts_my_chair_once_a_round() {
     assert_eq!((t.rounds, t.put.up_to_u32()), (2, 50));
     // For fun: hands, no shells.
     (answer.round, answer.owed, answer.seats[0].fun) = (502, Vec::new(), true);
-    friends21(&mut save, &answer, Some(Held { round: 8, shells: 0 }));
+    friends21(&mut save, &answer, Some(Held { round: 8, shells: 0, unit: Default::default() }));
     assert_eq!((save.stats.twentyone.friends.rounds, save.stats.twentyone.friends.put.up_to_u32()), (3, 50));
 }
 

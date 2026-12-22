@@ -228,7 +228,7 @@ pub(super) struct Day {
 pub(super) type Afforded = Vec<Option<u32>>;
 
 /// Shells amounts that don't grow with the village, to see them fade.
-pub(super) fn flat_amounts() -> [(&'static str, u32); 6] {
+pub(super) fn flat_amounts() -> [(&'static str, u32); 5] {
     use crate::games::economy::holdem::BUY_INS;
     [
         ("A game room win, at least", economy::SOLO_WON),
@@ -236,7 +236,6 @@ pub(super) fn flat_amounts() -> [(&'static str, u32); 6] {
         ("Hold'em buy-in (small)", BUY_INS[0]),
         ("Hold'em buy-in (middle)", BUY_INS[1]),
         ("Hold'em buy-in (big)", BUY_INS[2]),
-        ("The biggest Igloo 21 bet", rules::MAX_BET),
     ]
 }
 
@@ -577,11 +576,12 @@ impl Player {
                 let given = self.save.total().saturating_sub(before);
                 self.earn(Source::Opening, given);
             }
-            let bet = self.save.shells.part(BET_PERCENT, 100).up_to_u32().clamp(rules::MIN_BET, rules::MAX_BET);
+            let unit = economy::bet_unit(&self.save);
+            let bet = rules::chips_in(self.save.shells.part(BET_PERCENT, 100), unit).clamp(rules::MIN_BET, rules::MAX_BET);
             let before = self.save.shells;
             let Some(gain) = hand(&mut self.save, bet, &mut self.rng) else { break };
             self.cards_net += gain;
-            let amount = Shells::from(gain.unsigned_abs());
+            let amount = rules::in_shells(gain.unsigned_abs(), self.save.table_unit);
             if gain >= 0 {
                 self.earn(Source::Igloo21, amount);
                 if before + amount != self.save.shells {
@@ -904,7 +904,7 @@ impl Player {
 /// (`odds::basic`). What the round says it brought or cost. `None`: the bet
 /// couldn't be put down.
 pub(super) fn hand(save: &mut IglooSave, bet: u32, rng: &mut Rng) -> Option<i64> {
-    rules::deal(save, rules::Stake::Shells(bet), || rng.next()).ok()?;
+    crate::games::blackjack::deal_at_home(save, rules::Stake::Shells(bet), || rng.next()).ok()?;
     rules::decline(save);
     while let Some(round) = save.table.round.as_ref().filter(|r| !r.over()) {
         let cards = &round.hands[round.active()?].cards;
