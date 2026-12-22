@@ -16,6 +16,7 @@ pub mod gamenight_result;
 pub mod games_fleet;
 pub mod games_cards;
 pub mod games_dice;
+pub mod games_draw;
 pub mod games_four;
 pub mod hands;
 pub mod holdem;

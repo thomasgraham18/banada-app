@@ -9,6 +9,7 @@ use serde_json::Value;
 mod fleet;
 mod cards;
 mod dice;
+mod draw;
 mod four;
 
 /// Who is in a seat, as drawn.
@@ -61,6 +62,7 @@ pub fn screen(game: NightGame) -> Option<(Look, Box<dyn Screen>)> {
         NightGame::Fleet => Some((Look { about: "Hide creatures under the ice and drill for the other side's. Two players.", color: banada_ui::pal::violet }, Box::new(fleet::Lake::default()))),
         NightGame::Cards => Some((Look { about: "Match colour or number, and empty your hand before the storm. Two to six players.", color: banada_ui::pal::violet }, Box::new(cards::Whiteout::default()))),
         NightGame::Dice => Some((Look { about: "Hide your dice, lie about them, call the liar. Two to six players.", color: banada_ui::pal::violet }, Box::new(dice::ColdBluff::default()))),
+        NightGame::Draw => Some((Look { about: "Draw in the snow while friends guess. Made for a call.", color: banada_ui::pal::amber }, Box::new(draw::Doodle::default()))),
         _ => None,
     }
 }
