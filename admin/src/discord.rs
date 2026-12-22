@@ -456,11 +456,11 @@ pub fn night_text(post: &NightPost, names: &BTreeMap<String, (String, String)>) 
     let buddy = |key: &str| names.get(key).map_or_else(|| "A buddy".to_owned(), |n| plain(&n.0));
     match post {
         NightPost::Called { at, caller } => format!(
-            "Game night! {} is setting the table for <t:{at}:F>, <t:{at}:R>. Open Banada, go to Game Night, pull up a chair and vote.",
+            "Game night! {} is setting the table for <t:{at}:F>, <t:{at}:R>. Open Banada, go to Mr. Walrus's game room, pull up a chair and vote.",
             who(caller)
         ),
         NightPost::Changed { at: Some(at), caller, .. } => format!(
-            "Game night! {} moved it to <t:{at}:F>, <t:{at}:R>. Open Banada, go to Game Night, pull up a chair and vote.",
+            "Game night! {} moved it to <t:{at}:F>, <t:{at}:R>. Open Banada, go to Mr. Walrus's game room, pull up a chair and vote.",
             who(caller)
         ),
         NightPost::Changed { at: None, was, caller, .. } => {

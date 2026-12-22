@@ -28,23 +28,30 @@ Semantic Versioning.
 - **Cold Bluff:** hide your dice, bluff about them and call the liar, while your buddy struggles to keep a straight face.
 - **Snow Doodle:** draw in the snow while friends on a call guess the word.
 - **Icefall:** drop ice blocks and line up four, against a friend or a buddy. The winner's buddy dances on the pile.
-  Find it under Game Night.
+  Find it in Mr. Walrus's game room.
 - **Game Night:** pick an evening and the Banada bot posts it in Discord. Everyone's buddies gather round one table,
   you vote on Igloo Hold'em or Igloo 21, and the winner's buddy wears the Night Crown until the next one. Turning up
   and playing earns shells, and so does your first game against the buddies each day. Needs the new site server and bot.
 - **Play friends for shells:** a table of Cold Bluff or Whiteout can have a buy-in of 25, 50 or 100
   shells and the winners take the pot. Needs the new site server.
 - **Igloo 21 for the pot:** ten rounds against Mr. Walrus with the same bet for everyone; whoever ends furthest
-  ahead takes the shells the table put in. Find it under Game Night, or from the friends' table.
+  ahead takes the shells the table put in. Find it in Mr. Walrus's game room, or from the friends' table.
 
 ### Changed
 - Buddies grow up sooner: Fledgling in the first week, Grown in about a month (three weeks if you do a lot), Elder
   after half a year of days.
 - Banada can now count shells far past four billion.
 - **Mr. Walrus's help can't buy a seat** among friends, on any day, until those shells are spent.
+- The games menu is a row of picture tiles. Igloo 21, Igloo Hold'em and the table games are in Mr. Walrus's game room.
+- Polar Pulse: **Ride** and **Practice** are over the Night cards, in sight without scrolling.
+- The Snow Run and Pantry pages are titled by their names, like the other pages.
+- Tabs are filled boxes everywhere, in the Snow Market and Banada Panel too.
+- Your buddy's page has a line of its own in the sidebar, right under Home.
+- Home has a slim **Play** bar right under the bear, above your friends' village.
 
 ### Fixed
 - In the smallest window, **Request help** no longer covers the sidebar's last lines.
+- The folded sidebar's last icon is no longer cut off in the smallest window.
 - Igloo Hold'em: your speech bubble and the result no longer cover your cards, and the small table's words have room.
 - Snow Run's Igloo board shows names in the smallest window.
 - Igloo 21: tags, buddies and names at the friends' table no longer overlap in the smallest window.

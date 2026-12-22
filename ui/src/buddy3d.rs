@@ -267,21 +267,7 @@ pub fn paint_head(painter: &Painter, d: &Dressed, rect: Rect, alpha: f32) {
     let pad = rect.width() * 0.3;
     sprite::paint_pixels(painter, &format!("{}/head", who(d)), pad, rect, Pose { flip: true, alpha, ..Pose::default() }, |[side, _]| {
         let mut pixels = head_in(d, side, 1.6)?;
-        // What is under the head ends in a round edge in its own colour.
-        let (middle, reach) = (side as f32 / 2.0, side as f32 / 3.2 * 1.12);
-        let (edge, _, _) = shades(d.buddy.glow);
-        for (i, p) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            let (x, y) = ((i as u32 % side) as f32 + 0.5 - middle, (i as u32 / side) as f32 + 0.5 - middle);
-            if y <= 0.0 || p[3] == 0 {
-                continue;
-            }
-            let far = x.hypot(y);
-            let ring = (far - reach * 0.93 + 0.5).clamp(0.0, 1.0) * f32::from(p[3]) / 255.0;
-            let inside = (reach + 0.5 - far).clamp(0.0, 1.0);
-            for (to, c) in p.iter_mut().zip([edge[0], edge[1], edge[2], 255]) {
-                *to = ((f32::from(*to) * (1.0 - ring) + f32::from(c) * ring) * inside) as u8;
-            }
-        }
+        round_off(&mut pixels, side, shades(d.buddy.glow).0);
         Some(pixels)
     });
 }
@@ -291,15 +277,49 @@ pub fn head(d: &Dressed, side: u32) -> Option<Vec<u8>> {
     head_in(d, side, 1.0)
 }
 
+/// The scale and the foot that put a head in the middle of `side` pixels.
+fn head_place(f: &Figure, stance: &Stance, side: u32, room: f32) -> Option<(f32, [f32; 2])> {
+    let ([ex, ey], [hx, hy]) = (f.model.spot("at_eyes", stance)?, f.model.spot("at_head", stance)?);
+    let across = 15.5 * f.model.hat * room;
+    let (x, y) = ((ex + hx) / 2.0, ey * 0.6 + hy * 0.4);
+    let scale = side as f32 / across;
+    Some((scale, [side as f32 / 2.0 - x * scale, side as f32 / 2.0 + y * scale]))
+}
+
+/// A villager's head in the square `rect`, cut round at the bottom.
+pub(crate) fn paint_villager_head(painter: &Painter, who: Villager, rect: Rect, pose: Pose) {
+    sprite::paint_pixels(painter, &format!("3d/{who:?}/head"), rect.width() * 0.3, rect, pose, |[side, _]| {
+        let f = model_files::villager(who)?;
+        let stance = Stance { clip: Some((&f.moves, Play::Idle.clip(), 0.0)), ..Stance::default() };
+        let (scale, foot) = head_place(&f, &stance, side, 1.9)?;
+        let mut pixels = f.model.render(&paint_of(Glow::Violet, Glow::Amber), &stance, [side as usize; 2], scale, foot);
+        round_off(&mut pixels, side, shades(Glow::Violet).0);
+        Some(pixels)
+    });
+}
+
+/// What is under a head ends in a round edge of colour `edge`.
+fn round_off(pixels: &mut [u8], side: u32, edge: Rgb) {
+    let (middle, reach) = (side as f32 / 2.0, side as f32 / 3.2 * 1.12);
+    for (i, p) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let (x, y) = ((i as u32 % side) as f32 + 0.5 - middle, (i as u32 / side) as f32 + 0.5 - middle);
+        if y <= 0.0 || p[3] == 0 {
+            continue;
+        }
+        let far = x.hypot(y);
+        let ring = (far - reach * 0.93 + 0.5).clamp(0.0, 1.0) * f32::from(p[3]) / 255.0;
+        let inside = (reach + 0.5 - far).clamp(0.0, 1.0);
+        for (to, c) in p.iter_mut().zip([edge[0], edge[1], edge[2], 255]) {
+            *to = ((f32::from(*to) * (1.0 - ring) + f32::from(c) * ring) * inside) as u8;
+        }
+    }
+}
+
 /// Its head in the middle of `side` pixels, `room` times as wide as it needs.
 fn head_in(d: &Dressed, side: u32, room: f32) -> Option<Vec<u8>> {
     let f = figure(d)?;
     let stance = Stance { yaw: f.model.turn, clip: Some((&f.moves, Play::Idle.clip(), 0.0)), ..Stance::default() };
-    let ([ex, ey], [hx, hy]) = (f.model.spot("at_eyes", &stance)?, f.model.spot("at_head", &stance)?);
-    let across = 15.5 * f.model.hat * room;
-    let (x, y) = ((ex + hx) / 2.0, ey * 0.6 + hy * 0.4);
-    let scale = side as f32 / across;
-    let foot = [side as f32 / 2.0 - x * scale, side as f32 / 2.0 + y * scale];
+    let (scale, foot) = head_place(&f, &stance, side, room)?;
     Some(draw(&f, d, (Play::Idle, 0), [side as usize; 2], scale * f.model.size, foot))
 }
 

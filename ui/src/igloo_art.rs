@@ -558,6 +558,12 @@ pub enum Walrus {
     Thinking,
 }
 
+/// Mr. Walrus's face, as large as fits in `rect`.
+pub fn paint_walrus_face(painter: &Painter, rect: Rect, pose: Pose) {
+    let side = rect.width().min(rect.height());
+    crate::buddy3d::paint_villager_head(painter, crate::model_files::Villager::Walrus, Rect::from_center_size(rect.center(), Vec2::splat(side)), pose);
+}
+
 /// The Lucky Tusk: one walrus tusk in line style, `height` tall, its point
 /// down and its middle above `foot`. The band at the root says it is a prize.
 pub fn paint_tusk(painter: &Painter, foot: Pos2, height: f32) {
