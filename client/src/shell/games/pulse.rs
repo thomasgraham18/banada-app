@@ -129,10 +129,10 @@ fn camera(ground: Ground, y: f32) -> f32 {
     }
 }
 
-/// Owls and puffins fly a little better.
+/// Those with wings fly a little better.
 fn has_wings(d: &Dressed) -> bool {
     use banada_core::buddy::Species;
-    matches!(d.buddy.species, Species::Owl | Species::Puffin)
+    matches!(d.buddy.species, Species::Owl | Species::Puffin | Species::Dragon | Species::Phoenix | Species::Griffin | Species::Mothman)
 }
 
 /// Each Night opens with the one before it.

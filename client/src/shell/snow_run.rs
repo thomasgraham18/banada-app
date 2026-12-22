@@ -13,7 +13,7 @@ use banada_ui::{
     space, text,
     sprite::Pose,
 };
-use banada_core::buddy::{Friend, Species};
+use banada_core::buddy::Friend;
 use eframe::egui::{self, vec2, Align2, Event, Key, Rect, RichText, Sense, Stroke};
 
 use super::{buddy, page_frame, Nav, Page};
@@ -442,7 +442,7 @@ impl SnowRun {
         let mut x = BUDDY_X;
         let mut lift = w.y;
         if w.low {
-            if matches!(dressed.buddy.species, Species::Seal | Species::Narwhal | Species::Crab) {
+            if dressed.buddy.species.slides() {
                 // Already low down: just flatter.
                 pose = Pose { scale: vec2(1.08, 0.66), ..Pose::default() };
             } else {

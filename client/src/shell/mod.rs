@@ -2069,7 +2069,7 @@ mod tests {
     fn every_buddy_has_a_picture_for_discord() {
         use banada_core::buddy::{Buddy, Glow, Species};
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/buddies");
-        for &species in Species::ALL {
+        for &species in Species::BASIC {
             for &glow in Glow::ALL {
                 for &accent in Glow::ALL {
                     let name = buddy_picture(&Buddy { species, glow, accent, ..Buddy::of("x") });

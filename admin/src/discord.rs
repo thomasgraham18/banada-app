@@ -398,7 +398,7 @@ pub struct Earned {
 fn tell(link: &BotLink, news: &News) -> Result<(), String> {
     let b = &news.card.buddy;
     let (friend, buddy) = (news.owner.clone(), news.card.name.clone());
-    let (species, color) = (b.species.label().to_lowercase(), b.glow.label().to_lowercase());
+    let (species, color) = (b.species.in_words(), b.glow.label().to_lowercase());
     let picture = format!("{}-{}-{}", b.species.word(), b.glow.word(), b.accent.word());
     match &news.what {
         What::Hatched { count } => {
