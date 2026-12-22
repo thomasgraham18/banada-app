@@ -3,20 +3,21 @@
 //! Explorer, moved or deleted from here, never opened.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::mpsc::{self, Receiver, TryRecvError},
     thread,
 };
 
 use banada_admin::{
+    accounts::{self, Accounts},
     uploads::{self, Batch},
     usage,
 };
 use banada_ui as kit;
 use eframe::egui::{self, RichText};
 
-use crate::{app::App, theme::*};
+use crate::{app::App, help, theme::*};
 
 /// Files listed on a card before "And N more".
 const SHOWN: usize = 8;
@@ -24,6 +25,8 @@ const SHOWN: usize = 8;
 #[derive(Default)]
 pub struct FilesUi {
     batches: Vec<Batch>,
+    /// What to say beside a sender's name, by install id.
+    signed: BTreeMap<String, help::SignedIn>,
     /// Where new files go, or why that can't be read.
     folder: Option<Result<PathBuf, String>>,
     /// New since the owner last left the Inbox.
@@ -37,16 +40,22 @@ pub struct FilesUi {
 /// What a look at the folders found.
 pub struct Found {
     batches: Vec<Batch>,
+    signed: BTreeMap<String, help::SignedIn>,
     folder: Result<PathBuf, String>,
 }
 
 pub fn look(dir: &Path) -> Found {
-    Found { batches: uploads::batches(dir), folder: uploads::folder(dir).map_err(|e| e.to_string()) }
+    let batches = uploads::batches(dir);
+    let accounts = Accounts::read(dir).unwrap_or_default();
+    let alike = accounts::same_names(dir, &accounts, &usage::load_labels(dir));
+    let signed = batches.iter().map(|b| (b.id.clone(), help::signed_in_as(&accounts, &alike, &b.id))).collect();
+    Found { batches, signed, folder: uploads::folder(dir).map_err(|e| e.to_string()) }
 }
 
 impl FilesUi {
     pub fn take(&mut self, found: Found) {
         self.batches = found.batches;
+        self.signed = found.signed;
         self.folder = Some(found.folder);
     }
 
@@ -117,15 +126,15 @@ pub fn draw(files: &FilesUi, ui: &mut egui::Ui, now: u64) -> Option<Act> {
     ui.horizontal_wrapped(|ui| {
         match &files.folder {
             Some(Ok(dir)) => {
-                ui.label(RichText::new("Friends' files go in").color(MUTED));
-                ui.label(RichText::new(dir.display().to_string()).font(mono(12.0)).color(DESC));
+                ui.label(RichText::new("Friends' files go in").color(kit::pal::muted()));
+                ui.label(RichText::new(dir.display().to_string()).font(mono(12.0)).color(kit::pal::text_body()));
                 if link(ui, "Open", ACCENT, true) {
                     act = Some(Act::OpenFolder);
                 }
             }
             Some(Err(why)) => {
                 let line = format!("The setting for friends' files can't be read ({why}). Choose the folder again.");
-                ui.label(RichText::new(line).color(RED));
+                ui.label(RichText::new(line).color(kit::pal::error()));
             }
             None => return,
         }
@@ -144,13 +153,15 @@ fn draw_batch(files: &FilesUi, ui: &mut egui::Ui, batch: &Batch, now: u64, act: 
         ui,
         |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(&batch.who).font(bold(14.0)).color(TEXT));
+                let signed = files.signed.get(&batch.id).cloned().unwrap_or_default();
+                ui.label(RichText::new(format!("{}{}", batch.who, signed.discord)).font(bold(14.0)).color(kit::pal::text()));
+                help::name_notes(ui, &signed);
                 if all.iter().any(|u| files.fresh.contains(u)) {
                     kit::badge(ui, "new", kit::Tone::Ok);
                 }
                 let bytes = batch.files.iter().map(|f| f.size).sum();
                 let line = format!("{} · {} · {}", plural(all.len(), "file"), human_size(bytes), usage::format_ago(batch.t, now));
-                ui.label(RichText::new(line).color(DESC));
+                ui.label(RichText::new(line).color(kit::pal::text_body()));
             });
         },
         |ui| {
@@ -163,14 +174,14 @@ fn draw_batch(files: &FilesUi, ui: &mut egui::Ui, batch: &Batch, now: u64, act: 
         },
     );
     if !batch.note.is_empty() {
-        ui.label(RichText::new(format!("\u{201c}{}\u{201d}", batch.note)).color(TEXT));
+        ui.label(RichText::new(format!("\u{201c}{}\u{201d}", batch.note)).color(kit::pal::text()));
     }
     ui.add_space(4.0);
     for f in batch.files.iter().take(SHOWN) {
         draw_file(files, ui, f, act);
     }
     if batch.files.len() > SHOWN {
-        egui::CollapsingHeader::new(RichText::new(format!("And {} more", batch.files.len() - SHOWN)).color(DESC))
+        egui::CollapsingHeader::new(RichText::new(format!("And {} more", batch.files.len() - SHOWN)).color(kit::pal::text_body()))
             .id_salt((&batch.id, &batch.files[0].upload))
             .show(ui, |ui| {
                 for f in batch.files.iter().skip(SHOWN) {
@@ -185,8 +196,8 @@ fn draw_file(files: &FilesUi, ui: &mut egui::Ui, f: &uploads::Record, act: &mut 
         ui,
         |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(&f.name).font(mono(13.0)).color(TEXT));
-                ui.label(RichText::new(human_size(f.size)).color(MUTED));
+                ui.label(RichText::new(&f.name).font(mono(13.0)).color(kit::pal::text()));
+                ui.label(RichText::new(human_size(f.size)).color(kit::pal::muted()));
             });
         },
         |ui| {

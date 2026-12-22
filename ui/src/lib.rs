@@ -25,6 +25,7 @@ pub mod tokens;
 pub mod wheel;
 pub mod widgets;
 pub mod window;
+pub mod zoom;
 
 pub use fonts::{mono, mono_bold, script, text, text_medium, text_strong};
 pub use format::{human_size, plural};
@@ -32,12 +33,15 @@ pub use item::Item;
 pub use paint::Icon;
 pub use tokens::*;
 pub use widgets::*;
+pub use zoom::Zoom;
 
 use eframe::egui::{self, style::ScrollStyle, Color32, Shadow, Stroke, Vec2};
 
 /// Install the fonts and the style. Call once at startup.
 pub fn setup(ctx: &egui::Context) {
     fonts::install(ctx);
+    // Ctrl +, - and 0 are `zoom`'s: its sizes are kept and fit the window.
+    ctx.options_mut(|o| o.zoom_with_keyboard = false);
     ctx.all_styles_mut(|style| {
         use egui::TextStyle::*;
         style.text_styles = [
@@ -78,13 +82,13 @@ fn apply_look(ctx: &egui::Context) {
     let look = look();
     ctx.all_styles_mut(|style| {
         let v = &mut style.visuals;
-        v.dark_mode = true;
+        v.dark_mode = !look.light;
         v.panel_fill = look.ground;
         v.window_fill = look.surface;
         v.extreme_bg_color = look.field;
         v.faint_bg_color = look.surface;
         v.code_bg_color = look.field;
-        v.override_text_color = Some(TEXT);
+        v.override_text_color = Some(crate::pal::text());
         v.hyperlink_color = look.accent;
         v.selection.bg_fill = look.accent.gamma_multiply(0.25);
         v.selection.stroke = Stroke::new(1.0, look.accent);
@@ -109,19 +113,20 @@ fn apply_look(ctx: &egui::Context) {
         // and the inside of check boxes and radio buttons.
         v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, look.line);
         v.widgets.noninteractive.bg_fill = look.track;
-        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT_BODY);
+        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, crate::pal::text_body());
         v.widgets.inactive.bg_stroke = Stroke::new(1.0, look.accent.gamma_multiply(0.40));
-        v.widgets.inactive.bg_fill = look.track;
+        // A shade under the track, or an empty check box would look ticked.
+        v.widgets.inactive.bg_fill = look.ground.lerp_to_gamma(look.track, 0.45);
         v.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
-        v.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT);
+        v.widgets.inactive.fg_stroke = Stroke::new(1.0, crate::pal::text());
         v.widgets.hovered.bg_fill = look.accent.gamma_multiply(0.45);
         v.widgets.hovered.weak_bg_fill = look.hover;
         v.widgets.hovered.bg_stroke = Stroke::new(1.0, look.accent);
-        v.widgets.hovered.fg_stroke = Stroke::new(1.5, TEXT);
+        v.widgets.hovered.fg_stroke = Stroke::new(1.5, crate::pal::text());
         v.widgets.active.bg_fill = look.accent;
         v.widgets.active.weak_bg_fill = look.selected;
         v.widgets.active.bg_stroke = Stroke::new(1.0, look.accent);
-        v.widgets.active.fg_stroke = Stroke::new(1.5, ON_ACCENT);
+        v.widgets.active.fg_stroke = Stroke::new(1.5, crate::pal::on_fill());
         v.widgets.open.weak_bg_fill = look.selected;
         v.widgets.open.bg_stroke = Stroke::new(1.0, look.accent);
         for w in [

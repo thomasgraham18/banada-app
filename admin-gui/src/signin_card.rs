@@ -101,9 +101,9 @@ fn role_picker(s: &mut SignInUi, ui: &mut egui::Ui, ws: &Path) {
         refresh = kit::small_button(ui, "Refresh", s.listing.is_none());
     });
     if s.listing.is_some() {
-        ui.label(RichText::new("Asking the bot for your roles…").color(MUTED));
+        ui.label(RichText::new("Asking the bot for your roles…").color(kit::pal::muted()));
     } else if let Some(Err(why)) = &s.roles {
-        ui.label(RichText::new(format!("Can't list your roles: {why}")).color(AMBER));
+        ui.label(RichText::new(format!("Can't list your roles: {why}")).color(kit::pal::amber()));
     }
     if let (Some(chosen), Some(Ok(roles))) = (&s.form.role, &s.roles) {
         match roles.iter().find(|r| r.id == chosen.id) {
@@ -113,11 +113,11 @@ fn role_picker(s: &mut SignInUi, ui: &mut egui::Ui, ws: &Path) {
                      loses approval because of a role.",
                     chosen.name
                 );
-                ui.label(RichText::new(words).color(AMBER));
+                ui.label(RichText::new(words).color(kit::pal::amber()));
             }
             Some(role) if role.self_assign => {
                 let words = format!("People can give themselves \"{}\", so they could let themselves in.", chosen.name);
-                ui.label(RichText::new(words).color(AMBER));
+                ui.label(RichText::new(words).color(kit::pal::amber()));
             }
             Some(_) => {}
         }
@@ -127,11 +127,11 @@ fn role_picker(s: &mut SignInUi, ui: &mut egui::Ui, ws: &Path) {
         match all {
             Ok(all) => {
                 for words in change_words(&all, s.saved.role.as_ref(), s.form.role.as_ref()) {
-                    ui.label(RichText::new(words).color(AMBER));
+                    ui.label(RichText::new(words).color(kit::pal::amber()));
                 }
             }
             Err(why) => {
-                ui.label(RichText::new(format!("Can't show who this affects: {why}")).color(AMBER));
+                ui.label(RichText::new(format!("Can't show who this affects: {why}")).color(kit::pal::amber()));
             }
         }
     }
@@ -162,19 +162,19 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let (mut save, mut check) = (false, false);
     kit::card(ui, |ui| {
         let s = &mut app.signin;
-        ui.label(RichText::new("Sign in with Discord").font(bold(16.0)).color(TEXT));
+        ui.label(RichText::new("Sign in with Discord").font(bold(16.0)).color(kit::pal::text()));
         ui.label(
             RichText::new(
                 "Friends sign in for what they share: buddies, Request help and Send files. In Discord's Developer Portal, \
                  open your Banada application, then OAuth2. Add the redirect below there, press Reset Secret, and paste \
                  the client secret here.",
             )
-            .color(DESC),
+            .color(kit::pal::text_body()),
         );
         ui.add_space(8.0);
         field_label(ui, "Redirect");
         ui.horizontal(|ui| {
-            ui.label(RichText::new(REDIRECT).font(mono(13.0)).color(TEXT));
+            ui.label(RichText::new(REDIRECT).font(mono(13.0)).color(kit::pal::text()));
             if kit::small_button(ui, "Copy", true) {
                 ui.ctx().copy_text(REDIRECT.to_owned());
             }
@@ -191,7 +191,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(6.0);
         ui.checkbox(&mut s.form.required, "Friends have to sign in (off: PCs you approved before still count)");
         if s.form.required && !s.form.is_set_up() {
-            ui.label(RichText::new("This counts once the client secret is saved: until then nobody can sign in.").color(AMBER));
+            ui.label(RichText::new("This counts once the client secret is saved: until then nobody can sign in.").color(kit::pal::amber()));
         }
         ui.add_space(10.0);
         role_picker(s, ui, &ws);
@@ -205,8 +205,8 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         });
         let (color, words) = match (&s.result, busy) {
             (_, true) => (None, "Asking Discord…"),
-            (Some(Ok(words)), _) => (Some(GREEN), words.as_str()),
-            (Some(Err(why)), _) => (Some(RED), why.as_str()),
+            (Some(Ok(words)), _) => (Some(kit::pal::mint()), words.as_str()),
+            (Some(Err(why)), _) => (Some(kit::pal::error()), why.as_str()),
             (None, _) if !s.saved.is_set_up() => (None, "Off until the client secret is saved. Friends see nothing of it until then."),
             (None, _) => return,
         };
@@ -214,7 +214,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             if let Some(color) = color {
                 kit::dot(ui, color, 8.0);
             }
-            ui.label(RichText::new(words).color(if color.is_some() { TEXT } else { MUTED }));
+            ui.label(RichText::new(words).color(if color.is_some() { kit::pal::text() } else { kit::pal::muted() }));
         });
     });
     let s = &mut app.signin;

@@ -29,7 +29,7 @@ use banada_core::{
     pc_card::PackNews,
     quiz::Answers,
 };
-use banada_ui::{buddy::Hat, Item, Theme};
+use banada_ui::{buddy::Hat, Item, Theme, Zoom};
 use serde::{Deserialize, Serialize};
 
 use super::{memories::Memories, year};
@@ -40,6 +40,22 @@ const FILE: &str = "settings.json";
 mod editor_tests {
     use super::*;
     use banada_core::buddy::{Species, Stage};
+
+    #[test]
+    fn starborn_is_saved_with_its_scene_and_the_testing_switch_clears_it() {
+        let mut save = BuddySave { name: "Pixel".into(), night: Some(5), night_played: true, ..BuddySave::default() };
+        let back = lenient_buddy(serde_json::to_value(&save).unwrap());
+        assert_eq!((back.night, back.night_played), (Some(5), true));
+        let plain = serde_json::to_string(&BuddySave::default()).unwrap();
+        assert!(!plain.contains("night"), "{plain}");
+        // What another PC sends never takes it away.
+        save.take(&Keep { name: "Pixel".into(), ..Keep::default() });
+        assert_eq!((save.night, save.night_played), (Some(5), true));
+        save.edit(&Edit { night: Some(false), ..Edit::default() }, 100);
+        assert_eq!((save.night, save.night_played), (None, false));
+        save.edit(&Edit { night: Some(true), ..Edit::default() }, 200);
+        assert!(save.night.is_some() && !save.night_played);
+    }
 
     #[test]
     fn the_owners_edit_goes_in_and_goes_with_the_account() {
@@ -53,6 +69,7 @@ mod editor_tests {
             hats: Some(vec!["goggles".into(), "no_such_hat".into()]),
             wearing: Some("goggles".into()),
             purse: None,
+            night: None,
         };
         save.edit(&edit, 500);
         assert_eq!((save.name.as_str(), save.made.buddy, save.made.stage), ("Comet", Some(buddy), Some(Stage::Elder)));
@@ -132,6 +149,10 @@ pub struct BuddySave {
     pub met: Option<Met>,
     /// What it remembers of the player, for its small talk.
     pub memories: Memories,
+    /// The moments it has announced (`Moment::word`), and how many days
+    /// Banada had been opened at each.
+    pub moments_told: Vec<String>,
+    pub moment_days: Vec<u32>,
     /// What it was changed to since (the reroll, or the owner's editor).
     #[serde(skip_serializing_if = "Made::is_unset")]
     pub made: Made,
@@ -140,9 +161,22 @@ pub struct BuddySave {
     /// The one reroll, once used.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reroll: Option<Reroll>,
+    /// Starborn since then: the site said so once, and it stays.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub night: Option<u64>,
+    /// The scene for it on Home has played.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub night_played: bool,
     /// When it was named at its hatch (seconds since 1970; 0: before this was
     /// kept). A wipe from before then leaves it be.
     pub hatched_at: u64,
+    /// `Some(true)`: hatched with its games and shop opening as it grows
+    /// (`shell::buddy::Opened`). `Some(false)`: here from before that, with
+    /// everything open. `None`: not looked at yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gradual: Option<bool>,
+    /// The openings this PC has announced (`shell::buddy::Opened::news`).
+    pub told_open: u8,
 }
 
 /// How the player and the buddy met. The answers and traits are never sent
@@ -189,6 +223,12 @@ impl BuddySave {
             self.hats_set = at.max(self.hats_set + 1);
             self.styled = at.max(self.styled + 1);
         }
+        // The owner's testing switch. Off forgets the scene, to try it again.
+        match edit.night {
+            Some(true) => self.night = self.night.or(Some(at)),
+            Some(false) => (self.night, self.night_played) = (None, false),
+            None => {}
+        }
     }
 
     /// The player changes its name or hat: the newest choice wins on all
@@ -202,6 +242,7 @@ impl BuddySave {
     /// The part that goes with the account.
     pub fn keep(&self) -> Keep {
         Keep {
+            gradual: self.gradual,
             name: self.name.clone(),
             wearing: self.wearing.map(|h| h.word().to_owned()),
             styled: self.styled,
@@ -256,6 +297,7 @@ impl BuddySave {
         self.made = keep.made;
         self.hats_set = keep.hats_set;
         self.reroll = keep.reroll;
+        self.gradual = keep.gradual.or(self.gradual);
         // What another PC knows without the answers: those never leave it.
         if let Some(o) = keep.met.filter(|o| self.met.as_ref().map(Met::outcome) != Some(*o)) {
             self.met = Some(Met { answers: None, traits: Vec::new(), own: o.own, aura: o.aura });
@@ -268,6 +310,8 @@ impl BuddySave {
 pub struct Settings {
     /// Banada's colours.
     pub theme: Theme,
+    /// How big everything is (Ctrl + and -).
+    pub zoom: Zoom,
     pub start_page: StartPage,
     /// The sidebar shows only its icons.
     pub sidebar_folded: bool,
@@ -433,6 +477,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
     }
     Settings {
         theme: take(&mut fields, "theme"),
+        zoom: take(&mut fields, "zoom"),
         start_page: take(&mut fields, "start_page"),
         sidebar_folded: take(&mut fields, "sidebar_folded"),
         sidebar_groups: take(&mut fields, "sidebar_groups"),
@@ -482,6 +527,8 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
         read::<Vec<serde_json::Value>>(v).into_iter().filter_map(|h| serde_json::from_value(h).ok()).collect()
     }
     BuddySave {
+        night: read(take("night")),
+        night_played: read(take("night_played")),
         name: read(take("name")),
         days: read(take("days")),
         last_day: read(take("last_day")),
@@ -494,6 +541,8 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
         extra: read(take("extra")),
         bonus_week: read(take("bonus_week")),
         bonus_days: read(take("bonus_days")),
+        moments_told: read(take("moments_told")),
+        moment_days: read(take("moment_days")),
         today: read(take("today")),
         today_extra: read(take("today_extra")),
         today_played: read(take("today_played")),
@@ -512,6 +561,8 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
         hats_set: read(take("hats_set")),
         reroll: read(take("reroll")),
         hatched_at: read(take("hatched_at")),
+        gradual: read(take("gradual")),
+        told_open: read(take("told_open")),
     }
 }
 
@@ -691,7 +742,7 @@ mod tests {
         assert_eq!(load(&tmp.0), Loaded::Ok(s));
         // One from a newer version, or not a theme at all: only the theme
         // falls back.
-        for theme in [r#""aurora""#, "7", "null"] {
+        for theme in [r#""plaid""#, "7", "null"] {
             fs::write(tmp.0.join(FILE), format!(r#"{{"theme": {theme}, "last_page": "mods"}}"#)).unwrap();
             assert_eq!(load(&tmp.0), Loaded::Ok(Settings { last_page: "mods".into(), ..Settings::default() }));
         }

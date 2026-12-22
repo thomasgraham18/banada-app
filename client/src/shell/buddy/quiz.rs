@@ -139,7 +139,13 @@ impl Quiz {
         self.header(ui, area, who);
 
         let title = ["Cat or dog?", "Rate a banana, 1 to 10", "When do you feel most like yourself?", "The ice cracks. Grab one thing."][self.at];
-        let titled = Rect::from_min_max(area.min + vec2(0.0, 76.0), area.right_bottom());
+        // A hello before the very first question.
+        let hello = self.at == 0 && matches!(who, For::Egg);
+        if hello {
+            let at = Rect::from_min_max(area.min + vec2(0.0, 64.0), area.right_bottom());
+            part(ui, at, Layout::top_down(Align::Min)).label(egui::RichText::new("Before anything else, somebody wants to meet you.").font(banada_ui::text(16.0)).color(kit::pal::text()));
+        }
+        let titled = Rect::from_min_max(area.min + vec2(0.0, if hello { 86.0 } else { 76.0 }), area.right_bottom());
         kit::script_title(&mut part(ui, titled, Layout::top_down(Align::Min)), title, 46.0);
 
         // From the bottom: the buttons under their line, then the reply.
@@ -157,10 +163,10 @@ impl Quiz {
         words.spacing_mut().item_spacing.x = 14.0;
         match self.reply() {
             Some((line, word)) => {
-                words.label(egui::RichText::new(line).font(text_strong(22.0)).color(kit::WARM_WHITE));
-                kit::tag(&mut words, word, kit::MINT);
+                words.label(egui::RichText::new(line).font(text_strong(22.0)).color(kit::pal::warm_white()));
+                kit::tag(&mut words, word, kit::pal::mint());
             }
-            None => drop(kit::mono_label(&mut words, "Tap one before the timer runs out", 12.0, kit::MUTED, 0.18)),
+            None => drop(kit::mono_label(&mut words, "Tap one before the timer runs out", 12.0, kit::pal::muted(), 0.18)),
         }
 
         ui.painter().hline(foot.x_range(), foot.top() + 0.5, Stroke::new(1.0, kit::look().line));
@@ -203,9 +209,9 @@ impl Quiz {
         for i in 0..4 {
             let x = area.left() + 34.0 * i as f32;
             let color = match i.cmp(&self.at) {
-                std::cmp::Ordering::Less => kit::MINT,
+                std::cmp::Ordering::Less => kit::pal::mint(),
                 std::cmp::Ordering::Equal => kit::accent(),
-                std::cmp::Ordering::Greater => kit::MUTED.gamma_multiply(0.45),
+                std::cmp::Ordering::Greater => kit::pal::muted().gamma_multiply(0.45),
             };
             let line = [pos2(x, y), pos2(x + 28.0, y)];
             if i <= self.at {
@@ -227,9 +233,9 @@ impl Quiz {
             _ => (a, b),
         });
         for (i, words) in [first, second].into_iter().enumerate() {
-            let galley = ui.painter().layout_job(kit::spaced_job(&words.to_uppercase(), mono(11.0), kit::MUTED, 0.16));
+            let galley = ui.painter().layout_job(kit::spaced_job(&words.to_uppercase(), mono(11.0), kit::pal::muted(), 0.16));
             let at = pos2(corner.left() - 12.0 - galley.size().x, corner.center().y - 17.0 + 17.0 * i as f32);
-            ui.painter().galley(at, galley, kit::MUTED);
+            ui.painter().galley(at, galley, kit::pal::muted());
         }
     }
 
@@ -245,15 +251,15 @@ impl Quiz {
             let seen = ui.ctx().animate_value_with_time(ui.scope_id().with(name), seen, if moves { 0.12 } else { 0.0 });
             let rect = Rect::from_center_size(pos2(middle, y - 12.0), Vec2::splat(PET));
             thing.paint(ui.painter(), rect, Pose { alpha: seen, ..Pose::default() });
-            mono_at(ui, pos2(middle, rect.bottom() + 14.0), name, 13.0, kit::WARM_WHITE.gamma_multiply(seen), 0.25);
+            mono_at(ui, pos2(middle, rect.bottom() + 14.0), name, 13.0, kit::pal::warm_white().gamma_multiply(seen), 0.25);
         }
         let rope = Rect::from_min_max(pos2(room.left() + PET + 20.0, y - 34.0), pos2(room.right() - PET - 20.0, y + 40.0));
-        mono_at(ui, pos2(rope.center().x, rope.top() + 6.0), "Pull the knot", 11.0, kit::MUTED, 0.2);
+        mono_at(ui, pos2(rope.center().x, rope.top() + 6.0), "Pull the knot", 11.0, kit::pal::muted(), 0.2);
         self.pull = slider(ui, pos2(rope.left(), rope.top() + 14.0), rope.width(), "Cat or dog", self.pull, 7, moves);
         for i in 0..7 {
             let long = if i % 3 == 0 { 14.0 } else { 8.0 };
             let x = notch::notch_x(rope.left(), rope.width(), i as f32, 7);
-            ui.painter().vline(x, rope.top() + 62.0..=rope.top() + 62.0 + long, Stroke::new(1.0, kit::MUTED));
+            ui.painter().vline(x, rope.top() + 62.0..=rope.top() + 62.0 + long, Stroke::new(1.0, kit::pal::muted()));
         }
     }
 
@@ -267,14 +273,14 @@ impl Quiz {
         let left = room.left() + 340.0;
         let width = room.right() - left;
         let top = room.center().y - 84.0;
-        let number = ui.painter().text(pos2(left, top), Align2::LEFT_TOP, score, mono(64.0), kit::WARM_WHITE);
-        ui.painter().text(number.right_bottom() + vec2(10.0, -15.0), Align2::LEFT_BOTTOM, "/ 10", mono(16.0), kit::MUTED);
-        let label = ui.painter().layout_job(kit::spaced_job("SLIDE TO RATE", mono(11.0), kit::MUTED, 0.2));
-        ui.painter().galley(pos2(left, top + 86.0), label, kit::MUTED);
+        let number = ui.painter().text(pos2(left, top), Align2::LEFT_TOP, score, mono(64.0), kit::pal::warm_white());
+        ui.painter().text(number.right_bottom() + vec2(10.0, -15.0), Align2::LEFT_BOTTOM, "/ 10", mono(16.0), kit::pal::muted());
+        let label = ui.painter().layout_job(kit::spaced_job("SLIDE TO RATE", mono(11.0), kit::pal::muted(), 0.2));
+        ui.painter().galley(pos2(left, top + 86.0), label, kit::pal::muted());
         self.banana = slider(ui, pos2(left, top + 100.0), width, "Rate a banana", self.banana, n, moves);
         for i in 0..n {
             // The last one is off the scale.
-            let color = if i + 1 == n { kit::AMBER } else { kit::MUTED };
+            let color = if i + 1 == n { kit::pal::amber() } else { kit::pal::muted() };
             let x = notch::notch_x(left, width, i as f32, n);
             ui.painter().vline(x, top + 146.0..=top + 156.0, Stroke::new(1.0, color));
             ui.painter().text(pos2(x, top + 160.0), Align2::CENTER_TOP, i + 1, mono(11.0), color);
@@ -294,15 +300,15 @@ impl Quiz {
             let stop = quiz_art::sky_stop(i as f32);
             let down = if i == 0 || i == 5 { 26.0 } else { -30.0 };
             let place = |p: Pos2| sky.min + p.to_vec2() * k;
-            ui.painter().circle_filled(place(stop), 3.0, kit::MUTED);
-            mono_at(ui, place(stop + vec2(0.0, down)), name, 11.0, kit::MUTED, 0.18);
+            ui.painter().circle_filled(place(stop), 3.0, kit::pal::muted());
+            mono_at(ui, place(stop + vec2(0.0, down)), name, 11.0, kit::pal::muted(), 0.18);
         }
         quiz_art::paint_sky(ui.painter(), sky, at, night);
 
         let width = 460.0;
         let left = room.center().x - width / 2.0;
         let y = sky.bottom() + 8.0;
-        mono_at(ui, pos2(room.center().x, y + 4.0), "Drag the sun across the sky", 11.0, kit::MUTED, 0.2);
+        mono_at(ui, pos2(room.center().x, y + 4.0), "Drag the sun across the sky", 11.0, kit::pal::muted(), 0.2);
         self.hour = slider(ui, pos2(left, y + 10.0), width, "When do you feel most like yourself", self.hour, 6, moves);
     }
 
@@ -319,8 +325,8 @@ impl Quiz {
         let block = 46.0 + 18.0 + 172.0 + 16.0 + 40.0;
         let top = (room.center().y - block / 2.0).max(room.top() - 6.0);
         timer(ui, pos2(room.left() + 23.0, top + 23.0), left);
-        let words = ui.painter().layout_job(kit::spaced_job("THE ICE WON'T WAIT. GRAB ONE.", mono(12.0), kit::AMBER, 0.18));
-        ui.painter().galley(pos2(room.left() + 60.0, top + 23.0 - words.size().y / 2.0), words, kit::AMBER);
+        let words = ui.painter().layout_job(kit::spaced_job("THE ICE WON'T WAIT. GRAB ONE.", mono(12.0), kit::pal::amber(), 0.18));
+        ui.painter().galley(pos2(room.left() + 60.0, top + 23.0 - words.size().y / 2.0), words, kit::pal::amber());
 
         let gap = 18.0;
         let each = (room.width() - 3.0 * gap) / 4.0;
@@ -367,7 +373,7 @@ impl Quiz {
         let reach = t * TURNS as f32;
         let mut crack: Vec<Pos2> = (0..=reach as usize).map(bend).collect();
         crack.push(bend(reach as usize).lerp(bend((reach as usize + 1).min(TURNS)), reach.fract()));
-        kit::paint::neon_line(ui.painter(), crack, 2.0, kit::AMBER);
+        kit::paint::neon_line(ui.painter(), crack, 2.0, kit::pal::amber());
         None
     }
 }
@@ -389,7 +395,7 @@ fn quiet_button(ui: &mut egui::Ui, label: &str) -> bool {
     let galley = ui.painter().layout_job(kit::spaced_job(&label.to_uppercase(), mono(12.0), Color32::PLACEHOLDER, 0.2));
     let (rect, response) = ui.allocate_exact_size(galley.size() + vec2(0.0, 24.0), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
-    let color = if response.hovered() { kit::WARM_WHITE } else { kit::MUTED };
+    let color = if response.hovered() { kit::pal::warm_white() } else { kit::pal::muted() };
     ui.painter().galley(rect.min + vec2(0.0, 12.0), galley, color);
     if response.has_focus() {
         let around = rect.expand2(vec2(6.0, -4.0));
@@ -401,16 +407,16 @@ fn quiet_button(ui: &mut egui::Ui, label: &str) -> bool {
 /// The ring that runs out, `left` from 1 to 0.
 fn timer(ui: &egui::Ui, middle: Pos2, left: f32) {
     let painter = ui.painter();
-    painter.circle_stroke(middle, 19.0, Stroke::new(2.0, kit::MUTED.gamma_multiply(0.35)));
+    painter.circle_stroke(middle, 19.0, Stroke::new(2.0, kit::pal::muted().gamma_multiply(0.35)));
     let steps = (left * 60.0).ceil() as usize;
     if steps > 0 {
         let arc = (0..=steps)
             .map(|i| middle + 19.0 * Vec2::angled((left * i as f32 / steps as f32 - 0.25) * std::f32::consts::TAU))
             .collect();
-        kit::paint::neon_line(painter, arc, 2.4, kit::AMBER);
+        kit::paint::neon_line(painter, arc, 2.4, kit::pal::amber());
     }
     let seconds = (left * GRAB_MS as f32 / 1000.0).ceil();
-    painter.text(middle, Align2::CENTER_CENTER, seconds, mono(15.0), kit::AMBER);
+    painter.text(middle, Align2::CENTER_CENTER, seconds, mono(15.0), kit::pal::amber());
 }
 
 /// One thing to grab: a leaning card. `tip`: how far it has slid off the ice.
@@ -425,9 +431,9 @@ fn card(ui: &egui::Ui, rect: Rect, grab: Grab, lean: f32, picked: bool, hovered:
     let corners = |r: Rect| [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()].map(place);
     let painter = ui.painter();
     if picked {
-        kit::paint::neon_closed(painter, corners(rect).to_vec(), 1.0, kit::MINT);
+        kit::paint::neon_closed(painter, corners(rect).to_vec(), 1.0, kit::pal::mint());
     } else {
-        let line = if hovered { kit::accent() } else { kit::MUTED.gamma_multiply(0.35 * seen) };
+        let line = if hovered { kit::accent() } else { kit::pal::muted().gamma_multiply(0.35 * seen) };
         painter.add(Shape::closed_line(corners(rect).to_vec(), Stroke::new(1.0, line)));
     }
     if focused {
@@ -436,7 +442,7 @@ fn card(ui: &egui::Ui, rect: Rect, grab: Grab, lean: f32, picked: bool, hovered:
     let foot = place(pos2(rect.center().x, rect.top() + 18.0 + 96.0));
     let picture = Rect::from_min_size(foot - vec2(48.0, 96.0), Vec2::splat(96.0));
     thing.paint(painter, picture, Pose { angle, alpha: seen, ..Pose::default() });
-    let color = kit::WARM_WHITE.gamma_multiply(seen);
+    let color = kit::pal::warm_white().gamma_multiply(seen);
     let name = painter.layout_no_wrap(grab.label().to_owned(), text_strong(14.0), color);
     let at = place(pos2(rect.center().x - name.size().x / 2.0, rect.top() + 18.0 + 96.0 + space::S + 4.0));
     painter.add(TextShape::new(at, name, color).with_angle(angle));

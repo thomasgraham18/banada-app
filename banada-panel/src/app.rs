@@ -61,33 +61,33 @@ impl App {
                 ui.horizontal(|ui| {
                     match self.updates.status() {
                         Status::Available(r) => {
-                            ui.label(RichText::new(format!("Version {} is out.", r.version)).font(bold(14.0)).color(TEXT));
+                            ui.label(RichText::new(format!("Version {} is out.", r.version)).font(bold(14.0)).color(kit::pal::text()));
                             if let Some(first) = r.notes.lines().find(|l| !l.trim().is_empty()) {
-                                ui.add(egui::Label::new(RichText::new(first).color(DESC)).truncate());
+                                ui.add(egui::Label::new(RichText::new(first).color(kit::pal::text_body())).truncate());
                             }
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 later = kit::small_button(ui, "Later", true);
                                 let label = if config::is_portable() { "Download" } else { "Update" };
                                 start = kit::small_button(ui, label, !running);
                                 if running {
-                                    ui.label(RichText::new("Stop the server to update.").color(MUTED));
+                                    ui.label(RichText::new("Stop the server to update.").color(kit::pal::muted()));
                                 }
                             });
                         }
                         Status::Downloading(r) => {
                             ui.spinner();
-                            ui.label(RichText::new(format!("Downloading version {}…", r.version)).color(DESC));
+                            ui.label(RichText::new(format!("Downloading version {}…", r.version)).color(kit::pal::text_body()));
                         }
                         Status::Saved(path) => {
                             ui.label(
-                                RichText::new(format!("Saved {}. Unzip it over this copy to update.", path.display())).color(DESC),
+                                RichText::new(format!("Saved {}. Unzip it over this copy to update.", path.display())).color(kit::pal::text_body()),
                             );
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 later = kit::small_button(ui, "OK", true);
                             });
                         }
                         Status::Failed(e) => {
-                            ui.add(egui::Label::new(RichText::new(format!("The update didn't work: {e}")).color(AMBER)).wrap());
+                            ui.add(egui::Label::new(RichText::new(format!("The update didn't work: {e}")).color(kit::pal::amber())).wrap());
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 later = kit::small_button(ui, "OK", true);
                             });
@@ -107,6 +107,10 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        if let Some(zoom) = kit::zoom::update(&ctx, self.config.zoom, kit::zoom::ROOM) {
+            self.config.zoom = zoom;
+            config::save(&self.config);
+        }
         self.panel.tick(&mut self.config.mc, &ctx, None);
         if self.updates.tick(&ctx) {
             // The installer is running: close so it can replace the exe.
@@ -121,16 +125,13 @@ impl eframe::App for App {
                 kit::window::title_bar(ui, |ui| {
                     kit::mono_label(ui, APP_NAME, 12.0, kit::accent(), 0.2);
                     ui.add_space(8.0);
-                    kit::mono_label(ui, concat!("v", env!("CARGO_PKG_VERSION")), 11.0, MUTED, 0.1);
+                    kit::mono_label(ui, concat!("v", env!("CARGO_PKG_VERSION")), 11.0, kit::pal::muted(), 0.1);
                     ui.add_space(16.0);
-                    switch = kit::link(ui, &format!("Theme: {}", self.config.theme.label()), MUTED, true);
+                    switch = kit::link(ui, &format!("Theme: {}", self.config.theme.label()), kit::pal::muted(), true);
                 });
             });
         if switch {
-            self.config.theme = match self.config.theme {
-                kit::Theme::Igloo => kit::Theme::Dark,
-                kit::Theme::Dark => kit::Theme::Igloo,
-            };
+            self.config.theme = self.config.theme.next();
             config::save(&self.config);
             kit::switch_theme(&ctx, self.config.theme);
         }

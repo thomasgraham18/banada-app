@@ -23,6 +23,7 @@ use crate::{
     features::{Card, ContentUpdate, Cx, Feature, Playable},
     services::{
         deeds::{Deed, Tool},
+        games_running::GameWatch,
         tasks::{Ended, TaskId},
     },
 };
@@ -35,11 +36,11 @@ use view::*;
 
 // ------------------------------------------------------------------ State ---
 
-/// The Home badge for a list that failed to load: a refused (unsigned)
-/// list isn't the server being offline.
+/// The Home badge for a list that failed to load: a refused (unsigned or
+/// old) list isn't the server being offline.
 pub(crate) fn failure_badge(message: &str) -> &'static str {
     if message == banada_core::error::CONTENT_REJECTED {
-        "Not signed"
+        "Refused"
     } else {
         "Offline"
     }
@@ -96,6 +97,8 @@ enum Tab {
 
 pub struct Mods {
     worker: Handle,
+    /// Is a game with one of the installed packs running?
+    watch: GameWatch,
     /// The install page, shown instead of the library while it's set.
     page: Option<InstallPage>,
     games: GameList,
@@ -167,6 +170,7 @@ impl Mods {
         let _ = worker.commands.send(Command::Refresh { quiet: false });
         Mods {
             worker,
+            watch: GameWatch::default(),
             page: None,
             games: GameList::Loading,
             // The first load is an operation like any other (keeps Refresh off).
@@ -874,6 +878,24 @@ impl Feature for Mods {
         }
         self.drain_events(cx);
         self.fix_selection();
+        let packs = match &self.games {
+            GameList::Loaded(rows) => rows
+                .iter()
+                .map(|r| &r.view)
+                .filter(|v| v.installed.is_some())
+                .map(|v| {
+                    let e = &v.entry;
+                    (e.id.clone(), e.name.clone(), e.game_name.clone().unwrap_or_else(|| e.name.clone()))
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let ctx = cx.egui.clone();
+        self.watch.watch_packs(packs, || Box::new(move || ctx.request_repaint()));
+    }
+
+    fn played(&self) -> Option<String> {
+        self.watch.game().map(|g| g.name)
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
@@ -911,9 +933,9 @@ impl Feature for Mods {
 
         // ---- footer: server status and keyboard hints
         let dot_color = match &self.games {
-            GameList::Loaded(_) => GREEN,
-            GameList::Loading => AMBER,
-            GameList::Failed(_) => RED,
+            GameList::Loaded(_) => kit::pal::mint(),
+            GameList::Loading => kit::pal::amber(),
+            GameList::Failed(_) => kit::pal::error(),
         };
         egui::Panel::bottom("mods-footer")
             .exact_size(34.0)
@@ -922,15 +944,17 @@ impl Feature for Mods {
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = space::S;
                     kit::dot(ui, dot_color, 7.0);
-                    ui.label(RichText::new(server_host()).font(regular(12.0)).color(MUTED));
+                    ui.label(RichText::new(server_host()).font(regular(12.0)).color(kit::pal::muted()));
                     ui.add_space(space::M);
-                    ui.label(RichText::new("↑↓ select   Enter install   / filter").font(text(12.0)).color(MUTED));
+                    ui.label(RichText::new("↑↓ select   Enter install   / filter").font(text(12.0)).color(kit::pal::muted()));
                 });
             });
 
         // ---- games list
+        // In a narrow window (zoomed in) it gives the pack names its room.
+        let games_width = if ui.ctx().content_rect().width() < kit::zoom::NARROW { SIDEBAR_NARROW } else { SIDEBAR_WIDTH };
         egui::Panel::left("mods-sidebar")
-            .exact_size(SIDEBAR_WIDTH + kit::PAGE_MARGIN_X)
+            .exact_size(games_width + kit::PAGE_MARGIN_X)
             .resizable(false)
             .frame(bar_frame(Margin {
                 left: space::XL as i8,
@@ -957,9 +981,9 @@ impl Feature for Mods {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.filter)
                         .id(id)
-                        .hint_text(RichText::new("Type to filter  ( / )").color(MUTED))
+                        .hint_text(RichText::new("Type to filter  ( / )").color(kit::pal::muted()))
                         .margin(Margin::symmetric(10, 8))
-                        .desired_width(SIDEBAR_WIDTH),
+                        .desired_width(games_width),
                 );
                 if std::mem::take(&mut self.focus_filter) {
                     ui.memory_mut(|m| m.request_focus(id));
@@ -982,18 +1006,18 @@ impl Feature for Mods {
                     bar_frame(margin).show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.spinner();
-                            ui.label(RichText::new("Loading the mod list…").color(MUTED));
+                            ui.label(RichText::new("Loading the mod list…").color(kit::pal::muted()));
                         });
                     });
                 }
                 GameList::Failed(message) => {
                     bar_frame(margin).show(ui, |ui| {
-                        ui.label(RichText::new(message).color(RED));
+                        ui.label(RichText::new(message).color(kit::pal::error()));
                     });
                 }
                 GameList::Loaded(rows) if rows.is_empty() => {
                     bar_frame(margin).show(ui, |ui| {
-                        ui.label(RichText::new("There are no mods available yet.").color(MUTED));
+                        ui.label(RichText::new("There are no mods available yet.").color(kit::pal::muted()));
                     });
                 }
                 GameList::Loaded(rows) => {
@@ -1026,7 +1050,7 @@ impl Feature for Mods {
 mod badge_tests {
     #[test]
     fn a_refused_list_is_not_called_offline() {
-        assert_eq!(super::failure_badge(banada_core::error::CONTENT_REJECTED), "Not signed");
+        assert_eq!(super::failure_badge(banada_core::error::CONTENT_REJECTED), "Refused");
         assert_eq!(super::failure_badge("Couldn't reach the server."), "Offline");
     }
 }

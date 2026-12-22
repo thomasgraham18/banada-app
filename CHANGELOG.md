@@ -2,10 +2,68 @@
 
 All notable changes to this project are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
-follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (while the version is 0.y,
-MINOR for features or breaking changes and PATCH for fixes).
+numbers releases by how big they are (see "Version numbers" in `agent.md`), not strictly by
+Semantic Versioning.
 
 ## [Unreleased]
+
+<!-- release: big -->
+
+### Added
+- Three new themes in Banada and Banada Panel: Hearth, Aurora and the light Daylight. Your current theme stays.
+- **Visits get an answer.** When your buddy has been to a friend's igloo, it comes home and tells you, and your friend
+  can wave back with one click. While a friend's buddy is over, yours stays up for it.
+- **Treats as gifts.** Send your buddy over with a sardine or a salmon for your friend, paid in shells, up to three a
+  week. Shells themselves never move between friends.
+- Both need the new site server and the new Banada on both ends.
+- **A new buddy's things open as it grows.** It starts with Snow Run, the Pantry and Igloo 21. Polar Pulse and Brick
+  by Brick thaw after a few days together, and the Snow Market once it has grown up a stage. The buddy tells you when
+  something opens. Buddies that are already here keep everything.
+- Playing a Steam or Epic game you installed mods for through Banada now helps your buddy grow, like a Minecraft pack.
+- Your buddy now grows from playing with it: a few minutes in any of its games, or a visit sent or received.
+- A new buddy starts with 100 shells, and Igloo 21 says what the game is before your first hand.
+- **Zoom:** Ctrl and + or - make everything bigger or smaller, as in Discord, and Ctrl and 0 puts it back. It is
+  also under Settings, "Size", and is remembered. Banada Admin has the same keys. A window never zooms further
+  than it has room for, and in a narrow one the sidebar folds down to its icons by itself. Banada Panel gets the
+  keys with its next release.
+- The music player has a volume knob: drag it, scroll over it or use the arrow keys. It turns the player's volume
+  in Windows' volume mixer.
+- Banada Admin marks friends who have the same name as another friend.
+- **More lights for your igloo** in the Snow Market: paper lanterns, aurora lights and icicle lights for the dome
+  (one set out at a time, String lights included), and path lamps by the door, which go with any of them. With more
+  on the stall, how many things rest each Monday now varies.
+- **Your buddy picks things up as it grows.** Between its stages come four little moments: a new habit, a few new things to
+  say, a keepsake on its page and a mark on its growing-up line.
+- **A new Snow Market thing every month.** From December: a paper star for the top of the igloo, a little ice rink, a snow
+  mailbox, a kite, snowdrops and a campfire. This month's has its own card at the top of the market. Three things fit on
+  the ground by the igloo at once; setting out a fourth brings the oldest inside.
+
+### Changed
+- Refreshed Sleepy Bear and B logos and icons.
+- Outlines and progress lines in the Igloo and Dark themes are brighter, so they are easier to see.
+- The buddy's page has three tabs: Today, Collection and About.
+- The "Mini-games" entry in the sidebar is now your buddy's name. It opens the buddy's page, with the games, the
+  Pantry and the Snow Market from there.
+- Home: your friends now stand right under the bear, as its village, before the Wrapped parcel and the greeting. In a
+  low window the bear and the village are drawn smaller, and the parcel and greeting take one row each, so Play (or the
+  cards) is in sight without scrolling.
+- Asking for help and sending files no longer add growth points. They still count for the "three tools" achievement.
+- The Old Walrus now tops an empty purse up to 50 shells instead of handing over 100.
+- Brick by Brick's rounds are now called Winters, and Lantern row is now Lantern path.
+- "Let buddies visit" moved to What friends can see in Settings.
+- Clearer words on Snow Run's page, under Request help, at the hatch and before the first question.
+- WinUtil now uses a version that has been checked for Banada. Newer versions arrive with a Banada update.
+- Banada keeps to the newest pack list it has seen.
+- **Your buddy is awake when everything is up to date.** It potters about by the igloo (looks around, pokes the snow, hops,
+  wanders off and back, looks up), and sleeps only late at night or when you have been away from the window a while. With a friend's buddy visiting it stays up and keeps to its own spot.
+
+### Fixed
+- Home with a friend around: a friend who just came in stands beside your buddy instead of behind it, the speech tag
+  points at your buddy's head, and the friends' row is centred, with each buddy beside its little igloo and its name
+  under it. The count over the row leaves you out.
+- The music player's buttons and progress line sit in the middle of the bar.
+
+## [0.23.0] - 2026-12-21
 
 ### Added
 - Four new buddies: reindeer, lynx, sea otter and snow crab. Buddies you already have stay as they are.
@@ -36,6 +94,10 @@ MINOR for features or breaking changes and PATCH for fixes).
   with enough memory now gets a fitting amount.
 
 ### Added
+- **Friends get onto your Minecraft server by themselves.** Turn it on in Banada Admin (Usage, People). A friend
+  with your chosen Discord role, or whom you approve, types their Minecraft name in Settings and is whitelisted.
+  Removing their approval or blocking them takes them off again; names you added by hand are never removed.
+  Needs the new site server, Banada Admin, Banada and Banada Panel.
 - **Banada Wrapped, "The First Winter":** until January 31 a wrapped parcel waits on Home. Up to four cards told
   by your buddy, then a postcard to copy or save as a picture. You choose what goes on it (friends' names are off
   unless you turn them on), and nothing leaves your PC.
@@ -71,6 +133,7 @@ MINOR for features or breaking changes and PATCH for fixes).
 - Banada, Banada Admin and Banada Panel: screen readers can now read the buttons, links and other controls.
 
 ### Fixed
+- **Banada Panel:** the Players tab follows who is online again on Minecraft 26.4, which words its messages differently.
 - Banada Admin: in a low window, the version at the bottom of the side bar no longer sits on top of "Health".
 - Banada Admin: in a small window, the Mods page fits: its buttons and links no longer run off the right edge or
   over each other.

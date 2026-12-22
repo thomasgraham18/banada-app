@@ -265,18 +265,18 @@ impl SnowRun {
                 kit::split_row(
                     ui,
                     |ui| {
-                        kit::eyebrow(ui, "Snow Run · the mini-game");
+                        kit::eyebrow(ui, "Snow Run · quick and endless");
                         kit::script_title(ui, if server_asleep { "Server's napping. Go for a slide?" } else { "Go for a slide?" }, 46.0);
                     },
                     |ui| {
                         ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
                             ui.add_space(space::M);
-                            kit::mono_label(ui, &format!("{:04} m", self.world.metres()), 22.0, kit::WARM_WHITE, 0.14);
-                            kit::mono_label(ui, &format!("Fish {:02} · best {}", self.world.fish, metres(best)), 12.0, kit::MUTED, 0.14);
+                            kit::mono_label(ui, &format!("{:04} m", self.world.metres()), 22.0, kit::pal::warm_white(), 0.14);
+                            kit::mono_label(ui, &format!("Fish {:02} · best {}", self.world.fish, metres(best)), 12.0, kit::pal::muted(), 0.14);
                         });
                     },
                 );
-                nav = super::games::games_row(ui, Page::SnowRun);
+                nav = super::games::games_row(ui, Page::SnowRun, buddy::Opened::of(&settings.get().buddy), &settings.get().buddy.name);
                 ui.add_space(space::M);
                 let width = ui.available_width().min(SCENE.x);
                 let (rect, response) = ui.allocate_exact_size(vec2(width, width * SCENE.y / SCENE.x), Sense::click_and_drag());
@@ -480,18 +480,25 @@ fn words(ui: &mut egui::Ui, settings: &SettingsStore, dressed: Dressed, friends:
             (
                 "How it plays",
                 "Space to hop the ice spikes, hold to belly-slide under icicles. Fish add to your score, and 25 of them \
-                 are a sardine for the Pantry (3 a day). Each run ends at the next igloo door, and the night gets faster.",
+                 are a sardine for the Pantry (3 a day). You pass an igloo door every 250 m, and the night gets faster.",
             ),
-            (
-                "When it shows",
-                "When the server is asleep, while a long download runs, or any time from the buddy menu. It never blocks anything.",
-            ),
+            if buddy::Opened::of(&settings.get().buddy).has(Page::PolarPulse) {
+                (
+                    "Or Polar Pulse?",
+                    "Snow Run goes on until you hit something, and friends' best slides are on the board. Polar Pulse has levels set to music.",
+                )
+            } else {
+                (
+                    "Later",
+                    "Snow Run goes on until you hit something, and friends' best slides are on the board. Polar Pulse, with levels set to music, thaws in a few days.",
+                )
+            },
         ]) {
             kit::eyebrow(ui, title);
             ui.add_space(space::XS);
             // Columns stretch their text to both edges unless told not to.
             ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                ui.label(RichText::new(body).font(text(14.0)).color(kit::TEXT));
+                ui.label(RichText::new(body).font(text(14.0)).color(kit::pal::text()));
             });
         }
         let ui = &mut columns[2];
@@ -501,10 +508,10 @@ fn words(ui: &mut egui::Ui, settings: &SettingsStore, dressed: Dressed, friends:
             let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 50.0), Sense::hover());
             let painter = ui.painter();
             art::paint_buddy(painter, &buddy, row.left_center() + vec2(17.0, 17.0), 34.0, Pose::default());
-            let score = painter.layout_job(kit::spaced_job(&metres(best).to_uppercase(), kit::mono(12.0), kit::WARM_WHITE, 0.14));
+            let score = painter.layout_job(kit::spaced_job(&metres(best).to_uppercase(), kit::mono(12.0), kit::pal::warm_white(), 0.14));
             let room = row.width() - 46.0 - score.size().x - 12.0;
-            kit::paint::text_elided(painter, row.left_center() + vec2(46.0, 0.0), &name, text_medium(15.0), kit::TEXT, room);
-            painter.galley(row.right_center() - vec2(score.size().x, score.size().y / 2.0), score, kit::WARM_WHITE);
+            kit::paint::text_elided(painter, row.left_center() + vec2(46.0, 0.0), &name, text_medium(15.0), kit::pal::text(), room);
+            painter.galley(row.right_center() - vec2(score.size().x, score.size().y / 2.0), score, kit::pal::warm_white());
             painter.hline(row.x_range(), row.bottom() - 0.5, Stroke::new(1.0, kit::look().line));
         }
     });

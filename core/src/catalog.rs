@@ -113,6 +113,14 @@ pub struct Catalog {
     /// Buddies the owner picked by hand for some friends (see `buddy`).
     #[serde(default, skip_serializing_if = "Picks::is_empty", deserialize_with = "crate::buddy::lenient_picks")]
     pub buddies: Picks,
+    /// When the owner published this list (seconds since 1970); goes up with
+    /// every change, so an app can tell an old list from the current one.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub issued: u64,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 impl Catalog {

@@ -147,11 +147,11 @@ fn draw(ui: &mut egui::Ui, sync: &SyncUi, alive: bool) -> Option<SyncDo> {
             "Friends join with the Minecraft pack they installed from Banada. Their mods must match the server's, \
              or the server turns them away. The pack is only read; changes happen in the server's mods folder.",
         )
-        .color(MUTED),
+        .color(kit::pal::muted()),
     );
     ui.add_space(10.0);
     if packs.is_empty() {
-        ui.label(RichText::new("No Minecraft packs yet: import one on the Minecraft page.").color(MUTED));
+        ui.label(RichText::new("No Minecraft packs yet: import one on the Minecraft page.").color(kit::pal::muted()));
         return None;
     }
     ui.horizontal(|ui| {
@@ -171,11 +171,11 @@ fn draw(ui: &mut egui::Ui, sync: &SyncUi, alive: bool) -> Option<SyncDo> {
     if let Some(label) = &sync.busy {
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.label(RichText::new(format!("{label}…")).color(DESC));
+            ui.label(RichText::new(format!("{label}…")).color(kit::pal::text_body()));
         });
     }
     if alive {
-        ui.label(RichText::new("Stop the server to change its mods.").color(AMBER));
+        ui.label(RichText::new("Stop the server to change its mods.").color(kit::pal::amber()));
     }
     let Some(report) = sync.report.as_ref().filter(|_| sync.for_pack.as_deref() == chosen) else {
         return todo;
@@ -183,7 +183,7 @@ fn draw(ui: &mut egui::Ui, sync: &SyncUi, alive: bool) -> Option<SyncDo> {
     let report = match report {
         Ok(r) => r,
         Err(e) => {
-            ui.label(RichText::new(e).color(RED));
+            ui.label(RichText::new(e).color(kit::pal::error()));
             return todo;
         }
     };
@@ -192,13 +192,13 @@ fn draw(ui: &mut egui::Ui, sync: &SyncUi, alive: bool) -> Option<SyncDo> {
         if report.in_step() {
             ui.horizontal(|ui| {
                 kit::badge(ui, "In step", kit::Tone::Ok);
-                ui.label(RichText::new(format!("{} match.", plural(report.same, "mod"))).color(DESC));
+                ui.label(RichText::new(format!("{} match.", plural(report.same, "mod"))).color(kit::pal::text_body()));
             });
         } else {
-            ui.label(RichText::new(format!("{} match.", plural(report.same, "mod"))).color(DESC));
+            ui.label(RichText::new(format!("{} match.", plural(report.same, "mod"))).color(kit::pal::text_body()));
         }
         for m in &report.mismatches {
-            ui.label(RichText::new(m).color(AMBER));
+            ui.label(RichText::new(m).color(kit::pal::amber()));
         }
 
         if !report.missing_on_server.is_empty() {
@@ -237,7 +237,7 @@ fn draw(ui: &mut egui::Ui, sync: &SyncUi, alive: bool) -> Option<SyncDo> {
                 let ((), pressed) = kit::split_row(
                     ui,
                     |ui| {
-                        ui.label(RichText::new(&d.pack.name).font(kit::text_medium(14.0)).color(TEXT));
+                        ui.label(RichText::new(&d.pack.name).font(kit::text_medium(14.0)).color(kit::pal::text()));
                         ui.label(
                             RichText::new(format!(
                                 "pack {} · server {}{}",
@@ -246,7 +246,7 @@ fn draw(ui: &mut egui::Ui, sync: &SyncUi, alive: bool) -> Option<SyncDo> {
                                 if d.pack.version == d.server.version { " · a different build" } else { "" }
                             ))
                             .font(mono(11.0))
-                            .color(MUTED),
+                            .color(kit::pal::muted()),
                         );
                     },
                     |ui| kit::small_button(ui, "Use the pack's", can_change),
@@ -260,7 +260,7 @@ fn draw(ui: &mut egui::Ui, sync: &SyncUi, alive: bool) -> Option<SyncDo> {
         if !report.only_on_server.is_empty() {
             ui.add_space(16.0);
             kit::section_label(ui, "Only on the server");
-            ui.label(RichText::new("Friends don't have these. If the server needs players to have them too, add them to the pack.").color(MUTED));
+            ui.label(RichText::new("Friends don't have these. If the server needs players to have them too, add them to the pack.").color(kit::pal::muted()));
             for m in &report.only_on_server {
                 if row(ui, m, "Turn off", can_change) {
                     todo = Some(SyncDo::TurnOff(m.file.clone()));
@@ -274,7 +274,7 @@ fn draw(ui: &mut egui::Ui, sync: &SyncUi, alive: bool) -> Option<SyncDo> {
             let names: Vec<&str> = fine.iter().map(|m| m.name.as_str()).collect();
             ui.label(
                 RichText::new(format!("Fine as they are (only for players' games, or only for servers): {}.", names.join(", ")))
-                    .color(MUTED),
+                    .color(kit::pal::muted()),
             );
         }
     });
@@ -308,12 +308,12 @@ fn row(ui: &mut egui::Ui, m: &ModInfo, action: &str, enabled: bool) -> bool {
             ui,
             |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(&m.name).font(kit::text_medium(14.0)).color(TEXT));
+                    ui.label(RichText::new(&m.name).font(kit::text_medium(14.0)).color(kit::pal::text()));
                     if let Some(v) = &m.version {
-                        ui.label(RichText::new(v).font(mono(11.0)).color(MUTED));
+                        ui.label(RichText::new(v).font(mono(11.0)).color(kit::pal::muted()));
                     }
                 });
-                ui.label(RichText::new(&m.file).font(mono(11.0)).color(MUTED));
+                ui.label(RichText::new(&m.file).font(mono(11.0)).color(kit::pal::muted()));
             },
             |ui| kit::small_button(ui, action, enabled),
         )

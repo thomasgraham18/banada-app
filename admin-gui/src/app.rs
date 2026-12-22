@@ -433,6 +433,10 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.drain_events();
+        if let Some(zoom) = kit::zoom::update(ui.ctx(), self.config.zoom, kit::zoom::ROOM) {
+            self.config.zoom = zoom;
+            config::save(&self.config);
+        }
         mcserver_page::tick(self);
         crate::prism_page::tick(self);
         inbox_page::tick(self);
@@ -483,8 +487,8 @@ pub fn top_bar(ui: &mut egui::Ui, trail: &str, last: &str, right: impl FnOnce(&m
             ui.horizontal_centered(|ui| {
                 brand(ui, 28.0);
                 ui.add_space(8.0);
-                ui.label(RichText::new(trail).font(regular(14.0)).color(MUTED));
-                ui.label(RichText::new(last).font(regular(14.0)).color(TEXT));
+                ui.label(RichText::new(trail).font(regular(14.0)).color(kit::pal::muted()));
+                ui.label(RichText::new(last).font(regular(14.0)).color(kit::pal::text()));
                 ui.with_layout(Layout::right_to_left(Align::Center), right);
             });
         });
@@ -501,6 +505,8 @@ fn last_request(log: &RequestLog) -> String {
     format!("{} {path} {}", log.method, log.status)
 }
 
+/// The navigation's width in a narrow window.
+const NAV_NARROW: f32 = 170.0;
 /// Room kept under the navigation for the version.
 const NAV_FOOTER: f32 = 28.0;
 
@@ -512,12 +518,15 @@ pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
     let pending = server_page::changes(app).len();
     let waiting = app.inbox.needs_a_look() || app.help.len() > 0;
     let health_dot = crate::health_page::needs_attention(app);
+    // In a narrow window (zoomed in) it gives the page its room.
+    let narrow = ui.ctx().content_rect().width() < kit::zoom::NARROW;
+    let (width, side, logo) = if narrow { (NAV_NARROW, 16, 28.0) } else { (kit::NAV_WIDTH, 30, 44.0) };
     let panel = egui::Panel::left("nav")
-        .exact_size(kit::NAV_WIDTH)
+        .exact_size(width)
         .resizable(false)
-        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 30, right: 30, top: 24, bottom: 24 }))
+        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: side, right: side, top: 24, bottom: 24 }))
         .show(ui, |ui| {
-            brand(ui, 44.0);
+            brand(ui, logo);
             ui.add_space(28.0);
             ui.spacing_mut().item_spacing.y = 6.0;
             let entries = [
@@ -541,7 +550,8 @@ pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
                 }
             }
             ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-                kit::mono_label(ui, concat!("Banada Admin ", env!("CARGO_PKG_VERSION")), 11.0, MUTED, 0.06);
+                let name = if narrow { concat!("v", env!("CARGO_PKG_VERSION")) } else { concat!("Banada Admin ", env!("CARGO_PKG_VERSION")) };
+                kit::mono_label(ui, name, 11.0, kit::pal::muted(), 0.06);
             });
         });
     // The sidebar's edge: a faint violet line.
@@ -599,7 +609,7 @@ impl App {
                     |ui| {
                         // Level with the middle of the small buttons.
                         ui.add_space(5.0);
-                        ui.label(egui::RichText::new(words).color(kit::TEXT));
+                        ui.label(egui::RichText::new(words).color(kit::pal::text()));
                     },
                     |ui| {
                         // Right to left: the first button added is the rightmost.
@@ -648,10 +658,10 @@ impl App {
 /// What the public address says, in words, with a colour.
 pub fn tunnel_text(app: &App) -> (egui::Color32, &'static str) {
     match app.tunnel {
-        Some(Tunnel::Up) => (GREEN, "Online"),
-        Some(Tunnel::NotPublished) => (AMBER, "Reachable, nothing published yet"),
-        Some(Tunnel::Down) => (RED, "Can't be reached"),
-        None => (MUTED, "Checking…"),
+        Some(Tunnel::Up) => (kit::pal::mint(), "Online"),
+        Some(Tunnel::NotPublished) => (kit::pal::amber(), "Reachable, nothing published yet"),
+        Some(Tunnel::Down) => (kit::pal::error(), "Can't be reached"),
+        None => (kit::pal::muted(), "Checking…"),
     }
 }
 
@@ -704,33 +714,33 @@ fn status_bar(ui: &mut egui::Ui, app: &mut App) {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 16.0;
                 status_dot(ui, dot);
-                ui.label(RichText::new(format!("{host}: {text}")).color(MUTED));
+                ui.label(RichText::new(format!("{host}: {text}")).color(kit::pal::muted()));
                 match (&error, serving) {
                     _ if elsewhere && !serving => {
-                        status_dot(ui, GREEN);
-                        ui.label(RichText::new(format!("Served by the background server, port {port}")).color(MUTED));
+                        status_dot(ui, kit::pal::mint());
+                        ui.label(RichText::new(format!("Served by the background server, port {port}")).color(kit::pal::muted()));
                     }
                     (_, true) => {
-                        status_dot(ui, GREEN);
-                        ui.label(RichText::new(format!("Serving on this PC, port {port}")).color(MUTED));
+                        status_dot(ui, kit::pal::mint());
+                        ui.label(RichText::new(format!("Serving on this PC, port {port}")).color(kit::pal::muted()));
                         ui.add_space(-8.0);
-                        toggle = link(ui, "Stop", MUTED, true);
+                        toggle = link(ui, "Stop", kit::pal::muted(), true);
                     }
                     (Some(e), false) => {
-                        status_dot(ui, RED);
-                        ui.add(egui::Label::new(RichText::new(e).color(RED)).truncate());
+                        status_dot(ui, kit::pal::error());
+                        ui.add(egui::Label::new(RichText::new(e).color(kit::pal::error())).truncate());
                         ui.add_space(-8.0);
                         toggle = link(ui, "Start", ACCENT, true);
                     }
                     (None, false) => {
-                        status_dot(ui, MUTED);
-                        ui.label(RichText::new("Not serving").color(MUTED));
+                        status_dot(ui, kit::pal::muted());
+                        ui.label(RichText::new("Not serving").color(kit::pal::muted()));
                         ui.add_space(-8.0);
                         toggle = link(ui, "Start", ACCENT, true);
                     }
                 }
                 if let Some(r) = &requests {
-                    ui.add(egui::Label::new(RichText::new(r).color(MUTED)).truncate());
+                    ui.add(egui::Label::new(RichText::new(r).color(kit::pal::muted())).truncate());
                 }
             });
         });
@@ -764,11 +774,11 @@ fn draw_setup(app: &mut App, ui: &mut egui::Ui) {
                             "This folder holds mock (the packs you build), site (what your server \
                              shares with friends) and build (test builds).",
                         )
-                        .color(DESC),
+                        .color(kit::pal::text_body()),
                     );
                     ui.add_space(24.0);
                     let default = config::default_workspace();
-                    ui.label(RichText::new(format!("Suggested: {}", default.display())).color(MUTED));
+                    ui.label(RichText::new(format!("Suggested: {}", default.display())).color(kit::pal::muted()));
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
                         if primary_button(ui, "Use this folder", true) {
@@ -782,7 +792,7 @@ fn draw_setup(app: &mut App, ui: &mut egui::Ui) {
                     });
                     if let Some((text, true)) = &app.status {
                         ui.add_space(16.0);
-                        ui.label(RichText::new(text).color(RED));
+                        ui.label(RichText::new(text).color(kit::pal::error()));
                     }
                 });
             });

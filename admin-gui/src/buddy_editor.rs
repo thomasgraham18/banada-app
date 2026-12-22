@@ -28,6 +28,8 @@ struct Look {
     hats: Vec<Hat>,
     wearing: Option<Hat>,
     purse: Option<Purse>,
+    /// Starborn, as far as the site knows.
+    night: bool,
 }
 
 pub struct EditForm {
@@ -51,6 +53,7 @@ impl EditForm {
             wearing: card.hat.as_ref().and_then(|w| Hat::ALL.into_iter().find(|h| h.word() == w)),
             hats,
             purse: row.purse.clone(),
+            night: card.night.is_some(),
         };
         Some(EditForm { now: was.clone(), was, natural: card.natural_stage(), rolled: 0 })
     }
@@ -67,6 +70,7 @@ impl EditForm {
             hats: hats_changed.then(|| now.hats.iter().map(|h| h.word().to_owned()).collect()),
             wearing: now.wearing.filter(|_| hats_changed).map(|h| h.word().to_owned()),
             purse: now.purse.clone().filter(|_| now.purse != was.purse),
+            night: (now.night != was.night).then_some(now.night),
         }
     }
 }
@@ -89,6 +93,9 @@ pub fn describe(e: &Edit) -> String {
     if e.purse.is_some() {
         parts.push("igloo".to_owned());
     }
+    if let Some(on) = e.night {
+        parts.push(format!("Starborn {}", if on { "on" } else { "off" }));
+    }
     format!("edits {}", parts.join(", "))
 }
 
@@ -101,19 +108,19 @@ fn combo<T: Copy + PartialEq>(ui: &mut egui::Ui, id: &str, all: &[T], now: &mut 
 }
 
 fn name_of(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).color(TEXT));
+    ui.label(RichText::new(text).color(kit::pal::text()));
 }
 
 /// Draw it. Returns the gift to send when "Send changes" was pressed.
 pub fn draw(ui: &mut egui::Ui, key: &str, f: &mut EditForm) -> Option<Gift> {
     ui.add_space(10.0);
-    kit::mono_label(ui, "TESTING TOOL (MAY BE REMOVED LATER)", 11.0, AMBER, 0.06);
+    kit::mono_label(ui, "TESTING TOOL (MAY BE REMOVED LATER)", 11.0, kit::pal::amber(), 0.06);
     ui.label(
         RichText::new(
             "Change anything and send. Only what you changed is sent. It arrives while their Banada is open, \
              and needs a Banada new enough to take it (until then it waits). A hatchling shows no hat.",
         )
-        .color(DESC),
+        .color(kit::pal::text_body()),
     );
     ui.add_space(6.0);
 
@@ -124,6 +131,7 @@ pub fn draw(ui: &mut egui::Ui, key: &str, f: &mut EditForm) -> Option<Gift> {
             stage: f.now.stage.unwrap_or(f.natural),
             hat: f.now.wearing.filter(|_| f.now.stage.unwrap_or(f.natural) > Stage::Hatchling),
             wear: None,
+            night: f.now.night,
         };
         let (rect, _) = ui.allocate_exact_size(vec2(150.0, 170.0), Sense::hover());
         paint_stage(ui.painter(), &dressed, rect.center_bottom() - vec2(0.0, 12.0), 100.0, Pose::default(), None);
@@ -148,6 +156,9 @@ pub fn draw(ui: &mut egui::Ui, key: &str, f: &mut EditForm) -> Option<Gift> {
             name_of(ui, "Growth stage");
             let stages: Vec<Option<Stage>> = std::iter::once(None).chain(Stage::ALL.map(Some)).collect();
             combo(ui, "stage", &stages, &mut now.stage, |s| s.map_or("Its real age", Stage::label));
+            ui.end_row();
+            name_of(ui, "");
+            ui.checkbox(&mut now.night, "Starborn (testing)");
             ui.end_row();
         });
     });
@@ -212,7 +223,7 @@ pub fn draw(ui: &mut egui::Ui, key: &str, f: &mut EditForm) -> Option<Gift> {
                 ("Aurora jellies", &mut purse.jellies),
                 ("Treat jar", &mut purse.jar),
             ] {
-                ui.label(RichText::new(label).color(DESC));
+                ui.label(RichText::new(label).color(kit::pal::text_body()));
                 ui.add(egui::DragValue::new(n).range(0..=u32::try_from(MAX_GIFT).unwrap_or(u32::MAX)).speed(1.0));
             }
         });
@@ -240,7 +251,7 @@ pub fn draw(ui: &mut egui::Ui, key: &str, f: &mut EditForm) -> Option<Gift> {
             send = Some(Gift { edit: Some(edit.clone()), ..Gift::default() });
         }
         if ready {
-            ui.label(RichText::new(describe(&edit)).color(DESC));
+            ui.label(RichText::new(describe(&edit)).color(kit::pal::text_body()));
         }
     });
     send
@@ -262,6 +273,7 @@ mod tests {
             extra: 0,
             feats: vec![],
             grown: None,
+            night: None,
         };
         let row = Row {
             key: "k".into(),
@@ -286,6 +298,9 @@ mod tests {
         let e = f.edit();
         assert_eq!((e.name.as_deref(), e.hats), (Some("Comet"), Some(vec![])));
         assert_eq!(describe(&f.edit()), "edits name Comet, stage elder, hats");
+        f.now.night = true;
+        assert_eq!(f.edit().night, Some(true));
+        assert!(describe(&f.edit()).ends_with("Starborn on"));
         assert!(EditForm::new(&Row { card: None, ..row }).is_none());
     }
 }

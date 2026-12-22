@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use banada_ui::{self as kit, space, Icon};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, Sense, Stroke, StrokeKind};
 
-use crate::services::media::{Command, Track};
+use crate::services::media::{self, Command, Track};
 
 /// The strip's height.
 pub const HEIGHT: f32 = 78.0;
@@ -21,6 +21,16 @@ const GAP: f32 = 8.0;
 const MIDDLE: f32 = 520.0;
 /// Room for a time beside the progress line.
 const TIME: f32 = 46.0;
+/// The volume knob's side, and the room for its number beside it.
+const KNOB: f32 = 44.0;
+const LEVEL: f32 = 40.0;
+/// The least the buttons and the progress line can do with.
+const LEAST: f32 = 230.0;
+/// The widest the cover and the names get.
+const SIDE: f32 = 330.0;
+/// The knob turns over three quarters of a circle, from bottom left.
+const TURN_FROM: f32 = 0.75 * std::f32::consts::PI;
+const TURN: f32 = 1.5 * std::f32::consts::PI;
 /// How often the progress line moves on.
 const STEP: Duration = Duration::from_millis(500);
 
@@ -30,6 +40,8 @@ pub struct Player {
     cover: Option<(u64, egui::TextureHandle)>,
     /// Where the progress line is being dragged to (0 to 1).
     dragged: Option<f32>,
+    /// Where the volume knob is being turned to (0 to 1).
+    turning: Option<f32>,
 }
 
 /// Where everything in the strip goes.
@@ -40,23 +52,27 @@ struct Places {
     buttons: [Rect; 5],
     /// The times and the progress line between them.
     progress: Rect,
+    knob: Rect,
+    /// The volume in figures, where there is room for it.
+    level: Option<Rect>,
 }
 
 fn places(strip: Rect) -> Places {
     let inside = strip.shrink2(vec2(space::L, 0.0));
     let art = Rect::from_min_size(pos2(inside.left(), inside.center().y - ART / 2.0), vec2(ART, ART));
-    // The names get their share; the rest is for the buttons.
-    let words = (inside.width() * 0.28).clamp(100.0, 260.0);
-    let words = Rect::from_min_size(pos2(art.right() + space::M, art.top()), vec2(words, ART));
-    let left = words.right() + space::M;
-    let width = (inside.right() - left).clamp(0.0, MIDDLE);
-    // In the middle of the window if there is room there, else beside the names.
-    let x = (inside.center().x - width / 2.0).clamp(left, (inside.right() - width).max(left));
+    // As much room on the left (cover and names) as on the right (volume),
+    // so the buttons are in the middle of the strip.
+    let side = ((inside.width() - LEAST) / 2.0 - space::M).clamp(ART, SIDE);
+    let words = Rect::from_min_size(pos2(art.right() + space::M, art.top()), vec2((side - ART - space::M).max(0.0), ART));
+    let width = (inside.width() - 2.0 * (side + space::M)).clamp(0.0, MIDDLE);
+    let x = inside.center().x - width / 2.0;
+    let knob = Rect::from_min_size(pos2(inside.right() - KNOB, inside.center().y - KNOB / 2.0), vec2(KNOB, KNOB));
+    let level = (side >= KNOB + space::S + LEVEL).then(|| Rect::from_min_size(pos2(knob.left() - space::S - LEVEL, knob.top()), vec2(LEVEL, KNOB)));
     let row = 5.0 * BUTTON + 4.0 * GAP;
     let first = x + (width - row) / 2.0;
     let buttons = std::array::from_fn(|i| Rect::from_min_size(pos2(first + i as f32 * (BUTTON + GAP), strip.top() + 8.0), vec2(BUTTON, BUTTON)));
     let progress = Rect::from_min_size(pos2(x, strip.top() + 8.0 + BUTTON + 8.0), vec2(width, 18.0));
-    Places { art, words, buttons, progress }
+    Places { art, words, buttons, progress, knob, level }
 }
 
 /// "3:07", or "1:02:09".
@@ -77,15 +93,15 @@ fn button(ui: &mut egui::Ui, rect: Rect, icon: Icon, label: &str, enabled: bool,
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     let play = matches!(icon, Icon::Play | Icon::Pause);
     let color = if !enabled {
-        kit::MUTED.gamma_multiply(0.4)
+        kit::pal::muted().gamma_multiply(0.4)
     } else if on {
         kit::accent()
     } else if response.hovered() {
-        kit::TEXT
+        kit::pal::text()
     } else if play {
         kit::accent()
     } else {
-        kit::MUTED
+        kit::pal::muted()
     };
     let painter = ui.painter();
     // Play is the one that matters here: a ring round it.
@@ -155,7 +171,84 @@ impl Player {
         if button(ui, repeat, icon, label, can.repeat, track.repeat != Repeat::Off) {
             pressed = Some(Command::Repeat(track.repeat.next()));
         }
-        self.progress(ui, at.progress, track).or(pressed)
+        let turned = self.volume(ui, at.knob, at.level, track);
+        self.progress(ui, at.progress, track).or(turned).or(pressed)
+    }
+
+    /// The volume knob: turned by dragging (up or right is louder), with the
+    /// wheel, or with the arrow keys.
+    fn volume(&mut self, ui: &mut egui::Ui, rect: Rect, figures: Option<Rect>, track: &Track) -> Option<Command> {
+        let enabled = track.volume.is_some();
+        let id = ui.scope_id().with("player-volume");
+        let response = ui.interact(rect, id, if enabled { Sense::click_and_drag() } else { Sense::hover() });
+        let was = self.turning.or(track.volume).unwrap_or(0.0);
+        let mut turn = 0.0;
+        if enabled {
+            if response.dragged() {
+                let by = response.drag_delta();
+                turn += (by.x - by.y) / 150.0;
+            }
+            if response.clicked() || response.drag_started() {
+                response.request_focus();
+            }
+            if response.hovered() {
+                turn += ui.input(|i| {
+                    i.events
+                        .iter()
+                        .filter_map(|e| match e {
+                            egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta, .. } => Some(delta.y / 500.0),
+                            egui::Event::MouseWheel { delta, .. } => Some(delta.y * 0.05),
+                            _ => None,
+                        })
+                        .sum::<f32>()
+                });
+            }
+            if response.has_focus() {
+                // The arrows turn the knob rather than move on to the next one.
+                let filter = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() };
+                ui.memory_mut(|m| m.set_focus_lock_filter(id, filter));
+                use egui::{Key, Modifiers};
+                for (key, by) in [(Key::ArrowUp, 0.05), (Key::ArrowRight, 0.05), (Key::ArrowDown, -0.05), (Key::ArrowLeft, -0.05)] {
+                    if ui.input_mut(|i| i.consume_key(Modifiers::NONE, key)) {
+                        turn += by;
+                    }
+                }
+            }
+        }
+        let level = (was + turn).clamp(0.0, 1.0);
+        self.turning = response.dragged().then_some(level);
+
+        let color = if !enabled {
+            kit::pal::muted().gamma_multiply(0.4)
+        } else if response.hovered() || response.dragged() {
+            kit::pal::text()
+        } else {
+            kit::pal::muted()
+        };
+        let painter = ui.painter();
+        let (center, radius) = (rect.center(), rect.width() / 2.0 - 3.0);
+        let spot = |turned: f32, r: f32| center + r * egui::Vec2::angled(TURN_FROM + TURN * turned);
+        let arc = |to: f32| (0..=32).map(|i| spot(to * i as f32 / 32.0, radius)).collect::<Vec<_>>();
+        painter.add(egui::Shape::line(arc(1.0), Stroke::new(3.0, kit::look().track)));
+        if enabled && level > 0.0 {
+            painter.add(egui::Shape::line(arc(level), Stroke::new(3.0, kit::accent())));
+        }
+        painter.circle_stroke(center, radius - 6.0, Stroke::new(1.5, color));
+        painter.line_segment([spot(level, 3.0), spot(level, radius - 6.0)], Stroke::new(2.0, color));
+        if response.has_focus() {
+            painter.rect_stroke(rect, 0, Stroke::new(1.0, kit::accent()), StrokeKind::Outside);
+        }
+        let percent = media::percent(level);
+        if let (Some(figures), true) = (figures, enabled) {
+            painter.text(figures.right_center(), Align2::RIGHT_CENTER, format!("{percent}%"), kit::mono(11.0), kit::pal::muted());
+        }
+        response.widget_info(|| egui::WidgetInfo::slider(enabled, f64::from(percent), "Volume"));
+        if enabled {
+            response.on_hover_cursor(egui::CursorIcon::ResizeVertical).on_hover_text(format!("Volume: {percent}%"));
+        } else {
+            response.on_hover_text("Banada can't find this player's volume");
+        }
+        (media::percent(level) != media::percent(was)).then_some(Command::Volume(level))
     }
 
     fn picture(&mut self, ui: &mut egui::Ui, rect: Rect, track: &Track) {
@@ -184,10 +277,10 @@ impl Player {
     fn names(&self, ui: &mut egui::Ui, rect: Rect, track: &Track) {
         let painter = ui.painter();
         let top = if track.artist.is_empty() { rect.center().y - 9.0 } else { rect.top() + 7.0 };
-        kit::paint::text_elided(painter, pos2(rect.left(), top), &track.title, kit::text_strong(14.0), kit::TEXT, rect.width());
+        kit::paint::text_elided(painter, pos2(rect.left(), top), &track.title, kit::text_strong(14.0), kit::pal::text(), rect.width());
         if !track.artist.is_empty() {
             let below = pos2(rect.left(), rect.top() + 27.0);
-            kit::paint::text_elided(painter, below, &track.artist, kit::text(12.5), kit::MUTED, rect.width());
+            kit::paint::text_elided(painter, below, &track.artist, kit::text(12.5), kit::pal::muted(), rect.width());
         }
         // Read out as one line, and in full when a name is cut off.
         let whole = if track.artist.is_empty() { track.title.clone() } else { format!("{} by {}", track.title, track.artist) };
@@ -240,8 +333,8 @@ impl Player {
             }
             response.on_hover_cursor(egui::CursorIcon::PointingHand);
         }
-        painter.text(pos2(line.left() - space::S, y), Align2::RIGHT_CENTER, clock(at), kit::mono(11.0), kit::MUTED);
-        painter.text(pos2(line.right() + space::S, y), Align2::LEFT_CENTER, clock(time.length), kit::mono(11.0), kit::MUTED);
+        painter.text(pos2(line.left() - space::S, y), Align2::RIGHT_CENTER, clock(at), kit::mono(11.0), kit::pal::muted());
+        painter.text(pos2(line.right() + space::S, y), Align2::LEFT_CENTER, clock(time.length), kit::mono(11.0), kit::pal::muted());
         pressed
     }
 }
@@ -273,6 +366,7 @@ pub fn sample(words: &str) -> Option<Track> {
         controls: if bare { Controls { play_pause: true, ..Controls::default() } } else { all },
         shuffle: !bare,
         repeat: Repeat::Off,
+        volume: (!bare).then_some(0.6),
     })
 }
 
@@ -293,13 +387,15 @@ mod tests {
         for width in [560.0, 700.0, 900.0, 1200.0, 2400.0] {
             let strip = Rect::from_min_size(pos2(100.0, 500.0), vec2(width, HEIGHT));
             let at = places(strip);
-            let all: Vec<Rect> = [at.art, at.words, at.progress].into_iter().chain(at.buttons).collect();
+            let all: Vec<Rect> = [at.art, at.words, at.progress, at.knob].into_iter().chain(at.level).chain(at.buttons).collect();
             for (i, a) in all.iter().enumerate() {
                 assert!(strip.contains_rect(*a), "{width}: {a:?} leaves the strip");
                 for b in &all[i + 1..] {
                     assert!(!a.shrink(0.5).intersects(*b), "{width}: {a:?} covers {b:?}");
                 }
             }
+            // The buttons are in the middle.
+            assert!((at.buttons[2].center().x - strip.center().x).abs() < 0.5, "{width}: not centered");
         }
     }
 
@@ -336,6 +432,43 @@ mod tests {
         let middle = |p: &Places| p.progress.center();
         let Some(Command::Seek(to)) = press(&track, middle) else { panic!("no seek") };
         assert!(to.abs_diff(Duration::from_secs(107)) < Duration::from_secs(2), "{to:?}");
+    }
+
+    /// Turns the knob as a player would: a drag, then a notch of the wheel.
+    #[test]
+    fn the_knob_turns() {
+        let turn = |track: &Track, events: &dyn Fn(egui::Pos2) -> Vec<Vec<egui::Event>>| {
+            let ctx = egui::Context::default();
+            kit::setup(&ctx);
+            let mut player = Player::default();
+            let screen = Rect::from_min_size(egui::Pos2::ZERO, vec2(900.0, 660.0));
+            let at = places(Rect::from_min_max(pos2(0.0, screen.bottom() - HEIGHT), screen.max)).knob.center();
+            let mut asked = None;
+            for events in events(at) {
+                let input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
+                let mut got = None;
+                let mut drawn = ctx.run_ui(input, |ui| got = player.show(ui, track));
+                drawn.textures_delta.clear();
+                asked = got.or(asked);
+            }
+            asked
+        };
+        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let drag = |at: egui::Pos2| {
+            let up = at - vec2(0.0, 30.0);
+            vec![vec![], vec![egui::Event::PointerMoved(at)], vec![button(at, true)], vec![egui::Event::PointerMoved(up)], vec![button(up, false)]]
+        };
+        let wheel = |at: egui::Pos2| {
+            let notch = egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: vec2(0.0, -1.0), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: Default::default() };
+            vec![vec![], vec![egui::Event::PointerMoved(at)], vec![], vec![notch]]
+        };
+        let track = sample("music").unwrap();
+        let Some(Command::Volume(louder)) = turn(&track, &drag) else { panic!("the drag did nothing") };
+        assert!(louder > 0.7, "{louder}");
+        let Some(Command::Volume(softer)) = turn(&track, &wheel) else { panic!("the wheel did nothing") };
+        assert!((softer - 0.55).abs() < 0.001, "{softer}");
+        let bare = sample("music-bare").unwrap();
+        assert_eq!((turn(&bare, &drag), turn(&bare, &wheel)), (None, None));
     }
 
     #[test]

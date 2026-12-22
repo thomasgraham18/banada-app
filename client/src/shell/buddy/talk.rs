@@ -73,6 +73,10 @@ pub struct Scene {
     pub temper: Temper,
     pub species: Species,
     pub stage: Stage,
+    /// Growth points (`growth::total`).
+    pub points: u32,
+    /// Starborn.
+    pub night: bool,
     pub hat: Option<Hat>,
     pub name: String,
     pub owner: String,
@@ -102,6 +106,8 @@ impl Scene {
             temper: dressed.buddy.temper,
             species: dressed.buddy.species,
             stage: dressed.stage,
+            points: super::growth::total(save),
+            night: dressed.night,
             hat: dressed.hat,
             name: save.name.clone(),
             owner: owner.to_owned(),
@@ -129,6 +135,8 @@ impl Scene {
             When::Wears(hat) => self.hat == Some(hat),
             When::Only(stage) => self.stage == stage,
             When::AtLeast(stage) => self.stage >= stage,
+            When::Points(points) => self.points >= points,
+            When::Starlit => self.night,
             When::Now(p) => part == p,
             When::Usually(p) => m.usual_part() == Some(p),
             When::Unusual => m.usual_part().is_some_and(|p| p != part),
@@ -453,6 +461,12 @@ impl Voice {
         self.mood.map_or(0, |(.., pick)| pick as u32)
     }
 
+    /// News of its own, told instead of the hello.
+    pub fn tell(&mut self, words: String, now: Instant) {
+        self.hello = false;
+        self.say(words, now);
+    }
+
     pub fn say(&mut self, words: String, now: Instant) {
         self.saying = Some((words.clone(), now + reading_time(&words)));
     }
@@ -517,6 +531,8 @@ mod tests {
             temper,
             species: Species::Puffin,
             stage: Stage::Fledgling,
+            points: 300,
+            night: false,
             hat: None,
             name: "Biscuit".into(),
             owner: "Thomas".into(),
@@ -537,6 +553,19 @@ mod tests {
 
     fn long_song() -> Song {
         Song { title: "The Very Long Road Home Through All That Snow".into(), artist: "The Extraordinarily Loud Icebergs".into(), again: true }
+    }
+
+    #[test]
+    fn a_moment_gives_it_more_to_say() {
+        let line = "I made a snowball. Then a second one, to keep it company.";
+        let says = |points| {
+            let s = Scene { points, ..scene(Temper::Brave) };
+            let mut m = Memories::default();
+            let mut dice = Dice::new(3);
+            (0..2000).any(|_| pick(For::Remark, &s, &mut m, None, &mut dice).is_some_and(|words| words == line))
+        };
+        assert!(!says(399));
+        assert!(says(400));
     }
 
     #[test]
@@ -749,6 +778,23 @@ mod tests {
         let guest = Guest { who: "Sam".into(), pal: "Pixel".into(), days: 6 };
         let company = Scene { here: vec![guest], ..evening };
         assert!(all(&company, &m, For::Remark).contains("You and Sam, me and Pixel. That's a good four."));
+    }
+
+    #[test]
+    fn some_lines_are_only_for_the_starborn() {
+        let theirs: Vec<&str> =
+            TOPICS.iter().filter(|t| t.when.contains(&When::Starlit)).flat_map(|t| t.lines.iter().copied()).collect();
+        assert_eq!(theirs.len(), 6);
+        for (night, said) in [(false, false), (true, true)] {
+            let s = Scene { night, ..scene(Temper::Brave) };
+            let mut dice = Dice::new(5);
+            let mut heard = false;
+            for _ in 0..4000 {
+                let line = pick(For::Remark, &s, &mut Memories::default(), None, &mut dice);
+                heard |= line.is_some_and(|l| theirs.contains(&l.as_str()));
+            }
+            assert_eq!(heard, said);
+        }
     }
 
     #[test]

@@ -11,6 +11,9 @@ pub struct Config {
     /// The window's colours.
     #[serde(default, deserialize_with = "theme_or_default")]
     pub theme: Theme,
+    /// How big everything is (Ctrl + and -).
+    #[serde(default)]
+    pub zoom: banada_ui::Zoom,
     /// The Server panel's settings (folder, Java, memory, restarts).
     #[serde(flatten)]
     pub mc: mccp_panel::Settings,
@@ -84,7 +87,7 @@ mod tests {
 
     #[test]
     fn a_theme_it_does_not_know_is_igloo_and_costs_nothing_else() {
-        for theme in [r#""aurora""#, "7", "null"] {
+        for theme in [r#""plaid""#, "7", "null"] {
             let json = format!(r#"{{"theme": {theme}, "mc_server": "C:\\mc"}}"#);
             let config: Config = serde_json::from_str(&json).unwrap();
             assert_eq!(config.theme, Theme::Igloo);

@@ -130,16 +130,16 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -
         let ((), tps) = kit::split_row(
             ui,
             |ui| {
-                ui.label(RichText::new("Performance").font(bold(16.0)).color(TEXT));
+                ui.label(RichText::new("Performance").font(bold(16.0)).color(kit::pal::text()));
                 match page.live.history.back() {
                     Some((cpu, mem)) if alive => {
-                        ui.label(RichText::new(format!("CPU {cpu:.0} % · memory {}", human_size(*mem))).font(mono(13.0)).color(TEXT));
+                        ui.label(RichText::new(format!("CPU {cpu:.0} % · memory {}", human_size(*mem))).font(mono(13.0)).color(kit::pal::text()));
                     }
                     _ if alive => {
-                        ui.label(RichText::new("Measuring…").color(MUTED));
+                        ui.label(RichText::new("Measuring…").color(kit::pal::muted()));
                     }
                     _ => {
-                        ui.label(RichText::new("Shown while the server runs.").color(MUTED));
+                        ui.label(RichText::new("Shown while the server runs.").color(kit::pal::muted()));
                     }
                 }
             },
@@ -172,16 +172,16 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -
             if !lines.is_empty() {
                 ui.add_space(6.0);
                 for l in lines {
-                    ui.add(egui::Label::new(RichText::new(l).font(mono(12.0)).color(DESC)).wrap());
+                    ui.add(egui::Label::new(RichText::new(l).font(mono(12.0)).color(kit::pal::text_body())).wrap());
                 }
-                ui.label(RichText::new("20 ticks per second is full speed.").color(MUTED));
+                ui.label(RichText::new("20 ticks per second is full speed.").color(kit::pal::muted()));
             }
         }
 
         // The daily restart.
         ui.add_space(12.0);
         ui.horizontal(|ui| {
-            kit::mono_label(ui, "Restart daily at", 11.0, MUTED, 0.12);
+            kit::mono_label(ui, "Restart daily at", 11.0, kit::pal::muted(), 0.12);
             ui.add_space(12.0);
             let text = page.live.schedule_text.get_or_insert_with(|| s.restart_at.clone());
             let r = ui.add(egui::TextEdit::singleline(text).desired_width(70.0).hint_text("05:00").margin(egui::Margin::symmetric(10, 8)));
@@ -193,18 +193,18 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -
                     page.live.next_restart = None;
                 }
             }
-            ui.label(RichText::new("this PC's time; empty for never").color(MUTED));
+            ui.label(RichText::new("this PC's time; empty for never").color(kit::pal::muted()));
         });
         let text = page.live.schedule_text.clone().unwrap_or_default();
         if !text.trim().is_empty() && mcstats::parse_clock(&text).is_none() {
-            ui.label(RichText::new("Write the time as HH:MM, e.g. 05:00.").color(AMBER));
+            ui.label(RichText::new("Write the time as HH:MM, e.g. 05:00.").color(kit::pal::amber()));
         }
         if mcstats::parse_clock(&s.restart_at).is_some() {
             ui.horizontal(|ui| {
-                kit::mono_label(ui, "Back up first", 11.0, MUTED, 0.12);
+                kit::mono_label(ui, "Back up first", 11.0, kit::pal::muted(), 0.12);
                 ui.add_space(12.0);
                 let on = s.restart_backup;
-                if let Some(side) = kit::segmented(ui, ["On", "Off"], if on { 0 } else { 1 }, [kit::MINT, kit::MUTED], true) {
+                if let Some(side) = kit::segmented(ui, ["On", "Off"], if on { 0 } else { 1 }, [kit::pal::mint(), kit::pal::muted()], true) {
                     s.restart_backup = side == 0;
                     page.settings_changed = true;
                 }
@@ -213,7 +213,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, s: &mut Settings) -
                 Some(next) if alive => format!("Next restart in {}. Players are warned 5 and 1 minutes before.", format_duration(next.saturating_duration_since(Instant::now()))),
                 _ => "Players are warned 5 and 1 minutes before.".to_owned(),
             };
-            ui.label(RichText::new(when).color(MUTED));
+            ui.label(RichText::new(when).color(kit::pal::muted()));
         }
     });
     todo
@@ -233,11 +233,11 @@ fn sparkline(ui: &mut egui::Ui, history: &VecDeque<(f32, u64)>, max_mb: u32) {
         .enumerate()
         .map(|(i, h)| egui::pos2(x(i), rect.bottom() - rect.height() * (h.1 as f32 / mem_max).min(1.0)))
         .collect();
-    painter.add(egui::Shape::line(mem, egui::Stroke::new(1.5, kit::VIOLET)));
-    painter.add(egui::Shape::line(cpu, egui::Stroke::new(1.5, kit::CYAN)));
+    painter.add(egui::Shape::line(mem, egui::Stroke::new(1.5, kit::pal::violet())));
+    painter.add(egui::Shape::line(cpu, egui::Stroke::new(1.5, kit::pal::cyan())));
     ui.horizontal(|ui| {
-        kit::mono_label(ui, "CPU", 10.0, kit::CYAN, 0.12);
+        kit::mono_label(ui, "CPU", 10.0, kit::pal::cyan(), 0.12);
         ui.add_space(8.0);
-        kit::mono_label(ui, "Memory", 10.0, kit::VIOLET, 0.12);
+        kit::mono_label(ui, "Memory", 10.0, kit::pal::violet(), 0.12);
     });
 }
