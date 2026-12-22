@@ -15,6 +15,8 @@ Semantic Versioning.
 - When a new game opens in the game room, Home tells you until you've been to look.
 
 ### Fixed
+
+- Banada no longer closes when you open your buddy's page at some display scales, such as 125%.
 - Raising a building together: a share is now described as 24 hours of your village's work, not a day.
 
 ## [0.51.0] - 2026-12-22
