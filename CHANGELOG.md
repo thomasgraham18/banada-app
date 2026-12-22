@@ -10,6 +10,7 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- Six new achievements for looking after your PC: run Check my PC, sort out what it finds, and use Repair on a pack.
 - Playing a Steam or Epic game you installed mods for through Banada now helps your buddy grow, like a Minecraft pack.
 - Your buddy now grows from playing with it: a few minutes in any of its games, or a visit sent or received.
 - A new buddy starts with 100 shells, and Igloo 21 says what the game is before your first hand.

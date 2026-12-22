@@ -187,7 +187,57 @@ pub struct Finding {
     pub fix: Option<Fix>,
 }
 
+/// What one check says about the things a player can put right the same day,
+/// whatever their hardware: all the tech achievements look at. Old or failing
+/// parts (memory, the graphics card, crashes, a dying disk) are left out, so
+/// nobody is locked out by what they own.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Checkup {
+    /// Nothing of the sort needs attention.
+    pub clear: bool,
+    /// Worth sorting out, and counted as done once it is: by `Finding::what`.
+    pub open: Vec<String>,
+    /// Read this time and found in order. What couldn't be read is in neither.
+    pub fine: Vec<String>,
+}
+
 impl PcInfo {
+    /// `found`: what `check` made of these facts.
+    pub fn checkup(&self, found: &[Finding]) -> Checkup {
+        let mut out = Checkup::default();
+        let mut blocked = false;
+        for f in found {
+            let disk = f.what.starts_with("Disk ");
+            let sortable = matches!(f.what.as_str(), "Windows Update" | "Antivirus" | "Last restart" | "Power" | "Screen" | "Java")
+                || f.fix == Some(Fix::FreeSpace);
+            if f.level == Level::Fine {
+                if matches!(f.what.as_str(), "Windows Update" | "Antivirus" | "Java") || disk {
+                    out.fine.push(f.what.clone());
+                }
+            } else if sortable {
+                blocked = true;
+                // Not counted as sorted out: antivirus that is off altogether
+                // (nobody should switch it off and on for a badge) and the
+                // charger.
+                let off = f.what == "Antivirus" && f.level == Level::Problem;
+                if !off && f.what != "Power" {
+                    out.open.push(f.what.clone());
+                }
+            }
+        }
+        // These two have no line when all is well.
+        let listed = |what: &str| found.iter().any(|f| f.what == what);
+        if !listed("Last restart") {
+            out.fine.push("Last restart".into());
+        }
+        if !self.screens.is_empty() && !listed("Screen") {
+            out.fine.push("Screen".into());
+        }
+        // A check that could read neither says too little to call it clear.
+        out.clear = !blocked && (listed("Windows Update") || listed("Antivirus"));
+        out
+    }
+
     /// Safe to store and show, whatever was sent: short plain text, short lists.
     pub fn cleaned(mut self) -> Self {
         fn text(s: &mut String) {
@@ -509,6 +559,30 @@ mod tests {
     fn worst(pc: &PcInfo, needs: Option<u32>) -> (Level, String) {
         let f = pc.check(now(), needs).into_iter().max_by_key(|f| f.level).unwrap();
         (f.level, f.what)
+    }
+
+    #[test]
+    fn a_checkup_leaves_out_what_only_new_hardware_would_fix() {
+        let line = |level, what: &str, fix| Finding { level, what: what.into(), have: String::new(), advice: String::new(), fix };
+        let info = PcInfo::default();
+        // An old PC with a hot, failing disk and little memory can still be clear.
+        let old = [
+            line(Level::Fine, "Windows Update", None),
+            line(Level::Problem, "Disk D:", None),
+            line(Level::Warning, "Memory", None),
+            line(Level::Warning, "Graphics", Some(Fix::NvidiaDriver)),
+        ];
+        assert!(info.checkup(&old).clear);
+        let full = [
+            line(Level::Problem, "Antivirus", Some(Fix::Security)),
+            line(Level::Problem, "Disk C:", Some(Fix::FreeSpace)),
+            line(Level::Warning, "Power", None),
+        ];
+        let c = info.checkup(&full);
+        assert!(!c.clear);
+        assert_eq!(c.open, ["Disk C:"], "not the antivirus that is off, nor the charger");
+        assert!(!c.fine.iter().any(|w| w == "Screen"), "no screen was read");
+        assert!(!info.checkup(&[]).clear, "nothing read is not clear");
     }
 
     #[test]

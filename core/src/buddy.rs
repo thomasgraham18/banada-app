@@ -132,6 +132,13 @@ traits! {
         Wardrobe = "wardrobe", "Full wardrobe";
         OpenDoor = "open_door", "Open door";
         OutVisiting = "out_visiting", "Out visiting";
+        // Looking after the PC.
+        WeatherReport = "weather_report", "Weather report";
+        ClearSkies = "clear_skies", "Clear skies";
+        DugOut = "dug_out", "Dug out";
+        Lookout = "lookout", "Lookout";
+        MendedNet = "mended_net", "Mended net";
+        CalmWinter = "calm_winter", "Calm winter";
     }
 }
 
@@ -153,6 +160,12 @@ impl Feat {
             Feat::Wardrobe => "Earned four hats",
             Feat::OpenDoor => "Had 5 different friends' buddies over",
             Feat::OutVisiting => "Sent your buddy to 5 different friends",
+            Feat::WeatherReport => "Ran Check my PC",
+            Feat::ClearSkies => "A check with nothing to sort out",
+            Feat::DugOut => "Sorted out something a check found",
+            Feat::Lookout => "Checked your PC in 4 different months",
+            Feat::MendedNet => "Ran Repair on a pack",
+            Feat::CalmWinter => "Clear skies in 3 different months",
         }
     }
 

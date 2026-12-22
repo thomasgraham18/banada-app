@@ -28,6 +28,7 @@ use std::time::{Duration, Instant};
 
 use banada_core::{
     aura::Aura,
+    pc::Checkup,
     buddy::{pick_key, Buddy, Card, CardPost, Doing, Feat, Friend, Glow, Made, Reroll, Species, Stage, Temper, Wipe},
 };
 use banada_ui::{
@@ -529,6 +530,13 @@ impl BuddyUi {
         }
         let points = growth::did(deed, settings, notes, &crate::services::local_date());
         self.gain(points);
+    }
+
+    /// Check my PC finished (`growth::checked`).
+    pub fn checked(&mut self, checkup: &Checkup, settings: &mut SettingsStore, notes: &mut Notifications) {
+        if has_buddy(settings.get()) {
+            growth::checked(checkup, settings, notes, &crate::services::local_date());
+        }
     }
 
     /// A slide in Snow Run ended.

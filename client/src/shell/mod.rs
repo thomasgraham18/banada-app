@@ -571,6 +571,7 @@ impl App {
             // A dropped connection within one request is still one.
             if tool == Tool::CheckPc {
                 self.settings.note(Event::CheckPc);
+                self.buddy.checked(self.pc_check.checkup(), &mut self.settings, &mut self.notes);
             } else if !std::mem::replace(&mut self.help_counted, true) {
                 self.settings.note(Event::Help);
             }
