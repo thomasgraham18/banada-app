@@ -48,7 +48,16 @@ if command == "test" and os.environ.get("STUB_HOLD"):
 sys.exit(1 if os.environ.get("STUB_CARGO") == command else 0)
 """
 
-STUB_RELEASE = r'''param($Site, $Notes, $Events, $ServerUrl, [switch] $NoInstall, $ServerTask)
+# Stands in for `banada-admin promote`: copies the private release over the public one.
+STUB_ADMIN = """import shutil, sys
+from pathlib import Path
+site = Path(sys.argv[sys.argv.index("--site") + 1])
+private = site.parent / "private"
+shutil.copytree(private / "app", site / "app", dirs_exist_ok=True)
+shutil.rmtree(private)
+"""
+
+STUB_RELEASE = r'''param($Site, $Notes, $Events, $ServerUrl, [switch] $NoInstall, $ServerTask, [switch] $Private)
 $script:EventsFile = $Events
 . (Join-Path $PSScriptRoot "release-steps.ps1")
 if ($env:STUB_RELEASE -eq "fail") { exit 1 }
@@ -57,15 +66,17 @@ $version = [regex]::Match([System.IO.File]::ReadAllText((Join-Path (Get-Location
 Write-Step "build_app"
 Write-Step "publish"
 $app = Join-Path $Site "app"
+if ($Private) { $app = Join-Path (Split-Path -Parent $Site) "private/app"; [void](New-Item -ItemType Directory -Force $app) }
 $parts = @{}
 foreach ($kind in "installer", "portable") {
     $file = "banada-$version-$kind.bin"
     [System.IO.File]::WriteAllText((Join-Path $app $file), "$kind $version")
     $parts[$kind] = @{ file = $file; sha256 = (Get-FileHash (Join-Path $app $file) -Algorithm SHA256).Hash.ToLower() }
 }
-$feed = @{ version = $version; installer = $parts.installer; portable = $parts.portable }
+$feed = @{ version = $version; notes = [System.IO.File]::ReadAllText($Notes); installer = $parts.installer; portable = $parts.portable }
 [System.IO.File]::WriteAllText((Join-Path $app "latest.json"), (ConvertTo-Json $feed -Depth 4))
-Write-Mark "published" @{ version = $version }
+$audience = if ($Private) { "me" } else { "everyone" }
+Write-Mark "published" @{ version = $version; audience = $audience }
 if ($env:STUB_RELEASE -eq "server") { Write-Problem "server" "The site server didn't restart." }
 exit 0
 '''
@@ -223,7 +234,7 @@ class Release(unittest.TestCase):
         run = self.run_dir()
         request = {"protocol": 1, "plan_id": "p", "head": plan["head"], "live_version": plan["live_version"],
                    "resume": plan["resume"], "version": plan["versions"][plan["picked"]]["version"],
-                   "notes": plan["notes"], "confirmed_at": int(time.time())}
+                   "notes": plan["notes"], "confirmed_at": int(time.time()), "audience": "everyone"}
         request.update(changes)
         (run / "request.json").write_text(json.dumps(request), encoding="utf-8")
         return run
@@ -424,8 +435,48 @@ class Release(unittest.TestCase):
             self.assertNotEqual(done.returncode, 0, done.stdout)
             self.untouched()
 
+    def public_version(self):
+        return json.loads((self.site / "app" / "latest.json").read_text(encoding="utf-8-sig"))["version"]
+
+    def test_unless_told_otherwise_only_the_owner_gets_it(self):
+        plan = self.plan()
+        # An Admin from before this names nobody.
+        end, events, done = self.admin("run", self.confirm(plan, audience=None))
+        self.assertEqual(end["result"], "done", done.stdout + done.stderr)
+        self.assertEqual(self.public_version(), "0.30.0")
+        self.assertTrue((self.site.parent / "private" / "app" / "latest.json").exists())
+        steps = [e["id"] for e in events if e["event"] == "step"]
+        self.assertNotIn("github", steps)
+        self.assertNotIn("discord", steps)
+
+    @unittest.skipIf(WINDOWS, "the stand-in for banada-admin.exe is a script")
+    def test_a_private_release_is_given_to_everyone(self):
+        self.admin("run", self.confirm(self.plan(), audience="me"))
+        (self.work / "target" / "release").mkdir(parents=True, exist_ok=True)
+        self.tool(self.work / "target" / "release" / "banada-admin.exe", f"#!{sys.executable}\n{STUB_ADMIN}")
+        plan = self.plan()
+        self.assertEqual((plan["private_version"], plan["new_commits"]), ("0.31.0", 0))
+        self.assertIn("A new thing", plan["private_notes"])
+        end, events, done = self.admin("run", self.confirm(plan, audience="promote"))
+        self.assertEqual(end["result"], "done", done.stdout + done.stderr)
+        self.assertEqual(self.public_version(), "0.31.0")
+        self.assertIn("discord", [e["id"] for e in events if e["event"] == "step"])
+
+    def test_the_next_release_tells_friends_about_the_private_ones_too(self):
+        self.admin("run", self.confirm(self.plan(), audience="me"))
+        self.commit_elsewhere("More")
+        changelog = (self.work / "CHANGELOG.md")
+        self.git("pull", "-q", "origin", "main")
+        changelog.write_text(changelog.read_text(encoding="utf-8").replace("## [Unreleased]\n", "## [Unreleased]\n\n### Fixed\n- Another fix.\n", 1), encoding="utf-8", newline="")
+        self.git("commit", "-qam", "Note it")
+        self.git("push", "-q", "origin", "main")
+        plan = self.plan()
+        self.assertEqual(plan["live_version"], "0.31.0")
+        self.assertIn("Another fix", plan["notes"])
+        self.assertIn("A new thing", plan["notes"])
+
     def test_the_shortcut_still_releases(self):
-        done = self.script("-Unattended")
+        done = self.script("-Unattended", "-Audience", "everyone")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn("v0.31.0", self.git("ls-remote", "--tags", "origin"))
 
