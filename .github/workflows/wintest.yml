@@ -47,7 +47,36 @@ jobs:
           "explorer: $([bool](Get-Process explorer -ErrorAction SilentlyContinue))"
           Add-Type -AssemblyName System.Windows.Forms
           [Windows.Forms.Screen]::AllScreens | Out-String
-      - run: cargo test --locked -p client desk_buddy -- --include-ignored --nocapture --test-threads=1
+          exit 0
+      - run: cargo test --locked -p client --no-run
+      - name: Desktop buddy
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force shots | Out-Null
+          $shots = "$PWD\shots"
+          $job = Start-Job -ArgumentList $shots {
+            param($shots)
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+            foreach ($i in 0..59) {
+              $m = New-Object Drawing.Bitmap $b.Width, $b.Height
+              $g = [Drawing.Graphics]::FromImage($m)
+              try { $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $m.Save("$shots\{0:d2}.png" -f $i) } catch { "$_" }
+              $g.Dispose(); $m.Dispose()
+              Start-Sleep -Milliseconds 500
+            }
+          }
+          Start-Sleep 3
+          cargo test --locked -p client desk_buddy -- --include-ignored --nocapture --test-threads=1
+          $code = $LASTEXITCODE
+          Start-Sleep 2
+          Receive-Job $job
+          exit $code
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots-${{ matrix.os }}
+          path: shots
   winutil:
     runs-on: windows-2025
     timeout-minutes: 60
