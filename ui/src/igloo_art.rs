@@ -591,10 +591,10 @@ fn walrus(face: Walrus) -> Drawing {
             bristles + &dots
         })
         .collect();
-    // Shoulders and waistcoat; the head and its rolls; tusks behind the
-    // whisker pads; the bow tie; two flippers on the table.
+    // Shoulders and waistcoat; the head and its rolls; the bow tie; tusks in
+    // front of it and behind the whisker pads; two flippers on the table.
     let svg = format!(
-        r##"<path d="M22 188 Q20 120 66 104 H174 Q220 120 218 188 Z"/><path d="M92 132 L76 188 M148 132 L164 188" fill="none" stroke-width="1.5" opacity=".6"/><path d="M66 86 Q56 24 120 20 Q184 24 174 86 Q184 118 160 130 Q120 142 80 130 Q56 118 66 86 Z"/><path d="M104 40 Q120 34 136 40 M110 48 Q120 44 130 48" fill="none" stroke-width="1.5" opacity=".7"/>{eyes}<path d="M96 114 Q93 146 103 166 Q111 146 111 116 Z" stroke="{WW}"/><path d="M144 114 Q147 146 137 166 Q129 146 129 116 Z" stroke="{WW}"/><ellipse cx="98" cy="102" rx="24" ry="19"/><ellipse cx="142" cy="102" rx="24" ry="19"/><path d="M108 82 Q120 76 132 82 Q130 93 120 94 Q110 93 108 82 Z"/>{whiskers}<path d="M120 154 L104 145 V164 Z M120 154 L136 145 V164 Z" stroke="{AM}"/><circle cx="120" cy="154" r="3.5" stroke="{AM}"/><path d="M8 188 Q10 164 40 162 Q66 164 70 188 M26 188 V178 M40 188 V176 M54 188 V178"/><path d="M232 188 Q230 164 200 162 Q174 164 170 188 M214 188 V178 M200 188 V176 M186 188 V178"/>"##
+        r##"<path d="M22 188 Q20 120 66 104 H174 Q220 120 218 188 Z"/><path d="M92 132 L76 188 M148 132 L164 188" fill="none" stroke-width="1.5" opacity=".6"/><path d="M66 86 Q56 24 120 20 Q184 24 174 86 Q184 118 160 130 Q120 142 80 130 Q56 118 66 86 Z"/><path d="M104 40 Q120 34 136 40 M110 48 Q120 44 130 48" fill="none" stroke-width="1.5" opacity=".7"/>{eyes}<path d="M120 154 L104 145 V164 Z M120 154 L136 145 V164 Z" stroke="{AM}"/><circle cx="120" cy="154" r="3.5" stroke="{AM}"/><path d="M96 114 Q93 146 103 166 Q111 146 111 116 Z" stroke="{WW}"/><path d="M144 114 Q147 146 137 166 Q129 146 129 116 Z" stroke="{WW}"/><ellipse cx="98" cy="102" rx="24" ry="19"/><ellipse cx="142" cy="102" rx="24" ry="19"/><path d="M108 82 Q120 76 132 82 Q130 93 120 94 Q110 93 108 82 Z"/>{whiskers}<path d="M8 188 Q10 164 40 162 Q66 164 70 188 M26 188 V178 M40 188 V176 M54 188 V178"/><path d="M232 188 Q230 164 200 162 Q174 164 170 188 M214 188 V178 M200 188 V176 M186 188 V178"/>"##
     );
     Drawing { line: 2.4, ..Drawing::new(key, WALRUS, crate::pal::violet(), svg) }
 }

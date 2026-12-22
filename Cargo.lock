@@ -461,11 +461,13 @@ dependencies = [
  "dirs",
  "ed25519-dalek",
  "eframe",
+ "egui",
  "mccp-core",
  "mccp-panel",
  "rfd",
  "serde",
  "serde_json",
+ "windows-sys 0.61.2",
  "winresource",
 ]
 

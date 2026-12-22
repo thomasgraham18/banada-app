@@ -37,6 +37,7 @@ use banada_core::{
     hands::{self as daily, Answer},
     pc_card::{PackNews, PcCard},
     village::clean_spot,
+    jam::JamLink,
     song::Song,
 };
 use serde::{Deserialize, Serialize};
@@ -183,6 +184,8 @@ struct Seen {
     status: Option<Doing>,
     /// Never written to disk.
     song: Option<Song>,
+    /// The Jam being hosted. Never written to disk either.
+    jam: Option<JamLink>,
 }
 
 impl State {
@@ -203,6 +206,15 @@ impl State {
             return None;
         }
         self.recent(id, now).filter(|s| s.song.is_some()).max_by_key(|s| s.at).and_then(|s| s.song.clone())
+    }
+
+    /// The Jam `id` is hosting, from the PC that said so last; nothing while
+    /// they aren't seen as here.
+    fn hosts(&self, id: &str, now: u64) -> Option<JamLink> {
+        if self.hides(id, now) {
+            return None;
+        }
+        self.recent(id, now).filter(|s| s.jam.is_some()).max_by_key(|s| s.at).and_then(|s| s.jam.clone())
     }
 
     /// The PCs of `id` that wrote lately.
@@ -480,6 +492,7 @@ impl Lineup {
         let news = post.news.filter(|_| card.is_some() && !post.appear_offline).and_then(|n| n.cleaned(now));
         let spot = clean_spot(post.spot);
         let song = post.song.filter(|_| card.is_some() && !post.appear_offline).and_then(|s| s.cleaned());
+        let jam = post.jam.filter(|_| card.is_some() && !post.appear_offline);
         let is_account = people.accounts.accounts.contains_key(id);
         let owners = live_gifts(&self.dir, id);
         let mut state = self.locked();
@@ -525,15 +538,16 @@ impl Lineup {
         // A new animal by the owner's edit or the reroll: the claim moves along,
         // and the other one is free again.
         let moved = edited || (was_undecided && !undecided(keep.as_ref()));
-        // A song isn't held for anyone who has gone quiet. (The rest of what
+        // A song or a Jam isn't held for anyone who has gone quiet. (The rest of what
         // was seen stays: visits go by it.)
         for seen in state.seen.values_mut().flat_map(HashMap::values_mut).filter(|s| now.saturating_sub(s.at) >= HERE_FOR) {
             seen.song = None;
+            seen.jam = None;
         }
         if card.is_some() {
             let pcs = state.seen.entry(id.to_owned()).or_default();
             pcs.retain(|_, s| now.saturating_sub(s.at) < HERE_FOR);
-            pcs.insert(pc.to_owned(), Seen { at: now, offline: post.appear_offline, status: post.status, song });
+            pcs.insert(pc.to_owned(), Seen { at: now, offline: post.appear_offline, status: post.status, song, jam });
         } else if let Some(pcs) = state.seen.get_mut(id) {
             pcs.remove(pc);
         }
@@ -675,8 +689,9 @@ impl Lineup {
                 let card = Card { night: kept.and_then(|k| k.night), ..card.clone() };
                 let spot = kept.map(|k| clean_spot(k.spot.clone())).unwrap_or_default();
                 let song = state.hears(id, now);
+                let jam = state.hosts(id, now);
                 let treats = kept.is_some_and(|k| k.replies && k.visitors != Some(false));
-                Friend { key: people.public_key(id), owner: people.name(id), card, here, treats, status, pc, news, song, spot, crown: crowned.contains(id), at_table: seated.contains(id) && !state.hides(id, now), at_holdem: false, tusk: false }
+                Friend { key: people.public_key(id), owner: people.name(id), card, here, treats, status, pc, news, song, jam, spot, crown: crowned.contains(id), at_table: seated.contains(id) && !state.hides(id, now), at_holdem: false, tusk: false }
             })
             .collect();
         // The owner's gifts it hasn't put in its igloo yet.
@@ -1629,6 +1644,46 @@ mod tests {
         // Gone with the listener.
         lineup.post(SAM, "laptop", true, &body("Pixel", 1), &people, NOW + 11).unwrap();
         assert_eq!(heard(NOW + 12).as_deref(), Some("One Dance"));
+        assert_eq!(heard(NOW + 1000), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_jam_is_passed_on_only_while_hosted_and_never_written_down() {
+        let (dir, people) = setup("jam");
+        let lineup = Lineup::open(&dir);
+        let hosting = |link: &str, offline| {
+            let CardPost { card, .. } = serde_json::from_slice(&body("Pixel", 1)).unwrap();
+            let mut post = serde_json::to_value(CardPost { card, appear_offline: offline, ..CardPost::default() }).unwrap();
+            post["jam"] = link.into();
+            serde_json::to_vec(&post).unwrap()
+        };
+        let link = "https://open.spotify.com/socialsession/abc123";
+        let heard = |now| {
+            let answer = lineup.post(JO, JO, true, &body("Moose", 1), &people, now).unwrap();
+            parse_lineup(answer.as_bytes()).unwrap().into_iter().find(|f| f.owner == "Sam").and_then(|f| f.jam).map(|j| j.url().to_owned())
+        };
+        lineup.post(SAM, "desk", true, &hosting(link, false), &people, NOW).unwrap();
+        assert_eq!(heard(NOW + 1).as_deref(), Some(link));
+        assert!(!fs::read_to_string(file(&dir)).unwrap().contains("socialsession"));
+        // A silent PC of theirs doesn't end it.
+        lineup.post(SAM, "laptop", true, &body("Pixel", 1), &people, NOW + 2).unwrap();
+        assert_eq!(heard(NOW + 3).as_deref(), Some(link));
+        // Stopped.
+        lineup.post(SAM, "desk", true, &body("Pixel", 1), &people, NOW + 4).unwrap();
+        assert_eq!(heard(NOW + 5), None);
+        // Another address is nothing, and the post still counts.
+        lineup.post(SAM, "desk", true, &hosting("https://evil.example/socialsession/abc", false), &people, NOW + 6).unwrap();
+        assert_eq!(heard(NOW + 7), None);
+        // Not while appearing offline, on this PC or another.
+        lineup.post(SAM, "desk", true, &hosting(link, true), &people, NOW + 8).unwrap();
+        assert_eq!(heard(NOW + 9), None);
+        lineup.post(SAM, "desk", true, &hosting(link, false), &people, NOW + 10).unwrap();
+        lineup.post(SAM, "laptop", true, &busy("Pixel", None, true), &people, NOW + 11).unwrap();
+        assert_eq!(heard(NOW + 12), None);
+        // Gone with the host.
+        lineup.post(SAM, "laptop", true, &body("Pixel", 1), &people, NOW + 13).unwrap();
+        assert_eq!(heard(NOW + 14).as_deref(), Some(link));
         assert_eq!(heard(NOW + 1000), None);
         let _ = fs::remove_dir_all(&dir);
     }

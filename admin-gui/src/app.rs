@@ -43,6 +43,8 @@ pub enum Screen {
     Usage,
     /// Everyone's buddy and igloo, with gifts.
     Buddies,
+    /// Banada Bot's panel.
+    Bot,
     Health,
     Builder,
 }
@@ -97,8 +99,6 @@ pub struct App {
     pub usage: Option<Vec<banada_admin::usage::Friend>>,
     /// The Health page's facts; `None` = look again.
     pub health: Option<crate::health_page::Health>,
-    /// The Health page's release notes box.
-    pub release_notes: String,
     /// Friends' reports and failed installs.
     pub inbox: InboxUi,
     /// Who may get packs (`approved.json`), read with `usage`; `Err` says
@@ -122,11 +122,15 @@ pub struct App {
     pub usage_focus: Option<String>,
     /// "Banada Admin X is ready" (see `self_update`).
     pub self_update: crate::self_update::SelfUpdate,
+    /// Releasing Banada from the Health page (see `release_card`).
+    pub release: crate::release_card::ReleaseUi,
     /// Friends who pressed "Request help" (see `help`).
     pub help: crate::help::HelpDesk,
-    /// The link to the Discord bot (Health page; status for /server).
+    /// The link token to the Discord bot (Bot page; status for /server).
     pub discord: crate::discord_card::DiscordUi,
     pub signin: crate::signin_card::SignInUi,
+    /// The Bot page.
+    pub bot: crate::bot_page::BotUi,
     /// The Buddies page.
     pub buddies_ui: crate::buddies_page::BuddiesUi,
     /// The people on the Usage page, read again with `usage`.
@@ -183,9 +187,11 @@ impl App {
             signin: Default::default(),
             accounts: Default::default(),
             buddies_ui: Default::default(),
+            bot: Default::default(),
             buddy_pick: None,
             usage_focus: None,
             self_update: Default::default(),
+            release: Default::default(),
             help: Default::default(),
             inbox: InboxUi::default(),
             discord: Default::default(),
@@ -195,7 +201,6 @@ impl App {
             approve_code: String::new(),
             confirm_clear: false,
             health: None,
-            release_notes: String::new(),
             publish_notes: String::new(),
             site: None,
         };
@@ -428,6 +433,7 @@ impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         crate::help::tick(self, ctx);
         crate::discord_card::tick(self, ctx);
+        crate::accounts_card::tick(self, ctx);
         crate::signin_card::tick(self);
         // Backups and restarts carry on while minimized.
         mcserver_page::tick(self);
@@ -457,7 +463,9 @@ impl eframe::App for App {
             .frame(egui::Frame::new().fill(BG))
             .show(ui, |ui| kit::window::title_bar(ui, |_| ()));
         crate::help::banner(self, ui);
+        crate::release_card::tick(self, ui.ctx());
         self.update_banner(ui);
+        crate::release_card::strip(self, ui);
         match self.screen {
             Screen::Setup => draw_setup(self, ui),
             Screen::Mods => mods_page::draw(self, ui),
@@ -467,6 +475,7 @@ impl eframe::App for App {
             Screen::Inbox => inbox_page::draw(self, ui),
             Screen::Usage => usage_page::draw(self, ui),
             Screen::Buddies => crate::buddies_page::draw(self, ui),
+            Screen::Bot => crate::bot_page::draw(self, ui),
             Screen::Health => crate::health_page::draw(self, ui),
             Screen::Builder => builder::draw(self, ui),
         }
@@ -542,6 +551,7 @@ pub fn chrome(ui: &mut egui::Ui, app: &mut App, current: Screen) {
                 (Screen::Inbox, "Inbox", waiting),
                 (Screen::Usage, "Usage", false),
                 (Screen::Buddies, "Buddies", false),
+                (Screen::Bot, "Bot", false),
                 // Publishing lives on Health now: its dot also means "waiting to publish".
                 (Screen::Health, "Health", health_dot || pending > 0),
             ];
@@ -574,6 +584,11 @@ impl App {
     fn update_banner(&mut self, ui: &mut egui::Ui) {
         let site = self.ws.as_ref().map(|ws| ws.site());
         self.self_update.watch(site, ui.ctx());
+        // Not while releasing: the site offers the new version before the admin
+        // build of it is ready.
+        if self.release.releasing() {
+            return;
+        }
         let Some(found) = self.self_update.found() else { return };
         let mc_running = self.mcserver.alive();
         let busy = self.busy.is_some();

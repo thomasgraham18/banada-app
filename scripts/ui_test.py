@@ -46,7 +46,7 @@ EGUI_MCP_VERSION = "0.3.0"
 SIZES = {"client": ((1280, 800), (960, 660)), "admin": ((1280, 800), (960, 600))}
 # Ctrl + presses that reach the largest zoom.
 ZOOM_PRESSES = 6
-ADMIN_PAGES = ["Mods", "Downloads", "Minecraft", "Server", "Inbox", "Usage", "Buddies", "Health"]
+ADMIN_PAGES = ["Mods", "Downloads", "Minecraft", "Server", "Inbox", "Usage", "Buddies", "Bot", "Health"]
 
 
 def fail(why):
@@ -319,7 +319,7 @@ def on_screen():
 def find(text, nth, fields_only=False):
     widgets = on_screen()
     if fields_only:
-        widgets = [w for w in widgets if w.role in ("textInput", "multilineTextInput", "spinButton")]
+        widgets = [w for w in widgets if w.role in ("textInput", "multilineTextInput", "spinButton", "passwordInput")]
     wanted = text.casefold()
     names = lambda w: [n.casefold() for n in (w.name, w.value, w.placeholder) if n]
     found = [w for w in widgets if wanted in names(w)] or [w for w in widgets if any(wanted in n for n in names(w))]
@@ -601,7 +601,6 @@ def states(mcp, look):
             reach(mcp, to) if to else top(mcp)
         return go
 
-    look("buddy-games", tab("Games", "Play Polar Pulse"))
     look("keepsakes", tab("Collection", "Keepsakes"))
     look("buddy-about", tab("About"))
     do("decor all")
@@ -623,7 +622,6 @@ def states(mcp, look):
         do(command)
     settle()
     look("buddy-new", tab("Today"))
-    look("buddy-games-new", tab("Games", "Play Polar Pulse"))
     look("igloo-21-new", page("igloo-21"))
 
 

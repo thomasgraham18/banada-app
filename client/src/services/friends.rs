@@ -526,7 +526,9 @@ impl Friends {
         // each change tries once.
         let urgent = (post.appear_offline, post.status, &post.pc, &post.news) != (self.sent.appear_offline, self.sent.status, &self.sent.pc, &self.sent.news)
             // A song that stopped, or was switched off, must not linger.
-            || (post.song.is_none() && self.sent.song.is_some());
+            || (post.song.is_none() && self.sent.song.is_some())
+            // Sharing or stopping a Jam was a press: friends hear at once.
+            || post.jam != self.sent.jam;
         let wait = if urgent {
             Duration::ZERO
         } else if self.failed {
@@ -687,7 +689,7 @@ impl Friends {
             at_table: false,
             at_holdem: false,
             tusk: false,
-            song: None,
+            song: None, jam: None,
             spot: Vec::new(),
         };
         let mut list = [
@@ -776,6 +778,14 @@ impl Friends {
         self.ask_now();
     }
 
+    /// The first friend hosts a Spotify Jam, or none does.
+    #[cfg(feature = "ui-testing")]
+    pub fn test_jam(&mut self, link: Option<banada_core::jam::JamLink>) -> Result<(), String> {
+        let friend = self.list.first_mut().ok_or("Nobody to host. Make some first: friends <n>.")?;
+        (friend.here, friend.jam) = (true, link);
+        Ok(())
+    }
+
     /// As if the lineup's answer brought this news of an outing.
     #[cfg(feature = "ui-testing")]
     pub fn test_back(&mut self, back: Back) {
@@ -801,7 +811,7 @@ mod tests {
 
     fn friend(name: &str, here: bool) -> Friend {
         let card = Card { name: name.into(), buddy: Buddy::of(name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
-        Friend { key: name.into(), owner: name.into(), card, here, treats: false, status: None, pc: None, news: None, song: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false }
+        Friend { key: name.into(), owner: name.into(), card, here, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false }
     }
 
     #[test]

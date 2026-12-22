@@ -8,6 +8,14 @@ Semantic Versioning.
 ## [Unreleased]
 
 ### Added
+- **Spotify Jam invites:** start a Jam in Spotify, copy its invite link and press **Share Jam** on the music
+  player. Friends on Banada are asked if they want to join, with a **Join** button on Home.
+- **Release Banada from Banada Admin:** the Health page shows what is new, asks once, and releases with a progress bar.
+  Banada Admin can be closed meanwhile, and a step that fails after publishing can be tried again by itself.
+- **Admin: Copy invite** (Health page) copies a ready-to-send message with the download link.
+- **Admin: set a friend's Minecraft name** yourself, under Usage > People.
+- **A Bot page in Banada Admin** (owner only): the music that's playing, where the bot posts, role menus and the
+  bot's settings, without opening the web panel. The Discord bot card moved there from Health.
 - **Movies & shows:** ask for something to watch from inside Banada, pick seasons, and see how far your requests
   are. Sign in with Plex (the account you watch with). The owner approves or declines on the same page.
 - **Banada Panel can look after several servers:** they're listed down the side with what's running and on
@@ -21,7 +29,16 @@ Semantic Versioning.
 - **A pop-up when a friend sits down at Igloo 21,** so you know when to pull up a chair. Switch it off in Settings,
   under General. Do Not Disturb stops it too.
 
+### Changed
+- **Your buddy and its games are on one screen:** one menu holds your buddy, Polar Pulse, Igloo 21, Snow Run,
+  Brick by Brick, the Pantry and the Snow Market, and a click swaps what's under it. The Games tab and its Play
+  button are gone.
+- **Igloo 21's buttons sit in the middle of the table:** Double, Hit, Stand, Split and Surrender, all one size,
+  at your own table, the friends' table and the hands of the day.
+
 ### Fixed
+- **The Old Walrus's tusks are in front of its bow tie,** not behind it.
+- **The site server stays up when its update fails:** the one that was running is put back.
 - A world restore that fails part way (a full disk, say) now leaves your world as it was.
 - The Minecraft server's daily restart now happens while Banada Panel or Admin is minimized.
 - The server can no longer be started while a backup is being restored, and closing the app waits for that work.

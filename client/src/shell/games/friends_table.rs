@@ -399,7 +399,7 @@ impl FriendsTable {
         let used = ui.next_widget_position().y - ui.min_rect().top();
         let width = ui.available_width().min(1100.0);
         // The page's top margin, the buttons and the reactions under them.
-        let under = kit::PAGE_MARGIN_TOP + 104.0;
+        let under = kit::PAGE_MARGIN_TOP + 124.0;
         let height = (ui.clip_rect().height() - used - under).min(500.0).min(width * 0.56).max(270.0);
         let (row, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         self.table(ui, row, desk, &answer, &faces, time);
@@ -846,7 +846,7 @@ impl FriendsTable {
         if !free {
             ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
-        ui.horizontal_wrapped(|ui| {
+        kit::centred_row(ui, "chips", |ui| {
             ui.spacing_mut().item_spacing = vec2(space::S, space::S);
             for chip in CHIPS {
                 if cards::chip_button(ui, chip, "shells", self.bet + chip <= MAX_BET) {
@@ -891,8 +891,9 @@ impl FriendsTable {
         let can = |play| ready && answer.can(play, shells);
         let round = round_of(chair, answer);
         let mut play = None;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(space::M, space::S);
+        let wide = kit::move_width(ui, 5);
+        kit::centred_row(ui, "moves", |ui| {
+            ui.spacing_mut().item_spacing = vec2(space::S, space::S);
             if answer.phase == Phase::Asking {
                 let even = round.even_money();
                 let cost = round.insurance().unwrap_or(0);
@@ -905,19 +906,20 @@ impl FriendsTable {
                 if !even && kit::secondary_button(ui, &format!("Insurance · {cost}"), can(Play::Insure)) {
                     play = Some(Play::Insure);
                 }
-                let line = if even { "Pays 1 to 1 now, whatever it has.".to_owned() } else { format!("Pays {} if the walrus has a blackjack.", 2 * cost) };
-                words(ui, &line, kit::pal::text());
                 return;
             }
-            if kit::primary_button(ui, "Stand", can(Play::Stand)) {
-                play = Some(Play::Stand);
-            }
-            for (label, p) in [("Hit", Play::Hit), ("Double", Play::Double), ("Split", Play::Split), ("Surrender", Play::Surrender)] {
-                if kit::secondary_button(ui, label, can(p)) {
+            // The same order as at the solo table.
+            for (label, p) in [("Double", Play::Double), ("Hit", Play::Hit), ("Stand", Play::Stand), ("Split", Play::Split), ("Surrender", Play::Surrender)] {
+                if kit::move_button(ui, label, can(p), p == Play::Stand, wide) {
                     play = Some(p);
                 }
             }
         });
+        if answer.phase == Phase::Asking {
+            let cost = round.insurance().unwrap_or(0);
+            let line = if round.even_money() { "Pays 1 to 1 now, whatever it has.".to_owned() } else { format!("Pays {} if the walrus has a blackjack.", 2 * cost) };
+            ui.vertical_centered(|ui| words(ui, &line, kit::pal::text()));
+        }
         let Some(play) = play else { return };
         let ask = Ask::Pick { round: answer.round, beat: answer.beat, play };
         let more = match play {
@@ -938,7 +940,7 @@ impl FriendsTable {
         if wait > 0.0 {
             ui.ctx().request_repaint_after(Duration::from_secs_f64(wait));
         }
-        ui.horizontal_wrapped(|ui| {
+        kit::centred_row(ui, "reactions", |ui| {
             ui.spacing_mut().item_spacing = vec2(space::S, space::S);
             kit::mono_label(ui, &format!("{} can", desk.name()), 11.0, kit::pal::muted(), 0.14);
             for (label, what) in [("Cheer", Emote::Cheer), ("Gasp", Emote::Gasp), ("Laugh", Emote::Laugh), ("Facepalm", Emote::Facepalm)] {

@@ -375,8 +375,6 @@ pub struct BuddyUi {
     rerolling: bool,
     /// The part of its page shown.
     pub(super) tab: page::Tab,
-    /// The game chosen on that page's Games tab.
-    game: usize,
     up: Option<Up>,
     pub mood: Mood,
     /// Who came in last: they stand beside it while it waves.
@@ -477,7 +475,6 @@ impl Default for BuddyUi {
             how_we_met: false,
             rerolling: false,
             tab: Default::default(),
-            game: 0,
             up: None,
             mood: Mood::UpToDate,
             rink: false,
