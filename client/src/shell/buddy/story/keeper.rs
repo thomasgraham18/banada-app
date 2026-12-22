@@ -75,7 +75,7 @@ pub const WALRUS_ON_HUNTER: &[&str] = &[
     "I pay the crew. They work for Hunter. I've made my peace with it.",
     "Hunter was here before the village. No nickname. He never needed one.",
     "Hunter came in out of the cold one day and sat by my fire. Never said why. He stayed.",
-    "Took Hunter a year to sit next to me. Now he sits nowhere else. Best company I ever kept.",
+    "Took Hunter a year to sit by me. Now he sits nowhere else. Best company I ever kept.",
 ];
 
 /// Nana Moss about him.
