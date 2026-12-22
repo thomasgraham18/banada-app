@@ -42,6 +42,7 @@ pub mod seerr;
 pub mod song;
 pub mod signed;
 pub mod space;
+pub mod stats;
 pub mod trace;
 pub mod table;
 pub mod talk;

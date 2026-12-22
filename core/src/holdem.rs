@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 pub use crate::blackjack::Card;
 pub use bots::{advice, decide, Advice, Gesture, Regular, Style, Thought, REGULARS};
 pub use deck::{below, Deck, Rng, Secret};
-pub use equity::ROLLOUTS;
+pub use equity::{known_equity, ROLLOUTS, SAMPLES};
 pub use game::{Finish, Game, Who};
 pub use hand::{Hand, Legal, Move, Outcome, PotResult, Refused, Seat, Street};
 pub use pots::Pot;
@@ -61,6 +61,7 @@ impl Kind {
 #[cfg(test)]
 mod tests {
     mod bots;
+    mod equity;
     mod game;
     mod hand;
     mod pots;

@@ -1,5 +1,6 @@
-//! How good a buddy's cards are, in whole thousandths. It is given only what
-//! its owner can see: two cards and the board.
+//! How good cards are, in whole thousandths. A buddy's `equity` is given only
+//! what its owner can see (two cards and the board); `known_equity` is for
+//! hands already turned face up.
 
 use super::{best, Card, Rng};
 
@@ -79,6 +80,63 @@ pub fn equity(hole: [Card; 2], board: &[Card], opponents: usize, dice: &mut Rng)
         }
     }
     won / ROLLOUTS
+}
+
+/// Boards sampled before the flop by `known_equity`.
+pub const SAMPLES: u32 = 3_000;
+
+/// The share of one pot the first of these open hands wins against the others,
+/// split pots shared. Every finish is counted from the flop on; before it,
+/// `SAMPLES` boards from dice seeded by the cards, so it is the same each time.
+pub fn known_equity(hands: &[[Card; 2]], board: &[Card]) -> u32 {
+    let board = &board[..board.len().min(5)];
+    let Some(&mine) = hands.first() else { return 0 };
+    let dealt = |c: &Card| board.contains(c) || hands.iter().any(|h| h.contains(c));
+    let mut unseen: Vec<Card> = (0..52).map(Card).filter(|c| !dealt(c)).collect();
+    let mut seven = [Card(0); 7];
+    seven[2..2 + board.len()].copy_from_slice(board);
+    // In sixtieths of a pot: two to six can share one evenly.
+    let (mut won, mut tried) = (0u64, 0u64);
+    let mut finish = |rest: &[Card]| {
+        seven[2 + board.len()..].copy_from_slice(rest);
+        seven[..2].copy_from_slice(&mine);
+        let best_of_mine = best(&seven).rank;
+        let mut sharing = 1;
+        tried += 1;
+        for theirs in &hands[1..] {
+            seven[..2].copy_from_slice(theirs);
+            let rank = best(&seven).rank;
+            if rank > best_of_mine {
+                return;
+            }
+            sharing += u64::from(rank == best_of_mine);
+        }
+        won += 60 / sharing;
+    };
+    let missing = 5 - board.len();
+    match missing {
+        0 => finish(&[]),
+        1 => unseen.iter().for_each(|&c| finish(&[c])),
+        2 => {
+            for (i, &a) in unseen.iter().enumerate() {
+                unseen[i + 1..].iter().for_each(|&b| finish(&[a, b]));
+            }
+        }
+        _ => {
+            let seed = hands.iter().flatten().chain(board).fold(0u64, |s, c| s.wrapping_mul(53).wrapping_add(u64::from(c.0) + 1));
+            let mut dice = Rng::new(seed);
+            let n = unseen.len();
+            for _ in 0..SAMPLES {
+                for i in 0..missing {
+                    let j = i + dice.below((n - i) as u32) as usize;
+                    unseen.swap(i, j);
+                }
+                finish(&unseen[..missing]);
+            }
+        }
+    }
+    let all = tried.max(1) * 60;
+    ((won * 1000 + all / 2) / all) as u32
 }
 
 /// Four to a flush, or four in a row open at both ends, with a card of one's
