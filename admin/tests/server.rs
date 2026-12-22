@@ -1548,6 +1548,182 @@ fn one_address_has_only_so_many_hands_posts_an_hour() {
     server.stop();
 }
 
+/// Friends at the friends' table, each with their app's `Server`.
+struct Tablers {
+    server: ServerHandle,
+    ids: Vec<String>,
+}
+
+impl Tablers {
+    /// `n` approved friends with buddies, on a fresh server.
+    fn new(dir: &Dir, n: usize) -> Tablers {
+        use banada_admin::{access::Access, usage};
+        publish_site(dir, "http://localhost");
+        let ids: Vec<String> = ('a'..='f').take(n).map(|c| c.to_string().repeat(32)).collect();
+        let mut access = Access { on: false, ..Access::default() };
+        for id in &ids {
+            access.set_approved(id, true).unwrap();
+        }
+        access.save(&usage::dir_for_site(&dir.site())).unwrap();
+        let tablers = Tablers { server: serve_inbox(dir, |_| {}), ids };
+        tablers.cards();
+        tablers
+    }
+
+    fn app(&self, id: &str) -> Server {
+        use banada_core::identity::ClientId;
+        let id = ClientId { install_id: id.into(), usage: true, version: "0.32.0".into() };
+        Server::new(&format!("http://{}", self.server.local_addr())).unwrap().identified(&id).unwrap()
+    }
+
+    /// Everyone's card arrives; the last lineup heard.
+    fn cards(&self) -> Vec<banada_core::buddy::Friend> {
+        use banada_core::buddy::{parse_lineup, Buddy, Card, CardPost};
+        let mut lineup = Vec::new();
+        for id in &self.ids {
+            let card = Card { name: "Pixel".into(), buddy: Buddy::of(id), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
+            let post = serde_json::to_value(CardPost { card: Some(card), ..CardPost::default() }).unwrap();
+            lineup = parse_lineup(&self.app(id).post_answer("/buddies", &post).unwrap().1).unwrap();
+        }
+        lineup
+    }
+
+    /// Friend `i`'s post: the answer and its raw text.
+    fn ask(&self, i: usize, ask: banada_core::table::Ask) -> (banada_core::table::Answer, String) {
+        let (status, body) = self.app(&self.ids[i]).post_answer("/table", &serde_json::to_value(ask).unwrap()).unwrap();
+        assert_eq!(status, 200);
+        (banada_core::table::parse_answer(&body).unwrap(), String::from_utf8(body).unwrap())
+    }
+
+    fn watch(&self, i: usize, had: Option<u64>) -> banada_core::table::Answer {
+        let (status, body) = self.app(&self.ids[i]).wait_for_table(had).unwrap();
+        assert_eq!(status, 200);
+        banada_core::table::parse_answer(&body).unwrap()
+    }
+}
+
+#[test]
+fn whole_rounds_at_the_friends_table_over_http() {
+    use banada_core::{
+        hands::{Play, Word},
+        table::{Ask, Phase},
+    };
+    for n in [2, 5] {
+        let dir = Dir::new(&format!("table-{n}"));
+        let mut t = Tablers::new(&dir, n);
+        // Friends only, small bodies only.
+        let stranger = "9".repeat(32);
+        assert_eq!(t.app(&stranger).post_status("/table", &serde_json::json!({})).unwrap(), 403);
+        assert_eq!(t.app(&stranger).wait_for_table(None).unwrap().0, 403);
+        assert_eq!(t.app(&t.ids[0]).post_status("/table", &serde_json::json!({ "x": "y".repeat(300) })).unwrap(), 413);
+        assert_eq!(t.app(&t.ids[0]).post_status("/table", &serde_json::json!({ "peek": 1 })).unwrap(), 400);
+
+        for i in 0..n {
+            assert!(t.ask(i, Ask::Sit { seat: None }).0.me.is_some());
+        }
+        assert!(t.cards().iter().all(|f| f.at_table), "Home can say so");
+        let round = t.watch(0, None).round;
+        for i in 0..n {
+            t.ask(i, Ask::Bet { round, amount: 10, fun: false });
+        }
+        let mut now = t.watch(0, None);
+        assert_ne!((now.phase, now.over), (Phase::Betting, false), "all have bet");
+        while !now.over {
+            for i in 0..n {
+                let (before, text) = t.ask(i, Ask::Look);
+                if before.over {
+                    break;
+                }
+                // Only the open card, nobody's pick, no result.
+                let raw: serde_json::Value = serde_json::from_str(&text).unwrap();
+                assert_eq!(raw["walrus"].as_array().unwrap().len(), 1, "{text}");
+                for word in ["stand", "decline", "\"win\"", "\"lose\"", "\"push\"", "\"blackjack\"", "gain", "seed"] {
+                    assert!(!text.contains(word), "{word}: {text}");
+                }
+                let play = if before.phase == Phase::Asking { Play::Decline } else { Play::Stand };
+                t.ask(i, Ask::Pick { round, beat: before.beat, play });
+            }
+            now = t.watch(0, None);
+        }
+        for i in 0..n {
+            let (mine, _) = t.ask(i, Ask::Look);
+            assert_eq!((mine.walrus.clone(), mine.owed.len() <= 1), (now.walrus.clone(), true));
+            let owed = mine.owed[0];
+            assert_eq!((owed.round, owed.staked, i64::from(owed.back) - 10), (round, 10, mine.mine().unwrap().gain.unwrap()));
+        }
+
+        // Restarted in the middle of a round: what was owed is there still and
+        // paid once, and the new bet is neither owed nor on the table.
+        let next = t.watch(0, None).round;
+        t.ask(0, Ask::Bet { round: next, amount: 25, fun: false });
+        t.server.stop();
+        t.server = serve_inbox(&dir, |_| {});
+        t.cards();
+        let after = t.watch(0, None);
+        assert_eq!((after.owed.len(), after.owed[0].round, after.me), (1, round, None));
+        assert!(after.round != next && after.seats.iter().all(|c| c.bet == 0));
+        assert!(t.ask(0, Ask::Got { round }).0.owed.is_empty());
+        t.server.stop();
+        t.server = serve_inbox(&dir, |_| {});
+        assert!(t.watch(0, None).owed.is_empty());
+        // A friend without a buddy to show is told so.
+        fs::remove_file(banada_admin::usage::dir_for_site(&dir.site()).join("buddies.json")).unwrap();
+        t.server.stop();
+        t.server = serve_inbox(&dir, |_| {});
+        assert_eq!(t.watch(0, None).word, Word::NoCard);
+        t.server.stop();
+    }
+}
+
+#[test]
+fn held_questions_about_the_table_wake_at_once_and_at_the_deadline() {
+    use banada_core::table::{Ask, Phase, BET_SECS, MAX_HELD};
+    let dir = Dir::new("table-held");
+    let t = Tablers::new(&dir, 3);
+    t.ask(0, Ask::Sit { seat: None });
+    let had = t.ask(1, Ask::Sit { seat: None }).0.rev;
+    // A bet wakes them.
+    let round = t.watch(0, None).round;
+    let started = Instant::now();
+    let bet = std::thread::scope(|s| {
+        let held = s.spawn(|| t.watch(1, Some(had)));
+        std::thread::sleep(Duration::from_millis(500));
+        t.ask(0, Ask::Bet { round, amount: 10, fun: false });
+        held.join().unwrap()
+    });
+    assert!(bet.left_ms > 0 && started.elapsed() < Duration::from_secs(5));
+    // So does the clock: the other never bets.
+    let started = Instant::now();
+    let dealt = t.watch(1, Some(bet.rev));
+    assert!(dealt.phase != Phase::Betting || dealt.over, "{dealt:?}");
+    let waited = started.elapsed();
+    assert!(waited > Duration::from_secs(BET_SECS - 3) && waited < Duration::from_secs(BET_SECS + 3), "{waited:?}");
+    // Only so many are held; more are told to come back.
+    let rev = t.watch(2, None).rev;
+    let ask = |i: usize| format!("GET /table?had={rev} HTTP/1.1\r\nHost: x\r\nCF-Connecting-IP: 10.0.0.{i}\r\nX-Banada-Id: {}\r\n\r\n", t.ids[2]);
+    let held: Vec<TcpStream> = (0..MAX_HELD).map(|i| send_only(t.server.local_addr(), ask(i).as_bytes())).collect();
+    std::thread::sleep(Duration::from_millis(300));
+    let started = Instant::now();
+    let more = t.watch(2, Some(rev));
+    assert!(more.later && started.elapsed() < Duration::from_secs(3), "{more:?}");
+    drop(held);
+    // Stopping doesn't wait for them.
+    let stopping = Instant::now();
+    t.server.stop();
+    assert!(stopping.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn one_address_has_only_so_many_table_posts_an_hour() {
+    let dir = Dir::new("table-limit");
+    let t = Tablers::new(&dir, 1);
+    let site = t.app(&t.ids[0]);
+    let post = || site.post_status("/table", &serde_json::json!({})).unwrap();
+    assert!((0..1500).all(|_| post() == 200));
+    assert_eq!(post(), 429);
+    t.server.stop();
+}
+
 // ----------------------------------------------------- Stalled clients ---
 
 /// A server with an inbox, with its limits set by `f`.

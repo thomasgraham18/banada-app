@@ -653,6 +653,9 @@ pub struct Friend {
     /// Wears the crown of the hands of the day (`hands`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub crown: bool,
+    /// Sits at the friends' table of Igloo 21 (`table`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub at_table: bool,
 }
 
 /// The site's answer to `POST /buddies`. A friend this version can't read
@@ -998,7 +1001,7 @@ mod tests {
     #[test]
     fn a_lineup_skips_friends_it_cannot_read() {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![], grown: None, night: None };
-        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, crown: false };
+        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, crown: false, at_table: false };
         let mut yeti = serde_json::to_value(&friend).unwrap();
         yeti["species"] = "yeti".into();
         let answer = serde_json::json!({ "friends": [friend, yeti] }).to_string();

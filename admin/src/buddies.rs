@@ -266,7 +266,7 @@ impl State {
 
 /// A random number for the surprises. Should the system have none, nothing
 /// happens by chance.
-fn random() -> u64 {
+pub(crate) fn random() -> u64 {
     let mut bytes = [0; 8];
     getrandom::fill(&mut bytes).map_or(1, |()| u64::from_le_bytes(bytes))
 }
@@ -275,6 +275,9 @@ fn random() -> u64 {
 pub struct Lineup {
     dir: PathBuf,
     state: Mutex<State>,
+    /// Who sits at the friends' table, as the server last said. Kept apart, so
+    /// the table's lock and this one are never held together.
+    at_table: Mutex<BTreeSet<String>>,
     /// Where chance comes from (tests bring their own).
     dice: fn() -> u64,
     /// This PC's clock from seconds since 1970 (tests bring their own).
@@ -434,7 +437,7 @@ impl Lineup {
         }
         state.visits = Book::open(&dir);
         state.hands = hands::Book::open(&dir);
-        Lineup { dir, state: Mutex::new(state), dice: random, clock: hands::local_secs }
+        Lineup { dir, state: Mutex::new(state), at_table: Mutex::default(), dice: random, clock: hands::local_secs }
     }
 
     /// Take `id`'s card (`usage` = it may be shown) and answer with the
@@ -615,6 +618,7 @@ impl Lineup {
         } else {
             Vec::new()
         };
+        let seated = self.at_table.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let friends: Vec<Friend> = shown(&state, people)
             .map(|(id, card)| {
                 let (here, status) = state.sees(id, now);
@@ -624,7 +628,7 @@ impl Lineup {
                 let news = kept.and_then(|k| k.news.clone()).filter(|_| !state.hides(id, now)).and_then(|n| n.cleaned(now));
                 let card = Card { night: kept.and_then(|k| k.night), ..card.clone() };
                 let treats = kept.is_some_and(|k| k.replies && k.visitors != Some(false));
-                Friend { key: people.public_key(id), owner: people.name(id), card, here, treats, status, pc, news, crown: crowned.contains(id) }
+                Friend { key: people.public_key(id), owner: people.name(id), card, here, treats, status, pc, news, crown: crowned.contains(id), at_table: seated.contains(id) }
             })
             .collect();
         // The owner's gifts it hasn't put in its igloo yet.
@@ -781,6 +785,17 @@ impl Lineup {
             Answer { word: daily::Word::NoCard, ..Answer::default() }
         };
         serde_json::to_string(&answer).map_err(|_| Refused::Bad)
+    }
+
+    /// Who the friends' table says is sitting at it (`Friend::at_table`).
+    pub fn set_at_table(&self, keys: BTreeSet<String>) {
+        *self.at_table.lock().unwrap_or_else(|e| e.into_inner()) = keys;
+    }
+
+    /// Everyone who may sit at the friends' table: the lineup's friends.
+    pub fn table_friends(&self, people: &People) -> crate::table::Friends {
+        let state = self.locked();
+        shown(&state, people).map(|(k, _)| (k.clone(), people.public_key(k))).collect()
     }
 
     /// A number for the visits and visit news waiting for `id`, like

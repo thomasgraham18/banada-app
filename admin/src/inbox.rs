@@ -50,6 +50,8 @@ pub enum Post {
     Visit,
     /// Igloo 21's hands of the day, the same way.
     Hands,
+    /// Igloo 21's friends' table: handled by `table`.
+    Table,
 }
 
 impl Post {
@@ -61,6 +63,7 @@ impl Post {
             Post::Buddies => crate::buddies::MAX_BYTES,
             Post::Visit => banada_core::visit::MAX_ASK_BYTES,
             Post::Hands => banada_core::hands::MAX_ASK_BYTES,
+            Post::Table => banada_core::table::MAX_ASK_BYTES,
         }
     }
 }
@@ -203,7 +206,7 @@ pub fn accept(dir: &Path, post: Post, client: Option<&ClientInfo>, body: &[u8], 
         }
         Post::Help => crate::help::accept(dir, client, body, now),
         // The server answers these itself, with the lineup.
-        Post::Buddies | Post::Visit | Post::Hands => Err(Refused::Bad),
+        Post::Buddies | Post::Visit | Post::Hands | Post::Table => Err(Refused::Bad),
     }
 }
 

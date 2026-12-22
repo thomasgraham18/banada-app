@@ -610,6 +610,7 @@ impl Friends {
             pc: None,
             news: None,
             crown: false,
+            at_table: false,
         };
         let mut list = [
             friend("Sam", "Pixel", Species::Fox, Glow::Violet, Glow::Amber, 104, Some("toque"), 1980, Some(Doing::Updating)),
@@ -686,7 +687,7 @@ mod tests {
 
     fn friend(name: &str, here: bool) -> Friend {
         let card = Card { name: name.into(), buddy: Buddy::of(name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
-        Friend { key: name.into(), owner: name.into(), card, here, treats: false, status: None, pc: None, news: None, crown: false }
+        Friend { key: name.into(), owner: name.into(), card, here, treats: false, status: None, pc: None, news: None, crown: false, at_table: false }
     }
 
     #[test]
