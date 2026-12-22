@@ -165,7 +165,7 @@ fn posts(bot: &mut BotUi, ui: &mut egui::Ui) {
         let changed = bot.overview.saved.as_ref() != Some(&(bot.overview.channel.clone(), bot.overview.role.clone()));
         save = primary_button(ui, "Save channel", changed && !bot.busy(&Tag::SetUpdates));
         ui.label(
-            RichText::new("Friends who are in this channel's server, with the role you picked on Health, get in without asking.")
+            RichText::new("Friends who are in this channel's server, with the role you picked on Setup, get in without asking.")
                 .color(kit::pal::muted()),
         );
     });

@@ -97,7 +97,7 @@ impl Left {
     pub fn words(self) -> Option<String> {
         let mut all = Vec::new();
         if self.shells > 0 {
-            all.push(if self.shells == 1 { "1 shell".to_owned() } else { format!("{} shells", self.shells) });
+            all.push(crate::shells::Shells::from(self.shells).count());
         }
         if self.sardines > 0 {
             all.push(if self.sardines == 1 { "a sardine".to_owned() } else { format!("{} sardines", self.sardines) });

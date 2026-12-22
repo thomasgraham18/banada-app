@@ -17,7 +17,7 @@ fn restarted(save: &IglooSave) -> IglooSave {
 
 #[test]
 fn a_solo_round_counts_when_it_ends_and_only_then() {
-    let mut save = IglooSave { shells: 100, ..IglooSave::default() };
+    let mut save = IglooSave { shells: 100u32.into(), ..IglooSave::default() };
     rules::set_up(&mut save, Stake::Shells(25), &[9, 6], &[&[9, 7]]);
     let before = save.table.clone();
     solo21(&mut save, &before);
@@ -25,7 +25,7 @@ fn a_solo_round_counts_when_it_ends_and_only_then() {
     rules::stand(&mut save);
     solo21(&mut save, &before);
     assert!(save.stats.since > 0);
-    assert_eq!((save.stats.twentyone.solo.rounds, save.stats.twentyone.solo.put), (1, 25));
+    assert_eq!((save.stats.twentyone.solo.rounds, save.stats.twentyone.solo.put.up_to_u32()), (1, 25));
     // A press that changes nothing, also after a restart.
     let mut again = restarted(&save);
     let table = again.table.clone();
@@ -35,7 +35,7 @@ fn a_solo_round_counts_when_it_ends_and_only_then() {
 }
 
 fn round(mine: [u8; 2]) -> Round {
-    let mut save = IglooSave { shells: 100, ..IglooSave::default() };
+    let mut save = IglooSave { shells: 100u32.into(), ..IglooSave::default() };
     rules::set_up(&mut save, Stake::Shells(10), &[9, 6], &[&mine]);
     rules::stand(&mut save);
     save.table.round.unwrap()
@@ -59,7 +59,7 @@ fn each_hand_of_the_day_once() {
     daily(&mut save, &answer);
     answer.day = 20;
     daily(&mut save, &answer);
-    assert_eq!((save.stats.twentyone.daily.rounds, save.stats.twentyone.daily.put), (4, 0));
+    assert_eq!((save.stats.twentyone.daily.rounds, save.stats.twentyone.daily.put.up_to_u32()), (4, 0));
 }
 
 #[test]
@@ -77,17 +77,17 @@ fn the_friends_table_counts_my_chair_once_a_round() {
     let mut save = restarted(&save);
     friends21(&mut save, &answer, held);
     let t = &save.stats.twentyone.friends;
-    assert_eq!((t.rounds, t.put), (1, 10), "from the chair");
+    assert_eq!((t.rounds, t.put.up_to_u32()), (1, 10), "from the chair");
     // The site's own sums, when they are at hand.
     answer.round = 501;
     answer.owed = vec![Settled { round: 7, staked: 40, back: 70, bonus: false, at: 0 }];
     friends21(&mut save, &answer, held);
     let t = &save.stats.twentyone.friends;
-    assert_eq!((t.rounds, t.put), (2, 50));
+    assert_eq!((t.rounds, t.put.up_to_u32()), (2, 50));
     // For fun: hands, no shells.
     (answer.round, answer.owed, answer.seats[0].fun) = (502, Vec::new(), true);
     friends21(&mut save, &answer, Some(Held { round: 8, shells: 0 }));
-    assert_eq!((save.stats.twentyone.friends.rounds, save.stats.twentyone.friends.put), (3, 50));
+    assert_eq!((save.stats.twentyone.friends.rounds, save.stats.twentyone.friends.put.up_to_u32()), (3, 50));
 }
 
 fn shown(id: u64, game: NightGame, view: Value) -> RoomView {
@@ -155,7 +155,7 @@ fn a_round_for_the_pot_once() {
         room(&mut save, &view, false);
         save = restarted(&save);
     }
-    assert_eq!((save.stats.twentyone.pot.rounds, save.stats.twentyone.pot.put), (2, 0));
+    assert_eq!((save.stats.twentyone.pot.rounds, save.stats.twentyone.pot.put.up_to_u32()), (2, 0));
 }
 
 #[test]

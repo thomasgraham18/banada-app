@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     blackjack::{natural, total, Outcome, Round, Stake},
     holdem::{best, known_equity, Card, Mine, TableView},
-    pot::Shells,
+    shells::Shells,
 };
 
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
@@ -118,7 +118,7 @@ fn bump_all<const N: usize>(into: &mut [u64; N], from: &[u64; N]) {
 }
 
 fn shells(n: i64) -> Shells {
-    Shells::try_from(n.max(0)).unwrap_or(Shells::MAX)
+    Shells::from(n.max(0) as u64)
 }
 
 impl Stats {
@@ -198,8 +198,8 @@ impl Twentyone {
 
     /// Real shells put down and returned.
     pub fn pay(&mut self, put: Shells, back: Shells) {
-        self.put = self.put.saturating_add(put);
-        self.back = self.back.saturating_add(back);
+        self.put += put;
+        self.back += back;
     }
 
     /// One round that is over (another is ignored). `real`: its shells are

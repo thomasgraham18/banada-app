@@ -82,7 +82,7 @@ fn moment_words(moment: Moment) -> &'static str {
 /// day. Returns it.
 pub fn next_moment(settings: &mut SettingsStore, notes: &mut Notifications, today: &str) -> Option<Moment> {
     let save = &settings.get().buddy;
-    let moment = Moment::reached(total(save)).find(|m| !save.moments_told.iter().any(|w| w == m.word()))?;
+    let moment = Moment::reached(save.days, total(save)).find(|m| !save.moments_told.iter().any(|w| w == m.word()))?;
     if save.memories.moments.iter().any(|m| m.kind == "moment" && m.day == today) {
         return None;
     }
@@ -100,7 +100,7 @@ pub fn next_moment(settings: &mut SettingsStore, notes: &mut Notifications, toda
 /// How grown up it is: by its days and doings, unless one was set by hand.
 pub fn stage(save: &BuddySave) -> Stage {
     // The owner's testing editor can set one.
-    save.made.stage.unwrap_or_else(|| Stage::at(growth(save.days, save.extra)))
+    save.made.stage.unwrap_or_else(|| Stage::of(save.days, save.extra))
 }
 
 /// Count today if it wasn't counted yet. Days only add up: no streaks to lose.
@@ -433,20 +433,20 @@ mod tests {
     #[test]
     fn a_bonus_day_counts_once_a_week() {
         let (mut settings, mut notes) = store();
-        settings.update(|s| (s.buddy.days, s.buddy.extra) = (12, 70));
+        settings.update(|s| (s.buddy.days, s.buddy.extra) = (3, 20));
         assert_eq!(stage(&settings.get().buddy), Stage::Hatchling);
         assert!(treated(&mut settings, &mut notes));
         let save = &settings.get().buddy;
-        assert_eq!((save.days, save.extra, stage(save)), (12, 80, Stage::Fledgling));
+        assert_eq!((save.days, save.extra, stage(save)), (3, 30, Stage::Fledgling));
         assert_eq!(notes.newest_first().count(), 1, "growing up is announced");
         // Also when another PC gave it.
-        let mut there = BuddySave { days: 12, ..Default::default() };
+        let mut there = BuddySave { days: 3, ..Default::default() };
         there.take(&save.keep());
         settings.update(|s| s.buddy = there);
         assert!(!treated(&mut settings, &mut notes));
         settings.update(|s| s.buddy.days = 15);
         assert!(treated(&mut settings, &mut notes));
-        assert_eq!(settings.get().buddy.extra, 90);
+        assert_eq!(settings.get().buddy.extra, 40);
     }
 
     #[test]
@@ -505,7 +505,7 @@ mod tests {
         assert_eq!(notes.newest_first().count(), 3);
         // A stage set by hand is at least its points.
         let grown = BuddySave { made: banada_core::buddy::Made { stage: Some(Stage::Grown), ..Default::default() }, ..Default::default() };
-        assert_eq!(total(&grown), 900);
+        assert_eq!(total(&grown), 300);
     }
 
     #[test]

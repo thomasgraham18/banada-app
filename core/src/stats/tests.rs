@@ -33,7 +33,7 @@ fn counted(s: &Seat) -> Twentyone {
     let round = s.table.round.as_ref().unwrap();
     let mut t = Twentyone::default();
     t.count(round, true);
-    assert_eq!(i64::from(t.back) - i64::from(t.put), round.gain().shells);
+    assert_eq!(i64::from(t.back.up_to_u32()) - i64::from(t.put.up_to_u32()), round.gain().shells);
     assert_eq!(i64::from(s.chips) - 1000, round.gain().shells);
     assert_eq!(t.won + t.pushed + t.lost + t.surrendered, t.hands);
     t
@@ -45,13 +45,13 @@ fn each_way_a_hand_ends() {
         let mut s = set_up(&dealer, &mine);
         rules::stand(&mut s);
         let t = counted(&s);
-        assert_eq!((t.rounds, t.hands, t.won, t.pushed, t.lost, t.put), (1, 1, won, pushed, lost, 25));
+        assert_eq!((t.rounds, t.hands, t.won, t.pushed, t.lost, t.put.up_to_u32()), (1, 1, won, pushed, lost, 25));
         assert_eq!((t.up[9], t.dealt.iter().sum::<u64>(), t.dealt[7]), (1, 2, 1));
     }
     let mut s = set_up(&[10, 7], &[1, 13]);
     rules::stand(&mut s);
     let t = counted(&s);
-    assert_eq!((t.won, t.blackjacks, t.back), (1, 1, 62));
+    assert_eq!((t.won, t.blackjacks, t.back.up_to_u32()), (1, 1, 62));
     let mut s = set_up(&[1, 13], &[10, 8]);
     rules::stand(&mut s);
     assert_eq!(counted(&s).walrus_blackjacks, 1);
@@ -70,14 +70,14 @@ fn surrender_insurance_and_even_money() {
     let mut s = set_up(&[10, 9], &[10, 6]);
     rules::surrender(&mut s);
     let t = counted(&s);
-    assert_eq!((t.surrendered, t.lost, t.put, t.back), (1, 0, 25, 13));
+    assert_eq!((t.surrendered, t.lost, t.put.up_to_u32(), t.back.up_to_u32()), (1, 0, 25, 13));
 
     // Insurance won: the Walrus had it.
     let mut s = set_up(&[1, 13], &[10, 8]);
     ask(&mut s);
     rules::insure(&mut s);
     let t = counted(&s);
-    assert_eq!((t.insured, t.insured_won, t.lost, t.put, t.back), (1, 1, 1, 37, 36));
+    assert_eq!((t.insured, t.insured_won, t.lost, t.put.up_to_u32(), t.back.up_to_u32()), (1, 1, 1, 37, 36));
 
     // And lost: no ten under the ace.
     let mut s = set_up(&[1, 7], &[10, 9]);
@@ -85,13 +85,13 @@ fn surrender_insurance_and_even_money() {
     rules::insure(&mut s);
     rules::stand(&mut s);
     let t = counted(&s);
-    assert_eq!((t.insured, t.insured_won, t.won, t.put, t.back), (1, 0, 1, 37, 50));
+    assert_eq!((t.insured, t.insured_won, t.won, t.put.up_to_u32(), t.back.up_to_u32()), (1, 0, 1, 37, 50));
 
     let mut s = set_up(&[1, 13], &[1, 12]);
     ask(&mut s);
     rules::even_money(&mut s);
     let t = counted(&s);
-    assert_eq!((t.won, t.blackjacks, t.walrus_blackjacks, t.put, t.back), (1, 1, 1, 25, 50));
+    assert_eq!((t.won, t.blackjacks, t.walrus_blackjacks, t.put.up_to_u32(), t.back.up_to_u32()), (1, 1, 1, 25, 50));
 }
 
 #[test]
@@ -135,11 +135,11 @@ fn what_is_not_over_or_not_real() {
     rules::set_up(&mut s, Stake::Sardine, &[9, 6], &[&[9, 7]]);
     rules::stand(&mut s);
     t.count(s.table.round.as_ref().unwrap(), true);
-    assert_eq!((t.hands, t.put, t.back), (1, 0, 0));
+    assert_eq!((t.hands, t.put.up_to_u32(), t.back.up_to_u32()), (1, 0, 0));
     let mut s = set_up(&[10, 7], &[10, 8]);
     rules::stand(&mut s);
     t.count(s.table.round.as_ref().unwrap(), false);
-    assert_eq!((t.hands, t.put, t.back), (2, 0, 0));
+    assert_eq!((t.hands, t.put.up_to_u32(), t.back.up_to_u32()), (2, 0, 0));
 }
 
 /// A finished table: seat 0 is mine.
@@ -200,11 +200,11 @@ fn two_pcs_add_up() {
     b.result("chess", false, None);
     b.result("dice", true, Some(false));
     b.twentyone.pot.hands = 2;
-    b.twentyone.solo.put = 7;
+    b.twentyone.solo.put = 7u32.into();
     b.holdem.friends.made[8] = 1;
     a.add(&b);
     a.add(&Stats::default());
-    assert_eq!((a.since, a.dice, a.twentyone.pot.hands, a.twentyone.solo.put, a.holdem.friends.made[8]), (20, [1, 0, 0, 0, 0, 2], u64::MAX, 7, 1));
+    assert_eq!((a.since, a.dice, a.twentyone.pot.hands, a.twentyone.solo.put.up_to_u32(), a.holdem.friends.made[8]), (20, [1, 0, 0, 0, 0, 2], u64::MAX, 7, 1));
     assert_eq!(a.games["chess"].friends, Results { won: 1, drawn: 1, lost: 0 });
     assert_eq!(a.games["dice"].solo.lost, 1);
     assert_eq!(serde_json::from_str::<Stats>("{}").unwrap(), Stats::default());

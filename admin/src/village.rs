@@ -198,7 +198,7 @@ fn chip(data: &mut Data, ask: &Ask, sender: &Sender, now: u64) -> (Word, u32) {
     if ask.shells < CHIP_LEAST.min(remaining) {
         return (Word::No, 0);
     }
-    let taken = ask.shells.min(remaining);
+    let taken = ask.shells.up_to_u32().min(remaining);
     let kitty = data.pots.entry(project.word().to_owned()).or_default();
     kitty.put = put + taken;
     if !kitty.who.iter().any(|k| k == sender.who) {
@@ -448,7 +448,7 @@ mod tests {
     }
 
     fn ask(n: u32, once: Once) -> Ask {
-        Ask { id: id(n), act: Act::Use, thing: once.word().into(), shells: once.price(), ends_in: 3600, void: false }
+        Ask { id: id(n), act: Act::Use, thing: once.word().into(), shells: once.price().into(), ends_in: 3600, void: false }
     }
 
     fn void(n: u32, once: Once) -> Ask {
@@ -513,10 +513,10 @@ mod tests {
         let (_dir, village) = village("sight");
         let hidden = Sender { out_of_sight: true, ..sam() };
         assert_eq!(got(&village, &ask(1, Once::Firework), &hidden, NOW), (Word::No, 0));
-        assert_eq!(got(&village, &Ask { shells: 39, ..ask(2, Once::Firework) }, &sam(), NOW), (Word::No, 0));
+        assert_eq!(got(&village, &Ask { shells: 39u32.into(), ..ask(2, Once::Firework) }, &sam(), NOW), (Word::No, 0));
         assert_eq!(got(&village, &Ask { thing: "confetti".into(), ..ask(3, Once::Firework) }, &sam(), NOW), (Word::No, 0));
         // A chip is not a thing to use.
-        assert_eq!(got(&village, &Ask { act: Act::Chip, shells: 40, ..ask(4, Once::Firework) }, &sam(), NOW), (Word::No, 0));
+        assert_eq!(got(&village, &Ask { act: Act::Chip, shells: 40u32.into(), ..ask(4, Once::Firework) }, &sam(), NOW), (Word::No, 0));
         assert!(news(&village, SAM, NOW).out.is_empty());
         // The refusal is the id's answer from now on.
         assert_eq!(got(&village, &ask(1, Once::Firework), &sam(), NOW), (Word::No, 0));
@@ -690,7 +690,7 @@ mod tests {
     }
 
     fn chip_in(n: u32, project: Project, shells: u32) -> Ask {
-        Ask { id: id(n), act: Act::Chip, thing: project.word().into(), shells, ends_in: 0, void: false }
+        Ask { id: id(n), act: Act::Chip, thing: project.word().into(), shells: shells.into(), ends_in: 0, void: false }
     }
 
     fn named() -> People {

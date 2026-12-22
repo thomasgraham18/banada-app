@@ -133,7 +133,7 @@ impl World {
                 let dir = dir.join(id);
                 fs::create_dir_all(&dir).unwrap();
                 let mut igloo = Igloo::open(Some(dir.clone()), id);
-                igloo.update(|s| s.shells = 60 + dice.below(100));
+                igloo.update(|s| s.shells = (60 + dice.below(100)).into());
                 Pc { id, account, dir, side: transport(i, &up), igloo, seen: 0, life: 0, full: false }
             })
             .collect();
@@ -151,7 +151,7 @@ impl World {
     }
 
     fn total(&self) -> u64 {
-        self.pcs.iter().map(|p| u64::from(p.igloo.get().total())).sum()
+        self.pcs.iter().map(|p| u64::try_from(p.igloo.get().total()).expect("small")).sum()
     }
 
     /// The site takes `ask` from the PC `pc`, signed in as `account`.
@@ -214,7 +214,7 @@ impl World {
                 retaken += u64::from(due.stake);
             }
         }
-        let extra = i64::from(after.total()) - i64::from(before.total()) - due_to;
+        let extra = i64::from(after.total().up_to_u32()) - i64::from(before.total().up_to_u32()) - due_to;
         if extra != 0 {
             let extra = u64::try_from(extra).expect("shells went missing");
             // The purse was emptied, before any seat the same answer freed

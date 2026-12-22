@@ -8,6 +8,7 @@
 //! (`friend_card`). "You" shows exactly what friends get. A friend's card also
 //! sends the player's buddy over, with a treat if wanted.
 
+use banada_core::shells::Shells;
 use banada_core::{
     buddy::{growth, Card, Doing, Feat, Friend, NightBest, Stage, DAY_POINTS},
     pc_card::{PackNews, PcCard},
@@ -180,7 +181,7 @@ fn treat_buttons(mine: &Outing, takes: bool, can_send: bool) -> Option<[(Treat, 
     (takes && can_send).then(|| {
         [Treat::Sardine, Treat::Salmon].map(|treat| {
             let price = visits::price(treat);
-            let words = format!("With {} · {price}", treat.words());
+            let words = format!("With {} · {}", treat.words(), Shells::from(price).short());
             (treat, words, mine.treats_left > 0 && mine.shells >= price)
         })
     })
@@ -805,14 +806,15 @@ fn progress(ui: &mut egui::Ui, place: &Place, d: &Dressed) {
 }
 
 /// Days until this stage for a buddy that does nothing but be there.
-pub fn days_until(next: Stage, points: u32) -> usize {
-    next.from_points().saturating_sub(points).div_ceil(DAY_POINTS) as usize
+pub fn days_until(next: Stage, days: u32, points: u32) -> usize {
+    let by_points = next.from_points().saturating_sub(points).div_ceil(DAY_POINTS);
+    by_points.max(next.least_days().saturating_sub(days)) as usize
 }
 
 fn facts(card: &Card, d: &Dressed) -> Vec<String> {
     let mut lines = vec![format!("{} · day {}", d.age_name(), card.days.max(1))];
     if let Some(next) = d.stage.next().filter(|_| !d.night) {
-        lines.push(format!("{} in {} or sooner", next.name(d.buddy.species), kit::plural(days_until(next, growth(card.days, card.extra)), "day")));
+        lines.push(format!("{} in {} or sooner", next.name(d.buddy.species), kit::plural(days_until(next, card.days, growth(card.days, card.extra)), "day")));
     }
     if !card.feats.is_empty() {
         lines.push(format!("{} of {} achievements", card.feats.len(), Feat::ALL.len()));
@@ -1109,7 +1111,7 @@ mod tests {
     fn progress_in_plain_words() {
         let f = friend("Sam", 1980);
         let d = Dressed::from_card(&f.card);
-        let [young, grown] = [Stage::Fledgling, Stage::Grown].map(|s| s.name(d.buddy.species));
-        assert_eq!(facts(&f.card, &d), [&format!("{young} · day 31"), &format!("{grown} in 55 days or sooner"), &format!("1 of {} achievements", Feat::ALL.len()), "Wearing its toque", "Best Snow Run: 1,980 m"]);
+        let [grown, elder] = [Stage::Grown, Stage::Elder].map(|s| s.name(d.buddy.species));
+        assert_eq!(facts(&f.card, &d), [&format!("{grown} · day 31"), &format!("{elder} in 149 days or sooner"), &format!("1 of {} achievements", Feat::ALL.len()), "Wearing its toque", "Best Snow Run: 1,980 m"]);
     }
 }

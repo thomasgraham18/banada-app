@@ -5,7 +5,7 @@ use banada_admin::{access::Access, music, usage};
 use banada_ui as kit;
 use eframe::egui::{self, RichText};
 
-use crate::{app::App, theme::*};
+use crate::{app::App, layout, theme::*};
 
 pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let Some(site) = app.ws.as_ref().map(|ws| ws.site()) else { return };
@@ -13,13 +13,11 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let pack = music::published_music(&site);
     let locked = Access::read(&usage::dir_for_site(&site)).is_ok_and(|a| a.on);
     let (mut publish, mut remove) = (false, false);
-    kit::card(ui, |ui| {
-        ui.label(RichText::new("Music for Polar Pulse").font(bold(16.0)).color(kit::pal::text()));
+    layout::card(ui, "Music for Polar Pulse", |_| (), |ui| {
         ui.label(
             RichText::new("Recordings only your approved friends' apps get. Everyone else hears the built-in music.")
                 .color(kit::pal::muted()),
         );
-        ui.add_space(8.0);
         let state = match &pack {
             None => "Not published.".to_owned(),
             Some(p) => {
@@ -35,13 +33,11 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                     .color(kit::pal::amber()),
             );
         }
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             publish = outline_button(ui, "Publish music from a folder…", !busy);
             remove = pack.is_some() && outline_button(ui, "Take it off", !busy);
         });
     });
-    ui.add_space(16.0);
     if publish {
         let title = "The folder with night-1.ogg to night-6.ogg";
         let Some(from) = rfd::FileDialog::new().set_title(title).pick_folder() else { return };

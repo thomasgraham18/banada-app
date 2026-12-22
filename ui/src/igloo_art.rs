@@ -610,6 +610,14 @@ pub fn paint_tusk(painter: &Painter, foot: Pos2, height: f32) {
     painter.line_segment([at(0.06, 0.2), at(0.50, 0.2)], Stroke::new(line, crate::pal::amber()));
 }
 
+/// The Old Walrus's drawing for a picture made elsewhere (a chess king): its
+/// shapes, and the box they are drawn in (width, height). Lines and fills are
+/// the caller's to choose, where a shape doesn't name its own.
+pub(crate) fn walrus_shapes(face: Walrus) -> (String, Vec2) {
+    let drawing = walrus(face);
+    (drawing.svg, drawing.size)
+}
+
 /// Mr. Walrus behind its table, whose edge is `foot`'s height.
 pub fn paint_walrus(painter: &Painter, foot: Pos2, width: f32, face: Walrus, pose: Pose) {
     let size = WALRUS * (width / WALRUS.x);

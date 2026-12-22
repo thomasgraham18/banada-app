@@ -118,7 +118,7 @@ pub fn friends21(save: &mut IglooSave, answer: &Answer, held: Option<Held>) {
     match settled {
         Some(s) => {
             stats.count(&round, false);
-            stats.pay(s.staked, s.back);
+            stats.pay(s.staked.into(), s.back.into());
         }
         // A bet for the coming round says nothing of this one's `fun`.
         None => stats.count(&round, bet > 0 && !chair.fun && (!betting || chair.bet == 0)),

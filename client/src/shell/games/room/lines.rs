@@ -14,6 +14,11 @@ use banada_core::{rooms, talk};
 pub fn ruling(game: &str, word: &str) -> Option<&'static [&'static str]> {
     match (game, word) {
         // Each game's own words go here, above the book's.
+        ("chess", "quick_mate") => Some(&[
+            "The court finds {about} guilty of losing in {n} moves. {by} is thanked for being brief.",
+            "{by} against {about}: {n} moves. The court had not yet sat down.",
+            "Guilty: {about}, of being mated by {by} in {n} moves. The clerk barely wrote it down.",
+        ]),
         (_, talk::STREAK) => Some(&[
             "{by} beat {about} {n} times running. The court calls it a habit.",
             "Guilty: {about}, of losing to {by} {n} times in a row.",

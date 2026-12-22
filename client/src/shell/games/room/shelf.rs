@@ -16,8 +16,8 @@ pub type Drawing = fn(&Painter, Rect, Color32);
 
 /// A game adds its line here: `"chess" => Some(chess::trophy),`.
 fn drawing(game: &str) -> Option<Drawing> {
-    #[allow(clippy::match_single_binding)]
     match game {
+        "chess" => Some(crate::shell::games::chess_screen::trophy),
         _ => None,
     }
 }

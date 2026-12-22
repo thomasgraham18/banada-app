@@ -1,0 +1,42 @@
+# The tests and clippy on Windows, for every commit on main. Development releases don't
+# wait for it. A full release (scripts/release-now.ps1) leaves out its own run when this
+# one passed on the very commit it releases.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BANADA_SERVER_URL: http://127.0.0.1:9 # no test may reach the real site
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The last one takes whatever the other two don't name, new crates included.
+        packages:
+          - -p banada-core -p banada-admin -p banada-admin-gui
+          - -p client
+          - --workspace --exclude banada-core --exclude banada-admin --exclude banada-admin-gui --exclude client
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo test ${{ matrix.packages }} --locked --no-fail-fast
+  clippy:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup component add clippy
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings

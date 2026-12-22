@@ -5,6 +5,7 @@
 
 mod bricks;
 mod cards;
+pub(in crate::shell) mod chess_screen;
 mod daily;
 mod friends_table;
 mod holdem;
@@ -15,6 +16,7 @@ mod pulse_view;
 pub mod room;
 mod village;
 
+use banada_core::shells::Shells;
 use std::time::Duration;
 
 use banada_ui::format::thousands;
@@ -168,7 +170,7 @@ impl Games {
             notes.push(
                 Level::Success,
                 format!("{} has a present for growing up", save.name),
-                format!("{shells} shells and an aurora jelly, for the Pantry and the Snow Market."),
+                format!("{} shells and an aurora jelly, for the Pantry and the Snow Market.", Shells::from(shells).words()),
             );
         }
         if self.igloo.save_failed() {
@@ -251,7 +253,7 @@ impl Games {
                     }
                 }),
                 "rich" => self.igloo.update(|s| {
-                    (s.shells, s.sardines, s.salmon, s.jellies, s.jar, s.fed) = (1285, 6, 2, 1, 27, 3);
+                    (s.shells, s.sardines, s.salmon, s.jellies, s.jar, s.fed) = (Shells::from(1285u32), 6, 2, 1, 27, 3);
                     s.week = settings.get().buddy.days.saturating_sub(1) / 7 + 1;
                     s.nights.clear();
                     for (i, best) in [100, 100, 61].into_iter().enumerate() {
@@ -273,7 +275,7 @@ impl Games {
                         });
                     }
                 }
-                "poor" => self.igloo.update(|s| (s.shells, s.sardines, s.salmon) = (10, 0, 0)),
+                "poor" => self.igloo.update(|s| (s.shells, s.sardines, s.salmon) = (Shells::from(10u32), 0, 0)),
                 "everything" => {
                     let today = self.market.today();
                     self.igloo.update(|s| {
@@ -404,7 +406,7 @@ fn amount(painter: &Painter, left_middle: Pos2, height: f32, picture: impl FnOnc
 /// `change`: what has just been won or lost, in front of them.
 fn purse(ui: &mut egui::Ui, save: &IglooSave, change: Option<&(String, Color32)>) {
     let counts = Treat::ALL.map(|t| (t, t.count(save)));
-    let shells = thousands(save.shown());
+    let shells = save.shown().short();
     // As wide as what is in it (`amount`'s measures), so it ends at the edge.
     let wide = |n: &str, height: f32| height + 6.0 + ui.painter().layout_job(kit::spaced_job(n, mono(height * 0.62), kit::pal::text(), 0.06)).size().x;
     let width = wide(&shells, 24.0) + 18.0 + counts.iter().map(|(_, n)| wide(&n.to_string(), 22.0) + 12.0).sum::<f32>() - 12.0;
@@ -428,7 +430,7 @@ fn purse(ui: &mut egui::Ui, save: &IglooSave, change: Option<&(String, Color32)>
 /// The shells alone, for the buddy's menu.
 pub fn shells(ui: &mut egui::Ui, save: &IglooSave) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
-    amount(ui.painter(), rect.left_center(), 22.0, igloo_art::paint_shell, &format!("{} shells", thousands(save.shown())), kit::pal::warm_white());
+    amount(ui.painter(), rect.left_center(), 22.0, igloo_art::paint_shell, &save.shown().count(), kit::pal::warm_white());
 }
 
 pub use market::{name_frame, trail};
@@ -606,12 +608,12 @@ mod tests {
         for _ in 0..3 {
             games.poll(settings.get(), &[], &mut notes);
         }
-        assert_eq!((games.igloo.get().shells, games.igloo.get().jellies), (100, 0));
+        assert_eq!((games.igloo.get().shells, games.igloo.get().jellies), (100u32.into(), 0));
         settings.update(|s| s.buddy.days = 21);
         for _ in 0..3 {
             games.poll(settings.get(), &[], &mut notes);
         }
-        assert_eq!((games.igloo.get().shells, games.igloo.get().jellies), (100 + 20 + 250, 1));
+        assert_eq!((games.igloo.get().shells, games.igloo.get().jellies), ((100u32 + 20 + 250).into(), 1));
         assert_eq!(notes.newest_first().count(), 1);
     }
 
@@ -655,11 +657,11 @@ mod tests {
         kit::setup(&ctx);
         let mut settings = settings();
         let mut notes = Notifications::default();
-        for rich in [false, true] {
+        for (rich, huge) in [(false, false), (true, false), (true, true)] {
             let mut games = Games::new(None, &mut settings);
             if rich {
                 games.igloo.update(|s| {
-                    s.shells = 9000;
+                    s.shells = 9000u32.into();
                     (s.sardines, s.salmon, s.jellies, s.jar) = (3, 2, 1, 120);
                     for item in Item::ALL {
                         for week in 0..4 {
@@ -669,6 +671,10 @@ mod tests {
                     }
                 });
                 assert_eq!(games.igloo.get().owned.len(), Item::ALL.len());
+            }
+            // Far past what a u32 counts.
+            if huge {
+                games.igloo.update(|s| s.shells = Shells::pow10(40));
             }
             for size in [vec2(700.0, 600.0), vec2(1300.0, 900.0)] {
                 for page in [Page::Pantry, Page::SnowMarket, Page::Igloo21, Page::Holdem, Page::PolarPulse, Page::Bricks] {
