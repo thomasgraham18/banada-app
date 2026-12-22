@@ -9,6 +9,12 @@ pub enum NightGame {
     Holdem,
     Chess,
     Board,
+    #[serde(rename = "four")]
+    FourInARow,
+    Fleet,
+    Dice,
+    Cards,
+    Draw,
 }
 
 /// One finished game.
