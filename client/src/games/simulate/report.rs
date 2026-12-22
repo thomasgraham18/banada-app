@@ -78,6 +78,8 @@ const LEFT: f64 = 64.0;
 const RIGHT: f64 = 12.0;
 const TOP: f64 = 12.0;
 const BOTTOM: f64 = 42.0;
+/// Rows of "What this change does" that show before the rest is folded.
+const SHOWN_CHANGES: usize = 30;
 /// Points of a line that answer to the pointer, and rows of its number table.
 const HOVER: usize = 40;
 
@@ -277,6 +279,7 @@ fn style() -> String {
         .grid{stroke:var(--grid);stroke-width:1}polyline{fill:none;stroke-width:2;stroke-linejoin:round}.hit{fill:transparent}.hit:hover{fill:var(--ink2)}rect:hover{opacity:.7}\n\
         .legend span{display:inline-block;margin:0 12px 2px 0}.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}\n\
         table{border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}th,td{border-bottom:1px solid var(--grid);padding:4px 8px;text-align:left;vertical-align:top;white-space:nowrap}\n\
+        #change th,#change td{white-space:normal}\n\
         @media (max-width:600px){.desk{display:none}.phone{display:block}th,td{white-space:normal;padding:4px;font-size:12px}td:first-child{min-width:104px}}\n";
     out + "@media (prefers-color-scheme:dark){\n" + &dark + "}\n"
 }
@@ -307,7 +310,14 @@ fn section_into(page: &mut String, dir: &Path, s: &Section) -> io::Result<()> {
     }
     for (n, table) in s.tables.iter().enumerate() {
         fs::write(dir.join(file_name(s.id, "table", n + 1, &table.title)), csv(table))?;
-        let _ = write!(page, "<h3>{}</h3>{}", escape(&table.title), html_table(table));
+        // What changed can be hundreds of rows: the biggest show, the rest fold.
+        if s.id == "change" && table.rows.len() > SHOWN_CHANGES {
+            let part = |rows: &[Vec<String>]| html_table(&Table { title: String::new(), head: table.head.clone(), rows: rows.to_vec() });
+            let (top, rest) = table.rows.split_at(SHOWN_CHANGES);
+            let _ = write!(page, "<h3>{}</h3>{}<details><summary>The other {} changes</summary>{}</details>", escape(&table.title), part(top), rest.len(), part(rest));
+        } else {
+            let _ = write!(page, "<h3>{}</h3>{}", escape(&table.title), html_table(table));
+        }
     }
     *page += "</section>\n";
     Ok(())

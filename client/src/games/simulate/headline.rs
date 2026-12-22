@@ -125,6 +125,7 @@ fn change(before: &Number, after: &Number) -> String {
         (Some(a), Some(b)) if after.unit == Unit::Day => format!("{:.0} {}", (b - a).abs(), if b > a { "later" } else { "sooner" }),
         (Some(a), Some(b)) if a > 0.0 && b > 0.0 => match b / a {
             r if r >= 1e6 => "over a million times more".into(),
+            r if r >= 100.0 => format!("{r:.0} times more"),
             r if r >= 2.0 => format!("{r:.1} times more"),
             r if r <= 1e-6 => "over a million times less".into(),
             r if r <= 0.5 => format!("{:.1} times less", 1.0 / r),
