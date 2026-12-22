@@ -585,7 +585,7 @@ fn friends_board(ui: &mut egui::Ui, night: usize, desk: &Desk, friends: &[Friend
             b => format!("{} %", b.percent),
         };
         let color = if best.percent >= 100 { kit::pal::mint() } else { kit::pal::warm_white() };
-        let (row, score) = lineup::board_row(ui, width, &name, &buddy, &words, color);
+        let (row, score) = lineup::board_row(ui, width, &name, &buddy, &words, 64.0, color);
         // Pearls only come home with a clear.
         if best.percent >= 100 {
             for n in 0..3u8 {

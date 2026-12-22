@@ -141,13 +141,15 @@ enum ButtonKind {
     Small,
 }
 
+const PRIMARY_HEIGHT: f32 = 42.0;
+
 /// The three buttons share one drawing: an outline, a mono label in
 /// capitals with wide letter spacing, a glow that grows on hover, and a
 /// focus ring for the keyboard. None of them is filled.
 fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind, wide: Option<f32>) -> bool {
     let enabled = enabled && ui.is_enabled();
     let (font, spacing, height, pad, min_width, color, line) = match kind {
-        ButtonKind::Primary => (mono_bold(14.0), 0.25, 42.0, 24.0, 120.0, crate::pal::coral(), 1.5),
+        ButtonKind::Primary => (mono_bold(14.0), 0.25, PRIMARY_HEIGHT, 24.0, 120.0, crate::pal::coral(), 1.5),
         ButtonKind::Secondary => (mono_bold(13.0), 0.15, 38.0, 18.0, 0.0, accent(), 1.0),
         ButtonKind::Small => (mono_bold(12.0), 0.12, 30.0, 12.0, 0.0, accent(), 1.0),
     };
@@ -161,7 +163,12 @@ fn button(ui: &mut Ui, label: &str, enabled: bool, kind: ButtonKind, wide: Optio
         Some(width) => vec2(width.max(text_width + 16.0), 42.0),
         None => vec2((text_width + 2.0 * pad).max(min_width), height),
     };
-    let (rect, response) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
+    // In a row a cyan button takes the coral one's height and sits in the
+    // middle of it, so that the two stand level.
+    let beside = kind == ButtonKind::Secondary && wide.is_none() && ui.layout().main_dir().is_horizontal();
+    let room = if beside { vec2(size.x, PRIMARY_HEIGHT) } else { size };
+    let (rect, response) = ui.allocate_exact_size(room, if enabled { Sense::click() } else { Sense::hover() });
+    let rect = Rect::from_center_size(rect.center(), size);
     // The words are painted, so they are named here: as written, not in capitals.
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     let hover = ui.ctx().animate_bool_with_time(response.id, enabled && response.hovered(), FADE);
@@ -593,6 +600,44 @@ pub fn split_row<B, A>(ui: &mut Ui, body: impl FnOnce(&mut Ui) -> B, actions: im
         (words, pressed)
     })
     .inner
+}
+
+/// Less than this for the words and the buttons go under them.
+const WORDS_MIN: f32 = 300.0;
+
+/// `split_row` for a card with much to say: where the buttons would squeeze
+/// the words into a thin column, they get their own row under the words.
+/// `actions` adds them from the most to the least important one.
+pub fn split_row_or_stack<B, A>(ui: &mut Ui, salt: &str, body: impl FnOnce(&mut Ui) -> B, actions: impl FnOnce(&mut Ui) -> A) -> (B, A) {
+    // How wide the buttons are is only known once they are laid out, so a
+    // change is drawn over before it is shown.
+    let id = ui.scope_id().with(("split", salt));
+    let last: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
+    let mut width = 0.0;
+    let mut wrapped = false;
+    let out = if last > 0.0 && ui.available_width() - last - space::M < WORDS_MIN {
+        let words = body(ui);
+        ui.add_space(space::S);
+        let row = ui.horizontal_wrapped(|ui| {
+            let out = actions(ui);
+            (width, wrapped) = (ui.min_rect().width(), ui.min_rect().height() > PRIMARY_HEIGHT + 2.0);
+            out
+        });
+        (words, row.inner)
+    } else {
+        split_row(ui, body, |ui| {
+            let out = actions(ui);
+            width = ui.min_rect().width();
+            out
+        })
+    };
+    // Wrapped, they are narrower than they would be in one row.
+    if (width - last).abs() > 0.5 && !(wrapped && width < last) {
+        ui.data_mut(|d| d.insert_temp(id, width));
+        ui.ctx().request_discard("a row's buttons changed width");
+        ui.ctx().request_repaint();
+    }
+    out
 }
 
 /// A page's scrolling area. The page margins are inside it, so its scroll

@@ -456,6 +456,8 @@ impl Bricks {
 
         let painter = ui.painter();
         let hot = response.hovered() || hopping;
+        // Solid ground first: a big aura reaches this far.
+        painter.rect_filled(button, 0, kit::look().ground);
         painter.rect_filled(button, 0, kit::pal::coral().gamma_multiply(if hot { 0.14 } else { 0.05 }));
         kit::paint::neon_rect(painter, button, 2.0, kit::pal::coral(), if hot { 0.9 } else { 0.6 });
         brick_art::paint_icon(painter, Rect::from_center_size(pos2(button.left() + 34.0, button.center().y), Vec2::splat(36.0)), Icon::Brick, kit::pal::coral());

@@ -7,6 +7,16 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Fixed
+- In the smallest window, **Request help** no longer covers the sidebar's last lines.
+- Igloo Hold'em: your speech bubble and the result no longer cover your cards, and the small table's words have room.
+- Snow Run's Igloo board shows names in the smallest window.
+- Igloo 21: tags, buddies and names at the friends' table no longer overlap in the smallest window.
+- Igloo 21: **Next hand**, **See the board** and **Take a seat** are in the middle like the other buttons.
+- Igloo 21: the walrus's speech bubble points at the walrus again.
+- A big buddy's aura no longer covers **Cut a brick** or gets cut off when trying something on.
+- Mods: in the smallest window the buttons go under the words instead of over them.
+
 ## [0.32.0] - 2026-12-22
 
 ### Added

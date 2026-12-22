@@ -498,7 +498,7 @@ fn words(ui: &mut egui::Ui, settings: &SettingsStore, dressed: Dressed, friends:
         ui.spacing_mut().item_spacing.y = 0.0;
         for (name, buddy, best) in buddy::lineup::board(dressed, settings.get().buddy.best, friends) {
             let width = ui.available_width();
-            buddy::lineup::board_row(ui, width, &name, &buddy, &metres(best), kit::pal::warm_white());
+            buddy::lineup::board_row(ui, width, &name, &buddy, &metres(best), 0.0, kit::pal::warm_white());
         }
     });
 }

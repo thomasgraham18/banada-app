@@ -535,8 +535,9 @@ pub(super) fn draw_selected(ui: &mut egui::Ui, v: &MainView, row: &Row) -> Optio
     kit::card(ui, |ui| {
         // Left: text. Right: the buttons, laid out first so the text
         // wraps in the room they leave.
-        let (quiet, pressed) = kit::split_row(
+        let (quiet, pressed) = kit::split_row_or_stack(
             ui,
+            "selected mod",
             |ui| {
                 let mut quiet = None;
                 ui.spacing_mut().item_spacing.y = space::S;

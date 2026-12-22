@@ -400,7 +400,7 @@ impl Daily {
                 // It comes up where STAND was: a click too many must not skip.
                 let rested = self.felt.rested(ui, time);
                 let label = if answer.finished { "See the board" } else { "Next hand" };
-                if kit::primary_button(ui, label, rested) {
+                if kit::centred_row(ui, "next", |ui| kit::primary_button(ui, label, rested)) {
                     self.moved = answer.hand;
                     ui.ctx().request_repaint();
                 }

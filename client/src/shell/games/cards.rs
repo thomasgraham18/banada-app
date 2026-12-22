@@ -263,10 +263,11 @@ impl Felt {
         painter.rect_filled(Rect::from_min_max(at(0.0, EDGE), rect.max).shrink2(vec2(2.0, 0.0)).with_max_y(rect.bottom() - 2.0), 0, kit::look().ground);
         kit::paint::neon_line(&painter, vec![at(24.0, EDGE), at(876.0, EDGE)], 3.0, kit::pal::violet());
         let line = view.greeting.filter(|_| round.is_none()).map_or_else(|| self.walrus_says(round, &outcomes, view.helped, busy), str::to_owned);
-        let galley = painter.layout(line, text(14.0), kit::pal::text(), 230.0 * k);
-        let bubble = Rect::from_min_size(at(604.0, 40.0), galley.size() + vec2(24.0, 18.0));
+        let galley = painter.layout(line, text(14.0), kit::pal::text(), 320.0 * k);
+        let bubble = Rect::from_min_size(at(540.0, 40.0), galley.size() + vec2(24.0, 18.0));
         painter.rect_stroke(bubble, 0, Stroke::new(1.0, kit::pal::violet().gamma_multiply(0.7)), egui::StrokeKind::Inside);
-        let tip = [bubble.left_center() + vec2(0.0, -7.0), at(568.0, 78.0), bubble.left_center() + vec2(0.0, 7.0)];
+        // The tail ends just off the walrus's cheek.
+        let tip = [bubble.left_center() + vec2(0.0, -7.0), at(508.0, 80.0), bubble.left_center() + vec2(0.0, 7.0)];
         painter.add(egui::Shape::line(tip.to_vec(), Stroke::new(1.0, kit::pal::violet().gamma_multiply(0.7))));
         painter.galley(bubble.min + vec2(12.0, 9.0), galley, kit::pal::text());
 
