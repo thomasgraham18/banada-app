@@ -220,7 +220,7 @@ fn moment(view: &View, seat: usize) -> u64 {
 fn chat(table: &Seated, view: &View, seat: usize, temper: Temper) -> &'static str {
     let seed = moment(view, seat);
     // Its own dice for "whether", apart from the one for "which line".
-    let often = |one_in: u64| (seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 40) % one_in == 0;
+    let often = |one_in: u64| (seed.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 40).is_multiple_of(one_in);
     let held = view.counts.get(seat).copied().unwrap_or(0);
     if table.over {
         return if table.winners.contains(&seat) {
