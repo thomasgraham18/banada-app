@@ -2,7 +2,7 @@
 //! games. Each fits itself into the rect it is given.
 
 use banada_ui::{self as kit, buddy::Dressed, igloo_art, sprite::Pose};
-use eframe::egui::{pos2, Color32, Painter, Pos2, Rect};
+use eframe::egui::{pos2, Color32, ColorImage, Id, Painter, Pos2, Rect, TextureFilter, TextureHandle, TextureOptions};
 
 use crate::shell::buddy;
 
@@ -26,7 +26,7 @@ fn lines(painter: &Painter, rect: Rect, (w, h): (f32, f32), color: Color32, line
 /// The player's buddy as dressed. Kept on its own: portraits will replace it.
 pub fn buddy_tile(painter: &Painter, rect: Rect, dressed: &Dressed, alpha: f32) {
     // The animals leave room around themselves in their drawing.
-    let size = (rect.height() * 1.2).min(rect.width());
+    let size = (rect.height() * 1.1).min(rect.width());
     let foot = buddy::standing(dressed, rect.center_bottom(), size);
     kit::buddy::paint_buddy(painter, dressed, foot, size, Pose { alpha, ..Pose::default() });
 }
@@ -46,31 +46,25 @@ pub fn snow_run(painter: &Painter, rect: Rect, color: Color32) {
     lines(painter, rect, (64.0, 48.0), color, &[&[(2.0, 6.0), (62.0, 42.0)], &[(34.0, 25.0), (42.0, 4.0), (47.0, 33.0)]]);
 }
 
-/// Three courses of a wall.
-pub fn bricks(painter: &Painter, rect: Rect, color: Color32) {
-    let brick = |x: f32, y: f32| [(x, y), (x + 22.0, y), (x + 22.0, y + 11.0), (x, y + 11.0), (x, y)];
-    let wall = [brick(6.0, 4.0), brick(32.0, 4.0), brick(19.0, 19.0), brick(45.0, 19.0), brick(6.0, 34.0), brick(32.0, 34.0)];
-    let wall: Vec<&[(f32, f32)]> = wall.iter().map(|b| &b[..]).collect();
-    lines(painter, rect, (72.0, 48.0), color, &wall);
-}
+/// Hunter, Brick by Brick's foreman, watching from his half-built wall. The
+/// picture is one file, so another can be dropped in its place.
+const FOREMAN: &[u8] = include_bytes!("../../../../assets/buddies/hunter-foreman.png");
 
-/// A snowflake badge: a hexagon with its arms.
-pub fn levels(painter: &Painter, rect: Rect, color: Color32) {
-    lines(
-        painter,
-        rect,
-        (48.0, 48.0),
-        color,
-        &[
-            &[(24.0, 14.0), (32.7, 19.0), (32.7, 29.0), (24.0, 34.0), (15.3, 29.0), (15.3, 19.0), (24.0, 14.0)],
-            &[(24.0, 14.0), (24.0, 2.0)],
-            &[(32.7, 19.0), (43.0, 13.0)],
-            &[(32.7, 29.0), (43.0, 35.0)],
-            &[(24.0, 34.0), (24.0, 46.0)],
-            &[(15.3, 29.0), (5.0, 35.0)],
-            &[(15.3, 19.0), (5.0, 13.0)],
-        ],
-    );
+pub fn foreman(painter: &Painter, rect: Rect, alpha: f32) {
+    let id = Id::unique("hunter-foreman");
+    let texture = painter.ctx().data(|d| d.get_temp::<TextureHandle>(id)).unwrap_or_else(|| {
+        let picture = eframe::icon_data::from_png_bytes(FOREMAN).expect("the foreman's picture is a PNG");
+        let size = [picture.width as usize, picture.height as usize];
+        let image = ColorImage::from_rgba_unmultiplied(size, &picture.rgba);
+        let options = TextureOptions { mipmap_mode: Some(TextureFilter::Linear), ..TextureOptions::LINEAR };
+        let texture = painter.ctx().load_texture("hunter-foreman", image, options);
+        painter.ctx().data_mut(|d| d.insert_temp(id, texture.clone()));
+        texture
+    });
+    let size = texture.size_vec2();
+    let size = size * (rect.width() / size.x).min(rect.height() / size.y);
+    let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    painter.image(texture.id(), Rect::from_center_size(rect.center(), size), whole, Color32::WHITE.gamma_multiply(alpha));
 }
 
 /// A jar with its lid.

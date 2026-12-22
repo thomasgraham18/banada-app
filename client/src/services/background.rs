@@ -14,19 +14,46 @@
 //! Everything here is Windows only; elsewhere these do nothing, so the rest
 //! of the app (and its tests) doesn't need to care.
 
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
+use std::{
+    path::Path,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
 };
 
+use banada_core::appdirs::Mode;
 use eframe::egui;
 
 /// The command-line switch that starts Banada hidden in the tray.
 pub const TRAY_ARG: &str = "--tray";
 
-/// Started with `--tray` (at sign-in): begin hidden.
+/// Started with `--tray` (at sign-in): begin hidden. Never without a tray
+/// icon to come back from.
 pub fn started_in_tray() -> bool {
-    std::env::args().any(|a| a == TRAY_ARG)
+    has_tray() && std::env::args().any(|a| a == TRAY_ARG)
+}
+
+/// May this copy put an icon by the clock? Windows remembers one entry in its
+/// taskbar settings for every exe path that ever did, so test copies don't:
+/// theirs close for real when the window is closed.
+pub fn has_tray() -> bool {
+    !cfg!(any(debug_assertions, feature = "ui-testing"))
+        && crate::services::dirs::get().is_some_and(|d| {
+            std::env::current_exe().is_ok_and(|exe| stays_put(d.mode(), &exe, &std::env::temp_dir()))
+        })
+}
+
+/// An installed copy, or a portable one that is someone's own: still called
+/// `banada.exe` and not in the temporary folder.
+fn stays_put(mode: Mode, exe: &Path, temp: &Path) -> bool {
+    match mode {
+        Mode::Installed => true,
+        Mode::Portable => {
+            exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case("banada.exe")) && !exe.starts_with(temp)
+        }
+        Mode::Loose => false,
+    }
 }
 
 /// Raised by another Banada start, a pop-up click or the tray: show the window.
@@ -147,6 +174,9 @@ mod imp {
 
     impl Tray {
         pub fn new(ctx: &egui::Context) -> Option<Tray> {
+            if !has_tray() {
+                return None;
+            }
             let menu = Menu::new();
             let open = MenuItem::new("Open Banada", true, None);
             let check = MenuItem::new("Check for new versions", true, None);
@@ -345,6 +375,17 @@ pub fn pop_up(settings: &super::settings::Settings, title: &str, body: &str, sho
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_copies_get_no_tray_icon() {
+        let temp = Path::new("temp");
+        let has = |mode, exe: &str| stays_put(mode, Path::new(exe), temp);
+        assert!(has(Mode::Installed, "programs/banada.exe"));
+        assert!(has(Mode::Portable, "usb/Banada.exe"));
+        assert!(!has(Mode::Portable, "temp/run/banada.exe"));
+        assert!(!has(Mode::Portable, "usb/banada-shot.exe"));
+        assert!(!has(Mode::Loose, "target/release/banada.exe"));
+    }
 
     #[test]
     fn do_not_disturb_stops_a_pop_up() {

@@ -467,12 +467,13 @@ pub fn shells(ui: &mut egui::Ui, save: &IglooSave) {
     amount(ui.painter(), rect.left_center(), 22.0, igloo_art::paint_shell, &save.shown().count(), kit::pal::warm_white());
 }
 
+pub use levels::{card as level_card, Press as LevelPress};
 pub use market::{name_frame, trail};
 pub use stall::{paint_home as paint_stall, Scene as StallScene};
 
 /// The pages the buddy's things are on. The menu has a tile for each after
-/// the buddy itself, in this order; Igloo 21 and Hold'em are in Mr. Walrus's
-/// game room (`IN_THE_ROOM`). A game at the shared table is not a place: it
+/// the buddy itself, in this order, but for those in Mr. Walrus's game room
+/// (`IN_THE_ROOM`) and Levels, which is on the buddy's own page. A game at the shared table is not a place: it
 /// is a `Look` line with a picture in `room/screens.rs`, and nothing else.
 pub const PLACES: [(Page, &str, &str); 9] = [
     (Page::GameNight, "Mr. Walrus's game room", "Games with the boys"),
@@ -488,14 +489,14 @@ pub const PLACES: [(Page, &str, &str); 9] = [
 
 /// How tall every title row is, so that the menu under it stays where it is
 /// from one place to the next.
-const TITLE_HEIGHT: f32 = 96.0;
+const TITLE_HEIGHT: f32 = 72.0;
 /// The same in a low window, where a table's buttons need the room.
-const TITLE_HEIGHT_LOW: f32 = 70.0;
+const TITLE_HEIGHT_LOW: f32 = 60.0;
 
 /// A place's small line and its name, with `right` at the far end.
 pub fn title_row(ui: &mut egui::Ui, eyebrow: &str, title: &str, right: impl FnOnce(&mut egui::Ui)) {
     let top = ui.cursor().top();
-    let (tall, lettering) = if ui.clip_rect().height() < 700.0 { (TITLE_HEIGHT_LOW, 34.0) } else { (TITLE_HEIGHT, 46.0) };
+    let (tall, lettering) = if ui.clip_rect().height() < 700.0 { (TITLE_HEIGHT_LOW, 30.0) } else { (TITLE_HEIGHT, 36.0) };
     kit::split_row(
         ui,
         |ui| {
@@ -520,12 +521,12 @@ fn header(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &Iglo
 /// The same, with what the purse just gained or lost beside it.
 pub(in crate::shell) fn header_with(ui: &mut egui::Ui, here: Page, eyebrow: &str, title: &str, save: &IglooSave, who: &Who, change: Option<&(String, Color32)>) -> Option<Nav> {
     title_row(ui, eyebrow, title, |ui| {
-        ui.add_space(space::M);
+        ui.add_space(space::S);
         purse(ui, save, change);
     });
     let nav = menu(ui, here, who);
     // The game room's pages have the strip too, and their tables need the room.
-    ui.add_space(if IN_THE_ROOM.contains(&here) { space::S } else { space::L });
+    ui.add_space(space::S);
     nav
 }
 
@@ -563,7 +564,7 @@ fn place_color(page: Page) -> Color32 {
 }
 
 /// Mr. Walrus's game room and the games with pages of their own inside it.
-const IN_THE_ROOM: [Page; 3] = [Page::GameNight, Page::Igloo21, Page::Holdem];
+const IN_THE_ROOM: [Page; 5] = [Page::GameNight, Page::Igloo21, Page::Holdem, Page::PolarPulse, Page::SnowRun];
 
 /// Set on the context when "All games" was pressed, for the game room to show
 /// its list rather than the table it was at.
@@ -579,32 +580,40 @@ const WIDE_MENU: f32 = 760.0;
 
 /// How tall the menu's tiles are.
 fn tile_height(width: f32) -> f32 {
-    if width < WIDE_MENU { 72.0 } else { 104.0 }
+    if width < WIDE_MENU { 68.0 } else { 86.0 }
 }
 
 /// The buddy and its places in one menu, the same on each of them: a click
 /// swaps what is under it. A row of picture tiles, the buddy's by its name
 /// and in its own colour; the shops are a group apart on the right, and the
-/// Snow Market is only listed once it is open. In the game room a slim strip
-/// under the tiles goes between its games.
+/// Snow Market is only listed once it is open. On a game in the game room a
+/// slim strip under the tiles goes to its other games; the room itself lists
+/// them all.
 pub(in crate::shell) fn menu(ui: &mut egui::Ui, here: Page, who: &Who) -> Option<Nav> {
     let places: Vec<(Page, &str)> = std::iter::once((Page::Buddy, who.name.as_str()))
-        .chain(PLACES.iter().map(|(page, name, _)| (*page, *name)).filter(|(page, _)| !matches!(page, Page::Igloo21 | Page::Holdem)))
+        .chain(PLACES.iter().map(|(page, name, _)| (*page, *name)).filter(|(page, _)| *page != Page::Levels && (*page == Page::GameNight || !IN_THE_ROOM.contains(page))))
         .filter(|(page, _)| *page != Page::SnowMarket || who.opened.has(*page))
         .collect();
     let shops = places.iter().filter(|(page, _)| matches!(page, Page::Pantry | Page::SnowMarket)).count();
-    let lit = if IN_THE_ROOM.contains(&here) || here == Page::Fair { Page::GameNight } else { here };
+    let lit = match here {
+        Page::Fair => Page::GameNight,
+        // Levels is part of the buddy's own page.
+        Page::Levels => Page::Buddy,
+        _ if IN_THE_ROOM.contains(&here) => Page::GameNight,
+        _ => here,
+    };
 
     let width = ui.available_width();
     let height = tile_height(width);
     let low = width < WIDE_MENU;
     let (gap, apart) = if low { (6.0, 16.0) } else { (8.0, 40.0) };
     let n = places.len() as f32;
-    let each = ((width - gap * (n - 2.0) - apart) / n).floor().min(150.0);
+    let each = ((width - gap * (n - 2.0) - apart) / n).floor().min(176.0);
     let labels: Vec<&str> = places.iter().map(|&(page, name)| if low && page == Page::GameNight { "Game room" } else { name }).collect();
-    let (size, names) = tile_names(ui, &labels, each - 6.0, if low { 10.0 } else { 11.5 });
-    // Room for two lines of a name.
-    let under = (size * 2.0 * 1.3).ceil() + if low { 3.0 } else { 7.0 };
+    let (size, names) = tile_names(ui, &labels, each - 6.0, if low { 10.0 } else { 10.5 });
+    // Room for as many lines as the longest name takes.
+    let lines = names.iter().map(|g| g.rows.len()).max().unwrap_or(1) as f32;
+    let under = (size * lines * 1.3).ceil() + if low { 7.0 } else { 13.0 };
 
     let (all, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let mut nav = None;
@@ -634,16 +643,15 @@ pub(in crate::shell) fn menu(ui: &mut egui::Ui, here: Page, who: &Who) -> Option
             painter.rect_stroke(rect, 0, Stroke::new(1.0, color.gamma_multiply(if hot { 0.8 } else { 0.45 * alpha })), egui::StrokeKind::Inside);
         }
         let art = Rect::from_min_max(rect.min + vec2(6.0, if low { 4.0 } else { 8.0 }), pos2(rect.right() - 6.0, rect.bottom() - under));
+        let art = art.shrink(press_give(ui, &response, enabled && ui.style().animation_time > 0.0));
+        let painter = ui.painter();
         let line = color.gamma_multiply(alpha);
         // Line drawings are kept a little inside what a buddy fills.
         let small = art.shrink2(vec2(if low { 4.0 } else { 14.0 }, if low { 3.0 } else { 9.0 }));
         match page {
             Page::Buddy => pictures::buddy_tile(painter, art, &who.dressed, alpha),
-            Page::GameNight => pictures::walrus(painter, art, alpha),
-            Page::PolarPulse => pictures::polar_pulse(painter, small, line),
-            Page::SnowRun => pictures::snow_run(painter, small, line),
-            Page::Bricks => pictures::bricks(painter, small, line),
-            Page::Levels => pictures::levels(painter, small, line),
+            Page::GameNight => pictures::walrus(painter, art.shrink2(vec2(0.0, 3.0)), alpha),
+            Page::Bricks => pictures::foreman(painter, art, alpha),
             Page::Pantry => pictures::pantry(painter, small, line),
             _ => pictures::market(painter, small, line),
         }
@@ -672,19 +680,20 @@ pub(in crate::shell) fn menu(ui: &mut egui::Ui, here: Page, who: &Who) -> Option
         }
     }
 
-    if IN_THE_ROOM.contains(&here) {
+    if IN_THE_ROOM.contains(&here) && here != Page::GameNight {
         ui.add_space(space::S);
-        let items = [("All games", Page::GameNight), ("Igloo 21", Page::Igloo21), ("Igloo Hold'em", Page::Holdem)].map(|(label, page)| {
+        let games = [("All games", Page::GameNight), ("Igloo 21", Page::Igloo21), ("Igloo Hold'em", Page::Holdem), ("Polar Pulse", Page::PolarPulse), ("Snow Run", Page::SnowRun)];
+        let items = games.map(|(label, page)| {
             let hint = PLACES.iter().find(|(p, ..)| *p == page && page != Page::GameNight).map(|(_, _, about)| (*about).to_owned());
             kit::MenuItem { label, color: place_color(page), enabled: who.opened.has(page), hint }
         });
-        let chosen = IN_THE_ROOM.iter().position(|p| *p == here).unwrap_or(0);
+        let chosen = games.iter().position(|(_, p)| *p == here).unwrap_or(0);
         if let Some(i) = kit::menu(ui, &items, chosen, 0) {
-            if IN_THE_ROOM[i] == Page::GameNight {
+            if games[i].1 == Page::GameNight {
                 ui.data_mut(|d| d.insert_temp(egui::Id::unique(ALL_GAMES), true));
             }
-            if IN_THE_ROOM[i] != here {
-                nav = Some(Nav::Go(IN_THE_ROOM[i]));
+            if games[i].1 != here {
+                nav = Some(Nav::Go(games[i].1));
             }
         }
     }
@@ -715,6 +724,18 @@ fn tile_names(ui: &egui::Ui, names: &[&str], width: f32, largest: f32) -> (f32, 
 fn centred(painter: &Painter, at: Pos2, words: &str, size: f32, color: Color32, spacing: f32) {
     let galley = painter.layout_job(kit::spaced_job(&words.to_uppercase(), mono(size), color, spacing));
     painter.galley(at - galley.size() / 2.0, galley, color);
+}
+
+/// How much a tile's picture draws in while it is held down, and how it
+/// lifts under the pointer: below nothing is a lift. `moves`: things may move.
+fn press_give(ui: &egui::Ui, response: &Response, moves: bool) -> f32 {
+    if !moves {
+        return 0.0;
+    }
+    let held = response.is_pointer_button_down_on();
+    let lift = ui.ctx().animate_bool_with_time(response.id.with("lift"), response.hovered(), 0.12);
+    let give = ui.ctx().animate_bool_with_time(response.id.with("give"), held, 0.08);
+    5.0 * give - 2.0 * lift
 }
 
 /// An outlined box that can be picked: lit when `on`.
@@ -863,7 +884,7 @@ mod tests {
         kit::setup(&ctx);
         let settings = settings();
         // The page's width at the smallest window and the usual one.
-        for (width, height) in [(620.0, 72.0), (940.0, 104.0)] {
+        for (width, height) in [(620.0, 68.0), (940.0, 86.0)] {
             let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, 600.0))), ..Default::default() };
             let mut used = 0.0;
             ctx.run_ui(input, |ui| {

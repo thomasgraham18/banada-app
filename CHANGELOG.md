@@ -22,7 +22,27 @@ Semantic Versioning.
   lines at a time on Home. What you have heard is kept on your buddy's page.
 - **Around the village:** Mr. Walrus drops a hint now and then at his tables, and Nana Moss in the Pantry and Pip
   at the Snow Market have something to say when you walk in.
-- **The keeper:** the village has a keeper who walks the lanterns every night. Everybody has a different name for her.
+- **The keeper:** meet Ellie Mae, on Home. She walks the lanterns in the evening and at night and sleeps by day.
+  Give her a belly rub. Everybody has a different name for her.
+- **The foreman:** Brick by Brick has a foreman. He sits on the wall, says nothing, and everybody works harder.
+
+### Changed
+- **Brick by Brick:** Mr. Walrus's ledger is now "Double your shells, forever", with the price in its own box and a Buy button.
+- **Brick by Brick:** "Today's order" is now "Daily bonus" and says it fills itself. The Thaw says plainly what you lose and keep.
+- **Igloo 21:** the house rules are one short line each, not one long paragraph.
+- **The icon by the clock:** its explanation says what the amber dot means and how to find the icon.
+- **Plainer words** around the app: the Pantry's treat jar, Polar Pulse's checkpoints, Settings, the Snow Market and more.
+
+### Fixed
+- Updating no longer moves your desktop shortcuts, drops taskbar pins or brings back a shortcut you deleted.
+- Test copies no longer leave their own entry in Windows' taskbar settings.
+
+### Changed
+- **Buddy and games pages:** your level is now beside your buddy's traits, with a button to level up. Igloo 21,
+  Hold'em, chess, Polar Pulse and Snow Run are at the top of Mr. Walrus's game room, and Brick by Brick's tile has
+  Hunter as its foreman. The story has its own tab.
+- **Less scrolling:** Banada opens bigger where your screen allows, remembers the size you make it, and uses the
+  room of a wide screen.
 
 ### Behind the scenes
 - Banada Bot can answer a friend as their buddy when they mention it. Off until the owner turns it on in Discord.
