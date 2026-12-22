@@ -680,7 +680,7 @@ impl GameRoom {
                         let label = match () {
                             _ if room.your.is_some() && room.your.is_some_and(|s| room.turn.contains(&s)) => "Your move".to_owned(),
                             _ if room.your.is_some() => "Open".to_owned(),
-                            _ if !room.started => buy.map_or_else(|| "Join".to_owned(), |n| pot::sit_label(desk.igloo.get(), n)),
+                            _ if !room.started => buy.map_or("Join", |_| pot::SIT).to_owned(),
                             _ => "Watch".to_owned(),
                         };
                         let may = room.your.is_some() || !room.started || room.view.is_some();
@@ -791,13 +791,15 @@ impl GameRoom {
             if slow {
                 pot::note(ui, "A game over days is for fun only.");
             }
+            if stake > 0 {
+                pot::note(ui, &format!("You bet {}.", pot::quote(desk.igloo.get(), stake)));
+            }
             ui.horizontal_wrapped(|ui| {
-                let label = if stake > 0 { format!("Open a table, {}", pot::quote(desk.igloo.get(), stake)) } else { "Open a table".to_owned() };
                 let can = match stake {
                     0 => self.service.is_some(),
                     n => !slow && self.free() && self.off(desk.igloo.get(), n).is_none(),
                 };
-                if kit::primary_button(ui, &label, can) {
+                if kit::primary_button(ui, "Open a table", can) {
                     self.open_table(desk.igloo, kind, stake, options.clone());
                     ui.ctx().request_repaint();
                 }
@@ -866,8 +868,8 @@ impl GameRoom {
                 }
             } else if room.your.is_none() {
                 let why = room.stake.and_then(|n| self.off(desk.igloo.get(), n));
-                let label = room.stake.map_or_else(|| "Join".to_owned(), |n| pot::sit_label(desk.igloo.get(), n));
-                if kit::primary_button(ui, &label, room.stake.is_none() || (why.is_none() && self.free())) {
+                let label = room.stake.map_or("Join", |_| pot::SIT);
+                if kit::primary_button(ui, label, room.stake.is_none() || (why.is_none() && self.free())) {
                     self.sit(desk.igloo, &room);
                     ui.ctx().request_repaint();
                 }
