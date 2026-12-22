@@ -16,7 +16,7 @@ use banada_core::{
 use banada_ui::{
     self as kit,
     motion::{self, Moving},
-    Side,
+    neon,
 };
 use eframe::egui::{self, vec2, RichText, Sense, TextureHandle, TextureOptions};
 
@@ -30,6 +30,8 @@ pub struct StallUi {
     editing: Option<String>,
     /// "Publish" was pressed: the question is open.
     asking: bool,
+    /// "Yes, publish" was pressed up top.
+    publish: bool,
     /// When the list was published before the last press, so the form can be
     /// cleared once it has gone through.
     sent: Option<u64>,
@@ -166,14 +168,15 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(8.0);
     }
     let mut act = None;
-    let cards = [(false, Side::Left), (true, Side::Right)];
-    kit::board(ui, 0.5, &cards, |ui, form_card| {
-        if form_card {
-            draw_form(ui, state, &site, pack.as_ref(), busy, &mut act);
-        } else {
-            draw_list(ui, state, &site, pack.as_ref(), busy, &mut act);
-        }
+    let parts = [neon::column(1.0, 0), neon::column(1.1, 0), neon::column(1.1, 1)];
+    neon::columns(ui, &parts, |ui, part| match part {
+        0 => draw_list(ui, state, &site, pack.as_ref(), busy, &mut act),
+        1 => draw_form(ui, state, &site, pack.as_ref(), &mut act),
+        _ => preview(ui, state, &site, pack.as_ref()),
     });
+    if std::mem::take(&mut state.publish) {
+        act = Some(Act::Publish);
+    }
     match act {
         Some(Act::New) => (state.form, state.editing, state.asking, state.sent) = (Form::default(), None, false, None),
         Some(Act::Edit(id)) => {
@@ -223,34 +226,115 @@ fn draw_list(ui: &mut egui::Ui, state: &StallUi, site: &Path, pack: Option<&Pack
             let none = if pack.is_none() && site.join("stall.json").exists() { "The list on your site can't be read." } else { "Nothing yet." };
             ui.label(RichText::new(none).color(kit::pal::muted()));
         }
-        for thing in things {
-            ui.push_id(&thing.id, |ui| {
-                // Moves only under the pointer: a whole list would be restless.
-                let row = egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 60.0));
-                let hovered = ui.rect_contains_pointer(row);
-                ui.horizontal(|ui| {
-                    let made = texture(ui.ctx(), &thing.sha256, || stall::picture(site, thing));
-                    show_picture(ui, made.as_ref(), vec2(52.0, 52.0), moving(thing), hovered, 8.0);
-                    ui.add_space(8.0);
-                    ui.vertical(|ui| {
-                        let name = if state.editing.as_ref() == Some(&thing.id) { ACCENT } else { kit::pal::text() };
-                        ui.label(RichText::new(&thing.name).font(bold(14.0)).color(name));
-                        let from = thing.from.as_ref().map_or_else(String::new, |d| format!(" · from {d}"));
-                        ui.label(RichText::new(format!("{}{from}", thing.price.count())).color(kit::pal::text_body()));
-                        ui.horizontal(|ui| {
-                            let (word, color) = if thing.off { ("OFF", kit::pal::muted()) } else { ("ON", kit::pal::mint()) };
-                            ui.label(RichText::new(word).font(mono(11.0)).color(color));
-                            if kit::small_button(ui, if thing.off { "Put back" } else { "Take off" }, !busy) {
-                                *act = Some(Act::SetOff(thing.id.clone(), !thing.off));
-                            }
-                            if kit::small_button(ui, "Edit", !busy) {
-                                *act = Some(Act::Edit(thing.id.clone()));
-                            }
-                        });
-                    });
-                });
+        for thing in things.iter().filter(|t| !t.off) {
+            thing_row(ui, state, site, thing, busy, act);
+        }
+        let off: Vec<&Thing> = things.iter().filter(|t| t.off).collect();
+        if !off.is_empty() {
+            neon::fold(ui, "taken-off", "Taken off", &off.len().to_string(), false, |ui| {
+                for thing in off {
+                    thing_row(ui, state, site, thing, busy, act);
+                }
             });
-            ui.add_space(6.0);
+        }
+    });
+}
+
+fn thing_row(ui: &mut egui::Ui, state: &StallUi, site: &Path, thing: &Thing, busy: bool, act: &mut Option<Act>) {
+    ui.push_id(&thing.id, |ui| {
+        // Moves only under the pointer: a whole list would be restless.
+        let row = egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 56.0));
+        let hovered = ui.rect_contains_pointer(row);
+        kit::split_row(
+            ui,
+            |ui| {
+                let made = texture(ui.ctx(), &thing.sha256, || stall::picture(site, thing));
+                show_picture(ui, made.as_ref(), vec2(52.0, 52.0), moving(thing), hovered, 8.0);
+                ui.add_space(8.0);
+                ui.vertical(|ui| {
+                    let name = if state.editing.as_ref() == Some(&thing.id) { ACCENT } else { kit::pal::text() };
+                    ui.label(RichText::new(&thing.name).font(bold(14.0)).color(name));
+                    let from = thing.from.as_ref().map_or_else(String::new, |d| format!(" · from {d}"));
+                    ui.label(RichText::new(format!("{}{from}", thing.price.count())).color(kit::pal::text_body()));
+                });
+            },
+            |ui| {
+                // Right to left.
+                if kit::small_button(ui, if thing.off { "Put back" } else { "Take off" }, !busy) {
+                    *act = Some(Act::SetOff(thing.id.clone(), !thing.off));
+                }
+                if kit::small_button(ui, "Edit", !busy) {
+                    *act = Some(Act::Edit(thing.id.clone()));
+                }
+            },
+        );
+        neon::rule(ui);
+    });
+}
+
+/// What the form still lacks before it can be published.
+fn missing(state: &StallUi, pack: Option<&Pack>) -> Option<&'static str> {
+    let edited = state.editing.as_ref().and_then(|id| pack.and_then(|p| p.thing(id)));
+    state.form.words().err().or_else(|| (edited.is_none() && state.form.picked.is_none()).then_some("It needs a picture."))
+}
+
+/// The page's one coral button, up beside its title. It asks once more.
+pub fn publish_button(app: &mut App, ui: &mut egui::Ui) {
+    let Some(site) = app.ws.as_ref().map(|ws| ws.site()) else { return };
+    let pack = stall::published(&site);
+    let busy = app.busy.is_some();
+    let state = &mut app.buddies_ui.stall;
+    let edits = state.editing.is_some();
+    let lacks = missing(state, pack.as_ref());
+    if lacks.is_some() {
+        state.asking = false;
+    }
+    let ready = lacks.is_none() && !busy;
+    if state.asking {
+        // Right to left: the coral one stays where the first press was.
+        if primary_button(ui, "Yes, publish", ready) {
+            state.publish = true;
+        }
+        if kit::small_button(ui, "Cancel", true) {
+            state.asking = false;
+        }
+    } else if primary_button(ui, if edits { "Publish the change…" } else { "Publish…" }, ready) {
+        state.asking = true;
+    }
+}
+
+/// The thing as a friend gets it.
+fn preview(ui: &mut egui::Ui, state: &StallUi, site: &Path, pack: Option<&Pack>) {
+    let edited = state.editing.as_ref().and_then(|id| pack.and_then(|p| p.thing(id)));
+    let f = &state.form;
+    neon::panel(ui, kit::pal::cyan(), |ui| {
+        neon::heading(ui, "What friends see", |_| ());
+        let made = match edited {
+            Some(thing) => texture(ui.ctx(), &thing.sha256, || stall::picture(site, thing)),
+            None => f.picked.as_ref().and_then(|p| texture(ui.ctx(), &Sha256::of_bytes(&p.bytes), || Some(p.picture.clone()))),
+        };
+        let wide = ui.available_width().min(380.0);
+        ui.vertical_centered(|ui| {
+            let motion = Moving {
+                movement: f.movement(),
+                sky: edited.map_or(f.sky, |t| t.place() == Some(Place::Sky)),
+                phase: edited.map_or(0.0, |t| motion::phase(&t.id)),
+            };
+            show_picture(ui, made.as_ref(), vec2(wide, wide * 0.4), motion, true, 11.0);
+            let name = if f.name.trim().is_empty() { "Its name" } else { f.name.trim() };
+            ui.label(RichText::new(name).font(bold(16.0)).color(kit::pal::warm_white()));
+            ui.label(RichText::new(f.about.trim()).font(regular(12.5)).color(kit::pal::text()));
+            let price = Shells::typed(&f.number, f.step).filter(|p| !p.is_zero());
+            let words = price.map_or_else(|| "Buy".to_owned(), |p| format!("Buy · {} {}", p.short(), if p == 1u32 { "shell" } else { "shells" }));
+            kit::secondary_button(ui, &words, true);
+        });
+        ui.add_space(8.0);
+        if let Some(missing) = missing(state, pack) {
+            neon::note(ui, missing);
+        } else if state.asking {
+            ui.label(RichText::new("Friends see this within the hour.").color(kit::pal::amber()));
+        } else {
+            neon::note(ui, "Publish it with the button up top.");
         }
     });
 }
@@ -290,7 +374,7 @@ fn place(ui: &mut egui::Ui, sky: &mut bool) {
     });
 }
 
-fn draw_form(ui: &mut egui::Ui, state: &mut StallUi, site: &Path, pack: Option<&Pack>, busy: bool, act: &mut Option<Act>) {
+fn draw_form(ui: &mut egui::Ui, state: &mut StallUi, site: &Path, pack: Option<&Pack>, act: &mut Option<Act>) {
     let edited = state.editing.as_ref().and_then(|id| pack.and_then(|p| p.thing(id)));
     let title = if edited.is_some() { "Change a thing" } else { "Add a thing" };
     let (another, ()) = layout::card(ui, title, |ui| edited.is_some() && kit::small_button(ui, "Add a new one instead", true), |ui| {
@@ -352,49 +436,6 @@ fn draw_form(ui: &mut egui::Ui, state: &mut StallUi, site: &Path, pack: Option<&
 
         movement(ui, f);
 
-        // The card as a friend gets it.
-        ui.add_space(8.0);
-        kit::mono_label(ui, "WHAT FRIENDS SEE", 11.0, kit::pal::muted(), 0.06);
-        let made = match edited {
-            Some(thing) => texture(ui.ctx(), &thing.sha256, || stall::picture(site, thing)),
-            None => f.picked.as_ref().and_then(|p| texture(ui.ctx(), &Sha256::of_bytes(&p.bytes), || Some(p.picture.clone()))),
-        };
-        egui::Frame::new().inner_margin(12).stroke(egui::Stroke::new(1.0, ACCENT.gamma_multiply(0.45))).show(ui, |ui| {
-            ui.set_width(220.0);
-            let preview = Moving {
-                movement: f.movement(),
-                sky: edited.map_or(f.sky, |t| t.place() == Some(Place::Sky)),
-                phase: edited.map_or(0.0, |t| motion::phase(&t.id)),
-            };
-            show_picture(ui, made.as_ref(), vec2(220.0, 82.0), preview, true, 11.0);
-            let name = if f.name.trim().is_empty() { "Its name" } else { f.name.trim() };
-            ui.label(RichText::new(name).font(bold(15.0)).color(kit::pal::warm_white()));
-            ui.label(RichText::new(f.about.trim()).font(regular(12.5)).color(kit::pal::text()));
-            let price = Shells::typed(&f.number, f.step).filter(|p| !p.is_zero());
-            let words = price.map_or_else(|| "Buy".to_owned(), |p| format!("Buy · {} {}", p.short(), if p == 1u32 { "shell" } else { "shells" }));
-            kit::secondary_button(ui, &words, true);
-        });
-        ui.add_space(8.0);
-
-        let missing = f.words().err().or_else(|| (edited.is_none() && f.picked.is_none()).then_some("It needs a picture."));
-        if let Some(missing) = missing {
-            state.asking = false;
-            ui.label(RichText::new(missing).color(kit::pal::muted()));
-        }
-        let ready = missing.is_none() && !busy;
-        if state.asking {
-            ui.label(RichText::new("Friends see this within the hour.").color(kit::pal::amber()));
-            ui.horizontal(|ui| {
-                if primary_button(ui, "Yes, publish", ready) {
-                    *act = Some(Act::Publish);
-                }
-                if kit::small_button(ui, "Cancel", true) {
-                    state.asking = false;
-                }
-            });
-        } else if primary_button(ui, if edited.is_some() { "Publish the change…" } else { "Publish…" }, ready) {
-            state.asking = true;
-        }
     });
     if another {
         *act = Some(Act::New);
