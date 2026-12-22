@@ -83,7 +83,7 @@ pub fn paint_hut(painter: &Painter, foot: Pos2, width: f32, lamp: Option<Color32
     sticker::paint_in(painter, rect, what, Pose { alpha, ..Pose::default() });
     if let Some(color) = lamp {
         // Low in the doorway.
-        let at = rect.min + vec2(0.478, 0.77) * size;
+        let at = rect.min + vec2(0.562, 0.78) * size;
         paint_warmth(painter, Rect::from_center_size(at, Vec2::splat(width * 0.26)), color, 0.9, alpha);
         painter.circle_filled(at, (width * 0.022).max(1.4), color.gamma_multiply(alpha));
     }

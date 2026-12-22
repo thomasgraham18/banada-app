@@ -425,7 +425,11 @@ pub fn paint_moment(painter: &Painter, rect: Rect, moment: Moment, d: &Dressed) 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Walrus {
     Calm,
-    /// It lost, and doesn't mind.
+    /// It deals cards.
+    Dealing,
+    /// It lost.
+    Groaning,
+    /// Somebody won, and not from it.
     Pleased,
     /// A blackjack across the table.
     Surprised,
@@ -478,12 +482,41 @@ pub fn paint_tusk(painter: &Painter, foot: Pos2, height: f32) {
     painter.line_segment([at(0.06, 0.2), at(0.50, 0.2)], Stroke::new(line, crate::pal::amber()));
 }
 
+impl Walrus {
+    /// What it does about it, one move after the other.
+    fn acts(self) -> &'static [&'static str] {
+        match self {
+            Walrus::Calm | Walrus::Thinking => &[],
+            Walrus::Dealing => &["deal"],
+            Walrus::Groaning => &["groan", "count"],
+            Walrus::Pleased => &["pleased", "count"],
+            Walrus::Surprised => &["surprised", "nod"],
+            Walrus::Winking => &["wink", "count"],
+        }
+    }
+
+    /// The move it is in after `since` seconds, and how far. `None`: all done.
+    fn acting(self, mut since: f64) -> Option<(&'static str, f64)> {
+        let figure = crate::model_files::villager(crate::model_files::Villager::Walrus)?;
+        for clip in self.acts() {
+            let length = f64::from(figure.moves.length(clip)?);
+            if since < length {
+                return Some((clip, since.max(0.0)));
+            }
+            since -= length;
+        }
+        None
+    }
+}
+
 /// Mr. Walrus behind its table, whose edge is `foot`'s height: what is under
 /// the edge is hidden. It moves when `pose.play` says how late it is.
 pub fn paint_walrus(painter: &Painter, foot: Pos2, width: f32, face: Walrus, pose: Pose) {
     // Without movement: the moment of the move that shows the face best.
     let (clip, still) = match face {
         Walrus::Calm => ("idle", 0.0),
+        Walrus::Dealing => ("idle", 0.0),
+        Walrus::Groaning => ("groan", 1.2),
         Walrus::Pleased => ("pleased", 0.7),
         Walrus::Surprised => ("surprised", 0.4),
         Walrus::Winking => ("wink", 0.5),
@@ -491,20 +524,19 @@ pub fn paint_walrus(painter: &Painter, foot: Pos2, width: f32, face: Walrus, pos
     };
     let (clip, t) = match pose.play {
         None => (clip, still),
-        // Each face from its start when it comes up, then now and then again.
         Some((_, now)) => {
-            let since = painter.ctx().data_mut(|d| {
+            let (face, since) = painter.ctx().data_mut(|d| {
                 let held = d.get_temp_mut_or(Id::unique("walrus-face"), (face, now));
-                if held.0 != face || now < held.1 {
+                // What it began, it finishes, unless something new happens.
+                let done = held.0.acting(now - held.1).is_none();
+                if now < held.1 || held.0 != face && (face != Walrus::Calm || done) {
                     *held = (face, now);
                 }
-                now - held.1
+                (held.0, now - held.1)
             });
-            let round = since % 6.0;
             match face {
-                Walrus::Calm | Walrus::Thinking => (clip, since),
-                _ if round < 1.5 => (clip, round),
-                _ => ("idle", now),
+                Walrus::Thinking => ("think", since),
+                _ => face.acting(since).unwrap_or(("idle", now)),
             }
         }
     };
@@ -650,5 +682,20 @@ pub(crate) mod tests {
             assert_eq!(item.is_worn(), worn(*item).is_some(), "{item:?}");
             assert_ne!(sticker_of(*item).is_some(), picture(*item).is_some(), "{item:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod walrus_tests {
+    use super::Walrus;
+
+    #[test]
+    fn mr_walrus_has_every_move_and_does_them_in_order() {
+        for face in [Walrus::Dealing, Walrus::Groaning, Walrus::Pleased, Walrus::Surprised, Walrus::Winking] {
+            let mut done: Vec<&str> = (0..2000).map_while(|n| face.acting(f64::from(n) / 100.0)).map(|(clip, _)| clip).collect();
+            done.dedup();
+            assert_eq!(done, face.acts(), "{face:?}");
+        }
+        assert_eq!(Walrus::Calm.acting(0.0), None);
     }
 }

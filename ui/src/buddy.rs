@@ -8,7 +8,7 @@ use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    aura::paint_aura,
+    aura::paint_glow,
     buddy3d,
     buddy_art as art,
     sprite::{self, hex, Play, Pose},
@@ -246,16 +246,16 @@ pub fn paint_buddy(painter: &Painter, d: &Dressed, foot: Pos2, size: f32, pose: 
     if d.night {
         paint_around(painter, square(foot, size), pose, None, 1.0, 1.0);
     }
-    paint_body(painter, d, foot, size, pose);
+    paint_body(painter, d, foot, size, pose, None);
 }
 
 fn square(foot: Pos2, size: f32) -> Rect {
     Rect::from_min_size(pos2(foot.x - size / 2.0, foot.y - size), Vec2::splat(size))
 }
 
-fn paint_body(painter: &Painter, d: &Dressed, foot: Pos2, size: f32, pose: Pose) {
+fn paint_body(painter: &Painter, d: &Dressed, foot: Pos2, size: f32, pose: Pose, aura: Option<Option<f64>>) {
     let rect = square(foot, size);
-    if !buddy3d::paint(painter, d, rect, pose) {
+    if !buddy3d::paint(painter, d, rect, pose, aura) {
         paint_ice(painter, rect.shrink(size * 0.1), 0, pose);
     }
 }
@@ -271,14 +271,14 @@ pub fn feet(size: f32) -> f32 {
 pub fn paint_stage(painter: &Painter, d: &Dressed, foot: Pos2, size: f32, pose: Pose, time: Option<f64>) {
     let own = size * d.relative_size();
     if let Some(aura) = &d.buddy.aura {
-        paint_aura(painter, aura, foot, own, pose.alpha, time, d.stage == Stage::Elder || d.night);
+        paint_glow(painter, aura, foot, own, pose.alpha, d.stage == Stage::Elder || d.night);
     }
     if d.night {
         paint_around(painter, square(foot, own), pose, time, 1.0, 1.0);
     }
     // Where its picture moves, it breathes.
     let play = pose.play.or(time.map(|t| (Play::Idle, t)));
-    paint_body(painter, d, foot, own, Pose { play, ..pose });
+    paint_body(painter, d, foot, own, Pose { play, ..pose }, Some(time));
 }
 
 /// The change into a Starborn, `t` from 0 to 1: the solid line fades while
@@ -288,7 +288,7 @@ pub fn paint_reveal(painter: &Painter, d: &Dressed, foot: Pos2, size: f32, pose:
     let after = Dressed { night: true, ..*d };
     let own = size * after.relative_size();
     if let Some(aura) = &d.buddy.aura {
-        paint_aura(painter, aura, foot, own, pose.alpha, time, true);
+        paint_glow(painter, aura, foot, own, pose.alpha, true);
     }
     let ease = |x: f32| {
         let x = x.clamp(0.0, 1.0);
@@ -297,8 +297,8 @@ pub fn paint_reveal(painter: &Painter, d: &Dressed, foot: Pos2, size: f32, pose:
     let fade = ease((t - 0.08) / 0.5);
     paint_around(painter, square(foot, own), pose, time, fade, ease((t - 0.45) / 0.45));
     let before = Dressed { night: false, ..*d };
-    paint_body(painter, &before, foot, own, Pose { alpha: pose.alpha * (1.0 - fade), ..pose });
-    paint_body(painter, &after, foot, own, Pose { alpha: pose.alpha * fade, ..pose });
+    paint_body(painter, &before, foot, own, Pose { alpha: pose.alpha * (1.0 - fade), ..pose }, Some(time));
+    paint_body(painter, &after, foot, own, Pose { alpha: pose.alpha * fade, ..pose }, Some(time));
 }
 
 /// The hatch's ice block after `taps` taps (0 to 3): it cracks further and

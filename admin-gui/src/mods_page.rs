@@ -300,8 +300,8 @@ fn capitalise(s: &str) -> String {
     c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
 
-/// "Delete …? Yes, delete / Keep", saying what will be lost.
-pub fn confirm_box(ui: &mut egui::Ui, app: &App, target: &DeleteTarget) -> Option<Act> {
+/// What a delete asks, saying what will be lost.
+pub fn confirm_words(app: &App, target: &DeleteTarget) -> String {
     let is_live = |ids: &[String]| {
         ids.iter().any(|id| app.plan_for(id).is_some_and(|p| matches!(p.state, PackState::Live { .. } | PackState::Modified { .. })))
     };
@@ -318,6 +318,12 @@ pub fn confirm_box(ui: &mut egui::Ui, app: &App, target: &DeleteTarget) -> Optio
     } else {
         ""
     };
+    format!("{text}{live} Your original files are not touched.")
+}
+
+/// "Delete …? Yes, delete / Keep".
+pub fn confirm_box(ui: &mut egui::Ui, app: &App, target: &DeleteTarget) -> Option<Act> {
+    let words = confirm_words(app, target);
     let mut act = None;
     egui::Frame::new()
         .stroke(egui::Stroke::new(1.0, kit::pal::error()))
@@ -325,7 +331,7 @@ pub fn confirm_box(ui: &mut egui::Ui, app: &App, target: &DeleteTarget) -> Optio
         .inner_margin(Margin::symmetric(14, 10))
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(format!("{text}{live} Your original files are not touched.")).color(kit::pal::text()));
+                ui.label(RichText::new(words).color(kit::pal::text()));
                 if link(ui, "Yes, delete", kit::pal::error(), true) {
                     act = Some(Act::ConfirmDelete);
                 }

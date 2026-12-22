@@ -1527,7 +1527,9 @@ fn a_whole_run_of_the_hands_of_the_day() {
             server.stop();
             server = start();
             site(&server, &sam).post_answer("/buddies", &post).unwrap();
-            assert_eq!(ask(&server, &Ask::default()).0, ask(&server, &Ask::default()).0);
+            // The same twice, but for the seconds left of the day.
+            let (first, second) = (ask(&server, &Ask::default()).0, ask(&server, &Ask::default()).0);
+            assert_eq!(first, Answer { left: first.left, ..second });
             assert_eq!(ask(&server, &Ask::default()).0.round, now.round);
             restarted = true;
         }

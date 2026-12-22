@@ -5,12 +5,16 @@
 //! far apart the two are.
 //! `... -- speed`: how many frames a second twelve moving buddies get, at each
 //! Graphics setting, without waiting for the screen.
+//! With `auras` at the end, each of them in its aura.
 
 use std::time::Instant;
 
-use banada_core::buddy::{Buddy, Species, Stage};
+use banada_core::{
+    aura::{Aura, Shape},
+    buddy::{Buddy, Species, Stage},
+};
 use banada_ui::{
-    buddy::{paint_buddy, Dressed},
+    buddy::{paint_buddy, paint_stage, Dressed},
     gpu, igloo_art,
     smooth::{self, Graphics},
     sprite::{Play, Pose},
@@ -26,6 +30,19 @@ struct Check {
     /// Seconds each frame took the processor.
     work: Vec<f32>,
     level: usize,
+    auras: bool,
+}
+
+impl Check {
+    fn paint(&self, painter: &egui::Painter, n: usize, foot: egui::Pos2, size: f32, pose: Pose, time: Option<f64>) {
+        let mut d = who(n);
+        if self.auras {
+            d.buddy.aura = Some(Aura { shape: Shape::ALL[n % 4], ..Aura::of(&n.to_string()) }.tidy());
+            paint_stage(painter, &d, foot, 0.6 * size / d.relative_size(), pose, time);
+        } else {
+            paint_buddy(painter, &d, foot, size, pose);
+        }
+    }
 }
 
 fn who(n: usize) -> Dressed {
@@ -71,7 +88,7 @@ impl eframe::App for Check {
                 // At a moment both have: the processor's are twelve a second.
                 for n in 0..5 {
                     let play = Some((Play::ALL[n + 3], 0.5));
-                    paint_buddy(&painter, &who(n), pos2(110.0 + 200.0 * n as f32, 280.0 + 320.0 * row), 200.0, Pose { play, flip: n % 2 == 1, ..Pose::default() });
+                    self.paint(&painter, n, pos2(110.0 + 200.0 * n as f32, 280.0 + 320.0 * row), 200.0, Pose { play, flip: n % 2 == 1, ..Pose::default() }, None);
                 }
                 igloo_art::paint_walrus(&painter, pos2(1090.0, 280.0 + 320.0 * row), 170.0, igloo_art::Walrus::Pleased, Pose::default());
             }
@@ -88,7 +105,7 @@ impl eframe::App for Check {
         let time = ctx.input(|i| i.time);
         for n in 0..12 {
             let at = pos2(100.0 + 200.0 * (n % 6) as f32, 300.0 + 310.0 * (n / 6) as f32);
-            paint_buddy(&painter, &who(n), at, 200.0, Pose { play: Some((Play::ALL[n % 8], time)), ..Pose::default() });
+            self.paint(&painter, n, at, 200.0, Pose { play: Some((Play::ALL[n % 8], time)), ..Pose::default() }, Some(time));
         }
         self.work.push(work.elapsed().as_secs_f32());
         const WARM: u32 = 30;
@@ -113,12 +130,13 @@ impl eframe::App for Check {
 }
 
 fn main() -> eframe::Result {
+    let auras = std::env::args().any(|a| a == "auras");
     let mut args = std::env::args().skip(1);
     let out = (args.next().as_deref() == Some("compare")).then(|| args.next().unwrap_or("compare.png".into()));
     smooth::set(if out.is_some() { Graphics::Medium } else { Graphics::Potato });
     let options = eframe::NativeOptions { viewport: egui::ViewportBuilder::default().with_inner_size(SIZE), glow_options: eframe::egui_glow::GlowConfiguration { vsync: false, ..Default::default() }, ..Default::default() };
     eframe::run_native("Smooth", options, Box::new(move |cc| {
         println!("{}", unsafe { cc.gl.as_ref().map(|gl| eframe::glow::HasContext::get_parameter_string(&**gl, eframe::glow::RENDERER)).unwrap_or_default() });
-        Ok(Box::new(Check { out, frame: 0, began: Instant::now(), work: Vec::new(), level: 0 }))
+        Ok(Box::new(Check { out, frame: 0, began: Instant::now(), work: Vec::new(), level: 0, auras }))
     }))
 }

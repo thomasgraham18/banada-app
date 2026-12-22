@@ -1,3 +1,11 @@
+Mr. Walrus (mr-walrus/) is Banada's icon since December 2026: a sticker made from
+the app's own 3D model, with an aurora edge and a clear background.
+  mr-walrus-1024 / 512 / 256 / 64.png  the portrait
+  mr-walrus-face-256.png               the simple face, for the taskbar
+  mr-walrus.ico                        Windows icon, the face at 48 px and below
+  mr-walrus-discord-1024.png           Discord picture, on a night sky
+The Sleepy Bear below was the icon before him and is kept.
+
 Banada media pack: Sleepy Bear and Neon Script B
 Line Igloo style. Redrawn 2026-12-21 (media kit 2).
 

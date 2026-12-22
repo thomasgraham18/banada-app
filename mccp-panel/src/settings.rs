@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use banada_ui as kit;
+use banada_ui::{self as kit, neon};
 use eframe::egui::{self, Align, Layout, RichText};
 
 use super::{Do, McServerUi};
@@ -176,35 +176,30 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi) -> Option<Do> {
     ui.add_space(12.0);
 
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        kit::card(ui, |ui| {
-            kit::section_label(ui, "Server name");
-            ui.label(
-                RichText::new("The message under your server's name in the server list. Build it from pieces, each with its own colour and style.")
-                    .color(kit::pal::muted()),
-            );
-            ui.add_space(8.0);
-            let mut code = form.values.get(MOTD).cloned().unwrap_or_else(|| MOTD_DEFAULT.to_owned());
-            if super::motd::draw(ui, &mut form.motd, &mut code) {
-                form.values.insert(MOTD.to_owned(), code);
-            }
-        });
-        ui.add_space(12.0);
-        for (title, fields) in SECTIONS {
-            kit::card(ui, |ui| {
-                kit::section_label(ui, title);
+        let parts = [neon::column(1.2, 0), neon::column(1.0, 1), neon::column(1.0, 1)];
+        neon::columns(ui, &parts, |ui, part| {
+            if part == 0 {
+                neon::heading(ui, "Server name", |_| ());
+                neon::note(ui, "The message under your server's name in the server list. Build it from pieces, each with its own colour and style.");
                 ui.add_space(8.0);
-                for field in *fields {
-                    ui.push_id(field.key, |ui| field_row(ui, form, field));
-                    ui.add_space(6.0);
+                let mut code = form.values.get(MOTD).cloned().unwrap_or_else(|| MOTD_DEFAULT.to_owned());
+                if super::motd::draw(ui, &mut form.motd, &mut code) {
+                    form.values.insert(MOTD.to_owned(), code);
                 }
-            });
-            ui.add_space(12.0);
-        }
-        let others: Vec<String> = form.order.iter().filter(|k| !known(k)).cloned().collect();
-        if !others.is_empty() {
-            egui::CollapsingHeader::new(RichText::new(format!("Other settings ({})", others.len())).color(kit::pal::text_body()))
-                .id_salt("other-settings")
-                .show(ui, |ui| {
+                return;
+            }
+            // Every other group on each side; the first of each starts open.
+            for (n, (title, fields)) in SECTIONS.iter().enumerate().skip(part - 1).step_by(2) {
+                neon::fold(ui, title, title, &fields.len().to_string(), n < 2, |ui| {
+                    for field in *fields {
+                        ui.push_id(field.key, |ui| field_row(ui, form, field));
+                        ui.add_space(6.0);
+                    }
+                });
+            }
+            let others: Vec<String> = form.order.iter().filter(|k| !known(k)).cloned().collect();
+            if part == 2 && !others.is_empty() {
+                neon::fold(ui, "other-settings", "Other settings", &others.len().to_string(), false, |ui| {
                     for key in others {
                         ui.push_id(&key, |ui| {
                             row(ui, &key, "", |ui| {
@@ -215,16 +210,21 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi) -> Option<Do> {
                         ui.add_space(4.0);
                     }
                 });
-        }
+            }
+        });
     });
     todo
 }
 
 /// Label (and help) on the left, the control on the right.
 fn row(ui: &mut egui::Ui, label: &str, help: &str, control: impl FnOnce(&mut egui::Ui)) {
-    ui.horizontal(|ui| {
-        ui.allocate_ui_with_layout(egui::vec2(260.0, 36.0), Layout::top_down(Align::Min), |ui| {
-            ui.set_min_width(260.0);
+    // In a narrow column the control goes under its name.
+    let stack = ui.available_width() < 480.0;
+    let layout = if stack { Layout::top_down(Align::Min) } else { Layout::left_to_right(Align::Min) };
+    ui.with_layout(layout, |ui| {
+        let width = if stack { ui.available_width() } else { 260.0 };
+        ui.allocate_ui_with_layout(egui::vec2(width, 0.0), Layout::top_down(Align::Min), |ui| {
+            ui.set_min_width(width);
             ui.label(RichText::new(label).font(kit::text_medium(14.0)).color(kit::pal::text()));
             if !help.is_empty() {
                 ui.add(egui::Label::new(RichText::new(help).font(regular(12.0)).color(kit::pal::muted())).wrap());

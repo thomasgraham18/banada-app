@@ -6,7 +6,7 @@
 //! saves fail; PCs crash, sign out and sign in as somebody else.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     sync::{
@@ -59,6 +59,8 @@ struct Site {
     next: u64,
     rooms: BTreeMap<u64, Table>,
     dues: BTreeMap<&'static str, Vec<Due>>,
+    /// Every ticket ever posted: the real site keeps them for 60 days.
+    used: BTreeSet<u64>,
     /// The ledger can't be written or read.
     shut: bool,
     games: u32,
@@ -68,13 +70,11 @@ struct Site {
 
 impl Site {
     /// A new seat for `key`: not beside another of theirs still unsettled, and
-    /// never with a ticket already known.
-    fn may_buy(&self, key: &str, buy: Buy) -> bool {
+    /// never with a ticket posted before, even one refused.
+    fn may_buy(&mut self, key: &str, buy: Buy) -> bool {
+        let new = self.used.insert(buy.ticket);
         let seats = || self.rooms.values().filter(|r| !r.settled).flat_map(|r| &r.seats);
-        !self.shut
-            && buy.allowed()
-            && !seats().any(|s| s.key == key || s.ticket == buy.ticket)
-            && !self.dues.values().flatten().any(|d| d.ticket == buy.ticket)
+        new && !self.shut && buy.allowed() && !seats().any(|s| s.key == key)
     }
 
     fn act(&mut self, key: &'static str, ask: Ask) {
@@ -494,6 +494,11 @@ impl World {
         }
         pc.full = !pc.full;
         set_full(&pc.dir, pc.full);
+        // What failed meanwhile is tried again, as the app does.
+        while !pc.full && !pc.igloo.kept() {
+            pc.igloo.save_again(Duration::ZERO);
+            std::thread::yield_now();
+        }
         if pc.full {
             self.saw("disk full");
         }
