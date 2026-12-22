@@ -263,6 +263,14 @@ pub struct Keep {
     /// Buddies from before a reset: they live in the village now.
     #[serde(deserialize_with = "or_default", skip_serializing_if = "Vec::is_empty")]
     pub residents: Vec<Resident>,
+    /// Set by the site in what it sends: the buddy resets this is from after.
+    /// A PC that hasn't been through them must not mix its buddy into it.
+    #[serde(skip_serializing_if = "is_none_yet")]
+    pub wipe: u32,
+}
+
+fn is_none_yet(n: &u32) -> bool {
+    *n == 0
 }
 
 /// A buddy from before a reset.

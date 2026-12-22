@@ -159,11 +159,17 @@ impl Kept {
         self.species().into_iter().chain(offer)
     }
 
+    /// The stage Discord knows. Kept from before it was written down, nobody
+    /// was past a Fledgling.
+    fn told(&self) -> Stage {
+        self.told_stage.unwrap_or_else(|| Stage::at(self.told_growth).min(Stage::Fledgling))
+    }
+
     /// What happened since Discord last heard, once it has welcomed it.
     fn grew(&self) -> Option<What> {
         let card = self.card.as_ref()?;
         // One set by hand (testing) is no news for Discord.
-        let stage = Some(card.natural_stage()).filter(|s| *s > self.told_stage.unwrap_or_else(|| Stage::at(self.told_growth)));
+        let stage = Some(card.natural_stage()).filter(|s| *s > self.told());
         let feats: Vec<Feat> =
             card.feats.iter().filter(|w| !self.told_feats.contains(w)).filter_map(|w| Feat::of(w)).collect();
         (stage.is_some() || !feats.is_empty()).then_some(What::Grew { stage, feats })
@@ -929,7 +935,10 @@ impl Lineup {
     /// What an account's buddy is so far.
     pub fn keep_of(&self, account: &str) -> Option<Keep> {
         let state = self.locked();
-        state.kept.get(account)?.keep.clone()
+        let wipe = last_wipe(&self.dir).number;
+        // One from before the newest reset is already gone (`read_kept`), but
+        // this server may have read it before the reset.
+        state.kept.get(account).filter(|k| k.wipe >= wipe)?.keep.clone().map(|keep| Keep { wipe, ..keep })
     }
 
     /// Someone signed in on a PC that may have had a buddy of its own: it
@@ -969,7 +978,7 @@ impl Lineup {
                     have.visitors = Some(false);
                 }
                 have.told_growth = have.told_growth.max(pc.told_growth);
-            have.told_stage = have.told_stage.max(pc.told_stage);
+            have.told_stage = Some(have.told().max(pc.told()));
                 have.night = have.night.or(pc.night);
                 if have.spot.is_empty() {
                     (have.spot, have.spot_by) = (std::mem::take(&mut pc.spot), pc.spot_by.clone());

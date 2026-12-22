@@ -23,7 +23,12 @@ fn of_the_ice(dir: &Path, account: Option<&str>) -> std::result::Result<bool, ()
         return Ok(false);
     }
     // An older bot doesn't say which roles.
-    answer.roles.map(|theirs| theirs.contains(&role.id)).ok_or(())
+    let Some(theirs) = answer.roles else { return Err(()) };
+    if theirs.contains(&role.id) {
+        return Ok(true);
+    }
+    // A role that is gone from the server would be missing for everyone.
+    link.roles().ok().filter(|all| all.iter().any(|r| r.id == role.id)).map(|_| false).ok_or(())
 }
 
 /// Returns (status, body bytes).

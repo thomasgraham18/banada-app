@@ -357,7 +357,9 @@ impl Hatch {
                 on_wheel.request_focus();
             }
             // Not right away: somebody tapping the ice with Enter would name it unseen.
-            kept |= on_wheel.has_focus() && since > STEP_OUT * 2.0 && ui.input(|i| i.key_pressed(Key::Enter));
+            // A fresh press: the one still held from thawing doesn't count.
+            let entered = |e: &egui::Event| matches!(e, egui::Event::Key { key: Key::Enter, pressed: true, repeat: false, .. });
+            kept |= on_wheel.has_focus() && since > STEP_OUT * 2.0 && ui.input(|i| i.events.iter().any(entered));
             ui.add_space((width - WHEEL - BUTTONS - 2.0 * GAP).max(0.0));
             // Against the right edge when there is a whole width to fill.
             let side = if width > 0.0 { Align::Max } else { Align::Min };

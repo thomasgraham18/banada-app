@@ -254,6 +254,7 @@ impl BuddySave {
     /// The part that goes with the account.
     pub fn keep(&self) -> Keep {
         Keep {
+            wipe: 0,
             gradual: self.gradual,
             chosen: self.chosen,
             residents: self.residents.clone(),
