@@ -14,6 +14,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::shells::Shells;
+
 pub const DECKS: usize = 8;
 const CARDS: usize = 52 * DECKS;
 /// Shuffle once this many cards are gone (between hands).
@@ -21,6 +23,27 @@ const CUT: usize = CARDS * 3 / 4;
 pub const MIN_BET: u32 = 5;
 pub const MAX_BET: u32 = 200;
 pub const MAX_HANDS: usize = 4;
+
+/// At a table for real shells a bet is counted in chips (`MIN_BET` to
+/// `MAX_BET`, what the rules, the site and the proofs see), and a chip is
+/// `unit` shells, set by the app from its own village. 0 reads as 1.
+pub fn in_shells(chips: u64, unit: Shells) -> Shells {
+    unit.max(Shells::from(1u32)).times(chips)
+}
+
+/// How many such chips a purse holds.
+pub fn chips_in(purse: Shells, unit: Shells) -> u32 {
+    let (mut fits, mut over) = (0u64, u64::from(u32::MAX) + 1);
+    while over - fits > 1 {
+        let mid = fits + (over - fits) / 2;
+        if in_shells(mid, unit) <= purse {
+            fits = mid;
+        } else {
+            over = mid;
+        }
+    }
+    fits as u32
+}
 
 /// 0 to 51: thirteen of each suit, ace first.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]

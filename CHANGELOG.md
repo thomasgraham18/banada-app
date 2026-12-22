@@ -9,6 +9,8 @@ Semantic Versioning.
 
 ### Added
 
+- **Bigger bets at Igloo 21:** against Mr. Walrus the top bet now grows with your village, up to one hour of its
+  work, and the chips grow with it. With little or no village it stays 5 to 200 shells.
 - Banada Admin: **let people or a Discord role into a closed game.** "Sync everyone" takes all of that back again.
   Needs the new site server.
 - **A helper in Discord:** someone the owner picks can let a waiting friend in and restart the Minecraft server,

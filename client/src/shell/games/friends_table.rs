@@ -353,7 +353,7 @@ impl FriendsTable {
         if lost && self.pending.is_none() && !self.service.posting() && igloo.get().held.is_some() {
             let back = igloo.update(economy::table_give_up);
             if back > 0 {
-                notes.push(Level::Info, "Your bet at Igloo 21 is back", format!("The server didn't answer for ten minutes, so your {} shells came back.", Shells::from(back).words()));
+                notes.push(Level::Info, "Your bet at Igloo 21 is back", format!("The server didn't answer for ten minutes, so your {} shells came back.", back.words()));
             }
         }
         if let Some(waiting) = &self.pending {
@@ -635,7 +635,7 @@ impl FriendsTable {
                 let what = match gain {
                     _ if chair.fun => "for fun".to_owned(),
                     0 => "bet returned".to_owned(),
-                    n => cards::signed_shells(n),
+                    n => cards::signed_shells(n, chair.unit),
                 };
                 let how = if round.hands.len() == 1 && rules::natural(&round.hands[0].cards) && gain > 0 { "Blackjack!" } else { how };
                 (format!("{how} · {what}"), color)
@@ -678,7 +678,7 @@ impl FriendsTable {
         let slow = if slow.is_empty() { String::new() } else { format!(" Waiting for {}.", listed(&slow)) };
         match answer.phase {
             Phase::Betting if chair.bet > 0 => {
-                let bet = if chair.fun { "You're in, for fun.".to_owned() } else { format!("You're in for {} shells.", Shells::from(chair.bet).words()) };
+                let bet = if chair.fun { "You're in, for fun.".to_owned() } else { format!("You're in for {} shells.", rules::in_shells(chair.bet.into(), chair.unit).words()) };
                 self.line(ui, &bet);
             }
             // The next bets come up once the last round has been seen.
@@ -733,6 +733,8 @@ impl FriendsTable {
 
     fn bets(&mut self, ui: &mut egui::Ui, desk: &mut Desk, answer: &Answer, time: f64) {
         let shells = desk.igloo.get().shells;
+        let unit = economy::bet_unit(desk.igloo.get());
+        let most = rules::chips_in(shells, unit);
         // Something still held is about to be settled or given back.
         let free = desk.igloo.get().held.is_none() && self.pending.is_none() && !self.service.posting() && time - self.cloth.at >= REST;
         if !free {
@@ -741,7 +743,7 @@ impl FriendsTable {
         kit::centred_row(ui, "chips", |ui| {
             ui.spacing_mut().item_spacing = vec2(space::S, space::S);
             for chip in CHIPS {
-                if cards::chip_button(ui, chip, "shells", self.bet + chip <= MAX_BET) {
+                if cards::chip_button(ui, chip, rules::in_shells(chip.into(), unit), "shells", self.bet + chip <= MAX_BET) {
                     self.bet += chip;
                     ui.ctx().request_repaint();
                 }
@@ -752,7 +754,7 @@ impl FriendsTable {
             }
             ui.add_space(space::S);
             let fun = if self.bet < MIN_BET { FUN_BET } else { self.bet };
-            if kit::primary_button(ui, &format!("Bet {}", Shells::from(self.bet.max(MIN_BET)).short()), free && self.bet >= MIN_BET && shells >= self.bet) {
+            if kit::primary_button(ui, &format!("Bet {}", rules::in_shells(self.bet.max(MIN_BET).into(), unit).short()), free && self.bet >= MIN_BET && most >= self.bet) {
                 self.place(ui, desk, answer, self.bet, false);
             }
             if kit::secondary_button(ui, "Play for fun", free) {
@@ -760,8 +762,8 @@ impl FriendsTable {
             }
             // The button says how much: words only when it can't be pressed.
             match self.bet {
-                n if n < MIN_BET => words(ui, &format!("Bet {MIN_BET} to {MAX_BET}."), kit::pal::text()),
-                n if shells < n => words(ui, "Not enough shells.", kit::pal::text()),
+                n if n < MIN_BET => words(ui, &format!("Bet {} to {}.", rules::in_shells(MIN_BET.into(), unit).short(), rules::in_shells(MAX_BET.into(), unit).short()), kit::pal::text()),
+                n if most < n => words(ui, "Not enough shells.", kit::pal::text()),
                 _ => {}
             }
         });
@@ -776,7 +778,8 @@ impl FriendsTable {
             let salt = getrandom::fill(&mut bytes).map_or(0, |()| u64::from_le_bytes(bytes));
             // Without a seal or a salt of our own, nothing is claimed.
             self.promise = answer.seal.zip(answer.me).filter(|_| salt != 0).map(|(seal, seat)| Promise { round, seal, seat: seat as u8, bet: amount, salt });
-            let ask = Ask::Bet { round, amount, fun, salt };
+            let unit = desk.igloo.get().held.map_or(Shells::ZERO, |h| h.unit);
+            let ask = Ask::Bet { round, amount, fun, salt, unit };
             self.pending = Some(Pending { ask, more: if fun { 0 } else { amount } });
             ui.ctx().request_repaint();
         }
@@ -785,11 +788,13 @@ impl FriendsTable {
     fn picks(&mut self, ui: &mut egui::Ui, desk: &mut Desk, answer: &Answer, chair: &Chair, ready: bool) {
         // Only the PC that holds the bet puts more on it.
         let save = desk.igloo.get();
-        let shells = if save.held.is_some_and(|h| h.round == answer.round && h.shells > 0) { save.shells.up_to_u32() } else { 0 };
+        let mine = save.held.filter(|h| h.round == answer.round && h.shells > 0);
+        let shells = mine.map_or(0, |h| rules::chips_in(save.shells, h.unit));
+        let unit = mine.map_or(chair.unit, |h| h.unit);
         let can = |play| ready && answer.can(play, shells);
         let round = round_of(chair, answer);
         let cost = round.insurance().unwrap_or(0);
-        let insurance = (format!("Insurance · {cost}"), format!("Pays {} if the Walrus has a blackjack.", 2 * cost));
+        let insurance = (format!("Insurance · {}", rules::in_shells(cost.into(), unit).short()), format!("Pays {} if the Walrus has a blackjack.", rules::in_shells((2 * cost).into(), unit).short()));
         let play = move_row(ui, &round, answer.phase == Phase::Asking, insurance, can);
         let Some(play) = play else { return };
         let ask = Ask::Pick { round: answer.round, beat: answer.beat, play };
@@ -1112,13 +1117,14 @@ fn stakes(answer: &Answer, chair: &Chair, gain: Option<i64>) -> Vec<Part> {
     let staked = bet * doubles + chair.insured;
     let mut parts = Vec::new();
     if bet > 0 && !chair.show {
-        let (words, shell) = if chair.fun { (format!("{staked} for fun"), false) } else { (staked.to_string(), true) };
+        let (words, shell) = if chair.fun { (format!("{staked} for fun"), false) } else { (rules::in_shells(staked.into(), chair.unit).short(), true) };
         parts.push((words, kit::pal::amber(), shell));
     } else if dealt && !chair.show && chair.hands.is_empty() {
         parts.push(("NO BET".into(), kit::pal::muted(), false));
     }
     if let Some(gain) = gain.filter(|_| !chair.fun) {
-        parts.push((if gain > 0 { format!("+{gain}") } else { gain.to_string() }, gain_color(gain), false));
+        let sign = if gain > 0 { "+" } else if gain < 0 { "-" } else { "" };
+        parts.push((format!("{sign}{}", if gain == 0 { "0".to_owned() } else { rules::in_shells(gain.unsigned_abs(), chair.unit).short() }), gain_color(gain), false));
     }
     parts
 }
@@ -1249,7 +1255,7 @@ impl FriendsTable {
         };
         igloo.update(|i| {
             i.shells = i.shells.max(Shells::from(if state == "split" { 940u32 } else { 1140 }));
-            (i.held, i.last_paid, i.today.table_bonuses) = (held.map(|round| Held { round, shells: fake::BET }), 0, 0);
+            (i.held, i.last_paid, i.today.table_bonuses) = (held.map(|round| Held { round, shells: fake::BET, unit: Shells::from(1u32) }), 0, 0);
         });
         self.bet = if state == "betting" { 30 } else { 25 };
     }
@@ -1353,7 +1359,7 @@ mod tests {
         rig.settle();
         let desk_round = rig.table.service.answer().map(|a| a.round).unwrap_or(0);
         assert!(rig.igloo.update(|i| economy::table_bet(i, desk_round, 30, false)));
-        rig.table.pending = Some(Pending { ask: Ask::Bet { round: desk_round, amount: 30, fun: false, salt: 0 }, more: 30 });
+        rig.table.pending = Some(Pending { ask: Ask::Bet { round: desk_round, amount: 30, fun: false, salt: 0, unit: Default::default() }, more: 30 });
         let said = rig.settle();
         assert!(said.contains("You're in for 30 shells."), "{said}");
         assert_eq!((rig.igloo.get().shells, rig.igloo.get().held.map(|h| h.shells)), (70u32.into(), Some(30)));
@@ -1475,7 +1481,7 @@ mod tests {
         // The site took the other PC's bet: another salt, the same shells.
         rig.table.service = Service::fake(std::sync::Arc::new(move |question| {
             site(match question {
-                Err(Ask::Bet { round, amount, fun, salt }) => Err(Ask::Bet { round, amount, fun, salt: salt ^ 1 }),
+                Err(Ask::Bet { round, amount, fun, salt, unit }) => Err(Ask::Bet { round, amount, fun, salt: salt ^ 1, unit }),
                 other => other,
             })
         }));
@@ -1500,7 +1506,7 @@ mod tests {
     #[test]
     fn ten_minutes_without_the_site_gives_the_bet_back() {
         let mut rig = Rig::new("off");
-        rig.igloo.update(|s| s.held = Some(crate::games::save::Held { round: 7, shells: 40 }));
+        rig.igloo.update(|s| s.held = Some(crate::games::save::Held { round: 7, shells: 40, unit: Default::default() }));
         rig.table.heard = Instant::now().checked_sub(GIVE_UP).expect("a PC that has been on a while");
         // A PC just woken tries a few times before it gives up.
         rig.settle();

@@ -15,6 +15,7 @@ use crate::{
     blackjack::{Card, Hand, Round, Stake, Table, MAX_HANDS},
     fair::{Proof, Seal},
     hands::{self, Play, Word},
+    shells::Shells,
 };
 
 pub use crate::blackjack::{MAX_BET, MIN_BET};
@@ -83,12 +84,19 @@ pub enum Ask {
         fun: bool,
         #[serde(default, skip_serializing_if = "is_zero")]
         salt: u64,
+        /// Shells a chip, only so the others can be shown the bet in shells.
+        #[serde(default, skip_serializing_if = "no_shells")]
+        unit: Shells,
     },
     /// `round` and `beat` as last heard. Never `Play::Deal`.
     Pick { round: u64, beat: u32, play: Play },
     React { what: Emote },
     /// The shells of that round are in the igloo.
     Got { round: u64 },
+}
+
+fn no_shells(n: &Shells) -> bool {
+    n.is_zero()
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -155,6 +163,9 @@ pub struct Chair {
     pub bet: u32,
     /// While betting, the bet under the last round's cards.
     pub past_bet: u32,
+    /// Shells a chip of the bet shown, as their app said; 0 reads as 1.
+    #[serde(skip_serializing_if = "no_shells")]
+    pub unit: Shells,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hands: Vec<Hand>,
     /// Still to answer the Walrus's ace.
@@ -300,8 +311,8 @@ mod tests {
             (Ask::Sit { seat: None }, r#"{"sit":{}}"#),
             (Ask::Sit { seat: Some(4) }, r#"{"sit":{"seat":4}}"#),
             (Ask::Leave, r#""leave""#),
-            (Ask::Bet { round: 7, amount: 25, fun: true, salt: 0 }, r#"{"bet":{"round":7,"amount":25,"fun":true}}"#),
-            (Ask::Bet { round: 7, amount: 25, fun: false, salt: u64::MAX }, r#"{"bet":{"round":7,"amount":25,"fun":false,"salt":18446744073709551615}}"#),
+            (Ask::Bet { round: 7, amount: 25, fun: true, salt: 0, unit: Shells::ZERO }, r#"{"bet":{"round":7,"amount":25,"fun":true}}"#),
+            (Ask::Bet { round: 7, amount: 25, fun: false, salt: u64::MAX, unit: Shells::ZERO }, r#"{"bet":{"round":7,"amount":25,"fun":false,"salt":18446744073709551615}}"#),
             (Ask::Pick { round: 7, beat: 2, play: Play::EvenMoney }, r#"{"pick":{"round":7,"beat":2,"play":"even_money"}}"#),
             (Ask::React { what: Emote::Facepalm }, r#"{"react":{"what":"facepalm"}}"#),
             (Ask::Got { round: 7 }, r#"{"got":{"round":7}}"#),
@@ -312,7 +323,7 @@ mod tests {
         assert_eq!(parse_ask(b"{}"), Some(Ask::Look));
         assert_eq!(parse_ask(br#"{"peek":{}}"#), None);
         assert_eq!(parse_ask(b"nonsense"), None);
-        for longest in [Ask::Pick { round: u64::MAX, beat: u32::MAX, play: Play::EvenMoney }, Ask::Bet { round: u64::MAX, amount: u32::MAX, fun: false, salt: u64::MAX }] {
+        for longest in [Ask::Pick { round: u64::MAX, beat: u32::MAX, play: Play::EvenMoney }, Ask::Bet { round: u64::MAX, amount: u32::MAX, fun: false, salt: u64::MAX, unit: Shells::PURSE }] {
             assert!(serde_json::to_string(&longest).unwrap().len() <= MAX_ASK_BYTES);
         }
     }

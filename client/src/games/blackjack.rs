@@ -3,7 +3,13 @@
 
 pub use banada_core::blackjack::*;
 
-use banada_core::shells::Shells;
+/// `deal` as the app does it: what a chip is worth is settled for the hand.
+pub fn deal_at_home(save: &mut IglooSave, stake: Stake, seed: impl FnOnce() -> u64) -> Result<(), &'static str> {
+    if !save.table.playing() {
+        save.table_unit = super::economy::bet_unit(save);
+    }
+    deal(save, stake, seed)
+}
 
 use super::save::IglooSave;
 
@@ -18,7 +24,7 @@ impl Bank for IglooSave {
 
     fn affords(&self, stake: Stake) -> bool {
         match stake {
-            Stake::Shells(n) => self.shells >= n,
+            Stake::Shells(n) => self.shells >= in_shells(n.into(), self.table_unit),
             Stake::Sardine => self.sardines > 0,
             Stake::Salmon => self.salmon > 0,
         }
@@ -27,7 +33,7 @@ impl Bank for IglooSave {
     fn take(&mut self, stake: Stake) {
         match stake {
             Stake::Shells(n) => {
-                let paid = self.shells.pay(n);
+                let paid = self.shells.pay(in_shells(n.into(), self.table_unit));
                 debug_assert!(paid, "only after `affords`");
             }
             Stake::Sardine => self.sardines -= 1,
@@ -37,7 +43,7 @@ impl Bank for IglooSave {
 
     fn give(&mut self, stake: Stake, times: u32) {
         match stake {
-            Stake::Shells(n) => self.shells += Shells::from(n).times(times.into()),
+            Stake::Shells(n) => self.shells += in_shells(n.into(), self.table_unit).times(times.into()),
             Stake::Sardine => self.sardines += times,
             Stake::Salmon => self.salmon += times,
         }

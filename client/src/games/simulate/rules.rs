@@ -738,7 +738,7 @@ impl World {
                     let mine = s.held.filter(|h| h.round == over.round);
                     let mut bonus = Shells::ZERO;
                     if mine.is_some() {
-                        let left = Shells::from(paid_back);
+                        let left = banada_core::blackjack::in_shells(paid_back.into(), mine.map_or(Shells::ZERO, |h| h.unit));
                         if over.bonus && s.today.table_bonuses < banada_core::table::BONUS_A_DAY {
                             let room = Shells::PURSE.saturating_sub(s.shells + left);
                             bonus = economy::worth(s, economy::TABLE_BONUS_MINUTES, BONUS_SHELLS).min(room);
@@ -748,7 +748,10 @@ impl World {
                     economy::table_heard(s, &answer, sure);
                     settled = mine.is_some();
                     match mine {
-                        Some(h) => Moved { gave: Shells::from(paid_back) + bonus, took: h.shells.into(), earns: false },
+                        Some(h) => {
+                            let shells = |n: u32| banada_core::blackjack::in_shells(n.into(), h.unit);
+                            Moved { gave: shells(paid_back) + bonus, took: shells(h.shells), earns: false }
+                        }
                         None => none(),
                     }
                 });
@@ -848,7 +851,7 @@ impl World {
             let was = s.table.clone();
             match what {
                 0 => {
-                    let _ = blackjack::deal(s, stake, || seed);
+                    let _ = blackjack::deal_at_home(s, stake, || seed);
                 }
                 1 => blackjack::hit(s),
                 2 => blackjack::stand(s),
@@ -862,9 +865,10 @@ impl World {
             let Some(round) = s.table.round.as_ref().filter(|_| s.table != was) else { return none() };
             if round.over() {
                 let net = before as i64 + round.gain().shells;
-                Moved { gave: Shells::from(net.max(0) as u64), took: Shells::from((-net).max(0) as u64), earns: false }
+                let shells = |n: i64| banada_core::blackjack::in_shells(n.max(0) as u64, s.table_unit);
+                Moved { gave: shells(net), took: shells(-net), earns: false }
             } else {
-                took(down(s) - before)
+                took(banada_core::blackjack::in_shells(down(s) - before, s.table_unit))
             }
         });
     }

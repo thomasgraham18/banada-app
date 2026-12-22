@@ -1646,7 +1646,7 @@ fn whole_rounds_at_the_friends_table_over_http() {
         let before = t.watch(0, None);
         let (round, seal) = (before.round, before.seal.expect("sealed before the bets"));
         for i in 0..n {
-            t.ask(i, Ask::Bet { round, amount: 10, fun: false, salt: i as u64 });
+            t.ask(i, Ask::Bet { round, amount: 10, fun: false, salt: i as u64, unit: Default::default() });
         }
         let mut now = t.watch(0, None);
         assert_ne!((now.phase, now.over), (Phase::Betting, false), "all have bet");
@@ -1680,7 +1680,7 @@ fn whole_rounds_at_the_friends_table_over_http() {
         // Restarted in the middle of a round: what was owed is there still and
         // paid once, and the new bet is neither owed nor on the table.
         let next = t.watch(0, None).round;
-        t.ask(0, Ask::Bet { round: next, amount: 25, fun: false, salt: 0 });
+        t.ask(0, Ask::Bet { round: next, amount: 25, fun: false, salt: 0, unit: Default::default() });
         t.server.stop();
         t.server = serve_inbox(&dir, |_| {});
         t.cards();
@@ -1713,7 +1713,7 @@ fn held_questions_about_the_table_wake_at_once_and_at_the_deadline() {
     let bet = std::thread::scope(|s| {
         let held = s.spawn(|| t.watch(1, Some(had)));
         std::thread::sleep(Duration::from_millis(500));
-        t.ask(0, Ask::Bet { round, amount: 10, fun: false, salt: 0 });
+        t.ask(0, Ask::Bet { round, amount: 10, fun: false, salt: 0, unit: Default::default() });
         held.join().unwrap()
     });
     assert!(bet.left_ms > 0 && started.elapsed() < Duration::from_secs(5));
