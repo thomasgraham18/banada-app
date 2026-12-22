@@ -7,6 +7,8 @@ MINOR for features or breaking changes and PATCH for fixes).
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-21
+
 ### Added
 - Four new buddies: reindeer, lynx, sea otter and snow crab. Buddies you already have stay as they are.
 - Banada Admin's Buddies page can start everyone's buddy over, with or without what is in their igloo.
