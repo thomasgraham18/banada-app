@@ -690,7 +690,7 @@ impl App {
         if screen == Screen::Buddies {
             self.buddies_ui.refresh();
         }
-        if screen == Screen::Minecraft {
+        if matches!(screen, Screen::Minecraft | Screen::McServer) {
             self.prism.look_again();
         }
         self.new_pack = None;

@@ -130,12 +130,12 @@ pub(super) fn question(ui: &mut egui::Ui, ask: &Ask, open: &Open) -> Option<Answ
                 "The file is backed up, then deleted. The mod writes a new one with its defaults the next time the server starts.".to_owned(),
             ),
             Ask::ReplaceInPack => (
-                "Replace the pack's copy?".to_owned(),
-                "The client pack has a different version of this file. Replacing it can't be undone here.".to_owned(),
+                "Replace Prism's copy?".to_owned(),
+                "Your Prism instance has a different version of this file. The old one is kept in the workspace's prism-backups folder.".to_owned(),
             ),
             Ask::PushSecret(key) => (
                 "This file may hold a password".to_owned(),
-                format!("\"{key}\" looks like a password or token. Everyone who installs the client pack could read it."),
+                format!("\"{key}\" looks like a password or token. It goes to friends with the next update, and they could all read it."),
             ),
         };
         ui.label(RichText::new(title).font(bold(16.0)).color(kit::pal::text()));
@@ -209,7 +209,7 @@ pub(super) fn file_view(
             act = Some(Act::ResetFile);
         }
         if let Some(target) = target {
-            if outline_button(ui, "Push to client pack", target.is_ok() && !dirty && !missing) {
+            if outline_button(ui, "Copy to Prism", target.is_ok() && !dirty && !missing) {
                 act = Some(Act::Push { replace: false, secrets_ok: false });
             }
         }

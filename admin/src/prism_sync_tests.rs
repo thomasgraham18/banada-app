@@ -157,7 +157,8 @@ fn linking_records_what_is_there_and_copies_nothing() {
     let w = World::new("link");
     let l = w.link();
     assert_eq!(l.mods["id:shared"], Dest::Both);
-    assert_eq!(l.mods["id:hud"], Dest::Both, "a client mod he keeps on the server stays in step");
+    assert_eq!(l.mods["id:hud"], Dest::Friends, "a mod for players' games only never goes to the server");
+    assert!(!l.synced.contains_key("id:hud"), "the server's copy is its own");
     assert_eq!(l.mods["id:menu"], Dest::Friends);
     assert_eq!(l.mods["id:secret"], Dest::Nowhere);
     assert!(!l.mods.contains_key("id:perms"));
@@ -390,35 +391,36 @@ fn finds_instances_but_not_banadas_own() {
 }
 
 #[test]
-fn a_pushed_config_reaches_prism_too() {
-    let w = World::linked_and_synced("push");
+fn a_copied_config_goes_into_prism_only() {
+    let w = World::linked_and_synced("copy");
     write(&w.server().join("config/a.toml"), "a = 9\n");
-    let push = |rel: &str, replace| push_config(&w.ws, PACK, &w.server(), rel, replace, "t1");
-    assert_eq!(push("config/a.toml", false).unwrap(), mcsync::Pushed::WouldReplace);
+    let copy = |rel: &str, replace| copy_config(&w.ws, PACK, &w.server(), rel, replace, "t1");
+    assert_eq!(copy("config/a.toml", false).unwrap(), Copied::WouldReplace);
     assert_eq!(fs::read_to_string(w.game().join("config/a.toml")).unwrap(), "a = 1\n");
-    assert_eq!(push("config/a.toml", true).unwrap(), mcsync::Pushed::Copied);
+    assert_eq!(copy("config/a.toml", true).unwrap(), Copied::Copied);
+    assert_eq!(copy("config/a.toml", false).unwrap(), Copied::Same);
     assert_eq!(fs::read_to_string(w.game().join("config/a.toml")).unwrap(), "a = 9\n");
-    assert_eq!(fs::read_to_string(w.in_pack("minecraft/config/a.toml")).unwrap(), "a = 9\n");
     assert_eq!(fs::read_to_string(w.ws.root.join("prism-backups/t1/config/a.toml")).unwrap(), "a = 1\n");
-    // Changed in Prism since: refused, and neither side is touched.
-    write(&w.game().join("config/a.toml"), "a = 5\n");
-    write(&w.server().join("config/a.toml"), "a = 10\n");
-    assert!(push("config/a.toml", true).unwrap_err().to_string().contains("also changed in Prism"));
-    assert_eq!(fs::read_to_string(w.game().join("config/a.toml")).unwrap(), "a = 5\n");
-    assert_eq!(fs::read_to_string(w.in_pack("minecraft/config/a.toml")).unwrap(), "a = 9\n");
-    // Something that never ships.
+    // The pack is as it was: it shows as a change, for the next update.
+    assert_eq!(fs::read_to_string(w.in_pack("minecraft/config/a.toml")).unwrap(), "a = 1\n");
+    assert_eq!(w.look().changed, ["minecraft/config/a.toml"]);
+    // Something that never ships, and something of the world's.
     write(&w.server().join("config/private/notes.md"), "server's");
-    assert!(push("config/private/notes.md", true).is_err());
+    assert!(copy("config/private/notes.md", true).is_err());
     assert_eq!(fs::read_to_string(w.game().join("config/private/notes.md")).unwrap(), "mine");
-    // A new file goes to both.
+    write(&w.server().join("world/serverconfig/b.toml"), "b = 1\n");
+    assert!(copy("world/serverconfig/b.toml", true).is_err());
+    // A new file.
     write(&w.server().join("config/new.toml"), "n = 1\n");
-    assert_eq!(push("config/new.toml", false).unwrap(), mcsync::Pushed::Copied);
+    assert_eq!(copy("config/new.toml", false).unwrap(), Copied::Copied);
     assert!(w.game().join("config/new.toml").is_file());
+    unlink(&w.ws, PACK).unwrap();
+    assert!(copy("config/new.toml", false).is_err());
 }
 
 #[cfg(windows)]
 #[test]
-fn an_open_game_blocks_a_push() {
+fn an_open_game_blocks_a_copy() {
     let w = World::linked_and_synced("open");
     write(&w.server().join("config/a.toml"), "a = 9\n");
     let open: Vec<File> = fs::read_dir(w.game().join("mods"))
@@ -428,9 +430,164 @@ fn an_open_game_blocks_a_push() {
         .map(|e| File::open(e.path()).unwrap())
         .collect();
     assert!(w.look().game_open);
-    assert!(push_config(&w.ws, PACK, &w.server(), "config/a.toml", true, "t1").unwrap_err().to_string().contains("Minecraft is open"));
+    assert!(copy_config(&w.ws, PACK, &w.server(), "config/a.toml", true, "t1").unwrap_err().to_string().contains("Minecraft is open"));
     drop(open);
     assert!(!w.look().game_open);
+}
+
+// -------------------------------------------------------- The server's pack ---
+
+#[test]
+fn the_servers_pack_is_the_one_linked_with_it() {
+    let w = World::new("serverpack");
+    assert_eq!(server_pack(&w.ws, &w.server()), None);
+    assert!(link_takes_server(&w.ws, PACK, &w.server()));
+    w.link();
+    assert_eq!(server_pack(&w.ws, &w.server()).as_deref(), Some(PACK));
+    assert_eq!(server_pack(&w.ws, &w.server().join("")).as_deref(), Some(PACK));
+    assert_eq!(server_pack(&w.ws, &w.root.join("another")), None);
+    let capitals = PathBuf::from(w.server().to_string_lossy().to_uppercase());
+    assert_eq!(same_server(&capitals, &w.server()), cfg!(windows));
+    // Its own again when linked once more; no other pack gets it.
+    create_pack(&w.ws, "other", "Other").unwrap();
+    assert!(link_takes_server(&w.ws, PACK, &w.server()));
+    assert!(!link_takes_server(&w.ws, "other", &w.server()));
+    link(&w.ws, "other", &w.instance(), None, &w.cache).unwrap();
+    assert_eq!(server_pack(&w.ws, &w.server()).as_deref(), Some(PACK));
+    // A pack that was deleted doesn't keep the server.
+    fs::remove_dir_all(pack_dir(&w.ws, PACK)).unwrap();
+    assert_eq!(server_pack(&w.ws, &w.server()), None);
+    assert!(link_takes_server(&w.ws, "other", &w.server()));
+}
+
+// ------------------------------------------------------------- Client mods ---
+
+#[test]
+fn mods_for_one_side_offer_only_that_side() {
+    let w = World::linked_and_synced("choices");
+    jar(&w.game().join("mods/admin-1.jar"), "admin", "1", "server", "x");
+    let look = w.look();
+    let options = |name: &str| look.choices.iter().find(|c| c.name == name).unwrap().options.to_vec();
+    assert_eq!(options("hud"), [Dest::Friends, Dest::Nowhere]);
+    assert_eq!(options("admin"), [Dest::Server, Dest::Nowhere]);
+    assert_eq!(options("shared"), Dest::ALL);
+}
+
+#[test]
+fn an_old_link_stops_sending_client_mods_to_the_server() {
+    let w = World::linked_and_synced("clientlink");
+    let hud = w.server().join("mods/hud-1.jar");
+    let was = fs::read(&hud).unwrap();
+    // As links made before had it.
+    for (old, new) in [(Dest::Both, Dest::Friends), (Dest::Server, Dest::Nowhere)] {
+        let mut l = load_link(&w.ws, PACK).unwrap().unwrap();
+        l.mods.insert("id:hud".into(), old);
+        let version = Version { sha256: Sha256::of_bytes(&was), enabled: true };
+        l.synced.insert("id:hud".into(), version);
+        save_link(&w.ws, PACK, &l).unwrap();
+        let look = w.look();
+        assert!(!look.for_server(), "{}", look.summary());
+        let l = load_link(&w.ws, PACK).unwrap().unwrap();
+        assert_eq!(l.mods["id:hud"], new);
+        assert!(!l.synced.contains_key("id:hud"));
+        // Friends are compared as before.
+        assert_eq!(look.mods.iter().any(|m| m.name == "hud" && m.friends), new == Dest::Nowhere);
+    }
+    // A new one in Prism, and then none: the server's copy is never touched.
+    fs::remove_file(w.game().join("mods/hud-1.jar")).unwrap();
+    jar(&w.game().join("mods/hud-2.jar"), "hud", "2", "client", "two");
+    w.sync("t1");
+    fs::remove_file(w.game().join("mods/hud-2.jar")).unwrap();
+    w.sync("t2");
+    assert_eq!(fs::read(&hud).unwrap(), was);
+    assert_eq!(w.server_mods(), ["hud-1.jar", "perms-1.jar", "shared-1.jar"]);
+}
+
+// ------------------------------------------------------------ Friends behind ---
+
+#[test]
+fn friends_behind_the_server_are_named() {
+    let w = World::linked_and_synced("behind");
+    assert!(w.look().behind.is_empty());
+    // The server got an update and a new mod that friends never did.
+    fs::remove_file(w.game().join("mods/shared-1.jar")).unwrap();
+    jar(&w.game().join("mods/shared-2.jar"), "shared", "2", "*", "two");
+    jar(&w.game().join("mods/content-1.jar"), "content", "1", "*", "x");
+    jar(&w.game().join("mods/zoom-1.jar"), "zoom", "1", "client", "x");
+    let look = w.look();
+    assert!(look.behind.is_empty(), "the server doesn't have them yet: {:?}", look.behind);
+    let staged = stage(&w.ws, PACK, &look, &|_, _| {}).unwrap();
+    swap_server_mods(&look, &staged, "t1").unwrap();
+    server_done(&w.ws, PACK, &look).unwrap();
+    assert_eq!(w.look().behind, ["content", "shared"]);
+    // Also while the server's mods can't be changed.
+    let info = ServerInfo { minecraft_version: Some("26.3".into()), ..w.info() };
+    assert_eq!(super::look(&w.ws, PACK, Some(&info), &w.cache).unwrap().behind, ["content", "shared"]);
+    commit_pack(&w.ws, &look, &staged, &look.details.offered().unwrap()).unwrap();
+    w.publish();
+    assert!(w.look().behind.is_empty());
+}
+
+#[test]
+fn a_rebuilt_mod_that_is_turned_off_leaves_the_server() {
+    let w = World::linked_and_synced("offrebuilt");
+    fs::remove_file(w.game().join("mods/shared-1.jar")).unwrap();
+    jar(&w.game().join("mods/shared-1.jar.disabled"), "shared", "2", "*", "two, turned off");
+    let look = w.look();
+    assert_eq!(change(&look, "shared").change, Change::Updated);
+    assert_eq!(look.leaves_server().count(), 1);
+}
+
+// ------------------------------------------------------- Settings that differ ---
+
+#[test]
+fn settings_that_differ_on_the_server_are_listed() {
+    let w = World::linked_and_synced("settings");
+    let both = |rel: &str, prism: &str, server: &str| {
+        write(&w.game().join(rel), prism);
+        write(&w.server().join(rel), server);
+    };
+    both("config/a.toml", "a = 1\n", "# written by the server\r\n\r\n  // too\r\na = 1\r\n");
+    assert!(w.look().settings_differ.is_empty());
+    both("config/a.toml", "a = 1\n", "a = 2\n");
+    both("config/deep/b.json", "{\"b\": 1}", "{\"b\": 2}");
+    both("defaultconfigs/c.toml", "c = 1\n", "c = 2\n");
+    // Left out of the pack, but still in both.
+    both("config/private/notes.md", "mine", "theirs");
+    // In one place only, and too big to compare.
+    write(&w.server().join("config/servers-own.toml"), "x = 1\n");
+    both("config/big.txt", &"a".repeat(1024 * 1024 + 1), "b");
+    let look = w.look();
+    assert_eq!(look.settings_differ, ["config/a.toml", "config/deep/b.json", "config/private/notes.md", "defaultconfigs/c.toml"]);
+    assert!(!look.for_server(), "nothing is copied");
+}
+
+// ------------------------------------------------------------- World backup ---
+
+#[test]
+fn the_world_is_backed_up_before_mods_leave() {
+    let w = World::new("world");
+    let back_up = |free| back_up_world(&w.server(), "2026-12-22_10-00-00", free, &mut |_| {});
+    let backups = || mcbackup::list_backups(&w.server()).len();
+    // No world yet: nothing to lose.
+    assert_eq!(back_up(None).unwrap(), None);
+    write(&w.server().join("server.properties"), "level-name=igloo\n");
+    write(&w.server().join("igloo/level.dat"), "L");
+    // No room: it says so, and nothing is written.
+    assert!(back_up(Some(10)).unwrap_err().to_string().contains("disk space"));
+    assert_eq!(backups(), 0);
+    let zip = back_up(Some(u64::MAX)).unwrap().unwrap();
+    assert!(zip.is_file() && backups() == 1);
+    assert!(!mcbackup::is_auto(&zip.file_name().unwrap().to_string_lossy(), "igloo"), "never pruned");
+    // A backup that can't be made is an error, not a skip.
+    fs::remove_dir_all(w.server().join("igloo")).unwrap();
+    write(&w.server().join("igloo"), "not a folder");
+    assert!(back_up(None).is_err());
+    fs::remove_file(w.server().join("igloo")).unwrap();
+    fs::remove_dir_all(w.server().join(mcbackup::BACKUPS_FOLDER)).unwrap();
+    write(&w.server().join(mcbackup::BACKUPS_FOLDER), "in the way");
+    write(&w.server().join("igloo/level.dat"), "L");
+    assert!(back_up(None).is_err());
 }
 
 // ------------------------------------------------------ Version and author ---

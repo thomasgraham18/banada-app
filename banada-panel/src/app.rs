@@ -248,7 +248,7 @@ impl eframe::App for App {
         let mut changed = false;
         for (i, panel) in self.panels.iter_mut().enumerate() {
             let settings = self.config.server_mut(i);
-            panel.tick(settings, ctx, None);
+            panel.tick(settings, ctx);
             // A server that isn't on screen still needs its folder read (for its port).
             if i != self.shown {
                 panel.prepare(settings, ctx);

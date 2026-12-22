@@ -1,9 +1,9 @@
 //! The Server page: the Minecraft server friends join. The page itself is
 //! the shared Server panel (`mccp_panel`, also the standalone server app);
 //! this file plugs it into the admin tool: its settings live in the admin's
-//! config.json, its log lines go to admin.log, and it gets Banada's own
-//! Pack sync tab (`sync.rs`), which compares the server's mods with a
-//! Minecraft pack in the workspace.
+//! config.json, its log lines go to admin.log, Mod settings can copy a config
+//! into the server's pack's Prism instance (`sync.rs`), and Start asks first
+//! when friends are behind the server.
 
 mod sync;
 
@@ -11,15 +11,14 @@ use mccp_panel::Header;
 
 use crate::{
     app::{chrome, App, Screen},
-    config,
+    config, minecraft_page,
+    prism_page::{self, PrismDo},
 };
 
 #[derive(Default)]
 pub struct McServerUi {
     /// The shared panel.
     pub panel: mccp_panel::McServerUi,
-    /// Banada's Pack sync tab.
-    sync: sync::SyncUi,
 }
 
 impl McServerUi {
@@ -44,37 +43,24 @@ pub fn init() {
     banada_admin::modrinth::set_user_agent(concat!("banada-admin/", env!("CARGO_PKG_VERSION")));
 }
 
-/// Give the sync tab this frame's packs and choice.
-fn prepare_sync(app: &mut App) {
-    app.mcserver.sync.ws = app.ws.clone();
-    app.mcserver.sync.packs = sync::packs(app);
-    app.mcserver.sync.chosen = app.config.mc_sync_pack.clone();
-}
-
-/// Save what the panel or the sync tab changed.
-fn save_changes(app: &mut App) {
-    let page = &mut app.mcserver;
-    let mut changed = page.panel.take_settings_changed();
-    if std::mem::take(&mut page.sync.chosen_changed) {
-        app.config.mc_sync_pack = page.sync.chosen.clone();
-        changed = true;
-    }
-    let pack_changed = std::mem::take(&mut page.sync.pack_changed);
-    if changed {
+/// Save what the panel changed, and give it this frame's warning.
+fn after_panel(app: &mut App) {
+    if app.mcserver.panel.take_settings_changed() {
         config::save(&app.config);
     }
-    // The pack now has something to publish: show it as waiting.
-    if pack_changed {
-        app.reload();
+    app.mcserver.panel.start_warning = prism_page::friends_warning(app);
+    if app.mcserver.panel.take_fix_asked() {
+        if let Some(pack) = app.prism.server_pack().map(str::to_owned) {
+            app.go(Screen::Minecraft);
+            prism_page::perform(app, PrismDo::Open(pack));
+        }
     }
 }
 
 /// Runs every frame, whichever page is showing.
 pub fn tick(app: &mut App) {
-    prepare_sync(app);
-    let page = &mut app.mcserver;
-    page.panel.tick(&mut app.config.mc, &app.egui, Some(&mut page.sync));
-    save_changes(app);
+    app.mcserver.panel.tick(&mut app.config.mc, &app.egui);
+    after_panel(app);
 }
 
 /// The admin tool is closing: stop the server properly (it saves the world).
@@ -84,13 +70,19 @@ pub fn shut_down(app: &mut App) {
 
 pub fn draw(app: &mut App, ui: &mut eframe::egui::Ui) {
     chrome(ui, app, Screen::McServer);
-    prepare_sync(app);
+    // Compare with Prism here too, for the warning on Start.
+    let packs = minecraft_page::packs(app);
+    prism_page::update(app, &packs);
+    app.mcserver.panel.start_warning = prism_page::friends_warning(app);
     let header = Header {
         kicker: None,
         title: "Server",
         subtitle: Some("The Minecraft server your friends join: run it, watch it, and choose its mods."),
     };
-    let page = &mut app.mcserver;
-    page.panel.draw(ui, &mut app.config.mc, &header, Some(&mut page.sync));
-    save_changes(app);
+    let mut target = sync::ToPrism::new(app);
+    app.mcserver.panel.draw(ui, &mut app.config.mc, &header, Some(&mut target));
+    if target.copied {
+        app.prism.look_again();
+    }
+    after_panel(app);
 }

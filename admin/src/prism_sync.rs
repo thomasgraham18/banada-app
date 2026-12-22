@@ -15,8 +15,12 @@
 //! * [`swap_server_mods`] changes the server's mods; [`Swapped::undo`] puts
 //!   the old ones back if the server won't start.
 //! * [`commit_pack`] swaps the staged files into the pack, ready to publish.
+//! * [`back_up_world`] comes before the swap when mods leave the server.
 //!
-//! The instance is only read, except by [`push_config`], which the owner
+//! The server's pack is the linked pack whose link names the server's folder
+//! ([`server_pack`]).
+//!
+//! The instance is only read, except by [`copy_config`], which the owner
 //! asks for file by file, and `pack_details::fill_prism`, which writes the
 //! pack's version and author.
 
@@ -37,8 +41,9 @@ use sha2::Digest;
 
 use crate::{
     error::{AdminError, Result},
+    mcbackup,
     mcserver::{self, ModInfo, ServerInfo, DISABLED_SUFFIX, MODS_FOLDER},
-    mcsync,
+    mcsync, modconfig,
     minecraft::{clean_instance_cfg, pack_dir, put_in_place, real_dir, MINECRAFT_FOLDER},
     modrinth::set_aside,
     pack_details::{Chosen, Details},
@@ -49,7 +54,7 @@ use crate::{
 
 /// The folder in the workspace that holds the links.
 const LINKS_FOLDER: &str = "prism-links";
-/// Files `push_config` replaced in the instance are kept here first.
+/// Files `copy_config` replaced in the instance are kept here first.
 pub(crate) const BACKUPS_FOLDER: &str = "prism-backups";
 /// Prism's list of what the owner unticked when exporting.
 const PACKIGNORE: &str = ".packignore";
@@ -73,6 +78,10 @@ pub enum Dest {
     Nowhere,
 }
 
+/// Where a mod for players' games only, or for servers only, can go.
+const CLIENT_DESTS: [Dest; 2] = [Dest::Friends, Dest::Nowhere];
+const SERVER_DESTS: [Dest; 2] = [Dest::Server, Dest::Nowhere];
+
 impl Dest {
     pub const ALL: [Dest; 4] = [Dest::Both, Dest::Friends, Dest::Server, Dest::Nowhere];
 
@@ -82,6 +91,17 @@ impl Dest {
 
     pub fn server(self) -> bool {
         matches!(self, Dest::Both | Dest::Server)
+    }
+
+    /// The choices that make sense for a mod.
+    fn choices(info: &ModInfo) -> &'static [Dest] {
+        if info.client_only() {
+            &CLIENT_DESTS
+        } else if info.server_only() {
+            &SERVER_DESTS
+        } else {
+            &Dest::ALL
+        }
     }
 
     fn of(friends: bool, server: bool) -> Dest {
@@ -98,7 +118,7 @@ impl Dest {
             Dest::Both => "Friends + server",
             Dest::Friends => "Friends only",
             Dest::Server => "Server only",
-            Dest::Nowhere => "Leave alone",
+            Dest::Nowhere => "Only me",
         }
     }
 }
@@ -178,6 +198,43 @@ pub fn unlink(ws: &Workspace, pack_id: &str) -> Result<()> {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(AdminError::io(&path, e)),
         _ => Ok(()),
     }
+}
+
+/// The same server folder? Windows paths don't mind capitals.
+pub fn same_server(a: &Path, b: &Path) -> bool {
+    let parts = |p: &Path| -> Vec<String> {
+        p.components()
+            .map(|c| {
+                let part = c.as_os_str().to_string_lossy();
+                if cfg!(windows) { part.to_lowercase() } else { part.into_owned() }
+            })
+            .collect()
+    };
+    parts(a) == parts(b)
+}
+
+/// The pack that goes with this server: the linked pack whose link names it.
+/// (Should two name it, the first by id.)
+pub fn server_pack(ws: &Workspace, server: &Path) -> Option<String> {
+    let mut ids: Vec<String> = fs::read_dir(ws.root.join(LINKS_FOLDER))
+        .ok()?
+        .flatten()
+        .filter_map(|e| e.file_name().to_string_lossy().strip_suffix(".json").map(str::to_owned))
+        // A deleted pack's link doesn't hold on to the server.
+        .filter(|id| is_safe_id(id) && pack_dir(ws, id).is_dir())
+        .collect();
+    ids.sort();
+    ids.into_iter().find(|id| {
+        let link = load_link(ws, id).ok().flatten();
+        link.and_then(|l| l.server).is_some_and(|s| same_server(&s, server))
+    })
+}
+
+/// Does linking this pack include the server? Yes if it is this pack's
+/// already, or no other pack's.
+pub fn link_takes_server(ws: &Workspace, pack_id: &str, server: &Path) -> bool {
+    let has = |id: &str| load_link(ws, id).ok().flatten().and_then(|l| l.server).is_some_and(|s| same_server(&s, server));
+    has(pack_id) || server_pack(ws, server).is_none()
 }
 
 /// An instance the owner can link to.
@@ -432,7 +489,7 @@ pub fn link(ws: &Workspace, pack_id: &str, instance: &Path, server: Option<&Path
     };
     for (key, jar) in &ours {
         let friends = !excludes.blocks(&format!("{game}/{MODS_FOLDER}/{}", jar.info.file));
-        let on_server = theirs.contains_key(key);
+        let on_server = theirs.contains_key(key) && !jar.info.client_only();
         link.mods.insert(key.clone(), Dest::of(friends, on_server));
         if on_server {
             link.synced.insert(key.clone(), jar.version);
@@ -471,6 +528,11 @@ pub struct ModChange {
     /// Will change for friends / on the server.
     pub friends: bool,
     pub server: bool,
+    /// The server's jar is on and the new one is turned off (also when its
+    /// content changed, so `change` says "updated").
+    pub server_off: bool,
+    /// Where it can go.
+    pub options: &'static [Dest],
 }
 
 /// A mod someone changed on the server itself since the last sync. Left
@@ -490,6 +552,8 @@ pub struct ModChoice {
     pub key: String,
     pub name: String,
     pub dest: Dest,
+    /// Where it can go.
+    pub options: &'static [Dest],
 }
 
 #[derive(Clone, Debug)]
@@ -514,6 +578,11 @@ pub struct Look {
     pub stops: Vec<String>,
     /// Why the server's mods can't be changed now, if so.
     pub server_blocked: Option<String>,
+    /// Mods the server has and friends should, whose published version is
+    /// another or missing: friends may not be able to join.
+    pub behind: Vec<String>,
+    /// Settings files in both Prism and the server that say different things.
+    pub settings_differ: Vec<String>,
     /// Minecraft has the instance open.
     pub game_open: bool,
     /// The pack's version and author.
@@ -541,13 +610,18 @@ impl Look {
         self.added.len() + self.changed.len() + self.removed.len() + self.stops.len()
     }
 
+    /// The server folder the link was made for.
+    pub fn linked_server(&self) -> Option<&Path> {
+        self.link.server.as_deref()
+    }
+
     pub fn in_step(&self) -> bool {
         !self.for_server() && !self.for_friends()
     }
 
     /// Mods that will be gone from the server (their blocks and items go too).
     pub fn leaves_server(&self) -> impl Iterator<Item = &ModChange> {
-        self.mods.iter().filter(|m| m.server && matches!(m.change, Change::Removed | Change::TurnedOff))
+        self.mods.iter().filter(|m| m.server && (m.server_off || matches!(m.change, Change::Removed | Change::TurnedOff)))
     }
 
     /// "Prism is 2 mods and 3 other files ahead of friends and the server."
@@ -607,6 +681,49 @@ fn pack_config(folder: &Path) -> Result<PackConfig> {
     if real_dir(folder)? { read_pack_config(folder) } else { Ok(PackConfig::default()) }
 }
 
+/// Bigger settings files aren't compared.
+const COMPARE_MAX: u64 = 1024 * 1024;
+
+/// The lines that say something: no blank ones, no comments.
+fn meaningful(bytes: &[u8]) -> Vec<&[u8]> {
+    bytes
+        .split(|b| *b == b'\n')
+        .map(|l| l.strip_suffix(b"\r").unwrap_or(l))
+        .filter(|l| {
+            let text = l.trim_ascii_start();
+            !text.is_empty() && !text.starts_with(b"#") && !text.starts_with(b"//")
+        })
+        .collect()
+}
+
+/// A settings file small enough to compare.
+fn settings_file(path: &Path) -> Option<Vec<u8>> {
+    let md = fs::symlink_metadata(path).ok()?;
+    if !md.is_file() || md.len() > COMPARE_MAX {
+        return None;
+    }
+    fs::read(path).ok()
+}
+
+fn compare_settings(game: &Path, server: &Path, rel: &str, out: &mut Vec<String>) {
+    let Ok(entries) = fs::read_dir(server.join(rel)) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let child = format!("{rel}/{name}");
+        let Ok(md) = fs::symlink_metadata(entry.path()) else { continue };
+        if is_link(&md) || is_junk(&name) {
+            continue;
+        }
+        if md.is_dir() {
+            compare_settings(game, server, &child, out);
+        } else if let (Some(prisms), Some(theirs)) = (settings_file(&game.join(&child)), settings_file(&entry.path())) {
+            if meaningful(&prisms) != meaningful(&theirs) {
+                out.push(child);
+            }
+        }
+    }
+}
+
 /// Compare Prism with what friends and the server have. Changes nothing but
 /// the link's own notes. `server` is the server this pack is for, if any.
 pub fn look(ws: &Workspace, pack_id: &str, server: Option<&ServerInfo>, cache: &HashCache) -> Result<Look> {
@@ -628,17 +745,29 @@ pub fn look(ws: &Workspace, pack_id: &str, server: Option<&ServerInfo>, cache: &
 
     // The server half: only for the server this link was made for.
     let server_blocked = server.and_then(|s| {
-        if link.server.as_deref() != Some(s.folder.as_path()) {
+        if !link.server.as_deref().is_some_and(|l| same_server(l, &s.folder)) {
             return Some("This pack was linked without the server you have now. Link it again to include the server.".to_owned());
         }
         let mismatch = mcsync::version_mismatches(&info, s).into_iter().next()?;
         Some(format!("{mismatch} The server's mods stay as they are until both match."))
     });
-    let server = server.filter(|_| server_blocked.is_none());
-    let theirs = match server {
+    // What the server has is read even when its mods can't be changed now.
+    let linked = server.filter(|s| link.server.as_deref().is_some_and(|l| same_server(l, &s.folder)));
+    let server_jars = match linked {
         Some(s) => jars_in(&s.folder.join(MODS_FOLDER), cache)?,
         None => BTreeMap::new(),
     };
+    let mut settings_differ = Vec::new();
+    if let Some(s) = linked {
+        for root in ["config", "defaultconfigs"] {
+            compare_settings(&instance.join(game), &s.folder, root, &mut settings_differ);
+        }
+        settings_differ.sort_by_key(|p| p.to_lowercase());
+    }
+    let server = server.filter(|_| server_blocked.is_none());
+    let none = BTreeMap::new();
+    let theirs = if server.is_some() { &server_jars } else { &none };
+    let mut behind = Vec::new();
 
     // Mods, one by one.
     let mut ship = reading.files;
@@ -653,18 +782,33 @@ pub fn look(ws: &Workspace, pack_id: &str, server: Option<&ServerInfo>, cache: &
         let rel = format!("{game}/{MODS_FOLDER}/{}", jar.info.file);
         let blocked = excludes.blocks(&rel);
         let has_server = link.server.is_some();
-        let mut dest = *link.mods.entry(key.clone()).or_insert_with(|| default_dest(&jar.info, blocked, has_server));
+        let chosen = link.mods.entry(key.clone()).or_insert_with(|| default_dest(&jar.info, blocked, has_server));
+        // A mod for players' games only never goes to the server. A link made
+        // before says it did: forget that, and leave the server's copy be.
+        if jar.info.client_only() {
+            *chosen = Dest::of(chosen.friends(), false);
+            link.synced.remove(key);
+            synced_after.remove(key);
+        }
+        let mut dest = *chosen;
         // `.packignore` has the last word on what friends get.
         if blocked && dest.friends() {
             dest = Dest::of(false, dest.server());
         }
-        choices.push(ModChoice { key: key.clone(), name: jar.info.name.clone(), dest });
+        let options = Dest::choices(&jar.info);
+        choices.push(ModChoice { key: key.clone(), name: jar.info.name.clone(), dest, options });
         if !dest.friends() {
             ship.remove(&rel);
             staying.insert(plain_name(&jar.info.file));
         }
         let old_friends = published.get(key);
         let old_server = theirs.get(key);
+        if manifest.is_some() && dest == Dest::Both && !jar.info.client_only() {
+            let there = server_jars.get(key).filter(|s| s.info.enabled);
+            if there.is_some_and(|s| old_friends.map(|o| o.version) != Some(s.version)) {
+                behind.push(jar.info.name.clone());
+            }
+        }
         let friends = match old_friends {
             Some(old) => !dest.friends() || old.version != jar.version || !old.info.file.eq_ignore_ascii_case(&jar.info.file),
             None => dest.friends(),
@@ -713,6 +857,8 @@ pub fn look(ws: &Workspace, pack_id: &str, server: Option<&ServerInfo>, cache: &
             dest,
             friends,
             server: on_server,
+            server_off: on_server && !jar.info.enabled && old_server.is_some_and(|s| s.info.enabled),
+            options,
         });
     }
 
@@ -741,12 +887,15 @@ pub fn look(ws: &Workspace, pack_id: &str, server: Option<&ServerInfo>, cache: &
             dest: Dest::of(old_friends.is_some(), old_server.is_some()),
             friends: old_friends.is_some(),
             server: old_server.is_some(),
+            server_off: false,
+            options: &Dest::ALL,
         });
     }
     link.mods.retain(|key, _| ours.contains_key(key) || published.contains_key(key) || before.synced.contains_key(key));
     mods.sort_by_key(|m| m.name.to_lowercase());
     choices.sort_by_key(|m| m.name.to_lowercase());
     drift.sort_by_key(|m| m.name.to_lowercase());
+    behind.sort_by_key(|m| m.to_lowercase());
 
     // Two mods can't end up as one file on the server.
     let mut names = BTreeSet::new();
@@ -817,6 +966,8 @@ pub fn look(ws: &Workspace, pack_id: &str, server: Option<&ServerInfo>, cache: &
         removed,
         stops,
         server_blocked,
+        behind,
+        settings_differ,
         game_open: game_open(&mods_dir),
         details,
         server: server.map(|s| s.folder.clone()),
@@ -902,7 +1053,7 @@ impl Staged {
 fn copy_checked(source: &Source, dest: &Path) -> Result<()> {
     let changed = || {
         let name = source.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        invalid(format!("{name} changed in Prism while it was being copied, so nothing was synced. Check again, then sync."))
+        invalid(format!("{name} changed in Prism while it was being copied, so nothing was updated. Check again, then update."))
     };
     let from = match File::open(&source.path) {
         Ok(f) => f,
@@ -1045,6 +1196,25 @@ pub fn swap_server_mods(look: &Look, staged: &Staged, stamp: &str) -> Result<Swa
     }
 }
 
+/// A full backup of the server's world, for before mods leave the server (their
+/// blocks and items go with them). `None` when there is no world yet. `free`
+/// is the drive's free space, if known. The server must be stopped.
+pub fn back_up_world(server: &Path, stamp: &str, free: Option<u64>, progress: &mut dyn FnMut(&str)) -> Result<Option<PathBuf>> {
+    let level = mcserver::level_name(server).map_err(|e| AdminError::io(&server.join("server.properties"), e))?;
+    let world = server.join(&level);
+    match fs::symlink_metadata(&world) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(AdminError::io(&world, e)),
+        Ok(md) if !md.is_dir() || is_link(&md) => {
+            return Err(invalid(format!("{} is a link or a file, so it can't be backed up here", world.display())));
+        }
+        Ok(_) => {}
+    }
+    mcbackup::check_room(server, &level, free).map_err(|e| invalid(e.to_string()))?;
+    // Not an "-auto" one: the schedule never deletes it.
+    mcbackup::backup(server, &level, stamp, false, progress).map(Some).map_err(|e| invalid(e.to_string()))
+}
+
 /// The server runs with its new mods: remember what it got.
 pub fn server_done(ws: &Workspace, pack_id: &str, look: &Look) -> Result<()> {
     if look.server.is_none() {
@@ -1126,15 +1296,24 @@ fn read_if_there(path: &Path) -> Result<Option<Vec<u8>>> {
     }
 }
 
-/// Before a server config goes into a linked pack, check that Prism can take
-/// it too; otherwise the next sync would quietly undo it. Returns where it
-/// goes in the instance. `rel` is the path in the game folder (`config/x.toml`).
-fn check_push(ws: &Workspace, pack_id: &str, link: &Link, rel: &str, new: &[u8]) -> Result<PathBuf> {
+/// What [`copy_config`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Copied {
+    Copied,
+    /// Prism has the same file already.
+    Same,
+    /// Prism has a different file, and `replace` wasn't set.
+    WouldReplace,
+}
+
+/// Where a server config goes in the instance, if Prism can take it. `rel` is
+/// the path in the game folder (`config/x.toml`).
+fn copy_target(link: &Link, rel: &str) -> Result<PathBuf> {
     let game = game_folder(&link.instance)?;
     let full = format!("{game}/{rel}");
     RelPath::new(full.as_str()).map_err(invalid)?;
     if never(&full) || Excludes::read(&link.instance, &link.keep)?.blocks(&full) {
-        return Err(invalid(format!("{rel} is on Prism's list of files that don't ship (.packignore), so it wasn't sent to friends.")));
+        return Err(invalid(format!("{rel} is on Prism's list of files that don't ship (.packignore), so it wasn't copied.")));
     }
     if game_open(&link.instance.join(game).join(MODS_FOLDER)) {
         return Err(invalid("Minecraft is open. Close the game first: it may write its own copy of this file when it closes."));
@@ -1146,29 +1325,27 @@ fn check_push(ws: &Workspace, pack_id: &str, link: &Link, rel: &str, new: &[u8])
             return Err(invalid(format!("{} is a link, so nothing is copied there", to.display())));
         }
     }
-    let prisms = read_if_there(&to)?;
-    let in_pack = full.split('/').fold(pack_dir(ws, pack_id).join(INSTANCE_LOCATION), |p, c| p.join(c));
-    if prisms.as_deref() != Some(new) && prisms != read_if_there(&in_pack)? {
-        return Err(invalid(format!("{rel} also changed in Prism since the last sync. Sync from Prism first, then push this again.")));
-    }
     Ok(to)
 }
 
-/// Copy one of the server's config files into the pack and, when the pack is
-/// linked, into the Prism instance as well. The instance's old file is kept
-/// in `<workspace>/prism-backups/<stamp>/`.
-pub fn push_config(ws: &Workspace, pack_id: &str, server: &Path, rel: &str, replace: bool, stamp: &str) -> Result<mcsync::Pushed> {
-    let pack = pack_dir(ws, pack_id);
-    let Some(link) = load_link(ws, pack_id)? else {
-        return mcsync::push_config(server, &pack, rel, replace);
-    };
-    let from = crate::modconfig::resolve(server, rel).map_err(|e| invalid(e.to_string()))?;
+/// Copy one of the server's config files (`config/…` or `defaultconfigs/…`)
+/// into the pack's Prism instance, so the next update takes it to friends. A
+/// different file there is only replaced when `replace` is set, and is kept in
+/// `<workspace>/prism-backups/<stamp>/`. The pack itself isn't touched.
+pub fn copy_config(ws: &Workspace, pack_id: &str, server: &Path, rel: &str, replace: bool, stamp: &str) -> Result<Copied> {
+    let link = need_link(ws, pack_id)?;
+    let lower = rel.to_ascii_lowercase();
+    if !(lower.starts_with("config/") || lower.starts_with("defaultconfigs/")) {
+        return Err(invalid(format!("{rel} belongs to the server's world, so it doesn't go to friends")));
+    }
+    let from = modconfig::resolve(server, rel).map_err(|e| invalid(e.to_string()))?;
     let new = fs::read(&from).map_err(|e| AdminError::io(&from, e))?;
-    let to = check_push(ws, pack_id, &link, rel, &new)?;
-    let done = mcsync::push_config(server, &pack, rel, replace)?;
+    let to = copy_target(&link, rel)?;
     let old = read_if_there(&to)?;
-    if done == mcsync::Pushed::WouldReplace || old.as_deref() == Some(new.as_slice()) {
-        return Ok(done);
+    match &old {
+        Some(old) if *old == new => return Ok(Copied::Same),
+        Some(_) if !replace => return Ok(Copied::WouldReplace),
+        _ => {}
     }
     let make_parent = |path: &Path| match path.parent() {
         Some(dir) => fs::create_dir_all(dir).map_err(|e| AdminError::io(dir, e)),
@@ -1181,7 +1358,7 @@ pub fn push_config(ws: &Workspace, pack_id: &str, server: &Path, rel: &str, repl
     }
     make_parent(&to)?;
     write_atomic(&to, &new)?;
-    Ok(done)
+    Ok(Copied::Copied)
 }
 
 #[cfg(test)]

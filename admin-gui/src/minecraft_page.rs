@@ -86,7 +86,7 @@ enum Do {
 }
 
 /// Every Minecraft pack.
-fn packs(app: &App) -> Vec<PackDoc> {
+pub(crate) fn packs(app: &App) -> Vec<PackDoc> {
     app.games
         .iter()
         .flat_map(|g| g.packs.iter())
@@ -107,7 +107,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                 let (new, import) = layout::header(
                     ui,
                     "Minecraft",
-                    "Your Prism instances, for friends to play in one click. Test in Prism, then sync here.",
+                    "Your Prism instances, for friends to play in one click. Test in Prism, then update everyone from here.",
                     |ui| {
                         let new = free && primary_button(ui, "+ New from Prism…", !busy);
                         (new, free && outline_button(ui, "Import a zip…", !busy))
@@ -223,6 +223,13 @@ fn draw_pending(ui: &mut egui::Ui, pending: &mut PendingImport, busy: bool) -> O
     todo
 }
 
+fn is_linked_pack(app: &App, id: &str) -> bool {
+    app.ws.as_ref().is_some_and(|ws| is_linked(ws, id))
+}
+
+/// Why a linked pack takes no zip.
+const LINKED_NO_ZIP: &str = "That pack is linked to Prism, so it's updated from Prism, not from a zip.";
+
 fn draw_pack(ui: &mut egui::Ui, app: &mut App, pack: &PackDoc, busy: bool) -> Option<Do> {
     let mut todo = None;
     let row = mods_page::row_of(app, MINECRAFT_FOLDER, pack);
@@ -253,7 +260,8 @@ fn draw_pack(ui: &mut egui::Ui, app: &mut App, pack: &PackDoc, busy: bool) -> Op
                 if outline_button(ui, "Edit details", !busy && app.minecraft.editing.is_none()) {
                     todo = Some(Do::Edit(pack.id.clone()));
                 }
-                if outline_button(ui, "Import a zip…", !busy && app.minecraft.pending.is_none()) {
+                // A linked pack comes from Prism: a zip would be undone by the next update.
+                if !is_linked_pack(app, &pack.id) && outline_button(ui, "Import a zip…", !busy && app.minecraft.pending.is_none()) {
                     todo = Some(Do::Pick(Some(pack.id.clone())));
                 }
                 // Normally everything here publishes as it saves; this is for a
@@ -311,7 +319,7 @@ fn draw_pack(ui: &mut egui::Ui, app: &mut App, pack: &PackDoc, busy: bool) -> Op
                     .color(kit::pal::muted()),
             );
             if form.linked {
-                let words = "Prism gets the version and author too. To send new mods under a new version, set it under Review and sync instead.";
+                let words = "Prism gets the version and author too. To send new mods under a new version, set it under Update everyone instead.";
                 ui.add(egui::Label::new(RichText::new(words).color(kit::pal::muted())).wrap());
             }
             ui.horizontal(|ui| {
@@ -332,6 +340,10 @@ fn perform(app: &mut App, todo: Do) {
         Do::Mods(act) => mods_page::perform(app, act),
         Do::Prism(d) => prism_page::perform(app, d),
         Do::Pick(into) => {
+            if into.as_deref().is_some_and(|id| is_linked_pack(app, id)) {
+                app.status = Some((LINKED_NO_ZIP.into(), true));
+                return;
+            }
             let Some(zip) = rfd::FileDialog::new()
                 .set_title("Choose the zip Prism exported")
                 .add_filter("Prism export", &["zip"])
@@ -348,6 +360,11 @@ fn perform(app: &mut App, todo: Do) {
         Do::CancelImport => app.minecraft.pending = None,
         Do::Import => {
             let Some(pending) = app.minecraft.pending.take() else { return };
+            // Linked since the zip was picked.
+            if pending.into.as_deref().is_some_and(|id| is_linked_pack(app, id)) {
+                app.status = Some((LINKED_NO_ZIP.into(), true));
+                return;
+            }
             let id = match &pending.into {
                 Some(id) => id.clone(),
                 None => {
@@ -393,7 +410,7 @@ fn perform(app: &mut App, todo: Do) {
                 author: pack.config.author.clone().unwrap_or_default(),
                 version: published.clone().or_else(|| pack.config.next_version.clone()).unwrap_or_else(|| "1.0.0".into()),
                 published,
-                linked: app.ws.as_ref().is_some_and(|ws| is_linked(ws, &id)),
+                linked: is_linked_pack(app, &id),
                 name: pack.config.name.clone().unwrap_or_else(|| id.clone()),
                 description: pack.config.description.clone(),
                 server: pack.config.server.clone().unwrap_or_default(),
