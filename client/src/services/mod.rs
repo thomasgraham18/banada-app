@@ -16,6 +16,7 @@ mod health;
 pub mod friends;
 pub mod games_running;
 pub mod hands;
+pub mod hatch;
 pub mod help;
 pub mod holdem;
 pub mod jam;

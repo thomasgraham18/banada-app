@@ -74,6 +74,43 @@ fn change_words(all: &Accounts, saved: Option<&ChosenRole>, new: Option<&ChosenR
         .collect()
 }
 
+/// A list of the server's roles to pick from, `none` for no role. Picking the
+/// `saved` one again keeps it as it was.
+fn role_combo(
+    ui: &mut egui::Ui,
+    id: &str,
+    label: egui::Id,
+    none: &str,
+    listed: &[GuildRole],
+    chosen: &mut Option<ChosenRole>,
+    saved: Option<&ChosenRole>,
+) {
+    let shown = chosen.as_ref().map_or(none, |r| r.name.as_str()).to_owned();
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(shown)
+        .width(280.0)
+        .show_ui(ui, |ui| {
+            ui.selectable_value(chosen, None, none);
+            for role in listed {
+                let on = chosen.as_ref().is_some_and(|r| r.id == role.id);
+                if ui.selectable_label(on, &role.name).clicked() && !on {
+                    let kept = saved.filter(|r| r.id == role.id).cloned();
+                    *chosen = Some(kept.unwrap_or_else(|| ChosenRole { id: role.id.clone(), name: role.name.clone() }));
+                }
+            }
+        })
+        .response
+        .labelled_by(label);
+}
+
+/// Which role hatches from the friends' series. It lets nobody in.
+fn friends_picker(s: &mut SignInUi, ui: &mut egui::Ui) {
+    let label = field_label(ui, "Role that hatches Out of the Ice buddies");
+    let listed: &[GuildRole] = s.roles.as_ref().and_then(|r| r.as_deref().ok()).unwrap_or_default();
+    role_combo(ui, "friends-role", label.id, "No role: everyone gets the northern twelve", listed, &mut s.form.friends_role, s.saved.friends_role.as_ref());
+    ui.label(RichText::new("Asked when someone hatches. It doesn't approve anyone.").color(kit::pal::muted()));
+}
+
 /// The picker for the role that gets in by itself.
 fn role_picker(s: &mut SignInUi, ui: &mut egui::Ui, ws: &Path) {
     const NONE: &str = "No role: I approve everyone";
@@ -81,23 +118,7 @@ fn role_picker(s: &mut SignInUi, ui: &mut egui::Ui, ws: &Path) {
     let listed: &[GuildRole] = s.roles.as_ref().and_then(|r| r.as_deref().ok()).unwrap_or_default();
     let mut refresh = false;
     ui.horizontal(|ui| {
-        let chosen = s.form.role.as_ref().map_or(NONE, |r| r.name.as_str()).to_owned();
-        egui::ComboBox::from_id_salt("signin-role")
-            .selected_text(chosen)
-            .width(280.0)
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut s.form.role, None, NONE);
-                for role in listed {
-                    let on = s.form.role.as_ref().is_some_and(|r| r.id == role.id);
-                    if ui.selectable_label(on, &role.name).clicked() && !on {
-                        // Picking the saved one again keeps it as it was.
-                        let saved = s.saved.role.as_ref().filter(|r| r.id == role.id).cloned();
-                        s.form.role = Some(saved.unwrap_or_else(|| ChosenRole { id: role.id.clone(), name: role.name.clone() }));
-                    }
-                }
-            })
-            .response
-            .labelled_by(label.id);
+        role_combo(ui, "signin-role", label.id, NONE, listed, &mut s.form.role, s.saved.role.as_ref());
         refresh = kit::small_button(ui, "Refresh", s.listing.is_none());
     });
     if s.listing.is_some() {
@@ -195,6 +216,8 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(10.0);
         role_picker(s, ui, &ws);
         ui.add_space(8.0);
+        friends_picker(s, ui);
+        ui.add_space(8.0);
         let busy = s.pending.is_some();
         ui.horizontal(|ui| {
             save = primary_button(ui, "Save", s.form != s.saved);
@@ -222,7 +245,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         // "Check" is about the secret: a role is only changed by "Save".
         let mut form = s.form.clone();
         if !save {
-            form.role = s.saved.role.clone();
+            (form.role, form.friends_role) = (s.saved.role.clone(), s.saved.friends_role.clone());
         }
         if let Err(e) = form.save(&ws) {
             s.result = Some(Err(format!("Couldn't save: {e}")));
