@@ -369,6 +369,12 @@ fn try_on(painter: &Painter, rect: Rect, item: Item, desk: &Desk) {
                 igloo_art::paint_card_back(painter, card, true, pose);
             }
         }
+        Item::IceChips => {
+            line(kit::pal::violet());
+            let chips = Rect::from_min_max(pos2(middle - 105.0, ground - 88.0), pos2(middle + 15.0, ground));
+            igloo_art::paint_item(painter, chips, item);
+            stand(&d, middle + 74.0, 84.0);
+        }
         Item::RunTrail => {
             line(kit::pal::violet());
             let foot = pos2(rect.right() - 74.0, ground);

@@ -676,7 +676,7 @@ impl Lineup {
                 let spot = kept.map(|k| clean_spot(k.spot.clone())).unwrap_or_default();
                 let song = state.hears(id, now);
                 let treats = kept.is_some_and(|k| k.replies && k.visitors != Some(false));
-                Friend { key: people.public_key(id), owner: people.name(id), card, here, treats, status, pc, news, song, spot, crown: crowned.contains(id), at_table: seated.contains(id) && !state.hides(id, now) }
+                Friend { key: people.public_key(id), owner: people.name(id), card, here, treats, status, pc, news, song, spot, crown: crowned.contains(id), at_table: seated.contains(id) && !state.hides(id, now), at_holdem: false, tusk: false }
             })
             .collect();
         // The owner's gifts it hasn't put in its igloo yet.

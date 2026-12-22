@@ -49,7 +49,7 @@ pub fn tab(item: Item) -> Tab {
         | Item::PathLamps
         | Item::FishingHole => Tab::Corner,
         Item::PaperStar | Item::IceRink | Item::Mailbox | Item::Kite | Item::Snowdrops | Item::Campfire => Tab::Corner,
-        Item::FloeColours | Item::CardBacks | Item::RunTrail | Item::TagFrame => Tab::Games,
+        Item::FloeColours | Item::CardBacks | Item::RunTrail | Item::TagFrame | Item::IceChips => Tab::Games,
     }
 }
 
@@ -77,6 +77,7 @@ pub fn price(item: Item) -> u32 {
         Item::Kite => 850,
         Item::Snowdrops => 600,
         Item::Campfire => 1200,
+        Item::IceChips => 350,
     }
 }
 
@@ -95,7 +96,7 @@ pub fn about(item: Item) -> &'static str {
         Item::PathLamps => "Two little lamps to find the door by.",
         Item::FishingHole => "A quiet spot by the igloo, with a rod and no hurry at all.",
         Item::FloeColours => "Your floe in Polar Pulse in any of the four glows.",
-        Item::CardBacks => "Igloo 21 with aurora backs on the cards.",
+        Item::CardBacks => "Aurora backs on the cards, in Igloo 21 and in Igloo Hold'em.",
         Item::RunTrail => "Your buddy leaves a glowing trail on the ice in Snow Run.",
         Item::TagFrame => "A neon frame around your buddy's name in the sidebar.",
         Item::PaperStar => "Folded from the brightest paper in the igloo. It goes on top. It insists.",
@@ -104,6 +105,7 @@ pub fn about(item: Item) -> &'static str {
         Item::Kite => "It flies whether or not there's wind. Nobody has asked how.",
         Item::Snowdrops => "The first flowers of the year, a little early, like they couldn't wait.",
         Item::Campfire => "A small fire that never melts anything. Good for sitting next to.",
+        Item::IceChips => "The chips used at the Igloo Hold'em table, cut from ice. They don't melt.",
     }
 }
 
@@ -267,9 +269,9 @@ mod tests {
             let here = (100..104).filter(|w| on_the_stall(*item, *w, LATER)).count();
             assert_eq!(here, 3, "{item:?}: three weeks on the stall, one away");
         }
-        // 4 worn, 14 for the corner, 4 for the games.
+        // 4 worn, 14 for the corner, 5 for the games.
         let resting = |week| Item::ALL.iter().filter(|i| !on_the_stall(**i, week, LATER)).count();
-        assert_eq!([resting(100), resting(101), resting(102), resting(103)], [6, 6, 5, 5]);
+        assert_eq!([resting(100), resting(101), resting(102), resting(103)], [7, 6, 5, 5]);
     }
 
     #[test]

@@ -44,6 +44,7 @@ items! {
     Kite = "Kite";
     Snowdrops = "Snowdrops";
     Campfire = "Campfire";
+    IceChips = "Ice chips";
 }
 
 impl Item {

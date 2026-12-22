@@ -633,6 +633,8 @@ mod tests {
         let igloo = Igloo::open(Some(dir.clone()), ID);
         assert_eq!((igloo.get().shells, &igloo.get().bricks, igloo.get().edited), (7, &BrickSave::default(), false));
         assert!(igloo.get().today.opened && !igloo.get().today.brick_first);
+        // Nor had it any ice chips.
+        assert!(igloo.get().owned.is_empty() && !igloo.get().uses(Item::IceChips));
         drop(igloo);
         fs::remove_dir_all(dir).unwrap();
     }
@@ -643,5 +645,7 @@ mod tests {
         let save: IglooSave = serde_json::from_str(text).unwrap();
         assert_eq!((save.shells, &save.owned, &save.out), (3, &vec![Item::Sled], &vec![Item::Sled]));
         assert_eq!(save.got_on, [(Item::Kite, "2027-03-02".to_owned())]);
+        let save: IglooSave = serde_json::from_str(r#"{"owned": ["ice_chips"]}"#).unwrap();
+        assert_eq!(save.owned, [Item::IceChips]);
     }
 }

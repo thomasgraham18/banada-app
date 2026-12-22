@@ -685,6 +685,8 @@ impl Friends {
             news: None,
             crown: false,
             at_table: false,
+            at_holdem: false,
+            tusk: false,
             song: None,
             spot: Vec::new(),
         };
@@ -799,7 +801,7 @@ mod tests {
 
     fn friend(name: &str, here: bool) -> Friend {
         let card = Card { name: name.into(), buddy: Buddy::of(name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
-        Friend { key: name.into(), owner: name.into(), card, here, treats: false, status: None, pc: None, news: None, song: None, crown: false, spot: vec![], at_table: false }
+        Friend { key: name.into(), owner: name.into(), card, here, treats: false, status: None, pc: None, news: None, song: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false }
     }
 
     #[test]

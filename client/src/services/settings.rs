@@ -853,6 +853,20 @@ mod tests {
         assert_eq!(load(&tmp.0), Loaded::Ok(s));
     }
 
+    /// A file from before Igloo Hold'em loads, and takes its hat and feats.
+    #[test]
+    fn a_buddy_from_before_holdem_still_loads() {
+        let tmp = TempDir::new("holdem");
+        fs::write(tmp.0.join(FILE), r#"{"buddy": {"name": "Biscuit", "hats": ["toque"], "wearing": "toque", "feats": ["unpacked"]}}"#).unwrap();
+        let Loaded::Ok(mut s) = load(&tmp.0) else { panic!("should load") };
+        assert_eq!((s.buddy.hats.as_slice(), s.buddy.feats.as_slice()), (&[Hat::Toque][..], &[Feat::Unpacked][..]));
+        s.buddy.hats.push(Hat::Visor);
+        s.buddy.wearing = Some(Hat::Visor);
+        s.buddy.feats.extend([Feat::DealtIn, Feat::CardShark, Feat::StoneFace, Feat::NorthernLights]);
+        save(&tmp.0, &s).unwrap();
+        assert_eq!(load(&tmp.0), Loaded::Ok(s));
+    }
+
     #[test]
     fn how_they_met_is_kept() {
         let tmp = TempDir::new("met");

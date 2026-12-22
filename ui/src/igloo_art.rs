@@ -470,6 +470,25 @@ fn picture(item: Item) -> Drawing {
             crate::pal::violet(),
             format!(r##"<rect x="4" y="9" width="52" height="26"/><rect x="8" y="13" width="44" height="18" stroke="{MI}" stroke-width="1.3"/><path d="M15 22 H36 M41 22 H45" fill="none" stroke="{WW}"/>"##),
         ),
+        Item::IceChips => {
+            // One chip of a stack, `y` its top face.
+            let chip = |x: f32, y: f32, c: &str| {
+                format!(
+                    r##"<g stroke="{c}"><path d="M{l} {y} v5 a13 4.5 0 0 0 26 0 v-5"/><ellipse cx="{x}" cy="{y}" rx="13" ry="4.5"/><path d="M{a} {b} v4 M{x} {d} v4 M{e} {b} v4" fill="none" stroke="{WW}" stroke-width="1.4"/></g>"##,
+                    l = x - 13.0,
+                    a = x - 7.0,
+                    b = y + 4.0,
+                    d = y + 5.0,
+                    e = x + 7.0,
+                )
+            };
+            // Each stack from the bottom up, so a chip covers the one below.
+            let stacks: String = [(17.0, 34.0, CY), (17.0, 27.0, MI), (17.0, 20.0, CY), (17.0, 13.0, VI), (44.0, 34.0, VI), (44.0, 27.0, CY)]
+                .map(|(x, y, c)| chip(x, y, c))
+                .concat();
+            let top = format!(r##"<g fill="none" stroke="{WW}" stroke-width="1.2"><ellipse cx="17" cy="13" rx="6" ry="1.8"/><ellipse cx="44" cy="27" rx="6" ry="1.8"/></g>"##);
+            Drawing::new("ice-chips", size, crate::pal::cyan(), stacks + &top)
+        }
         _ => worn(item).or_else(|| corner(item)).unwrap_or_else(shell),
     }
 }

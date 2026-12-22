@@ -45,10 +45,11 @@ pub enum Hat {
     Lantern,
     ChefHat,
     ExplorerCap,
+    Visor,
 }
 
 impl Hat {
-    pub const ALL: [Hat; 6] = [Hat::Toque, Hat::Scarf, Hat::Goggles, Hat::Lantern, Hat::ChefHat, Hat::ExplorerCap];
+    pub const ALL: [Hat; 7] = [Hat::Toque, Hat::Scarf, Hat::Goggles, Hat::Lantern, Hat::ChefHat, Hat::ExplorerCap, Hat::Visor];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -58,6 +59,7 @@ impl Hat {
             Hat::Lantern => "Lantern",
             Hat::ChefHat => "Chef hat",
             Hat::ExplorerCap => "Explorer cap",
+            Hat::Visor => "Visor",
         }
     }
 
@@ -70,6 +72,7 @@ impl Hat {
             Hat::Lantern => "lantern",
             Hat::ChefHat => "chef_hat",
             Hat::ExplorerCap => "explorer_cap",
+            Hat::Visor => "visor",
         }
     }
 
@@ -82,6 +85,7 @@ impl Hat {
             Hat::Lantern => Feat::NightWatch,
             Hat::ChefHat => Feat::OpenDoor,
             Hat::ExplorerCap => Feat::OutVisiting,
+            Hat::Visor => Feat::CardShark,
         }
     }
 
@@ -103,6 +107,7 @@ impl Hat {
             Hat::Lantern => art::LAMP,
             Hat::ChefHat => art::CHEF_HAT,
             Hat::ExplorerCap => art::EXPLORER_CAP,
+            Hat::Visor => art::VISOR,
         }
     }
 }
@@ -218,6 +223,25 @@ fn hat_place(species: Species, hat: Hat) -> ((f32, f32), (f32, f32), f32) {
             };
             ((22.0, 22.0), (x, y), s)
         }
+        // Where the band meets the brim, on the forehead, the brim clear of
+        // the eyes.
+        Hat::Visor => {
+            let (x, y, s) = match species {
+                Puffin => (61.0, 25.0, 0.74),
+                Fox => (60.0, 37.0, 0.82),
+                Seal => (74.0, 29.0, 0.76),
+                Owl => (60.0, 28.0, 0.96),
+                Narwhal => (78.0, 50.0, 0.68),
+                Penguin => (60.0, 25.0, 0.88),
+                Bear => (60.0, 28.0, 0.94),
+                Hare => (60.0, 45.0, 0.80),
+                Reindeer => (60.0, 43.0, 0.82),
+                Lynx => (60.0, 37.0, 0.82),
+                Otter => (60.0, 27.0, 0.74),
+                Crab => (60.0, 26.0, 0.80),
+            };
+            ((22.0, 22.0), (x, y), s)
+        }
         // Held at its side, standing on the ground, clear of tail and legs.
         Hat::Lantern => {
             let x = match species {
@@ -291,6 +315,7 @@ fn crown_place(d: &Dressed) -> (f32, f32) {
             Hat::Toque => 2.0,
             Hat::ChefHat => 7.0,
             Hat::ExplorerCap => 5.0,
+            Hat::Visor => 14.0,
             Hat::Scarf | Hat::Goggles | Hat::Lantern => return None,
         };
         Some(above(hat_place(d.buddy.species, hat), top))
@@ -315,6 +340,7 @@ pub fn same_spot(hat: Hat, item: Item) -> bool {
         (hat, item),
         (Hat::Scarf, Item::AuroraScarf | Item::BowTie)
             | (Hat::Goggles, Item::SnowShades)
+            | (Hat::Visor, Item::SnowShades | Item::Earmuffs)
             | (Hat::Toque | Hat::ChefHat | Hat::ExplorerCap, Item::Earmuffs)
     )
 }
@@ -372,8 +398,10 @@ fn body(d: &Dressed, sw: f32) -> String {
     if let Some(hat) = d.hat {
         let ((hx, hy), (x, y), s) = hat_place(d.buddy.species, hat);
         let fill = if hat == Hat::Goggles { "none" } else { GROUND_HEX };
+        // The eyeshade lets a little light through, green as at any table.
+        let tint = if hat == Hat::Visor { format!(r##"<path d="{}" fill="{MI}" fill-opacity=".3" stroke="none"/>"##, art::VISOR_BRIM) } else { String::new() };
         out.push_str(&format!(
-            r##"<g transform="translate({x} {y}) scale({s}) translate(-{hx} -{hy})" fill="{fill}" stroke="{AM}" stroke-width="{:.2}" stroke-linecap="round" stroke-linejoin="round">{}</g>"##,
+            r##"<g transform="translate({x} {y}) scale({s}) translate(-{hx} -{hy})" fill="{fill}" stroke="{AM}" stroke-width="{:.2}" stroke-linecap="round" stroke-linejoin="round">{}{tint}</g>"##,
             sw / s,
             hat.art()
         ));
@@ -781,7 +809,7 @@ pub fn tray_icon(d: &Dressed, holding: bool, size: u32) -> Option<Vec<u8>> {
         Species::Crab => (14.0, 14.0, 92.0),
     };
     // Only what is worn on the head shows.
-    let hat = d.hat.filter(|h| matches!(h, Hat::Toque | Hat::Goggles | Hat::ChefHat | Hat::ExplorerCap));
+    let hat = d.hat.filter(|h| matches!(h, Hat::Toque | Hat::Goggles | Hat::ChefHat | Hat::ExplorerCap | Hat::Visor));
     let wear = d.wear.filter(|i| matches!(i, Item::Earmuffs | Item::SnowShades));
     let mut svg = body(&Dressed { hat, wear, night: false, ..*d }, w / 12.0);
     if holding {
@@ -929,7 +957,7 @@ mod tests {
     #[test]
     fn every_buddy_draws_in_every_hat() {
         for species in Species::ALL {
-            for hat in [None, Some(Hat::Toque), Some(Hat::Scarf), Some(Hat::Goggles), Some(Hat::Lantern), Some(Hat::ChefHat), Some(Hat::ExplorerCap)] {
+            for hat in [None, Some(Hat::Toque), Some(Hat::Scarf), Some(Hat::Goggles), Some(Hat::Lantern), Some(Hat::ChefHat), Some(Hat::ExplorerCap), Some(Hat::Visor)] {
                 let mut d = Dressed::plain(Buddy::of("x"));
                 d.buddy.species = *species;
                 d.hat = hat;
