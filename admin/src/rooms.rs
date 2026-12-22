@@ -4,10 +4,16 @@
 //! Rooms are written to `usage\rooms.json` (hands and all, never served), so a
 //! day-long game outlives a restart. Inside, seats are by the site's own keys;
 //! an app only ever sees the public ones.
+//!
+//! **Pot rooms** (`banada_core::pot`) move shells between friends, so for them:
+//! a game is paid once, all at once (`pot`, `usage\pot.json`); whatever takes a
+//! ticket or gives a due is on disk before an app hears of it; and while either
+//! file can't be read or written, no app is told anything about money
+//! (`Answer::pot` is `None`). Rooms for fun don't care.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
+    fs, io,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -21,13 +27,16 @@ use banada_core::{
     gamenight_result::{Finished, NightGame},
     hands::Word,
     holdem::below,
+    pot::{Buy, PotState},
     rooms::{self, Answer, Ask, BotStyle, GameKind, Room, RoomView, Saved, HOLD_SECS},
     table::AWAY_SECS,
 };
 
 use crate::{
+    dues,
     gamenight::{Book, Post},
     holdem::Friends,
+    pot,
 };
 
 const FILE: &str = "rooms.json";
@@ -45,6 +54,8 @@ const DONE_MS: u64 = 10 * 60 * 1000;
 const DONE_SLOW_MS: u64 = 3 * DAY;
 const IDLE_SLOW_MS: u64 = 30 * DAY;
 const LOOK_EVERY: Duration = Duration::from_millis(400);
+/// A pot that couldn't be written down is tried again this much later.
+const PAY_AGAIN_MS: u64 = 5000;
 
 type Kinds = fn(NightGame) -> Option<&'static GameKind>;
 /// Random words; `None` when the system has none.
@@ -69,34 +80,214 @@ struct Store {
     unsaved: bool,
     kinds: Kinds,
     words: Words,
+    /// The pots' ledger; `None` while it can't be read.
+    ledger: Option<pot::Ledger>,
+    /// `rooms.json` can't be read: it is not written over.
+    blind: bool,
+    /// No pot is written before this.
+    pay_after: u64,
+    /// Tickets posted and not yet written as used, and when.
+    new_tickets: BTreeMap<u64, u64>,
+}
+
+/// The rooms written down. A damaged file is set aside: its tickets are then
+/// unknown, so the buy-ins come back.
+fn saved_rooms(dir: &Path) -> io::Result<Vec<Saved>> {
+    let bytes = match fs::read(dir.join(FILE)) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    if let Ok(saved) = serde_json::from_slice(&bytes) {
+        return Ok(saved);
+    }
+    dues::set_aside(dir, FILE)?;
+    Ok(Vec::new())
 }
 
 impl Store {
     fn open(dir: PathBuf, rev: u64, kinds: Kinds, words: Words) -> Store {
-        let saved: Vec<Saved> = fs::read(dir.join(FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        let rooms: Vec<Room> = saved.into_iter().filter_map(|s| Room::load(s, kinds)).collect();
-        let next = rooms.iter().map(|r| r.id).max().unwrap_or(rev).max(rev) + 1;
         let book = fs::read(dir.join(BOOK)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        Store { dir, rooms, next, rev, friends: Friends::new(), seen: BTreeMap::new(), book, unsaved: false, kinds, words }
+        let mut store = Store {
+            dir,
+            rooms: Vec::new(),
+            next: rev + 1,
+            rev,
+            friends: Friends::new(),
+            seen: BTreeMap::new(),
+            book,
+            unsaved: false,
+            kinds,
+            words,
+            ledger: None,
+            blind: true,
+            pay_after: 0,
+            new_tickets: BTreeMap::new(),
+        };
+        store.reopen();
+        store
+    }
+
+    /// Read what couldn't be read yet. `true` if something now could.
+    fn reopen(&mut self) -> bool {
+        let mut read = false;
+        if self.blind {
+            if let Ok(saved) = saved_rooms(&self.dir) {
+                for room in saved.into_iter().filter_map(|s| Room::load(s, self.kinds)) {
+                    // One opened meanwhile has the id: what is dropped is refunded.
+                    if !self.rooms.iter().any(|r| r.id == room.id) {
+                        self.next = self.next.max(room.id + 1);
+                        self.rooms.push(room);
+                    }
+                }
+                (self.blind, read) = (false, true);
+            }
+        }
+        if self.ledger.is_none() {
+            if let Ok(ledger) = pot::Ledger::open(&self.dir) {
+                (self.ledger, read) = (Some(ledger), true);
+            }
+        }
+        if read {
+            self.drop_paid();
+        }
+        read
+    }
+
+    /// A pot room that has paid already is gone: `rooms.json` was behind.
+    fn drop_paid(&mut self) {
+        let Some(ledger) = self.ledger.as_ref().filter(|_| !self.blind) else { return };
+        self.next = self.next.max(ledger.last_room().map_or(0, |id| id + 1));
+        let (paid, rest): (Vec<Room>, Vec<Room>) = std::mem::take(&mut self.rooms).into_iter().partition(|r| r.stake().is_some() && ledger.paid(r.id));
+        self.rooms = rest;
+        for mut room in paid {
+            // Its result, if the restart came before it was told.
+            room.paid(room.touched());
+            Self::tell(&mut self.book, &mut room);
+            self.unsaved = true;
+        }
+    }
+
+    /// May pot rooms go on? Not while what they owe or hold is unknown.
+    fn pot_open(&self) -> bool {
+        self.ledger.is_some() && !self.blind
+    }
+
+    /// Hand a paid pot room's result to the book.
+    fn tell(book: &mut Book, room: &mut Room) {
+        if let Some(done) = room.take_finished() {
+            book.report_pot(room.id, &done, done.ended, local_day);
+        }
     }
 
     fn save(&mut self) {
+        self.write_tickets();
         if !self.unsaved {
             return;
         }
         let saved: Vec<Saved> = self.rooms.iter().map(Room::save).collect();
-        let write = |name: &str, bytes: Vec<u8>| -> std::io::Result<()> {
-            fs::create_dir_all(&self.dir)?;
-            let tmp = self.dir.join(name).with_extension("tmp");
-            fs::write(&tmp, bytes)?;
-            fs::rename(&tmp, self.dir.join(name))
-        };
-        let all = || -> std::io::Result<()> {
-            write(BOOK, serde_json::to_vec(&self.book)?)?;
-            write(FILE, serde_json::to_vec(&saved)?)
+        let all = || -> io::Result<()> {
+            dues::write(&self.dir, BOOK, &serde_json::to_vec(&self.book)?)?;
+            if !self.blind {
+                dues::write(&self.dir, FILE, &serde_json::to_vec(&saved)?)?;
+            }
+            Ok(())
         };
         // Tried again with the next change.
         self.unsaved = all().is_err();
+    }
+
+    /// Write down what every pot game that is over came to, each all at once;
+    /// only then is anyone told.
+    fn pay(&mut self, now: u64) {
+        if !self.pot_open() || now < self.pay_after {
+            return;
+        }
+        let due = |r: &Room| r.stake().is_some() && r.over() && !r.settled();
+        while let Some(i) = self.rooms.iter().position(due) {
+            // The end is written first, so that a restart can't lose the result.
+            self.save();
+            let Some(mut next) = self.ledger.clone() else { return };
+            next.apply(&self.rooms[i], now / 1000);
+            if !next.paid(self.rooms[i].id) || next.save(&self.dir).is_err() {
+                self.pay_after = now + PAY_AGAIN_MS;
+                return;
+            }
+            self.ledger = Some(next);
+            self.rooms[i].paid(now);
+            Self::tell(&mut self.book, &mut self.rooms[i]);
+            self.changed();
+        }
+    }
+
+    /// Change the ledger, on disk before it counts. `false`: not changed.
+    fn write_ledger(&mut self, change: impl FnOnce(&mut pot::Ledger) -> bool) -> bool {
+        let Some(mut next) = self.ledger.clone() else { return false };
+        if !change(&mut next) || next.save(&self.dir).is_err() {
+            return false;
+        }
+        self.ledger = Some(next);
+        true
+    }
+
+    /// May `key` (on `pc`) put `buy` down? Its ticket is used up either way, so
+    /// that the same post again, or late, does nothing.
+    fn buy_in(&mut self, key: &str, pc: &str, buy: Buy, now: u64) -> bool {
+        if !buy.allowed() {
+            return false;
+        }
+        let seats = || self.rooms.iter().filter(|r| r.stake().is_some()).flat_map(|r| r.seats().iter().map(move |s| (r, s)));
+        let known = seats().any(|(_, s)| s.ticket == buy.ticket) || self.ledger.as_ref().is_some_and(|l| l.used(buy.ticket)) || self.new_tickets.contains_key(&buy.ticket);
+        // One hold a PC in the app, so one seat a friend here.
+        let sits = seats().any(|(r, s)| !r.settled() && (s.key == key || s.key == pc));
+        if !known {
+            self.new_tickets.insert(buy.ticket, now / 1000);
+        }
+        self.write_tickets() && self.pot_open() && !known && !sits
+    }
+
+    /// Write down the tickets posted. `false`: some still aren't, and until
+    /// they are no app is told that its ticket isn't seated.
+    fn write_tickets(&mut self) -> bool {
+        if self.new_tickets.is_empty() {
+            return true;
+        }
+        let new = self.new_tickets.clone();
+        let written = self.write_ledger(|l| {
+            new.iter().for_each(|(ticket, at)| l.use_ticket(*ticket, *at));
+            true
+        });
+        if written {
+            self.new_tickets.clear();
+        }
+        written
+    }
+
+    /// Signed in since: what the PC `pc` sat on and was owed is the account's.
+    fn takeover(&mut self, key: &str, pc: &str) {
+        self.book.rename(pc, key);
+        let mut changed = false;
+        for room in &mut self.rooms {
+            changed |= room.takeover(pc, key);
+        }
+        changed |= self.write_ledger(|l| l.rename(pc, key));
+        if changed {
+            self.changed();
+        }
+    }
+
+    /// The asker's own part of the pots. `None`: not to be said just now.
+    fn pot_state(&self, key: &str, pc: &str, now: u64) -> Option<PotState> {
+        let ledger = self.ledger.as_ref().filter(|_| !self.blind && !self.unsaved && self.new_tickets.is_empty())?;
+        // Also the PC's own: a seat or a due that couldn't move to the account.
+        let mine = |k: &str| k == key || k == pc;
+        let held = self.rooms.iter().filter(|r| r.stake().is_some() && !r.settled());
+        let tickets = held.flat_map(Room::seats).filter(|s| mine(&s.key)).map(|s| s.ticket).collect();
+        let mut owed: Vec<_> = ledger.owed(key, now / 1000).cloned().collect();
+        if key != pc {
+            owed.extend(ledger.owed(pc, now / 1000).cloned());
+        }
+        Some(PotState { tickets, owed })
     }
 
     fn changed(&mut self) {
@@ -127,22 +318,43 @@ impl Store {
         let mut dice = move |n| below(n, &mut || words()).unwrap_or(0);
         let present: BTreeSet<String> = self.friends.keys().filter(|k| self.here(k, now)).cloned().collect();
         let mut changed = false;
+        let open = self.pot_open();
+        let before = self.rooms.len();
+        if open {
+            self.rooms.iter_mut().for_each(|r| r.resume(now));
+            // Called off, before anyone's return starts the clocks again: every
+            // ticket goes, so every app takes its buy-in back.
+            self.rooms.retain(|r| !r.abandoned(now, ALONE_MS));
+        }
+        let mut ended = Vec::new();
         for room in &mut self.rooms {
             changed |= room.presence(|k| present.contains(k));
+            if room.stake().is_some() && !open {
+                continue;
+            }
+            changed |= room.drop_absent(now, ALONE_MS, |k| self.seen.get(k).copied());
             // Buddies move one at a time, a pause apart, so one step is all
             // that can be due, however long nobody looked.
             changed |= room.tick(now, &mut dice);
-            if let Some(done) = room.take_finished() {
-                self.book.report(&done, true, now / 1000, local_day);
-                changed = true;
-            }
+            room.hear(now);
+            ended.extend(room.take_finished());
+        }
+        for done in ended {
+            self.book.report(&done, true, now / 1000, local_day);
+            changed = true;
         }
         changed |= self.book.tick(now / 1000, fits, local_day, &mut dice);
-        let before = self.rooms.len();
         let seen = &self.seen;
         self.rooms.retain(|r| {
             let idle = now.saturating_sub(r.touched());
-            if r.empty() {
+            if r.stake().is_some() {
+                // Never gone before it has paid. Under way, only `abandoned`.
+                match (r.over(), r.started()) {
+                    (true, _) => !r.settled() || (!r.empty() && idle < DONE_MS),
+                    (false, false) => !r.empty() && idle < LOBBY_MS,
+                    (false, true) => true,
+                }
+            } else if r.empty() {
                 false
             } else if r.over() {
                 idle < if r.slow() { DONE_SLOW_MS } else { DONE_MS }
@@ -158,33 +370,43 @@ impl Store {
         if changed || before != self.rooms.len() {
             self.changed();
         }
+        self.pay(now);
         self.save();
     }
 
-    fn act(&mut self, key: &str, ask: Ask, now: u64) {
+    fn act_from(&mut self, key: &str, pc: &str, ask: Ask, now: u64) {
         let words = self.words;
         let mut dice = move |n| below(n, &mut || words()).unwrap_or(0);
         let style = self.style(key);
-        let at = |rooms: &[Room], id| rooms.iter().position(|r| r.id == id);
+        let open = self.pot_open();
+        // A pot room is left as it is while pots are closed.
+        let at = |rooms: &[Room], id| rooms.iter().position(|r| r.id == id && (open || r.stake().is_none()));
         let done = match ask {
-            Ask::Open { game, invite, options } => {
+            Ask::Open { game, invite, options, pot } => {
+                // Only a game on the player's own PC is "solo": it may show more.
+                let mut options = options;
+                if let Some(m) = options.as_object_mut() {
+                    m.remove("solo");
+                }
+                let paid = pot.is_none_or(|buy| self.buy_in(key, pc, buy, now));
                 let invited: Vec<String> = invite.iter().filter_map(|p| self.site_key(p)).filter(|k| k != key).collect();
                 // Asking only people who aren't there is not asking everyone.
                 let lost = !invite.is_empty() && invited.is_empty();
                 let waiting = self.rooms.iter().any(|r| r.kind().game == game && !r.started() && r.host() == Some(key));
                 match (self.kinds)(game) {
-                    Some(kind) if !lost && !waiting && self.rooms.len() < MOST_ROOMS && self.open_to(key) => {
+                    Some(kind) if paid && !lost && !waiting && self.rooms.len() < MOST_ROOMS && self.open_to(key) => {
                         let invited = if invited.is_empty() { invited } else { invited.into_iter().chain([key.to_owned()]).collect() };
-                        self.rooms.push(Room::open(self.next, kind, key, invited, options, now));
+                        let room = Room::open_with(self.next, kind, key, invited, options, pot, now);
                         self.next += 1;
-                        true
+                        room.map(|r| self.rooms.push(r)).is_some()
                     }
                     _ => false,
                 }
             }
-            Ask::Sit { room } => {
+            Ask::Sit { room, pot } => {
+                let paid = pot.is_none_or(|buy| self.buy_in(key, pc, buy, now));
                 let free = self.open_to(key);
-                at(&self.rooms, room).is_some_and(|i| free && self.rooms[i].sit(key, now))
+                at(&self.rooms, room).is_some_and(|i| paid && free && self.rooms[i].sit_with(key, pot, now))
             }
             Ask::Leave { room } => at(&self.rooms, room).is_some_and(|i| self.rooms[i].leave(key, style, now)),
             Ask::Start { room, buddies } => {
@@ -192,6 +414,8 @@ impl Store {
                 at(&self.rooms, room).is_some_and(|i| self.rooms[i].start(key, &free, usize::from(buddies), now, &mut dice))
             }
             Ask::Play { room, m } => at(&self.rooms, room).is_some_and(|i| self.rooms[i].play(key, &m, now, &mut dice)),
+            // The PC's too, should the account not have taken it over.
+            Ask::PotGot { ticket } => open && self.write_ledger(|l| l.got(key, ticket) | (key != pc && l.got(pc, ticket))),
             Ask::Night { ask } => {
                 let changed = self.book.ask(key, ask, now / 1000, local_day);
                 // A seat or a tick may close the vote.
@@ -203,11 +427,20 @@ impl Store {
                 self.book.report(&ended, true, now / 1000, local_day);
             }
             self.changed();
+            self.pay(now);
         }
+    }
+
+    /// `act_from` a PC nobody signed in on.
+    #[cfg(test)]
+    fn act(&mut self, key: &str, ask: Ask, now: u64) {
+        self.act_from(key, key, ask, now);
     }
 
     /// The rooms as `key`'s app sees them: public keys only.
     fn answer(&mut self, key: &str, pc: &str, now: u64) -> Answer {
+        // Nothing is told that isn't written down.
+        self.save();
         let public = |site: &str| self.friends.get(site).map_or_else(String::new, |p| p.key.clone());
         let shown = |r: &Room| {
             let mut view: RoomView = r.shown(key, now);
@@ -230,12 +463,35 @@ impl Store {
             self.unsaved = true;
             self.save();
         }
+        answer.pot = self.pot_state(key, pc, now);
         answer
+    }
+
+    /// `key`'s app, on the PC `pc`, is here.
+    fn arrive(&mut self, key: &str, pc: &str, friends: Friends, now: u64) {
+        self.friends = friends;
+        if self.reopen() {
+            self.changed();
+        }
+        if key != pc {
+            self.takeover(key, pc);
+        }
+        self.seen.insert(key.to_owned(), now);
+    }
+
+    fn ask(&mut self, key: &str, pc: &str, friends: Friends, ask: Ask, now: u64) -> Answer {
+        self.arrive(key, pc, friends, now);
+        self.tick(now);
+        self.act_from(key, pc, ask, now);
+        self.save();
+        self.answer(key, pc, now)
     }
 
     /// The next time anything happens by itself.
     fn next_due(&self) -> Option<u64> {
-        self.rooms.iter().filter_map(Room::next_due).min()
+        let open = self.pot_open();
+        // A pot room that isn't ticked is never due, or a held question would spin.
+        self.rooms.iter().filter(|r| open || r.stake().is_none()).filter_map(Room::next_due).min()
     }
 }
 
@@ -261,17 +517,6 @@ impl Live {
         self.store.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// `key`'s app is here.
-    fn arrive(&self, store: &mut Store, key: &str, pc: &str, friends: Friends) -> u64 {
-        let now = self.now();
-        store.friends = friends;
-        if key != pc {
-            store.book.rename(pc, key);
-        }
-        store.seen.insert(key.to_owned(), now);
-        now
-    }
-
     fn wake(&self, store: &Store, had: u64) {
         if store.rev != had {
             self.changed.notify_all();
@@ -285,13 +530,10 @@ impl Live {
             return Answer { word: Word::NoCard, ..Answer::default() };
         }
         let mut store = self.locked();
-        let rev = store.rev;
-        let now = self.arrive(&mut store, key, pc, friends);
-        store.tick(now);
-        store.act(key, ask, now);
-        store.save();
+        let (rev, now) = (store.rev, self.now());
+        let answer = store.ask(key, pc, friends, ask, now);
         self.wake(&store, rev);
-        store.answer(key, pc, now)
+        answer
     }
 
     /// `GET /room`: once the revision is no longer `had`, or after
@@ -301,8 +543,8 @@ impl Live {
             return Answer { word: Word::NoCard, ..Answer::default() };
         }
         let mut store = self.locked();
-        let rev = store.rev;
-        let now = self.arrive(&mut store, key, pc, friends);
+        let (rev, now) = (store.rev, self.now());
+        store.arrive(key, pc, friends, now);
         store.tick(now);
         self.wake(&store, rev);
         let start = Instant::now();
@@ -446,7 +688,7 @@ mod tests {
     }
 
     fn open(invite: &[&str]) -> Ask {
-        Ask::Open { game: NightGame::Cards, invite: invite.iter().map(|s| (*s).to_owned()).collect(), options: Value::Null }
+        Ask::Open { game: NightGame::Cards, invite: invite.iter().map(|s| (*s).to_owned()).collect(), options: Value::Null, pot: None }
     }
 
     #[test]
@@ -459,7 +701,7 @@ mod tests {
         let seen = s.answer("site-b", "pc", 0);
         assert_eq!(seen.rooms[0].host.as_deref(), Some("a"));
         assert!(!serde_json::to_string(&seen).unwrap().contains("site-"));
-        s.act("site-b", Ask::Sit { room: id }, 0);
+        s.act("site-b", Ask::Sit { room: id, pot: None }, 0);
         s.act("site-a", Ask::Start { room: id, buddies: 0 }, 0);
         s.save();
         let mut back = store(&dir);
@@ -478,3 +720,6 @@ mod tests {
         assert!(s.rooms.is_empty());
     }
 }
+
+#[cfg(test)]
+mod pot_tests;

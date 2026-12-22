@@ -10,6 +10,7 @@ use serde_json::Value;
 use crate::{
     buddy::Temper,
     gamenight_result::NightGame,
+    pot::Pot,
     rooms::{BotStyle, Dice, Rules, Told},
 };
 
@@ -441,6 +442,7 @@ impl Rules for Whiteout {
     const MAX_SEATS: usize = 6;
     const SOLO_BUDDIES: usize = 3;
     const TURN_SECS: Option<u32> = Some(15);
+    const POT: Pot = Pot::May;
 
     type Move = Move;
     type View = View;
@@ -573,6 +575,15 @@ impl Rules for Whiteout {
             self.play(seat, Move::Keep, now, dice);
         }
         true
+    }
+
+    /// An empty hand first, then the fewest points held.
+    fn places(&self, _: usize) -> Vec<Vec<usize>> {
+        let points = self.points();
+        let held = |s: usize| (!self.hands[s].is_empty(), points[s]);
+        let mut order: Vec<usize> = (0..self.hands.len()).collect();
+        order.sort_by_key(|&s| held(s));
+        order.chunk_by(|&a, &b| held(a) == held(b)).map(<[usize]>::to_vec).collect()
     }
 
     fn winners(&self) -> Option<Vec<usize>> {
@@ -833,6 +844,9 @@ mod tests {
                         moves += 1;
                         assert!(moves < 5000, "{temper:?} {skill} {seats}");
                     }
+                    let (places, winners) = (g.places(seats), g.winners().unwrap());
+                    assert_eq!(places.iter().map(Vec::len).sum::<usize>(), seats);
+                    assert!(places[0] == winners || winners.is_empty() && places.len() == 1, "{places:?} {winners:?}");
                 }
             }
         }

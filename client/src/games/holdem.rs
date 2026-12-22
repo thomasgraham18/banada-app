@@ -53,7 +53,8 @@ pub fn skill(stage: Stage) -> u8 {
     (stage as u8).min(3)
 }
 
-/// The shells put down for a seat at the friends' table.
+/// The shells put down for a seat among friends: at Hold'em's table, or
+/// (`room`) in a game room's pot game.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Hold {
@@ -61,28 +62,43 @@ pub struct Hold {
     pub game: u64,
     pub shells: u32,
     pub since: u64,
+    #[serde(deserialize_with = "other", skip_serializing_if = "std::ops::Not::not")]
+    pub room: bool,
+}
+
+/// Not Hold'em's: anything there but `false`, so that something a newer
+/// Banada wrote is never taken for a seat at Hold'em.
+fn other<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(serde_json::Value::deserialize(d)? != serde_json::Value::Bool(false))
 }
 
 /// A seat's shells given back: kept by its ticket, in case the site counted
-/// that game after all. `at` is when; 0 if not known yet.
+/// that game after all. `at` is when; 0 if not known yet. `room`: a game
+/// room's, written as a fourth number only then.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
-#[serde(from = "Vec<u64>", into = "Vec<u64>")]
+#[serde(from = "Vec<serde_json::Value>", into = "Vec<u64>")]
 pub struct Returned {
     pub ticket: u64,
     pub shells: u32,
     pub at: u64,
+    pub room: bool,
 }
 
-impl From<Vec<u64>> for Returned {
-    fn from(n: Vec<u64>) -> Returned {
-        let at = |i: usize| n.get(i).copied().unwrap_or(0);
-        Returned { ticket: at(0), shells: u32::try_from(at(1)).unwrap_or(u32::MAX), at: at(2) }
+impl From<Vec<serde_json::Value>> for Returned {
+    fn from(n: Vec<serde_json::Value>) -> Returned {
+        let at = |i: usize| n.get(i).and_then(serde_json::Value::as_u64).unwrap_or(0);
+        let room = n.get(3).is_some_and(|v| v.as_u64() != Some(0));
+        Returned { ticket: at(0), shells: u32::try_from(at(1)).unwrap_or(u32::MAX), at: at(2), room }
     }
 }
 
 impl From<Returned> for Vec<u64> {
     fn from(r: Returned) -> Vec<u64> {
-        vec![r.ticket, u64::from(r.shells), r.at]
+        let mut n = vec![r.ticket, u64::from(r.shells), r.at];
+        if r.room {
+            n.push(1);
+        }
+        n
     }
 }
 
@@ -407,7 +423,7 @@ mod tests {
             std::fs::write(dir.join("igloo.json"), format!("x\n{body}")).unwrap();
             let igloo = Igloo::open(Some(dir.clone()), "me");
             let save = igloo.get();
-            assert_eq!((save.shells, save.poker.hold.map(|h| h.shells), &save.poker.done, &save.poker.returned), (77, Some(50), &vec![1], &vec![Returned { ticket: 2, shells: 25, at: 0 }]), "{solo}");
+            assert_eq!((save.shells, save.poker.hold.map(|h| h.shells), &save.poker.done, &save.poker.returned), (77, Some(50), &vec![1], &vec![Returned { ticket: 2, shells: 25, at: 0, room: false }]), "{solo}");
             assert!(save.poker.solo.is_none() && save.poker.pals.is_empty() && save.poker.explained);
         }
         let _ = std::fs::remove_dir_all(&dir);
