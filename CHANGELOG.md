@@ -10,6 +10,8 @@ Semantic Versioning.
 ### Added
 - **Spotify Jam invites:** start a Jam in Spotify, copy its invite link and press **Share Jam** on the music
   player. Friends on Banada are asked if they want to join, with a **Join** button on Home.
+- **Release Banada from Banada Admin:** the Health page shows what is new, asks once, and releases with a progress bar.
+  Banada Admin can be closed meanwhile, and a step that fails after publishing can be tried again by itself.
 - **Admin: Copy invite** (Health page) copies a ready-to-send message with the download link.
 - **Admin: set a friend's Minecraft name** yourself, under Usage > People.
 - **Movies & shows:** ask for something to watch from inside Banada, pick seasons, and see how far your requests
@@ -26,6 +28,7 @@ Semantic Versioning.
   under General. Do Not Disturb stops it too.
 
 ### Fixed
+- **The site server stays up when its update fails:** the one that was running is put back.
 - A world restore that fails part way (a full disk, say) now leaves your world as it was.
 - The Minecraft server's daily restart now happens while Banada Panel or Admin is minimized.
 - The server can no longer be started while a backup is being restored, and closing the app waits for that work.

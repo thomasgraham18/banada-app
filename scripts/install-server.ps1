@@ -44,12 +44,72 @@ param(
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-if (-not $InstallDir) { $InstallDir = Join-Path $env:LOCALAPPDATA "BanadaServer" }
+$realDir = Join-Path $env:LOCALAPPDATA "BanadaServer"
+# Another task (a test server) keeps to its own folder, never the real server's.
+if (-not $InstallDir -and $TaskName -ne "BanadaServer") {
+    $own = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    $InstallDir = if ($own) { Split-Path -Parent ($own.Actions | Select-Object -First 1).Execute }
+        else { Join-Path $env:LOCALAPPDATA $TaskName }
+}
+if (-not $InstallDir) { $InstallDir = $realDir }
+if ($TaskName -ne "BanadaServer" -and $InstallDir.TrimEnd('\') -ieq $realDir) {
+    Write-Host "server install failed: the task $TaskName may not use the real server's folder ($realDir)." -ForegroundColor Red
+    exit 1
+}
 $target = Join-Path $InstallDir "banada-server.exe"
+. (Join-Path $PSScriptRoot "release-steps.ps1")
+# Set once the old server is stopped: from then on a failure puts it back.
+$script:stopped = $false
+# Set once the old exe is moved aside: only then is there something to put back.
+$script:moved = $false
 
 function Fail($message) {
     Write-Host "server install failed: $message" -ForegroundColor Red
+    if ($script:stopped) { Restore-Old }
     exit 1
+}
+
+# The site must not stay down because an update failed: put the old exe back and start it.
+function Restore-Old {
+    $script:stopped = $false
+    if ($script:moved -and (Test-Path "$target.old")) {
+        Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+        # It may be ending already, which makes Kill throw.
+        Get-Process -Name "banada-server" -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -and $_.Path -ieq $target } |
+            ForEach-Object { try { $_.Kill(); $_.WaitForExit(5000) | Out-Null } catch { } }
+        foreach ($try in 1..10) {
+            try { Move-Item "$target.old" $target -Force; break }
+            catch { if ($try -eq 10) { Write-Host "  the old server couldn't be moved back: $_" -ForegroundColor Red } else { Start-Sleep -Milliseconds 500 } }
+        }
+    }
+    if (Start-AndWait) { Write-Host "  the server that was running before is started again and answers." -ForegroundColor Yellow }
+    else { Write-Host "  and the server that was running before doesn't answer on port $Port. Run this again." -ForegroundColor Red }
+}
+
+# Start the task and wait for an answer (the server needs a moment to bind). A start right
+# after the exe was swapped can fail with "file not found" while Windows (antivirus) is
+# still checking the new file, and the task's own restarts only cover a server that stops,
+# not one that never started: so start it again, up to 5 times, until it answers.
+function Start-AndWait {
+    foreach ($try in 1..5) {
+        if ($try -gt 1) {
+            Write-Host "  the server didn't start yet; starting it again ($try of 5)"
+            Start-Sleep -Seconds 2
+        }
+        try { Start-ScheduledTask -TaskName $TaskName } catch { Write-Host "  $_"; continue }
+        foreach ($i in 1..10) {
+            Start-Sleep -Milliseconds 500
+            try {
+                $r = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$Port/catalog.json" -TimeoutSec 3
+                if ($r.StatusCode -eq 200) { return $true }
+            } catch {
+                # 403: it answers, with access control on (this request has no install id).
+                if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 403) { return $true }
+            }
+        }
+    }
+    return $false
 }
 
 # Stop only banada-server processes: the copy in the install folder (paths are
@@ -73,17 +133,18 @@ function Stop-Server([int] $OnPort) {
     }
 }
 
-# Put the new exe in as a fresh file instead of writing over the old one:
-# copy it beside, move the old one aside, move the new one in. (Updating it in
-# place once kept an old version starting, release after release.)
+# Put the new exe in as a fresh file instead of writing over the old one: it is copied
+# beside before the server is stopped, then the old one is moved aside (and kept until the
+# new one has answered) and the new one moved in. (Updating it in place once kept an old
+# version starting, release after release.)
 function Replace-Exe {
-    $incoming = "$target.new"
     $outgoing = "$target.old"
-    Copy-Item $Exe $incoming -Force
     if (Test-Path $outgoing) { Remove-Item $outgoing -Force -ErrorAction SilentlyContinue }
-    if (Test-Path $target) { Move-Item $target $outgoing -Force }
-    Move-Item $incoming $target -Force
-    Remove-Item $outgoing -Force -ErrorAction SilentlyContinue
+    if (Test-Path $target) {
+        Move-Item $target $outgoing -Force
+        $script:moved = $true
+    }
+    Move-Item "$target.new" $target -Force
 }
 
 # The version an exe says it is ("banada-server 0.8.0" -> "0.8.0").
@@ -122,8 +183,20 @@ if (-not $want) { Fail "$Exe didn't say its version (banada-server --version)" }
 $log = Join-Path $InstallDir "server.log"
 $logLinesBefore = if (Test-Path $log) { @(Get-Content $log).Count } else { 0 }
 
-Stop-Server $Port
 New-Item -ItemType Directory -Force $InstallDir | Out-Null
+Copy-Item $Exe "$target.new" -Force
+$redirected = Redirected-To "$target.new"
+if ($redirected) {
+    Fail "this was started from inside another app, so the new server landed in $redirected. The running one was left alone. Run this from a normal terminal."
+}
+# Any error from here on also puts the old server back.
+trap {
+    Write-Host "server install failed: $_" -ForegroundColor Red
+    if ($script:stopped) { Restore-Old }
+    exit 1
+}
+$script:stopped = [bool]$task
+Stop-Server $Port
 Replace-Exe
 
 $action = New-ScheduledTaskAction -Execute $target -WorkingDirectory $InstallDir `
@@ -137,31 +210,7 @@ $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoi
 $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings `
     -Principal $principal -Description "Serves the Banada site folder (banada-server.exe)" -Force | Out-Null
-# Start it and check it answers (the server needs a moment to bind). A start
-# right after the exe was swapped can fail with "file not found" while
-# Windows (antivirus) is still checking the new file, and the task's own
-# restarts only cover a server that stops, not one that never started: so
-# start it again, up to 5 times, until it answers.
-$ok = $false
-foreach ($try in 1..5) {
-    if ($try -gt 1) {
-        Write-Host "  the server didn't start yet; starting it again ($try of 5)"
-        Start-Sleep -Seconds 2
-    }
-    Start-ScheduledTask -TaskName $TaskName
-    foreach ($i in 1..10) {
-        Start-Sleep -Milliseconds 500
-        try {
-            $r = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$Port/catalog.json" -TimeoutSec 3
-            if ($r.StatusCode -eq 200) { $ok = $true; break }
-        } catch {
-            # 403: it answers, with access control on (this request has no install id).
-            if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 403) { $ok = $true; break }
-        }
-    }
-    if ($ok) { break }
-}
-if (-not $ok) {
+if (-not (Start-AndWait)) {
     Fail "the server didn't answer on port $Port. Is another program (the admin GUI's server?) using it? See $log"
 }
 
@@ -183,5 +232,9 @@ if (-not $started) {
 if ($started -notmatch "banada-server $([regex]::Escape($want)) serving") {
     Fail "expected banada-server $want to start, but the log says: $started"
 }
+$script:stopped = $false
+Remove-Item "$target.old" -Force -ErrorAction SilentlyContinue
 Write-Host "Banada server $want is running: http://127.0.0.1:$Port serving $Site" -ForegroundColor Green
 Write-Host "  starts at every log-on; log: $InstallDir\server.log"
+# Told apart from an earlier command's exit code by whoever called this with "&".
+exit 0

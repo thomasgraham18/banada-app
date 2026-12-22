@@ -24,6 +24,9 @@ pub struct Config {
     /// 1970), from the Health page.
     #[serde(default)]
     pub keys_backed_up: Option<u64>,
+    /// The release run whose result was dismissed on the Health page.
+    #[serde(default)]
+    pub release_seen: Option<String>,
     /// How big everything is (Ctrl + and -).
     #[serde(default)]
     pub zoom: banada_ui::Zoom,
@@ -56,6 +59,7 @@ impl Default for Config {
             serve_port: default_serve_port(),
             auto_serve: true,
             keys_backed_up: None,
+            release_seen: None,
             zoom: Default::default(),
             mc: mccp_panel::Settings::default(),
             mc_sync_pack: None,
