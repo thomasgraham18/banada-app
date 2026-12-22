@@ -561,13 +561,18 @@ impl Downloads {
         let custom = cx.settings.get().downloads_folder.is_some();
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = space::M;
+            // Wrapping text is set from the row's top; whole words sit in its
+            // middle, so the three sizes stand level.
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
             kit::mono_label(ui, "Save to", 11.0, kit::pal::muted(), 0.2);
-            let shown = match Self::destination(cx) {
+            let dir = Self::destination(cx);
+            let change = if dir.is_some() { "Change folder" } else { "Choose folder" };
+            let shown = match dir {
                 Some(dir) => dir.display().to_string(),
                 None => "No folder yet".to_owned(),
             };
             ui.label(RichText::new(shown).font(kit::mono(12.0)).color(kit::pal::text_body()));
-            if kit::link(ui, "Change folder", kit::accent(), true) {
+            if kit::link(ui, change, kit::accent(), true) {
                 *action = Some(Action::ChooseFolder);
             }
             if custom && kit::link(ui, "Use Downloads folder", kit::accent(), true) {

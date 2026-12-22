@@ -42,7 +42,7 @@ fn the_first_winter_is_open_from_release_to_january_31() {
 #[test]
 fn metres_read_like_words() {
     assert_eq!(metres(620), "620 m");
-    assert_eq!(metres(1840), "1 840 m");
+    assert_eq!(metres(1840), "1,840 m");
 }
 
 #[test]

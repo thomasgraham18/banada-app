@@ -408,7 +408,7 @@ impl GameRoom {
                         self.send(Ask::Open { game: kind.game, invite: Vec::new(), options: options.clone() });
                         self.wanted = Some(kind.game);
                     }
-                    if kit::secondary_button(ui, "Against buddies", true) {
+                    if kind.fill > 0 && kit::secondary_button(ui, "Against buddies", true) {
                         self.open_solo(kind.game, options, desk, friends);
                     }
                 });
