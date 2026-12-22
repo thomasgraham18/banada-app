@@ -1,8 +1,9 @@
 //! When the buddy speaks and what about. `Voice` keeps it pleasant: a hello
 //! per visit, then a remark every few minutes, further and further apart
 //! while nobody reacts, nothing at all while the player plays or asked for
-//! quiet. `speak` picks the words: news first, then now and then the next
-//! step of a running joke or a memory, else small talk that fits the moment
+//! quiet. `speak` picks the words: news first, then a chapter of its story
+//! when one is due (`tale`), then now and then the next step of a running
+//! joke, a memory or a word about the story, else small talk that fits the moment
 //! (`smalltalk::TOPICS`) and wasn't said lately.
 
 use std::{
@@ -16,6 +17,7 @@ use banada_ui::buddy::Hat;
 use super::{
     jam::Song,
     jokes::JOKES,
+    tale,
     unhinged,
     smalltalk::{For, Topic, When, TOPICS},
     Mood,
@@ -169,7 +171,7 @@ impl Scene {
         }
     }
 
-    fn fill(&self, line: &str, m: &Memories, about: Option<&Moment>) -> String {
+    pub(super) fn fill(&self, line: &str, m: &Memories, about: Option<&Moment>) -> String {
         let (pack, minutes) = m.favourite().unwrap_or_default();
         let guest = self.here.first();
         let number = banada_ui::format::thousands;
@@ -269,6 +271,9 @@ pub fn speak(hello: bool, scene: &Scene, m: &mut Memories, dice: &mut Dice) -> O
     if hello {
         return pick(For::Hello, scene, m, None, dice);
     }
+    if let Some(words) = tale::beat(scene, m).or_else(|| tale::elder(scene, m)) {
+        return Some(words);
+    }
     if let Some(words) = blurt(scene, m, dice) {
         return Some(words);
     }
@@ -282,6 +287,9 @@ pub fn speak(hello: bool, scene: &Scene, m: &mut Memories, dice: &mut Dice) -> O
         if let Some(words) = remember(scene, m, dice) {
             return Some(words);
         }
+    }
+    if let Some(words) = tale::after(scene, m, dice) {
+        return Some(words);
     }
     pick(For::Remark, scene, m, None, dice)
 }
@@ -417,8 +425,11 @@ fn pause(temper: Temper) -> Duration {
     })
 }
 
+/// Between two beats of a chapter, after the first one could be read.
+const BETWEEN_BEATS: Duration = Duration::from_secs(3);
+
 /// Long enough to look up from something else and read it.
-fn reading_time(words: &str) -> Duration {
+pub(super) fn reading_time(words: &str) -> Duration {
     Duration::from_secs(6) + Duration::from_millis(70) * words.chars().count() as u32
 }
 
@@ -469,6 +480,15 @@ impl Voice {
 
     pub fn say(&mut self, words: String, now: Instant) {
         self.saying = Some((words.clone(), now + reading_time(&words)));
+    }
+
+    /// What it just said goes on: the next words come right after it, and it
+    /// all counts as one remark.
+    pub fn goes_on(&mut self) {
+        if let Some((_, until)) = &self.saying {
+            self.next = Some(*until + BETWEEN_BEATS);
+            self.unanswered = self.unanswered.saturating_sub(1);
+        }
     }
 
     /// The small talk to show now. `hold`: it stays while its menu is open.

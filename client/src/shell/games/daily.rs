@@ -395,6 +395,7 @@ impl Daily {
             untouched: answer.hand == 0,
             chips: true,
             greeting: (answer.hand > 0).then_some("Next one. How much?"),
+            aside: None,
         };
         self.felt.table(ui, rect, &view, time, busy);
         ui.add_space(space::M);

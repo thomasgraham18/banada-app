@@ -25,7 +25,7 @@ use crate::{
     games::{blackjack::fresh_seed, economy::holdem as money, stats},
     services::holdem::{Problem, Service},
     shell::{
-        buddy::{self, lineup},
+        buddy::{self, lineup, tale},
         sign_in,
     },
 };
@@ -114,6 +114,8 @@ pub struct FriendsSide {
     since: f64,
     /// Those not in the lineup that it was already asked about.
     met: BTreeSet<String>,
+    /// Mr. Walrus's one hint about a friend's buddy, this visit.
+    aside: tale::Aside,
 }
 
 impl Default for FriendsSide {
@@ -139,6 +141,7 @@ impl Default for FriendsSide {
             reacted: f64::MIN,
             since: -REST,
             met: BTreeSet::new(),
+            aside: Default::default(),
         }
     }
 }
@@ -306,6 +309,7 @@ impl FriendsSide {
 
     /// The page or the side was left, or the window went to the tray.
     pub fn left(&mut self) {
+        self.aside = Default::default();
         if std::mem::take(&mut self.open) {
             if self.leave_game() {
                 self.say = !std::mem::replace(&mut self.said, true);
@@ -444,7 +448,26 @@ impl FriendsSide {
             })
         });
         let name = |i: usize| faces.get(i).and_then(Option::as_ref).map_or_else(|| "somebody".to_owned(), |f| f.name.clone());
-        let walrus = walrus_says(answer, view, me.map(|m| m.0), busy, &name);
+        let mut walrus = walrus_says(answer, view, me.map(|m| m.0), busy, &name);
+        // Once a visit, while somebody else thinks, something about a friend's buddy.
+        let quiet = !busy && !answer.settling && answer.phase == Phase::Acting && view.turn.is_some() && view.turn != me.map(|m| m.0);
+        let aside = self.aside.line(quiet, time, || {
+            let seated: Vec<_> = answer
+                .chairs
+                .iter()
+                .filter(|c| !c.you)
+                .filter_map(|c| friends.iter().find(|f| f.key == c.key))
+                .map(|f| (f.card.buddy.species, f.card.name.clone()))
+                .collect();
+            let mut memories = desk.settings.get().buddy.memories.clone();
+            let line = tale::about_friends(&mut memories, &seated)?;
+            desk.settings.update(|s| s.buddy.memories = memories);
+            Some(line)
+        });
+        if let Some((line, left)) = aside {
+            ui.ctx().request_repaint_after(left);
+            line.clone_into(&mut walrus);
+        }
         let scene = Scene { view, mine: answer.mine.as_ref(), seats: &seats, walrus: &walrus, aurora: desk.igloo.get().uses(Item::CardBacks), moves: desk.moves, time };
         self.felt.draw(ui, rect, &scene);
         // Close set: the reactions must fit under the moves in a small window.

@@ -7,7 +7,7 @@ use std::time::Duration;
 use super::*;
 use crate::{
     games::economy::{Fed, Trick, TREATS_A_WEEK},
-    shell::buddy::tricks,
+    shell::buddy::{talk::Dice, tale, tricks},
 };
 
 /// How long it eats, and how long it is glad afterwards, in seconds.
@@ -25,6 +25,8 @@ pub struct Pantry {
     /// What it does, and since when (egui's clock).
     doing: Option<(Doing, f64)>,
     says: Option<String>,
+    /// Nana Moss's line, kept while the page is open.
+    nana: Option<String>,
 }
 
 impl Pantry {
@@ -35,6 +37,8 @@ impl Pantry {
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             kit::page_scroll(ui, |ui| {
                 nav = header(ui, Page::Pantry, "What's for dinner?", "Pantry", desk.igloo.get(), &Who::of(desk.settings.get()));
+                let line = self.nana.get_or_insert_with(|| tale::nana(desk.dressed().buddy.species, &desk.name(), &mut Dice::default()));
+                villager_says(ui, igloo_art::paint_nana_face, "Nana Moss", line);
                 let width = ui.available_width();
                 let left = 300.0_f32.min(width * 0.42);
                 ui.horizontal_top(|ui| {

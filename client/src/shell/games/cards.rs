@@ -7,10 +7,13 @@ use banada_core::shells::Shells;
 use std::time::Duration;
 
 use super::*;
-use crate::games::{
-    blackjack::{self as rules, Gain, Outcome, Round, Stake, MAX_BET, MIN_BET},
-    economy::{walrus, walrus_would_help, WALRUS_TO},
-    stats,
+use crate::{
+    games::{
+        blackjack::{self as rules, Gain, Outcome, Round, Stake, MAX_BET, MIN_BET},
+        economy::{walrus, walrus_would_help, WALRUS_TO},
+        stats,
+    },
+    shell::buddy::tale,
 };
 use igloo_art::Walrus;
 
@@ -126,6 +129,8 @@ pub(super) struct View<'a> {
     pub chips: bool,
     /// What the walrus says while the table is empty, if not its greeting.
     pub greeting: Option<&'static str>,
+    /// Something of the story, said in place of any of those.
+    pub aside: Option<&'a str>,
 }
 
 /// Which Igloo 21 is on screen.
@@ -155,11 +160,20 @@ pub struct Cards {
     problem: Option<&'static str>,
     /// Something was played since the page opened.
     played: bool,
+    /// What Mr. Walrus has for this visit of the story, once solo showed.
+    story: Option<Story>,
+}
+
+/// His lines for one visit (none most of the time), and which is showing.
+struct Story {
+    lines: Vec<String>,
+    at: usize,
+    since: f64,
 }
 
 impl Default for Cards {
     fn default() -> Self {
-        Cards { bet: 25, treat: None, felt: Felt::default(), daily: Default::default(), table: Default::default(), mode: Mode::Solo, answered: -REST, purse: None, helped: false, problem: None, played: false }
+        Cards { bet: 25, treat: None, felt: Felt::default(), daily: Default::default(), table: Default::default(), mode: Mode::Solo, answered: -REST, purse: None, helped: false, problem: None, played: false, story: None }
     }
 }
 
@@ -264,7 +278,7 @@ impl Felt {
         igloo_art::paint_walrus(&painter, at(450.0, EDGE), 196.0 * k, face, super::at_the_table(ui, view.moves));
         painter.rect_filled(Rect::from_min_max(at(0.0, EDGE), rect.max).shrink2(vec2(2.0, 0.0)).with_max_y(rect.bottom() - 2.0), 0, kit::look().ground);
         kit::paint::neon_line(&painter, vec![at(24.0, EDGE), at(876.0, EDGE)], 3.0, kit::pal::violet());
-        let line = view.greeting.filter(|_| round.is_none()).map_or_else(|| self.walrus_says(round, &outcomes, view.helped, busy), str::to_owned);
+        let line = view.aside.or(view.greeting.filter(|_| round.is_none())).map_or_else(|| self.walrus_says(round, &outcomes, view.helped, busy), str::to_owned);
         let galley = painter.layout(line, text(14.0), kit::pal::text(), 320.0 * k);
         let bubble = Rect::from_min_size(at(540.0, 40.0), galley.size() + vec2(24.0, 18.0));
         painter.rect_stroke(bubble, 0, Stroke::new(1.0, kit::pal::violet().gamma_multiply(0.7)), egui::StrokeKind::Inside);
@@ -622,6 +636,7 @@ impl Cards {
                 // Before the very first hand Deal is under the chips.
                 let more = if desk.igloo.get().table.round.is_none() { 56.0 } else { 0.0 };
                 let rect = table_place(ui, more);
+                let aside = self.aside(ui, desk, busy, time);
                 let save = desk.igloo.get();
                 let view = View {
                     round: save.table.round.as_ref(),
@@ -632,6 +647,7 @@ impl Cards {
                     untouched: save.table.untouched(),
                     chips: false,
                     greeting: None,
+                    aside: aside.as_deref(),
                 };
                 self.felt.table(ui, rect, &view, time, busy);
                 ui.add_space(space::M);
@@ -649,6 +665,42 @@ impl Cards {
             });
         });
         nav
+    }
+
+    /// Solo's line of the story: a hint instead of the greeting until the
+    /// first move, or his name, three lines one after another.
+    fn aside(&mut self, ui: &egui::Ui, desk: &mut Desk, busy: bool, time: f64) -> Option<String> {
+        if !buddy::has_buddy(desk.settings.get()) {
+            return None;
+        }
+        let story = self.story.get_or_insert_with(|| {
+            let dressed = desk.dressed();
+            let name = desk.name();
+            let mut memories = desk.settings.get().buddy.memories.clone();
+            let lines = tale::sits_down(&mut memories, dressed.buddy.species, dressed.stage, &name, &crate::services::local_date());
+            desk.settings.update(|s| s.buddy.memories = memories);
+            Story { lines, at: 0, since: time }
+        });
+        let asked = desk.igloo.get().table.round.as_ref().is_some_and(|r| r.asks);
+        let line = story.lines.get(story.at)?;
+        if story.lines.len() == 1 {
+            let greeting = !self.played && !self.helped && !busy && desk.igloo.get().table.round.as_ref().is_none_or(Round::over);
+            return greeting.then(|| line.clone());
+        }
+        // His name: it goes on by itself, also over a hand being played.
+        let left = tale::reading(line) - (time - story.since);
+        if left <= 0.0 {
+            story.at += 1;
+            story.since = time;
+            ui.ctx().request_repaint();
+        } else {
+            ui.ctx().request_repaint_after(Duration::from_secs_f64(left));
+        }
+        let line = story.lines.get(story.at)?.clone();
+        if story.at + 1 == story.lines.len() && !desk.settings.get().buddy.memories.walrus.named {
+            desk.settings.update(|s| s.buddy.memories.walrus.named = true);
+        }
+        (!asked && !self.helped).then_some(line)
     }
 
     fn lay(&mut self, ui: &egui::Ui, desk: &mut Desk, time: f64) {

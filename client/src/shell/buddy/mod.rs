@@ -3,7 +3,8 @@
 //! and its hats. The first meeting is in `hatch`, how it grows in `growth`,
 //! its own page in `page`, its names in `names`, the mini-game in
 //! `super::snow_run`. Before it hatches there are four questions (`quiz`);
-//! what came of them is in `met`. What it says: `lines` when something is
+//! what came of them is in `met`. The story's words are in `story`, who says
+//! them and when in `tale`. What it says: `lines` when something is
 //! going on, else `talk` (when it speaks and what about) with the words in
 //! `smalltalk` and the running jokes in `jokes`. While music plays it dances:
 //! `jam`. A friend's buddy over for a visit: `visit`.
@@ -22,6 +23,8 @@ mod corner;
 mod potter;
 mod quiz;
 mod smalltalk;
+mod story;
+pub mod tale;
 pub mod talk;
 pub mod tricks;
 pub mod village_row;
@@ -268,6 +271,8 @@ pub fn wipe(settings: &mut Settings, wipe: &Wipe) -> Option<bool> {
     }
     let mut memories = Memories::default();
     memories.quiet = old.memories.quiet;
+    // Mr. Walrus doesn't forget that he gave his name.
+    memories.walrus.named = old.memories.walrus.named;
     // The old one isn't gone: it moves into the village.
     let mut residents = old.residents.clone();
     let left = Resident { name: old.name.clone(), buddy: of(settings).buddy };
@@ -796,6 +801,8 @@ impl BuddyUi {
         settings.note(year::Event::Opened { hour: local_hour() });
         settings.update(|s| {
             let save = &mut s.buddy;
+            // A chapter it was in the middle of is told from its start again.
+            save.memories.story.beat = 0;
             if save.memories.visit(&today, local_hour()) {
                 if MILESTONES.contains(&save.days) {
                     save.memories.news(&today, "days", &save.days.to_string());
@@ -820,9 +827,14 @@ impl BuddyUi {
         let scene = talk::Scene::of(settings.get(), owner, here);
         let mut memories = settings.get().buddy.memories.clone();
         let words = what(&scene, &mut memories, &mut self.voice.dice);
+        let telling = memories.story.beat > 0;
         settings.update(|s| s.buddy.memories = memories);
         if let Some(words) = words {
             self.voice.say(words, Instant::now());
+            // In the middle of a chapter the next beat follows soon.
+            if telling {
+                self.voice.goes_on();
+            }
         }
     }
 
@@ -1056,8 +1068,10 @@ impl BuddyUi {
         let now = Instant::now();
         let mut words = self.voice.saying(now, self.chatting).map(str::to_owned);
         let may = focused && talk::calm(self.mood) && self.up != Some(Up::Missing) && self.playing.is_none() && settings.get().buddy_may_chat();
+        // Nothing else of its own gets between the beats of a chapter.
+        let telling = settings.get().buddy.memories.story.beat > 0;
         // Somebody came over: a word about them, once, after the hello.
-        let welcome = guest.filter(|g| may && !self.voice.greets() && self.welcomed.as_ref() != Some(&g.id));
+        let welcome = guest.filter(|g| may && !telling && !self.voice.greets() && self.welcomed.as_ref() != Some(&g.id));
         if let (None, Some(guest)) = (&words, welcome) {
             self.welcomed = Some(guest.id.clone());
             let friend = talk::Guest { who: guest.who.clone(), pal: guest.card.name.clone(), days: 0 };
@@ -1071,7 +1085,7 @@ impl BuddyUi {
             if let Some(hello) = self.voice.speaks_up(now, of(settings.get()).buddy.temper) {
                 self.talk(settings, owner, |scene, m, dice| talk::speak(hello, scene, m, dice));
                 words = self.voice.saying(now, true).map(str::to_owned);
-            } else if let Some(song) = (self.jams() && !self.voice.greets()).then(|| self.jam.remark(now)).flatten() {
+            } else if let Some(song) = (self.jams() && !telling && !self.voice.greets()).then(|| self.jam.remark(now)).flatten() {
                 self.talk(settings, owner, |scene, m, dice| talk::about_song(song, scene, m, dice));
                 self.voice.spoke(now, of(settings.get()).buddy.temper);
                 words = self.voice.saying(now, true).map(str::to_owned);

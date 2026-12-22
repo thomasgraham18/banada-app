@@ -2026,6 +2026,7 @@ fn answer_post(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
             Post::Room => room_post(shared, lineup, &key, &pc, &body, &people),
             Post::Talk => crate::talk::post(shared.rooms.as_deref(), lineup, &key, &pc, &body, &people, now),
             _ => lineup.post(&key, &pc, client.usage, &body, &people, now).inspect(|_| {
+                crate::discord::faces(dir, lineup, &people);
                 if !hushed(&shared.site, shared.owner.as_ref()) {
                     crate::discord::welcome(dir, lineup, &key, &people, now)
                 }

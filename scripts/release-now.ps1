@@ -302,6 +302,9 @@ function Update-Bot {
             docker tag banadabot:latest "banadabot:git-$botHead"
             Write-Host "  Banada Bot $botHead is running"
             Write-Mark "bot_done"
+            # Discord only learns of a new or changed slash command from this.
+            docker compose --project-directory $Bot exec -T banadabot npm run deploy
+            if ($LASTEXITCODE -ne 0) { Add-Problem "bot" "Banada Bot is running, but its slash commands weren't registered. In $Bot run: docker compose exec banadabot npm run deploy" }
         } else { Add-Problem "bot" "Banada Bot wasn't updated properly (see above). The old one is kept as banadabot:before-$version." }
     }
 }

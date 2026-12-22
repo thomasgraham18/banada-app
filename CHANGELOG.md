@@ -7,6 +7,16 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **A story:** your buddy has something to tell you. It comes out in five parts, about a week apart, said a few
+  lines at a time on Home. What you have heard is kept on your buddy's page.
+- **Around the village:** Mr. Walrus drops a hint now and then at his tables, and Nana Moss in the Pantry and Pip
+  at the Snow Market have something to say when you walk in.
+- **The keeper:** the village has a keeper who walks the lanterns every night. Everybody has a different name for her.
+
+### Behind the scenes
+- Banada Bot can answer a friend as their buddy when they mention it. Off until the owner turns it on in Discord.
+
 ## [0.45.0] - 2026-12-22
 
 <!-- release: big -->
