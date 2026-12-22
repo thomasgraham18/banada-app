@@ -525,7 +525,7 @@ impl Downloads {
         self.draw_destination(ui, cx, action);
         if let Some(message) = &self.message {
             ui.add_space(space::S);
-            ui.label(RichText::new(message).color(kit::WARN));
+            ui.label(RichText::new(message).color(kit::pal::amber()));
         }
         ui.add_space(space::XL);
 
@@ -535,14 +535,14 @@ impl Downloads {
             List::Loading => {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(RichText::new("Loading…").color(kit::MUTED));
+                    ui.label(RichText::new("Loading…").color(kit::pal::muted()));
                 });
             }
             List::Failed(message) => {
-                ui.label(RichText::new(message).color(kit::ERROR));
+                ui.label(RichText::new(message).color(kit::pal::error()));
             }
             List::Loaded(packs) if packs.is_empty() => {
-                ui.label(RichText::new("Nothing to download yet.").color(kit::MUTED));
+                ui.label(RichText::new("Nothing to download yet.").color(kit::pal::muted()));
             }
             List::Loaded(packs) => {
                 for (i, pack) in packs.iter().enumerate() {
@@ -561,12 +561,12 @@ impl Downloads {
         let custom = cx.settings.get().downloads_folder.is_some();
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = space::M;
-            kit::mono_label(ui, "Save to", 11.0, kit::MUTED, 0.2);
+            kit::mono_label(ui, "Save to", 11.0, kit::pal::muted(), 0.2);
             let shown = match Self::destination(cx) {
                 Some(dir) => dir.display().to_string(),
                 None => "No folder yet".to_owned(),
             };
-            ui.label(RichText::new(shown).font(kit::mono(12.0)).color(kit::TEXT_BODY));
+            ui.label(RichText::new(shown).font(kit::mono(12.0)).color(kit::pal::text_body()));
             if kit::link(ui, "Change folder", kit::accent(), true) {
                 *action = Some(Action::ChooseFolder);
             }
@@ -584,13 +584,13 @@ impl Downloads {
                 ui,
                 |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(&pack.entry.name).font(text_strong(17.0)).color(kit::TEXT));
+                        ui.label(RichText::new(&pack.entry.name).font(text_strong(17.0)).color(kit::pal::text()));
                         if !pack.version.is_empty() {
                             kit::badge(ui, &format!("v{}", pack.version), Tone::Neutral);
                         }
                     });
                     if !pack.entry.description.is_empty() {
-                        ui.label(RichText::new(&pack.entry.description).color(kit::TEXT_BODY));
+                        ui.label(RichText::new(&pack.entry.description).color(kit::pal::text_body()));
                     }
                     if let Some(have) = have.filter(|_| newer) {
                         ui.label(
@@ -602,18 +602,18 @@ impl Downloads {
                         );
                     }
                     if let Some(problem) = self.failed.get(&pack.entry.id) {
-                        ui.label(RichText::new(problem).color(kit::ERROR));
+                        ui.label(RichText::new(problem).color(kit::pal::error()));
                     }
                     match &pack.tree {
                         Ok(tree) => {
                             let count = tree.files.len();
                             ui.label(
                                 RichText::new(format!("{} · {}", plural(count, "file"), human_size(tree.root.size)))
-                                    .color(kit::MUTED),
+                                    .color(kit::pal::muted()),
                             );
                         }
                         Err(message) => {
-                            ui.label(RichText::new(message).color(kit::ERROR));
+                            ui.label(RichText::new(message).color(kit::pal::error()));
                         }
                     }
                 },
@@ -643,12 +643,12 @@ impl Downloads {
                 let ((), cancel) = kit::split_row(
                     ui,
                     |ui| {
-                        ui.label(RichText::new(&task.status).color(kit::TEXT_BODY));
+                        ui.label(RichText::new(&task.status).color(kit::pal::text_body()));
                     },
                     |ui| {
                         let cancel = task.cancellable && kit::small_button(ui, "Cancel", true);
                         if let Some(f) = task.fraction {
-                            ui.label(RichText::new(format!("{:.0}%", f * 100.0)).font(kit::mono(12.0)).color(kit::MUTED));
+                            ui.label(RichText::new(format!("{:.0}%", f * 100.0)).font(kit::mono(12.0)).color(kit::pal::muted()));
                         }
                         cancel
                     },
@@ -702,7 +702,7 @@ impl Downloads {
         }
         ui.add_space(space::S);
         if self.history.entries().is_empty() {
-            ui.label(RichText::new("Nothing downloaded yet.").color(kit::MUTED));
+            ui.label(RichText::new("Nothing downloaded yet.").color(kit::pal::muted()));
             return;
         }
         kit::card(ui, |ui| {
@@ -716,17 +716,17 @@ impl Downloads {
                         ui.label(
                             RichText::new(format!("{} · {}", entry.pack, entry.what))
                                 .font(text_strong(14.0))
-                                .color(kit::TEXT),
+                                .color(kit::pal::text()),
                         );
                         let place = entry.paths.first().map(|p| p.display().to_string()).unwrap_or_default();
                         ui.label(
                             RichText::new(format!("{} · {}", human_size(entry.bytes), place))
                                 .font(text(13.0))
-                                .color(kit::TEXT_BODY),
+                                .color(kit::pal::text_body()),
                         );
                     },
                     |ui| {
-                        ui.label(RichText::new(&entry.when).font(kit::mono(12.0)).color(kit::MUTED));
+                        ui.label(RichText::new(&entry.when).font(kit::mono(12.0)).color(kit::pal::muted()));
                         ui.add_space(space::S);
                         kit::link(ui, "Show in folder", kit::accent(), true)
                     },
@@ -744,7 +744,7 @@ impl Downloads {
 fn fold_arrow(ui: &mut egui::Ui, folded: bool, folder: &str) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{} {folder}", if folded { "Open" } else { "Fold" })));
-    let color = if response.hovered() { kit::TEXT } else { kit::MUTED };
+    let color = if response.hovered() { kit::pal::text() } else { kit::pal::muted() };
     let c = rect.center();
     let points = if folded {
         vec![c + egui::vec2(-2.5, -4.0), c + egui::vec2(3.0, 0.0), c + egui::vec2(-2.5, 4.0)]
@@ -770,12 +770,12 @@ fn draw_node(ui: &mut egui::Ui, i: usize, pack: &Pack, node: &Node, depth: usize
         }
         let mut checked = on == total && total > 0;
         let label = if node.is_folder() { format!("{}/", node.name) } else { node.name.clone() };
-        let box_ = egui::Checkbox::new(&mut checked, RichText::new(label).color(kit::TEXT)).indeterminate(on > 0 && on < total);
+        let box_ = egui::Checkbox::new(&mut checked, RichText::new(label).color(kit::pal::text())).indeterminate(on > 0 && on < total);
         if ui.add(box_).clicked() {
             // A half-ticked folder becomes fully ticked.
             *action = Some(Action::Tick(i, node.file_paths(), on < total));
         }
-        ui.label(RichText::new(human_size(node.size)).font(kit::mono(12.0)).color(kit::MUTED));
+        ui.label(RichText::new(human_size(node.size)).font(kit::mono(12.0)).color(kit::pal::muted()));
     });
     if node.is_folder() && !pack.collapsed.contains(&node.path) {
         for child in node.children.values() {

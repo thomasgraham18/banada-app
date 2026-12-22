@@ -155,6 +155,10 @@ pub struct BuddySave {
     pub met: Option<Met>,
     /// What it remembers of the player, for its small talk.
     pub memories: Memories,
+    /// The moments it has announced (`Moment::word`), and how many days
+    /// Banada had been opened at each.
+    pub moments_told: Vec<String>,
+    pub moment_days: Vec<u32>,
     /// What it was changed to since (the reroll, or the owner's editor).
     #[serde(skip_serializing_if = "Made::is_unset")]
     pub made: Made,
@@ -172,6 +176,13 @@ pub struct BuddySave {
     /// When it was named at its hatch (seconds since 1970; 0: before this was
     /// kept). A wipe from before then leaves it be.
     pub hatched_at: u64,
+    /// `Some(true)`: hatched with its games and shop opening as it grows
+    /// (`shell::buddy::Opened`). `Some(false)`: here from before that, with
+    /// everything open. `None`: not looked at yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gradual: Option<bool>,
+    /// The openings this PC has announced (`shell::buddy::Opened::news`).
+    pub told_open: u8,
 }
 
 /// How the player and the buddy met. The answers and traits are never sent
@@ -237,6 +248,7 @@ impl BuddySave {
     /// The part that goes with the account.
     pub fn keep(&self) -> Keep {
         Keep {
+            gradual: self.gradual,
             name: self.name.clone(),
             wearing: self.wearing.map(|h| h.word().to_owned()),
             styled: self.styled,
@@ -291,6 +303,7 @@ impl BuddySave {
         self.made = keep.made;
         self.hats_set = keep.hats_set;
         self.reroll = keep.reroll;
+        self.gradual = keep.gradual.or(self.gradual);
         // What another PC knows without the answers: those never leave it.
         if let Some(o) = keep.met.filter(|o| self.met.as_ref().map(Met::outcome) != Some(*o)) {
             self.met = Some(Met { answers: None, traits: Vec::new(), own: o.own, aura: o.aura });
@@ -367,6 +380,8 @@ pub struct Settings {
     /// Opt-in: friends see what this PC last installed or updated
     /// ("Sam updated to 2.0.3"). Off until the player turns it on.
     pub share_pack_activity: bool,
+    /// Opt-in: friends see the song playing on this PC (`services::optins`).
+    pub share_song: bool,
     /// The newest pack installed or updated here: its name and version only.
     /// Sent to friends only while `share_pack_activity` is on.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -493,6 +508,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         do_not_disturb: take(&mut fields, "do_not_disturb"),
         share_pc_card: take(&mut fields, "share_pc_card"),
         share_pack_activity: take(&mut fields, "share_pack_activity"),
+        share_song: take(&mut fields, "share_song"),
         pack_news: take(&mut fields, "pack_news"),
         discord_show_game: take(&mut fields, "discord_show_game"),
         optins_seen: take(&mut fields, "optins_seen"),
@@ -534,6 +550,8 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
         extra: read(take("extra")),
         bonus_week: read(take("bonus_week")),
         bonus_days: read(take("bonus_days")),
+        moments_told: read(take("moments_told")),
+        moment_days: read(take("moment_days")),
         today: read(take("today")),
         today_extra: read(take("today_extra")),
         today_played: read(take("today_played")),
@@ -555,6 +573,8 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
         hats_set: read(take("hats_set")),
         reroll: read(take("reroll")),
         hatched_at: read(take("hatched_at")),
+        gradual: read(take("gradual")),
+        told_open: read(take("told_open")),
     }
 }
 
@@ -734,7 +754,7 @@ mod tests {
         assert_eq!(load(&tmp.0), Loaded::Ok(s));
         // One from a newer version, or not a theme at all: only the theme
         // falls back.
-        for theme in [r#""aurora""#, "7", "null"] {
+        for theme in [r#""plaid""#, "7", "null"] {
             fs::write(tmp.0.join(FILE), format!(r#"{{"theme": {theme}, "last_page": "mods"}}"#)).unwrap();
             assert_eq!(load(&tmp.0), Loaded::Ok(Settings { last_page: "mods".into(), ..Settings::default() }));
         }

@@ -640,10 +640,10 @@ pub fn draw_picker(ui: &mut egui::Ui, app: &mut App, busy: bool) -> Option<Prism
             Some(id) => format!("Link {id} to a Prism instance"),
             None => "New pack from a Prism instance".to_owned(),
         };
-        ui.label(RichText::new(title).font(bold(16.0)).color(TEXT));
+        ui.label(RichText::new(title).font(bold(16.0)).color(kit::pal::text()));
         ui.label(
             RichText::new("Prism stays the place where you change and test mods. Linking copies nothing yet: you see what would change first.")
-                .color(MUTED),
+                .color(kit::pal::muted()),
         );
         ui.add_space(8.0);
         let choices: Vec<(String, String)> =
@@ -672,7 +672,7 @@ pub fn draw_picker(ui: &mut egui::Ui, app: &mut App, busy: bool) -> Option<Prism
 }
 
 fn link_button(ui: &mut egui::Ui, text: &str) -> bool {
-    kit::link(ui, text, MUTED, true)
+    kit::link(ui, text, kit::pal::muted(), true)
 }
 
 /// The Prism part of a pack's card.
@@ -696,19 +696,19 @@ pub fn draw(ui: &mut egui::Ui, app: &mut App, pack: &str, busy: bool) -> Option<
                 ui.spinner();
                 ui.label(RichText::new("Syncing from Prism").font(bold(14.0)).color(ACCENT));
             });
-            ui.label(RichText::new(progress.unwrap_or_default()).color(DESC));
+            ui.label(RichText::new(progress.unwrap_or_default()).color(kit::pal::text_body()));
         }
         None => {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(RichText::new("Comparing with Prism…").color(DESC));
+                ui.label(RichText::new("Comparing with Prism…").color(kit::pal::text_body()));
             });
         }
         Some(Seen::NotLinked) => {
             let ((), pressed) = kit::split_row(
                 ui,
                 |ui| {
-                    ui.label(RichText::new("Link this pack to your Prism instance to sync changes without exporting a zip.").color(DESC));
+                    ui.label(RichText::new("Link this pack to your Prism instance to sync changes without exporting a zip.").color(kit::pal::text_body()));
                 },
                 |ui| kit::small_button(ui, "Link to Prism…", enabled && picker.is_none()),
             );
@@ -717,7 +717,7 @@ pub fn draw(ui: &mut egui::Ui, app: &mut App, pack: &str, busy: bool) -> Option<
             }
         }
         Some(Seen::Failed(why)) => {
-            ui.add(egui::Label::new(RichText::new(why).color(RED)).wrap());
+            ui.add(egui::Label::new(RichText::new(why).color(kit::pal::error())).wrap());
             ui.horizontal(|ui| {
                 if kit::small_button(ui, "Check again", enabled) {
                     todo = Some(PrismDo::Look(id.clone()));
@@ -732,15 +732,15 @@ pub fn draw(ui: &mut egui::Ui, app: &mut App, pack: &str, busy: bool) -> Option<
             let ((), pressed) = kit::split_row(
                 ui,
                 |ui| {
-                    let tone = if look.in_step() { GREEN } else { ACCENT };
+                    let tone = if look.in_step() { kit::pal::mint() } else { ACCENT };
                     ui.add(egui::Label::new(RichText::new(look.summary()).font(bold(14.0)).color(tone)).wrap());
                     let mut line = format!("Prism · {} · {}", look.instance_name, look.info.summary());
                     if looking {
                         line.push_str(" · checking…");
                     }
-                    ui.label(RichText::new(line).font(mono(11.0)).color(MUTED));
+                    ui.label(RichText::new(line).font(mono(11.0)).color(kit::pal::muted()));
                     if let Some(note) = &look.details.note {
-                        ui.add(egui::Label::new(RichText::new(note).color(AMBER)).wrap());
+                        ui.add(egui::Label::new(RichText::new(note).color(kit::pal::amber())).wrap());
                     }
                     if look.details.prism_behind() {
                         let what = match (&look.details.tell_version, &look.details.tell_author) {
@@ -748,7 +748,7 @@ pub fn draw(ui: &mut egui::Ui, app: &mut App, pack: &str, busy: bool) -> Option<
                             (Some(v), Some(_)) => format!("version {v} and the author"),
                             _ => "the author".to_owned(),
                         };
-                        ui.label(RichText::new(format!("Prism gets {what} once it's closed.")).color(MUTED));
+                        ui.label(RichText::new(format!("Prism gets {what} once it's closed.")).color(kit::pal::muted()));
                     }
                 },
                 |ui| {
@@ -806,14 +806,14 @@ impl Review<'_> {
         let mut todo = None;
         let look = self.look;
         if let Some(why) = &look.server_blocked {
-            ui.add(egui::Label::new(RichText::new(why).color(AMBER)).wrap());
+            ui.add(egui::Label::new(RichText::new(why).color(kit::pal::amber())).wrap());
             ui.add_space(6.0);
         } else if !self.has_server {
-            ui.label(RichText::new("Friends only. To include your server, choose this pack on Server, Pack sync, then link again.").color(MUTED));
+            ui.label(RichText::new("Friends only. To include your server, choose this pack on Server, Pack sync, then link again.").color(kit::pal::muted()));
             ui.add_space(6.0);
         }
         if look.game_open {
-            ui.label(RichText::new("Minecraft is open. Settings it saves when it closes come along with the next sync.").color(MUTED));
+            ui.label(RichText::new("Minecraft is open. Settings it saves when it closes come along with the next sync.").color(kit::pal::muted()));
             ui.add_space(6.0);
         }
         if !look.mods.is_empty() {
@@ -832,15 +832,15 @@ impl Review<'_> {
         }
         if !look.drift.is_empty() {
             kit::section_label(ui, "Changed on the server itself");
-            ui.label(RichText::new("These stay as they are unless you choose Prism's.").color(MUTED));
+            ui.label(RichText::new("These stay as they are unless you choose Prism's.").color(kit::pal::muted()));
             for d in &look.drift {
                 kit::divider(ui);
                 let ((), pressed) = kit::split_row(
                     ui,
                     |ui| {
-                        ui.label(RichText::new(&d.name).font(kit::text_medium(14.0)).color(TEXT));
+                        ui.label(RichText::new(&d.name).font(kit::text_medium(14.0)).color(kit::pal::text()));
                         let server = d.server.as_deref().unwrap_or("not there");
-                        ui.label(RichText::new(format!("Prism {} · server {server}", d.prism)).font(mono(11.0)).color(MUTED));
+                        ui.label(RichText::new(format!("Prism {} · server {server}", d.prism)).font(mono(11.0)).color(kit::pal::muted()));
                     },
                     |ui| kit::small_button(ui, "Use Prism's", self.enabled),
                 );
@@ -869,7 +869,7 @@ impl Review<'_> {
             ui,
             |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(&m.name).font(kit::text_medium(14.0)).color(TEXT));
+                    ui.label(RichText::new(&m.name).font(kit::text_medium(14.0)).color(kit::pal::text()));
                     let (word, tone) = match m.change {
                         Change::Added => ("New", kit::Tone::Ok),
                         Change::Updated => ("Update", kit::Tone::Accent),
@@ -889,7 +889,7 @@ impl Review<'_> {
                     (false, true) => "the server",
                     _ => "friends",
                 };
-                ui.label(RichText::new(format!("{versions} · changes for {who}")).font(mono(11.0)).color(MUTED));
+                ui.label(RichText::new(format!("{versions} · changes for {who}")).font(mono(11.0)).color(kit::pal::muted()));
             },
             // One that is gone from Prism has nowhere left to go.
             |ui| if m.new.is_none() && m.change == Change::Removed { None } else { self.dest_menu(ui, "change", &m.key, m.dest) },
@@ -917,7 +917,7 @@ impl Review<'_> {
         }
         kit::section_label(ui, "Settings and other files, for friends");
         for (word, list) in lists.into_iter().filter(|(_, l)| !l.is_empty()) {
-            egui::CollapsingHeader::new(RichText::new(format!("{word} · {}", plural(list.len(), "file"))).color(DESC))
+            egui::CollapsingHeader::new(RichText::new(format!("{word} · {}", plural(list.len(), "file"))).color(kit::pal::text_body()))
                 .id_salt(("prism-files", word, self.id))
                 .show(ui, |ui| file_list(ui, list));
         }
@@ -931,12 +931,12 @@ impl Review<'_> {
         }
         let mut todo = None;
         kit::section_label(ui, "Will stop shipping");
-        ui.label(RichText::new("Friends have these now, but you unticked them in Prism's export list (.packignore).").color(MUTED));
+        ui.label(RichText::new("Friends have these now, but you unticked them in Prism's export list (.packignore).").color(kit::pal::muted()));
         for file in stops.iter().take(30) {
             let ((), pressed) = kit::split_row(
                 ui,
                 |ui| {
-                    ui.add(egui::Label::new(RichText::new(file).font(mono(11.0)).color(DESC)).truncate());
+                    ui.add(egui::Label::new(RichText::new(file).font(mono(11.0)).color(kit::pal::text_body())).truncate());
                 },
                 |ui| kit::small_button(ui, "Keep shipping", self.enabled),
             );
@@ -945,7 +945,7 @@ impl Review<'_> {
             }
         }
         if stops.len() > 30 {
-            ui.label(RichText::new(format!("and {} more", stops.len() - 30)).color(MUTED));
+            ui.label(RichText::new(format!("and {} more", stops.len() - 30)).color(kit::pal::muted()));
         }
         ui.add_space(12.0);
         todo
@@ -964,7 +964,7 @@ impl Review<'_> {
                     *typed = Some(text);
                 }
                 let Some((prisms, ours)) = clash else { return };
-                ui.label(RichText::new("Changed in both places. Which one?").color(AMBER));
+                ui.label(RichText::new("Changed in both places. Which one?").color(kit::pal::amber()));
                 for (whose, value) in [("Prism's", prisms), ("Banada's", ours)] {
                     let value_words = if value.is_empty() { "(empty)" } else { value };
                     if kit::link(ui, &format!("{whose}: {value_words}"), ACCENT, self.enabled) {
@@ -976,7 +976,7 @@ impl Review<'_> {
             one(&mut cols[1], "Author".into(), &mut typed.author, &d.author, &d.author_clash);
         });
         if let Err(why) = typed.chosen(self.look) {
-            ui.label(RichText::new(why).color(RED));
+            ui.label(RichText::new(why).color(kit::pal::error()));
         }
         ui.add_space(8.0);
     }
@@ -1009,16 +1009,16 @@ impl Review<'_> {
             (true, []) => "The server restarts with its new mods. Nobody is online.".to_owned(),
             (true, names) => format!("The server restarts with its new mods. Online now: {}.", names.join(", ")),
         };
-        ui.add(egui::Label::new(RichText::new(words).color(AMBER)).wrap());
+        ui.add(egui::Label::new(RichText::new(words).color(kit::pal::amber())).wrap());
         let leaving: Vec<&str> = look.leaves_server().map(|m| m.name.as_str()).collect();
         if !leaving.is_empty() {
             let text = format!(
                 "Without {}, any of its blocks and items disappear from the world for good. Back up the world first (Server, Backups) if you might want them.",
                 leaving.join(", ")
             );
-            ui.add(egui::Label::new(RichText::new(text).color(RED)).wrap());
+            ui.add(egui::Label::new(RichText::new(text).color(kit::pal::error())).wrap());
         }
-        ui.label(RichText::new("Friends get the update once the server is running. If it won't start, its old mods go back and friends get nothing.").color(MUTED));
+        ui.label(RichText::new("Friends get the update once the server is running. If it won't start, its old mods go back and friends get nothing.").color(kit::pal::muted()));
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             if primary_button(ui, "Sync now", ready) {
@@ -1040,11 +1040,11 @@ impl Review<'_> {
                 *shown = !*shown;
             }
             ui.add_space(16.0);
-            if kit::link(ui, "Link again…", MUTED, self.enabled) {
+            if kit::link(ui, "Link again…", kit::pal::muted(), self.enabled) {
                 todo = Some(PrismDo::Pick(Some(self.id.to_owned())));
             }
             ui.add_space(16.0);
-            if kit::link(ui, "Unlink", MUTED, self.enabled) {
+            if kit::link(ui, "Unlink", kit::pal::muted(), self.enabled) {
                 todo = Some(PrismDo::Unlink(self.id.to_owned()));
             }
         });
@@ -1052,7 +1052,7 @@ impl Review<'_> {
             return todo;
         }
         ui.add_space(6.0);
-        ui.label(RichText::new("Taking the server off a mod leaves the server's own copy where it is.").color(MUTED));
+        ui.label(RichText::new("Taking the server off a mod leaves the server's own copy where it is.").color(kit::pal::muted()));
         text_field_hint(ui, filter, true, "Find a mod");
         let find = filter.trim().to_lowercase();
         for m in self.look.choices.iter().filter(|m| m.name.to_lowercase().contains(&find)) {
@@ -1060,7 +1060,7 @@ impl Review<'_> {
             let ((), picked) = kit::split_row(
                 ui,
                 |ui| {
-                    ui.label(RichText::new(&m.name).color(TEXT));
+                    ui.label(RichText::new(&m.name).color(kit::pal::text()));
                 },
                 |ui| self.dest_menu(ui, "all", &m.key, m.dest),
             );
@@ -1075,9 +1075,9 @@ impl Review<'_> {
 fn file_list(ui: &mut egui::Ui, files: &[String]) {
     const MOST: usize = 60;
     for file in files.iter().take(MOST) {
-        ui.add(egui::Label::new(RichText::new(file).font(mono(11.0)).color(DESC)).truncate());
+        ui.add(egui::Label::new(RichText::new(file).font(mono(11.0)).color(kit::pal::text_body())).truncate());
     }
     if files.len() > MOST {
-        ui.label(RichText::new(format!("and {} more", files.len() - MOST)).color(MUTED));
+        ui.label(RichText::new(format!("and {} more", files.len() - MOST)).color(kit::pal::muted()));
     }
 }

@@ -33,7 +33,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                 });
                 ui.label(
                     RichText::new("Files your friends save straight to a folder they pick. Nothing gets installed.")
-                        .color(DESC),
+                        .color(kit::pal::text_body()),
                 );
                 ui.add_space(20.0);
                 message_line(ui, app);

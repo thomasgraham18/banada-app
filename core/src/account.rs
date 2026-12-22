@@ -253,6 +253,10 @@ pub struct Keep {
     /// The one reroll, once used.
     #[serde(deserialize_with = "or_default", skip_serializing_if = "Option::is_none")]
     pub reroll: Option<Reroll>,
+    /// `Some(true)`: its games and shop open as it grows. `Some(false)`: it
+    /// was here before that and keeps everything. `None`: not known.
+    #[serde(deserialize_with = "or_default", skip_serializing_if = "Option::is_none")]
+    pub gradual: Option<bool>,
 }
 
 /// What came of the four questions before the hatch. The answers themselves
@@ -321,6 +325,11 @@ impl Keep {
         // One ever: the first offer stays, and a choice beats none.
         self.reroll = match (self.reroll, other.reroll) {
             (Some(mine), Some(theirs)) if theirs.done && !mine.done => Some(theirs),
+            (mine, theirs) => mine.or(theirs),
+        };
+        // Keeping everything wins: nothing open is ever closed again.
+        self.gradual = match (self.gradual, other.gradual) {
+            (Some(false), _) | (_, Some(false)) => Some(false),
             (mine, theirs) => mine.or(theirs),
         };
         join(&mut self.feats, &other.feats);

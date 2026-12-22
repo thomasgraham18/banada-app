@@ -1225,6 +1225,15 @@ fn fake_discord(bot: Arc<Mutex<FakeBot>>) -> String {
                     };
                     (200, format!(r##"[{boys}{{"id":"901","name":"visitor","color":"#000000","selfAssign":true}}]"##))
                 }
+                "/api/banada/play" if auth == "Bearer bot-token" => {
+                    let asked: serde_json::Value = serde_json::from_str(&body).unwrap();
+                    // Sam is in a voice channel, Jo isn't.
+                    let result = match asked["discordId"].as_str() {
+                        Some("1000001") if asked["title"] == "Night Drive" && asked["position"] == 61 => "playing",
+                        _ => "not_in_voice",
+                    };
+                    (200, format!(r#"{{"result":"{result}","channel":"Lounge"}}"#))
+                }
                 // Mojang's: whose account is a name?
                 url if url.starts_with("/users/profiles/minecraft/") => match url.rsplit('/').next().unwrap().to_ascii_lowercase().as_str() {
                     "steve" => (200, format!(r#"{{"id":"{}","name":"Steve"}}"#, "1".repeat(32))),
@@ -1425,8 +1434,8 @@ fn a_visit_is_for_friends_and_rings_the_doorbell() {
     assert_eq!(site(&sam).post_status("/visit", &serde_json::json!({ "to": "x".repeat(400) })).unwrap(), 413);
     assert_eq!(site(&sam).post_status("/visit", &serde_json::json!([1])).unwrap(), 400);
     let (status, body) = site(&sam).post_answer("/visit", &to_jo).unwrap();
-    assert_eq!((status, parse_reply(&body)), (200, Some(Word::Ok)));
-    assert_eq!(parse_reply(&site(&sam).post_answer("/visit", &to_jo).unwrap().1), Some(Word::Already));
+    assert_eq!((status, parse_reply(&body).map(|r| r.visit)), (200, Some(Word::Ok)));
+    assert_eq!(parse_reply(&site(&sam).post_answer("/visit", &to_jo).unwrap().1).map(|r| r.visit), Some(Word::Already));
 
     let rang = ring(Some(&had));
     assert_eq!(rang.ring, [Ring::Visits]);
@@ -1905,5 +1914,53 @@ fn a_signed_in_friend_links_their_minecraft_name() {
     assert!(listed().contains("Alex"));
     assert_eq!(save(&jos, Some(&jo), serde_json::Value::Null), (200, r#"{"name":null}"#.to_owned()));
     assert!(!listed().contains("Alex"));
+    server.stop();
+}
+
+#[test]
+fn play_in_voice_goes_to_the_bot_as_whoever_is_signed_in() {
+    use banada_admin::{accounts, accounts::SignInSettings, discord::BotLink, usage};
+    use banada_core::identity::ClientId;
+    let dir = Dir::new("voice");
+    publish_site(&dir, "http://localhost");
+    let folder = usage::dir_for_site(&dir.site());
+    let workspace = folder.parent().unwrap().to_owned();
+    let (sams, jos) = ("a".repeat(32), "c".repeat(32));
+    let now = unix_now();
+    let sam = accounts::sign_in(&folder, &sams, &person("1000001", "sam"), Some(&holder()), None, now).unwrap();
+    let jo = accounts::sign_in(&folder, &jos, &person("1000002", "jo"), Some(&holder()), None, now).unwrap();
+    SignInSettings { client_secret: "hush".into(), role: boys(), ..Default::default() }.save(&workspace).unwrap();
+    let server = serve_inbox(&dir, |_| {});
+    let addr = server.local_addr();
+    let play = |pc: &str, token: Option<&str>, title: &str| {
+        let id = ClientId { install_id: pc.into(), usage: true, version: "0.31.0".into() };
+        let site = Server::new(&format!("http://{addr}")).unwrap();
+        let site = match token {
+            Some(token) => site.signed_in(&id, token).unwrap(),
+            None => site.identified(&id).unwrap(),
+        };
+        // Who is asking is the site's to say, whatever the app sends.
+        let body = serde_json::json!({ "title": title, "artist": "The Floes", "position": 61, "discordId": "1000001" });
+        let (status, answer) = site.post_answer("/voice", &body).unwrap();
+        (status, String::from_utf8_lossy(&answer).into_owned())
+    };
+
+    // No bot set up: nothing to ask.
+    assert_eq!(play(&sams, Some(&sam), "Night Drive").0, 404);
+    let fake = fake_discord(Arc::new(Mutex::new(FakeBot::default())));
+    let link: BotLink = serde_json::from_value(serde_json::json!({ "url": fake, "token": "bot-token" })).unwrap();
+    banada_admin::discord::save(&workspace, &link).unwrap();
+    // An approved PC without a session never counts.
+    assert_eq!(play(&sams, None, "Night Drive").0, 401);
+    assert_eq!(play(&sams, Some("made-up"), "Night Drive").0, 401);
+    assert_eq!(play(&sams, Some(&sam), "  ").0, 400);
+    assert_eq!(play(&sams, Some(&sam), "Night Drive"), (200, r#"{"result":"playing"}"#.to_owned()));
+    assert_eq!(play(&jos, Some(&jo), "Night Drive"), (200, r#"{"result":"not_in_voice"}"#.to_owned()));
+    // Six a minute each: three are spent (no bot, no title, the one that played).
+    for _ in 0..3 {
+        assert_eq!(play(&sams, Some(&sam), "Night Drive").0, 200);
+    }
+    assert_eq!(play(&sams, Some(&sam), "Night Drive").0, 429);
+    assert_eq!(play(&jos, Some(&jo), "Night Drive").0, 200);
     server.stop();
 }

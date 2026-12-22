@@ -114,7 +114,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, loading: bool) -> O
     if let Some(label) = &mr_busy {
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.label(RichText::new(format!("{label}…")).color(DESC));
+            ui.label(RichText::new(format!("{label}…")).color(kit::pal::text_body()));
         });
         ui.add_space(8.0);
     }
@@ -122,7 +122,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, loading: bool) -> O
     let mods = match &scan.mods {
         Ok(mods) => mods,
         Err(e) => {
-            ui.label(RichText::new(format!("Couldn't read the mods folder: {e}")).color(RED));
+            ui.label(RichText::new(format!("Couldn't read the mods folder: {e}")).color(kit::pal::error()));
             return None;
         }
     };
@@ -136,7 +136,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, loading: bool) -> O
         };
         kit::section_label(ui, "Mods");
         ui.add_space(8.0);
-        ui.label(RichText::new(text).color(MUTED));
+        ui.label(RichText::new(text).color(kit::pal::muted()));
     } else {
         let heading = mods_heading(mods);
         let updates: Vec<String> =
@@ -169,7 +169,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, loading: bool) -> O
         } else {
             "Turned-off mods stay in the folder as .jar.disabled. Updated mods' old jars go to mods\\.removed. Nothing is deleted."
         };
-        ui.label(RichText::new(note).color(MUTED));
+        ui.label(RichText::new(note).color(kit::pal::muted()));
         ui.add_space(8.0);
         let needle = filter.trim().to_lowercase();
         let shown = mods.iter().filter(|m| {
@@ -202,7 +202,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, loading: bool) -> O
                         "Modrinth doesn't know {} (not downloaded from Modrinth), so they're not checked.",
                         plural(report.unknown.len(), "jar")
                     ))
-                    .color(MUTED),
+                    .color(kit::pal::muted()),
                 );
             }
         }
@@ -229,7 +229,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, loading: bool) -> O
         if let Some(hits) = &page.mr.hits {
             ui.add_space(8.0);
             if hits.is_empty() {
-                ui.label(RichText::new("Nothing found for this loader and Minecraft version.").color(MUTED));
+                ui.label(RichText::new("Nothing found for this loader and Minecraft version.").color(kit::pal::muted()));
             }
             let installed = page.mr.report.as_ref().map(|r| r.project_ids()).unwrap_or_default();
             for hit in hits {
@@ -240,13 +240,13 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, loading: bool) -> O
                     ui,
                     |ui| {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(&hit.title).font(kit::text_medium(15.0)).color(TEXT));
-                            ui.label(RichText::new(format!("{} downloads", compact(hit.downloads))).font(mono(11.0)).color(MUTED));
+                            ui.label(RichText::new(&hit.title).font(kit::text_medium(15.0)).color(kit::pal::text()));
+                            ui.label(RichText::new(format!("{} downloads", compact(hit.downloads))).font(mono(11.0)).color(kit::pal::muted()));
                             if hit.client_side == "unsupported" {
                                 kit::badge(ui, "Server only", kit::Tone::Accent);
                             }
                         });
-                        ui.add(egui::Label::new(RichText::new(&hit.description).color(DESC)).truncate());
+                        ui.add(egui::Label::new(RichText::new(&hit.description).color(kit::pal::text_body())).truncate());
                     },
                     |ui| {
                         if have {
@@ -282,10 +282,10 @@ fn mod_row(ui: &mut egui::Ui, m: &ModInfo, loader: Loader, newer: Option<&Versio
         |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.horizontal(|ui| {
-                let color = if m.enabled { TEXT } else { MUTED };
+                let color = if m.enabled { kit::pal::text() } else { kit::pal::muted() };
                 ui.label(RichText::new(&m.name).font(kit::text_medium(15.0)).color(color));
                 if let Some(v) = &m.version {
-                    ui.label(RichText::new(v).font(mono(12.0)).color(MUTED));
+                    ui.label(RichText::new(v).font(mono(12.0)).color(kit::pal::muted()));
                 }
                 if m.fits(loader) == Some(false) {
                     let kinds: Vec<&str> = m.kinds.iter().map(|k| k.label()).collect();
@@ -296,10 +296,10 @@ fn mod_row(ui: &mut egui::Ui, m: &ModInfo, loader: Loader, newer: Option<&Versio
                     kit::badge(ui, &format!("Update {}", v.version_number), kit::Tone::Warn);
                 }
             });
-            ui.label(RichText::new(format!("{} · {}", m.file, human_size(m.size))).font(mono(11.0)).color(MUTED));
+            ui.label(RichText::new(format!("{} · {}", m.file, human_size(m.size))).font(mono(11.0)).color(kit::pal::muted()));
         },
         |ui| {
-            let switch = kit::segmented(ui, ["On", "Off"], if m.enabled { 0 } else { 1 }, [kit::MINT, kit::MUTED], can_change);
+            let switch = kit::segmented(ui, ["On", "Off"], if m.enabled { 0 } else { 1 }, [kit::pal::mint(), kit::pal::muted()], can_change);
             let update = newer.is_some() && {
                 ui.add_space(8.0);
                 kit::small_button(ui, "Update", can_change)

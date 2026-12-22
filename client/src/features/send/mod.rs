@@ -255,7 +255,7 @@ impl SendFiles {
         }
         if let Some(message) = &self.message {
             ui.add_space(space::S);
-            ui.label(RichText::new(message).color(kit::WARN));
+            ui.label(RichText::new(message).color(kit::pal::amber()));
         }
         self.draw_sending(ui, cx, action);
         self.draw_waiting(ui, action);
@@ -269,12 +269,12 @@ impl SendFiles {
             let ((), cancel) = kit::split_row(
                 ui,
                 |ui| {
-                    ui.label(RichText::new(&task.status).color(kit::TEXT));
+                    ui.label(RichText::new(&task.status).color(kit::pal::text()));
                 },
                 |ui| {
                     let cancel = task.cancellable && kit::small_button(ui, "Cancel", true);
                     if let Some(f) = task.fraction {
-                        ui.label(RichText::new(format!("{:.0}%", f * 100.0)).font(kit::mono(12.0)).color(kit::MUTED));
+                        ui.label(RichText::new(format!("{:.0}%", f * 100.0)).font(kit::mono(12.0)).color(kit::pal::muted()));
                     }
                     cancel
                 },
@@ -304,14 +304,14 @@ impl SendFiles {
                 let ((), remove) = kit::split_row(
                     ui,
                     |ui| {
-                        ui.label(RichText::new(&item.name).font(text_strong(14.0)).color(kit::TEXT));
+                        ui.label(RichText::new(&item.name).font(text_strong(14.0)).color(kit::pal::text()));
                         if let Some(problem) = &item.problem {
-                            ui.label(RichText::new(problem).color(kit::ERROR));
+                            ui.label(RichText::new(problem).color(kit::pal::error()));
                         }
                     },
                     |ui| {
                         let remove = kit::link(ui, "Remove", kit::accent(), idle);
-                        ui.label(RichText::new(human_size(item.size)).font(kit::mono(12.0)).color(kit::MUTED));
+                        ui.label(RichText::new(human_size(item.size)).font(kit::mono(12.0)).color(kit::pal::muted()));
                         remove
                     },
                 );
@@ -350,12 +350,12 @@ impl SendFiles {
                 kit::split_row(
                     ui,
                     |ui| {
-                        ui.label(RichText::new(&item.name).color(kit::TEXT));
+                        ui.label(RichText::new(&item.name).color(kit::pal::text()));
                     },
                     |ui| {
                         let when = item.sent.as_deref().unwrap_or("");
                         let line = format!("{} · {when}", human_size(item.size));
-                        ui.label(RichText::new(line).font(kit::mono(12.0)).color(kit::MUTED));
+                        ui.label(RichText::new(line).font(kit::mono(12.0)).color(kit::pal::muted()));
                     },
                 );
             }
@@ -369,7 +369,7 @@ fn drop_zone(ui: &mut egui::Ui) -> bool {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 130.0), egui::Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Drop files here or click to choose them"));
     let lit = hovering || response.hovered();
-    let color = if lit { kit::accent() } else { kit::MUTED.gamma_multiply(0.6) };
+    let color = if lit { kit::accent() } else { kit::pal::muted().gamma_multiply(0.6) };
     let points = [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom(), rect.left_top()];
     let painter = ui.painter();
     if hovering {
@@ -381,7 +381,7 @@ fn drop_zone(ui: &mut egui::Ui) -> bool {
     let line = |y: f32, words: &str, font, color| {
         painter.text(rect.center() + egui::vec2(0.0, y), egui::Align2::CENTER_CENTER, words, font, color);
     };
-    line(6.0, "Drop files here", text_strong(16.0), kit::TEXT);
-    line(30.0, "or click to choose them", text(14.0), kit::MUTED);
+    line(6.0, "Drop files here", text_strong(16.0), kit::pal::text());
+    line(30.0, "or click to choose them", text(14.0), kit::pal::muted());
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }

@@ -24,6 +24,7 @@ use mccp_core::{
 
 use super::{Do, ExtraTab, McServerUi, PushResult};
 use crate::theme::*;
+use banada_ui as kit;
 
 const LIST_WIDTH: f32 = 220.0;
 
@@ -290,13 +291,13 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &Path, mut 
     let groups = match &ms.groups {
         Some(Ok(g)) => g,
         Some(Err(e)) => {
-            ui.label(RichText::new(format!("Couldn't read the config files: {e}")).color(RED));
+            ui.label(RichText::new(format!("Couldn't read the config files: {e}")).color(kit::pal::error()));
             return todo;
         }
         None => {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(RichText::new("Reading the mods' config files…").color(DESC));
+                ui.label(RichText::new("Reading the mods' config files…").color(kit::pal::text_body()));
             });
             return todo;
         }
@@ -304,7 +305,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &Path, mut 
     if groups.is_empty() {
         ui.label(
             RichText::new("No config files yet. Mods write them the first time the server starts with them, so start it once and come back.")
-                .color(MUTED),
+                .color(kit::pal::muted()),
         );
         return todo;
     }
@@ -326,7 +327,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &Path, mut 
         ui.add_space(16.0);
         ui.vertical(|ui| {
             let Some(open) = &mut ms.open else {
-                ui.label(RichText::new("Pick a mod on the left to change its settings.").color(MUTED));
+                ui.label(RichText::new("Pick a mod on the left to change its settings.").color(kit::pal::muted()));
                 return;
             };
             if let Some(group) = groups.iter().find(|g| g.group.files.iter().any(|f| f.rel == open.file.rel)) {
