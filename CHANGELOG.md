@@ -12,6 +12,9 @@ Semantic Versioning.
   picking at the same time. Bet your own shells, or play for fun when the purse is empty. When the whole table beats
   the Walrus, everyone gets 5 shells more. Your shells never go to anyone else, and if the server goes off, your bet
   comes back. Friends at the table say so under their buddy on Home. Needs the new site server.
+- **Your buddy on your desktop.** A new switch in Settings (off until you turn it on) lets it stroll along the bottom
+  of your main screen while Banada is open or in the tray. It leaves for games, anything fullscreen, Do Not Disturb
+  and battery, and never takes your keyboard. Right-click sends it home.
 - **Hands of the day** in Igloo 21: the same ten hands for every friend, once a day, with play chips. See who did
   best, what everyone did with each hand, and yesterday's board. Finishing is worth 15 shells, and the best of a day
   wears a crown until the next one is handed out. Needs Discord sign-in and the new site server.
@@ -22,6 +25,10 @@ Semantic Versioning.
 - Six new achievements for looking after your PC: run Check my PC, sort out what it finds, and use Repair on a pack.
 - **A Polar Pulse board:** under the Nights, see how far your friends got on the one you picked, who cleared it,
   their pearls and their Aurora clears.
+- **Disk space**, a new page under Tools: how full your drives are, how big your games and folders are, and a
+  few things that are safe to clear (graphics shader cache, temporary files older than a week, crash reports,
+  the Recycle Bin). Nothing is ticked until you tick it, and each says what happens first. Check my PC's "See
+  what takes up space" now opens it.
 
 ## [0.30.0] - 2026-12-21
 

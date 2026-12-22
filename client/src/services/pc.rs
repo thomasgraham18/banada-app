@@ -190,12 +190,12 @@ fn up_days() -> u32 {
 }
 
 #[cfg(not(windows))]
-fn on_battery() -> bool {
+pub(crate) fn on_battery() -> bool {
     false
 }
 
 #[cfg(windows)]
-fn on_battery() -> bool {
+pub(crate) fn on_battery() -> bool {
     use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
     // SAFETY: the struct is plain data.
     unsafe {
@@ -288,6 +288,11 @@ fn iso_date(text: &str) -> Option<String> {
 
 /// A drive smaller than this is a recovery or boot partition, not a place for games.
 const SMALLEST_DRIVE_MB: u64 = 16 * 1024;
+
+/// The drives built into this PC and how full they are, for the Disk space page.
+pub fn drives() -> Vec<Disk> {
+    disks(None)
+}
 
 /// Windows' own drive, the ones Banada and Prism keep their files on, then
 /// every other drive built into the PC. USB sticks, discs and network drives

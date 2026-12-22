@@ -15,7 +15,7 @@ use banada_core::pc::{Checkup, Finding, Fix, Level};
 use banada_ui::{self as kit, plural, space};
 use eframe::egui::{self, RichText};
 
-use super::page_frame;
+use super::{page_frame, Nav, Page};
 use crate::services::pc;
 
 #[derive(Default)]
@@ -70,12 +70,14 @@ fn fix_link(fix: Fix) -> (&'static str, &'static str) {
         Fix::WindowsUpdate => ("Open Windows Update", "ms-settings:windowsupdate"),
         Fix::Security => ("Open Windows Security", "windowsdefender:"),
         Fix::Display => ("Open display settings", "ms-settings:display-advanced"),
-        Fix::FreeSpace => ("See what takes up space", "ms-settings:storagesense"),
+        // Banada's own page (`show`), not a link.
+        Fix::FreeSpace => ("See what takes up space", ""),
     }
 }
 
 /// `report` draws the "Something wrong?" card, for when this didn't help.
-pub fn show(ui: &mut egui::Ui, check: &mut PcCheck, report: impl FnOnce(&mut egui::Ui)) {
+pub fn show(ui: &mut egui::Ui, check: &mut PcCheck, report: impl FnOnce(&mut egui::Ui)) -> Option<Nav> {
+    let mut nav = None;
     if let Some(rx) = &check.checking {
         match rx.try_recv() {
             Ok((found, checkup)) => {
@@ -120,16 +122,20 @@ pub fn show(ui: &mut egui::Ui, check: &mut PcCheck, report: impl FnOnce(&mut egu
                         kit::divider(ui);
                         ui.add_space(space::S);
                     }
-                    draw_finding(ui, finding);
+                    if draw_finding(ui, finding) {
+                        nav = Some(Nav::Go(Page::Space));
+                    }
                 }
             });
             ui.add_space(space::M);
             report(ui);
         });
     });
+    nav
 }
 
-fn draw_finding(ui: &mut egui::Ui, finding: &Finding) {
+/// True when its button asks for the Disk space page.
+fn draw_finding(ui: &mut egui::Ui, finding: &Finding) -> bool {
     let color = match finding.level {
         Level::Fine => kit::pal::mint(),
         Level::Warning => kit::pal::amber(),
@@ -151,7 +157,11 @@ fn draw_finding(ui: &mut egui::Ui, finding: &Finding) {
         },
         |ui| fix.is_some_and(|(label, _)| kit::secondary_button(ui, label, true)),
     );
+    if finding.fix == Some(Fix::FreeSpace) {
+        return pressed;
+    }
     if let (true, Some((_, target))) = (pressed, fix) {
         crate::services::open_link(target);
     }
+    false
 }

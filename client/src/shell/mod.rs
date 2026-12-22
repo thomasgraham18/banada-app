@@ -13,6 +13,7 @@ mod player;
 mod settings_page;
 mod sign_in;
 mod snow_run;
+mod space_page;
 #[cfg(feature = "ui-testing")]
 mod test_control;
 mod wrapped;
@@ -36,6 +37,7 @@ use crate::{
         content::{self, ContentChecks},
         discord::{self, Discord},
         help::history::History,
+        desk_buddy::{Asked, DeskBuddy},
         media::{Command, Media},
         voice::Voice,
         games_running::GameWatch,
@@ -73,6 +75,8 @@ pub enum Page {
     Feature(usize),
     Activity,
     CheckPc,
+    /// What fills the drives, and clearing the throwaway things.
+    Space,
     Settings,
     /// All about the buddy (from the sidebar's footer).
     Buddy,
@@ -126,6 +130,8 @@ pub struct App {
     help: help_bar::HelpBar,
     /// The Check my PC page.
     pc_check: check_page::PcCheck,
+    /// The Disk space page.
+    disk_space: space_page::SpacePage,
     /// Past help sessions, listed on Activity.
     past_help: History,
     /// What the player's Discord profile shows.
@@ -135,6 +141,8 @@ pub struct App {
     /// The ticks on the sharing choices screen.
     choices: optins_page::Choices,
     media: Media,
+    /// The buddy on the desktop, when switched on.
+    desk_buddy: DeskBuddy,
     /// The strip for what plays.
     player: player::Player,
     /// "Play in voice" on the music player.
@@ -228,11 +236,13 @@ impl App {
             report: Default::default(),
             help: Default::default(),
             pc_check: Default::default(),
+            disk_space: Default::default(),
             past_help: Default::default(),
             discord: Default::default(),
             game_watch: Default::default(),
             choices: Default::default(),
             media: Default::default(),
+            desk_buddy: Default::default(),
             player: Default::default(),
             voice: Default::default(),
             account,
@@ -362,6 +372,7 @@ impl App {
             Page::Home => "home",
             Page::Activity => "activity",
             Page::CheckPc => "check-pc",
+            Page::Space => "disk-space",
             Page::Settings => "settings",
             Page::Buddy => "buddy",
             Page::SnowRun => "snow-run",
@@ -379,6 +390,7 @@ impl App {
             "home" => Some(Page::Home),
             "activity" => Some(Page::Activity),
             "check-pc" => Some(Page::CheckPc),
+            "disk-space" => Some(Page::Space),
             "settings" => Some(Page::Settings),
             "buddy" => Some(Page::Buddy),
             "snow-run" => Some(Page::SnowRun),
@@ -401,6 +413,9 @@ impl App {
         }
         if self.page == Page::CheckPc {
             self.pc_check.left();
+        }
+        if self.page == Page::Space {
+            self.disk_space.left();
         }
         if self.page == Page::SnowRun {
             self.snow_run.left();
@@ -904,6 +919,7 @@ impl App {
             grouped.push(entry(kit::Icon::Games, &self.settings.get().buddy.name, Page::Buddy, false, Some(Group::Play)));
         }
         grouped.push(entry(kit::Icon::Monitor, "Check my PC", Page::CheckPc, false, Some(Group::Tools)));
+        grouped.push(entry(kit::Icon::Drive, "Disk space", Page::Space, false, Some(Group::Tools)));
         // A stable sort: within a section the order above stays. A feature
         // without a section comes first, under Home.
         grouped.sort_by_key(|e| e.group);
@@ -1147,6 +1163,7 @@ impl eframe::App for App {
                 TrayAsk::Quit => self.quit(ctx),
             }
         }
+        self.desk_buddy(ctx);
         if self.show.take() {
             self.show_window(ctx);
         }
@@ -1321,6 +1338,7 @@ impl eframe::App for App {
         let today = crate::services::local_date();
         let parcel = self.wrapped.parcel(self.settings.get(), &today);
         let shelf = self.wrapped.shelf(self.settings.get());
+        let desk_away = self.desk_buddy.away();
         let App {
             features,
             tasks,
@@ -1330,6 +1348,7 @@ impl eframe::App for App {
             content,
             report,
             pc_check,
+            disk_space,
             buddy,
             snow_run,
             games,
@@ -1359,8 +1378,9 @@ impl eframe::App for App {
                 past_help.look(move || repaint.request_repaint());
                 activity::show(ui, &mut cx, past_help.sessions(), content.owner().unwrap_or("the owner"));
             }
-            Page::CheckPc => check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)),
-            Page::Settings => settings_page::show(ui, &mut cx, updates, content, report, account),
+            Page::CheckPc => nav = check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)).or(nav),
+            Page::Space => space_page::show(ui, disk_space, cx.settings.get().prism_exe.clone()),
+            Page::Settings => settings_page::show(ui, &mut cx, updates, content, report, account, desk_away),
             Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others(), friends.taken_if_heard(), games.igloo.get(), shelf, &|visit| friends.waving(visit)).or(nav),
             Page::SnowRun => nav = snow_run.show(ui, cx.settings, server_asleep, friends.others(), games.igloo.get().uses(kit::Item::RunTrail)).or(nav),
             Page::PolarPulse | Page::Igloo21 | Page::Bricks | Page::Pantry | Page::SnowMarket => {
@@ -1584,6 +1604,22 @@ fn announce_updates(features: &[Box<dyn Feature>], cx: &mut Cx, toast: Option<(&
 }
 
 impl App {
+    /// The buddy on the desktop: out when switched on (never with Do Not
+    /// Disturb), and what was clicked on it.
+    fn desk_buddy(&mut self, ctx: &egui::Context) {
+        match self.desk_buddy.poll() {
+            Some(Asked::Home) => self.settings.update(|s| s.desk_buddy = false),
+            Some(Asked::Open) => self.show.raise(),
+            None => {}
+        }
+        let settings = self.settings.get();
+        let out = settings.desk_buddy && settings.may_disturb() && !self.quitting && buddy::has_buddy(settings);
+        self.desk_buddy.sync(out.then(|| buddy::of(settings)), || {
+            let ctx = ctx.clone();
+            Box::new(move || ctx.request_repaint())
+        });
+    }
+
     /// Closing hides the window instead of quitting (the player's setting,
     /// and only when there is a tray icon to come back from).
     fn keeps_in_tray(&self) -> bool {
