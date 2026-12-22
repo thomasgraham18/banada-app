@@ -11,7 +11,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use banada_core::pc::{Finding, Fix, Level};
+use banada_core::pc::{Checkup, Finding, Fix, Level};
 use banada_ui::{self as kit, plural, space};
 use eframe::egui::{self, RichText};
 
@@ -21,7 +21,9 @@ use crate::services::pc;
 #[derive(Default)]
 pub struct PcCheck {
     found: Vec<Finding>,
-    checking: Option<Receiver<Vec<Finding>>>,
+    checking: Option<Receiver<(Vec<Finding>, Checkup)>>,
+    /// What the last check means for the achievements.
+    checkup: Checkup,
     /// Checked since this page was opened.
     fresh: bool,
     /// A check ended (`just_checked`).
@@ -34,6 +36,10 @@ impl PcCheck {
         std::mem::take(&mut self.ended)
     }
 
+    pub fn checkup(&self) -> &Checkup {
+        &self.checkup
+    }
+
     /// The page was left: check again next time.
     pub fn left(&mut self) {
         self.fresh = false;
@@ -44,7 +50,10 @@ impl PcCheck {
         let ctx = ctx.clone();
         thread::spawn(move || {
             let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-            let _ = tx.send(pc::gather().check(now, pc::needs_java()));
+            let info = pc::gather();
+            let found = info.check(now, pc::needs_java());
+            let checkup = info.checkup(&found);
+            let _ = tx.send((found, checkup));
             ctx.request_repaint();
         });
         self.checking = Some(rx);
@@ -71,8 +80,9 @@ pub fn show(ui: &mut egui::Ui, check: &mut PcCheck, report: impl FnOnce(&mut egu
     let mut nav = None;
     if let Some(rx) = &check.checking {
         match rx.try_recv() {
-            Ok(found) => {
+            Ok((found, checkup)) => {
                 check.found = found;
+                check.checkup = checkup;
                 check.ended = true;
                 check.checking = None;
             }

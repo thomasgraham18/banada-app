@@ -1,7 +1,7 @@
 //! "People" on the Usage page: everyone who signed in with Discord
 //! (`banada_admin::accounts`), and which approved PCs nobody signed in on yet.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use banada_admin::{
     access::Access,
@@ -12,13 +12,15 @@ use banada_admin::{
 use banada_ui::{self as kit, portrait::Portraits, Tone};
 use eframe::egui::{self, vec2, Align, Layout, RichText};
 
-use crate::{app::App, theme::*};
+use crate::{app::App, help, theme::*};
 
 #[derive(Default)]
 pub struct AccountsUi {
     all: Accounts,
     /// The PCs' names.
     labels: BTreeMap<String, String>,
+    /// Who goes by a name like someone else's (`accounts::same_names`).
+    alike: BTreeSet<String>,
     /// Why the file can't be read.
     error: Option<String>,
     /// Whose "Block" was pressed and not yet confirmed.
@@ -72,6 +74,10 @@ impl AccountsUi {
 pub fn load(app: &mut App) {
     let read = app.ws.as_ref().map_or(Ok(Accounts::default()), |ws| Accounts::read(&usage::dir_for_site(&ws.site())));
     let labels = app.ws.as_ref().map(|ws| usage::load_labels(&usage::dir_for_site(&ws.site()))).unwrap_or_default();
+    let alike = match (&app.ws, &read) {
+        (Some(ws), Ok(all)) => accounts::same_names(&usage::dir_for_site(&ws.site()), all, &labels),
+        _ => BTreeSet::new(),
+    };
     let (minecraft, problem) = match &app.ws {
         Some(ws) => {
             let mut minecraft = McSettings::load(&ws.root);
@@ -82,6 +88,7 @@ pub fn load(app: &mut App) {
         None => Default::default(),
     };
     let ui = &mut app.accounts;
+    ui.alike = alike;
     ui.labels = labels;
     (ui.minecraft, ui.minecraft_problem) = (minecraft, problem);
     (ui.all, ui.error) = match read {
@@ -136,8 +143,8 @@ pub fn draw(ui: &mut egui::Ui, state: &mut AccountsUi, access: &Access, friends:
             ui.add_space(10.0);
             let typed = state.names.entry(id.clone()).or_insert_with(|| account.label.clone().unwrap_or_default());
             let asking = state.asking.as_ref() == Some(id);
-            let minecraft = state.minecraft.on;
-            if let Some(a) = person(ui, id, account, &state.all, friends, now, asking, typed, &mut state.portraits, minecraft) {
+            let (minecraft, same_name) = (state.minecraft.on, state.alike.contains(id));
+            if let Some(a) = person(ui, id, account, &state.all, friends, now, asking, typed, &mut state.portraits, minecraft, same_name) {
                 action = Some(a);
             }
         }
@@ -205,6 +212,7 @@ fn person(
     typed: &mut String,
     portraits: &mut Portraits,
     minecraft: bool,
+    same_name: bool,
 ) -> Option<Action> {
     let mut action = None;
     let who = || id.to_owned();
@@ -229,6 +237,7 @@ fn person(
                     Some(false) => kit::badge(ui, "not in your server", Tone::Neutral),
                     None => kit::badge(ui, "server: can't tell", Tone::Neutral),
                 };
+                help::name_notes(ui, &help::SignedIn { unnamed: account.label.is_none(), same_name, ..Default::default() });
             });
             let known_as = if account.username.is_empty() || account.username == account.discord_name {
                 account.discord_name.clone()
@@ -442,6 +451,10 @@ mod tests {
         let has = |words: &str| texts.iter().any(|t| t.contains(words));
         assert!(has("sammy (@sam) on discord") && has("waiting") && has("not in your server"), "{texts:?}");
         assert!(has("not signed in yet (1)") && has("signed in"));
+        assert!(has("not named by you") && !has(help::SAME_NAME));
+        state.alike.insert("1000001".to_owned());
+        assert!(show(&mut state, &access, None).0.iter().any(|t| t.contains(help::SAME_NAME)));
+        state.alike.clear();
         let sam = "1000001".to_owned();
         assert_eq!(show(&mut state, &access, Some("Approve")).1, Some(Action::Approve(sam.clone())));
         assert_eq!(show(&mut state, &access, Some("Sign out")).1, Some(Action::SignOut(sam.clone(), desk)));

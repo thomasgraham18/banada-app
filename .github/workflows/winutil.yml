@@ -1,5 +1,5 @@
 # Tries the WinUtil tab for real: tweaks, undo, installs and fixes with the
-# newest WinUtil release, on GitHub's throwaway Windows machines. The test
+# checked WinUtil release, on GitHub's throwaway Windows machines. The test
 # refuses to run on any other PC. Start it by hand, or by pushing a branch
 # whose name starts with winutil-real-test.
 name: WinUtil for real

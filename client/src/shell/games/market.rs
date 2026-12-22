@@ -9,11 +9,34 @@ use crate::games::market::{self as rules, about, just_in, on_the_stall, price, T
 pub struct Market {
     tab: Tab,
     looking_at: Option<Item>,
+    /// Debug builds: a month ("2027-03") the market takes it to be.
+    #[cfg(debug_assertions)]
+    month: Option<String>,
 }
 
 impl Market {
     pub fn left(&mut self) {
         self.looking_at = None;
+    }
+
+    /// Today, for what has arrived and what rests.
+    pub(super) fn today(&self) -> String {
+        let today = crate::services::local_date();
+        #[cfg(debug_assertions)]
+        if let Some(month) = &self.month {
+            return format!("{month}-{}", today.get(8..).unwrap_or("01").min("28"));
+        }
+        today
+    }
+
+    /// Debug builds: preview word `month-2027-03`, ui_test `do month 2027-03`.
+    #[cfg(debug_assertions)]
+    pub fn pretend(&mut self, month: &str) -> bool {
+        let ok = month.len() == 7 && month.as_bytes()[4] == b'-' && month.bytes().filter(u8::is_ascii_digit).count() == 6;
+        if ok {
+            self.month = Some(month.to_owned());
+        }
+        ok
     }
 
     #[cfg(debug_assertions)]
@@ -23,11 +46,14 @@ impl Market {
 
     pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk) -> Option<Nav> {
         let mut nav = None;
-        let today = crate::services::local_date();
+        let today = self.today();
         let week = rules::week_of(&today);
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             kit::page_scroll(ui, |ui| {
                 nav = header(ui, Page::SnowMarket, "Open all night", "Snow Market", desk.igloo.get(), (Opened::of(&desk.settings.get().buddy), &desk.name()));
+                if Opened::of(&desk.settings.get().buddy).has(Page::SnowMarket) {
+                    month_card(ui, week, &today, desk);
+                }
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = space::S;
                     for tab in Tab::ALL {
@@ -36,25 +62,34 @@ impl Market {
                         }
                     }
                 });
+                if self.tab == Tab::Corner {
+                    ui.add_space(space::S);
+                    ui.label(RichText::new("Three things fit on the ground by the igloo. Set one out and the oldest goes inside.").font(text(13.0)).color(kit::pal::muted()));
+                }
                 ui.add_space(space::M);
                 let width = ui.available_width();
                 let right = 300.0_f32.min(width * 0.42);
-                let items: Vec<Item> = self.tab.items().collect();
-                let item = self.looking_at.unwrap_or(items[0]);
+                let items = self.tab.listed(desk.igloo.get(), &today);
+                let item = self.looking_at.filter(|i| items.contains(i)).unwrap_or(items[0]);
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
+                    let top = ui.cursor().top();
+                    let mut tall = 0.0;
                     ui.vertical(|ui| {
                         ui.set_width(width - right - space::L);
                         grid(ui, &items, 150.0, 2, 178.0, |ui, rect, _, i| {
-                            if stall(ui, rect, *i, *i == item, week, desk) {
+                            if stall(ui, rect, *i, *i == item, week, &today, desk) {
                                 self.looking_at = Some(*i);
                             }
                         });
+                        tall = ui.min_rect().height();
                     });
                     ui.add_space(space::L);
                     ui.vertical(|ui| {
                         ui.set_width(right);
-                        closer(ui, item, week, desk);
+                        // The corner's list is long: the thing looked at stays in sight.
+                        ui.add_space((ui.clip_rect().top() - top).min(tall - CLOSER).max(0.0));
+                        closer(ui, item, week, &today, desk);
                     });
                 });
                 ui.add_space(space::L);
@@ -69,6 +104,70 @@ impl Market {
             });
         });
         nav
+    }
+}
+
+/// About how tall `closer` is.
+const CLOSER: f32 = 380.0;
+
+const MONTHS: [&str; 12] =
+    ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/// The thing that arrived this month, drawn large, and whether another is on
+/// its way (never what it is).
+fn month_card(ui: &mut egui::Ui, week: u64, today: &str, desk: &mut Desk) {
+    let here = rules::this_month(today);
+    if let Some(item) = here {
+        let card = egui::Frame::new().inner_margin(space::M as i8).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = space::L;
+                let (rect, _) = ui.allocate_exact_size(vec2(180.0, 120.0), Sense::hover());
+                igloo_art::paint_item(ui.painter(), rect.shrink(8.0), item);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 6.0;
+                    let month = item.arrives().and_then(|(_, m)| MONTHS.get(usize::from(m).wrapping_sub(1))).copied().unwrap_or_default();
+                    kit::tag(ui, &format!("New · {month}"), kit::pal::amber());
+                    ui.label(RichText::new(item.label()).font(text_strong(22.0)).color(kit::pal::warm_white()));
+                    ui.label(RichText::new(about(item)).font(text(14.0)).color(kit::pal::text()));
+                    month_buy(ui, item, week, today, desk);
+                });
+            });
+        });
+        kit::paint::neon_rect(ui.painter(), card.response.rect, 1.0, kit::pal::amber().gamma_multiply(0.6), 0.25);
+        ui.add_space(space::S);
+    }
+    if rules::next_month(today) {
+        ui.label(RichText::new("Next month: the Old Walrus is carving something.").font(text(13.0)).color(kit::pal::muted()));
+        ui.add_space(space::S);
+    }
+    if here.is_some() || rules::next_month(today) {
+        ui.add_space(space::S);
+    }
+}
+
+/// Buy it, or since when it has been out.
+fn month_buy(ui: &mut egui::Ui, item: Item, week: u64, today: &str, desk: &mut Desk) {
+    let save = desk.igloo.get();
+    if !save.owned.contains(&item) {
+        let short = price(item).saturating_sub(save.shells);
+        ui.horizontal(|ui| {
+            if kit::secondary_button(ui, &format!("Buy · {} shells", price(item)), short == 0) {
+                desk.igloo.update(|s| rules::buy(s, item, week, today));
+            }
+            if short > 0 {
+                ui.label(RichText::new(format!("{} more to go.", kit::plural(short as usize, "shell"))).color(kit::pal::muted()));
+            }
+        });
+    } else if !save.uses(item) {
+        // Put away, or a gift still indoors.
+        if kit::secondary_button(ui, "Set it out", true) {
+            desk.igloo.update(|s| rules::toggle(s, item));
+        }
+    } else {
+        let day = save.got_on.iter().find(|(i, _)| *i == item).and_then(|(_, day)| buddy::day_words(day));
+        let words = day.map_or_else(|| "By your igloo.".to_owned(), |day| format!("By your igloo since {day}."));
+        ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::mint()));
     }
 }
 
@@ -94,10 +193,10 @@ fn in_use(item: Item, desk: &Desk) -> bool {
 }
 
 /// One thing on the stall. True when clicked.
-fn stall(ui: &mut egui::Ui, rect: Rect, item: Item, on: bool, week: u64, desk: &Desk) -> bool {
+fn stall(ui: &mut egui::Ui, rect: Rect, item: Item, on: bool, week: u64, today: &str, desk: &Desk) -> bool {
     let clicked = pick_box(ui, rect, item, item.label(), on, true).clicked();
     let owned = desk.igloo.get().owned.contains(&item);
-    let here = owned || on_the_stall(item, week);
+    let here = owned || on_the_stall(item, week, today);
     let painter = ui.painter();
     let picture = Rect::from_center_size(pos2(rect.center().x, rect.top() + 62.0), vec2((rect.width() - 40.0).min(110.0), 78.0));
     igloo_art::paint_item(painter, picture, item);
@@ -120,7 +219,7 @@ fn stall(ui: &mut egui::Ui, rect: Rect, item: Item, on: bool, week: u64, desk: &
     } else {
         let color = if desk.igloo.get().shells >= price(item) { kit::pal::warm_white() } else { kit::pal::muted() };
         let w = amount(painter, pos2(left, y), 18.0, igloo_art::paint_shell, &thousands(price(item)), color);
-        if just_in(item, week) {
+        if just_in(item, week, today) {
             let galley = painter.layout_job(kit::spaced_job("BACK AGAIN", mono(10.0), kit::pal::amber(), 0.12));
             if w + galley.size().x + 40.0 < rect.width() {
                 painter.galley(pos2(rect.right() - 12.0 - galley.size().x, y - galley.size().y / 2.0), galley, kit::pal::amber());
@@ -131,7 +230,7 @@ fn stall(ui: &mut egui::Ui, rect: Rect, item: Item, on: bool, week: u64, desk: &
 }
 
 /// The thing being looked at: tried on, or where it would go.
-fn closer(ui: &mut egui::Ui, item: Item, week: u64, desk: &mut Desk) {
+fn closer(ui: &mut egui::Ui, item: Item, week: u64, today: &str, desk: &mut Desk) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 220.0), Sense::hover());
     kit::paint::neon_rect(ui.painter(), rect, 1.0, kit::accent().gamma_multiply(0.5), 0.2);
     let painter = ui.painter().with_clip_rect(rect.shrink(1.0).intersect(ui.clip_rect()));
@@ -144,10 +243,10 @@ fn closer(ui: &mut egui::Ui, item: Item, week: u64, desk: &mut Desk) {
     let save = desk.igloo.get();
     if !save.owned.contains(&item) {
         let short = price(item).saturating_sub(save.shells);
-        if !on_the_stall(item, week) {
+        if !on_the_stall(item, week, today) {
             ui.label(RichText::new("Resting this week. Back on Monday.").color(kit::pal::muted()));
         } else if kit::primary_button(ui, &format!("Buy · {} shells", price(item)), short == 0) {
-            if desk.igloo.update(|s| rules::buy(s, item, week)) && item.is_worn() {
+            if desk.igloo.update(|s| rules::buy(s, item, week, today)) && item.is_worn() {
                 put_on(desk.settings, item);
             }
         } else if short > 0 {
@@ -220,9 +319,24 @@ fn try_on(painter: &Painter, rect: Rect, item: Item, desk: &Desk) {
             igloo_art::paint_lights(painter, item, place);
             stand(&d, rect.right() - 40.0, 54.0);
         }
-        Item::Sled | Item::Snowman | Item::FishingHole => {
+        _ if item.on_the_ground() => {
             line(kit::pal::violet());
-            igloo_art::paint_corner(painter, item, pos2(middle - 46.0, ground + if item == Item::FishingHole { 8.0 } else { 1.0 }), 1.25);
+            let down = match item {
+                Item::FishingHole => 8.0,
+                Item::IceRink => 11.0,
+                _ => 1.0,
+            };
+            igloo_art::paint_corner(painter, item, pos2(middle - 46.0, ground + down), 1.25);
+            stand(&d, middle + 74.0, 84.0);
+        }
+        Item::PaperStar => {
+            let place = igloo(rect.left() + 14.0, rect.width() - 80.0);
+            igloo_art::paint_paper_star(painter, place, 1.0);
+            stand(&d, rect.right() - 40.0, 54.0);
+        }
+        Item::Kite => {
+            line(kit::pal::violet());
+            igloo_art::paint_kite(painter, pos2(middle - 80.0, ground), 0.75, 0.0);
             stand(&d, middle + 74.0, 84.0);
         }
         Item::FloeColours => {

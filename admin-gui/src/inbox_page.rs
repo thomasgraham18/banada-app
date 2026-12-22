@@ -41,18 +41,18 @@ const PAST_SHOWN: usize = 50;
 struct Past {
     id: String,
     who: String,
-    /// Signed in, and never named by the owner.
-    unnamed: bool,
+    signed: help::SignedIn,
     session: HelpSession,
 }
 
 fn past(dir: &std::path::Path) -> Vec<Past> {
     let labels = usage::load_labels(dir);
     let accounts = banada_admin::accounts::Accounts::read(dir).unwrap_or_default();
+    let alike = banada_admin::accounts::same_names(dir, &accounts, &labels);
     let named = |(id, session): (String, HelpSession)| {
-        let (discord, unnamed) = help::signed_in_as(&accounts, &id);
-        let who = format!("{}{discord}", labels.get(&id).cloned().unwrap_or_else(|| usage::unnamed(&id)));
-        Past { id, who, unnamed, session }
+        let signed = help::signed_in_as(&accounts, &alike, &id);
+        let who = format!("{}{}", labels.get(&id).cloned().unwrap_or_else(|| usage::unnamed(&id)), signed.discord);
+        Past { id, who, signed, session }
     };
     help_history::all(dir).into_iter().map(named).collect()
 }
@@ -254,9 +254,7 @@ fn draw_past(ui: &mut egui::Ui, past: &[Past], drafts: &mut BTreeMap<(String, St
                     let who = ui
                         .horizontal_wrapped(|ui| {
                             let who = ui.label(RichText::new(&p.who).font(bold(14.0)).color(kit::pal::text()));
-                            if p.unnamed {
-                                ui.label(RichText::new("not named by you").size(12.0).color(kit::pal::muted()));
-                            }
+                            help::name_notes(ui, &p.signed);
                             let when = mccp_core::time::local_words(p.session.asked);
                             ui.label(RichText::new(format!("{when} · {}", p.session.length_words())).color(kit::pal::text_body()));
                             who.id

@@ -198,6 +198,26 @@ impl App {
                 buddy::BuddyUi::test_skip_days(&mut self.settings, &mut self.notes, n);
                 self.test_state()
             }
+            // Growth points, by the days' extra: no stage set by hand stays.
+            "points" => {
+                let n: u32 = number(first, MOST_THINGS)?;
+                self.need_buddy()?;
+                self.settings.update(|s| {
+                    let save = &mut s.buddy;
+                    save.made.stage = None;
+                    save.days = save.days.min(n / banada_core::buddy::DAY_POINTS);
+                    save.extra = n - save.days * banada_core::buddy::DAY_POINTS;
+                });
+                self.test_state()
+            }
+            // The Snow Market only: what has arrived and what rests.
+            "month" => {
+                let month = first.ok_or("Which month? As 2027-03.")?;
+                if !self.games.pretend_month(month) {
+                    return Err(format!("Want a month as 2027-03, not {month}."));
+                }
+                Ok(json!(month))
+            }
             "theme" => {
                 let theme = one_of(first, &banada_ui::Theme::ALL, |t| t.label().to_lowercase(), "theme")?;
                 self.settings.update(|s| s.theme = theme);
@@ -272,6 +292,20 @@ impl App {
             // A first winter with something on every card: put into the buddy's
             // and the igloo's saves, from where the year's count copies it as
             // usual. The friends of the lineup were in today.
+            "hands" => {
+                self.need_buddy()?;
+                let states = crate::services::hands::fake::STATES.iter().copied().chain(["picked", "signed-out", "live"]).collect::<Vec<_>>();
+                let state = one_of(first, &states, str::to_owned, "state")?;
+                self.games.test_hands(state, &mut self.settings, &mut self.friends);
+                self.go(Page::Igloo21);
+                self.test_state()
+            }
+            // The crown of the hands of the day on the player and a friend.
+            "crown" => {
+                self.need_buddy()?;
+                self.friends.test_crown(first != Some("off"));
+                self.test_state()
+            }
             "winter" => {
                 self.need_buddy()?;
                 self.settings.update(|s| {
@@ -298,7 +332,7 @@ impl App {
                 self.test_state()
             }
             "state" => self.test_state(),
-            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, winter, state.".into()),
+            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, month <yyyy-mm>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, hands <state>, crown [off], winter, state.".into()),
         }
     }
 

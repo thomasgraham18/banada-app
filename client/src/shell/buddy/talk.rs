@@ -73,6 +73,8 @@ pub struct Scene {
     pub temper: Temper,
     pub species: Species,
     pub stage: Stage,
+    /// Growth points (`growth::total`).
+    pub points: u32,
     /// Starborn.
     pub night: bool,
     pub hat: Option<Hat>,
@@ -104,6 +106,7 @@ impl Scene {
             temper: dressed.buddy.temper,
             species: dressed.buddy.species,
             stage: dressed.stage,
+            points: super::growth::total(save),
             night: dressed.night,
             hat: dressed.hat,
             name: save.name.clone(),
@@ -132,6 +135,7 @@ impl Scene {
             When::Wears(hat) => self.hat == Some(hat),
             When::Only(stage) => self.stage == stage,
             When::AtLeast(stage) => self.stage >= stage,
+            When::Points(points) => self.points >= points,
             When::Starlit => self.night,
             When::Now(p) => part == p,
             When::Usually(p) => m.usual_part() == Some(p),
@@ -527,6 +531,7 @@ mod tests {
             temper,
             species: Species::Puffin,
             stage: Stage::Fledgling,
+            points: 300,
             night: false,
             hat: None,
             name: "Biscuit".into(),
@@ -548,6 +553,19 @@ mod tests {
 
     fn long_song() -> Song {
         Song { title: "The Very Long Road Home Through All That Snow".into(), artist: "The Extraordinarily Loud Icebergs".into(), again: true }
+    }
+
+    #[test]
+    fn a_moment_gives_it_more_to_say() {
+        let line = "I made a snowball. Then a second one, to keep it company.";
+        let says = |points| {
+            let s = Scene { points, ..scene(Temper::Brave) };
+            let mut m = Memories::default();
+            let mut dice = Dice::new(3);
+            (0..2000).any(|_| pick(For::Remark, &s, &mut m, None, &mut dice).is_some_and(|words| words == line))
+        };
+        assert!(!says(399));
+        assert!(says(400));
     }
 
     #[test]

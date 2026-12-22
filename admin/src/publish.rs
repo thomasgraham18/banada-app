@@ -435,11 +435,10 @@ pub fn publish_with(opts: &PublishOptions, cache: &HashCache, on_event: &dyn Fn(
         message: site_settings.message,
         owner: site_settings.owner,
         buddies: site_settings.buddies,
+        issued: 0,
     };
-    let bytes = to_json(&catalog);
     let path = opts.site.join("catalog.json");
-    if fs::read(&path).ok().as_deref() != Some(bytes.as_slice()) {
-        write_atomic(&path, &bytes)?;
+    if write_catalog(&path, catalog, unix_now())? {
         report.catalog_changed = true;
         report.written.push(path);
     }
@@ -448,6 +447,27 @@ pub fn publish_with(opts: &PublishOptions, cache: &HashCache, on_event: &dyn Fn(
         write_atomic(&stub, &legacy_games_stub())?;
     }
     Ok(report)
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// The only way `catalog.json` is written. A list that differs from the one
+/// there is stamped later than it (`Catalog::issued`), also if the clock went
+/// back; one that says the same is left as it is. Returns whether it was
+/// written.
+fn write_catalog(path: &Path, mut catalog: Catalog, now: u64) -> Result<bool> {
+    let there = fs::read(path).ok();
+    let old = there.as_deref().and_then(|b| Catalog::parse(b).ok()).map_or(0, |c| c.issued);
+    catalog.issued = old;
+    // Byte for byte, so a file that was edited by hand is still replaced.
+    if old != 0 && there.as_deref() == Some(to_json(&catalog).as_slice()) {
+        return Ok(false);
+    }
+    catalog.issued = now.max(old.saturating_add(1));
+    write_atomic(path, &to_json(&catalog))?;
+    Ok(true)
 }
 
 // ---------------------------------------------------------------- Sign ---
@@ -536,7 +556,7 @@ pub fn unpublish(site: &Path, ids: &[String]) -> Result<usize> {
         catalog.entries.retain(|g| !matches(&g.id));
         removed = before - catalog.entries.len();
         if removed > 0 {
-            write_atomic(&path, &to_json(&catalog))?;
+            write_catalog(&path, catalog, unix_now())?;
         }
     }
     // Manifests last: a player who fetched the old list a moment ago may
@@ -1085,6 +1105,35 @@ mod tests {
         let c = catalog_of(&o.site);
         assert_eq!(c.entries.iter().find(|e| e.id == "beta").unwrap().notes, None);
         assert_eq!(c.message(), None);
+    }
+
+    #[test]
+    fn every_change_to_the_list_is_stamped_later() {
+        let dir = Dir::new("issued");
+        let path = dir.path().join("catalog.json");
+        let list = |message: &str| {
+            let mut c = Catalog::parse(br#"{"schema_version":1,"entries":[]}"#).unwrap();
+            c.message = Some(message.into());
+            c
+        };
+        let issued = || Catalog::parse(&fs::read(&path).unwrap()).unwrap().issued;
+        assert!(write_catalog(&path, list("a"), 1_000).unwrap());
+        assert_eq!(issued(), 1_000);
+        // The same again, later: the file is left alone.
+        let bytes = fs::read(&path).unwrap();
+        assert!(!write_catalog(&path, list("a"), 2_000).unwrap());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert!(write_catalog(&path, list("b"), 2_000).unwrap());
+        assert_eq!(issued(), 2_000);
+        // The clock went back.
+        assert!(write_catalog(&path, list("c"), 500).unwrap());
+        assert_eq!(issued(), 2_001);
+        // A list from before the stamp, or one that can't be read.
+        for old in [to_json(&list("c")), b"not json".to_vec()] {
+            fs::write(&path, old).unwrap();
+            assert!(write_catalog(&path, list("c"), 3_000).unwrap());
+            assert_eq!(issued(), 3_000);
+        }
     }
 
     #[test]

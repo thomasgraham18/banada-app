@@ -37,6 +37,13 @@ items! {
     CardBacks = "Card backs";
     RunTrail = "Snow Run trail";
     TagFrame = "Name tag frame";
+    // The monthly things (`Item::arrives`).
+    PaperStar = "Paper star";
+    IceRink = "Little ice rink";
+    Mailbox = "Snow mailbox";
+    Kite = "Kite";
+    Snowdrops = "Snowdrops";
+    Campfire = "Campfire";
 }
 
 impl Item {
@@ -48,5 +55,23 @@ impl Item {
     /// Something the buddy wears.
     pub fn is_worn(self) -> bool {
         matches!(self, Item::AuroraScarf | Item::Earmuffs | Item::SnowShades | Item::BowTie)
+    }
+
+    /// The year and month the Snow Market first has it; `None`: from the start.
+    pub fn arrives(self) -> Option<(u16, u8)> {
+        match self {
+            Item::PaperStar => Some((2026, 12)),
+            Item::IceRink => Some((2027, 1)),
+            Item::Mailbox => Some((2027, 2)),
+            Item::Kite => Some((2027, 3)),
+            Item::Snowdrops => Some((2027, 4)),
+            Item::Campfire => Some((2027, 5)),
+            _ => None,
+        }
+    }
+
+    /// It takes one of the places on the ground by the igloo.
+    pub fn on_the_ground(self) -> bool {
+        matches!(self, Item::FishingHole | Item::Snowman | Item::Sled | Item::IceRink | Item::Mailbox | Item::Snowdrops | Item::Campfire)
     }
 }

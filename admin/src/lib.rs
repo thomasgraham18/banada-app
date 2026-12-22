@@ -71,6 +71,7 @@ pub mod desk;
 pub mod discord;
 pub mod discord_login;
 pub mod error;
+pub mod hands;
 pub mod health;
 pub mod help;
 pub mod help_history;

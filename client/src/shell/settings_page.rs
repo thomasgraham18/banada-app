@@ -482,7 +482,8 @@ fn player_card(ui: &mut egui::Ui, cx: &mut Cx) {
         ui.label(
             RichText::new(
                 "While Spotify or another player is playing or paused on this PC, a small player shows at the bottom of \
-                 Banada. It needs no sign-in, and what you listen to never leaves your PC.",
+                 Banada. It needs no sign-in, and what you listen to stays on your PC unless you press Play in voice, \
+                 which sends that song to Banada Bot.",
             )
             .color(kit::pal::text_body()),
         );
@@ -503,7 +504,7 @@ fn buddy_card(ui: &mut egui::Ui, cx: &mut Cx) {
         ui.label(
             RichText::new(format!(
                 "When music or a video plays on this PC, {name} dances along and may say something about the song. What \
-                 you listen to never leaves your PC.",
+                 your buddy hears never leaves your PC.",
             ))
             .color(kit::pal::text_body()),
         );
