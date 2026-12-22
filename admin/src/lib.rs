@@ -75,6 +75,7 @@ pub mod diag;
 pub mod discord;
 pub mod discord_login;
 pub mod error;
+pub mod gamenight;
 pub mod hands;
 pub mod health;
 pub mod help;

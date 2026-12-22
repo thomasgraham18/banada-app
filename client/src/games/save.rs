@@ -126,6 +126,8 @@ pub struct IglooSave {
     pub held: Option<Held>,
     /// The last round of the friends' table that was settled here.
     pub last_paid: u64,
+    /// Game Night's and the game room's dues paid here, the newest last.
+    pub room_paid: Vec<u64>,
     #[serde(deserialize_with = "known")]
     pub owned: Vec<Item>,
     /// The bought things standing by the igloo, or in use in a game.

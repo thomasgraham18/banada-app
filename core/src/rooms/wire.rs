@@ -3,7 +3,11 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{gamenight_result::NightGame, hands::Word};
+use crate::{
+    gamenight::{NightAsk, NightState},
+    gamenight_result::NightGame,
+    hands::Word,
+};
 
 /// A post is small; a drawing goes in pieces.
 pub const MAX_ASK_BYTES: usize = 8 * 1024;
@@ -27,6 +31,7 @@ pub enum Ask {
     /// `buddies`: how many to seat beside the friends.
     Start { room: u64, buddies: u8 },
     Play { room: u64, m: Value },
+    Night { ask: NightAsk },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -75,6 +80,8 @@ pub struct Answer {
     pub rooms: Vec<RoomView>,
     #[serde(default)]
     pub later: bool,
+    #[serde(default)]
+    pub night: NightState,
 }
 
 /// The rooms that can be read.

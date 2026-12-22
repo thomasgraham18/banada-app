@@ -22,6 +22,7 @@ use std::{
 
 use banada_core::{
     buddy::Temper,
+    gamenight_result::{Finished, NightGame},
     holdem::{
         self, best, below, decide, Ask, Category, Deck, Emote, Game, GameEnd, Gesture, Kind, Mark, Move, Rng, Shown, Style, Who,
         LATE_HANDS, REGULARS, SEATS,
@@ -157,6 +158,9 @@ pub struct Room {
     last: Option<GameEnd>,
     reactions: u32,
     ledger: Ledger,
+    /// When the game being played began, and finished ones for Game Night.
+    started: u64,
+    finished: Vec<Finished>,
     /// `ledger` has changed since it was written down.
     unsaved: bool,
 }
@@ -185,6 +189,8 @@ impl Room {
             alone_since: None,
             last: None,
             reactions: 0,
+            started: 0,
+            finished: Vec::new(),
             unsaved: false,
         })
     }
@@ -210,6 +216,11 @@ impl Room {
         let chips = |i: usize| self.play.as_ref().is_none_or(|p| p.game.stacks()[i] > 0);
         let there = |(i, s): (usize, &Option<Sitter>)| s.as_ref().filter(|s| !s.absent(&self.friends) && chips(i)).map(|s| s.site.clone());
         self.seats.iter().enumerate().filter_map(there).collect()
+    }
+
+    /// The chips games that ended since last asked.
+    pub fn take_finished(&mut self) -> Vec<Finished> {
+        std::mem::take(&mut self.finished)
     }
 
     /// Who holds the Lucky Tusk, by their key on this site.
@@ -378,6 +389,7 @@ impl Room {
             return;
         }
         self.play = Some(Play { game, marks: Default::default(), chose: [0; SEATS], tell: None, finishing: false });
+        self.started = at / 1000;
         self.reserved = Default::default();
         self.advance(at, 2 * taken.len() as u64);
     }
@@ -535,6 +547,14 @@ impl Room {
         if next.save(&self.dir).is_err() {
             *retry = at + WRITE_AGAIN_MS;
             return;
+        }
+        // For Game Night: chips games only, and the best-placed friend wins.
+        if record.kind == Kind::Chips {
+            let players: Vec<String> = record.entrants.iter().filter(|e| e.dealt).filter_map(|e| e.site.clone()).collect();
+            if players.len() >= 2 {
+                let winners = players.iter().take(1).cloned().collect();
+                self.finished.push(Finished { game: NightGame::Holdem, started: self.started, ended: record.at, players, winners });
+            }
         }
         self.ledger = next;
         self.unsaved = false;

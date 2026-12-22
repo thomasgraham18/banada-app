@@ -52,8 +52,13 @@ pub trait Rules: Serialize + DeserializeOwned + Send + Sized + 'static {
     const NAME: &'static str;
     const MIN_SEATS: usize;
     const MAX_SEATS: usize;
+    /// The buddies "Against buddies" sits down beside the player.
+    const SOLO_BUDDIES: usize = 1;
+    /// The most seats buddies fill a table up to.
+    const FILL_SEATS: usize = Self::MAX_SEATS;
     /// A turn's time, after which the seat's buddy moves for it. `None`: no
-    /// limit from the room (a day-long game, or one with its own clock).
+    /// limit from the room (a day-long game, or one with its own clock). Nor
+    /// is there one with a single friend at the table: nobody is kept waiting.
     const TURN_SECS: Option<u32>;
     /// Friends without a seat are sent `view(None)` and may watch.
     const WATCHABLE: bool = false;
@@ -163,6 +168,8 @@ pub struct GameKind {
     pub name: &'static str,
     pub min: usize,
     pub max: usize,
+    pub solo_buddies: usize,
+    pub fill: usize,
     pub turn_secs: Option<u32>,
     pub watchable: bool,
     new: fn(usize, &Value, u64, &mut Dice) -> Box<dyn Board>,
@@ -182,6 +189,8 @@ impl GameKind {
             name: R::NAME,
             min: R::MIN_SEATS,
             max: R::MAX_SEATS,
+            solo_buddies: R::SOLO_BUDDIES,
+            fill: R::FILL_SEATS,
             turn_secs: R::TURN_SECS,
             watchable: R::WATCHABLE,
             new: new::<R>,
@@ -337,7 +346,7 @@ impl Room {
             return false;
         }
         let friends = self.seats.len();
-        let seats = (friends + wanted).clamp(self.kind.min, self.kind.max).max(friends);
+        let seats = (friends + wanted).min(self.kind.fill).clamp(self.kind.min, self.kind.max).max(friends);
         let mut free: Vec<&(String, BotStyle)> = buddies.iter().filter(|(k, _)| self.seat_of(k).is_none()).collect();
         let mut filled = Vec::new();
         while friends + filled.len() < seats && !free.is_empty() {
@@ -393,11 +402,17 @@ impl Room {
             Some(style) => Some((self.since + BOT_MS, style)),
             None if self.slow() => None,
             None => {
-                let full = self.kind.turn_secs.map(|s| self.since + u64::from(s) * 1000);
-                let short = (at.away && self.kind.turn_secs.is_some()).then_some(self.since + AWAY_MS);
+                let limit = self.turn_limit();
+                let full = limit.map(|s| self.since + u64::from(s) * 1000);
+                let short = (at.away && limit.is_some()).then_some(self.since + AWAY_MS);
                 full.into_iter().chain(short).min().map(|t| (t, plain))
             }
         }
+    }
+
+    /// A turn's time here, if anyone is kept waiting by a slow one.
+    fn turn_limit(&self) -> Option<u32> {
+        self.kind.turn_secs.filter(|_| self.seats.iter().filter(|s| s.buddy.is_none()).count() > 1)
     }
 
     /// The next time anything happens by itself.

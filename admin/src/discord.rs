@@ -21,6 +21,7 @@
 //! call has a short timeout, and failures come back as plain words.
 
 use std::{
+    collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
     sync::Arc,
@@ -29,6 +30,7 @@ use std::{
 
 use banada_core::{
     catalog::{Catalog, Experience},
+    gamenight_result::NightGame,
     voice::{VoiceAnswer, VoicePlay},
 };
 use serde::{Deserialize, Serialize};
@@ -37,6 +39,7 @@ use serde_json::{json, Value};
 use crate::{
     accounts::People,
     buddies::{Lineup, News, What},
+    gamenight::Post as NightPost,
     inbox::Post,
     publish::{PackStatus, PublishReport},
 };
@@ -233,6 +236,13 @@ impl BotLink {
             .map(|_| ())
     }
 
+    /// Game Night's announcement or its winner; `edit`: a post to change.
+    /// Returns the post's id.
+    pub fn night(&self, text: &str, edit: Option<&str>) -> Result<String, String> {
+        let answer = self.call(reqwest::Method::POST, "night", Some(&json!({ "text": text, "edit": edit })))?;
+        Ok(answer["messageId"].as_str().unwrap_or_default().to_owned())
+    }
+
     pub fn alert(&self, a: &Alert) -> Result<(), String> {
         self.call(reqwest::Method::POST, "alert", Some(&serde_json::to_value(a).map_err(|e| e.to_string())?))
             .map(|_| ())
@@ -421,6 +431,80 @@ pub fn welcome(usage: &Path, lineup: &Arc<Lineup>, key: &str, people: &People, n
             lineup.told(&news);
         }
     });
+}
+
+// ---------------------------------------------------------------- game night
+
+/// A night's post is tried this often, this far apart, while the bot is off.
+const NIGHT_TRIES: u32 = 12;
+const NIGHT_AGAIN: Duration = Duration::from_secs(300);
+
+/// A name with nothing in it that Discord would read as formatting.
+fn plain(name: &str) -> String {
+    name.chars().filter(|c| !c.is_control() && !"*_~`|<>@#[]()\\".contains(*c)).take(40).collect()
+}
+
+/// What a night's post says. `names`: each friend's buddy and own name.
+pub fn night_text(post: &NightPost, names: &BTreeMap<String, (String, String)>) -> String {
+    let who = |key: &str| match names.get(key) {
+        Some((buddy, friend)) => format!("{} ({})", plain(buddy), plain(friend)),
+        None => "A friend".to_owned(),
+    };
+    let buddy = |key: &str| names.get(key).map_or_else(|| "A buddy".to_owned(), |n| plain(&n.0));
+    match post {
+        NightPost::Called { at, caller } => format!(
+            "Game night! {} is setting the table for <t:{at}:F>, <t:{at}:R>. Open Banada, go to Game Night, pull up a chair and vote.",
+            who(caller)
+        ),
+        NightPost::Changed { at: Some(at), caller, .. } => format!(
+            "Game night! {} moved it to <t:{at}:F>, <t:{at}:R>. Open Banada, go to Game Night, pull up a chair and vote.",
+            who(caller)
+        ),
+        NightPost::Changed { at: None, was, caller, .. } => {
+            format!("Game night on <t:{was}:F> is off. {} is putting the chairs away.", buddy(caller))
+        }
+        NightPost::Won { game, winners, table } => {
+            let game = match game {
+                NightGame::Igloo21 => "Igloo 21",
+                NightGame::Holdem => "Igloo Hold'em",
+                other => banada_core::rooms::kind(*other).map_or("the table", |k| k.name),
+            };
+            let at: Vec<String> = table.iter().map(|k| buddy(k)).collect();
+            let head = match winners.as_slice() {
+                [one] => format!("{} won game night at {game} and wears the Night Crown until the next one.", who(one)),
+                _ => format!("{} share the Night Crown after {game}.", winners.iter().map(|k| buddy(k)).collect::<Vec<_>>().join(" and ")),
+            };
+            format!("{head} At the table: {}.", at.join(", "))
+        }
+    }
+}
+
+/// Say what happened to Game Night, on threads of their own. `announced` is
+/// told the announcement's id, so that a move can change it.
+pub fn night(usage: &Path, posts: Vec<NightPost>, names: BTreeMap<String, (String, String)>, announced: impl Fn(u64, String) + Send + Clone + 'static) {
+    let link = load(usage.parent().unwrap_or(usage));
+    if posts.is_empty() || !link.is_set_up() {
+        return;
+    }
+    for post in posts {
+        let (link, announced) = (link.clone(), announced.clone());
+        let text = night_text(&post, &names);
+        std::thread::spawn(move || {
+            let edit = match &post {
+                NightPost::Changed { message, .. } => message.as_deref(),
+                _ => None,
+            };
+            for _ in 0..NIGHT_TRIES {
+                if let Ok(id) = link.night(&text, edit) {
+                    if let NightPost::Called { at, .. } = post {
+                        announced(at, id);
+                    }
+                    return;
+                }
+                std::thread::sleep(NIGHT_AGAIN);
+            }
+        });
+    }
 }
 
 // ---------------------------------------------------------------- help alerts

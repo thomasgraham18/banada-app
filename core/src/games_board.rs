@@ -760,6 +760,8 @@ impl Rules for Game {
     const MAX_SEATS: usize = MAX_PLAYERS;
     const TURN_SECS: Option<u32> = Some(25);
     const WATCHABLE: bool = true;
+    const SOLO_BUDDIES: usize = 3;
+    const FILL_SEATS: usize = 4;
 
     type Move = Move;
     type View = View;

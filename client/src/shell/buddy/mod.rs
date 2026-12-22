@@ -270,6 +270,7 @@ pub fn of(settings: &Settings) -> Dressed {
         wear: save.wear.filter(|item| !hat.is_some_and(|h| art::same_spot(h, *item))),
         night: save.night.is_some(),
         crown: false,
+        star: false,
     }
 }
 
@@ -1903,7 +1904,7 @@ fn company(mood: Mood, size: f32, guest: Option<f32>) -> Company {
 fn arrived(visitor: Option<&Friend>) -> Dressed {
     // Before anyone came in (the moods list): the board's fox.
     let fox = || Dressed::plain(Buddy { species: Species::Fox, glow: Glow::Violet, accent: Glow::Amber, temper: Temper::Nosy, aura: None });
-    visitor.map_or_else(fox, |f| Dressed { crown: f.crown, ..Dressed::from_card(&f.card) })
+    visitor.map_or_else(fox, |f| Dressed { crown: f.crown || f.night_crown, star: f.night_crown, ..Dressed::from_card(&f.card) })
 }
 
 /// Where the drawing's bottom middle goes so the buddy stands on `ground`:

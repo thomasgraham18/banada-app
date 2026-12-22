@@ -2,6 +2,7 @@
 //! paid once or capped per day, and "a day" is Banada's own count of days it
 //! was opened (`BuddySave::days`), which a clock turned back can't push.
 
+use banada_core::gamenight::{Due, MOST_GAME_DUE, MOST_NIGHT_DUE};
 use banada_core::{
     buddy::{Buddy, Stage},
     table::{Answer, Phase, Settled, BONUS_A_DAY, BONUS_SHELLS},
@@ -266,6 +267,19 @@ pub fn table_give_up(save: &mut IglooSave) -> u32 {
 
 /// Pay for growing up, once per stage: shells and an aurora jelly each.
 /// Returns the shells.
+/// Pay a due of Game Night or the game room, once. Returns the shells paid;
+/// a sum the Walrus never pays is not.
+pub fn room_due(save: &mut IglooSave, due: &Due) -> u32 {
+    let most = if due.night { MOST_NIGHT_DUE } else { MOST_GAME_DUE };
+    if save.room_paid.contains(&due.id) || due.pay > most {
+        return 0;
+    }
+    save.room_paid.push(due.id);
+    let over = save.room_paid.len().saturating_sub(200);
+    save.room_paid.drain(..over);
+    earn(save, due.pay)
+}
+
 pub fn grew_up(save: &mut IglooSave, stage: Stage) -> u32 {
     let mut paid = 0;
     for (i, shells) in [250, 1000, 2500].into_iter().enumerate() {
