@@ -34,6 +34,7 @@ use banada_core::{
     identity::clean_name,
     visit::{Ask, Kind, Reply, Word, MAX_KEY},
     pc_card::{PackNews, PcCard},
+    song::Song,
 };
 use serde::{Deserialize, Serialize};
 
@@ -166,6 +167,8 @@ struct Seen {
     at: u64,
     offline: bool,
     status: Option<Doing>,
+    /// Never written to disk.
+    song: Option<Song>,
 }
 
 impl State {
@@ -177,6 +180,15 @@ impl State {
             return (false, None);
         }
         (true, recent().filter_map(|s| s.status).min())
+    }
+
+    /// The song `id` is listening to, from the PC that said so last; nothing
+    /// while they aren't seen as here.
+    fn hears(&self, id: &str, now: u64) -> Option<Song> {
+        if self.hides(id, now) {
+            return None;
+        }
+        self.recent(id, now).filter(|s| s.song.is_some()).max_by_key(|s| s.at).and_then(|s| s.song.clone())
     }
 
     /// The PCs of `id` that wrote lately.
@@ -444,6 +456,7 @@ impl Lineup {
         // is how turning its switch off takes it away.
         let pc_card = post.pc.filter(|_| card.is_some()).map(PcCard::cleaned);
         let news = post.news.filter(|_| card.is_some() && !post.appear_offline).and_then(|n| n.cleaned(now));
+        let song = post.song.filter(|_| card.is_some() && !post.appear_offline).and_then(|s| s.cleaned());
         let is_account = people.accounts.accounts.contains_key(id);
         let owners = live_gifts(&self.dir, id);
         let mut state = self.locked();
@@ -489,7 +502,7 @@ impl Lineup {
         if card.is_some() {
             let pcs = state.seen.entry(id.to_owned()).or_default();
             pcs.retain(|_, s| now.saturating_sub(s.at) < HERE_FOR);
-            pcs.insert(pc.to_owned(), Seen { at: now, offline: post.appear_offline, status: post.status });
+            pcs.insert(pc.to_owned(), Seen { at: now, offline: post.appear_offline, status: post.status, song });
         } else if let Some(pcs) = state.seen.get_mut(id) {
             pcs.remove(pc);
         }
@@ -583,7 +596,8 @@ impl Lineup {
                 // News would give away someone who appears offline.
                 let news = kept.and_then(|k| k.news.clone()).filter(|_| !state.hides(id, now)).and_then(|n| n.cleaned(now));
                 let card = Card { night: kept.and_then(|k| k.night), ..card.clone() };
-                Friend { key: people.public_key(id), owner: people.name(id), card, here, status, pc, news }
+                let song = state.hears(id, now);
+                Friend { key: people.public_key(id), owner: people.name(id), card, here, status, pc, news, song }
             })
             .collect();
         // The owner's gifts it hasn't put in its igloo yet.
@@ -1287,6 +1301,41 @@ mod tests {
         let (pc, news) = (pc.unwrap(), news.unwrap());
         assert_eq!((pc.processor.len(), pc.memory_gb), (80, 4096));
         assert_eq!((news.pack.len(), news.t), (80, NOW));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_song_is_passed_on_while_its_listener_is_here_and_never_written_down() {
+        let (dir, people) = setup("song");
+        let lineup = Lineup::open(&dir);
+        let playing = |title: &str, offline| {
+            let CardPost { card, .. } = serde_json::from_slice(&body("Pixel", 1)).unwrap();
+            let song = Some(Song { title: title.into(), artist: "Drake".into() });
+            serde_json::to_vec(&CardPost { card, song, appear_offline: offline, ..CardPost::default() }).unwrap()
+        };
+        let heard = |now| {
+            let answer = lineup.post(JO, JO, true, &body("Moose", 1), &people, now).unwrap();
+            parse_lineup(answer.as_bytes()).unwrap().into_iter().find(|f| f.owner == "Sam").and_then(|f| f.song).map(|s| s.title)
+        };
+        lineup.post(SAM, "desk", true, &playing("One\u{7} Dance", false), &people, NOW).unwrap();
+        assert_eq!(heard(NOW + 1).as_deref(), Some("One Dance"));
+        assert!(!fs::read_to_string(file(&dir)).unwrap().contains("Drake"));
+        // A silent PC of theirs doesn't hide the one that plays.
+        lineup.post(SAM, "laptop", true, &body("Pixel", 1), &people, NOW + 2).unwrap();
+        assert_eq!(heard(NOW + 3).as_deref(), Some("One Dance"));
+        // The music stopped.
+        lineup.post(SAM, "desk", true, &body("Pixel", 1), &people, NOW + 4).unwrap();
+        assert_eq!(heard(NOW + 5), None);
+        // Not from someone who appears offline, on this PC or another.
+        lineup.post(SAM, "desk", true, &playing("One Dance", true), &people, NOW + 6).unwrap();
+        assert_eq!(heard(NOW + 7), None);
+        lineup.post(SAM, "desk", true, &playing("One Dance", false), &people, NOW + 8).unwrap();
+        lineup.post(SAM, "laptop", true, &busy("Pixel", None, true), &people, NOW + 9).unwrap();
+        assert_eq!(heard(NOW + 10), None);
+        // Gone with the listener.
+        lineup.post(SAM, "laptop", true, &body("Pixel", 1), &people, NOW + 11).unwrap();
+        assert_eq!(heard(NOW + 12).as_deref(), Some("One Dance"));
+        assert_eq!(heard(NOW + 1000), None);
         let _ = fs::remove_dir_all(&dir);
     }
 

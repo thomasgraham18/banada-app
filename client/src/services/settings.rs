@@ -361,6 +361,8 @@ pub struct Settings {
     /// Opt-in: friends see what this PC last installed or updated
     /// ("Sam updated to 2.0.3"). Off until the player turns it on.
     pub share_pack_activity: bool,
+    /// Opt-in: friends see the song playing on this PC (`services::optins`).
+    pub share_song: bool,
     /// The newest pack installed or updated here: its name and version only.
     /// Sent to friends only while `share_pack_activity` is on.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -487,6 +489,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         do_not_disturb: take(&mut fields, "do_not_disturb"),
         share_pc_card: take(&mut fields, "share_pc_card"),
         share_pack_activity: take(&mut fields, "share_pack_activity"),
+        share_song: take(&mut fields, "share_song"),
         pack_news: take(&mut fields, "pack_news"),
         discord_show_game: take(&mut fields, "discord_show_game"),
         optins_seen: take(&mut fields, "optins_seen"),

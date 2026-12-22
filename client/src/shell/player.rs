@@ -489,7 +489,7 @@ mod tests {
     fn the_buttons_work_on_what_plays_here() {
         use crate::services::media::Media;
         let mut media = Media::default();
-        media.listen(true, || Box::new(|| {}));
+        media.listen(true, false, || Box::new(|| {}));
         let wait = |ms| std::thread::sleep(Duration::from_millis(ms));
         wait(3000);
         let Some(first) = media.track() else {

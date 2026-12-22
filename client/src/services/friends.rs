@@ -5,10 +5,11 @@
 //!
 //! "Appear Offline" and a new status go out at once.
 //!
-//! Two things go along only if the player opted in (both off until then,
-//! `share`): the PC's card (processor, graphics, memory, SSD or hard disk) and
-//! the newest pack installed or updated. A post without them takes them off the
-//! site, and switching one on or off goes out at once too.
+//! Three things go along only if the player opted in (all off until then,
+//! `share`): the PC's card (processor, graphics, memory, SSD or hard disk),
+//! the newest pack installed or updated, and the song playing right now. A post
+//! without them takes them off the site; switching the first two on or off goes
+//! out at once, and a song goes out like any other change of the card.
 //!
 //! A player who is signed in also gets `me`: their account, and their buddy as
 //! all their PCs together know it.
@@ -39,6 +40,7 @@ use banada_core::{
     buddy::{parse_gifts, parse_lineup, parse_lineup_keys, parse_taken, parse_wipe, CardPost, Friend, Gift, Species, Wipe, MAX_GOT},
     visit::{parse_reply, parse_visits, Ask, Visit, Word},
     pc_card::{PackNews, PcCard},
+    song::Song,
 };
 
 use super::{account, log, settings::Settings};
@@ -136,13 +138,17 @@ fn read_visit(status: u16, answer: &[u8]) -> Sent {
 type Send = Arc<dyn Fn(&CardPost) -> Result<Answer, String> + std::marker::Send + Sync>;
 
 /// Add what the player chose to share to a post with a card. `pc` is only
-/// asked when its switch is on. News is kept back while appearing offline.
-pub fn share(post: &mut CardPost, settings: &Settings, pc: impl FnOnce() -> Option<PcCard>, now: u64) {
+/// asked when its switch is on. News and the song are kept back while
+/// appearing offline.
+pub fn share(post: &mut CardPost, settings: &Settings, pc: impl FnOnce() -> Option<PcCard>, song: Option<Song>, now: u64) {
     if post.card.is_none() {
         return;
     }
     if settings.share_pc_card {
         post.pc = pc();
+    }
+    if settings.share_song && !post.appear_offline {
+        post.song = song.and_then(|s| s.cleaned());
     }
     if settings.share_pack_activity && !post.appear_offline {
         // With its own time, which the site cuts back to now if this PC's clock
@@ -508,6 +514,7 @@ impl Friends {
             status,
             pc: None,
             news: None,
+            song: None,
         };
         let mut list = [
             friend("Sam", "Pixel", Species::Fox, Glow::Violet, Glow::Amber, 104, Some("toque"), 1980, Some(Doing::Updating)),
@@ -523,6 +530,7 @@ impl Friends {
         list[0].pc = pc("AMD Ryzen 7 7800X3D 8-Core Processor", "NVIDIA GeForce RTX 4070", 32, Storage::Ssd);
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         list[0].news = Some(PackNews { pack: "Banada SMP".into(), version: "2.0.3".into(), verb: Verb::Updated, t: now });
+        list[2].song = Some(Song { title: "One Dance".into(), artist: "Drake".into() });
         list[2].pc = pc("11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz", "Intel(R) UHD Graphics", 8, Storage::HardDisk);
         let list: Vec<Friend> = (0..count)
             .map(|i| {
@@ -566,7 +574,7 @@ mod tests {
 
     fn friend(name: &str, here: bool) -> Friend {
         let card = Card { name: name.into(), buddy: Buddy::of(name), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
-        Friend { key: name.into(), owner: name.into(), card, here, status: None, pc: None, news: None }
+        Friend { key: name.into(), owner: name.into(), card, here, status: None, pc: None, news: None, song: None }
     }
 
     #[test]
@@ -671,7 +679,7 @@ mod tests {
         let mut settings = Settings { pack_news: Some(news.clone()), ..Settings::default() };
         let shared = |settings: &Settings, appear_offline, now| {
             let mut post = CardPost { card: Some(friend("Me", true).card), appear_offline, ..CardPost::default() };
-            share(&mut post, settings, pc, now);
+            share(&mut post, settings, pc, None, now);
             (post.pc, post.news)
         };
         assert_eq!(shared(&settings, false, 200), (None, None), "both are off until switched on");
@@ -685,8 +693,26 @@ mod tests {
         assert_eq!(shared(&settings, false, 50), shared(&settings, false, 51));
         // No card (usage off, or no buddy): nothing at all.
         let mut post = CardPost::default();
-        share(&mut post, &settings, pc, 200);
+        share(&mut post, &settings, pc, None, 200);
         assert_eq!(post, CardPost::default());
+    }
+
+    #[test]
+    fn the_song_goes_out_only_when_switched_on_and_not_hiding() {
+        let song = Song { title: "One Dance".into(), artist: "Drake".into() };
+        let mut settings = Settings::default();
+        let shared = |settings: &Settings, appear_offline| {
+            let mut post = CardPost { card: Some(friend("Me", true).card), appear_offline, ..CardPost::default() };
+            share(&mut post, settings, || None, Some(song.clone()), 200);
+            post.song
+        };
+        assert_eq!(shared(&settings, false), None, "off until switched on");
+        settings.share_song = true;
+        assert_eq!(shared(&settings, false), Some(song.clone()));
+        assert_eq!(shared(&settings, true), None, "it would give them away");
+        let mut post = CardPost::default();
+        share(&mut post, &settings, || None, Some(song.clone()), 200);
+        assert_eq!(post, CardPost::default(), "no card, no song");
     }
 
     #[test]

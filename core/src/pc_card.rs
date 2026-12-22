@@ -72,7 +72,7 @@ pub struct PcCard {
 
 /// Plain printable text, no longer than `most`. Also drops the invisible
 /// characters that turn text around.
-fn plain(text: &str, most: usize) -> String {
+pub(crate) fn plain(text: &str, most: usize) -> String {
     let hidden = |c: char| matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
     let kept: String = text.chars().filter(|c| !c.is_control() && !hidden(*c)).collect();
     kept.trim().chars().take(most).collect::<String>().trim_end().to_owned()

@@ -16,6 +16,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     aura::Aura,
     pc_card::{lenient_news, lenient_pc, PackNews, PcCard},
+    song::{lenient_song, Song},
 };
 
 /// An enum whose values have a stable word in files and a name on screen.
@@ -429,6 +430,10 @@ pub struct CardPost {
     /// together with `appear_offline`.
     #[serde(default, deserialize_with = "lenient_news", skip_serializing_if = "Option::is_none")]
     pub news: Option<PackNews>,
+    /// Opt-in the same way: the song playing right now. Never sent together
+    /// with `appear_offline`.
+    #[serde(default, deserialize_with = "lenient_song", skip_serializing_if = "Option::is_none")]
+    pub song: Option<Song>,
     /// This app can take the owner's buddy edits (`Gift::edit`). The site
     /// keeps them from one that can't, which would count them as arrived.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -643,6 +648,9 @@ pub struct Friend {
     /// Only if they chose to share it, and no older than a week.
     #[serde(default, deserialize_with = "lenient_news", skip_serializing_if = "Option::is_none")]
     pub news: Option<PackNews>,
+    /// Only for someone who is `here` and chose to share it.
+    #[serde(default, deserialize_with = "lenient_song", skip_serializing_if = "Option::is_none")]
+    pub song: Option<Song>,
 }
 
 /// The site's answer to `POST /buddies`. A friend this version can't read
@@ -928,7 +936,7 @@ mod tests {
     #[test]
     fn a_lineup_skips_friends_it_cannot_read() {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![], grown: None, night: None };
-        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, status: None, pc: None, news: None };
+        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, status: None, pc: None, news: None, song: None };
         let mut yeti = serde_json::to_value(&friend).unwrap();
         yeti["species"] = "yeti".into();
         let answer = serde_json::json!({ "friends": [friend, yeti] }).to_string();

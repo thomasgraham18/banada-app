@@ -508,7 +508,7 @@ impl App {
             let playing = self.features.iter().any(|f| f.playing().is_some());
             let mut post = buddy::post(settings, doing(self.help.help.active(), &self.tasks, playing));
             let wake = ctx.clone();
-            friends::share(&mut post, settings, || pc::card(move || wake.request_repaint()), now_secs());
+            friends::share(&mut post, settings, || pc::card(move || wake.request_repaint()), self.media.song(), now_secs());
             if post.card.is_some() {
                 // For the owner's Buddies page only (`games::gift`).
                 post.purse = Some(gift::purse(self.games.igloo.get()));
@@ -585,8 +585,9 @@ impl App {
         }
         let settings = self.settings.get();
         let dances = !self.hidden && buddy::has_buddy(settings) && !settings.skip_buddy_dance;
-        let listens = !self.hidden && (dances || !settings.skip_player);
-        self.media.listen(listens, || {
+        let shares = settings.share_song && !settings.appear_offline && !settings.skip_usage_id && buddy::has_buddy(settings);
+        let listens = shares || (!self.hidden && (dances || !settings.skip_player));
+        self.media.listen(listens, self.hidden, || {
             let ctx = ctx.clone();
             Box::new(move || ctx.request_repaint())
         });
@@ -1268,7 +1269,7 @@ impl eframe::App for App {
                     .frame(egui::Frame::new())
                     .show(ui, |ui| features[i].ui(ui, &mut cx));
             }
-            Page::Home => nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), friends, account, parcel).or(nav),
+            Page::Home => nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), friends, self.media.song(), account, parcel).or(nav),
             Page::Activity => {
                 let repaint = ctx.clone();
                 past_help.look(move || repaint.request_repaint());

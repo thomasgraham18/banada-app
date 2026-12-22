@@ -49,6 +49,16 @@ pub const ALL: &[OptIn] = &[
         blocked: |_| None,
     },
     OptIn {
+        id: "song",
+        title: "Show the song I'm listening to",
+        words: "Friends on Banada see the title and artist of the song playing on this PC, also while Banada waits in \
+                the tray. Videos in a browser don't count. It is never saved, and goes away when the music stops.",
+        seen: Seen::InBanada,
+        get: |s| s.share_song,
+        set: |s, on| s.share_song = on,
+        blocked: |_| None,
+    },
+    OptIn {
         id: "discord-game",
         title: "Show the game I'm playing on Discord",
         words: "Your Discord profile says \"Playing\" and the name of the Steam or Epic game running on this PC, also \
