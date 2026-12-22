@@ -28,7 +28,7 @@ Semantic Versioning.
 - **Play friends for shells:** a table of Cold Bluff or Whiteout can have a buy-in of 25, 50 or 100
   shells and the winners take the pot. Needs the new site server.
 - **Igloo 21 for the pot:** ten rounds against Mr. Walrus with the same bet for everyone; whoever ends furthest
-  ahead takes the shells the table put in. Find it under Game Night, or from the friends' table.
+  ahead takes the shells the table put in. Find it in Mr. Walrus's game room, or from the friends' table.
 
 ### Changed
 - Buddies grow up sooner: Fledgling in the first week, Grown in about a month (three weeks if you do a lot), Elder
