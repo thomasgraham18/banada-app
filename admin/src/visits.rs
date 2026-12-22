@@ -16,6 +16,8 @@ use std::{
 use banada_core::visit::{Kind, Left, Visit};
 use serde::{Deserialize, Serialize};
 
+use crate::night;
+
 /// Buddies one friend can send in a day, each to a different host.
 pub const SENT_A_DAY: usize = 5;
 /// Visits kept waiting for one host; the oldest makes room.
@@ -27,6 +29,8 @@ pub const SEEN_SECS: u64 = 24 * 60 * 60;
 /// The chance of a wander at each check-in (apps write about once a minute),
 /// so it turns up some time while Banada is open, not the moment it starts.
 pub const WANDER_ONE_IN: u64 = 30;
+/// The most recent arrivals remembered (`Book::arrived`).
+const RECENT_KEPT: usize = 500;
 
 /// A waiting visit, by the visitor's key on this site (a Discord or install
 /// id: never sent as it is).
@@ -62,6 +66,16 @@ pub struct Book {
     waiting: BTreeMap<String, Vec<Waiting>>,
     /// Visits each host ever got, for the owner's Buddies page.
     received: BTreeMap<String, u32>,
+    /// Who was at whose lately (`night::WINDOW_SECS`), also once the host's
+    /// app has the visit.
+    recent: Vec<Arrival>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Arrival {
+    host: String,
+    from: String,
+    made: u64,
 }
 
 fn file(dir: &Path) -> PathBuf {
@@ -97,6 +111,21 @@ impl Book {
             list.retain(|w| now.saturating_sub(w.made) < KEPT_SECS);
         }
         self.waiting.retain(|_, list| !list.is_empty());
+        self.recent.retain(|a| now.saturating_sub(a.made) <= night::WINDOW_SECS);
+    }
+
+    /// Everyone who had a buddy over lately.
+    pub fn hosts(&self) -> BTreeSet<String> {
+        self.recent.iter().map(|a| a.host.clone()).collect()
+    }
+
+    /// Whose buddies came to `host` within the window before `now`.
+    pub fn arrived(&self, host: &str, now: u64) -> BTreeSet<&str> {
+        self.recent
+            .iter()
+            .filter(|a| a.host == host && a.from != host && a.made <= now && now - a.made <= night::WINDOW_SECS)
+            .map(|a| a.from.as_str())
+            .collect()
     }
 
     /// Has `from`'s buddy been at `to`'s today, either way?
@@ -133,6 +162,9 @@ impl Book {
         list.push(Waiting { id: format!("v{now}-{}", self.serial), from: from.to_owned(), kind, left: Left::surprise(roll), made: now });
         let over = list.len().saturating_sub(WAITING_PER_HOST);
         list.drain(..over);
+        self.recent.push(Arrival { host: to.to_owned(), from: from.to_owned(), made: now });
+        let over = self.recent.len().saturating_sub(RECENT_KEPT);
+        self.recent.drain(..over);
         let count = self.received.entry(to.to_owned()).or_default();
         *count = count.saturating_add(1);
     }
@@ -180,6 +212,14 @@ impl Book {
             list.retain(|w| w.from != *host);
         }
         self.waiting.retain(|_, list| !list.is_empty());
+        for a in &mut self.recent {
+            for k in [&mut a.host, &mut a.from] {
+                if k == old {
+                    new.clone_into(k);
+                }
+            }
+        }
+        self.recent.retain(|a| a.host != a.from);
         if let Some(n) = self.received.remove(old) {
             let count = self.received.entry(new.to_owned()).or_default();
             *count = count.saturating_add(n);
