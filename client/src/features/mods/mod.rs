@@ -957,9 +957,10 @@ impl Feature for Mods {
             .exact_size(games_width + kit::PAGE_MARGIN_X)
             .resizable(false)
             .frame(bar_frame(Margin {
-                left: space::XL as i8,
-                right: 0,
-                top: space::S as i8,
+                // Under the title, and off the line over it as the list is.
+                left: kit::PAGE_MARGIN_X as i8,
+                right: space::S as i8,
+                top: space::M as i8,
                 bottom: 0,
             }))
             .show(ui, |ui| {
@@ -983,7 +984,7 @@ impl Feature for Mods {
                         .id(id)
                         .hint_text(RichText::new("Type to filter  ( / )").color(kit::pal::muted()))
                         .margin(Margin::symmetric(10, 8))
-                        .desired_width(games_width),
+                        .desired_width(games_width - space::S),
                 );
                 if std::mem::take(&mut self.focus_filter) {
                     ui.memory_mut(|m| m.request_focus(id));

@@ -125,9 +125,12 @@ fn rows(widths: &[f32], available: f32) -> Vec<Vec<(usize, f32)>> {
         .collect()
 }
 
-/// The words over the lineup: how many besides the player.
-fn inside(others: usize) -> String {
-    format!("{} inside", kit::plural(others, "friend"))
+/// The words over the lineup: how many besides the player are here.
+fn inside(others: &[Friend]) -> String {
+    match others.iter().filter(|f| f.here).count() {
+        0 => "Nobody else inside right now".to_owned(),
+        here => format!("{} inside", kit::plural(here, "friend")),
+    }
 }
 
 /// "Sam", or what a friend without a name is called.
@@ -369,7 +372,7 @@ pub fn show(ui: &mut egui::Ui, mine: Option<&You>, others: &[Friend], village: &
     let rows = rows(&widths, ui.available_width());
     // The count sits in the empty corner over the first row, or on a line of
     // its own when that row reaches that far.
-    let count = inside(others.len());
+    let count = inside(others);
     let job = kit::spaced_job(&count.to_uppercase(), kit::mono(12.0), kit::accent(), 0.2);
     let words_wide = ui.painter().layout_job(job).size().x;
     let beside = rows.first().and_then(|row| row.first()).is_some_and(|&(_, x)| x > words_wide + space::M);
@@ -1028,9 +1031,12 @@ mod tests {
     }
 
     #[test]
-    fn the_count_leaves_the_player_out() {
-        assert_eq!(inside(1), "1 friend inside");
-        assert_eq!(inside(2), "2 friends inside");
+    fn the_count_has_those_here_but_not_the_player() {
+        let here = |owner: &str| Friend { here: true, ..friend(owner, 0) };
+        let away = friend("Jo", 0);
+        assert_eq!(inside(&[here("Sam"), away.clone()]), "1 friend inside");
+        assert_eq!(inside(&[here("Sam"), away.clone(), here("Kim")]), "2 friends inside");
+        assert_eq!(inside(&[away]), "Nobody else inside right now");
     }
 
     #[test]
@@ -1070,6 +1076,6 @@ mod tests {
         let f = friend("Sam", 1980);
         let d = Dressed::from_card(&f.card);
         let [young, grown] = [Stage::Fledgling, Stage::Grown].map(|s| s.name(d.buddy.species));
-        assert_eq!(facts(&f.card, &d), [&format!("{young} · day 31"), &format!("{grown} in 55 days or sooner"), &format!("1 of {} achievements", Feat::ALL.len()), "Wearing its toque", "Best Snow Run: 1 980 m"]);
+        assert_eq!(facts(&f.card, &d), [&format!("{young} · day 31"), &format!("{grown} in 55 days or sooner"), &format!("1 of {} achievements", Feat::ALL.len()), "Wearing its toque", "Best Snow Run: 1,980 m"]);
     }
 }

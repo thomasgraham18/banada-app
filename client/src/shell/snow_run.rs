@@ -209,9 +209,9 @@ impl World {
     }
 }
 
-/// "1 412 m", "0 866 m", as on the board.
+/// "1,412 m", "866 m", as on the board.
 pub fn metres(n: u32) -> String {
-    format!("{} {:03} m", n / 1000, n % 1000)
+    format!("{} m", banada_ui::format::thousands(n))
 }
 
 #[derive(Default)]
@@ -265,7 +265,7 @@ impl SnowRun {
                 let title = if server_asleep { "Server's napping. Go for a slide?" } else { "Go for a slide?" };
                 super::games::title_row(ui, "Snow Run · quick and endless", title, |ui| {
                     ui.add_space(space::M);
-                    kit::mono_label(ui, &format!("{:04} m", self.world.metres()), 22.0, kit::pal::warm_white(), 0.14);
+                    kit::mono_label(ui, &match self.world.metres() { m @ 0..1000 => format!("{m:04} m"), m => metres(m) }, 22.0, kit::pal::warm_white(), 0.14);
                     kit::mono_label(ui, &format!("Fish {:02} · best {}", self.world.fish, metres(best)), 12.0, kit::pal::muted(), 0.14);
                 });
                 nav = super::games::menu(ui, Page::SnowRun, &super::games::Who::of(settings.get()));
@@ -421,8 +421,8 @@ impl SnowRun {
 
         let caption = match self.phase {
             Phase::Ready => "Space to hop · hold to slide".to_owned(),
-            Phase::Over if self.sardines > 0 => format!("{} m · {} for the Pantry · Space to go again", w.metres(), kit::plural(self.sardines as usize, "sardine")),
-            Phase::Over => format!("{} m · Space to go again", w.metres()),
+            Phase::Over if self.sardines > 0 => format!("{} · {} for the Pantry · Space to go again", metres(w.metres()), kit::plural(self.sardines as usize, "sardine")),
+            Phase::Over => format!("{} · Space to go again", metres(w.metres())),
             Phase::Sliding if !ui.input(|i| i.focused) => "Paused".to_owned(),
             Phase::Sliding if w.since_door < 2.0 => format!("Igloo {}. The night gets faster.", w.doors),
             Phase::Sliding => String::new(),
@@ -616,7 +616,7 @@ mod tests {
 
     #[test]
     fn scores_read_like_the_board() {
-        assert_eq!(metres(1412), "1 412 m");
-        assert_eq!(metres(866), "0 866 m");
+        assert_eq!(metres(1412), "1,412 m");
+        assert_eq!(metres(866), "866 m");
     }
 }

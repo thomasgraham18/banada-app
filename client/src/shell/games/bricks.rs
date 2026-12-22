@@ -1011,7 +1011,7 @@ fn line(painter: &Painter, from: Pos2, width: f32, full: f32, color: Color32) {
     }
 }
 
-/// "62 480" with thin spaces below a million, then "1.5 million".
+/// "62,480" below a million, then "1.5 million".
 fn count(n: u64) -> String {
     const BIG: [(u64, &str); 5] =
         [(1_000_000_000_000_000_000, "quintillion"), (1_000_000_000_000_000, "quadrillion"), (1_000_000_000_000, "trillion"), (1_000_000_000, "billion"), (1_000_000, "million")];
@@ -1020,7 +1020,7 @@ fn count(n: u64) -> String {
         let (whole, tenth) = (n / unit, n % unit / (unit / 10));
         return if tenth == 0 { format!("{whole} {word}") } else { format!("{whole}.{tenth} {word}") };
     }
-    if n < 1000 { n.to_string() } else if n < 1_000_000 { format!("{}\u{2009}{:03}", n / 1000, n % 1000) } else { n.to_string() }
+    banada_ui::format::thousands(n as u32)
 }
 
 /// "6 h 12 min".
@@ -1084,7 +1084,7 @@ mod tests {
 
     #[test]
     fn numbers_read_well() {
-        assert_eq!([0, 999, 1_000, 62_480, 999_999].map(count), ["0", "999", "1\u{2009}000", "62\u{2009}480", "999\u{2009}999"]);
+        assert_eq!([0, 999, 1_000, 62_480, 999_999].map(count), ["0", "999", "1,000", "62,480", "999,999"]);
         assert_eq!([1_000_000, 1_590_000, 2_300_000_000].map(count), ["1 million", "1.5 million", "2.3 billion"]);
         assert_eq!(count(u64::MAX), "18.4 quintillion");
         assert_eq!([30, 60 * 45, 8 * 3600, 22_320].map(span), ["1 min", "45 min", "8 h", "6 h 12 min"]);

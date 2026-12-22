@@ -556,8 +556,9 @@ pub fn page_header_with<A>(
     subtitle: Option<&str>,
     actions: impl FnOnce(&mut Ui) -> A,
 ) -> A {
-    let ((), pressed) = split_row(
+    let ((), pressed) = split_row_or_stack(
         ui,
+        title,
         |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             if let Some(e) = eyebrow_text {
@@ -605,6 +606,11 @@ pub fn split_row<B, A>(ui: &mut Ui, body: impl FnOnce(&mut Ui) -> B, actions: im
 /// Less than this for the words and the buttons go under them.
 const WORDS_MIN: f32 = 300.0;
 
+/// Would buttons this wide squeeze the words? Not before they are measured.
+fn stacks(available: f32, buttons: f32) -> bool {
+    buttons > 0.0 && available - buttons - space::M < WORDS_MIN
+}
+
 /// `split_row` for a card with much to say: where the buttons would squeeze
 /// the words into a thin column, they get their own row under the words.
 /// `actions` adds them from the most to the least important one.
@@ -615,7 +621,7 @@ pub fn split_row_or_stack<B, A>(ui: &mut Ui, salt: &str, body: impl FnOnce(&mut 
     let last: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
     let mut width = 0.0;
     let mut wrapped = false;
-    let out = if last > 0.0 && ui.available_width() - last - space::M < WORDS_MIN {
+    let out = if stacks(ui.available_width(), last) {
         let words = body(ui);
         ui.add_space(space::S);
         let row = ui.horizontal_wrapped(|ui| {
@@ -853,4 +859,18 @@ pub fn paint_text(
     color: Color32,
 ) -> Rect {
     ui.painter().text(pos, anchor, label.to_string(), font, color)
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::*;
+
+    #[test]
+    fn buttons_go_under_words_they_would_squeeze() {
+        // The Mods card in the smallest window, and in a usual one.
+        assert!(stacks(320.0, 233.0) && stacks(320.0, 125.0));
+        assert!(!stacks(640.0, 233.0));
+        // No buttons, or not measured yet: side by side.
+        assert!(!stacks(200.0, 0.0));
+    }
 }

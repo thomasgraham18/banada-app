@@ -168,7 +168,7 @@ fn month_buy(ui: &mut egui::Ui, item: Item, week: u64, today: &str, desk: &mut D
     if !save.owned.contains(&item) {
         let short = price(item).saturating_sub(save.shells);
         ui.horizontal(|ui| {
-            if kit::secondary_button(ui, &format!("Buy · {} shells", price(item)), short == 0) {
+            if kit::secondary_button(ui, &format!("Buy · {} shells", banada_ui::format::thousands(price(item))), short == 0) {
                 desk.igloo.update(|s| rules::buy(s, item, week, today));
             }
             if short > 0 {
@@ -261,7 +261,7 @@ fn closer(ui: &mut egui::Ui, item: Item, week: u64, today: &str, desk: &mut Desk
         let short = price(item).saturating_sub(save.shells);
         if !on_the_stall(item, week, today) {
             ui.label(RichText::new("Resting this week. Back on Monday.").color(kit::pal::muted()));
-        } else if kit::primary_button(ui, &format!("Buy · {} shells", price(item)), short == 0) {
+        } else if kit::primary_button(ui, &format!("Buy · {} shells", banada_ui::format::thousands(price(item))), short == 0) {
             if desk.igloo.update(|s| rules::buy(s, item, week, today)) && item.is_worn() {
                 put_on(desk.settings, item);
             }

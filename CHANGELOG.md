@@ -16,6 +16,12 @@ Semantic Versioning.
 - Igloo 21: the walrus's speech bubble points at the walrus again.
 - A big buddy's aura no longer covers **Cut a brick** or gets cut off when trying something on.
 - Mods: in the smallest window the buttons go under the words instead of over them.
+- Buttons, links and sliders that stand side by side are level with each other.
+- Downloads says **Choose folder** while there is no folder yet.
+- The Mods page's list of games lines up with its title.
+- Numbers have a comma for thousands everywhere, and huge ones are written right.
+- Home counts only the friends who are here.
+- Banada Admin: in a small window the Server page's buttons go under its title, and the cards are evenly spaced.
 
 ## [0.32.0] - 2026-12-22
 

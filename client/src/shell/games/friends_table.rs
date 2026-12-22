@@ -943,6 +943,8 @@ impl FriendsTable {
         if wait > 0.0 {
             ui.ctx().request_repaint_after(Duration::from_secs_f64(wait));
         }
+        // As tall as the buttons from the start, so the words sit level.
+        ui.spacing_mut().interact_size.y = 30.0;
         kit::centred_row(ui, "reactions", |ui| {
             ui.spacing_mut().item_spacing = vec2(space::S, space::S);
             kit::mono_label(ui, &format!("{} can", desk.name()), 11.0, kit::pal::muted(), 0.14);
