@@ -44,7 +44,7 @@ const MOST_DAYS: u32 = 3_650;
 const MOST_FRIENDS: usize = 60;
 const MOST_THINGS: u32 = 1_000_000;
 
-const PAGES: [Page; 15] = [
+const PAGES: [Page; 16] = [
     Page::Home,
     Page::Activity,
     Page::CheckPc,

@@ -57,7 +57,8 @@ pub fn things(save: &IglooSave) -> u32 {
         of.iter().enumerate().filter(|(i, t)| !of[..*i].contains(t)).count()
     }
     let village = &save.village;
-    u32::try_from(kinds(&save.owned) + kinds(&village.owned) + kinds(&village.built)).unwrap_or(u32::MAX)
+    // The stall's are each once already (`games::stall`).
+    u32::try_from(kinds(&save.owned) + save.bought.len() + kinds(&village.owned) + kinds(&village.built)).unwrap_or(u32::MAX)
 }
 
 /// What friends are told: the card's post carries it.

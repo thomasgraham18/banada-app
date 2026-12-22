@@ -615,6 +615,11 @@ impl App {
             let wait = self.friends.poll(&buddy::key(settings), CardPost { wipe: settings.buddy_wipe, ..CardPost::default() }, move || repaint.request_repaint());
             ctx.request_repaint_after(wait);
         }
+        // The owner's own Snow Market things: at start, then hourly.
+        let repaint = ctx.clone();
+        if let Some(wait) = self.games.stall.poll(move || repaint.request_repaint()) {
+            ctx.request_repaint_after(wait);
+        }
         // Shells set aside for the village: also from the tray, and at start.
         let repaint = ctx.clone();
         let village = self.games.village.poll(&mut self.games.igloo, self.friends.site(), move || repaint.request_repaint());
@@ -1640,7 +1645,7 @@ impl eframe::App for App {
             Page::Home => {
                 let playing = buddy::village_row::anybody_playing(media, friends.others());
                 let burst = games.village.burst(cx.settings.get().may_disturb() && !friends.others().is_empty());
-                nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), friends, self.media.song(), self.jam.link().is_some(), account, parcel, playing, burst).or(nav);
+                nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), &games.stall.shelf(), friends, self.media.song(), self.jam.link().is_some(), account, parcel, playing, burst).or(nav);
             }
             Page::Activity => {
                 let repaint = ctx.clone();

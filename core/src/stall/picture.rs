@@ -74,16 +74,36 @@ impl Picture {
         if solid * 2 > all {
             out.push("The background isn't see-through, so it will show as a box by the igloo.");
         }
-        let drawn = |x: u32, y: u32| self.alpha(x, y) > 16;
-        let rows: Vec<u32> = (0..h).filter(|y| (0..w).any(|x| drawn(x, *y))).collect();
-        match (rows.first(), rows.last()) {
-            (Some(top), Some(bottom)) if (bottom - top + 1) * 10 < h * 7 => {
-                out.push("There is a lot of empty space above or below the drawing, so it will look small and may float.");
-            }
-            (None, _) => out.push("The picture is empty: everything in it is see-through."),
-            _ => {}
+        if self.drawn().is_none() {
+            out.push("The picture is empty: everything in it is see-through.");
         }
         out
+    }
+
+    /// Where the drawing is: left, top, right and bottom (one past).
+    fn drawn(&self) -> Option<(u32, u32, u32, u32)> {
+        let mut found: Option<(u32, u32, u32, u32)> = None;
+        for y in 0..self.height {
+            for x in 0..self.width {
+                if self.alpha(x, y) > 16 {
+                    let (l, t, r, b) = found.unwrap_or((x, y, x + 1, y + 1));
+                    found = Some((l.min(x), t.min(y), r.max(x + 1), b.max(y + 1)));
+                }
+            }
+        }
+        found
+    }
+
+    /// Without the empty space around the drawing, so it stands on the
+    /// ground and is as tall as it is drawn.
+    pub fn trimmed(self) -> Picture {
+        let Some((left, top, right, bottom)) = self.drawn() else { return self };
+        let (width, height) = (right - left, bottom - top);
+        let rgba = (top..bottom).flat_map(|y| {
+            let from = (y * self.width + left) as usize * 4;
+            self.rgba[from..from + width as usize * 4].iter().copied()
+        });
+        Picture { width, height, rgba: rgba.collect() }
     }
 
     /// Halved until it is at most `side` a side (see-through pixels lend no
@@ -162,7 +182,10 @@ pub(super) mod tests {
         let of = |f: fn(u32, u32) -> [u8; 4]| decode(&png(20, 20, png::ColorType::Rgba, f)).unwrap().warnings().len();
         assert_eq!(of(|x, y| [9, 9, 9, if x > 0 && x < 19 && y > 0 { 255 } else { 0 }]), 0);
         assert_eq!(of(|_, _| [9, 9, 9, 255]), 1, "a box");
-        assert_eq!(of(|x, y| [9, 9, 9, if x == 10 && y == 10 { 255 } else { 0 }]), 1, "lots of room");
+        let dot = decode(&png(20, 20, png::ColorType::Rgba, |x, y| [9, 9, 9, if x == 10 && (7..10).contains(&y) { 255 } else { 0 }])).unwrap();
+        assert_eq!(dot.warnings().len(), 0, "room around it is cut away");
+        let dot = dot.trimmed();
+        assert_eq!((dot.width, dot.height, dot.rgba.len()), (1, 3, 12));
         assert_eq!(of(|_, _| [0; 4]), 1, "nothing there");
     }
 

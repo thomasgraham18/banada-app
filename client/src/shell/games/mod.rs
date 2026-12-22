@@ -12,6 +12,7 @@ mod friends_table;
 mod holdem;
 pub(in crate::shell) mod levels;
 mod market;
+mod stall;
 mod pantry;
 mod pictures;
 mod pulse;
@@ -61,6 +62,8 @@ pub struct Games {
     fair: fair::Fair,
     /// The village's use-once things (`App::poll` moves it along).
     pub village: crate::services::village::Village,
+    /// The owner's own Snow Market things (`App::poll` fetches them).
+    pub stall: crate::services::stall::Stall,
     /// The player's crown, for the friends' table.
     crown: bool,
     /// The games at the shared table.
@@ -91,12 +94,13 @@ impl Games {
     pub fn new(data_dir: Option<std::path::PathBuf>, settings: &mut SettingsStore) -> Self {
         let pulse = pulse::Pulse::with_data(data_dir.as_deref());
         let room = room::GameRoom::new(data_dir.clone());
+        let stall = crate::services::stall::Stall::with_data(data_dir.as_deref());
         let igloo = Igloo::open(data_dir, &settings.get().install_id);
         // The settings came from another PC, or the igloo's file is gone.
         if settings.get().buddy.wear.is_some_and(|w| !igloo.get().owned.contains(&w)) {
             settings.update(|s| s.buddy.wear = None);
         }
-        Games { igloo, happy: false, pantry: Default::default(), market: Default::default(), cards: Default::default(), pulse, bricks: Default::default(), holdem: Default::default(), levels: Default::default(), fair: Default::default(), village: Default::default(), crown: false, room }
+        Games { igloo, happy: false, pantry: Default::default(), market: Default::default(), cards: Default::default(), pulse, bricks: Default::default(), holdem: Default::default(), levels: Default::default(), fair: Default::default(), village: Default::default(), stall, crown: false, room }
     }
 
     /// The owner's buddy wipe (`Igloo::wipe`): the pages start afresh too.
@@ -215,6 +219,7 @@ impl Games {
 
     #[allow(clippy::too_many_arguments)]
     pub fn show(&mut self, page: Page, ui: &mut egui::Ui, settings: &mut SettingsStore, friends: &[Friend], rides: &[NightBest], notes: &mut Notifications, moves: bool) -> Option<Nav> {
+        let stall = self.stall.shelf();
         let mut desk = Desk { igloo: &mut self.igloo, settings, notes, moves, village: &mut self.village };
         match page {
             Page::Pantry => {
@@ -222,7 +227,7 @@ impl Games {
                 self.happy |= fed;
                 nav
             }
-            Page::SnowMarket => self.market.show(ui, &mut desk),
+            Page::SnowMarket => self.market.show(ui, &mut desk, &stall),
             Page::Igloo21 => self.cards.show(ui, &mut desk, friends, self.crown),
             Page::Bricks => self.bricks.show(ui, &mut desk, friends),
             Page::Holdem => self.holdem.show(ui, &mut desk, friends),
@@ -448,6 +453,7 @@ pub fn shells(ui: &mut egui::Ui, save: &IglooSave) {
 }
 
 pub use market::{name_frame, trail};
+pub use stall::{paint_home as paint_stall, Scene as StallScene};
 
 /// The pages the buddy's things are on. The menu has a tile for each after
 /// the buddy itself, in this order; Igloo 21 and Hold'em are in Mr. Walrus's

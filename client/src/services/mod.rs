@@ -37,6 +37,7 @@ pub mod screenshot;
 pub mod settings;
 pub mod sound;
 pub mod space;
+pub mod stall;
 pub mod table;
 pub mod talk;
 pub mod tasks;
@@ -61,6 +62,11 @@ const CONTENT_KEY: &str = match option_env!("BANADA_TEST_CONTENT_PUBKEY") {
     Some(key) => key,
     None => include_str!("../../content_pubkey.txt"),
 };
+
+/// The content key, for what is checked again when read from disk.
+pub(crate) fn content_key() -> banada_core::error::Result<banada_core::signed::VerifyingKey> {
+    banada_core::signed::parse_key(CONTENT_KEY)
+}
 
 /// When the newest pack list this build knows of was published
 /// (`Catalog::issued`; 0: none): anything older is refused, also on a PC that

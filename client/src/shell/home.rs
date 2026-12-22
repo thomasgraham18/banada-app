@@ -30,6 +30,7 @@ pub fn show(
     content: &ContentChecks,
     buddy: &mut BuddyUi,
     igloo: &IglooSave,
+    stall: &crate::services::stall::Shelf,
     friends: &Friends,
     // What plays here, for the player's own card in the village.
     song: Option<Song>,
@@ -60,7 +61,7 @@ pub fn show(
         kit::page_scroll(ui, |ui| {
             if has_buddy {
                 let awake = lineup::anyone_here(friends.others());
-                nav = buddy.home_scene(ui, cx.settings, igloo, content.owner().unwrap_or("the owner"), awake, k, &|visit| friends.waving(visit), &|key| friends.crowned(key));
+                nav = buddy.home_scene(ui, cx.settings, igloo, content.owner().unwrap_or("the owner"), awake, k, stall, &|visit| friends.waving(visit), &|key| friends.crowned(key));
             } else {
                 buddy::empty_scene(ui, k);
             }

@@ -361,7 +361,7 @@ fn run(cli: Cli) -> banada_admin::Result<ExitCode> {
                 println!("{id} is {} the stall.", if is_off { "off" } else { "on" });
             } else {
                 for t in stall::published(&site).map(|p| p.things).unwrap_or_default() {
-                    println!("{}  {}  {} shells{}", t.id, t.name, t.price.count(), if t.off { "  (off)" } else { "" });
+                    println!("{}  {}  {}{}", t.id, t.name, t.price.count(), if t.off { "  (off)" } else { "" });
                 }
             }
             Ok(ExitCode::SUCCESS)

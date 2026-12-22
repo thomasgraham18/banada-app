@@ -4,7 +4,10 @@ use banada_core::shells::Shells;
 use banada_core::{buddy::Glow, pc::days_since_1970};
 
 use super::{village, *};
-use crate::games::market::{self as rules, about, just_in, on_the_stall, price, Tab};
+use crate::{
+    games::market::{self as rules, about, just_in, on_the_stall, price, Tab},
+    services::stall::Shelf,
+};
 
 #[derive(Default)]
 pub struct Market {
@@ -48,7 +51,7 @@ impl Market {
         (self.tab, self.looking_at) = (rules::tab(item), Some(item));
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk) -> Option<Nav> {
+    pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, shelf: &Shelf) -> Option<Nav> {
         let mut nav = None;
         let today = self.today();
         let week = rules::week_of(&today);
@@ -58,6 +61,7 @@ impl Market {
                 if Opened::of(&desk.settings.get().buddy).has(Page::SnowMarket) {
                     month_card(ui, week, &today, desk);
                 }
+                super::stall::section(ui, desk, shelf, &today);
                 let labels: Vec<&str> = Tab::ALL.iter().map(|t| t.label()).chain(["Village"]).collect();
                 let chosen = Tab::ALL.iter().position(|&t| !self.on_village && t == self.tab).unwrap_or(Tab::ALL.len());
                 if let Some(i) = kit::tabs(ui, &labels, chosen) {
