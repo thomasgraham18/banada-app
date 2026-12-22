@@ -17,7 +17,7 @@ mod snow_run;
 mod test_control;
 mod wrapped;
 
-use banada_core::{buddy::{CardPost, Doing, Wipe}, detect::running::Game, doorbell::Ring, pc_card::PackNews};
+use banada_core::{buddy::{CardPost, Doing, Wipe}, detect::running::Game, doorbell::Ring, pc_card::PackNews, visit::Treat};
 use banada_ui::{self as kit, space, NAV_FOLDED_WIDTH, NAV_WIDTH, TITLE_BAR_HEIGHT};
 use eframe::egui::{self, Margin, RichText};
 use std::{sync::Arc, time::Instant};
@@ -103,8 +103,11 @@ pub enum Nav {
     Play(usize, String),
     /// "Yes, carry them inside": start the only update, or show them all.
     BringUpdates,
-    /// Send the player's buddy to the friend with this lineup key.
-    SendVisit(String),
+    /// Send the player's buddy to the friend with this lineup key, with a
+    /// treat if given.
+    SendVisit(String, Option<Treat>),
+    /// Wave back at the visitor of this visit.
+    Wave(String),
 }
 
 pub struct App {
@@ -512,7 +515,7 @@ impl App {
             let playing = self.features.iter().any(|f| f.playing().is_some());
             let mut post = buddy::post(settings, doing(self.help.help.active(), &self.tasks, playing));
             let wake = ctx.clone();
-            friends::share(&mut post, settings, || pc::card(move || wake.request_repaint()), now_secs());
+            friends::share(&mut post, settings, || pc::card(move || wake.request_repaint()), self.media.song().filter(|_| shares_song(settings)), now_secs());
             if post.card.is_some() {
                 // For the owner's Buddies page only (`games::gift`).
                 post.purse = Some(gift::purse(self.games.igloo.get()));
@@ -595,8 +598,9 @@ impl App {
         }
         let settings = self.settings.get();
         let dances = !self.hidden && buddy::has_buddy(settings) && !settings.skip_buddy_dance;
-        let listens = !self.hidden && (dances || !settings.skip_player);
-        self.media.listen(listens, || {
+        let shares = shares_song(settings);
+        let listens = shares || (!self.hidden && (dances || !settings.skip_player));
+        self.media.listen(listens, self.hidden, || {
             let ctx = ctx.clone();
             Box::new(move || ctx.request_repaint())
         });
@@ -656,15 +660,60 @@ impl App {
             }
             self.friends.got(came.into_iter().map(|v| v.id));
         }
-        for key in self.friends.reached() {
-            self.games.igloo.update(|i| visits::went(i, &key));
+        self.backs(ctx);
+        for (key, treat) in self.friends.reached() {
+            let now = now_secs();
+            self.games.igloo.update(|i| {
+                visits::went(i, &key);
+                if let Some(treat) = treat {
+                    visits::paid(i, treat, now);
+                }
+            });
             self.buddy.did(&Deed::Visit, &mut self.settings, &mut self.notes);
+        }
+        for visit in self.friends.waved() {
+            self.games.igloo.update(|i| visits::waved(i, &visit));
+        }
+        if self.buddy.take_told_home() {
+            self.games.igloo.update(|i| i.home_line = None);
         }
         self.buddy.visited(&visits::feats(self.games.igloo.get()), &mut self.settings, &mut self.notes);
         let open = !self.hidden && !self.settings.get().skip_visits && !ctx.input(|i| i.viewport().minimized.unwrap_or(false));
         if let Some(wait) = self.visitor_time.tick(Instant::now(), open, &mut self.games.igloo) {
             ctx.request_repaint_after(wait);
         }
+    }
+
+    /// News of the buddy's own outings: it is back from a friend's, or the
+    /// friend waved. Each is told once.
+    fn backs(&mut self, ctx: &egui::Context) {
+        let came = self.friends.backs();
+        if came.is_empty() || !buddy::has_buddy(self.settings.get()) {
+            return;
+        }
+        for back in &came {
+            let Some(host) = self.friends.others().iter().find(|f| f.key == back.host) else { continue };
+            let settings = self.settings.get();
+            let mine = settings.buddy.name.clone();
+            let pair = buddy::visit::Pair::of(buddy::of(settings).buddy.temper, host.card.buddy.temper);
+            let (who, pal) = (buddy::lineup::owner(host), host.card.name.as_str());
+            let (title, body, line) = if back.waved {
+                let title = format!("{who} waved back");
+                (title, format!("{pal} waved at {mine}."), format!("{who} waved at me!"))
+            } else {
+                let title = format!("{mine} is back from {who}'s");
+                (title, format!("{} with {pal}.", pair.after()), format!("Back from {who}'s. {}.", pair.after()))
+            };
+            if !self.games.igloo.update(|i| visits::heard(i, &back.id).then(|| i.home_line = Some(line)).is_some()) {
+                continue;
+            }
+            if self.hidden {
+                // Silent with Do Not Disturb (`pop_up` sees to that).
+                background::pop_up(self.settings.get(), &title, &body, &self.show, ctx);
+            }
+            self.notes.push(Level::Success, title, body);
+        }
+        self.friends.got(came.into_iter().map(|b| b.id));
     }
 
     /// Hand what happened to the year's count. Without a buddy to show
@@ -735,6 +784,7 @@ impl App {
         if !self.hidden && buddy::has_buddy(self.settings.get()) {
             self.buddy.meet(self.friends.others(), &mut self.settings);
         }
+        self.buddy.clock(std::time::Instant::now(), self.hidden);
         self.buddy.poll(&facts, &self.features, &mut self.settings, &mut self.notes, !self.hidden);
         if self.hidden {
             self.games.hidden();
@@ -933,9 +983,9 @@ impl App {
             ui.spacing_mut().item_spacing.y = 4.0;
             // Bottom-up: the last line first.
             for line in footer.iter().rev() {
-                kit::mono_label(ui, line, 11.0, kit::MUTED, 0.06);
+                kit::mono_label(ui, line, 11.0, kit::pal::muted(), 0.06);
             }
-            kit::mono_label(ui, concat!("Banada ", env!("CARGO_PKG_VERSION")), 11.0, kit::MUTED, 0.06);
+            kit::mono_label(ui, concat!("Banada ", env!("CARGO_PKG_VERSION")), 11.0, kit::pal::muted(), 0.06);
             ui.add_space(space::M);
             // The buddy is on top of these, if there is room.
             if ui.available_height() > 170.0 && buddy::has_buddy(self.settings.get()) {
@@ -950,7 +1000,7 @@ impl App {
     /// Only icons, each at the height it has in the full one.
     fn nav_folded(&mut self, ui: &mut egui::Ui) -> Option<Nav> {
         let mut nav = None;
-        let logo = ui.painter().layout_no_wrap("Banada".to_owned(), kit::script(NAV_LOGO), kit::WARM_WHITE).size().y;
+        let logo = ui.painter().layout_no_wrap("Banada".to_owned(), kit::script(NAV_LOGO), kit::pal::warm_white()).size().y;
         // A low window (zoomed in) has less above the icons.
         let low = ui.available_height() < NAV_FOLDED_LOW;
         let size = egui::vec2(ui.available_width(), if low { 32.0 } else { logo });
@@ -1104,6 +1154,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         #[cfg(debug_assertions)]
         self.screenshot.poll(&ctx);
+        self.buddy.watch_input(&ctx);
         // The first meeting and Wrapped don't scroll: zoom leaves them their room.
         let fixed = self.buddy.door(self.settings.get()) == sign_in::Door::SignIn
             || self.buddy.has_the_window(&self.settings)
@@ -1190,8 +1241,8 @@ impl eframe::App for App {
             egui::Panel::top("shell-close-blocked")
                 .frame(
                     egui::Frame::new()
-                        .fill(kit::WARN.gamma_multiply(0.06))
-                        .stroke(egui::Stroke::new(1.0, kit::WARN.gamma_multiply(0.5)))
+                        .fill(kit::pal::amber().gamma_multiply(0.06))
+                        .stroke(egui::Stroke::new(1.0, kit::pal::amber().gamma_multiply(0.5)))
                         .inner_margin(Margin::symmetric(space::L as i8, space::S as i8)),
                 )
                 .show(ui, |ui| {
@@ -1200,7 +1251,7 @@ impl eframe::App for App {
                             ui.spinner();
                             ui.label(
                                 RichText::new("Stopping safely… Banada closes as soon as it can.")
-                                    .color(kit::WARN),
+                                    .color(kit::pal::amber()),
                             );
                         });
                         return;
@@ -1210,7 +1261,7 @@ impl eframe::App for App {
                         |ui| {
                             ui.label(
                                 RichText::new("Wait for the current task to finish, then close the app.")
-                                    .color(kit::WARN),
+                                    .color(kit::pal::amber()),
                             );
                         },
                         |ui| kit::secondary_button(ui, "Close anyway", true),
@@ -1294,7 +1345,7 @@ impl eframe::App for App {
                     .frame(egui::Frame::new())
                     .show(ui, |ui| features[i].ui(ui, &mut cx));
             }
-            Page::Home => nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), friends, account, parcel).or(nav),
+            Page::Home => nav = home::show(ui, features, &mut cx, content, buddy, games.igloo.get(), friends, self.media.song(), account, parcel).or(nav),
             Page::Activity => {
                 let repaint = ctx.clone();
                 past_help.look(move || repaint.request_repaint());
@@ -1302,7 +1353,7 @@ impl eframe::App for App {
             }
             Page::CheckPc => check_page::show(ui, pc_check, |ui| settings_page::report_card(ui, report, updates, content)),
             Page::Settings => settings_page::show(ui, &mut cx, updates, content, report, account),
-            Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others(), friends.taken_if_heard(), games.igloo.get(), shelf).or(nav),
+            Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others(), friends.taken_if_heard(), games.igloo.get(), shelf, &|visit| friends.waving(visit)).or(nav),
             Page::SnowRun => nav = snow_run.show(ui, cx.settings, server_asleep, friends.others(), games.igloo.get().uses(kit::Item::RunTrail)).or(nav),
             Page::PolarPulse | Page::Igloo21 | Page::Bricks | Page::Pantry | Page::SnowMarket => {
                 let moves = buddy.moves();
@@ -1397,9 +1448,13 @@ impl eframe::App for App {
                 let repaint = ctx.clone();
                 self.content.check_now(move || repaint.request_repaint());
             }
-            Some(Nav::SendVisit(key)) => {
+            Some(Nav::Wave(visit)) => {
+                let ctx = ui.ctx().clone();
+                self.friends.wave(&visit, move || ctx.request_repaint());
+            }
+            Some(Nav::SendVisit(key, treat)) => {
                 let ctx = ctx.clone();
-                self.friends.send_visit(&key, move || ctx.request_repaint());
+                self.friends.send_visit(&key, treat, move || ctx.request_repaint());
             }
             Some(Nav::BringUpdates) | None => {}
         }
@@ -1459,6 +1514,17 @@ fn discord_activity(
             None => open.then(|| discord::Activity { details: "In the app".into(), state: String::new(), since: None, buddy }),
         },
     }
+}
+
+/// Is there any point in listening for friends while the window is hidden, or
+/// in sending what plays? Not when the site wouldn't show it.
+fn shares_song(settings: &crate::services::settings::Settings) -> bool {
+    settings.share_song
+        && !settings.appear_offline
+        && !settings.skip_usage_id
+        && !settings.sign_in_needed
+        && settings.account.as_ref().is_none_or(|a| a.approved)
+        && buddy::has_buddy(settings)
 }
 
 /// Seconds since 1970.
@@ -1573,7 +1639,7 @@ impl App {
                         RichText::new(format!(
                             "Banada {version} is ready. It will restart to update when the current task finishes."
                         ))
-                        .color(kit::TEXT),
+                        .color(kit::pal::text()),
                     );
                     return;
                 }
@@ -1584,7 +1650,7 @@ impl App {
                     ui,
                     |ui| {
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new(format!("Banada {version} is available.")).color(kit::TEXT));
+                            ui.label(RichText::new(format!("Banada {version} is available.")).color(kit::pal::text()));
                             kit::link(ui, "What's new", kit::accent(), true)
                         })
                         .inner

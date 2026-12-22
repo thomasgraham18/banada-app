@@ -118,10 +118,10 @@ impl View<'_> {
             };
             let x = (spread(389) * w - self.now * k * 0.10).rem_euclid(w);
             let y = spread(613) * h * 0.5 + self.camera * k * 0.04;
-            let color = kit::WARM_WHITE.gamma_multiply(0.25 + 0.4 * spread(149));
+            let color = kit::pal::warm_white().gamma_multiply(0.25 + 0.4 * spread(149));
             self.painter.circle_filled(self.rect.min + vec2(x, y), (0.8 + spread(71)) * k.max(0.7), color);
         }
-        for (dy, color, speed) in [(0.16, kit::MINT, 0.0013), (0.23, kit::VIOLET, 0.0017)] {
+        for (dy, color, speed) in [(0.16, kit::pal::mint(), 0.0013), (0.23, kit::pal::violet(), 0.0017)] {
             let line: Vec<Pos2> = (0..=30)
                 .map(|i| {
                     let x = i as f32 / 30.0;
@@ -141,10 +141,10 @@ impl View<'_> {
         let end = self.night.ground.len();
         // The ice before the first bar and after the last goes on.
         if first == 0 {
-            self.line(self.at(-200.0, 0.0), self.at(0.0, 0.0), 3.0, kit::VIOLET);
+            self.line(self.at(-200.0, 0.0), self.at(0.0, 0.0), 3.0, kit::pal::violet());
         }
         if last + 1 == end {
-            self.line(self.at(end as f32 * cell, 0.0), self.at(end as f32 * cell + 200.0, 0.0), 3.0, kit::VIOLET);
+            self.line(self.at(end as f32 * cell, 0.0), self.at(end as f32 * cell + 200.0, 0.0), 3.0, kit::pal::violet());
         }
         let hole = |tick: f32| self.night.things.iter().any(|(t, thing)| *thing == Thing::Hole && (*t as f32 - tick).abs() < 0.5);
         for i in first..=last {
@@ -156,11 +156,11 @@ impl View<'_> {
                 const HALF: f32 = 32.0 / SPEED;
                 let a = if hole(from) { from + HALF } else { from };
                 let b = if hole(to) { to - HALF } else { to };
-                self.line(self.at(a, block(here)), self.at(b, block(here)), 3.0, kit::VIOLET);
+                self.line(self.at(a, block(here)), self.at(b, block(here)), 3.0, kit::pal::violet());
                 // Faint blocks under raised ice.
                 for step in 0..h {
                     let y = f32::from(step) * BLOCK;
-                    self.painter.line_segment([self.at(from, y), self.at(to, y)], Stroke::new(self.k, kit::VIOLET.gamma_multiply(0.16)));
+                    self.painter.line_segment([self.at(from, y), self.at(to, y)], Stroke::new(self.k, kit::pal::violet().gamma_multiply(0.16)));
                 }
             } else {
                 let sea = if here == Ground::Water { 0.0 } else { SEA };
@@ -172,7 +172,7 @@ impl View<'_> {
                     .collect();
                 self.painter.add(egui::Shape::line(waves, Stroke::new(2.0 * self.k, cyan().gamma_multiply(0.75))));
                 if here == Ground::Water {
-                    self.line(self.at(from, BED), self.at(to, BED), 2.0, kit::VIOLET.gamma_multiply(0.8));
+                    self.line(self.at(from, BED), self.at(to, BED), 2.0, kit::pal::violet().gamma_multiply(0.8));
                 }
             }
             // The side of a block, a hole or a cliff.
@@ -182,7 +182,7 @@ impl View<'_> {
                 Ground::Air => SEA - 200.0,
             };
             if deep(here) != deep(next) {
-                self.line(self.at(to, deep(here)), self.at(to, deep(next)), 3.0, kit::VIOLET);
+                self.line(self.at(to, deep(here)), self.at(to, deep(next)), 3.0, kit::pal::violet());
             }
         }
     }
@@ -196,7 +196,7 @@ impl View<'_> {
             let ground = self.night.ground_at(t);
             if matches!(ground, Ground::Ice(_)) {
                 let at = self.at(t as f32, block(ground));
-                self.painter.line_segment([at + vec2(0.0, 5.0 * k), at + vec2(0.0, 13.0 * k)], Stroke::new(1.5 * k, kit::VIOLET.gamma_multiply(0.45)));
+                self.painter.line_segment([at + vec2(0.0, 5.0 * k), at + vec2(0.0, 13.0 * k)], Stroke::new(1.5 * k, kit::pal::violet().gamma_multiply(0.45)));
             }
         }
         let start = self.night.cues.partition_point(|c| *c < span.start);
@@ -205,7 +205,7 @@ impl View<'_> {
             // In the air: under the way through.
             let level = if ground == Ground::Air { self.night.path[*c as usize] - 26.0 } else { block(ground) };
             let close = (1.0 - (*c as f32 - self.now).abs() / 14.0).max(0.0);
-            let color = kit::VIOLET.lerp_to_gamma(kit::WARM_WHITE, close);
+            let color = kit::pal::violet().lerp_to_gamma(kit::pal::warm_white(), close);
             let size = (6.0 + 3.0 * close) * k;
             let tip = self.at(*c as f32, level) + vec2(0.0, 6.0 * k);
             self.painter.add(egui::Shape::convex_polygon(vec![tip, tip + vec2(size, size * 1.6), tip + vec2(-size, size * 1.6)], color, Stroke::NONE));
@@ -261,7 +261,7 @@ impl View<'_> {
                             pos2(x + half * 0.6, tip + 4.0 * k),
                             pos2(x + half, down),
                         ];
-                        self.shape(rock, if water { kit::VIOLET } else { cyan() });
+                        self.shape(rock, if water { kit::pal::violet() } else { cyan() });
                     }
                 }
             }
@@ -316,7 +316,7 @@ impl View<'_> {
             for i in 0..9 {
                 let dir = Vec2::angled(-0.3 - i as f32 * 0.32);
                 let flake = feet + (vec2(0.0, -20.0) + dir * (24.0 + 46.0 * t)) * k;
-                painter.circle_stroke(flake, 3.0 * k, Stroke::new(1.6 * k, kit::WARM_WHITE.gamma_multiply(0.9 - 0.6 * t)));
+                painter.circle_stroke(flake, 3.0 * k, Stroke::new(1.6 * k, kit::pal::warm_white().gamma_multiply(0.9 - 0.6 * t)));
             }
         } else if ground == Ground::Water {
             // The floe waits above; the buddy swims, nose where it is going.
@@ -343,7 +343,7 @@ impl View<'_> {
         if let Some((t, on)) = w.last_press.filter(|_| !w.crashed) {
             let age = (self.now - t as f32) / 20.0;
             if (0.0..1.0).contains(&age) {
-                let color = if on { kit::MINT } else { kit::MUTED };
+                let color = if on { kit::pal::mint() } else { kit::pal::muted() };
                 let ring = Stroke::new(2.0 * k, color.gamma_multiply(0.7 * (1.0 - age)));
                 painter.circle_stroke(feet - vec2(0.0, 22.0 * k), (34.0 + 26.0 * age) * k, ring);
             }
@@ -370,25 +370,25 @@ impl View<'_> {
         }
         if mine.best > 0 && !mine.cleared && !ride.practice {
             let x = egui::lerp(from.x..=to.x, mine.best as f32 / 100.0);
-            painter.line_segment([pos2(x, from.y - 5.0), pos2(x, from.y + 5.0)], Stroke::new(2.0, kit::AMBER));
+            painter.line_segment([pos2(x, from.y - 5.0), pos2(x, from.y + 5.0)], Stroke::new(2.0, kit::pal::amber()));
         }
         let what = if ride.practice { "practice, nothing counts".to_owned() } else { format!("try {}", mine.attempts) };
-        self.label(rect.min + vec2(18.0, 30.0), false, &format!("{} · {what}", self.night.name), 11.0, kit::TEXT_BODY);
-        self.label(rect.min + vec2(18.0, 48.0), false, &format!("{} %", world.percent(self.night)), 15.0, kit::WARM_WHITE);
+        self.label(rect.min + vec2(18.0, 30.0), false, &format!("{} · {what}", self.night.name), 11.0, kit::pal::text_body());
+        self.label(rect.min + vec2(18.0, 48.0), false, &format!("{} %", world.percent(self.night)), 15.0, kit::pal::warm_white());
         for (i, _) in world.pearls.iter().enumerate().filter(|(_, have)| **have) {
             igloo_art::paint_pearl(painter, rect.min + vec2(100.0 + 20.0 * i as f32, 57.0), 7.0, false);
         }
         if self.night.ground_at(world.tick) == Ground::Air {
             let flaps = kit::plural(world.flaps as usize, "flap");
-            self.label(rect.min + vec2(18.0, 72.0), false, &format!("{flaps} left"), 11.0, kit::TEXT_BODY);
+            self.label(rect.min + vec2(18.0, 72.0), false, &format!("{flaps} left"), 11.0, kit::pal::text_body());
         }
 
         // The on-beat meter: violet while it could still be an Aurora clear.
         let right = rect.right() - 18.0;
         let color = match (world.streak, world.flawless()) {
-            (0, _) => kit::MUTED,
-            (_, true) => kit::VIOLET,
-            _ => kit::MINT,
+            (0, _) => kit::pal::muted(),
+            (_, true) => kit::pal::violet(),
+            _ => kit::pal::mint(),
         };
         self.label(pos2(right, rect.top() + 30.0), true, &format!("On the beat x{}", world.streak), 11.0, color);
         for i in 0..12u32 {
@@ -397,7 +397,7 @@ impl View<'_> {
             painter.line_segment([pos2(x, rect.top() + 52.0), pos2(x + 6.0, rect.top() + 52.0)], Stroke::new(4.0, color));
         }
         if world.streak > 0 && world.flawless() && !ride.practice {
-            self.label(pos2(right, rect.top() + 62.0), true, "Every one so far", 10.0, kit::VIOLET);
+            self.label(pos2(right, rect.top() + 62.0), true, "Every one so far", 10.0, kit::pal::violet());
         }
     }
 
@@ -405,27 +405,27 @@ impl View<'_> {
     fn say(&self, words: &str, small: &str, color: Color32) {
         let middle = pos2(self.rect.center().x, self.rect.top() + self.rect.height() * 0.32);
         let galley = self.painter.layout_no_wrap(words.to_owned(), kit::script(38.0), color);
-        let below = self.painter.layout_job(kit::spaced_job(&small.to_uppercase(), mono(12.0), kit::TEXT, 0.14));
+        let below = self.painter.layout_job(kit::spaced_job(&small.to_uppercase(), mono(12.0), kit::pal::text(), 0.14));
         let size = vec2(galley.size().x.max(below.size().x) + 56.0, galley.size().y + below.size().y + 40.0);
         let place = Rect::from_center_size(middle, size);
         // On the ground's colour, so nothing shines through the words.
         self.painter.rect_filled(place, 0, kit::look().ground.gamma_multiply(0.92));
         self.painter.rect_stroke(place, 0, Stroke::new(1.0, kit::accent().gamma_multiply(0.5)), egui::StrokeKind::Inside);
         self.painter.galley(pos2(middle.x - galley.size().x / 2.0, place.top() + 14.0), galley, color);
-        self.painter.galley(pos2(middle.x - below.size().x / 2.0, place.bottom() - 18.0 - below.size().y), below, kit::TEXT);
+        self.painter.galley(pos2(middle.x - below.size().x / 2.0, place.bottom() - 18.0 - below.size().y), below, kit::pal::text());
     }
 
     fn words(&self, save: &IglooSave) {
         let ride = self.ride;
         let mine = save.night(ride.night);
-        let hint = |words: &str| centred(&self.painter, pos2(self.rect.center().x, self.rect.bottom() - 18.0), words, 11.0, kit::TEXT_BODY, 0.14);
+        let hint = |words: &str| centred(&self.painter, pos2(self.rect.center().x, self.rect.bottom() - 18.0), words, 11.0, kit::pal::text_body(), 0.14);
         match ride.phase {
-            Phase::Tuning => self.say("The band is tuning", "One moment", kit::WARM_WHITE),
-            Phase::Paused => self.say("Paused", "Space goes on after a short breath", kit::WARM_WHITE),
+            Phase::Tuning => self.say("The band is tuning", "One moment", kit::pal::warm_white()),
+            Phase::Paused => self.say("Paused", "Space goes on after a short breath", kit::pal::warm_white()),
             Phase::Crashed(t) if t >= OUCH && !ride.practice => {
                 let percent = ride.world.percent(self.night);
                 let best = if percent > 0 && percent >= mine.best { "a new best".to_owned() } else { format!("best {} %", mine.best) };
-                self.say(&format!("{percent} %"), &format!("{best} · Space to go again"), kit::WARM_WHITE);
+                self.say(&format!("{percent} %"), &format!("{best} · Space to go again"), kit::pal::warm_white());
             }
             Phase::Home(haul) => {
                 let mut brings: Vec<String> = vec![];
@@ -444,9 +444,9 @@ impl View<'_> {
                     _ => brings.join(" · "),
                 };
                 let aurora = haul.jelly || ride.world.aurora(self.night);
-                self.say(if aurora { "Aurora clear!" } else { "Home!" }, &words, if aurora { kit::MINT } else { kit::WARM_WHITE });
+                self.say(if aurora { "Aurora clear!" } else { "Home!" }, &words, if aurora { kit::pal::mint() } else { kit::pal::warm_white() });
             }
-            Phase::Riding if ride.wait > 0.0 => self.say("Ready?", "Here it comes", kit::WARM_WHITE),
+            Phase::Riding if ride.wait > 0.0 => self.say("Ready?", "Here it comes", kit::pal::warm_white()),
             Phase::Riding if ride.practice && ride.lanterns.is_empty() => hint("C drops a lantern to start from · X takes it back"),
             // The first rides say what to press.
             Phase::Riding if mine.attempts <= 3 && !mine.cleared && ride.world.tick < 100 * CELL => {

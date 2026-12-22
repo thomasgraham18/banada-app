@@ -81,14 +81,14 @@ pub(super) fn sidebar_item(ui: &mut egui::Ui, g: &Group, selected: bool) -> egui
         Align2::LEFT_CENTER,
         &g.name,
         kit::text_medium(15.0),
-        if selected { accent() } else { DESC },
+        if selected { accent() } else { kit::pal::text_body() },
     );
     painter.text(
         egui::pos2(rect.right() - space::M, y),
         Align2::RIGHT_CENTER,
         g.count.to_string(),
         regular(12.0),
-        MUTED,
+        kit::pal::muted(),
     );
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -198,7 +198,7 @@ pub(super) fn draw_main(ui: &mut egui::Ui, v: &MainView) -> Option<Action> {
         .filter(|r| r.view.entry.game_id() == v.game)
         .collect();
     let Some(first) = game_rows.first() else {
-        ui.label(RichText::new("No games match the filter.").color(MUTED));
+        ui.label(RichText::new("No games match the filter.").color(kit::pal::muted()));
         return None;
     };
 
@@ -206,7 +206,7 @@ pub(super) fn draw_main(ui: &mut egui::Ui, v: &MainView) -> Option<Action> {
     ui.label(
         RichText::new(first.view.entry.game_name())
             .font(text_strong(22.0))
-            .color(TEXT),
+            .color(kit::pal::text()),
     );
     ui.add_space(space::XS);
 
@@ -221,12 +221,12 @@ pub(super) fn draw_main(ui: &mut egui::Ui, v: &MainView) -> Option<Action> {
         ui.spacing_mut().item_spacing.x = space::S;
         // Unknown (manifest didn't load) counts as needing the game, as before.
         if let Some(info) = info.filter(|i| !i.needs_game) {
-            ui.label(RichText::new("Installs to").color(MUTED));
-            ui.label(RichText::new(&info.installs_to).font(regular(13.0)).color(DESC));
-            ui.label(RichText::new("(no game folder needed)").color(MUTED));
+            ui.label(RichText::new("Installs to").color(kit::pal::muted()));
+            ui.label(RichText::new(&info.installs_to).font(regular(13.0)).color(kit::pal::text_body()));
+            ui.label(RichText::new("(no game folder needed)").color(kit::pal::muted()));
             return;
         }
-        ui.label(RichText::new("Game folder").color(MUTED));
+        ui.label(RichText::new("Game folder").color(kit::pal::muted()));
         let chosen = v.chosen_dirs.get(v.game);
         // Packs of one game share its folder: if this pack hasn't found it
         // (e.g. another pack was just installed there), use theirs.
@@ -236,11 +236,11 @@ pub(super) fn draw_main(ui: &mut egui::Ui, v: &MainView) -> Option<Action> {
             .or_else(|| known_game_dir(v.rows, v.game));
         match (chosen, found) {
             (Some(dir), _) => {
-                ui.label(RichText::new(dir.display().to_string()).font(regular(13.0)).color(TEXT));
+                ui.label(RichText::new(dir.display().to_string()).font(regular(13.0)).color(kit::pal::text()));
                 kit::badge(ui, "Chosen by you", Tone::Ok);
             }
             (None, Some(found)) => {
-                ui.label(RichText::new(found.path.display().to_string()).font(regular(13.0)).color(TEXT));
+                ui.label(RichText::new(found.path.display().to_string()).font(regular(13.0)).color(kit::pal::text()));
                 let tag = match found.source {
                     DirSource::Auto => "Found on this PC",
                     DirSource::Saved => "Saved",
@@ -255,7 +255,7 @@ pub(super) fn draw_main(ui: &mut egui::Ui, v: &MainView) -> Option<Action> {
         // Other places the pack writes to (e.g. "steam workshop\480\123"),
         // found on their own: say so, so the game folder isn't the whole story.
         if let Some(rest) = info.and_then(|i| i.installs_to.strip_prefix("game folder + ")) {
-            ui.label(RichText::new(format!("+ {rest}")).font(regular(13.0)).color(MUTED));
+            ui.label(RichText::new(format!("+ {rest}")).font(regular(13.0)).color(kit::pal::muted()));
         }
         if link(ui, "Change", accent(), v.busy.is_none()) {
             action = Some(Action::ChooseGameFolder(v.game.to_owned()));
@@ -298,7 +298,7 @@ pub(super) fn draw_main(ui: &mut egui::Ui, v: &MainView) -> Option<Action> {
 /// One tab: a mono tag in an outline, cyan and glowing when active.
 /// Returns true when clicked.
 fn tab_pill(ui: &mut egui::Ui, label: &str, active: bool) -> bool {
-    let color = if active { accent() } else { MUTED };
+    let color = if active { accent() } else { kit::pal::muted() };
     let galley = ui.painter().layout_job(kit::spaced_job(&label.to_uppercase(), kit::mono(12.0), color, 0.12));
     let size = galley.size() + Vec2::new(2.0 * 10.0, 10.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
@@ -345,7 +345,7 @@ fn draw_table(ui: &mut egui::Ui, v: &MainView, visible: &[&Row]) -> Option<Actio
                 (cols.size, "Size"),
             ] {
                 if let Some(x) = x {
-                    p.text(egui::pos2(hdr.left() + x, y), Align2::LEFT_CENTER, label.to_uppercase(), regular(11.0), MUTED);
+                    p.text(egui::pos2(hdr.left() + x, y), Align2::LEFT_CENTER, label.to_uppercase(), regular(11.0), kit::pal::muted());
                 }
             }
             p.hline(hdr.x_range(), hdr.bottom(), Stroke::new(1.0, line()));
@@ -357,7 +357,7 @@ fn draw_table(ui: &mut egui::Ui, v: &MainView, visible: &[&Row]) -> Option<Actio
                     Align2::LEFT_CENTER,
                     "Nothing to show here.",
                     text(13.0),
-                    MUTED,
+                    kit::pal::muted(),
                 );
             }
 
@@ -386,10 +386,10 @@ fn draw_table(ui: &mut egui::Ui, v: &MainView, visible: &[&Row]) -> Option<Actio
                 let dot = egui::pos2(rect.left() + cols.status + 4.0, y);
                 p.circle_filled(dot, 7.0, tone.color().gamma_multiply(0.15));
                 p.circle_filled(dot, 3.5, tone.color());
-                let color = if tone == Tone::Neutral { MUTED } else { tone.color() };
+                let color = if tone == Tone::Neutral { kit::pal::muted() } else { tone.color() };
                 cell(cols.status + 16.0, cols.pack - cols.status - 16.0, &word.to_uppercase(), regular(11.0), color);
                 // Pack
-                cell(cols.pack, cols.pack_width, &row.view.entry.name, kit::text_medium(15.0), TEXT);
+                cell(cols.pack, cols.pack_width, &row.view.entry.name, kit::text_medium(15.0), kit::pal::text());
                 // Version
                 let latest = row.view.latest.as_deref();
                 let ver = match &status {
@@ -398,7 +398,7 @@ fn draw_table(ui: &mut egui::Ui, v: &MainView, visible: &[&Row]) -> Option<Actio
                     _ => latest.map_or("-".to_string(), str::to_owned),
                 };
                 if let Some(x) = cols.version {
-                    cell(x, Columns::VERSION, &ver, regular(13.0), DESC);
+                    cell(x, Columns::VERSION, &ver, regular(13.0), kit::pal::text_body());
                 }
                 // Files + size
                 let (mods, size) = row
@@ -409,10 +409,10 @@ fn draw_table(ui: &mut egui::Ui, v: &MainView, visible: &[&Row]) -> Option<Actio
                         (i.file_count.to_string(), human_size(i.size))
                     });
                 if let Some(x) = cols.files {
-                    cell(x, Columns::FILES, &mods, regular(13.0), DESC);
+                    cell(x, Columns::FILES, &mods, regular(13.0), kit::pal::text_body());
                 }
                 if let Some(x) = cols.size {
-                    cell(x, Columns::SIZE, &size, regular(13.0), DESC);
+                    cell(x, Columns::SIZE, &size, regular(13.0), kit::pal::text_body());
                 }
 
                 // Action cell
@@ -497,7 +497,7 @@ impl Columns {
 /// (`right` is its right-centre point): mono capitals in a cyan outline
 /// that glows under the mouse. Returns true when clicked.
 fn row_button(ui: &mut egui::Ui, id: egui::Id, right: egui::Pos2, label: &str, enabled: bool) -> bool {
-    let color = if enabled { accent() } else { MUTED };
+    let color = if enabled { accent() } else { kit::pal::muted() };
     let galley = ui.painter().layout_job(kit::spaced_job(&label.to_uppercase(), kit::mono_bold(11.0), color, 0.12));
     let shift = galley.job.sections[0].format.extra_letter_spacing;
     let size = Vec2::new(galley.size().x - shift + 24.0, 28.0);
@@ -542,10 +542,10 @@ pub(super) fn draw_selected(ui: &mut egui::Ui, v: &MainView, row: &Row) -> Optio
                 ui.spacing_mut().item_spacing.y = space::S;
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = space::S;
-                    ui.label(RichText::new(&view.entry.name).font(text_strong(17.0)).color(TEXT));
+                    ui.label(RichText::new(&view.entry.name).font(text_strong(17.0)).color(kit::pal::text()));
                     if let Some(latest) = &view.latest {
                         // Moves to the next line as a whole, not across the name.
-                        ui.add(egui::Label::new(RichText::new(format!("v{latest}")).font(regular(13.0)).color(MUTED)).extend());
+                        ui.add(egui::Label::new(RichText::new(format!("v{latest}")).font(regular(13.0)).color(kit::pal::muted())).extend());
                     }
                 });
 
@@ -553,7 +553,7 @@ pub(super) fn draw_selected(ui: &mut egui::Ui, v: &MainView, row: &Row) -> Optio
                     draw_progress(ui, b);
                 } else if row.confirm_uninstall {
                     ui.label(
-                        RichText::new("Remove this mod? Your original files will be put back.").color(DESC),
+                        RichText::new("Remove this mod? Your original files will be put back.").color(kit::pal::text_body()),
                     );
                 } else if row.confirm_repair {
                     ui.label(
@@ -561,28 +561,28 @@ pub(super) fn draw_selected(ui: &mut egui::Ui, v: &MainView, row: &Row) -> Optio
                             "Banada checks every file of this mod and puts back the ones that are missing or changed. \
                              If you edited some yourself, it keeps a copy and puts it back if you uninstall.",
                         )
-                        .color(DESC),
+                        .color(kit::pal::text_body()),
                     );
                 } else if let Some(prompt) = &row.prompt {
                     let (message, color) = match &prompt.problem {
                         Some(PickProblem::NotAFolder) => (
                             "That folder doesn't look like the right one, so nothing was changed.".to_owned(),
-                            RED,
+                            kit::pal::error(),
                         ),
                         Some(PickProblem::MissingFile { file, .. }) => {
-                            (format!("That folder doesn't contain {file}."), AMBER)
+                            (format!("That folder doesn't contain {file}."), kit::pal::amber())
                         }
-                        None if prompt.is_game => ("The installer couldn't find the game on its own.".to_owned(), DESC),
+                        None if prompt.is_game => ("The installer couldn't find the game on its own.".to_owned(), kit::pal::text_body()),
                         None => (
                             format!("This mod needs you to pick a folder for \"{}\".", prompt.label),
-                            DESC,
+                            kit::pal::text_body(),
                         ),
                     };
                     ui.label(RichText::new(message).color(color));
-                    ui.label(RichText::new(&prompt.hint).color(DESC));
+                    ui.label(RichText::new(&prompt.hint).color(kit::pal::text_body()));
                 } else if let Some(info) = &view.info {
                     if !info.description.is_empty() {
-                        ui.label(RichText::new(&info.description).color(DESC));
+                        ui.label(RichText::new(&info.description).color(kit::pal::text_body()));
                     }
                     if let (Status::UpdateAvailable { latest, .. }, Some(c)) = (status_of(view), &view.changes) {
                         ui.label(
@@ -595,15 +595,15 @@ pub(super) fn draw_selected(ui: &mut egui::Ui, v: &MainView, row: &Row) -> Optio
                         );
                     }
                 } else {
-                    ui.label(RichText::new("This pack isn't available right now.").color(AMBER));
+                    ui.label(RichText::new("This pack isn't available right now.").color(kit::pal::amber()));
                 }
 
                 // Hidden while asking, not cleared: "Keep it" brings it back.
                 if let Some((message, kind)) = row.note.as_ref().filter(|_| !row.confirm_uninstall && !row.confirm_repair) {
                     let color = match kind {
-                        NoteKind::Success => GREEN,
-                        NoteKind::Error => RED,
-                        NoteKind::Info => MUTED,
+                        NoteKind::Success => kit::pal::mint(),
+                        NoteKind::Error => kit::pal::error(),
+                        NoteKind::Info => kit::pal::muted(),
                     };
                     ui.label(RichText::new(message).color(color));
                 }
@@ -615,10 +615,10 @@ pub(super) fn draw_selected(ui: &mut egui::Ui, v: &MainView, row: &Row) -> Optio
                     let whole = matches!(&status, Status::Installed(v) if view.latest.as_ref() == Some(v));
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = space::M;
-                        if whole && link(ui, "Repair", MUTED, idle) {
+                        if whole && link(ui, "Repair", kit::pal::muted(), idle) {
                             quiet = Some(Action::AskRepair(id.clone()));
                         }
-                        if removable && link(ui, "Uninstall", MUTED, idle) {
+                        if removable && link(ui, "Uninstall", kit::pal::muted(), idle) {
                             quiet = Some(Action::AskUninstall(id.clone()));
                         }
                     });
@@ -679,7 +679,7 @@ pub(super) fn draw_selected(ui: &mut egui::Ui, v: &MainView, row: &Row) -> Optio
 pub(super) fn draw_progress(ui: &mut egui::Ui, busy: &Busy) {
     ui.horizontal(|ui| {
         ui.spinner();
-        ui.label(RichText::new(format!("{}…", busy.what)).color(DESC));
+        ui.label(RichText::new(format!("{}…", busy.what)).color(kit::pal::text_body()));
     });
 }
 

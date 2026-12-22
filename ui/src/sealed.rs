@@ -10,8 +10,7 @@ use crate::{
     fonts::mono_bold,
     look,
     sprite::{self, hex, Pose},
-    tokens::{CYAN, ERROR, VIOLET, WARM_WHITE},
-};
+    };
 
 /// Seconds between the small changes of the signal, and between flickers.
 const TICK: f64 = 0.45;
@@ -71,11 +70,11 @@ pub fn paint_name(painter: &Painter, middle: Pos2, size: f32, signal: Signal) {
         // Now and then a sign is only a block.
         if noise(signal.seed, signal.tick / 2, 200 + i) < 0.3 {
             let block = Rect::from_center_size(at, vec2(step * 0.8, size * 0.8));
-            painter.rect_filled(block.translate(vec2(-split, 0.0)), 0, ERROR.gamma_multiply(0.45));
-            painter.rect_filled(block.translate(vec2(split, 0.0)), 0, CYAN.gamma_multiply(0.45));
+            painter.rect_filled(block.translate(vec2(-split, 0.0)), 0, crate::pal::error().gamma_multiply(0.45));
+            painter.rect_filled(block.translate(vec2(split, 0.0)), 0, crate::pal::cyan().gamma_multiply(0.45));
             continue;
         }
-        for (x, color) in [(-split, ERROR.gamma_multiply(0.8)), (split, CYAN.gamma_multiply(0.8)), (0.0, WARM_WHITE.gamma_multiply(0.75))] {
+        for (x, color) in [(-split, crate::pal::error().gamma_multiply(0.8)), (split, crate::pal::cyan().gamma_multiply(0.8)), (0.0, crate::pal::warm_white().gamma_multiply(0.75))] {
             painter.text(at + vec2(x, 0.0), Align2::CENTER_CENTER, c, mono_bold(size), color);
         }
     }
@@ -114,7 +113,7 @@ pub fn paint_frozen(painter: &Painter, species: Species, rect: Rect, signal: Sig
         let painter = painter.with_clip_rect(strip.intersect(painter.clip_rect()));
         let slip = (noise(signal.seed, signal.tick, 20 + i) - 0.5) * 20.0 * k * wild;
         let split = (1.6 + 2.4 * noise(signal.seed, signal.tick, 40 + i)) * k * wild;
-        for (x, color, a) in [(-split, ERROR, 1.0), (split, CYAN, 1.0), (0.0, VIOLET, 0.7)] {
+        for (x, color, a) in [(-split, crate::pal::error(), 1.0), (split, crate::pal::cyan(), 1.0), (0.0, crate::pal::violet(), 0.7)] {
             ghost(&painter, species, color, inner.translate(vec2(slip + x, 0.0)), alpha.min(1.0) * a);
         }
     }
@@ -127,10 +126,10 @@ pub fn paint_frozen(painter: &Painter, species: Species, rect: Rect, signal: Sig
 
     // The ice over it: the block from the first meeting, but frosted.
     sprite::paint(painter, "frozen", [0.0, 0.0, 100.0, 100.0], 24.0, rect, Pose::default(), |f| {
-        let c = hex(CYAN);
+        let c = hex(crate::pal::cyan());
         f.glow(
             6.0,
-            CYAN,
+            crate::pal::cyan(),
             &format!(
                 r##"<linearGradient id="frost" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#cfefff" stop-opacity=".34"/><stop offset=".45" stop-color="{c}" stop-opacity=".12"/><stop offset="1" stop-color="#b49cff" stop-opacity=".24"/></linearGradient><g stroke-linejoin="round" stroke-linecap="round"><path d="M50 8 L86 28 V72 L50 92 L14 72 V28 Z" fill="url(#frost)" stroke="{c}" stroke-width="2"/><path d="M50 8 L86 28 L50 48 L14 28 Z" fill="#cfefff" fill-opacity=".13" stroke="none"/><g fill="none" stroke="{c}"><path d="M14 28 L50 48 L86 28 M50 48 V92" stroke-width="1.4" opacity=".4"/><g stroke="#dff6ff" stroke-width="1" opacity=".55"><path d="M20 36 l7 9 M20 43 l5 6 M27 38 l5 8 M80 60 l-7 6 M80 66 l-5 5 M73 58 l-4 7 M44 15 l6 3 M57 15 l-5 5 M38 21 l8 2"/><path d="M22 62 l6 4 M25 60 v8 M22 67 l6 -4 M70 38 l6 4 M73 36 v8 M70 43 l6 -4"/></g></g></g>"##
             ),
@@ -143,7 +142,7 @@ pub fn paint_frozen(painter: &Painter, species: Species, rect: Rect, signal: Sig
     ] {
         let pose = Pose { alpha: shown.clamp(0.0, 1.0), ..Pose::default() };
         sprite::paint(painter, &format!("frozen-crack{n}"), [0.0, 0.0, 100.0, 100.0], 10.0, rect, pose, |f| {
-            f.glow(3.0, WARM_WHITE, &format!(r##"<path d="{d}" fill="none" stroke="#fff3e0" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/>"##))
+            f.glow(3.0, crate::pal::warm_white(), &format!(r##"<path d="{d}" fill="none" stroke="#fff3e0" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/>"##))
         });
     }
 }
@@ -171,13 +170,13 @@ pub fn paint_burst(painter: &Painter, rect: Rect, t: f32) {
         let flown = away * (70.0 + 50.0 * noise(7, 1, i)) * t.sqrt() * k + vec2(0.0, 80.0 * t * t * k);
         let turn = eframe::egui::emath::Rot2::from_angle((noise(7, 2, i) - 0.5) * 5.0 * t);
         let points: Vec<Pos2> = piece.iter().map(|(x, y)| at(middle.x, middle.y) + flown + turn * ((vec2(*x, *y) - middle) * k * (1.0 - 0.4 * t))).collect();
-        painter.add(eframe::egui::Shape::convex_polygon(points.clone(), CYAN.gamma_multiply(0.12 * fade), Stroke::NONE));
-        crate::paint::neon_closed(painter, points, 1.5, CYAN.gamma_multiply(fade));
+        painter.add(eframe::egui::Shape::convex_polygon(points.clone(), crate::pal::cyan().gamma_multiply(0.12 * fade), Stroke::NONE));
+        crate::paint::neon_closed(painter, points, 1.5, crate::pal::cyan().gamma_multiply(fade));
     }
     // One quick flash.
     let flash = (1.0 - t * 4.0).max(0.0);
     if flash > 0.0 {
-        painter.circle_filled(pos2(rect.center().x, rect.center().y), rect.width() * (0.3 + t), WARM_WHITE.gamma_multiply(0.35 * flash));
+        painter.circle_filled(pos2(rect.center().x, rect.center().y), rect.width() * (0.3 + t), crate::pal::warm_white().gamma_multiply(0.35 * flash));
     }
 }
 

@@ -7,11 +7,23 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **Show friends your song:** switch it on and friends see what you're listening to under your buddy, such as
+  "Sam is listening to Drake - One Dance" on their card. Off until you turn it on, under Settings, "What friends can see".
+- **Play in voice:** join a Discord voice channel and press it on the music player. Banada Bot plays your song
+  there, from where you were, and your own player pauses. Needs signing in.
+
+## [0.30.0] - 2026-12-21
+
 <!-- release: big -->
 
 ### Added
-- **Play in voice:** join a Discord voice channel and press it on the music player. Banada Bot plays your song
-  there, from where you were, and your own player pauses. Needs signing in.
+- Three new themes in Banada and Banada Panel: Hearth, Aurora and the light Daylight. Your current theme stays.
+- **Visits get an answer.** When your buddy has been to a friend's igloo, it comes home and tells you, and your friend
+  can wave back with one click. While a friend's buddy is over, yours stays up for it.
+- **Treats as gifts.** Send your buddy over with a sardine or a salmon for your friend, paid in shells, up to three a
+  week. Shells themselves never move between friends.
+- Both need the new site server and the new Banada on both ends.
 - **A new buddy's things open as it grows.** It starts with Snow Run, the Pantry and Igloo 21. Polar Pulse and Brick
   by Brick thaw after a few days together, and the Snow Market once it has grown up a stage. The buddy tells you when
   something opens. Buddies that are already here keep everything.
@@ -24,11 +36,19 @@ Semantic Versioning.
   keys with its next release.
 - The music player has a volume knob: drag it, scroll over it or use the arrow keys. It turns the player's volume
   in Windows' volume mixer.
+- Banada Admin marks friends who have the same name as another friend.
 - **More lights for your igloo** in the Snow Market: paper lanterns, aurora lights and icicle lights for the dome
   (one set out at a time, String lights included), and path lamps by the door, which go with any of them. With more
   on the stall, how many things rest each Monday now varies.
+- **Your buddy picks things up as it grows.** Between its stages come four little moments: a new habit, a few new things to
+  say, a keepsake on its page and a mark on its growing-up line.
+- **A new Snow Market thing every month.** From December: a paper star for the top of the igloo, a little ice rink, a snow
+  mailbox, a kite, snowdrops and a campfire. This month's has its own card at the top of the market. Three things fit on
+  the ground by the igloo at once; setting out a fourth brings the oldest inside.
 
 ### Changed
+- Refreshed Sleepy Bear and B logos and icons.
+- Outlines and progress lines in the Igloo and Dark themes are brighter, so they are easier to see.
 - The buddy's page has three tabs: Today, Collection and About.
 - The "Mini-games" entry in the sidebar is now your buddy's name. It opens the buddy's page, with the games, the
   Pantry and the Snow Market from there.
@@ -40,6 +60,10 @@ Semantic Versioning.
 - Brick by Brick's rounds are now called Winters, and Lantern row is now Lantern path.
 - "Let buddies visit" moved to What friends can see in Settings.
 - Clearer words on Snow Run's page, under Request help, at the hatch and before the first question.
+- WinUtil now uses a version that has been checked for Banada. Newer versions arrive with a Banada update.
+- Banada keeps to the newest pack list it has seen.
+- **Your buddy is awake when everything is up to date.** It potters about by the igloo (looks around, pokes the snow, hops,
+  wanders off and back, looks up), and sleeps only late at night or when you have been away from the window a while. With a friend's buddy visiting it stays up and keeps to its own spot.
 
 ### Fixed
 - Home with a friend around: a friend who just came in stands beside your buddy instead of behind it, the speech tag

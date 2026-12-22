@@ -123,15 +123,15 @@ fn button(ui: &mut egui::Ui, rect: Rect, icon: Icon, label: &str, enabled: bool,
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     let play = matches!(icon, Icon::Play | Icon::Pause);
     let color = if !enabled {
-        kit::MUTED.gamma_multiply(0.4)
+        kit::pal::muted().gamma_multiply(0.4)
     } else if on {
         kit::accent()
     } else if response.hovered() {
-        kit::TEXT
+        kit::pal::text()
     } else if play {
         kit::accent()
     } else {
-        kit::MUTED
+        kit::pal::muted()
     };
     let painter = ui.painter();
     // Play is the one that matters here: a ring round it.
@@ -162,7 +162,7 @@ fn voice_button(ui: &mut egui::Ui, rect: Rect, busy: bool) -> bool {
     let id = ui.scope_id().with("player-voice");
     let response = ui.interact(rect, id, if busy { Sense::hover() } else { Sense::click() });
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !busy, "Play in voice"));
-    let color = if busy { kit::MUTED.gamma_multiply(0.4) } else { kit::accent() };
+    let color = if busy { kit::pal::muted().gamma_multiply(0.4) } else { kit::accent() };
     let painter = ui.painter();
     if response.hovered() && !busy {
         painter.rect_filled(rect, rect.height() / 2.0, kit::look().hover);
@@ -277,11 +277,11 @@ impl Player {
         self.turning = response.dragged().then_some(level);
 
         let color = if !enabled {
-            kit::MUTED.gamma_multiply(0.4)
+            kit::pal::muted().gamma_multiply(0.4)
         } else if response.hovered() || response.dragged() {
-            kit::TEXT
+            kit::pal::text()
         } else {
-            kit::MUTED
+            kit::pal::muted()
         };
         let painter = ui.painter();
         let (center, radius) = (rect.center(), rect.width() / 2.0 - 3.0);
@@ -298,7 +298,7 @@ impl Player {
         }
         let percent = media::percent(level);
         if let (Some(figures), true) = (figures, enabled) {
-            painter.text(figures.right_center(), Align2::RIGHT_CENTER, format!("{percent}%"), kit::mono(11.0), kit::MUTED);
+            painter.text(figures.right_center(), Align2::RIGHT_CENTER, format!("{percent}%"), kit::mono(11.0), kit::pal::muted());
         }
         response.widget_info(|| egui::WidgetInfo::slider(enabled, f64::from(percent), "Volume"));
         if enabled {
@@ -337,10 +337,10 @@ impl Player {
         let note = self.voice.and_then(|v| v.note);
         let under = note.unwrap_or(&track.artist);
         let top = if under.is_empty() { rect.center().y - 9.0 } else { rect.top() + 7.0 };
-        kit::paint::text_elided(painter, pos2(rect.left(), top), &track.title, kit::text_strong(14.0), kit::TEXT, rect.width());
+        kit::paint::text_elided(painter, pos2(rect.left(), top), &track.title, kit::text_strong(14.0), kit::pal::text(), rect.width());
         if !under.is_empty() {
             let below = pos2(rect.left(), rect.top() + 27.0);
-            let color = if note.is_some() { kit::accent() } else { kit::MUTED };
+            let color = if note.is_some() { kit::accent() } else { kit::pal::muted() };
             kit::paint::text_elided(painter, below, under, kit::text(12.5), color, rect.width());
         }
         // Read out as one line, and in full when a name is cut off.
@@ -394,8 +394,8 @@ impl Player {
             }
             response.on_hover_cursor(egui::CursorIcon::PointingHand);
         }
-        painter.text(pos2(line.left() - space::S, y), Align2::RIGHT_CENTER, clock(at), kit::mono(11.0), kit::MUTED);
-        painter.text(pos2(line.right() + space::S, y), Align2::LEFT_CENTER, clock(time.length), kit::mono(11.0), kit::MUTED);
+        painter.text(pos2(line.left() - space::S, y), Align2::RIGHT_CENTER, clock(at), kit::mono(11.0), kit::pal::muted());
+        painter.text(pos2(line.right() + space::S, y), Align2::LEFT_CENTER, clock(time.length), kit::mono(11.0), kit::pal::muted());
         pressed
     }
 }
@@ -551,7 +551,7 @@ mod tests {
     fn the_buttons_work_on_what_plays_here() {
         use crate::services::media::Media;
         let mut media = Media::default();
-        media.listen(true, || Box::new(|| {}));
+        media.listen(true, false, || Box::new(|| {}));
         let wait = |ms| std::thread::sleep(Duration::from_millis(ms));
         wait(3000);
         let Some(first) = media.track() else {

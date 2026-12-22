@@ -6,21 +6,26 @@
 //! pause, skip and so on when a button of its music player is pressed, from a
 //! thread of its own, and only while the window is open and a switch allows it
 //! (`Settings::skip_buddy_dance`, `Settings::skip_player`). Nothing of it is
-//! saved, logged or sent anywhere, but for one thing: pressing "Play in voice"
-//! sends that song to Banada Bot (`services::voice`). If Windows won't tell,
-//! nothing is playing.
+//! saved or logged, and nothing is sent anywhere but in two cases. Pressing
+//! "Play in voice" sends that song to Banada Bot (`services::voice`). A player
+//! who opted in to show friends their song (`Settings::share_song`) is listened
+//! to in the tray too, and the title and artist go with the buddy's card. If
+//! Windows won't tell, nothing is playing.
 //!
 //! That list has no volume. The player's volume is its own line in Windows'
 //! volume mixer (`mixer`), found by the programs that run under its name.
 
 use std::{
     sync::{
+        atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, Sender},
         Arc, Mutex, PoisonError,
     },
     thread,
     time::{Duration, Instant},
 };
+
+use banada_core::song::Song;
 
 /// How often to look.
 const LOOK: Duration = Duration::from_secs(2);
@@ -37,6 +42,9 @@ const STALE: Duration = Duration::from_secs(20);
 pub struct Playing {
     pub title: String,
     pub artist: String,
+    /// Surely music, so friends may be told (`Media::song`): stricter than
+    /// what is good enough to dance to.
+    pub tellable: bool,
 }
 
 impl Playing {
@@ -47,12 +55,23 @@ impl Playing {
         // A browser says the same of any video, with the channel as the
         // artist. Only music sites also name an album.
         let song = !title.is_empty() && !artist.is_empty() && (!is_browser(app) || !album.trim().is_empty());
-        if song { Playing { title, artist } } else { Playing::default() }
+        // Chat apps, video players and browsers missing from the list can name
+        // a title and an artist too: an album or a known music player tells.
+        let tellable = !album.trim().is_empty() || is_music_app(app);
+        if song { Playing { title, artist, tellable } } else { Playing::default() }
     }
 
     pub fn is_song(&self) -> bool {
         !self.title.is_empty()
     }
+}
+
+#[cfg_attr(not(windows), allow(dead_code))] // only Windows uses it
+fn is_music_app(app: &str) -> bool {
+    let app = app.to_lowercase();
+    ["spotify", "applemusic", "itunes", "tidal", "deezer", "foobar2000", "musicbee", "aimp", "winamp", "mediamonkey", "amazon music", "amazonmusic", "youtube music"]
+        .iter()
+        .any(|m| app.contains(m))
 }
 
 #[cfg_attr(not(windows), allow(dead_code))] // only Windows uses it
@@ -211,6 +230,8 @@ pub enum Command {
     Seek(Duration),
     /// 0 to 1.
     Volume(f32),
+    /// Only look again, at once.
+    Look,
 }
 
 impl Command {
@@ -224,6 +245,7 @@ impl Command {
             Command::Repeat(_) => can.repeat,
             Command::Seek(_) => can.seek,
             Command::Volume(_) => track.volume.is_some(),
+            Command::Look => false,
         }
     }
 
@@ -236,7 +258,7 @@ impl Command {
             Command::Shuffle(on) => track.shuffle = on,
             Command::Repeat(mode) => track.repeat = mode,
             Command::Volume(level) => track.volume = Some(level.clamp(0.0, 1.0)),
-            Command::Previous | Command::Next | Command::Seek(_) => {}
+            Command::Previous | Command::Next | Command::Seek(_) | Command::Look => {}
         }
         if let Some(time) = &mut track.time {
             time.position = match self {
@@ -289,6 +311,8 @@ struct Ears {
     ask: Sender<Command>,
     /// Of this thread only: one that hung can't talk into a later one's.
     heard: Arc<Mutex<Heard>>,
+    /// Only what plays is wanted, not the music player's picture and volume.
+    quiet: Arc<AtomicBool>,
 }
 
 #[derive(Default)]
@@ -299,23 +323,42 @@ pub struct Media {
 }
 
 impl Media {
-    /// Listen, or stop listening. Cheap to call every frame. `wake` makes what
+    /// Listen, or stop listening. Cheap to call every frame. `quiet`: the
+    /// window is hidden, so there is no music player to fill. `wake` makes what
     /// is called when something else plays than before.
-    pub fn listen(&mut self, on: bool, wake: impl FnOnce() -> Box<dyn Fn() + Send>) {
+    pub fn listen(&mut self, on: bool, quiet: bool, wake: impl FnOnce() -> Box<dyn Fn() + Send>) {
         if !on || self.made_up.is_some() {
             self.ears = None;
         } else if self.ears.is_none() {
             let (ask, asked) = mpsc::channel();
             let heard = Arc::new(Mutex::new(Heard { found: Found::default(), at: Instant::now() }));
             let (tell, wake) = (heard.clone(), wake());
-            let _ = thread::Builder::new().name("media".into()).spawn(move || run(&asked, &tell, &*wake));
-            self.ears = Some(Ears { ask, heard });
+            let hush = Arc::new(AtomicBool::new(quiet));
+            let hushed = hush.clone();
+            let _ = thread::Builder::new().name("media".into()).spawn(move || run(&asked, &tell, &hushed, &*wake));
+            self.ears = Some(Ears { ask, heard, quiet: hush });
+        }
+        if let Some(ears) = &self.ears {
+            if ears.quiet.swap(quiet, Ordering::Relaxed) && !quiet {
+                // The music player is wanted again: look now.
+                let _ = ears.ask.send(Command::Look);
+            }
         }
     }
 
     pub fn playing(&self) -> Option<Playing> {
         let heard = self.ears.as_ref()?.heard.lock().unwrap_or_else(PoisonError::into_inner);
         heard.found.playing.clone().filter(|_| heard.at.elapsed() < STALE)
+    }
+
+    /// What plays, as friends would be told it (`core::song`). A made-up song
+    /// counts, for pictures.
+    pub fn song(&self) -> Option<Song> {
+        let (title, artist) = match &self.made_up {
+            Some(track) => track.playing.then(|| (track.title.clone(), track.artist.clone()))?,
+            None => self.playing().filter(|p| p.is_song() && p.tellable).map(|p| (p.title, p.artist))?,
+        };
+        Some(Song { title, artist })
     }
 
     pub fn track(&self) -> Option<Track> {
@@ -355,13 +398,14 @@ impl Media {
     }
 }
 
-fn run(asked: &Receiver<Command>, heard: &Mutex<Heard>, wake: &dyn Fn()) {
+fn run(asked: &Receiver<Command>, heard: &Mutex<Heard>, quiet: &AtomicBool, wake: &dyn Fn()) {
     #[allow(clippy::default_constructed_unit_structs)] // it is only a unit struct off Windows
     let mut look = look::Look::default();
     let mut wait = LOOK;
     let mut missed = false;
+    let mut silent = false;
     loop {
-        let mut found = look.now();
+        let mut found = look.now(quiet.load(Ordering::Relaxed));
         let changed = {
             let mut heard = heard.lock().unwrap_or_else(PoisonError::into_inner);
             // Between two songs some players say nothing for a moment: one
@@ -370,6 +414,13 @@ fn run(asked: &Receiver<Command>, heard: &Mutex<Heard>, wake: &dyn Fn()) {
                 missed = false;
             } else if heard.found.track.is_some() && !std::mem::replace(&mut missed, true) {
                 found.track = heard.found.track.clone();
+            }
+            // Nor does it stop the dancing, or take the song from friends.
+            let song = |p: &Option<Playing>| p.as_ref().is_some_and(Playing::is_song);
+            if song(&found.playing) {
+                silent = false;
+            } else if song(&heard.found.playing) && !std::mem::replace(&mut silent, true) {
+                found.playing = heard.found.playing.clone();
             }
             let now = Instant::now();
             let same = match (&heard.found.track, &found.track) {
@@ -417,7 +468,7 @@ mod look {
                 GlobalSystemMediaTransportControlsSessionMediaProperties as About,
                 GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
             },
-            MediaPlaybackAutoRepeatMode as Mode,
+            MediaPlaybackAutoRepeatMode as Mode, MediaPlaybackType as Kind,
         },
         Storage::Streams::DataReader,
     };
@@ -445,8 +496,8 @@ mod look {
     }
 
     impl Look {
-        pub fn now(&mut self) -> Found {
-            let found = self.ask();
+        pub fn now(&mut self, quiet: bool) -> Found {
+            let found = self.ask(quiet);
             if found.is_err() {
                 // Start afresh the next time.
                 (self.manager, self.shown) = (None, None);
@@ -454,7 +505,7 @@ mod look {
             found.unwrap_or_default()
         }
 
-        fn ask(&mut self) -> Result<Found> {
+        fn ask(&mut self, quiet: bool) -> Result<Found> {
             let manager = match &self.manager {
                 Some(manager) => manager.clone(),
                 None => self.manager.insert(Manager::RequestAsync()?.join()?).clone(),
@@ -474,11 +525,12 @@ mod look {
                 None => Default::default(),
             };
             let app = words(session.SourceAppUserModelId());
-            let playing = dances.then(|| Playing::new(&app, &title, &artist, &album));
+            let video = session.GetPlaybackInfo().and_then(|i| i.PlaybackType()).and_then(|k| k.Value()).is_ok_and(|k| k == Kind::Video);
+            let playing = dances.then(|| Playing::new(&app, &title, &artist, &album)).map(|p| Playing { tellable: p.tellable && !video, ..p });
             let title = one_line(&title);
             let track = match &about {
                 // Without a title there is nothing to show.
-                Some(about) if !title.is_empty() => {
+                Some(about) if !title.is_empty() && !quiet => {
                     let artist = one_line(if artist.trim().is_empty() { &album_artist } else { &artist });
                     let art = self.art(format!("{app}\n{title}\n{artist}\n{album}"), about);
                     let mut track = self.track(&session, title, artist, art, dances)?;
@@ -555,6 +607,7 @@ mod look {
             // next look shows what really happened.
             let asked = match command {
                 Command::Volume(level) => return mixer::set_volume(&self.app, level),
+                Command::Look => return,
                 Command::PlayPause => session.TryTogglePlayPauseAsync(),
                 Command::Pause => session.TryPauseAsync(),
                 Command::Previous => session.TrySkipPreviousAsync(),
@@ -679,7 +732,7 @@ mod look {
     pub struct Look;
 
     impl Look {
-        pub fn now(&mut self) -> super::Found {
+        pub fn now(&mut self, _: bool) -> super::Found {
             super::Found::default()
         }
 
@@ -702,6 +755,14 @@ mod tests {
     }
 
     #[test]
+    fn only_music_is_told_to_friends() {
+        let told = |app, album| Playing::new(app, "Night Drive", "The Floes", album).tellable;
+        assert!(told("Spotify.exe", "") && told("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", ""));
+        assert!(told("Chrome", "Long Roads"));
+        assert!(!told("Discord.exe", "") && !told("Arc.exe", "") && !told("zen.exe", "") && !told("vlc.exe", ""));
+    }
+
+    #[test]
     fn titles_are_tidied() {
         let title = |t| Playing::new("Spotify.exe", t, "The Floes", "").title;
         assert_eq!(title("Night Drive (feat. Someone) - Remastered 2011"), "Night Drive");
@@ -715,7 +776,7 @@ mod tests {
     #[test]
     fn it_only_listens_while_it_may() {
         let mut media = Media::default();
-        media.listen(false, || unreachable!("no thread while it is off"));
+        media.listen(false, false, || unreachable!("no thread while it is off"));
         assert_eq!(media.playing(), None);
     }
 
@@ -819,7 +880,7 @@ mod tests {
     fn what_plays_here() {
         #[allow(clippy::default_constructed_unit_structs)]
         let mut look = look::Look::default();
-        let found = look.now();
+        let found = look.now(false);
         println!("{:?}\n{:#?}", found.playing, found.track);
     }
 
@@ -830,13 +891,13 @@ mod tests {
     fn the_volume_is_the_mixers() {
         #[allow(clippy::default_constructed_unit_structs)]
         let mut look = look::Look::default();
-        let mut level = || look.now().track.and_then(|t| t.volume).map(|v| (percent(v), v));
+        let mut level = || look.now(false).track.and_then(|t| t.volume).map(|v| (percent(v), v));
         let (was, exact) = level().expect("no player with a line in the mixer");
         let to = if was > 0 { exact - 0.01 } else { 0.01 };
         look.press(Command::Volume(to));
-        let got = look.now().track.and_then(|t| t.volume);
+        let got = look.now(false).track.and_then(|t| t.volume);
         look.press(Command::Volume(exact));
-        let back = look.now().track.and_then(|t| t.volume);
+        let back = look.now(false).track.and_then(|t| t.volume);
         println!("volume {was}% -> {got:?} -> {back:?}");
         assert_eq!(got.map(percent), Some(percent(to)));
         assert_eq!(back.map(percent), Some(was));

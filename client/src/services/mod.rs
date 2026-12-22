@@ -48,6 +48,15 @@ const CONTENT_KEY: &str = match option_env!("BANADA_TEST_CONTENT_PUBKEY") {
     None => include_str!("../../content_pubkey.txt"),
 };
 
+/// When the newest pack list this build knows of was published
+/// (`Catalog::issued`; 0: none): anything older is refused, also on a PC that
+/// never saw a list. `scripts/release-now.ps1` writes it.
+const CONTENT_FLOOR: &str = include_str!("../../content_floor.txt");
+
+fn content_floor() -> Option<u64> {
+    CONTENT_FLOOR.trim().parse().ok()
+}
+
 /// The label sent with requests to Banada's own site (`None` until it is
 /// made at startup). The id always goes: it is what lets this PC in when the
 /// owner turns access control on. The player's switch only adds "don't log me".
@@ -85,7 +94,7 @@ pub(crate) fn client_id() -> Option<banada_core::identity::ClientId> {
 /// (`saved\`), for `server_for_lists`.
 pub fn server() -> banada_core::error::Result<banada_core::net::Server> {
     let key = banada_core::signed::parse_key(CONTENT_KEY)?;
-    let mut server = banada_core::net::Server::new(SERVER_URL)?.verified(key);
+    let mut server = banada_core::net::Server::new(SERVER_URL)?.verified(key).not_before(content_floor().unwrap_or(0));
     if let Ok(dir) = dirs::data_dir() {
         server = server.saving_to(dir.join("saved"));
     }
@@ -99,6 +108,12 @@ pub fn server() -> banada_core::error::Result<banada_core::net::Server> {
 #[test]
 fn the_built_in_content_key_is_valid() {
     assert!(banada_core::signed::parse_key(CONTENT_KEY).is_ok());
+}
+
+#[cfg(test)]
+#[test]
+fn the_built_in_content_floor_is_a_number() {
+    assert!(content_floor().is_some());
 }
 
 /// Show a folder in Explorer. Only ever called with our own folders.

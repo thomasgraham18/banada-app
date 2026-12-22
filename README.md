@@ -40,7 +40,7 @@ every day, it should be a nice place to be. That is why there is an igloo, and w
   [RustDesk](https://github.com/rustdesk/rustdesk), a separate AGPL-3.0 program that Banada downloads
   when it is first needed.
 - **WinUtil built in.** [Chris Titus Tech's Windows Utility](https://github.com/ChrisTitusTech/winutil) (MIT)
-  with Banada's own page: install apps, tweak and fix Windows. Always his newest release, and nothing runs
+  with Banada's own page: install apps, tweak and fix Windows. A release of his that was checked for Banada, and nothing runs
   before the player has seen the whole list.
 - **Tools and file packs too.** Plain downloads go straight to a folder they choose.
 

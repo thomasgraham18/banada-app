@@ -149,6 +149,10 @@ pub struct BuddySave {
     pub met: Option<Met>,
     /// What it remembers of the player, for its small talk.
     pub memories: Memories,
+    /// The moments it has announced (`Moment::word`), and how many days
+    /// Banada had been opened at each.
+    pub moments_told: Vec<String>,
+    pub moment_days: Vec<u32>,
     /// What it was changed to since (the reroll, or the owner's editor).
     #[serde(skip_serializing_if = "Made::is_unset")]
     pub made: Made,
@@ -370,6 +374,8 @@ pub struct Settings {
     /// Opt-in: friends see what this PC last installed or updated
     /// ("Sam updated to 2.0.3"). Off until the player turns it on.
     pub share_pack_activity: bool,
+    /// Opt-in: friends see the song playing on this PC (`services::optins`).
+    pub share_song: bool,
     /// The newest pack installed or updated here: its name and version only.
     /// Sent to friends only while `share_pack_activity` is on.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -496,6 +502,7 @@ fn lenient(mut fields: serde_json::Map<String, serde_json::Value>) -> Settings {
         do_not_disturb: take(&mut fields, "do_not_disturb"),
         share_pc_card: take(&mut fields, "share_pc_card"),
         share_pack_activity: take(&mut fields, "share_pack_activity"),
+        share_song: take(&mut fields, "share_song"),
         pack_news: take(&mut fields, "pack_news"),
         discord_show_game: take(&mut fields, "discord_show_game"),
         optins_seen: take(&mut fields, "optins_seen"),
@@ -537,6 +544,8 @@ fn lenient_buddy(value: serde_json::Value) -> BuddySave {
         extra: read(take("extra")),
         bonus_week: read(take("bonus_week")),
         bonus_days: read(take("bonus_days")),
+        moments_told: read(take("moments_told")),
+        moment_days: read(take("moment_days")),
         today: read(take("today")),
         today_extra: read(take("today_extra")),
         today_played: read(take("today_played")),
@@ -736,7 +745,7 @@ mod tests {
         assert_eq!(load(&tmp.0), Loaded::Ok(s));
         // One from a newer version, or not a theme at all: only the theme
         // falls back.
-        for theme in [r#""aurora""#, "7", "null"] {
+        for theme in [r#""plaid""#, "7", "null"] {
             fs::write(tmp.0.join(FILE), format!(r#"{{"theme": {theme}, "last_page": "mods"}}"#)).unwrap();
             assert_eq!(load(&tmp.0), Loaded::Ok(Settings { last_page: "mods".into(), ..Settings::default() }));
         }
