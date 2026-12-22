@@ -43,8 +43,8 @@ impl Slow {
             return None;
         }
         let (mut out, mut borrow) = (Vec::new(), 0i8);
-        for i in 0..self.0.len() {
-            let mut d = self.0[i] as i8 - *other.0.get(i).unwrap_or(&0) as i8 - borrow;
+        for (i, digit) in self.0.iter().enumerate() {
+            let mut d = *digit as i8 - *other.0.get(i).unwrap_or(&0) as i8 - borrow;
             borrow = i8::from(d < 0);
             d += 10 * borrow;
             out.push(d as u8);

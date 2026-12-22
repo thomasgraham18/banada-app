@@ -210,7 +210,7 @@ pub fn frame(act: Act, t: f32) -> Frame {
             f.taker.lift = 0.45 * bump(go) - 0.35 * bump(span(t, 0.45, 0.95));
             f.taker.pose.scale = squash(0.2 * bump(span(t, 0.36, 0.52)));
             let down = ease(span(t, 0.45, 0.82));
-            f.taken.lift = -1.0 * down;
+            f.taken.lift = -down;
             f.taken.side = 0.3 * ease(span(t, 0.36, 0.5));
             f.taken.pose.angle = 0.25 * (span(t, 0.38, 0.8) * 4.0 * PI).sin();
             f.taken.pose.scale = Vec2::splat(1.0 - 0.25 * down);
