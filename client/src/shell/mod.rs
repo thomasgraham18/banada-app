@@ -590,7 +590,7 @@ impl App {
         // The bot has the song: this PC's player stops, so it isn't heard twice.
         if let Some(song) = self.voice.poll(ctx) {
             if self.media.track().is_some_and(|t| t.playing && t.title == song.title) {
-                self.media.send(Command::PlayPause);
+                self.media.send(Command::Pause);
             }
         }
         let settings = self.settings.get();

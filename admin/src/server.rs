@@ -1411,8 +1411,8 @@ fn answer_auth(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     (200, bytes)
 }
 
-/// `POST /account/minecraft`, `{"name": "Steve"}` or `{"name": null}`: a
-/// signed-in friend links their Minecraft account. Returns (status, body bytes).
+/// `POST /voice` ("Play in voice"): a signed-in friend's song, passed to the
+/// bot as theirs. Nothing of it is logged or kept.
 fn answer_voice(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     let reply = |request: tiny_http::Request, status: u16, text: &str| {
         let bytes = send(request, status, false, &error_headers(), Body::Text(text), shared);
@@ -1463,6 +1463,8 @@ fn answer_voice(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) 
     (200, bytes)
 }
 
+/// `POST /account/minecraft`, `{"name": "Steve"}` or `{"name": null}`: a
+/// signed-in friend links their Minecraft account. Returns (status, body bytes).
 fn answer_minecraft(mut request: tiny_http::Request, shared: &Shared) -> (u16, u64) {
     use crate::mojang::{self, LookupError};
     let reply = |request: tiny_http::Request, status: u16, text: &str| {

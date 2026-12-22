@@ -202,6 +202,8 @@ impl Track {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Command {
     PlayPause,
+    /// Only ever stops: a player already paused stays paused.
+    Pause,
     Previous,
     Next,
     Shuffle(bool),
@@ -215,7 +217,7 @@ impl Command {
     pub fn allowed(self, track: &Track) -> bool {
         let can = track.controls;
         match self {
-            Command::PlayPause => can.play_pause,
+            Command::PlayPause | Command::Pause => can.play_pause,
             Command::Previous => can.previous,
             Command::Next => can.next,
             Command::Shuffle(_) => can.shuffle,
@@ -230,6 +232,7 @@ impl Command {
         let position = track.position(now);
         match self {
             Command::PlayPause => track.playing = !track.playing,
+            Command::Pause => track.playing = false,
             Command::Shuffle(on) => track.shuffle = on,
             Command::Repeat(mode) => track.repeat = mode,
             Command::Volume(level) => track.volume = Some(level.clamp(0.0, 1.0)),
@@ -553,6 +556,7 @@ mod look {
             let asked = match command {
                 Command::Volume(level) => return mixer::set_volume(&self.app, level),
                 Command::PlayPause => session.TryTogglePlayPauseAsync(),
+                Command::Pause => session.TryPauseAsync(),
                 Command::Previous => session.TrySkipPreviousAsync(),
                 Command::Next => session.TrySkipNextAsync(),
                 Command::Shuffle(on) => session.TryChangeShuffleActiveAsync(on),
