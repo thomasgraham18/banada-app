@@ -88,6 +88,7 @@ pub enum Page {
     SnowRun,
     PolarPulse,
     Igloo21,
+    Holdem,
     Bricks,
     Pantry,
     SnowMarket,
@@ -399,6 +400,7 @@ impl App {
             Page::PolarPulse => "polar-pulse",
             Page::Igloo21 => "igloo-21",
             Page::Bricks => "brick-by-brick",
+            Page::Holdem => "igloo-holdem",
             Page::Pantry => "pantry",
             Page::SnowMarket => "snow-market",
             Page::Feature(i) => self.features[i].id(),
@@ -417,6 +419,7 @@ impl App {
             "polar-pulse" => Some(Page::PolarPulse),
             "igloo-21" => Some(Page::Igloo21),
             "brick-by-brick" => Some(Page::Bricks),
+            "igloo-holdem" => Some(Page::Holdem),
             "pantry" => Some(Page::Pantry),
             "snow-market" => Some(Page::SnowMarket),
             _ => self.features.iter().position(|f| f.id() == id).map(Page::Feature),
@@ -444,7 +447,7 @@ impl App {
         if page == Page::Settings {
             if self.updates.available().is_some() {
                 self.settings_tab = settings_page::Tab::Updates;
-            } else if self.page == Page::Igloo21 {
+            } else if matches!(self.page, Page::Igloo21 | Page::Holdem) {
                 self.settings_tab = settings_page::Tab::Friends;
             }
         }
@@ -757,7 +760,9 @@ impl App {
         if self.buddy.take_told_home() {
             self.games.igloo.update(|i| i.home_line = None);
         }
-        self.buddy.visited(&visits::feats(self.games.igloo.get()), &mut self.settings, &mut self.notes);
+        let save = self.games.igloo.get();
+        let feats = [visits::feats(save), crate::games::holdem::feats(save)].concat();
+        self.buddy.visited(&feats, &mut self.settings, &mut self.notes);
         let open = !self.hidden && !self.settings.get().skip_visits && !ctx.input(|i| i.viewport().minimized.unwrap_or(false));
         if let Some(wait) = self.visitor_time.tick(Instant::now(), open, &mut self.games.igloo) {
             ctx.request_repaint_after(wait);
@@ -1222,7 +1227,7 @@ fn nav_rows(entries: &[Entry], open: impl Fn(Group) -> bool, current: Page) -> V
 
 /// A page of the buddy's games and shops.
 fn is_game(page: Page) -> bool {
-    matches!(page, Page::PolarPulse | Page::Igloo21 | Page::SnowRun | Page::Bricks | Page::Pantry | Page::SnowMarket)
+    matches!(page, Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::SnowRun | Page::Bricks | Page::Pantry | Page::SnowMarket)
 }
 
 /// Is `current` the page of this sidebar entry? The buddy's entry stays lit on
@@ -1368,12 +1373,12 @@ impl eframe::App for App {
             return;
         }
         // Keys, clicks or the mouse moving on a game is playing with the buddy.
-        if matches!(self.page, Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Bricks)
+        if matches!(self.page, Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks)
             && ui.input(|i| i.focused && !i.events.is_empty())
         {
             self.buddy.at_play(&mut self.settings, &mut self.notes);
         }
-        if matches!(self.page, Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Bricks | Page::Pantry | Page::SnowMarket) && !buddy::has_buddy(self.settings.get()) {
+        if matches!(self.page, Page::Buddy | Page::SnowRun | Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Pantry | Page::SnowMarket) && !buddy::has_buddy(self.settings.get()) {
             self.go(Page::Home);
         }
         // A game or shop that has not opened yet (the page open last time).
@@ -1532,7 +1537,7 @@ impl eframe::App for App {
             Page::Settings => settings_page::show(ui, &mut cx, settings_tab, updates, content, report, account, desk_away),
             Page::Buddy => nav = buddy.page(ui, cx.settings, friends.others(), friends.taken_if_heard(), games.igloo.get(), shelf, &|visit| friends.waving(visit)).or(nav),
             Page::SnowRun => nav = snow_run.show(ui, cx.settings, server_asleep, friends.others(), games.igloo.get().uses(kit::Item::RunTrail)).or(nav),
-            Page::PolarPulse | Page::Igloo21 | Page::Bricks | Page::Pantry | Page::SnowMarket => {
+            Page::PolarPulse | Page::Igloo21 | Page::Holdem | Page::Bricks | Page::Pantry | Page::SnowMarket => {
                 let moves = buddy.moves();
                 nav = games.show(page, ui, cx.settings, friends.others(), friends.rides(), cx.notes, moves).or(nav);
             }

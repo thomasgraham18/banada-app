@@ -985,7 +985,7 @@ fn card_size(height: f32) -> Vec2 {
 }
 
 /// A card, or its back. Small ones show only rank and suit, so both are read.
-fn paint_card(painter: &Painter, rect: Rect, card: Option<Card>, aurora: bool, dim: bool) {
+pub(super) fn paint_card(painter: &Painter, rect: Rect, card: Option<Card>, aurora: bool, dim: bool) {
     let Some(card) = card else {
         return igloo_art::paint_card_back(painter, rect, aurora, Default::default());
     };

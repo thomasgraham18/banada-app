@@ -7,6 +7,7 @@ mod bricks;
 mod cards;
 mod daily;
 mod friends_table;
+mod holdem;
 mod market;
 mod pantry;
 mod pulse;
@@ -47,6 +48,7 @@ pub struct Games {
     cards: cards::Cards,
     pulse: pulse::Pulse,
     bricks: bricks::Bricks,
+    holdem: holdem::Holdem,
     /// The village's use-once things (`App::poll` moves it along).
     pub village: crate::services::village::Village,
     /// The player's crown, for the friends' table.
@@ -80,7 +82,7 @@ impl Games {
         if settings.get().buddy.wear.is_some_and(|w| !igloo.get().owned.contains(&w)) {
             settings.update(|s| s.buddy.wear = None);
         }
-        Games { igloo, happy: false, pantry: Default::default(), market: Default::default(), cards: Default::default(), pulse: Default::default(), bricks: Default::default(), village: Default::default(), crown: false }
+        Games { igloo, happy: false, pantry: Default::default(), market: Default::default(), cards: Default::default(), pulse: Default::default(), bricks: Default::default(), holdem: Default::default(), village: Default::default(), crown: false }
     }
 
     /// The owner's buddy wipe (`Igloo::wipe`): the pages start afresh too.
@@ -92,6 +94,7 @@ impl Games {
         self.cards = Default::default();
         self.pulse = Default::default();
         self.bricks = Default::default();
+        self.holdem = Default::default();
     }
 
     /// Banada went to the tray: Brick by Brick's crew is on its own, and
@@ -163,6 +166,7 @@ impl Games {
             }
             Page::Igloo21 => self.cards.left(),
             Page::Bricks => self.bricks.left(),
+            Page::Holdem => self.holdem.left(),
             _ => {}
         }
     }
@@ -179,6 +183,7 @@ impl Games {
             Page::SnowMarket => self.market.show(ui, &mut desk),
             Page::Igloo21 => self.cards.show(ui, &mut desk, friends, self.crown),
             Page::Bricks => self.bricks.show(ui, &mut desk, friends),
+            Page::Holdem => self.holdem.show(ui, &mut desk, friends),
             _ => self.pulse.show(ui, &mut desk, friends, rides),
         }
     }
@@ -271,8 +276,23 @@ impl Games {
         let days = settings.get().buddy.days;
         let bricks = self.bricks.preview(&words, &mut self.igloo, days).then_some(Page::Bricks);
         let hands = words.iter().any(|w| w.starts_with("hands-") || w.starts_with("table-")).then_some(Page::Igloo21);
-        bricks.or(hands).or_else(|| words.contains(&"market").then_some(Page::SnowMarket))
+        let mut poker = None;
+        for state in words.iter().filter_map(|w| w.strip_prefix("poker-")) {
+            self.holdem.preview(state, &mut self.igloo, settings, friends);
+            poker = Some(Page::Holdem);
+        }
+        bricks.or(hands).or(poker).or_else(|| words.contains(&"market").then_some(Page::SnowMarket))
     }
+
+    /// UI testing: `do poker <state>` (`Holdem::preview`).
+    #[cfg(feature = "ui-testing")]
+    pub fn test_holdem(&mut self, state: &str, settings: &mut SettingsStore, friends: &mut crate::services::friends::Friends) {
+        self.holdem.preview(state, &mut self.igloo, settings, friends);
+    }
+
+    /// The states `do poker` knows.
+    #[cfg(feature = "ui-testing")]
+    pub const HOLDEM_STATES: [&'static str; 6] = holdem::STATES;
 
     /// UI testing: `do table <state>` (`Cards::show_table`).
     #[cfg(feature = "ui-testing")]
@@ -374,9 +394,10 @@ pub use market::{name_frame, trail};
 
 /// The pages the buddy's things are on, in the order the menu lists them
 /// after the buddy itself.
-pub const PLACES: [(Page, &str, &str); 6] = [
+pub const PLACES: [(Page, &str, &str); 7] = [
     (Page::PolarPulse, "Polar Pulse", "A music run over the ice"),
     (Page::Igloo21, "Igloo 21", "Cards with the Old Walrus"),
+    (Page::Holdem, "Igloo Hold'em", "Poker with your buddies"),
     (Page::SnowRun, "Snow Run", "A slide for fish"),
     (Page::Bricks, "Brick by Brick", "Bricks and a village"),
     (Page::Pantry, "Pantry", "Treats and tricks"),
@@ -580,7 +601,7 @@ mod tests {
                 assert_eq!(games.igloo.get().owned.len(), Item::ALL.len());
             }
             for size in [vec2(700.0, 600.0), vec2(1300.0, 900.0)] {
-                for page in [Page::Pantry, Page::SnowMarket, Page::Igloo21, Page::PolarPulse, Page::Bricks] {
+                for page in [Page::Pantry, Page::SnowMarket, Page::Igloo21, Page::Holdem, Page::PolarPulse, Page::Bricks] {
                     for _ in 0..3 {
                         let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), ..Default::default() };
                         let mut out = ctx.run_ui(input, |ui| {

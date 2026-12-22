@@ -9,6 +9,8 @@ use banada_core::{
 
 use super::save::{Held, IglooSave, Today};
 
+pub mod holdem;
+
 pub const DAILY: u32 = 20;
 /// Instead of `DAILY` on a new buddy's first day.
 pub const WELCOME: u32 = 100;

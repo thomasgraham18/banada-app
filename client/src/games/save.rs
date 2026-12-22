@@ -29,6 +29,7 @@ use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 use super::{
     blackjack::Table,
     bricks::BrickSave,
+    holdem::PokerSave,
     pulse::world::Run,
     village::VillageSave,
     visits::{Entry, Guest},
@@ -69,6 +70,8 @@ pub struct Today {
     pub wished: bool,
     /// Bonuses of the friends' table.
     pub table_bonuses: u32,
+    /// Today's first solo game of Igloo Hold'em was counted.
+    pub poker_solo: bool,
 }
 
 /// The shells put down on one round of the friends' table, out of the purse
@@ -157,6 +160,8 @@ pub struct IglooSave {
     pub visited: Vec<String>,
     /// Brick by Brick.
     pub bricks: BrickSave,
+    /// Igloo Hold'em.
+    pub poker: PokerSave,
     /// The village decorations on Home.
     pub village: VillageSave,
     /// Sardines from the fishing hut in `week`.
@@ -342,6 +347,7 @@ impl Igloo {
         let mut new = IglooSave { gifts: save.gifts.clone(), visits: save.visits.clone(), hands_paid: save.hands_paid, last_paid: save.last_paid, muted: save.muted, edited: save.edited, ..IglooSave::default() };
         // What the village built is everybody's: it stays.
         new.village.built = save.village.built.clone();
+        new.poker = save.poker.after_wipe(everything);
         if !everything {
             new = IglooSave {
                 village: save.village.clone(),
