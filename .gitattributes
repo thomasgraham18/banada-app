@@ -4,3 +4,5 @@ example-server/blobs/** binary
 example-mock/** binary
 assets/icon/*.rgba binary
 assets/icon/*.bmp binary
+# A save as Banada wrote it, sealed byte for byte.
+client/src/games/save/*.json -text
