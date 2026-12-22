@@ -271,12 +271,12 @@ impl SnowRun {
                     |ui| {
                         ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
                             ui.add_space(space::M);
-                            kit::mono_label(ui, &format!("{:04} m", self.world.metres()), 22.0, kit::WARM_WHITE, 0.14);
-                            kit::mono_label(ui, &format!("Fish {:02} · best {}", self.world.fish, metres(best)), 12.0, kit::MUTED, 0.14);
+                            kit::mono_label(ui, &format!("{:04} m", self.world.metres()), 22.0, kit::pal::warm_white(), 0.14);
+                            kit::mono_label(ui, &format!("Fish {:02} · best {}", self.world.fish, metres(best)), 12.0, kit::pal::muted(), 0.14);
                         });
                     },
                 );
-                nav = super::games::games_row(ui, Page::SnowRun);
+                nav = super::games::games_row(ui, Page::SnowRun, buddy::Opened::of(&settings.get().buddy), &settings.get().buddy.name);
                 ui.add_space(space::M);
                 let width = ui.available_width().min(SCENE.x);
                 let (rect, response) = ui.allocate_exact_size(vec2(width, width * SCENE.y / SCENE.x), Sense::click_and_drag());
@@ -482,16 +482,23 @@ fn words(ui: &mut egui::Ui, settings: &SettingsStore, dressed: Dressed, friends:
                 "Space to hop the ice spikes, hold to belly-slide under icicles. Fish add to your score, and 25 of them \
                  are a sardine for the Pantry (3 a day). You pass an igloo door every 250 m, and the night gets faster.",
             ),
-            (
-                "Or Polar Pulse?",
-                "Snow Run goes on until you hit something. Polar Pulse has levels set to music, with a friends' board for each Night.",
-            ),
+            if buddy::Opened::of(&settings.get().buddy).has(Page::PolarPulse) {
+                (
+                    "Or Polar Pulse?",
+                    "Snow Run goes on until you hit something. Polar Pulse has levels set to music, with a friends' board for each Night.",
+                )
+            } else {
+                (
+                    "Later",
+                    "Snow Run goes on until you hit something, and friends' best slides are on the board. Polar Pulse, with levels set to music, thaws in a few days.",
+                )
+            },
         ]) {
             kit::eyebrow(ui, title);
             ui.add_space(space::XS);
             // Columns stretch their text to both edges unless told not to.
             ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                ui.label(RichText::new(body).font(text(14.0)).color(kit::TEXT));
+                ui.label(RichText::new(body).font(text(14.0)).color(kit::pal::text()));
             });
         }
         let ui = &mut columns[2];
@@ -499,7 +506,7 @@ fn words(ui: &mut egui::Ui, settings: &SettingsStore, dressed: Dressed, friends:
         ui.spacing_mut().item_spacing.y = 0.0;
         for (name, buddy, best) in buddy::lineup::board(dressed, settings.get().buddy.best, friends) {
             let width = ui.available_width();
-            buddy::lineup::board_row(ui, width, &name, &buddy, &metres(best), kit::WARM_WHITE);
+            buddy::lineup::board_row(ui, width, &name, &buddy, &metres(best), kit::pal::warm_white());
         }
     });
 }

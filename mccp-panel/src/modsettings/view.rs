@@ -33,7 +33,7 @@ pub(super) fn running_note(ui: &mut egui::Ui, restart_needed: bool, can_restart:
                 ui,
                 "The server is running. Most mods read their settings only when it starts, and some \
                  write their file again when it stops, which can undo a change made now.",
-                AMBER,
+                kit::pal::amber(),
             );
         },
         |ui| restart_needed && outline_button(ui, "Restart server", can_restart),
@@ -68,9 +68,9 @@ pub(super) fn mod_list(ui: &mut egui::Ui, groups: &[Group], open: Option<&Config
         ui.painter().rect_filled(rect, 6.0, fill);
         let inner = egui::UiBuilder::new().max_rect(rect.shrink2(egui::vec2(10.0, 0.0))).layout(Layout::right_to_left(Align::Center));
         let mut inner = ui.new_child(inner);
-        inner.add(egui::Label::new(RichText::new(count.to_string()).font(mono(11.0)).color(MUTED)).selectable(false));
+        inner.add(egui::Label::new(RichText::new(count.to_string()).font(mono(11.0)).color(kit::pal::muted())).selectable(false));
         inner.with_layout(Layout::left_to_right(Align::Center), |ui| {
-            let color = if chosen { accent() } else { TEXT };
+            let color = if chosen { accent() } else { kit::pal::text() };
             ui.add(egui::Label::new(RichText::new(&g.group.name).color(color)).truncate().selectable(false));
         });
         if response.hovered() {
@@ -83,7 +83,7 @@ pub(super) fn mod_list(ui: &mut egui::Ui, groups: &[Group], open: Option<&Config
         }
     }
     if !any {
-        note(ui, "No setting matches.", MUTED);
+        note(ui, "No setting matches.", kit::pal::muted());
     }
     pick
 }
@@ -91,7 +91,7 @@ pub(super) fn mod_list(ui: &mut egui::Ui, groups: &[Group], open: Option<&Config
 /// One word in a row to pick from.
 fn choice(ui: &mut egui::Ui, label: &str, chosen: bool) -> bool {
     let response = ui.add(
-        egui::Label::new(RichText::new(label).font(mono(12.0)).color(if chosen { accent() } else { MUTED }))
+        egui::Label::new(RichText::new(label).font(mono(12.0)).color(if chosen { accent() } else { kit::pal::muted() }))
             .selectable(false)
             .sense(Sense::click()),
     );
@@ -110,7 +110,7 @@ fn choice(ui: &mut egui::Ui, label: &str, chosen: bool) -> bool {
 /// The mod's name and its files, when it has more than one.
 pub(super) fn files(ui: &mut egui::Ui, group: &Group, open: &ConfigFile, words: &[String]) -> Option<ConfigFile> {
     let mut pick = None;
-    ui.label(RichText::new(&group.group.name).font(bold(18.0)).color(TEXT));
+    ui.label(RichText::new(&group.group.name).font(bold(18.0)).color(kit::pal::text()));
     if group.group.files.len() > 1 {
         ui.horizontal_wrapped(|ui| {
             for (f, index) in group.group.files.iter().zip(&group.index) {
@@ -150,8 +150,8 @@ pub(super) fn question(ui: &mut egui::Ui, ask: &Ask, open: &Open) -> Option<Answ
                 format!("\"{key}\" looks like a password or token. Everyone who installs the client pack could read it."),
             ),
         };
-        ui.label(RichText::new(title).font(bold(16.0)).color(TEXT));
-        note(ui, text, DESC);
+        ui.label(RichText::new(title).font(bold(16.0)).color(kit::pal::text()));
+        note(ui, text, kit::pal::text_body());
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             match ask {
@@ -206,7 +206,7 @@ pub(super) fn file_view(
         if link(ui, "Open folder", accent(), true) {
             act = Some(Act::ShowFolder);
         }
-        ui.add(egui::Label::new(RichText::new(&open.file.rel).font(mono(11.0)).color(MUTED)).truncate());
+        ui.add(egui::Label::new(RichText::new(&open.file.rel).font(mono(11.0)).color(kit::pal::muted())).truncate());
     });
     ui.add_space(6.0);
     ui.horizontal_wrapped(|ui| {
@@ -227,10 +227,10 @@ pub(super) fn file_view(
         }
     });
     if let Some(Err(why)) = target {
-        small(ui, why, MUTED);
+        small(ui, why, kit::pal::muted());
     }
     if let Some(problem) = &problem {
-        note(ui, problem, RED);
+        note(ui, problem, kit::pal::error());
     }
     ui.add_space(8.0);
     let differing = open.differing();
@@ -254,7 +254,7 @@ pub(super) fn file_view(
 
     egui::ScrollArea::vertical().id_salt(("mod-file", &open.file.rel, *view as u8)).auto_shrink([false, false]).show(ui, |ui| {
         if missing && *view != View::Backups {
-            note(ui, "This file is gone. The mod writes a new one the next time the server starts, or restore a backup.", MUTED);
+            note(ui, "This file is gone. The mod writes a new one the next time the server starts, or restore a backup.", kit::pal::muted());
             return;
         }
         let pressed = match *view {
@@ -277,7 +277,7 @@ fn form(ui: &mut egui::Ui, open: &mut Open, words: &[String]) -> Option<Act> {
     let parsed = match &open.parsed {
         Ok(p) => p.clone(),
         Err(e) => {
-            note(ui, format!("This file has a mistake, so it can't be shown as a form ({e}). Fix it in the text view."), AMBER);
+            note(ui, format!("This file has a mistake, so it can't be shown as a form ({e}). Fix it in the text view."), kit::pal::amber());
             return None;
         }
     };
@@ -293,7 +293,7 @@ fn form(ui: &mut egui::Ui, open: &mut Open, words: &[String]) -> Option<Act> {
         } else {
             "No setting in this file matches the search."
         };
-        note(ui, text, MUTED);
+        note(ui, text, kit::pal::muted());
         return None;
     }
     let mut act = None;
@@ -307,7 +307,7 @@ fn form(ui: &mut egui::Ui, open: &mut Open, words: &[String]) -> Option<Act> {
             if !here.is_empty() {
                 kit::section_label(ui, &here);
                 if let Some((_, help)) = parsed.sections.iter().find(|(name, _)| *name == here) {
-                    small(ui, help, MUTED);
+                    small(ui, help, kit::pal::muted());
                 }
             }
             section = Some(here);
@@ -321,7 +321,7 @@ fn form(ui: &mut egui::Ui, open: &mut Open, words: &[String]) -> Option<Act> {
     }
     if shown.len() > MAX_ROWS {
         ui.add_space(8.0);
-        note(ui, format!("{} more: search to find them, or use the text view.", shown.len() - MAX_ROWS), MUTED);
+        note(ui, format!("{} more: search to find them, or use the text view.", shown.len() - MAX_ROWS), kit::pal::muted());
     }
     act
 }
@@ -377,12 +377,12 @@ fn setting_row(ui: &mut egui::Ui, open: &mut Open, s: &Setting) -> Option<Act> {
         let left = (ui.available_width() * 0.5).floor();
         ui.allocate_ui_with_layout(egui::vec2(left, 0.0), Layout::top_down(Align::Min), |ui| {
             ui.set_width(left);
-            ui.add(egui::Label::new(RichText::new(s.name()).font(kit::text_medium(14.0)).color(TEXT)).wrap());
+            ui.add(egui::Label::new(RichText::new(s.name()).font(kit::text_medium(14.0)).color(kit::pal::text())).wrap());
             if !s.help.is_empty() {
-                small(ui, &s.help, MUTED);
+                small(ui, &s.help, kit::pal::muted());
             }
             if let Some(range) = s.range {
-                small(ui, format!("Allowed: {}", range_words(range)), MUTED);
+                small(ui, format!("Allowed: {}", range_words(range)), kit::pal::muted());
             }
         });
         ui.add_space(12.0);
@@ -393,7 +393,7 @@ fn setting_row(ui: &mut egui::Ui, open: &mut Open, s: &Setting) -> Option<Act> {
                     if s.editable && link(ui, "Reset", accent(), true) {
                         act = Some(Act::Put(s.path.clone(), default.clone()));
                     }
-                    let text = RichText::new(format!("Default: {}", default.display())).font(regular(12.0)).color(AMBER);
+                    let text = RichText::new(format!("Default: {}", default.display())).font(regular(12.0)).color(kit::pal::amber());
                     ui.add(egui::Label::new(text).truncate());
                 });
             }
@@ -405,13 +405,13 @@ fn setting_row(ui: &mut egui::Ui, open: &mut Open, s: &Setting) -> Option<Act> {
 
 fn control(ui: &mut egui::Ui, open: &mut Open, s: &Setting) {
     if !s.editable {
-        note(ui, "Change this one in the text view.", MUTED);
+        note(ui, "Change this one in the text view.", kit::pal::muted());
         return;
     }
     let mut picked = None;
     match &s.value {
         Value::Bool(on) => {
-            if let Some(side) = kit::segmented(ui, ["On", "Off"], usize::from(!*on), [kit::MINT, kit::MUTED], true) {
+            if let Some(side) = kit::segmented(ui, ["On", "Off"], usize::from(!*on), [kit::pal::mint(), kit::pal::muted()], true) {
                 picked = Some(Value::Bool(side == 0));
             }
         }
@@ -430,14 +430,14 @@ fn control(ui: &mut egui::Ui, open: &mut Open, s: &Setting) {
                 let field = egui::TextEdit::multiline(&mut text)
                     .desired_width(width)
                     .desired_rows(rows)
-                    .hint_text(RichText::new("One per line").color(MUTED))
+                    .hint_text(RichText::new("One per line").color(kit::pal::muted()))
                     .margin(egui::Margin::symmetric(14, 11));
                 ui.add(field).changed()
             } else {
                 text_field(ui, &mut text, true).changed()
             };
             if let Some(e) = &error {
-                small(ui, e, RED);
+                small(ui, e, kit::pal::error());
             }
             if changed {
                 let error = typed_value(s, &text).and_then(|v| open.change(s, &v)).err();
@@ -482,14 +482,14 @@ fn changes_view(ui: &mut egui::Ui, open: &Open, differing: &[(Setting, Value)]) 
     }
     if !open.file.format.has_form() || open.parsed.is_err() {
         let Some(default) = &open.defaults.text else {
-            note(ui, "There's nothing to compare this file with.", MUTED);
+            note(ui, "There's nothing to compare this file with.", kit::pal::muted());
             return act;
         };
         let (gone, added) = line_changes(default, &open.working);
         if gone.is_empty() && added.is_empty() {
-            note(ui, "Nothing differs from the copy it is compared with.", MUTED);
+            note(ui, "Nothing differs from the copy it is compared with.", kit::pal::muted());
         }
-        for (mark, color, lines) in [("-", RED, gone), ("+", GREEN, added)] {
+        for (mark, color, lines) in [("-", kit::pal::error(), gone), ("+", kit::pal::mint(), added)] {
             for l in lines {
                 ui.add(egui::Label::new(RichText::new(format!("{mark} {l}")).font(mono(12.0)).color(color)).wrap());
             }
@@ -504,7 +504,7 @@ fn changes_view(ui: &mut egui::Ui, open: &Open, differing: &[(Setting, Value)]) 
                 Some(from) => format!("Defaults come from the file's own comments, else from {}.", from.label()),
                 None => "Defaults come from the file's own comments.".to_owned(),
             };
-            small(ui, from, MUTED);
+            small(ui, from, kit::pal::muted());
         },
         |ui| kit::small_button(ui, "Reset all", !differing.is_empty()),
     );
@@ -512,7 +512,7 @@ fn changes_view(ui: &mut egui::Ui, open: &Open, differing: &[(Setting, Value)]) 
         act = Some(Act::ResetAll);
     }
     if differing.is_empty() {
-        note(ui, "Nothing differs.", MUTED);
+        note(ui, "Nothing differs.", kit::pal::muted());
     }
     for (s, default) in differing {
         if change_row(ui, s, default, "Reset") {
@@ -528,9 +528,9 @@ fn change_row(ui: &mut egui::Ui, s: &Setting, from: &Value, action: &str) -> boo
         kit::split_row(
             ui,
             |ui| {
-                ui.add(egui::Label::new(RichText::new(s.key()).font(kit::text_medium(14.0)).color(TEXT)).wrap());
+                ui.add(egui::Label::new(RichText::new(s.key()).font(kit::text_medium(14.0)).color(kit::pal::text())).wrap());
                 let text = format!("{} → {}", from.display(), s.value.display());
-                ui.add(egui::Label::new(RichText::new(text).font(mono(12.0)).color(DESC)).wrap());
+                ui.add(egui::Label::new(RichText::new(text).font(mono(12.0)).color(kit::pal::text_body())).wrap());
             },
             |ui| kit::small_button(ui, action, s.editable),
         )
@@ -561,13 +561,13 @@ pub(super) fn line_changes<'a>(then: &'a str, now: &'a str) -> (Vec<&'a str>, Ve
 
 fn backups_view(ui: &mut egui::Ui, open: &Open, dirty: bool) -> Option<Act> {
     let mut act = None;
-    note(ui, "A copy is kept before every change (the newest 20). Restoring keeps a copy of the file as it is now, too.", MUTED);
+    note(ui, "A copy is kept before every change (the newest 20). Restoring keeps a copy of the file as it is now, too.", kit::pal::muted());
     if dirty {
-        note(ui, "Save or undo your changes before restoring.", AMBER);
+        note(ui, "Save or undo your changes before restoring.", kit::pal::amber());
     }
     if open.backups.is_empty() {
         ui.add_space(6.0);
-        note(ui, "None yet.", MUTED);
+        note(ui, "None yet.", kit::pal::muted());
     }
     for b in &open.backups {
         kit::divider(ui);
@@ -575,8 +575,8 @@ fn backups_view(ui: &mut egui::Ui, open: &Open, dirty: bool) -> Option<Act> {
             kit::split_row(
                 ui,
                 |ui| {
-                    ui.label(RichText::new(&b.when).color(TEXT));
-                    ui.label(RichText::new(human_size(b.size)).font(mono(11.0)).color(MUTED));
+                    ui.label(RichText::new(&b.when).color(kit::pal::text()));
+                    ui.label(RichText::new(human_size(b.size)).font(mono(11.0)).color(kit::pal::muted()));
                 },
                 |ui| kit::small_button(ui, "Restore", !dirty),
             )

@@ -11,7 +11,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use banada_core::pc::{Finding, Fix, Level};
+use banada_core::pc::{Checkup, Finding, Fix, Level};
 use banada_ui::{self as kit, plural, space};
 use eframe::egui::{self, RichText};
 
@@ -21,7 +21,9 @@ use crate::services::pc;
 #[derive(Default)]
 pub struct PcCheck {
     found: Vec<Finding>,
-    checking: Option<Receiver<Vec<Finding>>>,
+    checking: Option<Receiver<(Vec<Finding>, Checkup)>>,
+    /// What the last check means for the achievements.
+    checkup: Checkup,
     /// Checked since this page was opened.
     fresh: bool,
     /// A check ended (`just_checked`).
@@ -34,6 +36,10 @@ impl PcCheck {
         std::mem::take(&mut self.ended)
     }
 
+    pub fn checkup(&self) -> &Checkup {
+        &self.checkup
+    }
+
     /// The page was left: check again next time.
     pub fn left(&mut self) {
         self.fresh = false;
@@ -44,7 +50,10 @@ impl PcCheck {
         let ctx = ctx.clone();
         thread::spawn(move || {
             let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-            let _ = tx.send(pc::gather().check(now, pc::needs_java()));
+            let info = pc::gather();
+            let found = info.check(now, pc::needs_java());
+            let checkup = info.checkup(&found);
+            let _ = tx.send((found, checkup));
             ctx.request_repaint();
         });
         self.checking = Some(rx);
@@ -69,8 +78,9 @@ fn fix_link(fix: Fix) -> (&'static str, &'static str) {
 pub fn show(ui: &mut egui::Ui, check: &mut PcCheck, report: impl FnOnce(&mut egui::Ui)) {
     if let Some(rx) = &check.checking {
         match rx.try_recv() {
-            Ok(found) => {
+            Ok((found, checkup)) => {
                 check.found = found;
+                check.checkup = checkup;
                 check.ended = true;
                 check.checking = None;
             }
@@ -91,15 +101,15 @@ pub fn show(ui: &mut egui::Ui, check: &mut PcCheck, report: impl FnOnce(&mut egu
             if check.found.is_empty() {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(RichText::new("Looking… this takes a few seconds.").color(kit::MUTED));
+                    ui.label(RichText::new("Looking… this takes a few seconds.").color(kit::pal::muted()));
                 });
                 return;
             }
             let wrong = check.found.iter().filter(|f| f.level > Level::Fine).count();
             if wrong == 0 {
-                ui.label(RichText::new("Your PC looks fine.").font(kit::text_strong(18.0)).color(kit::OK));
+                ui.label(RichText::new("Your PC looks fine.").font(kit::text_strong(18.0)).color(kit::pal::mint()));
             } else {
-                ui.label(RichText::new(format!("{} to look at.", plural(wrong, "thing"))).font(kit::text_strong(18.0)).color(kit::WARN));
+                ui.label(RichText::new(format!("{} to look at.", plural(wrong, "thing"))).font(kit::text_strong(18.0)).color(kit::pal::amber()));
             }
             ui.add_space(space::M);
             kit::card(ui, |ui| {
@@ -121,9 +131,9 @@ pub fn show(ui: &mut egui::Ui, check: &mut PcCheck, report: impl FnOnce(&mut egu
 
 fn draw_finding(ui: &mut egui::Ui, finding: &Finding) {
     let color = match finding.level {
-        Level::Fine => kit::OK,
-        Level::Warning => kit::WARN,
-        Level::Problem => kit::ERROR,
+        Level::Fine => kit::pal::mint(),
+        Level::Warning => kit::pal::amber(),
+        Level::Problem => kit::pal::error(),
     };
     let fix = finding.fix.map(fix_link);
     let ((), pressed) = kit::split_row(
@@ -131,11 +141,11 @@ fn draw_finding(ui: &mut egui::Ui, finding: &Finding) {
         |ui| {
             ui.horizontal_wrapped(|ui| {
                 kit::dot(ui, color, 8.0);
-                ui.label(RichText::new(&finding.what).font(kit::text_medium(16.0)).color(kit::TEXT));
-                ui.label(RichText::new(&finding.have).color(kit::TEXT_BODY));
+                ui.label(RichText::new(&finding.what).font(kit::text_medium(16.0)).color(kit::pal::text()));
+                ui.label(RichText::new(&finding.have).color(kit::pal::text_body()));
             });
             if !finding.advice.is_empty() {
-                let color = if finding.level == Level::Fine { kit::MUTED } else { color };
+                let color = if finding.level == Level::Fine { kit::pal::muted() } else { color };
                 ui.label(RichText::new(&finding.advice).color(color));
             }
         },

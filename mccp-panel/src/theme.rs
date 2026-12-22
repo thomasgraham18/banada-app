@@ -2,18 +2,12 @@
 //! the same names the Banada admin tool uses, so code moves between them easily.
 
 use banada_ui as kit;
-use eframe::egui::{Color32, FontId};
+use eframe::egui::FontId;
 
 pub use kit::form::{dropdown, field_label, text_field, text_field_hint};
-pub use kit::{human_size, link, plural, primary_button, accent, look, MUTED, TEXT};
+pub use kit::{human_size, link, plural, primary_button, accent, look};
 
-/// Body text in rows and descriptions.
-pub const DESC: Color32 = kit::TEXT_BODY;
 /// Lines between table rows.
-pub const GREEN: Color32 = kit::OK;
-pub const AMBER: Color32 = kit::WARN;
-pub const RED: Color32 = kit::ERROR;
-
 /// UI text.
 pub fn regular(size: f32) -> FontId {
     kit::text(size)

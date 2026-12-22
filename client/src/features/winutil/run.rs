@@ -381,16 +381,16 @@ mod tests {
         assert_eq!(quoted(Path::new("C:\\it's\\\u{2019}x")), "'C:\\it''s\\\u{2019}\u{2019}x'");
     }
 
-    /// The runner against the real newest release, not as administrator and
+    /// The runner against the real checked release, not as administrator and
     /// with a step that changes nothing. Needs the internet:
     /// `cargo test -p client the_runner -- --ignored`.
     #[cfg(windows)]
     #[test]
     #[ignore]
-    fn the_runner_works_with_the_newest_release() {
+    fn the_runner_works_with_the_checked_release() {
         use banada_core::winutil;
         let dir = std::env::temp_dir().join(format!("banada it's a test {}", std::process::id()));
-        let release = winutil::latest().unwrap();
+        let release = winutil::checked();
         let mut saved = winutil::download(&release, &dir, &std::sync::atomic::AtomicBool::new(false), &mut |_| {}).unwrap();
         let test = [Step::new(StepKind::Selftest, vec![], "Test")];
         let go = |saved: &Saved, name: &str| {
@@ -436,7 +436,7 @@ mod tests {
             return;
         }
         let dir = std::env::temp_dir().join("banada-real");
-        let release = winutil::latest().unwrap();
+        let release = winutil::checked();
         let saved = winutil::download(&release, &dir, &std::sync::atomic::AtomicBool::new(false), &mut |_| {}).unwrap();
         let mut problems = Vec::new();
         let mut go = |name: &str, steps: Vec<Step>, stop_after: Option<u64>, check: &str, want: &str| {

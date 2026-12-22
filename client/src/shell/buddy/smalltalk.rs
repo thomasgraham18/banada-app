@@ -53,6 +53,8 @@ pub enum When {
     Wears(Hat),
     Only(Stage),
     AtLeast(Stage),
+    /// Growth points at least.
+    Points(u32),
     /// It is Starborn.
     Starlit,
     Now(Part),
@@ -538,6 +540,12 @@ pub const TOPICS: &[Topic] = &[
     topic(Remark, 7, &[Trait("COSY")], &["Cocoa? I'm thinking cocoa.", "You saved the cocoa first. We're the same."]),
     topic(Remark, 7, &[Trait("FROZE SOLID")], &["You grabbed nothing that day. I respect it. Hands free."]),
 
+    // --------------------------------------------- Remarks: its moments ---
+    topic(Remark, 9, &[Points(400)], &["I made a snowball. Then a second one, to keep it company.", "Snowball count: several. I'm not ready to talk numbers.", "I'm saving the round ones."]),
+    topic(Remark, 9, &[Points(650)], &["I looked at a star for a while. It looked back. Polite.", "The spyglass works on snow too. It's snow.", "There's a star I check on. It's doing fine."]),
+    topic(Remark, 9, &[Points(1400)], &["I made a snow angel. It's the best one. I checked the others.", "Lying in the snow is a hobby if you wave your arms.", "The pennant's up. That means we live here."]),
+    topic(Remark, 9, &[Points(1900)], &["I carved you something. It's a cube. It's meant to be a cube.", "Ice carving is mostly waiting. I'm good at the waiting part.", "The statue looks like me. I was the only model who'd stay still."]),
+
     // ------------------------------------------------------------- News ---
     topic(News, 10, &[About("feat", "unpacked")], &["Our first pack! I carried it. You clicked. Teamwork.", "First pack's in! And I got a hat out of it!"]),
     topic(News, 10, &[About("feat", "full_igloo")], &["You played with three friends! The igloo was so proud.", "Four of you at once! I got a scarf for that. Best day."]),
@@ -553,6 +561,12 @@ pub const TOPICS: &[Topic] = &[
     topic(News, 10, &[About("feat", "wardrobe")], &["Four hats! I only have one head. This is a real problem."]),
     topic(News, 10, &[About("feat", "open_door")], &["Five different friends came over! I got a chef hat. I don't cook."]),
     topic(News, 10, &[About("feat", "out_visiting")], &["I've been to five friends' doors! Look, an explorer cap."]),
+    topic(News, 10, &[About("feat", "weather_report")], &["You checked the PC! I watched very seriously."]),
+    topic(News, 10, &[About("feat", "clear_skies")], &["Nothing to sort out! Clear skies. I'm taking the afternoon off."]),
+    topic(News, 10, &[About("feat", "dug_out")], &["You sorted it! I'd have helped, but flippers. Or paws. You know."]),
+    topic(News, 10, &[About("feat", "lookout")], &["Four months of looking out! Nothing gets past us."]),
+    topic(News, 10, &[About("feat", "mended_net")], &["Pack repaired. Good as new. I held the thread."]),
+    topic(News, 10, &[About("feat", "calm_winter")], &["Three months of clear skies. This is a very tidy igloo."]),
     topic(News, 10, &[About("stage", "Fledgling")], &["Look at me! I have a second colour! And I can wear hats!", "I grew! Look, my feet are further away!"]),
     topic(News, 10, &[About("stage", "Grown")], &["I'm all grown up. Don't worry, I'm still me.", "I'm Grown now! I hit my head on the door. Totally worth it."]),
     topic(News, 10, &[About("stage", "Elder")], &["I'm an Elder now. Thank you for every single one of those days."]),

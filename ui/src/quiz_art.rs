@@ -7,7 +7,6 @@ use eframe::egui::{pos2, vec2, Color32, Painter, Pos2, Rect, Vec2};
 use crate::{
     paint,
     sprite::{self, hex, Pose},
-    tokens::*,
 };
 
 /// The boards' ground: `sprite::paint` puts the theme's in its place.
@@ -50,9 +49,9 @@ impl Thing {
     /// Its line colour and its second one.
     fn colours(self) -> (Color32, Color32) {
         match self {
-            Thing::Cat => (VIOLET, AMBER),
-            Thing::Dog => (AMBER, CYAN),
-            _ => (CYAN, AMBER),
+            Thing::Cat => (crate::pal::violet(), crate::pal::amber()),
+            Thing::Dog => (crate::pal::amber(), crate::pal::cyan()),
+            _ => (crate::pal::cyan(), crate::pal::amber()),
         }
     }
 
@@ -81,7 +80,7 @@ pub fn paint_banana(painter: &Painter, rect: Rect, score: u8, color: Color32) {
         let c = hex(color);
         let mouth = 77.0 + ((f32::from(score) - 5.5) * 1.1).round();
         let sparkle = if score >= 9 {
-            format!(r#"<path d="M92 26 v10 M87 31 h10 M104 38 v6 M101 41 h6 M78 20 v6 M75 23 h6" stroke="{}" fill="none"/>"#, hex(AMBER))
+            format!(r#"<path d="M92 26 v10 M87 31 h10 M104 38 v6 M101 41 h6 M78 20 v6 M75 23 h6" stroke="{}" fill="none"/>"#, hex(crate::pal::amber()))
         } else {
             String::new()
         };
@@ -113,22 +112,22 @@ pub fn paint_sky(painter: &Painter, rect: Rect, at: f32, night: f32) {
         let stars: String = [(120, 60), (520, 70), (210, 30), (460, 150), (300, 90), (580, 190)]
             .map(|(x, y)| format!("M{x} {} v8 M{} {y} h8 ", y - 4, x - 4))
             .concat();
-        format!(r#"<path d="{stars}" fill="none" stroke="{}" stroke-width="1.2" stroke-linecap="round"/>"#, hex(VIOLET))
+        format!(r#"<path d="{stars}" fill="none" stroke="{}" stroke-width="1.2" stroke-linecap="round"/>"#, hex(crate::pal::violet()))
     });
     sprite::paint(painter, "sky-arc", view, 2.0, all, Pose::default(), |_| {
-        format!(r#"<path d="M130 230 A200 200 0 0 1 530 230" fill="none" stroke="{}" stroke-width="1.4" stroke-dasharray="3 7" stroke-linecap="round" opacity=".6"/>"#, hex(CYAN))
+        format!(r#"<path d="M130 230 A200 200 0 0 1 530 230" fill="none" stroke="{}" stroke-width="1.4" stroke-dasharray="3 7" stroke-linecap="round" opacity=".6"/>"#, hex(crate::pal::cyan()))
     });
-    paint::neon_line(painter, vec![place(pos2(40.0, 230.0)), place(pos2(620.0, 230.0))], 2.5, VIOLET);
+    paint::neon_line(painter, vec![place(pos2(40.0, 230.0)), place(pos2(620.0, 230.0))], 2.5, crate::pal::violet());
     let (view, igloo) = part(270.0, 170.0, 120.0, 64.0);
     sprite::paint(painter, "sky-igloo", view, 20.0, igloo, Pose::default(), |f| {
         let line = |d: &str, c| format!(r#"<path d="{d}" fill="none" stroke="{}" stroke-width="2" stroke-linecap="round"/>"#, hex(c));
-        let dome = f.glow(6.0, CYAN, &line("M280 230 A50 50 0 0 1 380 230", CYAN));
-        dome + &line("M318 230 V214 A12 12 0 0 1 342 214 V230", CORAL)
+        let dome = f.glow(6.0, crate::pal::cyan(), &line("M280 230 A50 50 0 0 1 380 230", crate::pal::cyan()));
+        dome + &line("M318 230 V214 A12 12 0 0 1 342 214 V230", crate::pal::coral())
     });
 
     let light = Rect::from_center_size(place(sky_stop(at)), Vec2::splat(72.0 * k));
     let moon = at > 3.5;
-    let (key, color) = if moon { ("sky-moon", VIOLET) } else { ("sky-sun", AMBER) };
+    let (key, color) = if moon { ("sky-moon", crate::pal::violet()) } else { ("sky-sun", crate::pal::amber()) };
     // Not quite 1: an unscaled picture snaps to whole pixels while it slides.
     let pose = Pose { scale: Vec2::splat(1.0001), ..Pose::default() };
     sprite::paint(painter, key, [-36.0, -36.0, 72.0, 72.0], 32.0, light, pose, |f| {
@@ -146,12 +145,12 @@ pub fn paint_sky(painter: &Painter, rect: Rect, at: f32, night: f32) {
 pub fn paint_answered_ice(painter: &Painter, rect: Rect, answered: usize) {
     const CRACKS: [&str; 4] = ["M50 14 L44 34 L56 46", "M56 46 L48 62 L58 78", "M56 46 L72 52 L80 44", "M48 62 L30 66 L24 58"];
     let n = answered.min(4);
-    let color = if n == 4 { AMBER } else { CYAN };
+    let color = if n == 4 { crate::pal::amber() } else { crate::pal::cyan() };
     sprite::paint(painter, &format!("quiz-ice{n}"), [0.0, 0.0, 100.0, 100.0], 38.0, rect, Pose::default(), |f| {
-        let cracks: String = CRACKS[..n].iter().map(|d| format!(r#"<path d="{d}" stroke="{}" stroke-width="2"/>"#, hex(AMBER))).collect();
+        let cracks: String = CRACKS[..n].iter().map(|d| format!(r#"<path d="{d}" stroke="{}" stroke-width="2"/>"#, hex(crate::pal::amber()))).collect();
         let art = format!(
             r#"<g fill="none" stroke="{}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"><path d="M50 8 L86 28 V72 L50 92 L14 72 V28 Z"/><path d="M14 28 L50 48 L86 28 M50 48 V92" opacity=".5"/>{cracks}</g>"#,
-            hex(CYAN)
+            hex(crate::pal::cyan())
         );
         f.glow(4.0 + 2.0 * n as f32, color, &art)
     });
@@ -165,9 +164,9 @@ pub const FLOE: Vec2 = Vec2::new(760.0, 40.0);
 pub fn paint_floe(painter: &Painter, rect: Rect) {
     let k = rect.width() / FLOE.x;
     let at = |x: f32| rect.min + vec2(x, 14.0) * k;
-    paint::neon_line(painter, vec![at(10.0), at(750.0)], 2.5, VIOLET);
+    paint::neon_line(painter, vec![at(10.0), at(750.0)], 2.5, crate::pal::violet());
     sprite::paint(painter, "floe", [0.0, 0.0, FLOE.x, FLOE.y], 2.0, rect, Pose::default(), |_| {
-        format!(r#"<path d="M190 14 L200 26 L192 36 M380 14 L372 24 L384 34 M570 14 L580 28 L572 38" fill="none" stroke="{}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>"#, hex(AMBER))
+        format!(r#"<path d="M190 14 L200 26 L192 36 M380 14 L372 24 L384 34 M570 14 L580 28 L572 38" fill="none" stroke="{}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>"#, hex(crate::pal::amber()))
     });
 }
 

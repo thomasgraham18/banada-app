@@ -27,7 +27,10 @@ use std::{
     time::Duration,
 };
 
-use banada_core::catalog::{Catalog, Experience};
+use banada_core::{
+    catalog::{Catalog, Experience},
+    voice::{VoiceAnswer, VoicePlay},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -172,6 +175,13 @@ impl BotLink {
         });
         let answer = self.call(reqwest::Method::POST, "announce", Some(&body))?;
         Ok(format!("Posted a test in #{}.", answer["channel"].as_str().unwrap_or("the updates channel")))
+    }
+
+    /// Play a friend's song in the voice channel they are in.
+    pub fn play(&self, discord_id: &str, song: &VoicePlay) -> Result<VoiceAnswer, String> {
+        let body = json!({ "discordId": discord_id, "title": song.title, "artist": song.artist, "position": song.position });
+        let answer = self.call(reqwest::Method::POST, "play", Some(&body))?;
+        serde_json::from_value(answer).map_err(|_| "The Discord bot's answer makes no sense.".into())
     }
 
     /// Is this Discord user in the owner's server, and with which roles?
@@ -462,6 +472,29 @@ pub fn alert_after_post(usage: &Path, post: Post, body: &[u8], install_id: Optio
     }
     let friend = install_id.and_then(|id| crate::usage::load_labels(usage).get(id).cloned());
     let Some(alert) = alert_for(post, body, friend.as_deref()) else { return };
+    std::thread::spawn(move || {
+        let _ = link.alert(&alert);
+    });
+}
+
+/// A friend linked a Minecraft name: DM the owner, if he wants alerts.
+pub fn alert_minecraft(usage: &Path, account: &str, name: &str) {
+    let workspace = usage.parent().unwrap_or(usage);
+    let link = load(workspace);
+    if !link.alerts || !link.is_set_up() {
+        return;
+    }
+    let Some(account) = crate::accounts::Accounts::read(usage).ok().and_then(|mut all| all.accounts.remove(account)) else { return };
+    let text = if account.may_play() {
+        "They can join your Minecraft server. To undo it: Banada Admin, Usage, People."
+    } else {
+        "They can't join your Minecraft server until you approve them: Banada Admin, Usage, People."
+    };
+    let alert = Alert {
+        title: format!("{} linked the Minecraft name {name}", account.name()),
+        text: text.to_owned(),
+        friend: account.name().to_owned(),
+    };
     std::thread::spawn(move || {
         let _ = link.alert(&alert);
     });

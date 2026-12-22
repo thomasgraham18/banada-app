@@ -4,6 +4,7 @@
 //! repairs and PC checks.
 
 use banada_core::buddy::Stage;
+use banada_ui as kit;
 use banada_ui::{
     buddy::{self as art, Dressed},
     sprite,
@@ -170,6 +171,15 @@ fn friend_lines(friends: &[String], room: f32) -> Vec<String> {
     lines
 }
 
+/// The card is a night scene in every theme, so the buddy on it wears Igloo's
+/// colours, not the running theme's.
+fn night_colours(mut drawing: String) -> String {
+    for (now, night) in [(kit::pal::cyan(), CYAN), (kit::pal::mint(), MINT), (kit::pal::amber(), AMBER), (kit::pal::violet(), VIOLET), (kit::pal::warm_white(), WARM), (kit::pal::coral(), CORAL)] {
+        drawing = drawing.replace(&sprite::hex(now), night);
+    }
+    drawing
+}
+
 /// The whole picture as SVG. The same input gives the same text.
 pub fn svg(data: &Data, lines: Lines) -> String {
     let [w, h] = VIEW;
@@ -179,7 +189,7 @@ pub fn svg(data: &Data, lines: Lines) -> String {
             r#"<filter id="{id}" filterUnits="userSpaceOnUse" x="0" y="0" width="{w}" height="{h}" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="0" stdDeviation="3.5" flood-color="{color}" flood-opacity="0.8"/></filter>"#
         ));
     }
-    let pal = sprite::hex(art::glow_color(data.dressed.buddy.glow));
+    let pal = night_colours(sprite::hex(art::glow_color(data.dressed.buddy.glow)));
     out.push_str(&format!(
         r#"<filter id="pal" filterUnits="userSpaceOnUse" x="0" y="0" width="{w}" height="{h}" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="0" stdDeviation="3.5" flood-color="{pal}" flood-opacity="0.8"/></filter>"#
     ));
@@ -195,7 +205,7 @@ pub fn svg(data: &Data, lines: Lines) -> String {
     let y = 76.0 + (140.0 - size);
     out.push_str(&format!(
         r#"<g filter="url(#pal)">{}</g>"#,
-        art::svg(&d, 36.0 + (140.0 - size) / 2.0, y, size)
+        night_colours(art::svg(&d, 36.0 + (140.0 - size) / 2.0, y, size))
     ));
     let left = 200.0;
     let room = 608.0 - left;

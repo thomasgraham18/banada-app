@@ -45,13 +45,12 @@ pub const SURFACE_HOVER: Color32 = Color32::from_rgb(0x0d, 0x1a, 0x33);
 pub const SELECTED_BG: Color32 = Color32::from_rgb(0x11, 0x24, 0x3e);
 
 // ---- Lines
-/// Card outlines and dividers: rgba(138,150,200,.25) on the ground.
-pub const LINE: Color32 = Color32::from_rgb(0x28, 0x2e, 0x49);
+/// Card outlines and dividers: at least 3:1 on the ground.
+pub const LINE: Color32 = Color32::from_rgb(0x5d, 0x67, 0x92);
 /// Dividers between rows: a little fainter.
 pub const LINE_SOFT: Color32 = Color32::from_rgb(0x1f, 0x25, 0x40);
-/// The unfilled part of a progress line; the scroll bar's handle
-/// (cyan at 20 %).
-pub const TRACK: Color32 = Color32::from_rgb(0x1f, 0x39, 0x4c);
+/// The unfilled part of a progress line; the scroll bar's handle.
+pub const TRACK: Color32 = Color32::from_rgb(0x56, 0x73, 0x8a);
 
 // ---- Text
 /// Primary text.
@@ -79,12 +78,12 @@ pub const ERROR: Color32 = Color32::from_rgb(0xff, 0x5c, 0x86);
 /// The window's close button under the mouse (the Windows convention).
 pub const CLOSE_HOVER: Color32 = Color32::from_rgb(0xc4, 0x2b, 0x1c);
 
-// ---- The two looks
-/// The colours that differ between the looks: the ground, what lies barely
-/// off it, and the main line colour. Text and status colours are the same
-/// in both. Screens and widgets read them through `look()`, so they follow
-/// the theme.
-#[derive(Debug, PartialEq, Eq)]
+// ---- The looks
+/// Every colour a theme decides. Screens and widgets read them through
+/// `look()`, `accent()` and `pal`, so they follow the theme. The values are
+/// the approved media kit's (`themes.json`): text is at least 4.5:1 on every
+/// surface, lines and tracks 3:1.
+#[derive(Debug, PartialEq)]
 pub struct Look {
     pub ground: Color32,
     pub field: Color32,
@@ -96,36 +95,164 @@ pub struct Look {
     pub track: Color32,
     pub accent: Color32,
     pub accent_hover: Color32,
+    pub text: Color32,
+    pub text_body: Color32,
+    pub muted: Color32,
+    pub warm_white: Color32,
+    pub coral: Color32,
+    pub coral_glow: Color32,
+    pub mint: Color32,
+    pub amber: Color32,
+    pub error: Color32,
+    pub cyan: Color32,
+    pub violet: Color32,
+    pub on_fill: Color32,
+    /// How strong the neon glow is: 0 draws none (ink on snow).
+    pub glow: f32,
+    /// A light ground: drawings are inked instead of lit.
+    pub light: bool,
 }
 
-/// Banada and Banada Panel, unless the player picks `Theme::Dark`: cyan
-/// lines on arctic navy.
+/// Banada and Banada Panel, unless the player picks another: cyan lines on
+/// arctic navy.
 pub const ARCTIC: Look = Look {
-    ground: GROUND,
-    field: FIELD_BG,
-    surface: SURFACE,
-    hover: SURFACE_HOVER,
-    selected: SELECTED_BG,
-    line: LINE,
-    line_soft: LINE_SOFT,
-    track: TRACK,
-    accent: CYAN,
-    accent_hover: ACCENT_HOVER,
+    ground: Color32::from_rgb(0x07, 0x0b, 0x1f),
+    field: Color32::from_rgb(0x0a, 0x10, 0x29),
+    surface: Color32::from_rgb(0x0b, 0x11, 0x2b),
+    hover: Color32::from_rgb(0x0d, 0x1a, 0x33),
+    selected: Color32::from_rgb(0x11, 0x24, 0x3e),
+    line: Color32::from_rgb(0x5d, 0x67, 0x92),
+    line_soft: Color32::from_rgb(0x1f, 0x25, 0x40),
+    track: Color32::from_rgb(0x56, 0x73, 0x8a),
+    accent: Color32::from_rgb(0x7f, 0xf0, 0xff),
+    accent_hover: Color32::from_rgb(0xc4, 0xf8, 0xff),
+    text: Color32::from_rgb(0xdf, 0xe8, 0xff),
+    text_body: Color32::from_rgb(0xb6, 0xc0, 0xea),
+    muted: Color32::from_rgb(0x8a, 0x96, 0xc8),
+    warm_white: Color32::from_rgb(0xff, 0xf3, 0xe0),
+    coral: Color32::from_rgb(0xff, 0x8a, 0x7a),
+    coral_glow: Color32::from_rgb(0xff, 0x6a, 0x5c),
+    mint: Color32::from_rgb(0x5e, 0xf2, 0xc2),
+    amber: Color32::from_rgb(0xff, 0xb3, 0x6b),
+    error: Color32::from_rgb(0xff, 0x5c, 0x86),
+    cyan: Color32::from_rgb(0x7f, 0xf0, 0xff),
+    violet: Color32::from_rgb(0xb4, 0x9c, 0xff),
+    on_fill: Color32::from_rgb(0x07, 0x0b, 0x1f),
+    glow: 1.0,
+    light: false,
 };
 
 /// Banada Admin (so the owner can tell its window from Banada's at a glance)
-/// and the optional dark theme of the other two: violet lines on black.
+/// and the Dark theme of the other two: violet lines on black.
 pub const BLACK: Look = Look {
     ground: Color32::from_rgb(0x00, 0x00, 0x00),
     field: Color32::from_rgb(0x0c, 0x0a, 0x12),
     surface: Color32::from_rgb(0x0e, 0x0c, 0x15),
     hover: Color32::from_rgb(0x15, 0x11, 0x20),
     selected: Color32::from_rgb(0x21, 0x1a, 0x33),
-    line: Color32::from_rgb(0x30, 0x2c, 0x3c),
+    line: Color32::from_rgb(0x66, 0x60, 0x77),
     line_soft: Color32::from_rgb(0x22, 0x1f, 0x2b),
-    track: Color32::from_rgb(0x2b, 0x25, 0x3d),
-    accent: VIOLET,
+    track: Color32::from_rgb(0x62, 0x58, 0x84),
+    accent: Color32::from_rgb(0xb4, 0x9c, 0xff),
     accent_hover: Color32::from_rgb(0xdc, 0xd1, 0xff),
+    text: Color32::from_rgb(0xdf, 0xe8, 0xff),
+    text_body: Color32::from_rgb(0xb6, 0xc0, 0xea),
+    muted: Color32::from_rgb(0x8a, 0x96, 0xc8),
+    warm_white: Color32::from_rgb(0xff, 0xf3, 0xe0),
+    coral: Color32::from_rgb(0xff, 0x8a, 0x7a),
+    coral_glow: Color32::from_rgb(0xff, 0x6a, 0x5c),
+    mint: Color32::from_rgb(0x5e, 0xf2, 0xc2),
+    amber: Color32::from_rgb(0xff, 0xb3, 0x6b),
+    error: Color32::from_rgb(0xff, 0x5c, 0x86),
+    cyan: Color32::from_rgb(0x7f, 0xf0, 0xff),
+    violet: Color32::from_rgb(0xb4, 0x9c, 0xff),
+    on_fill: Color32::from_rgb(0x07, 0x0b, 0x1f),
+    glow: 1.0,
+    light: false,
+};
+
+/// Espresso dark with one lamp-lit line.
+pub const HEARTH: Look = Look {
+    ground: Color32::from_rgb(0x14, 0x0d, 0x0a),
+    field: Color32::from_rgb(0x1a, 0x11, 0x0d),
+    surface: Color32::from_rgb(0x1d, 0x14, 0x0f),
+    hover: Color32::from_rgb(0x26, 0x1a, 0x13),
+    selected: Color32::from_rgb(0x37, 0x24, 0x1a),
+    line: Color32::from_rgb(0x7f, 0x6b, 0x5d),
+    line_soft: Color32::from_rgb(0x2e, 0x20, 0x19),
+    track: Color32::from_rgb(0x77, 0x61, 0x4e),
+    accent: Color32::from_rgb(0xff, 0xe6, 0xbd),
+    accent_hover: Color32::from_rgb(0xff, 0xff, 0xff),
+    text: Color32::from_rgb(0xf1, 0xe7, 0xda),
+    text_body: Color32::from_rgb(0xcf, 0xc0, 0xae),
+    muted: Color32::from_rgb(0xa8, 0x95, 0x82),
+    warm_white: Color32::from_rgb(0xff, 0xf3, 0xe0),
+    coral: Color32::from_rgb(0xff, 0x8a, 0x7a),
+    coral_glow: Color32::from_rgb(0xff, 0x6a, 0x5c),
+    mint: Color32::from_rgb(0x7b, 0xe8, 0xa0),
+    amber: Color32::from_rgb(0xff, 0xb3, 0x6b),
+    error: Color32::from_rgb(0xff, 0x5c, 0x86),
+    cyan: Color32::from_rgb(0x7f, 0xf0, 0xff),
+    violet: Color32::from_rgb(0xb4, 0x9c, 0xff),
+    on_fill: Color32::from_rgb(0x14, 0x0d, 0x0a),
+    glow: 0.9,
+    light: false,
+};
+
+/// A spruce-green night with an orchid line.
+pub const AURORA: Look = Look {
+    ground: Color32::from_rgb(0x04, 0x16, 0x1a),
+    field: Color32::from_rgb(0x07, 0x1d, 0x22),
+    surface: Color32::from_rgb(0x08, 0x20, 0x26),
+    hover: Color32::from_rgb(0x0c, 0x2a, 0x31),
+    selected: Color32::from_rgb(0x12, 0x3a, 0x42),
+    line: Color32::from_rgb(0x52, 0x81, 0x8a),
+    line_soft: Color32::from_rgb(0x17, 0x30, 0x36),
+    track: Color32::from_rgb(0x44, 0x70, 0x7a),
+    accent: Color32::from_rgb(0xf0, 0xa6, 0xff),
+    accent_hover: Color32::from_rgb(0xf9, 0xd6, 0xff),
+    text: Color32::from_rgb(0xe2, 0xf1, 0xf1),
+    text_body: Color32::from_rgb(0xb5, 0xcf, 0xd0),
+    muted: Color32::from_rgb(0x84, 0xa9, 0xab),
+    warm_white: Color32::from_rgb(0xff, 0xf3, 0xe0),
+    coral: Color32::from_rgb(0xff, 0x8a, 0x7a),
+    coral_glow: Color32::from_rgb(0xff, 0x6a, 0x5c),
+    mint: Color32::from_rgb(0x5e, 0xf2, 0xc2),
+    amber: Color32::from_rgb(0xff, 0xc9, 0x5e),
+    error: Color32::from_rgb(0xff, 0x6f, 0x91),
+    cyan: Color32::from_rgb(0x7f, 0xf0, 0xff),
+    violet: Color32::from_rgb(0xb4, 0x9c, 0xff),
+    on_fill: Color32::from_rgb(0x04, 0x16, 0x1a),
+    glow: 1.0,
+    light: false,
+};
+
+/// Ink on snow: the light theme.
+pub const DAYLIGHT: Look = Look {
+    ground: Color32::from_rgb(0xf2, 0xf6, 0xfb),
+    field: Color32::from_rgb(0xff, 0xff, 0xff),
+    surface: Color32::from_rgb(0xff, 0xff, 0xff),
+    hover: Color32::from_rgb(0xe6, 0xee, 0xf7),
+    selected: Color32::from_rgb(0xd5, 0xe4, 0xf3),
+    line: Color32::from_rgb(0x7f, 0x8a, 0xa3),
+    line_soft: Color32::from_rgb(0xd5, 0xdd, 0xe9),
+    track: Color32::from_rgb(0x80, 0x8b, 0xa3),
+    accent: Color32::from_rgb(0x00, 0x68, 0x7f),
+    accent_hover: Color32::from_rgb(0x00, 0x47, 0x57),
+    text: Color32::from_rgb(0x0b, 0x14, 0x37),
+    text_body: Color32::from_rgb(0x33, 0x40, 0x5f),
+    muted: Color32::from_rgb(0x55, 0x60, 0x7d),
+    warm_white: Color32::from_rgb(0x0b, 0x14, 0x37),
+    coral: Color32::from_rgb(0xb3, 0x24, 0x1f),
+    coral_glow: Color32::from_rgb(0xff, 0xb3, 0xa6),
+    mint: Color32::from_rgb(0x2e, 0x66, 0x3c),
+    amber: Color32::from_rgb(0x6a, 0x56, 0x0a),
+    error: Color32::from_rgb(0x8c, 0x04, 0x52),
+    cyan: Color32::from_rgb(0x00, 0x7a, 0x94),
+    violet: Color32::from_rgb(0x6a, 0x4f, 0xd0),
+    on_fill: Color32::from_rgb(0xff, 0xff, 0xff),
+    glow: 0.0,
+    light: true,
 };
 
 /// Which look the app has: a setting in Banada and Banada Panel. Banada
@@ -136,13 +263,21 @@ pub enum Theme {
     #[default]
     Igloo,
     Dark,
+    Hearth,
+    Aurora,
+    Daylight,
 }
 
 impl Theme {
+    pub const ALL: [Theme; 5] = [Theme::Igloo, Theme::Dark, Theme::Hearth, Theme::Aurora, Theme::Daylight];
+
     pub fn label(self) -> &'static str {
         match self {
             Theme::Igloo => "Igloo",
             Theme::Dark => "Dark",
+            Theme::Hearth => "Hearth",
+            Theme::Aurora => "Aurora",
+            Theme::Daylight => "Daylight",
         }
     }
 
@@ -150,7 +285,15 @@ impl Theme {
         match self {
             Theme::Igloo => &ARCTIC,
             Theme::Dark => &BLACK,
+            Theme::Hearth => &HEARTH,
+            Theme::Aurora => &AURORA,
+            Theme::Daylight => &DAYLIGHT,
         }
+    }
+
+    /// The one after this, round and round (a single button that changes it).
+    pub fn next(self) -> Theme {
+        Theme::ALL[(self as usize + 1) % Theme::ALL.len()]
     }
 }
 
@@ -164,7 +307,7 @@ pub fn set_theme(theme: Theme) {
 
 /// The running app's theme: `Igloo` until something else is chosen.
 pub fn theme() -> Theme {
-    if THEME.load(Ordering::Relaxed) == Theme::Dark as u8 { Theme::Dark } else { Theme::Igloo }
+    Theme::ALL.get(THEME.load(Ordering::Relaxed) as usize).copied().unwrap_or_default()
 }
 
 /// The running app's look.
@@ -177,6 +320,61 @@ pub fn look() -> &'static Look {
 /// in every theme (a buddy's glow, the igloo drawing).
 pub fn accent() -> Color32 {
     look().accent
+}
+
+/// The running theme's text and meaning colours. Screens use these; the
+/// constants above are Igloo's own values, which drawings are written in.
+pub mod pal {
+    use super::{look, Color32};
+
+    /// Primary text.
+    pub fn text() -> Color32 {
+        look().text
+    }
+    /// Paragraphs and descriptions.
+    pub fn text_body() -> Color32 {
+        look().text_body
+    }
+    /// Labels, metadata, hints: the lowest allowed.
+    pub fn muted() -> Color32 {
+        look().muted
+    }
+    /// The logo and page titles (ink on a light ground).
+    pub fn warm_white() -> Color32 {
+        look().warm_white
+    }
+    /// The one call to action.
+    pub fn coral() -> Color32 {
+        look().coral
+    }
+    /// The glow around coral things and script titles.
+    pub fn coral_glow() -> Color32 {
+        look().coral_glow
+    }
+    /// Success, OK, kept, selected.
+    pub fn mint() -> Color32 {
+        look().mint
+    }
+    /// In progress, update available, warnings.
+    pub fn amber() -> Color32 {
+        look().amber
+    }
+    /// Something failed.
+    pub fn error() -> Color32 {
+        look().error
+    }
+    /// The secondary accent.
+    pub fn violet() -> Color32 {
+        look().violet
+    }
+    /// Cyan where it has a meaning of its own, next to the accent.
+    pub fn cyan() -> Color32 {
+        look().cyan
+    }
+    /// Text on a filled status colour.
+    pub fn on_fill() -> Color32 {
+        look().on_fill
+    }
 }
 
 /// Corner radii, in points. Line Igloo is square: everything is 0. The
@@ -219,13 +417,11 @@ mod tests {
     /// `accent()`. (Admin's screens have a test of their own.)
     #[test]
     fn screens_follow_the_theme() {
-        const IGLOO_ONLY: [&str; 13] = [
-            "GROUND", "BG", "NAV_BG", "FIELD_BG", "SURFACE", "SURFACE_HOVER", "SELECTED_BG", "LINE", "LINE_SOFT",
+        const IGLOO_ONLY: [&str; 27] = [
+            "TEXT", "TEXT_BODY", "MUTED", "WARM_WHITE", "CORAL", "CORAL_GLOW", "MINT", "AMBER", "VIOLET", "OK", "WARN",
+            "ERROR", "ON_ACCENT", "ACCENT_2", "GROUND", "BG", "NAV_BG", "FIELD_BG", "SURFACE", "SURFACE_HOVER", "SELECTED_BG", "LINE", "LINE_SOFT",
             "TRACK", "CYAN", "ACCENT", "ACCENT_HOVER",
         ];
-        // Cyan with a meaning of its own, next to violet: the buddy's
-        // species and "Installing", the console's own lines, the CPU line.
-        const CYAN_IN_BOTH: [&str; 5] = ["hatch.rs", "mod.rs", "page.rs", "console.rs", "live.rs"];
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut folders: Vec<_> = ["client/src", "mccp-panel/src", "banada-panel/src"].iter().map(|f| root.join(f)).collect();
         while let Some(folder) = folders.pop() {
@@ -235,12 +431,11 @@ mod tests {
                     folders.push(path);
                     continue;
                 }
-                let file = path.file_name().unwrap().to_string_lossy().into_owned();
                 let source = std::fs::read_to_string(&path).unwrap();
                 for (n, line) in source.lines().enumerate().filter(|(_, l)| !l.trim_start().starts_with("//")) {
                     for after in line.split("kit::").skip(1) {
                         let name = after.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').next().unwrap_or("");
-                        let fine = !IGLOO_ONLY.contains(&name) || (name == "CYAN" && CYAN_IN_BOTH.contains(&file.as_str()));
+                        let fine = !IGLOO_ONLY.contains(&name);
                         assert!(fine, "{}:{}: kit::{name}", path.display(), n + 1);
                     }
                 }
@@ -256,8 +451,13 @@ mod tests {
         crate::setup(&ctx);
         let ground = |ctx: &eframe::egui::Context| ctx.global_style().visuals.panel_fill;
         assert_eq!(ground(&ctx), GROUND);
+        for other in Theme::ALL {
+            crate::switch_theme(&ctx, other);
+            assert_eq!((theme(), ground(&ctx)), (other, other.look().ground));
+        }
         crate::switch_theme(&ctx, Theme::Dark);
         assert_eq!((theme(), look(), accent()), (Theme::Dark, &BLACK, VIOLET));
+        assert_eq!(Theme::Daylight.next(), Theme::Igloo);
         assert_eq!(ground(&ctx), BLACK.ground);
         crate::switch_theme(&ctx, Theme::Igloo);
         assert_eq!((look(), ground(&ctx)), (&ARCTIC, GROUND));

@@ -89,7 +89,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &std::path:
                 RichText::new(format!(
                     "Zips of the world \"{level}\" in {BACKUPS_FOLDER}. Safe while the server runs: it pauses saving for the moment it takes."
                 ))
-                .color(MUTED),
+                .color(kit::pal::muted()),
             );
         },
         |ui| {
@@ -110,13 +110,13 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &std::path:
         Stage::Saving { .. } => {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(RichText::new("Waiting for the server to save the world…").color(DESC));
+                ui.label(RichText::new("Waiting for the server to save the world…").color(kit::pal::text_body()));
             });
         }
         Stage::Working => {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(RichText::new("Working on the backup…").color(DESC));
+                ui.label(RichText::new("Working on the backup…").color(kit::pal::text_body()));
             });
         }
         Stage::Idle => {}
@@ -125,13 +125,13 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &std::path:
 
     if let Some(name) = &b.confirm_restore {
         kit::card(ui, |ui| {
-            ui.label(RichText::new(format!("Put {name} back?")).font(bold(16.0)).color(TEXT));
+            ui.label(RichText::new(format!("Put {name} back?")).font(bold(16.0)).color(kit::pal::text()));
             ui.label(
                 RichText::new(format!(
                     "The world as it is now moves to {BACKUPS_FOLDER}\\replaced-<time> (nothing is deleted), \
                      and the backup takes its place."
                 ))
-                .color(DESC),
+                .color(kit::pal::text_body()),
             );
             ui.horizontal(|ui| {
                 if outline_button(ui, "Yes, restore", !alive && !busy) {
@@ -142,7 +142,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &std::path:
                 }
             });
             if alive {
-                ui.label(RichText::new("Stop the server first.").color(AMBER));
+                ui.label(RichText::new("Stop the server first.").color(kit::pal::amber()));
             }
         });
         ui.add_space(12.0);
@@ -151,7 +151,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &std::path:
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         let list = b.list.as_deref().unwrap_or(&[]);
         if list.is_empty() {
-            ui.label(RichText::new("No backups yet.").color(MUTED));
+            ui.label(RichText::new("No backups yet.").color(kit::pal::muted()));
         }
         for backup in list {
             kit::divider(ui);
@@ -164,8 +164,8 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi, folder: &std::path:
             let ((), restore) = kit::split_row(
                 ui,
                 |ui| {
-                    ui.label(RichText::new(&backup.file).font(kit::text_medium(14.0)).color(TEXT));
-                    ui.label(RichText::new(format!("{when} · {}", human_size(backup.size))).font(mono(11.0)).color(MUTED));
+                    ui.label(RichText::new(&backup.file).font(kit::text_medium(14.0)).color(kit::pal::text()));
+                    ui.label(RichText::new(format!("{when} · {}", human_size(backup.size))).font(mono(11.0)).color(kit::pal::muted()));
                 },
                 |ui| kit::small_button(ui, "Restore", !alive && !busy),
             );

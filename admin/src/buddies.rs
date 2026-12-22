@@ -32,8 +32,9 @@ use banada_core::{
     aura::Aura,
     buddy::{growth, or_default, Buddy, Species, Card, CardPost, Doing, Feat, Friend, Gift, Purse, Stage, Wipe, MAX_GOT, NAME_CHARS, NightBest, Reroll},
     identity::clean_name,
-    visit::{Ask, Kind, Reply, Word, MAX_KEY},
+    visit::{is_back_id, Ask, Kind, Reply, Word, MAX_KEY},
     pc_card::{PackNews, PcCard},
+    song::Song,
 };
 use serde::{Deserialize, Serialize};
 
@@ -97,6 +98,10 @@ struct Kept {
     /// visits).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     visitors: Option<bool>,
+    /// A PC of theirs can take treats and show what comes back from a visit
+    /// (`CardPost::replies`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    replies: bool,
     /// PCs with "Let buddies visit" off: any one of them keeps the account's
     /// visits off (`visitors`), whichever PC checked in last.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
@@ -166,6 +171,8 @@ struct Seen {
     at: u64,
     offline: bool,
     status: Option<Doing>,
+    /// Never written to disk.
+    song: Option<Song>,
 }
 
 impl State {
@@ -177,6 +184,15 @@ impl State {
             return (false, None);
         }
         (true, recent().filter_map(|s| s.status).min())
+    }
+
+    /// The song `id` is listening to, from the PC that said so last; nothing
+    /// while they aren't seen as here.
+    fn hears(&self, id: &str, now: u64) -> Option<Song> {
+        if self.hides(id, now) {
+            return None;
+        }
+        self.recent(id, now).filter(|s| s.song.is_some()).max_by_key(|s| s.at).and_then(|s| s.song.clone())
     }
 
     /// The PCs of `id` that wrote lately.
@@ -252,7 +268,7 @@ impl State {
             return;
         }
         let from = &candidates[(dice() % candidates.len() as u64) as usize];
-        self.visits.add(from, host, Kind::Wander, dice(), now);
+        self.visits.add(from, host, Kind::Wander, None, dice(), now);
     }
 }
 
@@ -432,8 +448,10 @@ impl Lineup {
     pub fn post(&self, id: &str, pc: &str, usage: bool, body: &[u8], people: &People, now: u64) -> Result<String, Refused> {
         let post: CardPost = serde_json::from_slice(body).map_err(|_| Refused::Bad)?;
         let got: Vec<String> = post.got.into_iter().filter(|id| id.len() <= 40).take(MAX_GOT).collect();
-        // Visits are forgotten once the app has them; gifts are remembered.
+        // Visits and their news are forgotten once the app has them; gifts are
+        // remembered.
         let (visits_got, got): (Vec<String>, Vec<String>) = got.into_iter().partition(|id| banada_core::visit::is_visit_id(id));
+        let (backs_got, got): (Vec<String>, Vec<String>) = got.into_iter().partition(|id| is_back_id(id));
         let visitors = post.visitors;
         let purse = post.purse.filter(|_| usage && post.card.is_some()).map(Purse::tidy);
         let mut card = match post.card.filter(|_| usage) {
@@ -444,6 +462,7 @@ impl Lineup {
         // is how turning its switch off takes it away.
         let pc_card = post.pc.filter(|_| card.is_some()).map(PcCard::cleaned);
         let news = post.news.filter(|_| card.is_some() && !post.appear_offline).and_then(|n| n.cleaned(now));
+        let song = post.song.filter(|_| card.is_some() && !post.appear_offline).and_then(|s| s.cleaned());
         let is_account = people.accounts.accounts.contains_key(id);
         let owners = live_gifts(&self.dir, id);
         let mut state = self.locked();
@@ -455,6 +474,9 @@ impl Lineup {
             card = None;
         }
         let purse = purse.filter(|_| !stale);
+        // Only an accepted card that isn't hiding may tell a sender that their
+        // buddy got here.
+        let may_tell = card.is_some() && !post.appear_offline;
         // Does this post say that an edit of the buddy itself has arrived?
         let edited = {
             let had = state.kept.get(id).map(|k| k.got.as_slice()).unwrap_or_default();
@@ -486,10 +508,15 @@ impl Lineup {
         // A new animal by the owner's edit or the reroll: the claim moves along,
         // and the other one is free again.
         let moved = edited || (was_undecided && !undecided(keep.as_ref()));
+        // A song isn't held for anyone who has gone quiet. (The rest of what
+        // was seen stays: visits go by it.)
+        for seen in state.seen.values_mut().flat_map(HashMap::values_mut).filter(|s| now.saturating_sub(s.at) >= HERE_FOR) {
+            seen.song = None;
+        }
         if card.is_some() {
             let pcs = state.seen.entry(id.to_owned()).or_default();
             pcs.retain(|_, s| now.saturating_sub(s.at) < HERE_FOR);
-            pcs.insert(pc.to_owned(), Seen { at: now, offline: post.appear_offline, status: post.status });
+            pcs.insert(pc.to_owned(), Seen { at: now, offline: post.appear_offline, status: post.status, song });
         } else if let Some(pcs) = state.seen.get_mut(id) {
             pcs.remove(pc);
         }
@@ -512,6 +539,7 @@ impl Lineup {
                 kept.keep = keep.clone();
                 kept.purse = purse;
                 let mut changed = note_got(kept, &got) || changed;
+                changed |= post.replies && kept.card.is_some() && !std::mem::replace(&mut kept.replies, true);
                 changed |= note_visitors(kept, pc, visitors);
                 if is_account && (kept.claimed.is_none() || (moved && kept.card.is_some())) {
                     // Claimed by the first card; an older buddy keeps its species.
@@ -530,6 +558,7 @@ impl Lineup {
                     claimed: is_account.then(|| card.buddy.species.word().to_owned()),
                     card: Some(card), hatched: now, told: false, told_growth, told_feats, keep: keep.clone(), purse, got: Vec::new(), last: now,
                     visitors: None,
+                    replies: post.replies,
                     off_pcs: BTreeSet::new(),
                     pc: pc_card, news,
                     night: None,
@@ -562,7 +591,15 @@ impl Lineup {
         // can't be saved must not cost the lineup: it is tried again later.
         let before = state.visits.clone();
         state.visits.tidy(now);
-        state.visits.got(id, &visits_got);
+        // The sender hears that their buddy is back, unless that would give
+        // away a host who appears offline.
+        let arrived = state.visits.got(id, &visits_got);
+        if may_tell && !state.stays_home(id, now) {
+            for visit in &arrived {
+                state.visits.came_home(id, visit, now);
+            }
+        }
+        state.visits.got_backs(id, &backs_got);
         let hosting = visitors == Some(true) && state.kept.get(id).is_some_and(|k| k.card.is_some() && k.visitors == Some(true)) && people.is_friend(id);
         if hosting {
             state.wander(id, people, now, self.dice);
@@ -576,7 +613,14 @@ impl Lineup {
         }
         let visiting: Vec<_> = if hosting {
             let friends: BTreeSet<&String> = shown(&state, people).map(|(id, _)| id).collect();
-            state.visits.waiting(id).iter().filter(|w| friends.contains(&w.from)).filter_map(|w| w.for_app(people.public_key(&w.from))).collect()
+            // One with a treat waits for a PC that can take it.
+            state.visits.waiting(id).iter().filter(|w| friends.contains(&w.from) && (post.replies || w.treat.is_none())).filter_map(|w| w.for_app(people.public_key(&w.from))).collect()
+        } else {
+            Vec::new()
+        };
+        let backs: Vec<_> = if post.replies && state.kept.get(id).is_some_and(|k| k.card.is_some()) && people.is_friend(id) {
+            let friends: BTreeSet<&String> = shown(&state, people).map(|(id, _)| id).collect();
+            state.visits.backs(id).iter().filter(|b| friends.contains(&b.host)).map(|b| b.for_app(people.public_key(&b.host))).collect()
         } else {
             Vec::new()
         };
@@ -588,7 +632,9 @@ impl Lineup {
                 // News would give away someone who appears offline.
                 let news = kept.and_then(|k| k.news.clone()).filter(|_| !state.hides(id, now)).and_then(|n| n.cleaned(now));
                 let card = Card { night: kept.and_then(|k| k.night), ..card.clone() };
-                Friend { key: people.public_key(id), owner: people.name(id), card, here, status, pc, news }
+                let song = state.hears(id, now);
+                let treats = kept.is_some_and(|k| k.replies && k.visitors != Some(false));
+                Friend { key: people.public_key(id), owner: people.name(id), card, here, treats, status, pc, news, song }
             })
             .collect();
         // The owner's gifts it hasn't put in its igloo yet.
@@ -609,7 +655,8 @@ impl Lineup {
         if !taken.is_empty() {
             answer["taken"] = serde_json::json!(taken.iter().map(|s| s.word()).collect::<Vec<_>>());
         }
-        if let Some(me) = people.accounts.me(id, keep) {
+        if let Some(mut me) = people.accounts.me(id, keep) {
+            crate::mc_friends::fill(self.dir.parent().unwrap_or(&self.dir), &people.accounts, id, &mut me);
             answer["me"] = serde_json::to_value(me).map_err(|_| Refused::Bad)?;
         }
         if !gifts.is_empty() {
@@ -617,6 +664,9 @@ impl Lineup {
         }
         if !visiting.is_empty() {
             answer["visits"] = serde_json::to_value(visiting).map_err(|_| Refused::Bad)?;
+        }
+        if !backs.is_empty() {
+            answer["backs"] = serde_json::to_value(backs).map_err(|_| Refused::Bad)?;
         }
         Ok(answer.to_string())
     }
@@ -652,9 +702,11 @@ impl Lineup {
     }
 
     /// `POST /visit`: `id` (a friend, as for `post`) sends their buddy to
-    /// the friend named in the body. Answers `{"visit": "ok" | "already" |
-    /// "no"}`. Every key that isn't another shown friend's gets the same
-    /// "no", so nothing can be found out by asking.
+    /// the friend named in the body, perhaps with a treat, or waves at a
+    /// visitor of their own. Answers `{"visit": "ok" | "already" | "no" |
+    /// "no_treat" | "enough", "treat": bool}`. Every key that isn't another
+    /// shown friend's gets the same "no", so nothing can be found out by
+    /// asking.
     pub fn visit(&self, id: &str, body: &[u8], people: &People, now: u64) -> Result<String, Refused> {
         let ask: Ask = serde_json::from_slice(body).map_err(|_| Refused::Bad)?;
         let mut state = self.locked();
@@ -664,6 +716,20 @@ impl Lineup {
             if !shown(&state, people).any(|(k, _)| k == id) || state.stays_home(id, now) || ask.to.len() > MAX_KEY {
                 break 'word Word::No;
             }
+            if !ask.wave.is_empty() {
+                // Only at a visitor who is still a friend.
+                let still = state.visits.waveable(id, &ask.wave).is_some_and(|from| shown(&state, people).any(|(k, _)| k == from));
+                if !still {
+                    break 'word Word::No;
+                }
+                let before = state.visits.clone();
+                state.visits.wave(id, &ask.wave, now);
+                if state.visits.save(&self.dir).is_err() {
+                    state.visits = before;
+                    return Err(Refused::Full);
+                }
+                break 'word Word::Ok;
+            }
             let host = shown(&state, people).map(|(k, _)| k).find(|k| k.as_str() != id && people.public_key(k) == ask.to).cloned();
             let Some(host) = host else { break 'word Word::No };
             if state.kept.get(&host).is_some_and(|k| k.visitors == Some(false)) {
@@ -672,8 +738,20 @@ impl Lineup {
             if !state.visits.may_send(id, &host) {
                 break 'word Word::Already;
             }
+            if ask.treat.is_some() {
+                if !state.kept.get(&host).is_some_and(|k| k.replies) {
+                    break 'word Word::NoTreat;
+                }
+                if !state.visits.may_treat(id) {
+                    break 'word Word::Enough;
+                }
+                // No room without dropping a treat somebody paid for.
+                if state.visits.waiting(&host).iter().filter(|w| w.treat.is_some()).count() >= visits::WAITING_PER_HOST {
+                    break 'word Word::No;
+                }
+            }
             let before = state.visits.clone();
-            state.visits.add(id, &host, Kind::Sent, (self.dice)(), now);
+            state.visits.add(id, &host, Kind::Sent, ask.treat, (self.dice)(), now);
             if state.visits.save(&self.dir).is_err() {
                 state.visits = before;
                 return Err(Refused::Full);
@@ -683,15 +761,19 @@ impl Lineup {
             }
             Word::Ok
         };
-        serde_json::to_string(&Reply { visit: word }).map_err(|_| Refused::Bad)
+        let treat = word == Word::Ok && ask.wave.is_empty() && ask.treat.is_some();
+        serde_json::to_string(&Reply { visit: word, treat }).map_err(|_| Refused::Bad)
     }
 
-    /// A number for the visits waiting for `id`, like `waiting_gifts`. Also
-    /// changes when `id` becomes Starborn, so an open app asks at once.
+    /// A number for the visits and visit news waiting for `id`, like
+    /// `waiting_gifts`. Also changes when `id` becomes Starborn, so an open
+    /// app asks at once.
     pub fn waiting_visits(&self, id: &str) -> u64 {
         let state = self.locked();
         let night = state.kept.get(id).and_then(|k| k.night).map(|t| format!("n{t}"));
-        fingerprint(state.visits.waiting(id).iter().map(|w| w.id.as_str()).chain(night.as_deref()))
+        let waiting = state.visits.waiting(id).iter().map(|w| w.id.as_str());
+        let backs = state.visits.backs(id).iter().map(|b| b.id.as_str());
+        fingerprint(waiting.chain(backs).chain(night.as_deref()))
     }
 
     /// A number for the owner's gifts that `id`'s app hasn't got yet: it
@@ -716,7 +798,13 @@ impl Lineup {
     /// is the one that stays (`accounts::use_buddy_of`), with its name.
     pub fn move_in(&self, install_id: &str, account: &str, now: u64) -> std::io::Result<bool> {
         let mut state = self.locked();
-        let Some(mut pc) = state.kept.remove(install_id) else { return Ok(false) };
+        let Some(mut pc) = state.kept.remove(install_id) else {
+            // A wipe can leave the visits without a buddy: they move too.
+            if state.visits.rename(install_id, account) {
+                drop(state.visits.save(&self.dir));
+            }
+            return Ok(false);
+        };
         state.seen.remove(install_id);
         let mut from_pc = pc.card.as_ref().map(Keep::of_card);
         let older = match state.kept.get_mut(account) {
@@ -733,6 +821,7 @@ impl Lineup {
                 have.hatched = have.hatched.min(pc.hatched);
                 // Discord hears nothing twice.
                 have.told |= pc.told;
+                have.replies |= pc.replies;
                 have.off_pcs.extend(std::mem::take(&mut pc.off_pcs));
                 if !have.off_pcs.is_empty() {
                     have.visitors = Some(false);
@@ -982,6 +1071,7 @@ fn shown<'a>(state: &'a State, people: &'a People) -> impl Iterator<Item = (&'a 
 
 #[cfg(test)]
 mod tests {
+    use banada_core::visit::{Treat, WEEK_SECS};
     fn holder() -> crate::accounts::Heard {
         let role = crate::accounts::ChosenRole { id: "900".into(), name: "the boys".into() };
         crate::accounts::Heard { member: true, role: Some(role), has_role: Some(true) }
@@ -1316,6 +1406,41 @@ mod tests {
         let (pc, news) = (pc.unwrap(), news.unwrap());
         assert_eq!((pc.processor.len(), pc.memory_gb), (80, 4096));
         assert_eq!((news.pack.len(), news.t), (80, NOW));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_song_is_passed_on_while_its_listener_is_here_and_never_written_down() {
+        let (dir, people) = setup("song");
+        let lineup = Lineup::open(&dir);
+        let playing = |title: &str, offline| {
+            let CardPost { card, .. } = serde_json::from_slice(&body("Pixel", 1)).unwrap();
+            let song = Some(Song { title: title.into(), artist: "Drake".into() });
+            serde_json::to_vec(&CardPost { card, song, appear_offline: offline, ..CardPost::default() }).unwrap()
+        };
+        let heard = |now| {
+            let answer = lineup.post(JO, JO, true, &body("Moose", 1), &people, now).unwrap();
+            parse_lineup(answer.as_bytes()).unwrap().into_iter().find(|f| f.owner == "Sam").and_then(|f| f.song).map(|s| s.title)
+        };
+        lineup.post(SAM, "desk", true, &playing("One\u{7} Dance", false), &people, NOW).unwrap();
+        assert_eq!(heard(NOW + 1).as_deref(), Some("One Dance"));
+        assert!(!fs::read_to_string(file(&dir)).unwrap().contains("Drake"));
+        // A silent PC of theirs doesn't hide the one that plays.
+        lineup.post(SAM, "laptop", true, &body("Pixel", 1), &people, NOW + 2).unwrap();
+        assert_eq!(heard(NOW + 3).as_deref(), Some("One Dance"));
+        // The music stopped.
+        lineup.post(SAM, "desk", true, &body("Pixel", 1), &people, NOW + 4).unwrap();
+        assert_eq!(heard(NOW + 5), None);
+        // Not from someone who appears offline, on this PC or another.
+        lineup.post(SAM, "desk", true, &playing("One Dance", true), &people, NOW + 6).unwrap();
+        assert_eq!(heard(NOW + 7), None);
+        lineup.post(SAM, "desk", true, &playing("One Dance", false), &people, NOW + 8).unwrap();
+        lineup.post(SAM, "laptop", true, &busy("Pixel", None, true), &people, NOW + 9).unwrap();
+        assert_eq!(heard(NOW + 10), None);
+        // Gone with the listener.
+        lineup.post(SAM, "laptop", true, &body("Pixel", 1), &people, NOW + 11).unwrap();
+        assert_eq!(heard(NOW + 12).as_deref(), Some("One Dance"));
+        assert_eq!(heard(NOW + 1000), None);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1844,8 +1969,8 @@ mod tests {
     }
 
     fn send(lineup: &Lineup, people: &People, from: &str, to: &str, now: u64) -> Word {
-        let body = serde_json::to_vec(&Ask { to: people.public_key(to) }).unwrap();
-        banada_core::visit::parse_reply(lineup.visit(from, &body, people, now).unwrap().as_bytes()).unwrap()
+        let body = serde_json::to_vec(&Ask { to: people.public_key(to), ..Ask::default() }).unwrap();
+        banada_core::visit::parse_reply(lineup.visit(from, &body, people, now).unwrap().as_bytes()).unwrap().visit
     }
 
     fn visits_in(answer: &str) -> Vec<banada_core::visit::Visit> {
@@ -1859,6 +1984,107 @@ mod tests {
         lineup
     }
 
+    /// A check-in from an app that takes treats and shows visit news.
+    fn modern(lineup: &Lineup, people: &People, id: &str, offline: bool, got: &[&str], now: u64) -> String {
+        let CardPost { card, .. } = serde_json::from_slice(&body("Pixel", 1)).unwrap();
+        let got = got.iter().map(|g| (*g).to_owned()).collect();
+        let post = CardPost { card, got, appear_offline: offline, visitors: Some(true), replies: true, ..CardPost::default() };
+        lineup.post(id, id, true, &serde_json::to_vec(&post).unwrap(), people, now).unwrap()
+    }
+
+    fn ask(lineup: &Lineup, people: &People, from: &str, ask: Ask, now: u64) -> Reply {
+        banada_core::visit::parse_reply(lineup.visit(from, &serde_json::to_vec(&ask).unwrap(), people, now).unwrap().as_bytes()).unwrap()
+    }
+
+    fn backs_in(answer: &str) -> Vec<banada_core::visit::Back> {
+        banada_core::visit::parse_backs(answer.as_bytes())
+    }
+
+    #[test]
+    fn the_sender_hears_the_buddy_is_back_and_gets_one_wave() {
+        let (dir, people) = three("visit-wave");
+        let lineup = quiet(&dir);
+        for id in [SAM, JO, CY] {
+            modern(&lineup, &people, id, false, &[], NOW);
+        }
+        assert_eq!(send(&lineup, &people, SAM, JO, NOW), Word::Ok);
+        assert!(backs_in(&modern(&lineup, &people, SAM, false, &[], NOW + 1)).is_empty(), "not there yet");
+        let visit = visits_in(&modern(&lineup, &people, JO, false, &[], NOW + 2)).remove(0);
+        let quiet_stamp = lineup.waiting_visits(SAM);
+        modern(&lineup, &people, JO, false, &[&visit.id], NOW + 3);
+        assert_ne!(lineup.waiting_visits(SAM), quiet_stamp, "the doorbell rings for the sender");
+        let answer = modern(&lineup, &people, SAM, false, &[], NOW + 4);
+        assert!(!answer.contains(JO));
+        let home = backs_in(&answer).remove(0);
+        assert_eq!((home.host.as_str(), home.waved), (people.public_key(JO).as_str(), false));
+        modern(&lineup, &people, SAM, false, &[&home.id], NOW + 5);
+        assert!(backs_in(&modern(&lineup, &people, SAM, false, &[], NOW + 6)).is_empty());
+
+        // Only the host waves, once, and it carries nothing.
+        let wave = Ask { wave: visit.id.clone(), ..Ask::default() };
+        assert_eq!(ask(&lineup, &people, CY, wave.clone(), NOW + 7).visit, Word::No);
+        assert_eq!(ask(&lineup, &people, SAM, wave.clone(), NOW + 7).visit, Word::No);
+        assert_eq!(ask(&lineup, &people, JO, wave.clone(), NOW + 7), Reply { visit: Word::Ok, treat: false });
+        assert_eq!(ask(&lineup, &people, JO, wave, NOW + 8).visit, Word::No);
+        let waved = backs_in(&modern(&lineup, &people, SAM, false, &[], NOW + 9)).remove(0);
+        assert!(waved.waved);
+        assert!(visits_in(&modern(&lineup, &people, SAM, false, &[], NOW + 10)).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_host_who_appears_offline_is_not_given_away() {
+        let (dir, people) = three("visit-wave-hidden");
+        let lineup = quiet(&dir);
+        for id in [SAM, JO] {
+            modern(&lineup, &people, id, false, &[], NOW);
+        }
+        assert_eq!(send(&lineup, &people, SAM, JO, NOW), Word::Ok);
+        let visit = visits_in(&modern(&lineup, &people, JO, true, &[], NOW + 2)).remove(0);
+        modern(&lineup, &people, JO, true, &[&visit.id], NOW + 3);
+        assert!(backs_in(&modern(&lineup, &people, SAM, false, &[], NOW + 4)).is_empty());
+        let wave = Ask { wave: visit.id, ..Ask::default() };
+        assert_eq!(ask(&lineup, &people, JO, wave, NOW + 5).visit, Word::No);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_treat_goes_three_times_a_week_to_apps_that_take_it() {
+        let (dir, mut people) = three("visit-treat");
+        for id in ["dddddddddddddddddddddddddddddddd", "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "ffffffffffffffffffffffffffffffff"] {
+            people.access.set_approved(id, true).unwrap();
+        }
+        let (dee, eve, fay) = ("dddddddddddddddddddddddddddddddd", "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "ffffffffffffffffffffffffffffffff");
+        let lineup = quiet(&dir);
+        for id in [SAM, CY, dee, eve] {
+            modern(&lineup, &people, id, false, &[], NOW);
+        }
+        hello(&lineup, &people, JO, true, false, &[], NOW);
+        hello(&lineup, &people, fay, true, false, &[], NOW);
+        let treat = |to: &str| Ask { to: people.public_key(to), treat: Some(Treat::Salmon), ..Ask::default() };
+        // An older app can't take it, and nothing goes.
+        assert_eq!(ask(&lineup, &people, SAM, treat(JO), NOW), Reply { visit: Word::NoTreat, treat: false });
+        assert!(visits_in(&hello(&lineup, &people, JO, true, false, &[], NOW)).is_empty());
+        for to in [CY, dee, eve] {
+            assert_eq!(ask(&lineup, &people, SAM, treat(to), NOW), Reply { visit: Word::Ok, treat: true });
+        }
+        modern(&lineup, &people, fay, false, &[], NOW);
+        assert_eq!(ask(&lineup, &people, SAM, treat(fay), NOW), Reply { visit: Word::Enough, treat: false });
+        assert_eq!(send(&lineup, &people, SAM, fay, NOW), Word::Ok, "without one it still goes");
+        // It waits for a PC that can take it.
+        assert!(visits_in(&hello(&lineup, &people, CY, true, false, &[], NOW + 1)).is_empty());
+        assert_eq!(visits_in(&modern(&lineup, &people, CY, false, &[], NOW + 2))[0].treat, Some(Treat::Salmon));
+        // The treat count survives a restart and frees up after a week.
+        let lineup = quiet(&dir);
+        let later = NOW + WEEK_SECS;
+        for id in [SAM, CY] {
+            modern(&lineup, &people, id, false, &[], later - 1);
+        }
+        assert_eq!(ask(&lineup, &people, SAM, treat(CY), later - 1).visit, Word::Enough);
+        assert_eq!(ask(&lineup, &people, SAM, treat(CY), later), Reply { visit: Word::Ok, treat: true });
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_visit_only_goes_between_friends() {
         let (dir, mut people) = three("visit-who");
@@ -1869,11 +2095,11 @@ mod tests {
         let no = |body: &[u8], from: &str| assert_eq!(lineup.visit(from, body, &people, NOW).unwrap(), r#"{"visit":"no"}"#);
         // Yourself, a made-up key, an install id, nobody, a friend without a card.
         for to in [people.public_key(SAM), "0".repeat(32), JO.to_owned(), String::new(), "x".repeat(MAX_KEY + 1), people.public_key(CY)] {
-            no(&serde_json::to_vec(&Ask { to }).unwrap(), SAM);
+            no(&serde_json::to_vec(&Ask { to, ..Ask::default() }).unwrap(), SAM);
         }
         no(b"{}", SAM);
         // A sender without a card: not in the lineup yet, or not a friend.
-        let to_jo = serde_json::to_vec(&Ask { to: people.public_key(JO) }).unwrap();
+        let to_jo = serde_json::to_vec(&Ask { to: people.public_key(JO), ..Ask::default() }).unwrap();
         no(&to_jo, CY);
         no(&to_jo, "dddddddddddddddddddddddddddddddd");
         assert!(lineup.visit(SAM, b"nonsense", &people, NOW).is_err());
@@ -1939,13 +2165,13 @@ mod tests {
         let words: Vec<Word> = (1..8).map(|to| send(&lineup, &people, &ids[0], &ids[to], NOW)).collect();
         assert_eq!(words, [Word::Ok, Word::Ok, Word::Ok, Word::Ok, Word::Ok, Word::Already, Word::Already]);
         // An unknown key is "no" all the same.
-        let body = serde_json::to_vec(&Ask { to: "f".repeat(32) }).unwrap();
+        let body = serde_json::to_vec(&Ask { to: "f".repeat(32), ..Ask::default() }).unwrap();
         assert_eq!(lineup.visit(&ids[0], &body, &people, NOW).unwrap(), r#"{"visit":"no"}"#);
         for from in &ids[1..] {
             send(&lineup, &people, from, &ids[0], NOW);
         }
         assert_eq!(visits_in(&hello(&lineup, &people, &ids[0], true, false, &[], NOW + 1)).len(), visits::WAITING_PER_HOST);
-        assert!(fs::metadata(dir.join("buddy-visits.json")).unwrap().len() < 16 * 1024);
+        assert!(fs::metadata(dir.join("buddy-visits.json")).unwrap().len() < 32 * 1024);
         // Old ones are dropped.
         assert!(visits_in(&hello(&lineup, &people, &ids[0], true, false, &[], NOW + visits::KEPT_SECS)).is_empty());
         let _ = fs::remove_dir_all(&dir);

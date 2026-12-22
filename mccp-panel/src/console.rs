@@ -12,12 +12,12 @@ const ROW_HEIGHT: f32 = 17.0;
 
 fn color(line: &Line) -> Color32 {
     match line.source {
-        Source::Input => kit::CYAN,
-        Source::Panel => kit::VIOLET,
-        Source::Err => AMBER,
-        Source::Out if line.text.contains("/ERROR]") || line.text.contains("/FATAL]") => RED,
-        Source::Out if line.text.contains("/WARN]") => AMBER,
-        Source::Out => DESC,
+        Source::Input => kit::pal::cyan(),
+        Source::Panel => kit::pal::violet(),
+        Source::Err => kit::pal::amber(),
+        Source::Out if line.text.contains("/ERROR]") || line.text.contains("/FATAL]") => kit::pal::error(),
+        Source::Out if line.text.contains("/WARN]") => kit::pal::amber(),
+        Source::Out => kit::pal::text_body(),
     }
 }
 
@@ -61,7 +61,7 @@ pub(super) fn draw(ui: &mut egui::Ui, page: &mut McServerUi) -> Option<Do> {
                 } else {
                     "No lines match."
                 };
-                ui.label(RichText::new(text).color(MUTED));
+                ui.label(RichText::new(text).color(kit::pal::muted()));
                 return;
             }
             egui::ScrollArea::both()

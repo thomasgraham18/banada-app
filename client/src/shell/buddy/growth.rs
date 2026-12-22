@@ -7,8 +7,8 @@
 //! The site also cuts down what friends and Discord see (`Card::honest`).
 
 use banada_core::{
-    buddy::{growth, Feat, Stage, DAY_POINTS, EXTRA_A_DAY},
-    pc::days_since_1970,
+    buddy::{growth, Feat, Moment, Stage, DAY_POINTS, EXTRA_A_DAY},
+    pc::{days_since_1970, Checkup},
 };
 use banada_ui::buddy::Hat;
 
@@ -61,6 +61,40 @@ pub fn treated(settings: &mut SettingsStore, notes: &mut Notifications) -> bool 
         s.extra = s.extra.saturating_add(DAY_POINTS);
     });
     true
+}
+
+/// Its growth points. A stage set by hand counts as reached.
+pub fn total(save: &BuddySave) -> u32 {
+    growth(save.days, save.extra).max(save.made.stage.map_or(0, Stage::from_points))
+}
+
+/// What it says when a moment comes.
+fn moment_words(moment: Moment) -> &'static str {
+    match moment {
+        Moment::Snowball => "It rolls snowballs now. It has plans for them. It won't say.",
+        Moment::Stargazer => "It found a spyglass. Mostly it looks at the same star.",
+        Moment::SnowAngel => "It makes snow angels. It checks each one twice.",
+        Moment::Sculptor => "It carves ice now. Every statue looks like someone you know.",
+    }
+}
+
+/// Announce the earliest moment it has come to and not told of, at most one a
+/// day. Returns it.
+pub fn next_moment(settings: &mut SettingsStore, notes: &mut Notifications, today: &str) -> Option<Moment> {
+    let save = &settings.get().buddy;
+    let moment = Moment::reached(total(save)).find(|m| !save.moments_told.iter().any(|w| w == m.word()))?;
+    if save.memories.moments.iter().any(|m| m.kind == "moment" && m.day == today) {
+        return None;
+    }
+    notes.push(Level::Success, format!("{} picked something up: {}", save.name, moment.label()), moment_words(moment));
+    settings.update(|s| {
+        let save = &mut s.buddy;
+        save.moments_told.push(moment.word().to_owned());
+        save.moment_days.resize(save.moments_told.len() - 1, 0);
+        save.moment_days.push(save.days);
+        save.memories.news(today, "moment", moment.word());
+    });
+    Some(moment)
 }
 
 /// How grown up it is: by its days and doings, unless one was set by hand.
@@ -142,6 +176,47 @@ fn change(settings: &mut SettingsStore, notes: &mut Notifications, f: impl FnOnc
     }
 }
 
+/// "Lookout" and "Calm winter": this many different months.
+const LOOKOUT_MONTHS: u32 = 4;
+const CALM_MONTHS: u32 = 3;
+
+/// Check my PC finished: note what the tech achievements count. Months need
+/// not follow each other, and none is ever lost.
+pub fn checked(checkup: &Checkup, settings: &mut SettingsStore, notes: &mut Notifications, today: &str) {
+    let Some(month) = today.get(..7) else { return };
+    let save = &settings.get().buddy;
+    // Was open last time, and was looked at again and found in order.
+    let dug_out = save.pc_open.iter().any(|w| checkup.fine.contains(w));
+    settings.update(|s| {
+        let save = &mut s.buddy;
+        // What couldn't be read this time stays open.
+        save.pc_open.retain(|w| !checkup.fine.contains(w) && !checkup.open.contains(w));
+        save.pc_open.extend(checkup.open.iter().cloned());
+        let note = |months: &mut Vec<String>, need: u32| {
+            if months.len() < need as usize && !months.iter().any(|m| m == month) {
+                months.push(month.to_owned());
+            }
+        };
+        note(&mut save.checked_months, LOOKOUT_MONTHS);
+        if checkup.clear {
+            note(&mut save.clear_months, CALM_MONTHS);
+        }
+    });
+    let seen: &[Feat] = if dug_out { &[Feat::DugOut] } else { &[] };
+    achieve(seen, settings, notes);
+}
+
+/// Earned by something having happened once, whenever that was.
+fn done(feat: Feat, save: &BuddySave) -> bool {
+    let used = |tool: Tool| save.tools.iter().any(|t| t == tool.word());
+    match feat {
+        Feat::WeatherReport => used(Tool::CheckPc),
+        Feat::MendedNet => used(Tool::Repair),
+        Feat::ClearSkies => !save.clear_months.is_empty(),
+        _ => false,
+    }
+}
+
 /// How far along an achievement is, if it counts something: have, need.
 pub fn progress(feat: Feat, save: &BuddySave) -> Option<(u32, u32)> {
     let (have, need) = match feat {
@@ -154,8 +229,12 @@ pub fn progress(feat: Feat, save: &BuddySave) -> Option<(u32, u32)> {
         Feat::Regular => (save.days, 7),
         Feat::Furniture => (save.days, 100),
         Feat::Wardrobe => (save.hats.len() as u32, WARDROBE),
+        Feat::Lookout => (save.checked_months.len() as u32, LOOKOUT_MONTHS),
+        Feat::CalmWinter => (save.clear_months.len() as u32, CALM_MONTHS),
         // Visits are counted in the igloo (`games::visits`).
         Feat::Unpacked | Feat::FullIgloo | Feat::NightWatch | Feat::OpenDoor | Feat::OutVisiting => return None,
+        // Once is enough: no bar to fill.
+        Feat::WeatherReport | Feat::ClearSkies | Feat::DugOut | Feat::MendedNet => return None,
     };
     Some((have.min(need), need))
 }
@@ -170,7 +249,7 @@ pub fn achieve(seen: &[Feat], settings: &mut SettingsStore, notes: &mut Notifica
         let hat = Hat::of(feat);
         // Earned before there were achievements.
         let had = hat.is_some_and(|h| save.hats.contains(&h));
-        if !(had || seen.contains(&feat) || progress(feat, save).is_some_and(|(have, need)| have >= need)) {
+        if !(had || seen.contains(&feat) || done(feat, save) || progress(feat, save).is_some_and(|(have, need)| have >= need)) {
             continue;
         }
         settings.update(|s| {
@@ -304,6 +383,51 @@ mod tests {
         assert_eq!((tools.done, tools.of), (1, 2));
     }
 
+    fn checkup(clear: bool, open: &[&str], fine: &[&str]) -> Checkup {
+        let words = |w: &[&str]| w.iter().map(|w| w.to_string()).collect();
+        Checkup { clear, open: words(open), fine: words(fine) }
+    }
+
+    #[test]
+    fn dug_out_needs_the_same_thing_found_in_order_later() {
+        let (mut settings, mut notes) = store();
+        let has = |s: &SettingsStore, f| s.get().buddy.feats.contains(&f);
+        checked(&checkup(false, &["Disk C:"], &[]), &mut settings, &mut notes, "2027-01-01");
+        // Not read the next time: neither sorted out nor forgotten.
+        checked(&checkup(false, &[], &["Windows Update"]), &mut settings, &mut notes, "2027-01-02");
+        assert!(!has(&settings, Feat::DugOut));
+        assert_eq!(settings.get().buddy.pc_open, ["Disk C:"]);
+        checked(&checkup(true, &[], &["Disk C:"]), &mut settings, &mut notes, "2027-01-03");
+        assert!(has(&settings, Feat::DugOut) && has(&settings, Feat::ClearSkies));
+        assert!(settings.get().buddy.pc_open.is_empty());
+    }
+
+    #[test]
+    fn months_add_up_with_gaps_and_stop_when_earned() {
+        let (mut settings, mut notes) = store();
+        for day in ["2027-01-01", "2027-01-20", "2027-03-05", "2027-07-09"] {
+            checked(&checkup(true, &[], &[]), &mut settings, &mut notes, day);
+        }
+        let save = &settings.get().buddy;
+        assert!(save.feats.contains(&Feat::CalmWinter) && !save.feats.contains(&Feat::Lookout));
+        assert_eq!(progress(Feat::Lookout, save), Some((3, 4)));
+        for day in ["2027-08-01", "2027-09-01"] {
+            checked(&checkup(false, &[], &[]), &mut settings, &mut notes, day);
+        }
+        let save = &settings.get().buddy;
+        assert!(save.feats.contains(&Feat::Lookout));
+        assert_eq!((save.checked_months.len(), save.clear_months.len()), (4, 3));
+    }
+
+    #[test]
+    fn a_check_or_repair_from_before_counts() {
+        let (mut settings, mut notes) = store();
+        did(&Deed::Tool(Tool::Repair), &mut settings, &mut notes, "2027-01-01");
+        achieve(&[], &mut settings, &mut notes);
+        let feats = &settings.get().buddy.feats;
+        assert!(feats.contains(&Feat::MendedNet) && !feats.contains(&Feat::WeatherReport));
+    }
+
     #[test]
     fn a_bonus_day_counts_once_a_week() {
         let (mut settings, mut notes) = store();
@@ -356,6 +480,30 @@ mod tests {
         achieve(&[Feat::NightWatch], &mut settings, &mut notes);
         achieve(&[Feat::Unpacked], &mut settings, &mut notes);
         assert_eq!(settings.get().buddy.wearing, Some(Hat::Lantern));
+    }
+
+    #[test]
+    fn moments_are_told_once_and_one_a_day() {
+        let (mut settings, mut notes) = store();
+        settings.update(|s| s.buddy.days = 39);
+        assert_eq!(next_moment(&mut settings, &mut notes, "2027-03-01"), None);
+        // Already past three when this comes.
+        settings.update(|s| s.buddy.days = 140);
+        assert_eq!(next_moment(&mut settings, &mut notes, "2027-03-01"), Some(Moment::Snowball));
+        assert_eq!(next_moment(&mut settings, &mut notes, "2027-03-01"), None);
+        assert_eq!(next_moment(&mut settings, &mut notes, "2027-03-02"), Some(Moment::Stargazer));
+        assert_eq!(next_moment(&mut settings, &mut notes, "2027-03-03"), Some(Moment::SnowAngel));
+        assert_eq!(next_moment(&mut settings, &mut notes, "2027-03-04"), None);
+        let save = &settings.get().buddy;
+        assert_eq!(save.moments_told, ["snowball", "stargazer", "snow_angel"]);
+        assert_eq!(save.moment_days, [140, 140, 140]);
+        assert!(save.memories.moments.iter().any(|m| m.kind == "moment" && m.detail == "snowball" && m.day == "2027-03-01"));
+        let first = notes.newest_first().last().unwrap();
+        assert_eq!(first.title, "Biscuit picked something up: Snowball season");
+        assert_eq!(notes.newest_first().count(), 3);
+        // A stage set by hand is at least its points.
+        let grown = BuddySave { made: banada_core::buddy::Made { stage: Some(Stage::Grown), ..Default::default() }, ..Default::default() };
+        assert_eq!(total(&grown), 900);
     }
 
     #[test]

@@ -71,11 +71,11 @@ impl Wrapped {
         let head = 104.0;
         let top = area.top() + ((area.height() - head - CARD.y) / 2.0).max(8.0);
         let painter = ui.painter();
-        spaced(painter, pos2(area.center().x, top + 14.0), "Banada Wrapped \u{b7} 2026", 12.0, kit::AMBER, true);
-        let title = painter.layout_no_wrap("The First Winter".to_owned(), kit::script(48.0), kit::WARM_WHITE);
+        spaced(painter, pos2(area.center().x, top + 14.0), "Banada Wrapped \u{b7} 2026", 12.0, kit::pal::amber(), true);
+        let title = painter.layout_no_wrap("The First Winter".to_owned(), kit::script(48.0), kit::pal::warm_white());
         let at = pos2(area.center().x - title.size().x / 2.0, top + 28.0);
-        kit::paint::glow_galley(painter, at, &title, kit::CORAL_GLOW);
-        painter.galley(at, title, kit::WARM_WHITE);
+        kit::paint::glow_galley(painter, at, &title, kit::pal::coral_glow());
+        painter.galley(at, title, kit::pal::warm_white());
 
         let rect = Rect::from_min_size(pos2(area.center().x - CARD.x / 2.0, top + head), CARD);
         kit::paint::neon_rect(painter, rect, 1.0, card.color.gamma_multiply(0.6), 0.3);
@@ -85,17 +85,17 @@ impl Wrapped {
         for i in 0..cards.len() {
             let x = right - 22.0 * (cards.len() - i) as f32 + 4.0;
             let lit = i <= self.place;
-            let color = if lit { card.color } else { kit::MUTED.gamma_multiply(0.35) };
+            let color = if lit { card.color } else { kit::pal::muted().gamma_multiply(0.35) };
             painter.hline(x..=x + 18.0, rect.top() + 32.0, Stroke::new(2.0, color));
         }
         let big = painter.layout_no_wrap(card.big.clone(), kit::mono_bold(64.0), card.color);
         let at = pos2(left, rect.top() + 62.0);
         kit::paint::glow_galley(painter, at, &big, card.color.gamma_multiply(0.6));
         painter.galley(at, big, card.color);
-        let mut label = kit::spaced_job(&card.label.to_uppercase(), kit::mono(14.0), kit::TEXT, 0.1);
+        let mut label = kit::spaced_job(&card.label.to_uppercase(), kit::mono(14.0), kit::pal::text(), 0.1);
         label.wrap.max_width = right - left;
         let label = painter.layout_job(label);
-        painter.galley(pos2(left, rect.top() + 150.0), label, kit::TEXT);
+        painter.galley(pos2(left, rect.top() + 150.0), label, kit::pal::text());
 
         let dressed = buddy::of(settings);
         let ground = rect.bottom() - 62.0;
@@ -103,12 +103,12 @@ impl Wrapped {
         let foot = pos2(left + 96.0, ground);
         paint_pal(ui, &dressed, foot, moves);
         let mut line = LayoutJob::default();
-        let italic = TextFormat { font_id: text(17.0), color: kit::TEXT, italics: true, ..Default::default() };
+        let italic = TextFormat { font_id: text(17.0), color: kit::pal::text(), italics: true, ..Default::default() };
         line.append(&format!("\u{201c}{}\u{201d}", card.says), 0.0, italic);
         line.wrap.max_width = right - left - 228.0;
         let painter = ui.painter();
         let line = painter.layout_job(line);
-        painter.galley(pos2(left + 228.0, ground - 36.0 - line.size().y / 2.0), line, kit::TEXT);
+        painter.galley(pos2(left + 228.0, ground - 36.0 - line.size().y / 2.0), line, kit::pal::text());
 
         let corner = Rect::from_min_max(pos2(right - 220.0, rect.bottom() - 66.0), pos2(right, rect.bottom() - 18.0));
         let mut footer = ui.new_child(egui::UiBuilder::new().max_rect(corner).layout(Layout::right_to_left(Align::Center)));
@@ -206,7 +206,7 @@ impl Wrapped {
         }
         ui.add_space(space::M);
         let note = "Nothing has left this PC. Copy or save makes a picture only you have.";
-        ui.label(RichText::new(note).font(text(14.0)).color(kit::TEXT));
+        ui.label(RichText::new(note).font(text(14.0)).color(kit::pal::text()));
         ui.add_space(space::S);
         let ready = self.picture.is_some() && self.saving.is_none();
         ui.horizontal_wrapped(|ui| {
@@ -222,10 +222,10 @@ impl Wrapped {
         });
         match &self.note {
             Some(note) => {
-                ui.label(RichText::new(note).color(kit::MINT));
+                ui.label(RichText::new(note).color(kit::pal::mint()));
             }
             None if self.picture.is_none() => {
-                ui.label(RichText::new("The picture couldn't be drawn.").color(kit::ERROR));
+                ui.label(RichText::new("The picture couldn't be drawn.").color(kit::pal::error()));
             }
             None => {}
         }
@@ -293,14 +293,14 @@ fn toggle(ui: &mut egui::Ui, words: &str, on: bool) -> bool {
     let painter = ui.painter();
     let y = rect.center().y;
     let state = if on { "On card" } else { "Left off" };
-    let color = if on { kit::MINT } else { kit::MUTED };
+    let color = if on { kit::pal::mint() } else { kit::pal::muted() };
     let state = painter.layout_job(kit::spaced_job(&state.to_uppercase(), kit::mono(10.0), color, 0.12));
     let pill = Rect::from_center_size(pos2(rect.right() - state.size().x / 2.0 - 9.0, y), state.size() + vec2(16.0, 8.0));
     let edge = if response.hovered() || response.has_focus() { 2.0 } else { 1.0 };
     painter.rect_stroke(pill, 0, Stroke::new(edge, color), egui::StrokeKind::Inside);
     painter.galley(pill.center() - state.size() / 2.0, state, color);
     let font = if on { text_strong(14.0) } else { text(14.0) };
-    kit::paint::text_elided(painter, pos2(rect.left(), y), words, font, kit::TEXT, pill.left() - rect.left() - 8.0);
+    kit::paint::text_elided(painter, pos2(rect.left(), y), words, font, kit::pal::text(), pill.left() - rect.left() - 8.0);
     painter.hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, kit::look().line_soft));
     response.clicked()
 }

@@ -1398,7 +1398,7 @@ impl Minecraft {
         }
         if let Some(message) = &self.message {
             ui.add_space(space::S);
-            ui.label(RichText::new(message).color(kit::WARN));
+            ui.label(RichText::new(message).color(kit::pal::amber()));
         }
         ui.add_space(space::XL);
 
@@ -1408,14 +1408,14 @@ impl Minecraft {
             List::Loading => {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(RichText::new("Loading…").color(kit::MUTED));
+                    ui.label(RichText::new("Loading…").color(kit::pal::muted()));
                 });
             }
             List::Failed(message) => {
-                ui.label(RichText::new(message).color(kit::ERROR));
+                ui.label(RichText::new(message).color(kit::pal::error()));
             }
             List::Loaded(packs) if packs.is_empty() => {
-                ui.label(RichText::new("No Minecraft packs yet.").color(kit::MUTED));
+                ui.label(RichText::new("No Minecraft packs yet.").color(kit::pal::muted()));
             }
             List::Loaded(packs) => {
                 for (i, pack) in packs.iter().enumerate() {
@@ -1443,12 +1443,12 @@ impl Minecraft {
         let Some(prism) = &self.prism else { return };
         ui.add_space(space::L);
         if let Some(done) = self.done.get(PRISM_TASK) {
-            ui.label(RichText::new(done).color(kit::OK));
+            ui.label(RichText::new(done).color(kit::pal::mint()));
         }
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = space::M;
             let version = prism.version.as_deref().map(|v| format!(" {v}")).unwrap_or_default();
-            ui.label(RichText::new(format!("Playing through Prism Launcher{version}")).color(kit::MUTED))
+            ui.label(RichText::new(format!("Playing through Prism Launcher{version}")).color(kit::pal::muted()))
                 .on_hover_text(prism.exe.display().to_string());
             if kit::link(ui, "Use another copy", kit::accent(), true) {
                 *action = Some(Action::LocatePrism);
@@ -1463,27 +1463,27 @@ impl Minecraft {
         let getting = self.running.iter().find(|r| r.job == Job::GetPrism);
         kit::card(ui, |ui| {
             let words = |ui: &mut egui::Ui| {
-                ui.label(RichText::new("Prism Launcher").font(text_strong(14.0)).color(kit::TEXT));
+                ui.label(RichText::new("Prism Launcher").font(text_strong(14.0)).color(kit::pal::text()));
                 match (&self.prism, self.looked) {
                     (_, false) => {
-                        ui.label(RichText::new("Looking for it…").color(kit::MUTED));
+                        ui.label(RichText::new("Looking for it…").color(kit::pal::muted()));
                     }
                     (Some(prism), true) => {
                         let version = prism.version.as_deref().map(|v| format!("Version {v} · ")).unwrap_or_default();
                         let kind = if prism.portable { "portable copy" } else { "installed" };
-                        ui.label(RichText::new(format!("{version}{kind}")).color(kit::TEXT_BODY));
-                        ui.label(RichText::new(prism.exe.display().to_string()).font(kit::mono(12.0)).color(kit::MUTED));
+                        ui.label(RichText::new(format!("{version}{kind}")).color(kit::pal::text_body()));
+                        ui.label(RichText::new(prism.exe.display().to_string()).font(kit::mono(12.0)).color(kit::pal::muted()));
                         if prism.tested() == Some(false) {
                             ui.label(
                                 RichText::new("Banada wasn't tested with this version of Prism. It should still work; if it doesn't, update Prism.")
-                                    .color(kit::WARN),
+                                    .color(kit::pal::amber()),
                             );
                         }
                     }
                     (None, true) => {
                         ui.label(
                             RichText::new("Not found on this PC. Minecraft packs are played through it: get it here, or point Banada at your copy.")
-                                .color(kit::TEXT_BODY),
+                                .color(kit::pal::text_body()),
                         );
                     }
                 }
@@ -1517,9 +1517,9 @@ impl Minecraft {
                 self.draw_task(ui, cx, running.task, action);
             }
             if let Some(problem) = self.failed.get(PRISM_TASK) {
-                ui.label(RichText::new(problem).color(kit::ERROR));
+                ui.label(RichText::new(problem).color(kit::pal::error()));
             } else if let Some(done) = self.done.get(PRISM_TASK) {
-                ui.label(RichText::new(done).color(kit::OK));
+                ui.label(RichText::new(done).color(kit::pal::mint()));
             }
         });
     }
@@ -1530,12 +1530,12 @@ impl Minecraft {
         let ((), cancel) = kit::split_row(
             ui,
             |ui| {
-                ui.label(RichText::new(&task.status).color(kit::TEXT_BODY));
+                ui.label(RichText::new(&task.status).color(kit::pal::text_body()));
             },
             |ui| {
                 let cancel = task.cancellable && kit::small_button(ui, "Cancel", true);
                 if let Some(f) = task.fraction {
-                    ui.label(RichText::new(format!("{:.0}%", f * 100.0)).font(kit::mono(12.0)).color(kit::MUTED));
+                    ui.label(RichText::new(format!("{:.0}%", f * 100.0)).font(kit::mono(12.0)).color(kit::pal::muted()));
                 }
                 cancel
             },
@@ -1561,7 +1561,7 @@ impl Minecraft {
                 ui,
                 |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(&pack.entry.name).font(text_strong(17.0)).color(kit::TEXT));
+                        ui.label(RichText::new(&pack.entry.name).font(text_strong(17.0)).color(kit::pal::text()));
                         if !pack.version.is_empty() {
                             kit::badge(ui, &format!("v{}", pack.version), Tone::Neutral);
                         }
@@ -1583,7 +1583,7 @@ impl Minecraft {
                     });
                     ui.add_space(space::XS);
                     if !pack.entry.description.is_empty() {
-                        ui.label(RichText::new(&pack.entry.description).color(kit::TEXT_BODY));
+                        ui.label(RichText::new(&pack.entry.description).color(kit::pal::text_body()));
                     }
                     match &pack.info {
                         Ok(info) => {
@@ -1594,16 +1594,16 @@ impl Minecraft {
                             if let Some(author) = &info.author {
                                 line.push_str(&format!(" · by {author}"));
                             }
-                            ui.label(RichText::new(line).color(kit::MUTED));
+                            ui.label(RichText::new(line).color(kit::pal::muted()));
                             if let Some(state) = info.server.as_deref().and_then(|s| self.servers.get(s)) {
                                 ui.horizontal(|ui| {
                                     kit::dot(ui, state.color(), 8.0);
-                                    ui.label(RichText::new(state.text()).color(kit::TEXT_BODY));
+                                    ui.label(RichText::new(state.text()).color(kit::pal::text_body()));
                                 });
                             }
                         }
                         Err(message) => {
-                            ui.label(RichText::new(message).color(kit::ERROR));
+                            ui.label(RichText::new(message).color(kit::pal::error()));
                         }
                     }
                 },
@@ -1656,19 +1656,19 @@ impl Minecraft {
                         .color(kit::accent()),
                     );
                     if let Some(notes) = &pack.entry.notes {
-                        ui.label(RichText::new(format!("What's new: {notes}")).color(kit::TEXT));
+                        ui.label(RichText::new(format!("What's new: {notes}")).color(kit::pal::text()));
                     }
                 }
                 Installed::Damaged => {
                     ui.label(
                         RichText::new("Banada's record of this install can't be read. Installing again puts things right.")
-                            .color(kit::TEXT_BODY),
+                            .color(kit::pal::text_body()),
                     );
                 }
                 _ => {}
             }
             if !have_prism && self.looked {
-                ui.label(RichText::new("Needs Prism Launcher (see above).").color(kit::MUTED));
+                ui.label(RichText::new("Needs Prism Launcher (see above).").color(kit::pal::muted()));
             }
             if let Some(running) = busy {
                 self.draw_task(ui, cx, running.task, action);
@@ -1676,7 +1676,7 @@ impl Minecraft {
             if self.checking.as_ref().is_some_and(|c| c.pack == pack.entry.id) {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(RichText::new("Checking your settings…").color(kit::TEXT_BODY));
+                    ui.label(RichText::new("Checking your settings…").color(kit::pal::text_body()));
                 });
             }
             if let Some(choice) = self.choice.as_ref().filter(|c| c.pack == pack.entry.id) {
@@ -1686,9 +1686,9 @@ impl Minecraft {
                 draw_ask_close(ui, ask, action);
             }
             if let Some(problem) = self.failed.get(&pack.entry.id) {
-                ui.label(RichText::new(problem).color(kit::ERROR));
+                ui.label(RichText::new(problem).color(kit::pal::error()));
             } else if let Some(done) = self.done.get(&pack.entry.id) {
-                ui.label(RichText::new(done).color(kit::OK));
+                ui.label(RichText::new(done).color(kit::pal::mint()));
             }
             let installed = matches!(pack.installed, Installed::Yes { .. });
             if installed && busy.is_none() && self.choice.is_none() && self.ask_close.is_none() {
@@ -1699,7 +1699,7 @@ impl Minecraft {
                         |ui| {
                             ui.label(
                                 RichText::new("Remove this pack's files? Your worlds and anything you added stay.")
-                                    .color(kit::TEXT_BODY),
+                                    .color(kit::pal::text_body()),
                             );
                         },
                         |ui| {
@@ -1741,20 +1741,20 @@ impl Minecraft {
 fn draw_repair(ui: &mut egui::Ui, i: usize, action: &mut Option<Action>) {
     ui.add_space(space::S);
     ui.separator();
-    ui.label(RichText::new("Game crashing or acting strange?").font(text_strong(14.0)).color(kit::TEXT));
+    ui.label(RichText::new("Game crashing or acting strange?").font(text_strong(14.0)).color(kit::pal::text()));
     ui.label(
         RichText::new(
             "Banada checks every file of this pack and puts back the ones that are missing or damaged. \
              Your worlds, screenshots and settings stay as they are.",
         )
-        .color(kit::TEXT_BODY),
+        .color(kit::pal::text_body()),
     );
     ui.label(
         RichText::new(
             "Still broken after that? Reset the settings too: keybinds, video and mod settings go back to the \
              pack's. Banada keeps a copy of yours.",
         )
-        .color(kit::MUTED),
+        .color(kit::pal::muted()),
     );
     ui.add_space(space::XS);
     ui.horizontal(|ui| {
@@ -1779,13 +1779,13 @@ fn draw_ask_close(ui: &mut egui::Ui, ask: &AskClose, action: &mut Option<Action>
     };
     ui.add_space(space::S);
     ui.separator();
-    ui.label(RichText::new("Prism Launcher is open").font(text_strong(14.0)).color(kit::TEXT));
+    ui.label(RichText::new("Prism Launcher is open").font(text_strong(14.0)).color(kit::pal::text()));
     ui.label(
         RichText::new(format!(
             "Banada has to close Prism to {what}, because Prism changes its instances while it's open. \
              Close Prism now? If Minecraft is running, close the game first."
         ))
-        .color(kit::TEXT_BODY),
+        .color(kit::pal::text_body()),
     );
     ui.horizontal(|ui| {
         if kit::primary_button(ui, button, true) {
@@ -1803,13 +1803,13 @@ fn draw_ask_close(ui: &mut egui::Ui, ask: &AskClose, action: &mut Option<Action>
 fn draw_choice(ui: &mut egui::Ui, choice: &Choice, action: &mut Option<Action>) {
     ui.add_space(space::S);
     ui.separator();
-    ui.label(RichText::new("You've changed some settings since this pack was installed").font(text_strong(14.0)).color(kit::TEXT));
+    ui.label(RichText::new("You've changed some settings since this pack was installed").font(text_strong(14.0)).color(kit::pal::text()));
     ui.label(
         RichText::new(
             "Replaced files get the pack's new version (Banada keeps a copy of yours). Keep the ones you want \
              as they are, like your keybinds. Mods and everything else always update.",
         )
-        .color(kit::TEXT_BODY),
+        .color(kit::pal::text_body()),
     );
     ui.horizontal(|ui| {
         if kit::link(ui, "Replace all", kit::accent(), choice.files.iter().any(|f| !f.1)) {
@@ -1827,12 +1827,12 @@ fn draw_choice(ui: &mut egui::Ui, choice: &Choice, action: &mut Option<Action>) 
             ui,
             |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
-                ui.label(RichText::new(name).font(kit::mono(14.0)).color(kit::TEXT));
+                ui.label(RichText::new(name).font(kit::mono(14.0)).color(kit::pal::text()));
                 if let Some(hint) = hint {
-                    ui.label(RichText::new(hint).font(kit::text(13.0)).color(kit::MUTED));
+                    ui.label(RichText::new(hint).font(kit::text(13.0)).color(kit::pal::muted()));
                 }
             },
-            |ui| kit::segmented(ui, ["Keep mine", "Replace"], usize::from(*replace), [kit::MINT, kit::AMBER], true),
+            |ui| kit::segmented(ui, ["Keep mine", "Replace"], usize::from(*replace), [kit::pal::mint(), kit::pal::amber()], true),
         );
         if let Some(side) = picked {
             *action = Some(Action::TickSetting(n, side == 1));

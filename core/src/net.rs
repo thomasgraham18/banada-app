@@ -48,6 +48,8 @@ pub struct Server {
     /// Where verified pack lists and manifests are saved (with their
     /// signatures), so the app still works while the server is off.
     saved: Option<PathBuf>,
+    /// No pack list issued before this is accepted (see `not_before`).
+    floor: u64,
     /// Use a saved copy when the server can't be reached (lists only: an
     /// install always wants the live server).
     use_saved: bool,
@@ -62,6 +64,7 @@ impl Server {
             client: build_client(base_url, None)?,
             key: None,
             saved: None,
+            floor: 0,
             use_saved: false,
             served_saved: AtomicBool::new(false),
         })
@@ -105,6 +108,13 @@ impl Server {
         self
     }
 
+    /// Refuse a live pack list issued before `issued` (`Catalog::issued`),
+    /// the newest one this build knows of. Only with a key.
+    pub fn not_before(mut self, issued: u64) -> Self {
+        self.floor = issued;
+        self
+    }
+
     /// When the server can't be reached, answer from the copies saved by
     /// `saving_to`, checked against the key again. `served_saved` says if
     /// that happened. Only for showing lists, never for installing.
@@ -119,11 +129,12 @@ impl Server {
     }
 
     /// The bytes at `url`, checked against `<url>.sig` when a key is set.
-    /// Saved for later when that check passes; read back from the saved copy
-    /// (see `or_saved`) when the server is off.
-    fn get_signed(&self, what: &str, url: &str) -> Result<Vec<u8>> {
+    /// Saved for later when that check and `accept` pass; read back from the
+    /// saved copy (see `or_saved`) when the server is off.
+    fn get_signed(&self, what: &str, url: &str, accept: impl Fn(&[u8]) -> Result<()>) -> Result<Vec<u8>> {
         match self.get_signed_live(what, url) {
             Ok((bytes, sig)) => {
+                accept(&bytes)?;
                 if let (Some(dir), Some(sig)) = (&self.saved, sig) {
                     // Best effort: a full disk must not break the list.
                     let _ = saved::store(dir, url, &bytes, &sig);
@@ -303,14 +314,28 @@ impl Server {
         Ok((status, bytes))
     }
 
+    /// With a key set, a list from the server that is older than the saved
+    /// one (or than `not_before`) is refused: signed once isn't current.
     pub fn fetch_catalog(&self) -> Result<Catalog> {
-        Catalog::parse(&self.get_signed("the pack list", &format!("{}/catalog.json", self.base_url))?)
+        let url = format!("{}/catalog.json", self.base_url);
+        Catalog::parse(&self.get_signed("the pack list", &url, |bytes| self.not_older(&url, bytes))?)
+    }
+
+    fn not_older(&self, url: &str, bytes: &[u8]) -> Result<()> {
+        let Some(key) = &self.key else { return Ok(()) };
+        // Only a saved copy that is still properly signed counts.
+        let saved = self.saved.as_deref().and_then(|dir| saved::load(dir, url));
+        let had = saved.filter(|(b, sig)| signed::check("", b, sig, key).is_ok()).map_or(0, |(b, _)| issued(&b));
+        if issued(bytes) < had.max(self.floor) {
+            return Err(Error::ContentRejected("the pack list is older than one this PC already had".into()));
+        }
+        Ok(())
     }
 
     /// Returns the manifest plus the hash of the exact bytes received
     /// (stored in receipts). With a key set, the signature is checked first.
     pub fn fetch_manifest(&self, url: &str) -> Result<(Manifest, Sha256)> {
-        let bytes = self.get_signed("a pack's file list", url)?;
+        let bytes = self.get_signed("a pack's file list", url, |_| Ok(()))?;
         Ok((Manifest::parse(&bytes)?, Sha256::of_bytes(&bytes)))
     }
 }
@@ -382,6 +407,17 @@ impl BlobSource for Server {
             }),
         }
     }
+}
+
+/// A pack list's `Catalog::issued` (0: none), also of one whose schema is too
+/// new to read.
+fn issued(bytes: &[u8]) -> u64 {
+    #[derive(serde::Deserialize)]
+    struct Stamp {
+        #[serde(default)]
+        issued: u64,
+    }
+    serde_json::from_slice::<Stamp>(bytes).map_or(0, |s| s.issued)
 }
 
 /// Did `e` happen because the server couldn't be reached? Its PC may be off:
@@ -623,6 +659,52 @@ mod tests {
         Server::new(&url).unwrap().saving_to(plain.clone()).fetch_catalog().unwrap();
         h.join().unwrap();
         assert!(!plain.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_old_pack_list_is_not_taken_for_the_current_one() {
+        use ed25519_dalek::{Signer, SigningKey};
+        let k = SigningKey::from_bytes(&[5; 32]);
+        let dir = std::env::temp_dir().join(format!("banada-issued-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let list = |issued: u64| format!(r#"{{"schema_version":1,"entries":[],"issued":{issued}}}"#).into_bytes();
+        // One address for every fetch: the saved copy is filed by it.
+        let lists = [100, 99, 100, 101, 100];
+        let responses = lists
+            .iter()
+            .chain(&[149, 150, 7])
+            .flat_map(|n| {
+                let sig = crate::update::to_hex(&k.sign(&list(*n)).to_bytes()).into_bytes();
+                [("200 OK", list(*n)), ("200 OK", sig)]
+            })
+            .collect();
+        let (url, handle) = serve(responses);
+        let server = |floor| Server::new(&url).unwrap().verified(k.verifying_key()).saving_to(dir.clone()).not_before(floor);
+        let fetch = |floor| server(floor).fetch_catalog().map(|c| c.issued);
+        let refused = |r: Result<u64>| matches!(r, Err(Error::ContentRejected(why)) if why.contains("older"));
+        let saved_issued = || issued(&saved::load(&dir, &format!("{url}/catalog.json")).unwrap().0);
+
+        assert_eq!(fetch(0).unwrap(), 100);
+        assert!(refused(fetch(0)), "replayed");
+        assert_eq!(saved_issued(), 100, "a refused list isn't saved");
+        assert_eq!(fetch(0).unwrap(), 100, "the same one");
+        assert_eq!(fetch(0).unwrap(), 101);
+        assert_eq!(saved_issued(), 101);
+        assert!(refused(fetch(0)));
+        // A newer build knows of a newer list than was ever saved here.
+        assert!(refused(fetch(150)));
+        assert_eq!(fetch(150).unwrap(), 150);
+        // A saved copy that was changed counts for nothing.
+        for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+            if entry.path().extension().is_none() {
+                std::fs::write(entry.path(), list(u64::MAX)).unwrap();
+            }
+        }
+        assert_eq!(fetch(0).unwrap(), 7);
+        handle.join().unwrap();
+        // The saved copy, with the site off, isn't held to the floor.
+        assert_eq!(server(1_000).or_saved().fetch_catalog().unwrap().issued, 7);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
