@@ -59,12 +59,12 @@ fn capitalised(sentence: &str) -> String {
 /// under a friend who sits at its table.
 const GAMES: [(&str, &str, &str, &str); 9] = [
     ("chess", "Chess", "chess", "At the chess table"),
-    ("board", "The board game", "the board game", "At the board game table"),
-    ("fourinarow", "Four in a row", "four in a row", "At the four in a row table"),
-    ("fleet", "Fleet", "fleet", "At the fleet table"),
-    ("dice", "Liar's dice", "liar's dice", "At the liar's dice table"),
-    ("cards", "Color cards", "color cards", "At the color cards table"),
-    ("draw", "Draw and guess", "draw and guess", "At the drawing table"),
+    ("board", "The Walrus's Cut", "The Walrus's Cut", "At The Walrus's Cut"),
+    ("fourinarow", "Icefall", "Icefall", "At the Icefall table"),
+    ("fleet", "Under the Ice", "Under the Ice", "Playing Under the Ice"),
+    ("dice", "Cold Bluff", "Cold Bluff", "At the Cold Bluff table"),
+    ("cards", "Whiteout", "Whiteout", "At the Whiteout table"),
+    ("draw", "Snow Doodle", "Snow Doodle", "At the Snow Doodle table"),
     ("holdem", "Igloo Hold'em", "Hold'em", "At the Hold'em table"),
     ("igloo21", "Igloo 21", "Igloo 21", "At the Igloo 21 table"),
 ];
