@@ -23,6 +23,7 @@ use std::{
 use banada_core::{
     buddy::{Glow, NightBest},
     fair::{Broken, Promise, Proof},
+    ranks::Envelope,
     seal::seal,
     stats::Stats,
     shells::Shells,
@@ -196,6 +197,9 @@ pub struct IglooSave {
     pub bricks: BrickSave,
     /// Level and prestige.
     pub rank: Rank,
+    /// The envelope opened as a Master (`levels::open_envelope`).
+    #[serde(deserialize_with = "banada_core::buddy::or_default", skip_serializing_if = "Option::is_none")]
+    pub envelope: Option<Envelope>,
     /// Igloo Hold'em.
     pub poker: PokerSave,
     /// The village decorations on Home.
@@ -466,6 +470,7 @@ impl Igloo {
                 held: save.held,
                 bricks: save.bricks.clone(),
                 rank: save.rank,
+                envelope: save.envelope,
                 ..new
             };
         }
@@ -734,6 +739,13 @@ mod tests {
         assert_eq!((igloo.get().rank, igloo.get().bricks.pages), (Rank::default(), 0));
         // A save from before levels starts at the first.
         assert_eq!(from_bytes(&sealed(r#"{"shells":1}"#), ID).unwrap().rank, Rank { level: 1, prestige: 0, master: 0 });
+        // A Master from before envelopes, an opened one, and a word from a
+        // later version: the save loads each time.
+        let envelope = |more: &str| from_bytes(&sealed(&format!(r#"{{"shells":1,"rank":{{"prestige":10}}{more}}}"#)), ID).unwrap();
+        assert_eq!(envelope("").envelope, None);
+        assert_eq!(envelope(r#","envelope":"eagle""#).envelope, Some(Envelope::Eagle));
+        let odd = envelope(r#","envelope":"walrus""#);
+        assert_eq!((odd.envelope, odd.shells, odd.rank.prestige), (None, 1u32.into(), 10));
     }
 
     #[test]

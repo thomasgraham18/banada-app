@@ -336,7 +336,7 @@ mod tests {
             let text = format!(r#"{{"friends":[{{"key":"{key}","name":"Pixel","species":"fox","glow":"mint","accent":"amber","temper":"nosy","days":2}}]}}"#);
             Friend { standing, ..banada_core::buddy::parse_lineup(text.as_bytes()).unwrap().remove(0) }
         };
-        let of = |level, prestige, master, purse: u32, things| Standing { level, prestige, master, purse: purse.into(), things };
+        let of = |level, prestige, master, purse: u32, things| Standing { level, prestige, master, purse: purse.into(), things, envelope: None };
         let friends = [
             friend("a", Some(of(50, 3, 0, 900, 4))),
             friend("b", None),

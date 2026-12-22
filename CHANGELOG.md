@@ -10,6 +10,11 @@ Semantic Versioning.
 ### Added
 - Banada Admin: **open games one at a time.** Friends > People has a tick box for each game in Mr. Walrus's game
   room, and names the testers who play the closed ones ahead. Needs the new site server.
+- **Legend badges:** your level now has a badge of its own: a beast for every prestige, in a frame that goes from
+  cracked ice to iron, steel and burning gold as you climb.
+- **Ranks:** buddies have military ranks, by the kind of animal and the level. Where there is room, a friend's
+  buddy wears it before its name, and the Levels page shows yours and the next one.
+- **After the last prestige:** something waits after the last prestige.
 - **Buddies fidget:** the fox, hare, lynx, polar bear, reindeer, sabertooth, mammoth, frost dragon, Fenrir,
   Cerberus and griffin now and then look around, stretch and yawn, scratch or groom, shift their weight and
   sniff the snow, at every age.
@@ -27,6 +32,8 @@ Semantic Versioning.
 ### Changed
 
 - **Brick by Brick is open from the first day** for a new buddy.
+- **Auras in 3D:** your buddy's aura is now solid like your buddy: fire with sparks, waves over the ground, lightning or a
+  blizzard, going round behind it and in front of it. Everyone keeps the aura and colours they have.
 - **Mr. Walrus is Banada's icon now**, as a shiny 3D sticker: on the taskbar, the desktop shortcut and the installer.
 - **Banada Admin and Banada Panel have a new layout.** Open columns that fill a wide screen, a glowing outline only
   on what matters most, bigger on big screens, and a Compact switch. Buddies shows your friend's buddy big and
@@ -68,6 +75,8 @@ Semantic Versioning.
 - **Igloo 21:** the house rules are one short line each, not one long paragraph.
 - **Smooth buddies:** your graphics card draws the buddies, Mr. Walrus and Ellie Mae now, five times as smoothly or more.
   One move flows into the next, and a buddy that just stands there looks around, blinks and sways its tail.
+- **Mr. Walrus at his tables:** he deals the cards, counts the chips, groans when you beat him and tips his visor to a
+  blackjack.
 - **The icon by the clock:** its explanation says what the amber dot means and how to find the icon.
 - **Plainer words** around the app: the Pantry's treat jar, Polar Pulse's checkpoints, Settings, the Snow Market and more.
 

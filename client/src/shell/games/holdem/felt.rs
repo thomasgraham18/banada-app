@@ -38,6 +38,8 @@ pub struct Seat {
     pub tusk: bool,
     /// A friend's level.
     pub standing: Option<banada_core::buddy::Standing>,
+    /// `name` is the buddy's own, so its rank may stand before it.
+    pub named: bool,
 }
 
 pub struct Scene<'a> {
@@ -137,7 +139,7 @@ impl Felt {
         let won = |i: usize| ended.is_some_and(|e| e.won.get(i).is_some_and(|&n| n > 0));
         let face = match () {
             _ if me.is_some_and(won) => Walrus::Pleased,
-            _ if busy => Walrus::Thinking,
+            _ if busy => Walrus::Dealing,
             _ if ended.is_some() => Walrus::Winking,
             _ => Walrus::Calm,
         };
@@ -403,8 +405,16 @@ impl Felt {
         if let Some(standing) = &info.standing {
             levels::rank_tag(painter, pos2(x, block.top() + 10.0 * u), emblem, standing);
         }
-        // The name goes after it; the lines under it stay where they are.
-        let after = x + tag;
+        // The rank only where the whole name still fits after it.
+        let font = text_strong((12.5 * u).max(11.0));
+        let mark = info.standing.as_ref().zip(info.look.as_ref().filter(|_| info.named)).map(|(s, d)| levels::rank_mark(painter, d.buddy.species, s, font.clone(), fade(name_color)));
+        let mark = mark.filter(|m| m.width() + painter.layout_no_wrap(info.name.clone(), font.clone(), name_color).size().x <= room);
+        let before = mark.as_ref().map_or(0.0, levels::RankMark::width);
+        let room = room - before;
+        let bar = mark.and_then(|m| m.paint(painter, pos2(x + tag, block.top() + 10.0 * u)));
+        levels::classified_hover(ui, bar);
+        // The name goes after them; the lines under it stay where they are.
+        let after = x + tag + before;
         kit::paint::text_elided(painter, pos2(after, block.top() + 10.0 * u), &info.name, text_strong((12.5 * u).max(11.0)), fade(name_color), room);
         if info.tusk {
             let wide = painter.layout_no_wrap(info.name.clone(), text_strong((12.5 * u).max(11.0)), name_color).size().x.min(room);

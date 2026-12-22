@@ -191,6 +191,8 @@ struct Face {
     owner: String,
     /// A friend's level.
     standing: Option<banada_core::buddy::Standing>,
+    /// `pal` is the buddy's own name, so its rank may stand before it.
+    named: bool,
 }
 
 /// Something put down that waits for the save.
@@ -498,14 +500,14 @@ impl FriendsTable {
 
     fn face(&self, seat: usize, chair: &Chair, answer: &Answer, desk: &Desk, friends: &[Friend], crown: bool) -> Option<Face> {
         if answer.me == Some(seat) || chair.you {
-            return Some(Face { buddy: Some(Dressed { crown, ..desk.dressed() }), pal: desk.name(), owner: "You".into(), standing: None });
+            return Some(Face { buddy: Some(Dressed { crown, ..desk.dressed() }), pal: desk.name(), owner: "You".into(), standing: None, named: true });
         }
         if chair.key.is_empty() {
             return None;
         }
         Some(match friends.iter().find(|f| f.key == chair.key) {
-            Some(f) => Face { buddy: Some(Dressed { crown: f.crown || f.night_crown, star: f.night_crown, ..Dressed::from_card(&f.card) }), pal: f.card.name.clone(), owner: lineup::owner(f).to_owned(), standing: f.standing },
-            None => Face { buddy: None, pal: "A buddy".into(), owner: "A friend".into(), standing: None },
+            Some(f) => Face { buddy: Some(Dressed { crown: f.crown || f.night_crown, star: f.night_crown, ..Dressed::from_card(&f.card) }), pal: f.card.name.clone(), owner: lineup::owner(f).to_owned(), standing: f.standing, named: true },
+            None => Face { buddy: None, pal: "A buddy".into(), owner: "A friend".into(), standing: None, named: false },
         })
     }
 
@@ -526,7 +528,7 @@ impl FriendsTable {
                 .map(|f| (f.card.buddy.species, f.card.name.clone()))
                 .collect();
             let mut memories = desk.settings.get().buddy.memories.clone();
-            let line = tale::about_friends(&mut memories, &seated)?;
+            let line = tale::about_friends(&mut memories, &seated, desk.igloo.get().rank.is_master() && desk.igloo.get().envelope.is_some())?;
             desk.settings.update(|s| s.buddy.memories = memories);
             Some(line)
         });
@@ -547,11 +549,13 @@ impl FriendsTable {
         let face = if ended && answer.bonus {
             Walrus::Surprised
         } else if my_gain.is_some_and(|g| g > 0) {
-            Walrus::Pleased
+            Walrus::Groaning
         } else if my_gain.is_some_and(|g| g < 0) {
             Walrus::Winking
         } else if busy && self.cloth.open {
             Walrus::Thinking
+        } else if busy {
+            Walrus::Dealing
         } else {
             Walrus::Calm
         };
@@ -1079,12 +1083,18 @@ impl Baize<'_> {
         }
         let name = painter.layout_job(egui::text::LayoutJob::simple_singleline(face.pal.clone(), text_strong(13.0), fade(kit::pal::warm_white())));
         let tag = face.standing.as_ref().map_or(0.0, |s| levels::rank_tag_width(painter, 16.0, s) + 3.0);
-        let room = column.width() - 6.0 - tag;
-        let left = middle - (tag + room.min(name.size().x)) / 2.0;
+        // The rank only where the whole name still fits after it.
+        let mark = face.standing.as_ref().zip(face.buddy.as_ref().filter(|_| face.named)).map(|(s, d)| levels::rank_mark(painter, d.buddy.species, s, text_strong(13.0), fade(kit::pal::warm_white())));
+        let mark = mark.filter(|m| tag + m.width() + name.size().x <= column.width() - 6.0);
+        let before = mark.as_ref().map_or(0.0, levels::RankMark::width);
+        let room = column.width() - 6.0 - tag - before;
+        let left = middle - (tag + before + room.min(name.size().x)) / 2.0;
         if let Some(standing) = &face.standing {
             levels::rank_tag(painter, pos2(left, name_line), 16.0, standing);
         }
-        kit::paint::text_elided(painter, pos2(left + tag, name_line), &face.pal, text_strong(13.0), fade(kit::pal::warm_white()), room);
+        let bar = mark.and_then(|m| m.paint(painter, pos2(left + tag, name_line)));
+        levels::classified_hover(ui, bar);
+        kit::paint::text_elided(painter, pos2(left + tag + before, name_line), &face.pal, text_strong(13.0), fade(kit::pal::warm_white()), room);
         let (under, color) = if chair.show {
             (if column.width() < 140.0 { "For show".to_owned() } else { "Plays for show".to_owned() }, kit::pal::muted())
         } else {
