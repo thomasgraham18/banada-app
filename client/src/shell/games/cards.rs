@@ -13,16 +13,18 @@ use crate::games::{
 use igloo_art::Walrus;
 
 /// Seconds between two cards.
-const BEAT: f64 = 0.32;
+pub(super) const BEAT: f64 = 0.32;
 /// The same while the walrus turns its card over and draws: slow enough to
 /// follow.
-const WALRUS_BEAT: f64 = 0.6;
+pub(super) const WALRUS_BEAT: f64 = 0.6;
 /// How long a card slides.
-const SLIDE: f32 = 0.22;
+pub(super) const SLIDE: f32 = 0.22;
 /// How long the result takes to appear.
 const RESULT: f32 = 0.25;
 /// "Deal again" comes up where STAND was: a click too many must not bet.
 pub(super) const REST: f64 = 0.7;
+/// A card's width for its height.
+pub(super) const CARD_SHAPE: f32 = igloo_art::CARD.x / igloo_art::CARD.y;
 /// The table is drawn on this grid.
 const TABLE: Vec2 = Vec2::new(900.0, 440.0);
 /// The table's edge, which the walrus sits behind.
@@ -124,14 +126,24 @@ pub(super) struct View<'a> {
     pub greeting: Option<&'static str>,
 }
 
+/// Which Igloo 21 is on screen.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum Mode {
+    #[default]
+    Solo,
+    Friends,
+    Today,
+}
+
 pub struct Cards {
     /// Shells to bet, or a treat.
     bet: u32,
     treat: Option<Treat>,
     felt: Felt,
-    /// The hands of the day, and whether they are what is on screen.
     daily: daily::Daily,
-    today: bool,
+    /// The friends' table; its shells are settled on every page (`poll_table`).
+    pub(super) table: friends_table::FriendsTable,
+    mode: Mode,
     /// When the player last answered about insurance.
     answered: f64,
     /// What the purse shows until the hand is over: no peeking at the result.
@@ -145,7 +157,7 @@ pub struct Cards {
 
 impl Default for Cards {
     fn default() -> Self {
-        Cards { bet: 25, treat: None, felt: Felt::default(), daily: Default::default(), today: false, answered: -REST, purse: None, helped: false, problem: None, played: false }
+        Cards { bet: 25, treat: None, felt: Felt::default(), daily: Default::default(), table: Default::default(), mode: Mode::Solo, answered: -REST, purse: None, helped: false, problem: None, played: false }
     }
 }
 
@@ -477,7 +489,9 @@ impl Cards {
         // The bet stays for the next visit, and the way it was played.
         let mut daily = std::mem::take(&mut self.daily);
         daily.left();
-        *self = Cards { bet: self.bet, treat: self.treat, daily, today: self.today, ..Cards::default() };
+        let mut table = std::mem::take(&mut self.table);
+        table.left();
+        *self = Cards { bet: self.bet, treat: self.treat, daily, table, mode: self.mode, ..Cards::default() };
     }
 
     /// Debug builds: `hand`, `lost`, `pushed`, `bust`, `blackjack`, `split` or
@@ -488,6 +502,9 @@ impl Cards {
         for word in words {
             if let Some(state) = word.strip_prefix("hands-") {
                 self.show_hands(state, settings, friends);
+            }
+            if let Some(state) = word.strip_prefix("table-") {
+                self.show_table(state, igloo, settings, friends);
             }
             igloo.update(|s| match *word {
                 // A ten and a four against a nine.
@@ -537,14 +554,23 @@ impl Cards {
     /// another hand chosen), `signed-out` or `live` (the real site again).
     #[cfg(any(debug_assertions, feature = "ui-testing"))]
     pub fn show_hands(&mut self, state: &str, settings: &mut SettingsStore, friends: &mut crate::services::friends::Friends) {
-        self.today = true;
+        self.mode = Mode::Today;
         self.daily.preview(state, settings, friends);
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend]) -> Option<Nav> {
+    /// UI testing and debug pictures: the friends' table in one of the fake
+    /// site's states (`services::table::fake`), or `live`.
+    #[cfg(any(debug_assertions, feature = "ui-testing"))]
+    pub fn show_table(&mut self, state: &str, igloo: &mut Igloo, settings: &mut SettingsStore, friends: &mut crate::services::friends::Friends) {
+        self.mode = Mode::Friends;
+        self.table.preview(state, igloo, settings, friends);
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend], crown: bool) -> Option<Nav> {
         // Until signing in is set up, only solo shows.
         let offered = crate::shell::sign_in::offered(desk.settings.get());
-        let today = self.today && offered;
+        let mode = if offered { self.mode } else { Mode::Solo };
+        let today = mode == Mode::Today;
         let time = ui.input(|i| i.time);
         self.lay(ui, desk, time);
         let busy = self.busy(desk);
@@ -553,21 +579,36 @@ impl Cards {
         }
         // Its shells are paid and its answers taken on the solo side too.
         self.daily.poll(ui, desk, time);
+        if mode == Mode::Friends {
+            self.table.lay(ui, desk, time);
+        }
         let mut nav = None;
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             kit::page_scroll(ui, |ui| {
-                let shown = self.purse.as_ref().unwrap_or(desk.igloo.get()).clone();
-                let over = shown.table.round.as_ref().filter(|r| r.over() && !busy && !today);
+                let mut shown = self.purse.as_ref().unwrap_or(desk.igloo.get()).clone();
+                if let Some(shells) = self.table.purse().filter(|_| mode == Mode::Friends) {
+                    shown.shells = shells;
+                }
+                let over = shown.table.round.as_ref().filter(|r| r.over() && !busy && mode == Mode::Solo);
                 let change = over.map(result).filter(|r| !r.change.is_empty()).map(|r| (r.change, r.color));
                 nav = header_with(ui, Page::Igloo21, "Cards with the Old Walrus", "Igloo 21", &shown, (Opened::of(&desk.settings.get().buddy), &desk.name()), change.as_ref());
                 if offered {
-                    if let Some(side) = kit::segmented(ui, ["Solo", "Hands of the day"], usize::from(self.today), [kit::accent(); 2], true) {
-                        self.today = side == 1;
+                    let modes = [Mode::Solo, Mode::Friends, Mode::Today];
+                    let chosen = modes.iter().position(|m| *m == mode).unwrap_or(0);
+                    if let Some(side) = kit::segmented(ui, ["Solo", "Friends' table", "Hands of the day"], chosen, [kit::accent(); 3], true) {
+                        self.mode = modes[side];
                         // Ask again when it is opened.
                         self.daily.left();
+                        self.table.left();
                         ui.ctx().request_repaint();
                     }
                     ui.add_space(space::M);
+                }
+                if mode == Mode::Friends {
+                    if let Some(go) = self.table.show(ui, desk, friends, crown, time) {
+                        nav = Some(go);
+                    }
+                    return;
                 }
                 if today {
                     if let Some(go) = self.daily.show(ui, desk, friends, time) {
@@ -1090,7 +1131,7 @@ mod tests {
                 let mut desk = Desk { igloo: &mut self.igloo, settings: &mut self.settings, notes: &mut self.notes, moves };
                 let cards = &mut self.cards;
                 let mut out = self.ctx.run_ui(input, |ui| {
-                    cards.show(ui, &mut desk, &[]);
+                    cards.show(ui, &mut desk, &[], false);
                 });
                 out.textures_delta.clear();
                 words.clear();

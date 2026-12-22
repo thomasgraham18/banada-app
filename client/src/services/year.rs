@@ -110,8 +110,13 @@ pub fn igloo_events(before: &IglooSave, after: &IglooSave) -> Vec<Event> {
             let lost = round.hands.iter().filter(|h| matches!(h.outcome, Some(Outcome::Lose | Outcome::Bust | Outcome::Surrender))).count();
             events.push(Event::Hands { played: round.hands.len() as u32, lost: lost as u32 });
         }
-    } else if before.gifts == after.gifts && before.shells != after.shells {
-        events.push(Event::Shells { earned: after.shells.saturating_sub(before.shells), spent: before.shells.saturating_sub(after.shells) });
+    } else if before.gifts == after.gifts {
+        // Shells held at the friends' table are still the player's.
+        let all = |s: &IglooSave| s.shells.saturating_add(s.held.map_or(0, |h| h.shells));
+        let (had, has) = (all(before), all(after));
+        if had != has {
+            events.push(Event::Shells { earned: has.saturating_sub(had), spent: had.saturating_sub(has) });
+        }
     }
     events
 }

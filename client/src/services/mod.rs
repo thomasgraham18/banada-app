@@ -30,6 +30,7 @@ pub mod screenshot;
 pub mod settings;
 pub mod sound;
 pub mod space;
+pub mod table;
 pub mod tasks;
 pub mod updates;
 pub mod voice;

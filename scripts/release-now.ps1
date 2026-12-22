@@ -12,7 +12,8 @@
   3. sets the version, runs the tests and clippy (a failure puts the files back);
   4. commits "Release X", tags vX and pushes both together;
   5. runs scripts\release.ps1, which publishes and updates Banada Admin and the site server;
-  6. checks the live downloads, rebuilds Banada Bot if its main has something new, and
+  6. checks the live downloads, puts the files on GitHub Releases (scripts\publish-github.ps1,
+     for the website's Download button), rebuilds Banada Bot if its main has something new, and
      has the bot post the release in Discord (scripts\announce-app.ps1; a failure only warns).
 
   If it stops after the tag but before publishing, running it again offers to finish
@@ -406,6 +407,14 @@ try {
     }
     $live_ok = $true
 } catch { $problems += "The live download check failed: $($_.Exception.Message)" }
+
+# The website's Download button gets the installer from GitHub.
+Step "Putting $version on GitHub"
+if ($Unattended) { Write-Host "  skipped (-Unattended)" }
+else {
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "publish-github.ps1") -Version $version
+    if ($LASTEXITCODE -ne 0) { $problems += "The GitHub upload failed (see above), so the website still downloads the version before. Run scripts\publish-github.ps1 -Version $version." }
+}
 
 if ($botNew) {
     Step "Updating Banada Bot"
