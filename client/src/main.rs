@@ -64,7 +64,10 @@ fn main() -> eframe::Result {
             .with_decorations(false)
             .with_icon(banada_ui::window_icon())
             // Started at sign-in: stay in the tray until the player opens it.
-            .with_visible(!services::background::started_in_tray()),
+            .with_visible(!services::background::started_in_tray())
+            // eframe shows every window at its first frame. Then at least
+            // without taking the keyboard; `App::ui` hides it again at once.
+            .with_active(!services::background::started_in_tray()),
         ..Default::default()
     };
     // Downloads from an earlier update are no longer needed. Done before any
