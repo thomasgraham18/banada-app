@@ -7,6 +7,9 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Behind the scenes
+- A release no longer runs the tests again when they have already passed on GitHub for the same commit.
+
 ## [0.32.0] - 2026-12-22
 
 ### Added

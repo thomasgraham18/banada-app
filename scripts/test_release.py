@@ -300,6 +300,30 @@ class Release(unittest.TestCase):
         self.assertEqual(end["result"], "stopped")
         self.untouched()
 
+    def github_says(self, **changes):
+        """A stand-in for GitHub's list of test runs, answering for main as it is now."""
+        head = self.git("ls-remote", "origin", "refs/heads/main").split()[0]
+        run = dict({"head_sha": head, "status": "completed", "conclusion": "success"}, **changes)
+        runs = self.site / "api" / "actions" / "workflows" / "tests.yml"
+        runs.mkdir(parents=True, exist_ok=True)
+        (runs / "runs").write_text(json.dumps({"workflow_runs": [run]}))
+        return f"{self.live}/api"
+
+    def test_tests_that_passed_on_github_are_not_run_again(self):
+        # "cargo test" would fail here, so finishing shows it never ran.
+        api = self.github_says()
+        end, events, done = self.admin("run", self.confirm(self.plan()), STUB_CARGO="test", BANADA_CHECKS_API=api)
+        self.assertEqual(end["result"], "done", done.stdout + done.stderr)
+        self.assertNotIn("cargo test", done.stdout)
+        self.assertNotIn("cargo clippy", done.stdout)
+
+    def test_tests_run_here_unless_github_passed_this_commit(self):
+        for changes in ({"conclusion": "failure"}, {"status": "in_progress", "conclusion": None}, {"head_sha": "0" * 40}):
+            api = self.github_says(**changes)
+            end, _, _ = self.admin("run", self.confirm(self.plan()), STUB_CARGO="test", BANADA_CHECKS_API=api)
+            self.assertEqual(end["result"], "stopped", changes)
+            self.untouched()
+
     def test_rejected_push_puts_the_files_back(self):
         run = self.confirm(self.plan())
         self.tool(self.origin / "hooks" / "pre-receive", "#!/bin/sh\nexit 1\n")

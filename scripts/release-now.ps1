@@ -585,6 +585,20 @@ if ((git rev-parse HEAD) -ne $head -or (git rev-parse origin/main) -ne $head) {
 }
 Write-Event "version" @{ version = [string]$version }
 
+# Whether .github\workflows\tests.yml passed on exactly this commit of main. Anything else
+# (still running, failed, GitHub not answering) means the tests run here.
+function Tested-On-GitHub([string] $commit) {
+    # A trial run has no GitHub: it may be given a stand-in.
+    if ($Scratch) { $api = $env:BANADA_CHECKS_API }
+    elseif ("$(git remote get-url origin)" -match 'github\.com[:/]([^/]+/[^/]+?)(\.git)?/?$') { $api = "https://api.github.com/repos/$($Matches[1])" }
+    if (-not $api) { return $false }
+    try {
+        $answer = Invoke-RestMethod -UseBasicParsing "$api/actions/workflows/tests.yml/runs?head_sha=$commit&branch=main&event=push&per_page=1" -Headers @{ "User-Agent" = "release-script" } -TimeoutSec 20
+        $run = @($answer.workflow_runs)[0]
+        return [bool]($run -and $run.head_sha -eq $commit -and $run.status -eq "completed" -and $run.conclusion -eq "success")
+    } catch { return $false }
+}
+
 # --- 3 and 4. Version, checks, commit, tag, push -----------------------------------------
 
 $temp = Join-Path $env:TEMP "banada-release-$version"
@@ -643,12 +657,17 @@ if (-not $resume) {
     Mark-Files
     $script:setting = $false
 
-    Step "Running every test (a few minutes)" "tests"
-    cargo test --workspace -j 2
-    if ($LASTEXITCODE -ne 0) { Undo-Version; Stop-Here "a test failed (see above). Nothing was released, and the files are back as they were." }
-    Step "Running clippy" "clippy"
-    cargo clippy --workspace --all-targets -j 2 -- -D warnings
-    if ($LASTEXITCODE -ne 0) { Undo-Version; Stop-Here "clippy has a warning or an error (see above). Nothing was released, and the files are back as they were." }
+    if (Tested-On-GitHub $head) {
+        Step "Tests already passed on GitHub for this commit, so they aren't run again" "tests"
+        Step "Clippy passed there too" "clippy"
+    } else {
+        Step "Running every test (a few minutes)" "tests"
+        cargo test --workspace -j 2
+        if ($LASTEXITCODE -ne 0) { Undo-Version; Stop-Here "a test failed (see above). Nothing was released, and the files are back as they were." }
+        Step "Running clippy" "clippy"
+        cargo clippy --workspace --all-targets -j 2 -- -D warnings
+        if ($LASTEXITCODE -ne 0) { Undo-Version; Stop-Here "clippy has a warning or an error (see above). Nothing was released, and the files are back as they were." }
+    }
 
     # Another thread may have edited the checkout during the tests; that must not ship.
     $others = @(git status --porcelain | Where-Object { $files -notcontains $_.Substring(3) })

@@ -1,0 +1,42 @@
+# The tests and clippy on Windows, for every commit on main. A release skips its own
+# run of them when this one has passed on the very commit it releases
+# (scripts/release-now.ps1, Tested-On-GitHub). Keep it running on every push to main.
+name: Tests
+
+on:
+  push:
+    branches: [main, claude/project-thread-cnnslt]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BANADA_SERVER_URL: http://127.0.0.1:9 # no test may reach the real site
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The last one takes whatever the other two don't name, new crates included.
+        packages:
+          - -p banada-core -p banada-admin -p banada-admin-gui
+          - -p client
+          - --workspace --exclude banada-core --exclude banada-admin --exclude banada-admin-gui --exclude client
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo test ${{ matrix.packages }} --locked --no-fail-fast
+  clippy:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup component add clippy
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
