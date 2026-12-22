@@ -281,6 +281,8 @@ pub enum Icon {
     Server,
     /// Check my PC: a screen on its foot.
     Monitor,
+    /// Disk space: a drive with its light.
+    Drive,
     /// Request help: a lifebuoy.
     Lifebuoy,
     /// Mini-games: a die.
@@ -365,6 +367,11 @@ pub fn icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             closed(vec![p(2.5, 3.5), p(17.5, 3.5), p(17.5, 13.5), p(2.5, 13.5)]);
             line(vec![p(10.0, 13.5), p(10.0, 17.0)]);
             line(vec![p(6.5, 17.0), p(13.5, 17.0)]);
+        }
+        Icon::Drive => {
+            closed(vec![p(3.0, 6.0), p(17.0, 6.0), p(17.0, 14.0), p(3.0, 14.0)]);
+            line(vec![p(5.5, 10.0), p(11.0, 10.0)]);
+            painter.circle_filled(p(14.0, 10.0), 1.1 * scale, color);
         }
         Icon::Games => {
             closed(vec![p(3.5, 3.5), p(16.5, 3.5), p(16.5, 16.5), p(3.5, 16.5)]);

@@ -10,6 +10,10 @@ Semantic Versioning.
 <!-- release: big -->
 
 ### Added
+- **Disk space**, a new page under Tools: how full your drives are, how big your games and folders are, and a
+  few things that are safe to clear (graphics shader cache, temporary files older than a week, crash reports,
+  the Recycle Bin). Nothing is ticked until you tick it, and each says what happens first. Check my PC's "See
+  what takes up space" now opens it.
 - **Visits get an answer.** When your buddy has been to a friend's igloo, it comes home and tells you, and your friend
   can wave back with one click. While a friend's buddy is over, yours stays up for it.
 - **Treats as gifts.** Send your buddy over with a sardine or a salmon for your friend, paid in shells, up to three a
