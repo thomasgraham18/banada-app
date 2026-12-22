@@ -330,6 +330,15 @@ impl App {
                 self.go(Page::GameNight);
                 self.test_state()
             }
+            "chess" => {
+                self.need_buddy()?;
+                let state = one_of(first, &crate::shell::games::chess_screen::TEST_STATES, |s| s.to_string(), "state")?;
+                if !crate::shell::games::chess_screen::test_open(&mut self.games.room, state, self.friends.others()) {
+                    return Err(format!("Couldn't set up chess {state}."));
+                }
+                self.go(Page::GameNight);
+                self.test_state()
+            }
             "holdem" => {
                 self.need_buddy()?;
                 let states = crate::services::holdem::fake::STATES.iter().copied().chain(["live"]).collect::<Vec<_>>();
@@ -413,7 +422,7 @@ impl App {
                 self.test_state()
             }
             "state" => self.test_state(),
-            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, month <yyyy-mm>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, hands <state>, table <state>, crown [off], winter, decor <key|all|none>, village built|empty|pot <project> <n>, village-use <once> [friend], village-answer <ok|already|no|full|old|off|unsure>, state.".into()),
+            _ => Err("Commands: pages, page <id>, buddy <species> <stage> [hat], shells <n>, treats <n>, friends <n>, skip-days <n>, points <n>, month <yyyy-mm>, sharing, as-new, visit <friend> [shells|sardine|footprints] [wander] [with-sardine|with-salmon] [days ago], back <friend> [waved], visit-answer <word>, hands <state>, table <state>, chess <state>, crown [off], winter, decor <key|all|none>, village built|empty|pot <project> <n>, village-use <once> [friend], village-answer <ok|already|no|full|old|off|unsure>, state.".into()),
         }
     }
 

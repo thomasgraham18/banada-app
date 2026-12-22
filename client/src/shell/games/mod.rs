@@ -5,6 +5,7 @@
 
 mod bricks;
 mod cards;
+pub(in crate::shell) mod chess_screen;
 mod daily;
 mod friends_table;
 mod holdem;

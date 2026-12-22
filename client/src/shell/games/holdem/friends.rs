@@ -22,7 +22,7 @@ use super::{
     lobby,
 };
 use crate::{
-    games::{blackjack::fresh_seed, economy::holdem as money},
+    games::{blackjack::fresh_seed, economy::holdem as money, stats},
     services::holdem::{Problem, Service},
     shell::{
         buddy::{self, lineup},
@@ -91,6 +91,8 @@ pub struct FriendsSide {
     left: bool,
     /// The ticket of the seat this PC bought, as `poll` last saw it held.
     ticket: Option<u64>,
+    /// Where betting stopped in the hand being watched, for the counters.
+    runout: stats::Runout,
     /// Say once that the seat plays itself.
     say: bool,
     said: bool,
@@ -123,6 +125,7 @@ impl Default for FriendsSide {
             open: false,
             left: false,
             ticket: None,
+            runout: stats::Runout::default(),
             say: false,
             said: false,
             felt: Felt::default(),
@@ -218,8 +221,16 @@ impl FriendsSide {
         if let Some(sure) = fresh {
             let sure = sure && self.pending.is_none() && !self.service.posting();
             if let Some(answer) = self.service.answer() {
+                // Only a seat this PC bought is counted here.
+                let held = money::held(igloo.get()).filter(|h| answer.ticket.is_none_or(|t| t == h.ticket));
                 let got = igloo.update(|i| money::heard(i, answer, sure, now_secs()));
                 self.tell.extend(got);
+                if let (Some(_), Some(view), Some(mine)) = (held, &answer.table, &answer.mine) {
+                    let closed = self.runout.see(answer.game, view);
+                    if stats::holdem_friends_due(igloo.get(), answer.game, view) {
+                        igloo.update(|i| stats::holdem_friends(i, answer.game, view, mine, closed));
+                    }
+                }
             }
         }
         if self.service.failures() >= TRIES && self.pending.is_none() && !self.service.posting() && money::held(igloo.get()).is_some() {

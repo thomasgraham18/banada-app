@@ -9,6 +9,9 @@ Semantic Versioning.
 
 ### Added
 - **The small games talk back:** buddy chatter and tells at every table, **Play again**, and Mr. Walrus rules on the worst moments.
+- **Kings of the Ice:** chess with your buddy as your king, on the Game Night page. Play a friend, or play against the
+  buddies any time (go easy, their own game, try hard, or take on Mr. Walrus). Click a piece or drag it, watch each
+  one make its own move when it captures, and switch to plain chess pieces if you like them better. A live game between friends can be played for shells.
 - **Three shapes in the ice:** a new buddy is picked by pressing and holding one until it thaws.
 - After a buddy reset, your old buddy lives on in your village.
 - **Trophies and Thaw & Order:** a trophy shelf for every buddy (the newest one carried on Home), boards for every
@@ -55,6 +58,7 @@ Semantic Versioning.
 - Brick by Brick's "Early risers" memory now says five more snowmen each time it is picked, which is what it does.
 
 ### Behind the scenes
+- Banada counts how your games go (hands, rolls, wins), kept on this PC only and sent nowhere.
 - **Banada Admin redone:** it looks like Banada, opens on Today (status, what needs you, release, the message),
   has a Setup page for set-once things, and Friends in tabs with filled boxes.
 - Banada Admin can choose the Discord role that hatches the Out of the Ice buddies, and the buddy reset is now a big
