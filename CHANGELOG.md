@@ -7,6 +7,10 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- When a new game opens in the game room, Home tells you until you've been to look.
+
 ## [0.50.0] - 2026-12-22
 
 <!-- release: 0.50.0 -->
