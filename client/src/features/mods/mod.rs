@@ -23,6 +23,7 @@ use crate::{
     features::{Card, ContentUpdate, Cx, Feature, Playable},
     services::{
         deeds::{Deed, Tool},
+        games_running::GameWatch,
         tasks::{Ended, TaskId},
     },
 };
@@ -96,6 +97,8 @@ enum Tab {
 
 pub struct Mods {
     worker: Handle,
+    /// Is a game with one of the installed packs running?
+    watch: GameWatch,
     /// The install page, shown instead of the library while it's set.
     page: Option<InstallPage>,
     games: GameList,
@@ -167,6 +170,7 @@ impl Mods {
         let _ = worker.commands.send(Command::Refresh { quiet: false });
         Mods {
             worker,
+            watch: GameWatch::default(),
             page: None,
             games: GameList::Loading,
             // The first load is an operation like any other (keeps Refresh off).
@@ -874,6 +878,24 @@ impl Feature for Mods {
         }
         self.drain_events(cx);
         self.fix_selection();
+        let packs = match &self.games {
+            GameList::Loaded(rows) => rows
+                .iter()
+                .map(|r| &r.view)
+                .filter(|v| v.installed.is_some())
+                .map(|v| {
+                    let e = &v.entry;
+                    (e.id.clone(), e.name.clone(), e.game_name.clone().unwrap_or_else(|| e.name.clone()))
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let ctx = cx.egui.clone();
+        self.watch.watch_packs(packs, || Box::new(move || ctx.request_repaint()));
+    }
+
+    fn played(&self) -> Option<String> {
+        self.watch.game().map(|g| g.name)
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
@@ -929,8 +951,10 @@ impl Feature for Mods {
             });
 
         // ---- games list
+        // In a narrow window (zoomed in) it gives the pack names its room.
+        let games_width = if ui.ctx().content_rect().width() < kit::zoom::NARROW { SIDEBAR_NARROW } else { SIDEBAR_WIDTH };
         egui::Panel::left("mods-sidebar")
-            .exact_size(SIDEBAR_WIDTH + kit::PAGE_MARGIN_X)
+            .exact_size(games_width + kit::PAGE_MARGIN_X)
             .resizable(false)
             .frame(bar_frame(Margin {
                 left: space::XL as i8,
@@ -959,7 +983,7 @@ impl Feature for Mods {
                         .id(id)
                         .hint_text(RichText::new("Type to filter  ( / )").color(MUTED))
                         .margin(Margin::symmetric(10, 8))
-                        .desired_width(SIDEBAR_WIDTH),
+                        .desired_width(games_width),
                 );
                 if std::mem::take(&mut self.focus_filter) {
                     ui.memory_mut(|m| m.request_focus(id));

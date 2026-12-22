@@ -8,7 +8,7 @@ use std::time::Duration;
 use super::*;
 use crate::games::{
     blackjack::{self as rules, Gain, Outcome, Round, Stake, MAX_BET, MIN_BET},
-    economy::{walrus, walrus_would_help, WALRUS},
+    economy::{walrus, walrus_would_help, WALRUS_TO},
 };
 use igloo_art::Walrus;
 
@@ -412,8 +412,12 @@ impl Cards {
             banner(&painter, strip, k, &result(round), self.result_shown(time, desk.moves));
         } else {
             let size = (10.0 * k).clamp(8.5, 10.0);
-            for (y, line) in [(-9.0, TABLE_RULES[0]), (9.0, TABLE_RULES[1])] {
-                centred(&painter, strip.center() + vec2(0.0, y * k), line, size, kit::MUTED, 0.08);
+            let rules = [(-9.0, TABLE_RULES[0], kit::MUTED), (9.0, TABLE_RULES[1], kit::MUTED)];
+            // What the game is, until the first hand.
+            let first = [(-17.0, FIRST_HAND, kit::WARM_WHITE), (1.0, TABLE_RULES[0], kit::MUTED), (17.0, TABLE_RULES[1], kit::MUTED)];
+            let lines: &[_] = if desk.igloo.get().table.untouched() { &first } else { &rules };
+            for &(y, line, color) in lines {
+                centred(&painter, strip.center() + vec2(0.0, y * k), line, size, color, 0.08);
             }
         }
         self.player(ui, &painter, at(92.0, 412.0), k, desk, time, mine, &outcomes, busy);
@@ -470,7 +474,7 @@ impl Cards {
 
     fn walrus_says(&self, round: Option<&Round>, outcomes: &[Outcome], busy: bool) -> String {
         if self.helped {
-            return format!("{WALRUS} shells, on the house. Everybody has nights like that.");
+            return format!("Topped up to {WALRUS_TO}, on the house. Everybody has nights like that.");
         }
         let Some(round) = round else { return "Evening. Take a seat, the ice is dry.".into() };
         if busy {
@@ -550,9 +554,10 @@ impl Cards {
         }
 
         if walrus_would_help(save) {
+            let gift = WALRUS_TO.saturating_sub(save.shells);
             ui.horizontal(|ui| {
                 ui.label(RichText::new("The Old Walrus noticed your empty purse.").font(text(14.0)).color(kit::TEXT));
-                if kit::small_button(ui, &format!("Take {WALRUS} shells"), true) {
+                if kit::small_button(ui, &format!("Take {gift} shells"), true) {
                     self.helped = desk.igloo.update(walrus);
                 }
             });
@@ -676,6 +681,8 @@ impl Cards {
         }
     }
 }
+
+const FIRST_HAND: &str = "Get closer to 21 than the Walrus without going over";
 
 /// What is printed on the table.
 const TABLE_RULES: [&str; 2] = [

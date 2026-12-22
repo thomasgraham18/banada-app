@@ -378,7 +378,7 @@ impl Bricks {
                 build |= build_spot(ui, home_slot, Landmark::Igloo, price, can);
             }
         }
-        // The lantern row, in this Night's colour.
+        // The lantern path, in this Winter's colour.
         let lamp = [kit::AMBER, kit::MINT, kit::VIOLET, kit::CORAL_GLOW][(save.night() as usize - 1) % 4];
         let lanterns = coming(Landmark::Lanterns);
         if save.has(Landmark::Lanterns) || lanterns.is_some() {
@@ -695,7 +695,7 @@ impl Bricks {
                     "The guest igloos".to_owned(),
                     format!("{stars} frost stars more: the crew works {}% faster, for good", stars * rules::STAR_PERCENT),
                     "One memory, your pick".to_owned(),
-                    "A snow globe of this Night".to_owned(),
+                    "A snow globe of this Winter".to_owned(),
                     "Your shells, treats and everything else".to_owned(),
                 ];
                 for (ui, (title, color, list)) in columns.iter_mut().zip([("What goes", kit::AMBER, &goes[..]), ("What stays", kit::MINT, &stays[..])]) {
@@ -786,7 +786,7 @@ impl Bricks {
         let offers: Vec<Memory> = rules::memories(&desk.igloo.get().bricks).collect();
         let mut picked = None;
         kit::mono_label(ui, "The Thaw", 11.0, kit::AMBER, 0.24);
-        ui.label(RichText::new("Keep one memory of this Night.").font(text_strong(18.0)).color(kit::WARM_WHITE));
+        ui.label(RichText::new("Keep one memory of this Winter.").font(text_strong(18.0)).color(kit::WARM_WHITE));
         ui.add_space(space::M);
         grid(ui, &offers, 220.0, 3, 130.0, |ui, rect, _, memory| {
             if pick_box(ui, rect, memory.label(), memory.label(), false, true).clicked() {
@@ -817,14 +817,14 @@ impl Bricks {
     fn shelf(&mut self, ui: &mut egui::Ui, desk: &mut Desk) {
         let globes = desk.igloo.get().bricks.globes.clone();
         kit::section_label(ui, "Snow globes");
-        ui.label(RichText::new("One for every Night that melted.").font(text(14.0)).color(kit::TEXT));
+        ui.label(RichText::new("One for every Winter that melted.").font(text(14.0)).color(kit::TEXT));
         ui.add_space(space::M);
         let newest: Vec<Globe> = globes.into_iter().rev().collect();
         grid(ui, &newest, 160.0, 6, 176.0, |ui, rect, _, globe| {
             ui.painter().rect_stroke(rect, 0, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
             let painter = ui.painter();
             brick_art::paint_globe(painter, Rect::from_center_size(pos2(rect.center().x, rect.top() + 54.0), vec2(80.0, 90.0)), kit::accent(), kit::VIOLET);
-            painter.text(pos2(rect.center().x, rect.top() + 116.0), Align2::CENTER_CENTER, format!("Night {}", globe.night), text_strong(15.0), kit::WARM_WHITE);
+            painter.text(pos2(rect.center().x, rect.top() + 116.0), Align2::CENTER_CENTER, format!("Winter {}", globe.night), text_strong(15.0), kit::WARM_WHITE);
             centred(painter, pos2(rect.center().x, rect.top() + 138.0), &format!("Day {} · {}", globe.day, kit::plural(globe.landmarks as usize, "landmark")), 9.5, kit::MUTED, 0.08);
             let friends = globe.friends.join(", ");
             if !friends.is_empty() {
@@ -872,7 +872,7 @@ fn footer(ui: &mut egui::Ui, desk: &Desk, friends: &[Friend]) {
         kit::mono_label(ui, &format!("Crew keeps going {hours} h after you leave"), 11.0, kit::MUTED, 0.1);
         if save.bricks.stars > 0 {
             let stars = u64::from(save.bricks.stars);
-            kit::mono_label(ui, &format!("Night {} · {stars} frost stars · +{}%", save.bricks.night(), stars * rules::STAR_PERCENT), 11.0, kit::AMBER, 0.1);
+            kit::mono_label(ui, &format!("Winter {} · {stars} frost stars · +{}%", save.bricks.night(), stars * rules::STAR_PERCENT), 11.0, kit::AMBER, 0.1);
         }
     });
 }

@@ -79,6 +79,7 @@ pub mod mc_friends;
 pub mod mcsync;
 pub mod minecraft;
 pub mod mojang;
+mod night;
 pub mod pack_details;
 pub mod prism_sync;
 pub mod publish;

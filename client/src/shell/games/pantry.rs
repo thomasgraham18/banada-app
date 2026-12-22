@@ -33,7 +33,7 @@ impl Pantry {
         let had = desk.igloo.get().jar;
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             kit::page_scroll(ui, |ui| {
-                nav = header(ui, Page::Pantry, "Buddy corner · the Pantry", "What's for dinner?", desk.igloo.get());
+                nav = header(ui, Page::Pantry, "The Pantry", "What's for dinner?", desk.igloo.get());
                 let width = ui.available_width();
                 let left = 300.0_f32.min(width * 0.42);
                 ui.horizontal_top(|ui| {
@@ -158,6 +158,9 @@ impl Pantry {
         let name = format!("{} · {have}", treat.label());
         kit::paint::text_elided(painter, pos2(rect.left() + 58.0, rect.center().y - 10.0), &name, text_strong(15.0), kit::WARM_WHITE, room);
         let about = match treat {
+            // Zoomed in as far as it goes.
+            Treat::Sardine if room < 120.0 => "+1 to jar.",
+            Treat::Salmon if room < 120.0 => "+3 to jar.",
             // In the smallest window.
             Treat::Sardine if room < 260.0 => "One for the jar.",
             Treat::Salmon if room < 260.0 => "Three for the jar.",

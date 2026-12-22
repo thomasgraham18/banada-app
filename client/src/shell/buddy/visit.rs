@@ -23,7 +23,7 @@ use crate::games::{
 
 const MINUTE: Duration = Duration::from_secs(60);
 /// A grown visitor's size: a little smaller than the one at home.
-const SIZE: f32 = 80.0;
+pub const SIZE: f32 = 80.0;
 
 /// What host and visitor do together.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -107,20 +107,15 @@ impl Pair {
 }
 
 /// Draw the visitor beside the buddy at home. `ground`: the line they stand
-/// on, at the igloo's left edge; `jams`: there is music.
+/// on, at the scene's left edge; `x`: how far along it the visitor stands;
+/// `jams`: there is music; `k`: how large the scene is drawn.
 #[allow(clippy::too_many_arguments)]
-pub fn paint(ui: &mut egui::Ui, guest: &Guest, host: &Dressed, mood: Mood, ground: egui::Pos2, moves: bool, jams: bool) {
+pub fn paint(ui: &mut egui::Ui, guest: &Guest, host: &Dressed, mood: Mood, ground: egui::Pos2, x: f32, moves: bool, jams: bool, k: f32) {
     let dressed = Dressed::from_card(&guest.card);
-    let size = SIZE * dressed.relative_size();
-    // To the right of the one at home, clear of what that one holds; on the
-    // other side while it paces its line.
-    let (x, faces_left) = match mood {
-        Mood::Installing(_) => (436.0, false),
-        Mood::Update(_) | Mood::FriendIn | Mood::ServerAsleep | Mood::Broke => (640.0, true),
-        Mood::UpToDate => (598.0, true),
-    };
-    // A narrow window is narrower than the scene: its aura stays in sight.
-    let x = (ground.x + x).min(ui.clip_rect().right() - SIZE * 0.75);
+    let size = SIZE * dressed.relative_size() * k;
+    // It looks at the one at home (which paces its line while installing).
+    let faces_left = !matches!(mood, Mood::Installing(_) | Mood::FriendIn);
+    let x = ground.x + x;
     let pair = Pair::of(host.buddy.temper, dressed.buddy.temper);
     let time = ui.input(|i| i.time);
     let moves = moves && ui.input(|i| i.focused);
@@ -138,8 +133,8 @@ pub fn paint(ui: &mut egui::Ui, guest: &Guest, host: &Dressed, mood: Mood, groun
         angle: act.angle,
         scale: act.scale,
     };
-    let foot = standing(&dressed, pos2(x + act.x, ground.y - act.lift), size);
-    art::paint_stage(ui.painter(), &dressed, foot, SIZE, pose, aura_time(ui, &dressed, moves));
+    let foot = standing(&dressed, pos2(x + act.x * k, ground.y - act.lift * k), size);
+    art::paint_stage(ui.painter(), &dressed, foot, SIZE * k, pose, aura_time(ui, &dressed, moves));
     if jams {
         jam::paint_notes(ui.painter(), &dressed, pos2(x, ground.y), size, moves.then_some(time));
     }
@@ -206,7 +201,7 @@ mod tests {
     #[test]
     fn the_hour_only_runs_while_the_window_is_open() {
         let mut igloo = Igloo::open(None, "test");
-        let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None };
+        let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None };
         igloo.update(|i| visits::apply(i, &Visit { id: "v1".into(), from: "a".into(), ..Visit::default() }, Some(("Sam", &card))));
         let mut watch = Watch::default();
         let start = Instant::now();
