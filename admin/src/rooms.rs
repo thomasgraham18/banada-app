@@ -85,6 +85,8 @@ struct Store {
     blind: bool,
     /// No pot is written before this.
     pay_after: u64,
+    /// Tickets posted and not yet written as used, and when.
+    new_tickets: BTreeMap<u64, u64>,
 }
 
 /// The rooms written down. A damaged file is set aside: its tickets are then
@@ -119,6 +121,7 @@ impl Store {
             ledger: None,
             blind: true,
             pay_after: 0,
+            new_tickets: BTreeMap::new(),
         };
         store.reopen();
         store
@@ -177,6 +180,7 @@ impl Store {
     }
 
     fn save(&mut self) {
+        self.write_tickets();
         if !self.unsaved {
             return;
         }
@@ -228,18 +232,34 @@ impl Store {
     /// May `key` (on `pc`) put `buy` down? Its ticket is used up either way, so
     /// that the same post again, or late, does nothing.
     fn buy_in(&mut self, key: &str, pc: &str, buy: Buy, now: u64) -> bool {
-        let seats = || self.rooms.iter().filter(|r| r.stake().is_some()).flat_map(|r| r.seats().iter().map(move |s| (r, s)));
-        let known = seats().any(|(_, s)| s.ticket == buy.ticket) || self.ledger.as_ref().is_none_or(|l| l.used(buy.ticket));
-        // One hold a PC in the app, so one seat a friend here.
-        let sits = seats().any(|(r, s)| !r.settled() && (s.key == key || s.key == pc));
-        if !self.pot_open() || !buy.allowed() || known {
+        if !buy.allowed() {
             return false;
         }
+        let seats = || self.rooms.iter().filter(|r| r.stake().is_some()).flat_map(|r| r.seats().iter().map(move |s| (r, s)));
+        let known = seats().any(|(_, s)| s.ticket == buy.ticket) || self.ledger.as_ref().is_some_and(|l| l.used(buy.ticket)) || self.new_tickets.contains_key(&buy.ticket);
+        // One hold a PC in the app, so one seat a friend here.
+        let sits = seats().any(|(r, s)| !r.settled() && (s.key == key || s.key == pc));
+        if !known {
+            self.new_tickets.insert(buy.ticket, now / 1000);
+        }
+        self.write_tickets() && self.pot_open() && !known && !sits
+    }
+
+    /// Write down the tickets posted. `false`: some still aren't, and until
+    /// they are no app is told that its ticket isn't seated.
+    fn write_tickets(&mut self) -> bool {
+        if self.new_tickets.is_empty() {
+            return true;
+        }
+        let new = self.new_tickets.clone();
         let written = self.write_ledger(|l| {
-            l.use_ticket(buy.ticket, now / 1000);
+            new.iter().for_each(|(ticket, at)| l.use_ticket(*ticket, *at));
             true
         });
-        written && !sits
+        if written {
+            self.new_tickets.clear();
+        }
+        written
     }
 
     /// Signed in since: what the PC `pc` sat on and was owed is the account's.
@@ -257,7 +277,7 @@ impl Store {
 
     /// The asker's own part of the pots. `None`: not to be said just now.
     fn pot_state(&self, key: &str, pc: &str, now: u64) -> Option<PotState> {
-        let ledger = self.ledger.as_ref().filter(|_| !self.blind && !self.unsaved)?;
+        let ledger = self.ledger.as_ref().filter(|_| !self.blind && !self.unsaved && self.new_tickets.is_empty())?;
         // Also the PC's own: a seat or a due that couldn't move to the account.
         let mine = |k: &str| k == key || k == pc;
         let held = self.rooms.iter().filter(|r| r.stake().is_some() && !r.settled());
@@ -440,6 +460,26 @@ impl Store {
         answer
     }
 
+    /// `key`'s app, on the PC `pc`, is here.
+    fn arrive(&mut self, key: &str, pc: &str, friends: Friends, now: u64) {
+        self.friends = friends;
+        if self.reopen() {
+            self.changed();
+        }
+        if key != pc {
+            self.takeover(key, pc);
+        }
+        self.seen.insert(key.to_owned(), now);
+    }
+
+    fn ask(&mut self, key: &str, pc: &str, friends: Friends, ask: Ask, now: u64) -> Answer {
+        self.arrive(key, pc, friends, now);
+        self.tick(now);
+        self.act_from(key, pc, ask, now);
+        self.save();
+        self.answer(key, pc, now)
+    }
+
     /// The next time anything happens by itself.
     fn next_due(&self) -> Option<u64> {
         let open = self.pot_open();
@@ -470,20 +510,6 @@ impl Live {
         self.store.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// `key`'s app is here.
-    fn arrive(&self, store: &mut Store, key: &str, pc: &str, friends: Friends) -> u64 {
-        let now = self.now();
-        store.friends = friends;
-        if store.reopen() {
-            store.changed();
-        }
-        if key != pc {
-            store.takeover(key, pc);
-        }
-        store.seen.insert(key.to_owned(), now);
-        now
-    }
-
     fn wake(&self, store: &Store, had: u64) {
         if store.rev != had {
             self.changed.notify_all();
@@ -493,21 +519,18 @@ impl Live {
     /// `POST /room`.
     pub fn ask(&self, key: &str, pc: &str, friends: Friends, ask: Ask) -> Answer {
         let mut store = self.locked();
-        let rev = store.rev;
-        let now = self.arrive(&mut store, key, pc, friends);
-        store.tick(now);
-        store.act_from(key, pc, ask, now);
-        store.save();
+        let (rev, now) = (store.rev, self.now());
+        let answer = store.ask(key, pc, friends, ask, now);
         self.wake(&store, rev);
-        store.answer(key, pc, now)
+        answer
     }
 
     /// `GET /room`: once the revision is no longer `had`, or after
     /// `HOLD_SECS`, or at once without `had`.
     pub fn watch(&self, key: &str, pc: &str, friends: Friends, had: Option<u64>, stopping: &AtomicBool) -> Answer {
         let mut store = self.locked();
-        let rev = store.rev;
-        let now = self.arrive(&mut store, key, pc, friends);
+        let (rev, now) = (store.rev, self.now());
+        store.arrive(key, pc, friends, now);
         store.tick(now);
         self.wake(&store, rev);
         let start = Instant::now();
@@ -685,3 +708,6 @@ mod tests {
         assert!(s.rooms.is_empty());
     }
 }
+
+#[cfg(test)]
+mod pot_tests;

@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::*;
+use crate::pot::{self, Buy, Pot};
 
 /// Take one or two from a pile; who takes the last wins.
 #[derive(Serialize, Deserialize)]
@@ -123,4 +124,262 @@ fn a_saved_room_goes_on_and_hides_from_the_seatless() {
     assert_eq!(back.shown("a", 0).view, Some(json!(4)));
     assert_eq!(back.shown("z", 0).view, None);
     assert!(back.play("a", &json!(1), 0, &mut dice()));
+}
+
+// ------------------------------------------------------------------ Pot rooms
+
+/// Everyone adds 1 to 3 twice, in turn; the highest score wins, ties shared.
+#[derive(Serialize, Deserialize)]
+struct Race {
+    scores: Vec<u8>,
+    moves: usize,
+}
+
+impl Race {
+    fn ranked(&self) -> Vec<Vec<usize>> {
+        let mut all = self.scores.clone();
+        all.sort_unstable_by(|a, b| b.cmp(a));
+        all.dedup();
+        all.iter().map(|top| (0..self.scores.len()).filter(|&s| self.scores[s] == *top).collect()).collect()
+    }
+}
+
+impl Rules for Race {
+    const GAME: NightGame = NightGame::Dice;
+    const NAME: &'static str = "Race";
+    const MIN_SEATS: usize = 1;
+    const MAX_SEATS: usize = 8;
+    const TURN_SECS: Option<u32> = None;
+    const POT: Pot = Pot::May;
+    type Move = u8;
+    type View = Vec<u8>;
+
+    fn new(seats: usize, _: &Value, _: u64, _: &mut Dice) -> Self {
+        Race { scores: vec![0; seats], moves: 0 }
+    }
+    fn turn(&self) -> Vec<usize> {
+        if self.moves == 2 * self.scores.len() {
+            vec![]
+        } else {
+            vec![self.moves % self.scores.len()]
+        }
+    }
+    fn play(&mut self, seat: usize, m: u8, _: u64, _: &mut Dice) -> bool {
+        if Rules::turn(self) != [seat] || !(1..=3).contains(&m) {
+            return false;
+        }
+        self.scores[seat] += m;
+        self.moves += 1;
+        true
+    }
+    fn view(&self, _: Option<usize>) -> Vec<u8> {
+        self.scores.clone()
+    }
+    fn winners(&self) -> Option<Vec<usize>> {
+        let first = self.ranked().remove(0);
+        (self.moves == 2 * self.scores.len()).then(|| if first.len() == self.scores.len() { vec![] } else { first })
+    }
+    fn places(&self, _: usize) -> Vec<Vec<usize>> {
+        self.ranked()
+    }
+    fn bot(&self, _: usize, _: BotStyle, _: &mut Dice) -> u8 {
+        1
+    }
+}
+
+/// The race as a game only ever played for a pot, under Igloo 21's name.
+struct Only;
+
+impl Only {
+    fn kind() -> GameKind {
+        let mut kind = GameKind::of::<Race>();
+        (kind.pot, kind.game) = (Pot::Only, NightGame::Igloo21);
+        kind
+    }
+}
+
+static RACE: GameKind = GameKind::of::<Race>();
+
+fn buy(ticket: u64) -> Option<Buy> {
+    Some(Buy { stake: 50, ticket })
+}
+
+/// A started pot game of `n` friends: "a", "b", ... with tickets 1, 2, ...
+fn pot_of(kind: &'static GameKind, n: usize) -> Room {
+    let mut room = Room::open_with(7, kind, "a", vec![], Value::Null, buy(1), 0).unwrap();
+    for i in 1..n {
+        assert!(room.sit_with(&name(i), buy(i as u64 + 1), 0));
+    }
+    assert!(room.start("a", &[("z".to_owned(), STYLE)], 3, 0, &mut dice()));
+    room
+}
+
+fn name(i: usize) -> String {
+    char::from(b'a' + i as u8).to_string()
+}
+
+fn pays_of(room: &Room) -> Vec<(String, u8, u32)> {
+    room.dues(9).into_iter().map(|(key, d)| (key, d.place, d.pay)).collect()
+}
+
+fn due(key: &str, place: u8, pay: u32) -> (String, u8, u32) {
+    (key.to_owned(), place, pay)
+}
+
+#[test]
+fn who_may_put_down_what() {
+    let open = |kind, buy| Room::open_with(1, kind, "a", vec![], Value::Null, buy, 0);
+    assert!(open(&PILE, buy(1)).is_none(), "never for a pot");
+    assert!(open(&PILE, None).is_some());
+    let only: &'static GameKind = Box::leak(Box::new(Only::kind()));
+    assert!(open(only, None).is_none() && open(only, buy(1)).is_some());
+    for bad in [Buy { stake: 30, ticket: 1 }, Buy { stake: 50, ticket: 0 }] {
+        assert!(open(&RACE, Some(bad)).is_none());
+    }
+    let mut pot = open(&RACE, buy(1)).unwrap();
+    assert!(!pot.sit("b", 0) && !pot.sit_with("b", Some(Buy { stake: 25, ticket: 2 }), 0) && !pot.sit_with("b", buy(1), 0));
+    assert!(!pot.start("a", &[("z".to_owned(), STYLE)], 3, 0, &mut dice()), "friends only, two at the least");
+    for i in 1..pot::MOST_SEATS {
+        assert!(pot.sit_with(&name(i), buy(i as u64 + 1), 0));
+    }
+    assert!(!pot.sit_with("g", buy(9), 0), "six pay into a pot at most");
+    assert!(pot.leave("b", STYLE, 0));
+    assert_eq!(pot.seats().iter().map(|s| s.ticket).collect::<Vec<_>>(), [1, 3, 4, 5, 6]);
+    assert!(pot.start("a", &[("z".to_owned(), STYLE)], 3, 0, &mut dice()));
+    assert_eq!(pot.seats().len(), 5, "no buddies beside them");
+    let mut fun = open(&RACE, None).unwrap();
+    assert!(!fun.sit_with("b", buy(2), 0));
+}
+
+#[test]
+fn a_pot_is_told_only_once_written_down() {
+    let mut room = pot_of(&RACE, 4);
+    for (seat, m) in [3, 2, 1, 1, 3, 2, 1, 1].into_iter().enumerate() {
+        assert!(room.play(&name(seat % 4), &json!(m), 1000, &mut dice()));
+    }
+    let shown = room.shown("a", 1000);
+    assert_eq!((shown.over, shown.settling, shown.winners, shown.turn, shown.stake), (false, true, vec![], vec![], Some(50)));
+    assert!(room.over() && room.take_finished().is_none());
+    assert_eq!(pays_of(&room), [due("a", 1, 130), due("b", 2, 70), due("c", 3, 0), due("d", 3, 0)]);
+    room.paid(2000);
+    let shown = room.shown("a", 2000);
+    assert_eq!((shown.over, shown.settling, shown.winners), (true, false, vec![0]));
+    let done = room.take_finished().unwrap();
+    assert_eq!((done.pot, done.winners, done.players.len(), done.ended), (true, vec!["a".to_owned()], 4, 1));
+    room.paid(3000);
+    assert!(room.take_finished().is_none());
+    // Getting up afterwards changes nothing of what is owed.
+    assert!(room.leave("a", STYLE, 3000));
+    assert_eq!(pays_of(&room)[0], due("a", 1, 130));
+}
+
+#[test]
+fn leaving_a_pot_game_gives_up_the_buy_in() {
+    let mut room = pot_of(&RACE, 3);
+    assert!(room.play("a", &json!(3), 0, &mut dice()));
+    assert!(room.leave("a", STYLE, 0));
+    assert_eq!((room.seat_of("a"), room.host(), room.over()), (None, Some("b"), false));
+    assert!(!room.play("a", &json!(3), 0, &mut dice()) && !room.leave("a", STYLE, 0));
+    assert!(room.play("b", &json!(1), 0, &mut dice()));
+    assert!(room.play("c", &json!(2), 0, &mut dice()));
+    // The seat is played on, plainly.
+    assert_eq!(room.next_due(), Some(BOT_MS));
+    assert!(room.tick(BOT_MS, &mut dice()));
+    assert!(room.play("b", &json!(2), 2000, &mut dice()));
+    assert!(room.play("c", &json!(3), 2000, &mut dice()));
+    // Seat a has the most points but one, and neither wins nor is placed.
+    assert_eq!(pays_of(&room), [due("a", 3, 0), due("b", 2, 0), due("c", 1, 150)]);
+}
+
+#[test]
+fn the_last_one_in_has_won() {
+    let mut room = pot_of(&RACE, 3);
+    assert!(room.leave("c", STYLE, 0));
+    assert!(room.leave("a", STYLE, 5000));
+    assert!(room.over() && room.next_due().is_none() && !room.tick(100_000, &mut dice()));
+    assert_eq!(pays_of(&room), [due("a", 3, 0), due("b", 1, 150), due("c", 3, 0)]);
+    room.paid(6000);
+    assert_eq!(room.shown("b", 6000).winners, [1]);
+    assert_eq!(room.take_finished().unwrap().winners, ["b"]);
+}
+
+#[test]
+fn three_turns_run_out_and_the_seat_is_out() {
+    let mut room = pot_of(&RACE, 2);
+    // No turn time of the game's own: a minute, away or not.
+    assert!(room.presence(|k| k != "a"));
+    assert_eq!(room.next_due(), Some(60_000));
+    assert!(!room.tick(59_999, &mut dice()) && room.tick(60_000, &mut dice()));
+    assert_eq!(room.seats()[0].missed, 1);
+    assert!(room.play("b", &json!(1), 60_000, &mut dice()));
+    assert!(room.tick(120_000, &mut dice()));
+    assert_eq!((room.seats()[0].missed, room.over()), (2, false));
+    assert!(room.play("b", &json!(1), 120_000, &mut dice()));
+    assert_eq!(room.shown("b", 120_000).winners, Vec::<usize>::new());
+
+    let mut room = pot_of(&RACE, 3);
+    let mut now = 0;
+    // "b" plays in time once, which clears the count.
+    for turn in 0..5 {
+        now += 60_000;
+        if turn == 4 {
+            assert!(room.play("b", &json!(1), now, &mut dice()));
+        } else {
+            assert!(room.tick(now, &mut dice()));
+        }
+    }
+    assert_eq!(room.seats().iter().map(|s| s.missed).collect::<Vec<_>>(), [2, 0, 1]);
+    now += 60_000;
+    assert!(room.tick(now, &mut dice()));
+    assert_eq!((room.seats()[2].missed, room.seats()[2].out, room.seats()[2].buddy), (2, false, None));
+}
+
+#[test]
+fn a_third_miss_puts_a_seat_out() {
+    let mut room = pot_of(&RACE, 3);
+    room.seats[0].missed = 2;
+    assert!(room.tick(60_000, &mut dice()));
+    assert!(room.seats()[0].out && room.seats()[0].buddy.is_some() && room.seat_of("a").is_none());
+    room.seats[1].missed = 2;
+    assert!(room.tick(120_000, &mut dice()));
+    assert_eq!((room.over(), room.last_in), (true, Some(2)));
+}
+
+#[test]
+fn clocks_stop_while_nobody_is_there() {
+    let mut room = pot_of(&RACE, 2);
+    assert!(room.presence(|_| false));
+    assert_eq!((room.next_due(), room.shown("a", 0).left_ms), (None, None));
+    assert!(!room.tick(1_000_000, &mut dice()));
+    assert!(room.presence(|k| k == "b"));
+    assert!(!room.tick(1_000_000, &mut dice()));
+    assert_eq!(room.next_due(), Some(1_060_000));
+    room.hear(1_000_000);
+    assert!(!room.abandoned(1_000_009, 10) && room.abandoned(1_000_010, 10));
+}
+
+#[test]
+fn a_pot_room_goes_on_after_a_restart() {
+    let mut room = pot_of(&RACE, 2);
+    assert!(room.play("a", &json!(2), 0, &mut dice()));
+    room.seats[1].missed = 1;
+    let saved = serde_json::to_string(&room.save()).unwrap();
+    let mut back = Room::load(serde_json::from_str(&saved).unwrap(), |_| Some(&RACE)).unwrap();
+    assert!(!back.abandoned(u64::MAX, 0), "not looked at yet");
+    back.resume(500_000);
+    assert_eq!((back.stake(), back.next_due(), back.seats()), (Some(50), Some(560_000), room.seats()));
+    // A table for fun is written as it always was.
+    let fun = serde_json::to_string(&two().save()).unwrap();
+    for word in ["stake", "settled", "last_in", "ticket", "out", "missed"] {
+        assert!(!fun.contains(&format!("\"{word}\"")), "{word}");
+    }
+}
+
+#[test]
+fn igloo_21_for_the_pot_is_told_to_nobody() {
+    let only: &'static GameKind = Box::leak(Box::new(Only::kind()));
+    let mut room = pot_of(only, 2);
+    assert!(room.leave("a", STYLE, 0));
+    room.paid(0);
+    assert!(room.settled() && room.take_finished().is_none());
 }
