@@ -2,12 +2,18 @@
 
 All notable changes to this project are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
-follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (while the version is 0.y,
-MINOR for features or breaking changes and PATCH for fixes).
+numbers releases by how big they are (see "Version numbers" in `agent.md`), not strictly by
+Semantic Versioning.
 
 ## [Unreleased]
 
+<!-- release: big -->
+
 ### Added
+- **Zoom:** Ctrl and + or - make everything bigger or smaller, as in Discord, and Ctrl and 0 puts it back. It is
+  also under Settings, "Size", and is remembered. Banada Admin has the same keys. A window never zooms further
+  than it has room for, and in a narrow one the sidebar folds down to its icons by itself. Banada Panel gets the
+  keys with its next release.
 - The music player has a volume knob: drag it, scroll over it or use the arrow keys. It turns the player's volume
   in Windows' volume mixer.
 - Banada Admin marks friends who have the same name as another friend.
