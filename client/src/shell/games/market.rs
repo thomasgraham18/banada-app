@@ -10,6 +10,7 @@ use crate::{
         market::{self as rules, about, just_in, on_the_stall, price, Tab},
     },
     services::stall::Shelf,
+    shell::buddy::{talk::Dice, tale},
 };
 
 #[derive(Default)]
@@ -19,6 +20,8 @@ pub struct Market {
     /// The fourth tab, which sells no `Item`s, and what is looked at there.
     on_village: bool,
     village: village::VillageTab,
+    /// Pip's line, kept while the page is open.
+    pip: Option<String>,
     /// Debug builds: a month ("2027-03") the market takes it to be.
     #[cfg(debug_assertions)]
     month: Option<String>,
@@ -26,7 +29,7 @@ pub struct Market {
 
 impl Market {
     pub fn left(&mut self) {
-        self.looking_at = None;
+        (self.looking_at, self.pip) = (None, None);
     }
 
     /// Today, for what has arrived and what rests.
@@ -61,6 +64,8 @@ impl Market {
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             kit::page_scroll(ui, |ui| {
                 nav = header(ui, Page::SnowMarket, "Open all night", "Snow Market", desk.igloo.get(), &Who::of(desk.settings.get()));
+                let line = self.pip.get_or_insert_with(|| tale::pip(&desk.name(), &mut Dice::default()));
+                villager_says(ui, igloo_art::paint_pip_face, "Pip", line);
                 if Opened::of(&desk.settings.get().buddy).has(Page::SnowMarket) {
                     month_card(ui, week, &today, desk);
                 }

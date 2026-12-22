@@ -121,6 +121,8 @@ impl BuddyUi {
                         ui.add_space(space::XL);
                         today(ui, &save);
                         ui.add_space(space::XXL);
+                        its_story(ui, &save.name, dressed.buddy.species, &save.memories);
+                        ui.add_space(space::XXL);
                         nav = guestbook(ui, &save.name, igloo, settings.get().appear_offline, waving).or(nav.take());
                         if friends.is_empty() && settings.get().skip_usage_id {
                             ui.add_space(space::M);
@@ -810,6 +812,29 @@ fn help_row(ui: &mut egui::Ui, help: &Help) {
     painter.galley(pos2(rect.right() - width, y - state.size().y / 2.0), state, color);
     let color = if full { kit::pal::muted() } else { kit::pal::text() };
     kit::paint::text_elided(painter, pos2(rect.left() + 44.0, y), help.words, text(14.0), color, rect.width() - 60.0 - width);
+}
+
+/// The chapters of its story heard so far. The next one is only a closed row,
+/// and nothing unheard is on the page.
+fn its_story(ui: &mut egui::Ui, name: &str, species: Species, memories: &Memories) {
+    kit::section_label(ui, &format!("{name}'s story"));
+    ui.add_space(space::S);
+    let Some(story) = story::of(species) else { return };
+    let heard = tale::heard(memories, species).min(story.chapters.len());
+    kit::card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        for chapter in &story.chapters[..heard] {
+            ui.label(RichText::new(chapter.title).font(text_strong(15.0)).color(kit::pal::warm_white()));
+            for beat in chapter.beats {
+                ui.label(RichText::new(beat.replace("{name}", name)).font(text(14.0)).color(kit::pal::text()));
+            }
+            ui.add_space(space::M);
+        }
+        if heard < story.chapters.len() {
+            let words = if heard == 0 { format!("{name} hasn't told it yet.") } else { "The next part isn't told yet.".to_owned() };
+            ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::muted()));
+        }
+    });
 }
 
 /// Who came over, newest first.

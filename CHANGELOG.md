@@ -10,6 +10,10 @@ Semantic Versioning.
 <!-- release: big -->
 <!-- release: 0.45.0 -->
 ### Added
+- **A story:** your buddy has something to tell you. It comes out in five parts, about a week apart, said a few
+  lines at a time on Home. What you have heard is kept on your buddy's page.
+- **Around the village:** Mr. Walrus drops a hint now and then at his tables, and Nana Moss in the Pantry and Pip
+  at the Snow Market have something to say when you walk in.
 - **Finishes:** the things by your igloo and in your village can be made Frosted, Copper, Silver, Gold, Ember,
   Midnight, Aurora and Banadium, one after the other, each at a far bigger price. Each one counts for the Collector.
 - **New on the stall:** new things made for the group turn up in the Snow Market without an app update. Buy them

@@ -31,6 +31,7 @@ pub struct Chapter {
 pub struct Story {
     pub species: Species,
     /// What it woke up holding, or has always carried: "a swim ring".
+    #[allow(dead_code)] // Nothing shows it yet; it is what the words are written around.
     pub keeps: &'static str,
     pub chapters: [Chapter; 5],
     /// What it says about it as an Elder, once all five were heard.

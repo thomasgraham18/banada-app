@@ -69,6 +69,36 @@ pub struct JokeAt {
     pub day: String,
 }
 
+/// How far the buddy is with its story (`shell::buddy::tale`).
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StoryAt {
+    /// Whose story this is: another kind of buddy starts over.
+    pub species: String,
+    /// Chapters heard to their end.
+    pub heard: usize,
+    /// The day the last one ended.
+    pub day: String,
+    /// Beats of the coming one said so far. Not written down: a chapter cut
+    /// short by closing Banada starts again.
+    #[serde(skip)]
+    pub beat: usize,
+    /// The Elder's line about it was said.
+    pub elder: bool,
+}
+
+/// What Mr. Walrus has let slip.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WalrusAt {
+    /// The last day he had something to say to the player sitting down.
+    pub day: String,
+    /// His lines shown, oldest first (`line_id`).
+    pub said: Vec<u32>,
+    /// He gave his name.
+    pub named: bool,
+}
+
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Memories {
@@ -101,6 +131,8 @@ pub struct Memories {
     /// The last day it said something unhinged, and how many that day.
     pub unhinged_day: String,
     pub unhinged_today: u32,
+    pub story: StoryAt,
+    pub walrus: WalrusAt,
 }
 
 /// Days from `then` to `now` (both "YYYY-MM-DD"); 0 if either is no date or

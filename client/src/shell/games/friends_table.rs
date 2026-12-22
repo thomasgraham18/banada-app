@@ -27,7 +27,7 @@ pub(super) use pot::PotTable;
 use crate::{
     games::{economy, save::{Held, Kept}, stats},
     services::table::{Problem, Service},
-    shell::buddy::lineup,
+    shell::buddy::{lineup, tale},
 };
 
 /// Nothing from the site for this long, and what is held comes back.
@@ -229,6 +229,8 @@ pub struct FriendsTable {
     /// Whether the last round held (`None`: couldn't be checked), while this
     /// is the coming one.
     verdict: Option<(u64, Option<bool>)>,
+    /// Mr. Walrus's one hint about a friend's buddy, this visit.
+    aside: tale::Aside,
 }
 
 impl Default for FriendsTable {
@@ -250,6 +252,7 @@ impl Default for FriendsTable {
             reacted: f64::MIN,
             promise: None,
             verdict: None,
+            aside: Default::default(),
         }
     }
 }
@@ -383,6 +386,7 @@ impl FriendsTable {
 
     /// The page or the mode was left.
     pub fn left(&mut self) {
+        self.aside = Default::default();
         if std::mem::take(&mut self.open) {
             // In the middle of a round nobody should wait.
             let playing = self.service.answer().is_some_and(|a| {
@@ -454,7 +458,8 @@ impl FriendsTable {
         let under = kit::PAGE_MARGIN_TOP + 124.0 + if answer.me.is_none() { 40.0 } else { 0.0 };
         let height = (ui.clip_rect().height() - used - under).min(500.0).min(width * 0.56).max(270.0);
         let (row, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-        self.table(ui, row, desk, &answer, &faces, time);
+        let walrus = self.walrus(ui, desk, &answer, friends, time);
+        self.table(ui, row, desk, &answer, &faces, walrus, time);
         ui.add_space(space::S);
         nav = self.controls(ui, desk, &answer, &faces, time).or(nav);
         if answer.left_ms > 0 {
@@ -506,7 +511,36 @@ impl FriendsTable {
 
     // ------------------------------------------------------------ Table ---
 
-    fn table(&self, ui: &egui::Ui, rect: Rect, desk: &Desk, answer: &Answer, faces: &[Option<Face>], time: f64) {
+    /// What Mr. Walrus says: how the round stands, or, once a visit while the
+    /// bets go down, something about a friend's buddy.
+    fn walrus(&mut self, ui: &egui::Ui, desk: &mut Desk, answer: &Answer, friends: &[Friend], time: f64) -> String {
+        let busy = self.cloth.busy(answer);
+        let quiet = !busy && !answer.over && !matches!(answer.phase, Phase::Asking | Phase::Picking);
+        let aside = self.aside.line(quiet, time, || {
+            let seated: Vec<_> = answer
+                .seats
+                .iter()
+                .enumerate()
+                .filter(|(i, c)| answer.me != Some(*i) && !c.you && !c.show && !c.gone)
+                .filter_map(|(_, c)| friends.iter().find(|f| f.key == c.key))
+                .map(|f| (f.card.buddy.species, f.card.name.clone()))
+                .collect();
+            let mut memories = desk.settings.get().buddy.memories.clone();
+            let line = tale::about_friends(&mut memories, &seated)?;
+            desk.settings.update(|s| s.buddy.memories = memories);
+            Some(line)
+        });
+        match aside {
+            Some((line, left)) => {
+                ui.ctx().request_repaint_after(left);
+                line.to_owned()
+            }
+            None => walrus_says(answer, busy),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn table(&self, ui: &egui::Ui, rect: Rect, desk: &Desk, answer: &Answer, faces: &[Option<Face>], walrus: String, time: f64) {
         let busy = self.cloth.busy(answer);
         let ended = answer.over && !busy;
         let my_gain = answer.mine().filter(|_| ended).and_then(|c| c.gain);
@@ -523,7 +557,7 @@ impl FriendsTable {
         };
         let baize = Baize { cloth: &self.cloth, reactions: &self.reactions, moves: desk.moves, aurora: desk.igloo.get().uses(Item::CardBacks), time };
         let clock = |painter: &Painter, at: Pos2, width: f32| self.clock(painter, at, width, answer);
-        let corner = baize.felt(ui, rect, answer, faces, face, walrus_says(answer, busy), clock, &|chair, gain| stakes(answer, chair, gain));
+        let corner = baize.felt(ui, rect, answer, faces, face, walrus, clock, &|chair, gain| stakes(answer, chair, gain));
         if ended {
             self.result(&ui.painter().with_clip_rect(rect.intersect(ui.clip_rect())), corner, desk, answer);
         }

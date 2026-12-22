@@ -412,6 +412,20 @@ fn food(treat: Treat) -> Food {
     }
 }
 
+/// The one behind a counter and what they say, under the page's header.
+fn villager_says(ui: &mut egui::Ui, face: fn(&Painter, Rect), who: &str, words: &str) {
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
+        face(ui.painter(), rect);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            kit::mono_label(ui, who, 11.0, kit::accent(), 0.2);
+            ui.label(RichText::new(words).font(text(14.0)).color(kit::pal::text()));
+        });
+    });
+    ui.add_space(space::M);
+}
+
 /// "Twelve shells" as a drawing and a number, left to right. Returns its width.
 fn amount(painter: &Painter, left_middle: Pos2, height: f32, picture: impl FnOnce(&Painter, Rect), n: &str, color: Color32) -> f32 {
     let galley = painter.layout_job(kit::spaced_job(n, mono(height * 0.62), color, 0.06));
