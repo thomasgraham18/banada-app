@@ -446,7 +446,7 @@ impl Card {
 
     /// How grown up it is by its days, whatever was set by hand.
     pub fn natural_stage(&self) -> Stage {
-        Stage::at(growth(self.days, self.extra))
+        Stage::of(self.days, self.extra)
     }
 
     /// Cut down to what is possible at `now` (seconds since 1970): no buddy
@@ -860,9 +860,19 @@ impl Stage {
     pub fn from_day(self) -> u32 {
         match self {
             Stage::Hatchling => 0,
-            Stage::Fledgling => 20,
-            Stage::Grown => 90,
-            Stage::Elder => 250,
+            Stage::Fledgling => 6,
+            Stage::Grown => 30,
+            Stage::Elder => 180,
+        }
+    }
+
+    /// Days Banada must have been opened, however much was done there: hard
+    /// work brings Grown to about three weeks and doesn't shorten Elder.
+    pub fn least_days(self) -> u32 {
+        match self {
+            Stage::Hatchling | Stage::Fledgling => 0,
+            Stage::Grown => 21,
+            Stage::Elder => 180,
         }
     }
 
@@ -871,7 +881,15 @@ impl Stage {
         self.from_day() * DAY_POINTS
     }
 
-    /// The stage at this many growth points.
+    /// How grown up a buddy is that was around for `days` and did `extra`.
+    pub fn of(days: u32, extra: u32) -> Stage {
+        let points = growth(days, extra);
+        let reached = |s: &Stage| points >= s.from_points() && days >= s.least_days();
+        Stage::ALL.into_iter().rev().find(reached).unwrap_or(Stage::Hatchling)
+    }
+
+    /// The stage this many points lie in, whatever the days (where a moment
+    /// sits on the growing-up line).
     pub fn at(points: u32) -> Stage {
         Stage::ALL.into_iter().rev().find(|s| points >= s.from_points()).unwrap_or(Stage::Hatchling)
     }
@@ -960,10 +978,21 @@ impl Moment {
     /// Growth points at which it happens.
     pub fn from_points(self) -> u32 {
         match self {
-            Moment::Snowball => 400,
-            Moment::Stargazer => 650,
-            Moment::SnowAngel => 1400,
-            Moment::Sculptor => 1900,
+            Moment::Snowball => 600,
+            Moment::Stargazer => 900,
+            Moment::SnowAngel => 1200,
+            Moment::Sculptor => 1500,
+        }
+    }
+
+    /// Days Banada must have been opened for it, however much was done: a
+    /// busy player still gets one every few weeks until Elder.
+    pub fn least_days(self) -> u32 {
+        match self {
+            Moment::Snowball => 45,
+            Moment::Stargazer => 80,
+            Moment::SnowAngel => 115,
+            Moment::Sculptor => 150,
         }
     }
 
@@ -987,9 +1016,14 @@ impl Moment {
         }
     }
 
-    /// The ones a buddy with this many points has come to.
-    pub fn reached(points: u32) -> impl Iterator<Item = Moment> {
-        Moment::ALL.into_iter().filter(move |m| points >= m.from_points())
+    /// Has a buddy of `days` with this many points come to it?
+    pub fn is_reached(self, days: u32, points: u32) -> bool {
+        days >= self.least_days() && points >= self.from_points()
+    }
+
+    /// The ones it has come to.
+    pub fn reached(days: u32, points: u32) -> impl Iterator<Item = Moment> {
+        Moment::ALL.into_iter().filter(move |m| m.is_reached(days, points))
     }
 }
 
@@ -999,9 +1033,11 @@ mod tests {
 
     #[test]
     fn moments_come_between_the_stages() {
-        assert_eq!(Moment::reached(399).count(), 0);
-        assert_eq!(Moment::reached(650).collect::<Vec<_>>(), [Moment::Snowball, Moment::Stargazer]);
-        assert_eq!(Moment::reached(u32::MAX).count(), 4);
+        assert_eq!(Moment::reached(180, 599).count(), 0);
+        assert_eq!(Moment::reached(80, 900).collect::<Vec<_>>(), [Moment::Snowball, Moment::Stargazer]);
+        // Points alone don't bring them sooner.
+        assert_eq!(Moment::reached(44, u32::MAX).count(), 0);
+        assert_eq!(Moment::reached(150, u32::MAX).count(), 4);
         for m in Moment::ALL {
             assert!(Stage::ALL.iter().all(|s| s.from_points() != m.from_points()), "{m:?}");
         }
@@ -1091,12 +1127,15 @@ mod tests {
     #[test]
     fn growing_up_takes_its_time() {
         use Stage::*;
-        let by_days = |d| Stage::at(growth(d, 0));
-        assert_eq!([0, 19, 20, 89].map(by_days), [Hatchling, Hatchling, Fledgling, Fledgling]);
-        assert_eq!([90, 249, 250, 9999].map(by_days), [Grown, Grown, Elder, Elder]);
-        // Doing something every day: twice as fast, never faster.
-        let busy = |d| Stage::at(growth(d, d * EXTRA_A_DAY));
-        assert_eq!([9, 10, 45, 124, 125].map(busy), [Hatchling, Fledgling, Grown, Grown, Elder]);
+        let by_days = |d| Stage::of(d, 0);
+        assert_eq!([0, 5, 6, 29].map(by_days), [Hatchling, Hatchling, Fledgling, Fledgling]);
+        assert_eq!([30, 179, 180, 9999].map(by_days), [Grown, Grown, Elder, Elder]);
+        // Doing something every day: Fledgling twice as fast, Grown in three
+        // weeks, and Elder not a day sooner.
+        let busy = |d| Stage::of(d, d * EXTRA_A_DAY);
+        assert_eq!([2, 3, 20, 21, 179, 180].map(busy), [Hatchling, Fledgling, Fledgling, Grown, Grown, Elder]);
+        // However many points, the days have to pass.
+        assert_eq!([1, 20, 179].map(|d| Stage::of(d, u32::MAX)), [Fledgling, Fledgling, Grown]);
     }
 
     #[test]
