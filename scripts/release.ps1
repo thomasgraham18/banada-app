@@ -77,11 +77,13 @@ if (-not (Test-Path $Notes)) { Fail "no release notes file at $Notes" }
 Write-Host "Releasing Banada $Version" -ForegroundColor Cyan
 
 Write-Step "build_app"
+# Two at a time (low memory) unless release-now.ps1 worked out what this PC can take.
+$jobs = if ($env:BANADA_BUILD_JOBS) { $env:BANADA_BUILD_JOBS } else { 2 }
 # 2. Build. BANADA_SERVER_URL, BANADA_TEST_PUBKEY and BANADA_TEST_CONTENT_PUBKEY
 # are read at compile time.
 Remove-Item Env:BANADA_TEST_PUBKEY -ErrorAction SilentlyContinue
 Remove-Item Env:BANADA_TEST_CONTENT_PUBKEY -ErrorAction SilentlyContinue
-cargo build --release -p banada-admin -j 2
+cargo build --release -p banada-admin -j $jobs
 if ($LASTEXITCODE -ne 0) { Fail "cargo build failed" }
 $admin = Join-Path $root "target\release\banada-admin.exe"
 $pubkeyFile = Join-Path $root "client\release_pubkey.txt"
@@ -100,7 +102,7 @@ if ($ServerUrl) {
     Remove-Item Env:BANADA_SERVER_URL -ErrorAction SilentlyContinue
 }
 if (-not (Test-Path $Key)) { Fail "no release key at $Key (make one with banada-admin keygen)" }
-cargo build --release -p client -j 2
+cargo build --release -p client -j $jobs
 $built = $LASTEXITCODE
 Remove-Item Env:BANADA_TEST_PUBKEY -ErrorAction SilentlyContinue
 Remove-Item Env:BANADA_TEST_CONTENT_PUBKEY -ErrorAction SilentlyContinue
@@ -159,7 +161,7 @@ if (Test-Path $guiExe) {
     Remove-Item $guiOld -Force -ErrorAction SilentlyContinue
     Rename-Item $guiExe "banada-admin-gui.old.exe" -ErrorAction SilentlyContinue
 }
-cargo build --release -p banada-admin-gui -j 2
+cargo build --release -p banada-admin-gui -j $jobs
 if ($LASTEXITCODE -eq 0) {
     $guiOut = Join-Path $root "target\admin-gui\$Version"
     New-Item -ItemType Directory -Force $guiOut | Out-Null

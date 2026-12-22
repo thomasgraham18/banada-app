@@ -55,6 +55,9 @@ Semantic Versioning.
 ### Behind the scenes
 - Banada Admin can choose the Discord role that hatches the Out of the Ice buddies, and the buddy reset is now a big
   red button.
+- A full release no longer runs the tests again when they have already passed on GitHub for the same commit.
+- While Banada is in development, releases skip the tests and use faster build settings, so they take a fraction of the time. The download is a little bigger.
+- A release says before it starts if the website's download can't be updated because GitHub is signed out.
 
 ## [0.32.0] - 2026-12-22
 

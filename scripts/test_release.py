@@ -52,6 +52,7 @@ STUB_RELEASE = r'''param($Site, $Notes, $Events, $ServerUrl, [switch] $NoInstall
 $script:EventsFile = $Events
 . (Join-Path $PSScriptRoot "release-steps.ps1")
 if ($env:STUB_RELEASE -eq "fail") { exit 1 }
+Write-Host "lto=$env:CARGO_PROFILE_RELEASE_LTO jobs=$env:BANADA_BUILD_JOBS"
 $version = [regex]::Match([System.IO.File]::ReadAllText((Join-Path (Get-Location) "Cargo.toml")), '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
 Write-Step "build_app"
 Write-Step "publish"
@@ -92,6 +93,9 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 
 
 class Release(unittest.TestCase):
+    # Most tests are about the full release; development releases have their own.
+    full = True
+
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="banada-release-test-"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
@@ -104,8 +108,10 @@ class Release(unittest.TestCase):
         if WINDOWS:
             (bin_dir / "cargo.py").write_text(STUB_CARGO)
             (bin_dir / "cargo.cmd").write_text(f'@"{sys.executable}" "%~dp0cargo.py" %*\n')
+            (bin_dir / "gh.cmd").write_text("@if defined STUB_GH exit /b %STUB_GH%\n@exit /b 0\n")
         else:
             self.tool(bin_dir / "cargo", f"#!{sys.executable}\n{STUB_CARGO}")
+            self.tool(bin_dir / "gh", "#!/bin/sh\nexit ${STUB_GH:-0}\n")
             self.tool(bin_dir / "powershell", f'#!/bin/sh\nexec "{PWSH}" "$@"\n')
 
         for name in ("release-now.ps1", "release-steps.ps1", "announce-app.ps1"):
@@ -171,7 +177,7 @@ class Release(unittest.TestCase):
 
     def command(self, *args):
         return [PWSH, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
-                str(self.work / "scripts" / "release-now.ps1"), *map(str, args)]
+                str(self.work / "scripts" / "release-now.ps1"), *(["-Full"] if self.full else []), *map(str, args)]
 
     def script(self, *args, **env):
         command = self.command("-Site", self.site, "-Live", self.live, "-Scratch", *args)
@@ -235,6 +241,22 @@ class Release(unittest.TestCase):
         self.assertEqual(plan["commits"], ["Something new"])
         self.untouched()
 
+    def test_a_missing_github_sign_in_is_said_at_the_start(self):
+        for code, warned in (("1", True), ("0", False)):
+            run = self.run_dir()
+            end, _, done = self.admin("plan", run, BANADA_CHECK_GH="1", STUB_GH=code)
+            self.assertEqual(end["result"], "done", done.stdout + done.stderr)
+            warnings = json.loads((run / "plan.json").read_text(encoding="utf-8"))["warnings"]
+            self.assertEqual(any("gh auth login" in w for w in warnings), warned, warnings)
+
+    def test_a_development_release_leaves_the_tests_out(self):
+        self.full = False
+        # "cargo test" would fail here, so finishing shows it never ran.
+        end, events, done = self.admin("run", self.confirm(self.plan()), STUB_CARGO="test")
+        self.assertEqual(end["result"], "done", done.stdout + done.stderr)
+        self.assertNotIn("tests", [e["id"] for e in events if e["event"] == "step"])
+        self.assertIn("lto=off jobs=", done.stdout)
+
     def test_release_as_confirmed(self):
         notes = "- Café notes with \"quotes\" and $5 and $(x)."
         end, events, done = self.admin("run", self.confirm(self.plan(), notes=notes))
@@ -243,6 +265,7 @@ class Release(unittest.TestCase):
                          ["check", "version", "tests", "clippy", "push", "build_app", "publish", "live", "github", "discord"])
         self.assertIn("v0.31.0", self.git("ls-remote", "--tags", "origin"))
         self.assertIn("Café notes", self.git("log", "-1", "--format=%B"))
+        self.assertIn("lto= jobs=", done.stdout)
         self.assertNotIn("SECRET-TOKEN", done.stdout + done.stderr + json.dumps(events))
 
     def test_nothing_without_a_confirmation(self):
@@ -299,6 +322,30 @@ class Release(unittest.TestCase):
         end, _, _ = self.admin("run", self.confirm(self.plan()), STUB_CARGO="test")
         self.assertEqual(end["result"], "stopped")
         self.untouched()
+
+    def github_says(self, **changes):
+        """A stand-in for GitHub's list of test runs, answering for main as it is now."""
+        head = self.git("ls-remote", "origin", "refs/heads/main").split()[0]
+        run = dict({"head_sha": head, "status": "completed", "conclusion": "success"}, **changes)
+        runs = self.site / "api" / "actions" / "workflows" / "tests.yml"
+        runs.mkdir(parents=True, exist_ok=True)
+        (runs / "runs").write_text(json.dumps({"workflow_runs": [run]}))
+        return f"{self.live}/api"
+
+    def test_tests_that_passed_on_github_are_not_run_again(self):
+        # "cargo test" would fail here, so finishing shows it never ran.
+        api = self.github_says()
+        end, events, done = self.admin("run", self.confirm(self.plan()), STUB_CARGO="test", BANADA_CHECKS_API=api)
+        self.assertEqual(end["result"], "done", done.stdout + done.stderr)
+        self.assertNotIn("cargo test", done.stdout)
+        self.assertNotIn("cargo clippy", done.stdout)
+
+    def test_tests_run_here_unless_github_passed_this_commit(self):
+        for changes in ({"conclusion": "failure"}, {"status": "in_progress", "conclusion": None}, {"head_sha": "0" * 40}):
+            api = self.github_says(**changes)
+            end, _, _ = self.admin("run", self.confirm(self.plan()), STUB_CARGO="test", BANADA_CHECKS_API=api)
+            self.assertEqual(end["result"], "stopped", changes)
+            self.untouched()
 
     def test_rejected_push_puts_the_files_back(self):
         run = self.confirm(self.plan())
