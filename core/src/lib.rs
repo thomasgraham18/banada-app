@@ -11,6 +11,7 @@ pub mod detect;
 pub mod doorbell;
 pub mod error;
 pub mod fetch;
+pub mod games_board;
 pub mod gamenight_result;
 pub mod hands;
 pub mod holdem;
