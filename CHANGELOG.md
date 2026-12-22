@@ -10,9 +10,14 @@ Semantic Versioning.
 ### Added
 - **Game Night:** pick an evening and the Banada bot posts it in Discord. Everyone's buddies gather round one table,
   you vote on Igloo Hold'em or Igloo 21, and the winner's buddy wears the Night Crown until the next one. Turning up
-  and playing earns shells. Needs the new site server and bot.
+  and playing earns shells, and so does your first game against the buddies each day. Needs the new site server and bot.
 - **The Walrus's Cut:** a property game round the frozen lake for 2 to 6, under Game Night. Claim spots, build igloos and
   lodges, and shout HEY! when Mr. Walrus counts you short. Play it against buddies or with friends.
+
+### Fixed
+- The dealer is called **Mr. Walrus** everywhere; some pages still said "the Old Walrus".
+- Igloo 21 wrote "the walrus" in some places and "the Walrus" in others.
+- Brick by Brick's "Early risers" memory now says five more snowmen each time it is picked, which is what it does.
 
 ## [0.32.0] - 2026-12-22
 

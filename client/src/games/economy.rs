@@ -22,12 +22,15 @@ pub const REPLAYS_A_DAY: u32 = 50;
 pub const FIRST_CLEAR: [u32; 6] = [100, 150, 200, 250, 325, 400];
 pub const FISH_A_SARDINE: u32 = 25;
 pub const SARDINES_A_DAY: u32 = 3;
-/// The Old Walrus helps out below this, once a day.
+/// Mr. Walrus helps out below this, once a day.
 pub const WALRUS_BELOW: u32 = 25;
 /// And tops the purse up to this.
 pub const WALRUS_TO: u32 = 50;
 /// Brick by Brick: the first away haul or tap of a day, the day's order, and
 /// the first Thaw. Its landmarks' shells are in `bricks::Landmark`.
+/// The first game against buddies each day, won or only played.
+pub const SOLO_WON: u32 = 10;
+pub const SOLO_PLAYED: u32 = 5;
 pub const BRICKS_DAY: u32 = 15;
 pub const BRICKS_ORDER: u32 = 25;
 pub const FIRST_THAW: u32 = 200;
@@ -265,6 +268,22 @@ pub fn table_give_up(save: &mut IglooSave) -> u32 {
     held.shells
 }
 
+/// A finished game against buddies pays the first of the day, once.
+/// Returns the shells.
+pub fn solo_game(save: &mut IglooSave, id: u64, won: bool) -> u32 {
+    if save.room_paid.contains(&id) {
+        return 0;
+    }
+    save.room_paid.push(id);
+    let over = save.room_paid.len().saturating_sub(200);
+    save.room_paid.drain(..over);
+    if std::mem::replace(&mut save.today.solo_game, true) {
+        0
+    } else {
+        earn(save, if won { SOLO_WON } else { SOLO_PLAYED })
+    }
+}
+
 /// Pay a due of Game Night or the game room, once. Returns the shells paid;
 /// a sum the Walrus never pays is not.
 pub fn room_due(save: &mut IglooSave, due: &Due) -> u32 {
@@ -304,7 +323,7 @@ pub fn fished(save: &mut IglooSave, fish: u32) -> u32 {
     got
 }
 
-/// The Old Walrus slides over some shells: once a day, to somebody who is
+/// Mr. Walrus slides over some shells: once a day, to somebody who is
 /// out of them and has nothing on the table.
 pub fn walrus_would_help(save: &IglooSave) -> bool {
     save.total() < WALRUS_BELOW && !save.today.walrus && !save.table.playing()
@@ -399,6 +418,15 @@ pub fn cleared(save: &mut IglooSave, night: usize, pearls: [bool; 3], aurora: bo
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_first_game_against_buddies_pays_once_a_day() {
+        let mut save = super::IglooSave::default();
+        assert_eq!(super::solo_game(&mut save, 1, true), super::SOLO_WON);
+        assert_eq!((super::solo_game(&mut save, 1, true), super::solo_game(&mut save, 2, true)), (0, 0));
+        save.today = Default::default();
+        assert_eq!((super::solo_game(&mut save, 1, true), super::solo_game(&mut save, 3, false)), (0, super::SOLO_PLAYED));
+    }
+
     use super::*;
 
     #[test]

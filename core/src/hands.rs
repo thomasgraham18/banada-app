@@ -1,6 +1,6 @@
 //! Igloo 21's hands of the day, shared by the site and the app (`POST /hands`).
 //!
-//! Every friend gets the same ten hands each day against the Old Walrus, with
+//! Every friend gets the same ten hands each day against Mr. Walrus, with
 //! play chips. The **site** deals: the app says what the player wants and draws
 //! whatever comes back. It never gets a seed, a card not yet drawn, or the
 //! Walrus's hidden card before the round is over, and nobody's scores before

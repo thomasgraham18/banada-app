@@ -85,7 +85,7 @@ impl Crew {
             Crew::Lemmings => "Carry bricks two at a time",
             Crew::Sled => "Hauls a whole load",
             Crew::Saw => "Cuts a row in one pass",
-            Crew::Walrus => "The Old Walrus takes charge",
+            Crew::Walrus => "Mr. Walrus takes charge",
             Crew::Kiln => "Bakes snow under the lights",
         }
     }
@@ -233,7 +233,7 @@ impl Memory {
 
     pub fn about(self) -> &'static str {
         match self {
-            Memory::EarlyRisers => "Every Winter starts with five snowmen.",
+            Memory::EarlyRisers => "Every Winter starts with five more snowmen.",
             Memory::LongNights => "The crew keeps going two hours longer while you are away.",
             Memory::WarmMittens => "Your taps cut twice as much.",
         }

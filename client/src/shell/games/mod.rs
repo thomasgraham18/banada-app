@@ -436,7 +436,7 @@ pub use market::{name_frame, trail};
 pub const PLACES: [(Page, &str, &str); 8] = [
     (Page::GameNight, "Game Night", "Games with the boys"),
     (Page::PolarPulse, "Polar Pulse", "A music run over the ice"),
-    (Page::Igloo21, "Igloo 21", "Cards with the Old Walrus"),
+    (Page::Igloo21, "Igloo 21", "Cards with Mr. Walrus"),
     (Page::Holdem, "Igloo Hold'em", "Poker with your buddies"),
     (Page::SnowRun, "Snow Run", "A slide for fish"),
     (Page::Bricks, "Brick by Brick", "Bricks and a village"),

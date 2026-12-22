@@ -24,7 +24,10 @@ use std::{
     collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        mpsc::{sync_channel, SyncSender},
+        Arc, OnceLock,
+    },
     time::Duration,
 };
 
@@ -479,31 +482,59 @@ pub fn night_text(post: &NightPost, names: &BTreeMap<String, (String, String)>) 
     }
 }
 
-/// Say what happened to Game Night, on threads of their own. `announced` is
-/// told the announcement's id, so that a move can change it.
+/// A post waiting its turn.
+struct Waiting {
+    link: BotLink,
+    post: NightPost,
+    text: String,
+    announced: Box<dyn Fn(u64, String) + Send>,
+}
+
+/// The most posts kept while the bot is off; more are dropped.
+const NIGHT_QUEUE: usize = 16;
+
+/// One thread says them all, so that "it's off" never comes before the call.
+fn night_queue() -> &'static SyncSender<Waiting> {
+    static QUEUE: OnceLock<SyncSender<Waiting>> = OnceLock::new();
+    QUEUE.get_or_init(|| {
+        let (tell, posts) = sync_channel::<Waiting>(NIGHT_QUEUE);
+        std::thread::spawn(move || {
+            // The announcement last made, for a change asked for before the
+            // book had heard its id.
+            let mut last = None;
+            for Waiting { link, post, text, announced } in posts {
+                let edit = match &post {
+                    NightPost::Changed { message, .. } => message.clone().or_else(|| last.clone()),
+                    _ => None,
+                };
+                for attempt in 1..=NIGHT_TRIES {
+                    if let Ok(id) = link.night(&text, edit.as_deref()) {
+                        if let NightPost::Called { at, .. } = post {
+                            last = Some(id.clone());
+                            announced(at, id);
+                        }
+                        break;
+                    }
+                    if attempt < NIGHT_TRIES {
+                        std::thread::sleep(NIGHT_AGAIN);
+                    }
+                }
+            }
+        });
+        tell
+    })
+}
+
+/// Say what happened to Game Night, in order. `announced` is told the
+/// announcement's id, so that a move can change it.
 pub fn night(usage: &Path, posts: Vec<NightPost>, names: BTreeMap<String, (String, String)>, announced: impl Fn(u64, String) + Send + Clone + 'static) {
     let link = load(usage.parent().unwrap_or(usage));
     if posts.is_empty() || !link.is_set_up() {
         return;
     }
     for post in posts {
-        let (link, announced) = (link.clone(), announced.clone());
         let text = night_text(&post, &names);
-        std::thread::spawn(move || {
-            let edit = match &post {
-                NightPost::Changed { message, .. } => message.as_deref(),
-                _ => None,
-            };
-            for _ in 0..NIGHT_TRIES {
-                if let Ok(id) = link.night(&text, edit) {
-                    if let NightPost::Called { at, .. } = post {
-                        announced(at, id);
-                    }
-                    return;
-                }
-                std::thread::sleep(NIGHT_AGAIN);
-            }
-        });
+        let _ = night_queue().try_send(Waiting { link: link.clone(), post, text, announced: Box::new(announced.clone()) });
     }
 }
 

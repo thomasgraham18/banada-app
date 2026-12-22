@@ -121,6 +121,7 @@ impl GameRoom {
     /// the Walrus owes. `signed_in`: there is an account or an approved PC to
     /// ask with. Returns what to pop up.
     pub(super) fn poll(&mut self, ctx: &egui::Context, signed_in: bool, igloo: &mut Igloo, friends: &[Friend], notes: &mut Notifications) -> Vec<News> {
+        self.pay_solo(igloo, notes);
         if !signed_in {
             return Vec::new();
         }
@@ -143,6 +144,17 @@ impl GameRoom {
             }
         }
         std::mem::take(&mut self.news)
+    }
+
+    /// Games against buddies are paid here: the site never sees them.
+    fn pay_solo(&mut self, igloo: &mut Igloo, notes: &mut Notifications) {
+        let done: Vec<(u64, bool)> = self.solo.iter().filter_map(|r| Some((r.id, r.won(ME)?))).filter(|d| !igloo.get().room_paid.contains(&d.0)).collect();
+        for (id, won) in done {
+            let shells = igloo.update(|i| economy::solo_game(i, id, won));
+            if shells > 0 {
+                notes.push(Level::Success, format!("The Old Walrus paid you {shells} shells"), "For your first game against the buddies today.");
+            }
+        }
     }
 
     fn heard_rooms(&mut self, answer: &Answer, friends: &[Friend]) {
