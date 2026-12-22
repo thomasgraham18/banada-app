@@ -10,7 +10,7 @@
 //! `jam`. A friend's buddy over for a visit: `visit`.
 //! The row of friends on Home: `lineup`; the card it opens: `profile`.
 
-mod growth;
+pub(crate) mod growth;
 mod hatch;
 mod jam;
 mod jokes;
@@ -33,7 +33,7 @@ pub mod talk;
 pub mod tricks;
 pub mod village_row;
 mod unhinged;
-mod unlocks;
+pub(crate) mod unlocks;
 pub mod visit;
 
 use std::time::{Duration, Instant};

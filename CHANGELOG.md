@@ -17,6 +17,11 @@ Semantic Versioning.
   nothing else. The restart is off until "Restart from Discord" is turned on on the Server page, and players get a
   minute's warning.
 
+### Fixed
+
+- Playing for shells: a buy-in that was handed back while the site was away, and then turned out to be lost, is now
+  paid from the next shells you earn. Before, spending it first made it free.
+
 ### Behind the scenes
 - Banada Admin: Friends > People lists everyone in your Discord server, with who is not on Banada, how often and how
   recently the others use it, and a message you can copy to any one of them.

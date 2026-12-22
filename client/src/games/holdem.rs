@@ -137,6 +137,9 @@ pub struct PokerSave {
     pub hold: Option<Hold>,
     pub done: Vec<u64>,
     pub returned: Vec<Returned>,
+    /// Shells of a seat that came back, were spent, and turned out to be lost:
+    /// the next shells earned pay for it (`economy::earn`).
+    pub owes: u32,
     /// One that can't be read is dropped, and nothing else with it.
     #[serde(deserialize_with = "readable", skip_serializing_if = "Option::is_none")]
     pub solo: Option<Solo>,
@@ -163,7 +166,7 @@ impl PokerSave {
         if everything {
             PokerSave { done, ..Default::default() }
         } else {
-            PokerSave { done, hold: self.hold, returned: self.returned.clone(), ..Default::default() }
+            PokerSave { done, hold: self.hold, returned: self.returned.clone(), owes: self.owes, ..Default::default() }
         }
     }
 }

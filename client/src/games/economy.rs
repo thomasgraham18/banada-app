@@ -183,18 +183,21 @@ pub fn opened(save: &mut IglooSave, days: u32) -> Shells {
     earn_worth(save, OPENED_MINUTES, if days == 1 { WELCOME } else { DAILY })
 }
 
-/// The one way shells come in. A purse stops at `Shells::PURSE`: returns
-/// what was given.
+/// The one way shells come in. What a lost seat still costs (`PokerSave::owes`)
+/// is paid from them first. A purse stops at `Shells::PURSE`: returns what was
+/// given, that part included.
 pub fn earn(save: &mut IglooSave, shells: impl Into<Shells>) -> Shells {
-    let given = shells.into().min(Shells::PURSE.saturating_sub(save.shells));
-    save.shells += given;
-    given
+    let shells = shells.into();
+    let owed = shells.up_to_u32().min(save.poker.owes);
+    save.poker.owes -= owed;
+    Shells::from(owed) + top_up(save, shells.saturating_sub(owed))
 }
 
-/// `earn` for the Walrus's flat small sums: what was given is never more than what
-/// was asked for, so it fits.
-pub fn earn_small(save: &mut IglooSave, shells: u32) -> u32 {
-    earn(save, shells).up_to_u32()
+/// Into the purse as far as it goes.
+fn top_up(save: &mut IglooSave, shells: Shells) -> Shells {
+    let given = shells.min(Shells::PURSE.saturating_sub(save.shells));
+    save.shells += given;
+    given
 }
 
 /// Brick by Brick's first away haul or tap of the day. Returns the shells.
@@ -403,7 +406,8 @@ pub fn walrus(save: &mut IglooSave) -> bool {
     if helps {
         save.today.walrus = true;
         // His shells are no way to buy in until they are spent (`helped`).
-        let given = earn_small(save, Shells::from(WALRUS_TO).saturating_sub(save.total()).up_to_u32());
+        // Nor do they pay for a lost one: he helps somebody who has nothing.
+        let given = top_up(save, Shells::from(WALRUS_TO).saturating_sub(save.total())).up_to_u32();
         save.helped = save.helped.saturating_add(given);
     }
     helps

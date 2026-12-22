@@ -140,7 +140,13 @@ fn a_lost_post_comes_back_and_a_late_one_is_still_counted() {
     heard(&mut save, &answer(), true, NOW);
     save.shells = 10u32.into();
     heard(&mut save, &owed(due(7, SHELLS, 0)), true, NOW);
-    assert_eq!(money(&save), (0, 0));
+    assert_eq!((money(&save), save.poker.owes), ((0, 0), 40));
+    // What is still to pay comes out of the next shells earned, not of the
+    // Walrus's help.
+    assert!(crate::games::economy::walrus(&mut save));
+    assert_eq!((save.shells, save.poker.owes), (WALRUS_TO.into(), 40));
+    assert_eq!((crate::games::economy::earn(&mut save, 30u32), save.shells, save.poker.owes), (30u32.into(), WALRUS_TO.into(), 10));
+    assert_eq!((crate::games::economy::earn(&mut save, 60u32), save.shells, save.poker.owes), (60u32.into(), (WALRUS_TO + 50).into(), 0));
 }
 
 #[test]
