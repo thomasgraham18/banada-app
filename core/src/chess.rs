@@ -3,6 +3,16 @@
 //! randomness of its own.
 
 mod board;
+mod game;
 mod moves;
+mod notation;
 
-pub use board::{Kind, Move, Piece, Position, Side, Square};
+pub use board::{BadText, Kind, Move, Piece, Position, Side, Square};
+pub use game::{Draw, End, Game, How, Played, Refused};
+pub use notation::{pgn, read_san, san};
+
+#[cfg(test)]
+mod tests {
+    mod notation;
+    mod rules;
+}
