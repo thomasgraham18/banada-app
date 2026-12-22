@@ -19,6 +19,35 @@ jobs:
         with:
           persist-credentials: false
       - run: cargo test ${{ matrix.packages }} --locked --no-fail-fast
+  clippy:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup component add clippy
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+  desk:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Is there a desktop
+        shell: powershell
+        run: |
+          query session
+          "session $((Get-Process -Id $PID).SessionId), interactive $([Environment]::UserInteractive)"
+          "explorer: $([bool](Get-Process explorer -ErrorAction SilentlyContinue))"
+          Add-Type -AssemblyName System.Windows.Forms
+          [Windows.Forms.Screen]::AllScreens | Out-String
+      - run: cargo test --locked -p client desk_buddy -- --include-ignored --nocapture --test-threads=1
   winutil:
     runs-on: windows-2025
     timeout-minutes: 60
@@ -40,6 +69,10 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $tokens = $null; $errors = $null
+          foreach ($script in Get-ChildItem scripts\*.ps1) {
+            [void][Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$tokens, [ref]$errors)
+            if ($errors.Count) { $errors | Out-String; throw "$($script.Name) does not parse" }
+          }
           $ast = [Management.Automation.Language.Parser]::ParseFile("$PWD\scripts\release-now.ps1", [ref]$tokens, [ref]$errors)
           if ($errors.Count) { $errors | Out-String; throw 'does not parse' }
           $root = "$PWD"; $utf8 = New-Object System.Text.UTF8Encoding($false)
