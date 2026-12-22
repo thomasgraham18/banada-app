@@ -413,7 +413,12 @@ fn signed_in(s: &mut Settings, me: Me) {
 /// What the site says about the player: from signing in, and with every
 /// lineup. Their buddy here and there becomes one.
 pub fn know(s: &mut Settings, mut me: Me) {
-    if let Some(mut keep) = me.keep.take() {
+    // A buddy from before a reset goes first (`shell::buddy::wipe`, with the
+    // next lineup): mixed into the account's new one it would end up both
+    // here and in the village. The account's comes with the answer after.
+    let keep = me.keep.take().filter(|keep| keep.wipe <= s.buddy_wipe || s.buddy.name.is_empty());
+    if let Some(mut keep) = keep {
+        s.buddy_wipe = s.buddy_wipe.max(keep.wipe);
         // The site's copy first: where nobody knows better, it is right.
         keep.merge(&s.buddy.keep());
         s.buddy.take(&keep);
@@ -710,6 +715,29 @@ mod tests {
         let mut answer = String::new();
         let _ = s.read_to_string(&mut answer);
         answer
+    }
+
+    #[test]
+    fn a_buddy_from_before_a_reset_is_not_mixed_into_the_new_one() {
+        let new = || Keep { name: "New".into(), days: 2, wipe: 1, ..Keep::default() };
+        let me = || Me {
+            key: "k".into(),
+            name: "Sam".into(),
+            avatar: None,
+            approved: true,
+            buddy: banada_core::buddy::Buddy::of("x"),
+            pick_key: String::new(),
+            suggested_name: String::new(),
+            keep: Some(new()),
+            minecraft: None,
+        };
+        let mut old = Settings::default();
+        old.buddy.name = "Old".into();
+        know(&mut old, me());
+        assert_eq!((old.buddy.name.as_str(), old.buddy_wipe), ("Old", 0), "the reset takes it first");
+        let mut fresh = Settings::default();
+        know(&mut fresh, me());
+        assert_eq!((fresh.buddy.name.as_str(), fresh.buddy_wipe), ("New", 1));
     }
 
     #[test]

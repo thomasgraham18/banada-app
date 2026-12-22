@@ -20,8 +20,16 @@ pub fn brings(card: &Card, starborn: bool) -> Option<u32> {
     if starborn {
         return Some(CAP_PAST);
     }
-    let past = growth(card.days, card.extra).checked_sub(Stage::Elder.from_points())?;
+    let past = past_elder(card)?;
     (past >= EACH_PAST).then_some(past.min(CAP_PAST))
+}
+
+/// Points of the days since it became an Elder, with their share of what was
+/// done. `None` before then.
+fn past_elder(card: &Card) -> Option<u32> {
+    let days = card.days.checked_sub(Stage::Elder.least_days())?;
+    let share = u64::from(card.extra) * u64::from(days) / u64::from(card.days.max(1));
+    Some(growth(days, u32::try_from(share).unwrap_or(u32::MAX)))
 }
 
 /// Is it enough? `host` and the ready `visitors`, as `brings` gave them.
