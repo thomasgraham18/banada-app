@@ -31,6 +31,8 @@ pub struct Finished {
     pub winners: Vec<String>,
     /// The one thing worth telling the others, if the game saw one.
     pub moment: Option<Moment>,
+    /// Played for a pot, which has paid: no other prize.
+    pub pot: bool,
 }
 
 /// A standout thing that happened in a game. Words come from a fixed list per

@@ -411,7 +411,7 @@ impl Server {
     }
 
     fn wait_for(&self, path: &str, had: Option<u64>, timeout: Duration) -> Result<(u16, Vec<u8>)> {
-        const MAX: u64 = 64 * 1024;
+        const MAX: u64 = 256 * 1024;
         let url = match had {
             Some(had) => format!("{}{path}?had={had}", self.base_url),
             None => format!("{}{path}", self.base_url),

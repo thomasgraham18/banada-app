@@ -8,6 +8,7 @@ use crate::games::visits::{self, FRIENDS_FOR_A_HAT};
 use crate::services::friends::Sent;
 use crate::shell::wrapped::Shelf;
 use banada_core::visit::Left;
+use banada_ui::format::thousands;
 use growth::{helps, progress, Help};
 use kit::sealed::{self, Signal};
 
@@ -128,6 +129,7 @@ impl BuddyUi {
                         }
                     }
                     Tab::Collection => {
+                        crate::shell::games::room::shelf::row(ui, &self.talk.holds);
                         nav = keepsakes(ui, shelf, &dressed, &settings.get().buddy).or(nav.take());
                         hats(ui, &dressed, settings);
                         ui.add_space(space::XXL);
@@ -339,12 +341,12 @@ impl BuddyUi {
         let words = match next {
             Some(next) => format!(
                 "{} of {} points to {}. That takes {} at most, less if you do things together.",
-                points,
-                next.from_points(),
+                thousands(points),
+                thousands(next.from_points()),
                 next.name(d.buddy.species),
                 kit::plural(lineup::days_until(next, points), "day")
             ),
-            None => format!("{points} points, and as grown up as a buddy gets."),
+            None => format!("{} points, and as grown up as a buddy gets.", thousands(points)),
         };
         ui.label(RichText::new(words).font(text(15.0)).color(kit::pal::text()));
         ui.add_space(space::S);
@@ -460,7 +462,7 @@ impl BuddyUi {
                     if matches!(ices[i], Ice::Sealed(_)) {
                         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
                         sealed::paint_name(ui.painter(), rect.center(), 16.0, signals[i]);
-                        kit::mono_label(ui, &format!("{} points", stage.from_points()), 11.0, kit::pal::muted(), 0.18);
+                        kit::mono_label(ui, &format!("{} points", thousands(stage.from_points())), 11.0, kit::pal::muted(), 0.18);
                         ui.label(RichText::new("No signal.").font(text(13.0)).color(kit::pal::muted()));
                         return;
                     }
@@ -699,11 +701,11 @@ fn numbers(ui: &mut egui::Ui, save: &crate::services::settings::BuddySave) {
     let played = if save.played < 60 { format!("{} min", save.played) } else { format!("{} h", save.played / 60) };
     let all = [
         (save.days.max(1).to_string(), "Days together"),
-        (save.brought.to_string(), "Packs and updates"),
+        (thousands(save.brought), "Packs and updates"),
         (played, "Played"),
         (crate::shell::wrapped::metres(save.best), "Best slide"),
-        (save.fish.to_string(), "Fish caught"),
-        (save.slides.to_string(), "Slides"),
+        (thousands(save.fish), "Fish caught"),
+        (thousands(save.slides), "Slides"),
     ];
     tiles(ui, &all, 120.0, 46.0, |ui, rect, (value, what)| {
         let painter = ui.painter();

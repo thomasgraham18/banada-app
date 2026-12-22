@@ -193,13 +193,13 @@ impl Feat {
         match self {
             Feat::Unpacked => "First pack installed",
             Feat::FullIgloo => "Played with three friends",
-            Feat::IceLegs => "1 000 m in Snow Run",
+            Feat::IceLegs => "1,000 m in Snow Run",
             Feat::NightWatch => "Opened Banada while the server slept",
             Feat::ParcelService => "Brought in 10 updates or packs",
             Feat::Handy => "Used three different tools",
             Feat::Marathon => "Played for 10 hours",
             Feat::GoneFishing => "Caught 100 fish",
-            Feat::Avalanche => "5 000 m in Snow Run",
+            Feat::Avalanche => "5,000 m in Snow Run",
             Feat::Regular => "Opened Banada on 7 days",
             Feat::Furniture => "Opened Banada on 100 days",
             Feat::Wardrobe => "Earned four hats",
@@ -553,6 +553,9 @@ pub struct CardPost {
     /// The village decorations out at this player's spot (their words).
     #[serde(default, deserialize_with = "lenient_spot", skip_serializing_if = "Vec::is_empty")]
     pub spot: Vec<String>,
+    /// "Friends hear about my games" is off: no table talk about them.
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "std::ops::Not::not")]
+    pub quiet_games: bool,
 }
 
 /// Whatever isn't a spot that can be is nothing out (`village::clean_spot`).
@@ -788,6 +791,12 @@ pub struct Friend {
     /// Wears the Night Crown of the last Game Night.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub night_crown: bool,
+    /// The trophies held, by their words (`talk`), the newest moving one first.
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "Vec::is_empty")]
+    pub holds: Vec<String>,
+    /// The id of the game whose table they sit at.
+    #[serde(default, deserialize_with = "or_default", skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
     /// Only for someone who is `here` and chose to share it.
     #[serde(default, deserialize_with = "lenient_song", skip_serializing_if = "Option::is_none")]
     pub song: Option<Song>,
@@ -1175,7 +1184,7 @@ mod tests {
     #[test]
     fn a_lineup_skips_friends_it_cannot_read() {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of("x"), days: 21, hat: Some("toque".into()), best: 1980, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
-        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false };
+        let friend = Friend { key: pick_key("x"), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, holds: vec![], at: None };
         let mut unicorn = serde_json::to_value(&friend).unwrap();
         unicorn["species"] = "unicorn".into();
         let answer = serde_json::json!({ "friends": [friend, unicorn] }).to_string();
@@ -1252,7 +1261,7 @@ mod tests {
             assert!(serde_json::from_str::<CardPost>(odd).unwrap().spot.is_empty(), "{odd}");
         }
         let card = Card { name: "Pixel".into(), buddy: Buddy::of("a"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
-        let friend = Friend { key: "k".into(), owner: "Sam".into(), card, here: true, status: None, pc: None, news: None, treats: false, at_table: false, song: None, jam: None, spot: vec!["flag".into()], crown: false, at_holdem: false, tusk: false, night_crown: false };
+        let friend = Friend { key: "k".into(), owner: "Sam".into(), card, here: true, status: None, pc: None, news: None, treats: false, at_table: false, song: None, jam: None, spot: vec!["flag".into()], crown: false, at_holdem: false, tusk: false, night_crown: false, holds: vec![], at: None };
         let mut answer = serde_json::to_value(&friend).unwrap();
         let read = |v: serde_json::Value| parse_lineup(serde_json::json!({ "friends": [v] }).to_string().as_bytes()).unwrap().remove(0);
         assert_eq!(read(answer.clone()), friend);
@@ -1263,7 +1272,7 @@ mod tests {
     #[test]
     fn the_holdem_seat_and_tusk_are_left_out_when_off() {
         let card = Card { name: "Pixel".into(), buddy: Buddy::of("a"), days: 1, hat: None, best: 0, extra: 0, feats: vec![], grown: None, night: None, pulse: vec![] };
-        let mut friend = Friend { key: "k".into(), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false };
+        let mut friend = Friend { key: "k".into(), owner: "Sam".into(), card, here: true, treats: false, status: None, pc: None, news: None, song: None, jam: None, crown: false, spot: vec![], at_table: false, at_holdem: false, tusk: false, night_crown: false, holds: vec![], at: None };
         let plain = serde_json::to_string(&friend).unwrap();
         assert!(!plain.contains("at_holdem") && !plain.contains("tusk"));
         assert_eq!(serde_json::from_str::<Friend>(&plain).unwrap(), friend);

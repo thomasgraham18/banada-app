@@ -1,10 +1,17 @@
 //! The games the table has. A new one: its rules in `core/src/games_*.rs`, one
 //! line in `KINDS`, and a screen in the app.
 
-use super::GameKind;
+use super::{igloo21::Igloo21, GameKind};
 use crate::gamenight_result::NightGame;
 
-pub static KINDS: [GameKind; 1] = [GameKind::of::<crate::games_four::Icefall>()];
+pub static KINDS: [GameKind; 6] = [
+    GameKind::of::<crate::games_four::Icefall>(),
+    GameKind::of::<Igloo21>(),
+    GameKind::of::<crate::games_fleet::Fleet>(),
+    GameKind::of::<crate::games_cards::Whiteout>(),
+    GameKind::of::<crate::games_dice::ColdBluff>(),
+    GameKind::of::<crate::games_draw::Draw>(),
+];
 
 pub fn kind(game: NightGame) -> Option<&'static GameKind> {
     KINDS.iter().find(|k| k.game == game)

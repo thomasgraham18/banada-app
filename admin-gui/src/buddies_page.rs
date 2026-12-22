@@ -273,6 +273,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
                                 .color(kit::pal::muted()),
                         );
                     });
+                    ui.add_space(10.0);
                 }
                 for (row, name) in rows {
                     if let Some(a) = buddy_card(ui, row, name, form, editing, now) {
@@ -364,7 +365,7 @@ fn buddy_card(
                                         "{} · {stage} · {} · best Snow Run {} m",
                                         card.buddy.species.label(),
                                         kit::plural(card.days as usize, "day"),
-                                        card.best
+                                        banada_ui::format::thousands(card.best)
                                     ))
                                     .color(kit::pal::text_body()),
                                 );

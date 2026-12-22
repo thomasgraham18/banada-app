@@ -79,16 +79,10 @@ pub fn time_played(minutes: u32) -> String {
     }
 }
 
-/// A slide as "620 m" or "1 840 m" (the game's own counter pads with zeros).
-pub fn metres(n: u32) -> String {
-    match n / 1000 {
-        0 => format!("{n} m"),
-        thousands => format!("{thousands} {:03} m", n % 1000),
-    }
-}
+pub use super::snow_run::metres;
 
 pub fn count(n: u32, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
+    format!("{} {}", banada_ui::format::thousands(n), if n == 1 { one } else { many })
 }
 
 /// One of the cards.

@@ -704,7 +704,11 @@ fn draw(page: &mut McServerUi, s: &mut Settings, ui: &mut egui::Ui, header: &Hea
 
 /// The row of tabs under the header: mono capitals, the chosen one cyan and underlined.
 fn tabs(ui: &mut egui::Ui, current: &mut Tab, extra: Option<&str>) {
-    ui.horizontal(|ui| {
+    // On a second line rather than off the edge of a small window (which took
+    // the page's right side along).
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
         for tab in Tab::ALL {
             let label = match (tab, extra) {
                 (Tab::Extra, None) => continue,

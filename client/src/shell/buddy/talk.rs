@@ -172,7 +172,7 @@ impl Scene {
     fn fill(&self, line: &str, m: &Memories, about: Option<&Moment>) -> String {
         let (pack, minutes) = m.favourite().unwrap_or_default();
         let guest = self.here.first();
-        let number = |n: u32| n.to_string();
+        let number = banada_ui::format::thousands;
         let mut out = line.to_owned();
         for (slot, value) in [
             ("{name}", self.name.clone()),

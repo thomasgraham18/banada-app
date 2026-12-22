@@ -47,6 +47,7 @@ use crate::{
         optins,
         doorbell::Doorbell,
         friends::{self, CardTable, Friends, Mine},
+        talk::Tell,
         pc,
         tasks::{Ended, Tasks},
         updates::Updates,
@@ -122,6 +123,8 @@ pub enum Nav {
     JoinJam(banada_core::jam::JamLink),
     /// Stop sharing our own.
     StopJam,
+    /// Home's Thaw & Order line: the whole list, in the game room.
+    Rulings,
 }
 
 pub struct App {
@@ -789,6 +792,10 @@ impl App {
             return;
         }
         for one in news {
+            let told = one.key.as_ref().map(|key| self.friends.tables.table_opened(key, self.settings.get(), Instant::now()));
+            if told == Some(Tell::No) {
+                continue;
+            }
             if self.hidden || !ctx.input(|i| i.viewport().focused.unwrap_or(true)) {
                 // Silent with Do Not Disturb (`pop_up` sees to that).
                 background::pop_up(self.settings.get(), &one.title, &one.body, &self.show, ctx);
@@ -806,7 +813,12 @@ impl App {
             CardTable::Igloo21 => self.games.at_friends_table(),
             CardTable::Holdem => self.games.at_holdem_table(),
         });
-        if sat.is_empty() || settings.skip_table_news || !buddy::has_buddy(settings) {
+        if !buddy::has_buddy(settings) {
+            return;
+        }
+        let tables = &mut self.friends.tables;
+        sat.retain(|(friend, _)| tables.table_opened(&friend.key, settings, Instant::now()) != Tell::No);
+        if sat.is_empty() {
             return;
         }
         let (title, body) = sat_down_news(&sat);
@@ -953,6 +965,7 @@ impl App {
         if cards || holdem {
             self.friends.ask_now();
         }
+        self.talk_news();
         self.table_news(ctx);
         self.room_news(ctx);
         self.jam_news(ctx);
@@ -1101,46 +1114,23 @@ impl App {
         if kit::icon_button(&mut corner, kit::Icon::Sidebar, egui::Vec2::splat(32.0), "Fold the sidebar (Ctrl+B)").clicked() {
             self.fold_sidebar(ui.ctx());
         }
-        ui.add_space(space::XL);
         let entries = self.nav_entries();
         let rows = nav_rows(&entries, |g| self.group_open(g), self.page);
         let inside = rows.iter().filter(|r| matches!(r, Row::Entry(i) if entries[*i].group.is_some())).count();
         // Every section open in the smallest window: the lines move closer.
         let gap = ui.spacing().item_spacing.y;
         let tightest = rows.len() as f32 * (NAV_ENTRY_MIN + gap) - inside as f32 * NAV_SUB_LESS;
-        if tightest > ui.available_height() - NAV_BOTTOM {
+        // What is left under the gap below the logo, added with the lines.
+        let room = ui.available_height() - space::XL;
+        if tightest > room - NAV_BOTTOM {
             ui.spacing_mut().item_spacing.y = 2.0;
         }
-        let height = nav_entry_height(ui, rows.len(), inside);
-        // Numbers count the lines at the left edge, so closing a section
-        // doesn't renumber anything.
-        let mut number = 0;
-        for row in rows {
-            match row {
-                Row::Head { group, open, lit, dot } => {
-                    number += 1;
-                    if kit::nav_group(ui, number, group.label(), open, lit, dot, height).clicked() {
-                        self.set_group_open(group, !open);
-                    }
-                }
-                Row::Entry(i) => {
-                    let e = &entries[i];
-                    let here = in_entry(self.page, e.page);
-                    let response = if e.group.is_some() {
-                        kit::nav_sub_entry(ui, &e.label, here, e.dot, height - NAV_SUB_LESS)
-                    } else {
-                        number += 1;
-                        kit::nav_entry_sized(ui, Some(number), &e.label, here, e.dot, height)
-                    };
-                    if response.clicked() {
-                        nav = Some(Nav::Go(e.page));
-                    }
-                }
-            }
-        }
-
+        let gap = ui.spacing().item_spacing.y;
+        let height = nav_entry_height(room, gap, rows.len(), inside);
+        let lines = rows.len() as f32 * (height + gap) - inside as f32 * NAV_SUB_LESS;
         // At the bottom: the app's version and when content was
-        // last checked, in small mono capitals.
+        // last checked, in small mono capitals. Laid out first, so that the
+        // lines get what is left and can't run into it.
         let footer = self.content.short_lines();
         let owner = self.owner();
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
@@ -1152,11 +1142,54 @@ impl App {
             kit::mono_label(ui, concat!("Banada ", env!("CARGO_PKG_VERSION")), 11.0, kit::pal::muted(), 0.06);
             ui.add_space(space::M);
             // The buddy is on top of these, if there is room.
-            if ui.available_height() > 170.0 && buddy::has_buddy(self.settings.get()) {
+            if ui.available_height() - space::XL - lines > 170.0 && buddy::has_buddy(self.settings.get()) {
                 nav = self.buddy.footer(ui, &self.settings, self.games.igloo.get(), self.page == Page::Buddy).or(nav.take());
                 ui.add_space(space::M);
             }
             self.help.nav_button(ui, &owner);
+            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                // When tight the empty space under the logo goes first, and
+                // then the lines close up. Zoomed in, they scroll.
+                let tight = space::XL + lines > ui.available_height();
+                ui.spacing_mut().item_spacing.y = if tight { 0.0 } else { gap };
+                let height = if tight {
+                    let each = (ui.available_height() + inside as f32 * NAV_SUB_LESS) / rows.len() as f32;
+                    each.floor().clamp(NAV_ENTRY_MIN, height)
+                } else {
+                    ui.add_space(space::XL);
+                    height
+                };
+                egui::ScrollArea::vertical()
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                    .show(ui, |ui| {
+                        // Numbers count the lines at the left edge, so closing a section
+                        // doesn't renumber anything.
+                        let mut number = 0;
+                        for row in rows {
+                            match row {
+                                Row::Head { group, open, lit, dot } => {
+                                    number += 1;
+                                    if kit::nav_group(ui, number, group.label(), open, lit, dot, height).clicked() {
+                                        self.set_group_open(group, !open);
+                                    }
+                                }
+                                Row::Entry(i) => {
+                                    let e = &entries[i];
+                                    let here = in_entry(self.page, e.page);
+                                    let response = if e.group.is_some() {
+                                        kit::nav_sub_entry(ui, &e.label, here, e.dot, height - NAV_SUB_LESS)
+                                    } else {
+                                        number += 1;
+                                        kit::nav_entry_sized(ui, Some(number), &e.label, here, e.dot, height)
+                                    };
+                                    if response.clicked() {
+                                        nav = Some(Nav::Go(e.page));
+                                    }
+                                }
+                            }
+                        }
+                    });
+            });
         });
         nav
     }
@@ -1176,7 +1209,7 @@ impl App {
         if low {
             ui.spacing_mut().item_spacing.y = 2.0;
         }
-        let height = nav_entry_height(ui, entries.len(), 0);
+        let height = nav_entry_height(ui.available_height(), ui.spacing().item_spacing.y, entries.len(), 0);
         let owner = self.owner();
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
             if buddy::has_buddy(self.settings.get()) {
@@ -1275,10 +1308,9 @@ fn in_entry(current: Page, entry: Page) -> bool {
 /// buddy keeps its place there as long as that leaves them a fair height.
 /// `inside` of the `lines` are a section's entries, which are `NAV_SUB_LESS`
 /// lower than the height returned.
-fn nav_entry_height(ui: &egui::Ui, lines: usize, inside: usize) -> f32 {
-    let gap = ui.spacing().item_spacing.y;
+fn nav_entry_height(room: f32, gap: f32, lines: usize, inside: usize) -> f32 {
     let less = NAV_SUB_LESS * inside as f32;
-    let height = |bottom: f32| (ui.available_height() - bottom + less) / lines as f32 - gap;
+    let height = |bottom: f32| (room - bottom + less) / lines as f32 - gap;
     let with_buddy = height(NAV_BOTTOM_BUDDY);
     let height = if with_buddy >= 32.0 { with_buddy } else { height(NAV_BOTTOM) };
     height.clamp(NAV_ENTRY_MIN, kit::NAV_ENTRY_HEIGHT)
@@ -1677,6 +1709,10 @@ impl eframe::App for App {
             Some(Nav::CheckContent) => {
                 let repaint = ctx.clone();
                 self.content.check_now(move || repaint.request_repaint());
+            }
+            Some(Nav::Rulings) => {
+                self.games.room.side.open_rulings();
+                self.go(Page::GameNight);
             }
             Some(Nav::Wave(visit)) => {
                 let ctx = ui.ctx().clone();
