@@ -7,6 +7,15 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Banada Admin: **let people or a Discord role into a closed game.** "Sync everyone" takes all of that back again.
+  Needs the new site server.
+
+### Behind the scenes
+
+- Release notes are no longer cut off at "Mr.".
+
 ## [0.50.0] - 2026-12-22
 
 <!-- release: 0.50.0 -->
