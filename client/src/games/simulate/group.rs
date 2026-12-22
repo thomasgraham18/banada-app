@@ -34,10 +34,10 @@ use crate::{
     shell::{buddy::Opened, games::room::board::Village, Page},
 };
 
-const DAYS: u32 = 180;
+pub(super) const DAYS: u32 = 180;
 const SEEDS: u64 = 4;
 /// 18:00 on 2027-01-01, a Friday, is in the first day.
-const START: u64 = 1_798_761_600;
+pub(super) const START: u64 = 1_798_761_600;
 const FIRST_DATE: &str = "2027-01-01";
 const DAY: u64 = 86_400;
 /// An investment is made when it pays for itself within this many minutes.
@@ -69,28 +69,29 @@ const LOOK_STUCK_DAYS: u32 = 45;
 const LOOK_STAKE_MILLIONTHS: f64 = 1_000.0;
 
 /// One friend, as data.
-struct Kind {
-    name: &'static str,
+#[derive(Clone, Copy)]
+pub(super) struct Kind {
+    pub(super) name: &'static str,
     /// How well they play, 0 to 100.
-    skill: u32,
+    pub(super) skill: u32,
     /// Opens Banada: percent of days.
-    opens: u32,
+    pub(super) opens: u32,
     /// On in the evening: percent of weekdays and of weekend days.
-    weekday: u32,
-    weekend: u32,
+    pub(super) weekday: u32,
+    pub(super) weekend: u32,
     /// How long an evening lasts, in minutes.
-    stays: (u64, u64),
+    pub(super) stays: (u64, u64),
     /// Joins a pot when asked: percent.
-    keen: u32,
+    pub(super) keen: u32,
     /// Minutes of the day the village works with Banada open.
-    open: u64,
-    taps: u32,
+    pub(super) open: u64,
+    pub(super) taps: u32,
     /// The day they first open Banada.
-    joins: u32,
+    pub(super) joins: u32,
 }
 
 #[rustfmt::skip]
-const FRIENDS: [Kind; 12] = [
+pub(super) const FRIENDS: [Kind; 12] = [
     Kind { name: "Grinder",       skill: 80, opens: 100, weekday: 90, weekend: 90, stays: (45, 60), keen: 70, open: 600, taps: 300, joins: 1 },
     Kind { name: "Regular Ana",   skill: 60, opens: 100, weekday: 70, weekend: 75, stays: (30, 60), keen: 60, open: 90,  taps: 100, joins: 1 },
     Kind { name: "Regular Ben",   skill: 50, opens: 100, weekday: 65, weekend: 70, stays: (30, 60), keen: 60, open: 90,  taps: 100, joins: 1 },
@@ -104,14 +105,36 @@ const FRIENDS: [Kind; 12] = [
     Kind { name: "Checker",       skill: 20, opens: 100, weekday: 15, weekend: 20, stays: (20, 20), keen: 30, open: 2,   taps: 5,   joins: 1 },
     Kind { name: "Day 60 joiner", skill: 40, opens: 100, weekday: 70, weekend: 75, stays: (30, 60), keen: 60, open: 90,  taps: 100, joins: 60 },
 ];
-const NEWCOMER: usize = 11;
+pub(super) const NEWCOMER: usize = 11;
 
 /// What the day brings one friend, drawn once so that every world's igloo
 /// gets the same.
 #[derive(Clone, Copy)]
-struct Today {
-    won: bool,
-    place: usize,
+pub(super) struct Today {
+    pub(super) won: bool,
+    pub(super) place: usize,
+}
+
+/// A pot game as it was seated and how it ended.
+pub(super) struct Sat {
+    pub(super) seats: Vec<usize>,
+    /// The app's buy-in the table picked: 25, 50 or 100.
+    pub(super) stake: u32,
+    /// The seats (not friends) from the winner down.
+    pub(super) places: tables::Places,
+}
+
+/// One day of the group: who opened Banada and with what luck, and the pots.
+#[derive(Default)]
+pub(super) struct Seen {
+    pub(super) today: [Option<Today>; 12],
+    pub(super) tables: Vec<Sat>,
+}
+
+/// The same seatings and results for anybody who wants to pay them out
+/// another way (`stakes`): the app's way only is played.
+pub(super) fn seen(seed: u64, days: u32) -> Vec<Seen> {
+    run_group(seed, days, 1).seen
 }
 
 fn float(n: Shells) -> f64 {
@@ -145,12 +168,12 @@ fn weekend(day: u32) -> bool {
 }
 
 /// What a buddy of this many days has open, by the app's own rule.
-fn open_to(days: u32) -> Opened {
+pub(super) fn open_to(days: u32) -> Opened {
     let buddy = BuddySave { name: "Pal".into(), days, extra: days * 5, gradual: Some(true), ..BuddySave::default() };
     Opened::of(&buddy)
 }
 
-fn neighbours(me: usize) -> Vec<Friend> {
+pub(super) fn neighbours(me: usize) -> Vec<Friend> {
     FRIENDS
         .iter()
         .enumerate()
@@ -175,7 +198,7 @@ fn crew_price(save: &IglooSave, crew: Crew, k: u32) -> Shells {
 }
 
 /// Crew and ledger pages, the best payback first, while one pays back.
-fn invest(save: &mut IglooSave, now: u64) {
+pub(super) fn invest(save: &mut IglooSave, now: u64) {
     // Far more steps than a visit needs: only a guard.
     for _ in 0..200 {
         let had_rate = float(bricks::base_rate(save));
@@ -221,7 +244,7 @@ fn invest(save: &mut IglooSave, now: u64) {
 }
 
 /// Landmarks, tools, crew, then levels with a third of the purse.
-fn shop(save: &mut IglooSave, friends: &[Friend], day: u32, now: u64, open: Opened) {
+pub(super) fn shop(save: &mut IglooSave, friends: &[Friend], day: u32, now: u64, open: Opened) {
     if open.has(Page::Bricks) {
         while let Some((_, price)) = bricks::next(&save.bricks, friends) {
             if save.shells < price.part(3, 2) || bricks::build(save, friends).is_none() {
@@ -272,8 +295,8 @@ fn shop(save: &mut IglooSave, friends: &[Friend], day: u32, now: u64, open: Open
 }
 
 /// One day's opening of Banada, from the evening_purse to before the evening.
-fn earn_day(save: &mut IglooSave, me: usize, friends: &[Friend], days: u32, day: u32, today: Today) {
-    let kind = &FRIENDS[me];
+/// `shops`: false for somebody who puts everything aside that day.
+pub(super) fn earn_day(save: &mut IglooSave, kind: &Kind, friends: &[Friend], days: u32, day: u32, today: Today, shops: bool) {
     let now = START - 10 * 3600 + u64::from(day - 1) * DAY;
     let open = open_to(days);
     economy::opened(save, days);
@@ -293,16 +316,22 @@ fn earn_day(save: &mut IglooSave, me: usize, friends: &[Friend], days: u32, day:
         for _ in 0..kind.taps {
             bricks::tap(save, stage as u32);
         }
-        shop(save, friends, day, now, open);
+        if shops {
+            shop(save, friends, day, now, open);
+        }
         // In two goes, shopping after each.
         for half in 1..=2 {
             bricks::work(save, kind.open * 60_000 / 2, 0, 0);
             let at = now + half * kind.open * 60 / 2;
             bricks::seen(&mut save.bricks, at);
-            shop(save, friends, day, at, open);
+            if shops {
+                shop(save, friends, day, at, open);
+            }
         }
     } else {
-        shop(save, friends, day, now, open);
+        if shops {
+            shop(save, friends, day, now, open);
+        }
     }
     economy::walrus(save);
 }
@@ -345,6 +374,9 @@ struct Run {
     swaps: [f64; 3],
     stuck: [u32; 3],
     broken: Vec<String>,
+    /// How many of the worlds are played (the app's way is the first).
+    worlds: usize,
+    seen: Vec<Seen>,
 }
 
 /// Settle one table that has sat down: the app's way in world 0, the idea's
@@ -358,6 +390,9 @@ fn play(run: &mut Run, seats: &[usize], holdem: bool, stake: u32, id: u64, now: 
     let mut saves: Vec<&mut IglooSave> = chosen.iter_mut().map(|(_, p)| &mut p.saves[0]).collect();
     let (pays, places) = tables::pot_game(holdem, &sitters, &mut saves, stake, id, now, rng);
     drop(chosen);
+    if let Some(seen) = run.seen.last_mut() {
+        seen.tables.push(Sat { seats: seats.to_vec(), stake, places: places.clone() });
+    }
 
     // No shell made or lost.
     let n = seats.len();
@@ -393,7 +428,7 @@ fn play(run: &mut Run, seats: &[usize], holdem: bool, stake: u32, id: u64, now: 
     // The idea: the same result, paid by the pot's own rule on a buy-in of
     // 100, then taken as parts of the stake.
     let parts = pot::pays(100, n, &places);
-    for (w, percent) in IDEA.iter().enumerate() {
+    for (w, percent) in IDEA.iter().enumerate().take(run.worlds - 1) {
         let world = w + 1;
         let stake = poorest[w].part(*percent, 100);
         let mut left = stake.times(n as u64);
@@ -517,11 +552,15 @@ fn above(run: &Run, board: Village, i: usize, j: usize) -> std::cmp::Ordering {
 }
 
 fn simulate(seed: u64, days: u32) -> Run {
+    run_group(seed, days, WORLDS)
+}
+
+fn run_group(seed: u64, days: u32, worlds: usize) -> Run {
     let mut rng = Rng::new(seed);
     let people = (0..12)
         .map(|i| Person { saves: Default::default(), days: 0, friends: neighbours(i), net: [0.0; WORLDS], today_net: [0.0; WORLDS], evening_purse: Default::default(), played: [false; WORLDS], play_days: [0; WORLDS], behind_days: [0; WORLDS], worst_percent: [0.0; WORLDS], streak: [0; WORLDS], longest: [0; WORLDS], won: 0.0, lost: 0.0, pots: 0 })
         .collect();
-    let mut run = Run { people, purses: Vec::new(), rates: Vec::new(), pots: [0; 2], dues: 0, nights: 0, here: 0, broke: 0, walrus: 0, swaps: [0.0; 3], stuck: [0; 3], broken: Vec::new() };
+    let mut run = Run { people, purses: Vec::new(), rates: Vec::new(), pots: [0; 2], dues: 0, nights: 0, here: 0, broke: 0, walrus: 0, swaps: [0.0; 3], stuck: [0; 3], broken: Vec::new(), worlds, seen: Vec::new() };
     let mut book = Book::default();
     let mut next_id = 0;
     let mut orders: Option<Vec<[[std::cmp::Ordering; 12]; 12]>> = None;
@@ -529,6 +568,7 @@ fn simulate(seed: u64, days: u32) -> Run {
     let mut weeks = 0;
     for day in 1..=days {
         let mut on = Vec::new();
+        run.seen.push(Seen::default());
         for (i, kind) in FRIENDS.iter().enumerate() {
             if day < kind.joins {
                 continue;
@@ -545,8 +585,11 @@ fn simulate(seed: u64, days: u32) -> Run {
             let p = &mut run.people[i];
             p.days += 1;
             let (days, friends) = (p.days, std::mem::take(&mut p.friends));
-            for save in &mut p.saves {
-                earn_day(save, i, &friends, days, day, today);
+            if let Some(seen) = run.seen.last_mut() {
+                seen.today[i] = Some(today);
+            }
+            for save in p.saves.iter_mut().take(run.worlds) {
+                earn_day(save, kind, &friends, days, day, today, true);
             }
             p.friends = friends;
             run.walrus += u32::from(p.saves[0].today.walrus);

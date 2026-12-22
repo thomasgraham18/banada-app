@@ -9,10 +9,12 @@
 mod cards;
 mod cheats;
 mod group;
+mod latecomers;
 mod measures;
 mod players;
 mod report;
 mod rules;
+mod stakes;
 mod tables;
 
 use std::path::PathBuf;
@@ -143,6 +145,7 @@ fn every_section() -> Vec<Section> {
     let mut all = players::sections();
     all.extend(rules::sections());
     all.extend(group::sections());
+    all.extend(stakes::sections().into_iter().chain(latecomers::sections()));
     all.sort_by_key(|s| s.findings.iter().map(|f| f.weight).min().unwrap_or(Weight::Fine) != Weight::Broken);
     all
 }
