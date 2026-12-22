@@ -2,7 +2,6 @@
 //! hungry and never minds waiting; treats are only ever a bit of fun.
 
 use banada_core::shells::Shells;
-use std::time::Duration;
 
 use super::*;
 use crate::{
@@ -119,9 +118,8 @@ impl Pantry {
             } else {
                 ui.ctx().request_repaint();
             }
-        } else if desk.moves && ui.input(|i| i.focused) {
+        } else if desk.moves && kit::smooth::watched(ui.ctx()) {
             pose.scale.y = 1.0 + 0.015 * (time as f32 * 1.6).sin();
-            ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
         art::paint_stage(&painter, &dressed, buddy::standing(&dressed, place, size), full, pose, buddy::alive(ui, &dressed, desk.moves));
         if let Some((treat, at)) = treat_at {

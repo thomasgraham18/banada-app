@@ -8,7 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use banada_core::buddy::Friend;
 use banada_ui::{
     brick_art::{self, Icon, Place},
-    buddy3d, igloo_art,
+    igloo_art,
     sprite::Pose,
 };
 
@@ -447,16 +447,16 @@ impl Bricks {
         const WALL: f32 = 30.0;
         const SCALE: f32 = 2.6;
         brick_art::paint_half_wall(ui.painter(), foot, WALL, kit::accent());
-        let moving = moves && ui.input(|i| i.focused);
+        let moving = moves && kit::smooth::watched(ui.ctx());
         let since = self.nodded.map(|at| at.elapsed().as_secs_f64()).filter(|t| *t < BLINK);
         let (clip, t) = match since {
             Some(t) if moving => ("blink", t),
             _ => ("sit", if moving { ui.input(|i| i.time) } else { 0.0 }),
         };
         let seat = foot - vec2(0.0, brick_art::wall_seat(WALL));
-        igloo_art::paint_foreman(ui.painter(), clip, t, seat, SCALE);
+        igloo_art::paint_foreman(ui.painter(), clip, t, moving, seat, SCALE);
         if moving {
-            ui.ctx().request_repaint_after(Duration::from_secs_f64(1.0 / buddy3d::FRAMES));
+            kit::smooth::next(ui.ctx());
         }
         let hit = Rect::from_min_max(seat - vec2(10.0, 22.0) * SCALE, foot + vec2(10.0 * SCALE, 0.0));
         let response = ui.interact(hit, ui.scope_id().with("foreman"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);

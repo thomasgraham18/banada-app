@@ -25,7 +25,7 @@ pub(super) fn paint(ui: &egui::Ui, igloo: &IglooSave, igloo_at: Rect, left: f32,
     let painter = ui.painter();
     let time = ui.input(|i| i.time);
     // Still, unless somebody is looking.
-    let live = moves && ui.input(|i| i.focused);
+    let live = moves && kit::smooth::watched(ui.ctx());
     let places = market::ground_places(igloo);
     // Behind the things on the ground, which its line passes; but over a wide
     // one at the far left, where its peg is.
@@ -34,7 +34,7 @@ pub(super) fn paint(ui: &egui::Ui, igloo: &IglooSave, igloo_at: Rect, left: f32,
     let shown = |item| finishes::shown(&igloo.finishes, Thing::Item(item));
     let kite = || {
         let lean = if live {
-            ui.ctx().request_repaint_after(Duration::from_secs_f64(1.0 / 15.0));
+            kit::smooth::next(ui.ctx());
             SWAY * (time * TAU / SWAYS_EVERY).sin() as f32
         } else {
             0.0

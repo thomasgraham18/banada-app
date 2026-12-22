@@ -571,14 +571,17 @@ pub fn paint_nana_face(painter: &Painter, rect: Rect) {
 }
 
 /// Ellie Mae, the keeper of Banada, standing on `foot` (about 24 units high,
-/// `scale` points to a unit), `t` seconds into her move `clip`.
-pub fn paint_keeper(painter: &Painter, clip: &str, t: f64, foot: Pos2, scale: f32, flip: bool) {
-    crate::buddy3d::paint_villager(painter, crate::model_files::Villager::Ellie, clip, t, foot, scale, 0.0, Pose { flip, ..Pose::default() });
+/// `scale` points to a unit), `t` seconds into her move `clip`. Unless `moves`,
+/// she stays at that moment.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_keeper(painter: &Painter, clip: &str, t: f64, moves: bool, foot: Pos2, scale: f32, flip: bool) {
+    crate::buddy3d::paint_villager(painter, crate::model_files::Villager::Ellie, clip, t, moves, foot, scale, 0.0, Pose { flip, ..Pose::default() });
 }
 
 /// Hunter, the foreman, on `foot`, `t` seconds into "sit" or "blink".
-pub fn paint_foreman(painter: &Painter, clip: &str, t: f64, foot: Pos2, scale: f32) {
-    crate::buddy3d::paint_villager(painter, crate::model_files::Villager::Hunter, clip, t, foot, scale, 0.0, Pose::default());
+/// Unless `moves`, he stays at that moment.
+pub fn paint_foreman(painter: &Painter, clip: &str, t: f64, moves: bool, foot: Pos2, scale: f32) {
+    crate::buddy3d::paint_villager(painter, crate::model_files::Villager::Hunter, clip, t, moves, foot, scale, 0.0, Pose::default());
 }
 
 /// And Pip's.
@@ -629,7 +632,7 @@ pub fn paint_walrus(painter: &Painter, foot: Pos2, width: f32, face: Walrus, pos
         }
     };
     let painter = painter.with_clip_rect(painter.clip_rect().with_max_y(foot.y));
-    crate::buddy3d::paint_villager(&painter, crate::model_files::Villager::Walrus, clip, t, foot, width * 0.045, 4.5, pose);
+    crate::buddy3d::paint_villager(&painter, crate::model_files::Villager::Walrus, clip, t, pose.play.is_some(), foot, width * 0.045, 4.5, pose);
 }
 
 // ----------------------------------------------------------------- Cards ---

@@ -7,6 +7,10 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+- **Server panel, players:** everyone is on one list, so no name is typed twice. One press brings them to you,
+  saves, freezes, kicks or bans them, plus fun buttons and a search of every server command.
+
 ### Fixed
 
 - Names no longer print backwards when a Discord name carries a hidden mark, and emoji show in colour instead of empty boxes.
@@ -18,6 +22,8 @@ Semantic Versioning.
 - Banada Admin: pages rise in as you open them, buttons hop when pressed, and finished jobs fade in.
 
 ### Added
+- **Music buttons on the taskbar:** point at Banada on the taskbar and its preview has Previous, Play or Pause
+  and Next for what is playing. They go with the "Show the music player" switch in Settings.
 - **The foreman:** Hunter sits on the half-built wall at Brick by Brick, watching you work. He says nothing.
 - **A story:** your buddy has something to tell you. It comes out in five parts, about a week apart, said a few
   lines at a time on Home. What you have heard is kept on your buddy's page.
@@ -26,11 +32,15 @@ Semantic Versioning.
 - **The keeper:** meet Ellie Mae, on Home. She walks the lanterns in the evening and at night and sleeps by day.
   Give her a belly rub. Everybody has a different name for her.
 - **The foreman:** Brick by Brick has a foreman. He sits on the wall, says nothing, and everybody works harder.
+- **Graphics:** a new choice in Settings: Potato, Medium or High end. Medium is 60 frames a second, High end is
+  everything your screen can show.
 
 ### Changed
 - **Brick by Brick:** Mr. Walrus's ledger is now "Double your shells, forever", with the price in its own box and a Buy button.
 - **Brick by Brick:** "Today's order" is now "Daily bonus" and says it fills itself. The Thaw says plainly what you lose and keep.
 - **Igloo 21:** the house rules are one short line each, not one long paragraph.
+- **Smooth buddies:** your graphics card draws the buddies, Mr. Walrus and Ellie Mae now, five times as smoothly or more.
+  One move flows into the next, and a buddy that just stands there looks around, blinks and sways its tail.
 - **The icon by the clock:** its explanation says what the amber dot means and how to find the icon.
 - **Plainer words** around the app: the Pantry's treat jar, Polar Pulse's checkpoints, Settings, the Snow Market and more.
 
