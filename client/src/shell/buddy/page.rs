@@ -13,6 +13,13 @@ use kit::sealed::{self, Signal};
 /// A grown buddy's size on the timeline.
 const ON_LINE: f32 = 96.0;
 const GAP: f32 = 16.0;
+/// Under the last node, which only a Starborn buddy has.
+const STARBORN_BRINGS: &str = "Four Elders, one evening. The sky kept a copy.";
+
+/// The stops on the growth line.
+fn growth_nodes(d: &Dressed) -> usize {
+    Stage::ALL.len() + usize::from(d.night)
+}
 /// The ice around a stage nobody has seen yet, and how long it takes to
 /// break: it strains, then bursts.
 const ICE: f32 = 124.0;
@@ -57,7 +64,7 @@ fn globes(ui: &mut egui::Ui, igloo: &IglooSave) -> Option<Nav> {
             let (rect, response) = ui.allocate_exact_size(vec2(56.0, 64.0), Sense::click());
             kit::brick_art::paint_globe(ui.painter(), rect, kit::accent(), kit::VIOLET);
             let with = if globe.friends.is_empty() { String::new() } else { format!(", with {}", globe.friends.join(", ")) };
-            let words = format!("Night {}: {}{with}", globe.night, kit::plural(globe.landmarks as usize, "landmark"));
+            let words = format!("Winter {}: {}{with}", globe.night, kit::plural(globe.landmarks as usize, "landmark"));
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &words));
             if response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(words).clicked() {
                 nav = Some(Nav::Go(Page::Bricks));
@@ -275,7 +282,7 @@ impl BuddyUi {
             paint_prop(ui.painter(), self.mood, self.visitor.as_ref(), pos2(x, ground), size, 1.0, asleep);
             let (mood, color) = self.mood.on_the_board();
             centred(ui.painter(), pos2(rect.center().x, ground + 22.0), mood, 12.0, color, 0.18);
-            let age = format!("{} · day {}", d.stage.name(d.buddy.species), save.days.max(1));
+            let age = format!("{} · day {}", d.age_name(), save.days.max(1));
             centred(ui.painter(), pos2(rect.center().x, ground + 42.0), &age, 11.0, kit::MUTED, 0.14);
 
             ui.add_space(space::L);
@@ -317,6 +324,9 @@ impl BuddyUi {
         let save = &settings.get().buddy.clone();
         // A stage set by the owner's testing editor counts as reached.
         let points = all_points(save.days, save.extra).max(save.made.stage.map_or(0, Stage::from_points));
+        // A Starborn one has grown all the way, and has one node more.
+        let d = &Dressed { stage: if d.night { Stage::Elder } else { d.stage }, ..*d };
+        let nodes = growth_nodes(d);
         let next = d.stage.next();
         kit::section_label(ui, "Growing up");
         ui.add_space(space::XS);
@@ -334,14 +344,15 @@ impl BuddyUi {
         ui.add_space(space::S);
 
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 200.0), Sense::hover());
-        let column = rect.width() / 4.0;
+        let column = rect.width() / nodes as f32;
         let middle = |i: usize| rect.left() + column * (i as f32 + 0.5);
         let ground = rect.bottom() - 30.0;
         let line = rect.bottom() - 10.0;
         let painter = ui.painter();
         painter.hline(rect.x_range(), line, Stroke::new(2.0, kit::look().track));
         let here = Stage::ALL.iter().position(|s| *s == d.stage).unwrap_or(0);
-        let seen = usize::from(save.seen_stage).min(here);
+        // A Starborn one has no ice left.
+        let seen = if d.night { here } else { usize::from(save.seen_stage).min(here) };
         let moves = self.moves();
         if seen < here && self.thaw.is_none() && ui.is_rect_visible(rect.shrink2(vec2(0.0, 60.0))) {
             // Once only, and only when it can be seen.
@@ -404,7 +415,7 @@ impl BuddyUi {
                 Ice::Open => (true, 1.0),
             };
             if now {
-                let then = Dressed { stage, hat: hat.filter(|_| stage > Stage::Hatchling), ..*d };
+                let then = Dressed { stage, hat: hat.filter(|_| stage > Stage::Hatchling), night: false, ..*d };
                 let alpha = alpha * if i <= here { 1.0 } else { 0.75 };
                 let size = ON_LINE * then.relative_size();
                 let pose = Pose { alpha, ..Pose::default() };
@@ -413,12 +424,29 @@ impl BuddyUi {
             let color = if i <= here { kit::MINT } else if i == here + 1 { kit::AMBER } else { kit::MUTED };
             painter.circle_filled(pos2(middle(i), line), 7.0, kit::look().ground);
             kit::paint::neon_circle(painter, pos2(middle(i), line), 7.0, 2.0, color);
-            if i == here {
+            if i == here && !d.night {
                 painter.circle_filled(pos2(middle(i), line), 3.5, color);
             }
         }
+        if d.night {
+            let at = pos2(middle(4), line);
+            let size = ON_LINE * d.relative_size();
+            let hatted = Dressed { hat: hat.or(d.hat), ..*d };
+            art::paint_stage(painter, &hatted, standing(&hatted, pos2(at.x, ground), size), ON_LINE, Pose::default(), None);
+            painter.circle_filled(at, 7.0, kit::look().ground);
+            kit::paint::neon_circle(painter, at, 7.0, 2.0, kit::MINT);
+            painter.circle_filled(at, 3.5, kit::MINT);
+        }
         ui.add_space(space::S);
-        ui.columns(4, |columns| {
+        ui.columns(nodes, |columns| {
+            if let Some(ui) = columns.get_mut(4) {
+                ui.vertical_centered(|ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    ui.label(RichText::new("Starborn").font(text_strong(17.0)).color(kit::WARM_WHITE));
+                    kit::mono_label(ui, "Now", 11.0, kit::MINT, 0.18);
+                    ui.label(RichText::new(STARBORN_BRINGS).font(text(13.0)).color(kit::TEXT));
+                });
+            }
             for (i, (ui, stage)) in columns.iter_mut().zip(Stage::ALL).enumerate() {
                 ui.vertical_centered(|ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
@@ -430,7 +458,7 @@ impl BuddyUi {
                         return;
                     }
                     ui.label(RichText::new(stage.name(d.buddy.species)).font(text_strong(17.0)).color(kit::WARM_WHITE));
-                    let (when, color) = if i < here {
+                    let (when, color) = if i < here || d.night {
                         ("Been there".to_owned(), kit::MINT)
                     } else if i == here {
                         ("Now".to_owned(), kit::MINT)
@@ -776,6 +804,13 @@ fn hats(ui: &mut egui::Ui, d: &Dressed, settings: &mut SettingsStore) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_starborn_buddy_has_one_node_more() {
+        let d = Dressed::plain(Buddy::of("x"));
+        assert_eq!(growth_nodes(&d), 4);
+        assert_eq!(growth_nodes(&Dressed { night: true, ..d }), 5);
+    }
 
     #[test]
     fn only_the_next_stage_can_be_seen() {
