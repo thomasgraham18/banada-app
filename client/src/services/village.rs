@@ -50,6 +50,8 @@ const APPEARING_OFFLINE: &str = "Not while you appear offline.";
 const ONE_AT_A_TIME: &str = "Still waiting on your last one. Try again in a moment.";
 
 /// What is known of the village's site.
+// One of these is kept, so the room the news takes is no matter.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, PartialEq, Debug, Default)]
 pub enum Site {
     /// No answer yet (or not let in).
