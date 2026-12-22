@@ -398,7 +398,7 @@ fn try_on(painter: &Painter, rect: Rect, item: Item, desk: &Desk, time: Option<f
 pub fn name_frame(painter: &Painter, name: Rect) {
     let outer = name.expand2(vec2(9.0, 5.0));
     kit::paint::neon_rect(painter, outer, 1.0, kit::pal::violet(), 0.4);
-    painter.rect_stroke(outer.shrink(3.0), 0, Stroke::new(1.0, kit::pal::mint().gamma_multiply(0.55)), egui::StrokeKind::Inside);
+    painter.rect_stroke(outer.shrink(3.0), kit::radius::BUTTON, Stroke::new(1.0, kit::pal::mint().gamma_multiply(0.55)), egui::StrokeKind::Inside);
 }
 
 /// Three glowing lines after something that moves; the points go from it

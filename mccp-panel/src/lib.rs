@@ -472,6 +472,15 @@ impl McServerUi {
     }
 
     /// Is the server process alive (starting, running or stopping)?
+    /// The console's last `n` lines, oldest first.
+    pub fn tail(&self, n: usize) -> Vec<String> {
+        let Some(process) = &self.process else { return Vec::new() };
+        process.with_console(|c| {
+            let lines: Vec<String> = c.lines().map(|l| l.text.clone()).collect();
+            lines[lines.len().saturating_sub(n)..].to_vec()
+        })
+    }
+
     pub fn alive(&self) -> bool {
         self.state().is_some_and(|s| s.is_alive())
     }

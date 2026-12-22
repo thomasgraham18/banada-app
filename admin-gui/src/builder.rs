@@ -11,7 +11,7 @@
 //! workspace's `mock/` directory (copies of the files they add), so the
 //! command-line tool and this editor always agree about what a pack contains.
 
-use banada_ui as kit;
+use banada_ui::{self as kit, neon};
 use std::{
     collections::{BTreeMap, HashSet},
     path::PathBuf,
@@ -33,6 +33,7 @@ use eframe::egui::{
 
 use crate::{
     app::{chrome, App, Screen},
+    downloads_page, layout, mods_page,
     server_page::publish_line,
     theme::*,
 };
@@ -369,7 +370,6 @@ fn flatten(
 
 /// What the owner did this frame.
 enum Act {
-    Back,
     SelectNode(String, String),
     ToggleNode(String, String),
     PickFiles,
@@ -433,67 +433,14 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let download = is_download(app);
     let advanced = app.builder.advanced && !download;
     chrome(ui, app, area(app));
+    if app.screen != Screen::Builder {
+        return;
+    }
 
-    // ---- build bar (sits just above the status bar)
     let plan = app.plan_for(&app.builder.pack).cloned();
-    let (folders, items) = app.builder.tree.as_ref().map_or((0, 0), |t| {
-        (
-            t.locations.iter().map(|n| 1 + n.dir_count()).sum::<usize>(),
-            t.locations.iter().map(DirNode::file_count).sum::<usize>(),
-        )
-    });
+    let items = app.builder.tree.as_ref().map_or(0, |t| t.locations.iter().map(DirNode::file_count).sum::<usize>());
     // Only errors stop a build; warnings are just shown.
     let can_build = !busy && first_error.is_none();
-    egui::Panel::bottom("build")
-        .exact_size(62.0)
-        .frame(egui::Frame::new().fill(BG).inner_margin(Margin::symmetric(24, 0)))
-        .show(ui, |ui| {
-            ui.horizontal_centered(|ui| {
-                ui.spacing_mut().item_spacing.x = 20.0;
-                // The buttons get a fixed share on the right; the summary and
-                // message on the left use the rest and are cut off if too long.
-                let left_width = (ui.available_width() - 480.0).max(120.0);
-                ui.allocate_ui_with_layout(
-                    Vec2::new(left_width, ui.available_height()),
-                    Layout::left_to_right(Align::Center),
-                    |ui| {
-                        ui.set_width(left_width);
-                        let _ = folders;
-                        ui.label(RichText::new(plural(items, "file")).font(bold(13.0)));
-                        let target = match &plan {
-                            Some(p) => format!("version {} · {}", p.manifest.version, human_size(p.bytes)),
-                            None => String::new(),
-                        };
-                        ui.label(RichText::new(target).color(kit::pal::muted()));
-                        if let Some(text) = &app.progress {
-                            ui.add(egui::Label::new(RichText::new(text).color(kit::pal::text_body())).truncate());
-                        } else if let Some((text, is_error)) = &app.status {
-                            let color = if *is_error { kit::pal::error() } else { kit::pal::mint() };
-                            ui.add(egui::Label::new(RichText::new(text).color(color)).truncate())
-                                .on_hover_text(text);
-                        } else if let Some(error) = &first_error {
-                            // Say up front why the build buttons are off.
-                            let text = format!("Can't publish yet: {error}");
-                            ui.add(egui::Label::new(RichText::new(&text).color(kit::pal::error())).truncate())
-                                .on_hover_text(text);
-                        }
-                    },
-                );
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if primary_button(ui, "Publish", can_build) {
-                        act = Some(Act::BuildUpload);
-                    }
-                    if link(ui, "View manifest", kit::pal::muted(), plan.is_some()) {
-                        act = Some(Act::Preview);
-                    }
-                    if busy {
-                        ui.spinner();
-                    }
-                });
-            });
-        });
-
-    // ---- header fields
     let others: Vec<String> = app
         .games
         .iter()
@@ -501,56 +448,6 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         .flat_map(|g| g.packs.iter().map(|p| p.id.clone()))
         .filter(|id| *id != app.builder.pack)
         .collect();
-    let version_hint = plan.as_ref().map(|p| p.manifest.version.clone()).unwrap_or_default();
-    let pack_id = app.builder.pack.clone();
-    let back_label = if download { "← Downloads" } else { "← Mods & files" };
-    egui::Panel::top("fields")
-        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 25, right: 25, top: 18, bottom: 14 }))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                if link(ui, back_label, kit::pal::muted(), true) {
-                    act = Some(Act::Back);
-                }
-            });
-            ui.add_space(6.0);
-            let total = ui.available_width();
-            let gap = 16.0;
-            let cols = if advanced { 4.0 } else { 3.0 };
-            let widths = [total * 0.24, total * 0.14, total * 0.16];
-            let last = total - widths[0] - widths[1] - if advanced { widths[2] } else { 0.0 } - gap * cols;
-            let form = &mut app.builder.form;
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = gap;
-                column(ui, widths[0], |ui| {
-                    field_label(ui, "Name");
-                    text_field_hint(ui, &mut form.name, true, &pack_id);
-                });
-                column(ui, widths[1], |ui| {
-                    field_label(ui, "Version");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut form.version)
-                            .desired_width(ui.available_width())
-                            .hint_text(RichText::new(format!("auto ({version_hint})")).color(kit::pal::muted()))
-                            .margin(Margin::symmetric(14, 11)),
-                    );
-                });
-                if advanced {
-                    column(ui, widths[2], |ui| {
-                        field_label(ui, "Needs pack");
-                        let mut choices = vec![(String::new(), "Nothing".to_owned())];
-                        choices.extend(others.iter().map(|id| (id.clone(), id.clone())));
-                        let label = if form.requires.is_empty() { "Nothing".to_owned() } else { form.requires.clone() };
-                        dropdown(ui, "requires", &label, &choices, &mut form.requires);
-                    });
-                }
-                column(ui, last, |ui| {
-                    field_label(ui, "Description");
-                    text_field(ui, &mut form.description, true);
-                });
-            });
-        });
-
-    // ---- location tree (left)
     let rows = app
         .builder
         .tree
@@ -566,81 +463,66 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
             row
         })
         .collect::<Vec<_>>();
-    let has_location = !app.builder.selected_location.is_empty();
-    egui::Panel::left("tree")
-        .exact_size(320.0)
-        .resizable(false)
-        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 0, right: 0, top: 16, bottom: 12 }))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.add_space(16.0);
-                ui.label(RichText::new("Files").font(bold(14.0)).color(kit::pal::text()));
-                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                    ui.add_space(8.0);
-                    if link(ui, "+ New folder", ACCENT, !busy && has_location) {
-                        act = Some(Act::StartNewFolder);
-                    }
-                });
-            });
-            ui.add_space(14.0);
-            ui.spacing_mut().item_spacing.y = 0.0;
-            // Leave room below the list for "+ add location" (or its form) and the note.
-            let reserve = if app.builder.new_location.is_some() { 300.0 } else { 130.0 };
-            egui::ScrollArea::vertical()
-                .auto_shrink([false, true])
-                .max_height((ui.available_height() - reserve).max(80.0))
-                .show(ui, |ui| {
-                    for row in &rows {
-                        let selected =
-                            row.location == app.builder.selected_location && row.path == app.builder.selected_path;
-                        if draw_tree_row(ui, row, selected) {
-                            // A second click on the selected folder folds or unfolds it.
-                            act = Some(if selected && row.has_children {
-                                Act::ToggleNode(row.location.clone(), row.path.clone())
-                            } else {
-                                Act::SelectNode(row.location.clone(), row.path.clone())
-                            });
-                        }
-                    }
-                });
-            ui.spacing_mut().item_spacing.y = 6.0;
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                ui.add_space(16.0);
-                ui.vertical(|ui| {
-                    ui.set_width(288.0);
-                    match &mut app.builder.new_location {
-                        Some(new) if advanced => draw_new_location(ui, new, &mut act),
-                        _ if advanced && link(ui, "+ Add a place to install to", ACCENT, !busy) => {
-                            act = Some(Act::StartAddLocation);
-                        }
-                        _ => {}
-                    }
-                    ui.add_space(14.0);
-                    let note = if download {
-                        "Everything here is saved into the folder your friend picks, keeping these folders."
-                    } else {
-                        "Each top-level folder is a place on your friend's PC (the game folder, Documents, …). \
-                         Folders inside it are copied there as they are."
-                    };
-                    ui.label(RichText::new(note).color(kit::pal::muted()));
-                    if !download {
-                        ui.add_space(10.0);
-                        let label = if advanced { "Hide advanced options" } else { "Advanced options" };
-                        if link(ui, label, ACCENT, true) {
-                            act = Some(Act::ToggleAdvanced);
-                        }
-                    }
-                });
-            });
-        });
 
-    // ---- settings and files of the selection (right)
-    egui::CentralPanel::default()
-        .frame(egui::Frame::new().fill(BG).inner_margin(Margin { left: 44, right: 44, top: 24, bottom: 16 }))
-        .show(ui, |ui| {
-            draw_files(ui, app, selected_kind, &problems, busy, advanced, &mut act);
+    // What was pressed in the first two columns, which are the list pages'.
+    let mut list: Option<mods_page::Act> = None;
+    let mut to_downloads = false;
+    let open_id = app.builder.pack.clone();
+    layout::page(ui, "builder", |ui| {
+        let line = if download {
+            "Downloads are files friends save to a folder. Nothing gets installed."
+        } else {
+            "Mod packs install into a game's folder on your friends' PCs."
+        };
+        layout::header(ui, "Mods & files", line, |_| ());
+        mods_page::message_line(ui, app);
+        if let Some(target) = app.confirm_delete.clone() {
+            if let Some(a) = mods_page::confirm_box(ui, app, &target) {
+                list = Some(a);
+            }
+        }
+        let parts = [neon::column(0.8, 0), neon::column(1.2, 0), neon::column(1.2, 1), neon::column(1.6, 1)];
+        neon::columns(ui, &parts, |ui, part| match part {
+            0 => {
+                let (a, d) = mods_page::rail(app, ui);
+                list = a.or(list.take());
+                to_downloads |= d;
+            }
+            1 if download => downloads_page::list(app, ui, &open_id, &mut list),
+            1 => mods_page::game_column(app, ui, &open_id, &mut list),
+            2 => {
+                let name = if app.builder.form.name.is_empty() { &open_id } else { &app.builder.form.name }.clone();
+                layout::card(ui, &name, |_| (), |ui| {
+                    header_fields(ui, app, plan.as_ref().map(|p| p.manifest.version.as_str()).unwrap_or_default(), &others, advanced);
+                    places(ui, app, &rows, download, advanced, busy, &mut act);
+                    ui.add_space(14.0);
+                    let target = plan.as_ref().map_or_else(String::new, |p| format!(" · version {} · {}", p.manifest.version, human_size(p.bytes)));
+                    neon::note(ui, &format!("{}{target}", plural(items, "file")));
+                    if let Some(error) = &first_error {
+                        // Say up front why Publish is off.
+                        ui.label(RichText::new(format!("Can't publish yet: {error}")).color(kit::pal::error()));
+                    }
+                    ui.add_space(8.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if primary_button(ui, "Publish", can_build) {
+                            act = Some(Act::BuildUpload);
+                        }
+                        if link(ui, "View manifest", kit::pal::muted(), plan.is_some()) {
+                            act = Some(Act::Preview);
+                        }
+                        if busy {
+                            ui.spinner();
+                        }
+                    });
+                });
+            }
+            _ => {
+                layout::card(ui, "Files", |_| (), |ui| {
+                    draw_files(ui, app, selected_kind, &problems, busy, advanced, &mut act);
+                });
+            }
         });
+    });
 
     // ---- preview window
     if app.builder.preview.is_some() {
@@ -691,6 +573,86 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         perform(app, act);
     }
     autosave(app, typing);
+    if let Some(list) = list {
+        // These leave the open pack: it is saved first.
+        use mods_page::Act as L;
+        if matches!(list, L::SelectGame(_) | L::Open(..) | L::CreateGame(_) | L::CreatePack(..) | L::ConfirmDelete) {
+            app.go(area(app));
+        }
+        mods_page::perform(app, list);
+    } else if to_downloads {
+        app.go(Screen::Downloads);
+    }
+}
+
+/// The pack's name, version and the rest, one under the other.
+fn header_fields(ui: &mut egui::Ui, app: &mut App, version_hint: &str, others: &[String], advanced: bool) {
+    let pack_id = app.builder.pack.clone();
+    let form = &mut app.builder.form;
+    field_label(ui, "Name");
+    text_field_hint(ui, &mut form.name, true, &pack_id);
+    field_label(ui, "Version");
+    ui.add(
+        egui::TextEdit::singleline(&mut form.version)
+            .desired_width(ui.available_width())
+            .hint_text(RichText::new(format!("auto ({version_hint})")).color(kit::pal::muted()))
+            .margin(Margin::symmetric(14, 11)),
+    );
+    if advanced {
+        field_label(ui, "Needs pack");
+        let mut choices = vec![(String::new(), "Nothing".to_owned())];
+        choices.extend(others.iter().map(|id| (id.clone(), id.clone())));
+        let label = if form.requires.is_empty() { "Nothing".to_owned() } else { form.requires.clone() };
+        dropdown(ui, "requires", &label, &choices, &mut form.requires);
+    }
+    field_label(ui, "Description");
+    text_field(ui, &mut form.description, true);
+}
+
+/// The places it installs to and the folders in them.
+fn places(ui: &mut egui::Ui, app: &mut App, rows: &[TreeRow], download: bool, advanced: bool, busy: bool, act: &mut Option<Act>) {
+    let has_location = !app.builder.selected_location.is_empty();
+    ui.add_space(neon::section_gap());
+    let new_folder = neon::heading(ui, if download { "Folders" } else { "Places it installs to" }, |ui| {
+        link(ui, "+ New folder", ACCENT, !busy && has_location)
+    });
+    if new_folder {
+        *act = Some(Act::StartNewFolder);
+    }
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for row in rows {
+            let selected = row.location == app.builder.selected_location && row.path == app.builder.selected_path;
+            if draw_tree_row(ui, row, selected) {
+                // A second click on the selected folder folds or unfolds it.
+                *act = Some(if selected && row.has_children {
+                    Act::ToggleNode(row.location.clone(), row.path.clone())
+                } else {
+                    Act::SelectNode(row.location.clone(), row.path.clone())
+                });
+            }
+        }
+    });
+    ui.add_space(8.0);
+    match &mut app.builder.new_location {
+        Some(new) if advanced => draw_new_location(ui, new, act),
+        _ if advanced && link(ui, "+ Add a place to install to", ACCENT, !busy) => {
+            *act = Some(Act::StartAddLocation);
+        }
+        _ => {}
+    }
+    let note = if download {
+        "Everything here is saved into the folder your friend picks, keeping these folders."
+    } else {
+        "Each top folder is a place on your friend's PC. What is inside it is copied there as it is."
+    };
+    neon::note(ui, note);
+    if !download {
+        let label = if advanced { "Hide advanced options" } else { "Advanced options" };
+        if link(ui, label, ACCENT, true) {
+            *act = Some(Act::ToggleAdvanced);
+        }
+    }
 }
 
 /// Keep the selection on a location and folder that exist. Skipped while a
@@ -767,7 +729,7 @@ fn draw_tree_row(ui: &mut egui::Ui, row: &TreeRow, selected: bool) -> bool {
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &row.text));
     let p = ui.painter();
     if selected {
-        p.rect_filled(rect, 0.0, SEL_BG);
+        p.rect_filled(egui::Rect::from_min_size(rect.min + Vec2::new(0.0, 7.0), Vec2::new(3.0, rect.height() - 14.0)), 2.0, ACCENT);
     } else if response.hovered() {
         p.rect_filled(rect, 0.0, HOVER_BG);
     }
@@ -849,7 +811,8 @@ fn opt_field(ui: &mut egui::Ui, value: &mut Option<String>, hint: &str) {
 /// The selected location's settings: a kind, then only the fields that kind
 /// uses. Changes are saved by `autosave`.
 fn draw_location_settings(ui: &mut egui::Ui, edit: &mut LocationEdit, hidden: &mut bool) {
-    banada_ui::card(ui, |ui| location_settings_body(ui, edit, hidden));
+    location_settings_body(ui, edit, hidden);
+    neon::rule(ui);
     ui.add_space(12.0);
 }
 
@@ -1058,7 +1021,7 @@ fn draw_files(
         .unwrap_or_default();
     let width = ui.available_width();
     if !files.is_empty() {
-        egui::Frame::new().stroke(Stroke::new(1.0, LINE)).inner_margin(0).show(ui, |ui| {
+        egui::Frame::new().inner_margin(0).show(ui, |ui| {
             ui.set_width(width - 2.0);
             ui.spacing_mut().item_spacing.y = 0.0;
             let (hdr, _) = ui.allocate_exact_size(Vec2::new(width - 2.0, 38.0), Sense::hover());
@@ -1073,7 +1036,7 @@ fn draw_files(
                 let y = rect.center().y;
                 let p = ui.painter();
                 if selected {
-                    p.rect_filled(rect, 0.0, SEL_BG);
+                    p.rect_filled(egui::Rect::from_min_size(rect.min + Vec2::new(0.0, 8.0), Vec2::new(3.0, rect.height() - 16.0)), 2.0, ACCENT);
                 } else if response.hovered() {
                     p.rect_filled(rect, 0.0, HOVER_BG);
                 }
@@ -1109,7 +1072,7 @@ fn draw_files(
 
     // The drop zone fills the rest of the space.
     let hovering = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
-    let height = ui.available_height().max(140.0);
+    let height = 140.0;
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Drop files or folders here"));
     dashed_rect(ui.painter(), rect, if hovering || response.hovered() { ACCENT } else { LINE });
@@ -1143,10 +1106,6 @@ fn perform(app: &mut App, act: Act) {
     let path = app.builder.selected_path.clone();
 
     match act {
-        Act::Back => {
-            let to = area(app);
-            app.go(to);
-        }
         Act::SelectNode(l, p) => {
             app.builder.selected_location = l;
             app.builder.selected_path = p;

@@ -23,8 +23,9 @@ use banada_core::{
 };
 use banada_ui::{
     self as kit,
-    buddy::{paint_buddy, Dressed},
-    sprite::Pose,
+    buddy::{paint_buddy, paint_stage, Dressed},
+    neon,
+    sprite::{Play, Pose},
     Item,
 };
 use eframe::egui::{self, vec2, RichText, Sense};
@@ -46,9 +47,13 @@ pub struct BuddiesUi {
     pots: Option<Result<Vec<PotLine>, Unreadable>>,
     /// Species claimed by signed-in friends, and how many there are.
     claimed: (usize, usize),
-    /// The friend whose give-or-take form is open, and what is in it.
+    /// The friend picked in the list: the one shown big.
+    selected: Option<String>,
+    /// The move asked of the big buddy, and when it began.
+    play: Option<(Play, f64)>,
+    /// The picked friend's give-or-take form, and what is in it.
     form: Option<(String, GiftForm)>,
-    /// The friend whose buddy is being edited.
+    /// The picked friend's buddy as the testing editor holds it.
     editing: Option<(String, EditForm)>,
     /// The last thing done, for the line under the header.
     said: Option<(bool, String)>,
@@ -206,9 +211,6 @@ fn claimed(app: &App) -> (usize, usize) {
 
 /// What was pressed, done after drawing.
 enum Action {
-    Open(String),
-    Edit(String),
-    Close,
     Send(String, Box<Gift>),
     Cancel(String, String),
     /// `true`: the igloos too.
@@ -226,14 +228,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let mut refresh = false;
     let mut action: Option<Action> = None;
     let ui_state = &mut app.buddies_ui;
-    let rows = ui_state.rows.as_deref().unwrap_or(&[]);
-    let form = &mut ui_state.form;
-    let editing = &mut ui_state.editing;
-    let said = &ui_state.said;
-    let wiping = &mut ui_state.wiping;
     let now = now();
-    let claimed = ui_state.claimed;
-    let pots = ui_state.pots.as_ref();
     let last = app.ws.as_ref().map(|ws| buddies::last_wipe(&usage::dir_for_site(&ws.site()))).unwrap_or_default();
 
     let status = (app.progress.clone(), app.status.clone(), app.busy.clone());
@@ -243,6 +238,27 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         return;
     }
     let mut to_things = false;
+
+    // Someone is always picked, and their forms are ready.
+    let rows = ui_state.rows.as_deref().unwrap_or(&[]);
+    let picked = rows.iter().position(|(r, _)| Some(&r.key) == ui_state.selected.as_ref()).or_else(|| (!rows.is_empty()).then_some(0));
+    if let Some((row, _)) = picked.map(|i| &rows[i]) {
+        ui_state.selected = Some(row.key.clone());
+        if ui_state.form.as_ref().is_none_or(|f| f.0 != row.key) {
+            ui_state.form = Some((row.key.clone(), GiftForm::new()));
+        }
+        if ui_state.editing.as_ref().is_none_or(|e| e.0 != row.key) {
+            ui_state.editing = EditForm::new(row).map(|f| (row.key.clone(), f));
+        }
+    }
+    let form = &mut ui_state.form;
+    let editing = &mut ui_state.editing;
+    let said = &ui_state.said;
+    let wiping = &mut ui_state.wiping;
+    let selected = &mut ui_state.selected;
+    let play = &mut ui_state.play;
+    let claimed = ui_state.claimed;
+    let pots = ui_state.pots.as_ref();
 
     layout::page(ui, "buddies", |ui| {
         refresh = layout::header(ui, "Buddies", "Everyone's buddy and igloo, and what you give them.", |ui| {
@@ -269,37 +285,73 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
         if let Some((ok, text)) = said {
             ui.label(RichText::new(text).color(if *ok { kit::pal::mint() } else { kit::pal::error() }));
         }
-        ui.add_space(8.0);
-        if rows.is_empty() {
-            ui.label(
-                RichText::new("No buddies yet. A friend's buddy shows up here once their Banada has written to the site.")
-                    .color(kit::pal::muted()),
-            );
-            ui.add_space(kit::BOARD_GAP);
-        }
-        // The one being given to or edited comes first, across the page.
-        let busy_key = form.as_ref().map(|f| f.0.clone()).or_else(|| editing.as_ref().map(|e| e.0.clone()));
-        let (first, rest): (Vec<usize>, Vec<usize>) = (0..rows.len()).partition(|&i| busy_key.as_ref() == Some(&rows[i].0.key));
-        let mut card = |ui: &mut egui::Ui, i: usize| {
-            let (row, name) = &rows[i];
-            ui.push_id(&row.key, |ui| {
-                if let Some(a) = buddy_card(ui, row, name, form, editing, now) {
-                    action = Some(a);
+        ui.add_space(12.0);
+
+        let parts = [neon::column(1.0, 0), neon::column(1.25, 1), neon::column(1.15, 1)];
+        neon::columns(ui, &parts, |ui, part| match part {
+            0 => {
+                layout::card(ui, "Everyone", |_| (), |ui| {
+                    if rows.is_empty() {
+                        neon::note(ui, "No buddies yet. A friend's buddy shows up here once their Banada has written to the site.");
+                    }
+                    for (row, name) in rows {
+                        if list_row(ui, row, name, selected.as_ref() == Some(&row.key)) {
+                            *selected = Some(row.key.clone());
+                            *play = None;
+                        }
+                    }
+                });
+                if let Some(pots) = pots {
+                    ui.add_space(neon::section_gap());
+                    village_card::draw(ui, pots);
                 }
-            });
-        };
-        for i in first {
-            card(ui, i);
-            ui.add_space(kit::BOARD_GAP);
-        }
-        kit::board(ui, 0.5, &kit::alternating(rest), card);
-        if let Some(pots) = pots {
-            village_card::draw(ui, pots);
-            ui.add_space(kit::BOARD_GAP);
-        }
-        if let Some(a) = wipe_card(ui, wiping, last, now) {
-            action = Some(a);
-        }
+                ui.add_space(neon::section_gap());
+                // Stays open while it is asking.
+                if wiping.is_some() {
+                    if let Some(a) = wipe_card(ui, wiping, last, now) {
+                        action = Some(a);
+                    }
+                } else {
+                    neon::fold(ui, "wipe", "Reset all buddies", "asks twice", false, |ui| {
+                        if let Some(a) = wipe_card(ui, wiping, last, now) {
+                            action = Some(a);
+                        }
+                    });
+                }
+            }
+            1 => {
+                if let Some((row, name)) = picked.map(|i| &rows[i]) {
+                    big_buddy(ui, row, name, play);
+                }
+            }
+            _ => {
+                let Some((row, _)) = picked.map(|i| &rows[i]) else { return };
+                ui.push_id(&row.key, |ui| {
+                    layout::card(ui, "Give or take", |_| (), |ui| {
+                        if let Some((_, f)) = form.as_mut() {
+                            if let Some(a) = gift_form(ui, &row.key, f) {
+                                action = Some(a);
+                            }
+                        }
+                        if let Some((_, f)) = editing.as_mut() {
+                            neon::fold(ui, "editor", "Testing tool: edit their buddy", "", false, |ui| {
+                                if let Some(gift) = buddy_editor::draw(ui, &row.key, f) {
+                                    action = Some(Action::Send(row.key.clone(), Box::new(gift)));
+                                }
+                            });
+                        }
+                    });
+                    if !row.gifts.is_empty() {
+                        ui.add_space(neon::section_gap());
+                        if let Some(a) = sent(ui, row, now) {
+                            action = Some(a);
+                        }
+                    }
+                    ui.add_space(neon::section_gap());
+                    about(ui, row, now);
+                });
+            }
+        });
     });
 
     let Some(ws) = &app.ws else { return };
@@ -307,12 +359,6 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui) {
     let state = &mut app.buddies_ui;
     state.things |= to_things;
     match action {
-        Some(Action::Open(key)) => (state.form, state.editing) = (Some((key, GiftForm::new())), None),
-        Some(Action::Edit(key)) => {
-            let row = state.rows.iter().flatten().find(|(r, _)| r.key == key);
-            (state.form, state.editing) = (None, row.and_then(|(r, _)| EditForm::new(r)).map(|f| (key, f)));
-        }
-        Some(Action::Close) => (state.form, state.editing) = (None, None),
         Some(Action::Send(key, gift)) => {
             let what = describe(&gift);
             state.said = Some(match buddies::send_gift(&dir, &key, *gift, now) {
@@ -360,7 +406,9 @@ type Status = (Option<String>, Option<(String, bool)>, Option<String>);
 fn draw_things(app: &mut App, ui: &mut egui::Ui, status: &Status) {
     let mut back = false;
     layout::page(ui, "buddies-things", |ui| {
-        layout::header(ui, "Buddies", "Your own things for the friends' Snow Market, without a release.", |_| ());
+        layout::header(ui, "Buddies", "Your own things for the friends' Snow Market, without a release.", |ui| {
+            crate::stall_card::publish_button(app, ui);
+        });
         crate::mods_page::status_line(ui, &status.0, &status.1, &status.2);
         back = views(ui, true);
         crate::stall_card::draw(app, ui);
@@ -368,129 +416,144 @@ fn draw_things(app: &mut App, ui: &mut egui::Ui, status: &Status) {
     app.buddies_ui.things &= !back;
 }
 
-fn buddy_card(
-    ui: &mut egui::Ui,
-    row: &Row,
-    name: &str,
-    form: &mut Option<(String, GiftForm)>,
-    editing: &mut Option<(String, EditForm)>,
-    now: u64,
-) -> Option<Action> {
+/// A friend in the list: their buddy small, their name and its name.
+fn list_row(ui: &mut egui::Ui, row: &Row, name: &str, selected: bool) -> bool {
+    let who = if name.is_empty() { "Not named yet" } else { name };
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, who));
+    let painter = ui.painter();
+    if selected {
+        painter.rect_filled(egui::Rect::from_min_size(rect.min + vec2(0.0, 8.0), vec2(3.0, rect.height() - 16.0)), 2, ACCENT);
+    }
+    if let Some(card) = &row.card {
+        let dressed = Dressed::from_card(card);
+        let size = 42.0 * dressed.relative_size();
+        paint_buddy(painter, &dressed, egui::pos2(rect.left() + 34.0, rect.bottom() - 6.0), size, Pose::default());
+    }
+    let color = if selected || response.hovered() { ACCENT } else { kit::pal::text() };
+    let x = rect.left() + 68.0;
+    painter.text(egui::pos2(x, rect.center().y - 9.0), egui::Align2::LEFT_CENTER, who, bold(14.0), color);
+    let line = match &row.card {
+        Some(card) => format!("{} · {}", card.name, card.buddy.species.label()),
+        None => "Buddy not shared".to_owned(),
+    };
+    painter.text(egui::pos2(x, rect.center().y + 11.0), egui::Align2::LEFT_CENTER, line, regular(12.5), kit::pal::muted());
+    painter.hline(rect.x_range(), rect.bottom(), egui::Stroke::new(1.0, kit::tokens::look().line_soft));
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// The picked friend's buddy, big and moving, as their Banada draws it.
+fn big_buddy(ui: &mut egui::Ui, row: &Row, name: &str, play: &mut Option<(Play, f64)>) {
+    neon::panel(ui, kit::pal::cyan(), |ui| {
+        let Some(card) = &row.card else {
+            neon::note(ui, "Usage is off in their Settings: their buddy isn't shared.");
+            return;
+        };
+        let who = if name.is_empty() { "Not named yet" } else { name };
+        ui.vertical_centered(|ui| {
+            ui.label(RichText::new(&card.name).font(bold(24.0)).color(kit::pal::warm_white()));
+            let stage = card.stage().name(card.buddy.species);
+            ui.label(RichText::new(format!("{who} · {} · {stage}", card.buddy.species.label())).color(kit::pal::text_body()));
+        });
+        let time = ui.input(|i| i.time);
+        // A hello or a hop ends by itself; sleep lasts.
+        if play.is_some_and(|(p, at)| p != Play::Sleep && time - at > 4.0) {
+            *play = None;
+        }
+        let height = (ui.available_width() * 0.85).clamp(260.0, 460.0);
+        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Say hello"));
+        if response.clicked() {
+            *play = Some((Play::Wave, time));
+        }
+        let mut dressed = Dressed::from_card(card);
+        // The auras are being redrawn: none until then.
+        dressed.buddy.aura = None;
+        let pose = Pose { play: play.map(|(p, at)| (p, time - at)), ..Pose::default() };
+        paint_stage(ui.painter(), &dressed, rect.center_bottom() - vec2(0.0, 14.0), height * 0.68, pose, Some(time));
+        response.on_hover_cursor(egui::CursorIcon::PointingHand);
+        if banada_ui::smooth::watched(ui.ctx()) {
+            banada_ui::smooth::next(ui.ctx());
+        }
+        ui.horizontal_wrapped(|ui| {
+            for (label, p) in [("Idle", None), ("Happy", Some(Play::Happy)), ("Wave", Some(Play::Wave)), ("Sleep", Some(Play::Sleep))] {
+                if kit::small_button(ui, label, true) {
+                    *play = p.map(|p| (p, time));
+                }
+            }
+        });
+    });
+}
+
+/// What was sent to them, the newest first.
+fn sent(ui: &mut egui::Ui, row: &Row, now: u64) -> Option<Action> {
     let mut action = None;
-    let open = form.as_ref().is_some_and(|(k, _)| *k == row.key);
-    let edits = editing.as_ref().is_some_and(|(k, _)| *k == row.key);
-    kit::card_frame().inner_margin(16).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = 6.0;
-        let ((), toggle) = kit::split_row_or_stack(
-            ui,
-            "buddy",
-            |ui| {
-                ui.horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(vec2(64.0, 64.0), Sense::hover());
-                    if let Some(card) = &row.card {
-                        let dressed = Dressed::from_card(card);
-                        let size = 56.0 * dressed.relative_size();
-                        paint_buddy(ui.painter(), &dressed, rect.center_bottom() - vec2(0.0, 2.0), size, Pose::default());
-                    }
-                    ui.add_space(10.0);
-                    ui.vertical(|ui| {
-                        let who = if name.is_empty() { "Not named yet".to_owned() } else { name.to_owned() };
-                        match &row.card {
-                            Some(card) => {
-                                ui.label(RichText::new(format!("{} · {who}", card.name)).font(bold(16.0)).color(kit::pal::text()));
-                                let stage = card.stage().name(card.buddy.species);
-                                ui.label(
-                                    RichText::new(format!(
-                                        "{} · {stage} · {} · best Snow Run {} m",
-                                        card.buddy.species.label(),
-                                        kit::plural(card.days as usize, "day"),
-                                        banada_ui::format::thousands(card.best)
-                                    ))
-                                    .color(kit::pal::text_body()),
-                                );
-                            }
-                            None => {
-                                ui.label(RichText::new(who).font(bold(16.0)).color(kit::pal::text()));
-                                ui.label(RichText::new("Usage is off in their Settings: their buddy isn't shared.").color(kit::pal::muted()));
-                            }
-                        }
-                        match &row.purse {
-                            Some(p) => {
-                                ui.label(RichText::new(purse_line(p)).color(kit::pal::text()));
-                                if !p.owned.is_empty() {
-                                    let owned: Vec<String> = p.owned.iter().map(|w| label(w)).collect();
-                                    ui.label(RichText::new(format!("Owns: {}", owned.join(", "))).color(kit::pal::text_body()));
-                                }
-                            }
-                            None => {
-                                ui.label(RichText::new("Igloo not known yet: their Banada is older than this page.").color(kit::pal::muted()));
-                            }
-                        }
-                        if row.visits > 0 {
-                            ui.label(RichText::new(format!("Had {} over so far", kit::plural(row.visits as usize, "visiting buddy"))).color(kit::pal::text_body()));
-                        }
-                        if !row.spot.is_empty() {
-                            ui.label(RichText::new(spot_line(&row.spot)).color(kit::pal::text_body()));
-                        }
-                        // Only friends who switched it on have one.
-                        if let Some(pc) = &row.pc {
-                            ui.label(RichText::new(pc_line(pc)).color(kit::pal::text_body()));
-                        }
-                        if let Some(r) = row.reroll {
-                            let text = if r.done {
-                                "Reroll: used.".to_owned()
-                            } else {
-                                format!("Reroll: choosing, {} is on offer and held for them.", r.offer.label())
-                            };
-                            ui.label(RichText::new(text).color(kit::pal::text_body()));
-                        }
-                        if row.last > 0 {
-                            ui.label(RichText::new(format!("Last change {}", usage::format_ago(row.last, now))).color(kit::pal::muted()));
-                        }
-                    });
-                });
-            },
-            |ui| {
-                let give = kit::small_button(ui, if open { "Close" } else { "Give or take" }, true);
-                let edit = kit::small_button(ui, if edits { "Close editor" } else { "Edit buddy" }, row.card.is_some());
-                (give, edit)
-            },
-        );
-        let (give, edit) = toggle;
-        if give {
-            action = Some(if open { Action::Close } else { Action::Open(row.key.clone()) });
-        }
-        if edit {
-            action = Some(if edits { Action::Close } else { Action::Edit(row.key.clone()) });
-        }
-        if let Some((_, f)) = form.as_mut().filter(|_| open) {
-            if let Some(a) = gift_form(ui, &row.key, f) {
-                action = Some(a);
-            }
-        }
-        if let Some((_, f)) = editing.as_mut().filter(|_| edits) {
-            if let Some(gift) = buddy_editor::draw(ui, &row.key, f) {
-                action = Some(Action::Send(row.key.clone(), Box::new(gift)));
-            }
-        }
-        if !row.gifts.is_empty() {
-            ui.add_space(8.0);
-            kit::mono_label(ui, "SENT", 11.0, kit::pal::muted(), 0.06);
-            for (gift, got) in row.gifts.iter().rev() {
-                ui.horizontal(|ui| {
-                    let (color, state) = if *got { (kit::pal::mint(), "arrived") } else { (kit::pal::amber(), "waiting") };
-                    ui.label(RichText::new(state).font(mono(12.0)).color(color));
-                    ui.label(RichText::new(describe(gift)).color(kit::pal::text_body()));
-                    ui.label(RichText::new(usage::format_ago(gift.made, now)).color(kit::pal::muted()));
-                    if !*got && kit::small_button(ui, "Take back", true) {
-                        action = Some(Action::Cancel(row.key.clone(), gift.id.clone()));
-                    }
-                });
-            }
+    layout::card(ui, "Sent", |_| (), |ui| {
+        for (gift, got) in row.gifts.iter().rev() {
+            ui.horizontal_wrapped(|ui| {
+                let (color, state) = if *got { (kit::pal::mint(), "arrived") } else { (kit::pal::amber(), "waiting") };
+                ui.label(RichText::new(state).font(mono(12.0)).color(color));
+                ui.label(RichText::new(describe(gift)).color(kit::pal::text_body()));
+                ui.label(RichText::new(usage::format_ago(gift.made, now)).color(kit::pal::muted()));
+                if !*got && kit::small_button(ui, "Take back", true) {
+                    action = Some(Action::Cancel(row.key.clone(), gift.id.clone()));
+                }
+            });
+            neon::rule(ui);
         }
     });
     action
+}
+
+/// Everything their Banada last told the site.
+fn about(ui: &mut egui::Ui, row: &Row, now: u64) {
+    layout::card(ui, "About", |_| (), |ui| {
+        let line = |ui: &mut egui::Ui, text: String, color: egui::Color32| {
+            ui.label(RichText::new(text).color(color));
+            neon::rule(ui);
+        };
+        if let Some(card) = &row.card {
+            let stage = card.stage().name(card.buddy.species);
+            let text = format!(
+                "{} · {stage} · {} · best Snow Run {} m",
+                card.buddy.species.label(),
+                kit::plural(card.days as usize, "day"),
+                banada_ui::format::thousands(card.best)
+            );
+            line(ui, text, kit::pal::text_body());
+        }
+        match &row.purse {
+            Some(p) => {
+                line(ui, purse_line(p), kit::pal::text());
+                if !p.owned.is_empty() {
+                    let owned: Vec<String> = p.owned.iter().map(|w| label(w)).collect();
+                    line(ui, format!("Owns: {}", owned.join(", ")), kit::pal::text_body());
+                }
+            }
+            None => line(ui, "Igloo not known yet: their Banada is older than this page.".to_owned(), kit::pal::muted()),
+        }
+        if row.visits > 0 {
+            line(ui, format!("Had {} over so far", kit::plural(row.visits as usize, "visiting buddy")), kit::pal::text_body());
+        }
+        if !row.spot.is_empty() {
+            line(ui, spot_line(&row.spot), kit::pal::text_body());
+        }
+        // Only friends who switched it on have one.
+        if let Some(pc) = &row.pc {
+            line(ui, pc_line(pc), kit::pal::text_body());
+        }
+        if let Some(r) = row.reroll {
+            let text = if r.done {
+                "Reroll: used.".to_owned()
+            } else {
+                format!("Reroll: choosing, {} is on offer and held for them.", r.offer.label())
+            };
+            line(ui, text, kit::pal::text_body());
+        }
+        if row.last > 0 {
+            line(ui, format!("Last change {}", usage::format_ago(row.last, now)), kit::pal::muted());
+        }
+    });
 }
 
 /// Big and red on purpose: it starts everyone over.
@@ -499,7 +562,7 @@ fn red_button(ui: &mut egui::Ui, label: &str) -> bool {
     let button = egui::Button::new(text).fill(kit::tokens::ERROR.gamma_multiply(0.55)).stroke(egui::Stroke::new(2.0, kit::tokens::ERROR));
     // Its bounce moves only the picture: where to press stays put.
     let (rect, _) = ui.allocate_exact_size(vec2(320.0, 56.0), egui::Sense::hover());
-    let response = ui.interact(rect, ui.id().with(label), egui::Sense::click());
+    let response = ui.interact(rect, ui.scope_id().with(label), egui::Sense::click());
     let lift = kit::bounce(ui, &response);
     ui.put(rect.translate(vec2(0.0, lift)), button.min_size(rect.size()).sense(egui::Sense::hover()));
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
@@ -508,7 +571,10 @@ fn red_button(ui: &mut egui::Ui, label: &str) -> bool {
 /// Start everyone over. It asks once more, since there is no undo.
 fn wipe_card(ui: &mut egui::Ui, wiping: &mut Option<bool>, last: Wipe, now: u64) -> Option<Action> {
     let mut action = None;
-    layout::card(ui, "Reset all buddies", |_| (), |ui| {
+    ui.scope(|ui| {
+        if wiping.is_some() {
+            kit::mono_label(ui, "RESET ALL BUDDIES", 12.0, kit::pal::error(), 0.14);
+        }
         ui.label(RichText::new("Everyone's buddy goes and they hatch again: new animal, name, aura, age and hats.").color(kit::pal::text_body()));
         if last.number > 0 {
             ui.label(RichText::new(format!("Last reset {}", usage::format_ago(last.at, now))).color(kit::pal::muted()));
@@ -573,7 +639,10 @@ fn gift_form(ui: &mut egui::Ui, key: &str, f: &mut GiftForm) -> Option<Action> {
         }
     });
     ui.add_space(8.0);
-    ui.label(RichText::new("Snow Market things (click to cycle: leave, give, take)").color(kit::pal::text_body()));
+    let chosen = f.things.iter().filter(|(_, t)| *t != Thing::Leave).count();
+    let note = if chosen == 0 { String::new() } else { format!("{chosen} picked") };
+    neon::fold(ui, "things", "Snow Market things", &note, false, |ui| {
+    ui.label(RichText::new("Click to cycle: leave, give, take.").color(kit::pal::text_body()));
     ui.horizontal_wrapped(|ui| {
         for (item, thing) in &mut f.things {
             let text = match thing {
@@ -595,6 +664,7 @@ fn gift_form(ui: &mut egui::Ui, key: &str, f: &mut GiftForm) -> Option<Action> {
                 };
             }
         }
+    });
     });
     ui.add_space(10.0);
     let gift = f.gift();

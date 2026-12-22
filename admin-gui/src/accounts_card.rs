@@ -14,13 +14,15 @@ use banada_admin::{
     mojang,
     usage::{self, Friend},
 };
-use banada_ui::{self as kit, portrait::Portraits, Tone};
+use banada_ui::{self as kit, neon, portrait::Portraits, Tone};
 use eframe::egui::{self, vec2, Align, Layout, RichText};
 
 use crate::{app::App, help, layout, theme::*};
 
 #[derive(Default)]
 pub struct AccountsUi {
+    /// The person opened beside the list.
+    selected: Option<String>,
     all: Accounts,
     /// The PCs' names.
     labels: BTreeMap<String, String>,
@@ -143,51 +145,79 @@ fn not_signed_in(all: &Accounts, access: &Access, labels: &BTreeMap<String, Stri
     access.ids.iter().filter(|id| all.of_device(id).is_none()).map(name).collect()
 }
 
-pub fn draw(ui: &mut egui::Ui, state: &mut AccountsUi, access: &Access, friends: &[Friend]) -> Option<Action> {
-    let mut action = None;
+/// Who signed in, to pick from, and who hasn't yet.
+pub fn list(ui: &mut egui::Ui, state: &mut AccountsUi, access: &Access) {
     if let Some(why) = &state.error {
         ui.label(RichText::new(format!("Can't show who signed in: {why}. Until it is fixed, nobody can sign in.")).color(kit::pal::error()));
+        return;
+    }
+    let accounts = &state.all.accounts;
+    if !state.selected.as_ref().is_some_and(|id| accounts.contains_key(id)) {
+        state.selected = accounts.keys().next().cloned();
+    }
+    for (id, account) in accounts {
+        let (color, tag) = if account.blocked {
+            (kit::pal::error(), ("blocked", kit::pal::error()))
+        } else if account.approved {
+            (kit::pal::mint(), ("let in", kit::pal::mint()))
+        } else {
+            (kit::pal::amber(), ("waiting", kit::pal::amber()))
+        };
+        let line = match account.minecraft.as_ref().and_then(|m| m.name.as_deref()) {
+            Some(name) => format!("{name} in Minecraft"),
+            None => "no Minecraft name yet".to_owned(),
+        };
+        let chosen = state.selected.as_ref() == Some(id);
+        if layout::rail_row(ui, color, &account.name(), &line, Some(tag), chosen).clicked() {
+            state.selected = Some(id.clone());
+        }
+        neon::rule(ui);
+    }
+    let waiting = not_signed_in(&state.all, access, &state.labels);
+    if !waiting.is_empty() {
+        neon::fold(ui, "not-signed-in", "Not signed in yet", &waiting.len().to_string(), false, |ui| {
+            ui.label(RichText::new(waiting.join(", ")).color(kit::pal::text_body()));
+            neon::note(ui, "Their Banada still works as before, until signing in is needed (Setup page).");
+        });
+    }
+}
+
+/// Everything about the person picked in the list.
+pub fn detail(ui: &mut egui::Ui, state: &mut AccountsUi, friends: &[Friend]) -> Option<Action> {
+    if state.error.is_some() {
         return None;
     }
+    let mut action = None;
+    let now = usage::now_secs();
+    let all = &state.all;
+    let (portraits, mc_names, names) = (&mut state.portraits, &mut state.mc_names, &mut state.names);
+    let (asking_for, minecraft, alike) = (&state.asking, state.minecraft.on, &state.alike);
+    let (id, account) = state.selected.as_ref().and_then(|id| all.accounts.get_key_value(id))?;
+    let typed = names.entry(id.clone()).or_insert_with(|| account.label.clone().unwrap_or_default());
+    let asking = asking_for.as_ref() == Some(id);
+    ui.spacing_mut().item_spacing.y = 8.0;
+    ui.push_id(id, |ui| {
+        if let Some(a) = person(ui, id, account, all, friends, now, asking, typed, portraits, minecraft, mc_names, alike.contains(id)) {
+            action = Some(a);
+        }
+    });
+    action
+}
+
+/// What signing in means, and the Minecraft whitelist.
+pub fn signing_in(ui: &mut egui::Ui, state: &AccountsUi) -> Option<Action> {
+    let mut action = None;
     layout::card(ui, "Signing in", |_| (), |ui| {
-        ui.label(RichText::new("Approving or blocking someone counts for all their PCs.").color(kit::pal::muted())).on_hover_text(
-            "Everyone who signed in with Discord. Whoever has the role you picked (Setup page) is approved without \
-             asking, for as long as they have it; approve anyone else here. \"Keep approved\" makes an approval \
-             yours, whatever their roles. Approval you remove stays removed until you approve them again.",
-        );
+        ui.add(egui::Label::new(RichText::new("Approving or blocking someone counts for all their PCs.").color(kit::pal::muted())).wrap())
+            .on_hover_text(
+                "Everyone who signed in with Discord. Whoever has the role you picked (Setup page) is approved without \
+                 asking, for as long as they have it; approve anyone else here. \"Keep approved\" makes an approval \
+                 yours, whatever their roles. Approval you remove stays removed until you approve them again.",
+            );
         if let Some(a) = minecraft_switch(ui, &state.minecraft, state.minecraft_problem.as_deref()) {
             action = Some(a);
         }
     });
-    ui.add_space(kit::BOARD_GAP);
-    let now = usage::now_secs();
-    let ids: Vec<&String> = state.all.accounts.keys().collect();
-    let cards = kit::alternating(0..ids.len());
-    let all = &state.all;
-    let (portraits, mc_names, names) = (&mut state.portraits, &mut state.mc_names, &mut state.names);
-    let (asking_for, minecraft, alike) = (&state.asking, state.minecraft.on, &state.alike);
-    kit::board(ui, 0.5, &cards, |ui, n| {
-        let id = ids[n];
-        let account = &all.accounts[id];
-        let typed = names.entry(id.clone()).or_insert_with(|| account.label.clone().unwrap_or_default());
-        let asking = asking_for.as_ref() == Some(id);
-        kit::card_frame().inner_margin(16).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = 6.0;
-            ui.push_id(id, |ui| {
-                if let Some(a) = person(ui, id, account, all, friends, now, asking, typed, portraits, minecraft, mc_names, alike.contains(id)) {
-                    action = Some(a);
-                }
-            });
-        });
-    });
-    let waiting = not_signed_in(&state.all, access, &state.labels);
-    if !waiting.is_empty() {
-        layout::card(ui, &format!("Not signed in yet ({})", waiting.len()), |_| (), |ui| {
-            ui.label(RichText::new(waiting.join(", ")).color(kit::pal::text_body()));
-            ui.label(RichText::new("Their Banada still works as before, until signing in is needed (Setup page).").color(kit::pal::muted()));
-        });
-    }
     action
 }
 
@@ -196,7 +226,7 @@ fn minecraft_switch(ui: &mut egui::Ui, settings: &McSettings, problem: Option<&s
     let mut action = None;
     ui.add_space(10.0);
     let folder = settings.server.as_ref().map(|p| p.display().to_string());
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         let mut on = settings.on;
         if ui.add_enabled(folder.is_some(), egui::Checkbox::new(&mut on, "Whitelist friends on my Minecraft server")).changed() {
             action = Some(Action::Minecraft(on));
@@ -521,6 +551,13 @@ mod tests {
     use super::*;
     use banada_admin::accounts::{heard, sign_in, ChosenRole, Heard, Profile};
 
+    /// The page's three columns, one under the other.
+    fn draw(ui: &mut egui::Ui, state: &mut AccountsUi, access: &Access, friends: &[Friend]) -> Option<Action> {
+        list(ui, state, access);
+        let detail = detail(ui, state, friends);
+        detail.or(signing_in(ui, state))
+    }
+
     /// Draw the card without a window; `press` clicks that button.
     fn show(state: &mut AccountsUi, access: &Access, press: Option<&str>) -> (Vec<String>, Option<Action>) {
         let ctx = egui::Context::default();
@@ -574,7 +611,7 @@ mod tests {
         let (texts, _) = show(&mut state, &access, None);
         let has = |words: &str| texts.iter().any(|t| t.contains(words));
         assert!(has("sammy (@sam) on discord") && has("waiting") && has("not in your server"), "{texts:?}");
-        assert!(has("not signed in yet (1)") && has("signed in"));
+        assert!(has("not signed in yet") && has("signed in"));
         assert!(has("not named by you") && !has(help::SAME_NAME));
         state.alike.insert("1000001".to_owned());
         assert!(show(&mut state, &access, None).0.iter().any(|t| t.contains(help::SAME_NAME)));

@@ -1,6 +1,6 @@
 """The rigged buddies (GLB, from scripts/rig_all.py) into ui/models/: `python3 scripts/pack_buddies.py <folder of .glb>`.
 
-One file per species with all its ages. Numbers are rounded and stored as steps from the one before, then
+One file per species with all its ages. Only the species and ages in the folder are replaced. Numbers are rounded and stored as steps from the one before, then
 everything is deflated: about a third of what the GLB files take. `ui/src/model_files.rs` turns it back into GLB.
 Needs numpy."""
 import collections, glob, json, os, re, struct, sys, zlib
@@ -59,20 +59,26 @@ def packed_glb(g, d):
     return struct.pack('<II', len(j), len(parts)) + j + b''.join(parts)
 
 
+def ages_in(path):
+    """Each age already in a packed file: its bytes, and how many they are unpacked."""
+    if not os.path.exists(path): return [(b'', 0)] * 4
+    b = open(path, 'rb').read(); n = struct.unpack('<8I', b[:32]); at = 32; out = []
+    for small, big in zip(n[::2], n[1::2]): out.append((b[at:at + small], big)); at += small
+    return out
+
+
 def main(folder):
     ages = collections.defaultdict(dict)
     for f in sorted(glob.glob(os.path.join(folder, '*.glb'))):
         name, _, age = re.fullmatch(r'(\w+?)(-(fledgling|grown|elder))?\.glb', os.path.basename(f)).groups()
         ages[name][age or 'hatchling'] = packed(f)
-    for f in glob.glob(os.path.join(OUT, '*.buddy')):
-        if not f.endswith('worn.buddy'): os.remove(f)   # that one is wear_buddies.py's
     total = 0
     for name, by_age in ages.items():
         # Each age by itself, so that only the one shown is unpacked.
-        small = [zlib.compress(by_age[a], 9) if a in by_age else b'' for a in AGES]
-        big = [len(by_age.get(a, b'')) for a in AGES]
+        out = os.path.join(OUT, name + '.buddy'); kept = ages_in(out)
+        small, big = zip(*[(zlib.compress(by_age[a], 9), len(by_age[a])) if a in by_age else kept[i] for i, a in enumerate(AGES)])
         body = struct.pack('<8I', *[x for pair in zip(map(len, small), big) for x in pair]) + b''.join(small)
-        open(os.path.join(OUT, name + '.buddy'), 'wb').write(body); total += len(body)
+        open(out, 'wb').write(body); total += len(body)
     print(len(ages), 'species,', sum(map(len, ages.values())), 'models,', round(total / 1e6, 1), 'MB')
 
 

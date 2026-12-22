@@ -19,6 +19,8 @@ Semantic Versioning.
 
 ### Changed
 
+- The rest of Banada has the new look: pages use two columns on a wide screen, corners are softly rounded, and buttons have more room around them.
+- Your shell total rolls like a counter: it climbs as shells come in and rolls down when you spend.
 - Banada Admin: pages rise in as you open them, buttons hop when pressed, and finished jobs fade in.
 
 ### Added
@@ -54,6 +56,10 @@ Semantic Versioning.
   Hunter as its foreman. The story has its own tab.
 - **Less scrolling:** Banada opens bigger where your screen allows, remembers the size you make it, and uses the
   room of a wide screen.
+
+### Changed
+- **Friends' cards** are full profiles now: a big buddy that waves, their level, what they're up to,
+  trophies, achievements and best games. The PC is one line you can open.
 
 ### Behind the scenes
 - Banada Bot can answer a friend as their buddy when they mention it. Off until the owner turns it on in Discord.

@@ -134,6 +134,12 @@ fn scrolled(ctx: &egui::Context) -> Option<Change> {
 /// `room` is what the page needs: [`ROOM`] unless it is a fixed one.
 /// Returns the new choice when one of them changed it, to be saved.
 pub fn update(ctx: &egui::Context, chosen: Zoom, room: Vec2) -> Option<Zoom> {
+    update_scaled(ctx, chosen, room, 1.0)
+}
+
+/// `update`, drawing everything `boost` times bigger than chosen (a very wide
+/// screen).
+pub fn update_scaled(ctx: &egui::Context, chosen: Zoom, room: Vec2, boost: f32) -> Option<Zoom> {
     let now = ctx.zoom_factor();
     let size = ctx.content_rect().size() * now;
     // Minimized or not laid out yet: leave it be.
@@ -141,8 +147,9 @@ pub fn update(ctx: &egui::Context, chosen: Zoom, room: Vec2) -> Option<Zoom> {
         return None;
     }
     let key = pressed(ctx).or_else(|| scrolled(ctx));
+    let size = size / boost;
     let new = key.map_or(chosen, |change| changed(chosen, change, chosen.fit(size, room)));
-    let factor = new.fit(size, room);
+    let factor = new.fit(size, room) * boost;
     if (factor - now).abs() > 0.005 {
         ctx.set_zoom_factor(factor);
     }
