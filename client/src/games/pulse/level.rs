@@ -19,6 +19,7 @@
 
 use std::sync::OnceLock;
 
+use super::tune::{note, scale, Echo, Kit, Tune};
 use super::world::{World, BLOCK, CELL};
 
 /// Cells in a bar, and in a group.
@@ -42,25 +43,14 @@ pub enum Thing {
     Gate(f32, f32),
 }
 
-#[derive(Clone, PartialEq, Debug)]
-pub struct Tune {
-    name: String,
-    /// One chord per bar: root and thirds as semitones from the key's note.
-    pub chords: Vec<[i32; 3]>,
-    /// One character per cell.
-    pub lead: Vec<u8>,
-    /// One bar each, played in every bar.
-    pub bass: Vec<u8>,
-    pub drum: Vec<u8>,
-    pub arp: Vec<u8>,
-}
-
 pub struct Night {
     pub name: String,
     pub bpm: f32,
-    /// The key's note as a MIDI number, and whether it is a minor key.
+    /// The key's note as a MIDI number, and the steps of its scale.
     pub key: i32,
-    pub minor: bool,
+    pub scale: [i32; 7],
+    /// The room and the echo the whole Night is played in.
+    pub echo: Echo,
     pub ground: Vec<Ground>,
     /// By tick, in order.
     pub things: Vec<(u32, Thing)>,
@@ -112,9 +102,9 @@ fn played(text: &str) -> u32 {
         Some(("bpm" | "gaps" | "ice" | "top" | "tap" | "prl", _)) => Some(line),
         Some(_) => None,
         // A group. What it plays after a `:` is only music.
-        None => line.split(':').next().filter(|l| !l.is_empty() && !l.starts_with('#')),
+        None => line.split(':').next().filter(|l| !l.is_empty() && !l.starts_with('#') && !Tune::knows(l)),
     });
-    fnv(lines.flat_map(|l| l.bytes().chain([b'\n'])))
+    fnv(lines.flat_map(|l| l.bytes().chain(*b"\n")))
 }
 
 /// The six Nights as first released: (their lanes, the version their runs were
@@ -132,38 +122,6 @@ const FIRST_VERSIONS: [(u32, u32); 6] = [
 fn version(text: &str) -> u32 {
     let lanes = played(text);
     FIRST_VERSIONS.iter().find(|v| v.0 == lanes).map_or(lanes, |v| v.1)
-}
-
-/// Semitones of a scale's steps.
-pub fn scale(minor: bool) -> [i32; 7] {
-    if minor { [0, 2, 3, 5, 7, 8, 10] } else { [0, 2, 4, 5, 7, 9, 11] }
-}
-
-fn note(name: &str) -> Option<i32> {
-    let mut letters = name.chars();
-    let base = match letters.next()? {
-        'C' => 0,
-        'D' => 2,
-        'E' => 4,
-        'F' => 5,
-        'G' => 7,
-        'A' => 9,
-        'B' => 11,
-        _ => return None,
-    };
-    match letters.next() {
-        None => Some(base),
-        Some('#') => Some(base + 1),
-        Some('b') => Some(base - 1),
-        _ => None,
-    }
-}
-
-/// "Am", "F", "C#m" as semitones above `key`.
-fn chord(name: &str, key: i32) -> Option<[i32; 3]> {
-    let (root, minor) = name.strip_suffix('m').map_or((name, false), |r| (r, true));
-    let root = (note(root)? - key).rem_euclid(12);
-    Some([root, root + if minor { 3 } else { 4 }, root + 7])
 }
 
 /// Four bars split by `|`, as one string of cells.
@@ -189,7 +147,8 @@ impl Night {
             name: String::new(),
             bpm: 0.0,
             key: 57,
-            minor: true,
+            scale: scale("minor").unwrap_or_default(),
+            echo: Echo::default(),
             ground: vec![],
             things: vec![],
             cues: vec![],
@@ -203,6 +162,7 @@ impl Night {
         let mut gaps = [130.0, 140.0];
         let mut all = Lanes::default();
         let mut in_tune = false;
+        let mut kit = Kit::default();
         for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
             let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
             let rest = rest.trim();
@@ -214,7 +174,7 @@ impl Night {
                     let (name, kind) = rest.split_once(' ').ok_or_else(bad)?;
                     // Between G below and F sharp above middle C's A.
                     night.key = 55 + (note(name).ok_or_else(bad)? - 7).rem_euclid(12);
-                    night.minor = kind == "minor";
+                    night.scale = scale(kind).ok_or_else(bad)?;
                 }
                 "gaps" => {
                     let both: Vec<f32> = rest.split(' ').filter_map(|g| g.parse().ok()).collect();
@@ -222,31 +182,13 @@ impl Night {
                 }
                 "tune" => {
                     in_tune = true;
-                    let rest_bar = vec![b'.'; BAR];
-                    night.tunes.push(Tune {
-                        name: rest.to_owned(),
-                        chords: vec![],
-                        lead: vec![b'.'; GROUP],
-                        bass: rest_bar.clone(),
-                        drum: rest_bar.clone(),
-                        arp: rest_bar,
-                    });
+                    night.tunes.push(Tune::new(rest, kit));
                 }
-                "chords" | "lead" | "bass" | "drum" | "arp" if in_tune => {
+                "kit" if !in_tune => kit.read(rest).ok_or_else(bad)?,
+                "swing" | "echo" | "reverb" if !in_tune => night.echo.read(word, rest).ok_or_else(bad)?,
+                word if in_tune && Tune::knows(word) => {
                     let key = night.key;
-                    let tune = night.tunes.last_mut().ok_or_else(bad)?;
-                    match word {
-                        "chords" => {
-                            tune.chords = rest.split(' ').map(|c| chord(c, key)).collect::<Option<_>>().ok_or_else(bad)?;
-                            if tune.chords.len() != 4 {
-                                return Err(bad());
-                            }
-                        }
-                        "lead" => tune.lead = lane(rest, 4)?,
-                        "bass" => tune.bass = lane(rest, 1)?,
-                        "drum" => tune.drum = lane(rest, 1)?,
-                        _ => tune.arp = lane(rest, 1)?,
-                    }
+                    night.tunes.last_mut().ok_or_else(bad)?.read(word, rest, key).ok_or_else(bad)?;
                 }
                 "ice" | "top" | "tap" | "prl" => {
                     let cells = lane(rest, 4)?;
@@ -261,6 +203,8 @@ impl Night {
                 }
                 name if rest.is_empty() => {
                     in_tune = false;
+                    // `A:intro` is group A played with the tune "intro".
+                    let name = name.split_once(':').map_or(name, |n| n.1);
                     let tune = night.tunes.iter().position(|t| t.name == name).ok_or_else(bad)?;
                     night.song.push(tune);
                     let cells = night.song.len() * GROUP;

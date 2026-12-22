@@ -3,6 +3,7 @@
 
 pub mod level;
 pub mod synth;
+pub mod tune;
 #[cfg(test)]
 mod tests;
 pub mod world;
