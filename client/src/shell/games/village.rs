@@ -170,7 +170,7 @@ fn goal_card(ui: &mut egui::Ui, goal: Goal, news: &GoalNews, on: bool, desk: &mu
                 if outlined(ui, &words, &format!("Give a share to {}, {} shells", goal.label(), price.words()), can) && desk.village.share(desk.igloo) {
                     ui.ctx().request_repaint();
                 }
-                muted(ui, &format!("A share is a day of your village's income. You've given {} of {SHARES_EACH}.", news.mine.min(SHARES_EACH)));
+                muted(ui, &format!("A share is 24 hours of your village's work. You've given {} of {SHARES_EACH}.", news.mine.min(SHARES_EACH)));
                 let save = desk.igloo.get();
                 if let Some(words) = desk.village.share_status(save) {
                     let color = if words == Note::Shared.words() { kit::pal::mint() } else { kit::pal::muted() };
