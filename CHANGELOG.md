@@ -11,6 +11,7 @@ Semantic Versioning.
 - **Copy a result:** copy a Thaw & Order ruling, a game room result or a Hold'em result and paste it wherever you like.
 - **Tonight at Igloo 21:** the table says how many shells you're up or down today.
 - **Welcome back:** after two weeks or more away, Home sums up what came in, in one place.
+- **Credits:** Settings has a new Credits tab with the four who made Banada, and the font licences.
 - **Legend badges:** your level now has a badge of its own: a beast for every prestige, in a frame that goes from
   cracked ice to iron, steel and burning gold as you climb.
 - **Ranks:** buddies have military ranks, by the kind of animal and the level. Where there is room, a friend's

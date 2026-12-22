@@ -7,6 +7,7 @@ mod buddy;
 mod games;
 mod help_bar;
 mod check_page;
+mod credits;
 mod home;
 mod optins_page;
 mod player;
