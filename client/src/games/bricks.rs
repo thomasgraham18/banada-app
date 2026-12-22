@@ -48,18 +48,13 @@ pub const GUESTS: usize = 10;
 const GUEST_SHELLS: u32 = 20;
 /// Pages in Mr. Walrus's ledger; each doubles what the village earns.
 pub const PAGES: u32 = 191;
-#[cfg_attr(not(test), allow(dead_code))]
 /// Page `k` (from 0) costs `PAGE_BASE * (PAGE_UP / 100)^k`.
 const PAGE_BASE: u64 = 300_000_000;
-#[cfg_attr(not(test), allow(dead_code))]
 const PAGE_UP: u32 = 214;
-#[cfg_attr(not(test), allow(dead_code))]
 /// The village works this long before a page can be signed: the first, what
 /// each later one adds, and the most.
 const PAGE_FIRST_MS: u64 = 4 * HOUR * 1_000;
-#[cfg_attr(not(test), allow(dead_code))]
 const PAGE_ADDS_MS: u64 = HOUR * 1_500;
-#[cfg_attr(not(test), allow(dead_code))]
 const PAGE_MOST_MS: u64 = 40 * HOUR * 1_000;
 /// From this Night on the landmarks cost the same.
 const DEAREST_NIGHT: u32 = 23;
@@ -291,6 +286,8 @@ pub struct BrickSave {
     /// (`from_bricks`), never written again.
     #[serde(rename = "bricks", skip_serializing)]
     pub bricks_before: Option<u64>,
+    /// What those bricks came to, until the player has read the note about it.
+    pub walrus_bought: Shells,
     /// Work not yet a whole shell (see `SHELL`).
     pub carry: u64,
     /// How many of each `Crew`.
@@ -425,7 +422,6 @@ pub fn doublings(n: u32) -> u32 {
     u32::from(n >= 25) + u32::from(n >= 50) + u32::from(n >= 100) + n.saturating_sub(100) / 100
 }
 
-#[cfg_attr(not(test), allow(dead_code))] // the screens of the next step
 /// How many more of a kind until it doubles again.
 pub fn to_next_doubling(save: &BrickSave, crew: Crew) -> u32 {
     let n = save.count(crew);
@@ -470,7 +466,6 @@ pub fn crew_price_for(save: &BrickSave, crew: Crew, k: u32) -> Shells {
     if n < k { Shells::MAX } else { sum }
 }
 
-#[cfg_attr(not(test), allow(dead_code))] // the screens of the next step
 /// How many of a kind the purse affords.
 pub fn most(save: &IglooSave, crew: Crew) -> u32 {
     if !crew_shows(save, crew) {
@@ -538,7 +533,6 @@ pub fn rate(save: &IglooSave, visitors: usize, flurry: bool) -> Shells {
     thousandths(save, visitors).part(if flurry { 2 } else { 1 }, 1_000)
 }
 
-#[cfg_attr(not(test), allow(dead_code))] // the screens of the next step
 /// The base rate for `minutes`.
 pub fn minutes_of_work(save: &IglooSave, minutes: u64) -> Shells {
     thousandths(save, 0).part(minutes, 1_000)
@@ -568,9 +562,20 @@ fn doubled(n: Shells, times: u32) -> Shells {
 /// Shells a minute, in thousandths: the crew, doubled by each page, then a
 /// percentage for stars and visitors, then a tenth more for each prestige.
 fn thousandths(save: &IglooSave, visitors: usize) -> Shells {
+    boosted(save, crew_sum(&save.bricks), visitors)
+}
+
+fn boosted(save: &IglooSave, made: Shells, visitors: usize) -> Shells {
     let b = &save.bricks;
     let percent = 100 + STAR_PERCENT * u64::from(b.stars) + VISITOR_PERCENT * visitors.min(GUESTS) as u64;
-    doubled(crew_sum(b), b.pages.min(PAGES)).times(percent).times(10 + u64::from(save.rank.prestige()))
+    doubled(made, b.pages.min(PAGES)).times(percent).times(10 + u64::from(save.rank.prestige()))
+}
+
+/// What a kind brings a minute right now, with everything that counts. With
+/// none hired yet, what one would bring.
+pub fn rate_of(save: &IglooSave, crew: Crew, visitors: usize, flurry: bool) -> Shells {
+    let made = if save.bricks.count(crew) == 0 { Shells::from(crew.rate()) } else { crew_rate(&save.bricks, crew) };
+    boosted(save, made, visitors).part(if flurry { 2 } else { 1 }, 1_000)
 }
 
 // ----------------------------------------------------------------- Shells ---
@@ -628,6 +633,7 @@ pub fn work(save: &mut IglooSave, ms: u64, flurry_ms: u64, visitors: usize) -> G
 pub(super) fn from_bricks(save: &mut IglooSave) {
     let Some(bricks) = save.bricks.bricks_before.take() else { return };
     save.shells += Shells::from(bricks);
+    save.bricks.walrus_bought += Shells::from(bricks);
     save.bricks.carry = (save.bricks.carry % BRICK_BEFORE) * (SHELL / BRICK_BEFORE);
     // `replays` counted shells then, and counts paid replays now.
     save.today.replays = save.today.replays.div_ceil(economy::REPLAY);
@@ -842,7 +848,6 @@ pub fn wave(save: &mut IglooSave) -> Option<Gain> {
 
 // ---------------------------------------------------------------- Ledger ---
 
-#[cfg_attr(not(test), allow(dead_code))] // the screens of the next step
 /// Can the next page of the ledger be signed?
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Ready {
@@ -855,12 +860,10 @@ pub enum Ready {
     Full,
 }
 
-#[cfg_attr(not(test), allow(dead_code))] // the screens of the next step
 pub fn page_price(save: &BrickSave) -> Shells {
     grown(PAGE_BASE, PAGE_UP, save.pages.min(PAGES), 0)
 }
 
-#[cfg_attr(not(test), allow(dead_code))] // the screens of the next step
 pub fn page_ready(save: &IglooSave) -> Ready {
     let b = &save.bricks;
     if b.pages >= PAGES {
@@ -877,7 +880,6 @@ pub fn page_ready(save: &IglooSave) -> Ready {
     }
 }
 
-#[cfg_attr(not(test), allow(dead_code))] // the screens of the next step
 /// Sign the next page: everything the village earns doubles.
 pub fn sign_page(save: &mut IglooSave) -> bool {
     if page_ready(save) != Ready::Yes || !save.shells.pay(page_price(&save.bricks)) {

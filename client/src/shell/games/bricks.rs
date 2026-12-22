@@ -51,6 +51,34 @@ enum Showing {
     Globes,
 }
 
+/// How many one press hires.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+enum Many {
+    #[default]
+    One,
+    Ten,
+    /// Up to where the kind next doubles.
+    Next,
+    Max,
+}
+
+impl Many {
+    const ALL: [Many; 4] = [Many::One, Many::Ten, Many::Next, Many::Max];
+
+    /// How many of `crew` a press hires, and what they cost together
+    /// (`Shells::MAX`: they can't be had). `Max` with nothing affordable
+    /// says what one would cost.
+    fn batch(self, save: &IglooSave, crew: Crew) -> (u32, Shells) {
+        let k = match self {
+            Many::One => 1,
+            Many::Ten => 10,
+            Many::Next => rules::to_next_doubling(&save.bricks, crew),
+            Many::Max => rules::most(save, crew).max(1),
+        };
+        (k, rules::crew_price_for(&save.bricks, crew, k))
+    }
+}
+
 /// What the "While you were away" card says.
 struct Card {
     away: Away,
@@ -60,6 +88,8 @@ struct Card {
 #[derive(Default)]
 pub struct Bricks {
     side: Side,
+    /// Kept until Banada closes.
+    many: Many,
     showing: Showing,
     card: Option<Card>,
     flurry: Flurry,
@@ -172,6 +202,7 @@ impl Bricks {
         egui::CentralPanel::default().frame(page_frame()).show(ui, |ui| {
             kit::page_scroll(ui, |ui| {
                 nav = self.top(ui, desk, friends);
+                bought_note(ui, desk);
                 if self.card.is_some() {
                     self.away_card(ui, desk, friends);
                 } else {
@@ -225,6 +256,8 @@ impl Bricks {
                 self.village(ui, desk, friends);
                 ui.add_space(space::M);
                 self.tapping(ui, desk);
+                ui.add_space(space::M);
+                ledger(ui, desk);
             });
             if beside {
                 ui.add_space(space::L);
@@ -530,7 +563,7 @@ impl Bricks {
         });
         kit::divider(ui);
         match self.side {
-            Side::Crew => self.crew(ui, desk),
+            Side::Crew => self.crew(ui, desk, friends),
             Side::Tools => tools(ui, desk),
             Side::Village => self.landmarks(ui, desk, friends),
         }
@@ -538,20 +571,33 @@ impl Bricks {
         ui.label(RichText::new("Everything here is paid in shells.").font(text(12.0)).color(kit::pal::muted()));
     }
 
-    fn crew(&mut self, ui: &mut egui::Ui, desk: &mut Desk) {
+    fn crew(&mut self, ui: &mut egui::Ui, desk: &mut Desk, friends: &[Friend]) {
+        ui.add_space(space::S);
+        let labels = ["×1", "×10", "Next doubling", "Max"];
+        let chosen = Many::ALL.iter().position(|m| *m == self.many).unwrap_or(0);
+        if let Some(i) = kit::segmented(ui, labels, chosen, [kit::accent(); 4], true) {
+            self.many = Many::ALL[i];
+        }
+        ui.add_space(space::XS);
         let save = desk.igloo.get().clone();
+        let (visitors, flurry) = (rules::visitors(&save, friends).len(), self.flurry.on());
         for (crew, icon) in Crew::ALL.into_iter().zip([Icon::Snowman, Icon::Lemmings, Icon::Sled, Icon::Saw, Icon::Walrus, Icon::Kiln]) {
             if !rules::crew_shows(&save, crew) {
                 continue;
             }
-            let price = rules::crew_price(&save.bricks, crew);
+            let (k, price) = self.many.batch(&save, crew);
             let n = save.bricks.count(crew);
-            let rate = if n == 0 { format!("{} / min each", Shells::from(crew.rate()).words()) } else { format!("{} / min", rules::crew_rate(&save.bricks, crew).words()) };
+            let each = if n == 0 { " each" } else { "" };
+            let rate = format!("{} / min{each}", rules::rate_of(&save, crew, visitors, flurry).words());
             let owned = if n > 0 { format!("×{}", Shells::from(n).words()) } else { String::new() };
-            let can = save.shells >= price;
-            let row = Row { icon, name: crew.label(), owned: &owned, note: &rate, price: Some(price), can };
+            let can = price < Shells::MAX && save.shells >= price;
+            let batch = match self.many {
+                Many::Next => format!("+{k} to {}", n.saturating_add(k)),
+                _ => format!("×{k}"),
+            };
+            let row = Row { icon, name: crew.label(), owned: &owned, note: &rate, batch: &batch, price: Some(price), can };
             if row.show(ui, "Hire").on_hover_text(crew.about()).clicked() && can {
-                desk.igloo.update(|s| rules::hire(s, crew, 1, now_secs()));
+                desk.igloo.update(|s| rules::hire(s, crew, k, now_secs()));
             }
         }
     }
@@ -872,6 +918,65 @@ fn footer(ui: &mut egui::Ui, desk: &Desk, friends: &[Friend]) {
     });
 }
 
+/// Said once, to a save from when bricks were their own money.
+fn bought_note(ui: &mut egui::Ui, desk: &mut Desk) {
+    let bought = desk.igloo.get().bricks.walrus_bought;
+    if bought.is_zero() {
+        return;
+    }
+    let mut close = false;
+    kit::card(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(format!("Mr. Walrus bought all your bricks: {}.", bought.count())).font(text(14.0)).color(kit::pal::warm_white()));
+            close = kit::small_button(ui, "Close", true);
+        });
+    });
+    ui.add_space(space::M);
+    if close {
+        desk.igloo.update(|s| s.bricks.walrus_bought = Shells::ZERO);
+    }
+}
+
+/// Mr. Walrus's ledger: the next page, and whether it can be signed.
+fn ledger(ui: &mut egui::Ui, desk: &mut Desk) {
+    let save = desk.igloo.get();
+    let pages = save.bricks.pages.min(rules::PAGES);
+    let ready = rules::page_ready(save);
+    let price = rules::page_price(&save.bricks);
+    let mut sign = false;
+    kit::card(ui, |ui| {
+        let words = |ui: &mut egui::Ui, words: &str, color: Color32| {
+            ui.label(RichText::new(words).font(text(14.0)).color(color));
+        };
+        kit::split_row(
+            ui,
+            |ui| kit::mono_label(ui, "Mr. Walrus's ledger", 11.0, kit::pal::amber(), 0.18),
+            |ui| kit::mono_label(ui, &format!("Page {} of {}", (pages + 1).min(rules::PAGES), rules::PAGES), 11.0, kit::pal::muted(), 0.12),
+        );
+        if ready == rules::Ready::Full {
+            words(ui, "The ledger is full.", kit::pal::warm_white());
+            return;
+        }
+        words(ui, "Everything the village earns doubles.", kit::pal::warm_white());
+        match ready {
+            rules::Ready::No { hours_left, .. } => {
+                words(ui, &format!("Mr. Walrus is still reading. Ready after {} of village work.", kit::plural(hours_left as usize, "more hour")), kit::pal::text());
+                words(ui, &format!("Hours count while you have crew, with Banada closed too (up to {} h at a time).", rules::away_cap(&save.bricks) / 3600), kit::pal::muted());
+                words(ui, &format!("Price: {}", price.count()), kit::pal::muted());
+            }
+            ready => {
+                if let rules::Ready::Short(short) = ready {
+                    words(ui, &format!("{} more needed.", short.count()), kit::pal::muted());
+                }
+                sign = kit::secondary_button(ui, &format!("Sign · {}", price.count()), ready == rules::Ready::Yes);
+            }
+        }
+    });
+    if sign {
+        desk.igloo.update(rules::sign_page);
+    }
+}
+
 fn tools(ui: &mut egui::Ui, desk: &mut Desk) {
     let save = desk.igloo.get().clone();
     for (tool, icon) in Tool::ALL.into_iter().zip([Icon::Mitten, Icon::Pick]) {
@@ -887,7 +992,7 @@ fn tools(ui: &mut egui::Ui, desk: &mut Desk) {
             "As good as it gets".to_owned()
         };
         let can = price.is_some_and(|p| save.shells >= p);
-        let row = Row { icon, name: tool.label(), owned: &owned, note: &note, price, can };
+        let row = Row { icon, name: tool.label(), owned: &owned, note: &note, batch: "", price, can };
         if row.show(ui, "Buy").clicked() && can {
             desk.igloo.update(|s| rules::buy_tool(s, tool));
         }
@@ -900,6 +1005,8 @@ struct Row<'a> {
     name: &'a str,
     owned: &'a str,
     note: &'a str,
+    /// How many the price is for, over it. "" for one thing.
+    batch: &'a str,
     price: Option<Shells>,
     can: bool,
 }
@@ -921,8 +1028,10 @@ impl Row<'_> {
         kit::paint::text_elided(painter, pos2(left, rect.top() + 36.0), self.note, mono(10.5), color, button.left() - left - 6.0);
         match self.price {
             Some(price) => {
-                draw_price(painter, button, &fits(price), self.can, response.hovered());
-                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, self.can, format!("{verb} {} for {} shells", self.name, price.words())));
+                let words = if price == Shells::MAX { "Too many".to_owned() } else { fits(price) };
+                draw_price(painter, button, self.batch, &words, self.can, response.hovered());
+                let many = if self.batch.is_empty() { String::new() } else { format!(" {}", self.batch) };
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, self.can, format!("{verb} {}{many} for {words} shells", self.name)));
                 if self.can { response.on_hover_cursor(CursorIcon::PointingHand) } else { response }
             }
             None => response,
@@ -930,7 +1039,7 @@ impl Row<'_> {
     }
 }
 
-fn draw_price(painter: &Painter, rect: Rect, words: &str, can: bool, hovered: bool) {
+fn draw_price(painter: &Painter, rect: Rect, over: &str, words: &str, can: bool, hovered: bool) {
     let color = if can { kit::pal::mint() } else { kit::pal::muted() };
     if can {
         painter.rect_filled(rect, 0, color.gamma_multiply(if hovered { 0.14 } else { 0.05 }));
@@ -939,14 +1048,19 @@ fn draw_price(painter: &Painter, rect: Rect, words: &str, can: bool, hovered: bo
         painter.rect_stroke(rect, 0, Stroke::new(1.0, kit::look().line), egui::StrokeKind::Inside);
     }
     let size = if words.chars().count() > 11 { 9.5 } else { 11.0 };
-    painter.text(rect.center(), Align2::CENTER_CENTER, words, mono(size), color);
+    let mut middle = rect.center();
+    if !over.is_empty() {
+        painter.text(middle - vec2(0.0, 8.0), Align2::CENTER_CENTER, over, mono(9.5), color);
+        middle.y += 7.0;
+    }
+    painter.text(middle, Align2::CENTER_CENTER, words, mono(size), color);
 }
 
 /// True when pressed and affordable.
 fn price_button(ui: &mut egui::Ui, rect: Rect, words: &str, can: bool, hint: &str) -> bool {
     let response = ui.interact(rect, ui.scope_id().with(hint), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, can, hint));
-    draw_price(ui.painter(), rect, words, can, response.hovered());
+    draw_price(ui.painter(), rect, "", words, can, response.hovered());
     let response = if can { response.on_hover_cursor(CursorIcon::PointingHand) } else { response };
     response.on_hover_text(hint).clicked() && can
 }
@@ -1036,7 +1150,7 @@ impl Bricks {
     pub fn preview(&mut self, words: &[&str], igloo: &mut Igloo, days: u32) -> bool {
         use crate::games::bricks::{BrickSave, Guest};
         let has = |w: &str| words.contains(&w);
-        if !["bricks", "bricks-away", "thaw", "globes"].iter().any(|w| has(w)) {
+        if !["bricks", "bricks-away", "thaw", "globes", "ledger", "ledger-full", "walrus-note"].iter().any(|w| has(w)) {
             return false;
         }
         let tower = has("thaw") || has("globes");
@@ -1063,6 +1177,16 @@ impl Bricks {
             if has("bricks-away") {
                 b.last -= 6 * 3600 + 12 * 60;
             }
+            if has("ledger") {
+                (b.pages, b.read_ms, s.shells) = (4, u64::MAX / 2, Shells::from(20_000_000_000u64));
+                b.crew = [120, 60, 30, 10, 2, 0];
+            }
+            if has("ledger-full") {
+                b.pages = rules::PAGES;
+            }
+            if has("walrus-note") {
+                b.walrus_bought = Shells::from(1_284_300u32);
+            }
             s.bricks = b;
         });
         if has("thaw") {
@@ -1085,6 +1209,41 @@ mod tests {
         assert_eq!([30, 60 * 45, 8 * 3600, 22_320].map(span), ["1 min", "45 min", "8 h", "6 h 12 min"]);
     }
 
+    #[test]
+    fn the_button_takes_the_price_it_shows() {
+        let mut save = IglooSave { shells: Shells::from(5_000_000u32), ..Default::default() };
+        save.bricks.crew = [20, 3, 0, 0, 0, 0];
+        for many in Many::ALL {
+            for crew in [Crew::Snowman, Crew::Lemmings] {
+                let (k, price) = many.batch(&save, crew);
+                assert_eq!(price, (0..k).fold((Shells::ZERO, save.bricks.clone()), |(sum, mut b), _| {
+                    let p = rules::crew_price(&b, crew);
+                    b.crew[crew as usize] += 1;
+                    (sum + p, b)
+                }).0, "{many:?}");
+                let mut after = save.clone();
+                assert!(rules::hire(&mut after, crew, k, 1), "{many:?}");
+                assert_eq!((after.bricks.count(crew), save.shells.checked_sub(after.shells)), (save.bricks.count(crew) + k, Some(price)));
+            }
+        }
+        assert_eq!(Many::Next.batch(&save, Crew::Snowman).0, 5);
+        let (max, _) = Many::Max.batch(&save, Crew::Snowman);
+        assert!(!rules::hire(&mut save.clone(), Crew::Snowman, max + 1, 1));
+    }
+
+    #[test]
+    fn the_crew_rows_add_up_to_the_total() {
+        let mut save = IglooSave::default();
+        save.bricks.crew = [101, 33, 27, 3, 1, 1];
+        (save.bricks.pages, save.bricks.stars, save.rank.prestige) = (7, 13, 3);
+        for (visitors, flurry) in [(0, false), (3, false), (10, true)] {
+            let total = rules::rate(&save, visitors, flurry);
+            let rows: Shells = Crew::ALL.iter().map(|c| rules::rate_of(&save, *c, visitors, flurry)).sum();
+            let short = total.checked_sub(rows).expect("rows never say more than the total");
+            assert!(short < Shells::from(12u32), "{rows} of {total}");
+        }
+    }
+
     /// Every view of the page, empty and full, narrow and wide, lays out.
     #[test]
     fn every_view_draws() {
@@ -1093,7 +1252,7 @@ mod tests {
         let mut settings = super::super::tests::settings();
         let mut notes = Notifications::default();
         let mut igloo = Igloo::open(None, "test");
-        for words in [vec![], vec!["bricks"], vec!["bricks-away"], vec!["thaw"], vec!["globes"]] {
+        for words in [vec![], vec!["bricks"], vec!["bricks-away"], vec!["thaw"], vec!["globes"], vec!["ledger", "walrus-note"], vec!["ledger-full"]] {
             let mut page = Bricks::default();
             page.preview(&words, &mut igloo, 12);
             page.poll(&mut igloo, &[], false, &mut notes);
