@@ -264,7 +264,12 @@ mod tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink(to, from).unwrap();
         #[cfg(windows)]
-        assert!(std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(from).arg(to).output().unwrap().status.success());
+        {
+            // `cmd` reads a `/` in a path as a switch.
+            let [from, to] = [from, to].map(|p| p.components().collect::<PathBuf>());
+            let made = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(from).arg(to).output().unwrap();
+            assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+        }
     }
 
     #[test]
